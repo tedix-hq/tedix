@@ -15,17 +15,17 @@
 		"type-check": "bun run types && tsc --noEmit"
 	},
 	"dependencies": {
-		"@astrojs/cloudflare": "^13.1.6",
+		"@astrojs/cloudflare": "^13.1.7",
 		"@astrojs/react": "^5.0.2",
 		"@astrojs/sitemap": "^3.7.2",
-		"@tanstack/react-query": "^5.96.0",
+		"@tanstack/react-query": "^5.96.1",
 		"@tanstack/react-table": "^8.21.3",
 		"@tedix/api-client": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/db": "workspace:*",
 		"@tedix/ui": "workspace:*",
 		"@tedix/widget-ui": "workspace:*",
-		"astro": "^6.1.2",
+		"astro": "^6.1.3",
 		"clsx": "^2.1.1",
 		"drizzle-orm": "^0.45.2",
 		"github-slugger": "^2.0.0",
@@ -48,7 +48,7 @@
 		"unist-util-visit": "^5.1.0"
 	},
 	"devDependencies": {
-		"@cloudflare/workers-types": "^4.20260331.1",
+		"@cloudflare/workers-types": "^4.20260402.1",
 		"@tailwindcss/vite": "^4.2.2",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/react": "^19.2.14",
