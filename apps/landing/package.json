@@ -18,7 +18,7 @@
 		"@astrojs/cloudflare": "^13.1.7",
 		"@astrojs/react": "^5.0.2",
 		"@astrojs/sitemap": "^3.7.2",
-		"@tanstack/react-query": "^5.96.1",
+		"@tanstack/react-query": "^5.96.2",
 		"@tanstack/react-table": "^8.21.3",
 		"@tedix/api-client": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
@@ -48,7 +48,7 @@
 		"unist-util-visit": "^5.1.0"
 	},
 	"devDependencies": {
-		"@cloudflare/workers-types": "^4.20260402.1",
+		"@cloudflare/workers-types": "^4.20260404.1",
 		"@tailwindcss/vite": "^4.2.2",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/react": "^19.2.14",
