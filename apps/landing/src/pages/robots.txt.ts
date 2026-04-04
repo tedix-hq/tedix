@@ -34,6 +34,9 @@ User-agent: GoogleOther
 Allow: /
 
 # Cloudflare AI Search crawler (our own indexing)
+User-agent: Cloudflare-AI-Search
+Allow: /
+
 User-agent: CloudflareBrowserRenderingCrawler
 Allow: /
 
