@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { createDbClient } from "@tedix/db/client";
 import type { App } from "@tedix/db/queries/apps";
 import { getAppByLandingHostname } from "@tedix/db/queries/apps";
+import { getBlogPostBySlug } from "@tedix/db/queries";
 
 // In-memory cache for hostname → app resolution (5 min TTL)
 const hostnameCache = new Map<string, { app: App | null; expiry: number }>();
@@ -109,4 +110,56 @@ const blogRewriter = defineMiddleware(async (context, next) => {
 	return next();
 });
 
-export const onRequest = sequence(hostnameResolver, blogRewriter);
+/**
+ * Markdown for Agents — serve raw markdown to AI crawlers.
+ * When Accept header includes text/markdown, return the post's markdown
+ * content with YAML frontmatter instead of rendered HTML.
+ * ~80% token reduction for AI agents parsing our content.
+ *
+ * Self-implemented equivalent of Cloudflare's Markdown for Agents feature
+ * (which requires Pro plan). Better for us because we serve the source
+ * markdown from D1 — cleaner than HTML-to-markdown conversion.
+ */
+const markdownForAgents = defineMiddleware(async (context, next) => {
+	const accept = context.request.headers.get("accept") || "";
+	if (!accept.includes("text/markdown")) return next();
+
+	const { pathname } = context.url;
+	const app = context.locals.app;
+
+	// Only handle individual blog post URLs: /blog/{slug}
+	const blogPostMatch = pathname.match(/^\/blog\/([a-z0-9][a-z0-9-]+)$/);
+	if (!blogPostMatch || !app) return next();
+
+	const postSlug = blogPostMatch[1];
+	const d1 = env.DB;
+	if (!d1) return next();
+
+	const db = createDbClient(d1);
+	const post = await getBlogPostBySlug(db, app.id, postSlug!);
+	if (!post || post.status !== "published") return next();
+
+	const tokenEstimate = Math.ceil(post.content.length / 4);
+	const frontmatter = [
+		"---",
+		`title: ${post.title}`,
+		post.metaDescription ? `description: ${post.metaDescription}` : (post.excerpt ? `description: ${post.excerpt}` : null),
+		post.ogImage ? `image: ${post.ogImage}` : null,
+		post.authorName ? `author: ${post.authorName}` : null,
+		post.publishedAt ? `published: ${post.publishedAt}` : null,
+		post.updatedAt ? `modified: ${post.updatedAt}` : null,
+		"---",
+		"",
+	].filter(Boolean).join("\n");
+
+	return new Response(frontmatter + post.content, {
+		headers: {
+			"Content-Type": "text/markdown; charset=utf-8",
+			"X-Markdown-Tokens": String(tokenEstimate),
+			"Content-Signal": "ai-train=no, search=yes, ai-input=yes",
+			"Vary": "Accept",
+		},
+	});
+});
+
+export const onRequest = sequence(hostnameResolver, markdownForAgents, blogRewriter);
