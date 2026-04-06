@@ -64,6 +64,9 @@ const shouldLoadPromptwatch =
 		<meta name="twitter:creator" content="@tedix_ai" />
 		<meta name="twitter:image" content={new URL(image, Astro.site)} />
 
+		<!-- Content Signals — declare AI usage permissions (web4agents.org framework) -->
+		<meta name="content-signal" content="ai-train=no, search=yes, ai-input=yes" />
+
 		<!-- Named slot for page-specific head content -->
 		<slot name="head" />
 
