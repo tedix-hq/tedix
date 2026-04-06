@@ -4,6 +4,7 @@ import { Font } from "astro:assets";
 import { ClientRouter } from "astro:transitions";
 import Navbar from "../components/Navbar.astro";
 import Footer from "../components/Footer.astro";
+import type { App } from "@tedix/db/schema";
 
 interface Props {
 	title: string;
@@ -22,8 +23,19 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 
 import { env } from 'cloudflare:workers';
 
-// Get app context from middleware
-const appSlug = Astro.locals.appSlug || "tedix";
+// Get app context from middleware (config-driven from D1)
+const app = Astro.locals.app as App | null;
+const appSlug = app?.slug || "tedix";
+const socialLinks = app?.metadata?.socialLinks || {};
+const company = (app?.metadata as Record<string, unknown>)?.company as Record<string, string> | undefined;
+
+// Derive config values from D1 app metadata
+const siteName = app?.name || "Tedix";
+const siteUrl = app?.primaryDomain ? `https://${app.primaryDomain}` : "https://tedix.dev";
+const logoUrl = app?.logoUrl || "/favicon.ico";
+const twitterHandle = socialLinks.twitter ? `@${socialLinks.twitter.split('/').pop()}` : undefined;
+const sameAs = [socialLinks.twitter, socialLinks.linkedin, socialLinks.github].filter(Boolean);
+
 const promptwatchProjectId = env.PROMPTWATCH_PROJECT_ID;
 const deploymentEnv = env.ENVIRONMENT;
 const shouldLoadPromptwatch =
@@ -50,7 +62,7 @@ const shouldLoadPromptwatch =
 		<meta property="og:description" content={description} />
 		<meta property="og:type" content="website" />
 		<meta property="og:url" content={canonicalURL} />
-		<meta property="og:site_name" content="Tedix" />
+		<meta property="og:site_name" content={siteName} />
 		<meta property="og:locale" content="en_US" />
 		<meta property="og:image" content={new URL(image, Astro.site)} />
 		<meta property="og:image:width" content="1200" />
@@ -61,7 +73,7 @@ const shouldLoadPromptwatch =
 		<meta name="twitter:card" content="summary_large_image" />
 		<meta name="twitter:title" content={title} />
 		<meta name="twitter:description" content={description} />
-		<meta name="twitter:creator" content="@tedix_ai" />
+		{twitterHandle && <meta name="twitter:creator" content={twitterHandle} />}
 		<meta name="twitter:image" content={new URL(image, Astro.site)} />
 
 		<!-- Content Signals — declare AI usage permissions (web4agents.org framework) -->
@@ -70,18 +82,15 @@ const shouldLoadPromptwatch =
 		<!-- Named slot for page-specific head content -->
 		<slot name="head" />
 
-		<!-- JSON-LD Organization (sitewide) -->
+		<!-- JSON-LD Organization (config-driven from D1 app metadata) -->
 		<script type="application/ld+json" set:html={JSON.stringify({
 			"@context": "https://schema.org",
 			"@type": "Organization",
-			"name": "Tedix",
-			"url": "https://tedix.dev",
-			"logo": "https://tedix.dev/favicon.ico",
-			"description": "AI that learns your business — your tedi builds, monitors, and grows smarter every day.",
-			"sameAs": [
-				"https://x.com/tedix_ai",
-				"https://www.linkedin.com/company/tedix-ai"
-			]
+			name: siteName,
+			url: siteUrl,
+			logo: logoUrl.startsWith("http") ? logoUrl : `${siteUrl}${logoUrl}`,
+			description: app?.description || "AI that learns your business.",
+			...(sameAs.length > 0 ? { sameAs } : {}),
 		})} />
 
 		<title>{title}</title>
@@ -125,6 +134,6 @@ const shouldLoadPromptwatch =
 		<main id="main-content" class="flex-grow" role="main">
 			<slot />
 		</main>
-		<Footer appSlug={appSlug} />
+		<Footer app={app} />
 	</body>
 </html>
