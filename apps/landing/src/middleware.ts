@@ -168,3 +168,4 @@ const markdownForAgents = defineMiddleware(async (context, next) => {
 });
 
 export const onRequest = sequence(hostnameResolver, markdownForAgents, blogRewriter);
+
