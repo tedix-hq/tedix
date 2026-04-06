@@ -8,7 +8,9 @@ import { defineConfig, fontProviders } from "astro/config";
 export default defineConfig({
 	site: "https://tedix.dev",
 	output: "server",
-	prefetch: true,
+	prefetch: {
+		defaultStrategy: "viewport",
+	},
 	image: {
 		layout: "constrained",
 		responsiveStyles: true,

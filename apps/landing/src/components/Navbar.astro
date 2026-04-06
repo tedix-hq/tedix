@@ -161,87 +161,77 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
 </div>
 
 <script>
-  // Navbar interactivity
-  const nav = document.querySelector('[data-navbar]') as HTMLElement;
-  const menuBtn = document.querySelector('[data-menu-btn]') as HTMLElement;
-  const mobileMenu = document.querySelector('[data-mobile-menu]') as HTMLElement;
-  const navContainer = document.querySelector('[data-nav-container]') as HTMLElement;
+  // Navbar interactivity — uses astro:page-load for View Transitions compatibility
+  function initNavbar() {
+    const nav = document.querySelector('[data-navbar]') as HTMLElement;
+    const menuBtn = document.querySelector('[data-menu-btn]') as HTMLElement;
+    const mobileMenu = document.querySelector('[data-mobile-menu]') as HTMLElement;
+    const navContainer = document.querySelector('[data-nav-container]') as HTMLElement;
+    if (!nav || !menuBtn || !mobileMenu) return;
 
-  // Scroll detection
-  window.addEventListener('scroll', () => {
-    nav.dataset.scrolled = String(window.scrollY > 20);
-  });
+    const resetIcons = () => {
+      const menuIcon = menuBtn.querySelector('[data-icon="menu"]') as SVGElement;
+      const closeIcon = menuBtn.querySelector('[data-icon="close"]') as SVGElement;
+      if (!menuIcon || !closeIcon) return;
+      menuIcon.classList.remove('rotate-90', 'scale-0', 'opacity-0');
+      menuIcon.classList.add('rotate-0', 'scale-100', 'opacity-100');
+      closeIcon.classList.remove('rotate-0', 'scale-100', 'opacity-100');
+      closeIcon.classList.add('-rotate-90', 'scale-0', 'opacity-0');
+    };
 
-  // Mobile menu toggle
-  menuBtn?.addEventListener('click', () => {
-    const isOpen = mobileMenu.dataset.open === 'true';
-    mobileMenu.dataset.open = String(!isOpen);
-    menuBtn.setAttribute('aria-expanded', String(!isOpen));
-    document.body.style.overflow = !isOpen ? 'hidden' : '';
+    const closeMenu = () => {
+      mobileMenu.dataset.open = 'false';
+      menuBtn.setAttribute('aria-expanded', 'false');
+      document.body.style.overflow = '';
+      resetIcons();
+    };
 
-    // Toggle icon visibility
-    const menuIcon = menuBtn.querySelector('[data-icon="menu"]') as SVGElement;
-    const closeIcon = menuBtn.querySelector('[data-icon="close"]') as SVGElement;
-    if (menuIcon && closeIcon) {
-      if (!isOpen) {
-        // Opening: show X, hide hamburger
-        menuIcon.classList.add('rotate-90', 'scale-0', 'opacity-0');
-        menuIcon.classList.remove('rotate-0', 'scale-100', 'opacity-100');
-        closeIcon.classList.add('rotate-0', 'scale-100', 'opacity-100');
-        closeIcon.classList.remove('-rotate-90', 'scale-0', 'opacity-0');
+    // Scroll detection
+    window.addEventListener('scroll', () => {
+      nav.dataset.scrolled = String(window.scrollY > 20);
+    }, { passive: true });
+
+    // Mobile menu toggle
+    menuBtn.addEventListener('click', () => {
+      const isOpen = mobileMenu.dataset.open === 'true';
+      if (isOpen) {
+        closeMenu();
       } else {
-        // Closing: show hamburger, hide X
-        menuIcon.classList.remove('rotate-90', 'scale-0', 'opacity-0');
-        menuIcon.classList.add('rotate-0', 'scale-100', 'opacity-100');
-        closeIcon.classList.remove('rotate-0', 'scale-100', 'opacity-100');
-        closeIcon.classList.add('-rotate-90', 'scale-0', 'opacity-0');
-      }
-    }
-  });
-
-  // Close on outside click
-  document.addEventListener('mousedown', (e) => {
-    if (mobileMenu.dataset.open === 'true' && navContainer && !navContainer.contains(e.target as Node)) {
-      mobileMenu.dataset.open = 'false';
-      menuBtn.setAttribute('aria-expanded', 'false');
-      document.body.style.overflow = '';
-
-      // Reset icons
-      const menuIcon = menuBtn.querySelector('[data-icon="menu"]') as SVGElement;
-      const closeIcon = menuBtn.querySelector('[data-icon="close"]') as SVGElement;
-      if (menuIcon && closeIcon) {
-        menuIcon.classList.remove('rotate-90', 'scale-0', 'opacity-0');
-        menuIcon.classList.add('rotate-0', 'scale-100', 'opacity-100');
-        closeIcon.classList.remove('rotate-0', 'scale-100', 'opacity-100');
-        closeIcon.classList.add('-rotate-90', 'scale-0', 'opacity-0');
-      }
-    }
-  });
-
-  // Close on link click
-  mobileMenu?.querySelectorAll('a').forEach(link => {
-    link.addEventListener('click', () => {
-      mobileMenu.dataset.open = 'false';
-      menuBtn.setAttribute('aria-expanded', 'false');
-      document.body.style.overflow = '';
-
-      // Reset icons
-      const menuIcon = menuBtn.querySelector('[data-icon="menu"]') as SVGElement;
-      const closeIcon = menuBtn.querySelector('[data-icon="close"]') as SVGElement;
-      if (menuIcon && closeIcon) {
-        menuIcon.classList.remove('rotate-90', 'scale-0', 'opacity-0');
-        menuIcon.classList.add('rotate-0', 'scale-100', 'opacity-100');
-        closeIcon.classList.remove('rotate-0', 'scale-100', 'opacity-100');
-        closeIcon.classList.add('-rotate-90', 'scale-0', 'opacity-0');
+        mobileMenu.dataset.open = 'true';
+        menuBtn.setAttribute('aria-expanded', 'true');
+        document.body.style.overflow = 'hidden';
+        const menuIcon = menuBtn.querySelector('[data-icon="menu"]') as SVGElement;
+        const closeIcon = menuBtn.querySelector('[data-icon="close"]') as SVGElement;
+        if (menuIcon && closeIcon) {
+          menuIcon.classList.add('rotate-90', 'scale-0', 'opacity-0');
+          menuIcon.classList.remove('rotate-0', 'scale-100', 'opacity-100');
+          closeIcon.classList.add('rotate-0', 'scale-100', 'opacity-100');
+          closeIcon.classList.remove('-rotate-90', 'scale-0', 'opacity-0');
+        }
       }
     });
-  });
 
-  // Theme toggle
-  document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const isDark = document.documentElement.classList.toggle('dark');
-      localStorage.setItem('theme', isDark ? 'dark' : 'light');
+    // Close on outside click
+    document.addEventListener('mousedown', (e) => {
+      if (mobileMenu.dataset.open === 'true' && navContainer && !navContainer.contains(e.target as Node)) {
+        closeMenu();
+      }
     });
-  });
+
+    // Close on link click
+    mobileMenu.querySelectorAll('a').forEach(link => {
+      link.addEventListener('click', closeMenu);
+    });
+
+    // Theme toggle
+    document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        localStorage.setItem('theme', isDark ? 'dark' : 'light');
+      });
+    });
+  }
+
+  // Run on initial load AND after View Transition navigation
+  document.addEventListener('astro:page-load', initNavbar);
 </script>
