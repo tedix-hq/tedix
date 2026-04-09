@@ -18,7 +18,7 @@
 		"@astrojs/cloudflare": "^13.1.8",
 		"@astrojs/react": "^5.0.3",
 		"@astrojs/sitemap": "^3.7.2",
-		"@tanstack/react-query": "^5.96.2",
+		"@tanstack/react-query": "^5.97.0",
 		"@tanstack/react-table": "^8.21.3",
 		"@tedix/api-client": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
@@ -29,7 +29,7 @@
 		"clsx": "^2.1.1",
 		"drizzle-orm": "^0.45.2",
 		"github-slugger": "^2.0.0",
-		"lucide-react": "^1.7.0",
+		"lucide-react": "^1.8.0",
 		"motion": "^12.38.0",
 		"react": "^19.2.5",
 		"react-dom": "^19.2.5",
@@ -48,7 +48,7 @@
 		"unist-util-visit": "^5.1.0"
 	},
 	"devDependencies": {
-		"@cloudflare/workers-types": "^4.20260408.1",
+		"@cloudflare/workers-types": "^4.20260409.1",
 		"@tailwindcss/vite": "^4.2.2",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/react": "^19.2.14",
