@@ -48,7 +48,7 @@
 		"unist-util-visit": "^5.1.0"
 	},
 	"devDependencies": {
-		"@cloudflare/workers-types": "^4.20260410.1",
+		"@cloudflare/workers-types": "^4.20260411.1",
 		"@tailwindcss/vite": "^4.2.2",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/react": "^19.2.14",
