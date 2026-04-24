@@ -871,6 +871,91 @@ html {
 	animation: hero-float 5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
 
+/* ── Hero Brain Animations ─────────────────────── */
+
+/* Binary rain — columns scroll downward */
+@keyframes binaryRain {
+	0% {
+		transform: translateY(-100%);
+	}
+	100% {
+		transform: translateY(100vh);
+	}
+}
+
+/* Neural line draw-on effect */
+@keyframes neuralDraw {
+	0% {
+		stroke-dashoffset: 600;
+	}
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+/* Pulsing glow behind brain image */
+@keyframes brainPulse {
+	0%, 100% {
+		opacity: 0.5;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 0.8;
+		transform: scale(1.05);
+	}
+}
+
+/* Floating capability nodes */
+@keyframes nodeFloat {
+	0%, 100% {
+		transform: translateY(0);
+	}
+	50% {
+		transform: translateY(-6px);
+	}
+}
+
+@keyframes nodeFadeIn {
+	0% {
+		opacity: 0;
+		transform: translateX(-20px);
+	}
+	100% {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
+/* Glowing orb pulse */
+@keyframes orbPulse {
+	0%, 100% {
+		opacity: 0.4;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 1;
+		transform: scale(1.6);
+	}
+}
+
+/* Scan line sweep across hero */
+@keyframes scanLine {
+	0% {
+		transform: translateY(-100%);
+		opacity: 0;
+	}
+	10% {
+		opacity: 0.6;
+	}
+	90% {
+		opacity: 0.6;
+	}
+	100% {
+		transform: translateY(200%);
+		opacity: 0;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
@@ -899,7 +984,12 @@ html {
 	.animate-gradient,
 	.animate-shimmer-slide,
 	.animate-spin-around,
-	.platform-item {
+	.platform-item,
+	[style*="binaryRain"],
+	[style*="neuralDraw"],
+	[style*="brainPulse"],
+	[style*="nodeFloat"],
+	[style*="orbPulse"] {
 		animation: none !important;
 		transition: none !important;
 		opacity: 1 !important;

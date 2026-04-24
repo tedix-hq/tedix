@@ -1,158 +1,160 @@
 ---
+import { buttonVariants } from "@tedix/ui/button";
 import { cn } from "@/lib/utils";
-import { BlurFade } from "./magicui/BlurFade";
+import { BorderBeam } from "./magicui/BorderBeam";
 import { Particles } from "./magicui/Particles";
-import { ShimmerButton } from "./magicui/ShimmerButton";
+import { BlurFade } from "./magicui/BlurFade";
 import { AnimatedGradientText } from "./magicui/AnimatedGradientText";
 import { Marquee } from "./magicui/Marquee";
 import { NumberTicker } from "./magicui/NumberTicker";
+import { ShimmerButton } from "./magicui/ShimmerButton";
 import { TextAnimate } from "./magicui/TextAnimate";
-import { BorderBeam } from "./magicui/BorderBeam";
-
-// Existing landing components (keep bento mockups)
-import { HeroAstronaut } from "./landing/HeroAstronaut";
-import { HeroIllustration } from "./landing/HeroIllustration";
+import { HeroBrain } from "./landing/HeroBrain";
 import { BentoChat, BentoToolBuilder, BentoDashboard, BentoInsight } from "./landing/BentoMockups";
 import { PlatformBeams } from "./landing/PlatformBeams";
-
-// New redesign components
-import { UseCases } from "./landing/UseCases";
-import { TechFlow } from "./landing/TechFlow";
-import { AIPlatformLogos, ToolLogos, BackerLogos } from "./landing/LogoBars";
-import { WaitlistCTA } from "./landing/WaitlistCTA";
+import { ChatGPTDemo } from "./landing/ChatGPTDemo";
+import { SystemIntegrationDemo, ContentDemo, SoloFounderDemo, RapidDeployDemo } from "./landing/UseCaseDemos";
 ---
 
 <div class="relative flex min-h-screen flex-col">
-
   <!-- ═══════════════════════════════════════════
-       SECTION 1 — HERO (Full-width dark, dramatic)
-       "Automate your company with the power of AI"
+       SECTION 1 — HERO (Dark Neural Theme)
        ═══════════════════════════════════════════ -->
-  <section class="relative overflow-hidden bg-[#0a0a1a] px-4 pt-28 pb-8 md:pt-36 md:pb-12 lg:pt-44 lg:pb-16">
-    <!-- Subtle grid -->
-    <div class="pointer-events-none absolute inset-0 opacity-[0.03]" style="background-image: linear-gradient(rgba(251,191,36,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(251,191,36,0.5) 1px, transparent 1px); background-size: 60px 60px;"></div>
-    <!-- Ambient glow -->
-    <div class="pointer-events-none absolute top-0 left-1/3 h-[600px] w-[600px] -translate-y-1/3 rounded-full bg-amber-500/8 blur-[150px]"></div>
-    <div class="pointer-events-none absolute bottom-0 right-1/4 h-[400px] w-[400px] translate-y-1/3 rounded-full bg-orange-500/5 blur-[120px]"></div>
-    <Particles client:only="react" quantity={50} color="#f59e0b" size={0.4} staticity={40} ease={60} className="pointer-events-none absolute inset-0 -z-[5]" />
+  <section class="relative overflow-hidden bg-gradient-to-b from-violet-50 via-background to-background px-4 pt-28 pb-24 md:pt-36 md:pb-32 lg:min-h-[90vh] lg:pt-44 lg:pb-40 dark:from-[#080016] dark:via-[#080016] dark:to-[#0a0012]">
+    <!-- Deep gradient backdrop (dark only) -->
+    <div class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-violet-100/50 via-transparent to-transparent dark:from-[#0c0020] dark:via-[#080016] dark:to-[#0a0012]"></div>
+    <!-- Subtle grid pattern -->
+    <div class="pointer-events-none absolute inset-0 -z-10 opacity-[0.04] dark:opacity-[0.06]" style="background-image: linear-gradient(rgba(139,92,246,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(139,92,246,0.5) 1px, transparent 1px); background-size: 48px 48px;"></div>
+    <!-- Ambient violet particles -->
+    <Particles client:only="react" quantity={50} color="#a78bfa" size={0.5} staticity={40} ease={60} className="pointer-events-none absolute inset-0 -z-[5]" />
+    <!-- Horizontal scan line -->
+    <div class="pointer-events-none absolute inset-x-0 top-0 z-[1] h-px bg-gradient-to-r from-transparent via-violet-500/20 to-transparent dark:via-violet-500/40" style="animation: scanLine 8s ease-in-out infinite;"></div>
 
-    <div class="container relative z-10 mx-auto">
-      <div class="grid items-center gap-8 lg:grid-cols-[0.9fr_1.3fr] lg:gap-8">
-        <!-- Left Column — Copy -->
-        <div class="flex min-w-0 flex-col">
-          <BlurFade client:idle delay={0.1} direction="up">
-            <div class="mb-6 inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-sm font-semibold text-amber-400">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-              Invite-Only Beta — Limited Spots
+    <!-- Brain visual — absolute full-bleed behind everything -->
+    <HeroBrain client:only="react" />
+
+    <div class="container relative z-20 mx-auto">
+      <div class="max-w-xl lg:max-w-2xl">
+        <BlurFade client:only="react" delay={0.3} direction="up">
+          <h1 class="mb-8 font-bold font-display text-4xl leading-[1.08] tracking-tight sm:text-5xl md:text-6xl lg:text-[4.5rem]">
+            <span class="text-foreground dark:text-white/95">Automate your</span>
+            <br />
+            <span class="text-foreground dark:text-white/95">company with</span>
+            <br />
+            <span class="bg-gradient-to-r from-violet-600 via-fuchsia-500 to-orange-500 bg-clip-text text-transparent dark:from-violet-400 dark:via-fuchsia-400 dark:to-orange-400">the power of AI.</span>
+          </h1>
+        </BlurFade>
+
+        <BlurFade client:only="react" delay={0.45} direction="up">
+          <p class="mb-5 max-w-lg font-semibold text-xl leading-snug text-foreground md:text-2xl dark:text-white/90">
+            No code. No complexity. Just natural language.
+          </p>
+          <p class="mb-12 max-w-lg text-base leading-relaxed text-muted-foreground dark:text-white/60">
+            Get your company&rsquo;s AI digital worker &mdash; it learns your business, builds its own workflows, and connects all your systems in one brain.
+          </p>
+        </BlurFade>
+
+        <BlurFade client:only="react" delay={0.6} direction="up">
+          <div class="flex flex-col gap-4 sm:flex-row">
+            <a href="/contact">
+              <ShimmerButton client:only="react" shimmerColor="#c084fc" shimmerSize="0.08em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-8 py-3 text-base font-semibold shadow-lg shadow-violet-500/25">
+                Request Invite Access
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-4 w-4 transition-transform group-hover:translate-x-0.5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </ShimmerButton>
+            </a>
+            <a href="#how-it-works" class="inline-flex items-center justify-center rounded-full border border-border bg-background/60 px-8 py-3 text-base font-semibold text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-muted dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
+              See how it works
+            </a>
+          </div>
+        </BlurFade>
+
+        <!-- Trust signals -->
+        <BlurFade client:only="react" delay={0.75} direction="up">
+          <div class="mt-12 flex flex-wrap items-center gap-x-7 gap-y-3">
+            <div class="flex items-center gap-2 text-muted-foreground text-sm dark:text-white/55">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-violet-400"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span>GDPR Compliant</span>
             </div>
-          </BlurFade>
-
-          <BlurFade client:idle delay={0.2} direction="up">
-            <h1 class="mb-6 font-bold font-display text-4xl leading-[1.08] tracking-tight text-white sm:text-5xl md:text-6xl lg:text-7xl">
-              Automate your
-              <br />
-              company with
-              <br />
-              <span class="bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 bg-clip-text text-transparent">the power of AI.</span>
-            </h1>
-          </BlurFade>
-
-          <BlurFade client:idle delay={0.35} direction="up">
-            <p class="mb-3 max-w-md font-semibold text-lg text-white/90 leading-snug md:text-xl">
-              No code. No complexity. Just natural language.
-            </p>
-            <p class="mb-8 max-w-md text-base text-white/50 leading-relaxed md:text-lg">
-              Your tedi is an AI digital worker that learns your business, creates its own workflows, and connects all your systems in one brain.
-            </p>
-          </BlurFade>
-
-          <BlurFade client:idle delay={0.5} direction="up">
-            <div class="flex flex-col gap-4 sm:flex-row">
-              <a href="/waitlist">
-                <ShimmerButton client:idle shimmerColor="#fbbf24" shimmerSize="0.08em" background="linear-gradient(135deg, #d97706, #ea580c)" borderRadius="9999px" className="px-8 py-3 text-base font-semibold shadow-lg shadow-amber-500/25">
-                  Request Invite Access
-                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-4 w-4"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                </ShimmerButton>
-              </a>
-              <a href="#how-it-works" class="inline-flex items-center justify-center rounded-full border border-white/20 bg-white/5 px-8 py-3 text-base font-semibold text-white shadow-sm transition-colors hover:bg-white/10">
-                See how it works
-              </a>
+            <div class="flex items-center gap-2 text-muted-foreground text-sm dark:text-white/55">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-fuchsia-400"><path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z"/><path d="m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9"/><path d="M12 3v6"/></svg>
+              <span>Enterprise-Ready</span>
             </div>
-          </BlurFade>
-
-          <!-- Trust strip -->
-          <BlurFade client:idle delay={0.6} direction="up">
-            <div class="mt-8 flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium text-white/40">
-              <span class="flex items-center gap-1.5">🔒 GDPR Compliant</span>
-              <span class="flex items-center gap-1.5">🇩🇪 Made in Germany</span>
-              <span class="flex items-center gap-1.5">🏢 Enterprise-Ready</span>
-              <span class="flex items-center gap-1.5">✅ Auditable AI</span>
+            <div class="flex items-center gap-2 text-muted-foreground text-sm dark:text-white/55">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>Auditable AI</span>
             </div>
-          </BlurFade>
-        </div>
-
-        <!-- Right Column — Editorial AI Brain Illustration -->
-        <div class="min-w-0 lg:mt-[-3rem] lg:mr-[-2rem]">
-          <BlurFade client:idle delay={0.3} direction="up">
-            <HeroIllustration client:only="react" className="mx-auto h-[320px] w-full sm:h-[400px] lg:h-[500px]" />
-          </BlurFade>
-        </div>
+            <div class="flex items-center gap-2 text-muted-foreground text-sm dark:text-white/55">
+              <span class="text-base">&#127465;&#127466;</span>
+              <span>Made in Germany</span>
+            </div>
+          </div>
+        </BlurFade>
       </div>
     </div>
+
+    <!-- Invite-Only badge — bottom right -->
+    <div class="absolute right-[8%] bottom-[12%] z-30 hidden lg:block">
+      <BlurFade client:only="react" delay={1} direction="up">
+        <div class="inline-flex items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 px-4 py-1.5 shadow-[0_0_20px_rgba(217,70,239,0.25)] backdrop-blur-sm">
+          <span class="relative flex h-2 w-2">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75"></span>
+            <span class="relative inline-flex h-2 w-2 rounded-full bg-fuchsia-400"></span>
+          </span>
+          <span class="text-xs font-semibold text-fuchsia-600 tracking-wide dark:text-fuchsia-300">Invite-Only Beta &mdash; Limited Spots</span>
+        </div>
+      </BlurFade>
+    </div>
+
+    <!-- Bottom gradient fade to next section -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-background to-transparent dark:from-background"></div>
   </section>
 
-
   <!-- ═══════════════════════════════════════════
-       SECTION 2 — THE PROBLEM
-       "Tired of hearing AI can do everything?"
+       SECTION 2 — THE CHALLENGE
        ═══════════════════════════════════════════ -->
-  <section class="relative border-border/30 border-y bg-muted/20 py-24 md:py-32 dark:bg-muted/10">
+  <section class="relative py-16 md:py-20" id="what-a-tedi-does">
     <div class="container mx-auto px-4">
-      <div class="mx-auto max-w-4xl">
-        <div class="mb-12 text-center">
-          <p class="mb-4 font-medium text-amber-600 text-sm uppercase tracking-[0.2em] dark:text-amber-400">The AI promise vs. reality</p>
-          <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
-            Tired of hearing AI can do everything —<br class="hidden sm:block" />
-            but still don't know how to leverage it?
+      <div class="mx-auto max-w-5xl">
+        <div class="mb-14 text-center">
+          <p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">The challenge</p>
+          <h2 class="mb-5 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
+            The AI promise vs. reality
           </h2>
+          <p class="mx-auto max-w-2xl text-muted-foreground text-lg leading-relaxed">
+            Tired of hearing AI can do everything &mdash;
+            but still don&rsquo;t know how to leverage it?
+          </p>
         </div>
 
-        <div class="grid gap-4 md:grid-cols-3 md:gap-6">
-          <div class="flex items-start gap-4 rounded-2xl border border-border/50 bg-card/50 p-6">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100/80 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+        <div class="grid gap-6 md:grid-cols-3">
+          <div class="rounded-2xl border border-violet-200/30 bg-gradient-to-b from-violet-50/50 to-transparent p-7 dark:border-violet-800/20 dark:from-violet-950/20">
+            <div class="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-violet-100/80 text-violet-600 dark:bg-violet-900/40 dark:text-violet-400">
+              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
             </div>
-            <div>
-              <p class="font-semibold text-foreground mb-1">Stuck in repetitive tasks</p>
-              <p class="text-sm text-muted-foreground leading-relaxed">Your team spends hours on work that should take minutes. Manual processes drain time and talent.</p>
-            </div>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground">Stuck in repetitive tasks</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">Your team spends hours on work that should take minutes. Manual processes drain time and talent.</p>
           </div>
-
-          <div class="flex items-start gap-4 rounded-2xl border border-border/50 bg-card/50 p-6">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100/80 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+          <div class="rounded-2xl border border-fuchsia-200/30 bg-gradient-to-b from-fuchsia-50/50 to-transparent p-7 dark:border-fuchsia-800/20 dark:from-fuchsia-950/20">
+            <div class="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-fuchsia-100/80 text-fuchsia-600 dark:bg-fuchsia-900/40 dark:text-fuchsia-400">
+              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/></svg>
             </div>
-            <div>
-              <p class="font-semibold text-foreground mb-1">Chaotic information silos</p>
-              <p class="text-sm text-muted-foreground leading-relaxed">Data lives in 15 different tools. Nobody has the full picture. Decisions take weeks instead of hours.</p>
-            </div>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground">Chaotic information silos</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">Data lives in 15 different tools. Nobody has the full picture. Decisions take weeks instead of hours.</p>
           </div>
-
-          <div class="flex items-start gap-4 rounded-2xl border border-border/50 bg-card/50 p-6">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100/80 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <div class="rounded-2xl border border-orange-200/30 bg-gradient-to-b from-orange-50/50 to-transparent p-7 dark:border-orange-800/20 dark:from-orange-950/20">
+            <div class="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-orange-100/80 text-orange-600 dark:bg-orange-900/40 dark:text-orange-400">
+              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
             </div>
-            <div>
-              <p class="font-semibold text-foreground mb-1">Months to deploy AI</p>
-              <p class="text-sm text-muted-foreground leading-relaxed">You've tried ChatGPT, but going from "cool demo" to real business value feels impossible.</p>
-            </div>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground">Months to deploy AI</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">You&rsquo;ve tried ChatGPT, but going from &ldquo;cool demo&rdquo; to real business value feels impossible.</p>
           </div>
         </div>
 
-        <div class="mt-12 text-center">
+        <div class="mt-14 text-center">
           <p class="mx-auto max-w-xl font-bold font-display text-xl tracking-tight md:text-2xl">
-            You don't need another AI tool.{" "}
-            <AnimatedGradientText client:idle speed="3s" colorFrom="#d97706" colorTo="#ea580c" className="font-bold font-display">
+            You don&rsquo;t need another AI tool.{" "}
+            <br class="hidden sm:block" />
+            <AnimatedGradientText client:idle speed="3s" colorFrom="#7c3aed" colorTo="#ea580c" className="font-bold font-display">
               You need an AI worker that understands your business.
             </AnimatedGradientText>
           </p>
@@ -161,63 +163,257 @@ import { WaitlistCTA } from "./landing/WaitlistCTA";
     </div>
   </section>
 
+  <!-- ═══════════════════════════════════════════
+       SECTION 3 — PROVEN RESULTS (Use Cases) — Dark section
+       ═══════════════════════════════════════════ -->
+  <section class="relative overflow-hidden bg-muted/40 py-24 md:py-32 dark:bg-[#0c0a09]" id="use-cases">
+    <div class="pointer-events-none absolute inset-0 opacity-[0.02] dark:opacity-[0.03]" style="background-image: linear-gradient(rgba(251,191,36,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(251,191,36,0.5) 1px, transparent 1px); background-size: 60px 60px;"></div>
+    <div class="pointer-events-none absolute top-0 right-1/4 h-[400px] w-[400px] -translate-y-1/2 rounded-full bg-amber-500/5 blur-[120px] dark:bg-amber-500/8"></div>
+
+    <div class="container relative z-10 mx-auto px-4">
+      <div class="mx-auto max-w-6xl">
+        <div class="mb-16 text-center">
+          <p class="mb-4 font-medium text-amber-400 text-sm uppercase tracking-[0.2em]">Proven results</p>
+          <h2 class="mb-4 font-bold font-display text-4xl leading-tight tracking-tight md:text-5xl lg:text-6xl">
+            Real companies.{" "}
+            <span class="bg-gradient-to-r from-amber-400 to-orange-400 bg-clip-text text-transparent">Real results.</span>
+          </h2>
+          <p class="mx-auto max-w-2xl text-muted-foreground text-lg leading-relaxed dark:text-white/50">
+            From global fintechs to one-person startups &mdash; see how tedis are already transforming businesses.
+          </p>
+        </div>
+
+        <!-- ── USE CASE 1: Agentic Commerce (Klarna) ── -->
+        <div class="mb-20">
+          <div class="grid items-start gap-10 lg:grid-cols-2">
+            <!-- Left: Interactive ChatGPT Demo with real ComparisonLayout widget -->
+            <ChatGPTDemo client:visible />
+
+            <!-- Right: Content -->
+            <div>
+              <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-400">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+                Agentic Commerce
+              </div>
+              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">
+                Sell your products inside ChatGPT and Claude
+              </h3>
+              <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
+                Do you have products and want to sell them in AI chats? Still unsure if it&rsquo;s worth investing in this new channel? Let your AI worker understand your business and build, deploy, and test an easy prototype &mdash; or your entire storefront with product catalog, pricing, and checkout &mdash; across ChatGPT, Claude, and Gemini. Automatically. Don&rsquo;t worry about a thing.
+              </p>
+
+              <!-- Testimonial -->
+              <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                <p class="mb-2 text-xs font-semibold text-amber-400 uppercase tracking-wider">What clients say</p>
+                <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
+                  &ldquo;Tedix impressed us by implementing our Agentic Products Protocol within days and bringing it to life in the ChatGPT ecosystem. Their platform approach to enabling agentic commerce, combined with exceptional execution, made partnering with them an easy decision.&rdquo;
+                </blockquote>
+                <div class="flex items-center gap-3">
+                  <img src="/images/testimonials/martin-andersen.jpg" alt="Martin D. Andersen" class="h-9 w-9 rounded-full object-cover" loading="lazy" />
+                  <div>
+                    <div class="font-semibold text-foreground text-sm dark:text-white/80">Martin D. Andersen</div>
+                    <div class="text-muted-foreground text-xs dark:text-white/40">Head of Agentic Commerce (AI), Klarna</div>
+                  </div>
+                  <img src="/images/logos/klarna.svg" alt="Klarna" class="ml-auto h-6 w-auto" loading="lazy" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- FOMO bar — brands selling in AI chats -->
+          <div class="mt-10 rounded-2xl border border-border/50 bg-card/30 px-8 py-8 dark:border-white/[0.06] dark:bg-white/[0.02]">
+            <p class="mb-6 text-xs font-semibold text-amber-400 uppercase tracking-wider">These brands already sell inside AI chats</p>
+            <div class="relative mb-8">
+              <Marquee client:idle pauseOnHover className="[--duration:25s] [--gap:2.5rem]">
+                {[
+                  { src: "/images/apps/klarna.svg", alt: "Klarna" },
+                  { src: "/images/apps/booking.svg", alt: "Booking" },
+                  { src: "/images/apps/figma.svg", alt: "Figma" },
+                  { src: "/images/apps/shopify.svg", alt: "Shopify" },
+                  { src: "/images/apps/instacart.svg", alt: "Instacart" },
+                  { src: "/images/apps/stripe.svg", alt: "Stripe" },
+                  { src: "/images/apps/expedia.svg", alt: "Expedia" },
+                  { src: "/images/apps/intercom.svg", alt: "Intercom" },
+                ].map((logo) => (
+                  <div class="flex shrink-0 flex-col items-center gap-1.5">
+                    <div class="flex h-10 w-10 items-center justify-center">
+                      <img src={logo.src} alt={logo.alt} class="max-h-7 max-w-[28px] object-contain opacity-70 dark:invert" loading="lazy" />
+                    </div>
+                    <span class="text-[10px] font-medium text-muted-foreground dark:text-white/40">{logo.alt}</span>
+                  </div>
+                ))}
+              </Marquee>
+              <div class="pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-muted/40 to-transparent dark:from-[#0c0a09]"></div>
+              <div class="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-muted/40 to-transparent dark:from-[#0c0a09]"></div>
+            </div>
+            <div class="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
+              <span class="font-bold font-display text-lg text-foreground/70 dark:text-white/70">Where&rsquo;s your company?</span>
+              <a href="/contact" class="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-5 py-2 text-sm font-bold text-black transition-colors hover:bg-amber-400">
+                Get started
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-20">
+          <div class="grid items-start gap-10 lg:grid-cols-2">
+            <SystemIntegrationDemo client:visible />
+            <div>
+              <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-blue-500/20 px-3 py-1 text-xs font-semibold text-blue-400">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                System Integration
+              </div>
+              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">
+                Bridge legacy systems and AI &mdash; in days, not months
+              </h3>
+              <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
+                Is your company struggling to connect existing systems with AI? Your tedi analyzes your infrastructure, identifies the most critical integration point, and connects your core systems to your development tools &mdash; so you can start deploying and experimenting right away.
+              </p>
+              <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                <p class="mb-2 text-xs font-semibold text-blue-400 uppercase tracking-wider">What clients say</p>
+                <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
+                  &ldquo;As a 10-year-old company, changing existing systems to adopt AI felt impossible. Tedix understood our needs and in a matter of days connected our core system to our development tools.&rdquo;
+                </blockquote>
+                <div class="flex items-center gap-3">
+                  <span class="rounded-full bg-blue-500/15 px-3 py-1 text-[10px] font-bold text-blue-400">Energy &amp; AI</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── USE CASE 3: GEO & Content — content left, widget right ── -->
+        <div class="mb-20">
+          <div class="grid items-start gap-10 lg:grid-cols-2">
+            <div>
+              <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-fuchsia-500/20 px-3 py-1 text-xs font-semibold text-fuchsia-400">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>
+                GEO &amp; Content
+              </div>
+              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">Research-grade content that sounds like your brand</h3>
+              <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
+                Need to reposition your brand for new customer segments? Your tedi learns your brand voice, researches your industry, and creates high-quality, SEO-optimized content that attracts the right audience &mdash; all aligned perfectly to how you sound.
+              </p>
+              <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                <p class="mb-2 text-xs font-semibold text-fuchsia-400 uppercase tracking-wider">What clients say</p>
+                <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
+                  &ldquo;The tedi assigned to us surprised us with deep expertise and research-style content perfectly aligned to our brand voice. It was like having a senior content strategist on the team.&rdquo;
+                </blockquote>
+                <span class="text-sm font-medium text-muted-foreground dark:text-white/40">Enterprise client &mdash; Expert content delivered autonomously</span>
+              </div>
+            </div>
+            <ContentDemo client:visible />
+          </div>
+        </div>
+
+        <!-- ── USE CASE 4: Solo Founder — widget left, content right ── -->
+        <div class="mb-20">
+          <div class="grid items-start gap-10 lg:grid-cols-2">
+            <SoloFounderDemo client:visible />
+            <div>
+              <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-orange-500/20 px-3 py-1 text-xs font-semibold text-orange-400">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                Solo Founder
+              </div>
+              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">Your AI team that keeps growing beyond the plan</h3>
+              <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
+                Running a company alone with no time to improve your platform? Your tedi starts as an expert in your business, then grows beyond the initial scope &mdash; from content and SEO to full platform redesign. It&rsquo;s like having a full team, not just a tool.
+              </p>
+              <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                <p class="mb-2 text-xs font-semibold text-orange-400 uppercase tracking-wider">What clients say</p>
+                <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
+                  &ldquo;My tedi started as an expert in my company and services, but quickly grew beyond the initial scope &mdash; from GEO optimization to redesigning my entire platform. It&rsquo;s like having a full team.&rdquo;
+                </blockquote>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── USE CASE 5: Rapid Deployment — content left, widget right ── -->
+        <div>
+          <div class="grid items-start gap-10 lg:grid-cols-2">
+            <div>
+              <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-400">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                Rapid Deployment
+              </div>
+              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">A year-long project, delivered in days</h3>
+              <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
+                Too many projects, too few hands? Your tedi can take an idea from concept to live platform in days &mdash; what would normally take months of planning, development, and deployment. Focus on the vision, let your tedi handle the execution.
+              </p>
+              <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                <p class="mb-2 text-xs font-semibold text-emerald-400 uppercase tracking-wider">What clients say</p>
+                <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
+                  &ldquo;Tedix brought MiMexTrade to life in a matter of days. What we thought would take over a year was deployed and ready. Now we&rsquo;re securing the budget to scale it across all of Germany.&rdquo;
+                </blockquote>
+                <span class="text-sm font-medium text-muted-foreground dark:text-white/40">SRE &mdash; Mexican Embassy in Germany</span>
+              </div>
+            </div>
+            <RapidDeployDemo client:visible />
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
 
   <!-- ═══════════════════════════════════════════
-       SECTION 3 — THE SOLUTION
-       "Your new digital worker. It learns. It builds. It runs."
+       SECTION 4 — INTEGRATIONS (Logo Marquee)
        ═══════════════════════════════════════════ -->
-  <section class="relative py-24 md:py-32" id="what-a-tedi-does">
-    <div class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-amber-50/30 to-transparent dark:from-amber-950/10 dark:to-transparent"></div>
+  <section class="py-16 md:py-20">
     <div class="container mx-auto px-4">
       <div class="mx-auto max-w-5xl">
-        <div class="mb-16 text-center">
-          <p class="mb-4 font-medium text-amber-600 text-sm uppercase tracking-[0.2em] dark:text-amber-400">Meet your tedi</p>
-          <h2 class="mb-4 font-bold font-display text-4xl leading-tight tracking-tight md:text-5xl">
-            Your new digital worker.<br class="hidden sm:block" />
-            <span class="bg-gradient-to-r from-amber-500 to-orange-500 bg-clip-text text-transparent">It learns. It builds. It runs.</span>
+        <div class="mb-10 text-center">
+          <p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">Integrations</p>
+          <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
+            Connect all your systems in one brain
           </h2>
-        </div>
-
-        <div class="grid gap-6 md:grid-cols-3 md:gap-8">
-          <!-- Learns -->
-          <div class="group rounded-2xl border border-border/50 bg-card/50 p-8 transition-all duration-500 hover:border-amber-500/20 hover:shadow-lg">
-            <div class="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400/20 to-orange-400/20 text-2xl">🧠</div>
-            <h3 class="mb-3 font-bold font-display text-xl">Learns your business</h3>
-            <p class="text-muted-foreground leading-relaxed">Share your docs, products, and processes. Your tedi listens, asks questions, and builds knowledge — getting smarter every day.</p>
-          </div>
-
-          <!-- Creates -->
-          <div class="group rounded-2xl border border-border/50 bg-card/50 p-8 transition-all duration-500 hover:border-orange-500/20 hover:shadow-lg">
-            <div class="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-400/20 to-rose-400/20 text-2xl">⚡</div>
-            <h3 class="mb-3 font-bold font-display text-xl">Creates its own workflows</h3>
-            <p class="text-muted-foreground leading-relaxed">No configuration needed. Your tedi develops skills and automations specialized for YOUR company. It gets better without being told.</p>
-          </div>
-
-          <!-- Connects -->
-          <div class="group rounded-2xl border border-border/50 bg-card/50 p-8 transition-all duration-500 hover:border-emerald-500/20 hover:shadow-lg">
-            <div class="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400/20 to-teal-400/20 text-2xl">🔗</div>
-            <h3 class="mb-3 font-bold font-display text-xl">Connects isolated systems</h3>
-            <p class="text-muted-foreground leading-relaxed">CRM, email, analytics, support — your tedi bridges the gaps that used to require custom integrations.</p>
-          </div>
-        </div>
-
-        <div class="mt-12 text-center">
-          <p class="mx-auto max-w-xl text-lg text-muted-foreground leading-relaxed">
-            The only AI that gets smarter the more you use it. Day 90 costs a fraction of Day 1 — because every task builds knowledge that future tasks reuse for free.
+          <p class="mx-auto max-w-xl text-muted-foreground text-lg leading-relaxed">
+            Your tedi plugs into the tools you already use &mdash; no custom integrations needed.
           </p>
+        </div>
+        <div class="relative">
+          <Marquee client:idle pauseOnHover className="[--duration:35s] [--gap:3rem]">
+            {[
+              { src: "/images/apps/google.svg", alt: "Google" },
+              { src: "/images/apps/slack.svg", alt: "Slack" },
+              { src: "/images/apps/notion.svg", alt: "Notion" },
+              { src: "/images/apps/discord.svg", alt: "Discord" },
+              { src: "/images/apps/jira.svg", alt: "Jira" },
+              { src: "/images/apps/figma.svg", alt: "Figma" },
+              { src: "/images/apps/intercom.svg", alt: "Intercom" },
+              { src: "/images/apps/calendly.svg", alt: "Calendly" },
+              { src: "/images/apps/stripe.svg", alt: "Stripe" },
+              { src: "/images/apps/shopify.svg", alt: "Shopify" },
+              { src: "/images/apps/microsoft.svg", alt: "Microsoft" },
+              { src: "/images/apps/openai.svg", alt: "OpenAI" },
+              { src: "/images/apps/anthropic.svg", alt: "Anthropic" },
+              { src: "/images/apps/klarna.svg", alt: "Klarna" },
+              { src: "/images/apps/perplexity.svg", alt: "Perplexity" },
+            ].map((logo) => (
+              <div class="flex shrink-0 flex-col items-center gap-1.5">
+                <div class="flex h-10 w-10 items-center justify-center">
+                  <img src={logo.src} alt={logo.alt} class="max-h-8 max-w-[32px] object-contain opacity-60 grayscale transition-all hover:opacity-100 hover:grayscale-0 dark:invert" loading="lazy" />
+                </div>
+                <span class="text-[10px] font-medium text-muted-foreground/60">{logo.alt}</span>
+              </div>
+            ))}
+          </Marquee>
+          <div class="pointer-events-none absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-background to-transparent"></div>
+          <div class="pointer-events-none absolute inset-y-0 right-0 w-32 bg-gradient-to-l from-background to-transparent"></div>
         </div>
       </div>
     </div>
   </section>
 
-
   <!-- ═══════════════════════════════════════════
-       SECTION 4 — HOW IT WORKS (Dark Bento Grid)
-       Keep existing bento — strongest visual element
+       SECTION 5 — HOW IT WORKS (DARK Bento + Animated Mockups)
        ═══════════════════════════════════════════ -->
-  <section class="relative overflow-hidden bg-[#0c0a09] py-24 text-white md:py-36" id="how-it-works">
-    <div class="pointer-events-none absolute inset-0 opacity-[0.03]" style="background-image: linear-gradient(rgba(251,191,36,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(251,191,36,0.5) 1px, transparent 1px); background-size: 60px 60px;"></div>
-    <div class="pointer-events-none absolute top-0 left-1/4 h-[500px] w-[500px] -translate-y-1/2 rounded-full bg-amber-500/10 blur-[120px]"></div>
+  <section class="relative overflow-hidden bg-muted/40 py-24 md:py-36 dark:bg-[#0c0a09]" id="how-it-works">
+    <div class="pointer-events-none absolute inset-0 opacity-[0.015] dark:opacity-[0.03]" style="background-image: linear-gradient(rgba(251,191,36,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(251,191,36,0.5) 1px, transparent 1px); background-size: 60px 60px;"></div>
+    <div class="pointer-events-none absolute top-0 left-1/4 h-[500px] w-[500px] -translate-y-1/2 rounded-full bg-amber-500/5 blur-[120px] dark:bg-amber-500/10"></div>
+    <div class="pointer-events-none absolute right-0 bottom-0 h-[400px] w-[400px] translate-y-1/3 rounded-full bg-orange-500/5 blur-[100px] dark:bg-orange-500/8"></div>
 
     <div class="container relative z-10 mx-auto px-4">
       <div class="mx-auto max-w-6xl">
@@ -229,54 +425,74 @@ import { WaitlistCTA } from "./landing/WaitlistCTA";
           </h2>
         </div>
 
-        <!-- Bento Grid -->
+        <!-- Bento Grid with animated mockups + cost curve -->
         <div class="grid gap-4 md:grid-cols-3 md:gap-5">
-          <!-- Day 1 — 2 cols -->
-          <div class="group relative overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-amber-500/20 hover:bg-white/[0.05] md:col-span-2 md:p-10">
+          <!-- Large tile: Day 1 — spans 2 cols -->
+          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-amber-500/20 hover:bg-white/[0.05] md:col-span-2 md:p-10">
             <div class="pointer-events-none absolute top-0 right-0 h-40 w-40 rounded-bl-full bg-gradient-to-bl from-amber-500/10 to-transparent"></div>
             <div class="relative">
-              <div class="mb-4 flex items-center gap-3">
-                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 font-bold font-display text-amber-400 text-sm">1</span>
-                <span class="font-bold text-amber-400/80 text-xs uppercase tracking-wider">Day 1</span>
+              <div class="mb-4 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 font-bold font-display text-amber-400 text-sm">1</span>
+                  <span class="font-bold text-amber-400/80 text-xs uppercase tracking-wider">Day 1</span>
+                </div>
+                <span class="rounded-full bg-white/[0.06] px-3 py-1 font-mono text-muted-foreground text-xs dark:text-white/40">~$1.00/task</span>
               </div>
               <h3 class="mb-3 font-bold font-display text-2xl leading-tight md:text-3xl">You teach it your business</h3>
-              <p class="max-w-lg text-white/50 text-lg leading-relaxed">Share your website, products, and how you work. Your tedi listens, asks questions, and takes notes.</p>
+              <p class="max-w-lg text-muted-foreground text-lg leading-relaxed dark:text-white/50">
+                Share your website, products, and how you work. Your tedi listens, asks questions, and takes notes.
+              </p>
               <BentoChat client:visible />
             </div>
           </div>
 
-          <!-- Week 1 -->
-          <div class="group relative overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-orange-500/20 hover:bg-white/[0.05]">
-            <div class="mb-4 flex items-center gap-3">
-              <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500/20 font-bold font-display text-orange-400 text-sm">2</span>
-              <span class="font-bold text-orange-400/80 text-xs uppercase tracking-wider">Week 1</span>
+          <!-- Small tile: Week 1 -->
+          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-orange-500/20 hover:bg-white/[0.05]">
+            <div class="mb-4 flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500/20 font-bold font-display text-orange-400 text-sm">2</span>
+                <span class="font-bold text-orange-400/80 text-xs uppercase tracking-wider">Week 1</span>
+              </div>
+              <span class="rounded-full bg-white/[0.06] px-3 py-1 font-mono text-muted-foreground text-xs dark:text-white/40">~$0.85/task</span>
             </div>
             <h3 class="mb-3 font-bold font-display text-xl leading-tight">It builds your tools</h3>
-            <p class="text-white/50 leading-relaxed">Workflows, automations, knowledge base. Goes live and starts working immediately.</p>
+            <p class="text-muted-foreground leading-relaxed dark:text-white/50">
+              Workflows, automations, knowledge base. Goes live and starts working immediately.
+            </p>
             <BentoToolBuilder client:visible />
           </div>
 
-          <!-- Month 1 -->
-          <div class="group relative overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-emerald-500/20 hover:bg-white/[0.05]">
-            <div class="mb-4 flex items-center gap-3">
-              <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 font-bold font-display text-emerald-400 text-sm">3</span>
-              <span class="font-bold text-emerald-400/80 text-xs uppercase tracking-wider">Month 1</span>
+          <!-- Small tile: Month 1 -->
+          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-emerald-500/20 hover:bg-white/[0.05]">
+            <div class="mb-4 flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 font-bold font-display text-emerald-400 text-sm">3</span>
+                <span class="font-bold text-emerald-400/80 text-xs uppercase tracking-wider">Month 1</span>
+              </div>
+              <span class="rounded-full bg-emerald-500/10 px-3 py-1 font-mono text-emerald-400/60 text-xs">~$0.40/task</span>
             </div>
             <h3 class="mb-3 font-bold font-display text-xl leading-tight">It learns &amp; monitors</h3>
-            <p class="text-white/50 leading-relaxed">Spots patterns, fixes issues before you notice. Knowledge grows every day.</p>
+            <p class="text-muted-foreground leading-relaxed dark:text-white/50">
+              Spots patterns, fixes issues before you notice. Knowledge grows every day.
+            </p>
             <BentoDashboard client:visible />
           </div>
 
-          <!-- Month 3 — 2 cols -->
-          <div class="group relative overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-emerald-500/20 hover:bg-white/[0.05] md:col-span-2 md:p-10">
+          <!-- Large tile: Month 3 — spans 2 cols -->
+          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-emerald-500/20 hover:bg-white/[0.05] md:col-span-2 md:p-10">
             <div class="pointer-events-none absolute bottom-0 left-0 h-40 w-40 rounded-tr-full bg-gradient-to-tr from-emerald-500/10 to-transparent"></div>
             <div class="relative">
-              <div class="mb-4 flex items-center gap-3">
-                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 font-bold font-display text-emerald-400 text-sm">4</span>
-                <span class="font-bold text-emerald-400/80 text-xs uppercase tracking-wider">Month 3</span>
+              <div class="mb-4 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 font-bold font-display text-emerald-400 text-sm">4</span>
+                  <span class="font-bold text-emerald-400/80 text-xs uppercase tracking-wider">Month 3</span>
+                </div>
+                <span class="rounded-full bg-emerald-500/10 px-3 py-1 font-mono text-emerald-400 text-xs">~$0.15/task</span>
               </div>
               <h3 class="mb-3 font-bold font-display text-2xl leading-tight md:text-3xl">It surprises you</h3>
-              <p class="max-w-lg text-white/50 text-lg leading-relaxed">Suggests improvements you didn't ask for — because it spotted gaps in your workflows.</p>
+              <p class="max-w-lg text-muted-foreground text-lg leading-relaxed dark:text-white/50">
+                Suggests improvements you didn&rsquo;t ask for &mdash; because it spotted gaps in your workflows.
+              </p>
               <BentoInsight client:visible />
             </div>
           </div>
@@ -285,223 +501,258 @@ import { WaitlistCTA } from "./landing/WaitlistCTA";
     </div>
   </section>
 
-
   <!-- ═══════════════════════════════════════════
-       SECTION 5 — TECH FLOW
-       "One brain. Every system."
+       SECTION 4b — WHY IT GETS CHEAPER (DARK cont.)
        ═══════════════════════════════════════════ -->
-  <section class="relative py-24 md:py-32">
-    <div class="container mx-auto px-4">
-      <div class="mx-auto max-w-5xl">
-        <div class="mb-12 text-center">
-          <p class="mb-4 font-medium text-amber-600 text-sm uppercase tracking-[0.2em] dark:text-amber-400">Connected intelligence</p>
-          <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
-            One brain. Every system.
-          </h2>
-          <p class="mx-auto max-w-2xl text-lg text-muted-foreground leading-relaxed">
-            Your tedi connects to your existing tools via MCP — the open standard for AI-to-app communication. No custom integrations needed.
-          </p>
-        </div>
-
-        <TechFlow client:visible className="mb-12" />
-
-        <!-- Tool logos bar -->
-        <div class="text-center">
-          <p class="mb-6 font-medium text-muted-foreground/60 text-xs uppercase tracking-[0.2em]">Your tedi connects to</p>
-          <ToolLogos client:idle />
-        </div>
-      </div>
-    </div>
-  </section>
-
-
-  <!-- ═══════════════════════════════════════════
-       SECTION 6 — USE CASES
-       "Real companies. Real results."
-       ═══════════════════════════════════════════ -->
-  <section class="relative py-24 md:py-32" id="use-cases">
-    <div class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-muted/20 to-transparent dark:from-muted/5 dark:to-transparent"></div>
-    <div class="container mx-auto px-4">
-      <div class="mx-auto max-w-4xl">
-        <div class="mb-16 text-center">
-          <p class="mb-4 font-medium text-amber-600 text-sm uppercase tracking-[0.2em] dark:text-amber-400">Proven results</p>
-          <h2 class="mb-4 font-bold font-display text-4xl leading-tight tracking-tight md:text-5xl">
-            Real companies. Real results.
-          </h2>
-          <p class="mx-auto max-w-xl text-lg text-muted-foreground leading-relaxed">
-            From global fintechs to one-person startups — see how tedis are already transforming businesses.
-          </p>
-        </div>
-
-        <UseCases client:visible />
-      </div>
-    </div>
-  </section>
-
-
-  <!-- ═══════════════════════════════════════════
-       AI PLATFORM LOGO BAR
-       "These brands sell inside AI chats"
-       ═══════════════════════════════════════════ -->
-  <section class="border-border/30 border-y bg-muted/30 py-10 dark:bg-muted/10">
-    <div class="container mx-auto px-4">
-      <p class="mb-6 text-center font-medium text-muted-foreground/60 text-xs uppercase tracking-[0.2em]">These brands already sell inside AI chats — where's your company?</p>
-      <AIPlatformLogos client:idle />
-    </div>
-  </section>
-
-
-  <!-- ═══════════════════════════════════════════
-       SECTION 7 — THE ECONOMICS (Dark)
-       "Why your tedi gets cheaper over time"
-       ═══════════════════════════════════════════ -->
-  <section class="relative overflow-hidden bg-[#0c0a09] py-24 text-white md:py-32" id="why-tedix">
-    <div class="pointer-events-none absolute right-0 bottom-0 h-[400px] w-[400px] translate-y-1/3 rounded-full bg-amber-500/8 blur-[100px]"></div>
-
+  <section class="relative overflow-hidden bg-muted/40 py-20 md:py-28 dark:bg-[#0c0a09]">
     <div class="container relative z-10 mx-auto px-4">
-      <div class="mx-auto max-w-5xl">
-        <div class="mb-16 text-center">
-          <p class="mb-4 font-medium text-amber-400 text-sm uppercase tracking-[0.2em]">The economics</p>
-          <h2 class="mb-4 font-bold font-display text-4xl leading-tight tracking-tight md:text-5xl">
-            Why your tedi gets
-            <span class="bg-gradient-to-r from-amber-400 to-orange-400 bg-clip-text text-transparent"> cheaper over time</span>
+      <div class="mx-auto max-w-6xl">
+        <div class="mb-14 text-center">
+          <p class="mb-4 font-medium text-emerald-400 text-sm uppercase tracking-[0.2em]">The economics</p>
+          <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
+            Why your tedi gets{" "}
+            <span class="bg-gradient-to-r from-emerald-400 to-teal-400 bg-clip-text text-transparent">cheaper over time</span>
           </h2>
-          <p class="mx-auto max-w-xl text-white/50 text-lg leading-relaxed">
+          <p class="mx-auto max-w-xl text-muted-foreground text-lg leading-relaxed dark:text-white/50">
             Every interaction builds intelligence that future interactions reuse — for free.
           </p>
         </div>
 
-        <div class="grid gap-4 sm:grid-cols-2 md:gap-6">
-          <div class="rounded-2xl border border-white/[0.06] bg-white/[0.03] p-8">
-            <div class="mb-3 text-2xl">⚡</div>
-            <h3 class="mb-2 font-bold font-display text-lg">Compiled patterns</h3>
-            <p class="text-white/50 leading-relaxed">After 3+ successes, your tedi compiles decisions into directives. No LLM call needed next time.</p>
+        <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4 md:gap-5">
+          <!-- Compiled Patterns -->
+          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-6 backdrop-blur-sm transition-all duration-500 hover:border-emerald-500/20 hover:bg-white/[0.05]">
+            <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-400"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/></svg>
+            </div>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">Compiled patterns</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed dark:text-white/40">
+              After 3+ successes, your tedi compiles decisions into directives. No LLM call needed next time.
+            </p>
           </div>
-          <div class="rounded-2xl border border-white/[0.06] bg-white/[0.03] p-8">
-            <div class="mb-3 text-2xl">💪</div>
-            <h3 class="mb-2 font-bold font-display text-lg">Muscle memory</h3>
-            <p class="text-white/50 leading-relaxed">Recurring tasks crystallize into executable skills. Zero tokens. Instant execution.</p>
+
+          <!-- Muscle Memory -->
+          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-6 backdrop-blur-sm transition-all duration-500 hover:border-teal-500/20 hover:bg-white/[0.05]">
+            <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/20">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-teal-400"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            </div>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">Muscle memory</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed dark:text-white/40">
+              Recurring tasks crystallize into executable skills. Zero tokens. Instant execution.
+            </p>
           </div>
-          <div class="rounded-2xl border border-white/[0.06] bg-white/[0.03] p-8">
-            <div class="mb-3 text-2xl">🎯</div>
-            <h3 class="mb-2 font-bold font-display text-lg">Calibrated retrieval</h3>
-            <p class="text-white/50 leading-relaxed">Useful facts get boosted. Noise gets penalized. Context gets smaller and more precise over time.</p>
+
+          <!-- Calibrated Retrieval -->
+          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-6 backdrop-blur-sm transition-all duration-500 hover:border-cyan-500/20 hover:bg-white/[0.05]">
+            <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/20">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-cyan-400"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+            </div>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">Calibrated retrieval</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed dark:text-white/40">
+              Useful facts get boosted. Noise gets penalized. Context gets smaller and more precise over time.
+            </p>
           </div>
-          <div class="rounded-2xl border border-white/[0.06] bg-white/[0.03] p-8">
-            <div class="mb-3 text-2xl">📊</div>
-            <h3 class="mb-2 font-bold font-display text-lg">Auditable intelligence</h3>
-            <p class="text-white/50 leading-relaxed">Every fact has a confidence score, usage history, and feedback signals. You see exactly why costs dropped.</p>
+
+          <!-- Auditable Intelligence -->
+          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-6 backdrop-blur-sm transition-all duration-500 hover:border-amber-500/20 hover:bg-white/[0.05]">
+            <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/20">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-400"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            </div>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">Auditable intelligence</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed dark:text-white/40">
+              Every fact has a confidence score, usage history, and feedback signals. You see exactly why costs dropped.
+            </p>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-
   <!-- ═══════════════════════════════════════════
-       SECTION 8 — TRUST & SECURITY
-       "Enterprise-grade. Auditable. Yours."
+       SECTION — TRUST & SECURITY (Light, clean)
        ═══════════════════════════════════════════ -->
-  <section class="relative py-24 md:py-32">
+  <section class="relative py-20 md:py-28" id="why-tedix">
     <div class="container mx-auto px-4">
       <div class="mx-auto max-w-5xl">
-        <div class="mb-16 text-center">
-          <p class="mb-4 font-medium text-amber-600 text-sm uppercase tracking-[0.2em] dark:text-amber-400">Trust & security</p>
-          <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
+        <div class="mb-14 text-center">
+          <p class="mb-4 font-medium text-amber-600 text-sm uppercase tracking-[0.2em] dark:text-amber-400">Trust &amp; Security</p>
+          <h2 class="font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
             Enterprise-grade. Auditable. Yours.
           </h2>
         </div>
 
-        <div class="grid gap-6 md:grid-cols-3 md:gap-8">
-          <div class="rounded-2xl border border-border/50 bg-card/50 p-8 text-center">
-            <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100/80 text-3xl dark:bg-emerald-950/40">🔒</div>
-            <h3 class="mb-3 font-bold font-display text-xl">GDPR Compliant</h3>
-            <p class="text-muted-foreground leading-relaxed">German-made. Your data stays in EU infrastructure. Full data processing agreement included.</p>
+        <div class="grid gap-8 md:grid-cols-3">
+          <!-- GDPR -->
+          <div class="text-center">
+            <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100/80 dark:bg-amber-900/30">
+              <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-600 dark:text-amber-400"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3 class="mb-2 font-bold font-display text-lg">GDPR Compliant</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">
+              German-made. Your data stays in EU infrastructure. Full data processing agreement included.
+            </p>
           </div>
-          <div class="rounded-2xl border border-border/50 bg-card/50 p-8 text-center">
-            <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100/80 text-3xl dark:bg-blue-950/40">📋</div>
-            <h3 class="mb-3 font-bold font-display text-xl">Every decision auditable</h3>
-            <p class="text-muted-foreground leading-relaxed">Your tedi explains WHY it made every decision, citing specific evidence. Not a black box — a glass box.</p>
+
+          <!-- Auditable -->
+          <div class="text-center">
+            <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-100/80 dark:bg-violet-900/30">
+              <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-violet-600 dark:text-violet-400"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+            </div>
+            <h3 class="mb-2 font-bold font-display text-lg">Every decision auditable</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">
+              Your tedi explains WHY it made every decision, citing specific evidence. Not a black box &mdash; a glass box.
+            </p>
           </div>
-          <div class="rounded-2xl border border-border/50 bg-card/50 p-8 text-center">
-            <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-100/80 text-3xl dark:bg-violet-950/40">🏛️</div>
-            <h3 class="mb-3 font-bold font-display text-xl">You own the intelligence</h3>
-            <p class="text-muted-foreground leading-relaxed">All knowledge your tedi develops is YOUR intellectual property. Exportable. Portable. Owned by your org.</p>
+
+          <!-- Ownership -->
+          <div class="text-center">
+            <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-fuchsia-100/80 dark:bg-fuchsia-900/30">
+              <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-fuchsia-600 dark:text-fuchsia-400"><path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z"/><path d="m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9"/><path d="M12 3v6"/></svg>
+            </div>
+            <h3 class="mb-2 font-bold font-display text-lg">You own the intelligence</h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">
+              All knowledge your tedi develops is YOUR intellectual property. Exportable. Portable. Owned by your org.
+            </p>
           </div>
         </div>
       </div>
     </div>
   </section>
 
+  <!-- Section removed — integrations marquee is now after use cases -->
 
   <!-- ═══════════════════════════════════════════
-       SECTION 9 — PLATFORMS + STATS
-       "One tedi. Every AI platform."
+       SECTION 7 — STATS BAR
        ═══════════════════════════════════════════ -->
-  <section class="relative border-border/30 border-t bg-muted/20 py-24 md:py-32 dark:bg-muted/5">
+  <section class="border-border/30 border-y bg-muted/20 py-16 dark:bg-muted/5">
     <div class="container mx-auto px-4">
-      <div class="mx-auto max-w-5xl">
-        <div class="mb-12 text-center">
-          <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl">
-            One tedi. Every AI platform.
-          </h2>
-          <p class="mx-auto max-w-xl text-muted-foreground text-lg leading-relaxed">
-            Your tedi deploys to ChatGPT, Claude, Gemini, Copilot, and Perplexity simultaneously. Knowledge compounds once, works everywhere.
-          </p>
+      <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-12 md:gap-20">
+        <div class="text-center">
+          <div class="font-bold font-display text-4xl tracking-tight md:text-5xl">
+            <NumberTicker client:idle value={476} className="text-foreground" />
+          </div>
+          <p class="mt-1 text-muted-foreground text-sm">tools built</p>
         </div>
+        <div class="text-center">
+          <div class="font-bold font-display text-4xl tracking-tight md:text-5xl">
+            <NumberTicker client:idle value={14} className="text-foreground" />
+          </div>
+          <p class="mt-1 text-muted-foreground text-sm">apps live</p>
+        </div>
+        <div class="text-center">
+          <div class="font-bold font-display text-4xl tracking-tight md:text-5xl">
+            <NumberTicker client:idle value={278} className="text-foreground" />
+          </div>
+          <p class="mt-1 text-muted-foreground text-sm">catalog entries</p>
+        </div>
+        <div class="text-center">
+          <div class="font-bold font-display text-4xl tracking-tight md:text-5xl">
+            <NumberTicker client:idle value={5} className="text-foreground" />
+          </div>
+          <p class="mt-1 text-muted-foreground text-sm">AI platforms</p>
+        </div>
+      </div>
+    </div>
+  </section>
 
-        <PlatformBeams client:visible className="mb-16" />
-
-        <!-- Stats -->
-        <div class="flex flex-wrap items-center justify-center gap-8 md:gap-16">
-          <div class="text-center">
-            <div class="font-bold font-display text-3xl tracking-tight"><NumberTicker client:idle value={476} className="text-foreground" /></div>
-            <div class="mt-1 text-sm text-muted-foreground">tools built</div>
+  <!-- ═══════════════════════════════════════════
+       SECTION 8 — BACKED BY (Social Proof)
+       ═══════════════════════════════════════════ -->
+  <section class="py-16 md:py-20">
+    <div class="container mx-auto px-4">
+      <div class="mx-auto max-w-4xl">
+        <p class="mb-8 text-center font-medium text-muted-foreground/60 text-xs uppercase tracking-[0.2em]">Backed by</p>
+        <div class="flex flex-wrap items-center justify-center gap-x-10 gap-y-6">
+          <div class="flex flex-col items-center gap-1.5">
+            <span class="font-bold font-display text-sm text-foreground/70">BMWK</span>
+            <span class="text-[10px] text-muted-foreground">German Federal Ministry</span>
           </div>
-          <div class="text-center">
-            <div class="font-bold font-display text-3xl tracking-tight"><NumberTicker client:idle value={14} className="text-foreground" /></div>
-            <div class="mt-1 text-sm text-muted-foreground">apps live</div>
+          <div class="flex flex-col items-center gap-1.5">
+            <span class="font-bold font-display text-sm text-foreground/70">AI NATION</span>
+            <span class="text-[10px] text-muted-foreground">Accelerator</span>
           </div>
-          <div class="text-center">
-            <div class="font-bold font-display text-3xl tracking-tight"><NumberTicker client:idle value={278} className="text-foreground" /></div>
-            <div class="mt-1 text-sm text-muted-foreground">catalog entries</div>
+          <div class="flex flex-col items-center gap-1.5">
+            <span class="font-bold font-display text-sm text-foreground/70">Munich Innovation Ecosystem</span>
+            <span class="text-[10px] text-muted-foreground">Innovation Hub</span>
           </div>
-          <div class="text-center">
-            <div class="font-bold font-display text-3xl tracking-tight"><NumberTicker client:idle value={5} className="text-foreground" /></div>
-            <div class="mt-1 text-sm text-muted-foreground">AI platforms</div>
+          <div class="flex flex-col items-center gap-1.5">
+            <span class="font-bold font-display text-sm text-foreground/70">Reaktor Berlin</span>
+            <span class="text-[10px] text-muted-foreground">Startup Hub</span>
+          </div>
+          <div class="flex flex-col items-center gap-1.5">
+            <span class="font-bold font-display text-sm text-foreground/70">YTILI</span>
+            <span class="text-[10px] text-muted-foreground">U.S. State Dept.</span>
+          </div>
+          <div class="flex flex-col items-center gap-1.5">
+            <span class="font-bold font-display text-sm text-foreground/70">YLAI</span>
+            <span class="text-[10px] text-muted-foreground">U.S. State Dept.</span>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-
-  <!-- ═══════════════════════════════════════════
-       BACKED BY — Logo Bar
-       ═══════════════════════════════════════════ -->
-  <section class="py-12">
-    <div class="container mx-auto px-4">
-      <p class="mb-8 text-center font-medium text-muted-foreground/60 text-xs uppercase tracking-[0.2em]">Backed by</p>
-      <BackerLogos client:idle />
-    </div>
-  </section>
-
-
-  <!-- ═══════════════════════════════════════════
-       SECTION 10 — WAITLIST CTA (Dark)
-       "This isn't for everyone."
-       ═══════════════════════════════════════════ -->
-  <section class="relative overflow-hidden bg-[#0c0a09] py-24 text-white md:py-32">
-    <div class="pointer-events-none absolute top-0 left-1/2 h-[400px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-500/10 blur-[120px]"></div>
-    <div class="container relative z-10 mx-auto px-4">
-      <WaitlistCTA client:visible />
-    </div>
-  </section>
-
-
-  <!-- ═══════════════════════════════════════════
-       BLOG POSTS (server:defer island — keep existing)
-       ═══════════════════════════════════════════ -->
+  <!-- Blog posts via server:defer -->
   <slot />
 
+  <!-- ═══════════════════════════════════════════
+       SECTION 9 — CTA (DARK)
+       ═══════════════════════════════════════════ -->
+  <section class="relative overflow-hidden bg-[#080016] py-32 text-white md:py-44" id="cta">
+    <!-- Large centered glow -->
+    <div class="pointer-events-none absolute top-1/2 left-1/2 h-[800px] w-[800px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-500/20 blur-[200px]"></div>
+    <div class="pointer-events-none absolute top-1/2 left-1/2 h-[400px] w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-fuchsia-500/15 blur-[100px]"></div>
+    <div class="pointer-events-none absolute inset-0 opacity-[0.04]" style="background-image: linear-gradient(rgba(139,92,246,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(139,92,246,0.5) 1px, transparent 1px); background-size: 48px 48px;"></div>
+
+    <div class="container relative z-10 mx-auto px-4">
+      <div class="mx-auto max-w-3xl text-center">
+        <div class="mb-8 inline-flex items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 px-5 py-2 shadow-[0_0_30px_rgba(217,70,239,0.2)] backdrop-blur-sm">
+          <span class="relative flex h-2 w-2">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75"></span>
+            <span class="relative inline-flex h-2 w-2 rounded-full bg-fuchsia-400"></span>
+          </span>
+          <span class="text-sm font-semibold text-fuchsia-300 tracking-wide">Invite-Only Beta</span>
+        </div>
+
+        <h2 class="mb-6 font-bold font-display text-5xl leading-[1.1] tracking-tight sm:text-6xl md:text-7xl lg:text-8xl">
+          This isn&rsquo;t for<br />everyone.
+        </h2>
+
+        <p class="mx-auto mb-10 max-w-xl text-muted-foreground text-lg leading-relaxed dark:text-white/50">
+          We&rsquo;re onboarding companies one at a time so every tedi gets the attention it deserves. Currently accepting applications for our closed beta.
+        </p>
+
+        <div class="mx-auto mb-12 flex flex-wrap justify-center gap-6 text-white/40 text-sm">
+          <span class="flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-violet-400"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Invite-only access
+          </span>
+          <span class="flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-fuchsia-400"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Limited spots per cohort
+          </span>
+          <span class="flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            Next cohort: May 2026
+          </span>
+        </div>
+
+        <a href="/contact">
+          <ShimmerButton client:idle shimmerColor="#e879f9" shimmerSize="0.1em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-12 py-5 text-xl font-bold shadow-[0_0_40px_rgba(192,38,211,0.3)]">
+            Request Invite Access
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-5 w-5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          </ShimmerButton>
+        </a>
+
+        <p class="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-white/35 text-sm">
+          <span>&#10003; Free to start</span>
+          <span>&bull;</span>
+          <span>&#10003; Setup in 24 hours</span>
+          <span>&bull;</span>
+          <span>&#10003; No commitment</span>
+          <span>&bull;</span>
+          <span>&#10003; Cancel anytime</span>
+        </p>
+      </div>
+    </div>
+  </section>
 </div>
