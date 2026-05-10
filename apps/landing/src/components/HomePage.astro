@@ -10,12 +10,11 @@ import { NumberTicker } from "./magicui/NumberTicker";
 import { ShimmerButton } from "./magicui/ShimmerButton";
 import { TextAnimate } from "./magicui/TextAnimate";
 import { HeroBrain } from "./landing/HeroBrain";
-import { BentoChat, BentoToolBuilder, BentoDashboard, BentoInsight } from "./landing/BentoMockups";
+import { OperationalTimeline } from "./landing/OperationalTimeline";
 import { PlatformBeams } from "./landing/PlatformBeams";
 import { ChatGPTDemo } from "./landing/ChatGPTDemo";
 import { IntegrationWorkflow } from "./landing/IntegrationWorkflow";
 import { SystemIntegrationDemo, ContentDemo, SoloFounderDemo, RapidDeployDemo } from "./landing/UseCaseDemos";
-import { IntegrationWorkflow } from "./landing/IntegrationWorkflow";
 
 const appAuthUrl = "https://app.tedix.dev/login";
 ---
@@ -479,95 +478,12 @@ const appAuthUrl = "https://app.tedix.dev/login";
   <!-- Section removed — integrations marquee is now after use cases -->
 
   <!-- ═══════════════════════════════════════════
-       SECTION 5 — HOW IT WORKS (DARK Bento + Animated Mockups)
+       SECTION 5 — HOW IT WORKS (Operational Timeline)
        ═══════════════════════════════════════════ -->
-  <section class="relative overflow-hidden bg-muted/40 pt-12 pb-24 md:pt-18 md:pb-36 dark:bg-[#0c0a09]" id="how-it-works">
-    <div class="pointer-events-none absolute inset-0 opacity-[0.015] dark:opacity-[0.03]" style="background-image: linear-gradient(rgba(251,191,36,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(251,191,36,0.5) 1px, transparent 1px); background-size: 60px 60px;"></div>
-    <div class="pointer-events-none absolute top-0 left-1/4 h-[500px] w-[500px] -translate-y-1/2 rounded-full bg-amber-500/5 blur-[120px] dark:bg-amber-500/10"></div>
-    <div class="pointer-events-none absolute right-0 bottom-0 h-[400px] w-[400px] translate-y-1/3 rounded-full bg-orange-500/5 blur-[100px] dark:bg-orange-500/8"></div>
-
-    <div class="container relative z-10 mx-auto px-4">
-      <div class="mx-auto max-w-6xl">
-        <div class="mb-16 text-center">
-          <p class="mb-4 font-medium text-amber-400 text-sm uppercase tracking-[0.2em]">How it works</p>
-          <h2 class="mb-4 font-bold font-display text-4xl leading-tight tracking-tight md:text-5xl lg:text-6xl">
-            From zero to running<br class="hidden sm:block" />
-            <span class="bg-gradient-to-r from-amber-400 to-orange-400 bg-clip-text text-transparent">in one week.</span>
-          </h2>
-        </div>
-
-        <!-- Bento Grid with animated mockups + cost curve -->
-        <div class="grid gap-4 md:grid-cols-3 md:gap-5">
-          <!-- Large tile: Day 1 — spans 2 cols -->
-          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-amber-500/20 hover:bg-white/[0.05] md:col-span-2 md:p-10">
-            <div class="pointer-events-none absolute top-0 right-0 h-40 w-40 rounded-bl-full bg-gradient-to-bl from-amber-500/10 to-transparent"></div>
-            <div class="relative">
-              <div class="mb-4 flex items-center justify-between">
-                <div class="flex items-center gap-3">
-                  <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 font-bold font-display text-amber-400 text-sm">1</span>
-                  <span class="font-bold text-amber-400/80 text-xs uppercase tracking-wider">Day 1</span>
-                </div>
-                <span class="rounded-full bg-white/[0.06] px-3 py-1 font-mono text-muted-foreground text-xs dark:text-white/40">~$1.00/task</span>
-              </div>
-              <h3 class="mb-3 font-bold font-display text-2xl leading-tight md:text-3xl">You teach it your business</h3>
-              <p class="max-w-lg text-muted-foreground text-lg leading-relaxed dark:text-white/50">
-                Share your website, products, and how you work. Your tedi listens, asks questions, and takes notes.
-              </p>
-              <BentoChat client:visible />
-            </div>
-          </div>
-
-          <!-- Small tile: Week 1 -->
-          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-orange-500/20 hover:bg-white/[0.05]">
-            <div class="mb-4 flex items-center justify-between">
-              <div class="flex items-center gap-3">
-                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500/20 font-bold font-display text-orange-400 text-sm">2</span>
-                <span class="font-bold text-orange-400/80 text-xs uppercase tracking-wider">Week 1</span>
-              </div>
-              <span class="rounded-full bg-white/[0.06] px-3 py-1 font-mono text-muted-foreground text-xs dark:text-white/40">~$0.85/task</span>
-            </div>
-            <h3 class="mb-3 font-bold font-display text-xl leading-tight">It builds your tools</h3>
-            <p class="text-muted-foreground leading-relaxed dark:text-white/50">
-              Workflows, automations, knowledge base. Goes live and starts working immediately.
-            </p>
-            <BentoToolBuilder client:visible />
-          </div>
-
-          <!-- Small tile: Month 1 -->
-          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-emerald-500/20 hover:bg-white/[0.05]">
-            <div class="mb-4 flex items-center justify-between">
-              <div class="flex items-center gap-3">
-                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 font-bold font-display text-emerald-400 text-sm">3</span>
-                <span class="font-bold text-emerald-400/80 text-xs uppercase tracking-wider">Month 1</span>
-              </div>
-              <span class="rounded-full bg-emerald-500/10 px-3 py-1 font-mono text-emerald-400/60 text-xs">~$0.40/task</span>
-            </div>
-            <h3 class="mb-3 font-bold font-display text-xl leading-tight">It learns &amp; monitors</h3>
-            <p class="text-muted-foreground leading-relaxed dark:text-white/50">
-              Spots patterns, fixes issues before you notice. Knowledge grows every day.
-            </p>
-            <BentoDashboard client:visible />
-          </div>
-
-          <!-- Large tile: Month 3 — spans 2 cols -->
-          <div class="group relative overflow-hidden rounded-2xl border border-border/50 bg-card/50 dark:border-white/[0.06] dark:bg-white/[0.03] p-8 backdrop-blur-sm transition-all duration-500 hover:border-emerald-500/20 hover:bg-white/[0.05] md:col-span-2 md:p-10">
-            <div class="pointer-events-none absolute bottom-0 left-0 h-40 w-40 rounded-tr-full bg-gradient-to-tr from-emerald-500/10 to-transparent"></div>
-            <div class="relative">
-              <div class="mb-4 flex items-center justify-between">
-                <div class="flex items-center gap-3">
-                  <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 font-bold font-display text-emerald-400 text-sm">4</span>
-                  <span class="font-bold text-emerald-400/80 text-xs uppercase tracking-wider">Month 3</span>
-                </div>
-                <span class="rounded-full bg-emerald-500/10 px-3 py-1 font-mono text-emerald-400 text-xs">~$0.15/task</span>
-              </div>
-              <h3 class="mb-3 font-bold font-display text-2xl leading-tight md:text-3xl">It surprises you</h3>
-              <p class="max-w-lg text-muted-foreground text-lg leading-relaxed dark:text-white/50">
-                Suggests improvements you didn&rsquo;t ask for &mdash; because it spotted gaps in your workflows.
-              </p>
-              <BentoInsight client:visible />
-            </div>
-          </div>
-        </div>
+  <section class="relative scroll-mt-28 overflow-hidden bg-background py-14 md:py-20 dark:bg-[#0c0a09]" id="how-it-works">
+    <div class="container mx-auto px-4">
+      <div class="relative overflow-hidden rounded-[2rem] border border-violet-100/80 bg-gradient-to-b from-white via-violet-50/35 to-white shadow-[0_24px_80px_rgba(76,29,149,0.08)] dark:border-white/10 dark:from-[#12081f] dark:via-[#100718] dark:to-[#0c0a09]">
+        <OperationalTimeline client:visible />
       </div>
     </div>
   </section>
