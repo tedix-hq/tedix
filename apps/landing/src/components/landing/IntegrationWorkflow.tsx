@@ -285,9 +285,11 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 
 function LayerIcon() {
 	return (
-		<div
-			className="relative mx-auto mb-3 flex h-[120px] w-[150px] items-center justify-center"
+		<motion.div
+			className="relative mx-auto mb-3 flex h-[118px] w-[158px] items-center justify-center"
 			aria-hidden="true"
+			animate={{ y: [0, -4, 0] }}
+			transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
 		>
 			<img
 				src="/images/tedix-database-violet-scan.svg"
@@ -295,13 +297,13 @@ function LayerIcon() {
 				className="h-full w-full object-contain"
 				loading="eager"
 			/>
-		</div>
+		</motion.div>
 	);
 }
 
 function CapabilityRail() {
 	return (
-		<div className="absolute top-[442px] left-[425px] flex gap-5">
+		<div className="absolute top-[432px] left-[425px] flex gap-5">
 			<div className="relative mt-[22px] h-[224px] w-8">
 				<div className="absolute left-1/2 top-0 h-full -translate-x-1/2 border-violet-300/55 border-l-2 border-dotted" />
 				{[0, 1, 2, 3, 4].map((index) => (
@@ -403,20 +405,20 @@ function DesktopWorkflow() {
 				<DepartmentCard key={item.label} item={item} index={index} />
 			))}
 
-			<motion.div className="absolute top-[8px] left-[358px] flex items-center gap-3">
+			<motion.div className="absolute top-[24px] left-1/2 flex -translate-x-1/2 items-center gap-3">
 				<img
 					src="/images/tedi-astronaut-waving.png"
 					alt=""
-					className="h-[56px] w-[56px] object-contain drop-shadow-[0_16px_22px_rgba(60,30,130,0.24)]"
+					className="h-[64px] w-[64px] object-contain drop-shadow-[0_14px_20px_rgba(60,30,130,0.22)]"
 					loading="lazy"
 				/>
-				<span className="font-display text-[38px] leading-none tracking-tight text-[#161616]">
+				<span className="font-display text-[44px] leading-none tracking-tight text-[#161616]">
 					tedix
 				</span>
 			</motion.div>
 
 			<motion.div
-				className="group absolute top-[158px] left-[412px] h-[286px] w-[280px] rounded-[28px] border border-violet-300/70 bg-white/96 px-8 pt-8 pb-8 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)]"
+				className="group absolute top-[158px] left-[412px] flex h-[228px] w-[280px] flex-col items-center justify-center rounded-[28px] border border-violet-300/70 bg-white/96 px-8 py-7 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)]"
 				whileHover={{ scale: 1.015 }}
 				transition={{ duration: 0.2, ease: "easeOut" }}
 			>
@@ -544,5 +546,3 @@ export function IntegrationWorkflow() {
 		</div>
 	);
 }
-
-
