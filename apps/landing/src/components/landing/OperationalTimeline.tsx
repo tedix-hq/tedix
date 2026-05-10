@@ -62,7 +62,7 @@ const steps: Step[] = [
 	},
 	{
 		number: "4",
-		kicker: "Continuous",
+		kicker: "Continuous Learning",
 		title: "Operational Intelligence",
 		copy: [
 			"It keeps learning and compounds knowledge daily.",
@@ -430,21 +430,21 @@ export function OperationalTimeline() {
 							</marker>
 						</defs>
 						<path
-							d="M548 235 C620 235 650 235 704 235 C1028 235 1030 500 832 545 C710 573 484 573 320 615 C206 644 212 755 316 755 C410 755 480 755 548 755 C620 755 650 755 704 755"
+							d="M548 235 C620 235 650 235 704 235 C704 330 704 405 704 485 C620 500 460 500 336 520 C260 535 235 635 315 755 C410 755 480 755 548 755 C620 755 650 755 704 755"
 							fill="none"
 							stroke="#ede9fe"
 							strokeLinecap="round"
 							strokeWidth="18"
 						/>
 						<motion.path
-							d="M548 235 C620 235 650 235 704 235 C1028 235 1030 500 832 545 C710 573 484 573 320 615 C206 644 212 755 316 755 C410 755 480 755 548 755 C620 755 650 755 704 755"
+							d="M548 235 C620 235 650 235 704 235 C704 330 704 405 704 485 C620 500 460 500 336 520 C260 535 235 635 315 755 C410 755 480 755 548 755 C620 755 650 755 704 755"
 							fill="none"
 							stroke="url(#workflow-flow-gradient)"
-							strokeDasharray="90 920"
+							strokeDasharray="90 840"
 							strokeLinecap="round"
 							strokeWidth="6"
 							markerEnd="url(#workflow-flow-arrow)"
-							animate={reduceMotion ? undefined : { strokeDashoffset: [0, -1010] }}
+							animate={reduceMotion ? undefined : { strokeDashoffset: [0, -930] }}
 							transition={{ duration: 5.8, repeat: Infinity, ease: "linear" }}
 						/>
 					</svg>
