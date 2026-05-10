@@ -13,6 +13,7 @@ import { HeroBrain } from "./landing/HeroBrain";
 import { BentoChat, BentoToolBuilder, BentoDashboard, BentoInsight } from "./landing/BentoMockups";
 import { PlatformBeams } from "./landing/PlatformBeams";
 import { ChatGPTDemo } from "./landing/ChatGPTDemo";
+import { IntegrationWorkflow } from "./landing/IntegrationWorkflow";
 import { SystemIntegrationDemo, ContentDemo, SoloFounderDemo, RapidDeployDemo } from "./landing/UseCaseDemos";
 import { IntegrationWorkflow } from "./landing/IntegrationWorkflow";
 
@@ -379,11 +380,11 @@ const appAuthUrl = "https://app.tedix.dev/login";
   </section>
 
   <!-- ═══════════════════════════════════════════
-       SECTION 4 — INTEGRATIONS (Logo Marquee)
+       SECTION 4 — INTEGRATIONS (Workflow)
        ═══════════════════════════════════════════ -->
-  <section class="pt-8 pb-16 md:pt-10 md:pb-20">
+  <section class="relative overflow-hidden pt-8 pb-16 md:pt-10 md:pb-20" id="integrations">
     <div class="container mx-auto px-4">
-      <div class="mx-auto max-w-5xl">
+      <div class="mx-auto max-w-6xl">
         <div class="mb-10 text-center">
           <p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">Integrations</p>
           <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl gradient-shift-text">
@@ -394,31 +395,6 @@ const appAuthUrl = "https://app.tedix.dev/login";
           </p>
         </div>
         <IntegrationWorkflow client:visible />
-        <div class="relative">
-          <Marquee client:idle pauseOnHover className="[--duration:35s] [--gap:3rem]">
-            {[
-              { src: "/images/apps/slack.svg", alt: "Slack" },
-              { src: "/images/apps/notion.svg", alt: "Notion" },
-              { src: "/images/apps/discord.svg", alt: "Discord" },
-              { src: "/images/apps/jira.svg", alt: "Jira" },
-              { src: "/images/apps/figma.svg", alt: "Figma" },
-              { src: "/images/apps/intercom.svg", alt: "Intercom" },
-              { src: "/images/apps/calendly.svg", alt: "Calendly" },
-              { src: "/images/apps/stripe.svg", alt: "Stripe" },
-              { src: "/images/apps/shopify.svg", alt: "Shopify" },
-              { src: "/images/apps/klarna.svg", alt: "Klarna" },
-            ].map((logo) => (
-              <div class="flex shrink-0 flex-col items-center gap-1.5">
-                <div class="flex h-10 w-10 items-center justify-center">
-                  <img src={logo.src} alt={logo.alt} class="max-h-8 max-w-[32px] object-contain opacity-60 grayscale transition-all hover:opacity-100 hover:grayscale-0 dark:invert" loading="lazy" />
-                </div>
-                <span class="text-[10px] font-medium text-muted-foreground/60">{logo.alt}</span>
-              </div>
-            ))}
-          </Marquee>
-          <div class="pointer-events-none absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-background to-transparent"></div>
-          <div class="pointer-events-none absolute inset-y-0 right-0 w-32 bg-gradient-to-l from-background to-transparent"></div>
-        </div>
       </div>
     </div>
   </section>

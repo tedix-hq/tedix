@@ -12,9 +12,16 @@ import { env } from "cloudflare:workers";
 const contentSignalHeader = defineMiddleware(async (_context, next) => {
 	const response = await next();
 	const contentType = response.headers.get("content-type") || "";
-	if (contentType.includes("text/html") || contentType.includes("text/markdown") || contentType.includes("application/xml")) {
+	if (
+		contentType.includes("text/html") ||
+		contentType.includes("text/markdown") ||
+		contentType.includes("application/xml")
+	) {
 		if (!response.headers.has("Content-Signal")) {
-			response.headers.set("Content-Signal", "ai-train=no, search=yes, ai-input=yes");
+			response.headers.set(
+				"Content-Signal",
+				"ai-train=no, search=yes, ai-input=yes",
+			);
 		}
 	}
 	return response;
@@ -42,7 +49,8 @@ const crawlerLog = defineMiddleware(async (context, next) => {
 
 	const response = await next();
 
-	const contentType = response.headers.get("content-type")?.split(";")[0] ?? null;
+	const contentType =
+		response.headers.get("content-type")?.split(";")[0] ?? null;
 	const queryString = search.length > 1 ? search.slice(1) : null;
 
 	const log = {
