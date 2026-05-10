@@ -285,9 +285,9 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 
 function LayerIcon() {
 	return (
-		<div className="relative mx-auto mb-7 flex h-[110px] w-[150px] items-center justify-center">
+		<div className="relative mx-auto mb-6 flex h-[114px] w-[154px] items-center justify-center">
 			<motion.svg
-				viewBox="0 0 180 140"
+				viewBox="0 0 190 150"
 				className="h-full w-full overflow-visible"
 				aria-hidden="true"
 				animate={{ y: [0, -4, 0] }}
@@ -295,82 +295,97 @@ function LayerIcon() {
 			>
 				<defs>
 					<filter
-						id="layer-stack-glow"
+						id="layer-stack-soft-glow"
 						x="-30%"
 						y="-30%"
 						width="160%"
 						height="170%"
 					>
-						<feGaussianBlur stdDeviation="7" result="blur" />
-						<feColorMatrix
-							in="blur"
-							type="matrix"
-							values="1 0 0 0 0.48 0 1 0 0 0.16 0 0 1 0 0.95 0 0 0 0.45 0"
-						/>
+						<feGaussianBlur stdDeviation="6" result="blur" />
 						<feMerge>
 							<feMergeNode />
 							<feMergeNode in="SourceGraphic" />
 						</feMerge>
 					</filter>
-					<linearGradient id="layer-top" x1="36" x2="145" y1="20" y2="78">
-						<stop stopColor="#b150ff" />
-						<stop offset="0.56" stopColor="#8b5cf6" />
-						<stop offset="1" stopColor="#7c3aed" />
+					<linearGradient id="layer-top" x1="42" x2="150" y1="28" y2="78">
+						<stop stopColor="#8b5cf6" />
+						<stop offset="0.52" stopColor="#a855f7" />
+						<stop offset="1" stopColor="#ff2ebd" />
 					</linearGradient>
-					<linearGradient id="layer-mid" x1="34" x2="148" y1="42" y2="100">
-						<stop stopColor="#7c3aed" />
-						<stop offset="0.52" stopColor="#4f46e5" />
-						<stop offset="1" stopColor="#4338ca" />
+					<linearGradient id="layer-mid-one" x1="38" x2="154" y1="50" y2="104">
+						<stop stopColor="#6d28d9" />
+						<stop offset="0.5" stopColor="#7c3aed" />
+						<stop offset="1" stopColor="#d946ef" />
 					</linearGradient>
-					<linearGradient id="layer-bottom" x1="31" x2="151" y1="66" y2="124">
-						<stop stopColor="#312e81" />
-						<stop offset="0.5" stopColor="#1e1b4b" />
-						<stop offset="1" stopColor="#111827" />
+					<linearGradient id="layer-mid-two" x1="36" x2="152" y1="64" y2="116">
+						<stop stopColor="#3730a3" />
+						<stop offset="0.55" stopColor="#4f46e5" />
+						<stop offset="1" stopColor="#9d00ff" />
 					</linearGradient>
-					<linearGradient id="layer-side" x1="45" x2="145" y1="86" y2="122">
+					<linearGradient id="layer-bottom" x1="34" x2="154" y1="80" y2="132">
 						<stop stopColor="#1e1b4b" />
-						<stop offset="1" stopColor="#111827" />
+						<stop offset="0.56" stopColor="#181542" />
+						<stop offset="1" stopColor="#5b0e8d" />
+					</linearGradient>
+					<linearGradient
+						id="layer-side-dark"
+						x1="50"
+						x2="142"
+						y1="88"
+						y2="128"
+					>
+						<stop stopColor="#1e1b4b" />
+						<stop offset="1" stopColor="#080f2c" />
 					</linearGradient>
 				</defs>
 				<ellipse
-					cx="90"
-					cy="117"
-					rx="54"
-					ry="14"
-					fill="#6d28d9"
-					opacity="0.18"
+					cx="96"
+					cy="128"
+					rx="62"
+					ry="15"
+					fill="#7c3aed"
+					opacity="0.16"
 				/>
 				{[
-					{ y: 55, fill: "url(#layer-bottom)", side: "#111827" },
-					{ y: 37, fill: "url(#layer-bottom)", side: "#18154d" },
-					{ y: 19, fill: "url(#layer-mid)", side: "url(#layer-side)" },
-					{ y: 1, fill: "url(#layer-top)", side: "#4c1d95" },
+					{ y: 64, fill: "url(#layer-bottom)", side: "url(#layer-side-dark)" },
+					{ y: 43, fill: "url(#layer-mid-two)", side: "#18154d" },
+					{ y: 22, fill: "url(#layer-mid-one)", side: "#281174" },
+					{ y: 0, fill: "url(#layer-top)", side: "#4c1d95" },
 				].map((layer, index) => (
 					<g
 						key={layer.y}
-						filter={index === 3 ? "url(#layer-stack-glow)" : undefined}
+						filter={index === 3 ? "url(#layer-stack-soft-glow)" : undefined}
 						transform={`translate(0 ${layer.y})`}
 					>
 						<path
-							d="M91 19 C96 16 102 16 107 19 L150 44 C158 49 158 57 150 62 L101 91 C95 95 85 95 79 91 L30 62 C22 57 22 49 30 44 L73 19 C78 16 86 16 91 19Z"
+							d="M96 17 C101 14 108 14 113 17 L160 44 C168 49 168 58 160 63 L107 95 C101 99 90 99 83 95 L30 63 C22 58 22 49 30 44 L78 17 C83 14 91 14 96 17Z"
 							fill={layer.side}
 							opacity="0.95"
-							transform="translate(0 9)"
+							transform="translate(0 10)"
 						/>
 						<path
-							d="M91 19 C96 16 102 16 107 19 L150 44 C158 49 158 57 150 62 L101 91 C95 95 85 95 79 91 L30 62 C22 57 22 49 30 44 L73 19 C78 16 86 16 91 19Z"
+							d="M96 17 C101 14 108 14 113 17 L160 44 C168 49 168 58 160 63 L107 95 C101 99 90 99 83 95 L30 63 C22 58 22 49 30 44 L78 17 C83 14 91 14 96 17Z"
 							fill={layer.fill}
-							stroke="rgba(255,255,255,0.32)"
-							strokeWidth="1.4"
+							stroke={
+								index === 3 ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.26)"
+							}
+							strokeWidth="1.2"
 						/>
 					</g>
 				))}
 				<path
-					d="M58 45 C76 35 105 26 128 43"
+					d="M55 44 C74 32 109 24 136 42"
 					fill="none"
-					stroke="rgba(255,255,255,0.38)"
+					stroke="rgba(255,255,255,0.45)"
 					strokeLinecap="round"
 					strokeWidth="2"
+				/>
+				<path
+					d="M131 62 C142 58 150 55 159 48"
+					fill="none"
+					stroke="rgba(255,255,255,0.22)"
+					strokeLinecap="round"
+					strokeWidth="1.5"
 				/>
 			</motion.svg>
 		</div>
@@ -379,28 +394,29 @@ function LayerIcon() {
 
 function CapabilityRail() {
 	return (
-		<div className="absolute top-[410px] left-[425px] flex gap-7">
-			<div className="relative w-1">
-				<div className="absolute left-1/2 top-0 h-[230px] w-px -translate-x-1/2 bg-gradient-to-b from-violet-300 via-violet-400 to-transparent" />
+		<div className="absolute top-[410px] left-[425px] flex gap-5">
+			<div className="relative mt-[22px] h-[224px] w-8">
+				<div className="absolute left-1/2 top-0 h-full -translate-x-1/2 border-violet-300/55 border-l-2 border-dotted" />
 				{[0, 1, 2, 3, 4].map((index) => (
 					<span
 						key={index}
-						className="absolute left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-violet-600 shadow-[0_0_10px_rgba(124,58,237,0.8)]"
+						className="-translate-x-1/2 -translate-y-1/2 absolute left-1/2 h-1.5 w-1.5 rounded-full bg-violet-600 shadow-[0_0_8px_rgba(124,58,237,0.55)]"
 						style={{ top: index * 55 }}
 					/>
 				))}
 			</div>
-			<div className="flex flex-col gap-3">
+			<div className="flex flex-col gap-3.5">
 				{capabilities.map((item, index) => {
 					const Icon = item.icon;
 
 					return (
 						<motion.div
 							key={item.label}
-							className="flex items-center gap-4"
+							className="relative flex items-center gap-4"
 							whileHover={{ x: 3 }}
 							transition={{ duration: 0.2 }}
 						>
+							<span className="-left-[26px] absolute top-1/2 h-px w-6 -translate-y-1/2 border-violet-300/55 border-t border-dotted" />
 							<span className="flex h-11 w-11 items-center justify-center rounded-full border border-violet-200 bg-white text-violet-600 shadow-[0_10px_24px_rgba(124,58,237,0.18),0_0_18px_rgba(236,72,153,0.16)]">
 								<Icon className="h-5 w-5" />
 							</span>
@@ -501,15 +517,15 @@ function DesktopWorkflow() {
 				{centerNodeYs.map((top) => (
 					<span
 						key={`left-${top}`}
-						className="-left-2 absolute h-5 w-5 rounded-full border-4 border-white bg-violet-500 shadow-[0_0_22px_rgba(139,92,246,0.95)]"
-						style={{ top: top - 10 }}
+						className="-left-1.5 absolute z-0 h-3.5 w-3.5 rounded-full border-2 border-white/70 bg-violet-400/45 shadow-[0_0_12px_rgba(139,92,246,0.42)]"
+						style={{ top: top - 7 }}
 					/>
 				))}
 				{centerNodeYs.map((top) => (
 					<span
 						key={`right-${top}`}
-						className="-right-2 absolute h-5 w-5 rounded-full border-4 border-white bg-pink-500 shadow-[0_0_22px_rgba(236,72,153,0.95)]"
-						style={{ top: top - 10 }}
+						className="-right-1.5 absolute z-0 h-3.5 w-3.5 rounded-full border-2 border-white/70 bg-pink-400/45 shadow-[0_0_12px_rgba(236,72,153,0.42)]"
+						style={{ top: top - 7 }}
 					/>
 				))}
 				<div className="relative z-10">
