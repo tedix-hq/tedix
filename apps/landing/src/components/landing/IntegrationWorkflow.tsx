@@ -285,110 +285,19 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 
 function LayerIcon() {
 	return (
-		<div className="relative mx-auto mb-6 flex h-[114px] w-[154px] items-center justify-center">
-			<motion.svg
-				viewBox="0 0 190 150"
-				className="h-full w-full overflow-visible"
-				aria-hidden="true"
-				animate={{ y: [0, -4, 0] }}
-				transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
-			>
-				<defs>
-					<filter
-						id="layer-stack-soft-glow"
-						x="-30%"
-						y="-30%"
-						width="160%"
-						height="170%"
-					>
-						<feGaussianBlur stdDeviation="6" result="blur" />
-						<feMerge>
-							<feMergeNode />
-							<feMergeNode in="SourceGraphic" />
-						</feMerge>
-					</filter>
-					<linearGradient id="layer-top" x1="42" x2="150" y1="28" y2="78">
-						<stop stopColor="#8b5cf6" />
-						<stop offset="0.52" stopColor="#a855f7" />
-						<stop offset="1" stopColor="#ff2ebd" />
-					</linearGradient>
-					<linearGradient id="layer-mid-one" x1="38" x2="154" y1="50" y2="104">
-						<stop stopColor="#6d28d9" />
-						<stop offset="0.5" stopColor="#7c3aed" />
-						<stop offset="1" stopColor="#d946ef" />
-					</linearGradient>
-					<linearGradient id="layer-mid-two" x1="36" x2="152" y1="64" y2="116">
-						<stop stopColor="#3730a3" />
-						<stop offset="0.55" stopColor="#4f46e5" />
-						<stop offset="1" stopColor="#9d00ff" />
-					</linearGradient>
-					<linearGradient id="layer-bottom" x1="34" x2="154" y1="80" y2="132">
-						<stop stopColor="#1e1b4b" />
-						<stop offset="0.56" stopColor="#181542" />
-						<stop offset="1" stopColor="#5b0e8d" />
-					</linearGradient>
-					<linearGradient
-						id="layer-side-dark"
-						x1="50"
-						x2="142"
-						y1="88"
-						y2="128"
-					>
-						<stop stopColor="#1e1b4b" />
-						<stop offset="1" stopColor="#080f2c" />
-					</linearGradient>
-				</defs>
-				<ellipse
-					cx="96"
-					cy="128"
-					rx="62"
-					ry="15"
-					fill="#7c3aed"
-					opacity="0.16"
-				/>
-				{[
-					{ y: 64, fill: "url(#layer-bottom)", side: "url(#layer-side-dark)" },
-					{ y: 43, fill: "url(#layer-mid-two)", side: "#18154d" },
-					{ y: 22, fill: "url(#layer-mid-one)", side: "#281174" },
-					{ y: 0, fill: "url(#layer-top)", side: "#4c1d95" },
-				].map((layer, index) => (
-					<g
-						key={layer.y}
-						filter={index === 3 ? "url(#layer-stack-soft-glow)" : undefined}
-						transform={`translate(0 ${layer.y})`}
-					>
-						<path
-							d="M96 17 C101 14 108 14 113 17 L160 44 C168 49 168 58 160 63 L107 95 C101 99 90 99 83 95 L30 63 C22 58 22 49 30 44 L78 17 C83 14 91 14 96 17Z"
-							fill={layer.side}
-							opacity="0.95"
-							transform="translate(0 10)"
-						/>
-						<path
-							d="M96 17 C101 14 108 14 113 17 L160 44 C168 49 168 58 160 63 L107 95 C101 99 90 99 83 95 L30 63 C22 58 22 49 30 44 L78 17 C83 14 91 14 96 17Z"
-							fill={layer.fill}
-							stroke={
-								index === 3 ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.26)"
-							}
-							strokeWidth="1.2"
-						/>
-					</g>
-				))}
-				<path
-					d="M55 44 C74 32 109 24 136 42"
-					fill="none"
-					stroke="rgba(255,255,255,0.45)"
-					strokeLinecap="round"
-					strokeWidth="2"
-				/>
-				<path
-					d="M131 62 C142 58 150 55 159 48"
-					fill="none"
-					stroke="rgba(255,255,255,0.22)"
-					strokeLinecap="round"
-					strokeWidth="1.5"
-				/>
-			</motion.svg>
-		</div>
+		<motion.div
+			className="relative mx-auto mb-6 flex h-[118px] w-[158px] items-center justify-center"
+			aria-hidden="true"
+			animate={{ y: [0, -4, 0] }}
+			transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
+		>
+			<img
+				src="/images/tedix-database-violet-scan.svg"
+				alt=""
+				className="h-full w-full object-contain"
+				loading="eager"
+			/>
+		</motion.div>
 	);
 }
 
