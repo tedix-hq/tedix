@@ -149,24 +149,12 @@ function NeonPath({
 	const start = color === "violet" ? "#6d28d9" : "#d946ef";
 	const end = color === "violet" ? "#c084fc" : "#fb3fb3";
 	const pulse = color === "violet" ? "#a78bfa" : "#ff4fba";
-	const dotScale = phase === "in" ? [0.9, 1.35, 0.9] : [0.8, 1.25, 0.8];
+	const dotScale = phase === "in" ? [0.75, 1.08, 0.75] : [0.7, 1, 0.7];
+	const flowDelay = delay + (phase === "in" ? 0 : 2.2);
 
 	return (
 		<>
 			<defs>
-				<filter
-					id={`glow-${gradientId}`}
-					x="-20%"
-					y="-40%"
-					width="140%"
-					height="180%"
-				>
-					<feGaussianBlur stdDeviation="4" result="coloredBlur" />
-					<feMerge>
-						<feMergeNode in="coloredBlur" />
-						<feMergeNode in="SourceGraphic" />
-					</feMerge>
-				</filter>
 				<linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
 					<stop stopColor={start} />
 					<stop offset="1" stopColor={end} />
@@ -177,76 +165,63 @@ function NeonPath({
 				fill="none"
 				stroke={shadow}
 				strokeLinecap="round"
-				strokeOpacity="0.22"
-				strokeWidth="16"
-				filter={`url(#glow-${gradientId})`}
+				strokeOpacity="0.11"
+				strokeWidth="20"
 			/>
 			<path
 				d={d}
 				fill="none"
 				stroke="white"
 				strokeLinecap="round"
-				strokeOpacity="0.9"
-				strokeWidth="7"
+				strokeOpacity="0.68"
+				strokeWidth="6"
 			/>
 			<motion.path
 				d={d}
 				fill="none"
 				stroke={`url(#${gradientId})`}
 				strokeLinecap="round"
-				strokeWidth="5"
-				filter={`url(#glow-${gradientId})`}
-				initial={{ pathLength: 0, opacity: 0.55 }}
-				whileInView={{ pathLength: 1, opacity: 1 }}
+				strokeWidth="4"
+				initial={{ pathLength: 0, opacity: 0.4 }}
+				whileInView={{ pathLength: 1, opacity: 0.72 }}
 				viewport={{ once: true, amount: 0.35 }}
-				transition={{ delay, duration: 0.9, ease: "easeOut" }}
-			/>
-			<motion.path
-				d={d}
-				fill="none"
-				stroke="white"
-				strokeDasharray="14 42"
-				strokeLinecap="round"
-				strokeOpacity="0.85"
-				strokeWidth="3"
-				animate={{ strokeDashoffset: [0, -112] }}
-				transition={{ delay, duration: 2.8, ease: "linear", repeat: Infinity }}
+				transition={{ delay, duration: 1.1, ease: "easeOut" }}
 			/>
 			<motion.path
 				d={d}
 				fill="none"
 				stroke={pulse}
-				strokeDasharray="4 210"
+				strokeDasharray="3 260"
 				strokeLinecap="round"
-				strokeWidth="10"
-				filter={`url(#glow-${gradientId})`}
-				animate={{ strokeDashoffset: [0, -420] }}
+				strokeOpacity="0.38"
+				strokeWidth="6"
+				animate={{ strokeDashoffset: [0, -520] }}
 				transition={{
-					delay: delay + (phase === "in" ? 0 : 1.35),
-					duration: 3.4,
+					delay: flowDelay,
+					duration: 7.2,
 					ease: "linear",
 					repeat: Infinity,
 				}}
 			/>
 			<motion.circle
-				r="6"
+				r="4"
 				fill={pulse}
-				filter={`url(#glow-${gradientId})`}
 				initial={{ offsetDistance: "0%", opacity: 0 }}
 				animate={{
 					offsetDistance: ["0%", "100%"],
-					opacity: [0, 0, 1, 1, 0, 0],
+					opacity: [0, 0, 0.58, 0.58, 0, 0],
 					scale: dotScale,
 				}}
 				transition={{
-					delay: delay + (phase === "in" ? 0.05 : 1.4),
-					duration: 3.4,
+					delay: flowDelay + 0.08,
+					duration: 7.2,
 					ease: "easeInOut",
 					repeat: Infinity,
 				}}
 				style={{
 					offsetPath: `path("${d}")`,
 					offsetRotate: "0deg",
+					filter: `drop-shadow(0 0 5px ${pulse})`,
 				}}
 			/>
 		</>
@@ -475,7 +450,7 @@ function LogoBelt() {
 
 function DesktopWorkflow() {
 	return (
-		<div className="relative mx-auto hidden h-[700px] max-w-[1120px] xl:block">
+		<div className="relative mx-auto hidden h-[700px] max-w-[1120px] lg:block">
 			<svg
 				className="pointer-events-none absolute inset-x-0 top-0 h-[620px] w-full"
 				viewBox="0 0 1120 620"
@@ -558,7 +533,7 @@ function DesktopWorkflow() {
 
 function CompactWorkflow() {
 	return (
-		<div className="xl:hidden">
+		<div className="lg:hidden">
 			<div className="mx-auto mb-8 flex max-w-sm items-center justify-center gap-3">
 				<img
 					src="/images/tedi-astronaut-waving.png"
