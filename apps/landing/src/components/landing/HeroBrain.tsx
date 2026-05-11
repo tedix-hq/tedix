@@ -215,7 +215,7 @@ export function HeroBrain({ className }: { className?: string }) {
 			</svg>
 
 			{/* ── The Brain Image — large, pulled back so full face is visible ── */}
-			<div className="absolute top-1/2 right-[3%] -translate-y-1/2 z-[15] w-[66%] max-w-[900px] min-w-[400px] lg:w-[70%] lg:right-[1%]">
+			<div className="absolute top-1/2 right-[3%] -translate-y-1/2 z-[15] w-[66%] max-w-[900px] sm:min-w-[400px] lg:w-[70%] lg:right-[1%]">
 				{/* Pulsing glow behind image */}
 				<div
 					className="absolute inset-[-20%] rounded-full bg-gradient-to-br from-violet-300/20 via-fuchsia-300/10 to-orange-300/10 blur-[80px] dark:from-violet-500/25 dark:via-fuchsia-500/15 dark:to-orange-500/15"
