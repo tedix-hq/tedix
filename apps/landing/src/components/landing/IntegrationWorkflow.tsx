@@ -173,7 +173,7 @@ function NeonPath({
 				fill="none"
 				stroke="white"
 				strokeLinecap="round"
-				strokeOpacity="0.68"
+				strokeOpacity="0.18"
 				strokeWidth="6"
 			/>
 			<motion.path
@@ -259,7 +259,7 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 			whileHover={{ x: -4, scale: 1.01 }}
 			transition={{ duration: 0.2, ease: "easeOut" }}
 		>
-			<div className="group relative flex h-12 w-[140px] items-center gap-3 rounded-lg border border-violet-300/35 bg-white px-4 text-[#201043] shadow-[0_14px_28px_rgba(236,72,153,0.12)] transition-shadow hover:shadow-[0_14px_30px_rgba(124,58,237,0.2),0_0_22px_rgba(236,72,153,0.22)]">
+			<div className="group relative flex h-12 w-[140px] items-center gap-3 rounded-lg border border-violet-300/35 bg-white px-4 text-[#201043] shadow-[0_14px_28px_rgba(236,72,153,0.12)] transition-shadow hover:shadow-[0_14px_30px_rgba(124,58,237,0.2),0_0_22px_rgba(236,72,153,0.22)] dark:bg-white/[0.07] dark:text-white/85 dark:border-violet-500/25">
 				<HoverSheen tone="violet" />
 				<span className="-left-2 absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
 				<SourceIcon className="relative z-10 h-5 w-5 shrink-0 text-violet-600" />
@@ -326,10 +326,10 @@ function CapabilityRail() {
 							transition={{ duration: 0.2 }}
 						>
 							<span className="-left-[26px] absolute top-1/2 h-px w-6 -translate-y-1/2 border-violet-300/55 border-t border-dotted" />
-							<span className="flex h-11 w-11 items-center justify-center rounded-full border border-violet-200 bg-white text-violet-600 shadow-[0_10px_24px_rgba(124,58,237,0.18),0_0_18px_rgba(236,72,153,0.16)]">
+							<span className="flex h-11 w-11 items-center justify-center rounded-full border border-violet-200 bg-white text-violet-600 shadow-[0_10px_24px_rgba(124,58,237,0.18),0_0_18px_rgba(236,72,153,0.16)] dark:border-violet-500/30 dark:bg-violet-900/50 dark:text-violet-300">
 								<Icon className="h-5 w-5" />
 							</span>
-							<span className="whitespace-pre-line font-semibold text-[#111827] text-sm leading-tight">
+							<span className="whitespace-pre-line font-semibold text-[#111827] text-sm leading-tight dark:text-white/80">
 								{item.label}
 							</span>
 						</motion.div>
@@ -412,13 +412,13 @@ function DesktopWorkflow() {
 					className="h-[64px] w-[64px] object-contain drop-shadow-[0_14px_20px_rgba(60,30,130,0.22)]"
 					loading="lazy"
 				/>
-				<span className="font-display text-[44px] leading-none tracking-tight text-[#161616]">
+				<span className="font-display text-[44px] leading-none tracking-tight text-[#161616] dark:text-white">
 					tedix
 				</span>
 			</motion.div>
 
 			<motion.div
-				className="group absolute top-[158px] left-[412px] flex h-[228px] w-[280px] flex-col items-center justify-center rounded-[28px] border border-violet-300/70 bg-white/96 px-8 py-7 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)]"
+				className="group absolute top-[158px] left-[412px] flex h-[228px] w-[280px] flex-col items-center justify-center rounded-[28px] border border-violet-300/70 bg-white/96 px-8 py-7 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)] dark:bg-[#130825]/90 dark:border-violet-500/30 dark:shadow-[0_22px_60px_rgba(124,58,237,0.35),0_0_34px_rgba(236,72,153,0.25)]"
 				whileHover={{ scale: 1.015 }}
 				transition={{ duration: 0.2, ease: "easeOut" }}
 			>
@@ -471,7 +471,7 @@ function CompactWorkflow() {
 				</span>
 			</div>
 
-			<div className="group relative mx-auto max-w-md overflow-hidden rounded-[28px] border border-violet-300/60 bg-white p-8 text-center shadow-[0_22px_60px_rgba(124,58,237,0.18),0_0_32px_rgba(236,72,153,0.24)]">
+			<div className="group relative mx-auto max-w-md overflow-hidden rounded-[28px] border border-violet-300/60 bg-white p-8 text-center shadow-[0_22px_60px_rgba(124,58,237,0.18),0_0_32px_rgba(236,72,153,0.24)] dark:bg-[#130825]/90 dark:border-violet-500/30">
 				<HoverSheen tone="violet" />
 				<div className="relative z-10">
 					<LayerIcon />
@@ -508,7 +508,7 @@ function CompactWorkflow() {
 					</div>
 				</div>
 
-				<div className="rounded-2xl border border-pink-200/70 bg-white p-5 shadow-[0_18px_38px_rgba(236,72,153,0.12)] dark:bg-white">
+				<div className="rounded-2xl border border-pink-200/70 bg-white p-5 shadow-[0_18px_38px_rgba(236,72,153,0.12)] dark:bg-white/[0.06] dark:border-pink-500/20">
 					<p className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-pink-600">
 						Connected systems
 					</p>
@@ -539,7 +539,7 @@ function CompactWorkflow() {
 export function IntegrationWorkflow() {
 	return (
 		<div className="relative">
-			<div className="pointer-events-none absolute inset-x-0 top-10 mx-auto h-48 max-w-3xl rounded-full bg-fuchsia-300/20 blur-3xl" />
+			<div className="pointer-events-none absolute inset-x-0 top-10 mx-auto h-48 max-w-3xl rounded-full bg-fuchsia-300/20 blur-3xl dark:bg-fuchsia-500/8" />
 			<DesktopWorkflow />
 			<CompactWorkflow />
 			<LogoBelt />

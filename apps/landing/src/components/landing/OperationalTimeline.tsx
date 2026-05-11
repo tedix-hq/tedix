@@ -175,12 +175,12 @@ function PulseLink({
 	tone?: "violet" | "blue" | "pink";
 }) {
 	const color = tone === "blue" ? "#3b82f6" : tone === "pink" ? "#ec4899" : "#8b5cf6";
-	const faint = tone === "blue" ? "#dbeafe" : tone === "pink" ? "#fce7f3" : "#ede9fe";
+	const faint = tone === "blue" ? "rgba(59,130,246,0.12)" : tone === "pink" ? "rgba(236,72,153,0.12)" : "rgba(139,92,246,0.12)";
 
 	return (
 		<>
 			<path d={d} fill="none" stroke={faint} strokeLinecap="round" strokeWidth="8" />
-			<path d={d} fill="none" stroke="white" strokeLinecap="round" strokeOpacity="0.88" strokeWidth="4" />
+			<path d={d} fill="none" stroke="white" strokeLinecap="round" strokeOpacity="0.18" strokeWidth="4" />
 			<motion.path
 				d={d}
 				fill="none"
@@ -432,7 +432,7 @@ export function OperationalTimeline() {
 						<path
 							d="M548 235 C594 232 648 232 690 250 C735 300 735 410 672 478 C606 548 444 505 336 530 C256 548 244 652 315 755 C410 755 480 755 548 755 C620 755 650 755 704 755"
 							fill="none"
-							stroke="#ede9fe"
+							stroke="rgba(139,92,246,0.1)"
 							strokeLinecap="round"
 							strokeWidth="18"
 						/>
