@@ -127,7 +127,7 @@ function NeuralLine({
 }
 
 /* ── Main Hero Brain Component ──────────────────────────
-   Positioned within the same centered visual rail as the hero copy.
+   Absolutely positioned over the entire hero section.
    The image fills the right half and bleeds into the background.
    ────────────────────────────────────────────────────── */
 export function HeroBrain({ className }: { className?: string }) {
@@ -146,18 +146,9 @@ export function HeroBrain({ className }: { className?: string }) {
 	return (
 		<div
 			className={cn(
-				"absolute inset-y-0 left-1/2 -translate-x-1/2 overflow-hidden pointer-events-none",
+				"absolute inset-0 overflow-hidden pointer-events-none",
 				className,
 			)}
-			style={{
-				width: "min(calc(100% - 20px), 1280px)",
-				maskImage:
-					"linear-gradient(to right, transparent 0%, black 7%, black 88%, transparent 100%), linear-gradient(to bottom, black 0%, black 82%, transparent 100%)",
-				maskComposite: "intersect",
-				WebkitMaskImage:
-					"linear-gradient(to right, transparent 0%, black 7%, black 88%, transparent 100%), linear-gradient(to bottom, black 0%, black 82%, transparent 100%)",
-				WebkitMaskComposite: "source-in",
-			}}
 		>
 			{/* ── Binary Rain (full width, very subtle) ── */}
 			<div className="absolute inset-0 overflow-hidden opacity-50">
@@ -243,10 +234,10 @@ export function HeroBrain({ className }: { className?: string }) {
 					)}
 					style={{
 						maskImage:
-							"linear-gradient(to right, transparent 0%, black 20%, black 78%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 15%, black 82%, transparent 100%)",
+							"linear-gradient(to right, transparent 0%, black 20%, black 100%), linear-gradient(to bottom, transparent 0%, black 15%, black 100%)",
 						maskComposite: "intersect",
 						WebkitMaskImage:
-							"linear-gradient(to right, transparent 0%, black 20%, black 78%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 15%, black 82%, transparent 100%)",
+							"linear-gradient(to right, transparent 0%, black 20%, black 100%), linear-gradient(to bottom, transparent 0%, black 15%, black 100%)",
 						WebkitMaskComposite: "source-in",
 					}}
 					onLoad={() => setLoaded(true)}
@@ -263,10 +254,10 @@ export function HeroBrain({ className }: { className?: string }) {
 					)}
 					style={{
 						maskImage:
-							"linear-gradient(to right, transparent 0%, black 18%, black 78%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
+							"linear-gradient(to right, transparent 0%, black 18%, black 75%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
 						maskComposite: "intersect",
 						WebkitMaskImage:
-							"linear-gradient(to right, transparent 0%, black 18%, black 78%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
+							"linear-gradient(to right, transparent 0%, black 18%, black 75%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
 						WebkitMaskComposite: "source-in",
 					}}
 					onLoad={() => setLoaded(true)}
