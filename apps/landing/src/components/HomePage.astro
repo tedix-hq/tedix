@@ -107,14 +107,16 @@ const appAuthUrl = "https://app.tedix.dev/login";
     </div>
 
     <!-- Invite-Only badge — bottom right -->
-    <div class="absolute right-[8%] bottom-[12%] z-30 hidden lg:block">
+    <div class="container absolute right-0 bottom-[12%] left-0 z-30 hidden px-4 sm:px-6 lg:block lg:px-8">
       <BlurFade client:only="react" delay={1} direction="up">
-        <div class="inline-flex items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 px-4 py-1.5 shadow-[0_0_20px_rgba(217,70,239,0.25)] backdrop-blur-sm">
-          <span class="relative flex h-2 w-2">
-            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75"></span>
-            <span class="relative inline-flex h-2 w-2 rounded-full bg-fuchsia-400"></span>
-          </span>
-          <span class="text-xs font-semibold text-fuchsia-600 tracking-wide dark:text-fuchsia-300">{t.hero.betaBadge}</span>
+        <div class="flex justify-end">
+          <div class="inline-flex items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 px-4 py-1.5 shadow-[0_0_20px_rgba(217,70,239,0.25)] backdrop-blur-sm">
+            <span class="relative flex h-2 w-2">
+              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75"></span>
+              <span class="relative inline-flex h-2 w-2 rounded-full bg-fuchsia-400"></span>
+            </span>
+            <span class="text-xs font-semibold text-fuchsia-600 tracking-wide dark:text-fuchsia-300">{t.hero.betaBadge}</span>
+          </div>
         </div>
       </BlurFade>
     </div>
