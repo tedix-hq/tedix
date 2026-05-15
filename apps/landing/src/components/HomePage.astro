@@ -26,7 +26,7 @@ interface Props {
 const { content: t } = Astro.props;
 
 const appAuthUrl = "https://app.tedix.dev/login";
-const heroRailStyle = "max-width: min(calc(100% - 16px), 1280px);";
+const heroRailStyle = "max-width: calc(100% - 20px);";
 ---
 
 <div class="relative flex min-h-screen flex-col">
@@ -46,7 +46,7 @@ const heroRailStyle = "max-width: min(calc(100% - 16px), 1280px);";
     <!-- Brain visual — absolute full-bleed behind everything -->
     <HeroBrain client:only="react" />
 
-    <div class="relative z-20 mx-auto w-full px-2 sm:px-3 lg:px-4" style={heroRailStyle}>
+    <div class="relative z-20 mx-auto w-full" style={heroRailStyle}>
       <div class="max-w-xl lg:max-w-2xl">
         <BlurFade client:only="react" delay={0.3} direction="up">
           <h1 class="mb-8 font-bold font-display text-4xl leading-[1.08] tracking-tight sm:text-5xl md:text-6xl lg:text-[4.5rem]">
@@ -108,7 +108,7 @@ const heroRailStyle = "max-width: min(calc(100% - 16px), 1280px);";
     </div>
 
     <!-- Invite-Only badge — bottom right -->
-    <div class="absolute right-0 bottom-[12%] left-0 z-30 mx-auto hidden w-full px-2 sm:px-3 lg:block lg:px-4" style={heroRailStyle}>
+    <div class="absolute right-0 bottom-[12%] left-0 z-30 mx-auto hidden w-full lg:block" style={heroRailStyle}>
       <BlurFade client:only="react" delay={1} direction="up">
         <div class="flex justify-end">
           <div class="inline-flex items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 px-4 py-1.5 shadow-[0_0_20px_rgba(217,70,239,0.25)] backdrop-blur-sm">
