@@ -127,7 +127,7 @@ function NeuralLine({
 }
 
 /* ── Main Hero Brain Component ──────────────────────────
-   Full-section background layer behind the hero copy.
+   Positioned within the same centered visual rail as the hero copy.
    The image fills the right half and bleeds into the background.
    ────────────────────────────────────────────────────── */
 export function HeroBrain({ className }: { className?: string }) {
@@ -146,9 +146,10 @@ export function HeroBrain({ className }: { className?: string }) {
 	return (
 		<div
 			className={cn(
-				"absolute inset-0 overflow-hidden pointer-events-none",
+				"absolute inset-y-0 left-1/2 -translate-x-1/2 overflow-hidden pointer-events-none",
 				className,
 			)}
+			style={{ width: "min(calc(100% - 20px), 1280px)" }}
 		>
 			{/* ── Binary Rain (full width, very subtle) ── */}
 			<div className="absolute inset-0 overflow-hidden opacity-50">
