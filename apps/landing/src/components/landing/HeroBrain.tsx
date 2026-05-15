@@ -149,7 +149,7 @@ export function HeroBrain({ className }: { className?: string }) {
 				"absolute inset-y-0 left-1/2 -translate-x-1/2 overflow-hidden pointer-events-none",
 				className,
 			)}
-			style={{ width: "min(calc(100% - 32px), var(--container-width))" }}
+			style={{ width: "min(calc(100% - 16px), 1280px)" }}
 		>
 			{/* ── Binary Rain (full width, very subtle) ── */}
 			<div className="absolute inset-0 overflow-hidden opacity-50">
