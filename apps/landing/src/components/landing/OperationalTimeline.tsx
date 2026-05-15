@@ -20,58 +20,7 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-
-type Step = {
-	number: string;
-	kicker: string;
-	title: string;
-	copy: string[];
-	accent: string;
-};
-
-const steps: Step[] = [
-	{
-		number: "1",
-		kicker: "Day 1",
-		title: "Your Tedi learns your business",
-		copy: [
-			"Connect your website, documentation, knowledge base, databases, and existing tools. Your Tedi starts understanding how your company works, what matters most, and how your teams operate.",
-			"Communicate naturally through Slack, Teams, Discord, Telegram, email, or your preferred workflow. Your Tedi listens, asks questions, and builds context from day one.",
-		],
-		accent: "violet",
-	},
-	{
-		number: "2",
-		kicker: "Week 1",
-		title: "It connects your infrastructure",
-		copy: [
-			"Your Tedi starts mapping relationships across your systems, workflows, and teams. Every interaction strengthens its understanding of your priorities, processes, and operational patterns.",
-			"Using natural language, your teams can create workflows, automations, dashboards, and internal tools without engineering bottlenecks. Your existing infrastructure becomes connected instead of fragmented.",
-		],
-		accent: "blue",
-	},
-	{
-		number: "3",
-		kicker: "Month 1",
-		title: "It starts taking work off your team",
-		copy: [
-			"By the first month, your Tedi has built operational memory specific to your business. It understands recurring tasks, approval flows, reporting patterns, customer operations, and internal processes.",
-			"Maintaining context continuously. No repeated onboarding. No forgotten context.",
-		],
-		accent: "fuchsia",
-	},
-	{
-		number: "4",
-		kicker: "Continuous Learning",
-		title: "Operational Intelligence",
-		copy: [
-			"It keeps learning and compounds knowledge daily.",
-			"Your Tedi continuously monitors operations, identifies inefficiencies, and adapts over time for better decisions, faster execution, fewer manual tasks, and smarter automation across the organization.",
-			"Over time, your Tedi becomes operational infrastructure, not just another AI tool.",
-		],
-		accent: "pink",
-	},
-];
+import type { TimelineContent } from "../../i18n/content";
 
 const accentClasses: Record<
 	string,
@@ -325,28 +274,20 @@ function WeekOneVisual() {
 	);
 }
 
-function MonthOneVisual() {
-	const rows = [
-		"Updating systems",
-		"Coordinating workflows",
-		"Generating reports",
-		"Invoice processing",
-		"Customer follow-up",
-	];
-
+function MonthOneVisual({ content }: { content: TimelineContent }) {
 	return (
 		<div className="mb-7 rounded-2xl border border-fuchsia-100 bg-white p-4 shadow-[0_14px_40px_rgba(168,85,247,0.1)] dark:border-white/10 dark:bg-white/[0.05]">
 			<div className="mb-3 flex items-center justify-between">
-				<span className="text-xs font-bold text-slate-900 dark:text-white/85">Automations</span>
-				<span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300">Active</span>
+				<span className="text-xs font-bold text-slate-900 dark:text-white/85">{content.automationTitle}</span>
+				<span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-300">{content.activeLabel}</span>
 			</div>
 			<div className="space-y-2">
-				{rows.map((row) => (
+				{content.automationRows.map((row) => (
 					<InteractiveRow key={row}>
 						<ClipboardCheck className="size-3.5 text-violet-600 dark:text-violet-300" aria-hidden="true" />
 						<span>{row}</span>
 						<span className="ml-auto flex items-center gap-1 text-[10px] font-bold text-emerald-500 transition-transform group-hover:translate-x-0.5">
-							Active
+							{content.activeLabel}
 							<span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]" />
 						</span>
 					</InteractiveRow>
@@ -356,18 +297,17 @@ function MonthOneVisual() {
 	);
 }
 
-function ContinuousVisual() {
-	const intelligence = [
-		{ label: "Workflow gaps detected", icon: Workflow },
-		{ label: "Operational patterns found", icon: BarChart3 },
-		{ label: "Improvements suggested", icon: Sparkles },
-		{ label: "Performance improved", icon: TrendingUp },
-	];
+function ContinuousVisual({ content }: { content: TimelineContent }) {
+	const intelligenceIcons = [Workflow, BarChart3, Sparkles, TrendingUp];
+	const intelligence = content.intelligenceRows.map((label, index) => ({
+		label,
+		icon: intelligenceIcons[index] ?? Workflow,
+	}));
 
 	return (
 		<div className="mb-7 rounded-2xl border border-pink-100 bg-white p-4 shadow-[0_14px_40px_rgba(236,72,153,0.1)] dark:border-white/10 dark:bg-white/[0.05]">
 			<div className="mb-3 flex items-center justify-between">
-				<span className="text-xs font-bold text-slate-900 dark:text-white/85">Operational Intelligence</span>
+				<span className="text-xs font-bold text-slate-900 dark:text-white/85">{content.intelligenceTitle}</span>
 				<RefreshCw className="size-3.5 text-pink-500" aria-hidden="true" />
 			</div>
 			<div className="space-y-2">
@@ -389,29 +329,30 @@ function ContinuousVisual() {
 	);
 }
 
-function StepVisual({ index }: { index: number }) {
+function StepVisual({ content, index }: { content: TimelineContent; index: number }) {
 	if (index === 0) return <DayOneVisual />;
 	if (index === 1) return <WeekOneVisual />;
-	if (index === 2) return <MonthOneVisual />;
-	return <ContinuousVisual />;
+	if (index === 2) return <MonthOneVisual content={content} />;
+	return <ContinuousVisual content={content} />;
 }
 
-export function OperationalTimeline() {
+export function OperationalTimeline({ content }: { content: TimelineContent }) {
 	const reduceMotion = useReducedMotion();
+	const steps = content.steps;
 
 	return (
 		<div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 md:py-18 lg:px-8">
 			<div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_0%,rgba(139,92,246,0.12),transparent_34%),radial-gradient(circle_at_80%_10%,rgba(236,72,153,0.12),transparent_32%)]" />
 			<div className="relative text-center">
 				<p className="mb-4 text-xs font-bold uppercase tracking-[0.2em] text-violet-600 dark:text-violet-300">
-					How it works
+					{content.eyebrow}
 				</p>
 				<h2 className="mx-auto max-w-3xl font-display text-4xl font-bold leading-tight tracking-tight text-slate-950 md:text-5xl dark:text-white">
-					From zero to operational
+					{content.titleLine1}
 					<br className="hidden sm:block" />
 					{" "}
 					<span className="bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 bg-clip-text text-transparent">
-						in one week.
+						{content.titleLine2}
 					</span>
 				</h2>
 			</div>
@@ -470,7 +411,7 @@ export function OperationalTimeline() {
 										<p className={cn("mb-4 text-[11px] font-bold uppercase tracking-[0.18em]", accent.label)}>
 											{step.kicker}
 										</p>
-										<StepVisual index={index} />
+										<StepVisual content={content} index={index} />
 										<h3 className="mb-3 font-display text-2xl font-bold leading-tight text-slate-950 dark:text-white">
 											{step.title}
 										</h3>
@@ -498,19 +439,19 @@ export function OperationalTimeline() {
 			<div className="relative mt-8 flex flex-wrap justify-center gap-2 text-xs font-semibold text-slate-500 dark:text-white/45">
 				<span className="inline-flex items-center gap-1.5 rounded-full border border-violet-100 bg-white/70 px-3 py-1.5 dark:border-white/10 dark:bg-white/5">
 					<MessageCircle className="size-3.5 text-violet-500" aria-hidden="true" />
-					Natural language
+					{content.badges[0]}
 				</span>
 				<span className="inline-flex items-center gap-1.5 rounded-full border border-violet-100 bg-white/70 px-3 py-1.5 dark:border-white/10 dark:bg-white/5">
 					<Database className="size-3.5 text-fuchsia-500" aria-hidden="true" />
-					Operational memory
+					{content.badges[1]}
 				</span>
 				<span className="inline-flex items-center gap-1.5 rounded-full border border-violet-100 bg-white/70 px-3 py-1.5 dark:border-white/10 dark:bg-white/5">
 					<Send className="size-3.5 text-pink-500" aria-hidden="true" />
-					Connected workflows
+					{content.badges[2]}
 				</span>
 				<span className="inline-flex items-center gap-1.5 rounded-full border border-violet-100 bg-white/70 px-3 py-1.5 dark:border-white/10 dark:bg-white/5">
 					<Mail className="size-3.5 text-blue-500" aria-hidden="true" />
-					Your preferred channels
+					{content.badges[3]}
 				</span>
 			</div>
 		</div>

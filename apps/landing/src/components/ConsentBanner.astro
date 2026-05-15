@@ -1,16 +1,27 @@
+---
+import { defaultLocale, getLocaleContent, type Locale } from "../i18n/content";
+
+interface Props {
+	locale?: Locale;
+}
+
+const { locale = defaultLocale } = Astro.props;
+const content = getLocaleContent(locale).consent;
+---
+
 <div
 	id="consent-banner"
 	class="fixed inset-x-0 bottom-0 z-50 hidden px-4 pb-4 sm:px-6"
 	role="region"
-	aria-label="Cookie preferences"
+	aria-label={content.ariaLabel}
 	data-consent-banner
 >
 	<div class="mx-auto flex max-w-5xl flex-col gap-4 rounded-md border border-border bg-background p-4 shadow-2xl sm:flex-row sm:items-center sm:justify-between">
 		<div class="max-w-3xl space-y-1">
-			<h2 class="font-semibold text-base">Cookie preferences</h2>
+			<h2 class="font-semibold text-base">{content.title}</h2>
 			<p class="text-muted-foreground text-sm">
-				We use necessary storage for site preferences. Analytics runs only if you allow it.
-				<a href="/cookies" class="font-medium text-foreground underline underline-offset-4">Cookie Policy</a>
+				{content.description}
+				<a href="/cookies" class="font-medium text-foreground underline underline-offset-4">{content.policy}</a>
 			</p>
 		</div>
 		<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -19,21 +30,21 @@
 				class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 font-medium text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				data-consent-action="reject"
 			>
-				Reject non-essential
+				{content.reject}
 			</button>
 			<button
 				type="button"
 				class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 font-medium text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				data-consent-action="manage"
 			>
-				Manage
+				{content.manage}
 			</button>
 			<button
 				type="button"
 				class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				data-consent-action="accept"
 			>
-				Accept all
+				{content.accept}
 			</button>
 		</div>
 	</div>
@@ -43,9 +54,9 @@
 	<div class="absolute inset-0 bg-black/40" data-consent-action="close"></div>
 	<div class="relative mx-auto mt-24 w-[calc(100%-2rem)] max-w-lg rounded-md border border-border bg-background p-5 shadow-2xl">
 		<div class="space-y-2">
-			<h2 id="consent-dialog-title" class="font-semibold text-lg">Manage cookie preferences</h2>
+			<h2 id="consent-dialog-title" class="font-semibold text-lg">{content.dialogTitle}</h2>
 			<p class="text-muted-foreground text-sm">
-				Choose which optional services can run on this site. You can change this anytime from the footer.
+				{content.dialogDescription}
 			</p>
 		</div>
 
@@ -53,15 +64,15 @@
 			<label class="flex gap-3 rounded-md border border-border p-3">
 				<input type="checkbox" checked disabled class="mt-1 h-4 w-4 rounded border-border" />
 				<span>
-					<span class="block font-medium text-sm">Necessary</span>
-					<span class="block text-muted-foreground text-sm">Required for security, page rendering, and saved site preferences.</span>
+					<span class="block font-medium text-sm">{content.necessary}</span>
+					<span class="block text-muted-foreground text-sm">{content.necessaryDescription}</span>
 				</span>
 			</label>
 			<label class="flex gap-3 rounded-md border border-border p-3">
 				<input id="consent-analytics" type="checkbox" class="mt-1 h-4 w-4 rounded border-border" />
 				<span>
-					<span class="block font-medium text-sm">Analytics</span>
-					<span class="block text-muted-foreground text-sm">Helps us understand site usage and AI crawler visits so we can improve Tedix.</span>
+					<span class="block font-medium text-sm">{content.analytics}</span>
+					<span class="block text-muted-foreground text-sm">{content.analyticsDescription}</span>
 				</span>
 			</label>
 		</div>
@@ -72,21 +83,21 @@
 				class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 font-medium text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				data-consent-action="close"
 			>
-				Cancel
+				{content.cancel}
 			</button>
 			<button
 				type="button"
 				class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 font-medium text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				data-consent-action="save-necessary"
 			>
-				Save necessary only
+				{content.saveNecessary}
 			</button>
 			<button
 				type="button"
 				class="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 font-medium text-primary-foreground text-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				data-consent-action="save"
 			>
-				Save preferences
+				{content.save}
 			</button>
 		</div>
 	</div>

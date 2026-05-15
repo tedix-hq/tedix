@@ -16,6 +16,14 @@ import { ChatGPTDemo } from "./landing/ChatGPTDemo";
 import { IntegrationWorkflow } from "./landing/IntegrationWorkflow";
 import { TediDashboardShowcase } from "./landing/TediDashboardShowcase";
 import { SystemIntegrationDemo, ContentDemo, SoloFounderDemo, RapidDeployDemo } from "./landing/UseCaseDemos";
+import type { HomeContent, Locale } from "../i18n/content";
+
+interface Props {
+	content: HomeContent;
+	locale: Locale;
+}
+
+const { content: t } = Astro.props;
 
 const appAuthUrl = "https://app.tedix.dev/login";
 ---
@@ -41,20 +49,20 @@ const appAuthUrl = "https://app.tedix.dev/login";
       <div class="max-w-xl lg:max-w-2xl">
         <BlurFade client:only="react" delay={0.3} direction="up">
           <h1 class="mb-8 font-bold font-display text-4xl leading-[1.08] tracking-tight sm:text-5xl md:text-6xl lg:text-[4.5rem]">
-            <span class="text-foreground dark:text-white/95">Automate your</span>
+            <span class="text-foreground dark:text-white/95">{t.hero.line1}</span>
             <br />
-            <span class="text-foreground dark:text-white/95">company with</span>
+            <span class="text-foreground dark:text-white/95">{t.hero.line2}</span>
             <br />
-            <span class="bg-gradient-to-r from-violet-600 via-fuchsia-500 to-orange-500 bg-clip-text text-transparent dark:from-violet-400 dark:via-fuchsia-400 dark:to-orange-400">the power of AI.</span>
+            <span class="bg-gradient-to-r from-violet-600 via-fuchsia-500 to-orange-500 bg-clip-text text-transparent dark:from-violet-400 dark:via-fuchsia-400 dark:to-orange-400">{t.hero.line3}</span>
           </h1>
         </BlurFade>
 
         <BlurFade client:only="react" delay={0.45} direction="up">
           <p class="mb-5 max-w-lg font-semibold text-xl leading-snug text-foreground md:text-2xl dark:text-white/90">
-            No code. No complexity. Just natural language. Corporate Safe.
+            {t.hero.subtitle}
           </p>
           <p class="mb-12 max-w-lg text-base leading-relaxed text-muted-foreground dark:text-white/60">
-            Give each teammate an AI assistant that learns your business, automates workflows, and connects all your systems &mdash; giving your whole team superpowers.
+            {t.hero.description}
           </p>
         </BlurFade>
 
@@ -63,13 +71,13 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="cta-pulse-ring">
               <a href={appAuthUrl}>
                 <ShimmerButton client:only="react" shimmerColor="#c084fc" shimmerSize="0.08em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-8 py-3 text-base font-semibold shadow-lg shadow-violet-500/25">
-                  Request Invite Access
+                  {t.hero.primaryCta}
                   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-4 w-4 transition-transform group-hover:translate-x-0.5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                 </ShimmerButton>
               </a>
             </div>
             <a href="#how-it-works" class="inline-flex items-center justify-center rounded-full border border-border bg-background/60 px-8 py-3 text-base font-semibold text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-muted dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
-              See how it works
+              {t.hero.secondaryCta}
             </a>
           </div>
         </BlurFade>
@@ -79,19 +87,19 @@ const appAuthUrl = "https://app.tedix.dev/login";
           <div class="mt-12 flex flex-wrap items-center gap-x-7 gap-y-3">
             <div class="flex items-center gap-2 text-muted-foreground text-sm dark:text-white/55">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-violet-400"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-              <span>GDPR Compliant</span>
+              <span>{t.hero.trustSignals[0]}</span>
             </div>
             <div class="flex items-center gap-2 text-muted-foreground text-sm dark:text-white/55">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-fuchsia-400"><path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z"/><path d="m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9"/><path d="M12 3v6"/></svg>
-              <span>Enterprise-Ready</span>
+              <span>{t.hero.trustSignals[1]}</span>
             </div>
             <div class="flex items-center gap-2 text-muted-foreground text-sm dark:text-white/55">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-              <span>Auditable AI</span>
+              <span>{t.hero.trustSignals[2]}</span>
             </div>
             <div class="flex items-center gap-2 text-muted-foreground text-sm dark:text-white/55">
               <span class="text-base">&#127465;&#127466;</span>
-              <span>Made in Germany</span>
+              <span>{t.hero.trustSignals[3]}</span>
             </div>
           </div>
         </BlurFade>
@@ -106,7 +114,7 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75"></span>
             <span class="relative inline-flex h-2 w-2 rounded-full bg-fuchsia-400"></span>
           </span>
-          <span class="text-xs font-semibold text-fuchsia-600 tracking-wide dark:text-fuchsia-300">Invite-Only Beta &mdash; Limited Spots</span>
+          <span class="text-xs font-semibold text-fuchsia-600 tracking-wide dark:text-fuchsia-300">{t.hero.betaBadge}</span>
         </div>
       </BlurFade>
     </div>
@@ -122,13 +130,12 @@ const appAuthUrl = "https://app.tedix.dev/login";
     <div class="container mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mx-auto max-w-5xl">
         <div class="mb-7 text-center">
-          <p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">The challenge</p>
+          <p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">{t.challenge.eyebrow}</p>
           <h2 class="mb-5 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
-            The AI promise vs. reality
+            {t.challenge.title}
           </h2>
           <p class="mx-auto max-w-2xl text-muted-foreground text-lg leading-relaxed">
-            Tired of hearing AI can do everything &mdash;
-            but still don&rsquo;t know how to leverage it?
+            {t.challenge.description}
           </p>
         </div>
 
@@ -141,14 +148,14 @@ const appAuthUrl = "https://app.tedix.dev/login";
                 <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-100 text-violet-600 dark:bg-violet-900/40 dark:text-violet-400">
                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                 </div>
-                <span class="challenge-badge inline-flex items-center rounded-md bg-violet-600 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-sm shadow-violet-500/40">Complexity</span>
+                <span class="challenge-badge inline-flex items-center rounded-md bg-violet-600 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-sm shadow-violet-500/40">{t.challenge.cards[0].badge}</span>
               </div>
-              <h3 class="challenge-title mb-3 font-bold font-display text-xl text-foreground transition-colors group-hover:text-violet-700 dark:group-hover:text-violet-300 md:text-2xl">Months to deploy AI</h3>
-              <p class="text-muted-foreground text-sm leading-relaxed">You&rsquo;ve tried ChatGPT, Claude, etc but going from &ldquo;cool demo&rdquo; to real business value feels impossible.</p>
+              <h3 class="challenge-title mb-3 font-bold font-display text-xl text-foreground transition-colors group-hover:text-violet-700 dark:group-hover:text-violet-300 md:text-2xl">{t.challenge.cards[0].title}</h3>
+              <p class="text-muted-foreground text-sm leading-relaxed">{t.challenge.cards[0].description}</p>
             </div>
             <figure class="challenge-visual group relative min-h-[270px] overflow-hidden rounded-2xl border border-violet-200/60 bg-white shadow-sm dark:border-violet-800/30 dark:bg-violet-950/20">
-              <img src="/images/challenges/complexity-light.png" alt="A business team overwhelmed by the complexity of turning AI demos into production systems" loading="lazy" class="h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:hidden" />
-              <img src="/images/challenges/complexity.png" alt="A business team overwhelmed by the complexity of turning AI demos into production systems" loading="lazy" class="hidden h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:block" />
+              <img src="/images/challenges/complexity-light.png" alt={t.challenge.cards[0].alt} loading="lazy" class="h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:hidden" />
+              <img src="/images/challenges/complexity.png" alt={t.challenge.cards[0].alt} loading="lazy" class="hidden h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:block" />
             </figure>
           </div>
 
@@ -160,14 +167,14 @@ const appAuthUrl = "https://app.tedix.dev/login";
                 <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-400">
                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                 </div>
-                <span class="challenge-badge inline-flex items-center rounded-md bg-rose-600 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-sm shadow-rose-500/40">Risks</span>
+                <span class="challenge-badge inline-flex items-center rounded-md bg-rose-600 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-sm shadow-rose-500/40">{t.challenge.cards[1].badge}</span>
               </div>
-              <h3 class="challenge-title mb-3 font-bold font-display text-xl text-foreground transition-colors group-hover:text-rose-700 dark:group-hover:text-rose-300 md:text-2xl">AI experimentation is costly</h3>
-              <p class="text-muted-foreground text-sm leading-relaxed">Updating your technology stack causes high costs, and embeds risks due to the earliness of the new technology.</p>
+              <h3 class="challenge-title mb-3 font-bold font-display text-xl text-foreground transition-colors group-hover:text-rose-700 dark:group-hover:text-rose-300 md:text-2xl">{t.challenge.cards[1].title}</h3>
+              <p class="text-muted-foreground text-sm leading-relaxed">{t.challenge.cards[1].description}</p>
             </div>
             <figure class="challenge-visual group relative min-h-[270px] overflow-hidden rounded-2xl border border-rose-200/60 bg-white shadow-sm dark:border-rose-800/30 dark:bg-rose-950/20">
-              <img src="/images/challenges/risks-light.png" alt="A visual metaphor for expensive and risky AI experimentation" loading="lazy" class="h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:hidden" />
-              <img src="/images/challenges/risks.png" alt="A visual metaphor for expensive and risky AI experimentation" loading="lazy" class="hidden h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:block" />
+              <img src="/images/challenges/risks-light.png" alt={t.challenge.cards[1].alt} loading="lazy" class="h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:hidden" />
+              <img src="/images/challenges/risks.png" alt={t.challenge.cards[1].alt} loading="lazy" class="hidden h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:block" />
             </figure>
           </div>
 
@@ -179,24 +186,24 @@ const appAuthUrl = "https://app.tedix.dev/login";
                 <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-fuchsia-100 text-fuchsia-600 dark:bg-fuchsia-900/40 dark:text-fuchsia-400">
                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/></svg>
                 </div>
-                <span class="challenge-badge inline-flex items-center rounded-md bg-fuchsia-600 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-sm shadow-fuchsia-500/40">Silos</span>
+                <span class="challenge-badge inline-flex items-center rounded-md bg-fuchsia-600 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-sm shadow-fuchsia-500/40">{t.challenge.cards[2].badge}</span>
               </div>
-              <h3 class="challenge-title mb-3 font-bold font-display text-xl text-foreground transition-colors group-hover:text-fuchsia-700 dark:group-hover:text-fuchsia-300 md:text-2xl">Chaotic information</h3>
-              <p class="text-muted-foreground text-sm leading-relaxed">Data lives in 15 different tools. Nobody has the full picture. There are many knowledge sources. Decisions take weeks instead of hours.</p>
+              <h3 class="challenge-title mb-3 font-bold font-display text-xl text-foreground transition-colors group-hover:text-fuchsia-700 dark:group-hover:text-fuchsia-300 md:text-2xl">{t.challenge.cards[2].title}</h3>
+              <p class="text-muted-foreground text-sm leading-relaxed">{t.challenge.cards[2].description}</p>
             </div>
             <figure class="challenge-visual group relative min-h-[270px] overflow-hidden rounded-2xl border border-fuchsia-200/60 bg-white shadow-sm dark:border-fuchsia-800/30 dark:bg-fuchsia-950/20">
-              <img src="/images/challenges/silos-light.png" alt="A stressed worker surrounded by tangled app logos and scattered company data" loading="lazy" class="h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:hidden" />
-              <img src="/images/challenges/silos.png" alt="A stressed worker surrounded by tangled app logos and scattered company data" loading="lazy" class="hidden h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:block" />
+              <img src="/images/challenges/silos-light.png" alt={t.challenge.cards[2].alt} loading="lazy" class="h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:hidden" />
+              <img src="/images/challenges/silos.png" alt={t.challenge.cards[2].alt} loading="lazy" class="hidden h-full min-h-[270px] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03] dark:block" />
             </figure>
           </div>
         </div>
 
         <div class="mt-14 text-center">
           <p class="mx-auto max-w-xl font-bold font-display text-xl tracking-tight md:text-2xl">
-            You don&rsquo;t need another AI tool.{" "}
+            {t.challenge.closingPrefix}{" "}
             <br class="hidden sm:block" />
             <AnimatedGradientText client:idle speed="3s" colorFrom="#7c3aed" colorTo="#ea580c" className="font-bold font-display text-2xl md:text-3xl">
-              You need an AI Assistant that understands your business.
+              {t.challenge.closingAccent}
             </AnimatedGradientText>
           </p>
         </div>
@@ -214,13 +221,13 @@ const appAuthUrl = "https://app.tedix.dev/login";
     <div class="container relative z-10 mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mx-auto max-w-6xl">
         <div class="mb-16 text-center">
-          <p class="mb-4 font-medium text-orange-500 text-sm uppercase tracking-[0.2em] dark:text-orange-400">Proven results</p>
+          <p class="mb-4 font-medium text-orange-500 text-sm uppercase tracking-[0.2em] dark:text-orange-400">{t.useCases.eyebrow}</p>
           <h2 class="mb-4 font-bold font-display text-4xl leading-tight tracking-tight md:text-5xl lg:text-6xl">
-            Real companies.{" "}
-            <span class="bg-gradient-to-r from-orange-500 to-fuchsia-500 bg-clip-text text-transparent">Real results.</span>
+            {t.useCases.titlePrefix}{" "}
+            <span class="bg-gradient-to-r from-orange-500 to-fuchsia-500 bg-clip-text text-transparent">{t.useCases.titleAccent}</span>
           </h2>
           <p class="mx-auto max-w-2xl text-muted-foreground text-lg leading-relaxed dark:text-white/50">
-            From global fintechs to one-person companies &mdash; see how tedis (the AI Assistants) are already transforming businesses.
+            {t.useCases.description}
           </p>
         </div>
 
@@ -234,26 +241,26 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div>
               <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-orange-500/20 px-3 py-1 text-xs font-semibold text-orange-500 dark:text-orange-400">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
-                Agentic Commerce
+                {t.useCases.items[0].badge}
               </div>
               <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">
-                Sell your products inside ChatGPT and Claude
+                {t.useCases.items[0].title}
               </h3>
               <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
-                Do you have products and want to sell them in AI chats? Still unsure if it&rsquo;s worth investing in this new channel? Let your AI worker understand your business and build, deploy, and test an easy prototype &mdash; or your entire storefront with product catalog, pricing, and checkout &mdash; across ChatGPT, Claude, and Gemini. Automatically. Don&rsquo;t worry about a thing.
+                {t.useCases.items[0].description}
               </p>
 
               <!-- Testimonial -->
               <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
-                <p class="mb-2 text-xs font-semibold text-orange-500 uppercase tracking-wider dark:text-orange-400">What clients say</p>
+                <p class="mb-2 text-xs font-semibold text-orange-500 uppercase tracking-wider dark:text-orange-400">{t.useCases.testimonialLabel}</p>
                 <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
-                  &ldquo;Tedix impressed us by implementing our Agentic Products Protocol within days and bringing it to life in the ChatGPT ecosystem. Their platform approach to enabling agentic commerce, combined with exceptional execution, made partnering with them an easy decision.&rdquo;
+                  “{t.useCases.items[0].quote}”
                 </blockquote>
                 <div class="flex items-center gap-3">
                   <img src="/images/testimonials/martin-andersen.jpg" alt="Martin D. Andersen" class="h-9 w-9 rounded-full object-cover" loading="lazy" />
                   <div>
                     <div class="font-semibold text-foreground text-sm dark:text-white/80">Martin D. Andersen</div>
-                    <div class="text-muted-foreground text-xs dark:text-white/40">Head of Agentic Commerce (AI), Klarna</div>
+                    <div class="text-muted-foreground text-xs dark:text-white/40">{t.useCases.items[0].attribution}</div>
                   </div>
                   <img src="/images/logos/klarna.svg" alt="Klarna" class="ml-auto h-6 w-auto" loading="lazy" />
                 </div>
@@ -263,7 +270,7 @@ const appAuthUrl = "https://app.tedix.dev/login";
 
           <!-- FOMO bar — brands selling in AI chats -->
           <div class="mt-10 rounded-2xl border border-border/50 bg-card/30 px-8 py-8 dark:border-white/[0.06] dark:bg-white/[0.02]">
-            <p class="mb-6 text-xs font-semibold text-orange-500 uppercase tracking-wider dark:text-orange-400">These brands already sell inside AI chats</p>
+            <p class="mb-6 text-xs font-semibold text-orange-500 uppercase tracking-wider dark:text-orange-400">{t.useCases.brandsLabel}</p>
             <div class="relative mb-8">
               <Marquee client:idle pauseOnHover className="[--duration:35s] [--gap:3rem]">
                 {[
@@ -288,9 +295,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
               <div class="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-muted/40 to-transparent dark:from-[#0c0a09]"></div>
             </div>
             <div class="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
-              <span class="font-bold font-display text-lg text-foreground/70 dark:text-white/70">Where&rsquo;s your company?</span>
+              <span class="font-bold font-display text-lg text-foreground/70 dark:text-white/70">{t.useCases.whereCompany}</span>
               <a href={appAuthUrl} class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-orange-500 to-fuchsia-500 px-5 py-2 text-sm font-bold text-white transition-all hover:from-orange-400 hover:to-fuchsia-400">
-                Get your Tedi
+                {t.useCases.getYourTedi}
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
               </a>
             </div>
@@ -299,25 +306,25 @@ const appAuthUrl = "https://app.tedix.dev/login";
 
         <div class="mb-20">
           <div class="grid items-start gap-10 lg:grid-cols-2">
-            <img src="/images/ai-integration-layer.png" alt="AI Integration Layer" class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            <img src="/images/ai-integration-layer.png" alt={t.useCases.items[1].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
             <div>
               <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-blue-500/20 px-3 py-1 text-xs font-semibold text-blue-400">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                System Integration
+                {t.useCases.items[1].badge}
               </div>
               <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">
-                Bridge legacy systems and AI &mdash; in days, not months
+                {t.useCases.items[1].title}
               </h3>
               <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
-                Is your company struggling to connect existing systems with AI? Your tedi analyzes your infrastructure, identifies the most critical integration point, and connects your core systems to your development tools &mdash; so you can start deploying and experimenting right away.
+                {t.useCases.items[1].description}
               </p>
               <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
-                <p class="mb-2 text-xs font-semibold text-blue-400 uppercase tracking-wider">What clients say</p>
+                <p class="mb-2 text-xs font-semibold text-blue-400 uppercase tracking-wider">{t.useCases.testimonialLabel}</p>
                 <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
-                  &ldquo;As a 10-year-old company, changing existing systems to adopt AI felt impossible. Tedix understood our needs and in a matter of days connected our core system to our development tools.&rdquo;
+                  “{t.useCases.items[1].quote}”
                 </blockquote>
                 <div class="flex items-center gap-3">
-                  <span class="rounded-full bg-blue-500/15 px-3 py-1 text-[10px] font-bold text-blue-400">Energy &amp; AI</span>
+                  <span class="rounded-full bg-blue-500/15 px-3 py-1 text-[10px] font-bold text-blue-400">{t.useCases.items[1].attribution}</span>
                 </div>
               </div>
             </div>
@@ -330,42 +337,43 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div>
               <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-fuchsia-500/20 px-3 py-1 text-xs font-semibold text-fuchsia-400">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>
-                GEO &amp; Content
+                {t.useCases.items[2].badge}
               </div>
-              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">From 0 to full GEO strategy.</h3>
+              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">{t.useCases.items[2].title}</h3>
               <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
-                Need to reposition your brand for new customer segments? Your tedi learns your brand voice, researches your industry, and creates high-quality, SEO-optimized content that attracts the right audience &mdash; all aligned perfectly to how you sound.
+                {t.useCases.items[2].description}
               </p>
               <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
-                <p class="mb-2 text-xs font-semibold text-fuchsia-400 uppercase tracking-wider">What clients say</p>
+                <p class="mb-2 text-xs font-semibold text-fuchsia-400 uppercase tracking-wider">{t.useCases.testimonialLabel}</p>
                 <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
-                  &ldquo;The tedi assigned to us surprised us with deep expertise and research-style content perfectly aligned to our brand voice. It was like having a senior content strategist on the team.&rdquo;
+                  “{t.useCases.items[2].quote}”
                 </blockquote>
-                <span class="text-sm font-medium text-muted-foreground dark:text-white/40">Enterprise client &mdash; Expert content delivered autonomously</span>
+                <span class="text-sm font-medium text-muted-foreground dark:text-white/40">{t.useCases.items[2].attribution}</span>
               </div>
             </div>
-            <img src="/images/geo-tedix.png" alt="GEO & Content Strategy" class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            <img src="/images/geo-tedix.png" alt={t.useCases.items[2].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
           </div>
         </div>
 
         <!-- ── USE CASE 4: Solo Founder — widget left, content right ── -->
         <div class="mb-20">
           <div class="grid items-start gap-10 lg:grid-cols-2">
-<img src="/images/solo-founder.png" alt="Solo founder working with tedi AI" class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+<img src="/images/solo-founder.png" alt={t.useCases.items[3].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
             <div>
               <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-orange-500/20 px-3 py-1 text-xs font-semibold text-orange-400">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-                Solo Founder
+                {t.useCases.items[3].badge}
               </div>
-              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">Your AI assistant and teammate that will take tasks away from your shoulders</h3>
+              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">{t.useCases.items[3].title}</h3>
               <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
-                Running a company alone with no time to improve your platform, website or implement new strategies? Your tedi starts as an intern in your company and slowly becomes an expert in your business, growing beyond the initial scope &mdash; from minor changes on your website to a full redesign of your brand, all from your Discord channel.
+                {t.useCases.items[3].description}
               </p>
               <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
-                <p class="mb-2 text-xs font-semibold text-orange-400 uppercase tracking-wider">What clients say</p>
+                <p class="mb-2 text-xs font-semibold text-orange-400 uppercase tracking-wider">{t.useCases.testimonialLabel}</p>
                 <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
-                  &ldquo;As soon as my tedi was assigned, he already knew and had context over my company and services, and quickly grew beyond the initial scope &mdash; from minor changes on my site, to GEO optimization to redesigning my entire platform. It&rsquo;s like having a full team.&rdquo;
+                  “{t.useCases.items[3].quote}”
                 </blockquote>
+                <span class="text-sm font-medium text-muted-foreground dark:text-white/40">{t.useCases.items[3].attribution}</span>
               </div>
             </div>
           </div>
@@ -377,21 +385,21 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div>
               <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-400">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                Rapid Deployment
+                {t.useCases.items[4].badge}
               </div>
-              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">A year-long project, delivered in days</h3>
+              <h3 class="mb-4 font-bold font-display text-2xl leading-tight md:text-3xl">{t.useCases.items[4].title}</h3>
               <p class="mb-6 text-foreground/70 text-base leading-relaxed dark:text-white/70">
-                Too many projects, too few hands? Your tedi can take an idea from concept to live platform in days &mdash; what would normally take months of planning, development, and deployment. Focus on the vision, let your tedi handle the execution.
+                {t.useCases.items[4].description}
               </p>
               <div class="rounded-xl border border-border/50 bg-card/50 p-5 dark:border-white/[0.08] dark:bg-white/[0.03]">
-                <p class="mb-2 text-xs font-semibold text-emerald-400 uppercase tracking-wider">What clients say</p>
+                <p class="mb-2 text-xs font-semibold text-emerald-400 uppercase tracking-wider">{t.useCases.testimonialLabel}</p>
                 <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
-                  &ldquo;Tedix brought MiMexTrade to life in a matter of days. What we thought would take over a year was deployed and ready. Now we&rsquo;re securing the budget to scale it across all of Germany.&rdquo;
+                  “{t.useCases.items[4].quote}”
                 </blockquote>
-                <span class="text-sm font-medium text-muted-foreground dark:text-white/40">SRE &mdash; Mexican Embassy in Germany</span>
+                <span class="text-sm font-medium text-muted-foreground dark:text-white/40">{t.useCases.items[4].attribution}</span>
               </div>
             </div>
-            <img src="/images/mimextrade.png" alt="MiMexTrade platform built by tedi" class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            <img src="/images/mimextrade.png" alt={t.useCases.items[4].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
           </div>
         </div>
 
@@ -406,12 +414,12 @@ const appAuthUrl = "https://app.tedix.dev/login";
     <div class="container mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mx-auto max-w-6xl">
         <div class="mb-10 text-center">
-          <p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">Integrations</p>
+          <p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">{t.integrations.eyebrow}</p>
           <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl gradient-shift-text">
-            Connect all your systems in one brain
+            {t.integrations.title}
           </h2>
           <p class="mx-auto max-w-xl text-muted-foreground text-lg leading-relaxed">
-            Your tedi plugs into the tools you already use &mdash; no custom integrations needed.
+            {t.integrations.description}
           </p>
         </div>
         <IntegrationWorkflow client:visible />
@@ -426,9 +434,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
     <div class="container mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mx-auto max-w-5xl">
         <div class="mb-14 text-center">
-          <p class="mb-4 font-medium text-amber-600 text-sm uppercase tracking-[0.2em] dark:text-amber-400">Trust &amp; Security</p>
+          <p class="mb-4 font-medium text-amber-600 text-sm uppercase tracking-[0.2em] dark:text-amber-400">{t.trust.eyebrow}</p>
           <h2 class="font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
-            Enterprise-grade. Auditable. Yours.
+            {t.trust.title}
           </h2>
         </div>
 
@@ -439,9 +447,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100/80 dark:bg-amber-900/30">
               <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-600 dark:text-amber-400"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg">GDPR Compliant</h3>
+            <h3 class="mb-2 font-bold font-display text-lg">{t.trust.cards[0].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed">
-              German-made. Your data stays in EU infrastructure. Full data processing agreement included.
+              {t.trust.cards[0].description}
             </p>
           </div>
 
@@ -450,9 +458,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-100/80 dark:bg-violet-900/30">
               <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-violet-600 dark:text-violet-400"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg">Every decision auditable</h3>
+            <h3 class="mb-2 font-bold font-display text-lg">{t.trust.cards[1].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed">
-              Your tedi explains WHY it made every decision, citing specific evidence. Not a black box &mdash; a glass box.
+              {t.trust.cards[1].description}
             </p>
           </div>
 
@@ -461,9 +469,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-fuchsia-100/80 dark:bg-fuchsia-900/30">
               <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-fuchsia-600 dark:text-fuchsia-400"><path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z"/><path d="m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9"/><path d="M12 3v6"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg">You own the intelligence</h3>
+            <h3 class="mb-2 font-bold font-display text-lg">{t.trust.cards[2].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed">
-              All knowledge your tedi develops is YOUR intellectual property. Exportable. Portable. Owned by your org.
+              {t.trust.cards[2].description}
             </p>
           </div>
         </div>
@@ -475,9 +483,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100/80 dark:bg-blue-900/30">
               <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-600 dark:text-blue-400"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg">Corporate Safe</h3>
+            <h3 class="mb-2 font-bold font-display text-lg">{t.trust.cards[3].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed">
-              Multi-tenancy, permissions, and guardrails built in. Every AI assistant runs with the exact permissions you define &mdash; in its own sandbox, protected from external threats.
+              {t.trust.cards[3].description}
             </p>
           </div>
 
@@ -486,9 +494,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100/80 dark:bg-emerald-900/30">
               <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-600 dark:text-emerald-400"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/><path d="m15 5 3 3"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg">Zero Integration Complexity</h3>
+            <h3 class="mb-2 font-bold font-display text-lg">{t.trust.cards[4].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed">
-              Your tedi adapts to your existing IT infrastructure &mdash; no migrations, no rewrites. Like an intern on day 100, it gets smarter and more knowledgeable about your business over time.
+              {t.trust.cards[4].description}
             </p>
           </div>
         </div>
@@ -504,7 +512,7 @@ const appAuthUrl = "https://app.tedix.dev/login";
   <section class="relative scroll-mt-28 overflow-hidden bg-background py-14 md:py-20 dark:bg-[#0c0a09]" id="how-it-works">
     <div class="container mx-auto px-4 sm:px-6 lg:px-8">
       <div class="relative overflow-hidden rounded-[2rem] border border-violet-100/80 bg-gradient-to-b from-white via-violet-50/35 to-white shadow-[0_24px_80px_rgba(76,29,149,0.08)] dark:border-white/10 dark:from-[#12081f] dark:via-[#100718] dark:to-[#0c0a09]">
-        <OperationalTimeline client:visible />
+        <OperationalTimeline client:visible content={t.timeline} />
         <div class="px-6 pb-16 md:px-10 md:pb-20">
           <TediDashboardShowcase client:visible />
         </div>
@@ -519,13 +527,13 @@ const appAuthUrl = "https://app.tedix.dev/login";
     <div class="container relative z-10 mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mx-auto max-w-6xl">
         <div class="mb-14 text-center">
-          <p class="mb-4 font-medium text-emerald-400 text-sm uppercase tracking-[0.2em]">The economics</p>
+          <p class="mb-4 font-medium text-emerald-400 text-sm uppercase tracking-[0.2em]">{t.economics.eyebrow}</p>
           <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl">
-            Why your tedi gets{" "}
-            <span class="bg-gradient-to-r from-emerald-400 to-teal-400 bg-clip-text text-transparent">cheaper over time</span>
+            {t.economics.titlePrefix}{" "}
+            <span class="bg-gradient-to-r from-emerald-400 to-teal-400 bg-clip-text text-transparent">{t.economics.titleAccent}</span>
           </h2>
           <p class="mx-auto max-w-xl text-muted-foreground text-lg leading-relaxed dark:text-white/50">
-            Every interaction builds intelligence that future interactions reuse — for free.
+            {t.economics.description}
           </p>
         </div>
 
@@ -535,9 +543,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20">
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-400"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">Compiled patterns</h3>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">{t.economics.cards[0].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed dark:text-white/40">
-              After 3+ successes, your tedi compiles decisions into directives. No LLM call needed next time.
+              {t.economics.cards[0].description}
             </p>
           </div>
 
@@ -546,9 +554,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/20">
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-teal-400"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">Muscle memory</h3>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">{t.economics.cards[1].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed dark:text-white/40">
-              Recurring tasks crystallize into executable skills. Zero tokens. Instant execution.
+              {t.economics.cards[1].description}
             </p>
           </div>
 
@@ -557,9 +565,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/20">
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-cyan-400"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">Calibrated retrieval</h3>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">{t.economics.cards[2].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed dark:text-white/40">
-              Useful facts get boosted. Noise gets penalized. Context gets smaller and more precise over time.
+              {t.economics.cards[2].description}
             </p>
           </div>
 
@@ -568,9 +576,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/20">
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-400"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
             </div>
-            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">Auditable intelligence</h3>
+            <h3 class="mb-2 font-bold font-display text-lg text-foreground dark:text-white">{t.economics.cards[3].title}</h3>
             <p class="text-muted-foreground text-sm leading-relaxed dark:text-white/40">
-              Every fact has a confidence score, usage history, and feedback signals. You see exactly why costs dropped.
+              {t.economics.cards[3].description}
             </p>
           </div>
         </div>
@@ -589,25 +597,25 @@ const appAuthUrl = "https://app.tedix.dev/login";
           <div class="font-bold font-display text-4xl tracking-tight md:text-5xl">
             <NumberTicker client:idle value={476} className="text-foreground" />
           </div>
-          <p class="mt-1 text-muted-foreground text-sm">tools built</p>
+          <p class="mt-1 text-muted-foreground text-sm">{t.stats[0]}</p>
         </div>
         <div class="text-center">
           <div class="font-bold font-display text-4xl tracking-tight md:text-5xl">
             <NumberTicker client:idle value={14} className="text-foreground" />
           </div>
-          <p class="mt-1 text-muted-foreground text-sm">apps live</p>
+          <p class="mt-1 text-muted-foreground text-sm">{t.stats[1]}</p>
         </div>
         <div class="text-center">
           <div class="font-bold font-display text-4xl tracking-tight md:text-5xl">
             <NumberTicker client:idle value={278} className="text-foreground" />
           </div>
-          <p class="mt-1 text-muted-foreground text-sm">catalog entries</p>
+          <p class="mt-1 text-muted-foreground text-sm">{t.stats[2]}</p>
         </div>
         <div class="text-center">
           <div class="font-bold font-display text-4xl tracking-tight md:text-5xl">
             <NumberTicker client:idle value={5} className="text-foreground" />
           </div>
-          <p class="mt-1 text-muted-foreground text-sm">AI platforms</p>
+          <p class="mt-1 text-muted-foreground text-sm">{t.stats[3]}</p>
         </div>
       </div>
     </div>
@@ -619,31 +627,31 @@ const appAuthUrl = "https://app.tedix.dev/login";
   <section class="pt-8 pb-16 md:pt-10 md:pb-20 dark:bg-muted/5">
     <div class="container mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mx-auto max-w-4xl">
-        <p class="mb-8 text-center font-medium text-muted-foreground/60 text-xs uppercase tracking-[0.2em]">Backed by</p>
+        <p class="mb-8 text-center font-medium text-muted-foreground/60 text-xs uppercase tracking-[0.2em]">{t.backedBy.eyebrow}</p>
         <div class="flex flex-wrap items-center justify-center gap-x-10 gap-y-8">
           <!-- BMWK -->
           <a href="https://www.bundeswirtschaftsministerium.de/Navigation/EN/Home/home.html" target="_blank" rel="noopener" class="group flex flex-col items-center gap-2 transition-opacity hover:opacity-80">
             <img src="/images/backed/bmwk.svg" alt="BMWK" class="h-10 w-auto object-contain dark:brightness-150 dark:opacity-80" loading="lazy" />
             <span class="font-bold font-display text-sm text-foreground/80">BMWK</span>
-            <span class="text-[10px] text-muted-foreground">German Federal Ministry</span>
+            <span class="text-[10px] text-muted-foreground">{t.backedBy.bmwk}</span>
           </a>
           <!-- AI NATION -->
           <a href="https://www.ai-nation.de/" target="_blank" rel="noopener" class="group flex flex-col items-center gap-2 transition-opacity hover:opacity-80">
             <img src="/images/backed/ai-nation.svg" alt="AI Nation" class="h-10 w-auto object-contain dark:brightness-150 dark:opacity-80" loading="lazy" />
             <span class="font-bold font-display text-sm text-foreground/80">AI NATION</span>
-            <span class="text-[10px] text-muted-foreground">Accelerator</span>
+            <span class="text-[10px] text-muted-foreground">{t.backedBy.aiNation}</span>
           </a>
           <!-- Munich Ecosystem -->
           <a href="https://www.munich-ecosystem.de/" target="_blank" rel="noopener" class="group flex flex-col items-center gap-2 transition-opacity hover:opacity-80">
             <img src="/images/backed/munich-ecosystem.svg" alt="Munich Innovation Ecosystem" class="h-10 w-auto object-contain dark:brightness-150 dark:opacity-80" loading="lazy" />
             <span class="font-bold font-display text-sm text-foreground/80">Munich Innovation Ecosystem</span>
-            <span class="text-[10px] text-muted-foreground">Innovation Hub</span>
+            <span class="text-[10px] text-muted-foreground">{t.backedBy.munich}</span>
           </a>
           <!-- Reaktor Berlin -->
           <a href="https://reaktor.berlin/" target="_blank" rel="noopener" class="group flex flex-col items-center gap-2 transition-opacity hover:opacity-80">
             <img src="/images/backed/reaktor-berlin.svg" alt="Reaktor Berlin" class="h-10 w-auto object-contain dark:brightness-150 dark:opacity-80" loading="lazy" />
             <span class="font-bold font-display text-sm text-foreground/80">Reaktor Berlin</span>
-            <span class="text-[10px] text-muted-foreground">Startup Hub</span>
+            <span class="text-[10px] text-muted-foreground">{t.backedBy.reaktor}</span>
           </a>
           <!-- YLAI + YTILI — U.S. State Dept. -->
           <div class="group flex flex-col items-center gap-2 transition-opacity hover:opacity-80">
@@ -660,7 +668,7 @@ const appAuthUrl = "https://app.tedix.dev/login";
               </a>
             </div>
             <span class="font-bold font-display text-sm text-foreground/80">YLAI &amp; YTILI</span>
-            <span class="text-[10px] text-muted-foreground">U.S. State Dept.</span>
+            <span class="text-[10px] text-muted-foreground">{t.backedBy.state}</span>
           </div>
         </div>
       </div>
@@ -677,19 +685,19 @@ const appAuthUrl = "https://app.tedix.dev/login";
         <div class="mb-12 text-center">
           <div class="mb-6 inline-flex items-center gap-2 rounded-full border border-amber-200/60 bg-white/60 px-5 py-2 font-medium text-amber-700 text-sm backdrop-blur-sm dark:border-amber-800/40 dark:bg-white/5 dark:text-amber-200">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg>
-            Latest Insights
+            {t.blog.eyebrow}
           </div>
           <h2 class="mb-6 font-bold font-display text-4xl leading-tight tracking-tight md:text-5xl">
-            Learn how AI commerce works
+            {t.blog.title}
           </h2>
           <p class="mx-auto mb-10 max-w-xl text-amber-900/60 text-lg leading-relaxed dark:text-muted-foreground">
-            Strategies, case studies, and playbooks for selling inside AI chats — written by our tedi.
+            {t.blog.description}
           </p>
           <a
             href="https://blog.tedix.dev/posts/"
             class="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white/60 px-6 py-3 font-semibold text-amber-700 backdrop-blur-sm transition-all hover:bg-white/80 hover:shadow-md dark:border-amber-800/40 dark:bg-white/5 dark:text-amber-300 dark:hover:bg-white/10"
           >
-            Read the blog
+            {t.blog.cta}
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </a>
         </div>
@@ -713,47 +721,47 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75"></span>
             <span class="relative inline-flex h-2 w-2 rounded-full bg-fuchsia-400"></span>
           </span>
-          <span class="text-sm font-semibold text-fuchsia-300 tracking-wide">Invite-Only Beta</span>
+          <span class="text-sm font-semibold text-fuchsia-300 tracking-wide">{t.cta.badge}</span>
         </div>
 
         <h2 class="mb-6 font-bold font-display text-5xl leading-[1.1] tracking-tight sm:text-6xl md:text-7xl lg:text-8xl">
-          This isn&rsquo;t for<br />everyone.
+          {t.cta.titleLine1}<br />{t.cta.titleLine2}
         </h2>
 
         <p class="mx-auto mb-10 max-w-xl text-muted-foreground text-lg leading-relaxed dark:text-white/50">
-          We&rsquo;re onboarding companies one at a time so every tedi gets the attention it deserves. Currently accepting applications for our closed beta.
+          {t.cta.description}
         </p>
 
         <div class="mx-auto mb-12 flex flex-wrap justify-center gap-6 text-white/40 text-sm">
           <span class="flex items-center gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-violet-400"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            Invite-only access
+            {t.cta.signals[0]}
           </span>
           <span class="flex items-center gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-fuchsia-400"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            Limited spots per cohort
+            {t.cta.signals[1]}
           </span>
           <span class="flex items-center gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-            Next cohort: May 2026
+            {t.cta.signals[2]}
           </span>
         </div>
 
         <a href={appAuthUrl}>
           <ShimmerButton client:idle shimmerColor="#e879f9" shimmerSize="0.1em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-12 py-5 text-xl font-bold shadow-[0_0_40px_rgba(192,38,211,0.3)]">
-            Request Invite Access
+            {t.cta.primary}
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-5 w-5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </ShimmerButton>
         </a>
 
         <p class="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-white/35 text-sm">
-          <span>&#10003; Free to start</span>
+          <span>&#10003; {t.cta.footnotes[0]}</span>
           <span>&bull;</span>
-          <span>&#10003; Setup in 24 hours</span>
+          <span>&#10003; {t.cta.footnotes[1]}</span>
           <span>&bull;</span>
-          <span>&#10003; No commitment</span>
+          <span>&#10003; {t.cta.footnotes[2]}</span>
           <span>&bull;</span>
-          <span>&#10003; Cancel anytime</span>
+          <span>&#10003; {t.cta.footnotes[3]}</span>
         </p>
       </div>
     </div>
@@ -803,4 +811,3 @@ const appAuthUrl = "https://app.tedix.dev/login";
   animation: gradientShift 5s ease infinite;
 }
 </style>
-

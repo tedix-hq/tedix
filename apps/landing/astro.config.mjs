@@ -10,6 +10,13 @@ export default defineConfig({
 	site: "https://tedix.dev",
 	output: "server",
 	trailingSlash: "always",
+	i18n: {
+		defaultLocale: "en",
+		locales: ["en", "de", "es"],
+		routing: {
+			prefixDefaultLocale: false,
+		},
+	},
 	prefetch: {
 		defaultStrategy: "viewport",
 	},

@@ -1,7 +1,14 @@
 ---
+import { defaultLocale, getLocaleContent, localizeHomePath, type Locale } from "../i18n/content";
+
+interface Props {
+	locale?: Locale;
+}
+
+const { locale = defaultLocale } = Astro.props;
+const content = getLocaleContent(locale).footer;
 const siteName = "Tedix";
 const socialLinks: Record<string, string> = {};
-const tagline = "Helping brands thrive in the age of AI Commerce.";
 const legalName = "Tedix GbR";
 
 // Social link SVG icon class
@@ -17,7 +24,7 @@ const svgClass = "h-5 w-5";
 					<img src="/images/tedi-astronaut-waving.png" alt="Tedix" class="h-8 w-8 object-contain" />
 					<h3 class="font-bold font-display text-lg">{siteName}</h3>
 				</div>
-				<p class="text-muted-foreground text-sm">{tagline}</p>
+				<p class="text-muted-foreground text-sm">{content.tagline}</p>
 				<div class="flex space-x-4">
 					{socialLinks.github && (
 						<a href={socialLinks.github} target="_blank" rel="noopener noreferrer" class={iconClass} aria-label="GitHub">
@@ -55,32 +62,32 @@ const svgClass = "h-5 w-5";
 			</div>
 
 			<div>
-				<h4 class="mb-4 font-semibold">Product</h4>
+				<h4 class="mb-4 font-semibold">{content.product}</h4>
 				<ul class="space-y-2 text-muted-foreground text-sm">
-					<li><a href="/apps/" class="transition-colors hover:text-foreground">App Store</a></li>
-					<li><a href="/#how-it-works" class="transition-colors hover:text-foreground">How It Works</a></li>
-					<li><a href="/#why-tedix" class="transition-colors hover:text-foreground">Why Tedix</a></li>
+					<li><a href="/apps/" class="transition-colors hover:text-foreground">{content.appStore}</a></li>
+					<li><a href={localizeHomePath(locale, "how-it-works")} class="transition-colors hover:text-foreground">{content.howItWorks}</a></li>
+					<li><a href={localizeHomePath(locale, "why-tedix")} class="transition-colors hover:text-foreground">{content.whyTedix}</a></li>
 				</ul>
 			</div>
 
 			<div>
-				<h4 class="mb-4 font-semibold">Company</h4>
+				<h4 class="mb-4 font-semibold">{content.company}</h4>
 				<ul class="space-y-2 text-muted-foreground text-sm">
-					<li><a href="https://blog.tedix.dev/posts/" class="transition-colors hover:text-foreground">Blog</a></li>
-					<li><a href="/contact" class="transition-colors hover:text-foreground">Contact</a></li>
+					<li><a href="https://blog.tedix.dev/posts/" class="transition-colors hover:text-foreground">{content.blog}</a></li>
+					<li><a href="/contact" class="transition-colors hover:text-foreground">{content.contact}</a></li>
 				</ul>
 			</div>
 
 			<div>
-				<h4 class="mb-4 font-semibold">Legal</h4>
+				<h4 class="mb-4 font-semibold">{content.legal}</h4>
 				<ul class="space-y-2 text-muted-foreground text-sm">
-					<li><a href="/imprint" class="transition-colors hover:text-foreground">Imprint</a></li>
-					<li><a href="/terms" class="transition-colors hover:text-foreground">Terms of Service</a></li>
-					<li><a href="/privacy" class="transition-colors hover:text-foreground">Privacy Policy</a></li>
-					<li><a href="/cookies" class="transition-colors hover:text-foreground">Cookie Policy</a></li>
+					<li><a href="/imprint" class="transition-colors hover:text-foreground">{content.imprint}</a></li>
+					<li><a href="/terms" class="transition-colors hover:text-foreground">{content.terms}</a></li>
+					<li><a href="/privacy" class="transition-colors hover:text-foreground">{content.privacy}</a></li>
+					<li><a href="/cookies" class="transition-colors hover:text-foreground">{content.cookies}</a></li>
 					<li>
 						<button type="button" class="text-left transition-colors hover:text-foreground" data-consent-settings>
-							Cookie Settings
+							{content.cookieSettings}
 						</button>
 					</li>
 				</ul>
@@ -88,7 +95,7 @@ const svgClass = "h-5 w-5";
 		</div>
 
 		<div class="mt-12 flex flex-col items-center justify-between border-border border-t pt-8 text-muted-foreground text-sm md:flex-row">
-			<p>&copy; {new Date().getFullYear()} {legalName}. All rights reserved.</p>
+			<p>&copy; {new Date().getFullYear()} {legalName}. {content.rights}</p>
 		</div>
 	</div>
 </footer>

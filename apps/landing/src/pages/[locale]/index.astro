@@ -1,0 +1,17 @@
+---
+import HomePage from "../../components/HomePage.astro";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { getLocaleContent, isLocale, type Locale } from "../../i18n/content";
+
+const requestedLocale = Astro.params.locale;
+if (!isLocale(requestedLocale)) {
+	return Astro.redirect("/");
+}
+
+const locale = requestedLocale as Locale;
+const content = getLocaleContent(locale);
+---
+
+<BaseLayout title={content.meta.title} description={content.meta.description} locale={locale}>
+	<HomePage content={content.home} locale={locale} />
+</BaseLayout>

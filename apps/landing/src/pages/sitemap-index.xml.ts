@@ -29,7 +29,10 @@ export const GET: APIRoute = async ({ request }) => {
 	// Blog posts live on blog.tedix.dev (Emdash) — not in this sitemap.
 	// App catalog sitemap only on tedix base domains, not customer CMS subdomains.
 	const sitemaps = isTedixBaseDomain(hostname)
-		? [{ loc: `${baseUrl}/sitemap-apps.xml`, lastmod: now }]
+		? [
+				{ loc: `${baseUrl}/sitemap-pages.xml`, lastmod: now },
+				{ loc: `${baseUrl}/sitemap-apps.xml`, lastmod: now },
+			]
 		: [];
 
 	const entries = sitemaps
