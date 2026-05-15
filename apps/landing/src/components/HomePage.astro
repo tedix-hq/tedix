@@ -26,7 +26,7 @@ interface Props {
 const { content: t } = Astro.props;
 
 const appAuthUrl = "https://app.tedix.dev/login";
-const heroRailStyle = "max-width: calc(100% - 20px);";
+const heroRailStyle = "max-width: min(calc(100% - 20px), 1280px);";
 ---
 
 <div class="relative flex min-h-screen flex-col">
