@@ -128,7 +128,7 @@ function HoverSheen({
 
 	return (
 		<span
-			className={`pointer-events-none absolute inset-y-[-35%] left-[-70%] z-0 w-1/2 rotate-12 bg-gradient-to-r ${colors[tone]} blur-sm transition-transform duration-700 ease-out group-hover:translate-x-[360%]`}
+			className={`pointer-events-none absolute inset-y-[-35%] left-[-70%] z-0 w-1/2 rotate-12 bg-gradient-to-r ${colors[tone]} opacity-0 blur-sm transition-[transform,opacity] duration-700 ease-out group-hover:translate-x-[360%] group-hover:opacity-100`}
 		/>
 	);
 }
@@ -161,6 +161,7 @@ function NeonPath({
 				</linearGradient>
 			</defs>
 			<path
+				className="dark:opacity-0"
 				d={d}
 				fill="none"
 				stroke={shadow}
@@ -169,6 +170,7 @@ function NeonPath({
 				strokeWidth="20"
 			/>
 			<path
+				className="dark:opacity-0"
 				d={d}
 				fill="none"
 				stroke="white"
@@ -233,7 +235,7 @@ function DepartmentCard({ item, index }: { item: FlowItem; index: number }) {
 
 	return (
 		<motion.div
-			className="group absolute left-0 flex h-[68px] w-[190px] items-center gap-4 rounded-lg border border-violet-300/20 bg-gradient-to-br from-[#2a106a] via-[#1a0748] to-[#0e0328] px-5 text-white shadow-[0_18px_38px_rgba(40,16,98,0.22),0_0_24px_rgba(124,58,237,0.22)] transition-shadow hover:shadow-[0_20px_42px_rgba(40,16,98,0.28),0_0_34px_rgba(139,92,246,0.42)]"
+			className="group absolute left-0 flex h-[68px] w-[190px] items-center gap-4 overflow-hidden rounded-lg border border-violet-300/20 bg-gradient-to-br from-[#2a106a] via-[#1a0748] to-[#0e0328] px-5 text-white shadow-[0_18px_38px_rgba(40,16,98,0.22),0_0_24px_rgba(124,58,237,0.22)] transition-shadow hover:shadow-[0_20px_42px_rgba(40,16,98,0.28),0_0_34px_rgba(139,92,246,0.42)]"
 			style={{ top: 48 + index * 88 }}
 			whileHover={{ x: 4, scale: 1.02 }}
 			transition={{ duration: 0.2, ease: "easeOut" }}
@@ -259,7 +261,7 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 			whileHover={{ x: -4, scale: 1.01 }}
 			transition={{ duration: 0.2, ease: "easeOut" }}
 		>
-			<div className="group relative flex h-12 w-[140px] items-center gap-3 rounded-lg border border-violet-300/35 bg-white px-4 text-[#201043] shadow-[0_14px_28px_rgba(236,72,153,0.12)] transition-shadow hover:shadow-[0_14px_30px_rgba(124,58,237,0.2),0_0_22px_rgba(236,72,153,0.22)] dark:bg-white/[0.07] dark:text-white/85 dark:border-violet-500/25">
+			<div className="group relative flex h-12 w-[140px] items-center gap-3 overflow-hidden rounded-lg border border-violet-300/35 bg-white px-4 text-[#201043] shadow-[0_14px_28px_rgba(236,72,153,0.12)] transition-shadow hover:shadow-[0_14px_30px_rgba(124,58,237,0.2),0_0_22px_rgba(236,72,153,0.22)] dark:bg-white/[0.07] dark:text-white/85 dark:border-violet-500/25">
 				<HoverSheen tone="violet" />
 				<span className="-left-2 absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
 				<SourceIcon className="relative z-10 h-5 w-5 shrink-0 text-violet-600" />
@@ -418,7 +420,7 @@ function DesktopWorkflow() {
 			</motion.div>
 
 			<motion.div
-				className="group absolute top-[158px] left-[412px] flex h-[228px] w-[280px] flex-col items-center justify-center rounded-[28px] border border-violet-300/70 bg-white/96 px-8 py-7 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)] dark:bg-[#130825]/90 dark:border-violet-500/30 dark:shadow-[0_22px_60px_rgba(124,58,237,0.35),0_0_34px_rgba(236,72,153,0.25)]"
+				className="group absolute top-[158px] left-[412px] flex h-[228px] w-[280px] flex-col items-center justify-center overflow-hidden rounded-[28px] border border-violet-300/70 bg-white/96 px-8 py-7 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)] dark:bg-[#130825]/90 dark:border-violet-500/30 dark:shadow-[0_22px_60px_rgba(124,58,237,0.35),0_0_34px_rgba(236,72,153,0.25)]"
 				whileHover={{ scale: 1.015 }}
 				transition={{ duration: 0.2, ease: "easeOut" }}
 			>
