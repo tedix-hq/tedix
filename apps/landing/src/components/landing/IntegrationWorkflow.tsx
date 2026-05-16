@@ -121,14 +121,14 @@ function HoverSheen({
 	tone?: "violet" | "pink" | "white";
 }) {
 	const colors = {
-		violet: "from-transparent via-violet-200/35 to-transparent",
-		pink: "from-transparent via-pink-100/40 to-transparent",
-		white: "from-transparent via-white/45 to-transparent",
+		violet: "from-transparent via-violet-50/70 to-transparent",
+		pink: "from-transparent via-pink-50/70 to-transparent",
+		white: "from-transparent via-white/85 to-transparent",
 	};
 
 	return (
 		<span
-			className={`pointer-events-none absolute inset-y-[-35%] left-[-70%] z-0 w-1/2 rotate-12 bg-gradient-to-r ${colors[tone]} opacity-0 blur-sm transition-[transform,opacity] duration-700 ease-out group-hover:translate-x-[360%] group-hover:opacity-100`}
+			className={`pointer-events-none absolute inset-y-[-50%] left-[-85%] z-0 w-2/3 rotate-12 bg-gradient-to-r ${colors[tone]} opacity-0 mix-blend-screen blur-[1px] transition-[transform,opacity] duration-900 ease-out group-hover:translate-x-[330%] group-hover:opacity-100`}
 		/>
 	);
 }
@@ -235,7 +235,7 @@ function DepartmentCard({ item, index }: { item: FlowItem; index: number }) {
 
 	return (
 		<motion.div
-			className="group absolute left-0 flex h-[68px] w-[190px] items-center gap-4 overflow-hidden rounded-lg border border-violet-300/20 bg-gradient-to-br from-[#2a106a] via-[#1a0748] to-[#0e0328] px-5 text-white shadow-[0_18px_38px_rgba(40,16,98,0.22),0_0_24px_rgba(124,58,237,0.22)] transition-shadow hover:shadow-[0_20px_42px_rgba(40,16,98,0.28),0_0_34px_rgba(139,92,246,0.42)]"
+			className="group absolute left-0 flex h-[68px] w-[190px] items-center gap-4 overflow-hidden rounded-lg border border-violet-300/20 bg-gradient-to-br from-[#2a106a] via-[#1a0748] to-[#0e0328] px-5 text-white shadow-[0_18px_38px_rgba(40,16,98,0.22),0_0_24px_rgba(124,58,237,0.22)] transition-[box-shadow,border-color,filter] duration-300 hover:border-violet-200/55 hover:brightness-110 hover:shadow-[0_22px_46px_rgba(40,16,98,0.36),0_0_50px_rgba(139,92,246,0.62)]"
 			style={{ top: 48 + index * 88 }}
 			whileHover={{ x: 4, scale: 1.02 }}
 			transition={{ duration: 0.2, ease: "easeOut" }}
@@ -261,7 +261,7 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 			whileHover={{ x: -4, scale: 1.01 }}
 			transition={{ duration: 0.2, ease: "easeOut" }}
 		>
-			<div className="group relative flex h-12 w-[140px] items-center gap-3 overflow-hidden rounded-lg border border-violet-300/35 bg-white px-4 text-[#201043] shadow-[0_14px_28px_rgba(236,72,153,0.12)] transition-shadow hover:shadow-[0_14px_30px_rgba(124,58,237,0.2),0_0_22px_rgba(236,72,153,0.22)] dark:bg-white/[0.07] dark:text-white/85 dark:border-violet-500/25">
+			<div className="group relative flex h-12 w-[140px] items-center gap-3 overflow-hidden rounded-lg border border-violet-300/35 bg-white px-4 text-[#201043] shadow-[0_14px_28px_rgba(236,72,153,0.12)] transition-[box-shadow,border-color,filter] duration-300 hover:border-violet-300/75 hover:brightness-110 hover:shadow-[0_16px_34px_rgba(124,58,237,0.28),0_0_34px_rgba(236,72,153,0.34)] dark:bg-white/[0.07] dark:text-white/85 dark:border-violet-500/25 dark:hover:border-violet-300/55">
 				<HoverSheen tone="violet" />
 				<span className="-left-2 absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
 				<SourceIcon className="relative z-10 h-5 w-5 shrink-0 text-violet-600" />
@@ -271,7 +271,7 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 				<span className="-right-[31px] absolute top-1/2 h-[3px] w-8 -translate-y-1/2 bg-pink-400 shadow-[0_0_14px_rgba(236,72,153,0.8)]" />
 				<span className="-right-[39px] absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
 			</div>
-			<div className="group relative flex h-[64px] w-[168px] items-center gap-4 overflow-hidden rounded-lg border border-pink-200/20 bg-gradient-to-br from-[#c30062] via-[#9d004e] to-[#62032f] px-5 text-white shadow-[0_18px_38px_rgba(128,0,64,0.24),0_0_24px_rgba(236,72,153,0.22)] transition-shadow hover:shadow-[0_20px_42px_rgba(128,0,64,0.3),0_0_34px_rgba(236,72,153,0.42)]">
+			<div className="group relative flex h-[64px] w-[168px] items-center gap-4 overflow-hidden rounded-lg border border-pink-200/20 bg-gradient-to-br from-[#c30062] via-[#9d004e] to-[#62032f] px-5 text-white shadow-[0_18px_38px_rgba(128,0,64,0.24),0_0_24px_rgba(236,72,153,0.22)] transition-[box-shadow,border-color,filter] duration-300 hover:border-pink-100/55 hover:brightness-110 hover:shadow-[0_22px_46px_rgba(128,0,64,0.38),0_0_54px_rgba(236,72,153,0.66)]">
 				<HoverSheen tone="white" />
 				<TargetIcon
 					className="relative z-10 h-7 w-7 shrink-0"
@@ -420,7 +420,7 @@ function DesktopWorkflow() {
 			</motion.div>
 
 			<motion.div
-				className="group absolute top-[158px] left-[412px] flex h-[228px] w-[280px] flex-col items-center justify-center overflow-hidden rounded-[28px] border border-violet-300/70 bg-white/96 px-8 py-7 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)] dark:bg-[#130825]/90 dark:border-violet-500/30 dark:shadow-[0_22px_60px_rgba(124,58,237,0.35),0_0_34px_rgba(236,72,153,0.25)]"
+				className="group absolute top-[158px] left-[412px] flex h-[228px] w-[280px] flex-col items-center justify-center overflow-hidden rounded-[28px] border border-violet-300/70 bg-white/96 px-8 py-7 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)] transition-[box-shadow,border-color,filter] duration-300 hover:border-violet-300 hover:brightness-110 hover:shadow-[0_26px_72px_rgba(124,58,237,0.34),0_0_58px_rgba(236,72,153,0.5)] dark:bg-[#130825]/90 dark:border-violet-500/30 dark:shadow-[0_22px_60px_rgba(124,58,237,0.35),0_0_34px_rgba(236,72,153,0.25)] dark:hover:border-violet-300/55 dark:hover:shadow-[0_26px_72px_rgba(124,58,237,0.52),0_0_62px_rgba(236,72,153,0.46)]"
 				whileHover={{ scale: 1.015 }}
 				transition={{ duration: 0.2, ease: "easeOut" }}
 			>
@@ -473,7 +473,7 @@ function CompactWorkflow() {
 				</span>
 			</div>
 
-			<div className="group relative mx-auto max-w-md overflow-hidden rounded-[28px] border border-violet-300/60 bg-white p-8 text-center shadow-[0_22px_60px_rgba(124,58,237,0.18),0_0_32px_rgba(236,72,153,0.24)] dark:bg-[#130825]/90 dark:border-violet-500/30">
+			<div className="group relative mx-auto max-w-md overflow-hidden rounded-[28px] border border-violet-300/60 bg-white p-8 text-center shadow-[0_22px_60px_rgba(124,58,237,0.18),0_0_32px_rgba(236,72,153,0.24)] transition-[box-shadow,border-color,filter] duration-300 hover:border-violet-300 hover:brightness-110 hover:shadow-[0_26px_72px_rgba(124,58,237,0.34),0_0_58px_rgba(236,72,153,0.5)] dark:bg-[#130825]/90 dark:border-violet-500/30 dark:hover:border-violet-300/55 dark:hover:shadow-[0_26px_72px_rgba(124,58,237,0.52),0_0_62px_rgba(236,72,153,0.46)]">
 				<HoverSheen tone="violet" />
 				<div className="relative z-10">
 					<LayerIcon />
@@ -497,7 +497,7 @@ function CompactWorkflow() {
 							return (
 								<div
 									key={item.label}
-									className="group relative flex items-center gap-3 overflow-hidden rounded-lg bg-white/8 px-3 py-2 transition-shadow hover:shadow-[0_0_22px_rgba(139,92,246,0.35)]"
+									className="group relative flex items-center gap-3 overflow-hidden rounded-lg bg-white/8 px-3 py-2 transition-[box-shadow,filter] duration-300 hover:brightness-110 hover:shadow-[0_0_34px_rgba(139,92,246,0.58)]"
 								>
 									<HoverSheen tone="white" />
 									<Icon className="relative z-10 h-5 w-5 shrink-0" />
@@ -521,7 +521,7 @@ function CompactWorkflow() {
 							return (
 								<div
 									key={pair.target.label}
-									className="group relative flex items-center gap-3 overflow-hidden rounded-lg bg-gradient-to-br from-[#c30062] via-[#9d004e] to-[#62032f] px-3 py-2 text-white transition-shadow hover:shadow-[0_0_24px_rgba(236,72,153,0.4)]"
+									className="group relative flex items-center gap-3 overflow-hidden rounded-lg bg-gradient-to-br from-[#c30062] via-[#9d004e] to-[#62032f] px-3 py-2 text-white transition-[box-shadow,filter] duration-300 hover:brightness-110 hover:shadow-[0_0_38px_rgba(236,72,153,0.62)]"
 								>
 									<HoverSheen tone="white" />
 									<Icon className="relative z-10 h-5 w-5 shrink-0" />
