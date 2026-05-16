@@ -351,18 +351,34 @@ export function OperationalTimeline({ content }: { content: TimelineContent }) {
 					<svg className="pointer-events-none absolute inset-0 z-0 hidden size-full lg:block" viewBox="0 0 1152 1010" preserveAspectRatio="none" aria-hidden="true">
 						<defs>
 							<linearGradient id="workflow-flow-gradient" x1="0" x2="1" y1="0" y2="1">
-								<stop stopColor="#7c3aed" />
-								<stop offset="0.5" stopColor="#d946ef" />
-								<stop offset="1" stopColor="#ec4899" />
+								<stop stopColor="#8b5cf6" />
+								<stop offset="0.5" stopColor="#e879f9" />
+								<stop offset="1" stopColor="#f472b6" />
 							</linearGradient>
+							<filter id="workflow-flow-glow" x="-20%" y="-20%" width="140%" height="140%">
+								<feGaussianBlur stdDeviation="7" result="blur" />
+								<feMerge>
+									<feMergeNode in="blur" />
+									<feMergeNode in="SourceGraphic" />
+								</feMerge>
+							</filter>
 							<marker id="workflow-flow-arrow" markerHeight="10" markerWidth="10" orient="auto" refX="7" refY="3" viewBox="0 0 8 6">
-								<path d="M0 0 L8 3 L0 6 Z" fill="#ec4899" />
+								<path d="M0 0 L8 3 L0 6 Z" fill="#f472b6" />
 							</marker>
 						</defs>
 						<path
 							d="M548 235 C606 232 664 238 698 278 C744 334 718 420 648 476 C584 526 458 498 342 548 C252 587 248 684 336 735 C430 788 586 738 704 765"
 							fill="none"
-							stroke="rgba(139,92,246,0.08)"
+							filter="url(#workflow-flow-glow)"
+							stroke="url(#workflow-flow-gradient)"
+							strokeLinecap="round"
+							strokeOpacity="0.24"
+							strokeWidth="24"
+						/>
+						<path
+							d="M548 235 C606 232 664 238 698 278 C744 334 718 420 648 476 C584 526 458 498 342 548 C252 587 248 684 336 735 C430 788 586 738 704 765"
+							fill="none"
+							stroke="rgba(232,121,249,0.18)"
 							strokeLinecap="round"
 							strokeWidth="16"
 						/>
@@ -372,7 +388,8 @@ export function OperationalTimeline({ content }: { content: TimelineContent }) {
 							stroke="url(#workflow-flow-gradient)"
 							strokeDasharray="90 840"
 							strokeLinecap="round"
-							strokeWidth="5"
+							strokeOpacity="0.92"
+							strokeWidth="6"
 							markerEnd="url(#workflow-flow-arrow)"
 							animate={reduceMotion ? undefined : { strokeDashoffset: [0, -930] }}
 							transition={{ duration: 5.8, repeat: Infinity, ease: "linear" }}
