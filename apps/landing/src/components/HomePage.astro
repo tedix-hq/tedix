@@ -722,7 +722,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
     <div class="pointer-events-none absolute inset-0 opacity-[0.04]" style="background-image: linear-gradient(rgba(139,92,246,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(139,92,246,0.5) 1px, transparent 1px); background-size: 48px 48px;"></div>
 
     <div class="landing-section-frame relative z-10 mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-stretch">
+      <div class="cta-flow-stage mx-auto grid max-w-7xl gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-stretch">
+        <span class="cta-flow-bridge cta-flow-bridge-forward" aria-hidden="true"></span>
+        <span class="cta-flow-bridge cta-flow-bridge-return" aria-hidden="true"></span>
         <div class="cta-flow-card cta-flow-card-primary relative flex min-h-[420px] overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-[#170b5f] via-violet-700 to-fuchsia-300 p-7 shadow-[0_34px_110px_rgba(124,58,237,0.36),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-40px_80px_rgba(20,0,70,0.22)] md:p-10">
           <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_15%,rgba(255,255,255,0.22),transparent_28%),radial-gradient(circle_at_85%_25%,rgba(255,255,255,0.24),transparent_34%)]"></div>
           <div class="pointer-events-none absolute right-0 top-0 h-full w-1/2 bg-gradient-to-l from-pink-200/40 to-transparent"></div>
@@ -816,6 +818,9 @@ const appAuthUrl = "https://app.tedix.dev/login";
   width: min(calc(100vw - 32px), 1280px);
 }
 
+.cta-flow-stage {
+  position: relative;
+}
 .cta-flow-card {
   isolation: isolate;
 }
@@ -842,8 +847,8 @@ const appAuthUrl = "https://app.tedix.dev/login";
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   opacity: 0;
-  transform: rotate(0deg);
-  animation: ctaCardLight 7.2s linear infinite;
+  transform: rotate(-55deg);
+  animation: ctaCardLightPrimary 8.4s cubic-bezier(0.42, 0, 0.22, 1) infinite;
 }
 .cta-flow-card::after {
   content: "";
@@ -859,7 +864,38 @@ const appAuthUrl = "https://app.tedix.dev/login";
   mix-blend-mode: screen;
 }
 .cta-flow-card-secondary::before {
-  animation-delay: 3.6s;
+  transform: rotate(128deg);
+  animation-name: ctaCardLightSecondary;
+}
+.cta-flow-bridge {
+  position: absolute;
+  z-index: 35;
+  display: none;
+  height: 1px;
+  width: clamp(78px, 8vw, 128px);
+  pointer-events: none;
+  border-radius: 9999px;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.82), rgba(232,121,249,0.9), rgba(124,58,237,0.72), transparent);
+  box-shadow: 0 0 18px rgba(232,121,249,0.45), 0 0 34px rgba(124,58,237,0.28);
+  transform-origin: center;
+}
+.cta-flow-bridge-forward {
+  top: 75%;
+  left: calc(51.2% - 56px);
+  transform: rotate(-36deg) translateX(-18px);
+  animation: ctaBridgeForward 8.4s cubic-bezier(0.42, 0, 0.22, 1) infinite;
+}
+.cta-flow-bridge-return {
+  top: 74%;
+  left: calc(51.1% - 54px);
+  transform: rotate(144deg) translateX(18px);
+  animation: ctaBridgeReturn 8.4s cubic-bezier(0.42, 0, 0.22, 1) infinite;
+}
+@media (min-width: 1024px) {
+  .cta-flow-bridge {
+    display: block;
+  }
 }
 .cta-demo-button {
   position: relative;
@@ -876,12 +912,32 @@ const appAuthUrl = "https://app.tedix.dev/login";
   animation: demoButtonShimmer 3s ease-in-out infinite;
 }
 
-@keyframes ctaCardLight {
-  0%   { opacity: 0; transform: rotate(0deg); }
-  8%   { opacity: 0.95; }
-  42%  { opacity: 0.95; }
-  50%  { opacity: 0; transform: rotate(360deg); }
-  100% { opacity: 0; transform: rotate(360deg); }
+@keyframes ctaCardLightPrimary {
+  0%   { opacity: 0; transform: rotate(-55deg); }
+  7%   { opacity: 0.95; }
+  39%  { opacity: 0.95; transform: rotate(142deg); }
+  46%  { opacity: 0; transform: rotate(164deg); }
+  100% { opacity: 0; transform: rotate(164deg); }
+}
+@keyframes ctaCardLightSecondary {
+  0%   { opacity: 0; transform: rotate(128deg); }
+  44%  { opacity: 0; transform: rotate(128deg); }
+  51%  { opacity: 0.95; }
+  82%  { opacity: 0.95; transform: rotate(318deg); }
+  90%  { opacity: 0; transform: rotate(340deg); }
+  100% { opacity: 0; transform: rotate(340deg); }
+}
+@keyframes ctaBridgeForward {
+  0%, 39% { opacity: 0; transform: rotate(-36deg) translateX(-18px); }
+  43%     { opacity: 0.86; }
+  49%     { opacity: 0; transform: rotate(-36deg) translateX(30px); }
+  100%    { opacity: 0; transform: rotate(-36deg) translateX(30px); }
+}
+@keyframes ctaBridgeReturn {
+  0%, 83% { opacity: 0; transform: rotate(144deg) translateX(18px); }
+  87%     { opacity: 0.72; }
+  95%     { opacity: 0; transform: rotate(144deg) translateX(-30px); }
+  100%    { opacity: 0; transform: rotate(144deg) translateX(-30px); }
 }
 @keyframes demoButtonShimmer {
   0%   { transform: translateX(-130%) rotate(12deg); opacity: 0; }
@@ -920,6 +976,7 @@ const appAuthUrl = "https://app.tedix.dev/login";
 }
 @media (prefers-reduced-motion: reduce) {
   .cta-flow-card::before,
+  .cta-flow-bridge,
   .cta-demo-button::before,
   .cta-pulse-ring {
     animation: none;
