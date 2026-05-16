@@ -723,7 +723,7 @@ const appAuthUrl = "https://app.tedix.dev/login";
 
     <div class="landing-section-frame relative z-10 mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-stretch">
-        <div class="relative flex min-h-[420px] overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-[#170b5f] via-violet-700 to-fuchsia-300 p-7 shadow-[0_28px_90px_rgba(124,58,237,0.28)] md:p-10">
+        <div class="cta-flow-card cta-flow-card-primary relative flex min-h-[420px] overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-[#170b5f] via-violet-700 to-fuchsia-300 p-7 shadow-[0_34px_110px_rgba(124,58,237,0.36),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-40px_80px_rgba(20,0,70,0.22)] md:p-10">
           <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_15%,rgba(255,255,255,0.22),transparent_28%),radial-gradient(circle_at_85%_25%,rgba(255,255,255,0.24),transparent_34%)]"></div>
           <div class="pointer-events-none absolute right-0 top-0 h-full w-1/2 bg-gradient-to-l from-pink-200/40 to-transparent"></div>
           <div class="relative z-10 flex max-w-md flex-col justify-start pt-3 md:max-w-[54%] md:pt-4 xl:max-w-md">
@@ -733,20 +733,22 @@ const appAuthUrl = "https://app.tedix.dev/login";
             <p class="mb-8 max-w-sm text-base font-medium leading-relaxed text-white/72 md:text-lg">
               {t.cta.demoDescription}
             </p>
-            <a
-              href={t.cta.demoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex w-fit items-center gap-2 rounded-lg bg-white px-5 py-3 font-bold text-slate-950 shadow-[0_14px_34px_rgba(0,0,0,0.18)] transition-transform hover:-translate-y-0.5 hover:bg-white/92"
-            >
-              {t.cta.demoCta}
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-            </a>
+            <div class="cta-pulse-ring w-fit">
+              <a
+                href={t.cta.demoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="cta-demo-button inline-flex w-fit items-center gap-2 rounded-lg bg-white px-5 py-3 font-bold text-slate-950 shadow-[0_14px_34px_rgba(0,0,0,0.18)] transition-transform hover:-translate-y-0.5 hover:bg-white/92"
+              >
+                <span class="relative z-10">{t.cta.demoCta}</span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="relative z-10"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </a>
+            </div>
           </div>
           <img src="/images/tedi-astronaut-waving.png" alt="" class="pointer-events-none absolute right-3 bottom-0 z-0 hidden h-[56%] max-h-[300px] object-contain opacity-90 drop-shadow-[0_28px_45px_rgba(15,0,55,0.45)] md:block lg:right-8 lg:h-[68%] xl:h-[72%]" loading="lazy" />
         </div>
 
-        <div class="relative overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.045] p-7 shadow-[0_24px_80px_rgba(76,29,149,0.2)] backdrop-blur md:p-10">
+        <div class="cta-flow-card cta-flow-card-secondary relative overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.045] p-7 shadow-[0_34px_100px_rgba(76,29,149,0.28),inset_0_1px_0_rgba(255,255,255,0.12),inset_0_-50px_90px_rgba(0,0,0,0.22)] backdrop-blur md:p-10">
           <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(217,70,239,0.16),transparent_38%)]"></div>
           <div class="relative mx-auto flex h-full max-w-xl flex-col justify-center text-left lg:text-center">
             <div class="mb-7 inline-flex w-fit items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 px-5 py-2 shadow-[0_0_30px_rgba(217,70,239,0.2)] backdrop-blur-sm lg:mx-auto">
@@ -780,12 +782,14 @@ const appAuthUrl = "https://app.tedix.dev/login";
               </span>
             </div>
 
-            <a href={appAuthUrl} class="w-fit lg:mx-auto">
-              <ShimmerButton client:idle shimmerColor="#e879f9" shimmerSize="0.1em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-9 py-4 text-base font-bold shadow-[0_0_40px_rgba(192,38,211,0.3)] md:px-10 md:text-lg">
-                {t.cta.primary}
-                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-5 w-5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-              </ShimmerButton>
-            </a>
+            <div class="cta-pulse-ring w-fit lg:mx-auto">
+              <a href={appAuthUrl}>
+                <ShimmerButton client:idle shimmerColor="#e879f9" shimmerSize="0.1em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-9 py-4 text-base font-bold shadow-[0_0_40px_rgba(192,38,211,0.3)] md:px-10 md:text-lg">
+                  {t.cta.primary}
+                  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-5 w-5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                </ShimmerButton>
+              </a>
+            </div>
 
             <p class="mt-8 flex flex-wrap gap-x-4 gap-y-1 text-white/35 text-sm lg:justify-center">
               <span>&#10003; {t.cta.footnotes[0]}</span>
@@ -810,6 +814,80 @@ const appAuthUrl = "https://app.tedix.dev/login";
 
 .landing-section-frame {
   width: min(calc(100vw - 32px), 1280px);
+}
+
+.cta-flow-card {
+  isolation: isolate;
+}
+.cta-flow-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 30;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 235deg,
+    rgba(255,255,255,0.12) 258deg,
+    rgba(255,255,255,0.9) 275deg,
+    rgba(232,121,249,0.92) 292deg,
+    rgba(124,58,237,0.86) 315deg,
+    transparent 340deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transform: rotate(0deg);
+  animation: ctaCardLight 7.2s linear infinite;
+}
+.cta-flow-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(135deg, rgba(255,255,255,0.18), transparent 34%),
+    radial-gradient(circle at 15% 8%, rgba(255,255,255,0.22), transparent 24%),
+    radial-gradient(circle at 70% 110%, rgba(0,0,0,0.28), transparent 42%);
+  mix-blend-mode: screen;
+}
+.cta-flow-card-secondary::before {
+  animation-delay: 3.6s;
+}
+.cta-demo-button {
+  position: relative;
+  overflow: hidden;
+}
+.cta-demo-button::before {
+  content: "";
+  position: absolute;
+  inset: -45%;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 35%, rgba(255,255,255,0.9) 50%, transparent 65%);
+  transform: translateX(-130%) rotate(12deg);
+  animation: demoButtonShimmer 3s ease-in-out infinite;
+}
+
+@keyframes ctaCardLight {
+  0%   { opacity: 0; transform: rotate(0deg); }
+  8%   { opacity: 0.95; }
+  42%  { opacity: 0.95; }
+  50%  { opacity: 0; transform: rotate(360deg); }
+  100% { opacity: 0; transform: rotate(360deg); }
+}
+@keyframes demoButtonShimmer {
+  0%   { transform: translateX(-130%) rotate(12deg); opacity: 0; }
+  18%  { opacity: 0.7; }
+  52%  { transform: translateX(130%) rotate(12deg); opacity: 0; }
+  100% { transform: translateX(130%) rotate(12deg); opacity: 0; }
 }
 
 @keyframes challengeTitleIn {
@@ -839,6 +917,13 @@ const appAuthUrl = "https://app.tedix.dev/login";
   border-radius: 9999px;
   display: inline-flex;
   animation: ctaGlowPulse 2.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cta-flow-card::before,
+  .cta-demo-button::before,
+  .cta-pulse-ring {
+    animation: none;
+  }
 }
 @keyframes gradientShift {
   0%   { background-position: 0% 50%; }
