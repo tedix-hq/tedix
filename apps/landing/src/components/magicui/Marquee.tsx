@@ -1,4 +1,4 @@
-import { type ComponentPropsWithoutRef } from "react";
+import { Children, Fragment, type ComponentPropsWithoutRef } from "react";
 import { cn } from "@/lib/utils";
 
 interface MarqueeProps extends ComponentPropsWithoutRef<"div"> {
@@ -19,11 +19,30 @@ export function Marquee({
   repeat = 4,
   ...props
 }: MarqueeProps) {
+  const childArray = Children.toArray(children);
+  const cycleCount = Math.max(1, repeat);
+
+  const renderCycle = (cycleKey: string) => (
+    <div
+      aria-hidden={cycleKey === "duplicate" ? true : undefined}
+      className={cn("flex shrink-0 justify-around gap-[--gap]", {
+        "flex-row pr-[--gap]": !vertical,
+        "flex-col pb-[--gap]": vertical,
+      })}
+    >
+      {Array.from({ length: cycleCount }).map((_, repeatIndex) =>
+        childArray.map((child, childIndex) => (
+          <Fragment key={`${cycleKey}-${repeatIndex}-${childIndex}`}>{child}</Fragment>
+        )),
+      )}
+    </div>
+  );
+
   return (
     <div
       {...props}
       className={cn(
-        "group flex gap-[--gap] overflow-hidden p-2 [--duration:40s] [--gap:1rem]",
+        "group flex overflow-hidden p-2 [--duration:40s] [--gap:1rem]",
         {
           "flex-row": !vertical,
           "flex-col": vertical,
@@ -31,21 +50,17 @@ export function Marquee({
         className,
       )}
     >
-      {Array(repeat)
-        .fill(0)
-        .map((_, i) => (
-          <div
-            key={i}
-            className={cn("flex shrink-0 justify-around gap-[--gap]", {
-              "animate-marquee flex-row": !vertical,
-              "animate-marquee-vertical flex-col": vertical,
-              "group-hover:[animation-play-state:paused]": pauseOnHover,
-              "[animation-direction:reverse]": reverse,
-            })}
-          >
-            {children}
-          </div>
-        ))}
+      <div
+        className={cn("flex shrink-0 will-change-transform", {
+          "animate-marquee flex-row": !vertical,
+          "animate-marquee-vertical flex-col": vertical,
+          "group-hover:[animation-play-state:paused]": pauseOnHover,
+          "[animation-direction:reverse]": reverse,
+        })}
+      >
+        {renderCycle("primary")}
+        {renderCycle("duplicate")}
+      </div>
     </div>
   );
 }

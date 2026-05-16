@@ -728,7 +728,7 @@ html {
 		transform: translateX(0);
 	}
 	to {
-		transform: translateX(calc(-100% - var(--gap)));
+		transform: translateX(-50%);
 	}
 }
 
@@ -737,7 +737,7 @@ html {
 		transform: translateY(0);
 	}
 	to {
-		transform: translateY(calc(-100% - var(--gap)));
+		transform: translateY(-50%);
 	}
 }
 
