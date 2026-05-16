@@ -234,10 +234,10 @@ export function HeroBrain({ className }: { className?: string }) {
 					)}
 					style={{
 						maskImage:
-							"linear-gradient(to right, transparent 0%, black 22%, black 76%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
+							"linear-gradient(to right, transparent 0%, black 22%, black 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
 						maskComposite: "intersect",
 						WebkitMaskImage:
-							"linear-gradient(to right, transparent 0%, black 22%, black 76%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
+							"linear-gradient(to right, transparent 0%, black 22%, black 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
 						WebkitMaskComposite: "source-in",
 					}}
 					onLoad={() => setLoaded(true)}
