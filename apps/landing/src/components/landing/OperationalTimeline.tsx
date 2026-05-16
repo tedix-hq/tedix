@@ -193,6 +193,12 @@ function ChatLogoStrip() {
 
 function BrandCore() {
 	const reduceMotion = useReducedMotion();
+	const listeningBubbles = [
+		{ className: "left-[13%] top-[36%] size-2 bg-sky-300/85", delay: 0, x: [0, -5, -1, 0], y: [0, -7, 1, 0] },
+		{ className: "right-[14%] top-[33%] size-2.5 bg-fuchsia-300/80", delay: 0.45, x: [0, 5, 1, 0], y: [0, -6, 2, 0] },
+		{ className: "bottom-[18%] left-[25%] size-1.5 bg-violet-300/80", delay: 0.9, x: [0, -3, 2, 0], y: [0, 5, -1, 0] },
+		{ className: "bottom-[21%] right-[23%] size-2 bg-pink-300/75", delay: 1.25, x: [0, 4, -1, 0], y: [0, 4, -2, 0] },
+	];
 
 	return (
 		<motion.div
@@ -200,11 +206,27 @@ function BrandCore() {
 			animate={reduceMotion ? undefined : { scale: [1, 1.035, 1] }}
 			transition={{ duration: 3.8, repeat: Infinity, ease: "easeInOut" }}
 		>
+			{[0, 0.85].map((delay) => (
+				<motion.span
+					key={delay}
+					className="pointer-events-none absolute -inset-1 rounded-full border border-sky-200/70 shadow-[0_0_22px_rgba(56,189,248,0.24)]"
+					animate={reduceMotion ? undefined : { opacity: [0.55, 0.05, 0.55], scale: [0.88, 1.22, 0.88] }}
+					transition={{ duration: 2.65, delay, repeat: Infinity, ease: "easeInOut" }}
+				/>
+			))}
 			<div className="absolute inset-1 rounded-full bg-[radial-gradient(circle_at_35%_25%,rgba(255,255,255,0.95),rgba(217,70,239,0.14)_44%,rgba(124,58,237,0.18))]" />
+			{listeningBubbles.map((bubble) => (
+				<motion.span
+					key={bubble.className}
+					className={cn("pointer-events-none absolute z-10 rounded-full shadow-[0_0_14px_currentColor]", bubble.className)}
+					animate={reduceMotion ? undefined : { opacity: [0.35, 0.95, 0.35], scale: [0.65, 1.2, 0.7], x: bubble.x, y: bubble.y }}
+					transition={{ duration: 2.2, delay: bubble.delay, repeat: Infinity, ease: "easeInOut" }}
+				/>
+			))}
 			<img
 				src="/images/tedi-core-icon.png"
 				alt=""
-				className="relative size-[5.65rem] rounded-full object-contain drop-shadow-[0_14px_22px_rgba(124,58,237,0.25)]"
+				className="relative z-20 size-[5.65rem] rounded-full object-contain drop-shadow-[0_14px_22px_rgba(124,58,237,0.25)]"
 				loading="lazy"
 			/>
 		</motion.div>
