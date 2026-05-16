@@ -200,24 +200,13 @@ function BrandCore() {
 			animate={reduceMotion ? undefined : { scale: [1, 1.035, 1] }}
 			transition={{ duration: 3.8, repeat: Infinity, ease: "easeInOut" }}
 		>
-			<div className="absolute inset-2 rounded-full bg-[radial-gradient(circle_at_35%_35%,rgba(255,255,255,0.95),rgba(217,70,239,0.2)_45%,rgba(124,58,237,0.28))]" />
-			<svg className="relative size-16" viewBox="0 0 80 80" aria-hidden="true">
-				<defs>
-					<linearGradient id="brand-core-gradient" x1="0" x2="1" y1="0" y2="1">
-						<stop stopColor="#7c3aed" />
-						<stop offset="0.48" stopColor="#d946ef" />
-						<stop offset="1" stopColor="#fb7185" />
-					</linearGradient>
-				</defs>
-				<path d="M39 11 C53 10 65 19 69 33 C74 49 64 65 48 69 C32 74 16 65 11 49 C6 32 18 14 39 11Z" fill="none" stroke="url(#brand-core-gradient)" strokeLinecap="round" strokeWidth="3" />
-				<path d="M19 44 C30 28 49 22 64 32" fill="none" stroke="#a855f7" strokeLinecap="round" strokeOpacity="0.55" strokeWidth="2" />
-				<path d="M18 51 C34 42 45 42 62 52" fill="none" stroke="#ec4899" strokeLinecap="round" strokeOpacity="0.45" strokeWidth="2" />
-				<circle cx="31" cy="35" r="3" fill="#7c3aed" />
-				<circle cx="45" cy="27" r="2.5" fill="#d946ef" />
-				<circle cx="54" cy="45" r="3" fill="#fb7185" />
-				<rect x="25" y="25" width="30" height="30" rx="9" fill="url(#brand-core-gradient)" opacity="0.92" />
-				<path d="M31 39 L40 31 L49 39 L40 47Z" fill="white" opacity="0.92" />
-			</svg>
+			<div className="absolute inset-1 rounded-full bg-[radial-gradient(circle_at_35%_25%,rgba(255,255,255,0.95),rgba(217,70,239,0.14)_44%,rgba(124,58,237,0.18))]" />
+			<img
+				src="/images/tedi-core-icon.png"
+				alt=""
+				className="relative size-[5.65rem] rounded-full object-contain drop-shadow-[0_14px_22px_rgba(124,58,237,0.25)]"
+				loading="lazy"
+			/>
 		</motion.div>
 	);
 }
@@ -233,11 +222,11 @@ function DayOneVisual() {
 
 	return (
 		<div className="relative mb-7 h-44 overflow-hidden rounded-2xl bg-gradient-to-b from-violet-50 to-white dark:from-violet-950/35 dark:to-white/[0.03]">
-			<svg className="absolute inset-0 size-full" viewBox="0 0 520 224" aria-hidden="true">
-				<PulseLink d="M260 92 C194 56 160 46 98 48" tone="violet" delay={0.1} />
-				<PulseLink d="M260 92 C188 103 156 128 96 146" tone="violet" delay={0.35} />
-				<PulseLink d="M260 92 C326 56 360 46 422 48" tone="pink" delay={0.55} />
-				<PulseLink d="M260 92 C332 103 364 128 424 146" tone="pink" delay={0.8} />
+			<svg className="absolute inset-0 size-full" viewBox="0 0 520 224" preserveAspectRatio="none" aria-hidden="true">
+				<PulseLink d="M260 92 C205 55 145 54 80 69" tone="violet" delay={0.1} />
+				<PulseLink d="M260 92 C198 108 143 132 82 146" tone="violet" delay={0.35} />
+				<PulseLink d="M260 92 C315 55 375 54 440 69" tone="pink" delay={0.55} />
+				<PulseLink d="M260 92 C322 108 377 132 438 146" tone="pink" delay={0.8} />
 			</svg>
 			<motion.div
 				className="absolute left-1/2 top-[42%] z-20 flex size-24 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-violet-100 bg-white shadow-[0_22px_46px_rgba(124,58,237,0.22),0_0_34px_rgba(217,70,239,0.2)]"
@@ -258,11 +247,11 @@ function WeekOneVisual() {
 
 	return (
 		<div className="relative mb-7 h-56 overflow-hidden rounded-2xl bg-gradient-to-b from-blue-50 to-white dark:from-blue-950/30 dark:to-white/[0.03]">
-			<svg className="absolute inset-0 size-full" viewBox="0 0 520 224" aria-hidden="true">
-				<PulseLink d="M260 94 C192 58 156 42 92 52" tone="blue" delay={0.1} />
-				<PulseLink d="M260 94 C338 62 368 42 428 52" tone="blue" delay={0.3} />
-				<PulseLink d="M260 94 C188 96 144 101 82 108" tone="violet" delay={0.55} />
-				<PulseLink d="M260 94 C334 96 374 101 432 108" tone="violet" delay={0.75} />
+			<svg className="absolute inset-0 size-full" viewBox="0 0 520 224" preserveAspectRatio="none" aria-hidden="true">
+				<PulseLink d="M260 94 C196 58 151 45 91 60" tone="blue" delay={0.1} />
+				<PulseLink d="M260 94 C324 58 369 45 429 60" tone="blue" delay={0.3} />
+				<PulseLink d="M260 94 C190 104 141 125 79 146" tone="violet" delay={0.55} />
+				<PulseLink d="M260 94 C330 104 379 125 441 146" tone="violet" delay={0.75} />
 				<PulseLink d="M260 94 C198 134 172 154 116 166" tone="pink" delay={1} />
 				<PulseLink d="M260 94 C324 134 346 154 402 166" tone="pink" delay={1.2} />
 			</svg>
