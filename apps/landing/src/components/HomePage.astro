@@ -848,7 +848,7 @@ const appAuthUrl = "https://app.tedix.dev/login";
   mask-composite: exclude;
   opacity: 0;
   transform: rotate(-55deg);
-  animation: ctaCardLightPrimary 8.4s cubic-bezier(0.42, 0, 0.22, 1) infinite;
+  animation: ctaCardLightPrimary 7s linear infinite;
 }
 .cta-flow-card::after {
   content: "";
@@ -884,13 +884,13 @@ const appAuthUrl = "https://app.tedix.dev/login";
   top: 75%;
   left: calc(51.2% - 56px);
   transform: rotate(-36deg) translateX(-18px);
-  animation: ctaBridgeForward 8.4s cubic-bezier(0.42, 0, 0.22, 1) infinite;
+  animation: ctaBridgeForward 7s linear infinite;
 }
 .cta-flow-bridge-return {
   top: 74%;
   left: calc(51.1% - 54px);
   transform: rotate(144deg) translateX(18px);
-  animation: ctaBridgeReturn 8.4s cubic-bezier(0.42, 0, 0.22, 1) infinite;
+  animation: ctaBridgeReturn 7s linear infinite;
 }
 @media (min-width: 1024px) {
   .cta-flow-bridge {
@@ -913,31 +913,34 @@ const appAuthUrl = "https://app.tedix.dev/login";
 }
 
 @keyframes ctaCardLightPrimary {
-  0%   { opacity: 0; transform: rotate(-55deg); }
-  7%   { opacity: 0.95; }
-  39%  { opacity: 0.95; transform: rotate(142deg); }
-  46%  { opacity: 0; transform: rotate(164deg); }
-  100% { opacity: 0; transform: rotate(164deg); }
+  0%   { opacity: 0.9; transform: rotate(-55deg); }
+  40%  { opacity: 0.95; transform: rotate(145deg); }
+  49%  { opacity: 0.16; transform: rotate(168deg); }
+  51%  { opacity: 0; transform: rotate(170deg); }
+  90%  { opacity: 0; transform: rotate(-82deg); }
+  96%  { opacity: 0.72; transform: rotate(-70deg); }
+  100% { opacity: 0.9; transform: rotate(-55deg); }
 }
 @keyframes ctaCardLightSecondary {
   0%   { opacity: 0; transform: rotate(128deg); }
-  44%  { opacity: 0; transform: rotate(128deg); }
-  51%  { opacity: 0.95; }
-  82%  { opacity: 0.95; transform: rotate(318deg); }
-  90%  { opacity: 0; transform: rotate(340deg); }
-  100% { opacity: 0; transform: rotate(340deg); }
+  42%  { opacity: 0; transform: rotate(128deg); }
+  49%  { opacity: 0.9; transform: rotate(150deg); }
+  86%  { opacity: 0.95; transform: rotate(322deg); }
+  94%  { opacity: 0.12; transform: rotate(346deg); }
+  96%  { opacity: 0; transform: rotate(350deg); }
+  100% { opacity: 0; transform: rotate(350deg); }
 }
 @keyframes ctaBridgeForward {
-  0%, 39% { opacity: 0; transform: rotate(-36deg) translateX(-18px); }
-  43%     { opacity: 0.86; }
-  49%     { opacity: 0; transform: rotate(-36deg) translateX(30px); }
+  0%, 38% { opacity: 0; transform: rotate(-36deg) translateX(-24px); }
+  44%     { opacity: 0.86; }
+  52%     { opacity: 0; transform: rotate(-36deg) translateX(34px); }
   100%    { opacity: 0; transform: rotate(-36deg) translateX(30px); }
 }
 @keyframes ctaBridgeReturn {
-  0%, 83% { opacity: 0; transform: rotate(144deg) translateX(18px); }
-  87%     { opacity: 0.72; }
-  95%     { opacity: 0; transform: rotate(144deg) translateX(-30px); }
-  100%    { opacity: 0; transform: rotate(144deg) translateX(-30px); }
+  0%, 84% { opacity: 0; transform: rotate(144deg) translateX(24px); }
+  90%     { opacity: 0.72; }
+  99%     { opacity: 0; transform: rotate(144deg) translateX(-34px); }
+  100%    { opacity: 0; transform: rotate(144deg) translateX(-34px); }
 }
 @keyframes demoButtonShimmer {
   0%   { transform: translateX(-130%) rotate(12deg); opacity: 0; }
