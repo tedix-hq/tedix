@@ -371,19 +371,19 @@ export function OperationalTimeline({ content }: { content: TimelineContent }) {
 							</marker>
 						</defs>
 						<path
-							d="M548 235 C594 232 648 232 690 250 C735 300 735 410 672 478 C606 548 444 505 336 530 C256 548 244 652 315 755 C410 755 480 755 548 755 C620 755 650 755 704 755"
+							d="M548 235 C606 232 664 238 698 278 C744 334 718 420 648 476 C584 526 458 498 342 548 C252 587 248 684 336 735 C430 788 586 738 704 765"
 							fill="none"
-							stroke="rgba(139,92,246,0.1)"
+							stroke="rgba(139,92,246,0.08)"
 							strokeLinecap="round"
-							strokeWidth="18"
+							strokeWidth="16"
 						/>
 						<motion.path
-							d="M548 235 C594 232 648 232 690 250 C735 300 735 410 672 478 C606 548 444 505 336 530 C256 548 244 652 315 755 C410 755 480 755 548 755 C620 755 650 755 704 755"
+							d="M548 235 C606 232 664 238 698 278 C744 334 718 420 648 476 C584 526 458 498 342 548 C252 587 248 684 336 735 C430 788 586 738 704 765"
 							fill="none"
 							stroke="url(#workflow-flow-gradient)"
 							strokeDasharray="90 840"
 							strokeLinecap="round"
-							strokeWidth="6"
+							strokeWidth="5"
 							markerEnd="url(#workflow-flow-arrow)"
 							animate={reduceMotion ? undefined : { strokeDashoffset: [0, -930] }}
 							transition={{ duration: 5.8, repeat: Infinity, ease: "linear" }}
@@ -396,7 +396,7 @@ export function OperationalTimeline({ content }: { content: TimelineContent }) {
 							<div key={step.number} className="contents">
 								<motion.article
 									className={cn(
-										"group relative z-10 flex min-h-[470px] flex-col rounded-3xl border border-violet-100/80 bg-white/90 p-6 pt-10 shadow-[0_20px_60px_rgba(76,29,149,0.08)] backdrop-blur transition-all duration-500 hover:-translate-y-1 hover:shadow-[0_26px_80px_rgba(124,58,237,0.14)] dark:border-white/10 dark:bg-white/[0.045]",
+										"group relative z-10 flex min-h-[470px] flex-col rounded-3xl border border-violet-100/80 bg-white/90 p-6 pt-10 shadow-[0_20px_60px_rgba(76,29,149,0.08)] backdrop-blur transition-all duration-500 hover:-translate-y-1 hover:shadow-[0_26px_80px_rgba(124,58,237,0.14)] dark:border-white/10 dark:bg-[#21142f]/92 dark:shadow-[0_20px_70px_rgba(0,0,0,0.34)]",
 										accent.border,
 									)}
 								>
