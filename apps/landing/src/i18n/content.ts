@@ -83,7 +83,8 @@ const englishContent = {
 			line1: "Automate your",
 			line2: "company with",
 			line3: "the power of AI.",
-			subtitle: "No code. No complexity. Just natural language. Corporate Safe.",
+			subtitleIntro: "No code. No complexity. Just natural language.",
+			subtitleHighlight: "Corporate Safe.",
 			description:
 				"Give each teammate an AI assistant that learns your business, automates workflows, and connects all your systems — giving your whole team superpowers.",
 			primaryCta: "Request Invite Access",
@@ -321,12 +322,17 @@ const englishContent = {
 			state: "U.S. State Dept.",
 		},
 		blog: {
-			eyebrow: "Latest Insights",
-			title: "Learn how AI commerce works",
-			description: "Strategies, case studies, and playbooks for selling inside AI chats — written by our tedi.",
+			eyebrow: "Tedix Blog",
+			title: "Check out our blog",
+			description:
+				"Learn about the latest AI trends, automation playbooks, agentic commerce, and the future of autonomous work.",
 			cta: "Read the blog",
 		},
 		cta: {
+			demoTitle: "Ready to deploy your first Autonomous AI worker?",
+			demoDescription: "Join teams already operating smarter with tedix.",
+			demoCta: "Watch a demo",
+			demoUrl: "https://www.youtube.com/watch?v=RM5l4dbC_nc",
 			badge: "Invite-Only Beta",
 			titleLine1: "This isn’t for",
 			titleLine2: "everyone.",
@@ -406,7 +412,8 @@ const germanContent = {
 			line1: "Automatisieren Sie",
 			line2: "Ihr Unternehmen mit",
 			line3: "der Kraft von KI.",
-			subtitle: "Kein Code. Keine Komplexität. Nur natürliche Sprache. Sicher für Unternehmen.",
+			subtitleIntro: "Kein Code. Keine Komplexität. Nur natürliche Sprache.",
+			subtitleHighlight: "Sicher für Unternehmen.",
 			description:
 				"Geben Sie jedem Teammitglied einen KI-Assistenten, der Ihr Unternehmen lernt, Workflows automatisiert und alle Systeme verbindet — damit Ihr gesamtes Team Superkräfte bekommt.",
 			primaryCta: "Einladung anfragen",
@@ -644,12 +651,17 @@ const germanContent = {
 			state: "U.S. State Dept.",
 		},
 		blog: {
-			eyebrow: "Neueste Insights",
-			title: "Lernen Sie, wie AI Commerce funktioniert",
-			description: "Strategien, Fallstudien und Playbooks für den Verkauf in KI-Chats — geschrieben von unserem Tedi.",
+			eyebrow: "Tedix Blog",
+			title: "Entdecken Sie unseren Blog",
+			description:
+				"Lesen Sie über die neuesten KI-Trends, Automatisierungs-Playbooks, Agentic Commerce und die Zukunft autonomer Arbeit.",
 			cta: "Blog lesen",
 		},
 		cta: {
+			demoTitle: "Bereit, Ihren ersten autonomen KI-Worker einzusetzen?",
+			demoDescription: "Schließen Sie sich Teams an, die mit Tedix bereits smarter arbeiten.",
+			demoCta: "Demo ansehen",
+			demoUrl: "https://www.youtube.com/watch?v=RM5l4dbC_nc",
 			badge: "Invite-only Beta",
 			titleLine1: "Das ist nicht",
 			titleLine2: "für alle.",
@@ -725,7 +737,8 @@ const spanishContent = {
 			line1: "Automatiza tu",
 			line2: "empresa con",
 			line3: "el poder de la IA.",
-			subtitle: "Sin código. Sin complejidad. Solo lenguaje natural. Seguro para empresas.",
+			subtitleIntro: "Sin código. Sin complejidad. Solo lenguaje natural.",
+			subtitleHighlight: "Seguro para empresas.",
 			description:
 				"Dale a cada compañero un asistente de IA que aprende tu negocio, automatiza flujos y conecta todos tus sistemas — para darle superpoderes a todo tu equipo.",
 			primaryCta: "Solicitar invitación",
@@ -962,12 +975,17 @@ const spanishContent = {
 			state: "U.S. State Dept.",
 		},
 		blog: {
-			eyebrow: "Últimos insights",
-			title: "Aprende cómo funciona el AI Commerce",
-			description: "Estrategias, casos y playbooks para vender dentro de chats de IA — escritos por nuestro Tedi.",
+			eyebrow: "Blog de Tedix",
+			title: "Explora nuestro blog",
+			description:
+				"Aprende sobre las últimas tendencias de IA, playbooks de automatización, agentic commerce y el futuro del trabajo autónomo.",
 			cta: "Leer el blog",
 		},
 		cta: {
+			demoTitle: "¿Listo para desplegar tu primer worker autónomo de IA?",
+			demoDescription: "Únete a los equipos que ya operan de forma más inteligente con Tedix.",
+			demoCta: "Ver demo",
+			demoUrl: "https://www.youtube.com/watch?v=RM5l4dbC_nc",
 			badge: "Beta solo por invitación",
 			titleLine1: "Esto no es",
 			titleLine2: "para todos.",

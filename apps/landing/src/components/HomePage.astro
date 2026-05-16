@@ -61,7 +61,10 @@ const appAuthUrl = "https://app.tedix.dev/login";
 
         <BlurFade client:only="react" delay={0.45} direction="up">
           <p class="mb-5 max-w-lg font-semibold text-xl leading-snug text-foreground md:text-2xl dark:text-white/90">
-            {t.hero.subtitle}
+            {t.hero.subtitleIntro}{" "}
+            <span class="bg-gradient-to-r from-violet-600 via-fuchsia-500 to-orange-500 bg-clip-text text-transparent dark:from-violet-400 dark:via-fuchsia-400 dark:to-orange-400">
+              {t.hero.subtitleHighlight}
+            </span>
           </p>
           <p class="mb-12 max-w-lg text-base leading-relaxed text-muted-foreground dark:text-white/60">
             {t.hero.description}
@@ -712,61 +715,89 @@ const appAuthUrl = "https://app.tedix.dev/login";
   <!-- ═══════════════════════════════════════════
        SECTION 9 — CTA (DARK)
        ═══════════════════════════════════════════ -->
-  <section class="relative overflow-hidden bg-[#080016] pt-16 pb-32 text-white md:pt-22 md:pb-44" id="cta">
+  <section class="relative overflow-hidden bg-[#080016] py-16 text-white md:py-24" id="cta">
     <!-- Large centered glow -->
     <div class="pointer-events-none absolute top-1/2 left-1/2 h-[800px] w-[800px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-500/20 blur-[200px]"></div>
     <div class="pointer-events-none absolute top-1/2 left-1/2 h-[400px] w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-fuchsia-500/15 blur-[100px]"></div>
     <div class="pointer-events-none absolute inset-0 opacity-[0.04]" style="background-image: linear-gradient(rgba(139,92,246,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(139,92,246,0.5) 1px, transparent 1px); background-size: 48px 48px;"></div>
 
     <div class="container relative z-10 mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-3xl text-center">
-        <div class="mb-8 inline-flex items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 px-5 py-2 shadow-[0_0_30px_rgba(217,70,239,0.2)] backdrop-blur-sm">
-          <span class="relative flex h-2 w-2">
-            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75"></span>
-            <span class="relative inline-flex h-2 w-2 rounded-full bg-fuchsia-400"></span>
-          </span>
-          <span class="text-sm font-semibold text-fuchsia-300 tracking-wide">{t.cta.badge}</span>
+      <div class="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-stretch">
+        <div class="relative flex min-h-[420px] overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-[#170b5f] via-violet-700 to-fuchsia-300 p-7 shadow-[0_28px_90px_rgba(124,58,237,0.28)] md:p-10">
+          <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_15%,rgba(255,255,255,0.22),transparent_28%),radial-gradient(circle_at_85%_25%,rgba(255,255,255,0.24),transparent_34%)]"></div>
+          <div class="pointer-events-none absolute right-0 top-0 h-full w-1/2 bg-gradient-to-l from-pink-200/40 to-transparent"></div>
+          <div class="relative z-10 flex max-w-md flex-col justify-start pt-3 md:max-w-[54%] md:pt-4 xl:max-w-md">
+            <h2 class="mb-4 font-display text-3xl font-bold leading-tight tracking-tight text-white md:text-4xl lg:text-5xl">
+              {t.cta.demoTitle}
+            </h2>
+            <p class="mb-8 max-w-sm text-base font-medium leading-relaxed text-white/72 md:text-lg">
+              {t.cta.demoDescription}
+            </p>
+            <a
+              href={t.cta.demoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex w-fit items-center gap-2 rounded-lg bg-white px-5 py-3 font-bold text-slate-950 shadow-[0_14px_34px_rgba(0,0,0,0.18)] transition-transform hover:-translate-y-0.5 hover:bg-white/92"
+            >
+              {t.cta.demoCta}
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </a>
+          </div>
+          <img src="/images/tedi-astronaut-waving.png" alt="" class="pointer-events-none absolute right-3 bottom-0 z-0 hidden h-[56%] max-h-[300px] object-contain opacity-90 drop-shadow-[0_28px_45px_rgba(15,0,55,0.45)] md:block lg:right-8 lg:h-[68%] xl:h-[72%]" loading="lazy" />
         </div>
 
-        <h2 class="mb-6 font-bold font-display text-5xl leading-[1.1] tracking-tight sm:text-6xl md:text-7xl lg:text-8xl">
-          {t.cta.titleLine1}<br />{t.cta.titleLine2}
-        </h2>
+        <div class="relative overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.045] p-7 shadow-[0_24px_80px_rgba(76,29,149,0.2)] backdrop-blur md:p-10">
+          <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(217,70,239,0.16),transparent_38%)]"></div>
+          <div class="relative mx-auto flex h-full max-w-xl flex-col justify-center text-left lg:text-center">
+            <div class="mb-7 inline-flex w-fit items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 px-5 py-2 shadow-[0_0_30px_rgba(217,70,239,0.2)] backdrop-blur-sm lg:mx-auto">
+              <span class="relative flex h-2 w-2">
+                <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75"></span>
+                <span class="relative inline-flex h-2 w-2 rounded-full bg-fuchsia-400"></span>
+              </span>
+              <span class="text-sm font-semibold text-fuchsia-300 tracking-wide">{t.cta.badge}</span>
+            </div>
 
-        <p class="mx-auto mb-10 max-w-xl text-muted-foreground text-lg leading-relaxed dark:text-white/50">
-          {t.cta.description}
-        </p>
+            <h2 class="mb-6 font-bold font-display text-4xl leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+              {t.cta.titleLine1}<br />{t.cta.titleLine2}
+            </h2>
 
-        <div class="mx-auto mb-12 flex flex-wrap justify-center gap-6 text-white/40 text-sm">
-          <span class="flex items-center gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-violet-400"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            {t.cta.signals[0]}
-          </span>
-          <span class="flex items-center gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-fuchsia-400"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            {t.cta.signals[1]}
-          </span>
-          <span class="flex items-center gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-            {t.cta.signals[2]}
-          </span>
+            <p class="mb-8 max-w-xl text-muted-foreground text-base leading-relaxed dark:text-white/50 md:text-lg">
+              {t.cta.description}
+            </p>
+
+            <div class="mb-8 flex flex-wrap gap-x-5 gap-y-3 text-white/42 text-sm lg:justify-center">
+              <span class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-violet-400"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                {t.cta.signals[0]}
+              </span>
+              <span class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-fuchsia-400"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                {t.cta.signals[1]}
+              </span>
+              <span class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                {t.cta.signals[2]}
+              </span>
+            </div>
+
+            <a href={appAuthUrl} class="w-fit lg:mx-auto">
+              <ShimmerButton client:idle shimmerColor="#e879f9" shimmerSize="0.1em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-9 py-4 text-base font-bold shadow-[0_0_40px_rgba(192,38,211,0.3)] md:px-10 md:text-lg">
+                {t.cta.primary}
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-5 w-5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </ShimmerButton>
+            </a>
+
+            <p class="mt-8 flex flex-wrap gap-x-4 gap-y-1 text-white/35 text-sm lg:justify-center">
+              <span>&#10003; {t.cta.footnotes[0]}</span>
+              <span>&bull;</span>
+              <span>&#10003; {t.cta.footnotes[1]}</span>
+              <span>&bull;</span>
+              <span>&#10003; {t.cta.footnotes[2]}</span>
+              <span>&bull;</span>
+              <span>&#10003; {t.cta.footnotes[3]}</span>
+            </p>
+          </div>
         </div>
-
-        <a href={appAuthUrl}>
-          <ShimmerButton client:idle shimmerColor="#e879f9" shimmerSize="0.1em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-12 py-5 text-xl font-bold shadow-[0_0_40px_rgba(192,38,211,0.3)]">
-            {t.cta.primary}
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-5 w-5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-          </ShimmerButton>
-        </a>
-
-        <p class="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-white/35 text-sm">
-          <span>&#10003; {t.cta.footnotes[0]}</span>
-          <span>&bull;</span>
-          <span>&#10003; {t.cta.footnotes[1]}</span>
-          <span>&bull;</span>
-          <span>&#10003; {t.cta.footnotes[2]}</span>
-          <span>&bull;</span>
-          <span>&#10003; {t.cta.footnotes[3]}</span>
-        </p>
       </div>
     </div>
   </section>
