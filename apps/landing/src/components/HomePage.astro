@@ -43,11 +43,14 @@ const appAuthUrl = "https://app.tedix.dev/login";
     <div class="pointer-events-none absolute inset-x-0 top-0 z-[1] h-px bg-gradient-to-r from-transparent via-violet-500/20 to-transparent dark:via-violet-500/40" style="animation: scanLine 8s ease-in-out infinite;"></div>
 
     <!-- Brain visual — scoped to the same centered frame as the hero copy -->
-    <div class="hero-composition-frame pointer-events-none absolute inset-y-0 left-1/2 z-10 -translate-x-1/2">
+    <div class="hero-composition-frame pointer-events-none absolute inset-y-0 left-1/2 z-10 hidden -translate-x-1/2 lg:block">
       <HeroBrain client:only="react" className="overflow-visible" />
     </div>
 
     <div class="hero-composition-frame relative z-20 mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="pointer-events-none relative -mx-4 mb-6 h-[228px] overflow-hidden sm:mx-0 sm:h-[280px] lg:hidden">
+        <HeroBrain client:only="react" variant="mobile" className="overflow-hidden" />
+      </div>
       <div class="max-w-xl lg:max-w-2xl">
         <BlurFade client:only="react" delay={0.3} direction="up">
           <h1 class="mb-8 font-bold font-display text-4xl leading-[1.08] tracking-tight sm:text-5xl md:text-6xl lg:text-[4.5rem]">
@@ -72,10 +75,10 @@ const appAuthUrl = "https://app.tedix.dev/login";
         </BlurFade>
 
         <BlurFade client:only="react" delay={0.6} direction="up">
-          <div class="flex flex-col gap-4 sm:flex-row">
-            <div class="cta-pulse-ring">
-              <a href={appAuthUrl}>
-                <ShimmerButton client:only="react" shimmerColor="#c084fc" shimmerSize="0.08em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="px-8 py-3 text-base font-semibold shadow-lg shadow-violet-500/25">
+          <div class="flex flex-col items-stretch gap-4 sm:flex-row sm:items-center">
+            <div class="cta-pulse-ring w-full sm:w-fit">
+              <a href={appAuthUrl} class="block w-full sm:w-auto">
+                <ShimmerButton client:only="react" shimmerColor="#c084fc" shimmerSize="0.08em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="w-full px-6 py-3 text-base font-semibold shadow-lg shadow-violet-500/25 sm:w-auto sm:px-8">
                   {t.hero.primaryCta}
                   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-4 w-4 transition-transform group-hover:translate-x-0.5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                 </ShimmerButton>

@@ -130,8 +130,15 @@ function NeuralLine({
    Absolutely positioned over the entire hero section.
    The image fills the right half and bleeds into the background.
    ────────────────────────────────────────────────────── */
-export function HeroBrain({ className }: { className?: string }) {
+export function HeroBrain({
+	className,
+	variant = "desktop",
+}: {
+	className?: string;
+	variant?: "desktop" | "mobile";
+}) {
 	const [loaded, setLoaded] = useState(false);
+	const isMobile = variant === "mobile";
 
 	const columns = useMemo(
 		() =>
@@ -151,7 +158,12 @@ export function HeroBrain({ className }: { className?: string }) {
 			)}
 		>
 			{/* ── Binary Rain (full width, very subtle) ── */}
-			<div className="absolute inset-0 overflow-hidden opacity-50">
+			<div
+				className={cn(
+					"absolute inset-0 overflow-hidden",
+					isMobile ? "opacity-35" : "opacity-50",
+				)}
+			>
 				{columns.map((col, i) => (
 					<BinaryColumn key={i} {...col} seed={i} />
 				))}
@@ -167,7 +179,7 @@ export function HeroBrain({ className }: { className?: string }) {
 			<svg
 				className="absolute inset-0 h-full w-full z-10"
 				viewBox="0 0 1200 700"
-				preserveAspectRatio="xMaxYMid slice"
+				preserveAspectRatio={isMobile ? "xMidYMid slice" : "xMaxYMid slice"}
 			>
 				<defs>
 					<filter id="neuralGlow" x="-50%" y="-50%" width="200%" height="200%">
@@ -215,7 +227,14 @@ export function HeroBrain({ className }: { className?: string }) {
 			</svg>
 
 			{/* ── The Brain Image — large, pulled back so full face is visible ── */}
-			<div className="absolute top-1/2 right-[3%] -translate-y-1/2 z-[15] w-[66%] max-w-[900px] sm:min-w-[400px] lg:w-[70%] lg:right-[1%]">
+			<div
+				className={cn(
+					"absolute top-1/2 z-[15] -translate-y-1/2",
+					isMobile
+						? "left-1/2 w-[118%] max-w-[560px] -translate-x-1/2"
+						: "right-[3%] w-[66%] max-w-[900px] sm:min-w-[400px] lg:right-[1%] lg:w-[70%]",
+				)}
+			>
 				{/* Pulsing glow behind image */}
 				<div
 					className="absolute inset-[-20%] rounded-full bg-gradient-to-br from-violet-300/20 via-fuchsia-300/10 to-orange-300/10 blur-[80px] dark:from-violet-500/25 dark:via-fuchsia-500/15 dark:to-orange-500/15"
@@ -233,11 +252,13 @@ export function HeroBrain({ className }: { className?: string }) {
 						loaded ? "opacity-100" : "opacity-0",
 					)}
 					style={{
-						maskImage:
-							"linear-gradient(to right, transparent 0%, black 22%, black 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
+						maskImage: isMobile
+							? "linear-gradient(to right, transparent 0%, black 12%, black 90%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 10%, black 88%, transparent 100%)"
+							: "linear-gradient(to right, transparent 0%, black 22%, black 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
 						maskComposite: "intersect",
-						WebkitMaskImage:
-							"linear-gradient(to right, transparent 0%, black 22%, black 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
+						WebkitMaskImage: isMobile
+							? "linear-gradient(to right, transparent 0%, black 12%, black 90%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 10%, black 88%, transparent 100%)"
+							: "linear-gradient(to right, transparent 0%, black 22%, black 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 82%, transparent 100%)",
 						WebkitMaskComposite: "source-in",
 					}}
 					onLoad={() => setLoaded(true)}
@@ -253,11 +274,13 @@ export function HeroBrain({ className }: { className?: string }) {
 						loaded ? "opacity-100" : "opacity-0",
 					)}
 					style={{
-						maskImage:
-							"linear-gradient(to right, transparent 0%, black 20%, black 72%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 80%, transparent 100%)",
+						maskImage: isMobile
+							? "linear-gradient(to right, transparent 0%, black 12%, black 86%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 10%, black 86%, transparent 100%)"
+							: "linear-gradient(to right, transparent 0%, black 20%, black 72%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 80%, transparent 100%)",
 						maskComposite: "intersect",
-						WebkitMaskImage:
-							"linear-gradient(to right, transparent 0%, black 20%, black 72%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 80%, transparent 100%)",
+						WebkitMaskImage: isMobile
+							? "linear-gradient(to right, transparent 0%, black 12%, black 86%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 10%, black 86%, transparent 100%)"
+							: "linear-gradient(to right, transparent 0%, black 20%, black 72%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 80%, transparent 100%)",
 						WebkitMaskComposite: "source-in",
 					}}
 					onLoad={() => setLoaded(true)}
@@ -265,124 +288,126 @@ export function HeroBrain({ className }: { className?: string }) {
 			</div>
 
 			{/* ── Capability Nodes — at the origin of the neural lines (center area, not over text) ── */}
-			{/* Automation — top line origin */}
-			<CapNode
-				icon={
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="14"
-						height="14"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="2"
-						strokeLinecap="round"
-						strokeLinejoin="round"
-					>
-						<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-						<circle cx="12" cy="12" r="3" />
-					</svg>
-				}
-				label="Automation"
-				x="58%"
-				y="18%"
-				delay={0.5}
-			/>
-			{/* Analytics */}
-			<CapNode
-				icon={
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="14"
-						height="14"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="2"
-						strokeLinecap="round"
-						strokeLinejoin="round"
-					>
-						<path d="M12 2a10 10 0 1 0 10 10H12V2z" />
-						<path d="M20.66 7A10 10 0 0 0 12 2v10h10a10 10 0 0 0-.34-5z" />
-					</svg>
-				}
-				label="Analytics"
-				x="48%"
-				y="28%"
-				delay={0.8}
-			/>
-			{/* Skills */}
-			<CapNode
-				icon={
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="14"
-						height="14"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="2"
-						strokeLinecap="round"
-						strokeLinejoin="round"
-					>
-						<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
-					</svg>
-				}
-				label="Skills"
-				x="56%"
-				y="50%"
-				delay={1.1}
-			/>
-			{/* Workflows */}
-			<CapNode
-				icon={
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="14"
-						height="14"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="2"
-						strokeLinecap="round"
-						strokeLinejoin="round"
-					>
-						<polyline points="16 3 21 3 21 8" />
-						<line x1="4" x2="21" y1="20" y2="3" />
-						<polyline points="21 16 21 21 16 21" />
-						<line x1="15" x2="21" y1="15" y2="21" />
-						<line x1="4" x2="9" y1="4" y2="4" />
-					</svg>
-				}
-				label="Workflows"
-				x="53%"
-				y="66%"
-				delay={1.4}
-			/>
-			{/* Knowledge */}
-			<CapNode
-				icon={
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="14"
-						height="14"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="2"
-						strokeLinecap="round"
-						strokeLinejoin="round"
-					>
-						<circle cx="12" cy="12" r="10" />
-						<path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-						<path d="M2 12h20" />
-					</svg>
-				}
-				label="Knowledge"
-				x="60%"
-				y="80%"
-				delay={1.7}
-			/>
+			<div className={isMobile ? "hidden sm:block" : undefined}>
+				{/* Automation — top line origin */}
+				<CapNode
+					icon={
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+							<circle cx="12" cy="12" r="3" />
+						</svg>
+					}
+					label="Automation"
+					x="58%"
+					y="18%"
+					delay={0.5}
+				/>
+				{/* Analytics */}
+				<CapNode
+					icon={
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<path d="M12 2a10 10 0 1 0 10 10H12V2z" />
+							<path d="M20.66 7A10 10 0 0 0 12 2v10h10a10 10 0 0 0-.34-5z" />
+						</svg>
+					}
+					label="Analytics"
+					x="48%"
+					y="28%"
+					delay={0.8}
+				/>
+				{/* Skills */}
+				<CapNode
+					icon={
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+						</svg>
+					}
+					label="Skills"
+					x="56%"
+					y="50%"
+					delay={1.1}
+				/>
+				{/* Workflows */}
+				<CapNode
+					icon={
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<polyline points="16 3 21 3 21 8" />
+							<line x1="4" x2="21" y1="20" y2="3" />
+							<polyline points="21 16 21 21 16 21" />
+							<line x1="15" x2="21" y1="15" y2="21" />
+							<line x1="4" x2="9" y1="4" y2="4" />
+						</svg>
+					}
+					label="Workflows"
+					x="53%"
+					y="66%"
+					delay={1.4}
+				/>
+				{/* Knowledge */}
+				<CapNode
+					icon={
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<circle cx="12" cy="12" r="10" />
+							<path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+							<path d="M2 12h20" />
+						</svg>
+					}
+					label="Knowledge"
+					x="60%"
+					y="80%"
+					delay={1.7}
+				/>
+			</div>
 
 			{/* ── Animated glow orbs — scattered on and around the brain ── */}
 			{/* Brain core area — bright, warm */}
