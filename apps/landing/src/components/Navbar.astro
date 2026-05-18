@@ -110,7 +110,7 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
       {/* Theme toggle — desktop only. Mobile version lives inside the menu. */}
       <button
         data-theme-toggle
-        class={`${ghostIcon} hidden lg:inline-flex`}
+        class={`${ghostIcon} max-lg:!hidden lg:inline-flex`}
         aria-label={content.toggleTheme}
       >
         {/* Sun icon — visible in dark mode */}
@@ -134,7 +134,7 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
       {/* Login */}
       <a
         href={appAuthUrl}
-        class={`${ghostSm} hidden rounded-full lg:inline-flex`}
+        class={`${ghostSm} max-lg:!hidden rounded-full lg:inline-flex`}
       >
         {content.login}
       </a>
