@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useMemo, useCallback } from "react";
+import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 
 // ─── Data constants ──────────────────────────────────────────────────────────
 
@@ -167,6 +167,110 @@ function renderBody(text:string){
   );
 }
 
+function useInViewOnce<T extends HTMLElement>(){
+  const ref=useRef<T|null>(null);
+  const [seen,setSeen]=useState(false);
+
+  useEffect(()=>{
+    if(seen)return;
+    const node=ref.current;
+    if(!node)return;
+
+    const markIfVisible=()=>{
+      const rect=node.getBoundingClientRect();
+      const height=window.innerHeight||document.documentElement.clientHeight;
+      if(rect.top<height*0.92&&rect.bottom>height*0.08){
+        setSeen(true);
+        return true;
+      }
+      return false;
+    };
+
+    if(markIfVisible())return;
+
+    if(typeof IntersectionObserver==="undefined"){
+      setSeen(true);
+      return;
+    }
+
+    const observer=new IntersectionObserver(([entry])=>{
+      if(entry?.isIntersecting){
+        setSeen(true);
+        observer.disconnect();
+      }
+    },{threshold:0.08,rootMargin:"0px 0px -6% 0px"});
+
+    observer.observe(node);
+
+    const handleViewportChange=()=>markIfVisible();
+    window.addEventListener("scroll",handleViewportChange,{passive:true});
+    window.addEventListener("resize",handleViewportChange);
+    const fallback=window.setTimeout(()=>setSeen(true),450);
+
+    return()=>{
+      observer.disconnect();
+      window.removeEventListener("scroll",handleViewportChange);
+      window.removeEventListener("resize",handleViewportChange);
+      window.clearTimeout(fallback);
+    };
+  },[seen]);
+
+  return [ref,seen] as const;
+}
+
+function AnimatedNumber({
+  active,
+  duration=1200,
+  format,
+  value,
+}:{
+  active:boolean;
+  duration?:number;
+  format:(value:number)=>string;
+  value:number;
+}){
+  const [display,setDisplay]=useState(0);
+  const currentRef=useRef(0);
+
+  useEffect(()=>{
+    if(!active)return;
+
+    const reduceMotion=typeof window!=="undefined"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if(reduceMotion){
+      currentRef.current=value;
+      setDisplay(value);
+      return;
+    }
+
+    const startValue=currentRef.current;
+    const delta=value-startValue;
+    const startedAt=performance.now();
+    let frame=0;
+
+    const tick=(now:number)=>{
+      const progress=Math.min(1,(now-startedAt)/duration);
+      const eased=1-Math.pow(1-progress,3);
+      const next=startValue+delta*eased;
+      currentRef.current=next;
+      setDisplay(next);
+
+      if(progress<1){
+        frame=requestAnimationFrame(tick);
+      }else{
+        currentRef.current=value;
+        setDisplay(value);
+      }
+    };
+
+    frame=requestAnimationFrame(tick);
+    return()=>cancelAnimationFrame(frame);
+  },[active,duration,value]);
+
+  return <>{format(display)}</>;
+}
+
 function SegmentBtn({label,active,onClick}:{label:string;active:boolean;onClick:()=>void}){
   return(
     <button onClick={onClick} style={{
@@ -180,6 +284,7 @@ function SegmentBtn({label,active,onClick}:{label:string;active:boolean;onClick:
 // ─── VIEW: Overview ───────────────────────────────────────────────────────────
 
 function ViewOverview(){
+  const [overviewRef,metricsInView]=useInViewOnce<HTMLDivElement>();
   const [period,setPeriod]=useState<"7d"|"14d"|"30d">("14d");
   const [visible,setVisible]=useState({runs:true,saved:true,errors:true});
   const [activeKpi,setActiveKpi]=useState("runs");
@@ -192,7 +297,7 @@ function ViewOverview(){
   const totalRuns=sum(data.runs);
   const totalSaved=sum(data.saved);
   const activeWfs=WORKFLOWS.filter(w=>w.status==="active").length;
-  const errRate=(sum(data.errors)/totalRuns*100).toFixed(2)+"%";
+  const errRate=sum(data.errors)/totalRuns*100;
 
   const W=548,H=172,PAD={l:34,r:10,t:14,b:26};
   const cW=W-PAD.l-PAD.r,cH=H-PAD.t-PAD.b;
@@ -225,16 +330,16 @@ function ViewOverview(){
   const gridTicks=4;
 
   const kpis=[
-    {key:"runs",label:"WORKFLOW RUNS",value:totalRuns.toLocaleString(),delta:"+12%",pos:true,spark:data.runs,color:C.violet},
-    {key:"saved",label:"HOURS SAVED",value:totalSaved.toLocaleString(),delta:"+9%",pos:true,spark:data.saved,color:C.green},
-    {key:"active",label:"ACTIVE WORKFLOWS",value:String(activeWfs),delta:"+2",pos:true,spark:WORKFLOWS.map((_,i)=>i+1),color:C.cyan},
-    {key:"err",label:"ERROR RATE",value:errRate,delta:"-0.4%",pos:false,spark:data.errors,color:C.rose},
+    {key:"runs",label:"WORKFLOW RUNS",value:totalRuns,format:(v:number)=>Math.round(v).toLocaleString(),delta:"+12%",pos:true,spark:data.runs,color:C.violet},
+    {key:"saved",label:"HOURS SAVED",value:totalSaved,format:(v:number)=>Math.round(v).toLocaleString(),delta:"+9%",pos:true,spark:data.saved,color:C.green},
+    {key:"active",label:"ACTIVE WORKFLOWS",value:activeWfs,format:(v:number)=>String(Math.round(v)),delta:"+2",pos:true,spark:WORKFLOWS.map((_,i)=>i+1),color:C.cyan},
+    {key:"err",label:"ERROR RATE",value:errRate,format:(v:number)=>`${v.toFixed(2)}%`,delta:"-0.4%",pos:false,spark:data.errors,color:C.rose},
   ];
 
   const topWfs=[...WORKFLOWS].filter(w=>w.status==="active").sort((a,b)=>b.success-a.success).slice(0,5);
 
   return(
-    <div style={{padding:"14px 14px 0",display:"flex",flexDirection:"column",gap:10,height:"100%"}}>
+    <div ref={overviewRef} style={{padding:"14px 14px 0",display:"flex",flexDirection:"column",gap:10,height:"100%"}}>
       {/* KPI row */}
       <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:7}}>
         {kpis.map(k=>(
@@ -244,7 +349,9 @@ function ViewOverview(){
             position:"relative",overflow:"hidden",
           }}>
             <div style={{...MONO,fontSize:9,color:C.muted,letterSpacing:"0.06em",marginBottom:3}}>{k.label}</div>
-            <div style={{fontSize:21,fontWeight:700,color:C.heading,lineHeight:1,...MONO}}>{k.value}</div>
+            <div style={{fontSize:21,fontWeight:700,color:C.heading,lineHeight:1,...MONO,fontVariantNumeric:"tabular-nums"}}>
+              <AnimatedNumber active={metricsInView} value={k.value} format={k.format} />
+            </div>
             <div style={{display:"flex",alignItems:"flex-end",justifyContent:"space-between",marginTop:4}}>
               <span style={{fontSize:10,color:k.key==="err"?(k.pos?C.rose:C.green):(k.pos?C.green:C.rose),...MONO}}>{k.delta}</span>
               <Sparkline data={k.spark} color={k.color} w={54} h={18}/>
@@ -692,6 +799,7 @@ function ViewSettings(){
 
 function Dashboard(){
   const [active,setActive]=useState<NavId>("overview");
+  const [hovered,setHovered]=useState<NavId|null>(null);
 
   const viewSubtitle:Record<NavId,string>={
     overview:"Your workspace at a glance",
@@ -745,20 +853,53 @@ function Dashboard(){
         <div style={{flex:1,padding:"4px 8px",display:"flex",flexDirection:"column",gap:2,overflowY:"auto"}}>
           {NAV_ITEMS.map(n=>{
             const isActive=active===n.id;
+            const isHovered=hovered===n.id;
+            const isLit=isActive||isHovered;
             return(
-              <div key={n.id} onClick={()=>setActive(n.id)} style={{
+              <div
+                key={n.id}
+                aria-pressed={isActive}
+                role="button"
+                tabIndex={0}
+                onClick={()=>setActive(n.id)}
+                onKeyDown={(event)=>{
+                  if(event.key==="Enter"||event.key===" "){
+                    event.preventDefault();
+                    setActive(n.id);
+                  }
+                }}
+                onMouseEnter={()=>setHovered(n.id)}
+                onMouseLeave={()=>setHovered(null)}
+                style={{
                 display:"flex",alignItems:"center",gap:8,padding:"7px 10px",borderRadius:9,
-                fontSize:12,cursor:"pointer",transition:"all 0.15s",
-                background:isActive?"linear-gradient(135deg,rgba(168,85,247,0.18),rgba(109,40,217,0.12))":"transparent",
-                color:isActive?C.violetSoft:C.secondary,
-                borderLeft:isActive?`2px solid ${C.violet}`:"2px solid transparent",
+                fontSize:12,cursor:"pointer",transition:"transform 0.18s ease, background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease",
+                background:isActive
+                  ?"linear-gradient(135deg,rgba(168,85,247,0.22),rgba(109,40,217,0.14))"
+                  :isHovered
+                    ?"linear-gradient(135deg,rgba(168,132,252,0.12),rgba(168,85,247,0.07))"
+                    :"transparent",
+                color:isLit?C.violetSoft:C.secondary,
+                borderLeft:isLit?`2px solid ${isActive?C.violet:C.violetSoft}`:"2px solid transparent",
+                boxShadow:isHovered&&!isActive?"0 8px 18px -14px rgba(192,132,252,0.9), inset 0 0 0 1px rgba(192,132,252,0.12)":"none",
+                transform:isHovered&&!isActive?"translateX(3px)":"translateX(0)",
               }}>
-                {n.icon}
+                <span style={{display:"flex",alignItems:"center",color:isLit?C.violetSoft:C.secondary,transition:"color 0.18s ease"}}>
+                  {n.icon}
+                </span>
                 <span style={{flex:1}}>{n.label}</span>
                 {n.id==="workflows"&&(
                   <span style={{background:C.green,color:"#0b1a10",borderRadius:10,
                     padding:"1px 6px",...MONO,fontSize:9,fontWeight:700}}>8</span>
                 )}
+                <span aria-hidden="true" style={{
+                  color:C.violetSoft,
+                  fontSize:15,
+                  lineHeight:1,
+                  opacity:isHovered&&!isActive?0.9:0,
+                  transform:isHovered&&!isActive?"translateX(0)":"translateX(-4px)",
+                  transition:"opacity 0.18s ease, transform 0.18s ease",
+                  width:8,
+                }}>›</span>
               </div>
             );
           })}
