@@ -191,14 +191,39 @@ function ChatLogoStrip() {
 	);
 }
 
-function BrandCore() {
+function ListeningAura() {
 	const reduceMotion = useReducedMotion();
 	const listeningBubbles = [
-		{ className: "left-[13%] top-[36%] size-2 bg-sky-300/85", delay: 0, x: [0, -5, -1, 0], y: [0, -7, 1, 0] },
-		{ className: "right-[14%] top-[33%] size-2.5 bg-fuchsia-300/80", delay: 0.45, x: [0, 5, 1, 0], y: [0, -6, 2, 0] },
-		{ className: "bottom-[18%] left-[25%] size-1.5 bg-violet-300/80", delay: 0.9, x: [0, -3, 2, 0], y: [0, 5, -1, 0] },
-		{ className: "bottom-[21%] right-[23%] size-2 bg-pink-300/75", delay: 1.25, x: [0, 4, -1, 0], y: [0, 4, -2, 0] },
+		{ className: "left-[13%] top-[36%] size-2 bg-sky-500/75 dark:bg-sky-300/85", delay: 0, x: [0, -5, -1, 0], y: [0, -7, 1, 0] },
+		{ className: "right-[14%] top-[33%] size-2.5 bg-fuchsia-500/70 dark:bg-fuchsia-300/80", delay: 0.45, x: [0, 5, 1, 0], y: [0, -6, 2, 0] },
+		{ className: "bottom-[18%] left-[25%] size-1.5 bg-violet-500/70 dark:bg-violet-300/80", delay: 0.9, x: [0, -3, 2, 0], y: [0, 5, -1, 0] },
+		{ className: "bottom-[21%] right-[23%] size-2 bg-pink-500/65 dark:bg-pink-300/75", delay: 1.25, x: [0, 4, -1, 0], y: [0, 4, -2, 0] },
 	];
+
+	return (
+		<>
+			{[0, 0.85].map((delay) => (
+				<motion.span
+					key={delay}
+					className="pointer-events-none absolute -inset-2 rounded-full border border-violet-500/42 shadow-[0_0_28px_rgba(124,58,237,0.36)] dark:border-sky-200/70 dark:shadow-[0_0_24px_rgba(56,189,248,0.26)]"
+					animate={reduceMotion ? undefined : { opacity: [0.62, 0.12, 0.62], scale: [0.86, 1.26, 0.86] }}
+					transition={{ duration: 2.65, delay, repeat: Infinity, ease: "easeInOut" }}
+				/>
+			))}
+			{listeningBubbles.map((bubble) => (
+				<motion.span
+					key={bubble.className}
+					className={cn("pointer-events-none absolute z-10 rounded-full shadow-[0_0_14px_currentColor]", bubble.className)}
+					animate={reduceMotion ? undefined : { opacity: [0.38, 0.95, 0.38], scale: [0.65, 1.2, 0.7], x: bubble.x, y: bubble.y }}
+					transition={{ duration: 2.2, delay: bubble.delay, repeat: Infinity, ease: "easeInOut" }}
+				/>
+			))}
+		</>
+	);
+}
+
+function BrandCore() {
+	const reduceMotion = useReducedMotion();
 
 	return (
 		<motion.div
@@ -206,28 +231,15 @@ function BrandCore() {
 			animate={reduceMotion ? undefined : { scale: [1, 1.035, 1] }}
 			transition={{ duration: 3.8, repeat: Infinity, ease: "easeInOut" }}
 		>
-			{[0, 0.85].map((delay) => (
-				<motion.span
-					key={delay}
-					className="pointer-events-none absolute -inset-1 rounded-full border border-sky-200/70 shadow-[0_0_22px_rgba(56,189,248,0.24)]"
-					animate={reduceMotion ? undefined : { opacity: [0.55, 0.05, 0.55], scale: [0.88, 1.22, 0.88] }}
-					transition={{ duration: 2.65, delay, repeat: Infinity, ease: "easeInOut" }}
-				/>
-			))}
+			<ListeningAura />
 			<div className="absolute inset-1 rounded-full bg-[radial-gradient(circle_at_35%_25%,rgba(255,255,255,0.95),rgba(217,70,239,0.14)_44%,rgba(124,58,237,0.18))]" />
-			{listeningBubbles.map((bubble) => (
-				<motion.span
-					key={bubble.className}
-					className={cn("pointer-events-none absolute z-10 rounded-full shadow-[0_0_14px_currentColor]", bubble.className)}
-					animate={reduceMotion ? undefined : { opacity: [0.35, 0.95, 0.35], scale: [0.65, 1.2, 0.7], x: bubble.x, y: bubble.y }}
-					transition={{ duration: 2.2, delay: bubble.delay, repeat: Infinity, ease: "easeInOut" }}
-				/>
-			))}
-			<img
+			<motion.img
 				src="/images/tedi-core-icon.png"
 				alt=""
 				className="relative z-20 size-[5.65rem] rounded-full object-contain drop-shadow-[0_14px_22px_rgba(124,58,237,0.25)]"
 				loading="lazy"
+				animate={reduceMotion ? undefined : { scale: [1, 1.045, 1], filter: ["brightness(1)", "brightness(1.08)", "brightness(1)"] }}
+				transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
 			/>
 		</motion.div>
 	);
@@ -255,7 +267,16 @@ function DayOneVisual() {
 				animate={reduceMotion ? undefined : { scale: [1, 1.035, 1] }}
 				transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
 			>
-				<img src="/images/tedi-astronaut-waving.png" alt="" className="size-16 object-contain" loading="lazy" />
+				<ListeningAura />
+				<div className="absolute inset-1 rounded-full bg-[radial-gradient(circle_at_35%_25%,rgba(255,255,255,0.98),rgba(168,85,247,0.1)_48%,rgba(217,70,239,0.14))]" />
+				<motion.img
+					src="/images/tedi-astronaut-waving.png"
+					alt=""
+					className="relative z-20 size-16 object-contain drop-shadow-[0_12px_18px_rgba(124,58,237,0.22)]"
+					loading="lazy"
+					animate={reduceMotion ? undefined : { scale: [1, 1.055, 1], filter: ["brightness(1)", "brightness(1.07)", "brightness(1)"] }}
+					transition={{ duration: 3.5, repeat: Infinity, ease: "easeInOut" }}
+				/>
 			</motion.div>
 			{sourceNodes.map((node, index) => (
 				<ConnectedNode key={node.label} node={node} delay={index * 0.24} />
