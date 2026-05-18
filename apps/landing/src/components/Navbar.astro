@@ -63,12 +63,12 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
   <nav
     data-navbar
     data-scrolled="false"
-    class="relative flex w-full max-w-4xl items-center justify-between rounded-full border border-border bg-background/80 px-4 py-3 shadow-md backdrop-blur-xl transition-all duration-300 ease-in-out sm:px-5 lg:px-6 [&[data-scrolled='true']]:max-w-[1280px] [&[data-scrolled='true']]:border-primary/20 [&[data-scrolled='true']]:shadow-lg"
+    class="relative flex w-full max-w-4xl items-center justify-between rounded-full border border-border bg-background/80 px-3 py-3 shadow-md backdrop-blur-xl transition-all duration-300 ease-in-out sm:px-5 lg:px-6 [&[data-scrolled='true']]:max-w-[1280px] [&[data-scrolled='true']]:border-primary/20 [&[data-scrolled='true']]:shadow-lg"
   >
     {/* Logo */}
     <a href={localizeHomePath(locale)} class="group flex items-center gap-2">
       <img src="/images/tedi-astronaut-waving.png" alt="Tedix" class="h-8 w-8 object-contain" />
-      <span class="font-bold font-display text-xl tracking-tight">Tedix</span>
+      <span class="font-bold font-display text-lg tracking-tight sm:text-xl">Tedix</span>
     </a>
 
     {/* Desktop nav links */}
@@ -107,10 +107,10 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
           ))}
         </div>
       </details>
-      {/* Theme toggle — desktop & mobile */}
+      {/* Theme toggle — desktop only. Mobile version lives inside the menu. */}
       <button
         data-theme-toggle
-        class={ghostIcon}
+        class={`${ghostIcon} hidden lg:inline-flex`}
         aria-label={content.toggleTheme}
       >
         {/* Sun icon — visible in dark mode */}
@@ -130,6 +130,22 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
           <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
         </svg>
       </button>
+
+      {/* Login */}
+      <a
+        href={appAuthUrl}
+        class={`${ghostSm} hidden rounded-full lg:inline-flex`}
+      >
+        {content.login}
+      </a>
+
+      {/* Request Access */}
+      <a
+        href={appAuthUrl}
+        class={`${defaultSm} inline-flex rounded-full px-3 shadow-sm hover:opacity-90 sm:px-4`}
+      >
+        {content.requestAccess}
+      </a>
 
       {/* Hamburger button — mobile only */}
       <button
@@ -160,22 +176,6 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
           </svg>
         </div>
       </button>
-
-      {/* Login */}
-      <a
-        href={appAuthUrl}
-        class={`${ghostSm} hidden rounded-full lg:inline-flex`}
-      >
-        {content.login}
-      </a>
-
-      {/* Request Access */}
-      <a
-        href={appAuthUrl}
-        class={`${defaultSm} hidden rounded-full shadow-sm hover:opacity-90 sm:inline-flex`}
-      >
-        {content.requestAccess}
-      </a>
     </div>
   </nav>
 
@@ -183,7 +183,7 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
   <div
     data-mobile-menu
     data-open="false"
-    class="absolute top-full right-4 left-4 mt-2 overflow-hidden rounded-2xl border border-border bg-background/95 shadow-xl backdrop-blur-xl transition-all duration-300 ease-in-out lg:hidden [&[data-open='false']]:max-h-0 [&[data-open='false']]:opacity-0 [&[data-open='false']]:-translate-y-2 [&[data-open='false']]:pointer-events-none [&[data-open='true']]:max-h-[400px] [&[data-open='true']]:opacity-100 [&[data-open='true']]:translate-y-0"
+    class="absolute top-full right-4 mt-2 w-[min(calc(100vw-2rem),22rem)] overflow-hidden rounded-2xl border border-border bg-background/95 shadow-xl backdrop-blur-xl transition-all duration-300 ease-in-out lg:hidden [&[data-open='false']]:max-h-0 [&[data-open='false']]:opacity-0 [&[data-open='false']]:-translate-y-2 [&[data-open='false']]:pointer-events-none [&[data-open='true']]:max-h-[560px] [&[data-open='true']]:opacity-100 [&[data-open='true']]:translate-y-0"
   >
     <div class="flex flex-col gap-1 p-4">
       {NAV_LINKS.map((link) => (
@@ -194,6 +194,30 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
           {link.label}
         </a>
       ))}
+      <hr class="my-2 border-border" />
+      <button
+        type="button"
+        data-theme-toggle
+        class="flex items-center justify-between rounded-xl bg-muted/60 px-4 py-3 font-semibold text-foreground transition-colors hover:bg-muted"
+      >
+        <span>{content.toggleTheme}</span>
+        <span class="inline-flex size-9 items-center justify-center rounded-full border border-border bg-background/70">
+          <svg {...svgAttrs} class="hidden dark:block h-5 w-5" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2" />
+            <path d="M12 20v2" />
+            <path d="m4.93 4.93 1.41 1.41" />
+            <path d="m17.66 17.66 1.41 1.41" />
+            <path d="M2 12h2" />
+            <path d="M20 12h2" />
+            <path d="m6.34 17.66-1.41 1.41" />
+            <path d="m19.07 4.93-1.41 1.41" />
+          </svg>
+          <svg {...svgAttrs} class="block dark:hidden h-5 w-5" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </span>
+      </button>
       <hr class="my-2 border-border" />
       <details class="group px-1 py-1" data-language-menu>
         <summary
@@ -228,12 +252,6 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
         class="rounded-xl px-4 py-3 font-medium text-foreground transition-colors hover:bg-amber-500/10 hover:text-amber-600 dark:hover:bg-amber-400/10 dark:hover:text-amber-400"
       >
         {content.login}
-      </a>
-      <a
-        href={appAuthUrl}
-        class={`${defaultLg} mt-1 rounded-xl text-center font-semibold shadow-sm`}
-      >
-        {content.requestAccess}
       </a>
     </div>
   </div>
