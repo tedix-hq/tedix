@@ -39,7 +39,7 @@ type Workflow={id:string;name:string;status:string;runs:number;success:number;av
 const WORKFLOWS:Workflow[]=[
   {id:"wf1",name:"Lead → CRM enrichment",status:"active",runs:4218,success:99.2,avg:"1.4s",owner:"Marina K.",tag:"Sales"},
   {id:"wf2",name:"Support ticket triage",status:"active",runs:3107,success:97.8,avg:"0.9s",owner:"Daniel R.",tag:"Support"},
-  {id:"wf3",name:"Invoice OCR + post to Xero",status:"active",runs:982,success:98.4,avg:"3.2s",owner:"Priya S.",tag:"Finance"},
+  {id:"wf3",name:"AI visibility report → Promptwatch",status:"active",runs:982,success:98.4,avg:"3.2s",owner:"Priya S.",tag:"Growth"},
   {id:"wf4",name:"Daily sales digest → Slack",status:"active",runs:412,success:100,avg:"0.6s",owner:"Daniel R.",tag:"Sales"},
   {id:"wf5",name:"Stripe failed-payment recovery",status:"paused",runs:88,success:94.1,avg:"2.1s",owner:"Marina K.",tag:"Finance"},
   {id:"wf6",name:"Contract NDA pre-fill",status:"draft",runs:0,success:0,avg:"—",owner:"Alex T.",tag:"Legal"},
@@ -52,7 +52,7 @@ const AUTOMATIONS:Automation[]=[
   {id:"a1",name:"Inbox → classify → respond",tools:["Gmail","Tedix LLM","HubSpot"],runs:"12.4k",saved:"210h"},
   {id:"a2",name:"Calendar prep brief",tools:["GCal","Notion","Linear"],runs:"3.2k",saved:"62h"},
   {id:"a3",name:"PR review summary",tools:["GitHub","Tedix LLM","Slack"],runs:"1.8k",saved:"44h"},
-  {id:"a4",name:"Receipt → Expense report",tools:["Gmail","Vision","Xero"],runs:"964",saved:"31h"},
+  {id:"a4",name:"AI search visibility alert",tools:["Promptwatch","Tedix LLM","Slack"],runs:"964",saved:"31h"},
   {id:"a5",name:"Voicemail → CRM note",tools:["Twilio","Whisper","Salesforce"],runs:"612",saved:"18h"},
   {id:"a6",name:"Weekly investor update draft",tools:["Stripe","Notion","Tedix LLM"],runs:"48",saved:"11h"},
 ];
@@ -67,20 +67,20 @@ const KB_DOCS:KBDoc[]=[
   {id:"d6",folder:"Sales",name:"Objection handling",updated:"1d ago",body:"Most common: security review length. Counter: SOC2 Type II report + sandboxed deployment option. Loop in Marina for procurement calls."},
 ];
 
-type Integration={name:string;cat:string;color:string;letter:string;status:string};
+type Integration={name:string;cat:string;color:string;letter:string;logo:string;status:string};
 const INTEGRATIONS:Integration[]=[
-  {name:"Slack",cat:"Messaging",color:"#4A154B",letter:"#",status:"connected"},
-  {name:"Gmail",cat:"Email",color:"#D14836",letter:"M",status:"connected"},
-  {name:"HubSpot",cat:"CRM",color:"#FF7A59",letter:"Hs",status:"connected"},
-  {name:"Linear",cat:"Project",color:"#5E6AD2",letter:"L",status:"connected"},
-  {name:"Notion",cat:"Docs",color:"#2F2F2F",letter:"N",status:"connected"},
-  {name:"GitHub",cat:"Code",color:"#1F2328",letter:"Gh",status:"connected"},
-  {name:"Stripe",cat:"Payments",color:"#635BFF",letter:"$",status:"connected"},
-  {name:"Salesforce",cat:"CRM",color:"#00A1E0",letter:"Sf",status:"available"},
-  {name:"Zendesk",cat:"Support",color:"#03363D",letter:"Zd",status:"available"},
-  {name:"Xero",cat:"Accounting",color:"#13B5EA",letter:"X",status:"connected"},
-  {name:"Intercom",cat:"Support",color:"#1F8DED",letter:"Ic",status:"available"},
-  {name:"Twilio",cat:"Voice/SMS",color:"#F22F46",letter:"Tw",status:"connected"},
+  {name:"Slack",cat:"Messaging",color:"#4A154B",letter:"#",logo:"/images/tools/slack.svg",status:"connected"},
+  {name:"Gmail",cat:"Email",color:"#D14836",letter:"M",logo:"/images/tools/gmail.svg",status:"connected"},
+  {name:"HubSpot",cat:"CRM",color:"#FF7A59",letter:"Hs",logo:"/images/tools/hubspot.svg",status:"connected"},
+  {name:"Linear",cat:"Project",color:"#5E6AD2",letter:"L",logo:"/images/tools/linear.svg",status:"connected"},
+  {name:"Notion",cat:"Docs",color:"#2F2F2F",letter:"N",logo:"/images/tools/notion.svg",status:"connected"},
+  {name:"GitHub",cat:"Code",color:"#1F2328",letter:"Gh",logo:"/images/tools/github.svg",status:"connected"},
+  {name:"Stripe",cat:"Payments",color:"#635BFF",letter:"$",logo:"/images/tools/stripe.svg",status:"connected"},
+  {name:"Salesforce",cat:"CRM",color:"#00A1E0",letter:"Sf",logo:"/images/tools/salesforce.svg",status:"available"},
+  {name:"Zendesk",cat:"Support",color:"#03363D",letter:"Zd",logo:"/images/tools/zendesk.svg",status:"available"},
+  {name:"Promptwatch",cat:"AI Visibility",color:"#155EEF",letter:"Pw",logo:"/images/tools/promptwatch.svg",status:"connected"},
+  {name:"Intercom",cat:"Support",color:"#1F8DED",letter:"Ic",logo:"/images/tools/intercom.svg",status:"available"},
+  {name:"Twilio",cat:"Voice/SMS",color:"#F22F46",letter:"Tw",logo:"/images/tools/twilio.svg",status:"connected"},
 ];
 
 type RunLog={t:string;wf:string;status:string;lat:string};
@@ -88,7 +88,7 @@ const RUN_LOG:RunLog[]=[
   {t:"14:02:11",wf:"Lead → CRM enrichment",status:"ok",lat:"1.2s"},
   {t:"14:01:54",wf:"Support ticket triage",status:"ok",lat:"0.8s"},
   {t:"14:01:30",wf:"Notion → Linear sync",status:"ok",lat:"0.4s"},
-  {t:"14:00:48",wf:"Invoice OCR + post to Xero",status:"warn",lat:"4.1s"},
+  {t:"14:00:48",wf:"AI visibility report → Promptwatch",status:"warn",lat:"4.1s"},
   {t:"14:00:12",wf:"Onboarding email cadence",status:"ok",lat:"1.0s"},
   {t:"13:58:55",wf:"Lead → CRM enrichment",status:"ok",lat:"1.3s"},
   {t:"13:58:02",wf:"Support ticket triage",status:"err",lat:"5.7s"},
@@ -683,10 +683,29 @@ function ViewIntegrations(){
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,overflowY:"auto"}}>
         {shown.map(i=>(
-          <div key={i.name} style={{background:C.panel,border:`1px solid ${C.border}`,borderRadius:13,padding:"12px",display:"flex",flexDirection:"column",gap:8}}>
-            <div style={{width:36,height:36,borderRadius:9,background:i.color,display:"flex",alignItems:"center",
-              justifyContent:"center",fontSize:13,fontWeight:700,color:"#fff",flexShrink:0}}>
-              {i.letter}
+          <div key={i.name} style={{
+            background:C.panel,border:`1px solid ${C.border}`,borderRadius:13,padding:"12px",display:"flex",flexDirection:"column",gap:8,
+            transition:"transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease",
+          }}>
+            <div style={{
+              width:36,height:36,borderRadius:9,background:"rgba(255,255,255,0.92)",display:"flex",alignItems:"center",
+              justifyContent:"center",flexShrink:0,border:"1px solid rgba(255,255,255,0.1)",
+              boxShadow:`0 8px 18px -12px ${i.color}`,
+            }}>
+              <img
+                src={i.logo}
+                alt={`${i.name} logo`}
+                width={22}
+                height={22}
+                style={{width:22,height:22,objectFit:"contain",display:"block"}}
+                onError={e=>{
+                  const t=e.target as HTMLImageElement;
+                  t.style.display="none";
+                  const fallback=t.nextElementSibling as HTMLElement|null;
+                  if(fallback)fallback.style.display="block";
+                }}
+              />
+              <span style={{display:"none",fontSize:12,fontWeight:700,color:i.color}}>{i.letter}</span>
             </div>
             <div>
               <div style={{fontSize:12,fontWeight:600,color:C.heading}}>{i.name}</div>
