@@ -194,10 +194,10 @@ function ChatLogoStrip() {
 function ListeningAura() {
 	const reduceMotion = useReducedMotion();
 	const listeningBubbles = [
-		{ className: "left-[13%] top-[36%] size-2 bg-sky-500/75 dark:bg-sky-300/85", delay: 0, x: [0, -5, -1, 0], y: [0, -7, 1, 0] },
-		{ className: "right-[14%] top-[33%] size-2.5 bg-fuchsia-500/70 dark:bg-fuchsia-300/80", delay: 0.45, x: [0, 5, 1, 0], y: [0, -6, 2, 0] },
-		{ className: "bottom-[18%] left-[25%] size-1.5 bg-violet-500/70 dark:bg-violet-300/80", delay: 0.9, x: [0, -3, 2, 0], y: [0, 5, -1, 0] },
-		{ className: "bottom-[21%] right-[23%] size-2 bg-pink-500/65 dark:bg-pink-300/75", delay: 1.25, x: [0, 4, -1, 0], y: [0, 4, -2, 0] },
+		{ className: "left-[13%] top-[36%] size-2 bg-blue-700/12 dark:bg-blue-300/16", delay: 0, x: [0, -5, -1, 0], y: [0, -7, 1, 0] },
+		{ className: "right-[14%] top-[33%] size-2.5 bg-indigo-700/12 dark:bg-indigo-300/16", delay: 0.45, x: [0, 5, 1, 0], y: [0, -6, 2, 0] },
+		{ className: "bottom-[18%] left-[25%] size-1.5 bg-violet-700/14 dark:bg-violet-300/18", delay: 0.9, x: [0, -3, 2, 0], y: [0, 5, -1, 0] },
+		{ className: "bottom-[21%] right-[23%] size-2 bg-purple-700/12 dark:bg-purple-300/16", delay: 1.25, x: [0, 4, -1, 0], y: [0, 4, -2, 0] },
 	];
 
 	return (
@@ -213,8 +213,8 @@ function ListeningAura() {
 			{listeningBubbles.map((bubble) => (
 				<motion.span
 					key={bubble.className}
-					className={cn("pointer-events-none absolute z-10 rounded-full shadow-[0_0_14px_currentColor]", bubble.className)}
-					animate={reduceMotion ? undefined : { opacity: [0.38, 0.95, 0.38], scale: [0.65, 1.2, 0.7], x: bubble.x, y: bubble.y }}
+					className={cn("pointer-events-none absolute z-10 rounded-full shadow-[0_0_10px_rgba(79,70,229,0.12)] dark:shadow-[0_0_10px_rgba(165,180,252,0.14)]", bubble.className)}
+					animate={reduceMotion ? undefined : { opacity: [0.14, 0.38, 0.14], scale: [0.65, 1.2, 0.7], x: bubble.x, y: bubble.y }}
 					transition={{ duration: 2.2, delay: bubble.delay, repeat: Infinity, ease: "easeInOut" }}
 				/>
 			))}
