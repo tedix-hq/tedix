@@ -86,10 +86,10 @@ export const prerender = true;
         <div class="stat"><div class="stat-num">Days</div><div class="stat-label">Not months</div></div>
       </div>
       <div class="trust-pills">
-        <div class="trust-pill">🇩🇪 Made in Germany</div>
-        <div class="trust-pill">🔒 GDPR Compliant</div>
-        <div class="trust-pill">📋 Auditable AI</div>
-        <div class="trust-pill">🏢 Enterprise-Ready</div>
+        <div class="trust-pill">Made in Germany</div>
+        <div class="trust-pill">EU/GDPR-ready</div>
+        <div class="trust-pill">Evidence-grounded AI</div>
+        <div class="trust-pill">Auditable by design</div>
       </div>
     </div>
   </section>
@@ -267,6 +267,55 @@ export const prerender = true;
     </div>
   </section>
 
+  <!-- ENTERPRISE TRUST -->
+  <section class="enterprise-section">
+    <div class="section-header compact">
+      <div class="section-label">ENTERPRISE TRUST</div>
+      <h2>Built for AI adoption inside real companies.</h2>
+      <p>Tedix is not a generic chatbot. Each Tedi works inside a governed architecture with company-specific memory, approved tools, scoped permissions, human approval gates, and rationale records.</p>
+    </div>
+    <div class="enterprise-grid">
+      <div class="enterprise-card">
+        <span class="enterprise-icon">01</span>
+        <h3>Grounded decisions</h3>
+        <p>Important actions are grounded in retrieved evidence from the company’s own systems, documents, APIs, previous decisions, and approved workflows. Each decision records the objective, evidence used, confidence level, action taken, and outcome.</p>
+      </div>
+      <div class="enterprise-card">
+        <span class="enterprise-icon">02</span>
+        <h3>Corporate data safety</h3>
+        <p>Tedis operate as a secure layer over existing systems, without requiring data migration for POCs. They only access approved tools, APIs, files, and systems, with organization-scoped memory, permissioning, audit trails, and optional human approval for higher-risk actions.</p>
+      </div>
+      <div class="enterprise-card">
+        <span class="enterprise-icon">03</span>
+        <h3>Explainable by design</h3>
+        <p>Tedix is deepening its Explainable AI layer with a focus on Fraunhofer HHI research, strengthening how we verify whether AI decisions are grounded in facts rather than hallucinated or based on model priors.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- USP -->
+  <section class="usp-section">
+    <div class="usp-copy">
+      <div class="section-label">WHY TEDIX</div>
+      <h2>Not another AI tool. A governed AI workforce.</h2>
+      <p>Chatbots answer questions. Workflow tools automate predefined flows. Agent frameworks still require engineering teams. Tedix combines persistent memory, MCP-based system integration, autonomous execution, skills, governance, and explainability into one AI workforce layer.</p>
+    </div>
+    <div class="usp-points">
+      <div class="usp-point">
+        <strong>Speed-to-value</strong>
+        <span>Working POCs in days, not months.</span>
+      </div>
+      <div class="usp-point">
+        <strong>Works with existing systems</strong>
+        <span>No rip-and-replace, no migration required to start.</span>
+      </div>
+      <div class="usp-point">
+        <strong>Compounds over time</strong>
+        <span>Every Tedi learns the business, improves procedures, and becomes a customer-specific cognitive asset.</span>
+      </div>
+    </div>
+  </section>
+
   <!-- PATTERN TABLE -->
   <section class="table-section">
     <div class="section-header" style="text-align:center;margin-bottom:2rem;">
@@ -279,7 +328,7 @@ export const prerender = true;
       </thead>
       <tbody>
         <tr><td>Klarna</td><td>Weeks of protocol development</td><td>Live in days</td></tr>
-        <tr><td>MiMexTrade</td><td>365-day development estimate</td><td>Platform live in days</td></tr>
+        <tr><td>SRE Mexican Embassy in Germany</td><td>365-day development estimate</td><td>Platform live in days</td></tr>
         <tr><td>Digital Twins</td><td>Knowledge locked in people</td><td>Expertise scaled across the org</td></tr>
       </tbody>
     </table>
@@ -461,9 +510,14 @@ export const prerender = true;
   .stat-label { font-size: 13px; color: rgba(255,255,255,0.55); font-weight: 500; }
   .trust-pills { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; position: relative; z-index: 1; }
   .trust-pill {
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12);
-    border-radius: var(--op-pill); padding: 6px 16px;
-    font-size: 13px; color: rgba(255,255,255,0.7); font-weight: 600;
+    background: rgba(255,255,255,0.13);
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: var(--op-pill);
+    padding: 8px 18px;
+    font-size: 13px;
+    color: rgba(255,255,255,0.9);
+    font-weight: 750;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.14);
   }
 
   /* ── Use cases ── */
@@ -592,6 +646,105 @@ export const prerender = true;
   .metric-label { font-size: 11px; color: rgba(255,255,255,0.65); font-weight: 500; }
   .metric-arrow { color: rgba(255,255,255,0.4); font-size: 18px; margin: 6px 0; }
 
+  /* ── Enterprise trust ── */
+  .enterprise-section {
+    max-width: var(--op-page-width);
+    margin: 76px auto 0;
+    padding: 0 var(--op-page-pad);
+  }
+  .section-header.compact {
+    margin-bottom: 26px;
+  }
+  .section-header.compact p {
+    max-width: 720px;
+  }
+  .enterprise-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+  .enterprise-card {
+    background: rgba(255,255,255,0.84);
+    border: 1px solid rgba(124,58,237,0.1);
+    border-radius: 20px;
+    padding: 24px;
+    box-shadow: 0 16px 44px rgba(76,29,149,0.08);
+  }
+  .enterprise-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(124,58,237,0.12), rgba(236,72,153,0.1));
+    color: var(--op-purple);
+    font-size: 12px;
+    font-weight: 900;
+    margin-bottom: 18px;
+  }
+  .enterprise-card h3 {
+    color: var(--op-text);
+    font-size: 18px;
+    font-weight: 850;
+    margin-bottom: 10px;
+  }
+  .enterprise-card p {
+    color: var(--op-muted);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  /* ── USP ── */
+  .usp-section {
+    max-width: var(--op-page-width);
+    margin: 56px auto 0;
+    padding: 36px var(--op-page-pad) 0;
+    border-top: 1px solid rgba(124,58,237,0.14);
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 36px;
+    align-items: start;
+  }
+  .usp-copy h2 {
+    color: var(--op-text);
+    font-size: clamp(26px, 4vw, 42px);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    line-height: 1.12;
+    margin-bottom: 14px;
+  }
+  .usp-copy p {
+    color: var(--op-muted);
+    font-size: 15px;
+    line-height: 1.7;
+  }
+  .usp-points {
+    display: grid;
+    gap: 12px;
+  }
+  .usp-point {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    padding: 14px 0;
+    border-bottom: 1px solid rgba(124,58,237,0.11);
+  }
+  .usp-point:first-child {
+    padding-top: 4px;
+  }
+  .usp-point strong {
+    color: var(--op-purple);
+    font-size: 13px;
+    font-weight: 850;
+  }
+  .usp-point span {
+    color: var(--op-text);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+
   /* ── Comparison table ── */
   .table-section { max-width: var(--op-page-width); margin: 80px auto 0; padding: 0 var(--op-page-pad); }
   .compare-table { width: 100%; border-collapse: separate; border-spacing: 0; background: #fff; border-radius: var(--op-radius); box-shadow: var(--op-shadow); overflow: hidden; }
@@ -638,6 +791,9 @@ export const prerender = true;
   @media (max-width: 760px) {
     :root { --op-page-pad: 16px; }
     .op-tag-wrapper { margin-top: 98px; }
+    .what-inner {
+      padding: 42px 24px;
+    }
     .case-card {
       grid-template-columns: 1fr;
       padding: 30px 26px;
@@ -657,6 +813,33 @@ export const prerender = true;
     }
     .client-logo {
       max-width: 66px;
+    }
+    .enterprise-section {
+      margin-top: 58px;
+    }
+    .enterprise-grid {
+      grid-template-columns: 1fr;
+    }
+    .enterprise-card {
+      padding: 22px;
+    }
+    .usp-section {
+      margin-top: 44px;
+      padding-top: 30px;
+      grid-template-columns: 1fr;
+      gap: 22px;
+    }
+    .usp-point {
+      grid-template-columns: 1fr;
+      gap: 6px;
+      padding: 12px 0;
+    }
+    .trust-pills {
+      gap: 9px;
+    }
+    .trust-pill {
+      padding: 7px 14px;
+      font-size: 12px;
     }
   }
 </style>
