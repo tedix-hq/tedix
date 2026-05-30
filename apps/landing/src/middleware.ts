@@ -49,6 +49,17 @@ const legacyBlogRedirect = defineMiddleware((context, next) => {
 	return Response.redirect(target, 301);
 });
 
+const euroLabsRedirect = defineMiddleware((context, next) => {
+	const { pathname, search } = context.url;
+	if (pathname !== "/EuroLabs" && pathname !== "/eurolabs" && pathname !== "/eurolabs/") {
+		return next();
+	}
+
+	const target = new URL("/EuroLabs/", context.url);
+	target.search = search;
+	return Response.redirect(target, 301);
+});
+
 /**
  * PromptWatch Crawler Logs — stream HTTP request metadata to PromptWatch
  * for AI/search crawler visit tracking.
@@ -105,5 +116,6 @@ const crawlerLog = defineMiddleware(async (context, next) => {
 export const onRequest = sequence(
 	crawlerLog,
 	legacyBlogRedirect,
+	euroLabsRedirect,
 	contentSignalHeader,
 );
