@@ -24,6 +24,7 @@ export const prerender = true;
 const pageTitle = "Linktree";
 const pageDescription =
 	"Tedix resources, demos, prototype evidence, product pages, and founder profiles.";
+const appAuthUrl = "https://app.tedix.dev/login";
 
 const platformArtifacts = [
 	{
@@ -157,11 +158,10 @@ const founders = [
 		name: "Adriana Carmona Beltran",
 		role: "Founder",
 		href: "https://www.linkedin.com/in/adriana-carmona-beltran/",
-		initials: "AC",
+		image: "/images/founders/adriana-carmona-beltran.jpeg",
 	},
 	{
 		role: "Founder",
-		initials: "AK",
 	},
 ];
 
@@ -279,6 +279,10 @@ const toneClasses = {
 					<p class="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base dark:text-white/62">
 						Tedix has a working multi-tenant prototype platform: a production-oriented monorepo with Cloudflare Workers, D1, R2, Upstash Vector, Neo4j, Descope, MCP servers, dashboard, widgets, and tedi runtime containers.
 					</p>
+					<a href={appAuthUrl} class="mt-6 inline-flex items-center justify-center rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 transition-all hover:scale-[1.01] hover:shadow-violet-500/35">
+						Request Access
+						<ArrowRight className="ml-2 h-4 w-4" />
+					</a>
 				</div>
 				<div class="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 					{platformArtifacts.map((artifact) => {
@@ -310,9 +314,7 @@ const toneClasses = {
 					{founders.map((founder) => (
 						<a href={founder.href} target="_blank" rel="noreferrer" class="group rounded-3xl border border-border/80 bg-white/80 p-5 shadow-[0_16px_50px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-blue-400/45 dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[0_16px_60px_rgba(0,0,0,0.32)]">
 							<div class="flex items-center gap-4">
-								<span class="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-500 to-orange-500 font-bold text-white shadow-lg shadow-violet-500/20">
-									{founder.initials}
-								</span>
+								<img src={founder.image} alt={founder.name} class="h-16 w-16 rounded-2xl border border-white/70 object-cover shadow-lg shadow-violet-500/15 dark:border-white/10" loading="lazy" />
 								<div class="min-w-0">
 									<h3 class="font-display text-lg font-bold text-foreground dark:text-white/95">{founder.name}</h3>
 									<p class="text-sm text-muted-foreground dark:text-white/55">{founder.role}</p>
