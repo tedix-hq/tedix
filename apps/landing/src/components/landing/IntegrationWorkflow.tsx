@@ -256,7 +256,7 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 
 	return (
 		<motion.div
-			className="absolute flex h-[58px] items-center gap-6"
+			className="absolute flex h-[58px] items-center"
 			style={{ left: 780, top: 57 + index * 88 }}
 			whileHover={{ x: -4, scale: 1.01 }}
 			transition={{ duration: 0.2, ease: "easeOut" }}
@@ -268,9 +268,11 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 				<span className="relative z-10 font-bold text-sm">
 					{pair.source.label}
 				</span>
-				<span className="-right-[31px] absolute top-1/2 h-[3px] w-8 -translate-y-1/2 bg-pink-400 shadow-[0_0_14px_rgba(236,72,153,0.8)]" />
-				<span className="-right-[39px] absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
 			</div>
+			<span className="relative h-[4px] w-7 bg-pink-400 shadow-[0_0_14px_rgba(236,72,153,0.8)]">
+				<span className="-left-1.5 absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
+				<span className="-right-1.5 absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
+			</span>
 			<div className="group relative flex h-[64px] w-[168px] items-center gap-4 overflow-hidden rounded-lg border border-pink-200/20 bg-gradient-to-br from-[#c30062] via-[#9d004e] to-[#62032f] px-5 text-white shadow-[0_18px_38px_rgba(128,0,64,0.24),0_0_24px_rgba(236,72,153,0.22)] transition-[box-shadow,border-color,filter] duration-300 hover:border-pink-100/55 hover:brightness-110 hover:shadow-[0_22px_46px_rgba(128,0,64,0.38),0_0_54px_rgba(236,72,153,0.66)]">
 				<HoverSheen tone="white" />
 				<TargetIcon

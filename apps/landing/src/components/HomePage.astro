@@ -26,6 +26,12 @@ interface Props {
 const { content: t } = Astro.props;
 
 const appAuthUrl = "https://app.tedix.dev/login";
+const heroLinks = t.hero as typeof t.hero & {
+	primaryHref?: string;
+	secondaryHref?: string;
+};
+const primaryHeroHref = heroLinks.primaryHref ?? appAuthUrl;
+const secondaryHeroHref = heroLinks.secondaryHref ?? "#how-it-works";
 ---
 
 <div class="relative flex min-h-screen flex-col">
@@ -77,14 +83,14 @@ const appAuthUrl = "https://app.tedix.dev/login";
         <BlurFade client:only="react" delay={0.6} direction="up">
           <div class="flex flex-col items-stretch gap-4 sm:flex-row sm:items-center">
             <div class="cta-pulse-ring w-full sm:w-fit">
-              <a href={appAuthUrl} class="block w-full sm:w-auto">
+              <a href={primaryHeroHref} class="block w-full sm:w-auto">
                 <ShimmerButton client:only="react" shimmerColor="#c084fc" shimmerSize="0.08em" background="linear-gradient(135deg, #7c3aed, #c026d3, #ea580c)" borderRadius="9999px" className="w-full px-6 py-3 text-base font-semibold shadow-lg shadow-violet-500/25 sm:w-auto sm:px-8">
                   {t.hero.primaryCta}
                   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ml-2 h-4 w-4 transition-transform group-hover:translate-x-0.5"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                 </ShimmerButton>
               </a>
             </div>
-            <a href="#how-it-works" class="inline-flex items-center justify-center rounded-full border border-border bg-background/60 px-8 py-3 text-base font-semibold text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-muted dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
+            <a href={secondaryHeroHref} class="inline-flex items-center justify-center rounded-full border border-border bg-background/60 px-8 py-3 text-base font-semibold text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-muted dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
               {t.hero.secondaryCta}
             </a>
           </div>
