@@ -1,52 +1,171 @@
 ---
-import { ArrowRight, Sparkles, UsersRound } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, Building2, Code2, Landmark, Megaphone, Sparkles, UsersRound } from "lucide-react";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
 export const prerender = true;
 
-const links = [
+const profileLinks = [
+	{ label: "LinkedIn", href: "https://www.linkedin.com/in/adriana-carmona-beltran/", icon: UsersRound },
+	{ label: "GitHub", href: "https://github.com/Adiitamiin", icon: Code2 },
+	{ label: "Tedix Core Pages", href: "/linktree/", icon: Sparkles },
+];
+
+const sections = [
 	{
-		label: "LinkedIn",
-		href: "https://www.linkedin.com/in/adriana-carmona-beltran/",
-		icon: UsersRound,
+		title: "AI And Product Thought Leadership",
+		icon: Sparkles,
+		items: [
+			{
+				title: "MCP from experimentation to implementation",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_mcp-activity-7466054924943048704-ipch",
+			},
+			{
+				title: "AI systems architecture, not only prompting",
+				description: "A founder thesis on why agentic AI needs repeatability, real-environment operation, memory, and system architecture beyond prompt engineering.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_%F0%9D%90%84%F0%9D%90%AF%F0%9D%90%9E%F0%9D%90%AB%F0%9D%90%B2%F0%9D%90%A8%F0%9D%90%A7%F0%9D%90%9E-%F0%9D%90%A2%F0%9D%90%AC-%F0%9D%90%AD%F0%9D%90%9A%F0%9D%90%A5%F0%9D%90%A4%F0%9D%90%A2%F0%9D%90%A7%F0%9D%90%A0-%F0%9D%90%9A%F0%9D%90%9B-activity-7457371700888969216-yg8x",
+			},
+			{
+				title: "AI in marketing and content",
+				description: "Adriana explains that serious AI content work is not mass generation, but deciding which story deserves to exist using company data, search signals, trends and user behavior.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_the-promise-of-ai-in-marketing-and-content-activity-7462034520784121856-mSeW",
+			},
+			{
+				title: "AI commerce and the next storefront",
+				description: "A market thesis on AI becoming the next storefront, where brands must be ready to appear inside conversations and not only on websites.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_aicommerce-blockchain-futureofretail-activity-7397590238296068096-QAuH",
+			},
+		],
 	},
 	{
-		label: "Tedix Core Pages",
-		href: "/linktree/",
-		icon: Sparkles,
+		title: "Past Entrepreneurial Experience",
+		icon: BriefcaseBusiness,
+		items: [
+			{
+				description: "Previous company: a software platform for automotive service centers and workshops, showing Adriana's operating experience in vertical SaaS and SME digitization.",
+			},
+			{
+			},
+			{
+				description: "Product education and community content for automotive workshops, including webinars and operational guidance.",
+			},
+			{
+				title: "Customer acquisition webinar",
+				href: "https://www.youtube.com/watch?v=pNTcvAp-djg&t=4s",
+			},
+		],
+	},
+	{
+		title: "Public Speaking And Community Development",
+		icon: Megaphone,
+		items: [
+			{
+				title: "The New Face of Leadership in the Age of AI",
+				description: "Public speaking and ecosystem participation with Open Innovator on leadership, AI and new ways of thinking.",
+				href: "https://quotients.com/visibility-quotient/events/the-new-face-of-leadership-redefining-thinking-in-the-age-of-ai/",
+			},
+			{
+				title: "AI Show & Tell: hackathons, prototypes and public learning",
+				description: "Adriana reflects on building AI prototypes, winning hackathons with Aaron, and learning in public with the AI community.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_aishowandtell-agenticai-publiclearning-activity-7384830543810572288-NQvP",
+			},
+			{
+				title: "Women-led strategies for inclusive global companies",
+				description: "Moderation and community leadership around women-led strategies, inclusive business and global technology ecosystems.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_womenintech-femalefounder-activity-7380871213633630208-25ho",
+			},
+			{
+				title: "Mujer Automotriz leadership summit",
+				description: "Community initiative focused on leadership and development for women in the automotive industry.",
+				href: "https://www.youtube.com/watch?v=ooScm-v-DCc",
+			},
+		],
+	},
+	{
+		title: "Government And International Recognition",
+		icon: Landmark,
+		items: [
+			{
+				title: "U.S. Embassy Mexico / YLAI recognition",
+				href: "https://www.facebook.com/mexico.usembassy/posts/celebramos-el-talentomexicano-de-adriana-carmona-en-esta-semana-global-del-empre/500539875440661/",
+			},
+			{
+				title: "DENSO automotive leadership interview",
+				href: "https://www.instagram.com/reels/CzCE4Pfo68y/",
+			},
+			{
+				title: "Mujer Automotriz",
+				description: "Automotive women initiative connected to leadership, community building and industry inclusion.",
+				href: "https://mujerautomotriz.com/",
+			},
+		],
+	},
+	{
+		title: "Tedix And Corporate Innovation",
+		icon: Building2,
+		items: [
+			{
+				title: "hubraum: Tedix gets better and cheaper with use",
+				description: "External validation from hubraum describing Tedix as AI workers that compound knowledge over time and shift companies from renting intelligence to owning it.",
+				href: "https://www.linkedin.com/posts/startups-ai-berlin-share-7447568362018377729-_L9a/",
+			},
+			{
+				title: "MediaMarktSaturn x Masumi hackathon",
+				description: "Corporate innovation evidence: Tedix tested assumptions and learned from operators around AI commerce and enterprise workflows.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_corporateinnovation-startupcollaboration-activity-7403697415842816000-5rAj",
+			},
+			{
+				title: "Customer never visits your website again",
+				description: "A commerce thesis from Agentiq World / Chatbot Summit Berlin: e-commerce is being redefined as AI interfaces become storefronts.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_what-happens-when-your-customer-never-visits-activity-7442884325781446656-8b3-",
+			},
+		],
 	},
 ];
 ---
 
-<BaseLayout
-	title="Adriana Carmona Beltran | Tedix"
-	description="Founder profile links for Adriana Carmona Beltran."
-	showConsentBanner={false}
-	showFooter={false}
-	includeSoftwareApplicationSchema={false}
->
+<BaseLayout title="Adriana Carmona Beltran | Tedix" description="Curated founder profile links for Adriana Carmona Beltran." showConsentBanner={false} showFooter={false} includeSoftwareApplicationSchema={false}>
 	<main class="min-h-screen bg-[linear-gradient(180deg,rgba(245,240,255,0.95)_0%,rgba(255,255,255,1)_42%,rgba(255,248,244,0.92)_100%)] px-4 pt-32 pb-14 dark:bg-[linear-gradient(180deg,#090015_0%,#0d0617_52%,#120817_100%)] sm:px-6 lg:px-8">
-		<section class="mx-auto max-w-xl text-center">
+		<section class="mx-auto max-w-3xl text-center">
 			<img src="/images/founders/adriana-carmona-beltran.jpeg" alt="Adriana Carmona Beltran" class="mx-auto h-28 w-28 rounded-[2rem] border border-white/80 object-cover shadow-[0_22px_60px_rgba(124,58,237,0.22)] dark:border-white/10" />
-			<p class="mt-7 text-sm font-semibold uppercase tracking-[0.24em] text-violet-600 dark:text-violet-300">Tedix Founder</p>
+			<p class="mt-7 text-sm font-semibold uppercase tracking-[0.24em] text-violet-600 dark:text-violet-300">Founder Profile</p>
 			<h1 class="mt-3 font-display text-4xl font-bold tracking-tight text-foreground dark:text-white/95">Adriana Carmona Beltran</h1>
-			<p class="mt-4 text-base leading-relaxed text-muted-foreground dark:text-white/62">
-				Founder profile links for grant reviewers, partners, and collaborators.
+			<p class="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground dark:text-white/62">
+				Founder evidence for EuroLabs reviewers: AI adoption, product strategy, public leadership, community building and prior vertical SaaS entrepreneurship.
 			</p>
-			<div class="mt-8 grid gap-3">
-				{links.map((link) => {
+			<div class="mt-8 grid gap-3 sm:grid-cols-3">
+				{profileLinks.map((link) => {
 					const Icon = link.icon;
 					return (
 						<a href={link.href} target={link.href.startsWith("http") ? "_blank" : undefined} rel={link.href.startsWith("http") ? "noreferrer" : undefined} class="group flex items-center justify-between rounded-2xl border border-border/80 bg-white/82 px-5 py-4 text-left font-semibold text-foreground shadow-[0_14px_45px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.045] dark:text-white/92">
-							<span class="inline-flex items-center gap-3">
-								<Icon className="h-5 w-5 text-violet-600 dark:text-violet-300" />
-								{link.label}
-							</span>
+							<span class="inline-flex items-center gap-3"><Icon className="h-5 w-5 text-violet-600 dark:text-violet-300" />{link.label}</span>
 							<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
 						</a>
 					);
 				})}
 			</div>
 		</section>
+
+		<div class="mx-auto mt-12 grid max-w-6xl gap-6">
+			{sections.map((section) => {
+				const Icon = section.icon;
+				return (
+					<section class="rounded-[2rem] border border-border/80 bg-white/82 p-6 shadow-[0_18px_60px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045]">
+						<div class="mb-5 flex items-center gap-3">
+							<span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 text-white shadow-lg shadow-violet-500/20"><Icon className="h-5 w-5" /></span>
+							<h2 class="font-display text-2xl font-bold text-foreground dark:text-white/95">{section.title}</h2>
+						</div>
+						<div class="grid gap-4 md:grid-cols-2">
+							{section.items.map((item) => (
+								<a href={item.href} target="_blank" rel="noreferrer" class="group rounded-2xl border border-border/75 bg-background/72 p-4 transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.035]">
+									<h3 class="font-display text-lg font-bold text-foreground dark:text-white/95">{item.title}</h3>
+									<p class="mt-2 text-sm leading-relaxed text-muted-foreground dark:text-white/60">{item.description}</p>
+									<span class="mt-4 inline-flex items-center text-sm font-semibold text-violet-600 dark:text-violet-300">Open link <ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span>
+								</a>
+							))}
+						</div>
+					</section>
+				);
+			})}
+		</div>
 	</main>
 </BaseLayout>
