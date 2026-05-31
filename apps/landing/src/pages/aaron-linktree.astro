@@ -1,0 +1,47 @@
+---
+import { ArrowRight, Sparkles, UsersRound } from "lucide-react";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+export const prerender = true;
+
+const links = [
+	{
+		label: "LinkedIn",
+		icon: UsersRound,
+	},
+	{
+		label: "Tedix Core Pages",
+		href: "/linktree/",
+		icon: Sparkles,
+	},
+];
+---
+
+<BaseLayout
+	showConsentBanner={false}
+	showFooter={false}
+	includeSoftwareApplicationSchema={false}
+>
+	<main class="min-h-screen bg-[linear-gradient(180deg,rgba(245,240,255,0.95)_0%,rgba(255,255,255,1)_42%,rgba(255,248,244,0.92)_100%)] px-4 pt-32 pb-14 dark:bg-[linear-gradient(180deg,#090015_0%,#0d0617_52%,#120817_100%)] sm:px-6 lg:px-8">
+		<section class="mx-auto max-w-xl text-center">
+			<p class="mt-7 text-sm font-semibold uppercase tracking-[0.24em] text-violet-600 dark:text-violet-300">Tedix Founder</p>
+			<p class="mt-4 text-base leading-relaxed text-muted-foreground dark:text-white/62">
+				Founder profile links for grant reviewers, partners, and collaborators.
+			</p>
+			<div class="mt-8 grid gap-3">
+				{links.map((link) => {
+					const Icon = link.icon;
+					return (
+						<a href={link.href} target={link.href.startsWith("http") ? "_blank" : undefined} rel={link.href.startsWith("http") ? "noreferrer" : undefined} class="group flex items-center justify-between rounded-2xl border border-border/80 bg-white/82 px-5 py-4 text-left font-semibold text-foreground shadow-[0_14px_45px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.045] dark:text-white/92">
+							<span class="inline-flex items-center gap-3">
+								<Icon className="h-5 w-5 text-violet-600 dark:text-violet-300" />
+								{link.label}
+							</span>
+							<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+						</a>
+					);
+				})}
+			</div>
+		</section>
+	</main>
+</BaseLayout>
