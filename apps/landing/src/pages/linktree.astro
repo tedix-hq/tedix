@@ -158,10 +158,12 @@ const founders = [
 		name: "Adriana Carmona Beltran",
 		role: "Founder",
 		href: "https://www.linkedin.com/in/adriana-carmona-beltran/",
+		linktreeHref: "/AdrianaLinktree/",
 		image: "/images/founders/adriana-carmona-beltran.jpeg",
 	},
 	{
 		role: "Founder",
+		linktreeHref: "/AaronLinktree/",
 	},
 ];
 
@@ -310,9 +312,9 @@ const toneClasses = {
 						Direct founder profiles for the grant application background and team review.
 					</p>
 				</div>
-				<div class="grid gap-4">
+				<div class="grid gap-5 md:grid-cols-2">
 					{founders.map((founder) => (
-						<a href={founder.href} target="_blank" rel="noreferrer" class="group rounded-3xl border border-border/80 bg-white/80 p-5 shadow-[0_16px_50px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-blue-400/45 dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[0_16px_60px_rgba(0,0,0,0.32)]">
+						<article class="group rounded-3xl border border-border/80 bg-white/80 p-5 shadow-[0_16px_50px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-blue-400/45 dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[0_16px_60px_rgba(0,0,0,0.32)]">
 							<div class="flex items-center gap-4">
 								<img src={founder.image} alt={founder.name} class="h-16 w-16 rounded-2xl border border-white/70 object-cover shadow-lg shadow-violet-500/15 dark:border-white/10" loading="lazy" />
 								<div class="min-w-0">
@@ -320,14 +322,23 @@ const toneClasses = {
 									<p class="text-sm text-muted-foreground dark:text-white/55">{founder.role}</p>
 								</div>
 							</div>
-							<div class="mt-5 flex items-center justify-between rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm font-semibold text-foreground transition-colors group-hover:text-blue-600 dark:border-white/10 dark:bg-white/[0.035] dark:text-white/90 dark:group-hover:text-blue-200">
-								<span class="inline-flex items-center gap-2">
-									<UsersRound className="h-4 w-4" />
-									LinkedIn
-								</span>
-								<ArrowUpRight className="h-4 w-4" />
+							<div class="mt-5 grid gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+								<a href={founder.href} target="_blank" rel="noreferrer" class="flex items-center justify-between rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:border-blue-400/45 hover:text-blue-600 dark:border-white/10 dark:bg-white/[0.035] dark:text-white/90 dark:hover:text-blue-200">
+									<span class="inline-flex items-center gap-2">
+										<UsersRound className="h-4 w-4" />
+										LinkedIn
+									</span>
+									<ArrowUpRight className="h-4 w-4" />
+								</a>
+								<a href={founder.linktreeHref} class="flex items-center justify-between rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-500/20 transition-all hover:scale-[1.01] hover:shadow-violet-500/30">
+									<span class="inline-flex items-center gap-2">
+										<Sparkles className="h-4 w-4" />
+										Linktree
+									</span>
+									<ArrowRight className="h-4 w-4" />
+								</a>
 							</div>
-						</a>
+						</article>
 					))}
 				</div>
 			</div>
