@@ -1,47 +1,169 @@
 ---
-import { ArrowRight, Sparkles, UsersRound } from "lucide-react";
+import { ArrowRight, Bot, BrainCircuit, BriefcaseBusiness, Code2, Megaphone, UsersRound } from "lucide-react";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
 export const prerender = true;
 
-const links = [
+const profileLinks = [
+	{ label: "GitHub", href: "https://github.com/koikar", icon: Code2 },
+];
+
+const sections = [
 	{
-		label: "LinkedIn",
-		icon: UsersRound,
+		title: "AI And Development Experience",
+		icon: BrainCircuit,
+		items: [
+			{
+				title: "Skills over MCP",
+				description: "Aaron's core technical thesis: connecting AI to tools is easy, but teaching AI how a company works requires durable skills, memory and operating patterns.",
+			},
+			{
+				title: "Agentic AI, MCP and autonomous systems",
+				description: "Thought leadership on AI that acts: memory, autonomous tool/API calls, reasoning over outcomes, adjustment loops and explainable decisions.",
+			},
+			{
+				title: "Tedix Skills over MCP slides",
+				description: "Public talk slides explaining Skills over MCP, progressive discovery, skill workflows and live tedi demos.",
+				href: "https://tedix.dev/skills-over-mcp/",
+			},
+			{
+				title: "Devpost software portfolio",
+				description: "Builder profile and hackathon/software portfolio for Aaron's technical work.",
+				href: "https://devpost.com/koikar",
+			},
+		],
 	},
 	{
-		label: "Tedix Core Pages",
-		href: "/linktree/",
-		icon: Sparkles,
+		title: "Public Speaking",
+		icon: Megaphone,
+		items: [
+			{
+				title: "Sessionize speaker profile",
+			},
+			{
+				title: "MCPconference London + ContainerDays",
+				href: "https://luma.com/mcplondon2026?tk=B4uiO6",
+			},
+			{
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_from-idea-to-production-mcp-is-no-longer-activity-7420019676790992896-nftx",
+			},
+			{
+				title: "AI Lowlands speakers",
+				description: "External speaker page from AI Lowlands, supporting Aaron's visibility in the AI and MCP community.",
+				href: "https://ailowlands.com/speakers/",
+			},
+		],
+	},
+	{
+		title: "Community Development And Ecosystem",
+		icon: UsersRound,
+		items: [
+			{
+				title: "N26 MCP meetup",
+				href: "https://www.linkedin.com/feed/update/urn:li:ugcPost:7465680082196590593/",
+			},
+			{
+				title: "Global AI Community Berlin",
+				description: "Community event proof connecting Aaron's work with Microsoft, Neo4j, Masumi, AI Alliance and the Berlin AI ecosystem.",
+				href: "https://www.linkedin.com/posts/alexabaran_berlin-aishowandtell-globalaicommunity-activity-7383596131324227584-U5pH",
+			},
+			{
+				title: "Trust, compliance and Europe",
+				description: "External post mentioning Adriana on stage and Aaron's talk as a highlight in a European AI trust and compliance context.",
+				href: "https://www.linkedin.com/posts/selim-nowicki_trust-compliance-europe-ugcPost-7389422054380580864-0a4J",
+			},
+			{
+				title: "AI Context / MCPconference community",
+				description: "MCP community event proof, showing Tedix in the wider European MCP ecosystem.",
+				href: "https://www.linkedin.com/posts/aicontext_mcpconference-mcpconference-community-activity-7379442908820611072-erJ9",
+			},
+		],
+	},
+	{
+		title: "Entrepreneurial And Corporate Innovation",
+		icon: BriefcaseBusiness,
+		items: [
+			{
+				title: "hubraum: Tedix gets better and cheaper with use",
+				description: "External validation from hubraum describing Tedix as AI workers that compound knowledge and reduce cost over time.",
+				href: "https://www.linkedin.com/posts/startups-ai-berlin-share-7447568362018377729-_L9a/",
+			},
+			{
+				title: "MediaMarktSaturn x Masumi hackathon",
+			},
+			{
+				title: "AI commerce and MCP introduction",
+				description: "Adriana explains MCP as the hands of AI after Aaron's AI Lowlands session, making Aaron's technical work accessible to business audiences.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_mcp-chatgptapps-aiapps-activity-7401885419547852801-6H97",
+			},
+		],
+	},
+	{
+		title: "Talks And Technical Media",
+		icon: Bot,
+		items: [
+			{
+				title: "AI: how to use it and optimize processes",
+				href: "https://www.youtube.com/watch?v=oLeWPdJWmHk",
+			},
+			{
+				title: "GitHub profile",
+				description: "Aaron's builder profile as co-founder and CTO at Tedix.",
+				href: "https://github.com/koikar",
+			},
+			{
+				title: "Agentic product protocol / OpenClaw",
+				description: "Public technical reflection after MCPconference and ContainerDays on ChatGPT Apps, OpenClaw and the MCP builder ecosystem.",
+			},
+			{
+				title: "AI Show & Tell",
+				description: "Community talk proof around AI demos and the practical limits of AI systems.",
+			},
+		],
 	},
 ];
 ---
 
-<BaseLayout
-	showConsentBanner={false}
-	showFooter={false}
-	includeSoftwareApplicationSchema={false}
->
 	<main class="min-h-screen bg-[linear-gradient(180deg,rgba(245,240,255,0.95)_0%,rgba(255,255,255,1)_42%,rgba(255,248,244,0.92)_100%)] px-4 pt-32 pb-14 dark:bg-[linear-gradient(180deg,#090015_0%,#0d0617_52%,#120817_100%)] sm:px-6 lg:px-8">
-		<section class="mx-auto max-w-xl text-center">
-			<p class="mt-7 text-sm font-semibold uppercase tracking-[0.24em] text-violet-600 dark:text-violet-300">Tedix Founder</p>
-			<p class="mt-4 text-base leading-relaxed text-muted-foreground dark:text-white/62">
-				Founder profile links for grant reviewers, partners, and collaborators.
+		<section class="mx-auto max-w-3xl text-center">
+			<p class="mt-7 text-sm font-semibold uppercase tracking-[0.24em] text-violet-600 dark:text-violet-300">Founder Profile</p>
+			<p class="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground dark:text-white/62">
+				Founder evidence for EuroLabs reviewers: AI worker architecture, MCP implementation, public speaking, builder credibility and European AI ecosystem leadership.
 			</p>
-			<div class="mt-8 grid gap-3">
-				{links.map((link) => {
+			<div class="mt-8 grid gap-3 sm:grid-cols-3">
+				{profileLinks.map((link) => {
 					const Icon = link.icon;
 					return (
-						<a href={link.href} target={link.href.startsWith("http") ? "_blank" : undefined} rel={link.href.startsWith("http") ? "noreferrer" : undefined} class="group flex items-center justify-between rounded-2xl border border-border/80 bg-white/82 px-5 py-4 text-left font-semibold text-foreground shadow-[0_14px_45px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.045] dark:text-white/92">
-							<span class="inline-flex items-center gap-3">
-								<Icon className="h-5 w-5 text-violet-600 dark:text-violet-300" />
-								{link.label}
-							</span>
+						<a href={link.href} target="_blank" rel="noreferrer" class="group flex items-center justify-between rounded-2xl border border-border/80 bg-white/82 px-5 py-4 text-left font-semibold text-foreground shadow-[0_14px_45px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.045] dark:text-white/92">
+							<span class="inline-flex items-center gap-3"><Icon className="h-5 w-5 text-violet-600 dark:text-violet-300" />{link.label}</span>
 							<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
 						</a>
 					);
 				})}
 			</div>
 		</section>
+
+		<div class="mx-auto mt-12 grid max-w-6xl gap-6">
+			{sections.map((section) => {
+				const Icon = section.icon;
+				return (
+					<section class="rounded-[2rem] border border-border/80 bg-white/82 p-6 shadow-[0_18px_60px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045]">
+						<div class="mb-5 flex items-center gap-3">
+							<span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 text-white shadow-lg shadow-violet-500/20"><Icon className="h-5 w-5" /></span>
+							<h2 class="font-display text-2xl font-bold text-foreground dark:text-white/95">{section.title}</h2>
+						</div>
+						<div class="grid gap-4 md:grid-cols-2">
+							{section.items.map((item) => (
+								<a href={item.href} target="_blank" rel="noreferrer" class="group rounded-2xl border border-border/75 bg-background/72 p-4 transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.035]">
+									<h3 class="font-display text-lg font-bold text-foreground dark:text-white/95">{item.title}</h3>
+									<p class="mt-2 text-sm leading-relaxed text-muted-foreground dark:text-white/60">{item.description}</p>
+									<span class="mt-4 inline-flex items-center text-sm font-semibold text-violet-600 dark:text-violet-300">Open link <ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span>
+								</a>
+							))}
+						</div>
+					</section>
+				);
+			})}
+		</div>
 	</main>
 </BaseLayout>
