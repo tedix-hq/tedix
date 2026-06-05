@@ -32,6 +32,10 @@ const heroLinks = t.hero as typeof t.hero & {
 };
 const primaryHeroHref = heroLinks.primaryHref ?? appAuthUrl;
 const secondaryHeroHref = heroLinks.secondaryHref ?? "#how-it-works";
+const useCasesConfig = t.useCases as typeof t.useCases & {
+	visualMode?: "eurolabs";
+};
+const isEuroLabsResearch = useCasesConfig.visualMode === "eurolabs";
 ---
 
 <div class="relative flex min-h-screen flex-col">
@@ -251,7 +255,52 @@ const secondaryHeroHref = heroLinks.secondaryHref ?? "#how-it-works";
         <div class="mb-20 scroll-mt-28" id="use-case-klarna">
           <div class="grid items-start gap-10 lg:grid-cols-2">
             <!-- Left: Interactive ChatGPT Demo with real ComparisonLayout widget -->
-            <ChatGPTDemo client:visible />
+            {isEuroLabsResearch ? (
+              <div class="eurolabs-research-visual">
+                <div class="eurolabs-console-header">
+                  <span class="dot rose"></span><span class="dot amber"></span><span class="dot green"></span>
+                  <span class="console-url">app.tedix.dev / tedi-cto</span>
+                </div>
+                <div class="eurolabs-cto-card">
+                  <div class="cto-profile">
+                    <img src="/images/tedi-astronaut-waving.png" alt="Tedi CTO" loading="lazy" />
+                    <div>
+                      <strong>Tedi CTO</strong>
+                      <span>Runtime running · company brain active</span>
+                    </div>
+                  </div>
+                  <div class="cto-status">
+                    <span>Knowledge</span>
+                    <span>Brain</span>
+                    <span>Decisions</span>
+                    <span>Memory</span>
+                    <span>Dreams</span>
+                  </div>
+                </div>
+                <div class="eurolabs-metrics-grid">
+                  <div><span>Accumulated facts</span><strong>522</strong></div>
+                  <div><span>Confidence</span><strong>85%</strong></div>
+                  <div><span>Skills developed</span><strong>50</strong></div>
+                </div>
+                <div class="eurolabs-panel fact-lifecycle">
+                  <div class="panel-title">Fact lifecycle</div>
+                  <div class="lifecycle-bar"><span class="probation"></span><span class="active"></span><span class="gold"></span></div>
+                  <div class="lifecycle-legend">
+                    <span><i class="blue"></i> Active · moderate confidence</span>
+                    <span><i class="violet"></i> Active · high confidence</span>
+                    <span><i class="green"></i> Gold · high use + high confidence</span>
+                  </div>
+                </div>
+                <div class="eurolabs-panel confidence-bars">
+                  <div class="panel-title">Confidence attribution</div>
+                  <div><span>Evidence from docs</span><b style="width: 78%"></b></div>
+                  <div><span>Approved tool history</span><b style="width: 64%"></b></div>
+                  <div><span>Prior decisions</span><b style="width: 48%"></b></div>
+                </div>
+              </div>
+            ) : (
+              <ChatGPTDemo client:visible />
+            )}
 
             <!-- Right: Content -->
             <div>
@@ -272,20 +321,27 @@ const secondaryHeroHref = heroLinks.secondaryHref ?? "#how-it-works";
                 <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
                   “{t.useCases.items[0].quote}”
                 </blockquote>
-                <div class="flex items-center gap-3">
-                  <img src="/images/testimonials/martin-andersen.jpg" alt="Martin D. Andersen" class="h-9 w-9 rounded-full object-cover" loading="lazy" />
-                  <div>
-                    <div class="font-semibold text-foreground text-sm dark:text-white/80">Martin D. Andersen</div>
-                    <div class="text-muted-foreground text-xs dark:text-white/40">{t.useCases.items[0].attribution}</div>
+                {isEuroLabsResearch ? (
+                  <div class="flex items-center gap-3">
+                    <span class="rounded-full bg-orange-500/15 px-3 py-1 text-[10px] font-bold text-orange-500 dark:text-orange-300">{t.useCases.items[0].attribution}</span>
+                    <span class="text-muted-foreground text-xs dark:text-white/40">Applied research direction</span>
                   </div>
-                  <img src="/images/logos/klarna.svg" alt="Klarna" class="ml-auto h-6 w-auto" loading="lazy" />
-                </div>
+                ) : (
+                  <div class="flex items-center gap-3">
+                    <img src="/images/testimonials/martin-andersen.jpg" alt="Martin D. Andersen" class="h-9 w-9 rounded-full object-cover" loading="lazy" />
+                    <div>
+                      <div class="font-semibold text-foreground text-sm dark:text-white/80">Martin D. Andersen</div>
+                      <div class="text-muted-foreground text-xs dark:text-white/40">{t.useCases.items[0].attribution}</div>
+                    </div>
+                    <img src="/images/logos/klarna.svg" alt="Klarna" class="ml-auto h-6 w-auto" loading="lazy" />
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
           <!-- FOMO bar — brands selling in AI chats -->
-          <div class="mt-10 rounded-2xl border border-border/50 bg-card/30 px-8 py-8 dark:border-white/[0.06] dark:bg-white/[0.02]">
+          {!isEuroLabsResearch && <div class="mt-10 rounded-2xl border border-border/50 bg-card/30 px-8 py-8 dark:border-white/[0.06] dark:bg-white/[0.02]">
             <p class="mb-6 text-xs font-semibold text-orange-500 uppercase tracking-wider dark:text-orange-400">{t.useCases.brandsLabel}</p>
             <div class="relative mb-8">
               <Marquee client:idle pauseOnHover className="[--duration:35s] [--gap:3rem]">
@@ -317,11 +373,48 @@ const secondaryHeroHref = heroLinks.secondaryHref ?? "#how-it-works";
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
               </a>
             </div>
-          </div>
+          </div>}
         </div>
 
           <div class="grid items-start gap-10 lg:grid-cols-2">
-            <img src="/images/ai-integration-layer.png" alt={t.useCases.items[1].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            {isEuroLabsResearch ? (
+              <div class="eurolabs-research-visual graph-visual">
+                <div class="eurolabs-console-header">
+                  <span class="dot rose"></span><span class="dot amber"></span><span class="dot green"></span>
+                  <span class="console-url">knowledge graph / rationale trace</span>
+                </div>
+                <div class="graph-toolbar">
+                  <span>134 nodes</span><span>668 edges</span><span>rationale_map</span>
+                </div>
+                <svg class="knowledge-map" viewBox="0 0 620 360" role="img" aria-label="Interactive knowledge graph showing connected facts, rationales, policies, and outcomes">
+                  <defs>
+                    <filter id="eurolabs-glow"><feGaussianBlur stdDeviation="4" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+                  </defs>
+                  <g class="graph-links">
+                    <path d="M120 180 C210 80 305 88 390 158" />
+                    <path d="M120 180 C205 240 300 250 410 210" />
+                    <path d="M245 112 C280 166 320 188 410 210" />
+                    <path d="M390 158 C450 120 505 130 548 180" />
+                    <path d="M410 210 C470 248 520 236 548 180" />
+                    <path d="M245 112 C220 198 260 252 310 286" />
+                    <path d="M310 286 C365 278 392 248 410 210" />
+                    <path d="M72 255 C145 230 175 205 120 180" />
+                  </g>
+                  <g class="graph-nodes">
+                    <g transform="translate(120 180)"><circle class="node violet" r="42" /><text>Objective</text></g>
+                    <g transform="translate(245 112)"><circle class="node blue" r="38" /><text>Evidence</text></g>
+                    <g transform="translate(390 158)"><circle class="node green" r="40" /><text>Policy</text></g>
+                    <g transform="translate(410 210)"><circle class="node orange" r="45" /><text>Decision</text></g>
+                    <g transform="translate(548 180)"><circle class="node blue" r="36" /><text>Tool call</text></g>
+                    <g transform="translate(310 286)"><circle class="node violet" r="34" /><text>Outcome</text></g>
+                    <g transform="translate(72 255)"><circle class="node green" r="31" /><text>Feedback</text></g>
+                  </g>
+                </svg>
+                <div class="graph-caption">Objectives, evidence, approvals, tool calls, and outcomes remain connected instead of disappearing into a black box.</div>
+              </div>
+            ) : (
+              <img src="/images/ai-integration-layer.png" alt={t.useCases.items[1].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            )}
             <div>
               <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-blue-500/20 px-3 py-1 text-xs font-semibold text-blue-400">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
@@ -366,14 +459,71 @@ const secondaryHeroHref = heroLinks.secondaryHref ?? "#how-it-works";
                 <span class="text-sm font-medium text-muted-foreground dark:text-white/40">{t.useCases.items[2].attribution}</span>
               </div>
             </div>
-            <img src="/images/geo-tedix.png" alt={t.useCases.items[2].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            {isEuroLabsResearch ? (
+              <div class="eurolabs-research-visual router-visual">
+                <div class="eurolabs-console-header">
+                  <span class="dot rose"></span><span class="dot amber"></span><span class="dot green"></span>
+                  <span class="console-url">reasoning router / system 1 + system 2</span>
+                </div>
+                <div class="router-decision">
+                  <div>
+                    <span class="label">Objective</span>
+                    <strong>Answer compliance question for procurement</strong>
+                  </div>
+                  <div class="decision-pill">Route selected: memory + approved tools</div>
+                </div>
+                <div class="router-lanes">
+                  <div class="router-lane active">
+                    <span>System 1</span>
+                    <strong>Private memory kernel</strong>
+                    <p>Known policy, prior decisions, approved documents, low novelty.</p>
+                    <div class="lane-meter"><b style="width: 84%"></b></div>
+                  </div>
+                  <div class="router-lane">
+                    <span>System 2</span>
+                    <strong>Frontier reasoning</strong>
+                    <p>Reserved for novel, ambiguous, or high-risk work needing deeper reasoning.</p>
+                    <div class="lane-meter"><b style="width: 24%"></b></div>
+                  </div>
+                </div>
+                <div class="routing-steps">
+                  <span>Retrieve memories</span>
+                  <span>Check permissions</span>
+                  <span>Use MCP tools</span>
+                  <span>Record rationale</span>
+                </div>
+              </div>
+            ) : (
+              <img src="/images/geo-tedix.png" alt={t.useCases.items[2].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            )}
           </div>
         </div>
 
         <!-- ── USE CASE 4: Solo Founder — widget left, content right ── -->
         <div class="mb-20 scroll-mt-28" id="use-case-pvp">
           <div class="grid items-start gap-10 lg:grid-cols-2">
-<img src="/images/solo-founder.png" alt={t.useCases.items[3].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            {isEuroLabsResearch ? (
+              <div class="eurolabs-research-visual ledger-visual">
+                <div class="eurolabs-console-header">
+                  <span class="dot rose"></span><span class="dot amber"></span><span class="dot green"></span>
+                  <span class="console-url">agent payables ledger / live roi</span>
+                </div>
+                <div class="ledger-cards">
+                  <div><span>$</span><strong>Cost</strong><p>Tools, APIs, models, and compute.</p></div>
+                  <div><span>↗</span><strong>Value</strong><p>Work completed, revenue impact, and saved time.</p></div>
+                  <div><span>✓</span><strong>Control</strong><p>Caps, approval gates, and replacement triggers.</p></div>
+                </div>
+                <div class="ledger-table">
+                  <div class="ledger-row head"><span>Agent</span><span>Service</span><span>Amount</span><span>ROI</span></div>
+                  <div class="ledger-row"><strong>Research Tedi</strong><span>Vector search</span><b>$18.40</b><em>4.2x</em></div>
+                  <div class="ledger-row"><strong>Engineering Tedi</strong><span>Deploy audit</span><b>$42.00</b><em>approval</em></div>
+                  <div class="ledger-row"><strong>Sales Tedi</strong><span>Lead MCP</span><b>$6.20</b><em>6.1x</em></div>
+                  <div class="ledger-row"><strong>Finance Tedi</strong><span>FX data</span><b>$3.80</b><em>governed</em></div>
+                </div>
+              </div>
+            ) : (
+              <img src="/images/solo-founder.png" alt={t.useCases.items[3].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            )}
             <div>
               <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-orange-500/20 px-3 py-1 text-xs font-semibold text-orange-400">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
@@ -414,7 +564,30 @@ const secondaryHeroHref = heroLinks.secondaryHref ?? "#how-it-works";
                 <span class="text-sm font-medium text-muted-foreground dark:text-white/40">{t.useCases.items[4].attribution}</span>
               </div>
             </div>
-            <img src="/images/mimextrade.png" alt={t.useCases.items[4].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            {isEuroLabsResearch ? (
+              <div class="eurolabs-research-visual compliance-visual">
+                <div class="eurolabs-console-header">
+                  <span class="dot rose"></span><span class="dot amber"></span><span class="dot green"></span>
+                  <span class="console-url">governance console / regulated sectors</span>
+                </div>
+                <div class="permit-grid">
+                  <div class="permit-card approved"><span>Permit</span><strong>Scoped tools</strong><p>Only approved systems and APIs are callable.</p></div>
+                  <div class="permit-card approved"><span>Guardrail</span><strong>Human approval</strong><p>High-risk actions pause before execution.</p></div>
+                  <div class="permit-card"><span>Audit</span><strong>Rationale record</strong><p>Objective, evidence, confidence, action, outcome.</p></div>
+                  <div class="permit-card"><span>Data</span><strong>EU/GDPR-ready</strong><p>Organization-scoped memory and traceable access.</p></div>
+                </div>
+                <div class="compliance-flow">
+                  <span>Request</span><b></b><span>Policy</span><b></b><span>Permit</span><b></b><span>Action</span><b></b><span>Audit</span>
+                </div>
+                <div class="risk-console">
+                  <div><span>Risk level</span><strong>Low</strong></div>
+                  <div><span>Permission scope</span><strong>Approved</strong></div>
+                  <div><span>Retention</span><strong>Company-owned</strong></div>
+                </div>
+              </div>
+            ) : (
+              <img src="/images/mimextrade.png" alt={t.useCases.items[4].alt} class="w-full rounded-2xl shadow-xl object-contain" loading="lazy" />
+            )}
           </div>
         </div>
 
