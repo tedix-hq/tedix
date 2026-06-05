@@ -197,11 +197,40 @@ const toneClasses = {
 			</p>
 		</section>
 
+		<section class="mx-auto mt-12 max-w-4xl">
+			<div class="mb-5">
+				<p class="text-sm font-semibold uppercase tracking-[0.24em] text-orange-600 dark:text-orange-300">Watch</p>
+				<h2 class="mt-2 font-display text-3xl font-bold text-foreground dark:text-white/95">Video demos</h2>
+			</div>
+			<div class="grid gap-4">
+				{demos.map((demo) => {
+					const Icon = demo.icon;
+					return (
+						<a href={demo.href} target="_blank" rel="noreferrer" class="group flex min-h-[170px] flex-col justify-between rounded-3xl border border-border/80 bg-white/80 p-5 shadow-[0_16px_50px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-primary/35 dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[0_16px_60px_rgba(0,0,0,0.32)]">
+							<div class="flex items-start justify-between gap-4">
+								<span class={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold uppercase tracking-[0.16em] ${toneClasses[demo.tone]}`}>
+									<Icon className="h-3.5 w-3.5" />
+									{demo.meta}
+								</span>
+								<span class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 text-white shadow-lg shadow-fuchsia-500/25 transition-all group-hover:scale-105 group-hover:shadow-fuchsia-500/35">
+									<PlayCircle className="h-6 w-6" />
+								</span>
+							</div>
+							<div>
+								<h3 class="font-display text-xl font-bold text-foreground dark:text-white/95">{demo.title}</h3>
+								<p class="mt-2 text-sm leading-relaxed text-muted-foreground dark:text-white/58">{demo.description}</p>
+							</div>
+						</a>
+					);
+				})}
+			</div>
+		</section>
+
 		<section id="resources" class="mx-auto mt-12 max-w-4xl scroll-mt-28">
 			<div class="mb-5 flex items-end justify-between gap-4">
 				<div>
 					<p class="text-sm font-semibold uppercase tracking-[0.24em] text-violet-600 dark:text-violet-300">Start here</p>
-					<h2 class="mt-2 font-display text-3xl font-bold text-foreground dark:text-white/95">Core pages</h2>
+					<h2 class="mt-2 font-display text-3xl font-bold text-foreground dark:text-white/95">Core sections</h2>
 				</div>
 			</div>
 
@@ -232,35 +261,6 @@ const toneClasses = {
 								))}
 							</div>
 						</article>
-					);
-				})}
-			</div>
-		</section>
-
-		<section class="mx-auto mt-12 max-w-4xl">
-			<div class="mb-5">
-				<p class="text-sm font-semibold uppercase tracking-[0.24em] text-orange-600 dark:text-orange-300">Watch</p>
-				<h2 class="mt-2 font-display text-3xl font-bold text-foreground dark:text-white/95">Video demos</h2>
-			</div>
-			<div class="grid gap-4">
-				{demos.map((demo) => {
-					const Icon = demo.icon;
-					return (
-						<a href={demo.href} target="_blank" rel="noreferrer" class="group flex min-h-[170px] flex-col justify-between rounded-3xl border border-border/80 bg-white/80 p-5 shadow-[0_16px_50px_rgba(15,23,42,0.07)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-primary/35 dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[0_16px_60px_rgba(0,0,0,0.32)]">
-							<div class="flex items-start justify-between gap-4">
-								<span class={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold uppercase tracking-[0.16em] ${toneClasses[demo.tone]}`}>
-									<Icon className="h-3.5 w-3.5" />
-									{demo.meta}
-								</span>
-								<span class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 text-white shadow-lg shadow-fuchsia-500/25 transition-all group-hover:scale-105 group-hover:shadow-fuchsia-500/35">
-									<PlayCircle className="h-6 w-6" />
-								</span>
-							</div>
-							<div>
-								<h3 class="font-display text-xl font-bold text-foreground dark:text-white/95">{demo.title}</h3>
-								<p class="mt-2 text-sm leading-relaxed text-muted-foreground dark:text-white/58">{demo.description}</p>
-							</div>
-						</a>
 					);
 				})}
 			</div>
