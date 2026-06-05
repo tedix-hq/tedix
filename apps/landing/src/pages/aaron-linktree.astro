@@ -210,8 +210,10 @@ const orderedSections = [...sections].sort(
 				return (
 					<section class="rounded-[2rem] border border-border/80 bg-white/82 p-6 shadow-[0_18px_60px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045]">
 						<div class="mb-5 flex items-center gap-3">
-							<span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 text-white shadow-lg shadow-violet-500/20"><Icon className="h-5 w-5" /></span>
-							<h2 class="font-display text-2xl font-bold text-foreground dark:text-white/95">{section.title}</h2>
+							<h2 class="inline-flex max-w-full items-center gap-3 rounded-full border border-orange-300/80 bg-orange-50/70 px-5 py-3 text-left text-sm font-bold uppercase tracking-[0.18em] text-orange-700 shadow-[0_12px_34px_rgba(251,146,60,0.14)] dark:border-orange-300/35 dark:bg-orange-400/10 dark:text-orange-200 sm:tracking-[0.22em]">
+								<Icon className="h-5 w-5 shrink-0" />
+								<span class="min-w-0 leading-snug">{section.title}</span>
+							</h2>
 						</div>
 						<div class="grid gap-4 md:grid-cols-2">
 							{section.items.map((item) => (
