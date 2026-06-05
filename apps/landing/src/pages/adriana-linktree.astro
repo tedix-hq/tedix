@@ -55,27 +55,63 @@ const sections = [
 		],
 	},
 	{
-		title: "Public Speaking And Community Development",
+		title: "Public Speaking",
 		icon: Megaphone,
+		style: "tag",
 		items: [
 			{
-				title: "The New Face of Leadership in the Age of AI",
-				description: "Public speaking and ecosystem participation with Open Innovator on leadership, AI and new ways of thinking.",
+				title: "hubraum and APEX Stage Two side event",
+				description: "European startup ecosystem event connected to venture builders, operators, investors and emerging technology conversations.",
+				href: "https://forms.hubraum.com/stage-two-side-event-2025",
+			},
+			{
+				title: "Cybersecurity / AI governance / quantum computing",
+				description: "Stage Two panel recap on AI-powered threats, confidential computing, financial crime and governance at the frontier of security.",
+				href: "https://apexventures.substack.com/p/the-next-frontier-in-cybersecurity?triedRedirect=true",
+			},
+			{
+				title: "Trust / compliance (Europe)",
+				description: "Enterprise AI adoption perspective around safe implementation, systems architecture and trustworthy operations in regulated environments.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_mcp-activity-7466054924943048704-ipch",
+			},
+			{
+				title: "Berlin AI Show & Tell",
+				description: "Berlin event format for AI builders, founders and technical communities to share demos, lessons and practical progress.",
+				href: "https://globalai.community/chapters/berlin/events/ai-show-and-tell/",
+			},
+			{
+				title: "The New Face of Leadership - Quotients",
+				description: "Public leadership discussion on AI, new ways of thinking and the capabilities leaders need as technology reshapes organizations.",
 				href: "https://quotients.com/visibility-quotient/events/the-new-face-of-leadership-redefining-thinking-in-the-age-of-ai/",
 			},
 			{
-				title: "AI Show & Tell: hackathons, prototypes and public learning",
-				description: "Adriana reflects on building AI prototypes, winning hackathons with Aaron, and learning in public with the AI community.",
-				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_aishowandtell-agenticai-publiclearning-activity-7384830543810572288-NQvP",
-			},
-			{
-				title: "Women-led strategies for inclusive global companies",
-				description: "Moderation and community leadership around women-led strategies, inclusive business and global technology ecosystems.",
+				title: "Leadership / Women in Tech",
+				description: "Community leadership around women-led strategies, inclusive business and stronger representation in technology ecosystems.",
 				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_womenintech-femalefounder-activity-7380871213633630208-25ho",
 			},
 			{
+				title: "Leadership / technology",
+				description: "Interview and public-facing leadership work connecting technology, team trust and operational change in traditional industries.",
+				href: "https://www.instagram.com/reels/CzCE4Pfo68y/",
+			},
+			{
+				title: "Global AI community / AI Show & Tell",
+				description: "Public learning and ecosystem contribution through AI prototypes, hackathons and the Global AI community network.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_aishowandtell-agenticai-publiclearning-activity-7384830543810572288-NQvP",
+			},
+			{
+				title: "International Women's Day / Women in Tech",
+				description: "Embassy-supported ecosystem collaboration highlighting women in technology, AI leadership and international community building.",
+				href: "https://www.linkedin.com/posts/olivercontla_internationalwomensday-ai-womenintech-ugcPost-7435712841585762304-jYbQ",
+			},
+			{
+				title: "Innovation / technology / leadership",
+				description: "Corporate innovation evidence from AI commerce and enterprise workflow experiments with partners and operators.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_corporateinnovation-startupcollaboration-activity-7403697415842816000-5rAj",
+			},
+			{
 				title: "Mujer Automotriz leadership summit",
-				description: "Community initiative focused on leadership and development for women in the automotive industry.",
+				description: "Public speaking and community initiative focused on leadership, technology adoption and women in the automotive industry.",
 				href: "https://www.youtube.com/watch?v=ooScm-v-DCc",
 			},
 		],
@@ -123,7 +159,7 @@ const sections = [
 ];
 
 const sectionOrder = [
-	"Public Speaking And Community Development",
+	"Public Speaking",
 	"AI And Product Thought Leadership",
 	"Past Entrepreneurial Experience",
 	"Government And International Recognition",
@@ -163,8 +199,17 @@ const orderedSections = [...sections].sort(
 				return (
 					<section class="rounded-[2rem] border border-border/80 bg-white/82 p-6 shadow-[0_18px_60px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045]">
 						<div class="mb-5 flex items-center gap-3">
-							<span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 text-white shadow-lg shadow-violet-500/20"><Icon className="h-5 w-5" /></span>
-							<h2 class="font-display text-2xl font-bold text-foreground dark:text-white/95">{section.title}</h2>
+							{section.style === "tag" ? (
+								<h2 class="inline-flex items-center gap-3 rounded-full border border-orange-300/80 bg-orange-50/70 px-5 py-3 text-sm font-bold uppercase tracking-[0.22em] text-orange-700 shadow-[0_12px_34px_rgba(251,146,60,0.14)] dark:border-orange-300/35 dark:bg-orange-400/10 dark:text-orange-200">
+									<Icon className="h-5 w-5" />
+									{section.title}
+								</h2>
+							) : (
+								<>
+									<span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 text-white shadow-lg shadow-violet-500/20"><Icon className="h-5 w-5" /></span>
+									<h2 class="font-display text-2xl font-bold text-foreground dark:text-white/95">{section.title}</h2>
+								</>
+							)}
 						</div>
 						<div class="grid gap-4 md:grid-cols-2">
 							{section.items.map((item) => (
