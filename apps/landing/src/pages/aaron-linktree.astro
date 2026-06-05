@@ -122,6 +122,18 @@ const sections = [
 		],
 	},
 ];
+
+const sectionOrder = [
+	"Public Speaking",
+	"Community Development And Ecosystem",
+	"AI And Development Experience",
+	"Entrepreneurial And Corporate Innovation",
+	"Talks And Technical Media",
+];
+
+const orderedSections = [...sections].sort(
+	(a, b) => sectionOrder.indexOf(a.title) - sectionOrder.indexOf(b.title),
+);
 ---
 
 	<main class="min-h-screen bg-[linear-gradient(180deg,rgba(245,240,255,0.95)_0%,rgba(255,255,255,1)_42%,rgba(255,248,244,0.92)_100%)] px-4 pt-32 pb-14 dark:bg-[linear-gradient(180deg,#090015_0%,#0d0617_52%,#120817_100%)] sm:px-6 lg:px-8">
@@ -144,7 +156,7 @@ const sections = [
 		</section>
 
 		<div class="mx-auto mt-12 grid max-w-6xl gap-6">
-			{sections.map((section) => {
+			{orderedSections.map((section) => {
 				const Icon = section.icon;
 				return (
 					<section class="rounded-[2rem] border border-border/80 bg-white/82 p-6 shadow-[0_18px_60px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045]">
