@@ -278,6 +278,94 @@ const description =
 	</div>
 </BaseLayout>
 
+<script is:inline>
+	(() => {
+		const root = document.querySelector(".eurolabs-page");
+		if (!root) return;
+
+		const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+		const formatValue = (value, decimals, prefix, suffix) =>
+			`${prefix}${value.toLocaleString("en-US", {
+				maximumFractionDigits: decimals,
+				minimumFractionDigits: decimals,
+			})}${suffix}`;
+
+		const animateNumber = (el) => {
+			if (el.dataset.counted === "true") return;
+			el.dataset.counted = "true";
+
+			const target = Number(el.dataset.countup || "0");
+			const decimals = Number(el.dataset.decimals || "0");
+			const prefix = el.dataset.prefix || "";
+			const suffix = el.dataset.suffix || "";
+
+			if (prefersReducedMotion) {
+				el.textContent = formatValue(target, decimals, prefix, suffix);
+				return;
+			}
+
+			const duration = 1150;
+			const start = performance.now();
+			const tick = (now) => {
+				const progress = Math.min(1, (now - start) / duration);
+				const eased = 1 - Math.pow(1 - progress, 3);
+				el.textContent = formatValue(target * eased, decimals, prefix, suffix);
+				if (progress < 1) requestAnimationFrame(tick);
+			};
+			requestAnimationFrame(tick);
+		};
+
+		const panels = root.querySelectorAll(".eurolabs-research-visual, .eurolabs-prototype");
+		const reveal = (panel) => {
+			panel.classList.add("is-visible");
+			panel.querySelectorAll("[data-countup]").forEach(animateNumber);
+		};
+
+		if ("IntersectionObserver" in window) {
+			const observer = new IntersectionObserver(
+				(entries) => {
+					entries.forEach((entry) => {
+						if (entry.isIntersecting) {
+							reveal(entry.target);
+							observer.unobserve(entry.target);
+						}
+					});
+				},
+				{ threshold: 0.22, rootMargin: "0px 0px -8% 0px" },
+			);
+			panels.forEach((panel) => observer.observe(panel));
+		} else {
+			panels.forEach(reveal);
+		}
+
+		root.querySelectorAll(".graph-visual").forEach((panel) => {
+			const nodes = Array.from(panel.querySelectorAll(".graph-node"));
+			if (!nodes.length || prefersReducedMotion) return;
+
+			panel.addEventListener("pointermove", (event) => {
+				const rect = panel.getBoundingClientRect();
+				const x = (event.clientX - rect.left) / rect.width - 0.5;
+				const y = (event.clientY - rect.top) / rect.height - 0.5;
+
+				nodes.forEach((node, index) => {
+					const depth = Number(node.dataset.depth || "1");
+					const phase = index % 2 === 0 ? 1 : -1;
+					node.style.setProperty("--mx", `${(x * 18 * depth + phase * 2).toFixed(2)}px`);
+					node.style.setProperty("--my", `${(y * 18 * depth - phase * 1.5).toFixed(2)}px`);
+				});
+			});
+
+			panel.addEventListener("pointerleave", () => {
+				nodes.forEach((node) => {
+					node.style.setProperty("--mx", "0px");
+					node.style.setProperty("--my", "0px");
+				});
+			});
+		});
+	})();
+</script>
+
 <style is:global>
 	.eurolabs-page section:first-of-type h1 {
 		font-size: clamp(3.05rem, 4.65vw, 3.95rem) !important;
@@ -310,6 +398,15 @@ const description =
 		color: #f7f0ff;
 		padding: 18px;
 		isolation: isolate;
+		transition: transform 520ms ease, box-shadow 520ms ease, border-color 520ms ease;
+	}
+
+	.eurolabs-page .eurolabs-research-visual.is-visible {
+		border-color: rgba(192, 132, 252, 0.36);
+		box-shadow:
+			inset 0 1px 0 rgba(255, 255, 255, 0.1),
+			0 40px 90px -42px rgba(124, 58, 237, 0.9),
+			0 20px 54px -40px rgba(0, 0, 0, 0.92);
 	}
 
 	.eurolabs-page .eurolabs-research-visual::before {
@@ -390,12 +487,13 @@ const description =
 	}
 
 	.eurolabs-page .cto-profile img {
-		width: 56px;
-		height: 56px;
+		width: 68px;
+		height: 68px;
 		border-radius: 18px;
 		background: rgba(255, 255, 255, 0.08);
-		object-fit: contain;
-		padding: 6px;
+		object-fit: cover;
+		object-position: center 28%;
+		padding: 0;
 		filter: drop-shadow(0 14px 22px rgba(168, 85, 247, 0.32));
 		animation: eurolabs-slow-pulse 4.4s ease-in-out infinite;
 	}
@@ -433,11 +531,24 @@ const description =
 	.eurolabs-page .decision-pill {
 		border: 1px solid rgba(168, 132, 252, 0.2);
 		border-radius: 999px;
-		background: rgba(168, 85, 247, 0.12);
+		background: rgba(168, 85, 247, 0.24);
 		padding: 6px 10px;
-		color: rgba(247, 240, 255, 0.72);
+		color: rgba(247, 240, 255, 0.92);
 		font-size: 11px;
 		font-weight: 700;
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 18px -14px rgba(168, 85, 247, 0.75);
+	}
+
+	.eurolabs-page .cto-status span {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.eurolabs-page .cto-status svg {
+		width: 14px;
+		height: 14px;
+		stroke: currentColor;
 	}
 
 	.eurolabs-page .eurolabs-metrics-grid {
@@ -488,6 +599,21 @@ const description =
 
 	.eurolabs-page .lifecycle-bar span {
 		display: block;
+		transform: scaleX(0);
+		transform-origin: left;
+		transition: transform 1200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+
+	.eurolabs-page .eurolabs-research-visual.is-visible .lifecycle-bar span {
+		transform: scaleX(1);
+	}
+
+	.eurolabs-page .lifecycle-bar span:nth-child(2) {
+		transition-delay: 160ms;
+	}
+
+	.eurolabs-page .lifecycle-bar span:nth-child(3) {
+		transition-delay: 310ms;
 	}
 
 	.eurolabs-page .lifecycle-bar .probation {
@@ -513,6 +639,19 @@ const description =
 		font-size: 11px;
 	}
 
+	.eurolabs-page .lifecycle-legend span {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+
+	.eurolabs-page .lifecycle-legend b {
+		margin-left: auto;
+		color: rgba(247, 240, 255, 0.9);
+		font-family: "JetBrains Mono", monospace;
+		font-size: 10px;
+	}
+
 	.eurolabs-page .lifecycle-legend i {
 		display: inline-block;
 		width: 7px;
@@ -535,7 +674,7 @@ const description =
 
 	.eurolabs-page .confidence-bars div {
 		display: grid;
-		grid-template-columns: 132px 1fr;
+		grid-template-columns: 132px 1fr 38px;
 		align-items: center;
 		gap: 10px;
 		margin-top: 9px;
@@ -550,6 +689,24 @@ const description =
 		border-radius: 999px;
 		background: linear-gradient(90deg, #22d3ee, #8b5cf6, #f472b6);
 		box-shadow: 0 0 18px rgba(168, 85, 247, 0.38);
+		width: var(--target, 0%);
+		transform: scaleX(0);
+		transform-origin: left;
+		transition: transform 1100ms cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+
+	.eurolabs-page .confidence-bars em,
+	.eurolabs-page .lane-meter em {
+		color: rgba(247, 240, 255, 0.8);
+		font-family: "JetBrains Mono", monospace;
+		font-size: 10px;
+		font-style: normal;
+		text-align: right;
+	}
+
+	.eurolabs-page .eurolabs-research-visual.is-visible .confidence-bars b,
+	.eurolabs-page .eurolabs-research-visual.is-visible .lane-meter b {
+		transform: scaleX(1);
 	}
 
 	.eurolabs-page .graph-toolbar {
@@ -585,11 +742,12 @@ const description =
 		filter: url("#eurolabs-glow");
 		transform-box: fill-box;
 		transform-origin: center;
-		transition: transform 260ms ease;
+		translate: var(--mx, 0px) var(--my, 0px);
+		transition: translate 420ms cubic-bezier(0.2, 0.8, 0.2, 1), scale 260ms ease;
 	}
 
 	.eurolabs-page .graph-nodes g:hover {
-		transform: scale(1.08);
+		scale: 1.08;
 	}
 
 	.eurolabs-page .graph-nodes text {
@@ -663,9 +821,31 @@ const description =
 	}
 
 	.eurolabs-page .lane-meter {
+		display: grid;
+		grid-template-columns: 1fr 36px;
+		align-items: center;
+		gap: 8px;
+		height: 8px;
+		border-radius: 999px;
+	}
+
+	.eurolabs-page .lane-meter::before {
+		grid-column: 1;
+		grid-row: 1;
 		height: 8px;
 		border-radius: 999px;
 		background: rgba(255, 255, 255, 0.08);
+		content: "";
+	}
+
+	.eurolabs-page .lane-meter b {
+		grid-column: 1;
+		grid-row: 1;
+	}
+
+	.eurolabs-page .lane-meter em {
+		grid-column: 2;
+		grid-row: 1;
 	}
 
 	.eurolabs-page .routing-steps {
@@ -710,6 +890,12 @@ const description =
 		padding: 13px 14px;
 		color: rgba(247, 240, 255, 0.72);
 		font-size: 12px;
+		transition: background 220ms ease, transform 220ms ease;
+	}
+
+	.eurolabs-page .ledger-row:not(.head):hover {
+		background: rgba(168, 85, 247, 0.1);
+		transform: translateX(4px);
 	}
 
 	.eurolabs-page .ledger-row.head {
@@ -770,6 +956,110 @@ const description =
 		display: block;
 		margin-top: 6px;
 		color: #34d399;
+	}
+
+	.eurolabs-page .eurolabs-prototype {
+		position: relative;
+		overflow: hidden;
+		border: 1px solid rgba(168, 132, 252, 0.18);
+		border-radius: 32px;
+		background: rgba(255, 255, 255, 0.82);
+		padding: 32px;
+		box-shadow: 0 26px 90px rgba(76, 29, 149, 0.13);
+		backdrop-filter: blur(18px);
+	}
+
+	.dark .eurolabs-page .eurolabs-prototype {
+		border-color: rgba(255, 255, 255, 0.1);
+		background: rgba(255, 255, 255, 0.045);
+		box-shadow: 0 28px 100px rgba(0, 0, 0, 0.45);
+	}
+
+	.eurolabs-page .eurolabs-prototype::before {
+		position: absolute;
+		inset-inline: 32px;
+		top: 0;
+		height: 1px;
+		background: linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.7), transparent);
+		content: "";
+	}
+
+	.eurolabs-page .prototype-icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 64px;
+		height: 64px;
+		border: 1px solid rgba(168, 85, 247, 0.24);
+		border-radius: 18px;
+		background: rgba(168, 85, 247, 0.08);
+		box-shadow: 0 12px 34px rgba(168, 85, 247, 0.16);
+	}
+
+	.eurolabs-page .prototype-icon img {
+		width: 48px;
+		height: 48px;
+		object-fit: contain;
+	}
+
+	.eurolabs-page .prototype-card {
+		border: 1px solid rgba(15, 23, 42, 0.1);
+		border-radius: 18px;
+		background: rgba(255, 255, 255, 0.72);
+		padding: 18px;
+		box-shadow: 0 12px 30px rgba(15, 23, 42, 0.05);
+		transition: transform 260ms ease, border-color 260ms ease, box-shadow 260ms ease;
+	}
+
+	.dark .eurolabs-page .prototype-card {
+		border-color: rgba(255, 255, 255, 0.1);
+		background: rgba(255, 255, 255, 0.035);
+	}
+
+	.eurolabs-page .prototype-card:hover {
+		transform: translateY(-4px);
+		border-color: rgba(168, 85, 247, 0.35);
+		box-shadow: 0 18px 46px rgba(124, 58, 237, 0.12);
+	}
+
+	.eurolabs-page .prototype-card-icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 40px;
+		margin-bottom: 14px;
+		border-radius: 14px;
+		background: linear-gradient(135deg, #7c3aed, #c026d3, #f97316);
+		color: white;
+		box-shadow: 0 12px 24px rgba(168, 85, 247, 0.18);
+	}
+
+	.eurolabs-page .prototype-card-icon svg {
+		width: 20px;
+		height: 20px;
+	}
+
+	.eurolabs-page .prototype-card h3 {
+		color: hsl(var(--foreground));
+		font-family: "Nunito", ui-sans-serif, system-ui, sans-serif;
+		font-size: 16px;
+		font-weight: 800;
+	}
+
+	.dark .eurolabs-page .prototype-card h3 {
+		color: rgba(255, 255, 255, 0.95);
+	}
+
+	.eurolabs-page .prototype-card p {
+		margin-top: 8px;
+		color: hsl(var(--muted-foreground));
+		font-size: 14px;
+		line-height: 1.58;
+	}
+
+	.dark .eurolabs-page .prototype-card p {
+		color: rgba(255, 255, 255, 0.58);
 	}
 
 	@keyframes eurolabs-panel-sheen {

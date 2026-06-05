@@ -263,39 +263,38 @@ const isEuroLabsResearch = useCasesConfig.visualMode === "eurolabs";
                 </div>
                 <div class="eurolabs-cto-card">
                   <div class="cto-profile">
-                    <img src="/images/tedi-astronaut-waving.png" alt="Tedi CTO" loading="lazy" />
                     <div>
                       <strong>Tedi CTO</strong>
                       <span>Runtime running · company brain active</span>
                     </div>
                   </div>
                   <div class="cto-status">
-                    <span>Knowledge</span>
-                    <span>Brain</span>
-                    <span>Decisions</span>
-                    <span>Memory</span>
-                    <span>Dreams</span>
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>Knowledge</span>
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v15A2.5 2.5 0 0 0 9.5 22"/><path d="M14.5 2A2.5 2.5 0 0 1 17 4.5v15a2.5 2.5 0 0 1-2.5 2.5"/><path d="M7 8h10"/><path d="M7 16h10"/></svg>Brain</span>
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.74V17h8v-2.26A7 7 0 0 0 12 2z"/></svg>Decisions</span>
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6c0-1.66 4.03-3 9-3s9 1.34 9 3-4.03 3-9 3-9-1.34-9-3z"/><path d="M3 6v12c0 1.66 4.03 3 9 3s9-1.34 9-3V6"/><path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/></svg>Memory</span>
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 7.5A9 9 0 1 1 12 3z"/></svg>Dreams</span>
                   </div>
                 </div>
-                <div class="eurolabs-metrics-grid">
-                  <div><span>Accumulated facts</span><strong>522</strong></div>
-                  <div><span>Confidence</span><strong>85%</strong></div>
-                  <div><span>Skills developed</span><strong>50</strong></div>
+                <div class="eurolabs-metrics-grid" data-count-scope>
+                  <div><span>Accumulated facts</span><strong data-countup="522">0</strong></div>
+                  <div><span>Confidence</span><strong data-countup="85" data-suffix="%">0%</strong></div>
+                  <div><span>Skills developed</span><strong data-countup="50">0</strong></div>
                 </div>
                 <div class="eurolabs-panel fact-lifecycle">
                   <div class="panel-title">Fact lifecycle</div>
                   <div class="lifecycle-bar"><span class="probation"></span><span class="active"></span><span class="gold"></span></div>
                   <div class="lifecycle-legend">
-                    <span><i class="blue"></i> Active · moderate confidence</span>
-                    <span><i class="violet"></i> Active · high confidence</span>
-                    <span><i class="green"></i> Gold · high use + high confidence</span>
+                    <span><i class="blue"></i> Active · moderate confidence <b>9%</b></span>
+                    <span><i class="violet"></i> Active · high confidence <b>36%</b></span>
+                    <span><i class="green"></i> Gold · high use + high confidence <b>55%</b></span>
                   </div>
                 </div>
                 <div class="eurolabs-panel confidence-bars">
                   <div class="panel-title">Confidence attribution</div>
-                  <div><span>Evidence from docs</span><b style="width: 78%"></b></div>
-                  <div><span>Approved tool history</span><b style="width: 64%"></b></div>
-                  <div><span>Prior decisions</span><b style="width: 48%"></b></div>
+                  <div><span>Evidence from docs</span><b data-fill="78" style="--target: 78%"></b><em>78%</em></div>
+                  <div><span>Approved tool history</span><b data-fill="64" style="--target: 64%"></b><em>64%</em></div>
+                  <div><span>Prior decisions</span><b data-fill="48" style="--target: 48%"></b><em>48%</em></div>
                 </div>
               </div>
             ) : (
@@ -323,8 +322,7 @@ const isEuroLabsResearch = useCasesConfig.visualMode === "eurolabs";
                 </blockquote>
                 {isEuroLabsResearch ? (
                   <div class="flex items-center gap-3">
-                    <span class="rounded-full bg-orange-500/15 px-3 py-1 text-[10px] font-bold text-orange-500 dark:text-orange-300">{t.useCases.items[0].attribution}</span>
-                    <span class="text-muted-foreground text-xs dark:text-white/40">Applied research direction</span>
+                    <span class="text-sm font-medium text-muted-foreground dark:text-white/40">{t.useCases.items[0].attribution}</span>
                   </div>
                 ) : (
                   <div class="flex items-center gap-3">
@@ -399,15 +397,29 @@ const isEuroLabsResearch = useCasesConfig.visualMode === "eurolabs";
                     <path d="M245 112 C220 198 260 252 310 286" />
                     <path d="M310 286 C365 278 392 248 410 210" />
                     <path d="M72 255 C145 230 175 205 120 180" />
+                    <path d="M62 96 C110 122 125 142 120 180" />
+                    <path d="M62 96 C140 58 196 66 245 112" />
+                    <path d="M184 292 C214 250 258 235 310 286" />
+                    <path d="M184 292 C158 238 130 216 72 255" />
+                    <path d="M500 72 C476 118 444 144 390 158" />
+                    <path d="M500 72 C560 96 580 136 548 180" />
+                    <path d="M525 286 C480 282 435 252 410 210" />
+                    <path d="M525 286 C568 248 580 216 548 180" />
+                    <path d="M310 286 C344 226 356 184 390 158" />
+                    <path d="M120 180 C158 162 196 140 245 112" />
                   </g>
                   <g class="graph-nodes">
-                    <g transform="translate(120 180)"><circle class="node violet" r="42" /><text>Objective</text></g>
-                    <g transform="translate(245 112)"><circle class="node blue" r="38" /><text>Evidence</text></g>
-                    <g transform="translate(390 158)"><circle class="node green" r="40" /><text>Policy</text></g>
-                    <g transform="translate(410 210)"><circle class="node orange" r="45" /><text>Decision</text></g>
-                    <g transform="translate(548 180)"><circle class="node blue" r="36" /><text>Tool call</text></g>
-                    <g transform="translate(310 286)"><circle class="node violet" r="34" /><text>Outcome</text></g>
-                    <g transform="translate(72 255)"><circle class="node green" r="31" /><text>Feedback</text></g>
+                    <g class="graph-node" data-depth="1.1" transform="translate(120 180)"><circle class="node violet" r="42" /><text>Objective</text></g>
+                    <g class="graph-node" data-depth="1.4" transform="translate(245 112)"><circle class="node blue" r="38" /><text>Evidence</text></g>
+                    <g class="graph-node" data-depth="0.9" transform="translate(390 158)"><circle class="node green" r="40" /><text>Policy</text></g>
+                    <g class="graph-node" data-depth="1.2" transform="translate(410 210)"><circle class="node orange" r="45" /><text>Decision</text></g>
+                    <g class="graph-node" data-depth="1.7" transform="translate(548 180)"><circle class="node blue" r="36" /><text>Tool call</text></g>
+                    <g class="graph-node" data-depth="1.3" transform="translate(310 286)"><circle class="node violet" r="34" /><text>Outcome</text></g>
+                    <g class="graph-node" data-depth="1.5" transform="translate(72 255)"><circle class="node green" r="31" /><text>Feedback</text></g>
+                    <g class="graph-node" data-depth="1.9" transform="translate(62 96)"><circle class="node blue" r="29" /><text>Docs</text></g>
+                    <g class="graph-node" data-depth="1.6" transform="translate(184 292)"><circle class="node green" r="32" /><text>Memory</text></g>
+                    <g class="graph-node" data-depth="1.8" transform="translate(500 72)"><circle class="node orange" r="31" /><text>Approval</text></g>
+                    <g class="graph-node" data-depth="1.4" transform="translate(525 286)"><circle class="node blue" r="33" /><text>Audit</text></g>
                   </g>
                 </svg>
                 <div class="graph-caption">Objectives, evidence, approvals, tool calls, and outcomes remain connected instead of disappearing into a black box.</div>
@@ -431,9 +443,13 @@ const isEuroLabsResearch = useCasesConfig.visualMode === "eurolabs";
                 <blockquote class="mb-4 text-sm leading-relaxed text-muted-foreground italic dark:text-white/60">
                   “{t.useCases.items[1].quote}”
                 </blockquote>
-                <div class="flex items-center gap-3">
-                  <span class="rounded-full bg-blue-500/15 px-3 py-1 text-[10px] font-bold text-blue-400">{t.useCases.items[1].attribution}</span>
-                </div>
+                {isEuroLabsResearch ? (
+                  <span class="text-sm font-medium text-muted-foreground dark:text-white/40">{t.useCases.items[1].attribution}</span>
+                ) : (
+                  <div class="flex items-center gap-3">
+                    <span class="rounded-full bg-blue-500/15 px-3 py-1 text-[10px] font-bold text-blue-400">{t.useCases.items[1].attribution}</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -477,13 +493,13 @@ const isEuroLabsResearch = useCasesConfig.visualMode === "eurolabs";
                     <span>System 1</span>
                     <strong>Private memory kernel</strong>
                     <p>Known policy, prior decisions, approved documents, low novelty.</p>
-                    <div class="lane-meter"><b style="width: 84%"></b></div>
+                    <div class="lane-meter"><b data-fill="84" style="--target: 84%"></b><em>84%</em></div>
                   </div>
                   <div class="router-lane">
                     <span>System 2</span>
                     <strong>Frontier reasoning</strong>
                     <p>Reserved for novel, ambiguous, or high-risk work needing deeper reasoning.</p>
-                    <div class="lane-meter"><b style="width: 24%"></b></div>
+                    <div class="lane-meter"><b data-fill="24" style="--target: 24%"></b><em>24%</em></div>
                   </div>
                 </div>
                 <div class="routing-steps">
@@ -515,10 +531,10 @@ const isEuroLabsResearch = useCasesConfig.visualMode === "eurolabs";
                 </div>
                 <div class="ledger-table">
                   <div class="ledger-row head"><span>Agent</span><span>Service</span><span>Amount</span><span>ROI</span></div>
-                  <div class="ledger-row"><strong>Research Tedi</strong><span>Vector search</span><b>$18.40</b><em>4.2x</em></div>
-                  <div class="ledger-row"><strong>Engineering Tedi</strong><span>Deploy audit</span><b>$42.00</b><em>approval</em></div>
-                  <div class="ledger-row"><strong>Sales Tedi</strong><span>Lead MCP</span><b>$6.20</b><em>6.1x</em></div>
-                  <div class="ledger-row"><strong>Finance Tedi</strong><span>FX data</span><b>$3.80</b><em>governed</em></div>
+                  <div class="ledger-row"><strong>Research Tedi</strong><span>Vector search</span><b data-countup="18.4" data-prefix="$" data-decimals="2">$0.00</b><em>4.2x</em></div>
+                  <div class="ledger-row"><strong>Engineering Tedi</strong><span>Deploy audit</span><b data-countup="42" data-prefix="$" data-decimals="2">$0.00</b><em>approval</em></div>
+                  <div class="ledger-row"><strong>Sales Tedi</strong><span>Lead MCP</span><b data-countup="6.2" data-prefix="$" data-decimals="2">$0.00</b><em>6.1x</em></div>
+                  <div class="ledger-row"><strong>Finance Tedi</strong><span>FX data</span><b data-countup="3.8" data-prefix="$" data-decimals="2">$0.00</b><em>governed</em></div>
                 </div>
               </div>
             ) : (
@@ -892,6 +908,60 @@ const isEuroLabsResearch = useCasesConfig.visualMode === "eurolabs";
       </div>
     </div>
   </section>
+
+  {isEuroLabsResearch && (
+    <section class="eurolabs-prototype-section relative overflow-hidden bg-background pt-12 pb-20 md:pt-16 md:pb-28" id="private-intelligence-os">
+      <div class="landing-section-frame mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="eurolabs-prototype mx-auto max-w-6xl">
+          <div class="mx-auto max-w-3xl text-center">
+            <div class="prototype-icon mx-auto mb-5">
+              <img src="/images/tedi-astronaut-waving.png" alt="Tedix astronaut" loading="lazy" />
+            </div>
+            <p class="text-sm font-semibold uppercase tracking-[0.22em] text-violet-600 dark:text-violet-200">Working prototype</p>
+            <h2 class="mt-3 font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl dark:text-white/95">
+              Private Intelligence OS
+            </h2>
+            <p class="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base dark:text-white/62">
+              Tedix has a working multi-tenant prototype platform: a production-oriented monorepo with Cloudflare Workers, D1, R2, Upstash Vector, Neo4j, Descope, MCP servers, dashboard, widgets, and tedi runtime containers.
+            </p>
+            <a href={appAuthUrl} class="mt-6 inline-flex items-center justify-center rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 transition-all hover:scale-[1.01] hover:shadow-violet-500/35">
+              Request Access
+              <svg xmlns="http://www.w3.org/2000/svg" class="ml-2 h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </a>
+          </div>
+          <div class="prototype-grid mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              ["Tedi Runtime", "Long-lived AI workers in Cloudflare Sandbox containers with OpenClaw, persistent identity, sessions, files, channels, jobs, browser actions, backups, and restore-on-wake."],
+              ["MCP App Platform", "Multi-tenant, config-driven MCP apps where tools, widgets, auth, schemas, and app surfaces are loaded from D1 without per-app deployments."],
+              ["Memory and Brain Layer", "Working memory, OpenClaw memory, D1/Upstash platform memory, and Neo4j context graph for facts, confidence, usage feedback, relationships, and precedents."],
+              ["Rationale and Mission Control", "Rationale records link objectives, evidence, confidence, actions, outcomes, and feedback into an explainability timeline for human oversight."],
+              ["Skills and Muscle Memory", "D1-backed skills, MCP-served SKILL.md resources, executable workflows, usage tracking, and crystallized repeated procedures."],
+              ["Economic Cognition", "Working mock x402 paid-tool flow with budget checks, payment-required MCP responses, reservations, receipts, payment ledger, and economic memory."],
+              ["Usage and Cost Ledger", "Immutable runtime usage and model-cost rows, cost drilldowns, billing categories, and MCP tools for usage and cost inspection."],
+              ["Pilots and Demonstrations", "Working demonstrations and pilots including AI commerce, legacy-to-new systems integration, and digital worker execution flows."],
+            ].map(([title, description], index) => (
+              <article class="prototype-card">
+                <div class="prototype-card-icon">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    {index === 0 && <><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></>}
+                    {index === 1 && <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>}
+                    {index === 2 && <><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v15A2.5 2.5 0 0 0 9.5 22"/><path d="M14.5 2A2.5 2.5 0 0 1 17 4.5v15a2.5 2.5 0 0 1-2.5 2.5"/><path d="M7 8h10"/><path d="M7 16h10"/></>}
+                    {index === 3 && <><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-5"/></>}
+                    {index === 4 && <><path d="M6 3v12"/><path d="M18 9v12"/><path d="M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/><path d="M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/><path d="M9 18h6"/><path d="M9 6h6"/></>}
+                    {index === 5 && <><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7H14a3.5 3.5 0 0 1 0 7H6"/></>}
+                    {index === 6 && <><path d="M4 4h16v16H4z"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h4"/></>}
+                    {index === 7 && <><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-7"/><path d="M18 7h1v1"/></>}
+                  </svg>
+                </div>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  )}
 
   <!-- ═══════════════════════════════════════════
        SECTION 9 — CTA (DARK)
