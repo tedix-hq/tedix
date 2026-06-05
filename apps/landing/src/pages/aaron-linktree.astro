@@ -1,5 +1,5 @@
 ---
-import { ArrowRight, Bot, BrainCircuit, BriefcaseBusiness, Code2, Megaphone, UsersRound } from "lucide-react";
+import { ArrowRight, Bot, BrainCircuit, Building2, Code2, Megaphone, UsersRound } from "lucide-react";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
 export const prerender = true;
@@ -161,20 +161,49 @@ const sections = [
 	},
 	{
 		title: "Entrepreneurial And Corporate Innovation",
-		icon: BriefcaseBusiness,
+		icon: Building2,
 		items: [
 			{
 				title: "hubraum: Tedix gets better and cheaper with use",
-				description: "External validation from hubraum describing Tedix as AI workers that compound knowledge and reduce cost over time.",
+				description: "External validation from hubraum describing Tedix as AI workers that compound knowledge over time and shift companies from renting intelligence to owning it.",
 				href: "https://www.linkedin.com/posts/startups-ai-berlin-share-7447568362018377729-_L9a/",
+				thumbnailLabel: "hubraum",
 			},
 			{
 				title: "MediaMarktSaturn x Masumi hackathon",
+				description: "Corporate innovation evidence: Tedix tested assumptions and learned from operators around AI commerce and enterprise workflows.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_corporateinnovation-startupcollaboration-activity-7403697415842816000-5rAj",
+				thumbnailLabel: "MediaMarktSaturn",
 			},
 			{
-				title: "AI commerce and MCP introduction",
-				description: "Adriana explains MCP as the hands of AI after Aaron's AI Lowlands session, making Aaron's technical work accessible to business audiences.",
-				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_mcp-chatgptapps-aiapps-activity-7401885419547852801-6H97",
+				title: "Customer never visits your website again",
+				description: "A commerce thesis from Agentiq World / Chatbot Summit Berlin: e-commerce is being redefined as AI interfaces become storefronts.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_what-happens-when-your-customer-never-visits-activity-7442884325781446656-8b3-",
+				thumbnailLabel: "AI Commerce",
+			},
+			{
+				description: "Adriana's previous company: a vertical SaaS platform for automotive service centers, showing hands-on experience building software for traditional SME operations.",
+			},
+			{
+				description: "Automotive community and brand experience around classic cars, enthusiast networks and the broader mobility ecosystem.",
+			},
+			{
+				thumbnailLabel: "YLAI",
+			},
+			{
+				thumbnailLabel: "Software Advice",
+			},
+			{
+				description: "Product education and community content for automotive workshops, including webinars and operational guidance.",
+			},
+			{
+				description: "Hackathon and builder track record, including public projects and technical experimentation relevant to Tedix's applied AI work.",
+				href: "https://devpost.com/koikar",
+				thumbnailLabel: "Devpost",
+			},
+			{
+				href: "https://www.youtube.com/watch?v=oLeWPdJWmHk",
+				thumbnail: "https://img.youtube.com/vi/oLeWPdJWmHk/hqdefault.jpg",
 			},
 		],
 	},
@@ -206,8 +235,8 @@ const sections = [
 const sectionOrder = [
 	"Public Speaking",
 	"AI And Thought Leadership",
-	"Community Development And Ecosystem",
 	"Entrepreneurial And Corporate Innovation",
+	"Community Development And Ecosystem",
 	"Talks And Technical Media",
 ];
 
@@ -248,11 +277,15 @@ const orderedSections = [...sections].sort(
 						</div>
 						<div class="grid gap-4 md:grid-cols-2">
 							{section.items.map((item) => (
-								<a href={item.href} target="_blank" rel="noreferrer" class:list={["group rounded-2xl border border-border/75 bg-background/72 p-4 transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.035]", item.thumbnail && "flex gap-4"]}>
-									{item.thumbnail && (
-										<img src={item.thumbnail} alt="" loading="lazy" class="h-24 w-24 shrink-0 rounded-xl border border-border/70 object-cover bg-white shadow-[0_12px_30px_rgba(15,23,42,0.08)] dark:border-white/10 dark:bg-white/10 sm:h-28 sm:w-28" />
-									)}
-									<div class="min-w-0">
+								<a href={item.href} target="_blank" rel="noreferrer" class="group flex items-start gap-4 rounded-2xl border border-border/75 bg-background/72 p-4 transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.035]">
+									{item.thumbnail ? (
+										<img src={item.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" class="h-20 w-20 shrink-0 rounded-xl border border-border/70 object-cover shadow-sm transition-transform group-hover:scale-[1.02] dark:border-white/10 sm:h-24 sm:w-24" />
+									) : item.thumbnailLabel ? (
+										<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-violet-200/80 bg-gradient-to-br from-violet-50 via-fuchsia-50 to-orange-50 px-3 text-center shadow-sm dark:border-white/10 dark:from-violet-500/15 dark:via-fuchsia-500/10 dark:to-orange-500/10 sm:h-24 sm:w-24">
+											<span class="font-display text-[0.72rem] font-bold leading-tight text-violet-700 dark:text-violet-100">{item.thumbnailLabel}</span>
+										</div>
+									) : null}
+									<div class="min-w-0 flex-1">
 										<h3 class="font-display text-lg font-bold text-foreground dark:text-white/95">{item.title}</h3>
 										<p class="mt-2 text-sm leading-relaxed text-muted-foreground dark:text-white/60">{item.description}</p>
 										<span class="mt-4 inline-flex items-center text-sm font-semibold text-violet-600 dark:text-violet-300">Open link <ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span>
