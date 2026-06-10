@@ -200,7 +200,6 @@ function NeonPath({
 	const start = color === "violet" ? "#6d28d9" : "#d946ef";
 	const end = color === "violet" ? "#c084fc" : "#fb3fb3";
 	const pulse = color === "violet" ? "#a78bfa" : "#ff4fba";
-	const dotScale = phase === "in" ? [0.75, 1.08, 0.75] : [0.7, 1, 0.7];
 	const flowDelay = delay + (phase === "in" ? 0 : 2.2);
 
 	return (
@@ -244,37 +243,16 @@ function NeonPath({
 				d={d}
 				fill="none"
 				stroke={pulse}
-				strokeDasharray="3 260"
+				strokeDasharray="22 250"
 				strokeLinecap="round"
-				strokeOpacity="0.38"
-				strokeWidth="6"
+				strokeOpacity="0.34"
+				strokeWidth="5"
 				animate={{ strokeDashoffset: [0, -520] }}
 				transition={{
 					delay: flowDelay,
 					duration: 7.2,
 					ease: "linear",
 					repeat: Infinity,
-				}}
-			/>
-			<motion.circle
-				r="4"
-				fill={pulse}
-				initial={{ offsetDistance: "0%", opacity: 0 }}
-				animate={{
-					offsetDistance: ["0%", "100%"],
-					opacity: [0, 0, 0.58, 0.58, 0, 0],
-					scale: dotScale,
-				}}
-				transition={{
-					delay: flowDelay + 0.08,
-					duration: 7.2,
-					ease: "easeInOut",
-					repeat: Infinity,
-				}}
-				style={{
-					offsetPath: `path("${d}")`,
-					offsetRotate: "0deg",
-					filter: `drop-shadow(0 0 5px ${pulse})`,
 				}}
 			/>
 		</>
