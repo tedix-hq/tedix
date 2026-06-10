@@ -252,7 +252,7 @@ function NeonPath({
 				animate={{ strokeDashoffset: [0, -520] }}
 				transition={{
 					delay: flowDelay,
-					duration: 4.8,
+					duration: 4.6,
 					ease: "linear",
 					repeat: Infinity,
 				}}
@@ -260,7 +260,7 @@ function NeonPath({
 			<circle r="4.5" fill={pulse} opacity="0">
 				<animateMotion
 					begin={`${flowDelay}s`}
-					dur="4.8s"
+					dur="4.6s"
 					repeatCount="indefinite"
 				>
 					<mpath href={`#${pathId}`} />
@@ -268,7 +268,7 @@ function NeonPath({
 				<animate
 					attributeName="opacity"
 					begin={`${flowDelay}s`}
-					dur="4.8s"
+					dur="4.6s"
 					repeatCount="indefinite"
 					values="0;0.95;0.95;0"
 					keyTimes="0;0.12;0.86;1"
