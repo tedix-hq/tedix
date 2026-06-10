@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+import { IntegrationWorkflow } from "../components/landing/IntegrationWorkflow";
 
 export const prerender = true;
 ---
@@ -36,14 +37,14 @@ export const prerender = true;
       <p>By the time IT scopes it, legal reviews it, and development delivers it — the window has closed.</p>
     </div>
     <div class="problem-card c2">
-      <div class="problem-tag tag-orange">🔍 No clear use case</div>
-      <h3>Endless internal debate</h3>
-      <p>Where to start, what to prioritize, what's actually feasible. Every meeting ends the same way.</p>
+      <div class="problem-tag tag-orange">🔍 No ROI</div>
+      <h3>No clear use case</h3>
+      <p>Teams want AI, but cannot see which workflow will create measurable value first.</p>
     </div>
     <div class="problem-card c3">
       <div class="problem-tag tag-pink">⚠️ Risks</div>
-      <h3>AI experimentation is costly</h3>
-      <p>Touching existing systems, exposing data, breaking what works. A pilot that takes six months isn't a pilot.</p>
+      <h3>AI experimentation fear</h3>
+      <p>Touching existing systems, exposing data, or breaking what already works makes teams delay pilots.</p>
     </div>
     <div class="problem-card c4">
       <div class="problem-tag tag-red">🗄 Silos</div>
@@ -56,27 +57,28 @@ export const prerender = true;
   <section class="what-section">
     <div class="what-inner">
       <div class="section-label" style="display:block;text-align:center;color:rgba(168,85,247,0.9);">THE SOLUTION</div>
-      <h2>An AI worker that becomes<br /><em>an expert in your company.</em></h2>
+      <h2>AI that seamlessly integrates<br /><em>into your existing systems.</em></h2>
 
       <p class="what-body">
-        Tedix gives every teammate an AI assistant, a &quot;Tedi&quot;, that learns the business,
-        connects existing tools through MCP, and automates complex workflows
-        without replacing systems or requiring code.
+        Tedix makes it easy for companies and enterprises to implement AI inside the
+        organization they already have. No integration hassle, no system replacement,
+        no code required.
       </p>
 
       <div class="solution-highlight">
-        ✦ From concept to working solution in days, not months.
+        ✦ Do not wait months to deploy. Start in weeks or days and identify the highest-value,
+        highest-ROI workflows to automate first.
       </div>
 
       <p class="what-body">
-        While every enterprise wants AI, most struggle to get there: deployments take months,
-        use cases are unclear, experimentation is costly, information is siloed, and teams
-        often do not know where to start.
+        Tedix breaks siloed information and processes so your teams can find, with AI,
+        which processes can be automated immediately, which tasks can be delegated,
+        and which workflows can extract more value from daily operations.
       </p>
 
       <div class="solution-highlight">
-        ✦ Tedix closes that gap — turning concrete business needs into working AI solutions quickly,
-        starting with POCs that prove value before scaling.
+        ✦ Think of Tedix as your governed agentic workforce: specialized in your company,
+        finding and executing the tasks and workflows you always wanted to do, but never had time to do.
       </div>
 
       <div class="stats-row">
@@ -334,6 +336,16 @@ export const prerender = true;
     </table>
   </section>
 
+  <!-- TECHNOLOGY -->
+  <section class="technology-section" id="technology">
+    <div class="section-header" style="text-align:center;margin-bottom:1.8rem;">
+      <div class="section-label">THE TECHNOLOGY</div>
+      <h2>All your systems connected in one brain.</h2>
+      <p>Your Tedi plugs into the tools you already use, identifies the valuable integration points, and turns scattered systems into one operational intelligence layer.</p>
+    </div>
+    <IntegrationWorkflow client:visible />
+  </section>
+
   <!-- CTA -->
   <section class="cta-section">
     <div class="cta-inner">
@@ -523,7 +535,7 @@ export const prerender = true;
   /* ── Use cases ── */
   .cases-section { max-width: var(--op-page-width); margin: 80px auto 0; padding: 0 var(--op-page-pad); }
   .section-header { text-align: center; margin-bottom: 48px; }
-  .section-header h2 { font-size: clamp(28px, 4vw, 44px); font-weight: 900; letter-spacing: -0.02em; margin-bottom: 12px; }
+  .section-header h2 { color: var(--op-text); font-size: clamp(28px, 4vw, 44px); font-weight: 900; letter-spacing: -0.02em; margin-bottom: 12px; }
   .section-header p { font-size: 16px; color: var(--op-muted); max-width: 520px; margin: 0 auto; }
   .cases-list { display: flex; flex-direction: column; gap: 20px; }
 
@@ -759,6 +771,19 @@ export const prerender = true;
   .compare-table tbody td:nth-child(2) { color: var(--op-muted); }
   .compare-table tbody td:last-child { color: var(--op-purple); font-weight: 700; }
   .compare-table tbody td:last-child::before { content: '✓  '; }
+
+  /* ── Technology ── */
+  .technology-section {
+    max-width: 1180px;
+    margin: 88px auto 0;
+    padding: 0 var(--op-page-pad);
+    overflow: hidden;
+  }
+  .technology-section .section-header h2 { text-shadow: none; }
+  .technology-section .section-header p {
+    max-width: 640px;
+    color: var(--op-muted);
+  }
 
   /* ── CTA ── */
   .cta-section { max-width: var(--op-page-width); margin: 80px auto 60px; padding: 0 var(--op-page-pad); text-align: center; }
