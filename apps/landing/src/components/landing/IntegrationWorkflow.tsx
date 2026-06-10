@@ -201,6 +201,7 @@ function NeonPath({
 	const end = color === "violet" ? "#c084fc" : "#fb3fb3";
 	const pulse = color === "violet" ? "#a78bfa" : "#ff4fba";
 	const flowDelay = delay + (phase === "in" ? 0 : 2.2);
+	const pathId = `${gradientId}-path`;
 
 	return (
 		<>
@@ -211,6 +212,7 @@ function NeonPath({
 				</linearGradient>
 			</defs>
 			<path
+				id={pathId}
 				className="dark:opacity-0"
 				d={d}
 				fill="none"
@@ -243,18 +245,35 @@ function NeonPath({
 				d={d}
 				fill="none"
 				stroke={pulse}
-				strokeDasharray="22 250"
+				strokeDasharray="44 220"
 				strokeLinecap="round"
-				strokeOpacity="0.34"
-				strokeWidth="5"
+				strokeOpacity="0.68"
+				strokeWidth="6"
 				animate={{ strokeDashoffset: [0, -520] }}
 				transition={{
 					delay: flowDelay,
-					duration: 7.2,
+					duration: 4.8,
 					ease: "linear",
 					repeat: Infinity,
 				}}
 			/>
+			<circle r="4.5" fill={pulse} opacity="0">
+				<animateMotion
+					begin={`${flowDelay}s`}
+					dur="4.8s"
+					repeatCount="indefinite"
+				>
+					<mpath href={`#${pathId}`} />
+				</animateMotion>
+				<animate
+					attributeName="opacity"
+					begin={`${flowDelay}s`}
+					dur="4.8s"
+					repeatCount="indefinite"
+					values="0;0.95;0.95;0"
+					keyTimes="0;0.12;0.86;1"
+				/>
+			</circle>
 		</>
 	);
 }
@@ -306,7 +325,18 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 					{pair.source.label}
 				</span>
 			</div>
-			<span className="relative h-[3px] w-7 rounded-full bg-pink-400/90 shadow-[0_0_12px_rgba(236,72,153,0.58)]">
+			<span className="relative h-[3px] w-7 overflow-hidden rounded-full bg-pink-400/70 shadow-[0_0_12px_rgba(236,72,153,0.58)]">
+				<motion.span
+					className="absolute inset-y-0 left-[-55%] w-1/2 rounded-full bg-white/95 shadow-[0_0_12px_rgba(255,255,255,0.86)]"
+					animate={{ x: ["0%", "340%"] }}
+					transition={{
+						delay: 0.22 + index * 0.18,
+						duration: 1.8,
+						ease: "easeInOut",
+						repeat: Infinity,
+						repeatDelay: 0.3,
+					}}
+				/>
 				<ConnectorDot
 					color="pink"
 					className="-right-1.5 top-1/2 h-3 w-3 -translate-y-1/2"
