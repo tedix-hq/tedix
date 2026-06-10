@@ -337,13 +337,19 @@ export const prerender = true;
   </section>
 
   <!-- TECHNOLOGY -->
-  <section class="technology-section" id="technology">
-    <div class="section-header" style="text-align:center;margin-bottom:1.8rem;">
-      <div class="section-label">THE TECHNOLOGY</div>
-      <h2>All your systems connected in one brain.</h2>
-      <p>Your Tedi plugs into the tools you already use, identifies the valuable integration points, and turns scattered systems into one operational intelligence layer.</p>
+  <section class="technology-section relative overflow-hidden pt-8 pb-16 md:pt-10 md:pb-20 dark:bg-[#0c0a09]" id="technology">
+    <div class="landing-section-frame mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="mb-10 text-center">
+        <p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">THE TECHNOLOGY</p>
+        <h2 class="mb-4 font-bold font-display text-3xl leading-tight tracking-tight md:text-4xl lg:text-5xl gradient-shift-text">
+          All your systems connected in one brain
+        </h2>
+        <p class="mx-auto max-w-xl text-muted-foreground text-lg leading-relaxed">
+          Your Tedi plugs into the tools you already use, identifies the valuable integration points, and turns scattered systems into one operational intelligence layer.
+        </p>
+      </div>
+      <IntegrationWorkflow client:visible />
     </div>
-    <IntegrationWorkflow client:visible />
   </section>
 
   <!-- CTA -->
@@ -376,6 +382,7 @@ export const prerender = true;
     --op-pill:         9999px;
     --op-page-width:   1080px;
     --op-page-pad:     18px;
+    --op-display-font: var(--font-comfortaa), var(--font-display), ui-rounded, system-ui, sans-serif;
   }
 
   /* ── Page background ── */
@@ -416,8 +423,9 @@ export const prerender = true;
   /* ── Hero ── */
   .hero { max-width: var(--op-page-width); margin: 48px auto 0; padding: 0 var(--op-page-pad); text-align: center; }
   .hero h1 {
+    font-family: var(--op-display-font);
     font-size: clamp(40px, 6vw, 68px); font-weight: 900;
-    line-height: 1.1; letter-spacing: -0.02em;
+    line-height: 1.1; letter-spacing: 0;
     color: var(--op-text); margin-bottom: 20px;
   }
   .hero h1 em {
@@ -456,7 +464,7 @@ export const prerender = true;
   .tag-orange { background: #FFF7ED; color: var(--op-orange); }
   .tag-pink   { background: #FDF2F8; color: var(--op-pink); }
   .tag-red    { background: #FEF2F2; color: var(--op-red); }
-  .problem-card h3 { font-size: 20px; font-weight: 800; margin-bottom: 8px; color: var(--op-text); }
+  .problem-card h3 { font-family: var(--op-display-font); font-size: 20px; font-weight: 800; margin-bottom: 8px; color: var(--op-text); }
   .problem-card p  { font-size: 14px; color: var(--op-muted); line-height: 1.6; }
 
   /* ── Solution section ── */
@@ -479,8 +487,9 @@ export const prerender = true;
     border-radius: 50%;
   }
   .what-inner h2 {
+    font-family: var(--op-display-font);
     font-size: clamp(28px, 5vw, 56px); font-weight: 900; color: #fff;
-    line-height: 1.1; letter-spacing: -0.02em;
+    line-height: 1.1; letter-spacing: 0;
     margin-bottom: 24px; text-align: center;
     position: relative; z-index: 1;
   }
@@ -535,7 +544,7 @@ export const prerender = true;
   /* ── Use cases ── */
   .cases-section { max-width: var(--op-page-width); margin: 80px auto 0; padding: 0 var(--op-page-pad); }
   .section-header { text-align: center; margin-bottom: 48px; }
-  .section-header h2 { color: var(--op-text); font-size: clamp(28px, 4vw, 44px); font-weight: 900; letter-spacing: -0.02em; margin-bottom: 12px; }
+  .section-header h2 { color: var(--op-text); font-family: var(--op-display-font); font-size: clamp(28px, 4vw, 44px); font-weight: 900; letter-spacing: 0; margin-bottom: 12px; }
   .section-header p { font-size: 16px; color: var(--op-muted); max-width: 520px; margin: 0 auto; }
   .cases-list { display: flex; flex-direction: column; gap: 20px; }
 
@@ -557,7 +566,7 @@ export const prerender = true;
   .case-company { font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--op-purple); }
   .case-dot { width: 4px; height: 4px; background: var(--op-muted); border-radius: 50%; }
   .case-category { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--op-muted); }
-  .case-card h3 { font-size: 22px; font-weight: 800; line-height: 1.25; margin-bottom: 6px; color: var(--op-text); }
+  .case-card h3 { font-family: var(--op-display-font); font-size: 22px; font-weight: 800; line-height: 1.25; margin-bottom: 6px; color: var(--op-text); }
   .case-headline { font-size: 14px; font-weight: 600; color: var(--op-purple); margin-bottom: 14px; }
   .case-card p { font-size: 15px; color: var(--op-muted); line-height: 1.65; margin-bottom: 16px; }
   .case-quote {
@@ -697,6 +706,7 @@ export const prerender = true;
   }
   .enterprise-card h3 {
     color: var(--op-text);
+    font-family: var(--op-display-font);
     font-size: 18px;
     font-weight: 850;
     margin-bottom: 10px;
@@ -720,9 +730,10 @@ export const prerender = true;
   }
   .usp-copy h2 {
     color: var(--op-text);
+    font-family: var(--op-display-font);
     font-size: clamp(26px, 4vw, 42px);
     font-weight: 900;
-    letter-spacing: -0.02em;
+    letter-spacing: 0;
     line-height: 1.12;
     margin-bottom: 14px;
   }
@@ -774,16 +785,12 @@ export const prerender = true;
 
   /* ── Technology ── */
   .technology-section {
-    max-width: 1180px;
-    margin: 88px auto 0;
-    padding: 0 var(--op-page-pad);
+    margin: 88px 0 0;
+    padding-right: 0;
+    padding-left: 0;
     overflow: hidden;
   }
-  .technology-section .section-header h2 { text-shadow: none; }
-  .technology-section .section-header p {
-    max-width: 640px;
-    color: var(--op-muted);
-  }
+  .technology-section h2 { text-shadow: none; }
 
   /* ── CTA ── */
   .cta-section { max-width: var(--op-page-width); margin: 80px auto 60px; padding: 0 var(--op-page-pad); text-align: center; }
@@ -797,7 +804,7 @@ export const prerender = true;
     background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 60%);
     border-radius: 50%;
   }
-  .cta-inner h2 { font-size: clamp(26px, 4vw, 40px); font-weight: 900; color: #fff; margin-bottom: 16px; position: relative; z-index: 1; }
+  .cta-inner h2 { font-family: var(--op-display-font); font-size: clamp(26px, 4vw, 40px); font-weight: 900; color: #fff; margin-bottom: 16px; position: relative; z-index: 1; }
   .cta-inner p { color: rgba(255,255,255,0.75); font-size: 16px; max-width: 480px; margin: 0 auto 36px; position: relative; z-index: 1; }
   .cta-btn {
     display: inline-block; background: #fff; color: var(--op-purple);

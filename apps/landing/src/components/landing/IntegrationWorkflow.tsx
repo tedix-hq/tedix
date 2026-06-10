@@ -26,6 +26,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { motion } from "motion/react";
+import type { CSSProperties } from "react";
 import { Marquee } from "../magicui/Marquee";
 
 type FlowItem = {
@@ -129,6 +130,56 @@ function HoverSheen({
 	return (
 		<span
 			className={`pointer-events-none absolute inset-y-[-50%] left-[-85%] z-0 w-2/3 rotate-12 bg-gradient-to-r ${colors[tone]} opacity-0 mix-blend-screen blur-[1px] transition-[transform,opacity] duration-900 ease-out group-hover:translate-x-[330%] group-hover:opacity-100`}
+		/>
+	);
+}
+
+function ConnectorDot({
+	className,
+	color,
+	delay = 0,
+	style,
+}: {
+	className: string;
+	color: "violet" | "pink";
+	delay?: number;
+	style?: CSSProperties;
+}) {
+	const base =
+		color === "violet"
+			? {
+					background: "#8b5cf6",
+					boxShadow:
+						"0 0 0 3px rgba(139,92,246,0.16), 0 0 16px rgba(139,92,246,0.68)",
+					pulseShadow:
+						"0 0 0 7px rgba(139,92,246,0), 0 0 22px rgba(139,92,246,0.74)",
+				}
+			: {
+					background: "#ec4899",
+					boxShadow:
+						"0 0 0 3px rgba(236,72,153,0.16), 0 0 16px rgba(236,72,153,0.68)",
+					pulseShadow:
+						"0 0 0 7px rgba(236,72,153,0), 0 0 22px rgba(236,72,153,0.74)",
+				};
+
+	return (
+		<motion.span
+			className={`absolute rounded-full border-2 border-white/90 ${className}`}
+			animate={{
+				scale: [1, 1.16, 1],
+				opacity: [0.84, 1, 0.84],
+				boxShadow: [base.boxShadow, base.pulseShadow, base.boxShadow],
+			}}
+			transition={{
+				delay,
+				duration: 3.8,
+				ease: "easeInOut",
+				repeat: Infinity,
+			}}
+			style={{
+				background: base.background,
+				...style,
+			}}
 		/>
 	);
 }
@@ -245,7 +296,11 @@ function DepartmentCard({ item, index }: { item: FlowItem; index: number }) {
 			<span className="relative z-10 whitespace-pre-line font-bold text-base leading-tight">
 				{item.label}
 			</span>
-			<span className="-right-2 absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-[3px] border-white bg-violet-500 shadow-[0_0_18px_rgba(139,92,246,0.95)]" />
+			<ConnectorDot
+				color="violet"
+				className="-right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+				delay={index * 0.16}
+			/>
 		</motion.div>
 	);
 }
@@ -263,15 +318,22 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 		>
 			<div className="group relative flex h-12 w-[140px] items-center gap-3 overflow-hidden rounded-lg border border-violet-300/35 bg-white px-4 text-[#201043] shadow-[0_14px_28px_rgba(236,72,153,0.12)] transition-[box-shadow,border-color,filter] duration-300 hover:border-violet-300/75 hover:brightness-110 hover:shadow-[0_16px_34px_rgba(124,58,237,0.28),0_0_34px_rgba(236,72,153,0.34)] dark:bg-white/[0.07] dark:text-white/85 dark:border-violet-500/25 dark:hover:border-violet-300/55">
 				<HoverSheen tone="violet" />
-				<span className="-left-2 absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
+				<ConnectorDot
+					color="pink"
+					className="-left-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+					delay={0.18 + index * 0.14}
+				/>
 				<SourceIcon className="relative z-10 h-5 w-5 shrink-0 text-violet-600" />
 				<span className="relative z-10 font-bold text-sm">
 					{pair.source.label}
 				</span>
 			</div>
-			<span className="relative h-[4px] w-7 bg-pink-400 shadow-[0_0_14px_rgba(236,72,153,0.8)]">
-				<span className="-left-1.5 absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
-				<span className="-right-1.5 absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border-[3px] border-white bg-pink-500 shadow-[0_0_18px_rgba(236,72,153,0.95)]" />
+			<span className="relative h-[3px] w-7 rounded-full bg-pink-400/90 shadow-[0_0_12px_rgba(236,72,153,0.58)]">
+				<ConnectorDot
+					color="pink"
+					className="-right-1.5 top-1/2 h-3 w-3 -translate-y-1/2"
+					delay={0.38 + index * 0.14}
+				/>
 			</span>
 			<div className="group relative flex h-[64px] w-[168px] items-center gap-4 overflow-hidden rounded-lg border border-pink-200/20 bg-gradient-to-br from-[#c30062] via-[#9d004e] to-[#62032f] px-5 text-white shadow-[0_18px_38px_rgba(128,0,64,0.24),0_0_24px_rgba(236,72,153,0.22)] transition-[box-shadow,border-color,filter] duration-300 hover:border-pink-100/55 hover:brightness-110 hover:shadow-[0_22px_46px_rgba(128,0,64,0.38),0_0_54px_rgba(236,72,153,0.66)]">
 				<HoverSheen tone="white" />
@@ -428,17 +490,21 @@ function DesktopWorkflow() {
 			>
 				<HoverSheen tone="violet" />
 				{centerNodeYs.map((top) => (
-					<span
+					<ConnectorDot
 						key={`left-${top}`}
-						className="-left-1.5 absolute z-0 h-3.5 w-3.5 rounded-full border-2 border-white/70 bg-violet-400/45 shadow-[0_0_12px_rgba(139,92,246,0.42)]"
-						style={{ top: top - 7 }}
+						color="violet"
+						className="-left-1.5 z-0 h-3 w-3"
+						delay={top / 120}
+						style={{ top: top - 6 }}
 					/>
 				))}
 				{centerNodeYs.map((top) => (
-					<span
+					<ConnectorDot
 						key={`right-${top}`}
-						className="-right-1.5 absolute z-0 h-3.5 w-3.5 rounded-full border-2 border-white/70 bg-pink-400/45 shadow-[0_0_12px_rgba(236,72,153,0.42)]"
-						style={{ top: top - 7 }}
+						color="pink"
+						className="-right-1.5 z-0 h-3 w-3"
+						delay={0.24 + top / 120}
+						style={{ top: top - 6 }}
 					/>
 				))}
 				<div className="relative z-10">
