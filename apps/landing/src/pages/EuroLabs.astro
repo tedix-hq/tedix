@@ -273,6 +273,21 @@ const description =
 ---
 
 <BaseLayout title={title} description={description} locale={locale}>
+	<script is:inline slot="head">
+		(() => {
+			if (window.location.hash) return;
+
+			const scrollToHero = () => window.scrollTo(0, 0);
+
+			if ("scrollRestoration" in window.history) {
+				window.history.scrollRestoration = "manual";
+			}
+
+			window.addEventListener("pageshow", scrollToHero, { once: true });
+			document.addEventListener("astro:after-swap", scrollToHero);
+			document.addEventListener("astro:page-load", scrollToHero);
+		})();
+	</script>
 	<div class="eurolabs-page">
 		<HomePage content={euroLabsHome} locale={locale} />
 	</div>
