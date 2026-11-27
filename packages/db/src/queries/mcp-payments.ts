@@ -85,11 +85,9 @@ export interface McpSettlementBudgetGuard {
 
 /**
  * Insert a settled payment event only while the window's settled spend plus
- * this event's amount stays within the budget ceiling. The window SUM and the
- * insert are one D1 statement, so concurrent settlements serialize on the
- * write and cannot interleave between a separate read and write (the TOCTOU
- * a SUM-then-insert pair allows). Returns false when the guard rejected the
- * insert. Single statement, single RETURNING column: safe in a batch.
+ * this event's amount stays within the budget ceiling. D1 serializes the
+ * conditional insert. Postgres locks the budget scope before the insert in
+ * the same batch. Returns false when the guard rejected the insert.
  */
 export async function insertSettledMcpPaymentEventWithinBudget(
 	db: DbClient,
@@ -127,7 +125,7 @@ export async function insertSettledMcpPaymentEventWithinBudget(
 		)
 		.as("budget_window");
 
-	const rows = await db
+	const insert = db
 		.insert(e)
 		.select(
 			db
@@ -180,6 +178,26 @@ export async function insertSettledMcpPaymentEventWithinBudget(
 		)
 		.returning({ id: e.id });
 
+	let rows: { id: string }[];
+	if (coreStore(db) === "postgres") {
+		// Lock before the INSERT's READ COMMITTED snapshot, even for an empty ledger.
+		// Omit optional filters and since so overlapping budget windows share a lock.
+		const lockKey = JSON.stringify([
+			"mcp-payment-budget",
+			event.organizationId,
+			event.appSlug,
+			event.currency ?? "USDC",
+			event.network,
+		]);
+		const lock = db
+			.select({
+				lock: sql`pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+			})
+			.from(sql`(select 1) as budget_lock`);
+		[, rows] = await db.batch([lock, insert]);
+	} else {
+		rows = await insert;
+	}
 	return rows.length > 0;
 }
 

@@ -1,6 +1,8 @@
 import { fileURLToPath } from "node:url";
+import type { SQLWrapper } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
@@ -99,7 +101,7 @@ for (const store of ["d1", "postgres"] as const) {
 			await close?.();
 		});
 
-		it("enforces the settlement budget inside one statement on both stores", async () => {
+		it("enforces the settlement budget on both stores", async () => {
 			expect(
 				await insertSettledMcpPaymentEventWithinBudget(
 					db,
@@ -150,6 +152,56 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 			expect(events).toHaveLength(2);
 			expect(events[0]).toMatchObject({ status: "settled", settled: true });
+		});
+
+		it("admits only one concurrent settlement at the limit with overlapping guards", async () => {
+			const batch = vi.spyOn(db, "batch");
+			try {
+				const appSlug = "concurrent-budget";
+				const results = await Promise.all([
+					insertSettledMcpPaymentEventWithinBudget(
+						db,
+						settledEvent({ appSlug, amount: "1.00" }),
+						GUARD,
+					),
+					insertSettledMcpPaymentEventWithinBudget(
+						db,
+						settledEvent({ appSlug, amount: "1.00" }),
+						{
+							...GUARD,
+							since: "2026-09-01 00:00:00",
+							toolId: "premium_research_brief",
+							tediId: TEDI,
+						},
+					),
+				]);
+				expect(results.sort()).toEqual([false, true]);
+				// PGlite serializes transactions itself; also verify the lock is first
+				// in each atomic batch so this catches its removal on real Postgres.
+				if (store === "postgres") {
+					expect(batch).toHaveBeenCalledTimes(2);
+					const locks = batch.mock.calls.map(([statements]) => {
+						expect(statements).toHaveLength(2);
+						const lock = statements[0] as unknown as SQLWrapper;
+						return new PgDialect().sqlToQuery(lock.getSQL());
+					});
+					expect(locks[0]!.sql).toBe(
+						"select pg_advisory_xact_lock(hashtextextended($1, 0)) from (select 1) as budget_lock",
+					);
+					expect(locks[1]).toEqual(locks[0]);
+				}
+				expect(
+					await sumSettledMcpPaymentAmount(db, {
+						organizationId: ORG,
+						appSlug,
+						currency: "USDC",
+						network: "solana-devnet",
+						since: SINCE,
+					}),
+				).toBe(1);
+			} finally {
+				batch.mockRestore();
+			}
 		});
 
 		it("upserts policies, accounts and reservations", async () => {
