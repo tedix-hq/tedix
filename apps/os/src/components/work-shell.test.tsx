@@ -163,6 +163,12 @@ it("shows known Deck counts including zero and leaves unknown counts empty", () 
 					?.textContent,
 			).toBe("Decisions");
 		}
+		route.count = { count: 12, pending: false, failed: false };
+		const deckTabText = renderShell("/work", { view: "feed" }).querySelector(
+			'a[href="/work?view=deck"]',
+		)?.textContent;
+		expect(deckTabText).toContain("Decisions");
+		expect(deckTabText).not.toContain("Needs your answer");
 	} finally {
 		route.withCount = false;
 		route.count = { count: 0, pending: false, failed: false };

@@ -465,11 +465,15 @@ export function ConversationListView({
 					(empty ?? <ConversationsEmpty />)
 				)
 			) : (
-				<div className="grid gap-4">
+				<div className="grid min-w-0 grid-cols-1 gap-4">
 					{groups.map((group) => {
 						const headingId = `${headingPrefix}-${group.label}`;
 						return (
-							<section aria-labelledby={headingId} key={group.label}>
+							<section
+								aria-labelledby={headingId}
+								className="min-w-0"
+								key={group.label}
+							>
 								<Text
 									as="h3"
 									className="m-0 mb-1 px-3"
@@ -480,7 +484,7 @@ export function ConversationListView({
 								>
 									{group.label}
 								</Text>
-								<ul className="m-0 grid list-none gap-0.5 p-0">
+								<ul className="m-0 grid min-w-0 grid-cols-1 list-none gap-0.5 p-0">
 									{group.rows.map((row) => (
 										<ConversationRowView
 											active={row.id === activeId}

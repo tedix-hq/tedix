@@ -130,19 +130,7 @@ export function WorkShell() {
 						>
 							<TabBarContent
 								icon={<Stack size={24} weight={deck ? "fill" : "regular"} />}
-								label={
-									feed &&
-									decisions.count > 0 &&
-									!decisions.pending &&
-									!decisions.failed ? (
-										<>
-											<span className="max-sm:hidden">Needs your answer</span>
-											<span className="sm:hidden">{OS_COPY.workHome.deck}</span>
-										</>
-									) : (
-										OS_COPY.workHome.deck
-									)
-								}
+								label={OS_COPY.workHome.deck}
 								count={decisionCount}
 								more={decisions.more}
 								countTitle={WORK_COUNT_DEFINITIONS.decisions}

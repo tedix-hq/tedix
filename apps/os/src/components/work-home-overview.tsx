@@ -109,7 +109,7 @@ function YourDiscussions() {
 	return (
 		<nav
 			aria-label="Your discussions"
-			className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"
+			className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 overflow-hidden"
 		>
 			<Text as="span" tone="secondary">
 				Your discussions
@@ -118,7 +118,8 @@ function YourDiscussions() {
 				<Link
 					key={event.workItemId}
 					href={`/work/items/${event.workItemId}`}
-					className="max-w-full truncate"
+					variant="record"
+					className="block max-w-full min-w-0 truncate text-kumo-default"
 				>
 					{plainFeedText(event.workItemTitle) || event.workItemTitle}
 				</Link>

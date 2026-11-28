@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { osQuery } from "@/lib/os-query-options";
-import { OverviewSections } from "./work-home-overview";
+import { osQuery, userProfileQueryOptions } from "@/lib/os-query-options";
+import { OverviewSections, WorkHomeOverview } from "./work-home-overview";
 import { workHomeMattersThrough } from "@/lib/work-home-overview";
 
 afterEach(() => vi.useRealTimers());
@@ -116,4 +116,44 @@ it("shows stuck reasons and this week's work with record links", () => {
 	expect(
 		page.querySelector('a[href="/work/items/priority-work"]'),
 	).not.toBeNull();
+});
+
+it("renders Your discussions links as truncatable record links instead of raw inline links", () => {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	client.setQueryData<unknown>(userProfileQueryOptions().queryKey, {
+		id: "user-1",
+		name: "Aaron",
+	});
+	client.setQueryData<unknown>(
+		osQuery.workItems.listActivity.queryOptions({
+			input: { eventTypes: ["comment"], limit: 150 },
+		}).queryKey,
+		{
+			events: [
+				{
+					id: "ev-1",
+					workItemId: "item-1",
+					workItemTitle:
+						"Roadmap wave 1A: move old log rows from Postgres to archive storage",
+					authorType: "user",
+					authorId: "user-1",
+				},
+			],
+		},
+	);
+	const html = renderToStaticMarkup(
+		<QueryClientProvider client={client}>
+			<WorkHomeOverview />
+		</QueryClientProvider>,
+	);
+	const page = new DOMParser().parseFromString(html, "text/html");
+	const link = page.querySelector(
+		'nav[aria-label="Your discussions"] a[href="/work/items/item-1"]',
+	);
+	expect(link).not.toBeNull();
+	expect(link?.getAttribute("data-link-role")).toBe("record");
+	expect(link?.className).toContain("block");
+	expect(link?.className).toContain("truncate");
 });
