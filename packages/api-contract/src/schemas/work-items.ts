@@ -1038,7 +1038,7 @@ export const WorkEvidencePreviewSchema = z.discriminatedUnion("status", [
 
 export const WorkEventSchema = z.object({
 	sequence: z.number().int().positive(),
-	id: z.uuid(),
+	id: z.string().min(1).max(300),
 	orgId: z.uuid(),
 	workItemId: z.uuid(),
 	attemptId: z.uuid().nullable(),
@@ -1049,6 +1049,13 @@ export const WorkEventSchema = z.object({
 	payload: JsonRecordSchema,
 	occurredAt: z.iso.datetime(),
 });
+
+export const WorkActivityCursorSchema = z
+	.object({
+		at: z.iso.datetime(),
+		id: z.string().min(1).max(300),
+	})
+	.strict();
 
 export const WorkFactoryProjectionCursorSchema = z
 	.object({
@@ -2561,7 +2568,7 @@ export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>;
 
 export const ListWorkActivityInputSchema = z
 	.object({
-		cursor: WorkFactoryProjectionCursorSchema.optional(),
+		cursor: WorkActivityCursorSchema.optional(),
 		afterSequence: z
 			.number()
 			.int()
@@ -2605,7 +2612,7 @@ export type ListWorkActivityInput = z.infer<typeof ListWorkActivityInputSchema>;
 export const ListWorkActivityResultSchema = z.object({
 	events: z.array(WorkActivityEventSchema),
 	truncated: z.boolean(),
-	nextCursor: WorkFactoryProjectionCursorSchema.nullable().optional(),
+	nextCursor: WorkActivityCursorSchema.nullable().optional(),
 	nextSequence: z
 		.number()
 		.int()
