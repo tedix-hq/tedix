@@ -476,6 +476,38 @@ for (const store of ["d1", "postgres"] as const)
 			).toBe(0);
 			expect(await backfillFactSearch(db, scope)).toBeGreaterThanOrEqual(0);
 		});
+		it("bounds live lexical recall to the best candidates for a common term", async () => {
+			const scope = { organizationId: "org" };
+			const noise = Array.from({ length: 450 }, (_, i) => ({
+				id: `meridian-noise-${i}`,
+				organizationId: "org",
+				content: `meridian routine filler ${i}`,
+				factType: "technical" as const,
+				confidence: 0.9,
+				visibility: "org" as const,
+				validFrom: null,
+			}));
+			for (let i = 0; i < noise.length; i += 20)
+				await createFacts(db, scope, noise.slice(i, i + 20));
+			await createFact(db, {
+				id: "meridian-target",
+				organizationId: "org",
+				content: "meridian routine cobaltlaunch checklist",
+				factType: "technical",
+				confidence: 0.9,
+				visibility: "org",
+				validFrom: null,
+			});
+			const rows = await lexicalRecall(db, scope, "meridian cobaltlaunch");
+			expect(rows[0]?.factId).toBe("meridian-target");
+			expect(rows.length).toBeLessThanOrEqual(40);
+			// D1 drops the corpus-wide "meridian" term entirely; Postgres keeps
+			// it in the tsquery and relies on the capped candidate arms instead.
+			if (store === "postgres")
+				expect(
+					rows.some((row) => row.factId.startsWith("meridian-noise-")),
+				).toBe(true);
+		});
 		it("preserves tenant isolation, JSON rows and bounded confidence updates for large ID sets", async () => {
 			const scope = { organizationId: "org" };
 			await createFact(db, {

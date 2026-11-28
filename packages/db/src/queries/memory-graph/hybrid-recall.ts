@@ -123,6 +123,15 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 export const LEXICAL_RECALL_MAX_TERMS = 8;
 
 /**
+ * Postgres recall bounds each candidate arm before the full-vector ranking.
+ * A broad term can match tens of thousands of facts; ranking every one with
+ * the entity-name subquery took seconds on PlanetScale (28 Nov 2026). Each
+ * arm keeps only its best few hundred by a cheap single-vector score; the
+ * combined ts_rank and the final limit below are unchanged.
+ */
+const LEXICAL_RECALL_ARM_CANDIDATES = 400;
+
+/**
  * A search is an OR of its words, and one common word ("the", "check") makes
  * FTS5 score most of the shared index before the tenant filter applies:
  * about 20,000 rows per call on 21 Nov 2026, for long and short queries
@@ -234,6 +243,23 @@ export async function lexicalRecall(
 					sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
 				),
 			);
+		// Graph-anchor and explicit-clock searches keep the complete corpus;
+		// live recall caps each arm so one common term cannot feed the full
+		// ranking tens of thousands of rows. ORDER BY/LIMIT stay inside each
+		// parenthesized union arm.
+		if (!fullIndex) {
+			contentArm
+				.orderBy(desc(sql`ts_rank(${contentVector}, ${match})`), memoryFacts.id)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+			entityArm
+				.orderBy(
+					desc(
+						sql`ts_rank(to_tsvector('simple', ${entity.displayName}), ${match})`,
+					),
+					mention.id,
+				)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+		}
 		return db
 			.select({ factId: memoryFacts.id, score: score.as("lexical_score") })
 			.from(memoryFacts)
