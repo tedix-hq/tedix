@@ -47,6 +47,7 @@ import { workItems as d1WorkItems } from "../schema/work-items";
 import { appTools as d1AppTools } from "../schema/tools";
 import type { KernelRuntimeRunUpdate } from "./kernel-runtime-runs";
 import { osWorkspaceChildVisibleToPredicate } from "./os-workspaces/workspaces";
+import { selectedStoredColumns } from "./work-items/factory-state";
 import {
 	type ApprovalStatus,
 	type TediApprovalRequest,
@@ -67,14 +68,6 @@ import {
 	type InsertAuditEventParams,
 } from "./audit";
 
-function storedApprovalColumns(table: typeof d1TediApprovalRequests) {
-	return Object.fromEntries(
-		Object.keys(approvalRequestStoredColumns).map((key) => [
-			key,
-			table[key as keyof typeof approvalRequestStoredColumns],
-		]),
-	) as typeof approvalRequestStoredColumns;
-}
 function ownerRunStatus(db: object, table: typeof d1TediApprovalRequests) {
 	return coreStore(db) === "postgres"
 		? jsonRead(db, table.payload, ["execution", "status"])
@@ -235,7 +228,13 @@ export async function listApprovalRequests(
 	const whereClause = and(...conditions);
 
 	const data = await db
-		.select(storedApprovalColumns(tediApprovalRequests))
+		.select(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		)
 		.from(tediApprovalRequests)
 		.where(whereClause)
 		.orderBy(desc(tediApprovalRequests.createdAt))
@@ -257,7 +256,13 @@ export async function getApprovalRequestById(
 ): Promise<TediApprovalRequest | undefined> {
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const results = await db
-		.select(storedApprovalColumns(tediApprovalRequests))
+		.select(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		)
 		.from(tediApprovalRequests)
 		.where(
 			and(
@@ -275,7 +280,13 @@ export async function getApprovalRequestsByIds(
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	if (coreStore(db) === "postgres") {
 		return db
-			.select(storedApprovalColumns(tediApprovalRequests))
+			.select(
+				selectedStoredColumns(
+					db,
+					d1TediApprovalRequests,
+					approvalRequestStoredColumns,
+				),
+			)
 			.from(tediApprovalRequests)
 			.where(
 				and(
@@ -416,7 +427,13 @@ export function buildCreateApprovalRequestStatement(
 			expiresAt: data.expiresAt,
 			workflowId: data.workflowId ?? null,
 		})
-		.returning(storedApprovalColumns(tediApprovalRequests));
+		.returning(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		);
 }
 
 /** One immutable payment rejection may create only one human review request. */
@@ -440,7 +457,13 @@ export async function ensurePaymentBudgetOverrideRequest(
 			workflowId: data.workflowId ?? null,
 		})
 		.onConflictDoNothing({ target: tediApprovalRequests.id })
-		.returning(storedApprovalColumns(tediApprovalRequests));
+		.returning(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		);
 	if (created) {
 		await recordApprovalCardCreation(db, created);
 		return { request: created, created: true };
@@ -489,7 +512,13 @@ export async function ensureProvisionalPromotionApprovalRequest(
 			workflowId: data.workflowId,
 		})
 		.onConflictDoNothing({ target: tediApprovalRequests.id })
-		.returning(storedApprovalColumns(tediApprovalRequests));
+		.returning(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		);
 	if (rows[0]) {
 		await recordApprovalCardCreation(db, rows[0]);
 		return { request: rows[0], created: true };
@@ -651,7 +680,13 @@ export async function resolveApprovalRequest(
 				: {}),
 		})
 		.where(and(...conditions))
-		.returning(storedApprovalColumns(tediApprovalRequests));
+		.returning(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		);
 	if (coreStore(db) === "postgres") {
 		return resolvePostgresApproval(db, update, params, {
 			id,
@@ -731,7 +766,14 @@ async function resolvePostgresApproval(
 	const table = coreTable(db, d1TediApprovalRequests);
 	const edges = coreTable(db, d1DecisionEdges);
 	const resolved = db
-		.$with("resolved", storedApprovalColumns(table))
+		.$with(
+			"resolved",
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		)
 		.as(update.getSQL());
 	const recordedEdges = db.$with("recorded_edges", { id: edges.id }).as(
 		buildApprovalResolutionEdgesStatement(
@@ -903,7 +945,13 @@ export async function supersedeToolReviewApprovals(
 				sql`not exists (select 1 from ${appTools} where ${appTools.appId} = ${input.appId} and ${appTools.reviewState} = 'pending')`,
 			),
 		)
-		.returning(storedApprovalColumns(tediApprovalRequests));
+		.returning(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		);
 }
 
 /** Snapshot, re-batch and replace the app's queue in one D1 transaction. */
@@ -994,7 +1042,13 @@ export async function reconcileToolReviewApproval(
 						),
 					),
 			)
-			.returning(storedApprovalColumns(tediApprovalRequests)),
+			.returning(
+				selectedStoredColumns(
+					db,
+					d1TediApprovalRequests,
+					approvalRequestStoredColumns,
+				),
+			),
 	]);
 	if (created[0]) await recordApprovalCardCreation(db, created[0]);
 	return created;
@@ -1099,7 +1153,13 @@ export async function resolveToolCatalogApprovalRequest(
 				)`,
 			),
 		)
-		.returning(storedApprovalColumns(tediApprovalRequests));
+		.returning(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		);
 	const [resolvedRows] = await db.batch([
 		resolutionStatement,
 		db
@@ -1214,7 +1274,13 @@ export async function admitKernelAutoWrite(
 				resolution: input.resolution,
 				workflowId: input.approval.workflowId ?? null,
 			})
-			.returning(storedApprovalColumns(tediApprovalRequests)),
+			.returning(
+				selectedStoredColumns(
+					db,
+					d1TediApprovalRequests,
+					approvalRequestStoredColumns,
+				),
+			),
 		db
 			.update(kernelRuntimeRuns)
 			.set({ metadata: input.metadata, updatedAt: input.resolvedAt })
@@ -1858,7 +1924,13 @@ export async function listDueOwnerToolApprovals(
 		"nextAttemptAt",
 	]);
 	return db
-		.select(storedApprovalColumns(table))
+		.select(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		)
 		.from(table)
 		.where(
 			and(
