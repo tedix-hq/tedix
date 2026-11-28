@@ -9500,6 +9500,468 @@ it("proves ops deployment with Ship only when no product target is selected", as
 	]);
 });
 
+const zipSingleEntry = (name: string, content: string): Uint8Array => {
+	const nameBytes = Buffer.from(name, "utf8");
+	const data = Buffer.from(content, "utf8");
+	let crc = 0xffffffff;
+	for (const byte of data) {
+		crc ^= byte;
+		for (let bit = 0; bit < 8; bit++)
+			crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+	}
+	crc = (crc ^ 0xffffffff) >>> 0;
+	const local = Buffer.alloc(30 + nameBytes.length);
+	local.writeUInt32LE(0x04034b50, 0);
+	local.writeUInt16LE(20, 4);
+	local.writeUInt32LE(crc, 14);
+	local.writeUInt32LE(data.length, 18);
+	local.writeUInt32LE(data.length, 22);
+	local.writeUInt16LE(nameBytes.length, 26);
+	nameBytes.copy(local, 30);
+	const central = Buffer.alloc(46 + nameBytes.length);
+	central.writeUInt32LE(0x02014b50, 0);
+	central.writeUInt16LE(20, 4);
+	central.writeUInt16LE(20, 6);
+	central.writeUInt32LE(crc, 16);
+	central.writeUInt32LE(data.length, 20);
+	central.writeUInt32LE(data.length, 24);
+	central.writeUInt16LE(nameBytes.length, 28);
+	nameBytes.copy(central, 46);
+	const eocd = Buffer.alloc(22);
+	eocd.writeUInt32LE(0x06054b50, 0);
+	eocd.writeUInt16LE(1, 8);
+	eocd.writeUInt16LE(1, 10);
+	eocd.writeUInt32LE(central.length, 12);
+	eocd.writeUInt32LE(local.length + data.length, 16);
+	return Buffer.concat([local, data, central, eocd]);
+};
+
+it("reconciles shared-package surfaces with certified Ship receipts and fails closed without one", async () => {
+	const { root, repo, git } = gitFixture(true);
+	const env = {
+		TEDIX_LANE_VERIFY_HEALTH_URLS: undefined,
+		TEDIX_API_URL: "https://api.example.test",
+		TEDIX_OS_URL: "https://os.example.test",
+		TEDIX_BUILDER_URL: "https://builder.example.test",
+		TEDIX_LANE_SHIP_REPOSITORY: undefined,
+	};
+	const previousEnv = Object.keys(env).map(
+		(key) => [key, process.env[key]] as const,
+	);
+	fixtureCleanup.push(async () => {
+		for (const [key, value] of previousEnv) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+	for (const [key, value] of Object.entries(env)) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	const write = (path: string, content: string) => {
+		mkdirSync(dirname(join(repo, path)), { recursive: true });
+		writeFileSync(join(repo, path), content);
+	};
+	for (const [path, name, dependencies] of [
+		["apps/api", "@fixture/api", { "@fixture/db": "workspace:*" }],
+		["apps/os", "@fixture/os", {}],
+		["apps/cms", "@fixture/cms", { "@fixture/db": "workspace:*" }],
+		["apps/mcp", "@fixture/mcp", {}],
+		["packages/db", "@fixture/db", {}],
+	] as const)
+		write(`${path}/package.json`, JSON.stringify({ name, dependencies }));
+	git(["add", "."]);
+	git(["-c", "commit.gpgsign=false", "commit", "-m", "workspace manifests"]);
+	const older = git(["rev-parse", "HEAD"]);
+	write("packages/db/src/base.ts", "base");
+	git(["add", "."]);
+	git(["-c", "commit.gpgsign=false", "commit", "-m", "baseline"]);
+	const base = git(["rev-parse", "HEAD"]);
+	write("apps/api/src/retention.ts", "api-retention");
+	write("packages/db/src/queries/retention.ts", "db-retention");
+	git(["add", "."]);
+	git(["-c", "commit.gpgsign=false", "commit", "-m", "api-only db query"]);
+	const apiCommit = git(["rev-parse", "HEAD"]);
+	write("apps/api/src/multi.ts", "api-multi");
+	write("apps/os/src/multi.ts", "os-multi");
+	write("packages/db/src/queries/shared.ts", "db-shared");
+	git(["add", "."]);
+	git(["-c", "commit.gpgsign=false", "commit", "-m", "multi-surface change"]);
+	const multiCommit = git(["rev-parse", "HEAD"]);
+	git(["push", "origin", "main"]);
+	git(["remote", "set-url", "origin", "https://github.com/tedix-hq/tedix.git"]);
+	git([
+		"config",
+		`url.${join(root, "origin.git")}.insteadOf`,
+		"https://github.com/tedix-hq/tedix.git",
+	]);
+
+	const shipApi = (
+		plan: unknown,
+		opts: {
+			expired?: boolean;
+			missingArtifact?: boolean;
+			throwOnRuns?: boolean;
+		} = {},
+	) => {
+		const zip = plan
+			? zipSingleEntry("lag.json", JSON.stringify(plan))
+			: new Uint8Array();
+		const api = async (path: string): Promise<unknown> => {
+			if (path === "repos/tedix-hq/tedix/actions/workflows?per_page=100")
+				return { workflows: [{ id: 1, name: "CI" }] };
+			if (
+				path === "repos/tedix-hq/tedix-cloud-ops/actions/workflows?per_page=100"
+			)
+				return { workflows: [{ id: 7, name: "Ship" }] };
+			if (
+				path ===
+				"repos/tedix-hq/tedix-cloud-ops/actions/workflows/7/runs?branch=main&status=success&per_page=10"
+			) {
+				if (opts.throwOnRuns) throw new Error("gh api unavailable");
+				return {
+					workflow_runs: [
+						{
+							id: 501,
+							name: "Ship",
+							status: "completed",
+							conclusion: "success",
+							head_branch: "main",
+							head_sha: "e".repeat(40),
+						},
+					],
+				};
+			}
+			if (
+				path ===
+				"repos/tedix-hq/tedix-cloud-ops/actions/runs/501/artifacts?name=ship-plan&per_page=10"
+			) {
+				if (opts.missingArtifact) return { artifacts: [] };
+				return {
+					artifacts: [
+						{
+							id: 901,
+							name: "ship-plan",
+							expired: opts.expired ?? false,
+							size_in_bytes: zip.length,
+						},
+					],
+				};
+			}
+			throw new Error(`unexpected api path ${path}`);
+		};
+		const readBytes = async (path: string): Promise<Uint8Array> => {
+			if (path === "repos/tedix-hq/tedix-cloud-ops/actions/artifacts/901/zip")
+				return zip;
+			throw new Error(`unexpected bytes path ${path}`);
+		};
+		return { api, readBytes };
+	};
+
+	const healthMap = (shas: Record<string, string>) => async (url: string) => {
+		const host = new URL(url).host;
+		return Response.json({ deployedSha: shas[host] });
+	};
+
+	// 1. API-only shared-package change proceeds when certified Ship receipt skips cms/cms-runtime.
+	{
+		const { api, readBytes } = shipApi({
+			head: multiCommit,
+			lags: [
+				{
+					surface: "api",
+					deployedSha: base,
+					commitsBehind: 1,
+					unreadable: null,
+					owed: [{ sha: apiCommit }],
+				},
+				{
+					surface: "cms",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+				{
+					surface: "cms-runtime",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+				{
+					surface: "os",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+				{
+					surface: "mcp",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+			],
+		});
+		await expect(
+			landedDeployments(
+				repo,
+				[apiCommit],
+				undefined,
+				options.scope,
+				healthMap({
+					"api.example.test": multiCommit,
+					"builder.example.test": base,
+					"tedix.dev": base,
+				}),
+				api,
+				readBytes,
+			),
+		).resolves.toEqual([
+			{ url: "https://api.example.test/health", sha: multiCommit },
+		]);
+	}
+
+	// 2. Actual multi-surface change still waits for every owed deployment (os),
+	//    and proceeds once every owed surface is live (while still skipping cms).
+	{
+		const { api, readBytes } = shipApi({
+			head: multiCommit,
+			lags: [
+				{
+					surface: "api",
+					deployedSha: base,
+					commitsBehind: 1,
+					unreadable: null,
+					owed: [{ sha: multiCommit }],
+				},
+				{
+					surface: "os",
+					deployedSha: base,
+					commitsBehind: 1,
+					unreadable: null,
+					owed: [{ sha: multiCommit }],
+				},
+				{
+					surface: "cms",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+				{
+					surface: "cms-runtime",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+				{
+					surface: "mcp",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+			],
+		});
+		await expect(
+			landedDeployments(
+				repo,
+				[multiCommit],
+				undefined,
+				options.scope,
+				healthMap({
+					"api.example.test": multiCommit,
+					"os.example.test": base,
+					"builder.example.test": base,
+					"tedix.dev": base,
+				}),
+				api,
+				readBytes,
+			),
+		).rejects.toThrow("https://os.example.test/health reports");
+
+		await expect(
+			landedDeployments(
+				repo,
+				[multiCommit],
+				undefined,
+				options.scope,
+				healthMap({
+					"api.example.test": multiCommit,
+					"os.example.test": multiCommit,
+					"builder.example.test": base,
+					"tedix.dev": base,
+				}),
+				api,
+				readBytes,
+			),
+		).resolves.toEqual([
+			{ url: "https://api.example.test/health", sha: multiCommit },
+			{ url: "https://os.example.test/health", sha: multiCommit },
+		]);
+	}
+
+	// 3. Contract-forced surface or rolled-back live baseline is never exempted.
+	{
+		const { api, readBytes } = shipApi({
+			head: multiCommit,
+			lags: [
+				{
+					surface: "api",
+					deployedSha: base,
+					commitsBehind: 1,
+					unreadable: null,
+				},
+				{
+					surface: "cms",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					contractsBehind: ["d1-schema"],
+				},
+				{
+					surface: "cms-runtime",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+			],
+		});
+		await expect(
+			landedDeployments(
+				repo,
+				[apiCommit],
+				undefined,
+				options.scope,
+				healthMap({
+					"api.example.test": multiCommit,
+					"builder.example.test": base,
+					"tedix.dev": base,
+				}),
+				api,
+				readBytes,
+			),
+		).rejects.toThrow("https://builder.example.test/health reports");
+
+		const rollback = shipApi({
+			head: multiCommit,
+			lags: [
+				{
+					surface: "api",
+					deployedSha: base,
+					commitsBehind: 1,
+					unreadable: null,
+				},
+				{
+					surface: "cms",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+				{
+					surface: "cms-runtime",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+			],
+		});
+		await expect(
+			landedDeployments(
+				repo,
+				[apiCommit],
+				undefined,
+				options.scope,
+				healthMap({
+					"api.example.test": multiCommit,
+					"builder.example.test": older,
+					"tedix.dev": base,
+				}),
+				rollback.api,
+				rollback.readBytes,
+			),
+		).rejects.toThrow("https://builder.example.test/health reports");
+	}
+
+	// 4. Missing, expired, stale, incomplete or unreadable Ship receipts stay inconclusive.
+	for (const scenario of [
+		shipApi(null, { missingArtifact: true }),
+		shipApi({ head: multiCommit, lags: [] }, { expired: true }),
+		shipApi(null, { throwOnRuns: true }),
+		shipApi({
+			head: base,
+			lags: [
+				{
+					surface: "cms",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+				{
+					surface: "cms-runtime",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+			],
+		}),
+		shipApi({
+			head: multiCommit,
+			lags: [
+				{
+					surface: "api",
+					deployedSha: base,
+					commitsBehind: 1,
+					unreadable: null,
+				},
+			],
+		}),
+		shipApi({
+			head: multiCommit,
+			lags: [
+				{
+					surface: "cms",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: "surface did not report a deployed sha",
+				},
+				{
+					surface: "cms-runtime",
+					deployedSha: base,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+			],
+		}),
+	]) {
+		await expect(
+			landedDeployments(
+				repo,
+				[apiCommit],
+				undefined,
+				options.scope,
+				healthMap({
+					"api.example.test": multiCommit,
+					"builder.example.test": base,
+					"tedix.dev": base,
+				}),
+				scenario.api,
+				scenario.readBytes,
+			),
+		).rejects.toThrow("https://builder.example.test/health reports");
+	}
+}, 20_000);
+
 it.each([
 	["apps/api", "/health", "deployedSha"],
 	["apps/tedi-runtime", "https://tedi.tedix.dev/health", "deployedSha"],
