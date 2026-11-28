@@ -226,4 +226,46 @@ describe("mobile Decision Deck filters", () => {
 			window.matchMedia = original;
 		}
 	});
+
+	it("shows the active filter count badge on the mobile Filters trigger", async () => {
+		const original = window.matchMedia;
+		window.matchMedia = ((query: string) => ({
+			matches: query.includes("max-width: 639px"),
+			media: query,
+			onchange: null,
+			addListener() {},
+			removeListener() {},
+			dispatchEvent: () => true,
+			addEventListener() {},
+			removeEventListener() {},
+		})) as typeof window.matchMedia;
+		try {
+			host = document.createElement("div");
+			document.body.append(host);
+			root = createRoot(host);
+			const client = new QueryClient({
+				defaultOptions: { queries: { enabled: false } },
+			});
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<DecisionContextRail>
+							<DecisionContextToolbar
+								activeFilterCount={2}
+								filters={<button type="button">Only urgent</button>}
+							/>
+						</DecisionContextRail>
+					</QueryClientProvider>,
+				),
+			);
+			const filters = host.querySelector<HTMLButtonElement>(
+				'button[aria-label="Filters (2 active)"]',
+			)!;
+			expect(filters).not.toBeNull();
+			const badge = filters.querySelector('[data-active-filter-count="2"]');
+			expect(badge?.textContent).toBe("2");
+		} finally {
+			window.matchMedia = original;
+		}
+	});
 });

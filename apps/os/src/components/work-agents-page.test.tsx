@@ -265,15 +265,16 @@ describe("Agents board", () => {
 		expect(doc.body.textContent).not.toContain("Model unknown");
 		expect(doc.body.textContent).not.toContain("Success rate unknown");
 		expect(doc.body.textContent).not.toContain("0 runners");
-		const stateFilter = doc.querySelector(
-			'[role="group"][aria-label="Session state"]',
+		const toolbar = doc.querySelector(
+			'[role="toolbar"][aria-label="Filter sessions"]',
+		);
+		expect(toolbar).not.toBeNull();
+		expect(doc.querySelector('[role="tablist"]')).toBeNull();
+		const stateFilter = toolbar?.querySelector(
+			'[role="combobox"][aria-label="Session state"]',
 		);
 		expect(stateFilter).not.toBeNull();
-		const stateTabLabels = [
-			...(stateFilter?.querySelectorAll('[role="tab"]') ?? []),
-		].map((tab) => tab.textContent?.trim());
-		expect(stateTabLabels).toContain("Needs you (2)");
-		expect(stateTabLabels).toContain("Blocked (1)");
+		expect(stateFilter?.textContent?.trim()).toBe("All (6)");
 	});
 
 	it("keeps urgency order and a state badge inside a project group", async () => {
@@ -320,7 +321,7 @@ describe("Agents board", () => {
 		expect(group?.querySelector("tr[data-agent-state]")).toBeNull();
 	});
 
-	it("filters sessions through the segmented state control and expands inactive rows when selected", async () => {
+	it("filters sessions through the toolbar state select and expands inactive rows when selected", async () => {
 		const { AgentsApp } = await import("./work-agents-page");
 		const client = new QueryClient({
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -356,30 +357,32 @@ describe("Agents board", () => {
 					</QueryClientProvider>,
 				),
 			);
-			const group = host.querySelector(
-				'[role="group"][aria-label="Session state"]',
+			const stateTrigger = host.querySelector<HTMLElement>(
+				'[role="toolbar"][aria-label="Filter sessions"] [role="combobox"][aria-label="Session state"]',
 			)!;
-			const clickTab = async (prefix: string) => {
-				const tab = [...group.querySelectorAll('[role="tab"]')].find((node) =>
-					node.textContent?.startsWith(prefix),
-				) as HTMLElement | undefined;
-				expect(tab).toBeDefined();
-				await act(async () => tab?.click());
+			expect(stateTrigger).not.toBeNull();
+			const selectState = async (prefix: string) => {
+				await act(async () => stateTrigger.click());
+				const option = [
+					...document.querySelectorAll<HTMLElement>('[role="option"]'),
+				].find((node) => node.textContent?.trim().startsWith(prefix));
+				expect(option).toBeDefined();
+				await act(async () => option?.click());
 			};
 			expect(host.querySelectorAll("tr[data-agent-state]")).toHaveLength(2);
-			await clickTab("Running");
+			await selectState("Running");
 			expect(
 				[...host.querySelectorAll("tr[data-agent-state]")].map((row) =>
 					row.getAttribute("data-agent-state"),
 				),
 			).toEqual(["working"]);
-			await clickTab("Inactive");
+			await selectState("Inactive");
 			expect(
 				[...host.querySelectorAll("tr[data-agent-state]")].map((row) =>
 					row.getAttribute("data-agent-state"),
 				),
 			).toEqual(["idle"]);
-			await clickTab("All");
+			await selectState("All");
 			expect(host.querySelectorAll("tr[data-agent-state]")).toHaveLength(2);
 		} finally {
 			await act(async () => root.unmount());

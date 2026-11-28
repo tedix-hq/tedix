@@ -56,7 +56,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
-import { KumoTabs } from "@/components/kumo/tabs";
+import { Toolbar } from "@/components/kumo/toolbar";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import {
@@ -743,21 +743,44 @@ export function AgentsApp({ config }: { config: AgentsConfig }) {
 				</PageHeading>
 			</PageHeader>
 			<PageToolbar appearance="inline">
-				{availableStates.length > 1 ? (
-					<KumoTabs
-						aria-label="Session state"
-						variant="segmented"
-						value={state}
-						onValueChange={(value) => setState(value)}
-						tabs={stateTabs}
-					/>
-				) : null}
-				<div className="flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0">
+				<Toolbar
+					aria-label="Filter sessions"
+					className="flex w-full max-w-full sm:w-fit"
+				>
+					{availableStates.length > 1 ? (
+						<Select
+							value={state}
+							onValueChange={(value) => setState(value ?? "all")}
+						>
+							<SelectTrigger
+								variant="toolbar"
+								aria-label="Session state"
+								className="min-w-0 flex-1 sm:flex-initial"
+							>
+								<SelectValue>
+									{stateTabs.find((tab) => tab.value === state)?.label ??
+										stateTabs[0]?.label ??
+										"All"}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{stateTabs.map((tab) => (
+									<SelectItem key={tab.value} value={tab.value}>
+										{tab.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					) : null}
 					<Select
 						value={project}
 						onValueChange={(value) => setProject(value ?? "all")}
 					>
-						<SelectTrigger aria-label="Agent project">
+						<SelectTrigger
+							variant="toolbar"
+							aria-label="Agent project"
+							className="min-w-0 flex-1 sm:flex-initial"
+						>
 							<SelectValue>
 								{project === "all"
 									? config.projectId
@@ -785,7 +808,11 @@ export function AgentsApp({ config }: { config: AgentsConfig }) {
 						value={harness}
 						onValueChange={(value) => setHarness(value ?? "all")}
 					>
-						<SelectTrigger aria-label="Agent harness">
+						<SelectTrigger
+							variant="toolbar"
+							aria-label="Agent harness"
+							className="min-w-0 flex-1 sm:flex-initial"
+						>
 							<SelectValue>
 								{harness === "all"
 									? "All harnesses"
@@ -801,7 +828,7 @@ export function AgentsApp({ config }: { config: AgentsConfig }) {
 							))}
 						</SelectContent>
 					</Select>
-				</div>
+				</Toolbar>
 			</PageToolbar>
 			{data ? (
 				<WorkAgentsBoard

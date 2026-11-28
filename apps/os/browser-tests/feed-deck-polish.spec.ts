@@ -787,9 +787,10 @@ try {
 		const fill = (selector: string) =>
 			preferred
 				.locator(selector)
+				.first()
 				.evaluate((el) => getComputedStyle(el).backgroundColor);
 		const [active, delegate, approve] = await Promise.all([
-			fill(".fd-filter-chip:first-child"),
+			fill(".fd-filter-chip"),
 			fill('[data-decision-intent="delegate"]'),
 			fill('[data-decision-intent="approve"]'),
 		]);

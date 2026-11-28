@@ -1,12 +1,14 @@
+import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import {
 	DecisionContextToolbar,
 	DecisionFilterChip,
+	useDecisionRailPhone,
 } from "./decision-context-rail";
 import { CardSourceFilter } from "./card-source-filter";
-import { Input } from "./kumo/input";
 import { SegmentedControl } from "./kumo/segmented-control";
+import { Toolbar } from "./kumo/toolbar";
 import { DECK_ASK_KINDS } from "@tedix/api-contract/utils/deck-ask";
-import { cardSourceOptions } from "@/lib/card-source-filter";
+import { ALL_CARD_SOURCES, cardSourceOptions } from "@/lib/card-source-filter";
 import { OS_COPY, decisionText } from "@/shared/os-copy";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
 import type { useVisibleCardSources } from "@/lib/use-visible-card-sources";
@@ -56,8 +58,16 @@ export function DecisionDeckToolbar({
 	factories,
 }: Props) {
 	const KIND_LABELS = OS_COPY.decisionDeck.kinds;
+	const phone = useDecisionRailPhone();
+	const activeFilterCount =
+		Number(kind !== "all") +
+		Number(mode === "decide" && source !== ALL_CARD_SOURCES) +
+		Number(project !== "all") +
+		Number(urgency !== "all") +
+		Number(search.trim().length > 0);
 	return (
 		<DecisionContextToolbar
+			activeFilterCount={activeFilterCount}
 			children={
 				<>
 					<SegmentedControl
@@ -108,8 +118,36 @@ export function DecisionDeckToolbar({
 			}
 			filters={
 				<div className="fd-deck-filters">
-					<div className="flex flex-wrap gap-2">
+					<Toolbar
+						aria-label={decisionText("Filter decisions")}
+						size="sm"
+						orientation={phone ? "vertical" : "horizontal"}
+						className={
+							phone
+								? "flex w-full flex-col [&>*:first-child]:rounded-l-none [&>*:first-child]:rounded-t-lg [&>*:not([aria-hidden='true']):not(:first-child)]:border-l-0 [&>*:not([aria-hidden='true']):not(:first-child)]:border-t [&>*:not([aria-hidden='true']):not([type='hidden']):not(:has(~_:not([aria-hidden='true']):not([type='hidden'])))]:rounded-r-none [&>*:not([aria-hidden='true']):not([type='hidden']):not(:has(~_:not([aria-hidden='true']):not([type='hidden'])))]:rounded-b-lg"
+								: "flex w-full max-w-full"
+						}
+					>
+						<Toolbar.InputGroup
+							aria-label={decisionText("Find decisions")}
+							className={phone ? "w-full" : "min-w-28 flex-1"}
+						>
+							<Toolbar.InputGroup.Addon>
+								<MagnifyingGlassIcon size={14} aria-hidden="true" />
+							</Toolbar.InputGroup.Addon>
+							<Toolbar.InputGroup.Input
+								aria-label={decisionText("Find decisions")}
+								placeholder={decisionText("Find a decision")}
+								maxLength={200}
+								value={search}
+								onChange={(event) => {
+									setSearch(event.target.value);
+									setIndex(0);
+								}}
+							/>
+						</Toolbar.InputGroup>
 						<DecisionFilterChip
+							inToolbar
 							label={kind === "all" ? "Kind" : KIND_LABELS[kind]}
 							ariaLabel={decisionText("Decision kind")}
 							value={kind}
@@ -125,6 +163,7 @@ export function DecisionDeckToolbar({
 							)}
 						/>
 						<CardSourceFilter
+							inToolbar
 							value={source}
 							onValueChange={(value) => {
 								setSource(value);
@@ -140,6 +179,7 @@ export function DecisionDeckToolbar({
 							}
 						/>
 						<DecisionFilterChip
+							inToolbar
 							label={
 								project === "all"
 									? "Project"
@@ -165,6 +205,7 @@ export function DecisionDeckToolbar({
 							)}
 						/>
 						<DecisionFilterChip
+							inToolbar
 							label={
 								urgency === "all"
 									? "Urgency"
@@ -184,18 +225,7 @@ export function DecisionDeckToolbar({
 								{ value: "later", label: decisionText("Can wait") },
 							]}
 						/>
-
-						<Input
-							aria-label={decisionText("Find decisions")}
-							placeholder={decisionText("Find a decision")}
-							maxLength={200}
-							value={search}
-							onChange={(event) => {
-								setSearch(event.target.value);
-								setIndex(0);
-							}}
-						/>
-					</div>
+					</Toolbar>
 				</div>
 			}
 		/>

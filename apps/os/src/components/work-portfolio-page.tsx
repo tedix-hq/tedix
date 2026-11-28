@@ -34,9 +34,10 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { Meter } from "@/components/kumo/meter";
-import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Toolbar } from "@/components/kumo/toolbar";
 import {
 	Select,
 	SelectContent,
@@ -993,49 +994,62 @@ export function PortfolioApp({
 				/>
 			) : (
 				<div className="grid gap-6">
-					<div
-						role="search"
-						aria-label="Filter projects"
-						className="flex min-w-0 flex-wrap items-center gap-2"
-					>
-						<SearchInput
-							aria-label="Search projects"
-							placeholder="Search projects"
-							value={query}
-							onChange={(event) => setQuery(event.target.value)}
-							containerClassName="w-full sm:w-72"
-						/>
+					<div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+						<Toolbar
+							aria-label="Filter projects"
+							className="flex w-full min-w-0 flex-1"
+						>
+							<Toolbar.InputGroup
+								aria-label="Search projects"
+								className="min-w-36 flex-1"
+							>
+								<Toolbar.InputGroup.Addon>
+									<MagnifyingGlassIcon size={14} aria-hidden="true" />
+								</Toolbar.InputGroup.Addon>
+								<Toolbar.InputGroup.Input
+									type="search"
+									aria-label="Search projects"
+									placeholder="Search projects"
+									value={query}
+									onChange={(event) => setQuery(event.target.value)}
+								/>
+							</Toolbar.InputGroup>
+							{sections.length ? (
+								<Select
+									value={section}
+									onValueChange={(value) => setSection(String(value))}
+								>
+									<SelectTrigger
+										variant="toolbar"
+										aria-label="Section"
+										className="shrink-0"
+									>
+										<SelectValue>
+											{(value: string) =>
+												value === ALL_SECTIONS
+													? "All sections"
+													: (sections.find((item) => item.key === value)
+															?.label ?? "All sections")
+											}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={ALL_SECTIONS}>All sections</SelectItem>
+										{sections.map((item) => (
+											<SelectItem key={item.key} value={item.key}>
+												{item.label} ({item.count})
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							) : null}
+						</Toolbar>
 						<SegmentedControl
 							ariaLabel="Show"
 							value={who}
 							onValueChange={setWho}
 							options={WHO_OPTIONS}
 						/>
-						{sections.length ? (
-							<Select
-								value={section}
-								onValueChange={(value) => setSection(String(value))}
-							>
-								<SelectTrigger aria-label="Section" className="min-w-36">
-									<SelectValue>
-										{(value: string) =>
-											value === ALL_SECTIONS
-												? "All sections"
-												: (sections.find((item) => item.key === value)?.label ??
-													"All sections")
-										}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value={ALL_SECTIONS}>All sections</SelectItem>
-									{sections.map((item) => (
-										<SelectItem key={item.key} value={item.key}>
-											{item.label} ({item.count})
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						) : null}
 					</div>
 					{groups.length ? (
 						groups.map((group) => (

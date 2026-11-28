@@ -11,6 +11,7 @@ import {
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
+import { Toolbar } from "./toolbar";
 
 // Kumo's Select is intentionally a batteries-included component. OS call sites
 // use the shadcn-style compound API, so this adapter keeps Base UI's
@@ -69,14 +70,40 @@ function SelectValue({
 function SelectTrigger({
 	className,
 	size = "default",
+	variant = "default",
+	render,
 	children,
 	...props
-}: SelectPrimitive.Trigger.Props & { size?: "sm" | "default" }) {
+}: SelectPrimitive.Trigger.Props & {
+	size?: "sm" | "default";
+	variant?: "default" | "toolbar";
+}) {
+	if (variant === "toolbar") {
+		return (
+			<SelectPrimitive.Trigger
+				data-kumo-component="Select"
+				data-kumo-part="trigger"
+				data-size={size}
+				render={render ?? <Toolbar.Button />}
+				className={cn(
+					"inline-flex items-center justify-between gap-1.5 px-2.5 font-normal text-kumo-default",
+					className,
+				)}
+				{...props}
+			>
+				{children}
+				<SelectPrimitive.Icon className="flex shrink-0 items-center text-kumo-subtle">
+					<CaretUpDownIcon aria-hidden className="size-4 fill-current" />
+				</SelectPrimitive.Icon>
+			</SelectPrimitive.Trigger>
+		);
+	}
 	return (
 		<SelectPrimitive.Trigger
 			data-kumo-component="Select"
 			data-kumo-part="trigger"
 			data-size={size}
+			render={render}
 			className={cn(
 				"inline-flex items-center justify-between gap-1.5 rounded-lg bg-kumo-base px-3 font-normal text-kumo-default shadow-none ring ring-kumo-line transition-colors motion-reduce:transition-none max-sm:min-h-11 max-sm:min-w-11 coarse:min-h-11 coarse:min-w-11",
 				"focus:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus disabled:cursor-not-allowed disabled:opacity-50",

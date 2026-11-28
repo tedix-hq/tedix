@@ -12,6 +12,13 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "./dropdown-menu";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "./select";
 import { Toolbar } from "./toolbar";
 
 (
@@ -143,5 +150,52 @@ describe("Kumo Toolbar adapter", () => {
 		});
 		await keyDown(input, "ArrowRight");
 		expect(document.activeElement).toBe(button);
+	});
+
+	it("supports roving tabindex across Toolbar.InputGroup and SelectTrigger variant='toolbar'", async () => {
+		const container = render(
+			<Toolbar aria-label="Filter projects" size="sm">
+				<Toolbar.InputGroup aria-label="Search projects">
+					<Toolbar.InputGroup.Addon>
+						<MagnifyingGlass size={14} />
+					</Toolbar.InputGroup.Addon>
+					<Toolbar.InputGroup.Input
+						type="search"
+						aria-label="Search projects"
+						placeholder="Search projects"
+					/>
+				</Toolbar.InputGroup>
+				<Select value="all">
+					<SelectTrigger variant="toolbar" aria-label="Section">
+						<SelectValue>All sections</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="all">All sections</SelectItem>
+						<SelectItem value="active">Active</SelectItem>
+					</SelectContent>
+				</Select>
+			</Toolbar>,
+		);
+
+		const input = container.querySelector<HTMLInputElement>(
+			'input[type="search"]',
+		);
+		const selectTrigger = container.querySelector<HTMLButtonElement>(
+			'[role="combobox"][aria-label="Section"]',
+		);
+		if (!input || !selectTrigger) {
+			throw new Error("expected toolbar search input and select trigger");
+		}
+		expect(selectTrigger.className).toContain("!h-8");
+
+		await act(async () => {
+			input.focus();
+			await Promise.resolve();
+		});
+		await keyDown(input, "ArrowRight");
+		expect(document.activeElement).toBe(selectTrigger);
+
+		await keyDown(selectTrigger, "ArrowLeft");
+		expect(document.activeElement).toBe(input);
 	});
 });

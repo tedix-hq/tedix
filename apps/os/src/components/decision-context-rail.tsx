@@ -22,7 +22,9 @@ import {
 	SlidersHorizontalIcon,
 } from "@phosphor-icons/react";
 import { OS_COPY } from "@/shared/os-copy";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Toolbar } from "@/components/kumo/toolbar";
 import { Kbd } from "@/components/kumo/kbd";
 import {
 	Sheet,
@@ -289,16 +291,23 @@ export function DecisionContextRail({
 	);
 }
 
+export function useDecisionRailPhone() {
+	return Boolean(useContext(DecisionRailContext)?.phone);
+}
+
 export function DecisionContextToolbar({
 	children,
 	filters,
+	activeFilterCount = 0,
 }: {
 	children?: ReactNode;
 	filters?: ReactNode;
+	activeFilterCount?: number;
 }) {
 	const rail = useContext(DecisionRailContext);
 	const target = useContext(WorkToolbarTargetContext);
 	if (!children && !filters) return null;
+	const activeCount = activeFilterCount > 0 ? activeFilterCount : 0;
 	const toolbar = (
 		<div className="feed-deck fd-app-toolbar">
 			{children}
@@ -307,10 +316,29 @@ export function DecisionContextToolbar({
 					<PopoverRoot>
 						<PopoverTrigger
 							render={
-								<Button variant="ghost" size="icon" aria-label="Filters" />
+								activeCount > 0 ? (
+									<Button
+										variant="ghost"
+										size="sm"
+										aria-label={`Filters (${activeCount} active)`}
+										className="min-h-11 gap-1.5 px-2.5"
+									/>
+								) : (
+									<Button variant="ghost" size="icon" aria-label="Filters" />
+								)
 							}
 						>
-							<SlidersHorizontalIcon size={20} />
+							<SlidersHorizontalIcon size={20} aria-hidden="true" />
+							{activeCount > 0 ? (
+								<Badge
+									variant="primary"
+									aria-hidden="true"
+									data-active-filter-count={activeCount}
+									className="min-w-5 justify-center px-1.5 tabular-nums"
+								>
+									{activeCount}
+								</Badge>
+							) : null}
 						</PopoverTrigger>
 						<PopoverContent align="end" className="fd-mobile-filters p-1">
 							{filters}
@@ -331,6 +359,7 @@ export function DecisionFilterChip({
 	onValueChange,
 	options,
 	searchable = false,
+	inToolbar = false,
 }: {
 	label: ReactNode;
 	ariaLabel: string;
@@ -338,6 +367,7 @@ export function DecisionFilterChip({
 	onValueChange: (value: string) => void;
 	options: { value: string; label: string | undefined }[];
 	searchable?: boolean;
+	inToolbar?: boolean;
 }) {
 	if (searchable && options.length > 8) {
 		return (
@@ -351,7 +381,11 @@ export function DecisionFilterChip({
 			>
 				<Combobox.Trigger
 					render={
-						<Button variant="ghost" size="sm" className="fd-filter-chip" />
+						inToolbar ? (
+							<Toolbar.Button className="fd-filter-chip justify-between gap-1.5 px-2.5 font-normal" />
+						) : (
+							<Button variant="ghost" size="sm" className="fd-filter-chip" />
+						)
 					}
 					aria-label={ariaLabel}
 				>
@@ -392,9 +426,14 @@ export function DecisionFilterChip({
 			items={options}
 		>
 			<SelectTrigger
+				variant={inToolbar ? "toolbar" : "default"}
 				size="sm"
 				aria-label={ariaLabel}
-				className="fd-filter-chip border-0 bg-transparent ring-0"
+				className={
+					inToolbar
+						? "fd-filter-chip"
+						: "fd-filter-chip border-0 bg-transparent ring-0"
+				}
 			>
 				{label}
 			</SelectTrigger>

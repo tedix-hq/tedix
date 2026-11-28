@@ -1280,17 +1280,11 @@
 }
 .fd-toolbar-filters {
 	min-width: 0;
-	flex: 1 1 18rem;
+	flex: 1 1 22rem;
 }
-.fd-toolbar-filters .fd-deck-filters > div {
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	align-items: center;
-	gap: 0.25rem;
-}
-.fd-toolbar-filters input {
-	min-width: 6rem;
-	max-width: 16rem;
+.fd-toolbar-filters .fd-deck-filters {
+	width: 100%;
+	min-width: 0;
 }
 .fd-filter-chip {
 	max-width: 12rem;

@@ -7,10 +7,12 @@ export function CardSourceFilter({
 	value,
 	options,
 	onValueChange,
+	inToolbar = false,
 }: {
 	value: string;
 	options: readonly { value: string; label: string }[];
 	onValueChange: (value: string) => void;
+	inToolbar?: boolean;
 }) {
 	if (options.length === 0) return null;
 	const translated = options.map((option) => ({
@@ -19,6 +21,7 @@ export function CardSourceFilter({
 	}));
 	return (
 		<DecisionFilterChip
+			inToolbar={inToolbar}
 			label={
 				value === ALL_CARD_SOURCES
 					? decisionText("Source")
