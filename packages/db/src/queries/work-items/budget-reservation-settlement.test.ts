@@ -19,6 +19,7 @@ import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { organizations } from "../../schema/organizations";
 import { tediApprovalRequests } from "../../schema/approvals";
+import { workInteractions } from "../../schema/work-factory";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 import {
 	workAttemptSteps,
@@ -200,6 +201,7 @@ beforeEach(() => {
 			workAttemptSteps,
 			workAttemptMessages,
 			workItemComments,
+			workInteractions,
 		),
 	);
 	db = createDbQueryClient(createD1Facade(sqlite));
