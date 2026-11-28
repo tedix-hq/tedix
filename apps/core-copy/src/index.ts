@@ -1,5 +1,6 @@
 import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
+import { inspectPendingMigrations } from "./inspect-migrations.ts";
 import {
 	extractBearerToken,
 	secureEqual,
@@ -389,6 +390,18 @@ export default {
 						table: url.searchParams.get("table") ?? undefined,
 					}),
 				);
+			} catch (error) {
+				return jsonError(error);
+			} finally {
+				await end();
+			}
+		}
+		if (url.pathname === "/inspect-migrations" && request.method === "GET") {
+			const denied = await requireAdmin(request, env);
+			if (denied) return denied;
+			const { ports, end } = portsFor(env);
+			try {
+				return Response.json(await inspectPendingMigrations(ports.query));
 			} catch (error) {
 				return jsonError(error);
 			} finally {
