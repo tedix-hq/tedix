@@ -16,29 +16,40 @@ import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SelectItem } from "@/components/kumo/select";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
 import {
-	Card,
-	CardContent,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+	SettingsSection,
+	SettingsSectionContent,
+} from "@/components/kumo/page";
 import { SettingsRow } from "@/components/settings-row";
 import { modelsForSettings } from "@/lib/model-selection";
 import { recordValue } from "./tedi-settings-channels";
 
-export function SettingsSection({
+export function TediSettingsSection({
 	title,
+	description,
 	children,
 }: {
 	title: string;
+	description?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>{title}</CardTitle>
-			</CardHeader>
-			<CardContent className="space-y-4">{children}</CardContent>
-		</Card>
+		<SettingsSection>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>{title}</SectionTitle>
+					{description ? (
+						<SectionDescription>{description}</SectionDescription>
+					) : null}
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent className="space-y-4">
+				{children}
+			</SettingsSectionContent>
+		</SettingsSection>
 	);
 }
 
@@ -208,7 +219,7 @@ export function ModelSettingsForm({
 					</FormSelect>
 				)}
 			</FormField>
-			<Button type="submit" variant="outline" disabled={disabled}>
+			<Button type="submit" disabled={disabled}>
 				Save model
 			</Button>
 		</form>
@@ -231,7 +242,7 @@ export function SecretSettingsForm({
 	});
 	return (
 		<form
-			className="grid gap-3 sm:grid-cols-[minmax(12rem,1fr)_2fr_auto]"
+			className="grid gap-4 sm:grid-cols-[minmax(12rem,1fr)_2fr_auto]"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -292,7 +303,7 @@ export function AppAssignmentForm({
 	});
 	return (
 		<form
-			className="grid gap-3 sm:grid-cols-[1fr_10rem_auto]"
+			className="grid gap-4 sm:grid-cols-[1fr_10rem_auto]"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -350,27 +361,24 @@ export function CustomDomainForm({
 	});
 	return (
 		<form
-			className="flex items-start gap-2"
+			className="grid gap-4 sm:grid-cols-[1fr_auto]"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
 			}}
 		>
-			<div className="min-w-0 flex-1">
-				<FormField form={form} name="hostname" label="Custom hostname">
-					{(field, meta) => (
-						<FormInput
-							field={field}
-							{...meta}
-							placeholder="agent.example.com"
-							disabled={disabled}
-						/>
-					)}
-				</FormField>
-			</div>
+			<FormField form={form} name="hostname" label="Custom hostname">
+				{(field, meta) => (
+					<FormInput
+						field={field}
+						{...meta}
+						placeholder="agent.example.com"
+						disabled={disabled}
+					/>
+				)}
+			</FormField>
 			<Button
 				type="submit"
-				size="sm"
 				disabled={disabled}
 				className="self-end"
 				icon={<Plus className="size-4" />}
@@ -429,7 +437,7 @@ export function IdentitySettingsForm({
 			>
 				{(field, meta) => <FormTextarea field={field} {...meta} rows={5} />}
 			</FormField>
-			<div className="grid gap-3 sm:grid-cols-2">
+			<div className="grid gap-4 sm:grid-cols-2">
 				<FormField
 					form={form}
 					name="language"
@@ -474,7 +482,7 @@ export function RepositorySettingsForm({
 	);
 	return (
 		<form
-			className="space-y-3"
+			className="space-y-4"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -527,7 +535,7 @@ export function GovernanceSettingsForm({
 	);
 	return (
 		<form
-			className="space-y-3"
+			className="space-y-4"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();

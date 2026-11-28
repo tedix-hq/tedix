@@ -6,11 +6,11 @@ import { useState } from "react";
 import { osQuery, activeWorkspacesQueryOptions } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
-	Card,
-	CardContent,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
+	SectionHeader,
+	SectionTitle,
+	SettingsSection,
+	SettingsSectionContent,
+} from "@/components/kumo/page";
 import { Switch } from "@/components/kumo/switch";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Button } from "@/components/kumo/button";
@@ -62,11 +62,11 @@ function ConsoleAccessForm({ tediId }: { tediId: string }) {
 	const disabled = !readsReady || save.isPending;
 	const canSave = !disabled && (!enabled || workspaceIds.length > 0);
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>Console access</CardTitle>
-			</CardHeader>
-			<CardContent className="space-y-4">
+		<SettingsSection>
+			<SectionHeader>
+				<SectionTitle>Console access</SectionTitle>
+			</SectionHeader>
+			<SettingsSectionContent className="space-y-4">
 				{grant.isPending || grant.isFetching ? (
 					<p role="status" className="text-kumo-subtle">
 						Loading console access settings…
@@ -153,7 +153,7 @@ function ConsoleAccessForm({ tediId }: { tediId: string }) {
 				>
 					Save console access
 				</Button>
-			</CardContent>
-		</Card>
+			</SettingsSectionContent>
+		</SettingsSection>
 	);
 }

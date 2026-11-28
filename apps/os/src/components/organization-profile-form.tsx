@@ -212,7 +212,7 @@ export function OrganizationProfileForm({
 						form.handleSubmit();
 					}}
 				>
-					<div className="grid min-w-0 gap-5">
+					<div className="grid min-w-0 gap-4">
 						<FormField
 							form={form}
 							name="name"
@@ -262,7 +262,8 @@ export function OrganizationProfileForm({
 						<FormField
 							form={form}
 							name="description"
-							label="Description (optional)"
+							label="Description"
+							optional
 							description="A brief description of your organization (max 500 characters)."
 						>
 							{(field, meta) => (
@@ -279,7 +280,8 @@ export function OrganizationProfileForm({
 						<FormField
 							form={form}
 							name="website"
-							label="Website (optional)"
+							label="Website"
+							optional
 							description="Your organization's website."
 						>
 							{(field, meta) => (
@@ -296,7 +298,8 @@ export function OrganizationProfileForm({
 						<FormField
 							form={form}
 							name="contactEmail"
-							label="Contact email (optional)"
+							label="Contact email"
+							optional
 							description="Primary contact email for your organization."
 						>
 							{(field, meta) => (
@@ -312,7 +315,9 @@ export function OrganizationProfileForm({
 						</FormField>
 
 						<Separator />
-						<Text>Runner health alarms</Text>
+						<Text as="h3" role="section" weight="semibold" tone="strong">
+							Runner health alarms
+						</Text>
 						{HEALTH_FIELDS.map(([name, label, description]) => (
 							<FormField
 								key={name}
@@ -354,12 +359,7 @@ export function OrganizationProfileForm({
 							</Alert>
 						) : null}
 
-						<div className="flex flex-wrap items-center justify-end gap-2">
-							{saved && !updateOrganization.isPending ? (
-								<Text as="span" tone="secondary">
-									Saved
-								</Text>
-							) : null}
+						<div className="flex flex-wrap items-center gap-2">
 							<Button
 								loading={updateOrganization.isPending}
 								type="submit"
@@ -367,6 +367,11 @@ export function OrganizationProfileForm({
 							>
 								Save changes
 							</Button>
+							{saved && !updateOrganization.isPending ? (
+								<Text as="span" tone="secondary">
+									Saved
+								</Text>
+							) : null}
 						</div>
 					</div>
 				</form>

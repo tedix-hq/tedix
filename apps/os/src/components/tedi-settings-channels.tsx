@@ -198,14 +198,14 @@ export function LiveChannelsForm({
 
 	return (
 		<form
-			className="space-y-5"
+			className="space-y-4"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
 			}}
 		>
 			{(["telegram"] as const).map((channel) => (
-				<Surface key={channel} className="space-y-3 p-3">
+				<Surface key={channel} className="space-y-4 p-4">
 					<FormField
 						form={form}
 						name={`${channel}.enabled`}
@@ -269,7 +269,7 @@ export function LiveChannelsForm({
 						})}
 					>
 						{({ dmPolicy, groupPolicy }) => (
-							<div className="grid gap-3 sm:grid-cols-2">
+							<div className="grid gap-4 sm:grid-cols-2">
 								<FormField
 									form={form}
 									name={`${channel}.dmPolicy`}

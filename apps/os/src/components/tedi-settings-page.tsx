@@ -3,7 +3,14 @@
 import { LoadError, Alert } from "@/components/kumo/alert";
 import { Empty } from "@/components/kumo/empty";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { Collection } from "@/components/kumo/page";
+import {
+	Collection,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
+import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
 import { TediConsoleAccess } from "./tedi-console-access";
@@ -31,7 +38,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { getAuthenticatedOsApi, osApi } from "@/lib/api";
@@ -65,7 +71,7 @@ import {
 	useTediSettingsChannels,
 } from "./tedi-settings-channels";
 import {
-	SettingsSection,
+	TediSettingsSection,
 	SettingsRecordRow,
 	ModelSettingsForm,
 	SecretSettingsForm,
@@ -84,6 +90,9 @@ import {
 export function TediSettingsPage({ tediId }: { tediId: string }) {
 	const queryClient = useQueryClient();
 	const [retireOpen, setRetireOpen] = useState(false);
+	const [secretFormOpen, setSecretFormOpen] = useState(false);
+	const [assignmentFormOpen, setAssignmentFormOpen] = useState(false);
+	const [domainFormOpen, setDomainFormOpen] = useState(false);
 	const navigate = useNavigate();
 	const canManage = useCanManageTedis();
 	const authority = useOsOperationalContext().data?.authority;
@@ -310,19 +319,19 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 
 	return (
 		<div className="space-y-6">
-			<div>
-				<Text as="h2" role="title" weight="semibold">
-					Settings
-				</Text>
-				<Text role="body" tone="secondary">
-					Identity, models, connections, and access.
-				</Text>
-			</div>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Settings</SectionTitle>
+					<SectionDescription>
+						Identity, models, connections, and access.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
 
 			{!canManage ? <Alert>{TEDIS_MANAGE_DENIED_REASON}</Alert> : null}
 
 			<TediConsoleAccess tediId={tediId} />
-			<SettingsSection title="Identity & personality">
+			<TediSettingsSection title="Identity & personality">
 				<IdentitySettingsForm
 					values={{
 						displayName: tedi.data.displayName ?? "",
@@ -341,9 +350,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						})
 					}
 				/>
-			</SettingsSection>
+			</TediSettingsSection>
 
-			<SettingsSection title="Who can use it">
+			<TediSettingsSection title="Who can use it">
 				<div className="flex flex-wrap items-center gap-3">
 					<Select
 						value={tedi.data.scope ?? "organization"}
@@ -378,9 +387,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						: "Every member can chat with this tedi and pick it in the workspaces they can open."}{" "}
 					Only the owner or an organization admin can change this.
 				</Text>
-			</SettingsSection>
+			</TediSettingsSection>
 
-			<SettingsSection title="Model & runtime">
+			<TediSettingsSection title="Model & runtime">
 				<ModelSettingsForm
 					value={selectedModel}
 					models={models.data?.models ?? []}
@@ -425,13 +434,12 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					Status:{" "}
 					{runtime.data?.runtimeStatus ?? tedi.data.runtimeStatus ?? "unknown"}.
 				</Text>
-			</SettingsSection>
+			</TediSettingsSection>
 
-			<SettingsSection title="Live channels">
-				<Text role="body" tone="secondary">
-					Save channel settings and credentials together. Any connection
-					problems appear after saving.
-				</Text>
+			<TediSettingsSection
+				title="Live channels"
+				description="Save channel settings and credentials together. Any connection problems appear after saving."
+			>
 				<LiveChannelsForm
 					values={channelValues}
 					canManage={canManage}
@@ -444,18 +452,25 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						testChannelToken.mutate({ channel, token })
 					}
 				/>
-			</SettingsSection>
+			</TediSettingsSection>
 
-			<SettingsSection title="Encrypted credentials">
+			<TediSettingsSection title="Encrypted credentials">
 				{!canReadSecrets ? (
 					<Alert>{TEDI_SECRETS_UNKNOWN_REASON}</Alert>
 				) : !canManageSecrets ? (
 					<Alert>{TEDI_SECRETS_MANAGE_DENIED_REASON}</Alert>
 				) : null}
-				<SecretSettingsForm
-					disabled={!canManageSecrets || setSecret.isPending}
-					onSave={(value) => didSave(setSecret.mutateAsync(value))}
-				/>
+				<ResponsiveFormSurface
+					title="Add credential"
+					description="Store an encrypted secret for this tedi."
+					mobileOpen={secretFormOpen}
+					onMobileOpenChange={setSecretFormOpen}
+				>
+					<SecretSettingsForm
+						disabled={!canManageSecrets || setSecret.isPending}
+						onSave={(value) => didSave(setSecret.mutateAsync(value))}
+					/>
+				</ResponsiveFormSurface>
 				<Collection aria-label="Encrypted credentials">
 					{(secrets.data?.data ?? []).map((secret) => (
 						<SettingsRecordRow
@@ -479,16 +494,23 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						/>
 					))}
 				</Collection>
-			</SettingsSection>
+			</TediSettingsSection>
 
-			<SettingsSection title="App assignments">
-				<AppAssignmentForm
-					apps={(apps.data?.data ?? []).filter(
-						(app) => !assignedAppIds.has(app.id),
-					)}
-					disabled={!canManage || createAssignment.isPending}
-					onSave={(value) => didSave(createAssignment.mutateAsync(value))}
-				/>
+			<TediSettingsSection title="App assignments">
+				<ResponsiveFormSurface
+					title="Assign app"
+					description="Grant this tedi operator or observer access to an app."
+					mobileOpen={assignmentFormOpen}
+					onMobileOpenChange={setAssignmentFormOpen}
+				>
+					<AppAssignmentForm
+						apps={(apps.data?.data ?? []).filter(
+							(app) => !assignedAppIds.has(app.id),
+						)}
+						disabled={!canManage || createAssignment.isPending}
+						onSave={(value) => didSave(createAssignment.mutateAsync(value))}
+					/>
+				</ResponsiveFormSurface>
 				<Collection aria-label="App assignments">
 					{(assignments.data?.data ?? []).map((assignment) => (
 						<SettingsRecordRow
@@ -536,9 +558,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						/>
 					))}
 				</Collection>
-			</SettingsSection>
+			</TediSettingsSection>
 
-			<SettingsSection title="Repository">
+			<TediSettingsSection title="Repository">
 				<RepositorySettingsForm
 					values={{
 						repoUrl: tedi.data.repoConfig?.repoUrl ?? "",
@@ -557,8 +579,8 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						})
 					}
 				/>
-			</SettingsSection>
-			<SettingsSection title="Approvals and limits">
+			</TediSettingsSection>
+			<TediSettingsSection title="Approvals and limits">
 				<BrowserConsoleSignIn
 					policy={tedi.data.toolPolicy}
 					disabled={!canManage || !canManageEgress || update.isPending}
@@ -584,9 +606,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						})
 					}
 				/>
-			</SettingsSection>
+			</TediSettingsSection>
 
-			<SettingsSection title="Devices">
+			<TediSettingsSection title="Devices">
 				<Collection aria-label="Devices">
 					{[
 						...(devices.data?.pending ?? []),
@@ -626,16 +648,22 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 				0 ? (
 					<Empty appearance="inline" title="No devices connected" />
 				) : null}
-			</SettingsSection>
-			<SettingsSection title="Custom domains">
-				<Text role="body" tone="secondary">
-					Adding a hostname creates a pending Tedix record only. DNS and
-					certificate provisioning are separate steps.
-				</Text>
-				<CustomDomainForm
-					disabled={!canManage || addDomain.isPending}
-					onSave={(value) => didSave(addDomain.mutateAsync(value))}
-				/>
+			</TediSettingsSection>
+			<TediSettingsSection
+				title="Custom domains"
+				description="Adding a hostname creates a pending Tedix record only. DNS and certificate provisioning are separate steps."
+			>
+				<ResponsiveFormSurface
+					title="Add custom domain"
+					description="Create a pending Tedix hostname record."
+					mobileOpen={domainFormOpen}
+					onMobileOpenChange={setDomainFormOpen}
+				>
+					<CustomDomainForm
+						disabled={!canManage || addDomain.isPending}
+						onSave={(value) => didSave(addDomain.mutateAsync(value))}
+					/>
+				</ResponsiveFormSurface>
 				<Collection aria-label="Custom domains">
 					{(domains.data?.data ?? []).map((domain) => (
 						<SettingsRecordRow
@@ -662,9 +690,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						/>
 					))}
 				</Collection>
-			</SettingsSection>
+			</TediSettingsSection>
 
-			<SettingsSection title="Lifecycle">
+			<TediSettingsSection title="Lifecycle">
 				<Button
 					variant="outline"
 					disabled={!canManage || rotateAccessKey.isPending}
@@ -697,7 +725,7 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					error={retire.error}
 					onConfirm={() => retire.mutate()}
 				/>
-			</SettingsSection>
+			</TediSettingsSection>
 			<RotateStepUpDialog />
 		</div>
 	);

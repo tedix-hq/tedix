@@ -83,6 +83,15 @@ describe("OrganizationProfileForm", () => {
 				}),
 			}),
 		);
+		expect(container.querySelector("h3")?.textContent).toBe(
+			"Runner health alarms",
+		);
+		const labels = Array.from(container.querySelectorAll("label")).map((el) =>
+			el.textContent?.trim(),
+		);
+		expect(labels).toContain("Description(optional)");
+		expect(labels).toContain("Website(optional)");
+		expect(labels).toContain("Contact email(optional)");
 	});
 	it("announces invalid logo uploads to assistive technology", async () => {
 		const container = document.createElement("div");

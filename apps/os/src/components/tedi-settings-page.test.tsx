@@ -13,7 +13,7 @@ import {
 	AppAssignmentForm,
 	ModelSettingsForm,
 	SettingsRecordRow,
-	SettingsSection,
+	TediSettingsSection,
 } from "./tedi-settings-forms";
 
 (
@@ -270,7 +270,7 @@ describe("Tedi settings forms", () => {
 	});
 	it("keeps record content and actions inside their shared settings row", async () => {
 		const container = await renderForm(
-			<SettingsSection title="Devices">
+			<TediSettingsSection title="Devices">
 				<ul>
 					<SettingsRecordRow
 						title="Test workstation"
@@ -278,8 +278,11 @@ describe("Tedi settings forms", () => {
 						trailing={<button>Approve</button>}
 					/>
 				</ul>
-			</SettingsSection>,
+			</TediSettingsSection>,
 		);
+		expect(
+			container.querySelector('[data-slot="settings-section"]'),
+		).not.toBeNull();
 		expect(container.querySelector("h2")?.textContent).toBe("Devices");
 		const row = container.querySelector('li [data-slot="setting-row"]');
 		expect(row?.textContent).toContain("Pending");
