@@ -627,7 +627,7 @@ export async function boardCall(
 		} else resolved = await resolveFresh();
 		const { descriptor, detail } = resolved;
 		recordNativeTool(ctx, callable, descriptor.name);
-		const value = destructiveApprovalReason
+		let value = destructiveApprovalReason
 			? await ctx.client.callToolWithDestructiveApproval(
 					descriptor.name,
 					input,
@@ -650,6 +650,24 @@ export async function boardCall(
 		}
 		nativeOptions(ctx);
 		validateNativeOutput(callable, detail.outputSchema, value);
+		if (
+			expectedEndpoint === "workItems/listCliProjection" &&
+			isRecord(value) &&
+			Array.isArray(value.data)
+		) {
+			// Older APIs use the priority names from before the queue rollout.
+			value = {
+				...value,
+				data: value.data.map((row: unknown) => {
+					if (!isRecord(row)) return row;
+					if (row.priority === "critical")
+						return { ...row, priority: "urgent" };
+					if (row.priority === "medium" || row.priority === undefined)
+						return { ...row, priority: "normal" };
+					return row;
+				}),
+			};
+		}
 		// The bundled projection names the fields this CLI reads; a field the
 		// server added since this release is ignored instead of refused.
 		if (projectionSchema)

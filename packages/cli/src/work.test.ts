@@ -2028,6 +2028,40 @@ describe("canonical ID and title resolution", () => {
 		expect(result.out.join("\n")).toContain(FULL_B);
 	});
 
+	test("returns current priority levels when searching older Work boards", async () => {
+		const priorities = [
+			"critical",
+			"medium",
+			undefined,
+			"high",
+			"low",
+			"urgent",
+			"normal",
+		];
+		const { ctx } = makeContext({}, undefined, () => ({
+			data: priorities.map((priority) => ({
+				id: FULL_B,
+				title: "Priority",
+				priority,
+			})),
+		}));
+		const result = await capture("find Priority", ctx);
+		expect(result.code).toBe(0);
+		expect(
+			JSON.parse(result.out[0]!).data.map(
+				(row: { priority: string }) => row.priority,
+			),
+		).toEqual([
+			"urgent",
+			"normal",
+			"normal",
+			"high",
+			"low",
+			"urgent",
+			"normal",
+		]);
+	});
+
 	test("find keeps project, disposition and limit on prefix fallback", async () => {
 		const project = "70000000-0000-4000-8000-000000000001";
 		const { ctx, sources } = makeContext(
