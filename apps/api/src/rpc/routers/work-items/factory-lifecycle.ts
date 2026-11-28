@@ -689,14 +689,13 @@ export const restoreFilingProcedure = factoryOs.restoreFiling.handler(
 export const acceptProcedure = factoryOs.accept.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
-		// Owner/admin humans accept as before; a gateway-verified agent or tedi
-		// may accept under its own principal when its credential carries the
-		// explicitly granted work:accept scope. acceptWorkItem already takes a
-		// principal-typed actor, so the identity is recorded, not flattened.
+		// A project can delegate routine triage without granting general Work
+		// acceptance authority or permission to bind a delegated task budget.
 		const triage =
 			workItem.projectId &&
 			workItem.accountableOwnerId &&
 			workItem.executorType === "external_agent" &&
+			input.acceptanceContract.taskContract === undefined &&
 			input.priority === undefined
 				? await workTriageAuthority(context, workItem, workItem.projectId)
 				: undefined;
