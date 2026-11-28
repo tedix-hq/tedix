@@ -2,6 +2,7 @@ import { LoadingArea } from "@/components/loading-area";
 import { useQuery } from "@tanstack/react-query";
 import { safeMarkdownHref } from "@tedix/chat-transport/markdown";
 import { useState } from "react";
+import { Surface } from "@/components/kumo/surface";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { CodeBlock } from "@/components/kumo/code";
@@ -196,9 +197,10 @@ export function RunStepConversation({
 						</Alert>
 					)}
 					{conversation.data?.messages.map((message) => (
-						<article
+						<Surface
 							key={message.id}
-							className="grid min-w-0 gap-3 rounded-lg border border-kumo-line p-4"
+							render={<article />}
+							className="grid min-w-0 gap-3 p-4"
 						>
 							<Text as="h3" role="label" weight="medium">
 								{message.role === "user"
@@ -208,7 +210,7 @@ export function RunStepConversation({
 										: "Saved tool activity"}
 							</Text>
 							<RunStepResult value={message.content} />
-						</article>
+						</Surface>
 					))}
 					{conversation.data?.nextCursor && (
 						<Button

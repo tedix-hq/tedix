@@ -26,6 +26,7 @@ import {
 } from "@/components/kumo/card";
 import { CodeBlock } from "@/components/kumo/code";
 import { Input } from "@/components/kumo/input";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
@@ -189,15 +190,12 @@ export function ProposalDiff({
 
 	if (model.status === "unchanged") {
 		return (
-			<Text
-				as="p"
-				role="label"
-				tone="secondary"
-				className="m-0 rounded-lg border border-kumo-line bg-kumo-tint px-3 py-2"
-			>
-				This suggestion matches the saved version. Applying it would not change
-				the content.
-			</Text>
+			<Surface className="px-3 py-2">
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					This suggestion matches the saved version. Applying it would not
+					change the content.
+				</Text>
+			</Surface>
 		);
 	}
 
@@ -224,14 +222,15 @@ export function ProposalDiff({
 					Compare changes
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent keepMounted>
-					<div
+					<Surface
+						tier="well"
 						aria-label="Proposed change"
-						className="max-h-80 overflow-auto rounded-lg border border-kumo-line bg-kumo-base font-mono text-xs leading-5"
+						className="max-h-80 overflow-auto font-mono text-xs leading-5"
 					>
 						{collapsed.hunks.map((hunk) => (
 							<DiffHunkBlock hunk={hunk} key={hunk.key} />
 						))}
-					</div>
+					</Surface>
 					{collapsed.hiddenLines > 0 && (
 						<Button onClick={() => setExpanded(true)} size="sm" variant="ghost">
 							{`Show ${collapsed.hiddenLines} more lines`}

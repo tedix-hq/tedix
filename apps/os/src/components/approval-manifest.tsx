@@ -311,9 +311,10 @@ export function ApprovalManifestReview({
 			resolve.mutate({ [single.approval.id]: choice });
 		};
 		return (
-			<section
-				aria-label="Review exact files"
-				className="grid gap-3 rounded-xl border border-kumo-line p-4"
+			<Surface
+				tier="panel"
+				render={<section aria-label="Review exact files" />}
+				className="grid gap-3 p-4"
 			>
 				<Text as="h3" weight="semibold">
 					{fileQuestion}
@@ -332,7 +333,7 @@ export function ApprovalManifestReview({
 						Decline
 					</Button>
 				</div>
-			</section>
+			</Surface>
 		);
 	}
 	return (

@@ -19,6 +19,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ChatOutputLinkContext } from "@/components/chat-markdown";
 import {
@@ -358,10 +359,7 @@ function SlidesPreview({
 	return (
 		<ol className="m-0 grid list-none gap-2 p-0" aria-label="Slides">
 			{content.slides.map((slide, index) => (
-				<li
-					key={index}
-					className="grid gap-1 rounded-lg border border-kumo-line p-3"
-				>
+				<Surface key={index} render={<li />} className="grid gap-1 p-3">
 					<Text as="span" role="caption" tone="secondary">
 						Slide {index + 1}
 					</Text>
@@ -384,7 +382,7 @@ function SlidesPreview({
 							Speaker notes: {slide.notes}
 						</Text>
 					)}
-				</li>
+				</Surface>
 			))}
 		</ol>
 	);

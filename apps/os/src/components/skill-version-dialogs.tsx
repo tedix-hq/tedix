@@ -13,6 +13,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Text } from "@/components/kumo/text";
+import { Surface } from "@/components/kumo/surface";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	type DiffLine,
@@ -37,13 +38,14 @@ function SourceBlock({ label, text }: { label: string; text: string | null }) {
 				{label}
 			</Text>
 			{text ? (
-				<pre
+				<Surface
+					tier="well"
 					// Scrollable text must be reachable by keyboard.
-					tabIndex={0}
-					className="m-0 max-h-72 overflow-auto rounded-lg border border-kumo-line bg-kumo-base p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]"
+					render={<pre tabIndex={0} />}
+					className="m-0 max-h-72 overflow-auto p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]"
 				>
 					{text}
-				</pre>
+				</Surface>
 			) : (
 				<Text role="label" tone="secondary" className="m-0">
 					Not kept for this version.
@@ -170,12 +172,13 @@ function ChangedFile({
 				</Text>
 			) : (
 				<>
-					<div
+					<Surface
+						tier="well"
 						// Scrollable text must be reachable by keyboard.
-						tabIndex={0}
-						role="group"
-						aria-label={`${label} changes`}
-						className="max-h-72 overflow-auto rounded-lg border border-kumo-line bg-kumo-base font-mono text-xs leading-5"
+						render={
+							<div role="group" aria-label={`${label} changes`} tabIndex={0} />
+						}
+						className="max-h-72 overflow-auto font-mono text-xs leading-5"
 					>
 						{collapsed.hunks.map((hunk) => (
 							<div key={hunk.key}>
@@ -199,7 +202,7 @@ function ChangedFile({
 								))}
 							</div>
 						))}
-					</div>
+					</Surface>
 					{collapsed.hiddenLines > 0 ? (
 						<Button
 							size="sm"

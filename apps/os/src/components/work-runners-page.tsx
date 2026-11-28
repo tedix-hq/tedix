@@ -30,6 +30,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Page } from "@/components/kumo/page";
+import { Surface } from "@/components/kumo/surface";
 import {
 	Table,
 	TableBody,
@@ -294,9 +295,10 @@ function RunnerDetailsPanel({
 											workTitles.get(skip.workItemId) ??
 											`Work ${skip.workItemId.slice(0, 8)}`;
 										return (
-											<li
+											<Surface
 												key={`${skip.workItemId}-${skip.since}`}
-												className="grid min-w-0 gap-1 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5"
+												render={<li />}
+												className="grid min-w-0 gap-1 p-2.5"
 											>
 												<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
 													<div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -336,16 +338,17 @@ function RunnerDetailsPanel({
 												>
 													{detail}
 												</Text>
-											</li>
+											</Surface>
 										);
 									})}
 								</ul>
 							) : waiting.length > 0 ? (
 								<ul className="m-0 grid list-none gap-2 p-0">
 									{waiting.map((item) => (
-										<li
+										<Surface
 											key={item.id}
-											className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5"
+											render={<li />}
+											className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-2.5"
 										>
 											<div className="flex min-w-0 flex-wrap items-center gap-2">
 												<Badge
@@ -378,7 +381,7 @@ function RunnerDetailsPanel({
 													prefix="Retry"
 												/>
 											) : null}
-										</li>
+										</Surface>
 									))}
 								</ul>
 							) : null}
@@ -397,9 +400,10 @@ function RunnerDetailsPanel({
 								{recentRuns.map(({ attempt, workItem }) => {
 									const badge = attemptOutcomeBadge(attempt);
 									return (
-										<li
+										<Surface
 											key={attempt.id}
-											className="grid min-w-0 gap-1 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5"
+											render={<li />}
+											className="grid min-w-0 gap-1 p-2.5"
 										>
 											<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
 												<div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -429,7 +433,7 @@ function RunnerDetailsPanel({
 													{attempt.summary}
 												</Text>
 											) : null}
-										</li>
+										</Surface>
 									);
 								})}
 							</ul>

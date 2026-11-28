@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { classReadiness } from "@/lib/decision-deck";
 import { attentionMetrics } from "@/lib/deck-attention";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { Link } from "@/components/kumo/link";
 import { OS_COPY } from "@/shared/os-copy";
@@ -41,9 +42,10 @@ export function WeeklyDecisionDigest() {
 	const metrics = attentionMetrics(weeklyEvents);
 	if (!classes.length && !metrics.measuredDecisions) return null;
 	return (
-		<section
-			aria-label={OS_COPY.decisionDeck.weeklyTitle}
-			className="grid gap-3 rounded-xl border border-kumo-line p-4"
+		<Surface
+			tier="panel"
+			render={<section aria-label={OS_COPY.decisionDeck.weeklyTitle} />}
+			className="grid gap-3 p-4"
 		>
 			<Text weight="semibold">{OS_COPY.decisionDeck.weeklyTitle}</Text>
 			<Text tone="secondary">{OS_COPY.decisionDeck.weeklyScope}</Text>
@@ -86,6 +88,6 @@ export function WeeklyDecisionDigest() {
 					</div>
 				);
 			})}
-		</section>
+		</Surface>
 	);
 }

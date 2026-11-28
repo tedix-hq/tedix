@@ -563,27 +563,30 @@ export function ApprovalInputGate({
 	onShow?: () => void;
 }) {
 	return (
-		<div
+		<Alert
 			data-slot="chat-approval-gate"
+			variant="warning"
 			role="status"
-			className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 rounded-2xl border border-kumo-warning bg-kumo-warning-tint px-4 py-3"
+			className="mx-auto w-full max-w-3xl"
 		>
-			<span className="min-w-0">
-				<Text as="strong" role="body" tone="strong" className="block">
-					Waiting for your approval
-				</Text>
-				<Text as="span" role="label" tone="secondary" className="block">
-					{count > 1
-						? `${count} requests are waiting above.`
-						: "The request is waiting above, or reply ‘approve’."}
-				</Text>
-			</span>
-			{onShow ? (
-				<Button size="sm" variant="outline" onClick={onShow}>
-					Show
-				</Button>
-			) : null}
-		</div>
+			<div className="flex w-full items-center justify-between gap-3">
+				<span className="min-w-0">
+					<Text as="strong" role="body" tone="strong" className="block">
+						Waiting for your approval
+					</Text>
+					<Text as="span" role="label" tone="secondary" className="block">
+						{count > 1
+							? `${count} requests are waiting above.`
+							: "The request is waiting above, or reply ‘approve’."}
+					</Text>
+				</span>
+				{onShow ? (
+					<Button size="sm" variant="outline" onClick={onShow}>
+						Show
+					</Button>
+				) : null}
+			</div>
+		</Alert>
 	);
 }
 

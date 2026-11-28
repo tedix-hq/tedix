@@ -6,6 +6,7 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
+import { Surface } from "@/components/kumo/surface";
 
 /** Configured inside the Activity app; no separate route or navigation tab. */
 export function DecidedForYou() {
@@ -44,10 +45,7 @@ export function DecidedForYou() {
 			{decisions.data?.data.length === 0 && <p>No delegated decisions yet.</p>}
 			<ul className="space-y-3">
 				{decisions.data?.data.map((item) => (
-					<li
-						key={item.id}
-						className="space-y-1 rounded-lg border border-kumo-line p-3"
-					>
+					<Surface key={item.id} render={<li />} className="space-y-1 p-3">
 						<p>
 							<strong>{item.receipt.actorName}</strong> decided: {item.subject}
 						</p>
@@ -89,7 +87,7 @@ export function DecidedForYou() {
 									: "Review decision"}
 							</Button>
 						)}
-					</li>
+					</Surface>
 				))}
 			</ul>
 			{reopen.isError && (

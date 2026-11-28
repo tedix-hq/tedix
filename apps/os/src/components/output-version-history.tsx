@@ -9,6 +9,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { Surface } from "@/components/kumo/surface";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -190,10 +191,10 @@ export function OutputVersionHistoryDialog({
 					<>
 						<ol className="grid gap-1" aria-label="Versions">
 							{versions.map((version) => (
-								<li
+								<Surface
 									key={version.revision}
-									data-version={version.revision}
-									className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-kumo-hairline p-3"
+									render={<li data-version={version.revision} />}
+									className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3"
 								>
 									<div className="grid min-w-0 gap-0.5">
 										<span className="flex flex-wrap items-center gap-2">
@@ -244,7 +245,7 @@ export function OutputVersionHistoryDialog({
 											</Button>
 										)}
 									</div>
-								</li>
+								</Surface>
 							))}
 						</ol>
 						{history.hasNextPage && (

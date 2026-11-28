@@ -6,6 +6,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
@@ -253,9 +254,9 @@ function AgentRow({
 	const runsId = `workspace-agent-runs-${agent.key}`;
 	const Caret = expanded ? CaretDown : CaretRight;
 	return (
-		<li
-			className="min-w-0 rounded-lg border border-kumo-line"
-			data-workspace-agent={agent.key}
+		<Surface
+			render={<li data-workspace-agent={agent.key} />}
+			className="min-w-0"
 		>
 			<button
 				aria-controls={expanded ? runsId : undefined}
@@ -369,7 +370,7 @@ function AgentRow({
 					))}
 				</div>
 			) : null}
-		</li>
+		</Surface>
 	);
 }
 

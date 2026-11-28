@@ -11,6 +11,7 @@ import {
 	LoadError,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -88,9 +89,10 @@ export function ArchivedApps() {
 			) : null}
 			<ul className="space-y-2">
 				{items.map(({ app, workspace }) => (
-					<li
+					<Surface
 						key={app.id}
-						className="flex items-center justify-between gap-3 rounded-lg border border-border p-3"
+						render={<li />}
+						className="flex items-center justify-between gap-3 p-3"
 					>
 						<div>
 							<Text>{app.name}</Text>
@@ -109,7 +111,7 @@ export function ArchivedApps() {
 						>
 							Restore
 						</Button>
-					</li>
+					</Surface>
 				))}
 			</ul>
 			{workspaces.data?.truncated ||

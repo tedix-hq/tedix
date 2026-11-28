@@ -26,6 +26,7 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Progress } from "@/components/kumo/progress";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Surface } from "@/components/kumo/surface";
 import { Textarea } from "@/components/kumo/textarea";
 import { cn } from "@/lib/utils";
 
@@ -462,7 +463,12 @@ function ReviewApp({
 			aria-label="Review"
 			className="flex flex-1 flex-col gap-3 lg:min-h-0"
 		>
-			<header className="grid shrink-0 gap-2 rounded-xl border border-kumo-line bg-kumo-elevated p-3 sm:p-4">
+			<Surface
+				tier="panel"
+				variant="raised"
+				render={<header />}
+				className="grid shrink-0 gap-2 p-3 sm:p-4"
+			>
 				<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
 					<div className="min-w-0">
 						<Text
@@ -496,13 +502,14 @@ function ReviewApp({
 					value={total === 0 ? 0 : Math.round((reviewedCount / total) * 100)}
 					aria-label={`${reviewedCount} of ${total} reviewed`}
 				/>
-			</header>
+			</Surface>
 
 			<div className="grid flex-1 gap-3 lg:min-h-0 lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)]">
-				<nav
-					aria-label="Suggestions"
+				<Surface
+					tier="panel"
+					render={<nav aria-label="Suggestions" />}
 					className={cn(
-						"flex-col gap-2 rounded-xl border border-kumo-line bg-kumo-base p-2 lg:min-h-0",
+						"flex-col gap-2 p-2 lg:min-h-0",
 						mobileDetail ? "hidden lg:flex" : "flex",
 					)}
 				>
@@ -594,7 +601,7 @@ function ReviewApp({
 							</li>
 						)}
 					</ul>
-				</nav>
+				</Surface>
 
 				{selected && (
 					<CardDetail
@@ -687,18 +694,20 @@ function CardDetail({
 	const savedDate = savedAt ? savedAt.toLocaleString() : "earlier";
 	const replyChanged = draft.reply !== card.draft;
 	return (
-		<article
-			aria-labelledby={`review-card-${card.id}`}
-			className={cn(
-				"flex-col rounded-xl border border-kumo-line bg-kumo-base lg:min-h-0 lg:overflow-hidden",
-				className,
-			)}
-			onKeyDown={(event) => {
-				if ((event.metaKey || event.ctrlKey) && event.key === "s") {
-					event.preventDefault();
-					if (!busy && !upToDate) onSave();
-				}
-			}}
+		<Surface
+			tier="panel"
+			render={
+				<article
+					aria-labelledby={`review-card-${card.id}`}
+					onKeyDown={(event) => {
+						if ((event.metaKey || event.ctrlKey) && event.key === "s") {
+							event.preventDefault();
+							if (!busy && !upToDate) onSave();
+						}
+					}}
+				/>
+			}
+			className={cn("flex-col lg:min-h-0 lg:overflow-hidden", className)}
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-kumo-line px-3 py-2">
 				<Button
@@ -790,7 +799,7 @@ function CardDetail({
 				)}
 
 				{card.checks.length > 0 && (
-					<section className="grid gap-1 rounded-lg bg-kumo-warning-tint p-3">
+					<Alert variant="warning" className="gap-1 p-3">
 						<h4 className="m-0 text-sm font-semibold text-kumo-warning">
 							Still to check
 						</h4>
@@ -799,7 +808,7 @@ function CardDetail({
 								<li key={index}>{check}</li>
 							))}
 						</ul>
-					</section>
+					</Alert>
 				)}
 
 				{card.evidence.length > 0 && (
@@ -973,6 +982,6 @@ function CardDetail({
 					</Button>
 				</div>
 			</footer>
-		</article>
+		</Surface>
 	);
 }

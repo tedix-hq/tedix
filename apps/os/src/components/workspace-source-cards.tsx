@@ -5,6 +5,7 @@ import { friendlyProviderName } from "@/components/account-list";
 import { usableLogoUrl } from "@/lib/app-icon";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import {
@@ -100,10 +101,15 @@ export function WorkspaceSourceCards({
 				const target = sourceTarget(source);
 				return (
 					<li key={source.id} className="min-w-0">
-						<article
-							aria-label={source.name}
-							data-workspace-source={source.id}
-							className="flex h-full min-w-0 flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-base p-3"
+						<Surface
+							tier="panel"
+							render={
+								<article
+									aria-label={source.name}
+									data-workspace-source={source.id}
+								/>
+							}
+							className="flex h-full min-w-0 flex-col gap-3 p-3"
 						>
 							<div className="flex min-w-0 items-start gap-3">
 								{logo ? (
@@ -200,7 +206,7 @@ export function WorkspaceSourceCards({
 									</Button>
 								) : null}
 							</div>
-						</article>
+						</Surface>
 					</li>
 				);
 			})}

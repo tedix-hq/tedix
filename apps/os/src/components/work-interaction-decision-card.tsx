@@ -42,6 +42,7 @@ import { DecisionAttentionContext } from "@/components/decision-attention-contex
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Skeleton } from "@/components/kumo/skeleton";
+import { Surface } from "@/components/kumo/surface";
 import {
 	WorkDecisionCard,
 	type DecisionCardAction,
@@ -721,7 +722,7 @@ export function WorkInteractionDecisionCard({
 							</ul>
 						)}
 						{draft ? (
-							<div className="grid gap-1 rounded-lg border border-kumo-line p-3">
+							<Surface className="grid gap-1 p-3">
 								<p className="text-kumo-subtle">
 									{draft.delivery === "auto"
 										? "Sent automatically by"
@@ -729,7 +730,7 @@ export function WorkInteractionDecisionCard({
 									{drafterName ?? "your tedi"}
 								</p>
 								<p className="whitespace-pre-wrap">{draft.body}</p>
-							</div>
+							</Surface>
 						) : null}
 					</div>
 				}

@@ -6,6 +6,7 @@ import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activit
 import { ActivityRunningNow } from "./activity-running-now";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
 import { Link } from "./kumo/link";
+import { Surface } from "./kumo/surface";
 import { Text } from "./kumo/text";
 import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
 import {
@@ -132,9 +133,9 @@ function ShareUpdate({ onPosted }: { onPosted: () => void }) {
 	const [itemId, setItemId] = useState("");
 	const list = useInfiniteQuery(workItemPagesQueryOptions({}));
 	return (
-		<section
-			aria-label="Share an update"
-			className="grid gap-3 rounded-lg border border-kumo-line p-4"
+		<Surface
+			render={<section aria-label="Share an update" />}
+			className="grid gap-3 p-4"
 		>
 			{list.isError && (
 				<WorkReadFailure
@@ -178,7 +179,7 @@ function ShareUpdate({ onPosted }: { onPosted: () => void }) {
 					onPosted={onPosted}
 				/>
 			)}
-		</section>
+		</Surface>
 	);
 }
 

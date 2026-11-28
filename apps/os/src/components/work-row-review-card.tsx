@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { RowReviewSpec } from "@tedix/api-contract/schemas/os-row-review";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { Link } from "@/components/kumo/link";
 import {
@@ -111,9 +112,9 @@ export function WorkRowReviewCard({
 						const answer = answers[row.row];
 						const corrected = answer?.verdict === "corrected";
 						return (
-							<div
+							<Surface
 								key={row.row}
-								className="grid gap-2 rounded-lg border border-kumo-line p-3"
+								className="grid gap-2 p-3"
 								data-row-review-row={row.row}
 							>
 								<Text>
@@ -166,7 +167,7 @@ export function WorkRowReviewCard({
 										}
 									/>
 								)}
-							</div>
+							</Surface>
 						);
 					})}
 					<div className="flex items-center gap-3">

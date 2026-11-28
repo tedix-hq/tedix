@@ -11,6 +11,7 @@ import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces"
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { normalizeDocumentContent } from "@tedix/api-contract/utils/os-document";
 import { richTextOutline } from "@/components/document-outline";
@@ -137,9 +138,10 @@ export function SharedWorkspaceContents(props: {
 			className="flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row"
 			data-shared-workspace
 		>
-			<nav
-				aria-label="In this workspace"
-				className={`grid content-start gap-6 rounded-lg border border-kumo-line p-3 lg:w-80 lg:shrink-0 lg:overflow-y-auto${!showNavigation && (opened || props.appView) ? " max-lg:hidden" : ""}`}
+			<Surface
+				tier="panel"
+				render={<nav aria-label="In this workspace" />}
+				className={`grid content-start gap-6 p-3 lg:w-80 lg:shrink-0 lg:overflow-y-auto${!showNavigation && (opened || props.appView) ? " max-lg:hidden" : ""}`}
 			>
 				{leftOut ? (
 					<Text
@@ -232,7 +234,7 @@ export function SharedWorkspaceContents(props: {
 						</ul>
 					</section>
 				) : null}
-			</nav>
+			</Surface>
 			<section
 				aria-label={opened ? opened.file.title : "Reader"}
 				className={`flex min-w-0 flex-1 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto${!showNavigation && (opened || props.appView) ? "" : " max-lg:hidden"}`}

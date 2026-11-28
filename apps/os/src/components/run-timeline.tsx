@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Badge } from "@/components/kumo/badge";
+import { Surface } from "@/components/kumo/surface";
 import { Input } from "@/components/kumo/input";
 import { CodeBlock, CodeInline } from "@/components/kumo/code";
 import {
@@ -166,9 +167,9 @@ export function RunTimelineChart({
 				/>
 			</label>
 			{search.trim() && (
-				<div
+				<Surface
 					aria-label="Matching steps"
-					className="flex max-h-56 min-w-0 flex-wrap gap-2 overflow-y-auto rounded-lg border border-kumo-line bg-kumo-base p-2"
+					className="flex max-h-56 min-w-0 flex-wrap gap-2 overflow-y-auto p-2"
 				>
 					{timeline.events
 						.filter((event) =>
@@ -188,7 +189,7 @@ export function RunTimelineChart({
 								{formatDurationMs(event.durationMs) ?? "Time not recorded"}
 							</Button>
 						))}
-				</div>
+				</Surface>
 			)}
 			<MetricGrid columns={5} appearance="bounded" aria-label="Run summary">
 				<MetricItem
@@ -874,10 +875,7 @@ export function RunTimelineStep({
 							The request was accepted. This record is not the final reply.
 						</Text>
 					) : (
-						<div
-							data-output-sample
-							className="min-w-0 rounded-lg border border-kumo-line bg-kumo-base p-4"
-						>
+						<Surface data-output-sample className="min-w-0 p-4">
 							{!previewOnly && (
 								<RunStepResult
 									value={presentedResult.content}
@@ -892,7 +890,7 @@ export function RunTimelineStep({
 										: "Only part of the response was recorded."}
 								</Text>
 							)}
-						</div>
+						</Surface>
 					)
 				) : (
 					<Text as="p" tone="secondary">

@@ -8,6 +8,7 @@ import { FileText, CaretLeft, CaretRight } from "@phosphor-icons/react";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
 import { slideDeckLogo } from "@tedix/api-contract/utils/presentation-style";
 import { Button } from "./kumo/button";
+import { Surface } from "./kumo/surface";
 import {
 	Dialog,
 	DialogContent,
@@ -111,9 +112,9 @@ export function CitedOutput(props: Citation) {
 	return (
 		<div className="min-w-0">
 			{props.inline && (
-				<div className="max-h-80 overflow-auto rounded-md border border-kumo-line p-2">
+				<Surface className="max-h-80 overflow-auto p-2">
 					<Revision {...props} />
-				</div>
+				</Surface>
 			)}
 			<Button variant="ghost" onClick={() => setOpen(true)}>
 				<FileText aria-hidden="true" />

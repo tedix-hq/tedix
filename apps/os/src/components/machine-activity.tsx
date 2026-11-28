@@ -22,6 +22,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Loader } from "@/components/kumo/loader";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import {
 	type MachineAction,
@@ -85,11 +86,13 @@ function Lines({ lines, label }: { lines: readonly Line[]; label: string }) {
 	const signed = lines.some((line) => line.sign !== " ");
 	return (
 		<div className="min-w-0">
-			<pre
-				aria-label={label}
-				// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must be reachable by keyboard
-				tabIndex={0}
-				className="m-0 max-h-96 overflow-auto rounded-lg border border-kumo-hairline bg-kumo-tint px-2.5 py-2 font-mono text-kumo-default text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus"
+			<Surface
+				tier="well"
+				render={
+					// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must be reachable by keyboard
+					<pre aria-label={label} tabIndex={0} />
+				}
+				className="m-0 max-h-96 overflow-auto px-2.5 py-2 font-mono text-kumo-default text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus"
 			>
 				{shown.map((line, index) => (
 					<span
@@ -112,7 +115,7 @@ function Lines({ lines, label }: { lines: readonly Line[]; label: string }) {
 						{line.text}
 					</span>
 				))}
-			</pre>
+			</Surface>
 			{hidden ? (
 				<Button
 					type="button"

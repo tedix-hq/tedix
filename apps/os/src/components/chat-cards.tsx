@@ -29,6 +29,7 @@ import {
 } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { OsRouterLink } from "@/components/kumo/link-provider";
+import { Surface } from "@/components/kumo/surface";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -1795,7 +1796,10 @@ export function WorkflowOfferCard({
 }) {
 	return (
 		<li data-slot="workflow-offer-card" className="flex w-full justify-start">
-			<div className="flex w-full min-w-0 max-w-[860px] flex-wrap items-center gap-3 rounded-xl border border-kumo-hairline bg-kumo-base px-3.5 py-2.5">
+			<Surface
+				tier="panel"
+				className="flex w-full min-w-0 max-w-[860px] flex-wrap items-center gap-3 px-3.5 py-2.5"
+			>
 				<Text as="span" className="min-w-0 flex-1 break-words">
 					Start the {sanitizeUntrustedText(slug)} workflow
 				</Text>
@@ -1814,7 +1818,7 @@ export function WorkflowOfferCard({
 						Your account cannot start workflows.
 					</Text>
 				)}
-			</div>
+			</Surface>
 		</li>
 	);
 }

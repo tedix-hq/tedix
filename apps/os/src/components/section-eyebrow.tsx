@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Badge } from "@/components/kumo/badge";
 import { Text } from "@/components/kumo/text";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -55,18 +56,20 @@ export function SectionEyebrow({
 						consoleStyle ? "h-0" : "h-px bg-kumo-hairline",
 					)}
 				/>
-				{count !== undefined && (
-					<Text
-						as="span"
-						role={consoleStyle ? "label" : "caption"}
-						className={cn(
-							"shrink-0 text-kumo-subtle tabular-nums",
-							consoleStyle && "rounded-full bg-kumo-fill px-2 py-0.5",
-						)}
-					>
-						{formatCount(count)}
-					</Text>
-				)}
+				{count !== undefined &&
+					(consoleStyle ? (
+						<Badge variant="secondary" className="shrink-0 tabular-nums">
+							{formatCount(count)}
+						</Badge>
+					) : (
+						<Text
+							as="span"
+							role="caption"
+							className="shrink-0 text-kumo-subtle tabular-nums"
+						>
+							{formatCount(count)}
+						</Text>
+					))}
 			</div>
 			{actions ? (
 				<div className="min-w-0 w-full sm:w-auto sm:shrink-0">{actions}</div>
