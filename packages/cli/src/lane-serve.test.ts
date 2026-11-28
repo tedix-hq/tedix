@@ -3312,7 +3312,7 @@ describe("dispatcher admission", () => {
 				"codex",
 				true,
 			),
-		).toContain("no ready");
+		).toBe("Coordinator hold");
 		expect(dispatchSkip(item(), [], "codex", false)).toBeUndefined();
 	});
 	it("accepts only shift-assigned proposals with a Done when section when asked to", async () => {
