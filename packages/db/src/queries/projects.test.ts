@@ -90,15 +90,13 @@ function nextId(prefix: string): string {
 	return `${prefix}-${counter}`;
 }
 
-describe("organization-scoped project read recovery", () => {
-	function readFixture(failures: Error[]) {
+describe("organization-scoped project reads", () => {
+	function readFixture() {
 		let reads = 0;
 		const { db, sqlite } = fixture({
 			onPrepare(query) {
 				expect(query).toMatch(/^select /i);
 				reads++;
-				const error = failures.shift();
-				if (error) throw error;
 			},
 		});
 		sqlite
@@ -106,58 +104,21 @@ describe("organization-scoped project read recovery", () => {
 				"INSERT INTO projects (id, org_id, key, name, created_at) VALUES (?, ?, ?, ?, ?)",
 			)
 			.run("read-project", ORG, "READ", "Scoped project", NOW);
-		return { db, sqlite, reads: () => reads };
+		return { db, reads: () => reads };
 	}
 
-	it("recovers one completed D1 network failure without changing the tenant filter", async () => {
-		const { db, sqlite, reads } = readFixture([
-			new Error("query failed", {
-				cause: new Error("D1_ERROR: Network connection lost"),
-			}),
-		]);
+	it("scopes the read to the organization", async () => {
+		const { db, reads } = readFixture();
 		expect(
 			await getProjectByIdForOrganization(db, ORG, "read-project"),
-		).toMatchObject({
-			id: "read-project",
-			orgId: ORG,
-		});
-		expect(reads()).toBe(2);
-		expect(
-			sqlite.prepare("SELECT COUNT(*) AS count FROM projects").get(),
-		).toEqual({ count: 1 });
-		expect(
-			await getProjectByIdForOrganization(db, "other-org", "read-project"),
-		).toBeUndefined();
-		expect(reads()).toBe(3);
-	});
-
-	it("stops after two completed transient failures", async () => {
-		const error = new Error("D1_ERROR: Network connection lost");
-		const { db, reads } = readFixture([error, error, error]);
-		await expect(
-			getProjectByIdForOrganization(db, ORG, "read-project"),
-		).rejects.toMatchObject({ cause: error });
-		expect(reads()).toBe(2);
-	});
-
-	it("does not retry a permanent D1 error", async () => {
-		const error = new Error("D1_ERROR: SQLITE_CONSTRAINT");
-		const { db, reads } = readFixture([error]);
-		await expect(
-			getProjectByIdForOrganization(db, ORG, "read-project"),
-		).rejects.toMatchObject({ cause: error });
-		expect(reads()).toBe(1);
-	});
-
-	it("does not retry missing or foreign-organization projects", async () => {
-		const { db, reads } = readFixture([]);
+		).toMatchObject({ id: "read-project", orgId: ORG });
 		expect(
 			await getProjectByIdForOrganization(db, ORG, "missing"),
 		).toBeUndefined();
 		expect(
 			await getProjectByIdForOrganization(db, "other-org", "read-project"),
 		).toBeUndefined();
-		expect(reads()).toBe(2);
+		expect(reads()).toBe(3);
 	});
 });
 

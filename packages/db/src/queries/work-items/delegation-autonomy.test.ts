@@ -34,46 +34,17 @@ const input = {
 	},
 };
 describe("delegation FYI and correction lessons", () => {
-	it("recovers a transient lesson read without discarding a stored correction", async () => {
+	it("keeps lesson read failures closed", async () => {
 		const { db } = fixture();
-		await recordDelegationFyi(db, input);
-		await recordDelegationAutonomyFeedback(db, {
-			orgId: input.orgId,
-			workItemId: input.workItemId,
-			eventId: (await readDelegationFyi(db, input))!.id,
-			userId: "owner",
-			at: input.at,
-		});
-		const read = vi.spyOn(db, "selectDistinct").mockImplementationOnce(() => {
-			throw new Error("D1_ERROR: Network connection lost");
+		const read = vi.spyOn(db, "selectDistinct").mockImplementation(() => {
+			throw new Error("D1_ERROR: no such table");
 		});
 		try {
-			expect(await readDelegationAutonomyLessons(db, input.orgId)).toEqual([
-				"delegation:multi_hop_read",
-			]);
-			expect(read).toHaveBeenCalledTimes(2);
+			await expect(
+				readDelegationAutonomyLessons(db, input.orgId),
+			).rejects.toThrow("D1_ERROR: no such table");
 		} finally {
 			read.mockRestore();
-		}
-	});
-
-	it("keeps persistent or non-transient lesson failures closed", async () => {
-		const { db } = fixture();
-		for (const [message, attempts] of [
-			["D1_ERROR: Network connection lost", 2],
-			["D1_ERROR: no such table", 1],
-		] as const) {
-			const read = vi.spyOn(db, "selectDistinct").mockImplementation(() => {
-				throw new Error(message);
-			});
-			try {
-				await expect(
-					readDelegationAutonomyLessons(db, input.orgId),
-				).rejects.toThrow(message);
-				expect(read).toHaveBeenCalledTimes(attempts);
-			} finally {
-				read.mockRestore();
-			}
 		}
 	});
 

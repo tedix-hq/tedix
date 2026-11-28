@@ -39,7 +39,6 @@ import {
 } from "../schema/work-agent-sessions";
 import { workProjectHealthJudgments as schemaWorkProjectHealthJudgments } from "../schema/work-factory";
 import { tedis as schemaTedis } from "../schema/tedis";
-import { withTransientD1ReadRetry } from "../utils/d1-retry";
 import {
 	type WorkItemDisposition,
 	type WorkItemKind,
@@ -656,17 +655,13 @@ export async function getProjectByIdForOrganization(
 	id: string,
 ): Promise<Project | undefined> {
 	const { projects } = projectTables(db);
-	return withTransientD1ReadRetry(
-		"projects.getProjectByIdForOrganization",
-		async () =>
-			(
-				await db
-					.select()
-					.from(projects)
-					.where(and(eq(projects.id, id), eq(projects.orgId, orgId)))
-					.limit(1)
-			)[0],
-	);
+	return (
+		await db
+			.select()
+			.from(projects)
+			.where(and(eq(projects.id, id), eq(projects.orgId, orgId)))
+			.limit(1)
+	)[0];
 }
 
 /** The organization's active projects by key, for choosing where work goes. */

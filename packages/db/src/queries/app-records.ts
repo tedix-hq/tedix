@@ -47,7 +47,6 @@ import { appToolCspDomains as schemaAppToolCspDomains } from "../schema/configur
 import { organizations as schemaOrganizations } from "../schema/organizations";
 import { providerInstallations as schemaProviderInstallations } from "../schema/provider-installations";
 import { appTools as schemaAppTools } from "../schema/tools";
-import { withTransientD1ReadRetry } from "../utils/d1-retry";
 import { aggregateAppEntryMatchesSql } from "./aggregate-app-links";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 
@@ -670,83 +669,78 @@ function appSurfaceKey(slug: string, options?: ToolSelectionOptions): string {
  * Get app by slug with enabled tools (and tool type metadata)
  * Used by MCP to load tools quickly in one pass.
  */
-export function getAppBySlugWithTools(
+export async function getAppBySlugWithTools(
 	db: DbClient,
 	slug: string,
 	options?: ToolSelectionOptions,
 ) {
 	const apps = coreTable(db, schemaApps);
 	const appTools = coreTable(db, schemaAppTools);
-	return withTransientD1ReadRetry(`app ${slug} with tools`, async () => {
-		const app = await readIdentityRoutingValue(
-			db,
-			["app-surface-slug", slug],
-			async () => {
-				const [row] = await db
-					.select()
-					.from(apps)
-					.where(eq(apps.slug, slug))
-					.limit(1);
-				return row;
-			},
-		);
-		if (!app) return null;
-
-		const toolsById = new Map<string, typeof schemaAppTools.$inferSelect>();
-		{
-			const selection = options;
-			const rows = await db
+	const app = await readIdentityRoutingValue(
+		db,
+		["app-surface-slug", slug],
+		async () => {
+			const [row] = await db
 				.select()
-				.from(appTools)
-				.where(
-					and(
-						eq(appTools.appId, app.id),
-						...buildToolSelectionConditions(db, selection),
-					),
-				)
-				.orderBy(
-					sql`${appTools.sortOrder} ASC NULLS FIRST`,
-					sql`${appTools.createdAt} ASC NULLS FIRST`,
-				);
-			for (const row of rows) toolsById.set(row.id, row);
-		}
-		const tools = [...toolsById.values()].sort(compareAppToolOrder);
+				.from(apps)
+				.where(eq(apps.slug, slug))
+				.limit(1);
+			return row;
+		},
+	);
+	if (!app) return null;
 
-		const toolCsp = await getAppSurfaceCspDomains(
-			db,
-			tools.length ? [app.id] : [],
-		);
-		const toolCspByToolId = new Map<string, typeof toolCsp>();
-		for (const domain of toolCsp) {
-			const list = toolCspByToolId.get(domain.appToolId) ?? [];
-			list.push(domain);
-			toolCspByToolId.set(domain.appToolId, list);
-		}
+	const toolsById = new Map<string, typeof schemaAppTools.$inferSelect>();
+	{
+		const selection = options;
+		const rows = await db
+			.select()
+			.from(appTools)
+			.where(
+				and(
+					eq(appTools.appId, app.id),
+					...buildToolSelectionConditions(db, selection),
+				),
+			)
+			.orderBy(
+				sql`${appTools.sortOrder} ASC NULLS FIRST`,
+				sql`${appTools.createdAt} ASC NULLS FIRST`,
+			);
+		for (const row of rows) toolsById.set(row.id, row);
+	}
+	const tools = [...toolsById.values()].sort(compareAppToolOrder);
 
-		const toolsWithCsp = tools.map((tool) => {
-			const cspDomains = toolCspByToolId.get(tool.id) ?? [];
-			return {
-				...tool,
-				toolCspDomains: cspDomains.map((domain) => ({
-					toolId: tool.toolId,
-					domainType: domain.domainType,
-					domainUrl: domain.domainUrl,
-					active: domain.active ?? true,
-				})),
-			};
-		});
+	const toolCsp = await getAppSurfaceCspDomains(
+		db,
+		tools.length ? [app.id] : [],
+	);
+	const toolCspByToolId = new Map<string, typeof toolCsp>();
+	for (const domain of toolCsp) {
+		const list = toolCspByToolId.get(domain.appToolId) ?? [];
+		list.push(domain);
+		toolCspByToolId.set(domain.appToolId, list);
+	}
 
-		const catalogSurface = await getCatalogMcpSurfaceForApp(
-			db,
-			app.catalogAppId,
-		);
-
+	const toolsWithCsp = tools.map((tool) => {
+		const cspDomains = toolCspByToolId.get(tool.id) ?? [];
 		return {
-			app,
-			tools: await filterAppConnectionResourceTools(db, app, toolsWithCsp),
-			...catalogSurface,
+			...tool,
+			toolCspDomains: cspDomains.map((domain) => ({
+				toolId: tool.toolId,
+				domainType: domain.domainType,
+				domainUrl: domain.domainUrl,
+				active: domain.active ?? true,
+			})),
 		};
 	});
+
+	const catalogSurface = await getCatalogMcpSurfaceForApp(db, app.catalogAppId);
+
+	return {
+		app,
+		tools: await filterAppConnectionResourceTools(db, app, toolsWithCsp),
+		...catalogSurface,
+	};
 }
 
 /**
@@ -891,293 +885,266 @@ export async function getAppsBySlugsWithTools(
 	const appTools = coreTable(db, schemaAppTools);
 	if (requests.length === 0) return [];
 
-	return withTransientD1ReadRetry(
-		`${requests.length} app surface(s) with tools`,
-		async () => {
-			// ── apps ──────────────────────────────────────────────────────────────
-			// An entry with `appId` resolves by id; only entries without one fall
-			// back to the slug lookup.
-			const slugs = [
-				...new Set(requests.filter((r) => !r.appId).map((r) => r.slug)),
-			];
-			const ids = [
-				...new Set(
-					requests.map((r) => r.appId).filter((id): id is string => !!id),
-				),
-			];
-			const slugRows: Array<typeof schemaApps.$inferSelect> = [];
-			if (slugs.length) {
-				slugRows.push(
-					...(await readIdentityRoutingValue(
-						db,
-						["app-slugs", slugs],
-						async () =>
-							db
-								.select()
-								.from(apps)
-								.where(anyIds(db, apps.slug, slugs)),
-					)),
-				);
-			}
-			const idRows: Array<typeof schemaApps.$inferSelect> = [];
-			if (ids.length) {
-				idRows.push(
-					...(await readIdentityRoutingValue(db, ["app-ids", ids], async () =>
-						db
-							.select()
-							.from(apps)
-							.where(anyIds(db, apps.id, ids)),
-					)),
-				);
-			}
-			const appBySlug = new Map(slugRows.map((app) => [app.slug, app]));
-			const appById = new Map(idRows.map((app) => [app.id, app]));
+	// ── apps ──────────────────────────────────────────────────────────────
+	// An entry with `appId` resolves by id; only entries without one fall
+	// back to the slug lookup.
+	const slugs = [
+		...new Set(requests.filter((r) => !r.appId).map((r) => r.slug)),
+	];
+	const ids = [
+		...new Set(requests.map((r) => r.appId).filter((id): id is string => !!id)),
+	];
+	const slugRows: Array<typeof schemaApps.$inferSelect> = [];
+	if (slugs.length) {
+		slugRows.push(
+			...(await readIdentityRoutingValue(db, ["app-slugs", slugs], async () =>
+				db
+					.select()
+					.from(apps)
+					.where(anyIds(db, apps.slug, slugs)),
+			)),
+		);
+	}
+	const idRows: Array<typeof schemaApps.$inferSelect> = [];
+	if (ids.length) {
+		idRows.push(
+			...(await readIdentityRoutingValue(db, ["app-ids", ids], async () =>
+				db
+					.select()
+					.from(apps)
+					.where(anyIds(db, apps.id, ids)),
+			)),
+		);
+	}
+	const appBySlug = new Map(slugRows.map((app) => [app.slug, app]));
+	const appById = new Map(idRows.map((app) => [app.id, app]));
 
-			const requestedApp = (request: AppSurfaceRequest) =>
-				request.appId
-					? appById.get(request.appId)
-					: (slugRows.find(
-							(app) =>
-								app.slug === request.slug &&
-								app.organizationId === request.hostOrganizationId,
-						) ?? appBySlug.get(request.slug));
+	const requestedApp = (request: AppSurfaceRequest) =>
+		request.appId
+			? appById.get(request.appId)
+			: (slugRows.find(
+					(app) =>
+						app.slug === request.slug &&
+						app.organizationId === request.hostOrganizationId,
+				) ?? appBySlug.get(request.slug));
 
-			// Ownership facts for every source whose target sits outside its host.
-			const orgIds = new Set<string>();
-			for (const request of requests) {
-				const target = requestedApp(request);
-				if (!target || !request.hostOrganizationId) continue;
-				if (target.organizationId === request.hostOrganizationId) continue;
-				orgIds.add(target.organizationId);
-				orgIds.add(request.hostOrganizationId);
-			}
-			const trust = orgIds.size ? await getInstallationTrustPolicy(db) : null;
-			const providerGrants = new Set<string>();
-			if (orgIds.size) {
-				const grants = await db
-					.select({
-						providerOrganizationId:
-							providerInstallations.providerOrganizationId,
-						customerOrganizationId:
-							providerInstallations.customerOrganizationId,
-					})
-					.from(providerInstallations)
-					.where(
-						and(
-							eq(providerInstallations.status, "active"),
-							anyIds(db, providerInstallations.providerOrganizationId, [
-								...orgIds,
-							]),
-						),
-					);
-				for (const row of grants) {
-					if (!orgIds.has(row.customerOrganizationId)) continue;
-					providerGrants.add(
-						`${row.providerOrganizationId}:${row.customerOrganizationId}`,
-					);
-				}
-			}
-
-			// Positionally parallel to `requests`. An id entry without a host, or
-			// whose target the ownership rule refuses, is unresolved (`null`) —
-			// never silently re-resolved by its slug.
-			const resolvedApps = requests.map((request) => {
-				const target = requestedApp(request);
-				if (!target) return null;
-				if (!request.hostOrganizationId) return request.appId ? null : target;
-				return aggregateSourceAllowed(
-					request.hostOrganizationId,
-					target.organizationId,
-					trust,
-					providerGrants,
-				)
-					? target
-					: null;
-			});
-			const appRows = [
-				...new Map(
-					resolvedApps
-						.filter(
-							(app): app is typeof schemaApps.$inferSelect => app !== null,
-						)
-						.map((app) => [app.id, app]),
-				).values(),
-			];
-
-			// ── tools, grouped by identical tool selection ────────────────────────
-			// Requests overwhelmingly share the empty selection, so this is normally
-			// a single statement per selection group.
-			const selectionGroups = new Map<
-				string,
-				{ options: ToolSelectionOptions; appIds: string[] }
-			>();
-			for (const [index, request] of requests.entries()) {
-				const app = resolvedApps[index];
-				if (!app) continue;
-				const options: ToolSelectionOptions = {
-					toolIds: request.toolIds,
-					endpointPrefixes: request.endpointPrefixes,
-					projection: request.projection,
-				};
-				const signature = appSurfaceKey("", options);
-				const group = selectionGroups.get(signature) ?? { options, appIds: [] };
-				if (!group.appIds.includes(app.id)) group.appIds.push(app.id);
-				selectionGroups.set(signature, group);
-			}
-
-			const definitionApps = appRows.filter((app) =>
-				requests.some(
-					(request, index) =>
-						request.projection !== "contract" &&
-						resolvedApps[index]?.id === app.id,
+	// Ownership facts for every source whose target sits outside its host.
+	const orgIds = new Set<string>();
+	for (const request of requests) {
+		const target = requestedApp(request);
+		if (!target || !request.hostOrganizationId) continue;
+		if (target.organizationId === request.hostOrganizationId) continue;
+		orgIds.add(target.organizationId);
+		orgIds.add(request.hostOrganizationId);
+	}
+	const trust = orgIds.size ? await getInstallationTrustPolicy(db) : null;
+	const providerGrants = new Set<string>();
+	if (orgIds.size) {
+		const grants = await db
+			.select({
+				providerOrganizationId: providerInstallations.providerOrganizationId,
+				customerOrganizationId: providerInstallations.customerOrganizationId,
+			})
+			.from(providerInstallations)
+			.where(
+				and(
+					eq(providerInstallations.status, "active"),
+					anyIds(db, providerInstallations.providerOrganizationId, [...orgIds]),
 				),
 			);
-			const catalogAppIds = [
-				...new Set(
-					definitionApps
-						.map((app) => app.catalogAppId)
-						.filter((id): id is string => Boolean(id)),
-				),
-			];
-			const loadTools = async () => {
-				const bySelection = new Map<
-					string,
-					Map<
-						string,
-						Array<
-							typeof schemaAppTools.$inferSelect & { inputSchemaChars?: number }
-						>
-					>
-				>();
-				const seenBySelection = new Map<string, Set<string>>();
-				const reads = [...selectionGroups].flatMap(([signature, group]) => {
-					bySelection.set(
-						signature,
-						new Map(group.appIds.map((id) => [id, []])),
-					);
-					seenBySelection.set(signature, new Set());
-					const conditions = buildToolSelectionConditions(db, group.options);
-					return [
-						{
-							signature,
-							query: db
-								.select(
-									group.options.projection === "contract"
-										? {
-												...getColumns(appTools),
-												inputSchemaChars:
-													sql<number>`${coreStore(db) === "postgres" ? sql`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))` : sql`length(${appTools.inputSchema})`}`
-														.mapWith(Number)
-														.as("input_schema_chars"),
-												inputSchema: (coreStore(db) === "postgres"
-													? sql`'{"type":"object"}'::jsonb`
-													: sql`'{"type":"object"}'`
-												)
-													.mapWith(appTools.inputSchema)
-													.as("input_schema"),
-												outputSchema: sql<null>`null`.as("output_schema"),
-												outputTemplate: sql<null>`null`.as("output_template"),
-												icons: sql<null>`null`.as("icons"),
-												reviewDiff: sql<null>`null`.as("review_diff"),
-											}
-										: getColumns(appTools),
-								)
-								.from(appTools)
-								.where(
-									and(anyIds(db, appTools.appId, group.appIds), ...conditions),
-								)
-								.orderBy(
-									sql`${appTools.sortOrder} ASC NULLS FIRST`,
-									sql`${appTools.createdAt} ASC NULLS FIRST`,
-								),
-						},
-					];
-				});
-				// All selection groups share one batch round trip.
-				if (reads.length) {
-					const results = await db.batch(
-						batchNonEmpty(reads.map((read) => read.query)),
-					);
-					for (const [index, rows] of results.entries()) {
-						const { signature } = reads[index]!;
-						const seen = seenBySelection.get(signature)!;
-						const byApp = bySelection.get(signature)!;
-						for (const row of rows) {
-							if (seen.has(row.id)) continue;
-							seen.add(row.id);
-							byApp.get(row.appId)?.push(row);
-						}
-					}
-				}
-				for (const byApp of bySelection.values())
-					for (const rows of byApp.values()) rows.sort(compareAppToolOrder);
-				return bySelection;
-			};
-			const [toolsBySelection, cspDomains, catalogSurfaces] = await Promise.all(
-				[
-					loadTools(),
-					getAppSurfaceCspDomains(
-						db,
-						definitionApps.map((app) => app.id),
-					),
-					getCatalogMcpSurfacesForApps(db, catalogAppIds),
-				],
+		for (const row of grants) {
+			if (!orgIds.has(row.customerOrganizationId)) continue;
+			providerGrants.add(
+				`${row.providerOrganizationId}:${row.customerOrganizationId}`,
 			);
-			const toolCspByToolId = new Map<
-				string,
-				Array<typeof schemaAppToolCspDomains.$inferSelect>
-			>();
-			for (const row of cspDomains) {
-				const list = toolCspByToolId.get(row.appToolId) ?? [];
-				list.push(row);
-				toolCspByToolId.set(row.appToolId, list);
-			}
+		}
+	}
 
-			const prepared = requests.map((request, index) => {
-				const app = resolvedApps[index];
-				if (!app) return null;
-				const signature = appSurfaceKey("", {
-					toolIds: request.toolIds,
-					endpointPrefixes: request.endpointPrefixes,
-					projection: request.projection,
-				});
-				const tools = toolsBySelection.get(signature)?.get(app.id) ?? [];
-				const toolsWithCsp = tools.map((tool) => ({
-					...tool,
-					toolCspDomains: (toolCspByToolId.get(tool.id) ?? []).map(
-						(domain) => ({
-							toolId: tool.toolId,
-							domainType: domain.domainType,
-							domainUrl: domain.domainUrl,
-							active: domain.active ?? true,
-						}),
-					),
-				}));
-				return {
-					app,
-					tools: toolsWithCsp,
-					catalog:
-						catalogSurfaces.get(app.catalogAppId ?? "") ??
-						emptyCatalogMcpSurface(),
-				};
-			});
-			// One connection-resource read per organization, not per app.
-			const entries = prepared.flatMap((entry) =>
-				entry ? [{ app: entry.app, tools: entry.tools }] : [],
-			);
-			const filteredTools = await filterAppConnectionResourceToolsForApps(
-				db,
-				entries,
-			);
-			let cursor = 0;
-			return prepared.map((entry) => {
-				if (!entry) return null;
-				const tools = filteredTools[cursor] ?? [];
-				cursor += 1;
-				return { app: entry.app, tools, ...entry.catalog };
-			});
-		},
+	// Positionally parallel to `requests`. An id entry without a host, or
+	// whose target the ownership rule refuses, is unresolved (`null`) —
+	// never silently re-resolved by its slug.
+	const resolvedApps = requests.map((request) => {
+		const target = requestedApp(request);
+		if (!target) return null;
+		if (!request.hostOrganizationId) return request.appId ? null : target;
+		return aggregateSourceAllowed(
+			request.hostOrganizationId,
+			target.organizationId,
+			trust,
+			providerGrants,
+		)
+			? target
+			: null;
+	});
+	const appRows = [
+		...new Map(
+			resolvedApps
+				.filter((app): app is typeof schemaApps.$inferSelect => app !== null)
+				.map((app) => [app.id, app]),
+		).values(),
+	];
+
+	// ── tools, grouped by identical tool selection ────────────────────────
+	// Requests overwhelmingly share the empty selection, so this is normally
+	// a single statement per selection group.
+	const selectionGroups = new Map<
+		string,
+		{ options: ToolSelectionOptions; appIds: string[] }
+	>();
+	for (const [index, request] of requests.entries()) {
+		const app = resolvedApps[index];
+		if (!app) continue;
+		const options: ToolSelectionOptions = {
+			toolIds: request.toolIds,
+			endpointPrefixes: request.endpointPrefixes,
+			projection: request.projection,
+		};
+		const signature = appSurfaceKey("", options);
+		const group = selectionGroups.get(signature) ?? { options, appIds: [] };
+		if (!group.appIds.includes(app.id)) group.appIds.push(app.id);
+		selectionGroups.set(signature, group);
+	}
+
+	const definitionApps = appRows.filter((app) =>
+		requests.some(
+			(request, index) =>
+				request.projection !== "contract" && resolvedApps[index]?.id === app.id,
+		),
 	);
+	const catalogAppIds = [
+		...new Set(
+			definitionApps
+				.map((app) => app.catalogAppId)
+				.filter((id): id is string => Boolean(id)),
+		),
+	];
+	const loadTools = async () => {
+		const bySelection = new Map<
+			string,
+			Map<
+				string,
+				Array<
+					typeof schemaAppTools.$inferSelect & { inputSchemaChars?: number }
+				>
+			>
+		>();
+		const seenBySelection = new Map<string, Set<string>>();
+		const reads = [...selectionGroups].flatMap(([signature, group]) => {
+			bySelection.set(signature, new Map(group.appIds.map((id) => [id, []])));
+			seenBySelection.set(signature, new Set());
+			const conditions = buildToolSelectionConditions(db, group.options);
+			return [
+				{
+					signature,
+					query: db
+						.select(
+							group.options.projection === "contract"
+								? {
+										...getColumns(appTools),
+										inputSchemaChars:
+											sql<number>`${coreStore(db) === "postgres" ? sql`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))` : sql`length(${appTools.inputSchema})`}`
+												.mapWith(Number)
+												.as("input_schema_chars"),
+										inputSchema: (coreStore(db) === "postgres"
+											? sql`'{"type":"object"}'::jsonb`
+											: sql`'{"type":"object"}'`
+										)
+											.mapWith(appTools.inputSchema)
+											.as("input_schema"),
+										outputSchema: sql<null>`null`.as("output_schema"),
+										outputTemplate: sql<null>`null`.as("output_template"),
+										icons: sql<null>`null`.as("icons"),
+										reviewDiff: sql<null>`null`.as("review_diff"),
+									}
+								: getColumns(appTools),
+						)
+						.from(appTools)
+						.where(and(anyIds(db, appTools.appId, group.appIds), ...conditions))
+						.orderBy(
+							sql`${appTools.sortOrder} ASC NULLS FIRST`,
+							sql`${appTools.createdAt} ASC NULLS FIRST`,
+						),
+				},
+			];
+		});
+		// All selection groups share one batch round trip.
+		if (reads.length) {
+			const results = await db.batch(
+				batchNonEmpty(reads.map((read) => read.query)),
+			);
+			for (const [index, rows] of results.entries()) {
+				const { signature } = reads[index]!;
+				const seen = seenBySelection.get(signature)!;
+				const byApp = bySelection.get(signature)!;
+				for (const row of rows) {
+					if (seen.has(row.id)) continue;
+					seen.add(row.id);
+					byApp.get(row.appId)?.push(row);
+				}
+			}
+		}
+		for (const byApp of bySelection.values())
+			for (const rows of byApp.values()) rows.sort(compareAppToolOrder);
+		return bySelection;
+	};
+	const [toolsBySelection, cspDomains, catalogSurfaces] = await Promise.all([
+		loadTools(),
+		getAppSurfaceCspDomains(
+			db,
+			definitionApps.map((app) => app.id),
+		),
+		getCatalogMcpSurfacesForApps(db, catalogAppIds),
+	]);
+	const toolCspByToolId = new Map<
+		string,
+		Array<typeof schemaAppToolCspDomains.$inferSelect>
+	>();
+	for (const row of cspDomains) {
+		const list = toolCspByToolId.get(row.appToolId) ?? [];
+		list.push(row);
+		toolCspByToolId.set(row.appToolId, list);
+	}
+
+	const prepared = requests.map((request, index) => {
+		const app = resolvedApps[index];
+		if (!app) return null;
+		const signature = appSurfaceKey("", {
+			toolIds: request.toolIds,
+			endpointPrefixes: request.endpointPrefixes,
+			projection: request.projection,
+		});
+		const tools = toolsBySelection.get(signature)?.get(app.id) ?? [];
+		const toolsWithCsp = tools.map((tool) => ({
+			...tool,
+			toolCspDomains: (toolCspByToolId.get(tool.id) ?? []).map((domain) => ({
+				toolId: tool.toolId,
+				domainType: domain.domainType,
+				domainUrl: domain.domainUrl,
+				active: domain.active ?? true,
+			})),
+		}));
+		return {
+			app,
+			tools: toolsWithCsp,
+			catalog:
+				catalogSurfaces.get(app.catalogAppId ?? "") ?? emptyCatalogMcpSurface(),
+		};
+	});
+	// One connection-resource read per organization, not per app.
+	const entries = prepared.flatMap((entry) =>
+		entry ? [{ app: entry.app, tools: entry.tools }] : [],
+	);
+	const filteredTools = await filterAppConnectionResourceToolsForApps(
+		db,
+		entries,
+	);
+	let cursor = 0;
+	return prepared.map((entry) => {
+		if (!entry) return null;
+		const tools = filteredTools[cursor] ?? [];
+		cursor += 1;
+		return { app: entry.app, tools, ...entry.catalog };
+	});
 }
 
 /**
