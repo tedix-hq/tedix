@@ -4,6 +4,54 @@ import { Table as KumoTable } from "@cloudflare/kumo/components/table";
 import type * as React from "react";
 import { cn } from "./cn";
 
+const FOCUS_SCROLL_MARGIN = 8;
+
+const STICKY_STACKED_RESET =
+	"group-data-[mobile-layout=stacked]/table:max-sm:static group-data-[mobile-layout=stacked]/table:max-sm:z-auto group-data-[mobile-layout=stacked]/table:max-sm:bg-transparent group-data-[mobile-layout=stacked]/table:max-sm:before:hidden";
+
+function scrollFocusedCellIntoView(
+	container: HTMLDivElement,
+	target: EventTarget | null,
+) {
+	if (
+		!(target instanceof HTMLElement) ||
+		target === container ||
+		container.scrollWidth <= container.clientWidth + 1
+	)
+		return;
+	if (target.closest("[data-sticky]")) return;
+	const containerRect = container.getBoundingClientRect();
+	const targetRect = target.getBoundingClientRect();
+	if (targetRect.width === 0 && targetRect.height === 0) return;
+
+	const row = target.closest("tr");
+	const stickyLeft = row?.querySelector<HTMLElement>('[data-sticky="left"]');
+	const stickyRight = row?.querySelector<HTMLElement>('[data-sticky="right"]');
+	const leftInset =
+		stickyLeft && getComputedStyle(stickyLeft).position === "sticky"
+			? stickyLeft.getBoundingClientRect().width
+			: 0;
+	const rightInset =
+		stickyRight && getComputedStyle(stickyRight).position === "sticky"
+			? stickyRight.getBoundingClientRect().width
+			: 0;
+
+	const visibleLeft = containerRect.left + leftInset;
+	const visibleRight = containerRect.right - rightInset;
+
+	if (targetRect.right > visibleRight - FOCUS_SCROLL_MARGIN) {
+		const scrollRightDelta =
+			targetRect.right - (visibleRight - FOCUS_SCROLL_MARGIN);
+		const maxDelta = Math.max(
+			0,
+			targetRect.left - (visibleLeft + FOCUS_SCROLL_MARGIN),
+		);
+		container.scrollLeft += Math.min(scrollRightDelta, maxDelta);
+	} else if (targetRect.left < visibleLeft + FOCUS_SCROLL_MARGIN) {
+		container.scrollLeft -= visibleLeft + FOCUS_SCROLL_MARGIN - targetRect.left;
+	}
+}
+
 type TableProps = React.ComponentProps<typeof KumoTable> & {
 	containerClassName?: string;
 	scrollLabel?: string;
@@ -30,6 +78,9 @@ function Table({
 			aria-label={scrollLabel}
 			role={scrollLabel ? "region" : undefined}
 			tabIndex={scrollLabel ? 0 : undefined}
+			onFocus={(event) =>
+				scrollFocusedCellIntoView(event.currentTarget, event.target)
+			}
 		>
 			<KumoTable
 				data-slot="table"
@@ -95,7 +146,7 @@ function TableRow({
 			data-slot="table-row"
 			variant={variant ?? "default"}
 			className={cn(
-				"border-kumo-hairline border-b transition-colors even:bg-transparent even:[--kumo-table-row-bg:transparent] last:border-b-0 group-data-[mobile-layout=stacked]/table:max-sm:grid group-data-[mobile-layout=stacked]/table:max-sm:py-3 hover:bg-kumo-tint data-[state=selected]:bg-kumo-tint motion-reduce:transition-none",
+				"border-kumo-hairline border-b transition-colors even:bg-transparent even:[--kumo-table-row-bg:var(--color-kumo-base)] last:border-b-0 group-data-[mobile-layout=stacked]/table:max-sm:grid group-data-[mobile-layout=stacked]/table:max-sm:py-3 hover:bg-kumo-tint hover:[--kumo-table-row-bg:var(--color-kumo-tint)] data-[state=selected]:bg-kumo-tint motion-reduce:transition-none",
 				className,
 			)}
 			{...props}
@@ -105,6 +156,7 @@ function TableRow({
 
 function TableHead({
 	className,
+	sticky,
 	...props
 }: React.ComponentProps<typeof KumoTable.Head> & {
 	scope?: React.ComponentProps<"th">["scope"];
@@ -113,8 +165,11 @@ function TableHead({
 		<KumoTable.Head
 			role="columnheader"
 			data-slot="table-head"
+			data-sticky={sticky || undefined}
+			sticky={sticky}
 			className={cn(
 				"h-10 whitespace-nowrap text-left align-middle font-medium text-kumo-subtle type-tedix-body [&:has([role=checkbox])]:pr-0",
+				sticky && STICKY_STACKED_RESET,
 				className,
 			)}
 			{...props}
@@ -125,6 +180,7 @@ function TableHead({
 function TableCell({
 	className,
 	label,
+	sticky,
 	children,
 	...props
 }: React.ComponentProps<typeof KumoTable.Cell> & { label?: React.ReactNode }) {
@@ -132,6 +188,8 @@ function TableCell({
 		<KumoTable.Cell
 			role="cell"
 			data-slot="table-cell"
+			data-sticky={sticky || undefined}
+			sticky={sticky}
 			className={cn(
 				// Kumo's table root pins `text-base` (16px) and its cell adds no
 				// type class of its own, so an unstyled operational cell renders two
@@ -142,6 +200,7 @@ function TableCell({
 				// fragment (a truncated id, secondary metadata) belongs in a child
 				// element, which keeps its own size.
 				"whitespace-nowrap align-middle type-tedix-body [&:has([role=checkbox])]:pr-0 group-data-[mobile-layout=stacked]/table:max-sm:flex group-data-[mobile-layout=stacked]/table:max-sm:min-w-0 group-data-[mobile-layout=stacked]/table:max-sm:items-start group-data-[mobile-layout=stacked]/table:max-sm:justify-between group-data-[mobile-layout=stacked]/table:max-sm:gap-3 group-data-[mobile-layout=stacked]/table:max-sm:whitespace-normal group-data-[mobile-layout=stacked]/table:max-sm:break-words",
+				sticky && STICKY_STACKED_RESET,
 				className,
 			)}
 			{...props}
@@ -154,7 +213,9 @@ function TableCell({
 					>
 						{label}
 					</span>
-					<span className="min-w-0">{children}</span>
+					<span className="min-w-0 group-data-[mobile-layout=stacked]/table:max-sm:wrap-anywhere group-data-[mobile-layout=stacked]/table:max-sm:text-right">
+						{children}
+					</span>
 				</>
 			) : (
 				children

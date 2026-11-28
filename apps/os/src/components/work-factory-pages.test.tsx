@@ -139,12 +139,20 @@ describe("Work factory queue", () => {
 		expect(html).toContain("All work");
 	});
 
-	it("links every row to the stable item route", () => {
+	it("links every row to the stable item route on one unified stacked Kumo Table", () => {
 		const html = renderToStaticMarkup(<WorkItemsTable items={[item]} />);
+		const doc = new DOMParser().parseFromString(html, "text/html");
 		expect(html).toContain(`href="/work/items/${ITEM_ID}"`);
-		expect(html).toContain('class="m-0 grid list-none');
-		expect(html).toContain("md:hidden");
-		expect(html).toContain("hidden md:block");
+		expect(doc.querySelectorAll('[aria-label="Work queue"]')).toHaveLength(1);
+		expect(
+			doc
+				.querySelector('[data-slot="table"]')
+				?.getAttribute("data-mobile-layout"),
+		).toBe("stacked");
+		const headers = [...doc.querySelectorAll("th")];
+		expect(headers).toHaveLength(6);
+		for (const header of headers)
+			expect(header.getAttribute("scope")).toBe("col");
 	});
 
 	it("renders row titles as records, not as a page of hyperlinks", () => {
@@ -161,7 +169,7 @@ describe("Work factory queue", () => {
 		expect(html).toContain("focus-visible:ring-kumo-focus");
 	});
 
-	it("keeps mobile outcome metadata readable without a wide table", () => {
+	it("keeps mobile outcome metadata readable without dual DOM or a Full title collapsible", () => {
 		const html = renderToStaticMarkup(<WorkItemsTable items={[item]} />);
 
 		expect(html).toContain('aria-label="Work queue"');
@@ -171,54 +179,16 @@ describe("Work factory queue", () => {
 		expect(html).toContain("Kind");
 		expect(html).toContain("Operations");
 		expect(html).toContain("Updated");
-		expect(html).toContain("min-w-[44rem] table-fixed xl:min-w-[54rem]");
+		expect(html).toContain("table-fixed sm:min-w-[44rem] xl:min-w-[54rem]");
 		expect(html).toContain(
-			'<span class="line-clamp-2 wrap-anywhere">Verify the customer export</span>',
+			'<span class="wrap-anywhere sm:line-clamp-2">Verify the customer export</span>',
 		);
-		expect(html).toContain("min-h-11 min-w-0 flex-1 flex-col items-start");
-		expect(html).toContain("text-left");
-		expect(html).toContain("Full title");
-		expect(html).toContain("basis-full flex-wrap");
-		expect(html).toContain("type-tedix-label");
-		expect(html).not.toContain(
-			"flex min-h-7 min-w-0 items-center gap-2 overflow-hidden",
-		);
+		expect(html).not.toContain("Full title");
 		expect(html).toContain("py-2! whitespace-normal");
 		expect(html).toContain('title="Owner: Owner name unavailable"');
-		expect(html).toContain("hidden truncate py-2! xl:table-cell");
 	});
 
-	it("reveals complete long titles without opening phone queue items", async () => {
-		const title =
-			"InvestigateTheUnbrokenCustomerExportIdentifierAndDocumentEveryRequiredFollowUp";
-		const host = document.createElement("div");
-		const root = createRoot(host);
-		await act(async () =>
-			root.render(<WorkItemsTable items={[{ ...item, title }]} />),
-		);
-		const mobileQueue = host.querySelector('[aria-label="Work queue"]');
-		const mobileTitle = mobileQueue?.querySelector(
-			`a[href="/work/items/${ITEM_ID}"] span`,
-		);
-		const disclosure = [
-			...(mobileQueue?.querySelectorAll("button") ?? []),
-		].find((button) => button.textContent === "Full title");
-
-		expect(mobileTitle?.textContent).toBe(title);
-		expect(mobileTitle?.className).toContain("wrap-anywhere");
-		expect(mobileTitle?.className).toContain("line-clamp-2");
-		expect(disclosure?.getAttribute("aria-expanded")).toBe("false");
-
-		await act(async () => disclosure?.click());
-
-		expect(disclosure?.getAttribute("aria-expanded")).toBe("true");
-		expect(disclosure?.parentElement?.nextElementSibling?.textContent).toBe(
-			title,
-		);
-		await act(async () => root.unmount());
-	});
-
-	it("wraps long unbroken owner names inside phone queue rows", () => {
+	it("wraps long unbroken owner names inside stacked queue rows", () => {
 		const owner = "UnbreakableOwnerNameWithoutAnySpacesThatKeepsGoingAndGoing";
 		const html = renderToStaticMarkup(
 			<WorkItemsTable
@@ -227,50 +197,16 @@ describe("Work factory queue", () => {
 			/>,
 		);
 		const doc = new DOMParser().parseFromString(html, "text/html");
-		const ownerCell = [...doc.querySelectorAll("dd")].find((cell) =>
-			cell.textContent?.includes(owner),
+		const ownerCell = doc.querySelector<HTMLTableCellElement>(
+			`td[title="Owner: ${owner}"]`,
 		);
 
 		expect(ownerCell).not.toBeNull();
-		expect(ownerCell?.className).toContain("break-words");
-		expect(ownerCell?.getAttribute("title")).toBe(`Owner: ${owner}`);
-		const ownerWrapper = ownerCell?.parentElement;
-		expect(ownerWrapper?.className).toContain("min-w-0");
-		expect(ownerWrapper?.className).toContain("max-w-full");
-	});
-
-	it("wraps kind and updated metadata inside phone queue rows", () => {
-		const html = renderToStaticMarkup(<WorkItemsTable items={[item]} />);
-		const doc = new DOMParser().parseFromString(html, "text/html");
-		const kindCell = [...doc.querySelectorAll("dd")].find(
-			(cell) => cell.textContent?.trim() === "Operations task",
+		expect(ownerCell?.textContent).toContain(owner);
+		expect(ownerCell?.className).toContain("max-sm:break-words");
+		expect(ownerCell?.querySelector("span:last-child")?.className).toContain(
+			"wrap-anywhere",
 		);
-		const updatedCell = [...doc.querySelectorAll("dd")].find(
-			(cell) => cell.querySelector("time") !== null,
-		);
-
-		expect(kindCell?.className).toContain("break-words");
-		expect(updatedCell?.className).toContain("break-words");
-	});
-
-	it("keeps phone metadata separators with the values they introduce", () => {
-		const html = renderToStaticMarkup(<WorkItemsTable items={[item]} />);
-		const doc = new DOMParser().parseFromString(html, "text/html");
-		const metadata = doc.querySelector("dl");
-		const wrappingGroups = [...(metadata?.children ?? [])];
-
-		expect(wrappingGroups).toHaveLength(3);
-		expect(wrappingGroups.map((group) => group.tagName)).toEqual([
-			"DIV",
-			"DIV",
-			"DIV",
-		]);
-		for (const group of wrappingGroups.slice(1)) {
-			expect(group.className).toContain("flex");
-			const value = group.querySelector("dd");
-			expect(value?.firstElementChild?.textContent?.trim()).toBe("·");
-			expect(value?.children.length).toBe(2);
-		}
 	});
 
 	it("names the owner without exposing the underlying identifier", () => {
@@ -353,7 +289,7 @@ describe("Work factory queue", () => {
 		expect(html).not.toContain(">Disposition<");
 		expect(html).not.toContain(">Accepted<");
 		expect(html).toContain("Evaluation required");
-		expect(html).toContain("min-w-[38rem] table-fixed xl:min-w-[48rem]");
+		expect(html).toContain("table-fixed sm:min-w-[38rem] xl:min-w-[48rem]");
 	});
 
 	it("labels readiness gates that have not been evaluated", () => {

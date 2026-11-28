@@ -69,7 +69,6 @@ import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import {
 	Page,
 	PageBack,
-	Collection,
 	PageGrid,
 	SectionCollection,
 } from "@/components/kumo/page";
@@ -752,108 +751,6 @@ function WorkItemCompletion({ itemId }: { itemId: string }) {
 	);
 }
 
-function WorkItemMobileList({
-	items,
-	principalNames,
-	readiness,
-	showDisposition,
-	showReadiness,
-}: {
-	items: WorkItemSummary[];
-	principalNames?: PrincipalNames;
-	readiness?: Map<string, WorkItemReadiness>;
-	showDisposition: boolean;
-	showReadiness: boolean;
-}) {
-	useOsFormattingPreferences();
-	return (
-		<Collection
-			appearance="inline"
-			aria-label="Work queue"
-			className="border-kumo-line border-y md:hidden"
-		>
-			{items.map((item) => {
-				const updatedAt = item.updatedAt ?? item.createdAt;
-				return (
-					<li className="group min-w-0 py-1" key={item.id}>
-						<Collapsible className="min-w-0">
-							<div className="flex min-w-0 items-start gap-1">
-								<Link
-									variant="record"
-									href={`/work/items/${item.id}`}
-									className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center py-1 text-left font-medium leading-snug coarse:min-h-11"
-								>
-									<span className="line-clamp-2 wrap-anywhere">
-										{item.title}
-									</span>
-								</Link>
-								<CollapsibleDefaultTrigger className="shrink-0 px-1 type-tedix-label">
-									Full title
-								</CollapsibleDefaultTrigger>
-							</div>
-							<CollapsibleDefaultContent className="wrap-anywhere pb-1 text-kumo-subtle type-tedix-label">
-								{item.title}
-							</CollapsibleDefaultContent>
-						</Collapsible>
-						<div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-1">
-							{showDisposition ? (
-								<Badge variant={dispositionVariant(item.disposition)}>
-									{OS_COPY.work.dispositions[item.disposition]}
-								</Badge>
-							) : null}
-							{showReadiness ? (
-								<ReadinessStatus state={readiness?.get(item.id)} />
-							) : null}
-							<dl className="m-0 flex min-w-0 basis-full flex-wrap items-center gap-x-1 gap-y-0.5 text-kumo-subtle type-tedix-label">
-								<div className="min-w-0">
-									<dt className="sr-only">Kind</dt>
-									<dd className="m-0 break-words text-kumo-default">
-										{OS_COPY.work.kinds[item.workKind] ??
-											OS_COPY.work.kinds.other}
-									</dd>
-								</div>
-								<div className="flex min-w-0 max-w-full items-baseline">
-									<dt className="sr-only">Updated</dt>
-									<dd className="m-0 flex min-w-0 items-baseline gap-x-1 break-words">
-										<span className="shrink-0" aria-hidden="true">
-											·
-										</span>
-										<time dateTime={updatedAt} title={absoluteTime(updatedAt)}>
-											{absoluteDate(updatedAt)}
-										</time>
-									</dd>
-								</div>
-								<div className="flex min-w-0 max-w-full items-baseline">
-									<dt className="sr-only">{OS_COPY.work.owner}</dt>
-									<dd
-										className="m-0 flex min-w-0 items-baseline gap-x-1 break-words"
-										title={workOwnerTitle(
-											item.accountableOwnerType,
-											item.accountableOwnerId,
-											principalNames,
-										)}
-									>
-										<span className="shrink-0" aria-hidden="true">
-											·
-										</span>
-										<span className="min-w-0 break-words">
-											{workOwnerName(
-												item.accountableOwnerType,
-												item.accountableOwnerId,
-												principalNames,
-											)}
-										</span>
-									</dd>
-								</div>
-							</dl>
-						</div>
-					</li>
-				);
-			})}
-		</Collection>
-	);
-}
-
 export function WorkItemsTable({
 	items,
 	principalNames,
@@ -870,134 +767,126 @@ export function WorkItemsTable({
 }) {
 	useOsFormattingPreferences();
 	return (
-		<>
-			<WorkItemMobileList
-				items={items}
-				principalNames={principalNames}
-				readiness={readiness}
-				showDisposition={showDisposition}
-				showReadiness={showReadiness}
-			/>
-			<Table
-				scrollLabel="Work queue"
-				containerClassName="hidden md:block"
-				className={
-					showDisposition
-						? "min-w-[44rem] table-fixed xl:min-w-[54rem]"
-						: "min-w-[38rem] table-fixed xl:min-w-[48rem]"
-				}
-			>
-				<TableHeader>
-					<TableRow>
+		<Table
+			scrollLabel="Work queue"
+			mobileLayout="stacked"
+			className={
+				showDisposition
+					? "table-fixed sm:min-w-[44rem] xl:min-w-[54rem]"
+					: "table-fixed sm:min-w-[38rem] xl:min-w-[48rem]"
+			}
+		>
+			<TableHeader>
+				<TableRow>
+					<TableHead
+						scope="col"
+						className={
+							showDisposition ? "w-[42%] xl:w-[34%]" : "w-[50%] xl:w-[40%]"
+						}
+					>
+						Outcome
+					</TableHead>
+					{showDisposition ? (
+						<TableHead scope="col" className="w-[15%] xl:w-[12%]">
+							Status
+						</TableHead>
+					) : null}
+					{showReadiness ? (
 						<TableHead
+							scope="col"
 							className={
-								showDisposition ? "w-[42%] xl:w-[34%]" : "w-[50%] xl:w-[40%]"
+								showDisposition ? "w-[15%] xl:w-[12%]" : "w-[20%] xl:w-[15%]"
 							}
 						>
-							Outcome
+							Readiness
 						</TableHead>
-						{showDisposition ? (
-							<TableHead className="w-[15%] xl:w-[12%]">Status</TableHead>
-						) : null}
-						{showReadiness ? (
-							<TableHead
-								className={
-									showDisposition ? "w-[15%] xl:w-[12%]" : "w-[20%] xl:w-[15%]"
-								}
-							>
-								Readiness
-							</TableHead>
-						) : null}
-						<TableHead
-							className={
-								showDisposition ? "w-[12%] xl:w-[11%]" : "w-[14%] xl:w-[14%]"
-							}
-						>
-							Kind
-						</TableHead>
-						<TableHead className="hidden xl:table-cell xl:w-[21%]">
-							{OS_COPY.work.owner}
-						</TableHead>
-						<TableHead className="w-[16%] xl:w-[10%]">Updated</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{items.map((item) => {
-						const state = readiness?.get(item.id);
-						return (
-							<TableRow key={item.id} className="group">
-								<TableCell className="py-2! whitespace-normal">
-									<Link
-										variant="record"
-										href={`/work/items/${item.id}`}
-										className="font-medium"
-									>
-										<span className="line-clamp-2">{item.title}</span>
-									</Link>
-									<div className="flex min-w-0 items-center gap-1.5">
-										<Text
-											as="span"
-											role="label"
-											tone="secondary"
-											className="truncate xl:hidden"
-											title={workOwnerTitle(
-												item.accountableOwnerType,
-												item.accountableOwnerId,
-												principalNames,
-											)}
-										>
-											{workOwnerName(
-												item.accountableOwnerType,
-												item.accountableOwnerId,
-												principalNames,
-											)}
-										</Text>
-									</div>
-								</TableCell>
-								{showDisposition ? (
-									<TableCell className="py-2!">
-										<Badge variant={dispositionVariant(item.disposition)}>
-											{OS_COPY.work.dispositions[item.disposition]}
-										</Badge>
-									</TableCell>
-								) : null}
-								{showReadiness ? (
-									<TableCell className="py-2!">
-										<ReadinessStatus state={state} />
-									</TableCell>
-								) : null}
-								<TableCell className="py-2!">
-									{OS_COPY.work.kinds[item.workKind] ??
-										OS_COPY.work.kinds.other}
-								</TableCell>
-								<TableCell
-									className="hidden truncate py-2! xl:table-cell"
-									title={workOwnerTitle(
-										item.accountableOwnerType,
-										item.accountableOwnerId,
-										principalNames,
-									)}
+					) : null}
+					<TableHead
+						scope="col"
+						className={
+							showDisposition ? "w-[12%] xl:w-[11%]" : "w-[14%] xl:w-[14%]"
+						}
+					>
+						Kind
+					</TableHead>
+					<TableHead scope="col" className="hidden xl:table-cell xl:w-[21%]">
+						{OS_COPY.work.owner}
+					</TableHead>
+					<TableHead scope="col" className="w-[16%] xl:w-[10%]">
+						Updated
+					</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{items.map((item) => {
+					const state = readiness?.get(item.id);
+					const updatedAt = item.updatedAt ?? item.createdAt;
+					const ownerName = workOwnerName(
+						item.accountableOwnerType,
+						item.accountableOwnerId,
+						principalNames,
+					);
+					const ownerTitle = workOwnerTitle(
+						item.accountableOwnerType,
+						item.accountableOwnerId,
+						principalNames,
+					);
+					return (
+						<TableRow key={item.id} className="group">
+							<TableCell className="py-2! whitespace-normal">
+								<Link
+									variant="record"
+									href={`/work/items/${item.id}`}
+									className="font-medium max-sm:flex max-sm:min-h-11 max-sm:items-center max-sm:py-1"
 								>
-									{workOwnerName(
-										item.accountableOwnerType,
-										item.accountableOwnerId,
-										principalNames,
-									)}
-								</TableCell>
-								<TableCell className="py-2!">
-									<time
-										dateTime={item.updatedAt ?? item.createdAt}
-										title={absoluteTime(item.updatedAt ?? item.createdAt)}
+									<span className="wrap-anywhere sm:line-clamp-2">
+										{item.title}
+									</span>
+								</Link>
+								<div className="hidden min-w-0 items-center gap-1.5 sm:flex xl:hidden">
+									<Text
+										as="span"
+										role="label"
+										tone="secondary"
+										className="truncate"
+										title={ownerTitle}
 									>
-										{absoluteDate(item.updatedAt ?? item.createdAt)}
-									</time>
+										{ownerName}
+									</Text>
+								</div>
+							</TableCell>
+							{showDisposition ? (
+								<TableCell className="py-2!" label="Status">
+									<Badge variant={dispositionVariant(item.disposition)}>
+										{OS_COPY.work.dispositions[item.disposition]}
+									</Badge>
 								</TableCell>
-							</TableRow>
-						);
-					})}
-				</TableBody>
-			</Table>
-		</>
+							) : null}
+							{showReadiness ? (
+								<TableCell className="py-2!" label="Readiness">
+									<ReadinessStatus state={state} />
+								</TableCell>
+							) : null}
+							<TableCell className="py-2!" label="Kind">
+								{OS_COPY.work.kinds[item.workKind] ?? OS_COPY.work.kinds.other}
+							</TableCell>
+							<TableCell
+								className="py-2! sm:hidden xl:table-cell xl:truncate"
+								label={OS_COPY.work.owner}
+								title={ownerTitle}
+							>
+								{ownerName}
+							</TableCell>
+							<TableCell className="py-2!" label="Updated">
+								<time dateTime={updatedAt} title={absoluteTime(updatedAt)}>
+									{absoluteDate(updatedAt)}
+								</time>
+							</TableCell>
+						</TableRow>
+					);
+				})}
+			</TableBody>
+		</Table>
 	);
 }
 

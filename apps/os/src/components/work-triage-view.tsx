@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CaretDown } from "@phosphor-icons/react";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import { useId, useMemo, useState } from "react";
-import { Button } from "@/components/kumo/button";
+import { Button, ButtonGroup } from "@/components/kumo/button";
 import {
 	Dialog,
 	DialogContent,
@@ -10,6 +11,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { Empty } from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
@@ -130,6 +137,12 @@ export function triageQueueOptions(
 	];
 }
 
+const SECONDARY_EXITS: readonly Exclude<TriageExit, "accept">[] = [
+	"decline",
+	"duplicate",
+	"snooze",
+];
+
 export function TriageTable({
 	items,
 	projectNames,
@@ -146,20 +159,35 @@ export function TriageTable({
 		<Table
 			scrollLabel="Triage"
 			mobileLayout="stacked"
-			className="table-fixed sm:min-w-[60rem]"
+			className="table-fixed sm:min-w-[44rem]"
 		>
 			<TableHeader>
 				<TableRow>
-					<TableHead className="w-[26%]">Title</TableHead>
-					<TableHead className="w-[13%]">{OS_COPY.work.project}</TableHead>
-					<TableHead className="w-[12%]">{OS_COPY.work.owner}</TableHead>
-					<TableHead className="w-[8%]">Priority</TableHead>
-					<TableHead className="w-[9%]">Proposed</TableHead>
-					{onExit ? <TableHead className="w-[32%]">Decide</TableHead> : null}
+					<TableHead scope="col" className={onExit ? "w-[32%]" : "w-[38%]"}>
+						Title
+					</TableHead>
+					<TableHead scope="col" className={onExit ? "w-[16%]" : "w-[20%]"}>
+						{OS_COPY.work.project}
+					</TableHead>
+					<TableHead scope="col" className={onExit ? "w-[14%]" : "w-[18%]"}>
+						{OS_COPY.work.owner}
+					</TableHead>
+					<TableHead scope="col" className={onExit ? "w-[10%]" : "w-[11%]"}>
+						Priority
+					</TableHead>
+					<TableHead scope="col" className={onExit ? "w-[12%]" : "w-[13%]"}>
+						Proposed
+					</TableHead>
+					{onExit ? (
+						<TableHead scope="col" sticky="right" className="w-[16%]">
+							Decide
+						</TableHead>
+					) : null}
 				</TableRow>
 			</TableHeader>
 			<TableBody>
 				{items.map((item) => {
+					const title = plainWorkText(item.title);
 					const project = item.projectId
 						? projectNames.get(item.projectId)
 						: undefined;
@@ -176,9 +204,7 @@ export function TriageTable({
 									href={`/work/items/${item.id}`}
 									className="font-medium"
 								>
-									<span className="line-clamp-2">
-										{plainWorkText(item.title)}
-									</span>
+									<span className="line-clamp-2">{title}</span>
 								</Link>
 							</TableCell>
 							<TableCell
@@ -212,19 +238,51 @@ export function TriageTable({
 								</time>
 							</TableCell>
 							{onExit ? (
-								<TableCell className="py-2! whitespace-normal" label="Decide">
-									<div className="flex min-w-0 flex-wrap gap-1">
-										{(Object.keys(EXIT_LABELS) as TriageExit[]).map((exit) => (
-											<Button
-												key={exit}
-												size="sm"
-												variant={exit === "accept" ? "default" : "outline"}
-												onClick={() => onExit(exit, item)}
-											>
-												{EXIT_LABELS[exit]}
-											</Button>
-										))}
-									</div>
+								<TableCell
+									sticky="right"
+									className="py-2! whitespace-normal"
+									label="Decide"
+								>
+									<ButtonGroup aria-label={`Decide ${title}`}>
+										<Button
+											size="sm"
+											variant="default"
+											onClick={() => onExit("accept", item)}
+										>
+											{EXIT_LABELS.accept}
+										</Button>
+										<DropdownMenu>
+											<DropdownMenuTrigger
+												render={
+													<Button
+														size="sm"
+														variant="outline"
+														className="px-2"
+														aria-label={`More decisions for ${title}`}
+														icon={
+															<CaretDown
+																aria-hidden="true"
+																className="size-3.5"
+															/>
+														}
+													/>
+												}
+											/>
+											<DropdownMenuContent align="end">
+												{SECONDARY_EXITS.map((exit) => (
+													<DropdownMenuItem
+														key={exit}
+														variant={
+															exit === "decline" ? "destructive" : "default"
+														}
+														onClick={() => onExit(exit, item)}
+													>
+														{EXIT_LABELS[exit]}
+													</DropdownMenuItem>
+												))}
+											</DropdownMenuContent>
+										</DropdownMenu>
+									</ButtonGroup>
 								</TableCell>
 							) : null}
 						</TableRow>
@@ -553,11 +611,19 @@ export function NeedsProjectTable({
 		>
 			<TableHeader>
 				<TableRow>
-					<TableHead className="w-[40%]">Title</TableHead>
-					<TableHead className="w-[18%]">{OS_COPY.work.owner}</TableHead>
-					<TableHead className="w-[12%]">Started</TableHead>
+					<TableHead scope="col" className="w-[40%]">
+						Title
+					</TableHead>
+					<TableHead scope="col" className="w-[18%]">
+						{OS_COPY.work.owner}
+					</TableHead>
+					<TableHead scope="col" className="w-[12%]">
+						Started
+					</TableHead>
 					{onMove ? (
-						<TableHead className="w-[30%]">{OS_COPY.work.project}</TableHead>
+						<TableHead scope="col" className="w-[30%]">
+							{OS_COPY.work.project}
+						</TableHead>
 					) : null}
 				</TableRow>
 			</TableHeader>

@@ -291,19 +291,28 @@ export function AllWorkTable({
 		<Table
 			scrollLabel="All work"
 			mobileLayout="stacked"
-			className="table-fixed sm:min-w-[82rem]"
+			className="table-fixed sm:min-w-[54rem]"
 		>
 			<TableHeader>
 				<TableRow>
-					<TableHead className="w-[16%]">Title</TableHead>
-					<TableHead className="w-[8%]">{OS_COPY.work.status}</TableHead>
-					<TableHead className="w-[23%]">Next action</TableHead>
-					<TableHead className="w-[9%]">{OS_COPY.work.project}</TableHead>
-					<TableHead className="w-[9%]">{OS_COPY.work.owner}</TableHead>
-					<TableHead className="w-[8%]">Executor</TableHead>
-					<TableHead className="w-[6%]">Priority</TableHead>
-					<TableHead className="w-[13%]">Epic</TableHead>
-					<TableHead className="w-[8%]">{OS_COPY.work.due}</TableHead>
+					<TableHead scope="col" sticky="left" className="w-[24%]">
+						Title
+					</TableHead>
+					<TableHead scope="col" className="w-[12%]">
+						{OS_COPY.work.status}
+					</TableHead>
+					<TableHead scope="col" className="w-[25%]">
+						Next action
+					</TableHead>
+					<TableHead scope="col" className="w-[15%]">
+						{OS_COPY.work.project}
+					</TableHead>
+					<TableHead scope="col" className="w-[14%]">
+						{OS_COPY.work.owner}
+					</TableHead>
+					<TableHead scope="col" className="w-[10%]">
+						{OS_COPY.work.due}
+					</TableHead>
 				</TableRow>
 			</TableHeader>
 			<TableBody>
@@ -316,6 +325,7 @@ export function AllWorkTable({
 						item.accountableOwnerId,
 						principalNames,
 					);
+					const executor = executorLabel(item);
 					const dueOn = due(item);
 					const epic = epicOf(item, items);
 					const next = nextWorkAction(item, owner, now, principalNames);
@@ -334,7 +344,7 @@ export function AllWorkTable({
 					);
 					return (
 						<TableRow key={item.id}>
-							<TableCell className="py-2! whitespace-normal">
+							<TableCell sticky="left" className="py-2! whitespace-normal">
 								<Link
 									variant="record"
 									href={`/work/items/${item.id}`}
@@ -345,10 +355,18 @@ export function AllWorkTable({
 									</span>
 								</Link>
 							</TableCell>
-							<TableCell className="py-2!" label={OS_COPY.work.status}>
-								<Badge variant={dispositionVariant(item.disposition)}>
-									{OS_COPY.work.dispositions[item.disposition]}
-								</Badge>
+							<TableCell
+								className="py-2! whitespace-normal align-top!"
+								label={OS_COPY.work.status}
+							>
+								<div className="grid gap-1 max-sm:justify-items-end">
+									<Badge variant={dispositionVariant(item.disposition)}>
+										{OS_COPY.work.dispositions[item.disposition]}
+									</Badge>
+									<Text as="span" role="caption" tone="secondary">
+										{PRIORITY_LABELS[item.priority]}
+									</Text>
+								</div>
 							</TableCell>
 							<TableCell
 								className="py-2! whitespace-normal align-top!"
@@ -390,58 +408,68 @@ export function AllWorkTable({
 								)}
 							</TableCell>
 							<TableCell
-								className="py-2! sm:truncate"
+								className="py-2! whitespace-normal align-top!"
 								label={OS_COPY.work.project}
 								title={project}
 							>
-								{item.projectId ? (
-									<Link href={`/work/projects/${item.projectId}`}>
-										{project ?? "Open project"}
-									</Link>
-								) : (
-									<Text as="span" tone="secondary">
-										No project
+								<div className="grid min-w-0 gap-0.5">
+									<div className="min-w-0 sm:truncate">
+										{item.projectId ? (
+											<Link href={`/work/projects/${item.projectId}`}>
+												{project ?? "Open project"}
+											</Link>
+										) : (
+											<Text as="span" tone="secondary">
+												No project
+											</Text>
+										)}
+									</div>
+									<Text
+										as="span"
+										role="caption"
+										tone="secondary"
+										className="min-w-0 sm:truncate"
+										title={epic?.title}
+									>
+										{epic ? (
+											<>
+												<Link href={`/work/items/${epic.id}`}>
+													{epic.title ? plainWorkText(epic.title) : "Open epic"}
+												</Link>
+												{epic.due ? (
+													<>
+														{" "}
+														· target{" "}
+														<time dateTime={epic.due}>
+															{workDate(epic.due)}
+														</time>
+													</>
+												) : null}
+											</>
+										) : (
+											"No epic"
+										)}
 									</Text>
-								)}
+								</div>
 							</TableCell>
 							<TableCell
-								className="py-2! sm:truncate"
+								className="py-2! whitespace-normal align-top!"
 								label={OS_COPY.work.owner}
 								title={owner}
 							>
-								{owner}
-							</TableCell>
-							<TableCell className="py-2! sm:truncate" label="Executor">
-								{executorLabel(item)}
-							</TableCell>
-							<TableCell className="py-2!" label="Priority">
-								{PRIORITY_LABELS[item.priority]}
-							</TableCell>
-							<TableCell
-								className="py-2! sm:truncate"
-								label="Epic"
-								title={epic?.title}
-							>
-								{epic ? (
-									<>
-										<Link href={`/work/items/${epic.id}`}>
-											{epic.title ? plainWorkText(epic.title) : "Open epic"}
-										</Link>
-										{epic.due ? (
-											<Text as="span" tone="secondary">
-												{" "}
-												· target{" "}
-												<time dateTime={epic.due}>{workDate(epic.due)}</time>
-											</Text>
-										) : null}
-									</>
-								) : (
-									<Text as="span" tone="secondary">
-										No epic
+								<div className="grid min-w-0 gap-0.5">
+									<span className="min-w-0 sm:truncate">{owner}</span>
+									<Text
+										as="span"
+										role="caption"
+										tone="secondary"
+										className="min-w-0 sm:truncate"
+									>
+										{executor}
 									</Text>
-								)}
+								</div>
 							</TableCell>
-							<TableCell className="py-2!" label={OS_COPY.work.due}>
+							<TableCell className="py-2! align-top!" label={OS_COPY.work.due}>
 								{dueOn ? (
 									<time dateTime={dueOn}>{workDate(dueOn)}</time>
 								) : (

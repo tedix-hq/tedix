@@ -2,6 +2,7 @@ import {
 	Button as KumoButton,
 	buttonVariants as kumoButtonVariants,
 } from "@cloudflare/kumo/components/button";
+import { ButtonGroup as KumoButtonGroup } from "@cloudflare/kumo/components/button-group";
 import { Loader } from "@cloudflare/kumo/components/loader";
 import { Button as ButtonPrimitive } from "@cloudflare/kumo/primitives/button";
 import {
@@ -418,4 +419,6 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 	);
 });
 
-export { Button, type ButtonProps, buttonVariants };
+const ButtonGroup = KumoButtonGroup;
+
+export { Button, ButtonGroup, type ButtonProps, buttonVariants };

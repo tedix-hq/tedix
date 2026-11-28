@@ -491,12 +491,12 @@ export async function runWorkIphone(
 				if (path !== PROJECT && path !== "/work/capacity")
 					await check(path, ready);
 			}
-			const owner = '[aria-label="Work queue"] dd[title^="Owner:"]';
+			const owner = '[aria-label="Work queue"] td[title^="Owner:"]';
 			await check(
 				PROJECT,
 				`main.route-content:has([data-contributor-state]):has(${owner})`,
 			);
-			const metadata = page.locator('[aria-label="Work queue"] dd');
+			const metadata = page.locator('[aria-label="Work queue"] td');
 			const overflow = await metadata.evaluateAll((cells) =>
 				cells.some((cell) => cell.scrollWidth > cell.clientWidth + 1),
 			);
@@ -511,8 +511,7 @@ export async function runWorkIphone(
 				.locator(owner)
 				.first()
 				.evaluate((cell, name) => {
-					const row = cell.closest("li")!;
-					// Keep the app's wrapping span and metadata separator intact.
+					const row = cell.closest("tr")!;
 					cell.querySelector("span:last-child")!.textContent = name;
 					cell.setAttribute("title", `Owner: ${name}`);
 					return {

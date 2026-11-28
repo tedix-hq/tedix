@@ -171,5 +171,11 @@ describe("All work list", () => {
 			expect(html).toContain(text);
 		expect(html).not.toMatch(/sprint|milestone/i);
 		expect(html).not.toContain("w-max");
+		const doc = new DOMParser().parseFromString(html, "text/html");
+		const headers = [...doc.querySelectorAll("th")];
+		expect(headers).toHaveLength(6);
+		for (const header of headers)
+			expect(header.getAttribute("scope")).toBe("col");
+		expect(headers[0]?.getAttribute("data-sticky")).toBe("left");
 	});
 });

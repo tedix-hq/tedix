@@ -53,7 +53,7 @@ describe("Triage view", () => {
 		);
 	});
 
-	it("shows the four exits only to someone who may decide", () => {
+	it("shows the split decision actions pinned right only to someone who may decide, with scope=col headers", () => {
 		const props = {
 			items: [item("cedar"), item("birch", "project-pine")],
 			projectNames: new Map([["project-pine", "Pine launch"]]),
@@ -61,17 +61,30 @@ describe("Triage view", () => {
 		const deciding = renderToStaticMarkup(
 			<TriageTable {...props} onExit={() => {}} />,
 		);
-		for (const label of ["Accept", "Decline", "Duplicate", "Snooze"])
-			expect(deciding.split(`>${label}<`).length - 1, label).toBe(2);
+		const doc = new DOMParser().parseFromString(deciding, "text/html");
+		const headers = [...doc.querySelectorAll("th")];
+		expect(headers).toHaveLength(6);
+		for (const header of headers)
+			expect(header.getAttribute("scope")).toBe("col");
+		expect(headers.at(-1)?.getAttribute("data-sticky")).toBe("right");
+		expect(deciding.split(">Accept<").length - 1).toBe(2);
+		expect(deciding).toContain(
+			'aria-label="More decisions for Proposal cedar"',
+		);
+		expect(deciding).toContain(
+			'aria-label="More decisions for Proposal birch"',
+		);
+		expect(deciding).toContain('data-kumo-component="ButtonGroup"');
 		expect(deciding).toContain("No project");
 		expect(deciding).toContain("Pine launch");
 		expect(deciding).toContain('href="/work/items/cedar"');
 		const reading = renderToStaticMarkup(<TriageTable {...props} />);
 		expect(reading).not.toContain(">Accept<");
+		expect(reading).not.toContain("More decisions for");
 		expect(reading).toContain("Proposal birch");
 	});
 
-	it("lists running tasks without a project, with a picker only for someone who may move work", () => {
+	it("lists running tasks without a project, with scope=col headers and a picker only for someone who may move work", () => {
 		const props = {
 			items: [
 				{
@@ -89,6 +102,11 @@ describe("Triage view", () => {
 		const moving = renderToStaticMarkup(
 			<NeedsProjectTable {...props} onMove={() => {}} />,
 		);
+		const doc = new DOMParser().parseFromString(moving, "text/html");
+		const headers = [...doc.querySelectorAll("th")];
+		expect(headers).toHaveLength(4);
+		for (const header of headers)
+			expect(header.getAttribute("scope")).toBe("col");
 		expect(moving).toContain("Compare courier quotes");
 		expect(moving).toContain('href="/work/items/larch"');
 		expect(moving).toContain('aria-label="Choose a project"');
