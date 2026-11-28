@@ -46,13 +46,37 @@ export function stepText(value: unknown, limit = STEP_TEXT_LIMIT): string {
 		: "";
 }
 
+export type StepExecutor =
+	| "codex"
+	| "claude-code"
+	| "opencode"
+	| "devin"
+	| "tedi";
+
+function errorMessageText(value: unknown): string {
+	if (typeof value === "string") return stepText(value, COMMAND_LIMIT);
+	if (!isRecord(value)) return "";
+	if (typeof value.message === "string")
+		return stepText(value.message, COMMAND_LIMIT);
+	if (isRecord(value.data) && typeof value.data.message === "string")
+		return stepText(value.data.message, COMMAND_LIMIT);
+	if (typeof value.name === "string")
+		return stepText(value.name, COMMAND_LIMIT);
+	return "";
+}
+
+function fileTargetPath(input: Record<string, unknown> | undefined): string {
+	if (!input) return "";
+	return stepText(input.filePath ?? input.file_path ?? input.path);
+}
+
 /**
  * The steps one agent event stands for. Only what the agent said and which
  * command, tool or file it touched: never tool output or file contents.
  * Shapes this runner does not know produce no step.
  */
 export function laneAgentSteps(
-	executor: "codex" | "claude-code",
+	executor: StepExecutor,
 	event: unknown,
 ): LaneStep[] {
 	if (!isRecord(event)) return [];
@@ -113,27 +137,204 @@ export function laneAgentSteps(
 		if (item.type === "error") add("error", stepText(item.message));
 		return steps;
 	}
-	if (
-		event.type === "assistant" &&
-		isRecord(event.message) &&
-		Array.isArray(event.message.content)
-	)
-		for (const block of event.message.content) {
-			if (!isRecord(block)) continue;
-			if (block.type === "text") add("message", stepText(block.text));
-			if (block.type === "tool_use" && typeof block.name === "string") {
-				const command =
-					block.name === "Bash" && isRecord(block.input)
-						? stepText(block.input.command, COMMAND_LIMIT)
+	if (executor === "claude-code") {
+		if (
+			event.type === "assistant" &&
+			isRecord(event.message) &&
+			Array.isArray(event.message.content)
+		)
+			for (const block of event.message.content) {
+				if (!isRecord(block)) continue;
+				if (block.type === "text") add("message", stepText(block.text));
+				if (block.type === "tool_use" && typeof block.name === "string") {
+					const command =
+						block.name === "Bash" && isRecord(block.input)
+							? stepText(block.input.command, COMMAND_LIMIT)
+							: "";
+					add("tool", stepText(command ? `Bash: ${command}` : block.name));
+				}
+			}
+		if (event.type === "result" && event.is_error === true)
+			add(
+				"error",
+				stepText(event.result, COMMAND_LIMIT) ||
+					"The agent ended with an error",
+			);
+		return steps;
+	}
+	if (executor === "opencode") {
+		if (event.type === "error")
+			add(
+				"error",
+				errorMessageText(event.error ?? event.message) ||
+					"The agent ended with an error",
+			);
+		const part = isRecord(event.part) ? event.part : undefined;
+		if (event.type === "text" && part) add("message", stepText(part.text));
+		if (event.type === "tool_use" && part && typeof part.tool === "string") {
+			const tool = part.tool;
+			const state = isRecord(part.state) ? part.state : undefined;
+			const input = isRecord(state?.input) ? state.input : undefined;
+			if (tool === "bash" || tool === "shell") {
+				const command = stepText(input?.command, COMMAND_LIMIT);
+				const exitCode =
+					isRecord(state?.metadata) && typeof state.metadata.exit === "number"
+						? state.metadata.exit
+						: typeof state?.exitCode === "number"
+							? state.exitCode
+							: undefined;
+				if (command)
+					add(
+						"command",
+						typeof exitCode === "number"
+							? `${command} (exit ${exitCode})`
+							: command,
+					);
+				else add("tool", stepText(tool));
+			} else if (
+				tool === "edit" ||
+				tool === "write" ||
+				tool === "apply_patch" ||
+				tool === "patch"
+			) {
+				const path = fileTargetPath(input);
+				add(path ? "file_change" : "tool", path || stepText(tool));
+			} else {
+				const path =
+					tool === "read" || tool === "glob" || tool === "grep"
+						? fileTargetPath(input)
 						: "";
-				add("tool", stepText(command ? `Bash: ${command}` : block.name));
+				add("tool", stepText(path ? `${tool}: ${path}` : tool));
+			}
+			if (state?.status === "error" && typeof state.error === "string")
+				add("error", stepText(state.error, COMMAND_LIMIT));
+		}
+		return steps;
+	}
+	if (executor === "devin") {
+		const addDevinTool = (
+			toolName: string,
+			input: Record<string, unknown> | undefined,
+		) => {
+			if (toolName === "exec") {
+				const command = stepText(input?.command, COMMAND_LIMIT);
+				add(command ? "command" : "tool", command || "exec");
+			} else if (toolName === "write" || toolName === "edit") {
+				const path = fileTargetPath(input);
+				add(path ? "file_change" : "tool", path || toolName);
+			} else if (toolName === "read") {
+				const path = fileTargetPath(input);
+				add("tool", stepText(path ? `read: ${path}` : "read"));
+			} else {
+				add("tool", stepText(toolName));
+			}
+		};
+		if (event.type === "tool_use" && typeof event.tool_name === "string") {
+			addDevinTool(
+				event.tool_name,
+				isRecord(event.tool_input) ? event.tool_input : undefined,
+			);
+			if (typeof event.blocked === "string" && event.blocked.trim())
+				add(
+					"error",
+					stepText(
+						`Blocked ${event.tool_name}: ${event.blocked}`,
+						COMMAND_LIMIT,
+					),
+				);
+			return steps;
+		}
+		if (event.type === "message" || event.type === "assistant_message") {
+			add("message", stepText(event.text));
+			return steps;
+		}
+		if (event.type === "error") {
+			add("error", errorMessageText(event.error ?? event.message));
+			return steps;
+		}
+		if (event.source === "agent") {
+			if (typeof event.message === "string")
+				add("message", stepText(event.message));
+			if (Array.isArray(event.tool_calls)) {
+				for (const call of event.tool_calls) {
+					if (!isRecord(call) || typeof call.function_name !== "string")
+						continue;
+					addDevinTool(
+						call.function_name,
+						isRecord(call.arguments) ? call.arguments : undefined,
+					);
+				}
 			}
 		}
-	if (event.type === "result" && event.is_error === true)
-		add(
-			"error",
-			stepText(event.result, COMMAND_LIMIT) || "The agent ended with an error",
-		);
+		return steps;
+	}
+	if (executor === "tedi") {
+		if (event.type === "tool.started" && typeof event.name === "string") {
+			const name = event.name;
+			const command = stepText(event.command, COMMAND_LIMIT);
+			const path = stepText(event.path);
+			if (
+				(name === "exec" ||
+					name === "machine_exec" ||
+					name === "shell" ||
+					name === "bash") &&
+				command
+			)
+				add("command", command);
+			else if (
+				(name === "write_file" ||
+					name === "edit_file" ||
+					name === "write" ||
+					name === "edit" ||
+					name === "machine_write_file" ||
+					name === "machine_edit_file") &&
+				path
+			)
+				add("file_change", path);
+			else add("tool", stepText(path ? `${name}: ${path}` : name));
+			return steps;
+		}
+		if (
+			event.type === "workstation.exec.completed" ||
+			event.type === "workstation.exec.failed"
+		) {
+			const command = stepText(event.command, COMMAND_LIMIT);
+			if (command)
+				add(
+					"command",
+					typeof event.exitCode === "number"
+						? `${command} (exit ${event.exitCode})`
+						: command,
+				);
+			if (event.type === "workstation.exec.failed") {
+				const err = errorMessageText(event.error);
+				if (err) add("error", err);
+			}
+			return steps;
+		}
+		if (event.type === "tool.failed") {
+			const name =
+				typeof event.name === "string" && event.name.trim()
+					? `${event.name.trim()}: `
+					: "";
+			const err =
+				errorMessageText(event.error ?? event.message) || "Tool failed";
+			add("error", stepText(`${name}${err}`, COMMAND_LIMIT));
+			return steps;
+		}
+		if (event.type === "message.completed" || event.type === "message") {
+			add("message", stepText(event.text));
+			return steps;
+		}
+		if (event.type === "run.failed" || event.type === "error") {
+			add(
+				"error",
+				errorMessageText(event.error ?? event.message) ||
+					"The agent ended with an error",
+			);
+			return steps;
+		}
+	}
 	return steps;
 }
 

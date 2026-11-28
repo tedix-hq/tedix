@@ -7,11 +7,15 @@ import {
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+	closeSync,
 	existsSync,
 	mkdtempSync,
 	mkdirSync,
+	openSync,
 	readFileSync,
+	readSync,
 	readdirSync,
+	statSync,
 	writeFileSync,
 	writeSync,
 	rmSync,
@@ -589,6 +593,8 @@ async function runLaneProcessWithReporter(
 	const dir = mkdtempSync(join(tmpdir(), "tedix-lane-"));
 	const outputDirectory = deps.detachedOutputDirectory ?? dir;
 	const receipt = join(dir, "telemetry.json");
+	const stepLogPath =
+		deps.onAgentStep && (devin || tedi) ? join(dir, "steps.jsonl") : undefined;
 	const sandboxTemp = join(
 		deps.cwd ?? process.cwd(),
 		"node_modules/.cache/tedix-devin",
@@ -708,6 +714,7 @@ async function runLaneProcessWithReporter(
 		TEDIX_LANE_ID: sessionKey,
 		TEDIX_LANE_LABEL: label,
 		...(opencode ? { OPENCODE_DISABLE_AUTOUPDATE: "true" } : {}),
+		...(stepLogPath ? { TEDIX_LANE_STEP_LOG: stepLogPath } : {}),
 		TEDIX_LANE_TELEMETRY_PATH: receipt,
 		TEDIX_LANE_RATE_SCOPE: telemetry.rateScope ?? "",
 	};
@@ -727,6 +734,10 @@ async function runLaneProcessWithReporter(
 	let stallCheckPending = false;
 	let nativeMessageId: string | undefined;
 	const nativeToolCalls = new Set<string>();
+	const emittedOpenCodeToolSteps = new Set<string>();
+	let stepLogOffset = 0;
+	let stepLogRemainder = "";
+	let emittedAtifSteps = 0;
 	const observeNativeActivity = (
 		state: NativeProviderActivity["state"],
 		tool?: string,
@@ -940,15 +951,43 @@ async function runLaneProcessWithReporter(
 							event.rate_limit_info,
 							env,
 						);
-					if ((codexJson || claudeJson) && typeof event?.type === "string")
+					if (
+						(codexJson || claudeJson || opencode) &&
+						typeof event?.type === "string"
+					)
 						deps.onAgentEvent?.(Date.now());
-					if (deps.onAgentStep && (codexJson || claudeJson))
+					if (deps.onAgentStep && (codexJson || claudeJson || opencode))
 						try {
-							for (const step of laneAgentSteps(
-								codexJson ? "codex" : "claude-code",
-								event,
-							))
-								deps.onAgentStep(step);
+							let emitOpenCode = true;
+							if (opencode && event.type === "tool_use") {
+								const status = event.part?.state?.status;
+								const callId = event.part?.callID ?? event.part?.id;
+								if (status === "pending") emitOpenCode = false;
+								else if (typeof callId === "string") {
+									if (emittedOpenCodeToolSteps.has(callId)) {
+										if (
+											status === "error" &&
+											typeof event.part?.state?.error === "string"
+										) {
+											for (const step of laneAgentSteps("opencode", {
+												type: "error",
+												error: event.part.state.error,
+											}))
+												deps.onAgentStep(step);
+										}
+										emitOpenCode = false;
+									} else {
+										emittedOpenCodeToolSteps.add(callId);
+									}
+								}
+							}
+							if (emitOpenCode) {
+								for (const step of laneAgentSteps(
+									codexJson ? "codex" : claudeJson ? "claude-code" : "opencode",
+									event,
+								))
+									deps.onAgentStep(step);
+							}
 						} catch {
 							/* The run's log never affects the run. */
 						}
@@ -1191,6 +1230,50 @@ async function runLaneProcessWithReporter(
 				)
 			: undefined;
 		const providerStallMs = deps.providerStallMs ?? OPENCODE_PROVIDER_STALL_MS;
+		let turnLiveSteps = 0;
+		let turnEmittedMessage = false;
+		const drainStepLog = () => {
+			if (!stepLogPath || !deps.onAgentStep || !existsSync(stepLogPath)) return;
+			try {
+				const size = statSync(stepLogPath).size;
+				if (size <= stepLogOffset) return;
+				const fd = openSync(stepLogPath, "r");
+				let chunk = "";
+				try {
+					const bytes = Buffer.alloc(size - stepLogOffset);
+					const read = readSync(fd, bytes, 0, bytes.length, stepLogOffset);
+					stepLogOffset += read;
+					chunk = bytes.subarray(0, read).toString("utf8");
+				} finally {
+					closeSync(fd);
+				}
+				stepLogRemainder += chunk;
+				const lines = stepLogRemainder.split("\n");
+				stepLogRemainder = lines.pop() ?? "";
+				for (const line of lines) {
+					if (!line.trim()) continue;
+					try {
+						const parsed = JSON.parse(line);
+						deps.onAgentEvent?.(Date.now());
+						for (const step of laneAgentSteps(
+							devin ? "devin" : "tedi",
+							parsed,
+						)) {
+							turnLiveSteps++;
+							if (step.kind === "message") turnEmittedMessage = true;
+							deps.onAgentStep(step);
+						}
+					} catch {
+						/* The run's log never affects the run. */
+					}
+				}
+			} catch {
+				/* The run's log never affects the run. */
+			}
+		};
+		const stepLogTimer = stepLogPath
+			? setInterval(drainStepLog, 500)
+			: undefined;
 		const stallTimer = opencode
 			? setInterval(
 					() => {
@@ -1301,6 +1384,8 @@ async function runLaneProcessWithReporter(
 			turnClosed = true;
 			clearInterval(timer);
 			if (credentialTimer) clearInterval(credentialTimer);
+			if (stepLogTimer) clearInterval(stepLogTimer);
+			drainStepLog();
 			if (stallTimer) clearInterval(stallTimer);
 			if (stallKillTimer) clearTimeout(stallKillTimer);
 			if (limitsTimer) clearInterval(limitsTimer);
@@ -1351,6 +1436,44 @@ async function runLaneProcessWithReporter(
 				telemetry.shas = [
 					...new Set(telemetry.finalMessage.match(/\b[a-f0-9]{40}\b/g) ?? []),
 				].slice(0, 100);
+				if (deps.onAgentStep && Array.isArray(exported.steps)) {
+					const fresh = exported.steps.slice(emittedAtifSteps);
+					emittedAtifSteps = exported.steps.length;
+					for (const rawStep of fresh) {
+						try {
+							const atifEvent =
+								turnLiveSteps > 0 &&
+								rawStep &&
+								typeof rawStep === "object" &&
+								!Array.isArray(rawStep)
+									? {
+											source: (rawStep as Record<string, unknown>).source,
+											message: (rawStep as Record<string, unknown>).message,
+										}
+									: rawStep;
+							for (const step of laneAgentSteps("devin", atifEvent))
+								deps.onAgentStep(step);
+						} catch {
+							/* The run's log never affects the run. */
+						}
+					}
+				}
+			}
+			if (
+				tedi &&
+				deps.onAgentStep &&
+				!turnEmittedMessage &&
+				telemetry.finalMessage
+			) {
+				try {
+					for (const step of laneAgentSteps("tedi", {
+						type: "message",
+						text: telemetry.finalMessage,
+					}))
+						deps.onAgentStep(step);
+				} catch {
+					/* The run's log never affects the run. */
+				}
 			}
 			if (devin) {
 				const { devinSessionIds } = await import("./devin-lane-thread");
@@ -1561,6 +1684,7 @@ async function runLaneProcessWithReporter(
 	}
 	if (devin && !options.has("--transcript")) {
 		rmSync(receipt, { force: true });
+		if (stepLogPath) rmSync(stepLogPath, { force: true });
 		rmSync(join(dir, "devin"), { recursive: true, force: true });
 		rmSync(join(dir, "gitconfig"), { force: true });
 		rmSync(join(dir, "tedix-agent"), { recursive: true, force: true });

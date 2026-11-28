@@ -263,6 +263,10 @@ export interface ListWorkAttemptStepsResult {
 	live: boolean;
 	/** How the Attempt ended; null while it has not, or when there is none. */
 	outcome: WorkAttempt["outcome"];
+	attempt?: Pick<
+		WorkAttempt,
+		"executorType" | "executorId" | "externalSessionKey" | "metadata"
+	>;
 	steps: WorkAttemptStepRow[];
 	messages: WorkAttemptMessageRow[];
 }
@@ -336,6 +340,12 @@ export async function listWorkAttemptSteps(
 		attemptId: attempt.id,
 		live: isWorkAttemptLive(attempt, at),
 		outcome: attempt.outcome,
+		attempt: {
+			executorType: attempt.executorType,
+			executorId: attempt.executorId,
+			externalSessionKey: attempt.externalSessionKey,
+			metadata: attempt.metadata,
+		},
 		steps,
 		messages,
 	};

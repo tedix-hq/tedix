@@ -16,7 +16,7 @@ import {
 	devinHookEvent,
 	skipInheritedDevinHook,
 } from "./devin-event";
-import { devinPermissionBlock } from "./devin-permission";
+import { devinPermissionBlock, recordDevinLaneStep } from "./devin-permission";
 import { skipDevinPluginHook } from "./devin-plugin";
 import { OPENCODE_HOOKS, opencodeHookEvent } from "./opencode-event";
 import {
@@ -140,6 +140,7 @@ export async function runHooksCommand(args: string[]): Promise<number> {
 		} catch {
 			reason = "Devin lane permission check failed";
 		}
+		recordDevinLaneStep(stdin, reason, process.env.TEDIX_LANE_STEP_LOG);
 		if (reason) {
 			console.log(JSON.stringify({ decision: "block", reason }));
 			return 2;

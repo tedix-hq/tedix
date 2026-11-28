@@ -145,6 +145,29 @@ export const ListWorkAttemptStepsInputSchema = z.strictObject({
 	limit: z.coerce.number().int().min(1).max(500).optional().default(200),
 });
 
+export const WorkAttemptRunnerInfoSchema = z.object({
+	harness: z.string().max(100).nullable(),
+	harnessVersion: z.string().max(100).nullable(),
+	model: z.string().max(200).nullable(),
+	modelProvider: z.string().max(100).nullable(),
+	machine: z.string().max(200).nullable(),
+});
+export type WorkAttemptRunnerInfo = z.infer<typeof WorkAttemptRunnerInfoSchema>;
+
+export const WorkAttemptRunCapabilitiesSchema = z.object({
+	steps: z.enum(["live", "turn_end", "none"]),
+	stepsNote: z.string().max(300).nullable().optional(),
+	followUp: z.boolean(),
+	followUpNote: z.string().max(300).nullable().optional(),
+	interrupt: z.boolean(),
+	interruptNote: z.string().max(300).nullable().optional(),
+	stop: z.boolean(),
+	stopNote: z.string().max(300).nullable().optional(),
+});
+export type WorkAttemptRunCapabilities = z.infer<
+	typeof WorkAttemptRunCapabilitiesSchema
+>;
+
 export const ListWorkAttemptStepsResultSchema = z.object({
 	attemptId: z
 		.uuid()
@@ -157,6 +180,8 @@ export const ListWorkAttemptStepsResultSchema = z.object({
 		),
 	steps: z.array(WorkAttemptStepSchema),
 	messages: z.array(WorkAttemptMessageSchema),
+	runner: WorkAttemptRunnerInfoSchema.optional(),
+	capabilities: WorkAttemptRunCapabilitiesSchema.optional(),
 });
 export type ListWorkAttemptStepsResult = z.infer<
 	typeof ListWorkAttemptStepsResultSchema

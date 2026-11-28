@@ -811,6 +811,135 @@ it.each(["codex", "claude"])(
 	},
 );
 
+it("streams OpenCode steps with tool-call deduplication and reports Devin and tedi steps from TEDIX_LANE_STEP_LOG", async () => {
+	// OpenCode: pending -> running -> completed for the same callID emits once.
+	{
+		const dir = mkdtempSync(join(tmpdir(), "opencode-steps-test-"));
+		dirs.push(dir);
+		const brief = join(dir, "brief.txt");
+		writeFileSync(brief, "Run tests");
+		const executable = join(dir, "opencode");
+		const sessionId = "ses_0123456789abABCDEFGHIJKLMN";
+		const lines = [
+			{
+				type: "tool_use",
+				sessionID: sessionId,
+				part: {
+					callID: "c1",
+					tool: "bash",
+					state: { status: "pending", input: { command: "bun test" } },
+				},
+			},
+			{
+				type: "tool_use",
+				sessionID: sessionId,
+				part: {
+					callID: "c1",
+					tool: "bash",
+					state: { status: "running", input: { command: "bun test" } },
+				},
+			},
+			{
+				type: "tool_use",
+				sessionID: sessionId,
+				part: {
+					callID: "c1",
+					tool: "bash",
+					state: {
+						status: "completed",
+						input: { command: "bun test" },
+						output: "private output",
+					},
+				},
+			},
+			{
+				type: "text",
+				sessionID: sessionId,
+				part: { messageID: "m1", text: "All checks passed." },
+			},
+		];
+		writeFileSync(
+			executable,
+			`#!${process.execPath}\nconsole.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});`,
+		);
+		chmodSync(executable, 0o700);
+		const steps: unknown[] = [];
+		const events: number[] = [];
+		const code = await runLaneProcess(
+			[
+				"run",
+				"--executor",
+				"opencode",
+				"--model",
+				"fictional/model",
+				"--project",
+				"00000000-0000-4000-8000-000000000001",
+				"--brief",
+				brief,
+				"--",
+				executable,
+				"run",
+			],
+			{
+				cwd: dir,
+				sessionKey: sessionId,
+				onAgentEvent: (observedAt) => events.push(observedAt),
+				onAgentStep: (step) => steps.push(step),
+				report: async () => ({}),
+			},
+		);
+		expect(code).toBe(0);
+		expect(steps).toEqual([
+			{ kind: "command", text: "bun test" },
+			{ kind: "message", text: "All checks passed." },
+		]);
+		expect(events.length).toBeGreaterThanOrEqual(4);
+	}
+
+	// tedi: reads live steps from TEDIX_LANE_STEP_LOG and falls back to finalMessage when no message step arrived.
+	{
+		const dir = mkdtempSync(join(tmpdir(), "tedi-steps-test-"));
+		dirs.push(dir);
+		const brief = join(dir, "brief.txt");
+		writeFileSync(brief, "Run tests");
+		const executable = join(dir, "tedi-turn-fake");
+		writeFileSync(
+			executable,
+			`#!${process.execPath}
+const fs = require("node:fs");
+if (process.env.TEDIX_LANE_STEP_LOG) {
+  fs.appendFileSync(process.env.TEDIX_LANE_STEP_LOG, JSON.stringify({ type: "tool.started", name: "machine_exec", command: "git status" }) + "\\n");
+}
+process.stdout.write("Tedi turn complete.");`,
+		);
+		chmodSync(executable, 0o700);
+		const steps: unknown[] = [];
+		const code = await runLaneProcess(
+			[
+				"run",
+				"--executor",
+				"tedi",
+				"--project",
+				"00000000-0000-4000-8000-000000000001",
+				"--brief",
+				brief,
+				"--",
+				executable,
+			],
+			{
+				cwd: dir,
+				onAgentStep: (step) => steps.push(step),
+				report: async () => ({}),
+			},
+		);
+		expect(code).toBe(0);
+		expect(steps).toEqual([
+			{ kind: "command", text: "git status" },
+			{ kind: "message", text: "Tedi turn complete." },
+		]);
+	}
+});
+
 it("reconciles Claude output only against the admitted native identity and transcript", async () => {
 	const id = "11111111-1111-4111-8111-111111111111";
 	const foreign = "22222222-2222-4222-8222-222222222222";

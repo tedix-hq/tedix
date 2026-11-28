@@ -1,4 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { recordDevinLaneStep } from "./hooks/devin-permission";
 import { runStepToolMissing } from "./lane-heartbeat";
 import {
 	createRunStepLog,
@@ -6,6 +10,7 @@ import {
 	RunStepsUnavailableError,
 	type RunMessage,
 } from "./lane-steps";
+import { tediRuntimeEventToStepRecord } from "./tedi-lane-turn";
 
 describe("run step summaries", () => {
 	it("summarises Codex items without their output", () => {
@@ -105,18 +110,256 @@ describe("run step summaries", () => {
 		).toEqual([]);
 	});
 
-	it("masks secret shapes in step text", () => {
-		const secret = `ghp_${"A1b2".repeat(9)}`;
-		const [step] = laneAgentSteps("codex", {
-			type: "item.completed",
-			item: {
-				type: "command_execution",
-				command: `curl -H "Authorization: Bearer ${secret}" https://example.test`,
-				exit_code: 0,
+	it("summarises OpenCode messages, tools, commands, file changes and errors without output", () => {
+		expect(
+			laneAgentSteps("opencode", {
+				type: "text",
+				part: { text: "Checking the diff." },
+			}),
+		).toEqual([{ kind: "message", text: "Checking the diff." }]);
+		expect(
+			laneAgentSteps("opencode", {
+				type: "tool_use",
+				part: {
+					tool: "bash",
+					state: {
+						status: "completed",
+						input: { command: "bun test" },
+						output: "private stdout",
+						metadata: { exit: 0 },
+					},
+				},
+			}),
+		).toEqual([{ kind: "command", text: "bun test (exit 0)" }]);
+		expect(
+			laneAgentSteps("opencode", {
+				type: "tool_use",
+				part: {
+					tool: "edit",
+					state: {
+						status: "completed",
+						input: { filePath: "src/app.ts", newString: "private file body" },
+						output: "private diff",
+					},
+				},
+			}),
+		).toEqual([{ kind: "file_change", text: "src/app.ts" }]);
+		expect(
+			laneAgentSteps("opencode", {
+				type: "tool_use",
+				part: {
+					tool: "read",
+					state: {
+						status: "completed",
+						input: { path: "README.md" },
+						output: "private file contents",
+					},
+				},
+			}),
+		).toEqual([{ kind: "tool", text: "read: README.md" }]);
+		expect(
+			laneAgentSteps("opencode", {
+				type: "tool_use",
+				part: {
+					tool: "tedix.list_work_items",
+					state: {
+						status: "error",
+						input: { secret: "private" },
+						error: "Request denied",
+					},
+				},
+			}),
+		).toEqual([
+			{ kind: "tool", text: "tedix.list_work_items" },
+			{ kind: "error", text: "Request denied" },
+		]);
+		expect(
+			laneAgentSteps("opencode", {
+				type: "error",
+				error: { message: "429 rate limit" },
+			}),
+		).toEqual([{ kind: "error", text: "429 rate limit" }]);
+	});
+
+	it("summarises Devin live tool events and ATIF steps without file contents or output", () => {
+		expect(
+			laneAgentSteps("devin", {
+				type: "tool_use",
+				tool_name: "exec",
+				tool_input: { command: "git status" },
+			}),
+		).toEqual([{ kind: "command", text: "git status" }]);
+		expect(
+			laneAgentSteps("devin", {
+				type: "tool_use",
+				tool_name: "edit",
+				tool_input: { file_path: "src/index.ts", content: "private" },
+			}),
+		).toEqual([{ kind: "file_change", text: "src/index.ts" }]);
+		expect(
+			laneAgentSteps("devin", {
+				type: "tool_use",
+				tool_name: "exec",
+				tool_input: { command: "curl https://example.test" },
+				blocked: "Command is outside the lane exec scope",
+			}),
+		).toEqual([
+			{ kind: "command", text: "curl https://example.test" },
+			{
+				kind: "error",
+				text: "Blocked exec: Command is outside the lane exec scope",
 			},
-		});
-		expect(step!.kind).toBe("command");
-		expect(step!.text).not.toContain(secret);
+		]);
+		expect(
+			laneAgentSteps("devin", {
+				source: "agent",
+				message: "Updated the schema.",
+				tool_calls: [
+					{ function_name: "read", arguments: { path: "a.ts" } },
+					{
+						function_name: "write",
+						arguments: { path: "b.ts", content: "secret" },
+					},
+				],
+			}),
+		).toEqual([
+			{ kind: "message", text: "Updated the schema." },
+			{ kind: "tool", text: "read: a.ts" },
+			{ kind: "file_change", text: "b.ts" },
+		]);
+	});
+
+	it("summarises tedi runtime events without tool output or file contents", () => {
+		expect(
+			laneAgentSteps("tedi", {
+				type: "tool.started",
+				name: "machine_exec",
+				command: "bun run type-check",
+			}),
+		).toEqual([{ kind: "command", text: "bun run type-check" }]);
+		expect(
+			laneAgentSteps("tedi", {
+				type: "tool.started",
+				name: "write_file",
+				path: "src/a.ts",
+			}),
+		).toEqual([{ kind: "file_change", text: "src/a.ts" }]);
+		expect(
+			laneAgentSteps("tedi", {
+				type: "tool.started",
+				name: "read_file",
+				path: "src/a.ts",
+			}),
+		).toEqual([{ kind: "tool", text: "read_file: src/a.ts" }]);
+		expect(
+			laneAgentSteps("tedi", {
+				type: "tool.failed",
+				name: "machine_exec",
+				error: "Permission denied",
+			}),
+		).toEqual([{ kind: "error", text: "machine_exec: Permission denied" }]);
+		expect(
+			laneAgentSteps("tedi", {
+				type: "message.completed",
+				text: "Finished checking the branch.",
+			}),
+		).toEqual([{ kind: "message", text: "Finished checking the branch." }]);
+	});
+
+	it("masks secret shapes in step text across all supported harnesses", () => {
+		const secret = `ghp_${"A1b2".repeat(9)}`;
+		for (const [executor, event] of [
+			[
+				"codex",
+				{
+					type: "item.completed",
+					item: {
+						type: "command_execution",
+						command: `curl -H "Authorization: Bearer ${secret}" https://example.test`,
+						exit_code: 0,
+					},
+				},
+			],
+			[
+				"opencode",
+				{
+					type: "tool_use",
+					part: {
+						tool: "bash",
+						state: {
+							status: "running",
+							input: {
+								command: `curl -H "Authorization: Bearer ${secret}" https://example.test`,
+							},
+						},
+					},
+				},
+			],
+			[
+				"devin",
+				{
+					type: "tool_use",
+					tool_name: "exec",
+					tool_input: {
+						command: `curl -H "Authorization: Bearer ${secret}" https://example.test`,
+					},
+				},
+			],
+			[
+				"tedi",
+				{
+					type: "tool.started",
+					name: "exec",
+					command: `curl -H "Authorization: Bearer ${secret}" https://example.test`,
+				},
+			],
+		] as const) {
+			const [step] = laneAgentSteps(executor, event);
+			expect(step!.kind).toBe("command");
+			expect(step!.text).not.toContain(secret);
+		}
+	});
+
+	it("records Devin PreToolUse steps without file contents and projects tedi runtime events safely", () => {
+		const dir = mkdtempSync(join(tmpdir(), "devin-step-log-"));
+		try {
+			const logPath = join(dir, "steps.jsonl");
+			recordDevinLaneStep(
+				JSON.stringify({
+					tool_name: "write",
+					tool_input: {
+						file_path: "src/safe.ts",
+						content: "PRIVATE FILE BODY",
+					},
+				}),
+				undefined,
+				logPath,
+			);
+			const saved = readFileSync(logPath, "utf8");
+			expect(saved).not.toContain("PRIVATE FILE BODY");
+			expect(laneAgentSteps("devin", JSON.parse(saved.trim()))).toEqual([
+				{ kind: "file_change", text: "src/safe.ts" },
+			]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+		expect(
+			tediRuntimeEventToStepRecord({
+				id: "e1",
+				kind: "tool.started",
+				name: "edit_file",
+				path: "src/safe.ts",
+				resultPreview: "PRIVATE OUTPUT",
+			}),
+		).toEqual({ type: "tool.started", name: "edit_file", path: "src/safe.ts" });
+		expect(
+			tediRuntimeEventToStepRecord({
+				id: "e2",
+				kind: "message.completed",
+				role: "user",
+				text: "ignored user prompt",
+			}),
+		).toBeNull();
 	});
 });
 

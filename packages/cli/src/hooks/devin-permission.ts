@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, realpathSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { devinToolPermissions } from "../devin-config";
@@ -119,4 +119,38 @@ export function devinPermissionBlock(
 			return "Command is outside the lane exec scope";
 	}
 	return undefined;
+}
+
+/**
+ * Append one masked tool-use event for a Devin lane run. Only the tool name
+ * and command or target path are kept — never file contents or tool output.
+ * Never throws so permission enforcement is unaffected.
+ */
+export function recordDevinLaneStep(
+	raw: string,
+	blocked: string | undefined,
+	logPath: string | undefined,
+): void {
+	if (!logPath) return;
+	try {
+		const event = JSON.parse(raw);
+		if (!isObject(event) || typeof event.tool_name !== "string") return;
+		const input = isObject(event.tool_input) ? event.tool_input : undefined;
+		const toolInput: Record<string, string> = {};
+		if (typeof input?.command === "string")
+			toolInput.command = input.command.slice(0, 600);
+		if (typeof input?.path === "string")
+			toolInput.path = input.path.slice(0, 500);
+		if (typeof input?.file_path === "string")
+			toolInput.file_path = input.file_path.slice(0, 500);
+		const record = {
+			type: "tool_use",
+			tool_name: event.tool_name,
+			...(Object.keys(toolInput).length ? { tool_input: toolInput } : {}),
+			...(blocked ? { blocked } : {}),
+		};
+		appendFileSync(logPath, JSON.stringify(record) + "\n", { mode: 0o600 });
+	} catch {
+		/* Step logging never affects Devin permission checks. */
+	}
 }

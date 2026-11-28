@@ -7660,6 +7660,10 @@ export class LaneDispatcher {
 							metadata: {
 								dispatchVersion: item.version,
 								routing: receipt.routing,
+								machineName: machineToolsIdentity(process.env).machineName,
+								...(thread.thread.cliVersion
+									? { harnessVersion: thread.thread.cliVersion }
+									: {}),
 								runnerRulesVersion: rules.runnerRulesVersion,
 								...(rules.rulesId
 									? {
