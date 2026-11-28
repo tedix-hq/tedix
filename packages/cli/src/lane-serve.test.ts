@@ -254,6 +254,7 @@ function fixture({
 		freeDiskBytes: Number.MAX_SAFE_INTEGER,
 		proofError: undefined as Error | undefined,
 		settlementError: undefined as Error | undefined,
+		closeoutRefusal: undefined as Error | undefined,
 		evidenceError: undefined as Error | undefined,
 		evidence: {
 			data: [] as Record<string, unknown>[],
@@ -588,6 +589,8 @@ function fixture({
 				throw new Error("Transient settlement failure");
 			else if (verb === "settle" && control.settlementError)
 				throw control.settlementError;
+			else if (verb === "settle" && input?.complete && control.closeoutRefusal)
+				throw control.closeoutRefusal;
 			else if (verb === "settle" && input?.complete) {
 				const work = items.find((row) => row.id === args[6])!;
 				if (control.deployments.length) work.disposition = "completed";
@@ -3653,6 +3656,72 @@ describe("dispatcher admission", () => {
 				laneBlocker: {
 					kind: "execution_hold",
 					executor: "codex",
+					workVersion: 3,
+				},
+			},
+		});
+		expect(JSON.parse(readFileSync(path, "utf8")).holdRecorded).toBe(true);
+	});
+
+	it("settles the Attempt when only the Work closeout is refused", async () => {
+		const { dispatcher, items, control, events, releases, dir } = fixture();
+		items.splice(1);
+		control.closeoutRefusal = new CliReadError(
+			"MCP tool error: FORBIDDEN: The accepted action requires the Work owner to complete it.",
+			"FORBIDDEN",
+			403,
+		);
+		control.completeError = new CliReadError(
+			"MCP tool error: FORBIDDEN: Work Item completion requires its owner or steward",
+			"FORBIDDEN",
+			403,
+		);
+		await dispatcher.tick();
+		await until(() => releases.length === 1);
+		releases[0]!();
+		await dispatcher.drain();
+		const settlements = events.filter((event) => event.verb === "settle");
+		expect(settlements).toHaveLength(2);
+		expect(settlements[0]!.input?.complete).toEqual({
+			expectedWorkItemVersion: 2,
+		});
+		expect(settlements[1]!.input?.complete).toBeUndefined();
+		expect(settlements[1]!.input?.metadata).toMatchObject({
+			dispatchVersion: 2,
+		});
+		const completions = events.filter((event) => event.verb === "complete");
+		expect(completions).toHaveLength(1);
+		const path = join(dir, `${item().id}-2.json`);
+		const saved = JSON.parse(readFileSync(path, "utf8"));
+		expect(saved).toMatchObject({
+			phase: "settled",
+			outcome: "succeeded",
+			completionPending: false,
+		});
+		expect(saved.completionError).toContain("FORBIDDEN");
+		for (let pass = 0; pass < 3; pass++) await dispatcher.tick();
+		expect(events.filter((event) => event.verb === "settle")).toHaveLength(2);
+		expect(releases).toHaveLength(1);
+		// The refusal is recorded on the Work and its owner is asked, once.
+		const holds = events.filter((e) => e.verb === "dispatch-hold");
+		expect(holds).toHaveLength(1);
+		expect(holds[0]!.input).toEqual({
+			expectedWorkItemVersion: 2,
+			laneDispatch: {
+				state: "held",
+				reason: "The agent finished, but Tedix refused to complete the task.",
+				note: expect.stringContaining("FORBIDDEN"),
+			},
+		});
+		const requests = events.filter((e) => e.verb === "interaction-create");
+		expect(requests).toHaveLength(1);
+		expect(requests[0]!.input).toMatchObject({
+			workItemId: item().id,
+			kind: "input",
+			metadata: {
+				source: "lane-dispatch-blocker",
+				laneBlocker: {
+					kind: "execution_hold",
 					workVersion: 3,
 				},
 			},

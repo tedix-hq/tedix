@@ -10235,76 +10235,101 @@ ${message.body}`,
 			this.save(path, receipt);
 			return;
 		}
+		// Attempt settlement and Work completion hold separate authority: an
+		// owner-only Work refuses the closeout claim, but the Attempt's real
+		// outcome still settles. A refused closeout is retried once without it;
+		// the dedicated completion path keeps the owner review guarded.
+		let sentComplete = complete;
+		const settleArgs = () => [
+			"work",
+			"settle",
+			receipt.itemId,
+			"--outcome",
+			// Incomplete outcomes and invalid CI declarations settle rejected.
+			// Ordinary Work can retry, subject to the failed/rejected streak wait;
+			// policy-managed lanes block a rejected verdict on this revision.
+			receipt.outcome === "failed" &&
+			((receipt.laneResult?.outcome === "incomplete" &&
+				(!receipt.verification || receipt.verificationRefuted)) ||
+				(receipt.laneResult?.outcome === "already_satisfied" &&
+					!receipt.laneResult.ciApprovalId))
+				? "rejected"
+				: receipt.outcome!,
+			"--note",
+			`Result:\n${unlanded}${receipt.note!}`,
+			"--input",
+			JSON.stringify({
+				...(settlement ? { settlement } : {}),
+				...(sentComplete ? { complete: sentComplete } : {}),
+				metadata: {
+					dispatchVersion: receipt.version,
+					...(receipt.failure
+						? {
+								failureCategory: receipt.failure.category,
+								failureStep: receipt.failure.step,
+								failureSource: receipt.failure.source,
+							}
+						: {}),
+					routing: receipt.routing ?? null,
+					session: receipt.session,
+					usage: receipt.telemetry?.usage ?? null,
+					runnerTelemetry: receipt.telemetry
+						? {
+								...receipt.telemetry,
+								brief: "",
+								finalMessage: "",
+								corrections: [],
+								tools: {},
+								shas: [],
+								workItems: [],
+							}
+						: null,
+					runnerChanges,
+					// No spawned child means the run ended before the agent
+					// turn; the marker keeps it out of the execution hold.
+					...(["failed", "expired", "cancelled"].includes(
+						receipt.outcome ?? "",
+					) && receipt.pid === undefined
+						? { agentTurnStarted: false }
+						: {}),
+					...(receipt.laneResult ? { laneResult: receipt.laneResult } : {}),
+					...(receipt.approvalWait
+						? { approvalWait: receipt.approvalWait }
+						: {}),
+					...(receipt.recoveredCommits?.length
+						? { recoveredCommits: receipt.recoveredCommits }
+						: {}),
+				},
+			}),
+		];
 		try {
-			const result = await this.call<
-				z.infer<typeof WorkAttemptCloseoutResultSchema>
-			>(
-				[
-					"work",
-					"settle",
+			let result: z.infer<typeof WorkAttemptCloseoutResultSchema> | undefined;
+			try {
+				result = await this.call<
+					z.infer<typeof WorkAttemptCloseoutResultSchema>
+				>(settleArgs(), receipt.session, receipt.executorKey);
+			} catch (error) {
+				if (
+					!sentComplete ||
+					!(error instanceof CliReadError) ||
+					!(
+						error.status === 403 ||
+						error.code === "FORBIDDEN" ||
+						/\bFORBIDDEN:/.test(error.message)
+					)
+				)
+					throw error;
+				sentComplete = undefined;
+				this.log(
+					"closeout-refused",
 					receipt.itemId,
-					"--outcome",
-					// Incomplete outcomes and invalid CI declarations settle rejected.
-					// Ordinary Work can retry, subject to the failed/rejected streak wait;
-					// policy-managed lanes block a rejected verdict on this revision.
-					receipt.outcome === "failed" &&
-					((receipt.laneResult?.outcome === "incomplete" &&
-						(!receipt.verification || receipt.verificationRefuted)) ||
-						(receipt.laneResult?.outcome === "already_satisfied" &&
-							!receipt.laneResult.ciApprovalId))
-						? "rejected"
-						: receipt.outcome!,
-					"--note",
-					`Result:\n${unlanded}${receipt.note!}`,
-					"--input",
-					JSON.stringify({
-						...(settlement ? { settlement } : {}),
-						...(complete ? { complete } : {}),
-						metadata: {
-							dispatchVersion: receipt.version,
-							...(receipt.failure
-								? {
-										failureCategory: receipt.failure.category,
-										failureStep: receipt.failure.step,
-										failureSource: receipt.failure.source,
-									}
-								: {}),
-							routing: receipt.routing ?? null,
-							session: receipt.session,
-							usage: receipt.telemetry?.usage ?? null,
-							runnerTelemetry: receipt.telemetry
-								? {
-										...receipt.telemetry,
-										brief: "",
-										finalMessage: "",
-										corrections: [],
-										tools: {},
-										shas: [],
-										workItems: [],
-									}
-								: null,
-							runnerChanges,
-							// No spawned child means the run ended before the agent
-							// turn; the marker keeps it out of the execution hold.
-							...(["failed", "expired", "cancelled"].includes(
-								receipt.outcome ?? "",
-							) && receipt.pid === undefined
-								? { agentTurnStarted: false }
-								: {}),
-							...(receipt.laneResult ? { laneResult: receipt.laneResult } : {}),
-							...(receipt.approvalWait
-								? { approvalWait: receipt.approvalWait }
-								: {}),
-							...(receipt.recoveredCommits?.length
-								? { recoveredCommits: receipt.recoveredCommits }
-								: {}),
-						},
-					}),
-				],
-				receipt.session,
-				receipt.executorKey,
-			);
-			if (complete) {
+					String(error).slice(0, 300),
+				);
+				result = await this.call<
+					z.infer<typeof WorkAttemptCloseoutResultSchema>
+				>(settleArgs(), receipt.session, receipt.executorKey);
+			}
+			if (sentComplete) {
 				const work = result?.workItem;
 				if (
 					work?.id !== receipt.itemId ||
@@ -10340,7 +10365,7 @@ ${message.body}`,
 					: laneDeferralAt(receipt.laneResult);
 			else delete receipt.recheckAt;
 			this.log("settled", receipt.itemId, receipt.outcome);
-			if (!complete && receipt.outcome === "succeeded") {
+			if (!sentComplete && receipt.outcome === "succeeded") {
 				await this.complete(receipt, !!receipt.existingProof);
 			}
 		} catch (error) {
