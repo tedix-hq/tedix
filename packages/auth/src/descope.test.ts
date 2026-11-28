@@ -120,6 +120,41 @@ describe("Descope SDK transport", () => {
 		).toBe(false);
 		expect(transport).toHaveBeenCalledOnce();
 	});
+	it("logs safe fields for a failed provider request", async () => {
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+		installTransport(
+			async () =>
+				new Response(
+					JSON.stringify({
+						errorCode: "E151002",
+						errorDescription: "private-secret",
+						accessToken: "private-secret",
+					}),
+					{ status: 401, statusText: "Unauthorized" },
+				),
+		);
+		const result = await createDescopeClient(
+			env,
+		).management.outboundApplication.fetchTenantToken(
+			"provider-example",
+			"tenant-example",
+			{ forceRefresh: false },
+		);
+		expect(result.ok).toBe(false);
+		expect(result.error?.errorCode).toBe("E151002");
+		expect(errorLog).toHaveBeenCalledOnce();
+		const [message, fields] = errorLog.mock.calls[0]!;
+		expect(message).toBe("[Descope] SDK error");
+		expect(fields).toMatchObject({
+			kind: "http_response",
+			method: "POST",
+			path: "/v1/mgmt/outbound/app/tenant/token/latest",
+			status: 401,
+			statusClass: "authorization",
+			providerErrorCode: "E151002",
+		});
+		expect(JSON.stringify(fields)).not.toContain("private-secret");
+	});
 	it("aborts a stalled request after ten seconds without retrying", async () => {
 		vi.useFakeTimers();
 		const transport = vi.fn(

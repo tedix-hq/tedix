@@ -42,6 +42,112 @@ function simpleHash(s: string): number {
 let cachedClient: DescopeClient | null = null;
 let cachedKey: string | null = null;
 
+const DESCOPE_PROVIDER_ERROR_CODE = /^E[0-9]{6}$/;
+
+function isDescopeResponseLog(message: unknown): boolean {
+	return (
+		typeof message === "string" &&
+		message.startsWith("Response\n") &&
+		message.includes("\nStatus: ")
+	);
+}
+
+function safeDescopePath(path: unknown): string | undefined {
+	if (typeof path !== "string") return undefined;
+	const rawPath = path.split(/[?#]/, 1)[0];
+	if (!rawPath || rawPath.length > 240) return undefined;
+	const pathname = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+	return pathname
+		.split("/")
+		.map((segment) => {
+			if (!segment) return segment;
+			return segment.length <= 128 && /^[A-Za-z0-9._~-]+$/.test(segment)
+				? segment
+				: "<redacted>";
+		})
+		.join("/");
+}
+
+function safeDescopeMethod(method: unknown): string | undefined {
+	return typeof method === "string" &&
+		["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)
+		? method
+		: undefined;
+}
+
+function descopeStatusClass(status: number): string {
+	if (status === 429) return "rate_limited";
+	if (status === 401 || status === 403) return "authorization";
+	if (status >= 500) return "provider_unavailable";
+	if (status >= 400) return "request_rejected";
+	return "unexpected_status";
+}
+
+async function readDescopeProviderErrorCode(
+	response: Response,
+): Promise<string | undefined> {
+	try {
+		const body = await response.text();
+		if (body.length > 16_384) return undefined;
+		const parsed: unknown = JSON.parse(body);
+		const code =
+			typeof parsed === "object" && parsed !== null
+				? (parsed as { errorCode?: unknown }).errorCode
+				: undefined;
+		return typeof code === "string" && DESCOPE_PROVIDER_ERROR_CODE.test(code)
+			? code
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+async function descopeHttpErrorFields(
+	request: { path?: unknown; method?: unknown },
+	response: Response,
+): Promise<Record<string, unknown>> {
+	const fields: Record<string, unknown> = { kind: "http_response" };
+	const method = safeDescopeMethod(request.method);
+	const path = safeDescopePath(request.path);
+	if (method) fields.method = method;
+	if (path) fields.path = path;
+	if (Number.isInteger(response.status)) {
+		fields.status = response.status;
+		fields.statusClass = descopeStatusClass(response.status);
+	}
+	const retries = (response as Response & { retries?: unknown }).retries;
+	if (
+		Number.isInteger(retries) &&
+		(retries as number) >= 0 &&
+		(retries as number) <= 10
+	) {
+		fields.retries = retries;
+	}
+	const providerErrorCode = await readDescopeProviderErrorCode(response);
+	if (providerErrorCode) fields.providerErrorCode = providerErrorCode;
+	return fields;
+}
+
+function descopeDiagnosticFields(
+	message: unknown,
+	args: readonly unknown[],
+): Record<string, unknown> {
+	const fields: Record<string, unknown> = { kind: "sdk_diagnostic" };
+	if (typeof message === "string") {
+		const summary = message.split("\n", 1)[0]?.trim();
+		if (summary && summary.length <= 160 && /^[\x20-\x7e]+$/.test(summary)) {
+			fields.message = summary;
+		}
+	}
+	const error = [message, ...args].find(
+		(arg): arg is Error => arg instanceof Error,
+	);
+	if (error && /^[A-Za-z0-9_]+$/.test(error.name)) {
+		fields.errorName = error.name;
+	}
+	return fields;
+}
+
 /**
  * Get or create singleton Descope management client.
  *
@@ -86,6 +192,13 @@ export function createDescopeClient(
 		// The SDK otherwise retries 503s, which can repeat an executed mutation.
 		hooks: {
 			beforeRequest: [(request) => ({ ...request, disableRetry: true })],
+			afterRequest: async (request, response) => {
+				if (!response || response.ok) return;
+				console.error(
+					"[Descope] SDK error",
+					await descopeHttpErrorFields(request, response),
+				);
+			},
 		},
 		fetch: ((input, init) =>
 			descopeFetch(String(input), init ?? {}, {
@@ -95,7 +208,13 @@ export function createDescopeClient(
 			debug: () => {},
 			log: () => {},
 			warn: () => console.warn("[Descope] SDK warning"),
-			error: () => console.error("[Descope] SDK error"),
+			error: (message?: unknown, ...args: unknown[]) => {
+				if (isDescopeResponseLog(message)) return;
+				console.error(
+					"[Descope] SDK error",
+					descopeDiagnosticFields(message, args),
+				);
+			},
 		},
 	});
 }
