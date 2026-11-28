@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { readD1MigrationPublicationRevision } from "@tedix/db/queries/migration-inspection";
+import { readMigrationPublicationRevision } from "@tedix/db/queries/migration-inspection";
 
 export async function reconcileToolMetadataPublication(
 	db: DbClient,
@@ -12,11 +12,11 @@ export async function reconcileToolMetadataPublication(
 ) {
 	let receiptKey: string | undefined;
 	let migration:
-		| Awaited<ReturnType<typeof readD1MigrationPublicationRevision>>
+		| Awaited<ReturnType<typeof readMigrationPublicationRevision>>
 		| undefined;
 	if (options.reconcileRelease) {
 		if (!env.R2_BUCKET) throw new Error("Tool publication requires R2_BUCKET");
-		migration = await readD1MigrationPublicationRevision(db);
+		migration = await readMigrationPublicationRevision(db);
 		if (
 			options.expectedMigration &&
 			(migration?.id !== options.expectedMigration.id ||

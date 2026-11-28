@@ -36,7 +36,7 @@ vi.mock("../lib/mcp-subscriptions", () => ({
 }));
 
 vi.mock("@tedix/db/queries/migration-inspection", () => ({
-	readD1MigrationPublicationRevision: mocks.migration,
+	readMigrationPublicationRevision: mocks.migration,
 }));
 
 vi.mock("../services/gateway-tool-contract-snapshot", () => ({
