@@ -9,12 +9,7 @@ import {
 } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	pgTextArray,
-} from "../core-store/dialect";
+import { coreStore, jsonParameter, jsonRead } from "../core-store/dialect";
 import {
 	agentSessionRequests as schemaAgentSessionRequests,
 	type AgentSessionRequestRow,
@@ -60,9 +55,17 @@ function metadataFlag(
 	metadata: SQLWrapper,
 	key: "pending" | "actionable" | "autoCreated",
 ) {
-	return coreStore(db) === "postgres"
-		? sql`${metadata} #> ${pgTextArray([key])}::text[] = 'true'::jsonb`
-		: sql`${jsonRead(db, metadata, [key])} = 1`;
+	if (coreStore(db) === "postgres") {
+		switch (key) {
+			case "pending":
+				return sql`${metadata} #> '{pending}' = 'true'::jsonb`;
+			case "actionable":
+				return sql`${metadata} #> '{actionable}' = 'true'::jsonb`;
+			case "autoCreated":
+				return sql`${metadata} #> '{autoCreated}' = 'true'::jsonb`;
+		}
+	}
+	return sql`${jsonRead(db, metadata, [key])} = 1`;
 }
 
 /** Private examples never cross either the organization or the ledger owner. */
@@ -393,15 +396,22 @@ function unfiledRequestPredicate(
 	db: DbQueryClient,
 	agentSessionRequests: ReturnType<typeof filingTables>["agentSessionRequests"],
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
+	options?: { fencePendingLookup?: boolean },
 ) {
+	const postgres = coreStore(db) === "postgres";
+	const pendingLookupFence =
+		postgres && options?.fencePendingLookup ? sql` offset 0` : sql``;
 	return and(
 		eq(agentSessionRequests.organizationId, owner.organizationId),
 		eq(agentSessionRequests.userId, owner.userId),
 		isNull(agentSessionRequests.projectId),
 		sql`${agentSessionRequests.status} not in ('done', 'cancelled')`,
-		// The unary + keeps the owner term off the owner/occurred index so
+		// The unary + keeps the owner term off the owner/occurred index on D1 so
 		// the probe seeks this one request's pending filing by issue key.
-		sql`not exists (select 1 from learning_interaction_events e where e.organization_id = ${owner.organizationId} and e.issue_key = 'request-filing:' || ${agentSessionRequests.id} and e.surface = ${FILING_SURFACE} and ${coreStore(db) === "postgres" ? ledgerOwner(db, sql`e.metadata`) : sql`+${ledgerOwner(db, sql`e.metadata`)}`} = ${owner.userId} and ${metadataFlag(db, sql`e.metadata`, "pending")} and e.occurred_at >= ${agentSessionRequests.updatedAt})`,
+		// On Postgres, hasUnfiledRequests fences NOT EXISTS with OFFSET 0 so the
+		// planner runs a correlated index lookup per candidate row instead of
+		// pulling the subquery up into an anti-join.
+		sql`not exists (select 1 from learning_interaction_events e where e.organization_id = ${owner.organizationId} and e.issue_key = 'request-filing:' || ${agentSessionRequests.id} and e.surface = ${FILING_SURFACE} and ${postgres ? ledgerOwner(db, sql`e.metadata`) : sql`+${ledgerOwner(db, sql`e.metadata`)}`} = ${owner.userId} and ${metadataFlag(db, sql`e.metadata`, "pending")} and e.occurred_at >= ${agentSessionRequests.updatedAt}${pendingLookupFence})`,
 	);
 }
 
@@ -426,7 +436,11 @@ export async function hasUnfiledRequests(
 	const rows = await db
 		.select({ id: agentSessionRequests.id })
 		.from(agentSessionRequests)
-		.where(unfiledRequestPredicate(db, agentSessionRequests, owner))
+		.where(
+			unfiledRequestPredicate(db, agentSessionRequests, owner, {
+				fencePendingLookup: true,
+			}),
+		)
 		.limit(1);
 	return rows.length > 0;
 }
