@@ -200,22 +200,27 @@ export async function insertMcpAuditEventsBatch(
 			: (getLogStores(db)?.logs ?? db);
 	const table = auditWriteTable(target);
 	// Eleven bound columns per row; eight rows stay below D1's 100-param cap.
+	// Ids are assigned before enqueue, so a queue redelivery or a fallback
+	// rewrite conflicts on the primary key instead of duplicating the event.
 	const [first, ...rest] = chunkForBoundParams(events, 8).map((chunk) =>
-		target.insert(table).values(
-			chunk.map((event) => ({
-				id: event.id ?? crypto.randomUUID(),
-				organizationId: event.organizationId,
-				actorId: event.actorId,
-				actorType: event.actorType,
-				action: event.action,
-				resourceType: event.resourceType,
-				resourceId: event.resourceId ?? null,
-				metadata: compactAuditMetadata(event),
-				ipAddress: event.ipAddress ?? null,
-				userAgent: event.userAgent ?? null,
-				timestamp: event.occurredAt ?? new Date(),
-			})),
-		),
+		target
+			.insert(table)
+			.values(
+				chunk.map((event) => ({
+					id: event.id ?? crypto.randomUUID(),
+					organizationId: event.organizationId,
+					actorId: event.actorId,
+					actorType: event.actorType,
+					action: event.action,
+					resourceType: event.resourceType,
+					resourceId: event.resourceId ?? null,
+					metadata: compactAuditMetadata(event),
+					ipAddress: event.ipAddress ?? null,
+					userAgent: event.userAgent ?? null,
+					timestamp: event.occurredAt ?? new Date(),
+				})),
+			)
+			.onConflictDoNothing(),
 	);
 	if (first) await target.batch([first, ...rest]);
 }

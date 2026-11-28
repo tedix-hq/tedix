@@ -13,6 +13,7 @@ import {
 	buildInsertAuditEventStatement,
 	getAuditEventsByResource,
 	insertAuditEvent,
+	insertMcpAuditEventsBatch,
 	type InsertAuditEventParams,
 	searchAuditEvents,
 } from "./audit";
@@ -213,6 +214,23 @@ describe("audit evidence insertion", () => {
 		expect(
 			(await searchAuditEvents(db, { organizationId: "org-second" })).total,
 		).toBe(0);
+	});
+
+	it("deduplicates MCP telemetry redeliveries on the event id", async () => {
+		const telemetry: InsertAuditEventParams = {
+			...event,
+			id: "telemetry-1",
+			action: "mcp.tool.execute",
+			resourceType: "mcp_tool",
+		};
+		await insertMcpAuditEventsBatch(db, [telemetry]);
+		await insertMcpAuditEventsBatch(db, [
+			{ ...telemetry, actorId: "changed", action: "mcp.tool.error" },
+		]);
+		expect(await db.$count(auditEvents)).toBe(1);
+		const [row] = await db.select().from(auditEvents);
+		expect(row?.actorId).toBe(event.actorId);
+		expect(row?.action).toBe("mcp.tool.execute");
 	});
 });
 

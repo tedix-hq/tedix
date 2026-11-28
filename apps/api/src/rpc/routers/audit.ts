@@ -29,6 +29,7 @@ import type { DsseEnvelope } from "@tedix/agent-governance/seal";
 import { loadChangeRecordSigningKey } from "../../lib/change-record-signing-key";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { spillAuditMetadata } from "../../lib/audit-metadata-spill";
+import { enqueueMcpTelemetryBatch } from "../../services/mcp-telemetry-queue";
 import {
 	type AuditEventOutput,
 	toAuditEventOutput,
@@ -312,6 +313,39 @@ export const createMcpAuditBatch = auditOs.createTelemetryBatch
 				};
 			}),
 		);
+		// Bursty telemetry rides the queue so the request path does no audit
+		// store writes; ids assigned above make a fallback rewrite a no-op.
+		if (context.env.AUTOMATION_EVENTS) {
+			try {
+				await enqueueMcpTelemetryBatch(
+					context.env,
+					input.organizationId,
+					events.map((event) => ({
+						id: event.id,
+						actorId: event.actorId,
+						actorType: event.actorType,
+						action: event.action,
+						resourceType: event.resourceType,
+						...(event.resourceId === undefined
+							? {}
+							: { resourceId: event.resourceId }),
+						...(event.metadata === undefined
+							? {}
+							: { metadata: event.metadata }),
+						occurredAt: event.occurredAt.toISOString(),
+					})),
+				);
+				return { success: true as const };
+			} catch (error) {
+				console.warn(
+					JSON.stringify({
+						event: "audit.telemetry.queue_fallback",
+						organizationId: input.organizationId,
+						exception: safeExceptionTopology(error),
+					}),
+				);
+			}
+		}
 		await insertMcpAuditEventsBatch(context.db, events);
 		return { success: true as const };
 	});

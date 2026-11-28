@@ -129,6 +129,23 @@ export async function handleAutomationEventMessage(
 		body &&
 		typeof body === "object" &&
 		"kind" in body &&
+		body.kind === "mcp_telemetry_batch"
+	) {
+		const { McpTelemetryBatchQueueSchema, processMcpTelemetryBatch } =
+			await import("../services/mcp-telemetry-queue");
+		const telemetry = McpTelemetryBatchQueueSchema.safeParse(body);
+		if (!telemetry.success) return "ack";
+		try {
+			await processMcpTelemetryBatch(env, telemetry.data);
+			return "ack";
+		} catch {
+			return "retry";
+		}
+	}
+	if (
+		body &&
+		typeof body === "object" &&
+		"kind" in body &&
 		body.kind === "request_filing"
 	) {
 		const { RequestFilingQueueSchema, processRequestFilingQueue } =

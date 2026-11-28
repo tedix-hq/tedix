@@ -183,4 +183,41 @@ describe("MCP audit batch", () => {
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
+
+	it("enqueues telemetry through the queue binding and falls back on send failure", async () => {
+		const sendBatch = vi.fn().mockResolvedValue({});
+		const context = createContext([]);
+		context.headers.set("X-Service-Binding", "true");
+		context.env = {
+			...context.env,
+			AUTOMATION_EVENTS: { sendBatch },
+		} as CloudflareEnv;
+		const client = createClient(context);
+
+		await client.createTelemetryBatch(input);
+		expect(mocks.insertMcpAuditEventsBatch).not.toHaveBeenCalled();
+		expect(sendBatch).toHaveBeenCalledTimes(1);
+		const messages = sendBatch.mock.calls[0]![0] as {
+			body: {
+				kind: string;
+				organizationId: string;
+				events: { id: string; occurredAt: string }[];
+			};
+		}[];
+		expect(messages).toHaveLength(1);
+		expect(messages[0]!.body.kind).toBe("mcp_telemetry_batch");
+		expect(messages[0]!.body.organizationId).toBe(input.organizationId);
+		expect(messages[0]!.body.events[0]).toMatchObject({
+			actorId: "caller",
+			action: "mcp.tool.execute",
+			occurredAt: input.events[0]!.occurredAt,
+		});
+		expect(messages[0]!.body.events[0]!.id).toEqual(expect.any(String));
+
+		sendBatch.mockRejectedValueOnce(new Error("queue unavailable"));
+		await client.createTelemetryBatch(input);
+		expect(mocks.insertMcpAuditEventsBatch).toHaveBeenCalledWith(context.db, [
+			expect.objectContaining({ organizationId: input.organizationId }),
+		]);
+	});
 });
