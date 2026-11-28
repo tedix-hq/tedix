@@ -46,3 +46,32 @@ it("coalesces a burst, isolates viewers and tenants, expires after a minute and 
 		vi.useRealTimers();
 	}
 });
+
+it("does not share an unsettled promise across request db clients when an earlier request is canceled", async () => {
+	const canceledRequestDb = {} as DbQueryClient;
+	const nextRequestDb = {} as DbQueryClient;
+	const query = vi.mocked(listOsWorkApps);
+	query.mockReset();
+	// First request's query hangs forever (simulating a canceled Worker request whose promise never settles).
+	query.mockImplementationOnce(() => new Promise(() => {}));
+	query.mockResolvedValueOnce([]);
+
+	void readWorkApps(canceledRequestDb, "oak", { userIds: ["ada"] }, 101);
+	const rows = await readWorkApps(
+		nextRequestDb,
+		"oak",
+		{ userIds: ["ada"] },
+		101,
+	);
+	expect(rows).toEqual([]);
+	expect(query).toHaveBeenCalledTimes(2);
+	// Once resolved, subsequent requests reuse the cached plain rows.
+	const cached = await readWorkApps(
+		{} as DbQueryClient,
+		"oak",
+		{ userIds: ["ada"] },
+		101,
+	);
+	expect(cached).toEqual([]);
+	expect(query).toHaveBeenCalledTimes(2);
+});
