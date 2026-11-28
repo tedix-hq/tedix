@@ -95,7 +95,7 @@ it("distinguishes held, person and coordinator skips", () => {
 	);
 });
 
-it("reports no-coordinator items without widening admission reads, and samples once a minute", async () => {
+it("reports coordinator holds without widening admission reads, and samples once a minute", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "lane-idle-report-"));
 	try {
 		const options = {
@@ -120,12 +120,15 @@ it("reports no-coordinator items without widening admission reads, and samples o
 			freeDiskBytes: () => 100 * 1024 ** 3,
 			cli: async <T>(args: string[]): Promise<T> => {
 				const verb = args[5];
-				if (verb === "dispatch-list") {
-					const input = JSON.parse(args[args.indexOf("--input") + 1]!);
+				const input = JSON.parse(args[args.indexOf("--input") + 1] || "{}");
+				if (verb === "dispatch-list" && !input.idPrefix) {
 					expect(input.dispatchReadyOnly).toBe(true);
 				}
-				if (verb === "dispatch-idle-list") {
-					samples++;
+				if (
+					verb === "dispatch-idle-list" ||
+					(input.idPrefix && input.dispatchReadyOnly === false)
+				) {
+					if (verb === "dispatch-idle-list") samples++;
 					return {
 						data: [
 							{
@@ -135,7 +138,10 @@ it("reports no-coordinator items without widening admission reads, and samples o
 								projectId: "project",
 								metadata: {
 									executor: "codex",
-									laneDispatch: { state: "held" },
+									laneDispatch: {
+										state: "held",
+										reason: "Waiting for verified parity",
+									},
 								},
 							},
 						],
@@ -148,11 +154,15 @@ it("reports no-coordinator items without widening admission reads, and samples o
 		await dispatcher.tick();
 		await dispatcher.tick();
 		expect(samples).toBe(1);
+		await dispatcher.startRequested("11111111-1111-4111-8111-111111111111");
+		expect(readFileSync(join(directory, "dispatcher.log"), "utf8")).toContain(
+			"Coordinator hold: Waiting for verified parity",
+		);
 		const source = () =>
 			JSON.parse(readFileSync(join(directory, "health-source.json"), "utf8"));
 		expect(source().idle).toMatchObject({
-			noCoordinator: 1,
-			held: 0,
+			noCoordinator: 0,
+			held: 1,
 			waitingOnPerson: 0,
 			complete: true,
 		});
@@ -165,7 +175,7 @@ it("reports no-coordinator items without widening admission reads, and samples o
 			expect(source().skips.entries).toMatchObject([
 				{
 					workItemId: "11111111-1111-4111-8111-111111111111",
-					reason: "Work has no ready coordinator selection",
+					reason: "Coordinator hold: Waiting for verified parity",
 				},
 			]);
 		} finally {

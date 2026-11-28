@@ -37,7 +37,11 @@ export function observeUnavailableRunners(
 export function idleReason(
 	reason: string,
 ): "held" | "waitingOnPerson" | "noCoordinator" | "other" {
-	if (/held after|execution.held|retained receipt.*held/i.test(reason))
+	if (
+		/^Coordinator hold|held after|execution.held|retained receipt.*held/i.test(
+			reason,
+		)
+	)
 		return "held";
 	if (/human|person|Interaction|delegation|consent|MFA/i.test(reason))
 		return "waitingOnPerson";

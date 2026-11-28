@@ -245,6 +245,15 @@ function dispatchPlan(item: DispatchItem) {
 	});
 }
 
+function coordinatorSkip(item: DispatchItem): string | undefined {
+	const plan = dispatchPlan(item);
+	if (!plan.success) return "Work has no ready coordinator selection";
+	if (plan.data.state === "held")
+		return plan.data.reason
+			? `Coordinator hold: ${plan.data.reason}`
+			: "Coordinator hold";
+}
+
 function assignedExecutor(item: {
 	executorId?: string | null;
 	executorType?: WorkItem["executorType"];
@@ -298,9 +307,8 @@ export function dispatchSkip(
 		return `Work is not assigned to ${executor}`;
 	if (!item.projectId) return "Work has no project";
 	if (coordinated) {
-		const plan = dispatchPlan(item);
-		if (!plan.success || plan.data.state !== "ready")
-			return "Work has no ready coordinator selection";
+		const skip = coordinatorSkip(item);
+		if (skip) return skip;
 	}
 	if (item.startAt && Date.parse(item.startAt) > Date.now())
 		return `Work is scheduled for ${item.startAt}`;
@@ -4239,32 +4247,34 @@ export class LaneDispatcher {
 			};
 			try {
 				if (leaving()) return false;
+				const readTarget = (dispatchReadyOnly: boolean) =>
+					this.call<{ data: DispatchItem[] }>([
+						"work",
+						"dispatch-list",
+						"--input",
+						JSON.stringify({
+							disposition: "accepted",
+							...(this.options.executor === "any-local"
+								? { executor: [...localExecutors, "any-local"] }
+								: {
+										executor: this.options.coordinated
+											? [this.options.executor, "any-local"]
+											: this.options.executor,
+									}),
+							dispatchReadyOnly,
+							...(this.options.project
+								? { projectId: this.options.project }
+								: {}),
+							idPrefix: workItemId,
+							limit: 1,
+							offset: 0,
+						}),
+					]);
 				let page: { data: DispatchItem[] } | undefined;
 				// One failed read on a slow gateway must not cost the early start.
 				for (let attempt = 1; !page; attempt++) {
 					try {
-						page = await this.call<{ data: DispatchItem[] }>([
-							"work",
-							"dispatch-list",
-							"--input",
-							JSON.stringify({
-								disposition: "accepted",
-								...(this.options.executor === "any-local"
-									? { executor: [...localExecutors, "any-local"] }
-									: {
-											executor: this.options.coordinated
-												? [this.options.executor, "any-local"]
-												: this.options.executor,
-										}),
-								dispatchReadyOnly: true,
-								...(this.options.project
-									? { projectId: this.options.project }
-									: {}),
-								idPrefix: workItemId,
-								limit: 1,
-								offset: 0,
-							}),
-						]);
+						page = await readTarget(true);
 					} catch (error) {
 						if (attempt === REQUEST_READ_ATTEMPTS || this.stopping) throw error;
 						this.log(
@@ -4300,8 +4310,15 @@ export class LaneDispatcher {
 					await this.dropWaiting(item.id, "Work changed while it waited");
 					waiting = undefined;
 				}
+				const excluded =
+					!item && this.options.coordinated
+						? (await readTarget(false).catch(() => undefined))?.data.find(
+								(row) => row.id === workItemId,
+							)
+						: undefined;
 				const skip = !item
-					? "Not in this runner's list of accepted Work that is ready to start"
+					? (excluded && coordinatorSkip(excluded)) ||
+						"Not in this runner's list of accepted Work that is ready to start"
 					: this.running.has(item.id) && !waiting
 						? "Already running here"
 						: this.maintenance.has(item.id)
@@ -5264,7 +5281,11 @@ export class LaneDispatcher {
 							this.options.executor,
 							this.options.coordinated,
 						);
-						if (reason === "Work has no ready coordinator selection")
+						if (
+							reason &&
+							(reason === "Work has no ready coordinator selection" ||
+								reason.startsWith("Coordinator hold"))
+						)
 							this.coordinatorSample.skips.set(
 								item.id,
 								observeDispatcherSkip(
@@ -5291,7 +5312,8 @@ export class LaneDispatcher {
 			idle.complete = this.coordinatorSample.complete;
 			idle.observedAt = new Date(this.coordinatorSample.at).toISOString();
 			for (const [id, skip] of this.coordinatorSample.skips) {
-				if (!this.idleItems.has(id)) this.idleItems.set(id, "noCoordinator");
+				if (!this.idleItems.has(id))
+					this.idleItems.set(id, idleReason(skip.reason));
 				if (
 					!admissionPause &&
 					Date.now() - this.coordinatorSample.at < 120_000 &&
