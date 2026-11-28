@@ -6101,6 +6101,158 @@ describe("dispatcher admission", () => {
 		expect(note).toContain("bbbbbbbbbbbb is not on origin/main");
 		expect(settle.input?.metadata).not.toHaveProperty("settlement");
 	});
+	it("settles a result that changed nothing as succeeded when existing commits are deployed (or no deploy is owed) and verified on this Attempt", async () => {
+		for (const deployMode of ["deployed", "no-deploy-owed"] as const) {
+			const f = fixture();
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.workKind = "coding";
+			const cited = ["b".repeat(40)];
+			if (deployMode === "deployed") {
+				f.control.deployments = [
+					{ url: "https://live.example.test/health", sha: "c".repeat(40) },
+				];
+			} else {
+				f.deps.landedDeployments = async (_repo, commits) => {
+					f.control.deploymentChecks.push(commits);
+					return [];
+				};
+			}
+			const dispatcher = f.restart();
+			await dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			const attempt = JSON.parse(
+				readFileSync(join(f.dir, `${work.id}-${work.version}.json`), "utf8"),
+			).attemptId;
+			const evidence = {
+				id: `verification-report-${deployMode}`,
+				attemptId: attempt,
+				kind: "test_report",
+				claimKey: "verification",
+				uri: `https://live.example.test/report/${deployMode}`,
+			};
+			f.control.evidence.data = [evidence];
+			f.control.finalMessage = `Already fixed and verified live\nTEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "completed", existingCommits: cited, evidenceRefs: [evidence.id] })}`;
+			f.releases[0]!();
+			await dispatcher.drain();
+			expect(f.control.existingChecks).toEqual([cited]);
+			expect(f.control.deploymentChecks).toEqual([cited]);
+			const settle = f.events.find((event) => event.verb === "settle")!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+				"succeeded",
+			);
+			expect(settle.args).not.toContain("--commit");
+			expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
+				deployMode === "deployed"
+					? "https://live.example.test/health@cccccccccccc"
+					: "with no deploy owed",
+			);
+			expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
+				`evidence ${evidence.id}`,
+			);
+			expect(settle.input).toMatchObject({
+				complete: { expectedWorkItemVersion: work.version },
+				metadata: {
+					laneResult: {
+						outcome: "completed",
+						existingCommits: cited,
+						evidenceRefs: [evidence.id],
+					},
+				},
+				settlement: {
+					mode: "existing_commits",
+					commitShas: cited,
+				},
+			});
+			expect(f.events.some(requestsCompletion)).toBe(true);
+			if (deployMode === "deployed") expect(work.disposition).toBe("completed");
+			// No redundant verify-only round is queued on subsequent ticks.
+			for (let pass = 0; pass < 2; pass++) await f.restart().tick();
+			expect(f.releases).toHaveLength(1);
+		}
+	});
+	it.each([
+		"not-yet-deployed",
+		"missing-evidence",
+		"wrong-attempt-evidence",
+	] as const)(
+		"downgrades completed existingCommits to landed_unverified when %s",
+		async (mode) => {
+			const f = fixture();
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.workKind = "coding";
+			const cited = ["b".repeat(40)];
+			if (mode !== "not-yet-deployed") {
+				f.control.deployments = [
+					{ url: "https://live.example.test/health", sha: "c".repeat(40) },
+				];
+			}
+			await f.dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			const attempt = JSON.parse(
+				readFileSync(join(f.dir, `${work.id}-${work.version}.json`), "utf8"),
+			).attemptId;
+			const evidence = {
+				id: "verification-report",
+				attemptId:
+					mode === "wrong-attempt-evidence" ? "earlier-attempt-id" : attempt,
+				kind: "test_report",
+				claimKey: "verification",
+				uri: "https://live.example.test/report",
+			};
+			if (mode !== "missing-evidence") f.control.evidence.data = [evidence];
+			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "completed", existingCommits: cited, evidenceRefs: mode === "missing-evidence" ? undefined : [evidence.id] })}`;
+			f.releases[0]!();
+			await f.dispatcher.drain();
+			expect(f.control.existingChecks).toEqual([cited]);
+			expect(f.control.deploymentChecks).toEqual([cited]);
+			const settle = f.events.find((event) => event.verb === "settle")!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+				"landed_unverified",
+			);
+			expect(settle.input).toMatchObject({
+				settlement: {
+					mode: "existing_commits",
+					commitShas: cited,
+				},
+			});
+			expect(settle.input).not.toHaveProperty("complete");
+			expect(f.events.some(requestsCompletion)).toBe(false);
+			expect(work.disposition).toBe("accepted");
+			const note = settle.args[settle.args.indexOf("--note") + 1]!;
+			if (mode === "not-yet-deployed") {
+				expect(note).toContain("deployment is not yet confirmed");
+			} else {
+				expect(note).toContain("did not cite a live verification test_report");
+			}
+			// Subsequent ticks treat it as landed_unverified and check deployment / queue verification.
+			await f.restart().tick();
+			expect(f.control.deploymentChecks.length).toBeGreaterThanOrEqual(2);
+		},
+	);
+	it("fails a completed result that cites existing commits the checkout cannot prove", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.items[0]!.workKind = "coding";
+		f.control.existingRefusal = `${"b".repeat(12)} is not on origin/main`;
+		f.control.deployments = [
+			{ url: "https://live.example.test/health", sha: "c".repeat(40) },
+		];
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), outcome: "completed", existingCommits: ["b".repeat(40)], evidenceRefs: ["verification-report"] })}`;
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await f.dispatcher.drain();
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("failed");
+		expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
+			"bbbbbbbbbbbb is not on origin/main",
+		);
+		expect(f.control.deploymentChecks).toEqual([]);
+		expect(settle.input).not.toHaveProperty("settlement");
+		expect(f.events.some(requestsCompletion)).toBe(false);
+	});
 	it("keeps a no-change result for a later check while origin cannot be read", async () => {
 		const f = fixture();
 		f.items.splice(1);
@@ -12968,7 +13120,7 @@ describe("structured dispatcher outcomes", () => {
 			"Reserve outcome=already_satisfied for approved CI recovery only",
 		);
 		expect(f.briefs[0]).toContain(
-			"Non-CI tasks must use outcome=landed_unverified with existingCommits and unverified",
+			"outcome=completed with existingCommits and Attempt verification evidence (when deployed and verified) or outcome=landed_unverified with existingCommits and unverified",
 		);
 		f.releases[0]!();
 		await dispatcher.drain();

@@ -2049,7 +2049,7 @@ export function laneLandingBrief(repo: string): string {
 		if (isRecord(scripts) && typeof scripts.push === "string")
 			push = `run \`${existsSync(join(repo, "bun.lock")) ? "bun" : "npm"} run push\`, which runs the pre-push checks and puts your commits on main`;
 	} catch {}
-	return `To land a change in this repository: run the type-check and the focused tests of what you changed, then ${push}. Do not run a whole workspace's or the whole repository's test suite locally unless this task asks for it. If the push is refused, do not wait and do not keep retrying: copy its one-sentence reason into a comment on this Work and end the run. If your commits are not on origin/main, end with outcome=incomplete and that sentence as remaining. If the change is on main and only a later check is open, end with outcome=landed_unverified. If the work was already on origin/main before you started, change nothing and end with outcome=landed_unverified and existingCommits naming those commits. If the accepted result instead lands in another repository under the same GitHub owner, add repositoryProof with repository, commitSha, runId and workflowName; settlement verifies target-main ancestry and its latest successful CI run.\n`;
+	return `To land a change in this repository: run the type-check and the focused tests of what you changed, then ${push}. Do not run a whole workspace's or the whole repository's test suite locally unless this task asks for it. If the push is refused, do not wait and do not keep retrying: copy its one-sentence reason into a comment on this Work and end the run. If your commits are not on origin/main, end with outcome=incomplete and that sentence as remaining. If the change is on main and only a later check is open, end with outcome=landed_unverified. If the work was already on origin/main before you started, change nothing and name those commits in existingCommits: if they are already deployed (or no deploy is owed) and you verified the live outcome with Attempt evidence (\`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>\` cited in evidenceRefs), end with outcome=completed and existingCommits; otherwise end with outcome=landed_unverified, existingCommits and unverified. If the accepted result instead lands in another repository under the same GitHub owner, add repositoryProof with repository, commitSha, runId and workflowName; settlement verifies target-main ancestry and its latest successful CI run.\n`;
 }
 
 export function retainedLaneWorktree(
@@ -7203,7 +7203,8 @@ export class LaneDispatcher {
 					(result.outcome === "succeeded" ||
 						result.outcome === "landed_unverified") &&
 					prior.success &&
-					prior.data.outcome === "landed_unverified" &&
+					(prior.data.outcome === "landed_unverified" ||
+						result.outcome === "landed_unverified") &&
 					prior.data.workItemId === item.id &&
 					prior.data.workVersion === item.version &&
 					prior.data.contractVersion === item.acceptanceContract?.version &&
@@ -8002,7 +8003,7 @@ ${message.body}`,
 				? `\nVerify-only Attempt. Re-check the accepted outcome against fresh live evidence. The dispatcher observed deployment of these commits: ${JSON.stringify(receipt.verification)}. Treat the original task as acceptance criteria. Use authorized read-only checks. Leave source, deployment and provider state unchanged. Record what you checked and observed on this Work. Submit the live report to this Attempt with work submit-evidence ${item.id} --claim-key verification --evidence-kind test_report --evidence <uri> and include its ID or URI in evidenceRefs. Use completed when live evidence confirms the full outcome, incomplete with remaining when live evidence refutes it, or landed_unverified with unverified and no existingCommits when evidence is inconclusive. Missing access, scopes, a browser or computer use is inconclusive, never a refutation: name in unverified exactly what a person or a session with that access must check. The runner will not retry this verification. One request goes to the owner's lead agent or own tedi, and to the owner only if neither is set. State what to check and where. For this Attempt use only the verification outcomes above.\n`
 				: "";
 			// Every turn ends with these, so the last turn's result can be read.
-			const resultInstruction = `${executor === "codex" ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Use null for fields that do not apply. Include OS evidence links in evidenceRefs when supported by your outcome. Use these common fields:" : "End your final answer with exactly one TEDIX_LANE_RESULT JSON line with these common fields:"} ${JSON.stringify({ workItemId: item.id, workVersion: item.version, contractVersion: item.acceptanceContract?.version, outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title })}. ${receipt.verification ? "Return the verification verdict and its Attempt evidence using the instructions above." : "Add outcome=completed only when the entire accepted outcome happened. A successful command, partial commit, or completed subtask is not enough. If your change is on main but you could not confirm the result (the check failed, or you cannot reach what proves it, such as a deploy or production), add outcome=landed_unverified and unverified (exactly what is not confirmed); the dispatcher queues agent verification after deployment. If you changed nothing because commits that were on origin/main before this run already meet the accepted outcome, add outcome=landed_unverified, existingCommits (the full SHAs of those commits, at most 10) and unverified (what you could not confirm yourself); the runner checks that each one is on origin/main and that your checkout holds no commit or edit of its own, and queues agent verification after deployment. Outside a verify-only Attempt, landed_unverified requires a landed commit or proven existingCommits. Otherwise add outcome=incomplete and remaining (the exact unmet outcome); report inaccessible facts as unknown. For a verified human wait instead add outcome=waiting_on_user, interactionId, requestVersion, orgId and userId from the existing canonical request; never create a duplicate or infer its response. To ask the person who owns this task a question only they can settle, discover the canonical create_work_interaction tool, reuse an equivalent open request or create one scoped to this Work, and return outcome=waiting_on_user with its actual interactionId, requestVersion, orgId and userId. Use the blocking work.wait_work_items call to wait; never encode a question as a final result or settlement field. Never ask for a password, key, code, sign-in or consent: such a question is not passed on. For any other wait — a date, an approval, production access, or a person with no canonical request — add outcome=deferred, reason, and optional until (ISO-8601 recheck time); a deferred wait leaves Work open without counting a failed Attempt. When nothing can be done before a known date (a measurement window, a release date), add notBefore (ISO-8601 UTC) instead of until: the task gets that start date and no runner starts it earlier. Reserve outcome=already_satisfied for approved CI recovery only; never use it for a non-CI task already satisfied on main. Non-CI tasks must use outcome=landed_unverified with existingCommits and unverified as described above. For approved CI recovery add outcome=already_satisfied, ciApprovalId (the immutable approved ci:recovery admission proposal for this Work revision), commitSha (full existing fix SHA), runId, workflowName, minimumCommit (full SHA from approved criteria) and rootCause. The approved proposal.ciRecovery pins the exact full run, attempt, workflow identity, minimum ancestry and successful test jobs; it never changes outcomeText. Completed, landed_unverified and incomplete results may also include commitSha (40 lowercase hex characters) and evidenceRefs (at most 30 nonempty strings, each at most 2000 characters). These are retained declarations; the dispatcher still verifies landed commits separately. Other unknown keys are rejected."} Research results need no commit; ordinary coding results still require landed commits, completed skill revision evidence or explicitly configured installed runtime app revision evidence. Missing or stale declarations leave Work open.`;
+			const resultInstruction = `${executor === "codex" ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Use null for fields that do not apply. Include OS evidence links in evidenceRefs when supported by your outcome. Use these common fields:" : "End your final answer with exactly one TEDIX_LANE_RESULT JSON line with these common fields:"} ${JSON.stringify({ workItemId: item.id, workVersion: item.version, contractVersion: item.acceptanceContract?.version, outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title })}. ${receipt.verification ? "Return the verification verdict and its Attempt evidence using the instructions above." : "Add outcome=completed only when the entire accepted outcome happened. A successful command, partial commit, or completed subtask is not enough. If your change is on main but you could not confirm the result (the check failed, or you cannot reach what proves it, such as a deploy or production), add outcome=landed_unverified and unverified (exactly what is not confirmed); the dispatcher queues agent verification after deployment. If you changed nothing because commits that were on origin/main before this run already meet the accepted outcome, list their full SHAs in existingCommits (at most 10): when those commits are already deployed (or no deploy is owed) and you submit live verification evidence on this Attempt (`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>`) and cite its ID or URI in evidenceRefs, add outcome=completed with existingCommits and evidenceRefs; otherwise add outcome=landed_unverified, existingCommits and unverified (what you could not confirm yourself). The runner checks that each commit is on origin/main and that your checkout holds no commit or edit of its own; if deployment or Attempt verification evidence is missing, it settles landed_unverified and queues agent verification after deployment. Outside a verify-only Attempt, landed_unverified requires a landed commit or proven existingCommits. Otherwise add outcome=incomplete and remaining (the exact unmet outcome); report inaccessible facts as unknown. For a verified human wait instead add outcome=waiting_on_user, interactionId, requestVersion, orgId and userId from the existing canonical request; never create a duplicate or infer its response. To ask the person who owns this task a question only they can settle, discover the canonical create_work_interaction tool, reuse an equivalent open request or create one scoped to this Work, and return outcome=waiting_on_user with its actual interactionId, requestVersion, orgId and userId. Use the blocking work.wait_work_items call to wait; never encode a question as a final result or settlement field. Never ask for a password, key, code, sign-in or consent: such a question is not passed on. For any other wait — a date, an approval, production access, or a person with no canonical request — add outcome=deferred, reason, and optional until (ISO-8601 recheck time); a deferred wait leaves Work open without counting a failed Attempt. When nothing can be done before a known date (a measurement window, a release date), add notBefore (ISO-8601 UTC) instead of until: the task gets that start date and no runner starts it earlier. Reserve outcome=already_satisfied for approved CI recovery only; never use it for a non-CI task already satisfied on main. Non-CI tasks must use outcome=completed with existingCommits and Attempt verification evidence (when deployed and verified) or outcome=landed_unverified with existingCommits and unverified as described above. For approved CI recovery add outcome=already_satisfied, ciApprovalId (the immutable approved ci:recovery admission proposal for this Work revision), commitSha (full existing fix SHA), runId, workflowName, minimumCommit (full SHA from approved criteria) and rootCause. The approved proposal.ciRecovery pins the exact full run, attempt, workflow identity, minimum ancestry and successful test jobs; it never changes outcomeText. Completed, landed_unverified and incomplete results may also include commitSha (40 lowercase hex characters) and evidenceRefs (at most 30 nonempty strings, each at most 2000 characters). These are retained declarations; the dispatcher still verifies landed commits separately. Other unknown keys are rejected."} Research results need no commit; ordinary coding results still require landed commits, completed skill revision evidence or explicitly configured installed runtime app revision evidence. Missing or stale declarations leave Work open.`;
 			// A continued session already has the task; it only learns why it stopped.
 			let firstBrief = adopted
 				? `The Tedix app restarted while you were working on Work ${item.id}, so your last turn was cut off. Continue where you stopped in ${repo}: ${receipt.repoFree ? "check your earlier output and working files" : "check Git and what you already did"} before repeating anything. You still hold Attempt ${receipt.attemptId}; do not start, settle or complete it.\n\n${resultInstruction}`
@@ -9685,6 +9686,36 @@ ${message.body}`,
 	private leaseIdentity({ itemId, attemptId, session, executorKey }: Receipt) {
 		return { itemId, attemptId, session, executorKey };
 	}
+	private async findVerificationEvidence(
+		receipt: Receipt,
+		evidenceRefs?: string[],
+	): Promise<{ id: string; uri: string } | undefined> {
+		let ledger: { data: unknown[] };
+		try {
+			ledger = await this.call(
+				["work", "evidence", receipt.itemId, "--limit", "100"],
+				receipt.session,
+				receipt.executorKey,
+			);
+			if (!Array.isArray(ledger?.data))
+				throw new Error("Verification evidence ledger is unavailable");
+		} catch (error) {
+			throw new LaneOutcomeReadError(String(error));
+		}
+		const evidence = ledger.data.find(
+			(row) =>
+				isRecord(row) &&
+				row.attemptId === receipt.attemptId &&
+				row.kind === "test_report" &&
+				row.claimKey === "verification" &&
+				typeof row.id === "string" &&
+				typeof row.uri === "string" &&
+				(evidenceRefs?.includes(row.id) || evidenceRefs?.includes(row.uri)),
+		);
+		return isRecord(evidence)
+			? { id: evidence.id as string, uri: evidence.uri as string }
+			: undefined;
+	}
 	private async checkVerificationResult(receipt: Receipt) {
 		const result = receipt.laneResult;
 		// The plan retains the implementation's landed proof, including commits
@@ -9734,30 +9765,11 @@ ${message.body}`,
 			fail(unclean);
 			return;
 		}
-		let ledger: { data: unknown[] };
-		try {
-			ledger = await this.call(
-				["work", "evidence", receipt.itemId, "--limit", "100"],
-				receipt.session,
-				receipt.executorKey,
-			);
-			if (!Array.isArray(ledger?.data))
-				throw new Error("Verification evidence ledger is unavailable");
-		} catch (error) {
-			throw new LaneOutcomeReadError(String(error));
-		}
-		const evidence = ledger.data.find(
-			(row) =>
-				isRecord(row) &&
-				row.attemptId === receipt.attemptId &&
-				row.kind === "test_report" &&
-				row.claimKey === "verification" &&
-				typeof row.id === "string" &&
-				typeof row.uri === "string" &&
-				(result.evidenceRefs?.includes(row.id) ||
-					result.evidenceRefs?.includes(row.uri)),
+		const evidence = await this.findVerificationEvidence(
+			receipt,
+			result.evidenceRefs,
 		);
-		if (!isRecord(evidence)) {
+		if (!evidence) {
 			fail("The verifier did not cite a live test report on its Attempt");
 			return;
 		}
@@ -9928,6 +9940,8 @@ ${message.body}`,
 					if (
 						receipt.laneResult?.outcome === "already_satisfied" ||
 						receipt.laneResult?.outcome === "landed_unverified" ||
+						(receipt.laneResult?.outcome === "completed" &&
+							!!receipt.laneResult.existingCommits?.length) ||
 						(receipt.laneResult &&
 							"repositoryProof" in receipt.laneResult &&
 							receipt.laneResult.repositoryProof)
@@ -9959,7 +9973,7 @@ ${message.body}`,
 						if (!receipt.laneResult.ciApprovalId) {
 							receipt.outcome = "failed";
 							receipt.note =
-								`Result rejected: outcome=already_satisfied is reserved for approved CI recovery and requires ciApprovalId. For a non-CI task already satisfied on origin/main, use outcome=landed_unverified with existingCommits (full SHAs already on origin/main) and unverified (what remains unchecked). ${receipt.note ?? ""}`.slice(
+								`Result rejected: outcome=already_satisfied is reserved for approved CI recovery and requires ciApprovalId. For a non-CI task already satisfied on origin/main, use outcome=completed with existingCommits and Attempt verification evidence (when deployed and verified), or outcome=landed_unverified with existingCommits (full SHAs already on origin/main) and unverified (what remains unchecked). ${receipt.note ?? ""}`.slice(
 									0,
 									1800,
 								);
@@ -10049,6 +10063,59 @@ ${message.body}`,
 						} else {
 							receipt.outcome = "failed";
 							receipt.note = `The result says a change landed, but no commit for it is on origin/main. ${unproven ? `The existing commits it cites are not proven: ${unproven}. ` : ""}${receipt.note}`;
+						}
+					} else if (
+						receipt.outcome === "succeeded" &&
+						receipt.laneResult?.outcome === "completed" &&
+						receipt.laneResult.existingCommits?.length &&
+						!receipt.commits?.length
+					) {
+						const cited = [...new Set(receipt.laneResult.existingCommits)];
+						const unproven = await this.deps.existingCommits(
+							receipt.repo!,
+							cited,
+						);
+						if (unproven) {
+							receipt.outcome = "failed";
+							receipt.note = `The result cites existing commits as completed, but they are not proven: ${unproven}. ${receipt.note}`;
+						} else {
+							receipt.commits = cited;
+							receipt.existingCommitsProven = true;
+							const shortShas = cited.map((sha) => sha.slice(0, 12)).join(", ");
+							let deployments: z.infer<typeof DeploymentSchema>[] | undefined;
+							let deployError: string | undefined;
+							try {
+								deployments = await this.deps.landedDeployments(
+									receipt.repo!,
+									cited,
+									undefined,
+									this.options.scope,
+								);
+							} catch (error) {
+								if (error instanceof LaneCommitFetchError) throw error;
+								deployError = String(error)
+									.replace(/\s+/g, " ")
+									.trim()
+									.slice(0, 400);
+							}
+							if (deployments === undefined) {
+								receipt.outcome = "landed_unverified";
+								receipt.note = `No change was needed: cited ${cited.length === 1 ? "commit" : "commits"} already on origin/main (${shortShas}), but deployment is not yet confirmed (${deployError}); verification is required after deployment. ${receipt.note}`;
+							} else {
+								const evidence = await this.findVerificationEvidence(
+									receipt,
+									receipt.laneResult.evidenceRefs,
+								);
+								if (!evidence) {
+									receipt.outcome = "landed_unverified";
+									receipt.note = `No change was needed: cited ${cited.length === 1 ? "commit" : "commits"} already on origin/main (${shortShas}), but this Attempt did not cite a live verification test_report; verification is required. ${receipt.note}`;
+								} else {
+									const deployedNote = deployments.length
+										? `and deployed (${deployments.map((d) => `${d.url}@${d.sha.slice(0, 12)}`).join(", ")})`
+										: "with no deploy owed";
+									receipt.note = `No change was needed: cited ${cited.length === 1 ? "commit" : "commits"} already on origin/main (${shortShas}) ${deployedNote}; live verification confirmed (evidence ${evidence.id}). ${receipt.note}`;
+								}
+							}
 						}
 					}
 				}

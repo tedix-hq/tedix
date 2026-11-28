@@ -99,6 +99,7 @@ describe("structured lane results", () => {
 				...base,
 				outcome: "completed",
 				evidenceRefs: ["tedix://example/evidence"],
+				existingCommits: ["a".repeat(40)],
 			},
 			{ ...base, outcome: "incomplete", remaining: "Tests have not passed" },
 			{

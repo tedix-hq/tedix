@@ -884,13 +884,19 @@ it again. A `landed_unverified` result with no commit on `origin/main` fails.
 Legacy results without that declaration remain open for verification.
 
 When the run changed nothing because earlier commits on main already meet the
-accepted outcome, add `existingCommits` (up to 10 full SHAs of those commits)
-to the `landed_unverified` result. The runner checks that each one is on
-`origin/main` and that the run's checkout has no commit or edit of its own.
-The run then counts as succeeded with those commits recorded as
-`existing_commits` evidence, and its owner gets the same request to check. If
-any cited commit is not on `origin/main`, or the checkout has its own changes,
-the run fails as before.
+accepted outcome, add `existingCommits` (up to 10 full SHAs of those commits).
+The runner checks that each one is on `origin/main` and that the run's checkout
+has no commit or edit of its own. When those commits are already deployed (or no
+deploy is owed) and the run submits live verification evidence on the same
+Attempt (`work submit-evidence <id> --claim-key verification --evidence-kind
+test_report --evidence <uri>`) and cites it in `evidenceRefs`, `outcome:
+"completed"` settles as `succeeded` directly with `existing_commits` settlement
+and completes the task without a redundant verify-only round. When deployment or
+Attempt verification evidence is still missing, use `outcome:
+"landed_unverified"` (and a `completed` claim without deployment or Attempt
+verification evidence is downgraded to `landed_unverified`) so the dispatcher
+queues agent verification after deployment. If any cited commit is not on
+`origin/main`, or the checkout has its own changes, the run fails as before.
 
 For a Devin run, a passing network or server fault while its result note is
 saved to the task no longer fails the run. The reads are retried, and if the
