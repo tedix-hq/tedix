@@ -18,7 +18,8 @@ import type {
 	ListWorkAgentSessionsResultSchema,
 	WorkProjectContributorStateSchema,
 } from "@tedix/api-contract/schemas/work-agent-sessions";
-import { Fragment, useContext, useMemo, useState } from "react";
+import { CaretDown, CaretRight } from "@phosphor-icons/react";
+import { Fragment, useContext, useId, useMemo, useState } from "react";
 import type { AgentsConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import {
 	Select,
@@ -295,6 +296,7 @@ function AgentSessionRow({
 	now: Date;
 }) {
 	useOsFormattingPreferences();
+	const detailsId = useId();
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const lane = session.telemetry;
 	const state = session.effectiveState;
@@ -450,8 +452,20 @@ function AgentSessionRow({
 										type="button"
 										size="xs"
 										variant="ghost"
+										icon={
+											detailsOpen ? (
+												<CaretDown aria-hidden size={14} className="shrink-0" />
+											) : (
+												<CaretRight
+													aria-hidden
+													size={14}
+													className="shrink-0"
+												/>
+											)
+										}
 										className="-ms-2"
 										aria-expanded={detailsOpen}
+										aria-controls={detailsOpen ? detailsId : undefined}
 										onClick={() => setDetailsOpen((open) => !open)}
 									>
 										{detailsOpen ? "Hide details" : "Details"}
@@ -483,7 +497,7 @@ function AgentSessionRow({
 						colSpan={5}
 						className="whitespace-normal bg-kumo-recessed/50 max-sm:block"
 					>
-						<div className="grid gap-1.5 py-1">
+						<div id={detailsId} className="grid gap-1.5 py-1">
 							{lane.brief ? <Text role="body">Asked: {lane.brief}</Text> : null}
 							{lane.finalMessage ? (
 								<Text role="body">Result: {lane.finalMessage}</Text>

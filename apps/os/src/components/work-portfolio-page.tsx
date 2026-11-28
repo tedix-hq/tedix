@@ -18,6 +18,7 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import { Grid, GridItem } from "@/components/kumo/grid";
 import { Link } from "@/components/kumo/link";
 import {
 	Collection,
@@ -442,17 +443,82 @@ function FactoryRow({ row }: { row: FactoryScoreboardEntry }) {
 	);
 }
 
+export type FactoryStatusFilter = "all" | "problems" | "failing" | "not_firing";
+
+export function factoryStatusFilterOptions(
+	rows: readonly FactoryScoreboardEntry[],
+): { value: FactoryStatusFilter; label: string }[] {
+	const failing = rows.filter((row) => row.verdict === "failing").length;
+	const notFiring = rows.filter((row) => row.verdict === "not_firing").length;
+	if (!failing && !notFiring) return [];
+	const options: { value: FactoryStatusFilter; label: string }[] = [
+		{ value: "all", label: "All" },
+	];
+	if (failing && notFiring) {
+		options.push({
+			value: "problems",
+			label: `Needs attention (${failing + notFiring})`,
+		});
+	}
+	if (failing) {
+		options.push({ value: "failing", label: `Failing (${failing})` });
+	}
+	if (notFiring) {
+		options.push({
+			value: "not_firing",
+			label: `Not firing (${notFiring})`,
+		});
+	}
+	return options;
+}
+
+export function filterFactoriesByStatus(
+	rows: readonly FactoryScoreboardEntry[],
+	filter: FactoryStatusFilter,
+): FactoryScoreboardEntry[] {
+	switch (filter) {
+		case "problems":
+			return rows.filter(isBroken);
+		case "failing":
+			return rows.filter((row) => row.verdict === "failing");
+		case "not_firing":
+			return rows.filter((row) => row.verdict === "not_firing");
+		default:
+			return [...rows];
+	}
+}
+
 function FactoryScoreboard() {
 	const scoreboard = useQuery(factoryScoreboardQueryOptions());
+	const [statusFilter, setStatusFilter] = useState<FactoryStatusFilter>("all");
 	const rows = scoreboard.data?.data;
-	const groups = useMemo(
-		() => groupFactories((rows ?? []).filter((row) => !isIdleTemplate(row))),
+	const activeRows = useMemo(
+		() => (rows ?? []).filter((row) => !isIdleTemplate(row)),
 		[rows],
 	);
+	const statusOptions = useMemo(
+		() => factoryStatusFilterOptions(activeRows),
+		[activeRows],
+	);
+	const effectiveStatusFilter = statusOptions.some(
+		(option) => option.value === statusFilter,
+	)
+		? statusFilter
+		: "all";
+	const groups = useMemo(
+		() =>
+			groupFactories(
+				filterFactoriesByStatus(activeRows, effectiveStatusFilter),
+			),
+		[activeRows, effectiveStatusFilter],
+	);
 	const unusedTemplates = rows?.filter(isIdleTemplate).length ?? 0;
-	const failing = rows?.filter((row) => row.verdict === "failing").length ?? 0;
-	const notFiring =
-		rows?.filter((row) => row.verdict === "not_firing").length ?? 0;
+	const failing = activeRows.filter((row) => row.verdict === "failing").length;
+	const notFiring = activeRows.filter(
+		(row) => row.verdict === "not_firing",
+	).length;
+	const gridVariant =
+		groups.length >= 3 ? "3up" : groups.length === 2 ? "2up" : undefined;
 	return (
 		<PageSection aria-labelledby="portfolio-factories-title">
 			<SectionHeader>
@@ -473,15 +539,25 @@ function FactoryScoreboard() {
 						</Text>
 					) : null}
 				</SectionHeading>
-				{unusedTemplates ? (
-					<SectionActions>
-						<Link
-							variant="section"
-							href="/blueprints"
-							className={PHONE_INLINE_LINK}
-						>
-							{counted(unusedTemplates, "Template")} with no runs
-						</Link>
+				{statusOptions.length > 0 || unusedTemplates ? (
+					<SectionActions className="flex flex-wrap items-center gap-2">
+						{statusOptions.length > 0 ? (
+							<SegmentedControl
+								ariaLabel="Filter skills by status"
+								value={effectiveStatusFilter}
+								onValueChange={setStatusFilter}
+								options={statusOptions}
+							/>
+						) : null}
+						{unusedTemplates ? (
+							<Link
+								variant="section"
+								href="/blueprints"
+								className={PHONE_INLINE_LINK}
+							>
+								{counted(unusedTemplates, "Template")} with no runs
+							</Link>
+						) : null}
 					</SectionActions>
 				) : null}
 			</SectionHeader>
@@ -495,24 +571,27 @@ function FactoryScoreboard() {
 					retrying={scoreboard.isFetching}
 				/>
 			) : groups.length ? (
-				<div className="columns-1 gap-3 md:max-[1200px]:columns-2 min-[1200px]:columns-3">
+				<Grid
+					variant={gridVariant}
+					gap="sm"
+					className="items-start"
+					data-factory-grid=""
+				>
 					{groups.map((group) => (
-						<Collection
-							key={group.tedi}
-							aria-label={`${group.tedi} skills`}
-							className="mb-3 break-inside-avoid"
-						>
-							<li className="px-4 py-3">
-								<Text as="p" role="label" tone="secondary">
-									{group.tedi}
-								</Text>
-							</li>
-							{group.factories.map((row) => (
-								<FactoryRow key={`${row.kind}:${row.id}`} row={row} />
-							))}
-						</Collection>
+						<GridItem key={group.tedi}>
+							<Collection aria-label={`${group.tedi} skills`}>
+								<li className="px-4 py-3">
+									<Text as="p" role="label" tone="secondary">
+										{group.tedi}
+									</Text>
+								</li>
+								{group.factories.map((row) => (
+									<FactoryRow key={`${row.kind}:${row.id}`} row={row} />
+								))}
+							</Collection>
+						</GridItem>
 					))}
-				</div>
+				</Grid>
 			) : (
 				<Text as="p" role="label" tone="secondary">
 					{unusedTemplates

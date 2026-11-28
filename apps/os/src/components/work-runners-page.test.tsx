@@ -200,17 +200,25 @@ describe("WorkRunnersPage", () => {
 		expect(text).not.toContain("Provider progress not reported");
 		expect(text).not.toContain("Next check not reported");
 
-		const toggle = container.querySelector<HTMLButtonElement>(
-			'button[aria-label="Show details for OpenCode"]',
+		const opencodeRow = container.querySelector(
+			'[data-runner-row="lane-opencode"]',
 		);
-		expect(toggle).not.toBeNull();
+		const rowToggles = opencodeRow?.querySelectorAll("button[aria-expanded]");
+		expect(rowToggles).toHaveLength(1);
+		const toggle = rowToggles?.[0] as HTMLButtonElement;
+		expect(toggle.getAttribute("aria-label")).toBe("Show details for OpenCode");
+		expect(toggle.getAttribute("aria-expanded")).toBe("false");
+		expect(toggle.textContent).toContain("OpenCode");
 		await act(async () => {
-			toggle!.click();
+			toggle.click();
 		});
+		expect(toggle.getAttribute("aria-expanded")).toBe("true");
+		expect(toggle.getAttribute("aria-label")).toBe("Hide details for OpenCode");
 
 		const detail = container.querySelector(
 			'[data-runner-details="lane-opencode"]',
 		);
+		expect(toggle.getAttribute("aria-controls")).toBe(detail?.id);
 		expect(detail?.textContent).toContain("Coordinator hold");
 		expect(detail?.textContent).toContain("Waiting for verified parity");
 		expect(detail?.textContent).toContain("Totals (3):");

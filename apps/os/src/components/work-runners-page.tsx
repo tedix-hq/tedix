@@ -7,7 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Banner } from "@/components/kumo/banner";
 import { Button } from "@/components/kumo/button";
@@ -181,11 +181,13 @@ function attemptOutcomeBadge(attempt: WorkAttemptProjection["attempt"]): {
 }
 
 function RunnerDetailsPanel({
+	id,
 	lane,
 	attempts,
 	now,
 	workTitles,
 }: {
+	id: string;
 	lane: DispatcherHealthReport;
 	attempts: readonly WorkAttemptProjection[];
 	now: number;
@@ -214,8 +216,9 @@ function RunnerDetailsPanel({
 
 	return (
 		<div
+			id={id}
 			data-runner-details={lane.lane}
-			className="grid min-w-0 gap-4 bg-kumo-elevated/40 p-3 sm:p-4"
+			className="grid min-w-0 gap-4 bg-kumo-recessed/50 p-3 sm:p-4"
 		>
 			{hasDiagnostics ? (
 				<div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -464,6 +467,7 @@ function RunnerRow({
 	onToggle: () => void;
 }) {
 	const status = runnerStatus(lane, now);
+	const detailsId = useId();
 	const name = runnerDisplayName(lane);
 	const activity = lane.duty?.activity;
 	const current = activity?.current ?? [];
@@ -487,27 +491,22 @@ function RunnerRow({
 					<div className="flex min-w-0 items-center gap-1.5">
 						<Button
 							type="button"
-							size="icon-sm"
+							size="sm"
 							variant="ghost"
+							icon={
+								open ? (
+									<CaretDown aria-hidden size={14} className="shrink-0" />
+								) : (
+									<CaretRight aria-hidden size={14} className="shrink-0" />
+								)
+							}
 							aria-expanded={open}
+							aria-controls={open ? detailsId : undefined}
 							aria-label={`${open ? "Hide" : "Show"} details for ${name}`}
 							onClick={onToggle}
-							className="size-7 shrink-0"
+							className="-ms-2 h-auto min-w-0 justify-start py-1 text-left font-medium text-kumo-strong"
 						>
-							{open ? (
-								<CaretDown aria-hidden size={14} />
-							) : (
-								<CaretRight aria-hidden size={14} />
-							)}
-						</Button>
-						<Button
-							type="button"
-							variant="link"
-							onClick={onToggle}
-							aria-expanded={open}
-							className="h-auto min-w-0 justify-start text-left font-medium text-kumo-strong"
-						>
-							{name}
+							<span className="truncate">{name}</span>
 						</Button>
 						{skipBadgeLabel ? (
 							<Badge variant="secondary" className="shrink-0">
@@ -648,6 +647,7 @@ function RunnerRow({
 						className="whitespace-normal p-0! max-sm:block"
 					>
 						<RunnerDetailsPanel
+							id={detailsId}
 							lane={lane}
 							attempts={attempts}
 							now={now}

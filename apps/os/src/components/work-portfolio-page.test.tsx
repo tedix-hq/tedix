@@ -679,7 +679,7 @@ describe("PortfolioApp", () => {
 		}
 	});
 
-	it("stacks factory cards and links failures without exposing run identifiers", () => {
+	it("renders factory groups in a Kumo Grid, adapts one-group layout, and links failures without exposing run identifiers", () => {
 		const runId = "11111111-1111-4111-8111-111111111111";
 		const doc = new DOMParser().parseFromString(
 			render(
@@ -697,13 +697,124 @@ describe("PortfolioApp", () => {
 		expect(doc.body.textContent).toContain("Last run failed: provider timeout");
 		expect(doc.body.textContent).not.toContain(runId);
 		expect(doc.querySelector(`a[href="/work/runs/${runId}"]`)).not.toBeNull();
+		const grid = doc.querySelector('[data-factory-grid][data-slot="grid"]');
+		expect(grid).not.toBeNull();
+		expect(grid?.className).not.toContain("columns-");
+		// One tedi group fills the full width instead of leaving empty multi-column tracks.
+		expect(grid?.className).not.toContain("grid-cols-2");
+		expect(grid?.className).not.toContain("grid-cols-3");
 		const card = doc.querySelector('[aria-label="Nova skills"]');
-		expect(card?.className).toContain("break-inside-avoid");
-		expect(card?.parentElement?.className).toContain("columns-1");
-		expect(card?.parentElement?.className).toContain(
-			"md:max-[1200px]:columns-2",
+		expect(card?.className).not.toContain("break-inside-avoid");
+		expect(card?.parentElement?.getAttribute("data-slot")).toBe("grid-item");
+	});
+
+	it("lays out multiple factory groups in row-major Kumo Grid order", () => {
+		const doc = new DOMParser().parseFromString(
+			render(
+				seededClient({
+					factories: [
+						factory({ id: "skill-a", name: "Alpha digest", tediName: "Alpha" }),
+						factory({ id: "skill-b", name: "Beta digest", tediName: "Beta" }),
+						factory({ id: "skill-c", name: "Gamma digest", tediName: "Gamma" }),
+					],
+				}),
+			),
+			"text/html",
 		);
-		expect(card?.parentElement?.className).toContain("min-[1200px]:columns-3");
+		const grid = doc.querySelector('[data-factory-grid][data-slot="grid"]');
+		expect(grid?.className).toContain("md:grid-cols-2");
+		expect(grid?.className).toContain("lg:grid-cols-3");
+		const groupLabels = [
+			...doc.querySelectorAll(
+				'[data-factory-grid] [data-slot="grid-item"] ul[aria-label]',
+			),
+		].map((node) => node.getAttribute("aria-label"));
+		expect(groupLabels).toEqual([
+			"Alpha skills",
+			"Beta skills",
+			"Gamma skills",
+		]);
+		const focusableOrder = [
+			...doc.querySelectorAll<HTMLAnchorElement>(
+				"[data-factory-grid] [data-factory] a[href^='/skills/']",
+			),
+		].map((link) => link.textContent);
+		expect(focusableOrder).toEqual([
+			"Alpha digest",
+			"Beta digest",
+			"Gamma digest",
+		]);
+	});
+
+	it("shows a status filter only when failing or not-firing skills exist and filters groups interactively", async () => {
+		const healthyDoc = new DOMParser().parseFromString(
+			render(
+				seededClient({
+					factories: [factory({ id: "skill-ok", verdict: "healthy" })],
+				}),
+			),
+			"text/html",
+		);
+		expect(
+			healthyDoc.querySelector('[aria-label="Filter skills by status"]'),
+		).toBeNull();
+
+		const queryClient = seededClient({
+			factories: [
+				factory({
+					id: "skill-ok",
+					name: "Healthy digest",
+					tediName: "Alpha",
+					verdict: "healthy",
+				}),
+				factory({
+					id: "skill-bad",
+					name: "Broken digest",
+					tediName: "Beta",
+					verdict: "failing",
+					verdictReason: "Provider timeout",
+				}),
+				factory({
+					id: "skill-silent",
+					name: "Silent digest",
+					tediName: "Gamma",
+					verdict: "not_firing",
+					verdictReason: "The schedule was due and did not fire.",
+				}),
+			],
+		});
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		try {
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={queryClient}>
+						<PortfolioApp buckets={BUCKETS} />
+					</QueryClientProvider>,
+				),
+			);
+			const filterGroup = host.querySelector(
+				'[aria-label="Filter skills by status"]',
+			);
+			expect(filterGroup).not.toBeNull();
+			const failingBtn = [...filterGroup!.querySelectorAll("button")].find(
+				(button) => button.textContent === "Failing (1)",
+			);
+			expect(failingBtn).toBeDefined();
+			await act(async () => failingBtn!.click());
+			expect(host.querySelectorAll("[data-factory]")).toHaveLength(1);
+			expect(
+				host.querySelector('[data-factory="skill_loop:skill-bad"]'),
+			).not.toBeNull();
+			// Filtered to 1 group: collapses to single-column full-width layout.
+			const grid = host.querySelector('[data-factory-grid][data-slot="grid"]');
+			expect(grid?.className).not.toContain("lg:grid-cols-3");
+		} finally {
+			await act(async () => root.unmount());
+			host.remove();
+			queryClient.clear();
+		}
 	});
 
 	it("scores each factory by tedi and flags one running but idle", () => {

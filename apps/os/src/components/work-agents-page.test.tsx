@@ -203,6 +203,22 @@ describe("Agents board", () => {
 			expect(idle).not.toBeNull();
 			expect(idle?.textContent).not.toContain("Running");
 			expect(idle?.textContent).toContain("Last report");
+			const detailsToggles = [
+				...idle!.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"),
+			].filter((button) => !button.hasAttribute("aria-haspopup"));
+			expect(detailsToggles).toHaveLength(1);
+			const detailsToggle = detailsToggles[0]!;
+			expect(detailsToggle.textContent).toBe("Details");
+			expect(detailsToggle.getAttribute("aria-expanded")).toBe("false");
+			expect(detailsToggle.querySelector("svg[aria-hidden]")).not.toBeNull();
+			await act(async () => detailsToggle.click());
+			expect(detailsToggle.textContent).toBe("Hide details");
+			expect(detailsToggle.getAttribute("aria-expanded")).toBe("true");
+			const controlsId = detailsToggle.getAttribute("aria-controls");
+			expect(controlsId).toBeTruthy();
+			expect(
+				host.querySelector(`#${CSS.escape(controlsId!)}`)?.textContent,
+			).toContain("Asked: Make the widget readable");
 		} finally {
 			await act(async () => root.unmount());
 			host.remove();
