@@ -1,0 +1,175 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import { DesktopSettingsSections } from "./desktop-settings";
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const cleanups: Array<() => void> = [];
+
+function panelState(patch: Partial<PanelState> = {}): PanelState {
+	return {
+		status: {
+			cliFound: true,
+			cliVersion: "1.0.0",
+			runners: [],
+			machineName: "Test Mac",
+			machineWrite: false,
+			notes: [],
+			activeRuns: 0,
+			activeTasks: [],
+			machineToolsUp: true,
+			machineToolsEvent: "",
+		},
+		setup: {
+			cli: { kind: "included", version: "1.0.0", canRestore: false },
+			app: {
+				state: "in",
+				name: "Ada",
+				email: "ada@example.com",
+				waiting: false,
+			},
+			signedIn: true,
+			reach: "ok",
+			reachDetail: "",
+			organization: "org_acme",
+			tools: [],
+			report: "",
+			sessionProjects: [],
+			sessionsChosen: true,
+			repo: "",
+			steps: {},
+			open: false,
+			desktopApps: {
+				chatgpt: false,
+				claude: false,
+				cursor: false,
+				devin: false,
+				opencode: false,
+			},
+			appIcons: {},
+			looking: false,
+			chatConnected: {},
+		},
+		summary: "",
+		lastOutput: "",
+		helpNote: "",
+		busy: false,
+		app: {
+			version: "1.2.3",
+			paused: false,
+			onBattery: false,
+			running: true,
+			update: { kind: "idle", text: "" },
+			appearance: "system",
+			localWorkspace: false,
+		},
+		...patch,
+	};
+}
+
+function fakeShell(state = panelState()): DesktopShellApi {
+	return {
+		pickAccount: vi.fn(async () => {}),
+		state: vi.fn(async () => state),
+		set: vi.fn(async () => {}),
+		action: vi.fn(async () => {}),
+		setup: vi.fn(async () => {}),
+		copy: vi.fn(async () => {}),
+		open: vi.fn(async () => {}),
+		openWork: vi.fn(async () => {}),
+		openOs: vi.fn(async () => {}),
+		openAtLogin: vi.fn(async () => {}),
+		onState: vi.fn(() => {}),
+		restartRunner: vi.fn(async () => {}),
+		appearance: vi.fn(async () => {}),
+	};
+}
+
+function render(): HTMLElement {
+	const container = document.createElement("div");
+	document.body.appendChild(container);
+	const root = createRoot(container);
+	act(() => {
+		root.render(<DesktopSettingsSections />);
+	});
+	cleanups.push(() => {
+		act(() => root.unmount());
+		container.remove();
+	});
+	return container;
+}
+
+async function flush() {
+	await act(async () => {
+		for (let tick = 0; tick < 6; tick += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		}
+	});
+}
+
+afterEach(() => {
+	while (cleanups.length) cleanups.pop()?.();
+	delete window.tedixShell;
+});
+
+describe("DesktopSettingsSections", () => {
+	it("renders nothing in a plain browser", async () => {
+		const container = render();
+		await flush();
+		expect(container.textContent).toBe("");
+	});
+
+	it("shows This Mac and Agents only when the desktop bridge exists", async () => {
+		window.tedixShell = fakeShell();
+		const container = render();
+		await flush();
+		expect(container.textContent).toContain("This Mac");
+		expect(container.textContent).toContain("Agents");
+		expect(container.textContent).toContain("Everything on this Mac works");
+		expect(container.textContent).toContain("Check for updates");
+		expect(container.textContent).toContain("Get help");
+	});
+
+	it("keeps local recovery beside the runner history links", async () => {
+		window.tedixShell = fakeShell(
+			panelState({
+				status: {
+					...panelState().status,
+					activeRuns: 2,
+					activeTasks: [
+						{
+							itemId: "00000000-0000-4000-8000-000000000001",
+							title: "Fix the flake",
+							executor: "codex",
+							phase: "running",
+							startedAt: Date.now() - 60_000,
+						},
+					],
+					runners: [
+						{
+							index: 0,
+							executor: "codex",
+							organization: "org_acme",
+							enabled: true,
+							running: true,
+						},
+					],
+				},
+			}),
+		);
+		const container = render();
+		await flush();
+		expect(container.textContent).toContain("Runner history");
+		expect(container.textContent).toContain("Fix the flake");
+		const links = [...container.querySelectorAll("button")].map((button) =>
+			button.textContent?.trim(),
+		);
+		expect(links).toContain("Machines");
+		expect(links).toContain("Work");
+		expect(links).toContain("Open");
+	});
+});

@@ -239,7 +239,7 @@ describe("tedixAccountSummary", () => {
 describe("toolView", () => {
 	it("asks a signed-out agent to sign in before it can take tasks", () => {
 		const tool = makeTool({ account: "signed-out" });
-		const view = toolView(makeState({ tools: [tool] }), tool);
+		const view = toolView(makeState({ setup: { tools: [tool] } }), tool);
 		expect(view.ready).toBe(false);
 		expect(view.action?.command).toEqual({
 			type: "setup",

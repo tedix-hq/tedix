@@ -170,39 +170,6 @@ function PanelButton({
 	);
 }
 
-function PanelIconButton({
-	desc,
-	api,
-	icon,
-	label,
-}: {
-	desc: PanelActionDesc;
-	api: DesktopShellApi;
-	icon: React.ReactNode;
-	label: string;
-}) {
-	const [busy, setBusy] = useState(false);
-	return (
-		<Button
-			aria-label={label}
-			disabled={desc.disabled || busy}
-			loading={busy}
-			onClick={() => {
-				if (!desc.command) return;
-				setBusy(true);
-				void runPanelCommand(api, desc.command)
-					.catch(() => {})
-					.finally(() => setBusy(false));
-			}}
-			size="icon-sm"
-			title={label}
-			variant="ghost"
-		>
-			{icon}
-		</Button>
-	);
-}
-
 function PanelToggle({
 	label,
 	checked,
@@ -283,23 +250,13 @@ function PanelItem({
 			title={<span className={plain ? "font-normal" : undefined}>{title}</span>}
 		>
 			<span className="flex flex-wrap items-center justify-end gap-1.5">
-				{controls?.map((desc, index) =>
-					desc.recheck ? (
-						<PanelIconButton
-							api={api}
-							desc={desc}
-							icon={<ArrowClockwise size={15} />}
-							key={desc.key ?? `${desc.label}:${index}`}
-							label={desc.label}
-						/>
-					) : (
-						<PanelButton
-							api={api}
-							desc={desc}
-							key={desc.key ?? `${desc.label}:${index}`}
-						/>
-					),
-				)}
+				{controls?.map((desc, index) => (
+					<PanelButton
+						api={api}
+						desc={desc}
+						key={desc.key ?? `${desc.label}:${index}`}
+					/>
+				))}
 			</span>
 		</SettingsRow>
 	);
@@ -1366,23 +1323,13 @@ function AgentsBody({
 					title={help.title}
 				>
 					<span className="flex flex-wrap justify-end gap-1.5">
-						{help.controls.map((desc, index) =>
-							desc.recheck ? (
-								<PanelIconButton
-									api={api}
-									desc={desc}
-									icon={<ArrowClockwise size={15} />}
-									key={desc.key ?? `${desc.label}:${index}`}
-									label={desc.label}
-								/>
-							) : (
-								<PanelButton
-									api={api}
-									desc={desc}
-									key={desc.key ?? `${desc.label}:${index}`}
-								/>
-							),
-						)}
+						{help.controls.map((desc, index) => (
+							<PanelButton
+								api={api}
+								desc={desc}
+								key={desc.key ?? `${desc.label}:${index}`}
+							/>
+						))}
 					</span>
 				</SettingsRow>
 			</PanelGroup>
