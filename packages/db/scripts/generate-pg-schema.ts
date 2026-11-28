@@ -1,7 +1,7 @@
 /** Offline schema scaffold. Never opens a database. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "@babel/parser";
-import { getColumns, getTableName, is, SQL } from "drizzle-orm";
+import { getColumns, getTableName, is, SQL, sql } from "drizzle-orm";
 import {
 	getTableConfig,
 	SQLiteDialect,
@@ -64,6 +64,12 @@ const lines = [
 	'export const catalogSchema = pgSchema("catalog");',
 ];
 const review: string[] = [];
+// These receipt constraints have identical non-null semantics in both stores.
+const receiptIndexes = new Set([
+	"billing_usage_charges.uniq_billing_charge_gateway_log",
+	"billing_usage_charges.uniq_billing_charge_provider_usage",
+	"billing_service_credit_reservations.uniq_billing_service_reservation_provider_usage",
+]);
 for (const [name, table] of tables) {
 	const config = getTableConfig(table);
 	const columns = getColumns(table);
@@ -130,6 +136,25 @@ for (const [name, table] of tables) {
 		);
 	for (const idx of config.indexes) {
 		const c = idx.config;
+		if (receiptIndexes.has(`${config.name}.${c.name}`)) {
+			const column = c.columns[0];
+			if (
+				!c.unique ||
+				c.columns.length !== 1 ||
+				is(column, SQL) ||
+				!c.where ||
+				dialect.sqlToQuery(c.where).sql !==
+					dialect.sqlToQuery(sql`${column} IS NOT NULL`).sql
+			)
+				throw new Error(
+					`Review changed receipt index ${config.name}.${c.name}`,
+				);
+			const key = JSON.stringify(keys.get(column.name));
+			lines.push(
+				`uniqueIndex(${JSON.stringify(c.name)}).on(t[${key}]).where(sql\`\${t[${key}]} IS NOT NULL\`),`,
+			);
+			continue;
+		}
 		if (c.where || c.columns.some((column) => is(column, SQL))) {
 			review.push(
 				`${config.name}.${c.name}: expression or partial index must be ported by its lane`,

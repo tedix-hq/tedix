@@ -1,0 +1,3 @@
+CREATE UNIQUE INDEX "uniq_billing_service_reservation_provider_usage" ON "billing_service_credit_reservations" ("provider_usage_id") WHERE "provider_usage_id" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "uniq_billing_charge_gateway_log" ON "billing_usage_charges" ("gateway_log_id") WHERE "gateway_log_id" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "uniq_billing_charge_provider_usage" ON "billing_usage_charges" ("provider_usage_id") WHERE "provider_usage_id" IS NOT NULL;

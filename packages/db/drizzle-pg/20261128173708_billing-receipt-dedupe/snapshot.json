@@ -1,0 +1,143 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "5a2dc050-d2cf-415b-878f-8bc5dd66b028",
+	"prevIds": ["5e59468e-edfe-4f5a-9364-3a3e7e0804dd"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_service_credit_reservations",
+				"uniq_billing_service_reservation_provider_usage"
+			],
+			"writes": [
+				"s|idx|public.uniq_billing_service_reservation_provider_usage",
+				"n|idx|public.uniq_billing_service_reservation_provider_usage",
+				"e|idx|public.uniq_billing_service_reservation_provider_usage",
+				"n|rel|public.uniq_billing_service_reservation_provider_usage"
+			],
+			"reads": [
+				"n|tbl|public.billing_service_credit_reservations",
+				"n|sch|public",
+				"n|col|public.billing_service_credit_reservations.provider_usage_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_usage_charges",
+				"uniq_billing_charge_gateway_log"
+			],
+			"writes": [
+				"s|idx|public.uniq_billing_charge_gateway_log",
+				"n|idx|public.uniq_billing_charge_gateway_log",
+				"e|idx|public.uniq_billing_charge_gateway_log",
+				"n|rel|public.uniq_billing_charge_gateway_log"
+			],
+			"reads": [
+				"n|tbl|public.billing_usage_charges",
+				"n|sch|public",
+				"n|col|public.billing_usage_charges.gateway_log_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_usage_charges",
+				"uniq_billing_charge_provider_usage"
+			],
+			"writes": [
+				"s|idx|public.uniq_billing_charge_provider_usage",
+				"n|idx|public.uniq_billing_charge_provider_usage",
+				"e|idx|public.uniq_billing_charge_provider_usage",
+				"n|rel|public.uniq_billing_charge_provider_usage"
+			],
+			"reads": [
+				"n|tbl|public.billing_usage_charges",
+				"n|sch|public",
+				"n|col|public.billing_usage_charges.provider_usage_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_service_credit_reservations",
+				"name": "uniq_billing_service_reservation_provider_usage",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "provider_usage_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"provider_usage_id\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_charges",
+				"name": "uniq_billing_charge_gateway_log",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "gateway_log_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"gateway_log_id\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_charges",
+				"name": "uniq_billing_charge_provider_usage",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "provider_usage_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"provider_usage_id\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}

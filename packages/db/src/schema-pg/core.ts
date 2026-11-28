@@ -2192,6 +2192,9 @@ export const billingServiceCreditReservations = pgTable(
 		uniqueIndex("uniq_billing_service_reservation_idempotency").on(
 			t["idempotencyKey"],
 		),
+		uniqueIndex("uniq_billing_service_reservation_provider_usage")
+			.on(t["providerUsageId"])
+			.where(sql`${t["providerUsageId"]} IS NOT NULL`),
 		index("idx_billing_service_reservation_org_status").on(
 			t["organizationId"],
 			t["serviceKey"],
@@ -2377,6 +2380,12 @@ export const billingUsageCharges = pgTable(
 			),
 	},
 	(t) => [
+		uniqueIndex("uniq_billing_charge_gateway_log")
+			.on(t["gatewayLogId"])
+			.where(sql`${t["gatewayLogId"]} IS NOT NULL`),
+		uniqueIndex("uniq_billing_charge_provider_usage")
+			.on(t["providerUsageId"])
+			.where(sql`${t["providerUsageId"]} IS NOT NULL`),
 		index("idx_billing_charge_org_occurred").on(
 			t["organizationId"],
 			t["occurredAt"],
