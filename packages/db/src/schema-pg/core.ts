@@ -13731,6 +13731,9 @@ export const workspaceFeedLedger = pgTable(
 export const workspaceOutputIndex = pgTable(
 	"workspace_output_index",
 	{
+		sequence: bigint("sequence", {
+			mode: "number",
+		}).generatedByDefaultAsIdentity(),
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		workspaceId: text("workspace_id").notNull(),
@@ -13758,6 +13761,7 @@ export const workspaceOutputIndex = pgTable(
 		updatedAt: text("updated_at").notNull(),
 	},
 	(t) => [
+		uniqueIndex("workspace_output_index_sequence_unique").on(t["sequence"]),
 		uniqueIndex("workspace_output_index_output_revision_unique").on(
 			t["outputId"],
 			t["revision"],

@@ -12,7 +12,7 @@ export function coreStore(db: object): CoreStore {
 /** Tables using this selector must have an identity sequence on Postgres. */
 export function insertionSequence(db: object, table: Table): SQL<number> {
 	return coreStore(db) === "postgres"
-		? sql<number>`${table}.sequence`
+		? sql<number>`${table}.sequence`.mapWith(Number)
 		: sql<number>`${table}.rowid`;
 }
 

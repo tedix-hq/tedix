@@ -1,0 +1,95 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "9be98406-956f-4477-8c96-03a6562ddcf9",
+	"prevIds": ["5a2dc050-d2cf-415b-878f-8bc5dd66b028"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"workspace_output_index",
+				"sequence"
+			],
+			"writes": [
+				"s|col|public.workspace_output_index.sequence",
+				"n|col|public.workspace_output_index.sequence",
+				"e|col|public.workspace_output_index.sequence"
+			],
+			"reads": ["n|tbl|public.workspace_output_index", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"workspace_output_index",
+				"workspace_output_index_sequence_unique"
+			],
+			"writes": [
+				"s|idx|public.workspace_output_index_sequence_unique",
+				"n|idx|public.workspace_output_index_sequence_unique",
+				"e|idx|public.workspace_output_index_sequence_unique",
+				"n|rel|public.workspace_output_index_sequence_unique"
+			],
+			"reads": [
+				"n|tbl|public.workspace_output_index",
+				"n|sch|public",
+				"n|col|public.workspace_output_index.sequence"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_output_index",
+				"name": "sequence",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": {
+					"type": "byDefault",
+					"name": "workspace_output_index_sequence_seq",
+					"increment": "1",
+					"startWith": "1",
+					"minValue": "1",
+					"maxValue": "9223372036854775807",
+					"cache": 1,
+					"cycle": false
+				},
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_output_index",
+				"name": "workspace_output_index_sequence_unique",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "sequence",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}
