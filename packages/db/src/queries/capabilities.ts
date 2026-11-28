@@ -14,24 +14,25 @@
  *   (CapabilityLinkEntityError; `skipEntityValidation` for trusted bulk seeds).
  */
 
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { DbClient } from "../client";
-import { apps } from "../schema/apps";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { coreTable } from "../core-store/client";
+import { anyIds } from "../core-store/dialect";
+import type { DbQueryClient } from "../query-client";
+import { apps as d1Apps } from "../schema/apps";
 import {
 	type CapabilityLink,
 	type CapabilityLinkKind,
 	type CapabilityPaceLayer,
 	type CapabilityStatus,
-	capabilityLinks,
+	capabilityLinks as d1CapabilityLinks,
 	MAX_CAPABILITY_DEPTH,
 	type OrgCapability,
-	orgCapabilities,
+	orgCapabilities as d1OrgCapabilities,
 } from "../schema/capabilities";
-import { skillEntries } from "../schema/cognitive";
-import { externalAgentPrincipals } from "../schema/external-agent-identity";
-import { tediObjectives } from "../schema/tedi-objectives";
-import { tedis } from "../schema/tedis";
-import { chunkForBoundParams } from "../utils/batch";
+import { skillEntries as d1SkillEntries } from "../schema/cognitive";
+import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../schema/external-agent-identity";
+import { tediObjectives as d1TediObjectives } from "../schema/tedi-objectives";
+import { tedis as d1Tedis } from "../schema/tedis";
 
 // ============================================================================
 // Errors — typed so the router can map them to BAD_REQUEST deterministically
@@ -173,9 +174,10 @@ export interface UnmappedEntityReport {
  * reported as a depth violation rather than looping.
  */
 async function capabilityDepth(
-	db: DbClient,
+	db: DbQueryClient,
 	capability: OrgCapability,
 ): Promise<number> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	let depth = 1;
 	let current = capability;
 	while (current.parentId) {
@@ -193,18 +195,18 @@ async function capabilityDepth(
 }
 
 /** IDs of the full subtree rooted at `rootId` (including the root), BFS bounded by max depth. */
-async function subtreeIds(db: DbClient, rootId: string): Promise<string[]> {
+async function subtreeIds(
+	db: DbQueryClient,
+	rootId: string,
+): Promise<string[]> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const collected = [rootId];
 	let frontier = [rootId];
 	for (let level = 1; level < MAX_CAPABILITY_DEPTH + 1; level++) {
-		const children: OrgCapability[] = [];
-		for (const parentId of frontier) {
-			const rows = await db
-				.select()
-				.from(orgCapabilities)
-				.where(eq(orgCapabilities.parentId, parentId));
-			children.push(...rows);
-		}
+		const children = await db
+			.select({ id: orgCapabilities.id })
+			.from(orgCapabilities)
+			.where(anyIds(db, orgCapabilities.parentId, frontier));
 		if (children.length === 0) break;
 		frontier = children.map((child) => child.id);
 		collected.push(...frontier);
@@ -213,18 +215,18 @@ async function subtreeIds(db: DbClient, rootId: string): Promise<string[]> {
 }
 
 /** Height of the subtree rooted at `rootId` (leaf = 1). */
-async function subtreeHeight(db: DbClient, rootId: string): Promise<number> {
+async function subtreeHeight(
+	db: DbQueryClient,
+	rootId: string,
+): Promise<number> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	let height = 1;
 	let frontier = [rootId];
 	for (let level = 1; level < MAX_CAPABILITY_DEPTH + 1; level++) {
-		const children: OrgCapability[] = [];
-		for (const parentId of frontier) {
-			const rows = await db
-				.select()
-				.from(orgCapabilities)
-				.where(eq(orgCapabilities.parentId, parentId));
-			children.push(...rows);
-		}
+		const children = await db
+			.select({ id: orgCapabilities.id })
+			.from(orgCapabilities)
+			.where(anyIds(db, orgCapabilities.parentId, frontier));
 		if (children.length === 0) break;
 		height += 1;
 		frontier = children.map((child) => child.id);
@@ -233,10 +235,11 @@ async function subtreeHeight(db: DbClient, rootId: string): Promise<number> {
 }
 
 async function assertValidParent(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 	parentId: string,
 ): Promise<OrgCapability> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const rows = await db
 		.select()
 		.from(orgCapabilities)
@@ -256,17 +259,15 @@ async function assertValidParent(
 	return parent;
 }
 
-/** D1 parameter-count safety for IN() lists (100-bound-param cap). */
-const CAPABILITY_IN_LIST_CHUNK = 80;
-
 // ============================================================================
 // Capabilities — Read
 // ============================================================================
 
 export async function getCapabilityById(
-	db: DbClient,
+	db: DbQueryClient,
 	id: string,
 ): Promise<OrgCapability | undefined> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const rows = await db
 		.select()
 		.from(orgCapabilities)
@@ -275,10 +276,11 @@ export async function getCapabilityById(
 }
 
 export async function getCapabilityByIdForOrganization(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 	id: string,
 ): Promise<OrgCapability | undefined> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const rows = await db
 		.select()
 		.from(orgCapabilities)
@@ -293,10 +295,11 @@ export async function getCapabilityByIdForOrganization(
 }
 
 export async function getCapabilityBySlug(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 	slug: string,
 ): Promise<OrgCapability | undefined> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const rows = await db
 		.select()
 		.from(orgCapabilities)
@@ -310,9 +313,10 @@ export async function getCapabilityBySlug(
 }
 
 export async function listCapabilities(
-	db: DbClient,
+	db: DbQueryClient,
 	options: ListCapabilitiesOptions,
 ): Promise<{ data: OrgCapability[]; total: number }> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const { limit = 50, offset = 0 } = options;
 
 	const conditions = [
@@ -350,10 +354,11 @@ export async function listCapabilities(
  * the write-side invariant, so assembly is a simple in-memory pass.
  */
 export async function getCapabilityTree(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 	options?: { includeArchived?: boolean },
 ): Promise<CapabilityTreeNode[]> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const conditions = [eq(orgCapabilities.organizationId, organizationId)];
 	if (!options?.includeArchived) {
 		conditions.push(eq(orgCapabilities.status, "active"));
@@ -382,9 +387,10 @@ export async function getCapabilityTree(
 // ============================================================================
 
 export async function createCapability(
-	db: DbClient,
+	db: DbQueryClient,
 	params: CreateCapabilityParams,
 ): Promise<OrgCapability> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	if (params.parentId) {
 		const parent = await assertValidParent(
 			db,
@@ -419,10 +425,11 @@ export async function createCapability(
 }
 
 export async function updateCapability(
-	db: DbClient,
+	db: DbQueryClient,
 	id: string,
 	params: UpdateCapabilityParams,
 ): Promise<OrgCapability | undefined> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const existing = await getCapabilityById(db, id);
 	if (!existing) return undefined;
 
@@ -481,26 +488,23 @@ export async function updateCapability(
  * Returns every row transitioned by this call.
  */
 export async function archiveCapabilitySubtree(
-	db: DbClient,
+	db: DbQueryClient,
 	id: string,
 	archivedAt: string,
 ): Promise<OrgCapability[]> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
 	const ids = await subtreeIds(db, id);
-	const archived: OrgCapability[] = [];
-	for (const capabilityId of ids) {
-		const rows = await db
-			.update(orgCapabilities)
-			.set({ status: "archived", archivedAt, updatedAt: archivedAt })
-			.where(
-				and(
-					eq(orgCapabilities.id, capabilityId),
-					eq(orgCapabilities.status, "active"),
-				),
-			)
-			.returning();
-		archived.push(...rows);
-	}
-	return archived;
+	if (ids.length === 0) return [];
+	return db
+		.update(orgCapabilities)
+		.set({ status: "archived", archivedAt, updatedAt: archivedAt })
+		.where(
+			and(
+				anyIds(db, orgCapabilities.id, ids),
+				eq(orgCapabilities.status, "active"),
+			),
+		)
+		.returning();
 }
 
 // ============================================================================
@@ -532,9 +536,10 @@ export interface LinkCapabilityParams {
  * only for trusted bulk seeding.
  */
 export async function linkCapability(
-	db: DbClient,
+	db: DbQueryClient,
 	params: LinkCapabilityParams,
 ): Promise<{ link: CapabilityLink; created: boolean }> {
+	const capabilityLinks = coreTable(db, d1CapabilityLinks);
 	if (!params.skipEntityValidation) {
 		const resolution = await resolveLinkEntity(
 			db,
@@ -586,13 +591,14 @@ export async function linkCapability(
 
 /** Idempotent unlink: returns false when the link did not exist. */
 export async function unlinkCapability(
-	db: DbClient,
+	db: DbQueryClient,
 	params: {
 		capabilityId: string;
 		entityKind: CapabilityLinkKind;
 		entityId: string;
 	},
 ): Promise<boolean> {
+	const capabilityLinks = coreTable(db, d1CapabilityLinks);
 	const rows = await db
 		.delete(capabilityLinks)
 		.where(
@@ -615,13 +621,14 @@ export type LinkEntityResolution =
  * app, tedi, objective) must exist and belong to the capability's org.
  */
 export async function resolveLinkEntity(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 	entityKind: CapabilityLinkKind,
 	entityId: string,
 ): Promise<LinkEntityResolution> {
 	switch (entityKind) {
 		case "external_agent": {
+			const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 			const rows = await db
 				.select({
 					organizationId: externalAgentPrincipals.organizationId,
@@ -636,6 +643,7 @@ export async function resolveLinkEntity(
 			return { ok: true };
 		}
 		case "skill": {
+			const skillEntries = coreTable(db, d1SkillEntries);
 			const rows = await db
 				.select({ organizationId: skillEntries.organizationId })
 				.from(skillEntries)
@@ -646,6 +654,7 @@ export async function resolveLinkEntity(
 			return { ok: true };
 		}
 		case "tedi": {
+			const tedis = coreTable(db, d1Tedis);
 			const rows = await db
 				.select({ organizationId: tedis.organizationId })
 				.from(tedis)
@@ -656,6 +665,7 @@ export async function resolveLinkEntity(
 			return { ok: true };
 		}
 		case "objective": {
+			const tediObjectives = coreTable(db, d1TediObjectives);
 			const rows = await db
 				.select({ orgId: tediObjectives.orgId })
 				.from(tediObjectives)
@@ -666,6 +676,7 @@ export async function resolveLinkEntity(
 			return { ok: true };
 		}
 		case "app": {
+			const apps = coreTable(db, d1Apps);
 			const rows = await db
 				.select({ organizationId: apps.organizationId })
 				.from(apps)
@@ -688,9 +699,13 @@ export async function resolveLinkEntity(
  * objectives, and apps. Active capabilities only.
  */
 export async function getCapabilityCoverage(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 ): Promise<CapabilityCoverageReport> {
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
+	const capabilityLinks = coreTable(db, d1CapabilityLinks);
+	const skillEntries = coreTable(db, d1SkillEntries);
+
 	const capabilities = await db
 		.select()
 		.from(orgCapabilities)
@@ -720,7 +735,7 @@ export async function getCapabilityCoverage(
 		return depth;
 	};
 
-	// Lifecycle/pace mix for every linked skill in one batched read.
+	// Lifecycle/pace mix for every linked skill in one set-membership read.
 	const skillIds = [
 		...new Set(
 			links
@@ -732,7 +747,7 @@ export async function getCapabilityCoverage(
 		string,
 		{ lifecycleState: string | null; paceLayer: string | null }
 	>();
-	for (const ids of chunkForBoundParams(skillIds, CAPABILITY_IN_LIST_CHUNK)) {
+	if (skillIds.length > 0) {
 		const rows = await db
 			.select({
 				id: skillEntries.id,
@@ -740,7 +755,7 @@ export async function getCapabilityCoverage(
 				paceLayer: skillEntries.paceLayer,
 			})
 			.from(skillEntries)
-			.where(inArray(skillEntries.id, ids));
+			.where(anyIds(db, skillEntries.id, skillIds));
 		for (const row of rows) {
 			skillMeta.set(row.id, {
 				lifecycleState: row.lifecycleState,
@@ -829,10 +844,13 @@ export async function getCapabilityCoverage(
  * Objectives: active only.
  */
 export async function getUnmappedEntities(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 	options?: { includeAppScopedSkills?: boolean; limit?: number },
 ): Promise<UnmappedEntityReport> {
+	const skillEntries = coreTable(db, d1SkillEntries);
+	const capabilityLinks = coreTable(db, d1CapabilityLinks);
+	const tediObjectives = coreTable(db, d1TediObjectives);
 	const limit = options?.limit ?? 100;
 
 	const skillConditions = [
