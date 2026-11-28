@@ -1,3 +1,4 @@
+import { coreTable } from "../../core-store/client";
 import {
 	and,
 	asc,
@@ -125,41 +126,39 @@ export async function listPolicyPacks(
 		target?: PolicyPackTarget;
 	},
 ): Promise<PolicyPack[]> {
+	const table = coreTable(db, policyPacks);
 	const includeSystem = options?.includeSystem !== false;
 	const organizationId = options?.organizationId;
 	const target = options?.target;
 
 	const ownershipCondition = organizationId
 		? includeSystem
-			? or(
-					eq(policyPacks.organizationId, organizationId),
-					eq(policyPacks.scope, "system"),
-				)
-			: eq(policyPacks.organizationId, organizationId)
+			? or(eq(table.organizationId, organizationId), eq(table.scope, "system"))
+			: eq(table.organizationId, organizationId)
 		: includeSystem
 			? undefined
-			: eq(policyPacks.scope, "organization");
+			: eq(table.scope, "organization");
 
 	const visibilityConditions = target
 		? ownershipCondition
-			? and(ownershipCondition, eq(policyPacks.target, target))
-			: eq(policyPacks.target, target)
+			? and(ownershipCondition, eq(table.target, target))
+			: eq(table.target, target)
 		: ownershipCondition;
 
-	const headCondition = sql`${policyPacks.version} = (
+	const headCondition = sql`${table.version} = (
 		select max(candidate.version)
 		from policy_packs candidate
-		where candidate.scope = ${policyPacks.scope}
-			and candidate.slug = ${policyPacks.slug}
+		where candidate.scope = ${table.scope}
+			and candidate.slug = ${table.slug}
 	)`;
 	const conditions = visibilityConditions
 		? and(visibilityConditions, headCondition)
 		: headCondition;
-	const filtered = db.select().from(policyPacks).where(conditions);
+	const filtered = db.select().from(table).where(conditions);
 	return filtered.orderBy(
-		asc(policyPacks.scope),
-		asc(policyPacks.name),
-		desc(policyPacks.version),
+		asc(table.scope),
+		asc(table.name),
+		desc(table.version),
 	);
 }
 

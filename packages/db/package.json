@@ -9,6 +9,7 @@
 		"./queries/work-items/agent-scorecard": "./src/queries/work-items/agent-scorecard.ts",
 		"./queries/automation-inventory": "./src/queries/automation-inventory.ts",
 		"./core-store/client": "./src/core-store/client.ts",
+		"./core-store/cached": "./src/core-store/cached.ts",
 		"./core-store/dialect": "./src/core-store/dialect.ts",
 		"./core-store/scope": "./src/core-store/scope.ts",
 		"./schema-pg/core": "./src/schema-pg/core.ts",

@@ -15,6 +15,7 @@ export interface CoreStoreEnv {
 	CORE_STORE?: string;
 	DB?: D1Database;
 	CORE_HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
+	CORE_HYPERDRIVE_CACHED?: Pick<Hyperdrive, "connectionString">;
 }
 
 const pgTables = new Map<string, Parameters<typeof getTableName>[0]>(

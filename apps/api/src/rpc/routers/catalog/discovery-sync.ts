@@ -1,3 +1,4 @@
+import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { catalogSeoDescription } from "../../../lib/catalog-description";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
@@ -148,25 +149,40 @@ export const listCatalog = fleetCatalogOs.list
 				}
 			}
 		}
-		const { apps, total } = await listCatalogApps(db, {
-			search: input.search,
-			semanticMatches,
-			category: input.category,
-			connectorType: input.connectorType,
-			developerType: input.developerType,
-			hasInteractive: input.hasInteractive,
-			hasWrites: input.hasWrites,
-			healthStatus: input.healthStatus,
-			region: input.region,
-			source: input.source,
-			tag: input.tag,
-			sortBy: input.sortBy,
-			sortDir: input.sortDir,
-			limit,
-			offset,
-			includeAll: false,
-			hideShadowedVariants: !input.includeVariants,
-		});
+		const { apps, total, listingRows, baseAppRows } = await withCachedCoreRead(
+			context.env,
+			db,
+			"catalog.list",
+			async (db) => {
+				const { apps, total } = await listCatalogApps(db, {
+					search: input.search,
+					semanticMatches,
+					category: input.category,
+					connectorType: input.connectorType,
+					developerType: input.developerType,
+					hasInteractive: input.hasInteractive,
+					hasWrites: input.hasWrites,
+					healthStatus: input.healthStatus,
+					region: input.region,
+					source: input.source,
+					tag: input.tag,
+					sortBy: input.sortBy,
+					sortDir: input.sortDir,
+					limit,
+					offset,
+					includeAll: false,
+					hideShadowedVariants: !input.includeVariants,
+				});
+				const appIds = apps.map((app) => app.id);
+				const listingRows =
+					appIds.length > 0
+						? await listStoreListingsForCatalogApps(db, appIds)
+						: [];
+				const baseAppRows =
+					appIds.length > 0 ? await listBaseAppsForCatalogApps(db, appIds) : [];
+				return { apps, total, listingRows, baseAppRows };
+			},
+		);
 		if (normalizedSearch) {
 			console.log("[Catalog Search] retrieval", {
 				queryLength: normalizedSearch.length,
@@ -176,13 +192,7 @@ export const listCatalog = fleetCatalogOs.list
 				total,
 			});
 		}
-		const appIds = apps.map((app) => app.id);
-		const listingRows =
-			appIds.length > 0
-				? await listStoreListingsForCatalogApps(db, appIds)
-				: [];
-		const baseAppRows =
-			appIds.length > 0 ? await listBaseAppsForCatalogApps(db, appIds) : [];
+
 		const baseAppByCatalogId = new Map<string, BaseAppSummary>();
 		for (const app of baseAppRows) {
 			if (!app.catalogAppId || baseAppByCatalogId.has(app.catalogAppId)) {
@@ -509,7 +519,9 @@ export const getCategoriesCatalog = fleetCatalogOs.getCategories
 	.use(AUTHZ.appsRead)
 	.handler(async ({ context }) => {
 		const { db } = context;
-		return getCatalogCategories(db);
+		return withCachedCoreRead(context.env, db, "catalog.getCategories", (db) =>
+			getCatalogCategories(db),
+		);
 	});
 
 /**

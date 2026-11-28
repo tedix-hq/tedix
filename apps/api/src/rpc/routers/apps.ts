@@ -6,6 +6,7 @@
  * Shared schemas are imported from @tedix/api-contract package.
  */
 
+import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { implement } from "@orpc/server";
 import { appsContract } from "@tedix/api-contract/contracts/apps";
@@ -142,22 +143,24 @@ export const listApps = authedAppsOs.list
 				? targetOrgId
 				: requireOrgId(context);
 
-		const apps = await getAppsByOrganization(db, orgId);
-		const total = apps.length;
-		const pagedApps = apps.slice(offset, offset + limit);
-		const inheritedLogos = await getInheritedAppLogos(db, pagedApps);
+		return withCachedCoreRead(context.env, db, "apps.list", async (db) => {
+			const apps = await getAppsByOrganization(db, orgId);
+			const total = apps.length;
+			const pagedApps = apps.slice(offset, offset + limit);
+			const inheritedLogos = await getInheritedAppLogos(db, pagedApps);
 
-		return {
-			data: pagedApps.map((app) =>
-				toAppListItem(app, inheritedLogos.get(app.id) ?? null),
-			),
-			pagination: {
-				limit,
-				offset,
-				total,
-				hasMore: offset + limit < total,
-			},
-		};
+			return {
+				data: pagedApps.map((app) =>
+					toAppListItem(app, inheritedLogos.get(app.id) ?? null),
+				),
+				pagination: {
+					limit,
+					offset,
+					total,
+					hasMore: offset + limit < total,
+				},
+			};
+		});
 	});
 
 /**

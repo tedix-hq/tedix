@@ -19,9 +19,70 @@ import { policyPacks } from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { getPolicyPackBySlugForOrganization } from "./control-plane/definitions";
+import {
+	getPolicyPackBySlugForOrganization,
+	listPolicyPacks,
+} from "./control-plane/definitions";
+import { coreTable } from "../core-store/client";
+import {
+	policyPacks as pgPolicyPacks,
+	organizations as pgOrganizations,
+} from "../schema-pg/core";
+import { createPGliteFacade } from "../test/pglite-facade";
+import { pgTableDdl } from "../test/pg-schema-ddl";
 
 const NOW = "2026-08-17T12:00:00.000Z";
+
+it("lists Postgres policy pack heads with decoded definitions and tenant filtering", async () => {
+	const fixture = await createPGliteFacade();
+	try {
+		for (const ddl of pgTableDdl(pgOrganizations))
+			await fixture.engine.exec(ddl);
+		for (const ddl of pgTableDdl(pgPolicyPacks)) await fixture.engine.exec(ddl);
+		const db = fixture.db;
+		await db.insert(coreTable(db, organizations)).values([
+			{ id: "org-1", name: "First Org", slug: "first" },
+			{ id: "org-2", name: "Second Org", slug: "second" },
+		]);
+		const row = (
+			id: string,
+			organizationId: string | null,
+			scope: "system" | "organization",
+			version = 1,
+		) => ({
+			id,
+			organizationId,
+			scope,
+			slug: scope === "system" ? "baseline" : organizationId!,
+			name: id,
+			version,
+			definition: { governancePolicy: { level: "strict" } },
+		});
+		await db
+			.insert(coreTable(db, policyPacks))
+			.values([
+				row("old", "org-1", "organization"),
+				row("current", "org-1", "organization", 2),
+				row("private", "org-2", "organization"),
+				row("shared", null, "system"),
+			]);
+		const packs = await listPolicyPacks(db, { organizationId: "org-1" });
+		expect(packs.map((pack) => pack.id)).toEqual(["current", "shared"]);
+		expect(packs[0]?.definition).toEqual({
+			governancePolicy: { level: "strict" },
+		});
+		expect(
+			(
+				await listPolicyPacks(db, {
+					organizationId: "org-1",
+					includeSystem: false,
+				})
+			).map((pack) => pack.id),
+		).toEqual(["current"]);
+	} finally {
+		await fixture.close();
+	}
+});
 
 function setup(): DbClient {
 	const sqlite = new DatabaseSync(":memory:");
