@@ -3,6 +3,12 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.38.2 (2026-11-28)
+
+### Patch Changes
+
+- OpenCode runners can use Vertex when another configured provider is missing its gateway token.
+
 ## 0.38.1 (2026-11-28)
 
 ### Patch Changes
