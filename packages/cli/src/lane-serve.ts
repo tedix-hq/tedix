@@ -1295,6 +1295,8 @@ interface RunnerFailure {
 		| "tedix_service_error"
 		| "database_unavailable"
 		| "validation_unavailable"
+		| "verifier_protocol"
+		| "acceptance_failed"
 		| "credential_exchange"
 		| "runner_error";
 	step: string;
@@ -9563,10 +9565,19 @@ ${message.body}`,
 	}
 	private async checkVerificationResult(receipt: Receipt) {
 		const result = receipt.laneResult;
+		// The plan retains the implementation's landed proof, including commits
+		// cited from another Work. A verifier cannot erase that ancestry.
+		receipt.commits = receipt.verification!.commits;
 		delete receipt.verificationRefuted;
 		delete receipt.verificationBlocked;
 		const fail = (reason: string) => {
-			receipt.outcome = "failed";
+			receipt.outcome = "landed_unverified";
+			if (!receipt.failure || receipt.failure.step === "result_validation")
+				receipt.failure = {
+					category: "verifier_protocol",
+					step: "verifier_protocol",
+					source: "agent",
+				};
 			receipt.note = `Agent verification inconclusive: ${reason}`;
 		};
 		if (result?.outcome === "landed_unverified") {
@@ -9631,6 +9642,11 @@ ${message.body}`,
 		if (result.outcome === "incomplete") {
 			receipt.outcome = "failed";
 			receipt.verificationRefuted = true;
+			receipt.failure = {
+				category: "acceptance_failed",
+				step: "verification_check",
+				source: "agent",
+			};
 			receipt.note = `Agent verification refuted the accepted outcome: ${result.remaining} (evidence ${evidence.id})`;
 		} else if (receipt.outcome === "succeeded") {
 			receipt.commits = commits;
@@ -10016,7 +10032,8 @@ ${message.body}`,
 		}
 		if (
 			["failed", "cancelled"].includes(receipt.outcome ?? "") &&
-			!receipt.repoFree
+			!receipt.repoFree &&
+			!receipt.verification
 		) {
 			// Also covers stopped children, lost result files, and commits from an
 			// earlier Attempt. Do not require a success declaration or session custody.
@@ -10063,7 +10080,8 @@ ${message.body}`,
 					? { mode: "skill_revision", ...receipt.skillRevisionProof }
 					: receipt.runtimeAppProof
 						? { mode: "runtime_app_revision", ...receipt.runtimeAppProof }
-						: receipt.existingCommitsProven && receipt.commits?.length
+						: (receipt.existingCommitsProven || receipt.verification) &&
+							  receipt.commits?.length
 							? {
 									mode: "existing_commits",
 									commitShas: receipt.commits,

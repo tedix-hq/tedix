@@ -5514,16 +5514,22 @@ describe("dispatcher admission", () => {
 	});
 	// On 21 Nov 2026 verifiers without a browser or connections.admin reported
 	// landed_unverified; each was settled failed and verified again, twice.
-	it.each(["verified", "refuted", "inconclusive", "blocked"] as const)(
-		"dispatches a verify-only Attempt after deploy and handles a %s result",
-		async (verdict) => {
-			const f = fixture();
+	it.each([
+		["verified", "codex"],
+		["refuted", "codex"],
+		["inconclusive", "codex"],
+		["blocked", "codex"],
+		["malformed", "codex"],
+		["malformed", "opencode"],
+	] as const)(
+		"dispatches a verify-only Attempt after deploy and handles a %s result from %s",
+		async (verdict, executor) => {
+			const f = fixture({ executor });
 			f.items.splice(1);
 			const work = f.items[0]!;
 			work.workKind = "coding";
 			const sha = "a".repeat(40);
-			f.control.commits = [sha];
-			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: "Live readback remains open" })}`;
+			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", existingCommits: [sha], unverified: "Live readback remains open" })}`;
 			await f.dispatcher.tick();
 			await until(() => f.releases.length === 1);
 			f.releases[0]!();
@@ -5533,7 +5539,7 @@ describe("dispatcher admission", () => {
 				"landed_unverified",
 			);
 			expect(settle.input).toMatchObject({
-				settlement: { mode: "commit", commitShas: [sha] },
+				settlement: { mode: "existing_commits", commitShas: [sha] },
 			});
 			expect(settle.input?.metadata).toMatchObject({
 				laneResult: { outcome: "landed_unverified" },
@@ -5550,7 +5556,7 @@ describe("dispatcher admission", () => {
 			await f.restart().tick();
 			expect(work.version).toBe(3);
 			expect(f.releases).toHaveLength(1);
-			const rounds = verdict === "inconclusive" ? 3 : 1;
+			const rounds = ["inconclusive", "malformed"].includes(verdict) ? 3 : 1;
 			for (let round = 1; round <= rounds; round++) {
 				const verifier = f.restart();
 				await verifier.tick();
@@ -5573,20 +5579,46 @@ describe("dispatcher admission", () => {
 				f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
 					...completedResult(work),
 					evidenceRefs,
-					...(verdict === "refuted"
-						? {
-								outcome: "incomplete",
-								remaining: "The live row is still absent",
-							}
-						: verdict === "blocked"
+					...(verdict === "malformed"
+						? { outcome: "verified" }
+						: verdict === "refuted"
 							? {
-									outcome: "landed_unverified",
-									unverified: "Open the signed-in page and confirm the row",
+									outcome: "incomplete",
+									remaining: "The live row is still absent",
 								}
-							: {}),
+							: verdict === "blocked"
+								? {
+										outcome: "landed_unverified",
+										unverified: "Open the signed-in page and confirm the row",
+									}
+								: {}),
 				})}`;
 				f.releases[round]!();
 				await verifier.drain();
+				const verificationSettle = f.events
+					.filter((event) => event.verb === "settle")
+					.at(-1)!;
+				expect(verificationSettle.input?.settlement).toMatchObject({
+					mode: "existing_commits",
+					commitShas: [sha],
+				});
+				if (verdict === "refuted") {
+					expect(verificationSettle.input?.metadata).toMatchObject({
+						failureCategory: "acceptance_failed",
+						failureStep: "verification_check",
+					});
+				}
+				if (verdict === "malformed") {
+					expect(verificationSettle.args).toContain("landed_unverified");
+					expect(verificationSettle.input?.metadata).toMatchObject({
+						failureCategory: "verifier_protocol",
+						failureStep: "verifier_protocol",
+						failureSource: "agent",
+					});
+					expect(verificationSettle.input?.metadata).not.toHaveProperty(
+						"laneResult",
+					);
+				}
 				if (verdict !== "verified") await f.restart().tick();
 			}
 			expect(f.events.filter(requestsCompletion)).toHaveLength(
@@ -5603,7 +5635,7 @@ describe("dispatcher admission", () => {
 				});
 				expect(
 					f.events.filter((event) => event.verb === "settle").at(-1)?.args,
-				).toContain("landed_unverified");
+				).toContain("rejected");
 			}
 			if (verdict === "inconclusive")
 				expect(work.metadata?.laneDispatch).toMatchObject({
@@ -5611,6 +5643,15 @@ describe("dispatcher admission", () => {
 					reason: "Agent verification stopped after round 3",
 					note: expect.stringContaining("did not cite a live test report"),
 				});
+			if (verdict === "malformed") {
+				expect(work.metadata?.laneDispatch).toMatchObject({
+					state: "held",
+					reason: "Agent verification stopped after round 3",
+					note: expect.stringContaining("Agent verification inconclusive"),
+				});
+				for (let pass = 0; pass < 2; pass++) await f.restart().tick();
+				expect(f.releases).toHaveLength(4);
+			}
 			if (verdict === "blocked") {
 				expect(work.metadata?.laneDispatch).toMatchObject({
 					state: "held",
