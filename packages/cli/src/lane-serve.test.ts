@@ -2342,6 +2342,9 @@ describe("dispatcher admission", () => {
 				f.items.splice(1);
 				if (landed) f.control.commits = ["b".repeat(40)];
 				const path = stuck(f);
+				const saved = JSON.parse(readFileSync(path, "utf8"));
+				saved.baseCommit = "a".repeat(40);
+				writeFileSync(path, JSON.stringify(saved));
 				f.control.history.data = [
 					{
 						id: "lost-attempt",
@@ -5183,6 +5186,7 @@ describe("dispatcher admission", () => {
 		"does not complete a push-refused run from an unlanded commit (declared=%s)",
 		async (declared) => {
 			const { repo, git } = gitFixture(true);
+			const base = git(["rev-parse", "HEAD"]);
 			git([
 				"-c",
 				"commit.gpgsign=false",
@@ -5200,8 +5204,10 @@ describe("dispatcher admission", () => {
 			f.control.declareCompleted = declared;
 			f.control.finalMessage =
 				"Push refused: this change conflicts with origin/main";
+			f.deps.baseCommit = () => base;
 			f.deps.mainCommits = (_repo, commits) => mainLaneCommits(repo, commits);
-			f.deps.workCommits = (_repo, workId) => mainWorkCommits(repo, workId);
+			f.deps.workCommits = (_repo, workId, base) =>
+				mainWorkCommits(repo, workId, base);
 			const dispatcher = f.restart();
 			await dispatcher.tick();
 			await until(() => f.releases.length === 1);
@@ -5514,32 +5520,111 @@ describe("dispatcher admission", () => {
 		});
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
-	it.each(["failed", "cancelled"])(
-		"recovers a %s run without a result file from its main trailer",
-		async (outcome) => {
+	it.each([
+		{
+			label: "crashed",
+			outcome: "failed",
+			receipt: {
+				failure: {
+					category: "runner_error",
+					step: "process_recovery",
+					source: "runner",
+				},
+				note: "Recorded agent process is dead; local work retained",
+			},
+			settled: "failed",
+		},
+		{
+			label: "cancelled",
+			outcome: "cancelled",
+			receipt: { held: true, note: "Stopped by a person" },
+			settled: "cancelled",
+		},
+		{
+			label: "deferred",
+			outcome: "cancelled",
+			receipt: {
+				laneResult: {
+					...completedResult(),
+					outcome: "deferred",
+					reason: "Waiting for production access",
+				},
+				note: "Deferred: Waiting for production access. Work remains open.",
+			},
+			settled: "cancelled",
+		},
+	] as const)(
+		"preserves a $label Attempt when only an earlier Attempt landed on main, then proves a later commit",
+		async ({ outcome, receipt, settled }) => {
+			const { repo, git } = gitFixture(true);
+			const commit = (message: string) => {
+				git([
+					"-c",
+					"commit.gpgsign=false",
+					"commit",
+					"--allow-empty",
+					"-m",
+					message,
+				]);
+				return git(["rev-parse", "HEAD"]);
+			};
+			const prior = commit(
+				`Earlier fix\n\nWork-Item: ${item().id}\nAgent-Session: codex:older`,
+			);
+			git(["push", "origin", "main"]);
 			const f = fixture();
-			const sha = "b".repeat(40);
-			f.control.commits = [sha];
-			await f.dispatcher["settle"]({
+			f.deps.workCommits = (_repo, workId, base) =>
+				mainWorkCommits(repo, workId, base);
+			const dispatcher = f.restart();
+			const attempt = (attemptId: string, note: string) => ({
 				itemId: item().id,
 				version: 2,
-				phase: "settling",
+				phase: "settling" as const,
 				outcome,
-				session: "codex:original",
+				session: "codex:current",
 				executorKey: "executor",
-				attemptId: "attempt",
-				repo: join(f.dir, "repo"),
-				held: outcome === "cancelled",
-				note: "Child stopped",
+				attemptId,
+				repo,
+				baseCommit: prior,
+				...receipt,
+				note,
 			});
-			const settle = f.events.find((event) => event.verb === "settle")!;
-			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+			await dispatcher["settle"](attempt("attempt-1", receipt.note));
+			const first = f.events.find((event) => event.verb === "settle")!;
+			expect(first.args[first.args.indexOf("--outcome") + 1]).toBe(settled);
+			expect(first.input?.settlement).toBeUndefined();
+			expect(first.args[first.args.indexOf("--note") + 1]).not.toContain(
+				"Work commits are on origin/main",
+			);
+			expect(JSON.stringify(first.input)).not.toContain(prior);
+			if (outcome === "failed")
+				expect(first.input?.metadata).toMatchObject({
+					failureCategory: "runner_error",
+					failureStep: "process_recovery",
+					failureSource: "runner",
+				});
+			if ("laneResult" in receipt)
+				expect(first.input?.metadata).toMatchObject({
+					laneResult: { outcome: "deferred" },
+				});
+
+			const current = commit(
+				`Current fix\n\nWork-Item: ${item().id}\nAgent-Session: codex:current`,
+			);
+			git(["push", "origin", "main"]);
+			await dispatcher["settle"](
+				attempt("attempt-2", "Retry ended after the commit landed"),
+			);
+			const second = f.events.filter((event) => event.verb === "settle")[1]!;
+			expect(second.args[second.args.indexOf("--outcome") + 1]).toBe(
 				"landed_unverified",
 			);
-			expect(settle.input?.settlement).toEqual({
+			expect(second.input?.settlement).toEqual({
 				mode: "commit",
-				commitShas: [sha],
+				commitShas: [current],
 			});
+			expect(second.args[second.args.indexOf("--note") + 1]).toContain(current);
+			expect(JSON.stringify(second.input)).not.toContain(prior);
 			expect(f.events.some(requestsCompletion)).toBe(false);
 		},
 	);
@@ -5558,6 +5643,7 @@ describe("dispatcher admission", () => {
 			executorKey: "executor",
 			attemptId: "attempt",
 			repo: join(f.dir, "repo"),
+			baseCommit: "a".repeat(40),
 			note: "Child failed",
 		});
 		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
@@ -10112,7 +10198,7 @@ it("rechecks collected commit reachability and retains unknown proof on Git fail
 	);
 });
 
-it("finds main Work trailers without a cited SHA and excludes prose, duplicate trailers and unpushed commits", async () => {
+it("finds only main Work commits beyond the Attempt base and excludes prose, duplicate trailers and unpushed commits", async () => {
 	const { root, repo, git } = gitFixture(true);
 	const stale = join(root, "stale");
 	git(["clone", join(root, "origin.git"), stale]);
@@ -10129,15 +10215,20 @@ it("finds main Work trailers without a cited SHA and excludes prose, duplicate t
 	};
 	commit(`Mention Work-Item: ${item().id} in prose`);
 	commit(`Duplicate\n\nWork-Item: ${item().id}\nWork-Item: ${item(2).id}`);
-	const landed = commit(
-		`Fix\n\nWork-Item: ${item().id}\nAgent-Session: codex:older`,
+	const prior = commit(
+		`Earlier fix\n\nWork-Item: ${item().id}\nAgent-Session: codex:older`,
+	);
+	git(["push", "origin", "main"]);
+	const current = commit(
+		`Current fix\n\nWork-Item: ${item().id}\nAgent-Session: codex:current`,
 	);
 	git(["push", "origin", "main"]);
 	commit(`Unpushed\n\nWork-Item: ${item().id}`);
-	expect(await mainWorkCommits(stale, item().id)).toEqual([landed]);
-	expect(await mainWorkCommits(repo, item(3).id)).toEqual([]);
+	expect(await mainWorkCommits(stale, item().id, prior)).toEqual([current]);
+	expect(await mainWorkCommits(stale, item().id, current)).toEqual([]);
+	expect(await mainWorkCommits(repo, item(3).id, prior)).toEqual([]);
 	git(["remote", "set-url", "origin", join(root, "unavailable.git")]);
-	await expect(mainWorkCommits(repo, item().id)).rejects.toBeInstanceOf(
+	await expect(mainWorkCommits(repo, item().id, prior)).rejects.toBeInstanceOf(
 		LaneCommitFetchError,
 	);
 });

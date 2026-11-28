@@ -3029,6 +3029,7 @@ export async function landedLaneCommits(
 export async function mainWorkCommits(
 	repo: string,
 	workItemId: string,
+	base: string,
 ): Promise<string[]> {
 	try {
 		await gitOutput(repo, [
@@ -3041,6 +3042,8 @@ export async function mainWorkCommits(
 			await gitOutput(repo, [
 				"log",
 				"refs/remotes/origin/main",
+				"--not",
+				base,
 				"--format=%H",
 				"--fixed-strings",
 				`--grep=Work-Item: ${workItemId}`,
@@ -3048,6 +3051,7 @@ export async function mainWorkCommits(
 		)
 			.split("\n")
 			.filter(Boolean);
+		const landed: string[] = [];
 		for (const sha of candidates) {
 			const trailers = (
 				await gitOutput(repo, [
@@ -3060,9 +3064,9 @@ export async function mainWorkCommits(
 				.split("\n")
 				.filter((line) => /^Work-Item:/i.test(line));
 			if (trailers.length === 1 && trailers[0] === `Work-Item: ${workItemId}`)
-				return [sha];
+				landed.push(sha);
 		}
-		return [];
+		return landed;
 	} catch (error) {
 		throw new LaneCommitFetchError(String(error));
 	}
@@ -10153,20 +10157,24 @@ ${message.body}`,
 			!receipt.repoFree &&
 			!receipt.verification
 		) {
-			// Also covers stopped children, lost result files, and commits from an
-			// earlier Attempt. Do not require a success declaration or session custody.
-			let landed: string[];
-			try {
-				lease.stop();
-				lease.stop = this.keepLease(receipt);
-				landed = await this.deps.workCommits(
-					receipt.repo ?? this.options.repo,
-					receipt.itemId,
-				);
-			} catch (error) {
-				this.log("settlement-proof-deferred", receipt.itemId, String(error));
-				this.save(path, receipt);
-				return;
+			// Covers stopped children and lost result files, but only for commits
+			// this Attempt landed beyond its base; earlier Work commits on main
+			// must not rewrite a failed or cancelled Attempt.
+			let landed: string[] = [];
+			if (receipt.baseCommit) {
+				try {
+					lease.stop();
+					lease.stop = this.keepLease(receipt);
+					landed = await this.deps.workCommits(
+						receipt.repo ?? this.options.repo,
+						receipt.itemId,
+						receipt.baseCommit,
+					);
+				} catch (error) {
+					this.log("settlement-proof-deferred", receipt.itemId, String(error));
+					this.save(path, receipt);
+					return;
+				}
 			}
 			if (landed.length) {
 				receipt.commits = landed;
