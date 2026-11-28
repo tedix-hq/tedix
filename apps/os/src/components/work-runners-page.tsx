@@ -1,0 +1,858 @@
+import {
+	CaretDown,
+	CaretRight,
+	Info,
+	Warning,
+	WarningCircle,
+} from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
+import { Fragment, useEffect, useState } from "react";
+import { Badge } from "@/components/kumo/badge";
+import { Banner } from "@/components/kumo/banner";
+import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
+	Empty,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyTitle,
+} from "@/components/kumo/empty";
+import {
+	LayerCard,
+	LayerCardPrimary,
+	LayerCardSecondary,
+} from "@/components/kumo/layer-card";
+import { Link } from "@/components/kumo/link";
+import { OsRouterLink } from "@/components/kumo/link-provider";
+import { Page } from "@/components/kumo/page";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
+import { Text } from "@/components/kumo/text";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@/components/kumo/tooltip";
+import {
+	WorkListSkeleton,
+	WorkPageHeader,
+	WorkReadFailure,
+} from "@/components/work-surface-primitives";
+import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import { absoluteTime, relativeTime } from "@/lib/time";
+import { workRefreshOptions } from "@/lib/work-refresh";
+import {
+	formatNativeActivityShort,
+	formatPhaseLabel,
+	groupRunnerProblems,
+	groupRunnersByMachine,
+	hasAnyTodayOutcome,
+	parseSkipReason,
+	type RunnerMachineGroup,
+	type RunnerProblemGroup,
+	runnerDisplayName,
+	runnerRecentRuns,
+	runnerStatus,
+	runnerTodayOutcomes,
+	type SkipCategory,
+	type WorkAttemptProjection,
+} from "@/lib/work-runners";
+
+function TimeWithTooltip({
+	iso,
+	now,
+	prefix,
+}: {
+	iso: string;
+	now: number;
+	prefix?: string;
+}) {
+	const exact = absoluteTime(iso);
+	const rel = relativeTime(iso, new Date(now));
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<time
+						dateTime={iso}
+						tabIndex={0}
+						className="cursor-default whitespace-nowrap text-kumo-subtle underline decoration-kumo-hairline decoration-dotted underline-offset-2"
+					/>
+				}
+			>
+				{prefix ? `${prefix} ${rel}` : rel}
+			</TooltipTrigger>
+			<TooltipContent>{exact}</TooltipContent>
+		</Tooltip>
+	);
+}
+
+function ProblemBanner({ problem }: { problem: RunnerProblemGroup }) {
+	const icon =
+		problem.variant === "error" ? (
+			<WarningCircle aria-hidden size={18} weight="fill" />
+		) : problem.variant === "alert" ? (
+			<Warning aria-hidden size={18} weight="fill" />
+		) : (
+			<Info aria-hidden size={18} weight="fill" />
+		);
+	return (
+		<Banner
+			data-runner-problem={problem.id}
+			variant={problem.variant}
+			icon={icon}
+			title={problem.title}
+			description={problem.description}
+			action={
+				<Link
+					href={problem.actionHref}
+					className="shrink-0 font-medium underline underline-offset-2"
+				>
+					{problem.actionLabel}
+				</Link>
+			}
+		/>
+	);
+}
+
+function skipBadgeVariant(
+	category: SkipCategory,
+): "warning" | "error" | "secondary" {
+	switch (category) {
+		case "coordinator_hold":
+		case "held":
+		case "waiting_on_person":
+		case "approval":
+		case "quota":
+		case "parked":
+		case "access":
+			return "warning";
+		default:
+			return "secondary";
+	}
+}
+
+function attemptOutcomeBadge(attempt: WorkAttemptProjection["attempt"]): {
+	label: string;
+	variant: "success" | "secondary" | "warning" | "error" | "info";
+} {
+	if (attempt.outcome === "succeeded") {
+		return { label: "Succeeded", variant: "success" };
+	}
+	if (attempt.outcome === "landed_unverified") {
+		return { label: "Landed, not verified", variant: "info" };
+	}
+	if (
+		attempt.outcome === "failed" ||
+		attempt.outcome === "expired" ||
+		attempt.outcome === "rejected"
+	) {
+		return {
+			label:
+				attempt.outcome === "expired"
+					? "Expired"
+					: attempt.outcome === "rejected"
+						? "Rejected"
+						: "Failed",
+			variant: "error",
+		};
+	}
+	if (attempt.outcome === "cancelled") {
+		return { label: "Cancelled", variant: "secondary" };
+	}
+	if (attempt.runtimeState === "waiting") {
+		return { label: "Waiting", variant: "warning" };
+	}
+	if (attempt.runtimeState === "running") {
+		return { label: "Running", variant: "success" };
+	}
+	return { label: attempt.runtimeState, variant: "secondary" };
+}
+
+function RunnerDetailsPanel({
+	lane,
+	attempts,
+	now,
+	workTitles,
+}: {
+	lane: DispatcherHealthReport;
+	attempts: readonly WorkAttemptProjection[];
+	now: number;
+	workTitles: ReadonlyMap<string, string>;
+}) {
+	const skips = lane.duty?.skips?.entries ?? [];
+	const waiting = lane.duty?.activity?.waiting ?? [];
+	const idle = lane.duty?.idle;
+	const reliability = lane.duty?.reliability?.runners ?? [];
+	const recentRuns = runnerRecentRuns(lane, attempts);
+
+	const idleSummary = idle
+		? ([
+				idle.held > 0 ? `${idle.held} held` : null,
+				idle.waitingOnPerson > 0
+					? `${idle.waitingOnPerson} waiting on a person`
+					: null,
+				idle.noCoordinator > 0 ? `${idle.noCoordinator} no coordinator` : null,
+				idle.other > 0 ? `${idle.other} other` : null,
+			].filter(Boolean) as string[])
+		: [];
+
+	const observedAt = lane.duty?.observedAt ?? lane.observedAt;
+	const hasDiagnostics =
+		Boolean(lane.duty?.lastProblem) ||
+		(lane.duty?.restartsLastHour ?? 0) > 0 ||
+		reliability.length > 0;
+	const hasSkips =
+		skips.length > 0 || waiting.length > 0 || idleSummary.length > 0;
+	const hasRuns = recentRuns.length > 0;
+
+	return (
+		<div
+			data-runner-details={lane.lane}
+			className="grid min-w-0 gap-4 bg-kumo-elevated/40 p-3 sm:p-4"
+		>
+			{hasDiagnostics ? (
+				<div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+					{lane.duty?.lastProblem ? (
+						<Text as="p" role="body" className="min-w-0 break-words">
+							<span className="font-medium text-kumo-strong">Problem:</span>{" "}
+							{parseSkipReason(lane.duty.lastProblem).detail}
+						</Text>
+					) : null}
+					{reliability.map((entry) => (
+						<Badge key={entry.runner} variant="secondary">
+							24h {entry.runner}: {entry.held} held, {entry.supervisorKills}{" "}
+							kills
+						</Badge>
+					))}
+					{(lane.duty?.restartsLastHour ?? 0) > 0 ? (
+						<Badge variant="warning">
+							{lane.duty!.restartsLastHour} restarts in last hour
+						</Badge>
+					) : null}
+				</div>
+			) : null}
+
+			{!hasSkips && !hasRuns ? (
+				<Empty appearance="inline">
+					<EmptyHeader>
+						<EmptyTitle>No skipped tasks or recent runs</EmptyTitle>
+						<EmptyDescription>
+							This runner has not recorded skipped tasks or finished runs yet.
+						</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
+			) : (
+				<div className="grid min-w-0 gap-4 lg:grid-cols-2">
+					{hasSkips ? (
+						<section
+							aria-label={`Skipped tasks for ${runnerDisplayName(lane)}`}
+							className="grid min-w-0 content-start gap-2"
+						>
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<Text as="h4" role="control" weight="semibold" tone="strong">
+									Skipped tasks{skips.length > 0 ? ` (${skips.length})` : ""}
+								</Text>
+								{idleSummary.length > 0 ? (
+									<div className="flex flex-wrap gap-1.5">
+										{idleSummary.map((item) => (
+											<Badge key={item} variant="secondary">
+												{item}
+											</Badge>
+										))}
+									</div>
+								) : null}
+							</div>
+							{skips.length > 0 ? (
+								<ul className="m-0 grid list-none gap-2 p-0">
+									{skips.map((skip) => {
+										const parsed = parseSkipReason(skip.reason);
+										const title =
+											workTitles.get(skip.workItemId) ??
+											`Work ${skip.workItemId.slice(0, 8)}`;
+										return (
+											<li
+												key={`${skip.workItemId}-${skip.since}`}
+												className="grid min-w-0 gap-1 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5"
+											>
+												<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+													<div className="flex min-w-0 flex-wrap items-center gap-2">
+														<Badge variant={skipBadgeVariant(parsed.category)}>
+															{parsed.badgeLabel}
+														</Badge>
+														<Link
+															href={`/work/items/${skip.workItemId}`}
+															variant="record"
+															className="min-w-0 max-w-full"
+														>
+															<Text as="span" truncate>
+																{title}
+															</Text>
+														</Link>
+													</div>
+													<TimeWithTooltip iso={skip.since} now={now} />
+												</div>
+												<Text
+													as="p"
+													role="caption"
+													tone="secondary"
+													className="min-w-0 break-words"
+												>
+													{parsed.detail}
+												</Text>
+											</li>
+										);
+									})}
+								</ul>
+							) : waiting.length > 0 ? (
+								<ul className="m-0 grid list-none gap-2 p-0">
+									{waiting.map((item) => (
+										<li
+											key={item.id}
+											className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5"
+										>
+											<div className="flex min-w-0 flex-wrap items-center gap-2">
+												<Badge
+													variant={
+														item.reason === "held" || item.reason === "reply"
+															? "warning"
+															: "secondary"
+													}
+												>
+													{item.reason === "held"
+														? "Held"
+														: item.reason === "reply"
+															? "Waiting on person"
+															: item.reason}
+												</Badge>
+												<Link
+													href={`/work/items/${item.id}`}
+													variant="record"
+													className="min-w-0 max-w-full"
+												>
+													<Text as="span" truncate>
+														{item.title ?? `Work ${item.id.slice(0, 8)}`}
+													</Text>
+												</Link>
+											</div>
+											{item.retryAt ? (
+												<TimeWithTooltip
+													iso={item.retryAt}
+													now={now}
+													prefix="Retry"
+												/>
+											) : null}
+										</li>
+									))}
+								</ul>
+							) : null}
+						</section>
+					) : null}
+
+					{hasRuns ? (
+						<section
+							aria-label={`Recent runs for ${runnerDisplayName(lane)}`}
+							className="grid min-w-0 content-start gap-2"
+						>
+							<Text as="h4" role="control" weight="semibold" tone="strong">
+								Recent runs ({recentRuns.length})
+							</Text>
+							<ul className="m-0 grid list-none gap-2 p-0">
+								{recentRuns.map(({ attempt, workItem }) => {
+									const badge = attemptOutcomeBadge(attempt);
+									return (
+										<li
+											key={attempt.id}
+											className="grid min-w-0 gap-1 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5"
+										>
+											<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+												<div className="flex min-w-0 flex-wrap items-center gap-2">
+													<Badge variant={badge.variant}>{badge.label}</Badge>
+													<Link
+														href={`/work/items/${workItem.id}`}
+														variant="record"
+														className="min-w-0 max-w-full"
+													>
+														<Text as="span" truncate>
+															{workItem.title}
+														</Text>
+													</Link>
+												</div>
+												<TimeWithTooltip
+													iso={attempt.finishedAt ?? attempt.startedAt}
+													now={now}
+												/>
+											</div>
+											{attempt.summary ? (
+												<Text
+													as="p"
+													role="caption"
+													tone="secondary"
+													className="line-clamp-2 min-w-0 break-words"
+												>
+													{attempt.summary}
+												</Text>
+											) : null}
+										</li>
+									);
+								})}
+							</ul>
+						</section>
+					) : null}
+				</div>
+			)}
+
+			<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-kumo-subtle type-tedix-caption">
+				<span>
+					Last observed <TimeWithTooltip iso={observedAt} now={now} />
+				</span>
+				{lane.cliVersion ? <span>CLI {lane.cliVersion}</span> : null}
+			</div>
+		</div>
+	);
+}
+
+function RunnerRow({
+	lane,
+	attempts,
+	now,
+	workTitles,
+	open,
+	onToggle,
+}: {
+	lane: DispatcherHealthReport;
+	attempts: readonly WorkAttemptProjection[];
+	now: number;
+	workTitles: ReadonlyMap<string, string>;
+	open: boolean;
+	onToggle: () => void;
+}) {
+	const status = runnerStatus(lane, now);
+	const name = runnerDisplayName(lane);
+	const activity = lane.duty?.activity;
+	const current = activity?.current ?? [];
+	const currentCount = activity?.currentCount ?? current.length;
+	const extraCurrent = Math.max(0, currentCount - current.length);
+	const hasCurrentTasks = current.length > 0 || extraCurrent > 0;
+
+	const lastPickedUp = lane.lastAdmissionAt;
+	const lastFinished = activity?.lastCompleted;
+	const hasLastActivity = Boolean(lastPickedUp || lastFinished);
+
+	const outcomes = runnerTodayOutcomes(lane, attempts, now);
+	const hasOutcomes = hasAnyTodayOutcome(outcomes);
+
+	const skipCount = lane.duty?.skips?.entries.length ?? 0;
+
+	return (
+		<Fragment>
+			<TableRow data-runner-row={lane.lane} data-runner-state={status.kind}>
+				<TableCell label="Runner" className="whitespace-normal align-top">
+					<div className="flex min-w-0 items-center gap-1.5">
+						<Button
+							type="button"
+							size="icon-sm"
+							variant="ghost"
+							aria-expanded={open}
+							aria-label={`${open ? "Hide" : "Show"} details for ${name}`}
+							onClick={onToggle}
+							className="size-7 shrink-0"
+						>
+							{open ? (
+								<CaretDown aria-hidden size={14} />
+							) : (
+								<CaretRight aria-hidden size={14} />
+							)}
+						</Button>
+						<button
+							type="button"
+							onClick={onToggle}
+							aria-expanded={open}
+							className="min-w-0 cursor-pointer text-left font-medium text-kumo-strong hover:underline"
+						>
+							{name}
+						</button>
+						{skipCount > 0 ? (
+							<Badge variant="secondary" className="shrink-0">
+								{skipCount} skipped
+							</Badge>
+						) : null}
+					</div>
+				</TableCell>
+				<TableCell label="Status" className="whitespace-normal align-top">
+					<Badge appearance="dot" variant={status.variant}>
+						{status.label}
+					</Badge>
+				</TableCell>
+				<TableCell
+					label={hasCurrentTasks ? "Current tasks" : undefined}
+					className={
+						hasCurrentTasks
+							? "whitespace-normal break-words align-top"
+							: "whitespace-normal align-top max-sm:hidden!"
+					}
+				>
+					{hasCurrentTasks ? (
+						<div className="grid min-w-0 gap-1.5">
+							{current.map((work) => {
+								const stepLabel = work.nativeActivity
+									? formatNativeActivityShort(work.nativeActivity)
+									: null;
+								return (
+									<div key={work.id} className="grid min-w-0 gap-0.5">
+										<Link
+											href={`/work/items/${work.id}`}
+											variant="record"
+											className="min-w-0 max-w-full"
+										>
+											<Text as="span" truncate>
+												{work.title ?? `Work ${work.id.slice(0, 8)}`}
+											</Text>
+										</Link>
+										<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-kumo-subtle type-tedix-caption">
+											<span>{formatPhaseLabel(work.phase)}</span>
+											{work.nativeActivity && stepLabel ? (
+												<TimeWithTooltip
+													iso={work.nativeActivity.observedAt}
+													now={now}
+													prefix={stepLabel}
+												/>
+											) : null}
+										</div>
+									</div>
+								);
+							})}
+							{extraCurrent > 0 ? (
+								<Text role="caption" tone="secondary">
+									+{extraCurrent} more running
+								</Text>
+							) : null}
+						</div>
+					) : null}
+				</TableCell>
+				<TableCell
+					label={hasLastActivity ? "Last activity" : undefined}
+					className={
+						hasLastActivity
+							? "whitespace-normal break-words align-top"
+							: "whitespace-normal align-top max-sm:hidden!"
+					}
+				>
+					{hasLastActivity ? (
+						<div className="grid min-w-0 gap-1">
+							{lastPickedUp ? (
+								<div className="text-kumo-subtle type-tedix-caption">
+									<TimeWithTooltip
+										iso={lastPickedUp}
+										now={now}
+										prefix="Picked up"
+									/>
+								</div>
+							) : null}
+							{lastFinished ? (
+								<div className="grid min-w-0 gap-0.5">
+									<div className="text-kumo-subtle type-tedix-caption">
+										<TimeWithTooltip
+											iso={lastFinished.completedAt}
+											now={now}
+											prefix="Finished"
+										/>
+									</div>
+									{lastFinished.title ? (
+										<Link
+											href={`/work/items/${lastFinished.id}`}
+											variant="record"
+											className="min-w-0 max-w-full"
+										>
+											<Text as="span" role="caption" truncate>
+												{lastFinished.title}
+											</Text>
+										</Link>
+									) : null}
+								</div>
+							) : null}
+						</div>
+					) : null}
+				</TableCell>
+				<TableCell
+					label={hasOutcomes ? "Today" : undefined}
+					className={
+						hasOutcomes
+							? "whitespace-normal align-top"
+							: "whitespace-normal align-top max-sm:hidden!"
+					}
+				>
+					{hasOutcomes ? (
+						<div className="flex flex-wrap gap-1.5">
+							{outcomes.succeeded > 0 ? (
+								<Badge variant="success">{outcomes.succeeded} succeeded</Badge>
+							) : null}
+							{outcomes.landedUnverified > 0 ? (
+								<Badge variant="info">
+									{outcomes.landedUnverified} landed, not verified
+								</Badge>
+							) : null}
+							{outcomes.failed > 0 ? (
+								<Badge variant="error">{outcomes.failed} failed</Badge>
+							) : null}
+							{outcomes.waitingOnPerson > 0 ? (
+								<Badge variant="warning">
+									{outcomes.waitingOnPerson} waiting on a person
+								</Badge>
+							) : null}
+						</div>
+					) : null}
+				</TableCell>
+			</TableRow>
+			{open ? (
+				<TableRow className="hover:bg-transparent">
+					<TableCell
+						colSpan={5}
+						className="whitespace-normal p-0! max-sm:block"
+					>
+						<RunnerDetailsPanel
+							lane={lane}
+							attempts={attempts}
+							now={now}
+							workTitles={workTitles}
+						/>
+					</TableCell>
+				</TableRow>
+			) : null}
+		</Fragment>
+	);
+}
+
+function MachineRunnersCard({
+	group,
+	attempts,
+	now,
+	workTitles,
+	openRows,
+	onToggleRow,
+}: {
+	group: RunnerMachineGroup;
+	attempts: readonly WorkAttemptProjection[];
+	now: number;
+	workTitles: ReadonlyMap<string, string>;
+	openRows: ReadonlySet<string>;
+	onToggleRow: (key: string) => void;
+}) {
+	const summaryParts = [
+		group.busyCount > 0 ? `${group.busyCount} busy` : null,
+		group.idleCount > 0 ? `${group.idleCount} idle` : null,
+		group.issueCount > 0 ? `${group.issueCount} needs attention` : null,
+	].filter(Boolean);
+
+	return (
+		<LayerCard data-runner-machine={group.reporterId}>
+			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
+				<div className="flex min-w-0 flex-wrap items-center gap-2">
+					<Text
+						as="h2"
+						role="section"
+						weight="semibold"
+						tone="strong"
+						className="break-words"
+					>
+						{group.machineName}
+					</Text>
+					{group.cliVersion ? (
+						<Badge variant="secondary">CLI {group.cliVersion}</Badge>
+					) : null}
+				</div>
+				{summaryParts.length > 0 ? (
+					<Text role="caption" tone="secondary">
+						{summaryParts.join(" · ")}
+					</Text>
+				) : null}
+			</LayerCardSecondary>
+			<LayerCardPrimary className="p-0">
+				<Table
+					aria-label={`Runners on ${group.machineName}`}
+					mobileLayout="stacked"
+					className="w-full"
+				>
+					<TableHeader>
+						<TableRow>
+							<TableHead scope="col">Runner</TableHead>
+							<TableHead scope="col">Status</TableHead>
+							<TableHead scope="col">Current tasks</TableHead>
+							<TableHead scope="col">Last activity</TableHead>
+							<TableHead scope="col">Today</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{group.runners.map((lane) => {
+							const rowKey = `${lane.reporterId}:${lane.lane}`;
+							return (
+								<RunnerRow
+									key={rowKey}
+									lane={lane}
+									attempts={attempts}
+									now={now}
+									workTitles={workTitles}
+									open={openRows.has(rowKey)}
+									onToggle={() => onToggleRow(rowKey)}
+								/>
+							);
+						})}
+					</TableBody>
+				</Table>
+			</LayerCardPrimary>
+		</LayerCard>
+	);
+}
+
+export function WorkRunnersPage() {
+	const health = useQuery({
+		...dispatcherHealthQueryOptions(),
+		...workRefreshOptions,
+		refetchInterval: 30_000,
+	});
+	const attemptsQuery = useQuery({
+		...osQuery.workItems.listAttemptProjection.queryOptions({
+			input: { includeLaneState: false, limit: 100 },
+		}),
+		...workRefreshOptions,
+		refetchInterval: 30_000,
+	});
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 15_000);
+		return () => clearInterval(timer);
+	}, []);
+	const [openRows, setOpenRows] = useState<Set<string>>(() => new Set());
+	const toggleRow = (key: string) => {
+		setOpenRows((current) => {
+			const next = new Set(current);
+			if (next.has(key)) next.delete(key);
+			else next.add(key);
+			return next;
+		});
+	};
+
+	const reports = health.data?.data ?? [];
+	const attempts = attemptsQuery.data?.data ?? [];
+	const problems = groupRunnerProblems(reports, now);
+	const { active, historical } = groupRunnersByMachine(reports, now);
+
+	// Build a lookup of Work Item titles from attempts + activity lists so skipped tasks show real titles when known.
+	const workTitles = new Map<string, string>();
+	for (const { workItem } of attempts) {
+		if (workItem.title) workTitles.set(workItem.id, workItem.title);
+	}
+	for (const report of reports) {
+		const activity = report.duty?.activity;
+		if (!activity) continue;
+		for (const item of [...activity.current, ...activity.waiting]) {
+			if (item.title) workTitles.set(item.id, item.title);
+		}
+		if (activity.lastCompleted?.title) {
+			workTitles.set(activity.lastCompleted.id, activity.lastCompleted.title);
+		}
+	}
+
+	return (
+		<TooltipProvider>
+			<Page width="full">
+				<WorkPageHeader
+					title="Runners"
+					description="Local runners picking up Work, what they are doing now, and what blocks them."
+				/>
+
+				{health.isError ? (
+					<WorkReadFailure
+						title="Runner observations unavailable"
+						error={health.error}
+						onRetry={() => health.refetch()}
+						retrying={health.isFetching}
+					/>
+				) : health.isPending ? (
+					<WorkListSkeleton label="Loading runners" />
+				) : reports.length === 0 ? (
+					<Empty appearance="quiet">
+						<EmptyHeader>
+							<EmptyTitle>No runners connected yet</EmptyTitle>
+							<EmptyDescription>
+								No computer is running tasks for this organization yet.{" "}
+								<OsRouterLink
+									className="text-kumo-brand underline-offset-2 hover:underline"
+									to="/install"
+								>
+									Set up this computer
+								</OsRouterLink>{" "}
+								and its runners appear here.
+							</EmptyDescription>
+						</EmptyHeader>
+					</Empty>
+				) : (
+					<div className="grid min-w-0 gap-4">
+						{problems.length > 0 ? (
+							<section
+								aria-label="Runner problems"
+								className="grid min-w-0 gap-2"
+							>
+								{problems.map((problem) => (
+									<ProblemBanner key={problem.id} problem={problem} />
+								))}
+							</section>
+						) : null}
+
+						{active.map((group) => (
+							<MachineRunnersCard
+								key={group.reporterId}
+								group={group}
+								attempts={attempts}
+								now={now}
+								workTitles={workTitles}
+								openRows={openRows}
+								onToggleRow={toggleRow}
+							/>
+						))}
+
+						{historical.length > 0 ? (
+							<Collapsible className="min-w-0">
+								<CollapsibleDefaultTrigger>
+									Historical runners (
+									{historical.reduce(
+										(total, group) => total + group.runners.length,
+										0,
+									)}
+									)
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent>
+									<div className="mt-3 grid min-w-0 gap-4">
+										{historical.map((group) => (
+											<MachineRunnersCard
+												key={`historical-${group.reporterId}`}
+												group={group}
+												attempts={attempts}
+												now={now}
+												workTitles={workTitles}
+												openRows={openRows}
+												onToggleRow={toggleRow}
+											/>
+										))}
+									</div>
+								</CollapsibleDefaultContent>
+							</Collapsible>
+						) : null}
+					</div>
+				)}
+			</Page>
+		</TooltipProvider>
+	);
+}

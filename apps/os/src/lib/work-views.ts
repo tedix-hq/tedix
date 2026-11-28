@@ -125,7 +125,8 @@ export const WORK_VIEWS: readonly WorkView[] = [
 	{
 		id: "agents",
 		label: "Agents",
-		description: "Your requests, agent sessions and available capacity.",
+		description:
+			"Your requests, agent sessions, runners and available capacity.",
 		group: "operations",
 		to: "/work",
 		search: { app: "agents" },

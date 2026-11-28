@@ -1,0 +1,283 @@
+import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
+import { describe, expect, it } from "vite-plus/test";
+import {
+	groupRunnerProblems,
+	groupRunnersByMachine,
+	parseSkipReason,
+	runnerRecentRuns,
+	runnerStatus,
+	runnerTodayOutcomes,
+	type WorkAttemptProjection,
+} from "./work-runners";
+
+const NOW = Date.parse("2026-11-28T16:37:00.000Z");
+
+function makeReport(
+	overrides: Partial<DispatcherHealthReport> = {},
+): DispatcherHealthReport {
+	return {
+		reporterId: "machine-1",
+		machineName: "Dev MacBook",
+		cliVersion: "0.38.3",
+		executor: "codex",
+		lane: "lane-codex",
+		running: true,
+		observedAt: "2026-11-28T16:36:30.000Z",
+		reportedAt: "2026-11-28T16:36:35.000Z",
+		lastAdmissionAt: "2026-11-28T16:30:00.000Z",
+		topReason: null,
+		duty: {
+			id: "lane-codex",
+			kind: "service",
+			state: "running",
+			observedAt: "2026-11-28T16:36:25.000Z",
+			lastRunAt: "2026-11-28T14:00:00.000Z",
+			lastExitAt: null,
+			lastExitCode: null,
+			lastExecutor: "codex",
+			restartsLastHour: 0,
+			retryAt: null,
+			lastProblem: null,
+			problemSince: null,
+			activity: {
+				current: [],
+				currentCount: 0,
+				waiting: [],
+				nextCheckAt: "2026-11-28T16:37:30.000Z",
+				lastCompleted: null,
+			},
+			idle: {
+				observedAt: "2026-11-28T16:36:20.000Z",
+				held: 0,
+				waitingOnPerson: 0,
+				noCoordinator: 0,
+				other: 0,
+				complete: true,
+			},
+			skips: {
+				observedAt: "2026-11-28T16:36:20.000Z",
+				entries: [],
+			},
+		},
+		ageSeconds: 30,
+		staleAfterSeconds: 300,
+		stale: false,
+		...overrides,
+	};
+}
+
+describe("parseSkipReason", () => {
+	it("extracts explicit coordinator hold reasons", () => {
+		expect(
+			parseSkipReason("Coordinator hold: Waiting for verified parity"),
+		).toEqual({
+			category: "coordinator_hold",
+			badgeLabel: "Coordinator hold",
+			detail: "Waiting for verified parity",
+			explicitHoldReason: "Waiting for verified parity",
+		});
+
+		expect(parseSkipReason("Coordinator hold")).toEqual({
+			category: "coordinator_hold",
+			badgeLabel: "Coordinator hold",
+			detail: "Held by coordinator",
+			explicitHoldReason: undefined,
+		});
+	});
+
+	it("extracts readable details from Admission not ready JSON payloads", () => {
+		const parsed = parseSkipReason(
+			'Error: Admission not ready: [{"code":"approval_blocked","detail":"Approval risk:high is missing"}]',
+		);
+		expect(parsed.category).toBe("approval");
+		expect(parsed.detail).toBe("Approval risk:high is missing");
+	});
+});
+
+describe("groupRunnerProblems", () => {
+	it("returns no problems for healthy idle runners", () => {
+		expect(groupRunnerProblems([makeReport()], NOW)).toEqual([]);
+	});
+
+	it("groups open questions, explicit coordinator holds, and stopped runners with clearing actions", () => {
+		const codex = makeReport({
+			executor: "codex",
+			lane: "lane-codex",
+			duty: {
+				...makeReport().duty!,
+				idle: {
+					observedAt: "2026-11-28T16:36:20.000Z",
+					held: 1,
+					waitingOnPerson: 3,
+					noCoordinator: 0,
+					other: 0,
+					complete: true,
+				},
+				skips: {
+					observedAt: "2026-11-28T16:36:20.000Z",
+					entries: [
+						{
+							workItemId: "11111111-1111-4111-8111-111111111111",
+							reason: "Coordinator hold: Waiting for verified parity",
+							since: "2026-11-28T16:30:00.000Z",
+						},
+						{
+							workItemId: "22222222-2222-4222-8222-222222222222",
+							reason:
+								"Existing Interaction has no verified resolving human response",
+							since: "2026-11-28T16:31:00.000Z",
+						},
+					],
+				},
+			},
+		});
+		const stopped = makeReport({
+			executor: "claude-code",
+			lane: "lane-claude",
+			running: false,
+			duty: {
+				...makeReport().duty!,
+				id: "lane-claude",
+				state: "stopped",
+			},
+		});
+
+		const problems = groupRunnerProblems([codex, stopped], NOW);
+		expect(problems.map((p) => p.id)).toEqual([
+			"runner_down",
+			"waiting_on_person",
+			"coordinator_hold",
+		]);
+		expect(problems[1]).toMatchObject({
+			title: "3 tasks waiting on a person",
+			actionLabel: "Answer 3 open questions",
+			actionHref: "/work/interactions",
+		});
+		expect(problems[2]).toMatchObject({
+			title: "1 task on coordinator hold",
+			actionLabel: "Review held work",
+			actionHref: "/work/admission",
+		});
+		expect(problems[2]?.description).toContain("Waiting for verified parity");
+	});
+});
+
+describe("runnerStatus and outcomes", () => {
+	it("distinguishes busy and idle runners and aggregates today's outcomes", () => {
+		const busy = makeReport({
+			executor: "opencode",
+			lane: "lane-opencode",
+			duty: {
+				...makeReport().duty!,
+				id: "lane-opencode",
+				activity: {
+					current: [
+						{
+							id: "33333333-3333-4333-8333-333333333333",
+							title: "Build Runners page",
+							phase: "working",
+							nativeActivity: {
+								state: "tool_running",
+								tool: "edit",
+								observedAt: "2026-11-28T16:36:45.000Z",
+							},
+						},
+					],
+					currentCount: 2,
+					waiting: [],
+					nextCheckAt: null,
+					lastCompleted: null,
+				},
+			},
+		});
+		const idle = makeReport({ executor: "tedi", lane: "lane-tedi" });
+
+		expect(runnerStatus(busy, NOW)).toMatchObject({
+			kind: "busy",
+			label: "Working · 2",
+		});
+		expect(runnerStatus(idle, NOW)).toMatchObject({
+			kind: "idle",
+			label: "Idle",
+		});
+
+		const grouped = groupRunnersByMachine([idle, busy], NOW);
+		expect(grouped.active).toHaveLength(1);
+		expect(grouped.active[0]?.busyCount).toBe(1);
+		expect(grouped.active[0]?.idleCount).toBe(1);
+
+		const makeAttempt = (
+			id: string,
+			outcome: WorkAttemptProjection["attempt"]["outcome"],
+			runtimeState: WorkAttemptProjection["attempt"]["runtimeState"],
+			finishedAt: string | null,
+		): WorkAttemptProjection => ({
+			attempt: {
+				id,
+				orgId: "00000000-0000-4000-8000-000000000001",
+				workItemId: "33333333-3333-4333-8333-333333333333",
+				executorType: "external_agent",
+				executorId: "opencode",
+				executorSessionId: null,
+				externalSessionKey: "opencode:ses_1",
+				runtimeState,
+				outcome,
+				runId: null,
+				admissionId: null,
+				attemptNumber: 1,
+				startedAt: "2026-11-28T15:00:00.000Z",
+				heartbeatAt: "2026-11-28T15:10:00.000Z",
+				expiresAt: null,
+				finishedAt,
+				summary: "Completed check",
+				metadata: { agentHarness: "opencode" },
+			},
+			workItem: {
+				id: "33333333-3333-4333-8333-333333333333",
+				title: "Build Runners page",
+				disposition: "accepted",
+				workKind: "coding",
+				riskLevel: "medium",
+				priority: "high",
+				projectId: null,
+				accountableOwnerType: null,
+				accountableOwnerId: null,
+			},
+		});
+
+		const attempts = [
+			makeAttempt(
+				"aaaa0000-0000-4000-8000-000000000001",
+				"succeeded",
+				"finished",
+				"2026-11-28T15:10:00.000Z",
+			),
+			makeAttempt(
+				"aaaa0000-0000-4000-8000-000000000002",
+				"landed_unverified",
+				"finished",
+				"2026-11-28T15:20:00.000Z",
+			),
+			makeAttempt(
+				"aaaa0000-0000-4000-8000-000000000003",
+				"failed",
+				"failed",
+				"2026-11-28T15:30:00.000Z",
+			),
+			makeAttempt(
+				"aaaa0000-0000-4000-8000-000000000004",
+				null,
+				"waiting",
+				null,
+			),
+		];
+
+		expect(runnerTodayOutcomes(busy, attempts, NOW)).toEqual({
+			succeeded: 1,
+			landedUnverified: 1,
+			failed: 1,
+			waitingOnPerson: 1,
+		});
+		expect(runnerRecentRuns(busy, attempts)).toHaveLength(4);
+	});
+});

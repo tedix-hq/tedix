@@ -15,7 +15,11 @@ export function workCapacitySearch(search: Record<string, unknown>) {
 		resourceKey,
 		saturated: explicit ?? !resourceKey,
 		view:
-			search.view === "budgets" ? ("budgets" as const) : ("resources" as const),
+			search.view === "budgets"
+				? ("budgets" as const)
+				: search.view === "runners"
+					? ("runners" as const)
+					: ("resources" as const),
 		exhausted: search.exhausted === true || search.exhausted === "true",
 	};
 }

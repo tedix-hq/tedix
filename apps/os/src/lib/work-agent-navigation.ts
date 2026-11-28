@@ -10,7 +10,7 @@ type WorkApp = {
 	manifest: { entry?: string; config?: unknown };
 };
 export type AgentTab = {
-	id: "office" | "agents" | "capacity";
+	id: "office" | "agents" | "runners" | "capacity";
 	label: string;
 	href: string;
 	active: boolean;
@@ -60,13 +60,26 @@ export function workAgentNavigation(
 			),
 		});
 	}
-	const capacity = path === "/work/capacity";
-	tabs.push({
-		id: "capacity",
-		label: "Capacity",
-		active: capacity,
-		href: capacity ? href(path, workCapacitySearch(search)) : "/work/capacity",
-	});
+	const onCapacityPath = path === "/work/capacity";
+	const capacitySearch = onCapacityPath
+		? workCapacitySearch(search)
+		: undefined;
+	const runners = onCapacityPath && capacitySearch?.view === "runners";
+	const capacity = onCapacityPath && !runners;
+	tabs.push(
+		{
+			id: "runners",
+			label: "Runners",
+			active: runners,
+			href: "/work/capacity?view=runners",
+		},
+		{
+			id: "capacity",
+			label: "Capacity",
+			active: capacity,
+			href: capacity ? href(path, capacitySearch!) : "/work/capacity",
+		},
+	);
 	return {
 		tabs,
 		active: tabs.some((tab) => tab.active),

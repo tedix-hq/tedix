@@ -18,6 +18,7 @@ try {
 		assert.deepEqual(await nav.getByRole("tab").allTextContents(), [
 			"Needs you",
 			"Sessions",
+			"Runners",
 			"Capacity",
 		]);
 		assert.equal(
@@ -74,9 +75,26 @@ try {
 		await page.screenshot({
 			path: `${evidence}/agents-tabs-sessions-${width}.png`,
 		});
+		await nav.getByRole("tab", { name: "Runners", exact: true }).click();
+		await page
+			.getByRole("heading", { level: 1, name: "Runners", exact: true })
+			.waitFor();
+		assert.equal(await page.locator("[data-workspace-app-entry]").count(), 0);
+		assert.equal(
+			await nav.locator('[aria-current="page"]').innerText(),
+			"Runners",
+		);
+		assert.ok(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth,
+			),
+		);
+		await page.screenshot({
+			path: `${evidence}/agents-tabs-runners-${width}.png`,
+		});
 		await nav.getByRole("tab", { name: "Capacity", exact: true }).click();
 		await page
-			.getByRole("region", { name: "Local runners", exact: true })
+			.getByRole("heading", { level: 1, name: "Resources", exact: true })
 			.waitFor();
 		assert.equal(await page.locator("[data-workspace-app-entry]").count(), 0);
 		assert.equal(
@@ -124,6 +142,10 @@ try {
 		);
 		await page.keyboard.press("Escape");
 		await page.goBack();
+		await page
+			.getByRole("heading", { level: 1, name: "Runners", exact: true })
+			.waitFor();
+		await page.goBack();
 		await page.locator('[data-workspace-app-entry="agents"]').waitFor();
 		assert.equal(page.url(), sessionsUrl);
 		assert.equal(
@@ -158,6 +180,7 @@ try {
 	});
 	await restrictedNav.waitFor();
 	assert.deepEqual(await restrictedNav.getByRole("tab").allTextContents(), [
+		"Runners",
 		"Capacity",
 	]);
 	// The menu offers only what this organization can open.

@@ -1,0 +1,756 @@
+import type {
+	DispatcherHealthReport,
+	NativeProviderActivity,
+} from "@tedix/api-contract/schemas/dispatcher-health";
+import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-items";
+import type * as z from "zod";
+import { workActorReference } from "@/lib/work-actor";
+
+export type WorkAttemptProjection = z.infer<typeof WorkAttemptProjectionSchema>;
+
+export type RunnerStatusKind =
+	| "busy"
+	| "idle"
+	| "waiting"
+	| "stopped"
+	| "failed"
+	| "stale";
+
+export type RunnerStatus = {
+	kind: RunnerStatusKind;
+	label: string;
+	variant: "success" | "secondary" | "warning" | "error";
+};
+
+export type SkipCategory =
+	| "coordinator_hold"
+	| "held"
+	| "waiting_on_person"
+	| "approval"
+	| "quota"
+	| "parked"
+	| "access"
+	| "no_coordinator"
+	| "other";
+
+export type ParsedSkipReason = {
+	category: SkipCategory;
+	badgeLabel: string;
+	detail: string;
+	explicitHoldReason?: string;
+};
+
+export type RunnerProblemGroup = {
+	id: string;
+	variant: "error" | "alert" | "secondary";
+	title: string;
+	description?: string;
+	actionLabel: string;
+	actionHref: string;
+	count: number;
+};
+
+export type RunnerTodayOutcomes = {
+	succeeded: number;
+	landedUnverified: number;
+	failed: number;
+	waitingOnPerson: number;
+};
+
+export type RunnerMachineGroup = {
+	reporterId: string;
+	machineName: string;
+	cliVersion?: string;
+	runners: DispatcherHealthReport[];
+	busyCount: number;
+	idleCount: number;
+	issueCount: number;
+};
+
+const EXECUTOR_LABELS: Record<string, string> = {
+	codex: "Codex",
+	"claude-code": "Claude Code",
+	opencode: "OpenCode",
+	devin: "Devin",
+	cursor: "Cursor",
+	tedi: "Tedi",
+	"any-local": "Any local",
+	supervisor: "Supervisor",
+};
+
+export function runnerDisplayName(lane: DispatcherHealthReport): string {
+	const base = EXECUTOR_LABELS[lane.executor] ?? lane.executor;
+	const isScheduledTask =
+		lane.duty?.kind === "task" ||
+		(!lane.duty && lane.lane === "supervisor-lead");
+	return isScheduledTask ? `Scheduled check · ${base}` : base;
+}
+
+export function isStaleRunnerReport(
+	lane: DispatcherHealthReport,
+	now: number,
+): boolean {
+	const observed = Date.parse(lane.duty?.observedAt ?? lane.observedAt);
+	return (
+		lane.stale ||
+		!Number.isFinite(observed) ||
+		now - observed > lane.staleAfterSeconds * 1000
+	);
+}
+
+export function runnerStatus(
+	lane: DispatcherHealthReport,
+	now: number,
+): RunnerStatus {
+	if (isStaleRunnerReport(lane, now)) {
+		return { kind: "stale", label: "Stale", variant: "warning" };
+	}
+	const duty = lane.duty;
+	const activity = duty?.activity;
+	const isTask =
+		duty?.kind === "task" || (!duty && lane.lane === "supervisor-lead");
+
+	if (duty?.state === "failed") {
+		return { kind: "failed", label: "Needs attention", variant: "error" };
+	}
+	if (
+		duty?.state === "stopped" ||
+		(duty?.kind === "service" && duty.state === "running" && !lane.running) ||
+		(!duty && !lane.running)
+	) {
+		return { kind: "stopped", label: "Stopped", variant: "error" };
+	}
+	if (duty?.state === "waiting") {
+		return {
+			kind: "waiting",
+			label: isTask ? "Waiting" : "Restarting",
+			variant: "warning",
+		};
+	}
+	if (duty?.state === "unknown") {
+		return { kind: "stale", label: "Unknown", variant: "warning" };
+	}
+
+	const activeCount = Math.max(
+		activity?.currentCount ?? 0,
+		activity?.current.length ?? 0,
+	);
+	if (activeCount > 0) {
+		const phase = activity?.current.some((work) => work.phase === "working")
+			? "Working"
+			: activity?.current.some((work) => work.phase === "finishing")
+				? "Finishing"
+				: activity?.current.length
+					? "Starting"
+					: "Busy";
+		return {
+			kind: "busy",
+			label: activeCount > 1 ? `${phase} · ${activeCount}` : phase,
+			variant: "success",
+		};
+	}
+	if (isTask) {
+		return { kind: "busy", label: "Checking", variant: "success" };
+	}
+	return { kind: "idle", label: "Idle", variant: "secondary" };
+}
+
+export function formatPhaseLabel(
+	phase: "starting" | "working" | "finishing",
+): string {
+	switch (phase) {
+		case "starting":
+			return "Starting";
+		case "working":
+			return "Working";
+		case "finishing":
+			return "Finishing";
+	}
+}
+
+export function formatNativeActivityShort(
+	activity: NativeProviderActivity,
+): string | null {
+	switch (activity.state) {
+		case "tool_pending":
+			return activity.tool ? `Pending ${activity.tool}` : "Tool pending";
+		case "tool_running":
+			return activity.tool ? `Running ${activity.tool}` : "Tool running";
+		case "approval_wait":
+			return "Waiting for tool approval";
+		case "provider_stalled":
+			return "Stalled; recovering";
+		case "provider_waiting":
+		case "provider_progress":
+			return "Step";
+	}
+}
+
+/**
+ * Extracts human-readable text from Admission-not-ready JSON payloads if present.
+ */
+function extractAdmissionDetail(reason: string): string {
+	const jsonStart = reason.indexOf("[{");
+	if (jsonStart === -1) return reason;
+	try {
+		const parsed = JSON.parse(reason.slice(jsonStart)) as Array<{
+			code?: string;
+			detail?: string;
+		}>;
+		const details = parsed
+			.map((entry) => entry.detail?.trim())
+			.filter((detail): detail is string => Boolean(detail));
+		if (details.length > 0) return details.join(" · ");
+	} catch {
+		// Truncated JSON from a 500-char cap: pull out the detail field if visible.
+		const detailMatch = /"detail"\s*:\s*"([^"]+)/.exec(reason);
+		if (detailMatch?.[1]) return detailMatch[1];
+	}
+	return reason;
+}
+
+export function parseSkipReason(reason: string): ParsedSkipReason {
+	const trimmed = reason.trim();
+
+	// Explicit coordinator hold (added in commit 6871ce4f8c)
+	if (/^Coordinator hold\b/i.test(trimmed)) {
+		const explicit = trimmed.replace(/^Coordinator hold\s*:?\s*/i, "").trim();
+		return {
+			category: "coordinator_hold",
+			badgeLabel: "Coordinator hold",
+			detail: explicit || "Held by coordinator",
+			explicitHoldReason: explicit || undefined,
+		};
+	}
+
+	if (/held after|execution\.held|retained receipt.*held/i.test(trimmed)) {
+		return {
+			category: "held",
+			badgeLabel: "Held",
+			detail: extractAdmissionDetail(trimmed),
+		};
+	}
+
+	if (
+		/Existing Interaction|Needs the owner|waiting on a person|human|person|Interaction|delegation|consent|MFA/i.test(
+			trimmed,
+		)
+	) {
+		return {
+			category: "waiting_on_person",
+			badgeLabel: "Waiting on person",
+			detail: extractAdmissionDetail(trimmed),
+		};
+	}
+
+	if (
+		/approval_blocked|waiting for (?:owner )?approval|Missing approval risk|Approval risk:/i.test(
+			trimmed,
+		)
+	) {
+		return {
+			category: "approval",
+			badgeLabel: "Approval required",
+			detail: extractAdmissionDetail(trimmed),
+		};
+	}
+
+	if (
+		/near-limit|out of credits|at its limit|rate limit|quota/i.test(trimmed)
+	) {
+		return {
+			category: "quota",
+			badgeLabel: "Usage limit",
+			detail: extractAdmissionDetail(trimmed),
+		};
+	}
+
+	if (/Failed \d+ times|Deferred \d+ times|not_before/i.test(trimmed)) {
+		return {
+			category: "parked",
+			badgeLabel: "Parked",
+			detail: extractAdmissionDetail(trimmed),
+		};
+	}
+
+	if (
+		/tool policy could not be verified|access could not be verified|mcp_access_revalidation_required|requires (?:its owner or steward|a current active organization owner)/i.test(
+			trimmed,
+		)
+	) {
+		return {
+			category: "access",
+			badgeLabel: "Access check",
+			detail: extractAdmissionDetail(trimmed),
+		};
+	}
+
+	if (/no ready coordinator/i.test(trimmed)) {
+		return {
+			category: "no_coordinator",
+			badgeLabel: "No coordinator",
+			detail: "Waiting for coordinator selection",
+		};
+	}
+
+	return {
+		category: "other",
+		badgeLabel: "Skipped",
+		detail: extractAdmissionDetail(trimmed),
+	};
+}
+
+function plural(count: number, singular: string, pluralForm = `${singular}s`) {
+	return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+function listNames(names: Iterable<string>): string {
+	const unique = [...new Set(names)].sort();
+	if (unique.length <= 3) return unique.join(", ");
+	return `${unique.slice(0, 3).join(", ")} +${unique.length - 3} more`;
+}
+
+export function groupRunnerProblems(
+	reports: readonly DispatcherHealthReport[],
+	now: number,
+): RunnerProblemGroup[] {
+	if (reports.length === 0) return [];
+	const fresh = reports.filter((report) => !isStaleRunnerReport(report, now));
+	if (fresh.length === 0) {
+		return [
+			{
+				id: "stale_runners",
+				variant: "alert",
+				title: "No runners have reported recently",
+				description:
+					"Current runner state is unknown until a computer reports back.",
+				actionLabel: "Check runner setup",
+				actionHref: "/install",
+				count: reports.length,
+			},
+		];
+	}
+
+	const groups: RunnerProblemGroup[] = [];
+
+	// 1. Stopped or failed service runners
+	const downRunners: string[] = [];
+	const downDetails = new Set<string>();
+	const scheduledProblems = new Set<string>();
+	for (const report of fresh) {
+		const status = runnerStatus(report, now);
+		const isTask =
+			report.duty?.kind === "task" ||
+			(!report.duty && report.lane === "supervisor-lead");
+		if (isTask) {
+			if (report.duty?.lastProblem) {
+				scheduledProblems.add(report.duty.lastProblem);
+			}
+			continue;
+		}
+		if (status.kind === "stopped" || status.kind === "failed") {
+			downRunners.push(runnerDisplayName(report));
+			if (report.duty?.lastProblem) {
+				downDetails.add(extractAdmissionDetail(report.duty.lastProblem));
+			}
+		}
+	}
+	if (downRunners.length > 0) {
+		groups.push({
+			id: "runner_down",
+			variant: "error",
+			title: `${plural(downRunners.length, "runner")} not running`,
+			description: downDetails.size
+				? `${listNames(downRunners)}: ${[...downDetails][0]}`
+				: `${listNames(downRunners)} stopped reporting as active.`,
+			actionLabel: "Check runner setup",
+			actionHref: "/install",
+			count: downRunners.length,
+		});
+	}
+
+	// Collect deduplicated skip/wait/problem signals across fresh service runners
+	const waitingItems = new Set<string>();
+	const waitingRunners = new Set<string>();
+	let idleWaitingFloor = 0;
+
+	const approvalItems = new Set<string>();
+	const approvalRunners = new Set<string>();
+
+	const holdItems = new Set<string>();
+	const holdRunners = new Set<string>();
+	const explicitHoldReasons = new Set<string>();
+	let idleHeldFloor = 0;
+
+	const quotaRunners = new Set<string>();
+	const quotaDetails = new Set<string>();
+
+	const parkedItems = new Set<string>();
+	const parkedRunners = new Set<string>();
+
+	const accessItems = new Set<string>();
+	const accessRunners = new Set<string>();
+
+	for (const report of fresh) {
+		const isTask =
+			report.duty?.kind === "task" ||
+			(!report.duty && report.lane === "supervisor-lead");
+		if (isTask) continue;
+		const name = runnerDisplayName(report);
+		const idle = report.duty?.idle;
+		if (idle) {
+			idleWaitingFloor = Math.max(idleWaitingFloor, idle.waitingOnPerson);
+			idleHeldFloor = Math.max(idleHeldFloor, idle.held);
+		}
+
+		for (const wait of report.duty?.activity?.waiting ?? []) {
+			if (wait.reason === "reply") {
+				waitingItems.add(wait.id);
+				waitingRunners.add(name);
+			} else if (wait.reason === "held") {
+				holdItems.add(wait.id);
+				holdRunners.add(name);
+			}
+		}
+
+		for (const skip of report.duty?.skips?.entries ?? []) {
+			const parsed = parseSkipReason(skip.reason);
+			switch (parsed.category) {
+				case "coordinator_hold":
+				case "held":
+					holdItems.add(skip.workItemId);
+					holdRunners.add(name);
+					if (parsed.explicitHoldReason) {
+						explicitHoldReasons.add(parsed.explicitHoldReason);
+					}
+					break;
+				case "waiting_on_person":
+					waitingItems.add(skip.workItemId);
+					waitingRunners.add(name);
+					break;
+				case "approval":
+					approvalItems.add(skip.workItemId);
+					approvalRunners.add(name);
+					break;
+				case "quota":
+					quotaRunners.add(name);
+					quotaDetails.add(parsed.detail);
+					break;
+				case "parked":
+					parkedItems.add(skip.workItemId);
+					parkedRunners.add(name);
+					break;
+				case "access":
+					accessItems.add(skip.workItemId);
+					accessRunners.add(name);
+					break;
+				default:
+					break;
+			}
+		}
+
+		if (report.duty?.lastProblem) {
+			const parsed = parseSkipReason(report.duty.lastProblem);
+			if (parsed.category === "approval") {
+				approvalRunners.add(name);
+			} else if (parsed.category === "quota") {
+				quotaRunners.add(name);
+				quotaDetails.add(parsed.detail);
+			} else if (parsed.category === "parked") {
+				parkedRunners.add(name);
+			} else if (parsed.category === "access") {
+				accessRunners.add(name);
+			} else if (
+				parsed.category === "coordinator_hold" ||
+				parsed.category === "held"
+			) {
+				holdRunners.add(name);
+				if (parsed.explicitHoldReason) {
+					explicitHoldReasons.add(parsed.explicitHoldReason);
+				}
+			}
+		}
+	}
+
+	const waitingCount = Math.max(waitingItems.size, idleWaitingFloor);
+	if (waitingCount > 0) {
+		groups.push({
+			id: "waiting_on_person",
+			variant: "alert",
+			title: `${plural(waitingCount, "task")} waiting on a person`,
+			description: waitingRunners.size
+				? `Blocking ${listNames(waitingRunners)}.`
+				: undefined,
+			actionLabel: `Answer ${plural(waitingCount, "open question")}`,
+			actionHref: "/work/interactions",
+			count: waitingCount,
+		});
+	}
+
+	if (approvalItems.size > 0 || approvalRunners.size > 0) {
+		const count = approvalItems.size || approvalRunners.size;
+		groups.push({
+			id: "approval_required",
+			variant: "alert",
+			title:
+				approvalItems.size > 0
+					? `${plural(approvalItems.size, "task")} waiting for approval`
+					: "Approval required before work can start",
+			description: approvalRunners.size
+				? `Blocking ${listNames(approvalRunners)}.`
+				: undefined,
+			actionLabel: "Review approvals",
+			actionHref: "/work/approvals",
+			count,
+		});
+	}
+
+	const holdCount = Math.max(holdItems.size, idleHeldFloor);
+	if (holdCount > 0 || explicitHoldReasons.size > 0) {
+		const count = Math.max(holdCount, explicitHoldReasons.size);
+		const reasonsList = [...explicitHoldReasons].slice(0, 2).join(" · ");
+		groups.push({
+			id: "coordinator_hold",
+			variant: "alert",
+			title:
+				explicitHoldReasons.size > 0
+					? `${plural(count, "task")} on coordinator hold`
+					: `${plural(count, "task")} held`,
+			description: reasonsList
+				? `${reasonsList}${holdRunners.size ? ` (${listNames(holdRunners)})` : ""}`
+				: holdRunners.size
+					? `Held on ${listNames(holdRunners)}.`
+					: undefined,
+			actionLabel: "Review held work",
+			actionHref: "/work/admission",
+			count,
+		});
+	}
+
+	if (quotaRunners.size > 0) {
+		groups.push({
+			id: "quota_limit",
+			variant: "alert",
+			title: `${listNames(quotaRunners)} near usage limit`,
+			description: [...quotaDetails][0],
+			actionLabel: "Check budgets",
+			actionHref: "/work/capacity?view=budgets",
+			count: quotaRunners.size,
+		});
+	}
+
+	if (parkedItems.size > 0 || parkedRunners.size > 0) {
+		const count = parkedItems.size || parkedRunners.size;
+		groups.push({
+			id: "parked_failures",
+			variant: "alert",
+			title:
+				parkedItems.size > 0
+					? `${plural(parkedItems.size, "task")} parked after repeated failures`
+					: "Tasks parked after repeated failures",
+			description: parkedRunners.size
+				? `Skipped by ${listNames(parkedRunners)}.`
+				: undefined,
+			actionLabel: "Inspect parked work",
+			actionHref: "/work/admission",
+			count,
+		});
+	}
+
+	if (accessItems.size > 0 || accessRunners.size > 0) {
+		const count = accessItems.size || accessRunners.size;
+		groups.push({
+			id: "access_unverified",
+			variant: "alert",
+			title: "Access check blocking work",
+			description: accessRunners.size
+				? `Blocking ${listNames(accessRunners)}.`
+				: undefined,
+			actionLabel: "Check connections",
+			actionHref: "/account/connections",
+			count,
+		});
+	}
+
+	if (scheduledProblems.size > 0) {
+		groups.push({
+			id: "scheduled_check_failed",
+			variant: "secondary",
+			title: "Scheduled check reported a problem",
+			description: [...scheduledProblems][0],
+			actionLabel: "Open admission",
+			actionHref: "/work/admission",
+			count: scheduledProblems.size,
+		});
+	}
+
+	return groups;
+}
+
+export function attemptExecutorKey(attempt: WorkAttemptProjection["attempt"]) {
+	if (attempt.executorType === "tedi") return "tedi";
+	const actor = workActorReference(
+		attempt.executorType,
+		attempt.executorId,
+		attempt.metadata,
+		attempt.externalSessionKey,
+	);
+	return actor.harness ?? attempt.executorId;
+}
+
+export function runnerRecentRuns(
+	lane: DispatcherHealthReport,
+	attempts: readonly WorkAttemptProjection[],
+	limit = 8,
+): WorkAttemptProjection[] {
+	return attempts
+		.filter(({ attempt }) => attemptExecutorKey(attempt) === lane.executor)
+		.sort((a, b) =>
+			(b.attempt.finishedAt ?? b.attempt.startedAt).localeCompare(
+				a.attempt.finishedAt ?? a.attempt.startedAt,
+			),
+		)
+		.slice(0, limit);
+}
+
+export function runnerTodayOutcomes(
+	lane: DispatcherHealthReport,
+	attempts: readonly WorkAttemptProjection[],
+	now: number,
+): RunnerTodayOutcomes {
+	const startOfToday = new Date(now);
+	startOfToday.setHours(0, 0, 0, 0);
+	const todayMs = startOfToday.getTime();
+
+	let succeeded = 0;
+	let landedUnverified = 0;
+	let failed = 0;
+	let waitingAttempts = 0;
+
+	for (const { attempt } of attempts) {
+		if (attemptExecutorKey(attempt) !== lane.executor) continue;
+		const timestamp = Date.parse(attempt.finishedAt ?? attempt.startedAt);
+		if (!Number.isFinite(timestamp) || timestamp < todayMs) continue;
+
+		if (attempt.outcome === "succeeded") {
+			succeeded++;
+		} else if (attempt.outcome === "landed_unverified") {
+			landedUnverified++;
+		} else if (
+			attempt.outcome === "failed" ||
+			attempt.outcome === "expired" ||
+			attempt.outcome === "rejected"
+		) {
+			failed++;
+		} else if (attempt.runtimeState === "waiting") {
+			waitingAttempts++;
+		}
+	}
+
+	const replyWaiting =
+		lane.duty?.activity?.waiting.filter((w) => w.reason === "reply").length ??
+		0;
+	const waitingOnPerson = Math.max(
+		waitingAttempts,
+		lane.duty?.idle?.waitingOnPerson ?? 0,
+		replyWaiting,
+	);
+
+	return { succeeded, landedUnverified, failed, waitingOnPerson };
+}
+
+export function hasAnyTodayOutcome(outcomes: RunnerTodayOutcomes): boolean {
+	return (
+		outcomes.succeeded > 0 ||
+		outcomes.landedUnverified > 0 ||
+		outcomes.failed > 0 ||
+		outcomes.waitingOnPerson > 0
+	);
+}
+
+export function groupRunnersByMachine(
+	reports: readonly DispatcherHealthReport[],
+	now: number,
+): { active: RunnerMachineGroup[]; historical: RunnerMachineGroup[] } {
+	const byReporter = new Map<string, DispatcherHealthReport[]>();
+	for (const report of reports) {
+		const list = byReporter.get(report.reporterId);
+		if (list) list.push(report);
+		else byReporter.set(report.reporterId, [report]);
+	}
+
+	const active: RunnerMachineGroup[] = [];
+	const historical: RunnerMachineGroup[] = [];
+
+	for (const [reporterId, machineReports] of byReporter) {
+		const freshReports = machineReports.filter(
+			(report) => !isStaleRunnerReport(report, now),
+		);
+		const staleReports = machineReports.filter((report) =>
+			isStaleRunnerReport(report, now),
+		);
+		const machineName =
+			machineReports.find((report) => report.machineName)?.machineName ??
+			reporterId;
+		const cliVersion = machineReports.find(
+			(report) => report.cliVersion,
+		)?.cliVersion;
+
+		const sortRunners = (list: DispatcherHealthReport[]) =>
+			[...list].sort((a, b) => {
+				const aStatus = runnerStatus(a, now);
+				const bStatus = runnerStatus(b, now);
+				const rank = {
+					failed: 0,
+					stopped: 1,
+					busy: 2,
+					waiting: 3,
+					idle: 4,
+					stale: 5,
+				};
+				return (
+					rank[aStatus.kind] - rank[bStatus.kind] ||
+					runnerDisplayName(a).localeCompare(runnerDisplayName(b))
+				);
+			});
+
+		if (freshReports.length > 0) {
+			const sorted = sortRunners(freshReports);
+			let busyCount = 0;
+			let idleCount = 0;
+			let issueCount = 0;
+			for (const report of sorted) {
+				const status = runnerStatus(report, now);
+				if (status.kind === "busy") busyCount++;
+				else if (status.kind === "idle") idleCount++;
+				else if (status.kind === "failed" || status.kind === "stopped")
+					issueCount++;
+			}
+			active.push({
+				reporterId,
+				machineName,
+				cliVersion: cliVersion ?? undefined,
+				runners: sorted,
+				busyCount,
+				idleCount,
+				issueCount,
+			});
+		}
+
+		if (staleReports.length > 0) {
+			historical.push({
+				reporterId,
+				machineName,
+				cliVersion: cliVersion ?? undefined,
+				runners: sortRunners(staleReports),
+				busyCount: 0,
+				idleCount: 0,
+				issueCount: 0,
+			});
+		}
+	}
+
+	active.sort((a, b) => a.machineName.localeCompare(b.machineName));
+	historical.sort((a, b) => a.machineName.localeCompare(b.machineName));
+	return { active, historical };
+}

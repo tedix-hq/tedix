@@ -40,7 +40,6 @@ import { Collection, Page } from "@/components/kumo/page";
 import { SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { DispatcherLaneHealth } from "./dispatcher-lane-health";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import {
@@ -261,9 +260,6 @@ export function WorkCapacityPage({
 	);
 	const operational = useOsOperationalContext();
 	const organizationId = operational.data?.organization?.id ?? "";
-	const role = operational.data?.authority.role;
-	const machineOrganizationId =
-		role === "owner" || role === "admin" ? organizationId : undefined;
 	const [poolVersion, setPoolVersion] = useState<number | undefined>();
 	const [budgetVersion, setBudgetVersion] = useState<number | undefined>();
 	const [poolFormOpen, setPoolFormOpen] = useState(false);
@@ -376,9 +372,6 @@ export function WorkCapacityPage({
 						: "Change settings"}{" "}
 				</Button>
 			</div>
-			{view === "resources" ? (
-				<DispatcherLaneHealth machineOrganizationId={machineOrganizationId} />
-			) : null}
 			<Collapsible open={poolFormOpen || budgetFormOpen}>
 				<CollapsibleContent keepMounted>
 					<div className="grid gap-3 lg:grid-cols-2">

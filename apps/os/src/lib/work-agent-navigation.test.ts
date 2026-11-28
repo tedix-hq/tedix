@@ -25,13 +25,23 @@ describe("Agents navigation", () => {
 		});
 		expect(navigation.tabs.map((tab) => tab.label)).toEqual([
 			"Needs you",
+			"Runners",
 			"Capacity",
 		]);
 		expect(navigation.tabs[0]).toMatchObject({
 			active: true,
 			href: "/work?app=office",
 		});
-		expect(workAgentNavigation([], "/work/capacity", {}).tabs).toHaveLength(1);
+		expect(workAgentNavigation([], "/work/capacity", {}).tabs).toHaveLength(2);
+		expect(
+			workAgentNavigation([], "/work/capacity", { view: "runners" }).tabs.find(
+				(tab) => tab.active,
+			),
+		).toMatchObject({
+			id: "runners",
+			label: "Runners",
+			href: "/work/capacity?view=runners",
+		});
 		expect(workAgentNavigation([], "/work", { view: "feed" }).active).toBe(
 			false,
 		);
@@ -86,6 +96,7 @@ describe("Agents navigation", () => {
 		expect(navigation.tabs.map((tab) => tab.label)).toEqual([
 			"Needs you",
 			"Sessions",
+			"Runners",
 			"Capacity",
 		]);
 		expect(navigation.tabs.filter((tab) => tab.active)).toHaveLength(1);

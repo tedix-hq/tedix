@@ -16,6 +16,13 @@ export function WorkAgentNavigation({ tabs }: { tabs: readonly AgentTab[] }) {
 					render: (
 						<Link
 							to={tab.href}
+							activeOptions={{ exact: true, includeSearch: true }}
+							activeProps={{
+								"aria-current": tab.active ? "page" : undefined,
+							}}
+							inactiveProps={{
+								"aria-current": tab.active ? "page" : undefined,
+							}}
 							aria-current={tab.active ? "page" : undefined}
 							preload="intent"
 						/>
