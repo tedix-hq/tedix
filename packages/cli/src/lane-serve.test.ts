@@ -2998,20 +2998,18 @@ describe("dispatcher admission", () => {
 		},
 	);
 	it.each([
+		["devin", "A session key is immutable: pass the registered flags", true],
 		[
-			"immutable conflict",
-			"A session key is immutable: pass the registered flags",
-			true,
-		],
-		[
-			"credential refusal",
+			"devin",
 			"External-agent credential does not match the registered principal",
 			false,
 		],
+		["opencode", "A session key is immutable: pass the registered flags", true],
+		["opencode", "", true],
 	] as const)(
-		"starts a fresh Devin session only after an immutable registration refusal: %s",
-		async (_scenario, message, recover) => {
-			const f = fixture({ executor: "devin" });
+		"preserves the checkout and respects immutable session registration for %s (%s)",
+		async (executor, message, recover) => {
+			const f = fixture({ executor });
 			f.items.splice(1);
 			f.control.uniqueAttempts = true;
 			const work = f.items[0]!;
@@ -3019,7 +3017,7 @@ describe("dispatcher admission", () => {
 			mkdirSync(repo, { recursive: true });
 			const checkpoint = join(repo, "checkpoint.txt");
 			writeFileSync(checkpoint, "unfinished work");
-			const oldKey = "devin:mellow-brook";
+			const oldKey = `${executor}:mellow-brook`;
 			writeFileSync(
 				join(f.dir, "old.json"),
 				JSON.stringify({
@@ -3038,7 +3036,7 @@ describe("dispatcher admission", () => {
 			f.deps.cli = async (args, env) => {
 				if (args[4] === "agent" && args[5] === "start") {
 					registrations.push(env.TEDIX_AGENT_SESSION!);
-					if (env.TEDIX_AGENT_SESSION === oldKey)
+					if (message && env.TEDIX_AGENT_SESSION === oldKey)
 						throw new CliReadError(
 							`Tedix CLI read failed (exit 1): ${message}`,
 						);
@@ -3061,9 +3059,15 @@ describe("dispatcher admission", () => {
 			);
 			expect(admissions).toHaveLength(1);
 			const newKey = admissions[0]!.env.TEDIX_AGENT_SESSION!;
-			expect(newKey).not.toBe(oldKey);
-			expect(registrations).toEqual([oldKey, newKey]);
-			expect(f.control.threadSessions).toEqual(["mellow-brook", undefined]);
+			if (message) {
+				expect(newKey).not.toBe(oldKey);
+				expect(registrations).toEqual([oldKey, newKey]);
+				expect(f.control.threadSessions).toEqual(["mellow-brook", undefined]);
+			} else {
+				expect(newKey).toBe(oldKey);
+				expect(registrations).toEqual([oldKey]);
+				expect(f.control.threadSessions).toEqual(["mellow-brook"]);
+			}
 			expect(readFileSync(checkpoint, "utf8")).toBe("unfinished work");
 
 			f.releases[0]!();

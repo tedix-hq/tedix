@@ -7448,7 +7448,7 @@ export class LaneDispatcher {
 			const identity = await registerSession().catch(async (error: unknown) => {
 				// The child CLI can report this refusal as a diagnostic on stderr.
 				if (
-					(executor !== "devin" && executor !== "tedi") ||
+					!["devin", "opencode", "tedi"].includes(executor) ||
 					!(error instanceof CliReadError) ||
 					(error.code !== "immutable_session_conflict" &&
 						!error.message.includes("A session key is immutable:"))
@@ -7932,7 +7932,7 @@ ${message.body}`,
 			// A stop that arrived during preparation must not start a model turn
 			// the drain deadline would then abandon to the next runner.
 			if (this.stopping) throw new DispatcherStoppingError();
-			if (resumingInterrupted || adopted) {
+			if ((resumed && resumingInterrupted) || adopted) {
 				receipt.nativeResumeCount = (receipt.nativeResumeCount ?? 0) + 1;
 				this.save(path, receipt);
 			}
