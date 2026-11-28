@@ -8,6 +8,67 @@ let browser: Browser | undefined;
 try {
 	browser = await chromium.launch({ headless: true });
 	const page = await browser.newPage();
+
+	// Focus mode: Meta+K then Escape closes Quick search without exiting Focus
+	// mode and restores focus to a visible Focus-mode control, not document.body.
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto(
+		`${origin}/workspace/00000030-0000-4000-8000-000000000001?workpiece=gadget%3A00000031-0000-4000-8000-00000000000a&pane=workpiece&focus=true`,
+	);
+	const focusSurface = page.locator(
+		'.canvas-surface[data-canvas-focus="true"]',
+	);
+	await focusSurface.waitFor();
+	const exitFocusButton = page.getByRole("button", { name: "Exit focus" });
+	await exitFocusButton.waitFor({ state: "visible" });
+
+	await page.keyboard.press("ControlOrMeta+k");
+	const paletteDialog = page.getByRole("dialog", { name: "Quick search" });
+	await paletteDialog.waitFor({ state: "visible" });
+	await page.keyboard.press("Escape");
+	await paletteDialog.waitFor({ state: "hidden" });
+
+	assert.equal(
+		await focusSurface.count(),
+		1,
+		"First Escape keeps Focus mode active",
+	);
+	const restoredFocus = await page.evaluate(() => {
+		const active = document.activeElement;
+		const stageContent = document.querySelector(".canvas-stage-content");
+		const rect =
+			active instanceof HTMLElement ? active.getBoundingClientRect() : null;
+		return {
+			isBody:
+				active === document.body ||
+				active === document.documentElement ||
+				active === null,
+			tag: active?.tagName ?? null,
+			ariaLabel: active?.getAttribute("aria-label") ?? null,
+			insideStageContent:
+				active instanceof Node && Boolean(stageContent?.contains(active)),
+			visible: Boolean(rect && rect.width > 0 && rect.height > 0),
+		};
+	});
+	assert.equal(
+		restoredFocus.isBody,
+		false,
+		"Focus must not drop to document.body",
+	);
+	assert.equal(
+		restoredFocus.insideStageContent,
+		true,
+		"Focus must return inside visible Focus-mode workspace content",
+	);
+	assert.equal(
+		restoredFocus.visible,
+		true,
+		"Restored focus target must be visible in Focus mode",
+	);
+	console.log(
+		`Focus mode Escape restored focus to visible control (${restoredFocus.tag}:${restoredFocus.ariaLabel})`,
+	);
+
 	const createWorkspace = async (name: string) => {
 		const response = await page.request.post(
 			`${origin}/api/rpc/osWorkspaces/workspaces/create`,

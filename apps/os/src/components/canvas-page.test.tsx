@@ -351,6 +351,31 @@ vi.mock("@/components/output-export-buttons", () => ({
 	),
 }));
 
+vi.mock("@/components/os-command-palette", () => ({
+	OsCommandPalette: ({
+		open,
+		onOpenChange,
+	}: {
+		open: boolean;
+		onOpenChange: (nextOpen: boolean) => void;
+	}) =>
+		open ? (
+			<div
+				aria-label="Quick search"
+				data-mock-command-palette=""
+				role="dialog"
+				onKeyDown={(event) => {
+					if (event.key === "Escape") onOpenChange(false);
+				}}
+			>
+				<input
+					aria-label="Search OS pages and resources"
+					ref={(node) => node?.focus()}
+				/>
+			</div>
+		) : null,
+}));
+
 // Keep lazy module loading outside the draft-navigation assertions.
 import "@/components/canvas-doc-panel";
 
@@ -3751,5 +3776,123 @@ describe("CanvasPage item pane", () => {
 		});
 		expect(stageOpen(container)).toBe("true");
 		expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+	});
+
+	it("guards Focus mode Escape for overlays and typing targets and restores focus after Quick search closes", async () => {
+		const container = await openWeeklyReport();
+		const surface = container.querySelector(".canvas-surface")!;
+		click(container.querySelector('[aria-label="Focus"]')!);
+		await flush();
+		expect(surface.getAttribute("data-canvas-focus")).toBe("true");
+
+		const exitFocusButton = findButton(
+			container,
+			"Exit focus",
+		) as HTMLButtonElement;
+		expect(exitFocusButton).not.toBeNull();
+
+		// Escape inside a typing target must not exit Focus mode.
+		const typingInput = document.createElement("input");
+		container.querySelector(".canvas-stage-content")!.appendChild(typingInput);
+		typingInput.focus();
+		act(() => {
+			typingInput.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		});
+		expect(surface.getAttribute("data-canvas-focus")).toBe("true");
+		typingInput.remove();
+
+		// Escape while an overlay (dialog, menu, listbox) is open must not exit Focus mode.
+		for (const role of ["dialog", "menu", "listbox"]) {
+			const overlay = document.createElement("div");
+			overlay.setAttribute("role", role);
+			document.body.appendChild(overlay);
+			act(() => {
+				window.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+				);
+			});
+			expect(surface.getAttribute("data-canvas-focus")).toBe("true");
+			overlay.remove();
+		}
+
+		// A defaultPrevented Escape must not exit Focus mode.
+		const prevented = new KeyboardEvent("keydown", {
+			key: "Escape",
+			bubbles: true,
+			cancelable: true,
+		});
+		prevented.preventDefault();
+		act(() => {
+			window.dispatchEvent(prevented);
+		});
+		expect(surface.getAttribute("data-canvas-focus")).toBe("true");
+
+		// Meta+K opens Quick search; Escape closes it without exiting Focus mode
+		// and restores focus to a visible Focus-mode control instead of document.body.
+		document.body.focus();
+		act(() => {
+			window.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "k",
+					metaKey: true,
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		});
+		for (
+			let tries = 0;
+			tries < 10 && !document.querySelector("[data-mock-command-palette]");
+			tries++
+		)
+			await flush();
+		const paletteInput = document.querySelector<HTMLInputElement>(
+			"[data-mock-command-palette] input",
+		);
+		expect(paletteInput).not.toBeNull();
+		expect(document.activeElement).toBe(paletteInput);
+
+		act(() => {
+			paletteInput!.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Escape",
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		});
+		await flush();
+		expect(document.querySelector("[data-mock-command-palette]")).toBeNull();
+		expect(surface.getAttribute("data-canvas-focus")).toBe("true");
+		expect(document.activeElement).toBe(exitFocusButton);
+		expect(document.activeElement).not.toBe(document.body);
+
+		// If focusing the restored control opened its tooltip, Escape dismisses
+		// the tooltip first (defaultPrevented) and the next Escape exits Focus mode.
+		act(() => {
+			exitFocusButton.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Escape",
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		});
+		await flush();
+		if (surface.hasAttribute("data-canvas-focus")) {
+			act(() => {
+				exitFocusButton.dispatchEvent(
+					new KeyboardEvent("keydown", {
+						key: "Escape",
+						bubbles: true,
+						cancelable: true,
+					}),
+				);
+			});
+			await flush();
+		}
+		expect(surface.hasAttribute("data-canvas-focus")).toBe(false);
 	});
 });

@@ -382,6 +382,96 @@ function isTypingTarget(target: EventTarget | null): boolean {
 	);
 }
 
+const OPEN_OVERLAY_SELECTOR =
+	'[role="dialog"], [role="menu"], [role="listbox"]';
+
+function isElementVisible(element: HTMLElement): boolean {
+	if (
+		!element.isConnected ||
+		element.closest('[hidden], [inert], [aria-hidden="true"]') !== null
+	)
+		return false;
+	const style = window.getComputedStyle(element);
+	return style.display !== "none" && style.visibility !== "hidden";
+}
+
+function hasOpenOverlay(): boolean {
+	for (const overlay of document.querySelectorAll<HTMLElement>(
+		OPEN_OVERLAY_SELECTOR,
+	)) {
+		if (isElementVisible(overlay)) return true;
+	}
+	return false;
+}
+
+function shouldIgnoreEscapeShortcut(event: KeyboardEvent): boolean {
+	return (
+		event.key !== "Escape" ||
+		event.defaultPrevented ||
+		isTypingTarget(event.target) ||
+		hasOpenOverlay()
+	);
+}
+
+const FOCUSABLE_CONTROL_SELECTOR =
+	'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function isVisibleFocusableControl(
+	element: HTMLElement,
+	boundary: HTMLElement,
+): boolean {
+	if (
+		!element.isConnected ||
+		element.hasAttribute("disabled") ||
+		element.getAttribute("aria-disabled") === "true" ||
+		element.closest("[hidden], [inert]") !== null
+	)
+		return false;
+	let current: HTMLElement | null = element;
+	while (current) {
+		const style = window.getComputedStyle(current);
+		if (style.display === "none" || style.visibility === "hidden") return false;
+		if (current === boundary) break;
+		current = current.parentElement;
+	}
+	return true;
+}
+
+function focusWorkspaceFocusModeControl(
+	stageContent: HTMLElement | null,
+	preferred: HTMLElement | null,
+): boolean {
+	if (!stageContent) return false;
+	if (
+		preferred &&
+		stageContent.contains(preferred) &&
+		preferred.matches(FOCUSABLE_CONTROL_SELECTOR) &&
+		isVisibleFocusableControl(preferred, stageContent)
+	) {
+		preferred.focus();
+		return document.activeElement === preferred;
+	}
+	const exitFocusButton = stageContent.querySelector<HTMLElement>(
+		'button[aria-label="Exit focus"]',
+	);
+	if (
+		exitFocusButton &&
+		isVisibleFocusableControl(exitFocusButton, stageContent)
+	) {
+		exitFocusButton.focus();
+		return document.activeElement === exitFocusButton;
+	}
+	for (const candidate of stageContent.querySelectorAll<HTMLElement>(
+		FOCUSABLE_CONTROL_SELECTOR,
+	)) {
+		if (isVisibleFocusableControl(candidate, stageContent)) {
+			candidate.focus();
+			return document.activeElement === candidate;
+		}
+	}
+	return false;
+}
+
 export function restoreCanvasPanelWidth(
 	storage: Pick<Storage, "getItem">,
 ): number {
@@ -847,11 +937,22 @@ export function CanvasPage({
 	// The workspace screen has no OS shell around it, so it opens the command
 	// palette itself.
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	const stageContentRef = useRef<HTMLDivElement>(null);
+	const paletteReturnFocusRef = useRef<HTMLElement | null>(null);
+	const wasPaletteOpenRef = useRef(false);
 	useEffect(() => {
 		const togglePalette = (event: KeyboardEvent) => {
 			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
 				event.preventDefault();
-				setPaletteOpen((open) => !open);
+				setPaletteOpen((open) => {
+					if (!open) {
+						paletteReturnFocusRef.current =
+							document.activeElement instanceof HTMLElement
+								? document.activeElement
+								: null;
+					}
+					return !open;
+				});
 			}
 		};
 		window.addEventListener("keydown", togglePalette);
@@ -859,16 +960,40 @@ export function CanvasPage({
 	}, []);
 
 	useEffect(() => {
+		const wasOpen = wasPaletteOpenRef.current;
+		wasPaletteOpenRef.current = paletteOpen;
+		if (!wasOpen || paletteOpen) return;
+		const preferred = paletteReturnFocusRef.current;
+		paletteReturnFocusRef.current = null;
 		if (!focusMode) return;
-		const exitFocus = (event: KeyboardEvent) => {
-			if (event.key === "Escape") {
-				setFocusMode(false);
-				writeCanvasSearch({ ...canvasSearch, focus: undefined });
+		const restore = () => {
+			if (hasOpenOverlay()) return;
+			focusWorkspaceFocusModeControl(stageContentRef.current, preferred);
+		};
+		restore();
+		const frame = window.requestAnimationFrame(() => {
+			if (
+				document.activeElement === null ||
+				document.activeElement === document.body ||
+				document.activeElement === document.documentElement ||
+				!stageContentRef.current?.contains(document.activeElement)
+			) {
+				restore();
 			}
+		});
+		return () => window.cancelAnimationFrame(frame);
+	}, [focusMode, paletteOpen]);
+
+	useEffect(() => {
+		if (!focusMode || paletteOpen) return;
+		const exitFocus = (event: KeyboardEvent) => {
+			if (shouldIgnoreEscapeShortcut(event)) return;
+			setFocusMode(false);
+			writeCanvasSearch({ ...canvasSearch, focus: undefined });
 		};
 		window.addEventListener("keydown", exitFocus);
 		return () => window.removeEventListener("keydown", exitFocus);
-	}, [canvasSearch, focusMode, writeCanvasSearch]);
+	}, [canvasSearch, focusMode, paletteOpen, writeCanvasSearch]);
 
 	const workspaces = useQuery(activeWorkspacesQueryOptions());
 	const touchWorkspace = useMutation({
@@ -1760,19 +1885,11 @@ export function CanvasPage({
 	});
 	// Esc closes the side panel on a wide screen, unless a field, an editor or
 	// an open menu or dialog is what the key is for. Focus has its own Esc.
-	const escClosesPanel = stageOpen && !narrow && !focusMode;
+	const escClosesPanel = stageOpen && !narrow && !focusMode && !paletteOpen;
 	useEffect(() => {
 		if (!escClosesPanel) return;
 		const closeOnEscape = (event: KeyboardEvent) => {
-			if (
-				event.key !== "Escape" ||
-				event.defaultPrevented ||
-				isTypingTarget(event.target) ||
-				document.querySelector(
-					'[role="dialog"], [role="menu"], [role="listbox"]',
-				)
-			)
-				return;
+			if (shouldIgnoreEscapeShortcut(event)) return;
 			closeStageRef.current();
 		};
 		window.addEventListener("keydown", closeOnEscape);
@@ -2433,6 +2550,7 @@ export function CanvasPage({
 									selectedDoc ? canvasWorkpieceTabId(selectedDoc) : undefined
 								}
 								className="canvas-stage-content"
+								ref={stageContentRef}
 								data-entering={
 									selectedDoc !== null &&
 									enteringKey === canvasDocKey(selectedDoc)
