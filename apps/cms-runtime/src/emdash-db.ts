@@ -345,6 +345,7 @@ export class EmDashDB extends EmdashSqlDB {
 	}
 
 	private databasePermits = new PublicRestorePermits();
+	private databaseAdmission = Promise.resolve();
 	private activeWrites = new Set<Promise<void>>();
 	private closingRestore?: { key: string; result: Promise<boolean> };
 	/** A public page is cached under the revision its request read before
@@ -550,9 +551,22 @@ export class EmDashDB extends EmdashSqlDB {
 							throw new CmsRestoreFenceUnavailableError();
 						return run();
 					},
-					// Cold callers may reserve separate rows; each awaits admission.
-					// Remote lock waits must not hold the object's 30s input gate.
-					queries,
+					{
+						enter: async (db, permit) => {
+							// Publish admission before the next borrower enters, without
+							// holding the input gate or serializing SQL execution.
+							const previous = this.databaseAdmission;
+							const finished = Promise.withResolvers<void>();
+							this.databaseAdmission = finished.promise;
+							await previous;
+							try {
+								return await queries.enter(db, permit);
+							} finally {
+								finished.resolve();
+							}
+						},
+						leave: queries.leave,
+					},
 				);
 				if (!result.admitted) throw new CmsRestoreFenceUnavailableError();
 				return result.value;
