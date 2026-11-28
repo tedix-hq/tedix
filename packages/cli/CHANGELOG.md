@@ -3,6 +3,14 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.38.5 (2026-11-28)
+
+### Patch Changes
+
+- Add `tedix agent enroll` so Desktop onboarding can enroll a runner before its first task. The command enrolls the machine for the selected organization and harness without opening an Agent-Session.
+- Check that new Devin sessions use the configured model before they can take Work. If the model is unavailable, report the requested, observed, and available model IDs. Resumed sessions keep their model.
+- Apply valid local routing changes before dispatching new Work. Active Attempts keep running and the dispatcher keeps its last valid settings if it cannot read the updated file.
+
 ## 0.38.4 (2026-11-28)
 
 ### Patch Changes

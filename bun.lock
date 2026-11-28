@@ -739,7 +739,7 @@
     },
     "packages/cli": {
       "name": "@tedix/cli",
-      "version": "0.38.4",
+      "version": "0.38.5",
       "bin": {
         "tedix": "./src/index.ts",
       },
