@@ -43,7 +43,9 @@ export function jsonRead(
 	const value = sql`${column} ${kind === "json" ? sql`#>` : sql`#>>`} ${pgTextArray(path)}::text[]`;
 	if (kind === "number" || kind === "boolean") {
 		const jsonType = kind === "number" ? "number" : "boolean";
-		return sql`CASE WHEN jsonb_typeof(${column} #> ${pgTextArray(path)}::text[]) = ${jsonType} THEN ${kind === "number" ? sql`(${value})::numeric` : sql`(${value})::boolean`} END`;
+		const typed = sql`CASE WHEN jsonb_typeof(${column} #> ${pgTextArray(path)}::text[]) = ${jsonType} THEN ${kind === "number" ? sql`(${value})::numeric` : sql`(${value})::boolean`} END`;
+		// Decode selected numbers without reducing numeric precision inside SQL.
+		return kind === "number" ? typed.mapWith(Number) : typed;
 	}
 	return value;
 }

@@ -21,7 +21,16 @@ export async function listDailyCreditUsage(
 		.select({
 			day: day.as("usage_day"),
 			kind: consumption.kind,
-			credits: sql<number>`sum(${consumption.credits})`.as("credits_used"),
+			credits: sql<number>`sum(${consumption.credits})`
+				.mapWith((value) => {
+					const credits = Number(value);
+					if (!Number.isSafeInteger(credits))
+						throw new Error(
+							"Daily credit usage exceeds safe monetary precision",
+						);
+					return credits;
+				})
+				.as("credits_used"),
 		})
 		.from(consumption)
 		.where(

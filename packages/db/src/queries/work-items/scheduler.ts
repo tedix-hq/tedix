@@ -461,9 +461,9 @@ export async function listReadyWork(
 						allocationMode: workResourcePools.allocationMode,
 						capacity: workResourcePools.capacity,
 						reserved:
-							sql<number>`COALESCE((SELECT SUM(r.quantity) FROM work_resource_reservations r WHERE r.org_id=${p.orgId} AND r.pool_id=${workResourcePools.id} AND r.state='active' AND r.expires_at>${p.now}),0)`.as(
-								"reserved",
-							),
+							sql<number>`COALESCE((SELECT SUM(r.quantity) FROM work_resource_reservations r WHERE r.org_id=${p.orgId} AND r.pool_id=${workResourcePools.id} AND r.state='active' AND r.expires_at>${p.now}),0)`
+								.mapWith(Number)
+								.as("reserved"),
 					})
 					.from(workResourceRequirements)
 					.leftJoin(
