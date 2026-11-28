@@ -5,6 +5,7 @@
 
 /// <reference path="../../worker-configuration.d.ts" />
 
+import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
 import {
 	D1ReadTimeoutError,
 	isTransientD1ReadError,
@@ -879,7 +880,9 @@ export const withAuth = base.middleware(async (options, input) => {
 				);
 			}
 			try {
-				await authenticateApiKey(context);
+				await withIdentityRoutingSnapshot(context.db, () =>
+					authenticateApiKey(context),
+				);
 			} catch (error) {
 				if (
 					error instanceof D1ReadTimeoutError ||
@@ -921,7 +924,9 @@ export const withAuth = base.middleware(async (options, input) => {
 				return next({ context });
 			try {
 				await measureMiningPhase(context, "auth.forwarded", () =>
-					authenticateForwardedMcpUserJwt(context),
+					withIdentityRoutingSnapshot(context.db, () =>
+						authenticateForwardedMcpUserJwt(context),
+					),
 				);
 				await bindBrowserAgentSeat(context);
 				if (context.user)
@@ -1052,7 +1057,9 @@ export const withAuth = base.middleware(async (options, input) => {
 	if (!alreadyAuthenticated) {
 		// Strategy 1: Try User JWT authentication
 		try {
-			await authenticateUserJwt(context);
+			await withIdentityRoutingSnapshot(context.db, () =>
+				authenticateUserJwt(context),
+			);
 		} catch (userJwtError) {
 			if (isAuthInfrastructureError(userJwtError)) throw userJwtError;
 			if (
@@ -1071,7 +1078,9 @@ export const withAuth = base.middleware(async (options, input) => {
 				} catch (tediJwtError) {
 					// Strategy 4: Try API Key authentication
 					try {
-						await authenticateApiKey(context);
+						await withIdentityRoutingSnapshot(context.db, () =>
+							authenticateApiKey(context),
+						);
 					} catch (apiKeyError) {
 						// All strategies failed
 						const details = {
@@ -1653,7 +1662,9 @@ export async function authorizeOsShareRecipient(
 ): Promise<boolean> {
 	const context = createContext(request, env);
 	try {
-		await authenticateUserJwt(context);
+		await withIdentityRoutingSnapshot(context.db, () =>
+			authenticateUserJwt(context),
+		);
 	} catch {
 		return false;
 	}
@@ -1696,7 +1707,9 @@ export async function identifyOsShareRecipient(
 ): Promise<{ userId: string; email: string | null } | null> {
 	const context = createContext(request, env);
 	try {
-		await authenticateUserJwt(context);
+		await withIdentityRoutingSnapshot(context.db, () =>
+			authenticateUserJwt(context),
+		);
 	} catch {
 		return null;
 	}
@@ -1721,7 +1734,9 @@ export async function osShareCallerMayManage(
 ): Promise<boolean> {
 	const context = createContext(request, env);
 	try {
-		await authenticateUserJwt(context);
+		await withIdentityRoutingSnapshot(context.db, () =>
+			authenticateUserJwt(context),
+		);
 	} catch {
 		return false;
 	}
@@ -1747,7 +1762,9 @@ export async function authorizeOsOutputExportRecipient(
 ): Promise<boolean> {
 	const context = createContext(request, env);
 	try {
-		await authenticateUserJwt(context);
+		await withIdentityRoutingSnapshot(context.db, () =>
+			authenticateUserJwt(context),
+		);
 	} catch {
 		return false;
 	}

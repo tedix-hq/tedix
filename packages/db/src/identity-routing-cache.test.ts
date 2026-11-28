@@ -1,0 +1,212 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { createDbClient, type DbClient } from "./client";
+import { createD1Facade } from "./test/d1-facade";
+import { createPGliteFacade } from "./test/pglite-facade";
+import { schemaDdl } from "./test/schema-ddl";
+import { apiKeys } from "./schema/api-keys";
+import { apps } from "./schema/apps";
+import { organizations } from "./schema/organizations";
+import { organizationMembers } from "./schema/organization-members";
+import { principalIdentities } from "./schema/principal-identities";
+import { users } from "./schema/users";
+import { appCatalog } from "./schema/catalog";
+import { authContextCacheState } from "./schema/auth-context-cache";
+import {
+	getApiKeyByHash,
+	getApiKeyByPreviousHash,
+	recordUsage,
+} from "./queries/api-keys";
+import { getOrganizationById } from "./queries/organizations";
+import { getMemberByUserId } from "./queries/organization-members";
+import { getAppBySlugForOrg } from "./queries/apps";
+import { resolvePrincipalIdentity } from "./queries/principal-identities";
+import { readIdentityRoutingCacheVersion } from "./queries/auth-context-cache";
+import {
+	configureIdentityRoutingCache,
+	readIdentityRoutingValue,
+	withIdentityRoutingSnapshot,
+} from "./identity-routing-cache";
+
+const cleanups: Array<() => unknown | Promise<unknown>> = [];
+afterEach(async () => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+	for (const close of cleanups.splice(0)) await close();
+});
+
+async function fixture(store: "d1" | "postgres") {
+	let db: DbClient;
+	let execute: (text: string) => unknown | Promise<unknown>;
+	let queries = 0;
+	if (store === "postgres") {
+		const pg = await createPGliteFacade();
+		cleanups.push(pg.close);
+		db = pg.db;
+		execute = (text) => pg.engine.exec(text);
+		for (const migration of readMigrationFiles({
+			migrationsFolder: fileURLToPath(
+				new URL("../drizzle-pg", import.meta.url),
+			),
+		}))
+			for (const statement of migration.sql) await execute(statement);
+		const query = pg.engine.query.bind(pg.engine);
+		vi.spyOn(pg.engine, "query").mockImplementation(
+			(...args: Parameters<typeof query>) => {
+				queries++;
+				return query(...args);
+			},
+		);
+	} else {
+		const sqlite = new DatabaseSync(":memory:");
+		cleanups.push(() => sqlite.close());
+		execute = (text) => sqlite.exec(text);
+		sqlite.exec(
+			schemaDdl(
+				authContextCacheState,
+				organizations,
+				organizationMembers,
+				principalIdentities,
+				users,
+				appCatalog,
+				apps,
+				apiKeys,
+			),
+		);
+		sqlite.exec(
+			readFileSync(
+				new URL(
+					"../drizzle/20261128185838_identity_routing_cache/migration.sql",
+					import.meta.url,
+				),
+				"utf8",
+			),
+		);
+		db = createDbClient(
+			createD1Facade({
+				prepare: (text) => {
+					queries++;
+					return sqlite.prepare(text);
+				},
+				exec: (text) => sqlite.exec(text),
+			}),
+		);
+	}
+	await execute(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-one', 'One', 'one'), ('org-two', 'Two', 'two')",
+	);
+	await execute(
+		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
+	);
+	await execute(
+		"INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview) VALUES ('key-one', 'org-one', 'Test key', 'hash-one', 'test')",
+	);
+	await execute(
+		"INSERT INTO apps (id, organization_id, name, slug) VALUES ('app-one', 'org-one', 'App', 'app')",
+	);
+	const entries = new Map<string, string>();
+	const kv = {
+		get: vi.fn(async (key: string) => entries.get(key) ?? null),
+		put: vi.fn(async (key: string, value: string) => {
+			entries.set(key, value);
+		}),
+	};
+	return { db, execute, entries, kv, count: () => queries };
+}
+
+for (const store of ["d1", "postgres"] as const)
+	describe(store, () => {
+		it("serves warm identity/routing payloads with one primary query and rejects stale revoke/downgrade facts", async () => {
+			const { db, execute, entries, kv, count } = await fixture(store);
+			const read = () =>
+				withIdentityRoutingSnapshot(db, async () => ({
+					key: await getApiKeyByHash(db, "hash-one"),
+					org: await getOrganizationById(db, "org-one"),
+					member: await getMemberByUserId(db, "org-one", "subject-one"),
+					app: await getAppBySlugForOrg(db, "app", "org-one"),
+				}));
+			let before = count();
+			const original = await read();
+			expect(count() - before).toBe(4);
+			configureIdentityRoutingCache(db, kv);
+			await read();
+			before = count();
+			expect(await read()).toEqual(original);
+			expect(count() - before).toBe(1);
+			const oldEntries = [...entries.keys()];
+			const version = await readIdentityRoutingCacheVersion(db);
+			await recordUsage(db, "key-one");
+			expect(await readIdentityRoutingCacheVersion(db)).toBe(version);
+			await execute(
+				"UPDATE organization_members SET role = 'viewer', custom_permissions = '[]' WHERE id = 'member-one'",
+			);
+			expect((await read()).member?.role).toBe("viewer");
+			expect((await read()).member?.customPermissions).toEqual([]);
+			await execute(
+				"UPDATE api_keys SET status = 'revoked' WHERE id = 'key-one'",
+			);
+			expect((await read()).key?.status).toBe("revoked");
+			await execute(
+				"UPDATE organizations SET metadata = '{\"secretEgressMode\":\"block\"}' WHERE id = 'org-one'",
+			);
+			expect((await read()).org?.metadata?.secretEgressMode).toBe("block");
+			await execute("UPDATE apps SET name = 'Updated' WHERE id = 'app-one'");
+			const changed = await read();
+			expect(changed.app?.name).toBe("Updated");
+			expect(oldEntries.every((key) => entries.has(key))).toBe(true);
+			expect(await getAppBySlugForOrg(db, "app", "org-two")).toBeNull();
+			expect(
+				await getMemberByUserId(db, "org-two", "subject-one"),
+			).toBeUndefined();
+			await execute(
+				"UPDATE organization_members SET status = 'deactivated' WHERE id = 'member-one'",
+			);
+			expect((await read()).member?.status).toBe("deactivated");
+			await execute(
+				"INSERT INTO principal_identities (id, organization_id, provider, issuer, subject, principal_type, principal_id, created_at, updated_at) VALUES ('identity-one', 'org-one', 'descope', 'issuer', 'subject', 'organization', 'org-one', '2026-11-01', '2026-11-01')",
+			);
+			const identity = {
+				provider: "descope",
+				issuer: "issuer",
+				subject: "subject",
+			};
+			expect(await resolvePrincipalIdentity(db, identity, {})).toBeDefined();
+			expect(
+				await resolvePrincipalIdentity(db, identity, {
+					organizationId: undefined,
+				}),
+			).toBeUndefined();
+			await execute(
+				"UPDATE principal_identities SET status = 'revoked' WHERE id = 'identity-one'",
+			);
+			expect(await resolvePrincipalIdentity(db, identity, {})).toBeUndefined();
+		});
+
+		it("expires rotated keys, avoids caching a racing load, and fails closed when the primary fence fails", async () => {
+			const { db, execute, kv } = await fixture(store);
+			configureIdentityRoutingCache(db, kv);
+			const expiresAt = new Date(Date.now() + 2000).toISOString();
+			await execute(
+				`UPDATE api_keys SET previous_key_hash = 'old-hash', previous_key_expires_at = '${expiresAt}' WHERE id = 'key-one'`,
+			);
+			expect(await getApiKeyByPreviousHash(db, "old-hash")).toBeDefined();
+			vi.setSystemTime(Date.parse(expiresAt) + 1);
+			expect(await getApiKeyByPreviousHash(db, "old-hash")).toBeUndefined();
+			vi.useRealTimers();
+			kv.put.mockClear();
+			await readIdentityRoutingValue(db, ["race"], async () => {
+				await execute(
+					"UPDATE organization_members SET role = 'viewer' WHERE id = 'member-one'",
+				);
+				return { role: "owner" };
+			});
+			expect(kv.put).not.toHaveBeenCalled();
+			kv.get.mockRejectedValueOnce(new Error("KV unavailable"));
+			expect((await getOrganizationById(db, "org-one"))?.id).toBe("org-one");
+			await execute("DROP TABLE auth_context_cache_state");
+			await expect(getOrganizationById(db, "org-one")).rejects.toThrow();
+		});
+	});

@@ -82,6 +82,7 @@
 		"./queries/provider-events": "./src/queries/provider-events.ts",
 		"./schema/os-gadget-state": "./src/schema/os-gadget-state.ts",
 		"./queries/os-workspaces/gadget-state": "./src/queries/os-workspaces/gadget-state.ts",
+		"./identity-routing-cache": "./src/identity-routing-cache.ts",
 		"./client": "./src/client.ts",
 		"./tenant-store/router": "./src/tenant-store/router.ts",
 		"./tenant-store/memory-owner": "./src/tenant-store/memory-owner.ts",

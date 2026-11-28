@@ -20,3 +20,13 @@ export async function invalidateAuthContextCache(db: DbQueryClient) {
 		.set({ version: crypto.randomUUID() })
 		.where(eq(authContextCacheState.id, 1));
 }
+
+/** Present only after every identity/routing invalidation trigger is installed. */
+export async function readIdentityRoutingCacheVersion(db: DbQueryClient) {
+	const state = coreTable(db, d1AuthContextCacheState);
+	const [row] = await db
+		.select({ version: state.version })
+		.from(state)
+		.where(eq(state.id, 2));
+	return row?.version;
+}

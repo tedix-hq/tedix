@@ -1,3 +1,4 @@
+import { readIdentityRoutingValue } from "../identity-routing-cache";
 import {
 	jsonRead,
 	jsonWrite,
@@ -86,20 +87,33 @@ export async function getOrganizationById(
 	db: DbClient,
 	id: string,
 ): Promise<Organization | undefined> {
-	return db.query.organizations.findFirst({ where: { id } });
+	return readIdentityRoutingValue(db, ["organization-id", id], async () => {
+		return db.query.organizations.findFirst({ where: { id } });
+	});
+}
+
+async function getOrganizationRoutingMetadata(db: DbQueryClient, id: string) {
+	return readIdentityRoutingValue(
+		db,
+		["organization-metadata", id],
+		async () => {
+			const organizations = coreTable(db, d1Organizations);
+			const [row] = await db
+				.select({ metadata: organizations.metadata })
+				.from(organizations)
+				.where(eq(organizations.id, id))
+				.limit(1);
+			return row?.metadata;
+		},
+	);
 }
 
 export async function getOrganizationSecretEgressMode(
 	db: DbQueryClient,
 	id: string,
 ): Promise<"block" | "warn"> {
-	const organizations = coreTable(db, d1Organizations);
-	const [row] = await db
-		.select({ metadata: organizations.metadata })
-		.from(organizations)
-		.where(eq(organizations.id, id))
-		.limit(1);
-	return row?.metadata?.secretEgressMode === "warn" ? "warn" : "block";
+	const metadata = await getOrganizationRoutingMetadata(db, id);
+	return metadata?.secretEgressMode === "warn" ? "warn" : "block";
 }
 
 /**
@@ -110,13 +124,8 @@ export async function getOrganizationPersonalDataRedaction(
 	db: DbQueryClient,
 	id: string,
 ): Promise<boolean> {
-	const organizations = coreTable(db, d1Organizations);
-	const [row] = await db
-		.select({ metadata: organizations.metadata })
-		.from(organizations)
-		.where(eq(organizations.id, id))
-		.limit(1);
-	return row?.metadata?.personalDataRedaction?.enabled === true;
+	const metadata = await getOrganizationRoutingMetadata(db, id);
+	return metadata?.personalDataRedaction?.enabled === true;
 }
 
 /**
@@ -128,15 +137,10 @@ export async function getOrganizationAgentDefaults(
 	db: DbQueryClient,
 	id: string,
 ): Promise<{ readOnlyCommands: unknown; defaultApprovalMode: unknown }> {
-	const organizations = coreTable(db, d1Organizations);
-	const [row] = await db
-		.select({ metadata: organizations.metadata })
-		.from(organizations)
-		.where(eq(organizations.id, id))
-		.limit(1);
+	const metadata = await getOrganizationRoutingMetadata(db, id);
 	return {
-		readOnlyCommands: row?.metadata?.readOnlyCommands,
-		defaultApprovalMode: row?.metadata?.defaultApprovalMode,
+		readOnlyCommands: metadata?.readOnlyCommands,
+		defaultApprovalMode: metadata?.defaultApprovalMode,
 	};
 }
 
@@ -145,13 +149,8 @@ export async function getOrganizationSessionProjectBindings(
 	id: string,
 ) {
 	const projects = coreTable(db, d1Projects);
-	const organizations = coreTable(db, d1Organizations);
-	const [row] = await db
-		.select({ metadata: organizations.metadata })
-		.from(organizations)
-		.where(eq(organizations.id, id))
-		.limit(1);
-	const bindings = row?.metadata?.sessionProjectBindings ?? [];
+	const metadata = await getOrganizationRoutingMetadata(db, id);
+	const bindings = metadata?.sessionProjectBindings ?? [];
 	const ids = [...new Set(bindings.map((binding) => binding.projectId))];
 	const targets = await db
 		.select({ id: projects.id })
@@ -336,28 +335,40 @@ export async function getOrganizationByDescopeId(
 	db: DbClient,
 	descopeTenantId: string,
 ): Promise<Organization | undefined> {
-	const organizations = coreTable(db, d1Organizations);
-	const [row] = await db
-		.select()
-		.from(organizations)
-		.where(
-			and(
-				eq(organizations.descopeTenantId, descopeTenantId),
-				sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
-			),
-		)
-		.limit(1);
-	return row;
+	return readIdentityRoutingValue(
+		db,
+		["organization-descope", descopeTenantId],
+		async () => {
+			const organizations = coreTable(db, d1Organizations);
+			const [row] = await db
+				.select()
+				.from(organizations)
+				.where(
+					and(
+						eq(organizations.descopeTenantId, descopeTenantId),
+						sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
+					),
+				)
+				.limit(1);
+			return row;
+		},
+	);
 }
 
 export async function getOrganizationByExternalIdentity(
 	db: DbClient,
 	identity: ExternalIdentity,
 ): Promise<Organization | undefined> {
-	const mapping = await resolvePrincipalIdentity(db, identity, {
-		principalType: "organization",
-	});
-	return mapping ? getOrganizationById(db, mapping.principalId) : undefined;
+	return readIdentityRoutingValue(
+		db,
+		["organization-identity", identity],
+		async () => {
+			const mapping = await resolvePrincipalIdentity(db, identity, {
+				principalType: "organization",
+			});
+			return mapping ? getOrganizationById(db, mapping.principalId) : undefined;
+		},
+	);
 }
 
 export async function bindOrganizationExternalIdentity(

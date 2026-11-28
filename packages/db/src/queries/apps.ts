@@ -7,6 +7,7 @@
  * - mcp.acme.example → getAppByCustomDomain("mcp.acme.example")
  */
 
+import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { App } from "../schema/apps";
@@ -178,10 +179,13 @@ export async function getAppBySlug(
 	db: DbClient,
 	slug: string,
 ): Promise<App | null> {
-	return (
-		(await db.query.apps.findFirst({ where: { slug: slug.toLowerCase() } })) ??
-		null
-	);
+	return readIdentityRoutingValue(db, ["app-slug", slug], async () => {
+		return (
+			(await db.query.apps.findFirst({
+				where: { slug: slug.toLowerCase() },
+			})) ?? null
+		);
+	});
 }
 
 export type AppReferenceMetadataRow = Pick<
@@ -350,10 +354,16 @@ export async function getAppBySlugForOrg(
 	slug: string,
 	organizationId: string,
 ): Promise<App | null> {
-	return (
-		(await db.query.apps.findFirst({
-			where: { slug: slug.toLowerCase(), organizationId },
-		})) ?? null
+	return readIdentityRoutingValue(
+		db,
+		["app-org-slug", organizationId, slug],
+		async () => {
+			return (
+				(await db.query.apps.findFirst({
+					where: { slug: slug.toLowerCase(), organizationId },
+				})) ?? null
+			);
+		},
 	);
 }
 

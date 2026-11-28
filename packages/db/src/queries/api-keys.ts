@@ -6,6 +6,7 @@
  * Keys are hashed for security - the raw key is only shown once at creation.
  */
 
+import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
@@ -46,9 +47,11 @@ export async function getApiKeyAuthorityById(
 	db: DbClient,
 	id: string,
 ): Promise<Omit<ApiKey, "metadata"> | undefined> {
-	return db.query.apiKeys.findFirst({
-		where: { id },
-		columns: { metadata: false },
+	return readIdentityRoutingValue(db, ["api-key-id", id], async () => {
+		return db.query.apiKeys.findFirst({
+			where: { id },
+			columns: { metadata: false },
+		});
 	});
 }
 
@@ -63,11 +66,13 @@ export async function getApiKeyByHash(
 	db: DbClient,
 	keyHash: string,
 ): Promise<Omit<ApiKey, "metadata"> | undefined> {
-	// Authentication never reads metadata; leaving it out keeps every API-key
-	// request off a column that can grow (usage details) or was corrupted.
-	return db.query.apiKeys.findFirst({
-		where: { keyHash },
-		columns: { metadata: false },
+	return readIdentityRoutingValue(db, ["api-key-hash", keyHash], async () => {
+		// Authentication never reads metadata; leaving it out keeps every API-key
+		// request off a column that can grow (usage details) or was corrupted.
+		return db.query.apiKeys.findFirst({
+			where: { keyHash },
+			columns: { metadata: false },
+		});
 	});
 }
 
@@ -323,22 +328,30 @@ export async function getApiKeyByPreviousHash(
 	db: DbClient,
 	keyHash: string,
 ): Promise<Omit<ApiKey, "metadata"> | undefined> {
-	const now = new Date().toISOString();
-	const keys = coreTable(db, apiKeys);
-	const { metadata: _metadata, ...columns } = getColumns(keys);
-	const [result] = await db
-		.select(columns)
-		.from(keys)
-		.where(
-			and(
-				eq(keys.previousKeyHash, keyHash),
-				eq(keys.status, "active"),
-				sql`${keys.previousKeyExpiresAt} IS NOT NULL`,
-				sql`${keys.previousKeyExpiresAt} > ${now}`,
-			),
-		)
-		.limit(1);
-	return result;
+	return readIdentityRoutingValue(
+		db,
+		["api-key-previous-hash", keyHash],
+		async () => {
+			const now = new Date().toISOString();
+			const keys = coreTable(db, apiKeys);
+			const { metadata: _metadata, ...columns } = getColumns(keys);
+			const [result] = await db
+				.select(columns)
+				.from(keys)
+				.where(
+					and(
+						eq(keys.previousKeyHash, keyHash),
+						eq(keys.status, "active"),
+						sql`${keys.previousKeyExpiresAt} IS NOT NULL`,
+						sql`${keys.previousKeyExpiresAt} > ${now}`,
+					),
+				)
+				.limit(1);
+			return result;
+		},
+		(value) =>
+			value?.previousKeyExpiresAt ? Date.parse(value.previousKeyExpiresAt) : 0,
+	);
 }
 
 /**

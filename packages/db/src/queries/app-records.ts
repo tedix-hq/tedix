@@ -5,6 +5,7 @@
  * evaluate every unrelated DB query module in a fresh Worker isolate.
  */
 
+import { readIdentityRoutingValue } from "../identity-routing-cache";
 import {
 	anyIds,
 	coreStore,
@@ -525,7 +526,9 @@ function compareAppToolOrder(
  * Get app by ID
  */
 export async function getAppById(db: DbClient, id: string) {
-	return db.query.apps.findFirst({ where: { id } });
+	return readIdentityRoutingValue(db, ["app-id", id], async () => {
+		return db.query.apps.findFirst({ where: { id } });
+	});
 }
 
 /**
@@ -540,7 +543,13 @@ export async function getAppByIdForOrganization(
 	id: string,
 	organizationId: string,
 ) {
-	return db.query.apps.findFirst({ where: { id, organizationId } });
+	return readIdentityRoutingValue(
+		db,
+		["app-org-id", organizationId, id],
+		async () => {
+			return db.query.apps.findFirst({ where: { id, organizationId } });
+		},
+	);
 }
 
 /** Ownership and row identity checks must not hydrate input/output schemas. */
@@ -669,12 +678,18 @@ export function getAppBySlugWithTools(
 	const apps = coreTable(db, schemaApps);
 	const appTools = coreTable(db, schemaAppTools);
 	return withTransientD1ReadRetry(`app ${slug} with tools`, async () => {
-		const appRows = await db
-			.select()
-			.from(apps)
-			.where(eq(apps.slug, slug))
-			.limit(1);
-		const app = appRows[0];
+		const app = await readIdentityRoutingValue(
+			db,
+			["app-surface-slug", slug],
+			async () => {
+				const [row] = await db
+					.select()
+					.from(apps)
+					.where(eq(apps.slug, slug))
+					.limit(1);
+				return row;
+			},
+		);
 		if (!app) return null;
 
 		const toolsById = new Map<string, typeof schemaAppTools.$inferSelect>();
@@ -893,19 +908,26 @@ export async function getAppsBySlugsWithTools(
 			const slugRows: Array<typeof schemaApps.$inferSelect> = [];
 			if (slugs.length) {
 				slugRows.push(
-					...(await db
-						.select()
-						.from(apps)
-						.where(anyIds(db, apps.slug, slugs))),
+					...(await readIdentityRoutingValue(
+						db,
+						["app-slugs", slugs],
+						async () =>
+							db
+								.select()
+								.from(apps)
+								.where(anyIds(db, apps.slug, slugs)),
+					)),
 				);
 			}
 			const idRows: Array<typeof schemaApps.$inferSelect> = [];
 			if (ids.length) {
 				idRows.push(
-					...(await db
-						.select()
-						.from(apps)
-						.where(anyIds(db, apps.id, ids))),
+					...(await readIdentityRoutingValue(db, ["app-ids", ids], async () =>
+						db
+							.select()
+							.from(apps)
+							.where(anyIds(db, apps.id, ids)),
+					)),
 				);
 			}
 			const appBySlug = new Map(slugRows.map((app) => [app.slug, app]));
@@ -1164,13 +1186,17 @@ export async function getAppsBySlugsWithTools(
  * Custom MCP domains allow apps to use their own TLD for AI app submissions
  */
 export async function getAppByDomain(db: DbClient, domain: string) {
-	const apps = coreTable(db, schemaApps);
-	const rows = await db
-		.select()
-		.from(apps)
-		.where(or(eq(apps.primaryDomain, domain), eq(apps.customMcpDomain, domain)))
-		.limit(1);
-	return rows[0] ?? undefined;
+	return readIdentityRoutingValue(db, ["app-domain", domain], async () => {
+		const apps = coreTable(db, schemaApps);
+		const rows = await db
+			.select()
+			.from(apps)
+			.where(
+				or(eq(apps.primaryDomain, domain), eq(apps.customMcpDomain, domain)),
+			)
+			.limit(1);
+		return rows[0] ?? undefined;
+	});
 }
 
 /**

@@ -23,6 +23,7 @@
  * `orpc.ts` re-exports both symbols, so existing call sites are unaffected.
  */
 
+import { configureIdentityRoutingCache } from "@tedix/db/identity-routing-cache";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { getServiceBindingPrincipal } from "../service-principal";
 
@@ -291,7 +292,10 @@ export function createContext(
 	const context: BaseContext = {
 		env,
 		get db() {
-			return isD1CoreStore(env) ? getSession().db : coreDb(env);
+			if (isD1CoreStore(env)) return getSession().db;
+			const db = coreDb(env);
+			configureIdentityRoutingCache(db, env.IDENTITY_ROUTING_KV);
+			return db;
 		},
 		dbBookmark: () => session?.getBookmark() ?? null,
 		get dbMetrics() {

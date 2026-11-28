@@ -1,3 +1,4 @@
+import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { normalizeStoredJsonText } from "../utils/json";
 /**
  * Organization Member Query Helpers
@@ -65,9 +66,15 @@ export async function getMemberByUserId(
 	organizationId: string,
 	descopeUserId: string,
 ): Promise<OrganizationMember | undefined> {
-	return db.query.organizationMembers.findFirst({
-		where: { organizationId, descopeUserId },
-	});
+	return readIdentityRoutingValue(
+		db,
+		["member-subject", organizationId, descopeUserId],
+		async () => {
+			return db.query.organizationMembers.findFirst({
+				where: { organizationId, descopeUserId },
+			});
+		},
+	);
 }
 
 /** Minimal live membership check for resource-bound app actions. */
@@ -210,9 +217,15 @@ export async function getMemberByCanonicalUserId(
 	organizationId: string,
 	userId: string,
 ): Promise<OrganizationMember | undefined> {
-	return db.query.organizationMembers.findFirst({
-		where: { organizationId, userId },
-	});
+	return readIdentityRoutingValue(
+		db,
+		["member-user", organizationId, userId],
+		async () => {
+			return db.query.organizationMembers.findFirst({
+				where: { organizationId, userId },
+			});
+		},
+	);
 }
 
 /** Names are resolved inside the same organization, including off-page people. */

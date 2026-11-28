@@ -2160,6 +2160,10 @@
 		{
 			"name": "20261128144222_work_interaction_delegated_undo_guard/migration.sql",
 			"sha256": "3e9a318e3cce2303be33b99f740ee1278fa4eb880f008901d25b46ff08f262c7"
+		},
+		{
+			"name": "20261128185838_identity_routing_cache/migration.sql",
+			"sha256": "0401f152eb0373b9223c66fc33b98bc82a00f7985d67ef65a624711055938871"
 		}
 	]
 }

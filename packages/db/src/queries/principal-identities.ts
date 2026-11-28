@@ -1,3 +1,7 @@
+import {
+	identityRoutingCacheConfigured,
+	readIdentityRoutingValue,
+} from "../identity-routing-cache";
 import { PrincipalIdentityConflictError as IdentityConflictError } from "../utils/principal-identities";
 
 export const PrincipalIdentityConflictError = IdentityConflictError;
@@ -77,6 +81,27 @@ export async function resolveUserTenantIdentityContext(
 		userIdentity: ExternalIdentity;
 		reviewProjectId?: string;
 	},
+): Promise<UserTenantIdentityContext | undefined> {
+	if (!identityRoutingCacheConfigured(db))
+		return loadUserTenantIdentityContext(db, input);
+	const { reviewProjectId, ...identityInput } = input;
+	const identity = await readIdentityRoutingValue(
+		db,
+		["user-tenant", identityInput],
+		() => loadUserTenantIdentityContext(db, identityInput),
+	);
+	if (!identity || !reviewProjectId) return identity;
+	const projects = coreTable(db, schemaProjects);
+	const [project] = await db
+		.select()
+		.from(projects)
+		.where(eq(projects.id, reviewProjectId));
+	return { ...identity, reviewProject: { id: reviewProjectId, project } };
+}
+
+async function loadUserTenantIdentityContext(
+	db: DbQueryClient,
+	input: Parameters<typeof resolveUserTenantIdentityContext>[1],
 ): Promise<UserTenantIdentityContext | undefined> {
 	const organizationIdentity = normalizeExternalIdentity(
 		input.organizationIdentity,
@@ -236,34 +261,49 @@ export async function resolvePrincipalIdentity(
 		includeRevoked?: boolean;
 	},
 ): Promise<PrincipalIdentity | undefined> {
-	const principalIdentities = coreTable(db, schemaPrincipalIdentities);
-	const external = normalizeExternalIdentity(identity);
-	const conditions = [
-		eq(principalIdentities.provider, external.provider),
-		eq(principalIdentities.issuer, external.issuer),
-		eq(principalIdentities.subject, external.subject),
-	];
-	if (!options?.includeRevoked) {
-		conditions.push(eq(principalIdentities.status, "active"));
-	}
-	if (options?.principalType) {
-		conditions.push(
-			eq(principalIdentities.principalType, options.principalType),
-		);
-	}
-	if (options && "organizationId" in options) {
-		conditions.push(
-			options.organizationId === null || options.organizationId === undefined
-				? isNull(principalIdentities.organizationId)
-				: eq(principalIdentities.organizationId, options.organizationId),
-		);
-	}
-	const [row] = await db
-		.select()
-		.from(principalIdentities)
-		.where(and(...conditions))
-		.limit(1);
-	return row;
+	return readIdentityRoutingValue(
+		db,
+		[
+			"principal-identity",
+			identity,
+			options?.principalType,
+			options?.includeRevoked ?? false,
+			options && "organizationId" in options
+				? [options.organizationId ?? null]
+				: [],
+		],
+		async () => {
+			const principalIdentities = coreTable(db, schemaPrincipalIdentities);
+			const external = normalizeExternalIdentity(identity);
+			const conditions = [
+				eq(principalIdentities.provider, external.provider),
+				eq(principalIdentities.issuer, external.issuer),
+				eq(principalIdentities.subject, external.subject),
+			];
+			if (!options?.includeRevoked) {
+				conditions.push(eq(principalIdentities.status, "active"));
+			}
+			if (options?.principalType) {
+				conditions.push(
+					eq(principalIdentities.principalType, options.principalType),
+				);
+			}
+			if (options && "organizationId" in options) {
+				conditions.push(
+					options.organizationId === null ||
+						options.organizationId === undefined
+						? isNull(principalIdentities.organizationId)
+						: eq(principalIdentities.organizationId, options.organizationId),
+				);
+			}
+			const [row] = await db
+				.select()
+				.from(principalIdentities)
+				.where(and(...conditions))
+				.limit(1);
+			return row;
+		},
+	);
 }
 
 export async function bindPrincipalIdentity(
