@@ -23,8 +23,12 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
+import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import { readMarks, type ReadMarkKind } from "../schema/read-marks";
+import {
+	readMarks as d1ReadMarks,
+	type ReadMarkKind,
+} from "../schema/read-marks";
 import { chunkForBoundParams } from "../utils/batch";
 
 /** Bound ids per markRowsRead call; callers pass listing-sized sets. */
@@ -72,6 +76,7 @@ export async function markRowsRead(
 	rowIds: readonly string[],
 	options?: { now?: Date },
 ): Promise<void> {
+	const readMarks = coreTable(db, d1ReadMarks);
 	const now = options?.now ?? new Date();
 	const today = utcDate(now);
 	const pending = [
@@ -127,6 +132,7 @@ export async function getReadMarkDates(
 	kind: ReadMarkKind,
 	rowIds: readonly string[],
 ): Promise<Map<string, string>> {
+	const readMarks = coreTable(db, d1ReadMarks);
 	const marks = new Map<string, string>();
 	const ids = [...new Set(rowIds)];
 	for (const chunk of chunkForBoundParams(ids, LOOKUP_CHUNK)) {
@@ -159,6 +165,7 @@ export function freshReadMarkExists(args: {
 	rowId: SQLWrapper | string;
 	sinceDate: string | SQLWrapper;
 }): SQL {
+	const readMarks = d1ReadMarks;
 	return sql`EXISTS (
 		SELECT 1 FROM ${readMarks}
 		WHERE ${readMarks.organizationId} = ${args.organizationId}
