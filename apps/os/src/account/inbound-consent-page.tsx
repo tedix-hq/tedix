@@ -507,23 +507,25 @@ function GroupedConsentScreen({
 	} | null>(null);
 	const [optionsError, setOptionsError] = useState(false);
 	const [optionsReload, setOptionsReload] = useState(0);
+	// Descope checks protocol scopes against this specific OAuth request.
+	const protocolScopes = useMemo(
+		() =>
+			state.scopes
+				.map((scope) => scope.name)
+				.filter((name) => name === "openid" || name === "offline_access"),
+		[state.scopes],
+	);
 	const offeredScopes = useMemo(
 		() =>
 			normalizeConsentPermissions(
 				consentOptions
-					? [
-							...new Set([
-								...consentOptions.supportedScopes,
-								"openid",
-								"offline_access",
-							]),
-						]
+					? [...new Set([...consentOptions.supportedScopes, ...protocolScopes])]
 					: [],
 			),
-		[consentOptions],
+		[consentOptions, protocolScopes],
 	);
 	const existingScopes = consentOptions?.existingScopes.length
-		? [...consentOptions.existingScopes, "openid", "offline_access"]
+		? [...consentOptions.existingScopes, ...protocolScopes]
 		: [];
 	const existingPermissions = offeredScopes.filter((scope) =>
 		existingScopes.includes(scope.name),
@@ -598,7 +600,7 @@ function GroupedConsentScreen({
 				if (!active) return;
 				setConsentOptions(options);
 				const offered = normalizeConsentPermissions([
-					...new Set([...options.supportedScopes, "openid", "offline_access"]),
+					...new Set([...options.supportedScopes, ...protocolScopes]),
 				]).filter((scope) => scope.name !== "platform:admin");
 				const stepUp = options.existingScopes.length > 0;
 				setScopePreset(stepUp ? "custom" : "minimal");
@@ -621,7 +623,14 @@ function GroupedConsentScreen({
 		return () => {
 			active = false;
 		};
-	}, [consentApi, clientId, resourceUrl, state.scopes, optionsReload]);
+	}, [
+		consentApi,
+		clientId,
+		resourceUrl,
+		state.scopes,
+		protocolScopes,
+		optionsReload,
+	]);
 	const [organizations, setOrganizations] = useState<
 		Array<{ id: string; name: string }>
 	>([]);
