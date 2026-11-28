@@ -49,11 +49,11 @@ export async function sumRunCreditsByRun(
 					anyIds(db, reservation.runId, runIds),
 				),
 			);
-		const rows = await db
+		const matched = db
 			.select({
-				runId: runId.as("run_id"),
-				credits: sql<number>`coalesce(sum(${charge.credits}), 0)`.as("credits"),
-				chargeCount: sql<number>`count(${charge.id})`.as("charge_count"),
+				runId: runId.as("effective_run_id"),
+				credits: charge.credits,
+				chargeId: charge.id,
 			})
 			.from(charge)
 			.leftJoin(
@@ -92,7 +92,17 @@ export async function sumRunCreditsByRun(
 						: undefined,
 				),
 			)
-			.groupBy(runId);
+			.as("matched");
+		const rows = await db
+			.select({
+				runId: matched.runId,
+				credits: sql<number>`coalesce(sum(${matched.credits}), 0)`.as(
+					"credits",
+				),
+				chargeCount: sql<number>`count(${matched.chargeId})`.as("charge_count"),
+			})
+			.from(matched)
+			.groupBy(matched.runId);
 		for (const row of rows) {
 			if (!row.runId) continue;
 			byRun.set(row.runId, {
