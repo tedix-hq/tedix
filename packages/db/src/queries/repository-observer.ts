@@ -1,13 +1,4 @@
-import {
-	and,
-	asc,
-	eq,
-	getColumns,
-	gte,
-	sql,
-	type SQL,
-	type SQLWrapper,
-} from "drizzle-orm";
+import { and, asc, eq, gte, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { createCommitResolver } from "./git-commit-aliases";
 import type { DbQueryClient } from "../query-client";
@@ -27,6 +18,7 @@ import {
 	settleShipStepAlerts,
 	shipRunRepository,
 } from "./work-items/ship-alerts";
+import { selectedStoredColumns } from "./work-items/factory-state";
 
 /** Observation state lives on canonical Work; Ship failures reuse the open surface incident. */
 export async function createRepositoryObservation(
@@ -127,7 +119,7 @@ export async function getRepositoryObservation(
 	return (
 		(
 			await db
-				.select(storedColumns(db))
+				.select(selectedStoredColumns(db, d1WorkItems, d1StoredColumns))
 				.from(workItems)
 				.where(
 					and(
@@ -147,7 +139,7 @@ export async function pendingRepositoryObservations(
 ) {
 	const workItems = coreTable(db, d1WorkItems);
 	return db
-		.select(storedColumns(db))
+		.select(selectedStoredColumns(db, d1WorkItems, d1StoredColumns))
 		.from(workItems)
 		.where(
 			and(
@@ -349,7 +341,7 @@ export async function overdueRepositoryObservations(
 			),
 		})
 		.where(sql`${workItems.id} IN (${candidates})`)
-		.returning(storedColumns(db));
+		.returning(selectedStoredColumns(db, d1WorkItems, d1StoredColumns));
 }
 
 export async function finishRepositoryObserverEscalation(
@@ -794,15 +786,6 @@ export async function findWorkImplementationPushes(
 		.limit(30);
 }
 
-function storedColumns(db: DbQueryClient): typeof d1StoredColumns {
-	const columns = getColumns(coreTable(db, d1WorkItems));
-	return Object.fromEntries(
-		Object.keys(d1StoredColumns).map((key) => [
-			key,
-			columns[key as keyof typeof columns],
-		]),
-	) as typeof d1StoredColumns;
-}
 function observerFlag(db: DbQueryClient) {
 	const workItems = coreTable(db, d1WorkItems);
 	return coreStore(db) === "d1"

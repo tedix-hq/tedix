@@ -23,17 +23,7 @@ import {
 } from "./planning-approval";
 import { ensureWorkRiskApproval } from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
-import {
-	and,
-	desc,
-	eq,
-	getColumns,
-	inArray,
-	lt,
-	ne,
-	or,
-	sql,
-} from "drizzle-orm";
+import { and, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
@@ -54,7 +44,11 @@ import {
 	workResourceRequirements as d1WorkResourceRequirements,
 	CREDIT_BUDGET_CURRENCY,
 } from "../../schema/work-factory";
-import { ACTIVE_ATTEMPT_STATES, WorkFactoryError } from "./factory-state";
+import {
+	ACTIVE_ATTEMPT_STATES,
+	selectedStoredColumns,
+	WorkFactoryError,
+} from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 import {
 	evaluateWorkAdmissionApprovals,
@@ -63,17 +57,6 @@ import {
 	type WorkAdmissionApprovalReceipt,
 } from "./admission-approval-policy";
 import { hasActivePurposeContext } from "./purpose";
-
-/** Stored-column selection rebound to whichever store `db` points at. */
-function workItemSelection(db: DbQueryClient): typeof workItemStoredColumns {
-	const columns = getColumns(coreTable(db, d1WorkItems));
-	return Object.fromEntries(
-		Object.keys(workItemStoredColumns).map((key) => [
-			key,
-			columns[key as keyof typeof columns],
-		]),
-	) as typeof workItemStoredColumns;
-}
 
 export interface WorkItemReadinessReason {
 	code: Exclude<WorkItemReadiness, "ready">;
@@ -530,7 +513,7 @@ export async function deriveWorkItemsReadiness(
 		const rows = await db
 			.with(approvalRows, historyRows)
 			.select({
-				...workItemSelection(db),
+				...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
 				approvalReceipts: sql<WorkAdmissionApprovalReceipt[]>`${sql`(
 						SELECT coalesce(${jsonArray}(${jsonObject}(
 							'workItemId', ${approvalRows.workItemId},
@@ -747,7 +730,7 @@ export async function listWorkItemReadinessProjection(
 			: sql`envelope.enabled=1`;
 	const rows = await db
 		.select({
-			...workItemSelection(db),
+			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
 			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
 				"human_wait",
 			),

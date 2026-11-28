@@ -57,17 +57,8 @@ import {
 	workInteractionStoredColumns,
 } from "../../schema/work-factory";
 import { WorkControlError } from "./factory-validation";
+import { selectedStoredColumns } from "./factory-state";
 import { tedis } from "../../schema/tedis";
-
-/** Stored (non-generated) interaction columns of the selected store's table. */
-function storedInteractionColumns(table: typeof interactionsTable) {
-	return Object.fromEntries(
-		Object.keys(workInteractionStoredColumns).map((key) => [
-			key,
-			table[key as keyof typeof workInteractionStoredColumns],
-		]),
-	) as typeof workInteractionStoredColumns;
-}
 
 /** Response `metadata.source` of an auto draft answering in the tedi's name. */
 export const AUTO_REPLY_SOURCE = "auto-reply";
@@ -806,7 +797,13 @@ export async function recordAutoReplyDelivery(
 	const workInteractionDeliveries = coreTable(db, deliveriesTable);
 	const workInteractionResponses = coreTable(db, responsesTable);
 	const [request] = await db
-		.select(storedInteractionColumns(workInteractions))
+		.select(
+			selectedStoredColumns(
+				db,
+				interactionsTable,
+				workInteractionStoredColumns,
+			),
+		)
 		.from(workInteractions)
 		.where(
 			and(

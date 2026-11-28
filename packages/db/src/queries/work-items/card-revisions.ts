@@ -23,16 +23,7 @@ import {
 import { learningInteractionEvents as learningEventsTable } from "../../schema/learning-feedback";
 import type { WorkProposal } from "@tedix/api-contract/schemas/work-interactions";
 import { workItems as workItemsTable } from "../../schema/work-items";
-
-/** Stored (non-generated) interaction columns of the selected store's table. */
-function storedInteractionColumns(table: typeof interactionsTable) {
-	return Object.fromEntries(
-		Object.keys(workInteractionStoredColumns).map((key) => [
-			key,
-			table[key as keyof typeof workInteractionStoredColumns],
-		]),
-	) as typeof workInteractionStoredColumns;
-}
+import { selectedStoredColumns } from "./factory-state";
 
 /** A JSON parameter, or SQL NULL; INSERT ... SELECT casts it to the target column. */
 function jsonOrNull(db: object, value: unknown): SQL {
@@ -415,7 +406,11 @@ export async function listHandledInternalDecisionCards(
 	>`coalesce(${workInteractions.projectId}, (SELECT ${workItems.projectId} FROM ${workItems} WHERE ${workItems.orgId}=${workInteractions.orgId} AND ${workItems.id}=${workInteractions.workItemId}))`;
 	return db
 		.select({
-			...storedInteractionColumns(workInteractions),
+			...selectedStoredColumns(
+				db,
+				interactionsTable,
+				workInteractionStoredColumns,
+			),
 			projectId: project.as("project_id"),
 		})
 		.from(workInteractions)

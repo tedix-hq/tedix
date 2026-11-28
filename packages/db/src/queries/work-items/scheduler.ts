@@ -9,7 +9,7 @@ import {
 	ownerWorkDelegation,
 } from "./planning-approval";
 import { ensureWorkRiskApproval } from "./approvals";
-import { and, asc, desc, eq, getColumns, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
@@ -34,6 +34,7 @@ import {
 	workResourceRequirements as d1WorkResourceRequirements,
 	CREDIT_BUDGET_CURRENCY,
 } from "../../schema/work-factory";
+import { selectedStoredColumns } from "./factory-state";
 import {
 	WorkControlError,
 	requireActivePrincipal,
@@ -77,17 +78,6 @@ export interface WorkExecutionCluster {
 	items: ReadyWorkCandidate[];
 	resourceKeys: string[];
 }
-/** Stored-column selection rebound to whichever store `db` points at. */
-function workItemSelection(db: DbQueryClient): typeof workItemStoredColumns {
-	const columns = getColumns(coreTable(db, d1WorkItems));
-	return Object.fromEntries(
-		Object.keys(workItemStoredColumns).map((key) => [
-			key,
-			columns[key as keyof typeof columns],
-		]),
-	) as typeof workItemStoredColumns;
-}
-
 const priorityScore = { urgent: 100, high: 70, normal: 40, low: 10 } as const;
 const riskPenalty = { low: 0, medium: 5, high: 15, critical: 30 } as const;
 const HARD_FACT_LIMIT = 5000;
@@ -277,7 +267,7 @@ export async function listReadyWork(
 		cost_blocked: 0,
 	};
 	const candidates = await db
-		.select(workItemSelection(db))
+		.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
 		.from(workItems)
 		.where(
 			and(

@@ -1,4 +1,4 @@
-import { and, eq, getColumns, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -9,19 +9,10 @@ import {
 	workItemStoredColumns,
 	type WorkItem,
 } from "../../schema/work-items";
+import { selectedStoredColumns } from "./factory-state";
 
 export function deliveryRepairSourceIntent(workItemId: string) {
 	return `dispatcher-repair:${workItemId}`;
-}
-
-function workItemSelection(db: DbQueryClient): typeof workItemStoredColumns {
-	const columns = getColumns(coreTable(db, d1WorkItems));
-	return Object.fromEntries(
-		Object.keys(workItemStoredColumns).map((key) => [
-			key,
-			columns[key as keyof typeof columns],
-		]),
-	) as typeof workItemStoredColumns;
 }
 
 /**
@@ -105,7 +96,7 @@ export async function proposeWorkDeliveryRepair(
 	return (
 		(
 			await db
-				.select(workItemSelection(db))
+				.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
 				.from(workItems)
 				.where(existingRepair)
 				.limit(1)

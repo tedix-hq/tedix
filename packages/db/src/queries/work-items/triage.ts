@@ -5,7 +5,7 @@
  * that decision.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, asc, eq, getColumns, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -17,6 +17,7 @@ import {
 import { cancelWorkItem, lifecycleEventInsert } from "./crud";
 import {
 	getScopedWorkItem,
+	selectedStoredColumns,
 	type WorkActor,
 	WorkFactoryError,
 } from "./factory-state";
@@ -26,17 +27,6 @@ function snoozedUntil(db: DbQueryClient) {
 	return jsonRead(db, coreTable(db, d1WorkItems).metadata, [
 		"triageSnoozedUntil",
 	]);
-}
-
-/** Stored columns of the selected store's table; generated columns stay out. */
-function storedColumns(db: DbQueryClient): typeof workItemStoredColumns {
-	const columns = getColumns(coreTable(db, d1WorkItems));
-	return Object.fromEntries(
-		Object.keys(workItemStoredColumns).map((key) => [
-			key,
-			columns[key as keyof typeof columns],
-		]),
-	) as typeof workItemStoredColumns;
 }
 
 /** Proposed work whose snooze, if any, has ended: what a triage queue shows. */
@@ -163,7 +153,7 @@ export async function snoozeProposedWorkItem(
 				eq(workItems.disposition, "proposed"),
 			),
 		)
-		.returning(storedColumns(db));
+		.returning(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns));
 	const event = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -209,7 +199,7 @@ export async function listTriageQueue(
 		inTriageQueue(db, params.now),
 	);
 	const rows = await db
-		.select(storedColumns(db))
+		.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
 		.from(workItems)
 		.where(where)
 		.orderBy(

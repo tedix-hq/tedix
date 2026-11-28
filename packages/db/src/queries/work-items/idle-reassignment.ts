@@ -1,4 +1,4 @@
-import { and, eq, getColumns, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -10,20 +10,14 @@ import {
 	workItemComments as d1WorkItemComments,
 } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
-import { getScopedWorkItem, WorkFactoryError } from "./factory-state";
+import {
+	getScopedWorkItem,
+	selectedStoredColumns,
+	WorkFactoryError,
+} from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 
 const runners = ["codex", "claude-code", "opencode", "devin", "tedi"];
-
-function workItemSelection(db: DbQueryClient): typeof workItemStoredColumns {
-	const columns = getColumns(coreTable(db, d1WorkItems));
-	return Object.fromEntries(
-		Object.keys(workItemStoredColumns).map((key) => [
-			key,
-			columns[key as keyof typeof columns],
-		]),
-	) as typeof workItemStoredColumns;
-}
 
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
 export async function reassignIdleWork(
@@ -148,7 +142,7 @@ export async function reassignIdleWork(
 						: sql`lower(hex(randomblob(16)))`,
 			})
 			.where(fence)
-			.returning(workItemSelection(db)),
+			.returning(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns)),
 		db.insert(workItemComments).select(
 			db
 				.select({

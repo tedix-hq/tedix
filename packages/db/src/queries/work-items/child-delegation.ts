@@ -7,7 +7,7 @@ import {
 	coreStore,
 	anyIds,
 } from "../../core-store/dialect";
-import { and, eq, getColumns, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
 import { assertChildTaskContract } from "@tedix/api-contract/utils/task-contract-terms";
 import { getAdmittedTaskContract } from "./task-contract";
@@ -39,7 +39,7 @@ import {
 } from "../../schema/work-factory";
 import { organizations } from "../../schema/organizations";
 import { getWorkItemsByIds } from "./crud";
-import type { WorkActor } from "./factory-state";
+import { selectedStoredColumns, type WorkActor } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import { normalizeWorkItemRow } from "./normalization";
 
@@ -68,14 +68,7 @@ export async function workDelegationAncestors(
 	const rows =
 		item.parentWorkItemId && item.metadata?.childDelegation
 			? await db
-					.select(
-						Object.fromEntries(
-							Object.keys(workItemStoredColumns).map((key) => [
-								key,
-								getColumns(items)[key as keyof typeof workItemStoredColumns],
-							]),
-						) as typeof workItemStoredColumns,
-					)
+					.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
 					.from(items)
 					.where(
 						and(
@@ -399,16 +392,7 @@ export async function createChildWorkItem(
 					sourceIntentId: input.sourceIntentId,
 					startAt: input.startAt,
 				})
-				.returning(
-					Object.fromEntries(
-						Object.keys(workItemStoredColumns).map((key) => [
-							key,
-							getColumns(storeWorkItems)[
-								key as keyof typeof workItemStoredColumns
-							],
-						]),
-					) as typeof workItemStoredColumns,
-				),
+				.returning(selectedStoredColumns(db, workItems, workItemStoredColumns)),
 			db.insert(storeWorkResourceRequirements).select(
 				db
 					.select({

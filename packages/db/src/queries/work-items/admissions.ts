@@ -27,7 +27,7 @@ import {
 	laneResourceKeys,
 	type LaneExecutionPolicy,
 } from "@tedix/api-contract/schemas/lane-execution";
-import { and, eq, getColumns, ne, or, sql } from "drizzle-orm";
+import { and, eq, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -68,6 +68,7 @@ import {
 	evaluateWorkAdmissionApprovals,
 	evaluateWorkAdmissionEligibility,
 } from "./admission-approval-policy";
+import { selectedStoredColumns } from "./factory-state";
 import { hasActivePurposeContext } from "./purpose";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 import { chunkForBoundParams } from "../../utils/batch";
@@ -361,15 +362,9 @@ async function evaluate(
 	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
 	const workResourcePools = coreTable(db, d1WorkResourcePools);
-	const columns = getColumns(coreTable(db, d1WorkItems));
 	const [facts] = await db
 		.select({
-			...(Object.fromEntries(
-				Object.keys(workItemStoredColumns).map((key) => [
-					key,
-					columns[key as keyof typeof columns],
-				]),
-			) as typeof workItemStoredColumns),
+			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
 			humanWait: workHasUnresolvedHumanInteraction(db, p.now).as("human_wait"),
 			attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 				"attempt_limit_available",

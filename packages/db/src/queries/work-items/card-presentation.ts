@@ -25,6 +25,7 @@ import {
 	workInteractions as interactionsTable,
 	workInteractionStoredColumns,
 } from "../../schema/work-factory";
+import { selectedStoredColumns } from "./factory-state";
 
 /** Byte order on both stores; SQLite has no "C" collation and Postgres no BINARY. */
 function binary(db: object, value: SQLWrapper): SQL {
@@ -42,16 +43,6 @@ function withCopyHistory(
 	return coreStore(db) === "postgres"
 		? sql`jsonb_set(${jsonParameter(db, presentation)}, '{copyHistory}', ${history}, true)`
 		: sql`json_set(json(${JSON.stringify(presentation)}), '$.copyHistory', ${history})`;
-}
-
-/** Stored (non-generated) interaction columns of the selected store's table. */
-function storedInteractionColumns(table: typeof interactionsTable) {
-	return Object.fromEntries(
-		Object.keys(workInteractionStoredColumns).map((key) => [
-			key,
-			table[key as keyof typeof workInteractionStoredColumns],
-		]),
-	) as typeof workInteractionStoredColumns;
 }
 
 function displayCopy(presentation: DecisionCardPresentation) {
@@ -203,7 +194,13 @@ export async function listMissingCardSummaries(db: DbQueryClient, now: string) {
 		.limit(1);
 	const previous = checkpoint?.through ?? null;
 	const rows = await db
-		.select(storedInteractionColumns(workInteractions))
+		.select(
+			selectedStoredColumns(
+				db,
+				interactionsTable,
+				workInteractionStoredColumns,
+			),
+		)
 		.from(workInteractions)
 		.where(
 			and(

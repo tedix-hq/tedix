@@ -30,7 +30,6 @@ import {
 	desc,
 	eq,
 	gte,
-	getColumns,
 	inArray,
 	isNotNull,
 	isNull,
@@ -62,6 +61,7 @@ import {
 	workItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";
+import { selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 import {
 	ownerWorkApprovalStatements,
@@ -259,7 +259,7 @@ export async function createWorkItem(
 			provenance: params.provenance ?? {},
 			metadata: params.metadata ?? {},
 		})
-		.returning(workItemSelection(db));
+		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
 	const rows = createdBy
 		? (
 				await db.batch([
@@ -295,7 +295,7 @@ export async function getWorkItemById(
 	const row =
 		(
 			await db
-				.select(workItemSelection(db))
+				.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
 				.from(storeWorkItems)
 				.where(
 					and(
@@ -315,7 +315,7 @@ export async function getWorkItemsByIds(
 	const storeWorkItems = coreTable(db, workItems);
 	if (!params.ids.length) return [];
 	const rows = await db
-		.select(workItemSelection(db))
+		.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
 		.from(storeWorkItems)
 		.where(
 			and(
@@ -335,7 +335,7 @@ export async function getWorkItemBySourceIntentId(
 	const row =
 		(
 			await db
-				.select(workItemSelection(db))
+				.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
 				.from(storeWorkItems)
 				.where(
 					and(
@@ -363,7 +363,7 @@ export async function listWorkItems(
 ): Promise<WorkItem[]> {
 	const storeWorkItems = coreTable(db, workItems);
 	const rows = await db
-		.select(workItemSelection(db))
+		.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
 		.from(storeWorkItems)
 		.where(
 			and(
@@ -670,7 +670,7 @@ export async function listWorkItemsPage(
 				desc(storeWorkItems.id),
 			];
 	const rows = await db
-		.select(workItemSelection(db))
+		.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
 		.from(storeWorkItems)
 		.where(where)
 		.orderBy(...listOrder)
@@ -871,7 +871,7 @@ export async function acceptWorkItem(
 					: isNotNull(storeWorkItems.projectId),
 			),
 		)
-		.returning(workItemSelection(db));
+		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
 	const acceptEvent = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -1115,7 +1115,7 @@ export async function completeWorkItem(
 				sql`NOT EXISTS (SELECT 1 FROM ${storeWorkAttempts} active_attempt WHERE active_attempt.org_id = ${params.orgId} AND active_attempt.work_item_id = ${params.workItemId} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying') AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ${completedAt}))`,
 			),
 		)
-		.returning(workItemSelection(db));
+		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
 	const completeEvent = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -1240,7 +1240,7 @@ export async function cancelWorkItem(
 					: undefined,
 			),
 		)
-		.returning(workItemSelection(db));
+		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
 	const cancelEvent = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -1553,7 +1553,7 @@ export async function updateWorkItemSpecification(
 				ne(storeWorkItems.disposition, "cancelled"),
 			),
 		)
-		.returning(workItemSelection(db));
+		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
 	const updateEvent = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -1680,7 +1680,7 @@ export async function restoreWorkItemFiling(
 				)`,
 			),
 		)
-		.returning(workItemSelection(db));
+		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
 	const event = lifecycleEventInsert(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
@@ -1731,7 +1731,7 @@ export async function listOpenWorkItemsAcrossProjects(
 	);
 	const [rows, counts] = await db.batch([
 		db
-			.select(workItemSelection(db))
+			.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
 			.from(storeWorkItems)
 			.where(where)
 			.orderBy(
@@ -1757,14 +1757,4 @@ export async function listOpenWorkItemsAcrossProjects(
 			open: Number(row.openCount),
 		})),
 	};
-}
-
-function workItemSelection(db: DbQueryClient): typeof workItemStoredColumns {
-	const columns = getColumns(coreTable(db, workItems));
-	return Object.fromEntries(
-		Object.keys(workItemStoredColumns).map((key) => [
-			key,
-			columns[key as keyof typeof columns],
-		]),
-	) as typeof workItemStoredColumns;
 }
