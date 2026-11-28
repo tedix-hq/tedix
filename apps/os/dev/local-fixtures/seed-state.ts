@@ -990,7 +990,8 @@ export const seedState = (): LocalState => ({
 			executionEpoch: 0,
 			startedAt: T2,
 			completedAt: T3,
-			error: "MCP call crm.list_accounts timed out after 15s",
+			error:
+				'Error: McpToolError: MCP tool error: {"executionId":"00000000-0000-4000-8000-0000000000a2","partial":true,"failures":[{"tool":"crm.list_accounts","error":"SERVICE_UNAVAILABLE {\\"traceId\\":\\"7f3a9c2e01\\"}"}],"result":{"stub":true}}',
 			createdBy: "schedule",
 		},
 		{

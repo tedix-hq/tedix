@@ -482,6 +482,36 @@ export function fixtureSkillEntry(entry: (typeof SKILLS)[number]) {
 		: withWorkflow;
 }
 
+/**
+ * Who depends on a fixture skill, as `skills/get` reports it: each enabled
+ * schedule and the owning tedi, matching `listSkillUsers`.
+ */
+export function fixtureSkillUsedBy(skillId: string) {
+	const users: Array<Record<string, unknown>> = [];
+	for (const schedule of SCHEDULES.filter(
+		(row) => row.skillId === skillId && row.enabled,
+	))
+		users.push({
+			key: `schedule:${schedule.id}`,
+			kind: "schedule",
+			label: `Runs on a schedule${schedule.lastFireAt ? ", last run yesterday" : ""}`,
+			cron: schedule.cron,
+			lastSeenAt: schedule.lastFireAt,
+			blocksArchive: true,
+		});
+	const skill = SKILLS.find((row) => row.id === skillId);
+	const tedi = TEDIS.find((row) => row.id === skill?.tediId);
+	if (tedi)
+		users.push({
+			key: `tedi:${tedi.id}`,
+			kind: "owner_tedi",
+			label: `Owned by the tedi ${tedi.displayName}`,
+			lastSeenAt: null,
+			blocksArchive: false,
+		});
+	return users;
+}
+
 /** The skills the revenue workspace's fixture schedule list starts with. */
 export const FIXTURE_SCHEDULED_SKILLS = new Set([SKILL_REVENUE, SKILL_CHURN]);
 
@@ -787,7 +817,8 @@ export const SCHEDULES = [
 		nextFireAt: "2026-08-13T06:00:00.000Z",
 		lastFireAt: T2,
 		lastRunId: RUN_CHURN_FAILED,
-		lastError: "MCP call crm.list_accounts timed out after 15s",
+		lastError:
+			'Error: McpToolError: MCP tool error: {"executionId":"00000000-0000-4000-8000-0000000000a2","partial":true,"failures":[{"tool":"crm.list_accounts","error":"SERVICE_UNAVAILABLE {\\"traceId\\":\\"7f3a9c2e01\\"}"}],"result":{"stub":true}}',
 		lastBudgetBlockedAt: null,
 		lastBudgetBlockedReason: null,
 		lastBudgetResetAt: null,

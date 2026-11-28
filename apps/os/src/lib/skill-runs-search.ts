@@ -4,7 +4,7 @@ import type {
 	SkillRunTrigger,
 } from "@tedix/api-contract/schemas/cognitive";
 import * as z from "zod";
-import { plainRunError } from "@/lib/skill-draft-reason";
+import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { normalizeD1Timestamp } from "@/lib/time";
 
 export const SKILL_RUN_RANGES = ["day", "week", "month"] as const;
@@ -148,7 +148,7 @@ export function skillRunResultLine(
 	const test = run.trigger === "test";
 	if (run.status === "failed") {
 		const reason =
-			plainRunError(run.errorPreview) ?? "No error reason was recorded.";
+			plainRunErrorReason(run.errorPreview) ?? "No error reason was recorded.";
 		return {
 			text: test ? `Test not passed: ${reason}` : reason,
 			tone: "error",

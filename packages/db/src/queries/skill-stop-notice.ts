@@ -12,6 +12,7 @@
  */
 
 import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { coreTable } from "../core-store/client";
 import { jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
@@ -59,16 +60,9 @@ export type SkillStoppedNoticeResult =
 
 /** One readable line from a run error: no stack, no line breaks. */
 export function plainSkillStopReason(error: string | null | undefined): string {
-	const line = (error ?? "")
-		.split("\n")
-		.map((part) => part.trim())
-		.find((part) => part.length > 0);
-	const plain = (line ?? "")
-		.replace(/^(?:Uncaught\s+)?(?:[A-Za-z]*Error):\s*/, "")
-		.replace(/\s+/g, " ")
-		.trim();
-	if (!plain) return "The run did not say why it failed.";
-	return plain.length > 300 ? `${plain.slice(0, 299)}…` : plain;
+	const reason = plainRunErrorReason(error);
+	if (!reason) return "The run did not say why it failed.";
+	return reason.length > 300 ? `${reason.slice(0, 299)}…` : reason;
 }
 
 export function skillStoppedNoticeText(input: {

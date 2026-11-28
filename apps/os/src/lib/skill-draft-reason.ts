@@ -3,6 +3,7 @@ import type {
 	SkillRunSummary,
 	SkillSchedule,
 } from "@tedix/api-contract/schemas/cognitive";
+import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { WORKFLOW_SOURCE_PATH } from "@/lib/skill-anatomy";
 import { normalizeD1Timestamp, shortDeadline } from "@/lib/time";
 
@@ -129,7 +130,7 @@ export function skillDraftReason(input: {
 		executable &&
 		runs !== undefined &&
 		onThisRevision[0]?.status !== "completed";
-	const error = plainRunError(input.lastError);
+	const error = plainRunErrorReason(input.lastError);
 	const errorLine = error ? [`Last error: ${error}`] : [];
 	const note = plainRunError(skill.revisionReasoning);
 	const noteLine = note

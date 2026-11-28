@@ -157,6 +157,43 @@ describe("SkillSettingsPage", () => {
 		expect(html).not.toContain("Open tedi");
 	});
 
+	it("reads a schedule user in words and keeps the stored cron under Technical details", () => {
+		const html = page(<SkillSettingsPage />, entry(), (client) => {
+			seeded(client);
+			client.setQueryData(skillDetailQueryOptions("skill-1").queryKey, {
+				entry: entry(),
+				usedBy: [
+					{
+						key: "schedule:schedule-1",
+						kind: "schedule",
+						label: "Runs on a schedule, last run yesterday",
+						cron: "0 8 * * *",
+						lastSeenAt: "2026-11-27T08:00:00.000Z",
+						blocksArchive: true,
+					},
+					{
+						key: "tedi:tedi-1",
+						kind: "owner_tedi",
+						label: "Owned by the tedi Miles",
+						lastSeenAt: null,
+						blocksArchive: false,
+					},
+				],
+			} as never);
+		});
+		const usedBy = html.indexOf(">Used by</h2>");
+		const connections = html.indexOf(">Connections and tools</h2>");
+		const section = html.slice(usedBy, connections);
+		expect(section).toContain("Runs on a schedule, last run yesterday");
+		expect(section).toContain("Every day at");
+		expect(section).toContain("Owned by the tedi Miles");
+		const details = section.indexOf("Technical details");
+		expect(section.slice(0, details)).not.toContain("0 8 * * *");
+		expect(section.slice(details)).toContain(
+			"Stored schedule (UTC): 0 8 * * *",
+		);
+	});
+
 	it("separates loading from a skill that is not there", () => {
 		expect(page(<SkillSettingsPage />, undefined)).not.toContain(
 			"Skill not found",

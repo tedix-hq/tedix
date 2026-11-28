@@ -289,11 +289,16 @@ describe("scheduleSummary", () => {
 		expect(scheduleSummary([])).toBeNull();
 	});
 
-	it("shows the cron for a single enabled schedule", () => {
-		expect(scheduleSummary([baseSchedule])).toEqual({
-			tone: "active",
-			label: "scheduled · 0 9 * * 1",
+	it("shows the cadence, not the stored expression, for one enabled schedule", () => {
+		const summary = scheduleSummary([baseSchedule], {
+			timeZone: "UTC",
+			locale: "en-US",
 		});
+		expect(summary).toEqual({
+			tone: "active",
+			label: "scheduled · Every Monday at 9:00 AM",
+		});
+		expect(summary?.label).not.toContain(baseSchedule.cron);
 	});
 
 	it("warns when an enabled schedule is failing or budget-blocked", () => {
@@ -415,7 +420,8 @@ describe("WorkflowRow", () => {
 		expect(html).toContain(">Skill<");
 		expect(html).toContain("Healthy");
 		expect(html).toContain("In sync");
-		expect(html).toContain("Scheduled · 0 9 * * 1");
+		expect(html).toContain("Scheduled · Every Monday at");
+		expect(html).not.toContain(baseSchedule.cron);
 		expect(html).toContain('title="weekly-digest · rev 3 · Sana"');
 		expect(html).toContain(">Sana · 1 trigger");
 		expect(html).toContain("last run completed");
@@ -814,6 +820,7 @@ describe("SkillsPage", () => {
 			{ limit: 200, offset: 0 },
 			expect.objectContaining({ signal: expect.any(AbortSignal) }),
 		);
-		expect(container.textContent).toContain("Scheduled · 0 9 * * 1");
+		expect(container.textContent).toContain("Scheduled · Every Monday at");
+		expect(container.textContent).not.toContain(baseSchedule.cron);
 	});
 });

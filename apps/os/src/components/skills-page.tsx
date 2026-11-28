@@ -64,8 +64,11 @@ import {
 	useOsFormattingPreferences,
 	formatCount,
 	humanize,
+	osLocale,
+	osTimeZone,
 	sentenceCase,
 } from "@/lib/format";
+import { scheduleInWords } from "@/lib/skill-schedule-words";
 import {
 	SKILL_SCHEDULES_LIMIT,
 	skillCatalogQueryOptions,
@@ -274,6 +277,7 @@ export function skillDetailLabel(skill: SkillEntry): string {
  */
 export function scheduleSummary(
 	schedules: readonly SkillSchedule[],
+	options: { timeZone?: string; locale?: string } = {},
 ): { tone: ChipTone; label: string } | null {
 	if (schedules.length === 0) return null;
 	const enabled = schedules.filter((schedule) => schedule.enabled);
@@ -291,9 +295,15 @@ export function scheduleSummary(
 			schedule.lastError != null || schedule.lastBudgetBlockedAt != null,
 	);
 	const first = enabled[0];
+	// The stored expression stays out of the chip; the cadence reads in words.
+	const cadence = first
+		? scheduleInWords(first.cron, options.timeZone ?? "UTC", {
+				locale: options.locale ?? "en-US",
+			}).text
+		: null;
 	const label =
 		enabled.length === 1 && first
-			? `scheduled · ${first.cron}`
+			? `scheduled${cadence ? ` · ${cadence}` : ""}`
 			: `${enabled.length} schedules`;
 	return { tone: failing ? "warn" : "active", label };
 }
@@ -493,7 +503,10 @@ export function WorkflowRow({
 	LinkComponent?: ComponentType<CardRunLinkProps>;
 }) {
 	useOsFormattingPreferences();
-	const schedule = scheduleSummary(schedules);
+	const schedule = scheduleSummary(schedules, {
+		timeZone: osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+		locale: osLocale(),
+	});
 	const latestRun = health?.latestRun ?? null;
 	const latestRunAt = latestRun?.completedAt ?? latestRun?.startedAt ?? null;
 	return (

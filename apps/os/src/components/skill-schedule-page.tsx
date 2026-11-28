@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useReducer, useState } from "react";
 import type { SkillSchedule } from "@tedix/api-contract/contracts/cognitive";
+import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -164,7 +165,9 @@ export function SkillSchedulePage() {
 									</Text>
 									{schedule.lastError ? (
 										<Text as="span" role="label" tone="warning">
-											Last error: {schedule.lastError}
+											Last error:{" "}
+											{plainRunErrorReason(schedule.lastError) ??
+												"The run did not say why it failed."}
 										</Text>
 									) : null}
 									{schedule.lastBudgetBlockedAt ? (
@@ -232,6 +235,9 @@ export function SkillSchedulePage() {
 											<ul className="m-0 grid min-w-0 list-none gap-0.5 px-2 pt-1 pb-2">
 												{[
 													`Stored schedule (UTC): ${schedule.cron}`,
+													...(schedule.lastError
+														? [`Recorded error: ${schedule.lastError}`]
+														: []),
 													...(schedule.lastBudgetAdmissionClass
 														? [
 																`Spending class: ${schedule.lastBudgetAdmissionClass.replace(/_/g, " ")}`,

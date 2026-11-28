@@ -29,6 +29,8 @@ import {
 	installedAppEligibilityQueryOptions,
 	skillDetailQueryOptions,
 } from "@/lib/os-query-options";
+import { osLocale, osTimeZone, useOsFormattingPreferences } from "@/lib/format";
+import { scheduleInWords } from "@/lib/skill-schedule-words";
 import {
 	type InstalledAppStatus,
 	type SkillConnection,
@@ -143,6 +145,16 @@ function SkillOwnerSection({ skill }: { skill: SkillEntry }) {
 
 /** Who depends on this skill, as each user declared it. */
 function SkillUsedBySection({ usedBy }: { usedBy: readonly SkillUser[] }) {
+	useOsFormattingPreferences();
+	const timezone =
+		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const locale = osLocale();
+	const schedules = usedBy.filter(
+		(user): user is SkillUser & { cron: string } =>
+			user.kind === "schedule" &&
+			typeof user.cron === "string" &&
+			user.cron.length > 0,
+	);
 	return (
 		<PageSection aria-labelledby="skill-used-by-title">
 			<SectionHeader>
@@ -159,21 +171,59 @@ function SkillUsedBySection({ usedBy }: { usedBy: readonly SkillUser[] }) {
 					Nothing has said that it uses this skill.
 				</Text>
 			) : (
-				<ul className="m-0 grid list-none gap-2 p-0">
-					{usedBy.map((user) => (
-						<li
-							key={user.key}
-							className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
-						>
-							<Text role="body" className="wrap-anywhere">
-								{user.label}
-							</Text>
-							{user.blocksArchive ? (
-								<Badge variant="warning">Stops if archived</Badge>
-							) : null}
-						</li>
-					))}
-				</ul>
+				<div className="grid min-w-0 gap-3">
+					<ul className="m-0 grid list-none gap-2 p-0">
+						{usedBy.map((user) => {
+							const cadence =
+								user.kind === "schedule" && user.cron
+									? (scheduleInWords(user.cron, timezone, { locale }).text ??
+										"Custom schedule")
+									: null;
+							return (
+								<li
+									key={user.key}
+									className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+								>
+									<span className="grid min-w-0 gap-0.5">
+										<Text role="body" className="wrap-anywhere">
+											{user.label}
+										</Text>
+										{cadence ? (
+											<Text as="span" role="label" tone="secondary">
+												{cadence}
+											</Text>
+										) : null}
+									</span>
+									{user.blocksArchive ? (
+										<Badge variant="warning">Stops if archived</Badge>
+									) : null}
+								</li>
+							);
+						})}
+					</ul>
+					{schedules.length > 0 ? (
+						<Collapsible>
+							<CollapsibleDefaultTrigger>
+								Technical details
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent keepMounted>
+								<ul className="m-0 grid min-w-0 list-none gap-0.5 px-2 pt-1 pb-2">
+									{schedules.map((user) => (
+										<li key={user.key}>
+											<Text
+												role="label"
+												tone="mono-secondary"
+												className="m-0 wrap-anywhere"
+											>
+												{`Stored schedule (UTC): ${user.cron}`}
+											</Text>
+										</li>
+									))}
+								</ul>
+							</CollapsibleDefaultContent>
+						</Collapsible>
+					) : null}
+				</div>
 			)}
 		</PageSection>
 	);

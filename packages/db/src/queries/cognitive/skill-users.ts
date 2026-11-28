@@ -22,6 +22,8 @@ export interface SkillUser {
 	key: string;
 	kind: "local_runner" | "schedule" | "factory" | "workspace" | "owner_tedi";
 	factorySlug?: string | null;
+	/** The stored cron expression; technical detail, not part of the label. */
+	cron?: string | null;
 	/** One plain sentence, such as "Read by 4 local runners on mac-1 on every pass (last seen today)". */
 	label: string;
 	lastSeenAt: string | null;
@@ -153,7 +155,8 @@ export async function listSkillUsers(
 		users.push({
 			key: `schedule:${row.scheduleId}`,
 			kind: "schedule",
-			label: `Runs on a schedule (${row.cron})${row.lastFireAt ? `, ${seen(row.lastFireAt, now).replace("seen", "run")}` : ""}`,
+			label: `Runs on a schedule${row.lastFireAt ? `, ${seen(row.lastFireAt, now).replace("seen", "run")}` : ""}`,
+			cron: row.cron,
 			lastSeenAt: row.lastFireAt,
 			blocksArchive: true,
 		});

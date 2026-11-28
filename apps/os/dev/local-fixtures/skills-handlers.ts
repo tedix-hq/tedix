@@ -40,6 +40,7 @@ import {
 	delegationProfile,
 	EXPERTISE,
 	fixtureSkillEntry,
+	fixtureSkillUsedBy,
 	KNOWLEDGE,
 	LOCAL_WORKFLOW_SOURCE,
 	localSkillDrafts,
@@ -164,11 +165,14 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			total: entries.length,
 		};
 	},
-	"skills/get": (input: { id: string }) => ({
-		entry:
-			SKILLS.map(fixtureSkillEntry).find((entry) => entry.id === input.id) ??
-			null,
-	}),
+	"skills/get": (input: { id: string }) => {
+		const entry = SKILLS.map(fixtureSkillEntry).find(
+			(row) => row.id === input.id,
+		);
+		return entry
+			? { entry, usedBy: fixtureSkillUsedBy(entry.id) }
+			: { entry: null };
+	},
 	"skills/improve": (input: {
 		id: string;
 		lifecycleState?: string;

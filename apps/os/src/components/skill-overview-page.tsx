@@ -29,6 +29,7 @@ import { ListQueryBoundary } from "@/components/list-query-boundary";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillRunChart } from "@/components/skill-run-chart";
 import { SkillConnectionsList } from "@/components/skill-settings-page";
+import { SkillRunDiagnostics } from "@/components/skill-run-diagnostics";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import {
 	installedAppEligibilityQueryOptions,
@@ -289,6 +290,9 @@ function RecentRunRow({ run }: { run: SkillRunSummary }) {
 				>
 					{result.text}
 				</Text>
+			) : null}
+			{run.status === "failed" && run.errorPreview ? (
+				<SkillRunDiagnostics error={run.errorPreview} />
 			) : null}
 			<Collapsible open={open} onOpenChange={setOpen}>
 				<CollapsibleDefaultTrigger>

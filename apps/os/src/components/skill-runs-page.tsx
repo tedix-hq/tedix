@@ -45,6 +45,7 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { ListQueryBoundary } from "@/components/list-query-boundary";
+import { SkillRunDiagnostics } from "@/components/skill-run-diagnostics";
 import { osApi } from "@/lib/api";
 import {
 	SKILL_RUN_PAGE_SIZE,
@@ -446,6 +447,11 @@ export function SkillRunTable({
 								) : (
 									"—"
 								)}
+								{run.status === "failed" && run.errorPreview ? (
+									<div className="mt-1">
+										<SkillRunDiagnostics error={run.errorPreview} />
+									</div>
+								) : null}
 								{stuck && canCancel ? (
 									<div className="mt-1">
 										<CancelStuckRun runId={run.id} />
