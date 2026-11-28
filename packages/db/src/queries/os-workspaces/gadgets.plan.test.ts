@@ -1,4 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import {
@@ -7,6 +9,7 @@ import {
 	osWorkspaces,
 } from "../../schema/os-workspaces";
 import { createD1Facade } from "../../test/d1-facade";
+import { createPGliteFacade } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
 	createOsGadgetRevision,
@@ -157,5 +160,71 @@ it("seeks Work apps past unrelated manifests and revision history with bounded o
 		expect(await listOsWorkApps(db, "org", { userIds: [] }, 201)).toEqual([]);
 	} finally {
 		sqlite.close();
+	}
+});
+
+it("seeks Postgres card sources through the partial index and keeps membership", async () => {
+	const { db, engine, close } = await createPGliteFacade();
+	try {
+		for (const migration of readMigrationFiles({
+			migrationsFolder: fileURLToPath(
+				new URL("../../../drizzle-pg", import.meta.url),
+			),
+		}))
+			for (const ddl of migration.sql) await engine.exec(ddl);
+		// 1,200 unrelated apps in the reader's organization, each with history.
+		await engine.exec(`SET session_replication_role = replica;
+			INSERT INTO os_gadgets (id, organization_id, workspace_id, name, status, current_revision_id, created_by_kind, created_by_id, created_at)
+			SELECT 'plain-'||x, 'org', 'ws', 'plain-'||x, 'active', 'plain-'||x||'-2', 'user', 'ada', lpad(x::text, 8, '0') FROM generate_series(1, 1200) x;
+			INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id)
+			SELECT 'plain-'||x||'-'||v, 'org', 'plain-'||x, v, '{"entry":"tedix:runtime/v1","config":{"settings":{}},"pad":"'||repeat('x', 2000)||'"}', 'user', 'ada' FROM generate_series(1, 1200) x, generate_series(1, 2) v;
+			INSERT INTO os_gadgets (id, organization_id, workspace_id, name, status, current_revision_id, created_by_kind, created_by_id, created_at) VALUES
+				('review', 'org', 'ws', 'review', 'active', 'review-1', 'user', 'ada', 'a'),
+				('legacy', 'org', 'ws', 'legacy', 'active', 'legacy-1', 'user', 'ada', 'b'),
+				('deck', 'org', 'ws', 'deck', 'active', 'deck-1', 'user', 'ada', 'c'),
+				('archived', 'org', 'ws', 'archived', 'archived', 'archived-1', 'user', 'ada', 'd'),
+				('replaced', 'org', 'ws', 'replaced', 'active', 'replaced-2', 'user', 'ada', 'e'),
+				('other', 'other-org', 'ws-2', 'other', 'active', 'other-1', 'user', 'ada', 'f');
+			INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id) VALUES
+				('review-1', 'org', 'review', 1, '{"entry":"tedix:app/card-review"}', 'user', 'ada'),
+				('legacy-1', 'org', 'legacy', 1, '{"entry":"tedix:app/decision-deck"}', 'user', 'ada'),
+				('deck-1', 'org', 'deck', 1, '{"entry":"tedix:runtime/v1","config":{"settings":{"workView":"deck"}}}', 'user', 'ada'),
+				('archived-1', 'org', 'archived', 1, '{"entry":"tedix:app/card-review"}', 'user', 'ada'),
+				('replaced-1', 'org', 'replaced', 1, '{"entry":"tedix:app/card-review"}', 'user', 'ada'),
+				('replaced-2', 'org', 'replaced', 2, '{"entry":"tedix:runtime/v1"}', 'user', 'ada'),
+				('other-1', 'other-org', 'other', 1, '{"entry":"tedix:app/card-review","config":{"weightUpdate":{}}}', 'user', 'ada');
+			ANALYZE os_gadgets; ANALYZE os_gadget_revisions;`);
+		let statement = { text: "", params: [] as unknown[] };
+		const query = engine.query.bind(engine);
+		engine.query = ((text: string, params: unknown[], options: never) => {
+			statement = { text, params };
+			return query(text, params, options);
+		}) as typeof engine.query;
+		expect(
+			(await listCardSourceApps(db, { organizationId: "org", limit: 201 })).map(
+				({ gadget, revision }) => [gadget.id, revision.id],
+			),
+		).toEqual([
+			["review", "review-1"],
+			["legacy", "legacy-1"],
+			["deck", "deck-1"],
+		]);
+		const plan = (
+			await query<{ "QUERY PLAN": string }>(
+				`EXPLAIN ${statement.text}`,
+				statement.params,
+			)
+		).rows
+			.map((row) => row["QUERY PLAN"])
+			.join("\n");
+		expect(plan).toContain("os_gadget_revisions_card_source_org_idx");
+		expect(plan).not.toContain("Seq Scan on os_gadget_revisions");
+		expect(
+			(
+				await listCardSourceApps(db, { weightUpdateOnly: true, limit: 500 })
+			).map(({ gadget }) => gadget.id),
+		).toEqual(["other"]);
+	} finally {
+		await close();
 	}
 });

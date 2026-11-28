@@ -1,0 +1,1 @@
+CREATE INDEX "os_gadget_revisions_card_source_org_idx" ON "os_gadget_revisions" ("organization_id","gadget_id","id") WHERE (("manifest"::jsonb #>> '{entry}') IN ('tedix:app/card-review', 'tedix:app/decision-deck') OR (("manifest"::jsonb #>> '{entry}') = 'tedix:runtime/v1' AND ("manifest"::jsonb #>> '{config,settings,workView}') = 'deck'));

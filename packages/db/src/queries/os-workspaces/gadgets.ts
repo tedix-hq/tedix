@@ -625,12 +625,19 @@ export async function listCardSourceApps(
 ) {
 	const osGadgets = coreTable(db, d1OsGadgets);
 	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
-	const manifest =
-		coreStore(db) === "postgres"
-			? sql`${osGadgetRevisions.manifest}::jsonb`
-			: osGadgetRevisions.manifest;
-	const entry = jsonRead(db, manifest, ["entry"]);
-	const workView = jsonRead(db, manifest, ["config", "settings", "workView"]);
+	// Postgres paths are literals so the predicate matches the partial index
+	// os_gadget_revisions_card_source_org_idx under any plan mode.
+	const postgres = coreStore(db) === "postgres";
+	const entry = postgres
+		? sql`(${osGadgetRevisions.manifest}::jsonb #>> '{entry}')`
+		: jsonRead(db, osGadgetRevisions.manifest, ["entry"]);
+	const workView = postgres
+		? sql`(${osGadgetRevisions.manifest}::jsonb #>> '{config,settings,workView}')`
+		: jsonRead(db, osGadgetRevisions.manifest, [
+				"config",
+				"settings",
+				"workView",
+			]);
 	return db
 		.select({
 			gadget: prefixedColumns(osGadgets, "gadget"),

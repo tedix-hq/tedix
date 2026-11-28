@@ -102,7 +102,6 @@
 	"organizations.organizations_descope_tenant_id_unique: expression or partial index must be ported by its lane",
 	"os_gadget_executions.idx_os_gadget_executions_inline_bodies: expression or partial index must be ported by its lane",
 	"os_gadget_executions.idx_os_gadget_executions_org_workspace_environment_latest: expression or partial index must be ported by its lane",
-	"os_gadget_revisions.os_gadget_revisions_card_source_org_idx: expression or partial index must be ported by its lane",
 	"os_workspace_resources.os_workspace_resources_provider_object_unique: expression or partial index must be ported by its lane",
 	"principal_identities.chk_principal_identity_provider: check must be ported by its lane",
 	"principal_identities.chk_principal_identity_issuer: check must be ported by its lane",

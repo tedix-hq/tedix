@@ -7283,6 +7283,12 @@ export const osGadgetRevisions = pgTable(
 			t["revision"],
 		),
 		index("os_gadget_revisions_org_idx").on(t["organizationId"]),
+		// Match listCardSourceApps so unrelated manifests are skipped before the join.
+		index("os_gadget_revisions_card_source_org_idx")
+			.on(t["organizationId"], t["gadgetId"], t["id"])
+			.where(
+				sql`((${t["manifest"]}::jsonb #>> '{entry}') IN ('tedix:app/card-review', 'tedix:app/decision-deck') OR ((${t["manifest"]}::jsonb #>> '{entry}') = 'tedix:runtime/v1' AND (${t["manifest"]}::jsonb #>> '{config,settings,workView}') = 'deck'))`,
+			),
 		foreignKey({
 			name: "os_gadget_revisions_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],

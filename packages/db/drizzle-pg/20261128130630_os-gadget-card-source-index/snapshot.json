@@ -1,0 +1,71 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "4ed20ae8-8aba-4384-b37a-88cefca9b74d",
+	"prevIds": ["39c993e7-9181-4706-b896-352926671189"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_gadget_revisions",
+				"os_gadget_revisions_card_source_org_idx"
+			],
+			"writes": [
+				"s|idx|public.os_gadget_revisions_card_source_org_idx",
+				"n|idx|public.os_gadget_revisions_card_source_org_idx",
+				"e|idx|public.os_gadget_revisions_card_source_org_idx",
+				"n|rel|public.os_gadget_revisions_card_source_org_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_gadget_revisions",
+				"n|sch|public",
+				"n|col|public.os_gadget_revisions.organization_id",
+				"n|col|public.os_gadget_revisions.gadget_id",
+				"n|col|public.os_gadget_revisions.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_gadget_revisions",
+				"name": "os_gadget_revisions_card_source_org_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "gadget_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "((\"manifest\"::jsonb #>> '{entry}') IN ('tedix:app/card-review', 'tedix:app/decision-deck') OR ((\"manifest\"::jsonb #>> '{entry}') = 'tedix:runtime/v1' AND (\"manifest\"::jsonb #>> '{config,settings,workView}') = 'deck'))",
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}
