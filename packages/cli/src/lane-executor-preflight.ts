@@ -1,15 +1,22 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import type { LocalExecutor } from "./lane-routing";
+import { openCodeLaneEnv } from "./opencode-lane-env";
 
 const PREFLIGHT_TIMEOUT_MS = 35_000;
 const PREFLIGHT_CACHE_MS = 5 * 60_000;
 const PREFLIGHT_RETRY_MS = 30_000;
 
-type PreflightExecutor = Extract<LocalExecutor, "codex" | "claude-code">;
+type PreflightExecutor = Extract<
+	LocalExecutor,
+	"codex" | "claude-code" | "opencode"
+>;
 type Probe = (
 	executor: PreflightExecutor,
 	cwd: string,
@@ -182,15 +189,47 @@ function claudePreflight(cwd: string): Promise<string | undefined> {
 	});
 }
 
+/**
+ * OpenCode sends an empty gateway credential when its config names a token
+ * that nothing supplies; every model call is then refused.
+ */
+export function openCodePreflight(
+	env = process.env,
+	laneEnv: typeof openCodeLaneEnv = openCodeLaneEnv,
+) {
+	const dir = join(
+		env.XDG_CONFIG_HOME || join(homedir(), ".config"),
+		"opencode",
+	);
+	const needsToken = ["opencode.jsonc", "opencode.json"].some((name) => {
+		try {
+			return readFileSync(join(dir, name), "utf8").includes(
+				"{env:CF_AI_GATEWAY_TOKEN}",
+			);
+		} catch {
+			return false;
+		}
+	});
+	if (!needsToken) return;
+	try {
+		if (laneEnv(env).CF_AI_GATEWAY_TOKEN) return;
+	} catch (error) {
+		return error instanceof Error ? error.message : String(error);
+	}
+	return "OpenCode config needs CF_AI_GATEWAY_TOKEN, but neither the environment nor the Keychain item CF_AI_GATEWAY_TOKEN supplies it";
+}
+
 export function cachedExecutorPreflight(
 	cwd: string,
 	onFailure: (executor: PreflightExecutor, reason: string) => void,
 	probe: Probe = (executor, cwd) =>
 		executor === "codex"
 			? codexPreflight(cwd)
-			: claudeSignedIn(cwd).then(
-					async (signedOut) => signedOut ?? (await claudePreflight(cwd)),
-				),
+			: executor === "opencode"
+				? Promise.resolve(openCodePreflight())
+				: claudeSignedIn(cwd).then(
+						async (signedOut) => signedOut ?? (await claudePreflight(cwd)),
+					),
 ) {
 	const cache = new Map<
 		PreflightExecutor,
@@ -202,7 +241,12 @@ export function cachedExecutorPreflight(
 	>();
 	const pending = new Map<PreflightExecutor, Promise<string | undefined>>();
 	return async (executor: LocalExecutor) => {
-		if (executor !== "codex" && executor !== "claude-code") return;
+		if (
+			executor !== "codex" &&
+			executor !== "claude-code" &&
+			executor !== "opencode"
+		)
+			return;
 		const prior = cache.get(executor);
 		if (prior && Date.now() < prior.nextAt) return prior.reason;
 		const running = pending.get(executor);

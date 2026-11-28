@@ -9885,12 +9885,12 @@ ${message.body}`,
 	}
 	private async admissionHistory(itemId: string) {
 		const data: WorkAttempt[] = [];
-		let cursor: { startedAt: string; id: string } | undefined;
+		let cursor: { at: string; id: string } | undefined;
 		const seen = new Set<string>();
 		do {
 			const page = await this.call<{
 				data: WorkAttempt[];
-				nextCursor: { startedAt: string; id: string } | null;
+				nextCursor: { at: string; id: string } | null;
 			}>([
 				"work",
 				"dispatch-attempts",
@@ -9902,7 +9902,7 @@ ${message.body}`,
 				!Array.isArray(page.data) ||
 				(page.nextCursor !== null &&
 					(!isRecord(page.nextCursor) ||
-						typeof page.nextCursor.startedAt !== "string" ||
+						typeof page.nextCursor.at !== "string" ||
 						typeof page.nextCursor.id !== "string" ||
 						!page.data.length ||
 						seen.has(JSON.stringify(page.nextCursor))))

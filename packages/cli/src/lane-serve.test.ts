@@ -506,7 +506,7 @@ function fixture({
 						data,
 						nextCursor:
 							offset + data.length < control.history.data.length
-								? { startedAt: last!.startedAt, id: last!.id }
+								? { at: last!.startedAt, id: last!.id }
 								: null,
 					};
 				}
@@ -2215,7 +2215,7 @@ describe("dispatcher admission", () => {
 				{
 					limit: 100,
 					cursor: {
-						startedAt: f.control.history.data.find(
+						at: f.control.history.data.find(
 							(row) => row.id === "historical-99",
 						)!.startedAt,
 						id: "historical-99",

@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import {
 	chmodSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -8,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openCodePreflight } from "./lane-executor-preflight";
 import { createOpenCodeLaneThread } from "./opencode-lane-thread";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import { openCodeExportHasNoToolAction, runLaneProcess } from "./lane-run";
@@ -42,6 +44,21 @@ it("loads a gateway token only into the child and preserves an environment overr
 	).toBe("environment-token");
 	expect(
 		openCodeLaneEnv({}, () => undefined).CF_AI_GATEWAY_TOKEN,
+	).toBeUndefined();
+});
+it("fails pre-flight only when the config names a gateway token that nothing supplies", () => {
+	const dir = fixture();
+	const env = { XDG_CONFIG_HOME: dir };
+	const missing = () => ({});
+	expect(openCodePreflight(env, missing)).toBeUndefined();
+	mkdirSync(join(dir, "opencode"));
+	writeFileSync(
+		join(dir, "opencode", "opencode.jsonc"),
+		'{"provider":{"azure":{"options":{"headers":{"cf-aig-authorization":"Bearer {env:CF_AI_GATEWAY_TOKEN}"}}}}}',
+	);
+	expect(openCodePreflight(env, missing)).toContain("CF_AI_GATEWAY_TOKEN");
+	expect(
+		openCodePreflight(env, () => ({ CF_AI_GATEWAY_TOKEN: "fictional-token" })),
 	).toBeUndefined();
 });
 it("recovers a stopped backend before resuming, falls back only on missing session, and never prompts during allocation", async () => {
