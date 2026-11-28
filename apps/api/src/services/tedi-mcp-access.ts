@@ -99,7 +99,7 @@ function assignmentFromRows(params: {
 	};
 }
 
-function appHasAihMcpResource(app: App): boolean {
+export function appHasAihMcpResource(app: Pick<App, "metadata">): boolean {
 	const metadata = app.metadata;
 	if (!metadata || typeof metadata !== "object") return false;
 	const mcpConfig = (metadata as { mcpConfig?: unknown }).mcpConfig;

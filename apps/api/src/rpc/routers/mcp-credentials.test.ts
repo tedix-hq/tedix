@@ -4,6 +4,7 @@ import {
 	getMcpBaseDomain,
 	matchesPersistedHomeDelegation,
 } from "./mcp-credentials";
+import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 
 const tuple = { tediId: "tedi-cto", runId: "child-run", workItemId: "work-1" };
 
@@ -132,6 +133,36 @@ describe("delegated MCP credential issuer fence", () => {
 				{ ...row, metadata: { homePlan: { assignments: [] } } },
 				tuple,
 			),
+		).toBe(false);
+	});
+});
+
+describe("appHasAihMcpResource", () => {
+	it("lists only apps resolve() can mint an AIH credential for", () => {
+		expect(
+			appHasAihMcpResource({
+				metadata: { mcpConfig: { descopeResourceId: "res_1" } },
+			}),
+		).toBe(true);
+		// Catalog connection-provider proxies and aggregate surfaces carry FGA
+		// assignments but no standalone Descope resource; listing them makes
+		// every connect fail with missing_descope_aih_resource.
+		expect(appHasAihMcpResource({ metadata: { mcpConfig: {} } })).toBe(false);
+		expect(appHasAihMcpResource({ metadata: null })).toBe(false);
+		expect(
+			appHasAihMcpResource({
+				metadata: { mcpConfig: { descopeResourceId: "" } },
+			}),
+		).toBe(false);
+		expect(
+			appHasAihMcpResource({
+				metadata: { mcpConfig: { descopeResourceId: "   " } },
+			}),
+		).toBe(false);
+		expect(
+			appHasAihMcpResource({
+				metadata: { mcpConfig: { descopeResourceId: 42 } },
+			}),
 		).toBe(false);
 	});
 });

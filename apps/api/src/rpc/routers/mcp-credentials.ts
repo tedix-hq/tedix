@@ -38,6 +38,7 @@ import {
 	getCachedAihToken,
 	setCachedAihToken,
 } from "../../lib/aih-token-cache";
+import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 import { requireTediRequestIdentity } from "../org-scope";
 import type { BaseContext } from "../orpc";
 import { withTediAuth } from "../orpc";
@@ -367,7 +368,14 @@ export const listServers = os.listServers
 			);
 			const assignedSet = new Set(Object.keys(assignedRoles));
 			const filteredApps = orgApps.filter(
-				(app) => app.slug && assignedSet.has(app.id),
+				// resolve() can only mint a bearer for an app MCP server when
+				// mcpConfig.descopeResourceId names its Descope AIH resource.
+				// Catalog connection-provider proxies and aggregate surfaces
+				// carry FGA assignments but no standalone MCP resource, so
+				// advertising them here only produces
+				// missing_descope_aih_resource failures on every connect.
+				(app) =>
+					app.slug && assignedSet.has(app.id) && appHasAihMcpResource(app),
 			);
 
 			const baseDomain = getMcpBaseDomain({
