@@ -189,6 +189,13 @@ try {
 		const cards = page.locator("[data-approval-card]");
 		await cards.first().waitFor();
 		await page.getByText(`${WAITING} waiting`).first().waitFor();
+		await page
+			.locator("header.topbar")
+			.getByRole("button", {
+				name: `Activity and approvals: ${WAITING} waiting`,
+				exact: true,
+			})
+			.waitFor();
 		assert.equal(await cards.count(), WAITING, "Every request has a card");
 		assert.equal(
 			await page.getByText("Expired · 1").count(),

@@ -432,7 +432,7 @@ export function OsShell() {
 										)}
 										<SupportGetHelp organization={tenantLabel} />
 										<Suspense fallback={null}>
-											<ApprovalNotifications topbar />
+											<ApprovalNotifications />
 										</Suspense>
 										<TopbarSearch onOpenPalette={() => setPaletteOpen(true)} />
 										{phone ? (

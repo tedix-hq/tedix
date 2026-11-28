@@ -435,6 +435,9 @@ describe("ActivityPanel Needs you presentation", () => {
 		);
 		expect(html).toContain("Run tedi turn");
 		expect(html).toContain("Action in Tedix");
+		expect(html).toContain("Automatic rules");
+		expect(html).not.toContain("Auto-approval");
+		expect(html).not.toContain("Follow the suggestion");
 		expect(html).not.toContain("Tool call in Tedix");
 		expect(html).not.toContain("tedix unified");
 		expect(html).not.toContain("e2fb4691-0d31-40ad-b65d-5d652227f0e1");

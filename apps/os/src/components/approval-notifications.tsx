@@ -1,14 +1,13 @@
 import {
 	CaretRight,
+	ChatCircle,
 	Check,
 	CheckCircle,
-	DotsThree,
 	Pulse,
 	ShieldCheck,
 	X,
 } from "@phosphor-icons/react";
-import { type ReactNode, useContext, useState } from "react";
-import { createPortal } from "react-dom";
+import { type ReactNode, useState } from "react";
 import { ActivityAutoApproval } from "@/components/activity-auto-approval";
 import { ActivityHistory } from "@/components/activity-history";
 import { WorkspaceActivity } from "@/components/workspace-activity";
@@ -32,12 +31,6 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/kumo/dropdown-menu";
 import { Empty } from "@/components/kumo/empty";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
@@ -56,7 +49,6 @@ import {
 	TabsTrigger,
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
-import { OsTopbarMenuContext } from "@/components/os-topbar-actions-context";
 import { WORK_COUNT_DEFINITIONS } from "@/lib/work-counts";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -81,15 +73,11 @@ export const approvalGroupHeadingClassName =
 
 export function ApprovalNotifications({
 	conversationId = null,
-	topbar = false,
 	workspaceId = null,
 }: {
 	conversationId?: string | null;
-	topbar?: boolean;
 	workspaceId?: string | null;
 }) {
-	const topbarMenu = useContext(OsTopbarMenuContext);
-	const menu = topbar ? topbarMenu : null;
 	const [open, setOpen] = useState(false);
 	const { count } = useApprovalInbox({ conversationId });
 	const [tab, setTab] = useState<ActivityTab>("review");
@@ -102,46 +90,31 @@ export function ApprovalNotifications({
 
 	return (
 		<PopoverRoot open={open} onOpenChange={openPanel}>
-			{menu ? (
-				menu.target &&
-				createPortal(
-					<DropdownMenuItem onClick={() => openPanel(true)}>
-						<ShieldCheck aria-hidden size={18} />
-						Activity and approvals
-						{count > 0 ? <Badge>{count} waiting</Badge> : null}
-						{unread > 0 ? <Badge variant="info">{unread} unread</Badge> : null}
-					</DropdownMenuItem>,
-					menu.target,
-				)
-			) : (
-				<PopoverTrigger
-					render={
-						<Button
-							aria-label={`Activity and approvals: ${count === 0 ? "none" : count} waiting${unread > 0 ? `, ${unread} unread` : ""}`}
-							className="relative"
-							size="icon-sm"
-							title={`Activity and approvals. ${WORK_COUNT_DEFINITIONS.approvals}`}
-							variant={count > 0 ? "secondary" : "ghost"}
-						>
-							<ShieldCheck size={16} weight={count > 0 ? "bold" : "regular"} />
-							{count > 0 ? (
-								<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
-									{count > 99 ? "99+" : count}
-								</Badge>
-							) : (
-								<UnreadBadge
-									className="absolute -right-1 -top-1"
-									count={unread}
-									label="unread"
-								/>
-							)}
-						</Button>
-					}
-				/>
-			)}
+			<PopoverTrigger
+				render={
+					<Button
+						aria-label={`Activity and approvals: ${count === 0 ? "none" : count} waiting${unread > 0 ? `, ${unread} unread` : ""}`}
+						className="relative"
+						size="icon-sm"
+						title={`Activity and approvals. ${WORK_COUNT_DEFINITIONS.approvals}`}
+						variant={count > 0 ? "secondary" : "ghost"}
+					>
+						<ShieldCheck size={16} weight={count > 0 ? "bold" : "regular"} />
+						{count > 0 ? (
+							<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
+								{count > 99 ? "99+" : count}
+							</Badge>
+						) : (
+							<UnreadBadge
+								className="absolute -right-1 -top-1"
+								count={unread}
+								label="unread"
+							/>
+						)}
+					</Button>
+				}
+			/>
 			<PopoverContent
-				anchor={menu?.anchor}
-				finalFocus={menu?.anchor}
 				align="end"
 				className="flex w-[min(28rem,calc(100vw-2rem))] max-h-[min(40rem,var(--available-height))] flex-col gap-0 overflow-hidden p-0"
 				data-approvals-popover=""
@@ -211,7 +184,7 @@ export function ActivityPanel({
 				onValueChange={(value) => onTabChange(value as ActivityTab)}
 				value={tab}
 			>
-				<header className="z-10 grid shrink-0 gap-2 border-b border-kumo-hairline bg-kumo-base px-4 pt-3">
+				<header className="z-10 grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-b border-kumo-hairline bg-kumo-base px-4 pt-3">
 					<div className="grid min-w-0 gap-0.5">
 						{heading(
 							tab === "history"
@@ -245,7 +218,7 @@ export function ActivityPanel({
 							<UnreadBadge className="ml-1.5" count={unread} label="unread" />
 						</TabsTrigger>
 						<TabsTrigger className="px-2!" value="auto">
-							Auto-approval
+							Automatic rules
 						</TabsTrigger>
 						<TabsTrigger className="px-2!" value="history">
 							History
@@ -342,7 +315,11 @@ export function ActivityPanel({
 					) : (
 						<div className="grid grid-cols-[minmax(0,1fr)]">
 							{!here && inbox.workStartPending.length > 0 && (
-								<Link href="/work/approvals" className="px-4 py-3">
+								<Link
+									href="/work/approvals"
+									className="px-4 py-3"
+									onClick={onClose}
+								>
 									Review requests to start Work ({inbox.workStartPending.length}
 									)
 								</Link>
@@ -366,6 +343,7 @@ export function ActivityPanel({
 												items={row}
 												key={row[0]?.key}
 												onDecide={(choice) => void inbox.decide(row, choice)}
+												onNavigate={onClose}
 												onRefresh={() => void inbox.refresh()}
 											/>
 										))}
@@ -394,6 +372,7 @@ export function ActivityPanel({
 				<Link
 					className="flex min-h-9 w-full min-w-0 items-center justify-between rounded-md px-2 text-kumo-default type-tedix-control max-sm:min-h-11"
 					href="/work/approvals"
+					onClick={onClose}
 					variant="collection"
 				>
 					Open the approvals page
@@ -408,12 +387,15 @@ function ApprovalRow({
 	items,
 	busy,
 	onDecide,
+	onNavigate,
 	onRefresh,
 }: {
 	/** One request, or several identical ones decided together. */
 	items: readonly ApprovalListItem[];
 	busy: boolean;
 	onDecide: (choice: ApprovalChoice) => void;
+	/** Close the panel after following a link out of it. */
+	onNavigate: () => void;
 	/** Re-read the inbox; the Retry while a decision is being recorded. */
 	onRefresh: () => void;
 }) {
@@ -594,31 +576,16 @@ function ApprovalRow({
 						</Button>
 					</>
 				)}
-				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={
-							<Button
-								aria-label={`More actions for ${title}`}
-								className="ml-auto"
-								disabled={busy}
-								size="icon-sm"
-								variant="ghost"
-							>
-								<DotsThree size={16} weight="bold" />
-							</Button>
-						}
-					/>
-					<DropdownMenuContent align="end">
-						{item.resolution ? null : (
-							<DropdownMenuItem onClick={() => onDecide("recommended")}>
-								Follow the suggestion ({recommended.toLowerCase()})
-							</DropdownMenuItem>
-						)}
-						<DropdownMenuItem onClick={() => setExpanded((value) => !value)}>
-							{expanded ? "Hide details" : "Show details"}
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
+				{item.conversationId ? (
+					<Link
+						className="inline-flex min-h-8 items-center gap-1.5 px-2 type-tedix-control max-sm:min-h-11"
+						href={`/chat?conversation=${encodeURIComponent(item.conversationId)}`}
+						onClick={onNavigate}
+					>
+						<ChatCircle aria-hidden size={14} />
+						Ask the tedi
+					</Link>
+				) : null}
 			</div>
 		</li>
 	);

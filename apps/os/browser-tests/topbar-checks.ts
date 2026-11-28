@@ -18,6 +18,7 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 	try {
 		for (const [width, height, theme] of [
 			[375, 667, "dark"],
+			[768, 1024, "light"],
 			[1280, 900, "light"],
 		] as const) {
 			const page = await browser.newPage({
@@ -48,8 +49,19 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 			});
 			await capture(page, `${width}-${theme}`);
 			if (width < 820) {
-				assert.equal(await bar.getByRole("button").count(), 3);
-				for (const name of ["Toggle navigation", "Search", "More options"]) {
+				await bar
+					.getByRole("button", {
+						name: "Activity and approvals: none waiting",
+						exact: true,
+					})
+					.waitFor();
+				assert.equal(await bar.getByRole("button").count(), 4);
+				for (const name of [
+					"Toggle navigation",
+					"Activity and approvals: none waiting",
+					"Search",
+					"More options",
+				]) {
 					const box = await bar
 						.getByRole("button", { name, exact: true })
 						.boundingBox();
@@ -65,8 +77,13 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 					.evaluateAll((nodes) =>
 						nodes.map((node) => node.getBoundingClientRect().toJSON()),
 					);
-				const gap = bounds[2].x - (bounds[1].x + bounds[1].width);
-				assert(matchesGeometry(gap, 8), `Topbar gap needs 8px: ${gap}`);
+				for (const [left, right] of [
+					[bounds[1], bounds[2]],
+					[bounds[2], bounds[3]],
+				]) {
+					const gap = right.x - (left.x + left.width);
+					assert(matchesGeometry(gap, 8), `Topbar gap needs 8px: ${gap}`);
+				}
 				assert.equal(
 					await page.evaluate(
 						() => document.documentElement.scrollWidth > innerWidth,
@@ -79,7 +96,6 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 				assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
 					"Info",
 					"Get help",
-					"Activity and approvals",
 				]);
 				for (const item of await menu.getByRole("menuitem").all()) {
 					const box = await item.boundingBox();
@@ -118,10 +134,9 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 					.fill("Example report");
 				await page.keyboard.press("Escape");
 				await help.waitFor({ state: "hidden" });
-				await more.click();
-				await menu
-					.getByRole("menuitem", {
-						name: "Activity and approvals",
+				await bar
+					.getByRole("button", {
+						name: "Activity and approvals: none waiting",
 						exact: true,
 					})
 					.click();
@@ -182,42 +197,48 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 				);
 				// The whole shell sits inside the topbar's menu root; a route's
 				// own menu must still open and close on its own.
-				await page.goto(`${origin}/outputs`, {
-					waitUntil: "domcontentloaded",
-				});
-				const scope = page.getByRole("button", {
-					name: "All sharing",
-					exact: true,
-				});
-				await scope.click();
-				await menu.waitFor();
-				assert.equal(await page.getByRole("menu").count(), 1);
-				assert.equal(
-					await menu.getByRole("menuitem", { name: /^Created by you/ }).count(),
-					1,
-					"Route menu shows its own items",
-				);
-				assert.equal(await more.getAttribute("aria-expanded"), "false");
-				await page.keyboard.press("Escape");
-				await menu.waitFor({ state: "hidden" });
-				await more.click();
-				await menu.waitFor();
-				assert.equal(await page.getByRole("menu").count(), 1);
-				assert.equal(
-					await menu.getByRole("menuitem", { name: /^Created by you/ }).count(),
-					0,
-					"Topbar menu keeps route items out",
-				);
-				assert.equal(await scope.getAttribute("aria-expanded"), "false");
-				await page.keyboard.press("Escape");
-				await menu.waitFor({ state: "hidden" });
-				await scope.click();
-				await menu.getByRole("menuitem", { name: /^Created by you/ }).click();
-				await menu.waitFor({ state: "hidden" });
-				await page
-					.getByRole("button", { name: "Yours", exact: true })
-					.waitFor();
-				assert.equal(await more.getAttribute("aria-expanded"), "false");
+				if (width < 640) {
+					await page.goto(`${origin}/outputs`, {
+						waitUntil: "domcontentloaded",
+					});
+					const scope = page.getByRole("button", {
+						name: "All sharing",
+						exact: true,
+					});
+					await scope.click();
+					await menu.waitFor();
+					assert.equal(await page.getByRole("menu").count(), 1);
+					assert.equal(
+						await menu
+							.getByRole("menuitem", { name: /^Created by you/ })
+							.count(),
+						1,
+						"Route menu shows its own items",
+					);
+					assert.equal(await more.getAttribute("aria-expanded"), "false");
+					await page.keyboard.press("Escape");
+					await menu.waitFor({ state: "hidden" });
+					await more.click();
+					await menu.waitFor();
+					assert.equal(await page.getByRole("menu").count(), 1);
+					assert.equal(
+						await menu
+							.getByRole("menuitem", { name: /^Created by you/ })
+							.count(),
+						0,
+						"Topbar menu keeps route items out",
+					);
+					assert.equal(await scope.getAttribute("aria-expanded"), "false");
+					await page.keyboard.press("Escape");
+					await menu.waitFor({ state: "hidden" });
+					await scope.click();
+					await menu.getByRole("menuitem", { name: /^Created by you/ }).click();
+					await menu.waitFor({ state: "hidden" });
+					await page
+						.getByRole("button", { name: "Yours", exact: true })
+						.waitFor();
+					assert.equal(await more.getAttribute("aria-expanded"), "false");
+				}
 			} else {
 				assert.equal(await more.count(), 0);
 				await bar

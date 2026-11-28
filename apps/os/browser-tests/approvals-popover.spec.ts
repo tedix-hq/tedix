@@ -150,29 +150,11 @@ try {
 			await panel.getByRole("button", { name: /Hide details$/ }).count(),
 			1,
 		);
-		// The expanding panel slides the action row down; a press spanning
-		// the motion releases outside the moved trigger and Base UI cancels
-		// the menu it just opened. Settle the disclosure before pressing.
-		await settle(page);
-		// Overflow carries the secondary choices.
-		const moreActions = panel
-			.getByRole("button", { name: /^More actions for / })
-			.first();
-		await moreActions.focus();
-		await page.keyboard.press("Enter");
-		await page
-			.getByRole("menuitem", {
-				name: "Follow the suggestion (reject)",
-				exact: true,
-			})
-			.waitFor();
-		const menuBox = await page.getByRole("menu").boundingBox();
-		assert(
-			menuBox && menuBox.x >= 0 && menuBox.x + menuBox.width <= width,
-			"Menu fits",
+		// Row action hierarchy matches /work/approvals: no per-row DotsThree menu.
+		assert.equal(
+			await panel.getByRole("button", { name: /^More actions for / }).count(),
+			0,
 		);
-		await page.keyboard.press("Escape");
-		await page.getByRole("menu").waitFor({ state: "hidden" });
 		await capture(page, `approvals-details-${width}-${theme}`);
 		await page.keyboard.press("Escape");
 		await panel.waitFor({ state: "hidden" });
@@ -194,7 +176,7 @@ try {
 		await page.getByText("No approvals waiting", { exact: true }).waitFor();
 		await capture(page, `approvals-empty-${width}-${theme}`);
 		const emptyPanel = page.locator("[data-approvals-popover]");
-		await emptyPanel.getByRole("tab", { name: "Auto-approval" }).click();
+		await emptyPanel.getByRole("tab", { name: "Automatic rules" }).click();
 		await emptyPanel.getByText("No saved rules", { exact: true }).waitFor();
 		await emptyPanel
 			.getByRole("button", { name: "How approvals work" })
@@ -287,6 +269,12 @@ try {
 				.count(),
 			1,
 		);
+		assert.equal(
+			await activity
+				.getByRole("link", { name: "Ask the tedi", exact: true })
+				.count(),
+			2,
+		);
 		await activity
 			.getByText("Create draft in Google Gmail", { exact: true })
 			.waitFor();
@@ -304,7 +292,7 @@ try {
 		if (width === 320) await assertStableTabOverflow(page);
 
 		// Automatic rules and their explanation are separate from history.
-		await activity.getByRole("tab", { name: "Auto-approval" }).click();
+		await activity.getByRole("tab", { name: "Automatic rules" }).click();
 		await activity.getByRole("button", { name: "How approvals work" }).click();
 		await activity.getByText("Reading information", { exact: true }).waitFor();
 		await activity.getByText("Deleting data", { exact: true }).waitFor();
@@ -387,6 +375,65 @@ try {
 			.getByRole("button", { name: "Actions", exact: true })
 			.click();
 		await history.getByText("Add note", { exact: true }).waitFor();
+		await page.close();
+	}
+
+	// Spot-check the 5-tab workspace-scoped popover at 390px: no horizontal
+	// clipping on the popover or tablist, and every tab is reachable.
+	{
+		const browser = await chromium.launch();
+		browsers.push(browser);
+		const page = await browser.newPage({
+			viewport: { width: 390, height: 844 },
+			colorScheme: "dark",
+			hasTouch: true,
+		});
+		activePage = page;
+		scenario = "chromium 390x844 dark workspace-5-tabs";
+		await page.goto(
+			`${server.origin}${fixturePath}?theme=dark&activity&workspace`,
+		);
+		await page
+			.getByRole("button", {
+				name: "Activity and approvals: 6 waiting",
+				exact: true,
+			})
+			.click();
+		const panel = page.locator("[data-approvals-popover]");
+		await panel.waitFor();
+		await page.evaluate(() => document.fonts.ready);
+		await fits(page, 390);
+		const tablist = panel.getByRole("tablist");
+		const tabs = tablist.getByRole("tab");
+		assert.equal(await tabs.count(), 5, "Workspace popover renders all 5 tabs");
+		const tablistBox = await tablist.boundingBox();
+		const panelBox = await panel.boundingBox();
+		assert(
+			tablistBox &&
+				panelBox &&
+				tablistBox.x >= panelBox.x &&
+				tablistBox.x + tablistBox.width <= panelBox.x + panelBox.width + 0.5,
+			"Tablist stays within popover bounds at 390px",
+		);
+		// Reach the rightmost tab via overflow scroll control or direct scroll.
+		const scrollRight = panel.getByRole("button", {
+			name: "Scroll Activity and approvals sections right",
+		});
+		if (await scrollRight.isVisible()) {
+			await scrollRight.click();
+			await settle(page);
+		}
+		const workspaceTab = panel.getByRole("tab", {
+			name: "Workspace",
+			exact: true,
+		});
+		await workspaceTab.scrollIntoViewIfNeeded();
+		await workspaceTab.click();
+		await panel
+			.getByText("What applies without asking", { exact: true })
+			.waitFor();
+		await fits(page, 390);
+		await capture(page, "activity-workspace-5tabs-390-dark");
 		await page.close();
 	}
 	console.log(

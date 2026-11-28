@@ -28,6 +28,9 @@ const empty = params.has("empty") || probe;
 const activity = params.has("activity") || probe;
 // `unread` seeds 30 unread rows: long unbroken workspace names and file titles.
 const unread = params.has("unread");
+const workspaceId = params.has("workspace")
+	? "00000030-0000-4000-8000-000000000001"
+	: null;
 document.documentElement.classList.toggle("dark", dark);
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
@@ -337,7 +340,7 @@ if (unread) {
 createRoot(document.getElementById("root")!).render(
 	<QueryClientProvider client={client}>
 		<header style={{ display: "flex", justifyContent: "flex-end", padding: 8 }}>
-			<ApprovalNotifications />
+			<ApprovalNotifications workspaceId={workspaceId} />
 		</header>
 	</QueryClientProvider>,
 );
