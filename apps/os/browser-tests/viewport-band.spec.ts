@@ -24,7 +24,7 @@ try {
 		await accounts.waitFor();
 		const capabilityRail = page.locator("[data-capability-nav]");
 		await capabilityRail.waitFor({ state: "attached" });
-		assert.equal(await capabilityRail.isVisible(), width >= 768);
+		assert.equal(await capabilityRail.isVisible(), true);
 		await accounts.click();
 		await page.waitForURL((url) => url.pathname === "/account/connections");
 		await page.close();

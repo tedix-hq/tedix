@@ -168,9 +168,7 @@ export function OsSettingsFrame({
 			/>
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<SettingsMenuTrigger label={active?.label} />
-				{/* Below md the menu row is already the one navigation row; a page's
-				    own capability rail would stack a second strip under it. */}
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto max-md:[&_[data-capability-nav]]:hidden">
+				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
 					{children}
 				</div>
 			</div>
