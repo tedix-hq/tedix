@@ -161,6 +161,55 @@ function provider() {
 }
 
 describe("tenant AI Search restore permit", () => {
+	test("serves local reads while remote admission waits and refuses a denied borrower", async () => {
+		const identity = await site();
+		const coordinator = coordinators.get(
+			coordinators.idFromName(identity.slug),
+		);
+		const entered = Promise.withResolvers<void>();
+		const admission = Promise.withResolvers<boolean>();
+		await runInDurableObject(coordinator, (instance) => {
+			Object.assign(instance, {
+				databasePermits: new PublicRestorePermits({
+					enter: async () => {
+						entered.resolve();
+						return admission.promise;
+					},
+					leave: async () => true,
+				}),
+			});
+		});
+		const service = provider();
+		const pending = facade(identity, service.namespace)
+			.get(TENANT_AI_SEARCH_LOGICAL_NAME)
+			.items.upload("page", "body");
+		const denied = expect(pending).rejects.toBeInstanceOf(
+			CmsRestoreFenceUnavailableError,
+		);
+		await entered.promise;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			const read = await Promise.race([
+				(async () => {
+					await coordinators
+						.get(coordinators.idFromName(identity.slug))
+						.query("SELECT 1 AS ready");
+					return true;
+				})(),
+				new Promise<false>((resolve) => {
+					timer = setTimeout(() => resolve(false), 500);
+				}),
+			]);
+			expect(read).toBe(true);
+			expect(service.upload).not.toHaveBeenCalled();
+		} finally {
+			clearTimeout(timer);
+			admission.resolve(false);
+			await denied;
+		}
+		expect(service.upload).not.toHaveBeenCalled();
+	});
+
 	test("drains a delayed item upload, then denies writes on a closed site", async () => {
 		const identity = await site();
 		const service = provider();

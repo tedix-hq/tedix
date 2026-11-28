@@ -550,12 +550,9 @@ export class EmDashDB extends EmdashSqlDB {
 							throw new CmsRestoreFenceUnavailableError();
 						return run();
 					},
-					{
-						// Publish the cold reservation before the next caller enters.
-						enter: (db, permit) =>
-							this.ctx.blockConcurrencyWhile(() => queries.enter(db, permit)),
-						leave: queries.leave,
-					},
+					// Cold callers may reserve separate rows; each awaits admission.
+					// Remote lock waits must not hold the object's 30s input gate.
+					queries,
 				);
 				if (!result.admitted) throw new CmsRestoreFenceUnavailableError();
 				return result.value;
