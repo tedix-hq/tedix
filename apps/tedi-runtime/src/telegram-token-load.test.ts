@@ -16,14 +16,21 @@ function host(channels: unknown, encrypted: string | null, key = masterKey) {
 			SECRETS_MASTER_KEY: key,
 			DB: {
 				prepare: (sql: string) => ({
-					bind: () => ({
-						first: async () =>
-							sql.includes("FROM tedi_secrets")
+					bind: () => {
+						const first = async () =>
+							/FROM\s+"?tedi_secrets"?/i.test(sql)
 								? encrypted === null
 									? null
 									: { encrypted_value: encrypted }
-								: { channels: JSON.stringify(channels) },
-					}),
+								: { channels: JSON.stringify(channels) };
+						return {
+							first,
+							all: async () => {
+								const row = await first();
+								return { results: row ? [row] : [], success: true, meta: {} };
+							},
+						};
+					},
 				}),
 			},
 		},

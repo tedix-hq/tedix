@@ -157,20 +157,27 @@ assert.deepEqual(
 	"identity-only access-key JWTs must be rotated",
 );
 
+function singleRowD1(
+	query: (sql: string) => Promise<Record<string, unknown> | null>,
+) {
+	return {
+		prepare: (sql: string) => ({
+			bind: () => {
+				const first = () => query(sql);
+				return {
+					first,
+					all: async () => {
+						const row = await first();
+						return { results: row ? [row] : [], success: true, meta: {} };
+					},
+				};
+			},
+		}),
+	};
+}
+
 const missingSecretEnv = {
-	DB: {
-		prepare() {
-			return {
-				bind() {
-					return {
-						async first() {
-							return null;
-						},
-					};
-				},
-			};
-		},
-	},
+	DB: singleRowD1(async () => null),
 } as unknown as Cloudflare.Env;
 
 await assert.rejects(
@@ -270,16 +277,11 @@ await assert.rejects(
 	const rotations: Request[] = [];
 	const staleEnv = {
 		SECRETS_MASTER_KEY: masterKey,
-		DB: {
-			prepare: (sql: string) => ({
-				bind: () => ({
-					first: async () =>
-						sql.includes("FROM tedis")
-							? { id: "tedi-stale", orgId: "org-acme" }
-							: { encrypted_value: encrypted },
-				}),
-			}),
-		},
+		DB: singleRowD1(async (sql) =>
+			/FROM\s+"?tedis"?/i.test(sql)
+				? { id: "tedi-stale", orgId: "org-acme" }
+				: { encrypted_value: encrypted },
+		),
 		// No Descope project: the key cannot be proven scoped, so it rotates.
 		API_SERVICE: {
 			fetch: async (request: Request) => {
@@ -368,16 +370,11 @@ await assert.rejects(
 			const env = {
 				DESCOPE_PROJECT_ID: "project-test",
 				SECRETS_MASTER_KEY: masterKey,
-				DB: {
-					prepare: (sql: string) => ({
-						bind: () => ({
-							first: async () =>
-								sql.includes("FROM tedis")
-									? { id: tediId, orgId: "org-acme" }
-									: { encrypted_value: stored },
-						}),
-					}),
-				},
+				DB: singleRowD1(async (sql) =>
+					/FROM\s+"?tedis"?/i.test(sql)
+						? { id: tediId, orgId: "org-acme" }
+						: { encrypted_value: stored },
+				),
 				API_SERVICE: {
 					fetch: async () => {
 						rotations++;
@@ -445,16 +442,11 @@ await assert.rejects(
 		return {
 			SECRETS_MASTER_KEY: masterKey,
 			DESCOPE_PROJECT_ID: "P-test",
-			DB: {
-				prepare: (sql: string) => ({
-					bind: () => ({
-						first: async () =>
-							sql.includes("FROM tedis")
-								? { id: tediId, orgId: "org-acme" }
-								: { encrypted_value: encrypted },
-					}),
-				}),
-			},
+			DB: singleRowD1(async (sql) =>
+				/FROM\s+"?tedis"?/i.test(sql)
+					? { id: tediId, orgId: "org-acme" }
+					: { encrypted_value: encrypted },
+			),
 			API_SERVICE: {
 				fetch: async (request: Request) => {
 					rotations.push(request);
