@@ -65,7 +65,7 @@ The app is not signed or notarized yet and has been run on macOS only.
   to use a Tedix account. After sign-in, the guide goes straight to your
   apps, each with its own icon, and looks for apps again in full when you
   come back to it (at most every 15 seconds). The setup guide is also in
-  **Settings → General**.
+  **Settings → This Mac**.
 - **Choose a Tedix account on this Mac.** In **Settings → Agents**, choose
   **Choose Tedix account…** for Codex or Claude Code. Codex lists the accounts
   linked to its Tedix app. Claude Code reads the profile on each connected Tedix
@@ -113,7 +113,7 @@ The app is not signed or notarized yet and has been run on macOS only.
     in the entry and fades out.
   - If a download, a check you asked for or an update fails, the entry and
     the menus say "Update failed · Try again"; a click tries again, and
-    Settings › General says why.
+    Settings › This Mac says why.
 - **Nothing is replaced without a click.** Replacing the command-line
   tool stops tasks running on this Mac. So the app never
   replaces the tool and never restarts the runners by itself.
@@ -125,7 +125,7 @@ The app is not signed or notarized yet and has been run on macOS only.
   nothing. This stays so until the tool is signed with an identity that
   does not change between versions.
 - **Go back, and see what is wrong.** The app keeps the command-line tool
-  from before. **Settings → General** offers **Go back** after an update that failed, which swaps the two and restarts the runners. The
+  from before. **Settings → This Mac** offers **Go back** after an update that failed, which swaps the two and restarts the runners. The
   app never goes back by itself. If `tedix supervise` or every runner stays
   down after a restart, the app says that this Mac's
   runners are down, shows one notification, and offers **Restart runners**.
@@ -137,17 +137,20 @@ The app is not signed or notarized yet and has been run on macOS only.
   use the new version after **Restart** in Settings → This Mac or the next
   start of the app.
 - **Change every setting in one place.** **Tedix → Settings…** (`Cmd+,`)
-  shows Settings as a panel over the dimmed Tedix window; the close button,
-  a click beside the panel or Escape goes back. It has search, the account,
-  three sections: General (version and updates, a problem when there is
-  one, open at login, appearance, setup guide), This Mac (name, "Let tedis
+  shows the same Settings page as the web, inside the app window; Escape or
+  a link to another page goes back to Tedix. Two sections exist only here,
+  because they are about this Mac: **This Mac** (name, "Let tedis
   edit files and run commands", the tasks running now, a model on this
-  Mac, a sample workspace, and the sessions: one switch, a tab per
-  agent, a searchable project list) and Agents (the Claude and
+  Mac, a sample workspace, the version and update row with **Check for
+  updates**, **Check this Mac** with its fix and **Copy details**, and the
+  sessions: one switch, a tab per agent, a searchable project list) and
+  **Agents** (the Claude and
   ChatGPT apps, and one row per agent with its next step and a
   switch that lets it take tasks; **Ready** only after Tedix worked inside
   it; one round arrow beside the title looks for agents again; routing,
   rules file and project folder under a collapsed **Advanced**).
+  Appearance is the one shared control on the page: it follows your
+  Tedix profile and applies to this app too.
   Every button answers at once: it shows a spinner and what it is doing
   ("Checking…", "Signing in…") until it finishes, and the row then shows
   the result. The version row says what the update entry says: checking,
@@ -158,11 +161,11 @@ The app is not signed or notarized yet and has been run on macOS only.
   **Enable tasks on this Mac** opens this Mac's separate authorization in
   the browser and continues runner setup once you approve it. No project
   folder is needed for non-code tasks. Enabling tasks turns on the visible
-  **Open at Login** switch in General; chat-only and demo setup leave it off.
+  **Open at Login** switch in This Mac; chat-only and demo setup leave it off.
 - **Update when you choose.** While an update is ready, **Update Tedix**
   also shows in the app menu and the menu bar menu. **Check for Updates…**
   in the menu updates at once when one is found, else opens Settings ›
-  General with the result. **Check for updates** in Settings only checks
+  This Mac with the result. **Check for updates** in Settings only checks
   and shows the result in its row.
 - The app reads `https://downloads.tedix.dev/latest.json` and remembers the
   version. That is all it does by itself. The update entry appears for
@@ -222,6 +225,5 @@ to, such as Applications. The first install is still by hand.
 | `src/runners.ts`       | Starts and stops `tedix supervise` as a child process |
 | `input.html`           | The menu bar's input bar (`src/input-bar.ts`)         |
 | `src/shell.ts`         | Finds and runs `tedix`                                |
-| `settings.html`        | Settings, inside the main window (`src/settings.ts`)  |
 | `src/ui-parts.ts`      | Rows and the Sessions list shared with setup          |
-| `src/preload.ts`       | The few functions the app's own two windows may call  |
+| `src/preload.ts`       | The few functions the app's own pages may call        |

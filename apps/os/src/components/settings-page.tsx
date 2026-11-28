@@ -1,4 +1,5 @@
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { DesktopSettingsSections } from "@/components/desktop-settings";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
 import { WebPushSettings } from "@/components/web-push-settings";
 import type {
@@ -68,6 +69,7 @@ import {
 	runtimeEntitlementsQueryOptions,
 	userConnectionsQueryOptions,
 } from "@/lib/os-query-options";
+import { desktopShell } from "@/lib/desktop-shell";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { useOsIdentity } from "@/lib/use-os-identity";
@@ -590,6 +592,15 @@ export function SettingsPage({
 		if (serverPreferences) setDraft(serverPreferences);
 	}, [serverPreferences]);
 
+	// One Appearance control for OS and the desktop app: the saved preference
+	// is the shared value, and the desktop window follows it.
+	const desktop = desktopShell();
+	const savedTheme = serverPreferences?.theme;
+	useEffect(() => {
+		if (desktop && savedTheme)
+			void desktop.appearance(savedTheme).catch(() => {});
+	}, [desktop, savedTheme]);
+
 	const dirty =
 		draft !== null &&
 		serverPreferences !== undefined &&
@@ -805,6 +816,7 @@ export function SettingsPage({
 
 			{!localEvaluation && <WebPushSettings />}
 			{!localEvaluation && <PersonalAgentValue />}
+			<DesktopSettingsSections />
 			{!localEvaluation && (
 				<PageSection>
 					<WorkspaceAppRenderer

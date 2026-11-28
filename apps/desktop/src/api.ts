@@ -42,9 +42,6 @@ export interface PanelState {
 	};
 }
 
-/** The sections of Settings. */
-export type SettingsSection = "general" | "tools" | "mac";
-
 /**
  * `cli-back` puts the kept command-line tool back and restarts the
  * runners. `setup-window` opens the Set up this Mac window; `close-setup` closes it
@@ -99,13 +96,13 @@ export interface PanelApi {
 	open(link: PanelLink): Promise<void>;
 	/** Shows a Work Item in the Tedix window. */
 	openWork(itemId: string): Promise<void>;
+	/** Shows any Tedix OS page in the main window and closes Settings. */
+	openOs(path: string): Promise<void>;
 	openAtLogin(on: boolean): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;
 	/** Restarts one runner; the others and their tasks keep running. */
 	restartRunner(index: number): Promise<void>;
 	appearance(mode: Appearance): Promise<void>;
-	/** Settings is asked to show a section. */
-	onSection(listener: (section: SettingsSection) => void): void;
 	/** The next three are for the update entry in the main window only. */
 	applyUpdate(): Promise<void>;
 	/** Tells the app how much room the entry needs right now. */

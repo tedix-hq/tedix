@@ -29,7 +29,6 @@ import type {
 	PanelState,
 	QuestionView,
 	RunnerField,
-	SettingsSection,
 	UpdateView,
 } from "./api";
 import {
@@ -1053,7 +1052,7 @@ function openAppLink(value: string | undefined): void {
 	// `tedix://setup`: the Tedix OS page's "Set up this Mac" button.
 	if (target.host === "setup") {
 		log("link: setup asked for");
-		return setupState().open ? openSetup() : openSettings("tools");
+		return setupState().open ? openSetup() : openSettings();
 	}
 	const code = target.searchParams.get("code");
 	if (code) {
@@ -1470,27 +1469,47 @@ const windowColour = () =>
 	nativeTheme.shouldUseDarkColors ? "#1a1a1c" : "#fafafa";
 
 /**
- * Settings: every setting of the app in one place, a panel over the
- * dimmed Tedix OS page, the way chat apps show theirs. Cmd+, opens it, and
- * so does Settings… in the menu bar icon's menu; Escape, the close button
- * or a click beside the panel goes back to the page.
+ * Settings: the Tedix OS Settings page, shown inside the main window — the
+ * same page the web shows, plus its This Mac and Agents sections, which
+ * appear only here where the app's bridge exists. Cmd+, opens it, and so
+ * does Settings… in the menu bar icon's menu; Escape or a link to another
+ * Tedix page goes back to it.
  */
-function openSettings(section?: SettingsSection): void {
+function openSettings(): void {
 	if (!mainWindow || mainWindow.isDestroyed()) return;
 	showMain();
 	let view = settingsView;
 	if (!view) {
-		view = new WebContentsView({ webPreferences: localPage });
-		settingsView = view;
-		// Clear, so the Tedix page shows dimmed around the Settings panel.
-		view.setBackgroundColor("#00000000");
-		view.webContents.on("will-navigate", (event) => event.preventDefault());
-		view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-		mainWindow.contentView.addChildView(view);
-		void view.webContents.loadFile(join(root, "settings.html"), {
-			hash: section ?? "general",
+		view = new WebContentsView({
+			webPreferences: { ...localPage, partition: "persist:tedix-os" },
 		});
-	} else if (section) view.webContents.send("section", section);
+		settingsView = view;
+		const contents = view.webContents;
+		contents.on("will-navigate", leaveSettingsForBrowser);
+		contents.on("will-redirect", leaveSettingsForBrowser);
+		contents.on("before-input-event", (event, input) => {
+			if (input.type === "keyDown" && input.key === "Escape") {
+				event.preventDefault();
+				closeSettings();
+			}
+		});
+		contents.setWindowOpenHandler(({ url }) => {
+			if (url.startsWith("tedix:")) openAppLink(url);
+			else if (refusesAppWindows(url)) void signIn();
+			else if (isOsPage(url)) void contents.loadURL(url);
+			else if (/^https?:/.test(url)) void shell.openExternal(url);
+			return { action: "deny" };
+		});
+		// Remembered so the next launch opens the same organization.
+		contents.on("did-navigate", (_event, url, status) => {
+			const page = URL.parse(url);
+			if (page?.protocol === "https:" && isOsHost(page.host) && status < 400)
+				if (settings().host !== page.host) saveSettings({ host: page.host });
+			void readAppSignIn();
+		});
+		mainWindow.contentView.addChildView(view);
+	}
+	void view.webContents.loadURL(osPageUrl("/account/settings"));
 	view.setVisible(true);
 	layoutMain();
 	view.webContents.focus();
@@ -1623,9 +1642,6 @@ async function checkForUpdates(
 		checking = true;
 		fetchFailure = undefined;
 		publishUpdate();
-		// Settings covers the sidebar entry; its version row says the same.
-		if (!inSettings && settingsView?.getVisible())
-			settingsView.webContents.send("section", "general");
 	}
 	try {
 		try {
@@ -1677,7 +1693,7 @@ async function checkForUpdates(
 	if (!asked || failed || inSettings) return void publish();
 	// Chosen from the menu: update at once, or show the result in Settings.
 	if (readyVersion() || cliOffer()) return applyUpdate();
-	openSettings("general");
+	openSettings();
 	void publish();
 }
 /** How old the last look may be before coming back to the window looks again. */
@@ -1947,7 +1963,7 @@ let tray: Tray | undefined;
  */
 function checkThisMac(): void {
 	log("check: Check this Mac chosen");
-	openSettings("general");
+	openSettings();
 	void refreshSetup(true);
 }
 
@@ -2065,16 +2081,34 @@ function openInputBar(prepare = false): void {
 	void window.loadFile(join(root, "input.html"));
 }
 
+/** The address of a Tedix OS page in the organization open now. */
+function osPageUrl(path: string): string {
+	const current = os ? URL.parse(os.webContents.getURL()) : undefined;
+	const origin =
+		current && isOsHost(current.host) ? current.origin : osOrigin();
+	return `${origin}${path}`;
+}
+
+/**
+ * The Settings overlay shows the same Tedix OS page as the main window, so
+ * it follows the same rule: the app's own and sign-in addresses stay inside,
+ * and everything else goes to the person's browser.
+ */
+function leaveSettingsForBrowser(event: Electron.Event, url: string): void {
+	if (mainPageAllowed(url)) return;
+	event.preventDefault();
+	if (url.startsWith("tedix:")) openAppLink(url);
+	else if (refusesAppWindows(url)) void signIn();
+	else if (/^https?:/.test(url)) void shell.openExternal(url);
+}
+
 /** Shows a Tedix OS page in the Tedix window, in the organization open now. */
 async function openOsPage(path: string): Promise<void> {
 	showMain();
 	closeSettings();
 	const view = os;
 	if (!view || view.webContents.isDestroyed()) return;
-	const current = URL.parse(view.webContents.getURL());
-	const origin =
-		current && isOsHost(current.host) ? current.origin : osOrigin();
-	await view.webContents.loadURL(`${origin}${path}`).catch(() => {});
+	await view.webContents.loadURL(osPageUrl(path)).catch(() => {});
 }
 
 /**
@@ -2539,6 +2573,11 @@ else if (process.argv.includes("--local-model")) {
 			fromLocalPage(event);
 			if (typeof itemId === "string" && /^[0-9a-f-]{36}$/.test(itemId))
 				void openOsPage(`/work/items/${itemId}`);
+		});
+		ipcMain.handle("open-os", (event, path: unknown) => {
+			fromLocalPage(event);
+			if (typeof path === "string" && path.startsWith("/"))
+				void openOsPage(path);
 		});
 		// Only the update entry's own page may ask for an update.
 		const fromUpdateButton = (event: { sender: Electron.WebContents }) =>
