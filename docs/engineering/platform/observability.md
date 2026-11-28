@@ -240,13 +240,53 @@ invocations log under the same service name.
 
 ### Computing the peak
 
-Sweep-line over half-open intervals `[start, end)`: an interval counts at
-time `t` when `start <= t < end`. For a fixed UTC window, fetch events whose
-end timestamp reaches one maximum-invocation wall time before the window
-start so intervals crossing the left boundary still count; the right boundary
-needs no lookahead because an interval ending inside the window is already
-in the pull. Report the peak per service and combined across the three
-services, plus the per-hour event counts used as coverage evidence.
+Treat the measurement window as half-open, `[windowStart, windowEnd)`, and
+each invocation interval as half-open too: `[start, end)` with
+`start = timestamp - wallTimeMs` and `end = timestamp`. An interval overlaps
+the window only when `start < windowEnd` and `end > windowStart`. Because the
+interval is end-stamped, select events on `timestamp` (the end), not the
+start:
+
+- No left lookahead: an event ending at or before `windowStart` finishes
+  before the window opens and can never overlap it.
+- Right lookahead of one maximum-invocation wall time: an invocation that
+  started before `windowEnd` and ended after it still overlaps the window's
+  right edge, so fetch events with `timestamp < windowEnd + maxWallTime`.
+  Establish `maxWallTime` from the observed `wallTimeMs` distribution in the
+  same dataset before the run. An invocation longer than that bound is
+  missed by the pull; report the bound used and count such invocations as
+  censored rather than zero.
+
+Clip each fetched interval to the window as
+`[max(start, windowStart), min(end, windowEnd))` and drop clips that are
+empty. Sweep-line over the clipped intervals; the peak counts only in-window
+time. Endpoint ties follow the half-open rule: an interval ending exactly at
+`windowStart` is excluded (its last covered instant precedes the window), an
+interval starting exactly at `windowEnd` is excluded (it begins as the window
+closes), and an interval ending exactly at `windowEnd` counts up to but not
+including the boundary. When one interval ends at `t` and another starts at
+`t`, the first stops counting and the second begins; neither double-counts
+nor leaves a gap.
+
+Worked example, window 12:00–13:00 UTC with `maxWallTime` 5 minutes:
+
+| Invocation interval `[start, end)`    | Clipped to window | Counts?                                                          |
+| ------------------------------------- | ----------------- | ---------------------------------------------------------------- |
+| `[11:58, 12:02)`                      | `[12:00, 12:02)`  | yes                                                              |
+| `[12:59, 13:04)`                      | `[12:59, 13:00)`  | yes — needs the right lookahead, since `end` is past `windowEnd` |
+| `[13:00, 13:03)`                      | empty             | no — `start == windowEnd`                                        |
+| `[11:55, 12:00)`                      | empty             | no — `end == windowStart`                                        |
+| `[12:00, 13:00)`                      | unchanged         | yes, throughout                                                  |
+| `[12:30, 12:30)`                      | empty             | no — zero duration                                               |
+| `[12:10, 12:30)` and `[12:30, 12:45)` | both unchanged    | tie at 12:30: first stops, second starts                         |
+
+The clipped set peaks at 2 concurrent intervals (12:00–12:02, 12:30–12:45,
+12:59–13:00). An invocation still open when the pull runs is right-censored:
+its true end is unknown, so exclude it from the sweep and report the count,
+or extend the pull until every fetched invocation has a completion event.
+
+Report the peak per service and combined across the three services, plus
+the per-hour event counts used as coverage evidence.
 
 Coverage check: the invocation population and the D1_REQUESTS ledger
 population describe the same entrypoints. Compare hourly invocation event
@@ -264,3 +304,12 @@ evidence and peak on the Work Item. The measurement reads Workers Logs and
 Logpush only and adds no D1 load. Until that window runs, the peak is
 unverified; the configuration above is already deployed, so no release is
 required for the measurement itself.
+
+The 24-hour measurement still needs, in order: confirmation of the telemetry
+dataset's own sampling level for the chosen window; the observed
+`wallTimeMs` distribution used to set `maxWallTime` and its lookahead; the
+end-stamped event pull over `[windowStart, windowEnd + maxWallTime)` with
+unmeasurable and terminated invocations accounted separately; the clipped
+sweep-line peak per service and combined; and the hourly invocation counts
+reconciled against the D1_REQUESTS `SUM(_sample_interval)` coverage check
+above.
