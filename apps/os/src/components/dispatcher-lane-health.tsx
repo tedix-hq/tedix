@@ -31,7 +31,7 @@ import {
 import { dispatcherHealthQueryOptions } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
-import { OrganizationMachines } from "./organization-machines";
+import { isStaleReport, OrganizationMachines } from "./organization-machines";
 
 function skipReasonSummary(reason: string): string {
 	if (reason.startsWith("Needs the owner:")) return "Waiting for the owner";
@@ -60,15 +60,6 @@ function skipReasonSummary(reason: string): string {
 	)
 		return "Earlier run or retry recorded";
 	return "See the reported details";
-}
-
-function isStaleReport(lane: DispatcherHealthReport, now: number): boolean {
-	const observed = Date.parse(lane.duty?.observedAt ?? lane.observedAt);
-	return (
-		lane.stale ||
-		!Number.isFinite(observed) ||
-		now - observed > lane.staleAfterSeconds * 1000
-	);
 }
 
 export function DispatcherLaneHealth({
@@ -148,17 +139,33 @@ export function DispatcherLaneHealth({
 								aria-label={`Machine ${machine}`}
 								className="grid min-w-0 gap-2"
 							>
-								<Text
-									as="h3"
-									role="section"
-									weight="semibold"
-									tone="strong"
-									className="break-all"
-								>
-									{health.data?.data.find(
+								{(() => {
+									const machineName = health.data?.data.find(
 										(lane) => lane.reporterId === machine && lane.machineName,
-									)?.machineName ?? machine}
-								</Text>
+									)?.machineName;
+									return (
+										<div className="grid gap-0.5">
+											<Text
+												as="h3"
+												role="section"
+												weight="semibold"
+												tone="strong"
+												className="break-all"
+											>
+												{machineName ?? machine}
+											</Text>
+											{machineName && machineName !== machine ? (
+												<Text
+													role="caption"
+													tone="secondary"
+													className="break-all"
+												>
+													Reporter {machine}
+												</Text>
+											) : null}
+										</div>
+									);
+								})()}
 								<Table
 									aria-label={`Duties on ${machine}`}
 									mobileLayout="stacked"
@@ -177,7 +184,11 @@ export function DispatcherLaneHealth({
 										{health.data?.data
 											.filter((lane) => lane.reporterId === machine)
 											.map((lane) => (
-												<DutyRow key={lane.lane} lane={lane} now={now} />
+												<DutyRow
+													key={`${lane.reporterId}:${lane.executor}:${lane.lane}`}
+													lane={lane}
+													now={now}
+												/>
 											))}
 									</TableBody>
 								</Table>
@@ -208,9 +219,8 @@ export function DispatcherLaneHealth({
 			{machineOrganizationId ? (
 				<OrganizationMachines
 					organizationId={machineOrganizationId}
-					reports={(health.data?.data ?? []).filter(
-						(report) => report.running && !isStaleReport(report, now),
-					)}
+					reports={health.data?.data ?? []}
+					now={now}
 				/>
 			) : null}
 		</>

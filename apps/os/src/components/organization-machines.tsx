@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { Machine } from "@tedix/api-contract/schemas/machines";
@@ -30,50 +31,213 @@ import {
 	WorkReadFailure,
 } from "./work-surface-primitives";
 
-function LiveRuns({
-	machine,
-	reports,
-}: {
-	machine: Machine;
-	reports: DispatcherHealthReport[];
-}) {
-	const activities = reports.flatMap((report) =>
-		report.machineName?.toLowerCase() === machine.machineName.toLowerCase() &&
-		report.duty?.activity
-			? [report.duty.activity]
-			: [],
+export function isStaleReport(
+	report: DispatcherHealthReport,
+	now: number,
+): boolean {
+	const observed = Date.parse(report.duty?.observedAt ?? report.observedAt);
+	const reported = Date.parse(report.reportedAt);
+	return (
+		report.stale ||
+		report.ageSeconds > report.staleAfterSeconds ||
+		!Number.isFinite(observed) ||
+		now - observed > report.staleAfterSeconds * 1000 ||
+		!Number.isFinite(reported) ||
+		now - reported > report.staleAfterSeconds * 1000
 	);
-	if (activities.length === 0) return "Activity unavailable";
+}
 
-	const runs = activities.flatMap((activity) => activity.current);
-	const more = activities.reduce(
+export interface MachineActivitySummary {
+	liveRuns: Array<{ id: string; title?: string }>;
+	liveMore: number;
+	liveReporterIds: string[];
+	hasFreshReport: boolean;
+	hasFreshRunning: boolean;
+	hasFreshActivity: boolean;
+	historicalCount: number;
+	historicalReporterIds: string[];
+	latestHistoricalObservedAt: string | null;
+}
+
+export function summarizeMachineActivity(
+	machineName: string,
+	reports: DispatcherHealthReport[],
+	now: number,
+): MachineActivitySummary {
+	const target = machineName.toLowerCase();
+	const matching = reports.filter(
+		(report) => report.machineName?.toLowerCase() === target,
+	);
+	const freshReports: DispatcherHealthReport[] = [];
+	const staleReports: DispatcherHealthReport[] = [];
+	for (const report of matching) {
+		if (isStaleReport(report, now)) {
+			staleReports.push(report);
+		} else {
+			freshReports.push(report);
+		}
+	}
+
+	const freshRunningWithActivity = freshReports.filter(
+		(report) => report.running && report.duty?.activity,
+	);
+	const freshActivities = freshRunningWithActivity.map(
+		(report) => report.duty!.activity!,
+	);
+	const liveRuns = [
+		...new Map(
+			freshActivities
+				.flatMap((activity) => activity.current)
+				.map((run) => [run.id, run]),
+		).values(),
+	];
+	const liveMore = freshActivities.reduce(
 		(total, activity) =>
 			total + Math.max(0, activity.currentCount - activity.current.length),
 		0,
 	);
-	if (runs.length === 0 && more === 0) return "No live runs reported";
+	const liveReporterIds = [
+		...new Set(freshRunningWithActivity.map((report) => report.reporterId)),
+	];
+
+	const historicalCount = staleReports.reduce(
+		(total, report) => total + (report.duty?.activity?.currentCount ?? 0),
+		0,
+	);
+	const historicalReporterIds = [
+		...new Set(staleReports.map((report) => report.reporterId)),
+	];
+	let latestHistoricalObservedAt: string | null = null;
+	let latestHistoricalMs = Number.NEGATIVE_INFINITY;
+	for (const report of staleReports) {
+		const timestamp = report.duty?.observedAt ?? report.observedAt;
+		const parsed = Date.parse(timestamp);
+		if (Number.isFinite(parsed) && parsed > latestHistoricalMs) {
+			latestHistoricalMs = parsed;
+			latestHistoricalObservedAt = timestamp;
+		}
+	}
+
+	return {
+		liveRuns,
+		liveMore,
+		liveReporterIds,
+		hasFreshReport: freshReports.length > 0,
+		hasFreshRunning: freshReports.some((report) => report.running),
+		hasFreshActivity: freshActivities.length > 0,
+		historicalCount,
+		historicalReporterIds,
+		latestHistoricalObservedAt,
+	};
+}
+
+function HistoricalActivityNote({
+	summary,
+}: {
+	summary: MachineActivitySummary;
+}) {
+	if (summary.historicalReporterIds.length === 0) return null;
+	if (summary.historicalCount > 0) {
+		return (
+			<Text role="caption" tone="secondary" className="whitespace-normal">
+				Historical (stale): {summary.historicalCount} in progress at last
+				observation
+				{summary.latestHistoricalObservedAt ? (
+					<>
+						{" "}
+						(
+						<time dateTime={summary.latestHistoricalObservedAt}>
+							{absoluteTime(summary.latestHistoricalObservedAt)}
+						</time>
+						)
+					</>
+				) : null}
+			</Text>
+		);
+	}
+	if (!summary.hasFreshReport) {
+		return (
+			<Text role="caption" tone="secondary" className="whitespace-normal">
+				Historical report only
+				{summary.latestHistoricalObservedAt ? (
+					<>
+						{" "}
+						· last observed{" "}
+						<time dateTime={summary.latestHistoricalObservedAt}>
+							{absoluteTime(summary.latestHistoricalObservedAt)}
+						</time>
+					</>
+				) : null}
+			</Text>
+		);
+	}
+	return null;
+}
+
+export function LiveRuns({
+	machine,
+	reports,
+	now = Date.now(),
+}: {
+	machine: Machine;
+	reports: DispatcherHealthReport[];
+	now?: number;
+}) {
+	const summary = summarizeMachineActivity(machine.machineName, reports, now);
+
+	let liveContent: ReactNode;
+	if (!summary.hasFreshReport) {
+		liveContent =
+			summary.historicalReporterIds.length > 0
+				? "Live activity unavailable"
+				: "Activity unavailable";
+	} else if (!summary.hasFreshActivity) {
+		liveContent = summary.hasFreshRunning
+			? "Activity unavailable"
+			: "No live runs reported";
+	} else if (summary.liveRuns.length === 0 && summary.liveMore === 0) {
+		liveContent = "No live runs reported";
+	} else {
+		liveContent = (
+			<ul className="grid gap-1">
+				{summary.liveRuns.map((run) => (
+					<li key={run.id}>
+						<Link href={`/work/items/${run.id}`} variant="record">
+							<Text as="span" className="break-words whitespace-normal">
+								{run.title ?? "Open task"}
+							</Text>
+						</Link>
+					</li>
+				))}
+				{summary.liveMore > 0 ? (
+					<li>{summary.liveMore} more reported</li>
+				) : null}
+			</ul>
+		);
+	}
+
+	if (
+		summary.historicalReporterIds.length === 0 ||
+		(summary.hasFreshReport && summary.historicalCount === 0)
+	) {
+		return liveContent;
+	}
 	return (
-		<ul className="grid gap-1">
-			{[...new Map(runs.map((run) => [run.id, run])).values()].map((run) => (
-				<li key={run.id}>
-					<Link href={`/work/items/${run.id}`} variant="record">
-						<Text as="span" className="break-words whitespace-normal">
-							{run.title ?? "Open task"}
-						</Text>
-					</Link>
-				</li>
-			))}
-			{more > 0 ? <li>{more} more reported</li> : null}
-		</ul>
+		<div className="grid gap-1">
+			<div>{liveContent}</div>
+			<HistoricalActivityNote summary={summary} />
+		</div>
 	);
 }
 
 export function OrganizationMachines({
 	organizationId,
 	reports,
+	now = Date.now(),
 }: {
 	organizationId: string;
 	reports: DispatcherHealthReport[];
+	now?: number;
 }) {
 	const machines = useQuery({
 		...osQuery.machines.list.queryOptions({}),
@@ -163,7 +327,7 @@ export function OrganizationMachines({
 									label="Live agent runs"
 									className="whitespace-normal"
 								>
-									<LiveRuns machine={machine} reports={reports} />
+									<LiveRuns machine={machine} reports={reports} now={now} />
 								</TableCell>
 							</TableRow>
 						))}
