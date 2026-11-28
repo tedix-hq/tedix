@@ -21,9 +21,99 @@ export const PG_INSERTION_SEQUENCE_TABLES: Record<
 	string,
 	{ uniqueIndex?: string }
 > = {
+	tedi_approval_requests: {},
+	tedi_call_costs: {},
+	work_approval_decisions: {},
+	work_attempt_messages: {},
+	work_interaction_responses: {},
 	workspace_output_index: {
 		uniqueIndex: "workspace_output_index_sequence_unique",
 	},
+};
+
+// Retired D1-only tables kept only for historical SQLite foreign keys.
+const excludedTables = new Set(["tedi_tasks"]);
+// D1 never created these declared unique indexes, so live rows can repeat
+// values until cleanup lands; Postgres retains the plain index only.
+const droppedColumnUniques = new Set(["app_catalog.slug", "mcp_tasks.task_id"]);
+// These receipt constraints have identical non-null semantics in both stores.
+const receiptIndexes = new Set([
+	"billing_usage_charges.uniq_billing_charge_gateway_log",
+	"billing_usage_charges.uniq_billing_charge_provider_usage",
+	"billing_service_credit_reservations.uniq_billing_service_reservation_provider_usage",
+]);
+
+function columnKey(
+	keys: Map<string, string>,
+	tableName: string,
+	physicalColumn: string,
+): string {
+	const key = keys.get(physicalColumn);
+	if (!key)
+		throw new Error(
+			`Missing column ${tableName}.${physicalColumn} referenced by PG schema override`,
+		);
+	return JSON.stringify(key);
+}
+
+// Reviewed Postgres index definitions preserving expression, partial, or
+// bounded btree semantics when the SQLite definition cannot be projected verbatim.
+const portedIndexes: Record<string, (keys: Map<string, string>) => string> = {
+	"apps.idx_app_mcp_audience": (keys) => {
+		const metadata = columnKey(keys, "apps", "metadata");
+		const customMcpDomain = columnKey(keys, "apps", "custom_mcp_domain");
+		const slug = columnKey(keys, "apps", "slug");
+		return `index("idx_app_mcp_audience").on(sql\`COALESCE(NULLIF(\${t[${metadata}]} #>> '{mcpConfig,expectedAudience}', ''), 'https://' || COALESCE(\${t[${customMcpDomain}]}, \${t[${slug}]} || '.mcp.tedix.dev') || '/mcp')\`),`;
+	},
+	"apps.idx_app_mcp_descope_resource": (keys) => {
+		const metadata = columnKey(keys, "apps", "metadata");
+		return `index("idx_app_mcp_descope_resource").on(sql\`(\${t[${metadata}]} #>> '{mcpConfig,descopeResourceId}')\`),`;
+	},
+	"organization_members.uniq_org_member_user": (keys) => {
+		const orgId = columnKey(keys, "organization_members", "organization_id");
+		const userId = columnKey(keys, "organization_members", "user_id");
+		return `uniqueIndex("uniq_org_member_user").on(t[${orgId}], t[${userId}]).where(sql\`\${t[${userId}]} IS NOT NULL\`),`;
+	},
+	"organization_purpose_charters.uniq_org_purpose_active": (keys) => {
+		const orgId = columnKey(keys, "organization_purpose_charters", "org_id");
+		const status = columnKey(keys, "organization_purpose_charters", "status");
+		return `uniqueIndex("uniq_org_purpose_active").on(t[${orgId}]).where(sql\`\${t[${status}]} = 'active'\`),`;
+	},
+	"os_gadget_revisions.os_gadget_revisions_card_source_org_idx": (keys) => {
+		const orgId = columnKey(keys, "os_gadget_revisions", "organization_id");
+		const gadgetId = columnKey(keys, "os_gadget_revisions", "gadget_id");
+		const id = columnKey(keys, "os_gadget_revisions", "id");
+		const manifest = columnKey(keys, "os_gadget_revisions", "manifest");
+		return `index("os_gadget_revisions_card_source_org_idx").on(t[${orgId}], t[${gadgetId}], t[${id}]).where(sql\`((\${t[${manifest}]}::jsonb #>> '{entry}') IN ('tedix:app/card-review', 'tedix:app/decision-deck') OR ((\${t[${manifest}]}::jsonb #>> '{entry}') = 'tedix:runtime/v1' AND (\${t[${manifest}]}::jsonb #>> '{config,settings,workView}') = 'deck'))\`),`;
+	},
+	// Postgres btree entries are capped near 2.7 KB and reports can be longer, so
+	// keep whether a report exists rather than indexing unbounded report text.
+	"work_items.idx_work_items_observer_report_woken": (keys) => {
+		const orgId = columnKey(keys, "work_items", "org_id");
+		const projectId = columnKey(keys, "work_items", "project_id");
+		const repositoryObserver = columnKey(
+			keys,
+			"work_items",
+			"repository_observer",
+		);
+		const report = columnKey(keys, "work_items", "report");
+		const observerWokenAt = columnKey(keys, "work_items", "observer_woken_at");
+		return `index("idx_work_items_observer_report_woken").on(t[${orgId}], t[${projectId}], t[${repositoryObserver}], sql\`(\${t[${report}]} IS NULL)\`, t[${observerWokenAt}]),`;
+	},
+};
+
+// Postgres-only indexes not declared on the D1 table.
+const pgOnlyIndexes: Record<
+	string,
+	Array<(keys: Map<string, string>) => string>
+> = {
+	audit_delivery_outbox: [
+		(keys) => {
+			const orgId = columnKey(keys, "audit_delivery_outbox", "organization_id");
+			const timestamp = columnKey(keys, "audit_delivery_outbox", "timestamp");
+			return `index("idx_audit_delivery_outbox_org_timestamp").on(t[${orgId}], t[${timestamp}]),`;
+		},
+	],
 };
 
 export async function generatePgSchemaSource(): Promise<{
@@ -31,8 +121,17 @@ export async function generatePgSchemaSource(): Promise<{
 	review: string[];
 	tableCount: number;
 }> {
+	const seenExcludedTables = new Set<string>();
 	const tables = (Object.entries(source) as [string, unknown][]).filter(
-		(entry): entry is [string, SQLiteTable] => is(entry[1], SQLiteTable),
+		(entry): entry is [string, SQLiteTable] => {
+			if (!is(entry[1], SQLiteTable)) return false;
+			const tableName = getTableName(entry[1]);
+			if (excludedTables.has(tableName)) {
+				seenExcludedTables.add(tableName);
+				return false;
+			}
+			return true;
+		},
 	);
 	// Read the canonical input list without executing config or loading local env files.
 	const config = parse(
@@ -71,12 +170,17 @@ export async function generatePgSchemaSource(): Promise<{
 			new URL("../" + entry.value, import.meta.url).href
 		);
 		for (const [name, table] of Object.entries(module)) {
-			if (!is(table, SQLiteTable) || physicalNames.has(getTableName(table)))
+			if (!is(table, SQLiteTable)) continue;
+			const tableName = getTableName(table);
+			if (excludedTables.has(tableName)) {
+				seenExcludedTables.add(tableName);
 				continue;
+			}
+			if (physicalNames.has(tableName)) continue;
 			if (exportNames.has(name))
 				throw new Error(`Conflicting table export: ${name}`);
 			tables.push([name, table]);
-			physicalNames.add(getTableName(table));
+			physicalNames.add(tableName);
 			exportNames.add(name);
 		}
 	}
@@ -87,12 +191,11 @@ export async function generatePgSchemaSource(): Promise<{
 		'export const catalogSchema = pgSchema("catalog");',
 	];
 	const review: string[] = [];
-	// These receipt constraints have identical non-null semantics in both stores.
-	const receiptIndexes = new Set([
-		"billing_usage_charges.uniq_billing_charge_gateway_log",
-		"billing_usage_charges.uniq_billing_charge_provider_usage",
-		"billing_service_credit_reservations.uniq_billing_service_reservation_provider_usage",
-	]);
+	const usedDroppedUniques = new Set<string>();
+	const usedSequenceTables = new Set<string>();
+	const usedReceiptIndexes = new Set<string>();
+	const usedPortedIndexes = new Set<string>();
+	const usedPgOnlyIndexes = new Set<string>();
 	for (const [name, table] of tables) {
 		const config = getTableConfig(table);
 		const columns = getColumns(table);
@@ -103,10 +206,13 @@ export async function generatePgSchemaSource(): Promise<{
 		lines.push(
 			`export const ${name} = ${catalogTables.has(table) ? "catalogSchema.table" : "pgTable"}(${JSON.stringify(config.name)}, {`,
 		);
-		if (sequenceConfig && !keys.has("sequence")) {
-			lines.push(
-				`"sequence": bigint("sequence", { mode: "number" }).generatedByDefaultAsIdentity(),`,
-			);
+		if (sequenceConfig) {
+			usedSequenceTables.add(config.name);
+			if (!keys.has("sequence")) {
+				lines.push(
+					`"sequence": bigint("sequence", { mode: "number" }).generatedByDefaultAsIdentity(),`,
+				);
+			}
 		}
 		for (const [key, column] of Object.entries(columns)) {
 			const physical = JSON.stringify(column.name);
@@ -125,7 +231,14 @@ export async function generatePgSchemaSource(): Promise<{
 				builder += ".generatedByDefaultAsIdentity()";
 			if (column.primary) builder += ".primaryKey()";
 			else if (column.notNull) builder += ".notNull()";
-			if (column.isUnique) builder += ".unique()";
+			const columnId = `${config.name}.${column.name}`;
+			if (column.isUnique) {
+				if (droppedColumnUniques.has(columnId)) {
+					usedDroppedUniques.add(columnId);
+				} else {
+					builder += ".unique()";
+				}
+			}
 			if (column.default !== undefined) {
 				if (is(column.default, SQL)) {
 					let raw = dialect.sqlToQuery(column.default).sql;
@@ -172,7 +285,8 @@ export async function generatePgSchemaSource(): Promise<{
 			);
 		for (const idx of config.indexes) {
 			const c = idx.config;
-			if (receiptIndexes.has(`${config.name}.${c.name}`)) {
+			const indexId = `${config.name}.${c.name}`;
+			if (receiptIndexes.has(indexId)) {
 				const column = c.columns[0];
 				if (
 					!c.unique ||
@@ -183,24 +297,34 @@ export async function generatePgSchemaSource(): Promise<{
 					dialect.sqlToQuery(c.where).sql !==
 						dialect.sqlToQuery(sql`${column} IS NOT NULL`).sql
 				)
-					throw new Error(
-						`Review changed receipt index ${config.name}.${c.name}`,
-					);
+					throw new Error(`Review changed receipt index ${indexId}`);
+				usedReceiptIndexes.add(indexId);
 				const key = JSON.stringify(keys.get(column.name));
 				lines.push(
 					`uniqueIndex(${JSON.stringify(c.name)}).on(t[${key}]).where(sql\`\${t[${key}]} IS NOT NULL\`),`,
 				);
 				continue;
 			}
+			const ported = portedIndexes[indexId];
+			if (ported) {
+				usedPortedIndexes.add(indexId);
+				lines.push(ported(keys));
+				continue;
+			}
 			if (c.where || c.columns.some((column) => is(column, SQL))) {
 				review.push(
-					`${config.name}.${c.name}: expression or partial index must be ported by its lane`,
+					`${indexId}: expression or partial index must be ported by its lane`,
 				);
 				continue;
 			}
 			lines.push(
 				`${c.unique ? "uniqueIndex" : "index"}(${JSON.stringify(c.name)}).on(${c.columns.map((column) => `t[${JSON.stringify(keys.get((column as { name: string }).name))}]`).join(",")}),`,
 			);
+		}
+		const extraIndexes = pgOnlyIndexes[config.name];
+		if (extraIndexes) {
+			usedPgOnlyIndexes.add(config.name);
+			for (const buildIndex of extraIndexes) lines.push(buildIndex(keys));
 		}
 		for (const fk of config.foreignKeys) {
 			const reference = fk.reference();
@@ -215,6 +339,26 @@ export async function generatePgSchemaSource(): Promise<{
 			review.push(`${config.name}.${c.name}: check must be ported by its lane`);
 		lines.push("]);");
 	}
+	for (const tableName of excludedTables)
+		if (!seenExcludedTables.has(tableName))
+			throw new Error(`Stale excludedTables override: ${tableName}`);
+	for (const columnId of droppedColumnUniques)
+		if (!usedDroppedUniques.has(columnId))
+			throw new Error(`Stale droppedColumnUniques override: ${columnId}`);
+	for (const tableName of Object.keys(PG_INSERTION_SEQUENCE_TABLES))
+		if (!usedSequenceTables.has(tableName))
+			throw new Error(
+				`Stale PG_INSERTION_SEQUENCE_TABLES override: ${tableName}`,
+			);
+	for (const indexId of receiptIndexes)
+		if (!usedReceiptIndexes.has(indexId))
+			throw new Error(`Stale receiptIndexes override: ${indexId}`);
+	for (const indexId of Object.keys(portedIndexes))
+		if (!usedPortedIndexes.has(indexId))
+			throw new Error(`Stale portedIndexes override: ${indexId}`);
+	for (const tableName of Object.keys(pgOnlyIndexes))
+		if (!usedPgOnlyIndexes.has(tableName))
+			throw new Error(`Stale pgOnlyIndexes override: ${tableName}`);
 	lines.push(
 		`const tablesByName = new Map<string, PgTable>([${tables.map(([name]) => `[getTableName(${name}), ${name}]`).join(",")}]);`,
 	);
@@ -235,7 +379,7 @@ if (import.meta.main) {
 	);
 	writeFileSync(
 		new URL("../src/schema-pg/review.json", import.meta.url),
-		JSON.stringify(generated.review, null, 2) + "\n",
+		JSON.stringify(generated.review, null, "\t") + "\n",
 	);
 	console.log(
 		`Generated ${generated.tableCount} Postgres tables; ${generated.review.length} lane-owned constraints/expressions need review.`,

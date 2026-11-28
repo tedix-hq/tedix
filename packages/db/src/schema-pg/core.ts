@@ -1005,7 +1005,6 @@ export const apps = pgTable(
 		index("idx_app_active_config_version").on(t["activeConfigVersionId"]),
 		index("idx_app_source").on(t["sourceAppId"]),
 		index("idx_app_catalog").on(t["catalogAppId"]),
-		// The MCP consent check resolves resources through these expressions.
 		index("idx_app_mcp_audience").on(
 			sql`COALESCE(NULLIF(${t["metadata"]} #>> '{mcpConfig,expectedAudience}', ''), 'https://' || COALESCE(${t["customMcpDomain"]}, ${t["slug"]} || '.mcp.tedix.dev') || '/mcp')`,
 		),
@@ -1157,6 +1156,33 @@ export const artifactReleaseReviews = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const auditDeliveryOutbox = pgTable(
+	"audit_delivery_outbox",
+	{
+		id: text("id").primaryKey(),
+		ignoreDuplicates: boolean("ignore_duplicates").notNull().default(false),
+		organizationId: text("organization_id").notNull(),
+		actorId: text("actor_id").notNull(),
+		actorType: text("actor_type").notNull(),
+		action: text("action").notNull(),
+		resourceType: text("resource_type").notNull(),
+		resourceId: text("resource_id"),
+		metadata: jsonb("metadata"),
+		ipAddress: text("ip_address"),
+		userAgent: text("user_agent"),
+		timestamp: timestamp("timestamp", {
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		traceId: text("trace_id"),
+	},
+	(t) => [
+		index("idx_audit_delivery_outbox_org_timestamp").on(
+			t["organizationId"],
+			t["timestamp"],
+		),
+	],
+);
 export const auditEvents = pgTable(
 	"audit_events",
 	{
@@ -1192,33 +1218,6 @@ export const auditEvents = pgTable(
 			t["resourceType"],
 			t["resourceId"],
 			t["timestamp"],
-		),
-	],
-);
-export const auditDeliveryOutbox = pgTable(
-	"audit_delivery_outbox",
-	{
-		id: text("id").primaryKey(),
-		ignoreDuplicates: boolean("ignore_duplicates").notNull().default(false),
-		organizationId: text("organization_id").notNull(),
-		actorId: text("actor_id").notNull(),
-		actorType: text("actor_type").notNull(),
-		action: text("action").notNull(),
-		resourceType: text("resource_type").notNull(),
-		resourceId: text("resource_id"),
-		metadata: jsonb("metadata"),
-		ipAddress: text("ip_address"),
-		userAgent: text("user_agent"),
-		timestamp: timestamp("timestamp", {
-			withTimezone: true,
-			mode: "date",
-		}).notNull(),
-		traceId: text("trace_id"),
-	},
-	(table) => [
-		index("idx_audit_delivery_outbox_org_timestamp").on(
-			table.organizationId,
-			table.timestamp,
 		),
 	],
 );
@@ -2390,6 +2389,7 @@ export const billingUsageCharges = pgTable(
 			t["organizationId"],
 			t["occurredAt"],
 		),
+		index("idx_billing_charge_created").on(t["createdAt"]),
 		index("idx_billing_charge_reservation").on(t["reservationId"]),
 		foreignKey({
 			name: "billing_usage_charges_organization_id_organizations_id_fk",
@@ -6455,7 +6455,6 @@ export const memoryDomains = pgTable(
 	},
 	(t) => [
 		uniqueIndex("uniq_domain_org_name").on(t["organizationId"], t["name"]),
-		index("idx_memory_domains_org").on(t["organizationId"]),
 		index("idx_memory_domains_parent").on(t["parentId"]),
 		foreignKey({
 			name: "memory_domains_organization_id_organizations_id_fk",
@@ -6503,7 +6502,6 @@ export const memoryEdges = pgTable(
 			t["targetFactId"],
 			t["relationType"],
 		),
-		index("idx_memory_edges_source").on(t["sourceFactId"]),
 		index("idx_memory_edges_target").on(t["targetFactId"]),
 		index("idx_memory_edges_type").on(t["relationType"]),
 		foreignKey({
@@ -7301,7 +7299,6 @@ export const osGadgetRevisions = pgTable(
 			t["revision"],
 		),
 		index("os_gadget_revisions_org_idx").on(t["organizationId"]),
-		// Match listCardSourceApps so unrelated manifests are skipped before the join.
 		index("os_gadget_revisions_card_source_org_idx")
 			.on(t["organizationId"], t["gadgetId"], t["id"])
 			.where(
@@ -7781,6 +7778,13 @@ export const osWorkspaceResources = pgTable(
 		index("os_workspace_resources_org_workspace_idx").on(
 			t["organizationId"],
 			t["workspaceId"],
+			t["status"],
+		),
+		index("os_workspace_resources_org_provider_object_status_idx").on(
+			t["organizationId"],
+			t["providerId"],
+			t["resourceType"],
+			t["providerResourceId"],
 			t["status"],
 		),
 		foreignKey({
@@ -8354,7 +8358,10 @@ export const providerExecutionAttempts = pgTable(
 			t["organizationId"],
 			t["idempotencyKey"],
 		),
-		index("idx_provider_execution_authorized").on(t["authorizedAt"]),
+		index("idx_provider_execution_authorized").on(
+			t["authorizedAt"],
+			t["billingReservationId"],
+		),
 	],
 );
 export const providerInstallations = pgTable(
@@ -9804,6 +9811,13 @@ export const tediCallCosts = pgTable(
 		index("idx_call_costs_run").on(t["runId"], t["snapshotAt"]),
 		index("idx_call_costs_work_item").on(t["workItemId"], t["snapshotAt"]),
 		index("idx_call_costs_billing_reservation").on(t["billingReservationId"]),
+		index("idx_call_costs_reservation_health").on(
+			t["billingReservationId"],
+			t["success"],
+			t["orgId"],
+			t["gatewayLogId"],
+			t["snapshotAt"],
+		),
 		index("idx_call_costs_execution").on(t["executionId"]),
 		uniqueIndex("idx_call_costs_gateway_log_id").on(t["gatewayLogId"]),
 		foreignKey({
@@ -10424,7 +10438,6 @@ export const tediExpertise = pgTable(
 	},
 	(t) => [
 		uniqueIndex("uniq_tedi_domain").on(t["tediId"], t["domainId"]),
-		index("idx_tedi_expertise_tedi").on(t["tediId"]),
 		index("idx_tedi_expertise_domain").on(t["domainId"]),
 		foreignKey({
 			name: "tedi_expertise_tedi_id_tedis_id_fk",
@@ -11237,7 +11250,6 @@ export const tediSessionStates = pgTable(
 			.onUpdate("no action"),
 	],
 );
-
 export const tediUsageEvents = pgTable(
 	"tedi_usage_events",
 	{
@@ -12280,7 +12292,6 @@ export const workApprovalDecisions = pgTable(
 			.onUpdate("no action"),
 	],
 );
-
 export const workApprovalProposals = pgTable(
 	"work_approval_proposals",
 	{
@@ -12555,7 +12566,6 @@ export const workBudgetReservations = pgTable(
 			.onUpdate("no action"),
 	],
 );
-
 export const workCaseItems = pgTable(
 	"work_case_items",
 	{
@@ -13127,6 +13137,12 @@ export const workInteractions = pgTable(
 			t["workItemId"],
 			t["createdAt"],
 		),
+		index("idx_work_interactions_org_status_created").on(
+			t["orgId"],
+			t["status"],
+			t["createdAt"],
+			t["id"],
+		),
 		foreignKey({
 			name: "work_interactions_org_id_organizations_id_fk",
 			columns: [t["orgId"]],
@@ -13213,7 +13229,6 @@ export const workItemOrgCounts = pgTable(
 			.onUpdate("no action"),
 	],
 );
-
 export const workItemRelations = pgTable(
 	"work_item_relations",
 	{
@@ -13378,9 +13393,6 @@ export const workItems = pgTable(
 			t["metadataSource"],
 			t["createdAt"],
 		),
-		// Postgres btree entries are capped near 2.7 KB and reports can be
-		// longer, so the index keeps whether a report exists, which is all the
-		// observer queries filter on.
 		index("idx_work_items_observer_report_woken").on(
 			t["orgId"],
 			t["projectId"],
@@ -15555,8 +15567,8 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(apps), apps],
 	[getTableName(artifactRedactionCandidates), artifactRedactionCandidates],
 	[getTableName(artifactReleaseReviews), artifactReleaseReviews],
-	[getTableName(auditEvents), auditEvents],
 	[getTableName(auditDeliveryOutbox), auditDeliveryOutbox],
+	[getTableName(auditEvents), auditEvents],
 	[getTableName(auditMetadataRefs), auditMetadataRefs],
 	[getTableName(billingAccounts), billingAccounts],
 	[getTableName(billingCloudflareDailyCosts), billingCloudflareDailyCosts],

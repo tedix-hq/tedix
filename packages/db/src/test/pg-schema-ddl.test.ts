@@ -12,6 +12,18 @@ import {
 	primaryKey,
 } from "drizzle-orm/pg-core";
 import { PGlite } from "@electric-sql/pglite";
+import {
+	appCatalog,
+	apps,
+	auditDeliveryOutbox,
+	billingServiceCreditReservations,
+	billingUsageCharges,
+	mcpTasks,
+	organizationMembers,
+	organizationPurposeCharters,
+	osGadgetRevisions,
+	workItems,
+} from "../schema-pg/core";
 import { pgTableDdl } from "./pg-schema-ddl";
 
 it("enforces partial expression uniqueness, checks, composite uniqueness and foreign key actions", async () => {
@@ -115,4 +127,51 @@ INSERT INTO work_items VALUES ('one','org'),('two','org');`);
 	} finally {
 		await engine.close();
 	}
+});
+
+it("preserves reviewed Postgres schema semantics across regeneration", () => {
+	const catalogDdl = pgTableDdl(appCatalog);
+	expect(catalogDdl[0]).not.toMatch(/"slug" text[^,)]*UNIQUE/);
+	const mcpTasksDdl = pgTableDdl(mcpTasks);
+	expect(mcpTasksDdl[0]).not.toMatch(/"task_id" text[^,)]*UNIQUE/);
+
+	const appsDdl = pgTableDdl(apps).join("\n");
+	expect(appsDdl).toContain('"idx_app_mcp_audience"');
+	expect(appsDdl).toContain('"idx_app_mcp_descope_resource"');
+
+	const observerIndex = pgTableDdl(workItems).find((ddl) =>
+		ddl.includes('"idx_work_items_observer_report_woken"'),
+	);
+	expect(observerIndex).toBeDefined();
+	expect(observerIndex).toContain('("report" IS NULL)');
+	expect(observerIndex).not.toMatch(
+		/\("org_id","project_id","repository_observer","report",/,
+	);
+
+	const billingChargesDdl = pgTableDdl(billingUsageCharges).join("\n");
+	expect(billingChargesDdl).toContain(
+		'UNIQUE INDEX "uniq_billing_charge_gateway_log"',
+	);
+	expect(billingChargesDdl).toContain(
+		'UNIQUE INDEX "uniq_billing_charge_provider_usage"',
+	);
+	const billingReservationsDdl = pgTableDdl(
+		billingServiceCreditReservations,
+	).join("\n");
+	expect(billingReservationsDdl).toContain(
+		'UNIQUE INDEX "uniq_billing_service_reservation_provider_usage"',
+	);
+
+	expect(pgTableDdl(organizationMembers).join("\n")).toContain(
+		'UNIQUE INDEX "uniq_org_member_user"',
+	);
+	expect(pgTableDdl(organizationPurposeCharters).join("\n")).toContain(
+		'UNIQUE INDEX "uniq_org_purpose_active"',
+	);
+	expect(pgTableDdl(osGadgetRevisions).join("\n")).toContain(
+		'INDEX "os_gadget_revisions_card_source_org_idx"',
+	);
+	expect(pgTableDdl(auditDeliveryOutbox).join("\n")).toContain(
+		'INDEX "idx_audit_delivery_outbox_org_timestamp"',
+	);
 });
