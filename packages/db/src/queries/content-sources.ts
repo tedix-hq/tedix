@@ -3,26 +3,27 @@
  * CRUD operations for the content_sources table
  */
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
+import { coreTable } from "../core-store/client";
+import { anyIds, changedRows } from "../core-store/dialect";
+import type { DbQueryClient } from "../query-client";
 import {
-	contentSourceDocuments,
-	contentSources,
+	contentSourceDocuments as d1ContentSourceDocuments,
+	contentSources as d1ContentSources,
 	type ContentSourceDocument,
 	type ContentSource,
 	type NewContentSourceDocument,
 	type NewContentSource,
 } from "../schema/content-sources";
-import type { DbClient } from "../client";
-import { chunkForBoundParams } from "../utils/batch";
-import { getAffectedRows } from "../utils/d1-result";
 
 /**
  * List all content sources for an app
  */
 export async function listContentSources(
-	db: DbClient,
+	db: DbQueryClient,
 	appId: string,
 ): Promise<ContentSource[]> {
+	const contentSources = coreTable(db, d1ContentSources);
 	return db
 		.select()
 		.from(contentSources)
@@ -34,19 +35,26 @@ export async function listContentSources(
  * Get a single content source by ID
  */
 export async function getContentSource(
-	db: DbClient,
+	db: DbQueryClient,
 	sourceId: string,
 ): Promise<ContentSource | undefined> {
-	return db.query.contentSources.findFirst({ where: { id: sourceId } });
+	const contentSources = coreTable(db, d1ContentSources);
+	const rows = await db
+		.select()
+		.from(contentSources)
+		.where(eq(contentSources.id, sourceId))
+		.limit(1);
+	return rows[0];
 }
 
 /**
  * Create a new content source
  */
 export async function createContentSource(
-	db: DbClient,
+	db: DbQueryClient,
 	source: NewContentSource,
 ): Promise<ContentSource> {
+	const contentSources = coreTable(db, d1ContentSources);
 	const [result] = await db.insert(contentSources).values(source).returning();
 	return result!;
 }
@@ -55,23 +63,25 @@ export async function createContentSource(
  * Delete a content source
  */
 export async function deleteContentSource(
-	db: DbClient,
+	db: DbQueryClient,
 	sourceId: string,
 	appId: string,
 ): Promise<boolean> {
-	const result = await db
+	const contentSources = coreTable(db, d1ContentSources);
+	const deleted = await db
 		.delete(contentSources)
 		.where(
 			and(eq(contentSources.id, sourceId), eq(contentSources.appId, appId)),
-		);
-	return getAffectedRows(result) !== 0;
+		)
+		.returning({ id: contentSources.id });
+	return changedRows(deleted) > 0;
 }
 
 /**
  * Update ingestion status after a sync attempt
  */
 export async function updateContentSourceIngestStatus(
-	db: DbClient,
+	db: DbQueryClient,
 	sourceId: string,
 	status: {
 		lastIngestStatus: "pending" | "success" | "failed" | "stale";
@@ -79,6 +89,7 @@ export async function updateContentSourceIngestStatus(
 		lastError?: string | null;
 	},
 ): Promise<void> {
+	const contentSources = coreTable(db, d1ContentSources);
 	const now = new Date().toISOString();
 	await db
 		.update(contentSources)
@@ -95,11 +106,12 @@ export async function updateContentSourceIngestStatus(
 }
 
 export async function upsertContentSourceDocument(
-	db: DbClient,
+	db: DbQueryClient,
 	document: NewContentSourceDocument,
 ): Promise<ContentSourceDocument> {
+	const contentSourceDocuments = coreTable(db, d1ContentSourceDocuments);
 	const now = new Date().toISOString();
-	await db
+	const [saved] = await db
 		.insert(contentSourceDocuments)
 		.values(document)
 		.onConflictDoUpdate({
@@ -120,17 +132,15 @@ export async function upsertContentSourceDocument(
 				aiSearchError: null,
 				updatedAt: now,
 			},
-		});
+		})
+		.returning();
 
-	const saved = await db.query.contentSourceDocuments.findFirst({
-		where: { appId: document.appId, canonicalUrl: document.canonicalUrl },
-	});
 	if (!saved) throw new Error("Failed to upsert content source document");
 	return saved;
 }
 
 export async function updateContentSourceDocumentProjection(
-	db: DbClient,
+	db: DbQueryClient,
 	documentId: string,
 	projection: {
 		aiSearchItemId?: string | null;
@@ -138,6 +148,7 @@ export async function updateContentSourceDocumentProjection(
 		aiSearchError?: string | null;
 	},
 ): Promise<void> {
+	const contentSourceDocuments = coreTable(db, d1ContentSourceDocuments);
 	await db
 		.update(contentSourceDocuments)
 		.set({ ...projection, updatedAt: new Date().toISOString() })
@@ -145,25 +156,20 @@ export async function updateContentSourceDocumentProjection(
 }
 
 export async function listContentSourceDocumentsByObjectKeys(
-	db: DbClient,
+	db: DbQueryClient,
 	appId: string,
 	objectKeys: string[],
 ): Promise<ContentSourceDocument[]> {
-	if (objectKeys.length === 0) return [];
-	const rows: ContentSourceDocument[] = [];
-	// D1 caps bound parameters at 100 per statement; chunk the key IN() list.
-	for (const chunk of chunkForBoundParams([...new Set(objectKeys)], 50)) {
-		rows.push(
-			...(await db
-				.select()
-				.from(contentSourceDocuments)
-				.where(
-					and(
-						eq(contentSourceDocuments.appId, appId),
-						inArray(contentSourceDocuments.objectKey, chunk),
-					),
-				)),
+	const uniqueKeys = [...new Set(objectKeys)];
+	if (uniqueKeys.length === 0) return [];
+	const contentSourceDocuments = coreTable(db, d1ContentSourceDocuments);
+	return db
+		.select()
+		.from(contentSourceDocuments)
+		.where(
+			and(
+				eq(contentSourceDocuments.appId, appId),
+				anyIds(db, contentSourceDocuments.objectKey, uniqueKeys),
+			),
 		);
-	}
-	return rows;
 }

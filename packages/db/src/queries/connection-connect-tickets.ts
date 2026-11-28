@@ -1,7 +1,8 @@
 import { and, eq, gt } from "drizzle-orm";
+import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
 import {
-	connectionConnectTickets,
+	connectionConnectTickets as d1ConnectionConnectTickets,
 	type ConnectionConnectTicketRow,
 	type NewConnectionConnectTicketRow,
 } from "../schema/connection-connect-tickets";
@@ -10,6 +11,7 @@ export async function stageConnectionConnectTicket(
 	db: DbQueryClient,
 	row: NewConnectionConnectTicketRow,
 ): Promise<ConnectionConnectTicketRow> {
+	const connectionConnectTickets = coreTable(db, d1ConnectionConnectTickets);
 	const rows = await db
 		.insert(connectionConnectTickets)
 		.values(row)
@@ -21,6 +23,7 @@ export async function getConnectionConnectTicketByHash(
 	db: DbQueryClient,
 	ticketHash: string,
 ): Promise<ConnectionConnectTicketRow | undefined> {
+	const connectionConnectTickets = coreTable(db, d1ConnectionConnectTickets);
 	const rows = await db
 		.select()
 		.from(connectionConnectTickets)
@@ -42,6 +45,7 @@ export async function redeemConnectionConnectTicket(
 		now: string;
 	},
 ): Promise<ConnectionConnectTicketRow | undefined> {
+	const connectionConnectTickets = coreTable(db, d1ConnectionConnectTickets);
 	const rows = await db
 		.update(connectionConnectTickets)
 		.set({ status: "redeemed", redeemedAt: params.now })
