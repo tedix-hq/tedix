@@ -2,7 +2,11 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { countUnfiledRequests, listUnfiledRequests } from "./request-filings";
+import {
+	countUnfiledRequests,
+	hasUnfiledRequests,
+	listUnfiledRequests,
+} from "./request-filings";
 
 const ORG = "org-example";
 const OWNER = "ada";
@@ -118,9 +122,11 @@ function seed() {
 		NOW,
 	);
 	const plans: string[] = [];
+	const queries: string[] = [];
 	const db = createDbQueryClient(
 		createD1Facade({
 			prepare(query) {
+				queries.push(query);
 				plans.push(
 					...sqlite
 						.prepare(`EXPLAIN QUERY PLAN ${query}`)
@@ -132,7 +138,7 @@ function seed() {
 			exec: (query) => sqlite.exec(query),
 		}),
 	);
-	return { sqlite, db, plans };
+	return { sqlite, db, plans, queries };
 }
 
 it("lists an owner's open unfiled requests from the partial index, newest first", async () => {
@@ -177,5 +183,66 @@ it("counts an owner's open unfiled requests from the partial index", async () =>
 		),
 	);
 	expect(plans.some((plan) => /TEMP B-TREE|^SCAN /.test(plan))).toBe(false);
+	sqlite.close();
+});
+
+it("checks unfiled request existence with one narrow row and identical eligibility predicates", async () => {
+	const { sqlite, db, plans, queries } = seed();
+	await expect(
+		hasUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
+	).resolves.toBe(true);
+	expect(queries[0]).toMatch(/^select "id" from "agent_session_requests" /i);
+	expect(queries[0]).toMatch(/limit \?$/i);
+	expect(plans).toContainEqual(
+		expect.stringMatching(
+			/^SEARCH agent_session_requests USING INDEX idx_agent_session_requests_open_unfiled \(organization_id=\? AND user_id=\?\)/,
+		),
+	);
+	expect(plans).toContainEqual(
+		expect.stringMatching(
+			/^SEARCH e USING INDEX idx_learning_event_pending_filing \(organization_id=\? AND issue_key=\? AND occurred_at>\?\)/,
+		),
+	);
+	expect(
+		plans.some((plan) =>
+			/TEMP B-TREE|^SCAN |idx_learning_event_filing_owner_occurred/.test(plan),
+		),
+	).toBe(false);
+
+	// Ownership isolation across user and organization boundaries.
+	await expect(
+		hasUnfiledRequests(db, { organizationId: ORG, userId: "nobody" }),
+	).resolves.toBe(false);
+	await expect(
+		hasUnfiledRequests(db, { organizationId: "org-none", userId: OWNER }),
+	).resolves.toBe(false);
+	await expect(
+		hasUnfiledRequests(db, { organizationId: ORG, userId: "grace" }),
+	).resolves.toBe(true);
+	await expect(
+		hasUnfiledRequests(db, { organizationId: "org-other", userId: OWNER }),
+	).resolves.toBe(true);
+
+	// Foreign owner's pending ledger entry does not hide the owner's row.
+	sqlite.exec(
+		`DELETE FROM agent_session_requests WHERE id IN ('open-old', 'waiting', 'reproposed')`,
+	);
+	await expect(
+		hasUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
+	).resolves.toBe(true);
+
+	// Only 'proposed' (current pending ledger entry) remains -> no eligible rows.
+	sqlite.exec(`DELETE FROM agent_session_requests WHERE id = 'open-new'`);
+	await expect(
+		hasUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
+	).resolves.toBe(false);
+
+	// Updating the row past the pending ledger entry makes that entry stale -> eligible again.
+	sqlite
+		.prepare(`UPDATE agent_session_requests SET updated_at = ? WHERE id = ?`)
+		.run("2026-11-04T22:00:00.000Z", "proposed");
+	await expect(
+		hasUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
+	).resolves.toBe(true);
 	sqlite.close();
 });

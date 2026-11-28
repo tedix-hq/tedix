@@ -389,6 +389,22 @@ export async function emptyAutoCreatedProjects(
 		.limit(100);
 }
 
+function unfiledRequestPredicate(
+	db: DbQueryClient,
+	agentSessionRequests: ReturnType<typeof filingTables>["agentSessionRequests"],
+	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
+) {
+	return and(
+		eq(agentSessionRequests.organizationId, owner.organizationId),
+		eq(agentSessionRequests.userId, owner.userId),
+		isNull(agentSessionRequests.projectId),
+		sql`${agentSessionRequests.status} not in ('done', 'cancelled')`,
+		// The unary + keeps the owner term off the owner/occurred index so
+		// the probe seeks this one request's pending filing by issue key.
+		sql`not exists (select 1 from learning_interaction_events e where e.organization_id = ${owner.organizationId} and e.issue_key = 'request-filing:' || ${agentSessionRequests.id} and e.surface = ${FILING_SURFACE} and ${coreStore(db) === "postgres" ? ledgerOwner(db, sql`e.metadata`) : sql`+${ledgerOwner(db, sql`e.metadata`)}`} = ${owner.userId} and ${metadataFlag(db, sql`e.metadata`, "pending")} and e.occurred_at >= ${agentSessionRequests.updatedAt})`,
+	);
+}
+
 export async function listUnfiledRequests(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
@@ -397,19 +413,22 @@ export async function listUnfiledRequests(
 	return db
 		.select()
 		.from(agentSessionRequests)
-		.where(
-			and(
-				eq(agentSessionRequests.organizationId, owner.organizationId),
-				eq(agentSessionRequests.userId, owner.userId),
-				isNull(agentSessionRequests.projectId),
-				sql`${agentSessionRequests.status} not in ('done', 'cancelled')`,
-				// The unary + keeps the owner term off the owner/occurred index so
-				// the probe seeks this one request's pending filing by issue key.
-				sql`not exists (select 1 from learning_interaction_events e where e.organization_id = ${owner.organizationId} and e.issue_key = 'request-filing:' || ${agentSessionRequests.id} and e.surface = ${FILING_SURFACE} and ${coreStore(db) === "postgres" ? ledgerOwner(db, sql`e.metadata`) : sql`+${ledgerOwner(db, sql`e.metadata`)}`} = ${owner.userId} and ${metadataFlag(db, sql`e.metadata`, "pending")} and e.occurred_at >= ${agentSessionRequests.updatedAt})`,
-			),
-		)
+		.where(unfiledRequestPredicate(db, agentSessionRequests, owner))
 		.orderBy(desc(agentSessionRequests.sourceAt))
 		.limit(200);
+}
+
+export async function hasUnfiledRequests(
+	db: DbQueryClient,
+	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
+): Promise<boolean> {
+	const { agentSessionRequests } = filingTables(db);
+	const rows = await db
+		.select({ id: agentSessionRequests.id })
+		.from(agentSessionRequests)
+		.where(unfiledRequestPredicate(db, agentSessionRequests, owner))
+		.limit(1);
+	return rows.length > 0;
 }
 
 /** Cohort rate: this week's auto-filings that were subsequently corrected. */

@@ -9,7 +9,7 @@ import {
 
 import {
 	pendingFilingLessons,
-	listUnfiledRequests,
+	hasUnfiledRequests,
 	countUnfiledRequests,
 } from "@tedix/db/queries/request-filings";
 import { workersAiLedgerModel } from "./agent-session-request-ledger";
@@ -89,7 +89,7 @@ export async function processRequestFilingQueue(
 		await import("./decision-filing-reviews");
 	await materializeFilingReviews(db, owner);
 	if (
-		(await listUnfiledRequests(db, owner)).length ||
+		(await hasUnfiledRequests(db, owner)) ||
 		(await pendingFilingLessons(db, owner)).length
 	)
 		await enqueueRequestFiling(env, owner);
