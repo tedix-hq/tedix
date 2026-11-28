@@ -549,6 +549,16 @@
 					"binding": "CORE_HYPERDRIVE",
 					"id": "00000000000000000000000000000000",
 				},
+				{
+					"binding": "CORE_HYPERDRIVE_CACHED",
+					"id": "00000000000000000000000000000000",
+				},
+			],
+			"kv_namespaces": [
+				{
+					"binding": "IDENTITY_ROUTING_KV",
+					"id": "00000000000000000000000000000000",
+				},
 			],
 			"d1_databases": [
 				{
