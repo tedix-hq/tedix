@@ -5362,6 +5362,46 @@ export class LaneDispatcher {
 				const previous = existsSync(this.path(item))
 					? readReceipt(this.path(item))
 					: undefined;
+				if (
+					previous?.phase === "settled" &&
+					(previous.outcome === "cancelled" ||
+						previous.outcome === "rejected") &&
+					previous.admissionState === "admitted" &&
+					!previous.held &&
+					!previous.verification &&
+					previous.pendingCommitProof === undefined &&
+					!previous.pendingObservation &&
+					!previous.completionPending &&
+					!this.running.has(item.id) &&
+					!this.maintenance.has(item.id) &&
+					(!previous.pid || !alive(previous.pid)) &&
+					Date.now() >= (previous.recheckAt ?? 0)
+				) {
+					// Older reconciliation parked retryable results as terminal receipts.
+					// Canonical history must permit retry before releasing the receipt.
+					const history = await this.admissionHistory(item.id).catch(
+						(error) => {
+							observeSkip(item, String(error));
+							this.log("receipt-recovery-held", item.id, String(error));
+						},
+					);
+					if (!history) continue;
+					const attempt = history.data.find(
+						(row) =>
+							row.id === previous.attemptId &&
+							row.externalSessionKey === previous.session &&
+							row.metadata?.dispatchVersion === item.version,
+					);
+					if (
+						attempt &&
+						(attempt.outcome === "rejected" ||
+							cancelledWithoutVerdict(attempt, previous))
+					) {
+						previous.phase = "deferred";
+						this.save(this.path(item), previous);
+						this.log("receipt-reconciled", item.id, attempt.id);
+					}
+				}
 				// Readiness can release an admission pause, but cannot erase an
 				// agent's saved wait, including after a dispatcher restart.
 				if (

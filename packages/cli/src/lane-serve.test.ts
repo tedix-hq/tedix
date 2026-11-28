@@ -13496,6 +13496,78 @@ describe("structured dispatcher outcomes", () => {
 		).toHaveLength(2);
 		expect(JSON.parse(readFileSync(path, "utf8")).held).toBeUndefined();
 	});
+	it.each([
+		"eligible",
+		"rejected",
+		"held",
+		"pending-proof",
+		"verdict",
+		"foreign",
+		"live",
+		"unreadable",
+		"scheduled",
+	])(
+		"reconciles a settled retryable receipt without bypassing %s state",
+		async (state) => {
+			const f = fixture();
+			f.items.splice(1);
+			const eligible = state === "eligible" || state === "rejected";
+			const session = "codex:retained-deferral";
+			const path = join(f.dir, `${item().id}-2.json`);
+			writeFileSync(
+				path,
+				JSON.stringify({
+					itemId: item().id,
+					version: 2,
+					phase: "settled",
+					outcome: state === "rejected" ? "rejected" : "cancelled",
+					admissionState: "admitted",
+					attemptId: "old-deferral",
+					session,
+					executorKey: "local-acme",
+					...(state === "scheduled" ? { recheckAt: Date.now() + 300_000 } : {}),
+					...(state === "held" ? { held: true } : {}),
+					...(state === "pending-proof"
+						? { pendingCommitProof: "retained" }
+						: {}),
+				}),
+			);
+			f.control.history.data = [
+				{
+					id: "old-deferral",
+					externalSessionKey: state === "foreign" ? "codex:other" : session,
+					outcome: state === "rejected" ? "rejected" : "cancelled",
+					metadata: {
+						dispatchVersion: 2,
+						...(state === "verdict"
+							? {}
+							: { laneResult: { outcome: "deferred" } }),
+					},
+				},
+			];
+			if (state === "unreadable")
+				f.control.historyError = new Error("Attempt ledger unavailable");
+			if (state === "live")
+				f.control.history.data.unshift({
+					id: "live-attempt",
+					outcome: null,
+					expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				});
+			await f.dispatcher.tick();
+			if (eligible) {
+				await until(() => f.releases.length === 1);
+				f.releases[0]!();
+			}
+			await f.dispatcher.drain();
+			expect(
+				f.events.filter((e) => e.verb === "start" && e.args[4] === "work"),
+			).toHaveLength(eligible ? 1 : 0);
+			if (eligible)
+				expect(JSON.parse(readFileSync(path, "utf8")).attemptId).not.toBe(
+					"old-deferral",
+				);
+		},
+	);
 	it("retries a run the stopping runner cancelled before its agent turn", async () => {
 		const f = fixture();
 		f.items.splice(1);
