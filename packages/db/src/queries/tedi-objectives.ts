@@ -8,23 +8,27 @@
 import { DEFAULT_STANDING_OBJECTIVE_GATE_CONFIG } from "@tedix/api-contract/contracts/tedi-objectives";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, getColumns } from "drizzle-orm";
-import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
 import {
 	type OrganizationPurposeCharter,
-	organizationPurposeCharters,
+	organizationPurposeCharters as d1OrganizationPurposeCharters,
 } from "../schema/organization-purpose";
 import {
 	type ObjectiveRiskLevel,
 	type ObjectiveStatus,
 	type ObjectiveType,
 	type TediObjective,
-	tediObjectives,
+	tediObjectives as d1TediObjectives,
 } from "../schema/tedi-objectives";
 
 // The column remains in storage until its historical values can be reviewed.
-const { linkedDomains: _linkedDomains, ...objectiveColumns } =
-	getColumns(tediObjectives);
+function objectiveColumns(db: DbQueryClient) {
+	const { linkedDomains: _linkedDomains, ...columns } = getColumns(
+		coreTable(db, d1TediObjectives),
+	);
+	return columns;
+}
 
 // ============================================================================
 // Types — Objectives
@@ -80,9 +84,11 @@ export interface UpdateObjectiveParams {
 // ============================================================================
 
 export async function listObjectives(
-	db: DbClient,
+	db: DbQueryClient,
 	options: ListObjectivesOptions,
 ): Promise<{ data: TediObjective[]; total: number }> {
+	const tediObjectives = coreTable(db, d1TediObjectives);
+	const columns = objectiveColumns(db);
 	const { limit = 50, offset = 0 } = options;
 
 	const conditions: ReturnType<typeof eq>[] = [];
@@ -105,7 +111,7 @@ export async function listObjectives(
 	const whereClause = and(...conditions);
 
 	const data = await db
-		.select(objectiveColumns)
+		.select(columns)
 		.from(tediObjectives)
 		.where(whereClause)
 		.orderBy(tediObjectives.priority, desc(tediObjectives.createdAt))
@@ -122,6 +128,7 @@ export async function listObjectives(
  * number, then id), as a one-row query that can also run as a subquery.
  */
 export function topActiveObjectiveQuery(db: DbQueryClient, orgId: string) {
+	const tediObjectives = coreTable(db, d1TediObjectives);
 	return db
 		.select({ id: tediObjectives.id })
 		.from(tediObjectives)
@@ -133,11 +140,12 @@ export function topActiveObjectiveQuery(db: DbQueryClient, orgId: string) {
 }
 
 export async function getObjectiveById(
-	db: DbClient,
+	db: DbQueryClient,
 	id: string,
 ): Promise<TediObjective | undefined> {
+	const tediObjectives = coreTable(db, d1TediObjectives);
 	const results = await db
-		.select(objectiveColumns)
+		.select(objectiveColumns(db))
 		.from(tediObjectives)
 		.where(eq(tediObjectives.id, id));
 	return results[0];
@@ -155,9 +163,14 @@ function isEmptyGateConfig(
 }
 
 export async function createObjective(
-	db: DbClient,
+	db: DbQueryClient,
 	data: CreateObjectiveParams,
 ): Promise<TediObjective> {
+	const tediObjectives = coreTable(db, d1TediObjectives);
+	const organizationPurposeCharters = coreTable(
+		db,
+		d1OrganizationPurposeCharters,
+	);
 	// WS6 gate↔objective coupling: standing objectives are gated by default.
 	// An explicit gateConfig always wins; an omitted/empty one gets the
 	// first_n(3) default so processGateGraduation governs real work.
@@ -213,15 +226,16 @@ export async function createObjective(
 			budgetConfig: data.budgetConfig ?? {},
 			createdAt: data.createdAt,
 		})
-		.returning(objectiveColumns);
+		.returning(objectiveColumns(db));
 	return results[0]!;
 }
 
 export async function updateObjective(
-	db: DbClient,
+	db: DbQueryClient,
 	id: string,
 	params: UpdateObjectiveParams,
 ): Promise<TediObjective | undefined> {
+	const tediObjectives = coreTable(db, d1TediObjectives);
 	const set: Record<string, unknown> = { updatedAt: params.updatedAt };
 	if (params.purposeCharterId !== undefined) {
 		set.purposeCharterId = params.purposeCharterId;
@@ -245,15 +259,16 @@ export async function updateObjective(
 		.update(tediObjectives)
 		.set(set)
 		.where(eq(tediObjectives.id, id))
-		.returning(objectiveColumns);
+		.returning(objectiveColumns(db));
 	return results[0];
 }
 
 export async function deleteObjective(
-	db: DbClient,
+	db: DbQueryClient,
 	id: string,
 	retiredAt: string,
 ): Promise<boolean> {
+	const tediObjectives = coreTable(db, d1TediObjectives);
 	// Objectives are audit/purpose anchors. A hard delete would invoke legacy
 	// ON DELETE SET NULL references and turn objective-class Work Items into
 	// invalid, purpose-less rows. Preserve the anchor and retire it instead.
@@ -265,6 +280,6 @@ export async function deleteObjective(
 			completedAt: retiredAt,
 		})
 		.where(eq(tediObjectives.id, id))
-		.returning(objectiveColumns);
+		.returning(objectiveColumns(db));
 	return results.length > 0;
 }

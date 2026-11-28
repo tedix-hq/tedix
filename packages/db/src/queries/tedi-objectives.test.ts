@@ -1,93 +1,31 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { fileURLToPath } from "node:url";
+import { eq, sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "vite-plus/test";
+import { createDbClient, type DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { organizations } from "../schema/organizations";
+import { organizationPurposeCharters } from "../schema/organization-purpose";
+import { tediObjectives } from "../schema/tedi-objectives";
+import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	createObjective,
 	deleteObjective,
 	getObjectiveById,
 	listObjectives,
+	topActiveObjectiveQuery,
 	updateObjective,
 } from "./tedi-objectives";
-
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE organization_purpose_charters (
-			id TEXT PRIMARY KEY NOT NULL,
-			org_id TEXT NOT NULL,
-			version INTEGER NOT NULL,
-			status TEXT NOT NULL DEFAULT 'active',
-			purpose TEXT NOT NULL,
-			principles TEXT NOT NULL DEFAULT '[]',
-			strategic_theses TEXT NOT NULL DEFAULT '[]',
-			non_goals TEXT NOT NULL DEFAULT '[]',
-			evidence_refs TEXT NOT NULL DEFAULT '[]',
-			review_cadence_days INTEGER NOT NULL DEFAULT 30,
-			revision_reason TEXT NOT NULL,
-			created_by_user_id TEXT,
-			created_at TEXT NOT NULL,
-			activated_at TEXT NOT NULL,
-			superseded_at TEXT
-		);
-		CREATE TABLE tedi_objectives (
-			id TEXT PRIMARY KEY NOT NULL,
-			tedi_id TEXT NOT NULL,
-			org_id TEXT NOT NULL,
-			purpose_charter_id TEXT,
-			title TEXT NOT NULL,
-			description TEXT,
-			approach TEXT,
-			success_criteria TEXT,
-			constraints TEXT,
-			type TEXT NOT NULL DEFAULT 'standing',
-			status TEXT NOT NULL DEFAULT 'active',
-			risk_level TEXT NOT NULL DEFAULT 'medium',
-			priority INTEGER NOT NULL DEFAULT 0,
-			linked_domains TEXT DEFAULT '[]',
-			gate_config TEXT DEFAULT '{}',
-			budget_config TEXT DEFAULT '{}',
-			progress TEXT DEFAULT '{}',
-			created_at TEXT NOT NULL,
-			updated_at TEXT,
-			completed_at TEXT
-		);
-	`);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
-}
-
-it("omits retired domains from reads and writes without changing stored history", async () => {
-	const { db, sqlite } = fixture();
-	const created = await createObjective(db, {
-		id: "old-domains",
-		tediId: "tedi-1",
-		orgId: "org-1",
-		title: "Current objective",
-		type: "one_time",
-		createdAt: "2026-11-01T00:00:00.000Z",
-	});
-	expect(created).not.toHaveProperty("linkedDomains");
-	sqlite.exec(
-		`UPDATE tedi_objectives SET linked_domains = '["historical"]' WHERE id = 'old-domains'`,
-	);
-	const updated = await updateObjective(db, created.id, {
-		title: "Updated objective",
-		updatedAt: "2026-11-02T00:00:00.000Z",
-	});
-	expect(updated).not.toHaveProperty("linkedDomains");
-	expect(await getObjectiveById(db, created.id)).not.toHaveProperty(
-		"linkedDomains",
-	);
-	const page = await listObjectives(db, { orgId: "org-1" });
-	expect(page.total).toBe(1);
-	expect(page.data[0]).not.toHaveProperty("linkedDomains");
-	expect(
-		sqlite
-			.prepare("SELECT linked_domains FROM tedi_objectives WHERE id = ?")
-			.get(created.id)?.linked_domains,
-	).toBe('["historical"]');
-	sqlite.close();
-});
 
 const baseParams = {
 	tediId: "tedi-1",
@@ -96,9 +34,164 @@ const baseParams = {
 	createdAt: "2026-07-16T00:00:00.000Z",
 } as const;
 
-describe("createObjective default gate (WS6)", () => {
+describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
+	let db: DbClient;
+	let close: () => void | Promise<void>;
+	let readLinkedDomains: (id: string) => Promise<unknown>;
+	let writeLinkedDomains: (id: string, value: string) => Promise<void>;
+
+	beforeAll(async () => {
+		if (store === "d1") {
+			const sqlite = createMigratedSqlite();
+			db = createDbClient(createD1Facade(sqlite));
+			close = () => sqlite.close();
+			readLinkedDomains = async (id) =>
+				sqlite
+					.prepare("SELECT linked_domains FROM tedi_objectives WHERE id = ?")
+					.get(id)?.linked_domains;
+			writeLinkedDomains = async (id, value) => {
+				sqlite
+					.prepare("UPDATE tedi_objectives SET linked_domains = ? WHERE id = ?")
+					.run(value, id);
+			};
+		} else {
+			const fixture = await createPGliteFacade();
+			db = fixture.db;
+			close = fixture.close;
+			for (const migration of readMigrationFiles({
+				migrationsFolder: fileURLToPath(
+					new URL("../../drizzle-pg", import.meta.url),
+				),
+			}))
+				for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+			readLinkedDomains = async (id) =>
+				(
+					await fixture.engine.query<{ linked_domains: unknown }>(
+						"SELECT linked_domains FROM tedi_objectives WHERE id = $1",
+						[id],
+					)
+				).rows[0]?.linked_domains;
+			writeLinkedDomains = async (id, value) => {
+				await fixture.engine.query(
+					"UPDATE tedi_objectives SET linked_domains = $1::jsonb WHERE id = $2",
+					[value, id],
+				);
+			};
+		}
+		await db.insert(coreTable(db, organizations)).values([
+			{ id: "org-1", name: "Org 1", slug: "org-1" },
+			{ id: "org-2", name: "Org 2", slug: "org-2" },
+		]);
+		await db.insert(coreTable(db, tedis)).values([
+			{ id: "tedi-1", organizationId: "org-1", name: "Tedi 1", slug: "tedi-1" },
+			{ id: "tedi-2", organizationId: "org-2", name: "Tedi 2", slug: "tedi-2" },
+		]);
+	}, 30_000);
+
+	beforeEach(async () => {
+		await db.delete(coreTable(db, tediObjectives));
+		await db.delete(coreTable(db, organizationPurposeCharters));
+	});
+
+	afterAll(async () => {
+		await close?.();
+	});
+
+	it("omits retired domains from reads and writes without changing stored history", async () => {
+		const created = await createObjective(db, {
+			id: "old-domains",
+			tediId: "tedi-1",
+			orgId: "org-1",
+			title: "Current objective",
+			type: "one_time",
+			createdAt: "2026-11-01T00:00:00.000Z",
+		});
+		expect(created).not.toHaveProperty("linkedDomains");
+		await writeLinkedDomains(created.id, '["historical"]');
+		const updated = await updateObjective(db, created.id, {
+			title: "Updated objective",
+			progress: { step: 2 },
+			updatedAt: "2026-11-02T00:00:00.000Z",
+		});
+		expect(updated).not.toHaveProperty("linkedDomains");
+		expect(updated?.progress).toEqual({ step: 2 });
+		expect(await getObjectiveById(db, created.id)).not.toHaveProperty(
+			"linkedDomains",
+		);
+		const page = await listObjectives(db, { orgId: "org-1" });
+		expect(page.total).toBe(1);
+		expect(page.data[0]).not.toHaveProperty("linkedDomains");
+		const stored = await readLinkedDomains(created.id);
+		expect(typeof stored === "string" ? JSON.parse(stored) : stored).toEqual([
+			"historical",
+		]);
+	});
+
+	it("selects the lowest-priority active objective in the organization directly and as a subquery", async () => {
+		await createObjective(db, {
+			...baseParams,
+			id: "obj-other-org",
+			orgId: "org-2",
+			tediId: "tedi-2",
+			priority: 0,
+			type: "one_time",
+		});
+		await createObjective(db, {
+			...baseParams,
+			id: "obj-paused",
+			priority: 0,
+			type: "one_time",
+		});
+		await updateObjective(db, "obj-paused", {
+			status: "paused",
+			updatedAt: "2026-07-17T00:00:00.000Z",
+		});
+		await createObjective(db, {
+			...baseParams,
+			id: "obj-b",
+			priority: 1,
+			type: "one_time",
+		});
+		await createObjective(db, {
+			...baseParams,
+			id: "obj-a",
+			priority: 1,
+			type: "one_time",
+		});
+		await createObjective(db, {
+			...baseParams,
+			id: "obj-low",
+			priority: 5,
+			type: "one_time",
+		});
+
+		expect(await topActiveObjectiveQuery(db, "org-1")).toEqual([
+			{ id: "obj-a" },
+		]);
+
+		const objectives = coreTable(db, tediObjectives);
+		const matched = await db
+			.select({
+				id: objectives.id,
+				isTop:
+					sql<number>`${objectives.id} = (${topActiveObjectiveQuery(db, "org-1")})`.as(
+						"is_top",
+					),
+			})
+			.from(objectives)
+			.where(eq(objectives.orgId, "org-1"))
+			.orderBy(objectives.id);
+		expect(
+			matched.map((row) => ({ id: row.id, isTop: Boolean(row.isTop) })),
+		).toEqual([
+			{ id: "obj-a", isTop: true },
+			{ id: "obj-b", isTop: false },
+			{ id: "obj-low", isTop: false },
+			{ id: "obj-paused", isTop: false },
+		]);
+	});
+
 	it("retires rather than deleting an objective anchor", async () => {
-		const { db } = fixture();
 		await createObjective(db, {
 			...baseParams,
 			id: "obj-retire",
@@ -111,8 +204,8 @@ describe("createObjective default gate (WS6)", () => {
 			completedAt: retiredAt,
 		});
 	});
+
 	it("auto-applies the first_n(3) gate to a standing objective created without gateConfig", async () => {
-		const { db } = fixture();
 		const objective = await createObjective(db, {
 			...baseParams,
 			id: "obj-1",
@@ -128,7 +221,6 @@ describe("createObjective default gate (WS6)", () => {
 	});
 
 	it("treats an explicit empty {} gateConfig as ungated and applies the default", async () => {
-		const { db } = fixture();
 		const objective = await createObjective(db, {
 			...baseParams,
 			id: "obj-2",
@@ -139,7 +231,6 @@ describe("createObjective default gate (WS6)", () => {
 	});
 
 	it("never overwrites an explicit gateConfig", async () => {
-		const { db } = fixture();
 		const explicit = {
 			autonomyLevel: "manual",
 			gateType: "always",
@@ -157,7 +248,6 @@ describe("createObjective default gate (WS6)", () => {
 	});
 
 	it("leaves non-standing objectives ungated by default", async () => {
-		const { db } = fixture();
 		const oneTime = await createObjective(db, {
 			...baseParams,
 			id: "obj-4",
