@@ -31,26 +31,42 @@ import {
 	D1_RETENTION_PAGE_ROWS,
 	D1RetentionEstimateDeadlineError,
 	copyD1RetentionRowsToLogs,
+	countPgRetentionPartitionRows,
 	d1RetentionPolicyCutoff,
 	MCP_TELEMETRY_KEEP_DAYS,
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyProblem,
 	deleteD1RetentionRows,
+	dropPgRetentionPartition,
+	ensurePgRetentionPartitions,
 	estimateD1RetentionBacklog,
 	expandD1RetentionAuditRefs,
 	filterD1RetentionReferencedRows,
 	getD1RetentionTableSpec,
 	groupD1RetentionArchiveRows,
 	hasD1RetentionExpiredRows,
+	hasPgRetentionPartitionGuardViolation,
 	isD1RetentionExpired,
+	isPgPartitionedTable,
+	isPgRetentionPartitionExpired,
 	listActiveD1RetentionPolicies,
+	listPgRetentionPartitions,
 	readD1RetentionPage,
+	readPgRetentionPartitionPage,
 	recordD1RetentionRun,
+	upcomingRetentionMonths,
 	verifyD1LogsCopy,
 } from "@tedix/db/queries/d1-retention";
+import { coreStore } from "@tedix/db/core-store/dialect";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { D1RetentionPolicyRow } from "@tedix/db/schema/d1-retention";
+import {
+	getRetentionPartitionSpec,
+	type RetentionPartitionSpec,
+} from "@tedix/db/schema-pg/retention-partitions";
+import type { LogArchivePartition } from "@tedix/db/utils/log-archive";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { writeR2ParquetArchivePartition } from "./r2-log-archive";
 
 export const D1_ARCHIVE_PREFIX = "d1-archive/v1/";
 /** Rows per R2 object, per logs copy and per delete statement. */
@@ -156,6 +172,8 @@ export interface D1RetentionTableResult {
 	error?: string;
 	/** First few conflicts with their differing columns, for repair evidence. */
 	conflicts: { id: string; columns: string[] }[];
+	/** Monthly Postgres partitions dropped after verified Parquet archival. */
+	droppedPartitions?: string[];
 	timings: D1RetentionTimings;
 }
 
@@ -387,6 +405,8 @@ interface PolicyTurn {
 	policy: D1RetentionPolicyRow;
 	result: D1RetentionTableResult;
 	sweepFrom: D1RetentionCursor | null;
+	/** Non-null when this table uses Postgres monthly partition archival + DROP. */
+	pgPartitionSpec?: RetentionPartitionSpec;
 }
 
 /** Check prerequisites and probe age before allocating processing time. */
@@ -403,6 +423,26 @@ async function preparePolicyTurn(
 	result.problem = d1RetentionPolicyProblem(policy);
 	const tableSpec = getD1RetentionTableSpec(policy.tableName);
 	if (result.problem || !tableSpec) return turn;
+	const partSpec =
+		coreStore(db) === "postgres"
+			? getRetentionPartitionSpec(policy.tableName)
+			: null;
+	const isPgPartitioned =
+		partSpec !== null && (await isPgPartitionedTable(db, policy.tableName));
+	if (isPgPartitioned) {
+		turn.pgPartitionSpec = partSpec;
+		const archives = policy.mode === "move_to_logs_db";
+		if (archives && !bucket) {
+			result.problem = "archive_bucket_missing";
+			return turn;
+		}
+		result.stoppedBy = "done";
+		if (Date.now() >= deadline) {
+			result.stoppedBy = "time_budget";
+			return turn;
+		}
+		return turn;
+	}
 	const archives = policy.mode === "move_to_logs_db";
 	if (archives && !bucket) {
 		result.problem = "archive_bucket_missing";
@@ -441,6 +481,156 @@ async function preparePolicyTurn(
 		result.scanAfter = { timestamp: previous.timestamp, id: previous.id };
 	}
 	return turn;
+}
+
+/**
+ * Archive expired Postgres monthly partitions to R2 Parquet with verified
+ * receipts, then `DROP TABLE` each archived partition. Ensures upcoming
+ * monthly partitions exist in one batched round trip before processing.
+ */
+async function runPgPartitionTurn(
+	db: DbQueryClient,
+	bucket: R2Bucket | undefined,
+	turn: PolicyTurn,
+	now: Date,
+	deadline: number,
+): Promise<void> {
+	const { policy, result, pgPartitionSpec: partSpec } = turn;
+	const tableSpec = getD1RetentionTableSpec(policy.tableName);
+	if (!partSpec || !tableSpec) return;
+	const cutoff = d1RetentionPolicyCutoff(tableSpec, now, policy);
+	const { timings } = result;
+	result.stoppedBy = "done";
+	try {
+		if (policy.mode !== "dry_run") {
+			await ensurePgRetentionPartitions(
+				db,
+				partSpec,
+				upcomingRetentionMonths(now),
+			);
+		}
+		const attached = await timed(timings, "readMs", () =>
+			listPgRetentionPartitions(db, partSpec),
+		);
+		const expired = attached.filter((part) =>
+			isPgRetentionPartitionExpired(partSpec, part, cutoff),
+		);
+		if (expired.length === 0) {
+			result.eligibleRows = 0;
+			result.eligibleBytes = 0;
+			return;
+		}
+		if (policy.mode === "dry_run") {
+			let total = 0;
+			for (const part of expired) {
+				if (Date.now() >= deadline) {
+					result.stoppedBy = "time_budget";
+					return;
+				}
+				total += await timed(timings, "estimateMs", () =>
+					countPgRetentionPartitionRows(db, tableSpec, part.name),
+				);
+			}
+			result.eligibleRows = total;
+			result.eligibleBytes = null;
+			return;
+		}
+		if (!bucket) {
+			result.problem = "archive_bucket_missing";
+			result.stoppedBy = "skipped";
+			return;
+		}
+		const dropped: string[] = [];
+		for (const part of expired) {
+			if (Date.now() >= deadline) {
+				result.stoppedBy = "time_budget";
+				break;
+			}
+			if (
+				await timed(timings, "readMs", () =>
+					hasPgRetentionPartitionGuardViolation(db, tableSpec, part.name),
+				)
+			) {
+				result.referencedRows += await countPgRetentionPartitionRows(
+					db,
+					tableSpec,
+					part.name,
+				);
+				continue;
+			}
+			const rows: D1RetentionRow[] = [];
+			let after: D1RetentionCursor | null = null;
+			while (true) {
+				const page = await timed(timings, "readMs", () =>
+					readPgRetentionPartitionPage(
+						db,
+						tableSpec,
+						part.name,
+						after,
+						D1_RETENTION_PAGE_ROWS,
+					),
+				);
+				timings.pages += 1;
+				if (page.length === 0) break;
+				rows.push(...page);
+				after = d1RetentionCursor(page[page.length - 1]!);
+				if (page.length < D1_RETENTION_PAGE_ROWS) break;
+			}
+			const archivePartitions: LogArchivePartition[] = [];
+			if (rows.length > 0) {
+				const portableRows = await timed(timings, "readMs", () =>
+					expandD1RetentionAuditRefs(db, tableSpec, rows),
+				);
+				const groups = await groupD1RetentionArchiveRows(
+					db,
+					tableSpec,
+					portableRows,
+				);
+				const written = await timed(timings, "archiveMs", () =>
+					Promise.all(
+						[...groups].map(([ownerId, group]) =>
+							writeR2ParquetArchivePartition({
+								bucket,
+								spec: partSpec,
+								tableSpec,
+								partition: part,
+								ownerId,
+								rows: group,
+								now,
+							}),
+						),
+					),
+				);
+				archivePartitions.push(...written);
+				result.archivedRows += rows.length;
+				result.objects += written.length;
+			}
+			const wasDropped = await timed(timings, "deleteMs", () =>
+				dropPgRetentionPartition(
+					db,
+					partSpec,
+					tableSpec,
+					part,
+					cutoff,
+					archivePartitions,
+					rows.length,
+				),
+			);
+			if (wasDropped) {
+				dropped.push(part.name);
+				result.deletedRows += rows.length;
+				result.movedRows += rows.length;
+			}
+		}
+		if (dropped.length > 0) result.droppedPartitions = dropped;
+		if (result.stoppedBy === "done" && result.referencedRows === 0) {
+			result.eligibleRows = 0;
+			result.eligibleBytes = 0;
+		}
+	} catch (error) {
+		result.stoppedBy = "error";
+		result.error = errorText(error);
+	}
 }
 
 /** Head passes reconsider released pins; sweeps resume beyond older pinned pages. */
@@ -598,6 +788,9 @@ function reportFor(
 		movedRows: result.movedRows,
 		conflictedRows: result.conflictedRows,
 		...(result.conflicts.length > 0 ? { conflicts: result.conflicts } : {}),
+		...(result.droppedPartitions?.length
+			? { droppedPartitions: result.droppedPartitions }
+			: {}),
 		deletedRows: result.deletedRows,
 		skippedRows: result.skippedRows,
 		objects: result.objects,
@@ -666,7 +859,15 @@ export async function runD1Retention(params: {
 	);
 	for (const [index, turn] of processing.entries()) {
 		const tableDeadline = shareOf(processing.length - index);
-		if (turn.policy.mode === "dry_run") {
+		if (turn.pgPartitionSpec) {
+			await runPgPartitionTurn(
+				params.db,
+				params.bucket,
+				turn,
+				params.now,
+				tableDeadline,
+			);
+		} else if (turn.policy.mode === "dry_run") {
 			const tableSpec = getD1RetentionTableSpec(turn.policy.tableName)!;
 			const cutoff = d1RetentionPolicyCutoff(
 				tableSpec,

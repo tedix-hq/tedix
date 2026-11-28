@@ -120,7 +120,20 @@ export async function readAuditEventById(
 			.limit(1);
 	};
 	const pages = await readAuditStores(db, read);
-	return pages ? pages.flat()[0] : (await read(db))[0];
+	const found = pages ? pages.flat()[0] : (await read(db))[0];
+	if (found) return found;
+	const archives = getLogStores(db)?.archives ?? [];
+	for (const source of archives) {
+		const page = await source.readPage<typeof auditEvents.$inferSelect>({
+			table: "audit_events",
+			ownerId: organizationId,
+			limit: 1000,
+			order: "desc",
+		});
+		const match = page.rows.find((row) => row.id === id);
+		if (match) return match;
+	}
+	return undefined;
 }
 
 function transport(

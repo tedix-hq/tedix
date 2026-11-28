@@ -40,6 +40,7 @@ import {
 	compareCreatedAtId,
 	mergeLogStoreRows,
 	readLogStores,
+	readLogStoresAndArchives,
 } from "../utils/log-store";
 import {
 	unindexedKind,
@@ -254,10 +255,27 @@ export async function getTediRuntimeEventById(
 ): Promise<TediRuntimeEventRow | null> {
 	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	scope = { ...scope, ...normalizeTenantScope(scope) };
-	const pages = await readLogStores(db, async (store) => {
-		const row = await getTediRuntimeEventById(store, scope, id);
-		return row ? [row] : [];
-	});
+	const pages = await readLogStoresAndArchives(
+		db,
+		async (store) => {
+			const row = await getTediRuntimeEventById(store, scope, id);
+			return row ? [row] : [];
+		},
+		{
+			readArchive: async (source) => {
+				const page = await source.readPage<TediRuntimeEventRow>({
+					table: "tedi_runtime_events",
+					ownerId: scope.organizationId,
+					limit: 1000,
+					order: "desc",
+				});
+				return page.rows.filter(
+					(row) =>
+						row.id === id && (!scope.tediId || row.tediId === scope.tediId),
+				);
+			},
+		},
+	);
 	if (pages) return mergeLogStoreRows(pages, { limit: 1 })[0] ?? null;
 	const [row] = await db
 		.select()
@@ -314,11 +332,38 @@ export async function listTediRuntimeEventsForRouter(
 	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
 	if (input.runIds?.length === 0 || input.kinds?.length === 0) return [];
-	// Both stores apply the same `before` cursor; the merged set is re-limited.
-	const pages = await readLogStores(
+	// Both stores and archives apply the same `before` cursor; the merged set is re-limited.
+	const pages = await readLogStoresAndArchives(
 		db,
 		(store) => listTediRuntimeEventsForRouter(store, input),
-		{ to: input.before?.createdAt, from: input.since },
+		{
+			to: input.before?.createdAt,
+			from: input.since,
+			readArchive: async (source) => {
+				const page = await source.readPage<TediRuntimeEventRow>({
+					table: "tedi_runtime_events",
+					ownerId: input.organizationId,
+					from: input.since,
+					to: input.before?.createdAt,
+					cursor: input.before
+						? `${input.before.createdAt}\u0000${input.before.id}`
+						: undefined,
+					limit: input.limit ?? 500,
+					order: input.order ?? "desc",
+				});
+				return page.rows.filter(
+					(row) =>
+						row.tediId === input.tediId &&
+						(!input.conversationId ||
+							row.conversationId === input.conversationId) &&
+						(!input.runId || row.runId === input.runId) &&
+						(!input.runIds ||
+							(row.runId !== null && input.runIds.includes(row.runId))) &&
+						(!input.kind || row.kind === input.kind) &&
+						(!input.kinds || input.kinds.includes(row.kind)),
+				);
+			},
+		},
 	);
 	if (pages)
 		return mergeLogStoreRows(pages, {

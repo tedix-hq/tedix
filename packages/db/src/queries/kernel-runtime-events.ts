@@ -38,6 +38,7 @@ import {
 	compareCreatedAtId,
 	mergeLogStoreRows,
 	readLogStores,
+	readLogStoresAndArchives,
 } from "../utils/log-store";
 import {
 	unindexedKindIn,
@@ -211,9 +212,9 @@ export async function listKernelRuntimeEvents(
 	)
 		throw new Error("Search up to 50 conversations per batch");
 	if (input.kinds?.length === 0) return [];
-	// Rows older than the retention keep window live in the logs database.
+	// Rows older than the retention keep window live in the logs database or R2 archive.
 	// Each store applies the same filters; offset applies to the merged set.
-	const pages = await readLogStores(
+	const pages = await readLogStoresAndArchives(
 		db,
 		(store) =>
 			listKernelRuntimeEvents(store, {
@@ -224,7 +225,61 @@ export async function listKernelRuntimeEvents(
 						: input.limit + (input.offset ?? 0),
 				offset: undefined,
 			}),
-		{ to: input.createdBefore },
+		{
+			to: input.createdBefore,
+			readArchive: async (source) => {
+				if (!input.organizationId) return [];
+				const page = await source.readPage<KernelRuntimeEvent>({
+					table: "kernel_runtime_events",
+					ownerId: input.organizationId,
+					to: input.createdBefore,
+					limit:
+						input.limit === undefined
+							? 1000
+							: input.limit + (input.offset ?? 0),
+					order: input.order ?? "desc",
+				});
+				const needle = input.messageSearch?.query.toLowerCase();
+				return page.rows.filter((row) => {
+					if (
+						input.conversationId &&
+						row.conversationId !== input.conversationId
+					)
+						return false;
+					if (input.runId && row.runId !== input.runId) return false;
+					if (input.runIdNull && row.runId !== null) return false;
+					if (input.id && row.id !== input.id) return false;
+					if (input.kind && row.kind !== input.kind) return false;
+					if (input.kinds && !input.kinds.includes(row.kind)) return false;
+					if (input.createdBefore && row.createdAt >= input.createdBefore)
+						return false;
+					if (input.messageSearch) {
+						if (
+							!row.conversationId ||
+							!input.messageSearch.conversationIds.includes(row.conversationId)
+						)
+							return false;
+						const payload =
+							row.payload && typeof row.payload === "object"
+								? (row.payload as Record<string, unknown>)
+								: null;
+						const message =
+							payload?.message && typeof payload.message === "object"
+								? (payload.message as Record<string, unknown>)
+								: null;
+						const text = String(
+							row.delta ??
+								payload?.content ??
+								payload?.text ??
+								message?.content ??
+								"",
+						).toLowerCase();
+						if (needle && !text.includes(needle)) return false;
+					}
+					return true;
+				});
+			},
+		},
 	);
 	if (pages)
 		return mergeLogStoreRows(pages, {

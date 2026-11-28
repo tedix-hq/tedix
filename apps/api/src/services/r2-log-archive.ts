@@ -1,0 +1,366 @@
+/**
+ * R2 Parquet archive writer and `LogArchiveSource` reader for Postgres monthly
+ * retention partitions.
+ *
+ * Each dropped Postgres monthly partition writes one verified Parquet object
+ * and one matching `.receipt.json` manifest per tenant owner under
+ * `pg-archive/v1/<table>/<ownerId>/<YYYY-MM>/<partitionId>.parquet`.
+ *
+ * Readers use `createR2ParquetLogArchiveSource(bucket)` (always wrapped with
+ * `createTenantLogArchiveReader`) so unverified or mismatched partitions are
+ * never served and cross-tenant reads are rejected.
+ */
+
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import {
+	type D1RetentionRow,
+	type D1RetentionTableSpec,
+	type PgRetentionPartitionInfo,
+	getD1RetentionTableSpec,
+	hydrateRetentionArchiveRow,
+	parquetColumnsForRetentionTable,
+} from "@tedix/db/queries/d1-retention";
+import {
+	getRetentionPartitionSpec,
+	type RetentionPartitionSpec,
+} from "@tedix/db/schema-pg/retention-partitions";
+import {
+	LOG_ARCHIVE_FORMAT,
+	type LogArchiveAuthorizer,
+	type LogArchivePage,
+	type LogArchivePartition,
+	type LogArchiveRange,
+	type LogArchiveReadRequest,
+	type LogArchiveReceipt,
+	type LogArchiveScope,
+	type LogArchiveSource,
+	createTenantLogArchiveReader,
+	logArchiveRemovalBlocker,
+	readableLogArchivePartitions,
+} from "@tedix/db/utils/log-archive";
+import { decodeParquet, encodeParquet } from "@tedix/db/utils/parquet";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
+export const PG_ARCHIVE_PREFIX = "pg-archive/v1/";
+
+export function pgArchiveObjectKey(
+	table: string,
+	ownerId: string,
+	month: string,
+	partitionId: string,
+): string {
+	return `${PG_ARCHIVE_PREFIX}${table}/${encodeURIComponent(ownerId)}/${month}/${encodeURIComponent(partitionId)}.parquet`;
+}
+
+export function pgArchiveReceiptKey(
+	table: string,
+	ownerId: string,
+	month: string,
+	partitionId: string,
+): string {
+	return `${PG_ARCHIVE_PREFIX}${table}/${encodeURIComponent(ownerId)}/${month}/${encodeURIComponent(partitionId)}.receipt.json`;
+}
+
+/**
+ * Write one tenant's Parquet slice of a Postgres monthly partition to R2 and
+ * persist its verified receipt manifest. Throws if either R2 write cannot be
+ * confirmed by size and SHA-256 checksum.
+ */
+export async function writeR2ParquetArchivePartition(params: {
+	bucket: R2Bucket;
+	spec: RetentionPartitionSpec;
+	tableSpec: D1RetentionTableSpec;
+	partition: PgRetentionPartitionInfo;
+	ownerId: string;
+	rows: readonly D1RetentionRow[];
+	now: Date;
+}): Promise<LogArchivePartition> {
+	const { bucket, spec, tableSpec, partition, ownerId, rows, now } = params;
+	const columns = parquetColumnsForRetentionTable(tableSpec);
+	const cleanRows = rows.map(
+		({ __fingerprint: _, __timestamp: _ts, __rowid: _rowid, ...rest }) => rest,
+	);
+	const bytes = encodeParquet(columns, cleanRows, {
+		"tedix.table": spec.tableName,
+		"tedix.owner_id": ownerId,
+		"tedix.month": partition.month,
+		"tedix.partition": partition.name,
+	});
+	const digest = await sha256Hex(bytes);
+	const objectKey = pgArchiveObjectKey(
+		spec.tableName,
+		ownerId,
+		partition.month,
+		partition.name,
+	);
+	const written = await bucket.put(objectKey, bytes, {
+		sha256: digest,
+		httpMetadata: {
+			contentType: "application/vnd.apache.parquet",
+		},
+		customMetadata: {
+			table: spec.tableName,
+			ownerId,
+			month: partition.month,
+			partitionId: partition.name,
+			format: LOG_ARCHIVE_FORMAT,
+			rows: String(rows.length),
+		},
+	});
+	const stored = written ?? (await bucket.head(objectKey));
+	if (
+		!stored ||
+		stored.key !== objectKey ||
+		stored.size !== bytes.byteLength ||
+		stored.checksums.toJSON().sha256 !== digest
+	) {
+		throw new Error(`Parquet archive object not confirmed: ${objectKey}`);
+	}
+
+	const nowIso = now.toISOString();
+	const receipt: LogArchiveReceipt = {
+		id: `${partition.name}:${ownerId}:${digest.slice(0, 16)}`,
+		partitionId: partition.name,
+		table: spec.tableName,
+		ownerId,
+		month: partition.month,
+		objectKey,
+		format: LOG_ARCHIVE_FORMAT,
+		rowCount: rows.length,
+		checksum: `sha256:${digest}`,
+		verifiedAt: nowIso,
+	};
+	const archivePartition: LogArchivePartition = {
+		id: partition.name,
+		table: spec.tableName,
+		ownerId,
+		month: partition.month,
+		from: partition.from,
+		to: partition.to,
+		objectKey,
+		format: LOG_ARCHIVE_FORMAT,
+		rowCount: rows.length,
+		createdAt: nowIso,
+		receipt,
+	};
+	const blocker = logArchiveRemovalBlocker(archivePartition);
+	if (blocker !== null) {
+		throw new Error(
+			`Constructed archive receipt failed verification: ${blocker}`,
+		);
+	}
+
+	const receiptKey = pgArchiveReceiptKey(
+		spec.tableName,
+		ownerId,
+		partition.month,
+		partition.name,
+	);
+	const receiptBytes = new TextEncoder().encode(
+		JSON.stringify(archivePartition),
+	);
+	const receiptDigest = await sha256Hex(receiptBytes);
+	const writtenReceipt = await bucket.put(receiptKey, receiptBytes, {
+		sha256: receiptDigest,
+		httpMetadata: { contentType: "application/json" },
+		customMetadata: {
+			table: spec.tableName,
+			ownerId,
+			month: partition.month,
+			partitionId: partition.name,
+		},
+	});
+	const storedReceipt = writtenReceipt ?? (await bucket.head(receiptKey));
+	if (
+		!storedReceipt ||
+		storedReceipt.key !== receiptKey ||
+		storedReceipt.size !== receiptBytes.byteLength ||
+		storedReceipt.checksums.toJSON().sha256 !== receiptDigest
+	) {
+		throw new Error(`Parquet archive receipt not confirmed: ${receiptKey}`);
+	}
+
+	return archivePartition;
+}
+
+function rowTimestampComparable(
+	tableSpec: D1RetentionTableSpec,
+	raw: Record<string, JsonValue>,
+): string {
+	const val = raw[tableSpec.timestamp.name];
+	if (tableSpec.format === "epoch_seconds") {
+		return new Date(Number(val) * 1000).toISOString();
+	}
+	return String(val ?? "");
+}
+
+function parseArchiveCursor(
+	cursor: string | undefined,
+): { timestamp: string; id: string } | null {
+	if (!cursor) return null;
+	const sep = cursor.indexOf("\u0000");
+	if (sep <= 0) return null;
+	return { timestamp: cursor.slice(0, sep), id: cursor.slice(sep + 1) };
+}
+
+export function formatArchiveCursor(timestamp: string, id: string): string {
+	return `${timestamp}\u0000${id}`;
+}
+
+function normalizeBoundForCompare(
+	spec: RetentionPartitionSpec,
+	bound: string | undefined,
+): string | undefined {
+	if (!bound) return undefined;
+	if (spec.boundType === "timestamp") {
+		const ms = Date.parse(bound);
+		return Number.isFinite(ms) ? new Date(ms).toISOString() : bound;
+	}
+	return bound;
+}
+
+/**
+ * Create a tenant-enforced `LogArchiveSource` backed by R2 Parquet partitions
+ * written by `writeR2ParquetArchivePartition`.
+ */
+export function createR2ParquetLogArchiveSource(
+	bucket: R2Bucket,
+	authorize: LogArchiveAuthorizer = () => {},
+): LogArchiveSource {
+	const listPartitions = async (
+		scope: LogArchiveScope,
+		range: LogArchiveRange = {},
+	): Promise<readonly LogArchivePartition[]> => {
+		const prefix = `${PG_ARCHIVE_PREFIX}${scope.table}/${encodeURIComponent(scope.ownerId)}/`;
+		const keys: string[] = [];
+		let cursor: string | undefined;
+		do {
+			const listed = await bucket.list({ prefix, cursor });
+			for (const obj of listed.objects) {
+				if (obj.key.endsWith(".receipt.json")) keys.push(obj.key);
+			}
+			cursor = listed.truncated ? listed.cursor : undefined;
+		} while (cursor);
+
+		const partitions: LogArchivePartition[] = [];
+		const fetched = await Promise.all(keys.map((key) => bucket.get(key)));
+		for (const obj of fetched) {
+			if (!obj) continue;
+			try {
+				const parsed = JSON.parse(await obj.text()) as LogArchivePartition;
+				if (
+					parsed &&
+					parsed.table === scope.table &&
+					parsed.ownerId === scope.ownerId
+				) {
+					if (range.to && parsed.from >= range.to) continue;
+					if (range.from && parsed.to <= range.from) continue;
+					partitions.push(parsed);
+				}
+			} catch {
+				// Ignore corrupt manifests; logArchiveRemovalBlocker never admits them.
+			}
+		}
+		partitions.sort(
+			(a, b) => a.month.localeCompare(b.month) || a.id.localeCompare(b.id),
+		);
+		return partitions;
+	};
+
+	const rawSource: LogArchiveSource = {
+		listPartitions,
+		async receipt(partition) {
+			const key = pgArchiveReceiptKey(
+				partition.table,
+				partition.ownerId,
+				partition.month,
+				partition.id,
+			);
+			const obj = await bucket.get(key);
+			if (!obj) return null;
+			try {
+				const parsed = JSON.parse(await obj.text()) as LogArchivePartition;
+				return parsed.receipt ?? null;
+			} catch {
+				return null;
+			}
+		},
+		async readPage<T = Record<string, unknown>>(
+			request: LogArchiveReadRequest,
+		): Promise<LogArchivePage<T>> {
+			const tableSpec = getD1RetentionTableSpec(request.table);
+			const partSpec = getRetentionPartitionSpec(request.table);
+			if (!tableSpec || !partSpec) return { rows: [], hasMore: false };
+
+			const fromBound = normalizeBoundForCompare(partSpec, request.from);
+			const toBound = normalizeBoundForCompare(partSpec, request.to);
+			const all = await listPartitions(request, {
+				from: fromBound,
+				to: toBound,
+			});
+			const verified = readableLogArchivePartitions(all, {
+				from: fromBound,
+				to: toBound,
+			});
+			const selected = request.partitionIds
+				? verified.filter((p) => request.partitionIds!.includes(p.id))
+				: verified;
+			if (selected.length === 0) return { rows: [], hasMore: false };
+
+			const orderedPartitions = [...selected].sort((a, b) =>
+				request.order === "desc"
+					? b.month.localeCompare(a.month) || b.id.localeCompare(a.id)
+					: a.month.localeCompare(b.month) || a.id.localeCompare(b.id),
+			);
+
+			const parsedCursor = parseArchiveCursor(request.cursor);
+			const matched: Array<{ ts: string; id: string; hydrated: T }> = [];
+
+			for (const part of orderedPartitions) {
+				const obj = await bucket.get(part.objectKey);
+				if (!obj) continue;
+				const bytes = new Uint8Array(await obj.arrayBuffer());
+				const actualDigest = `sha256:${await sha256Hex(bytes)}`;
+				if (part.receipt?.checksum !== actualDigest) continue;
+
+				const decoded = decodeParquet(bytes);
+				for (const raw of decoded.rows) {
+					const ts = rowTimestampComparable(tableSpec, raw);
+					const id = String(raw.id ?? "");
+					if (fromBound && ts < fromBound) continue;
+					if (toBound && ts > toBound) continue;
+					if (parsedCursor) {
+						const cmp =
+							ts.localeCompare(parsedCursor.timestamp) ||
+							id.localeCompare(parsedCursor.id);
+						if (request.order === "desc" ? cmp >= 0 : cmp <= 0) continue;
+					}
+					matched.push({
+						ts,
+						id,
+						hydrated: hydrateRetentionArchiveRow(tableSpec, raw) as T,
+					});
+				}
+			}
+
+			const sign = request.order === "desc" ? -1 : 1;
+			matched.sort(
+				(a, b) => sign * (a.ts.localeCompare(b.ts) || a.id.localeCompare(b.id)),
+			);
+
+			const limit = Math.max(0, request.limit);
+			const hasMore = matched.length > limit;
+			const page = matched.slice(0, limit);
+			const last = page[page.length - 1];
+			return {
+				rows: page.map((item) => item.hydrated),
+				hasMore,
+				...(hasMore && last
+					? { nextCursor: formatArchiveCursor(last.ts, last.id) }
+					: {}),
+			};
+		},
+	};
+
+	return createTenantLogArchiveReader(rawSource, authorize);
+}

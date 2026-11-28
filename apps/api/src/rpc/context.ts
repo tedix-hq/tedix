@@ -24,7 +24,9 @@
  */
 
 import { configureIdentityRoutingCache } from "@tedix/db/identity-routing-cache";
+import { postgresClientView } from "@tedix/db/core-store/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { createR2ParquetLogArchiveSource } from "../services/r2-log-archive";
 import { getServiceBindingPrincipal } from "../service-principal";
 
 // Type-only: erased at compile time, so it costs the eager graph nothing.
@@ -37,6 +39,7 @@ import {
 	type DbSession,
 	createDbSession,
 	D1_BOOKMARK_HEADER,
+	getLogStores,
 } from "@tedix/db/client";
 
 /**
@@ -295,6 +298,12 @@ export function createContext(
 			if (isD1CoreStore(env)) return getSession().db;
 			const db = coreDb(env);
 			configureIdentityRoutingCache(db, env.IDENTITY_ROUTING_KV);
+			if (!getLogStores(db)) {
+				const archives = env.TEDI_R2_BUCKET
+					? [createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET)]
+					: [];
+				configureLogStore(db, env, archives, postgresClientView(db));
+			}
 			return db;
 		},
 		dbBookmark: () => session?.getBookmark() ?? null,

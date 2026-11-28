@@ -404,13 +404,43 @@ export async function searchAuditEvents(
 			}),
 		{ from: options.startDate, to: options.endDate },
 	);
+	const archives = getLogStores(db)?.archives ?? [];
 	if (pages) {
+		const archivePages = await Promise.all(
+			archives.map(async (source) => {
+				const page = await source.readPage<typeof auditEvents.$inferSelect>({
+					table: "audit_events",
+					ownerId: organizationId,
+					from: options.startDate,
+					to: options.endDate,
+					cursor: options.cursor
+						? `${options.cursor.timestamp}\u0000${options.cursor.id}`
+						: undefined,
+					limit: limit + offset,
+					order: "desc",
+				});
+				return page.rows.filter(
+					(row) =>
+						(!options.actorId || row.actorId === options.actorId) &&
+						(!options.actorType || row.actorType === options.actorType) &&
+						(!options.action || row.action === options.action) &&
+						(!options.resourceType ||
+							row.resourceType === options.resourceType) &&
+						(!options.resourceId || row.resourceId === options.resourceId),
+				);
+			}),
+		);
+		const archiveTotal = archivePages.reduce(
+			(sum, rows) => sum + rows.length,
+			0,
+		);
 		return {
 			data: mergeLogStoreRows(
-				pages.map((page) => page.data),
+				[...pages.map((page) => page.data), ...archivePages],
 				{ compare: compareTimestampId("desc"), limit, offset },
 			),
-			total: pages.reduce((total, page) => total + page.total, 0),
+			total:
+				pages.reduce((total, page) => total + page.total, 0) + archiveTotal,
 		};
 	}
 
@@ -478,11 +508,27 @@ export async function getAuditEventsByResource(
 			limit,
 		),
 	);
-	if (pages)
-		return mergeLogStoreRows(pages, {
+	const archives = getLogStores(db)?.archives ?? [];
+	if (pages) {
+		const archivePages = await Promise.all(
+			archives.map(async (source) => {
+				const page = await source.readPage<typeof auditEvents.$inferSelect>({
+					table: "audit_events",
+					ownerId: organizationId,
+					limit,
+					order: "desc",
+				});
+				return page.rows.filter(
+					(row) =>
+						row.resourceType === resourceType && row.resourceId === resourceId,
+				);
+			}),
+		);
+		return mergeLogStoreRows([...pages, ...archivePages], {
 			compare: compareTimestampId("desc"),
 			limit,
 		});
+	}
 	const auditEvents = auditReadTable(db);
 	const rows = await db
 		.select(auditReadColumns(db))
