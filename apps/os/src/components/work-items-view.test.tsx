@@ -177,5 +177,13 @@ describe("All work list", () => {
 		for (const header of headers)
 			expect(header.getAttribute("scope")).toBe("col");
 		expect(headers[0]?.getAttribute("data-sticky")).toBe("left");
+		const projectCellLinks = [
+			...doc.querySelectorAll("tbody tr td:nth-child(4) a"),
+		];
+		expect(projectCellLinks.length).toBeGreaterThanOrEqual(2);
+		for (const link of projectCellLinks) {
+			expect(link.className).toContain("sm:max-w-full");
+			expect(link.className).toContain("sm:truncate");
+		}
 	});
 });

@@ -213,7 +213,10 @@ export function TriageTable({
 								title={project}
 							>
 								{item.projectId ? (
-									<Link href={`/work/projects/${item.projectId}`}>
+									<Link
+										href={`/work/projects/${item.projectId}`}
+										className="sm:block sm:max-w-full sm:truncate"
+									>
 										{project ?? "Open project"}
 									</Link>
 								) : (

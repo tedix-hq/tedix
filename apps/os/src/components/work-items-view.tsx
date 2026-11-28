@@ -413,13 +413,20 @@ export function AllWorkTable({
 								title={project}
 							>
 								<div className="grid min-w-0 gap-0.5">
-									<div className="min-w-0 sm:truncate">
+									<div className="min-w-0">
 										{item.projectId ? (
-											<Link href={`/work/projects/${item.projectId}`}>
+											<Link
+												href={`/work/projects/${item.projectId}`}
+												className="sm:block sm:max-w-full sm:truncate"
+											>
 												{project ?? "Open project"}
 											</Link>
 										) : (
-											<Text as="span" tone="secondary">
+											<Text
+												as="span"
+												tone="secondary"
+												className="sm:block sm:truncate"
+											>
 												No project
 											</Text>
 										)}
@@ -433,7 +440,10 @@ export function AllWorkTable({
 									>
 										{epic ? (
 											<>
-												<Link href={`/work/items/${epic.id}`}>
+												<Link
+													href={`/work/items/${epic.id}`}
+													className="sm:inline-block sm:max-w-full sm:align-bottom sm:truncate"
+												>
 													{epic.title ? plainWorkText(epic.title) : "Open epic"}
 												</Link>
 												{epic.due ? (
