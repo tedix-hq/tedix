@@ -124,7 +124,7 @@ export async function recallMemoryFacts(
 		boundRecall(
 			async () => {
 				try {
-					return await lexicalRecall(db, params, params.query);
+					return await lexicalRecall(db, params, params.query, armBudget);
 				} catch (error) {
 					let cause: unknown = error;
 					for (let depth = 0; depth < 4 && cause; depth++) {

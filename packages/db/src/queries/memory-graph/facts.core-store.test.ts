@@ -429,9 +429,9 @@ for (const store of ["d1", "postgres"] as const)
 					.map((r) => r.id)
 					.filter((id) => id.startsWith("recall-")),
 			).toEqual(["recall-current"]);
-			expect(recallIds(await lexicalRecall(db, scope, "Neptune"))).toEqual([
-				"recall-current",
-			]);
+			expect(recallIds(await lexicalRecall(db, scope, "Neptune", 450))).toEqual(
+				["recall-current"],
+			);
 			expect(recallIds(await lexicalRecall(db, scope, "Ocean"))).toEqual([
 				"recall-current",
 			]);

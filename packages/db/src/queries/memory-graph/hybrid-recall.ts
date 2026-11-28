@@ -176,6 +176,7 @@ export async function lexicalRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
 	query: string,
+	budgetMs?: number,
 ): Promise<RecallCandidate[]> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	scope = { ...scope, ...normalizeTenantScope(scope) };
@@ -260,7 +261,7 @@ export async function lexicalRecall(
 				)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
 		}
-		return db
+		const ranked = db
 			.select({ factId: memoryFacts.id, score: score.as("lexical_score") })
 			.from(memoryFacts)
 			.where(
@@ -270,8 +271,21 @@ export async function lexicalRecall(
 					inArray(memoryFacts.id, pgUnion(contentArm, entityArm)),
 				),
 			)
-			.orderBy(desc(score), memoryFacts.id)
+			.orderBy(desc(sql.identifier("lexical_score")), memoryFacts.id)
 			.limit(40);
+		if (budgetMs === undefined) return ranked;
+		if (budgetMs <= 0) return [];
+		// The caller discards late results. End the statement on Postgres too.
+		// The setting lasts only for this atomic batch on the pooled connection.
+		const [, rows] = await db.batch([
+			db
+				.select({ timeout: sql<string>`timeout` })
+				.from(
+					sql`set_config('statement_timeout', ${String(Math.ceil(budgetMs))}, true) AS timeout`,
+				),
+			ranked,
+		]);
+		return rows;
 	}
 	const terms = fullIndex ? parsed : await selectLexicalTerms(db, parsed);
 	if (!terms.length) return [];
