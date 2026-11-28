@@ -701,6 +701,22 @@ const gates = [
 		],
 		fix: "fix the migration the gate names — a destructive rebuild needs a reviewed directive; applied migrations are never edited",
 	},
+	{
+		name: "core-copy schema bundle matches its sources",
+		when: (files ?? []).some((file) =>
+			/^(packages\/db\/(drizzle-pg\/|src\/schema(?:-pg)?\/|scripts\/cutover\/(?:attach|detach)-change-capture\.sql$)|apps\/core-copy\/(scripts\/generate-(?:plan|migrations)\.ts$|src\/(?:plan|migrations)\.generated\.ts$))/.test(
+				file,
+			),
+		),
+		cmd: [
+			"bun",
+			"test",
+			"apps/core-copy/src/copy.test.ts",
+			"-t",
+			"generated plan and migrations match the source schemas",
+		],
+		fix: "run generate:migrations and generate:plan in apps/core-copy and commit the generated changes",
+	},
 	migrationOrderGate(files, pushRanges),
 	{
 		name: "CMS Tedix starter template build",
