@@ -3208,7 +3208,7 @@ describe("<ChatThread> chosen model", () => {
 	async function choose(container: HTMLElement, ref: string) {
 		await act(async () => modelButton(container).click());
 		const item = [
-			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
 		].find((entry) => entry.textContent === `Label for ${ref}`)!;
 		await act(async () => item.click());
 		await flush();

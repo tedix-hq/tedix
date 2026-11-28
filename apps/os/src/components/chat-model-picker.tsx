@@ -1,9 +1,10 @@
-import { Check } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuItem,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuRadioItemIndicator,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 
@@ -60,23 +61,23 @@ export function ChatModelPicker({
 			/>
 			<DropdownMenuContent>
 				{/* The administrator's catalog order, as in the workspace chat. */}
-				{choices.map((model) => {
-					const selected = model.ref === selectedRef;
-					return (
-						<DropdownMenuItem
+				<DropdownMenuRadioGroup
+					value={selectedRef}
+					onValueChange={(next) => {
+						if (typeof next === "string") onSelect(next);
+					}}
+				>
+					{choices.map((model) => (
+						<DropdownMenuRadioItem
+							closeOnClick
 							key={model.ref}
-							aria-current={selected || undefined}
-							onClick={() => onSelect(model.ref)}
+							value={model.ref}
 						>
-							{selected ? (
-								<Check size={16} aria-hidden="true" />
-							) : (
-								<span className="size-4 shrink-0" aria-hidden="true" />
-							)}
 							{model.label}
-						</DropdownMenuItem>
-					);
-				})}
+							<DropdownMenuRadioItemIndicator />
+						</DropdownMenuRadioItem>
+					))}
+				</DropdownMenuRadioGroup>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
