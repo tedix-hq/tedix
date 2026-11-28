@@ -67,14 +67,14 @@ describe("buildToolCallPayloadsQuery", () => {
 		);
 		expect(sql).toContain(`FROM ${TABLE}`);
 		expect(sql).toContain(
-			`WHERE organizationId = '${ORG}' AND traceId = 'trace-001'`,
+			`WHERE "organizationId" = '${ORG}' AND "traceId" = 'trace-001'`,
 		);
-		expect(sql).toContain("ORDER BY timestamp DESC");
+		expect(sql).toContain('ORDER BY "timestamp" DESC');
 		expect(sql).toContain("LIMIT 20");
-		// every flat column is selected
-		expect(sql).toContain("inputArgs");
-		expect(sql).toContain("outputBody");
-		expect(sql).toContain("truncated");
+		// every flat column is selected, double-quoted for the camelCase schema
+		expect(sql).toContain('"inputArgs"');
+		expect(sql).toContain('"outputBody"');
+		expect(sql).toContain('"truncated"');
 	});
 
 	it("prefers traceId over executionId when both are given", () => {
@@ -83,8 +83,8 @@ describe("buildToolCallPayloadsQuery", () => {
 			{ organizationId: ORG, traceId: "trace-001", executionId: "exec-0001" },
 			10,
 		);
-		expect(sql).toContain("traceId = 'trace-001'");
-		expect(sql).not.toContain("executionId = 'exec-0001'");
+		expect(sql).toContain("\"traceId\" = 'trace-001'");
+		expect(sql).not.toContain("\"executionId\" = 'exec-0001'");
 	});
 
 	it("filters by executionId when traceId is absent (org still scoped)", () => {
@@ -94,9 +94,9 @@ describe("buildToolCallPayloadsQuery", () => {
 			10,
 		);
 		expect(sql).toContain(
-			`WHERE organizationId = '${ORG}' AND executionId = 'exec-0001'`,
+			`WHERE "organizationId" = '${ORG}' AND "executionId" = 'exec-0001'`,
 		);
-		expect(sql).not.toContain("traceId =");
+		expect(sql).not.toContain('"traceId" =');
 	});
 
 	it("adds the optional toolName filter with AND", () => {
@@ -110,7 +110,7 @@ describe("buildToolCallPayloadsQuery", () => {
 			5,
 		);
 		expect(sql).toContain(
-			`WHERE organizationId = '${ORG}' AND traceId = 'trace-001' AND toolName = 'search_listings'`,
+			`WHERE "organizationId" = '${ORG}' AND "traceId" = 'trace-001' AND "toolName" = 'search_listings'`,
 		);
 	});
 

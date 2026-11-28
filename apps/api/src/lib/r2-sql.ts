@@ -147,6 +147,39 @@ const SQL_ID_RE = /^[0-9a-zA-Z_-]{8,64}$/;
 const SQL_TOOL_NAME_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 /**
+ * Flat payload columns, in SELECT order. The Iceberg schema is camelCase and
+ * the R2 SQL engine folds unquoted identifiers to lowercase, so every column
+ * must be double-quoted to resolve (same constraint as the tenant runtime's
+ * scoped builder in apps/tedi-runtime/src/r2-sql-scope.ts).
+ */
+const TOOL_CALL_PAYLOAD_COLUMNS = [
+	"traceId",
+	"executionId",
+	"appId",
+	"appSlug",
+	"organizationId",
+	"toolName",
+	"eventType",
+	"success",
+	"errorCode",
+	"durationMs",
+	"timestamp",
+	"userId",
+	"tediId",
+	"authType",
+	"inputArgs",
+	"inputBytes",
+	"outputBody",
+	"outputBytes",
+	"truncated",
+] as const;
+
+/** Double-quote a pre-validated identifier so camelCase columns resolve exactly. */
+function quoteIdent(name: string): string {
+	return `"${name}"`;
+}
+
+/**
  * Query tool-call payloads from the Iceberg table by traceId or executionId,
  * with an optional toolName filter, newest first.
  *
@@ -189,37 +222,37 @@ export function buildToolCallPayloadsQuery(
 		throw new Error("Invalid organizationId for payload query");
 	}
 	const wheres: string[] = [
-		`organizationId = '${escapeSql(options.organizationId)}'`,
+		`${quoteIdent("organizationId")} = '${escapeSql(options.organizationId)}'`,
 	];
 
 	if (options.traceId) {
 		if (!SQL_ID_RE.test(options.traceId)) {
 			throw new Error("Invalid traceId for payload query");
 		}
-		wheres.push(`traceId = '${escapeSql(options.traceId)}'`);
+		wheres.push(`${quoteIdent("traceId")} = '${escapeSql(options.traceId)}'`);
 	} else if (options.executionId) {
 		if (!SQL_ID_RE.test(options.executionId)) {
 			throw new Error("Invalid executionId for payload query");
 		}
-		wheres.push(`executionId = '${escapeSql(options.executionId)}'`);
+		wheres.push(
+			`${quoteIdent("executionId")} = '${escapeSql(options.executionId)}'`,
+		);
 	}
 
 	if (options.toolName) {
 		if (!SQL_TOOL_NAME_RE.test(options.toolName)) {
 			throw new Error("Invalid toolName for payload query");
 		}
-		wheres.push(`toolName = '${escapeSql(options.toolName)}'`);
+		wheres.push(`${quoteIdent("toolName")} = '${escapeSql(options.toolName)}'`);
 	}
 
 	const whereClause = `WHERE ${wheres.join(" AND ")}`;
 
 	return `SELECT
-		traceId, executionId, appId, appSlug, organizationId, toolName, eventType,
-		success, errorCode, durationMs, timestamp, userId, tediId, authType,
-		inputArgs, inputBytes, outputBody, outputBytes, truncated
+		${TOOL_CALL_PAYLOAD_COLUMNS.map(quoteIdent).join(", ")}
 	FROM ${table}
 	${whereClause}
-	ORDER BY timestamp DESC
+	ORDER BY ${quoteIdent("timestamp")} DESC
 	LIMIT ${clampLimit(limit)}`;
 }
 

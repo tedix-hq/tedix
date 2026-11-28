@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 	listTediObservabilityRows: vi.fn(),
 	listSkillRetrievalUtility: vi.fn(),
 	insertAuditEvent: vi.fn(),
+	getToolCallPayloadsFromR2: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/organizations", () => ({
@@ -92,6 +93,14 @@ vi.mock("../../lib/analytics-engine-codemode", async (importOriginal) => {
 		...original,
 		hasCodemodeAEConfig: mocks.hasCodemodeAEConfig,
 		queryCodemodeAnalyticsSummary: mocks.queryCodemodeAnalyticsSummary,
+	};
+});
+
+vi.mock("../../lib/r2-sql", async (importOriginal) => {
+	const original = await importOriginal<typeof import("../../lib/r2-sql")>();
+	return {
+		...original,
+		getToolCallPayloadsFromR2: mocks.getToolCallPayloadsFromR2,
 	};
 });
 
@@ -978,6 +987,51 @@ describe("activity review trace evidence", () => {
 			);
 			expect(item.identityCoverage.warnings).not.toContain("tool_unresolved");
 		}
+	});
+
+	it("returns trace events when the R2 payload join fails", async () => {
+		const dbAll = vi.fn().mockResolvedValue([
+			{
+				action: "mcp.tool.execute",
+				actorId: "tedix-mcp",
+				actorType: "service",
+				resourceId: "get_info",
+				timestamp: 1781113895,
+				appId: null,
+				durationMs: 8,
+				errorCode: null,
+				executionId: "exec-info",
+				traceId: "trace-payload-fail",
+				clientId: "tedix-os",
+				subjectUserId: null,
+				agentTediId: null,
+				oauthClientId: null,
+				delegationMode: "direct",
+			},
+		]);
+		const context = createContext(dbAll);
+		context.env = {
+			ENVIRONMENT: "test",
+			R2_SQL_WAREHOUSE: "warehouse",
+			CF_ACCOUNT_ID: "account",
+			CF_R2_SQL_TOKEN: "token",
+		} as CloudflareEnv;
+		mocks.getToolCallPayloadsFromR2.mockRejectedValue(
+			new Error("R2 SQL query failed: column not found"),
+		);
+		const client = createClient(context);
+
+		const result = await client.getTraceActivity({
+			traceId: "trace-payload-fail",
+		});
+
+		expect(result.payloads).toEqual([]);
+		expect(result.payloadsConfigured).toBe(true);
+		expect(result.events).toHaveLength(1);
+		expect(result.events[0]).toMatchObject({
+			traceId: "trace-payload-fail",
+			toolName: "get_info",
+		});
 	});
 });
 
