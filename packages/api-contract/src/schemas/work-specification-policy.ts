@@ -19,3 +19,22 @@ export const WorkOperatorsSchema = z.strictObject({
 		.min(1)
 		.max(3),
 });
+
+/** An owner delegates ordinary proposed Work routing for one destination. */
+export const WorkTriageGrantSchema = z.strictObject({
+	version: z.literal(1),
+	tediId: z.uuid(),
+	executors: z
+		.array(
+			z.enum([
+				"any-local",
+				"codex",
+				"claude-code",
+				"cursor",
+				"opencode",
+				"devin",
+			]),
+		)
+		.min(1)
+		.max(6),
+});

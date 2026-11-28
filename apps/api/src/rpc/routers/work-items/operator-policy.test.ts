@@ -228,6 +228,45 @@ describe("project member Work operators", () => {
 			assertWorkOperatorGrant(context, "org", null, grant),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
+	it("lets the owner grant triage without letting generic project edits replace it", async () => {
+		const { context, sqlite } = await fixture();
+		const tediId = "00000000-0000-4000-8000-000000000306";
+		const workTriage = {
+			version: 1 as const,
+			tediId,
+			executors: ["any-local" as const],
+		};
+		sqlite
+			.prepare("UPDATE projects SET lead_tedi_id=?, metadata=?")
+			.run(tediId, JSON.stringify({ label: "keep" }));
+		const update = projectsContractRouter.update;
+		const save = (
+			input: Parameters<
+				NonNullable<(typeof update)["~orpc"]["handler"]>
+			>[0]["input"],
+		) =>
+			update["~orpc"].handler!({
+				context,
+				input,
+				path: [],
+				procedure: update,
+				signal: undefined,
+				lastEventId: undefined,
+			});
+		await expect(save({ id: "project", workTriage })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		sqlite.exec("UPDATE organization_members SET role='owner'");
+		await expect(save({ id: "project", workTriage })).resolves.toMatchObject({
+			metadata: { label: "keep", workTriage },
+		});
+		await expect(
+			save({ id: "project", metadata: { label: "updated", workTriage: null } }),
+		).resolves.toMatchObject({ metadata: { label: "updated", workTriage } });
+		const revoked = await save({ id: "project", workTriage: null });
+		expect(revoked.metadata).toMatchObject({ label: "updated" });
+		expect(revoked.metadata?.workTriage).toBeFalsy();
+	});
 	it.each(["complete", "cancel"] as const)(
 		"keeps active Attempt protection on member %s",
 		async (finish) => {

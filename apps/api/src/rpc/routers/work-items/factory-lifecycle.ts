@@ -115,6 +115,7 @@ import {
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
 import { requireOrgId } from "../../org-scope";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
+import { workTriageAuthority } from "./triage-policy";
 import {
 	findAssignedActiveAttempt,
 	isAssignedTediExecutor,
@@ -321,6 +322,64 @@ async function workItemProjectMovePurpose(
 export const updateSpecificationProcedure =
 	factoryOs.updateSpecification.handler(async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
+		if (
+			input.projectId &&
+			input.executorReference &&
+			input.expectedWorkItemVersion !== undefined &&
+			Object.keys(input).every((key) =>
+				[
+					"id",
+					"projectId",
+					"executorReference",
+					"expectedWorkItemVersion",
+				].includes(key),
+			)
+		) {
+			const triage = await workTriageAuthority(
+				context,
+				workItem,
+				input.projectId,
+			);
+			if (triage) {
+				const executor = input.executorReference;
+				if (
+					executor.type !== "external_agent" ||
+					!triage.grant.executors.some((id) => id === executor.id) ||
+					(workItem.executorId &&
+						(workItem.executorId !== executor.id ||
+							workItem.executorType !== executor.type))
+				)
+					throw createError(
+						ErrorCodes.FORBIDDEN,
+						"Triage must preserve an assigned executor and use an executor permitted by the project",
+					);
+				try {
+					const purpose = await workItemProjectMovePurpose(
+						context,
+						workItem,
+						input.projectId,
+					);
+					return await updateWorkItemSpecification(context.db, {
+						orgId: workItem.orgId,
+						workItemId: workItem.id,
+						actor: triage.actor,
+						projectId: input.projectId,
+						executorReference: executor,
+						...purpose,
+						...(workItem.accountableOwnerId
+							? {}
+							: {
+									accountableOwnerType: "tedi",
+									accountableOwnerId: triage.actor.id,
+								}),
+						expectedWorkItemVersion: input.expectedWorkItemVersion,
+						updatedAt: new Date().toISOString(),
+					});
+				} catch (error) {
+					rethrowWorkItemWriteError(error);
+				}
+			}
+		}
 		if (input.idleReassignment) {
 			await requireOwnerAdminWorkItemAuthor(
 				context,
@@ -634,11 +693,18 @@ export const acceptProcedure = factoryOs.accept.handler(
 		// may accept under its own principal when its credential carries the
 		// explicitly granted work:accept scope. acceptWorkItem already takes a
 		// principal-typed actor, so the identity is recorded, not flattened.
-		const actor = await workItemAcceptanceActor(
-			context,
-			workItem.orgId,
-			workItem,
-		);
+		const triage =
+			workItem.projectId &&
+			workItem.accountableOwnerId &&
+			workItem.executorType === "external_agent" &&
+			input.priority === undefined
+				? await workTriageAuthority(context, workItem, workItem.projectId)
+				: undefined;
+		const actor = triage?.grant.executors.some(
+			(id) => id === workItem.executorId,
+		)
+			? triage.actor
+			: await workItemAcceptanceActor(context, workItem.orgId, workItem);
 		try {
 			requireFactoryAcceptance(workItem.metadata, input.acceptanceContract);
 			return await acceptWorkItem(context.db, {
@@ -647,6 +713,7 @@ export const acceptProcedure = factoryOs.accept.handler(
 				acceptanceContract: input.acceptanceContract,
 				priority: input.priority,
 				actor,
+				expectedWorkItemVersion: workItem.version,
 				acceptedAt: new Date().toISOString(),
 			});
 		} catch (error) {

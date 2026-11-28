@@ -75,6 +75,7 @@ import {
 import { getTodayProjectTotals } from "@tedix/db/queries/today-project";
 import { assertWorkOperatorGrant } from "./work-items/operator-policy";
 import { assertSpecificationContributorGrant } from "./work-items/specification-policy";
+import { assertWorkTriageGrant } from "./work-items/triage-policy";
 
 const projectsOs = implement(projectsContract).$context<BaseContext>();
 const authOs = projectsOs.use(withAuth);
@@ -141,6 +142,12 @@ const createProcedure = authOs.create
 			undefined,
 			input.metadata?.workOperators,
 		);
+		await assertWorkTriageGrant(
+			context,
+			orgId,
+			undefined,
+			input.metadata?.workTriage,
+		);
 		const existing = await getProjectByKey(context.db, orgId, input.key);
 		if (existing) {
 			throw createError(
@@ -190,6 +197,23 @@ const updateProcedure = authOs.update
 			existing.metadata?.workOperators,
 			input.metadata?.workOperators,
 		);
+		await assertWorkTriageGrant(
+			context,
+			existing.orgId,
+			existing.metadata?.workTriage,
+			input.workTriage,
+		);
+		if (
+			input.workTriage &&
+			input.workTriage.tediId !==
+				(input.leadTediId === undefined
+					? existing.leadTediId
+					: input.leadTediId)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Work triage may only be granted to the current project lead",
+			);
 		if (input.leadTediId) {
 			await assertLeadTediInOrg(context, existing.orgId, input.leadTediId);
 		}
@@ -207,6 +231,7 @@ const updateProcedure = authOs.update
 				ownerUserId: input.ownerUserId,
 				objectiveId: input.objectiveId,
 				targetDate: input.targetDate,
+				workTriage: input.workTriage,
 				metadata: projectMetadataForUpdate(
 					existing.metadata,
 					input.metadata === undefined

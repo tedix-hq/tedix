@@ -189,6 +189,7 @@ export const SkillUserSchema = z.object({
 		"owner_tedi",
 	]),
 	label: z.string(),
+	factorySlug: z.string().nullable().optional(),
 	/** Stored cron expression for `kind: "schedule"`; technical detail. */
 	cron: z.string().nullable().optional(),
 	lastSeenAt: z.string().nullable(),

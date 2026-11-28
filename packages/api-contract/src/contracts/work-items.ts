@@ -870,7 +870,7 @@ export const workItemsContract = oc
 						.uuid()
 						.optional()
 						.describe(
-							"Owner/admin move to another project in this organization. Objective Work takes the new project's objective.",
+							"Owner/admin project move. A delegated triage tedi can file an unassigned routine proposal in a project it leads that explicitly grants it triage. Supply the exact Work version and a permitted executor together; the tedi becomes owner only if no owner is named.",
 						),
 					expectedWorkItemVersion: z
 						.number()
@@ -1288,6 +1288,18 @@ export const workItemsContract = oc
 						.int()
 						.nonnegative()
 						.describe("Proposals snoozed out of every queue."),
+					routingProjects: z
+						.array(
+							z.object({
+								id: z.uuid(),
+								name: z.string(),
+								executors: z.array(z.string()),
+							}),
+						)
+						.optional()
+						.describe(
+							"Projects accepting routine proposals from the calling tedi, and their permitted executors.",
+						),
 				}),
 			),
 

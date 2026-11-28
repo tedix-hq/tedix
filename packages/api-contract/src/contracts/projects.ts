@@ -20,6 +20,7 @@ import {
 	ContinuityPageSchema,
 	ProjectMetadataSchema,
 } from "../schemas/work-attention";
+import { WorkTriageGrantSchema } from "../schemas/work-specification-policy";
 import {
 	AcknowledgeDependentsSchema,
 	JsonValueSchema,
@@ -249,6 +250,7 @@ export const projectsContract = oc
 					objectiveId: z.uuid().nullable().optional(),
 					targetDate: z.string().max(100).nullable().optional(),
 					metadata: ProjectMetadataSchema.optional(),
+					workTriage: WorkTriageGrantSchema.nullable().optional(),
 				}),
 			)
 			.output(ProjectSchema),

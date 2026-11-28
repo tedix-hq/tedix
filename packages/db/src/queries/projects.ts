@@ -69,6 +69,7 @@ export interface CreateProjectParams {
 export interface ListProjectsOptions {
 	orgId: string;
 	excludeProjectId?: string;
+	leadTediId?: string;
 	status?: ProjectStatus;
 	search?: string;
 	limit?: number;
@@ -84,6 +85,7 @@ export interface UpdateProjectParams {
 	objectiveId?: string | null;
 	targetDate?: string | null;
 	metadata?: Record<string, JsonValue>;
+	workTriage?: JsonValue;
 	updatedAt: string;
 }
 
@@ -206,6 +208,8 @@ export async function listProjects(
 	const conditions = [eq(projects.orgId, options.orgId)];
 	if (options.excludeProjectId)
 		conditions.push(ne(projects.id, options.excludeProjectId));
+	if (options.leadTediId)
+		conditions.push(eq(projects.leadTediId, options.leadTediId));
 	if (options.status) conditions.push(eq(projects.status, options.status));
 	const search = options.search?.trim();
 	if (search) {
@@ -288,6 +292,21 @@ export async function updateProject(
 				: sql`CASE WHEN json_type(${projects.metadata}, '$.repositoryObserver') IS NOT NULL
 			THEN json_set(json_remove(json(${metadata}), '$.repositoryObserver'), '$.repositoryObserver', json_extract(${projects.metadata}, '$.repositoryObserver'))
 			ELSE json_remove(json(${metadata}), '$.repositoryObserver') END`;
+	}
+	if (params.metadata !== undefined || params.workTriage !== undefined) {
+		const base = set.metadata ?? projects.metadata;
+		const triage =
+			params.workTriage === undefined
+				? undefined
+				: jsonParameter(db, { workTriage: params.workTriage });
+		set.metadata =
+			coreStore(db) === "postgres"
+				? triage
+					? sql`coalesce(${base}, '{}'::jsonb) || ${triage}`
+					: sql`(coalesce(${base}, '{}'::jsonb) - 'workTriage') || case when ${projects.metadata} ? 'workTriage' then jsonb_build_object('workTriage', ${projects.metadata} -> 'workTriage') else '{}'::jsonb end`
+				: triage
+					? sql`json_patch(coalesce(${base}, '{}'), ${triage})`
+					: sql`case when json_type(${projects.metadata}, '$.workTriage') is not null then json_set(${base}, '$.workTriage', json_extract(${projects.metadata}, '$.workTriage')) else json_remove(${base}, '$.workTriage') end`;
 	}
 
 	const updateRow = db

@@ -799,6 +799,7 @@ export async function acceptWorkItem(
 		priority?: WorkItemPriority;
 		actor: WorkActor;
 		acceptedAt?: string;
+		expectedWorkItemVersion?: number;
 		/**
 		 * Only for Home's own delegation tasks when the request points at no
 		 * project: Home still starts the delegation and marks the task as
@@ -810,6 +811,11 @@ export async function acceptWorkItem(
 	const storeWorkItems = coreTable(db, workItems);
 	const acceptedAt = params.acceptedAt ?? new Date().toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
+	if (
+		params.expectedWorkItemVersion !== undefined &&
+		prior.version !== params.expectedWorkItemVersion
+	)
+		throw new WorkFactoryError("NOT_READY", "Work changed before acceptance");
 	// Acceptance is the exit from triage: it fixes where the work lives, what
 	// done looks like and who answers for it.
 	const missing =

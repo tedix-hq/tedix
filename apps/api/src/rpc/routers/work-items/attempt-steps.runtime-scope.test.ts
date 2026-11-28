@@ -45,20 +45,28 @@ import {
 	tellPersonAboutAgentRunProcedure,
 } from "./agent-runs";
 import { createProcedure, listCliProjectionProcedure } from "./creation-reads";
-import { acceptProcedure } from "./factory-lifecycle";
+import {
+	acceptProcedure,
+	updateSpecificationProcedure,
+} from "./factory-lifecycle";
+import { listTriageProcedure, markDuplicateProcedure } from "./triage";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000301";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000302";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000303";
 const ATTEMPT_ID = "00000000-0000-4000-8000-000000000304";
 const PROJECT_ID = "00000000-0000-4000-8000-000000000305";
-const STARTER_TEDI_ID = "starter-tedi-id";
+const STARTER_TEDI_ID = "00000000-0000-4000-8000-000000000306";
+const DUPLICATE_ID = "00000000-0000-4000-8000-000000000307";
 const BYSTANDER_TEDI_ID = "bystander-tedi-id";
 const OTHER_ORG_TEDI_ID = "other-org-tedi-id";
 
 const router = {
 	create: createProcedure,
 	accept: acceptProcedure,
+	updateSpecification: updateSpecificationProcedure,
+	listTriage: listTriageProcedure,
+	markDuplicate: markDuplicateProcedure,
 	listAttemptSteps: listAttemptStepsProcedure,
 	sendAttemptMessage: sendAttemptMessageProcedure,
 	stopAttempt: stopAttemptProcedure,
@@ -151,6 +159,93 @@ const acceptance = {
 	id: WORK_ITEM_ID,
 	acceptanceContract: { version: 1 as const, doneLooksLike: "The test passes" },
 };
+
+it("lets only the opted-in project lead route and resolve routine proposals", async () => {
+	const { sqlite, runtimeClient } = fixture();
+	sqlite
+		.prepare("UPDATE projects SET lead_tedi_id = ?, metadata = ? WHERE id = ?")
+		.run(
+			STARTER_TEDI_ID,
+			JSON.stringify({
+				workTriage: {
+					version: 1,
+					tediId: STARTER_TEDI_ID,
+					executors: ["codex"],
+				},
+			}),
+			PROJECT_ID,
+		);
+	sqlite
+		.prepare(
+			"UPDATE work_items SET project_id = NULL, accountable_owner_id = NULL, accountable_owner_type = NULL WHERE id = ?",
+		)
+		.run(WORK_ITEM_ID);
+	const scopes = [
+		...TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
+			(scope) => scope !== "work:accept",
+		),
+		"mcp:work.read",
+		"mcp:messaging.write",
+	];
+	const starter = runtimeClient(STARTER_TEDI_ID, ORG_ID, scopes);
+	const bystander = runtimeClient(BYSTANDER_TEDI_ID, ORG_ID, scopes);
+	const route = {
+		id: WORK_ITEM_ID,
+		projectId: PROJECT_ID,
+		expectedWorkItemVersion: 1,
+		executorReference: { type: "external_agent" as const, id: "codex" },
+	};
+	await expect(starter.listTriage({})).resolves.toMatchObject({
+		routingProjects: [
+			{ id: PROJECT_ID, name: "Project", executors: ["codex"] },
+		],
+	});
+	await expect(bystander.listTriage({})).resolves.toMatchObject({
+		routingProjects: [],
+	});
+	await expect(bystander.updateSpecification(route)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	await expect(
+		starter.updateSpecification({
+			...route,
+			executorReference: { type: "external_agent", id: "devin" },
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		starter.updateSpecification({ ...route, riskLevel: "low" }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(starter.updateSpecification(route)).resolves.toMatchObject({
+		projectId: PROJECT_ID,
+		accountableOwnerId: STARTER_TEDI_ID,
+		executorId: "codex",
+	});
+	await expect(starter.accept(acceptance)).resolves.toMatchObject({
+		disposition: "accepted",
+	});
+
+	sqlite
+		.prepare(
+			"INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,created_at) VALUES(?,?,?,'coding','proposed','tedi',?,'2026-11-28')",
+		)
+		.run(DUPLICATE_ID, ORG_ID, "Same flaky test", BYSTANDER_TEDI_ID);
+	const duplicate = {
+		id: DUPLICATE_ID,
+		duplicateOfWorkItemId: WORK_ITEM_ID,
+		reason: "Identical failing test and revision.",
+	};
+	await expect(starter.markDuplicate(duplicate)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	sqlite
+		.prepare(
+			"UPDATE work_items SET accountable_owner_id=NULL, accountable_owner_type=NULL WHERE id=?",
+		)
+		.run(DUPLICATE_ID);
+	await expect(starter.markDuplicate(duplicate)).resolves.toMatchObject({
+		disposition: "cancelled",
+	});
+});
 
 describe("agent runs through the tedi runtime service binding", () => {
 	it("lets the starting tedi accept its task, read the run, send a follow-up and stop it", async () => {

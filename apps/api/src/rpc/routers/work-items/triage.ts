@@ -10,6 +10,7 @@ import {
 	markWorkItemDuplicate,
 	snoozeProposedWorkItem,
 } from "@tedix/db/queries/work-items/triage";
+import { listProjects } from "@tedix/db/queries/projects";
 import { withOrg } from "../../org-scope";
 import { createError, ErrorCodes, withAuthorization } from "../../orpc";
 import {
@@ -18,6 +19,7 @@ import {
 	rethrowWorkItemWriteError,
 	workItemStewardActor,
 } from "./policy-helpers";
+import { workTriageAuthority, workTriageGrant } from "./triage-policy";
 
 const triageWriteOs = authOs.use(
 	withAuthorization(
@@ -75,12 +77,16 @@ export const markDuplicateProcedure = triageWriteOs.markDuplicate.handler(
 				"A Work Item cannot duplicate itself",
 			);
 		const reason = input.reason ?? `Duplicate of "${original.title}"`;
-		const actor = await workItemStewardActor(
-			context,
-			workItem,
-			"cancellation",
-			reason,
-		);
+		const triage =
+			input.reason?.trim() &&
+			original.projectId &&
+			(original.disposition === "accepted" ||
+				original.disposition === "completed")
+				? await workTriageAuthority(context, workItem, original.projectId)
+				: undefined;
+		const actor =
+			triage?.actor ??
+			(await workItemStewardActor(context, workItem, "cancellation", reason));
 		try {
 			return await markWorkItemDuplicate(context.db, {
 				orgId: workItem.orgId,
@@ -133,7 +139,8 @@ export const listTriageProcedure = triageReadOs.listTriage
 		const limit = input?.limit ?? 50;
 		const offset = input?.offset ?? 0;
 		const now = new Date().toISOString();
-		const [{ data, total }, counts] = await Promise.all([
+		const tediId = context.tediId;
+		const [{ data, total }, counts, ledProjects] = await Promise.all([
 			listTriageQueue(context.db, {
 				orgId,
 				projectId: input?.projectId ?? null,
@@ -142,6 +149,14 @@ export const listTriageProcedure = triageReadOs.listTriage
 				offset,
 			}),
 			countTriageQueues(context.db, { orgId, now }),
+			tediId
+				? listProjects(context.db, {
+						orgId,
+						leadTediId: tediId,
+						status: "active",
+						limit: 100,
+					})
+				: undefined,
 		]);
 		return {
 			data,
@@ -153,5 +168,21 @@ export const listTriageProcedure = triageReadOs.listTriage
 			},
 			queues: counts.queues,
 			snoozed: counts.snoozed,
+			...(tediId && ledProjects
+				? {
+						routingProjects: ledProjects.data.flatMap((project) => {
+							const grant = workTriageGrant(project, tediId);
+							return grant
+								? [
+										{
+											id: project.id,
+											name: project.name,
+											executors: grant.executors,
+										},
+									]
+								: [];
+						}),
+					}
+				: {}),
 		};
 	});
