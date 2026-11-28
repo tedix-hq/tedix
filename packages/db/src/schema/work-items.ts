@@ -146,6 +146,7 @@ export type WorkAttemptRuntimeState =
 	(typeof WORK_ATTEMPT_RUNTIME_STATE_VALUES)[number];
 
 export const WORK_ATTEMPT_OUTCOME_VALUES = [
+	"waiting_on_user",
 	"succeeded",
 	"landed_unverified",
 	"failed",

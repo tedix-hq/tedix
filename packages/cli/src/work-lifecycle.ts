@@ -475,6 +475,7 @@ export async function workSettle(
 		![
 			"succeeded",
 			"landed_unverified",
+			"waiting_on_user",
 			"failed",
 			"rejected",
 			"cancelled",
@@ -482,7 +483,7 @@ export async function workSettle(
 		].includes(outcome)
 	) {
 		throw new Error(
-			"work settle requires --outcome succeeded|landed_unverified|failed|rejected|cancelled|expired",
+			"work settle requires --outcome succeeded|landed_unverified|waiting_on_user|failed|rejected|cancelled|expired",
 		);
 	}
 	if (!attemptId)

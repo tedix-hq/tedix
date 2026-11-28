@@ -1,4 +1,8 @@
 import {
+	workHasUnresolvedHumanInteraction,
+	HUMAN_WAIT_DETAIL,
+} from "./human-wait";
+import {
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
 } from "./attempt-limit";
@@ -366,6 +370,7 @@ async function evaluate(
 					columns[key as keyof typeof columns],
 				]),
 			) as typeof workItemStoredColumns),
+			humanWait: workHasUnresolvedHumanInteraction(db, p.now).as("human_wait"),
 			attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 				"attempt_limit_available",
 			),
@@ -419,6 +424,11 @@ async function evaluate(
 		return {
 			...empty,
 			rejection: { code: "not_accepted", reason: "Work Item is not accepted" },
+		};
+	if (facts.humanWait)
+		return {
+			...empty,
+			rejection: { code: "evaluation_required", reason: HUMAN_WAIT_DETAIL },
 		};
 	if (!facts.attemptLimitAvailable)
 		return {
@@ -737,7 +747,7 @@ async function evaluate(
 				and(
 					eq(workAttempts.orgId, p.orgId),
 					eq(workAttempts.workItemId, p.workItemId),
-					sql`(${workAttempts.outcome} IS NULL OR ${workAttempts.outcome} NOT IN ('cancelled','rejected'))`,
+					sql`(${workAttempts.outcome} IS NULL OR ${workAttempts.outcome} NOT IN ('cancelled','rejected','waiting_on_user'))`,
 				),
 			);
 		const granted = await db

@@ -90,7 +90,13 @@ export interface KernelRequestSourceReader {
 	/** Re-read canonical Work/Attempt and source ACLs; never trust a terminal notification. */
 	readExecution(row: KernelRequestRow): Promise<{
 		attemptId: string;
-		outcome: "succeeded" | "landed_unverified" | "failed" | "cancelled" | null;
+		outcome:
+			| "succeeded"
+			| "landed_unverified"
+			| "failed"
+			| "cancelled"
+			| "waiting_on_user"
+			| null;
 	}>;
 	/** Idempotency key is the durable delivery intent. Return only a source acknowledgment. */
 	deliverReport(
@@ -144,7 +150,11 @@ export async function driveKernelRequest(
 	}
 	if (row.snapshot.state === "running") {
 		const execution = await source.readExecution(row);
-		if (execution.outcome && execution.attemptId === row.snapshot.attemptId)
+		if (
+			execution.outcome &&
+			execution.outcome !== "waiting_on_user" &&
+			execution.attemptId === row.snapshot.attemptId
+		)
 			row = await applyKernelRequestEvent(
 				db,
 				row,

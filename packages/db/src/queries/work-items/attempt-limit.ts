@@ -48,7 +48,7 @@ export function workAttemptLimitAvailable(db: object) {
 				AND (SELECT COUNT(*) FROM work_attempts AS prior
 					WHERE prior.org_id = ${workItems.orgId}
 					AND prior.work_item_id = ${workItems.id}
-					AND (prior.outcome IS NULL OR prior.outcome NOT IN ('cancelled','rejected')))
+					AND (prior.outcome IS NULL OR prior.outcome NOT IN ('cancelled','rejected','waiting_on_user')))
 					< ${workItems.maxAttempts} + (SELECT COUNT(*) FROM work_events AS grants
 						WHERE grants.org_id = ${workItems.orgId}
 						AND grants.work_item_id = ${workItems.id}

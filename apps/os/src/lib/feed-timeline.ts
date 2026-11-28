@@ -49,6 +49,8 @@ export function activityStatus(
 	const status = OS_COPY.feed.timeline.status;
 	if (item.kind === "result")
 		switch (item.resultOutcome) {
+			case "waiting_on_user":
+				return { tone: "neutral", label: "Waiting on a person" };
 			case "landed_unverified":
 				return { tone: "warning", label: "Awaiting verification" };
 			case "partial":
@@ -246,7 +248,8 @@ function stalledCauseKind(item: ActivityFeedItem): StalledCauseKind {
 	if (item.kind === "result")
 		return item.resultOutcome &&
 			item.resultOutcome !== "succeeded" &&
-			item.resultOutcome !== "landed_unverified"
+			item.resultOutcome !== "landed_unverified" &&
+			item.resultOutcome !== "waiting_on_user"
 			? item.resultOutcome
 			: "other";
 	if (item.kind !== "work") return "other";

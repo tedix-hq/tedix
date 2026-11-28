@@ -11579,7 +11579,7 @@ describe("structured dispatcher outcomes", () => {
 		const path = join(f.dir, `${item().id}-2.json`);
 		expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
 			phase: "settled",
-			outcome: "cancelled",
+			outcome: "waiting_on_user",
 			laneResult: waiting(),
 		});
 		expect(f.events.filter(requestsCompletion)).toHaveLength(0);

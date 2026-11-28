@@ -48,6 +48,7 @@ export const ActivityFeedItemSchema = z.strictObject({
 		.enum([
 			"succeeded",
 			"landed_unverified",
+			"waiting_on_user",
 			"partial",
 			"failed",
 			"expired",

@@ -1,3 +1,7 @@
+import {
+	workHasUnresolvedHumanInteraction,
+	HUMAN_WAIT_DETAIL,
+} from "./human-wait";
 import { chunkForBoundParams } from "../../utils/batch";
 import {
 	workDeferralWait,
@@ -127,6 +131,7 @@ export interface WorkItemReadinessProjectionRow {
 }
 
 interface ReadinessFacts {
+	humanWait: boolean;
 	deferralWait?: string;
 	contractRefusal?: string;
 	item: WorkItem;
@@ -257,10 +262,12 @@ function evaluateWorkItemReadiness(
 		},
 		{
 			gate: "dependencies",
-			evaluation: blockingDependencyId ? "failed" : "passed",
-			detail: blockingDependencyId
-				? `Blocked by ${blockingDependencyId}`
-				: "No non-terminal blocking dependency",
+			evaluation: blockingDependencyId || facts.humanWait ? "failed" : "passed",
+			detail: facts.humanWait
+				? HUMAN_WAIT_DETAIL
+				: blockingDependencyId
+					? `Blocked by ${blockingDependencyId}`
+					: "No non-terminal blocking dependency",
 		},
 		{
 			gate: "capabilities",
@@ -391,6 +398,9 @@ function evaluateWorkItemReadiness(
 	} else if (!eligibility.eligible) {
 		state = eligibility.blocker!;
 		detail = eligibility.detail!;
+	} else if (facts.humanWait) {
+		state = "evaluation_required";
+		detail = HUMAN_WAIT_DETAIL;
 	} else if (notBefore || facts.deferralWait) {
 		state = "not_before";
 		detail = notBefore ? notBeforeDetail(notBefore) : facts.deferralWait;
@@ -420,6 +430,7 @@ async function readinessInheritedAuthority(
 
 type ReadinessParams = Parameters<typeof deriveReadiness>[1];
 interface ReadinessCapacity {
+	humanWait: boolean;
 	item: WorkItem;
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
@@ -562,6 +573,9 @@ export async function deriveWorkItemsReadiness(
 				ownerDelegated: ownerWorkDelegation(db, workItems, derivedAt).as(
 					"owner_delegated",
 				),
+				humanWait: workHasUnresolvedHumanInteraction(db, derivedAt).as(
+					"human_wait",
+				),
 				attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 					"attempt_limit_available",
 				),
@@ -682,6 +696,7 @@ async function deriveReadiness(
 			},
 		),
 		item,
+		humanWait: Boolean(capacity.humanWait),
 		ownerDelegated: capacity.ownerDelegated,
 		attemptLimitAvailable: capacity.attemptLimitAvailable,
 		inheritedAuthority: await readinessInheritedAuthority(db, item, derivedAt),
@@ -733,6 +748,9 @@ export async function listWorkItemReadinessProjection(
 	const rows = await db
 		.select({
 			...workItemSelection(db),
+			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
+				"human_wait",
+			),
 			attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 				"attempt_limit_available",
 			),
@@ -910,6 +928,7 @@ export async function listWorkItemReadinessProjection(
 				updatedAt: item.updatedAt,
 			},
 			readiness: evaluateWorkItemReadiness({
+				humanWait: Boolean(rows[index]?.humanWait),
 				deferralWait: await workDeferralWait(db, item, observedAt),
 				item,
 				ownerDelegated: Boolean(rows[index]?.ownerDelegated),

@@ -9,7 +9,8 @@ import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { organizations } from "../../schema/organizations";
 import { workAttemptSteps, workAttemptMessages } from "../../schema/work-items";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions, workCases } from "../../schema/work-factory";
+import { projects } from "../../schema/projects";
 import { policyPacks } from "../../schema/control-plane";
 import { tedis } from "../../schema/tedis";
 import {
@@ -22,6 +23,7 @@ import {
 	completeWorkItem,
 	getWorkItemBySourceIntentId,
 	getGoalLoopWorkItemSnapshot,
+	listWorkItemsPage,
 } from "./crud";
 import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
 import { WorkFactoryError } from "./factory-state";
@@ -248,6 +250,89 @@ function seed(sqlite: DatabaseSync, id: string, disposition = "accepted") {
 }
 
 describe("artifact-neutral work factory", () => {
+	it("holds canonical human requests across executors and fresh clients, then permits pickup after resolution", async () => {
+		const { sqlite, db } = fixture();
+		sqlite.exec(schemaDdl(projects, workCases));
+		sqlite.exec(
+			"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture')",
+		);
+		seed(sqlite, "human-wait");
+		sqlite.exec(`UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready' WHERE id='human-wait';
+   INSERT INTO work_interactions (id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+   VALUES ('ask','org','human-wait','question','Choose','Choose the input','tedi','worker','user','owner','${NOW}');`);
+		const next = (executor: string) => ({
+			orgId: "org",
+			workItemId: "human-wait",
+			admissionId: `admission-human-wait-${executor}`,
+			executor: { type: "tedi" as const, id: executor },
+			startedAt: NOW,
+			expiresAt: "2026-08-20T13:00:00.000Z",
+		});
+		for (const executor of ["worker", "two"]) {
+			const restarted = createDbQueryClient(createD1Facade(sqlite));
+			expect(
+				await deriveWorkItemReadiness(restarted, {
+					orgId: "org",
+					workItemId: "human-wait",
+					derivedAt: NOW,
+				}),
+			).toMatchObject({
+				ready: false,
+				reasons: [
+					{ detail: "Waiting on a person's answer to an open request" },
+				],
+			});
+			expect(
+				(
+					await listWorkItemsPage(restarted, {
+						orgId: "org",
+						dispatchReadyOnly: true,
+						now: NOW,
+					})
+				).data,
+			).toHaveLength(0);
+			await expect(
+				startWorkItemAttempt(restarted, next(executor)),
+			).rejects.toThrow();
+		}
+		sqlite.exec(
+			`UPDATE work_interactions SET status='resolved', version=3, resolved_at='${NOW}' WHERE id='ask'`,
+		);
+		expect(
+			(
+				await deriveWorkItemReadiness(db, {
+					orgId: "org",
+					workItemId: "human-wait",
+					derivedAt: NOW,
+				})
+			).ready,
+		).toBe(true);
+		expect(
+			(
+				await listWorkItemsPage(db, {
+					orgId: "org",
+					dispatchReadyOnly: true,
+					now: NOW,
+				})
+			).data,
+		).toHaveLength(1);
+		const started = await startWorkItemAttempt(db, next("two"));
+		const settled = await settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: "human-wait",
+			attemptId: started.attempt.id,
+			executor: next("two").executor,
+			outcome: "waiting_on_user",
+			settledAt: NOW,
+		});
+		expect(settled.attempt).toMatchObject({
+			runtimeState: "finished",
+			outcome: "waiting_on_user",
+			finishedAt: NOW,
+		});
+		expect(settled.workItem.disposition).toBe("accepted");
+	});
+
 	it("fences a queued lane start after the same Work version settles", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");

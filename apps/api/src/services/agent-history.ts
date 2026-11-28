@@ -32,7 +32,7 @@ export function agentHistoryEvidence(
 					? rows
 							.map(
 								(row) =>
-									`${window.days}d ${row.executor}/${row.model ?? "unknown model"}: ${row.attempts} attempts/${row.items} items; succeeded=${row.succeeded}, unverified=${row.landedUnverified}, failed=${row.failed}, cancelled=${row.cancelled}, expired=${row.expired}, rejected=${row.rejected}, unsettled=${row.unsettled}; success=${format(row.successRate)}; median/p90 ms=${format(row.medianSettleMs)}/${format(row.p90SettleMs)}; attempts/item=${format(row.attemptsPerItem)}; landed=${row.landedItems}; USD/tokens per landed=${format(row.costPerLandedItemUsd)}/${format(row.tokensPerLandedItem)}; reverts/red CI=${format(row.reverts)}/${format(row.redCi)}; quality coverage=${row.qualityObservedCommits}/${row.landedCommits}`,
+									`${window.days}d ${row.executor}/${row.model ?? "unknown model"}: ${row.attempts} attempts/${row.items} items; succeeded=${row.succeeded}, unverified=${row.landedUnverified}, failed=${row.failed}, cancelled=${row.cancelled}, waiting on a person=${row.waitingOnUser}, expired=${row.expired}, rejected=${row.rejected}, unsettled=${row.unsettled}; success=${format(row.successRate)}; median/p90 ms=${format(row.medianSettleMs)}/${format(row.p90SettleMs)}; attempts/item=${format(row.attemptsPerItem)}; landed=${row.landedItems}; USD/tokens per landed=${format(row.costPerLandedItemUsd)}/${format(row.tokensPerLandedItem)}; reverts/red CI=${format(row.reverts)}/${format(row.redCi)}; quality coverage=${row.qualityObservedCommits}/${row.landedCommits}`,
 							)
 							.join(". ")
 					: `${window.days}d: no recorded Attempts for ${executor}`;
@@ -160,6 +160,7 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 							items: 0,
 							succeeded: 0,
 							landedUnverified: 0,
+							waitingOnUser: 0,
 							failed: 0,
 							cancelled: 0,
 							expired: 0,
@@ -190,6 +191,7 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 				row.attempts++;
 				group.items.add(attempt.workItemId);
 				if (attempt.outcome === "landed_unverified") row.landedUnverified++;
+				else if (attempt.outcome === "waiting_on_user") row.waitingOnUser++;
 				else if (attempt.outcome) row[attempt.outcome]++;
 				else row.unsettled++;
 				const finished = attempt.finishedAt

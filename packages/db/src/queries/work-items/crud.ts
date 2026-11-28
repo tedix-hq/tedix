@@ -1,3 +1,4 @@
+import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
@@ -580,6 +581,9 @@ export async function listWorkItemsPage(
 			? sql`${storeWorkItems.dispatchState} = 'ready'`
 			: undefined,
 		options.dispatchReadyOnly ? laneDispatchHasNoSettledResult(db) : undefined,
+		options.dispatchReadyOnly
+			? sql`NOT ${workHasUnresolvedHumanInteraction(db, dispatchNow)}`
+			: undefined,
 		// Work whose start date is still ahead is not offered to a runner.
 		options.dispatchReadyOnly
 			? or(

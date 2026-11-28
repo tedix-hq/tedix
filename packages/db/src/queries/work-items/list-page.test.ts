@@ -13,6 +13,7 @@ const OBJECTIVE = "objective-1";
 const PROJECT = "project-1";
 
 const DDL = `
+CREATE TABLE work_interactions (id TEXT PRIMARY KEY, org_id TEXT, work_item_id TEXT, target_type TEXT, kind TEXT, status TEXT, expires_at TEXT);
 CREATE TABLE work_items (
  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
  disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other',

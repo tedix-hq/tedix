@@ -111,6 +111,27 @@ async function fixture() {
 	return { db, reader, source, reports };
 }
 describe("durable request driver", () => {
+	it("keeps a human wait out of verification and report delivery", async () => {
+		const { db, source, reader, reports } = await fixture();
+		source.readExecution = async () => ({
+			attemptId: "attempt-one",
+			outcome: "waiting_on_user",
+		});
+		const waiting = await driveKernelRequest(
+			db,
+			scope,
+			policy,
+			source,
+			reader,
+			now,
+		);
+		expect(waiting?.snapshot).toMatchObject({
+			state: "running",
+			outcome: null,
+		});
+		expect(reports.size).toBe(0);
+	});
+
 	it("recovers missed terminal events and records one acknowledged report without inventing a lesson", async () => {
 		const { db, source, reader, reports } = await fixture();
 		const row = await driveKernelRequest(

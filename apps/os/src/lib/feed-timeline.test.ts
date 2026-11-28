@@ -114,6 +114,10 @@ describe("activity timeline", () => {
 		});
 		expect(result("expired")).toEqual({ tone: "warning", label: "Paused" });
 		expect(result("cancelled")).toEqual({ tone: "neutral", label: "Stopped" });
+		expect(result("waiting_on_user")).toEqual({
+			tone: "neutral",
+			label: "Waiting on a person",
+		});
 		expect(result("failed")).toEqual({ tone: "error", label: "Didn't finish" });
 	});
 

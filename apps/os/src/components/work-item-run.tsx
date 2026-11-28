@@ -138,6 +138,8 @@ export function workRunStatus(
 	}
 	const ended = attempt?.finishedAt ?? last;
 	const when = ended ? ` ${relativeTime(ended, now)}` : "";
+	if (attempt?.outcome === "waiting_on_user")
+		return `Waiting on a person${when}`;
 	if (attempt?.outcome === "cancelled") return `Stopped${when}`;
 	if (attempt?.outcome === "landed_unverified")
 		return `Landed, not verified${when}`;

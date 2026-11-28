@@ -1536,6 +1536,7 @@ export const workItemsContract = oc
 					id: z.uuid(),
 					attemptId: z.uuid(),
 					outcome: z.enum([
+						"waiting_on_user",
 						"landed_unverified",
 						"succeeded",
 						"failed",

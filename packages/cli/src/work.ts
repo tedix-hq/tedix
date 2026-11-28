@@ -121,7 +121,7 @@ export interface WorkOptions {
 	executorTedi?: string;
 	/** `accept`: plain-language done-looks-like, written into the contract. */
 	doneWhen?: string;
-	/** `settle`: succeeded|landed_unverified|failed|cancelled|expired. */
+	/** `settle`: succeeded|landed_unverified|waiting_on_user|failed|cancelled|expired. */
 	outcome?: string;
 	/** `settle`: repeatable `--commit <sha>`; each is resolved locally. */
 	commit?: string[];
@@ -245,7 +245,7 @@ Lifecycle:
   handoff <id> --host codex|claude [--to codex:<chat-id>] [--launch]
   run <id> [--note <result text>] [--commit <sha> ...] -- <command> [args...]
   heartbeat <id> [--watch [seconds]]
-  settle <id> --outcome succeeded|landed_unverified|failed|cancelled|expired [--note <summary>]
+  settle <id> --outcome succeeded|landed_unverified|waiting_on_user|failed|cancelled|expired [--note <summary>]
               [--commit <sha> ...]
   complete <id>
   cancel <id> [--reason <summary>]

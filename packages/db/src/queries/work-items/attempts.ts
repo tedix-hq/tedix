@@ -1,3 +1,4 @@
+import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import {
 	laneDispatchHasNoSettledResult,
 	workAttemptLimitAvailable,
@@ -665,6 +666,7 @@ export async function startWorkItemAttempt(
 						eq(workItems.disposition, "accepted"),
 						rootAttemptBudgetAvailable(params.orgId, rootWork.id),
 						workAttemptLimitAvailable(db),
+						sql`NOT ${workHasUnresolvedHumanInteraction(db, startedAt)}`,
 						params.metadata?.lane === true
 							? laneDispatchHasNoSettledResult(db)
 							: undefined,
@@ -1254,7 +1256,9 @@ export async function settleWorkItemAttempt(
 				);
 		}
 		const runtimeState: WorkAttemptRuntimeState =
-			params.outcome === "succeeded" || params.outcome === "landed_unverified"
+			params.outcome === "succeeded" ||
+			params.outcome === "landed_unverified" ||
+			params.outcome === "waiting_on_user"
 				? "finished"
 				: params.outcome === "rejected"
 					? "failed"

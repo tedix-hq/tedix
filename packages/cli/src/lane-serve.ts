@@ -1733,6 +1733,7 @@ function retainsInterruptedWork(receipt: Receipt): boolean {
 const RESTART_RESUME_MIN_LEASE_MS = 30_000;
 
 const SETTLEMENT_OUTCOMES = new Set<string>([
+	"waiting_on_user",
 	"succeeded",
 	"landed_unverified",
 	"failed",
@@ -2873,6 +2874,7 @@ export function cancelledWithoutVerdict(
 		waitReleasedAt?: number;
 	},
 ): boolean {
+	if (attempt.outcome === "waiting_on_user") return true;
 	if (attempt.outcome !== "cancelled") return false;
 	if (attempt.metadata?.agentTurnStarted === false) return true;
 	const result = attempt.metadata?.laneResult;
@@ -6071,7 +6073,8 @@ export class LaneDispatcher {
 				// elapsed with the wait retained. Either way only the question
 				// decides whether dispatch may resume.
 				const ended =
-					(hasSettledOutcome(row) && row.outcome === "cancelled") ||
+					(hasSettledOutcome(row) &&
+						["cancelled", "waiting_on_user"].includes(row.outcome ?? "")) ||
 					(row.phase === "deferred" && row.outcome === "expired");
 				if (
 					!ended ||
@@ -8406,7 +8409,7 @@ ${message.body}`,
 					);
 				receipt.laneResult = result;
 				if (result?.outcome === "waiting_on_user" && !receipt.verification) {
-					receipt.outcome = "cancelled";
+					receipt.outcome = "waiting_on_user";
 					receipt.note = `Waiting on existing Interaction ${result.interactionId}; Work remains open.`;
 				}
 				if (result?.outcome === "deferred" && !receipt.verification) {
@@ -9731,7 +9734,7 @@ ${message.body}`,
 			} else {
 				receipt.laneResult = result;
 				if (result?.outcome === "waiting_on_user" && !receipt.verification) {
-					receipt.outcome = "cancelled";
+					receipt.outcome = "waiting_on_user";
 					receipt.note = `Waiting on existing Interaction ${result.interactionId}; Work remains open.`;
 				}
 				if (result?.outcome === "deferred" && !receipt.verification) {

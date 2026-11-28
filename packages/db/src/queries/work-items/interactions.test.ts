@@ -1,3 +1,6 @@
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { workHasUnresolvedHumanInteraction } from "./human-wait";
+import { workItems } from "../../schema/work-items";
 import { routeWorkOwnershipRequest } from "./route-ownership-request";
 import { retireStaleLaneDelegationRequests } from "./lane-delegation-requests";
 import {
@@ -449,16 +452,39 @@ describe("question delegation", () => {
 			acknowledged_at: null,
 		});
 	});
-	it("ledgers nothing for an ordinary answer", async () => {
-		const { db, sqlite } = question();
-		sqlite.exec(
-			"UPDATE work_items SET disposition='accepted', metadata='{\"executor\":\"codex\"}' WHERE id='work'",
-		);
+	it("releases the canonical human hold only after a resolving answer and ledgers no delivery", async () => {
+		const sqlite = createMigratedSqlite();
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture');
+  INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org','human','human','human@example.test','active');
+  INSERT INTO work_items(id,org_id,title,disposition,admission_spec_revision,acceptance_contract,metadata,created_at) VALUES ('work','org','Work','accepted','fixture-spec','{"version":1,"doneLooksLike":"Record the answer"}','{"executor":"codex"}','${NOW}');
+  INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES ('mine','org','work','question','Choose','Choose an input','user','human','user','human','${NOW}');`);
+		const held = async () =>
+			Boolean(
+				(
+					await db
+						.select({ held: workHasUnresolvedHumanInteraction(db, NOW) })
+						.from(workItems)
+				)[0]?.held,
+			);
+		expect(await held()).toBe(true);
+		await respondToWorkInteraction(db, {
+			id: "clarify",
+			orgId: "org",
+			interactionId: "mine",
+			expectedVersion: 1,
+			responder: input.actor,
+			responseKind: "answer",
+			body: "I need more context",
+			resolvesRequest: false,
+			now: NOW,
+		});
+		expect(await held()).toBe(true);
 		await respondToWorkInteraction(db, {
 			id: "plain",
 			orgId: "org",
 			interactionId: "mine",
-			expectedVersion: 1,
+			expectedVersion: 2,
 			responder: input.actor,
 			responseKind: "answer",
 			body: "Yes",
@@ -472,6 +498,7 @@ describe("question delegation", () => {
 				)
 				.get(),
 		).toBeUndefined();
+		expect(await held()).toBe(false);
 		const work = sqlite
 			.prepare("SELECT version,metadata FROM work_items WHERE id='work'")
 			.get()!;

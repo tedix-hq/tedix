@@ -320,6 +320,7 @@ export const WorkAttemptStatusSchema = z.enum([
 ]);
 
 export const WorkAttemptOutcomeSchema = z.enum([
+	"waiting_on_user",
 	"succeeded",
 	"landed_unverified",
 	"failed",
@@ -2903,6 +2904,7 @@ export const AgentHistoryRowSchema = z.object({
 	items: z.number().int().nonnegative(),
 	succeeded: z.number().int().nonnegative(),
 	landedUnverified: z.number().int().nonnegative(),
+	waitingOnUser: z.number().int().nonnegative().default(0),
 	failed: z.number().int().nonnegative(),
 	cancelled: z.number().int().nonnegative(),
 	expired: z.number().int().nonnegative(),

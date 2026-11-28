@@ -596,6 +596,7 @@ const ENGLISH_COPY = {
 		outcomes: {
 			succeeded: "the work finished",
 			landed_unverified: "landed, not verified",
+			waiting_on_user: "waiting on a person",
 			failed: "needs another look",
 			expired: "paused before finishing",
 			cancelled: "was stopped",
