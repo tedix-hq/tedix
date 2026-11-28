@@ -1,27 +1,28 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { fileURLToPath } from "node:url";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "vite-plus/test";
+import { createDbClient, type DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { tediArtifacts } from "../schema/cognitive-runtime";
+import { kernelConversationArtifactPins } from "../schema/conversation-artifact-pins";
+import { organizations } from "../schema/organizations";
+import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	attachConversationArtifactPin,
+	ConversationArtifactPinConflictError,
 	detachConversationArtifactPin,
 	listConversationArtifactPins,
 } from "./conversation-artifact-pins";
-
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`CREATE TABLE kernel_conversation_artifact_pins (
-		id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL,
-		conversation_id TEXT NOT NULL, artifact_id TEXT NOT NULL,
-		replay_name TEXT NOT NULL, revision_digest TEXT NOT NULL,
-		artifact_uri TEXT NOT NULL, artifact_name TEXT NOT NULL,
-		artifact_kind TEXT NOT NULL, mime_type TEXT,
-		attached_by_type TEXT NOT NULL, attached_by_id TEXT NOT NULL,
-		created_at TEXT NOT NULL);
-		CREATE UNIQUE INDEX uniq_kernel_conversation_artifact_pin_name ON kernel_conversation_artifact_pins (organization_id, conversation_id, replay_name);
-		CREATE UNIQUE INDEX uniq_kernel_conversation_artifact_pin_revision ON kernel_conversation_artifact_pins (organization_id, conversation_id, artifact_id, revision_digest);`);
-	return createDbClient(createD1Facade(sqlite));
-}
 
 const row = {
 	id: "pin-1",
@@ -39,31 +40,105 @@ const row = {
 	createdAt: "2026-09-03T00:00:00.000Z",
 };
 
-describe("conversation artifact pins", () => {
-	it("scopes list and detach by tenant plus conversation", async () => {
-		const db = fixture();
-		await attachConversationArtifactPin(db, row);
-		expect(
-			await listConversationArtifactPins(db, {
-				organizationId: "org-2",
-				conversationId: "chat-1",
-			}),
-		).toEqual([]);
-		expect(
-			await detachConversationArtifactPin(db, {
-				organizationId: "org-1",
-				conversationId: "chat-2",
-				pinId: row.id,
-			}),
-		).toBeNull();
-		expect(
-			(
+describe.each(["d1", "postgres"] as const)(
+	"conversation artifact pins (%s)",
+	(store) => {
+		let db: DbClient;
+		let close: () => void | Promise<void>;
+
+		beforeAll(async () => {
+			if (store === "d1") {
+				const sqlite = createMigratedSqlite();
+				db = createDbClient(createD1Facade(sqlite));
+				close = () => sqlite.close();
+			} else {
+				const fixture = await createPGliteFacade();
+				db = fixture.db;
+				close = fixture.close;
+				for (const migration of readMigrationFiles({
+					migrationsFolder: fileURLToPath(
+						new URL("../../drizzle-pg", import.meta.url),
+					),
+				}))
+					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+			}
+			await db.insert(coreTable(db, organizations)).values([
+				{ id: "org-1", name: "Org 1", slug: "org-1" },
+				{ id: "org-2", name: "Org 2", slug: "org-2" },
+			]);
+			await db.insert(coreTable(db, tedis)).values([
+				{
+					id: "tedi-1",
+					organizationId: "org-1",
+					name: "Tedi 1",
+					slug: "tedi-1",
+				},
+			]);
+			await db.insert(coreTable(db, tediArtifacts)).values([
+				{
+					id: "artifact-1",
+					organizationId: "org-1",
+					tediId: "tedi-1",
+					kind: "file",
+					name: "Report",
+				},
+				{
+					id: "artifact-2",
+					organizationId: "org-1",
+					tediId: "tedi-1",
+					kind: "file",
+					name: "Report 2",
+				},
+			]);
+		}, 30_000);
+
+		beforeEach(async () => {
+			await db.delete(coreTable(db, kernelConversationArtifactPins));
+		});
+
+		afterAll(async () => {
+			await close?.();
+		});
+
+		it("scopes list and detach by tenant plus conversation", async () => {
+			await attachConversationArtifactPin(db, row);
+			expect(
+				await listConversationArtifactPins(db, {
+					organizationId: "org-2",
+					conversationId: "chat-1",
+				}),
+			).toEqual([]);
+			expect(
 				await detachConversationArtifactPin(db, {
 					organizationId: "org-1",
-					conversationId: "chat-1",
+					conversationId: "chat-2",
 					pinId: row.id,
-				})
-			)?.revisionDigest,
-		).toBe(row.revisionDigest);
-	});
-});
+				}),
+			).toBeNull();
+			expect(
+				(
+					await detachConversationArtifactPin(db, {
+						organizationId: "org-1",
+						conversationId: "chat-1",
+						pinId: row.id,
+					})
+				)?.revisionDigest,
+			).toBe(row.revisionDigest);
+		});
+
+		it("is idempotent for identical pin and rejects conflicting replay names", async () => {
+			expect((await attachConversationArtifactPin(db, row)).id).toBe("pin-1");
+			expect(
+				(await attachConversationArtifactPin(db, { ...row, id: "pin-retry" }))
+					.id,
+			).toBe("pin-1");
+			await expect(
+				attachConversationArtifactPin(db, {
+					...row,
+					id: "pin-conflict",
+					artifactId: "artifact-2",
+				}),
+			).rejects.toBeInstanceOf(ConversationArtifactPinConflictError);
+		});
+	},
+);

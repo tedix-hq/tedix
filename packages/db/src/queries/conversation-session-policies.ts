@@ -1,8 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
-import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import type { DbQueryClient } from "../query-client";
 import {
 	type KernelConversationSessionPolicyRow,
-	kernelConversationSessionPolicies,
+	kernelConversationSessionPolicies as d1KernelConversationSessionPolicies,
 } from "../schema/conversation-session-policies";
 
 export interface ConversationSessionPolicyScopeParams {
@@ -30,9 +31,13 @@ export function conversationSessionPolicyId(
  * Idempotent per scope: a repeat grant updates who granted it and when.
  */
 export async function grantConversationSessionPolicy(
-	db: DbClient,
+	db: DbQueryClient,
 	params: GrantConversationSessionPolicyParams,
 ): Promise<KernelConversationSessionPolicyRow> {
+	const kernelConversationSessionPolicies = coreTable(
+		db,
+		d1KernelConversationSessionPolicies,
+	);
 	const createdAt = params.now ?? new Date().toISOString();
 	const values = {
 		id: conversationSessionPolicyId(params),
@@ -66,10 +71,14 @@ export async function grantConversationSessionPolicy(
 
 /** Live (unexpired) standing decisions for a conversation, oldest first. */
 export async function listConversationSessionPolicies(
-	db: DbClient,
+	db: DbQueryClient,
 	params: ConversationSessionPolicyScopeParams,
 	options: { now?: string } = {},
 ): Promise<KernelConversationSessionPolicyRow[]> {
+	const kernelConversationSessionPolicies = coreTable(
+		db,
+		d1KernelConversationSessionPolicies,
+	);
 	const now = options.now ?? new Date().toISOString();
 	const rows = await db
 		.select()
@@ -92,9 +101,13 @@ export async function listConversationSessionPolicies(
 
 /** Remove every standing decision of a conversation (conversation delete). */
 export async function clearConversationSessionPolicies(
-	db: DbClient,
+	db: DbQueryClient,
 	params: ConversationSessionPolicyScopeParams,
 ): Promise<void> {
+	const kernelConversationSessionPolicies = coreTable(
+		db,
+		d1KernelConversationSessionPolicies,
+	);
 	await db
 		.delete(kernelConversationSessionPolicies)
 		.where(
