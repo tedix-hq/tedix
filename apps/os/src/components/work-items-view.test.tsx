@@ -29,6 +29,55 @@ const item = (
 });
 
 describe("All work list", () => {
+	it("shows what is holding Work and measures the two delivery intervals separately", () => {
+		const landedAt = "2026-11-01T10:00:00Z";
+		const verifiedAt = "2026-11-01T10:20:00Z";
+		const attempt = {
+			attemptId: "attempt",
+			runtimeState: "finished" as const,
+			workItemVersion: 4,
+			outcome: "landed_unverified" as const,
+			finishedAt: landedAt,
+			delivery: {
+				landedAt,
+				verifiedAt: null,
+				remaining: "Measure production scans",
+			},
+		};
+		const html = renderToStaticMarkup(
+			<AllWorkTable
+				items={[
+					item("audit", {
+						dispatchState: "held",
+						reviewerType: "user",
+						reviewerId: "reviewer",
+						latestAttempt: attempt,
+					}),
+					item("closed", {
+						disposition: "completed",
+						completedAt: "2026-11-01T10:23:00Z",
+						latestAttempt: {
+							...attempt,
+							outcome: "succeeded",
+							finishedAt: verifiedAt,
+							delivery: { landedAt, verifiedAt, remaining: null },
+						},
+					}),
+				]}
+				projectNames={new Map()}
+				principalNames={new Map([["user:reviewer", "Dana Verifier"]])}
+			/>,
+		);
+		for (const label of [
+			"Unblock verification",
+			"Dana Verifier",
+			"Measure production scans",
+			"Landed to verified · 20m",
+			"Verified to closed · 3m",
+		])
+			expect(html).toContain(label);
+	});
+
 	it("sorts by priority, then the nearest due date, undated last", () => {
 		const sorted = sortWorkItems([
 			item("low-soon", { priority: "low", dueDate: "2026-11-02" }),

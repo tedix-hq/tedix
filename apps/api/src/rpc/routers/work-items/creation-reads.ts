@@ -373,6 +373,7 @@ export const listProcedure = authOs.list.handler(async ({ input, context }) => {
 		listLatestWorkAttemptSummaries(context.db, {
 			orgId,
 			workItemIds: data.map((item) => item.id),
+			includeDelivery: input?.includeDelivery,
 		}),
 	]);
 	return {

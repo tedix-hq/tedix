@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createPGliteFacade } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { workAttempts } from "../../schema/work-items";
 import {
@@ -21,16 +22,18 @@ const IDS = {
 	attemptId: "11111111-1111-4111-8111-111111111111",
 };
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`CREATE TABLE work_attempts (
+const attemptDdl = `CREATE TABLE work_attempts (
 		id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL,
 		executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT,
 		external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL, outcome TEXT,
 		attempt_number INTEGER NOT NULL, started_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL,
 		expires_at TEXT, finished_at TEXT, summary TEXT, version INTEGER NOT NULL DEFAULT 1,
 		metadata TEXT NOT NULL DEFAULT '{}'
-	);`);
+	);`;
+
+function fixture() {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(attemptDdl);
 	sqlite
 		.prepare(
 			`INSERT INTO work_attempts
@@ -78,6 +81,65 @@ describe("latest Work Attempt summaries", () => {
 		).toBe(0);
 		sqlite.close();
 	});
+
+	it.each(["d1", "postgres"])(
+		"pairs matching landed commits with a cited verification report on %s",
+		async (store) => {
+			const pg = store === "postgres" ? await createPGliteFacade() : null;
+			const d1 = pg ? null : fixture();
+			const db = pg?.db ?? d1!.db;
+			const exec = async (statement: string) => {
+				if (pg) await pg.engine.exec(statement);
+				else d1!.sqlite.exec(statement);
+			};
+			if (pg) await exec(attemptDdl.replace("metadata TEXT", "metadata JSONB"));
+			try {
+				const commit = "a".repeat(40);
+				const landedAt = "2026-10-01T02:00:00.000Z";
+				const verifiedAt = "2026-10-01T03:00:00.000Z";
+				await exec(`
+			CREATE TABLE work_evidence (id TEXT, org_id TEXT, work_item_id TEXT, attempt_id TEXT,
+				claim_key TEXT, kind TEXT, disposition TEXT, uri TEXT);
+			INSERT INTO work_attempts
+				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)
+			VALUES
+				('other-sha','${IDS.workItemId}','org','tedi','worker','finished','landed_unverified',2,'${NOW}','${NOW}','${NOW}','{"settlement":{"mode":"commit","commitShas":["${"b".repeat(40)}"]}}'),
+				('landed','${IDS.workItemId}','org','tedi','worker','finished','landed_unverified',3,'${landedAt}','${landedAt}','${landedAt}','{"settlement":{"mode":"commit","commitShas":["${commit}"]},"laneResult":{"unverified":"Measure production scan counts"}}');
+		`);
+				const query = () =>
+					listLatestWorkAttemptSummaries(db, {
+						orgId: "org",
+						workItemIds: [IDS.workItemId],
+						includeDelivery: true,
+					});
+				expect((await query()).get(IDS.workItemId)?.delivery).toEqual({
+					landedAt,
+					verifiedAt: null,
+					remaining: "Measure production scan counts",
+				});
+				await exec(`
+			INSERT INTO work_attempts
+				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)
+			VALUES ('verified','${IDS.workItemId}','org','tedi','worker','finished','succeeded',4,'${verifiedAt}','${verifiedAt}','${verifiedAt}','{"settlement":{"mode":"existing_commits","commitShas":["${commit}"]},"laneResult":{"evidenceRefs":["proof"]}}');
+			INSERT INTO work_evidence VALUES ('proof','other','${IDS.workItemId}','verified','verification','test_report','pending','https://example.com/proof');
+		`);
+				expect(
+					(await query()).get(IDS.workItemId)?.delivery?.verifiedAt,
+				).toBeNull();
+				await exec(
+					`INSERT INTO work_evidence VALUES ('proof','org','${IDS.workItemId}','verified','verification','test_report','pending','https://example.com/proof');`,
+				);
+				expect((await query()).get(IDS.workItemId)?.delivery).toEqual({
+					landedAt,
+					verifiedAt,
+					remaining: null,
+				});
+			} finally {
+				if (pg) await pg.close();
+				else d1!.sqlite.close();
+			}
+		},
+	);
 });
 
 const repository = {

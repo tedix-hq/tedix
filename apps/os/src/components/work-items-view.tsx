@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import {
 	WorkExecutorSchema,
 	WorkItemDispositionSchema,
@@ -6,6 +7,7 @@ import {
 	type WorkItem,
 } from "@tedix/api-contract/schemas/work-items";
 import { useId, useMemo } from "react";
+import type { z } from "zod";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
@@ -44,6 +46,8 @@ import {
 	workItemPagesQueryOptions,
 	workTriageQueryOptions,
 } from "@/lib/os-query-options";
+import { formatDurationBetween } from "@/lib/time";
+import { useNow } from "@/lib/use-now";
 import { plainWorkText, workDate } from "@/lib/work-detail";
 import type { WorkHomeSearch } from "@/lib/work-home-search";
 import { OS_COPY } from "@/shared/os-copy";
@@ -64,7 +68,23 @@ type WorkItemRow = Pick<
 	| "executorType"
 	| "executorId"
 	| "createdAt"
->;
+> &
+	Partial<
+		Pick<
+			z.infer<typeof WorkItemListRowSchema>,
+			| "acceptedAt"
+			| "completedAt"
+			| "startAt"
+			| "dispatchState"
+			| "metadata"
+			| "reviewerId"
+			| "reviewerType"
+			| "stewardId"
+			| "stewardType"
+			| "latestAttempt"
+			| "activeAttempt"
+		>
+	>;
 
 const PRIORITY_LABELS: Record<WorkItem["priority"], string> = {
 	urgent: "Urgent",
@@ -96,6 +116,113 @@ function executorLabel(item: WorkItemRow): string {
 		return `Organization · ${item.executorId}`;
 	const executor = WorkExecutorSchema.safeParse(item.executorId);
 	return executor.success ? WORK_EXECUTOR_LABELS[executor.data] : "Not set";
+}
+
+function nextWorkAction(
+	item: WorkItemRow,
+	owner: string,
+	now: number,
+	names?: Map<string, string>,
+) {
+	const last = item.latestAttempt;
+	const rawPlan = item.metadata?.laneDispatch;
+	const plan =
+		rawPlan && typeof rawPlan === "object"
+			? (rawPlan as { reason?: unknown; note?: unknown })
+			: undefined;
+	const reason = typeof plan?.reason === "string" ? plan.reason : undefined;
+	const note = typeof plan?.note === "string" ? plan.note : undefined;
+	const verifying = reason === "Agent verification of landed commits";
+	const runner =
+		item.executorType === "tedi"
+			? workOwnerName("tedi", item.executorId, names)
+			: executorLabel(item);
+	const reviewer = item.reviewerId
+		? workOwnerName(item.reviewerType, item.reviewerId, names)
+		: item.stewardId
+			? workOwnerName(item.stewardType, item.stewardId, names)
+			: owner;
+	const since = last?.finishedAt ?? item.acceptedAt;
+	const missing = last?.delivery?.remaining;
+	if (item.disposition === "proposed")
+		return {
+			label: "Review proposal",
+			who: owner,
+			since: item.createdAt,
+			missing: null,
+		};
+	if (item.disposition !== "accepted") return null;
+	if (last?.outcome === "waiting_on_user")
+		return {
+			label: "Reply to the Work request",
+			who: owner,
+			since,
+			missing: note ?? "Response to the open request",
+		};
+	if (item.activeAttempt) {
+		const holder = item.activeAttempt;
+		const harness = WorkExecutorSchema.safeParse(
+			holder.agentSession?.split(":", 1)[0],
+		);
+		return {
+			label: verifying ? "Verify landed work" : "Work in progress",
+			who: harness.success
+				? WORK_EXECUTOR_LABELS[harness.data]
+				: holder.executorType === "tedi"
+					? workOwnerName("tedi", holder.executorId, names)
+					: runner,
+			since: holder.startedAt,
+			missing: verifying ? "Verification report" : null,
+		};
+	}
+	if (item.dispatchState === "held")
+		return {
+			label:
+				last?.outcome === "landed_unverified"
+					? "Unblock verification"
+					: "Review the hold",
+			who: reviewer,
+			since,
+			missing: note ?? missing ?? reason ?? "Check the hold on the Work item",
+		};
+	if (last?.outcome === "landed_unverified" || verifying)
+		return {
+			label: "Verify landed work",
+			who: verifying && item.executorId ? runner : reviewer,
+			since: last?.delivery?.landedAt ?? since,
+			missing: missing ?? "Verification of the accepted outcome",
+		};
+	if (last?.outcome === "succeeded")
+		return {
+			label: last.delivery?.verifiedAt
+				? "Close verified work"
+				: "Review result for closeout",
+			who: reviewer,
+			since: last.delivery?.verifiedAt ?? since,
+			missing: last.delivery?.verifiedAt
+				? null
+				: "Confirmation that the accepted outcome was met",
+		};
+	if (item.startAt && Date.parse(item.startAt) > now)
+		return {
+			label: "Wait for scheduled start",
+			who: item.executorId ? runner : owner,
+			since: item.acceptedAt,
+			missing: null,
+		};
+	if (last?.outcome)
+		return {
+			label: "Review the last Attempt",
+			who: item.executorId ? runner : owner,
+			since,
+			missing: missing ?? "A result that meets the acceptance criteria",
+		};
+	return {
+		label: item.executorId ? "Pick up work" : "Assign an executor",
+		who: item.executorId ? runner : owner,
+		since,
+		missing: null,
+	};
 }
 
 function Filter<T extends string>({
@@ -156,22 +283,27 @@ export function AllWorkTable({
 	projectNames: ReadonlyMap<string, string>;
 	principalNames?: Map<string, string>;
 }) {
+	const now = useNow(
+		items.some((item) => item.disposition === "accepted"),
+		60_000,
+	);
 	return (
 		<Table
 			scrollLabel="All work"
 			mobileLayout="stacked"
-			className="table-fixed sm:min-w-[72rem]"
+			className="table-fixed sm:min-w-[82rem]"
 		>
 			<TableHeader>
 				<TableRow>
-					<TableHead className="w-[22%]">Title</TableHead>
-					<TableHead className="w-[11%]">{OS_COPY.work.status}</TableHead>
-					<TableHead className="w-[13%]">{OS_COPY.work.project}</TableHead>
-					<TableHead className="w-[12%]">{OS_COPY.work.owner}</TableHead>
-					<TableHead className="w-[11%]">Executor</TableHead>
-					<TableHead className="w-[8%]">Priority</TableHead>
+					<TableHead className="w-[16%]">Title</TableHead>
+					<TableHead className="w-[8%]">{OS_COPY.work.status}</TableHead>
+					<TableHead className="w-[23%]">Next action</TableHead>
+					<TableHead className="w-[9%]">{OS_COPY.work.project}</TableHead>
+					<TableHead className="w-[9%]">{OS_COPY.work.owner}</TableHead>
+					<TableHead className="w-[8%]">Executor</TableHead>
+					<TableHead className="w-[6%]">Priority</TableHead>
 					<TableHead className="w-[13%]">Epic</TableHead>
-					<TableHead className="w-[10%]">{OS_COPY.work.due}</TableHead>
+					<TableHead className="w-[8%]">{OS_COPY.work.due}</TableHead>
 				</TableRow>
 			</TableHeader>
 			<TableBody>
@@ -186,6 +318,20 @@ export function AllWorkTable({
 					);
 					const dueOn = due(item);
 					const epic = epicOf(item, items);
+					const next = nextWorkAction(item, owner, now, principalNames);
+					const elapsed = formatDurationBetween(
+						next?.since,
+						new Date(now).toISOString(),
+					);
+					const delivery = item.latestAttempt?.delivery;
+					const verification = formatDurationBetween(
+						delivery?.landedAt,
+						delivery?.verifiedAt,
+					);
+					const closeout = formatDurationBetween(
+						delivery?.verifiedAt,
+						item.completedAt,
+					);
 					return (
 						<TableRow key={item.id}>
 							<TableCell className="py-2! whitespace-normal">
@@ -203,6 +349,45 @@ export function AllWorkTable({
 								<Badge variant={dispositionVariant(item.disposition)}>
 									{OS_COPY.work.dispositions[item.disposition]}
 								</Badge>
+							</TableCell>
+							<TableCell
+								className="py-2! whitespace-normal align-top!"
+								label="Next action"
+							>
+								{next && (
+									<div className="grid gap-0.5">
+										<span className="font-medium">{next.label}</span>
+										<Text as="span" role="caption" tone="secondary">
+											{next.who}
+											{elapsed ? ` · ${elapsed}` : ""}
+										</Text>
+										{next.missing && (
+											<Text
+												as="span"
+												role="caption"
+												tone="secondary"
+												className="line-clamp-3 break-words"
+												title={plainWorkText(next.missing)}
+											>
+												Needs · {plainWorkText(next.missing)}
+											</Text>
+										)}
+									</div>
+								)}
+								{(verification || closeout) && (
+									<div className="mt-1 grid gap-0.5">
+										{verification && (
+											<Text as="span" role="caption" tone="secondary">
+												Landed to verified · {verification}
+											</Text>
+										)}
+										{closeout && (
+											<Text as="span" role="caption" tone="secondary">
+												Verified to closed · {closeout}
+											</Text>
+										)}
+									</div>
+								)}
 							</TableCell>
 							<TableCell
 								className="py-2! sm:truncate"

@@ -871,6 +871,13 @@ export const WorkAttemptSummarySchema = z.object({
 	outcome: WorkAttemptOutcomeSchema.nullable(),
 	finishedAt: z.iso.datetime().nullable(),
 	workItemVersion: z.number().int().nullable(),
+	delivery: z
+		.object({
+			landedAt: z.iso.datetime().nullable(),
+			verifiedAt: z.iso.datetime().nullable(),
+			remaining: z.string().nullable(),
+		})
+		.optional(),
 });
 
 export const WorkEvidenceDispositionSchema = z.enum([

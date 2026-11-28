@@ -701,7 +701,12 @@ export const workItemPagesQueryOptions = (
 	>,
 ) =>
 	osQuery.workItems.list.infiniteOptions({
-		input: (offset: number) => ({ ...filters, limit: 100, offset }),
+		input: (offset: number) => ({
+			...filters,
+			includeDelivery: true,
+			limit: 100,
+			offset,
+		}),
 		initialPageParam: 0,
 		getNextPageParam: (page) =>
 			page.pagination.hasMore

@@ -311,6 +311,7 @@ export const workItemsContract = oc
 								"Match this executor type. When provided, executor names match exact IDs within the type.",
 							),
 						dispatchReadyOnly: z.boolean().optional(),
+						includeDelivery: z.boolean().optional(),
 						workKind: WorkItemKindSchema.optional(),
 						objectiveId: z.uuid().optional(),
 						workClass: WorkItemClassSchema.optional(),
