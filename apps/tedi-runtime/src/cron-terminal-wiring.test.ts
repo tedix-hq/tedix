@@ -753,6 +753,12 @@ function orphanProbe(options: {
 		{ id: "cron-row", callback: "onCronFire" },
 		{ id: "maintenance-row", callback: "isolate-brain-digest" },
 	];
+	const readCanonical = async () => {
+		dbReads += 1;
+		return options.canonical === undefined
+			? { isolateAgentId: "isolate-acme" }
+			: options.canonical;
+	};
 	const agent = tediDo({
 		name: options.name ?? "isolate-acme",
 		ctx: { id: { toString: () => "opaque-id" } },
@@ -761,11 +767,10 @@ function orphanProbe(options: {
 			DB: {
 				prepare: () => ({
 					bind: () => ({
-						first: async () => {
-							dbReads += 1;
-							return options.canonical === undefined
-								? { isolateAgentId: "isolate-acme" }
-								: options.canonical;
+						first: readCanonical,
+						all: async () => {
+							const row = await readCanonical();
+							return { results: row ? [row] : [], success: true, meta: {} };
 						},
 					}),
 				}),
