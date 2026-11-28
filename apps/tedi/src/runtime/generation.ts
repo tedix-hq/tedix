@@ -161,28 +161,18 @@ function applyGenerationRow(
 	return generation;
 }
 
-function isMissingGenerationSchemaError(error: unknown): boolean {
-	const message = error instanceof Error ? error.message : String(error ?? "");
-	return /no such column|no column named|no such table/i.test(message);
-}
-
 async function safeStore<T>(
 	operation: () => Promise<T>,
 	fallback: T,
-): Promise<
-	{ ok: true; value: T } | { ok: false; missingSchema: boolean; value: T }
-> {
+): Promise<{ ok: true; value: T } | { ok: false; value: T }> {
 	try {
 		return { ok: true, value: await operation() };
 	} catch (error) {
-		if (isMissingGenerationSchemaError(error)) {
-			return { ok: false, missingSchema: true, value: fallback };
-		}
 		console.warn(
 			"[runtime-body] generation store operation failed:",
 			error instanceof Error ? error.message : error,
 		);
-		return { ok: false, missingSchema: false, value: fallback };
+		return { ok: false, value: fallback };
 	}
 }
 
