@@ -98,6 +98,8 @@ import {
 	clefDecides,
 	executorBackoff,
 	explorationBucket,
+	isProviderAuthFailure,
+	PROVIDER_AUTH_FAILURE_NOTE,
 	resumeThenFresh,
 	isMissingNativeState,
 	LocalExecutorCapacityError,
@@ -1429,6 +1431,8 @@ interface Receipt {
 		observedAt: string;
 		safeToRetry: true;
 	};
+	/** The last run ended on a provider sign-in rejection; the Attempt is kept, not settled. */
+	providerAuthPaused?: boolean;
 }
 class LaneReceiptReadError extends Error {}
 
@@ -1843,6 +1847,11 @@ function readOpenCodeTerminalEvidence(
 			kind: "terminal_error",
 			message: "OpenCode session identity differs from the admitted session",
 		};
+	// A provider sign-in rejection is a runner fault, not a terminal task
+	// result: report it as incomplete so the live Attempt resumes the same
+	// session once the executor's backoff ends, like a pre-flight failure.
+	if (streamError && isProviderAuthFailure(streamError))
+		return { kind: "incomplete", sawStepStart: true };
 	if (streamError) return { kind: "terminal_error", message: streamError };
 	if (turnComplete && finalMessage.trim())
 		return { kind: "terminal_result", finalMessage };
@@ -6838,6 +6847,23 @@ export class LaneDispatcher {
 		return !alive(pid);
 	}
 	private resumeAfterRestart(row: Receipt, attempt: WorkAttempt) {
+		// An executor still in backoff — for example after a provider sign-in
+		// rejection — is not resumed yet; the receipt stays admitted and a
+		// later pass tries again.
+		const resumeExecutor = row.session?.split(":")[0] as
+			| LocalExecutor
+			| undefined;
+		const backoffUntil = resumeExecutor
+			? (this.budgets[resumeExecutor]?.backoffUntil ?? 0)
+			: 0;
+		if (backoffUntil > Date.now()) {
+			this.log(
+				"restart-resume-paused",
+				row.itemId,
+				`${resumeExecutor} is in backoff until ${new Date(backoffUntil).toISOString()}`,
+			);
+			return;
+		}
 		this.log(
 			"restart-resume",
 			row.itemId,
@@ -6956,6 +6982,7 @@ export class LaneDispatcher {
 		let adoptedLease: (() => void) | undefined;
 		let admissionSent = false;
 		let preflightPaused = false;
+		let providerAuthPaused = false;
 		let childFinished = false;
 		let recordingCommits: Promise<void> | undefined;
 		let lease: ReturnType<typeof this.watchLease> | undefined;
@@ -8321,7 +8348,30 @@ ${message.body}`,
 			// The agent is no longer running: the stop has been carried out.
 			if (run.stop) steps.applied([run.stop.id]);
 			childFinished = true;
-			if (exit !== 0 && !receipt.providerRecovery)
+			// A provider sign-in rejection is a runner fault, not a task
+			// failure: pause the executor and keep the admitted Attempt for the
+			// same session once sign-in is restored. The marker note is written
+			// by the lane only for a real provider error event; a bare JSON
+			// final message is the same stream error from an older lane.
+			const runMessage = receipt.telemetry?.finalMessage ?? "";
+			providerAuthPaused =
+				exit !== 0 &&
+				!run.stop &&
+				!receipt.approvalWait &&
+				executor === "opencode" &&
+				(runMessage.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
+					(runMessage.trimStart().startsWith("{") &&
+						isProviderAuthFailure(runMessage)));
+			if (providerAuthPaused) {
+				receipt.providerAuthPaused = true;
+				this.recordLimit(
+					executor,
+					`${PROVIDER_AUTH_FAILURE_NOTE}: ${runMessage}`,
+					true,
+				);
+				this.log("provider-auth-paused", item.id, runMessage);
+			}
+			if (exit !== 0 && !receipt.providerRecovery && !providerAuthPaused)
 				this.recordLimit(executor, receipt.telemetry?.finalMessage ?? "");
 			receipt.outcome =
 				exit === 0 && receipt.telemetry?.outcome === "succeeded"
@@ -8340,6 +8390,12 @@ ${message.body}`,
 					finalMessage,
 				);
 			receipt.note = activityOutcomeText(finalMessage).slice(0, 1800);
+			if (providerAuthPaused)
+				receipt.note =
+					`${PROVIDER_AUTH_FAILURE_NOTE}: the executor is paused and Attempt ${receipt.attemptId} is kept for the same session once sign-in is restored. The Work failure count is unchanged. ${finalMessage}`.slice(
+						0,
+						1800,
+					);
 			if (receipt.outcome !== "expired")
 				receipt.pendingCommitProof = finalMessage;
 			if (run.stop) {
@@ -8547,7 +8603,7 @@ ${message.body}`,
 			} finally {
 				stop?.();
 			}
-			if (admitted && !preflightPaused) {
+			if (admitted && !preflightPaused && !providerAuthPaused) {
 				if (!isSettlementOutcome(receipt.outcome)) {
 					receipt.outcome = receipt.interrupted ? "expired" : "failed";
 					receipt.failure ??= {
@@ -8562,11 +8618,17 @@ ${message.body}`,
 				receipt.phase = "settling";
 				this.save(path, receipt);
 				await this.settle(receipt);
-			} else if (admitted && preflightPaused) {
+			} else if (admitted && (preflightPaused || providerAuthPaused)) {
 				// Preserve the admitted Attempt without entering settling or
 				// invoking settlement without an outcome.
 				receipt.phase = "admitted";
 				delete receipt.outcome;
+				if (providerAuthPaused) {
+					// Resume needs the live-attempt receipt shape: no pending
+					// proof and no terminal outcome.
+					delete receipt.pendingCommitProof;
+					delete receipt.failure;
+				}
 				this.save(path, receipt);
 			} else if (
 				receipt.phase !== "settled" &&
@@ -8602,7 +8664,8 @@ ${message.body}`,
 					);
 				}
 			}
-			if (!preflightPaused) this.scheduleCleanup(receipt, true);
+			if (!preflightPaused && !providerAuthPaused)
+				this.scheduleCleanup(receipt, true);
 			// A pre-flight pause before preparation has no receipt to update.
 			if (!preflightPaused || receipt.session) this.save(path, receipt);
 		}

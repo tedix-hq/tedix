@@ -13,7 +13,7 @@ import { openCodePreflight } from "./lane-executor-preflight";
 import { createOpenCodeLaneThread } from "./opencode-lane-thread";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import { openCodeExportHasNoToolAction, runLaneProcess } from "./lane-run";
-import { resumeThenFresh } from "./lane-routing";
+import { PROVIDER_AUTH_FAILURE_NOTE, resumeThenFresh } from "./lane-routing";
 const dirs: string[] = [];
 const originalPath = process.env.PATH;
 const originalGatewayToken = process.env.CF_AI_GATEWAY_TOKEN;
@@ -419,4 +419,52 @@ process.stdin.resume(); process.stdin.on('end', () => {
 	expect(
 		(reports.at(-1)?.telemetry as { tools: Record<string, number> }).tools,
 	).toEqual({ shell: 1 });
+});
+
+it("marks a provider sign-in rejection so the dispatcher pauses instead of failing the task", async () => {
+	const dir = fixture();
+	const brief = join(dir, "brief.txt");
+	const child = join(dir, "opencode");
+	writeFileSync(brief, "Inspect a fictional widget");
+	writeFileSync(
+		child,
+		`#!${process.execPath}
+process.stdin.resume(); process.stdin.on('end', () => {
+ console.log(JSON.stringify({type:'error',sessionID:${JSON.stringify(id)},error:{name:'ProviderAuthError',data:{message:'401 Unauthorized from the AI Gateway'}}}));
+ process.exit(1);
+});`,
+	);
+	chmodSync(child, 0o700);
+	const reports: Record<string, unknown>[] = [];
+	const code = await runLaneProcess(
+		[
+			"run",
+			"--executor",
+			"opencode",
+			"--model",
+			"fictional/model",
+			"--project",
+			"11111111-1111-4111-8111-111111111111",
+			"--brief",
+			brief,
+			"--",
+			child,
+		],
+		{
+			cwd: dir,
+			sessionKey: id,
+			report: async (input) => {
+				reports.push(input);
+				return {};
+			},
+		},
+	);
+	expect(code).toBe(1);
+	const telemetry = reports.at(-1)?.telemetry as {
+		finalMessage: string;
+		outcome: string;
+	};
+	expect(telemetry.outcome).toBe("failed");
+	expect(telemetry.finalMessage).toContain(PROVIDER_AUTH_FAILURE_NOTE);
+	expect(telemetry.finalMessage).toContain("ProviderAuthError");
 });

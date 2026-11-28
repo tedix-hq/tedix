@@ -39,6 +39,10 @@ import { parseAtifTelemetry, type LaneObservation } from "./lane-telemetry";
 import { laneTurnOutput } from "./lane-output";
 import { laneAgentSteps, type LaneStep } from "./lane-steps";
 import { transientReadFailure } from "./read-retry";
+import {
+	isProviderAuthFailure,
+	PROVIDER_AUTH_FAILURE_NOTE,
+} from "./lane-routing";
 
 /** Whether a Devin delivery turn ended with a result envelope saying it succeeded. */
 function devinDeclaredSuccess(message: string): boolean {
@@ -719,6 +723,7 @@ async function runLaneProcessWithReporter(
 	let nativeActivity: NativeProviderActivity | undefined;
 	let nativeToolActions = 0;
 	let providerStalled = false;
+	let providerAuthError = false;
 	let stallCheckPending = false;
 	let nativeMessageId: string | undefined;
 	const nativeToolCalls = new Set<string>();
@@ -959,6 +964,8 @@ async function runLaneProcessWithReporter(
 						streamFailureMessage = JSON.stringify(event.error ?? event).slice(
 							-24000,
 						);
+						if (opencode && isProviderAuthFailure(streamFailureMessage))
+							providerAuthError = true;
 					}
 
 					if (opencode) {
@@ -1516,6 +1523,11 @@ async function runLaneProcessWithReporter(
 		signal = null;
 		telemetry.finalMessage = limitState.reason;
 		deps.onLimitState?.(limitState);
+	}
+	if (providerAuthError) {
+		exitCode = 1;
+		signal = null;
+		telemetry.finalMessage = `${PROVIDER_AUTH_FAILURE_NOTE}: the model provider rejected the request as unauthenticated. The dispatcher pauses this executor and keeps the Attempt for recovery once sign-in is restored; the Work's failure count is unchanged. ${streamFailureMessage?.slice(-8000) ?? ""}`;
 	}
 	telemetry = {
 		...telemetry,

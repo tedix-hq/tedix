@@ -529,6 +529,29 @@ export function executorBackoff(
 		backoffUntil: Math.max(previous?.backoffUntil ?? 0, now + duration),
 	};
 }
+/**
+ * The note an OpenCode lane leaves when the provider rejects sign-in; the
+ * dispatcher recognises this exact phrase to pause the executor instead of
+ * counting a Work failure.
+ */
+export const PROVIDER_AUTH_FAILURE_NOTE =
+	"OpenCode provider sign-in failed (provider.auth)";
+
+/**
+ * OpenCode reports a rejected provider sign-in — for example the 401 the AI
+ * Gateway returns for a missing or expired token — as a `type:"error"` stream
+ * event. That is a runner-side fault: the task was never tried.
+ */
+export function isProviderAuthFailure(message: string | undefined): boolean {
+	return (
+		typeof message === "string" &&
+		(message.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
+			/provider[._\- ]?auth(?!or)|\b401\b[^\n]{0,160}\b(?:unauthorized|authentication)/i.test(
+				message,
+			))
+	);
+}
+
 export class LocalExecutorCapacityError extends Error {
 	override name = "LocalExecutorCapacityError";
 }
