@@ -5,21 +5,21 @@
  * go through `recordLearningInteraction`.
  */
 
-import { and, count, desc, eq, gte, inArray, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, or, type SQL } from "drizzle-orm";
+import { coreTable } from "../core-store/client";
+import { anyIds } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	type LearningInteractionEventRow,
-	learningInteractionEvents,
+	learningInteractionEvents as d1LearningInteractionEvents,
 } from "../schema/learning-feedback";
-import { organizationMembers } from "../schema/organization-members";
-import { chunkForBoundParams } from "../utils/batch";
+import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 
 export const AGENT_DECISION_SURFACE = "agent_decision";
 export const AGENT_DECISION_TARGET_TYPE = "agent_decision";
-const OUTCOME_CHUNK = 50;
 
-/** `created_at` is SQLite CURRENT_TIMESTAMP text: `YYYY-MM-DD HH:MM:SS`. */
-function sqliteTimestamp(iso: string): string {
+/** `created_at` is stored as UTC `YYYY-MM-DD HH:MM:SS` text on D1 and Postgres. */
+function utcTimestampText(iso: string): string {
 	return new Date(iso).toISOString().slice(0, 19).replace("T", " ");
 }
 
@@ -28,6 +28,7 @@ export async function countAgentDecisionsRecordedSince(
 	db: DbQueryClient,
 	input: { organizationId: string; agentSession: string; since: string },
 ): Promise<number> {
+	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const [row] = await db
 		.select({ total: count() })
 		.from(learningInteractionEvents)
@@ -37,7 +38,7 @@ export async function countAgentDecisionsRecordedSince(
 				eq(learningInteractionEvents.surface, AGENT_DECISION_SURFACE),
 				eq(learningInteractionEvents.eventKind, "decided"),
 				eq(learningInteractionEvents.threadId, input.agentSession),
-				gte(learningInteractionEvents.createdAt, sqliteTimestamp(input.since)),
+				gte(learningInteractionEvents.createdAt, utcTimestampText(input.since)),
 			),
 		)
 		.limit(1);
@@ -49,6 +50,7 @@ export async function getAgentDecisionEvent(
 	db: DbQueryClient,
 	input: { organizationId: string; decisionId: string },
 ): Promise<LearningInteractionEventRow | null> {
+	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const [row] = await db
 		.select()
 		.from(learningInteractionEvents)
@@ -87,81 +89,77 @@ export async function listAgentDecisionJournal(
 		issueKey?: string;
 	},
 ): Promise<LearningInteractionEventRow[]> {
-	const scopes: Array<SQL | undefined> = [];
-	if (!input.recordedBy) scopes.push(undefined);
-	else {
-		// Each actor uses two binds; common filters and LIMIT add at most six.
-		for (const actors of chunkForBoundParams(input.recordedBy.actors, 40)) {
-			const scope = or(
-				...actors.map((actor) =>
-					and(
-						eq(learningInteractionEvents.actorType, actor.actorType),
-						eq(learningInteractionEvents.actorId, actor.actorId),
-					),
-				),
-			);
-			if (scope) scopes.push(scope);
+	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
+	let scope: SQL | undefined;
+	if (input.recordedBy) {
+		const predicates: SQL[] = [];
+		const actorIdsByType = new Map<
+			LearningInteractionEventRow["actorType"],
+			Set<string>
+		>();
+		for (const actor of input.recordedBy.actors) {
+			let ids = actorIdsByType.get(actor.actorType);
+			if (!ids) {
+				ids = new Set();
+				actorIdsByType.set(actor.actorType, ids);
+			}
+			ids.add(actor.actorId);
 		}
-		for (const ids of chunkForBoundParams(input.recordedBy.threadIds ?? [], 50))
-			scopes.push(inArray(learningInteractionEvents.threadId, ids));
-		if (!scopes.length) return [];
+		for (const [actorType, ids] of actorIdsByType) {
+			const match = and(
+				eq(learningInteractionEvents.actorType, actorType),
+				anyIds(db, learningInteractionEvents.actorId, [...ids]),
+			);
+			if (match) predicates.push(match);
+		}
+		const threadIds = [...new Set(input.recordedBy.threadIds ?? [])];
+		if (threadIds.length > 0) {
+			predicates.push(
+				anyIds(db, learningInteractionEvents.threadId, threadIds),
+			);
+		}
+		if (predicates.length === 0) return [];
+		scope = predicates.length === 1 ? predicates[0] : or(...predicates);
 	}
-	const byId = new Map<string, LearningInteractionEventRow>();
-	for (const scope of scopes) {
-		const rows = await db
-			.select()
-			.from(learningInteractionEvents)
-			.where(
-				and(
-					eq(learningInteractionEvents.organizationId, input.organizationId),
-					eq(learningInteractionEvents.surface, AGENT_DECISION_SURFACE),
-					eq(learningInteractionEvents.eventKind, "decided"),
-					gte(learningInteractionEvents.occurredAt, input.since),
-					scope,
-					input.issueKey
-						? eq(learningInteractionEvents.issueKey, input.issueKey)
-						: undefined,
-				),
-			)
-			.orderBy(
-				desc(learningInteractionEvents.occurredAt),
-				desc(learningInteractionEvents.id),
-			)
-			.limit(input.limit);
-		for (const row of rows) byId.set(row.id, row);
-	}
-	const decisions = [...byId.values()]
-		.sort(
-			(a, b) =>
-				b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id),
+
+	const decisions = await db
+		.select()
+		.from(learningInteractionEvents)
+		.where(
+			and(
+				eq(learningInteractionEvents.organizationId, input.organizationId),
+				eq(learningInteractionEvents.surface, AGENT_DECISION_SURFACE),
+				eq(learningInteractionEvents.eventKind, "decided"),
+				gte(learningInteractionEvents.occurredAt, input.since),
+				scope,
+				input.issueKey
+					? eq(learningInteractionEvents.issueKey, input.issueKey)
+					: undefined,
+			),
 		)
-		.slice(0, input.limit);
-	const outcomes: LearningInteractionEventRow[] = [];
-	for (const ids of chunkForBoundParams(
-		decisions.map((row) => row.id),
-		OUTCOME_CHUNK,
-	)) {
-		outcomes.push(
-			...(await db
-				.select()
-				.from(learningInteractionEvents)
-				.where(
-					and(
-						eq(learningInteractionEvents.organizationId, input.organizationId),
-						eq(learningInteractionEvents.scopeKind, "organization"),
-						eq(learningInteractionEvents.scopeId, input.organizationId),
-						eq(
-							learningInteractionEvents.targetType,
-							AGENT_DECISION_TARGET_TYPE,
-						),
-						// bound-params: chunkForBoundParams caps each list at 50
-						inArray(learningInteractionEvents.targetId, ids),
-					),
-				)
-				.orderBy(desc(learningInteractionEvents.occurredAt))
-				.limit(ids.length * 5)),
-		);
-	}
+		.orderBy(
+			desc(learningInteractionEvents.occurredAt),
+			desc(learningInteractionEvents.id),
+		)
+		.limit(input.limit);
+
+	if (decisions.length === 0) return [];
+	const decisionIds = decisions.map((row) => row.id);
+	const outcomes = await db
+		.select()
+		.from(learningInteractionEvents)
+		.where(
+			and(
+				eq(learningInteractionEvents.organizationId, input.organizationId),
+				eq(learningInteractionEvents.scopeKind, "organization"),
+				eq(learningInteractionEvents.scopeId, input.organizationId),
+				eq(learningInteractionEvents.targetType, AGENT_DECISION_TARGET_TYPE),
+				anyIds(db, learningInteractionEvents.targetId, decisionIds),
+			),
+		)
+		.orderBy(desc(learningInteractionEvents.occurredAt))
+		.limit(decisionIds.length * 5);
+
 	return [...decisions, ...outcomes];
 }
 
@@ -173,25 +171,23 @@ export async function listAgentDecisionsWithOutcome(
 	db: DbQueryClient,
 	input: { organizationId: string; decisionIds: readonly string[] },
 ): Promise<Set<string>> {
+	const ids = [...new Set(input.decisionIds)];
+	if (ids.length === 0) return new Set();
+	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
+	const rows = await db
+		.selectDistinct({ targetId: learningInteractionEvents.targetId })
+		.from(learningInteractionEvents)
+		.where(
+			and(
+				eq(learningInteractionEvents.organizationId, input.organizationId),
+				eq(learningInteractionEvents.surface, AGENT_DECISION_SURFACE),
+				eq(learningInteractionEvents.targetType, AGENT_DECISION_TARGET_TYPE),
+				anyIds(db, learningInteractionEvents.targetId, ids),
+			),
+		)
+		.limit(ids.length);
 	const decided = new Set<string>();
-	for (const ids of chunkForBoundParams(
-		[...input.decisionIds],
-		OUTCOME_CHUNK,
-	)) {
-		const rows = await db
-			.selectDistinct({ targetId: learningInteractionEvents.targetId })
-			.from(learningInteractionEvents)
-			.where(
-				and(
-					eq(learningInteractionEvents.organizationId, input.organizationId),
-					eq(learningInteractionEvents.surface, AGENT_DECISION_SURFACE),
-					eq(learningInteractionEvents.targetType, AGENT_DECISION_TARGET_TYPE),
-					inArray(learningInteractionEvents.targetId, ids),
-				),
-			)
-			.limit(ids.length);
-		for (const row of rows) if (row.targetId) decided.add(row.targetId);
-	}
+	for (const row of rows) if (row.targetId) decided.add(row.targetId);
 	return decided;
 }
 
@@ -203,6 +199,7 @@ export async function listAgentDecisionRecorders(
 	db: DbQueryClient,
 	input: { since: string; limit: number },
 ): Promise<Array<{ organizationId: string; userId: string }>> {
+	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const rows = await db
 		.selectDistinct({
 			organizationId: learningInteractionEvents.organizationId,
@@ -211,7 +208,7 @@ export async function listAgentDecisionRecorders(
 		.from(learningInteractionEvents)
 		.where(
 			and(
-				gte(learningInteractionEvents.createdAt, sqliteTimestamp(input.since)),
+				gte(learningInteractionEvents.createdAt, utcTimestampText(input.since)),
 				eq(learningInteractionEvents.surface, AGENT_DECISION_SURFACE),
 				eq(learningInteractionEvents.eventKind, "decided"),
 				eq(learningInteractionEvents.actorType, "user"),
@@ -233,6 +230,7 @@ export async function getActiveMemberUserIdForSubject(
 	db: DbQueryClient,
 	input: { organizationId: string; subject: string },
 ): Promise<string | null> {
+	const organizationMembers = coreTable(db, d1OrganizationMembers);
 	const [row] = await db
 		.select({ userId: organizationMembers.userId })
 		.from(organizationMembers)
