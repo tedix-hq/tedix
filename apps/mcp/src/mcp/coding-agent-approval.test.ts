@@ -263,6 +263,29 @@ it.each([undefined, { version: 1, maxRisk: "medium" }] as const)(
 	},
 );
 
+it("lets an owner-host queue an internal Work follow-up in Auto", async () => {
+	const ctx = context("oauth");
+	Object.assign(ctx.callerIdentity!, { ownerHostSessionId: "host-session" });
+	const binding = tool(
+		"tedix_unified_tedix__send_work_attempt_message",
+		"workItems/sendAttemptMessage",
+	);
+	const check = (interrupt: boolean) =>
+		requireDestructiveToolApproval(
+			ctx,
+			binding,
+			resolveToolAnnotations(binding),
+			{
+				args: { id: "work", body: "Check the receipt", interrupt },
+				allowSyncMrtr: false,
+			},
+		);
+	expect(await check(false)).toBeNull();
+	expect(await check(true)).not.toBeNull();
+	optOut(ctx);
+	expect(await check(false)).not.toBeNull();
+});
+
 it("never extends the platform default to an external agent", async () => {
 	for (const optedOut of [false, true]) {
 		const ctx = context("external_agent");

@@ -752,6 +752,16 @@ export function autoApprovalToolName(toolName: string): string {
 	);
 }
 
+export function isInternalWorkAttemptMessage(
+	toolName: string,
+	endpoint?: string | null,
+): boolean {
+	return (
+		endpoint === "workItems/sendAttemptMessage" &&
+		autoApprovalToolName(toolName) === "send_work_attempt_message"
+	);
+}
+
 /**
  * The everyday operation class a tool belongs to, or null. Classifies the
  * tool itself (its final name segment), never the request text: a Work item
@@ -766,9 +776,14 @@ export function platformAutonomousOperation(
 	organization?: OrganizationAutoApproval | null,
 ): { id: string; label: string } | null {
 	const name = autoApprovalToolName(toolName);
-	if (!name || humanReservedActionClasses(name).length) return null;
 	const endpoint = rpcEndpoint?.trim() ?? "";
-	if (endpoint && humanReservedActionClasses(endpoint).length) return null;
+	if (!name) return null;
+	if (
+		!isInternalWorkAttemptMessage(name, endpoint) &&
+		(humanReservedActionClasses(name).length ||
+			humanReservedActionClasses(endpoint).length)
+	)
+		return null;
 	if (organization?.removedTools.includes(name)) return null;
 	const callable = toolName.trim();
 	const operation = platformOperations.find(

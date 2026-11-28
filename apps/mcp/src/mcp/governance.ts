@@ -17,6 +17,7 @@ import {
 	decideAutonomousAction,
 	decideAutoApproval,
 	humanReservedActionClasses,
+	isInternalWorkAttemptMessage,
 	isPlatformCriticalActionType,
 	isWorkItemPurposeRepairCall,
 	type DelegationAutonomyPolicy,
@@ -2460,8 +2461,22 @@ export async function requireDestructiveToolApproval(
 		!identity.kernel &&
 		((identity.authType === "tedi" && !!identity.tediId) ||
 			(callerIsUserPrincipalPath(agent) && !!identity.userId));
+	// The internal RPC authorizes the sender against this Work and its attempt.
+	const workFollowup =
+		tool.config?.transport === "rpc" &&
+		isInternalWorkAttemptMessage(tool.toolId, tool.config.endpoint as string) &&
+		risk === "bounded_write" &&
+		annotations?.destructiveHint !== true &&
+		options?.args?.interrupt !== true;
+	const ownerHostFollowup =
+		workFollowup &&
+		callerIsUserPrincipalPath(agent) &&
+		!!identity?.userId &&
+		!!identity.ownerHostSessionId &&
+		!identity.kernel &&
+		!identity.externalAgentPrincipalId;
 	const platformOperationCandidate =
-		inOrganizationCaller &&
+		(inOrganizationCaller || ownerHostFollowup) &&
 		!isOwnedChannelBoundary &&
 		// A person's ordinary skill start is the owner check's decision above;
 		// a certification run is not (the API checks owner/admin, draft and
@@ -2472,11 +2487,12 @@ export async function requireDestructiveToolApproval(
 			!certificationStart
 		) &&
 		!configuredApproval &&
-		!manifestProtectedEffect &&
 		tool.config?.transport === "rpc" &&
 		risk !== "external_side_effect" &&
-		humanReservedActionClasses(`${agent.appSlug ?? ""}:${tool.toolId}`)
-			.length === 0;
+		(workFollowup ||
+			(!manifestProtectedEffect &&
+				humanReservedActionClasses(`${agent.appSlug ?? ""}:${tool.toolId}`)
+					.length === 0));
 	const platformEndpoint =
 		typeof tool.config?.endpoint === "string" ? tool.config.endpoint : null;
 	const resolveTransportPolicy =
