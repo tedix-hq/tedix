@@ -1,3 +1,4 @@
+import { emitDispatchReadPhase } from "./dispatch-read-trace";
 import { appendFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { credentialDirectory } from "./credential-store";
@@ -87,6 +88,26 @@ export function gatewayTrafficFetch(
 		} catch {
 			// Local accounting must never prevent a gateway call or lease renewal.
 		}
-		return fetcher(input, init);
+		if (!process.env.TEDIX_DISPATCH_READ_ID) return fetcher(input, init);
+		const headers = new Headers(
+			init?.headers ?? (input instanceof Request ? input.headers : undefined),
+		);
+		const traceId = headers.get("x-trace-id");
+		emitDispatchReadPhase("http-sent", { traceId });
+		return fetcher(input, init).then(
+			(response) => {
+				emitDispatchReadPhase("http-headers", {
+					traceId,
+					gatewayRequestId:
+						response.headers.get("x-request-id") ??
+						response.headers.get("cf-ray"),
+				});
+				return response;
+			},
+			(error) => {
+				emitDispatchReadPhase("http-error", { traceId });
+				throw error;
+			},
+		);
 	};
 }

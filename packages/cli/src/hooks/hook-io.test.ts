@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DispatchReadTrace } from "../dispatch-read-trace";
 import {
 	mkdtempSync,
 	readFileSync,
@@ -427,4 +428,124 @@ describe("unattendedRun", () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+});
+
+test("dispatch read phases separate child delay from blocked parent consumption", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "dispatch-phases-"));
+	const capture = async (childDelay: number, parentDelay: number) => {
+		let record: Record<string, any> = {};
+		const trace = new DispatchReadTrace(
+			{
+				callId: crypto.randomUUID(),
+				operation: "work.dispatch-get",
+				queuedAt: Date.now() - 200,
+				cooldownUntil: 0,
+			},
+			(value) => {
+				record = value;
+			},
+		);
+		const stderr = trace.stderr.bind(trace);
+		let blocked = false;
+		trace.stderr = (chunk) => {
+			stderr(chunk);
+			if (parentDelay && !blocked && chunk.includes("http-sent")) {
+				blocked = true;
+				Atomics.wait(
+					new Int32Array(new SharedArrayBuffer(4)),
+					0,
+					0,
+					parentDelay,
+				);
+			}
+		};
+		const source = `
+			import { gatewayTrafficFetch } from ${JSON.stringify(new URL("../gateway-traffic.ts", import.meta.url).pathname)};
+			import { emitDispatchReadPhase } from ${JSON.stringify(new URL("../dispatch-read-trace.ts", import.meta.url).pathname)};
+			const fetcher = gatewayTrafficFetch(async () => {
+				await Bun.sleep(${childDelay});
+				return new Response("private-body", { headers: { "x-request-id": "gateway-fixture" } });
+			}, "dispatcher", { directory: ${JSON.stringify(directory)} });
+			await fetcher("https://fixture.invalid/mcp", {headers:{"x-trace-id":"11111111-1111-4111-8111-111111111111",Authorization:"secret-token"},body:"private-work"});
+			emitDispatchReadPhase("native-response", {requestId:"native-fixture"});
+			console.log(JSON.stringify({ok:true}));
+		`;
+		try {
+			expect(
+				await readJsonChild(process.execPath, ["-e", source], 3000, undefined, {
+					trace,
+				}),
+			).toEqual({ ok: true });
+		} finally {
+			trace.continued();
+		}
+		return record;
+	};
+	try {
+		const normal = await capture(10, 0);
+		const child = await capture(400, 0);
+		const parent = await capture(100, 700);
+		const phase = (record: Record<string, any>, name: string) =>
+			record.http.find((row: any) => row.phase === name);
+		for (const record of [normal, child, parent]) {
+			expect(record.startedAt - record.queuedAt).toBeGreaterThanOrEqual(200);
+			expect(record.closeObservedAt).toBeLessThanOrEqual(record.continuedAt);
+			expect(phase(record, "http-headers").gatewayRequestId).toBe(
+				"gateway-fixture",
+			);
+			expect(phase(record, "http-sent").traceId).toBe(
+				"11111111-1111-4111-8111-111111111111",
+			);
+			expect(JSON.stringify(record)).not.toMatch(
+				/secret-token|private-body|private-work|Authorization/,
+			);
+		}
+		expect(
+			phase(child, "http-headers").at - phase(child, "http-sent").at,
+		).toBeGreaterThanOrEqual(350);
+		expect(
+			phase(normal, "http-headers").at - phase(normal, "http-sent").at,
+		).toBeLessThan(300);
+		expect(
+			phase(parent, "native-response").observedAt -
+				phase(parent, "native-response").at,
+		).toBeGreaterThan(400);
+		expect(parent.maxEventLoopLagMs).toBeGreaterThan(400);
+		expect(child.maxEventLoopLagMs).toBeLessThan(300);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test("dispatch diagnostics discard foreign, oversized and secret-bearing stderr fields", () => {
+	let record: Record<string, any> = {};
+	const trace = new DispatchReadTrace(
+		{
+			callId: crypto.randomUUID(),
+			operation: "work.dispatch-get",
+			queuedAt: Date.now(),
+			cooldownUntil: 0,
+		},
+		(value) => {
+			record = value;
+		},
+	);
+	try {
+		const row = (readId: string) =>
+			`tedix-dispatch-phase ${JSON.stringify({ readId, phase: "http-headers", at: Date.now(), gatewayRequestId: "gateway-fixture", traceId: "secret token", body: "private-work", authorization: "secret-token" })}\n`;
+		trace.stderr(Buffer.from("x".repeat(4096)));
+		trace.stderr(Buffer.from("secret-token\n" + row(crypto.randomUUID())));
+		const valid = row(trace.id);
+		trace.stderr(Buffer.from(valid.slice(0, 30)));
+		trace.stderr(Buffer.from(valid.slice(30)));
+		for (let i = 0; i < 20; i++) trace.stderr(Buffer.from(valid));
+	} finally {
+		trace.settled();
+		trace.continued();
+	}
+	expect(record.http).toHaveLength(12);
+	expect(record.http[0].gatewayRequestId).toBe("gateway-fixture");
+	expect(JSON.stringify(record)).not.toMatch(
+		/private-work|secret-token|secret token|authorization|body/,
+	);
 });

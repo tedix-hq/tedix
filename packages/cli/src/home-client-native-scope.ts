@@ -1,3 +1,4 @@
+import { emitDispatchReadPhase } from "./dispatch-read-trace";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { resolveCliTaskInputResponses } from "./home-elicitation";
 import {
@@ -275,13 +276,18 @@ export async function rawModernRequest(
 		if (context.transport) {
 			if (scope) context.nativeScopes.set(String(request.id), scope);
 			try {
-				return await context.sendTransportRequest(
+				const result = await context.sendTransportRequest(
 					request,
 					requestHeaders,
 					signal,
 					true,
 					scope,
 				);
+				emitDispatchReadPhase("native-response", {
+					traceId: trace.traceId,
+					requestId: String(request.id),
+				});
+				return result;
 			} finally {
 				context.nativeScopes.delete(String(request.id));
 				context.releaseNativeResumption(String(request.id));
@@ -301,6 +307,10 @@ export async function rawModernRequest(
 		const response = scope ? await scope.receive(fetching) : await fetching;
 		const reading = response.text();
 		const text = scope ? await scope.wait(reading) : await reading;
+		emitDispatchReadPhase("native-response", {
+			traceId: trace.traceId,
+			requestId: String(request.id),
+		});
 		let payload: { error?: unknown; result?: unknown };
 		try {
 			payload = parseMcpResponsePayload(text, method);

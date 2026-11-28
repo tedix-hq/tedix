@@ -1,3 +1,4 @@
+import { DispatchReadTrace } from "./dispatch-read-trace";
 import type { LaneExecutionSettings } from "./lane-execution-settings";
 import {
 	WorkItemWaitCursorSchema as WorkWaitCursorSchema,
@@ -1171,27 +1172,45 @@ async function cli<T>(
 	cwd = homedir(),
 	cooldownUntil: () => number = () => 0,
 	readLimit?: number,
+	logTrace: (record: Record<string, unknown>) => void = (record) =>
+		console.error(JSON.stringify(record)),
 ): Promise<T> {
 	const [executable, prefix] = selfCommand();
-	return (await readJsonChild(
-		executable,
-		[...prefix, ...args, "--json"],
-		readLimit ?? READ_BUDGET_MS,
-		undefined,
-		{
-			cwd,
-			env:
-				readLimit === undefined
-					? env
-					: {
-							...env,
-							TEDIX_CLI_READ_DEADLINE_AT: String(Date.now() + readLimit),
-						},
-			includeErrorMessage: true,
-			deadlineGraceMs: () => cooldownGraceMs(cooldownUntil()),
-			maxTimeoutMs: readLimit ?? READ_CEILING_MS,
-		},
-	)) as T;
+	const trace = env.TEDIX_DISPATCH_CALL_ID
+		? new DispatchReadTrace(
+				{
+					callId: env.TEDIX_DISPATCH_CALL_ID,
+					operation: env.TEDIX_DISPATCH_OPERATION!,
+					queuedAt: Number(env.TEDIX_DISPATCH_QUEUED_AT),
+					cooldownUntil: cooldownUntil(),
+				},
+				logTrace,
+			)
+		: undefined;
+	try {
+		return (await readJsonChild(
+			executable,
+			[...prefix, ...args, "--json"],
+			readLimit ?? READ_BUDGET_MS,
+			undefined,
+			{
+				cwd,
+				env:
+					readLimit === undefined
+						? env
+						: {
+								...env,
+								TEDIX_CLI_READ_DEADLINE_AT: String(Date.now() + readLimit),
+							},
+				trace,
+				includeErrorMessage: true,
+				deadlineGraceMs: () => cooldownGraceMs(cooldownUntil()),
+				maxTimeoutMs: readLimit ?? READ_CEILING_MS,
+			},
+		)) as T;
+	} finally {
+		trace?.continued();
+	}
 }
 
 function latestLeaseAttempt(
@@ -4561,6 +4580,12 @@ export class LaneDispatcher {
 				undefined,
 				() => this.cooldownUntil(),
 				timeoutMs,
+				(record) =>
+					this.log(
+						"read-phases",
+						args[0] === "work" ? args[2] : undefined,
+						JSON.stringify(record),
+					),
 			);
 		// Reads that change nothing are tried again within one shared budget.
 		const safe =
@@ -4572,6 +4597,11 @@ export class LaneDispatcher {
 					"runner-rules",
 				].includes(args[1] ?? "")) ||
 			(args[0] === "skill" && args[1] === "show");
+		if (safe) {
+			env.TEDIX_DISPATCH_CALL_ID = crypto.randomUUID();
+			env.TEDIX_DISPATCH_OPERATION = `${args[0]}.${args[1]}`;
+			env.TEDIX_DISPATCH_QUEUED_AT = String(Date.now());
+		}
 		this.notePassProgress();
 		const operation = () =>
 			safe
@@ -4581,6 +4611,10 @@ export class LaneDispatcher {
 						attemptMs: READ_BUDGET_MS / 3,
 						// A rules read names no Work Item; only its trouble is logged.
 						log: (line) => {
+							line = JSON.stringify({
+								...JSON.parse(line),
+								callId: env.TEDIX_DISPATCH_CALL_ID,
+							});
 							if (args[0] === "work" && args[1] !== "runner-rules")
 								this.log("read-budget", args[2], line);
 							else if (!/"event":"read-(budget|succeeded)"/.test(line))

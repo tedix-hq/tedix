@@ -4,6 +4,7 @@
  * never placed in a command argument, uploaded by the read hooks, logged or saved.
  */
 import { spawn } from "node:child_process";
+import type { DispatchReadTrace } from "../dispatch-read-trace";
 import { isHostSessionId } from "@tedix/api-contract/utils/host-session-id";
 import { McpNativeContextSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { closeSync, openSync, readSync, realpathSync } from "node:fs";
@@ -50,6 +51,7 @@ export async function readOrganizationContext(
 }
 
 export interface ReadOptions {
+	trace?: DispatchReadTrace;
 	/**
 	 * The directory the read resolves its context from (the child's working
 	 * directory). The caller's own working directory never changes: a
@@ -315,11 +317,18 @@ export function readJsonChild(
 		return Promise.reject(new Error("Invalid CLI read timeout"));
 	return new Promise((resolve, reject) => {
 		const child = spawn(command, args, {
-			env: { ...(options.env ?? process.env), TEDIX_HOOK_READ: "1" },
+			env: {
+				...(options.env ?? process.env),
+				TEDIX_HOOK_READ: "1",
+				...(options.trace ? { TEDIX_DISPATCH_READ_ID: options.trace.id } : {}),
+			},
 			...(options.cwd ? { cwd: options.cwd } : {}),
 			detached: process.platform !== "win32",
 			stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
 		});
+		options.trace?.mark("spawnedAt");
+		child.once("spawn", () => options.trace?.mark("spawnObservedAt"));
+		child.once("exit", () => options.trace?.mark("exitObservedAt"));
 		let terminal = false,
 			bytes = 0,
 			stderr = Buffer.alloc(0);
@@ -368,6 +377,7 @@ export function readJsonChild(
 		const fail = (error: Error) => {
 			if (terminal) return;
 			terminal = true;
+			options.trace?.settled();
 			clearTimeout(timer);
 			child.stdout?.destroy();
 			child.stdin?.destroy();
@@ -399,6 +409,7 @@ export function readJsonChild(
 		}
 		child.stdout!.on("data", (chunk: Buffer) => {
 			if (terminal) return;
+			options.trace?.mark("stdoutObservedAt");
 			const n = chunk.byteLength;
 			if (!Number.isSafeInteger(n) || n > HOOK_READ_STDOUT_LIMIT - bytes) {
 				fail(new Error("Tedix CLI read output exceeds byte limit"));
@@ -411,11 +422,13 @@ export function readJsonChild(
 			fail(new Error("Tedix CLI read stream failed")),
 		);
 		child.stderr?.on("data", (chunk: Buffer) => {
+			options.trace?.stderr(chunk);
 			stderr = Buffer.concat([stderr, chunk]).subarray(-HOOK_READ_STDERR_TAIL);
 		});
 		child.stderr?.on("error", () => {});
 		child.on("error", (error) => fail(failure(error.message)));
 		child.on("close", (code, signal) => {
+			options.trace?.mark("closeObservedAt");
 			if (terminal) return;
 			if (code !== 0 || signal !== null) {
 				fail(failure(signal ? `signal ${signal}` : `exit ${code}`));
@@ -429,6 +442,7 @@ export function readJsonChild(
 				if (!isObject(value))
 					throw new Error("Tedix CLI returned an unexpected shape");
 				terminal = true;
+				options.trace?.settled();
 				clearTimeout(timer);
 				resolve(value);
 			} catch {

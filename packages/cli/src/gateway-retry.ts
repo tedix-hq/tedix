@@ -1,3 +1,4 @@
+import { emitDispatchReadPhase } from "./dispatch-read-trace";
 import { fileGatewayCooldown, type GatewayCooldown } from "./gateway-cooldown";
 import { preDispatchRetryAfterMs } from "@tedix/mcp-shared/tool-result";
 type FetchLike = (
@@ -110,6 +111,7 @@ export function retryRateLimitedPosts(
 		const send = async () => {
 			let remaining: number;
 			while ((remaining = (cooldown?.read(url) ?? 0) - now()) > 0) {
+				emitDispatchReadPhase("cooldown-wait");
 				await wait(Math.min(remaining, MAX_RETRY_AFTER_SECONDS * 1000));
 			}
 			return fetchFn(input, init);
