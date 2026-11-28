@@ -20,6 +20,7 @@ import {
 	workItems,
 } from "../../schema/work-items";
 import { getWorkApprovalProposal } from "./approvals";
+import { previewWorkAdmission } from "./admissions";
 import { deriveWorkItemReadiness } from "./readiness";
 import {
 	appendWorkAttemptSteps,
@@ -317,6 +318,20 @@ for (const store of ["d1", "postgres"] as const)
 					derivedAt: at,
 				}),
 			).toMatchObject({ workItemId: "unstarted" });
+			expect(
+				(
+					await previewWorkAdmission(db, {
+						orgId: "orchard",
+						workItemId: "task",
+						expectedWorkItemVersion: 1,
+						expectedAdmissionSpecRevision: "spec-task",
+						executorType: "tedi",
+						executorId: "gardener",
+						now: at,
+					})
+				).rejection?.code,
+			).toBe("already_running");
+
 			const holders = await listLiveWorkAttemptHolders(db, {
 				orgId: "orchard",
 			});

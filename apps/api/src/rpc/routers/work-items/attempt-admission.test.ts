@@ -88,12 +88,19 @@ describe("shared factory admission", () => {
 		vi.mocked(previewWorkAdmission).mockResolvedValue({
 			rejection: { code: "budget_blocked", reason: "Budget exhausted" },
 		} as Awaited<ReturnType<typeof previewWorkAdmission>>);
-		expect(await previewWorkAttempt(db, params)).toMatchObject({
+		expect(
+			await previewWorkAttempt(db, { ...params, workItem: item }),
+		).toMatchObject({
 			rejection: { code: "budget_blocked" },
 		});
 		expect(prepareWorkAdmission).not.toHaveBeenCalled();
-		vi.mocked(getWorkItemById).mockResolvedValue({ ...item, riskLevel: "low" });
-		await expect(previewWorkAttempt(db, params)).rejects.toThrow();
+		await expect(
+			previewWorkAttempt(db, {
+				...params,
+				workItem: { ...item, riskLevel: "low" },
+			}),
+		).rejects.toThrow();
+		expect(getWorkItemById).not.toHaveBeenCalled();
 		expect(previewWorkAdmission).toHaveBeenCalledTimes(1);
 	});
 	it("uses canonical admission, including approval denials", async () => {

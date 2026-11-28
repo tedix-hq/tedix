@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { selectedStoredColumns } from "./factory-state";
@@ -32,77 +32,80 @@ export class WorkControlError extends Error {
 	}
 }
 
-export async function requireActivePrincipal(
+export function buildActivePrincipalStatement(
 	db: DbQueryClient,
 	params: {
 		orgId: string;
 		type: "user" | "tedi" | "external_agent" | "system";
 		id: string;
 	},
+) {
+	const members = coreTable(db, d1OrganizationMembers);
+	const agents = coreTable(db, d1ExternalAgentPrincipals);
+	const workers = coreTable(db, d1Tedis);
+	if (params.type === "user")
+		return db
+			.select({ id: members.id })
+			.from(members)
+			.where(
+				and(
+					eq(members.organizationId, params.orgId),
+					eq(members.userId, params.id),
+					eq(members.status, "active"),
+				),
+			)
+			.limit(1);
+	if (params.type === "tedi")
+		return db
+			.select({ id: workers.id })
+			.from(workers)
+			.where(
+				and(
+					eq(workers.organizationId, params.orgId),
+					eq(workers.id, params.id),
+					isNull(workers.retiredAt),
+				),
+			)
+			.limit(1);
+	if (params.type === "external_agent")
+		return db
+			.select({ id: agents.id })
+			.from(agents)
+			.where(
+				and(
+					eq(agents.organizationId, params.orgId),
+					eq(agents.id, params.id),
+					eq(agents.status, "active"),
+				),
+			)
+			.limit(1);
+	return db
+		.select({ id: sql<string>`${params.id}`.as("id") })
+		.from(sql`(SELECT 1) principal`)
+		.where(sql`${params.id}='tedix'`);
+}
+
+export async function requireActivePrincipal(
+	db: DbQueryClient,
+	params: Parameters<typeof buildActivePrincipalStatement>[1],
 ): Promise<void> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const tedis = coreTable(db, d1Tedis);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	let found = false;
-	if (params.type === "user") {
-		found = Boolean(
-			(
-				await db
-					.select({ id: organizationMembers.id })
-					.from(organizationMembers)
-					.where(
-						and(
-							eq(organizationMembers.organizationId, params.orgId),
-							eq(organizationMembers.userId, params.id),
-							eq(organizationMembers.status, "active"),
-						),
-					)
-					.limit(1)
-			)[0],
-		);
-	} else if (params.type === "tedi") {
-		found = Boolean(
-			(
-				await db
-					.select({ id: tedis.id })
-					.from(tedis)
-					.where(
-						and(
-							eq(tedis.organizationId, params.orgId),
-							eq(tedis.id, params.id),
-							isNull(tedis.retiredAt),
-						),
-					)
-					.limit(1)
-			)[0],
-		);
-	} else if (params.type === "external_agent") {
-		found = Boolean(
-			(
-				await db
-					.select({ id: externalAgentPrincipals.id })
-					.from(externalAgentPrincipals)
-					.where(
-						and(
-							eq(externalAgentPrincipals.organizationId, params.orgId),
-							eq(externalAgentPrincipals.id, params.id),
-							eq(externalAgentPrincipals.status, "active"),
-						),
-					)
-					.limit(1)
-			)[0],
-		);
-	} else {
-		found = params.id === "tedix";
+	if (params.type === "system") {
+		if (params.id !== "tedix")
+			throw new WorkControlError(
+				"INVALID_PRINCIPAL",
+				`${params.type}:${params.id} is not active in organization ${params.orgId}`,
+			);
+		return;
 	}
-	if (!found)
+	const [row] = await buildActivePrincipalStatement(db, params);
+	if (!row)
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
 			`${params.type}:${params.id} is not active in organization ${params.orgId}`,
 		);
 }
 
-export async function requireExternalSession(
+export function buildExternalSessionStatement(
 	db: DbQueryClient,
 	params: {
 		orgId: string;
@@ -110,26 +113,28 @@ export async function requireExternalSession(
 		sessionId: string;
 		externalSessionKey: string;
 	},
+) {
+	const sessions = coreTable(db, d1ExternalAgentSessions);
+	return db
+		.select({ id: sessions.id })
+		.from(sessions)
+		.where(
+			and(
+				eq(sessions.organizationId, params.orgId),
+				eq(sessions.principalId, params.principalId),
+				eq(sessions.id, params.sessionId),
+				eq(sessions.externalSessionKey, params.externalSessionKey),
+				eq(sessions.status, "active"),
+			),
+		)
+		.limit(1);
+}
+
+export async function requireExternalSession(
+	db: DbQueryClient,
+	params: Parameters<typeof buildExternalSessionStatement>[1],
 ): Promise<void> {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const row = (
-		await db
-			.select({ id: externalAgentSessions.id })
-			.from(externalAgentSessions)
-			.where(
-				and(
-					eq(externalAgentSessions.organizationId, params.orgId),
-					eq(externalAgentSessions.principalId, params.principalId),
-					eq(externalAgentSessions.id, params.sessionId),
-					eq(
-						externalAgentSessions.externalSessionKey,
-						params.externalSessionKey,
-					),
-					eq(externalAgentSessions.status, "active"),
-				),
-			)
-			.limit(1)
-	)[0];
+	const [row] = await buildExternalSessionStatement(db, params);
 	if (!row)
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",

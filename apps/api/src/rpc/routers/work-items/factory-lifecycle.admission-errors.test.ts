@@ -64,6 +64,10 @@ vi.mock("@tedix/db/queries/work-items/lane-attempt-grants", () => ({
 }));
 vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 	deriveWorkItemReadiness: mocks.readiness,
+	readWorkItemReadiness: async () => ({
+		workItem,
+		readiness: await mocks.readiness(),
+	}),
 }));
 vi.mock("./attempt-admission", () => ({
 	admitWorkAttempt: mocks.admit,
@@ -164,7 +168,7 @@ beforeEach(() => {
 function readiness(context: Partial<BaseContext> = {}) {
 	return getReadinessProcedure["~orpc"].handler!({
 		input: { id: workItem.id },
-		context: { db: {}, ...context } as BaseContext,
+		context: { db: {}, organizationId: "org-1", ...context } as BaseContext,
 		path: ["workItems", "getReadiness"],
 		procedure: getReadinessProcedure,
 		signal: undefined,

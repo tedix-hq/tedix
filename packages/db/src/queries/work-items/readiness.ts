@@ -21,7 +21,10 @@ import {
 	ownerWorkApprovalIsCurrent,
 	ownerWorkDelegation,
 } from "./planning-approval";
-import { ensureWorkRiskApproval } from "./approvals";
+import {
+	ensureWorkRiskApproval,
+	buildWorkRiskApprovalsStatement,
+} from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
 import { and, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
@@ -424,6 +427,7 @@ interface ReadinessCapacity {
 	hasSpentCreditBudget: boolean;
 	changedAt: string | null;
 	approvalReceipts: WorkAdmissionApprovalReceipt[];
+	riskApprovals: Awaited<ReturnType<typeof buildWorkRiskApprovalsStatement>>;
 	history: Awaited<ReturnType<typeof buildWorkDeferralHistoryStatement>>;
 }
 
@@ -439,11 +443,49 @@ export async function deriveWorkItemReadiness(
 	)[0]!;
 }
 
-/** Read each page's Work and capacity facts together; admission rechecks live facts. */
 export async function deriveWorkItemsReadiness(
 	db: DbQueryClient,
 	params: Omit<ReadinessParams, "workItemId"> & { workItemIds: string[] },
 ): Promise<WorkItemReadinessResult[]> {
+	const derivedAt = params.derivedAt ?? new Date().toISOString();
+	const capacities = await loadReadinessCapacities(db, {
+		...params,
+		derivedAt,
+	});
+	return Promise.all(
+		params.workItemIds.map((workItemId, index) =>
+			deriveReadiness(
+				db,
+				{ ...params, workItemId, derivedAt },
+				capacities[index],
+			),
+		),
+	);
+}
+
+/** Reuse the scoped Work row for executor preview instead of reading it twice. */
+export async function readWorkItemReadiness(
+	db: DbQueryClient,
+	params: ReadinessParams,
+) {
+	const derivedAt = params.derivedAt ?? new Date().toISOString();
+	const [capacity] = await loadReadinessCapacities(db, {
+		...params,
+		derivedAt,
+		workItemIds: [params.workItemId],
+	});
+	if (!capacity) return null;
+	return {
+		workItem: capacity.item,
+		readiness: await deriveReadiness(db, { ...params, derivedAt }, capacity),
+	};
+}
+
+/** Read each page's Work and capacity facts together; admission rechecks live facts. */
+async function loadReadinessCapacities(
+	db: DbQueryClient,
+	params: Omit<ReadinessParams, "workItemId"> & { workItemIds: string[] },
+): Promise<(ReadinessCapacity | undefined)[]> {
 	const derivedAt = params.derivedAt ?? new Date().toISOString();
 	const workItems = coreTable(db, d1WorkItems);
 	const workAttempts = coreTable(db, d1WorkAttempts);
@@ -456,7 +498,7 @@ export async function deriveWorkItemsReadiness(
 	// Postgres `enabled` is a real boolean; D1 stores it as 1/0.
 	const enabledPredicate =
 		coreStore(db) === "postgres" ? sql`e.enabled` : sql`e.enabled=1`;
-	const results: WorkItemReadinessResult[] = [];
+	const results: (ReadinessCapacity | undefined)[] = [];
 	for (const ids of chunkForBoundParams(params.workItemIds, 40)) {
 		const approvalRows = db.$with("readiness_approvals").as(
 			db
@@ -507,6 +549,11 @@ export async function deriveWorkItemsReadiness(
 			coreStore(db) === "postgres" ? sql`jsonb_build_object` : sql`json_object`;
 		const jsonArray =
 			coreStore(db) === "postgres" ? sql`jsonb_agg` : sql`json_group_array`;
+		const riskApprovals = buildWorkRiskApprovalsStatement(
+			db,
+			workItems,
+			derivedAt,
+		).as("readiness_risk_approvals");
 		// Postgres aggregates no rows to NULL, and Drizzle skips mapWith for NULL.
 		const emptyArray =
 			coreStore(db) === "postgres" ? sql`'[]'::jsonb` : sql`'[]'`;
@@ -514,6 +561,14 @@ export async function deriveWorkItemsReadiness(
 			.with(approvalRows, historyRows)
 			.select({
 				...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+				riskApprovals: sql<
+					ReadinessCapacity["riskApprovals"]
+				>`${sql`(SELECT coalesce(${jsonArray}(${jsonObject}('approverType', ${riskApprovals.approverType}, 'workItemVersion', ${riskApprovals.workItemVersion}, 'status', ${riskApprovals.status}, 'expiresAt', ${riskApprovals.expiresAt})), ${emptyArray}) FROM ${riskApprovals})`}`
+					.mapWith(
+						(value): ReadinessCapacity["riskApprovals"] =>
+							(typeof value === "string" ? JSON.parse(value) : value) ?? [],
+					)
+					.as("risk_approval_rows"),
 				approvalReceipts: sql<WorkAdmissionApprovalReceipt[]>`${sql`(
 						SELECT coalesce(${jsonArray}(${jsonObject}(
 							'workItemId', ${approvalRows.workItemId},
@@ -615,17 +670,7 @@ export async function deriveWorkItemsReadiness(
 				},
 			]),
 		);
-		results.push(
-			...(await Promise.all(
-				ids.map((workItemId) =>
-					deriveReadiness(
-						db,
-						{ ...params, workItemId, derivedAt },
-						facts.get(workItemId),
-					),
-				),
-			)),
-		);
+		results.push(...ids.map((id) => facts.get(id)));
 	}
 	return results;
 }
@@ -649,7 +694,12 @@ async function deriveReadiness(
 			`Work Item ${params.workItemId} was not found`,
 		);
 	const item = capacity.item;
-	await ensureWorkRiskApproval(db, item, derivedAt);
+	const riskApprovalChanged = await ensureWorkRiskApproval(
+		db,
+		item,
+		derivedAt,
+		capacity,
+	);
 	const spentCreditBudget = capacity.hasSpentCreditBudget
 		? await findSpentCreditBudget(db, {
 				orgId: params.orgId,
@@ -664,6 +714,7 @@ async function deriveReadiness(
 			async () => {
 				// Risk approval creation can itself wake a deferred run after the batch.
 				if (
+					riskApprovalChanged &&
 					item.disposition === "accepted" &&
 					(item.riskLevel === "critical" ||
 						(item.riskLevel === "high" && !capacity.ownerDelegated))

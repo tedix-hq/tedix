@@ -12,6 +12,7 @@ import {
 	requireFactoryAcceptance,
 	requireFactoryAdmission,
 } from "../../../services/factory-cycle";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
 import { createError, ErrorCodes } from "../../orpc";
 
@@ -44,13 +45,12 @@ type AttemptAdmissionParams = {
 async function assertWorkAttemptPolicy(
 	db: BaseContext["db"],
 	params: Omit<AttemptAdmissionParams, "leaseTtlMs">,
+	snapshot?: WorkItem,
 ) {
 	// Kernel delegation and direct starts resolve the same persisted policy.
-	const current = await getWorkItemById(
-		db,
-		params.workItem.id,
-		params.workItem.orgId,
-	);
+	const current =
+		snapshot ??
+		(await getWorkItemById(db, params.workItem.id, params.workItem.orgId));
 	if (
 		!current ||
 		current.version !== params.workItem.version ||
@@ -100,9 +100,10 @@ async function assertWorkAttemptPolicy(
 /** The same actor and factory checks as start, without a persisted admission. */
 export async function previewWorkAttempt(
 	db: BaseContext["db"],
-	params: Omit<AttemptAdmissionParams, "leaseTtlMs">,
+	params: Omit<AttemptAdmissionParams, "leaseTtlMs"> & { workItem: WorkItem },
 ) {
-	await assertWorkAttemptPolicy(db, params);
+	// The handler already read this specification; preview rechecks its version.
+	await assertWorkAttemptPolicy(db, params, params.workItem);
 	return previewWorkAdmission(db, {
 		orgId: params.workItem.orgId,
 		workItemId: params.workItem.id,

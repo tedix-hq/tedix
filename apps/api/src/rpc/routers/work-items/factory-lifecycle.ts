@@ -56,6 +56,7 @@ import {
 import { listWorkItemEvents } from "@tedix/db/queries/work-items/events";
 import {
 	deriveWorkItemReadiness,
+	readWorkItemReadiness,
 	type WorkItemReadinessResult,
 	type WorkItemReadinessGateName,
 } from "@tedix/db/queries/work-items/readiness";
@@ -112,6 +113,7 @@ import {
 	rethrowWorkItemWriteError,
 } from "./policy-helpers";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
+import { requireOrgId } from "../../org-scope";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import {
 	findAssignedActiveAttempt,
@@ -655,13 +657,18 @@ export const acceptProcedure = factoryOs.accept.handler(
 
 export const getReadinessProcedure = factoryOs.getReadiness.handler(
 	async ({ input, context }) => {
-		const workItem = await assertWorkItemAccess(context, input.id);
 		const now = new Date().toISOString();
-		const readiness = await deriveWorkItemReadiness(context.db, {
-			orgId: workItem.orgId,
-			workItemId: workItem.id,
+		const snapshot = await readWorkItemReadiness(context.db, {
+			orgId: requireOrgId(context),
+			workItemId: input.id,
 			derivedAt: now,
 		});
+		if (!snapshot) {
+			// Keep the existing missing-item and cross-organization access errors.
+			await assertWorkItemAccess(context, input.id);
+			throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
+		}
+		const { workItem, readiness } = snapshot;
 		const external = await verifiedExternalAgent(context, workItem.orgId);
 		if (!external && !context.tediId) return readiness;
 		if (!external)

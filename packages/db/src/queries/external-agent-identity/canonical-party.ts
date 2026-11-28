@@ -46,6 +46,20 @@ export function isSameCanonicalParty(
 
 const MAX_RESOLVED_EXTERNAL_PRINCIPALS = 50;
 
+/** The human party represented by a principal, independent of its current status. */
+export function canonicalWorkPartyOwner(
+	db: object,
+	externalAgentPrincipals: typeof d1ExternalAgentPrincipals,
+) {
+	return sql<string | null>`CASE
+				WHEN ${externalAgentPrincipals.credentialBindingType} = 'owner_user' THEN ${externalAgentPrincipals.credentialBindingId}
+				WHEN ${externalAgentPrincipals.credentialBindingType} = 'api_key'
+					AND ${coreStore(db) === "postgres" ? sql`jsonb_typeof(${externalAgentPrincipals.metadata} -> 'representedUserId')` : sql`json_type(${externalAgentPrincipals.metadata}, '$.representedUserId')`} = ${coreStore(db) === "postgres" ? "string" : "text"}
+					AND length(trim(${jsonRead(db, externalAgentPrincipals.metadata, ["representedUserId"])})) > 0
+				THEN ${jsonRead(db, externalAgentPrincipals.metadata, ["representedUserId"])}
+				ELSE NULL END`;
+}
+
 /**
  * One bounded statement maps owner-host and represented API-key principals to
  * their canonical human party. Other refs map to themselves.
@@ -71,13 +85,7 @@ export async function resolveCanonicalWorkParties(
 	const rows = await db
 		.select({
 			principalId: externalAgentPrincipals.id,
-			ownerUserId: sql<string | null>`CASE
-				WHEN ${externalAgentPrincipals.credentialBindingType} = 'owner_user' THEN ${externalAgentPrincipals.credentialBindingId}
-				WHEN ${externalAgentPrincipals.credentialBindingType} = 'api_key'
-					AND ${coreStore(db) === "postgres" ? sql`jsonb_typeof(${externalAgentPrincipals.metadata} -> 'representedUserId')` : sql`json_type(${externalAgentPrincipals.metadata}, '$.representedUserId')`} = ${coreStore(db) === "postgres" ? "string" : "text"}
-					AND length(trim(${jsonRead(db, externalAgentPrincipals.metadata, ["representedUserId"])})) > 0
-				THEN ${jsonRead(db, externalAgentPrincipals.metadata, ["representedUserId"])}
-				ELSE NULL END`,
+			ownerUserId: canonicalWorkPartyOwner(db, externalAgentPrincipals),
 		})
 		.from(externalAgentPrincipals)
 		.where(

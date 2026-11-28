@@ -923,35 +923,16 @@ async function resolveRiskApprovalTedi(
 	return tedi?.id ?? null;
 }
 
-/**
- * Materialize the risk decision that otherwise leaves accepted Work invisible.
- * The designated approval tedi decides when one is valid; a human owner
- * decides otherwise, and also when the tedi let its request expire.
- */
-export async function ensureWorkRiskApproval(
+export function buildWorkRiskApprovalsStatement(
 	db: DbQueryClient,
-	item: WorkItem,
+	item: WorkItem | typeof d1WorkItems,
 	now: string,
 ) {
-	if (
-		item.disposition !== "accepted" ||
-		!["high", "critical"].includes(item.riskLevel)
-	)
-		return;
-	const authorityKey = `risk:${item.riskLevel}`;
-	if (
-		item.riskLevel === "high" &&
-		(await hasOwnerWorkDelegation(db, item, now))
-	) {
-		const statements = ownerWorkApprovalStatements(db, item, now);
-		if (statements.length) await db.batch(statements);
-		return;
-	}
 	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	const existing = await db
+	return db
 		.select({
 			approverType: workApprovalProposals.approverType,
+			workItemVersion: workApprovalProposals.workItemVersion,
 			status: workApprovalProposals.status,
 			expiresAt: sql<string>`${workApprovalProposals.expiresAt}`.as(
 				"risk_approval_expires_at",
@@ -970,11 +951,59 @@ export async function ensureWorkRiskApproval(
 					),
 				),
 				ownerWorkApprovalIsCurrent(db, item, now),
-				eq(workApprovalProposals.authorityKey, authorityKey),
+				eq(
+					workApprovalProposals.authorityKey,
+					sql`'risk:' || ${item.riskLevel}`,
+				),
 				eq(workApprovalProposals.action, "admission"),
 			),
 		)
 		.limit(10);
+}
+
+/**
+ * Materialize the risk decision that otherwise leaves accepted Work invisible.
+ * The designated approval tedi decides when one is valid; a human owner
+ * decides otherwise, and also when the tedi let its request expire.
+ */
+export async function ensureWorkRiskApproval(
+	db: DbQueryClient,
+	item: WorkItem,
+	now: string,
+	snapshot?: {
+		ownerDelegated: boolean;
+		riskApprovals: Awaited<ReturnType<typeof buildWorkRiskApprovalsStatement>>;
+	},
+) {
+	if (
+		item.disposition !== "accepted" ||
+		!["high", "critical"].includes(item.riskLevel)
+	)
+		return;
+	const authorityKey = `risk:${item.riskLevel}`;
+	if (
+		item.riskLevel === "high" &&
+		(snapshot?.ownerDelegated ?? (await hasOwnerWorkDelegation(db, item, now)))
+	) {
+		// The insert-select would do nothing when this exact approval already exists.
+		if (
+			snapshot?.riskApprovals.some(
+				(row) =>
+					row.workItemVersion === item.version &&
+					row.status === "approved" &&
+					row.expiresAt > now,
+			)
+		)
+			return;
+		const statements = ownerWorkApprovalStatements(db, item, now);
+		if (statements.length) await db.batch(statements);
+		return true;
+	}
+	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
+	const organizationMembers = coreTable(db, d1OrganizationMembers);
+	const existing =
+		snapshot?.riskApprovals ??
+		(await buildWorkRiskApprovalsStatement(db, item, now));
 	const lapsed = (row: (typeof existing)[number]) =>
 		row.status === "expired" ||
 		(row.status === "pending" && row.expiresAt <= now);
@@ -1053,4 +1082,5 @@ export async function ensureWorkRiskApproval(
 			.limit(1);
 		if (!raced.length) throw error;
 	}
+	return true;
 }

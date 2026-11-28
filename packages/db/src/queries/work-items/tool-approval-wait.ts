@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, sql, exists, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -6,36 +6,20 @@ import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/app
 import { workAttempts as d1WorkAttempts } from "../../schema/work-items";
 
 /** Only the gateway's exact-call request for this Work revision can park a run. */
-export async function findWorkToolApprovalWait(
+export function buildWorkToolApprovalWaitStatement(
 	db: DbQueryClient,
 	p: {
 		orgId: string;
 		workItemId: string;
-		workVersion: number;
+		workVersion: number | SQL;
 		attemptId?: string;
 		now: string;
 	},
 ) {
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
-	if (!p.attemptId) {
-		const [suspended] = await db
-			.select({ id: workAttempts.id })
-			.from(workAttempts)
-			.where(
-				and(
-					eq(workAttempts.orgId, p.orgId),
-					eq(workAttempts.workItemId, p.workItemId),
-					eq(workAttempts.outcome, "cancelled"),
-					sql`${jsonRead(db, workAttempts.metadata, ["dispatchVersion"], "number")} = ${p.workVersion}`,
-					sql`${jsonType(db, workAttempts.metadata, ["approvalWait", "id"])} = 'string'`,
-				),
-			)
-			.limit(1);
-		// Before suspension the live Attempt already prevents admission.
-		if (!suspended) return undefined;
-	}
-	const [request] = await db
+
+	return db
 		.select({
 			id: tediApprovalRequests.id,
 			expiresAt: tediApprovalRequests.expiresAt,
@@ -43,6 +27,23 @@ export async function findWorkToolApprovalWait(
 		.from(tediApprovalRequests)
 		.where(
 			and(
+				p.attemptId
+					? undefined
+					: exists(
+							db
+								.select({ id: workAttempts.id })
+								.from(workAttempts)
+								.where(
+									and(
+										eq(workAttempts.orgId, p.orgId),
+										eq(workAttempts.workItemId, p.workItemId),
+										eq(workAttempts.outcome, "cancelled"),
+										sql`${jsonRead(db, workAttempts.metadata, ["dispatchVersion"], "number")} = ${p.workVersion}`,
+										sql`${jsonType(db, workAttempts.metadata, ["approvalWait", "id"])} = 'string'`,
+									),
+								)
+								.limit(1),
+						),
 				eq(tediApprovalRequests.orgId, p.orgId),
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
 				gt(tediApprovalRequests.expiresAt, p.now),
@@ -59,5 +60,12 @@ export async function findWorkToolApprovalWait(
 			),
 		)
 		.limit(1);
+}
+
+export async function findWorkToolApprovalWait(
+	db: DbQueryClient,
+	p: Parameters<typeof buildWorkToolApprovalWaitStatement>[1],
+) {
+	const [request] = await buildWorkToolApprovalWaitStatement(db, p);
 	return request;
 }

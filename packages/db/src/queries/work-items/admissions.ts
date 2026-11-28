@@ -27,7 +27,16 @@ import {
 	laneResourceKeys,
 	type LaneExecutionPolicy,
 } from "@tedix/api-contract/schemas/lane-execution";
-import { and, eq, ne, or, sql } from "drizzle-orm";
+import {
+	and,
+	eq,
+	ne,
+	or,
+	sql,
+	exists,
+	type SQL,
+	type Subquery,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -36,6 +45,7 @@ import {
 	coreStore,
 	jsonRead,
 } from "../../core-store/dialect";
+import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
 import { capabilityLinks as d1CapabilityLinks } from "../../schema/capabilities";
 import { orgCapabilities as d1OrgCapabilities } from "../../schema/capabilities";
 import {
@@ -60,8 +70,8 @@ import {
 } from "../../schema/work-factory";
 import {
 	WorkControlError,
-	requireActivePrincipal,
-	requireExternalSession,
+	buildActivePrincipalStatement,
+	buildExternalSessionStatement,
 	requireWorkItem,
 } from "./factory-validation";
 import {
@@ -70,11 +80,11 @@ import {
 } from "./admission-approval-policy";
 import { selectedStoredColumns } from "./factory-state";
 import { hasActivePurposeContext } from "./purpose";
-import { findWorkToolApprovalWait } from "./tool-approval-wait";
+import { buildWorkToolApprovalWaitStatement } from "./tool-approval-wait";
 import { chunkForBoundParams } from "../../utils/batch";
 import {
 	isSameCanonicalParty,
-	resolveCanonicalWorkParties,
+	canonicalWorkPartyOwner,
 	workPartyKey,
 } from "../external-agent-identity/canonical-party";
 
@@ -95,10 +105,6 @@ export const WORK_ADMISSION_BUDGET_ENVELOPE_CAP = 1000;
 // A reservation row binds 12 parameters and D1 allows 100 per statement.
 const RESERVATION_ROWS_PER_STATEMENT = 8;
 
-type BoundedAdmissionFacts<TRow> = {
-	rows: TRow[];
-	truncated: boolean;
-};
 export class WorkAdmissionError extends WorkControlError {
 	constructor(
 		readonly rejectionCode: WorkAdmissionRejectionCode,
@@ -143,18 +149,18 @@ export type PreviewWorkAdmissionParams = Omit<
 
 type Eligibility = {
 	item: Awaited<ReturnType<typeof requireWorkItem>>;
-	requirements: Awaited<ReturnType<typeof loadRequirements>>["rows"];
-	envelopes: Awaited<ReturnType<typeof loadApplicableEnvelopes>>["rows"];
+	requirements: Awaited<ReturnType<typeof buildRequirementsStatement>>;
+	envelopes: Awaited<ReturnType<typeof buildApplicableEnvelopesStatement>>;
 	rejection?: { code: WorkAdmissionRejectionCode; reason: string };
 };
 
-async function loadRequirements(
+function buildRequirementsStatement(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string; at: string },
 ) {
 	const workResourceRequirements = coreTable(db, d1WorkResourceRequirements);
 	const workResourcePools = coreTable(db, d1WorkResourcePools);
-	const rows = await db
+	return db
 		.select({
 			resourceKey: workResourceRequirements.resourceKey,
 			quantity: workResourceRequirements.quantity,
@@ -182,24 +188,20 @@ async function loadRequirements(
 			),
 		)
 		.limit(WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP + 1);
-	return {
-		rows: rows.slice(0, WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP),
-		truncated: rows.length > WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,
-	} satisfies BoundedAdmissionFacts<(typeof rows)[number]>;
 }
-async function loadApplicableEnvelopes(
+function buildApplicableEnvelopesStatement(
 	db: DbQueryClient,
 	p: {
 		orgId: string;
 		workItemId: string;
 		ancestorIds?: string[];
-		projectId: string | null;
+		projectId: string | SQL | null;
 		at: string;
 	},
 ) {
 	const workBudgetEnvelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	const workCaseItems = coreTable(db, d1WorkCaseItems);
-	const rows = await db
+	return db
 		.select({
 			id: workBudgetEnvelopes.id,
 			version: workBudgetEnvelopes.version,
@@ -245,10 +247,37 @@ async function loadApplicableEnvelopes(
 			),
 		)
 		.limit(WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1);
-	return {
-		rows: rows.slice(0, WORK_ADMISSION_BUDGET_ENVELOPE_CAP),
-		truncated: rows.length > WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
-	} satisfies BoundedAdmissionFacts<(typeof rows)[number]>;
+}
+
+/** Aggregate bounded scalar projections without multiplying the Work row by joins. */
+function admissionRows<
+	T extends { _: { result: unknown[] }; as(alias: string): Subquery },
+>(db: DbQueryClient, query: T, name: string) {
+	const source = query.as(name);
+	const keys = Object.keys(source._.selectedFields);
+	const fields = keys.map((key) => sql`${source[key as keyof typeof source]}`);
+	const tuple =
+		coreStore(db) === "postgres" ? sql`jsonb_build_array` : sql`json_array`;
+	const array =
+		coreStore(db) === "postgres" ? sql`jsonb_agg` : sql`json_group_array`;
+	const emptyArray =
+		coreStore(db) === "postgres" ? sql`'[]'::jsonb` : sql`'[]'`;
+	const aggregate = db
+		.select({
+			rows: sql`coalesce(${array}(${tuple}(${sql.join(fields, sql`, `)})), ${emptyArray})`.as(
+				"rows",
+			),
+		})
+		.from(source);
+	return sql<T["_"]["result"]>`(${aggregate})`.mapWith(
+		(value): T["_"]["result"] => {
+			const rows: unknown[][] =
+				(typeof value === "string" ? JSON.parse(value) : value) ?? [];
+			return rows.map((row) =>
+				Object.fromEntries(keys.map((key, index) => [key, row[index]])),
+			) as T["_"]["result"];
+		},
+	);
 }
 
 /** Parent links, not caller-declared depth, determine the delegation boundary. */
@@ -362,10 +391,143 @@ async function evaluate(
 	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
 	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
 	const workResourcePools = coreTable(db, d1WorkResourcePools);
+	const linksStatement = db
+		.select({ slug: orgCapabilities.slug, id: orgCapabilities.id })
+		.from(capabilityLinks)
+		.innerJoin(
+			orgCapabilities,
+			and(
+				eq(orgCapabilities.id, capabilityLinks.capabilityId),
+				eq(orgCapabilities.organizationId, p.orgId),
+				eq(orgCapabilities.status, "active"),
+			),
+		)
+		.where(
+			and(
+				eq(capabilityLinks.organizationId, p.orgId),
+				p.executorType === "human"
+					? sql`${booleanValue(db, false)}`
+					: eq(capabilityLinks.entityKind, p.executorType),
+				eq(capabilityLinks.entityId, p.executorId),
+			),
+		)
+		.limit(1000);
+	const approvalsStatement = db
+		.select({
+			workItemId: workApprovalProposals.workItemId,
+			workItemVersion: workItems.version,
+			authorityKey: workApprovalProposals.authorityKey,
+			action: workApprovalProposals.action,
+			deciderType: workApprovalDecisions.deciderType,
+			deciderId: workApprovalDecisions.deciderId,
+		})
+		.from(workApprovalProposals)
+		.innerJoin(
+			workItems,
+			and(
+				eq(workItems.orgId, workApprovalProposals.orgId),
+				eq(workItems.id, workApprovalProposals.workItemId),
+				matchesWorkApprovalVersion(db, workItems),
+				ownerWorkApprovalIsCurrent(db, workItems, p.now),
+			),
+		)
+		.innerJoin(
+			workApprovalDecisions,
+			and(
+				eq(workApprovalDecisions.proposalId, workApprovalProposals.id),
+				eq(workApprovalDecisions.decision, "approved"),
+				eq(
+					workApprovalDecisions.resolvedProposalVersion,
+					workApprovalProposals.version,
+				),
+			),
+		)
+		.where(
+			and(
+				eq(workApprovalProposals.orgId, p.orgId),
+				eq(workApprovalProposals.workItemId, p.workItemId),
+				eq(workApprovalProposals.status, "approved"),
+				sql`(${workApprovalProposals.expiresAt} IS NULL OR ${workApprovalProposals.expiresAt}>${p.now})`,
+			),
+		)
+		.limit(1000);
 	const [facts] = await db
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
 			humanWait: workHasUnresolvedHumanInteraction(db, p.now).as("human_wait"),
+			activePrincipal:
+				sql<boolean>`${exists(buildActivePrincipalStatement(db, { orgId: p.orgId, type: p.executorType === "human" ? "user" : p.executorType, id: p.executorId }))}`.as(
+					"active_principal",
+				),
+			activeSession:
+				p.executorType === "external_agent"
+					? sql<boolean>`${exists(buildExternalSessionStatement(db, { orgId: p.orgId, principalId: p.executorId, sessionId: p.executorSessionId ?? "", externalSessionKey: p.externalSessionKey ?? "" }))}`.as(
+							"active_session",
+						)
+					: sql<boolean>`${booleanValue(db, true)}`.as("active_session"),
+			executorOwnerUserId: sql<
+				string | null
+			>`${sql`(SELECT ${canonicalWorkPartyOwner(db, coreTable(db, d1ExternalAgentPrincipals))} FROM ${coreTable(db, d1ExternalAgentPrincipals)} WHERE organization_id=${p.orgId} AND id=${p.executorId} LIMIT 1)`}`.as(
+				"executor_owner_user_id",
+			),
+			makerCapacity: sql<
+				number | null
+			>`${sql`(SELECT capacity FROM ${workResourcePools} maker WHERE maker.org_id=${p.orgId} AND ${coreStore(db) === "postgres" ? sql`maker.enabled` : sql`maker.enabled=1`} AND maker.resource_key=${jsonRead(db, workItems.metadata, ["laneExecution", "makerResourceKey"])} LIMIT 1)`}`.as(
+				"maker_capacity",
+			),
+			laneVerdict:
+				sql<boolean>`${sql`EXISTS (SELECT 1 FROM ${workAttempts} verdict WHERE verdict.org_id=${p.orgId} AND verdict.work_item_id=${workItems.id} AND verdict.outcome='rejected' AND ${jsonRead(db, sql`verdict.metadata`, ["dispatchVersion"], "number")}=${workItems.version})`}`.as(
+					"lane_verdict",
+				),
+			laneUsed:
+				sql<number>`${sql`(SELECT COUNT(*) FROM ${workAttempts} used WHERE used.org_id=${p.orgId} AND used.work_item_id=${workItems.id} AND (used.outcome IS NULL OR used.outcome NOT IN ('cancelled','rejected','waiting_on_user')))`}`
+					.mapWith(Number)
+					.as("lane_used"),
+			laneGranted:
+				sql<number>`${sql`(SELECT COUNT(*) FROM ${workEvents} grants WHERE grants.org_id=${p.orgId} AND grants.work_item_id=${workItems.id} AND grants.event_type='lane.attempt_granted')`}`
+					.mapWith(Number)
+					.as("lane_granted"),
+			links: admissionRows(db, linksStatement, "admission_capabilities").as(
+				"capability_rows",
+			),
+			approvals: admissionRows(
+				db,
+				approvalsStatement,
+				"admission_approvals",
+			).as("approval_rows"),
+			requirements: admissionRows(
+				db,
+				buildRequirementsStatement(db, {
+					orgId: p.orgId,
+					workItemId: p.workItemId,
+					at: p.now,
+				}),
+				"admission_resources",
+			).as("resource_rows"),
+			envelopes: admissionRows(
+				db,
+				buildApplicableEnvelopesStatement(db, {
+					orgId: p.orgId,
+					workItemId: p.workItemId,
+					projectId: sql`${workItems.projectId}`,
+					at: p.now,
+				}),
+				"admission_envelopes",
+			).as("envelope_rows"),
+			approvalWait: admissionRows(
+				db,
+				buildWorkToolApprovalWaitStatement(db, {
+					orgId: p.orgId,
+					workItemId: p.workItemId,
+					workVersion: sql`${workItems.version}`,
+					now: p.now,
+				}),
+				"admission_tool_wait",
+			).as("tool_wait_rows"),
+			hasSpentCredits:
+				sql<boolean>`${sql`EXISTS (SELECT 1 FROM ${coreTable(db, d1WorkBudgetEnvelopes)} credit WHERE credit.org_id=${p.orgId} AND ${coreStore(db) === "postgres" ? sql`credit.enabled` : sql`credit.enabled=1`} AND credit.currency=${CREDIT_BUDGET_CURRENCY} AND credit.mode='stop' AND credit.alerted_percent>=100)`}`.as(
+					"has_spent_credits",
+				),
 			attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 				"attempt_limit_available",
 			),
@@ -387,15 +549,35 @@ async function evaluate(
 			AND blocker.disposition NOT IN ('completed','cancelled') LIMIT 1
 		)`}`.as("blocking_relation_id"),
 		})
-		.from(workItems)
-		.where(and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.workItemId)))
+		.from(sql`(SELECT 1) AS admission_subject`)
+		.leftJoin(
+			workItems,
+			and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.workItemId)),
+		)
 		.limit(1);
-	if (!facts)
+	if (!facts?.activePrincipal)
+		throw new WorkControlError(
+			"INVALID_PRINCIPAL",
+			`${p.executorType === "human" ? "user" : p.executorType}:${p.executorId} is not active in organization ${p.orgId}`,
+		);
+	if (p.executorType === "external_agent") {
+		if (!p.executorSessionId || !p.externalSessionKey)
+			throw new WorkAdmissionError(
+				"stale_specification",
+				"External admission requires exact session key",
+			);
+		if (!facts.activeSession)
+			throw new WorkControlError(
+				"INVALID_PRINCIPAL",
+				"External-agent session fence is not active",
+			);
+	}
+	if (!facts.id)
 		throw new WorkControlError(
 			"NOT_FOUND",
 			`Work Item ${p.workItemId} was not found`,
 		);
-	const item = facts;
+	const item = facts as Eligibility["item"] & typeof facts;
 	const empty = { item, requirements: [], envelopes: [] };
 	const contractRefusal = await taskContractRefusal(db, item, p.now);
 	if (contractRefusal)
@@ -487,12 +669,7 @@ async function evaluate(
 				reason: "An active attempt already owns this Work Item",
 			},
 		};
-	const approvalWait = await findWorkToolApprovalWait(db, {
-		orgId: p.orgId,
-		workItemId: item.id,
-		workVersion: item.version,
-		now: p.now,
-	});
+	const approvalWait = facts.approvalWait[0];
 	if (approvalWait)
 		return {
 			...empty,
@@ -509,27 +686,7 @@ async function evaluate(
 				reason: "A blocking dependency is non-terminal",
 			},
 		};
-	const links = await db
-		.select({ slug: orgCapabilities.slug, id: orgCapabilities.id })
-		.from(capabilityLinks)
-		.innerJoin(
-			orgCapabilities,
-			and(
-				eq(orgCapabilities.id, capabilityLinks.capabilityId),
-				eq(orgCapabilities.organizationId, p.orgId),
-				eq(orgCapabilities.status, "active"),
-			),
-		)
-		.where(
-			and(
-				eq(capabilityLinks.organizationId, p.orgId),
-				p.executorType === "human"
-					? sql`${booleanValue(db, false)}`
-					: eq(capabilityLinks.entityKind, p.executorType),
-				eq(capabilityLinks.entityId, p.executorId),
-			),
-		)
-		.limit(1000);
+	const links = facts.links;
 	const capabilitySet = new Set(links.flatMap((x) => [x.slug, x.id]));
 	const missing = item.requiredCapabilities.find((x) => !capabilitySet.has(x));
 	if (missing)
@@ -540,45 +697,7 @@ async function evaluate(
 				reason: `Executor lacks capability ${missing}`,
 			},
 		};
-	const approvals = await db
-		.select({
-			workItemId: workApprovalProposals.workItemId,
-			workItemVersion: workItems.version,
-			authorityKey: workApprovalProposals.authorityKey,
-			action: workApprovalProposals.action,
-			deciderType: workApprovalDecisions.deciderType,
-			deciderId: workApprovalDecisions.deciderId,
-		})
-		.from(workApprovalProposals)
-		.innerJoin(
-			workItems,
-			and(
-				eq(workItems.orgId, workApprovalProposals.orgId),
-				eq(workItems.id, workApprovalProposals.workItemId),
-				matchesWorkApprovalVersion(db, workItems),
-				ownerWorkApprovalIsCurrent(db, workItems, p.now),
-			),
-		)
-		.innerJoin(
-			workApprovalDecisions,
-			and(
-				eq(workApprovalDecisions.proposalId, workApprovalProposals.id),
-				eq(workApprovalDecisions.decision, "approved"),
-				eq(
-					workApprovalDecisions.resolvedProposalVersion,
-					workApprovalProposals.version,
-				),
-			),
-		)
-		.where(
-			and(
-				eq(workApprovalProposals.orgId, p.orgId),
-				eq(workApprovalProposals.workItemId, p.workItemId),
-				eq(workApprovalProposals.status, "approved"),
-				sql`(${workApprovalProposals.expiresAt} IS NULL OR ${workApprovalProposals.expiresAt}>${p.now})`,
-			),
-		)
-		.limit(1000);
+	const approvals = facts.approvals;
 	// An approval counts only from a second party: not the executor itself
 	// (such as a designated approval tedi admitting its own run), and not the
 	// owner whose owner-host agent then executes the Work.
@@ -586,13 +705,12 @@ async function evaluate(
 		type: p.executorType === "human" ? "user" : p.executorType,
 		id: p.executorId,
 	};
-	const parties =
-		p.executorType === "external_agent"
-			? await resolveCanonicalWorkParties(db, {
-					organizationId: p.orgId,
-					parties: [executor],
-				})
-			: new Map<string, string>();
+	const parties = new Map<string, string>();
+	if (p.executorType === "external_agent" && facts.executorOwnerUserId)
+		parties.set(
+			workPartyKey(executor),
+			workPartyKey({ type: "user", id: facts.executorOwnerUserId }),
+		);
 	const ownerHostExecutor = parties.has(workPartyKey(executor));
 	const ownerDelegated = Boolean(facts.ownerDelegated);
 	const independentApprovals = approvals.filter(
@@ -626,11 +744,11 @@ async function evaluate(
 				reason: `Approval ${missingApproval} is missing`,
 			},
 		};
-	const requirementFacts = await loadRequirements(db, {
-		orgId: p.orgId,
-		workItemId: p.workItemId,
-		at: p.now,
-	});
+	const requirementFacts = {
+		rows: facts.requirements.slice(0, WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP),
+		truncated:
+			facts.requirements.length > WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,
+	};
 	if (requirementFacts.truncated)
 		return {
 			...empty,
@@ -654,15 +772,19 @@ async function evaluate(
 				reason: `Resource ${blockedResource.resourceKey} lacks capacity`,
 			},
 		};
-	const envelopeFacts = await loadApplicableEnvelopes(db, {
-		orgId: p.orgId,
-		workItemId: p.workItemId,
-		projectId: item.projectId,
-		ancestorIds: item.metadata?.childDelegation
-			? ancestors.slice(1).map((node) => node.id)
-			: [],
-		at: p.now,
-	});
+	const envelopeRows = item.metadata?.childDelegation
+		? await buildApplicableEnvelopesStatement(db, {
+				orgId: p.orgId,
+				workItemId: p.workItemId,
+				projectId: item.projectId,
+				ancestorIds: ancestors.slice(1).map((node) => node.id),
+				at: p.now,
+			})
+		: facts.envelopes;
+	const envelopeFacts = {
+		rows: envelopeRows.slice(0, WORK_ADMISSION_BUDGET_ENVELOPE_CAP),
+		truncated: envelopeRows.length > WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
+	};
 	if (envelopeFacts.truncated)
 		return {
 			...empty,
@@ -680,19 +802,10 @@ async function evaluate(
 			rejection: { code: "evaluation_required", reason },
 		});
 		const policy = lane.policy;
-		const makerPool = (
-			await db
-				.select({ capacity: workResourcePools.capacity })
-				.from(workResourcePools)
-				.where(
-					and(
-						eq(workResourcePools.orgId, p.orgId),
-						eq(workResourcePools.resourceKey, policy.makerResourceKey),
-						eq(workResourcePools.enabled, true),
-					),
-				)
-				.limit(1)
-		)[0];
+		const makerPool =
+			facts.makerCapacity === null
+				? undefined
+				: { capacity: facts.makerCapacity };
 		if (
 			!makerPool ||
 			policy.sharedResourceKeys.some((key) => {
@@ -717,45 +830,12 @@ async function evaluate(
 		// owner grant restores exactly one Attempt it names. A rejected Attempt is
 		// a verifier's verdict, not a crash: it never reruns on the same Work
 		// revision and a repaired revision starts without it counted.
-		const verdict = (
-			await db
-				.select({ id: workAttempts.id })
-				.from(workAttempts)
-				.where(
-					and(
-						eq(workAttempts.orgId, p.orgId),
-						eq(workAttempts.workItemId, p.workItemId),
-						eq(workAttempts.outcome, "rejected"),
-						sql`${jsonRead(db, workAttempts.metadata, ["dispatchVersion"], "number")} = ${item.version}`,
-					),
-				)
-				.limit(1)
-		)[0];
+		const verdict = facts.laneVerdict;
 		if (verdict)
 			return reject(
 				"Lane verdict stands for this Work revision; revise the Work before retrying",
 			);
-		const used = await db
-			.select({ id: workAttempts.id })
-			.from(workAttempts)
-			.where(
-				and(
-					eq(workAttempts.orgId, p.orgId),
-					eq(workAttempts.workItemId, p.workItemId),
-					sql`(${workAttempts.outcome} IS NULL OR ${workAttempts.outcome} NOT IN ('cancelled','rejected','waiting_on_user'))`,
-				),
-			);
-		const granted = await db
-			.select({ id: workEvents.id })
-			.from(workEvents)
-			.where(
-				and(
-					eq(workEvents.orgId, p.orgId),
-					eq(workEvents.workItemId, p.workItemId),
-					eq(workEvents.eventType, "lane.attempt_granted"),
-				),
-			);
-		if (used.length >= policy.maxAttempts + granted.length)
+		if (facts.laneUsed >= policy.maxAttempts + facts.laneGranted)
 			return reject("Lane retry budget exhausted");
 		if (
 			laneResourceKeys(policy, executor).some(
@@ -795,10 +875,12 @@ async function evaluate(
 				reason: `Budget ${blockedBudget.id} lacks capacity`,
 			},
 		};
-	const spentCredits = await findSpentCreditBudget(db, {
-		orgId: item.orgId,
-		workItemId: item.id,
-	});
+	const spentCredits = facts.hasSpentCredits
+		? await findSpentCreditBudget(db, {
+				orgId: item.orgId,
+				workItemId: item.id,
+			})
+		: null;
 	if (spentCredits)
 		return {
 			item,
@@ -841,24 +923,6 @@ export async function previewWorkAdmission(
 	db: DbQueryClient,
 	p: PreviewWorkAdmissionParams,
 ): Promise<Eligibility> {
-	await requireActivePrincipal(db, {
-		orgId: p.orgId,
-		type: p.executorType === "human" ? "user" : p.executorType,
-		id: p.executorId,
-	});
-	if (p.executorType === "external_agent") {
-		if (!p.executorSessionId || !p.externalSessionKey)
-			throw new WorkAdmissionError(
-				"stale_specification",
-				"External admission requires exact session key",
-			);
-		await requireExternalSession(db, {
-			orgId: p.orgId,
-			principalId: p.executorId,
-			sessionId: p.executorSessionId,
-			externalSessionKey: p.externalSessionKey,
-		});
-	}
 	return evaluate(db, p);
 }
 

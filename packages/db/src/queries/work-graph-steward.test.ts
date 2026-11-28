@@ -150,6 +150,7 @@ describe("work graph steward canonical detectors", () => {
 		const statements: string[] = [];
 		const db = createDbClient(
 			createD1Facade(sqlite, {
+				maxBoundParams: 100,
 				onPrepare: (query) => {
 					statements.push(query);
 				},
