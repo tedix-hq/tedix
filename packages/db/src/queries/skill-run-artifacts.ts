@@ -319,7 +319,7 @@ export async function recordRunArtifact(
 	// drizzle paths; do read-then-upsert with a fallback path.
 	const existingRows = await withArtifactReadRetry(async () =>
 		db
-			.select()
+			.select({ id: skillRunArtifacts.id })
 			.from(skillRunArtifacts)
 			.where(
 				and(
@@ -359,16 +359,18 @@ export async function recordRunArtifact(
 		// A concurrent writer (for example a restarted run's earlier attempt)
 		// saved the same (run_id, path) between the read and this insert.
 		if (!isUniqueConstraintError(error)) throw error;
-		const [raced] = await db
-			.select({ id: skillRunArtifacts.id })
-			.from(skillRunArtifacts)
-			.where(
-				and(
-					eq(skillRunArtifacts.runId, input.runId),
-					eq(skillRunArtifacts.path, input.path),
-				),
-			)
-			.limit(1);
+		const [raced] = await withArtifactReadRetry(() =>
+			db
+				.select({ id: skillRunArtifacts.id })
+				.from(skillRunArtifacts)
+				.where(
+					and(
+						eq(skillRunArtifacts.runId, input.runId),
+						eq(skillRunArtifacts.path, input.path),
+					),
+				)
+				.limit(1),
+		);
 		if (!raced) throw error;
 		return updateExisting(raced.id);
 	}

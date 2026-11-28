@@ -13,6 +13,12 @@ describe("bounded D1 read recovery", () => {
 	it.each([
 		"D1_ERROR: internal error",
 		"D1_ERROR: reset because its code was updated",
+		"D1_ERROR: D1 DB storage operation exceeded timeout",
+		"D1_ERROR: query timed out",
+		"D1_ERROR: storage caused object to be reset",
+		"D1_ERROR: SQLITE_BUSY: database is locked",
+		"D1_ERROR: database is locked",
+		"D1_RESET: database reset",
 	])("recovers identity reads after %s", async (message) => {
 		const read = vi
 			.fn()
@@ -28,6 +34,18 @@ describe("bounded D1 read recovery", () => {
 		).resolves.toEqual({ organizationId: "fictional-org" });
 		expect(read).toHaveBeenCalledTimes(2);
 	});
+	it.each([
+		"D1_ERROR: UNIQUE constraint failed: skill_run_artifacts.run_id, skill_run_artifacts.path",
+		"D1_ERROR: no such table: skill_run_artifacts",
+		"SQLITE_BUSY: database is locked",
+		"request exceeded timeout",
+	])(
+		"does not classify permanent or non-D1 error as transient: %s",
+		(message) => {
+			const error = new Error("query failed", { cause: new Error(message) });
+			expect(isTransientD1ReadError(error)).toBe(false);
+		},
+	);
 	it("retries D1 overload once and keeps persistent overload bounded", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
 		const error = new Error("query redacted", {

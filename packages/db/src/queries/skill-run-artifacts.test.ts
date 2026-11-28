@@ -617,10 +617,85 @@ describe("artifact reads across retention stores", () => {
 });
 
 describe("skill run artifact write recovery", () => {
+	afterEach(() => vi.useRealTimers());
 	const blip = () =>
 		new Error("Failed query: write artifact", {
 			cause: new Error("D1_ERROR: Network connection lost."),
 		});
+
+	it("selects only id on the pre-upsert existence lookup", async () => {
+		const selectQueries: string[] = [];
+		const { db, insert } = fixture((query) => {
+			if (/^select\b/i.test(query.trim())) selectQueries.push(query);
+		});
+		insert.run("saved", "timeline.json", 1, "2026-01-01");
+		const updated = await recordRunArtifact(
+			db,
+			{ organizationId: "org-1" },
+			{ runId: "run-1", path: "timeline.json", value: { step: 2 } },
+		);
+		expect(updated.id).toBe("saved");
+		expect(selectQueries).toHaveLength(1);
+		expect(selectQueries[0]).toMatch(
+			/^select "id" from "skill_run_artifacts"/i,
+		);
+		expect(selectQueries[0]).not.toContain("content_inline");
+	});
+
+	it.each([
+		"D1_ERROR: D1 DB storage operation exceeded timeout",
+		"D1_ERROR: storage caused object to be reset",
+		"D1_ERROR: SQLITE_BUSY: database is locked",
+		"D1_RESET: database reset",
+	])(
+		"retries pre-upsert lookup and idempotent write after %s",
+		async (causeMessage) => {
+			const value = { ok: true };
+			const sha256 = await sha256Hex(JSON.stringify(value));
+			vi.useFakeTimers();
+			let reads = 0;
+			let inserts = 0;
+			const state: { sqlite?: DatabaseSync } = {};
+			const { db, sqlite } = fixture((query) => {
+				const trimmed = query.trim();
+				if (/^select\b/i.test(trimmed) && ++reads === 1) {
+					throw new Error("Failed query: select artifact", {
+						cause: new Error(causeMessage),
+					});
+				}
+				if (/^insert\b/i.test(trimmed) && ++inserts === 1) {
+					// Simulate commit succeeding before the timeout/reset error returns.
+					state.sqlite
+						?.prepare(
+							"INSERT INTO skill_run_artifacts (id, run_id, path, content_inline) VALUES ('committed', 'run-1', 'steps/timeout.json', '{}')",
+						)
+						.run();
+					throw new Error("Failed query: insert artifact", {
+						cause: new Error(causeMessage),
+					});
+				}
+			});
+			state.sqlite = sqlite;
+			const pending = recordRunArtifact(
+				db,
+				{ organizationId: "org-1" },
+				{ runId: "run-1", path: "steps/timeout.json", value, sha256 },
+			);
+			await vi.advanceTimersByTimeAsync(1_000);
+			await vi.advanceTimersByTimeAsync(1_000);
+			const result = await pending;
+			expect(result.id).toBe("committed");
+			expect(reads).toBe(3); // 1 failed pre-upsert + 1 succeeded pre-upsert + 1 raced id lookup
+			expect(inserts).toBe(2);
+			expect(
+				sqlite
+					.prepare(
+						"SELECT count(*) AS n, max(content_inline) AS c FROM skill_run_artifacts",
+					)
+					.get(),
+			).toEqual({ n: 1, c: '{"ok":true}' });
+		},
+	);
 
 	it("replays the idempotent update after one transient D1 failure", async () => {
 		let updates = 0;

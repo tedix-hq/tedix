@@ -29,14 +29,21 @@ export function isTransientD1ReadError(value: unknown): boolean {
 		// An unreadable error is not evidence that retrying is safe.
 		return false;
 	}
+	if (message.includes("D1_RESET")) return true;
+	if (!message.includes("D1_ERROR")) return false;
+	const lower = message.toLowerCase();
 	return (
-		message.includes("D1_ERROR") &&
-		(message.includes("Network connection lost") ||
-			message.includes("Failed to parse body as JSON") ||
-			message.includes("Temporarily unavailable") ||
-			message.includes("overloaded") ||
-			message.includes("internal error") ||
-			message.includes("reset because its code was updated"))
+		lower.includes("network connection lost") ||
+		lower.includes("failed to parse body as json") ||
+		lower.includes("temporarily unavailable") ||
+		lower.includes("overloaded") ||
+		lower.includes("internal error") ||
+		lower.includes("reset because its code was updated") ||
+		lower.includes("exceeded timeout") ||
+		lower.includes("timed out") ||
+		lower.includes("object to be reset") ||
+		lower.includes("sqlite_busy") ||
+		lower.includes("database is locked")
 	);
 }
 
