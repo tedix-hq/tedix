@@ -73,7 +73,7 @@ it("confirms owner feedback privately with cross-harness scope and canonical evi
 		},
 	});
 });
-it("deduplicates text and semantic paraphrases and does not admit on model failure", async () => {
+it("deduplicates text and semantic paraphrases", async () => {
 	vi.mocked(listCurrentLearningFeedLessons).mockResolvedValue([
 		{
 			id: "existing",
@@ -96,15 +96,31 @@ it("deduplicates text and semantic paraphrases and does not admit on model failu
 		model,
 	);
 	expect(insertSessionFeedbackLesson).not.toHaveBeenCalled();
-	await expect(
-		recordSessionFeedback(
-			{} as never,
-			scope,
-			[{ ...candidate, text: "Use short names." }],
-			async () => null,
-		),
-	).rejects.toThrow();
 });
+it.each([null, "not JSON", '{"novel":[1]}', new Error("model unavailable")])(
+	"reports comparison unavailability without writes and permits a retry: %j",
+	async (response) => {
+		await expect(
+			recordSessionFeedback({} as never, scope, [candidate], async () => {
+				if (response instanceof Error) throw response;
+				return response;
+			}),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message: "Feedback comparison unavailable",
+		});
+		expect(recordLearningInteraction).not.toHaveBeenCalled();
+		expect(insertSessionFeedbackLesson).not.toHaveBeenCalled();
+		await expect(
+			recordSessionFeedback(
+				{} as never,
+				scope,
+				[candidate],
+				async () => '{"novel":[0]}',
+			),
+		).resolves.toMatchObject({ lessons: [{ status: "confirmed" }] });
+	},
+);
 it("project notes stay pending and a replay uses the same fact identity", async () => {
 	await recordSessionFeedback(
 		{} as never,

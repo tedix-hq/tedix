@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import type { SessionFeedbackCandidate } from "@tedix/api-contract/schemas/agent-session-feedback";
 import { LessonEvidenceSchema } from "@tedix/api-contract/schemas/agent-session-lessons";
 import type { DbClient } from "@tedix/db/client";
@@ -123,16 +124,24 @@ export async function recordSessionFeedback(
 	);
 	let novel: number[] = [];
 	if (pending.length) {
-		const raw = await novelty(
-			JSON.stringify({
-				existing: comparison.map((row) => row.content),
-				candidates: pending.map((candidate, index) => ({
-					index,
-					rule: candidate.text,
-				})),
-			}),
-		);
-		const result: unknown = JSON.parse(raw ?? "null");
+		let result: unknown;
+		try {
+			const raw = await novelty(
+				JSON.stringify({
+					existing: comparison.map((row) => row.content),
+					candidates: pending.map((candidate, index) => ({
+						index,
+						rule: candidate.text,
+					})),
+				}),
+			);
+			result = JSON.parse(raw ?? "null");
+		} catch (cause) {
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: "Feedback comparison unavailable",
+				cause,
+			});
+		}
 		if (
 			!result ||
 			typeof result !== "object" ||
@@ -142,7 +151,9 @@ export async function recordSessionFeedback(
 				(i) => !Number.isInteger(i) || i < 0 || i >= pending.length,
 			)
 		)
-			throw new Error("Feedback comparison unavailable");
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: "Feedback comparison unavailable",
+			});
 		novel = result.novel;
 	}
 	for (const candidate of candidates) {
