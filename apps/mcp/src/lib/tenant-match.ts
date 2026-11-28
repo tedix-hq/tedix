@@ -17,8 +17,9 @@
  * Per docs/engineering/platform/auth.md and Descope's own MCP Gateway pattern (one MCP server per
  * tenant), the resource server is the canonical enforcement point.
  */
+import { createDbSession } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb } from "@tedix/db/core-store/scope";
+import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "./core-store";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import { getApiClient } from "./api-client";
@@ -67,6 +68,18 @@ async function getOrgDescopeTenantIdFromD1(
 	if (!coreStoreReady(env)) return undefined;
 
 	try {
+		// On D1, a replica answers first so the lookup survives primary stalls.
+		// Only a found tenant id is taken from it: an empty or failed answer is
+		// re-read on the primary, because the caller caches it per isolate.
+		if (isD1CoreStore(env)) {
+			const d1 = env.DB as D1Database;
+			const replica = await (async () =>
+				getOrganizationDescopeTenantId(
+					createDbSession(d1, null, "first-unconstrained").db,
+					orgId,
+				))().catch(() => null);
+			if (replica) return replica;
+		}
 		return await getOrganizationDescopeTenantId(coreDb(env), orgId);
 	} catch (error) {
 		console.warn(

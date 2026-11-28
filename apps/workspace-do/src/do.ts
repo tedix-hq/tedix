@@ -40,7 +40,8 @@ import {
 	type WorkspaceRecoveryPhase,
 } from "./workspace-recovery-drill";
 import type { Message } from "@earendil-works/pi-ai";
-import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
+import { createDbSession } from "@tedix/db/client";
+import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
@@ -5144,9 +5145,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			if (other === undefined || other === responder) continue;
 			const tedi = other
 				? // Display names only, so any replica will do.
-					await (async () => getTediById(coreDb(this.env), other))().catch(
-						() => null,
-					)
+					await (async () =>
+						getTediById(
+							isD1CoreStore(this.env)
+								? createDbSession(this.env.DB, null, "first-unconstrained").db
+								: coreDb(this.env),
+							other,
+						))().catch(() => null)
 				: null;
 			names.set(
 				other,

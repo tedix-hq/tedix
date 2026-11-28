@@ -172,4 +172,48 @@ describe("tenant-match", () => {
 			}),
 		).resolves.toEqual({ ok: true });
 	});
+
+	it("reads D1 tenant lookups from a replica session first and falls back to primary on miss", async () => {
+		const replicaSession = createD1Mock({ descopeTenantId: "org_replica_hit" });
+		const primaryPrepare = vi.fn(() => {
+			throw new Error("primary should not be queried when replica hits");
+		});
+		const withSession = vi.fn(() => replicaSession);
+
+		await expect(
+			jwtTenantMatchesApp({ dct: "org_replica_hit" }, "org_d1_replica_hit", {
+				...env,
+				DB: {
+					withSession,
+					prepare: primaryPrepare,
+				} as unknown as D1Database,
+			}),
+		).resolves.toEqual({ ok: true });
+		expect(withSession).toHaveBeenCalledExactlyOnceWith("first-unconstrained");
+		expect(primaryPrepare).not.toHaveBeenCalled();
+
+		// Empty replica answer re-reads on primary before caching.
+		const emptyReplica = createD1Mock(null);
+		const primaryHit = createD1Mock({
+			descopeTenantId: "org_primary_fallback",
+		});
+		const withSessionMiss = vi.fn(() => emptyReplica);
+
+		await expect(
+			jwtTenantMatchesApp(
+				{ dct: "org_primary_fallback" },
+				"org_d1_replica_miss",
+				{
+					...env,
+					DB: {
+						withSession: withSessionMiss,
+						prepare: primaryHit.prepare,
+					} as unknown as D1Database,
+				},
+			),
+		).resolves.toEqual({ ok: true });
+		expect(withSessionMiss).toHaveBeenCalledExactlyOnceWith(
+			"first-unconstrained",
+		);
+	});
 });
