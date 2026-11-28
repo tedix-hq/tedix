@@ -928,6 +928,48 @@ it("keeps confidence scores off the card", async () => {
 	expect(host.textContent).not.toContain("% sure");
 });
 
+it("highlights the recommended multi-option choice, removes dangling metadata dots, keeps 44px More actions, and strips unknown Why-you clauses", async () => {
+	await mountFace(
+		{
+			presentation: {
+				...FACE,
+				whyMe:
+					"Your approval is needed; why an agent cannot decide is unknown.",
+			},
+			confidence: null,
+		},
+		undefined,
+		{
+			kind: "decision",
+			at: "2026-11-28T10:00:00Z",
+			actions: [
+				{
+					id: "verify",
+					label: "Run guided verification",
+					recommended: true,
+				},
+				{
+					id: "keep",
+					label: "Not now — keep it open",
+				},
+			],
+		},
+	);
+	expect(host.querySelector("[data-why-me]")?.textContent).toBe(
+		"Why you: Your approval is needed.",
+	);
+	const time = host.querySelector("time");
+	expect(time?.textContent?.trim()).not.toMatch(/^·/);
+	const actions = host.querySelector("[data-decision-actions]")!;
+	expect(actions.hasAttribute("data-multi-option")).toBe(true);
+	const highlighted = actions.querySelector("[data-highlighted]");
+	expect(highlighted?.textContent).toContain("Run guided verification");
+	const options = actions.querySelectorAll("[data-decision-option]");
+	expect(options).toHaveLength(2);
+	const more = actions.querySelector(".fd-action-more");
+	expect(more?.className).toContain("min-w-11");
+});
+
 it.each([
 	["send", "outbound", "Send"],
 	["decide", "decision", "Yes"],

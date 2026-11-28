@@ -184,31 +184,26 @@ export function ProposerChip({
 					{context.requestingHarness ? name : resolved.label}
 				</Text>
 				{(detail || project || context.workItemId) && (
-					<Text role="label" tone="secondary">
-						{project && context.projectId ? (
-							<Link
-								href={`/work/projects/${context.projectId}`}
-								variant="record"
-							>
-								{project}
-							</Link>
-						) : (
-							project
-						)}
-						{project && detail && " · "}
-						{detail}
-						{context.workItemId && (
-							<>
-								{(project || detail) && " · "}
+					<div className="fd-proposer-meta flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-kumo-subtle type-tedix-label">
+						{project ? (
+							context.projectId ? (
 								<Link
-									href={`/work/items/${context.workItemId}`}
+									href={`/work/projects/${context.projectId}`}
 									variant="record"
 								>
-									{context.workItemTitle ?? OS_COPY.workHome.openWork}
+									{project}
 								</Link>
-							</>
-						)}
-					</Text>
+							) : (
+								<span>{project}</span>
+							)
+						) : null}
+						{detail ? <span>{detail}</span> : null}
+						{context.workItemId ? (
+							<Link href={`/work/items/${context.workItemId}`} variant="record">
+								{context.workItemTitle ?? OS_COPY.workHome.openWork}
+							</Link>
+						) : null}
+					</div>
 				)}
 			</div>
 		</div>

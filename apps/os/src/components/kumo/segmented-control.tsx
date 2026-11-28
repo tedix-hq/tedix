@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 type SegmentedOption<Value extends string> = {
 	value: Value;
 	label: ReactNode;
+	/** Explicit accessible name when the visible label is shortened on narrow screens. */
+	ariaLabel?: string;
 	/** Drawn before the label. */
 	icon?: ReactNode;
 };
@@ -129,6 +131,9 @@ function SegmentedControl<Value extends string>({
 								/>
 							) : (
 								<Button
+									aria-label={
+										"ariaLabel" in option ? option.ariaLabel : undefined
+									}
 									className={cn(
 										fill ? "flex-1 justify-center" : "shrink-0",
 										"rounded-md px-2.5 type-tedix-control shadow-none transition-colors max-sm:px-3 coarse:px-3",

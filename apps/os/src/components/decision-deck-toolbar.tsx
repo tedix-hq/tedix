@@ -72,17 +72,36 @@ export function DecisionDeckToolbar({
 							"waiting",
 							"history",
 							...(config.examples.length ? ["practice"] : []),
-						].map((value) => ({
-							value,
-							label:
+						].map((value) => {
+							const fullLabel =
 								value === "decide"
 									? decisionText("For you")
 									: value === "waiting"
 										? decisionText("Everything waiting")
 										: value === "history"
 											? decisionText("Decision history")
-											: decisionText("Try examples"),
-						}))}
+											: decisionText("Try examples");
+							const shortLabel =
+								value === "waiting"
+									? decisionText("Waiting")
+									: value === "history"
+										? decisionText("History")
+										: value === "practice"
+											? decisionText("Examples")
+											: null;
+							return {
+								value,
+								ariaLabel: fullLabel,
+								label: shortLabel ? (
+									<>
+										<span className="sm:hidden">{shortLabel}</span>
+										<span className="hidden sm:inline">{fullLabel}</span>
+									</>
+								) : (
+									fullLabel
+								),
+							};
+						})}
 					/>
 					{priorityControls}
 				</>

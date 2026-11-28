@@ -50,7 +50,7 @@ export function DeckPriorityBands({
 			<PopoverTrigger
 				render={<Button variant="ghost" size="sm" aria-label="Priority" />}
 			>
-				Priority ·{" "}
+				<span className="hidden sm:inline">Priority · </span>
 				{band === "all"
 					? `All ${rows.length}`
 					: `${BAND_LABELS[band]} ${counts[band]}`}

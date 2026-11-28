@@ -42,6 +42,7 @@ import { Link } from "./kumo/link";
 import { Text } from "./kumo/text";
 import { Textarea } from "./kumo/textarea";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { plainWhyMe } from "@/lib/plain-decision-text";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import {
 	activityHeadline,
@@ -368,9 +369,10 @@ export function FeedCard({
 									item.presentation.story && (
 										<div className="grid gap-1">
 											<Text>{item.presentation.story}</Text>
-											{item.presentation.whyMe && (
+											{plainWhyMe(item.presentation.whyMe) && (
 												<Text>
-													<strong>Why you:</strong> {item.presentation.whyMe}
+													<strong>Why you:</strong>{" "}
+													{plainWhyMe(item.presentation.whyMe)}
 												</Text>
 											)}
 											<Text>

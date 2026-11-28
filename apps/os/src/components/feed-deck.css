@@ -558,19 +558,24 @@
 	flex: none;
 }
 .fd-deck-current > .fd-decision-stack {
+	display: flex;
+	flex-direction: column;
 	flex: 0 1 auto;
 	min-height: 0;
 	max-height: 100%;
+	margin-bottom: 0;
 	padding-bottom: 0;
 }
 .fd-deck-current .fd-decision {
 	display: flex;
 	flex-direction: column;
+	flex: 0 1 auto;
 	height: auto;
 	max-height: 100%;
 	min-height: 0;
 }
 .fd-deck-current .fd-card {
+	flex: 0 1 auto;
 	height: auto;
 	max-height: 100%;
 	min-height: 0;
@@ -585,11 +590,11 @@
 /*
  * This is a scroll container, so it clips at its padding box. A field's
  * outer ring sits 1px outside the field; the block padding keeps that ring
- * inside the clip, and the matching negative margin keeps the layout.
+ * inside the clip.
  */
 .fd-deck-current [data-slot="card-content"] {
-	padding-block: 0.25rem;
-	margin-block: -0.25rem;
+	padding-top: 0.25rem;
+	padding-bottom: 0.5rem;
 	flex: 0 1 auto;
 	min-height: 2.75rem;
 	overflow: auto;
@@ -597,13 +602,6 @@
 	scroll-padding-block: 0.5rem;
 	align-content: start;
 	scrollbar-width: thin;
-}
-/*
- * A body with more below fades out above the action row, so a part-hidden
- * chip reads as "scroll for more" rather than as cut off.
- */
-.fd-deck-current [data-slot="card-content"][data-more-below] {
-	mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
 }
 .fd-deck-current .fd-card-body {
 	padding-bottom: 0;
@@ -613,9 +611,9 @@
 .fd-deck-current [data-slot="card-footer"] {
 	position: relative;
 	flex: none;
-	background: transparent;
-	padding: 0.5rem var(--fd-space) 0;
-	border-top: 0;
+	background: var(--fd-surface);
+	padding: 0.75rem var(--fd-space) 0;
+	border-top: 1px solid var(--fd-line);
 }
 .fd-deck-current [data-decision-actions] {
 	width: 100%;
@@ -654,7 +652,7 @@
 /* Interaction cards include a status wrapper above the shared card. */
 .fd-deck-current .fd-decision-stack > :has(> .fd-decision) {
 	display: flex;
-	height: 100%;
+	flex: 0 1 auto;
 	min-height: 0;
 	flex-direction: column;
 }
@@ -763,37 +761,68 @@
 	box-shadow: none;
 	border-radius: 0.75rem;
 }
-.feed-deck [data-decision-actions] > button[data-decision-intent="approve"] {
+.feed-deck
+	[data-decision-actions]
+	> button:is([data-highlighted="true"], [data-decision-intent="approve"]) {
 	background: var(--primary);
+	border: 1px solid transparent;
 	color: var(--primary-foreground);
 }
 .feed-deck
 	[data-decision-actions]
-	> button[data-decision-intent="approve"]:hover:not(:disabled) {
+	> button:is(
+		[data-highlighted="true"],
+		[data-decision-intent="approve"]
+	):hover:not(:disabled) {
 	background: color-mix(in oklch, var(--primary) 92%, var(--foreground));
 }
-.feed-deck [data-decision-actions] > button[data-decision-intent="reject"] {
+.feed-deck
+	[data-decision-actions]
+	> button:is(
+		[data-decision-intent="reject"],
+		[data-decision-option]:not([data-highlighted="true"]),
+		[data-card-change]
+	):not([data-highlighted="true"], [data-decision-intent="approve"]) {
+	background: var(--fd-surface);
 	border: 1px solid var(--border);
 	color: var(--card-foreground);
 }
 .feed-deck
 	[data-decision-actions]
-	> button[data-decision-intent="reject"]:hover:not(:disabled) {
+	> button:is(
+		[data-decision-intent="reject"],
+		[data-decision-option]:not([data-highlighted="true"]),
+		[data-card-change]
+	):not([data-highlighted="true"], [data-decision-intent="approve"]):hover:not(
+		:disabled
+	) {
 	background: var(--accent);
+}
+.feed-deck
+	[data-decision-actions][data-multi-option]
+	> button[data-decision-option] {
+	justify-content: flex-start;
+	text-align: left;
 }
 .feed-deck
 	[data-decision-actions]
 	> button:not(
+		[data-highlighted="true"],
 		[data-decision-intent="approve"],
-		[data-decision-intent="reject"]
+		[data-decision-intent="reject"],
+		[data-decision-option],
+		[data-card-change]
 	) {
 	color: var(--muted-foreground);
 }
 .feed-deck
 	[data-decision-actions]
 	> button:not(
+		[data-highlighted="true"],
 		[data-decision-intent="approve"],
-		[data-decision-intent="reject"]
+		[data-decision-intent="reject"],
+		[data-decision-option],
+		[data-card-change]
 	):hover:not(:disabled) {
 	background: var(--muted);
 }
@@ -815,7 +844,10 @@
 /* The primary keeps its color while it waits for input, so the row still has one clear primary. */
 .feed-deck
 	[data-decision-actions]
-	> button[data-decision-intent="approve"]:disabled {
+	> button:is(
+		[data-highlighted="true"],
+		[data-decision-intent="approve"]
+	):disabled {
 	background: color-mix(in oklch, var(--primary) 45%, var(--fd-surface));
 	color: var(--primary-foreground);
 }
@@ -1251,8 +1283,11 @@
 	.fd-deck-current
 	[data-decision-actions]
 	> button:not(
+		[data-highlighted="true"],
 		[data-decision-intent="approve"],
-		[data-decision-intent="reject"]
+		[data-decision-intent="reject"],
+		[data-decision-option],
+		[data-card-change]
 	),
 .feed-deck
 	.fd-deck-current
@@ -1336,11 +1371,26 @@
 	.feed-deck .fd-deck-current [data-decision-actions] > .fd-action-more {
 		display: inline-flex;
 		flex: none;
+		min-width: 2.75rem;
 		width: 2.75rem;
 		height: 2.75rem;
 		margin-left: auto;
 		color: var(--muted-foreground);
-	} /* Outcome rows: the primary takes the first line, the outcomes the second. */
+	}
+	/* Multi-option cards stack option buttons cleanly full-width on narrow phones. */
+	.feed-deck .fd-deck-current [data-decision-actions][data-multi-option] {
+		flex-wrap: wrap;
+	}
+	.feed-deck
+		.fd-deck-current
+		[data-decision-actions][data-multi-option]
+		> button[data-decision-option] {
+		flex: 1 1 100%;
+		width: 100%;
+		justify-content: flex-start;
+		text-align: left;
+	}
+	/* Outcome rows: the primary takes the first line, the outcomes the second. */
 	.feed-deck .fd-deck-current [data-decision-actions][data-outcome-row] {
 		flex-wrap: wrap;
 	}
@@ -1384,7 +1434,10 @@
 		order: -1;
 	}
 	.fd-app-toolbar {
-		gap: 0.5rem;
+		gap: 0.375rem;
+	}
+	.fd-app-toolbar [data-kumo-component="SegmentedControl"] button {
+		padding-inline: 0.5rem;
 	}
 	.fd-app-toolbar > button[aria-label="Filters"],
 	.fd-app-toolbar > [data-base-ui-popover-trigger] {

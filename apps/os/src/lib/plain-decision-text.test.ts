@@ -3,6 +3,7 @@ import {
 	plainAskerName,
 	plainDecisionSource,
 	plainDecisionText,
+	plainWhyMe,
 } from "./plain-decision-text";
 
 describe("plain decision text", () => {
@@ -80,6 +81,19 @@ describe("plain decision text", () => {
 		expect(plainAskerName("Codex session")).toBe("Codex");
 		expect(plainAskerName("Local coding agents (pat@Pats-Laptop.local)")).toBe(
 			"Local coding agents",
+		);
+	});
+
+	it("omits unknown agent-reason fallback clauses from Why you copy", () => {
+		expect(
+			plainWhyMe(
+				"Your approval is needed; why an agent cannot decide is unknown.",
+			),
+		).toBe("Your approval is needed.");
+		expect(plainWhyMe("Why an agent cannot decide is unknown.")).toBe("");
+		expect(plainWhyMe("You own this task.")).toBe("");
+		expect(plainWhyMe("Only you can approve this release.")).toBe(
+			"Only you can approve this release.",
 		);
 	});
 });

@@ -65,6 +65,7 @@ import {
 	plainAskerName,
 	plainDecisionSource,
 	plainDecisionText,
+	plainWhyMe,
 } from "@/lib/plain-decision-text";
 import { workDue } from "@/lib/work-detail";
 import { useDecisionMotion } from "@/components/use-decision-motion";
@@ -771,9 +772,19 @@ export function WorkDecisionCard({
 		recommendationLean(
 			face && "recommendation" in face ? face.recommendation : null,
 		);
+	const primaryOption =
+		approve ??
+		displayRecommended ??
+		actions.find((action) => action.primary && !action.disabled);
 	const highlighted =
 		suggested ??
-		(lean === "reject" ? reject : lean === "later" ? undefined : approve);
+		(lean === "reject" ? reject : lean === "later" ? undefined : primaryOption);
+	const multiOption =
+		!outcomeRow &&
+		actions.filter(
+			(action) =>
+				!["reject", "later", "delegate"].includes(action.intent ?? ""),
+		).length > 1;
 	const reasons = rejectReasons?.length
 		? rejectReasons
 		: kind === "outbound"
@@ -1037,11 +1048,15 @@ export function WorkDecisionCard({
 							<>
 								<CardHeader>
 									<CardDescription className="flex flex-wrap items-center gap-2">
-										<div className="flex min-w-0 items-center flex-wrap gap-1">
+										<div className="fd-card-meta flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
 											<ProposerChip name={asker} actor={askerActor ?? actor} />
 											{askedAt ? (
-												<time dateTime={askedAt} title={absoluteTime(askedAt)}>
-													&nbsp;· {relativeTime(askedAt)}
+												<time
+													className="whitespace-nowrap"
+													dateTime={askedAt}
+													title={absoluteTime(askedAt)}
+												>
+													{relativeTime(askedAt)}
 												</time>
 											) : null}
 										</div>
@@ -1103,13 +1118,10 @@ export function WorkDecisionCard({
 													)}
 													{face &&
 														"whyMe" in face &&
-														face.whyMe &&
-														!/^you own this task[.!]?$/i.test(
-															face.whyMe.trim(),
-														) && (
+														plainWhyMe(face.whyMe) && (
 															<Text data-why-me>
 																<strong>{decisionText("Why you:")}</strong>{" "}
-																<InlineMarkdown text={face.whyMe} />
+																<InlineMarkdown text={plainWhyMe(face.whyMe)} />
 															</Text>
 														)}
 													{face &&
@@ -1505,6 +1517,7 @@ export function WorkDecisionCard({
 										<div
 											data-decision-actions
 											data-outcome-row={outcomeRow || undefined}
+											data-multi-option={multiOption || undefined}
 											className={
 												kind === "decision" ||
 												kind === "adr" ||
@@ -1538,6 +1551,12 @@ export function WorkDecisionCard({
 													const control = (
 														<Button
 															data-decision-intent={action.intent}
+															data-decision-option={
+																action.intent !== "later" &&
+																action.intent !== "delegate"
+																	? true
+																	: undefined
+															}
 															data-agent-staged={
 																action.id === stagedOptionId ? "" : undefined
 															}
@@ -1560,7 +1579,7 @@ export function WorkDecisionCard({
 																kind === "decision" ||
 																kind === "adr" ||
 																action.description
-																	? "h-auto min-h-20 w-full min-w-0 justify-start whitespace-normal text-left"
+																	? "h-auto min-h-11 w-full min-w-0 justify-start whitespace-normal text-left"
 																	: "min-h-11 grow sm:grow-0"
 															}
 															data-suggested={action === suggested || undefined}
@@ -1571,9 +1590,10 @@ export function WorkDecisionCard({
 																(action === highlighted && !stale) ||
 																action.id === stagedOptionId
 																	? "default"
-																	: action.intent === "reject"
-																		? "outline"
-																		: "ghost"
+																	: action.intent === "later" ||
+																		  action.intent === "delegate"
+																		? "ghost"
+																		: "outline"
 															}
 															disabled={inactive}
 															onClick={() => choose(action)}

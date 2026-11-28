@@ -149,3 +149,28 @@ export function plainAskerName(name: string): string {
 		.trim();
 	return plain || name;
 }
+
+const UNKNOWN_AGENT_REASON_PATTERNS = [
+	/[;,.—–-]?\s*(?:why|the reason) an agent cannot decide(?: (?:this|it|here))? is (?:unknown|not (?:stated|specified|given|clear|known))\.?/gi,
+	/[;,.—–-]?\s*it is unknown why an agent cannot decide\.?/gi,
+	/[;,.—–-]?\s*(?:no )?reason why an agent cannot decide(?: is (?:given|stated|specified|known|unknown))?\.?/gi,
+] as const;
+
+/**
+ * Plain-English "Why you" copy: strips placeholder clauses such as
+ * "why an agent cannot decide is unknown" and suppresses generic ownership
+ * filler when no specific reason is left.
+ */
+export function plainWhyMe(text: string | null | undefined): string {
+	if (!text) return "";
+	let cleaned = text.trim();
+	for (const pattern of UNKNOWN_AGENT_REASON_PATTERNS)
+		cleaned = cleaned.replace(pattern, "");
+	cleaned = cleaned
+		.replace(/^[;,.:\s—–-]+/, "")
+		.replace(/[;,:\s—–-]+$/, "")
+		.replace(/\s{2,}/g, " ")
+		.trim();
+	if (!cleaned || /^you own this task[.!]?$/i.test(cleaned)) return "";
+	return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+}

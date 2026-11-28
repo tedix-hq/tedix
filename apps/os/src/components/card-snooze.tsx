@@ -40,7 +40,11 @@ export function CardSnooze({
 	}
 	return (
 		<PopoverRoot>
-			<PopoverTrigger render={<Button variant="outline" disabled={pending} />}>
+			<PopoverTrigger
+				render={
+					<Button variant="outline" data-deck-snooze disabled={pending} />
+				}
+			>
 				Snooze…
 			</PopoverTrigger>
 			<PopoverContent className="grid gap-3 p-3">
