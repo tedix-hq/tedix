@@ -1,0 +1,63 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "148363c3-6949-4230-9baa-7a62eeae7c50",
+	"prevIds": ["e727dad7-3139-4dc0-a44b-4d8b3c43299d"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"audit_delivery_outbox",
+				"idx_audit_delivery_outbox_org_timestamp"
+			],
+			"writes": [
+				"s|idx|public.idx_audit_delivery_outbox_org_timestamp",
+				"n|idx|public.idx_audit_delivery_outbox_org_timestamp",
+				"e|idx|public.idx_audit_delivery_outbox_org_timestamp",
+				"n|rel|public.idx_audit_delivery_outbox_org_timestamp"
+			],
+			"reads": [
+				"n|tbl|public.audit_delivery_outbox",
+				"n|sch|public",
+				"n|col|public.audit_delivery_outbox.organization_id",
+				"n|col|public.audit_delivery_outbox.timestamp"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "audit_delivery_outbox",
+				"name": "idx_audit_delivery_outbox_org_timestamp",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "timestamp",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}

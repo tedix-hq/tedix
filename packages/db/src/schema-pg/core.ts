@@ -1195,24 +1195,33 @@ export const auditEvents = pgTable(
 		),
 	],
 );
-export const auditDeliveryOutbox = pgTable("audit_delivery_outbox", {
-	id: text("id").primaryKey(),
-	ignoreDuplicates: boolean("ignore_duplicates").notNull().default(false),
-	organizationId: text("organization_id").notNull(),
-	actorId: text("actor_id").notNull(),
-	actorType: text("actor_type").notNull(),
-	action: text("action").notNull(),
-	resourceType: text("resource_type").notNull(),
-	resourceId: text("resource_id"),
-	metadata: jsonb("metadata"),
-	ipAddress: text("ip_address"),
-	userAgent: text("user_agent"),
-	timestamp: timestamp("timestamp", {
-		withTimezone: true,
-		mode: "date",
-	}).notNull(),
-	traceId: text("trace_id"),
-});
+export const auditDeliveryOutbox = pgTable(
+	"audit_delivery_outbox",
+	{
+		id: text("id").primaryKey(),
+		ignoreDuplicates: boolean("ignore_duplicates").notNull().default(false),
+		organizationId: text("organization_id").notNull(),
+		actorId: text("actor_id").notNull(),
+		actorType: text("actor_type").notNull(),
+		action: text("action").notNull(),
+		resourceType: text("resource_type").notNull(),
+		resourceId: text("resource_id"),
+		metadata: jsonb("metadata"),
+		ipAddress: text("ip_address"),
+		userAgent: text("user_agent"),
+		timestamp: timestamp("timestamp", {
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		traceId: text("trace_id"),
+	},
+	(table) => [
+		index("idx_audit_delivery_outbox_org_timestamp").on(
+			table.organizationId,
+			table.timestamp,
+		),
+	],
+);
 export const auditMetadataRefs = pgTable(
 	"audit_metadata_refs",
 	{

@@ -1,0 +1,1 @@
+CREATE INDEX "idx_audit_delivery_outbox_org_timestamp" ON "audit_delivery_outbox" ("organization_id","timestamp");
