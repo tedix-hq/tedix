@@ -16,6 +16,7 @@ import { resolveHomeAttachments } from "./attachment-storage";
 import {
 	AUTHZ,
 	ErrorCodes,
+	callerCanReadWorkItems,
 	createError,
 	withServiceAuth,
 	userHoldsPermission,
@@ -1113,6 +1114,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				// Preserve the authenticated actor for org context and authority
 				// assembly in the pure routing pass.
 				descopeUserId: context.descopeUserId ?? context.user?.sub,
+				canReadWorkItems: callerCanReadWorkItems(context),
 				...(context.externalAgentPrincipalId
 					? { externalAgentPrincipalId: context.externalAgentPrincipalId }
 					: {}),

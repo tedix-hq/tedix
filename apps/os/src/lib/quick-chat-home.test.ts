@@ -147,7 +147,7 @@ describe("Home quick-chat turns", () => {
 				text: "Hi",
 			}),
 		).resolves.toEqual({
-			text: expect.stringContaining("waiting for your approval"),
+			text: "Home is waiting for your approval. [Open this conversation in Chat](/chat?conversation=home%3Aos%3Ac-1) to review it.",
 		});
 		await expect(
 			runQuickChatHomeTurn(deps({ status: "needs_delegation" }), {
@@ -280,6 +280,29 @@ describe("Home quick-chat turns", () => {
 		await expect(readQuickChatHomeTranscript(home, "c-1")).resolves.toEqual([
 			{ role: "user", content: "Explain this card" },
 			{ role: "assistant", content: "It asks you to pick a vendor." },
+		]);
+	});
+
+	it("links a restored pending approval prompt to the exact Chat conversation", async () => {
+		const home = deps(
+			{},
+			[],
+			[
+				message("user", "Deploy the release"),
+				message(
+					"assistant",
+					"I proposed delegating this to CTO. Approve it to proceed.",
+					{ metadata: { approvalRequestId: "apr-1" } },
+				),
+			],
+		);
+		await expect(readQuickChatHomeTranscript(home, "c-1")).resolves.toEqual([
+			{ role: "user", content: "Deploy the release" },
+			{
+				role: "assistant",
+				content:
+					"I proposed delegating this to CTO. Approve it to proceed.\n\n[Open this conversation in Chat](/chat?conversation=home%3Aos%3Ac-1)",
+			},
 		]);
 	});
 

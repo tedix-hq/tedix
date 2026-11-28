@@ -46,6 +46,14 @@ export function homeConversationId(widgetConversationId: string): string {
 	return `home:os:${widgetConversationId}`;
 }
 
+export function homeChatConversationPath(conversationId: string): string {
+	return `/chat?conversation=${encodeURIComponent(conversationId)}`;
+}
+
+export function homeApprovalRequiredMessage(conversationId: string): string {
+	return `Home is waiting for your approval. [Open this conversation in Chat](${homeChatConversationPath(conversationId)}) to review it.`;
+}
+
 /** The person's text, then the page identity marked as untrusted context. */
 export function homeTurnContent(text: string, pageContext: unknown): string {
 	const page = compactPageContext(pageContext);
@@ -203,7 +211,7 @@ async function followRun(
 	while (!TERMINAL.has(run.status)) {
 		if (run.status === "requires_approval")
 			return {
-				text: "Home is waiting for your approval. Open this conversation in Chat to review it.",
+				text: homeApprovalRequiredMessage(conversationId),
 			};
 		if (deps.now() > deadline)
 			throw new Error("Home is still working. Open Chat to follow this turn.");
@@ -299,25 +307,34 @@ export async function readQuickChatHomeTranscript(
 	deps: Pick<QuickChatHomeDeps, "readMessages">,
 	widgetConversationId: string,
 ): Promise<Array<{ role: "user" | "assistant"; content: string }>> {
+	const conversationId = homeConversationId(widgetConversationId);
 	const { messages } = await deps.readMessages({
-		conversationId: homeConversationId(widgetConversationId),
+		conversationId,
 		limit: 100,
 	});
-	return messages.flatMap((message) =>
-		(message.role === "user" ||
-			(message.role === "assistant" && isWrittenAnswer(message))) &&
-		message.content.trim()
-			? [
-					{
-						role: message.role,
-						content:
-							message.role === "user"
-								? homeTurnText(message.content)
-								: message.content,
-					},
-				]
-			: [],
+	const visible = messages.filter(
+		(message) =>
+			(message.role === "user" ||
+				(message.role === "assistant" && isWrittenAnswer(message))) &&
+			message.content.trim(),
 	);
+	const chatPath = homeChatConversationPath(conversationId);
+	return visible.map((message, index) => {
+		if (message.role === "user") {
+			return { role: "user" as const, content: homeTurnText(message.content) };
+		}
+		const isLatestApprovalPrompt =
+			index === visible.length - 1 &&
+			typeof message.metadata?.approvalRequestId === "string" &&
+			message.metadata.approvalRequestId.trim().length > 0 &&
+			!message.content.includes(chatPath);
+		return {
+			role: "assistant" as const,
+			content: isLatestApprovalPrompt
+				? `${message.content.trim()}\n\n[Open this conversation in Chat](${chatPath})`
+				: message.content,
+		};
+	});
 }
 
 export function abortableSleep(ms: number, signal?: AbortSignal) {

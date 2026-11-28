@@ -517,6 +517,8 @@ export interface KernelTurnWorkInput {
 	assistantMessageId: string;
 	content: string;
 	attachments?: TediMessageAttachment[];
+	/** Whether the authenticated caller holds Work read authorization (`tedis:read` / `mcp:work.read`). */
+	canReadWorkItems?: boolean;
 	/** Server-validated per-turn model request, carried from Home ingress. */
 	modelRef?: string;
 	/** Acting user (`context.descopeUserId ?? context.user?.sub`). */

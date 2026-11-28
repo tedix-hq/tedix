@@ -98,7 +98,7 @@ export function routeDecisionQuestions(
 ): Record<string, JevQuestion> {
 	const criteria: Record<KernelRouteDecision["routeKind"], string> = {
 		answer_in_home:
-			"General answer or Tedix-internal read from supplied context; no external action.",
+			"General answer or Tedix-internal read (including listed or referenced Work Items) from supplied context; no external action.",
 		propose_tool_write:
 			"One bounded Tedix artifact/catalog write, or external write with no owning tedi. Propose only; approval policy still applies.",
 		delegate_tedi:
@@ -306,6 +306,13 @@ export async function decideHomeRoute(input: {
 				})),
 				apps: context.apps.map(({ slug }) => slug),
 				workflows: context.workflows,
+				...(context.referencedWorkItems?.length
+					? {
+							referencedWorkItems: context.referencedWorkItems.map(
+								({ id, title, status }) => ({ id, title, status }),
+							),
+						}
+					: {}),
 				...(input.attachments?.length
 					? { attachments: input.attachments }
 					: {}),

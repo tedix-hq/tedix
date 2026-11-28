@@ -6,6 +6,7 @@ import { resolveHomeAttachments } from "./attachment-storage";
 import {
 	type BaseContext,
 	ErrorCodes,
+	callerCanReadWorkItems,
 	createError,
 	assertOsApprovalAuthorization,
 } from "../../orpc";
@@ -595,6 +596,7 @@ export async function startKernelTurn(
 		assistantMessageId,
 		content: input.content,
 		descopeUserId: input.descopeUserId,
+		canReadWorkItems: callerCanReadWorkItems(context),
 		createdAt,
 		assistantAt,
 		completedAt,

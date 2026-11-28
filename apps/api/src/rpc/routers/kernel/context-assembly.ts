@@ -48,6 +48,10 @@ import {
 	type OpenWorkRequest,
 	readOpenWorkRequests,
 } from "./open-work-requests";
+import {
+	type ReferencedWorkItem,
+	readReferencedWorkItems,
+} from "./referenced-work-items";
 import type { App } from "@tedix/db/schema/apps";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
 import {
@@ -206,6 +210,11 @@ export interface KernelContext {
 		updatedAt?: string | null;
 	}[];
 	/**
+	 * Work Items explicitly referenced by ID in this turn's message, resolved
+	 * strictly within this organization under the caller's Work read scope.
+	 */
+	referencedWorkItems?: ReferencedWorkItem[];
+	/**
 	 * The organization's recent Home conversations, newest first — the same
 	 * rows the conversation list shows. Read only when the operator message
 	 * asks about conversations or chats; absent otherwise, so ordinary turns
@@ -345,6 +354,7 @@ type ContextReadSource =
 	| "apps"
 	| "tediCapabilities"
 	| "referencedSkill"
+	| "referencedWorkItems"
 	| "workItems"
 	| "facts"
 	| "messageFacts"
@@ -609,6 +619,8 @@ export async function assembleHomeContext(
 	opts?: {
 		delegationAvailable?: boolean;
 		descopeUserId?: string;
+		/** Whether the authenticated caller holds Work read authorization (`tedis:read` / `mcp:work.read`). */
+		canReadWorkItems?: boolean;
 		/** Home conversation id — enables the bounded turn-history section. */
 		conversationId?: string;
 		/** Ledger message id of the current turn's already-persisted user
@@ -1009,16 +1021,22 @@ export async function assembleHomeContext(
 		conversationCapabilities,
 		conversationArtifactPins,
 		referencedSkillRows,
+		referencedWorkItems,
 	] = await Promise.all([
 		visibleTediRowsPromise,
 		appRowsPromise,
 		capabilityCardsPromise,
-		safeRead(
-			() =>
-				listWorkItems(db, { orgId: organizationId, limit: WORK_ITEMS_LIMIT }),
-			[],
-			"workItems",
-		),
+		opts?.canReadWorkItems === false
+			? Promise.resolve([])
+			: safeRead(
+					() =>
+						listWorkItems(db, {
+							orgId: organizationId,
+							limit: WORK_ITEMS_LIMIT,
+						}),
+					[],
+					"workItems",
+				),
 		safeRead(
 			() =>
 				getTopPlatformFacts(
@@ -1108,6 +1126,17 @@ export async function assembleHomeContext(
 				)
 			: Promise.resolve([] as KernelContext["conversationArtifactPins"]),
 		referencedSkillRowsPromise,
+		opts?.canReadWorkItems === true
+			? safeRead(
+					() =>
+						readReferencedWorkItems(db, {
+							organizationId,
+							message: operatorMessage,
+						}),
+					[] as ReferencedWorkItem[],
+					"referencedWorkItems",
+				)
+			: Promise.resolve([] as ReferencedWorkItem[]),
 	]);
 	const recentConversationRows = await recentConversationsPromise;
 	const openWorkRequests = await openWorkRequestsPromise;
@@ -1305,6 +1334,7 @@ export async function assembleHomeContext(
 		conversationCapabilities,
 		conversationArtifactPins,
 		workItems,
+		...(referencedWorkItems.length > 0 ? { referencedWorkItems } : {}),
 		...(recentConversationRows
 			? {
 					recentConversations: recentConversationRows.map((row) => ({

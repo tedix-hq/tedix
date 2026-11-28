@@ -482,6 +482,8 @@ export async function runKernel(args: {
 	 * no invalidation could reach it, so every read goes to D1.
 	 */
 	contextCache?: KernelContextCache;
+	/** Whether the authenticated caller holds Work read authorization (`tedis:read` / `mcp:work.read`). */
+	canReadWorkItems?: boolean;
 }): Promise<KernelResult | null> {
 	const {
 		db,
@@ -490,6 +492,7 @@ export async function runKernel(args: {
 		contextCache,
 		descopeUserId,
 		externalAgentPrincipalId,
+		canReadWorkItems,
 		content: inputContent,
 		modelRef,
 		conversationId,
@@ -609,6 +612,7 @@ export async function runKernel(args: {
 				isLocalDemoProject(env.DESCOPE_PROJECT_ID)
 			),
 			descopeUserId,
+			...(canReadWorkItems !== undefined ? { canReadWorkItems } : {}),
 			conversationId,
 			excludeMessageId: currentUserMessageId,
 			operatorMessage: content,

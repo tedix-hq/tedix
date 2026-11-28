@@ -1433,6 +1433,17 @@ export function assertOsApprovalAuthorization(context: BaseContext): void {
 	}
 }
 
+/** Handler-level parity with Work Item read authorization (`tedis:read` / `mcp:work.read`). */
+export function callerCanReadWorkItems(context: BaseContext): boolean {
+	if (context.authType === "user") {
+		return (
+			userHoldsPermission(context, "tedis:read") &&
+			hasRequiredScope(context, "mcp:work.read")
+		);
+	}
+	return hasRequiredScope(context, "mcp:work.read");
+}
+
 function withPlatformAdminAuthorization() {
 	return base.middleware(async ({ context, next }) => {
 		if (context.authType === "user") {

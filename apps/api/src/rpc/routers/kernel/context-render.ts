@@ -1,5 +1,6 @@
 import { serializeRetrievedSkills } from "@tedix/context-core/skill-retrieval";
 import { renderOpenWorkRequests } from "./open-work-requests";
+import { renderReferencedWorkItems } from "./referenced-work-items";
 import type { KernelContext } from "./context-assembly";
 
 export const RENDER_TEDIS_CAP = 12;
@@ -279,6 +280,9 @@ export function renderHomeTurnContext(ctx: KernelContext): string {
 				ctx.savedToday,
 		);
 	}
+	if (ctx.referencedWorkItems && ctx.referencedWorkItems.length > 0)
+		sections.push(renderReferencedWorkItems(ctx.referencedWorkItems));
+
 	// Active work items
 	if (ctx.workItems.length > 0) {
 		const lines = ctx.workItems.slice(0, RENDER_WORK_ITEMS_CAP).map((item) => {
