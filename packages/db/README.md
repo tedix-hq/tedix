@@ -156,13 +156,15 @@ history separate from the D1 migrations. Its first migration represents the
 scaffold, including the outstanding lane reviews above, not a production cutover.
 
 The Postgres ledger is `core_copy_migrations`: the core-copy Worker's
-`applySchema` (POST `/schema`, run by the Ship path before a
-`CORE_STORE=postgres` deploy) applies pending `drizzle-pg` migrations in name
-order and records each applied name there. The tool-metadata publication fence
+`applySchema` (POST `/schema`) applies pending `drizzle-pg` migrations in name
+order and records each applied name there. An operator calls it; no deploy
+step does, so apply a Postgres migration before deploying code that needs it. The tool-metadata publication fence
 reads that ledger through `readMigrationPublicationRevision` in
 `src/queries/migration-inspection.ts`, which returns the D1
 `tedix_drizzle_migrations` head on D1 and the `core_copy_migrations` head on
-Postgres as the same `{id, name}` revision.
+Postgres as the same `{id, name}` revision. The two ledgers never share a
+revision, so the D1 migration command publishes only when the production API
+serves from D1 (`scripts/mcp/publish-migrated-tool-metadata.ts`).
 
 `pgTableDdl()` preserves the constraints declared by a pg-core table: partial
 and expression indexes, foreign key actions, checks and unique constraints.

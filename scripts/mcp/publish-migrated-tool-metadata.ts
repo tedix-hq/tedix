@@ -55,7 +55,14 @@ export function toolPublicationTarget(dbSource: string, apiSource: string) {
 			"Publication workflow and migration DB must use the same explicit installation binding",
 		);
 	}
-	return { workflowName: workflow.name };
+	// Wrangler does not inherit vars into an environment, so only the
+	// production environment's own value counts; without one the API serves D1.
+	const servingStore =
+		(isRecord(production.vars) ? production.vars.CORE_STORE : undefined) ??
+		"d1";
+	if (servingStore !== "d1" && servingStore !== "postgres")
+		throw new Error("Publication target has an unknown CORE_STORE");
+	return { workflowName: workflow.name, servingStore };
 }
 
 /** Called by the ordinary migration command; there is no operator publication flag. */
@@ -80,10 +87,24 @@ export function publishMigratedToolMetadata(
 		options.wait ??
 		((ms: number) =>
 			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
-	const { workflowName } = toolPublicationTarget(
+	const { workflowName, servingStore } = toolPublicationTarget(
 		read(DB_CONFIG),
 		read(API_CONFIG),
 	);
+	// Publication follows the store the API serves from. On Postgres the API
+	// verifies core_copy_migrations, which a D1 revision can never match, and
+	// a D1 migration changes no schema the gateway serves.
+	if (servingStore === "postgres") {
+		console.log(
+			JSON.stringify({
+				event: "tool_metadata_publication_not_applicable",
+				servingStore,
+				migration: expectedName,
+				freshMigration,
+			}),
+		);
+		return null;
+	}
 	const started = now();
 	const deadline = started + 45_000;
 	const remaining = () => {

@@ -11,10 +11,12 @@ const name = "next/migration.sql";
 const dbConfig = JSON.stringify({
 	d1_databases: [{ binding: "DB", database_id: databaseId }],
 });
-function apiConfig(id = databaseId) {
+function apiConfig(id = databaseId, coreStore?: string, topLevel = "d1") {
 	return JSON.stringify({
+		vars: { CORE_STORE: topLevel },
 		env: {
 			production: {
+				...(coreStore ? { vars: { CORE_STORE: coreStore } } : {}),
 				d1_databases: [{ binding: "DB", database_id: id }],
 				workflows: [
 					{
@@ -89,7 +91,21 @@ describe("migration publication", () => {
 	test("resolves only matching explicit installation bindings", () => {
 		expect(toolPublicationTarget(dbConfig, apiConfig())).toEqual({
 			workflowName: "fixture-schema-sync",
+			servingStore: "d1",
 		});
+		expect(
+			toolPublicationTarget(
+				dbConfig,
+				apiConfig(databaseId, undefined, "postgres"),
+			).servingStore,
+		).toBe("d1");
+		expect(
+			toolPublicationTarget(dbConfig, apiConfig(databaseId, "postgres"))
+				.servingStore,
+		).toBe("postgres");
+		expect(() =>
+			toolPublicationTarget(dbConfig, apiConfig(databaseId, "sqlite")),
+		).toThrow("unknown CORE_STORE");
 		expect(() =>
 			toolPublicationTarget(
 				dbConfig,
@@ -123,6 +139,32 @@ describe("migration publication", () => {
 			),
 		).toBe(true);
 		expect(f.run.mock.calls[0]![0]).toContain("--remote");
+	});
+
+	test("sends no D1 revision to an API that serves from Postgres", () => {
+		const f = fixture();
+		expect(
+			publishMigratedToolMetadata(name, false, {
+				...f.options,
+				readConfig: (path: string) =>
+					path.includes("/apps/api/")
+						? apiConfig(databaseId, "postgres")
+						: dbConfig,
+			}),
+		).toBeNull();
+		expect(f.run).not.toHaveBeenCalled();
+	});
+
+	test("still publishes when only the top-level vars name Postgres", () => {
+		const f = fixture();
+		publishMigratedToolMetadata(name, true, {
+			...f.options,
+			readConfig: (path: string) =>
+				path.includes("/apps/api/")
+					? apiConfig(databaseId, undefined, "postgres")
+					: dbConfig,
+		});
+		expect(f.run.mock.calls.some(([args]) => args[1] === "trigger")).toBe(true);
 	});
 
 	test("refuses an old workflow preview instead of interpreting it as publication", () => {

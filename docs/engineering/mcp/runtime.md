@@ -283,6 +283,9 @@ upload. There is no publication flag. Install this workflow implementation in
 a release with no pending migrations before the first upgrade that relies on it.
 An older workflow receives a dry-run payload and cannot rewrite schemas; its
 missing publication acknowledgment stops the upgrade before SQL is applied.
+When the production API serves from Postgres, the command skips this step: it
+verifies `core_copy_migrations`, which never shares a revision with the D1
+ledger, and a D1 migration changes no schema the gateway serves.
 
 The publisher resolves the existing workflow from the explicit production API
 config and requires its DB binding to match the migration config. It verifies
@@ -296,8 +299,8 @@ The API needs `R2_BUCKET` and its trusted `MCP_SERVICE` binding. Wait for workfl
 completion; a queued instance is not proof. The publication-only path does not
 load contracts, project schemas or snapshot every organization's catalog.
 
-A successful full projection compares the latest native D1 migration ledger
-entry with an R2 publication receipt. A new migration revision activates
+A successful full projection compares the latest migration ledger
+entry for the store the API serves from with an R2 publication receipt. A new migration revision activates
 the gateway even when the incremental plan has zero batches. An unchanged,
 already published revision does not purge caches again, including across API
 releases. The receipt records the deployed SHA for attribution. Scoped runs and
