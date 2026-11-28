@@ -53,6 +53,27 @@ try {
 		},
 	]);
 
+	const billing = new Error(
+		`Inference blocked by billing policy: ${privateText}`,
+	);
+	billing.name = "BillingAdmissionError";
+	const accounting = new Error(billing.message, { cause: billing });
+	accounting.name = "PiAccountingError";
+	logTediRuntimeFailure(
+		"tedi.facet.conversation_turn_failed",
+		accounting,
+		"error",
+	);
+	assert.deepEqual(errors.pop(), [
+		{
+			component: "tedi-runtime",
+			event: "tedi.facet.conversation_turn_failed",
+			exception: { type: "UnknownThrown", cause: { type: "UnknownThrown" } },
+			messageClass: ["Inference blocked by billing policy"],
+			exceptionNames: ["PiAccountingError", "BillingAdmissionError"],
+		},
+	]);
+
 	const untrustedFlag = Object.assign(new Error(privateText), {
 		retryable: privateText,
 	});

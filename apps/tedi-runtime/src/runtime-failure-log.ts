@@ -90,14 +90,39 @@ const SAFE_FAILURE_PHRASES = [
 	"overloaded",
 	"storage caused object to be reset",
 	"reset because its code was updated",
+	"Inference blocked by billing policy",
+	"Inference admission service temporarily unavailable",
+	"Billing admission returned an invalid response",
+	"Billing admission changed the settlement mode",
+	"Execution admission expired before send",
+	"Paid inference requires",
+	"Provider dispatch has no prepared attempt",
 ] as const;
 
-function failureMessageClass(error: unknown): string[] | undefined {
+/** Error class names this runtime or the platform assigns; never caller text. */
+const SAFE_FAILURE_NAMES: ReadonlySet<string> = new Set([
+	"PiAccountingError",
+	"BillingAdmissionError",
+	"AiRequestTooLargeError",
+	"TimeoutError",
+	"AbortError",
+	"MissingTediSecretError",
+	"StateBatchOperationError",
+	"BrowserBudgetExceededError",
+	"WorkspacePathError",
+]);
+
+function failureClasses(error: unknown): {
+	messageClass?: string[];
+	exceptionNames?: string[];
+} {
 	const texts: string[] = [];
+	const names: string[] = [];
 	let current: unknown = error;
 	for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
 		try {
 			texts.push(String(current.message));
+			if (SAFE_FAILURE_NAMES.has(current.name)) names.push(current.name);
 			current = current.cause;
 		} catch {
 			break;
@@ -107,7 +132,10 @@ function failureMessageClass(error: unknown): string[] | undefined {
 	const matched = SAFE_FAILURE_PHRASES.filter((phrase) =>
 		haystack.includes(phrase.toLowerCase()),
 	);
-	return matched.length ? matched : undefined;
+	return {
+		...(matched.length ? { messageClass: matched } : {}),
+		...(names.length ? { exceptionNames: names } : {}),
+	};
 }
 
 /** Log code-owned events and bounded diagnostics supplied by each caller. */
@@ -128,14 +156,13 @@ export function logTediRuntimeFailure(
 ): void {
 	const retryable =
 		event === "tedi.runtime.websocket_error" ? retryableFlag(error) : undefined;
-	const messageClass = failureMessageClass(error);
 	return console[level]({
 		component: "tedi-runtime",
 		event,
 		...details,
 		...(retryable !== undefined ? { retryable } : {}),
 		exception: exceptionTopology(error),
-		...(messageClass ? { messageClass } : {}),
+		...failureClasses(error),
 	});
 }
 
