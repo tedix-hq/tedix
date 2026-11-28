@@ -24,6 +24,7 @@ import {
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type {
 	DecisionExposureInput,
 	DecisionSnapshot,
@@ -48,7 +49,7 @@ export async function recordDecisionExposure(
 		id,
 	});
 	if (existing) {
-		if (JSON.stringify(existing.context) !== JSON.stringify(input))
+		if (stableStringify(existing.context) !== stableStringify(input))
 			throw new Error("Exposure id was already used for different context");
 		return { id: existing.id };
 	}
@@ -172,7 +173,7 @@ export async function recordDecisionExposure(
 		).toISOString(),
 	});
 	const row = rows[0];
-	if (!row || JSON.stringify(row.context) !== JSON.stringify(input))
+	if (!row || stableStringify(row.context) !== stableStringify(input))
 		throw new Error("Exposure id was already used for different context");
 	return { id: row.id };
 }

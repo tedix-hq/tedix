@@ -16,7 +16,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { InfoIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
+import {
+	CaretUpDownIcon,
+	InfoIcon,
+	SlidersHorizontalIcon,
+} from "@phosphor-icons/react";
 import { OS_COPY } from "@/shared/os-copy";
 import { Button } from "@/components/kumo/button";
 import { Kbd } from "@/components/kumo/kbd";
@@ -352,6 +356,9 @@ export function DecisionFilterChip({
 					aria-label={ariaLabel}
 				>
 					{label}
+					<Combobox.Icon className="flex shrink-0 items-center text-kumo-subtle">
+						<CaretUpDownIcon aria-hidden className="size-4 fill-current" />
+					</Combobox.Icon>
 				</Combobox.Trigger>
 				<Combobox.Content className="fd-filter-options w-56 max-w-[calc(100vw-2rem)] p-1 z-(--tedix-layer-dropdown)">
 					<Combobox.Input
@@ -378,6 +385,7 @@ export function DecisionFilterChip({
 	return (
 		<Select
 			value={value}
+			inputRef={(input) => input?.setAttribute("aria-label", ariaLabel)}
 			onValueChange={(next) => {
 				if (next !== null) onValueChange(next);
 			}}

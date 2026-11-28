@@ -19,6 +19,7 @@ afterEach(async () => {
 	host?.remove();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
+	vi.useRealTimers();
 	state.record.mockClear();
 });
 function Preview({
@@ -211,3 +212,23 @@ it("does not capture practice or history mode", async () => {
 	});
 	expect(state.record).not.toHaveBeenCalled();
 });
+
+it.each(["CONFLICT", "INTERNAL_SERVER_ERROR"])(
+	"handles %s without changing the exposure event on retry",
+	async (code) => {
+		vi.useFakeTimers();
+		prepare();
+		state.record.mockRejectedValueOnce({ code });
+		await act(async () => root!.render(<Preview />));
+		await act(async () => vi.advanceTimersByTimeAsync(1));
+		expect(state.record).toHaveBeenCalledTimes(1);
+		const first = state.record.mock.calls[0]?.[0];
+		await act(async () => vi.advanceTimersByTimeAsync(4000));
+		await act(async () => {
+			window.dispatchEvent(new Event("resize"));
+		});
+		expect(state.record).toHaveBeenCalledTimes(code === "CONFLICT" ? 1 : 2);
+		if (code !== "CONFLICT")
+			expect(state.record.mock.calls[1]?.[0]).toBe(first);
+	},
+);

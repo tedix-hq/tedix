@@ -170,11 +170,22 @@ export function useDecisionInstrumentation(p: {
 			const input = parsed.data;
 			let attempts = 0;
 			const send = () => {
-				void osApi.learningFeedback.recordExposure(input).catch(() => {
-					if (!cancelled && ++attempts < 3)
-						retry = setTimeout(send, 1000 * attempts);
-					else if (last.current === signature) last.current = "";
-				});
+				void osApi.learningFeedback
+					.recordExposure(input)
+					.catch((error: unknown) => {
+						// A stale card or rejected context cannot succeed by resending it.
+						const code = (error as { code?: unknown } | null)?.code;
+						if (
+							code === "CONFLICT" ||
+							code === "BAD_REQUEST" ||
+							code === "FORBIDDEN" ||
+							code === "UNAUTHORIZED"
+						)
+							return;
+						if (!cancelled && ++attempts < 3)
+							retry = setTimeout(send, 1000 * attempts);
+						else if (last.current === signature) last.current = "";
+					});
 			};
 			send();
 		};

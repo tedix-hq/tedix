@@ -136,6 +136,33 @@ async function respond(
 }
 
 describe("decision instrumentation", () => {
+	it("accepts concurrent and replayed exposures with reordered JSON keys but rejects changed context", async () => {
+		const { db, sqlite } = fixture();
+		try {
+			await request(db);
+			const value = input();
+			const reordered = JSON.parse(JSON.stringify(value), (_key, nested) =>
+				nested && typeof nested === "object" && !Array.isArray(nested)
+					? Object.fromEntries(Object.entries(nested).reverse())
+					: nested,
+			);
+			const receipts = await Promise.all([
+				expose(db, value),
+				expose(db, reordered),
+			]);
+			expect(receipts[0]).toEqual(receipts[1]);
+			await expect(expose(db, reordered)).resolves.toEqual(receipts[0]);
+			expect(await db.select().from(decisionExposures)).toHaveLength(1);
+			await expect(
+				expose(db, { ...reordered, aboveFold: ["options", "title"] }),
+			).rejects.toThrow("already used for different context");
+			await expect(
+				expose(db, { ...input(), sourceVersion: 2 }),
+			).rejects.toThrow("Card changed");
+		} finally {
+			sqlite.close();
+		}
+	});
 	it("retains the first snapshot and counterfactual inventory, and fences other tenants and people", async () => {
 		const { db } = fixture();
 		await request(db);

@@ -1758,7 +1758,7 @@ export function WorkDecisionCard({
 															<Button
 																variant="ghost"
 																size="icon"
-																className="fd-action-more"
+																className="fd-action-more !min-w-11"
 																aria-label={decisionText("More actions")}
 																disabled={busy}
 															/>

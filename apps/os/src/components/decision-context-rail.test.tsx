@@ -6,6 +6,7 @@ import {
 	DecisionContextRail,
 	DecisionContextSection,
 	DecisionContextToolbar,
+	DecisionFilterChip,
 } from "./decision-context-rail";
 
 (
@@ -14,6 +15,50 @@ import {
 
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
+
+it("names filter controls and helper inputs and keeps the searchable Project affordance", async () => {
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<>
+				{["Kind", "Project", "Urgency"].map((label) => (
+					<DecisionFilterChip
+						key={label}
+						label={label}
+						ariaLabel={`Decision ${label.toLowerCase()}`}
+						value="all"
+						onValueChange={() => {}}
+						options={[{ value: "all", label: "All" }]}
+					/>
+				))}
+				<DecisionFilterChip
+					label="Project"
+					ariaLabel="Searchable project"
+					searchable
+					value="0"
+					onValueChange={() => {}}
+					options={Array.from({ length: 9 }, (_, i) => ({
+						value: String(i),
+						label: `Project ${i}`,
+					}))}
+				/>
+			</>,
+		),
+	);
+	for (const label of ["kind", "project", "urgency"]) {
+		expect(
+			host.querySelector(`[role="combobox"][aria-label="Decision ${label}"]`),
+		).not.toBeNull();
+		const helper = host.querySelector(`input[aria-label="Decision ${label}"]`);
+		expect(helper?.getAttribute("aria-hidden")).toBe("true");
+	}
+	expect(
+		host.querySelector('[aria-label="Searchable project"] svg'),
+	).not.toBeNull();
+});
+
 afterEach(() => {
 	act(() => root?.unmount());
 	host?.remove();
