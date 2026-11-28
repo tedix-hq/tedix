@@ -11,8 +11,10 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import {
 	countUnfiledRequests,
+	emptyAutoCreatedProjects,
 	hasUnfiledRequests,
 	listUnfiledRequests,
+	pendingFilingWork,
 } from "./request-filings";
 
 const ORG = "org-example";
@@ -405,18 +407,62 @@ it("uses correlated pending-index lookup with constant JSON paths on Postgres ha
 			);
 		}
 
-		// Original 200-row listUnfiledRequests preserves ordering, limit 200, and omits OFFSET 0.
+		// Original 200-row listUnfiledRequests preserves pre-D metadataFlag SQL, ordering, limit 200, and omits OFFSET 0.
 		const listed = await listUnfiledRequests(db, {
 			organizationId: ORG,
 			userId: OWNER,
 		});
 		expect(listed.map((row) => row.id)).toEqual(["open-new", "reproposed"]);
 		const listQuery = captured.at(-1)!;
+		expect(listQuery.sql).toContain("e.metadata #> $6::text[] = 'true'::jsonb");
+		expect(listQuery.sql).not.toContain("'{pending}'");
 		expect(listQuery.sql).toMatch(
-			/order by "agent_session_requests"\."source_at" desc limit \$6$/i,
+			/order by "agent_session_requests"\."source_at" desc limit \$7$/i,
 		);
 		expect(listQuery.sql).not.toMatch(/offset 0/i);
-		expect(listQuery.params.at(-1)).toBe(200);
+		expect(listQuery.params).toEqual([
+			ORG,
+			OWNER,
+			ORG,
+			"request_filing",
+			OWNER,
+			'{"pending"}',
+			200,
+		]);
+
+		// Original countUnfiledRequests preserves count behavior and pre-D SQL.
+		await expect(
+			countUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
+		).resolves.toBe(42);
+		const countQuery = captured.at(-1)!;
+		expect(countQuery.sql).toMatch(/count\(\*\)/i);
+		expect(countQuery.sql).not.toMatch(/offset 0/i);
+
+		// Shared metadataFlag callers (autoCreated, actionable) preserve pre-D parameterized pgTextArray SQL.
+		await engine.exec(`
+			CREATE TABLE "projects" ("id" text PRIMARY KEY, "org_id" text NOT NULL, "status" text NOT NULL, "name" text NOT NULL, "metadata" jsonb, "created_at" text NOT NULL);
+			CREATE TABLE "work_items" ("id" text PRIMARY KEY, "org_id" text NOT NULL, "project_id" text, "disposition" text NOT NULL, "source_intent_id" text);
+			CREATE TABLE "os_workspace_projects" ("organization_id" text NOT NULL, "project_id" text NOT NULL, "status" text NOT NULL);
+		`);
+		await expect(emptyAutoCreatedProjects(db, ORG, NOW)).resolves.toEqual([]);
+		const autoCreatedQuery = captured.at(-1)!;
+		expect(autoCreatedQuery.sql).toContain(
+			`"projects"."metadata" #> $3::text[] = 'true'::jsonb`,
+		);
+		expect(autoCreatedQuery.sql).not.toContain("'{autoCreated}'");
+		expect(autoCreatedQuery.sql).not.toMatch(/offset 0/i);
+		expect(autoCreatedQuery.params).toContain('{"autoCreated"}');
+
+		await expect(
+			pendingFilingWork(db, { organizationId: ORG, userId: OWNER }, 0.8),
+		).resolves.toEqual([]);
+		const actionableQuery = captured.at(-1)!;
+		expect(actionableQuery.sql).toContain(
+			`"learning_interaction_events"."metadata" #> $7::text[] = 'true'::jsonb`,
+		);
+		expect(actionableQuery.sql).not.toContain("'{actionable}'");
+		expect(actionableQuery.sql).not.toMatch(/offset 0/i);
+		expect(actionableQuery.params).toContain('{"actionable"}');
 
 		// 2. Empty case: owner with no open unfiled rows -> false, 0 SubPlan searches.
 		await expect(
