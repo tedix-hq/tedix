@@ -244,7 +244,20 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 				handle = await env.WORKFLOWS.get(row.workflowInstanceId);
 				engine = (await handle.status()) as EngineStatus;
 			} catch (lookupError) {
-				if (!isWorkflowInstanceMissing(lookupError) || row.admissionRecovery)
+				const instanceMissing = isWorkflowInstanceMissing(lookupError);
+				// An admission-recovery row whose create was never observed still
+				// retries while it is young: a transient not-found must not end an
+				// admission that may yet materialize. Once the row is older than
+				// the lost-engine bound, a confirmed-missing instance is settled
+				// terminally so the sweep stops erroring every tick.
+				const staleAdmissionRecovery =
+					instanceMissing &&
+					row.admissionRecovery &&
+					runIsOlderThan(row.startedAt, LOST_ENGINE_AFTER_MS);
+				if (
+					!instanceMissing ||
+					(row.admissionRecovery && !staleAdmissionRecovery)
+				)
 					throw lookupError;
 				if (await endRunWithLostEngine(env, row)) updated++;
 				continue;
