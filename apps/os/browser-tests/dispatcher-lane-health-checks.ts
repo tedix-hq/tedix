@@ -221,7 +221,7 @@ export async function runLaneStates() {
 			assert.match(await busyRow.innerText(), /Deliver Runners view/);
 			assert.match(await busyRow.innerText(), /\+1 more running/);
 			assert.match(await idleRow.innerText(), /Idle/);
-			const bodyText = await page.locator("main").innerText();
+			const bodyText = await page.locator("#os-main-content").innerText();
 			assert.doesNotMatch(
 				bodyText,
 				/Not reported|Provider progress not reported|Next check not reported|Not observed/,
