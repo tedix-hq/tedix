@@ -99,21 +99,25 @@ async function revalidateAggregate(
 			// An unchanged rebuild keeps the object this isolate already serves,
 			// so revision-owned catalog projections stay valid.
 			const current = aggregateSurfaceCache.get(cacheKey);
+			const unchanged = current?.generation === snapshot.generation;
 			rememberAggregateSurface(
 				cacheKey,
-				current?.generation === snapshot.generation ? current.result : fresh,
+				unchanged ? current.result : fresh,
 				retain,
 				snapshot.generation,
 			);
 			await writeAggregateL2(cacheKey, snapshot, ctx);
-			await writeAggregateR2(
-				env,
-				cacheKey,
-				snapshot,
-				rootSlug,
-				fresh.tools.length,
-				ctx,
-			);
+			if (visited.size === 0) {
+				await writeAggregateR2(
+					env,
+					cacheKey,
+					snapshot,
+					rootSlug,
+					fresh.tools.length,
+					ctx,
+					{ skipIfFresh: unchanged },
+				);
+			}
 			console.log(JSON.stringify({ _cm: "aggregate", event: "revalidated" }));
 			emitAggregateCacheMetric(env, {
 				cacheEvent: "revalidated",
@@ -313,20 +317,29 @@ async function aggregateAndPrefixToolsCached(
 			true,
 			ctx,
 			nestedRetained,
+			false,
+			undefined,
+			cacheSnapshot,
 		);
 		if (!cacheSnapshot) return result;
 		if (!result.degraded) {
 			const snapshot = serializeAggregateSnapshot(result);
 			rememberAggregateSurface(cacheKey, result, retain, snapshot.generation);
 			await writeAggregateL2(cacheKey, snapshot, ctx);
-			await writeAggregateR2(
-				env,
-				cacheKey,
-				snapshot,
-				rootSlug,
-				result.tools.length,
-				ctx,
-			);
+			// Only root surfaces write durable R2 snapshots: nested `visited`-scoped
+			// keys are only read while rebuilding their parent (which already writes
+			// the composed surface to R2) and firing 20+ nested puts in Promise.all
+			// saturated the Worker connection limit and tripped aggregate_r2_write.
+			if (visited.size === 0) {
+				await writeAggregateR2(
+					env,
+					cacheKey,
+					snapshot,
+					rootSlug,
+					result.tools.length,
+					ctx,
+				);
+			}
 			return result;
 		}
 		// Stale-beats-degraded: a degraded cold rebuild (upstream entries dropped —
@@ -411,6 +424,7 @@ async function aggregateAndPrefixToolsUncached(
 	retainNested = false,
 	capturePolicyMountPath = false,
 	policyToolId?: string,
+	cacheSnapshot = true,
 ): Promise<AggregatedMcpSurface> {
 	// Per-stage timing: aggregate hydration is the dominant Code Mode cold-start
 	// cost (live D1/service-binding fan-out across the aggregate apps). Time each
@@ -662,7 +676,7 @@ async function aggregateAndPrefixToolsUncached(
 					ctx,
 					undefined,
 					{ value: activationEpoch, cacheable },
-					true,
+					cacheSnapshot,
 					retainNested,
 					capturePolicyMountPath,
 					policyToolId,

@@ -484,6 +484,11 @@ describe("aggregate snapshot memory", () => {
 		const first = await loadTransient();
 		expect(first.tools).toHaveLength(2);
 		expect(aggregateSurfaceRetainedRows()).toBe(0);
+		expect(
+			[...r2.objects.keys()].filter((key) =>
+				key.startsWith("aggregate-surface/"),
+			),
+		).toEqual([]);
 
 		const second = await loadTransient();
 		expect(second.tools).toHaveLength(first.tools.length);

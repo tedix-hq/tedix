@@ -464,8 +464,26 @@ export async function claimAggregateRevalidationLease(
 // pattern. SWR semantics like L2 but a longer 1h hard TTL (R2 is durable).
 // Fully fail-safe: any R2 error falls through to the next tier / live rebuild.
 const AGGREGATE_R2_HARD_TTL_MS = 3_600_000; // serve-stale ceiling (1 hour)
+/** Skip re-uploading an unchanged R2 snapshot written within this window. */
+export const AGGREGATE_R2_REFRESH_MS = 600_000;
+/** Compress snapshots above 1 KB; smaller payloads grow under gzip framing. */
+const AGGREGATE_R2_GZIP_MIN_BYTES = 1_024;
 function aggregateR2Key(cacheKey: string): string {
 	return `aggregate-surface/v1/${hashAggregateCacheKey(cacheKey)}`;
+}
+async function compressAggregateSnapshotBody(
+	body: string,
+): Promise<ArrayBuffer | null> {
+	if (
+		body.length < AGGREGATE_R2_GZIP_MIN_BYTES ||
+		typeof CompressionStream === "undefined"
+	) {
+		return null;
+	}
+	const stream = new Blob([body])
+		.stream()
+		.pipeThrough(new CompressionStream("gzip"));
+	return new Response(stream).arrayBuffer();
 }
 export async function readAggregateR2(
 	env: CloudflareEnv,
@@ -490,30 +508,40 @@ export async function readAggregateR2(
 			(async () => {
 				const obj = await bucket.get(aggregateR2Key(cacheKey));
 				if (!obj) return null;
+				const isGzip =
+					obj.customMetadata?.encoding === "gzip" ||
+					obj.httpMetadata?.contentEncoding === "gzip";
 				const canPromote =
 					promoteToL2 &&
 					obj.body &&
 					obj.customMetadata?.generation &&
 					Number.isFinite(Number(obj.customMetadata?.cachedAt));
+				const decodedBody = () =>
+					isGzip && obj.body
+						? obj.body.pipeThrough(new DecompressionStream("gzip"))
+						: obj.body;
 				if (
 					canPromote &&
 					options.reuse?.generation === obj.customMetadata?.generation
 				)
-					promotionBody = obj.body;
+					promotionBody = decodedBody();
 				return readSnapshotBody(
 					{
 						cachedAt: obj.customMetadata?.cachedAt,
 						generation: obj.customMetadata?.generation,
 						json: () => {
-							if (!canPromote) return obj.json();
-							const [parseBody, cacheBody] = obj.body.tee();
+							if (!canPromote) {
+								if (isGzip && obj.body) {
+									return new Response(decodedBody()).json();
+								}
+								return obj.json();
+							}
+							const [parseBody, cacheBody] = decodedBody().tee();
 							promotionBody = cacheBody;
 							return new Response(parseBody).json();
 						},
 						cancel: () =>
-							promotionBody === obj.body && !abandoned
-								? undefined
-								: obj.body?.cancel(),
+							promotionBody && !abandoned ? undefined : obj.body?.cancel(),
 					},
 					options.reuse,
 					() => abandoned,
@@ -561,6 +589,14 @@ export async function readAggregateR2(
 		return null;
 	}
 }
+export type AggregateR2WriteOptions = {
+	/**
+	 * Skip uploading when R2 already holds this exact generation written within
+	 * {@link AGGREGATE_R2_REFRESH_MS}. Prevents 2-minute L2 SWR revalidations
+	 * from re-uploading unchanged multi-MB snapshots to R2.
+	 */
+	skipIfFresh?: boolean;
+};
 export async function writeAggregateR2(
 	env: CloudflareEnv,
 	cacheKey: string,
@@ -568,20 +604,42 @@ export async function writeAggregateR2(
 	rootSlug: string | undefined,
 	toolCount: number,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
+	options?: AggregateR2WriteOptions,
 ): Promise<void> {
 	try {
 		if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return;
-		const put = env.AGGREGATE_CACHE.put(
-			aggregateR2Key(cacheKey),
-			snapshot.body,
-			{
-				httpMetadata: { contentType: "application/json" },
-				customMetadata: {
-					cachedAt: String(snapshot.cachedAt),
-					generation: snapshot.generation,
-				},
+		const r2Key = aggregateR2Key(cacheKey);
+		if (
+			options?.skipIfFresh &&
+			typeof env.AGGREGATE_CACHE.head === "function"
+		) {
+			const existing = await withStepBudget(
+				"aggregate_r2_head",
+				CACHE_TIER_BUDGET_MS,
+				env.AGGREGATE_CACHE.head(r2Key),
+				cacheKey,
+			).catch(() => null);
+			const existingCachedAt = Number(existing?.customMetadata?.cachedAt);
+			if (
+				existing?.customMetadata?.generation === snapshot.generation &&
+				Number.isFinite(existingCachedAt) &&
+				Date.now() - existingCachedAt < AGGREGATE_R2_REFRESH_MS
+			) {
+				return;
+			}
+		}
+		const compressed = await compressAggregateSnapshotBody(snapshot.body);
+		const put = env.AGGREGATE_CACHE.put(r2Key, compressed ?? snapshot.body, {
+			httpMetadata: {
+				contentType: "application/json",
+				...(compressed ? { contentEncoding: "gzip" } : {}),
 			},
-		);
+			customMetadata: {
+				cachedAt: String(snapshot.cachedAt),
+				generation: snapshot.generation,
+				...(compressed ? { encoding: "gzip" } : {}),
+			},
+		});
 		// See writeAggregateL2: the budget stops the wait, not the write.
 		ctx?.waitUntil(put.catch(() => {}));
 		// Budgeted: awaited on the request path, so a wedged put must fail open.
