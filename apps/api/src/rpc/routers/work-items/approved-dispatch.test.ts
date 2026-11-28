@@ -14,6 +14,7 @@ import {
 	workBudgetEnvelopes,
 	workCaseItems,
 	workAdmissions,
+	workInteractions,
 } from "@tedix/db/schema/work-factory";
 import {
 	workItems,
@@ -71,6 +72,7 @@ it.each([
 					workBudgetEnvelopes,
 					workCaseItems,
 					workAdmissions,
+					workInteractions,
 				),
 			);
 			sqlite

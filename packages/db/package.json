@@ -523,6 +523,7 @@
 		"./queries/work-items/stale-delegation-sweep": "./src/queries/work-items/stale-delegation-sweep.ts",
 		"./queries/work-items/project-access": "./src/queries/work-items/project-access.ts",
 		"./queries/work-items/crud": "./src/queries/work-items/crud.ts",
+		"./queries/work-items/factory-validation": "./src/queries/work-items/factory-validation.ts",
 		"./queries/work-items/child-delegation": "./src/queries/work-items/child-delegation.ts",
 		"./queries/work-items/idle-reassignment": "./src/queries/work-items/idle-reassignment.ts",
 		"./queries/work-items/specification-access": "./src/queries/work-items/specification-access.ts",

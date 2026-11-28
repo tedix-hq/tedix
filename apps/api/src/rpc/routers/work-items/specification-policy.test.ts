@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { tedis } from "@tedix/db/schema/tedis";
 import { workEvents } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -25,7 +26,8 @@ async function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(
-		canonicalWorkFactoryDdl() + schemaDdl(organizationMembers, workEvents),
+		canonicalWorkFactoryDdl() +
+			schemaDdl(organizationMembers, workEvents, tedis),
 	);
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-10-19');
@@ -92,6 +94,36 @@ describe("member specification policy", () => {
 			expect(
 				sqlite.prepare("SELECT COUNT(*) AS count FROM work_items").get(),
 			).toMatchObject({ count: 1 });
+			sqlite.close();
+		},
+	);
+
+	it.each([
+		["an unknown user", "user", "U39z24M4"],
+		["an unknown tedi", "tedi", "missing-tedi"],
+	] as [string, "user" | "tedi", string][])(
+		"refuses %s as accountable owner",
+		async (_name, type, ownerId) => {
+			const { context, sqlite, db, item } = await fixture();
+			sqlite.prepare("UPDATE organization_members SET role='owner'").run();
+			await expect(
+				updateSpecificationProcedure["~orpc"].handler!({
+					context,
+					input: {
+						id,
+						expectedWorkItemVersion: item.version,
+						accountableOwnerType: type,
+						accountableOwnerId: ownerId,
+					},
+					path: [],
+					procedure: updateSpecificationProcedure,
+					signal: undefined,
+					lastEventId: undefined,
+				}),
+			).rejects.toThrow("is not active in organization");
+			expect(await getWorkItemById(db, id, "org")).toMatchObject({
+				accountableOwnerId: null,
+			});
 			sqlite.close();
 		},
 	);

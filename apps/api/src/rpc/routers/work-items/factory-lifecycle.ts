@@ -101,6 +101,7 @@ import {
 	verifiedActiveUserMembership,
 } from "../work-items-principal";
 import {
+	assertActiveWorkItemOwner,
 	assertWorkItemAccess,
 	assertOwnerSetLaneExecution,
 	authOs,
@@ -409,6 +410,21 @@ export const updateSpecificationProcedure =
 			throw createError(
 				ErrorCodes.FORBIDDEN,
 				"Risk, admission requirements and ownership remain owner/admin controlled",
+			);
+		}
+		if (
+			input.accountableOwnerType !== undefined ||
+			input.accountableOwnerId !== undefined
+		) {
+			await assertActiveWorkItemOwner(
+				context.db,
+				workItem.orgId,
+				input.accountableOwnerType === undefined
+					? workItem.accountableOwnerType
+					: input.accountableOwnerType,
+				input.accountableOwnerId === undefined
+					? workItem.accountableOwnerId
+					: input.accountableOwnerId,
 			);
 		}
 		try {

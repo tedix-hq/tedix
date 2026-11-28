@@ -6,6 +6,7 @@ import {
 	workCases,
 	workInteractions,
 } from "@tedix/db/schema/work-factory";
+import { tedis } from "@tedix/db/schema/tedis";
 import {
 	WORK_ITEM_TITLE_SEARCH_DDL,
 	workItems,
@@ -152,11 +153,17 @@ beforeEach(() => {
 	sqlite.exec(schemaDdl(workInteractions));
 	sqlite.exec(schemaDdl(workCases));
 	sqlite.exec(schemaDdl(workCaseItems));
+	sqlite.exec(schemaDdl({ foreignKeys: false }, tedis));
 	sqlite
 		.prepare(
 			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('m1',?,?,?,'owner@test','owner','active')",
 		)
 		.run(ORG_ID, "owner-1", "owner-1");
+	sqlite
+		.prepare(
+			"INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES ('tedi-nova',?,'Nova','nova','active','standard')",
+		)
+		.run(ORG_ID);
 	sqlite
 		.prepare("INSERT INTO tedi_objectives(id,org_id) VALUES (?,?)")
 		.run(OBJECTIVE_ID, ORG_ID);

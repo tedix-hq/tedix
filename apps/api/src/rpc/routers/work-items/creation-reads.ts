@@ -65,6 +65,7 @@ import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
 import { canShowWorkItemCompletion } from "./operator-policy";
 import {
+	assertActiveWorkItemOwner,
 	assertOwnerSetLaneExecution,
 	assertWorkItemAccess,
 	authOs,
@@ -232,6 +233,12 @@ export const createProcedure = authOs.create.handler(
 					ErrorCodes.BAD_REQUEST,
 					"Creating Work as an external agent requires an accountable owner. Pass accountableOwnerType and accountableOwnerId naming the person or tedi that answers for it.",
 				);
+			await assertActiveWorkItemOwner(
+				context.db,
+				orgId,
+				accountableOwnerType,
+				accountableOwnerId,
+			);
 			return await createWorkItem(context.db, {
 				id: crypto.randomUUID(),
 				orgId,

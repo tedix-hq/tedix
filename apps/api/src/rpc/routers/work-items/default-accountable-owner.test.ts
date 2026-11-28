@@ -54,7 +54,8 @@ function fixture() {
 	);
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${project}','${org}','P','Project','active','{}','2026-11-17');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','${org}','subject','person','person@example.test','member','active');`);
+		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','${org}','subject','person','person@example.test','member','active');
+		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('cto','${org}','CTO','cto','active');`);
 	const db = createDbClient(createD1Facade(sqlite));
 	const person = {
 		db,
@@ -226,4 +227,21 @@ it("refuses half an owner pair", async () => {
 	await expect(
 		create(person, { accountableOwnerType: "user" }),
 	).rejects.toThrow("must be provided together");
+});
+
+it.each([
+	["an unknown user", "user", "U39z24M4", ""],
+	[
+		"a deactivated member",
+		"user",
+		"gone",
+		`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m2','${org}','gone-sub','gone','gone@example.test','member','deactivated');`,
+	],
+	["an unknown tedi", "tedi", "missing-tedi", ""],
+])("refuses %s as accountable owner", async (_name, type, id, sql) => {
+	const { person, sqlite } = fixture();
+	if (sql) sqlite.exec(sql);
+	await expect(
+		create(person, { accountableOwnerType: type, accountableOwnerId: id }),
+	).rejects.toThrow("is not active in organization");
 });

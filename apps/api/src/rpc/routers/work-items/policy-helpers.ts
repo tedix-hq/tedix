@@ -11,7 +11,9 @@ import {
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-items";
 import { delegatedApprover } from "@tedix/db/queries/work-items/delegated-approvals";
+import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-validation";
 import { getTediById } from "@tedix/db/queries/tedis";
+import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
 import {
 	getProjectById,
@@ -542,6 +544,25 @@ export async function verifiedWorkFactoryMutator(
 		sessionId: undefined,
 		externalSessionKey: undefined,
 	};
+}
+
+/**
+ * An accountable owner must name a principal that is active in the
+ * organization; an unknown id is only discovered later, when a hand-off
+ * resolves it. "team" owners have no principal registry to check against.
+ */
+export async function assertActiveWorkItemOwner(
+	db: DbQueryClient,
+	orgId: string,
+	type: WorkItem["accountableOwnerType"] | undefined,
+	id: string | null | undefined,
+): Promise<void> {
+	if (!type || !id || type === "team") return;
+	try {
+		await requireActivePrincipal(db, { orgId, type, id });
+	} catch (error) {
+		rethrowWorkControlError(error);
+	}
 }
 
 export function rethrowWorkItemWriteError(error: unknown): never {

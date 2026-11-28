@@ -19,7 +19,10 @@ import {
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { tedis } from "@tedix/db/schema/tedis";
-import { workAdmissions } from "@tedix/db/schema/work-factory";
+import {
+	workAdmissions,
+	workInteractions,
+} from "@tedix/db/schema/work-factory";
 import {
 	workAttemptMessages,
 	workAttemptSteps,
@@ -98,6 +101,7 @@ function fixture() {
 				workAttemptMessages,
 				dispatcherHealthReports,
 				workAdmissions,
+				workInteractions,
 			),
 	);
 	// What `start_agent_run` creates: the starting tedi owns and stewards the
