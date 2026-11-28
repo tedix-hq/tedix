@@ -213,5 +213,79 @@ describe("WorkRunnersPage", () => {
 		);
 		expect(detail?.textContent).toContain("Coordinator hold");
 		expect(detail?.textContent).toContain("Waiting for verified parity");
+		expect(detail?.textContent).toContain("Totals (3):");
+		expect(detail?.textContent).toContain(
+			"Sample: showing 1 of 3 skipped tasks",
+		);
+	});
+
+	it("renders typed retry times for parked skips, handles older reports without <time>, and separates sample from totals", async () => {
+		const retryAt = new Date(Date.now() + 2 * 3_600_000).toISOString();
+		const parkedReason =
+			'Error: Admission not ready: [{"code":"not_before","detail":"Failed 6 times in a row on this task version. Recheck at <time>; revising the task wakes it sooner."}]';
+		const currentReport: DispatcherHealthReport = {
+			...busyReport,
+			duty: {
+				...busyReport.duty!,
+				idle: {
+					observedAt: nowIso,
+					held: 0,
+					waitingOnPerson: 0,
+					noCoordinator: 23,
+					other: 5,
+					complete: true,
+				},
+				skips: {
+					observedAt: nowIso,
+					total: 28,
+					entries: [
+						{
+							workItemId: "44444444-4444-4444-8444-444444444444",
+							reason: parkedReason,
+							since: nowIso,
+							retryAt,
+						},
+						{
+							workItemId: "55555555-5555-4555-8555-555555555555",
+							reason: parkedReason,
+							since: nowIso,
+						},
+					],
+				},
+			},
+		};
+		api.listHealth.mockResolvedValue({
+			reportedAt: nowIso,
+			data: [currentReport],
+		});
+		api.listAttempts.mockResolvedValue({
+			data: [],
+			nextCursor: null,
+			hasMore: false,
+		});
+
+		const container = await renderPage();
+		const row = container.querySelector('[data-runner-row="lane-opencode"]');
+		expect(row?.textContent).toContain("28 skipped");
+
+		const toggle = container.querySelector<HTMLButtonElement>(
+			'button[aria-label="Show details for OpenCode"]',
+		);
+		await act(async () => {
+			toggle!.click();
+		});
+
+		const detail = container.querySelector(
+			'[data-runner-details="lane-opencode"]',
+		);
+		const text = detail?.textContent ?? "";
+		expect(text).toContain("Totals (28):");
+		expect(text).toContain("23 no coordinator");
+		expect(text).toContain("5 other");
+		expect(text).toContain("Sample: showing 2 of 28 skipped tasks");
+		expect(text).toContain("Retry in 2h");
+		expect(text).toContain("Recheck time not reported by runner");
+		expect(text).not.toContain("<time>");
+		expect(detail?.querySelector(`time[datetime="${retryAt}"]`)).not.toBeNull();
 	});
 });

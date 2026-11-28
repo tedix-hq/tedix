@@ -41,6 +41,17 @@ export type ParsedSkipReason = {
 	explicitHoldReason?: string;
 };
 
+export type RunnerSkipSummary = {
+	sampleCount: number;
+	totalCount: number;
+	incomplete: boolean;
+	isSampled: boolean;
+	idleTotal: number;
+	idleBreakdown: string[];
+	sampleLabel: string | null;
+	rowBadgeLabel: string | null;
+};
+
 export type RunnerProblemGroup = {
 	id: string;
 	variant: "error" | "alert" | "secondary";
@@ -305,6 +316,94 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 		category: "other",
 		badgeLabel: "Skipped",
 		detail: extractAdmissionDetail(trimmed),
+	};
+}
+
+/**
+ * Formats a masked skip reason detail for display.
+ * Keeps reason grouping masked in the payload while preventing literal `<time>`
+ * placeholders from appearing in the UI for both current (typed `retryAt`) and
+ * older runner reports (no `retryAt`).
+ */
+export function formatSkipDetail(
+	detail: string,
+	retryAt?: string | null,
+): string {
+	if (!detail.includes("<time>")) return detail;
+	if (retryAt) {
+		return detail
+			.replace(/Recheck at <time>;\s*/gi, "")
+			.replace(/Recheck at <time>\.?\s*/gi, "")
+			.replace(
+				/Waits for its start date,\s*<time>\.?/gi,
+				"Waits for its start date.",
+			)
+			.replace(/\s+until\s+<time>/gi, "")
+			.replace(/<time>/g, "scheduled time")
+			.replace(/\s{2,}/g, " ")
+			.replace(/\.\s+([a-z])/g, (_, ch: string) => `. ${ch.toUpperCase()}`)
+			.trim();
+	}
+	return detail
+		.replace(/Recheck at <time>/gi, "Recheck time not reported by runner")
+		.replace(
+			/Waits for its start date,\s*<time>/gi,
+			"Waits for its start date (time not reported by runner)",
+		)
+		.replace(/\buntil\s+<time>/gi, "until reset (time not reported by runner)")
+		.replace(/<time>/g, "time not reported by runner")
+		.replace(/\s{2,}/g, " ")
+		.trim();
+}
+
+const SKIP_SAMPLE_CAP = 20;
+
+export function summarizeRunnerSkips(
+	lane: DispatcherHealthReport,
+): RunnerSkipSummary {
+	const sampleCount = lane.duty?.skips?.entries.length ?? 0;
+	const reportedTotal = lane.duty?.skips?.total;
+	const idle = lane.duty?.idle;
+	const idleBreakdown = idle
+		? ([
+				idle.held > 0 ? `${idle.held} held` : null,
+				idle.waitingOnPerson > 0
+					? `${idle.waitingOnPerson} waiting on a person`
+					: null,
+				idle.noCoordinator > 0 ? `${idle.noCoordinator} no coordinator` : null,
+				idle.other > 0 ? `${idle.other} other` : null,
+			].filter(Boolean) as string[])
+		: [];
+	const idleTotal = idle
+		? idle.held + idle.waitingOnPerson + idle.noCoordinator + idle.other
+		: 0;
+	const totalCount = Math.max(sampleCount, reportedTotal ?? 0, idleTotal);
+	const incomplete = idle?.complete === false;
+	const atSampleCap =
+		sampleCount >= SKIP_SAMPLE_CAP &&
+		reportedTotal === undefined &&
+		idleTotal <= sampleCount;
+	const isSampled = totalCount > sampleCount || incomplete || atSampleCap;
+	const totalDisplay = `${totalCount}${incomplete || atSampleCap ? "+" : ""}`;
+
+	const sampleLabel =
+		sampleCount > 0
+			? isSampled
+				? `Sample: showing ${sampleCount} of ${totalDisplay} skipped tasks`
+				: `Showing ${sampleCount} skipped ${sampleCount === 1 ? "task" : "tasks"}`
+			: null;
+
+	const rowBadgeLabel = totalCount > 0 ? `${totalDisplay} skipped` : null;
+
+	return {
+		sampleCount,
+		totalCount,
+		incomplete,
+		isSampled,
+		idleTotal,
+		idleBreakdown,
+		sampleLabel,
+		rowBadgeLabel,
 	};
 }
 

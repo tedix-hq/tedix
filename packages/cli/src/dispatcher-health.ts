@@ -161,6 +161,30 @@ export interface DispatcherSkipObservation {
 	reason: string;
 	since: string;
 	repeated: boolean;
+	retryAt?: string;
+}
+
+const SKIP_RETRY_AT_RE =
+	/(?:Recheck at|Waits for its start date,|(?:backoff|near-limit|rate limit[^.,;]*|at its limit[^.,;]*) until)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))/i;
+
+function normalizeRetryAt(
+	value: string | number | null | undefined,
+): string | undefined {
+	if (typeof value === "number") {
+		return Number.isFinite(value) && value > 0
+			? new Date(value).toISOString()
+			: undefined;
+	}
+	if (typeof value === "string") {
+		const parsed = Date.parse(value);
+		return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
+	}
+	return undefined;
+}
+
+function extractSkipRetryAt(rawReason: string): string | undefined {
+	const match = SKIP_RETRY_AT_RE.exec(rawReason);
+	return match?.[1] ? normalizeRetryAt(match[1]) : undefined;
 }
 
 export function observeDispatcherSkip(
@@ -168,8 +192,11 @@ export function observeDispatcherSkip(
 	rawReason: string,
 	at: string,
 	previous?: DispatcherSkipObservation,
+	explicitRetryAt?: string | number | null,
 ): DispatcherSkipObservation {
 	const reason = safeReason(rawReason);
+	const retryAt =
+		extractSkipRetryAt(rawReason) ?? normalizeRetryAt(explicitRetryAt);
 	const repeated =
 		previous !== undefined &&
 		previous.version === item.version &&
@@ -180,6 +207,7 @@ export function observeDispatcherSkip(
 		reason,
 		since: repeated ? previous.since : at,
 		repeated,
+		...(retryAt ? { retryAt } : {}),
 	};
 }
 
@@ -189,12 +217,24 @@ export function recordDispatcherSkips(
 	skips: Iterable<DispatcherSkipObservation>,
 ) {
 	const entries: DispatcherSkips["entries"] = [];
-	for (const { workItemId, reason, since, repeated } of skips) {
+	let total = 0;
+	for (const { workItemId, reason, since, repeated, retryAt } of skips) {
 		if (!repeated || !reason || !UUID_RE.test(workItemId)) continue;
-		entries.push({ workItemId, reason, since });
-		if (entries.length === 20) break;
+		total++;
+		if (entries.length < 20) {
+			entries.push({
+				workItemId,
+				reason,
+				since,
+				...(retryAt ? { retryAt } : {}),
+			});
+		}
 	}
-	updateSource(directory, { skips: { observedAt, entries } }, process.pid);
+	updateSource(
+		directory,
+		{ skips: { observedAt, entries, total } },
+		process.pid,
+	);
 }
 
 /**

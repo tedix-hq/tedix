@@ -125,19 +125,27 @@ const listProcedure = os.list
 			if (!duty) continue;
 			if (duty.skips) {
 				const observedAt = Date.parse(duty.skips.observedAt);
-				duty.skips =
+				if (
 					report.running &&
 					fresh.includes(report) &&
 					observedAt <= now.getTime() &&
 					now.getTime() - observedAt <= staleAfterSeconds * 1000
-						? {
-								...duty.skips,
-								entries: duty.skips.entries.filter(
-									({ workItemId }) =>
-										work.get(workItemId)?.disposition === "accepted",
-								),
-							}
-						: undefined;
+				) {
+					const entries = duty.skips.entries.filter(
+						({ workItemId }) =>
+							work.get(workItemId)?.disposition === "accepted",
+					);
+					const dropped = duty.skips.entries.length - entries.length;
+					duty.skips = {
+						...duty.skips,
+						entries,
+						...(typeof duty.skips.total === "number"
+							? { total: Math.max(entries.length, duty.skips.total - dropped) }
+							: {}),
+					};
+				} else {
+					duty.skips = undefined;
+				}
 			}
 			const activity = duty.activity;
 			if (!activity) continue;

@@ -142,9 +142,11 @@ export const DispatcherSkipsSchema = z.object({
 				workItemId: z.uuid(),
 				reason: z.string().trim().min(1).max(500),
 				since: z.iso.datetime(),
+				retryAt: z.iso.datetime().nullable().optional(),
 			}),
 		)
 		.max(20),
+	total: z.number().int().min(0).max(10_000).optional(),
 });
 export type DispatcherSkips = z.infer<typeof DispatcherSkipsSchema>;
 

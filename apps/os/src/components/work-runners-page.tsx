@@ -56,6 +56,7 @@ import { workRefreshOptions } from "@/lib/work-refresh";
 import {
 	formatNativeActivityShort,
 	formatPhaseLabel,
+	formatSkipDetail,
 	groupRunnerProblems,
 	groupRunnersByMachine,
 	hasAnyTodayOutcome,
@@ -67,6 +68,7 @@ import {
 	runnerStatus,
 	runnerTodayOutcomes,
 	type SkipCategory,
+	summarizeRunnerSkips,
 	type WorkAttemptProjection,
 } from "@/lib/work-runners";
 
@@ -194,20 +196,13 @@ function RunnerDetailsPanel({
 }) {
 	const skips = lane.duty?.skips?.entries ?? [];
 	const waiting = lane.duty?.activity?.waiting ?? [];
-	const idle = lane.duty?.idle;
+	const waitingRetryById = new Map<string, string>();
+	for (const item of waiting) {
+		if (item.retryAt) waitingRetryById.set(item.id, item.retryAt);
+	}
+	const skipSummary = summarizeRunnerSkips(lane);
 	const reliability = lane.duty?.reliability?.runners ?? [];
 	const recentRuns = runnerRecentRuns(lane, attempts);
-
-	const idleSummary = idle
-		? ([
-				idle.held > 0 ? `${idle.held} held` : null,
-				idle.waitingOnPerson > 0
-					? `${idle.waitingOnPerson} waiting on a person`
-					: null,
-				idle.noCoordinator > 0 ? `${idle.noCoordinator} no coordinator` : null,
-				idle.other > 0 ? `${idle.other} other` : null,
-			].filter(Boolean) as string[])
-		: [];
 
 	const observedAt = lane.duty?.observedAt ?? lane.observedAt;
 	const hasDiagnostics =
@@ -215,7 +210,9 @@ function RunnerDetailsPanel({
 		(lane.duty?.restartsLastHour ?? 0) > 0 ||
 		reliability.length > 0;
 	const hasSkips =
-		skips.length > 0 || waiting.length > 0 || idleSummary.length > 0;
+		skips.length > 0 ||
+		waiting.length > 0 ||
+		skipSummary.idleBreakdown.length > 0;
 	const hasRuns = recentRuns.length > 0;
 
 	return (
@@ -263,11 +260,15 @@ function RunnerDetailsPanel({
 						>
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<Text as="h4" role="control" weight="semibold" tone="strong">
-									Skipped tasks{skips.length > 0 ? ` (${skips.length})` : ""}
+									Skipped tasks
 								</Text>
-								{idleSummary.length > 0 ? (
-									<div className="flex flex-wrap gap-1.5">
-										{idleSummary.map((item) => (
+								{skipSummary.idleBreakdown.length > 0 ? (
+									<div className="flex flex-wrap items-center gap-1.5">
+										<Text as="span" role="caption" tone="secondary">
+											Totals ({skipSummary.idleTotal}
+											{skipSummary.incomplete ? "+" : ""}):
+										</Text>
+										{skipSummary.idleBreakdown.map((item) => (
 											<Badge key={item} variant="secondary">
 												{item}
 											</Badge>
@@ -275,10 +276,20 @@ function RunnerDetailsPanel({
 									</div>
 								) : null}
 							</div>
+							{skipSummary.sampleLabel ? (
+								<Text as="p" role="caption" tone="secondary">
+									{skipSummary.sampleLabel}
+								</Text>
+							) : null}
 							{skips.length > 0 ? (
 								<ul className="m-0 grid list-none gap-2 p-0">
 									{skips.map((skip) => {
 										const parsed = parseSkipReason(skip.reason);
+										const retryAt =
+											skip.retryAt ??
+											waitingRetryById.get(skip.workItemId) ??
+											null;
+										const detail = formatSkipDetail(parsed.detail, retryAt);
 										const title =
 											workTitles.get(skip.workItemId) ??
 											`Work ${skip.workItemId.slice(0, 8)}`;
@@ -302,7 +313,20 @@ function RunnerDetailsPanel({
 															</Text>
 														</Link>
 													</div>
-													<TimeWithTooltip iso={skip.since} now={now} />
+													<div className="flex flex-wrap items-center gap-2 text-kumo-subtle type-tedix-caption">
+														{retryAt ? (
+															<TimeWithTooltip
+																iso={retryAt}
+																now={now}
+																prefix="Retry"
+															/>
+														) : null}
+														<TimeWithTooltip
+															iso={skip.since}
+															now={now}
+															prefix={retryAt ? "Since" : undefined}
+														/>
+													</div>
 												</div>
 												<Text
 													as="p"
@@ -310,7 +334,7 @@ function RunnerDetailsPanel({
 													tone="secondary"
 													className="min-w-0 break-words"
 												>
-													{parsed.detail}
+													{detail}
 												</Text>
 											</li>
 										);
@@ -454,7 +478,7 @@ function RunnerRow({
 	const outcomes = runnerTodayOutcomes(lane, attempts, now);
 	const hasOutcomes = hasAnyTodayOutcome(outcomes);
 
-	const skipCount = lane.duty?.skips?.entries.length ?? 0;
+	const skipBadgeLabel = summarizeRunnerSkips(lane).rowBadgeLabel;
 
 	return (
 		<Fragment>
@@ -484,9 +508,9 @@ function RunnerRow({
 						>
 							{name}
 						</button>
-						{skipCount > 0 ? (
+						{skipBadgeLabel ? (
 							<Badge variant="secondary" className="shrink-0">
-								{skipCount} skipped
+								{skipBadgeLabel}
 							</Badge>
 						) : null}
 					</div>

@@ -256,10 +256,94 @@ describe("local dispatcher health", () => {
 		recordDispatcherSkips(directory, observedAt, observations);
 		const skips = collectDispatcherHealth(env, now)[0]?.duty?.skips;
 		expect(skips?.entries).toHaveLength(20);
+		expect(skips?.total).toBe(21);
 		expect(skips?.entries[0]).toEqual({
 			workItemId: observations[0]!.workItemId,
 			reason: `Paused <path> <session> ${"x".repeat(500)}`.slice(0, 500),
 			since,
+		});
+	});
+
+	test("keeps parked skip reason masked and stable while carrying typed retryAt", () => {
+		const { root, directory } = lane();
+		const env = { TEDIX_CONFIG_DIR: root };
+		const now = Date.parse("2026-11-28T17:00:00.000Z");
+		const since = "2026-11-28T16:55:00.000Z";
+		const observedAt = "2026-11-28T17:00:00.000Z";
+		const firstRetryAt = "2026-11-28T18:00:00.000Z";
+		const secondRetryAt = "2026-11-28T19:00:00.000Z";
+		const identity = {
+			id: "lane-key",
+			kind: "service" as const,
+			workspace: "fixture",
+			organization: "org_fixture",
+			executor: "opencode",
+		};
+		writeDispatcherHealthSource(directory, {
+			scope: [
+				"--workspace",
+				identity.workspace,
+				"--organization",
+				identity.organization,
+			],
+			executor: identity.executor,
+		});
+		recordDutyStatus(env, identity, { state: "running" }, now);
+		const item = {
+			id: "11111111-1111-4111-8111-111111111111",
+			version: 2,
+		};
+		const first = observeDispatcherSkip(
+			item,
+			`Error: Admission not ready: [{"code":"not_before","detail":"Failed 6 times in a row on this task version. Recheck at ${firstRetryAt}; revising the task wakes it sooner."}]`,
+			since,
+		);
+		const second = observeDispatcherSkip(
+			item,
+			`Error: Admission not ready: [{"code":"not_before","detail":"Failed 6 times in a row on this task version. Recheck at ${secondRetryAt}; revising the task wakes it sooner."}]`,
+			observedAt,
+			first,
+		);
+		const deferred = {
+			id: "22222222-2222-4222-8222-222222222222",
+			version: 1,
+		};
+		const explicitFirst = observeDispatcherSkip(
+			deferred,
+			"Admission retry is deferred",
+			since,
+			undefined,
+			Date.parse(firstRetryAt),
+		);
+		const explicitSecond = observeDispatcherSkip(
+			deferred,
+			"Admission retry is deferred",
+			observedAt,
+			explicitFirst,
+			Date.parse(secondRetryAt),
+		);
+		expect(second.repeated).toBe(true);
+		expect(second.since).toBe(since);
+		recordDispatcherSkips(directory, observedAt, [second, explicitSecond]);
+		const skips = collectDispatcherHealth(env, now)[0]?.duty?.skips;
+		expect(skips).toEqual({
+			observedAt,
+			total: 2,
+			entries: [
+				{
+					workItemId: item.id,
+					reason:
+						'Error: Admission not ready: [{"code":"not_before","detail":"Failed 6 times in a row on this task version. Recheck at <time>; revising the task wakes it sooner."}]',
+					since,
+					retryAt: secondRetryAt,
+				},
+				{
+					workItemId: deferred.id,
+					reason: "Admission retry is deferred",
+					since,
+					retryAt: secondRetryAt,
+				},
+			],
 		});
 	});
 

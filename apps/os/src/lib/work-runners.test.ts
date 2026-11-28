@@ -1,12 +1,14 @@
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
 import { describe, expect, it } from "vite-plus/test";
 import {
+	formatSkipDetail,
 	groupRunnerProblems,
 	groupRunnersByMachine,
 	parseSkipReason,
 	runnerRecentRuns,
 	runnerStatus,
 	runnerTodayOutcomes,
+	summarizeRunnerSkips,
 	type WorkAttemptProjection,
 } from "./work-runners";
 
@@ -148,6 +150,59 @@ describe("parseSkipReason", () => {
 		);
 		expect(parsed.category).toBe("approval");
 		expect(parsed.detail).toBe("Approval risk:high is missing");
+	});
+
+	it("removes literal <time> placeholders for both typed retryAt and older reports", () => {
+		const detail =
+			"Failed 6 times in a row on this task version. Recheck at <time>; revising the task wakes it sooner.";
+		const withRetry = formatSkipDetail(detail, "2026-11-28T18:00:00.000Z");
+		expect(withRetry).toBe(
+			"Failed 6 times in a row on this task version. Revising the task wakes it sooner.",
+		);
+		expect(withRetry).not.toContain("<time>");
+
+		const withoutRetry = formatSkipDetail(detail, null);
+		expect(withoutRetry).toBe(
+			"Failed 6 times in a row on this task version. Recheck time not reported by runner; revising the task wakes it sooner.",
+		);
+		expect(withoutRetry).not.toContain("<time>");
+	});
+});
+
+describe("summarizeRunnerSkips", () => {
+	it("distinguishes a 20-item sample from larger idle totals on older and current reports", () => {
+		const entries = Array.from({ length: 20 }, (_, i) => ({
+			workItemId: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+			reason: "Work has no ready coordinator selection",
+			since: "2026-11-28T16:30:00.000Z",
+		}));
+		const olderReport = makeReport({
+			duty: {
+				...makeReport().duty!,
+				idle: {
+					observedAt: "2026-11-28T16:36:20.000Z",
+					held: 0,
+					waitingOnPerson: 0,
+					noCoordinator: 23,
+					other: 5,
+					complete: true,
+				},
+				skips: {
+					observedAt: "2026-11-28T16:36:20.000Z",
+					entries,
+				},
+			},
+		});
+		const summary = summarizeRunnerSkips(olderReport);
+		expect(summary).toMatchObject({
+			sampleCount: 20,
+			totalCount: 28,
+			idleTotal: 28,
+			isSampled: true,
+			sampleLabel: "Sample: showing 20 of 28 skipped tasks",
+			rowBadgeLabel: "28 skipped",
+			idleBreakdown: ["23 no coordinator", "5 other"],
+		});
 	});
 });
 

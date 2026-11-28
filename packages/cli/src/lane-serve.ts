@@ -4854,7 +4854,11 @@ export class LaneDispatcher {
 		skips: Map<string, DispatcherSkipObservation>,
 		observedAt: string,
 	) {
-		const observeSkip = (item: DispatchItem, reason: string) => {
+		const observeSkip = (
+			item: DispatchItem,
+			reason: string,
+			retryAt?: string | number | null,
+		) => {
 			if (
 				item.disposition !== "accepted" ||
 				!matchesLaneAssignment(item, this.options.executor)
@@ -4867,6 +4871,7 @@ export class LaneDispatcher {
 					reason,
 					observedAt,
 					this.previousSkips.get(item.id),
+					retryAt,
 				),
 			);
 		};
@@ -5338,7 +5343,11 @@ export class LaneDispatcher {
 				) {
 					const key = `shared-deferral:${item.id}:${item.version}`;
 					if (Date.now() < (this.recheckAfter.get(key) ?? 0)) {
-						observeSkip(item, previous.note ?? "Deferred Work is not ready");
+						observeSkip(
+							item,
+							previous.note ?? "Deferred Work is not ready",
+							previous.admissionRetryAt ?? previous.recheckAt,
+						);
 						continue;
 					}
 					this.holdRecheck(key);
@@ -5354,6 +5363,7 @@ export class LaneDispatcher {
 						observeSkip(
 							item,
 							readiness.reasons[0]?.detail ?? "Deferred Work is not ready",
+							previous.admissionRetryAt ?? previous.recheckAt,
 						);
 						continue;
 					}
@@ -5366,7 +5376,11 @@ export class LaneDispatcher {
 				if (Date.now() < (previous?.admissionRetryAt ?? 0)) {
 					if (previous?.note && !isNotBeforeDeferral(previous))
 						this.admissionErrors.set(item.id, previous.note);
-					observeSkip(item, previous?.note ?? "Admission retry is deferred");
+					observeSkip(
+						item,
+						previous?.note ?? "Admission retry is deferred",
+						previous?.admissionRetryAt,
+					);
 					continue;
 				}
 				if (Date.now() < (previous?.preparationFailure?.retryAt ?? 0)) {
@@ -5378,7 +5392,11 @@ export class LaneDispatcher {
 						item,
 						new Error(previous!.preparationFailure!.message),
 					);
-					observeSkip(item, previous?.note ?? "Preparation retry is deferred");
+					observeSkip(
+						item,
+						previous?.note ?? "Preparation retry is deferred",
+						previous?.preparationFailure?.retryAt,
+					);
 					continue;
 				}
 				if (
@@ -5537,6 +5555,9 @@ export class LaneDispatcher {
 					observeSkip(
 						item,
 						`${reason}${previous.note ? `: ${previous.note}` : ""}`,
+						previous.recheckAt && Date.now() < previous.recheckAt
+							? previous.recheckAt
+							: undefined,
 					);
 					this.log(
 						"skipped",

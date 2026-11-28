@@ -166,10 +166,13 @@ describe("reported task references", () => {
 				lastProblem: null,
 				skips: {
 					observedAt: NOW,
+					total: 25,
 					entries: [own, foreign, done].map((workItemId) => ({
 						workItemId,
 						reason: "Missing coordinator selection",
 						since: NOW,
+						retryAt:
+							workItemId === own ? "2026-10-30T11:00:00.000Z" : undefined,
 					})),
 				},
 				activity: {
@@ -218,6 +221,10 @@ describe("reported task references", () => {
 		expect(
 			out.data[0]!.duty!.skips?.entries.map(({ workItemId }) => workItemId),
 		).toEqual([own]);
+		expect(out.data[0]!.duty!.skips?.entries[0]?.retryAt).toBe(
+			"2026-10-30T11:00:00.000Z",
+		);
+		expect(out.data[0]!.duty!.skips?.total).toBe(23);
 		expect(JSON.stringify(out)).not.toContain("Foreign title");
 		expect(mocks.listDispatcherWorkReferences).toHaveBeenCalledWith(
 			{},
