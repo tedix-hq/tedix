@@ -10,7 +10,6 @@
  *
  * @module @tedix/mcp/mcp/server-factory
  */
-import { joinableInFlight } from "../lib/request-local-in-flight";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { ATTENTION_GUIDANCE } from "./attention-guidance";
 import {
@@ -32,7 +31,7 @@ import { createMcpLogger } from "../log";
 import { type ApiClient, getApiClient } from "../lib/api-client";
 import { releaseAggregateSchemaCaches } from "../aggregate-surface-cache";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
-import { JOINED_LOAD_BUDGET_MS, joinInFlightLoad } from "../lib/step-budget";
+import { joinInFlightLoad } from "../lib/step-budget";
 import { withUpstreamRetry } from "../upstream";
 import {
 	type CallerAuthType,
@@ -285,14 +284,6 @@ export async function getAppContext(
 			buildCachedAppData(preload, Date.now() + CACHE_TTL_MS),
 		);
 	}
-
-	const inFlight = joinableInFlight(appContextInFlight, appId);
-	if (inFlight)
-		return joinInFlightLoad(appContextInFlight, appId, inFlight, {
-			step: "app_context_join",
-			budgetMs: JOINED_LOAD_BUDGET_MS,
-			resource: appSlug,
-		});
 
 	const client = getApiClient({
 		serviceFetch: env.API_SERVICE,

@@ -1,5 +1,4 @@
 import type { ApiClient } from "../lib/api-client";
-import { joinableInFlight } from "../lib/request-local-in-flight";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import { CACHE_TIER_BUDGET_MS, withStepBudget } from "../lib/step-budget";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "../upstream";
@@ -135,7 +134,6 @@ const skillSummaryCache = new Map<
 	string,
 	{ summaries: CachedSkillSummary[]; expiresAt: number }
 >();
-const skillSummaryInFlight = new Map<string, Promise<CachedSkillSummary[]>>();
 
 function cacheSkillSummaries(
 	key: string,
@@ -254,59 +252,49 @@ export async function getCachedSkillSummaries(params: {
 	// per app across the whole fan-out.
 	if (breakerIsOpen()) return [];
 
-	const inFlight = joinableInFlight(skillSummaryInFlight, key);
-	if (inFlight) return inFlight;
-
-	const request = (async (): Promise<CachedSkillSummary[]> => {
-		// L2 (durable, cross-isolate) before the remote listByApp fan-out.
-		const l2 = await readSkillSummaryL2(key);
-		if (l2) {
-			cacheSkillSummaries(key, {
-				summaries: l2,
-				expiresAt: Date.now() + SKILL_SUMMARY_CACHE_TTL_MS,
-			});
-			return l2;
-		}
-		try {
-			const result = await withTimeout(
-				params.apiClient.skills.listByApp({
-					appId: params.appId,
-					tediId: params.tediId,
-					summaryOnly: true,
-					...(params.limit ? { limit: params.limit } : {}),
-				}),
-				SKILL_SUMMARY_FETCH_TIMEOUT_MS,
-				`skills.listByApp(${params.appId})`,
-			);
-			const summaries = result.summaries ?? [];
-			recordSkillSummarySuccess();
-			cacheSkillSummaries(key, {
-				summaries,
-				expiresAt: Date.now() + SKILL_SUMMARY_CACHE_TTL_MS,
-			});
-			// Only successful reads are written durably — a flap-induced empty
-			// (the catch branch) must not poison the colo for 5 minutes.
-			await writeSkillSummaryL2(key, summaries);
-			return summaries;
-		} catch (error) {
-			recordSkillSummaryFailure();
-			if (cached) return cached.summaries;
-			console.warn(
-				`[MCP] Optional skill summary lookup skipped for ${params.appId}:`,
-				error instanceof Error ? error.message : error,
-			);
-			cacheSkillSummaries(key, {
-				summaries: [],
-				expiresAt: Date.now() + SKILL_SUMMARY_NEGATIVE_CACHE_TTL_MS,
-			});
-			return [];
-		}
-	})().finally(() => {
-		skillSummaryInFlight.delete(key);
-	});
-
-	skillSummaryInFlight.set(key, request);
-	return request;
+	// L2 (durable, cross-isolate) before the remote listByApp fan-out.
+	const l2 = await readSkillSummaryL2(key);
+	if (l2) {
+		cacheSkillSummaries(key, {
+			summaries: l2,
+			expiresAt: Date.now() + SKILL_SUMMARY_CACHE_TTL_MS,
+		});
+		return l2;
+	}
+	try {
+		const result = await withTimeout(
+			params.apiClient.skills.listByApp({
+				appId: params.appId,
+				tediId: params.tediId,
+				summaryOnly: true,
+				...(params.limit ? { limit: params.limit } : {}),
+			}),
+			SKILL_SUMMARY_FETCH_TIMEOUT_MS,
+			`skills.listByApp(${params.appId})`,
+		);
+		const summaries = result.summaries ?? [];
+		recordSkillSummarySuccess();
+		cacheSkillSummaries(key, {
+			summaries,
+			expiresAt: Date.now() + SKILL_SUMMARY_CACHE_TTL_MS,
+		});
+		// Only successful reads are written durably — a flap-induced empty
+		// (the catch branch) must not poison the colo for 5 minutes.
+		await writeSkillSummaryL2(key, summaries);
+		return summaries;
+	} catch (error) {
+		recordSkillSummaryFailure();
+		if (cached) return cached.summaries;
+		console.warn(
+			`[MCP] Optional skill summary lookup skipped for ${params.appId}:`,
+			error instanceof Error ? error.message : error,
+		);
+		cacheSkillSummaries(key, {
+			summaries: [],
+			expiresAt: Date.now() + SKILL_SUMMARY_NEGATIVE_CACHE_TTL_MS,
+		});
+		return [];
+	}
 }
 
 /**

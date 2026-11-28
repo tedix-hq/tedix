@@ -3,7 +3,6 @@ import type {
 	AggregatedMcpSurface,
 	InternalAppTool,
 } from "./aggregate-types";
-import { joinableInFlight } from "./lib/request-local-in-flight";
 import { readAggregateActivationEpoch } from "./aggregate-activation-epoch";
 import { compileDiscoveryShard } from "./aggregate-discovery-shards";
 import { withAggregateConnectionProvider } from "./aggregate-host-defaults";
@@ -238,20 +237,6 @@ async function aggregateAndPrefixToolsCached(
 	if (cached && cached.expiresAt > Date.now()) {
 		touchAggregateSurface(cacheKey);
 		return cached.result;
-	}
-
-	const inFlight = joinableInFlight(aggregateSurfaceInFlight, cacheKey);
-	if (inFlight) {
-		return joinAggregateLoad(
-			inFlight,
-			cacheKey,
-			env,
-			rootSlug,
-			"joined",
-			undefined,
-			cacheSnapshot,
-			visited.size > 0,
-		);
 	}
 
 	const loadPromise = (async () => {

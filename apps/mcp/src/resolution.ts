@@ -2,7 +2,6 @@
  * MCP Worker — App resolution and caching
  */
 
-import { joinableInFlight } from "./lib/request-local-in-flight";
 import type { AppMetadata, AppTool } from "@tedix/api-contract/schemas/app";
 import type { HostnameInfo } from "./hostname";
 import { getApiClient } from "./lib/api-client";
@@ -10,7 +9,6 @@ import { setBoundedCacheEntry } from "./lib/bounded-cache";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import {
 	CACHE_TIER_BUDGET_MS,
-	JOINED_LOAD_BUDGET_MS,
 	StepBudgetExceededError,
 	joinInFlightLoad,
 	trackInFlightLoad,
@@ -383,28 +381,6 @@ export async function resolveAppFromHostname(
 		? `${cacheKey}\nepoch:${epoch ?? "legacy"}`
 		: `${cacheKey}\nepoch-unavailable:${crypto.randomUUID()}`;
 
-	const inFlight = joinableInFlight(appResolutionInFlight, loadKey);
-	if (inFlight) {
-		// Another request owns this load. Bound our wait by the joiner budget,
-		// not the owner's wedge bound: if the owner's request has ended, its
-		// timers never fire and the shared promise never settles.
-		try {
-			return await joinInFlightLoad(appResolutionInFlight, loadKey, inFlight, {
-				step: "app_resolution_join",
-				budgetMs: JOINED_LOAD_BUDGET_MS,
-				resource: cacheKey,
-			});
-		} catch (error) {
-			return serveStaleResolutionOrThrow(env, cacheKey, epoch, error);
-		}
-	}
-
-	// Everything below — including the L2 read — must sit inside the promise that
-	// gets registered in `appResolutionInFlight`, and that registration must
-	// happen with no `await` between the check above and the set below. An await
-	// there lets two concurrent callers both pass the check and both start their
-	// own resolve, which is the thundering herd onto a warming apps/api that this
-	// map exists to prevent. (Caught by the "evicts a timed-out resolver" test.)
 	const client = getApiClient({
 		serviceFetch: env.API_SERVICE,
 		headers: { "X-Tedix-Tedi-Scopes": "apps:read" },

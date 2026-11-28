@@ -1,10 +1,8 @@
 import { type ApiClient, getApiClient } from "./lib/api-client";
-import { joinableInFlight } from "./lib/request-local-in-flight";
 import type { InternalResolveResult } from "./aggregate-types";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 import { setBoundedCacheEntry } from "./lib/bounded-cache";
 import {
-	JOINED_LOAD_BUDGET_MS,
 	StepBudgetExceededError,
 	trackInFlightLoad,
 	withStepBudget,
@@ -167,63 +165,59 @@ export async function loadInternalTools(
 	const staleReady = new Promise<InternalResolveResult>((resolve) => {
 		serveStale = resolve;
 	});
-	let pending = joinableInFlight(internalToolInFlight, cacheKey);
-	const ownsLoad = !pending;
-	if (!pending) {
-		pending = (async () => {
-			let stale = cached?.result;
-			let expired = !!cached;
-			try {
-				const durable = cached?.invalidated
-					? null
-					: await readToolDefinitionsL2<UpstreamAppWithTools>(
-							cacheKey,
-							upstreamSlug,
-							() => {
-								expired = true;
-							},
-						);
-				if (durable?.payload.app) {
-					stale = toInternalResolveResult(upstreamSlug, durable.payload);
-					rememberInternalTools(cacheKey, stale);
-					if (!durable.stale) return stale;
-					serveStale?.(stale);
-				}
-				logToolDefinitionsMiss(
-					cacheKey,
-					cached?.invalidated
-						? "invalidated_by_scope"
-						: expired || durable
-							? "expired"
-							: "never_set",
-				);
-				const result = await fetchUpstream();
-				const resolved = toInternalResolveResult(upstreamSlug, result);
-				rememberInternalTools(cacheKey, resolved);
-				if (result.app)
-					await writeToolDefinitionsL2(cacheKey, result, ctx, upstreamSlug);
-				return resolved;
-			} catch (error) {
-				logToolDefinitionsMiss(cacheKey, "fetch_failed");
-				if (!stale) throw error;
-				// Keep the fallback through refusals; the ordinary L1 TTL spaces retries.
+	const pending = (async () => {
+		let stale = cached?.result;
+		let expired = !!cached;
+		try {
+			const durable = cached?.invalidated
+				? null
+				: await readToolDefinitionsL2<UpstreamAppWithTools>(
+						cacheKey,
+						upstreamSlug,
+						() => {
+							expired = true;
+						},
+					);
+			if (durable?.payload.app) {
+				stale = toInternalResolveResult(upstreamSlug, durable.payload);
 				rememberInternalTools(cacheKey, stale);
-				return stale;
+				if (!durable.stale) return stale;
+				serveStale?.(stale);
 			}
-		})();
-		toolDefinitionsReady.set(pending, Promise.race([pending, staleReady]));
-		trackInFlightLoad(internalToolInFlight, cacheKey, pending, {
-			step: "internal_tool_in_flight",
-			wedgeEvictMs: INTERNAL_TOOL_WEDGE_EVICT_MS,
-			resource: upstreamSlug,
-		});
-		ctx?.waitUntil(pending.catch(() => {}));
-	}
+			logToolDefinitionsMiss(
+				cacheKey,
+				cached?.invalidated
+					? "invalidated_by_scope"
+					: expired || durable
+						? "expired"
+						: "never_set",
+			);
+			const result = await fetchUpstream();
+			const resolved = toInternalResolveResult(upstreamSlug, result);
+			rememberInternalTools(cacheKey, resolved);
+			if (result.app)
+				await writeToolDefinitionsL2(cacheKey, result, ctx, upstreamSlug);
+			return resolved;
+		} catch (error) {
+			logToolDefinitionsMiss(cacheKey, "fetch_failed");
+			if (!stale) throw error;
+			// Keep the fallback through refusals; the ordinary L1 TTL spaces retries.
+			rememberInternalTools(cacheKey, stale);
+			return stale;
+		}
+	})();
+	toolDefinitionsReady.set(pending, Promise.race([pending, staleReady]));
+	trackInFlightLoad(internalToolInFlight, cacheKey, pending, {
+		step: "internal_tool_in_flight",
+		wedgeEvictMs: INTERNAL_TOOL_WEDGE_EVICT_MS,
+		resource: upstreamSlug,
+	});
+	ctx?.waitUntil(pending.catch(() => {}));
 	if (cached) return cached.result;
 	try {
 		return await withStepBudget(
 			"internal_tool_join",
-			ownsLoad ? INTERNAL_TOOL_WEDGE_EVICT_MS : JOINED_LOAD_BUDGET_MS,
+			INTERNAL_TOOL_WEDGE_EVICT_MS,
 			toolDefinitionsReady.get(pending) ?? pending,
 			upstreamSlug,
 		);

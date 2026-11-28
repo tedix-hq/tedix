@@ -17,7 +17,6 @@
  * Per docs/engineering/platform/auth.md and Descope's own MCP Gateway pattern (one MCP server per
  * tenant), the resource server is the canonical enforcement point.
  */
-import { joinableInFlight } from "./request-local-in-flight";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
@@ -47,7 +46,6 @@ type OrgTenantLookup =
 const ORG_TENANT_TTL_MS = 5 * 60_000; // 5 minutes — orgs rarely change tenant id
 const MAX_ORG_TENANT_CACHE_ENTRIES = 500;
 const orgTenantCache = new Map<string, CachedOrgTenant>();
-const orgTenantInFlight = new Map<string, Promise<OrgTenantLookup>>();
 
 function normalizeDescopeTenantId(
 	org:
@@ -94,10 +92,8 @@ async function getOrgDescopeTenantId(
 	if (cached && Date.now() < cached.expiresAt) {
 		return { resolved: true, descopeTenantId: cached.descopeTenantId };
 	}
-	const inFlight = joinableInFlight(orgTenantInFlight, orgId);
-	if (inFlight) return inFlight;
 
-	const work = (async (): Promise<OrgTenantLookup> => {
+	const lookup = await (async (): Promise<OrgTenantLookup> => {
 		const d1TenantId = await getOrgDescopeTenantIdFromD1(orgId, env);
 		if (d1TenantId !== undefined) {
 			return { resolved: true, descopeTenantId: d1TenantId };
@@ -117,24 +113,18 @@ async function getOrgDescopeTenantId(
 			return { resolved: false };
 		}
 	})();
-	orgTenantInFlight.set(orgId, work);
-	try {
-		const lookup = await work;
-		if (lookup.resolved) {
-			setBoundedCacheEntry(
-				orgTenantCache,
-				orgId,
-				{
-					descopeTenantId: lookup.descopeTenantId,
-					expiresAt: Date.now() + ORG_TENANT_TTL_MS,
-				},
-				MAX_ORG_TENANT_CACHE_ENTRIES,
-			);
-		}
-		return lookup;
-	} finally {
-		orgTenantInFlight.delete(orgId);
+	if (lookup.resolved) {
+		setBoundedCacheEntry(
+			orgTenantCache,
+			orgId,
+			{
+				descopeTenantId: lookup.descopeTenantId,
+				expiresAt: Date.now() + ORG_TENANT_TTL_MS,
+			},
+			MAX_ORG_TENANT_CACHE_ENTRIES,
+		);
 	}
+	return lookup;
 }
 
 /**
