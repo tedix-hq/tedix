@@ -22,6 +22,7 @@ import {
 	organizationMembers,
 	organizationPurposeCharters,
 	osGadgetRevisions,
+	tediApprovalRequests,
 	workItems,
 } from "../schema-pg/core";
 import { pgTableDdl } from "./pg-schema-ddl";
@@ -170,6 +171,16 @@ it("preserves reviewed Postgres schema semantics across regeneration", () => {
 	);
 	expect(pgTableDdl(osGadgetRevisions).join("\n")).toContain(
 		'INDEX "os_gadget_revisions_card_source_org_idx"',
+	);
+	const approvalsDdl = pgTableDdl(tediApprovalRequests).join("\n");
+	expect(approvalsDdl).toContain(
+		'INDEX "idx_approval_requests_delegated_owner"',
+	);
+	expect(approvalsDdl).toContain(
+		'INDEX "idx_approval_requests_pending_expiry"',
+	);
+	expect(approvalsDdl).toContain(
+		'INDEX "idx_approval_requests_open_execution"',
 	);
 	expect(pgTableDdl(auditDeliveryOutbox).join("\n")).toContain(
 		'INDEX "idx_audit_delivery_outbox_org_timestamp"',

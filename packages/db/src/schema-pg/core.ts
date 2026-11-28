@@ -9573,6 +9573,9 @@ export const tediApprovalRequests = pgTable(
 			t["expiresAt"],
 		),
 		index("idx_approval_requests_resolved").on(t["resolvedAt"]),
+		index("idx_approval_requests_delegated_owner")
+			.on(t["orgId"], t["delegatedOwnerId"], t["resolvedAt"])
+			.where(sql`${t["delegatedOwnerId"]} IS NOT NULL`),
 		index("idx_approval_requests_org_created").on(t["orgId"], t["createdAt"]),
 		index("idx_approval_requests_org_status_created").on(
 			t["orgId"],
@@ -9580,6 +9583,14 @@ export const tediApprovalRequests = pgTable(
 			t["createdAt"],
 		),
 		index("idx_approval_requests_tedi_status").on(t["tediId"], t["status"]),
+		index("idx_approval_requests_pending_expiry")
+			.on(t["expiresAt"])
+			.where(sql`${t["status"]} = 'pending'`),
+		index("idx_approval_requests_open_execution")
+			.on(t["executionStatus"], t["expiresAt"])
+			.where(
+				sql`${t["status"]} = 'approved' AND ${t["actionType"]} = 'mcp.tool_call' AND ${t["executionStatus"]} IN ('queued', 'running', 'failed') AND ${t["executionDismissedAt"]} IS NULL`,
+			),
 		foreignKey({
 			name: "tedi_approval_requests_tedi_id_tedis_id_fk",
 			columns: [t["tediId"]],

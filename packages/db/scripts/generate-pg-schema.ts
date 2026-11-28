@@ -86,6 +86,37 @@ const portedIndexes: Record<string, (keys: Map<string, string>) => string> = {
 		const manifest = columnKey(keys, "os_gadget_revisions", "manifest");
 		return `index("os_gadget_revisions_card_source_org_idx").on(t[${orgId}], t[${gadgetId}], t[${id}]).where(sql\`((\${t[${manifest}]}::jsonb #>> '{entry}') IN ('tedix:app/card-review', 'tedix:app/decision-deck') OR ((\${t[${manifest}]}::jsonb #>> '{entry}') = 'tedix:runtime/v1' AND (\${t[${manifest}]}::jsonb #>> '{config,settings,workView}') = 'deck'))\`),`;
 	},
+	"tedi_approval_requests.idx_approval_requests_delegated_owner": (keys) => {
+		const orgId = columnKey(keys, "tedi_approval_requests", "org_id");
+		const delegatedOwnerId = columnKey(
+			keys,
+			"tedi_approval_requests",
+			"delegated_owner_id",
+		);
+		const resolvedAt = columnKey(keys, "tedi_approval_requests", "resolved_at");
+		return `index("idx_approval_requests_delegated_owner").on(t[${orgId}], t[${delegatedOwnerId}], t[${resolvedAt}]).where(sql\`\${t[${delegatedOwnerId}]} IS NOT NULL\`),`;
+	},
+	"tedi_approval_requests.idx_approval_requests_pending_expiry": (keys) => {
+		const expiresAt = columnKey(keys, "tedi_approval_requests", "expires_at");
+		const status = columnKey(keys, "tedi_approval_requests", "status");
+		return `index("idx_approval_requests_pending_expiry").on(t[${expiresAt}]).where(sql\`\${t[${status}]} = 'pending'\`),`;
+	},
+	"tedi_approval_requests.idx_approval_requests_open_execution": (keys) => {
+		const status = columnKey(keys, "tedi_approval_requests", "status");
+		const actionType = columnKey(keys, "tedi_approval_requests", "action_type");
+		const executionStatus = columnKey(
+			keys,
+			"tedi_approval_requests",
+			"execution_status",
+		);
+		const executionDismissedAt = columnKey(
+			keys,
+			"tedi_approval_requests",
+			"execution_dismissed_at",
+		);
+		const expiresAt = columnKey(keys, "tedi_approval_requests", "expires_at");
+		return `index("idx_approval_requests_open_execution").on(t[${executionStatus}], t[${expiresAt}]).where(sql\`\${t[${status}]} = 'approved' AND \${t[${actionType}]} = 'mcp.tool_call' AND \${t[${executionStatus}]} IN ('queued', 'running', 'failed') AND \${t[${executionDismissedAt}]} IS NULL\`),`;
+	},
 	// Postgres btree entries are capped near 2.7 KB and reports can be longer, so
 	// keep whether a report exists rather than indexing unbounded report text.
 	"work_items.idx_work_items_observer_report_woken": (keys) => {
