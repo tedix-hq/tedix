@@ -964,7 +964,7 @@ export function applyDemoPack(
 			disposition: "accepted",
 			workKind: "coding",
 			riskLevel: "low",
-			priority: "medium",
+			priority: "normal",
 			accountableOwnerType: null,
 			accountableOwnerId: null,
 		},

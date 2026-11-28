@@ -25,7 +25,10 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { createRouterClient } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import {
+	auditDeliveryOutbox,
+	auditEvents,
+} from "@tedix/db/schema/audit-events";
 import { providerInstallations } from "@tedix/db/schema/provider-installations";
 import { projects } from "@tedix/db/schema/projects";
 import {
@@ -124,6 +127,7 @@ export function createEnv(
 			skillRunArtifacts,
 			userConfigs,
 			auditEvents,
+			auditDeliveryOutbox,
 			workspaceFeedLedger,
 			workspaceFeedCursors,
 			workspaceActivity,

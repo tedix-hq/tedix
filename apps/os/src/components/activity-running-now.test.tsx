@@ -63,7 +63,7 @@ function row() {
 			disposition: "accepted",
 			workKind: "coding",
 			riskLevel: "low",
-			priority: "medium",
+			priority: "normal",
 			projectId,
 			accountableOwnerType: null,
 			accountableOwnerId: null,

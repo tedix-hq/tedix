@@ -2156,6 +2156,10 @@
 		{
 			"name": "20261128113748_work_priority/migration.sql",
 			"sha256": "5a543efca0986cfdf6d0641b6ec38bfa994a459aafa595d28f68686a3236de6b"
+		},
+		{
+			"name": "20261128144222_work_interaction_delegated_undo_guard/migration.sql",
+			"sha256": "3e9a318e3cce2303be33b99f740ee1278fa4eb880f008901d25b46ff08f262c7"
 		}
 	]
 }

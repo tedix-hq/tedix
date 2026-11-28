@@ -545,6 +545,10 @@ describe("owner policy against a real local D1 facade", () => {
 				readObservations: [],
 				collectionReads: [],
 				ownerHostSession: undefined,
+				returnedOpaqueByNamespace: new Map(),
+				credentialMissingCalls: 0,
+				discoverResultChars: 0,
+				workerLoads: 0,
 			};
 			const groups = buildNamespaceGroups(
 				agent as never,
@@ -738,6 +742,7 @@ describe("owner policy against a real local D1 facade", () => {
 				failureBudget: new IdenticalFailureBudget(),
 				toolReceipts: [],
 				trust: { untrusted: new Set(), trusted: new Set() },
+				returnedOpaqueByNamespace: new Map(),
 			};
 			const replayGroups = buildNamespaceGroups(
 				replayAgent as never,

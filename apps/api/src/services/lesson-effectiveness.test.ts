@@ -15,6 +15,7 @@ import {
 	memoryFactCitations,
 } from "@tedix/db/schema";
 import { memoryFacts } from "@tedix/db/schema/memory-graph";
+import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
@@ -37,8 +38,18 @@ function setup(): { db: DbClient; sqlite: DatabaseSync } {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(
-		schemaDdl(memoryFacts, memoryFactCitations, memoryFactCitationBackfills),
+		schemaDdl(
+			organizations,
+			memoryFacts,
+			memoryFactCitations,
+			memoryFactCitationBackfills,
+		),
 	);
+	sqlite
+		.prepare(
+			"INSERT INTO organizations (id, name, slug, metadata) VALUES (?, 'Example', 'example', '{}')",
+		)
+		.run(ORG);
 	// The generated DDL leaves out SQL defaults; D1 has CURRENT_TIMESTAMP.
 	const ddl = schemaDdl(learningInteractionEvents).replace(
 		/(created_at\W*\s+text\s+NOT NULL)/i,

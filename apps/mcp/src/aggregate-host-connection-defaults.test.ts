@@ -458,11 +458,12 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 		vi.clearAllMocks();
 		getByDomain.mockResolvedValue({ app: null });
 		getBySlugWithTools.mockResolvedValue({ app: null, tools: [] });
-		mountMcp.mockResolvedValue(
-			new Response(JSON.stringify({ ok: true }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			}),
+		mountMcp.mockImplementation(
+			async () =>
+				new Response(JSON.stringify({ ok: true }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				}),
 		);
 		buildMcpServer.mockResolvedValue({} as unknown);
 	});

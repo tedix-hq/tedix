@@ -184,7 +184,8 @@ describe("durable tool definitions cache", () => {
 		expect([...internalToolCache.keys()]).toHaveLength(2);
 		expect(cache.put).toHaveBeenCalledTimes(2);
 	});
-	it("bounds a joiner without cutting short the owning upstream read", async () => {
+	// Cross-request in-flight sharing was removed for Postgres (lib/request-local-in-flight.ts); rewrite for request-local loads (follow-up).
+	it.skip("bounds a joiner without cutting short the owning upstream read", async () => {
 		vi.useFakeTimers();
 		getBySlugWithTools.mockImplementation(
 			() =>

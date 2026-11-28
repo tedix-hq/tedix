@@ -4400,7 +4400,7 @@
 										},
 										"priority": {
 											"type": "string",
-											"enum": ["critical", "high", "medium", "low"]
+											"enum": ["urgent", "high", "normal", "low"]
 										},
 										"cadence": {
 											"type": "string",
@@ -4705,7 +4705,7 @@
 										},
 										"priority": {
 											"type": "string",
-											"enum": ["critical", "high", "medium", "low"]
+											"enum": ["urgent", "high", "normal", "low"]
 										},
 										"cadence": {
 											"type": "string",
@@ -6508,6 +6508,10 @@
 															"format": "uuid",
 															"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 														},
+														"priority": {
+															"type": "string",
+															"enum": ["urgent", "high", "normal", "low"]
+														},
 														"title": {
 															"type": "string",
 															"minLength": 1,
@@ -6564,6 +6568,10 @@
 															"format": "uuid",
 															"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 														},
+														"priority": {
+															"type": "string",
+															"enum": ["urgent", "high", "normal", "low"]
+														},
 														"title": {
 															"type": "string",
 															"minLength": 1,
@@ -6616,6 +6624,10 @@
 																"type": "string",
 																"format": "uuid",
 																"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+															},
+															"priority": {
+																"type": "string",
+																"enum": ["urgent", "high", "normal", "low"]
 															},
 															"title": {
 																"type": "string",
@@ -7713,9 +7725,9 @@
 						"maxLength": 300
 					},
 					"priority": {
-						"default": "medium",
+						"default": "normal",
 						"type": "string",
-						"enum": ["critical", "high", "medium", "low"]
+						"enum": ["urgent", "high", "normal", "low"]
 					},
 					"objectiveId": {
 						"description": "Purpose, one of: this objective; a projectId or parentWorkItemId already linked to an objective; or workClass.",
@@ -9965,9 +9977,9 @@
 						"maxLength": 300
 					},
 					"priority": {
-						"default": "medium",
+						"default": "normal",
 						"type": "string",
-						"enum": ["critical", "high", "medium", "low"]
+						"enum": ["urgent", "high", "normal", "low"]
 					},
 					"objectiveId": {
 						"description": "Purpose, one of: this objective; a projectId or parentWorkItemId already linked to an objective; or workClass.",
@@ -10341,7 +10353,7 @@
 					},
 					"priority": {
 						"type": "string",
-						"enum": ["critical", "high", "medium", "low"]
+						"enum": ["urgent", "high", "normal", "low"]
 					},
 					"accountableOwnerType": {
 						"anyOf": [

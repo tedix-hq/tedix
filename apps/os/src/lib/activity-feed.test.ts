@@ -374,7 +374,7 @@ describe("attempt result projections", () => {
 				disposition: "accepted",
 				workKind: "coding",
 				riskLevel: "medium",
-				priority: "medium",
+				priority: "normal",
 				accountableOwnerType: null,
 				accountableOwnerId: null,
 			},

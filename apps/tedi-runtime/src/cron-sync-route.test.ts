@@ -179,7 +179,15 @@ const cronSync = (search = "") =>
 
 // --- a policy read that fails never resurrects opted-out defaults ---
 const policyDb = (first: () => Promise<unknown>) => ({
-	prepare: () => ({ bind: () => ({ first }) }),
+	prepare: () => ({
+		bind: () => ({
+			first,
+			all: async () => {
+				const row = await first();
+				return { results: row ? [row] : [], success: true, meta: {} };
+			},
+		}),
+	}),
 });
 
 // An empty policy stays idle; a custom cognitive template runs only as configured.
@@ -226,7 +234,9 @@ const policyDb = (first: () => Promise<unknown>) => ({
 	console.error = (...args) => errors.push(args);
 	try {
 		const load = await agent.loadPolicyPackCronTemplates("tedi-1");
-		assert.deepEqual(load, { ok: false, templates: [], error: "d1 down" });
+		assert.equal(load.ok, false);
+		assert.deepEqual(load.templates, []);
+		assert.match(load.error ?? "", /Failed query:/);
 		const governance = await agent.loadTediGovernance("tedi-1");
 		assert.equal(governance.budgets.browserBudgetDaily, 0);
 		assert.equal(governance.toolPolicy.browser, "always-approve");
@@ -234,11 +244,14 @@ const policyDb = (first: () => Promise<unknown>) => ({
 			assert.equal(calls.length, 1);
 			assert.partialDeepStrictEqual(calls[0]?.[1], {
 				exception: {
-					type: "Error",
-					message: "d1 down",
+					type: "DrizzleQueryError",
 					cause: {
 						type: "Error",
-						message: "D1_ERROR: database is overloaded: 7429",
+						message: "d1 down",
+						cause: {
+							type: "Error",
+							message: "D1_ERROR: database is overloaded: 7429",
+						},
 					},
 				},
 			});

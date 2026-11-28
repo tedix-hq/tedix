@@ -158,7 +158,7 @@ describe("private CMS deprovision endpoint", () => {
 			deletedSiteBuilderObjects: 4,
 		});
 		expect(authority.hasExactCmsDeprovisionAuthority).toHaveBeenCalledWith(
-			env.DB,
+			expect.objectContaining({ $client: env.DB }),
 			{ siteId: SITE_ID, slug: "acme" },
 		);
 		expect(dispatch.fetch).toHaveBeenCalledTimes(2);

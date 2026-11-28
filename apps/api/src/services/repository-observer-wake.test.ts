@@ -36,6 +36,7 @@ vi.mock("@tedix/db/queries/repository-observer", () => ({
 	createRepositoryObservation: deps.create,
 	claimRepositoryObserverWake: deps.claim,
 	releaseRepositoryObserverWake: deps.release,
+	settleRecoveredRepositoryShipObservations: vi.fn(async () => 0),
 }));
 import { observeRepositoryEvent } from "./repository-observer";
 

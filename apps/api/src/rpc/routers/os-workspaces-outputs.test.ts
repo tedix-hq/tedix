@@ -11,7 +11,7 @@ import {
 
 import { unzipSync } from "fflate";
 import { createRouterClient } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { osCollaborationProposals } from "@tedix/db/schema/os-workspaces";
@@ -1043,8 +1043,8 @@ describe("outputs", () => {
 
 		const audit = await createDbClient(c.env.DB)
 			.select()
-			.from(auditEvents)
-			.where(eq(auditEvents.action, "os.output.moved"));
+			.from(auditDeliveryOutbox)
+			.where(eq(auditDeliveryOutbox.action, "os.output.moved"));
 		expect(audit).toHaveLength(1);
 		expect(audit[0]?.resourceId).toBe(created.output.id);
 		// Same workspace is a no-op; another org's workspace and output stay hidden.
@@ -1123,8 +1123,8 @@ describe("outputs", () => {
 		expect(longCopy.output.workspaceId).toBe(workspace.id);
 		const audit = await createDbClient(c.env.DB)
 			.select()
-			.from(auditEvents)
-			.where(eq(auditEvents.action, "os.output.duplicated"));
+			.from(auditDeliveryOutbox)
+			.where(eq(auditDeliveryOutbox.action, "os.output.duplicated"));
 		expect(audit.map((event) => event.resourceId)).toEqual([
 			copy.output.id,
 			named.output.id,
@@ -3793,8 +3793,8 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			audit: (
 				await db
 					.select()
-					.from(auditEvents)
-					.where(eq(auditEvents.resourceId, output.id))
+					.from(auditDeliveryOutbox)
+					.where(eq(auditDeliveryOutbox.resourceId, output.id))
 			).length,
 		});
 		let revision = 1;

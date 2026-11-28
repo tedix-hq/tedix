@@ -162,6 +162,7 @@ export async function loadInternalTools(
 ): Promise<InternalResolveResult> {
 	const cached = internalToolCache.get(cacheKey);
 	if (cached && cached.expiresAt > Date.now()) return cached.result;
+	if (cached && internalToolInFlight.has(cacheKey)) return cached.result;
 	let serveStale: ((result: InternalResolveResult) => void) | undefined;
 	const staleReady = new Promise<InternalResolveResult>((resolve) => {
 		serveStale = resolve;

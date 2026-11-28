@@ -5,7 +5,7 @@
  */
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import {
 	chatDispatchIdempotency,
 	kernelConversations,
@@ -324,13 +324,13 @@ describe("purge_archived_os_items", () => {
 
 		const receipts = await t.db
 			.select()
-			.from(auditEvents)
-			.where(eq(auditEvents.resourceId, gone.id));
+			.from(auditDeliveryOutbox)
+			.where(eq(auditDeliveryOutbox.resourceId, gone.id));
 		expect(receipts.map((row) => row.action)).toContain("os.workspace.deleted");
 		const summary = await t.db
 			.select()
-			.from(auditEvents)
-			.where(eq(auditEvents.resourceId, result.purgeId));
+			.from(auditDeliveryOutbox)
+			.where(eq(auditDeliveryOutbox.resourceId, result.purgeId));
 		expect(summary.map((row) => row.action)).toEqual([
 			"os.archived_items.purged",
 		]);
@@ -400,8 +400,8 @@ describe("purge_archived_os_items", () => {
 		expect(again.conversations).toMatchObject({ examined: 2, eligible: 0 });
 		const receipts = await t.db
 			.select()
-			.from(auditEvents)
-			.where(eq(auditEvents.action, "kernel.conversation.deleted"));
+			.from(auditDeliveryOutbox)
+			.where(eq(auditDeliveryOutbox.action, "kernel.conversation.deleted"));
 		expect(receipts.map((row) => row.resourceId).sort()).toEqual([
 			"chat-archived",
 			"chat-soft-deleted",

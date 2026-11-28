@@ -455,6 +455,7 @@ it("resolves reported Work only within the requested tenant and chunks large ref
 				id: "ready",
 				title: "Ready",
 				disposition: "accepted",
+				priority: "normal",
 				completedAt: null,
 			},
 		]);

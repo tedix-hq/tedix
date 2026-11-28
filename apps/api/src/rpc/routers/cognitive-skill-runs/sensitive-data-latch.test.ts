@@ -1,6 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import {
+	auditDeliveryOutbox,
+	auditEvents,
+} from "@tedix/db/schema/audit-events";
 import { skillRuns } from "@tedix/db/schema/cognitive";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -27,7 +30,13 @@ function harness() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(
-		schemaDdl(organizationMembers, skillRuns, kernelRuntimeRuns, auditEvents),
+		schemaDdl(
+			organizationMembers,
+			skillRuns,
+			kernelRuntimeRuns,
+			auditEvents,
+			auditDeliveryOutbox,
+		),
 	);
 	sqlite
 		.prepare(
@@ -125,7 +134,7 @@ describe("run sensitive-data lock", () => {
 
 		const rows = h.sqlite
 			.prepare(
-				"SELECT actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_events",
+				"SELECT actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_delivery_outbox",
 			)
 			.all() as Array<Record<string, string>>;
 		expect(rows).toHaveLength(1);

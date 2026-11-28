@@ -21,7 +21,10 @@ import {
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import {
+	auditDeliveryOutbox,
+	auditEvents,
+} from "@tedix/db/schema/audit-events";
 import { osSharesContractRouter } from "../rpc/routers/os-shares";
 import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";
 import {
@@ -104,6 +107,7 @@ async function fixture(options: { triggers?: unknown[] } = {}) {
 		schemaDdl(
 			organizations,
 			auditEvents,
+			auditDeliveryOutbox,
 			organizationMembers,
 			osWorkspaces,
 			osGadgets,
@@ -1680,7 +1684,7 @@ describe("owner-approved guest skill reads", () => {
 		]);
 		await owner.shares.update({ shareId: f.link.id, guestSkillReadSlots: [] });
 		expect((await listed()).guestRefusal).toMatchObject({ slot: "research" });
-		const audits = await f.db.select().from(auditEvents);
+		const audits = await f.db.select().from(auditDeliveryOutbox);
 		expect(
 			audits.some(
 				(a) =>

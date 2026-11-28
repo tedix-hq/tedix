@@ -47,7 +47,6 @@ describe("template-aware CMS constraints", () => {
 		const tedixPaths = TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE.tedix;
 		for (const path of [
 			"src/layouts/BaseMarketing.astro",
-			"src/lib/platform-branding.ts",
 			"src/styles/tokens.css",
 			"src/components/blocks/Hero.astro",
 			"src/components/blocks/TextWithImage.astro",
@@ -63,6 +62,8 @@ describe("template-aware CMS constraints", () => {
 			expect(marketingPaths, path).toContain(path);
 			expect(tedixPaths, path).not.toContain(path);
 		}
+		expect(marketingPaths).toContain("src/lib/platform-branding.ts");
+		expect(tedixPaths).toContain("src/lib/platform-branding.ts");
 		expect(marketingPaths).not.toContain("src/components/blocks/types.ts");
 		expect(marketingPaths).toContain("src/pages/[slug].astro");
 		expect(marketingPaths).toContain("src/pages/kontakt.astro");

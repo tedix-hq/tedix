@@ -1022,22 +1022,27 @@ describe("CMS database deprovisioning", () => {
 	});
 
 	test("recovery bundle lookup rejects duplicate active rows", async () => {
-		const all = vi
+		const row = (version: number, etag: string, isActive: number) => [
+			`bundle-${version}`,
+			"tenant",
+			version,
+			`r2/tenant/v${version}`,
+			"index.mjs",
+			etag,
+			"{}",
+			null,
+			isActive,
+			"2026-11-28T00:00:00.000Z",
+			"2026-11-28T00:00:00.000Z",
+			null,
+			null,
+		];
+		const raw = vi
 			.fn()
-			.mockResolvedValueOnce({
-				results: [
-					{ version: 83, etag: "old", isActive: 1 },
-					{ version: 84, etag: "new", isActive: 1 },
-				],
-			})
-			.mockResolvedValueOnce({
-				results: [
-					{ version: 83, etag: "old", isActive: 0 },
-					{ version: 84, etag: "new", isActive: 1 },
-				],
-			});
+			.mockResolvedValueOnce([row(83, "old", 1), row(84, "new", 1)])
+			.mockResolvedValueOnce([row(83, "old", 0), row(84, "new", 1)]);
 		const env = {
-			PLATFORM_DB: { prepare: () => ({ bind: () => ({ all }) }) },
+			PLATFORM_DB: { prepare: () => ({ bind: () => ({ raw }) }) },
 			TENANT_BUNDLES: {},
 		};
 		expect(await lookupUniqueRecoveryBundle(env as never, "tenant")).toBeNull();
@@ -1046,7 +1051,7 @@ describe("CMS database deprovisioning", () => {
 			version: 84,
 			etag: "new",
 		});
-		expect(all).toHaveBeenCalledTimes(2);
+		expect(raw).toHaveBeenCalledTimes(2);
 	});
 
 	test("does not resolve an active site or touch a Durable Object for a public bookmark request", async () => {

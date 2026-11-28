@@ -122,39 +122,57 @@ for (const store of ["d1", "postgres"] as const)
 				name: "Trees",
 				createdAt: at,
 			});
-			await db.insert(coreTable(db, workItems)).values([
-				{
-					id: "task",
-					orgId: "orchard",
-					projectId: "trees",
-					title: "Harvest 100%_",
-					disposition: "accepted",
-					sourceIntentId: "harvest",
-					admissionSpecRevision: "spec-task",
-					createdAt: at,
-					metadata: { nested: { value: "retained" } },
-				},
-				{
-					id: "held",
-					orgId: "orchard",
-					title: "Held",
-					disposition: "accepted",
-					dispatchState: "held",
-					admissionSpecRevision: "spec-held",
-					createdAt: at,
-					metadata: {
-						laneDispatch: { reason: "Review dependencies" },
-						needsProject: true,
+			if (store === "postgres") {
+				// Seed rows before the maintain_work_item_org_counts migration runs,
+				// using only columns present at that migration point (priority_level
+				// is added by a later migration in `install()`).
+				await db.run(
+					sql`INSERT INTO "work_items" ("id", "org_id", "project_id", "title", "disposition", "source_intent_id", "admission_spec_revision", "created_at", "metadata")
+						VALUES ('task', 'orchard', 'trees', 'Harvest 100%_', 'accepted', 'harvest', 'spec-task', ${at}, ${JSON.stringify({ nested: { value: "retained" } })}::jsonb)`,
+				);
+				await db.run(
+					sql`INSERT INTO "work_items" ("id", "org_id", "title", "disposition", "dispatch_state", "admission_spec_revision", "created_at", "metadata")
+						VALUES ('held', 'orchard', 'Held', 'accepted', 'held', 'spec-held', ${at}, ${JSON.stringify({ laneDispatch: { reason: "Review dependencies" }, needsProject: true })}::jsonb)`,
+				);
+				await db.run(
+					sql`INSERT INTO "work_items" ("id", "org_id", "title", "admission_spec_revision", "created_at")
+						VALUES ('foreign', 'river', 'Foreign', 'spec-foreign', ${at})`,
+				);
+			} else {
+				await db.insert(coreTable(db, workItems)).values([
+					{
+						id: "task",
+						orgId: "orchard",
+						projectId: "trees",
+						title: "Harvest 100%_",
+						disposition: "accepted",
+						sourceIntentId: "harvest",
+						admissionSpecRevision: "spec-task",
+						createdAt: at,
+						metadata: { nested: { value: "retained" } },
 					},
-				},
-				{
-					id: "foreign",
-					orgId: "river",
-					title: "Foreign",
-					admissionSpecRevision: "spec-foreign",
-					createdAt: at,
-				},
-			]);
+					{
+						id: "held",
+						orgId: "orchard",
+						title: "Held",
+						disposition: "accepted",
+						dispatchState: "held",
+						admissionSpecRevision: "spec-held",
+						createdAt: at,
+						metadata: {
+							laneDispatch: { reason: "Review dependencies" },
+							needsProject: true,
+						},
+					},
+					{
+						id: "foreign",
+						orgId: "river",
+						title: "Foreign",
+						admissionSpecRevision: "spec-foreign",
+						createdAt: at,
+					},
+				]);
+			}
 			await install?.();
 			await db.insert(coreTable(db, workAdmissions)).values({
 				id: "admission",
@@ -597,7 +615,10 @@ for (const store of ["d1", "postgres"] as const)
 						: event.payload,
 				]),
 			).toEqual([
-				["work.created", { workItemVersion: 1 }],
+				[
+					"work.created",
+					{ priority: { from: null, to: "normal" }, workItemVersion: 1 },
+				],
 				["work.accepted", { workItemVersion: 2 }],
 				[
 					"work.specification_updated",

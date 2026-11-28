@@ -20,8 +20,12 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient, implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { createDbClient } from "@tedix/db/client";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import {
+	auditDeliveryOutbox,
+	auditEvents,
+} from "@tedix/db/schema/audit-events";
 import { osApprovalRules } from "@tedix/db/schema/os-approval-rules";
 import { organizations } from "@tedix/db/schema/organizations";
 import { providerInstallations } from "@tedix/db/schema/provider-installations";
@@ -94,6 +98,7 @@ function createEnv(): CloudflareEnv {
 			osApprovalRules,
 			userConfigs,
 			auditEvents,
+			auditDeliveryOutbox,
 			workspaceFeedLedger,
 			workspaceFeedCursors,
 			workspaceActivity,
@@ -188,7 +193,7 @@ function readAudit(
 	organizationId = "org-1",
 ) {
 	return getAuditEventsByResource(
-		createDbClient(env.DB) as never,
+		coreDb(env),
 		organizationId,
 		resourceType,
 		resourceId,
@@ -197,7 +202,7 @@ function readAudit(
 
 async function countAllAuditRows(env: CloudflareEnv): Promise<number> {
 	const result = await env.DB.prepare(
-		"SELECT COUNT(*) AS total FROM audit_events",
+		"SELECT (SELECT COUNT(*) FROM audit_events) + (SELECT COUNT(*) FROM audit_delivery_outbox) AS total",
 	).first<{ total: number }>();
 	return result?.total ?? 0;
 }
@@ -727,6 +732,7 @@ describe("Tedix OS audit emission", () => {
 	});
 
 	it("keeps the mutation successful when the audit write fails", async () => {
+		await env.DB.prepare("DROP TABLE audit_delivery_outbox").run();
 		await env.DB.prepare("DROP TABLE audit_events").run();
 		const errors: unknown[] = [];
 		const original = console.error;

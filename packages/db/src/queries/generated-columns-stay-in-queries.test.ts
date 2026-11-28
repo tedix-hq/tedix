@@ -21,56 +21,68 @@ import { prefixedColumns } from "../utils/select";
 // Generated columns exist for WHERE, ORDER BY and indexes. A row that carries
 // one fails every response contract that allows no extra properties, which is
 // how MCP checks a tool result.
-const tables: [string, SQLiteTable, Record<string, SQLiteColumn>, string[]][] =
+const tables: [
+	string,
+	SQLiteTable,
+	Record<string, SQLiteColumn>,
+	string[],
+	string[],
+][] = [
 	[
+		"workItems",
+		workItems,
+		workItemStoredColumns,
 		[
-			"workItems",
-			workItems,
-			workItemStoredColumns,
-			[
-				"repositoryObserver",
-				"report",
-				"observerWokenAt",
-				"metadataExecutor",
-				"metadataSource",
-				"delegationRootId",
-			],
+			"repositoryObserver",
+			"report",
+			"observerWokenAt",
+			"metadataExecutor",
+			"metadataSource",
+			"delegationRootId",
 		],
+		// Retained on the table so D1 does not drop/rebuild work_items; omitted from stored reads.
+		["legacyPriority"],
+	],
+	[
+		"kernelRuntimeRuns",
+		kernelRuntimeRuns,
+		kernelRuntimeRunStoredColumns,
+		["workItemId", "targetTediId"],
+		[],
+	],
+	[
+		"tediApprovalRequests",
+		tediApprovalRequests,
+		approvalRequestStoredColumns,
 		[
-			"kernelRuntimeRuns",
-			kernelRuntimeRuns,
-			kernelRuntimeRunStoredColumns,
-			["workItemId", "targetTediId"],
+			"workItemId",
+			"executionStatus",
+			"executionDismissedAt",
+			"consumedAt",
+			"delegatedOwnerId",
 		],
-		[
-			"tediApprovalRequests",
-			tediApprovalRequests,
-			approvalRequestStoredColumns,
-			[
-				"workItemId",
-				"executionStatus",
-				"executionDismissedAt",
-				"consumedAt",
-				"delegatedOwnerId",
-			],
-		],
-		[
-			"workInteractions",
-			workInteractions,
-			workInteractionStoredColumns,
-			["source", "delegatedOwnerId"],
-		],
-	];
+		[],
+	],
+	[
+		"workInteractions",
+		workInteractions,
+		workInteractionStoredColumns,
+		["source", "delegatedOwnerId"],
+		[],
+	],
+];
 
 it.each(tables)(
 	"%s rows are read without generated columns",
-	(_name, table, stored, generated) => {
+	(_name, table, stored, generated, omittedLegacy) => {
 		const all = getColumns(table) as Record<string, SQLiteColumn>;
 		const expected = Object.keys(all).filter((key) => !all[key]?.generated);
 		expect(Object.keys(all).filter((key) => all[key]?.generated)).toEqual(
 			generated,
 		);
-		expect(Object.keys(stored)).toEqual(expected);
+		expect(Object.keys(stored)).toEqual(
+			expected.filter((key) => !omittedLegacy.includes(key)),
+		);
 		expect(Object.keys(prefixedColumns(table, "joined"))).toEqual(expected);
 	},
 );

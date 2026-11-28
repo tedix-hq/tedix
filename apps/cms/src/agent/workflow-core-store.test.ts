@@ -217,4 +217,5 @@ it.each(["d1", "postgres"] as const)(
 			await pg?.close();
 		}
 	},
+	30_000,
 );

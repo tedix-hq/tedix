@@ -2,7 +2,10 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { organizations } from "@tedix/db/schema/organizations";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import {
+	auditDeliveryOutbox,
+	auditEvents,
+} from "@tedix/db/schema/audit-events";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import type { Context } from "hono";
@@ -228,7 +231,7 @@ describe("handleDescopeAuditWebhook body cap", () => {
 function auditFixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(schemaDdl(organizations));
-	sqlite.exec(schemaDdl(auditEvents));
+	sqlite.exec(schemaDdl(auditEvents, auditDeliveryOutbox));
 	for (const suffix of ["a", "b"])
 		sqlite
 			.prepare(
@@ -239,7 +242,9 @@ function auditFixture() {
 		sqlite,
 		binding: createD1Facade(sqlite),
 		rows: () =>
-			sqlite.prepare("SELECT * FROM audit_events ORDER BY actor_id").all(),
+			sqlite
+				.prepare("SELECT * FROM audit_delivery_outbox ORDER BY actor_id")
+				.all(),
 	};
 }
 const auditEvent = (actorId: string) => ({
@@ -328,7 +333,7 @@ describe("Descope durable batch acknowledgement", () => {
 		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			f.sqlite.exec(
-				"CREATE TRIGGER synthetic_failure BEFORE INSERT ON audit_events WHEN NEW.actor_id='middle' BEGIN SELECT RAISE(ABORT,'private-ingestion-error-marker'); END;",
+				"CREATE TRIGGER synthetic_failure BEFORE INSERT ON audit_delivery_outbox WHEN NEW.actor_id='middle' BEGIN SELECT RAISE(ABORT,'private-ingestion-error-marker'); END;",
 			);
 			const payload = [
 				auditEvent("first"),

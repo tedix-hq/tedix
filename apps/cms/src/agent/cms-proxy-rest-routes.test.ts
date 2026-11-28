@@ -524,19 +524,26 @@ describe("get_site_overview", () => {
 						bind(slug: string) {
 							boundSlugs.push(slug);
 							return {
-								first: async () => ({
-									templateSlug: "marketing",
-									publicUrl: "https://tedix.dev/apps/insights/",
-								}),
-								all: async () => ({
-									results: [
-										{
-											version: 12,
-											isActive: 1,
-											sourceRevision: `artifacts-commit:${"a".repeat(40)}`,
-										},
-									],
-								}),
+								raw: async () =>
+									sql.includes("cms_sites")
+										? [["marketing", "https://tedix.dev/apps/insights/"]]
+										: [
+												[
+													"bundle-12",
+													slug,
+													12,
+													`r2/${slug}/v12`,
+													"index.mjs",
+													"etag-12",
+													"{}",
+													`artifacts-commit:${"a".repeat(40)}`,
+													1,
+													"2026-11-28T00:00:00.000Z",
+													"2026-11-28T00:00:00.000Z",
+													null,
+													null,
+												],
+											],
 							};
 						},
 					};

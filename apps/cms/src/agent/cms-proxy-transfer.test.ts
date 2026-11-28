@@ -32,6 +32,7 @@ function database(owners: Record<string, string | null>): D1Database {
 			bind: (slug: string) => ({
 				first: async () =>
 					owners[slug] ? { organizationId: owners[slug] } : null,
+				raw: async () => (owners[slug] ? [[owners[slug], null]] : []),
 			}),
 		}),
 	} as unknown as D1Database;

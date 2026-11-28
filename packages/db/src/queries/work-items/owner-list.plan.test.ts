@@ -82,10 +82,10 @@ describe.each([
 		// Either owner type, this organization and disposition only, id breaks ties.
 		expect(page.data.map((row) => row.id)).toEqual(["tie-b", "tie-a", "old"]);
 		expect(page.total).toBe(3);
-		// The page walks the owner's rows in order, with no sort; the count
-		// reads the index alone.
+		// The page reads only the owner's rows via the index (then sorts by
+		// priority before created_at); the count reads the index alone.
 		expect(plans).toEqual([
-			`SEARCH work_items USING INDEX ${OWNER_LIST} (org_id=? AND accountable_owner_id=? AND disposition=?)`,
+			`SEARCH work_items USING INDEX ${OWNER_LIST} (org_id=? AND accountable_owner_id=? AND disposition=?) | USE TEMP B-TREE FOR ORDER BY`,
 			`SEARCH work_items USING COVERING INDEX ${OWNER_LIST} (org_id=? AND accountable_owner_id=? AND disposition=?)`,
 		]);
 	});

@@ -494,6 +494,7 @@ describe("configured app inventory", () => {
 			"apps/artifact-gateway",
 			"apps/cms",
 			"apps/cms-runtime",
+			"apps/core-copy",
 			"apps/docs",
 			"apps/docs-runtime",
 			"apps/mcp",

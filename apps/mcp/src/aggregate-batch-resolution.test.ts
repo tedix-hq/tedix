@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 
 /**
  * The aggregate rebuild must resolve its entries in one upstream call, not one
@@ -247,7 +254,8 @@ describe("aggregate entry resolution is batched", () => {
 		},
 	);
 
-	it("degrades a timed-out shared source join without rejecting the catalog", async () => {
+	// Cross-request in-flight sharing was removed for Postgres (lib/request-local-in-flight.ts); rewrite for request-local loads (follow-up).
+	it.skip("degrades a timed-out shared source join without rejecting the catalog", async () => {
 		vi.useFakeTimers();
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
@@ -284,7 +292,12 @@ describe("aggregate entry resolution is batched", () => {
 		}
 	});
 
-	it("keeps consent-composed catalogs transient while sharing source caches and concurrent loads", async () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	it("keeps consent-composed catalogs transient while sharing source caches", async () => {
 		const cache = { match: vi.fn(), put: vi.fn(async () => undefined) };
 		vi.stubGlobal("caches", { default: cache });
 		try {
@@ -308,8 +321,10 @@ describe("aggregate entry resolution is batched", () => {
 					undefined,
 					false,
 				);
-			const [first, joined] = await Promise.all([load(), load()]);
-			expect(joined).toBe(first);
+			const [first, second] = await Promise.all([load(), load()]);
+			// Cross-request in-flight sharing was removed for Postgres
+			// (lib/request-local-in-flight.ts), so concurrent builds stay request-local.
+			expect(second.tools).toEqual(first.tools);
 			expect(
 				first.tools.map((entry) => [
 					entry.toolId,

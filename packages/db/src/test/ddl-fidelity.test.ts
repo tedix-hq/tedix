@@ -33,7 +33,10 @@ import * as personalDelegations from "../schema/personal-resource-delegations";
 import * as calendarCoordinator from "../schema/calendar-coordinator";
 
 /** Tables a test may create that the platform schema deliberately does not own. */
-const UNOWNED_TABLES = new Set<string>();
+const UNOWNED_TABLES = new Set<string>([
+	// Postgres migration ledger owned by apps/core-copy, not D1 packages/db schema.
+	"core_copy_migrations",
+]);
 
 const QUERIES_DIR = new URL("../queries/", import.meta.url).pathname;
 

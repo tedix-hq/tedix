@@ -1,7 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import {
+	auditDeliveryOutbox,
+	auditEvents,
+} from "@tedix/db/schema/audit-events";
 import { tediApprovalDependencyEvents } from "@tedix/db/schema/approval-simulations";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
@@ -184,6 +187,7 @@ async function fixture(
 			tediApprovalRequests,
 			tediApprovalDependencyEvents,
 			auditEvents,
+			auditDeliveryOutbox,
 			decisionEdges,
 		),
 	);
@@ -1325,7 +1329,7 @@ describe("Home approve with changes", () => {
 		);
 		const audit = f.sqlite
 			.prepare(
-				"SELECT metadata FROM audit_events WHERE resource_id = 'editable-write'",
+				"SELECT metadata FROM audit_delivery_outbox WHERE resource_id = 'editable-write'",
 			)
 			.get() as { metadata: string };
 		expect(JSON.parse(audit.metadata)).toMatchObject({
