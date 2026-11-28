@@ -16,15 +16,18 @@ const portableFetch = vi.hoisted(() => {
 	return { requests };
 });
 const api = vi.hoisted(() => ({
-	handlers: {} as Record<string, (input: unknown) => unknown>,
+	handlers: {} as Record<
+		string,
+		(input: unknown, options?: { signal?: AbortSignal }) => unknown
+	>,
 }));
 vi.mock("@/lib/api", () => {
 	const client = (path: string[]): unknown =>
 		new Proxy(
-			(input: unknown) => {
+			(input: unknown, options?: { signal?: AbortSignal }) => {
 				const key = path.join(".");
 				calls.push({ path: key, input });
-				return Promise.resolve(api.handlers[key]?.(input) ?? {});
+				return Promise.resolve(api.handlers[key]?.(input, options) ?? {});
 			},
 			{
 				get: (_target, name) =>
@@ -68,6 +71,7 @@ import {
 	withPageFocus,
 } from "./os-quick-chat";
 import { setPageFocus } from "@/lib/page-focus";
+import { trackOsDeparture } from "@/lib/reload-safety";
 
 describe("OS quick chat dogfood", () => {
 	it("keeps publishing route context after the loader hands off to the runtime", () => {
@@ -830,4 +834,72 @@ describe("OsQuickChat mount", () => {
 			}
 		},
 	);
+
+	it("suppresses widget.initialization reporting when navigation aborts organizations.get, and still reports live failures", async () => {
+		const runInitFailure = async (mode: "departure" | "unmount" | "live") => {
+			reported.length = 0;
+			vi.stubEnv("MODE", "development");
+			vi.stubGlobal("__LOCAL_DEMO_ENABLED__", false);
+			let rejectOrg!: (error: unknown) => void;
+			let receivedSignal: AbortSignal | undefined;
+			api.handlers = {
+				"userSettings.getContext": () => ({
+					organization: { id: "org-1", slug: "acme", name: "Acme" },
+					authority: { permissions: ["os:run"] },
+				}),
+				"organizations.get": (_input, options) => {
+					receivedSignal = options?.signal;
+					return new Promise((_resolve, reject) => {
+						rejectOrg = reject;
+					});
+				},
+			};
+			const stopDeparture = trackOsDeparture(window);
+			const host = document.createElement("div");
+			document.body.append(host);
+			const root = createRoot(host);
+			(window as unknown as { Tedix?: unknown }).Tedix = {
+				init: vi.fn(),
+				context: vi.fn(),
+				on: () => () => {},
+				shutdown: vi.fn(),
+			};
+			try {
+				await act(async () => root.render(createElement(OsQuickChat)));
+				const script = document.querySelector<HTMLScriptElement>(
+					"script[data-tedix-os-quick-chat]",
+				)!;
+				await act(async () => {
+					script.dispatchEvent(new Event("load"));
+					await vi.waitFor(() => expect(rejectOrg).toBeTypeOf("function"));
+				});
+				if (mode === "departure") {
+					window.dispatchEvent(new Event("pagehide"));
+					rejectOrg(new TypeError("Failed to fetch"));
+				} else if (mode === "unmount") {
+					await act(async () => root.unmount());
+					expect(receivedSignal?.aborted).toBe(true);
+					rejectOrg(new TypeError("Failed to fetch"));
+				} else {
+					rejectOrg(new TypeError("Failed to fetch"));
+				}
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			} finally {
+				stopDeparture();
+				if (mode !== "unmount") await act(async () => root.unmount());
+				host.remove();
+				delete (window as unknown as { Tedix?: unknown }).Tedix;
+			}
+		};
+
+		await runInitFailure("departure");
+		expect(reported).toEqual([]);
+
+		await runInitFailure("unmount");
+		expect(reported).toEqual([]);
+
+		await runInitFailure("live");
+		expect(reported).toHaveLength(1);
+		expect(reported[0]?.[0]).toBe("widget.initialization");
+	});
 });

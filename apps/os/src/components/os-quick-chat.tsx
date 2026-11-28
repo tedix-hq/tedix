@@ -19,6 +19,7 @@ import {
 	type QuickChatHomeDeps,
 } from "@/lib/quick-chat-home";
 import { reportOsIssue } from "@/lib/error-reporting/install";
+import { isOsDocumentLeaving } from "@/lib/reload-safety";
 import {
 	defaultTediWidgetConfig,
 	resolveTediWidgetConfig,
@@ -533,6 +534,7 @@ export function OsQuickChat() {
 		)
 			return;
 		let disposed = false;
+		const initController = new AbortController();
 		let lifecycleAnalyticsEnabled = false;
 		const disposers: Array<() => void> = [];
 		const recordLifecycle = (event: {
@@ -646,10 +648,14 @@ export function OsQuickChat() {
 						),
 					),
 				);
-				const context = await osApi.userSettings.getContext({});
-				const organization = await osApi.organizations.get({
-					organizationId: context.organization.id,
-				});
+				const context = await osApi.userSettings.getContext(
+					{},
+					{ signal: initController.signal },
+				);
+				const organization = await osApi.organizations.get(
+					{ organizationId: context.organization.id },
+					{ signal: initController.signal },
+				);
 				if (disposed || !window.Tedix) return;
 				const config = resolveTediWidgetConfig(organization);
 				lifecycleAnalyticsEnabled = config.analyticsEnabled === true;
@@ -769,12 +775,19 @@ export function OsQuickChat() {
 				);
 				applyLauncherSuppression(window.location.pathname);
 			})().catch((error) => {
+				if (
+					disposed ||
+					initController.signal.aborted ||
+					isOsDocumentLeaving(document)
+				)
+					return;
 				reportOsIssue("widget.initialization", error);
 			});
 		});
 		document.body.append(script);
 		return () => {
 			disposed = true;
+			initController.abort();
 			portableRouteAdapterRef.current = null;
 			disposers.forEach((dispose) => dispose());
 			window.Tedix?.shutdown();

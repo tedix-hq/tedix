@@ -71,10 +71,10 @@ export function hasUnsavedOsInput(doc: Document): boolean {
 }
 
 /**
- * How long after `beforeunload` a failed lazy import is blamed on the
- * departure. Safari stops the page's in-flight loads as soon as a document
- * navigation starts, so those imports reject within moments, while the old
- * page is still running.
+ * How long after `beforeunload` or `pagehide` a failed fetch or lazy import is
+ * blamed on the departure. Browsers abort the page's in-flight requests as
+ * soon as a document navigation starts, so those promises reject within
+ * moments while the old page is still running.
  */
 export const OS_DEPARTURE_WINDOW_MS = 5_000;
 
@@ -84,9 +84,14 @@ const departures = new WeakMap<Document, number>();
 export function trackOsDeparture(win: Window): () => void {
 	const doc = win.document;
 	const markLeaving = () => departures.set(doc, performance.now());
+	const clearLeaving = () => departures.delete(doc);
 	win.addEventListener("beforeunload", markLeaving);
+	win.addEventListener("pagehide", markLeaving);
+	win.addEventListener("pageshow", clearLeaving);
 	return () => {
 		win.removeEventListener("beforeunload", markLeaving);
+		win.removeEventListener("pagehide", markLeaving);
+		win.removeEventListener("pageshow", clearLeaving);
 		departures.delete(doc);
 	};
 }
