@@ -34,6 +34,51 @@ describe("public-egress secret scanning", () => {
 		return { catalogTransport, ctx };
 	};
 
+	it("keeps a successful workflow tool result when an R2 reference marker cannot be written", async () => {
+		const { ctx } = context("block");
+		const missingReference = "missingRef0123456789".repeat(3);
+		const storedReference = "storedRef0123456789".repeat(3);
+		const data = { references: [missingReference, storedReference] };
+		const storedKeys = new Set<string>();
+		const put = vi
+			.fn(async (key: string) => {
+				storedKeys.add(key);
+			})
+			.mockRejectedValueOnce(new Error("R2 put failed (10043)"));
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const workflowCtx = {
+			...ctx,
+			catalogTransport: async () => data,
+			env: {
+				AGGREGATE_CACHE: {
+					put,
+					head: async (key: string) => (storedKeys.has(key) ? {} : null),
+				},
+			},
+			callerIdentity: {
+				tediId: "tedi",
+				skillRunId: "run",
+				workflowCallId: "call",
+				workflowExecutionEpoch: 0,
+			},
+		} as unknown as ToolExecutionContext<ToolConfig>;
+
+		try {
+			expect(
+				await new ToolHandler().execute({ query: "work" }, workflowCtx),
+			).toEqual({ status: 200, data });
+			expect(put).toHaveBeenCalledTimes(2);
+			expect(
+				await checkSecretEgress({ ref: storedReference }, { ...workflowCtx }),
+			).toBeNull();
+			expect(
+				await checkSecretEgress({ ref: missingReference }, { ...workflowCtx }),
+			).toMatchObject({ status: 403, data: { code: "SECRET_EGRESS_DENIED" } });
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("blocks a nested token and names only the matched pattern", async () => {
 		const { catalogTransport, ctx } = context("block");
 		const token = ["ghp", "0123456789abcdefghij0123"].join("_");

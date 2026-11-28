@@ -70,6 +70,20 @@ export async function recordWorkflowReturnedReferences(
 	collectReturnedOpaqueValues(result, returned);
 	// Independent immutable markers preserve concurrent tool results. Only
 	// hashes are stored; provider-shaped secrets are excluded by the collector.
-	for (const value of returned)
-		await ctx.env!.AGGREGATE_CACHE.put(await referenceKey(scope, value), "1");
+	let failed = 0;
+	for (const value of returned) {
+		const key = await referenceKey(scope, value);
+		try {
+			await ctx.env!.AGGREGATE_CACHE.put(key, "1");
+		} catch {
+			// Keep the successful tool response. A missing marker grants no exemption.
+			failed++;
+		}
+	}
+	if (failed > 0) {
+		console.warn("workflow_returned_reference_writes_failed", {
+			failed,
+			candidates: returned.size,
+		});
+	}
 }
