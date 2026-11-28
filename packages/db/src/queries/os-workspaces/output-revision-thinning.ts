@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
+import { insertionSequence, unixTime } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/cognitive-runtime";
 import {
@@ -101,14 +102,15 @@ function outputRevisionUnreferenced(
 export async function getOutputIndexMaxRowid(
 	db: DbQueryClient,
 ): Promise<number> {
+	const i = coreTable(db, d1WorkspaceOutputIndex);
+	const cursor = insertionSequence(db, i);
 	const [row] = await db
 		.select({
-			maxRowid:
-				sql<number>`coalesce(max(${d1WorkspaceOutputIndex}.rowid), 0)`.as(
-					"max_rowid",
-				),
+			maxRowid: sql<number>`coalesce(max(${cursor}), 0)`
+				.mapWith(Number)
+				.as("max_rowid"),
 		})
-		.from(d1WorkspaceOutputIndex);
+		.from(i);
 	return row?.maxRowid ?? 0;
 }
 
@@ -139,9 +141,11 @@ export async function listObjectOutputThinningCandidates(
 		!params.autosaveNote
 	)
 		throw new Error("Invalid output thinning bounds");
-	const i = d1WorkspaceOutputIndex;
-	const indexRowid = sql<number>`${i}.rowid`;
+	const i = coreTable(db, d1WorkspaceOutputIndex);
+	const indexRowid = insertionSequence(db, i);
 	const window = sql`CAST(${OUTPUT_THINNING_WINDOW_SECONDS} AS INTEGER)`;
+	const rowEpoch = unixTime(db, i.revisionCreatedAt);
+	const keptEpoch = unixTime(db, sql`kept.revision_created_at`);
 	return db
 		.select({
 			rowid: indexRowid.as("index_rowid"),
@@ -150,7 +154,9 @@ export async function listObjectOutputThinningCandidates(
 			workspaceId: i.workspaceId,
 			outputId: i.outputId,
 			revision: i.revision,
-			bytes: sql<number>`coalesce(${i.contentBytes}, 0)`.as("revision_bytes"),
+			bytes: sql<number>`coalesce(${i.contentBytes}, 0)`
+				.mapWith(Number)
+				.as("revision_bytes"),
 			bodyR2Key: i.bodyR2Key,
 		})
 		.from(i)
@@ -158,13 +164,13 @@ export async function listObjectOutputThinningCandidates(
 
  AND ${i.revisionCreatedByKind} = 'user' AND ${i.skillRunId} IS NULL
  AND substr(${i.note}, 1, ${params.autosaveNote.length}) = ${params.autosaveNote}
- AND unixepoch(${i.revisionCreatedAt}) < ${Math.floor(Date.parse(params.olderThan) / 1000)}
+ AND ${rowEpoch} < ${Math.floor(Date.parse(params.olderThan) / 1000)}
  AND ${i.isCurrent} = 0
  AND ${i.revision} > (SELECT min(first.revision) FROM ${i} AS first WHERE first.output_id = ${i.outputId})
  AND ${i.revision} < (SELECT max(newest.revision) FROM ${i} AS newest WHERE newest.output_id = ${i.outputId})
  AND EXISTS (SELECT 1 FROM ${i} AS kept WHERE kept.output_id = ${i.outputId}
  AND kept.revision_created_by_kind = ${i.revisionCreatedByKind} AND kept.revision_created_by_id = ${i.revisionCreatedById}
- AND kept.revision > ${i.revision} AND unixepoch(kept.revision_created_at) / ${window} = unixepoch(${i.revisionCreatedAt}) / ${window})
+ AND kept.revision > ${i.revision} AND ${keptEpoch} / ${window} = ${rowEpoch} / ${window})
  AND ${outputRevisionUnreferenced(db, i.revisionId, i.outputId, i.revision)}`)
 		.orderBy(indexRowid)
 		.limit(params.limit);
