@@ -47,8 +47,8 @@ import {
 	hasD1RetentionExpiredRows,
 	isD1RetentionExpired,
 	listActiveD1RetentionPolicies,
-	nextD1RetentionOldRowid,
 	readD1RetentionPage,
+	d1RetentionCursor,
 	recordD1RetentionRun,
 	verifyD1LogsCopy,
 } from "./d1-retention";
@@ -113,9 +113,6 @@ describe("d1 retention policy validation", () => {
 		expect(await estimateD1RetentionBacklog(db, audit(), cutoff)).toMatchObject(
 			{ eligibleRows: null, eligibleBytes: null },
 		);
-		expect(await nextD1RetentionOldRowid(db, audit(), cutoff, 0)).toBe(2);
-		expect(await nextD1RetentionOldRowid(db, audit(), cutoff, 2)).toBe(4);
-		expect(await nextD1RetentionOldRowid(db, audit(), cutoff, 4)).toBeNull();
 		sqlite.exec("DELETE FROM audit_events WHERE rowid IN (2,4)");
 		expect(await hasD1RetentionExpiredRows(db, audit(), cutoff)).toBe(false);
 		expect(await estimateD1RetentionBacklog(db, audit(), cutoff)).toMatchObject(
@@ -218,11 +215,16 @@ describe("d1 retention statements", () => {
 	it("reads at most one page per statement from the oldest end", async () => {
 		const { db, seedAudit } = fixture();
 		seedAudit(Array.from({ length: 620 }, (_, i) => 700 - i));
-		const page = await readD1RetentionPage(db, audit(), -1, 5000);
+		const page = await readD1RetentionPage(db, audit(), null, 5000);
 		expect(page).toHaveLength(D1_RETENTION_PAGE_ROWS);
 		expect(page[0]?.__rowid).toBe(1);
 		expect(page[0]?.id).toBe("audit-0");
-		const next = await readD1RetentionPage(db, audit(), 50, 10);
+		const next = await readD1RetentionPage(
+			db,
+			audit(),
+			d1RetentionCursor(page[49]!),
+			10,
+		);
 		expect(next.map((row) => row.__rowid)).toEqual(
 			Array.from({ length: 10 }, (_, i) => 51 + i),
 		);
@@ -236,9 +238,14 @@ describe("d1 retention statements", () => {
 			...Array.from({ length: 10 }, () => 1),
 		]);
 		const cutoff = d1RetentionCutoff(audit(), NOW, 30);
+		const first = await readD1RetentionPage(db, audit(), null);
 		const rows = [
-			...(await readD1RetentionPage(db, audit(), -1)),
-			...(await readD1RetentionPage(db, audit(), D1_RETENTION_PAGE_ROWS)),
+			...first,
+			...(await readD1RetentionPage(
+				db,
+				audit(),
+				d1RetentionCursor(first[first.length - 1]!),
+			)),
 		];
 		expect(rows).toHaveLength(620);
 		const statements = buildD1RetentionDeleteStatements(
@@ -262,7 +269,7 @@ describe("d1 retention statements", () => {
 		const { db, sqlite, seedAudit, count } = fixture();
 		seedAudit([100, 100]);
 		const cutoff = d1RetentionCutoff(audit(), NOW, 30);
-		const rows = await readD1RetentionPage(db, audit(), -1);
+		const rows = await readD1RetentionPage(db, audit(), null);
 		sqlite
 			.prepare("UPDATE audit_events SET metadata = ? WHERE rowid = 2")
 			.run('{"changed":true}');
@@ -362,7 +369,7 @@ describe("d1 retention statements", () => {
 			deleteD1RetentionRows(
 				db,
 				runtime,
-				await readD1RetentionPage(db, runtime, -1),
+				await readD1RetentionPage(db, runtime, null),
 				cutoff,
 			),
 		).resolves.toBe(3);
@@ -422,7 +429,7 @@ describe("d1 logs copy statements", () => {
 	it("copies a page with one bound parameter per statement and reads every column back in one batch", async () => {
 		const { db, seedAudit } = fixture();
 		seedAudit(Array.from({ length: 500 }, () => 90));
-		const rows = await readD1RetentionPage(db, audit(), -1);
+		const rows = await readD1RetentionPage(db, audit(), null);
 		// JSON transport must not change any value: quotes, escapes, unicode,
 		// JSON-looking and numeric-looking text, blanks and nulls.
 		const tricky = [
@@ -456,13 +463,16 @@ describe("d1 logs copy statements", () => {
 					"SELECT metadata, timestamp FROM audit_events WHERE id = 'audit-5'",
 				)
 				.get(),
-		).toEqual({ metadata: "Zoë ✓ 🚀", timestamp: rows[5]?.timestamp });
+		).toEqual({
+			metadata: rows.find((row) => row.id === "audit-5")?.metadata,
+			timestamp: rows[5]?.timestamp,
+		});
 	});
 
 	it("binds an oversized row column by column and splits a large page into more batches", async () => {
 		const { db, seedAudit } = fixture();
 		seedAudit(Array.from({ length: 12 }, () => 90));
-		const rows = await readD1RetentionPage(db, audit(), -1);
+		const rows = await readD1RetentionPage(db, audit(), null);
 		rows.forEach((row, index) => {
 			row.metadata = (index === 0 ? "y" : "z").repeat(
 				index === 0 ? D1_LOGS_COPY_STATEMENT_BYTES + 10 : 200 * 1024,
@@ -487,7 +497,7 @@ describe("d1 logs copy statements", () => {
 	it("flags a logs row that differs in any column", async () => {
 		const { db, seedAudit } = fixture();
 		seedAudit(Array.from({ length: 3 }, () => 90));
-		const rows = await readD1RetentionPage(db, audit(), -1);
+		const rows = await readD1RetentionPage(db, audit(), null);
 		const logs = logsFixture();
 		// A logs database that rewrites one value on insert.
 		logs.sqlite.exec(
@@ -556,7 +566,7 @@ describe("external agent attribution retention", () => {
 		review("review-1", "reviewed");
 		// A review in another organization does not pin this row.
 		review("review-2", "other-org-review", "org-other");
-		const page = await readD1RetentionPage(db, spec, -1);
+		const page = await readD1RetentionPage(db, spec, null);
 		const filtered = await filterD1RetentionReferencedRows(
 			db,
 			spec,
@@ -573,8 +583,8 @@ describe("external agent attribution retention", () => {
 		const deleted = await deleteD1RetentionRows(db, spec, page, "2026-09-01");
 		expect(deleted).toBe(2);
 		expect(
-			(await readD1RetentionPage(db, spec, -1)).map((row) => row.id),
-		).toEqual(["reviewed", "commit", "attempt", "late-review"]);
+			(await readD1RetentionPage(db, spec, null)).map((row) => row.id),
+		).toEqual(["attempt", "commit", "late-review", "reviewed"]);
 	});
 });
 
@@ -637,8 +647,8 @@ describe("artifact retention references", () => {
 			"path-fact",
 			"evidence",
 			"free",
-			"prefix",
 			"other-org",
+			"prefix",
 		])
 			seed(id);
 		for (const status of ["queued", "running", "paused"]) seed(status, status);
@@ -655,7 +665,7 @@ describe("artifact retention references", () => {
 		fact("other-org", "skill://runs/other-org", "org-other");
 		evidence("evidence");
 		evidence("other-org", "org-other");
-		const page = await readD1RetentionPage(db, spec, -1);
+		const page = await readD1RetentionPage(db, spec, null);
 		const filtered = await filterD1RetentionReferencedRows(
 			db,
 			spec,
@@ -674,15 +684,15 @@ describe("artifact retention references", () => {
 		);
 		expect(filtered.rows.map((row) => row.id)).toEqual([
 			"free",
-			"prefix",
 			"other-org",
+			"prefix",
 		]);
 		expect(filtered.referencedRows).toBe(9);
 		expect(page).toHaveLength(12);
 		const deleted = await deleteD1RetentionRows(db, spec, page, "2026-10-01");
 		expect(deleted).toBe(3);
 		expect(
-			(await readD1RetentionPage(db, spec, -1)).map(
+			(await readD1RetentionPage(db, spec, null)).map(
 				(row) => row.content_r2_key,
 			),
 		).toContain("path-fact/bodies/path-fact");
@@ -691,7 +701,7 @@ describe("artifact retention references", () => {
 	it("rechecks references at deletion if a fact appears after the page filter", async () => {
 		const { db, spec, seed, fact } = artifacts();
 		seed("late-fact");
-		const page = await readD1RetentionPage(db, spec, -1);
+		const page = await readD1RetentionPage(db, spec, null);
 		expect(
 			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
 				.referencedRows,
@@ -700,7 +710,7 @@ describe("artifact retention references", () => {
 		expect(
 			await deleteD1RetentionRows(db, spec, [page[0]!], "2026-10-01"),
 		).toBe(0);
-		expect(await readD1RetentionPage(db, spec, -1)).toHaveLength(1);
+		expect(await readD1RetentionPage(db, spec, null)).toHaveLength(1);
 	});
 
 	it("pins registry evidence by run and skill URI, including deletion-time references", async () => {
@@ -708,16 +718,16 @@ describe("artifact retention references", () => {
 		for (const id of [
 			"registry-run",
 			"registry-uri",
-			"unreferenced",
 			"other-org",
+			"unreferenced",
 		])
 			seed(id);
-		const page = await readD1RetentionPage(db, spec, -1);
+		const page = await readD1RetentionPage(db, spec, null);
 		for (const id of [
 			"registry-run",
 			"registry-uri",
-			"unreferenced",
 			"other-org",
+			"unreferenced",
 		]) {
 			sqlite
 				.prepare(`INSERT INTO tedi_artifacts
@@ -738,8 +748,8 @@ describe("artifact retention references", () => {
 			"9999-12-31",
 		);
 		expect(filtered.rows.map((row) => row.id)).toEqual([
-			"unreferenced",
 			"other-org",
+			"unreferenced",
 		]);
 		expect(filtered.referencedRows).toBe(2);
 		expect(await deleteD1RetentionRows(db, spec, page, "2026-10-01")).toBe(2);
@@ -765,7 +775,7 @@ describe("artifact retention references", () => {
 				.run(`registered-${id}`, `execution-${id}`);
 			evidence(`registered-${id}`);
 		}
-		const page = await readD1RetentionPage(db, spec, -1);
+		const page = await readD1RetentionPage(db, spec, null);
 		expect(
 			(
 				await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31")
@@ -783,7 +793,7 @@ describe("artifact retention references", () => {
 			INSERT INTO work_evidence
 			(id, work_item_id, org_id, claim_key, kind, uri, submitted_by_type, submitted_by_id, submitted_at, metadata)
 			VALUES ('encoded-evidence', 'work-example', 'org-example', 'result', 'artifact', 'artifact://registry%2Fid', 'user', 'user-example', '2026-10-01', '{"_tedixEvidence":{"artifactId":"registry/id"}}')`);
-		const page = await readD1RetentionPage(db, spec, -1);
+		const page = await readD1RetentionPage(db, spec, null);
 		expect(
 			await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"),
 		).toEqual({
@@ -795,10 +805,10 @@ describe("artifact retention references", () => {
 
 	it("keeps the raw cursor through a fully pinned page", async () => {
 		const { db, spec, seed, fact } = artifacts();
-		seed("pinned");
-		seed("movable");
-		fact("pinned", "skill://runs/pinned");
-		const page = await readD1RetentionPage(db, spec, -1, 1);
+		seed("a-pinned");
+		seed("z-movable");
+		fact("a-pinned", "skill://runs/a-pinned");
+		const page = await readD1RetentionPage(db, spec, null, 1);
 		expect(
 			await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"),
 		).toEqual({
@@ -806,8 +816,9 @@ describe("artifact retention references", () => {
 			referencedRows: 1,
 		});
 		expect(
-			(await readD1RetentionPage(db, spec, page[0]!.__rowid, 1))[0]?.id,
-		).toBe("movable");
+			(await readD1RetentionPage(db, spec, d1RetentionCursor(page[0]!), 1))[0]
+				?.id,
+		).toBe("z-movable");
 	});
 
 	it("looks up registry pins by primary key instead of joining every organization artifact", async () => {
@@ -822,7 +833,7 @@ describe("artifact retention references", () => {
 				},
 			}),
 		);
-		const page = await readD1RetentionPage(db, spec, -1);
+		const page = await readD1RetentionPage(db, spec, null);
 		expect(
 			(
 				await filterD1RetentionReferencedRows(
@@ -966,7 +977,7 @@ describe("billing and site history retention", () => {
 						`UPDATE ${name} SET ${spec.timestamp.name}=? WHERE id='boundary'`,
 					)
 					.run(String(cutoff));
-				const page = await readD1RetentionPage(main.db, spec, 0);
+				const page = await readD1RetentionPage(main.db, spec, null);
 				const expired = page.filter((row) =>
 					isD1RetentionExpired(spec, row[spec.timestamp.name], cutoff),
 				);
@@ -1037,7 +1048,7 @@ describe("billing and site history retention", () => {
 			]) {
 				const spec = getD1RetentionTableSpec(name)!;
 				const cutoff = d1RetentionPolicyCutoff(spec, NOW, { keepDays: 1 });
-				const page = (await readD1RetentionPage(main.db, spec, 0)).filter(
+				const page = (await readD1RetentionPage(main.db, spec, null)).filter(
 					(row) => row.id === "race" || row.id === "changed",
 				);
 				const selected = await filterD1RetentionReferencedRows(

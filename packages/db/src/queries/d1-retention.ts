@@ -1,28 +1,35 @@
 /**
- * Retention engine statements for append-only ledgers in the core D1 database.
+ * Retention engine statements for append-only ledgers in the core store.
  *
  * The policy (mode, keep days, per-run cap) lives in `d1_retention_policies`
  * rows. This module owns the engine side: which tables are supported, how
  * each one is timestamped, the minimum window it may never go below, and the
  * bounded statements a run uses.
  *
- * An indexed age probe skips tables with no expired candidates. Page reads
- * walk the table's own rowid b-tree from the oldest end through bounded
- * pages, skipping newer or invalid timestamps instead of assuming rowid order
- * matches timestamp order. Each delete names at most one page of rowids and
- * repeats the cutoff test, so it only removes rows read and judged expired.
- *
- * Row lists travel as one JSON bound parameter expanded with `json_each`, so a
- * page costs one statement instead of one per 50 rows while every statement
- * stays far under D1's 100 bound-parameter cap.
+ * Indexed age probes skip idle tables. Pages walk expired rows by timestamp
+ * and primary key on both D1 and Postgres. Deletes recheck age, references and
+ * the source fingerprint, using bounded JSON row lists below D1's bind cap.
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { eq, getColumns, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../query-client";
+import { coreTable } from "../core-store/client";
+import {
+	anyIds,
+	booleanValue,
+	coreStore,
+	jsonRead,
+} from "../core-store/dialect";
+import { auditMetadataRefs as schemaAuditMetadataRefs } from "../schema/audit-metadata-refs";
+import { osGadgetExecutions as schemaOsGadgetExecutions } from "../schema/os-workspaces";
+import { tediArtifacts as schemaTediArtifacts } from "../schema/cognitive-runtime";
+import { workEvidence as schemaWorkEvidence } from "../schema/work-items";
+import { memoryFacts as schemaMemoryFacts } from "../schema/memory-graph";
+import { skillRuns as schemaSkillRuns } from "../schema/cognitive";
+import { tedis as schemaTedis } from "../schema/tedis";
 import { auditEvents } from "../schema/audit-events";
-import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
 import {
 	billingProviderCostEvidenceVersions,
@@ -33,7 +40,6 @@ import {
 import { skillRunArtifacts, skillRuns } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,
-	tediArtifacts,
 	tediRuntimeEvents,
 } from "../schema/cognitive-runtime";
 import {
@@ -47,18 +53,15 @@ import {
 } from "../schema/external-agent-identity";
 import { kernelRequestEvents } from "../schema/kernel-requests";
 import { LOGS_DB_TABLE_NAMES } from "../schema/logs-db";
-import { memoryFacts } from "../schema/memory-graph";
 import { widgetEvents } from "../schema/analytics";
-import { osGadgetExecutions } from "../schema/os-workspaces";
 import { platformCronExecutions } from "../schema/platform-cron-executions";
 import { providerExecutionAttempts } from "../schema/provider-executions";
 import {
 	siteReconciliationFindings,
 	siteReconciliationRuns,
 } from "../schema/site-reconciliation";
-import { tediCallCosts, tedis, tediUsageEvents } from "../schema/tedis";
+import { tediCallCosts, tediUsageEvents } from "../schema/tedis";
 import { workflowRunLedger } from "../schema/workflow-runs";
-import { workEvidence } from "../schema/work-items";
 
 /** Rows the backlog estimate samples for the average row size. */
 export const D1_RETENTION_SAMPLE_ROWS = 50;
@@ -150,9 +153,9 @@ export const D1_RETENTION_TABLES: Readonly<
 		tediCallCosts,
 		tediCallCosts.createdAt,
 		"text",
-		// Every main-only call-cost reader looks back at most 45 days
-		// (billable usage 45, rollup rebuilds 35, health and usage 30).
-		// Unsettled and reviewed rows stay pinned (`callCostIsMovable`).
+		// Settlement scans all ages, so successful calls without a charge,
+		// provider receipt or quarantine stay pinned, as do reviewed sources.
+		// The 90-day floor still covers the bounded rollup/usage readers.
 		90,
 	),
 	// A request's history; `listKernelRequestEvents` merges both stores.
@@ -267,42 +270,34 @@ export function d1RetentionPolicyCutoff(
 		: standard;
 }
 
-function auditRetentionRanges(cutoff: {
-	standard: number;
-	telemetry: number;
-}): [SQL, SQL] {
+function auditRetentionRanges(
+	db: DbQueryClient,
+	cutoff: {
+		standard: number;
+		telemetry: number;
+	},
+): [SQL, SQL] {
 	return [
-		sql`${auditEvents.timestamp} < ${Math.min(cutoff.standard, cutoff.telemetry)}`,
-		sql`${auditEvents.action} IN (SELECT value FROM json_each(${JSON.stringify([...MCP_TELEMETRY_ACTIONS])}))
-			AND ${auditEvents.timestamp} < ${cutoff.telemetry}`,
+		sql`${auditEvents.timestamp} < ${retentionTimestamp(db, Math.min(cutoff.standard, cutoff.telemetry))}`,
+		sql`${anyIds(db, auditEvents.action, [...MCP_TELEMETRY_ACTIONS])}
+			AND ${auditEvents.timestamp} < ${retentionTimestamp(db, cutoff.telemetry)}`,
 	];
 }
 
 function retentionExpiredPredicate(
+	db: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
 	cutoff: D1RetentionPolicyCutoff,
 ): SQL {
 	if (typeof cutoff !== "object")
-		return sql`${tableSpec.timestamp} < ${cutoff}`;
-	return sql`(${sql.join(auditRetentionRanges(cutoff), sql` OR `)})`;
+		return sql`${tableSpec.timestamp} < ${tableSpec.format === "epoch_seconds" ? retentionTimestamp(db, Number(cutoff)) : sql`${cutoff}`}`;
+	return sql`(${sql.join(auditRetentionRanges(db, cutoff), sql` OR `)})`;
 }
 
-// Plan each window independently so SQLite can seek the standard cutoff once,
-// even on versions that choose a skip-scan across every action for OR.
-function expiredRowids(
-	db: DbQueryClient,
-	tableSpec: D1RetentionTableSpec,
-	cutoff: D1RetentionPolicyCutoff,
-) {
-	const select = (predicate: SQL) =>
-		db
-			.select({ candidate: sql<number>`rowid`.as("candidate") })
-			.from(tableSpec.table)
-			.where(predicate);
-	if (typeof cutoff !== "object")
-		return select(retentionExpiredPredicate(tableSpec, cutoff)).as("expired");
-	const [standard, telemetry] = auditRetentionRanges(cutoff);
-	return select(standard).unionAll(select(telemetry)).as("expired");
+function retentionTimestamp(db: DbQueryClient, seconds: number): SQL {
+	return coreStore(db) === "postgres"
+		? sql`to_timestamp(${seconds})`
+		: sql`${seconds}`;
 }
 
 /** The exclusive cutoff value in the table's own timestamp representation. */
@@ -388,24 +383,41 @@ export async function listActiveD1RetentionPolicies(
 ): Promise<D1RetentionPolicyRow[]> {
 	const rows = await db
 		.select()
-		.from(d1RetentionPolicies)
+		.from(coreTable(db, d1RetentionPolicies))
 		.orderBy(d1RetentionPolicies.tableName);
 	return rows.filter((row) => row.mode !== "off");
 }
 
 /**
- * One raw row as stored, plus its rowid and `__fingerprint`: every column as
- * SQLite's own `json_array(...)` text when the page was read. The delete
- * compares the same expression, so a row changed after its copy stays.
+ * A row in LOGS_DB representation plus its native source fingerprint and
+ * exact timestamp cursor. D1 rows also retain rowid in archive receipts.
  */
-export type D1RetentionRow = Record<string, JsonValue> & { __rowid: number };
+export type D1RetentionRow = Record<string, JsonValue>;
 
-/** Every stored column as one JSON text, computed by SQLite on read and delete. */
-function rowFingerprint(tableSpec: D1RetentionTableSpec): SQL {
-	return sql`json_array(${sql.join(
-		tableColumnNames(tableSpec).map((name) => sql.identifier(name)),
+/** Timestamp and primary key of the last raw row read, including pinned rows. */
+export interface D1RetentionCursor {
+	timestamp: string | number;
+	id: string;
+}
+
+export function d1RetentionCursor(row: D1RetentionRow): D1RetentionCursor {
+	return { timestamp: row.__timestamp as string | number, id: String(row.id) };
+}
+
+/** Native stored columns in stable order, evaluated again by the delete fence. */
+function rowFingerprint(
+	db: DbQueryClient,
+	tableSpec: D1RetentionTableSpec,
+): SQL {
+	const values = sql.join(
+		tableColumnNames(tableSpec).map(
+			(name) => sql`${tableSpec.table}.${sql.identifier(name)}`,
+		),
 		sql`, `,
-	)})`;
+	);
+	return coreStore(db) === "postgres"
+		? sql`jsonb_build_array(${values})::text`
+		: sql`json_array(${values})`;
 }
 
 /**
@@ -419,81 +431,91 @@ export async function hasD1RetentionExpiredRows(
 	tableSpec: D1RetentionTableSpec,
 	cutoff: D1RetentionPolicyCutoff,
 ): Promise<boolean> {
-	const rows = await db
-		.select({ found: sql`1`.as("found") })
-		.from(expiredRowids(db, tableSpec, cutoff))
-		.limit(1);
+	const ranges =
+		typeof cutoff === "object"
+			? auditRetentionRanges(db, cutoff)
+			: [retentionExpiredPredicate(db, tableSpec, cutoff)];
+	const select = (range: SQL) =>
+		db
+			.select({ found: sql`1`.as("found") })
+			.from(coreTable(db, tableSpec.table))
+			.where(range);
+	const first = select(ranges[0]!);
+	const rows = await (
+		ranges[1] ? first.unionAll(select(ranges[1])) : first
+	).limit(1);
 	return rows.length > 0;
 }
 
-/**
- * Up to one page of the oldest rows after `afterRowid`, in rowid order. Walks
- * the table b-tree only; never filters on the timestamp in SQL, which without
- * an index would scan every newer row.
- */
+/** Read in timestamp/primary-key order on both stores, without an insertion-order assumption. */
 export async function readD1RetentionPage(
 	db: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
-	afterRowid: number,
+	after: D1RetentionCursor | null,
 	limit = D1_RETENTION_PAGE_ROWS,
+	cutoff?: D1RetentionPolicyCutoff,
 ): Promise<D1RetentionRow[]> {
 	const bounded = Math.max(
 		1,
 		Math.min(D1_RETENTION_PAGE_ROWS, Math.floor(limit)),
 	);
-	return (await db.all(
-		sql`SELECT rowid AS __rowid, ${rowFingerprint(tableSpec)} AS __fingerprint, * FROM ${tableSpec.table} WHERE rowid > ${afterRowid} ORDER BY rowid LIMIT ${bounded}`,
-	)) as D1RetentionRow[];
-}
-
-/**
- * Whether the database's own `timestamp < cutoff` could be true of a stored
- * value: the test `hasD1RetentionExpiredRows` and `nextD1RetentionOldRowid`
- * make in SQL, repeated on a row already read. It answers true whenever it is
- * not sure, so a page is called free of old rows only when it is.
- * `isD1RetentionExpired` is stricter: it also wants a well-formed timestamp.
- */
-export function mayBeOlderThanD1RetentionCutoff(
-	value: unknown,
-	cutoff: D1RetentionPolicyCutoff,
-): boolean {
-	if (typeof cutoff === "object")
-		return mayBeOlderThanD1RetentionCutoff(value, cutoff.telemetry);
-	// NULL is never less than anything.
-	if (value === null || value === undefined) return false;
-	if (typeof cutoff === "number")
-		return typeof value !== "number" || value < cutoff;
-	// SQLite compares text byte by byte; that is this comparison for ASCII.
-	if (typeof value !== "string" || !/^[\x20-\x7e]*$/.test(value)) return true;
-	return value < cutoff;
-}
-
-/**
- * The first row after `afterRowid`, in rowid order, that is older than the
- * cutoff, or null when there is none. Read from the index on the timestamp
- * alone: it visits entries older than the cutoff (audit also reads the action). Both
- * unary pluses keep SQLite from walking the table in rowid order instead,
- * which it does for a bare `min(rowid)` or a rowid range and which reads
- * every newer row on the way.
- */
-export async function nextD1RetentionOldRowid(
-	db: DbQueryClient,
-	tableSpec: D1RetentionTableSpec,
-	cutoff: D1RetentionPolicyCutoff,
-	afterRowid: number,
-): Promise<number | null> {
-	const expired = expiredRowids(db, tableSpec, cutoff);
-	const [row] = await db
-		.select({
-			nextRowid: sql<number | null>`min(+${expired.candidate})`.as(
-				"next_rowid",
+	const timestamp = tableSpec.timestamp;
+	const id = sql`${tableSpec.table}.id`;
+	const pg = coreStore(db) === "postgres";
+	const columns = Object.values(
+		getColumns(tableSpec.table),
+	) as AnySQLiteColumn[];
+	// LOGS_DB uses the SQLite representation: JSON text, integer booleans and
+	// epoch seconds. The source fingerprint still covers the native values.
+	const projection = pg
+		? sql.join(
+				columns
+					.filter((c) => !c.generated)
+					.map((c) => {
+						const name = sql.identifier(c.name);
+						const value =
+							c.dataType === "object json"
+								? sql`${name}::text`
+								: c.dataType === "boolean"
+									? sql`CASE WHEN ${name} IS NULL THEN NULL WHEN ${name} THEN 1 ELSE 0 END`
+									: c.dataType === "object date"
+										? sql`extract(epoch FROM ${name})::double precision`
+										: c.dataType === "number" || c.dataType === "bigint"
+											? sql`${name}::double precision`
+											: name;
+						return sql`${value} AS ${name}`;
+					}),
+				sql`, `,
+			)
+		: sql`rowid AS __rowid, *`;
+	const position = after
+		? sql`(${timestamp}, ${id}) > (${pg && tableSpec.format === "epoch_seconds" ? sql`${after.timestamp}::timestamptz` : sql`${after.timestamp}`}, ${after.id})`
+		: sql`1 = 1`;
+	let candidates = sql`${timestamp} IS NOT NULL AND ${position}
+		AND ${cutoff === undefined ? sql`1 = 1` : retentionExpiredPredicate(db, tableSpec, cutoff)}`;
+	if (typeof cutoff === "object") {
+		// Bound each action's index walk before merging. An OR or multi-action
+		// sort can scan retained payments or the entire expired telemetry tail.
+		const ranges = [
+			auditRetentionRanges(db, cutoff)[0],
+			...[...MCP_TELEMETRY_ACTIONS].map(
+				(action) =>
+					sql`${auditEvents.action} = ${action} AND ${timestamp} < ${retentionTimestamp(db, cutoff.telemetry)}`,
 			),
-		})
-		.from(expired)
-		.where(sql`+${expired.candidate} > ${afterRowid}`);
-	return row?.nextRowid === null || row?.nextRowid === undefined
-		? null
-		: Number(row.nextRowid);
+		];
+		candidates = sql`${id} IN (${sql.join(
+			ranges.map(
+				(range) => sql`SELECT candidate_id FROM (
+			SELECT ${id} AS candidate_id FROM ${tableSpec.table} WHERE ${position} AND ${range}
+			ORDER BY ${timestamp}, ${id} LIMIT ${bounded}) AS retention_range`,
+			),
+			sql` UNION ALL `,
+		)})`;
+	}
+	return await db.all<D1RetentionRow>(sql`SELECT ${projection}, ${rowFingerprint(db, tableSpec)} AS __fingerprint,
+		${pg && tableSpec.format === "epoch_seconds" ? sql`${timestamp}::text` : timestamp} AS __timestamp
+		FROM ${tableSpec.table} WHERE ${candidates}
+		ORDER BY ${timestamp}, ${id} LIMIT ${bounded}`);
 }
 
 /** Archive owner for platform rows (call costs, cron runs) no organization owns. */
@@ -505,6 +527,8 @@ export async function groupD1RetentionArchiveRows(
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
 ): Promise<Map<string, D1RetentionRow[]>> {
+	const skillRuns = coreTable(db, schemaSkillRuns);
+	const tedis = coreTable(db, schemaTedis);
 	const runOrganizations = new Map<string, string>();
 	const tediOrganizations = new Map<string, string>();
 	if (tableSpec.tableName === "tedi_usage_events" && rows.length) {
@@ -512,7 +536,9 @@ export async function groupD1RetentionArchiveRows(
 			.select({ id: tedis.id, organizationId: tedis.organizationId })
 			.from(tedis)
 			.where(
-				sql`${tedis.id} IN (SELECT value FROM json_each(${JSON.stringify([...new Set(rows.map((row) => row.tedi_id))])}))`,
+				anyIds(db, tedis.id, [
+					...new Set(rows.map((row) => String(row.tedi_id))),
+				]),
 			);
 		for (const owner of owners)
 			tediOrganizations.set(owner.id, owner.organizationId);
@@ -522,7 +548,11 @@ export async function groupD1RetentionArchiveRows(
 			.select({ id: skillRuns.id, organizationId: skillRuns.organizationId })
 			.from(skillRuns)
 			.where(
-				sql`${skillRuns.id} IN (SELECT value FROM json_each(${JSON.stringify(rows.map((row) => row.run_id))}))`,
+				anyIds(
+					db,
+					skillRuns.id,
+					rows.map((row) => String(row.run_id)),
+				),
 			);
 		for (const run of runs) runOrganizations.set(run.id, run.organizationId);
 	}
@@ -573,10 +603,6 @@ function pinKey(organizationId: unknown, id: unknown): string {
 	return `${String(organizationId)}\u0000${String(id)}`;
 }
 
-function jsonList(values: Iterable<string>): SQL {
-	return sql`(SELECT value FROM json_each(${JSON.stringify([...values])}))`;
-}
-
 /**
  * Everything that currently pins a skill run or one of its artifacts inside
  * its organization: a memory fact whose `skill://` source names the run, Work
@@ -597,6 +623,10 @@ interface D1ArtifactPins {
 }
 
 async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
+	const osGadgetExecutions = coreTable(db, schemaOsGadgetExecutions);
+	const tediArtifacts = coreTable(db, schemaTediArtifacts);
+	const workEvidence = coreTable(db, schemaWorkEvidence);
+	const memoryFacts = coreTable(db, schemaMemoryFacts);
 	const pins: D1ArtifactPins = { runs: new Set(), artifacts: new Set() };
 	const facts = await db
 		.select({
@@ -617,9 +647,10 @@ async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
 		.select({
 			orgId: workEvidence.orgId,
 			uri: workEvidence.uri,
-			resolvedArtifactId: sql<
-				string | null
-			>`json_extract(${workEvidence.metadata}, '$._tedixEvidence.artifactId')`,
+			resolvedArtifactId: jsonRead(db, workEvidence.metadata, [
+				"_tedixEvidence",
+				"artifactId",
+			]).mapWith(String),
 		})
 		.from(workEvidence)
 		.where(sql`substr(${workEvidence.uri}, 1, 11) = 'artifact://'`);
@@ -655,7 +686,7 @@ async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
 				uri: tediArtifacts.uri,
 			})
 			.from(tediArtifacts)
-			.where(sql`${tediArtifacts.id} IN ${jsonList(chunk)}`);
+			.where(anyIds(db, tediArtifacts.id, chunk));
 		for (const artifact of registered) {
 			// Evidence pins a registry artifact only inside its own organization.
 			if (!registryCandidates.get(artifact.id)?.has(artifact.organizationId))
@@ -687,7 +718,7 @@ async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
 				runId: osGadgetExecutions.runId,
 			})
 			.from(osGadgetExecutions)
-			.where(sql`${osGadgetExecutions.id} IN ${jsonList(chunk)}`);
+			.where(anyIds(db, osGadgetExecutions.id, chunk));
 		for (const execution of executions) {
 			if (
 				execution.runId &&
@@ -701,22 +732,22 @@ async function loadArtifactPins(db: DbQueryClient): Promise<D1ArtifactPins> {
 
 /** The columns the reference check needs from an artifact row. */
 interface D1ArtifactCandidate {
-	__rowid: number;
 	id?: JsonValue;
 	run_id?: JsonValue;
 }
 
 /**
- * Rowids of artifact rows that may leave the main database right now: the run
+ * IDs of artifact rows that may leave the main database right now: the run
  * exists, is finished and not restarting, and neither the run nor the artifact
  * is pinned. Reads the current pins and the rows' runs, so a reference added
  * after an earlier check is honoured.
  */
-async function movableArtifactRowids(
+async function movableArtifactIds(
 	db: DbQueryClient,
 	rows: readonly D1ArtifactCandidate[],
-): Promise<Set<number>> {
-	const movable = new Set<number>();
+): Promise<Set<string>> {
+	const skillRuns = coreTable(db, schemaSkillRuns);
+	const movable = new Set<string>();
 	if (rows.length === 0) return movable;
 	const pins = await loadArtifactPins(db);
 	const runIds = [...new Set(rows.map((row) => String(row.run_id)))];
@@ -741,7 +772,7 @@ async function movableArtifactRowids(
 				restartRequestedAt: skillRuns.restartRequestedAt,
 			})
 			.from(skillRuns)
-			.where(sql`${skillRuns.id} IN ${jsonList(chunk)}`);
+			.where(anyIds(db, skillRuns.id, chunk));
 		for (const run of found) runs.set(run.id, run);
 	}
 	for (const row of rows) {
@@ -756,7 +787,7 @@ async function movableArtifactRowids(
 			continue;
 		if (pins.runs.has(pinKey(run.organizationId, run.id))) continue;
 		if (pins.artifacts.has(pinKey(run.organizationId, row.id))) continue;
-		movable.add(row.__rowid);
+		movable.add(String(row.id));
 	}
 	return movable;
 }
@@ -776,42 +807,20 @@ function attributionIsMovable(): SQL {
 	)`;
 }
 
-/** Rowids among `rowids` that `attributionIsMovable` accepts right now. */
-async function movableAttributionRowids(
-	db: DbQueryClient,
-	rowids: readonly number[],
-): Promise<Set<number>> {
-	const movable = new Set<number>();
-	for (let start = 0; start < rowids.length; start += D1_RETENTION_PAGE_ROWS) {
-		const chunk = rowids.slice(start, start + D1_RETENTION_PAGE_ROWS);
-		const rows = await db
-			.select({ rowid: sql<number>`rowid`.as("attribution_rowid") })
-			.from(externalAgentAttributions)
-			.where(
-				sql`rowid IN (SELECT value FROM json_each(${JSON.stringify(chunk)})) AND ${attributionIsMovable()}`,
-			);
-		for (const row of rows) movable.add(Number(row.rowid));
-	}
-	return movable;
-}
-
-/**
- * Pending settlement and reviewed evidence must remain beside main authority.
- * Platform calls (no organization) are never charged; they move once expired.
- */
-function callCostIsMovable(): SQL {
-	return sql`(${tediCallCosts.orgId} IS NULL OR (NOT EXISTS (SELECT 1 FROM ${billingProviderCostEvidenceVersions}
+/** Pending settlement, provider accounting and reviewed sources stay in core. */
+function callCostIsMovable(db: DbQueryClient): SQL {
+	return sql`(NOT EXISTS (SELECT 1 FROM ${billingProviderCostEvidenceVersions}
 			WHERE ${billingProviderCostEvidenceVersions.originalOrgId} = ${tediCallCosts.orgId}
 			AND ${billingProviderCostEvidenceVersions.sourceCallId} = ${tediCallCosts.id})
-		AND (${tediCallCosts.success} = 0
+		AND (${tediCallCosts.success} = ${booleanValue(db, false)}
 			OR EXISTS (SELECT 1 FROM ${billingUsageQuarantines}
 				WHERE ${billingUsageQuarantines.gatewayLogId} = ${tediCallCosts.gatewayLogId})
-			OR (${tediCallCosts.usageKind} IS NULL AND EXISTS
+			OR (${tediCallCosts.usageKind} IS NULL AND (${tediCallCosts.orgId} IS NULL OR EXISTS
 				(SELECT 1 FROM ${billingUsageCharges}
-				WHERE ${billingUsageCharges.gatewayLogId} = ${tediCallCosts.gatewayLogId}))
+				WHERE ${billingUsageCharges.gatewayLogId} = ${tediCallCosts.gatewayLogId})))
 			OR (${tediCallCosts.usageKind} IS NOT NULL AND EXISTS
 				(SELECT 1 FROM ${billingProviderUsage}
-				WHERE ${billingProviderUsage.gatewayLogId} = ${tediCallCosts.gatewayLogId})))))`;
+				WHERE ${billingProviderUsage.gatewayLogId} = ${tediCallCosts.gatewayLogId}))))`;
 }
 
 /**
@@ -825,54 +834,46 @@ export async function filterD1RetentionReferencedRows(
 	rows: D1RetentionRow[],
 	_cutoff: D1RetentionPolicyCutoff,
 ): Promise<{ rows: D1RetentionRow[]; referencedRows: number }> {
-	if (rows.length === 0) return { rows, referencedRows: 0 };
-	let movable: Set<number>;
-	if (tableSpec.tableName === "skill_run_artifacts")
-		movable = await movableArtifactRowids(db, rows);
-	else if (tableSpec.tableName === "external_agent_attributions")
-		movable = await movableAttributionRowids(
-			db,
-			rows.map((row) => row.__rowid),
-		);
-	else if (tableSpec.tableName === "tedi_call_costs") {
-		const candidates = await db
-			.select({ rowid: sql<number>`${tediCallCosts}.rowid`.as("call_rowid") })
-			.from(tediCallCosts).where(sql`${tediCallCosts}.rowid IN
-				(SELECT value FROM json_each(${JSON.stringify(rows.map((row) => row.__rowid))}))
-				AND ${callCostIsMovable()}`);
-		movable = new Set(candidates.map((row) => Number(row.rowid)));
-	} else if (
-		[
+	if (
+		rows.length === 0 ||
+		![
+			"skill_run_artifacts",
+			"external_agent_attributions",
+			"tedi_call_costs",
 			"provider_execution_attempts",
 			"billing_usage_quarantines",
 			"site_reconciliation_runs",
+			"platform_cron_executions",
+			"workflow_run_ledger",
 		].includes(tableSpec.tableName)
-	) {
-		const candidates = await db
-			.select({
-				rowid: sql<number>`${tableSpec.table}.rowid`.as("candidate_rowid"),
-			})
-			.from(tableSpec.table).where(sql`${tableSpec.table}.rowid IN
-				(SELECT value FROM json_each(${JSON.stringify(rows.map((row) => row.__rowid))}))
-				AND ${retentionDeleteGuard(tableSpec)}`);
-		movable = new Set(candidates.map((row) => Number(row.rowid)));
-	} else if (tableSpec.tableName === "platform_cron_executions")
-		movable = new Set(
-			rows.filter((row) => row.status !== "running").map((row) => row.__rowid),
-		);
-	else if (tableSpec.tableName === "workflow_run_ledger")
-		movable = new Set(
-			rows
-				.filter((row) => row.status !== "queued" && row.status !== "running")
-				.map((row) => row.__rowid),
-		);
-	else return { rows, referencedRows: 0 };
-	const filtered = rows.filter((row) => movable.has(row.__rowid));
+	)
+		return { rows, referencedRows: 0 };
+	let movable: Set<string>;
+	if (tableSpec.tableName === "skill_run_artifacts") {
+		movable = await movableArtifactIds(db, rows);
+	} else {
+		const id = sql<string>`${tableSpec.table}.id`;
+		const found = await db
+			.select({ id })
+			.from(coreTable(db, tableSpec.table))
+			.where(
+				sql`${anyIds(
+					db,
+					id,
+					rows.map((row) => String(row.id)),
+				)} AND ${retentionDeleteGuard(db, tableSpec)}`,
+			);
+		movable = new Set(found.map((row) => row.id));
+	}
+	const filtered = rows.filter((row) => movable.has(String(row.id)));
 	return { rows: filtered, referencedRows: rows.length - filtered.length };
 }
 
 /** Table-specific condition every retention delete repeats. */
-function retentionDeleteGuard(tableSpec: D1RetentionTableSpec): SQL {
+function retentionDeleteGuard(
+	db: DbQueryClient,
+	tableSpec: D1RetentionTableSpec,
+): SQL {
 	if (tableSpec.tableName === "provider_execution_attempts")
 		return sql`NOT EXISTS (SELECT 1 FROM ${tediCallCosts} WHERE ${tediCallCosts.executionId} = ${providerExecutionAttempts.id})`;
 	if (tableSpec.tableName === "billing_usage_quarantines")
@@ -886,7 +887,7 @@ function retentionDeleteGuard(tableSpec: D1RetentionTableSpec): SQL {
 		return artifactRunIsTerminal();
 	if (tableSpec.tableName === "external_agent_attributions")
 		return attributionIsMovable();
-	if (tableSpec.tableName === "tedi_call_costs") return callCostIsMovable();
+	if (tableSpec.tableName === "tedi_call_costs") return callCostIsMovable(db);
 	// A running row is still updated by its finish or the abandonment sweep.
 	if (tableSpec.tableName === "platform_cron_executions")
 		return sql`${platformCronExecutions.status} <> 'running'`;
@@ -897,8 +898,8 @@ function retentionDeleteGuard(tableSpec: D1RetentionTableSpec): SQL {
 
 /**
  * Delete statements for rows the run already read and judged expired: one
- * statement per page of rowids (passed as one JSON parameter, looked up by
- * rowid), and the cutoff is tested again so a row can never be removed while
+ * statement per page of primary keys and fingerprints. The cutoff is tested
+ * again so a row can never be removed while
  * it is still inside the keep window. Artifact rows also require a finished,
  * non-restarting run; `deleteD1RetentionRows` re-applies the reference pins
  * before building these. Attribution rows are re-tested against
@@ -914,68 +915,71 @@ export function buildD1RetentionDeleteStatements(
 	cutoff: D1RetentionPolicyCutoff,
 ) {
 	const statements = [];
+	const id = sql`${tableSpec.table}.id`;
 	for (let start = 0; start < rows.length; start += D1_RETENTION_PAGE_ROWS) {
 		const chunk = rows.slice(start, start + D1_RETENTION_PAGE_ROWS);
-		const fingerprints: Record<string, string> = {};
 		for (const row of chunk) {
 			if (typeof row.__fingerprint !== "string")
 				throw new Error(
-					`retention delete needs the fingerprint read with row ${row.__rowid}`,
+					`retention delete needs the fingerprint read with row ${row.id}`,
 				);
-			fingerprints[String(row.__rowid)] = row.__fingerprint;
 		}
+		const snapshots = JSON.stringify(
+			chunk.map((row) => ({ id: row.id, fingerprint: row.__fingerprint })),
+		);
+		const snapshotMatch =
+			coreStore(db) === "postgres"
+				? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${snapshots}::text::jsonb) AS snapshot WHERE snapshot->>'id' = ${id} AND snapshot->>'fingerprint' = ${rowFingerprint(db, tableSpec)})`
+				: sql`EXISTS (SELECT 1 FROM json_each(${snapshots}) AS snapshot WHERE json_extract(snapshot.value, '$.id') = ${id} AND json_extract(snapshot.value, '$.fingerprint') = ${rowFingerprint(db, tableSpec)})`;
 		statements.push(
 			db
-				.delete(tableSpec.table)
-				.where(
-					sql`rowid IN (SELECT value FROM json_each(${JSON.stringify(chunk.map((row) => row.__rowid))})) AND ${retentionExpiredPredicate(tableSpec, cutoff)}
-					AND ${rowFingerprint(tableSpec)} = json_extract(${JSON.stringify(fingerprints)}, '$."' || rowid || '"')
-					AND ${retentionDeleteGuard(tableSpec)}`,
-				)
-				.returning({ rowid: sql<number>`rowid` }),
+				.delete(coreTable(db, tableSpec.table))
+				.where(sql`${anyIds(
+					db,
+					id,
+					chunk.map((row) => String(row.id)),
+				)}
+			AND ${retentionExpiredPredicate(db, tableSpec, cutoff)} AND ${snapshotMatch} AND ${retentionDeleteGuard(db, tableSpec)}`)
+				.returning({ id: sql<string>`id` }),
 		);
 	}
 	return statements;
 }
 
-/**
- * Run delete statements in one D1 batch; returns rows removed, counted from
- * the rowids each statement returns. Artifact rows are checked against the
- * current reference pins first, so a run or artifact pinned since the page
- * was filtered stays in the main database.
- */
+/** Recheck current references, age and fingerprint before removing a verified page. */
 export async function deleteD1RetentionRows(
 	db: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
 	cutoff: D1RetentionPolicyCutoff,
 ): Promise<number> {
-	let deletable = rows;
-	const rowids = rows.map((row) => row.__rowid);
-	if (tableSpec.tableName === "skill_run_artifacts" && rowids.length > 0) {
-		const candidates: D1ArtifactCandidate[] = [];
-		for (
-			let start = 0;
-			start < rowids.length;
-			start += D1_RETENTION_PAGE_ROWS
-		) {
-			const chunk = rowids.slice(start, start + D1_RETENTION_PAGE_ROWS);
-			candidates.push(
-				...(await db.all<D1ArtifactCandidate>(
-					sql`SELECT rowid AS __rowid, ${skillRunArtifacts.id} AS id, ${skillRunArtifacts.runId} AS run_id FROM ${skillRunArtifacts} WHERE rowid IN (SELECT value FROM json_each(${JSON.stringify(chunk)}))`,
-				)),
-			);
-		}
-		const movable = await movableArtifactRowids(db, candidates);
-		deletable = rows.filter((row) => movable.has(row.__rowid));
-	}
-	const statements = buildD1RetentionDeleteStatements(
+	const artifacts = coreTable(db, skillRunArtifacts);
+	const current =
+		tableSpec.tableName === "skill_run_artifacts"
+			? await db
+					.select({ id: artifacts.id, run_id: artifacts.runId })
+					.from(artifacts)
+					.where(
+						anyIds(
+							db,
+							artifacts.id,
+							rows.map((row) => String(row.id)),
+						),
+					)
+			: [];
+	const movable =
+		tableSpec.tableName === "skill_run_artifacts"
+			? await movableArtifactIds(db, current)
+			: null;
+	const deletable = movable
+		? rows.filter((row) => movable.has(String(row.id)))
+		: rows;
+	const [first, ...rest] = buildD1RetentionDeleteStatements(
 		db,
 		tableSpec,
 		deletable,
 		cutoff,
 	);
-	const [first, ...rest] = statements;
 	if (!first) return 0;
 	const results = await db.batch([first, ...rest]);
 	return results.reduce((sum, rows) => sum + rows.length, 0);
@@ -1047,7 +1051,7 @@ export async function estimateD1RetentionBacklog(
 	checkDeadline();
 	// Mixed action windows have no monotonic rowid boundary. The indexed
 	// probe can prove zero; a positive backlog stays unknown without a count.
-	if (typeof cutoff === "object") {
+	if (typeof cutoff === "object" || coreStore(db) === "postgres") {
 		const hasExpired = await hasD1RetentionExpiredRows(db, tableSpec, cutoff);
 		return {
 			oldest: null,
@@ -1135,7 +1139,7 @@ export async function recordD1RetentionRun(
 	record: D1RetentionRunRecord,
 ): Promise<void> {
 	await db
-		.update(d1RetentionPolicies)
+		.update(coreTable(db, d1RetentionPolicies))
 		.set({
 			lastRunAt: record.ranAt,
 			lastReport: record.report,
@@ -1182,6 +1186,7 @@ export async function expandD1RetentionAuditRefs(
 	tableSpec: D1RetentionTableSpec,
 	rows: D1RetentionRow[],
 ): Promise<D1RetentionRow[]> {
+	const auditMetadataRefs = coreTable(db, schemaAuditMetadataRefs);
 	if (tableSpec.tableName !== "audit_events") return rows;
 	const pending = rows.map((row) => {
 		if (typeof row.metadata !== "string") return null;
@@ -1214,7 +1219,7 @@ export async function expandD1RetentionAuditRefs(
 		if (refs.size === 0) continue;
 		const found = await db.select().from(auditMetadataRefs)
 			.where(sql`${auditMetadataRefs.organizationId} = ${organizationId}
-				AND ${auditMetadataRefs.ref} IN (SELECT value FROM json_each(${JSON.stringify([...refs])}))`);
+				AND ${anyIds(db, auditMetadataRefs.ref, [...refs])}`);
 		for (const mapping of found)
 			mappings.set(`${organizationId}\0${mapping.ref}`, mapping);
 	}

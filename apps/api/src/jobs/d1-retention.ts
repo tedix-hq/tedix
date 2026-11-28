@@ -10,9 +10,8 @@
  * (`lib/d1-size-health.ts`), so the alert runs exactly as often as the job
  * that can relieve it.
  *
- * With `CORE_STORE=postgres` the shared tables are not in D1, so the table
- * archives and the main size probe are skipped; body retention, snapshot
- * pruning, the logs database size check and daily maintenance still run.
+ * Table retention runs on either core store. With `CORE_STORE=postgres` only
+ * the main D1 size probe is skipped.
  */
 
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -86,23 +85,13 @@ async function runD1RetentionArchives(
 		env.R2_BUCKET,
 		now,
 	);
-	const d1 = isD1CoreStore(env);
-	if (!d1)
-		console.log(
-			JSON.stringify({
-				event: "d1.retention.skipped",
-				reason: "core_store_postgres",
-			}),
-		);
-	const result = d1
-		? await runD1Retention({
-				db: coreQueryDb(env),
-				logsDb: logs ? createDbQueryClient(logs) : undefined,
-				bucket: env.TEDI_R2_BUCKET,
-				now,
-			})
-		: null;
-	if (result && result.tables.length > 0) {
+	const result = await runD1Retention({
+		db: coreQueryDb(env),
+		logsDb: logs ? createDbQueryClient(logs) : undefined,
+		bucket: env.TEDI_R2_BUCKET,
+		now,
+	});
+	if (result.tables.length > 0) {
 		console.log(
 			JSON.stringify({
 				event: "d1.retention.run",
@@ -155,7 +144,7 @@ async function runD1RetentionArchives(
 		officeExpiredSnapshotsDeleted: officeDeleted,
 		...gadgetBodies,
 		...sessionBodyRetention,
-		...(result ? d1RetentionCounts(result) : { d1RetentionSkipped: 1 }),
+		...d1RetentionCounts(result),
 		...sizes,
 	};
 }

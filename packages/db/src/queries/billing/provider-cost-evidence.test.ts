@@ -233,7 +233,7 @@ describe("generated immutable evidence constraints", () => {
 			success: false,
 		});
 		const spec = getD1RetentionTableSpec("tedi_call_costs")!;
-		const page = await readD1RetentionPage(db, spec, -1);
+		const page = await readD1RetentionPage(db, spec, null);
 		expect(
 			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
 				.rows,

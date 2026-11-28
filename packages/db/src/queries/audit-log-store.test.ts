@@ -386,7 +386,7 @@ describe("optional audit log store", () => {
 			new Date("2026-10-21T12:00:00Z"),
 			{ keepDays: 90 },
 		);
-		const expired = (await readD1RetentionPage(main.db, table, 0)).filter(
+		const expired = (await readD1RetentionPage(main.db, table, null)).filter(
 			(row) => isD1RetentionExpired(table, row.timestamp, cutoff, row.action),
 		);
 		expect(expired).toHaveLength(8);

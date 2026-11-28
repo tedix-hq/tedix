@@ -1,27 +1,12 @@
 /**
  * Archive-then-delete and move-to-logs retention for append-only ledgers in
- * the core D1 database, driven by `d1_retention_policies` rows (no row =
+ * the core store, driven by `d1_retention_policies` rows (no row =
  * untouched).
  *
- * One indexed age probe skips tables without expired candidates before time
- * is shared among the remaining policies. A pass reads the oldest rows one
- * page (500 rows) per statement, writes one gzip NDJSON object per page to
- * R2, confirms the stored object, and only
- * then deletes exactly those rows with one statement. The next page is read
- * while the current one is copied, archived and deleted, so a page costs a
- * few round trips instead of one per 50 rows. Every tick starts at the oldest
- * row, where rows leave the keep window, and moves what expired there; the
- * first page with nothing to move ends that head pass. Every table's head pass
- * runs before any table sweeps, so a table with a real backlog is not left
- * waiting behind tables that only re-check retained rows. The rest of the
- * tick continues each long sweep through retained rows from the rowid saved
- * in `last_report` (`scanAfterRowid`), so out-of-order old rows are still
- * found and a completed sweep wraps to reconsider retained rows. A sweep does
- * not read its way through rows that are all inside the keep window: after a
- * page without one old row it asks the timestamp index where the next old row
- * is and continues there, or ends if there is none. If a run stops
- * between the R2 write and the delete, the next tick verifies the existing object
- * for identical bytes or archives a new version before deleting the row.
+ * Each table walks expired rows in timestamp/primary-key order, using the
+ * same cursor on Postgres and D1. A saved sweep advances past pinned rows;
+ * a short head pass on every tick reconsiders rows unpinned behind it.
+ * Each page is copied, verified and archived before its guarded delete.
  *
  * `move_to_logs_db` adds a step in front of the archive: the page is copied
  * into the logs database with insert-or-ignore, read back in the same batch
@@ -39,6 +24,8 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	type D1LogsCopyVerification,
 	type D1RetentionPolicyCutoff,
+	type D1RetentionCursor,
+	d1RetentionCursor,
 	type D1RetentionRow,
 	type D1RetentionTableSpec,
 	D1_RETENTION_PAGE_ROWS,
@@ -57,8 +44,6 @@ import {
 	hasD1RetentionExpiredRows,
 	isD1RetentionExpired,
 	listActiveD1RetentionPolicies,
-	mayBeOlderThanD1RetentionCutoff,
-	nextD1RetentionOldRowid,
 	readD1RetentionPage,
 	recordD1RetentionRun,
 	verifyD1LogsCopy,
@@ -165,8 +150,8 @@ export interface D1RetentionTableResult {
 	/** Rows read and copied but not deleted: changed or pinned since the read. */
 	skippedRows: number;
 	objects: number;
-	/** Last successfully processed rowid; -1 restarts a completed sweep. */
-	scanAfterRowid: number;
+	/** Last raw row processed; null restarts a completed sweep. */
+	scanAfter: D1RetentionCursor | null;
 	stoppedBy: "done" | "row_cap" | "time_budget" | "error" | "skipped";
 	error?: string;
 	/** First few conflicts with their differing columns, for repair evidence. */
@@ -197,7 +182,7 @@ function emptyResult(policy: D1RetentionPolicyRow): D1RetentionTableResult {
 		deletedRows: 0,
 		skippedRows: 0,
 		objects: 0,
-		scanAfterRowid: -1,
+		scanAfter: null,
 		stoppedBy: "skipped",
 		conflicts: [],
 		timings: {
@@ -233,14 +218,14 @@ function d1ArchiveObjectKey(
 	const first = rows[0];
 	const last = rows[rows.length - 1];
 	if (!first || !last) throw new Error("cannot key an empty archive chunk");
-	return `${D1_ARCHIVE_PREFIX}${tableSpec.tableName}/${encodeURIComponent(organizationId)}/${archiveDay(tableSpec, first)}/${first.__rowid}-${last.__rowid}-${digest}.ndjson.gz`;
+	return `${D1_ARCHIVE_PREFIX}${tableSpec.tableName}/${encodeURIComponent(organizationId)}/${archiveDay(tableSpec, first)}/${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}-${digest}.ndjson.gz`;
 }
 
 export async function gzipNdjson(
 	rows: readonly D1RetentionRow[],
 ): Promise<Uint8Array<ArrayBuffer>> {
 	// The fingerprint is the delete's guard, not part of the stored row.
-	const text = `${rows.map(({ __fingerprint: _, ...row }) => JSON.stringify(row)).join("\n")}\n`;
+	const text = `${rows.map(({ __fingerprint: _, __timestamp: _timestamp, ...row }) => JSON.stringify(row)).join("\n")}\n`;
 	const stream = new Blob([text])
 		.stream()
 		.pipeThrough(new CompressionStream("gzip"));
@@ -250,31 +235,21 @@ export async function gzipNdjson(
 interface ExpiredChunk {
 	rows: D1RetentionRow[];
 	referencedRows: number;
-	afterRowid: number;
+	after: D1RetentionCursor | null;
 	reachedEnd: boolean;
-	/** The page held a row the database would call older than the cutoff. */
-	hasOldRow: boolean;
 }
 
-/**
- * How often one table's sweep may ask the index for the next old row in a
- * tick. Each question reads every index entry older than the cutoff, so a
- * table whose old rows lie scattered among newer ones falls back to reading
- * page after page, as every sweep used to.
- */
-export const D1_RETENTION_SKIPS_PER_SWEEP = 8;
-
-/** Read one page after the cursor; keep its expired rows, retain newer and invalid timestamps. */
+/** Preserve the raw page's cursor even when every row is invalid or pinned. */
 async function readExpiredChunk(
 	db: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
 	cutoff: D1RetentionPolicyCutoff,
 	limit: number,
-	afterRowid: number,
+	after: D1RetentionCursor | null,
 	deadline: number,
 ): Promise<ExpiredChunk> {
 	const page = await withOverloadBackoff(
-		() => readD1RetentionPage(db, tableSpec, afterRowid, limit),
+		() => readD1RetentionPage(db, tableSpec, after, limit, cutoff),
 		deadline,
 	);
 	const expired = page.filter((row) =>
@@ -291,12 +266,8 @@ async function readExpiredChunk(
 	);
 	return {
 		...filtered,
-		afterRowid: page[page.length - 1]?.__rowid ?? afterRowid,
-		// A short page is the end of the table as of this read.
+		after: page.length ? d1RetentionCursor(page[page.length - 1]!) : after,
 		reachedEnd: page.length < limit,
-		hasOldRow: page.some((row) =>
-			mayBeOlderThanD1RetentionCutoff(row[tableSpec.timestamp.name], cutoff),
-		),
 	};
 }
 
@@ -353,8 +324,8 @@ async function archiveChunk(
 			organizationId,
 			table: tableSpec.tableName,
 			rows: String(rows.length),
-			firstRowid: String(rows[0]?.__rowid),
-			lastRowid: String(rows[rows.length - 1]?.__rowid),
+			firstId: String(rows[0]?.id),
+			lastId: String(rows[rows.length - 1]?.id),
 			cutoff:
 				typeof cutoff === "object" ? JSON.stringify(cutoff) : String(cutoff),
 		},
@@ -415,7 +386,7 @@ async function estimateBacklog(
 interface PolicyTurn {
 	policy: D1RetentionPolicyRow;
 	result: D1RetentionTableResult;
-	sweepFrom: number | null;
+	sweepFrom: D1RetentionCursor | null;
 }
 
 /** Check prerequisites and probe age before allocating processing time. */
@@ -458,26 +429,21 @@ async function preparePolicyTurn(
 		result.eligibleBytes = 0;
 		return turn;
 	}
-	// Where the previous tick's walk through retained rows stopped; -1 when
-	// that sweep completed or never ran. Persisted as `scanAfterRowid`.
-	let sweepAfterRowid = -1;
-	const previousCursor = policy.lastReport?.scanAfterRowid;
+	const previous = policy.lastReport?.scanAfter;
 	if (
-		typeof previousCursor === "number" &&
-		Number.isSafeInteger(previousCursor) &&
-		previousCursor >= -1
-	)
-		sweepAfterRowid = previousCursor;
-	result.scanAfterRowid = sweepAfterRowid;
+		previous &&
+		typeof previous === "object" &&
+		!Array.isArray(previous) &&
+		(typeof previous.timestamp === "string" ||
+			typeof previous.timestamp === "number") &&
+		typeof previous.id === "string"
+	) {
+		result.scanAfter = { timestamp: previous.timestamp, id: previous.id };
+	}
 	return turn;
 }
 
-/**
- * Move expired pages in rowid order. `head` starts at the oldest row and ends
- * at the first page with nothing to move, recording where the sweep resumes;
- * a head page never moves the parked sweep cursor. `sweep` continues from
- * `turn.sweepFrom` and saves its position as `scanAfterRowid`.
- */
+/** Head passes reconsider released pins; sweeps resume beyond older pinned pages. */
 async function movePages(
 	db: DbQueryClient,
 	logsDb: DbQueryClient | undefined,
@@ -487,7 +453,6 @@ async function movePages(
 	deadline: number,
 	turn: PolicyTurn,
 	phase: "head" | "sweep",
-	skipsPerSweep: number,
 	pagePauseMs: number,
 ): Promise<void> {
 	const { result } = turn;
@@ -496,26 +461,10 @@ async function movePages(
 	const archives = policy.mode === "move_to_logs_db";
 	const cutoff = d1RetentionPolicyCutoff(tableSpec, now, policy);
 	const { timings } = result;
-	const sweepAfterRowid = result.scanAfterRowid;
-	let readAfterRowid = phase === "head" ? -1 : (turn.sweepFrom ?? -1);
+	let after = phase === "head" ? null : turn.sweepFrom;
 	turn.sweepFrom = null;
 	result.stoppedBy = "done";
 	const rowCap = Math.max(0, policy.maxRowsPerRun);
-	const read = (afterRowid: number, limit: number) => {
-		const pending = readExpiredChunk(
-			db,
-			tableSpec,
-			cutoff,
-			limit,
-			afterRowid,
-			deadline,
-		);
-		// Awaited later or abandoned when the run stops; never unhandled.
-		pending.catch(() => {});
-		return pending;
-	};
-	let next: Promise<ExpiredChunk> | null = null;
-	let skips = 0;
 	try {
 		while (true) {
 			const remaining = rowCap - result.deletedRows;
@@ -527,52 +476,31 @@ async function movePages(
 				result.stoppedBy = "time_budget";
 				break;
 			}
-			const pending: Promise<ExpiredChunk> =
-				next ??
-				read(readAfterRowid, Math.min(D1_ARCHIVE_CHUNK_ROWS, remaining));
-			next = null;
-			const { rows, referencedRows, afterRowid, reachedEnd, hasOldRow } =
-				await timed(timings, "readMs", () => pending);
+			const {
+				rows,
+				referencedRows,
+				after: nextAfter,
+				reachedEnd,
+			} = await timed(timings, "readMs", () =>
+				readExpiredChunk(
+					db,
+					tableSpec,
+					cutoff,
+					Math.min(D1_ARCHIVE_CHUNK_ROWS, remaining),
+					after,
+					deadline,
+				),
+			);
 			timings.pages += 1;
 			result.referencedRows += referencedRows;
+			after = nextAfter;
 			if (phase === "head" && rows.length === 0) {
-				// The head holds nothing more to move (retained, pinned or
-				// invalid rows). The sweep continues where the previous tick
-				// stopped, unless this page already reached past it.
-				if (reachedEnd) result.scanAfterRowid = -1;
-				else turn.sweepFrom = Math.max(sweepAfterRowid, afterRowid);
+				if (reachedEnd) result.scanAfter = null;
+				else turn.sweepFrom = result.scanAfter ?? after;
 				break;
 			}
-			readAfterRowid = afterRowid;
-			if (!hasOldRow && !reachedEnd && skips < skipsPerSweep) {
-				// Every row of this page is inside the keep window, and so may
-				// be the pages after it. Continue at the next old row instead of
-				// reading up to it; none left ends the sweep, as reaching the
-				// end of the table does.
-				skips += 1;
-				const nextOldRowid = await timed(timings, "readMs", () =>
-					withOverloadBackoff(
-						() => nextD1RetentionOldRowid(db, tableSpec, cutoff, afterRowid),
-						deadline,
-					),
-				);
-				if (nextOldRowid === null) {
-					result.scanAfterRowid = -1;
-					break;
-				}
-				readAfterRowid = nextOldRowid - 1;
-				result.scanAfterRowid = readAfterRowid;
-				continue;
-			}
-			// The next page has higher rowids than every row this one may
-			// delete, so it is read while this page is copied and deleted.
-			const nextLimit = Math.min(
-				D1_ARCHIVE_CHUNK_ROWS,
-				remaining - rows.length,
-			);
-			if (!reachedEnd && nextLimit > 0) next = read(afterRowid, nextLimit);
 			if (rows.length === 0) {
-				result.scanAfterRowid = reachedEnd ? -1 : afterRowid;
+				result.scanAfter = reachedEnd ? null : after;
 				if (reachedEnd) break;
 				continue;
 			}
@@ -632,10 +560,8 @@ async function movePages(
 			// A row changed or pinned since the read stays in main; a later run
 			// copies and archives its current version before removing it.
 			result.skippedRows += rows.length - deleted;
-			// A head page never moves the parked sweep cursor; the head is
-			// re-read every tick anyway.
 			if (phase === "sweep" || reachedEnd)
-				result.scanAfterRowid = reachedEnd ? -1 : afterRowid;
+				result.scanAfter = reachedEnd ? null : after;
 			if (reachedEnd) break;
 			// Leave the main database room for live reads between deletes.
 			if (pagePauseMs > 0 && Date.now() + pagePauseMs < deadline)
@@ -645,12 +571,8 @@ async function movePages(
 		result.stoppedBy = "error";
 		result.error = errorText(error);
 		turn.sweepFrom = null;
-	} finally {
-		if (next) await next.then(noop, noop);
 	}
 }
-
-function noop(): void {}
 
 function reportFor(
 	result: D1RetentionTableResult,
@@ -679,7 +601,7 @@ function reportFor(
 		deletedRows: result.deletedRows,
 		skippedRows: result.skippedRows,
 		objects: result.objects,
-		scanAfterRowid: result.scanAfterRowid,
+		scanAfter: result.scanAfter ? { ...result.scanAfter } : null,
 		stoppedBy: result.stoppedBy,
 		error: result.error ?? null,
 		timings: { ...result.timings },
@@ -689,7 +611,7 @@ function reportFor(
 /**
  * Probe every policy first; tables without expired candidates need no pages
  * or estimates. Run the others in two rounds: head passes (or dry-run
- * estimates) first, then sweeps through retained rows. Each round
+ * estimates) first, then sweeps past pinned rows. Each round
  * reserves an equal share of the remaining processing time for each table it
  * runs, and leftovers flow to later tables.
  * In-flight pages finish their safety fences even when their share expires.
@@ -703,12 +625,9 @@ export async function runD1Retention(params: {
 	bucket?: R2Bucket;
 	now: Date;
 	timeBudgetMs?: number;
-	/** Default `D1_RETENTION_SKIPS_PER_SWEEP`; 0 reads every page of a sweep. */
-	skipsPerSweep?: number;
 	/** Wait after each moved page; default `D1_RETENTION_PAGE_PAUSE_MS`. */
 	pagePauseMs?: number;
 }): Promise<D1RetentionRunResult> {
-	const skipsPerSweep = params.skipsPerSweep ?? D1_RETENTION_SKIPS_PER_SWEEP;
 	const pagePauseMs = params.pagePauseMs ?? D1_RETENTION_PAGE_PAUSE_MS;
 	const deadline = Date.now() + (params.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS);
 	const policies = await listActiveD1RetentionPolicies(params.db);
@@ -771,7 +690,6 @@ export async function runD1Retention(params: {
 				tableDeadline,
 				turn,
 				"head",
-				skipsPerSweep,
 				pagePauseMs,
 			);
 		}
@@ -787,7 +705,6 @@ export async function runD1Retention(params: {
 			shareOf(sweeping.length - index),
 			turn,
 			"sweep",
-			skipsPerSweep,
 			pagePauseMs,
 		);
 	}
