@@ -94,6 +94,10 @@ test("one task-enable action waits for authorization then installs and starts wi
 	await enabling;
 	const install = calls.find((args) => args.includes("--install"))!;
 	expect(install[install.indexOf("--organization") + 1]).toBe("org_example");
+	const enroll = calls.find((args) => args.includes("enroll"))!;
+	expect(enroll[enroll.indexOf("--organization") + 1]).toBe("org_example");
+	expect(enroll[enroll.indexOf("--agent-harness") + 1]).toBe("codex");
+	expect(calls.indexOf(enroll)).toBeLessThan(calls.indexOf(install));
 	expect(install[install.indexOf("--repo") + 1]).toBe(
 		join(folder, "no-project"),
 	);

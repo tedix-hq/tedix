@@ -7,7 +7,9 @@ import { ExternalAgentSessionExchangeOutputSchema } from "@tedix/api-contract/co
 import {
 	mintExternalAgent,
 	defaultLocalPrincipal,
+	enrollExternalAgentPrincipal,
 	externalAgentContextOrganization,
+	externalAgentEnrollmentStatus,
 	externalAgentStatus,
 	finishExternalAgentSession,
 	renameExternalAgentPrincipal,
@@ -710,6 +712,88 @@ describe("external-agent CLI session", () => {
 		expect(code.some((source) => source.includes("create_api_key"))).toBe(
 			false,
 		);
+	});
+
+	test("enroll parks and resumes owner approval without opening an Agent-Session", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		process.env.TEDIX_CONFIG_DIR = configDir;
+		const approvalId = "88fe93d1-eba1-4f72-bf95-36842a9693b7";
+		let approved = false;
+		const code: string[] = [];
+		const createClient = () => ({
+			runCode: async (source: string) => {
+				code.push(source);
+				if (source.includes("external.create_external_agent_principal")) {
+					if (!approved || !source.includes(approvalId))
+						throw new Error(
+							`Human approval required. Request ${approvalId} (pending): https://os.example/work/approvals#${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
+						);
+					return principalResult();
+				}
+				return { result: { success: true } };
+			},
+			close: async () => {},
+		});
+		const enroll = () =>
+			enrollExternalAgentPrincipal({
+				workspace: "connect",
+				organization: "tedix",
+				workspaceCredential: {
+					loginId: "owner",
+					oauthTokens: {
+						token_type: "Bearer",
+						access_token: "oauth",
+						refresh_token: "refresh",
+					},
+					accessTokenExpiresAtSeconds: 1,
+					org: "org_tedix",
+				},
+				mcpUrl: "https://connect.mcp.tedix.dev/mcp",
+				oauthBearer: "oauth",
+				agentKey: "codex-enroll",
+				displayName: "Ada Codex",
+				harness: "codex",
+				fetch: m2mFetch(),
+				createClient,
+				listWorkspaces: async () => [
+					{
+						org: ORG,
+						slug: "tedix",
+						name: "Tedix",
+						gatewayUrl: "https://connect.mcp.tedix.dev/mcp",
+						descopeTenantId: "org_tedix",
+					},
+				],
+			});
+
+		await expect(enroll()).rejects.toThrow(
+			`waiting for owner approval ${approvalId}`,
+		);
+		expect(readBootstrapApproval("connect")?.approvalRequestId).toBe(
+			approvalId,
+		);
+		expect(readExternalAgentProfile("connect")).toBeNull();
+
+		await expect(enroll()).rejects.toThrow("waiting for owner approval");
+		approved = true;
+		const enrolled = await enroll();
+		expect(enrolled.existingProfile).toBe(false);
+		expect(enrolled.profile.sessions).toEqual({});
+		expect(readBootstrapApproval("connect")).toBeNull();
+		expect(externalAgentEnrollmentStatus("connect", "tedix", "codex")).toEqual({
+			configured: true,
+			namesOrganization: true,
+		});
+
+		const again = await enrollExternalAgentPrincipal({
+			workspace: "connect",
+			organization: "tedix",
+			mcpUrl: "https://connect.mcp.tedix.dev/mcp",
+			harness: "codex",
+		});
+		expect(again.existingProfile).toBe(true);
+		expect(again.profile.key).toBe("codex-enroll");
 	});
 
 	test("drops a parked bootstrap approval the owner rejected", async () => {

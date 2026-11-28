@@ -179,7 +179,7 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "agent",
-		argHint: "<start|status|checkpoint|finish|reconcile>",
+		argHint: "<enroll|start|status|checkpoint|finish|reconcile>",
 		surface: "mixed",
 		summary: "Manage a governed external Agent-Session",
 		mutability: "mixed",

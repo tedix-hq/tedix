@@ -521,6 +521,27 @@ export function externalAgentNamesOrganization(
 	return Boolean(profile && profileNamesOrganization(profile, organization));
 }
 
+/** Whether the principal `agent enroll` would use already knows this organization. */
+export function externalAgentEnrollmentStatus(
+	workspace: string,
+	organization: string | undefined,
+	harness: string | undefined,
+): { configured: boolean; namesOrganization: boolean } {
+	const sessionKey = harness?.trim() ? `${harness.trim()}:enroll` : undefined;
+	const slot = externalAgentProfileSlot(workspace, sessionKey, {
+		organization,
+	});
+	const profile = readExternalAgentProfile(slot);
+	return {
+		configured: Boolean(profile),
+		namesOrganization: Boolean(
+			profile &&
+			organization &&
+			profileNamesOrganization(profile, organization),
+		),
+	};
+}
+
 /** Select only a name that both identifies the agent and the Connect login selected. */
 export function externalAgentContextOrganization(
 	profile: Pick<
@@ -786,28 +807,55 @@ export async function startExternalAgentSession(
 	session: StoredExternalAgentSession;
 }> {
 	const tuple = resolveSessionTuple(options);
-	return withExternalAgentStartLock(options.workspace, () =>
+	const started = await withExternalAgentStartLock(options.workspace, () =>
 		startExternalAgentSessionLocked(options, tuple),
 	);
+	if (!started.session)
+		throw new Error("External-agent session was not issued.");
+	return { profile: started.profile, session: started.session };
+}
+
+/** Enroll this machine's principal for one harness family without opening an Agent-Session. */
+export async function enrollExternalAgentPrincipal(
+	options: StartExternalAgentOptions,
+): Promise<{
+	slot: string;
+	profile: StoredExternalAgentProfile;
+	existingProfile: boolean;
+}> {
+	const enrolled = await withExternalAgentStartLock(options.workspace, () =>
+		startExternalAgentSessionLocked(options, undefined, true),
+	);
+	if (!enrolled.profile)
+		throw new Error("External-agent principal was not enrolled.");
+	return {
+		slot: enrolled.slot,
+		profile: enrolled.profile,
+		existingProfile: enrolled.existingProfile,
+	};
 }
 
 async function startExternalAgentSessionLocked(
 	options: StartExternalAgentOptions,
-	tuple: ExternalAgentSessionTuple,
+	tuple: ExternalAgentSessionTuple | undefined,
+	enrollOnly = false,
 ): Promise<{
+	slot: string;
 	profile: StoredExternalAgentProfile;
-	session: StoredExternalAgentSession;
+	existingProfile: boolean;
+	session?: StoredExternalAgentSession;
 }> {
-	const slot = externalAgentProfileSlot(
-		options.workspace,
-		tuple.externalSessionKey,
-		{ organization: options.organization },
-	);
+	const sessionKey =
+		tuple?.externalSessionKey ??
+		(options.harness?.trim() ? `${options.harness.trim()}:enroll` : undefined);
+	const slot = externalAgentProfileSlot(options.workspace, sessionKey, {
+		organization: options.organization,
+	});
 	let profile = readExternalAgentProfile(slot);
 	const existingProfile = Boolean(profile);
-	if (profile && !principalServesSession(profile.key, tuple.externalSessionKey))
+	if (profile && sessionKey && !principalServesSession(profile.key, sessionKey))
 		throw new Error(
-			`Agent-Session "${tuple.externalSessionKey}" cannot act as principal "${profile.key}", which serves another harness.`,
+			`Agent-Session "${sessionKey}" cannot act as principal "${profile.key}", which serves another harness.`,
 		);
 	if (!profile && process.env.TEDIX_AGENT_KEY?.trim()) {
 		const organizationId = process.env.TEDIX_ORGANIZATION?.trim();
@@ -922,7 +970,9 @@ async function startExternalAgentSessionLocked(
 		const local = defaultLocalPrincipal(
 			undefined,
 			undefined,
-			slot === options.workspace ? undefined : tuple.harness,
+			slot === options.workspace
+				? undefined
+				: (tuple?.harness ?? options.harness),
 		);
 		const agentKey = options.agentKey?.trim() || local.key;
 		const displayName = options.displayName?.trim() || local.displayName;
@@ -1015,12 +1065,12 @@ async function startExternalAgentSessionLocked(
 								requestedAt: new Date().toISOString(),
 							});
 							throw new Error(
-								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}": enrolling its identity is human-reserved.${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
+								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}": enrolling its identity is human-reserved.${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent enroll\` or \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
 							);
 						}
 						clearBootstrapApproval(slot);
 						throw new Error(
-							`Owner approval ${approval.approvalRequestId} for the "${agentKey}" identity is ${approval.status}; no identity was issued. Run \`tedix agent start\` again to request a fresh decision.`,
+							`Owner approval ${approval.approvalRequestId} for the "${agentKey}" identity is ${approval.status}; no identity was issued. Run \`tedix agent enroll\` or \`tedix agent start\` again to request a fresh decision.`,
 						);
 					}
 					// The parked request already ran once: its one credential went
@@ -1086,6 +1136,11 @@ async function startExternalAgentSessionLocked(
 			await ownerClient.close();
 		}
 	}
+	if (enrollOnly) return { slot, profile, existingProfile };
+	if (!tuple)
+		throw new Error(
+			"External-agent enrollment did not produce a session tuple.",
+		);
 	if (existingProfile) {
 		const notice = renameNotice(options.workspace, profile);
 		if (notice)
@@ -1123,7 +1178,7 @@ async function startExternalAgentSessionLocked(
 	// client (server-side reuse) instead of minting a fresh one. Session
 	// teardown revokes it via end_external_agent_session; an abandoned session
 	// falls to the external-agent-mcp-client-reaper once its token expires.
-	return { profile, session };
+	return { slot, profile, existingProfile, session };
 }
 
 export function externalAgentStatus(

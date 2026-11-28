@@ -351,7 +351,11 @@ export function toolView(
 					? "Finish signing in in your browser…"
 					: (ran as StepRun).working,
 			action: browser
-				? button("Open sign-in again", "plain", () => act("open-sign-in", key))
+				? button(
+						kind === "run" ? "Open approval" : "Open sign-in again",
+						"plain",
+						() => act("open-sign-in", key),
+					)
 				: undefined,
 			cancel: kind !== "run" || browser ? () => act("cancel", key) : undefined,
 		};
@@ -365,10 +369,21 @@ export function toolView(
 		verify: "verify",
 		run: "run-tasks",
 	};
+	const failedAddress = (failed?.[1] as StepRun | undefined)?.address;
+	const failedKey = failed
+		? `${failed[0]}:${failed[0] === "run" ? tool.executor : tool.id}`
+		: "";
 	const base = failed
 		? {
 				error: (failed[1] as StepRun).error,
 				details: (failed[1] as StepRun).details,
+				action: failedAddress?.startsWith("https://")
+					? button(
+							failed?.[0] === "run" ? "Open approval" : "Open sign-in again",
+							"plain",
+							() => act("open-sign-in", failedKey),
+						)
+					: undefined,
 				retry: () =>
 					act(
 						failed[0] === "verify" && tool.connection === "signed-out"
@@ -559,6 +574,19 @@ export function toolView(
 				: runner.problem
 					? "Not running"
 					: "Starting…",
+		};
+	if (runner.online !== true)
+		return {
+			...base,
+			ready: false,
+			tone: runner.problem ? "warn" : undefined,
+			sub: state.app.paused
+				? "Paused"
+				: runner.problem
+					? "Not running"
+					: runner.online === false
+						? "Waiting for the organization to see this runner online…"
+						: "Checking the organization heartbeat…",
 		};
 	return { ...base, ready: true, sub: "Running tasks" };
 }

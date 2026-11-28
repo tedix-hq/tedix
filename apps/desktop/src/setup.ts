@@ -651,9 +651,11 @@ async function step(
 		}
 		const reason = safe(error instanceof Error ? error.message : String(error));
 		const detail = error instanceof StepFailure ? safe(error.detail) : reason;
+		const address = steps[key]?.address;
 		steps[key] = {
 			error: reason,
 			details: [`Step: ${key}`, ...lines.slice(-40), detail].join("\n"),
+			...(address ? { address } : {}),
 		};
 		if (detail !== reason) log(`setup: ${key} said: ${detail}`);
 		log(`setup: ${key} failed (${reason})`);
@@ -1815,7 +1817,11 @@ export async function setupAction(
 	if (action === "app-sign-in") return signInToApp();
 	if (action === "open-sign-in") {
 		const pending = /^(account|connect|run):/.test(id) ? steps[id] : undefined;
-		const url = pending?.working && URL.parse(pending.address ?? "");
+		const openable =
+			pending && (pending.working || pending.error)
+				? pending.address
+				: undefined;
+		const url = openable ? URL.parse(openable) : undefined;
 		if (url && url.protocol === "https:" && !url.username && !url.password)
 			return openSignIn(url.href);
 		return;
@@ -2191,6 +2197,45 @@ export async function setupAction(
 				throw new Error(
 					"The sign-in names no organization. Sign in again and choose one.",
 				);
+			const orgLabel = org.replace(/^org_/, "");
+			const runKey = `run:${tool.executor}`;
+			const enrollArgs = [
+				"--workspace",
+				"connect",
+				"--organization",
+				org,
+				"agent",
+				"enroll",
+				"--agent-harness",
+				tool.executor,
+			];
+			say(`Enrolling the ${tool.name} runner for ${orgLabel} on this Mac…`);
+			const approvalDeadline = Date.now() + 15 * 60_000;
+			let enrolled = { ok: false, output: "" };
+			for (;;) {
+				if (cancelled.has(runKey)) throw new Error("Enrollment stopped.");
+				enrolled = await tedix(enrollArgs, {
+					env: probeEnv,
+					onLine: say,
+					onStart: (stop) => {
+						stops[runKey] = stop;
+					},
+					timeoutMs: 60_000,
+				});
+				if (enrolled.ok) break;
+				if (!/waiting for owner approval/i.test(enrolled.output)) break;
+				const approvalUrl = /https?:\/\/\S+/
+					.exec(enrolled.output)?.[0]
+					.replace(/[.,;:!?)\]]+$/, "");
+				if (approvalUrl) say(approvalUrl);
+				say(`Waiting for ${orgLabel} to approve the ${tool.name} runner…`);
+				if (Date.now() >= approvalDeadline)
+					throw new Error(
+						`The ${orgLabel} approval for the ${tool.name} runner is still waiting. Open the approval link, then try again.`,
+					);
+				await new Promise((resolve) => setTimeout(resolve, 5000));
+			}
+			await must(Promise.resolve(enrolled));
 			// An earlier runner on this Mac already says which folder and rules to use.
 			let earlier: { repo?: string; rules?: string } = {};
 			try {

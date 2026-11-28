@@ -7,6 +7,7 @@ export interface RunnerRow {
 	index: number;
 	executor: string;
 	organization: string;
+	workspace?: string;
 	enabled: boolean;
 	running: boolean;
 	/** The supervisor's name for this runner, once it reported one. */
@@ -17,6 +18,12 @@ export interface RunnerRow {
 	lastAdmissionAt?: number;
 	/** When this runner process started, in epoch ms. */
 	startedAt?: number;
+	/** When the organization last recorded this runner's health report, in epoch ms. */
+	reportedAt?: number;
+	/** When the supervisor last observed this runner for that report, in epoch ms. */
+	healthObservedAt?: number;
+	/** The organization has a fresh running report for this runner since it started. */
+	online?: boolean;
 }
 
 export type RunningTaskPhase =
@@ -213,6 +220,62 @@ async function machineToolsEvent(): Promise<string> {
 	}
 }
 
+interface DispatcherHealthReport {
+	lane?: unknown;
+	executor?: unknown;
+	running?: unknown;
+	observedAt?: unknown;
+	reportedAt?: unknown;
+	stale?: unknown;
+	staleAfterSeconds?: unknown;
+}
+
+const dispatcherHealthCache = new Map<
+	string,
+	{ at: number; reports: DispatcherHealthReport[] }
+>();
+const DISPATCHER_HEALTH_CACHE_MS = 60_000;
+
+/** The organization's own record of which local runners reported online. */
+async function dispatcherHealthReports(
+	workspace: string,
+	organization: string,
+): Promise<DispatcherHealthReport[] | undefined> {
+	const key = `${workspace}\u0000${organization}`;
+	const cached = dispatcherHealthCache.get(key);
+	if (cached && Date.now() - cached.at < DISPATCHER_HEALTH_CACHE_MS)
+		return cached.reports;
+	const tedix = findTedix();
+	if (!tedix) return undefined;
+	const result = await run(
+		tedix,
+		[
+			"--workspace",
+			workspace,
+			"--organization",
+			organization,
+			"work",
+			"dispatcher-health-list",
+			"--input",
+			"{}",
+			"--json",
+		],
+		{ timeoutMs: 20_000 },
+	);
+	if (!result.ok) return undefined;
+	try {
+		const reports = (JSON.parse(result.output) as { data?: unknown }).data;
+		if (!Array.isArray(reports)) return undefined;
+		dispatcherHealthCache.set(key, {
+			at: Date.now(),
+			reports: reports as DispatcherHealthReport[],
+		});
+		return reports as DispatcherHealthReport[];
+	} catch {
+		return undefined;
+	}
+}
+
 export async function loadStatus(): Promise<Status> {
 	const entries = readRunners();
 	const serving = servingRunner(entries);
@@ -223,6 +286,7 @@ export async function loadStatus(): Promise<Status> {
 			index: entry.index,
 			executor: entry.executor,
 			organization: entry.organization,
+			workspace: entry.workspace,
 			enabled: entry.enabled,
 			running: false,
 		})),
@@ -284,6 +348,57 @@ export async function loadStatus(): Promise<Status> {
 	for (const duty of duties)
 		if (duty.kind === "task" && typeof duty.lastProblem === "string")
 			status.notes.push(`${String(duty.id)}: ${duty.lastProblem}`);
+	const scopes = [
+		...new Set(
+			status.runners
+				.filter((runner) => runner.enabled && runner.key && runner.organization)
+				.map(
+					(runner) =>
+						`${runner.workspace ?? "connect"}\u0000${runner.organization}`,
+				),
+		),
+	];
+	const healthByScope = new Map<string, DispatcherHealthReport[] | undefined>();
+	for (const scope of scopes) {
+		const [workspace, organization] = scope.split("\u0000");
+		healthByScope.set(
+			scope,
+			await dispatcherHealthReports(workspace!, organization!),
+		);
+	}
+	const now = Date.now();
+	for (const row of status.runners) {
+		const reports = row.organization
+			? healthByScope.get(
+					`${row.workspace ?? "connect"}\u0000${row.organization}`,
+				)
+			: undefined;
+		if (!reports) continue;
+		const report = reports.find(
+			(item) => item.lane === row.key && item.executor === row.executor,
+		);
+		if (!report) {
+			row.online = false;
+			continue;
+		}
+		const observedAt = parseTimestamp(report.observedAt);
+		const reportedAt = parseTimestamp(report.reportedAt);
+		const staleAfterSeconds =
+			typeof report.staleAfterSeconds === "number"
+				? report.staleAfterSeconds
+				: 300;
+		row.healthObservedAt = observedAt;
+		row.reportedAt = reportedAt;
+		row.online = Boolean(
+			report.running === true &&
+			report.stale !== true &&
+			observedAt !== undefined &&
+			reportedAt !== undefined &&
+			now - observedAt <= staleAfterSeconds * 1000 &&
+			now - reportedAt <= staleAfterSeconds * 1000 &&
+			(row.startedAt === undefined || observedAt >= row.startedAt - 10_000),
+		);
+	}
 	return status;
 }
 

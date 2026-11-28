@@ -7,6 +7,7 @@ export interface RunnerEntry {
 	index: number;
 	executor: string;
 	organization: string;
+	workspace?: string;
 	enabled: boolean;
 	machineName?: string;
 	machineWriteMode?: string;
@@ -37,6 +38,8 @@ export function readRunners(): RunnerEntry[] {
 		index,
 		executor: String(runner.executor ?? "?"),
 		organization: String(runner.organization ?? ""),
+		workspace:
+			typeof runner.workspace === "string" ? runner.workspace : undefined,
 		enabled: runner.enabled !== false,
 		machineName:
 			typeof runner.machineName === "string" ? runner.machineName : undefined,

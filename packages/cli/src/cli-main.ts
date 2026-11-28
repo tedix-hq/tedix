@@ -58,6 +58,8 @@ import {
 } from "./credential-store";
 import {
 	checkpointExternalAgentKnowledge,
+	enrollExternalAgentPrincipal,
+	externalAgentEnrollmentStatus,
 	externalAgentNamesOrganization,
 	externalAgentStatus,
 	finishExternalAgentSession,
@@ -353,6 +355,67 @@ export async function main() {
 			}
 			return;
 		}
+		if (subcommand === "enroll") {
+			const organization =
+				options.organization ?? process.env.TEDIX_ORGANIZATION?.trim();
+			const enrollment = externalAgentEnrollmentStatus(
+				workspace,
+				organization,
+				options.agentHarness,
+			);
+			const ownerNeeded =
+				!enrollment.configured ||
+				Boolean(organization && !enrollment.namesOrganization);
+			const { auth, loginError } = ownerNeeded
+				? await resolveStoredLoginAuth(workspace)
+				: { auth: null, loginError: undefined };
+			const oauthTokens = await auth?.oauthProvider?.tokens();
+			const bearer =
+				auth?.headers.Authorization?.replace(/^Bearer /, "") ??
+				oauthTokens?.access_token;
+			const workspaceCredential = ownerNeeded
+				? (readWorkspaceCredentials(workspace) ?? undefined)
+				: undefined;
+			if (ownerNeeded && (!bearer || !workspaceCredential)) {
+				throw new Error(
+					loginError ??
+						`A signed-in owner is required to enroll the external-agent principal. Run \`tedix login --workspace ${workspace}\`.`,
+				);
+			}
+			const enrolled = await enrollExternalAgentPrincipal({
+				workspace,
+				organization: options.organization,
+				workspaceCredential,
+				mcpUrl: workspaceCredential?.mcpUrl ?? options.url,
+				oauthBearer: bearer,
+				agentKey: options.agentKey,
+				displayName: options.agentDisplayName,
+				harness: options.agentHarness,
+				scopes: options.agentScopes,
+			});
+			const result = {
+				workspace,
+				slot: enrolled.slot,
+				principalId: enrolled.profile.principalId,
+				key: enrolled.profile.key,
+				displayName: enrolled.profile.displayName,
+				organizationId: enrolled.profile.organizationId,
+				mcpUrl: enrolled.profile.mcpUrl,
+				scopes: enrolled.profile.scopes,
+				credentialStored: true,
+				session: null,
+				alreadyEnrolled: enrolled.existingProfile,
+			};
+			if (options.json) console.log(JSON.stringify(result, null, 2));
+			else {
+				console.log(
+					`${enrolled.existingProfile ? "External-agent principal already enrolled" : "Enrolled external-agent principal"} ${enrolled.profile.key} for workspace "${workspace}".`,
+				);
+				console.log(`  organization: ${enrolled.profile.organizationId}`);
+				console.log(`  Agent sessions started later reuse this principal.`);
+			}
+			return;
+		}
 		if (subcommand === "start") {
 			const configured = externalAgentStatus(workspace).configured === true;
 			const envBootstrap = Boolean(process.env.TEDIX_AGENT_KEY?.trim());
@@ -560,7 +623,7 @@ export async function main() {
 			return;
 		}
 		throw new Error(
-			`Unknown agent command "${subcommand}". Usage: tedix agent start|status|rename|checkpoint|finish|reconcile|end`,
+			`Unknown agent command "${subcommand}". Usage: tedix agent enroll|start|status|rename|checkpoint|finish|reconcile|end`,
 		);
 	}
 	if (command === "workspaces") {
