@@ -71,7 +71,14 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		}>,
 		launches: [] as string[][],
 		events: [] as string[],
+		items: undefined as DispatchItem[] | undefined,
+		onLaunch: undefined as
+			| ((workItemId: string, args: string[]) => Promise<void> | void)
+			| undefined,
 	};
+	const allItems = () => control.items ?? [item];
+	const itemById = (id?: string) =>
+		allItems().find((row) => row.id === id) ?? item;
 	const duties: RunnerDuty[] = [];
 	let sequence = 0;
 	const create = (
@@ -133,32 +140,35 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						? query.executor
 						: [query.executor];
 					response = {
-						data: executors.includes(item.executorId ?? item.metadata?.executor)
-							? [item]
-							: [],
+						data: allItems().filter(
+							(row) =>
+								executors.includes(row.executorId ?? row.metadata?.executor) &&
+								(!query.idPrefix || row.id.startsWith(query.idPrefix)),
+						),
 						pagination: { hasMore: false },
 					};
 				}
 				if (verb === "dispatch-reassign") {
 					const input = JSON.parse(args[args.indexOf("--input") + 1]!);
+					const target = itemById(args[6]);
 					if (
-						(item.executorId ?? item.metadata?.executor) !==
+						(target.executorId ?? target.metadata?.executor) !==
 						input.idleReassignment.fromExecutor
 					)
 						throw new Error("Stale assignment");
-					item.executorType = input.executorReference.type;
-					item.executorId = input.executorReference.id;
-					item.metadata = {
-						...item.metadata,
+					target.executorType = input.executorReference.type;
+					target.executorId = input.executorReference.id;
+					target.metadata = {
+						...target.metadata,
 						idleReassignment: {
 							reason: "chosen",
-							version: item.version,
+							version: target.version,
 							detail: input.idleReassignment.detail,
 						},
 					};
 				}
 				if (verb === "dispatch-get")
-					response = { workItem: item, comments: [] };
+					response = { workItem: itemById(args[6]), comments: [] };
 				if (verb === "dispatch-attempts")
 					response = { data: control.history, nextCursor: null };
 				if (verb === "show")
@@ -173,29 +183,36 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					response = { rules: { content: "Own the Attempt", version: 1 } };
 				if (verb === "start" && args[4] !== "agent" && control.workError)
 					throw control.workError;
-				if (verb === "start")
+				if (verb === "start") {
+					const target = itemById(args[6]);
 					response =
 						args[4] === "agent"
 							? { principalKey: "local-acme" }
 							: {
-									workItem: item,
+									workItem: target,
 									attempt: {
-										id: "prior-attempt",
+										id: control.items
+											? `attempt-${target.id}`
+											: "prior-attempt",
 										expiresAt: new Date(Date.now() + 300000).toISOString(),
 									},
 								};
+				}
 				return response as T;
 			},
 			launch: async (args, deps) => {
 				control.events.push("launch");
 				control.launches.push(args);
+				const workItemId = args[args.indexOf("--work-item") + 1]!;
+				await control.onLaunch?.(workItemId, args);
+				const target = itemById(workItemId);
 				const at = new Date().toISOString();
 				const result = JSON.stringify({
 					outcome: "completed",
-					workItemId: item.id,
-					workVersion: item.version,
-					contractVersion: item.acceptanceContract!.version,
-					outcomeText: item.acceptanceContract!.doneLooksLike,
+					workItemId: target.id,
+					workVersion: target.version,
+					contractVersion: target.acceptanceContract!.version,
+					outcomeText: target.acceptanceContract!.doneLooksLike,
 				});
 				if (args[args.indexOf("--executor") + 1] === "codex")
 					writeFileSync(args[args.indexOf("-o") + 1]!, result);
@@ -719,4 +736,143 @@ it("leaves Auto work to its project duty in another repository", async () => {
 	await runner.drain();
 	expect(f.control.events).not.toContain("dispatch-reassign");
 	expect(f.control.launches).toHaveLength(0);
+});
+
+it("reloads routing changes from high to max for new admissions while keeping active work and last valid config during partial or invalid writes", async () => {
+	const f = fixture(true, {
+		effort: "high",
+		permission: { mode: "dontAsk" },
+	});
+	const routingPath = join(f.dir, "routing.json");
+	const makeItem = (id: string): DispatchItem => ({
+		...structuredClone(f.item),
+		id,
+		executorType: "external_agent",
+		executorId: "claude-code",
+		metadata: { executor: "claude-code" },
+	});
+	const activeItem = makeItem("11111111-1111-4111-8111-111111111111");
+	const partialItem = makeItem("22222222-2222-4222-8222-222222222222");
+	const invalidItem = makeItem("33333333-3333-4333-8333-333333333333");
+	const maxItem = makeItem("44444444-4444-4444-8444-444444444444");
+
+	const launched = new Map<string, () => void>();
+	const launchPromise = (id: string) =>
+		new Promise<void>((resolve) => {
+			launched.set(id, resolve);
+		});
+	let releaseActive!: () => void;
+	const activeHold = new Promise<void>((resolve) => {
+		releaseActive = resolve;
+	});
+	const launchedByItem = new Map<string, string[]>();
+	f.control.onLaunch = async (workItemId, args) => {
+		launchedByItem.set(workItemId, args);
+		launched.get(workItemId)?.();
+		if (workItemId === activeItem.id) await activeHold;
+	};
+
+	const dispatcher = f.create({ executor: "claude-code" });
+	const activeStarted = launchPromise(activeItem.id);
+	f.control.items = [activeItem];
+	await dispatcher.tick();
+	await activeStarted;
+	expect(dispatcher.inFlight()).toEqual([activeItem.id]);
+	expect(
+		launchedByItem.get(activeItem.id)![
+			launchedByItem.get(activeItem.id)!.indexOf("--reasoning") + 1
+		],
+	).toBe("high");
+
+	// Partial/truncated write preserves both the active attempt and the last valid policy.
+	writeFileSync(routingPath, '{"version": 1, "rules": [{');
+	const partialStarted = launchPromise(partialItem.id);
+	f.control.items = [activeItem, partialItem];
+	await dispatcher.tick();
+	await partialStarted;
+	expect(dispatcher.inFlight()).toContain(activeItem.id);
+	expect(
+		launchedByItem.get(partialItem.id)![
+			launchedByItem.get(partialItem.id)!.indexOf("--reasoning") + 1
+		],
+	).toBe("high");
+
+	// Semantically invalid write (max is unsupported by codex) also keeps the last valid policy.
+	const invalidPolicy = structuredClone(testRoutingPolicy);
+	invalidPolicy.rules[2]!.routes[0] = {
+		...invalidPolicy.rules[2]!.routes[0]!,
+		effort: "max",
+	};
+	writeFileSync(routingPath, JSON.stringify(invalidPolicy));
+	const invalidStarted = launchPromise(invalidItem.id);
+	f.control.items = [activeItem, partialItem, invalidItem];
+	await dispatcher.tick();
+	await invalidStarted;
+	expect(dispatcher.inFlight()).toContain(activeItem.id);
+	expect(
+		launchedByItem.get(invalidItem.id)![
+			launchedByItem.get(invalidItem.id)!.indexOf("--reasoning") + 1
+		],
+	).toBe("high");
+
+	// Valid replacement of the running rule from High to Max applies to new admissions only.
+	const maxPolicy = structuredClone(testRoutingPolicy);
+	maxPolicy.rules[2]!.routes[1] = {
+		...maxPolicy.rules[2]!.routes[1]!,
+		effort: "max",
+		permission: { mode: "dontAsk" },
+	};
+	writeFileSync(routingPath, JSON.stringify(maxPolicy));
+	const maxStarted = launchPromise(maxItem.id);
+	f.control.items = [activeItem, partialItem, invalidItem, maxItem];
+	await dispatcher.tick();
+	await maxStarted;
+	expect(dispatcher.inFlight()).toContain(activeItem.id);
+	expect(
+		launchedByItem.get(maxItem.id)![
+			launchedByItem.get(maxItem.id)!.indexOf("--reasoning") + 1
+		],
+	).toBe("max");
+	expect(f.control.threads.map((thread) => thread.settings?.effort)).toEqual([
+		"high",
+		"high",
+		"high",
+		"max",
+	]);
+
+	// Active attempt remains uninterrupted and completes cleanly when released.
+	releaseActive();
+	expect(await dispatcher.drain()).toBe(true);
+	expect(dispatcher.inFlight()).toEqual([]);
+	expect(
+		launchedByItem.get(activeItem.id)![
+			launchedByItem.get(activeItem.id)!.indexOf("--reasoning") + 1
+		],
+	).toBe("high");
+});
+
+it("reloads routing changes before a direct startRequested admission", async () => {
+	const f = fixture(true, {
+		effort: "high",
+		permission: { mode: "dontAsk" },
+	});
+	f.item.executorType = "external_agent";
+	f.item.executorId = "claude-code";
+	f.item.metadata = { executor: "claude-code" };
+	const dispatcher = f.create({ executor: "claude-code" });
+
+	const updated = structuredClone(testRoutingPolicy);
+	updated.rules[2]!.routes[1] = {
+		...updated.rules[2]!.routes[1]!,
+		effort: "max",
+		permission: { mode: "dontAsk" },
+	};
+	writeFileSync(join(f.dir, "routing.json"), JSON.stringify(updated));
+
+	await dispatcher.startRequested(f.item.id);
+	await dispatcher.drain();
+	expect(f.control.threads).toHaveLength(1);
+	expect(f.control.threads[0]!.settings?.effort).toBe("max");
+	const args = f.control.launches[0]!;
+	expect(args[args.indexOf("--reasoning") + 1]).toBe("max");
 });

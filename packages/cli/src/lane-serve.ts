@@ -94,6 +94,7 @@ import { cachedExecutorBudgets } from "./lane-budget";
 import {
 	localExecutors,
 	tediSlugSchema,
+	parseRoutingPolicy,
 	readRoutingPolicy,
 	routeLocalWork,
 	ruleFor,
@@ -4098,6 +4099,8 @@ export class LaneDispatcher {
 	private watchLease: ReturnType<typeof createLeaseWatch>;
 	private sendSteps: ReturnType<typeof createLaneStepSender>;
 	private policy: RoutingPolicy;
+	private policyRaw?: string;
+	private lastPolicyError?: string;
 	private budgets: ExecutorBudgets = {};
 	private availability = Object.fromEntries(
 		localExecutors.map((key) => [key, { available: true }]),
@@ -4128,7 +4131,13 @@ export class LaneDispatcher {
 				)
 			: childLeaseWatch(options.scope, this.ownerEnv);
 		this.sendSteps = this.deps.createStepSender(options.scope);
-		this.policy = readRoutingPolicy(options.routingConfig);
+		if (options.routingConfig) {
+			const raw = readFileSync(options.routingConfig, "utf8");
+			this.policy = parseRoutingPolicy(raw);
+			this.policyRaw = raw;
+		} else {
+			this.policy = readRoutingPolicy(undefined);
+		}
 		if (options.tedi) this.policy.tedi = options.tedi;
 		this.availability.tedi = this.tediStatus();
 		const budgetPath = join(directory, "budgets.state");
@@ -4826,6 +4835,7 @@ export class LaneDispatcher {
 					);
 					return true;
 				}
+				this.reloadRoutingPolicy();
 				if (await this.selectAuto(item, record)) return true;
 				this.route(item);
 				if (waiting) {
@@ -4926,6 +4936,7 @@ export class LaneDispatcher {
 			return;
 		}
 		await this.declareRules();
+		this.reloadRoutingPolicy();
 		this.idleItems.clear();
 		if (Date.now() - this.healthCheckedAt >= 60_000) {
 			this.health = this.deps.health(this.ownerEnv);
@@ -6872,6 +6883,50 @@ export class LaneDispatcher {
 		return true;
 	}
 
+	/**
+	 * Reload the configured routing file before new dispatch decisions.
+	 * Partial, unreadable, or schema-invalid writes keep the last valid policy
+	 * so active work and subsequent admissions are not disrupted.
+	 */
+	private reloadRoutingPolicy(): RoutingPolicy {
+		const path = this.options.routingConfig;
+		if (!path) return this.policy;
+		let raw: string;
+		try {
+			raw = readFileSync(path, "utf8");
+		} catch (error) {
+			const detail = `Could not read routing config ${path}; keeping last valid configuration (${String(error)})`;
+			if (this.lastPolicyError !== detail) {
+				this.lastPolicyError = detail;
+				this.log("routing-config-invalid", undefined, detail);
+			}
+			return this.policy;
+		}
+		if (raw === this.policyRaw) {
+			this.lastPolicyError = undefined;
+			return this.policy;
+		}
+		try {
+			const next = parseRoutingPolicy(raw);
+			if (this.options.tedi) next.tedi = this.options.tedi;
+			this.policy = next;
+			this.policyRaw = raw;
+			this.lastPolicyError = undefined;
+			this.availability.tedi = this.tediStatus();
+			this.log(
+				"routing-config-reloaded",
+				undefined,
+				`Reloaded routing policy from ${path}`,
+			);
+		} catch (error) {
+			const detail = `Invalid routing config ${path}; keeping last valid configuration (${String(error)})`;
+			if (this.lastPolicyError !== detail) {
+				this.lastPolicyError = detail;
+				this.log("routing-config-invalid", undefined, detail);
+			}
+		}
+		return this.policy;
+	}
 	private route(
 		item: DispatchItem,
 		executor = String(assignedExecutor(item)),
@@ -7559,6 +7614,7 @@ export class LaneDispatcher {
 				!receipt.verification
 			)
 				throw new Error("Landed verification plan is invalid");
+			const policy = this.reloadRoutingPolicy();
 			const tediStatus = this.tediStatus();
 			if (!tediStatus.available || requestedRun.getStore()?.direct)
 				this.availability.tedi = tediStatus;
@@ -7573,7 +7629,7 @@ export class LaneDispatcher {
 			const routed = adopted
 				? (() => {
 						try {
-							return this.route(item, adoptedExecutor);
+							return this.route(item, adoptedExecutor, policy);
 						} catch (error) {
 							if (error instanceof LocalExecutorPreflightError) throw error;
 							const metadata = item.metadata ?? {};
@@ -7590,7 +7646,7 @@ export class LaneDispatcher {
 											: undefined,
 									risk: item.riskLevel,
 								},
-								this.policy,
+								policy,
 							);
 							const match = rule.routes.find(
 								(route) => route.executor === adoptedExecutor,
@@ -7606,7 +7662,7 @@ export class LaneDispatcher {
 							};
 						}
 					})()
-				: this.route(item);
+				: this.route(item, undefined, policy);
 			// A continued run keeps the executor and model its session runs on.
 			const selection = adopted
 				? {
@@ -8565,7 +8621,7 @@ ${message.body}`,
 								typeof metadata.size === "string" ? metadata.size : undefined,
 							risk: item.riskLevel,
 						},
-						this.policy,
+						policy,
 					).routes.find((route) => route.executor === executor)?.limits ??
 					{},
 			);

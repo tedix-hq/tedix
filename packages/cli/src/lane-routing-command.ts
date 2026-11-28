@@ -153,7 +153,7 @@ export async function runLaneRouting(
 	}
 	console.log(
 		path
-			? `Routing file: ${path}\nEdit it to change which agent takes which tasks; runners read it at their next start.\n`
+			? `Routing file: ${path}\nEdit it to change which agent takes which tasks; runners reload valid changes before dispatching new Work.\n`
 			: "No routing file is set. Each runner takes only the tasks assigned to its own agent.\n",
 	);
 	for (const line of description) console.log(`- ${line}`);

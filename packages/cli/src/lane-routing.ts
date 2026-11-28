@@ -105,12 +105,15 @@ export const defaultRoutingPolicy: RoutingPolicy = {
 	rules: [{ name: "unconfigured", tags: [], sizes: [], risks: [], routes: [] }],
 	budgetFiles: {},
 };
+export function parseRoutingPolicy(raw: string): RoutingPolicy {
+	return routingPolicySchema.parse(JSON.parse(raw));
+}
 export function readRoutingPolicy(
 	path?: string,
 	env = process.env,
 ): RoutingPolicy {
 	const policy = path
-		? routingPolicySchema.parse(JSON.parse(readFileSync(path, "utf8")))
+		? parseRoutingPolicy(readFileSync(path, "utf8"))
 		: structuredClone(defaultRoutingPolicy);
 	const modelPath =
 		env.OPENCODE_ROUTING_CONFIG ??
