@@ -15,6 +15,7 @@ import {
 	type CopyPorts,
 } from "./copy.ts";
 import { coreCopyPlan, planTable } from "./plan.ts";
+import { manageCaptureTriggers } from "./capture.ts";
 import { replayChanges } from "./replay.ts";
 import { ProgressStore, type CheckpointStore } from "./store.ts";
 import {
@@ -415,6 +416,90 @@ describe("core-copy worker", () => {
 		} finally {
 			await engine.close();
 			sqlite.close();
+		}
+	});
+
+	test("manageCaptureTriggers updates one table per transaction in canonical order and retries lock timeouts", async () => {
+		const engine = new PGlite();
+		try {
+			await engine.exec(`
+				CREATE TABLE work_items (id text PRIMARY KEY);
+				CREATE TABLE organizations (id text PRIMARY KEY);
+				CREATE TABLE cutover_changes (
+					id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+					table_name text NOT NULL,
+					operation text NOT NULL,
+					"row" jsonb NOT NULL,
+					changed_at timestamptz DEFAULT now() NOT NULL
+				);
+				CREATE FUNCTION cutover_capture() RETURNS trigger LANGUAGE plpgsql AS $fn$
+				BEGIN
+					INSERT INTO cutover_changes (table_name, operation, "row")
+					VALUES (TG_TABLE_NAME, TG_OP, to_jsonb(COALESCE(NEW, OLD)));
+					RETURN COALESCE(NEW, OLD);
+				END;
+				$fn$;
+			`);
+			const baseQuery = pgliteQuery(engine);
+			const ddlLog: string[] = [];
+			let failWorkItemsOnce = true;
+			const query: PgQuery = async (sql, params) => {
+				if (sql.startsWith("BEGIN;")) {
+					ddlLog.push(sql);
+					if (
+						failWorkItemsOnce &&
+						sql.includes(
+							'DROP TRIGGER IF EXISTS cutover_capture ON "public"."work_items"',
+						)
+					) {
+						failWorkItemsOnce = false;
+						throw Object.assign(
+							new Error("canceling statement due to lock timeout"),
+							{
+								code: "55P03",
+							},
+						);
+					}
+				}
+				return baseQuery(sql, params);
+			};
+
+			const attached = await manageCaptureTriggers(query, "attach", {
+				lockTimeoutMs: 250,
+				wait: noWait,
+			});
+			expect(attached).toEqual({ action: "attach", updated: 2, retries: 0 });
+			expect(ddlLog).toEqual([
+				`BEGIN; SET LOCAL lock_timeout = '250ms'; CREATE OR REPLACE TRIGGER cutover_capture AFTER INSERT OR UPDATE OR DELETE ON "public"."organizations" FOR EACH ROW EXECUTE FUNCTION cutover_capture(); COMMIT;`,
+				`BEGIN; SET LOCAL lock_timeout = '250ms'; CREATE OR REPLACE TRIGGER cutover_capture AFTER INSERT OR UPDATE OR DELETE ON "public"."work_items" FOR EACH ROW EXECUTE FUNCTION cutover_capture(); COMMIT;`,
+			]);
+
+			const attachedCount = await baseQuery(
+				`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'cutover_capture' AND NOT tgisinternal`,
+				[],
+			);
+			expect(attachedCount.rows[0]?.n).toBe(2);
+
+			ddlLog.length = 0;
+			const detached = await manageCaptureTriggers(query, "detach", {
+				lockTimeoutMs: 250,
+				maxAttempts: 2,
+				wait: noWait,
+			});
+			expect(detached).toEqual({ action: "detach", updated: 2, retries: 1 });
+			expect(ddlLog).toEqual([
+				`BEGIN; SET LOCAL lock_timeout = '250ms'; DROP TRIGGER IF EXISTS cutover_capture ON "public"."organizations"; COMMIT;`,
+				`BEGIN; SET LOCAL lock_timeout = '250ms'; DROP TRIGGER IF EXISTS cutover_capture ON "public"."work_items"; COMMIT;`,
+				`BEGIN; SET LOCAL lock_timeout = '250ms'; DROP TRIGGER IF EXISTS cutover_capture ON "public"."work_items"; COMMIT;`,
+			]);
+
+			const detachedCount = await baseQuery(
+				`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'cutover_capture' AND NOT tgisinternal`,
+				[],
+			);
+			expect(detachedCount.rows[0]?.n).toBe(0);
+		} finally {
+			await engine.close();
 		}
 	});
 });
