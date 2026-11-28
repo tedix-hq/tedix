@@ -3,6 +3,18 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.38.0 (2026-11-28)
+
+### Minor Changes
+
+- Set Work priority with `work create --priority`, `work accept --priority`, or `work priority <id> <low|normal|high|urgent>`. Work lists and status show the priority. Runners take higher-priority ready items first and continue to respect holds.
+
+### Patch Changes
+
+- Tedix Connect sign-in opens the consent page even when the service advertises no scopes.
+- Runners can resume Work with more than 100 previous Attempts. OpenCode pauses before taking Work if its configuration requires `CF_AI_GATEWAY_TOKEN` and the token is missing from both the environment and the Keychain.
+- After a CLI version or model change, tedi runners replace the saved session and record the handoff before resuming Work.
+
 ## 0.37.30 (2026-11-27)
 
 ### Patch Changes
