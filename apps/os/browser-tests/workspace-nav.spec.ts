@@ -144,29 +144,23 @@ try {
 			`${label}: view tabs on wide screens, a view menu on a phone`,
 		);
 
-		// One control per job: a single Files toggle in the top bar, and
-		// nothing named Resources or Outputs. The chat is the centre column,
-		// so it has no toggle at all.
-		const filesToggle = page.getByRole("button", {
-			name: /^(Hide|Show) files$/,
-		});
-		assert.equal(
-			await filesToggle.count(),
-			narrow ? 0 : 1,
-			`${label}: one Files toggle on wide screens, none on narrow ones`,
-		);
-		if (!narrow)
-			assert(
-				await filesToggle.evaluate(
-					(button) => !!button.closest(".canvas-workspace-header"),
-				),
-				`${label}: the Files toggle sits in the top bar`,
+		// One control per job: a single chat toggle and a single Files toggle,
+		// both in the top bar, and nothing named Resources or Outputs.
+		for (const name of [/^(Hide|Show) files$/, /^(Hide|Show) chat$/]) {
+			const toggles = page.getByRole("button", { name });
+			assert.equal(
+				await toggles.count(),
+				narrow ? 0 : 1,
+				`${label}: one ${name} toggle on wide screens, none on narrow ones`,
 			);
-		assert.equal(
-			await page.getByRole("button", { name: /^(Hide|Show) chat$/ }).count(),
-			0,
-			`${label}: no chat toggle`,
-		);
+			if (!narrow)
+				assert(
+					await toggles.evaluate(
+						(button) => !!button.closest(".canvas-workspace-header"),
+					),
+					`${label}: ${name} sits in the top bar`,
+				);
+		}
 
 		// Who is here shows once, in the top bar, as tall as its icon buttons.
 		const roster = page.getByRole("button", {
