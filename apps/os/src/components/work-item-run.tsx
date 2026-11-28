@@ -153,6 +153,52 @@ export function workRunStatus(
 	return `Stopped reporting${lastUpdate ? `, last update ${relativeTime(lastUpdate, now)}` : ""}`;
 }
 
+/** Stored lane notes may end in a truncated declaration or validation error. */
+export function workRunResultText(raw: string): string {
+	const boundary = raw.search(
+		/\bTEDIX_(?:LANE_RESULT|WORK_RESULT|WORK_VERIFIED)\b|\{\s*"(?:workItemId|workVersion|contractVersion|outcomeText|outcome|commitSha)"|\[\s*\{\s*"(?:expected|code)"/,
+	);
+	if (boundary < 0) return raw;
+	const prose = raw
+		.slice(0, boundary)
+		.trim()
+		.replace(/^Result:\s*/, "")
+		.replace(/^Failed:\s*"keys":\s*\[\s*/, "");
+	if (prose) return prose;
+	// Decode complete characters even when storage cut the final JSON string.
+	const field = (key: string) => {
+		const match = new RegExp(
+			`"${key}"\\s*:\\s*"((?:[^"\\\\\\u0000-\\u001f]|\\\\(?:["\\\\/bfnrt]|u[\\da-fA-F]{4}))*)`,
+		).exec(raw);
+		return match ? (JSON.parse(`"${match[1]}"`) as string) : undefined;
+	};
+	const outcome = field("outcome") ?? field("verificationOutcome");
+	const detail = field("remaining") ?? field("unverified") ?? field("reason");
+	return [
+		outcome
+			? `Agent-reported result: ${outcome.replaceAll("_", " ")}.`
+			: "Agent result recorded; review Attempt settlement.",
+		detail,
+	]
+		.filter(Boolean)
+		.join("\n");
+}
+
+export function WorkRunResult({ text }: { text: string }) {
+	const readable = workRunResultText(text);
+	return (
+		<>
+			<p className="m-0 whitespace-pre-wrap break-words">{readable}</p>
+			{readable !== text ? (
+				<details className="min-w-0 text-kumo-subtle">
+					<summary>Raw run diagnostics</summary>
+					<pre className="whitespace-pre-wrap break-words">{text}</pre>
+				</details>
+			) : null}
+		</>
+	);
+}
+
 /**
  * Memoized on the step or message itself, which a refresh keeps as the same
  * object: a refresh that adds a step leaves the rows above it alone.
@@ -185,6 +231,11 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 		</Text>
 	);
 	if (step) {
+		const ended =
+			step.kind === "finished" && step.text.match(/^Agent run ended: (\S+)$/);
+		const text = ended
+			? `Runner result before settlement: ${ended[1]}. Native session exit and result validation can differ from the final Attempt settlement shown in the run header.`
+			: workRunResultText(step.text);
 		return (
 			<li
 				className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 ${step.kind === "error" ? "border-l-2 border-kumo-danger bg-kumo-danger-tint" : step.kind === "message" || step.kind === "question" ? "bg-kumo-fill" : ""}`}
@@ -218,7 +269,7 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 									: "m-0 whitespace-pre-wrap break-words"
 							}
 						>
-							{step.text}
+							{text}
 						</Text>
 					) : null}
 				</div>

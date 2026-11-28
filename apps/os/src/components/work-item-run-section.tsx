@@ -24,6 +24,7 @@ import {
 	type WorkRunAttempt,
 	WorkRunEntryRow,
 	workRunEntries,
+	WorkRunResult,
 	WorkRunStopConfirm,
 } from "@/components/work-item-run";
 import { useOsFormattingPreferences } from "@/lib/format";
@@ -92,12 +93,12 @@ function RunHeader({
 	const next = run.live
 		? null
 		: attempt?.outcome === "landed_unverified"
-			? "Next: verify the deployed result."
+			? "Next: verify the accepted Work outcome on the deployed result. Landed source still needs that check."
 			: attempt?.outcome === "waiting_on_user"
 				? "Next: open Decisions to answer the request."
 				: attempt?.outcome === "succeeded"
 					? "Review the result and its evidence below."
-					: "Review the reason and task activity before starting another run.";
+					: "Next: review the settlement reason and task activity before starting another run.";
 	return (
 		<>
 			<SectionDescription role="status">
@@ -113,6 +114,13 @@ function RunHeader({
 					{state}
 				</Badge>
 			</SectionDescription>
+			{!run.live ? (
+				<p className="m-0 text-kumo-subtle">
+					Attempt settlement: {state}. This assesses the run against the
+					accepted Work outcome. A native session exit or an earlier runner
+					result can differ; review the settlement reason below.
+				</p>
+			) : null}
 			<dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
 				{[
 					[
@@ -143,7 +151,7 @@ function RunHeader({
 				))}
 			</dl>
 			{!run.live && attempt?.summary ? (
-				<p className="m-0 whitespace-pre-wrap break-words">{attempt.summary}</p>
+				<WorkRunResult text={attempt.summary} />
 			) : null}
 			{next ? <p className="m-0 text-kumo-subtle">{next}</p> : null}
 		</>

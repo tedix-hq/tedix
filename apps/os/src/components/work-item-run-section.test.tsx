@@ -3,7 +3,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { workRunEntries, workRunStatus } from "./work-item-run";
+import {
+	workRunEntries,
+	workRunResultText,
+	workRunStatus,
+} from "./work-item-run";
 import { WorkItemRunView } from "./work-item-run-section";
 
 const START = Date.parse("2026-11-19T10:00:00.000Z");
@@ -155,6 +159,73 @@ describe("WorkItemRunView", () => {
 		expect(doc.body.textContent).toContain("The build command failed.");
 		expect(doc.body.textContent).toContain("ended without reporting steps");
 		expect(doc.body.textContent).toContain("before starting another run");
+	});
+
+	it.each([
+		["failed", "Failed", "succeeded", "before starting another run"],
+		[
+			"landed_unverified",
+			"Landed, not verified",
+			"failed",
+			"verify the accepted Work outcome",
+		],
+	])(
+		"separates %s settlement from the earlier runner result",
+		(outcome, label, runner, next) => {
+			const summary = `Result:\nThe accepted outcome still needs a signed-in check.\nTEDIX_LANE_RESULT {"outcomeText":"The expected result","verificationOutcome":"incomplete"}\nTEDIX_WORK_VERIFIED {"binding":{}}`;
+			const doc = page(
+				<WorkItemRunView
+					run={run({
+						live: false,
+						messages: [],
+						steps: [
+							{
+								seq: 0,
+								at: START,
+								kind: "finished",
+								text: `Agent run ended: ${runner}`,
+							},
+						],
+					})}
+					attempt={{
+						id: ATTEMPT_ID,
+						executorType: "external_agent",
+						executorId: "agent-1",
+						outcome,
+						summary,
+					}}
+				/>,
+			);
+			expect(doc.querySelector('[role="status"]')?.textContent).toBe(label);
+			expect(doc.querySelector("details")?.hasAttribute("open")).toBe(false);
+			expect(doc.querySelector("details pre")?.textContent).toBe(summary);
+			doc.querySelectorAll("details").forEach((element) => element.remove());
+			const text = doc.body.textContent ?? "";
+			expect(text).toContain(`Attempt settlement: ${label}`);
+			expect(text).toContain(`Runner result before settlement: ${runner}`);
+			expect(text).toContain(
+				"The accepted outcome still needs a signed-in check.",
+			);
+			expect(text).toContain(next);
+			expect(text).not.toContain("TEDIX_");
+			expect(text).not.toContain("The expected result");
+		},
+	);
+
+	it("reads a JSON-only or truncated declaration without claiming its goal was delivered", () => {
+		expect(
+			workRunResultText(
+				'Result:\n{"workItemId":"example","outcomeText":"Everything works","outcome":"landed_unverified","unverified":"Check \\"old\\" runs.',
+			),
+		).toBe('Agent-reported result: landed unverified.\nCheck "old" runs.');
+		expect(workRunResultText('Result:\n{"outcomeText":"Everything works')).toBe(
+			"Agent result recorded; review Attempt settlement.",
+		);
+		expect(
+			workRunResultText(
+				'Failed: "keys": [ Diagnosis found.\nResult:\nAcceptance evidence missing. [\n {"expected":"number"',
+			),
+		).toBe("Diagnosis found.\nResult:\nAcceptance evidence missing.");
 	});
 
 	it("keeps a refused follow-up in the box and clears it once sent", async () => {
