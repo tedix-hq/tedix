@@ -3465,7 +3465,7 @@ describe("CanvasPage chat-first workspace", () => {
 
 			const surface = container.querySelector(".canvas-surface")!;
 			const toolbar = container.querySelector(
-				'[role="group"][aria-label="Workspace panes"]',
+				'[role="toolbar"][aria-label="Workspace panes"]',
 			)!;
 			const chatPane = container.querySelector(
 				`#${WORKSPACE_CHAT_PANE_ID}`,

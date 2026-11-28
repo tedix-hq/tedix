@@ -52,6 +52,7 @@ import { Input } from "@/components/kumo/input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { Toolbar } from "@/components/kumo/toolbar";
 import { osApi } from "@/lib/api";
 import {
 	osSharesQueryOptions,
@@ -1823,6 +1824,8 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
  */
 export function ShareButton(props: {
 	compact?: boolean;
+	/** Render as a Toolbar.Button so roving tabindex controls focus. */
+	inToolbar?: boolean;
 	/** Text of the full-size button; "Share" by default. */
 	label?: string;
 	/** Tooltip for the compact button; "Share" by default. */
@@ -1831,6 +1834,30 @@ export function ShareButton(props: {
 	onClick: () => void;
 }) {
 	const label = props.label ?? "Share";
+	if (props.inToolbar) {
+		return props.compact ? (
+			<Toolbar.Button
+				type="button"
+				icon={<ShareNetwork size={16} />}
+				aria-label={label}
+				title={props.title ?? label}
+				aria-haspopup="dialog"
+				aria-expanded={props.expanded}
+				onClick={props.onClick}
+				data-share-button
+			/>
+		) : (
+			<Toolbar.Button
+				type="button"
+				aria-haspopup="dialog"
+				aria-expanded={props.expanded}
+				onClick={props.onClick}
+				data-share-button
+			>
+				<ShareNetwork size={14} /> {label}
+			</Toolbar.Button>
+		);
+	}
 	// The explicit tabIndex keeps the trigger in WebKit's Tab order.
 	return props.compact ? (
 		<Button

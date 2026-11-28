@@ -80,6 +80,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { Breadcrumbs } from "@/components/kumo/breadcrumbs";
+import { Toolbar } from "@/components/kumo/toolbar";
 import {
 	Dialog,
 	DialogContent,
@@ -2128,13 +2129,13 @@ export function CanvasPage({
 						<TransportStatus />
 						{/* The pane toggles on a wide screen, as one group; phones
 					    switch panes from the bottom switcher instead. */}
-						<div
+						<Toolbar
 							aria-label="Workspace panes"
 							className="canvas-pane-toolbar"
-							role="group"
+							size="sm"
 						>
 							{stageOpen ? (
-								<Button
+								<Toolbar.Button
 									aria-controls={WORKSPACE_CHAT_PANE_ID}
 									aria-expanded={!chatCollapsed}
 									aria-label={
@@ -2154,12 +2155,10 @@ export function CanvasPage({
 										/>
 									}
 									onClick={toggleChatCollapsed}
-									size="icon-sm"
 									title={chatCollapsed ? "Show chat" : "Hide chat"}
-									variant="ghost"
 								/>
 							) : null}
-							<Button
+							<Toolbar.Button
 								aria-controls={WORKSPACE_OUTPUTS_PANEL_ID}
 								aria-expanded={outputsPanelExpanded}
 								aria-label={outputsPanelExpanded ? "Hide files" : "Show files"}
@@ -2168,22 +2167,18 @@ export function CanvasPage({
 								onClick={() =>
 									changeOutputsPanelExpanded(!outputsPanelExpanded)
 								}
-								size="icon-sm"
 								title={outputsPanelExpanded ? "Hide files" : "Show files"}
-								variant="ghost"
 							/>
 							{canvasView === "doc" && stageOpen ? (
-								<Button
+								<Toolbar.Button
 									aria-label="Focus"
 									className="canvas-workspace-focus"
 									icon={<ArrowsOut size={16} />}
 									onClick={enterFocusMode}
-									size="icon-sm"
 									title="Focus on the open item"
-									variant="ghost"
 								/>
 							) : null}
-						</div>
+						</Toolbar>
 						<CanvasWorkspaceControls
 							workspace={selectedWorkspace as OsWorkspace | undefined}
 							showCreate={false}

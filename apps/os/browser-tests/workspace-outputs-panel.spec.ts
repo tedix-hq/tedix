@@ -215,13 +215,62 @@ try {
 
 		// Chat toggle beside Files: keyboard Hide chat reclaims space and keeps
 		// the selected output visible; Show chat restores the unsent draft.
-		const panesToolbar = page.getByRole("group", { name: "Workspace panes" });
+		const panesToolbar = page.getByRole("toolbar", { name: "Workspace panes" });
+		const controlsToolbar = page.getByRole("toolbar", {
+			name: "Workspace controls",
+		});
 		const hideChat = panesToolbar.getByRole("button", { name: "Hide chat" });
+		const hideFiles = panesToolbar.getByRole("button", { name: "Hide files" });
 		await hideChat.waitFor();
 		assert.equal(
 			await hideChat.getAttribute("aria-expanded"),
 			"true",
 			`${label}: Hide chat starts expanded`,
+		);
+		for (const toolbar of [panesToolbar, controlsToolbar]) {
+			const buttons = await toolbar.getByRole("button").all();
+			assert(buttons.length >= 2, `${label}: toolbar has grouped controls`);
+			for (const button of buttons) {
+				const box = await button.boundingBox();
+				const iconOnly =
+					(await button.getAttribute("data-icon-only")) === "true";
+				assert(
+					box &&
+						Math.abs(box.height - 32) <= 1 &&
+						(!iconOnly || Math.abs(box.width - 32) <= 1),
+					`${label}: toolbar control size matches 32px (${box?.width}x${box?.height}, iconOnly=${iconOnly})`,
+				);
+			}
+		}
+		await hideChat.focus();
+		await page.keyboard.press("ArrowRight");
+		assert.equal(
+			await hideFiles.evaluate((el) => el === document.activeElement),
+			true,
+			`${label}: ArrowRight moves focus across Workspace panes toolbar`,
+		);
+		await page.keyboard.press("ArrowLeft");
+		assert.equal(
+			await hideChat.evaluate((el) => el === document.activeElement),
+			true,
+			`${label}: ArrowLeft returns focus in Workspace panes toolbar`,
+		);
+		const shareButton = controlsToolbar.getByRole("button", { name: "Share" });
+		const actionsButton = controlsToolbar.getByRole("button", {
+			name: "Workspace actions",
+		});
+		await shareButton.focus();
+		await page.keyboard.press("ArrowRight");
+		assert.equal(
+			await actionsButton.evaluate((el) => el === document.activeElement),
+			true,
+			`${label}: ArrowRight moves focus across Workspace controls toolbar`,
+		);
+		await page.keyboard.press("ArrowLeft");
+		assert.equal(
+			await shareButton.evaluate((el) => el === document.activeElement),
+			true,
+			`${label}: ArrowLeft returns focus in Workspace controls toolbar`,
 		);
 		const composer = chatPane.locator("textarea").first();
 		await composer.waitFor();

@@ -18,6 +18,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
+import { Toolbar } from "@/components/kumo/toolbar";
 import {
 	useWorkspaceMute,
 	WorkspaceArchiveDialog,
@@ -68,133 +69,130 @@ export function CanvasWorkspaceControls({
 	const [muteOpen, setMuteOpen] = useState(false);
 	const mute = useWorkspaceMute(workspace?.id);
 
+	const workspaceToolbar = workspace ? (
+		<Toolbar aria-label="Workspace controls" size="sm">
+			{blueprintUpdate ? (
+				<BlueprintUpdateButton
+					compact={compactActions}
+					inToolbar
+					revision={blueprintUpdate.candidate.revision}
+					blueprintName={blueprintUpdate.blueprintName}
+					onOpen={() => setUpdateOpen(true)}
+				/>
+			) : null}
+			<ShareButton
+				compact={compactActions}
+				inToolbar
+				title="Share workspace"
+				expanded={shareOpen}
+				onClick={() => setShareOpen(true)}
+			/>
+			{/* The compact header keeps Share as its one icon; Edit, mute and
+			    Archive live in the menu. */}
+			{!compactActions ? (
+				<>
+					<Toolbar.Button
+						className="hidden sm:inline-flex"
+						onClick={() => setEditOpen(true)}
+					>
+						<PencilSimple size={14} /> Edit
+					</Toolbar.Button>
+					<Toolbar.Button
+						className="hidden sm:inline-flex"
+						disabled={mute.disabled}
+						title={
+							mute.muted
+								? `${mute.label}. Approval requests still reach you.`
+								: "Mute notifications"
+						}
+						onClick={mute.muted ? mute.unmute : () => setMuteOpen(true)}
+					>
+						{mute.muted ? <BellSlash size={14} /> : <Bell size={14} />}
+						{mute.muted ? "Unmute" : "Mute"}
+					</Toolbar.Button>
+					<Toolbar.Button
+						className="hidden sm:inline-flex"
+						onClick={() => setArchiveOpen(true)}
+					>
+						<Archive size={14} /> Archive
+					</Toolbar.Button>
+				</>
+			) : null}
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					render={
+						<Toolbar.Button
+							aria-label="Workspace actions"
+							icon={<DotsThree size={16} weight="bold" />}
+						/>
+					}
+				/>
+				<DropdownMenuContent align="end">
+					{menuItems ? (
+						<>
+							{menuItems}
+							<DropdownMenuSeparator />
+						</>
+					) : null}
+					{blueprintUpdate ? (
+						<DropdownMenuItem onClick={() => setUpdateOpen(true)}>
+							<ArrowCircleUp size={14} /> Update available
+						</DropdownMenuItem>
+					) : null}
+					<DropdownMenuItem onClick={() => setBlueprintOpen(true)}>
+						<Copy size={14} /> Save as blueprint
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => setEditOpen(true)}>
+						<PencilSimple size={14} /> Edit workspace
+					</DropdownMenuItem>
+					{mute.muted ? (
+						<>
+							<DropdownMenuItem disabled>
+								<BellSlash size={14} /> {mute.label}
+							</DropdownMenuItem>
+							<DropdownMenuItem disabled={mute.disabled} onClick={mute.unmute}>
+								<Bell size={14} /> Unmute
+							</DropdownMenuItem>
+						</>
+					) : (
+						<DropdownMenuItem
+							disabled={mute.disabled}
+							onClick={() => setMuteOpen(true)}
+						>
+							<BellSlash size={14} /> Mute notifications…
+						</DropdownMenuItem>
+					)}
+					<DropdownMenuSeparator />
+					<DropdownMenuItem
+						variant="destructive"
+						onClick={() => setArchiveOpen(true)}
+					>
+						<Archive size={14} /> Archive workspace
+					</DropdownMenuItem>
+					{leave.menuItem}
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</Toolbar>
+	) : null;
+
 	return (
 		<>
-			<div
-				className={
-					compactActions
-						? "flex items-center gap-1"
-						: "flex flex-wrap items-center gap-2"
-				}
-			>
-				{showCreate ? (
+			{showCreate ? (
+				<div
+					className={
+						compactActions
+							? "flex items-center gap-1"
+							: "flex flex-wrap items-center gap-2"
+					}
+				>
 					<Button onClick={() => setCreateOpen(true)}>
 						<Plus size={14} /> New workspace
 					</Button>
-				) : null}
-				{workspace && (
-					<>
-						{blueprintUpdate ? (
-							<BlueprintUpdateButton
-								compact={compactActions}
-								revision={blueprintUpdate.candidate.revision}
-								blueprintName={blueprintUpdate.blueprintName}
-								onOpen={() => setUpdateOpen(true)}
-							/>
-						) : null}
-						<ShareButton
-							compact={compactActions}
-							title="Share workspace"
-							expanded={shareOpen}
-							onClick={() => setShareOpen(true)}
-						/>
-						{/* The compact header keeps Share as its one icon; Edit, mute and
-						    Archive live in the menu. */}
-						{!compactActions && (
-							<span className="hidden items-center gap-2 sm:flex">
-								<Button
-									size="sm"
-									variant="outline"
-									onClick={() => setEditOpen(true)}
-								>
-									<PencilSimple size={14} /> Edit
-								</Button>
-								<Button
-									disabled={mute.disabled}
-									size="sm"
-									title={
-										mute.muted
-											? `${mute.label}. Approval requests still reach you.`
-											: "Mute notifications"
-									}
-									variant="ghost"
-									onClick={mute.muted ? mute.unmute : () => setMuteOpen(true)}
-								>
-									{mute.muted ? <BellSlash size={14} /> : <Bell size={14} />}
-									{mute.muted ? "Unmute" : "Mute"}
-								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									onClick={() => setArchiveOpen(true)}
-								>
-									<Archive size={14} /> Archive
-								</Button>
-							</span>
-						)}
-						<DropdownMenu>
-							<DropdownMenuTrigger
-								render={
-									<Button
-										aria-label="Workspace actions"
-										size="icon-sm"
-										variant={compactActions ? "ghost" : "outline"}
-									/>
-								}
-							>
-								<DotsThree size={16} weight="bold" />
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end">
-								{menuItems ? (
-									<>
-										{menuItems}
-										<DropdownMenuSeparator />
-									</>
-								) : null}
-								{blueprintUpdate ? (
-									<DropdownMenuItem onClick={() => setUpdateOpen(true)}>
-										<ArrowCircleUp size={14} /> Update available
-									</DropdownMenuItem>
-								) : null}
-								<DropdownMenuItem onClick={() => setBlueprintOpen(true)}>
-									<Copy size={14} /> Save as blueprint
-								</DropdownMenuItem>
-								<DropdownMenuItem onClick={() => setEditOpen(true)}>
-									<PencilSimple size={14} /> Edit workspace
-								</DropdownMenuItem>
-								{mute.muted ? (
-									<>
-										<DropdownMenuItem disabled>
-											<BellSlash size={14} /> {mute.label}
-										</DropdownMenuItem>
-										<DropdownMenuItem
-											disabled={mute.disabled}
-											onClick={mute.unmute}
-										>
-											<Bell size={14} /> Unmute
-										</DropdownMenuItem>
-									</>
-								) : (
-									<DropdownMenuItem
-										disabled={mute.disabled}
-										onClick={() => setMuteOpen(true)}
-									>
-										<BellSlash size={14} /> Mute notifications…
-									</DropdownMenuItem>
-								)}
-								<DropdownMenuSeparator />
-								<DropdownMenuItem
-									variant="destructive"
-									onClick={() => setArchiveOpen(true)}
-								>
-									<Archive size={14} /> Archive workspace
-								</DropdownMenuItem>
-								{leave.menuItem}
-							</DropdownMenuContent>
-						</DropdownMenu>
-					</>
-				)}
-			</div>
+					{workspaceToolbar}
+				</div>
+			) : (
+				workspaceToolbar
+			)}
 			{showCreate ? (
 				<WorkspaceFormDialog
 					mode="create"

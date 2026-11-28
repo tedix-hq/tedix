@@ -26,6 +26,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Text } from "@/components/kumo/text";
+import { Toolbar } from "@/components/kumo/toolbar";
 import { osApi } from "@/lib/api";
 import {
 	blueprintDetailQueryOptions,
@@ -115,15 +116,29 @@ export function useBlueprintUpdate(workspace: OsWorkspace | undefined) {
 /** Header marker; at phone width it hides and the workspace menu carries it. */
 export function BlueprintUpdateButton({
 	compact,
+	inToolbar = false,
 	revision,
 	blueprintName,
 	onOpen,
 }: {
 	compact: boolean;
+	inToolbar?: boolean;
 	revision: number;
 	blueprintName: string;
 	onOpen: () => void;
 }) {
+	if (inToolbar) {
+		return (
+			<Toolbar.Button
+				className={compact ? "hidden sm:inline-flex" : undefined}
+				title={`Version ${revision} of ${blueprintName} is available`}
+				onClick={onOpen}
+				data-blueprint-update
+			>
+				<ArrowCircleUp size={14} /> Update available
+			</Toolbar.Button>
+		);
+	}
 	return (
 		<Button
 			size="sm"

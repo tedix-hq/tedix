@@ -90,15 +90,9 @@
 	margin-left: auto;
 }
 
-/* The pane toggles read as one control: a single bordered group. */
+/* The pane toggles read as one control: a single Kumo Toolbar group. */
 .canvas-pane-toolbar {
-	display: inline-flex;
 	flex: none;
-	align-items: center;
-	gap: 2px;
-	padding: 1px;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
 }
 
 /*
