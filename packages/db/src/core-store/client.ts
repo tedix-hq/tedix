@@ -137,11 +137,36 @@ export function createCoreStore(env: CoreStoreEnv): {
 	// Per request: Hyperdrive owns pooling. Ordinary queries use node-postgres,
 	// Cloudflare's recommended Hyperdrive driver, which sends a parameterized
 	// query in one round trip; postgres.js 4 waited for a Describe first, two
-	// round trips per query. It connects on first use, so a request that never
-	// queries never takes a Hyperdrive slot.
+	// round trips per query. A one-client pool still connects on first use, but
+	// discards a client whose connection died: pg.Client marks it non-queryable
+	// forever, while the pool checks out a fresh client for the next query.
 	const stats = { queries: 0 };
 	const connectionString = env.CORE_HYPERDRIVE.connectionString;
-	const client = new LazyPgClient(connectionString, stats);
+	class CountingPgClient extends pg.Client {
+		constructor(config?: pg.ClientConfig) {
+			super(config);
+			// A dropped connection surfaces on the next query; an unheard 'error'
+			// event would otherwise be an uncaught exception.
+			this.on("error", () => undefined);
+		}
+		override query(...args: unknown[]): never {
+			stats.queries++;
+			return (super.query as (...a: unknown[]) => Promise<unknown>).apply(
+				this,
+				args,
+			) as never;
+		}
+	}
+	const client = new pg.Pool({
+		connectionString,
+		max: 1,
+		connectionTimeoutMillis: 10_000,
+		idleTimeoutMillis: 5_000,
+		Client: CountingPgClient,
+	});
+	// A dead idle client is removed and reported here; the next query opens a
+	// fresh connection instead of failing the scope.
+	client.on("error", () => undefined);
 	const native = drizzle({ client, relations });
 	// Atomic batches need several statements in one transaction. node-postgres
 	// cannot pipeline them, so a multi-statement batch uses postgres.js, which
@@ -234,31 +259,3 @@ const RAW_TYPES = {
 const RAW_TEXT_TYPES = new Set([
 	1082, 1083, 1114, 1184, 1186, 1266, 1115, 1182, 1185, 1187, 1231,
 ]);
-
-/** A pg Client that connects on its first query and counts statements. */
-class LazyPgClient extends pg.Client {
-	private connecting?: Promise<void>;
-	constructor(
-		connectionString: string,
-		private readonly stats: { queries: number },
-	) {
-		super({ connectionString });
-		// A dropped connection surfaces on the next query; an unheard 'error'
-		// event would otherwise be an uncaught exception.
-		this.on("error", () => undefined);
-	}
-	override query(...args: unknown[]): never {
-		this.stats.queries++;
-		const connecting = (this.connecting ??= super
-			.connect()
-			.then(() => undefined));
-		return connecting.then(() =>
-			(super.query as (...a: unknown[]) => Promise<unknown>).apply(this, args),
-		) as never;
-	}
-	override async end(): Promise<void> {
-		if (!this.connecting) return;
-		await this.connecting.catch(() => undefined);
-		await super.end();
-	}
-}
