@@ -14,6 +14,7 @@ import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import {
 	CodexLaneResultJsonSchema,
+	formatLaneResultValidationError,
 	parseCodexLaneResult,
 	LaneOutcomeReadError,
 	laneWaitResponse,
@@ -277,6 +278,49 @@ describe("structured lane results", () => {
 			"TEDIX_LANE_RESULT " + "x".repeat(6000),
 		])
 			expect(() => parseLaneResult(bad)).toThrow();
+	});
+	it("formats actionable feedback for strict verification declaration failures", () => {
+		const base = {
+			workItemId: wait.workItemId,
+			workVersion: wait.workVersion,
+			contractVersion: wait.contractVersion,
+			outcomeText: wait.outcomeText,
+			evidenceRefs: ["verification-report"],
+		};
+		const capture = (payload: Record<string, unknown>) => {
+			try {
+				parseLaneResult(`TEDIX_LANE_RESULT ${JSON.stringify(payload)}`);
+			} catch (error) {
+				return formatLaneResultValidationError(error, { verification: true });
+			}
+			throw new Error("Expected strict schema rejection");
+		};
+		// f61013e0 / a3813994: unsupported summary key
+		expect(
+			capture({
+				...base,
+				outcome: "completed",
+				summary: "Signed-in pass on production.",
+			}),
+		).toContain('Unsupported key(s) "summary"');
+		// a31257ba / 1f4adec7: unsupported summary and commits keys
+		expect(
+			capture({
+				...base,
+				outcome: "completed",
+				summary: "Live verification passed.",
+				commits: ["a".repeat(40)],
+			}),
+		).toContain('Unsupported key(s) "summary", "commits"');
+		// 8ad593c1 / 49368507: invalid outcome discriminator
+		expect(
+			capture({
+				...base,
+				outcome: "verified",
+			}),
+		).toContain(
+			'Invalid "outcome" discriminator; for a verify-only Attempt, "outcome" must be "completed", "incomplete", or "landed_unverified".',
+		);
 	});
 	it("releases only a complete resolving response from the exact human", () => {
 		expect(laneWaitResponse(wait, interaction())).toBe(responseId);

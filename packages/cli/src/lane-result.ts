@@ -161,6 +161,47 @@ type RepositoryCapableLaneResult = Extract<
 	{ outcome: "completed" | "landed_unverified" }
 >;
 
+export const VERIFICATION_OUTCOMES = [
+	"completed",
+	"incomplete",
+	"landed_unverified",
+] as const;
+
+export function formatLaneResultValidationError(
+	error: unknown,
+	options?: { verification?: boolean },
+): string {
+	const verification = Boolean(options?.verification);
+	if (error instanceof z.ZodError) {
+		const reasons: string[] = [];
+		for (const issue of error.issues) {
+			if (issue.code === "unrecognized_keys" && "keys" in issue) {
+				const keys = (issue.keys as string[])
+					.map((key) => `"${key}"`)
+					.join(", ");
+				reasons.push(
+					`Unsupported key(s) ${keys} in TEDIX_LANE_RESULT; remove unsupported keys and put prose summaries above the JSON line.`,
+				);
+			} else if (issue.path[0] === "outcome") {
+				reasons.push(
+					verification
+						? 'Invalid "outcome" discriminator; for a verify-only Attempt, "outcome" must be "completed", "incomplete", or "landed_unverified".'
+						: 'Invalid "outcome" discriminator; expected "completed", "incomplete", "landed_unverified", "waiting_on_user", "deferred", or "already_satisfied".',
+				);
+			} else if (issue.path.length > 0) {
+				reasons.push(`Field "${issue.path.join(".")}": ${issue.message}.`);
+			} else {
+				reasons.push(issue.message);
+			}
+		}
+		if (reasons.length) return [...new Set(reasons)].join(" ");
+	}
+	if (error instanceof SyntaxError)
+		return `Invalid JSON in TEDIX_LANE_RESULT line (${error.message}); emit one single-line plain-text TEDIX_LANE_RESULT <json> with valid JSON.`;
+	if (error instanceof Error) return error.message;
+	return String(error);
+}
+
 export function parseLaneResult(message: string): LaneResult | undefined {
 	const lines = message
 		.split("\n")
