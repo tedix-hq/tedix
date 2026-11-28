@@ -194,3 +194,73 @@ After the first complete day, query `SUM(_sample_interval)` over that fixed
 projection (`daily points * 30`) against the 10,000,000-points/month allowance.
 Keep actual installation usage and the live acceptance receipts on the Work
 Item; source checks alone do not establish them.
+
+## Peak overlapping core requests
+
+Postgres sizing needs the peak number of requests holding a core-store scope
+at once (Work cd3d0d1a, feeding b73f3375). Every Worker entrypoint runs its
+work inside `withCoreStore`
+(`packages/db/src/core-store/scope.ts`): fetch, scheduled, queue and email
+handlers in `tedix-api`, `tedix-mcp` and `tedix-tedi-runtime`, plus Durable
+Object and WorkerEntrypoint methods. A nested `withCoreStore` reuses the open
+client instead of opening another, so one invocation holds at most one core
+client. Invocation intervals are therefore already de-duplicated across
+ingress and nested work: nested ledgers and nested scopes never add a second
+interval. On Postgres each open scope is one `createCoreStore` client, so the
+peak interval overlap is the concurrent core-request count Hyperdrive and
+PlanetScale must serve.
+
+### Interval source
+
+Use Workers invocation telemetry (the `cloudflare-workers` dataset behind
+`cf o11y telemetry query`, the same access as `bun run logs`). All three
+Workers set `observability.logs.invocation_logs` with
+`head_sampling_rate: 1` and `logpush: true`
+(`apps/api/wrangler.jsonc`, `apps/mcp/cloudflare.config.ts`,
+`apps/tedi-runtime/wrangler.jsonc`), so every invocation is captured
+unsampled at the head. Confirm the dataset's own sampling level during the
+measurement window before quoting a peak; Workers Observability calculations
+can apply adaptive sampling downstream.
+
+Per invocation event, the core-request interval is
+`[timestamp - $workers.wallTimeMs, timestamp]`. Events without
+`wallTimeMs` cannot form an interval; count them as unmeasurable, not zero.
+`$workers.outcome` and `outcome` distinguish completed invocations from
+terminated ones (`exceededCpu`, `exception`, canceled). An invocation killed
+before its completion event emits no usable interval; report it under
+dropped/terminated accounting, reconciled against the D1_REQUESTS
+invocation count for the same window.
+
+Scope the population to invocations that reach `withCoreStore`. On the API,
+GET `/health` and `/release-manifest.json` return before the scope opens
+(`apps/api/src/index.ts`) and must be excluded by request path. Service
+-binding hops appear as separate invocations under their own service and
+count separately; that is correct for connection sizing. DO and entrypoint
+invocations log under the same service name.
+
+### Computing the peak
+
+Sweep-line over half-open intervals `[start, end)`: an interval counts at
+time `t` when `start <= t < end`. For a fixed UTC window, fetch events whose
+end timestamp reaches one maximum-invocation wall time before the window
+start so intervals crossing the left boundary still count; the right boundary
+needs no lookahead because an interval ending inside the window is already
+in the pull. Report the peak per service and combined across the three
+services, plus the per-hour event counts used as coverage evidence.
+
+Coverage check: the invocation population and the D1_REQUESTS ledger
+population describe the same entrypoints. Compare hourly invocation event
+counts per service against `SUM(_sample_interval)` of D1_REQUESTS points for
+the same window; a shortfall is dropped or terminated invocations to account
+for explicitly, not sampling. Quote `_sample_interval` evidence for the
+telemetry dataset itself alongside the peak.
+
+### Execution and pending evidence
+
+Production telemetry access belongs to ops; agent sandboxes have no `cf`
+login. LEAD/ops runs the pull for one full 24-hour UTC window covering EU
+daytime, computes the sweep-line peak, and records the counts, sampling
+evidence and peak on the Work Item. The measurement reads Workers Logs and
+Logpush only and adds no D1 load. Until that window runs, the peak is
+unverified; the configuration above is already deployed, so no release is
+required for the measurement itself.
