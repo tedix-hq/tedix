@@ -70,8 +70,6 @@ import {
 import {
 	errorMessage,
 	homeRunProgress,
-	isMissingKernelRuntimeRunsTable,
-	isMissingKernelRuntimeTable,
 	nonNullRecord,
 	nowIso,
 	offsetIso,
@@ -118,7 +116,6 @@ import {
 import {
 	delegationWorkOrderApprovalRequestId,
 	ensureKernelHarnessStampOnResult,
-	failedKernelRun,
 	resolveKernelDelegateTarget,
 } from "./run-reads-streams";
 import { buildKernelTurnWorkDeps } from "./turn-delegation";
@@ -813,7 +810,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				sessionWriteAllowlist,
 			},
 		};
-		try {
+		{
 			if (!priorCauseRead.ok) throw priorCauseRead.error;
 			const priorCause = priorCauseRead.value;
 			// `message.received`, its cause-bound `run.started`, the run row and
@@ -976,40 +973,6 @@ export const enqueueMessageRoute = authed.enqueueMessage
 					});
 				}
 			}
-		} catch (error) {
-			if (isMissingKernelRuntimeTable(error)) {
-				const message =
-					"kernel runtime storage is not migrated yet; apply the kernel_runtime_events D1 migration before enabling live Home sends.";
-				return {
-					idempotencyKey: runId,
-					conversationId,
-					status: "failed",
-					run: failedKernelRun({
-						organizationId,
-						conversationId,
-						idempotencyKey: runId,
-						error: message,
-					}),
-					error: message,
-				};
-			}
-			if (isMissingKernelRuntimeRunsTable(error)) {
-				const message =
-					"Home run-set storage is not migrated yet; apply the kernel_runtime_runs D1 migration before enabling durable Home work cards.";
-				return {
-					idempotencyKey: runId,
-					conversationId,
-					status: "failed",
-					run: failedKernelRun({
-						organizationId,
-						conversationId,
-						idempotencyKey: runId,
-						error: message,
-					}),
-					error: message,
-				};
-			}
-			throw error;
 		}
 
 		// ── Certified workstation adapter dispatch for the policy

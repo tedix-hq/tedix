@@ -852,44 +852,6 @@ export function resolvedWorkstationAttachProgress(
 			};
 }
 
-export function failedKernelRun(input: {
-	organizationId: string;
-	conversationId: string;
-	idempotencyKey: string;
-	error: string;
-}): HomeRun {
-	const createdAt = nowIso();
-	return {
-		id: input.idempotencyKey,
-		organizationId: input.organizationId,
-		conversationId: input.conversationId,
-		status: "failed",
-		inputMessageId: `${input.idempotencyKey}:input`,
-		outputMessageId: null,
-		delegatedTediId: null,
-		childRunId: null,
-		runtime: {
-			backend: KERNEL_RUNTIME_BACKEND,
-			externalId: input.idempotencyKey,
-			metadata: {
-				source: "kernelRuntime.enqueueMessage",
-				subject: "home",
-				unavailable: true,
-				error: input.error,
-			},
-		},
-		startedAt: createdAt,
-		completedAt: createdAt,
-		createdAt,
-		updatedAt: createdAt,
-		metadata: {
-			source: "kernelRuntime.enqueueMessage",
-			idempotencyKey: input.idempotencyKey,
-			error: input.error,
-		},
-	};
-}
-
 export const RUN_EVENT_STREAM_PAGE = 200;
 
 /**

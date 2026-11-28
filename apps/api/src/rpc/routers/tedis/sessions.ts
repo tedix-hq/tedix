@@ -28,11 +28,6 @@ function sessionActorId(context: BaseContext): string {
 	throw createError(ErrorCodes.UNAUTHORIZED, "Authenticated user required");
 }
 
-function isMissingSessionStateTable(error: unknown): boolean {
-	const message = error instanceof Error ? error.message : String(error);
-	return message.includes("no such table: tedi_session_states");
-}
-
 export async function deleteRuntimeSessionForTedi(_input: unknown): Promise<{
 	deleted?: boolean;
 	retainedTranscripts?: string[];
@@ -47,22 +42,12 @@ export const listSessionStatesProcedure = authedTedisOs.listSessionStates
 		const organizationId = requireOrganizationId(context);
 		const userId = sessionActorId(context);
 
-		try {
-			const states = await listTediSessionStates(context.db, {
-				organizationId,
-				tediId: tedi.id,
-				userId,
-			});
-			return { states };
-		} catch (error) {
-			if (isMissingSessionStateTable(error)) {
-				console.warn(
-					"[Tedis] Session state table is not migrated yet; returning empty state list.",
-				);
-				return { states: [] };
-			}
-			throw error;
-		}
+		const states = await listTediSessionStates(context.db, {
+			organizationId,
+			tediId: tedi.id,
+			userId,
+		});
+		return { states };
 	});
 
 export const updateSessionStateProcedure = authedTedisOs.updateSessionState
@@ -72,34 +57,24 @@ export const updateSessionStateProcedure = authedTedisOs.updateSessionState
 		const organizationId = requireOrganizationId(context);
 		const userId = sessionActorId(context);
 
-		try {
-			const state = await upsertTediSessionState(context.db, {
-				organizationId,
-				tediId: tedi.id,
-				userId,
-				sessionKey: input.sessionKey,
-				title: input.title,
-				derivedTitle: input.derivedTitle,
-				pinned: input.pinned,
-				deleted: input.deleted,
-				lastSeenAt: input.lastSeenAt,
-			});
-			if (!state) {
-				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
-					"Failed to save session state",
-				);
-			}
-			return state;
-		} catch (error) {
-			if (isMissingSessionStateTable(error)) {
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Session actions are still being enabled. Try again shortly.",
-				);
-			}
-			throw error;
+		const state = await upsertTediSessionState(context.db, {
+			organizationId,
+			tediId: tedi.id,
+			userId,
+			sessionKey: input.sessionKey,
+			title: input.title,
+			derivedTitle: input.derivedTitle,
+			pinned: input.pinned,
+			deleted: input.deleted,
+			lastSeenAt: input.lastSeenAt,
+		});
+		if (!state) {
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				"Failed to save session state",
+			);
 		}
+		return state;
 	});
 
 export const deleteSessionProcedure = authedTedisOs.deleteSession
@@ -114,29 +89,19 @@ export const deleteSessionProcedure = authedTedisOs.deleteSession
 			tedi,
 		});
 
-		try {
-			const state = await upsertTediSessionState(context.db, {
-				organizationId,
-				tediId: tedi.id,
-				userId,
-				sessionKey: input.sessionKey,
-				deleted: true,
-				pinned: false,
-			});
-			if (!state) {
-				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
-					"Failed to save session state",
-				);
-			}
-		} catch (error) {
-			if (isMissingSessionStateTable(error)) {
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Session actions are still being enabled. Try again shortly.",
-				);
-			}
-			throw error;
+		const state = await upsertTediSessionState(context.db, {
+			organizationId,
+			tediId: tedi.id,
+			userId,
+			sessionKey: input.sessionKey,
+			deleted: true,
+			pinned: false,
+		});
+		if (!state) {
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				"Failed to save session state",
+			);
 		}
 
 		return {
@@ -240,23 +205,12 @@ export const deleteSessionsProcedure = authedTedisOs.deleteSessions
 		// intentionally skipped here: it is a no-op for isolate tedis, and the
 		// `deletedAt` marker (not the runtime session) is the source of truth for
 		// the conversation list; a stale container gateway session simply sleeps.
-		let deleted = 0;
-		try {
-			deleted = await bulkSoftDeleteTediSessionStates(context.db, {
-				organizationId,
-				tediId: tedi.id,
-				userId,
-				sessionKeys: matched,
-			});
-		} catch (error) {
-			if (isMissingSessionStateTable(error)) {
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Session actions are still being enabled. Try again shortly.",
-				);
-			}
-			throw error;
-		}
+		const deleted = await bulkSoftDeleteTediSessionStates(context.db, {
+			organizationId,
+			tediId: tedi.id,
+			userId,
+			sessionKeys: matched,
+		});
 
 		return { matched, deleted, dryRun: false };
 	});

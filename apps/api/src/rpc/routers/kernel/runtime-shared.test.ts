@@ -7,8 +7,6 @@ import {
 	delegatedChildSteerRunId,
 	homeRunProgress,
 	isActiveHomeRunStatus,
-	isMissingKernelRuntimeRunsTable,
-	isMissingKernelRuntimeTable,
 	isRemoteD1TransportError,
 	isTerminalBlockerStatus,
 	isTerminalHomeRunStatus,
@@ -54,18 +52,8 @@ describe("withTimeout", () => {
 });
 
 describe("D1 fail-soft classifiers", () => {
-	const missingEvents = new Error("no such table: kernel_runtime_events");
-	const missingRuns = new Error("no such table: kernel_runtime_runs");
 	const connLost = new Error("D1_ERROR: Network connection lost");
 	const unrelated = new Error("some other failure");
-
-	it("detects the missing tables", () => {
-		expect(isMissingKernelRuntimeTable(missingEvents)).toBe(true);
-		expect(isMissingKernelRuntimeTable(missingRuns)).toBe(false);
-		expect(isMissingKernelRuntimeRunsTable(missingRuns)).toBe(true);
-		expect(isMissingKernelRuntimeRunsTable(missingEvents)).toBe(false);
-	});
-
 	const transport502 = new Error(
 		"Failed query: select ... D1_ERROR: Failed to parse body as JSON, got: error code: 502",
 	);
@@ -83,19 +71,17 @@ describe("D1 fail-soft classifiers", () => {
 	});
 
 	it("composes the fail-soft decisions", () => {
-		expect(shouldFailSoftKernelRuntimeRead(missingEvents)).toBe(true);
 		expect(shouldFailSoftKernelRuntimeRead(connLost)).toBe(true);
 		expect(shouldFailSoftKernelRuntimeRead(transport502)).toBe(true);
-		expect(shouldFailSoftKernelRuntimeRead(missingRuns)).toBe(false);
+		expect(shouldFailSoftKernelRuntimeRead(unrelated)).toBe(false);
 
-		expect(shouldFailSoftHomeRunSetRead(missingRuns)).toBe(true);
 		expect(shouldFailSoftHomeRunSetRead(connLost)).toBe(true);
 		expect(shouldFailSoftHomeRunSetRead(transport502)).toBe(true);
-		expect(shouldFailSoftHomeRunSetRead(missingEvents)).toBe(false);
+		expect(shouldFailSoftHomeRunSetRead(unrelated)).toBe(false);
 
 		expect(shouldFailSoftChildEvidenceRead(connLost)).toBe(true);
 		expect(shouldFailSoftChildEvidenceRead(transport502)).toBe(true);
-		expect(shouldFailSoftChildEvidenceRead(missingEvents)).toBe(false);
+		expect(shouldFailSoftChildEvidenceRead(unrelated)).toBe(false);
 	});
 });
 

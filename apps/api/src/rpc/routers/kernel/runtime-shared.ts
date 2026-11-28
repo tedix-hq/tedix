@@ -157,14 +157,6 @@ export async function withTimeout<T>(
 	}
 }
 
-export function isMissingKernelRuntimeTable(value: unknown): boolean {
-	return errorMessage(value).includes("no such table: kernel_runtime_events");
-}
-
-export function isMissingKernelRuntimeRunsTable(value: unknown): boolean {
-	return errorMessage(value).includes("no such table: kernel_runtime_runs");
-}
-
 /**
  * TRANSIENT remote-D1 transport failure — the class of error a bounded retry
  * can heal. Covers both observed shapes from remote D1 bindings:
@@ -185,13 +177,11 @@ export function isRemoteD1TransportError(value: unknown): boolean {
 }
 
 export function shouldFailSoftKernelRuntimeRead(value: unknown): boolean {
-	return isMissingKernelRuntimeTable(value) || isRemoteD1TransportError(value);
+	return isRemoteD1TransportError(value);
 }
 
 export function shouldFailSoftHomeRunSetRead(value: unknown): boolean {
-	return (
-		isMissingKernelRuntimeRunsTable(value) || isRemoteD1TransportError(value)
-	);
+	return isRemoteD1TransportError(value);
 }
 
 export function shouldFailSoftChildEvidenceRead(value: unknown): boolean {
