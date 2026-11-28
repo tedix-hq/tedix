@@ -10,9 +10,10 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { downloadBun } from "./download-bun";
 
 const arch = process.argv[2];
 if (arch !== "arm64" && arch !== "x64") throw new Error("Choose arm64 or x64.");
@@ -94,11 +95,11 @@ try {
 	};
 	const asset = metadata.assets.find((item) => item.name === bunArchive);
 	if (!asset) throw new Error("Bun release is missing the Mac binary.");
-	const bun = await download(asset.browser_download_url);
-	if (
-		asset.digest !== `sha256:${createHash("sha256").update(bun).digest("hex")}`
-	)
-		throw new Error("Bun download failed its checksum.");
+	const bun = await downloadBun(
+		asset.browser_download_url,
+		asset.digest,
+		join(homedir(), ".cache", "tedix", "bun-archives"),
+	);
 	writeFileSync(join(work, bunArchive), bun);
 	run("/usr/bin/unzip", ["-q", bunArchive]);
 	cpSync(join(work, bunName, "bun"), join(bin, "bun"));
