@@ -677,8 +677,41 @@
 	.fd-deck-current .fd-card {
 		gap: 0.5rem;
 	}
-	.fd-deck-current [data-slot="card-header"] {
-		max-height: 10rem;
+	.fd-deck-current .fd-card-meta {
+		width: 100%;
+		flex-wrap: nowrap;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+	.fd-deck-current .fd-card-meta > .fd-proposer {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+	.fd-deck-current .fd-card-meta > time {
+		flex: none;
+		line-height: 1.4;
+		margin-top: 0.125rem;
+	}
+	.fd-deck-current .fd-proposer > div {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+	.fd-deck-current .fd-proposer-meta {
+		flex-wrap: nowrap;
+		min-width: 0;
+		overflow: hidden;
+	}
+	.fd-deck-current .fd-proposer-meta > * {
+		min-width: 0;
+		max-width: 100%;
+	}
+	.fd-deck-current .fd-proposer-meta:has(> :nth-child(2)) > :first-child {
+		flex-shrink: 0;
+		max-width: 45%;
+	}
+	.fd-deck-current .fd-proposer-meta > a {
+		overflow: hidden;
 	}
 	.fd-deck-current [data-slot="card-footer"] {
 		padding-top: 0.5rem;

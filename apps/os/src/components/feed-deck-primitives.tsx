@@ -190,17 +190,24 @@ export function ProposerChip({
 								<Link
 									href={`/work/projects/${context.projectId}`}
 									variant="record"
+									className="max-sm:max-w-full"
 								>
-									{project}
+									<span className="max-sm:truncate">{project}</span>
 								</Link>
 							) : (
-								<span>{project}</span>
+								<span className="max-sm:truncate">{project}</span>
 							)
 						) : null}
-						{detail ? <span>{detail}</span> : null}
+						{detail ? <span className="max-sm:truncate">{detail}</span> : null}
 						{context.workItemId ? (
-							<Link href={`/work/items/${context.workItemId}`} variant="record">
-								{context.workItemTitle ?? OS_COPY.workHome.openWork}
+							<Link
+								href={`/work/items/${context.workItemId}`}
+								variant="record"
+								className="min-w-0 max-sm:max-w-full"
+							>
+								<span className="max-sm:truncate">
+									{context.workItemTitle ?? OS_COPY.workHome.openWork}
+								</span>
 							</Link>
 						) : null}
 					</div>

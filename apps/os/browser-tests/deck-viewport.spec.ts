@@ -379,18 +379,26 @@ try {
 		const toolbar = document
 			.querySelector<HTMLElement>(".fd-work-toolbar-slot")!
 			.getBoundingClientRect();
-		const card = document
-			.querySelector<HTMLElement>(".fd-deck-current .fd-card")!
+		const cardEl = document.querySelector<HTMLElement>(
+			".fd-deck-current .fd-card",
+		)!;
+		const card = cardEl.getBoundingClientRect();
+		const headerEl = cardEl.querySelector<HTMLElement>(
+			'[data-slot="card-header"]',
+		)!;
+		const header = headerEl.getBoundingClientRect();
+		const title = cardEl
+			.querySelector<HTMLElement>('[data-slot="card-title"]')!
 			.getBoundingClientRect();
-		const title = document
-			.querySelector<HTMLElement>('.fd-deck-current [data-slot="card-title"]')!
+		const body = cardEl
+			.querySelector<HTMLElement>('[data-slot="card-content"]')!
 			.getBoundingClientRect();
-		const footer = document
-			.querySelector<HTMLElement>('.fd-deck-current [data-slot="card-footer"]')!
+		const footer = cardEl
+			.querySelector<HTMLElement>('[data-slot="card-footer"]')!
 			.getBoundingClientRect();
 		const shortButtons = [
-			...document.querySelectorAll<HTMLElement>(
-				'.fd-deck-current [data-slot="card-footer"] button',
+			...cardEl.querySelectorAll<HTMLElement>(
+				'[data-slot="card-footer"] button',
 			),
 		]
 			.filter((button) => button.getClientRects().length)
@@ -405,7 +413,13 @@ try {
 			toolbarBottom: Math.round(toolbar.bottom),
 			cardTop: Math.round(card.top),
 			cardBottom: Math.round(card.bottom),
+			headerTop: Math.round(header.top),
+			headerBottom: Math.round(header.bottom),
+			headerClientHeight: headerEl.clientHeight,
+			headerScrollHeight: headerEl.scrollHeight,
 			titleTop: Math.round(title.top),
+			titleBottom: Math.round(title.bottom),
+			bodyHeight: Math.round(body.height),
 			footerBottom: Math.round(footer.bottom),
 			shortButtons,
 			activeAria: document.activeElement?.getAttribute("aria-label") ?? null,
@@ -420,6 +434,18 @@ try {
 		`375x812 dark Next: heading top ${afterNext.titleTop} behind toolbar ${afterNext.toolbarBottom}`,
 	);
 	assert(
+		afterNext.titleBottom <= afterNext.headerBottom + 1,
+		`375x812 dark Next: wrapped heading bottom ${afterNext.titleBottom} clipped by header ${afterNext.headerBottom}`,
+	);
+	assert(
+		afterNext.headerScrollHeight <= afterNext.headerClientHeight + 1,
+		`375x812 dark Next: inner header overflows (${afterNext.headerScrollHeight} > ${afterNext.headerClientHeight})`,
+	);
+	assert(
+		afterNext.bodyHeight >= 44,
+		`375x812 dark Next: body collapsed below 44px (${afterNext.bodyHeight})`,
+	);
+	assert(
 		afterNext.footerBottom <= afterNext.cardBottom + 1,
 		`375x812 dark Next: footer ${afterNext.footerBottom} clipped outside card ${afterNext.cardBottom}`,
 	);
@@ -432,6 +458,74 @@ try {
 		afterNext.activeAria,
 		"Next",
 		"375x812 dark Next: keyboard focus stays on Next button",
+	);
+	// Even with a long wrapped heading and two proposer metadata links (project +
+	// long work title), the complete wrapped heading must fit at rest without
+	// scrolling the inner header, while preserving body >= 44px and footer actions.
+	const wrappedHeadingCheck = await page.evaluate(() => {
+		const cardEl = document.querySelector<HTMLElement>(
+			".fd-deck-current .fd-card",
+		)!;
+		const titleEl = cardEl.querySelector<HTMLElement>(
+			'[data-slot="card-title"]',
+		)!;
+		const metaEl = cardEl.querySelector<HTMLElement>(".fd-proposer-meta");
+		const origTitle = titleEl.textContent;
+		const origMetaHtml = metaEl?.innerHTML ?? null;
+		titleEl.textContent =
+			"Can you provide an Azul-authorized executor for the Poppidealo demo?";
+		if (metaEl) {
+			const link = metaEl.querySelector("a");
+			if (link) {
+				const extra = link.cloneNode(true) as HTMLAnchorElement;
+				const span = extra.querySelector("span") ?? extra;
+				span.textContent =
+					"Poppidealo: shop agent-readiness workflow and fictional Poppy shop";
+				metaEl.appendChild(extra);
+			}
+		}
+		const card = cardEl.getBoundingClientRect();
+		const headerEl = cardEl.querySelector<HTMLElement>(
+			'[data-slot="card-header"]',
+		)!;
+		const header = headerEl.getBoundingClientRect();
+		const title = titleEl.getBoundingClientRect();
+		const body = cardEl
+			.querySelector<HTMLElement>('[data-slot="card-content"]')!
+			.getBoundingClientRect();
+		const footer = cardEl
+			.querySelector<HTMLElement>('[data-slot="card-footer"]')!
+			.getBoundingClientRect();
+		const result = {
+			headerClientHeight: headerEl.clientHeight,
+			headerScrollHeight: headerEl.scrollHeight,
+			headerBottom: Math.round(header.bottom),
+			titleTop: Math.round(title.top),
+			titleBottom: Math.round(title.bottom),
+			bodyHeight: Math.round(body.height),
+			footerBottom: Math.round(footer.bottom),
+			cardBottom: Math.round(card.bottom),
+		};
+		titleEl.textContent = origTitle;
+		if (metaEl && origMetaHtml !== null) metaEl.innerHTML = origMetaHtml;
+		return result;
+	});
+	assert(
+		wrappedHeadingCheck.titleBottom <= wrappedHeadingCheck.headerBottom + 1,
+		`375x812 dark wrapped heading clipped: ${JSON.stringify(wrappedHeadingCheck)}`,
+	);
+	assert(
+		wrappedHeadingCheck.headerScrollHeight <=
+			wrappedHeadingCheck.headerClientHeight + 1,
+		`375x812 dark wrapped heading requires inner scroll: ${JSON.stringify(wrappedHeadingCheck)}`,
+	);
+	assert(
+		wrappedHeadingCheck.bodyHeight >= 44,
+		`375x812 dark wrapped heading collapsed body: ${JSON.stringify(wrappedHeadingCheck)}`,
+	);
+	assert(
+		wrappedHeadingCheck.footerBottom <= wrappedHeadingCheck.cardBottom + 1,
+		`375x812 dark wrapped heading clipped footer: ${JSON.stringify(wrappedHeadingCheck)}`,
 	);
 	await page.locator(".fd-deck-current .fd-decision").focus();
 	await page.evaluate(() => {
