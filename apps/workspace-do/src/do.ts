@@ -4921,21 +4921,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			this.#markPersonChats([current.actorId]);
 			this.#flushPersonChatsSoon();
 		}
-		// Pick up completion replies that failed before the retry was deployed.
-		if (
-			conversationId &&
-			current.actorKind === "user" &&
-			typeof current.actorId === "string"
-		) {
-			for (const turn of this.#store.exec<TurnRow>(
-				"SELECT * FROM turns WHERE conversation_id = ? AND actor_id = ? AND status = 'failed' AND error LIKE '%D1 DB is overloaded%' ORDER BY finished_at DESC LIMIT 10",
-				conversationId,
-				current.actorId,
-			)) {
-				if (this.#reportsRun(turn.turn_id))
-					await this.#queueRunReportRetry(turn);
-			}
-		}
 		// Read before the cursor below, so nothing lands in between.
 		const approvalMode =
 			current.actorKind === "user" && typeof current.actorId === "string"
