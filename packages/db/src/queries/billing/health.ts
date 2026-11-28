@@ -45,6 +45,12 @@ import {
 function sumFlag(db: DbClient, flag: SQLWrapper): SQL {
 	return coreStore(db) === "postgres" ? sql`(${flag})::int` : sql`${flag}`;
 }
+/** Postgres SUM(bigint) is numeric, which drivers return as text; whole totals stay bigint. */
+function wholeSum(db: DbClient, sum: SQLWrapper): SQL<number> {
+	return coreStore(db) === "postgres"
+		? sql<number>`(${sum})::bigint`
+		: sql<number>`${sum}`;
+}
 /** SQLite `IS NOT` is null-safe inequality; Postgres spells it IS NOT DISTINCT FROM. */
 function notSame(db: DbClient, left: SQLWrapper, right: SQLWrapper): SQL {
 	return coreStore(db) === "postgres"
@@ -365,9 +371,10 @@ export async function getRecentProviderPricingHealth(
 				deployment: observations.deployment,
 				reason: observations.reason,
 				rowCount: sql<number>`COUNT(*)`.as("row_count"),
-				tokens: sql<number>`COALESCE(SUM(${observations.totalTokens}), 0)`.as(
-					"tokens",
-				),
+				tokens: wholeSum(
+					db,
+					sql`COALESCE(SUM(${observations.totalTokens}), 0)`,
+				).as("tokens"),
 				unattributedCount:
 					sql<number>`SUM(CASE WHEN ${observations.orgId} IS NULL THEN 1 ELSE 0 END)`.as(
 						"unattributed_count",
@@ -406,11 +413,20 @@ export async function getRecentProviderPricingHealth(
 			unreservedCount: grouped.unreservedCount,
 			firstObservedAt: grouped.firstAt,
 			lastObservedAt: grouped.lastAt,
-			totalRows: sql<number>`SUM(${grouped.rowCount}) OVER ()`,
-			totalTokens: sql<number>`SUM(${grouped.tokens}) OVER ()`,
-			totalUnattributed: sql<number>`SUM(${grouped.unattributedCount}) OVER ()`,
-			totalUnreserved: sql<number>`SUM(${grouped.unreservedCount}) OVER ()`,
-			missingRateRows: sql<number>`SUM(CASE WHEN ${grouped.reason} = 'missing_rate' THEN ${grouped.rowCount} ELSE 0 END) OVER ()`,
+			totalRows: wholeSum(db, sql`SUM(${grouped.rowCount}) OVER ()`),
+			totalTokens: wholeSum(db, sql`SUM(${grouped.tokens}) OVER ()`),
+			totalUnattributed: wholeSum(
+				db,
+				sql`SUM(${grouped.unattributedCount}) OVER ()`,
+			),
+			totalUnreserved: wholeSum(
+				db,
+				sql`SUM(${grouped.unreservedCount}) OVER ()`,
+			),
+			missingRateRows: wholeSum(
+				db,
+				sql`SUM(CASE WHEN ${grouped.reason} = 'missing_rate' THEN ${grouped.rowCount} ELSE 0 END) OVER ()`,
+			),
 			totalGroups: sql<number>`COUNT(*) OVER ()`,
 			firstAt: sql<string>`MIN(${grouped.firstAt}) OVER ()`,
 			lastAt: sql<string>`MAX(${grouped.lastAt}) OVER ()`,
@@ -453,9 +469,18 @@ export async function getRecentProviderPricingHealth(
 	const reviewed = await db
 		.select({
 			reviewedEstimateRowCount: sql<number>`COUNT(${reviewedCostMicros})`,
-			reviewedEstimateTokens: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END),0)`,
-			reviewedEstimateMicros: sql<number>`COALESCE(SUM(${reviewedCostMicros}),0)`,
-			sourceRetiredRowCount: sql<number>`COALESCE(SUM(${sourceRetiredProjection}),0)`,
+			reviewedEstimateTokens: wholeSum(
+				db,
+				sql`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END),0)`,
+			),
+			reviewedEstimateMicros: wholeSum(
+				db,
+				sql`COALESCE(SUM(${reviewedCostMicros}),0)`,
+			),
+			sourceRetiredRowCount: wholeSum(
+				db,
+				sql`COALESCE(SUM(${sourceRetiredProjection}),0)`,
+			),
 		})
 		.from(effectiveCallCostsRelation(undefined, db))
 		.where(
@@ -679,7 +704,9 @@ export async function getRecentProviderAttributionHealth(
 				pricing: c.pricing,
 				disposition: c.disposition,
 				rowCount: sql<number>`COUNT(*)`.as("row_count"),
-				tokens: sql<number>`COALESCE(SUM(${c.totalTokens}),0)`.as("tokens"),
+				tokens: wholeSum(db, sql`COALESCE(SUM(${c.totalTokens}),0)`).as(
+					"tokens",
+				),
 			})
 			.from(c)
 			.groupBy(c.provider, c.ownership, c.pricing, c.disposition),
@@ -693,21 +720,21 @@ export async function getRecentProviderAttributionHealth(
 						: sql`typeof(${c.totalTokens}) <> 'integer' OR ${c.totalTokens} < 0 OR ${c.totalTokens} > 9007199254740991`
 				}),0)`.as("invalidTokenRows"),
 				totalRows: sql<number>`COUNT(*)`.as("totalRows"),
-				totalTokens: sql<number>`COALESCE(SUM(${c.totalTokens}),0)`.as(
+				totalTokens: wholeSum(db, sql`COALESCE(SUM(${c.totalTokens}),0)`).as(
 					"totalTokens",
 				),
 				unattributedRows:
 					sql<number>`COALESCE(SUM(${sumFlag(db, sql`${c.ownership} = 'unproven'`)}),0)`.as(
 						"unattributedRows",
 					),
-				unattributedTokens:
-					sql<number>`COALESCE(SUM(CASE WHEN ${c.ownership} = 'unproven' THEN ${c.totalTokens} ELSE 0 END),0)`.as(
-						"unattributedTokens",
-					),
-				expiredObservedRows:
-					sql<number>`COALESCE(SUM(${c.expiredObserved}),0)`.as(
-						"expiredObservedRows",
-					),
+				unattributedTokens: wholeSum(
+					db,
+					sql`COALESCE(SUM(CASE WHEN ${c.ownership} = 'unproven' THEN ${c.totalTokens} ELSE 0 END),0)`,
+				).as("unattributedTokens"),
+				expiredObservedRows: wholeSum(
+					db,
+					sql`COALESCE(SUM(${c.expiredObserved}),0)`,
+				).as("expiredObservedRows"),
 				expiredReservations:
 					sql<number>`COUNT(DISTINCT CASE WHEN ${postgres ? sql`${c.expiredObserved} <> 0` : c.expiredObserved} THEN ${c.billingReservationId} END)`.as(
 						"expiredReservations",

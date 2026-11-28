@@ -1,9 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { providerExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts } from "../../schema/tedis";
+import { coreTable } from "../../core-store/client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createPGliteFacade } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
 	billingUsageReservations,
@@ -647,3 +651,45 @@ describe("attribution window and source numeric integrity", () => {
 		sqlite.close();
 	});
 });
+
+it("returns provider health totals as numbers on Postgres, where SUM(bigint) is numeric", async () => {
+	const { db, engine, close } = await createPGliteFacade();
+	for (const migration of readMigrationFiles({
+		migrationsFolder: fileURLToPath(
+			new URL("../../../drizzle-pg", import.meta.url),
+		),
+	}))
+		for (const ddl of migration.sql) await engine.exec(ddl);
+	await db.insert(coreTable(db, tediCallCosts)).values({
+		id: "row-1",
+		gatewayLogId: "log-1",
+		gatewayId: "gateway",
+		snapshotAt: window.sinceInclusive,
+		model: "native-model",
+		provider: "azure-openai",
+		source: "ai-gateway-log:kernel",
+		sessionType: "unattributed",
+		totalTokens: 12,
+		estimatedCostUsd: null,
+		costBasis: "unknown",
+		costReason: "missing_rate",
+		dataQuality: "quarantined_no_pricing",
+	});
+	const pricing = await getRecentProviderPricingHealth(db, window);
+	expect(pricing).toMatchObject({
+		affectedRows: 1,
+		affectedTokens: 12,
+		unattributedRows: 1,
+		unreservedRows: 1,
+		missingRateRows: 1,
+		reviewedEstimateTokens: 0,
+		reviewedEstimateMicros: 0,
+	});
+	expect(pricing.groups[0]).toMatchObject({ rowCount: 1, tokens: 12 });
+	expect(await getRecentProviderAttributionHealth(db, window)).toMatchObject({
+		totalRows: 1,
+		totalTokens: 12,
+		unattributedTokens: 12,
+	});
+	await close();
+}, 60000);
