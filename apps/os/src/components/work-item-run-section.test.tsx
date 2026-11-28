@@ -161,6 +161,30 @@ describe("WorkItemRunView", () => {
 		expect(doc.body.textContent).toContain("before starting another run");
 	});
 
+	it("shows a historical failed run's report in place of the missing-reason fallback", () => {
+		const generic =
+			"Failed: Attempt failed without a reported reason; inspect its run history.";
+		const reason = "The remaining attempt time is far too short for this work.";
+		const summary = `${generic}\n\nResult:\n${reason}\nTEDIX_LANE_RESULT {"outcome":"incomplete"}`;
+		const doc = page(
+			<WorkItemRunView
+				run={run({ live: false, steps: [], messages: [] })}
+				attempt={{
+					id: ATTEMPT_ID,
+					executorType: "external_agent",
+					executorId: "agent-1",
+					outcome: "failed",
+					summary,
+				}}
+			/>,
+		);
+		expect(doc.querySelector("details pre")?.textContent).toBe(summary);
+		doc.querySelector("details")?.remove();
+		expect(doc.body.textContent).toContain(`Runner report:\n${reason}`);
+		expect(doc.body.textContent).not.toContain(generic);
+		expect(workRunResultText(generic)).toBe(generic);
+	});
+
 	it.each([
 		["failed", "Failed", "succeeded", "before starting another run"],
 		[

@@ -153,17 +153,24 @@ export function workRunStatus(
 	return `Stopped reporting${lastUpdate ? `, last update ${relativeTime(lastUpdate, now)}` : ""}`;
 }
 
+const MISSING_FAILURE_REASON =
+	"Failed: Attempt failed without a reported reason; inspect its run history.";
+
 /** Stored lane notes may end in a truncated declaration or validation error. */
 export function workRunResultText(raw: string): string {
 	const boundary = raw.search(
 		/\bTEDIX_(?:LANE_RESULT|WORK_RESULT|WORK_VERIFIED)\b|\{\s*"(?:workItemId|workVersion|contractVersion|outcomeText|outcome|commitSha)"|\[\s*\{\s*"(?:expected|code)"/,
 	);
-	if (boundary < 0) return raw;
-	const prose = raw
-		.slice(0, boundary)
+	const visible = boundary < 0 ? raw : raw.slice(0, boundary).trim();
+	const missingReason = visible.startsWith(MISSING_FAILURE_REASON);
+	const prose = (
+		missingReason ? visible.slice(MISSING_FAILURE_REASON.length) : visible
+	)
 		.trim()
 		.replace(/^Result:\s*/, "")
 		.replace(/^Failed:\s*"keys":\s*\[\s*/, "");
+	if (missingReason && prose) return `Runner report:\n${prose}`;
+	if (boundary < 0) return raw;
 	if (prose) return prose;
 	// Decode complete characters even when storage cut the final JSON string.
 	const field = (key: string) => {
@@ -174,6 +181,8 @@ export function workRunResultText(raw: string): string {
 	};
 	const outcome = field("outcome") ?? field("verificationOutcome");
 	const detail = field("remaining") ?? field("unverified") ?? field("reason");
+	if (missingReason)
+		return detail ? `Runner report:\n${detail}` : MISSING_FAILURE_REASON;
 	return [
 		outcome
 			? `Agent-reported result: ${outcome.replaceAll("_", " ")}.`
