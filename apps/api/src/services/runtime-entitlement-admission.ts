@@ -1,6 +1,5 @@
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import {
 	captureCloudflareAutoRouting,
 	type AiGatewayTransportEnv,
@@ -137,14 +136,10 @@ export async function authorizeRuntimeInference(
 		const residencyDb =
 			input.env.CORE_STORE || "DB" in input.env ? coreDb(input.env) : input.db;
 		// Residency and grant failures take precedence over a parallel replay-read failure.
-		const existingRead = withTransientD1ReadRetry(
-			"inference_admission_replay",
-			() =>
-				findProviderExecutionAdmission(
-					input.db,
-					input.request.organizationId,
-					input.request.idempotencyKey,
-				),
+		const existingRead = findProviderExecutionAdmission(
+			input.db,
+			input.request.organizationId,
+			input.request.idempotencyKey,
 		).then(
 			(value) => ({ ok: true, value }) as const,
 			(error: unknown) => ({ ok: false, error }) as const,

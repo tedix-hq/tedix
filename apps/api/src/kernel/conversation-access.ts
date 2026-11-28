@@ -1,7 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { listKernelConversationGrants } from "@tedix/db/queries/kernel-conversation-access";
 import type { KernelConversationGrantAccess } from "@tedix/db/schema";
-import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { createError, ErrorCodes } from "../rpc/orpc";
 
@@ -39,15 +38,11 @@ export async function resolveKernelConversationAccess(
 ): Promise<KernelConversationAccessDecision> {
 	let grantRows: Awaited<ReturnType<typeof listKernelConversationGrants>>;
 	try {
-		grantRows = await withTransientD1ReadRetry(
-			`kernel conversation grants ${input.organizationId}:${input.conversationId}`,
-			() =>
-				listKernelConversationGrants(db, {
-					organizationId: input.organizationId,
-					conversationId: input.conversationId,
-					limit: 50,
-				}),
-		);
+		grantRows = await listKernelConversationGrants(db, {
+			organizationId: input.organizationId,
+			conversationId: input.conversationId,
+			limit: 50,
+		});
 	} catch (error) {
 		// Fail CLOSED on any DB error. A missing migration, a mispointed D1
 		// binding, or a transient read failure must never widen access — the

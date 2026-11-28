@@ -48,7 +48,6 @@ import { recordSkillUsageEvent } from "@tedix/db/queries/skill-usage";
 import { getTediOrganizationId } from "@tedix/db/queries/tedis";
 import { markRowsRead, unusedReportNote } from "@tedix/db/queries/read-marks";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
-import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
 import {
@@ -667,14 +666,15 @@ export const skillsListByApp = authedSkills.listByApp
 		}
 
 		if (input.summaryOnly) {
-			const summaries = await withTransientD1ReadRetry(
-				`skill summaries for app ${appId}`,
-				() =>
-					listSkillSummariesByApp(context.db, orgId, appId, {
-						limit: input.limit,
-						tediId: input.tediId,
-						lifecycleState: input.lifecycleState,
-					}),
+			const summaries = await listSkillSummariesByApp(
+				context.db,
+				orgId,
+				appId,
+				{
+					limit: input.limit,
+					tediId: input.tediId,
+					lifecycleState: input.lifecycleState,
+				},
 			);
 			await markRowsRead(
 				context.db,
@@ -685,16 +685,12 @@ export const skillsListByApp = authedSkills.listByApp
 			return { skills: [], summaries };
 		}
 
-		const skills = await withTransientD1ReadRetry(
-			`skills for app ${appId}`,
-			() =>
-				listSkillsByApp(context.db, orgId, appId, {
-					limit: input.limit,
-					tediId: input.tediId,
-					lifecycleState: input.lifecycleState,
-					slugs: input.slugs,
-				}),
-		);
+		const skills = await listSkillsByApp(context.db, orgId, appId, {
+			limit: input.limit,
+			tediId: input.tediId,
+			lifecycleState: input.lifecycleState,
+			slugs: input.slugs,
+		});
 		await markRowsRead(
 			context.db,
 			orgId,
@@ -714,14 +710,15 @@ export const skillsListSummariesByApps = authedSkills.listSummariesByApps
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
-		const byApp = await withTransientD1ReadRetry(
-			`skill summaries for ${input.appIds.length} app(s)`,
-			() =>
-				listSkillSummariesByApps(context.db, orgId, input.appIds, {
-					limit: input.limit,
-					tediId: input.tediId,
-					lifecycleState: input.lifecycleState,
-				}),
+		const byApp = await listSkillSummariesByApps(
+			context.db,
+			orgId,
+			input.appIds,
+			{
+				limit: input.limit,
+				tediId: input.tediId,
+				lifecycleState: input.lifecycleState,
+			},
 		);
 		await markRowsRead(
 			context.db,
