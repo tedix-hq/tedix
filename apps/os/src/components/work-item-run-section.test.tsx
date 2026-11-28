@@ -117,6 +117,46 @@ describe("WorkItemRunView", () => {
 		expect(doc.body.textContent).toContain("Not applied: the run ended first");
 	});
 
+	it("shows the reported launch identity and keeps a historical run read-only", () => {
+		const doc = page(
+			<WorkItemRunView
+				run={run({
+					steps: [
+						{
+							seq: 0,
+							at: START,
+							kind: "started",
+							text: "Started codex 1.2.3 on Test Mac with model example-model",
+						},
+					],
+				})}
+				readOnly
+			/>,
+		);
+		expect(doc.body.textContent).toContain("Test Mac");
+		expect(doc.body.textContent).toContain("example-model");
+		expect(doc.querySelector("textarea")).toBeNull();
+	});
+
+	it("keeps an empty failed run's reason and next action visible", () => {
+		const doc = page(
+			<WorkItemRunView
+				run={run({ live: false, steps: [], messages: [] })}
+				attempt={{
+					id: ATTEMPT_ID,
+					executorType: "external_agent",
+					executorId: "agent-1",
+					outcome: "failed",
+					summary: "The build command failed.",
+				}}
+			/>,
+		);
+		expect(doc.querySelector('[role="status"]')?.textContent).toBe("Failed");
+		expect(doc.body.textContent).toContain("The build command failed.");
+		expect(doc.body.textContent).toContain("ended without reporting steps");
+		expect(doc.body.textContent).toContain("before starting another run");
+	});
+
 	it("keeps a refused follow-up in the box and clears it once sent", async () => {
 		const onSend =
 			vi.fn<(body: string, interrupt?: boolean) => Promise<unknown>>();

@@ -52,6 +52,9 @@ export type WorkRunAttempt = {
 	startedAt?: string | null;
 	finishedAt?: string | null;
 	heartbeatAt?: string | null;
+	runtimeState?: string;
+	attemptNumber?: number;
+	summary?: string | null;
 };
 
 export type WorkRunEntry =
@@ -184,7 +187,7 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 	if (step) {
 		return (
 			<li
-				className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3"
+				className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 ${step.kind === "error" ? "border-l-2 border-kumo-danger bg-kumo-danger-tint" : step.kind === "message" || step.kind === "question" ? "bg-kumo-fill" : ""}`}
 				data-run-step={step.kind}
 			>
 				{time}
@@ -194,14 +197,26 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 						role="label"
 						tone={step.kind === "error" ? "error" : "secondary"}
 						weight="medium"
-						className="block"
+						className={
+							step.kind === "tool" ||
+							step.kind === "command" ||
+							step.kind === "file_change"
+								? "inline mr-2"
+								: "block"
+						}
 					>
 						{STEP_LABEL[step.kind]}
 					</Text>
 					{step.text ? (
 						<Text
 							tone={step.kind === "command" ? "mono" : "default"}
-							className="m-0 whitespace-pre-wrap break-words"
+							className={
+								step.kind === "tool" ||
+								step.kind === "command" ||
+								step.kind === "file_change"
+									? "m-0 inline break-words"
+									: "m-0 whitespace-pre-wrap break-words"
+							}
 						>
 							{step.text}
 						</Text>
@@ -290,9 +305,13 @@ export function WorkRunStopConfirm({
  * asks every few seconds for the steps after the last one shown, and it reads
  * once more when the run ends. Also sends a follow-up and a request to stop.
  */
-export function useWorkItemRun(itemId: string, waitForStart = false) {
+export function useWorkItemRun(
+	itemId: string,
+	waitForStart = false,
+	attemptId?: string,
+) {
 	const client = useQueryClient();
-	const options = workItemRunStepsQueryOptions(itemId);
+	const options = workItemRunStepsQueryOptions(itemId, attemptId);
 	const run = useQuery({
 		...options,
 		staleTime: 0,
@@ -369,6 +388,7 @@ export function useWorkItemRun(itemId: string, waitForStart = false) {
 		/** The run could not be read at all (no cached steps to show). */
 		failed: run.isError && !run.data,
 		attempt,
+		attempts: attempts.data?.data ?? [],
 		viewerId: viewer.data?.id,
 		ownMessageIds,
 		send,

@@ -763,9 +763,16 @@ export const workItemAttemptsQueryOptions = (
  * loads the whole run; every later read asks only for the steps after the
  * last one in the cache and adds them (see `readWorkRunSteps`).
  */
-export const workItemRunStepsQueryOptions = (id: string) => {
+export const workItemRunStepsQueryOptions = (
+	id: string,
+	attemptId?: string,
+) => {
 	const options = osQuery.workItems.listAttemptSteps.queryOptions({
-		input: { id, limit: WORK_RUN_STEP_PAGE },
+		input: {
+			id,
+			limit: WORK_RUN_STEP_PAGE,
+			...(attemptId ? { attemptId } : {}),
+		},
 	});
 	return {
 		...options,
@@ -776,6 +783,7 @@ export const workItemRunStepsQueryOptions = (id: string) => {
 						id,
 						limit: WORK_RUN_STEP_PAGE,
 						...page,
+						...(attemptId ? { attemptId } : {}),
 					}),
 				client.getQueryData(options.queryKey),
 			),

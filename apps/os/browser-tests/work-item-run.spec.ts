@@ -157,10 +157,7 @@ try {
 
 		await page.goto(`${origin}${FINISHED}`);
 		await steps.waitFor();
-		assert.match(
-			await run.getByRole("status").innerText(),
-			/^Finished 12m ago: succeeded$/,
-		);
+		assert.match(await run.getByRole("status").innerText(), /^Succeeded$/);
 		assert.equal(await steps.locator("[data-run-step]").count(), 5);
 		assert.equal(await run.locator("textarea, button").count(), 0);
 		assert.equal(await overflow(), false, `Run overflows at ${width}/${theme}`);
@@ -168,6 +165,51 @@ try {
 			await page.screenshot({
 				path: `${process.env.TEDIX_SCREENSHOT_DIR}/run-view-finished-${theme}.png`,
 			});
+		const olderId = "77777777-7777-4777-8777-777777777777";
+		await page.route("**/workItems/listAttempts**", async (route) => {
+			const response = await route.fetch();
+			const body = await response.json();
+			body.json.data.push({
+				...body.json.data[0],
+				id: olderId,
+				attemptNumber: 0,
+				outcome: "failed",
+				summary: "The command exited with an error.",
+			});
+			await route.fulfill({ response, json: body });
+		});
+		await page.route("**/workItems/listAttemptSteps**", async (route) => {
+			const url = new URL(route.request().url());
+			const body =
+				route.request().method() === "GET"
+					? JSON.parse(url.searchParams.get("data") ?? "{}")
+					: route.request().postDataJSON();
+			if ((body?.json ?? body)?.attemptId === olderId) {
+				await route.fulfill({
+					json: {
+						json: { attemptId: olderId, live: false, steps: [], messages: [] },
+					},
+				});
+			} else await route.continue();
+		});
+		await page.reload();
+		await run.getByRole("combobox", { name: "Earlier runs" }).click();
+		await page.getByRole("option", { name: /Run 0/ }).click();
+		await run
+			.getByText("The command exited with an error.", { exact: true })
+			.waitFor();
+		assert.equal(await run.getByRole("status").innerText(), "Failed");
+		assert.match(await run.innerText(), /ended without reporting steps/);
+		assert.equal(await run.locator("textarea").count(), 0);
+		await run.getByRole("combobox", { name: "Earlier runs" }).click();
+		await page.getByRole("option", { name: "Latest run", exact: true }).click();
+		await steps.waitFor();
+		assert.equal(await run.getByRole("status").innerText(), "Succeeded");
+		assert.equal(
+			await overflow(),
+			false,
+			`Run history overflows at ${width}/${theme}`,
+		);
 		await page.close();
 		console.log(
 			`Task run ${width}x${height} ${theme}: steps, waiting follow-up, send, stop confirm and finished run passed`,

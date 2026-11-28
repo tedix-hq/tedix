@@ -1593,6 +1593,11 @@ export function WorkItemPage({ itemId }: { itemId: string }) {
 				description={OS_COPY.work.kinds[item.workKind]}
 			/>
 			<WorkExecutorChoice item={item} />
+			<WorkItemRunSection
+				key={item.id}
+				itemId={item.id}
+				names={principalNames}
+			/>
 			<WorkItemSpecificationEditor
 				key={`${item.id}:${item.version}`}
 				item={item}
@@ -1739,7 +1744,6 @@ export function WorkItemPage({ itemId }: { itemId: string }) {
 					<WorkItemCommentComposer key={item.id} itemId={item.id} />
 				</CardContent>
 			</Card>
-			<WorkItemRunSection itemId={item.id} names={principalNames} />
 			<SectionCollection
 				title={OS_COPY.work.activity}
 				description={OS_COPY.work.activityDescription}

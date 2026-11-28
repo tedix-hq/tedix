@@ -1,5 +1,6 @@
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import {
@@ -12,18 +13,142 @@ import {
 } from "@/components/kumo/page";
 import { Textarea } from "@/components/kumo/textarea";
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
+import {
 	useWorkItemRun,
 	type WorkRunAttempt,
 	WorkRunEntryRow,
 	workRunEntries,
-	workRunStatus,
 	WorkRunStopConfirm,
 } from "@/components/work-item-run";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
+import { absoluteTime, relativeTime } from "@/lib/time";
 
 /** How close to the end of the list still counts as reading the newest step. */
 const FOLLOW_NEWEST_WITHIN_PX = 24;
+
+function runOutcome(run: ListWorkAttemptStepsResult, attempt?: WorkRunAttempt) {
+	if (run.live)
+		return attempt?.runtimeState === "retrying" ? "Retrying" : "Running";
+	switch (attempt?.outcome) {
+		case "succeeded":
+			return "Succeeded";
+		case "landed_unverified":
+			return "Landed, not verified";
+		case "waiting_on_user":
+			return "Waiting on your answer";
+		case "failed":
+			return "Failed";
+		case "cancelled":
+			return "Stopped";
+		case "expired":
+			return "Stopped reporting";
+		default:
+			return "Outcome not reported";
+	}
+}
+
+function RunHeader({
+	run,
+	attempt,
+	names,
+}: {
+	run: ListWorkAttemptStepsResult;
+	attempt?: WorkRunAttempt;
+	names?: ReadonlyMap<string, string>;
+}) {
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		if (!run.live) return;
+		const timer = setInterval(() => setNow(Date.now()), 10_000);
+		return () => clearInterval(timer);
+	}, [run.live]);
+	// The dispatcher records its actual launch selection in the started step.
+	const launch = run.steps
+		.find((step) => step.kind === "started")
+		?.text.match(/^Started (\S+) (.+?) on (.+) with model (.+)$/);
+	const state = runOutcome(run, attempt);
+	const start = attempt?.startedAt
+		? Date.parse(attempt.startedAt)
+		: run.steps[0]?.at;
+	const end = attempt?.finishedAt
+		? Date.parse(attempt.finishedAt)
+		: run.live
+			? now
+			: run.steps.at(-1)?.at;
+	const seconds =
+		start !== undefined && end !== undefined
+			? Math.max(0, Math.floor((end - start) / 1000))
+			: null;
+	const last = run.steps.at(-1)?.at;
+	const agent =
+		attempt && names?.get(`${attempt.executorType}:${attempt.executorId}`);
+	const next = run.live
+		? null
+		: attempt?.outcome === "landed_unverified"
+			? "Next: verify the deployed result."
+			: attempt?.outcome === "waiting_on_user"
+				? "Next: open Decisions to answer the request."
+				: attempt?.outcome === "succeeded"
+					? "Review the result and its evidence below."
+					: "Review the reason and task activity before starting another run.";
+	return (
+		<>
+			<SectionDescription role="status">
+				<Badge
+					variant={
+						attempt?.outcome === "failed"
+							? "destructive"
+							: attempt?.outcome === "succeeded"
+								? "success"
+								: "secondary"
+					}
+				>
+					{state}
+				</Badge>
+			</SectionDescription>
+			<dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+				{[
+					[
+						"Agent",
+						agent ??
+							(attempt?.executorType === "tedi" ? "Tedi" : "External agent"),
+					],
+					["Runner", launch?.[1] ?? "Not reported"],
+					["Model", launch?.[4] ?? "Not reported"],
+					["Machine", launch?.[3] ?? "Not reported"],
+					[
+						"Elapsed",
+						seconds === null
+							? "Not reported"
+							: `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
+					],
+					[
+						"Last step",
+						last === undefined
+							? "No steps reported"
+							: relativeTime(new Date(last).toISOString(), new Date(now)),
+					],
+				].map(([label, value]) => (
+					<div key={label} className="min-w-0">
+						<dt className="text-kumo-subtle">{label}</dt>
+						<dd className="m-0 break-words">{value}</dd>
+					</div>
+				))}
+			</dl>
+			{!run.live && attempt?.summary ? (
+				<p className="m-0 whitespace-pre-wrap break-words">{attempt.summary}</p>
+			) : null}
+			{next ? <p className="m-0 text-kumo-subtle">{next}</p> : null}
+		</>
+	);
+}
 
 /**
  * The newest run of a task: what the agent did, oldest first, with the
@@ -42,9 +167,13 @@ export function WorkItemRunView({
 	onStop,
 	stopping = false,
 	stopError,
+	history,
+	readOnly = false,
 }: {
 	run: ListWorkAttemptStepsResult;
 	attempt?: WorkRunAttempt;
+	history?: React.ReactNode;
+	readOnly?: boolean;
 	/** `type:id` to display name. */
 	names?: ReadonlyMap<string, string>;
 	/** The signed-in person; their own messages read as "You". */
@@ -94,18 +223,17 @@ export function WorkItemRunView({
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>Run</SectionTitle>
-					<SectionDescription role="status">
-						{workRunStatus(run, attempt, names)}
-					</SectionDescription>
 				</SectionHeading>
+				{history}
 			</SectionHeader>
+			<RunHeader run={run} attempt={attempt} names={names} />
 			{entries.length ? (
 				<Collection
 					ref={list}
 					aria-label="Run steps"
 					tabIndex={0}
 					// A block list: grid rows would shrink to fit the height limit.
-					className="block max-h-96 overflow-y-auto [&>li]:px-4 [&>li]:py-3"
+					className="block max-h-96 overflow-y-auto [&>li]:px-4 [&>li]:py-2"
 					onScroll={(event) => {
 						const element = event.currentTarget;
 						followNewest.current =
@@ -128,10 +256,12 @@ export function WorkItemRunView({
 				</Collection>
 			) : (
 				<p className="m-0 border-kumo-hairline border-t py-3 text-kumo-subtle type-tedix-body">
-					The agent has not reported a step yet.
+					{run.live
+						? "No steps received yet. The runner may still be starting or may not report steps."
+						: "This run ended without reporting steps. The runner may not support step reporting; review its outcome and task activity."}
 				</p>
 			)}
-			{run.live ? (
+			{run.live && !readOnly ? (
 				<form
 					className="grid gap-3"
 					onSubmit={(event) => {
@@ -202,13 +332,54 @@ export function WorkItemRunSection({
 	itemId: string;
 	names?: ReadonlyMap<string, string>;
 }) {
-	const { run, attempt, viewerId, ownMessageIds, send, stop } =
-		useWorkItemRun(itemId);
-	if (!run || (!run.live && run.steps.length === 0)) return null;
+	const [selected, setSelected] = useState("");
+	const {
+		run,
+		attempt,
+		attempts,
+		failed,
+		viewerId,
+		ownMessageIds,
+		send,
+		stop,
+	} = useWorkItemRun(itemId, false, selected || undefined);
+	if (failed)
+		return (
+			<PageSection aria-label="Run">
+				<p role="alert">
+					The run could not be loaded. Reload the page to try again.
+				</p>
+			</PageSection>
+		);
+	if (!run?.attemptId) return null;
 	return (
 		<WorkItemRunView
+			key={run.attemptId}
 			run={run}
 			attempt={attempt}
+			readOnly={Boolean(selected)}
+			history={
+				attempts.length > 1 ? (
+					<Select
+						value={selected}
+						onValueChange={(value) => setSelected(value ?? "")}
+					>
+						<SelectTrigger aria-label="Earlier runs">
+							<SelectValue placeholder="Earlier runs" />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="">Latest run</SelectItem>
+							{attempts.slice(1).map((row) => (
+								<SelectItem key={row.id} value={row.id}>
+									Run {row.attemptNumber} ·{" "}
+									{row.outcome?.replaceAll("_", " ") ?? row.runtimeState} ·{" "}
+									{absoluteTime(row.startedAt)}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				) : undefined
+			}
 			names={names}
 			viewerId={viewerId}
 			ownMessageIds={ownMessageIds}
