@@ -331,18 +331,14 @@ export async function enterCmsRestorePermit(
 	return rows.length === 1;
 }
 
-/** A guarded no-op UPDATE uses the primary, rather than a possibly stale read.
- * Every table it guards is written only under the exclusive fleet lock, so the
- * shared fleet lock freezes those predicates for the check while the site lock
- * serializes it with that site's permit stream. */
+/** A guarded no-op UPDATE uses the primary, rather than a possibly stale read. */
 export async function checkCmsRestoreWriteAdmission(
 	db: DbQueryClient,
 	input: CmsRestoreWriteParams,
 ): Promise<boolean> {
 	const cmsSites = coreTable(db, schemaCmsSites);
-	const rows = await runCmsSitePermitWrite(
+	const rows = await runCmsWrite(
 		db,
-		input.siteId,
 		db
 			.update(cmsSites)
 			.set({ restoreEpoch: sql`${cmsSites.restoreEpoch}` })
