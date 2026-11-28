@@ -97,7 +97,7 @@ const TONE_CLASS: Partial<Record<TextTone, string>> = {
 	warning: "text-kumo-warning",
 	/*
 	 * `success` is composed here too, and NOT delegated upstream, because Kumo
-	 * 2.15.0 was re-verified: `KUMO_TEXT_VARIANTS.variant.success.classes`
+	 * 2.19.1 was re-verified: `KUMO_TEXT_VARIANTS.variant.success.classes`
 	 * `=== "text-kumo-link"`
 	 * — the BRAND/LINK colour, not the status green. Passing tone="success"
 	 * through would render every success state in the accent hue, which is both

@@ -409,6 +409,12 @@
 	--color-kumo-banner-info: var(--color-kumo-info-tint);
 	--color-kumo-banner-warning: var(--color-kumo-warning-tint);
 
+	/*
+	 * Kumo 2.19.1 split the secondary badge off the shared fill onto its own
+	 * token. It is the muted chip: quiet neutral ground under
+	 * `badge-neutral-subtle` text, distinct from the denser `kumo-fill` step.
+	 */
+	--color-kumo-badge-secondary: var(--muted);
 	--color-kumo-badge-red: var(--destructive);
 	--color-kumo-badge-green: var(--accent-forest);
 	--color-kumo-badge-orange: var(--accent-honey);

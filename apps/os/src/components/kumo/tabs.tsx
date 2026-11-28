@@ -75,7 +75,7 @@ function KumoTabs({
 				}
 				{...props}
 			/>
-			{/* Kumo 2.15 only renders overflow controls for segmented tabs. */}
+			{/* Kumo 2.19.1 still renders overflow controls only for segmented tabs. */}
 			{variant === "underline" && (
 				<>
 					<Button

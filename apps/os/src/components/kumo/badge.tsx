@@ -26,17 +26,17 @@ const VARIANT_MAP = {
 	link: "primary",
 } as const satisfies Partial<Record<BadgeVariant, KumoBadgeVariant>>;
 
-// Mirrors KUMO_BADGE_VARIANTS from @cloudflare/kumo 2.15.0; Kumo does not export it. Re-diff on every bump.
+// Mirrors KUMO_BADGE_VARIANTS from @cloudflare/kumo 2.19.1; Kumo does not export it. Re-diff on every bump.
 const VARIANT_CLASSES: Record<KumoBadgeVariant, string> = {
 	primary: "bg-kumo-badge-inverted text-kumo-badge-inverted",
-	secondary: "bg-kumo-fill text-kumo-badge-neutral-subtle",
+	secondary: "bg-kumo-badge-secondary text-kumo-badge-neutral-subtle",
 	error: "bg-kumo-danger-tint text-kumo-danger",
 	warning: "bg-kumo-warning-tint text-kumo-warning",
 	success: "bg-kumo-success-tint text-kumo-success",
 	destructive: "bg-kumo-badge-red text-white",
 	info: "bg-kumo-info-tint text-kumo-info",
 	beta: "border border-dashed border-kumo-brand bg-transparent text-kumo-link",
-	// Keep transparent for parity on shaded Apps table surfaces; Kumo 2.15.0 uses bg-kumo-base.
+	// Keep transparent for parity on shaded Apps table surfaces; Kumo 2.19.1 uses bg-kumo-base.
 	outline: "border border-kumo-fill bg-transparent text-kumo-default",
 	red: "bg-kumo-badge-red text-white",
 	green: "bg-kumo-badge-green text-white",

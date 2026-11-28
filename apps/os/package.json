@@ -59,7 +59,7 @@
 		"type-check": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@cloudflare/kumo": "2.19.0",
+		"@cloudflare/kumo": "2.19.1",
 		"@codemirror/commands": "^6.11.1",
 		"@codemirror/lang-javascript": "^6.2.5",
 		"@codemirror/lang-json": "^6.0.2",
