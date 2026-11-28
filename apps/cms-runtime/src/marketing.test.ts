@@ -1,5 +1,8 @@
+import { env as workerEnv } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
 import { SiteRoutingDefinitionSchema } from "@tedix/api-contract/schemas/site-routing";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { EmDashDB } from "./emdash-db";
 const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	getBySlug: vi.fn(),
@@ -296,6 +299,58 @@ describe("public marketing adapters", () => {
 		expect(responses.map((r) => r?.status)).toEqual([200, 200]);
 		expect(await responses[1]!.json()).toEqual({ apps: [], total: 0 });
 		expect(mocks.list).toHaveBeenCalledTimes(1);
+	});
+	it("serves concurrent and consecutive catalog reads across independent workerd request contexts", async () => {
+		const namespace = (
+			workerEnv as unknown as { DB_DO: DurableObjectNamespace<EmDashDB> }
+		).DB_DO;
+		const stubA = namespace.get(namespace.newUniqueId());
+		const stubB = namespace.get(namespace.newUniqueId());
+		const stubC = namespace.get(namespace.newUniqueId());
+		let release: (value: unknown) => void = () => undefined;
+		mocks.getBySlug.mockReturnValue(
+			new Promise((resolve) => {
+				release = resolve;
+			}),
+		);
+		const url = "https://landing.tedix.dev/api/catalog/app?slug=speakcad";
+		const first = runInDurableObject(stubA, async () => {
+			const res = await marketingResponse(new Request(url), env);
+			return {
+				status: res?.status,
+				cacheControl: res?.headers.get("Cache-Control"),
+				body: await res?.json(),
+			};
+		});
+		const second = runInDurableObject(stubB, async () => {
+			const res = await marketingResponse(new Request(url), env);
+			return {
+				status: res?.status,
+				cacheControl: res?.headers.get("Cache-Control"),
+				body: await res?.json(),
+			};
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		release({ slug: "speakcad", name: "SpeakCAD" });
+		const [a, b] = await Promise.all([first, second]);
+		expect(a).toEqual({
+			status: 200,
+			cacheControl: "public, max-age=60",
+			body: { slug: "speakcad", name: "SpeakCAD" },
+		});
+		expect(b).toEqual(a);
+		expect(mocks.getBySlug).toHaveBeenCalledTimes(1);
+
+		const third = await runInDurableObject(stubC, async () => {
+			const res = await marketingResponse(new Request(url), env);
+			return {
+				status: res?.status,
+				cacheControl: res?.headers.get("Cache-Control"),
+				body: await res?.json(),
+			};
+		});
+		expect(third).toEqual(a);
+		expect(mocks.getBySlug).toHaveBeenCalledTimes(1);
 	});
 	it("ignores a search term shorter than three letters", async () => {
 		mocks.list.mockClear();
