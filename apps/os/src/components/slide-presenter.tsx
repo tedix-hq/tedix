@@ -30,7 +30,7 @@ function trapFocus(
 	if (event.key !== "Tab" || !dialog) return false;
 	const focusable = Array.from(
 		dialog.querySelectorAll<HTMLElement>(
-			'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+			'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([data-base-ui-focus-guard])',
 		),
 	);
 	const current = focusable.indexOf(document.activeElement as HTMLElement);
@@ -68,6 +68,7 @@ export function SlidePresenter({
 }) {
 	const [jumpOpen, setJumpOpen] = useState(false);
 	const [showNotes, setShowNotes] = useState(false);
+	const jumpFinalFocusRef = useRef(true);
 	const index = Math.max(
 		0,
 		deck.slides.findIndex((slide) => slide.id === slideId),
@@ -80,8 +81,10 @@ export function SlidePresenter({
 	const handleKey = (event: KeyboardEvent | React.KeyboardEvent) => {
 		if (event.key === "Escape") {
 			event.preventDefault();
-			if (jumpOpen) setJumpOpen(false);
-			else if (hasSelection) onDeselect?.();
+			if (jumpOpen) {
+				jumpFinalFocusRef.current = true;
+				setJumpOpen(false);
+			} else if (hasSelection) onDeselect?.();
 			else onExit();
 			return;
 		}
@@ -135,7 +138,8 @@ export function SlidePresenter({
 	return (
 		<div
 			ref={dialogRef}
-			className="slides-present fixed inset-0 z-50 grid grid-rows-[minmax(0,1fr)_auto] gap-4 bg-(--tedix-presentation-stage) p-4 text-(--tedix-presentation-stage-text)"
+			tabIndex={-1}
+			className="slides-present fixed inset-0 z-50 grid grid-rows-[minmax(0,1fr)_auto] gap-4 bg-(--tedix-presentation-stage) p-4 text-(--tedix-presentation-stage-text) focus:outline-none"
 			role="dialog"
 			aria-modal="true"
 			aria-label="Presentation mode"
@@ -216,7 +220,22 @@ export function SlidePresenter({
 				>
 					<ArrowLeft size={16} />
 				</Button>
-				<PopoverRoot open={jumpOpen} onOpenChange={setJumpOpen}>
+				<PopoverRoot
+					open={jumpOpen}
+					onOpenChange={(open, eventDetails) => {
+						if (!open) {
+							if (
+								eventDetails.reason === "outside-press" ||
+								eventDetails.reason === "focus-out"
+							) {
+								jumpFinalFocusRef.current = false;
+							} else if (eventDetails.reason === "escape-key") {
+								jumpFinalFocusRef.current = true;
+							}
+						}
+						setJumpOpen(open);
+					}}
+				>
 					<PopoverTrigger
 						render={
 							<Button
@@ -235,6 +254,11 @@ export function SlidePresenter({
 						align="center"
 						side="top"
 						container={dialogRef}
+						finalFocus={() => {
+							const returnToTrigger = jumpFinalFocusRef.current;
+							jumpFinalFocusRef.current = true;
+							return returnToTrigger;
+						}}
 						className="slides-present-jump max-h-[50vh] p-2"
 					>
 						<PopoverTitle className="sr-only">Jump to slide</PopoverTitle>
@@ -251,8 +275,10 @@ export function SlidePresenter({
 									aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}`}
 									className="tabular-nums"
 									onClick={() => {
+										jumpFinalFocusRef.current = false;
 										go(candidateIndex);
 										setJumpOpen(false);
+										dialogRef.current?.focus();
 									}}
 								>
 									{candidateIndex + 1}

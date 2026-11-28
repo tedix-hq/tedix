@@ -131,9 +131,12 @@ describe("SlidePresenter", () => {
 		expect(mounted.exit).toHaveBeenCalledTimes(1);
 	});
 
-	it("closes the jump menu on outside press without exiting presentation mode", () => {
+	it("closes the jump menu on outside press without exiting presentation mode", async () => {
 		const mounted = mount();
 		act(() => mounted.button("Jump to slide").click());
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
 		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
 			"true",
 		);
@@ -149,10 +152,104 @@ describe("SlidePresenter", () => {
 				new MouseEvent("click", { bubbles: true, cancelable: true }),
 			);
 		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
 		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
 			"false",
 		);
 		expect(mounted.exit).not.toHaveBeenCalled();
+		// Outside press on the stage must not return focus to the Jump button,
+		// so Space still advances slides instead of reopening the jump menu.
+		expect(document.activeElement).not.toBe(mounted.button("Jump to slide"));
+		key(document.activeElement ?? document.body, " ");
+		expect(mounted.navigate).toHaveBeenLastCalledWith("s2");
+	});
+
+	it("returns focus to the dialog after picking a slide so Space advances, and returns to trigger on Escape", async () => {
+		const mounted = mount(true);
+		const dialog =
+			mounted.container.querySelector<HTMLElement>('[role="dialog"]')!;
+		act(() => mounted.button("Jump to slide").click());
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		const slide2 = dialog.querySelector<HTMLButtonElement>(
+			'button[aria-label="Slide 2: Details"]',
+		)!;
+		act(() => {
+			slide2.focus();
+			slide2.click();
+		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(mounted.navigate).toHaveBeenLastCalledWith("s2");
+		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
+			"false",
+		);
+		expect(document.activeElement).toBe(dialog);
+		key(document.activeElement!, " ");
+		expect(mounted.navigate).toHaveBeenLastCalledWith("s3");
+
+		// Cancelling the jump menu with Escape from inside the popup closes only
+		// the jump menu and restores focus to the Jump to slide trigger.
+		act(() => mounted.button("Jump to slide").click());
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		const slide1 = dialog.querySelector<HTMLButtonElement>(
+			'button[aria-label="Slide 1: Overview"]',
+		)!;
+		act(() => slide1.focus());
+		key(slide1, "Escape");
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
+			"false",
+		);
+		expect(mounted.deselect).not.toHaveBeenCalled();
+		expect(mounted.exit).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(mounted.button("Jump to slide"));
+	});
+
+	it("traps Tab on the last slide when the jump menu is open and skips Base UI focus guards", async () => {
+		const mounted = mount();
+		// Advance to the last slide where Next slide is disabled.
+		act(() => mounted.button("Next slide").click());
+		act(() => mounted.button("Next slide").click());
+		expect(mounted.button("Next slide").disabled).toBe(true);
+		act(() => mounted.button("Jump to slide").click());
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		const dialog =
+			mounted.container.querySelector<HTMLElement>('[role="dialog"]')!;
+		const lastSlideButton = dialog.querySelector<HTMLButtonElement>(
+			'button[aria-label="Slide 3: Next steps"]',
+		)!;
+		act(() => lastSlideButton.focus());
+		const tabEvent = new KeyboardEvent("keydown", {
+			key: "Tab",
+			bubbles: true,
+			cancelable: true,
+		});
+		act(() => {
+			lastSlideButton.dispatchEvent(tabEvent);
+		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(tabEvent.defaultPrevented).toBe(true);
+		expect(dialog.contains(document.activeElement)).toBe(true);
+		expect(
+			document.activeElement?.hasAttribute("data-base-ui-focus-guard"),
+		).toBe(false);
+		expect(document.activeElement?.textContent).toContain("Notes");
+		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
+			"false",
+		);
 	});
 
 	it("keeps Space for a focused control and removes global key handling on unmount", () => {

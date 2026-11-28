@@ -423,6 +423,54 @@ describe("WorkspaceChat", () => {
 		expect(sent.text).toContain("Summarize last week");
 	});
 
+	it("dismisses the skill picker when focus exits the textarea to composer controls", async () => {
+		queryClient.setQueryData<unknown>(
+			skillCatalogQueryOptions({
+				limit: 50,
+				excludeArchived: true,
+				excludeImprovements: true,
+			}).queryKey,
+			{
+				entries: [
+					{
+						id: "s-1",
+						slug: "weekly-report",
+						title: "Weekly report",
+						summary: "Summarize weekly progress",
+						lifecycleState: "active",
+						scope: "organization",
+					},
+				],
+				total: 1,
+			},
+		);
+		const fake = fakeClient("c1");
+		mount(fake, "c1", false, () => {});
+		const textarea = host.querySelector<HTMLTextAreaElement>("textarea")!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(textarea, "/week");
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(host.querySelector('[data-slot="skill-picker"]')).not.toBeNull();
+		const addFilesButton = host.querySelector<HTMLButtonElement>(
+			'button[aria-label="Add files"]',
+		);
+		expect(addFilesButton).not.toBeNull();
+		act(() => {
+			textarea.focus();
+			textarea.dispatchEvent(
+				new FocusEvent("focusout", {
+					bubbles: true,
+					relatedTarget: addFilesButton,
+				}),
+			);
+		});
+		expect(host.querySelector('[data-slot="skill-picker"]')).toBeNull();
+	});
+
 	it.each([false, true])(
 		"sends selected native files from the composer (list=%s)",
 		async (listOpen) => {

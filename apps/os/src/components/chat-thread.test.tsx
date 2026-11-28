@@ -3803,6 +3803,64 @@ describe("<ChatThread> skill picker", () => {
 		expect(picker?.textContent).toContain("Couldn't load skills");
 		expect(pickerOptions(container)).toHaveLength(0);
 	});
+
+	it("dismisses the slash picker when focus leaves the composer textarea to a toolbar control", async () => {
+		skillsApi.listByOrg.mockResolvedValue({
+			entries: [REACHABLE_SKILL],
+			total: 1,
+		});
+		const { container } = mountThread();
+		await flush();
+
+		typeDraft(container, "/");
+		await flush();
+		expect(
+			container.querySelector('[data-slot="skill-picker"]'),
+		).not.toBeNull();
+
+		const textarea = composerTextarea(container);
+		const optionsButton = container.querySelector<HTMLButtonElement>(
+			'button[aria-label="Composer options"]',
+		)!;
+		act(() => {
+			textarea.focus();
+			textarea.dispatchEvent(
+				new FocusEvent("focusout", {
+					bubbles: true,
+					relatedTarget: optionsButton,
+				}),
+			);
+		});
+		expect(container.querySelector('[data-slot="skill-picker"]')).toBeNull();
+	});
+
+	it("dismisses the searchable picker when clicking or tabbing into the composer textarea", async () => {
+		skillsApi.listByOrg.mockResolvedValue({
+			entries: [REACHABLE_SKILL],
+			total: 1,
+		});
+		const { container } = mountThread();
+		await flush();
+
+		await openComposerMenu(container);
+		const useSkill = Array.from(
+			document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		).find((item) => item.textContent?.includes("Use a skill"))!;
+		act(() => useSkill.click());
+		await flush();
+
+		expect(
+			container.querySelector('input[aria-label="Search skills"]'),
+		).not.toBeNull();
+
+		const textarea = composerTextarea(container);
+		act(() => {
+			textarea.dispatchEvent(
+				new PointerEvent("pointerdown", { bubbles: true, cancelable: true }),
+			);
+		});
+		expect(container.querySelector('[data-slot="skill-picker"]')).toBeNull();
+	});
 });
 
 /**

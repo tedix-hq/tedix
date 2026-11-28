@@ -2652,6 +2652,7 @@ function Composer({
 				{skillPickerOpen ? (
 					<ChatSkillPicker
 						activeIndex={skillActiveIndex}
+						anchorRef={textarea}
 						error={skillCatalog.isError}
 						listboxId={skillListboxId}
 						loading={skillCatalog.isPending}

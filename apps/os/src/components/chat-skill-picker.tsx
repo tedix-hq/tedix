@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { Combobox } from "@/components/kumo/combobox";
 import { X } from "@phosphor-icons/react";
 import { Badge } from "@/components/kumo/badge";
@@ -16,6 +16,7 @@ import { LoadingArea } from "@/components/loading-area";
  */
 export function ChatSkillPicker({
 	activeIndex,
+	anchorRef,
 	error,
 	listboxId,
 	loading,
@@ -28,6 +29,9 @@ export function ChatSkillPicker({
 	/** -1 until the operator explicitly moves into the list. Enter only
 	 *  confirms from a highlighted row, so plain slash text still submits. */
 	activeIndex: number;
+	/** Composer input that owns the slash-triggered picker. Ignored when
+	 *  `search` is present, because the picker owns its own search field. */
+	anchorRef?: RefObject<HTMLElement | null>;
 	error: boolean;
 	listboxId: string;
 	loading: boolean;
@@ -43,33 +47,49 @@ export function ChatSkillPicker({
 }) {
 	const cardRef = useRef<HTMLDivElement>(null);
 	const list = useRef<HTMLDivElement>(null);
+	const onDismissRef = useRef(onDismiss);
+	onDismissRef.current = onDismiss;
+	const hasDismiss = onDismiss !== undefined;
+	const searchable = search !== undefined;
 	useEffect(() => {
 		list.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" });
 	}, [activeIndex]);
 	useEffect(() => {
-		if (!onDismiss) return;
-		const boundary = cardRef.current?.parentElement ?? cardRef.current;
-		if (!boundary) return;
+		if (!hasDismiss) return;
+		const card = cardRef.current;
+		if (!card) return;
+		const anchor = searchable ? null : (anchorRef?.current ?? null);
+		const fallbackBoundary =
+			!searchable && anchorRef === undefined
+				? (card.parentElement ?? card)
+				: null;
+		const isInside = (node: Node) =>
+			card.contains(node) ||
+			Boolean(anchor?.contains(node)) ||
+			Boolean(fallbackBoundary?.contains(node));
 		const onPointerDown = (event: PointerEvent) => {
-			if (event.target instanceof Node && !boundary.contains(event.target))
-				onDismiss();
+			if (event.target instanceof Node && !isInside(event.target))
+				onDismissRef.current?.();
 		};
 		const onFocusOut = (event: FocusEvent) => {
-			if (
-				event.relatedTarget instanceof Node &&
-				!boundary.contains(event.relatedTarget)
-			)
-				onDismiss();
+			if (event.relatedTarget instanceof Node && !isInside(event.relatedTarget))
+				onDismissRef.current?.();
 		};
+		const focusTargets = new Set<HTMLElement>(
+			fallbackBoundary ? [fallbackBoundary] : anchor ? [card, anchor] : [card],
+		);
 		document.addEventListener("pointerdown", onPointerDown, true);
-		boundary.addEventListener("focusout", onFocusOut);
+		for (const target of focusTargets) {
+			target.addEventListener("focusout", onFocusOut);
+		}
 		return () => {
 			document.removeEventListener("pointerdown", onPointerDown, true);
-			boundary.removeEventListener("focusout", onFocusOut);
+			for (const target of focusTargets) {
+				target.removeEventListener("focusout", onFocusOut);
+			}
 		};
-	}, [onDismiss]);
+	}, [anchorRef, hasDismiss, searchable]);
 	const searchRef = useRef<HTMLInputElement>(null);
-	const searchable = search !== undefined;
 	useEffect(() => {
 		if (!searchable) return;
 		// Focus after the menu restores focus to its trigger on close.

@@ -2513,6 +2513,7 @@ export function ChatThread({
 				{skillPickerOpen ? (
 					<ChatSkillPicker
 						activeIndex={skillActiveIndex}
+						anchorRef={composerRef}
 						error={skillCatalog.isError}
 						listboxId={skillListboxId}
 						loading={skillCatalog.isPending}
