@@ -857,7 +857,7 @@ function fixture({
 		},
 	};
 }
-it("reports preparation failures across deferred retry passes without starting an Attempt", async () => {
+it("keeps isolated preparation failures out of runner health across deferred retry passes without starting an Attempt", async () => {
 	const f = fixture({ executor: "devin" });
 	f.items.splice(1);
 	f.deps.installDependencies = async () => {
@@ -868,9 +868,15 @@ it("reports preparation failures across deferred retry passes without starting a
 	await dispatcher.tick();
 	await dispatcher.drain();
 	for (let pass = 0; pass < 3; pass++) await dispatcher.tick();
-	expect(dispatcherAdmissionProblem(f.dir, process.pid)).toContain(
-		"Dependency download failed",
+	expect(dispatcherAdmissionProblem(f.dir, process.pid)).toBeNull();
+	const source = JSON.parse(
+		readFileSync(join(f.dir, "health-source.json"), "utf8"),
 	);
+	expect(
+		source.skips.entries.some((entry: { reason: string }) =>
+			entry.reason.includes("Dependency download failed"),
+		),
+	).toBe(true);
 	expect(f.events.some((event) => event.verb === "start")).toBe(false);
 });
 
@@ -3507,6 +3513,8 @@ describe("dispatcher admission", () => {
 		)!;
 		expect(start.input?.metadata).toEqual({
 			dispatchVersion: 2,
+			machineName: expect.any(String),
+			harnessVersion: "1.2.3",
 			runnerRulesVersion: 3,
 			routing: {
 				at: expect.any(String),
