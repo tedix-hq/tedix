@@ -155,6 +155,24 @@ describe("Agents board", () => {
 		expect(html).toContain("Make the widget readable");
 		expect(html).toContain("Last report");
 		expect(html).toContain('data-agent-state="working"');
+		expect(html).not.toContain("Model unknown");
+		expect(html).not.toContain("View Work item");
+		expect(html).not.toContain("Success rate unknown");
+		expect(html).not.toContain("runners without usage");
+		const doc = new DOMParser().parseFromString(html, "text/html");
+		const headers = [...doc.querySelectorAll("thead th")].map((th) =>
+			th.textContent?.trim(),
+		);
+		expect(headers).toEqual([
+			"State",
+			"Session",
+			"Task",
+			"Last activity",
+			"Last report",
+		]);
+		expect(
+			doc.querySelector('[aria-label="Today’s delegation totals"]'),
+		).toBeNull();
 		const host = document.createElement("div");
 		document.body.append(host);
 		const root = createRoot(host);
@@ -244,9 +262,18 @@ describe("Agents board", () => {
 		expect(doc.body.textContent).not.toContain("Closed");
 		expect(doc.body.textContent).toContain("Local · Claude");
 		expect(doc.body.textContent).toContain("Codex");
-		const strip = doc.querySelector('[aria-label="Agent session counts"]');
-		expect(strip?.textContent).toContain("Needs you2");
-		expect(strip?.textContent).toContain("Blocked1");
+		expect(doc.body.textContent).not.toContain("Model unknown");
+		expect(doc.body.textContent).not.toContain("Success rate unknown");
+		expect(doc.body.textContent).not.toContain("0 runners");
+		const stateFilter = doc.querySelector(
+			'[role="group"][aria-label="Session state"]',
+		);
+		expect(stateFilter).not.toBeNull();
+		const stateTabLabels = [
+			...(stateFilter?.querySelectorAll('[role="tab"]') ?? []),
+		].map((tab) => tab.textContent?.trim());
+		expect(stateTabLabels).toContain("Needs you (2)");
+		expect(stateTabLabels).toContain("Blocked (1)");
 	});
 
 	it("keeps urgency order and a state badge inside a project group", async () => {
@@ -256,12 +283,14 @@ describe("Agents board", () => {
 			session(3, "needs_you", "Approve?", PROJECT_A),
 		]);
 		const group = doc.querySelector('section[aria-label="Billing revamp"]');
-		const states = [...(group?.querySelectorAll("li") ?? [])].map((row) =>
-			row.getAttribute("data-agent-state"),
-		);
+		const states = [
+			...(group?.querySelectorAll("tr[data-agent-state]") ?? []),
+		].map((row) => row.getAttribute("data-agent-state"));
 		expect(states).toEqual(["needs_you", "done", "working"]);
 		expect(group?.textContent).toContain("Billing revamp (3)");
-		expect(group?.querySelector("li")?.textContent).toContain("Needs you");
+		expect(group?.querySelector("tr[data-agent-state]")?.textContent).toContain(
+			"Needs you",
+		);
 	});
 
 	it("tints only needs_you and done rows and keeps the full summary on hover", async () => {
@@ -273,7 +302,7 @@ describe("Agents board", () => {
 			session(4, "working", "Running"),
 		]);
 		const tint = (state: string) =>
-			doc.querySelector(`li[data-agent-state="${state}"]`)?.className ?? "";
+			doc.querySelector(`tr[data-agent-state="${state}"]`)?.className ?? "";
 		expect(tint("needs_you")).toContain("bg-kumo-warning-tint");
 		expect(tint("done")).toContain("bg-kumo-success-tint");
 		for (const state of ["error", "working"]) {
@@ -288,7 +317,75 @@ describe("Agents board", () => {
 		const doc = await render([session(4, "idle", "Quiet session summary")]);
 		const group = doc.querySelector('section[aria-label="No project"]');
 		expect(group?.textContent).toContain("Inactive (1)");
-		expect(group?.querySelector("li")).toBeNull();
+		expect(group?.querySelector("tr[data-agent-state]")).toBeNull();
+	});
+
+	it("filters sessions through the segmented state control and expands inactive rows when selected", async () => {
+		const { AgentsApp } = await import("./work-agents-page");
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+		});
+		const sessions = [
+			session(1, "needs_you", "Approve migration", PROJECT_A),
+			session(2, "working", "Running suite", PROJECT_A),
+			session(3, "idle", "Quiet session", PROJECT_A),
+		];
+		client.setQueryData(workAgentSessionsQueryOptions(false).queryKey, {
+			sessions,
+			counts: {
+				needs_you: 1,
+				error: 0,
+				done: 0,
+				working: 1,
+				idle: 1,
+				ended: 0,
+			},
+		});
+		client.setQueryData(projectListQueryOptions(100).queryKey, {
+			data: [{ id: PROJECT_A, name: "Billing revamp" }],
+			pagination: { limit: 100, offset: 0, total: 1, hasMore: false },
+		} as never);
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		try {
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<AgentsApp config={{ version: 1 }} />
+					</QueryClientProvider>,
+				),
+			);
+			const group = host.querySelector(
+				'[role="group"][aria-label="Session state"]',
+			)!;
+			const clickTab = async (prefix: string) => {
+				const tab = [...group.querySelectorAll('[role="tab"]')].find((node) =>
+					node.textContent?.startsWith(prefix),
+				) as HTMLElement | undefined;
+				expect(tab).toBeDefined();
+				await act(async () => tab?.click());
+			};
+			expect(host.querySelectorAll("tr[data-agent-state]")).toHaveLength(2);
+			await clickTab("Running");
+			expect(
+				[...host.querySelectorAll("tr[data-agent-state]")].map((row) =>
+					row.getAttribute("data-agent-state"),
+				),
+			).toEqual(["working"]);
+			await clickTab("Inactive");
+			expect(
+				[...host.querySelectorAll("tr[data-agent-state]")].map((row) =>
+					row.getAttribute("data-agent-state"),
+				),
+			).toEqual(["idle"]);
+			await clickTab("All");
+			expect(host.querySelectorAll("tr[data-agent-state]")).toHaveLength(2);
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			host.remove();
+		}
 	});
 
 	it("explains how to turn reporting on when no session reports", async () => {
@@ -361,7 +458,7 @@ it("scopes configured projects, states and harnesses through the generic rendere
 	expect(doc.body.textContent).toContain("Selected lane");
 	for (const hidden of ["Wrong state", "Wrong harness", "Other project"])
 		expect(doc.body.textContent).not.toContain(hidden);
-	expect(doc.querySelectorAll("li[data-agent-state]")).toHaveLength(1);
+	expect(doc.querySelectorAll("tr[data-agent-state]")).toHaveLength(1);
 });
 it("screen selections cannot widen manifest scope and recompute counts", () => {
 	const sessions = [
@@ -400,7 +497,7 @@ it("can explicitly show ended sessions through its configured state scope", asyn
 		},
 	);
 	expect(doc.body.textContent).toContain("Finished local lane");
-	expect(doc.querySelector('li[data-agent-state="ended"]')).not.toBeNull();
+	expect(doc.querySelector('tr[data-agent-state="ended"]')).not.toBeNull();
 });
 
 it("offers configured harnesses or actual scoped observations, including unfamiliar names", () => {

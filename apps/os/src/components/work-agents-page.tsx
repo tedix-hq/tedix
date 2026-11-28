@@ -18,7 +18,7 @@ import type {
 	ListWorkAgentSessionsResultSchema,
 	WorkProjectContributorStateSchema,
 } from "@tedix/api-contract/schemas/work-agent-sessions";
-import { useContext, useMemo, useState } from "react";
+import { Fragment, useContext, useMemo, useState } from "react";
 import type { AgentsConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import {
 	Select,
@@ -29,6 +29,8 @@ import {
 } from "@/components/kumo/select";
 import type * as z from "zod";
 import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { LayerCard, LayerCardPrimary } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
 import {
 	Collapsible,
@@ -36,7 +38,6 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import {
-	Collection,
 	PageHeader,
 	PageHeading,
 	PageTitle,
@@ -47,6 +48,15 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
+import { KumoTabs } from "@/components/kumo/tabs";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import {
@@ -232,6 +242,8 @@ export function laneDailyTotals(sessions: readonly AgentSession[], now: Date) {
 	const settled = lanes.filter((l) => l.outcome !== null);
 	return {
 		lanes: lanes.length,
+		measuredLanes: measured.length,
+		pricedLanes: priced.length,
 		tokens: measured.reduce((n, l) => n + l.usage!.input + l.usage!.output, 0),
 		unmeasured: lanes.length - measured.length,
 		cost: priced.reduce((n, l) => n + l.estimatedCostUsd!, 0),
@@ -241,12 +253,39 @@ export function laneDailyTotals(sessions: readonly AgentSession[], now: Date) {
 			: null,
 	};
 }
+
 const cost = (value: number) =>
 	new Intl.NumberFormat(undefined, {
 		style: "currency",
 		currency: "USD",
 		maximumFractionDigits: 4,
 	}).format(value);
+
+function formatMeasuredTotals(
+	totals: ReturnType<typeof laneDailyTotals>,
+): string | null {
+	const hasMeasured =
+		totals.measuredLanes > 0 ||
+		totals.pricedLanes > 0 ||
+		totals.successRate !== null;
+	if (!hasMeasured) return null;
+	const parts: string[] = [];
+	if (totals.lanes > 0) {
+		parts.push(
+			`${formatCount(totals.lanes)} ${totals.lanes === 1 ? "runner" : "runners"}`,
+		);
+	}
+	if (totals.measuredLanes > 0) {
+		parts.push(`${formatCount(totals.tokens)} measured tokens`);
+	}
+	if (totals.pricedLanes > 0) {
+		parts.push(`${cost(totals.cost)} estimated`);
+	}
+	if (totals.successRate !== null) {
+		parts.push(`${Math.round(totals.successRate * 100)}% executor success`);
+	}
+	return `Today: ${parts.join(" · ")}`;
+}
 
 function AgentSessionRow({
 	session,
@@ -256,189 +295,299 @@ function AgentSessionRow({
 	now: Date;
 }) {
 	useOsFormattingPreferences();
+	const [detailsOpen, setDetailsOpen] = useState(false);
 	const lane = session.telemetry;
 	const state = session.effectiveState;
-	const brief = session.brief || lane?.brief || session.summary;
 	const ownerId = useContext(WorkActorOwnerContext);
+	const executor = lane?.executor ?? session.harness;
+	const harnessLabel = AGENT_HARNESS_LABEL[executor] ?? executor;
+	const cleanLabel = session.label.trim();
+	const sessionTitle = cleanLabel || harnessLabel;
+	const sessionMeta = [
+		cleanLabel ? harnessLabel : null,
+		lane?.model?.trim() || null,
+		lane?.reasoningEffort ? `${lane.reasoningEffort} reasoning` : null,
+	]
+		.filter((part): part is string => Boolean(part))
+		.join(" · ");
+
+	const taskTitle = session.workItemTitle?.trim() || null;
+	const hasTask = Boolean(session.workItemId);
+
+	const brief = session.brief || lane?.brief || session.summary;
+	const activityLine =
+		brief
+			.split("\n")
+			.map((line) => line.trim())
+			.find(Boolean) ?? "";
+	const laneFacts = lane
+		? [
+				lane.outcome,
+				lane.usage
+					? `${formatCount(lane.usage.input + lane.usage.output)} tokens`
+					: null,
+				lane.estimatedCostUsd !== null
+					? `${cost(lane.estimatedCostUsd)} estimated`
+					: null,
+			].filter((part): part is string => Boolean(part))
+		: [];
+	const hasActivity = Boolean(
+		activityLine || laneFacts.length > 0 || lane?.lesson || lane,
+	);
+	const toolEntries = lane ? Object.entries(lane.tools) : [];
+
 	return (
-		<li
-			data-agent-state={state}
-			className={cn("min-w-0 px-3 py-2", ROW_TINT[state as BoardState])}
-		>
-			<div className="flex flex-wrap items-center gap-3">
-				<WorkActorAvatar
-					actor={{
-						type:
-							session.harness === "codex" ||
-							session.harness === "claude-code" ||
-							session.harness === "devin"
-								? "user"
-								: "system",
-						id: ownerId,
-						harness: lane?.executor ?? session.harness,
-					}}
-					name={AGENT_HARNESS_LABEL[session.harness] ?? session.harness}
-				/>
-				<Badge variant="outline">
-					{AGENT_HARNESS_LABEL[lane?.executor ?? session.harness] ??
-						lane?.executor ??
-						session.harness}
-				</Badge>
-				<AgentStateBadge
-					state={state}
-					lastSeenAt={session.lastEventAt}
-					reason={session.summary}
-					now={now}
-				/>
-				<Text as="span" role="body" tone="strong">
-					{lane?.model ??
-						(lane
-							? "Model unknown"
-							: `${session.label || "Unnamed session"} · Model unknown`)}
-				</Text>
-				{lane?.reasoningEffort ? (
-					<Text as="span" role="label" tone="secondary">
-						{lane.reasoningEffort} reasoning
-					</Text>
-				) : null}
-				{session.workItemId ? (
-					<Link
-						variant="record"
-						href={`/work/items/${session.workItemId}`}
-						className="min-w-0 truncate"
-					>
-						{session.workItemTitle || "View Work item"}
-					</Link>
-				) : state === "working" ? (
-					<Text as="span" role="label" tone="secondary">
-						No Work item selected
-					</Text>
-				) : null}
-				<Text
-					as="span"
-					role="body"
-					tone="secondary"
-					className="min-w-0 flex-1 truncate"
-					title={brief}
+		<Fragment>
+			<TableRow
+				data-agent-state={state}
+				className={cn(ROW_TINT[state as BoardState])}
+			>
+				<TableCell label="State" className="align-top">
+					<AgentStateBadge
+						state={state}
+						lastSeenAt={session.lastEventAt}
+						now={now}
+					/>
+				</TableCell>
+				<TableCell label="Session" className="align-top whitespace-normal">
+					<div className="flex min-w-0 items-center gap-2">
+						<WorkActorAvatar
+							actor={{
+								type:
+									session.harness === "codex" ||
+									session.harness === "claude-code" ||
+									session.harness === "devin"
+										? "user"
+										: "system",
+								id: ownerId,
+								harness: executor,
+							}}
+							name={harnessLabel}
+						/>
+						<div className="grid min-w-0 flex-1 gap-0.5">
+							<Text
+								as="span"
+								role="body"
+								tone="strong"
+								truncate
+								title={sessionTitle}
+							>
+								{sessionTitle}
+							</Text>
+							{sessionMeta ? (
+								<Text
+									as="span"
+									role="caption"
+									tone="secondary"
+									truncate
+									title={sessionMeta}
+								>
+									{sessionMeta}
+								</Text>
+							) : null}
+						</div>
+					</div>
+				</TableCell>
+				<TableCell
+					label={hasTask ? "Task" : undefined}
+					className={cn(
+						"align-top whitespace-normal",
+						!hasTask && "max-sm:hidden!",
+					)}
 				>
-					{brief.split("\n").find((line) => line.trim()) || "Brief unavailable"}
-				</Text>
-				<Text as="span" role="label" tone="secondary">
-					Last report{" "}
-					<time
-						dateTime={session.lastEventAt}
-						title={absoluteTime(session.lastEventAt)}
+					{session.workItemId ? (
+						<Link
+							variant="record"
+							href={`/work/items/${session.workItemId}`}
+							className="max-w-full min-w-0 font-medium type-tedix-body"
+							title={taskTitle ?? undefined}
+						>
+							<span className="block min-w-0 truncate">
+								{taskTitle ?? `Work ${session.workItemId.slice(0, 8)}`}
+							</span>
+						</Link>
+					) : null}
+				</TableCell>
+				<TableCell
+					label={hasActivity ? "Last activity" : undefined}
+					className={cn(
+						"align-top whitespace-normal",
+						!hasActivity && "max-sm:hidden!",
+					)}
+				>
+					{hasActivity ? (
+						<div className="grid min-w-0 gap-1">
+							{activityLine ? (
+								<Text
+									as="p"
+									role="body"
+									tone="secondary"
+									className="min-w-0 truncate"
+									title={brief}
+								>
+									{activityLine}
+								</Text>
+							) : null}
+							{laneFacts.length > 0 ? (
+								<Text as="p" role="caption" tone="secondary" truncate>
+									{laneFacts.join(" · ")}
+								</Text>
+							) : null}
+							{lane?.lesson ? (
+								<Text
+									as="p"
+									role="caption"
+									tone="secondary"
+									truncate
+									title={lane.lesson}
+								>
+									What we learned: {lane.lesson}
+								</Text>
+							) : null}
+							{lane ? (
+								<div>
+									<Button
+										type="button"
+										size="xs"
+										variant="ghost"
+										className="-ms-2"
+										aria-expanded={detailsOpen}
+										onClick={() => setDetailsOpen((open) => !open)}
+									>
+										{detailsOpen ? "Hide details" : "Details"}
+									</Button>
+								</div>
+							) : null}
+						</div>
+					) : null}
+				</TableCell>
+				<TableCell label="Last report" className="align-top sm:text-right">
+					<Text
+						as="span"
+						role="caption"
+						tone="secondary"
+						className="tabular-nums"
 					>
-						{relativeTime(session.lastEventAt, now)}
-					</time>
-				</Text>
-			</div>
-			{lane ? (
-				<div className="mt-2 grid gap-2">
-					{lane.usage || lane.estimatedCostUsd !== null || lane.outcome ? (
-						<Text role="label" tone="secondary">
-							{lane.outcome ?? STATE_BADGE[state].label} ·{" "}
-							{lane.usage
-								? `${formatCount(lane.usage.input + lane.usage.output)} tokens`
-								: "Tokens unknown"}{" "}
-							·{" "}
-							{lane.estimatedCostUsd === null
-								? "Cost unknown"
-								: `${cost(lane.estimatedCostUsd)} estimated`}
-							{" · "}Heartbeat {relativeTime(lane.heartbeatAt, now)}
-						</Text>
-					) : null}
-					{lane.lesson ? (
-						<Text role="body">What we learned: {lane.lesson}</Text>
-					) : null}
-					<Collapsible>
-						<CollapsibleDefaultTrigger>
-							Result and execution details
-						</CollapsibleDefaultTrigger>
-						<CollapsibleDefaultContent>
-							<div className="grid gap-2 py-2">
-								<Text role="body">
-									Asked: {lane.brief || "Brief unavailable"}
-								</Text>
-								<Text role="body">
-									Result: {lane.finalMessage || "No final message recorded"}
-								</Text>
+						<time
+							dateTime={session.lastEventAt}
+							title={absoluteTime(session.lastEventAt)}
+						>
+							{relativeTime(session.lastEventAt, now)}
+						</time>
+					</Text>
+				</TableCell>
+			</TableRow>
+			{lane && detailsOpen ? (
+				<TableRow className="hover:bg-transparent">
+					<TableCell
+						colSpan={5}
+						className="whitespace-normal bg-kumo-recessed/50 max-sm:block"
+					>
+						<div className="grid gap-1.5 py-1">
+							{lane.brief ? <Text role="body">Asked: {lane.brief}</Text> : null}
+							{lane.finalMessage ? (
+								<Text role="body">Result: {lane.finalMessage}</Text>
+							) : null}
+							{toolEntries.length > 0 ? (
 								<Text role="body">
 									Tools:{" "}
-									{Object.entries(lane.tools)
+									{toolEntries
 										.map(([name, count]) => `${name} (${formatCount(count)})`)
-										.join(", ") || "No calls recorded"}
+										.join(", ")}
 								</Text>
-								{lane.usage ? (
-									<Text role="body">
-										Input {formatCount(lane.usage.input)}, cached{" "}
-										{formatCount(lane.usage.cached)}, output{" "}
-										{formatCount(lane.usage.output)}, reasoning{" "}
-										{formatCount(lane.usage.reasoning)}. Cached and reasoning
-										are included in input and output.
-									</Text>
-								) : null}
+							) : null}
+							{lane.usage ? (
 								<Text role="body">
-									Started {absoluteTime(lane.startedAt)}
-									{lane.finishedAt
-										? ` · Finished ${absoluteTime(lane.finishedAt)}`
-										: ""}
+									Input {formatCount(lane.usage.input)}, cached{" "}
+									{formatCount(lane.usage.cached)}, output{" "}
+									{formatCount(lane.usage.output)}, reasoning{" "}
+									{formatCount(lane.usage.reasoning)}.
 								</Text>
-								<Text role="body">
-									{lane.shas.length} reported commits · {lane.workItems.length}{" "}
-									Work items touched ·{" "}
-									{lane.source === "import"
-										? "Imported observation"
-										: "Executor observation"}
-								</Text>
-								<Text role="label" tone="secondary">
-									Executor success records that the process finished.
-									Verification is recorded separately on Work. Costs use
-									published Standard list rates at report time, not subscription
-									invoices.
-								</Text>
-							</div>
-						</CollapsibleDefaultContent>
-					</Collapsible>
-				</div>
+							) : null}
+							<Text role="caption" tone="secondary">
+								Started {absoluteTime(lane.startedAt)}
+								{lane.finishedAt
+									? ` · Finished ${absoluteTime(lane.finishedAt)}`
+									: ""}
+								{lane.shas.length > 0
+									? ` · ${lane.shas.length} reported ${lane.shas.length === 1 ? "commit" : "commits"}`
+									: ""}
+								{lane.workItems.length > 0
+									? ` · ${lane.workItems.length} ${lane.workItems.length === 1 ? "task" : "tasks"} touched`
+									: ""}
+								{" · "}
+								{lane.source === "import"
+									? "Imported observation"
+									: "Executor observation"}
+							</Text>
+						</div>
+					</TableCell>
+				</TableRow>
 			) : null}
-		</li>
+		</Fragment>
 	);
 }
 
-function AgentCountStrip({ counts }: { counts: AgentSessionList["counts"] }) {
+function SessionsTable({
+	ariaLabel,
+	sessions,
+	now,
+}: {
+	ariaLabel: string;
+	sessions: readonly AgentSession[];
+	now: Date;
+}) {
 	return (
-		<dl
-			aria-label="Agent session counts"
-			className="m-0 flex flex-wrap gap-x-4 gap-y-1"
-		>
-			{AGENT_BOARD_SECTIONS.map((section) => (
-				<div key={section.state} className="flex items-baseline gap-1.5">
-					<Text as="dt" role="label" tone="secondary">
-						{section.count}
-					</Text>
-					<Text as="dd" role="label" tone="strong" className="m-0">
-						{counts[section.state] ?? 0}
-					</Text>
-				</div>
-			))}
-		</dl>
+		<LayerCard>
+			<LayerCardPrimary className="p-0">
+				<Table
+					aria-label={ariaLabel}
+					mobileLayout="stacked"
+					className="w-full sm:table-fixed"
+				>
+					<TableHeader>
+						<TableRow>
+							<TableHead scope="col" className="sm:w-[10rem]">
+								State
+							</TableHead>
+							<TableHead scope="col" className="sm:w-[22%]">
+								Session
+							</TableHead>
+							<TableHead scope="col" className="sm:w-[24%]">
+								Task
+							</TableHead>
+							<TableHead scope="col">Last activity</TableHead>
+							<TableHead scope="col" className="sm:w-[7.5rem] sm:text-right">
+								Last report
+							</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{sessions.map((session) => (
+							<AgentSessionRow key={session.id} session={session} now={now} />
+						))}
+					</TableBody>
+				</Table>
+			</LayerCardPrimary>
+		</LayerCard>
 	);
 }
 
 export function WorkAgentsBoard({
 	includeEnded = false,
+	expandIdle = false,
 	data,
 	projectNames,
 	now = new Date(),
 }: {
 	data: AgentSessionList;
 	includeEnded?: boolean;
+	expandIdle?: boolean;
 	projectNames?: ReadonlyMap<string, string>;
 	now?: Date;
 }) {
 	const groups = groupAgentSessions(data.sessions, projectNames, includeEnded);
-	const totals = laneDailyTotals(data.sessions, now);
+	const totalsText = formatMeasuredTotals(laneDailyTotals(data.sessions, now));
 	if (!groups.length) {
 		return (
 			<WorkEmpty
@@ -455,22 +604,16 @@ export function WorkAgentsBoard({
 	}
 	return (
 		<>
-			<div aria-label="Today’s delegation totals" className="grid gap-1">
-				<Text role="body" tone="strong">
-					Today: {formatCount(totals.lanes)} runners ·{" "}
-					{formatCount(totals.tokens)} measured tokens · {cost(totals.cost)}{" "}
-					estimated ·{" "}
-					{totals.successRate === null
-						? "Success rate unknown"
-						: `${Math.round(totals.successRate * 100)}% executor success`}
+			{totalsText ? (
+				<Text
+					as="p"
+					role="caption"
+					tone="secondary"
+					aria-label="Today’s delegation totals"
+				>
+					{totalsText}
 				</Text>
-				<Text role="label" tone="secondary">
-					{totals.unmeasured} runners without usage · {totals.unpriced} without
-					rates · Time to verified: see Work verification receipts. Totals cover
-					the sessions returned by the board.
-				</Text>
-			</div>
-			<AgentCountStrip counts={data.counts} />
+			) : null}
 			{groups.map((group) => (
 				<PageSection key={group.projectId ?? "none"} aria-label={group.title}>
 					<SectionHeader>
@@ -481,29 +624,33 @@ export function WorkAgentsBoard({
 						</SectionHeading>
 					</SectionHeader>
 					{group.sessions.length ? (
-						<Collection aria-label={`${group.title} sessions`}>
-							{group.sessions.map((session) => (
-								<AgentSessionRow key={session.id} session={session} now={now} />
-							))}
-						</Collection>
+						<SessionsTable
+							ariaLabel={`${group.title} sessions`}
+							sessions={group.sessions}
+							now={now}
+						/>
 					) : null}
 					{group.idle.length ? (
-						<Collapsible>
-							<CollapsibleDefaultTrigger>
-								{ATTENTION_COPY.inactive} ({group.idle.length})
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent>
-								<Collection aria-label={`${group.title} idle sessions`}>
-									{group.idle.map((session) => (
-										<AgentSessionRow
-											key={session.id}
-											session={session}
-											now={now}
-										/>
-									))}
-								</Collection>
-							</CollapsibleDefaultContent>
-						</Collapsible>
+						expandIdle ? (
+							<SessionsTable
+								ariaLabel={`${group.title} idle sessions`}
+								sessions={group.idle}
+								now={now}
+							/>
+						) : (
+							<Collapsible>
+								<CollapsibleDefaultTrigger>
+									{ATTENTION_COPY.inactive} ({group.idle.length})
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent>
+									<SessionsTable
+										ariaLabel={`${group.title} idle sessions`}
+										sessions={group.idle}
+										now={now}
+									/>
+								</CollapsibleDefaultContent>
+							</Collapsible>
+						)
 					) : null}
 				</PageSection>
 			))}
@@ -538,6 +685,8 @@ export function AgentsApp({ config }: { config: AgentsConfig }) {
 			),
 		[projects.data],
 	);
+	const availableStates =
+		config.states ?? WorkAgentSessionEffectiveStateSchema.options;
 	const scoped =
 		query.data &&
 		filterAgentSessions(query.data, config, {
@@ -545,10 +694,44 @@ export function AgentsApp({ config }: { config: AgentsConfig }) {
 			state: "all",
 			harness: "all",
 		});
+	const stateScoped =
+		query.data &&
+		filterAgentSessions(query.data, config, {
+			project,
+			state: "all",
+			harness,
+		});
 	const harnesses = sessionHarnesses(scoped?.sessions ?? [], config.harnesses);
 	const data =
 		query.data &&
 		filterAgentSessions(query.data, config, { project, state, harness });
+	const allVisibleCount = stateScoped
+		? stateScoped.sessions.filter(
+				(session) =>
+					includeEnded ||
+					session.effectiveState !== "ended" ||
+					Boolean(session.telemetry),
+			).length
+		: 0;
+	const stateTabs = useMemo(
+		() => [
+			{
+				value: "all",
+				label: allVisibleCount > 0 ? `All (${allVisibleCount})` : "All",
+			},
+			...availableStates.map((value) => {
+				const count = stateScoped?.counts[value] ?? 0;
+				return {
+					value,
+					label:
+						count > 0
+							? `${STATE_BADGE[value].label} (${count})`
+							: STATE_BADGE[value].label,
+				};
+			}),
+		],
+		[allVisibleCount, availableStates, stateScoped],
+	);
 	return (
 		<div className="grid min-w-0 gap-4" data-workspace-app-entry="agents">
 			<PageHeader>
@@ -560,81 +743,72 @@ export function AgentsApp({ config }: { config: AgentsConfig }) {
 				</PageHeading>
 			</PageHeader>
 			<PageToolbar appearance="inline">
-				<Select
-					value={project}
-					onValueChange={(value) => setProject(value ?? "all")}
-				>
-					<SelectTrigger aria-label="Agent project">
-						<SelectValue>
-							{project === "all"
-								? config.projectId
+				{availableStates.length > 1 ? (
+					<KumoTabs
+						aria-label="Session state"
+						variant="segmented"
+						value={state}
+						onValueChange={(value) => setState(value)}
+						tabs={stateTabs}
+					/>
+				) : null}
+				<div className="flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0">
+					<Select
+						value={project}
+						onValueChange={(value) => setProject(value ?? "all")}
+					>
+						<SelectTrigger aria-label="Agent project">
+							<SelectValue>
+								{project === "all"
+									? config.projectId
+										? (projectNames.get(config.projectId) ??
+											"Configured project")
+										: "All projects"
+									: (projectNames.get(project) ?? "Selected project")}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">
+								{config.projectId
 									? (projectNames.get(config.projectId) ?? "Configured project")
-									: "All projects"
-								: (projectNames.get(project) ?? "Selected project")}
-						</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="all">
-							{config.projectId
-								? (projectNames.get(config.projectId) ?? "Configured project")
-								: "All projects"}
-						</SelectItem>
-						{!config.projectId &&
-							[...projectNames].map(([id, name]) => (
-								<SelectItem key={id} value={id}>
-									{name}
+									: "All projects"}
+							</SelectItem>
+							{!config.projectId &&
+								[...projectNames].map(([id, name]) => (
+									<SelectItem key={id} value={id}>
+										{name}
+									</SelectItem>
+								))}
+						</SelectContent>
+					</Select>
+					<Select
+						value={harness}
+						onValueChange={(value) => setHarness(value ?? "all")}
+					>
+						<SelectTrigger aria-label="Agent harness">
+							<SelectValue>
+								{harness === "all"
+									? "All harnesses"
+									: (AGENT_HARNESS_LABEL[harness] ?? harness)}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">All harnesses</SelectItem>
+							{harnesses.map((value) => (
+								<SelectItem key={value} value={value}>
+									{AGENT_HARNESS_LABEL[value] ?? value}
 								</SelectItem>
 							))}
-					</SelectContent>
-				</Select>
-				<Select
-					value={state}
-					onValueChange={(value) => setState(value ?? "all")}
-				>
-					<SelectTrigger aria-label="Agent state">
-						<SelectValue>
-							{state === "all"
-								? "All configured states"
-								: STATE_BADGE[state as AgentStateBadgeState].label}
-						</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="all">All configured states</SelectItem>
-						{(
-							config.states ?? WorkAgentSessionEffectiveStateSchema.options
-						).map((value) => (
-							<SelectItem key={value} value={value}>
-								{STATE_BADGE[value].label}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-				<Select
-					value={harness}
-					onValueChange={(value) => setHarness(value ?? "all")}
-				>
-					<SelectTrigger aria-label="Agent harness">
-						<SelectValue>
-							{harness === "all"
-								? "All configured harnesses"
-								: (AGENT_HARNESS_LABEL[harness] ?? harness)}
-						</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="all">All configured harnesses</SelectItem>
-						{harnesses.map((value) => (
-							<SelectItem key={value} value={value}>
-								{AGENT_HARNESS_LABEL[value] ?? value}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+						</SelectContent>
+					</Select>
+				</div>
 			</PageToolbar>
 			{data ? (
 				<WorkAgentsBoard
 					data={data}
 					projectNames={projectNames}
 					includeEnded={includeEnded}
+					expandIdle={state === "idle"}
 				/>
 			) : query.isError ? (
 				<WorkReadFailure

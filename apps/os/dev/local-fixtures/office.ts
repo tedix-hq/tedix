@@ -119,21 +119,26 @@ const LOCAL_AGENT_SESSIONS: readonly {
 export function localAgentSessions(includeEnded: boolean | undefined) {
 	const at = (minutesAgo: number) =>
 		new Date(Date.now() - minutesAgo * 60_000).toISOString();
+	const workTitles = new Map(WORK_ITEMS.map((item) => [item.id, item.title]));
 	const sessions = LOCAL_AGENT_SESSIONS.filter(
 		(row) => includeEnded || row.effectiveState !== "ended",
-	).map((row) => ({
-		id: fid("a6", row.n),
-		harness: row.harness,
-		sessionKey: `local-session-${row.n}`,
-		label: row.label,
-		state: row.state,
-		effectiveState: row.effectiveState,
-		summary: row.summary,
-		projectId: row.project ? fid("76", row.project) : null,
-		workItemId: row.workItem ? workItemId(row.workItem) : null,
-		stateSince: at(row.minutesAgo),
-		lastEventAt: at(row.minutesAgo),
-	}));
+	).map((row) => {
+		const itemId = row.workItem ? workItemId(row.workItem) : null;
+		return {
+			id: fid("a6", row.n),
+			harness: row.harness,
+			sessionKey: `local-session-${row.n}`,
+			label: row.label,
+			state: row.state,
+			effectiveState: row.effectiveState,
+			summary: row.summary,
+			projectId: row.project ? fid("76", row.project) : null,
+			workItemId: itemId,
+			workItemTitle: itemId ? (workTitles.get(itemId) ?? null) : null,
+			stateSince: at(row.minutesAgo),
+			lastEventAt: at(row.minutesAgo),
+		};
+	});
 	const counts: Record<LocalAgentSessionState, number> = {
 		needs_you: 0,
 		error: 0,
