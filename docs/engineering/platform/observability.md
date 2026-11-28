@@ -206,9 +206,11 @@ Object and WorkerEntrypoint methods. A nested `withCoreStore` reuses the open
 client instead of opening another, so one invocation holds at most one core
 client. Invocation intervals are therefore already de-duplicated across
 ingress and nested work: nested ledgers and nested scopes never add a second
-interval. On Postgres each open scope is one `createCoreStore` client, so the
-peak interval overlap is the concurrent core-request count Hyperdrive and
-PlanetScale must serve.
+interval. On Postgres each open scope is one `createCoreStore` client
+connected to Hyperdrive, which lends it a database connection only while a
+query or transaction runs. Peak interval overlap is therefore the number of
+requests that may query at once: the conservative figure to size the
+Hyperdrive origin limit against, not a count of database connections in use.
 
 ### Interval source
 
@@ -222,14 +224,34 @@ unsampled at the head. Confirm the dataset's own sampling level during the
 measurement window before quoting a peak; Workers Observability calculations
 can apply adaptive sampling downstream.
 
-Per invocation event, the core-request interval is
-`[timestamp - $workers.wallTimeMs, timestamp]`. Events without
-`wallTimeMs` cannot form an interval; count them as unmeasurable, not zero.
-`$workers.outcome` and `outcome` distinguish completed invocations from
-terminated ones (`exceededCpu`, `exception`, canceled). An invocation killed
-before its completion event emits no usable interval; report it under
-dropped/terminated accounting, reconciled against the D1_REQUESTS
-invocation count for the same window.
+Each invocation writes one event with `$metadata.type` `cf-worker-event`,
+carrying one `timestamp` and `$workers.wallTimeMs`; the other events under
+the same `$metadata.requestId` are its log lines. Which end of the invocation
+that timestamp marks decides the interval, and it has not been checked
+against this dataset. Cloudflare documents the trace event timestamp as the
+time the event was received (Logpush `EventTimestampMs`) and wall time as
+elapsed from the start of the invocation, so expect start-stamped. Confirm it
+before the pull: take one invocation that ran for a second or more and logged
+at least one line, and compare its `cf-worker-event` timestamp with the
+timestamps of its log lines.
+
+| The event timestamp is          | Convention    | Interval `[start, end)`               |
+| ------------------------------- | ------------- | ------------------------------------- |
+| at or before the first log line | start-stamped | `[timestamp, timestamp + wallTimeMs)` |
+| at or after the last log line   | end-stamped   | `[timestamp - wallTimeMs, timestamp)` |
+
+The wrong convention moves every interval by its own wall time, so the sweep
+counts overlaps that did not happen and misses ones that did. Reading a start
+timestamp as an end understates a pile-up: requests that began apart and
+finished together when a database stall cleared are counted as if they had
+finished apart. Record the invocation checked alongside the peak.
+
+Events without `wallTimeMs` cannot form an interval; count them as
+unmeasurable, not zero. `$workers.outcome` and `outcome` distinguish
+completed invocations from terminated ones (`exceededCpu`, `exception`,
+canceled). An invocation killed before its completion event emits no usable
+interval; report it under dropped/terminated accounting, reconciled against
+the D1_REQUESTS invocation count for the same window.
 
 Scope the population to invocations that reach `withCoreStore`. On the API,
 GET `/health` and `/release-manifest.json` return before the scope opens
@@ -241,21 +263,27 @@ invocations log under the same service name.
 ### Computing the peak
 
 Treat the measurement window as half-open, `[windowStart, windowEnd)`, and
-each invocation interval as half-open too: `[start, end)` with
-`start = timestamp - wallTimeMs` and `end = timestamp`. An interval overlaps
-the window only when `start < windowEnd` and `end > windowStart`. Because the
-interval is end-stamped, select events on `timestamp` (the end), not the
-start:
+each invocation interval as half-open too: `[start, end)` under the
+convention confirmed above. An interval overlaps the window only when
+`start < windowEnd` and `end > windowStart`. Events are selected on
+`timestamp`, so the pull must reach one maximum-invocation wall time beyond
+the window, on the side the convention sets:
 
-- No left lookahead: an event ending at or before `windowStart` finishes
-  before the window opens and can never overlap it.
-- Right lookahead of one maximum-invocation wall time: an invocation that
-  started before `windowEnd` and ended after it still overlaps the window's
-  right edge, so fetch events with `timestamp < windowEnd + maxWallTime`.
-  Establish `maxWallTime` from the observed `wallTimeMs` distribution in the
-  same dataset before the run. An invocation longer than that bound is
-  missed by the pull; report the bound used and count such invocations as
-  censored rather than zero.
+- Start-stamped: an invocation that started before `windowStart` and is still
+  running inside the window carries an earlier timestamp, so fetch
+  `windowStart - maxWallTime < timestamp < windowEnd`. An event stamped at or
+  after `windowEnd` starts as the window closes and can never overlap it.
+- End-stamped: an invocation that started before `windowEnd` and ended after
+  it carries a later timestamp, so fetch
+  `windowStart < timestamp < windowEnd + maxWallTime`. An event stamped at or
+  before `windowStart` finished before the window opened.
+
+Establish `maxWallTime` from the observed `wallTimeMs` distribution in the
+same dataset before the run. An invocation longer than that bound is missed
+by the pull; report the bound used and count such invocations as censored
+rather than zero. An event is written only when its invocation completes, so
+under either convention run the pull at least `maxWallTime` after
+`windowEnd`.
 
 Clip each fetched interval to the window as
 `[max(start, windowStart), min(end, windowEnd))` and drop clips that are
@@ -272,15 +300,15 @@ Worked example, window 12:00–13:00 UTC with `maxWallTime` 5 minutes:
 
 | Invocation interval `[start, end)`    | Clipped to window | Counts?                                                          |
 | ------------------------------------- | ----------------- | ---------------------------------------------------------------- |
-| `[11:58, 12:02)`                      | `[12:00, 12:02)`  | yes                                                              |
-| `[12:59, 13:04)`                      | `[12:59, 13:00)`  | yes — needs the right lookahead, since `end` is past `windowEnd` |
+| `[11:58, 12:02)`                      | `[12:00, 12:02)`  | yes — if start-stamped, 11:58 needs the reach before this window |
+| `[12:59, 13:04)`                      | `[12:59, 13:00)`  | yes — if end-stamped, 13:04 needs the reach past this window     |
 | `[13:00, 13:03)`                      | empty             | no — `start == windowEnd`                                        |
 | `[11:55, 12:00)`                      | empty             | no — `end == windowStart`                                        |
 | `[12:00, 13:00)`                      | unchanged         | yes, throughout                                                  |
 | `[12:30, 12:30)`                      | empty             | no — zero duration                                               |
 | `[12:10, 12:30)` and `[12:30, 12:45)` | both unchanged    | tie at 12:30: first stops, second starts                         |
 
-The clipped set peaks at 2 concurrent intervals (12:00–12:02, 12:30–12:45,
+The clipped set peaks at 2 concurrent intervals (12:00–12:02, 12:10–12:45,
 12:59–13:00). An invocation still open when the pull runs is right-censored:
 its true end is unknown, so exclude it from the sweep and report the count,
 or extend the pull until every fetched invocation has a completion event.
@@ -305,11 +333,11 @@ Logpush only and adds no D1 load. Until that window runs, the peak is
 unverified; the configuration above is already deployed, so no release is
 required for the measurement itself.
 
-The 24-hour measurement still needs, in order: confirmation of the telemetry
-dataset's own sampling level for the chosen window; the observed
-`wallTimeMs` distribution used to set `maxWallTime` and its lookahead; the
-end-stamped event pull over `[windowStart, windowEnd + maxWallTime)` with
-unmeasurable and terminated invocations accounted separately; the clipped
-sweep-line peak per service and combined; and the hourly invocation counts
-reconciled against the D1_REQUESTS `SUM(_sample_interval)` coverage check
-above.
+The 24-hour measurement still needs, in order: the timestamp convention
+confirmed on one invocation; confirmation of the telemetry dataset's own
+sampling level for the chosen window; the observed `wallTimeMs` distribution
+used to set `maxWallTime`; the event pull over the range that convention
+requires, with unmeasurable and terminated invocations accounted separately;
+the clipped sweep-line peak per service and combined; and the hourly
+invocation counts reconciled against the D1_REQUESTS `SUM(_sample_interval)`
+coverage check above.
