@@ -1,6 +1,36 @@
 import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, test } from "vite-plus/test";
-import { runWrangler, wranglerRuntimeExecutable } from "./wrangler-command";
+import {
+	runWrangler,
+	wranglerCliEntrypoint,
+	wranglerRuntimeExecutable,
+} from "./wrangler-command";
+
+describe("wranglerCliEntrypoint", () => {
+	test("invokes wrangler-dist/cli.js directly when present to avoid double-spawning", () => {
+		const entrypoint = wranglerCliEntrypoint(
+			() => "/repo/node_modules/wrangler/package.json",
+			(candidate) =>
+				candidate === "/repo/node_modules/wrangler/wrangler-dist/cli.js",
+		);
+		expect(entrypoint).toBe("/repo/node_modules/wrangler/wrangler-dist/cli.js");
+	});
+
+	test("falls back to bin/wrangler.js when wrangler-dist/cli.js is absent", () => {
+		const entrypoint = wranglerCliEntrypoint(
+			() => "/repo/node_modules/wrangler/package.json",
+			() => false,
+		);
+		expect(entrypoint).toBe("/repo/node_modules/wrangler/bin/wrangler.js");
+	});
+
+	test("resolves the bundled CLI in the installed wrangler package", () => {
+		expect(wranglerCliEntrypoint()).toMatch(
+			new RegExp(`wrangler-dist\\${path.sep}cli\\.js$`),
+		);
+	});
+});
 
 describe("wranglerRuntimeExecutable", () => {
 	test("uses the current runtime by default", () => {

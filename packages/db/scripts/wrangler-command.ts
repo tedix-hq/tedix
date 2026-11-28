@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -31,6 +32,20 @@ export function wranglerRuntimeExecutable(
 		: "bun";
 }
 
+export function wranglerCliEntrypoint(
+	resolve: (specifier: string) => string = createRequire(import.meta.url)
+		.resolve,
+	pathExists: (filePath: string) => boolean = existsSync,
+): string {
+	const wranglerRoot = path.dirname(resolve("wrangler/package.json"));
+	// Run Wrangler's bundled CLI directly to avoid bin/wrangler.js spawning a
+	// second runtime process and IPC channel on every invocation.
+	const distCli = path.join(wranglerRoot, "wrangler-dist", "cli.js");
+	return pathExists(distCli)
+		? distCli
+		: path.join(wranglerRoot, "bin", "wrangler.js");
+}
+
 export function runWrangler(
 	args: string[],
 	options: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
@@ -43,15 +58,7 @@ export function runWrangler(
 	}
 	const result = spawnSync(
 		wranglerRuntimeExecutable(),
-		[
-			path.join(
-				path.dirname(
-					createRequire(import.meta.url).resolve("wrangler/package.json"),
-				),
-				"bin/wrangler.js",
-			),
-			...args,
-		],
+		[wranglerCliEntrypoint(), ...args],
 		{
 			cwd: options.cwd ?? DB_ROOT,
 			encoding: "utf8",

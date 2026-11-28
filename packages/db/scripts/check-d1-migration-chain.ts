@@ -148,6 +148,9 @@ export async function checkD1MigrationChain(
 	const cacheDirectory =
 		options.cacheDirectory ?? path.join(tmpdir(), "tedix-d1-chain-cache-v1");
 	const persistencePath = mkdtempSync(path.join(tmpdir(), "tedix-d1-chain-"));
+	// Keep Wrangler's debug log out of both the snapshot tree and ~/.wrangler/logs
+	// so every invocation skips scanning and pruning the shared global log dir.
+	const wranglerLogPath = `${persistencePath}.wrangler.log`;
 	let cachedCount = 0;
 	try {
 		const restoreStarted = performance.now();
@@ -184,8 +187,15 @@ export async function checkD1MigrationChain(
 		if (cachedCount < expectedNames.length) {
 			runWrangler(["d1", "migrations", "apply", ...common], {
 				cwd: dbRoot,
-				// Suppress Wrangler's quadratic progress-table redraw output.
-				env: { CI: "1", WRANGLER_LOG: "error" },
+				// Suppress Wrangler's progress-table redraws, update-check banner race,
+				// metrics, and global ~/.wrangler/logs cleanup scans.
+				env: {
+					CI: "1",
+					WRANGLER_LOG: "error",
+					WRANGLER_LOG_PATH: wranglerLogPath,
+					WRANGLER_HIDE_BANNER: "true",
+					WRANGLER_SEND_METRICS: "false",
+				},
 			});
 		}
 		phase(
@@ -242,6 +252,7 @@ export async function checkD1MigrationChain(
 		return { cachedCount, appliedCount: expectedNames.length - cachedCount };
 	} finally {
 		rmSync(persistencePath, { recursive: true, force: true });
+		rmSync(wranglerLogPath, { force: true });
 	}
 }
 
