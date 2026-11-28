@@ -329,6 +329,12 @@ export async function mountDocClient(
 		typeface: draft?.appearance?.typeface ?? ("sans" as const),
 		wide: draft?.appearance?.wide ?? false,
 	});
+	const sameAppearance = (a?: DocumentContent, b?: DocumentContent) =>
+		(a?.appearance?.typeface ?? "sans") ===
+			(b?.appearance?.typeface ?? "sans") &&
+		(a?.appearance?.wide ?? false) === (b?.appearance?.wide ?? false) &&
+		JSON.stringify(a?.appearance?.footer ?? null) ===
+			JSON.stringify(b?.appearance?.footer ?? null);
 	function showAppearance() {
 		const value = appearance();
 		page.dataset.typeface = value.typeface;
@@ -660,7 +666,7 @@ export async function mountDocClient(
 			} else content = result.content as DocumentContent;
 		}
 		const next = check(content);
-		dirty &&= !next.eq(check(saved));
+		dirty &&= !next.eq(check(saved)) || !sameAppearance(content, saved);
 		const before = editor!.state.doc;
 		loaded = latest;
 		basis = latest.revision.revision;
@@ -821,6 +827,7 @@ export async function mountDocClient(
 		if (!loaded || !editor || !dirty || !editable || !available || destroyed)
 			return;
 		const sent = editor.state.doc,
+			sentDraft = draft,
 			content = snapshot();
 		let slow = false;
 		busy = true;
@@ -835,14 +842,16 @@ export async function mountDocClient(
 			// Typing carried on while this was saving: the screen is not touched,
 			// only the copy that later saves and merges compare against.
 			const same =
-				!value.revision.content.richText ||
-				check(value.revision.content).eq(sent);
+				(!value.revision.content.richText ||
+					check(value.revision.content).eq(sent)) &&
+				sameAppearance(value.revision.content, content);
+			const draftChanged = draft !== sentDraft;
 			basis = value.revision.revision;
-			draft = content;
+			if (!draftChanged) draft = content;
 			loaded = same
 				? value
 				: { ...value, revision: { revision: basis, content } };
-			dirty = editor.state.doc !== sent;
+			dirty = editor.state.doc !== sent || draftChanged;
 			// The saved copy also holds someone else's changes: show them.
 			if (!same) absorb(value);
 			else if (dirty) {

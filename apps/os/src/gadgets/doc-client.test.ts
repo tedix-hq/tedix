@@ -1441,6 +1441,40 @@ describe("portable rich Doc client", () => {
 			wide: true,
 		});
 	});
+	it("saves appearance changes made while a previous save is in flight", async () => {
+		fakeClock();
+		const test = fixture();
+		const answer = test.calls.getMockImplementation()!;
+		let releaseFirstSave: (() => void) | undefined;
+		let saves = 0;
+		test.calls.mockImplementation(async (method, args) => {
+			if (method === "outputs.patch" && ++saves === 1) {
+				await new Promise<void>((resolve) => {
+					releaseFirstSave = resolve;
+				});
+			}
+			return answer(method, args);
+		});
+		const { root, mounted } = await test.mount();
+		click(root, "Typeface & width");
+		root.querySelector<HTMLButtonElement>('[data-typeface="serif"]')!.click();
+		await vi.advanceTimersByTimeAsync(220);
+		expect(releaseFirstSave).toBeTypeOf("function");
+
+		click(root, "Full width");
+		releaseFirstSave!();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(mounted.dirty).toBe(true);
+
+		await vi.advanceTimersByTimeAsync(220);
+		await vi.waitFor(() =>
+			expect(test.persisted().appearance).toEqual({
+				typeface: "serif",
+				wide: true,
+			}),
+		);
+	});
 	it("builds the margin outline after 400ms and hides it without side room", async () => {
 		fakeClock();
 		const test = fixture();
