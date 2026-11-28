@@ -410,6 +410,80 @@ describe("external-agent M2M binding", () => {
 		]);
 	});
 
+	it("rotates the once-only credential when an approved enrollment repeats for the same key", async () => {
+		const created = await bootstrapM2m();
+		const rotated = {
+			id: "binding-record-2",
+			clientId: "binding-client-2",
+			clientSecret: "binding-secret-2",
+		};
+		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce(rotated);
+		const reenrolled = await bootstrapM2m();
+		expect(reenrolled.id).toBe(created.id);
+		expect(reenrolled.credentialBindingId).toBe(rotated.id);
+		expect(reenrolled.credential).toEqual({
+			clientId: rotated.clientId,
+			clientSecret: rotated.clientSecret,
+			tokenUrl: "https://api.descope.com/oauth2/v1/apps/token",
+			resource: RESOURCE,
+		});
+		expect(reenrolled.metadata).toMatchObject({
+			aihClientId: rotated.clientId,
+			aihMcpServerId: "resource",
+		});
+		// The superseded client and identity are retired; the new one is bound.
+		expect(deleteDescopeMcpServerClient).toHaveBeenCalledWith(
+			expect.anything(),
+			{
+				id: BINDING.id,
+				mcpServerId: "resource",
+			},
+		);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT subject, status FROM principal_identities WHERE principal_id = ? ORDER BY subject",
+				)
+				.all(created.id),
+		).toEqual([
+			{ subject: BINDING.clientId, status: "revoked" },
+			{ subject: rotated.clientId, status: "active" },
+		]);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT credential_binding_id FROM external_agent_principals WHERE id = ?",
+				)
+				.get(created.id),
+		).toEqual({ credential_binding_id: rotated.id });
+		expect(
+			sqlite
+				.prepare(
+					"SELECT count(*) AS n FROM external_agent_principals WHERE credential_binding_type = 'aih_m2m'",
+				)
+				.get(),
+		).toEqual({ n: 1 });
+	});
+
+	it("still refuses re-enrollment for a different MCP resource", async () => {
+		await bootstrapM2m();
+		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce({
+			id: "binding-record-other",
+			clientId: "binding-client-other",
+			clientSecret: "binding-secret-other",
+		});
+		await expect(
+			client(context({ type: "user" })).createPrincipal({
+				organizationId: ORG,
+				key: "codex-m2m",
+				displayName: "Codex M2M",
+				credentialBindingType: "aih_m2m",
+				mcpServerUrl: "https://other-app.mcp.tedix.dev/mcp",
+				scopes: ["mcp:work.read"],
+			}),
+		).rejects.toThrow(/binding|owned/i);
+	});
+
 	it("deletes the binding client when the principal is disabled", async () => {
 		const created = await bootstrapM2m();
 		await client(context({ type: "user" })).disablePrincipal({

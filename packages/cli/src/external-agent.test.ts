@@ -771,6 +771,104 @@ describe("external-agent CLI session", () => {
 		expect(readBootstrapApproval("tedix")).toBeNull();
 	});
 
+	test("replaces a parked bootstrap approval the gateway already consumed once", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		process.env.TEDIX_CONFIG_DIR = configDir;
+		process.env.TEDIX_AGENT_SESSION = "claude-code:session-11";
+		const usedId = "66fe93d1-eba1-4f72-bf95-36842a9693b7";
+		const freshId = "77fe93d1-eba1-4f72-bf95-36842a9693b7";
+		const pendingIds = [usedId, freshId];
+		let opens = 0;
+		const code: string[] = [];
+		const createClient = () => ({
+			runCode: async (source: string) => {
+				code.push(source);
+				if (source.includes("external.create_external_agent_principal")) {
+					const args = JSON.parse(
+						/create_external_agent_principal\((.*)\)$/s.exec(source)![1]!,
+					) as Record<string, unknown>;
+					const resume = (args._meta as Record<string, string> | undefined)?.[
+						"com.tedix/approvalRequestId"
+					];
+					if (resume === usedId)
+						throw new Error(
+							`Request ${usedId} was already used (consumed); an approval runs once.`,
+						);
+					if (resume === freshId) return principalResult();
+					const next = pendingIds[opens++]!;
+					throw new Error(
+						`Human approval required. Request ${next} (pending): https://os.example/work/approvals#${next}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${next}"}. No side effect was executed.`,
+					);
+				}
+				return { result: { success: true } };
+			},
+			close: async () => {},
+		});
+		const start = () =>
+			startExternalAgentSession({
+				workspace: "tedix",
+				workspaceCredential: {
+					loginId: "owner",
+					oauthTokens: {
+						token_type: "Bearer",
+						access_token: "oauth",
+						refresh_token: "refresh",
+					},
+					accessTokenExpiresAtSeconds: 1,
+					org: "org_tedix",
+				},
+				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+				oauthBearer: "oauth",
+				harness: "claude-code",
+				harnessVersion: "2.0.0",
+				modelProvider: "anthropic",
+				modelId: "claude-fable-5-1",
+				modelVersion: "2026-10-01",
+				fetch: m2mFetch(),
+				createClient,
+				listWorkspaces: async () => [
+					{
+						org: ORG,
+						slug: "tedix",
+						name: "Tedix",
+						gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+						descopeTenantId: "org_tedix",
+					},
+				],
+			});
+
+		// First start parks usedId; the owner decides but that run's credential
+		// never persisted, so the next start replays a consumed request.
+		await expect(start()).rejects.toThrow(
+			`waiting for owner approval ${usedId}`,
+		);
+		expect(readBootstrapApproval("tedix")?.approvalRequestId).toBe(usedId);
+
+		// The consumed replay is dropped and the identical call opens a fresh
+		// decision instead of failing on the dead request.
+		await expect(start()).rejects.toThrow(
+			`waiting for owner approval ${freshId}`,
+		);
+		expect(readBootstrapApproval("tedix")?.approvalRequestId).toBe(freshId);
+
+		await start();
+		expect(readBootstrapApproval("tedix")).toBeNull();
+		expect(readExternalAgentProfile("tedix")?.aihClient?.clientId).toBe(
+			M2M.clientId,
+		);
+		const calls = code.filter((source) =>
+			source.includes("external.create_external_agent_principal"),
+		);
+		expect(calls).toHaveLength(4);
+		const lastArgs = JSON.parse(
+			/create_external_agent_principal\((.*)\)$/s.exec(calls[3]!)![1]!,
+		) as Record<string, unknown>;
+		expect(lastArgs._meta).toEqual({
+			"com.tedix/approvalRequestId": freshId,
+		});
+	});
+
 	test("bootstraps through Code Mode with an M2M identity and no API key, and reuses the profile without owner OAuth", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);

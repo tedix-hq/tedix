@@ -295,6 +295,22 @@ export function parseOwnerApprovalRequirement(
 	};
 }
 
+/** The decided request a gateway refusal reports as already run, if that is what it was. */
+export function parseUsedOwnerApproval(
+	error: unknown,
+): { approvalRequestId: string; status: string } | null {
+	const message = error instanceof Error ? error.message : String(error);
+	const match =
+		/Request ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) was already used \(([a-z_]+)\)/i.exec(
+			message,
+		);
+	if (!match) return null;
+	return {
+		approvalRequestId: match[1]!,
+		status: match[2]!.toLowerCase(),
+	};
+}
+
 async function callGatewayTool<T>(
 	client: GatewayClient,
 	namespace: string,
@@ -971,38 +987,55 @@ async function startExternalAgentSessionLocked(
 			// park here. Resume the request the owner already decided rather than
 			// opening another one for the same key.
 			const parked = readBootstrapApproval(slot);
-			const resumeId =
+			let resumeId =
 				parked &&
 				JSON.stringify(parked.input) === JSON.stringify(createPrincipalInput)
 					? parked.approvalRequestId
 					: undefined;
 			let principal: Record<string, unknown>;
-			try {
-				principal = await callGatewayTool<Record<string, unknown>>(
-					ownerClient,
-					"external",
-					"create_external_agent_principal",
-					createPrincipalInput,
-					undefined,
-					resumeId,
-				);
-			} catch (error) {
-				const approval = parseOwnerApprovalRequirement(error);
-				if (!approval) throw error;
-				if (approval.status === "pending") {
-					writeBootstrapApproval(slot, {
-						approvalRequestId: approval.approvalRequestId,
-						input: createPrincipalInput,
-						requestedAt: new Date().toISOString(),
-					});
-					throw new Error(
-						`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}": enrolling its identity is human-reserved.${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
+			let freshRetry = false;
+			for (;;) {
+				try {
+					principal = await callGatewayTool<Record<string, unknown>>(
+						ownerClient,
+						"external",
+						"create_external_agent_principal",
+						createPrincipalInput,
+						undefined,
+						resumeId,
 					);
+					break;
+				} catch (error) {
+					const approval = parseOwnerApprovalRequirement(error);
+					if (approval) {
+						if (approval.status === "pending") {
+							writeBootstrapApproval(slot, {
+								approvalRequestId: approval.approvalRequestId,
+								input: createPrincipalInput,
+								requestedAt: new Date().toISOString(),
+							});
+							throw new Error(
+								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}": enrolling its identity is human-reserved.${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
+							);
+						}
+						clearBootstrapApproval(slot);
+						throw new Error(
+							`Owner approval ${approval.approvalRequestId} for the "${agentKey}" identity is ${approval.status}; no identity was issued. Run \`tedix agent start\` again to request a fresh decision.`,
+						);
+					}
+					// The parked request already ran once: its one credential went
+					// to that run. Replaying the id can never succeed, so drop it
+					// and let the identical call park a fresh decision instead of
+					// failing every start on a dead request.
+					const used = parseUsedOwnerApproval(error);
+					if (resumeId && !freshRetry && used?.approvalRequestId === resumeId) {
+						freshRetry = true;
+						resumeId = undefined;
+						clearBootstrapApproval(slot);
+						continue;
+					}
+					throw error;
 				}
-				clearBootstrapApproval(slot);
-				throw new Error(
-					`Owner approval ${approval.approvalRequestId} for the "${agentKey}" identity is ${approval.status}; no identity was issued. Run \`tedix agent start\` again to request a fresh decision.`,
-				);
 			}
 			clearBootstrapApproval(slot);
 			const credential = isRecord(principal.credential)

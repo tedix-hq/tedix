@@ -68,8 +68,10 @@ import {
 	ExternalAgentIdentityError,
 	getExternalAgentPrincipal,
 	getExternalAgentPrincipalById,
+	getExternalAgentPrincipalByKey,
 	getExternalAgentPrincipalByCredential,
 	listExternalAgentPrincipals,
+	rebindExternalAgentM2mCredential,
 	renameExternalAgentPrincipal,
 	setExternalAgentWorkManagement,
 	setExternalAgentPrincipalStatus,
@@ -476,24 +478,69 @@ async function createM2mPrincipal(
 		DESCOPE_MANAGEMENT_BASE_URL,
 	);
 	try {
-		const principal = await createExternalAgentPrincipal(context.db, {
-			id: crypto.randomUUID(),
-			organizationId,
-			key: input.key,
-			displayName: input.displayName,
-			credentialBindingType: "aih_m2m",
-			credentialBindingId: client.id,
-			createdByType: actor.type === "api_key" ? "api_key" : "user",
-			createdById: actor.id,
-			metadata: {
-				...(input.metadata === undefined ? {} : toJsonRecord(input.metadata)),
-				allowedScopes: scopes,
-				aihClientId: client.clientId,
-				aihMcpServerId: mcpServerId,
-				aihMcpServerUrl: mcpServerUrl,
-			},
-			createdAt: new Date().toISOString(),
-		});
+		let principal: Awaited<ReturnType<typeof createExternalAgentPrincipal>>;
+		let superseded: {
+			clientRecordId: string;
+			clientId: string;
+			mcpServerId: string;
+		} | null = null;
+		try {
+			principal = await createExternalAgentPrincipal(context.db, {
+				id: crypto.randomUUID(),
+				organizationId,
+				key: input.key,
+				displayName: input.displayName,
+				credentialBindingType: "aih_m2m",
+				credentialBindingId: client.id,
+				createdByType: actor.type === "api_key" ? "api_key" : "user",
+				createdById: actor.id,
+				metadata: {
+					...(input.metadata === undefined ? {} : toJsonRecord(input.metadata)),
+					allowedScopes: scopes,
+					aihClientId: client.clientId,
+					aihMcpServerId: mcpServerId,
+					aihMcpServerUrl: mcpServerUrl,
+				},
+				createdAt: new Date().toISOString(),
+			});
+		} catch (error) {
+			// Re-enrollment: the key already belongs to an active aih_m2m
+			// principal on this resource. Its once-only credential went to an
+			// earlier run that may be gone, so the approved call rotates the
+			// binding to the client just minted and returns its secret once.
+			const reenrollable = await reenrollableM2mPrincipal(context.db, {
+				organizationId,
+				key: input.key,
+				mcpServerUrl,
+			});
+			if (
+				!(error instanceof ExternalAgentIdentityError) ||
+				error.reason !== "binding_conflict" ||
+				!reenrollable
+			) {
+				if (error instanceof ExternalAgentIdentityError)
+					rethrowIdentityError(error);
+				throw error;
+			}
+			const prior = m2mBinding(reenrollable)!;
+			const rebound = await rebindExternalAgentM2mCredential(context.db, {
+				organizationId,
+				principalId: reenrollable.id,
+				credentialBindingId: client.id,
+				expectedCredentialBindingId: prior.clientRecordId,
+				metadata: {
+					...reenrollable.metadata,
+					allowedScopes: scopes,
+					aihClientId: client.clientId,
+					aihMcpServerId: mcpServerId,
+					aihMcpServerUrl: mcpServerUrl,
+				},
+				updatedAt: new Date().toISOString(),
+			});
+			if (!rebound) rethrowIdentityError(error);
+			principal = rebound;
+			superseded = prior;
+		}
 		await bindPrincipalIdentity(context.db, {
 			organizationId,
 			principalType: "external_agent",
@@ -502,6 +549,17 @@ async function createM2mPrincipal(
 			issuer,
 			subject: client.clientId,
 		});
+		if (superseded) {
+			await revokePrincipalIdentity(context.db, {
+				provider: "descope",
+				issuer,
+				subject: superseded.clientId,
+			}).catch(() => undefined);
+			await deleteDescopeMcpServerClient(aihEnv, {
+				id: superseded.clientRecordId,
+				mcpServerId: superseded.mcpServerId,
+			}).catch(() => undefined);
+		}
 		return {
 			...principal,
 			credential: {
@@ -523,6 +581,26 @@ async function createM2mPrincipal(
 		}).catch(() => undefined);
 		rethrowIdentityError(error);
 	}
+}
+
+/** The existing principal a repeated aih_m2m enrollment may rotate onto. */
+async function reenrollableM2mPrincipal(
+	db: BaseContext["db"],
+	params: { organizationId: string; key: string; mcpServerUrl: string },
+) {
+	const existing = await getExternalAgentPrincipalByKey(db, {
+		organizationId: params.organizationId,
+		key: params.key,
+	});
+	if (
+		!existing ||
+		existing.status !== "active" ||
+		existing.credentialBindingType !== "aih_m2m" ||
+		existing.metadata?.aihMcpServerUrl !== params.mcpServerUrl ||
+		!m2mBinding(existing)
+	)
+		return null;
+	return existing;
 }
 
 const setPrincipalStatus = authed.setPrincipalStatus.handler(

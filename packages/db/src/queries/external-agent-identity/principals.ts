@@ -138,6 +138,64 @@ export async function listExternalAgentPrincipalsRepresentingUser(
 		.limit(Math.min(Math.max(params.limit ?? 50, 1), 50));
 }
 
+export async function getExternalAgentPrincipalByKey(
+	db: DbClient,
+	params: { organizationId: string; key: string },
+): Promise<ExternalAgentPrincipal | null> {
+	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
+	const rows = await db
+		.select()
+		.from(externalAgentPrincipals)
+		.where(
+			and(
+				eq(externalAgentPrincipals.organizationId, params.organizationId),
+				eq(externalAgentPrincipals.key, params.key),
+			),
+		)
+		.limit(1);
+	return rows[0] ?? null;
+}
+
+/**
+ * Point an active aih_m2m principal at a freshly minted binding client.
+ * Re-enrollment rotates the once-only credential: the caller supplies the
+ * binding it observed so a concurrent rotation loses instead of winning twice.
+ */
+export async function rebindExternalAgentM2mCredential(
+	db: DbClient,
+	params: {
+		organizationId: string;
+		principalId: string;
+		credentialBindingId: string;
+		expectedCredentialBindingId: string;
+		metadata: Record<string, JsonValue>;
+		updatedAt: string;
+	},
+): Promise<ExternalAgentPrincipal | null> {
+	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
+	const [row] = await db
+		.update(externalAgentPrincipals)
+		.set({
+			credentialBindingId: params.credentialBindingId,
+			metadata: params.metadata,
+			updatedAt: params.updatedAt,
+		})
+		.where(
+			and(
+				eq(externalAgentPrincipals.organizationId, params.organizationId),
+				eq(externalAgentPrincipals.id, params.principalId),
+				eq(externalAgentPrincipals.credentialBindingType, "aih_m2m"),
+				eq(externalAgentPrincipals.status, "active"),
+				eq(
+					externalAgentPrincipals.credentialBindingId,
+					params.expectedCredentialBindingId,
+				),
+			),
+		)
+		.returning();
+	return row ?? null;
+}
+
 /** Resolve the globally unique canonical principal id before tenant context is
  * established. Only credential/session bootstrap callers should use this. */
 export async function getExternalAgentPrincipalById(
