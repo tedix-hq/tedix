@@ -86,7 +86,6 @@ import {
 } from "@/components/kumo/table";
 import { useWorkItemWebMcpTools } from "@/components/work-item-webmcp-tools";
 import { WorkProjectContributors } from "@/components/work-project-contributors";
-import { WorkProjectTriage } from "@/components/work-project-triage";
 import { ProjectTargetDate } from "@/components/project-target-date";
 import {
 	isProjectOverdue,
@@ -1185,13 +1184,6 @@ export function WorkProjectPage({ projectId }: { projectId: string }) {
 				targetDate={project.data.targetDate}
 				projectId={projectId}
 			/>
-			{project.data.status === "active" && project.data.leadTediId ? (
-				<WorkProjectTriage
-					projectId={projectId}
-					leadTediId={project.data.leadTediId}
-					grant={project.data.metadata?.workTriage}
-				/>
-			) : null}
 			<WorkProjectContributors projectId={projectId} />
 			<Card>
 				<CardHeader>

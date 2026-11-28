@@ -7,6 +7,7 @@ import {
 } from "@/components/work-factory-pages";
 import { ProjectEpics } from "@/components/work-project-epics";
 import { WorkProjectContributors } from "@/components/work-project-contributors";
+import { WorkProjectTriage } from "@/components/work-project-triage";
 import {
 	WorkEmpty,
 	WorkListSkeleton,
@@ -64,6 +65,13 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 				targetDate={project.data.targetDate}
 				projectId={projectId}
 			/>
+			{project.data.status === "active" && project.data.leadTediId ? (
+				<WorkProjectTriage
+					projectId={projectId}
+					leadTediId={project.data.leadTediId}
+					grant={project.data.metadata?.workTriage}
+				/>
+			) : null}
 			<WorkProjectContributors projectId={projectId} />
 			<ProjectEpics projectId={projectId} />
 			{items.isError ? (
