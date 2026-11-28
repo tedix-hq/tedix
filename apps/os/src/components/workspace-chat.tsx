@@ -608,6 +608,11 @@ export function WorkspaceChat({
 		onOpenList();
 	}, [deleted, client, onSelectConversation, onOpenList]);
 
+	const loadingConversations =
+		!state.conversationsLoaded &&
+		connection.phase !== "unavailable" &&
+		connection.phase !== "closed";
+
 	if (listOpen) {
 		return (
 			<WorkspaceChatDropZone
@@ -616,6 +621,7 @@ export function WorkspaceChat({
 			>
 				<ConversationList
 					conversations={state.conversations}
+					loading={loadingConversations}
 					onOpenAgents={onOpenAgents}
 					activeId={conversationId}
 					activeRunning={running !== null}

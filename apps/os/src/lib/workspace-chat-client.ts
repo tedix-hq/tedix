@@ -665,6 +665,7 @@ export function createWorkspaceChatClient(
 					...initialWorkspaceChatState(null),
 					cursor: state.cursor,
 					conversations: state.conversations,
+					conversationsLoaded: state.conversationsLoaded,
 					models: state.models,
 				};
 				replayCursor = null;

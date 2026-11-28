@@ -18,6 +18,11 @@ try {
 	let seq = 10;
 	let launchTitle = "Plan the launch";
 	let launchDeleted = false;
+	let releaseInitialHello: (() => void) | null = null;
+	const initialHelloGate = new Promise<void>((resolve) => {
+		releaseInitialHello = resolve;
+	});
+	let helloReleased = false;
 	await page.routeWebSocket(
 		"**/workspace/fictional-workspace/chat",
 		(socket) => {
@@ -32,45 +37,52 @@ try {
 			socket.onMessage((raw) => {
 				const frame = JSON.parse(String(raw));
 				if (frame.type === "subscribe") {
-					socket.send(
-						JSON.stringify({
-							type: "hello",
-							waiting: [],
-							serverTime: new Date().toISOString(),
-							cursor: seq,
-							conversations: [
-								{
-									id: "c1",
-									title: launchTitle,
-									updatedAt: hoursAgo(0.1),
-									lastTurnAt: hoursAgo(0.1),
-									pendingApprovals: 1,
-								},
-								{
-									id: "c2",
-									title: "Draft the budget for the whole of next year",
-									updatedAt: hoursAgo(24 * 30),
-									lastTurnAt: hoursAgo(24 * 30),
-									running: true,
-								},
-							].filter((row) => row.id !== "c1" || !launchDeleted),
-							archived: [
-								{
-									id: "c3",
-									title: "Old notes",
-									updatedAt: hoursAgo(24 * 40),
-									lastTurnAt: hoursAgo(24 * 40),
-									archivedAt: hoursAgo(24),
-								},
-							],
-						}),
-					);
-					socket.send(
-						JSON.stringify({
-							type: "caught_up",
-							conversationId: frame.conversationId,
-						}),
-					);
+					const sendHello = () => {
+						socket.send(
+							JSON.stringify({
+								type: "hello",
+								waiting: [],
+								serverTime: new Date().toISOString(),
+								cursor: seq,
+								conversations: [
+									{
+										id: "c1",
+										title: launchTitle,
+										updatedAt: hoursAgo(0.1),
+										lastTurnAt: hoursAgo(0.1),
+										pendingApprovals: 1,
+									},
+									{
+										id: "c2",
+										title: "Draft the budget for the whole of next year",
+										updatedAt: hoursAgo(24 * 30),
+										lastTurnAt: hoursAgo(24 * 30),
+										running: true,
+									},
+								].filter((row) => row.id !== "c1" || !launchDeleted),
+								archived: [
+									{
+										id: "c3",
+										title: "Old notes",
+										updatedAt: hoursAgo(24 * 40),
+										lastTurnAt: hoursAgo(24 * 40),
+										archivedAt: hoursAgo(24),
+									},
+								],
+							}),
+						);
+						socket.send(
+							JSON.stringify({
+								type: "caught_up",
+								conversationId: frame.conversationId,
+							}),
+						);
+					};
+					if (helloReleased) {
+						sendHello();
+					} else {
+						void initialHelloGate.then(sendHello);
+					}
 					return;
 				}
 				sent.push(frame);
@@ -105,8 +117,19 @@ try {
 	await page.goto(
 		`${server.origin}/browser-tests/workspace-chat-conversations.html?theme=dark`,
 	);
+	// Slow initial load shows the loading placeholder and never flashes the empty state.
+	await page.getByRole("status", { name: "Loading conversations" }).waitFor();
+	assert.equal(
+		await page.getByText("No conversations in this workspace yet").count(),
+		0,
+	);
+	helloReleased = true;
+	releaseInitialHello?.();
 	const today = page.getByRole("region", { name: "Today" });
 	await today.getByText("Plan the launch").waitFor();
+	await page
+		.getByRole("status", { name: "Loading conversations" })
+		.waitFor({ state: "hidden" });
 	await today.getByText("Needs you", { exact: true }).waitFor();
 	await page
 		.getByRole("region", { name: "Older", exact: true })
@@ -177,6 +200,60 @@ try {
 		),
 		"conversation list must fit the phone viewport",
 	);
+
+	// An empty workspace shows the loading placeholder first, then the empty state.
+	const emptyPage = await browser.newPage({
+		viewport: { width: 1280, height: 800 },
+		reducedMotion: "reduce",
+	});
+	emptyPage.setDefaultTimeout(10_000);
+	let releaseEmptyHello: (() => void) | null = null;
+	const emptyHelloGate = new Promise<void>((resolve) => {
+		releaseEmptyHello = resolve;
+	});
+	await emptyPage.routeWebSocket(
+		"**/workspace/fictional-workspace/chat",
+		(socket) => {
+			socket.onMessage((raw) => {
+				const frame = JSON.parse(String(raw));
+				if (frame.type !== "subscribe") return;
+				void emptyHelloGate.then(() => {
+					socket.send(
+						JSON.stringify({
+							type: "hello",
+							waiting: [],
+							serverTime: new Date().toISOString(),
+							cursor: 0,
+							conversations: [],
+							archived: [],
+						}),
+					);
+					socket.send(
+						JSON.stringify({
+							type: "caught_up",
+							conversationId: frame.conversationId,
+						}),
+					);
+				});
+			});
+		},
+	);
+	await emptyPage.goto(
+		`${server.origin}/browser-tests/workspace-chat-conversations.html?theme=dark`,
+	);
+	await emptyPage
+		.getByRole("status", { name: "Loading conversations" })
+		.waitFor();
+	assert.equal(
+		await emptyPage.getByText("No conversations in this workspace yet").count(),
+		0,
+	);
+	releaseEmptyHello?.();
+	await emptyPage.getByText("No conversations in this workspace yet").waitFor();
+	await emptyPage
+		.getByRole("status", { name: "Loading conversations" })
+		.waitFor({ state: "hidden" });
+	await emptyPage.close();
 } finally {
 	await browser.close();
 	await server.stop();

@@ -22,6 +22,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
+import { ListSkeleton } from "@/components/list-skeleton";
 import type { ConversationChange } from "@/lib/workspace-chat-client";
 import { agentConversations, ownConversations } from "@/lib/workspace-agents";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -102,6 +103,7 @@ export type ConversationNotifications = {
 /** The workspace chat's conversations in the shared list. */
 export function ConversationList({
 	conversations: all,
+	loading = false,
 	onOpenAgents,
 	activeId,
 	activeRunning,
@@ -113,6 +115,8 @@ export function ConversationList({
 }: {
 	/** Every conversation the object named, the archived ones included. */
 	conversations: ConversationSummary[];
+	/** True until the workspace has reported its initial conversation list. */
+	loading?: boolean;
 	/**
 	 * Set where an Agents view lists the conversations an agent started; they
 	 * are then left out here. The list has no link to it: the Files rail
@@ -286,6 +290,17 @@ export function ConversationList({
 					: null
 			}
 			onSelect={onSelect}
+			placeholder={
+				loading ? (
+					<div
+						aria-busy="true"
+						aria-label="Loading conversations"
+						role="status"
+					>
+						<ListSkeleton rows={5} rowClassName="h-10" />
+					</div>
+				) : undefined
+			}
 			query={query}
 			rows={rows}
 			toolbar={toolbar}

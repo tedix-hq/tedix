@@ -239,6 +239,8 @@ export type WorkspaceChatState = {
 	approvalRun: ApprovalRun | null;
 	approvalNotice: ApprovalNotice | null;
 	conversations: ConversationSummary[];
+	/** True once the object's hello has reported the workspace's conversations. */
+	conversationsLoaded: boolean;
 	models: Array<{ id: string; label: string }>;
 	/** This person's approval mode here; null until the object says. */
 	approvalMode: ApprovalModeState | null;
@@ -296,6 +298,7 @@ export function initialWorkspaceChatState(
 		approvalRun: null,
 		approvalNotice: null,
 		conversations: [],
+		conversationsLoaded: false,
 		models: [],
 		approvalMode: null,
 		viewerId: null,
@@ -1180,7 +1183,7 @@ export function setConversations(
 	state: WorkspaceChatState,
 	conversations: ConversationSummary[],
 ): WorkspaceChatState {
-	return { ...state, conversations };
+	return { ...state, conversations, conversationsLoaded: true };
 }
 
 /**

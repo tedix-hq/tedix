@@ -215,6 +215,24 @@ describe("ConversationList", () => {
 		);
 	});
 
+	it("shows a loading placeholder instead of the empty state while conversations load", () => {
+		mount([], { loading: true });
+		expect(
+			host.querySelector('[role="status"][aria-label="Loading conversations"]'),
+		).not.toBeNull();
+		expect(host.textContent).not.toContain(
+			"No conversations in this workspace yet",
+		);
+
+		mount([], { loading: false });
+		expect(
+			host.querySelector('[role="status"][aria-label="Loading conversations"]'),
+		).toBeNull();
+		expect(host.textContent).toContain(
+			"No conversations in this workspace yet",
+		);
+	});
+
 	it("marks a conversation with changes waiting, beside the working spinner", () => {
 		mount(
 			[
@@ -458,13 +476,18 @@ describe("conversation changes in the chat state", () => {
 });
 
 describe("WorkspaceChat conversation management", () => {
-	function mountChat(listOpen: boolean) {
+	function mountChat(
+		listOpen: boolean,
+		initial?: Partial<WorkspaceChatSnapshot>,
+		workspaceId = "ws-1",
+	) {
 		let snapshot: WorkspaceChatSnapshot = {
 			state: setConversations(initialWorkspaceChatState("c1"), [
 				conversation("c1", localIso(18, 9), { title: "Launch" }),
 			]),
 			connection: { phase: "open", since: 0 },
 			catchingUp: false,
+			...initial,
 		};
 		const listeners = new Set<() => void>();
 		const changes: ConversationChange[] = [];
@@ -494,24 +517,84 @@ describe("WorkspaceChat conversation management", () => {
 			root.render(
 				<QueryClientProvider client={new QueryClient()}>
 					<WorkspaceChat
-						conversationId="c1"
+						conversationId={snapshot.state.conversationId}
 						createClient={createClient}
 						listOpen={listOpen}
 						onOpenList={onOpenList}
 						onSelectConversation={(id) => selected.push(id)}
-						workspaceId="ws-1"
+						workspaceId={workspaceId}
 					/>
 				</QueryClientProvider>,
 			);
 		});
-		const set = (state: WorkspaceChatSnapshot["state"]) => {
-			snapshot = { ...snapshot, state };
+		const set = (
+			next: WorkspaceChatSnapshot["state"] | Partial<WorkspaceChatSnapshot>,
+		) => {
+			snapshot =
+				"conversations" in next
+					? { ...snapshot, state: next }
+					: { ...snapshot, ...next };
 			act(() => {
 				for (const listener of listeners) listener();
 			});
 		};
 		return { changes, selected, onOpenList, set, state: () => snapshot.state };
 	}
+
+	it("shows a loading placeholder until hello resolves with existing or empty conversations", () => {
+		const { set, state } = mountChat(true, {
+			state: initialWorkspaceChatState(null),
+			connection: { phase: "connecting", attempt: 0 },
+			catchingUp: true,
+		});
+		expect(
+			host.querySelector('[role="status"][aria-label="Loading conversations"]'),
+		).not.toBeNull();
+		expect(host.textContent).not.toContain(
+			"No conversations in this workspace yet",
+		);
+
+		// Populated workspace resolves without ever flashing the empty state.
+		set({
+			state: setConversations(state(), [
+				conversation("c1", localIso(18, 9), { title: "Launch" }),
+			]),
+			connection: { phase: "open", since: 0 },
+			catchingUp: false,
+		});
+		expect(
+			host.querySelector('[role="status"][aria-label="Loading conversations"]'),
+		).toBeNull();
+		expect(host.textContent).toContain("Launch");
+		expect(host.textContent).not.toContain(
+			"No conversations in this workspace yet",
+		);
+
+		// Resolved-empty workspace shows the empty state after hello arrives.
+		const emptyChat = mountChat(
+			true,
+			{
+				state: initialWorkspaceChatState(null),
+				connection: { phase: "connecting", attempt: 0 },
+				catchingUp: true,
+			},
+			"ws-2",
+		);
+		expect(
+			host.querySelector('[role="status"][aria-label="Loading conversations"]'),
+		).not.toBeNull();
+		emptyChat.set({
+			state: setConversations(emptyChat.state(), []),
+			connection: { phase: "open", since: 0 },
+			catchingUp: false,
+		});
+		expect(
+			host.querySelector('[role="status"][aria-label="Loading conversations"]'),
+		).toBeNull();
+		expect(host.textContent).toContain(
+			"No conversations in this workspace yet",
+		);
+	});
 
 	it("renames the open conversation from its title in the header", () => {
 		const { changes } = mountChat(false);
