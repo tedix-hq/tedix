@@ -689,21 +689,11 @@ export const restoreFilingProcedure = factoryOs.restoreFiling.handler(
 export const acceptProcedure = factoryOs.accept.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
-		// A project can delegate routine triage without granting general Work
-		// acceptance authority or permission to bind a delegated task budget.
-		const triage =
-			workItem.projectId &&
-			workItem.accountableOwnerId &&
-			workItem.executorType === "external_agent" &&
-			input.acceptanceContract.taskContract === undefined &&
-			input.priority === undefined
-				? await workTriageAuthority(context, workItem, workItem.projectId)
-				: undefined;
-		const actor = triage?.grant.executors.some(
-			(id) => id === workItem.executorId,
-		)
-			? triage.actor
-			: await workItemAcceptanceActor(context, workItem.orgId, workItem);
+		const actor = await workItemAcceptanceActor(
+			context,
+			workItem.orgId,
+			workItem,
+		);
 		try {
 			requireFactoryAcceptance(workItem.metadata, input.acceptanceContract);
 			return await acceptWorkItem(context.db, {

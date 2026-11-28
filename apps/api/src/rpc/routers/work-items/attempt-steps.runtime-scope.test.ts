@@ -49,7 +49,11 @@ import {
 	acceptProcedure,
 	updateSpecificationProcedure,
 } from "./factory-lifecycle";
-import { listTriageProcedure, markDuplicateProcedure } from "./triage";
+import {
+	acceptTriageProcedure,
+	listTriageProcedure,
+	markDuplicateProcedure,
+} from "./triage";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000301";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000302";
@@ -64,6 +68,7 @@ const OTHER_ORG_TEDI_ID = "other-org-tedi-id";
 const router = {
 	create: createProcedure,
 	accept: acceptProcedure,
+	acceptTriage: acceptTriageProcedure,
 	updateSpecification: updateSpecificationProcedure,
 	listTriage: listTriageProcedure,
 	markDuplicate: markDuplicateProcedure,
@@ -220,7 +225,21 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 		accountableOwnerId: STARTER_TEDI_ID,
 		executorId: "codex",
 	});
-	await expect(starter.accept(acceptance)).resolves.toMatchObject({
+	await expect(starter.accept(acceptance)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	const triageAccept = {
+		id: WORK_ITEM_ID,
+		expectedWorkItemVersion: 2,
+		doneLooksLike: "The test passes",
+	};
+	await expect(bystander.acceptTriage(triageAccept)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	await expect(
+		starter.acceptTriage({ ...triageAccept, expectedWorkItemVersion: 1 }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	await expect(starter.acceptTriage(triageAccept)).resolves.toMatchObject({
 		disposition: "accepted",
 	});
 

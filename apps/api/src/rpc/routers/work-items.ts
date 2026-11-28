@@ -36,6 +36,7 @@ import { createProcedure } from "./work-items/creation-reads";
 import { addCommentProcedure } from "./work-items/lifecycle-marketing";
 import { closeoutDelegatedProcedure } from "./work-items/delegated-closeout";
 import {
+	acceptTriageProcedure,
 	declineProcedure,
 	listTriageProcedure,
 	markDuplicateProcedure,
@@ -157,6 +158,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	getReadiness: getReadinessProcedure,
 	cancel: cancelFactoryWorkItemProcedure,
 	decline: declineProcedure,
+	acceptTriage: acceptTriageProcedure,
 	markDuplicate: markDuplicateProcedure,
 	snooze: snoozeProcedure,
 	listTriage: listTriageProcedure,

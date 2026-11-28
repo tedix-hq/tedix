@@ -913,7 +913,8 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/listEvents": "list_work_item_events",
 	"workItems/complete": "complete_work_item",
 	"workItems/cancel": "cancel_work_item",
-	// Triage: the ways a proposal leaves it besides accept, and its queues.
+	// Triage decisions and queues.
+	"workItems/acceptTriage": "accept_triaged_work_item",
 	"workItems/decline": "decline_work_item",
 	"workItems/markDuplicate": "mark_work_item_duplicate",
 	"workItems/snooze": "snooze_work_item",
@@ -1063,6 +1064,7 @@ export const WORK_HIERARCHY_KIND_OVERRIDES: Record<
 	"workItems/listEvents": "read",
 	"workItems/complete": "write",
 	"workItems/cancel": "write",
+	"workItems/acceptTriage": "write",
 	"workItems/decline": "write",
 	"workItems/markDuplicate": "write",
 	"workItems/snooze": "write",

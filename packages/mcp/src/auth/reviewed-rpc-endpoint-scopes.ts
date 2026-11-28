@@ -968,6 +968,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workItems/authorizePersonalCliRelease": "mcp:work.read",
 	"workItems/recordDelegationAutonomyFeedback": "mcp:work.write",
 	"workItems/createCase": "mcp:work.write",
+	"workItems/acceptTriage": "mcp:work.write",
 	"workItems/decline": "mcp:work.write",
 	"workItems/markDuplicate": "mcp:work.write",
 	"workItems/snooze": "mcp:work.write",

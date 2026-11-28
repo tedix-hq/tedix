@@ -1160,6 +1160,22 @@ export const workItemsContract = oc
 			)
 			.output(WorkItemSchema),
 
+		acceptTriage: oc
+			.route({
+				method: "POST",
+				path: "/{id}/accept-triage",
+				summary:
+					"Accept a routed routine proposal under the project triage grant",
+			})
+			.input(
+				z.strictObject({
+					id: z.uuid(),
+					expectedWorkItemVersion: z.number().int().positive(),
+					doneLooksLike: z.string().trim().min(1).max(2000),
+				}),
+			)
+			.output(WorkItemSchema),
+
 		getReadiness: oc
 			.route({
 				method: "GET",

@@ -11,6 +11,8 @@ import {
 	snoozeProposedWorkItem,
 } from "@tedix/db/queries/work-items/triage";
 import { listProjects } from "@tedix/db/queries/projects";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/crud";
+import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import { withOrg } from "../../org-scope";
 import { createError, ErrorCodes, withAuthorization } from "../../orpc";
 import {
@@ -39,6 +41,39 @@ const triageReadOs = authOs.use(
 		},
 		"mcp:work.read",
 	),
+);
+
+export const acceptTriageProcedure = triageWriteOs.acceptTriage.handler(
+	async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const triage =
+			item.projectId &&
+			item.accountableOwnerId &&
+			item.executorType === "external_agent"
+				? await workTriageAuthority(context, item, item.projectId)
+				: undefined;
+		if (!triage || !triage.grant.executors.some((id) => id === item.executorId))
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Project triage acceptance requires a routed routine proposal and an approved executor",
+			);
+		const acceptanceContract = {
+			version: 1 as const,
+			doneLooksLike: input.doneLooksLike,
+		};
+		try {
+			requireFactoryAcceptance(item.metadata, acceptanceContract);
+			return await acceptWorkItem(context.db, {
+				orgId: item.orgId,
+				workItemId: item.id,
+				actor: triage.actor,
+				expectedWorkItemVersion: input.expectedWorkItemVersion,
+				acceptanceContract,
+			});
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	},
 );
 
 export const declineProcedure = triageWriteOs.decline.handler(
