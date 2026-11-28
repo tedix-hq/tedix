@@ -195,20 +195,27 @@ for (const store of ["d1", "postgres"] as const)
 					body_generation_status: string;
 					body_generation_external_id: string;
 					last_seen_at: string;
+					updated_at: string;
 				}>(sql`
-   SELECT body_generation_status,body_generation_external_id,last_seen_at FROM ${coreTable(db, tedis)} WHERE id = 'tedi'`);
-			expect((await read())?.body_generation_external_id).toBeNull();
+   SELECT body_generation_status,body_generation_external_id,last_seen_at,updated_at FROM ${coreTable(db, tedis)} WHERE id = 'tedi'`);
+			const stale = await read();
+			expect(stale?.body_generation_external_id).toBeNull();
+			expect(stale?.updated_at).toBeTruthy();
+			expect(stale?.updated_at).not.toBe(at);
 			await markTediRuntimeBodyGenerationReady(db, {
 				tediId: "tedi",
 				generationId: "generation",
 				externalId: "body",
 				at,
 			});
-			expect(await read()).toMatchObject({
+			const ready = await read();
+			expect(ready).toMatchObject({
 				body_generation_status: "ready",
 				body_generation_external_id: "body",
 				last_seen_at: at,
 			});
+			expect(ready?.updated_at).toBeTruthy();
+			expect(ready?.updated_at).not.toBe(at);
 			await db.run(sql`INSERT INTO ${coreTable(db, tediApprovalRequests)}(id,tedi_id,org_id,action_type,description,payload,status,created_at,expires_at)
    VALUES ('approval','tedi','org','tool','Tool','{"kind":"repo_commit"}','approved',${at},${at})`);
 			const approval = await getTediRuntimeApproval(db, "approval");

@@ -76,7 +76,7 @@ export async function markTediRuntimeBodyGenerationReady(
 ): Promise<void> {
 	await db.run(sql`UPDATE ${coreTable(db, tedis)} SET body_generation_status = 'ready',
   body_generation_external_id = ${input.externalId}, body_generation_heartbeat_at = ${input.at},
-  last_seen_at = ${input.at}, updated_at = ${input.at}
+  last_seen_at = ${input.at}, updated_at = CURRENT_TIMESTAMP
   WHERE id = ${input.tediId} AND body_generation_id = ${input.generationId}`);
 }
 
