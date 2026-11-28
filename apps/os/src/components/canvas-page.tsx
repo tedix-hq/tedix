@@ -12,6 +12,7 @@ import { useOsWorkspaceDirectory } from "@/components/os-organization-identity";
 import {
 	ArrowLeft,
 	ArrowsOut,
+	ChatCircle,
 	FileX,
 	ListChecks,
 	FolderOpen,
@@ -266,6 +267,32 @@ export function isCanvasSimpleMode(input: {
 		input.requestedPane === undefined &&
 		input.unresolvedWorkpiece === null
 	);
+}
+
+export const WORKSPACE_CHAT_PANE_ID = "workspace-chat-pane";
+
+/** Whether the person last hid the chat beside an open item; remembered per browser. */
+export const CANVAS_CHAT_COLLAPSED_KEY = "tedix-os:canvas-chat-collapsed";
+
+export function restoreCanvasChatCollapsed(
+	storage: Pick<Storage, "getItem"> | null,
+): boolean {
+	try {
+		return storage?.getItem(CANVAS_CHAT_COLLAPSED_KEY) === "true";
+	} catch {
+		return false;
+	}
+}
+
+export function persistCanvasChatCollapsed(
+	storage: Pick<Storage, "setItem"> | null,
+	collapsed: boolean,
+) {
+	try {
+		storage?.setItem(CANVAS_CHAT_COLLAPSED_KEY, String(collapsed));
+	} catch {
+		// Remembering the chat's fold is a convenience; the toggle still works.
+	}
 }
 
 /**
@@ -595,6 +622,21 @@ export function CanvasPage({
 	const [resourceRailOpen, setResourceRailOpen] = useState(
 		(requestedPane ?? (requestedDoc ? "workpiece" : "chat")) === "resources",
 	);
+	const [chatCollapsed, setChatCollapsed] = useState(() =>
+		restoreCanvasChatCollapsed(window.localStorage),
+	);
+	// A link that asks for a conversation (an unread row, a notification)
+	// shows the chat on a wide screen too, without changing the saved choice.
+	useEffect(() => {
+		if (requestedPane === "chat" && requestedConversation)
+			setChatCollapsed(false);
+	}, [requestedPane, requestedConversation]);
+	const toggleChatCollapsed = () => {
+		setChatCollapsed((value) => {
+			persistCanvasChatCollapsed(window.localStorage, !value);
+			return !value;
+		});
+	};
 	// The open app's status and actions render into the tab row, so the app
 	// view keeps one toolbar instead of stacking a second one under the tabs.
 	const [workpieceActionsSlot, setWorkpieceActionsSlot] =
@@ -1482,6 +1524,7 @@ export function CanvasPage({
 		if (workspaceId === null || chatViewOnly) return;
 		return hostWorkspaceChatDrafts(workspaceId, () => {
 			setFocusMode(false);
+			setChatCollapsed(false);
 			setConversationListOpen(false);
 			setMobilePane("chat");
 		});
@@ -1553,6 +1596,7 @@ export function CanvasPage({
 		setTransitionEnabled(true);
 		setActiveConversationId(conversationId);
 		setConversationListOpen(false);
+		setChatCollapsed(false);
 		if (narrow) {
 			setMobilePane("chat");
 			setResourceRailOpen(false);
@@ -1630,7 +1674,9 @@ export function CanvasPage({
 			Math.max(latest, participant.location?.chatAt ?? 0),
 		0,
 	);
-	const chatHidden = narrow && mobilePane !== "chat";
+	const chatCollapsedActive = chatCollapsed && stageOpen;
+	const chatHidden = narrow ? mobilePane !== "chat" : chatCollapsedActive;
+	const resizerVisible = stageOpen && !chatCollapsedActive;
 	const unread = useWorkspaceUnread(workspaceId ?? "", {
 		enabled: workspaceId !== null,
 		signal: `${chatAt}:${peerChatAt}`,
@@ -1994,6 +2040,7 @@ export function CanvasPage({
 				width="bleed"
 				className="canvas-surface"
 				data-canvas-focus={focusMode || undefined}
+				data-chat-collapsed={chatCollapsedActive || undefined}
 				data-mobile-pane={mobilePane}
 				data-resource-rail-open={resourceRailOpen}
 				data-resizing-panel={resizingPanel || undefined}
@@ -2086,6 +2133,32 @@ export function CanvasPage({
 							className="canvas-pane-toolbar"
 							role="group"
 						>
+							{stageOpen ? (
+								<Button
+									aria-controls={WORKSPACE_CHAT_PANE_ID}
+									aria-expanded={!chatCollapsed}
+									aria-label={
+										chatCollapsed && unread?.chat
+											? `Show chat, ${unread.chat} unread`
+											: chatCollapsed
+												? "Show chat"
+												: "Hide chat"
+									}
+									className="canvas-chat-toggle"
+									icon={
+										<ChatCircle
+											size={16}
+											weight={
+												chatCollapsed && unread?.chat ? "fill" : "regular"
+											}
+										/>
+									}
+									onClick={toggleChatCollapsed}
+									size="icon-sm"
+									title={chatCollapsed ? "Show chat" : "Hide chat"}
+									variant="ghost"
+								/>
+							) : null}
 							<Button
 								aria-controls={WORKSPACE_OUTPUTS_PANEL_ID}
 								aria-expanded={outputsPanelExpanded}
@@ -2166,9 +2239,12 @@ export function CanvasPage({
 						ref={pushVisibilityRef}
 					/>
 					<aside
+						aria-hidden={chatHidden || undefined}
 						aria-label="Workspace chat"
 						className="canvas-chat-pane"
 						data-simple-mode={simpleMode}
+						id={WORKSPACE_CHAT_PANE_ID}
+						inert={chatHidden}
 						ref={chatPaneRef}
 					>
 						<ChatOutputLinkContext.Provider value={chatOutputLinks}>
@@ -2213,7 +2289,7 @@ export function CanvasPage({
 					</aside>
 					{/* Stays in place while the pane is closed, so its width can animate. */}
 					<div
-						aria-hidden={!stageOpen || undefined}
+						aria-hidden={!resizerVisible || undefined}
 						aria-label="Resize side panel"
 						aria-orientation="vertical"
 						aria-valuemax={CANVAS_PANEL_WIDTH_MAX}
@@ -2264,7 +2340,7 @@ export function CanvasPage({
 						onPointerCancel={stopResizingPanel}
 						onLostPointerCapture={stopResizingPanel}
 						role="separator"
-						tabIndex={stageOpen ? 0 : -1}
+						tabIndex={resizerVisible ? 0 : -1}
 					/>
 					<section
 						aria-label="Side panel"

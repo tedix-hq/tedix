@@ -1409,6 +1409,17 @@
 	display: none;
 }
 
+@media (min-width: 960px) {
+	.canvas-surface[data-chat-collapsed] .canvas-chat-pane,
+	.canvas-surface[data-chat-collapsed] .canvas-chat-resizer {
+		display: none;
+	}
+
+	.canvas-surface[data-chat-collapsed] .canvas-stage {
+		flex: 1 1 0;
+	}
+}
+
 /* Card review: each new card arrives with a short rise; reduced motion keeps it still. */
 @keyframes card-review-arrive {
 	from {

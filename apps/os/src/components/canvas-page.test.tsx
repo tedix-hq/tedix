@@ -355,9 +355,13 @@ vi.mock("@/components/output-export-buttons", () => ({
 import "@/components/canvas-doc-panel";
 
 import {
+	CANVAS_CHAT_COLLAPSED_KEY,
 	CANVAS_PANEL_WIDTH_DEFAULT,
 	CANVAS_STAGE_CLOSE_SETTLE_MS,
+	WORKSPACE_CHAT_PANE_ID,
+	persistCanvasChatCollapsed,
 	persistCanvasStageClosed,
+	restoreCanvasChatCollapsed,
 	restoreCanvasStageClosed,
 	CANVAS_PANEL_WIDTH_KEY,
 	CANVAS_PANEL_WIDTH_MAX,
@@ -1035,6 +1039,25 @@ describe("Canvas workbench state", () => {
 		expect(restoreCanvasPanelWidth({ getItem: () => "invalid" })).toBe(
 			CANVAS_PANEL_WIDTH_DEFAULT,
 		);
+	});
+
+	it("remembers whether the chat was hidden beside an open item", () => {
+		const store = new Map<string, string>();
+		const storage = {
+			getItem: (key: string) => store.get(key) ?? null,
+			setItem: (key: string, value: string) => void store.set(key, value),
+		};
+		expect(restoreCanvasChatCollapsed(storage)).toBe(false);
+		persistCanvasChatCollapsed(storage, true);
+		expect(store.get(CANVAS_CHAT_COLLAPSED_KEY)).toBe("true");
+		expect(restoreCanvasChatCollapsed(storage)).toBe(true);
+		expect(
+			restoreCanvasChatCollapsed({
+				getItem: () => {
+					throw new Error("blocked");
+				},
+			}),
+		).toBe(false);
 	});
 
 	it("selects the neighboring workpiece when the active tab closes", () => {
@@ -3428,6 +3451,115 @@ describe("CanvasPage chat-first workspace", () => {
 		expect(container.querySelector(".canvas-stage")).toBe(stage);
 		expect(stage.getAttribute("aria-hidden")).toBe("true");
 		expect(stage.hasAttribute("inert")).toBe(true);
+	});
+
+	it("toggles the workspace chat pane beside the Files toggle and keeps chat mounted", async () => {
+		try {
+			mockLists();
+			routing.search = {
+				workpiece: `output:${OUTPUT_ID}`,
+				conversation: "conv-1",
+			};
+			const container = renderPage();
+			await flush();
+
+			const surface = container.querySelector(".canvas-surface")!;
+			const toolbar = container.querySelector(
+				'[role="group"][aria-label="Workspace panes"]',
+			)!;
+			const chatPane = container.querySelector(
+				`#${WORKSPACE_CHAT_PANE_ID}`,
+			) as HTMLElement;
+			const chatThread = container.querySelector('[data-chat-thread="conv-1"]');
+			const resizer = container.querySelector(
+				".canvas-chat-resizer",
+			) as HTMLElement;
+			const hideChat = toolbar.querySelector(
+				'button[aria-label="Hide chat"]',
+			) as HTMLButtonElement;
+			const filesToggle = toolbar.querySelector(
+				".canvas-files-toggle",
+			) as HTMLButtonElement;
+
+			expect(hideChat).not.toBeNull();
+			expect(filesToggle).not.toBeNull();
+			expect(hideChat.getAttribute("aria-controls")).toBe(
+				WORKSPACE_CHAT_PANE_ID,
+			);
+			expect(hideChat.getAttribute("aria-expanded")).toBe("true");
+			expect(surface.hasAttribute("data-chat-collapsed")).toBe(false);
+			expect(chatPane.hasAttribute("aria-hidden")).toBe(false);
+			expect(chatPane.hasAttribute("inert")).toBe(false);
+			expect(resizer.getAttribute("tabindex")).toBe("0");
+
+			// Hide chat: keeps the open output visible, keeps chat mounted, and
+			// does not disturb the Files toggle.
+			const filesExpandedBefore = filesToggle.getAttribute("aria-expanded");
+			click(hideChat);
+			await flush();
+
+			const showChat = toolbar.querySelector(
+				'button[aria-label="Show chat"]',
+			) as HTMLButtonElement;
+			expect(showChat).not.toBeNull();
+			expect(showChat.getAttribute("aria-expanded")).toBe("false");
+			expect(surface.hasAttribute("data-chat-collapsed")).toBe(true);
+			expect(surface.getAttribute("data-stage-open")).toBe("true");
+			expect(chatPane.getAttribute("aria-hidden")).toBe("true");
+			expect(chatPane.hasAttribute("inert")).toBe(true);
+			expect(resizer.getAttribute("aria-hidden")).toBe("true");
+			expect(resizer.getAttribute("tabindex")).toBe("-1");
+			expect(filesToggle.getAttribute("aria-expanded")).toBe(
+				filesExpandedBefore,
+			);
+			expect(container.querySelector('[data-chat-thread="conv-1"]')).toBe(
+				chatThread,
+			);
+
+			// Reopen chat: restores the same mounted conversation instance.
+			click(showChat);
+			await flush();
+
+			expect(
+				toolbar.querySelector('button[aria-label="Hide chat"]'),
+			).not.toBeNull();
+			expect(surface.hasAttribute("data-chat-collapsed")).toBe(false);
+			expect(chatPane.hasAttribute("aria-hidden")).toBe(false);
+			expect(chatPane.hasAttribute("inert")).toBe(false);
+			expect(resizer.getAttribute("tabindex")).toBe("0");
+			expect(container.querySelector('[data-chat-thread="conv-1"]')).toBe(
+				chatThread,
+			);
+		} finally {
+			window.localStorage.removeItem(CANVAS_CHAT_COLLAPSED_KEY);
+		}
+	});
+
+	it("uncollapses chat when the side panel closes so the workspace is never blank", async () => {
+		try {
+			mockLists();
+			window.localStorage.setItem(CANVAS_CHAT_COLLAPSED_KEY, "true");
+			routing.search = { workpiece: `output:${OUTPUT_ID}` };
+			const container = renderPage();
+			await flush();
+
+			const surface = container.querySelector(".canvas-surface")!;
+			expect(surface.hasAttribute("data-chat-collapsed")).toBe(true);
+
+			click(container.querySelector(".canvas-stage-close")!);
+			await flush();
+
+			expect(surface.getAttribute("data-stage-open")).toBe("false");
+			expect(surface.hasAttribute("data-chat-collapsed")).toBe(false);
+			expect(
+				container.querySelector('button[aria-label="Show chat"]'),
+			).toBeNull();
+			expect(
+				container.querySelector('button[aria-label="Hide chat"]'),
+			).toBeNull();
+		} finally {
+			window.localStorage.removeItem(CANVAS_CHAT_COLLAPSED_KEY);
+		}
 	});
 
 	it("respects an explicit pane on a fresh workspace without inventing a document to pick", async () => {

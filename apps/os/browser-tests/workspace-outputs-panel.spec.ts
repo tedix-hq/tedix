@@ -205,11 +205,67 @@ try {
 		await page
 			.locator('ul[aria-label="Files"] [aria-current="true"]')
 			.waitFor();
+		const chatPane = page.getByRole("complementary", {
+			name: "Workspace chat",
+		});
 		assert(
-			await page
-				.getByRole("complementary", { name: "Workspace chat" })
-				.isVisible(),
+			await chatPane.isVisible(),
 			`${label}: chat stays beside the opened output`,
+		);
+
+		// Chat toggle beside Files: keyboard Hide chat reclaims space and keeps
+		// the selected output visible; Show chat restores the unsent draft.
+		const panesToolbar = page.getByRole("group", { name: "Workspace panes" });
+		const hideChat = panesToolbar.getByRole("button", { name: "Hide chat" });
+		await hideChat.waitFor();
+		assert.equal(
+			await hideChat.getAttribute("aria-expanded"),
+			"true",
+			`${label}: Hide chat starts expanded`,
+		);
+		const composer = chatPane.locator("textarea").first();
+		await composer.waitFor();
+		await composer.fill("Unsent workspace draft");
+		const stage = page.locator(".canvas-stage");
+		const stageBoxBefore = await stage.boundingBox();
+		assert(stageBoxBefore, `${label}: stage has a box before hiding chat`);
+
+		await hideChat.focus();
+		await page.keyboard.press("Enter");
+		const showChat = panesToolbar.getByRole("button", { name: "Show chat" });
+		await showChat.waitFor();
+		assert.equal(
+			await showChat.getAttribute("aria-expanded"),
+			"false",
+			`${label}: Show chat reports collapsed`,
+		);
+		assert.equal(
+			await chatPane.isVisible(),
+			false,
+			`${label}: chat pane is hidden`,
+		);
+		const stageBoxAfter = await stage.boundingBox();
+		assert(stageBoxAfter, `${label}: stage stays visible while chat is hidden`);
+		assert(
+			stageBoxAfter.width > stageBoxBefore.width + 200,
+			`${label}: hiding chat reclaims space for the open item (${stageBoxBefore.width} -> ${stageBoxAfter.width})`,
+		);
+		assert(
+			stageBoxAfter.x <= 1,
+			`${label}: open item expands to the left edge (x=${stageBoxAfter.x})`,
+		);
+
+		await showChat.focus();
+		await page.keyboard.press("Space");
+		await hideChat.waitFor();
+		assert(
+			await chatPane.isVisible(),
+			`${label}: Show chat reopens the chat pane`,
+		);
+		assert.equal(
+			await composer.inputValue(),
+			"Unsent workspace draft",
+			`${label}: reopening chat keeps the unsent draft`,
 		);
 
 		// One toggle, in the top bar: collapse, and the choice survives a reload.
