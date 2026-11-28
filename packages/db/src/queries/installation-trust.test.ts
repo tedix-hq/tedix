@@ -10,6 +10,7 @@ import { getInstallationTrustPolicy } from "./installation-trust";
 
 const databases: DatabaseSync[] = [];
 afterEach(() => {
+	vi.restoreAllMocks();
 	for (const sqlite of databases.splice(0)) sqlite.close();
 });
 
@@ -46,27 +47,35 @@ function fixture() {
 }
 
 describe("installation trust authority", () => {
-	it("shares system heads across clients and slugs only within an invocation", async () => {
-		const { db, insert, sqlite } = fixture();
-		await insert();
-		await insert({ id: "other", slug: "other" });
-		const select = vi.spyOn(sqlite, "prepare");
-		const another = createDbSession(db.$client).db;
-		await withD1Ledger("request", async () => {
-			expect(await getInstallationTrustPolicy(db)).toEqual(policy);
-			expect(await getActiveSystemPolicy(another, "other")).not.toBeNull();
-			await Promise.all(
-				Array.from({ length: 16 }, () =>
-					getActiveSystemPolicy(createDbSession(db.$client).db, "other"),
-				),
-			);
-			expect(select).toHaveBeenCalledTimes(1);
-		});
-		await insert({ id: "revoked", version: 2, status: "archived" });
-		await withD1Ledger("next request", async () => {
-			expect(await getInstallationTrustPolicy(another)).toBeNull();
-		});
-	});
+	it.each([0, 0.99])(
+		"shares system heads across clients and slugs only within an invocation (sampling draw %s)",
+		async (samplingDraw) => {
+			const { db, insert, sqlite } = fixture();
+			await insert();
+			await insert({ id: "other", slug: "other" });
+			vi.spyOn(Math, "random").mockReturnValue(samplingDraw);
+			const select = vi.spyOn(sqlite, "prepare");
+			const another = createDbSession(db.$client).db;
+			await withD1Ledger("request", async () => {
+				expect(await getInstallationTrustPolicy(db)).toEqual(policy);
+				expect(await getActiveSystemPolicy(another, "other")).not.toBeNull();
+				await Promise.all(
+					Array.from({ length: 16 }, () =>
+						getActiveSystemPolicy(createDbSession(db.$client).db, "other"),
+					),
+				);
+				// Replica sampling adds a telemetry probe, never another policy read.
+				expect(select.mock.calls.map(([sql]) => sql)).toEqual([
+					expect.stringContaining('from "policy_packs"'),
+					...(samplingDraw === 0 ? ["SELECT 1"] : []),
+				]);
+			});
+			await insert({ id: "revoked", version: 2, status: "archived" });
+			await withD1Ledger("next request", async () => {
+				expect(await getInstallationTrustPolicy(another)).toBeNull();
+			});
+		},
+	);
 
 	it("requires an exact ownerless system publication", async () => {
 		for (const overrides of [
