@@ -176,18 +176,74 @@ export async function lexicalRecall(
 	const parsed = recallTerms(query);
 	if (coreStore(db) === "postgres") {
 		if (!parsed.length) return [];
-		const vector = sql`to_tsvector('simple', coalesce(${memoryFacts.summary}, '') || E'\\n' || ${memoryFacts.content}) || setweight(to_tsvector('simple', coalesce((
+		const match = sql`to_tsquery('simple', ${parsed.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
+		// idx_memory_facts_recall_content_gin covers exactly this expression; keep
+		// them textually identical or Postgres cannot match the index.
+		const contentVector = sql`to_tsvector('simple', coalesce(${memoryFacts.summary}, '') || E'\\n' || ${memoryFacts.content})`;
+		const vector = sql`${contentVector} || setweight(to_tsvector('simple', coalesce((
 			SELECT string_agg(ent.display_name, ' ') FROM memory_entity_mentions m
 			JOIN memory_entity_resolutions r ON r.mention_id = m.id AND r.organization_id = ${memoryFacts.organizationId} AND r.status = 'active' AND r.valid_to IS NULL
 			JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = ${memoryFacts.organizationId} AND ent.status = 'active'
 			WHERE m.source_fact_id = ${memoryFacts.id} AND m.organization_id = ${memoryFacts.organizationId}
 		), '')), 'A')`;
-		const match = sql`to_tsquery('simple', ${parsed.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
 		const score = sql<number>`ts_rank(${vector}, ${match})`;
+		// The full vector @@ match decomposes into a content match or an
+		// entity-name match, so candidates come from two bounded arms instead of
+		// ranking every organization fact: the GIN content index, and entity
+		// names resolved entity-first through idx_memory_entities_recall_name_gin.
+		// ts_rank still uses the unchanged combined vector, so scores and order
+		// are identical; eligibility and the tenant fence apply once, outside.
+		const mention = coreTable(db, d1MemoryEntityMentions);
+		const resolution = coreTable(db, d1MemoryEntityResolutions);
+		const entity = coreTable(db, d1MemoryEntities);
+		const organizationId = scope.organizationId;
+		const contentArm = db
+			.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
+			.from(memoryFacts)
+			.where(
+				and(
+					eq(memoryFacts.organizationId, organizationId),
+					sql`${contentVector} @@ ${match}`,
+				),
+			);
+		// Drive from the entity name match so the GIN index bounds the arm;
+		// mentions and resolutions only fan out from the matching entities.
+		const entityArm = db
+			.select({ factId: sql<string>`${mention.sourceFactId}`.as("fact_id") })
+			.from(entity)
+			.innerJoin(
+				resolution,
+				and(
+					eq(resolution.entityId, entity.id),
+					eq(resolution.organizationId, organizationId),
+					sql`${resolution.status} = 'active'`,
+					isNull(resolution.validTo),
+				),
+			)
+			.innerJoin(
+				mention,
+				and(
+					eq(mention.id, resolution.mentionId),
+					eq(mention.organizationId, organizationId),
+				),
+			)
+			.where(
+				and(
+					eq(entity.organizationId, organizationId),
+					sql`${entity.status} = 'active'`,
+					sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
+				),
+			);
 		return db
 			.select({ factId: memoryFacts.id, score: score.as("lexical_score") })
 			.from(memoryFacts)
-			.where(and(eligible(db, scope), sql`${vector} @@ ${match}`))
+			.where(
+				and(
+					eligible(db, scope),
+					// bound-params: the union is a subquery, not a bound list.
+					inArray(memoryFacts.id, pgUnion(contentArm, entityArm)),
+				),
+			)
 			.orderBy(desc(score), memoryFacts.id)
 			.limit(40);
 	}
