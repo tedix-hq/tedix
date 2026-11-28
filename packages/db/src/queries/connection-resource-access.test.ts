@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { eq } from "drizzle-orm";
 import { afterEach, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { apps } from "../schema/apps";
@@ -12,6 +13,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	filterAppConnectionResourceTools,
+	filterAppConnectionResourceToolsForApps,
 	getAggregateConnectionSourceTool,
 } from "./app-records";
 import { resolveSkillMcpAppBindings } from "./cognitive/skill-mcp-bindings";
@@ -28,7 +30,7 @@ const policy = [
 	{ resourceType: "github_repository" as const, resourceId: "example/repo-x" },
 ];
 
-async function fixture() {
+async function fixture(options?: Parameters<typeof createD1Facade>[1]) {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys = OFF");
@@ -43,7 +45,7 @@ async function fixture() {
 			skillEntries,
 		),
 	);
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = createDbClient(createD1Facade(sqlite, options));
 	await db.insert(organizations).values([
 		{ id: "org-a", name: "Example", slug: "example" },
 		{ id: "org-b", name: "Other", slug: "other" },
@@ -154,6 +156,67 @@ it("uses one decision for discovery and skill binding and observes revocation", 
 			content: content("issue_write"),
 		}),
 	).rejects.toThrow("Connection resource limits");
+});
+
+it("batches connection-resource reads across apps in one organization", async () => {
+	let prepares = 0;
+	const { db, app, tools } = await fixture({
+		onPrepare: () => {
+			prepares += 1;
+		},
+	});
+	const [secondApp] = await db
+		.insert(apps)
+		.values({
+			id: "github-app-2",
+			slug: "github-2",
+			name: "GitHub 2",
+			organizationId: "org-a",
+			metadata: app.metadata,
+		})
+		.returning();
+	for (const mcpToolName of ["issue_write", "transfer_issue"])
+		await db.insert(appTools).values({
+			id: `second-${mcpToolName}`,
+			appId: secondApp!.id,
+			toolId: mcpToolName,
+			title: mcpToolName,
+			toolTypeId: "mcp",
+			enabled: true,
+			config: {
+				transport: "mcp",
+				mcpServerUrl: "https://api.githubcopilot.com/mcp/",
+				mcpToolName,
+				auth: { type: "connection", connectionId: "github" },
+			},
+			createdAt: "now",
+			updatedAt: "now",
+		});
+	const secondTools = await db
+		.select()
+		.from(appTools)
+		.where(eq(appTools.appId, secondApp!.id));
+	await setOrganizationConnectionAllowedResources(
+		db,
+		"org-a",
+		"github",
+		policy,
+	);
+
+	prepares = 0;
+	const individual = [
+		await filterAppConnectionResourceTools(db, app, tools),
+		await filterAppConnectionResourceTools(db, secondApp!, secondTools),
+	];
+	const individualPrepares = prepares;
+	prepares = 0;
+	const batched = await filterAppConnectionResourceToolsForApps(db, [
+		{ app, tools },
+		{ app: secondApp!, tools: secondTools },
+	]);
+	expect(batched).toEqual(individual);
+	expect(prepares).toBe(1);
+	expect(prepares).toBeLessThan(individualPrepares);
 });
 
 it("resolves shared source tools through the aggregate ownership rule and refuses another tenant", async () => {

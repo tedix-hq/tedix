@@ -50,18 +50,26 @@ import { withTransientD1ReadRetry } from "../utils/d1-retry";
 import { aggregateAppEntryMatchesSql } from "./aggregate-app-links";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 
-/** Apply the execution resolver to the tools offered by discovery and skill binding. */
-export async function filterAppConnectionResourceTools<
-	T extends { config: typeof schemaAppTools.$inferSelect.config },
->(
-	db: DbClient,
+type AppToolConfig = typeof schemaAppTools.$inferSelect.config;
+
+type ConnectionToolCandidate<T extends { config: AppToolConfig }> = {
+	tool: T;
+	config: AppToolConfig;
+	auth: Record<string, unknown> | undefined;
+	providerId: string | undefined;
+	instanceId: string | undefined;
+	bypass: boolean;
+};
+
+function appConnectionToolCandidates<T extends { config: AppToolConfig }>(
 	app: Pick<typeof schemaApps.$inferSelect, "organizationId" | "metadata">,
 	tools: T[],
-): Promise<T[]> {
+): ConnectionToolCandidate<T>[] {
 	const defaults = app.metadata?.mcpConfig;
-	const candidates = tools.map((tool) => {
+	return tools.map((tool) => {
 		const config = tool.config;
-		const auth = isRecord(config?.auth) ? config.auth : undefined;
+		const authValue = config?.auth;
+		const auth = isRecord(authValue) ? authValue : undefined;
 		const ownProvider =
 			typeof auth?.connectionId === "string" ? auth.connectionId : undefined;
 		const providerId =
@@ -88,33 +96,52 @@ export async function filterAppConnectionResourceTools<
 			bypass: !providerId || scope === "user",
 		};
 	});
-	const tenant = candidates.filter((candidate) => !candidate.bypass);
-	if (!tenant.length) return tools;
-	const key = (providerId: string, id: string) =>
-		JSON.stringify([providerId, id]);
-	const pairs = tenant.flatMap(({ providerId, instanceId }) =>
-		providerId && instanceId ? [{ providerId, id: instanceId }] : [],
-	);
+}
+
+type AppConnectionResourceAccess = {
+	providerLimits: Map<
+		string,
+		Awaited<
+			ReturnType<typeof listOrganizationConnectionAllowedResources>
+		>[number]["allowedResources"]
+	>;
+	instances: Map<
+		string,
+		Awaited<ReturnType<typeof listOrganizationConnectionInstances>>[number]
+	>;
+};
+
+const connectionInstanceKey = (providerId: string, id: string) =>
+	JSON.stringify([providerId, id]);
+
+async function loadAppConnectionResourceAccess(
+	db: DbClient,
+	organizationId: string,
+	providerIds: string[],
+	pairs: { providerId: string; id: string }[],
+): Promise<AppConnectionResourceAccess> {
 	const [policies, rows] = await Promise.all([
-		listOrganizationConnectionAllowedResources(
-			db,
-			app.organizationId,
-			tenant.flatMap((candidate) =>
-				candidate.providerId ? [candidate.providerId] : [],
-			),
-		),
-		listOrganizationConnectionInstances(db, app.organizationId, pairs),
+		listOrganizationConnectionAllowedResources(db, organizationId, providerIds),
+		listOrganizationConnectionInstances(db, organizationId, pairs),
 	]);
-	const providerLimits = new Map(
-		policies.map((row) => [row.providerId, row.allowedResources]),
-	);
-	const instances = new Map(
-		rows.map((row) => [key(row.providerId, row.id), row]),
-	);
+	return {
+		providerLimits: new Map(
+			policies.map((row) => [row.providerId, row.allowedResources]),
+		),
+		instances: new Map(
+			rows.map((row) => [connectionInstanceKey(row.providerId, row.id), row]),
+		),
+	};
+}
+
+function applyAppConnectionResourceAccess<T extends { config: AppToolConfig }>(
+	candidates: ConnectionToolCandidate<T>[],
+	access: AppConnectionResourceAccess,
+): T[] {
 	return candidates
 		.filter(({ config, auth, providerId, instanceId, bypass }) => {
 			if (bypass || !providerId) return true;
-			const allowedResources = providerLimits.get(providerId) ?? null;
+			const allowedResources = access.providerLimits.get(providerId) ?? null;
 			const effectiveConfig =
 				auth?.type && auth.type !== "connection"
 					? config
@@ -131,7 +158,9 @@ export async function filterAppConnectionResourceTools<
 			)
 				return false;
 			if (!instanceId) return true;
-			const instance = instances.get(key(providerId, instanceId));
+			const instance = access.instances.get(
+				connectionInstanceKey(providerId, instanceId),
+			);
 			return Boolean(
 				instance &&
 				resolveConnectionResourceAccess({
@@ -143,6 +172,99 @@ export async function filterAppConnectionResourceTools<
 			);
 		})
 		.map((candidate) => candidate.tool);
+}
+
+/** Apply the execution resolver to the tools offered by discovery and skill binding. */
+export async function filterAppConnectionResourceTools<
+	T extends { config: AppToolConfig },
+>(
+	db: DbClient,
+	app: Pick<typeof schemaApps.$inferSelect, "organizationId" | "metadata">,
+	tools: T[],
+): Promise<T[]> {
+	const candidates = appConnectionToolCandidates(app, tools);
+	const tenant = candidates.filter((candidate) => !candidate.bypass);
+	if (!tenant.length) return tools;
+	const access = await loadAppConnectionResourceAccess(
+		db,
+		app.organizationId,
+		tenant.flatMap((candidate) =>
+			candidate.providerId ? [candidate.providerId] : [],
+		),
+		tenant.flatMap(({ providerId, instanceId }) =>
+			providerId && instanceId ? [{ providerId, id: instanceId }] : [],
+		),
+	);
+	return applyAppConnectionResourceAccess(candidates, access);
+}
+
+/**
+ * Batched {@link filterAppConnectionResourceTools} — one connection-resource
+ * read per organization instead of one per app. Entries sharing an
+ * organization share the provider-limit and instance lookups; per-app
+ * evaluation is unchanged.
+ */
+export async function filterAppConnectionResourceToolsForApps<
+	T extends { config: AppToolConfig },
+>(
+	db: DbClient,
+	entries: ReadonlyArray<{
+		app: Pick<typeof schemaApps.$inferSelect, "organizationId" | "metadata">;
+		tools: T[];
+	}>,
+): Promise<T[][]> {
+	const prepared = entries.map(({ app, tools }) => ({
+		app,
+		candidates: appConnectionToolCandidates(app, tools),
+	}));
+	const needs = new Map<
+		string,
+		{
+			providerIds: Set<string>;
+			pairs: Map<string, { providerId: string; id: string }>;
+		}
+	>();
+	for (const { app, candidates } of prepared) {
+		const tenant = candidates.filter((candidate) => !candidate.bypass);
+		if (!tenant.length) continue;
+		let need = needs.get(app.organizationId);
+		if (!need) {
+			need = { providerIds: new Set(), pairs: new Map() };
+			needs.set(app.organizationId, need);
+		}
+		for (const candidate of tenant) {
+			if (candidate.providerId) need.providerIds.add(candidate.providerId);
+			if (candidate.providerId && candidate.instanceId) {
+				const pair = {
+					providerId: candidate.providerId,
+					id: candidate.instanceId,
+				};
+				need.pairs.set(connectionInstanceKey(pair.providerId, pair.id), pair);
+			}
+		}
+	}
+	const accessByOrg = new Map<string, AppConnectionResourceAccess>();
+	await Promise.all(
+		[...needs].map(async ([organizationId, need]) => {
+			accessByOrg.set(
+				organizationId,
+				await loadAppConnectionResourceAccess(
+					db,
+					organizationId,
+					[...need.providerIds],
+					[...need.pairs.values()],
+				),
+			);
+		}),
+	);
+	return prepared.map(({ app, candidates }) => {
+		if (!candidates.some((candidate) => !candidate.bypass))
+			return candidates.map((candidate) => candidate.tool);
+		return applyAppConnectionResourceAccess(
+			candidates,
+			accessByOrg.get(app.organizationId)!,
+		);
+	});
 }
 
 type ToolSelectionOptions = {
@@ -989,39 +1111,49 @@ export async function getAppsBySlugsWithTools(
 				toolCspByToolId.set(row.appToolId, list);
 			}
 
-			return Promise.all(
-				requests.map(async (request, index) => {
-					const app = resolvedApps[index];
-					if (!app) return null;
-					const signature = appSurfaceKey("", {
-						toolIds: request.toolIds,
-						endpointPrefixes: request.endpointPrefixes,
-						projection: request.projection,
-					});
-					const tools = toolsBySelection.get(signature)?.get(app.id) ?? [];
-					const toolsWithCsp = tools.map((tool) => ({
-						...tool,
-						toolCspDomains: (toolCspByToolId.get(tool.id) ?? []).map(
-							(domain) => ({
-								toolId: tool.toolId,
-								domainType: domain.domainType,
-								domainUrl: domain.domainUrl,
-								active: domain.active ?? true,
-							}),
-						),
-					}));
-					return {
-						app,
-						tools: await filterAppConnectionResourceTools(
-							db,
-							app,
-							toolsWithCsp,
-						),
-						...(catalogSurfaces.get(app.catalogAppId ?? "") ??
-							emptyCatalogMcpSurface()),
-					};
-				}),
+			const prepared = requests.map((request, index) => {
+				const app = resolvedApps[index];
+				if (!app) return null;
+				const signature = appSurfaceKey("", {
+					toolIds: request.toolIds,
+					endpointPrefixes: request.endpointPrefixes,
+					projection: request.projection,
+				});
+				const tools = toolsBySelection.get(signature)?.get(app.id) ?? [];
+				const toolsWithCsp = tools.map((tool) => ({
+					...tool,
+					toolCspDomains: (toolCspByToolId.get(tool.id) ?? []).map(
+						(domain) => ({
+							toolId: tool.toolId,
+							domainType: domain.domainType,
+							domainUrl: domain.domainUrl,
+							active: domain.active ?? true,
+						}),
+					),
+				}));
+				return {
+					app,
+					tools: toolsWithCsp,
+					catalog:
+						catalogSurfaces.get(app.catalogAppId ?? "") ??
+						emptyCatalogMcpSurface(),
+				};
+			});
+			// One connection-resource read per organization, not per app.
+			const entries = prepared.flatMap((entry) =>
+				entry ? [{ app: entry.app, tools: entry.tools }] : [],
 			);
+			const filteredTools = await filterAppConnectionResourceToolsForApps(
+				db,
+				entries,
+			);
+			let cursor = 0;
+			return prepared.map((entry) => {
+				if (!entry) return null;
+				const tools = filteredTools[cursor] ?? [];
+				cursor += 1;
+				return { app: entry.app, tools, ...entry.catalog };
+			});
 		},
 	);
 }
