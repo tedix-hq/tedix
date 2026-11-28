@@ -1,6 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DecisionLearningContext } from "./decision-learning-context";
-import { CardFaceContext } from "./deck-presentation-context";
+import {
+	CardFaceContext,
+	DeckDraftContext,
+	type DeckCardDraft,
+} from "./deck-presentation-context";
 import { act, type ContextType } from "react";
 import { createRoot } from "react-dom/client";
 import { setOsFormattingPreferences } from "@/lib/format";
@@ -1437,4 +1441,53 @@ it("shows a short plain reason for other refusals", async () => {
 	const alert = host.querySelector('[role="alert"]')!.textContent;
 	expect(alert).toContain("The linked Work was superseded.");
 	expect(alert).not.toMatch(/[0-9a-f]{8}-/);
+});
+
+it("preserves an unsaved answer draft across remounts and clears it after save", async () => {
+	const store = new Map<string, DeckCardDraft>();
+	const draftContext = (key: string) => ({
+		key,
+		read: (k: string) => store.get(k),
+		write: (k: string, value: DeckCardDraft | null) => {
+			if (value) store.set(k, value);
+			else store.delete(k);
+		},
+		clear: (k: string) => {
+			store.delete(k);
+		},
+	});
+	const decide = vi.fn(async (_feedback: DecisionCardFeedback) => {});
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	const renderCard = (key: string, title: string) =>
+		act(async () =>
+			root.render(
+				<DeckDraftContext.Provider value={draftContext(key)}>
+					<WorkDecisionCard
+						key={key}
+						kind="question"
+						askedBy="Robin"
+						title={title}
+						actions={[{ id: "answer", label: "Answer", intent: "approve" }]}
+						onDecision={decide}
+					/>
+				</DeckDraftContext.Provider>,
+			),
+		);
+	await renderCard("decide:card-1:1", "Which rollout window should we use?");
+	await type("textarea", "Hold until Tuesday morning");
+	expect(host.querySelector("textarea")!.value).toBe(
+		"Hold until Tuesday morning",
+	);
+	// Paging to card 2 shows a clean field, and returning to card 1 restores the draft.
+	await renderCard("decide:card-2:1", "Confirm staging retention?");
+	expect(host.querySelector("textarea")!.value).toBe("");
+	await renderCard("decide:card-1:1", "Which rollout window should we use?");
+	expect(host.querySelector("textarea")!.value).toBe(
+		"Hold until Tuesday morning",
+	);
+	expect(decide).not.toHaveBeenCalled();
+	await click("Answer");
+	expect(store.has("decide:card-1:1")).toBe(false);
 });

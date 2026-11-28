@@ -9,6 +9,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-work-actor";
 import {
 	DeckCurationContext,
+	DeckDraftContext,
 	DeckFooterContext,
 	DeckNoticeContext,
 	CardFaceContext,
@@ -489,18 +490,26 @@ export function WorkDecisionCard({
 	}, [attention]);
 	const motion = useDecisionMotion();
 	const section = motion.surface;
-	const [editing, setEditing] = useState(false);
+	const deckDraft = useContext(DeckDraftContext);
+	const deckDraftRef = useRef(deckDraft);
+	deckDraftRef.current = deckDraft;
+	const savedDraft = useRef(
+		deckDraft ? deckDraft.read(deckDraft.key) : undefined,
+	).current;
+	const [editing, setEditing] = useState(savedDraft?.editing ?? false);
 	const [whyOpen, setWhyOpen] = useState(false);
 	const [whyTarget, setWhyTarget] = useState<HTMLDivElement | null>(null);
-	const [draft, setDraft] = useState(body);
+	const [draft, setDraft] = useState(savedDraft?.draft ?? body);
 	const [revising, setRevising] = useState(false);
 	const [revisionsOpen, setRevisionsOpen] = useState(false);
 	useEffect(() => {
 		if (!editing) setDraft(body);
 	}, [body, editing]);
-	const [answer, setAnswer] = useState(initialAnswer);
-	const [feedbackOpen, setFeedbackOpen] = useState(false);
-	const [feedback, setFeedback] = useState("");
+	const [answer, setAnswer] = useState(savedDraft?.answer ?? initialAnswer);
+	const [feedbackOpen, setFeedbackOpen] = useState(
+		savedDraft?.feedbackOpen ?? false,
+	);
+	const [feedback, setFeedback] = useState(savedDraft?.feedback ?? "");
 	const [reasonsOpen, setReasonsOpen] = useState(false);
 	const [confirmationId, setConfirmationId] = useState<string | null>(null);
 	const confirmation =
@@ -510,6 +519,37 @@ export function WorkDecisionCard({
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const [saved, setSaved] = useState(false);
+	useEffect(() => {
+		const store = deckDraftRef.current;
+		if (!store) return;
+		if (
+			saved ||
+			(answer === initialAnswer &&
+				draft === body &&
+				!editing &&
+				feedback === "" &&
+				!feedbackOpen)
+		) {
+			store.write(store.key, null);
+			return;
+		}
+		store.write(store.key, {
+			answer,
+			draft,
+			editing,
+			feedback,
+			feedbackOpen,
+		});
+	}, [
+		answer,
+		body,
+		draft,
+		editing,
+		feedback,
+		feedbackOpen,
+		initialAnswer,
+		saved,
+	]);
 	const inFlight = useRef(false);
 	const touch = useRef<{ x: number; y: number } | null>(null);
 	const answerAction = actions.find(
@@ -734,6 +774,7 @@ export function WorkDecisionCard({
 			});
 			setConfirmation(null);
 			setStale(null);
+			deckDraftRef.current?.clear(deckDraftRef.current.key);
 			toast.success(decisionText("Decision saved"));
 			await departure;
 			setSaved(true);

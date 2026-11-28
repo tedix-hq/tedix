@@ -30,9 +30,11 @@ import { LearnedToday } from "@/components/learned-today";
 import { DeckAttentionMetrics } from "@/components/deck-attention-metrics";
 import {
 	DeckCurationContext,
+	DeckDraftContext,
 	DeckFooterContext,
 	DeckNoticeContext,
 	CardFaceContext,
+	type DeckCardDraft,
 } from "@/components/deck-presentation-context";
 import { CardContextFeedback } from "@/components/card-context-feedback";
 import { DecisionClassCalibration } from "@/components/decision-class-calibration";
@@ -48,6 +50,7 @@ import {
 	lazy,
 	Suspense,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -76,6 +79,7 @@ import { WorkApprovalDecisionCard } from "@/components/work-approval-decision-ca
 import { OS_COPY, decisionText } from "@/shared/os-copy";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { useDecisionDeck } from "./use-decision-deck";
+import { revealDecisionCard } from "@/lib/reveal-decision-card";
 
 const deadlineLabel = (deadline: string) =>
 	/^\d{4}-\d{2}-\d{2}$/.test(deadline)
@@ -221,6 +225,30 @@ function DecisionDeckContent({
 		previous,
 		active: !waitingMode && Boolean(selected ?? focusedFactoryCard),
 	};
+	const drafts = useRef(new Map<string, DeckCardDraft>());
+	const selectedCardKey = selected
+		? `${mode}:${selected.id}:${selected.row?.request.version ?? 0}`
+		: focusedFactoryCard && focusCard
+			? `${mode}:${focusCard}`
+			: null;
+	const prevCardKey = useRef<string | null>(null);
+	const focusInCard = useRef(false);
+	useLayoutEffect(() => {
+		const previousKey = prevCardKey.current;
+		prevCardKey.current = selectedCardKey;
+		if (!previousKey || !selectedCardKey || previousKey === selectedCardKey)
+			return;
+		const root = deckRoot.current;
+		revealDecisionCard(root);
+		if (
+			focusInCard.current &&
+			(!document.activeElement || document.activeElement === document.body)
+		) {
+			root
+				?.querySelector<HTMLElement>(".fd-deck-current .fd-decision")
+				?.focus({ preventScroll: true });
+		}
+	}, [selectedCardKey, deckRoot]);
 	// Left and right arrows only move between cards: no answer, skip or
 	// learning event. A card that pages itself marks the key as handled.
 	useEffect(() => {
@@ -324,6 +352,14 @@ function DecisionDeckContent({
 				ref={deckRoot}
 				className="feed-deck fd-deck mx-auto grid w-full min-w-0 pb-8"
 				data-workspace-app-entry="decision-deck"
+				onFocusCapture={(event) => {
+					focusInCard.current = Boolean(
+						event.target instanceof Node &&
+						event.currentTarget
+							.querySelector(".fd-decision-stack")
+							?.contains(event.target),
+					);
+				}}
 			>
 				<DecisionLearningFeedback eventId={sessionLearningId} />
 				{mode === "decide" &&
@@ -498,10 +534,7 @@ function DecisionDeckContent({
 						)}
 					</div>
 				) : selected ? (
-					<div
-						key={`${mode}:${selected.id}:${selected.row?.request.version ?? 0}`}
-						className="fd-deck-current"
-					>
+					<div className="fd-deck-current">
 						<DeckNoticeContext.Provider
 							value={
 								<>
@@ -567,6 +600,7 @@ function DecisionDeckContent({
 												)}
 											{mode === "decide" && selected?.row && (
 												<CardSnooze
+													key={`snooze:${selected.row.request.id}:${selected.row.request.version}`}
 													request={selected.row.request}
 													onSnoozed={async () => {
 														clearFocusCard();
@@ -641,157 +675,183 @@ function DecisionDeckContent({
 										<OptimisticDeckDecisionContext.Provider
 											value={optimisticDecision}
 										>
-											<div
-												key={selected.id}
-												className="fd-decision-stack"
-												data-has-next={filtered.length > 1}
-												data-instant={mode === "decide"}
-											>
-												{mode === "history" ? (
-													<WorkDecisionCard
-														revisionTarget={
-															selected.row
-																? {
-																		requestId: selected.row.request.id,
-																		version: selected.row.request.version,
-																	}
-																: undefined
-														}
-														kind={current?.kind ?? "decision"}
-														title={selected.label}
-														askedBy={
-															selected.row?.askedBy ?? decisionText("Your tedi")
-														}
-														body={selected.row?.request.prompt}
-														citedSources={
-															<DecisionOutputSources
-																sources={current?.sources}
-																requestSources={
-																	selected.row?.request.metadata.decisionSources
-																}
-															/>
-														}
-														why={
-															<>
-																{selected.row && (
-																	<p data-decision-outcome>
-																		{
-																			decisionOutcome(
-																				selected.row.request,
-																				selected.row.effectiveState,
-																			)?.line
-																		}
-																	</p>
-																)}
-																<Link
-																	href={`/work/interactions/${selected.id}`}
-																>
-																	{decisionText(
-																		"Read the saved answer and history",
-																	)}
-																</Link>
-															</>
-														}
-														disabled
-														onDecision={async () => {}}
-														onNext={next}
-														onPrevious={previous}
-													/>
-												) : selected.id.startsWith("work-approval:") ? (
-													<WorkApprovalDecisionCard
-														row={decisions.work.find(
-															(row) =>
-																`work-approval:${row.proposal.id}` ===
-																selected.id,
-														)!}
-														onNext={next}
-														onPrevious={previous}
-													/>
-												) : selected.id.startsWith("approval:") ? (
-													<ApprovalDecisionCard
-														id={selected.id.slice("approval:".length)}
-														onNext={next}
-														onPrevious={previous}
-													/>
-												) : current &&
-												  (practiceMode ||
-														current.kind === "approval" ||
-														current.kind === "adr" ||
-														current.kind === "decision" ||
-														current.options.some((option) => option.effect)) ? (
-													<DecisionEnvelopeCard
-														revisionTarget={
-															selected.row
-																? {
-																		requestId: selected.row.request.id,
-																		version: selected.row.request.version,
-																	}
-																: undefined
-														}
-														decision={current}
-														requestSources={
-															selected.row?.request.metadata?.decisionSources
-														}
-														defaultLowStakesToDelegate={
-															config.defaultLowStakesToDelegate
-														}
-														askedBy={
-															practiceMode
-																? decisionText("Example")
-																: (selected.row?.askedBy ??
-																	decisionText("Your tedi"))
-														}
-														disabled={
-															mode === "history" || (!practiceMode && expired)
-														}
-														onNext={next}
-														onPrevious={previous}
-														onDecision={async (feedback, choice, elapsedMs) => {
-															if (practiceMode) {
-																setPractice((value) => [
-																	...value,
-																	{
-																		id: crypto.randomUUID(),
-																		classId: current.classId,
-																		choice,
-																		signal: feedback.signal,
-																		at: new Date().toISOString(),
-																		elapsedMs,
-																	},
-																]);
-																return;
+											<DeckDraftContext.Provider
+												value={
+													mode !== "history" && selectedCardKey
+														? {
+																key: selectedCardKey,
+																read: (key) => drafts.current.get(key),
+																write: (key, value) => {
+																	if (value) drafts.current.set(key, value);
+																	else drafts.current.delete(key);
+																},
+																clear: (key) => {
+																	drafts.current.delete(key);
+																},
 															}
-															const request = selected.row!.request;
-															const result = await respondConfirmed(
-																osApi.workInteractions,
-																envelopeAnswer(
-																	request,
-																	current,
-																	feedback,
-																	choice,
-																	elapsedMs,
-																),
-															);
-															// Outside the decide queue nothing removes the card
-															// optimistically, so read the queue again.
-															if (mode !== "decide")
-																void client.invalidateQueries({
-																	queryKey: osQuery.workInteractions.key(),
-																});
-															return result;
-														}}
-													/>
-												) : (
-													<WorkInteractionDecisionCard
-														requestId={selected.id}
-														preview={selected.row}
-														askedBy={selected.row?.askedBy}
-														autoFocus
-														onNext={next}
-														onPrevious={previous}
-													/>
-												)}
-											</div>
+														: null
+												}
+											>
+												<div
+													key={selectedCardKey ?? selected.id}
+													className="fd-decision-stack"
+													data-has-next={filtered.length > 1}
+													data-instant={mode === "decide"}
+												>
+													{mode === "history" ? (
+														<WorkDecisionCard
+															revisionTarget={
+																selected.row
+																	? {
+																			requestId: selected.row.request.id,
+																			version: selected.row.request.version,
+																		}
+																	: undefined
+															}
+															kind={current?.kind ?? "decision"}
+															title={selected.label}
+															askedBy={
+																selected.row?.askedBy ??
+																decisionText("Your tedi")
+															}
+															body={selected.row?.request.prompt}
+															citedSources={
+																<DecisionOutputSources
+																	sources={current?.sources}
+																	requestSources={
+																		selected.row?.request.metadata
+																			.decisionSources
+																	}
+																/>
+															}
+															why={
+																<>
+																	{selected.row && (
+																		<p data-decision-outcome>
+																			{
+																				decisionOutcome(
+																					selected.row.request,
+																					selected.row.effectiveState,
+																				)?.line
+																			}
+																		</p>
+																	)}
+																	<Link
+																		href={`/work/interactions/${selected.id}`}
+																	>
+																		{decisionText(
+																			"Read the saved answer and history",
+																		)}
+																	</Link>
+																</>
+															}
+															disabled
+															onDecision={async () => {}}
+															onNext={next}
+															onPrevious={previous}
+														/>
+													) : selected.id.startsWith("work-approval:") ? (
+														<WorkApprovalDecisionCard
+															row={decisions.work.find(
+																(row) =>
+																	`work-approval:${row.proposal.id}` ===
+																	selected.id,
+															)!}
+															onNext={next}
+															onPrevious={previous}
+														/>
+													) : selected.id.startsWith("approval:") ? (
+														<ApprovalDecisionCard
+															id={selected.id.slice("approval:".length)}
+															onNext={next}
+															onPrevious={previous}
+														/>
+													) : current &&
+													  (practiceMode ||
+															current.kind === "approval" ||
+															current.kind === "adr" ||
+															current.kind === "decision" ||
+															current.options.some(
+																(option) => option.effect,
+															)) ? (
+														<DecisionEnvelopeCard
+															revisionTarget={
+																selected.row
+																	? {
+																			requestId: selected.row.request.id,
+																			version: selected.row.request.version,
+																		}
+																	: undefined
+															}
+															decision={current}
+															requestSources={
+																selected.row?.request.metadata?.decisionSources
+															}
+															defaultLowStakesToDelegate={
+																config.defaultLowStakesToDelegate
+															}
+															askedBy={
+																practiceMode
+																	? decisionText("Example")
+																	: (selected.row?.askedBy ??
+																		decisionText("Your tedi"))
+															}
+															disabled={
+																mode === "history" || (!practiceMode && expired)
+															}
+															onNext={next}
+															onPrevious={previous}
+															onDecision={async (
+																feedback,
+																choice,
+																elapsedMs,
+															) => {
+																if (practiceMode) {
+																	setPractice((value) => [
+																		...value,
+																		{
+																			id: crypto.randomUUID(),
+																			classId: current.classId,
+																			choice,
+																			signal: feedback.signal,
+																			at: new Date().toISOString(),
+																			elapsedMs,
+																		},
+																	]);
+																	return;
+																}
+																const request = selected.row!.request;
+																const result = await respondConfirmed(
+																	osApi.workInteractions,
+																	envelopeAnswer(
+																		request,
+																		current,
+																		feedback,
+																		choice,
+																		elapsedMs,
+																	),
+																);
+																// Outside the decide queue nothing removes the card
+																// optimistically, so read the queue again.
+																if (mode !== "decide")
+																	void client.invalidateQueries({
+																		queryKey: osQuery.workInteractions.key(),
+																	});
+																return result;
+															}}
+														/>
+													) : (
+														<WorkInteractionDecisionCard
+															requestId={selected.id}
+															preview={selected.row}
+															askedBy={selected.row?.askedBy}
+															autoFocus
+															onNext={next}
+															onPrevious={previous}
+														/>
+													)}
+												</div>
+											</DeckDraftContext.Provider>
 										</OptimisticDeckDecisionContext.Provider>
 									</ProposerContext.Provider>
 								</DeckFooterContext.Provider>

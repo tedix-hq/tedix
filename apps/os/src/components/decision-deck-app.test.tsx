@@ -993,3 +993,37 @@ it("keeps a failed-then-successful first read quiet and counts only the full set
 	expect(host.textContent).not.toContain("Counting cards…");
 	expect(host.textContent).toContain("1 of 1");
 });
+
+it("keeps phone Next button mounted and focused across Next and Previous", async () => {
+	const first = linkedRow(
+		"11111111-1111-4111-8111-111111111111",
+		"Which rollout window should we use?",
+	);
+	const second = linkedRow(
+		"22222222-2222-4222-8222-222222222222",
+		"Confirm the staging retention period?",
+	);
+	await mount({ rows: [first, second] });
+
+	const phoneNext = host.querySelector<HTMLButtonElement>(
+		'.fd-deck-phone-paging button[aria-label="Next"]',
+	)!;
+	expect(phoneNext).toBeTruthy();
+	phoneNext.focus();
+	await act(async () => {
+		phoneNext.click();
+	});
+	expect(host.textContent).toContain("2 of 2");
+	expect(document.activeElement).toBe(phoneNext);
+
+	const phonePrevious = host.querySelector<HTMLButtonElement>(
+		'.fd-deck-phone-paging button[aria-label="Previous"]',
+	)!;
+	phonePrevious.focus();
+	await act(async () => {
+		phonePrevious.click();
+	});
+	expect(host.textContent).toContain("1 of 2");
+	expect(document.activeElement).toBe(phonePrevious);
+	expect(writes.save).not.toHaveBeenCalled();
+});

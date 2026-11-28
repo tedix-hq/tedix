@@ -344,6 +344,131 @@ try {
 		);
 		console.log(`PASS 375x812 ${mode}: tall header + multi-option footer`);
 	}
+	// At 375x812 dark, paging Next after the page has scrolled must reveal the
+	// next card heading below the sticky toolbar, preserve 44px footer controls,
+	// and keep keyboard focus intact.
+	await page.setViewportSize({ width: 375, height: 812 });
+	await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+	await page.goto(`${origin}/work?view=deck`);
+	await page.locator(".fd-deck-current .fd-card").waitFor();
+	await page.evaluate(() => {
+		document.documentElement.classList.add("dark");
+		const pageEl = document.querySelector<HTMLElement>('[data-slot="page"]')!;
+		const spacer = document.createElement("div");
+		spacer.style.height = "280px";
+		spacer.style.flexShrink = "0";
+		pageEl.appendChild(spacer);
+		pageEl.scrollTop = 246;
+	});
+	const firstTitle = await page
+		.locator('.fd-deck-current [data-slot="card-title"]')
+		.innerText();
+	const phoneNext = page.locator(
+		'.fd-deck-phone-paging button[aria-label="Next"]',
+	);
+	await phoneNext.focus();
+	await page.keyboard.press("Enter");
+	await page.waitForFunction(
+		(previous) =>
+			document
+				.querySelector<HTMLElement>('.fd-deck-current [data-slot="card-title"]')
+				?.innerText.trim() !== previous.trim(),
+		firstTitle,
+	);
+	const afterNext = await page.evaluate(() => {
+		const toolbar = document
+			.querySelector<HTMLElement>(".fd-work-toolbar-slot")!
+			.getBoundingClientRect();
+		const card = document
+			.querySelector<HTMLElement>(".fd-deck-current .fd-card")!
+			.getBoundingClientRect();
+		const title = document
+			.querySelector<HTMLElement>('.fd-deck-current [data-slot="card-title"]')!
+			.getBoundingClientRect();
+		const footer = document
+			.querySelector<HTMLElement>('.fd-deck-current [data-slot="card-footer"]')!
+			.getBoundingClientRect();
+		const shortButtons = [
+			...document.querySelectorAll<HTMLElement>(
+				'.fd-deck-current [data-slot="card-footer"] button',
+			),
+		]
+			.filter((button) => button.getClientRects().length)
+			.map((button) => ({
+				label: (button.getAttribute("aria-label") || button.textContent || "")
+					.trim()
+					.slice(0, 24),
+				height: Math.round(button.getBoundingClientRect().height),
+			}))
+			.filter((button) => button.height < 44);
+		return {
+			toolbarBottom: Math.round(toolbar.bottom),
+			cardTop: Math.round(card.top),
+			cardBottom: Math.round(card.bottom),
+			titleTop: Math.round(title.top),
+			footerBottom: Math.round(footer.bottom),
+			shortButtons,
+			activeAria: document.activeElement?.getAttribute("aria-label") ?? null,
+		};
+	});
+	assert(
+		afterNext.cardTop >= afterNext.toolbarBottom,
+		`375x812 dark Next: card top ${afterNext.cardTop} behind toolbar ${afterNext.toolbarBottom}`,
+	);
+	assert(
+		afterNext.titleTop >= afterNext.toolbarBottom,
+		`375x812 dark Next: heading top ${afterNext.titleTop} behind toolbar ${afterNext.toolbarBottom}`,
+	);
+	assert(
+		afterNext.footerBottom <= afterNext.cardBottom + 1,
+		`375x812 dark Next: footer ${afterNext.footerBottom} clipped outside card ${afterNext.cardBottom}`,
+	);
+	assert.deepEqual(
+		afterNext.shortButtons,
+		[],
+		`375x812 dark Next: footer controls below 44px: ${JSON.stringify(afterNext.shortButtons)}`,
+	);
+	assert.equal(
+		afterNext.activeAria,
+		"Next",
+		"375x812 dark Next: keyboard focus stays on Next button",
+	);
+	await page.locator(".fd-deck-current .fd-decision").focus();
+	await page.evaluate(() => {
+		const pageEl = document.querySelector<HTMLElement>('[data-slot="page"]')!;
+		pageEl.scrollTop = 246;
+	});
+	await page.keyboard.press("ArrowLeft");
+	await page.waitForFunction(
+		(expected) =>
+			document
+				.querySelector<HTMLElement>('.fd-deck-current [data-slot="card-title"]')
+				?.innerText.trim() === expected.trim(),
+		firstTitle,
+	);
+	const afterArrow = await page.evaluate(() => {
+		const toolbar = document
+			.querySelector<HTMLElement>(".fd-work-toolbar-slot")!
+			.getBoundingClientRect();
+		const card = document
+			.querySelector<HTMLElement>(".fd-deck-current .fd-card")!
+			.getBoundingClientRect();
+		return {
+			toolbarBottom: Math.round(toolbar.bottom),
+			cardTop: Math.round(card.top),
+			activeTag: document.activeElement?.tagName ?? null,
+		};
+	});
+	assert(
+		afterArrow.cardTop >= afterArrow.toolbarBottom,
+		`375x812 dark ArrowLeft: card top ${afterArrow.cardTop} behind toolbar ${afterArrow.toolbarBottom}`,
+	);
+	assert.equal(
+		afterArrow.activeTag,
+		"SECTION",
+		"375x812 dark ArrowLeft: keyboard focus moves to revealed card",
+	);
+	console.log("PASS 375x812 dark: Next reveals heading and preserves focus");
 } finally {
 	await browser?.close();
 	await server.stop();

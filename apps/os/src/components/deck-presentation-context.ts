@@ -38,3 +38,19 @@ export const DeckFooterContext = createContext<ReactNode>(null);
 export const DeckCurationContext = createContext<ReactNode>(null);
 
 export const DeckNoticeContext = createContext<ReactNode>(null);
+
+export interface DeckCardDraft {
+	answer?: string;
+	draft?: string;
+	editing?: boolean;
+	feedback?: string;
+	feedbackOpen?: boolean;
+}
+
+/** In-session unsaved card drafts so paging with Next/Previous never wipes typed input. */
+export const DeckDraftContext = createContext<{
+	key: string;
+	read: (key: string) => DeckCardDraft | undefined;
+	write: (key: string, value: DeckCardDraft | null) => void;
+	clear: (key: string) => void;
+} | null>(null);
