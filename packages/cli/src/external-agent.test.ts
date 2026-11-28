@@ -528,23 +528,89 @@ describe("external-agent CLI session", () => {
 				resolveExternalAgentAuth({
 					workspace: "tedix",
 					selector: "codex-ada",
-					sessionExchangeTimeoutMs: 10,
+					sessionExchangeTimeoutMs: 50,
 					fetch: async (_url, init) => {
 						calls += 1;
 						signal = init?.signal;
 						if (stage === "headers") return new Promise<Response>(() => {});
 						if (stage === "body") return new Response(new ReadableStream());
-						await new Promise((resolve) => setTimeout(resolve, 25));
+						await new Promise((resolve) => setTimeout(resolve, 80));
 						return Response.json({ error: "late" }, { status: 503 });
 					},
 				}),
 			).rejects.toThrow("credential exchange timed out");
 			expect(signal?.aborted).toBe(true);
-			await new Promise((resolve) => setTimeout(resolve, 40));
+			await new Promise((resolve) => setTimeout(resolve, 100));
 			expect(calls).toBe(1);
 			expect(externalAgentStatus("tedix")).toEqual(before);
 		},
 	);
+
+	test("treats post-lock expired deadline as timeout without discarding session or skipping validation", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-deadline-"));
+		dirs.push(configDir);
+		process.env.TEDIX_CONFIG_DIR = configDir;
+		process.env.TEDIX_AGENT_SESSION = "codex:session-1";
+		writeExternalAgentProfile("tedix", {
+			organizationId: ORG,
+			principalId: PRINCIPAL,
+			key: "codex-ada",
+			displayName: "Ada Codex",
+			apiKeyId: "key-1",
+			rawApiKey: "secret",
+			scopes: ["platform:admin"],
+			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+			createdAt: "2026-07-22T00:00:00.000Z",
+			sessions: {},
+		});
+		await startExternalAgentSession({
+			workspace: "tedix",
+			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+			harness: "codex",
+			harnessVersion: "1.2.3",
+			modelProvider: "openai",
+			modelId: "gpt-5.6",
+			modelVersion: "2026-07-22",
+			fetch: m2mFetch(),
+		});
+		const before = externalAgentStatus("tedix");
+		await expect(
+			resolveExternalAgentAuth({
+				workspace: "tedix",
+				selector: "codex-ada",
+				sessionExchangeTimeoutMs: 0,
+				fetch: async () => {
+					throw new Error("should not fetch");
+				},
+			}),
+		).rejects.toThrow(
+			"Session exchange timeout must be a positive finite duration",
+		);
+		let calls = 0;
+		const baseNow = Date.now();
+		let reads = 0;
+		const nowSpy = spyOn(Date, "now").mockImplementation(() => {
+			reads += 1;
+			return reads === 1 ? baseNow : baseNow + 10;
+		});
+		try {
+			await expect(
+				resolveExternalAgentAuth({
+					workspace: "tedix",
+					selector: "codex-ada",
+					sessionExchangeTimeoutMs: 10,
+					fetch: async () => {
+						calls += 1;
+						return exchangeResponse();
+					},
+				}),
+			).rejects.toThrow("credential exchange timed out");
+		} finally {
+			nowSpy.mockRestore();
+		}
+		expect(calls).toBe(0);
+		expect(externalAgentStatus("tedix")).toEqual(before);
+	});
 
 	test.each([
 		["immutable conflict", 409, "immutable_session_conflict", 1, false],

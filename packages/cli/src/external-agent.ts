@@ -582,6 +582,9 @@ function storedSession(
 	};
 }
 
+const CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE =
+	"External-agent credential exchange timed out. The local session is unchanged; server-side issuance may still finish. Retry shortly with the same session.";
+
 async function exchangeSession(
 	profile: StoredExternalAgentProfile,
 	tuple: ExternalAgentSessionTuple,
@@ -598,7 +601,7 @@ async function exchangeSession(
 		return await withTimeout(
 			exchangeSessionRequest(profile, tuple, options, controller.signal),
 			timeoutMs,
-			"External-agent credential exchange timed out. The local session is unchanged; server-side issuance may still finish. Retry shortly with the same session.",
+			CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
 		);
 	} finally {
 		controller.abort();
@@ -1387,9 +1390,13 @@ async function issueSessionCredential(
 			if (refreshed && refreshed.expiresAt - Date.now() > minimumMs)
 				return refreshed;
 			const exchangeStartedAt = Date.now();
+			const remainingMs = deadline - exchangeStartedAt;
+			if (remainingMs <= 0) {
+				throw new Error(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE);
+			}
 			const exchange = await exchangeStoredSession(slot, profile, stored, {
 				...options,
-				sessionExchangeTimeoutMs: deadline - Date.now(),
+				sessionExchangeTimeoutMs: remainingMs,
 			});
 			const session = storedSession(exchange);
 			// Cache conservatively from request start, never from delayed response receipt.
