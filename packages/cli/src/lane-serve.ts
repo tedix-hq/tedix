@@ -4314,9 +4314,7 @@ export class LaneDispatcher {
 					this.options.executor === executor ||
 					this.options.executor === "any-local"
 				) {
-					const reason = await this.preflight(executor);
-					if (reason)
-						probe = { available: false, preflightFailed: true, reason };
+					probe = await this.checkPreflight(executor, probe);
 				}
 				this.availability[executor] = probe;
 				const prior = this.budgets[executor];
@@ -6029,13 +6027,10 @@ export class LaneDispatcher {
 		try {
 			await Promise.all(
 				eligible.map(async (executor) => {
-					const reason = await this.preflight(executor);
-					if (reason)
-						this.availability[executor] = {
-							available: false,
-							preflightFailed: true,
-							reason,
-						};
+					this.availability[executor] = await this.checkPreflight(
+						executor,
+						this.availability[executor],
+					);
 					if (executor === "devin") {
 						const status = await this.devinStatus();
 						if (!status.available)
@@ -6119,6 +6114,36 @@ export class LaneDispatcher {
 			// Fair-test exploration never applies to Work pinned to one agent.
 			{ explore: options?.explore !== false && !keepsItsTool(item) },
 		);
+	}
+	private async checkPreflight(
+		executor: LocalExecutor,
+		available: ExecutorAvailability,
+	): Promise<ExecutorAvailability> {
+		const models = new Set<string | undefined>();
+		if (executor === "opencode") {
+			for (const rule of this.policy.rules) {
+				for (const route of rule.routes) {
+					if (route.executor === executor)
+						models.add(this.policy.opencodeModel ?? route.model);
+				}
+			}
+		}
+		if (!models.size)
+			models.add(
+				executor === "opencode" ? this.policy.opencodeModel : undefined,
+			);
+		const modelFailures = new Map<string | undefined, string>();
+		for (const model of models) {
+			const failure = await this.preflight(executor, model);
+			if (failure) modelFailures.set(model, failure);
+		}
+		if (modelFailures.size === models.size)
+			return {
+				available: false,
+				preflightFailed: true,
+				reason: [...new Set(modelFailures.values())].join("; "),
+			};
+		return modelFailures.size ? { ...available, modelFailures } : available;
 	}
 	private tediStatus() {
 		const scope = this.options.scope;

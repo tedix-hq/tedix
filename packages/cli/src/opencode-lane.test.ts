@@ -58,6 +58,12 @@ it("fails pre-flight only when the config names a gateway token that nothing sup
 	);
 	expect(openCodePreflight(env, missing)).toContain("CF_AI_GATEWAY_TOKEN");
 	expect(
+		openCodePreflight(env, missing, "google-vertex/gemini"),
+	).toBeUndefined();
+	expect(openCodePreflight(env, missing, "azure/model")).toContain(
+		"CF_AI_GATEWAY_TOKEN",
+	);
+	expect(
 		openCodePreflight(env, () => ({ CF_AI_GATEWAY_TOKEN: "fictional-token" })),
 	).toBeUndefined();
 });

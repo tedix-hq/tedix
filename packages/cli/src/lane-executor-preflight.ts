@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { parse } from "jsonc-parser";
+import { opencodeConfigFile } from "./opencode-config";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import type { LocalExecutor } from "./lane-routing";
@@ -20,6 +20,7 @@ type PreflightExecutor = Extract<
 type Probe = (
 	executor: PreflightExecutor,
 	cwd: string,
+	model?: string,
 ) => Promise<string | undefined>;
 
 const exitReason = (code: number | null, signal: string | null) =>
@@ -190,26 +191,33 @@ function claudePreflight(cwd: string): Promise<string | undefined> {
 }
 
 /**
- * OpenCode sends an empty gateway credential when its config names a token
- * that nothing supplies; every model call is then refused.
+ * The configured provider may require a gateway token for its requests.
  */
 export function openCodePreflight(
 	env = process.env,
 	laneEnv: typeof openCodeLaneEnv = openCodeLaneEnv,
+	model?: string,
 ) {
-	const dir = join(
-		env.XDG_CONFIG_HOME || join(homedir(), ".config"),
-		"opencode",
+	const file = opencodeConfigFile(env);
+	let config: unknown;
+	try {
+		config = parse(readFileSync(file, "utf8"), [], {
+			allowTrailingComma: true,
+		});
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+		throw error;
+	}
+	if (!isRecord(config)) return;
+	const provider = (
+		model ?? (typeof config.model === "string" ? config.model : undefined)
+	)?.split("/")[0];
+	const settings = [config.provider, config.providers].map((providers) =>
+		provider && isRecord(providers) ? providers[provider] : providers,
 	);
-	const needsToken = ["opencode.jsonc", "opencode.json"].some((name) => {
-		try {
-			return readFileSync(join(dir, name), "utf8").includes(
-				"{env:CF_AI_GATEWAY_TOKEN}",
-			);
-		} catch {
-			return false;
-		}
-	});
+	const needsToken = JSON.stringify(settings).includes(
+		"{env:CF_AI_GATEWAY_TOKEN}",
+	);
 	if (!needsToken) return;
 	try {
 		if (laneEnv(env).CF_AI_GATEWAY_TOKEN) return;
@@ -222,37 +230,41 @@ export function openCodePreflight(
 export function cachedExecutorPreflight(
 	cwd: string,
 	onFailure: (executor: PreflightExecutor, reason: string) => void,
-	probe: Probe = (executor, cwd) =>
+	probe: Probe = (executor, cwd, model) =>
 		executor === "codex"
 			? codexPreflight(cwd)
 			: executor === "opencode"
-				? Promise.resolve(openCodePreflight())
+				? Promise.resolve(
+						openCodePreflight(process.env, openCodeLaneEnv, model),
+					)
 				: claudeSignedIn(cwd).then(
 						async (signedOut) => signedOut ?? (await claudePreflight(cwd)),
 					),
 ) {
 	const cache = new Map<
-		PreflightExecutor,
+		string,
 		{
 			nextAt: number;
 			failures: number;
 			reason?: string;
 		}
 	>();
-	const pending = new Map<PreflightExecutor, Promise<string | undefined>>();
-	return async (executor: LocalExecutor) => {
+	const pending = new Map<string, Promise<string | undefined>>();
+	return async (executor: LocalExecutor, model?: string) => {
 		if (
 			executor !== "codex" &&
 			executor !== "claude-code" &&
 			executor !== "opencode"
 		)
 			return;
-		const prior = cache.get(executor);
+		const key =
+			executor === "opencode" ? executor + "/" + (model ?? "") : executor;
+		const prior = cache.get(key);
 		if (prior && Date.now() < prior.nextAt) return prior.reason;
-		const running = pending.get(executor);
+		const running = pending.get(key);
 		if (running) return running;
 		const checked = Promise.resolve()
-			.then(() => probe(executor, cwd))
+			.then(() => probe(executor, cwd, model))
 			.catch(() => "Could not run executor pre-flight")
 			.then((reason) => {
 				const failures = reason ? (prior?.failures ?? 0) + 1 : 0;
@@ -262,12 +274,12 @@ export function cachedExecutorPreflight(
 							PREFLIGHT_RETRY_MS * 2 ** Math.min(failures - 1, 4),
 						)
 					: PREFLIGHT_CACHE_MS;
-				cache.set(executor, { nextAt: Date.now() + delay, failures, reason });
+				cache.set(key, { nextAt: Date.now() + delay, failures, reason });
 				if (reason && failures === 1) onFailure(executor, reason);
 				return reason;
 			})
-			.finally(() => pending.delete(executor));
-		pending.set(executor, checked);
+			.finally(() => pending.delete(key));
+		pending.set(key, checked);
 		return checked;
 	};
 }

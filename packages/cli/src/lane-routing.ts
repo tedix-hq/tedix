@@ -538,6 +538,7 @@ export class LocalExecutorPreflightError extends LocalExecutorCapacityError {}
 export interface ExecutorAvailability {
 	available: boolean;
 	preflightFailed?: boolean;
+	modelFailures?: ReadonlyMap<string | undefined, string>;
 	/** Why the route was rejected, e.g. a failed `--version` probe. */
 	reason?: string;
 	/**
@@ -652,7 +653,21 @@ export function routeLocalWork(
 			budget &&
 			(now - budget.observedAt <= policy.signalMaxAgeMs ||
 				(budget.resetAt ?? 0) > now);
+		const model =
+			route.executor === "tedi"
+				? policy.tedi
+				: route.executor === "opencode"
+					? (policy.opencodeModel ??
+						route.model ??
+						rule.routes.find((r) => r.executor === "opencode")?.model)
+					: route.model;
 		const probe = available[route.executor];
+		const modelFailure = probe?.modelFailures?.get(model);
+		if (modelFailure) {
+			preflightPaused = true;
+			rejected.push(`${route.executor}: ${modelFailure}`);
+			continue;
+		}
 		if (!probe?.available) {
 			if (probe?.transient) capacityPaused = true;
 			if (probe?.preflightFailed) preflightPaused = true;
@@ -686,14 +701,7 @@ export function routeLocalWork(
 		candidates.push({
 			route,
 			skipped: [...rejected],
-			model:
-				route.executor === "tedi"
-					? policy.tedi
-					: route.executor === "opencode"
-						? (policy.opencodeModel ??
-							route.model ??
-							rule.routes.find((r) => r.executor === "opencode")?.model)
-						: route.model,
+			model,
 		});
 	}
 	if (!candidates.length) {
