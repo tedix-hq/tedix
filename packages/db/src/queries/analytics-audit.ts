@@ -329,6 +329,10 @@ async function readAnalyticsAppFreshness(
 		eq(auditEvents.organizationId, input.organizationId),
 		auditAppMatches(refs, input.appId),
 	);
+	const windowBounds = and(
+		sql`${auditEvents.timestamp} >= ${auditWindowTime(db, input.windowStartSeconds)}`,
+		sql`${auditEvents.timestamp} <= ${auditWindowTime(db, input.windowEndSeconds)}`,
+	);
 	const [countsRow] = await db
 		.select({
 			totalEvents: sql<number | null>`COUNT(*)`
@@ -360,13 +364,7 @@ async function readAnalyticsAppFreshness(
 				.as("toolErrors"),
 		})
 		.from(auditEvents)
-		.where(
-			and(
-				appScope,
-				sql`${auditEvents.timestamp} >= ${auditWindowTime(db, input.windowStartSeconds)}`,
-				sql`${auditEvents.timestamp} <= ${auditWindowTime(db, input.windowEndSeconds)}`,
-			),
-		);
+		.where(and(appScope, windowBounds));
 
 	const [latestRow] = await db
 		.select({
@@ -380,7 +378,7 @@ async function readAnalyticsAppFreshness(
 			namespaceCount: auditMetadataNumber("namespaceCount"),
 		})
 		.from(auditEvents)
-		.where(appScope)
+		.where(and(appScope, windowBounds))
 		.orderBy(desc(auditEvents.timestamp))
 		.limit(1);
 
