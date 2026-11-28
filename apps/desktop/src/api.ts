@@ -64,6 +64,7 @@ export type PanelAction =
 	| "local-model"
 	| "open-logs"
 	| "open-routing"
+	| "open-runners"
 	| "close-settings"
 	| "save-claude-plugin"
 	| "get-help";

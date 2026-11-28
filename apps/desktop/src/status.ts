@@ -1,4 +1,4 @@
-import { open, readdir, readFile } from "node:fs/promises";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { readRunners, servingRunner } from "./runners-file";
 import { configDir, findTedix, lastLine, run } from "./shell";
@@ -13,13 +13,28 @@ export interface RunnerRow {
 	key?: string;
 	version?: string;
 	problem?: string;
+	/** When this runner last picked up a task, in epoch ms. */
+	lastAdmissionAt?: number;
+	/** When this runner process started, in epoch ms. */
+	startedAt?: number;
 }
+
+export type RunningTaskPhase =
+	| "preparing"
+	| "admitted"
+	| "running"
+	| "settling";
 
 /** A task a runner on this Mac is working on now. */
 export interface RunningTask {
 	itemId: string;
 	title?: string;
 	executor?: string;
+	/** The runner key (`RunnerRow.key`) that owns this task receipt. */
+	runnerKey?: string;
+	phase?: RunningTaskPhase;
+	/** When the run started, in epoch ms. */
+	startedAt?: number;
 }
 
 /** What the app shows about this computer, read from the CLI and the files it keeps. */
@@ -58,19 +73,85 @@ function alive(pid: unknown): boolean {
 	}
 }
 
-const LIVE_PHASES = ["preparing", "admitted", "running", "settling"];
+const LIVE_PHASES = new Set<string>([
+	"preparing",
+	"admitted",
+	"running",
+	"settling",
+]);
+
+function isLivePhase(value: unknown): value is RunningTaskPhase {
+	return typeof value === "string" && LIVE_PHASES.has(value);
+}
+
+function parseTimestamp(value: unknown): number | undefined {
+	if (typeof value === "number" && Number.isFinite(value) && value > 0)
+		return value;
+	if (typeof value === "string") {
+		const parsed = Date.parse(value);
+		if (Number.isFinite(parsed) && parsed > 0) return parsed;
+	}
+	return undefined;
+}
+
+async function fileStartedAt(path: string): Promise<number | undefined> {
+	try {
+		const info = await stat(path);
+		if (info.birthtimeMs > 0) return info.birthtimeMs;
+		if (info.mtimeMs > 0) return info.mtimeMs;
+	} catch {
+		return undefined;
+	}
+	return undefined;
+}
+
+export interface RunnerHealthSnapshot {
+	version?: string;
+	lastAdmissionAt?: number;
+	startedAt?: number;
+	problem?: string;
+}
+
+/** Reads the runner's own `health-source.json` for version, activity and problems. */
+export async function readRunnerHealth(
+	folder: string,
+): Promise<RunnerHealthSnapshot> {
+	const health = await json(join(folder, "health-source.json"));
+	if (!health) return {};
+	const rulesProblem =
+		typeof health.rulesProblem === "string" ? health.rulesProblem.trim() : "";
+	const admissionPass =
+		health.admissionPass && typeof health.admissionPass === "object"
+			? (health.admissionPass as { problem?: unknown })
+			: undefined;
+	const admissionProblem =
+		typeof admissionPass?.problem === "string"
+			? admissionPass.problem.trim()
+			: "";
+	return {
+		version:
+			typeof health.cliVersion === "string" ? health.cliVersion : undefined,
+		lastAdmissionAt: parseTimestamp(health.lastAdmissionAt),
+		startedAt: parseTimestamp(health.startedAt),
+		problem: rulesProblem || admissionProblem || undefined,
+	};
+}
 
 /**
  * Run records in a runner's folder, counted while their agent process is
  * alive and their phase is one of a run in progress: the rule of the CLI's
  * own Mac status. A record without a process never counts.
  */
-async function activeRuns(folder: string): Promise<RunningTask[]> {
+export async function readActiveRuns(
+	folder: string,
+	isAlive: (pid: unknown) => boolean = alive,
+): Promise<RunningTask[]> {
 	const names = await readdir(folder).catch(() => []);
 	const tasks: RunningTask[] = [];
 	for (const name of names) {
-		if (!name.endsWith(".json")) continue;
-		const text = await readFile(join(folder, name), "utf8").catch(() => "");
+		if (!name.endsWith(".json") || name === "health-source.json") continue;
+		const filePath = join(folder, name);
+		const text = await readFile(filePath, "utf8").catch(() => "");
 		if (!text.includes('"pid"')) continue;
 		try {
 			const record = JSON.parse(text) as {
@@ -78,12 +159,23 @@ async function activeRuns(folder: string): Promise<RunningTask[]> {
 				pid?: unknown;
 				itemId?: unknown;
 				title?: unknown;
+				limitState?: { startedAt?: unknown };
+				telemetry?: { startedAt?: unknown };
+				routing?: { at?: unknown };
 			};
-			if (LIVE_PHASES.includes(String(record.phase)) && alive(record.pid))
+			if (isLivePhase(record.phase) && isAlive(record.pid)) {
+				const startedAt =
+					parseTimestamp(record.limitState?.startedAt) ??
+					parseTimestamp(record.telemetry?.startedAt) ??
+					parseTimestamp(record.routing?.at) ??
+					(await fileStartedAt(filePath));
 				tasks.push({
 					itemId: String(record.itemId ?? name.replace(/-\d+\.json$/, "")),
 					title: typeof record.title === "string" ? record.title : undefined,
+					phase: record.phase,
+					startedAt,
 				});
+			}
 		} catch {
 			/* A record being written. */
 		}
@@ -96,7 +188,7 @@ export async function activeRunCount(): Promise<number> {
 	const root = join(configDir(), "dispatchers");
 	let count = 0;
 	for (const name of await readdir(root).catch(() => []))
-		count += (await activeRuns(join(root, name))).length;
+		count += (await readActiveRuns(join(root, name))).length;
 	return count;
 }
 
@@ -169,14 +261,24 @@ export async function loadStatus(): Promise<Status> {
 		const folder = join(configDir(), "dispatchers", String(item.runner));
 		row.running = item.running === true;
 		row.key = String(item.runner);
-		const version = (await json(join(folder, "health-source.json")))
-			?.cliVersion;
-		if (typeof version === "string") row.version = version;
+		const health = await readRunnerHealth(folder);
+		if (health.version) row.version = health.version;
+		if (health.lastAdmissionAt !== undefined)
+			row.lastAdmissionAt = health.lastAdmissionAt;
+		if (health.startedAt !== undefined) row.startedAt = health.startedAt;
 		if (!row.enabled) continue;
-		const problem = duties.find((duty) => duty.id === item.runner)?.lastProblem;
-		if (typeof problem === "string") row.problem = problem;
-		for (const task of await activeRuns(folder))
-			status.activeTasks.push({ ...task, executor: row.executor });
+		const dutyProblem = duties.find(
+			(duty) => duty.id === item.runner,
+		)?.lastProblem;
+		if (typeof dutyProblem === "string" && dutyProblem.trim())
+			row.problem = dutyProblem.trim();
+		else if (health.problem) row.problem = health.problem;
+		for (const task of await readActiveRuns(folder))
+			status.activeTasks.push({
+				...task,
+				executor: row.executor,
+				runnerKey: row.key,
+			});
 		status.activeRuns = status.activeTasks.length;
 	}
 	for (const duty of duties)

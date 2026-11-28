@@ -6,6 +6,7 @@ import {
 } from "./api";
 import { icon, type IconName } from "./icons";
 import type { Routing } from "./setup";
+import { runnerAttentionRows, runningTaskSummary } from "./this-mac-view";
 import { tedixAccountSummary } from "./tool-connection";
 import {
 	act,
@@ -713,11 +714,19 @@ function mac(now: PanelState): Group[] {
 	const runs = status.activeRuns;
 	// With no agent switched on for tasks there is nothing to run or pause.
 	const noRunner = !status.runners.some((runner) => runner.enabled);
+	const runnersLink = button(
+		"Runners",
+		"quiet",
+		() => void tedixShell.action("open-runners"),
+		false,
+		{ key: "open-runners" },
+	);
 	const tasksRow: Item = noRunner
 		? {
 				title: "This Mac does not run tasks yet",
 				sub: "To let it, sign in and switch an agent on under Agents.",
-				words: "pause resume restart tasks",
+				control: [runnersLink],
+				words: "pause resume restart tasks runners",
 			}
 		: !now.setup.signedIn
 			? {
@@ -726,12 +735,13 @@ function mac(now: PanelState): Group[] {
 					sub: "This Mac's Tedix sign-in ended. Tasks wait until you sign in again in your browser.",
 					tone: "warn",
 					control: [
+						runnersLink,
 						button("Sign in again", "plain", () => act("sign-in"), now.busy, {
 							pending: "Signing in…",
 							key: "sign-in",
 						}),
 					],
-					words: "sign in again expired renew tasks",
+					words: "sign in again expired renew tasks runners",
 				}
 			: {
 					title: now.app.paused
@@ -749,8 +759,11 @@ function mac(now: PanelState): Group[] {
 					sub:
 						now.app.onBattery && !now.app.paused && !stopped
 							? "On battery, tasks pause when you close the lid. Plug this Mac in to keep them running."
-							: undefined,
+							: stopped && now.app.problem
+								? now.app.problem
+								: undefined,
 					control: [
+						runnersLink,
 						starting
 							? undefined
 							: now.app.paused
@@ -777,7 +790,7 @@ function mac(now: PanelState): Group[] {
 											{ pending: "Pausing…", key: "runners" },
 										),
 					],
-					words: "pause resume restart tasks",
+					words: "pause resume restart tasks runners",
 				};
 	return [
 		{
@@ -801,9 +814,10 @@ function mac(now: PanelState): Group[] {
 					words: "write machine",
 				},
 				tasksRow,
+				...runnerAttentionRows(status, now.app.paused, EXECUTOR_NAMES),
 				...status.activeTasks.map((task): Item => ({
 					title: task.title ?? "Task",
-					sub: EXECUTOR_NAMES[task.executor ?? ""],
+					sub: runningTaskSummary(task, EXECUTOR_NAMES),
 					control: [
 						button(
 							"Open",
@@ -891,7 +905,14 @@ function needs(now: PanelState, id: SettingsSection): boolean {
 			now.app.update.kind === "failed" ||
 			Boolean(now.app.updateReady || now.app.cliOffer)
 		);
-	if (id === "mac") return tasksStopped(now);
+	if (id === "mac")
+		return (
+			tasksStopped(now) ||
+			(!now.app.paused &&
+				now.status.runners.some(
+					(runner) => runner.enabled && Boolean(runner.problem?.trim()),
+				))
+		);
 	return false;
 }
 
