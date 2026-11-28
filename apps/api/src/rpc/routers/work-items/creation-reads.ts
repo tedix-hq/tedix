@@ -69,6 +69,7 @@ import {
 	assertWorkItemAccess,
 	authOs,
 	ownerHeldRiskLevel,
+	rethrowWorkControlError,
 	rethrowWorkItemWriteError,
 } from "./policy-helpers";
 
@@ -89,7 +90,7 @@ function rethrowWorkItemContextError(error: unknown): never {
 			error.message,
 		);
 	}
-	throw error;
+	rethrowWorkControlError(error);
 }
 
 export const createProcedure = authOs.create.handler(

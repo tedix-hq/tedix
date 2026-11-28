@@ -425,6 +425,39 @@ describe("Work Item router canonical specification reads and writes", () => {
 		},
 	);
 
+	it("maps a refused child delegation on create to a client error, not a 500", async () => {
+		const parentId = "66666666-6666-4666-8666-666666666666";
+		const at = "2026-08-20T00:00:00.000Z";
+		sqlite
+			.prepare(
+				`INSERT INTO work_items (id,org_id,title,disposition,work_kind,risk_level,required_capabilities,required_authorities,resource_scopes,priority_level,acceptance_contract,accountable_owner_type,accountable_owner_id,provenance,metadata,created_at,accepted_at,version)
+				 VALUES (?,?,?,'accepted','other','medium','[]','[]','[]','normal',?,'user','owner-1','{}','{}',?,?,1)`,
+			)
+			.run(
+				parentId,
+				ORG_ID,
+				"Parent",
+				JSON.stringify({ version: 1, doneLooksLike: "Parent done" }),
+				at,
+				at,
+			);
+		// The running Attempt carries no admission, so child creation is a
+		// control refusal (WorkControlError), not an internal failure.
+		sqlite
+			.prepare(
+				`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
+				 VALUES ('attempt-1',?,?,'tedi','tedi-nova','running',1,?,?,?,'{}')`,
+			)
+			.run(parentId, ORG_ID, at, at, "2099-01-01T00:00:00.000Z");
+		await expect(
+			client("tedi").create({
+				...PURPOSE,
+				title: "Child work",
+				parentWorkItemId: parentId,
+			}),
+		).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
+	});
+
 	it("keeps Home creation attributed to its tedi rather than the requesting owner", async () => {
 		const home = context("tedi");
 		home.authType = "service-binding";
