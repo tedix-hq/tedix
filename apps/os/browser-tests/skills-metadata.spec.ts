@@ -43,10 +43,16 @@ try {
 			return {
 				summary: measure(summary),
 				badge: measure(badge),
+				badgeText: badge.textContent?.trim() ?? "",
 				overflow: document.documentElement.scrollWidth - innerWidth,
 			};
 		});
 		assert.equal(metrics.overflow, 0, `${width}/${theme}: page overflow`);
+		assert.match(
+			metrics.badgeText,
+			/^Scheduled · Every /,
+			`${width}/${theme}: plain-language schedule cadence`,
+		);
 		assert.ok(
 			metrics.summary.scrollWidth <= metrics.summary.width,
 			`${width}/${theme}: clipped summary`,

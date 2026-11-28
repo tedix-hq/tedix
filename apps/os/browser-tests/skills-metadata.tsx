@@ -57,7 +57,7 @@ const schedule: SkillSchedule = {
 	organizationId: "org-fictional",
 	skillId: skill.id,
 	tediId: skill.tediId!,
-	cron: "0,10,20,30,40,50 9,10,11,12,13,14,15,16,17 * * 1,2,3,4,5",
+	cron: "30 12 * * 1,3,5",
 	params: {},
 	enabled: true,
 	nextFireAt: null,
