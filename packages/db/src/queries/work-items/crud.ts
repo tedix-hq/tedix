@@ -1480,7 +1480,10 @@ export async function updateWorkItemSpecification(
 					: {}),
 				specificationUpdateId,
 				...(dispatch ? { laneDispatchReceiptId: receiptId } : {}),
-				...(laneDispatch?.reason || laneDispatch?.note || laneDispatch?.score
+				...(laneDispatch?.reason ||
+				laneDispatch?.note ||
+				laneDispatch?.score ||
+				laneDispatch?.repository
 					? {
 							laneDispatch: {
 								...(laneDispatch.score === undefined
@@ -1488,6 +1491,9 @@ export async function updateWorkItemSpecification(
 									: { score: laneDispatch.score }),
 								...(laneDispatch.reason ? { reason: laneDispatch.reason } : {}),
 								...(laneDispatch.note ? { note: laneDispatch.note } : {}),
+								...(laneDispatch.repository
+									? { repository: laneDispatch.repository }
+									: {}),
 							},
 						}
 					: laneDispatch

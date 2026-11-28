@@ -1988,6 +1988,13 @@ export const LaneDispatchPlanSchema = z
 			.max(2000)
 			.optional()
 			.describe("The last failure the runner saw before it held the Work."),
+		repository: z
+			.string()
+			.regex(/^[\w.-]+\/[\w.-]+$/)
+			.optional()
+			.describe(
+				"GitHub owner/name of the only repository a local runner checkout may claim this Work from; runners whose origin differs skip it.",
+			),
 	})
 	.strict();
 export type LaneDispatchPlan = z.infer<typeof LaneDispatchPlanSchema>;

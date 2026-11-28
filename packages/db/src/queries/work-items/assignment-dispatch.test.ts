@@ -164,6 +164,38 @@ it("a runner's hold stays until the Work is revised, and the revision makes it r
 	sqlite.close();
 });
 
+it("keeps a coordinator's repository pin on the dispatch plan", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec("PRAGMA foreign_keys=OFF");
+	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	sqlite
+		.prepare(
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','codex','ready')",
+		)
+		.run(JSON.stringify({}));
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const base = {
+		orgId: "org-acme",
+		workItemId: "work",
+		actor: { type: "user" as const, id: "fictional-owner" },
+	};
+	const pinned = await updateWorkItemSpecification(db, {
+		...base,
+		laneDispatch: { state: "ready", repository: "example/ops" },
+	});
+	expect(pinned.dispatchState).toBe("ready");
+	expect(pinned.metadata?.laneDispatch).toEqual({
+		repository: "example/ops",
+	});
+	// A plan without the pin clears it.
+	const cleared = await updateWorkItemSpecification(db, {
+		...base,
+		laneDispatch: { state: "ready" },
+	});
+	expect(cleared.metadata?.laneDispatch).toBeNull();
+	sqlite.close();
+});
+
 it("acceptance renews a lapsed operational purpose window so the accepted item is admissible", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");

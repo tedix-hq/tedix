@@ -976,6 +976,47 @@ it("runs tasks in an empty folder and leaves code tasks when its folder has no r
 	expect(existsSync(join(f.dir, `${item(2).id}-2.json`))).toBe(false);
 });
 
+it("admits Work that names a repository only on the runner checked out there", async () => {
+	const product = gitFixture();
+	const ops = gitFixture();
+	product.git([
+		"remote",
+		"add",
+		"origin",
+		"https://github.com/example/product.git",
+	]);
+	ops.git(["remote", "add", "origin", "https://github.com/example/ops.git"]);
+	const f = fixture();
+	// Repository-bound Work carries its GitHub identity in provenance, the
+	// same shape os workspace repository work writes.
+	f.items[0]!.provenance = { githubFullName: "example/ops" };
+	f.config.repo = product.repo;
+	const productRunner = f.restart();
+	await productRunner.tick();
+	// The two unrestricted items start here; the repository-bound one waits.
+	await until(() => f.releases.length === 2);
+	const started = f.events
+		.filter((event) => event.verb === "start")
+		.map((event) => event.args[6]);
+	expect(started).not.toContain(item(1).id);
+	expect(started).toEqual(expect.arrayContaining([item(2).id, item(3).id]));
+	expect(existsSync(join(f.dir, `${item(1).id}-${item(1).version}.json`))).toBe(
+		false,
+	);
+	for (const release of f.releases.splice(0)) release();
+	await productRunner.drain();
+
+	f.config.repo = ops.repo;
+	const opsRunner = f.restart();
+	await opsRunner.tick();
+	await until(() => f.releases.length === 1);
+	expect(
+		f.events.filter((event) => event.verb === "start").at(-1)!.args[6],
+	).toBe(item(1).id);
+	f.releases[0]!();
+	await opsRunner.drain();
+});
+
 async function withoutReadBackoff(run: () => Promise<void>) {
 	const wait = spyOn(retryTimers, "setTimeout").mockResolvedValue(undefined);
 	try {
@@ -8157,6 +8198,65 @@ it("holds Work for its owner only on explicit fields, released by any-version ow
 	expect(dispatchSkip({ ...work, disposition: "proposed" }, [note])).toContain(
 		"not accepted",
 	);
+});
+
+it("skips Work that names a repository this runner is not checked out on", () => {
+	const bound = {
+		...item(),
+		metadata: {
+			executor: "codex",
+			laneDispatch: { state: "ready", repository: "example/ops" },
+		},
+		dispatchState: "ready" as const,
+	};
+	expect(dispatchSkip(bound, [], "codex", false, "example/product")).toBe(
+		"Work requires the example/ops repository",
+	);
+	expect(
+		dispatchSkip(bound, [], "codex", false, "example/ops"),
+	).toBeUndefined();
+	// A runner with no GitHub origin fails closed rather than claiming it.
+	expect(dispatchSkip(bound, [], "codex", false)).toContain("requires the");
+	// Work that names no repository stays claimable anywhere.
+	expect(
+		dispatchSkip(item(), [], "codex", false, "example/product"),
+	).toBeUndefined();
+	expect(
+		dispatchSkip(
+			{ ...item(), metadata: { executor: "codex", laneDispatch: {} } },
+			[],
+			"codex",
+			false,
+			"example/product",
+		),
+	).toBeUndefined();
+	// Repository-bound Work carries the same requirement in provenance.
+	const provenanced = {
+		...item(),
+		provenance: { githubFullName: "example/ops" },
+	};
+	expect(dispatchSkip(provenanced, [], "codex", false, "example/product")).toBe(
+		"Work requires the example/ops repository",
+	);
+	expect(
+		dispatchSkip(provenanced, [], "codex", false, "example/ops"),
+	).toBeUndefined();
+	// An explicit plan pin wins over provenance.
+	expect(
+		dispatchSkip(
+			{
+				...provenanced,
+				metadata: {
+					executor: "codex",
+					laneDispatch: { repository: "example/product" },
+				},
+			},
+			[],
+			"codex",
+			false,
+			"example/product",
+		),
+	).toBeUndefined();
 });
 
 it("asks the accountable owner once for a missing delegation and never adds it", async () => {

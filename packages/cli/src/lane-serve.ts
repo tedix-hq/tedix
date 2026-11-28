@@ -230,6 +230,7 @@ export type DispatchItem = Pick<
 	| "accountableOwnerId"
 > & {
 	activeAttempt?: unknown;
+	provenance?: WorkItem["provenance"];
 	riskLevel?: WorkItem["riskLevel"];
 	executorId?: WorkItem["executorId"];
 	executorType?: WorkItem["executorType"];
@@ -254,6 +255,28 @@ function coordinatorSkip(item: DispatchItem): string | undefined {
 		return plan.data.reason
 			? `Coordinator hold: ${plan.data.reason}`
 			: "Coordinator hold";
+}
+
+/**
+ * The GitHub owner/name a local runner checkout must match before it may
+ * claim this Work: an explicit coordinator pin on the dispatch plan wins,
+ * then the repository identity repository-bound Work carries in provenance.
+ * Both are read leniently so malformed stored data fails closed — the Work
+ * is skipped everywhere — instead of silently dropping the requirement.
+ */
+function requiredRepository(item: DispatchItem): string | undefined {
+	const plan = item.metadata?.laneDispatch;
+	if (isRecord(plan)) {
+		const repository = plan.repository;
+		if (typeof repository === "string" && repository.trim())
+			return repository.trim();
+	}
+	const provenance = item.provenance;
+	if (isRecord(provenance)) {
+		const fullName = provenance.githubFullName;
+		if (typeof fullName === "string" && /^[-\w.]+\/[-\w.]+$/.test(fullName))
+			return fullName;
+	}
 }
 
 function assignedExecutor(item: {
@@ -300,6 +323,7 @@ export function dispatchSkip(
 	comments: Pick<WorkItemComment, "authorType" | "authorId" | "body">[] = [],
 	executor: ServeOptions["executor"] = "codex",
 	coordinated = false,
+	repository?: string,
 ): string | undefined {
 	if (item.disposition !== "accepted") return "Work is not accepted";
 	if (
@@ -312,6 +336,9 @@ export function dispatchSkip(
 		const skip = coordinatorSkip(item);
 		if (skip) return skip;
 	}
+	const required = requiredRepository(item);
+	if (required && required !== repository)
+		return `Work requires the ${required} repository`;
 	if (item.startAt && Date.parse(item.startAt) > Date.now())
 		return `Work is scheduled for ${item.startAt}`;
 	if (item.activeAttempt && leaseMayBeLive(item.activeAttempt))
@@ -3417,6 +3444,8 @@ export async function installLaneDependencies(repo: string) {
 interface DispatcherDeps {
 	/** Whether the runner's folder is a Git repository it can make checkouts of. */
 	hasRepository: (folder: string) => boolean;
+	/** GitHub owner/name of the runner checkout's origin, when it has one. */
+	repository: (folder: string) => Promise<string | undefined>;
 	runners: typeof readRunnerDuties;
 	health: typeof collectDispatcherHealth;
 	cli: typeof cli;
@@ -3496,6 +3525,7 @@ interface DispatcherDeps {
 const defaultDeps: DispatcherDeps = {
 	hasRepository: (folder) =>
 		existsSync(join(folder, ".git")) || existsSync(join(folder, "HEAD")),
+	repository: checkoutRepository,
 	runners: readRunnerDuties,
 	health: collectDispatcherHealth,
 	cli,
@@ -3646,6 +3676,7 @@ export class LaneDispatcher {
 		}
 	>();
 	private ownerEnv = laneChildEnv();
+	private repositoryPromise?: Promise<string | undefined>;
 	private deps: DispatcherDeps;
 	private preflight: ReturnType<typeof cachedExecutorPreflight>;
 	private renewLease: ReturnType<typeof createLaneHeartbeat>;
@@ -3969,6 +4000,12 @@ export class LaneDispatcher {
 			key,
 			Math.min(until ?? Number.POSITIVE_INFINITY, now + HELD_ITEM_RECHECK_MS),
 		);
+	}
+	/** GitHub owner/name of this runner's checkout origin, resolved once. */
+	private runnerRepository() {
+		return (this.repositoryPromise ??= this.deps
+			.repository(this.options.repo)
+			.catch(() => undefined));
 	}
 	private path(item: Pick<DispatchItem, "id" | "version">) {
 		return join(this.directory, `${item.id}-${item.version}.json`);
@@ -4345,6 +4382,7 @@ export class LaneDispatcher {
 											[],
 											this.options.executor,
 											this.options.coordinated,
+											await this.runnerRepository(),
 										);
 				if (!item || skip) {
 					this.log(
@@ -4790,6 +4828,7 @@ export class LaneDispatcher {
 						[],
 						this.options.executor,
 						this.options.coordinated,
+						await this.runnerRepository(),
 					);
 				let current = item;
 				// The owner's answer arrives as a comment, which only the per-item
@@ -4817,6 +4856,7 @@ export class LaneDispatcher {
 						detail.comments ?? [],
 						this.options.executor,
 						this.options.coordinated,
+						await this.runnerRepository(),
 					);
 					if (reason) this.holdRecheck(heldKey);
 					else {
@@ -5293,6 +5333,7 @@ export class LaneDispatcher {
 							[],
 							this.options.executor,
 							this.options.coordinated,
+							await this.runnerRepository(),
 						);
 						if (
 							reason &&
@@ -5395,7 +5436,8 @@ export class LaneDispatcher {
 					: 0,
 			);
 			for (const item of page.data) {
-				if (dispatchSkip(item, [], donor, true)) continue;
+				if (dispatchSkip(item, [], donor, true, await this.runnerRepository()))
+					continue;
 				const plan = dispatchPlan(item).data;
 				if (
 					plan?.reason === VERIFY_LANDED ||
@@ -7112,6 +7154,7 @@ export class LaneDispatcher {
 						detail.comments ?? [],
 						this.options.executor,
 						this.options.coordinated,
+						await this.runnerRepository(),
 					));
 			if (reason || item.version !== candidate.version)
 				throw new Error(reason ?? "Work changed before admission");
