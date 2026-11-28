@@ -158,14 +158,14 @@ export function WorkApprovalsPage() {
 				<TabsContent className="pt-4" value="needs-you">
 					<NeedsYou inbox={inbox} workStartPending={workStartPending} />
 				</TabsContent>
-				<TabsContent className="pt-2" value="auto">
+				<TabsContent className="pt-2 pb-28 md:pb-16" value="auto">
 					<Text as="p" className="m-0 pb-1" role="body" tone="secondary">
 						Choose what can run without asking each time. Existing permissions
 						and safeguards still apply.
 					</Text>
 					<ActivityAutoApproval canChange={inbox.canDecide} />
 				</TabsContent>
-				<TabsContent className="pt-2" value="history">
+				<TabsContent className="pt-2 pb-28 md:pb-16" value="history">
 					<ActivityHistory
 						canRetry={inbox.canDecide}
 						tediNames={inbox.tediNames}
@@ -215,7 +215,7 @@ function NeedsYou({
 		else toast.message(result.message);
 	}
 	return (
-		<div className="grid gap-4 pb-24 md:pb-8">
+		<div className="grid gap-4 pb-28 md:pb-16">
 			<ActivityHistory
 				attentionOnly
 				only="approvals"

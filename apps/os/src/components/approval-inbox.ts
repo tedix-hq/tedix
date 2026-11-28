@@ -24,7 +24,13 @@ import {
 	hasOsApprovalAuthority,
 } from "@/components/chat-cards";
 import { osApi, osChatMutationApi } from "@/lib/api";
-import { appLabel, plainApprovalTitle } from "@/lib/approval-titles";
+import {
+	appLabel,
+	plainApprovalDetail,
+	plainApprovalTitle,
+	stripGatewayContext,
+	stripRawUuids,
+} from "@/lib/approval-titles";
 import {
 	homeRunSetQueryOptions,
 	operationalContextQueryOptions,
@@ -201,14 +207,16 @@ export function runtimeApprovalItem(
 	);
 	// "Create factory — name: X": the inputs after the dash are listed as
 	// details, so the title keeps only the action.
+	const plainDetails = decision.details
+		.map(plainApprovalDetail)
+		.filter((part): part is string => part !== null);
 	const title =
-		decision.details.length > 0
-			? fullTitle.replace(/\s+—\s+.*$/, "")
-			: fullTitle;
+		plainDetails.length > 0 ? fullTitle.replace(/\s+—\s+.*$/, "") : fullTitle;
+	const cleanedWhat = stripRawUuids(stripGatewayContext(decision.what));
 	return {
 		key: approval.id,
 		title,
-		kind: toolCall ? "Tool call" : "Action",
+		kind: "Action",
 		tedi: name ? { id: approval.tediId, name } : null,
 		where: appLabel(payloadText(payload, "appSlug")),
 		requestedAt: approval.createdAt,
@@ -222,10 +230,10 @@ export function runtimeApprovalItem(
 					}),
 		// A detail the title already states ("Create 1 Work item in X: "Task"")
 		// is not repeated under it.
-		details: decision.details.filter(
+		details: plainDetails.filter(
 			(part) => !title.includes(part.replace(/^[^:]+:\s*/, "")),
 		),
-		what: decision.what,
+		what: cleanedWhat ? `${cleanedWhat}.` : decision.what,
 		ifApproved: decision.ifApproved,
 		ifRejected: decision.ifRejected,
 		recommendation: decision.recommendation,

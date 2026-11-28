@@ -21,6 +21,7 @@ import {
 	isActionableRuntimeApproval,
 } from "./approval-inbox";
 import {
+	ActivityPanel,
 	ApprovalNotifications,
 	approvalGroupHeadingClassName,
 } from "./approval-notifications";
@@ -371,5 +372,73 @@ describe("collapseIdenticalItems", () => {
 				item("d", "Update role"),
 			]).map((row) => row.map((entry) => entry.key)),
 		).toEqual([["a", "b"], ["c"], ["d"]]);
+	});
+});
+
+describe("ActivityPanel Needs you presentation", () => {
+	it("omits redundant Needs you badges, internal slugs, and raw UUIDs", () => {
+		const client = new QueryClient();
+		client.setQueryData<unknown>(operationalContextQueryOptions().queryKey, {
+			authority: { role: "owner", permissions: ["os:approve"] },
+		});
+		client.setQueryData<unknown>(
+			pendingHomeDelegationsQueryOptions().queryKey,
+			{
+				runSet: { runs: [], approvalMirrors: {} },
+			},
+		);
+		client.setQueryData<unknown>(workPendingApprovalsQueryOptions().queryKey, {
+			data: [],
+		});
+		client.setQueryData<unknown>(tediNamesQueryOptions().queryKey, {
+			data: [{ id: "tedi-1", name: "CTO" }],
+		});
+		client.setQueryData<unknown>(pendingApprovalsQueryOptions().queryKey, {
+			data: [
+				{
+					id: "e2fb4691-0d31-40ad-b65d-5d652227f0e1",
+					tediId: "tedi-1",
+					actionType: "mcp.tool_call",
+					description:
+						"Run tedi turn e2fb4691-0d31-40ad-b65d-5d652227f0e1. In tedix unified for Alex Example (Tedix). Only an owner can run this tool. Nothing has run yet; approving runs this exact call once.",
+					payload: {
+						kind: "mcp_tool_call",
+						appSlug: "tedix-unified",
+						toolId: "cto__run_tedi_turn",
+						target: { transport: "mcp", mcpToolName: "cto__run_tedi_turn" },
+						args: {},
+					},
+					createdAt: "2026-11-28T10:00:00.000Z",
+					expiresAt: "2026-11-29T10:00:00.000Z",
+					review: {
+						summary: "",
+						intent: "unknown",
+						decisionMode: "approve_or_reject",
+						timeout: { expired: false },
+						evidenceRefs: [],
+					},
+				},
+			],
+			pagination: { limit: 100, offset: 0, total: 1, hasMore: false },
+		});
+		const html = renderToStaticMarkup(
+			createElement(
+				QueryClientProvider,
+				{ client },
+				createElement(ActivityPanel, {
+					heading: () => null,
+					onClose: () => {},
+					onTabChange: () => {},
+					tab: "review",
+				}),
+			),
+		);
+		expect(html).toContain("Run tedi turn");
+		expect(html).toContain("Action in Tedix");
+		expect(html).not.toContain("Tool call in Tedix");
+		expect(html).not.toContain("tedix unified");
+		expect(html).not.toContain("e2fb4691-0d31-40ad-b65d-5d652227f0e1");
+		// Only the tab trigger itself says "Needs you"; the row does not repeat it as a pill.
+		expect(html.match(/Needs you/g)).toHaveLength(1);
 	});
 });

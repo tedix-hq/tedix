@@ -143,7 +143,7 @@ export function ApprovalNotifications({
 				anchor={menu?.anchor}
 				finalFocus={menu?.anchor}
 				align="end"
-				className="w-[min(28rem,calc(100vw-2rem))] max-h-[min(40rem,var(--available-height))] gap-0 p-0"
+				className="flex w-[min(28rem,calc(100vw-2rem))] max-h-[min(40rem,var(--available-height))] flex-col gap-0 overflow-hidden p-0"
 				data-approvals-popover=""
 				side="bottom"
 			>
@@ -207,11 +207,11 @@ export function ActivityPanel({
 	return (
 		<>
 			<Tabs
-				className="gap-0"
+				className="flex min-h-0 flex-1 flex-col gap-0"
 				onValueChange={(value) => onTabChange(value as ActivityTab)}
 				value={tab}
 			>
-				<header className="sticky top-0 z-10 grid gap-2 border-b border-kumo-hairline bg-kumo-base px-4 pt-3">
+				<header className="z-10 grid shrink-0 gap-2 border-b border-kumo-hairline bg-kumo-base px-4 pt-3">
 					<div className="grid min-w-0 gap-0.5">
 						{heading(
 							tab === "history"
@@ -258,7 +258,10 @@ export function ActivityPanel({
 					</TabsList>
 				</header>
 
-				<TabsContent value={tab}>
+				<TabsContent
+					className="min-h-0 flex-1 overflow-y-auto overflow-x-clip overscroll-contain pb-2"
+					value={tab}
+				>
 					{workspaceId && (tab === "review" || tab === "history") ? (
 						<div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pt-3">
 							<SegmentedControl
@@ -387,7 +390,7 @@ export function ActivityPanel({
 					{inbox.error instanceof Error ? inbox.error.message : "Unknown error"}
 				</Text>
 			) : null}
-			<footer className="sticky bottom-0 border-t border-kumo-hairline bg-kumo-base px-2 py-1.5">
+			<footer className="shrink-0 border-t border-kumo-hairline bg-kumo-base px-2 py-1.5">
 				<Link
 					className="flex min-h-9 w-full min-w-0 items-center justify-between rounded-md px-2 text-kumo-default type-tedix-control max-sm:min-h-11"
 					href="/work/approvals"
@@ -461,7 +464,9 @@ function ApprovalRow({
 							/>
 						</CollapsibleTrigger>
 						<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label">
-							<Badge variant={item.chip.tone}>{item.chip.label}</Badge>
+							{item.chip.label !== "Needs you" ? (
+								<Badge variant={item.chip.tone}>{item.chip.label}</Badge>
+							) : null}
 							{repeats > 1 ? (
 								<Badge variant="outline">{repeats} identical</Badge>
 							) : null}

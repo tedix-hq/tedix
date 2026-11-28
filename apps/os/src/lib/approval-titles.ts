@@ -49,10 +49,83 @@ function stringArg(
 	return null;
 }
 
+const UUID_PATTERN =
+	/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const UUID_WITH_WRAPPERS =
+	/(?:\s*[:—–-]\s*)?(?:\(\s*)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\s*\))?/gi;
+const OWNER_ROLE_NOTE =
+	/\.?\s*Only an owner(?: or admin)? can run this tool\.?\s*$/i;
+const GATEWAY_CONTEXT_TAIL = /\.?\s+In\s+[^.]+\s+for\s+[^.]+\([^)]+\)\.?\s*$/i;
+const GATEWAY_CONTEXT_FULL = /^In\s+(.+?)\s+for\s+(.+?)\s*\([^)]+\)\.?$/i;
+const TOOL_UNAVAILABLE =
+	/^Tool(?:\s+(?:"([^"]+)"|(\S+)))?\s+is no longer available on\s+(\S+)\.?$/i;
+
+/** Remove raw UUIDs from user-facing approval copy without breaking sentences. */
+export function stripRawUuids(value: string): string {
+	return value
+		.replace(UUID_WITH_WRAPPERS, "")
+		.replace(/\(\s*\)/g, "")
+		.replace(/\s+([.,;:])/g, "$1")
+		.replace(/\s{2,}/g, " ")
+		.replace(/[\s:—–-]+$/, "")
+		.trim();
+}
+
+/** Drop the gateway's trailing role and "In <app> for <person> (<org>)" suffix. */
+export function stripGatewayContext(value: string): string {
+	return value
+		.replace(OWNER_ROLE_NOTE, "")
+		.replace(GATEWAY_CONTEXT_TAIL, "")
+		.replace(/\.+$/, "")
+		.trim();
+}
+
+/**
+ * Format one `decision.details` entry for display on an approval card:
+ * rewrites gateway context lines in plain English, hides raw `Tool: <slug>`
+ * lines (which stay in the collapsible technical details), and drops UUIDs.
+ */
+export function plainApprovalDetail(detail: string): string | null {
+	const trimmed = detail.trim();
+	if (!trimmed) return null;
+	if (/^Tool:\s*\S+$/i.test(trimmed)) return null;
+	const context = trimmed.match(GATEWAY_CONTEXT_FULL);
+	if (context?.[1] && context[2]) {
+		const app = appLabel(context[1].replace(/\s+/g, "-"));
+		const person = stripRawUuids(context[2]);
+		if (!person) return null;
+		return app && app !== "Tedix" ? `In ${app} for ${person}` : `For ${person}`;
+	}
+	const colon = trimmed.indexOf(":");
+	if (colon > 0) {
+		const key = trimmed.slice(0, colon).trim();
+		const value = stripRawUuids(trimmed.slice(colon + 1));
+		if (!value) return null;
+		return `${key}: ${value}`;
+	}
+	const cleaned = stripRawUuids(trimmed);
+	return cleaned || null;
+}
+
+/** Plain-English wording for a failed owner tool execution error. */
+export function plainExecutionError(
+	error: string,
+	where: string | null,
+): string {
+	const trimmed = error.trim();
+	const unavailable = trimmed.match(TOOL_UNAVAILABLE);
+	if (unavailable) {
+		const app = where ?? appLabel(unavailable[3]) ?? "the app";
+		return `This action is no longer available in ${app}. The action did not run.`;
+	}
+	const cleaned = stripRawUuids(trimmed);
+	return cleaned ? `Failed: ${cleaned}` : "Failed";
+}
+
 /**
  * The verb phrase for one tool: `work.create_work_items` → `Create work
  * items`; `tedi_146194__run_skill_workflow` → `Run skill`. The namespace
- * before the last dot and a per-tedi `tedi_<n>__` prefix are routing detail.
+ * before the last dot and any `<prefix>__` routing prefix are routing detail.
  */
 export function plainToolTitle(
 	toolName: string,
@@ -61,7 +134,7 @@ export function plainToolTitle(
 	const bare = toolName
 		.trim()
 		.replace(/^.*[.:]/, "")
-		.replace(/^tedi_[0-9a-z]+__/i, "");
+		.replace(/^[a-z0-9_-]+__/i, "");
 	if (/^run_skill(?:_workflow)?$|^start_skill(?:_run)?$/i.test(bare)) {
 		const skill = stringArg(args, [
 			"skillName",
@@ -95,17 +168,29 @@ export function plainApprovalTitle(
 	title: string,
 	payload?: {
 		toolName?: unknown;
+		toolId?: unknown;
 		appSlug?: unknown;
 		args?: unknown;
 	} | null,
 ): string {
 	// The gateway's retry note ("Nothing has run yet; …", "After deciding in
-	// Tedix OS, retry …") is a consequence, not part of the action's name.
-	const raw = stripRetryNote(title).trim();
+	// Tedix OS, retry …") and trailing role/org suffix are context, not the action's name.
+	const stripped = stripRetryNote(title).trim();
+	const hasGatewayTail =
+		OWNER_ROLE_NOTE.test(stripped) || GATEWAY_CONTEXT_TAIL.test(stripped);
+	const raw = hasGatewayTail ? stripGatewayContext(stripped) : stripped;
 	const args =
 		payload?.args && typeof payload.args === "object"
 			? (payload.args as Record<string, unknown>)
 			: null;
+	const fallbackTool =
+		typeof payload?.toolName === "string"
+			? payload.toolName
+			: typeof payload?.toolId === "string"
+				? payload.toolId
+				: "";
+	const fallbackApp =
+		typeof payload?.appSlug === "string" ? payload.appSlug : null;
 	const withApp = (tool: string, app: string | null) => {
 		const action = plainToolTitle(tool, args);
 		const label = appLabel(app);
@@ -120,20 +205,20 @@ export function plainApprovalTitle(
 	const verb = raw.match(VERB_SLUG);
 	if (verb?.[1] && SLUG_TOKEN.test(verb[1])) {
 		const { app, tool } = splitSlug(verb[1]);
-		return withApp(
-			tool,
-			app ?? (typeof payload?.appSlug === "string" ? payload.appSlug : null),
-		);
+		return withApp(tool, app ?? fallbackApp);
 	}
 	if (!raw || SLUG_TOKEN.test(raw)) {
-		const { app, tool } = splitSlug(
-			raw || (typeof payload?.toolName === "string" ? payload.toolName : ""),
-		);
+		const { app, tool } = splitSlug(raw || fallbackTool);
 		if (!tool) return title;
-		return withApp(
-			tool,
-			app ?? (typeof payload?.appSlug === "string" ? payload.appSlug : null),
-		);
+		return withApp(tool, app ?? fallbackApp);
+	}
+	if (UUID_PATTERN.test(raw)) {
+		const cleaned = stripRawUuids(raw);
+		if (cleaned) return cleaned;
+		if (fallbackTool) {
+			const { app, tool } = splitSlug(fallbackTool);
+			if (tool) return withApp(tool, app ?? fallbackApp);
+		}
 	}
 	return raw;
 }

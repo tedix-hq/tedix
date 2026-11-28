@@ -174,28 +174,32 @@ function TabsList({
 				/>
 			</TabsPrimitive.List>
 			{overflow.canScrollStart ? (
-				<Button
-					type="button"
-					aria-label={`Scroll ${accessibleName} left`}
-					className="absolute top-0 left-0 z-10 bg-kumo-base"
-					size="icon-sm"
-					variant="outline"
-					onClick={() => scroll(-1)}
-				>
-					<CaretLeft aria-hidden size={14} />
-				</Button>
+				<div className="pointer-events-none absolute top-0 bottom-px left-0 z-10 flex items-center bg-gradient-to-r from-kumo-base via-kumo-base via-70% to-transparent pr-7">
+					<Button
+						type="button"
+						aria-label={`Scroll ${accessibleName} left`}
+						className="pointer-events-auto bg-kumo-base"
+						size="icon-sm"
+						variant="outline"
+						onClick={() => scroll(-1)}
+					>
+						<CaretLeft aria-hidden size={14} />
+					</Button>
+				</div>
 			) : null}
 			{overflow.canScrollEnd ? (
-				<Button
-					type="button"
-					aria-label={`Scroll ${accessibleName} right`}
-					className="absolute top-0 right-0 z-10 bg-kumo-base"
-					size="icon-sm"
-					variant="outline"
-					onClick={() => scroll(1)}
-				>
-					<CaretRight aria-hidden size={14} />
-				</Button>
+				<div className="pointer-events-none absolute top-0 right-0 bottom-px z-10 flex items-center bg-gradient-to-l from-kumo-base via-kumo-base via-70% to-transparent pl-7">
+					<Button
+						type="button"
+						aria-label={`Scroll ${accessibleName} right`}
+						className="pointer-events-auto bg-kumo-base"
+						size="icon-sm"
+						variant="outline"
+						onClick={() => scroll(1)}
+					>
+						<CaretRight aria-hidden size={14} />
+					</Button>
+				</div>
 			) : null}
 		</div>
 	);

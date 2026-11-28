@@ -20,7 +20,12 @@ import { Link } from "@/components/kumo/link";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { appLabel, plainApprovalTitle } from "@/lib/approval-titles";
+import {
+	appLabel,
+	plainApprovalTitle,
+	plainExecutionError,
+	stripRawUuids,
+} from "@/lib/approval-titles";
 import {
 	approvalHistoryQueryOptions,
 	approvalExecutionAttentionQueryOptions,
@@ -116,7 +121,7 @@ export function approvalHistoryEntries(
 		const nextStep = ownerToolExecutionNextStep(executionRecord, {
 			consumedAt: payloadString(payload, "consumedAt"),
 		});
-		const execution =
+		const rawExecution =
 			executionDirection(nextStep, { who, where }) ??
 			(executionRecord?.status === "failed" &&
 			executionRecord.error?.includes("was re-published as read-only")
@@ -126,7 +131,10 @@ export function approvalHistoryEntries(
 							"approving owner must execute with their own verified",
 					  )
 					? "Only the person who approved this action can run it with their connection. The app received no request."
-					: ownerToolExecutionOutcome(executionRecord));
+					: executionRecord?.status === "failed" && executionRecord.error
+						? plainExecutionError(executionRecord.error, where)
+						: ownerToolExecutionOutcome(executionRecord));
+		const execution = rawExecution ? stripRawUuids(rawExecution) : null;
 		// Retry only where the server accepts it; the rest can be dismissed.
 		const retry =
 			open && nextStep === "retry" ? { approvalId: approval.id } : undefined;

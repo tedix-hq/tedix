@@ -144,7 +144,7 @@ describe("activity history", () => {
 			how: "Done: Client deleted",
 		});
 		expect(failed?.how).toBe(
-			"Failed: Tool is no longer available on example-unified",
+			"This action is no longer available in Connect. The action did not run.",
 		);
 		expect(waiting?.how).toBe(
 			"Approved. Completion has not been recorded here.",
