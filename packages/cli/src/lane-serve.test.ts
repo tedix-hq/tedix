@@ -9068,7 +9068,7 @@ it("requires product deployment ancestry for the checkout's own repository", asy
 	).rejects.toThrow("requires the checkout's GitHub origin");
 });
 
-it("selects OS, builder and transitive package consumers and skips CLI and docs health", async () => {
+it("selects OS, CMS and transitive package consumers and skips docs health", async () => {
 	const { repo, git } = gitFixture(true);
 	const env = {
 		TEDIX_LANE_VERIFY_HEALTH_URLS: undefined,
@@ -9103,9 +9103,8 @@ it("selects OS, builder and transitive package consumers and skips CLI and docs 
 	git(["-c", "commit.gpgsign=false", "commit", "-m", "workspace manifests"]);
 	for (const [path, hosts] of [
 		["apps/os/src/view.ts", ["os.example.test"]],
-		["apps/cms/src/builder.ts", ["builder.example.test"]],
+		["apps/cms/src/builder.ts", ["builder.example.test", "tedix.dev"]],
 		["packages/core/src/core.ts", ["os.example.test"]],
-		["packages/cli/src/cli.ts", []],
 		["docs/public/guide.md", []],
 	] as const) {
 		write(path, path);
@@ -9210,7 +9209,7 @@ it("verifies commits on a named sibling repository through its Ship run", async 
 	).rejects.toThrow("allowed GitHub owner");
 });
 
-it("proves deploy with the Ship run when health cannot see the checkout's commits", async () => {
+it("proves ops deployment with Ship only when no product target is selected", async () => {
 	const { root, repo, git } = gitFixture(true);
 	git([
 		"-c",
@@ -9243,15 +9242,16 @@ it("proves deploy with the Ship run when health cannot see the checkout's commit
 			delete process.env.TEDIX_LANE_VERIFY_HEALTH_URLS;
 		else process.env.TEDIX_LANE_VERIFY_HEALTH_URLS = previous;
 	});
-	process.env.TEDIX_LANE_VERIFY_HEALTH_URLS =
-		"https://live.example.test/health";
+	delete process.env.TEDIX_LANE_VERIFY_HEALTH_URLS;
 	await expect(
 		landedDeployments(
 			repo,
 			[landed],
 			undefined,
 			options.scope,
-			async () => Response.json({ deployedSha: "f".repeat(40) }),
+			async () => {
+				throw new Error("ops proof must not read product health");
+			},
 			api,
 		),
 	).resolves.toEqual([
@@ -9261,6 +9261,90 @@ it("proves deploy with the Ship run when health cannot see the checkout's commit
 		},
 	]);
 });
+
+it.each([
+	["apps/api", "/health", "deployedSha"],
+	["apps/tedi-runtime", "https://tedi.tedix.dev/health", "deployedSha"],
+	["apps/cms", "https://tedix.dev/health/", "deployedSha"],
+	[
+		"apps/desktop",
+		"https://downloads.tedix.dev/desktop/latest.json",
+		"sourceSha",
+	],
+	["packages/cli", "https://downloads.tedix.dev/latest.json", "sourceSha"],
+] as const)(
+	"holds verification for stale or missing %s proof, then wakes on a matching release",
+	async (surface, target, field) => {
+		const { root, repo, git } = gitFixture(true);
+		const previous = git(["rev-parse", "HEAD"]);
+		mkdirSync(join(repo, surface), { recursive: true });
+		writeFileSync(join(repo, surface, "source.ts"), "release change");
+		git(["add", "."]);
+		git(["-c", "commit.gpgsign=false", "commit", "-m", "release change"]);
+		const landed = git(["rev-parse", "HEAD"]);
+		git(["push", "origin", "main"]);
+		const origin = "https://github.com/fixture/product.git";
+		git(["remote", "set-url", "origin", origin]);
+		git(["config", `url.${join(root, "origin.git")}.insteadOf`, origin]);
+		const ship = shipApiFixture("fixture/product", landed, landed);
+		const override = process.env.TEDIX_LANE_VERIFY_HEALTH_URLS;
+		fixtureCleanup.push(async () => {
+			if (override === undefined)
+				delete process.env.TEDIX_LANE_VERIFY_HEALTH_URLS;
+			else process.env.TEDIX_LANE_VERIFY_HEALTH_URLS = override;
+		});
+		delete process.env.TEDIX_LANE_VERIFY_HEALTH_URLS;
+		const f = fixture();
+		f.items.splice(1);
+		const work = f.items[0]!;
+		work.workKind = "coding";
+		f.control.commits = [landed];
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: "Named live acceptance remains open" })}`;
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await f.dispatcher.drain();
+		let published: string | undefined;
+		const reads: string[] = [];
+		f.deps.landedDeployments = async () =>
+			landedDeployments(
+				repo,
+				[landed],
+				undefined,
+				options.scope,
+				async (url) => {
+					reads.push(url);
+					const selected = target === "/health" || url === target;
+					return Response.json({ [field]: selected ? published : landed });
+				},
+				ship.api,
+			);
+		for (const proof of [undefined, previous]) {
+			published = proof;
+			await f.restart().tick();
+			expect(work.version).toBe(2);
+			expect(f.releases).toHaveLength(1);
+			expect(f.events.some((event) => event.verb === "dispatch-reassign")).toBe(
+				false,
+			);
+		}
+		if (target !== "/health") expect(reads).toContain(target);
+		expect(ship.calls).toEqual([]);
+		published = landed;
+		await f.restart().tick();
+		expect(work.version).toBe(3);
+		const verifier = f.restart();
+		await verifier.tick();
+		await until(() => f.releases.length === 2);
+		expect(f.briefs[1]).toContain("Verify-only Attempt");
+		expect(f.briefs[1]).toContain(landed);
+		expect(f.briefs[1]).toContain(work.acceptanceContract!.doneLooksLike);
+		expect(ship.calls).toEqual([]);
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: "Named live acceptance remains open" })}`;
+		f.releases[1]!();
+		await verifier.drain();
+	},
+);
 
 it("renews ten runs during slow Git preparation, cleanup and proof inspection", async () => {
 	const { root, repo, git } = gitFixture(true);

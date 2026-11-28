@@ -3211,6 +3211,10 @@ const deployedApps = {
 	os: "apps/os",
 	builder: "apps/cms",
 	mcp: "apps/mcp",
+	tedi: "apps/tedi-runtime",
+	cms: "apps/cms",
+	desktop: "apps/desktop",
+	cli: "packages/cli",
 } as const;
 
 function deploymentPaths(repo: string): Map<string, Set<string>> {
@@ -3294,6 +3298,10 @@ export async function landedDeployments(
 			os: process.env.TEDIX_OS_URL || "https://os.tedix.dev",
 			builder: process.env.TEDIX_BUILDER_URL || "https://builder.tedix.dev",
 			mcp: workspaceUrl ?? options.url,
+			tedi: "https://tedi.tedix.dev",
+			cms: "https://tedix.dev",
+			desktop: "https://downloads.tedix.dev",
+			cli: "https://downloads.tedix.dev",
 		};
 		const paths = deploymentPaths(repo);
 		for (const commit of commits) {
@@ -3329,7 +3337,15 @@ export async function landedDeployments(
 					)
 				)
 					continue;
-				const url = new URL("/health", bases[service]).href;
+				const path =
+					service === "desktop"
+						? "/desktop/latest.json"
+						: service === "cli"
+							? "/latest.json"
+							: service === "cms"
+								? "/health/"
+								: "/health";
+				const url = new URL(path, bases[service]).href;
 				urls.set(url, [...(urls.get(url) ?? []), commit]);
 			}
 		}
@@ -3339,62 +3355,43 @@ export async function landedDeployments(
 				return shipDeployments(source, commits, workflowId, api);
 		}
 	}
-	try {
-		// Health revisions belong to the product, even when delivery proof names ops.
-		return await Promise.all(
-			[...urls].map(async ([url, serviceCommits]) => {
-				const response = await readHealth(url, {
-					cache: "no-store",
-					redirect: "error",
-					signal: AbortSignal.timeout(5_000),
-				});
-				const body: unknown = response.ok ? await response.json() : null;
-				const sha = FullSha.safeParse(
-					isRecord(body) ? body.deployedSha : undefined,
-				);
-				if (!sha.success)
-					throw new Error(`${url} did not report a full deployedSha`);
-				for (const commit of serviceCommits) {
-					if (
-						!(await gitSucceeds(repo, [
-							"cat-file",
-							"-e",
-							`${sha.data}^{commit}`,
-						]))
-					)
-						throw new Error(
-							`${url} reports deployed commit ${sha.data}, which is missing from the product checkout after fetching origin/main`,
-						);
-					const contains = await gitSucceeds(repo, [
-						"merge-base",
-						"--is-ancestor",
-						commit,
-						sha.data,
-					]);
-					if (!contains)
-						throw new Error(
-							`${url} reports ${sha.data}, which does not prove deployment of ${commit}`,
-						);
-				}
-				return { url, sha: sha.data };
-			}),
-		);
-	} catch (error) {
-		// A checkout whose origin deploys through Ship runs (the ops repository)
-		// cannot be proven by the product's health revisions; its deploy proof
-		// is the latest successful Ship run containing the commits.
-		if (source) {
-			let workflowId: number | undefined;
-			try {
-				workflowId = await shipWorkflowId(source, api);
-			} catch {
-				workflowId = undefined;
+	// A selected product target must prove its own deployment or publication.
+	// Ship is only an alternative above, when no product target was selected.
+	return await Promise.all(
+		[...urls].map(async ([url, serviceCommits]) => {
+			const response = await readHealth(url, {
+				cache: "no-store",
+				redirect: "error",
+				signal: AbortSignal.timeout(5_000),
+			});
+			const body: unknown = response.ok ? await response.json() : null;
+			const field = new URL(url).pathname.endsWith("/latest.json")
+				? "sourceSha"
+				: "deployedSha";
+			const sha = FullSha.safeParse(isRecord(body) ? body[field] : undefined);
+			if (!sha.success)
+				throw new Error(`${url} did not report a full ${field}`);
+			for (const commit of serviceCommits) {
+				if (
+					!(await gitSucceeds(repo, ["cat-file", "-e", `${sha.data}^{commit}`]))
+				)
+					throw new Error(
+						`${url} reports deployed commit ${sha.data}, which is missing from the product checkout after fetching origin/main`,
+					);
+				const contains = await gitSucceeds(repo, [
+					"merge-base",
+					"--is-ancestor",
+					commit,
+					sha.data,
+				]);
+				if (!contains)
+					throw new Error(
+						`${url} reports ${sha.data}, which does not prove deployment of ${commit}`,
+					);
 			}
-			if (workflowId !== undefined)
-				return shipDeployments(source, commits, workflowId, api);
-		}
-		throw error;
-	}
+			return { url, sha: sha.data };
+		}),
+	);
 }
 
 /**
