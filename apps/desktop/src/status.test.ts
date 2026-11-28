@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readActiveRuns, readRunnerHealth } from "./status";
+import {
+	type DispatcherHealthReport,
+	localReporterId,
+	readActiveRuns,
+	readRunnerHealth,
+	resolveRunnerOnlineStatus,
+} from "./status";
 
 test("readActiveRuns reads live task phase and start time from receipts and ignores dead or finished runs", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tedix-status-test-"));
@@ -136,4 +142,341 @@ test("readRunnerHealth reads version, activity timestamps, and rules or admissio
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("localReporterId matches CLI dispatcherReporterId and separates hosts and config roots", () => {
+	const hostA = localReporterId(
+		"Mac.speedport.ip",
+		"/Users/aaron/.tedix/dispatchers",
+	);
+	const hostB = localReporterId(
+		"Adiis-MacBook.local",
+		"/Users/aaron/.tedix/dispatchers",
+	);
+	const otherEnrollment = localReporterId(
+		"Mac.speedport.ip",
+		"/Users/aaron/.tedix-alt/dispatchers",
+	);
+	assert.equal(hostA, "3bf518a7ddaae74ef7a522330dc18a96");
+	assert.notEqual(hostA, hostB);
+	assert.notEqual(hostA, otherEnrollment);
+});
+
+test("resolveRunnerOnlineStatus selects freshest eligible identity-matched heartbeat when stale row appears first", () => {
+	const now = Date.parse("2026-11-28T23:16:45.000Z");
+	const startedAt = Date.parse("2026-11-28T22:00:00.000Z");
+	const localId = localReporterId(
+		"Mac.speedport.ip",
+		"/Users/aaron/.tedix/dispatchers",
+	);
+	const staleObserved = "2026-11-12T15:25:50.315Z";
+	const staleReported = "2026-11-12T15:25:55.214Z";
+	const freshObserved = "2026-11-28T23:16:37.769Z";
+	const freshReported = "2026-11-28T23:16:40.895Z";
+
+	const sameIdentityStaleFirst: DispatcherHealthReport[] = [
+		{
+			reporterId: localId,
+			lane: "be769013d00e34cd",
+			executor: "codex",
+			running: true,
+			stale: true,
+			staleAfterSeconds: 300,
+			observedAt: staleObserved,
+			reportedAt: staleReported,
+		},
+		{
+			reporterId: localId,
+			lane: "be769013d00e34cd",
+			executor: "codex",
+			running: true,
+			stale: false,
+			staleAfterSeconds: 300,
+			observedAt: freshObserved,
+			reportedAt: freshReported,
+		},
+	];
+
+	assert.deepEqual(
+		resolveRunnerOnlineStatus(
+			sameIdentityStaleFirst,
+			{ key: "be769013d00e34cd", executor: "codex", startedAt },
+			{ reporterId: localId, now },
+		),
+		{
+			online: true,
+			healthObservedAt: Date.parse(freshObserved),
+			reportedAt: Date.parse(freshReported),
+		},
+	);
+
+	// Matches live dispatcher-health-list ordering (reporterId ASC) where an older
+	// stale host sorts ahead of this Mac's fresh report for the same lane+executor.
+	const crossHostStaleFirst: DispatcherHealthReport[] = [
+		{
+			reporterId: "173695b2f8f11f01b4d98e0175b4f417",
+			lane: "be769013d00e34cd",
+			executor: "codex",
+			running: true,
+			stale: true,
+			staleAfterSeconds: 300,
+			observedAt: staleObserved,
+			reportedAt: staleReported,
+		},
+		sameIdentityStaleFirst[1]!,
+	];
+
+	assert.deepEqual(
+		resolveRunnerOnlineStatus(
+			crossHostStaleFirst,
+			{ key: "be769013d00e34cd", executor: "codex", startedAt },
+			{ reporterId: localId, now },
+		),
+		{
+			online: true,
+			healthObservedAt: Date.parse(freshObserved),
+			reportedAt: Date.parse(freshReported),
+		},
+	);
+});
+
+test("resolveRunnerOnlineStatus rejects cross-host, different-enrollment, and mismatched-identity fresh reports", () => {
+	const now = Date.parse("2026-11-28T23:16:45.000Z");
+	const localId = localReporterId(
+		"Mac.speedport.ip",
+		"/Users/aaron/.tedix/dispatchers",
+	);
+	const otherHostId = localReporterId(
+		"Adiis-MacBook.local",
+		"/Users/adii/.tedix/dispatchers",
+	);
+	const otherConfigId = localReporterId(
+		"Mac.speedport.ip",
+		"/Users/aaron/.tedix-other/dispatchers",
+	);
+	const freshObserved = "2026-11-28T23:16:37.769Z";
+	const freshReported = "2026-11-28T23:16:40.895Z";
+	const staleObserved = "2026-11-28T22:00:00.000Z";
+	const staleReported = "2026-11-28T22:00:05.000Z";
+
+	const reports: DispatcherHealthReport[] = [
+		{
+			reporterId: otherHostId,
+			lane: "be769013d00e34cd",
+			executor: "codex",
+			running: true,
+			stale: false,
+			staleAfterSeconds: 300,
+			observedAt: freshObserved,
+			reportedAt: freshReported,
+		},
+		{
+			reporterId: otherConfigId,
+			lane: "be769013d00e34cd",
+			executor: "codex",
+			running: true,
+			stale: false,
+			staleAfterSeconds: 300,
+			observedAt: freshObserved,
+			reportedAt: freshReported,
+		},
+		{
+			lane: "be769013d00e34cd",
+			executor: "codex",
+			running: true,
+			stale: false,
+			staleAfterSeconds: 300,
+			observedAt: freshObserved,
+			reportedAt: freshReported,
+		},
+		{
+			reporterId: localId,
+			lane: "be769013d00e34cd",
+			executor: "opencode",
+			running: true,
+			stale: false,
+			staleAfterSeconds: 300,
+			observedAt: freshObserved,
+			reportedAt: freshReported,
+		},
+		{
+			reporterId: localId,
+			lane: "other-lane",
+			executor: "codex",
+			running: true,
+			stale: false,
+			staleAfterSeconds: 300,
+			observedAt: freshObserved,
+			reportedAt: freshReported,
+		},
+	];
+
+	// No report for this host+lane+executor: must stay offline even with fresh cross-host rows.
+	assert.deepEqual(
+		resolveRunnerOnlineStatus(
+			reports,
+			{ key: "be769013d00e34cd", executor: "codex" },
+			{ reporterId: localId, now },
+		),
+		{ online: false },
+	);
+
+	// Even when this host has a stale row, a fresh cross-host row must not promote it to Ready.
+	assert.deepEqual(
+		resolveRunnerOnlineStatus(
+			[
+				...reports,
+				{
+					reporterId: localId,
+					lane: "be769013d00e34cd",
+					executor: "codex",
+					running: true,
+					stale: true,
+					staleAfterSeconds: 300,
+					observedAt: staleObserved,
+					reportedAt: staleReported,
+				},
+			],
+			{ key: "be769013d00e34cd", executor: "codex" },
+			{ reporterId: localId, now },
+		),
+		{
+			online: false,
+			healthObservedAt: Date.parse(staleObserved),
+			reportedAt: Date.parse(staleReported),
+		},
+	);
+});
+
+test("resolveRunnerOnlineStatus preserves rejection for stale-only, pre-restart, stopped, and missing reports", () => {
+	const now = Date.parse("2026-11-28T23:16:45.000Z");
+	const localId = localReporterId(
+		"Mac.speedport.ip",
+		"/Users/aaron/.tedix/dispatchers",
+	);
+
+	// Missing reports / missing runner key
+	assert.deepEqual(
+		resolveRunnerOnlineStatus(
+			[],
+			{ key: "be769013d00e34cd", executor: "codex" },
+			{ reporterId: localId, now },
+		),
+		{ online: false },
+	);
+	assert.deepEqual(
+		resolveRunnerOnlineStatus(
+			[
+				{
+					reporterId: localId,
+					lane: undefined,
+					executor: "codex",
+					running: true,
+					stale: false,
+					observedAt: "2026-11-28T23:16:37.769Z",
+					reportedAt: "2026-11-28T23:16:40.895Z",
+				},
+			],
+			{ key: undefined, executor: "codex" },
+			{ reporterId: localId, now },
+		),
+		{ online: false },
+	);
+
+	// Stale-only rows: picks freshest stale timestamps, stays offline.
+	const olderStale = "2026-11-28T22:00:00.000Z";
+	const newerStale = "2026-11-28T23:05:00.000Z";
+	assert.deepEqual(
+		resolveRunnerOnlineStatus(
+			[
+				{
+					reporterId: localId,
+					lane: "be769013d00e34cd",
+					executor: "codex",
+					running: true,
+					stale: false,
+					staleAfterSeconds: 300,
+					observedAt: olderStale,
+					reportedAt: olderStale,
+				},
+				{
+					reporterId: localId,
+					lane: "be769013d00e34cd",
+					executor: "codex",
+					running: true,
+					stale: false,
+					staleAfterSeconds: 300,
+					observedAt: newerStale,
+					reportedAt: newerStale,
+				},
+			],
+			{ key: "be769013d00e34cd", executor: "codex" },
+			{ reporterId: localId, now },
+		),
+		{
+			online: false,
+			healthObservedAt: Date.parse(newerStale),
+			reportedAt: Date.parse(newerStale),
+		},
+	);
+
+	// Fresh report predating runner restart stays offline.
+	assert.equal(
+		resolveRunnerOnlineStatus(
+			[
+				{
+					reporterId: localId,
+					lane: "be769013d00e34cd",
+					executor: "codex",
+					running: true,
+					stale: false,
+					staleAfterSeconds: 300,
+					observedAt: "2026-11-28T23:15:00.000Z",
+					reportedAt: "2026-11-28T23:15:05.000Z",
+				},
+			],
+			{
+				key: "be769013d00e34cd",
+				executor: "codex",
+				startedAt: Date.parse("2026-11-28T23:16:00.000Z"),
+			},
+			{ reporterId: localId, now },
+		).online,
+		false,
+	);
+
+	// Newer stopped report overrides an older running report for the same identity.
+	assert.deepEqual(
+		resolveRunnerOnlineStatus(
+			[
+				{
+					reporterId: localId,
+					lane: "be769013d00e34cd",
+					executor: "codex",
+					running: true,
+					stale: false,
+					staleAfterSeconds: 300,
+					observedAt: "2026-11-28T23:15:30.000Z",
+					reportedAt: "2026-11-28T23:15:35.000Z",
+				},
+				{
+					reporterId: localId,
+					lane: "be769013d00e34cd",
+					executor: "codex",
+					running: false,
+					stale: false,
+					staleAfterSeconds: 300,
+					observedAt: "2026-11-28T23:16:30.000Z",
+					reportedAt: "2026-11-28T23:16:35.000Z",
+				},
+			],
+			{ key: "be769013d00e34cd", executor: "codex" },
+			{ reporterId: localId, now },
+		),
+		{
+			online: false,
+			healthObservedAt: Date.parse("2026-11-28T23:16:30.000Z"),
+			reportedAt: Date.parse("2026-11-28T23:16:35.000Z"),
+		},
+	);
 });

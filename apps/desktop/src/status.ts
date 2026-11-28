@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { open, readdir, readFile, stat } from "node:fs/promises";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { readRunners, servingRunner } from "./runners-file";
 import { configDir, findTedix, lastLine, run } from "./shell";
@@ -220,7 +222,8 @@ async function machineToolsEvent(): Promise<string> {
 	}
 }
 
-interface DispatcherHealthReport {
+export interface DispatcherHealthReport {
+	reporterId?: unknown;
 	lane?: unknown;
 	executor?: unknown;
 	running?: unknown;
@@ -228,6 +231,100 @@ interface DispatcherHealthReport {
 	reportedAt?: unknown;
 	stale?: unknown;
 	staleAfterSeconds?: unknown;
+}
+
+export interface RunnerOnlineStatus {
+	online: boolean;
+	healthObservedAt?: number;
+	reportedAt?: number;
+}
+
+/** Matches the CLI's `dispatcherReporterId` so status only accepts heartbeats from this host and config folder. */
+export function localReporterId(
+	host = hostname(),
+	dispatchersRoot = join(configDir(), "dispatchers"),
+): string {
+	return createHash("sha256")
+		.update(`${host}:${dispatchersRoot}`)
+		.digest("hex")
+		.slice(0, 32);
+}
+
+interface HealthCandidate {
+	observedAt?: number;
+	reportedAt?: number;
+	hasTimestamps: boolean;
+	online: boolean;
+}
+
+function isFresherHealthCandidate(
+	candidate: HealthCandidate,
+	current: HealthCandidate,
+): boolean {
+	if (candidate.hasTimestamps !== current.hasTimestamps)
+		return candidate.hasTimestamps;
+	const observedDiff =
+		(candidate.observedAt ?? -1) - (current.observedAt ?? -1);
+	if (observedDiff !== 0) return observedDiff > 0;
+	const reportedDiff =
+		(candidate.reportedAt ?? -1) - (current.reportedAt ?? -1);
+	if (reportedDiff !== 0) return reportedDiff > 0;
+	return candidate.online && !current.online;
+}
+
+/**
+ * Resolves a local runner's online readiness from organization dispatcher-health
+ * reports, matching only this host's `reporterId`, runner `lane`, and `executor`,
+ * and choosing the freshest matching report rather than the first-listed row.
+ */
+export function resolveRunnerOnlineStatus(
+	reports: readonly DispatcherHealthReport[],
+	runner: Pick<RunnerRow, "key" | "executor" | "startedAt">,
+	options: { reporterId: string; now?: number },
+): RunnerOnlineStatus {
+	if (!runner.key || !runner.executor || !options.reporterId)
+		return { online: false };
+	const now = options.now ?? Date.now();
+	let best: HealthCandidate | undefined;
+	for (const report of reports) {
+		if (
+			report.reporterId !== options.reporterId ||
+			report.lane !== runner.key ||
+			report.executor !== runner.executor
+		)
+			continue;
+		const observedAt = parseTimestamp(report.observedAt);
+		const reportedAt = parseTimestamp(report.reportedAt);
+		const staleAfterSeconds =
+			typeof report.staleAfterSeconds === "number" &&
+			Number.isFinite(report.staleAfterSeconds) &&
+			report.staleAfterSeconds > 0
+				? report.staleAfterSeconds
+				: 300;
+		const online = Boolean(
+			report.running === true &&
+			report.stale !== true &&
+			observedAt !== undefined &&
+			reportedAt !== undefined &&
+			now - observedAt <= staleAfterSeconds * 1000 &&
+			now - reportedAt <= staleAfterSeconds * 1000 &&
+			(runner.startedAt === undefined ||
+				observedAt >= runner.startedAt - 10_000),
+		);
+		const candidate: HealthCandidate = {
+			observedAt,
+			reportedAt,
+			hasTimestamps: observedAt !== undefined && reportedAt !== undefined,
+			online,
+		};
+		if (!best || isFresherHealthCandidate(candidate, best)) best = candidate;
+	}
+	if (!best) return { online: false };
+	return {
+		online: best.online,
+		healthObservedAt: best.observedAt,
+		reportedAt: best.reportedAt,
+	};
 }
 
 const dispatcherHealthCache = new Map<
@@ -367,6 +464,7 @@ export async function loadStatus(): Promise<Status> {
 		);
 	}
 	const now = Date.now();
+	const reporterId = localReporterId();
 	for (const row of status.runners) {
 		const reports = row.organization
 			? healthByScope.get(
@@ -374,30 +472,13 @@ export async function loadStatus(): Promise<Status> {
 				)
 			: undefined;
 		if (!reports) continue;
-		const report = reports.find(
-			(item) => item.lane === row.key && item.executor === row.executor,
-		);
-		if (!report) {
-			row.online = false;
-			continue;
-		}
-		const observedAt = parseTimestamp(report.observedAt);
-		const reportedAt = parseTimestamp(report.reportedAt);
-		const staleAfterSeconds =
-			typeof report.staleAfterSeconds === "number"
-				? report.staleAfterSeconds
-				: 300;
-		row.healthObservedAt = observedAt;
-		row.reportedAt = reportedAt;
-		row.online = Boolean(
-			report.running === true &&
-			report.stale !== true &&
-			observedAt !== undefined &&
-			reportedAt !== undefined &&
-			now - observedAt <= staleAfterSeconds * 1000 &&
-			now - reportedAt <= staleAfterSeconds * 1000 &&
-			(row.startedAt === undefined || observedAt >= row.startedAt - 10_000),
-		);
+		const resolved = resolveRunnerOnlineStatus(reports, row, {
+			reporterId,
+			now,
+		});
+		row.healthObservedAt = resolved.healthObservedAt;
+		row.reportedAt = resolved.reportedAt;
+		row.online = resolved.online;
 	}
 	return status;
 }
