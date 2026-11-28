@@ -2646,6 +2646,16 @@ export function ChatThread({
 						placeholder={chatComposerPlaceholder(hasContent)}
 						value={draft}
 						onValueChange={updateDraft}
+						onBlur={(event) => {
+							if (
+								skillSearch === null &&
+								skillPickerOpen &&
+								event.relatedTarget instanceof Element &&
+								!event.relatedTarget.closest('[data-slot="skill-picker"]')
+							) {
+								setSkillPickerDismissed(true);
+							}
+						}}
 						onKeyDown={(event) => {
 							// The IME guard comes first for the picker too: a candidate
 							// selection is Enter/Arrow traffic that belongs to the IME,

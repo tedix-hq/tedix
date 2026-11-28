@@ -3456,8 +3456,8 @@ function pressKey(
 	});
 }
 
-function pickerOptions(container: Element): HTMLElement[] {
-	return [...container.querySelectorAll('[role="option"]')].filter(
+function pickerOptions(): HTMLElement[] {
+	return [...document.querySelectorAll('[role="option"]')].filter(
 		(node): node is HTMLElement => node instanceof HTMLElement,
 	);
 }
@@ -3568,7 +3568,7 @@ describe("<ChatThread> skill picker", () => {
 		await act(async () => {
 			await new Promise((resolve) => requestAnimationFrame(resolve));
 		});
-		const search = container.querySelector<HTMLInputElement>(
+		const search = document.querySelector<HTMLInputElement>(
 			'input[aria-label="Search skills"]',
 		);
 		expect(search).not.toBeNull();
@@ -3583,14 +3583,16 @@ describe("<ChatThread> skill picker", () => {
 			search!.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await flush();
-		expect(pickerOptions(container)).toHaveLength(0);
-		expect(container.textContent).toContain("No matching skills.");
+		expect(pickerOptions()).toHaveLength(0);
+		expect(
+			document.querySelector('[data-slot="skill-picker"]')?.textContent,
+		).toContain("No matching skills.");
 		act(() => {
 			setter?.call(search, "runbook");
 			search!.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await flush();
-		expect(pickerOptions(container)).toHaveLength(1);
+		expect(pickerOptions()).toHaveLength(1);
 		act(() =>
 			search!.dispatchEvent(
 				new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }),
@@ -3605,7 +3607,7 @@ describe("<ChatThread> skill picker", () => {
 		expect(composerTextarea(container).value).toBe(
 			"/skill deploy-runbook\n\nship it",
 		);
-		expect(container.querySelector('[data-slot="skill-picker"]')).toBeNull();
+		expect(document.querySelector('[data-slot="skill-picker"]')).toBeNull();
 		expect(document.activeElement).toBe(composerTextarea(container));
 		expect(transport.actions.enqueueMessage).not.toHaveBeenCalled();
 	});
@@ -3642,7 +3644,7 @@ describe("<ChatThread> skill picker", () => {
 		});
 		const { container } = mountThread();
 		await flush();
-		expect(pickerOptions(container)).toHaveLength(0);
+		expect(pickerOptions()).toHaveLength(0);
 
 		typeDraft(container, "/");
 		await flush();
@@ -3655,7 +3657,7 @@ describe("<ChatThread> skill picker", () => {
 			}),
 			expect.anything(),
 		);
-		const options = pickerOptions(container);
+		const options = pickerOptions();
 		expect(options).toHaveLength(1);
 		expect(options[0]?.textContent).toContain("Deploy runbook");
 	});
@@ -3675,8 +3677,8 @@ describe("<ChatThread> skill picker", () => {
 
 		typeDraft(container, "/");
 		await flush();
-		const options = pickerOptions(container);
-		const listbox = container.querySelector('[role="listbox"]');
+		const options = pickerOptions();
+		const listbox = document.querySelector('[role="listbox"]');
 		expect(composer.getAttribute("role")).toBe("combobox");
 		expect(composer.getAttribute("aria-expanded")).toBe("true");
 		expect(composer.getAttribute("aria-controls")).toBe(listbox?.id);
@@ -3689,7 +3691,7 @@ describe("<ChatThread> skill picker", () => {
 		pressKey(container, "Escape");
 		expect(composer.getAttribute("aria-expanded")).toBe("false");
 		expect(composer.hasAttribute("aria-activedescendant")).toBe(false);
-		expect(container.querySelector('[role="listbox"]')).toBeNull();
+		expect(document.querySelector('[role="listbox"]')).toBeNull();
 	});
 
 	it("submits plain slash text instead of confirming a pick", async () => {
@@ -3708,7 +3710,7 @@ describe("<ChatThread> skill picker", () => {
 		// explicit highlight, so it is a send, not a confirmation.
 		typeDraft(container, "/deploy");
 		await flush();
-		expect(pickerOptions(container)).toHaveLength(1);
+		expect(pickerOptions()).toHaveLength(1);
 		pressKey(container, "Enter");
 		await flush();
 
@@ -3775,7 +3777,7 @@ describe("<ChatThread> skill picker", () => {
 		typeDraft(container, "/");
 		await flush();
 		expect(skillsApi.listByOrg).toHaveBeenCalledTimes(1);
-		expect(pickerOptions(container)).toHaveLength(0);
+		expect(pickerOptions()).toHaveLength(0);
 
 		// A skill recorded between the two opens.
 		skillsApi.listByOrg.mockResolvedValue({
@@ -3788,7 +3790,7 @@ describe("<ChatThread> skill picker", () => {
 		await flush();
 
 		expect(skillsApi.listByOrg).toHaveBeenCalledTimes(2);
-		expect(pickerOptions(container)).toHaveLength(1);
+		expect(pickerOptions()).toHaveLength(1);
 	});
 
 	it("shows a failed read as a failure, never as an empty library", async () => {
@@ -3799,9 +3801,9 @@ describe("<ChatThread> skill picker", () => {
 		typeDraft(container, "/");
 		await flush();
 
-		const picker = container.querySelector('[data-slot="skill-picker"]');
+		const picker = document.querySelector('[data-slot="skill-picker"]');
 		expect(picker?.textContent).toContain("Couldn't load skills");
-		expect(pickerOptions(container)).toHaveLength(0);
+		expect(pickerOptions()).toHaveLength(0);
 	});
 
 	it("dismisses the slash picker when focus leaves the composer textarea to a toolbar control", async () => {
@@ -3814,9 +3816,7 @@ describe("<ChatThread> skill picker", () => {
 
 		typeDraft(container, "/");
 		await flush();
-		expect(
-			container.querySelector('[data-slot="skill-picker"]'),
-		).not.toBeNull();
+		expect(document.querySelector('[data-slot="skill-picker"]')).not.toBeNull();
 
 		const textarea = composerTextarea(container);
 		const optionsButton = container.querySelector<HTMLButtonElement>(
@@ -3831,7 +3831,7 @@ describe("<ChatThread> skill picker", () => {
 				}),
 			);
 		});
-		expect(container.querySelector('[data-slot="skill-picker"]')).toBeNull();
+		expect(document.querySelector('[data-slot="skill-picker"]')).toBeNull();
 	});
 
 	it("dismisses the searchable picker when clicking or tabbing into the composer textarea", async () => {
@@ -3850,7 +3850,7 @@ describe("<ChatThread> skill picker", () => {
 		await flush();
 
 		expect(
-			container.querySelector('input[aria-label="Search skills"]'),
+			document.querySelector('input[aria-label="Search skills"]'),
 		).not.toBeNull();
 
 		const textarea = composerTextarea(container);
@@ -3858,8 +3858,9 @@ describe("<ChatThread> skill picker", () => {
 			textarea.dispatchEvent(
 				new PointerEvent("pointerdown", { bubbles: true, cancelable: true }),
 			);
+			textarea.click();
 		});
-		expect(container.querySelector('[data-slot="skill-picker"]')).toBeNull();
+		expect(document.querySelector('[data-slot="skill-picker"]')).toBeNull();
 	});
 });
 

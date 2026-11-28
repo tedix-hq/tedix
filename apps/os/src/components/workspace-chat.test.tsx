@@ -398,7 +398,7 @@ describe("WorkspaceChat", () => {
 				textarea.dispatchEvent(new Event("input", { bubbles: true }));
 			});
 		await type("/week");
-		const picker = host.querySelector('[data-slot="skill-picker"]');
+		const picker = document.querySelector('[data-slot="skill-picker"]');
 		expect(picker?.textContent).toContain("Weekly report");
 		await act(async () =>
 			[...picker!.querySelectorAll("[role=option]")]
@@ -454,7 +454,7 @@ describe("WorkspaceChat", () => {
 			)!.set!.call(textarea, "/week");
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		expect(host.querySelector('[data-slot="skill-picker"]')).not.toBeNull();
+		expect(document.querySelector('[data-slot="skill-picker"]')).not.toBeNull();
 		const addFilesButton = host.querySelector<HTMLButtonElement>(
 			'button[aria-label="Add files"]',
 		);
@@ -468,7 +468,7 @@ describe("WorkspaceChat", () => {
 				}),
 			);
 		});
-		expect(host.querySelector('[data-slot="skill-picker"]')).toBeNull();
+		expect(document.querySelector('[data-slot="skill-picker"]')).toBeNull();
 	});
 
 	it.each([false, true])(

@@ -2726,6 +2726,15 @@ function Composer({
 						setMentionDismissed(false);
 						setDraft(event.target.value);
 					}}
+					onBlur={(event) => {
+						if (
+							skillPickerOpen &&
+							event.relatedTarget instanceof Element &&
+							!event.relatedTarget.closest('[data-slot="skill-picker"]')
+						) {
+							setSkillDismissed(true);
+						}
+					}}
 					onKeyDown={onKeyDown}
 					onPaste={(event) => {
 						const files = pastedFiles(event);

@@ -38,6 +38,79 @@ function composer(page: Page) {
 	return page.getByRole("combobox", { name: "Message", exact: true });
 }
 
+const STUB_SKILLS = Array.from({ length: 8 }, (_, index) => ({
+	id: `skill-${index + 1}`,
+	organizationId: "org-fixture",
+	title: `Operational runbook ${index + 1}`,
+	slug: `runbook-${index + 1}`,
+	summary:
+		"Step-by-step procedure for checking service health, logs, and rollback posture.",
+	content: "…",
+	tediId: null,
+	visibility: "org",
+	lifecycleState: "active",
+	paceLayer: "differentiation",
+	successCount: 0,
+	failureCount: 0,
+	revision: 1,
+}));
+
+async function assertSkillPickerGeometry(
+	page: Page,
+	viewport: { width: number; height: number },
+	composerSelector: string,
+) {
+	const picker = page.locator('[data-slot="skill-picker"]');
+	await picker.waitFor({ state: "visible" });
+	const geometry = await picker.evaluate((element, selector) => {
+		const rect = element.getBoundingClientRect();
+		const style = getComputedStyle(element);
+		const listbox = element.querySelector('[role="listbox"]');
+		const scroller = listbox instanceof HTMLElement ? listbox : element;
+		return {
+			portaledOutsideComposer: !element.closest(selector),
+			left: rect.left,
+			right: rect.right,
+			top: rect.top,
+			bottom: rect.bottom,
+			height: rect.height,
+			availableHeight: parseFloat(style.getPropertyValue("--available-height")),
+			overflowY: getComputedStyle(scroller).overflowY,
+			scrollHeight: scroller.scrollHeight,
+			clientHeight: scroller.clientHeight,
+			zIndex: getComputedStyle(element.parentElement!).zIndex,
+		};
+	}, composerSelector);
+	assert.equal(
+		geometry.portaledOutsideComposer,
+		true,
+		`picker should portal outside ${composerSelector}: ${JSON.stringify(geometry)}`,
+	);
+	assert.equal(geometry.zIndex, "200", JSON.stringify(geometry));
+	assert.equal(geometry.overflowY, "auto", JSON.stringify(geometry));
+	assert(
+		geometry.left >= 0 && geometry.right <= viewport.width,
+		`horizontal fit at ${viewport.width}x${viewport.height}: ${JSON.stringify(geometry)}`,
+	);
+	assert(
+		geometry.top >= 0 && geometry.bottom <= viewport.height,
+		`vertical fit at ${viewport.width}x${viewport.height}: ${JSON.stringify(geometry)}`,
+	);
+	assert(
+		Number.isFinite(geometry.availableHeight) &&
+			geometry.availableHeight > 0 &&
+			geometry.height <= geometry.availableHeight + 1,
+		`available-height clamp at ${viewport.width}x${viewport.height}: ${JSON.stringify(geometry)}`,
+	);
+	if (viewport.height <= 480) {
+		assert(
+			geometry.scrollHeight > geometry.clientHeight,
+			`expected scrollable clamp on short viewport ${viewport.width}x${viewport.height}: ${JSON.stringify(geometry)}`,
+		);
+	}
+	return picker;
+}
+
 let browser: Browser | undefined;
 try {
 	await waitForFixtureServer(origin, { server });
@@ -157,6 +230,125 @@ try {
 		if (width === 1280) assert(draft.includes("Keep my draft"));
 		await page.close();
 		console.log(`PASS chat composer ${width}px`);
+	}
+
+	// Verify ChatSkillPicker portal positioning, available-height clamping,
+	// composer focus retention, and Escape / outside-press dismissal at
+	// desktop (1280x800) and keyboard-constrained phone (390x480) viewports.
+	for (const viewport of [
+		{ width: 1280, height: 800 },
+		{ width: 390, height: 480 },
+	]) {
+		const page = await browser.newPage({
+			viewport,
+			hasTouch: viewport.width < 1280,
+		});
+		await page.route("**/api/rpc/skills/listByOrg**", (route) =>
+			route.fulfill({
+				json: { json: { entries: STUB_SKILLS, total: STUB_SKILLS.length } },
+			}),
+		);
+
+		// 1. Open thread (ChatThread composer): slash-triggered + searchable picker.
+		await page.goto(`${origin}${thread}`);
+		await page.getByText("Two of the four flagged", { exact: false }).waitFor();
+		const box = composer(page);
+		await box.click();
+		await box.fill("/");
+		const picker = await assertSkillPickerGeometry(
+			page,
+			viewport,
+			'[data-slot="chat-composer"]',
+		);
+		assert.equal(
+			await box.evaluate((el) => document.activeElement === el),
+			true,
+			`composer keeps focus on slash trigger at ${viewport.width}x${viewport.height}`,
+		);
+		// Clicking inside the composer textarea keeps the slash picker open.
+		await box.click();
+		assert.equal(await picker.isVisible(), true);
+		// Escape dismisses and preserves composer focus.
+		await page.keyboard.press("Escape");
+		await picker.waitFor({ state: "hidden" });
+		assert.equal(
+			await box.evaluate((el) => document.activeElement === el),
+			true,
+			`Escape keeps composer focus at ${viewport.width}x${viewport.height}`,
+		);
+		// Outside press dismisses.
+		await box.fill("");
+		await box.fill("/");
+		await picker.waitFor({ state: "visible" });
+		await page.mouse.click(4, 4);
+		await picker.waitFor({ state: "hidden" });
+
+		// Searchable mode via Composer options menu: focuses search, Escape returns focus to composer, outside click dismisses.
+		await box.fill("");
+		const options = page.getByRole("button", {
+			name: "Composer options",
+			exact: true,
+		});
+		await options.click();
+		await page.getByRole("menuitem", { name: "Use a skill…" }).click();
+		await assertSkillPickerGeometry(
+			page,
+			viewport,
+			'[data-slot="chat-composer"]',
+		);
+		const searchInput = page.getByRole("combobox", { name: "Search skills" });
+		await searchInput.waitFor({ state: "visible" });
+		await page.waitForFunction(
+			() =>
+				document.activeElement?.getAttribute("aria-label") === "Search skills",
+		);
+		await page.keyboard.press("Escape");
+		await picker.waitFor({ state: "hidden" });
+		assert.equal(
+			await box.evaluate((el) => document.activeElement === el),
+			true,
+			`searchable picker Escape returns focus to composer at ${viewport.width}x${viewport.height}`,
+		);
+		await options.click();
+		await page.getByRole("menuitem", { name: "Use a skill…" }).click();
+		await picker.waitFor({ state: "visible" });
+		await box.click();
+		await picker.waitFor({ state: "hidden" });
+
+		// 2. New chat (WorkspaceChat composer): slash-triggered picker fit and dismiss.
+		await page.goto(`${origin}/chat`);
+		const fresh = page.getByRole("textbox", {
+			name: "Message Tedix",
+			exact: true,
+		});
+		await fresh.waitFor();
+		await fresh.click();
+		await fresh.fill("/");
+		const wsPicker = await assertSkillPickerGeometry(
+			page,
+			viewport,
+			".workspace-chat-composer",
+		);
+		assert.equal(
+			await fresh.evaluate((el) => document.activeElement === el),
+			true,
+			`workspace composer keeps focus on slash trigger at ${viewport.width}x${viewport.height}`,
+		);
+		await page.keyboard.press("Escape");
+		await wsPicker.waitFor({ state: "hidden" });
+		assert.equal(
+			await fresh.evaluate((el) => document.activeElement === el),
+			true,
+			`workspace composer Escape keeps focus at ${viewport.width}x${viewport.height}`,
+		);
+		await fresh.fill("");
+		await fresh.fill("/");
+		await wsPicker.waitFor({ state: "visible" });
+		await page.mouse.click(4, 4);
+		await wsPicker.waitFor({ state: "hidden" });
+
+		await page.close();
+		console.log(`PASS skill picker ${viewport.width}x${viewport.height}`);
 	}
 } finally {
 	await browser?.close();
