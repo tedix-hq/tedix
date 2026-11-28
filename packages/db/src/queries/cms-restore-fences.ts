@@ -2,6 +2,7 @@ import { coreTable } from "../core-store/client";
 import {
 	cmsDateTime,
 	cmsEpochNow,
+	runCmsSitePermitWrite,
 	runCmsWrite,
 	runCmsWriteBatch,
 } from "./cms-write-batch";
@@ -282,8 +283,9 @@ export async function enterCmsRestorePermit(
 	const cmsSites = coreTable(db, schemaCmsSites);
 	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
 	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	const rows = await runCmsWrite(
+	const rows = await runCmsSitePermitWrite(
 		db,
+		input.siteId,
 		db
 			.insert(cmsRestorePermits)
 			.select(
@@ -440,8 +442,9 @@ export async function leaveCmsRestorePermit(
 	input: CmsRestorePermitParams,
 ): Promise<boolean> {
 	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	const rows = await runCmsWrite(
+	const rows = await runCmsSitePermitWrite(
 		db,
+		input.siteId,
 		db
 			.delete(cmsRestorePermits)
 			.where(

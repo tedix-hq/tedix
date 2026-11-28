@@ -27,6 +27,30 @@ export async function runCmsWrite<T extends BatchItem<"sqlite">>(
 	return (await runCmsWriteBatch(db, [statement]))[0];
 }
 
+/** Permit entry and release touch one site. A shared fleet lock still excludes
+ * older Workers and writers that check fences or mutate multiple sites.
+ * The two-integer advisory key is disjoint from the fleet's bigint key.
+ */
+export async function runCmsSitePermitWrite<T extends BatchItem<"sqlite">>(
+	db: DbQueryClient,
+	siteId: string,
+	statement: T,
+): Promise<T["_"]["result"]> {
+	if (coreStore(db) === "d1") return (await db.batch([statement]))[0];
+	const fleet = db
+		.select({
+			lock: sql`pg_advisory_xact_lock_shared(hashtextextended('cms-write', 0))`,
+		})
+		.from(sql`(select 1) as cms_fleet_lock`);
+	const site = db
+		.select({
+			lock: sql`pg_advisory_xact_lock(hashtext('cms-permit'), hashtext(${siteId}))`,
+		})
+		.from(sql`(select 1) as cms_site_lock`);
+	const [, , result] = await db.batch([fleet, site, statement]);
+	return result;
+}
+
 export function cmsDateTime(db: DbQueryClient, now = "now", offsetSeconds = 0) {
 	return coreStore(db) === "postgres"
 		? sql`to_char(((CASE WHEN ${now}::text = 'now' THEN statement_timestamp() ELSE ${now}::timestamptz END) + ${offsetSeconds}::integer * interval '1 second') AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`
