@@ -1,5 +1,8 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
+import { TooltipProvider } from "@/components/kumo/tooltip";
 import {
 	AllWorkTable,
 	allWorkQuery,
@@ -184,6 +187,94 @@ describe("All work list", () => {
 		for (const link of projectCellLinks) {
 			expect(link.className).toContain("sm:max-w-full");
 			expect(link.className).toContain("sm:truncate");
+		}
+	});
+
+	it("reveals the full label in a tooltip on keyboard focus only when a Project or Epic link is truncated", async () => {
+		const previousAct = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+			.IS_REACT_ACT_ENVIRONMENT;
+		(
+			globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+		).IS_REACT_ACT_ENVIRONMENT = true;
+		const longProject =
+			"Enterprise Platform Reliability and Cross-Region Observability Modernization";
+		const longEpic =
+			"Coordinate cross-region failover drills and latency budgets across core services";
+		const shortProject = "Triage";
+		const host = document.createElement("div");
+		document.body.appendChild(host);
+		const root = createRoot(host);
+		try {
+			await act(async () =>
+				root.render(
+					<TooltipProvider>
+						<AllWorkTable
+							items={[
+								item("epic-parent", {
+									title: longEpic,
+									projectId: "project-short",
+								}),
+								item("child-row", {
+									title: "Review regional failover readiness",
+									projectId: "project-long",
+									parentWorkItemId: "epic-parent",
+								}),
+							]}
+							projectNames={
+								new Map([
+									["project-long", longProject],
+									["project-short", shortProject],
+								])
+							}
+						/>
+					</TooltipProvider>,
+				),
+			);
+
+			const longProjectLink = host.querySelector<HTMLAnchorElement>(
+				'tbody tr td:nth-child(4) a[href="/work/projects/project-long"]',
+			)!;
+			const longEpicLink = host.querySelector<HTMLAnchorElement>(
+				'tbody tr td:nth-child(4) a[href="/work/items/epic-parent"]',
+			)!;
+			const shortProjectLink = host.querySelector<HTMLAnchorElement>(
+				'tbody tr td:nth-child(4) a[href="/work/projects/project-short"]',
+			)!;
+
+			Object.defineProperty(longProjectLink, "clientWidth", { value: 106 });
+			Object.defineProperty(longProjectLink, "scrollWidth", { value: 387 });
+			Object.defineProperty(longEpicLink, "clientWidth", { value: 106 });
+			Object.defineProperty(longEpicLink, "scrollWidth", { value: 410 });
+			Object.defineProperty(shortProjectLink, "clientWidth", { value: 106 });
+			Object.defineProperty(shortProjectLink, "scrollWidth", { value: 64 });
+
+			expect(longProjectLink.getAttribute("role")).toBeNull();
+			expect(longProjectLink.textContent).toBe(longProject);
+
+			await act(async () => {
+				longProjectLink.focus();
+			});
+			expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+				longProject,
+			);
+
+			await act(async () => {
+				longEpicLink.focus();
+			});
+			expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+				longEpic,
+			);
+
+			await act(async () => {
+				shortProjectLink.focus();
+			});
+			expect(document.querySelector('[role="tooltip"]')).toBeNull();
+		} finally {
+			await act(async () => root.unmount());
+			host.remove();
+			(
+				globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+			).IS_REACT_ACT_ENVIRONMENT = previousAct;
 		}
 	});
 });

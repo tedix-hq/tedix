@@ -45,6 +45,7 @@ import {
 	useWorkPrincipalNames,
 } from "@/components/work-operations-shared";
 import {
+	TruncatedWorkLink,
 	WorkListSkeleton,
 	WorkPageHeader,
 	WorkReadFailure,
@@ -210,15 +211,14 @@ export function TriageTable({
 							<TableCell
 								className="py-2! sm:truncate"
 								label={OS_COPY.work.project}
-								title={project}
 							>
 								{item.projectId ? (
-									<Link
+									<TruncatedWorkLink
 										href={`/work/projects/${item.projectId}`}
 										className="sm:block sm:max-w-full sm:truncate"
 									>
 										{project ?? "Open project"}
-									</Link>
+									</TruncatedWorkLink>
 								) : (
 									<Text as="span" tone="secondary">
 										No project

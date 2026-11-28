@@ -1,5 +1,4 @@
-import { ListSkeleton } from "@/components/list-skeleton";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import {
 	Empty,
@@ -7,6 +6,7 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "@/components/kumo/empty";
+import { Link } from "@/components/kumo/link";
 import {
 	PageActions,
 	PageDescription,
@@ -14,6 +14,12 @@ import {
 	PageHeading,
 	PageTitle,
 } from "@/components/kumo/page";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/kumo/tooltip";
+import { ListSkeleton } from "@/components/list-skeleton";
 
 import { errorMessage } from "@/lib/orpc-error";
 import { useDocumentTitle } from "@/lib/use-document-title";
@@ -93,5 +99,45 @@ export function WorkEmpty({
 				<EmptyDescription>{description}</EmptyDescription>
 			</EmptyHeader>
 		</Empty>
+	);
+}
+
+/**
+ * A table-cell link that truncates to its column width while revealing its full
+ * label in a Kumo Tooltip on keyboard focus or hover whenever the text overflows.
+ */
+export function TruncatedWorkLink({
+	children,
+	className,
+	href,
+}: {
+	children: string;
+	className?: string;
+	href: string;
+}) {
+	const linkRef = useRef<HTMLAnchorElement>(null);
+	const [open, setOpen] = useState(false);
+
+	return (
+		<Tooltip
+			open={open}
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) {
+					setOpen(false);
+					return;
+				}
+				const el = linkRef.current;
+				setOpen(Boolean(el && el.scrollWidth > el.clientWidth + 1));
+			}}
+		>
+			<TooltipTrigger
+				render={
+					<Link ref={linkRef} href={href} className={className}>
+						{children}
+					</Link>
+				}
+			/>
+			<TooltipContent>{children}</TooltipContent>
+		</Tooltip>
 	);
 }

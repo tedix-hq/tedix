@@ -37,6 +37,7 @@ import {
 } from "@/components/work-factory-pages";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import {
+	TruncatedWorkLink,
 	WorkListSkeleton,
 	WorkPageHeader,
 	WorkReadFailure,
@@ -410,17 +411,16 @@ export function AllWorkTable({
 							<TableCell
 								className="py-2! whitespace-normal align-top!"
 								label={OS_COPY.work.project}
-								title={project}
 							>
 								<div className="grid min-w-0 gap-0.5">
 									<div className="min-w-0">
 										{item.projectId ? (
-											<Link
+											<TruncatedWorkLink
 												href={`/work/projects/${item.projectId}`}
 												className="sm:block sm:max-w-full sm:truncate"
 											>
 												{project ?? "Open project"}
-											</Link>
+											</TruncatedWorkLink>
 										) : (
 											<Text
 												as="span"
@@ -436,16 +436,15 @@ export function AllWorkTable({
 										role="caption"
 										tone="secondary"
 										className="min-w-0 sm:truncate"
-										title={epic?.title}
 									>
 										{epic ? (
 											<>
-												<Link
+												<TruncatedWorkLink
 													href={`/work/items/${epic.id}`}
 													className="sm:inline-block sm:max-w-full sm:align-bottom sm:truncate"
 												>
 													{epic.title ? plainWorkText(epic.title) : "Open epic"}
-												</Link>
+												</TruncatedWorkLink>
 												{epic.due ? (
 													<>
 														{" "}
