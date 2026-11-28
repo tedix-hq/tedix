@@ -7,6 +7,7 @@ import {
 	workAdmissions,
 	workResourceRequirements,
 	workBudgetEnvelopes,
+	workInteractions,
 } from "../schema/work-factory";
 import {
 	deriveWorkItemReadiness,
@@ -30,7 +31,14 @@ const OLD = "2026-07-01T00:00:00.000Z";
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(canonicalWorkFactoryDdl());
-	sqlite.exec(schemaDdl(workEvents, workAdmissions, organizationMembers));
+	sqlite.exec(
+		schemaDdl(
+			workEvents,
+			workAdmissions,
+			organizationMembers,
+			workInteractions,
+		),
+	);
 	// Steward fixtures intentionally include orphan references for detection.
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	const seed = (
