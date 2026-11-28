@@ -270,6 +270,80 @@ try {
 			);
 		console.log(`PASS generic renderer ${width}x${height} ${mode}`);
 	}
+	// Tall headers and stacked multi-option footers at 375x812 must never clip
+	// footer actions or collapse the scrollable body below its minimum height.
+	for (const mode of ["light", "dark"] as const) {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
+		await page.goto(`${origin}/browser-tests/deck-viewport.html`);
+		await page.locator("[data-decision-actions]").waitFor();
+		await page.evaluate((colorScheme) => {
+			document.documentElement.classList.toggle("dark", colorScheme === "dark");
+			const card = document.querySelector<HTMLElement>(".fd-card")!;
+			const title = card.querySelector<HTMLElement>(
+				'[data-slot="card-title"]',
+			)!;
+			title.textContent =
+				"Approve production rollout of the multi-region core-copy migration and verify zero-downtime cutover across all active organization workspaces, billing receipts, workspace outputs, and dispatcher lanes before Monday morning?";
+			const actions = card.querySelector<HTMLElement>(
+				"[data-decision-actions]",
+			)!;
+			actions.setAttribute("data-multi-option", "true");
+			const template = actions.querySelector<HTMLButtonElement>("button")!;
+			for (const label of [
+				"Run guided verification before enabling traffic",
+				"Keep current rollout paused until Monday review",
+			]) {
+				const option = template.cloneNode(true) as HTMLButtonElement;
+				option.textContent = label;
+				option.setAttribute("data-decision-option", "true");
+				actions.prepend(option);
+			}
+		}, mode);
+		const tallCard = await page.evaluate(() => {
+			const card = document.querySelector<HTMLElement>(".fd-card")!;
+			const cardRect = card.getBoundingClientRect();
+			const contentRect = card
+				.querySelector<HTMLElement>('[data-slot="card-content"]')!
+				.getBoundingClientRect();
+			const footerRect = card
+				.querySelector<HTMLElement>('[data-slot="card-footer"]')!
+				.getBoundingClientRect();
+			const clippedButtons = [
+				...card.querySelectorAll<HTMLElement>(
+					'[data-slot="card-footer"] button',
+				),
+			]
+				.filter((button) => button.getClientRects().length)
+				.map((button) => ({
+					label: (button.getAttribute("aria-label") || button.textContent || "")
+						.trim()
+						.slice(0, 32),
+					bottom: button.getBoundingClientRect().bottom,
+				}))
+				.filter((button) => button.bottom > cardRect.bottom + 1);
+			return {
+				cardBottom: cardRect.bottom,
+				footerBottom: footerRect.bottom,
+				bodyHeight: contentRect.height,
+				clippedButtons,
+			};
+		});
+		assert(
+			tallCard.footerBottom <= tallCard.cardBottom + 1,
+			`375x812 ${mode}: footer clipped outside card: ${JSON.stringify(tallCard)}`,
+		);
+		assert.deepEqual(
+			tallCard.clippedButtons,
+			[],
+			`375x812 ${mode}: footer buttons clipped: ${JSON.stringify(tallCard)}`,
+		);
+		assert(
+			tallCard.bodyHeight >= 44,
+			`375x812 ${mode}: body collapsed below 44px: ${JSON.stringify(tallCard)}`,
+		);
+		console.log(`PASS 375x812 ${mode}: tall header + multi-option footer`);
+	}
 } finally {
 	await browser?.close();
 	await server.stop();

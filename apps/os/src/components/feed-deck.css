@@ -93,7 +93,7 @@
 	background: var(--fd-surface);
 	color: var(--fd-ink);
 	box-shadow: var(--fd-shadow) !important;
-	padding-block: var(--fd-space);
+	padding-block: var(--fd-card-pad-y, var(--fd-space));
 }
 
 .fd-deck > * {
@@ -585,7 +585,14 @@
 	overflow: hidden;
 }
 .fd-deck-current [data-slot="card-header"] {
-	flex: none;
+	display: flex;
+	flex-direction: column;
+	flex: 0 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	touch-action: pan-y;
 }
 /*
  * This is a scroll container, so it clips at its padding box. A field's
@@ -595,7 +602,7 @@
 .fd-deck-current [data-slot="card-content"] {
 	padding-top: 0.25rem;
 	padding-bottom: 0.5rem;
-	flex: 0 1 auto;
+	flex: 0 999 auto;
 	min-height: 2.75rem;
 	overflow: auto;
 	overscroll-behavior: contain;
@@ -660,12 +667,31 @@
 	flex: 0 1 auto;
 }
 
+@media (max-width: 639px) {
+	.fd-deck {
+		--fd-space: 1rem;
+		--fd-card-pad-y: 0.75rem;
+		--fd-card-header-gap: 0.375rem;
+		--fd-proposal: clamp(1.125rem, 0.95rem + 1.5cqw, 1.375rem);
+	}
+	.fd-deck-current .fd-card {
+		gap: 0.5rem;
+	}
+	.fd-deck-current [data-slot="card-header"] {
+		max-height: 10rem;
+	}
+	.fd-deck-current [data-slot="card-footer"] {
+		padding-top: 0.5rem;
+	}
+}
+
 @media (max-width: 640px) and (max-height: 700px) {
 	.fd-deck-current [data-slot="card-description"] time {
 		display: none;
 	}
 	.fd-deck {
 		--fd-space: 0.5rem;
+		--fd-card-pad-y: 0.5rem;
 		--fd-card-header-gap: 0.25rem;
 	}
 	.fd-deck-current .fd-card {
@@ -1343,9 +1369,11 @@
 @media (max-width: 639px) {
 	.feed-deck .fd-deck-current [data-decision-actions] {
 		flex-wrap: nowrap;
+		gap: 0.375rem;
 	}
 	.feed-deck .fd-deck-current [data-decision-actions] > button {
 		min-width: 0;
+		padding: 0.5rem 0.625rem;
 	}
 	.feed-deck
 		.fd-deck-current
