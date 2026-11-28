@@ -191,6 +191,7 @@ function fixture({
 	const control = {
 		darkWake: dark,
 		spawnPid: undefined as number | undefined,
+		attemptId: undefined as string | undefined,
 		uniqueAttempts: false,
 		deliverNote: undefined as string | undefined,
 		telemetryOutcome: "succeeded" as "succeeded" | "stopped" | "failed",
@@ -642,13 +643,14 @@ function fixture({
 			expect(deps?.detachedOutputDirectory).toBe(
 				join(
 					dirname(args[args.indexOf("--brief") + 1]!),
-					nativeExecutor === "devin"
-						? "88888888-8888-4888-8888-888888888888"
-						: brief.includes("Verify-only Attempt.")
-							? `fictional-verification-${work.version}`
-							: control.uniqueAttempts
-								? `fictional-attempt-${attemptNumber}`
-								: "fictional-attempt",
+					control.attemptId ??
+						(nativeExecutor === "devin"
+							? "88888888-8888-4888-8888-888888888888"
+							: brief.includes("Verify-only Attempt.")
+								? `fictional-verification-${work.version}`
+								: control.uniqueAttempts
+									? `fictional-attempt-${attemptNumber}`
+									: "fictional-attempt"),
 				),
 			);
 			expect(args.slice(args.indexOf("--") + 1)).toEqual(
@@ -4333,6 +4335,235 @@ describe("dispatcher admission", () => {
 			expect(settled()).toBeDefined();
 		},
 	);
+	it("retains and resumes an OpenCode Attempt interrupted after step_start across a preflight failure without settling without an outcome", async () => {
+		const f = fixture({ executor: "opencode" });
+		f.items.splice(1);
+		f.items[0]!.metadata = { executor: "opencode" };
+		const path = join(f.dir, `${item().id}-2.json`);
+		const repo = join(f.dir, "runs", `${item().id}-2`, "repo");
+		const attemptId = "188c1b93-1111-4111-8111-111111111111";
+		f.control.attemptId = attemptId;
+		const nativeId = "ses_abcdef012345AbCdEf01234567";
+		const session = `opencode:${nativeId}`;
+		mkdirSync(repo, { recursive: true });
+		mkdirSync(join(dirname(repo), attemptId), { recursive: true });
+		writeFileSync(
+			join(dirname(repo), attemptId, "stdout-0.log"),
+			`${JSON.stringify({
+				type: "step_start",
+				sessionID: nativeId,
+				part: { messageID: "msg-1" },
+			})}\n`,
+		);
+		writeFileSync(
+			path,
+			JSON.stringify({
+				itemId: item().id,
+				version: 2,
+				phase: "running",
+				admissionState: "admitted",
+				attemptId,
+				session,
+				executorKey: "local-acme",
+				pid: 2_000_000_000,
+				repo,
+				nativeActivity: {
+					state: "provider_waiting",
+					observedAt: new Date().toISOString(),
+				},
+			}),
+		);
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		const thread = f.deps.thread!;
+		f.deps.thread = async (...args) => {
+			const prepared = await thread(...args);
+			const resume = args[3];
+			return resume
+				? { ...prepared, thread: { ...prepared.thread, id: resume } }
+				: prepared;
+		};
+		let preflightError: string | undefined = "OpenCode credentials missing";
+		f.deps.preflight = async () => preflightError;
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		expect(f.releases).toHaveLength(0);
+		const pausedReceipt = JSON.parse(readFileSync(path, "utf8"));
+		expect(pausedReceipt.phase).not.toBe("settling");
+		expect(pausedReceipt.attemptId).toBe(attemptId);
+		expect(pausedReceipt.session).toBe(session);
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			'"restart-resume-paused"',
+		);
+		// Once preflight recovers (e.g. after upgrade), the runner resumes the same
+		// verified Attempt and native session without starting a new Attempt.
+		preflightError = undefined;
+		const upgraded = f.restart();
+		await upgraded.tick();
+		await until(() => f.releases.length === 1);
+		expect(f.control.threadSessions).toEqual([nativeId]);
+		expect(
+			f.events.some(
+				(event) => event.verb === "start" && event.args[4] === "work",
+			),
+		).toBe(false);
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			'"restart-resume"',
+		);
+		f.releases[0]!();
+		await upgraded.drain();
+		const settled = f.events.find((event) => event.verb === "settle");
+		expect(settled).toBeDefined();
+		expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
+			"succeeded",
+		);
+	});
+	it("resumes an OpenCode receipt left in phase settling with no outcome after step_start instead of invoking work settle without --outcome", async () => {
+		const f = fixture({ executor: "opencode" });
+		f.items.splice(1);
+		f.items[0]!.metadata = { executor: "opencode" };
+		const path = join(f.dir, `${item().id}-2.json`);
+		const repo = join(f.dir, "runs", `${item().id}-2`, "repo");
+		const attemptId = "188c1b93-2222-4222-8222-222222222222";
+		f.control.attemptId = attemptId;
+		const nativeId = "ses_abcdef012345AbCdEf01234568";
+		const session = `opencode:${nativeId}`;
+		mkdirSync(repo, { recursive: true });
+		mkdirSync(join(dirname(repo), attemptId), { recursive: true });
+		writeFileSync(
+			join(dirname(repo), attemptId, "stdout-0.log"),
+			`${JSON.stringify({
+				type: "step_start",
+				sessionID: nativeId,
+				part: { messageID: "msg-1" },
+			})}\n`,
+		);
+		// Exact broken receipt shape stored when restart-resume paused mid-upgrade.
+		writeFileSync(
+			path,
+			JSON.stringify({
+				itemId: item().id,
+				version: 2,
+				phase: "settling",
+				admissionState: "admitted",
+				attemptId,
+				session,
+				executorKey: "local-acme",
+				repo,
+			}),
+		);
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		const thread = f.deps.thread!;
+		f.deps.thread = async (...args) => {
+			const prepared = await thread(...args);
+			const resume = args[3];
+			return resume
+				? { ...prepared, thread: { ...prepared.thread, id: resume } }
+				: prepared;
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		expect(f.control.threadSessions).toEqual([nativeId]);
+		expect(
+			f.events.some(
+				(event) => event.verb === "start" && event.args[4] === "work",
+			),
+		).toBe(false);
+		f.releases[0]!();
+		await dispatcher.drain();
+		const settled = f.events.find((event) => event.verb === "settle");
+		expect(settled).toBeDefined();
+		expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
+			"succeeded",
+		);
+	});
+	it("reconciles an interrupted OpenCode Attempt from terminal provider evidence before restarting a duplicate turn", async () => {
+		const f = fixture({ executor: "opencode" });
+		f.items.splice(1);
+		f.items[0]!.metadata = { executor: "opencode" };
+		const path = join(f.dir, `${item().id}-2.json`);
+		const repo = join(f.dir, "runs", `${item().id}-2`, "repo");
+		const attemptId = "188c1b93-3333-4333-8333-333333333333";
+		const nativeId = "ses_abcdef012345AbCdEf01234569";
+		const session = `opencode:${nativeId}`;
+		mkdirSync(repo, { recursive: true });
+		mkdirSync(join(dirname(repo), attemptId), { recursive: true });
+		const finalLine = `Done.\nTEDIX_LANE_RESULT ${JSON.stringify(completedResult())}`;
+		writeFileSync(
+			join(dirname(repo), attemptId, "stdout-0.log"),
+			[
+				JSON.stringify({
+					type: "step_start",
+					sessionID: nativeId,
+					part: { messageID: "msg-1" },
+				}),
+				JSON.stringify({
+					type: "text",
+					sessionID: nativeId,
+					part: { messageID: "msg-1", text: finalLine },
+				}),
+				JSON.stringify({
+					type: "step_finish",
+					sessionID: nativeId,
+					part: { id: "step-1", reason: "stop" },
+				}),
+			].join("\n") + "\n",
+		);
+		writeFileSync(
+			path,
+			JSON.stringify({
+				itemId: item().id,
+				version: 2,
+				phase: "running",
+				admissionState: "admitted",
+				attemptId,
+				session,
+				executorKey: "local-acme",
+				pid: 2_000_000_000,
+				repo,
+			}),
+		);
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(f.releases).toHaveLength(0);
+		const settled = f.events.find((event) => event.verb === "settle");
+		expect(settled).toBeDefined();
+		expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
+			"succeeded",
+		);
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			'"terminal-evidence-reconciled"',
+		);
+	});
 	it("defers an expired orphan with diagnostics and re-admits it on the next eligible pass", async () => {
 		const f = fixture();
 		f.items.splice(1);

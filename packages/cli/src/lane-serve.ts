@@ -1692,6 +1692,123 @@ function retainsInterruptedWork(receipt: Receipt): boolean {
 /** A resumed run needs time to renew its lease before the lease runs out. */
 const RESTART_RESUME_MIN_LEASE_MS = 30_000;
 
+const SETTLEMENT_OUTCOMES = new Set<string>([
+	"succeeded",
+	"landed_unverified",
+	"failed",
+	"rejected",
+	"cancelled",
+	"expired",
+]);
+
+function isSettlementOutcome(outcome: string | undefined): outcome is string {
+	return typeof outcome === "string" && SETTLEMENT_OUTCOMES.has(outcome);
+}
+
+type OpenCodeTerminalEvidence =
+	| { kind: "none" }
+	| { kind: "incomplete"; sawStepStart: boolean }
+	| { kind: "terminal_result"; finalMessage: string }
+	| { kind: "terminal_error"; message: string };
+
+/**
+ * Reads the last detached OpenCode turn log for an Attempt so restart recovery
+ * can tell whether the process stopped before a terminal result (for example,
+ * right after `step_start`) or already emitted a terminal result or error.
+ */
+function readOpenCodeTerminalEvidence(
+	receipt: Receipt,
+): OpenCodeTerminalEvidence {
+	if (
+		!receipt.session?.startsWith("opencode:") ||
+		!receipt.repo ||
+		!receipt.attemptId ||
+		!UUID_RE.test(receipt.attemptId)
+	)
+		return { kind: "none" };
+	const expectedSessionId = receipt.session.slice("opencode:".length);
+	const directory = join(dirname(receipt.repo), receipt.attemptId);
+	const turn = lastLaneOutputTurn(directory);
+	if (turn === undefined) return { kind: "none" };
+	const stdoutPath = join(directory, `stdout-${turn}.log`);
+	if (!existsSync(stdoutPath)) return { kind: "none" };
+	let raw: string;
+	try {
+		const size = statSync(stdoutPath).size;
+		// Cap read at 4 MB from the tail so a huge log cannot stall a tick.
+		const maxBytes = 4 * 1024 * 1024;
+		if (size <= maxBytes) {
+			raw = readFileSync(stdoutPath, "utf8");
+		} else {
+			const buffer = Buffer.alloc(maxBytes);
+			const fd = openSync(stdoutPath, "r");
+			try {
+				readSync(fd, buffer, 0, buffer.length, size - buffer.length);
+				raw = buffer.toString("utf8");
+				const firstNewline = raw.indexOf("\n");
+				if (firstNewline >= 0) raw = raw.slice(firstNewline + 1);
+			} finally {
+				closeSync(fd);
+			}
+		}
+	} catch {
+		return { kind: "none" };
+	}
+	let sawAnyEvent = false;
+	let sawStepStart = false;
+	let turnComplete = false;
+	let identityMismatch = false;
+	let streamError: string | undefined;
+	let lastTextMessage: string | undefined;
+	let finalMessage = "";
+	for (const line of raw.split("\n")) {
+		const trimmed = line.trim();
+		if (!trimmed.startsWith("{")) continue;
+		let event: Record<string, unknown>;
+		try {
+			event = JSON.parse(trimmed) as Record<string, unknown>;
+		} catch {
+			continue;
+		}
+		if (typeof event.type !== "string") continue;
+		sawAnyEvent = true;
+		if (typeof event.sessionID === "string") {
+			if (event.sessionID !== expectedSessionId) {
+				identityMismatch = true;
+				break;
+			}
+		}
+		const part = isRecord(event.part) ? event.part : undefined;
+		if (event.type === "error") {
+			streamError = JSON.stringify(event.error ?? event).slice(-24000);
+		} else if (event.type === "step_start") {
+			sawStepStart = true;
+			turnComplete = false;
+		} else if (event.type === "text" && !streamError) {
+			const messageId =
+				typeof part?.messageID === "string" ? part.messageID : undefined;
+			if (lastTextMessage !== messageId) finalMessage = "";
+			lastTextMessage = messageId;
+			finalMessage = (
+				finalMessage + (typeof part?.text === "string" ? part.text : "")
+			).slice(-24000);
+		} else if (event.type === "step_finish") {
+			const reason = typeof part?.reason === "string" ? part.reason : undefined;
+			turnComplete = reason !== "tool-calls";
+		}
+	}
+	if (identityMismatch)
+		return {
+			kind: "terminal_error",
+			message: "OpenCode session identity differs from the admitted session",
+		};
+	if (streamError) return { kind: "terminal_error", message: streamError };
+	if (turnComplete && finalMessage.trim())
+		return { kind: "terminal_result", finalMessage };
+	if (sawStepStart || sawAnyEvent) return { kind: "incomplete", sawStepStart };
+	return { kind: "none" };
+}
+
 /**
  * A run whose runner stopped mid-turn, with its Attempt still live and owned by
  * its native session: the next runner continues that session in place instead
@@ -1700,7 +1817,9 @@ const RESTART_RESUME_MIN_LEASE_MS = 30_000;
 function resumableAfterRestart(row: Receipt, attempt: WorkAttempt): boolean {
 	const executor = row.session?.split(":")[0];
 	return (
-		(row.phase === "admitted" || row.phase === "running") &&
+		(row.phase === "admitted" ||
+			row.phase === "running" ||
+			(row.phase === "settling" && !isSettlementOutcome(row.outcome))) &&
 		row.admissionState === "admitted" &&
 		!!row.repo &&
 		!!row.executorKey &&
@@ -4385,9 +4504,14 @@ export class LaneDispatcher {
 			const orphanKey = `orphan:${row.itemId}:${row.attemptId}`;
 			if (
 				row.phase !== "deferred" &&
-				row.pid &&
 				row.session &&
 				row.attemptId &&
+				(row.pid ||
+					(!this.running.has(row.itemId) &&
+						!this.preparing.has(row.itemId) &&
+						(row.phase === "admitted" ||
+							(row.phase === "settling" &&
+								!isSettlementOutcome(row.outcome))))) &&
 				Date.now() >= (this.recheckAfter.get(orphanKey) ?? 0)
 			) {
 				const history = await this.call<{
@@ -4403,6 +4527,31 @@ export class LaneDispatcher {
 				const attempt = history.data.find(
 					(attempt) => attempt.id === row.attemptId,
 				);
+				const processDead = !row.pid || !alive(row.pid);
+				if (
+					attempt?.externalSessionKey === row.session &&
+					!attempt.outcome &&
+					attempt.expiresAt &&
+					Date.parse(attempt.expiresAt) > Date.now() &&
+					processDead &&
+					!this.running.has(row.itemId) &&
+					!this.preparing.has(row.itemId) &&
+					(row.phase !== "settling" || !isSettlementOutcome(row.outcome)) &&
+					row.pendingCommitProof === undefined &&
+					!row.completionPending
+				) {
+					const evidence = readOpenCodeTerminalEvidence(row);
+					if (
+						evidence.kind === "terminal_result" ||
+						evidence.kind === "terminal_error"
+					) {
+						this.recheckAfter.delete(orphanKey);
+						await this.reconcileOpenCodeTerminalEvidence(row, evidence);
+						this.releasedAttempts.set(row.attemptId, row);
+						this.running.delete(row.itemId);
+						continue;
+					}
+				}
 				// The runner that started this run stopped while it ran (the Tedix
 				// app quit or restarted): no one collects its output or renews its
 				// lease. Continue the same native session under the same Attempt.
@@ -4411,28 +4560,49 @@ export class LaneDispatcher {
 					resumableAfterRestart(row, attempt) &&
 					!this.stopping &&
 					!this.running.has(row.itemId) &&
-					!this.preparing.has(row.itemId) &&
-					(await this.stopForResume(row))
+					!this.preparing.has(row.itemId)
 				) {
-					this.recheckAfter.delete(orphanKey);
-					this.resumeAfterRestart(row, attempt);
-					continue;
+					const resumeExecutor = row.session.split(":")[0] as LocalExecutor;
+					if (this.availability[resumeExecutor]?.preflightFailed) {
+						if (row.phase === "settling" && !isSettlementOutcome(row.outcome)) {
+							row.phase = "admitted";
+							this.save(
+								this.path({ id: row.itemId, version: row.version }),
+								row,
+							);
+						}
+						this.log(
+							"restart-resume-paused",
+							row.itemId,
+							this.availability[resumeExecutor]?.reason ??
+								"The executor preflight check failed",
+						);
+						continue;
+					}
+					if (await this.stopForResume(row)) {
+						this.recheckAfter.delete(orphanKey);
+						this.resumeAfterRestart(row, attempt);
+						continue;
+					}
 				}
 				if (
 					attempt?.externalSessionKey === row.session &&
 					!attempt.outcome &&
 					attempt.expiresAt &&
 					Date.parse(attempt.expiresAt) > Date.now() &&
-					!alive(row.pid) &&
+					processDead &&
+					!this.running.has(row.itemId) &&
+					!this.preparing.has(row.itemId) &&
 					// A run that ended and waits for its settlement, commit proof or
 					// completion has no process by design; its own settlement follows.
-					row.phase !== "settling" &&
+					(row.phase !== "settling" || !isSettlementOutcome(row.outcome)) &&
 					row.pendingCommitProof === undefined &&
 					!row.completionPending
 				) {
 					row.phase = "settling";
 					row.outcome = "failed";
-					row.note = "Recorded agent process is dead; local work retained";
+					row.note =
+						row.note || "Recorded agent process is dead; local work retained";
 					row.failure ??= {
 						category: "runner_error",
 						step: "process_recovery",
@@ -4461,10 +4631,10 @@ export class LaneDispatcher {
 						(attempt.expiresAt && Date.parse(attempt.expiresAt) <= Date.now()))
 				) {
 					if (
-						!alive(row.pid) ||
+						processDead ||
 						(row.processIdentity &&
 							(await reapLaneProcess(
-								row.pid,
+								row.pid!,
 								row.session,
 								row.processIdentity,
 								row.repo,
@@ -6709,6 +6879,9 @@ export class LaneDispatcher {
 						unpushedCommits: adopted.unpushedCommits,
 						unpushedReason: adopted.unpushedReason,
 						stepSeq: adopted.stepSeq,
+						...(adopted.nativeActivity
+							? { nativeActivity: adopted.nativeActivity }
+							: {}),
 					}
 				: {}),
 		};
@@ -6756,13 +6929,57 @@ export class LaneDispatcher {
 			const tediStatus = this.tediStatus();
 			if (!tediStatus.available || requestedRun.getStore()?.direct)
 				this.availability.tedi = tediStatus;
-			const routed = this.route(item);
+			const adoptedExecutor = adopted?.session?.split(":")[0] as
+				| LocalExecutor
+				| undefined;
+			if (adopted && adoptedExecutor) {
+				const health = this.availability[adoptedExecutor];
+				if (health?.preflightFailed)
+					throw new LocalExecutorPreflightError(health.reason);
+			}
+			const routed = adopted
+				? (() => {
+						try {
+							return this.route(item, adoptedExecutor);
+						} catch (error) {
+							if (error instanceof LocalExecutorPreflightError) throw error;
+							const metadata = item.metadata ?? {};
+							const rule = ruleFor(
+								{
+									tags: Array.isArray(metadata.tags)
+										? metadata.tags.filter(
+												(tag): tag is string => typeof tag === "string",
+											)
+										: [],
+									size:
+										typeof metadata.size === "string"
+											? metadata.size
+											: undefined,
+									risk: item.riskLevel,
+								},
+								this.policy,
+							);
+							const match = rule.routes.find(
+								(route) => route.executor === adoptedExecutor,
+							);
+							return {
+								executor: adoptedExecutor!,
+								model: adopted.model ?? match?.model,
+								effort: match?.effort,
+								permission: match?.permission,
+								skipped: [] as string[],
+								rule: "restart-resume",
+								exploration: undefined,
+							};
+						}
+					})()
+				: this.route(item);
 			// A continued run keeps the executor and model its session runs on.
 			const selection = adopted
 				? {
 						...routed,
 						rule: "restart-resume",
-						executor: adopted.session!.split(":")[0] as typeof routed.executor,
+						executor: adoptedExecutor!,
 						model: adopted.model ?? routed.model,
 					}
 				: routed;
@@ -8091,6 +8308,12 @@ ${message.body}`,
 		} catch (error) {
 			if (error instanceof LocalExecutorPreflightError) {
 				preflightPaused = true;
+				if (adopted) {
+					receipt.phase = "admitted";
+					delete receipt.outcome;
+					receipt.note = String(error).slice(0, 1800);
+					this.log("restart-resume-paused", candidate.id, receipt.note);
+				}
 				return;
 			}
 			receipt.failure = runnerFailure(error, failureStep);
@@ -8200,10 +8423,27 @@ ${message.body}`,
 			} finally {
 				stop?.();
 			}
-			if (admitted) {
+			if (admitted && !preflightPaused) {
+				if (!isSettlementOutcome(receipt.outcome)) {
+					receipt.outcome = receipt.interrupted ? "expired" : "failed";
+					receipt.failure ??= {
+						category: "runner_error",
+						step: failureStep,
+						source: "runner",
+					};
+					receipt.note =
+						receipt.note ||
+						"Run ended without a terminal outcome; local work retained";
+				}
 				receipt.phase = "settling";
 				this.save(path, receipt);
 				await this.settle(receipt);
+			} else if (admitted && preflightPaused) {
+				// Preserve the admitted Attempt without entering settling or
+				// invoking settlement without an outcome.
+				receipt.phase = "admitted";
+				delete receipt.outcome;
+				this.save(path, receipt);
 			} else if (
 				receipt.phase !== "settled" &&
 				(!preflightPaused || receipt.session)
@@ -9279,6 +9519,108 @@ ${message.body}`,
 			receipt.note = `Agent verification confirmed the accepted outcome (evidence ${evidence.id}).`;
 		}
 	}
+	private async reconcileOpenCodeTerminalEvidence(
+		receipt: Receipt,
+		evidence: Extract<
+			OpenCodeTerminalEvidence,
+			{ kind: "terminal_result" | "terminal_error" }
+		>,
+	) {
+		const path = this.path({ id: receipt.itemId, version: receipt.version });
+		if (evidence.kind === "terminal_error") {
+			receipt.phase = "settling";
+			receipt.outcome = "failed";
+			receipt.note = activityOutcomeText(evidence.message).slice(0, 1800);
+			receipt.failure ??= {
+				category: "runner_error",
+				step: "execution",
+				source: "agent",
+			};
+			await this.recordUnpushedCommits(receipt);
+			this.save(path, receipt);
+			this.log(
+				"terminal-evidence-reconciled",
+				receipt.itemId,
+				`OpenCode terminal error observed for ${receipt.attemptId}; settling failed`,
+			);
+			await this.settle(receipt);
+			return;
+		}
+		const detail = await this.call<{ workItem?: DispatchItem }>([
+			"work",
+			"dispatch-get",
+			receipt.itemId,
+			"--input",
+			"{}",
+		]);
+		const item = detail.workItem;
+		receipt.outcome = "succeeded";
+		receipt.note = activityOutcomeText(evidence.finalMessage).slice(0, 1800);
+		receipt.pendingCommitProof = evidence.finalMessage;
+		let result: LaneResult | undefined;
+		try {
+			result = parseLaneResult(evidence.finalMessage);
+		} catch (error) {
+			if (
+				error instanceof z.ZodError &&
+				error.issues.some((issue) => issue.path[0] === "outcome")
+			) {
+				receipt.outcome = "failed";
+				receipt.failure = runnerFailure(error, "result_validation");
+				receipt.note = String(error).slice(0, 1800);
+			} else {
+				receipt.note = `${String(error).slice(0, 400)} ${receipt.note}`;
+			}
+		}
+		if (receipt.outcome === "succeeded") {
+			if (!result)
+				receipt.note = `The final answer carried no valid result declaration; Attempt evidence decides settlement. ${receipt.note}`;
+			if (
+				result &&
+				item &&
+				(result.workItemId !== item.id ||
+					result.workVersion !== item.version ||
+					result.contractVersion !== item.acceptanceContract?.version ||
+					result.outcomeText !==
+						(item.acceptanceContract?.doneLooksLike ?? item.title))
+			) {
+				receipt.outcome = "failed";
+				receipt.failure = runnerFailure(
+					new Error(
+						"Structured lane result does not match the admitted Work contract",
+					),
+					"result_validation",
+				);
+				receipt.note =
+					"Structured lane result does not match the admitted Work contract";
+			} else {
+				receipt.laneResult = result;
+				if (result?.outcome === "waiting_on_user" && !receipt.verification) {
+					receipt.outcome = "cancelled";
+					receipt.note = `Waiting on existing Interaction ${result.interactionId}; Work remains open.`;
+				}
+				if (result?.outcome === "deferred" && !receipt.verification) {
+					receipt.outcome = "cancelled";
+					receipt.note = `Deferred: ${result.reason}. Work remains open.`;
+				}
+				if (result?.outcome === "landed_unverified")
+					receipt.note = `Landed, result not confirmed: ${result.unverified}. ${receipt.note}`;
+				if (result?.outcome === "incomplete") {
+					receipt.outcome = "failed";
+					receipt.note = `Accepted outcome incomplete: ${result.remaining}. ${receipt.note}`;
+				}
+			}
+		}
+		receipt.phase = "settling";
+		await this.recordUnpushedCommits(receipt);
+		this.save(path, receipt);
+		this.log(
+			"terminal-evidence-reconciled",
+			receipt.itemId,
+			`OpenCode terminal result observed for ${receipt.attemptId}; settling ${receipt.outcome}`,
+		);
+		await this.settle(receipt);
+	}
 	private async settle(receipt: Receipt) {
 		const lease = { stop: () => {} };
 		try {
@@ -9296,6 +9638,17 @@ ${message.body}`,
 			this.directory,
 			`${receipt.itemId}-${receipt.version}.json`,
 		);
+		if (
+			receipt.pendingCommitProof === undefined &&
+			!isSettlementOutcome(receipt.outcome)
+		) {
+			this.log(
+				"settlement-missing-outcome",
+				receipt.itemId,
+				"Settlement skipped: receipt has no terminal outcome; resume or reconciliation required",
+			);
+			return;
+		}
 		receipt.settlementRetries = (receipt.settlementRetries ?? 0) + 1;
 		// Revisit before the five-minute Attempt lease can lapse between retries.
 		receipt.recheckAt =
@@ -9619,6 +9972,15 @@ ${message.body}`,
 		}
 		// A renewal already waiting is sent before the settlement; none follows it.
 		lease.stop();
+		if (!isSettlementOutcome(receipt.outcome)) {
+			this.log(
+				"settlement-missing-outcome",
+				receipt.itemId,
+				"Settlement skipped: receipt has no terminal outcome; resume or reconciliation required",
+			);
+			this.save(path, receipt);
+			return;
+		}
 		try {
 			const result = await this.call<
 				z.infer<typeof WorkAttemptCloseoutResultSchema>
@@ -10061,6 +10423,38 @@ ${message.body}`,
 		if (!attempt.outcome) {
 			if (!attempt.expiresAt || Date.parse(attempt.expiresAt) > Date.now()) {
 				if ((receipt.pid && alive(receipt.pid)) || !receipt.executorKey) return;
+				const evidence = readOpenCodeTerminalEvidence(receipt);
+				if (
+					evidence.kind === "terminal_result" ||
+					evidence.kind === "terminal_error"
+				) {
+					await this.reconcileOpenCodeTerminalEvidence(receipt, evidence);
+					return;
+				}
+				if (resumableAfterRestart(receipt, attempt) && !this.stopping) {
+					const resumeExecutor = receipt.session?.split(":")[0] as
+						| LocalExecutor
+						| undefined;
+					if (
+						resumeExecutor &&
+						this.availability[resumeExecutor]?.preflightFailed
+					) {
+						this.log(
+							"restart-resume-paused",
+							receipt.itemId,
+							this.availability[resumeExecutor]?.reason ??
+								"The executor preflight check failed",
+						);
+						return;
+					}
+					if (
+						!this.running.has(receipt.itemId) &&
+						!this.preparing.has(receipt.itemId)
+					) {
+						this.resumeAfterRestart(receipt, attempt);
+						return;
+					}
+				}
 				const note = `Attempt recovered without an agent process; retry after failed or interrupted start. ${receipt.note ?? ""}`;
 				receipt.phase = "settling";
 				receipt.outcome = "failed";
@@ -10242,6 +10636,59 @@ ${message.body}`,
 			attempt.expiresAt &&
 			Date.parse(attempt.expiresAt) > Date.now()
 		) {
+			if (!isSettlementOutcome(receipt.outcome)) {
+				const evidence = readOpenCodeTerminalEvidence(receipt);
+				if (
+					evidence.kind === "terminal_result" ||
+					evidence.kind === "terminal_error"
+				) {
+					await this.reconcileOpenCodeTerminalEvidence(receipt, evidence);
+					this.scheduleCleanup(receipt);
+					return;
+				}
+				if (resumableAfterRestart(receipt, attempt) && !this.stopping) {
+					const resumeExecutor = receipt.session?.split(":")[0] as
+						| LocalExecutor
+						| undefined;
+					if (
+						resumeExecutor &&
+						this.availability[resumeExecutor]?.preflightFailed
+					) {
+						receipt.phase = "admitted";
+						delete receipt.outcome;
+						this.save(path, receipt);
+						this.log(
+							"restart-resume-paused",
+							receipt.itemId,
+							this.availability[resumeExecutor]?.reason ??
+								"The executor preflight check failed",
+						);
+						return;
+					}
+					if (
+						!this.running.has(receipt.itemId) &&
+						!this.preparing.has(receipt.itemId) &&
+						(await this.stopForResume(receipt))
+					) {
+						receipt.phase = "admitted";
+						delete receipt.outcome;
+						this.save(path, receipt);
+						this.resumeAfterRestart(receipt, attempt);
+						return;
+					}
+				}
+				receipt.outcome = "failed";
+				receipt.failure ??= {
+					category: "runner_error",
+					step: "process_recovery",
+					source: "runner",
+				};
+				receipt.note =
+					receipt.note ||
+					"Interrupted run had no terminal outcome; local work retained";
+				await this.recordUnpushedCommits(receipt);
+				this.save(path, receipt);
+			}
 			if (receipt.pendingCommitProof === undefined)
 				await this.renewLease(receipt);
 			await this.settle(receipt);
