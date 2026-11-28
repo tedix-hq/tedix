@@ -321,6 +321,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 		return (
 			<ButtonTooltip title={title} disabled={disabled}>
 				<ButtonPrimitive
+					data-slot="button"
 					{...props}
 					ref={ref as Ref<HTMLElement>}
 					render={renderElement}
@@ -337,7 +338,6 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 					})}
 					data-icon-only={isIconSize(size) || undefined}
 					data-kumo-component="LinkButton"
-					data-slot="button"
 					style={tedixEmphasisStyle(variant, style)}
 				>
 					{loading ? <Loader aria-label="Loading" size={14} /> : icon}
@@ -363,6 +363,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 		return (
 			<ButtonTooltip title={title} disabled={loading || props.disabled}>
 				<KumoButton
+					data-slot="button"
 					{...props}
 					ref={ref}
 					aria-label={accessibleName as string}
@@ -375,7 +376,6 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 						className,
 					)}
 					data-icon-only="true"
-					data-slot="button"
 					icon={icon}
 					loading={loading}
 					shape="square"
@@ -392,6 +392,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 	return (
 		<ButtonTooltip title={title} disabled={loading || props.disabled}>
 			<KumoButton
+				data-slot="button"
 				{...props}
 				ref={ref}
 				aria-label={accessibleName}
@@ -404,7 +405,6 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 					!multiline && CENTERED_LABEL,
 					className,
 				)}
-				data-slot="button"
 				icon={icon}
 				loading={loading}
 				shape="base"

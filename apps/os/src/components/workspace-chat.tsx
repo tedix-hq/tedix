@@ -1498,13 +1498,14 @@ function TurnView({
 						data-testid="workspace-chat-timer"
 					>
 						<Badge variant="warning">
-							<a
+							<Link
+								variant="current"
 								href={
 									waiting ? `#approval-${waiting.approvalId}` : turn.approvalUrl
 								}
 							>
 								Waiting for approval
-							</a>
+							</Link>
 						</Badge>
 					</footer>
 				) : running ? (

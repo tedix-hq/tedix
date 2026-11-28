@@ -55,6 +55,7 @@ import { DictationCapture } from "@/components/composer-dictation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Collapsible, CollapsibleContent } from "@/components/kumo/collapsible";
+import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { ConversationCapabilityPalette } from "@/components/conversation-capability-palette";
 import {
@@ -2411,9 +2412,9 @@ export function ChatThread({
 						{desktopDemoChatOff() ?? (
 							<>
 								{LOCAL_AI_UNAVAILABLE}{" "}
-								<a href="https://docs.tedix.dev/getting-started/">
+								<Link href="https://docs.tedix.dev/getting-started/">
 									Set up local inference
-								</a>
+								</Link>
 							</>
 						)}
 					</AlertDescription>

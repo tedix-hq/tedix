@@ -5,6 +5,14 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { Button } from "@/components/kumo/button";
+import { Label } from "@/components/kumo/label";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
 import { Switch } from "@/components/kumo/switch";
 import { SectionTitle } from "@/components/kumo/page";
 
@@ -115,35 +123,43 @@ function DelegatedApprovalSettings({
 										),
 								);
 								return (
-									<label key={member.id} className="block space-y-1">
-										<span>{member.name || member.email}</span>
-										<select
-											aria-label={`Lead agent for ${member.name || member.email}`}
-											className="block w-full rounded-md border border-kumo-line bg-kumo-base p-2"
+									<div key={member.id} className="grid gap-1">
+										<Label htmlFor={`lead-agent-${member.id}`}>
+											{member.name || member.email}
+										</Label>
+										<Select
 											value={selected}
 											disabled={save.isPending}
-											onChange={(event) => {
+											onValueChange={(value) => {
 												const leadAgents = { ...policy.leadAgents };
-												if (event.target.value)
-													leadAgents[ownerId] = event.target.value;
+												if (value) leadAgents[ownerId] = value;
 												else delete leadAgents[ownerId];
 												setDraft({ ...policy, leadAgents });
 											}}
 										>
-											<option value="">No lead agent</option>
-											{selected &&
-												!eligible.some((agent) => agent.id === selected) && (
-													<option value={selected}>
-														Unavailable agent ({selected})
-													</option>
-												)}
-											{eligible.map((agent) => (
-												<option key={agent.id} value={agent.id}>
-													{agent.displayName}
-												</option>
-											))}
-										</select>
-									</label>
+											<SelectTrigger
+												id={`lead-agent-${member.id}`}
+												aria-label={`Lead agent for ${member.name || member.email}`}
+												className="w-full"
+											>
+												<SelectValue placeholder="No lead agent" />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="">No lead agent</SelectItem>
+												{selected &&
+													!eligible.some((agent) => agent.id === selected) && (
+														<SelectItem value={selected}>
+															Unavailable agent ({selected})
+														</SelectItem>
+													)}
+												{eligible.map((agent) => (
+													<SelectItem key={agent.id} value={agent.id}>
+														{agent.displayName}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									</div>
 								);
 							})
 					)}

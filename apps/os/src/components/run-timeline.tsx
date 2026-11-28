@@ -11,6 +11,7 @@ import { Button } from "@/components/kumo/button";
 import { Badge } from "@/components/kumo/badge";
 import { Surface } from "@/components/kumo/surface";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { CodeBlock, CodeInline } from "@/components/kumo/code";
 import {
 	RunStepConversation,
@@ -157,7 +158,7 @@ export function RunTimelineChart({
 	const playhead = replay.progress;
 	return (
 		<div className="grid min-w-0 gap-4" data-run-timeline>
-			<label className="grid gap-2">
+			<Label className="grid gap-2">
 				Find a step
 				<Input
 					aria-label="Find a step"
@@ -165,7 +166,7 @@ export function RunTimelineChart({
 					onChange={(event) => setSearch(event.target.value)}
 					placeholder="Search tasks or tools"
 				/>
-			</label>
+			</Label>
 			{search.trim() && (
 				<Surface
 					aria-label="Matching steps"

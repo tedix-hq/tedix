@@ -3,6 +3,7 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import {
 	useMutation,
@@ -977,7 +978,7 @@ export function WorkspaceCalendarCoordinator({
 					selected above, and:
 				</Text>
 				{ACTIONS.map((action) => (
-					<label key={action} className="flex items-center gap-2">
+					<Label key={action} className="flex items-center gap-2">
 						<Checkbox
 							aria-label={actionLabels[action]}
 							checked={actions.includes(action)}
@@ -992,9 +993,9 @@ export function WorkspaceCalendarCoordinator({
 							disabled={busy}
 						/>
 						{actionLabels[action]}
-					</label>
+					</Label>
 				))}
-				<label>
+				<Label className="grid gap-1">
 					Access expires (UTC)
 					<Input
 						aria-label="Access expires (UTC)"
@@ -1005,20 +1006,20 @@ export function WorkspaceCalendarCoordinator({
 							setExpires(event.target.value);
 						}}
 					/>
-				</label>
+				</Label>
 				<Text as="p" tone="secondary">
 					Access applies only to these calendars, this worker and this skill. It
 					lasts until you revoke it here or it expires, even after the skill is
 					edited. Meeting titles and attendees are not copied into blockers.
 				</Text>
-				<label className="flex items-center gap-2">
+				<Label className="flex items-center gap-2">
 					<Checkbox
 						aria-label="I reviewed the calendars, skill revision, actions and access expiry"
 						checked={acknowledged}
 						onCheckedChange={(value) => setAcknowledged(value === true)}
 					/>
 					I reviewed the calendars, skill revision, actions and access expiry.
-				</label>
+				</Label>
 				{owned.length > 0 && (
 					<Button
 						type="button"
@@ -1067,7 +1068,7 @@ export function WorkspaceCalendarCoordinator({
 				<Text as="p" role="label">
 					4. Preview and enable
 				</Text>
-				<label>
+				<Label className="grid gap-1">
 					Preview days
 					<Input
 						aria-label="Preview days"
@@ -1080,7 +1081,7 @@ export function WorkspaceCalendarCoordinator({
 							setWindowDays(event.target.value);
 						}}
 					/>
-				</label>
+				</Label>
 				{selected.length >= 2 && !calendarsReady && (
 					<Text as="p" tone="error">
 						Selected calendar permissions are incomplete or safe blocker updates

@@ -56,6 +56,7 @@ import { Button } from "@/components/kumo/button";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Input } from "@/components/kumo/input";
 import { Kbd } from "@/components/kumo/kbd";
+import { Link } from "@/components/kumo/link";
 import { Progress } from "@/components/kumo/progress";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -1751,12 +1752,7 @@ function LastResult({
 			{parts.workHref && (
 				<>
 					{" "}
-					<a
-						href={parts.workHref}
-						className="text-kumo-link underline-offset-4 hover:underline"
-					>
-						Open the Work item
-					</a>
+					<Link href={parts.workHref}>Open the Work item</Link>
 				</>
 			)}
 		</Text>
@@ -1829,7 +1825,9 @@ function AllowOrganising({
 					) : (
 						<span>
 							Attach your {name} to{" "}
-							<a href={`/workspace/${access.workspaceId}`}>this workspace</a>{" "}
+							<Link href={`/workspace/${access.workspaceId}`}>
+								this workspace
+							</Link>{" "}
 							first (Add source, then Attach resource).
 						</span>
 					)}
@@ -2079,17 +2077,17 @@ function SourceLine({ text }: { text: string }) {
 			{links.length > 0 && (
 				<div className="flex flex-wrap gap-x-3 gap-y-1">
 					{links.map((link, index) => (
-						<a
+						<Link
 							key={link}
 							href={link}
 							target="_blank"
 							rel="noopener noreferrer"
-							className="inline-flex items-center gap-1 text-kumo-link type-tedix-label underline-offset-4 hover:underline"
+							className="inline-flex items-center gap-1 type-tedix-label"
 						>
 							Open {hostOf(link)}
 							{links.length > 1 ? ` (${index + 1})` : ""}
 							<ArrowSquareOut aria-hidden className="size-3.5" />
-						</a>
+						</Link>
 					))}
 				</div>
 			)}
@@ -2308,14 +2306,14 @@ function CaughtUp({
 							</Button>
 						)}
 						{sheets.map(([outputId, title]) => (
-							<a
+							<Link
 								key={outputId}
 								href={`/outputs/${outputId}`}
-								className="inline-flex items-center gap-1 text-sm text-kumo-link"
+								className="inline-flex items-center gap-1 text-sm"
 							>
 								{`Open ${title}`}
 								<ArrowSquareOut aria-hidden className="size-3.5" />
-							</a>
+							</Link>
 						))}
 					</div>
 				</div>

@@ -12,6 +12,7 @@ import {
 } from "@tedix/api-contract/contracts/os-shares";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
 const blank = (): OsReviewCard => ({
 	id: crypto.randomUUID(),
@@ -136,7 +137,7 @@ export function CreateReviewBatch({
 		<div className="grid gap-3">
 			{!done && (
 				<div className="grid gap-3">
-					<label htmlFor={sourceSelectId} className="grid gap-1.5 text-sm">
+					<Label htmlFor={sourceSelectId} className="grid gap-1.5 text-sm">
 						Items come from
 						<Select
 							value={sourceId || null}
@@ -157,15 +158,15 @@ export function CreateReviewBatch({
 								))}
 							</SelectContent>
 						</Select>
-					</label>
-					<label className="grid gap-1.5 text-sm">
+					</Label>
+					<Label className="grid gap-1.5 text-sm">
 						Name of this review
 						<Input
 							value={title}
 							onChange={(e) => setTitle(e.target.value)}
 							maxLength={240}
 						/>
-					</label>
+					</Label>
 					{cards.map((card, index) => (
 						<fieldset
 							key={card.id}
@@ -196,7 +197,7 @@ export function CreateReviewBatch({
 								value={card.draft}
 								onChange={(e) => change(index, { draft: e.target.value })}
 							/>
-							<label className="grid gap-1.5 text-sm">
+							<Label className="grid gap-1.5 text-sm">
 								How much work
 								<Select
 									value={card.effort}
@@ -215,7 +216,7 @@ export function CreateReviewBatch({
 										<SelectItem value="high">High</SelectItem>
 									</SelectContent>
 								</Select>
-							</label>
+							</Label>
 							<Textarea
 								aria-label={`Item ${index + 1} still to check`}
 								placeholder="Still to check (optional, one per line)"

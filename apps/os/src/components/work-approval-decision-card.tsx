@@ -13,6 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type * as z from "zod";
 import type { WorkApprovalInboxRowSchema } from "@tedix/api-contract/schemas/work-approvals";
 import { WorkDecisionCard } from "@/components/work-decision-card";
+import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { Link } from "@/components/kumo/link";
@@ -116,7 +117,7 @@ export function WorkApprovalDecisionCard({
 						</div>
 					)}
 					{/* An approval is an act of authority: it is never saved without its reason. */}
-					<label className="grid gap-1">
+					<Label className="grid gap-1">
 						<Text weight="semibold">{copy.decisionReason}</Text>
 						<Text tone="secondary">{copy.reasonWhy}</Text>
 						<Textarea
@@ -127,7 +128,7 @@ export function WorkApprovalDecisionCard({
 							maxLength={10000}
 							onChange={(event) => setRationale(event.target.value)}
 						/>
-					</label>
+					</Label>
 				</div>
 			}
 			content={

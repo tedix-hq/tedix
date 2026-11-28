@@ -5,6 +5,7 @@ import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-revie
 import { isOpen, type ReviewCard } from "@tedix/api-contract/utils/card-review";
 import { Button } from "./kumo/button";
 import { Checkbox } from "./kumo/checkbox";
+import { Link } from "./kumo/link";
 import {
 	Select,
 	SelectContent,
@@ -157,12 +158,7 @@ export function CardRescorePanel({
 			{runId && (
 				<p role="status">
 					Re-scoring started.{" "}
-					<a
-						className="text-kumo-link"
-						href={`/work/runs/${encodeURIComponent(runId)}`}
-					>
-						View run
-					</a>{" "}
+					<Link href={`/work/runs/${encodeURIComponent(runId)}`}>View run</Link>{" "}
 					to check progress and results.
 				</p>
 			)}

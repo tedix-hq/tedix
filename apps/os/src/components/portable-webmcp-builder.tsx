@@ -12,6 +12,7 @@ import {
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import {
 	Select,
 	SelectContent,
@@ -166,7 +167,7 @@ export function PortableWebMcpBuilder({
 			)}
 			{selected && (
 				<>
-					<label className="grid gap-1">
+					<Label className="grid gap-1">
 						Tenant installation
 						<Select
 							value={selected.installationId}
@@ -188,7 +189,7 @@ export function PortableWebMcpBuilder({
 								))}
 							</SelectContent>
 						</Select>
-					</label>
+					</Label>
 					<InstallationEditor
 						key={`${selected.installationId}:${selected.revision}`}
 						configuration={selected}
@@ -307,7 +308,7 @@ function InstallationEditor({
 			{profile.routes.map((route, routeIndex) => (
 				<Surface key={`${route.id}:${routeIndex}`} className="grid gap-3 p-3">
 					<div className="grid gap-2 md:grid-cols-2">
-						<label className="grid gap-1">
+						<Label className="grid gap-1">
 							Route id
 							<Input
 								aria-label={`Route ${routeIndex + 1} id`}
@@ -319,8 +320,8 @@ function InstallationEditor({
 									}))
 								}
 							/>
-						</label>
-						<label className="grid gap-1">
+						</Label>
+						<Label className="grid gap-1">
 							Stable route key
 							<Input
 								aria-label={`Route ${routeIndex + 1} key`}
@@ -335,7 +336,7 @@ function InstallationEditor({
 									}))
 								}
 							/>
-						</label>
+						</Label>
 					</div>
 					<div className="grid gap-2 md:grid-cols-2">
 						{configuration.eligibleTools.map((tool) => {
@@ -473,14 +474,14 @@ function InstallationEditor({
 					</Button>
 				</Surface>
 			))}
-			<label className="grid gap-1">
+			<Label className="grid gap-1">
 				Change summary
 				<Input
 					aria-label="Route profile change summary"
 					value={changeSummary}
 					onChange={(event) => setChangeSummary(event.target.value)}
 				/>
-			</label>
+			</Label>
 			{rolloutTargets.length > 0 && (
 				<p className="text-kumo-subtle type-tedix-label">
 					This revision will also be published to {rolloutTargets.length}{" "}

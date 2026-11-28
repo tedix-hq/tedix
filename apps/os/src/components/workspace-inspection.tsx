@@ -10,6 +10,7 @@ import {
 	LoadError,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import {
 	Collection,
@@ -153,7 +154,7 @@ export function AdminWorkspacesPage() {
 					if (chosen) start.mutate(chosen.id);
 				}}
 			>
-				<label className="grid gap-2 text-sm">
+				<Label className="grid gap-2 text-sm">
 					Reason (optional, kept in the audit log)
 					<Textarea
 						aria-label="Reason"
@@ -161,7 +162,7 @@ export function AdminWorkspacesPage() {
 						maxLength={500}
 						onChange={(event) => setReason(event.target.value)}
 					/>
-				</label>
+				</Label>
 			</ConfirmDialog>
 		</Page>
 	);
@@ -277,9 +278,11 @@ function InspectedFiles({ workspaceId }: { workspaceId: string }) {
 			<Collection aria-label="Files">
 				{files.data.items.map((file) => (
 					<li key={file.id}>
-						<button
+						<Button
 							type="button"
-							className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left"
+							variant="ghost"
+							multiline
+							className="w-full min-w-0 justify-start gap-3 rounded-none px-4 py-3 text-left font-normal!"
 							aria-pressed={openId === file.id}
 							onClick={() => setOpenId(openId === file.id ? null : file.id)}
 						>
@@ -289,7 +292,7 @@ function InspectedFiles({ workspaceId }: { workspaceId: string }) {
 							<Text role="caption" tone="secondary">
 								{file.kind} · {relativeTime(file.updatedAt)}
 							</Text>
-						</button>
+						</Button>
 					</li>
 				))}
 			</Collection>

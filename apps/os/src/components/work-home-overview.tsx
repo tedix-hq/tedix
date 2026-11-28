@@ -22,11 +22,20 @@ import {
 } from "@tedix/api-contract/utils/activity-feed";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 import { Button } from "./kumo/button";
+import { Checkbox } from "./kumo/checkbox";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "./kumo/collapsible";
+import { Label } from "./kumo/label";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "./kumo/select";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { absoluteDate } from "@/lib/time";
 import { workHomeMattersThrough } from "@/lib/work-home-overview";
@@ -144,25 +153,35 @@ function ShareUpdate({ onPosted }: { onPosted: () => void }) {
 					onRetry={() => list.refetch()}
 				/>
 			)}
-			<label className="grid gap-1">
-				Task
-				<select
-					className="min-w-0 rounded-md border border-kumo-line bg-kumo-base p-2"
+			<div className="grid gap-1">
+				<Label htmlFor="work-home-post-task">Task</Label>
+				<Select
 					value={itemId}
-					onChange={(event) => setItemId(event.target.value)}
+					onValueChange={(value) => setItemId(value ?? "")}
 				>
-					<option value="">
-						{list.isPending ? "Loading tasks…" : "Choose a task"}
-					</option>
-					{list.data?.pages
-						.flatMap((page) => page.data)
-						.map((task) => (
-							<option key={task.id} value={task.id}>
-								{task.title}
-							</option>
-						))}
-				</select>
-			</label>
+					<SelectTrigger
+						id="work-home-post-task"
+						aria-label="Task"
+						className="min-w-0 w-full"
+					>
+						<SelectValue
+							placeholder={list.isPending ? "Loading tasks…" : "Choose a task"}
+						/>
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="">
+							{list.isPending ? "Loading tasks…" : "Choose a task"}
+						</SelectItem>
+						{list.data?.pages
+							.flatMap((page) => page.data)
+							.map((task) => (
+								<SelectItem key={task.id} value={task.id}>
+									{task.title}
+								</SelectItem>
+							))}
+					</SelectContent>
+				</Select>
+			</div>
 			{list.hasNextPage && (
 				<Button
 					variant="ghost"
@@ -303,22 +322,20 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 										/>
 									)}
 									{available.data?.data.map((project) => (
-										<label key={project.id} className="flex items-center gap-2">
-											<input
-												type="checkbox"
-												checked={projects.includes(project.id)}
-												disabled={!preferences || save.isPending}
-												onChange={(event) =>
-													choose(
-														"following",
-														event.target.checked
-															? [...projects, project.id]
-															: projects.filter((id) => id !== project.id),
-													)
-												}
-											/>
-											{project.name}
-										</label>
+										<Checkbox
+											key={project.id}
+											label={project.name}
+											checked={projects.includes(project.id)}
+											disabled={!preferences || save.isPending}
+											onCheckedChange={(checked) =>
+												choose(
+													"following",
+													checked
+														? [...projects, project.id]
+														: projects.filter((id) => id !== project.id),
+												)
+											}
+										/>
 									))}
 									{(offset > 0 || available.data?.pagination.hasMore) && (
 										<div className="flex gap-2">

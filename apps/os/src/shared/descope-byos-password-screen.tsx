@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import type {
 	DescopeByosContext,
 	DescopeFlowNext,
@@ -163,7 +164,7 @@ export function TedixByosPasswordScreen({
 				}}
 			>
 				{contract.fields.loginId ? (
-					<label>
+					<Label className="grid gap-1">
 						Email address
 						<Input
 							name={contract.fields.loginId}
@@ -174,10 +175,10 @@ export function TedixByosPasswordScreen({
 							disabled={pending !== null}
 							onChange={(event) => setLoginId(event.target.value)}
 						/>
-					</label>
+					</Label>
 				) : null}
 				{contract.mode === "replace" ? (
-					<label>
+					<Label className="grid gap-1">
 						Current password
 						<Input
 							name={contract.fields.oldPassword}
@@ -187,10 +188,10 @@ export function TedixByosPasswordScreen({
 							disabled={pending !== null}
 							onChange={(event) => setOldPassword(event.target.value)}
 						/>
-					</label>
+					</Label>
 				) : null}
 				{contract.mode !== "reset" ? (
-					<label>
+					<Label className="grid gap-1">
 						{settingPassword ? "New password" : "Password"}
 						<Input
 							name={
@@ -207,11 +208,11 @@ export function TedixByosPasswordScreen({
 							disabled={pending !== null}
 							onChange={(event) => setPassword(event.target.value)}
 						/>
-					</label>
+					</Label>
 				) : null}
 				{settingPassword ? (
 					<>
-						<label>
+						<Label className="grid gap-1">
 							Confirm password
 							<Input
 								name="passwordConfirmation"
@@ -222,7 +223,7 @@ export function TedixByosPasswordScreen({
 								disabled={pending !== null}
 								onChange={(event) => setConfirmation(event.target.value)}
 							/>
-						</label>
+						</Label>
 						<p>
 							{policy.minimum
 								? `Use at least ${policy.minimum} characters. `

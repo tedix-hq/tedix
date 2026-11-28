@@ -6,6 +6,7 @@ import {
 	resolveChatMarkdownHref,
 } from "@/components/chat-markdown";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery, workItemDetailQueryOptions } from "@/lib/os-query-options";
@@ -63,15 +64,14 @@ function WorkLink({
 		}
 	}
 	return (
-		<a
+		<Link
 			href={resolved.href}
 			{...(resolved.external
 				? { target: "_blank", rel: "noopener noreferrer" }
 				: {})}
-			className="text-kumo-link underline-offset-2 hover:underline"
 		>
 			{label ? plainWorkText(label) : children}
-		</a>
+		</Link>
 	);
 }
 

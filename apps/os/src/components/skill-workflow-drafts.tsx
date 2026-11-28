@@ -8,7 +8,8 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Label } from "@/components/kumo/label";
+import { Link } from "@/components/kumo/link";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -405,21 +406,11 @@ function ImprovementHistoryRow({ entry }: { entry: SkillEntry }) {
 					"No reason recorded."}
 			</Text>
 			{adoption?.certificationRunId ? (
-				<Link
-					to="/work/runs/$runId"
-					params={{ runId: adoption.certificationRunId }}
-					className="underline"
-				>
+				<Link href={`/work/runs/${adoption.certificationRunId}`}>
 					View passed test run
 				</Link>
 			) : null}
-			<Link
-				to="/skills/$skillId/runs"
-				params={{ skillId: entry.id }}
-				className="underline"
-			>
-				View test runs
-			</Link>
+			<Link href={`/skills/${entry.id}/runs`}>View test runs</Link>
 		</div>
 	);
 }
@@ -561,13 +552,7 @@ function SkillWorkflowDraftRow({
 					))}
 				</Text>
 			) : null}
-			<Link
-				to="/skills/$skillId/runs"
-				params={{ skillId: draft.id }}
-				className="underline"
-			>
-				View test runs
-			</Link>
+			<Link href={`/skills/${draft.id}/runs`}>View test runs</Link>
 			{reject.isError ? (
 				<Text role="label" tone="error">
 					Could not reject: {errorMessage(reject.error)}
@@ -784,7 +769,7 @@ export function SkillWorkflowDraftDialog({
 					</div>
 				) : (
 					<div className="grid max-h-[60vh] gap-3 overflow-y-auto">
-						<label className="grid gap-1 text-sm">
+						<Label className="grid gap-1 text-sm">
 							Instructions
 							<Textarea
 								aria-label="Draft skill instructions"
@@ -793,8 +778,8 @@ export function SkillWorkflowDraftDialog({
 								maxLength={200_000}
 								onChange={(event) => setContent(event.target.value)}
 							/>
-						</label>
-						<label className="grid gap-1 text-sm">
+						</Label>
+						<Label className="grid gap-1 text-sm">
 							Automation source
 							<Textarea
 								aria-label="Draft automation source"
@@ -803,8 +788,8 @@ export function SkillWorkflowDraftDialog({
 								maxLength={500_000}
 								onChange={(event) => setWorkflow(event.target.value)}
 							/>
-						</label>
-						<label className="grid gap-1 text-sm">
+						</Label>
+						<Label className="grid gap-1 text-sm">
 							Why this change
 							<Textarea
 								aria-label="Draft change reason"
@@ -813,7 +798,7 @@ export function SkillWorkflowDraftDialog({
 								maxLength={2000}
 								onChange={(event) => setReason(event.target.value)}
 							/>
-						</label>
+						</Label>
 						{runs.isError ? (
 							<LoadError
 								title={<>Run history could not be read</>}

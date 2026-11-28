@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/kumo/link";
 import { AppTabHeader } from "@/components/app-detail-tab-shared";
 import { PageSection } from "@/components/kumo/page";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
@@ -84,9 +84,8 @@ export function AppGatewayMembership({
 						</Text>
 						{state.gateway && (
 							<Link
-								to="/apps/$appId/settings"
-								params={{ appId: state.gateway.id }}
-								className="text-sm underline"
+								href={`/apps/${state.gateway.id}/settings`}
+								className="text-sm"
 							>
 								{state.gateway.name}
 							</Link>

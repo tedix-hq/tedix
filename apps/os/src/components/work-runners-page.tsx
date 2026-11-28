@@ -28,7 +28,6 @@ import {
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
-import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Page } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import {
@@ -119,10 +118,7 @@ function ProblemBanner({ problem }: { problem: RunnerProblemGroup }) {
 			title={problem.title}
 			description={problem.description}
 			action={
-				<Link
-					href={problem.actionHref}
-					className="shrink-0 font-medium underline underline-offset-2"
-				>
+				<Link href={problem.actionHref} className="shrink-0 font-medium">
 					{problem.actionLabel}
 				</Link>
 			}
@@ -504,14 +500,15 @@ function RunnerRow({
 								<CaretRight aria-hidden size={14} />
 							)}
 						</Button>
-						<button
+						<Button
 							type="button"
+							variant="link"
 							onClick={onToggle}
 							aria-expanded={open}
-							className="min-w-0 cursor-pointer text-left font-medium text-kumo-strong hover:underline"
+							className="h-auto min-w-0 justify-start text-left font-medium text-kumo-strong"
 						>
 							{name}
-						</button>
+						</Button>
 						{skipBadgeLabel ? (
 							<Badge variant="secondary" className="shrink-0">
 								{skipBadgeLabel}
@@ -816,13 +813,8 @@ export function WorkRunnersPage() {
 							<EmptyTitle>No runners connected yet</EmptyTitle>
 							<EmptyDescription>
 								No computer is running tasks for this organization yet.{" "}
-								<OsRouterLink
-									className="text-kumo-brand underline-offset-2 hover:underline"
-									to="/install"
-								>
-									Set up this computer
-								</OsRouterLink>{" "}
-								and its runners appear here.
+								<Link href="/install">Set up this computer</Link> and its
+								runners appear here.
 							</EmptyDescription>
 						</EmptyHeader>
 					</Empty>

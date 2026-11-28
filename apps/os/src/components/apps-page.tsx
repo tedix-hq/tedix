@@ -20,6 +20,7 @@ import { Fragment, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Link as KumoLink } from "@/components/kumo/link";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
@@ -748,12 +749,9 @@ export function ConnectionsPanel({
 			)}
 			{manage && (
 				<Text as="p" role="body" tone="secondary" className="m-0">
-					<Link
-						className="text-kumo-default underline"
-						to="/account/connections"
-					>
+					<KumoLink href="/account/connections">
 						Manage all connections
-					</Link>{" "}
+					</KumoLink>{" "}
 					— connect your OAuth providers; organization admins can also manage
 					shared credentials and API keys.
 				</Text>
@@ -1161,13 +1159,9 @@ export function AppsPage({
 					>
 						Technical details: Tedix reaches these apps through one gateway,{" "}
 						{gatewayMemberships.data.gateway.name}.{" "}
-						<Link
-							to="/apps/$appId"
-							params={{ appId: gatewayMemberships.data.gateway.id }}
-							className="text-kumo-link underline-offset-2 hover:underline"
-						>
+						<KumoLink href={`/apps/${gatewayMemberships.data.gateway.id}`}>
 							Gateway details
-						</Link>
+						</KumoLink>
 					</Text>
 				) : null}
 			</PageSection>

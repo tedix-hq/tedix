@@ -903,7 +903,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 										</Button>
 									</div>
 								) : null}
-								<label>App</label>
+								<Label>App</Label>
 								<Select
 									value={rootAppId}
 									onValueChange={(next) => {
@@ -929,7 +929,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 										))}
 									</SelectContent>
 								</Select>
-								<label htmlFor="policy-mounted-tool">Action</label>
+								<Label htmlFor="policy-mounted-tool">Action</Label>
 								<Input
 									id="policy-mounted-tool"
 									aria-label="Action"
@@ -954,7 +954,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 								</Text>
 								{exampleJson ? (
 									<>
-										<label htmlFor="policy-example">Request JSON</label>
+										<Label htmlFor="policy-example">Request JSON</Label>
 										<Textarea
 											id="policy-example"
 											value={exampleArgs}
@@ -1090,7 +1090,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 								</Text>
 								{!nativeRule ? (
 									<>
-										<label>Account check</label>
+										<Label>Account check</Label>
 										{profiles.isError ? (
 											<Text as="p" role="label" tone="error">
 												Could not load account checks. Try again before choosing
@@ -1193,7 +1193,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 												/>
 											</>
 										) : null}
-										<label>Machine verification (optional)</label>
+										<Label showOptional>Machine verification</Label>
 										<Button
 											variant="ghost"
 											size="sm"
@@ -1286,7 +1286,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 									<div className="grid gap-2">
 										{recoverUnknown && matchingSubjectRevisions.length > 0 ? (
 											<>
-												<label>Current rule for the reviewed subject</label>
+												<Label>Current rule for the reviewed subject</Label>
 												<Select
 													value={unknownSubjectRevision || "none"}
 													onValueChange={(value) =>
@@ -1318,7 +1318,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 										) : null}
 										{preparedMachine ? (
 											<>
-												<label>Second machine verification</label>
+												<Label>Second machine verification</Label>
 												<Select
 													value={machineConfirmationId || "none"}
 													onValueChange={(next) =>
@@ -1397,16 +1397,16 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 												when their own permissions allow.
 											</Text>
 										) : null}
-										<label className="flex items-center gap-2">
+										<Label className="flex items-center gap-2">
 											<Switch
 												checked={advanced}
 												onCheckedChange={setAdvanced}
 											/>{" "}
 											Advanced rule set
-										</label>
+										</Label>
 										{advanced ? (
 											<>
-												<label htmlFor="policy-schema">Ordered rules</label>
+												<Label htmlFor="policy-schema">Ordered rules</Label>
 												<Textarea
 													id="policy-schema"
 													value={schema}

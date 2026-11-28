@@ -71,10 +71,12 @@ export function ConversationTitle({
 		<Tooltip>
 			<TooltipTrigger
 				render={
-					<button
+					<Button
 						className="workspace-chat-title"
 						onClick={() => setEditing(true)}
+						size="sm"
 						type="button"
+						variant="ghost"
 					/>
 				}
 			>

@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -122,12 +123,12 @@ export function OrganizationAutoApproval({
 							onSubmit={addTool("auto")}
 						>
 							<div className="grid min-w-48 flex-1 gap-1">
-								<label
+								<Label
 									className="text-kumo-subtle type-tedix-caption"
 									htmlFor="auto-approval-tool"
 								>
 									Tool name, for example request_os_workspace_file_upload
-								</label>
+								</Label>
 								<Input
 									id="auto-approval-tool"
 									value={toolName}

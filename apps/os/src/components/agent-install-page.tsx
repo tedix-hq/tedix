@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import {
 	DESKTOP_SETUP_LINK,
 	latestMacDownload,
@@ -85,14 +86,14 @@ function Step({
 
 function GuideLink({ href, children }: { href: string; children: ReactNode }) {
 	return (
-		<a
-			className="inline-flex min-h-11 items-center gap-1 rounded-sm text-kumo-brand underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-kumo-ring"
+		<Link
+			className="inline-flex min-h-11 items-center gap-1"
 			href={href}
 			rel="noreferrer"
 			target="_blank"
 		>
 			{children} <ArrowSquareOut size={13} aria-hidden="true" />
-		</a>
+		</Link>
 	);
 }
 

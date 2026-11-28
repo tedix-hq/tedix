@@ -8,6 +8,7 @@ import * as z from "zod";
 import { Button } from "@/components/kumo/button";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { Input } from "@/components/kumo/input";
+import { Link } from "@/components/kumo/link";
 import {
 	DESCOPE_LOGIN_SCREEN_NAME,
 	type DescopeByosContext,
@@ -179,13 +180,17 @@ export function TedixByosLoginScreen({
 			<p className="identity-legal-copy">
 				Tedix is for businesses only. By continuing, you confirm you are signing
 				up for a business and agree to the Tedix{" "}
-				<a href="https://tedix.dev/privacy/" target="_blank" rel="noreferrer">
+				<Link
+					href="https://tedix.dev/privacy/"
+					target="_blank"
+					rel="noreferrer"
+				>
 					Privacy Policy
-				</a>{" "}
+				</Link>{" "}
 				and{" "}
-				<a href="https://tedix.dev/terms/" target="_blank" rel="noreferrer">
+				<Link href="https://tedix.dev/terms/" target="_blank" rel="noreferrer">
 					Terms of Service
-				</a>
+				</Link>
 				.
 			</p>
 			<ByosFlowError context={context} error={error} />

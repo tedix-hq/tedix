@@ -23,6 +23,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Empty } from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import { Meter } from "@/components/kumo/meter";
 import {
@@ -353,10 +354,10 @@ function UsageSubjects({
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
 					/>
-					<label className="flex items-center gap-2">
+					<Label className="flex items-center gap-2">
 						<Switch checked={showUnused} onCheckedChange={setShowUnused} />
 						Show unused
-					</label>
+					</Label>
 				</div>
 			}
 		>

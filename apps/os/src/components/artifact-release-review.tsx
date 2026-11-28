@@ -17,6 +17,7 @@ import {
 	CardTitle,
 } from "@/components/kumo/card";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
 import { getAuthenticatedOsApi, osApi } from "@/lib/api";
 import { artifactReleaseTargetQueryOptions } from "@/lib/os-query-options";
@@ -290,13 +291,13 @@ export function ArtifactReleaseReview({
 							value={attestation}
 							onChange={(event) => setAttestation(event.target.value)}
 						/>
-						<label className="flex items-center gap-2">
+						<Label className="flex items-center gap-2">
 							<Checkbox
 								checked={acknowledged}
 								onCheckedChange={(value) => setAcknowledged(value === true)}
 							/>
 							I understand earlier or indirect source history may be missing.
-						</label>
+						</Label>
 						<div className="flex gap-2">
 							{query.data.review.recordedApprovalId ? (
 								<Button

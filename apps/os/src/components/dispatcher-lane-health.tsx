@@ -1,4 +1,3 @@
-import { OsRouterLink } from "@/components/kumo/link-provider";
 import { SectionTitle } from "@/components/kumo/page";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
@@ -103,13 +102,8 @@ export function DispatcherLaneHealth({
 					description={
 						<>
 							No computer is set up to run tasks for this organization yet.{" "}
-							<OsRouterLink
-								className="text-kumo-brand underline-offset-2 hover:underline"
-								to="/install"
-							>
-								Set up this computer
-							</OsRouterLink>{" "}
-							and it appears here.
+							<Link href="/install">Set up this computer</Link> and it appears
+							here.
 						</>
 					}
 				/>

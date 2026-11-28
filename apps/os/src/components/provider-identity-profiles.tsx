@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import {
 	Sheet,
 	SheetContent,
@@ -169,7 +170,7 @@ export function ProviderIdentityProfiles({
 							</SheetDescription>
 						</SheetHeader>
 						<div className="grid gap-3 px-4 pb-6 sm:px-6">
-							<label>App</label>
+							<Label>App</Label>
 							<Select
 								value={rootAppId}
 								onValueChange={(next) => {
@@ -194,7 +195,7 @@ export function ProviderIdentityProfiles({
 									))}
 								</SelectContent>
 							</Select>
-							<label htmlFor="identity-write-tool">Action to protect</label>
+							<Label htmlFor="identity-write-tool">Action to protect</Label>
 							<Input
 								id="identity-write-tool"
 								aria-label="Action to protect"
@@ -206,7 +207,7 @@ export function ProviderIdentityProfiles({
 									setSafe(false);
 								}}
 							/>
-							<label htmlFor="identity-probe-tool">Account check action</label>
+							<Label htmlFor="identity-probe-tool">Account check action</Label>
 							<Input
 								id="identity-probe-tool"
 								aria-label="Account check action"
@@ -223,9 +224,9 @@ export function ProviderIdentityProfiles({
 									<option key={name} value={name} />
 								))}
 							</datalist>
-							<label htmlFor="identity-paths">
+							<Label htmlFor="identity-paths">
 								Fields that identify the account
-							</label>
+							</Label>
 							<Textarea
 								id="identity-paths"
 								value={paths}
@@ -265,7 +266,7 @@ export function ProviderIdentityProfiles({
 											.join(", ")}
 										.
 									</Text>
-									<label className="flex items-center gap-2">
+									<Label className="flex items-center gap-2">
 										<Switch
 											aria-label="I reviewed this exact check and it is safe to run with no arguments"
 											checked={safe}
@@ -273,7 +274,7 @@ export function ProviderIdentityProfiles({
 										/>{" "}
 										I reviewed this exact check and it is safe to run with no
 										arguments.
-									</label>
+									</Label>
 									<Button
 										size="sm"
 										disabled={!safe || create.isPending}

@@ -139,13 +139,23 @@ it("restricts controls to owners and saves opt-in, lead changes and opt-out with
 		const toggle = host.querySelector<HTMLElement>('[role="switch"]')!;
 		expect(toggle.getAttribute("aria-checked")).toBe("false");
 		await act(async () => toggle.click());
-		const select = host.querySelector("select")!;
-		expect(select.textContent).toContain("Independent lead");
-		expect(select.textContent).not.toContain("Same login");
-		await act(async () => {
-			select.value = "00000000-0000-4000-8000-000000000002";
-			select.dispatchEvent(new Event("change", { bubbles: true }));
-		});
+		const trigger = host.querySelector<HTMLElement>(
+			'[role="combobox"][aria-label^="Lead agent for"]',
+		)!;
+		await act(async () => trigger.click());
+		const options = Array.from(
+			document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+		);
+		expect(options.map((option) => option.textContent)).toContain(
+			"Independent lead",
+		);
+		expect(options.map((option) => option.textContent)).not.toContain(
+			"Same login",
+		);
+		const independentOption = options.find(
+			(option) => option.textContent === "Independent lead",
+		)!;
+		await act(async () => independentOption.click());
 		const save = () =>
 			Array.from(host.querySelectorAll("button")).find(
 				(button) => button.textContent === "Save approval settings",

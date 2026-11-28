@@ -7,6 +7,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import {
 	Select,
 	SelectContent,
@@ -159,7 +160,7 @@ export function CreateOutputAppDialog({
 						earlier versions.
 					</DialogDescription>
 				</DialogHeader>
-				<label>
+				<Label className="grid gap-1">
 					Title
 					<Input
 						value={title}
@@ -167,9 +168,9 @@ export function CreateOutputAppDialog({
 						placeholder={defaultTitle}
 						disabled={pending || !!output}
 					/>
-				</label>
+				</Label>
 				{!workspaceId && (
-					<label>
+					<Label className="grid gap-1">
 						Workspace
 						<Select
 							value={targetWorkspace}
@@ -193,7 +194,7 @@ export function CreateOutputAppDialog({
 								))}
 							</SelectContent>
 						</Select>
-					</label>
+					</Label>
 				)}
 				{!workspaceId && workspaces.isError && (
 					<p role="alert">

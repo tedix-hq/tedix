@@ -1640,7 +1640,7 @@ export function ApprovalCard({
 													variant="ghost"
 													size="icon-sm"
 													aria-label={OS_COPY.approvalCard.policyDetails}
-													render={<button data-slot="approval-reason-code" />}
+													data-slot="approval-reason-code"
 													className="ml-1 inline-flex items-center justify-center align-[-2px] text-kumo-subtle hover:text-kumo-default"
 												/>
 											}

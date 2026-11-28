@@ -23,6 +23,7 @@ import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Label } from "@/components/kumo/label";
 import {
 	Dialog,
 	DialogContent,
@@ -586,7 +587,7 @@ export function WorkspaceResourcesPanel({
 						</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-3">
-						<label className="grid gap-1 text-sm">
+						<Label className="grid gap-1 text-sm">
 							Tedi
 							<Select
 								value={tediId}
@@ -603,8 +604,8 @@ export function WorkspaceResourcesPanel({
 									))}
 								</SelectContent>
 							</Select>
-						</label>
-						<label className="grid gap-1 text-sm">
+						</Label>
+						<Label className="grid gap-1 text-sm">
 							Project
 							<Select
 								value={projectId}
@@ -621,8 +622,8 @@ export function WorkspaceResourcesPanel({
 									))}
 								</SelectContent>
 							</Select>
-						</label>
-						<label className="grid gap-1 text-sm">
+						</Label>
+						<Label className="grid gap-1 text-sm">
 							Task
 							<Textarea
 								aria-label="Repository work task"
@@ -631,8 +632,8 @@ export function WorkspaceResourcesPanel({
 								value={task}
 								onChange={(event) => setTask(event.target.value)}
 							/>
-						</label>
-						<label className="grid gap-1 text-sm">
+						</Label>
+						<Label className="grid gap-1 text-sm">
 							Done when
 							<Textarea
 								aria-label="Repository work outcome"
@@ -641,7 +642,7 @@ export function WorkspaceResourcesPanel({
 								value={outcome}
 								onChange={(event) => setOutcome(event.target.value)}
 							/>
-						</label>
+						</Label>
 						{eligibleTedis.length === 0 ? (
 							<Text role="body" tone="error">
 								No active tedi has matching GitHub App authority for this exact

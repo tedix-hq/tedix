@@ -23,6 +23,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { OS_COPY } from "@/shared/os-copy";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import {
 	Popover,
 	PopoverContent,
@@ -748,7 +749,7 @@ export function CardRevisionPanel({
 							{left && right && (
 								<div className="grid min-w-0 gap-3 pt-3">
 									<div className="grid grid-cols-2 gap-2">
-										<label className="grid min-w-0 gap-2 type-tedix-control">
+										<Label className="grid min-w-0 gap-2 type-tedix-control">
 											From version
 											<Input
 												type="number"
@@ -760,8 +761,8 @@ export function CardRevisionPanel({
 													setCompareBefore(Number(event.target.value))
 												}
 											/>
-										</label>
-										<label className="grid min-w-0 gap-2 type-tedix-control">
+										</Label>
+										<Label className="grid min-w-0 gap-2 type-tedix-control">
 											To version
 											<Input
 												type="number"
@@ -773,7 +774,7 @@ export function CardRevisionPanel({
 													setCompareAfter(Number(event.target.value))
 												}
 											/>
-										</label>
+										</Label>
 									</div>
 									<div
 										className="grid min-w-0 gap-3 sm:grid-cols-2"

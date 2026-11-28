@@ -6,7 +6,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
-import { Link } from "@tanstack/react-router";
+import { Label } from "@/components/kumo/label";
+import { Link } from "@/components/kumo/link";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
@@ -340,7 +341,7 @@ function WorkspaceSkillDraftEditor({
 					</div>
 				) : (
 					<div className="grid max-h-[60vh] gap-3 overflow-y-auto">
-						<label className="grid gap-1 text-sm">
+						<Label className="grid gap-1 text-sm">
 							Instructions
 							<Textarea
 								aria-label="Draft skill instructions"
@@ -349,9 +350,9 @@ function WorkspaceSkillDraftEditor({
 								maxLength={200_000}
 								onChange={(event) => setContent(event.target.value)}
 							/>
-						</label>
+						</Label>
 						{source.files?.["scripts/workflow.ts"] !== undefined && (
-							<label className="grid gap-1 text-sm">
+							<Label className="grid gap-1 text-sm">
 								Automation source
 								<Textarea
 									aria-label="Draft automation source"
@@ -360,9 +361,9 @@ function WorkspaceSkillDraftEditor({
 									maxLength={500_000}
 									onChange={(event) => setWorkflow(event.target.value)}
 								/>
-							</label>
+							</Label>
 						)}
-						<label className="grid gap-1 text-sm">
+						<Label className="grid gap-1 text-sm">
 							Why this change
 							<Textarea
 								aria-label="Draft change reason"
@@ -371,7 +372,7 @@ function WorkspaceSkillDraftEditor({
 								maxLength={2000}
 								onChange={(event) => setReason(event.target.value)}
 							/>
-						</label>
+						</Label>
 						<Collapsible>
 							<CollapsibleDefaultTrigger>
 								Review changes from version {source.revision}
@@ -658,11 +659,7 @@ function WorkspaceDraftTestPath({
 					}}
 					close={() => setBaseline(null)}
 					afterSave={
-						<Link
-							to="/skills/$skillId/versions"
-							params={{ skillId }}
-							className="w-fit underline"
-						>
+						<Link href={`/skills/${skillId}/versions`} className="w-fit">
 							Open Versions to test and adopt it
 						</Link>
 					}

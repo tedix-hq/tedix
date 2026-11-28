@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { CodeInline } from "@/components/kumo/code";
+import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import {
 	Tooltip,
@@ -234,9 +235,10 @@ export function ApprovalTray({
 					<Tooltip>
 						<TooltipTrigger
 							render={
-								<a
+								<Link
 									className="workspace-chat-tray-item"
 									href={`#approval-${request.approvalId}`}
+									variant="plain"
 								/>
 							}
 						>

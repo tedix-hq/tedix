@@ -392,13 +392,13 @@ function GatewayAppRow({
 				)}
 			</IconFrame>
 			<div className="grid min-w-0 flex-1 gap-0.5">
-				<RouterLink
-					to="/apps/$appId"
-					params={{ appId: app.id }}
-					className="min-w-0 truncate font-medium text-kumo-default no-underline type-tedix-body hover:underline"
+				<Link
+					variant="record"
+					href={`/apps/${app.id}`}
+					className="min-w-0 truncate font-medium type-tedix-body"
 				>
 					{app.name}
-				</RouterLink>
+				</Link>
 				{app.description ? (
 					<Text as="span" role="label" tone="secondary" className="truncate">
 						{app.description}

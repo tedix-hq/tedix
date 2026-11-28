@@ -23,6 +23,7 @@ import {
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Label } from "@/components/kumo/label";
+import { Link as KumoLink } from "@/components/kumo/link";
 import {
 	Select,
 	SelectContent,
@@ -398,15 +399,16 @@ export function SitesPage() {
 														</Badge>
 													) : null}
 												</div>
-												<a
+												<KumoLink
 													href={site.url}
 													target="_blank"
 													rel="noreferrer"
-													className="break-all text-kumo-subtle type-tedix-control hover:underline"
+													variant="record"
+													className="break-all text-kumo-subtle type-tedix-control"
 													onClick={(event) => event.stopPropagation()}
 												>
 													{new URL(site.url).host}
-												</a>
+												</KumoLink>
 											</div>
 										</div>
 									</TableCell>

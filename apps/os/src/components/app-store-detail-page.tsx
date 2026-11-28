@@ -22,6 +22,7 @@ import { AppLogo } from "@/components/app-logo";
 import { CatalogHealthBadge } from "@/components/app-store-shared";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Link as KumoLink } from "@/components/kumo/link";
 import { Card } from "@/components/kumo/card";
 import { CodeBlock } from "@/components/kumo/code";
 import {
@@ -344,37 +345,37 @@ export function CatalogAppMetadata({ app }: { app: CatalogAppDetail }) {
 					</Text>
 					<div className="grid gap-2 text-sm">
 						{app.website ? (
-							<a
+							<KumoLink
 								href={app.website}
 								target="_blank"
 								rel="noopener noreferrer"
-								className="flex items-center gap-2 text-kumo-brand hover:underline"
+								className="flex items-center gap-2"
 							>
 								<Globe className="size-3.5" />
 								Website
-							</a>
+							</KumoLink>
 						) : null}
 						{app.privacyPolicy ? (
-							<a
+							<KumoLink
 								href={app.privacyPolicy}
 								target="_blank"
 								rel="noopener noreferrer"
-								className="flex items-center gap-2 text-kumo-brand hover:underline"
+								className="flex items-center gap-2"
 							>
 								<Shield className="size-3.5" />
 								Privacy policy
-							</a>
+							</KumoLink>
 						) : null}
 						{app.termsOfService ? (
-							<a
+							<KumoLink
 								href={app.termsOfService}
 								target="_blank"
 								rel="noopener noreferrer"
-								className="flex items-center gap-2 text-kumo-brand hover:underline"
+								className="flex items-center gap-2"
 							>
 								<Shield className="size-3.5" />
 								Terms of service
-							</a>
+							</KumoLink>
 						) : null}
 					</div>
 				</section>

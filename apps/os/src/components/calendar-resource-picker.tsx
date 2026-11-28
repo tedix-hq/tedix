@@ -13,6 +13,7 @@ import {
 	AlertTitle,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
 	Select,
@@ -214,13 +215,13 @@ function ScopedCalendarResourcePicker({
 			{accounts.isSuccess && available.length === 0 && (
 				<Text as="p" tone="secondary">
 					No supported accounts are available.{" "}
-					<a
+					<Link
 						href={
 							scope === "user" ? "/account/connections" : "/admin/connections"
 						}
 					>
 						Connect a calendar account
-					</a>
+					</Link>
 					.
 				</Text>
 			)}

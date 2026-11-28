@@ -258,12 +258,14 @@ function AgentRow({
 			render={<li data-workspace-agent={agent.key} />}
 			className="min-w-0"
 		>
-			<button
+			<Button
 				aria-controls={expanded ? runsId : undefined}
 				aria-expanded={expanded}
-				className="flex min-h-11 w-full min-w-0 items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus"
+				className="w-full min-w-0 items-start justify-start gap-3 rounded-lg px-3 py-3 text-left font-normal!"
+				multiline
 				onClick={onToggle}
 				type="button"
+				variant="ghost"
 			>
 				<Caret
 					aria-hidden
@@ -309,7 +311,7 @@ function AgentRow({
 						{relativeTime(agent.lastActiveAt, now)}
 					</Text>
 				) : null}
-			</button>
+			</Button>
 			{/* Indented to start under the name, past the caret and avatar. */}
 			{agent.tediId ? (
 				<div className="flex flex-wrap items-center gap-3 pr-3 pb-3 pl-19.5">

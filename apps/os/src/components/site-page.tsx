@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Link as KumoLink } from "@/components/kumo/link";
 import { LoadError } from "@/components/kumo/alert";
 import {
 	Collapsible,
@@ -209,14 +210,15 @@ export function SitePage({ siteId }: { siteId: string }) {
 				</PageActions>
 			</PageHeader>
 			<div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-kumo-hairline pb-4 type-tedix-body">
-				<a
+				<KumoLink
 					href={site.url}
 					target="_blank"
 					rel="noreferrer"
-					className="break-all hover:underline"
+					variant="record"
+					className="break-all"
 				>
 					{new URL(site.url).host}
-				</a>
+				</KumoLink>
 				<Text role="body" tone="secondary" className="min-w-0 break-words">
 					{site.activeRevisionId ? (
 						<>
@@ -320,14 +322,13 @@ export function SitePage({ siteId }: { siteId: string }) {
 													: "The live version changed; create a new preview"}
 											</Text>
 										</div>
-										<a
+										<KumoLink
 											href={candidate.previewUrl}
 											target="_blank"
 											rel="noreferrer"
-											className="text-kumo-link hover:underline"
 										>
 											Preview
-										</a>
+										</KumoLink>
 									</li>
 								))}
 							</Collection>
@@ -477,14 +478,15 @@ export function SitePage({ siteId }: { siteId: string }) {
 								<Text role="body">
 									{site.status === "active" ? "Working" : "Website is not live"}
 								</Text>
-								<a
+								<KumoLink
 									href={site.url}
 									target="_blank"
 									rel="noreferrer"
-									className="break-all hover:underline"
+									variant="record"
+									className="break-all"
 								>
 									{new URL(site.url).host}
-								</a>
+								</KumoLink>
 							</>
 						)}
 					</PageSection>

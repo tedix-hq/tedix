@@ -18,6 +18,7 @@ import {
 	DialogTrigger,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import {
 	Select,
 	SelectContent,
@@ -180,7 +181,7 @@ function EditCap({
 							mutation.mutate(parsed.monthlyCapCredits);
 					}}
 				>
-					<label htmlFor={inputId}>Monthly cap (credits)</label>
+					<Label htmlFor={inputId}>Monthly cap (credits)</Label>
 					<Input
 						id={inputId}
 						type="number"

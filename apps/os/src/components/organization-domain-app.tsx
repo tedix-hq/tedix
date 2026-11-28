@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -130,7 +131,7 @@ export function OrganizationDomainApp({
 						change.mutate("add");
 					}}
 				>
-					<label className="block space-y-2">
+					<Label className="block space-y-2">
 						<span>Hostname</span>
 						<Input
 							value={hostname}
@@ -141,7 +142,7 @@ export function OrganizationDomainApp({
 							required
 							maxLength={253}
 						/>
-					</label>
+					</Label>
 					<Button type="submit" disabled={change.isPending || !hostname.trim()}>
 						Add domain
 					</Button>

@@ -24,6 +24,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
+import { Link } from "@/components/kumo/link";
 import { Progress } from "@/components/kumo/progress";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
@@ -772,15 +774,15 @@ function CardDetail({
 								: "Not reviewed yet"}
 						</Badge>
 					</div>
-					<a
-						className="inline-flex w-fit items-center gap-1 text-sm font-medium text-kumo-link underline-offset-2 hover:underline"
+					<Link
+						className="inline-flex w-fit items-center gap-1 text-sm font-medium"
 						href={card.url}
 						target="_blank"
 						rel="noopener noreferrer"
 					>
 						Open original conversation
 						<ArrowSquareOut size={14} aria-hidden />
-					</a>
+					</Link>
 				</header>
 
 				{recommendation.rationale && (
@@ -819,7 +821,8 @@ function CardDetail({
 						<ul className="m-0 flex flex-wrap gap-2 p-0">
 							{card.evidence.map((source, index) => (
 								<li key={index} className="list-none">
-									<a
+									<Link
+										variant="plain"
 										className="inline-flex items-center gap-1 rounded-md border border-kumo-line px-2 py-1 text-sm text-kumo-link hover:bg-kumo-tint"
 										href={source.url}
 										target="_blank"
@@ -827,7 +830,7 @@ function CardDetail({
 									>
 										{source.label}
 										<ArrowSquareOut size={12} aria-hidden />
-									</a>
+									</Link>
 								</li>
 							))}
 						</ul>
@@ -836,12 +839,12 @@ function CardDetail({
 
 				<section className="grid gap-2">
 					<div className="flex flex-wrap items-baseline justify-between gap-2">
-						<label
+						<Label
 							htmlFor={`reply-${card.id}`}
 							className="text-sm font-semibold text-kumo-default"
 						>
 							Suggested reply
-						</label>
+						</Label>
 						{replyChanged && (
 							<Button
 								variant="ghost"
@@ -889,13 +892,13 @@ function CardDetail({
 				</fieldset>
 
 				<div className="grid gap-2">
-					<label
+					<Label
 						htmlFor={`reason-${card.id}`}
+						showOptional
 						className="text-sm font-semibold text-kumo-default"
 					>
-						Feedback{" "}
-						<span className="font-normal text-kumo-subtle">(optional)</span>
-					</label>
+						Feedback
+					</Label>
 					<Input
 						id={`reason-${card.id}`}
 						aria-label={`Feedback for ${card.title}`}

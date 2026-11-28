@@ -16,7 +16,16 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "./kumo/dialog";
+import { Input } from "./kumo/input";
+import { Label } from "./kumo/label";
 import { Link } from "./kumo/link";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "./kumo/select";
 
 export function WorkAppearance({
 	role,
@@ -107,11 +116,13 @@ function AppearanceForm({
 					if (valid && !save.isPending) save.mutate();
 				}}
 			>
-				<label className="grid gap-1">
-					{feed ? "Posts to show at a time" : "Default card layout"}
+				<div className="grid gap-1">
+					<Label htmlFor="work-appearance-value">
+						{feed ? "Posts to show at a time" : "Default card layout"}
+					</Label>
 					{feed ? (
-						<input
-							className="rounded-md border border-kumo-line p-2"
+						<Input
+							id="work-appearance-value"
 							type="number"
 							required
 							min={1}
@@ -120,16 +131,22 @@ function AppearanceForm({
 							onChange={(e) => setValue(e.target.value)}
 						/>
 					) : (
-						<select
-							className="rounded-md border border-kumo-line bg-kumo-base p-2"
+						<Select
 							value={value}
-							onChange={(e) => setValue(e.target.value)}
+							onValueChange={(next) => {
+								if (next) setValue(next);
+							}}
 						>
-							<option value="full">Full</option>
-							<option value="compact">Compact</option>
-						</select>
+							<SelectTrigger id="work-appearance-value" className="w-full">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="full">Full</SelectItem>
+								<SelectItem value="compact">Compact</SelectItem>
+							</SelectContent>
+						</Select>
 					)}
-				</label>
+				</div>
 				{save.error && <p role="alert">{save.error.message}</p>}
 				<div className="flex items-center justify-between">
 					<Link

@@ -12,6 +12,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
 
@@ -58,7 +59,7 @@ export function WorkspaceBlueprintDialog({
 							save.mutate();
 						}}
 					>
-						<label className="grid gap-2 text-sm">
+						<Label className="grid gap-2 text-sm">
 							Blueprint name
 							<Input
 								aria-label="Blueprint name"
@@ -68,7 +69,7 @@ export function WorkspaceBlueprintDialog({
 								required
 								onChange={(event) => setName(event.target.value)}
 							/>
-						</label>
+						</Label>
 						{save.isError ? (
 							<Alert variant="destructive">
 								<AlertTitle>Blueprint not saved</AlertTitle>

@@ -13,6 +13,7 @@ import { type CSSProperties, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import {
 	SectionActions,
 	SectionDescription,
@@ -57,7 +58,7 @@ function PaletteField({
 	onChange: (value: string) => void;
 }) {
 	return (
-		<label className="grid grid-cols-[1fr_8.5rem] items-center gap-3 border-kumo-hairline border-b py-2.5 last:border-b-0">
+		<Label className="grid grid-cols-[1fr_8.5rem] items-center gap-3 border-kumo-hairline border-b py-2.5 last:border-b-0">
 			<span className="font-medium type-tedix-control text-kumo-default">
 				{label}
 			</span>
@@ -78,7 +79,7 @@ function PaletteField({
 					onChange={(event) => onChange(event.target.value)}
 				/>
 			</span>
-		</label>
+		</Label>
 	);
 }
 
@@ -213,7 +214,7 @@ export function OrganizationAppearanceForm({
 								value={theme[mode].foreground}
 								onChange={(foreground) => patchPalette(mode, { foreground })}
 							/>
-							<label className="mt-2 grid grid-cols-[1fr_8.5rem] items-center gap-3 py-2">
+							<Label className="mt-2 grid grid-cols-[1fr_8.5rem] items-center gap-3 py-2">
 								<span className="font-medium type-tedix-control">Contrast</span>
 								<span className="flex items-center gap-2">
 									<Slider
@@ -232,13 +233,13 @@ export function OrganizationAppearanceForm({
 										{theme[mode].contrast}
 									</output>
 								</span>
-							</label>
+							</Label>
 						</Surface>
 					))}
 				</div>
 
 				<div className="grid gap-4 sm:grid-cols-2">
-					<label className="space-y-2">
+					<Label className="block space-y-2">
 						<span className="block font-medium type-tedix-control">
 							UI font
 						</span>
@@ -266,8 +267,8 @@ export function OrganizationAppearanceForm({
 								))}
 							</SelectContent>
 						</Select>
-					</label>
-					<label className="space-y-2">
+					</Label>
+					<Label className="block space-y-2">
 						<span className="block font-medium type-tedix-control">
 							Code font
 						</span>
@@ -295,7 +296,7 @@ export function OrganizationAppearanceForm({
 								))}
 							</SelectContent>
 						</Select>
-					</label>
+					</Label>
 				</div>
 
 				<div className="grid gap-3 md:grid-cols-2">
