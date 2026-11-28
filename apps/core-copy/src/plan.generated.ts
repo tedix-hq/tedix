@@ -6226,6 +6226,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"required_authorities": "json",
 			"admission_spec_revision": "value",
 			"priority": "value",
+			"priority_level": "value",
 			"accountable_owner_type": "value",
 			"accountable_owner_id": "value",
 			"steward_type": "value",
