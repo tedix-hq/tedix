@@ -1119,7 +1119,7 @@ export async function main() {
 						signal: commandAbort.signal,
 					},
 					"work.list_work_item_cli_rows",
-					{ disposition: "accepted", limit: 10 },
+					{ view: "board", disposition: "accepted", limit: 10 },
 				).then((value) => ListWorkCliProjectionResultSchema.parse(value)),
 			]);
 			const report = buildStatusReport({
