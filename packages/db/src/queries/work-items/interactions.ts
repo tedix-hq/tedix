@@ -2039,7 +2039,9 @@ export async function sweepObsoleteWorkInteractions(
 							eq(workInteractions.version, row.version),
 							eq(workInteractions.status, "open"),
 							unanswered,
-							sql`json(${workInteractions.metadata})=json(${JSON.stringify(row.metadata)})`,
+							coreStore(db) === "postgres"
+								? sql`${workInteractions.metadata}=${jsonParameter(db, row.metadata)}`
+								: sql`json(${workInteractions.metadata})=json(${JSON.stringify(row.metadata)})`,
 							obsolete,
 						),
 					),
