@@ -3,6 +3,27 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.38.4 (2026-11-28)
+
+### Patch Changes
+
+- Preserve landed commit evidence when an independent verifier returns malformed output. Record verifier protocol faults separately from failed acceptance checks, retry verification at most three rounds, and request implementation repair only after a valid report refutes the accepted outcome.
+- Defer `not_before` Work Items before worktree or agent session preparation, avoid re-selecting the same item within a paginated sweep, and stop counting canonical `not_before` deferrals as runner admission errors in dispatcher health.
+- Report masked live activity steps for OpenCode, Devin, and tedi runs, and persist runner machine/version metadata on admitted Attempts.
+- Recover `tedix agent start` when a parked owner approval was already consumed: drop the dead request and park a fresh decision, and let a repeated aih_m2m enrollment rotate the once-only credential onto the same principal.
+- Resume OpenCode sessions with the same model and start a fresh session in the retained checkout when the registered model or provider changes. Pause the runner on provider sign-in failures so the affected Work stays available for retry.
+- Record runs waiting on a person as waiting instead of cancelled, and resume them after the request is resolved.
+- Reconcile runner deployment verification for shared-package changes against certified Ship `ship-plan` receipts so unrelated surfaces do not block verification, while still waiting for every owed surface and failing closed when receipts are missing or inconclusive.
+- Recover retained runner receipts after rejected proof, a deferral, or a stop before the agent turn when canonical Attempt history permits retry. Keep explicit cancellations, holds, pending proof, and live Attempts protected.
+- Keep failed, cancelled and deferred runner Attempts failed when only an earlier Attempt's commits are on main; rewrite the outcome only for commits this Attempt landed beyond its base.
+- Show coordinator hold reasons when requesting a runner start and count held Work separately in runner health.
+- Keep isolated task admission errors out of runner health, retain their reasons in skipped tasks, and report shared sign-in and server faults with their start time.
+- Include typed `retryAt` timestamps and total skipped-task counts in runner skip health reports while keeping skip reason text masked and stable.
+- Settle the runner Attempt when the server refuses only the Work closeout, so an owner-only completion leaves one owner review instead of a ghost-running Attempt.
+- Record bounded dispatcher read timings and correlation IDs to distinguish queue waits, HTTP response delays and local event-loop stalls without logging Work content or credentials.
+- Wait for each target service or published desktop and CLI release to contain the landed commit before starting verification. Keep failed product health checks from falling back to Ship proof.
+- Accept non-UUID Work event ids (such as migrated observation and outbound delivery event ids) in `tedix work events` output validation.
+
 ## 0.38.3 (2026-11-28)
 
 ### Patch Changes
