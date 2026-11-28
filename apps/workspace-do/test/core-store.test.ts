@@ -22,6 +22,7 @@ import {
 } from "@tedix/db/schema/workspace-feed";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { WorkspaceDO } from "../src/do";
+import { withWorkspaceCoreStore } from "../src/core-store";
 import { turnPricingIdentity } from "../src/model";
 import { priceTurn } from "../src/pricing";
 import { workspaceSessionAccess } from "../src/session-access";
@@ -35,6 +36,8 @@ vi.mock("cloudflare:workers", () => ({
 const connection = vi.hoisted(() => ({
 	db: undefined as DbClient | undefined,
 	closed: 0,
+	created: 0,
+	stores: [] as { closed: boolean }[],
 }));
 vi.mock("@tedix/db/core-store/client", async (original) => {
 	const actual = await original<typeof import("@tedix/db/core-store/client")>();
@@ -43,9 +46,13 @@ vi.mock("@tedix/db/core-store/client", async (original) => {
 		createCoreStore: (env: CoreStoreEnv) => {
 			if (env.CORE_STORE !== "postgres") return actual.createCoreStore(env);
 			if (!connection.db) throw new Error("Core connection unavailable");
+			connection.created++;
+			const store = { closed: false };
+			connection.stores.push(store);
 			return {
 				db: connection.db,
 				close: async () => {
+					store.closed = true;
 					connection.closed++;
 				},
 			};
@@ -104,6 +111,7 @@ for (const dialect of ["d1", "postgres"] as const) {
 				const db = pg?.db ?? createDbClient(d1 as D1Database);
 				connection.db = db;
 				connection.closed = 0;
+				connection.created = 0;
 				await db.insert(coreTable(db, osWorkspaces)).values({
 					id: scope.workspaceId,
 					organizationId: scope.organizationId,
@@ -124,8 +132,14 @@ for (const dialect of ["d1", "postgres"] as const) {
 					createdAt: at,
 					updatedAt: at,
 				});
+				const scheduled: Promise<unknown>[] = [];
 				const receiver = {
 					env: { DB: d1, CORE_STORE: dialect },
+					ctx: {
+						waitUntil: (promise: Promise<unknown>) => {
+							scheduled.push(promise);
+						},
+					},
 				} as unknown as WorkspaceDO;
 				const methods = WorkspaceDO.prototype as unknown as {
 					projectEvent(event: unknown): Promise<void>;
@@ -172,6 +186,7 @@ for (const dialect of ["d1", "postgres"] as const) {
 					messageCount: 2,
 					runCount: 1,
 				});
+				await Promise.all(scheduled);
 				if (pg) expect(connection.closed).toBe(3);
 				const env = {
 					DB: d1 as D1Database,
@@ -250,4 +265,58 @@ it("keeps an unavailable core access check distinct from revoked access", async 
 			{ scope, actorKind: "user", actorId: "fixture-user", scopes: null },
 		),
 	).resolves.toBe("unknown");
+});
+
+it("keeps a turn's own scope open after the request scope closes", async () => {
+	const pg = await createPGliteFacade();
+	try {
+		connection.db = pg.db;
+		connection.closed = 0;
+		connection.created = 0;
+		connection.stores.length = 0;
+		const env: CoreStoreEnv = { CORE_STORE: "postgres" };
+		const scheduled: Promise<unknown>[] = [];
+		const ctx = {
+			waitUntil: (promise: Promise<unknown>) => {
+				scheduled.push(promise);
+			},
+		};
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let nestedScopes = 0;
+		// sendTurn's shape: the request scope returns while the turn it
+		// schedules opens its own scope for the whole turn.
+		await withWorkspaceCoreStore(env, ctx, async () => {
+			ctx.waitUntil(
+				withWorkspaceCoreStore(
+					env,
+					ctx,
+					async () => {
+						await withWorkspaceCoreStore(env, ctx, async () => {
+							nestedScopes++;
+						});
+						await gate;
+						expect(coreQueryDb(env)).toBe(pg.db);
+					},
+					true,
+				),
+			);
+		});
+		expect(connection.created).toBe(2);
+		// The request scope closes on its own schedule; the turn's stays open.
+		await scheduled[1];
+		expect(connection.stores[0]?.closed).toBe(true);
+		expect(connection.stores[1]?.closed).toBe(false);
+		release();
+		await scheduled[0];
+		await Promise.all(scheduled);
+		expect(nestedScopes).toBe(1);
+		expect(connection.stores[1]?.closed).toBe(true);
+		expect(connection.closed).toBe(2);
+	} finally {
+		connection.db = undefined;
+		await pg.close();
+	}
 });

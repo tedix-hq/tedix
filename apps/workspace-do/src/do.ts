@@ -40,7 +40,8 @@ import {
 	type WorkspaceRecoveryPhase,
 } from "./workspace-recovery-drill";
 import type { Message } from "@earendil-works/pi-ai";
-import { coreDb, coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
+import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
 	executeOutputQuery,
@@ -794,7 +795,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					latestSeq: event.seq,
 					...this.#diagnostics(),
 				});
-				this.ctx.waitUntil(this.#scheduleAlarm(Date.now() + 1_000));
+				trackWorkspaceWaitUntil(
+					this.ctx,
+					this.#scheduleAlarm(Date.now() + 1_000),
+				);
 			}
 			// Home lists each participant's chats; they change with these.
 			const listed =
@@ -806,7 +810,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					conversationParticipants(this.#store, event.conversationId),
 				);
 			this.#pushSerial = this.#pushSerial.then(() => this.#push(event));
-			this.ctx.waitUntil(this.#pushSerial);
+			trackWorkspaceWaitUntil(this.ctx, this.#pushSerial);
 			// Unread badges and chat notifications read the activity feed. A
 			// post, a finished turn and a question go there now instead of
 			// waiting for the next keepalive alarm.
@@ -817,7 +821,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				event.type === "agent_run.ended" ||
 				event.type === "agent_run.question"
 			)
-				this.ctx.waitUntil(this.#flushActivity());
+				trackWorkspaceWaitUntil(this.ctx, this.#flushActivity());
 			else if (listed) this.#flushPersonChatsSoon();
 		});
 		const productSha = this.env.GIT_SHA;
@@ -938,7 +942,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
 	): Promise<{ seeded: boolean }> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			if (this.env.ENVIRONMENT !== "development")
 				throw new Error("Demo seeding runs only in local development");
 			this.bindScope(scope);
@@ -970,7 +974,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		agentId: string,
 		drillId: string,
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			const fixture = await workspaceRecoveryScope(
 				scope.organizationId,
 				agentId,
@@ -1050,7 +1054,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
 	): Promise<OutputQueryResult<K>> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			await this.#initializeOutputs(scope);
 			const operation = query as OutputQuery;
@@ -1223,7 +1227,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		transfer: DocumentTransfer,
 	): Promise<DocumentTransferPackage> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			await this.#initializeOutputs(scope);
 			return this.#serializeOutput(async () => {
@@ -1316,7 +1320,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		payload: DocumentTransferPackage,
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			await this.#initializeOutputs(scope);
 			return this.#serializeOutput(async () => {
@@ -1369,7 +1373,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		transfer: DocumentTransfer,
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			await this.#initializeOutputs(scope);
 			const saved = this.#store.get<DocumentTransferReceipt>(
@@ -1395,7 +1399,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		transfer: DocumentTransfer,
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			await this.#initializeOutputs(scope);
 			const saved = this.#store.get<DocumentTransferPackage>(
@@ -1481,7 +1485,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		outputId: string,
 		targetWorkspaceId: string,
 	): Promise<OutputTransferResult> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			await this.#initializeOutputs(scope);
 			if (scope.workspaceId === targetWorkspaceId) {
@@ -1554,7 +1558,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		outputId: string,
 		pending: PendingOutputTransfer,
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			const target = {
 				organizationId: pending.scope.organizationId,
 				workspaceId: pending.targetWorkspaceId,
@@ -1638,7 +1642,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		seq: number;
 		queued?: true;
 	}> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			const turnId = input.turnId ?? crypto.randomUUID();
 			const existing = this.#turn(turnId);
@@ -1829,6 +1833,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			const controller = new AbortController();
 			this.#running.set(turnId, controller);
 			await this.#scheduleAlarm(Date.now() + KEEPALIVE_MS);
+			// The turn opens its own core scope, so it is not tracked on this
+			// request's shorter-lived one.
 			this.ctx.waitUntil(
 				this.#execute(
 					scope,
@@ -2264,7 +2270,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	/** Sends queued chat lists now, in line with the activity flushes. */
 	#flushPersonChatsSoon() {
-		this.ctx.waitUntil(
+		trackWorkspaceWaitUntil(
+			this.ctx,
 			this.#serializeActivity(() => this.#flushPersonChats()).catch(() => {}),
 		);
 	}
@@ -2508,7 +2515,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			note?: string;
 		},
 	): Promise<ApprovalResult[]> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			const results: ApprovalResult[] = [];
 			const approve = input.decision === "approve";
@@ -2931,7 +2938,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				}
 			}
 		});
-		this.ctx.waitUntil(this.#pushSerial);
+		trackWorkspaceWaitUntil(this.ctx, this.#pushSerial);
 	}
 
 	/** Give a conversation a new name. Every open chat hears it. */
@@ -3140,7 +3147,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				}
 			}
 		});
-		this.ctx.waitUntil(this.#pushSerial);
+		trackWorkspaceWaitUntil(this.ctx, this.#pushSerial);
 	}
 
 	/**
@@ -3389,7 +3396,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			args: unknown[];
 		},
 	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			const turn = this.#turn(input.turnId);
 			if (!turn || turn.status !== "running")
@@ -3840,7 +3847,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	// ----------------------------------------------------------------- HTTP
 
 	override async fetch(request: Request): Promise<Response> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			const url = new URL(request.url);
 			const scope = this.#scopeFromHeaders(request);
 			if (
@@ -3983,7 +3990,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		ws: WebSocket,
 		message: string | ArrayBuffer,
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			if (typeof message !== "string") return;
 			let frame: ClientFrame | null = null;
 			try {
@@ -4225,7 +4232,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	override async alarm(alarmInfo?: AlarmInvocationInfo) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			try {
 				await this.#runAlarm();
 			} catch (error) {
@@ -4469,7 +4476,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		counts: WorkspaceUsage,
 	): Promise<void> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			await applyOsWorkspaceObjectUsage(coreQueryDb(this.env), {
 				...scope,
 				...counts,
@@ -4479,7 +4486,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	protected projectEvent(event: WorkspaceChangeInput): Promise<void> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			return publishWorkspaceAction(coreQueryDb(this.env), event);
 		});
 	}
@@ -4576,7 +4583,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		record: ChangeRecord,
 	): Promise<void> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			if (
 				record.actor.organizationId !== scope.organizationId ||
 				record.source.surface !== "workspace_object"
@@ -4706,7 +4713,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	/** Bounded repair from durable source records, independent of the delivery checkpoint. */
 	async replayActivity(scope: WorkspaceScope, input: ActivityPageInput = {}) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			return this.#serializeActivity(async () => {
 				// A replay also rebuilds the core's chat counts for this workspace.
@@ -4734,7 +4741,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		input: ActivityPageInput = {},
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			const records =
 				input.source === "events"
@@ -4805,7 +4812,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	protected async projectOutput(scope: WorkspaceScope, outputId: string) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			const core = coreQueryDb(this.env);
 			await this.#initializeOutputs(scope);
 			const row = await executeOutputQuery(this.db as TenantStoreDb, scope, {
@@ -6039,7 +6046,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		input: { userId: string; mode: ApprovalMode },
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			const mode = ApprovalModeSchema.parse(input.mode);
 			// A pick above the limit this object remembers follows a change of the
@@ -6407,7 +6414,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		turnId: string,
 		reply: { text: string; model?: string },
 	) {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			try {
 				const guest = await this.#guestTurn(scope, turnId);
 				if (!guest) return;
@@ -6724,7 +6731,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	/** Reread the administrator's published model catalog at most once a minute. */
 	protected async refreshModelCatalog(): Promise<void> {
-		return withCoreStore(this.env, async () => {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			if (
 				this.#modelCatalog &&
 				Date.now() - this.#modelCatalog.readAt < MODEL_CATALOG_TTL_MS
@@ -6894,203 +6901,212 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 		controller: AbortController,
 	) {
-		return withCoreStore(this.env, async () => {
-			const startedAt = Date.now();
-			let answered = false;
-			let handOff: HandOff | undefined;
-			const report = Boolean(input.runReport);
-			try {
-				const plan = await this.#plan(scope, turnId, conversationId, input);
-				// A run's report stays here, where its code is refused, and leaves
-				// what the person writes meanwhile to a turn of its own.
-				const isolate =
-					!report &&
-					(input.isolate ?? plan.history.length > ISOLATE_AFTER_MESSAGES);
-				// Written before the model call, so a reset mid-turn shows its size.
-				workspaceLog.info("Workspace turn running", {
-					event: "workspace.turn_running",
-					isolated: isolate,
-					historyMessages: plan.history.length,
-					imageAttachments: plan.imageAttachments?.length ?? 0,
-					...this.#diagnostics(() => ({
-						historyBytes:
-							this.#store.exec<{ bytes: number }>(
-								"SELECT coalesce(sum(length(message)), 0) AS bytes FROM (SELECT message FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 200)",
-								conversationId,
-							)[0]?.bytes ?? 0,
-					})),
-				});
-				const result = isolate
-					? await this.#runIsolated(plan, controller.signal)
-					: await executeTurn(plan, {
-							env: this.env,
-							model: this.modelFor(plan),
-							codeRuns: {
-								env: (runId) =>
-									loopbackEnv(this.ctx.exports.WorkspaceBindingLoopback, {
-										objectName: tenantStoreName(scope),
-										scope,
-										turnId,
-										runId,
-									}),
-								start: (runId) => this.startCodeRun(scope, turnId, runId),
-								end: (runId) => this.endCodeRun(scope, turnId, runId),
-								timeoutMs: this.codeTimeoutMs(),
-							},
-							emit: (event) => {
-								if (!report || event.type !== "text_delta")
-									this.#emitLoopEvent(conversationId, turnId, event);
-							},
-							save: (progress) => {
-								if (!report)
-									this.#saveProgress(conversationId, turnId, progress);
-							},
-							takeAdded: () =>
-								report ? [] : this.takeQueuedMessages(scope, turnId),
-							signal: controller.signal,
-						});
-				if (this.#turn(turnId)?.status !== "running") return;
-				const usage = result.usage
-					? {
-							...toTurnUsage(result.usage),
-							...(await priceTurn(
-								coreQueryDb(this.env),
-								this.env,
-								plan.modelId,
-								result.usage,
-								new Date().toISOString(),
-							)),
-						}
-					: null;
-				if (this.#turn(turnId)?.status !== "running") return;
-				if (report && result.stopReason !== "aborted") {
-					// Old report turns may have saved a provisional message before they failed.
-					this.#store.run("DELETE FROM messages WHERE turn_id = ?", turnId);
-					this.#saveProgress(conversationId, turnId, {
-						messages: result.appended,
+		return withWorkspaceCoreStore(
+			this.env,
+			this.ctx,
+			async () => {
+				const startedAt = Date.now();
+				let answered = false;
+				let handOff: HandOff | undefined;
+				const report = Boolean(input.runReport);
+				try {
+					const plan = await this.#plan(scope, turnId, conversationId, input);
+					// A run's report stays here, where its code is refused, and leaves
+					// what the person writes meanwhile to a turn of its own.
+					const isolate =
+						!report &&
+						(input.isolate ?? plan.history.length > ISOLATE_AFTER_MESSAGES);
+					// Written before the model call, so a reset mid-turn shows its size.
+					workspaceLog.info("Workspace turn running", {
+						event: "workspace.turn_running",
+						isolated: isolate,
+						historyMessages: plan.history.length,
+						imageAttachments: plan.imageAttachments?.length ?? 0,
+						...this.#diagnostics(() => ({
+							historyBytes:
+								this.#store.exec<{ bytes: number }>(
+									"SELECT coalesce(sum(length(message)), 0) AS bytes FROM (SELECT message FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 200)",
+									conversationId,
+								)[0]?.bytes ?? 0,
+						})),
 					});
-				}
-				this.#persist(conversationId, turnId, result);
-				this.#events.append(conversationId, {
-					type: "assistant.done",
-					turnId,
-					messageId: turnId,
-					text: result.text,
-					model: result.model,
-					...(usage ? { usage } : {}),
-				});
-				this.#showOpenAppDrafts(conversationId, turnId);
-				this.#events.append(conversationId, {
-					type: "turn.finished",
-					turnId,
-					status: result.stopReason === "aborted" ? "cancelled" : "done",
-					durationMs: Date.now() - startedAt,
-				});
-				if (result.stopReason !== "aborted") {
-					answered = true;
-					// Never delays the reply; a failure is logged and dropped.
-					if (!report)
-						this.ctx.waitUntil(this.#nameConversation(plan, result.text));
-					if (input.tediId && input.actorKind === "user" && !report)
-						this.ctx.waitUntil(
-							this.#learnFromTurn(scope, turnId, {
-								text: result.text,
-								model: result.model,
-							}),
-						);
-				}
-			} catch (error) {
-				const turn = this.#turn(turnId);
-				if (turn?.status !== "running") return;
-				const cancelled = controller.signal.aborted;
-				// The message stays on the turn; a model error can quote the chat.
-				workspaceLog.warn("Workspace turn did not finish", {
-					event: "workspace.turn_failed",
-					reason: cancelled
-						? "cancelled"
-						: error instanceof Error
-							? error.name
-							: "error",
-					durationMs: Date.now() - startedAt,
-					...this.#diagnostics(),
-				});
-				const message = cancelled
-					? "cancelled by user"
-					: error instanceof Error
-						? error.message
-						: String(error);
-				this.#store.run(
-					"UPDATE turns SET status = ?, error = ?, finished_at = ? WHERE turn_id = ?",
-					cancelled ? "cancelled" : "failed",
-					message,
-					new Date().toISOString(),
-					turnId,
-				);
-				const retrying =
-					report &&
-					!cancelled &&
-					isRunReportOverload(message) &&
-					(await this.#queueRunReportRetry(turn));
-				if (!retrying) this.#showOpenAppDrafts(conversationId, turnId);
-				if (!retrying)
+					const result = isolate
+						? await this.#runIsolated(plan, controller.signal)
+						: await executeTurn(plan, {
+								env: this.env,
+								model: this.modelFor(plan),
+								codeRuns: {
+									env: (runId) =>
+										loopbackEnv(this.ctx.exports.WorkspaceBindingLoopback, {
+											objectName: tenantStoreName(scope),
+											scope,
+											turnId,
+											runId,
+										}),
+									start: (runId) => this.startCodeRun(scope, turnId, runId),
+									end: (runId) => this.endCodeRun(scope, turnId, runId),
+									timeoutMs: this.codeTimeoutMs(),
+								},
+								emit: (event) => {
+									if (!report || event.type !== "text_delta")
+										this.#emitLoopEvent(conversationId, turnId, event);
+								},
+								save: (progress) => {
+									if (!report)
+										this.#saveProgress(conversationId, turnId, progress);
+								},
+								takeAdded: () =>
+									report ? [] : this.takeQueuedMessages(scope, turnId),
+								signal: controller.signal,
+							});
+					if (this.#turn(turnId)?.status !== "running") return;
+					const usage = result.usage
+						? {
+								...toTurnUsage(result.usage),
+								...(await priceTurn(
+									coreQueryDb(this.env),
+									this.env,
+									plan.modelId,
+									result.usage,
+									new Date().toISOString(),
+								)),
+							}
+						: null;
+					if (this.#turn(turnId)?.status !== "running") return;
+					if (report && result.stopReason !== "aborted") {
+						// Old report turns may have saved a provisional message before they failed.
+						this.#store.run("DELETE FROM messages WHERE turn_id = ?", turnId);
+						this.#saveProgress(conversationId, turnId, {
+							messages: result.appended,
+						});
+					}
+					this.#persist(conversationId, turnId, result);
+					this.#events.append(conversationId, {
+						type: "assistant.done",
+						turnId,
+						messageId: turnId,
+						text: result.text,
+						model: result.model,
+						...(usage ? { usage } : {}),
+					});
+					this.#showOpenAppDrafts(conversationId, turnId);
 					this.#events.append(conversationId, {
 						type: "turn.finished",
 						turnId,
-						status: cancelled ? "cancelled" : "error",
-						...(cancelled ? { error: message } : turnFailure(message)),
+						status: result.stopReason === "aborted" ? "cancelled" : "done",
 						durationMs: Date.now() - startedAt,
 					});
-			} finally {
-				this.#running.delete(turnId);
-				this.#codeRuns.delete(turnId);
-				this.#forgetTurnConnections(turnId);
-				this.#viewsShown.delete(turnId);
-				this.#turnPolicies.delete(turnId);
-				this.#store.delete(`approve-all:${turnId}`);
-				handOff = this.#store.get<HandOff>(`hand-off:${turnId}`);
-				if (handOff) this.#store.delete(`hand-off:${turnId}`);
-				for (const wake of this.#waiters.get(turnId) ?? []) wake();
-				this.#waiters.delete(turnId);
-			}
-			// A hand-off answers next; what the person sent too late for this turn
-			// starts the turn after. A stopped turn handed its unread messages back.
-			const handed =
-				answered &&
-				!!handOff &&
-				(await this.#startHandOff(
-					scope,
-					conversationId,
-					turnId,
-					input,
-					handOff,
-				).then(
-					() => true,
-					(error: unknown) => {
-						workspaceLog.warn("A hand-off did not start a turn", {
-							event: "workspace.hand_off_not_started",
-							error,
-							...this.#diagnostics(),
+					if (result.stopReason !== "aborted") {
+						answered = true;
+						// Never delays the reply; a failure is logged and dropped.
+						if (!report)
+							trackWorkspaceWaitUntil(
+								this.ctx,
+								this.#nameConversation(plan, result.text),
+							);
+						if (input.tediId && input.actorKind === "user" && !report)
+							trackWorkspaceWaitUntil(
+								this.ctx,
+								this.#learnFromTurn(scope, turnId, {
+									text: result.text,
+									model: result.model,
+								}),
+							);
+					}
+				} catch (error) {
+					const turn = this.#turn(turnId);
+					if (turn?.status !== "running") return;
+					const cancelled = controller.signal.aborted;
+					// The message stays on the turn; a model error can quote the chat.
+					workspaceLog.warn("Workspace turn did not finish", {
+						event: "workspace.turn_failed",
+						reason: cancelled
+							? "cancelled"
+							: error instanceof Error
+								? error.name
+								: "error",
+						durationMs: Date.now() - startedAt,
+						...this.#diagnostics(),
+					});
+					const message = cancelled
+						? "cancelled by user"
+						: error instanceof Error
+							? error.message
+							: String(error);
+					this.#store.run(
+						"UPDATE turns SET status = ?, error = ?, finished_at = ? WHERE turn_id = ?",
+						cancelled ? "cancelled" : "failed",
+						message,
+						new Date().toISOString(),
+						turnId,
+					);
+					const retrying =
+						report &&
+						!cancelled &&
+						isRunReportOverload(message) &&
+						(await this.#queueRunReportRetry(turn));
+					if (!retrying) this.#showOpenAppDrafts(conversationId, turnId);
+					if (!retrying)
+						this.#events.append(conversationId, {
+							type: "turn.finished",
+							turnId,
+							status: cancelled ? "cancelled" : "error",
+							...(cancelled ? { error: message } : turnFailure(message)),
+							durationMs: Date.now() - startedAt,
 						});
-						return false;
-					},
-				));
-			const next =
-				handed ||
-				(!controller.signal.aborted &&
-					(await this.#startQueuedMessage(scope, conversationId)));
-			if (answered && !next)
-				await this.#continueAfterDecisions(scope, conversationId).catch(
-					(error: unknown) =>
-						workspaceLog.warn(
-							"Decisions made during a turn were not answered",
-							{
-								event: "workspace.decisions_unanswered",
+				} finally {
+					this.#running.delete(turnId);
+					this.#codeRuns.delete(turnId);
+					this.#forgetTurnConnections(turnId);
+					this.#viewsShown.delete(turnId);
+					this.#turnPolicies.delete(turnId);
+					this.#store.delete(`approve-all:${turnId}`);
+					handOff = this.#store.get<HandOff>(`hand-off:${turnId}`);
+					if (handOff) this.#store.delete(`hand-off:${turnId}`);
+					for (const wake of this.#waiters.get(turnId) ?? []) wake();
+					this.#waiters.delete(turnId);
+				}
+				// A hand-off answers next; what the person sent too late for this turn
+				// starts the turn after. A stopped turn handed its unread messages back.
+				const handed =
+					answered &&
+					!!handOff &&
+					(await this.#startHandOff(
+						scope,
+						conversationId,
+						turnId,
+						input,
+						handOff,
+					).then(
+						() => true,
+						(error: unknown) => {
+							workspaceLog.warn("A hand-off did not start a turn", {
+								event: "workspace.hand_off_not_started",
 								error,
 								...this.#diagnostics(),
-							},
-						),
-				);
-		});
+							});
+							return false;
+						},
+					));
+				const next =
+					handed ||
+					(!controller.signal.aborted &&
+						(await this.#startQueuedMessage(scope, conversationId)));
+				if (answered && !next)
+					await this.#continueAfterDecisions(scope, conversationId).catch(
+						(error: unknown) =>
+							workspaceLog.warn(
+								"Decisions made during a turn were not answered",
+								{
+									event: "workspace.decisions_unanswered",
+									error,
+									...this.#diagnostics(),
+								},
+							),
+					);
+			},
+			true,
+		);
 	}
 
 	async #runIsolated(plan: TurnPlan, signal: AbortSignal): Promise<TurnResult> {

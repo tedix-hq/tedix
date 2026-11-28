@@ -64,11 +64,17 @@ export async function withCoreStore<T>(
 	graceMs = UNTRACKED_CLOSE_DELAY_MS,
 	/** Route or job name for the scope's query-load log line. */
 	label?: string,
+	/**
+	 * Open a new client even inside an existing scope. Long-running object
+	 * work (a Durable Object turn) uses this so its client lives for the work
+	 * itself instead of the shorter request or socket scope that launched it.
+	 */
+	fresh = false,
 ): Promise<T> {
 	if (isD1CoreStore(env)) return withAuditDelivery(env, fn);
 	// A nested scope (an entrypoint wrapping serveFetch, say) reuses the open
 	// client instead of holding a second one for the same request.
-	if (storage.getStore()) return await fn();
+	if (!fresh && storage.getStore()) return await fn();
 	const store = createCoreStore(env);
 	// Audit and telemetry history stays in the LOGS_DB partitions.
 	configureLogStore(store.db, env, [], postgresClientView(store.db));
