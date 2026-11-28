@@ -253,6 +253,170 @@ for (const [before, after, error] of [
 	});
 }
 
+test("ACP selects the exact configured model via set_config_option, refuses unrequested downgrades, and preserves resumed sessions", async () => {
+	const dir = temporary();
+	const binary = fakeDevin(dir);
+	writeFileSync(
+		binary,
+		readFileSync(binary, "utf8").replace(
+			"if (!['initialize','session/new'].includes(m.method)) process.exit(42);\n  if (m.method === 'session/new' && m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');\n  const result = m.method === 'initialize' ? {protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}} : {sessionId:'quiet-river',configOptions:[{category:'model',currentValue:'model-2026-10-01'}]};\n  console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result}));",
+			`fs.appendFileSync('acp-methods.jsonl', JSON.stringify({args, method:m.method, params:m.params}) + '\\n');
+  if (m.method === 'initialize') {
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}}}));
+    return;
+  }
+  const allowed = fs.existsSync('allow-requested')
+    ? [{value:'swe-2-flash-medium'},{value:'claude-fable-5-2-max'}]
+    : [{value:'swe-2-flash-medium'},{value:'swe-1-6-slow'}];
+  if (m.method === 'session/new') {
+    if (m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'quiet-river',configOptions:[{id:'model',category:'model',currentValue:'swe-2-flash-medium',options:allowed}]}}));
+    return;
+  }
+  if (m.method === 'session/load') {
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:m.params.sessionId,configOptions:[{id:'model',category:'model',currentValue:'swe-2-flash-medium',options:allowed}]}}));
+    return;
+  }
+  if (m.method === 'session/set_config_option') {
+    if (fs.existsSync('silent-downgrade')) {
+      console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{configOptions:[{id:'model',category:'model',currentValue:'swe-2-flash-medium',options:allowed}]}}));
+      return;
+    }
+    if (!allowed.some(o => o.value === m.params.value)) {
+      console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32602,message:'Invalid params',data:\`Invalid value '\${m.params.value}' for config option 'model'\`}}));
+      return;
+    }
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{configOptions:[{id:'model',category:'model',currentValue:m.params.value,options:allowed}]}}));
+    return;
+  }
+  process.exit(42);`,
+		),
+	);
+
+	// 1. Missing account access: refuses downgrade and reports requested, observed, and available IDs.
+	await expect(
+		createDevinLaneThread(dir, binary, "claude-fable-5-2-max"),
+	).rejects.toThrow(
+		/Devin refused requested model claude-fable-5-2-max \(observed swe-2-flash-medium; available: swe-2-flash-medium, swe-1-6-slow\) — model is not accessible on the signed-in Devin account; ACP rejected selection: Invalid params: Invalid value 'claude-fable-5-2-max' for config option 'model'; no model turn launched/,
+	);
+	expect(existsSync(join(dir, "invocation.json"))).toBe(false);
+
+	// 2. Silent downgrade even when set_config_option succeeds without switching.
+	writeFileSync(join(dir, "silent-downgrade"), "1");
+	await expect(
+		createDevinLaneThread(dir, binary, "claude-fable-5-2-max"),
+	).rejects.toThrow(
+		/Devin refused requested model claude-fable-5-2-max \(observed swe-2-flash-medium; available: swe-2-flash-medium, swe-1-6-slow\)/,
+	);
+	rmSync(join(dir, "silent-downgrade"));
+
+	// 3. Exact configured model accepted via session/set_config_option after initial default.
+	writeFileSync(join(dir, "allow-requested"), "1");
+	expect(
+		await createDevinLaneThread(dir, binary, "claude-fable-5-2-max"),
+	).toEqual({
+		thread: { id: "quiet-river", cliVersion: "3000.11.92" },
+		model: "claude-fable-5-2-max",
+		modelProvider: "devin",
+	});
+	rmSync(join(dir, "allow-requested"));
+
+	// 4. Resumed session preserves its existing native session and model without set_config_option or --model.
+	writeFileSync(join(dir, "acp-methods.jsonl"), "");
+	expect(
+		await createDevinLaneThread(
+			dir,
+			binary,
+			"claude-fable-5-2-max",
+			30_000,
+			"quiet-river",
+		),
+	).toEqual({
+		thread: { id: "quiet-river", cliVersion: "3000.11.92" },
+		model: "swe-2-flash-medium",
+		modelProvider: "devin",
+	});
+	const resumeCalls = readFileSync(join(dir, "acp-methods.jsonl"), "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+	expect(resumeCalls.map((entry) => entry.method)).toEqual([
+		"initialize",
+		"session/load",
+	]);
+	expect(resumeCalls[0].args).not.toContain("--model");
+});
+
+test("ACP composes and selects Devin model + thought_level + speed config options", async () => {
+	const dir = temporary();
+	const binary = fakeDevin(dir);
+	writeFileSync(
+		binary,
+		readFileSync(binary, "utf8").replace(
+			"if (!['initialize','session/new'].includes(m.method)) process.exit(42);\n  if (m.method === 'session/new' && m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');\n  const result = m.method === 'initialize' ? {protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}} : {sessionId:'quiet-river',configOptions:[{category:'model',currentValue:'model-2026-10-01'}]};\n  console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result}));",
+			`if (m.method === 'initialize') {
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}}}));
+    return;
+  }
+  const state = fs.existsSync('state.json') ? JSON.parse(fs.readFileSync('state.json','utf8')) : {model:'swe-2-high',thought_level:'high',speed:'standard'};
+  const options = () => [
+    {id:'model',category:'model',currentValue:state.model,options:[{value:'swe-2-high'},{value:'claude-fable-5-2-medium'}]},
+    {id:'thought_level',category:'thought_level',currentValue:state.thought_level,options:[{value:'medium'},{value:'high'},{value:'max'}]},
+    {id:'speed',category:'model_config',currentValue:state.speed,options:[{value:'standard'},{value:'fast'}]},
+  ];
+  if (m.method === 'session/new') {
+    if (m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');
+    fs.writeFileSync('state.json', JSON.stringify(state));
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:'quiet-river',configOptions:options()}}));
+    return;
+  }
+  if (m.method === 'session/set_config_option') {
+    if (m.params.configId === 'model') {
+      if (!['swe-2-high','claude-fable-5-2-medium'].includes(m.params.value)) {
+        console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32602,message:'Invalid params',data:'Invalid model'}}));
+        return;
+      }
+      state.model = m.params.value;
+      state.thought_level = 'medium';
+    } else if (m.params.configId === 'thought_level') {
+      state.thought_level = m.params.value;
+    } else if (m.params.configId === 'speed') {
+      state.speed = m.params.value;
+    }
+    fs.writeFileSync('state.json', JSON.stringify(state));
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{configOptions:options()}}));
+    return;
+  }
+  if (m.method === 'session/load') {
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{sessionId:m.params.sessionId,configOptions:options()}}));
+    return;
+  }
+  process.exit(42);`,
+		),
+	);
+
+	expect(
+		await createDevinLaneThread(dir, binary, "claude-fable-5-2-max"),
+	).toEqual({
+		thread: { id: "quiet-river", cliVersion: "3000.11.92" },
+		model: "claude-fable-5-2-max",
+		modelProvider: "devin",
+	});
+	expect(
+		await createDevinLaneThread(
+			dir,
+			binary,
+			"other-model",
+			30_000,
+			"quiet-river",
+		),
+	).toEqual({
+		thread: { id: "quiet-river", cliVersion: "3000.11.92" },
+		model: "claude-fable-5-2-max",
+		modelProvider: "devin",
+	});
+});
+
 test("headless runner uses cwd, native resume, permission config, export and final stdout", async () => {
 	const dir = temporary();
 	process.env.TEDIX_CONFIG_DIR = dir;

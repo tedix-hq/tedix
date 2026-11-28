@@ -81,6 +81,200 @@ export async function devinSessionIds(
 	});
 }
 
+const ALIAS_MODELS = new Set(["opus", "sonnet", "swe", "codex", "gemini"]);
+const EFFORT_RE = /^(none|low|medium|high|xhigh|max)$/;
+const VARIANT_RE =
+	/^(?<base>.+?)-(?<effort>none|low|medium|high|xhigh|max)(?:-(?<speed>fast|priority|lightning))?(?<sidekick>-sidekick-.+)?$/;
+
+function extractOptionValues(options: unknown): string[] {
+	if (!Array.isArray(options)) return [];
+	const values: string[] = [];
+	for (const entry of options) {
+		const record = asRecord(entry);
+		if (!record) continue;
+		if (typeof record.value === "string" && record.value) {
+			values.push(record.value);
+		} else if (Array.isArray(record.options)) {
+			values.push(...extractOptionValues(record.options));
+		}
+	}
+	return values;
+}
+
+interface DevinModelState {
+	configId?: string;
+	current?: string;
+	available: string[];
+	thoughtLevelConfigId?: string;
+	thoughtLevel?: string;
+	speedConfigId?: string;
+	speed?: string;
+	resolved?: string;
+}
+
+function composeDevinModelId(state: {
+	current?: string;
+	thoughtLevel?: string;
+	speed?: string;
+}): string | undefined {
+	if (!state.current) return undefined;
+	const match = VARIANT_RE.exec(state.current);
+	if (!match?.groups) return state.current;
+	const base = match.groups.base!;
+	const effort =
+		state.thoughtLevel && EFFORT_RE.test(state.thoughtLevel)
+			? state.thoughtLevel
+			: match.groups.effort!;
+	const sidekick = match.groups.sidekick ?? "";
+	let speedSuffix = match.groups.speed ? `-${match.groups.speed}` : "";
+	if (state.speed === "standard") {
+		speedSuffix = "";
+	} else if (state.speed === "ultrafast") {
+		speedSuffix = "-lightning";
+	} else if (state.speed === "fast") {
+		speedSuffix =
+			base.startsWith("gpt-") || (base.startsWith("fusion-gpt-") && !sidekick)
+				? "-priority"
+				: "-fast";
+	}
+	return `${base}-${effort}${speedSuffix}${sidekick}`;
+}
+
+function readDevinModelState(
+	payload: Record<string, unknown>,
+): DevinModelState {
+	const options = Array.isArray(payload.configOptions)
+		? payload.configOptions.map(asRecord)
+		: [];
+	const modelOption = options.find((option) => option?.category === "model");
+	const thoughtOption = options.find(
+		(option) =>
+			option?.category === "thought_level" || option?.id === "thought_level",
+	);
+	const speedOption = options.find((option) => option?.id === "speed");
+	const configId =
+		typeof modelOption?.id === "string" && modelOption.id
+			? modelOption.id
+			: undefined;
+	const currentValue =
+		asRecord(payload.models)?.currentModelId ?? modelOption?.currentValue;
+	const current =
+		typeof currentValue === "string" && currentValue ? currentValue : undefined;
+	const available = extractOptionValues(modelOption?.options);
+	const thoughtLevelConfigId =
+		typeof thoughtOption?.id === "string" && thoughtOption.id
+			? thoughtOption.id
+			: undefined;
+	const thoughtLevel =
+		typeof thoughtOption?.currentValue === "string" &&
+		thoughtOption.currentValue
+			? thoughtOption.currentValue
+			: undefined;
+	const speedConfigId =
+		typeof speedOption?.id === "string" && speedOption.id
+			? speedOption.id
+			: undefined;
+	const speed =
+		typeof speedOption?.currentValue === "string" && speedOption.currentValue
+			? speedOption.currentValue
+			: undefined;
+	return {
+		configId,
+		current,
+		available,
+		thoughtLevelConfigId,
+		thoughtLevel,
+		speedConfigId,
+		speed,
+		resolved: composeDevinModelId({ current, thoughtLevel, speed }),
+	};
+}
+
+function mergeDevinModelState(
+	previous: DevinModelState,
+	next: DevinModelState,
+): DevinModelState {
+	const merged = {
+		configId: next.configId ?? previous.configId,
+		current: next.current ?? previous.current,
+		available: next.available.length ? next.available : previous.available,
+		thoughtLevelConfigId:
+			next.thoughtLevelConfigId ?? previous.thoughtLevelConfigId,
+		thoughtLevel: next.thoughtLevel ?? previous.thoughtLevel,
+		speedConfigId: next.speedConfigId ?? previous.speedConfigId,
+		speed: next.speed ?? previous.speed,
+	};
+	return { ...merged, resolved: composeDevinModelId(merged) };
+}
+
+function findMatchingFamilyOption(
+	requestedModel: string,
+	available: string[],
+):
+	| {
+			modelOption: string;
+			thoughtLevel?: string;
+			speed?: string;
+	  }
+	| undefined {
+	if (available.includes(requestedModel)) {
+		return { modelOption: requestedModel };
+	}
+	const requested = VARIANT_RE.exec(requestedModel);
+	if (!requested?.groups) return undefined;
+	const targetBase = requested.groups.base!;
+	const targetSidekick = requested.groups.sidekick ?? "";
+	const match = available.find((candidate) => {
+		const parsed = VARIANT_RE.exec(candidate);
+		return (
+			parsed?.groups?.base === targetBase &&
+			(parsed.groups.sidekick ?? "") === targetSidekick
+		);
+	});
+	if (!match) return undefined;
+	const speed =
+		requested.groups.speed === "lightning"
+			? "ultrafast"
+			: requested.groups.speed === "fast" ||
+				  requested.groups.speed === "priority"
+				? "fast"
+				: "standard";
+	return {
+		modelOption: match,
+		thoughtLevel: requested.groups.effort,
+		speed,
+	};
+}
+
+function formatAvailableModels(available: string[]): string {
+	if (!available.length) return "";
+	if (available.length <= 8) return `; available: ${available.join(", ")}`;
+	return `; ${available.length} models available (e.g. ${available.slice(0, 5).join(", ")})`;
+}
+
+function formatAcpError(error: unknown): string {
+	const text = error instanceof Error ? error.message : String(error);
+	try {
+		const parsed = asRecord(JSON.parse(text));
+		if (parsed) {
+			const message =
+				typeof parsed.message === "string" ? parsed.message : undefined;
+			const data =
+				typeof parsed.data === "string"
+					? parsed.data
+					: parsed.data !== undefined
+						? JSON.stringify(parsed.data)
+						: undefined;
+			if (message && data) return `${message}: ${data}`;
+			if (data) return data;
+			if (message) return message;
+		}
+	} catch {
+		/* Not a JSON-encoded ACP error. */
+	}
+	return text;
+}
+
 /** ACP session/new allocates identity and resolves the model without session/prompt. */
 export async function createDevinLaneThread(
 	cwd: string,
@@ -90,6 +284,7 @@ export async function createDevinLaneThread(
 	resume?: string,
 ) {
 	await assertDevinProjectHooks(cwd);
+	const requestedModel = model?.trim() || undefined;
 	// ACP's agentInfo can contain a development placeholder rather than the CLI release.
 	const release = await laneCommand(executable, ["--version"], {
 		cwd,
@@ -107,7 +302,7 @@ export async function createDevinLaneThread(
 	await writeDevinLaneConfig(config, cwd);
 	const child = spawn(
 		executable,
-		["acp", ...(model ? ["--model", model] : [])],
+		["acp", ...(!resume && requestedModel ? ["--model", requestedModel] : [])],
 		{
 			cwd,
 			env: { ...laneChildEnv(), XDG_CONFIG_HOME: configHome },
@@ -115,6 +310,7 @@ export async function createDevinLaneThread(
 		},
 	);
 	const lines = createInterface({ input: child.stdout });
+	const latestConfigOptions = new Map<string, unknown[]>();
 	const pending = new Map<
 		number,
 		{
@@ -135,6 +331,18 @@ export async function createDevinLaneThread(
 	lines.on("line", (line) => {
 		try {
 			const message = JSON.parse(line);
+			if (message.method === "session/update") {
+				const params = asRecord(message.params);
+				const update = asRecord(params?.update);
+				if (
+					typeof params?.sessionId === "string" &&
+					update?.sessionUpdate === "config_option_update" &&
+					Array.isArray(update.configOptions)
+				) {
+					latestConfigOptions.set(params.sessionId, update.configOptions);
+				}
+				return;
+			}
 			const request = pending.get(message.id);
 			if (!request) return;
 			pending.delete(message.id);
@@ -185,18 +393,78 @@ export async function createDevinLaneThread(
 		if (resume && session.sessionId === undefined) session.sessionId = resume;
 		if (resume && session.sessionId !== resume)
 			throw new Error("Devin resumed a different native session");
-		const modelOption = Array.isArray(session.configOptions)
-			? session.configOptions
-					.map(asRecord)
-					.find((option) => option?.category === "model")
-			: undefined;
-		const nativeModel =
-			asRecord(session.models)?.currentModelId ?? modelOption?.currentValue;
+		if (!isHostSessionId(session.sessionId))
+			throw new Error(
+				"Devin did not expose a native session, CLI version and resolved model; no model turn launched",
+			);
+		let modelState = readDevinModelState(session);
+		const notifiedOptions = latestConfigOptions.get(session.sessionId);
+		if (notifiedOptions) {
+			modelState = mergeDevinModelState(
+				readDevinModelState({ configOptions: notifiedOptions }),
+				modelState,
+			);
+		}
+		if (!resume && requestedModel && modelState.resolved !== requestedModel) {
+			let selectionError: string | undefined;
+			const target = findMatchingFamilyOption(
+				requestedModel,
+				modelState.available,
+			);
+			const setConfig = async (configId: string, value: string) => {
+				const updated = await call("session/set_config_option", {
+					sessionId: session.sessionId,
+					configId,
+					value,
+				});
+				modelState = mergeDevinModelState(
+					modelState,
+					readDevinModelState(updated),
+				);
+			};
+			try {
+				const targetModelOption = target?.modelOption ?? requestedModel;
+				if (modelState.configId && modelState.current !== targetModelOption) {
+					await setConfig(modelState.configId, targetModelOption);
+				}
+				if (
+					target?.thoughtLevel &&
+					modelState.thoughtLevelConfigId &&
+					modelState.thoughtLevel !== target.thoughtLevel
+				) {
+					await setConfig(modelState.thoughtLevelConfigId, target.thoughtLevel);
+				}
+				if (
+					target?.speed &&
+					modelState.speedConfigId &&
+					modelState.speed !== target.speed
+				) {
+					await setConfig(modelState.speedConfigId, target.speed);
+				}
+			} catch (error) {
+				selectionError = formatAcpError(error);
+			}
+			if (modelState.resolved !== requestedModel) {
+				const observed = modelState.resolved ?? modelState.current ?? "none";
+				const available = formatAvailableModels(modelState.available);
+				const access =
+					modelState.available.length > 0 &&
+					!findMatchingFamilyOption(requestedModel, modelState.available)
+						? " — model is not accessible on the signed-in Devin account"
+						: "";
+				const detail = selectionError
+					? `; ACP rejected selection: ${selectionError}`
+					: "";
+				throw new Error(
+					`Devin refused requested model ${requestedModel} (observed ${observed}${available})${access}${detail}; no model turn launched`,
+				);
+			}
+		}
+		const nativeModel = modelState.resolved;
 		if (
-			!isHostSessionId(session.sessionId) ||
 			typeof nativeModel !== "string" ||
 			!nativeModel ||
-			["opus", "sonnet", "swe", "codex", "gemini"].includes(nativeModel)
+			ALIAS_MODELS.has(nativeModel)
 		)
 			throw new Error(
 				"Devin did not expose a native session, CLI version and resolved model; no model turn launched",
