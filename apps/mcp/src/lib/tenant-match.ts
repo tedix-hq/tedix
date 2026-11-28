@@ -18,7 +18,8 @@
  * tenant), the resource server is the canonical enforcement point.
  */
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb } from "@tedix/db/core-store/scope";
+import { coreStoreReady } from "./core-store";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import { getApiClient } from "./api-client";
 import { setBoundedCacheEntry } from "./bounded-cache";
@@ -63,10 +64,7 @@ async function getOrgDescopeTenantIdFromD1(
 	orgId: string,
 	env: ApiClientFactoryEnv,
 ): Promise<string | null | undefined> {
-	const storeReady = isD1CoreStore(env)
-		? Boolean(env.DB)
-		: Boolean(env.CORE_HYPERDRIVE);
-	if (!storeReady) return undefined;
+	if (!coreStoreReady(env)) return undefined;
 
 	try {
 		return await getOrganizationDescopeTenantId(coreDb(env), orgId);

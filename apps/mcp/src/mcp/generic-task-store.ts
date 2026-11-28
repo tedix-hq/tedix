@@ -190,10 +190,10 @@ export async function readGenericTaskInputSnapshot(
 ): Promise<Record<string, unknown> | null> {
 	// The routing row is written once at task creation, so a replica's copy is
 	// current. A replica that has not seen it yet falls back to the primary.
-	const db =
-		options.preferReplica && isD1CoreStore(env)
-			? createDbSession(env.DB!, null, "first-unconstrained").db
-			: coreDb(env);
+	const useReplica = Boolean(options.preferReplica && isD1CoreStore(env));
+	const db = useReplica
+		? createDbSession(env.DB!, null, "first-unconstrained").db
+		: coreDb(env);
 	const mcpTasks = coreTable(db, taskTable);
 	const rows = await db
 		.select()
@@ -202,7 +202,7 @@ export async function readGenericTaskInputSnapshot(
 		.limit(1);
 	const row = rows[0];
 	if (!row || row.orgId !== orgId)
-		return options.preferReplica
+		return useReplica
 			? readGenericTaskInputSnapshot(env, taskId, orgId, {})
 			: null;
 	const snapshot = row.inputRequests as Record<string, unknown> | null;
@@ -234,10 +234,10 @@ export async function getGenericTaskState(
 	// stalls. A replica that has not seen the row yet falls back to the
 	// primary before answering not-found; the expiry write below always goes
 	// to the primary through the session.
-	const db =
-		options.preferReplica && isD1CoreStore(env)
-			? createDbSession(env.DB!, null, "first-unconstrained").db
-			: coreDb(env);
+	const useReplica = Boolean(options.preferReplica && isD1CoreStore(env));
+	const db = useReplica
+		? createDbSession(env.DB!, null, "first-unconstrained").db
+		: coreDb(env);
 	const mcpTasks = coreTable(db, taskTable);
 	const rows = await db
 		.select()
@@ -250,7 +250,7 @@ export async function getGenericTaskState(
 		row.orgId !== orgId ||
 		(row.subjectUserId !== null && row.subjectUserId !== subjectUserId)
 	) {
-		if (options.preferReplica)
+		if (useReplica)
 			return getGenericTaskState(env, taskId, orgId, subjectUserId);
 		throw McpTaskError.notFound(taskId);
 	}

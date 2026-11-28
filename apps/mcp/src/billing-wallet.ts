@@ -19,7 +19,8 @@ import {
 	aiCreditsForProviderCost,
 } from "@tedix/api-contract/utils/credit-pricing";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb } from "@tedix/db/core-store/scope";
+import { coreStoreReady } from "./lib/core-store";
 import {
 	type CreditPoolSnapshot,
 	creditRefusalReason,
@@ -517,9 +518,7 @@ export class BillingWallet {
 	}
 
 	#storeReady(): boolean {
-		return isD1CoreStore(this.#env)
-			? Boolean(this.#env.DB)
-			: Boolean(this.#env.CORE_HYPERDRIVE);
+		return coreStoreReady(this.#env);
 	}
 
 	/** The Work Item's credit budgets, cached briefly; none without a Work Item. */
