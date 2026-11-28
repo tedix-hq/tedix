@@ -474,6 +474,11 @@ function tools(now: PanelState): Group[] {
 						? "warn"
 						: view.tone,
 			control: [
+				(named.id === "codex" || named.id === "claude") &&
+					button("Choose Tedix account…", "quiet", () => {
+						if (named.id === "codex" || named.id === "claude")
+							void tedixShell.pickAccount(named.id);
+					}),
 				view.cancel && button("Cancel", "quiet", view.cancel),
 				named.found === "found" &&
 					named.tedix === "added" &&

@@ -85,6 +85,7 @@ export type PanelLink =
 
 /** The only functions the app's own windows can call; the Tedix OS page gets none. */
 export interface PanelApi {
+	pickAccount(host: "codex" | "claude"): Promise<void>;
 	state(): Promise<PanelState>;
 	set(
 		index: number,

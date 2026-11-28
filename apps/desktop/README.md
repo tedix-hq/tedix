@@ -66,6 +66,12 @@ The app is not signed or notarized yet and has been run on macOS only.
   apps, each with its own icon, and looks for apps again in full when you
   come back to it (at most every 15 seconds). The setup guide is also in
   **Settings → General**.
+- **Choose a Tedix account on this Mac.** In **Settings → Agents**, choose
+  **Choose Tedix account…** for Codex or Claude Code. Codex lists the accounts
+  linked to its Tedix app. Claude Code reads the profile on each connected Tedix
+  MCP endpoint. Pick an email to see which identity the live profile call used.
+  Desktop saves the preference in the host’s local instructions for new sessions.
+  Each Mac can have its own preference while both accounts stay connected.
 - **Connect an app.** Tedix looks for Mac apps and command-line tools
   separately. If both are installed for the same provider, Tedix uses the
   Mac app's executable. Choose **Connect** to add Tedix to a detected coding tool and

@@ -114,6 +114,7 @@ export interface RunResult {
 	output: string;
 }
 export interface RunOptions {
+	cwd?: string;
 	env?: Record<string, string>;
 	/** Called with each new line of output while the command runs. */
 	onLine?: (line: string) => void;
@@ -137,6 +138,7 @@ export function run(
 			resolve({ ok, output: output || extra });
 		};
 		const child = spawn(command, args, {
+			cwd: options.cwd,
 			env: { ...personEnv(), PATH: toolPath(), ...options.env },
 			stdio: ["ignore", "pipe", "pipe"],
 		});

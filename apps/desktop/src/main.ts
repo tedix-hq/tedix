@@ -70,6 +70,11 @@ import {
 	setupState,
 } from "./setup";
 import { desktopAppPath } from "./harness-target";
+import {
+	pluginAccounts,
+	preferredAccount,
+	saveAccount,
+} from "./plugin-account";
 import { lastLine, run } from "./shell";
 import { loadStatus, type Status, summary } from "./status";
 import { bindTrayMenu } from "./tray-menu";
@@ -2318,6 +2323,74 @@ else if (process.argv.includes("--local-model")) {
 		createTray();
 		openAppLink(startLink);
 
+		let picking = false;
+		ipcMain.handle("pick-account", async (event, host: unknown) => {
+			const window = fromLocalPage(event);
+			if (picking || (host !== "codex" && host !== "claude")) return;
+			const name = host === "codex" ? "Codex" : "Claude Code";
+			picking = true;
+			try {
+				if (
+					host === "claude" &&
+					(
+						await dialog.showMessageBox(window, {
+							message: "Check connected Tedix accounts in Claude Code?",
+							detail:
+								"Claude uses a model call to read the profile on each Tedix connection.",
+							buttons: ["Check accounts", "Cancel"],
+							cancelId: 1,
+						})
+					).response !== 0
+				)
+					return;
+				const accounts = await pluginAccounts(host);
+				if (!accounts.length)
+					throw new Error(
+						"No selectable Tedix connections were found in this host.",
+					);
+				const preferred = preferredAccount(host);
+				const { response } = await dialog.showMessageBox(window, {
+					message: "Choose the Tedix account for " + name,
+					detail:
+						"New sessions on this Mac will use your choice. Desktop checks the selected connection before saving.",
+					buttons: [
+						...accounts.map((a) =>
+							a.email === preferred ? a.email + " (preferred)" : a.email,
+						),
+						"Cancel",
+					],
+					cancelId: accounts.length,
+				});
+				const account = accounts[response];
+				if (!account) return;
+				const [actual] = await pluginAccounts(host, account);
+				if (
+					!actual ||
+					actual.email.toLowerCase() !== account.email.toLowerCase()
+				)
+					throw new Error(
+						"Selected " +
+							account.email +
+							", but the live plugin returned " +
+							(actual?.email ?? "no identity") +
+							". The choice was not saved.",
+					);
+				saveAccount(host, account);
+				await dialog.showMessageBox(window, {
+					message: name + " used " + actual.email,
+					detail:
+						"The live Tedix profile call succeeded. This account is now preferred for new sessions on this Mac.",
+				});
+			} catch (error) {
+				await dialog.showMessageBox(window, {
+					type: "warning",
+					message: "Could not set the Tedix account",
+					detail: error instanceof Error ? error.message : String(error),
+				});
+			} finally {
+				picking = false;
+			}
+		});
 		ipcMain.handle("state", (event) => {
 			fromLocalPage(event);
 			return state();

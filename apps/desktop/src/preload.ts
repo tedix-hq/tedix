@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { PanelApi } from "./api";
 
 const api: PanelApi = {
+	pickAccount: (host) => ipcRenderer.invoke("pick-account", host),
 	state: () => ipcRenderer.invoke("state"),
 	set: (index, key, value) => ipcRenderer.invoke("set", index, key, value),
 	action: (name) => ipcRenderer.invoke("action", name),
