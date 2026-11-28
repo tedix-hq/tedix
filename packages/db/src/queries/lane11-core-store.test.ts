@@ -150,9 +150,11 @@ import {
 	deleteItemsByApp,
 	getItemCount,
 } from "./items";
+import { skillEntries, tediMuscleMemory } from "../schema/cognitive";
 import {
 	collectAllTediGrowthMetrics,
 	createGrowthSnapshot,
+	getLatestGrowthSnapshot,
 	listGrowthSnapshots,
 } from "./growth-snapshots";
 import {
@@ -1120,21 +1122,79 @@ for (const store of stores) {
 					archivedAt: "2026-11-25",
 				},
 			]);
+			await db.insert(coreTable(db, skillEntries)).values([
+				{
+					id: "growth-skill-1",
+					organizationId: "org",
+					tediId: "growth-tedi-0",
+					title: "Skill 1",
+					slug: "growth-skill-1",
+					description: "Example",
+					content: "Body",
+					revision: 2,
+				},
+				{
+					id: "growth-skill-2",
+					organizationId: "org",
+					tediId: "growth-tedi-0",
+					title: "Skill 2",
+					slug: "growth-skill-2",
+					description: "Example",
+					content: "Body",
+					revision: 3,
+				},
+			]);
+			await db.insert(coreTable(db, tediMuscleMemory)).values([
+				{
+					id: "growth-muscle-1",
+					organizationId: "org",
+					tediId: "growth-tedi-0",
+					kind: "action_template",
+					name: "Muscle 1",
+					description: "Example",
+					r2Path: "m1",
+					origin: "crystallized",
+					usageCount: 4,
+				},
+				{
+					id: "growth-muscle-2",
+					organizationId: "org",
+					tediId: "growth-tedi-0",
+					kind: "action_template",
+					name: "Muscle 2",
+					description: "Example",
+					r2Path: "m2",
+					origin: "crystallized",
+					usageCount: 6,
+				},
+			]);
 			await db.insert(coreTable(db, tediExpertise)).values({
 				id: "growth-expertise",
 				tediId: "growth-tedi-0",
 				domainId: "growth-domain",
 				expertiseLevel: "expert",
 			});
-			await db.insert(coreTable(db, tediRationaleRecords)).values({
-				id: "growth-rationale",
-				tediId: "growth-tedi-0",
-				orgId: "org",
-				action: "read",
-				rationale: "Example",
-				runId: "growth-run",
-				createdAt: "2026-11-26T00:00:00Z",
-			});
+			await db.insert(coreTable(db, tediRationaleRecords)).values([
+				{
+					id: "growth-rationale",
+					tediId: "growth-tedi-0",
+					orgId: "org",
+					action: "read",
+					rationale: "Example",
+					runId: "growth-run",
+					createdAt: "2026-11-26T00:00:00Z",
+				},
+				{
+					id: "growth-rationale-approved",
+					tediId: "growth-tedi-0",
+					orgId: "org",
+					action: "write",
+					rationale: "Needs approval",
+					runId: "growth-run-2",
+					approvalRequestId: "growth-approval-1",
+					createdAt: "2026-11-26T00:01:00Z",
+				},
+			]);
 			const batch = vi.spyOn(db, "batch");
 			let collected: Awaited<ReturnType<typeof collectAllTediGrowthMetrics>>;
 			try {
@@ -1148,12 +1208,12 @@ for (const store of stores) {
 			expect(first.metrics).toEqual({
 				facts: 1,
 				avgConfidence: 0.812,
-				skills: 0,
-				avgRevision: 0,
-				muscles: 0,
-				avgUsage: 0,
+				skills: 2,
+				avgRevision: 2.5,
+				muscles: 2,
+				avgUsage: 5,
 				domains: 1,
-				autonomyRate: 1,
+				autonomyRate: 0.5,
 				expertiseLevels: { "growth-domain": "expert" },
 			});
 			expect(
@@ -1164,9 +1224,19 @@ for (const store of stores) {
 				...first,
 				metrics: { ...first.metrics, facts: 2 },
 			});
-			expect(await listGrowthSnapshots(db, first.tediId)).toMatchObject({
-				total: 1,
-				data: [{ metrics: { facts: 2 } }],
+			const listBatch = vi.spyOn(db, "batch");
+			try {
+				expect(await listGrowthSnapshots(db, first.tediId)).toMatchObject({
+					total: 1,
+					data: [{ metrics: { facts: 2 } }],
+				});
+				expect(listBatch).toHaveBeenCalledTimes(1);
+				expect(listBatch.mock.calls[0]![0]).toHaveLength(2);
+			} finally {
+				listBatch.mockRestore();
+			}
+			expect(await getLatestGrowthSnapshot(db, first.tediId)).toMatchObject({
+				metrics: { facts: 2 },
 			});
 		});
 

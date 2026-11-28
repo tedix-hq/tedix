@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { dispatcherHealthReports } from "../schema/dispatcher-health";
@@ -27,10 +27,12 @@ import {
 import {
 	insertOidcRecord,
 	consumeOidcLogin,
+	deleteOidcSession,
 	resolveOidcSessionContext,
 	getOidcOrganization,
 	resolveOidcMember,
 } from "./oidc-sessions";
+import { oidcSessions } from "../schema/oidc-sessions";
 import {
 	createGraphRetrievalBenchmarkSuite,
 	addGraphRetrievalBenchmarkCase,
@@ -239,14 +241,36 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("consumes OIDC logins once and resolves only active issuer membership", async () => {
-			const expiresAt = Math.floor(Date.now() / 1000) + 600;
-			await insertOidcRecord(db, {
-				id: "login",
+			const now = Math.floor(Date.now() / 1000);
+			const expiresAt = now + 600;
+			await db.insert(coreTable(db, oidcSessions)).values({
+				id: "stale-login",
 				organizationId: "org",
 				kind: "login",
 				configDigest: "digest",
-				expiresAt,
+				expiresAt: now - 60,
 			});
+			const batch = vi.spyOn(db, "batch");
+			try {
+				await insertOidcRecord(db, {
+					id: "login",
+					organizationId: "org",
+					kind: "login",
+					configDigest: "digest",
+					expiresAt,
+				});
+				expect(batch).toHaveBeenCalledTimes(1);
+				expect(batch.mock.calls[0]?.[0]).toHaveLength(2);
+			} finally {
+				batch.mockRestore();
+			}
+			expect(
+				await db
+					.select({ id: coreTable(db, oidcSessions).id })
+					.from(coreTable(db, oidcSessions))
+					.where(eq(coreTable(db, oidcSessions).id, "stale-login")),
+			).toEqual([]);
+			expect(await consumeOidcLogin(db, "login", expiresAt)).toBeUndefined();
 			expect(await consumeOidcLogin(db, "login", expiresAt - 1)).toMatchObject({
 				id: "login",
 			});
@@ -271,6 +295,7 @@ for (const store of ["d1", "postgres"] as const) {
 				descopeUserId: "legacy",
 				email: "user@example.test",
 				role: "member",
+				customPermissions: ["apps:read"],
 			});
 			await insertOidcRecord(db, {
 				id: "session",
@@ -285,7 +310,11 @@ for (const store of ["d1", "postgres"] as const) {
 				await resolveOidcSessionContext(db, "session", expiresAt - 1),
 			).toMatchObject({
 				session: { id: "session", scopes: ["openid"] },
-				member: { userId: "user", role: "member" },
+				member: {
+					userId: "user",
+					role: "member",
+					permissions: ["apps:read"],
+				},
 			});
 			expect(
 				await resolveOidcSessionContext(db, "session", expiresAt),
@@ -297,6 +326,26 @@ for (const store of ["d1", "postgres"] as const) {
 					"https://identity.example",
 					"subject",
 				),
+			).toBeUndefined();
+			const membersTable = coreTable(db, organizationMembers);
+			await db
+				.update(membersTable)
+				.set({ status: "deactivated" })
+				.where(eq(membersTable.id, "member"));
+			expect(
+				(await resolveOidcSessionContext(db, "session", expiresAt - 1))?.member,
+			).toBeUndefined();
+			expect(
+				await resolveOidcMember(
+					db,
+					"org",
+					"https://identity.example",
+					"subject",
+				),
+			).toBeUndefined();
+			await deleteOidcSession(db, "session");
+			expect(
+				await resolveOidcSessionContext(db, "session", expiresAt - 1),
 			).toBeUndefined();
 			await db
 				.update(coreTable(db, organizations))
