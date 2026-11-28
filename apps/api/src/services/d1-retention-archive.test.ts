@@ -2001,3 +2001,58 @@ it("keeps Postgres source rows on copy or R2 failure, and rechecks updates befor
 		await pg.close();
 	}
 }, 30000);
+
+it("moves Postgres kernel request events past the keep window and stays idle after", async () => {
+	const pg = await postgresFixture();
+	const logs = logsFixture();
+	const bucket = new MemoryBucket();
+	try {
+		const { db, engine } = pg;
+		await engine.exec(`
+			INSERT INTO kernel_requests(id,organization_id,owner_user_id,source_kind,source_id,version,snapshot,next_owner,next_action,last_event_id,created_at,updated_at)
+				VALUES ('req-pg','fictional-lighthouse','user-ada','home','src-1',4,'{"state":"reported"}'::jsonb,'o','a','evt-4','2026-09-01T00:00:00Z','2026-09-01T00:00:00Z');
+			INSERT INTO kernel_request_events(id,organization_id,owner_user_id,request_id,version,snapshot,created_at)
+				SELECT 'evt-' || n,'fictional-lighthouse','user-ada','req-pg',n,'{"state":"reported"}'::jsonb,'2026-09-01T00:00:00.000Z'
+				FROM generate_series(1,3) n;
+			INSERT INTO kernel_request_events(id,organization_id,owner_user_id,request_id,version,snapshot,created_at)
+				VALUES ('evt-4','fictional-lighthouse','user-ada','req-pg',4,'{"state":"reported"}'::jsonb,'2026-10-20T00:00:00.000Z');
+			INSERT INTO d1_retention_policies(table_name,mode,keep_days,max_rows_per_run,updated_at)
+				VALUES ('kernel_request_events','move_to_logs_db',30,5000,'2026-10-21');
+		`);
+		const run = () =>
+			runD1Retention({
+				db,
+				logsDb: logs.db,
+				bucket: bucket as unknown as R2Bucket,
+				now: NOW,
+				pagePauseMs: 0,
+			});
+		expect((await run()).tables[0]).toMatchObject({
+			archivedRows: 3,
+			movedRows: 3,
+			deletedRows: 3,
+			skippedRows: 0,
+			conflictedRows: 0,
+		});
+		expect(logs.count("kernel_request_events")).toBe(3);
+		expect(
+			(
+				await engine.query<{ n: number }>(
+					"SELECT count(*)::int AS n FROM kernel_request_events",
+				)
+			).rows[0]!.n,
+		).toBe(1);
+		// A second tick must not re-archive the moved rows.
+		const again = (await run()).tables[0];
+		expect(again).toMatchObject({
+			archivedRows: 0,
+			movedRows: 0,
+			deletedRows: 0,
+			skippedRows: 0,
+		});
+		expect(again?.timings.pages).toBe(0);
+	} finally {
+		logs.sqlite.close();
+		await pg.close();
+	}
+}, 30000);

@@ -929,7 +929,7 @@ export function buildD1RetentionDeleteStatements(
 		);
 		const snapshotMatch =
 			coreStore(db) === "postgres"
-				? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${snapshots}::text::jsonb) AS snapshot WHERE snapshot->>'id' = ${id} AND snapshot->>'fingerprint' = ${rowFingerprint(db, tableSpec)})`
+				? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${snapshots}::text::jsonb) AS snapshot(entry) WHERE snapshot.entry->>'id' = ${id} AND snapshot.entry->>'fingerprint' = ${rowFingerprint(db, tableSpec)})`
 				: sql`EXISTS (SELECT 1 FROM json_each(${snapshots}) AS snapshot WHERE json_extract(snapshot.value, '$.id') = ${id} AND json_extract(snapshot.value, '$.fingerprint') = ${rowFingerprint(db, tableSpec)})`;
 		statements.push(
 			db
