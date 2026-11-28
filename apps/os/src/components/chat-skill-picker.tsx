@@ -19,6 +19,7 @@ export function ChatSkillPicker({
 	error,
 	listboxId,
 	loading,
+	onDismiss,
 	onRetry,
 	onSelect,
 	search,
@@ -30,6 +31,7 @@ export function ChatSkillPicker({
 	error: boolean;
 	listboxId: string;
 	loading: boolean;
+	onDismiss?: () => void;
 	onRetry: () => void;
 	onSelect: (skill: ComposerSkill) => void;
 	search?: {
@@ -39,10 +41,33 @@ export function ChatSkillPicker({
 	};
 	skills: readonly ComposerSkill[];
 }) {
+	const cardRef = useRef<HTMLDivElement>(null);
 	const list = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		list.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" });
 	}, [activeIndex]);
+	useEffect(() => {
+		if (!onDismiss) return;
+		const boundary = cardRef.current?.parentElement ?? cardRef.current;
+		if (!boundary) return;
+		const onPointerDown = (event: PointerEvent) => {
+			if (event.target instanceof Node && !boundary.contains(event.target))
+				onDismiss();
+		};
+		const onFocusOut = (event: FocusEvent) => {
+			if (
+				event.relatedTarget instanceof Node &&
+				!boundary.contains(event.relatedTarget)
+			)
+				onDismiss();
+		};
+		document.addEventListener("pointerdown", onPointerDown, true);
+		boundary.addEventListener("focusout", onFocusOut);
+		return () => {
+			document.removeEventListener("pointerdown", onPointerDown, true);
+			boundary.removeEventListener("focusout", onFocusOut);
+		};
+	}, [onDismiss]);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const searchable = search !== undefined;
 	useEffect(() => {
@@ -53,6 +78,7 @@ export function ChatSkillPicker({
 	}, [searchable]);
 	return (
 		<Card
+			ref={cardRef}
 			data-slot="skill-picker"
 			className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-[50dvh] overflow-y-auto py-1"
 		>

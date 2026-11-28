@@ -342,9 +342,19 @@ describe("WorkspaceChat", () => {
 			expect(textarea.value).toBe("Ask @CF");
 			expect((await press(key)).defaultPrevented).toBe(true);
 			expect(textarea.value).toBe("Ask @CFO ");
+			act(() =>
+				host
+					.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
+					.click(),
+			);
 			expect(
-				host.querySelector('[aria-label="Replying agent"]')?.textContent,
+				document.querySelector('[aria-label="Replying agent"]')?.textContent,
 			).toBe("CFO");
+			act(() =>
+				host
+					.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
+					.click(),
+			);
 			expect(fake.calls).not.toContainEqual(["sendTurn", expect.anything()]);
 			await press("Enter");
 			expect(fake.calls).toContainEqual([
@@ -1459,8 +1469,13 @@ describe("WorkspaceChat", () => {
 			},
 		);
 		mount(fakeClient("c1"));
+		act(() =>
+			host
+				.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
+				.click(),
+		);
 		expect(
-			host.querySelector('[aria-label="Replying agent"]')?.textContent,
+			document.querySelector('[aria-label="Replying agent"]')?.textContent,
 		).toBe("CEO");
 	});
 

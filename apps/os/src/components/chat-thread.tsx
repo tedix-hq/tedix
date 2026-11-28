@@ -2515,6 +2515,10 @@ export function ChatThread({
 						error={skillCatalog.isError}
 						listboxId={skillListboxId}
 						loading={skillCatalog.isPending}
+						onDismiss={() => {
+							setSkillPickerDismissed(true);
+							setSkillSearch(null);
+						}}
 						onRetry={() => void skillCatalog.refetch()}
 						onSelect={confirmSkill}
 						search={

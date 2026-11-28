@@ -7,6 +7,13 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from "./popover";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "./select";
 import "../../styles.css";
 
 const params = new URLSearchParams(location.search);
@@ -18,21 +25,30 @@ document.documentElement.classList.toggle(
 function Fixture() {
 	const [provider, setProvider] = useState<HTMLDivElement | null>(null);
 	const [explicit, setExplicit] = useState<HTMLDivElement | null>(null);
+	const [choice, setChoice] = useState("alpha");
 	const initialFocus = useRef<HTMLInputElement>(null);
 	const finalFocus = useRef<HTMLButtonElement>(null);
 	const target = params.get("target");
 	const focus = params.get("focus");
+	const compact = params.has("compact");
 	return (
 		<main style={{ minHeight: "200vh", padding: 24 }}>
 			<div id="style-reference" className="shadow-tedix-floating" hidden />
 			<div id="provider-portal" ref={setProvider} />
 			<div id="explicit-portal" ref={setExplicit} />
-			<button ref={finalFocus}>After popup</button>
+			<p id="outside-nonfocusable" style={{ width: "fit-content" }}>
+				Outside nonfocusable
+			</p>
+			<input aria-label="Before popup" />
 			<KumoPortalProvider container={provider}>
 				<Popover>
 					<PopoverTrigger
 						openOnHover={params.has("hover")}
-						style={{ position: "fixed", right: 8, bottom: 8 }}
+						style={
+							compact
+								? { marginTop: 120, marginLeft: 120 }
+								: { position: "fixed", right: 8, bottom: 8 }
+						}
 					>
 						Open popup
 					</PopoverTrigger>
@@ -59,15 +75,33 @@ function Fixture() {
 									: undefined
 						}
 						align="end"
-						className="w-[40rem] gap-2"
+						className={compact ? "w-56 gap-2" : "w-[40rem] gap-2"}
 					>
 						<PopoverTitle>Adapter popup</PopoverTitle>
 						<input aria-label="First field" />
 						<input aria-label="Chosen field" ref={initialFocus} />
-						<div style={{ minHeight: 1200 }}>Scrollable popup content</div>
+						<Select
+							value={choice}
+							onValueChange={(value) => {
+								if (value) setChoice(value);
+							}}
+						>
+							<SelectTrigger aria-label="Nested choice" size="sm">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="alpha">Alpha</SelectItem>
+								<SelectItem value="beta">Beta</SelectItem>
+							</SelectContent>
+						</Select>
+						{compact ? null : (
+							<div style={{ minHeight: 1200 }}>Scrollable popup content</div>
+						)}
 					</PopoverContent>
 				</Popover>
 			</KumoPortalProvider>
+			<button ref={finalFocus}>After popup</button>
+			<input aria-label="After input" />
 		</main>
 	);
 }

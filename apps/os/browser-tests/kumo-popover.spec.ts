@@ -156,6 +156,78 @@ try {
 				await trigger.evaluate((element) => document.activeElement === element),
 				false,
 			);
+
+			// Transient dismissal: inside click, nested portaled Select, outside
+			// clicks (nonfocusable and focusable), and Tab / Shift-Tab focus exit.
+			await page.goto(`${server.origin}${fixture}?theme=${theme}&compact`);
+			const dismissTrigger = page.getByRole("button", { name: "Open popup" });
+			const dismissPopup = page.getByRole("dialog", { name: "Adapter popup" });
+			await dismissTrigger.click();
+			await dismissPopup.waitFor();
+			await settled(page);
+
+			// Clicking non-interactive content inside the popup keeps it open.
+			await dismissPopup.getByText("Adapter popup").click();
+			assert.equal(await dismissPopup.isVisible(), true);
+
+			// Nested portaled Select: Escape closes only the Select; picking an
+			// option updates the value and keeps the Popover open.
+			const nestedSelect = dismissPopup.getByRole("combobox", {
+				name: "Nested choice",
+			});
+			await nestedSelect.click();
+			const beta = page.getByRole("option", { name: "Beta" });
+			await beta.waitFor();
+			await page.keyboard.press("Escape");
+			await beta.waitFor({ state: "hidden" });
+			assert.equal(await dismissPopup.isVisible(), true);
+			await nestedSelect.click();
+			await beta.waitFor();
+			await beta.click();
+			await beta.waitFor({ state: "hidden" });
+			assert.equal(await dismissPopup.isVisible(), true);
+			assert.match(await nestedSelect.innerText(), /Beta/);
+
+			// Outside click on nonfocusable content dismisses the popup.
+			await page.locator("#outside-nonfocusable").click();
+			await dismissPopup.waitFor({ state: "hidden" });
+
+			// Outside click on focusable content dismisses the popup and focuses it.
+			await dismissTrigger.click();
+			await dismissPopup.waitFor();
+			const outsideInput = page.getByRole("textbox", { name: "Before popup" });
+			await outsideInput.click();
+			await dismissPopup.waitFor({ state: "hidden" });
+			assert(
+				await outsideInput.evaluate(
+					(element) => document.activeElement === element,
+				),
+			);
+
+			// Tab past the last focusable control leaves the popup and dismisses it.
+			await dismissTrigger.click();
+			await dismissPopup.waitFor();
+			await page.waitForFunction(
+				() =>
+					document.activeElement?.getAttribute("aria-label") === "First field",
+			);
+			await nestedSelect.focus();
+			await page.keyboard.press("Tab");
+			await dismissPopup.waitFor({ state: "hidden" });
+
+			// Shift-Tab past the first control and trigger leaves and dismisses it.
+			await dismissTrigger.click();
+			await dismissPopup.waitFor();
+			await page.waitForFunction(
+				() =>
+					document.activeElement?.getAttribute("aria-label") === "First field",
+			);
+			await page.keyboard.press("Shift+Tab");
+			if (await dismissPopup.isVisible()) {
+				await page.keyboard.press("Shift+Tab");
+			}
+			await dismissPopup.waitFor({ state: "hidden" });
+
 			assert.deepEqual(errors, []);
 			await context.close();
 			console.log(`PASS Kumo popover ${engine.name()} ${width}px ${theme}`);

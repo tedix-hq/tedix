@@ -160,7 +160,22 @@ try {
 				`${server.origin}/browser-tests/workspace-chat.html?theme=${theme}`,
 			);
 			// Agent, approval mode and model sit together behind the gear.
-			await page.locator('summary[aria-label="Chat settings"]').click();
+			const composerInput = page.getByRole("textbox", {
+				name: "Message the workspace",
+			});
+			await composerInput.fill("Draft stays intact");
+			const chatSettings = page.getByRole("button", {
+				name: "Chat settings",
+				exact: true,
+			});
+			const settingsDialog = page.getByRole("dialog", {
+				name: "Chat settings",
+			});
+			await chatSettings.click();
+			await settingsDialog.waitFor();
+			// Inside click on non-interactive label keeps the popover open.
+			await settingsDialog.getByText("Model", { exact: true }).click();
+			assert.equal(await settingsDialog.isVisible(), true);
 			const picker = page.getByRole("combobox", {
 				name: "Model",
 			});
@@ -170,8 +185,15 @@ try {
 				name: "Configured Workspace Model",
 			});
 			await option.waitFor();
+			// Escape closes only the nested portaled Select, not Chat settings.
+			await page.keyboard.press("Escape");
+			await option.waitFor({ state: "hidden" });
+			assert.equal(await settingsDialog.isVisible(), true);
+			await picker.click();
+			await option.waitFor();
 			assert.equal(await page.getByRole("option").count(), 1);
 			await option.click();
+			assert.equal(await settingsDialog.isVisible(), true);
 			const agentPicker = page.getByRole("combobox", {
 				name: "Replying agent",
 			});
@@ -185,8 +207,60 @@ try {
 			);
 			await page.getByRole("option", { name: "Operations Tedi" }).click();
 			assert.match(await agentPicker.innerText(), /Operations Tedi/);
-			await page.locator('summary[aria-label="Chat settings"]').click();
-			await agentPicker.waitFor({ state: "hidden" });
+			assert.equal(await settingsDialog.isVisible(), true);
+			// Outside click on nonfocusable thread dismisses the popover.
+			await page.locator(".workspace-chat-thread").click({
+				position: { x: 16, y: 16 },
+			});
+			await settingsDialog.waitFor({ state: "hidden" });
+			assert.equal(await composerInput.inputValue(), "Draft stays intact");
+			// Outside click on focusable composer dismisses and focuses it.
+			await chatSettings.click();
+			await settingsDialog.waitFor();
+			await composerInput.click({ position: { x: 16, y: 16 } });
+			await settingsDialog.waitFor({ state: "hidden" });
+			assert(
+				await composerInput.evaluate(
+					(element) => document.activeElement === element,
+				),
+			);
+			assert.equal(await composerInput.inputValue(), "Draft stays intact");
+			// Escape dismisses and returns focus to the Chat settings trigger.
+			await chatSettings.click();
+			await settingsDialog.waitFor();
+			await page.keyboard.press("Escape");
+			await settingsDialog.waitFor({ state: "hidden" });
+			assert(
+				await chatSettings.evaluate(
+					(element) => document.activeElement === element,
+				),
+			);
+			// Tab past the last control leaves the popover and dismisses it.
+			await chatSettings.click();
+			await settingsDialog.waitFor();
+			await page.waitForFunction(
+				() =>
+					document.activeElement?.getAttribute("aria-label") ===
+					"Replying agent",
+			);
+			await picker.focus();
+			await page.keyboard.press("Tab");
+			await settingsDialog.waitFor({ state: "hidden" });
+			// Shift-Tab past the first control and trigger dismisses it.
+			await chatSettings.click();
+			await settingsDialog.waitFor();
+			await page.waitForFunction(
+				() =>
+					document.activeElement?.getAttribute("aria-label") ===
+					"Replying agent",
+			);
+			await page.keyboard.press("Shift+Tab");
+			if (await settingsDialog.isVisible()) {
+				await page.keyboard.press("Shift+Tab");
+			}
+			await settingsDialog.waitFor({ state: "hidden" });
+			assert.equal(await composerInput.inputValue(), "Draft stays intact");
+			await composerInput.fill("");
 			await page
 				.getByRole("button", { name: "Add files", exact: true })
 				.click();
@@ -297,10 +371,10 @@ return focusClipAudit();
 				),
 				`${width} ${theme}: horizontal overflow`,
 			);
-			await page.locator('summary[aria-label="Chat settings"]').click();
+			await chatSettings.click();
 			const box = await picker.boundingBox();
 			assert(box && box.x >= 0 && box.x + box.width <= width);
-			await page.locator('summary[aria-label="Chat settings"]').click();
+			await chatSettings.click();
 			await picker.waitFor({ state: "hidden" });
 
 			// Two other chats ask for changes: the tray lists them above the

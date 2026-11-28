@@ -181,18 +181,56 @@ async function openBrowser(
 	await act(async () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
-	const trigger = () =>
-		host.querySelector<HTMLButtonElement>('[aria-label="Model"]')!;
+	const withModelTrigger = async <T,>(
+		fn: (modelTrigger: HTMLButtonElement) => Promise<T> | T,
+	) => {
+		const button = host.querySelector<HTMLButtonElement>(
+			'[aria-label="Chat settings"]',
+		)!;
+		act(() => button.click());
+		try {
+			const popup = document.getElementById(
+				button.getAttribute("aria-controls")!,
+			)!;
+			return await fn(
+				popup.querySelector<HTMLButtonElement>('[aria-label="Model"]')!,
+			);
+		} finally {
+			if (button.getAttribute("aria-expanded") === "true") {
+				act(() => button.click());
+			}
+		}
+	};
 	return {
-		chosen: () => trigger().textContent,
+		chosen: () => {
+			const button = host.querySelector<HTMLButtonElement>(
+				'[aria-label="Chat settings"]',
+			)!;
+			act(() => button.click());
+			const popup = document.getElementById(
+				button.getAttribute("aria-controls")!,
+			)!;
+			const value = popup.querySelector<HTMLButtonElement>(
+				'[aria-label="Model"]',
+			)!.textContent;
+			if (button.getAttribute("aria-expanded") === "true") {
+				act(() => button.click());
+			}
+			return value;
+		},
 		async choose(label: string) {
-			await act(async () => trigger().click());
-			const option = [
-				...document.querySelectorAll<HTMLElement>('[role="option"]'),
-			].find((entry) => entry.textContent === label)!;
-			await act(async () => option.click());
-			await act(async () => {
-				await new Promise((resolve) => setTimeout(resolve, 0));
+			await withModelTrigger(async (modelTrigger) => {
+				await act(async () => modelTrigger.click());
+				const listbox = document.getElementById(
+					modelTrigger.getAttribute("aria-controls")!,
+				)!;
+				const option = [
+					...listbox.querySelectorAll<HTMLElement>('[role="option"]'),
+				].find((entry) => entry.textContent === label)!;
+				await act(async () => option.click());
+				await act(async () => {
+					await new Promise((resolve) => setTimeout(resolve, 0));
+				});
 			});
 		},
 		send(text: string) {

@@ -10,6 +10,12 @@ import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-workspac
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
+	PopoverContent,
+	PopoverRoot,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@/components/kumo/popover";
+import {
 	ReadOnlyElement,
 	SlideBackground,
 } from "@/components/output-slide-element";
@@ -210,18 +216,51 @@ export function SlidePresenter({
 				>
 					<ArrowLeft size={16} />
 				</Button>
-				<Button
-					size="sm"
-					variant="secondary"
-					aria-label="Jump to slide"
-					aria-expanded={jumpOpen}
-					onClick={() => setJumpOpen((open) => !open)}
-				>
-					<SquaresFour size={14} />
-					<span className="tabular-nums">
-						{index + 1} / {deck.slides.length}
-					</span>
-				</Button>
+				<PopoverRoot open={jumpOpen} onOpenChange={setJumpOpen}>
+					<PopoverTrigger
+						render={
+							<Button
+								size="sm"
+								variant="secondary"
+								aria-label="Jump to slide"
+							/>
+						}
+					>
+						<SquaresFour size={14} />
+						<span className="tabular-nums">
+							{index + 1} / {deck.slides.length}
+						</span>
+					</PopoverTrigger>
+					<PopoverContent
+						align="center"
+						side="top"
+						container={dialogRef}
+						className="slides-present-jump max-h-[50vh] p-2"
+					>
+						<PopoverTitle className="sr-only">Jump to slide</PopoverTitle>
+						<nav
+							aria-label="Slides"
+							className="grid justify-center grid-cols-[repeat(auto-fill,2.5rem)] gap-1"
+						>
+							{deck.slides.map((candidate, candidateIndex) => (
+								<Button
+									key={candidate.id}
+									size="sm"
+									variant={candidateIndex === index ? "default" : "ghost"}
+									aria-current={candidateIndex === index || undefined}
+									aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}`}
+									className="tabular-nums"
+									onClick={() => {
+										go(candidateIndex);
+										setJumpOpen(false);
+									}}
+								>
+									{candidateIndex + 1}
+								</Button>
+							))}
+						</nav>
+					</PopoverContent>
+				</PopoverRoot>
 				<Button
 					size="sm"
 					variant="secondary"
@@ -231,29 +270,6 @@ export function SlidePresenter({
 				>
 					<ArrowRight size={16} />
 				</Button>
-				{jumpOpen && (
-					<nav
-						aria-label="Slides"
-						className="slides-present-jump absolute bottom-full left-1/2 mb-2 grid -translate-x-1/2 justify-center max-h-[50vh] grid-cols-[repeat(auto-fill,2.5rem)] gap-1 overflow-y-auto rounded-lg p-2"
-					>
-						{deck.slides.map((candidate, candidateIndex) => (
-							<Button
-								key={candidate.id}
-								size="sm"
-								variant={candidateIndex === index ? "default" : "ghost"}
-								aria-current={candidateIndex === index || undefined}
-								aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}`}
-								className="tabular-nums"
-								onClick={() => {
-									go(candidateIndex);
-									setJumpOpen(false);
-								}}
-							>
-								{candidateIndex + 1}
-							</Button>
-						))}
-					</nav>
-				)}
 			</div>
 		</div>
 	);

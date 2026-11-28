@@ -131,6 +131,30 @@ describe("SlidePresenter", () => {
 		expect(mounted.exit).toHaveBeenCalledTimes(1);
 	});
 
+	it("closes the jump menu on outside press without exiting presentation mode", () => {
+		const mounted = mount();
+		act(() => mounted.button("Jump to slide").click());
+		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
+			"true",
+		);
+		const stage = mounted.container.querySelector(".slides-present-stage")!;
+		act(() => {
+			stage.dispatchEvent(
+				new PointerEvent("pointerdown", { bubbles: true, cancelable: true }),
+			);
+			stage.dispatchEvent(
+				new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+			);
+			stage.dispatchEvent(
+				new MouseEvent("click", { bubbles: true, cancelable: true }),
+			);
+		});
+		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
+			"false",
+		);
+		expect(mounted.exit).not.toHaveBeenCalled();
+	});
+
 	it("keeps Space for a focused control and removes global key handling on unmount", () => {
 		const mounted = mount();
 		key(mounted.button("Jump to slide"), " ");

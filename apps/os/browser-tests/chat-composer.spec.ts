@@ -79,7 +79,10 @@ try {
 		);
 		// With no tedi picked, the workspace's own agent replies. The choice
 		// sits behind the composer's settings gear.
-		const settings = page.locator('summary[aria-label="Chat settings"]');
+		const settings = page.getByRole("button", {
+			name: "Chat settings",
+			exact: true,
+		});
 		await settings.click();
 		const agent = page.getByRole("combobox", {
 			name: "Replying agent",

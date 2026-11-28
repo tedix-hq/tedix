@@ -71,6 +71,12 @@ import {
 } from "@/components/kumo/collapsible";
 import { Empty } from "@/components/kumo/empty";
 import { Loader } from "@/components/kumo/loader";
+import {
+	PopoverContent,
+	PopoverRoot,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@/components/kumo/popover";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { StagedChangesCard } from "@/components/workspace-chat-staged-changes";
 import {
@@ -2648,6 +2654,7 @@ function Composer({
 						error={skillCatalog.isError}
 						listboxId={skillListboxId}
 						loading={skillCatalog.isPending}
+						onDismiss={() => setSkillDismissed(true)}
 						onRetry={() => void skillCatalog.refetch()}
 						onSelect={confirmSkill}
 						skills={skillMatches}
@@ -2835,13 +2842,20 @@ function Composer({
 				{modelControl ||
 				(disabledReason === null &&
 					(state.approvalMode || (!pinnedTediId && recipients.length > 0))) ? (
-					<details className="relative">
+					<PopoverRoot>
 						<Tooltip>
 							<TooltipTrigger
 								render={
-									<summary
-										aria-label="Chat settings"
-										className="flex size-8 cursor-pointer list-none items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint"
+									<PopoverTrigger
+										render={
+											<Button
+												aria-label="Chat settings"
+												className="text-kumo-subtle"
+												size="icon-sm"
+												type="button"
+												variant="ghost"
+											/>
+										}
 									/>
 								}
 							>
@@ -2849,7 +2863,12 @@ function Composer({
 							</TooltipTrigger>
 							<TooltipContent>Chat settings</TooltipContent>
 						</Tooltip>
-						<div className="absolute bottom-full right-0 z-10 mb-1 grid min-w-48 gap-2 rounded-lg border border-kumo-line bg-kumo-base p-3 shadow-md">
+						<PopoverContent
+							align="end"
+							side="top"
+							className="grid min-w-48 gap-2 p-3"
+						>
+							<PopoverTitle className="sr-only">Chat settings</PopoverTitle>
 							{!pinnedTediId &&
 							recipients.length > 0 &&
 							disabledReason === null ? (
@@ -2901,8 +2920,8 @@ function Composer({
 									{modelControl}
 								</>
 							)}
-						</div>
-					</details>
+						</PopoverContent>
+					</PopoverRoot>
 				) : null}
 				{usage}
 			</div>
