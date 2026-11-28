@@ -11,6 +11,7 @@ import {
 } from "@tedix/api-contract/schemas/work-items";
 import { AppendWorkAttemptStepsResultSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
+import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import {
 	RuntimeAppArtifactSchema,
@@ -4263,7 +4264,11 @@ export class LaneDispatcher {
 			this.ticking = false;
 			recordDispatcherAdmissionPass(this.directory, {
 				admitted: this.passAdmissions,
-				errors: this.admissionErrors.values(),
+				errors: [...this.admissionErrors]
+					.filter(
+						([key, reason]) => key === "runner" || sharedRunnerProblem(reason),
+					)
+					.map(([, reason]) => reason),
 				complete: sampled && !this.preparing.size,
 			});
 			this.passAdmissions = 0;
@@ -5134,7 +5139,10 @@ export class LaneDispatcher {
 						!isNotBeforeDeferral(previous)
 					)
 						this.admissionErrors.set(item.id, previous.note);
-					observeSkip(item, reason);
+					observeSkip(
+						item,
+						`${reason}${previous.note ? `: ${previous.note}` : ""}`,
+					);
 					this.log(
 						"skipped",
 						item.id,

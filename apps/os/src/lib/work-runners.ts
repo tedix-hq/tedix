@@ -5,6 +5,7 @@ import type {
 import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-items";
 import type * as z from "zod";
 import { workActorReference } from "@/lib/work-actor";
+import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 
 export type WorkAttemptProjection = z.infer<typeof WorkAttemptProjectionSchema>;
 
@@ -211,6 +212,13 @@ function extractAdmissionDetail(reason: string): string {
 
 export function parseSkipReason(reason: string): ParsedSkipReason {
 	const trimmed = reason.trim();
+	if (/not_before/i.test(trimmed)) {
+		return {
+			category: "parked",
+			badgeLabel: "Parked",
+			detail: extractAdmissionDetail(trimmed),
+		};
+	}
 
 	// Explicit coordinator hold (added in commit 6871ce4f8c)
 	if (/^Coordinator hold\b/i.test(trimmed)) {
@@ -332,6 +340,38 @@ export function groupRunnerProblems(
 	}
 
 	const groups: RunnerProblemGroup[] = [];
+	const shared = new Map<string, { runners: string[]; since: string | null }>();
+	for (const report of fresh) {
+		if (report.duty?.kind === "task" || report.lane === "supervisor-lead")
+			continue;
+		const cause =
+			sharedRunnerProblem(report.duty?.lastProblem ?? "") ??
+			sharedRunnerProblem(report.topReason?.reason ?? "");
+		if (!cause) continue;
+		const group = shared.get(cause) ?? { runners: [], since: null };
+		group.runners.push(
+			`${runnerDisplayName(report)} (${report.machineName ?? report.reporterId})`,
+		);
+		const since = report.duty?.problemSince;
+		if (since && (!group.since || Date.parse(since) < Date.parse(group.since)))
+			group.since = since;
+		shared.set(cause, group);
+	}
+	for (const [cause, group] of shared) {
+		groups.push({
+			id: `shared_${cause}`,
+			variant: "error",
+			title:
+				cause === "server"
+					? "Server fault affecting runners"
+					: "Runner sign-in required",
+			description: `${group.runners.join(", ")}. ${group.since ? `Started ${group.since}.` : "Start time unknown."}`,
+			actionLabel:
+				cause === "server" ? "Check server fault" : "Check runner sign-in",
+			actionHref: cause === "server" ? "/work/admission" : "/install",
+			count: group.runners.length,
+		});
+	}
 
 	// 1. Stopped or failed service runners
 	const downRunners: string[] = [];
@@ -348,7 +388,11 @@ export function groupRunnerProblems(
 			}
 			continue;
 		}
-		if (status.kind === "stopped" || status.kind === "failed") {
+		if (
+			(status.kind === "stopped" || status.kind === "failed") &&
+			!sharedRunnerProblem(report.duty?.lastProblem ?? "") &&
+			!sharedRunnerProblem(report.topReason?.reason ?? "")
+		) {
 			downRunners.push(runnerDisplayName(report));
 			if (report.duty?.lastProblem) {
 				downDetails.add(extractAdmissionDetail(report.duty.lastProblem));

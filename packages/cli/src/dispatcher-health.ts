@@ -24,6 +24,7 @@ import {
 	type DispatcherIdle,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import { CLI_VERSION } from "./shared";
+import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { UUID_RE } from "./work-identity";
 import {
 	readDutyStatuses,
@@ -82,7 +83,12 @@ export interface DispatcherHealthSource {
 	rulesSkillId?: string;
 	/** Why the rules skill admits no Work now; absent while it is active. */
 	rulesProblem?: string;
-	admissionPass?: { emptyPasses: number; problem: string | null };
+	admissionPass?: {
+		emptyPasses: number;
+		problem: string | null;
+		since?: string;
+		cause?: string;
+	};
 }
 
 export interface LocalDispatcherHealth {
@@ -225,20 +231,35 @@ export function recordDispatcherAdmissionPass(
 	if (!source || source.pid !== pid) return;
 	const reasons = new Map<string, number>();
 	for (const error of pass.errors) {
-		const reason = safeReason(error);
+		const cause = sharedRunnerProblem(error);
+		const reason = safeReason(
+			cause
+				? `${cause === "server" ? "Server fault" : "Sign-in required"}: ${error}`
+				: error,
+		);
 		if (reason) reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
 	}
 	if (!pass.admitted && !reasons.size && !pass.complete) return;
+	const top = [...reasons].sort((a, b) => b[1] - a[1])[0];
+	const cause = top ? (sharedRunnerProblem(top[0]) ?? top[0]) : undefined;
+	const sameCause = source.admissionPass?.cause === cause;
 	const emptyPasses =
 		pass.admitted || !reasons.size
 			? 0
-			: (source.admissionPass?.emptyPasses ?? 0) + 1;
-	const top = [...reasons].sort((a, b) => b[1] - a[1])[0];
+			: (sameCause ? (source.admissionPass?.emptyPasses ?? 0) : 0) + 1;
 	updateSource(
 		directory,
 		{
 			admissionPass: {
 				emptyPasses,
+				...(emptyPasses
+					? {
+							cause,
+							since:
+								(sameCause ? source.admissionPass?.since : undefined) ??
+								new Date().toISOString(),
+						}
+					: {}),
 				problem:
 					emptyPasses >= 3 && top
 						? `No Work admitted for at least 3 consecutive passes with errors: ${top[0]}`.slice(
@@ -481,8 +502,12 @@ function safeReason(reason: string): string {
 		.slice(0, 500);
 }
 
-function logHealth(directory: string, now: number) {
-	let lastAdmissionAt: string | null = null;
+function logHealth(
+	directory: string,
+	now: number,
+	lastKnownAdmissionAt?: string,
+) {
+	let lastAdmissionAt: string | null = lastKnownAdmissionAt ?? null;
 	const reasons = new Map<string, { count: number; latest: number }>();
 	for (const line of readTail(join(directory, "dispatcher.log")).split("\n")) {
 		if (!line.trim()) continue;
@@ -502,7 +527,13 @@ function logHealth(directory: string, now: number) {
 				now - at > REASON_WINDOW_MS
 			)
 				continue;
-			const reason = safeReason(row.reason);
+			const cause = sharedRunnerProblem(row.reason);
+			if (row.itemId && !cause) continue;
+			const reason = safeReason(
+				cause
+					? `${cause === "server" ? "Server fault" : "Sign-in required"}: ${row.reason}`
+					: row.reason,
+			);
 			if (!reason) continue;
 			const prior = reasons.get(reason);
 			reasons.set(reason, {
@@ -511,12 +542,17 @@ function logHealth(directory: string, now: number) {
 			});
 		} catch {}
 	}
-	const top = [...reasons].sort(
-		([aReason, a], [bReason, b]) =>
-			b.count - a.count ||
-			b.latest - a.latest ||
-			aReason.localeCompare(bReason),
-	)[0];
+	const top = [...reasons]
+		.filter(
+			([, reason]) =>
+				!lastAdmissionAt || reason.latest > Date.parse(lastAdmissionAt),
+		)
+		.sort(
+			([aReason, a], [bReason, b]) =>
+				b.count - a.count ||
+				b.latest - a.latest ||
+				aReason.localeCompare(bReason),
+		)[0];
 	return {
 		lastAdmissionAt,
 		topReason:
@@ -702,13 +738,16 @@ export function collectDispatcherHealth(
 	const reliability = new Map<string, DispatcherReliability>();
 	const idle = new Map<string, DispatcherIdle>();
 	const skips = new Map<string, DispatcherSkips>();
+	const problemStarts = new Map<string, string>();
 	for (const name of existsSync(root) ? readdirSync(root) : []) {
 		const directory = join(root, name);
 		try {
 			const source = readSource(join(directory, SOURCE_FILE));
 			if (!source) continue;
 			const running = processAlive(source.pid);
-			const log = logHealth(directory, now);
+			if (source.admissionPass?.since)
+				problemStarts.set(name, source.admissionPass.since);
+			const log = logHealth(directory, now, source.lastAdmissionAt);
 			const activity = receiptActivity(directory, source, now);
 			activities.set(name, activity.activity);
 			const counts = dispatcherReliability(source, now);
@@ -759,6 +798,9 @@ export function collectDispatcherHealth(
 				if (report)
 					report.duty = {
 						...duty,
+						...(problemStarts.has(row.id)
+							? { problemSince: problemStarts.get(row.id) }
+							: {}),
 						activity: activities.get(row.id),
 						reliability: reliability.get(row.id),
 						idle: idle.get(row.id),

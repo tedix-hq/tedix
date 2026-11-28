@@ -12,6 +12,63 @@ import {
 
 const NOW = Date.parse("2026-11-28T16:37:00.000Z");
 
+it("groups exchange 502 and memory failures once across affected runners with the first start", () => {
+	const reports = [
+		makeReport({
+			executor: "devin",
+			topReason: {
+				reason: "External-agent session exchange failed (502): Bad Gateway",
+				count: 655,
+			},
+		}),
+		makeReport({
+			executor: "codex",
+			topReason: { reason: "Worker exceeded memory limit", count: 1701 },
+		}),
+	];
+	reports[0]!.duty!.problemSince = "2026-11-28T10:00:00.000Z";
+	reports[1]!.duty!.problemSince = "2026-11-28T10:01:00.000Z";
+	const groups = groupRunnerProblems(reports, NOW);
+	expect(groups).toHaveLength(1);
+	expect(groups[0]).toMatchObject({ id: "shared_server", count: 2 });
+	expect(groups[0]!.description).toContain("Devin (Dev MacBook)");
+	expect(groups[0]!.description).toContain("Codex (Dev MacBook)");
+	expect(groups[0]!.description).toContain("Started 2026-11-28T10:00:00.000Z");
+});
+
+it("keeps six-failure not_before waits against tasks even when the detail mentions server errors", () => {
+	const report = makeReport();
+	const reason =
+		'Error: Admission not ready: [{"code":"not_before","detail":"Failed 6 times in a row on this task version: Worker exceeded memory limit; waiting on a person. Recheck later."}]';
+	report.topReason = { reason, count: 1701 };
+	report.duty!.skips!.entries = [
+		{
+			workItemId: "11111111-1111-4111-8111-111111111111",
+			reason,
+			since: report.observedAt,
+		},
+	];
+	expect(parseSkipReason(reason).category).toBe("parked");
+	expect(groupRunnerProblems([report], NOW).map((g) => g.id)).toEqual([
+		"parked_failures",
+	]);
+	expect(runnerStatus(report, NOW).kind).toBe("idle");
+});
+
+it("groups runner sign-in faults separately from task approval errors", () => {
+	const report = makeReport({
+		topReason: {
+			reason:
+				"External-agent session exchange failed (401): Session exchange rejected",
+			count: 2,
+		},
+	});
+	expect(groupRunnerProblems([report], NOW)[0]?.id).toBe("shared_sign_in");
+	report.topReason = { reason: "Approval was already used", count: 20 };
+	expect(groupRunnerProblems([report], NOW)).toEqual([]);
+	expect(runnerStatus(report, NOW).kind).toBe("idle");
+});
+
 function makeReport(
 	overrides: Partial<DispatcherHealthReport> = {},
 ): DispatcherHealthReport {

@@ -24,6 +24,44 @@ import {
 } from "./dispatcher-health";
 
 const roots: string[] = [];
+test("task log errors stay isolated and shared faults clear after a successful admission", () => {
+	const { root, directory } = lane();
+	writeDispatcherHealthSource(directory, {
+		scope: ["--workspace", "fixture", "--organization", "org_fixture"],
+		executor: "codex",
+	});
+	const now = Date.parse("2026-11-28T12:00:00.000Z");
+	const rows = (reason: string) =>
+		[1, 2]
+			.map((n) =>
+				JSON.stringify({
+					at: new Date(now - n * 1000).toISOString(),
+					event: "skipped-or-failed",
+					itemId: "11111111-1111-4111-8111-111111111111",
+					reason,
+				}),
+			)
+			.join("\n");
+	writeFileSync(
+		join(directory, "dispatcher.log"),
+		rows("Approval was already used"),
+	);
+	expect(
+		collectDispatcherHealth({ TEDIX_CONFIG_DIR: root }, now)[0]?.topReason,
+	).toBeNull();
+	writeFileSync(
+		join(directory, "dispatcher.log"),
+		rows("External-agent session exchange failed (502)"),
+	);
+	expect(
+		collectDispatcherHealth({ TEDIX_CONFIG_DIR: root }, now)[0]?.topReason
+			?.reason,
+	).toContain("Server fault");
+	recordDispatcherAdmission(directory, new Date(now).toISOString());
+	expect(
+		collectDispatcherHealth({ TEDIX_CONFIG_DIR: root }, now)[0]?.topReason,
+	).toBeNull();
+});
 test("counts error-bearing empty passes, ignores incomplete samples and clears on admission", () => {
 	const { root, directory } = lane();
 	const options = {
@@ -35,6 +73,9 @@ test("counts error-bearing empty passes, ignores incomplete samples and clears o
 	recordDispatcherAdmissionPass(directory, pass, process.pid + 1);
 	expect(dispatcherAdmissionProblem(directory, process.pid)).toBeUndefined();
 	recordDispatcherAdmissionPass(directory, pass);
+	const firstSince = JSON.parse(
+		readFileSync(join(directory, "health-source.json"), "utf8"),
+	).admissionPass.since;
 	recordDispatcherAdmissionPass(directory, {
 		...pass,
 		errors: [],
@@ -47,6 +88,10 @@ test("counts error-bearing empty passes, ignores incomplete samples and clears o
 		errors: ["rules unavailable", "other error"],
 	});
 	const problem = dispatcherAdmissionProblem(directory, process.pid);
+	expect(
+		JSON.parse(readFileSync(join(directory, "health-source.json"), "utf8"))
+			.admissionPass.since,
+	).toBe(firstSince);
 	expect(problem).toContain("rules unavailable");
 	expect(
 		dispatcherAdmissionProblem(directory, process.pid + 1),

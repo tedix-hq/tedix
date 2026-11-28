@@ -12442,6 +12442,38 @@ describe("structured dispatcher outcomes", () => {
 		).toHaveLength(1);
 		expect(f.events.some((e) => e.verb === "interaction-create")).toBe(false);
 	});
+	it.each([
+		["NOT_ELIGIBLE: Approval was already used", false],
+		[
+			"External-agent session exchange failed (502): Worker exceeded memory limit",
+			true,
+		],
+	] as const)(
+		"reports shared faults but keeps isolated task skips out of runner health: %s",
+		async (reason, shared) => {
+			const f = fixture({ coordinated: true });
+			for (let n = 4; n <= 14; n++) f.items.push(item(n));
+			if (shared) f.control.provisionError = new Error(reason);
+			else f.control.startError = new CliReadError(reason, "CONFLICT", 409);
+			writeDispatcherHealthSource(f.dir, f.config);
+			for (let pass = 0; pass < 5; pass++) {
+				await f.dispatcher.tick();
+				await f.dispatcher.drain();
+			}
+			const problem = dispatcherAdmissionProblem(f.dir, process.pid);
+			if (shared) expect(problem).toContain("Worker exceeded memory limit");
+			else expect(problem ?? null).toBeNull();
+			const source = JSON.parse(
+				readFileSync(join(f.dir, "health-source.json"), "utf8"),
+			);
+			expect(
+				source.skips.entries.some((entry: { reason: string }) =>
+					entry.reason.includes(reason),
+				),
+			).toBe(true);
+			expect(source.idle.noCoordinator).toBe(13);
+		},
+	);
 	it("defers not_before items before preparation without starving ready work or reporting false runner health errors", async () => {
 		const f = fixture();
 		f.items.push(item(4));
