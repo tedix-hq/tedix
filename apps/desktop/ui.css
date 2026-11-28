@@ -160,6 +160,9 @@ button.btn.quiet:hover:not(:disabled) {
 	background: var(--muted);
 	color: var(--foreground);
 }
+button.btn[hidden] {
+	display: none;
+}
 button.btn:disabled {
 	opacity: 0.5;
 }

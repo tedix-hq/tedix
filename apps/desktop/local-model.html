@@ -71,23 +71,6 @@
 				min-width: 0;
 				max-width: 100%;
 			}
-			button {
-				min-height: 34px;
-				border: 1px solid var(--input);
-				border-radius: var(--radius-small);
-				background: var(--card);
-				color: var(--foreground);
-				padding: 4px 12px;
-				font: inherit;
-			}
-			button:disabled {
-				opacity: 0.55;
-			}
-			#send {
-				background: var(--primary);
-				color: var(--primary-foreground);
-				border-color: var(--primary);
-			}
 			#connection {
 				margin: 6px 0 0;
 				color: var(--muted-foreground);
@@ -180,7 +163,7 @@
 					/>
 					<span id="lmstudio-status"></span>
 				</div>
-				<button id="refresh" type="button">Refresh models</button>
+				<button class="btn" id="refresh" type="button">Refresh models</button>
 			</details>
 		</header>
 		<main aria-label="Conversation" id="conversation">
@@ -198,9 +181,11 @@
 				<div class="actions">
 					<select id="model" aria-label="Model on this Mac" disabled></select>
 					<div>
-						<button id="new-chat" type="button">New chat</button>
-						<button id="stop" type="button" hidden>Stop</button>
-						<button id="send" type="submit" disabled>Send</button>
+						<button class="btn" id="new-chat" type="button">New chat</button>
+						<button class="btn" id="stop" type="button" hidden>Stop</button>
+						<button class="btn primary" id="send" type="submit" disabled>
+							Send
+						</button>
 					</div>
 				</div>
 				<p id="connection" role="status"></p>
