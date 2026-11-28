@@ -1361,6 +1361,7 @@ interface Receipt {
 	admissionRetryAt?: number;
 	preparationFailure?: { message: string; count: number; retryAt: number };
 	sharedDeferral?: boolean;
+	notBeforeDeferred?: boolean;
 	admissionState?: "not_sent" | "unknown" | "rejected" | "admitted";
 	repo?: string;
 	repoFree?: boolean;
@@ -1437,6 +1438,35 @@ function laneNotBefore(row: Receipt): string | undefined {
 	return notBefore && Date.parse(notBefore) > Date.now()
 		? notBefore
 		: undefined;
+}
+
+const NOT_BEFORE_TIME_RE =
+	/(?:Recheck at|Waits for its start date,) (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))/;
+
+function notBeforeRetryAt(detail: string, fallback: number): number {
+	const match = NOT_BEFORE_TIME_RE.exec(detail);
+	const parsed = match?.[1] ? Date.parse(match[1]) : Number.NaN;
+	return Number.isFinite(parsed) && parsed > Date.now() ? parsed : fallback;
+}
+
+function isNotBeforeDeferral(
+	receipt: Pick<Receipt, "notBeforeDeferred" | "note"> | undefined,
+): boolean {
+	if (!receipt) return false;
+	if (receipt.notBeforeDeferred) return true;
+	if (!receipt.note?.startsWith("Error: Admission not ready:")) return false;
+	try {
+		const parsed = JSON.parse(
+			receipt.note.slice("Error: Admission not ready:".length).trim(),
+		) as unknown;
+		return (
+			Array.isArray(parsed) &&
+			parsed.length > 0 &&
+			parsed.every((reason) => isRecord(reason) && reason.code === "not_before")
+		);
+	} catch {
+		return false;
+	}
 }
 
 const MAX_VERIFICATION_ROUNDS = 3;
@@ -4715,6 +4745,7 @@ export class LaneDispatcher {
 			}
 			for (const item of page.data) {
 				if (this.stopping) break;
+				if (!recheckRound && listed.has(item.id)) continue;
 				listed.add(item.id);
 				this.coordinatorSample.skips.delete(item.id);
 				const pause = admissionPause;
@@ -4859,10 +4890,12 @@ export class LaneDispatcher {
 					previous.recheckAt = 0;
 					delete previous.admissionRetryAt;
 					delete previous.sharedDeferral;
+					delete previous.notBeforeDeferred;
 					this.save(this.path(item), previous);
 				}
 				if (Date.now() < (previous?.admissionRetryAt ?? 0)) {
-					if (previous?.note) this.admissionErrors.set(item.id, previous.note);
+					if (previous?.note && !isNotBeforeDeferral(previous))
+						this.admissionErrors.set(item.id, previous.note);
 					observeSkip(item, previous?.note ?? "Admission retry is deferred");
 					continue;
 				}
@@ -5025,7 +5058,11 @@ export class LaneDispatcher {
 				) {
 					const reason =
 						"This Work revision has a retained receipt or pending reconciliation";
-					if (previous.admissionState === "not_sent" && previous.note)
+					if (
+						previous.admissionState === "not_sent" &&
+						previous.note &&
+						!isNotBeforeDeferral(previous)
+					)
 						this.admissionErrors.set(item.id, previous.note);
 					observeSkip(item, reason);
 					this.log(
@@ -5037,7 +5074,8 @@ export class LaneDispatcher {
 				}
 				if (
 					!recheckRound &&
-					previous?.note?.startsWith("Error: Admission not ready:")
+					(previous?.note?.startsWith("Error: Admission not ready:") ||
+						isNotBeforeDeferral(previous))
 				) {
 					rechecks.push(item);
 					continue;
@@ -6377,7 +6415,8 @@ export class LaneDispatcher {
 			// This revision's last start was refused as not startable (approval,
 			// purpose, budget): another tool cannot start it either. Asked again
 			// once a start gets past admission. No extra board read.
-			/Admission not ready|not startable/i.test(previous?.note ?? "")
+			/Admission not ready|not startable/i.test(previous?.note ?? "") ||
+			isNotBeforeDeferral(previous)
 		)
 			return false;
 		const key = `${item.id}:${item.version}`;
@@ -7096,6 +7135,8 @@ export class LaneDispatcher {
 				);
 			if (!adopted) {
 				const readiness = await this.call<{
+					ready?: boolean;
+					reasons?: Array<{ code?: string; detail: string }>;
 					gates?: Array<{ gate: string; evaluation: string; detail: string }>;
 				}>(["work", "readiness", item.id]);
 				const dependency = readiness.gates?.find(
@@ -7104,6 +7145,51 @@ export class LaneDispatcher {
 				);
 				if (dependency) {
 					this.log("skipped", item.id, dependency.detail);
+					preflightPaused = true;
+					return;
+				}
+				const notBeforeGate = readiness.gates?.find(
+					(gate) => gate.gate === "not_before" && gate.evaluation === "failed",
+				);
+				const notBeforeReasons =
+					readiness.ready === false &&
+					Array.isArray(readiness.reasons) &&
+					readiness.reasons.length > 0 &&
+					readiness.reasons.every((reason) => reason.code === "not_before")
+						? readiness.reasons
+						: undefined;
+				const notBeforeDetail =
+					notBeforeGate?.detail ?? notBeforeReasons?.[0]?.detail;
+				if (notBeforeDetail) {
+					receipt.phase = "deferred";
+					receipt.notBeforeDeferred = true;
+					receipt.sharedDeferral = notBeforeDetail.startsWith("Deferred");
+					receipt.note = notBeforeDetail.slice(0, 1800);
+					receipt.admissionRefusals = (previous?.admissionRefusals ?? 0) + 1;
+					const backoff =
+						Date.now() +
+						Math.min(
+							60 * 60_000,
+							10 * 60_000 * 2 ** Math.min(receipt.admissionRefusals - 1, 3),
+						);
+					receipt.admissionRetryAt = notBeforeRetryAt(notBeforeDetail, backoff);
+					if (interrupted) {
+						Object.assign(receipt, {
+							repo: interrupted.repo,
+							baseCommit: interrupted.baseCommit,
+							session: interrupted.session,
+							executorKey: interrupted.executorKey,
+							attemptId: interrupted.attemptId,
+							retainedAttemptId: interrupted.retainedAttemptId,
+							admissionState: interrupted.admissionState,
+							processIdentity: interrupted.processIdentity,
+							outcome: interrupted.outcome,
+							transportInterrupted: interrupted.transportInterrupted,
+							laneResult: interrupted.laneResult,
+						});
+					}
+					this.save(path, receipt);
+					this.log("not-before-deferred", item.id, notBeforeDetail);
 					preflightPaused = true;
 					return;
 				}
@@ -7409,7 +7495,7 @@ export class LaneDispatcher {
 			} else {
 				const readiness = await this.call<{
 					ready: boolean;
-					reasons: Array<{ detail: string }>;
+					reasons: Array<{ code?: string; detail: string }>;
 				}>(
 					["work", "readiness", item.id],
 					receipt.session,
@@ -7419,6 +7505,11 @@ export class LaneDispatcher {
 					receipt.sharedDeferral = readiness.reasons.some((reason) =>
 						reason.detail.startsWith("Deferred"),
 					);
+					if (
+						readiness.reasons.length > 0 &&
+						readiness.reasons.every((reason) => reason.code === "not_before")
+					)
+						receipt.notBeforeDeferred = true;
 					throw new Error(
 						`Admission not ready: ${JSON.stringify(readiness.reasons)}`,
 					);
@@ -8371,15 +8462,19 @@ ${message.body}`,
 			}
 			if (!admitted && admissionRefusal) {
 				receipt.admissionRefusals = (previous?.admissionRefusals ?? 0) + 1;
-				receipt.admissionRetryAt =
+				const backoff =
 					Date.now() +
 					Math.min(
 						60 * 60_000,
 						10 * 60_000 * 2 ** Math.min(receipt.admissionRefusals - 1, 3),
 					);
+				receipt.admissionRetryAt = receipt.notBeforeDeferred
+					? notBeforeRetryAt(receipt.note ?? "", backoff)
+					: backoff;
 			}
 			if (
 				!admitted &&
+				!receipt.notBeforeDeferred &&
 				!(error instanceof WorkRevisedDuringPreparationError) &&
 				!(error instanceof DispatcherStoppingError) &&
 				!(error instanceof RestartResumeFallback)
@@ -8391,7 +8486,9 @@ ${message.body}`,
 					? "superseded"
 					: error instanceof RestartResumeFallback
 						? "restart-resume-fallback"
-						: "skipped-or-failed",
+						: receipt.notBeforeDeferred
+							? "not-before-deferred"
+							: "skipped-or-failed",
 				candidate.id,
 				receipt.note,
 			);

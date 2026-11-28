@@ -70,6 +70,7 @@ import {
 	writeRunnerDuty,
 } from "./supervise-runners";
 import {
+	collectDispatcherHealth,
 	dispatcherNextCheckAt,
 	dispatcherAdmissionProblem,
 	writeDispatcherHealthSource,
@@ -271,7 +272,7 @@ function fixture({
 			reasons: [],
 		} as {
 			ready: boolean;
-			reasons: Array<{ detail: string }>;
+			reasons: Array<{ code?: string; detail: string }>;
 			gates?: Array<{ gate: string; evaluation: string; detail?: string }>;
 		},
 		completeError: undefined as Error | undefined,
@@ -12190,6 +12191,122 @@ describe("structured dispatcher outcomes", () => {
 			f.events.filter((e) => e.verb === "start" && e.args[4] === "work"),
 		).toHaveLength(1);
 		expect(f.events.some((e) => e.verb === "interaction-create")).toBe(false);
+	});
+	it("defers not_before items before preparation without starving ready work or reporting false runner health errors", async () => {
+		const f = fixture();
+		f.items.push(item(4));
+		const deferredItems = f.items.slice(0, 3);
+		const readyItem = f.items[3]!;
+		const deferredIds = new Set(deferredItems.map((row) => row.id));
+		const recheckAt = new Date(Date.now() + 24 * 3_600_000).toISOString();
+		const detail = `Failed 6 times in a row on this task version. Recheck at ${recheckAt}; revising the task wakes it sooner.`;
+		const provision = spyOn(f.deps, "provision");
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			if (args[5] === "readiness") {
+				const blocked = deferredIds.has(args[6]!);
+				f.control.readiness = blocked
+					? {
+							ready: false,
+							reasons: [{ code: "not_before", detail }],
+							gates: [{ gate: "not_before", evaluation: "failed", detail }],
+						}
+					: {
+							ready: true,
+							reasons: [],
+							gates: [{ gate: "not_before", evaluation: "passed" }],
+						};
+			}
+			const result = await cli<T>(args, env);
+			// Simulate pagination drift: deferredItems[2] repeats at the start of page 2.
+			if (args[5] === "dispatch-list") {
+				const input = JSON.parse(args[args.indexOf("--input") + 1]!);
+				const page =
+					input.offset === 0
+						? f.items.slice(0, 3)
+						: [f.items[2]!, ...f.items.slice(3)];
+				return {
+					data: page,
+					pagination: { hasMore: input.offset === 0 && f.items.length > 3 },
+				} as T;
+			}
+			return result;
+		};
+		writeDispatcherHealthSource(f.dir, f.config);
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		expect(provision).toHaveBeenCalledTimes(1);
+		expect(f.control.threadSessions).toHaveLength(1);
+		expect(
+			f.events
+				.filter((e) => e.verb === "start" && e.args[4] === "work")
+				.map((e) => e.args[6]),
+		).toEqual([readyItem.id]);
+		// Each not_before item was checked once despite page overlap.
+		for (const row of deferredItems) {
+			expect(
+				f.events.filter((e) => e.verb === "readiness" && e.args[6] === row.id),
+			).toHaveLength(1);
+			expect(
+				JSON.parse(
+					readFileSync(join(f.dir, `${row.id}-${row.version}.json`), "utf8"),
+				),
+			).toMatchObject({
+				phase: "deferred",
+				notBeforeDeferred: true,
+				admissionRetryAt: Date.parse(recheckAt),
+			});
+		}
+		liveFence(f);
+		f.releases[0]!();
+		await dispatcher.drain();
+
+		// Remove the ready item and also seed a legacy-format not_before receipt
+		// from before this upgrade; 3+ idle passes must not report runner errors.
+		f.items.splice(3, 1);
+		const legacyPath = join(
+			f.dir,
+			`${deferredItems[0]!.id}-${deferredItems[0]!.version}.json`,
+		);
+		const legacy = JSON.parse(readFileSync(legacyPath, "utf8"));
+		delete legacy.notBeforeDeferred;
+		legacy.note = `Error: Admission not ready: ${JSON.stringify([{ code: "not_before", detail }])}`;
+		writeFileSync(legacyPath, JSON.stringify(legacy));
+		f.events.length = 0;
+		for (let pass = 0; pass < 4; pass++) {
+			await dispatcher.tick();
+			await dispatcher.drain();
+		}
+		expect(f.events.filter((e) => e.verb === "readiness")).toHaveLength(0);
+		expect(dispatcherAdmissionProblem(f.dir, process.pid)).toBeNull();
+		const configRoot = join(f.dir, "health-check");
+		const laneDir = join(configRoot, "dispatchers", "opencode-lane");
+		mkdirSync(laneDir, { recursive: true });
+		writeFileSync(
+			join(laneDir, "health-source.json"),
+			readFileSync(join(f.dir, "health-source.json")),
+		);
+		writeFileSync(
+			join(laneDir, "dispatcher.log"),
+			readFileSync(join(f.dir, "dispatcher.log")),
+		);
+		const reports = collectDispatcherHealth({ TEDIX_CONFIG_DIR: configRoot });
+		expect(reports).toHaveLength(1);
+		expect(reports[0]?.topReason).toBeNull();
+
+		// Revising a deferred item wakes it immediately once readiness clears.
+		deferredIds.delete(deferredItems[1]!.id);
+		deferredItems[1]!.version++;
+		await dispatcher.tick();
+		await until(() => f.releases.length === 2);
+		expect(
+			f.events
+				.filter((e) => e.verb === "start" && e.args[4] === "work")
+				.map((e) => e.args[6]),
+		).toEqual([deferredItems[1]!.id]);
+		f.releases[1]!();
+		await dispatcher.drain();
 	});
 	it("retries a second deferral on schedule despite the first deferral's cancelled Attempt", async () => {
 		const f = fixture();
