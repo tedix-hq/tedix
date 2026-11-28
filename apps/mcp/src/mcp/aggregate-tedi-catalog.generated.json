@@ -4747,6 +4747,45 @@
 						"additionalProperties": {
 							"$ref": "#/$defs/__schema0"
 						}
+					},
+					"workTriage": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"version": {
+										"type": "number",
+										"const": 1
+									},
+									"tediId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"executors": {
+										"minItems": 1,
+										"maxItems": 6,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"enum": [
+												"any-local",
+												"codex",
+												"claude-code",
+												"cursor",
+												"opencode",
+												"devin"
+											]
+										}
+									}
+								},
+								"required": ["version", "tediId", "executors"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						]
 					}
 				},
 				"required": ["id"],
@@ -6979,6 +7018,9 @@
 						"enum": ["human", "tedi", "external_agent", "team", "organization"]
 					},
 					"dispatchReadyOnly": {
+						"type": "boolean"
+					},
+					"includeDelivery": {
 						"type": "boolean"
 					},
 					"workKind": {
@@ -10314,7 +10356,7 @@
 						]
 					},
 					"projectId": {
-						"description": "Owner/admin move to another project in this organization. Objective Work takes the new project's objective.",
+						"description": "Owner/admin project move. A delegated triage tedi can file an unassigned routine proposal in a project it leads that explicitly grants it triage. Supply the exact Work version and a permitted executor together; the tedi becomes owner only if no owner is named.",
 						"type": "string",
 						"format": "uuid",
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
