@@ -1,4 +1,4 @@
-import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import {
 	ModelCatalogConfigSchema,
@@ -200,12 +200,7 @@ export class SynthesisSessionFacet extends PiAgent<
 				const modelCatalog =
 					this.state.runId === input.runId && this.state.modelCatalog
 						? ModelCatalogConfigSchema.parse(this.state.modelCatalog)
-						: await import("@tedix/db/core-store/scope").then(
-								({ withCoreStore, coreDb }) =>
-									withCoreStore(this.env, () =>
-										getModelCatalogConfig(coreDb(this.env)),
-									),
-							);
+						: await getModelCatalogConfig(coreDb(this.env));
 				const selected = await this.prepareFacetRuntimeAdmission({
 					runId: input.runId,
 					sessionKey: input.sessionKey ?? "",

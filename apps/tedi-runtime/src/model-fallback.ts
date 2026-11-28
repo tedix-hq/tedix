@@ -1,4 +1,4 @@
-import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import {
@@ -19,11 +19,7 @@ export async function loadTediModelFallback(
 		typeof row.organizationMetadata === "string"
 			? JSON.parse(row.organizationMetadata)
 			: row.organizationMetadata;
-	const config =
-		catalog ??
-		(await getModelCatalogConfig(
-			(await import("@tedix/db/core-store/scope")).coreDb(env),
-		));
+	const config = catalog ?? (await getModelCatalogConfig(coreDb(env)));
 	return validateCatalogFallback(
 		metadata?.modelFallback ?? config.fallback,
 		config.entries,

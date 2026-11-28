@@ -387,18 +387,7 @@ async function markIsolateGenerationReady(
 	if (!generationId && !token) return "missing";
 	if (!generationId || !token) return "rejected";
 
-	let row: {
-		bodyGenerationId: string | null;
-		bodyGenerationTokenHash: string | null;
-		bodyGenerationTokenExpiresAt: string | null;
-	} | null;
-	try {
-		row = await getTediRuntimeBodyGeneration(coreQueryDb(env), tedi.id);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		if (/no such column|no column named/i.test(message)) return "missing";
-		throw error;
-	}
+	const row = await getTediRuntimeBodyGeneration(coreQueryDb(env), tedi.id);
 
 	if (!row || row.bodyGenerationId !== generationId) return "rejected";
 	const accepted = await verifyTediBodyGenerationToken({
@@ -409,18 +398,12 @@ async function markIsolateGenerationReady(
 	if (!accepted) return "rejected";
 
 	const now = new Date().toISOString();
-	try {
-		await markTediRuntimeBodyGenerationReady(coreQueryDb(env), {
-			tediId: tedi.id,
-			generationId,
-			externalId: tedi.isolateAgentId,
-			at: now,
-		});
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		if (/no such column|no column named/i.test(message)) return "missing";
-		throw error;
-	}
+	await markTediRuntimeBodyGenerationReady(coreQueryDb(env), {
+		tediId: tedi.id,
+		generationId,
+		externalId: tedi.isolateAgentId,
+		at: now,
+	});
 	return "accepted";
 }
 
