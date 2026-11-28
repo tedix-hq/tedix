@@ -35,6 +35,7 @@ import {
 	type GatewayChangeRecordInput,
 	GatewayChangeRecordSchema,
 } from "@tedix/api-contract/schemas/audit";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type {
 	GatewayChangeRecordCheckpointQuery,
 	GatewayChangeRecordCheckpointRow,
@@ -403,7 +404,7 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 					.toArray();
 				if (
 					prior &&
-					prior.event !== encoded &&
+					stableStringify(JSON.parse(prior.event)) !== stableStringify(event) &&
 					!ignoreDuplicateIds.includes(event.id)
 				)
 					throw new Error(`Audit event collision: ${event.id}`);

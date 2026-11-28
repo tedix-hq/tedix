@@ -1,4 +1,5 @@
 import type { DbQueryClient } from "../query-client";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, asc, eq, sql } from "drizzle-orm";
 import {
 	configureLogStore,
@@ -194,8 +195,8 @@ export async function drainAuditDeliveryOutbox(
 					prior &&
 					(prior.organizationId !== organizationId ||
 						(!row.ignoreDuplicates &&
-							JSON.stringify(transport(prior)) !==
-								JSON.stringify(transport(row))))
+							stableStringify(transport(prior)) !==
+								stableStringify(transport(row))))
 				)
 					throw new Error(`Audit projection mismatch: ${row.id}`);
 				return transport(prior ?? row);
@@ -218,7 +219,7 @@ export async function drainAuditDeliveryOutbox(
 					saved.id !== input.id ||
 					saved.organizationId !== organizationId ||
 					(!ignored.includes(saved.id) &&
-						JSON.stringify(saved) !== JSON.stringify(input))
+						stableStringify(saved) !== stableStringify(input))
 				)
 					throw new Error(`Organization audit delivery mismatch: ${input.id}`);
 			}
@@ -242,7 +243,7 @@ export async function drainAuditDeliveryOutbox(
 				.where(anyIds(logs, auditEvents.id, eventIds));
 			const projected = new Map(copied.map((row) => [row.id, transport(row)]));
 			for (const saved of receipt.value) {
-				if (JSON.stringify(projected.get(saved.id)) !== JSON.stringify(saved))
+				if (stableStringify(projected.get(saved.id)) !== stableStringify(saved))
 					throw new Error(`Audit projection mismatch: ${saved.id}`);
 			}
 			await db.delete(outbox).where(anyIds(db, outbox.id, eventIds));

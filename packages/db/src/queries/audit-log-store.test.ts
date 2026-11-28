@@ -218,6 +218,40 @@ describe("optional audit log store", () => {
 		logs.sqlite.close();
 	});
 
+	it("accepts a routine log copy whose JSON keys are ordered differently", async () => {
+		const main = store();
+		const logs = store();
+		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		const occurredAt = new Date("2026-11-28T00:00:00Z");
+		await insertAuditEventsBatch(main.db, [
+			{
+				...event,
+				id: "routine",
+				action: "approval.approved",
+				actorId: "policy",
+				metadata: { resolvedBy: "policy", approvalReason: "Tenant rule" },
+				occurredAt,
+			},
+		]);
+		// A copy written before the Postgres cutover keeps its own key order.
+		logs.sqlite
+			.prepare(
+				`INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata, ip_address, user_agent, timestamp)
+				 VALUES ('routine', ?, 'policy', 'user', 'approval.approved', 'mcp_tool', 'example_tool', ?, NULL, NULL, ?)`,
+			)
+			.run(
+				event.organizationId,
+				'{"approvalReason":"Tenant rule","resolvedBy":"policy"}',
+				Math.floor(occurredAt.getTime() / 1000),
+			);
+		expect(await moveRoutineAuditEventsToLogs(main.db)).toBe(1);
+		expect(
+			main.sqlite.prepare("SELECT count(*) n FROM audit_events").get(),
+		).toEqual({ n: 0 });
+		main.sqlite.close();
+		logs.sqlite.close();
+	});
+
 	it("writes 100 telemetry rows in one batch without dictionary access and retains inline metadata", async () => {
 		const main = store();
 		const logs = store();
@@ -848,6 +882,61 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 		expect(
 			logs.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
 		).toEqual({ n: 5 });
+		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(0);
+	} finally {
+		logs.sqlite.close();
+		await pg.close();
+	}
+});
+
+it("drains a Postgres outbox row whose LOGS_DB copy predates jsonb key order", async () => {
+	const pg = await createPGliteFacade();
+	const logs = store();
+	try {
+		for (const ddl of [
+			...pgTableDdl(pgAuditEvents),
+			...pgTableDdl(pgAuditDeliveryOutbox),
+		])
+			await pg.engine.exec(ddl);
+		const bindings = {
+			LOGS_DB: logs.binding,
+			WORKSPACE_RUNTIME: {
+				async organizationAuditAppend(
+					_org: string,
+					events: OrganizationAuditEvent[],
+				) {
+					return { status: "live" as const, value: events };
+				},
+			},
+		};
+		configureLogStore(pg.db, bindings, [], postgresClientView(pg.db));
+		configureAuditDelivery(pg.db, bindings);
+		const occurredAt = new Date("2026-11-28T00:00:00Z");
+		const change = {
+			...event,
+			id: "pending",
+			action: "organization.updated",
+			occurredAt,
+		};
+		await insertAuditEvent(logs.db, {
+			...change,
+			metadata: { zz: 1, aa: 2 },
+		});
+		await insertAuditEvent(pg.db, {
+			...change,
+			metadata: { aa: 2, zz: 1 },
+		});
+		expect(
+			(
+				await pg.engine.query(
+					"SELECT count(*)::int AS n FROM audit_delivery_outbox",
+				)
+			).rows,
+		).toEqual([{ n: 1 }]);
+		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(1);
+		expect(
+			logs.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
+		).toEqual({ n: 1 });
 		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(0);
 	} finally {
 		logs.sqlite.close();

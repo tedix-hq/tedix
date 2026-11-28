@@ -4,6 +4,7 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, desc, eq, gte, inArray, lte, lt, or } from "drizzle-orm";
 import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import { coreTable } from "../core-store/client";
@@ -18,6 +19,7 @@ import {
 import { auditDeliveryBindings } from "./audit-delivery-context";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { chunkForBoundParams } from "../utils/batch";
+import { toJsonValue } from "../utils/json";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 
@@ -168,7 +170,11 @@ export async function moveRoutineAuditEventsToLogs(
 		.where(anyIds(logs, auditEvents.id, ids));
 	const byId = new Map(copied.map((row) => [row.id, row]));
 	for (const row of rows) {
-		if (JSON.stringify(row) !== JSON.stringify(byId.get(row.id)))
+		const copied = byId.get(row.id);
+		if (
+			!copied ||
+			stableStringify(toJsonValue(row)) !== stableStringify(toJsonValue(copied))
+		)
 			throw new Error(`Routine audit log copy mismatch: ${row.id}`);
 	}
 	await db.delete(table).where(anyIds(db, table.id, ids));

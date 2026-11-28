@@ -354,6 +354,25 @@ test("audit delivery is immutable, replayable, atomic and isolated by organizati
 		status: "live",
 		value: event,
 	});
+	const nested: OrganizationAuditEvent = {
+		...event,
+		id: "audit-3",
+		metadata: { outer: { b: 1, a: 2 }, policy: "example" },
+	};
+	expect(await log.organizationAuditAppend(org, [nested])).toEqual({
+		status: "live",
+		value: [nested],
+	});
+	// A Postgres jsonb round trip reorders object keys; the same event must
+	// still deduplicate instead of reporting a collision.
+	expect(
+		await log.organizationAuditAppend(org, [
+			{
+				...nested,
+				metadata: { policy: "example", outer: { a: 2, b: 1 } },
+			},
+		]),
+	).toEqual({ status: "live", value: [nested] });
 	await runInDurableObject(log, async (instance) => {
 		const own = instance as unknown as OrganizationLogStore;
 		await expect(
