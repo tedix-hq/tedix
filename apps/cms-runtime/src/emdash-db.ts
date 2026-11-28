@@ -1,4 +1,9 @@
-import { withCmsCoreStore, cmsDb, cmsQueryDb } from "./core-store";
+import {
+	cmsDb,
+	cmsQueryDb,
+	cmsWaitUntil,
+	withCmsCoreStore,
+} from "./core-store";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import {
 	themePreviewSnapshot,
@@ -528,7 +533,7 @@ export class EmDashDB extends EmdashSqlDB {
 					throw new CmsRestoreFenceUnavailableError();
 				const db = cmsQueryDb(env);
 				const queries = this.databasePermits.forRequest(
-					(task) => this.ctx.waitUntil(task),
+					cmsWaitUntil(this.ctx),
 					false,
 					(error) => this.ctx.abort(error.message),
 				);

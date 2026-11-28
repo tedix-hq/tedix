@@ -1,4 +1,9 @@
-import { withCmsCoreStore, cmsDb, cmsQueryDb } from "./core-store";
+import {
+	cmsDb,
+	cmsQueryDb,
+	trackedCmsContext,
+	withCmsCoreStore,
+} from "./core-store";
 import {
 	loadPoppyDiscovery,
 	POPPY_DISCOVERY_PATH,
@@ -2782,7 +2787,7 @@ export default {
 	fetch: (request: Request, env: Env, ctx: ExecutionContext) =>
 		withCmsCoreStore(
 			env,
-			() => runtime.fetch(request, env, ctx),
+			() => runtime.fetch(request, env, trackedCmsContext(ctx)),
 			(promise) => ctx.waitUntil(promise),
 		),
 	scheduled: (
@@ -2792,7 +2797,7 @@ export default {
 	) =>
 		withCmsCoreStore(
 			env,
-			() => runtime.scheduled(controller, env, ctx),
+			() => runtime.scheduled(controller, env, trackedCmsContext(ctx)),
 			(promise) => ctx.waitUntil(promise),
 		),
 } satisfies ExportedHandler<Env>;

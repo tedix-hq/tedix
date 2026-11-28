@@ -20,6 +20,7 @@ import {
 	cmsDb,
 	withCmsCoreStoreSteps,
 	cmsQueryDb,
+	trackedCmsContext,
 	withCmsCoreStore,
 	type CmsCoreStoreEnv,
 } from "../src/core-store";
@@ -138,6 +139,34 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await response.text()).toBe("Documentation site is paused");
 			if (store === "postgres") expect(closeScope).toHaveBeenCalledTimes(1);
 		});
+		it.skipIf(store === "d1")(
+			"keeps the client open for a deferred permit release",
+			async () => {
+				vi.useFakeTimers();
+				try {
+					const closed = closeScope.mock.calls.length;
+					const pending: Promise<unknown>[] = [];
+					const ctx = {
+						waitUntil: (promise: Promise<unknown>) =>
+							void pending.push(promise),
+					};
+					const release = Promise.withResolvers<void>();
+					await withCmsCoreStore(
+						env,
+						() => trackedCmsContext(ctx).waitUntil(release.promise),
+						ctx.waitUntil,
+					);
+					await vi.advanceTimersByTimeAsync(10_000);
+					expect(closeScope).toHaveBeenCalledTimes(closed);
+					release.resolve();
+					await vi.advanceTimersByTimeAsync(3_000);
+					await Promise.all(pending);
+					expect(closeScope).toHaveBeenCalledTimes(closed + 1);
+				} finally {
+					vi.useRealTimers();
+				}
+			},
+		);
 		it("opens a fresh scope inside detached Workflow callbacks", async () => {
 			const detached = new AsyncResource("workflow-step");
 			const step = {

@@ -1,6 +1,11 @@
 import type { WorkflowStep } from "cloudflare:workers";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb, coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	coreDb,
+	coreQueryDb,
+	trackCoreStoreWork,
+	withCoreStore,
+} from "@tedix/db/core-store/scope";
 
 export interface CmsCoreStoreEnv extends Omit<CoreStoreEnv, "DB"> {
 	PLATFORM_DB: D1Database;
@@ -20,6 +25,28 @@ export function withCmsCoreStore<T>(
 	schedule?: (promise: Promise<unknown>) => void,
 ): Promise<T> {
 	return withCoreStore({ ...env, DB: env.PLATFORM_DB }, run, schedule);
+}
+
+export function cmsWaitUntil(ctx: {
+	waitUntil(promise: Promise<unknown>): void;
+}): (promise: Promise<unknown>) => void {
+	return (promise) => {
+		trackCoreStoreWork(promise);
+		ctx.waitUntil(promise);
+	};
+}
+
+export function trackedCmsContext<
+	C extends { waitUntil(promise: Promise<unknown>): void },
+>(ctx: C): C {
+	const waitUntil = cmsWaitUntil(ctx);
+	return new Proxy(ctx, {
+		get(target, key) {
+			if (key === "waitUntil") return waitUntil;
+			const value = Reflect.get(target, key, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
 }
 
 /** Workflow callbacks cross an RPC boundary that drops run()'s async context. */
