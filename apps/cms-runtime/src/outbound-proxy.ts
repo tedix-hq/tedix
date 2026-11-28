@@ -43,15 +43,8 @@ export class CmsOutboundProxy extends WorkerEntrypoint<
 	CmsOutboundProxyProps
 > {
 	async fetch(request: Request): Promise<Response> {
-		// The marketing host reads the core store, so this RPC entrypoint needs
-		// its own scope like every other Worker entrypoint.
-		return withCmsCoreStore(
-			this.env,
-			() =>
-				withSharedCmsRestorePermit(this.env, this.ctx.props, () =>
-					this.fetchPermitted(request),
-				),
-			(promise) => this.ctx.waitUntil(promise),
+		return withSharedCmsRestorePermit(this.env, this.ctx.props, () =>
+			this.fetchPermitted(request),
 		);
 	}
 
@@ -60,7 +53,13 @@ export class CmsOutboundProxy extends WorkerEntrypoint<
 			this.ctx.props.slug === this.env.MARKETING_SITE_SLUG &&
 			isMarketingHost(new URL(request.url).hostname, this.env)
 		) {
-			const response = await marketingResponse(request, this.env);
+			// The permit coordinator invokes this callback over RPC, outside
+			// the outbound fetch entrypoint's async context.
+			const response = await withCmsCoreStore(
+				this.env,
+				() => marketingResponse(request, this.env),
+				(promise) => this.ctx.waitUntil(promise),
+			);
 			if (response) return response;
 		}
 		if (

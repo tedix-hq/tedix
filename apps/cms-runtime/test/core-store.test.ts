@@ -25,6 +25,7 @@ import {
 	type CmsCoreStoreEnv,
 } from "../src/core-store";
 import { readRecoveryAuthority } from "../src/cms-recovery-workflow";
+import { CmsOutboundProxy } from "../src/outbound-proxy";
 import docsRuntime from "../../docs-runtime/src/index";
 
 const factory = vi.hoisted(() => ({ create: vi.fn() }));
@@ -32,7 +33,15 @@ vi.mock("@tedix/db/core-store/client", async (original) => ({
 	...(await original<typeof import("@tedix/db/core-store/client")>()),
 	createCoreStore: (env: CoreStoreEnv) => factory.create(env),
 }));
-vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
+vi.mock("cloudflare:workers", () => ({
+	WorkflowEntrypoint: class {},
+	WorkerEntrypoint: class {
+		constructor(
+			public ctx: unknown,
+			public env: unknown,
+		) {}
+	},
+}));
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`CMS and docs entrypoints: ${store}`, () => {
@@ -164,6 +173,41 @@ for (const store of ["d1", "postgres"] as const) {
 					expect(closeScope).toHaveBeenCalledTimes(closed + 1);
 				} finally {
 					vi.useRealTimers();
+				}
+			},
+		);
+		it.skipIf(store === "d1")(
+			"reads marketing routes inside the detached egress permit",
+			async () => {
+				const detached = new AsyncResource("restore-permit-rpc");
+				const background: Promise<unknown>[] = [];
+				const proxy = new CmsOutboundProxy(
+					{
+						props: { slug: "example", siteId: "site", restoreEpoch: 0 },
+						waitUntil: (promise: Promise<unknown>) => background.push(promise),
+					} as unknown as ConstructorParameters<typeof CmsOutboundProxy>[0],
+					{
+						...env,
+						MARKETING_SITE_SLUG: "example",
+						MARKETING_DOMAINS: "example.test",
+						DB_DO: {
+							getByName: () => ({
+								runWithRestorePermit: (
+									_identity: unknown,
+									callback: () => Promise<void>,
+								) => detached.runInAsyncScope(callback),
+							}),
+						},
+					} as unknown as ConstructorParameters<typeof CmsOutboundProxy>[1],
+				);
+				try {
+					const response = await proxy.fetch(
+						new Request("https://example.test/health/"),
+					);
+					expect(await response.json()).toMatchObject({ status: "ok" });
+				} finally {
+					detached.emitDestroy();
+					await Promise.all(background);
 				}
 			},
 		);
