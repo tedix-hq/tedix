@@ -8085,6 +8085,7 @@
 					"outcome": {
 						"type": "string",
 						"enum": [
+							"waiting_on_user",
 							"landed_unverified",
 							"succeeded",
 							"failed",
@@ -10225,6 +10226,11 @@
 								"description": "The last failure the runner saw before it held the Work.",
 								"type": "string",
 								"maxLength": 2000
+							},
+							"repository": {
+								"description": "GitHub owner/name of the only repository a local runner checkout may claim this Work from; runners whose origin differs skip it.",
+								"type": "string",
+								"pattern": "^[\\w.-]+\\/[\\w.-]+$"
 							}
 						},
 						"required": ["state"],
