@@ -3,6 +3,12 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.38.1 (2026-11-28)
+
+### Patch Changes
+
+- Work search and short IDs work with both versions of the API during the priority rollout. The status command shows the Work queue again.
+
 ## 0.38.0 (2026-11-28)
 
 ### Minor Changes
