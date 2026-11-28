@@ -318,7 +318,9 @@ describe("aggregate snapshot memory", () => {
 				activation,
 			);
 			await vi.advanceTimersByTimeAsync(8_001);
-			expect(r2.bucket.get).toHaveBeenCalledTimes(kind === "cold" ? 1 : 0);
+			// Nested surfaces are L2-only (never written to R2), so neither the cold
+			// miss nor the join deadline touches R2.
+			expect(r2.bucket.get).not.toHaveBeenCalled();
 			await vi.advanceTimersByTimeAsync(1_000);
 			expect((await result).degraded).not.toBe(true);
 		},

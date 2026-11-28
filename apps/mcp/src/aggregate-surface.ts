@@ -275,12 +275,15 @@ async function aggregateAndPrefixToolsCached(
 			return l2.surface;
 		}
 		// L3 (durable, global across colos) before the expensive live rebuild.
-		const l3 = cacheSnapshot
-			? await readAggregateR2(env, cacheKey, {
-					reuse: cached,
-					promoteToL2: true,
-				})
-			: null;
+		// Only root surfaces are persisted in R2 (see writeAggregateR2 below), so
+		// nested `visited`-scoped keys skip R2 reads as well as writes.
+		const l3 =
+			cacheSnapshot && visited.size === 0
+				? await readAggregateR2(env, cacheKey, {
+						reuse: cached,
+						promoteToL2: true,
+					})
+				: null;
 		if (l3) {
 			rememberAggregateSurface(cacheKey, l3.surface, retain, l3.generation);
 			if (l3.stale) {
@@ -317,9 +320,6 @@ async function aggregateAndPrefixToolsCached(
 			true,
 			ctx,
 			nestedRetained,
-			false,
-			undefined,
-			cacheSnapshot,
 		);
 		if (!cacheSnapshot) return result;
 		if (!result.degraded) {
@@ -348,9 +348,12 @@ async function aggregateAndPrefixToolsCached(
 		// Prefer any previously-known full surface from R2, however old, and let a
 		// background revalidate replace it once upstreams recover. The degraded
 		// build is served only when no full surface has ever been cached.
-		const expired = await readAggregateR2(env, cacheKey, {
-			allowExpired: true,
-		});
+		const expired =
+			visited.size === 0
+				? await readAggregateR2(env, cacheKey, {
+						allowExpired: true,
+					})
+				: null;
 		if (expired) {
 			console.warn(
 				JSON.stringify({
@@ -424,7 +427,6 @@ async function aggregateAndPrefixToolsUncached(
 	retainNested = false,
 	capturePolicyMountPath = false,
 	policyToolId?: string,
-	cacheSnapshot = true,
 ): Promise<AggregatedMcpSurface> {
 	// Per-stage timing: aggregate hydration is the dominant Code Mode cold-start
 	// cost (live D1/service-binding fan-out across the aggregate apps). Time each
@@ -669,6 +671,11 @@ async function aggregateAndPrefixToolsUncached(
 				if (!entry.appId) nestedVisited.add(entry.slug);
 				nestedVisited.add(sourceSlug);
 				if (sourceAppId) nestedVisited.add(sourceAppId);
+				// Nested subtrees stay L2-cacheable even when a consent-composed
+				// Connect root is transient (`cacheSnapshot = false`), so cold
+				// isolates reuse warmed nested snapshots and honor schema epochs.
+				// L1 retention stays off (`retainNested = false`) and R2 stays
+				// root-only (`visited.size === 0`).
 				return aggregateAndPrefixToolsCached(
 					nestedEntries,
 					env,
@@ -676,7 +683,7 @@ async function aggregateAndPrefixToolsUncached(
 					ctx,
 					undefined,
 					{ value: activationEpoch, cacheable },
-					cacheSnapshot,
+					true,
 					retainNested,
 					capturePolicyMountPath,
 					policyToolId,

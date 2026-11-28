@@ -1072,6 +1072,12 @@ describe("nested durable aggregate snapshots", () => {
 		});
 		let epoch = "schema-1";
 		const env = createEnv();
+		const r2Get = vi.fn(async () => null);
+		const r2Put = vi.fn(async () => undefined);
+		env.AGGREGATE_CACHE = {
+			get: r2Get,
+			put: r2Put,
+		} as unknown as R2Bucket;
 		env.AGGREGATE_EPOCH_KV = {
 			get: vi.fn(async () => epoch),
 		} as unknown as KVNamespace;
@@ -1176,6 +1182,10 @@ describe("nested durable aggregate snapshots", () => {
 					input.apps.map((app: { slug: string }) => app.slug),
 				),
 			).toContain("beta");
+			// Nested surfaces stay L2-only: R2 is never read or written for transient
+			// roots or their nested subtrees.
+			expect(r2Get).not.toHaveBeenCalled();
+			expect(r2Put).not.toHaveBeenCalled();
 		} finally {
 			vi.unstubAllGlobals();
 			vi.useRealTimers();
