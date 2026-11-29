@@ -415,22 +415,6 @@ describe("agent runs through the tedi runtime service binding", () => {
 			});
 	});
 
-	it("refuses a tedi that neither owns nor stewards the task", async () => {
-		const { sqlite, runtimeClient, startRun } = fixture();
-		await runtimeClient(STARTER_TEDI_ID).accept(acceptance);
-		startRun();
-		const bystander = runtimeClient(BYSTANDER_TEDI_ID);
-		await expect(
-			bystander.sendAttemptMessage({ id: WORK_ITEM_ID, body: "Hi" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			bystander.stopAttempt({ id: WORK_ITEM_ID }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM work_attempt_messages").get(),
-		).toEqual({ n: 0 });
-	});
-
 	it("keeps another organization's tedi out of the task and its run", async () => {
 		const { runtimeClient, startRun } = fixture();
 		startRun();

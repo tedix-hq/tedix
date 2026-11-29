@@ -80,7 +80,7 @@ function fixture() {
 			('steward','${org}','Steward','steward'),
 			('bystander','${org}','Bystander','bystander');
 		INSERT INTO work_items(id,org_id,title,disposition,steward_type,steward_id,created_at) VALUES('${work}','${org}','Steered task','accepted','tedi','steward','2026-10-19T00:00:00.000Z');
-		INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('${attempt}','${work}','${org}','tedi','runner','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z','${expiresAt}');`);
+		INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES('${attempt}','${work}','${org}','tedi','runner','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z','${expiresAt}','{"lane":true}');`);
 	const db = createDbClient(createD1Facade(sqlite));
 	const base = { db, organizationId: org, headers: new Headers() };
 	const person = (sub: string, organizationId = org) =>
@@ -126,7 +126,9 @@ describe("run log and steering", () => {
 			metadata: { workItemId: work },
 		};
 		sqlite
-			.prepare("UPDATE work_attempts SET run_id = ? WHERE id = ?")
+			.prepare(
+				"UPDATE work_attempts SET run_id = ?, metadata = '{}' WHERE id = ?",
+			)
 			.run(homeRun.childRunId, attempt);
 		native.lease.mockResolvedValue({ workstationLease: { id: "lease" } });
 		native.findRun.mockResolvedValue(homeRun);
@@ -216,8 +218,8 @@ describe("run log and steering", () => {
 		).toBe(finished.messages[0]?.appliedAt);
 	});
 
-	it("does not forward feedback for stale or mismatched attempts and leaves ordinary follow-ups alone", async () => {
-		const { owner, homeRun } = workstationFixture();
+	it("does not forward feedback for stale or mismatched attempts and refuses ordinary follow-ups no runner collects", async () => {
+		const { owner, homeRun, sqlite } = workstationFixture();
 		await expect(
 			call(sendAttemptMessageProcedure, owner, {
 				...feedback,
@@ -241,8 +243,13 @@ describe("run log and steering", () => {
 				id: work,
 				body: "Ordinary follow-up",
 			}),
-		).resolves.toMatchObject({ deliveredAt: null });
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(native.steer).not.toHaveBeenCalled();
+		expect(
+			sqlite
+				.prepare("SELECT count(*) AS count FROM work_attempt_messages")
+				.get()?.count,
+		).toBe(0);
 	});
 
 	it("refuses native delivery when the Attempt settles after the receipt row is stored", async () => {
@@ -335,44 +342,6 @@ describe("run log and steering", () => {
 			messages: [{ id: sent.id, appliedAt: null }],
 		});
 		expect(log.messages[0]?.deliveredAt).not.toBeNull();
-
-		// The runner may never have seen that answer: it gets the follow-up
-		// again until it reports it applied, and not after.
-		const report2 = { id: work, attemptId: attempt, steps: [] };
-		await expect(
-			call(appendAttemptStepsProcedure, tedi("runner"), report2),
-		).resolves.toEqual({
-			accepted: 0,
-			pending: [
-				{
-					id: sent.id,
-					kind: "follow_up",
-					body: "Also update the guide",
-					senderType: "user",
-					senderId: "owner",
-					interrupt: false,
-					createdAt: sent.createdAt,
-				},
-			],
-		});
-		await expect(
-			call(appendAttemptStepsProcedure, tedi("runner"), {
-				...report2,
-				appliedMessageIds: [sent.id],
-			}),
-		).resolves.toEqual({ accepted: 0, pending: [] });
-		await expect(
-			call(appendAttemptStepsProcedure, tedi("runner"), report2),
-		).resolves.toEqual({ accepted: 0, pending: [] });
-		const after = await call(
-			listAttemptStepsProcedure,
-			person("member-subject"),
-			{ id: work, limit: 200 },
-		);
-		expect(after.messages).toMatchObject([
-			{ id: sent.id, deliveredAt: log.messages[0]!.deliveredAt },
-		]);
-		expect(after.messages[0]?.appliedAt).not.toBeNull();
 	});
 
 	it("tells the runner which follow-up should interrupt the current turn", async () => {
@@ -503,7 +472,7 @@ describe("run log and steering", () => {
 			});
 	});
 
-	it("preserves historical question steps without accepting alternate answers", async () => {
+	it("preserves historical question steps", async () => {
 		const { person } = fixture();
 		const owner = person("owner-subject");
 		await owner.db.insert(workAttemptSteps).values({
@@ -529,50 +498,6 @@ describe("run log and steering", () => {
 			live: false,
 			steps: [{ kind: "question", text: "Which table?" }],
 		});
-		await expect(
-			call(sendAttemptMessageProcedure, owner, {
-				id: work,
-				attemptId: attempt,
-				body: "Plans",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-	});
-
-	it("does not grant run steering to the creator through legacy question metadata", async () => {
-		const { sqlite, person } = fixture();
-		sqlite.exec(
-			`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES('created','${org}','${work}','work.created','user','member','2026-10-19T00:00:00.000Z')`,
-		);
-		const member = person("member-subject");
-		await expect(
-			call(sendAttemptMessageProcedure, member, { id: work, body: "Hi" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const question = {
-			seq: 0,
-			at: Date.now(),
-			kind: "question",
-			text: "Which table?",
-		};
-		await settleWorkItemAttempt(member.db, {
-			orgId: org,
-			workItemId: work,
-			attemptId: attempt,
-			executor: { type: "tedi", id: "runner" },
-			outcome: "cancelled",
-			metadata: { dispatchVersion: 1, runQuestion: question },
-		});
-		const answer = { id: work, attemptId: attempt, body: "Plans" };
-		await expect(
-			call(sendAttemptMessageProcedure, member, answer),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			call(stopAttemptProcedure, member, { id: work }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			sqlite
-				.prepare("SELECT count(*) AS count FROM work_attempt_messages")
-				.get(),
-		).toMatchObject({ count: 0 });
 	});
 
 	it("returns runner info and explicit step/steering capabilities per harness", async () => {

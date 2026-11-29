@@ -479,6 +479,22 @@ async function steerRun(
 			);
 		return storedMessage(receipt);
 	}
+	if (params.kind === "follow_up") {
+		const run = await listWorkAttemptSteps(context.db, {
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			attemptId: params.attemptId,
+			limit: 1,
+		}).catch(rethrowWorkItemWriteError);
+		const capabilities =
+			run.attempt &&
+			describeWorkAttemptRun(run.attempt, run.steps).capabilities;
+		if (capabilities && !capabilities.followUp)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				capabilities.followUpNote ?? "This run does not accept follow-ups",
+			);
+	}
 	const message = await sendWorkAttemptMessage(context.db, {
 		orgId: workItem.orgId,
 		workItemId: workItem.id,

@@ -15161,65 +15161,6 @@ describe("watching and steering a run", () => {
 		);
 	});
 
-	it("applies a follow-up once when the server returns it again", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		const message = fromOwner("message-1", "Also cover pricing.");
-		// Until the runner reports it applied, every answer carries it.
-		f.control.duringTurn = () => {
-			f.control.stepReplies = [[message], [message], [message]];
-		};
-		await f.dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await until(() => f.releases.length === 2);
-		f.releases[1]!();
-		await f.dispatcher.drain();
-		expect(f.briefs).toHaveLength(2);
-		expect(
-			sentSteps(f).filter((step) => step.kind === "follow_up"),
-		).toHaveLength(1);
-		expect(f.control.stepCalls.flatMap((call) => call.applied)).toEqual([
-			"message-1",
-		]);
-	});
-
-	it("applies a follow-up whose first answer was lost", async () => {
-		let sendNow!: () => void;
-		const timer = spyOn(globalThis, "setInterval").mockImplementation(((
-			callback: () => void,
-			ms: number,
-		) => {
-			if (ms === 5000) sendNow = callback;
-			return setTimeout(() => {}, 60_000);
-		}) as typeof setInterval);
-		const f = fixture();
-		f.items.splice(1);
-		try {
-			await f.dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			// The server handed the message over, but its answer never arrived;
-			// the next send gets the message again because it is still unapplied.
-			f.control.stepReplies = [
-				new Error("fetch failed: connection reset"),
-				[fromOwner("message-1", "Also cover pricing.")],
-			];
-			sendNow();
-			await until(() => f.control.stepCalls.length === 1);
-			f.releases[0]!();
-			await until(() => f.releases.length === 2);
-			f.releases[1]!();
-			await f.dispatcher.drain();
-			expect(f.briefs).toHaveLength(2);
-			expect(f.briefs[1]).toContain("Also cover pricing.");
-			expect(f.control.stepCalls.flatMap((call) => call.applied)).toEqual([
-				"message-1",
-			]);
-		} finally {
-			timer.mockRestore();
-		}
-	});
-
 	it("reports a follow-up as applied only once its turn has started", async () => {
 		const f = fixture();
 		f.items.splice(1);

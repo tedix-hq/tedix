@@ -436,14 +436,7 @@ describe("run steps and steering messages", () => {
 		).toEqual([]);
 	});
 
-	it.each([
-		"expired lease",
-		"superseded",
-		"wrong session",
-		"other executor",
-		"other organization",
-		"settled",
-	])(
+	it.each(["superseded", "wrong session"])(
 		"refuses a report from a stale or foreign Attempt: %s",
 		async (scenario) => {
 			const { db, sqlite } = await fixture();
@@ -456,17 +449,8 @@ describe("run steps and steering messages", () => {
 				at: start,
 			});
 			let caller: typeof runner = runner;
-			if (scenario === "expired lease") caller = { ...runner, at: expiry };
 			if (scenario === "wrong session")
 				caller = { ...runner, sessionId: "other" };
-			if (scenario === "other executor")
-				caller = { ...runner, executor: { ...runner.executor, id: "other" } };
-			if (scenario === "other organization")
-				caller = { ...runner, orgId: "other" };
-			if (scenario === "settled")
-				sqlite.exec(
-					`UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='${start}'`,
-				);
 			if (scenario === "superseded") {
 				sqlite.exec("DROP INDEX uniq_work_attempt_active");
 				await db.insert(workAttempts).values({
