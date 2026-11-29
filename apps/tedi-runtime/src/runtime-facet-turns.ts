@@ -161,6 +161,10 @@ import {
 } from "./operator-consent";
 import { cacheOrderedSystemPrompt } from "./prompt-cache";
 import {
+	isDurableObjectDeploymentResetError,
+	recoverDurableObjectDeploymentReset,
+} from "./durable-object-recovery";
+import {
 	logTediFacetBudgetStop,
 	logTediRuntimeFailure,
 	runtimeFailureType,
@@ -1670,7 +1674,6 @@ export const runtimeFacetTurns = {
 		const t0 = Date.now();
 		let firstFacetTurn = false;
 		try {
-			const facet = await this.subAgent(ConversationFacet, facetName);
 			const configuredTools = configuredRuntimeTools(
 				effectiveTools,
 				this.state.toolPolicy?.runtimeTools,
@@ -1740,36 +1743,47 @@ export const runtimeFacetTurns = {
 				promptCacheSurface: input.surface,
 				toolDescriptors,
 			};
-			const turnCountHint = await facet.completedTurnCount();
-			const firstTurnText = input.freshHistory
-				? input.guardedUserText
-				: await this.hydrateFirstFacetTurnText({
-						runId: input.runId,
-						priorTurnCount: turnCountHint,
-						sessionKey: input.sessionKey,
-						text: input.guardedUserText,
-						userTs: input.userTs,
-					});
 			const scope = {
 				orgId: this.state.orgId,
 				tediId: this.state.tediId,
 				runId: input.runId,
 				sessionKey: input.sessionKey,
 			};
-			const { output, receipt } = await executeRuntimeAdapterTurn({
-				adapter: cloudflareRuntimeAdapter(scope, facet),
-				scope,
-				control: { assertActive: () => this.assertChatTurnActive(input.runId) },
-				payload: {
-					configuration: turnConfiguration,
-					text: input.guardedUserText,
-					firstTurnText,
-					freshHistory: input.freshHistory,
-					durableSubmissionId: input.durableSubmissionId,
-					...(input.images?.length ? { images: input.images } : {}),
-					...(input.imageRefs?.length ? { imageRefs: input.imageRefs } : {}),
-				},
-			});
+			const durableSubmissionId =
+				input.durableSubmissionId ??
+				(input.images?.length ? undefined : input.runId);
+			const execute = async () => {
+				const facet = await this.subAgent(ConversationFacet, facetName);
+				const turnCountHint = await facet.completedTurnCount();
+				const firstTurnText = input.freshHistory
+					? input.guardedUserText
+					: await this.hydrateFirstFacetTurnText({
+							runId: input.runId,
+							priorTurnCount: turnCountHint,
+							sessionKey: input.sessionKey,
+							text: input.guardedUserText,
+							userTs: input.userTs,
+						});
+				return executeRuntimeAdapterTurn({
+					adapter: cloudflareRuntimeAdapter(scope, facet),
+					scope,
+					control: {
+						assertActive: () => this.assertChatTurnActive(input.runId),
+					},
+					payload: {
+						configuration: turnConfiguration,
+						text: input.guardedUserText,
+						firstTurnText,
+						freshHistory: input.freshHistory,
+						durableSubmissionId,
+						...(input.images?.length ? { images: input.images } : {}),
+						...(input.imageRefs?.length ? { imageRefs: input.imageRefs } : {}),
+					},
+				});
+			};
+			const { output, receipt } = durableSubmissionId
+				? await recoverDurableObjectDeploymentReset(execute)
+				: await execute();
 			const { priorTurnCount, result } = output;
 			console.log("[runtime-adapter] turn returned", receipt);
 			firstFacetTurn = priorTurnCount === 0;
@@ -1810,7 +1824,7 @@ export const runtimeFacetTurns = {
 			logTediRuntimeFailure(
 				"tedi.facet.conversation_turn_failed",
 				error,
-				"error",
+				isDurableObjectDeploymentResetError(error) ? "warn" : "error",
 			);
 			this.emitFacetTurnDatapoint({
 				surface: input.surface,

@@ -110,6 +110,57 @@ for (const { surface, run } of surfaces) {
 	}
 }
 
+// A deployment reset retries on a fresh stub with the same durable submission.
+for (const retrySucceeds of [true, false]) {
+	let stubs = 0;
+	const submissions: string[] = [];
+	const warnings: unknown[] = [];
+	const reset = "Durable Object reset because its code was updated";
+	const probe = facetRunnerProbe({
+		fields: {
+			async subAgent() {
+				const first = ++stubs === 1;
+				return {
+					completedTurnCount: () => 1,
+					async runConfiguredConversationTurn(input: {
+						durableSubmissionId: string;
+					}) {
+						submissions.push(input.durableSubmissionId);
+						if (first || !retrySucceeds) throw new Error(reset);
+						return {
+							priorTurnCount: 1,
+							result: {
+								assistantText: "answer",
+								requestId: "r",
+								turnCount: 2,
+								turnMs: 1,
+							},
+						};
+					},
+				};
+			},
+		},
+	});
+	const warn = console.warn;
+	console.warn = (event: unknown) => warnings.push(event);
+	try {
+		const result = await probe.agent.runConversationFacetTurn({
+			...conversationInput,
+			surface: "mcp",
+			durableSubmissionId: "run-1:segment:3",
+		});
+		assert.deepEqual(submissions, ["run-1:segment:3", "run-1:segment:3"]);
+		assert.equal(stubs, 2);
+		assert.equal(result.turnError, retrySucceeds ? null : reset);
+		assert.deepEqual(
+			warnings.map((event) => (event as { event: string }).event),
+			retrySucceeds ? [] : ["tedi.facet.conversation_turn_failed"],
+		);
+	} finally {
+		console.warn = warn;
+	}
+}
+
 // --- SSE's non-throwing error returns also emit ---
 for (const [stream, errorClass] of [
 	[
