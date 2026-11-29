@@ -62,6 +62,27 @@ function recallTime(db: object, value: SQL): SQL {
 		: sql`datetime(${value})`;
 }
 
+/**
+ * A request instant (the recall clock, a window bound) as one typed parameter.
+ * pg_input_is_valid is STABLE, so the guarded form runs again, parsing its type
+ * name, for every row a predicate touches. Only a canonical toISOString()
+ * value skips the guard; anything else keeps the NULL-on-invalid behavior.
+ */
+function recallInstant(db: object, value: string): SQL {
+	return coreStore(db) === "postgres" && isCanonicalInstant(value)
+		? sql`${value}::timestamptz`
+		: recallTime(db, sql`${value}`);
+}
+
+function isCanonicalInstant(value: string): boolean {
+	const time = Date.parse(value);
+	return (
+		/^\d{4}-/.test(value) &&
+		Number.isFinite(time) &&
+		new Date(time).toISOString() === value
+	);
+}
+
 function factLookup(db: object): SQL {
 	const facts = coreTable(db, d1MemoryFacts);
 	return coreStore(db) === "postgres"
@@ -78,8 +99,8 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 		eq(f.organizationId, scope.organizationId),
 		sql`${f.archivedAt} IS NULL`,
 		sql`coalesce(${jsonRead(db, f.metadata, ["learningFeed", "evidence", "state"])}, '') != 'held'`,
-		sql`(${f.validTo} IS NULL OR ${recallTime(db, sql`${f.validTo}`)} > ${recallTime(db, sql`${now}`)})`,
-		sql`(${f.validFrom} IS NULL OR ${recallTime(db, sql`${f.validFrom}`)} <= ${recallTime(db, sql`${now}`)})`,
+		sql`(${f.validTo} IS NULL OR ${recallTime(db, sql`${f.validTo}`)} > ${recallInstant(db, now)})`,
+		sql`(${f.validFrom} IS NULL OR ${recallTime(db, sql`${f.validFrom}`)} <= ${recallInstant(db, now)})`,
 		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
 		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility} = 'private' AND ${f.tediId} = ${scope.tediId ?? ""}))`,
 		sql`${f.confidence} >= ${scope.minConfidence ?? 0.3}`,
@@ -92,7 +113,7 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 		scope.factTypes?.length
 			? anyIds(db, f.factType, scope.factTypes)
 			: undefined,
-		sql`(${jsonRead(db, f.metadata, ["expiresAt"])} IS NULL OR ${recallTime(db, jsonRead(db, f.metadata, ["expiresAt"]))} > ${recallTime(db, sql`${now}`)})`,
+		sql`(${jsonRead(db, f.metadata, ["expiresAt"])} IS NULL OR ${recallTime(db, jsonRead(db, f.metadata, ["expiresAt"]))} > ${recallInstant(db, now)})`,
 		// Edge direction is newer/source -> older/target for supersedes. For a
 		// contradiction either direction is allowed; actual validity time wins.
 		// NOT INDEXED preserves rowid seeks from the incident-edge list; otherwise
@@ -111,7 +132,7 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 			AND newer.id = CASE WHEN e.target_fact_id = ${f.id} THEN e.source_fact_id ELSE e.target_fact_id END
 			AND ((e.relation_type = 'supersedes' AND e.target_fact_id = ${f.id})
 			OR (e.relation_type = 'contradicts'
-			AND newer.archived_at IS NULL AND (newer.valid_to IS NULL OR ${recallTime(db, sql`newer.valid_to`)} > ${recallTime(db, sql`${now}`)})
+			AND newer.archived_at IS NULL AND (newer.valid_to IS NULL OR ${recallTime(db, sql`newer.valid_to`)} > ${recallInstant(db, now)})
 			AND NOT EXISTS (SELECT 1 FROM memory_edges replacement WHERE replacement.relation_type = 'supersedes' AND replacement.source_fact_id = ${f.id} AND replacement.target_fact_id = newer.id)
 			AND (${recallTime(db, sql`coalesce(newer.valid_from,newer.created_at)`)} > ${recallTime(db, sql`coalesce(${f.validFrom},${f.createdAt})`)}
 			OR (${recallTime(db, sql`coalesce(newer.valid_from,newer.created_at)`)} = ${recallTime(db, sql`coalesce(${f.validFrom},${f.createdAt})`)} AND newer.id > ${f.id}))))
@@ -130,6 +151,9 @@ export const LEXICAL_RECALL_MAX_TERMS = 8;
  * combined ts_rank and the final limit below are unchanged.
  */
 const LEXICAL_RECALL_ARM_CANDIDATES = 400;
+
+/** Organization rows sampled to choose the content arm's plan. */
+const LEXICAL_RECALL_DENSITY_SAMPLE = 64;
 
 /**
  * A search is an OR of its words, and one common word ("the", "check") makes
@@ -190,13 +214,6 @@ export async function lexicalRecall(
 		// idx_memory_facts_recall_content_gin covers exactly this expression; keep
 		// them textually identical or Postgres cannot match the index.
 		const contentVector = sql`to_tsvector('simple', coalesce(${memoryFacts.summary}, '') || E'\\n' || ${memoryFacts.content})`;
-		const vector = sql`${contentVector} || setweight(to_tsvector('simple', coalesce((
-			SELECT string_agg(ent.display_name, ' ') FROM memory_entity_mentions m
-			JOIN memory_entity_resolutions r ON r.mention_id = m.id AND r.organization_id = ${memoryFacts.organizationId} AND r.status = 'active' AND r.valid_to IS NULL
-			JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = ${memoryFacts.organizationId} AND ent.status = 'active'
-			WHERE m.source_fact_id = ${memoryFacts.id} AND m.organization_id = ${memoryFacts.organizationId}
-		), '')), 'A')`;
-		const score = sql<number>`ts_rank(${vector}, ${match})`;
 		// The full vector @@ match decomposes into a content match or an
 		// entity-name match, so candidates come from two bounded arms instead of
 		// ranking every organization fact: the GIN content index, and entity
@@ -207,15 +224,10 @@ export async function lexicalRecall(
 		const resolution = coreTable(db, d1MemoryEntityResolutions);
 		const entity = coreTable(db, d1MemoryEntities);
 		const organizationId = scope.organizationId;
-		const contentArm = db
-			.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, organizationId),
-					sql`${contentVector} @@ ${match}`,
-				),
-			);
+		const contentMatch = and(
+			eq(memoryFacts.organizationId, organizationId),
+			sql`${contentVector} @@ ${match}`,
+		);
 		// Drive from the entity name match so the GIN index bounds the arm;
 		// mentions and resolutions only fan out from the matching entities.
 		const entityArm = db
@@ -244,13 +256,75 @@ export async function lexicalRecall(
 					sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
 				),
 			);
-		// Graph-anchor and explicit-clock searches keep the complete corpus;
-		// live recall caps each arm so one common term cannot feed the full
-		// ranking tens of thousands of rows. ORDER BY/LIMIT stay inside each
-		// parenthesized union arm.
-		if (!fullIndex) {
-			contentArm
+		const union = pgUnion as unknown as typeof sqliteUnion;
+		let candidates;
+		let density;
+		if (fullIndex) {
+			// Graph-anchor and explicit-clock searches keep the complete corpus.
+			candidates = union(
+				db
+					.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
+					.from(memoryFacts)
+					.where(contentMatch),
+				entityArm,
+			);
+		} else {
+			// Live recall caps each arm so one common term cannot feed the full
+			// ranking tens of thousands of rows. Picking the content arm's best
+			// LEXICAL_RECALL_ARM_CANDIDATES needs a fresh to_tsvector for every
+			// organization match, and that dominates the statement's CPU. A term
+			// that most facts contain ("the": the 'simple' parser keeps stop
+			// words) makes Postgres scan the organization and parse each row
+			// twice, once to filter and once to rank. A 64-row sample picks the
+			// plan: when at least half of it matches, the dense arm parses every
+			// organization row once and filters on that vector; otherwise the
+			// sparse arm keeps the GIN-friendly form. Both arms pick the same
+			// rows in the same order; the unchosen one sits behind a one-time
+			// filter and never runs. ORDER BY/LIMIT stay inside each
+			// parenthesized union arm.
+			const sample = db
+				.select({ summary: memoryFacts.summary, content: memoryFacts.content })
+				.from(memoryFacts)
+				.where(eq(memoryFacts.organizationId, organizationId))
+				.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
+				.as("lexical_sample");
+			density = db.$with("lexical_density").as(
+				db
+					.select({
+						dense:
+							sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE to_tsvector('simple', coalesce(${sample.summary}, '') || E'\\n' || ${sample.content}) @@ ${match}) * 2 >= count(*)`.as(
+								"dense",
+							),
+					})
+					.from(sample),
+			);
+			const dense = sql`(${db.select({ dense: density.dense }).from(density)})`;
+			const sparseArm = db
+				.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
+				.from(memoryFacts)
+				.where(and(sql`NOT ${dense}`, contentMatch))
 				.orderBy(desc(sql`ts_rank(${contentVector}, ${match})`), memoryFacts.id)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+			// OFFSET 0 keeps the subquery from being flattened, so its vector is
+			// computed once per row and reused by the filter and the rank.
+			const parsedFacts = db
+				.select({
+					factId: sql<string>`${memoryFacts.id}`.as("parsed_fact_id"),
+					contentVector: sql`${contentVector}`.as("content_vector"),
+				})
+				.from(memoryFacts)
+				.where(eq(memoryFacts.organizationId, organizationId))
+				// Drizzle drops a numeric OFFSET 0.
+				.offset(sql`0` as unknown as number)
+				.as("lexical_parsed");
+			const denseArm = db
+				.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
+				.from(parsedFacts)
+				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
+				.orderBy(
+					desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
+					parsedFacts.factId,
+				)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
 			entityArm
 				.orderBy(
@@ -260,15 +334,29 @@ export async function lexicalRecall(
 					mention.id,
 				)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+			candidates = union(sparseArm, denseArm, entityArm);
 		}
-		const ranked = db
+		// The entity-name subquery runs once per eligible candidate: it sits in
+		// the select list and the sort reuses the lexical_score alias. Outer
+		// columns are spelled out: with a CTE Drizzle leaves selected columns
+		// unqualified, which the joined tables would make ambiguous.
+		const score = sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
+			SELECT string_agg(ent.display_name, ' ') FROM memory_entity_mentions m
+			JOIN memory_entity_resolutions r ON r.mention_id = m.id AND r.organization_id = memory_facts.organization_id AND r.status = 'active' AND r.valid_to IS NULL
+			JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = memory_facts.organization_id AND ent.status = 'active'
+			WHERE m.source_fact_id = memory_facts.id AND m.organization_id = memory_facts.organization_id
+		), '')), 'A'), ${match})`;
+		const ranked = (density ? db.with(density) : db)
 			.select({ factId: memoryFacts.id, score: score.as("lexical_score") })
 			.from(memoryFacts)
 			.where(
 				and(
 					eligible(db, scope),
-					// bound-params: the union is a subquery, not a bound list.
-					inArray(memoryFacts.id, pgUnion(contentArm, entityArm)),
+					// ARRAY(...) runs the bounded union once, before the fact scan,
+					// so facts are read by primary key and eligibility only runs on
+					// candidates. With IN, the planner sometimes hashed the union
+					// and checked eligibility for every organization fact.
+					sql`${memoryFacts.id} = ANY(ARRAY(${candidates}))`,
 				),
 			)
 			.orderBy(desc(sql.identifier("lexical_score")), memoryFacts.id)
@@ -561,7 +649,7 @@ export async function temporalRecall(
 	const now = scope.now ?? new Date().toISOString();
 	const decay =
 		coreStore(db) === "postgres"
-			? sql<number>`1.0 / (1.0 + greatest(0, extract(epoch FROM (${recallTime(db, sql`${now}`)} - ${recallTime(db, time)})) / 86400.0))`.mapWith(
+			? sql<number>`1.0 / (1.0 + greatest(0, extract(epoch FROM (${recallInstant(db, now)} - ${recallTime(db, time)})) / 86400.0))`.mapWith(
 					Number,
 				)
 			: sql<number>`1.0 / (1.0 + max(0, julianday(${now}) - julianday(${time})))`;
@@ -569,7 +657,7 @@ export async function temporalRecall(
 	// valid_from is absent) or the time it stopped being valid falls inside
 	// the window.
 	const inWindow = (value: SQL) =>
-		sql`${recallTime(db, value)} >= ${recallTime(db, sql`${window.from}`)} AND ${recallTime(db, value)} < ${recallTime(db, sql`${window.to}`)}`;
+		sql`${recallTime(db, value)} >= ${recallInstant(db, window.from)} AND ${recallTime(db, value)} < ${recallInstant(db, window.to)}`;
 	// Postgres keeps both ranges as flat predicates on the outer row so the
 	// planner can drive the scan from the eligibility indexes; the UNION form
 	// forced two sequential scans of the organization table per call (research
