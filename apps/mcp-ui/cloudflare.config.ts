@@ -1,4 +1,4 @@
-import { bindings, defineConfig, defineWorker } from "cf/config";
+import { bindings, defineConfig, defineWorker, triggers } from "cf/config";
 import { deployValues } from "@tedix/deploy-values";
 
 const runtimeEnv = (
@@ -34,6 +34,14 @@ export default defineConfig(({ mode }) => {
 			compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
 			workersDev: productionIngress.workersDev,
 			previewUrls: productionIngress.previewUrls,
+			...(live.active
+				? {
+						domains: live.domains("mcp-ui", []),
+						triggers: live
+							.routes("mcp-ui", [])
+							.map((route) => triggers.fetch(route)),
+					}
+				: {}),
 			logpush: true,
 			cache: { enabled: false },
 			observability: {
