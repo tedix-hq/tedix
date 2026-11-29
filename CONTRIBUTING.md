@@ -84,6 +84,10 @@ Maintainer commits also carry `Work-Item:` and `Agent-Session:` trailers that
 identify the task and the agent session behind the change. The ids do not
 resolve publicly, and you never need them.
 
+In commit subjects and bodies, descriptions, and code text, mention the external
+coding app only when describing the native T3 integration. Describe other Tedix
+features in their own terms.
+
 ## Governance
 
 - **Owner:** Tedix GbR decides product direction, licensing, releases,

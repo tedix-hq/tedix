@@ -637,6 +637,46 @@ describe("public secret scan", () => {
 		]);
 	});
 
+	test("restricts external product mentions in source, descriptions and commit messages", () => {
+		const product = ["T", "3"].join("");
+		const root = fixture({
+			"package.json": JSON.stringify({ description: product.toLowerCase() }),
+			"src/app.ts": `// Ported from ${product} Code\nconst label = "native ${product} integration";`,
+			[`src/integrations/${product.toLowerCase()}/adapter.ts`]: `const name = "${product}";`,
+			"src/ui.test.ts": `const ${product} = 3;\nconst label = "${product}";`,
+			"README.md": [
+				`native integration with ${product} and parity with ${product}`,
+				`Ported ${product} integration ideas`,
+			].join("\n"),
+		});
+		const findings = scanTrackedFiles(root).map(({ path, line }) => [
+			path,
+			line,
+		]);
+		expect(findings).toEqual([
+			["README.md", 1],
+			["README.md", 2],
+			["package.json", 1],
+			["src/app.ts", 1],
+			["src/ui.test.ts", 2],
+		]);
+		const who = "Ada|ada@acme.dev";
+		const base = commitFixture(root, who, "base");
+		setOriginMain(root, base);
+		commitFixture(root, who, `Fix native integration with ${product}`);
+		const head = commitFixture(
+			root,
+			who,
+			`Match ${product}\n\nPorted from ${product.toLowerCase()}`,
+		);
+		expect(
+			scanCommits(root, [{ base, head }]).map(({ rule, line }) => [rule, line]),
+		).toEqual([
+			["external-product-reference", 3],
+			["external-product-reference", 5],
+		]);
+	});
+
 	test("scans pushed commit messages and identities with the same rules", () => {
 		const privateRulesPath = placeholderRules();
 		const root = fixture({ "src/index.ts": "export {};\n" });

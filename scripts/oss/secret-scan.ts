@@ -213,7 +213,42 @@ const EXPORT_DERIVED_INFRA_IDS = new RegExp(
 	`(?:${EXPORT_REWRITTEN_WRANGLER_PATH.source})|(?:${EXPORT_REWRITTEN_CLOUDFLARE_CONFIG_PATH.source})`,
 );
 
+// The shorthand is also used for numbered fixture timestamps and tool calls.
+const PRODUCT_NAME = /(?<![\w\\])[t]3(?:code)?\b/i;
+const NATIVE_INTEGRATION =
+	/\b(?:native\s+integration\s+(?:with|for)\s+[t]3(?:\s*code)?|native\s+[t]3(?:\s*code)?\s+integration|[t]3(?:\s*code)?\s+native\s+integration)\b/gi;
+const INTEGRATION_PATH =
+	/(?:^|\/)integrations\/[t]3(?:-?code)?(?:\/|\.[a-z]+$)/i;
+
+function hasProductReference(line: string, path?: string): boolean {
+	if (path && INTEGRATION_PATH.test(path)) return false;
+	let text = line.replace(NATIVE_INTEGRATION, "");
+	if (path?.endsWith(".lock")) {
+		text = text.replace(/sha(?:256|384|512)-[A-Za-z0-9+/=]+/g, "");
+	}
+	if (
+		path &&
+		/(?:\.test\.[^/]+$|\/(?:local-fixtures|browser-tests)\/)/.test(path)
+	) {
+		// Keep numbered operands and IDs. User-visible sentences and descriptions
+		// in the same fixture still use the ordinary wording rule.
+		text = text
+			.replace(/(?:^\s*|[(:,]\s*|\bconst\s+)[t]3(?=\s*[,)=])/gi, "")
+			.replace(
+				/(?:\b(?:id|turnId|toolCallId|tool_use_id|createdAt|expect|name):\s*|\b(?:tool|done)\(\s*|^\s*)(["'])[t]3(?:-[\w-]+)?\1(?=\s*[,}])/gi,
+				"",
+			);
+	}
+	return PRODUCT_NAME.test(text);
+}
+
+const PRODUCT_REFERENCE_RULE: ContentRule = {
+	rule: "external-product-reference",
+	pattern: PRODUCT_NAME,
+};
+
 const GENERIC_CONTENT_RULES: ReadonlyArray<ContentRule> = [
+	PRODUCT_REFERENCE_RULE,
 	{ rule: "openai-api-key", pattern: /sk-[A-Za-z0-9]{20,}/ },
 	{ rule: "github-token", pattern: /ghp_[A-Za-z0-9]{20,}/ },
 	{ rule: "github-pat", pattern: /github_pat_[A-Za-z0-9_]{20,}/ },
@@ -310,7 +345,13 @@ export function contentRules(
 	];
 }
 
-function lineHasFinding(line: string, rule: ContentRule): boolean {
+function lineHasFinding(
+	line: string,
+	rule: ContentRule,
+	path?: string,
+): boolean {
+	if (rule === PRODUCT_REFERENCE_RULE)
+		return PRODUCT_NAME.test(line) && hasProductReference(line, path);
 	if (!rule.isFinding) return rule.pattern.test(line);
 	const global = new RegExp(
 		rule.pattern.source,
@@ -524,7 +565,7 @@ export function scanTrackedFiles(
 					contentRule.rule === "founder-identity"
 						? (founderLines?.[index] ?? line)
 						: line;
-				if (lineHasFinding(scannedLine, contentRule)) {
+				if (lineHasFinding(scannedLine, contentRule, path)) {
 					if (isAllowed(contentRule.rule)) continue;
 					findings.push({
 						kind: "content",
@@ -662,6 +703,7 @@ export function scanCommits(
 			}
 			for (const [index, line] of lines.entries()) {
 				for (const rule of rules) {
+					if (index < 2 && rule === PRODUCT_REFERENCE_RULE) continue;
 					if (lineHasFinding(line, rule)) {
 						findings.push({
 							kind: "commit",
