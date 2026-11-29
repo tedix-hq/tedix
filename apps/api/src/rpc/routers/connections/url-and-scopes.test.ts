@@ -9,6 +9,7 @@ import {
 	isPrivateOrLoopbackUrl,
 	logoKind,
 	mapConnectionRecord,
+	namedConnectionConsentScopes,
 	normalizeRequestedScopes,
 	parseScopesField,
 	renderableLogoUrl,
@@ -173,6 +174,49 @@ describe("scope parsing", () => {
 			}),
 		).toEqual(["provider.scope"]);
 		expect(chooseEffectiveConsentScopes({})).toBeUndefined();
+	});
+
+	it("keeps the advertised Google identity scopes when mail scopes are selected", () => {
+		const read = "https://www.googleapis.com/auth/gmail.readonly";
+		const write = "https://www.googleapis.com/auth/gmail.modify";
+		const provider = {
+			availableScopes: [read, write],
+			credentialProfile: {
+				scopeGroups: [
+					{
+						id: "identity",
+						label: "Identity",
+						scopes: ["openid", "email", "profile"],
+					},
+				],
+			},
+		};
+		expect(namedConnectionConsentScopes([read], provider)).toEqual([
+			"openid",
+			"email",
+			read,
+		]);
+		expect(namedConnectionConsentScopes(undefined, provider)).toEqual([
+			"openid",
+			"email",
+			read,
+			write,
+		]);
+		expect(namedConnectionConsentScopes([read, "profile"], provider)).toEqual([
+			"openid",
+			read,
+			"profile",
+		]);
+		expect(
+			namedConnectionConsentScopes(["mail.read"], {
+				availableScopes: ["mail.read", "openid", "email"],
+			}),
+		).toEqual(["openid", "mail.read"]);
+		expect(
+			namedConnectionConsentScopes(["mail.read"], {
+				availableScopes: ["mail.read"],
+			}),
+		).toEqual(["mail.read"]);
 	});
 
 	it("maps stored scope fields onto connection records", () => {

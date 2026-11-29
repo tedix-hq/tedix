@@ -97,6 +97,7 @@ import {
 	inferOAuthRegistrationMode,
 	inferOutboundConnectionType,
 	mapConnectionRecord,
+	namedConnectionConsentScopes,
 	resolveProviderLogoUrl,
 	stringOrNull,
 	urlParamsArray,
@@ -414,7 +415,7 @@ export const preparePersonalConnection = authedOs.preparePersonalConnection
 		return {
 			externalIdentifier: `tedix_${instance.id}`,
 			userId: requireUserId(context),
-			scopes: scopes ?? [],
+			scopes: namedConnectionConsentScopes(scopes, provider),
 		};
 	});
 
