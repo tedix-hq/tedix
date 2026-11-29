@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { asc, eq, getColumns, lte, sql } from "drizzle-orm";
 import { listGovernanceAuditEvents } from "./governance-overview";
 import { listHomeOperatorDecisionAuditEvents } from "./home-reflection";
 import { coreDb, withCoreStore } from "../core-store/scope";
@@ -6,6 +6,7 @@ import { organizations } from "../schema/organizations";
 import { updateOrganization } from "./organizations";
 import {
 	drainAuditDeliveryOutbox,
+	readAuditDrainPage,
 	readAuditEventById,
 	readAuditStores,
 	auditReadColumns,
@@ -15,7 +16,7 @@ import type { OrganizationAuditEvent } from "./durable-sqlite/organization-log-r
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../client";
-import { postgresClientView } from "../core-store/client";
+import { coreTable, postgresClientView } from "../core-store/client";
 import { configureAuditDelivery } from "./audit-delivery-context";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { pgTableDdl } from "../test/pg-schema-ddl";
@@ -1028,6 +1029,84 @@ it("caps a persistently failing organization's share of the Postgres drain page"
 		);
 	} finally {
 		logs.sqlite.close();
+		await pg.close();
+	}
+});
+
+it("builds the Postgres drain page from organization shares exactly as ranking the queue", async () => {
+	const pg = await createPGliteFacade();
+	try {
+		for (const ddl of pgTableDdl(pgAuditDeliveryOutbox))
+			await pg.engine.exec(ddl);
+		const outbox = coreTable(pg.db, auditDeliveryOutbox);
+		// The previous plan: rank the whole queue per organization.
+		const ranked = async () => {
+			const page = pg.db
+				.select({
+					...getColumns(outbox),
+					position:
+						sql<number>`ROW_NUMBER() OVER (PARTITION BY ${outbox.organizationId} ORDER BY ${outbox.timestamp}, ${outbox.id})`.as(
+							"drain_position",
+						),
+				})
+				.from(outbox)
+				.as("audit_delivery_page");
+			return pg.db
+				.select({ id: page.id })
+				.from(page)
+				.where(lte(page.position, 100))
+				.orderBy(asc(page.timestamp), asc(page.id))
+				.limit(500);
+		};
+		const queue = async (
+			backlog: readonly (readonly [org: string, rows: number, start: number])[],
+		) => {
+			await pg.engine.exec("DELETE FROM audit_delivery_outbox");
+			for (const [org, rows, start] of backlog)
+				// Seconds repeat across organizations, so ids break timestamp ties.
+				await pg.engine.query(
+					`INSERT INTO audit_delivery_outbox
+					   (id, organization_id, actor_id, actor_type, action, resource_type, timestamp)
+					 SELECT $1 || '-' || lpad(n::text, 4, '0'), $1, 'user-1', 'user', 'organization.updated', 'organization',
+					        timestamptz '2026-11-01T00:00:00Z' + ($2 + n / 3) * interval '1 second'
+					 FROM generate_series(0, $3 - 1) n`,
+					[org, start, rows],
+				);
+			const expected = (await ranked()).map((row) => row.id);
+			const page = (await readAuditDrainPage(pg.db)).map((row) => row.id);
+			expect(page).toEqual(expected);
+			return page;
+		};
+		// More organizations than one skip-scan round, behind a capped head page,
+		// with enough small tenants to fill the page past their share.
+		const many = [
+			["org-bulk", 450, 0],
+			["org-stuck", 300, 10],
+			...Array.from(
+				{ length: 45 },
+				(_, i) =>
+					[
+						`org-${String(i).padStart(2, "0")}`,
+						3 + ((i * 7) % 23),
+						100 + i,
+					] as const,
+			),
+		] as const;
+		const full = await queue(many);
+		expect(full).toHaveLength(500);
+		expect(full.filter((id) => id.startsWith("org-bulk-"))).toHaveLength(100);
+		expect(full.filter((id) => id.startsWith("org-stuck-"))).toHaveLength(100);
+		// Shares that cannot fill the page.
+		expect(
+			await queue([
+				["org-bulk", 600, 0],
+				["org-b", 40, 5],
+				["org-a", 120, 50],
+			]),
+		).toHaveLength(240);
+		// One organization only.
+		expect(await queue([["org-only", 700, 0]])).toHaveLength(100);
+	} finally {
 		await pg.close();
 	}
 });
