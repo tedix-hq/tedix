@@ -378,9 +378,16 @@ async function seedPostgres() {
 	};
 }
 
-it("uses correlated pending-index lookup with constant JSON paths on Postgres hasUnfiledRequests only", async () => {
-	const { db, engine, captured, explainBound, explainGeneric, close } =
-		await seedPostgres();
+it("probes the pending-filing index per candidate row on Postgres for has/list unfiled requests", async () => {
+	const {
+		db,
+		engine,
+		rawQuery,
+		captured,
+		explainBound,
+		explainGeneric,
+		close,
+	} = await seedPostgres();
 	try {
 		// 1. Matching case: suppressed rows + eligible rows -> true.
 		await expect(
@@ -407,28 +414,57 @@ it("uses correlated pending-index lookup with constant JSON paths on Postgres ha
 			);
 		}
 
-		// Original 200-row listUnfiledRequests preserves pre-D metadataFlag SQL, ordering, limit 200, and omits OFFSET 0.
+		// listUnfiledRequests uses the same fenced partial-index probe, walks the
+		// open-unfiled index newest first, and returns what the unfenced
+		// anti-join form returned.
 		const listed = await listUnfiledRequests(db, {
 			organizationId: ORG,
 			userId: OWNER,
 		});
 		expect(listed.map((row) => row.id)).toEqual(["open-new", "reproposed"]);
 		const listQuery = captured.at(-1)!;
-		expect(listQuery.sql).toContain("e.metadata #> $6::text[] = 'true'::jsonb");
-		expect(listQuery.sql).not.toContain("'{pending}'");
-		expect(listQuery.sql).toMatch(
-			/order by "agent_session_requests"\."source_at" desc limit \$7$/i,
+		expect(listQuery.sql).toContain(
+			"e.metadata #> '{pending}' = 'true'::jsonb",
 		);
-		expect(listQuery.sql).not.toMatch(/offset 0/i);
+		expect(listQuery.sql).not.toMatch(/::text\[\]/);
+		expect(listQuery.sql).toMatch(
+			/offset 0\)\)\) order by "agent_session_requests"\."source_at" desc limit \$6$/i,
+		);
 		expect(listQuery.params).toEqual([
 			ORG,
 			OWNER,
 			ORG,
 			"request_filing",
 			OWNER,
-			'{"pending"}',
 			200,
 		]);
+		for (const plan of [
+			await explainBound(listQuery.sql, listQuery.params),
+			await explainGeneric(listQuery.sql),
+		]) {
+			const text = plan.join("\n");
+			expect(text).toMatch(/NOT EXISTS\(SubPlan /);
+			expect(text).toMatch(
+				/Index Scan using idx_learning_event_pending_filing on learning_interaction_events e/,
+			);
+			expect(text).not.toMatch(
+				/Anti Join|Materialize|idx_learning_event_issue|idx_learning_event_filing_owner_occurred/,
+			);
+		}
+		const unfenced = await rawQuery<{ id: string }>(
+			`select r.id from agent_session_requests r
+			where r.organization_id = $1 and r.user_id = $2 and r.project_id is null
+			and r.status not in ('done', 'cancelled')
+			and not exists (select 1 from learning_interaction_events e
+				where e.organization_id = $1 and e.issue_key = 'request-filing:' || r.id
+				and e.surface = 'request_filing' and (e.metadata #>> '{ledgerOwnerId}') = $2
+				and e.metadata #> $3::text[] = 'true'::jsonb and e.occurred_at >= r.updated_at)
+			order by r.source_at desc limit 200`,
+			[ORG, OWNER, '{"pending"}'],
+		);
+		expect(listed.map((row) => row.id)).toEqual(
+			unfenced.rows.map((row) => row.id),
+		);
 
 		// Original countUnfiledRequests preserves count behavior and pre-D SQL.
 		await expect(

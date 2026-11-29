@@ -393,14 +393,14 @@ function unfiledRequestPredicate(
 	db: DbQueryClient,
 	agentSessionRequests: ReturnType<typeof filingTables>["agentSessionRequests"],
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
-	options?: { fencePendingLookup?: boolean },
 ) {
 	const postgres = coreStore(db) === "postgres";
-	const fencePendingLookup = postgres && options?.fencePendingLookup === true;
-	const pendingFlag = fencePendingLookup
+	// A constant JSON path lets Postgres prove idx_learning_event_pending_filing's
+	// partial predicate; a bound path parameter cannot match it in a generic plan.
+	const pendingFlag = postgres
 		? sql`e.metadata #> '{pending}' = 'true'::jsonb`
 		: metadataFlag(db, sql`e.metadata`, "pending");
-	const pendingLookupFence = fencePendingLookup ? sql` offset 0` : sql``;
+	const pendingLookupFence = postgres ? sql` offset 0` : sql``;
 	return and(
 		eq(agentSessionRequests.organizationId, owner.organizationId),
 		eq(agentSessionRequests.userId, owner.userId),
@@ -408,9 +408,10 @@ function unfiledRequestPredicate(
 		sql`${agentSessionRequests.status} not in ('done', 'cancelled')`,
 		// The unary + keeps the owner term off the owner/occurred index on D1 so
 		// the probe seeks this one request's pending filing by issue key.
-		// On Postgres, hasUnfiledRequests isolates the fixed pending JSON key and
-		// OFFSET 0 fence so the planner runs a correlated partial-index lookup per
-		// candidate row instead of pulling the subquery up into an anti-join.
+		// On Postgres, the OFFSET 0 fence keeps the planner from pulling the
+		// subquery up into an anti-join that reads every filing event of the
+		// organization; it runs one partial-index lookup per open candidate row
+		// instead, walked in source_at order so the LIMIT stops the walk early.
 		sql`not exists (select 1 from learning_interaction_events e where e.organization_id = ${owner.organizationId} and e.issue_key = 'request-filing:' || ${agentSessionRequests.id} and e.surface = ${FILING_SURFACE} and ${postgres ? ledgerOwner(db, sql`e.metadata`) : sql`+${ledgerOwner(db, sql`e.metadata`)}`} = ${owner.userId} and ${pendingFlag} and e.occurred_at >= ${agentSessionRequests.updatedAt}${pendingLookupFence})`,
 	);
 }
@@ -436,11 +437,7 @@ export async function hasUnfiledRequests(
 	const rows = await db
 		.select({ id: agentSessionRequests.id })
 		.from(agentSessionRequests)
-		.where(
-			unfiledRequestPredicate(db, agentSessionRequests, owner, {
-				fencePendingLookup: true,
-			}),
-		)
+		.where(unfiledRequestPredicate(db, agentSessionRequests, owner))
 		.limit(1);
 	return rows.length > 0;
 }
