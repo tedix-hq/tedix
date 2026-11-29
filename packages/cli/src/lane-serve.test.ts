@@ -7314,7 +7314,8 @@ describe("dispatcher admission", () => {
 				control.proofError = undefined;
 				control.commits = ["b".repeat(40)];
 			}
-			for (let n = 0; n < (state === "offline" ? 6 : 1); n++) {
+			const checks = state === "offline" ? MAX_SETTLEMENT_RETRIES : 1;
+			for (let n = 0; n < checks; n++) {
 				saved.recheckAt = 0;
 				writeFileSync(path, JSON.stringify(saved));
 				await restart().tick();
@@ -7336,7 +7337,11 @@ describe("dispatcher admission", () => {
 				state === "recovered" ? 1 : 0,
 			);
 			expect(events.filter((e) => e.verb === "heartbeat")).toHaveLength(
-				state === "offline" ? 7 : state === "recovered" ? 2 : 1,
+				state === "offline"
+					? MAX_SETTLEMENT_RETRIES
+					: state === "recovered"
+						? 2
+						: 1,
 			);
 			if (state === "recovered") {
 				expect(saved.phase).toBe("settled");
@@ -7411,6 +7416,7 @@ describe("dispatcher admission", () => {
 			"cursor",
 			"opencode",
 			"devin",
+			"thread-host",
 			"tedi",
 			"any-local",
 		]);
