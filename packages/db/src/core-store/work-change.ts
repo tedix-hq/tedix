@@ -17,29 +17,31 @@ export interface WorkItemChange {
 	workItemId: string;
 }
 
-type WorkItemChangeSink = (changes: WorkItemChange[]) => void;
+export type CoreChange = WorkItemChange | { workspaceId: string };
 
-let sink: WorkItemChangeSink | undefined;
+type CoreChangeSink = (changes: CoreChange[]) => void;
+
+let sink: CoreChangeSink | undefined;
 const notes = new AsyncLocalStorage<Map<string, WorkItemChange>>();
 
 /** The Worker that can deliver announcements installs its sender once. */
-export function installWorkItemChangeSink(next?: WorkItemChangeSink): void {
+export function installCoreChangeSink(next?: CoreChangeSink): void {
 	sink = next;
 }
 
 /** Relay via the private API binding when this Worker does not own the signal DO. */
-export function relayWorkItemChanges(
+export function relayCoreChanges(
 	binding: unknown,
-	changes: WorkItemChange[],
+	changes: CoreChange[],
 	waitUntil: (promise: Promise<unknown>) => void,
 ): void {
 	const api = binding as
-		| { announceWorkItemChanges(changes: WorkItemChange[]): Promise<void> }
+		| { announceCoreChanges(changes: CoreChange[]): Promise<void> }
 		| undefined;
 	if (!api) return;
 	waitUntil(
 		Promise.resolve()
-			.then(() => api.announceWorkItemChanges(changes))
+			.then(() => api.announceCoreChanges(changes))
 			.catch(() => undefined),
 	);
 }
@@ -52,7 +54,12 @@ export function announceCommittedWorkItemChange(
 	deliver([{ orgId, workItemId }]);
 }
 
-function deliver(changes: WorkItemChange[]): void {
+/** Workspace events are committed independently of the caller's store scope. */
+export function announceCommittedWorkspaceChange(workspaceId: string): void {
+	deliver([{ workspaceId }]);
+}
+
+function deliver(changes: CoreChange[]): void {
 	try {
 		sink?.(changes);
 	} catch {

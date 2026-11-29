@@ -10,6 +10,8 @@ import {
 	listOsWorkspaceEventsAfter,
 } from "@tedix/db/queries/os-workspace-events";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import { sleep } from "@tedix/worker-kit/sleep";
+import { subscribeToChangeSignal } from "../../services/work-change-signal";
 
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import {
@@ -65,8 +67,8 @@ const access = collaborator.access
 		);
 		return { role: access.role!, leave: workspaceLeaveStatus(access) };
 	});
-/** How often a held request looks for a newer event. */
-const EVENT_POLL_MS = 1_500;
+/** Recheck even if the signal is lost or the writer has no signal binding. */
+const EVENT_RECHECK_MS = 10_000;
 const EVENT_PAGE_LIMIT = 50;
 
 const events = collaborator.events
@@ -74,12 +76,12 @@ const events = collaborator.events
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"The handler requires a signed-in human and rechecks their workspace permission graph on every poll, so revoked access ends the stream.",
+					"The handler requires a signed-in human and rechecks their workspace permission graph on wake, so revoked access ends the stream.",
 			},
 			"apps:read",
 		),
 	)
-	.handler(async ({ input, context }) => {
+	.handler(async ({ input, context, signal }) => {
 		const db = coreQueryDb(context.env);
 		const full = () =>
 			requireWorkspaceCollaboratorAccess(
@@ -88,8 +90,7 @@ const events = collaborator.events
 				"metadata.read",
 			);
 		const { callerId } = await full();
-		// Rechecks every 1.5 s read the fenced role cache: one fence read per
-		// poll, and a revoke advances the fence, so the next poll ends the stream.
+		// A revoke advances the role fence. Recheck it before reading on wake.
 		const check = async () => {
 			if (context.authType !== "user") return void (await full());
 			const role = await readWorkspaceSessionRole(
@@ -109,25 +110,43 @@ const events = collaborator.events
 				kinds: [],
 			};
 		}
-		const deadline = Date.now() + (input.waitMs ?? 20_000);
-		for (;;) {
-			const found = await listOsWorkspaceEventsAfter(db, {
-				workspaceId: input.workspaceId,
-				after: input.after,
-				limit: EVENT_PAGE_LIMIT,
-			});
-			const last = found.at(-1);
-			if (last) {
-				return {
-					cursor: last.cursor,
-					kinds: [...new Set(found.map((event) => event.kind))],
-				};
+		const { after, workspaceId } = input;
+		const waitMs = input.waitMs ?? 20_000;
+		const deadline = Date.now() + waitMs;
+		let subscription = waitMs
+			? await subscribeToChangeSignal(context.env, { workspaceId })
+			: null;
+		try {
+			for (;;) {
+				signal?.throwIfAborted();
+				const found = await listOsWorkspaceEventsAfter(db, {
+					workspaceId,
+					after,
+					limit: EVENT_PAGE_LIMIT,
+				});
+				const last = found.at(-1);
+				if (last) {
+					return {
+						cursor: last.cursor,
+						kinds: [...new Set(found.map((event) => event.kind))],
+					};
+				}
+				const remaining = deadline - Date.now();
+				if (remaining <= 0) return { cursor: after, kinds: [] };
+
+				const delay = Math.min(remaining, EVENT_RECHECK_MS);
+				if (subscription) {
+					if ((await subscription.next(delay, signal)) === "closed") {
+						subscription.close();
+						subscription = null;
+					}
+				} else {
+					await sleep(delay, signal);
+				}
+				await check();
 			}
-			if (Date.now() + EVENT_POLL_MS > deadline) {
-				return { cursor: input.after, kinds: [] };
-			}
-			await new Promise((resolve) => setTimeout(resolve, EVENT_POLL_MS));
-			await check();
+		} finally {
+			subscription?.close();
 		}
 	});
 

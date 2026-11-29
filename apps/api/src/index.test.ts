@@ -412,9 +412,9 @@ describe("Work change relay", () => {
 				{ waitUntil } as ExecutionContext,
 				{ MACHINE_CONNECTIONS: { getByName } } as unknown as CloudflareEnv,
 			);
-			const { relayWorkItemChanges } =
+			const { relayCoreChanges } =
 				await import("@tedix/db/core-store/work-change");
-			relayWorkItemChanges(
+			relayCoreChanges(
 				binding,
 				[{ orgId: "org-1", workItemId: "item-1" }],
 				waitUntil,

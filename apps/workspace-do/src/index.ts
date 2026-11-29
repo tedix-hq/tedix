@@ -19,8 +19,8 @@ import {
 	WorkerEntrypoint,
 } from "cloudflare:workers";
 import {
-	installWorkItemChangeSink,
-	relayWorkItemChanges,
+	installCoreChangeSink,
+	relayCoreChanges,
 } from "@tedix/db/core-store/work-change";
 import type {
 	DocumentTransfer,
@@ -61,8 +61,8 @@ import { personChatsName, type PersonChatsOwner } from "./person-chats";
 import type { AgentRunReport } from "./run-report";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 
-installWorkItemChangeSink((changes) =>
-	relayWorkItemChanges(workerEnv.API_SERVICE, changes, waitUntil),
+installCoreChangeSink((changes) =>
+	relayCoreChanges(workerEnv.API_SERVICE, changes, waitUntil),
 );
 
 export { TurnFacet, WorkspaceBindingLoopback, WorkspaceDO } from "./do";

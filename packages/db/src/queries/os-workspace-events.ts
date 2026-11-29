@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, lt } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
+import { announceCommittedWorkspaceChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
 import {
 	type OsWorkspaceEventRow,
@@ -28,6 +29,7 @@ export async function recordOsWorkspaceEvent(
 		.values({ workspaceId: params.workspaceId, kind: params.kind })
 		.returning({ cursor: osWorkspaceEvents.seq });
 	if (!row) throw new Error("OS workspace event insert returned no row");
+	announceCommittedWorkspaceChange(params.workspaceId);
 	if (row.cursor % PRUNE_EVERY === 0) {
 		await db
 			.delete(osWorkspaceEvents)

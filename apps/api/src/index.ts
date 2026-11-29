@@ -36,15 +36,14 @@ import {
 	type WorkflowStep,
 } from "cloudflare:workers";
 import {
-	installWorkItemChangeSink,
-	type WorkItemChange,
+	installCoreChangeSink,
+	type CoreChange,
 } from "@tedix/db/core-store/work-change";
-import { announceWorkItemChanges } from "./services/work-change-signal";
+import { announceCoreChanges } from "./services/work-change-signal";
 
-// Writes anywhere in this Worker (requests, objects, workflows) wake the
-// `workItems.wait` calls watching their Work Items.
-installWorkItemChangeSink((changes) =>
-	announceWorkItemChanges(workerEnv, changes, waitUntil),
+// Writes throughout this Worker wake Work Item and workspace waiters.
+installCoreChangeSink((changes) =>
+	announceCoreChanges(workerEnv, changes, waitUntil),
 );
 
 // Durable Objects (wrangler.jsonc durable_objects bindings) must be exported
@@ -165,8 +164,8 @@ async function serveFetch(
  * unreachable from a public request.
  */
 export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
-	async announceWorkItemChanges(changes: WorkItemChange[]): Promise<void> {
-		announceWorkItemChanges(this.env, changes, (promise) =>
+	async announceCoreChanges(changes: CoreChange[]): Promise<void> {
+		announceCoreChanges(this.env, changes, (promise) =>
 			this.ctx.waitUntil(promise),
 		);
 	}
@@ -292,8 +291,8 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 
 /** Dedicated RPC capability for the workspace store; no public HTTP route. */
 export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
-	async announceWorkItemChanges(changes: WorkItemChange[]): Promise<void> {
-		announceWorkItemChanges(this.env, changes, (promise) =>
+	async announceCoreChanges(changes: CoreChange[]): Promise<void> {
+		announceCoreChanges(this.env, changes, (promise) =>
 			this.ctx.waitUntil(promise),
 		);
 	}

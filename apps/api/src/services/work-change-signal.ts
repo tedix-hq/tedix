@@ -1,19 +1,10 @@
 /**
- * Push signals for `workItems.wait`: one Durable Object per organization and
- * Work Item, hosted by the `MACHINE_CONNECTIONS` binding under names that
- * cannot collide with a machine's (`work-change:<org>:<item>`).
- *
- * A waiter opens a socket to the object before it reads, then sleeps until
- * the object relays an announcement. Writers note their Work Items through
- * `@tedix/db/core-store/work-change`; once their scope settles, this Worker's
- * sink announces each one. The signal carries no data: the waiter always
- * reads the database for what changed, so a lost or extra signal can delay a
- * change or cost a read, never alter a result.
- *
- * Loaded at Worker startup by the entrypoint and the Durable Object, so it
- * imports nothing heavy.
+ * Push signals for Work Item and workspace waits. A waiter subscribes before
+ * reading, then sleeps until the Durable Object relays a signal. Signals
+ * carry no data. Names under MACHINE_CONNECTIONS are separate from machines
+ * and the Work Item names retain their original organization scope.
  */
-import type { WorkItemChange } from "@tedix/db/core-store/work-change";
+import type { CoreChange } from "@tedix/db/core-store/work-change";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "./machine-connection-do";
 
@@ -25,20 +16,22 @@ type SignalEnv = {
 	MACHINE_CONNECTIONS?: DurableObjectNamespace<MachineConnectionDO>;
 };
 
-function signalStub(env: unknown, change: WorkItemChange) {
+function signalStub(env: unknown, change: CoreChange) {
 	const namespace = (env as SignalEnv).MACHINE_CONNECTIONS;
 	if (!namespace) return null;
 	return durableObjectStubByName(
 		namespace,
 		env,
-		`work-change:${change.orgId}:${change.workItemId}`,
+		"workspaceId" in change
+			? `workspace-change:${change.workspaceId}`
+			: `work-change:${change.orgId}:${change.workItemId}`,
 	);
 }
 
 /** Announce settled writes; a failed announcement only delays a waiter. */
-export function announceWorkItemChanges(
+export function announceCoreChanges(
 	env: unknown,
-	changes: WorkItemChange[],
+	changes: CoreChange[],
 	waitUntil: (promise: Promise<unknown>) => void,
 ): void {
 	for (const change of changes) {
@@ -50,7 +43,7 @@ export function announceWorkItemChanges(
 
 export type WorkChangeWake = "changed" | "closed" | "timeout";
 
-/** The waiter's end of a hibernated socket to one Work Item's object. */
+/** The waiter's end of a hibernated socket to the signal object. */
 export class WorkChangeSubscription {
 	#announced = false;
 	#closed = false;
@@ -113,9 +106,9 @@ export class WorkChangeSubscription {
  * Subscribe before reading. Null when this installation has no binding or the
  * object cannot be reached; the caller then polls.
  */
-export async function subscribeToWorkItemChanges(
+export async function subscribeToChangeSignal(
 	env: unknown,
-	change: WorkItemChange,
+	change: CoreChange,
 ): Promise<WorkChangeSubscription | null> {
 	const stub = signalStub(env, change);
 	if (!stub) return null;

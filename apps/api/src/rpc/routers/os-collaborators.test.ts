@@ -8,6 +8,8 @@ import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
+import { announceCoreChanges } from "../../services/work-change-signal";
 import * as conversationAccess from "@tedix/db/queries/kernel-conversation-access";
 import {
 	kernelConversations,
@@ -663,6 +665,88 @@ describe("workspace collaborators", () => {
 		await expect(
 			as(env, STRANGER).events({ workspaceId }),
 		).rejects.toMatchObject(DENIED);
+	});
+
+	it("wakes on committed workspace events and rechecks access before returning hints", async () => {
+		const { env, workspaceId } = await seed();
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			installCoreChangeSink();
+			vi.useRealTimers();
+		});
+		const sockets = new Map<string, Set<EventTarget>>();
+		const getByName = vi.fn((name: string) => ({
+			fetch: async () => {
+				const socket = Object.assign(new EventTarget(), {
+					accept() {},
+					close() {
+						sockets.get(name)?.delete(socket);
+					},
+				});
+				sockets.set(name, (sockets.get(name) ?? new Set()).add(socket));
+				return { status: 101, webSocket: socket };
+			},
+			announceWorkChange: async () => {
+				for (const socket of sockets.get(name) ?? [])
+					socket.dispatchEvent(new Event("message"));
+			},
+		}));
+		Object.assign(env, { MACHINE_CONNECTIONS: { getByName } });
+		installCoreChangeSink((changes) =>
+			announceCoreChanges(env, changes, () => {}),
+		);
+
+		const owner = as(env, ROBIN);
+		const { cursor } = await owner.events({ workspaceId });
+		const ownerResult = vi.fn();
+		const pending = owner
+			.events({ workspaceId, after: cursor })
+			.then(ownerResult);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(getByName).toHaveBeenLastCalledWith(
+			`workspace-change:${workspaceId}`,
+		);
+		expect(ownerResult).not.toHaveBeenCalled();
+		await owner.add({ workspaceId, email: "zoe@example.test", role: "use" });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(ownerResult).toHaveBeenCalledWith({
+			cursor: expect.any(Number),
+			kinds: ["access"],
+		});
+		await pending;
+
+		const guest = as(env, ZOE);
+		const baseline = await guest.events({ workspaceId });
+		const guestResult = vi.fn();
+		const guestWait = guest
+			.events({ workspaceId, after: baseline.cursor })
+			.catch(guestResult);
+		await vi.advanceTimersByTimeAsync(0);
+		await owner.remove({ workspaceId, target: { kind: "user", userId: ZOE } });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(guestResult).toHaveBeenCalledWith(expect.objectContaining(DENIED));
+		await guestWait;
+		expect(sockets.get(`workspace-change:${workspaceId}`)?.size).toBe(0);
+	});
+
+	it("finds a missed workspace signal on the bounded fallback read", async () => {
+		const { env, workspaceId } = await seed();
+		vi.useFakeTimers();
+		onTestFinished(() => vi.useRealTimers());
+		const owner = as(env, ROBIN);
+		const { cursor } = await owner.events({ workspaceId });
+		const result = vi.fn();
+		const pending = owner.events({ workspaceId, after: cursor }).then(result);
+		await vi.advanceTimersByTimeAsync(0);
+		await owner.add({ workspaceId, email: "kai@example.test", role: "use" });
+		await vi.advanceTimersByTimeAsync(9_999);
+		expect(result).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(result).toHaveBeenCalledWith({
+			cursor: expect.any(Number),
+			kinds: ["access"],
+		});
+		await pending;
 	});
 
 	it("gives an unrelated user a generic FORBIDDEN with no workspace metadata", async () => {

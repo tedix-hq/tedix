@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/work-wait";
 import { readWorkWaitPage } from "@tedix/db/queries/work-items/wait";
 import { createError, ErrorCodes, withAuthorization } from "../../orpc";
-import { subscribeToWorkItemChanges } from "../../../services/work-change-signal";
+import { subscribeToChangeSignal } from "../../../services/work-change-signal";
 import { assertWorkItemAccess, authOs } from "./policy-helpers";
 
 const readerOs = authOs.use(
@@ -57,7 +57,7 @@ export const waitProcedure = readerOs.wait.handler(
 		// Request waits, and any wait whose object cannot be reached, poll with
 		// back-off instead.
 		let subscription = item
-			? await subscribeToWorkItemChanges(context.env, {
+			? await subscribeToChangeSignal(context.env, {
 					orgId: item.orgId,
 					workItemId: item.id,
 				})
@@ -145,7 +145,7 @@ export const waitProcedure = readerOs.wait.handler(
 					);
 					if (wake === "closed") {
 						subscription.close();
-						subscription = await subscribeToWorkItemChanges(context.env, {
+						subscription = await subscribeToChangeSignal(context.env, {
 							orgId: item.orgId,
 							workItemId: item.id,
 						});

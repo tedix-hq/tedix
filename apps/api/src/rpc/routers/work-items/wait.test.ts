@@ -52,7 +52,7 @@ vi.mock("../work-interactions", async () => {
 });
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
-	installWorkItemChangeSink,
+	installCoreChangeSink,
 	noteWorkItemChange,
 } from "@tedix/db/core-store/work-change";
 import { waitProcedure } from "./wait";
@@ -111,7 +111,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.useRealTimers();
-	installWorkItemChangeSink();
+	installCoreChangeSink();
 	sqlite.close();
 });
 /**
@@ -137,12 +137,14 @@ function connectSignalHub() {
 			}),
 		},
 	} as unknown as BaseContext["env"];
-	installWorkItemChangeSink((changes) => {
-		for (const change of changes)
+	installCoreChangeSink((changes) => {
+		for (const change of changes) {
+			if ("workspaceId" in change) continue;
 			for (const socket of sockets.get(
 				`work-change:${change.orgId}:${change.workItemId}`,
 			) ?? [])
 				socket.dispatchEvent(new Event("message"));
+		}
 	});
 }
 /** A writer's scope: the write, its note, and the announcement once it settles. */

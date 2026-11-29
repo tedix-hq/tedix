@@ -1,7 +1,7 @@
 import { env as workerEnv, waitUntil } from "cloudflare:workers";
 import {
-	installWorkItemChangeSink,
-	relayWorkItemChanges,
+	installCoreChangeSink,
+	relayCoreChanges,
 } from "@tedix/db/core-store/work-change";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { setD1LedgerOrganization, withD1Ledger } from "@tedix/db/slow-query";
@@ -2529,8 +2529,8 @@ const worker = {
 	},
 };
 
-installWorkItemChangeSink((changes) =>
-	relayWorkItemChanges(workerEnv.API_SERVICE, changes, waitUntil),
+installCoreChangeSink((changes) =>
+	relayCoreChanges(workerEnv.API_SERVICE, changes, waitUntil),
 );
 
 export default {
