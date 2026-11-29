@@ -142,6 +142,7 @@ async function fixture({
 		description?: string;
 		projectId?: string;
 		riskLevel?: "low";
+		runtimeAppProof?: import("@tedix/api-contract/schemas/work-items").RuntimeAppProofTarget;
 		expectedWorkItemVersion?: number;
 	}) =>
 		updateSpecificationProcedure["~orpc"].handler!({
@@ -154,6 +155,22 @@ async function fixture({
 		});
 	return { db, sqlite, context, item, update };
 }
+
+it("does not let an external specification grant bind a runtime app proof target", async () => {
+	const { update } = await fixture();
+	await expect(
+		update({
+			id,
+			expectedWorkItemVersion: 1,
+			runtimeAppProof: {
+				workspaceId: id,
+				gadgetId: id,
+				revisionId: id,
+				revision: 1,
+			},
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
 
 describe("verified native artifact completion", () => {
 	it.each(["native_sheet_revision", "runtime_app_revision"] as const)(

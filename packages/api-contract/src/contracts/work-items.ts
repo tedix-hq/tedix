@@ -154,6 +154,7 @@ import {
 	WorkItemRelationSchema,
 	WorkItemRelationTypeSchema,
 	WorkItemSchema,
+	RuntimeAppProofTargetSchema,
 } from "../schemas/work-items";
 
 const JsonRecordSchema = z.record(z.string(), z.unknown());
@@ -849,6 +850,9 @@ export const workItemsContract = oc
 						"The executor's type and ID. Owners, admins and the Work's tedi steward may set it. External agents codex and claude-code queue a fresh session on accepted Work.",
 					),
 					laneDispatch: LaneDispatchPlanSchema.optional(),
+					runtimeAppProof: RuntimeAppProofTargetSchema.optional().describe(
+						"Owner/admin only. Bind an existing installed workspace app revision as the Work settlement proof target. Requires the exact Work version and no active Attempt.",
+					),
 					delegationDepth: z
 						.number()
 						.int()

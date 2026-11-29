@@ -322,6 +322,76 @@ async function workItemProjectMovePurpose(
 export const updateSpecificationProcedure =
 	factoryOs.updateSpecification.handler(async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
+		if (input.runtimeAppProof) {
+			const actor = {
+				type: "user" as const,
+				id: await requireOwnerAdminWorkItemAuthor(
+					context,
+					workItem.orgId,
+					"Runtime app proof configuration",
+				),
+			};
+			if (
+				input.expectedWorkItemVersion === undefined ||
+				Object.keys(input).some(
+					(key) =>
+						!["id", "expectedWorkItemVersion", "runtimeAppProof"].includes(key),
+				)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Set the runtime app proof target separately with the exact Work version",
+				);
+			if (input.expectedWorkItemVersion !== workItem.version)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Work changed before proof configuration",
+				);
+			if (workItem.workKind !== "coding" || workItem.disposition !== "accepted")
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Runtime app proof requires accepted coding Work",
+				);
+			if (
+				workItem.metadata?.artifactKind &&
+				workItem.metadata.artifactKind !== "runtime_app_revision"
+			)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Work already uses a different artifact proof type",
+				);
+			const { requireWorkspaceCollaboratorAccess } =
+				await import("../../../services/os-workspace-collaborators");
+			const { workspace } = await requireWorkspaceCollaboratorAccess(
+				context,
+				input.runtimeAppProof.workspaceId,
+				"app.connect",
+			);
+			if (workspace.organizationId !== workItem.orgId)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Runtime app proof must belong to the Work organization",
+				);
+			const { installedRuntimeAppProblem } =
+				await import("./closeout-artifact");
+			const problem = await installedRuntimeAppProblem(
+				context,
+				workItem.orgId,
+				input.runtimeAppProof,
+			);
+			if (problem) throw createError(ErrorCodes.BAD_REQUEST, problem);
+			try {
+				return await updateWorkItemSpecification(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					actor,
+					expectedWorkItemVersion: input.expectedWorkItemVersion,
+					runtimeAppProof: input.runtimeAppProof,
+				});
+			} catch (error) {
+				rethrowWorkItemWriteError(error);
+			}
+		}
 		if (
 			input.projectId &&
 			input.executorReference &&

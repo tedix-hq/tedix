@@ -19,6 +19,7 @@ import {
 } from "@tedix/api-contract/utils/card-secrets";
 import {
 	type LaneDispatchPlan,
+	type RuntimeAppProofTarget,
 	type WorkExecutorReference,
 	isLaneReadyExecutorReference,
 	laneDispatchModelRequirement,
@@ -1445,6 +1446,7 @@ export async function updateWorkItemSpecification(
 		actor: WorkActor;
 		executorReference?: WorkExecutorReference;
 		laneDispatch?: LaneDispatchPlan;
+		runtimeAppProof?: RuntimeAppProofTarget;
 		/** Validated by the caller. */
 		projectId?: string;
 		title?: string;
@@ -1504,7 +1506,10 @@ export async function updateWorkItemSpecification(
 		| undefined;
 	const laneDispatch =
 		requestedDispatch ??
-		(!priorityOnly && prior.dispatchState === "held" && priorDispatch?.reason
+		(!params.runtimeAppProof &&
+		!priorityOnly &&
+		prior.dispatchState === "held" &&
+		priorDispatch?.reason
 			? { state: "ready" as const }
 			: undefined);
 	// The model requirement is owner-controlled: a signed-in owner's plan write
@@ -1549,6 +1554,12 @@ export async function updateWorkItemSpecification(
 		.set({
 			metadata: {
 				...(clearNeedsProject ? sortedMetadata : prior.metadata),
+				...(params.runtimeAppProof
+					? {
+							artifactKind: "runtime_app_revision",
+							artifactRuntimeApp: params.runtimeAppProof,
+						}
+					: {}),
 				// A person who names the tool keeps the task on it: routing and
 				// failover move only Work that a person left to them, which
 				// includes choosing "any-local".
@@ -1626,7 +1637,7 @@ export async function updateWorkItemSpecification(
 					params.expectedWorkItemVersion ?? prior.version,
 				),
 				eq(storeWorkItems.version, prior.version),
-				requestedDispatch === undefined
+				requestedDispatch === undefined && !params.runtimeAppProof
 					? undefined
 					: sql`NOT EXISTS (
 					SELECT 1 FROM ${storeWorkAttempts}
@@ -1653,6 +1664,9 @@ export async function updateWorkItemSpecification(
 			ownerStarted:
 				dispatch && Boolean(requestedExecutor || params.laneDispatch),
 			...(projectMove ? { projectMove } : {}),
+			...(params.runtimeAppProof
+				? { runtimeAppProof: params.runtimeAppProof }
+				: {}),
 			...(params.priority !== undefined && params.priority !== prior.priority
 				? { priority: { from: prior.priority, to: params.priority } }
 				: {}),

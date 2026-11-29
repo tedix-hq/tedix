@@ -142,6 +142,32 @@ it("a runner's hold stays until the Work is revised, and the revision makes it r
 	expect(
 		sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get()?.n,
 	).toBe(0);
+	const proof = {
+		workspaceId: "workspace",
+		gadgetId: "gadget",
+		revisionId: "app-revision",
+		revision: 3,
+	};
+	const proofUpdate = {
+		...base,
+		expectedWorkItemVersion: held.version,
+		runtimeAppProof: proof,
+	};
+	sqlite.exec(
+		"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at,runtime_state) VALUES('active','org-acme','work','external_agent','codex',1,'2026-11-19','2026-11-19','running')",
+	);
+	await expect(updateWorkItemSpecification(db, proofUpdate)).rejects.toThrow();
+	sqlite.exec("DELETE FROM work_attempts WHERE id='active'");
+	const configured = await updateWorkItemSpecification(db, proofUpdate);
+	expect(configured).toMatchObject({
+		dispatchState: "held",
+		metadata: {
+			laneDispatch: held.metadata?.laneDispatch,
+			artifactKind: "runtime_app_revision",
+			artifactRuntimeApp: proof,
+		},
+	});
+	expect(configured.admissionSpecRevision).not.toBe(held.admissionSpecRevision);
 	const revised = await updateWorkItemSpecification(db, {
 		...base,
 		description: "A repaired brief",

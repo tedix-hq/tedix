@@ -469,6 +469,13 @@ const SettlementEvidence = {
 	evidenceId: z.uuid(),
 	evidenceUri: z.string().min(1).max(2000),
 };
+export const RuntimeAppProofTargetSchema = z.strictObject({
+	workspaceId: z.uuid(),
+	gadgetId: z.uuid(),
+	revision: z.number().int().positive(),
+	revisionId: z.uuid(),
+});
+export type RuntimeAppProofTarget = z.infer<typeof RuntimeAppProofTargetSchema>;
 
 export const WorkAttemptSettlementSchema = z.discriminatedUnion("mode", [
 	z.strictObject({
@@ -510,10 +517,7 @@ export const WorkAttemptSettlementSchema = z.discriminatedUnion("mode", [
 	z.strictObject({
 		mode: z.literal("runtime_app_revision"),
 		...SettlementEvidence,
-		workspaceId: z.uuid(),
-		gadgetId: z.uuid(),
-		revision: z.number().int().positive(),
-		revisionId: z.uuid(),
+		...RuntimeAppProofTargetSchema.shape,
 	}),
 	z.strictObject({
 		mode: z.literal("skill_revision"),

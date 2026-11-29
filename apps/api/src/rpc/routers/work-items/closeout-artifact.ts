@@ -1,4 +1,7 @@
-import type { WorkAttemptSettlement } from "@tedix/api-contract/schemas/work-items";
+import type {
+	RuntimeAppProofTarget,
+	WorkAttemptSettlement,
+} from "@tedix/api-contract/schemas/work-items";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
@@ -117,7 +120,15 @@ export async function artifactCloseoutProblem(
 			`tedix://workspaces/${proof.workspaceId}/gadgets/${proof.gadgetId}/revisions/${proof.revisionId}`
 	)
 		return "The app revision does not match the accepted runtime app.";
-	const scope = { organizationId: work.orgId, gadgetId: proof.gadgetId };
+	return installedRuntimeAppProblem(context, work.orgId, proof);
+}
+
+export async function installedRuntimeAppProblem(
+	context: BaseContext,
+	organizationId: string,
+	proof: RuntimeAppProofTarget,
+): Promise<string | undefined> {
+	const scope = { organizationId, gadgetId: proof.gadgetId };
 	const gadget = await getOsGadget(context.db, scope);
 	if (
 		gadget?.status !== "active" ||
