@@ -201,7 +201,7 @@ function fixture() {
 		size = 6,
 		mimeType = "video/mp4",
 		bytes = new Uint8Array(size),
-		filename = "demo.mp4",
+		filename = "demo.bin",
 		chatOnly?: true,
 	) {
 		const ticket = await request({
@@ -930,6 +930,29 @@ describe("workspace file content validation", () => {
 			);
 		},
 	);
+	it("serves a non-video octet-stream upload named .mov as an attachment", async () => {
+		const f = fixture();
+		const bytes = ascii("Not a QuickTime movie");
+		const { ticket, receipts } = await f.upload(
+			bytes.length,
+			"application/octet-stream",
+			bytes,
+			"clip.mov",
+		);
+		const ref = { workspaceId: W, resourceId: ticket.resourceId };
+		await f.confirm({ ...ref, parts: receipts });
+		const file = await f.get(ref);
+		const response = await serveWorkspaceFile(
+			new Request(new URL(file.url.replace(/^\/api/, ""), f.env.API_URL)),
+			f.env,
+			{ organizationId: "fictional-a", ...ref },
+		);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toBe(
+			"application/octet-stream",
+		);
+		expect(response.headers.get("Content-Disposition")).toMatch(/^attachment/);
+	});
 	it("keeps SVG, HTML and unvalidated legacy manifests attachment-only", async () => {
 		for (const mime of ["image/svg+xml", "text/html"]) {
 			expect(workspaceFileInlineMime(mime)).toBeNull();

@@ -5,7 +5,7 @@ import {
 	WORKSPACE_FILE_PART_BYTES,
 	workspaceFileReadAction,
 	workspaceFileMediaKind,
-	workspaceAudioTypeFromFilename,
+	workspaceMediaTypeFromFilename,
 	type WorkspaceChatFileInput,
 	type WorkspaceFilePart,
 	workspaceFileKey,
@@ -325,7 +325,7 @@ async function validateUploadedFile(
 	const claimedMime = manifest.mimeType.toLowerCase();
 	const candidateMime =
 		claimedMime === "application/octet-stream"
-			? (workspaceAudioTypeFromFilename(manifest.filename) ?? claimedMime)
+			? (workspaceMediaTypeFromFilename(manifest.filename) ?? claimedMime)
 			: claimedMime;
 	manifest.mimeType = workspaceFileMimeMatches(
 		candidateMime,
@@ -611,10 +611,10 @@ export const getFile = read.resources.getFile
 		let mimeType = manifest.mimeValidated
 			? manifest.mimeType
 			: "application/octet-stream";
-		const legacyAudio =
+		const inferredMime =
 			mimeType === "application/octet-stream" &&
-			workspaceAudioTypeFromFilename(manifest.filename);
-		if (legacyAudio) {
+			workspaceMediaTypeFromFilename(manifest.filename);
+		if (inferredMime) {
 			const prefix = await context.env.SKILL_ARTIFACTS.get(
 				workspaceFileKey(organizationId, workspaceId, resourceId),
 				{ range: { offset: 0, length: Math.min(manifest.size, 512) } },
@@ -622,11 +622,11 @@ export const getFile = read.resources.getFile
 			if (
 				prefix &&
 				workspaceFileMimeMatches(
-					legacyAudio,
+					inferredMime,
 					new Uint8Array(await prefix.arrayBuffer()),
 				)
 			)
-				mimeType = legacyAudio;
+				mimeType = inferredMime;
 		}
 		return {
 			filename: manifest.filename,

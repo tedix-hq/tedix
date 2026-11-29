@@ -9,11 +9,14 @@ export const WORKSPACE_FILE_IMAGE_TYPES: readonly string[] = [
 	"image/gif",
 	"image/avif",
 ];
-export const WORKSPACE_FILE_VIDEO_TYPES: readonly string[] = [
-	"video/mp4",
-	"video/webm",
-	"video/quicktime",
-];
+const VIDEO_TYPES_BY_EXTENSION = {
+	mp4: "video/mp4",
+	webm: "video/webm",
+	mov: "video/quicktime",
+};
+export const WORKSPACE_FILE_VIDEO_TYPES: readonly string[] = Object.values(
+	VIDEO_TYPES_BY_EXTENSION,
+);
 const AUDIO_TYPES_BY_EXTENSION: Readonly<Record<string, string>> = {
 	mp3: "audio/mpeg",
 	m4a: "audio/mp4",
@@ -33,11 +36,16 @@ export const WORKSPACE_FILE_AUDIO_TYPES = [
 	"audio/webm",
 ];
 
-/** Older audio uploads were recorded as octet-stream. The name is only a hint. */
-export function workspaceAudioTypeFromFilename(filename: string) {
+const MEDIA_TYPES_BY_EXTENSION: Readonly<Record<string, string>> = {
+	...AUDIO_TYPES_BY_EXTENSION,
+	...VIDEO_TYPES_BY_EXTENSION,
+};
+
+/** Filename hint for octet-stream uploads. Verify the bytes before serving inline. */
+export function workspaceMediaTypeFromFilename(filename: string) {
 	const extension = /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase();
-	return extension && Object.hasOwn(AUDIO_TYPES_BY_EXTENSION, extension)
-		? AUDIO_TYPES_BY_EXTENSION[extension]
+	return extension && Object.hasOwn(MEDIA_TYPES_BY_EXTENSION, extension)
+		? MEDIA_TYPES_BY_EXTENSION[extension]
 		: undefined;
 }
 
@@ -55,16 +63,15 @@ export function workspaceFileMediaKind(
 	mimeType: unknown,
 	filename = "",
 ): WorkspaceFileMediaKind | undefined {
-	if (typeof mimeType !== "string") return;
-	if (mimeType.startsWith("image/")) return "image";
-	if (mimeType.startsWith("video/")) return "video";
-	if (
-		mimeType.startsWith("audio/") ||
-		(mimeType === "application/octet-stream" &&
-			workspaceAudioTypeFromFilename(filename))
-	)
-		return "audio";
-	if (mimeType === "application/pdf") return "pdf";
+	const type =
+		mimeType === "application/octet-stream"
+			? workspaceMediaTypeFromFilename(filename)
+			: mimeType;
+	if (typeof type !== "string") return;
+	if (type.startsWith("image/")) return "image";
+	if (type.startsWith("video/")) return "video";
+	if (type.startsWith("audio/")) return "audio";
+	if (type === "application/pdf") return "pdf";
 }
 
 export const WorkspaceFileReferenceSchema = z.object({
