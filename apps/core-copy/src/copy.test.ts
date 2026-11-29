@@ -255,26 +255,28 @@ describe("core-copy worker", () => {
 	test("scoped apply builds the reviewed hot-read indexes on the full migrated schema", async () => {
 		const heavy = "20261129120002_heavy-query-indexes";
 		const csp = "20261129121720_app-tool-csp-domains-tool-index";
+		const domainSequence = "20261129152153_hot-read-domain-sequence-indexes";
+		const reviewed = [heavy, csp, domainSequence];
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			for (const m of CORE_COPY_MIGRATIONS) {
-				if (m.name === heavy || m.name === csp) continue;
+				if (reviewed.includes(m.name)) continue;
 				for (const chunk of m.sql.split("--> statement-breakpoint"))
 					if (chunk.trim()) await engine.exec(chunk);
 			}
 			const query = pgliteQuery(engine);
-			const result = await applySchema(query, { only: [heavy, csp] });
-			expect(result.applied).toEqual([heavy, csp]);
+			const result = await applySchema(query, { only: reviewed });
+			expect(result.applied).toEqual(reviewed);
 			const receipts = result.migrations.flatMap((m) => m.statements);
-			expect(receipts).toHaveLength(7);
+			expect(receipts).toHaveLength(12);
 			for (const receipt of receipts) {
 				expect(receipt.outcome).toBe("created");
 				expect(receipt.valid).toBe(true);
 			}
-			const again = await applySchema(query, { only: [heavy, csp] });
+			const again = await applySchema(query, { only: reviewed });
 			expect(
 				again.migrations.flatMap((m) => m.statements).map((s) => s.outcome),
-			).toEqual(Array(7).fill("verified"));
+			).toEqual(Array(12).fill("verified"));
 		} finally {
 			await engine.close();
 		}

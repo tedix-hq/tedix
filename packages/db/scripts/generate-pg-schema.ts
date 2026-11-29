@@ -199,6 +199,43 @@ const pgOnlyIndexes: Record<
 	tedi_call_costs: [
 		() => `index("idx_call_costs_sequence").on(t["sequence"]),`,
 	],
+	// countLinkableSameDomainFacts reads a domain's newest live facts. The D1
+	// index (..., archived_at, valid_to, created_at) cannot order by created_at
+	// in Postgres, because IS NULL is not an equality pathkey. An ascending key
+	// scanned backward matches ORDER BY created_at DESC (NULLS FIRST).
+	memory_facts: [
+		(keys) => {
+			const orgId = columnKey(keys, "memory_facts", "organization_id");
+			const domainId = columnKey(keys, "memory_facts", "domain_id");
+			const createdAt = columnKey(keys, "memory_facts", "created_at");
+			const archivedAt = columnKey(keys, "memory_facts", "archived_at");
+			const validTo = columnKey(keys, "memory_facts", "valid_to");
+			return `index("idx_memory_facts_org_domain_live_created").on(t[${orgId}], t[${domainId}], t[${createdAt}]).where(sql\`\${t[${archivedAt}]} IS NULL AND \${t[${validTo}]} IS NULL\`),`;
+		},
+	],
+	// The decision-label sweep reads max(sequence) of each receipt ledger and
+	// walks sequence ranges (the D1 rowid cursor).
+	tedi_approval_requests: [
+		() => `index("idx_approval_requests_sequence").on(t["sequence"]),`,
+	],
+	work_approval_decisions: [
+		() => `index("idx_work_approval_decisions_sequence").on(t["sequence"]),`,
+	],
+	work_interaction_responses: [
+		() => `index("idx_work_interaction_responses_sequence").on(t["sequence"]),`,
+	],
+	// Work wait reads one item's attempt messages in sequence order.
+	work_attempt_messages: [
+		(keys) => {
+			const orgId = columnKey(keys, "work_attempt_messages", "org_id");
+			const workItemId = columnKey(
+				keys,
+				"work_attempt_messages",
+				"work_item_id",
+			);
+			return `index("idx_work_attempt_messages_item_sequence").on(t[${orgId}], t[${workItemId}], t["sequence"]),`;
+		},
+	],
 	// Hot MCP surface reads join CSP rows to app_tools by app_tool_id.
 	app_tool_csp_domains: [
 		(keys) => {

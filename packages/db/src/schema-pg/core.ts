@@ -6728,6 +6728,9 @@ export const memoryFacts = pgTable(
 			t["updatedAt"],
 		),
 		index("memory_facts_tedi_domain_idx").on(t["tediId"], t["domainId"]),
+		index("idx_memory_facts_org_domain_live_created")
+			.on(t["organizationId"], t["domainId"], t["createdAt"])
+			.where(sql`${t["archivedAt"]} IS NULL AND ${t["validTo"]} IS NULL`),
 		foreignKey({
 			name: "memory_facts_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],
@@ -9539,6 +9542,7 @@ export const tediApprovalRequests = pgTable(
 			.where(
 				sql`${t["status"]} = 'approved' AND ${t["actionType"]} = 'mcp.tool_call' AND ${t["executionStatus"]} IN ('queued', 'running', 'failed') AND ${t["executionDismissedAt"]} IS NULL`,
 			),
+		index("idx_approval_requests_sequence").on(t["sequence"]),
 		foreignKey({
 			name: "tedi_approval_requests_tedi_id_tedis_id_fk",
 			columns: [t["tediId"]],
@@ -12203,6 +12207,7 @@ export const workApprovalDecisions = pgTable(
 	(t) => [
 		uniqueIndex("uniq_work_approval_decision_proposal").on(t["proposalId"]),
 		index("idx_work_approval_decisions_time").on(t["decidedAt"]),
+		index("idx_work_approval_decisions_sequence").on(t["sequence"]),
 		foreignKey({
 			name: "work_approval_decisions_proposal_id_work_approval_proposals_id_fk",
 			columns: [t["proposalId"]],
@@ -12291,6 +12296,11 @@ export const workAttemptMessages = pgTable(
 		index("idx_work_attempt_messages_attempt_delivered").on(
 			t["attemptId"],
 			t["deliveredAt"],
+		),
+		index("idx_work_attempt_messages_item_sequence").on(
+			t["orgId"],
+			t["workItemId"],
+			t["sequence"],
 		),
 		foreignKey({
 			name: "work_attempt_messages_org_id_organizations_id_fk",
@@ -12987,6 +12997,7 @@ export const workInteractionResponses = pgTable(
 			t["respondedAt"],
 			t["id"],
 		),
+		index("idx_work_interaction_responses_sequence").on(t["sequence"]),
 		foreignKey({
 			name: "work_interaction_responses_org_id_organizations_id_fk",
 			columns: [t["orgId"]],
