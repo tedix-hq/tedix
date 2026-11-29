@@ -30,7 +30,7 @@ function fixture() {
 	const script = join(dir, "child.js");
 	writeFileSync(
 		script,
-		`const fs=require('node:fs');let text='';process.stdin.on('data',c=>text+=c);process.stdin.on('end',()=>{fs.writeFileSync(${codeModeLiteral(out)},JSON.stringify({text,workspace:process.env.TEDIX_WORKSPACE,organization:process.env.TEDIX_ORGANIZATION,thread:process.env.CODEX_THREAD_ID,session:process.env.CODEX_SESSION_ID,parent:process.env.TEDIX_AGENT_SESSION,lane:process.env.TEDIX_LANE_ID,label:process.env.TEDIX_LANE_LABEL,receipt:process.env.TEDIX_LANE_TELEMETRY_PATH}));setTimeout(()=>process.exit(Number(process.argv[2]||0)),60);});`,
+		`const fs=require('node:fs');let text='';process.stdin.on('data',c=>text+=c);process.stdin.on('end',()=>{fs.writeFileSync(${codeModeLiteral(out)},JSON.stringify({text,workspace:process.env.TEDIX_WORKSPACE,organization:process.env.TEDIX_ORGANIZATION,thread:process.env.CODEX_THREAD_ID,session:process.env.CODEX_SESSION_ID,parent:process.env.TEDIX_AGENT_SESSION,principal:process.env.TEDIX_EXTERNAL_AGENT,lane:process.env.TEDIX_LANE_ID,label:process.env.TEDIX_LANE_LABEL,receipt:process.env.TEDIX_LANE_TELEMETRY_PATH}));setTimeout(()=>process.exit(Number(process.argv[2]||0)),60);});`,
 	);
 	const args = [
 		"run",
@@ -695,19 +695,28 @@ it("reports owner Claude request tokens and preserves its explicit pricing scope
 	}
 });
 
-it("pins the child's organization and workspace without inheriting a launcher Attempt", async () => {
-	const { args, out } = fixture();
-	expect(
-		await runLaneProcess(args, {
-			childScope: { workspace: "acme", organization: "org_acme" },
-			report: async () => ({}),
-		}),
-	).toBe(0);
-	const child = JSON.parse(readFileSync(out, "utf8"));
-	expect(child.workspace).toBe("acme");
-	expect(child.organization).toBe("org_acme");
-	expect(child.parent).toBeUndefined();
-});
+it.each([false, true])(
+	"pins the child's workspace and organization and sets its identity only after admission (%s)",
+	async (admitted) => {
+		const { args, out } = fixture();
+		const agentIdentity = { session: "codex:child", principal: "test-runner" };
+		expect(
+			await runLaneProcess(args, {
+				childScope: { workspace: "acme", organization: "org_acme" },
+				admitted,
+				agentIdentity,
+				report: async () => ({}),
+			}),
+		).toBe(0);
+		const child = JSON.parse(readFileSync(out, "utf8"));
+		expect(child.workspace).toBe("acme");
+		expect(child.organization).toBe("org_acme");
+		expect(child.parent).toBe(admitted ? agentIdentity.session : undefined);
+		expect(child.principal).toBe(
+			admitted ? agentIdentity.principal : undefined,
+		);
+	},
+);
 
 it.each(["codex", "claude"])(
 	"reports typed %s events from detached stdout",

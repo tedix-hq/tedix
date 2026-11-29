@@ -274,6 +274,7 @@ async function runLaneProcessWithReporter(
 		forwardSignals?: boolean;
 		/** The caller already holds an admitted Attempt for this Work. */
 		admitted?: boolean;
+		agentIdentity?: { session: string; principal: string };
 		devinWorkBridge?: DevinWorkBridge;
 		/** Renews an admitted Devin lane's own Tedix credential outside its sandbox. */
 		writeLaneAgentCredential?: (input: {
@@ -684,6 +685,12 @@ async function runLaneProcessWithReporter(
 	}
 	const env = {
 		...(opencode ? openCodeLaneEnv() : laneChildEnv()),
+		...(deps.admitted && deps.agentIdentity && !devin
+			? {
+					TEDIX_AGENT_SESSION: deps.agentIdentity.session,
+					TEDIX_EXTERNAL_AGENT: deps.agentIdentity.principal,
+				}
+			: {}),
 		...(devin
 			? {
 					TEDIX_DEVIN_LANE_ROOT: deps.cwd ?? process.cwd(),

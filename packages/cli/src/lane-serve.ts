@@ -8189,6 +8189,9 @@ export class LaneDispatcher {
 					{
 						TEDIX_WORKSPACE: childScope.workspace,
 						TEDIX_ORGANIZATION: childScope.organization,
+						// Codex supplies its native thread ID to shell commands. The
+						// app-server starts before admission and must never use owner OAuth.
+						...(executor === "codex" ? { TEDIX_EXTERNAL_AGENT: "1" } : {}),
 						TEDIX_LANE_LABEL: item.title,
 						TEDIX_LANE_LOG: "1",
 					},
@@ -8322,6 +8325,10 @@ export class LaneDispatcher {
 			if (!receipt.session || typeof identity.principalKey !== "string")
 				throw new Error("No verified executor principal");
 			receipt.executorKey = identity.principalKey;
+			const agentIdentity = {
+				session: receipt.session,
+				principal: identity.principalKey,
+			};
 			if (adopted && receipt.executorKey !== adopted.executorKey)
 				throw new RestartResumeFallback(
 					`its session now verifies as ${receipt.executorKey}, not ${adopted.executorKey}`,
@@ -8986,6 +8993,7 @@ ${message.body}`,
 						detachedOutputDirectory: outputDirectory,
 						forwardSignals: false,
 						admitted: true,
+						agentIdentity,
 						limits: receipt.limits,
 						limitState: receipt.limitState,
 						onLimitState: (state) => {
