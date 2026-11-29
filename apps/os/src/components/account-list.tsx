@@ -1,22 +1,19 @@
-/**
- * The one account list behind Organization connections (/admin/connections)
- * and My accounts (/account/connections). Both pages render the same row
- * anatomy and status words; only the owner differs.
- *
- * A row is one app's accounts. Closed, it shows the app and one status.
- * Opened, it says who can use it and lists each account with Reconnect and
- * Disconnect. Which apps use it, when it was last checked, permissions and
- * identifiers stay behind one "Details" disclosure.
- */
-
 import type {
 	ConnectionInventoryRow,
 	ConnectionProvider,
 } from "@tedix/api-contract/schemas/connections";
 import { connectionAccountMode } from "@tedix/api-contract/utils/connection-account-mode";
-import { CaretDown, Plus } from "@phosphor-icons/react";
-import { useState, type ReactNode } from "react";
+import {
+	CaretDown,
+	CheckCircle,
+	DotsThree,
+	MinusCircle,
+	Plus,
+	Warning,
+} from "@phosphor-icons/react";
+import { useId, useState, type ReactNode } from "react";
 import { AppLogo } from "@/components/app-logo";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { cn } from "@/components/kumo/cn";
 import {
@@ -26,6 +23,14 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuGroup,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
 import { Collection, PageSection } from "@/components/kumo/page";
 import {
@@ -57,7 +62,6 @@ export type AccountStatus =
 	| {
 			kind: "attention";
 			label: string;
-			reason: string;
 			action: "connect" | "reconnect";
 	  }
 	| { kind: "available"; label: string; action: "connect" };
@@ -122,20 +126,14 @@ function consentLines(
 	);
 }
 
-/**
- * One status per account. "Needs attention" and Reconnect are reserved for a
- * known fault (expired, revoked, missing permissions). A status read that
- * failed or was refused is neutral "Status not checked", never "Not
- * connected": it proves neither a fault nor absence.
- */
+/** A failed status check proves neither a fault nor an absent account. */
 export function accountStatus(row: ConnectionInventoryRow): AccountStatus {
 	const attention = (
-		reason: string,
+		label: string,
 		action: "connect" | "reconnect" = "reconnect",
 	): AccountStatus => ({
 		kind: "attention",
-		label: `Needs attention: ${reason}`,
-		reason,
+		label,
 		action,
 	});
 	const unchecked = (reason: string): AccountStatus => ({
@@ -151,23 +149,11 @@ export function accountStatus(row: ConnectionInventoryRow): AccountStatus {
 	if (row.accountState === "expired" || row.connection?.status === "expired")
 		return attention(isApiKey ? "Key stopped working" : "Sign-in expired");
 	if (row.connection?.status === "reconnect_needed")
-		return attention("Sign in again to keep it working");
-	if (row.connection?.status === "revoked")
-		return attention("Access removed at the provider");
+		return attention("Sign-in required");
+	if (row.connection?.status === "revoked") return attention("Access revoked");
 	if (row.accountState === "present" && row.connection) {
-		const missing = missingPermissions(row);
-		if (missing.length) {
-			const lines = consentLines(row, missing);
-			const what =
-				missing.length === 1 && missing[0]!.id === "access"
-					? "Some permissions missing"
-					: `Missing permission for ${missing.map((item) => item.label).join(", ")}`;
-			return attention(
-				lines.length
-					? `${what}. Reconnect and allow ${lines.map((line) => `“${line}”`).join(" and ")} on Google's screen`
-					: what,
-			);
-		}
+		if (missingPermissions(row).length)
+			return attention("Connected · Limited access");
 		return { kind: "connected", label: "Connected" };
 	}
 	// A named slot whose sign-in was never finished is an account the person
@@ -199,16 +185,14 @@ function accountName(row: ConnectionInventoryRow): string | null {
 		: null;
 }
 
-/** "Default · Personal · Used by Gmail": the facts that tell accounts apart. */
 function accountFacts(row: ConnectionInventoryRow): string {
 	const apps = appNames(row.references);
 	return [
-		(row.isDefault ?? !row.connectionInstanceId) ? "Default" : null,
-		row.scope === "user" ? "Personal" : "Organization",
+		accountName(row),
 		apps.length
 			? `Used by ${listNames(apps)}`
 			: row.referencesComplete
-				? "Not used by any app"
+				? "No apps assigned"
 				: null,
 	]
 		.filter(Boolean)
@@ -238,26 +222,21 @@ export function groupAccounts(
 			);
 			const accounts = used.length ? used : list.slice(0, 1);
 			const statuses = accounts.map(accountStatus);
-			const needing = statuses.filter((status) => status.kind === "attention");
-			const status: AccountStatus =
-				needing.length === 0
-					? statuses.some((status) => status.kind === "connected")
-						? { kind: "connected", label: "Connected" }
-						: statuses[0]!
-					: accounts.length === 1
-						? needing[0]!
-						: needing.length === 1 && needing[0]!.kind === "attention"
-							? {
-									...needing[0]!,
-									label: `Needs attention: ${accountLabel(accounts[statuses.indexOf(needing[0]!)]!)}: ${needing[0]!.reason}`,
-								}
-							: {
-									kind: "attention",
-									reason: `${needing.length} of ${accounts.length} accounts`,
-									label: `Needs attention: ${needing.length} of ${accounts.length} accounts`,
-									action: "reconnect",
-								};
-			return { provider: list[0]!.provider, accounts, status };
+			const status = statuses.reduce((first, next) =>
+				rank[next.kind] < rank[first.kind] ? next : first,
+			);
+			const count = statuses.filter((item) => item.kind === status.kind).length;
+			const label =
+				accounts.length > 1 && status.kind === "attention"
+					? `${count} ${count === 1 ? "needs" : "need"} attention`
+					: status.kind === "connected" && count < accounts.length
+						? `${count} connected`
+						: status.label;
+			return {
+				provider: list[0]!.provider,
+				accounts,
+				status: { ...status, label },
+			};
 		})
 		.sort(
 			(a, b) =>
@@ -368,7 +347,8 @@ export function AccountList(props: AccountListProps) {
 					<Collapsible open={availableOpen} onOpenChange={setShowAvailable}>
 						<CollapsibleDefaultTrigger className="-ms-2">
 							Available to connect
-							<span className="text-kumo-subtle tabular-nums">
+							<span className="ms-1.5 text-kumo-subtle tabular-nums">
+								{" "}
 								{available.length}
 							</span>
 						</CollapsibleDefaultTrigger>
@@ -402,25 +382,25 @@ function ProviderLogo({ provider }: { provider: ConnectionProvider }) {
 	);
 }
 
+const statusStyle = {
+	connected: { icon: CheckCircle, variant: "success" },
+	attention: { icon: Warning, variant: "warning" },
+	unchecked: { icon: MinusCircle, variant: "secondary" },
+	available: { icon: MinusCircle, variant: "secondary" },
+} as const;
+
 export function StatusLine({ status }: { status: AccountStatus }) {
+	const { icon: Icon, variant } = statusStyle[status.kind];
 	return (
-		<span
+		<Badge
 			data-account-status={status.kind}
-			className="flex min-w-0 items-start gap-1.5 text-kumo-default type-tedix-label"
+			variant={variant}
+			className="max-w-full gap-1 whitespace-normal text-left"
+			title={status.kind === "unchecked" ? status.reason : undefined}
 		>
-			<span
-				aria-hidden
-				className={cn(
-					"mt-[0.4em] size-1.75 shrink-0 rounded-full",
-					status.kind === "connected"
-						? "bg-kumo-success"
-						: status.kind === "attention"
-							? "bg-kumo-badge-orange"
-							: "bg-kumo-fill ring-1 ring-kumo-line",
-				)}
-			/>
-			<span className="min-w-0 break-words">{status.label}</span>
-		</span>
+			<Icon aria-hidden className="size-3.5 shrink-0" />
+			<span>{status.label}</span>
+		</Badge>
 	);
 }
 
@@ -450,6 +430,7 @@ function PrimaryAction({
 			size="sm"
 			variant={status.kind === "available" ? "outline" : "default"}
 			className="shrink-0"
+			aria-label={`${label} ${friendlyProviderName(row.provider)}${status.kind === "available" ? "" : ` ${accountLabel(row)}`}`}
 			disabled={!allowed || props.isConnecting}
 			title={allowed ? undefined : props.deniedReason(row)}
 			onClick={() =>
@@ -493,23 +474,34 @@ function AccountGroupRow({
 	...props
 }: AccountListProps & { group: AccountGroup }) {
 	const [open, setOpen] = useState(false);
+	const descriptionId = useId();
 	const { provider, accounts, status } = group;
 	const name = friendlyProviderName(provider);
 	const single = accounts.length === 1 ? accounts[0]! : null;
 	return (
 		<li data-account-group={provider.appId}>
 			<Collapsible open={open} onOpenChange={setOpen}>
-				<div className="flex items-center gap-2 pe-4">
+				<div className="flex items-center gap-2 pe-3">
 					<CollapsibleTrigger
-						className="flex min-w-0 flex-1 items-center gap-3 rounded-none py-3 ps-4 pe-2 text-kumo-default hover:bg-transparent hover:text-kumo-default"
+						className="flex min-w-0 flex-1 items-center gap-2.5 rounded-none py-2.5 ps-3 pe-2 text-kumo-default"
 						aria-label={`${name} details`}
+						aria-describedby={descriptionId}
 					>
 						<ProviderLogo provider={provider} />
-						<span className="grid min-w-0 flex-1 gap-0.5">
-							<Text as="span" weight="medium" className="break-words">
+						<span className="grid min-w-0 flex-1 gap-x-3 gap-y-0.5 sm:flex sm:flex-wrap sm:items-center">
+							<Text as="span" weight="medium" className="wrap-anywhere">
 								{name}
 							</Text>
-							<StatusLine status={status} />
+							<span
+								id={descriptionId}
+								className="flex flex-wrap items-center gap-x-2 gap-y-1"
+							>
+								<Text as="span" role="label" tone="secondary">
+									{props.owner === "organization" ? "Organization" : "Only you"}
+									{!single && ` · ${accounts.length} accounts`}
+								</Text>
+								{(single || !open) && <StatusLine status={status} />}
+							</span>
 						</span>
 						<CaretDown
 							aria-hidden
@@ -519,7 +511,7 @@ function AccountGroupRow({
 							)}
 						/>
 					</CollapsibleTrigger>
-					{single && !open && (
+					{single && (
 						<PrimaryAction row={single} status={status} props={props} />
 					)}
 				</div>
@@ -531,98 +523,123 @@ function AccountGroupRow({
 	);
 }
 
+function AccountActions({
+	row,
+	status,
+	props,
+}: {
+	row: ConnectionInventoryRow;
+	status: AccountStatus;
+	props: AccountListProps;
+}) {
+	const allowed = props.canManage(row);
+	const reconnect = status.kind === "connected" || status.kind === "unchecked";
+	const canDisconnect = Boolean(row.connection || row.connectionInstanceId);
+	if (!reconnect && !canDisconnect) return null;
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label={`Actions for ${friendlyProviderName(row.provider)} ${accountLabel(row)}`}
+					/>
+				}
+			>
+				<DotsThree aria-hidden weight="bold" className="size-5" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				<DropdownMenuGroup>
+					{!allowed && (
+						<DropdownMenuLabel>{props.deniedReason(row)}</DropdownMenuLabel>
+					)}
+					{reconnect && (
+						<DropdownMenuItem
+							disabled={!allowed || props.isConnecting}
+							onClick={() => props.onReconnect(row)}
+						>
+							Reconnect
+						</DropdownMenuItem>
+					)}
+					{row.connectionInstanceId && (
+						<DropdownMenuItem
+							disabled={!allowed}
+							onClick={() => props.onRename(row)}
+						>
+							Rename
+						</DropdownMenuItem>
+					)}
+					{canDisconnect && (
+						<DropdownMenuItem
+							variant="destructive"
+							disabled={!allowed || props.isDisconnecting}
+							onClick={() => props.onDisconnect(row)}
+						>
+							Disconnect
+						</DropdownMenuItem>
+					)}
+				</DropdownMenuGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
 function AccountLine({
 	row,
-	name,
 	multiple,
 	props,
 }: {
 	row: ConnectionInventoryRow;
-	name: string;
 	multiple: boolean;
 	props: AccountListProps;
 }) {
 	const status = accountStatus(row);
 	const label = accountLabel(row);
-	const allowed = props.canManage(row);
-	const unchecked = status.kind === "unchecked";
-	// An unreadable status may be a token that can no longer renew; signing in
-	// again is the only way back, so it keeps Reconnect without a fault label.
-	const reconnect =
-		status.kind === "connected" ||
-		unchecked ||
-		(status.kind === "attention" && status.action === "reconnect");
+	const facts = accountFacts(row);
 	const connectedBy =
 		props.owner === "organization" ? row.connection?.connectedByEmail : null;
+	const isDefault = row.isDefault ?? !row.connectionInstanceId;
 	return (
 		<li
 			data-account-row={row.connectionInstanceId ?? "default"}
-			className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2"
+			className="grid gap-1 py-2"
 		>
-			<div className="min-w-0 flex-1 basis-40">
-				<Text weight="medium" className="break-words">
-					{label}
-				</Text>
-				{/* Several accounts: say which is the default, whose it is, and
-				    which apps use each, so two Gmail rows are never ambiguous. */}
-				{multiple && (
-					<Text
-						role="label"
-						tone="secondary"
-						className="break-words"
-						data-account-facts
-					>
-						{[
-							accountName(row) ? `Named “${accountName(row)}”` : null,
-							accountFacts(row),
-						]
-							.filter(Boolean)
-							.join(" · ")}
-					</Text>
-				)}
-				{unchecked ? (
-					<StatusLine
-						status={{ ...status, label: `${status.label}: ${status.reason}` }}
-					/>
-				) : status.kind !== "connected" ? (
-					<StatusLine status={status} />
-				) : connectedBy ? (
-					<Text role="label" tone="secondary" className="break-words">
-						Connected by {connectedBy}
-					</Text>
-				) : null}
+			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+				<div className="grid min-w-0 flex-1 basis-36 gap-0.5">
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<Text weight="medium" className="min-w-0 wrap-anywhere">
+							{label}
+						</Text>
+						{isDefault && label !== "Default account" && (
+							<Badge variant="outline">Default</Badge>
+						)}
+						{multiple && <StatusLine status={status} />}
+					</div>
+					{facts && (
+						<Text
+							role="label"
+							tone="secondary"
+							className="wrap-anywhere"
+							data-account-facts
+						>
+							{facts}
+						</Text>
+					)}
+					{connectedBy && (
+						<Text role="label" tone="secondary" className="wrap-anywhere">
+							Connected by {connectedBy}
+						</Text>
+					)}
+				</div>
+				<div className="ms-auto flex items-center gap-1">
+					{multiple && (
+						<PrimaryAction row={row} status={status} props={props} />
+					)}
+					<AccountActions row={row} status={status} props={props} />
+				</div>
 			</div>
-			<div className="flex shrink-0 items-center gap-2">
-				<Button
-					size="sm"
-					variant={
-						status.kind === "connected" || unchecked ? "outline" : "default"
-					}
-					aria-label={`${reconnect ? "Reconnect" : "Connect"} ${name} ${label}`}
-					disabled={!allowed || props.isConnecting}
-					title={allowed ? undefined : props.deniedReason(row)}
-					onClick={() =>
-						reconnect ? props.onReconnect(row) : props.onConnect(row)
-					}
-				>
-					{reconnect ? "Reconnect" : "Connect"}
-				</Button>
-				<Button
-					size="sm"
-					variant="ghost"
-					className="text-kumo-danger"
-					aria-label={`Disconnect ${name} ${label}`}
-					disabled={
-						!allowed ||
-						props.isDisconnecting ||
-						!(row.connection || row.connectionInstanceId)
-					}
-					title={allowed ? undefined : props.deniedReason(row)}
-					onClick={() => props.onDisconnect(row)}
-				>
-					Disconnect
-				</Button>
-			</div>
+			<PermissionDetails row={row} multiple={multiple} />
 		</li>
 	);
 }
@@ -643,15 +660,11 @@ function permissionState(
 ): string {
 	if (!capability.verified) return "Couldn't check";
 	if (capability.state === "connected") return "Granted";
-	if (capability.state === "needs_reauth") return "Sign in again";
+	if (capability.state === "needs_reauth") return "Sign-in needed";
 	if (capability.state === "not_supported") return "Not available here";
 	return "Not granted";
 }
 
-/**
- * The opened row: who can use it, each account with Reconnect and Disconnect,
- * and Add account. Everything else waits behind one "Details" disclosure.
- */
 function AccountDetails({
 	group,
 	props,
@@ -661,53 +674,76 @@ function AccountDetails({
 }) {
 	const { provider, accounts } = group;
 	const name = friendlyProviderName(provider);
-	const mode = connectionAccountMode(provider);
 	return (
-		<div className="grid gap-2 px-4 pb-4 sm:ps-15">
-			<Text role="label" tone="secondary">
-				{props.owner === "organization"
-					? "Everyone in this organization can use it by default. Open Details to limit access."
-					: "Only you can use it."}
-			</Text>
-			<ul aria-label={`${name} accounts`} className="m-0 grid list-none p-0">
+		<div className="grid gap-1 border-t border-kumo-line px-3 pb-2 sm:ps-14">
+			<ul
+				aria-label={`${name} accounts`}
+				className="m-0 grid list-none divide-y divide-kumo-line p-0"
+			>
 				{accounts.map((row) => (
 					<AccountLine
 						key={row.connectionInstanceId ?? "default"}
 						row={row}
-						name={name}
 						multiple={accounts.length > 1}
 						props={props}
 					/>
 				))}
 			</ul>
-			{mode.mode === "multiple" && props.canAdd(provider) && (
-				<Button
-					variant="ghost"
-					size="sm"
-					// Pull the ghost padding back so the icon sits on the text edge.
-					className="-ms-2 w-fit"
-					disabled={props.isConnecting}
-					onClick={() => props.onAdd(provider)}
-				>
-					<Plus aria-hidden className="size-4" />
-					Add account
-				</Button>
-			)}
-			{hasMissingPermissions(accounts) && (
-				<dl className="m-0 grid">
-					<DetailRow term="Permissions">
-						<PermissionList capabilities={accounts[0]!.capabilities ?? []} />
-					</DetailRow>
-				</dl>
-			)}
 			<MoreDetails group={group} props={props} />
 		</div>
 	);
 }
 
-/** Missing permissions are the row's fix, so they stay out of Details. */
-function hasMissingPermissions(accounts: readonly ConnectionInventoryRow[]) {
-	return accounts.length === 1 && missingPermissions(accounts[0]!).length > 0;
+function PermissionDetails({
+	row,
+	multiple,
+}: {
+	row: ConnectionInventoryRow;
+	multiple: boolean;
+}) {
+	const capabilities = row.capabilities ?? [];
+	if (
+		!capabilities.length ||
+		(capabilities.length === 1 &&
+			capabilities[0]?.id === "access" &&
+			capabilities[0].state === "connected" &&
+			capabilities[0].verified)
+	)
+		return null;
+	const lines = consentLines(row, missingPermissions(row));
+	return (
+		<Collapsible>
+			<CollapsibleTrigger
+				className="group -ms-2 w-fit"
+				aria-label={
+					multiple ? `Permissions for ${accountLabel(row)}` : undefined
+				}
+			>
+				Permissions
+				<CaretDown
+					aria-hidden
+					className="size-3.5 shrink-0 group-aria-expanded:rotate-180"
+				/>
+			</CollapsibleTrigger>
+			<CollapsibleContent className="text-kumo-default type-tedix-label">
+				<div className="ms-1 grid gap-2 border-s-2 border-kumo-line pb-1 ps-3">
+					<PermissionList capabilities={capabilities} />
+					{lines.length > 0 && (
+						<div className="grid gap-1">
+							<Text role="label" tone="secondary">
+								On Google's consent screen, allow:
+							</Text>
+							<ul className="m-0 list-disc ps-4">
+								{lines.map((line) => (
+									<li key={line}>{line}</li>
+								))}
+							</ul>
+						</div>
+					)}
+				</div>
+			</CollapsibleContent>
+		</Collapsible>
+	);
 }
 
 function PermissionList({
@@ -750,17 +786,12 @@ function MoreDetails({
 	group: AccountGroup;
 	props: AccountListProps;
 }) {
-	const [open, setOpen] = useState(false);
 	const { provider, accounts, status } = group;
 	const name = friendlyProviderName(provider);
 	const mode = connectionAccountMode(provider);
 	const multiple = accounts.length > 1;
 	const single = accounts[0]!;
 	const names = appNames(accounts.flatMap((row) => row.references));
-	const capabilities = multiple ? [] : (single.capabilities ?? []);
-	const showPermissions =
-		capabilities.length > 1 ||
-		(capabilities.length === 1 && capabilities[0]!.id !== "access");
 	const allowed = props.canManage(single);
 	const checked = formatChecked(props.checkedAt);
 	const bindable = props.canBind
@@ -796,10 +827,21 @@ function MoreDetails({
 		),
 	];
 	return (
-		<Collapsible open={open} onOpenChange={setOpen}>
-			<CollapsibleDefaultTrigger className="-ms-2 w-fit">
-				Details
-			</CollapsibleDefaultTrigger>
+		<Collapsible>
+			<div className="-ms-2 flex flex-wrap items-center gap-x-2">
+				{mode.mode === "multiple" && props.canAdd(provider) && (
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={props.isConnecting}
+						onClick={() => props.onAdd(provider)}
+					>
+						<Plus aria-hidden className="size-4" />
+						Add account
+					</Button>
+				)}
+				<CollapsibleDefaultTrigger>Details</CollapsibleDefaultTrigger>
+			</div>
 			<CollapsibleDefaultContent>
 				<div className="grid gap-4 pt-2">
 					<ConnectionToolSummary
@@ -824,9 +866,10 @@ function MoreDetails({
 						<DetailRow term="Last checked">
 							<div className="flex flex-wrap items-center gap-2">
 								<span>
-									{checked
-										? `${checked} · ${status.kind === "attention" || status.kind === "unchecked" ? status.reason : "Working"}`
-										: "Not checked yet"}
+									{checked ?? "Not checked yet"}
+									{!multiple &&
+										status.kind === "unchecked" &&
+										` · ${status.reason}`}
 								</span>
 								<Button
 									size="sm"
@@ -881,28 +924,6 @@ function MoreDetails({
 								</>
 							)}
 						</DetailRow>
-						{renamable.length > 0 && (
-							<DetailRow term="Account names">
-								<div className="flex flex-wrap gap-2">
-									{renamable.map((row) => (
-										<Button
-											key={row.connectionInstanceId}
-											size="sm"
-											variant="outline"
-											disabled={!props.canManage(row)}
-											onClick={() => props.onRename(row)}
-										>
-											Rename {accountLabel(row)}
-										</Button>
-									))}
-								</div>
-							</DetailRow>
-						)}
-						{showPermissions && !hasMissingPermissions(accounts) && (
-							<DetailRow term="Permissions">
-								<PermissionList capabilities={capabilities} />
-							</DetailRow>
-						)}
 						{accessChecked.length > 0 && (
 							<DetailRow term="Check each person's access">
 								<div className="grid gap-2">
@@ -967,12 +988,6 @@ function MoreDetails({
 						{bindingApps.length > 0 && (
 							<DetailRow term="Which account each app uses">
 								<div className="grid gap-3">
-									{bindingApps.length > 1 && (
-										<span className="text-kumo-subtle">
-											{bindingApps.length} apps use {name}. Each signs in on its
-											own, so each can use a different account.
-										</span>
-									)}
 									{bindingApps.map((app) => {
 										const current = accounts.find((row) =>
 											row.references.some((bound) => bound.appId === app.appId),
@@ -1054,9 +1069,7 @@ function MoreDetails({
 									data-connection-app-identifiers
 									className="block min-w-0 [overflow-wrap:anywhere]"
 								>
-									{slugs.length > 1
-										? `One per app that uses ${name}: ${slugs.join(", ")}`
-										: slugs.join(", ")}
+									{slugs.join(", ")}
 								</span>
 							</DetailRow>
 						)}

@@ -3,13 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * Organization connections and My accounts share one account list. Both pages
- * at phone and desktop width, light and dark: one status per row, the
- * needs-attention reason on the affected row (no page banner), unconnected
- * apps collapsed, an opened row lean (who can use it, each account with
- * Reconnect and Disconnect), everything else behind Details, no overflow.
- */
+// Exercise the shared Accounts screen in both ownership scopes.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/account-list/", import.meta.url).pathname;
@@ -118,19 +112,12 @@ try {
 			await page.getByRole("button", { name: `${target} details` }).click();
 			const opened = await targetRow.innerText();
 			assert.ok(
-				opened.includes(
-					owner === "organization"
-						? "Everyone in this organization can use it"
-						: "Only you can use it",
-				),
-				`${label}: opened row names who can use it`,
+				opened.includes(owner === "organization" ? "Organization" : "Only you"),
+				`${label}: opened row shows the account scope`,
 			);
-			// With several accounts each says which apps use it; a single
-			// account keeps "Used by" behind Details.
-			assert.equal(
+			assert.ok(
 				opened.includes("Used by"),
-				owner === "personal",
-				`${label}: "Used by" only on accounts that need telling apart`,
+				`${label}: app binding stays visible`,
 			);
 			for (const hidden of [
 				"Who can use it",
@@ -143,15 +130,33 @@ try {
 					!opened.includes(hidden),
 					`${label}: "${hidden}" waits behind Details`,
 				);
-			// Each account carries its own Reconnect and Disconnect.
-			for (const action of ["Disconnect"])
-				assert.ok(
-					await targetRow
-						.getByRole("button", { name: new RegExp(`^${action} ${target}`) })
-						.first()
-						.isVisible(),
-					`${label}: ${action} on the account`,
-				);
+			const actions = targetRow
+				.getByRole("button", { name: new RegExp(`^Actions for ${target}`) })
+				.first();
+			if (width === 375) {
+				const hitArea = await actions.boundingBox();
+				assert.ok(hitArea && hitArea.width >= 44 && hitArea.height >= 44);
+			}
+			await actions.focus();
+			await actions.press("Enter");
+			const disconnect = page.getByRole("menuitem", { name: "Disconnect" });
+			await disconnect.waitFor();
+			await page.keyboard.press("Escape");
+			await page.waitForFunction(
+				(name) => document.activeElement?.getAttribute("aria-label") === name,
+				await actions.getAttribute("aria-label"),
+			);
+			await actions.press("Enter");
+			await disconnect.press("Enter");
+			const confirmation = page.getByRole("alertdialog", {
+				name: new RegExp(`^Disconnect ${target}`),
+			});
+			await confirmation.getByRole("button", { name: "Cancel" }).click();
+			await confirmation.waitFor({ state: "hidden" });
+			await page.waitForFunction(
+				(name) => document.activeElement?.getAttribute("aria-label") === name,
+				await actions.getAttribute("aria-label"),
+			);
 			if (owner === "personal")
 				assert.ok(
 					await targetRow

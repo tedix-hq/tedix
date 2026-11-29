@@ -3,12 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * My accounts after adding a second Gmail account. One row per account, each
- * showing its Gmail address, which is the default, that both are personal,
- * and which app uses it; a missing Identity permission names the exact line
- * to allow on Google's screen; Details says which account each app uses.
- */
+// Gmail and Sheets with an active credential and missing Google permissions.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/gmail-accounts/", import.meta.url).pathname;
@@ -107,149 +102,184 @@ function gmailAccounts(template: Record<string, unknown>) {
 }
 
 try {
-	const width = 375;
-	const theme = "dark";
-	const label = `${width}/${theme}`;
-	const page = await browser.newPage({
-		viewport: { width, height: 900 },
-		colorScheme: theme,
-		reducedMotion: "reduce",
-	});
-	const errors: string[] = [];
-	page.on("pageerror", (error) => errors.push(error.message));
-	await page.route(
-		"**/api/rpc/connections/getConnectionsOverview*",
-		async (route) => {
-			const response = await route.fetch();
-			const body = await response.json();
-			if (body.json?.scope !== "personal")
-				return route.fulfill({ response, json: body });
-			const rows = body.json.rows as Record<string, unknown>[];
-			const template = rows.find(
-				(row) => (row.provider as { appId: string }).appId === "google-gmail",
-			);
-			assert.ok(template, "fixture has a personal Gmail row");
-			body.json.rows = [
-				...rows.filter((row) => row !== template),
-				...gmailAccounts(template),
-			];
-			body.json.total = body.json.rows.length;
-			await route.fulfill({ response, json: body });
-		},
-	);
-	await page.goto(`${server.origin}/account/connections`);
-	const gmail = page.locator(
-		'[aria-label="Connected accounts"] > li[data-account-group="google-gmail"]',
-	);
-	await gmail.waitFor();
-	await page.evaluate(() => document.fonts.ready);
-	assert.equal(
-		await page.locator('li[data-account-group="google-gmail"]').count(),
-		1,
-		`${label}: Gmail is one app row`,
-	);
-	await page.getByRole("button", { name: "Gmail details" }).click();
-
-	// One row per account ID, never a "Default account" twin.
-	const accounts = gmail.locator("li[data-account-row]");
-	assert.equal(await accounts.count(), 2, `${label}: two account rows`);
-	assert.deepEqual(
-		await accounts.evaluateAll((items) =>
-			items.map((item) => item.getAttribute("data-account-row")),
-		),
-		[
-			"00000000-0000-4000-8000-0000000000a1",
-			"00000000-0000-4000-8000-0000000000a2",
-		],
-		`${label}: one row per account ID`,
-	);
-	const opened = await gmail.innerText();
-	assert.ok(
-		!opened.includes("Default account"),
-		`${label}: no unnamed default twin`,
-	);
-
-	const [owner, second] = [accounts.nth(0), accounts.nth(1)];
-	const ownerText = await owner.innerText();
-	const secondText = await second.innerText();
-	assert.ok(
-		ownerText.includes("owner@solstice.example"),
-		`${label}: the default account shows its Gmail address`,
-	);
-	assert.ok(
-		ownerText.includes("Default · Personal · Used by Google Gmail"),
-		`${label}: default, scope and app on the first account (${ownerText})`,
-	);
-	assert.ok(
-		secondText.includes("sam@solstice.example"),
-		`${label}: the added account shows its Gmail address`,
-	);
-	assert.ok(
-		secondText.includes(
-			"Named “Account” · Personal · Used by Google Gmail Tedix",
-		) && !secondText.includes("Default ·"),
-		`${label}: the added account is personal, not default (${secondText})`,
-	);
-	assert.ok(
-		secondText.includes(
-			"Missing permission for Identity. Reconnect and allow “See your primary Google Account email address” on Google's screen",
-		),
-		`${label}: the Identity fault names Google's exact line`,
-	);
-	assert.ok(
-		await second
-			.getByRole("button", {
-				name: "Reconnect Gmail sam@solstice.example",
-			})
-			.isVisible(),
-		`${label}: Reconnect on the account that needs it`,
-	);
-
-	await gmail.getByRole("button", { name: "Details", exact: true }).click();
-	const details = await gmail.innerText();
-	assert.ok(
-		details.includes(
-			"2 apps use Gmail. Each signs in on its own, so each can use a different account.",
-		),
-		`${label}: two app identifiers are explained`,
-	);
-	assert.ok(
-		details.includes(
-			"One per app that uses Gmail: google-gmail, google-gmail-tedix",
-		),
-		`${label}: app identifiers say why there are two`,
-	);
-	for (const [slug, text] of [
-		["google-gmail", "Google Gmail uses owner@solstice.example"],
-		["google-gmail-tedix", "Google Gmail Tedix uses sam@solstice.example"],
-	] as const)
-		assert.ok(
-			(
-				await gmail.locator(`[data-app-account="${slug}"]`).innerText()
-			).includes(text),
-			`${label}: ${text}`,
+	for (const [width, theme] of [
+		[375, "dark"],
+		[1280, "light"],
+	] as const) {
+		const label = `${width}/${theme}`;
+		const page = await browser.newPage({
+			viewport: { width, height: 900 },
+			colorScheme: theme,
+			reducedMotion: "reduce",
+		});
+		const errors: string[] = [];
+		page.on("pageerror", (error) => errors.push(error.message));
+		await page.route(
+			"**/api/rpc/connections/getConnectionsOverview*",
+			async (route) => {
+				const response = await route.fetch();
+				const body = await response.json();
+				if (body.json?.scope !== "personal")
+					return route.fulfill({ response, json: body });
+				const rows = body.json.rows as Record<string, unknown>[];
+				const template = rows.find(
+					(row) => (row.provider as { appId: string }).appId === "google-gmail",
+				);
+				assert.ok(template, "fixture has a personal Gmail row");
+				body.json.rows = [
+					...rows.filter((row) => row !== template),
+					...gmailAccounts(template),
+				];
+				body.json.total = body.json.rows.length;
+				await route.fulfill({ response, json: body });
+			},
 		);
-	assert.ok(
-		await gmail
-			.getByRole("button", {
-				name: "Use sam@solstice.example for Google Gmail",
-			})
-			.isVisible(),
-		`${label}: switching names the account and the app`,
-	);
+		await page.goto(`${server.origin}/account/connections`);
+		const gmail = page.locator(
+			'[aria-label="Connected accounts"] > li[data-account-group="google-gmail"]',
+		);
+		await gmail.waitFor();
+		await page.evaluate(() => document.fonts.ready);
+		assert.equal(
+			await page.locator('li[data-account-group="google-gmail"]').count(),
+			1,
+			`${label}: Gmail is one app row`,
+		);
+		await page.getByRole("button", { name: "Gmail details" }).click();
 
-	const overflow = await page.evaluate(
-		() => document.documentElement.scrollWidth - innerWidth,
-	);
-	assert.equal(overflow, 0, `${label}: horizontal overflow`);
-	assert.deepEqual(errors, [], `${label}: no page errors`);
-	await page.screenshot({
-		path: `${evidence}gmail-accounts-${width}-${theme}.png`,
-		fullPage: true,
-	});
-	await page.close();
+		// One row per account ID, never a "Default account" twin.
+		const accounts = gmail.locator("li[data-account-row]");
+		assert.equal(await accounts.count(), 2, `${label}: two account rows`);
+		assert.deepEqual(
+			await accounts.evaluateAll((items) =>
+				items.map((item) => item.getAttribute("data-account-row")),
+			),
+			[
+				"00000000-0000-4000-8000-0000000000a1",
+				"00000000-0000-4000-8000-0000000000a2",
+			],
+			`${label}: one row per account ID`,
+		);
+		const opened = await gmail.innerText();
+		assert.ok(
+			!opened.includes("Default account"),
+			`${label}: no unnamed default twin`,
+		);
+
+		const [owner, second] = [accounts.nth(0), accounts.nth(1)];
+		const ownerText = await owner.innerText();
+		const secondText = await second.innerText();
+		assert.ok(
+			ownerText.includes("owner@solstice.example"),
+			`${label}: the default account shows its Gmail address`,
+		);
+		assert.equal(await owner.getByText("Default", { exact: true }).count(), 1);
+		assert.ok(
+			ownerText.includes("Used by Google Gmail"),
+			`${label}: the default binding`,
+		);
+		assert.ok(
+			secondText.includes("sam@solstice.example"),
+			`${label}: the second account address`,
+		);
+		assert.ok(
+			secondText.includes("Account · Used by Google Gmail Tedix"),
+			`${label}: the named account binding`,
+		);
+		assert.ok(
+			opened.includes("Only you"),
+			`${label}: provider shows ownership`,
+		);
+		assert.equal(await gmail.locator("[data-account-status]").count(), 2);
+		assert.equal(
+			await second
+				.getByText("Connected · Limited access", { exact: true })
+				.count(),
+			1,
+		);
+		assert.ok(
+			await second
+				.getByRole("button", { name: "Reconnect Gmail sam@solstice.example" })
+				.isVisible(),
+		);
+		const googleWording = "See your primary Google Account email address";
+		assert.ok(
+			!opened.includes(googleWording),
+			`${label}: consent wording starts hidden`,
+		);
+		const permissionTrigger = second.getByRole("button", {
+			name: "Permissions for sam@solstice.example",
+		});
+		await permissionTrigger.press("Enter");
+		assert.ok(
+			await second.getByText(googleWording, { exact: true }).isVisible(),
+		);
+		assert.equal(
+			await second
+				.getByRole("link", { name: "Set up Identity" })
+				.getAttribute("href"),
+			"/account/connections?connect=google-gmail&connectionInstanceId=00000000-0000-4000-8000-0000000000a2&capability=identity",
+		);
+		await permissionTrigger.press("Enter");
+
+		const sheets = page.locator('[data-account-group="google-sheets"]');
+		await sheets.getByRole("button", { name: "Google Sheets details" }).click();
+		assert.equal(await sheets.locator("[data-account-status]").count(), 1);
+		assert.equal(
+			await sheets.getByRole("button", { name: /^Reconnect/ }).count(),
+			1,
+		);
+		assert.ok(!(await sheets.innerText()).includes(googleWording));
+		await gmail.evaluate((element) =>
+			element.scrollIntoView({ block: "center" }),
+		);
+		await page.screenshot({
+			path: `${evidence}gmail-sheets-${width}-${theme}.png`,
+			animations: "disabled",
+		});
+		await sheets
+			.getByRole("button", { name: "Permissions", exact: true })
+			.click();
+		assert.ok(
+			await sheets.getByText(googleWording, { exact: true }).isVisible(),
+		);
+		assert.ok(
+			await sheets.getByRole("link", { name: "Set up Identity" }).isVisible(),
+		);
+
+		await sheets.screenshot({
+			path: `${evidence}sheets-permissions-${width}-${theme}.png`,
+			animations: "disabled",
+		});
+		await gmail.getByRole("button", { name: "Details", exact: true }).click();
+		for (const [slug, text] of [
+			["google-gmail", "Google Gmail uses owner@solstice.example"],
+			["google-gmail-tedix", "Google Gmail Tedix uses sam@solstice.example"],
+		] as const)
+			assert.ok(
+				(
+					await gmail.locator(`[data-app-account="${slug}"]`).innerText()
+				).includes(text),
+				`${label}: ${text}`,
+			);
+		assert.ok(
+			await gmail
+				.getByRole("button", {
+					name: "Use sam@solstice.example for Google Gmail",
+				})
+				.isVisible(),
+			`${label}: switching names the account and the app`,
+		);
+
+		const overflow = await page.evaluate(
+			() => document.documentElement.scrollWidth - innerWidth,
+		);
+		assert.equal(overflow, 0, `${label}: horizontal overflow`);
+		assert.deepEqual(errors, [], `${label}: no page errors`);
+		await page.close();
+	}
 	console.log(
-		`PASS: independent Gmail accounts on a phone; screenshots in ${evidence}`,
+		`PASS: Gmail and Sheets at phone and desktop widths; screenshots in ${evidence}`,
 	);
 } finally {
 	await browser.close();

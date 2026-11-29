@@ -168,9 +168,7 @@ describe("capability setup links across every unconfigured surface", () => {
 				),
 			);
 			// The missing permissions are the row's one status.
-			expect(host.textContent).toContain(
-				"Needs attention: Missing permission for Send mail, Write mail",
-			);
+			expect(host.textContent).toContain("Connected · Limited access");
 			await act(async () =>
 				host
 					.querySelector<HTMLButtonElement>(
@@ -178,6 +176,11 @@ describe("capability setup links across every unconfigured surface", () => {
 					)!
 					.click(),
 			);
+			expect(host.querySelector("[data-connection-capability]")).toBeNull();
+			const permissions = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === "Permissions",
+			)!;
+			await act(async () => permissions.click());
 			for (const capability of capabilities) {
 				const element = host.querySelector(
 					`[data-connection-capability="${capability.id}"]`,
@@ -188,7 +191,7 @@ describe("capability setup links across every unconfigured surface", () => {
 					{
 						connected: "Granted",
 						not_configured: "Not granted",
-						needs_reauth: "Sign in again",
+						needs_reauth: "Sign-in needed",
 						not_supported: "Not available here",
 					}[capability.state],
 				);

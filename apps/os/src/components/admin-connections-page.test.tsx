@@ -275,9 +275,7 @@ describe("Account-first personal integration", () => {
 					/>,
 				),
 			);
-			expect(host.textContent).toContain(
-				"Needs attention: Sign-in not finished",
-			);
+			expect(host.textContent).toContain("Sign-in not finished");
 			await act(async () =>
 				host!
 					.querySelector<HTMLButtonElement>(
@@ -286,7 +284,7 @@ describe("Account-first personal integration", () => {
 					.click(),
 			);
 			expect(host.textContent).toContain("Shared");
-			expect(host.textContent).toContain("Everyone in this organization");
+			expect(host.textContent).toContain("Organization");
 			const add = [...host.querySelectorAll("button")].find((b) =>
 				b.textContent?.includes("Add account"),
 			);
@@ -329,9 +327,8 @@ describe("Account-first personal integration", () => {
 				)!
 				.click(),
 		);
-		const named = host.querySelector('[data-account-row="slot-work"]')!;
-		const connect = [...named.querySelectorAll("button")].find(
-			(button) => button.textContent === "Connect",
+		const connect = host.querySelector<HTMLButtonElement>(
+			'button[aria-label="Connect Outlook Calendar Work account"]',
 		)!;
 		await act(async () => connect.click());
 		expect(state.connect).not.toHaveBeenCalled();
@@ -569,7 +566,7 @@ async function mountRecoveryPage(
 const statusCopy = {
 	missing: "Available to connect",
 	expired: "Sign-in expired",
-	needs_consent: "Sign in again to keep it working",
+	needs_consent: "Sign-in required",
 	error: "Status not checked",
 } as const;
 
@@ -673,8 +670,9 @@ describe("Disconnected account recovery matrix", () => {
 			if (!(status === "missing" && kind !== "named_oauth")) {
 				await openDetails(page, name);
 				expect(page.textContent).toContain(
-					scope === "user" ? "Only you" : "Everyone in this organization",
+					scope === "user" ? "Only you" : "Organization",
 				);
+				await act(async () => recoveryButton(page, "Permissions").click());
 				const link = page.querySelector<HTMLAnchorElement>(
 					'a[aria-label="Set up Read calendar"]',
 				);
@@ -804,7 +802,11 @@ describe("Disconnected account recovery matrix", () => {
 		state.canManage = true;
 		const page = await mountRecoveryPage("user");
 		await openDetails(page, "Outlook Calendar");
-		await act(async () => recoveryButton(page, "Rename Work account").click());
+		const actions = page.querySelector<HTMLButtonElement>(
+			'button[aria-label="Actions for Outlook Calendar Work account"]',
+		)!;
+		await act(async () => actions.click());
+		await act(async () => recoveryButton(document, "Rename").click());
 		const dialog = document.querySelector('[role="dialog"]');
 		expect(dialog?.textContent).toContain("Rename personal account");
 		const label = dialog?.querySelector("label");

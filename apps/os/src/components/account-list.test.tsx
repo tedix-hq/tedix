@@ -19,13 +19,6 @@ import {
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-/** A row's words; the logo's letter fallback is decoration beside the name. */
-function textWithoutLogo(element: Element): string {
-	const copy = element.cloneNode(true) as Element;
-	for (const logo of copy.querySelectorAll(".entity-avatar")) logo.remove();
-	return copy.textContent ?? "";
-}
-
 const provider: ConnectionProvider = {
 	appId: "ms-calendar",
 	name: "Microsoft Graph Calendar OAuth",
@@ -130,6 +123,16 @@ async function expand(name = "Outlook Calendar") {
 	await act(async () => trigger.click());
 }
 
+async function openActions(label: string) {
+	const trigger = host.querySelector<HTMLButtonElement>(
+		`button[aria-label="Actions for Outlook Calendar ${label}"]`,
+	)!;
+	await act(async () => trigger.click());
+	return Array.from(
+		document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+	);
+}
+
 async function details() {
 	await act(async () => button("Details")!.click());
 }
@@ -185,7 +188,7 @@ describe("account list model", () => {
 				provider: { ...provider, connectionType: "api_key" },
 				accountState: "expired",
 			}).label,
-		).toBe("Needs attention: Key stopped working");
+		).toBe("Key stopped working");
 		expect(
 			accountStatus({
 				...base,
@@ -200,7 +203,7 @@ describe("account list model", () => {
 					},
 				],
 			}).label,
-		).toBe("Needs attention: Missing permission for Write calendar");
+		).toBe("Connected · Limited access");
 		expect(
 			accountStatus({ ...named, accountState: "missing", connection: null }),
 		).toMatchObject({ kind: "attention", action: "connect" });
@@ -294,15 +297,14 @@ describe("account list rows", () => {
 		};
 		await render([access]);
 		const row = host.querySelector('[data-account-group="ms-calendar"]')!;
-		expect(textWithoutLogo(row)).toBe("Outlook CalendarConnected");
+		expect(row.querySelectorAll("[data-account-status]")).toHaveLength(1);
 		await expand();
-		expect(host.textContent).toContain("Only you can use it.");
-		expect(button("Reconnect")).toBeDefined();
-		expect(button("Disconnect")).toBeDefined();
+		expect(host.textContent).toContain("Only you");
+		expect(row.querySelectorAll("[data-account-status]")).toHaveLength(1);
+		expect(host.textContent).toContain("Used by Microsoft graph calendar");
 		expect(button("Add account")).toBeDefined();
 		for (const hidden of [
 			"What Tedix can do with it",
-			"Used by",
 			"Last checked",
 			"Tedix keeps your",
 			"Access",
@@ -321,7 +323,6 @@ describe("account list rows", () => {
 			"Protected effects: Send invitations. Asks a person first.",
 		);
 		expect(host.textContent).not.toContain("Tedix keeps your");
-		expect(host.textContent).toContain("Used byMicrosoft graph calendar");
 		expect(host.textContent).toContain(
 			"You can sign in with more than one account",
 		);
@@ -398,14 +399,10 @@ describe("account list rows", () => {
 		async (action) => {
 			const props = await render([base, named]);
 			await expand();
-			await details();
-			const target =
-				action === "Rename"
-					? button("Rename Work account")!
-					: host.querySelector<HTMLButtonElement>(
-							`button[aria-label="${action} Outlook Calendar Work account"]`,
-						)!;
-			await act(async () => target.click());
+			const menu = await openActions("Work account");
+			const target = menu.find((item) => item.textContent?.trim() === action);
+			expect(target).toBeDefined();
+			await act(async () => target!.click());
 			const callback =
 				action === "Rename"
 					? props.onRename
@@ -439,7 +436,7 @@ describe("account list rows", () => {
 			{ owner: "organization" },
 		);
 		await expand();
-		expect(host.textContent).toContain("Everyone in this organization");
+		expect(host.textContent).toContain("Organization");
 		expect(host.textContent).toContain("Connected by user@example.com");
 		expect(button("Add account")).toBeUndefined();
 		await details();
@@ -463,35 +460,31 @@ describe("account list rows", () => {
 		expect(host.textContent).toContain("Several accounts");
 	});
 
-	it("shows an unchecked status as neutral, with Reconnect on the account and Check now in Details", async () => {
+	it("keeps unchecked accounts neutral and offers a manual check", async () => {
 		const props = await render([
 			{ ...named, accountState: "unknown", connection: null },
 			{ ...base, accountState: "restricted", connection: null },
 		]);
 		const row = host.querySelector('[data-account-group="ms-calendar"]')!;
-		expect(textWithoutLogo(row)).toBe("Outlook CalendarStatus not checked");
 		expect(
 			row.querySelector('[data-account-status="unchecked"]'),
 		).not.toBeNull();
 		expect(host.textContent).not.toContain("Needs attention");
 		expect(button("Reconnect")).toBeUndefined();
 		await expand();
-		expect(host.textContent).toContain(
-			"Status not checked: Couldn't check this account",
-		);
-		expect(host.textContent).toContain(
-			"Status not checked: Provider didn't allow a status check",
-		);
-		expect(button("Reconnect")).toBeDefined();
+		expect(
+			row.querySelectorAll(
+				'[data-account-row] [data-account-status="unchecked"]',
+			),
+		).toHaveLength(2);
 		expect(button("Connect")).toBeUndefined();
 		expect(host.textContent).not.toContain("Not connected");
 		await details();
-		expect(host.textContent).toContain("Couldn't check this account");
 		await act(async () => button("Check now")!.click());
 		expect(props.onCheck).toHaveBeenCalledOnce();
 	});
 
-	it("keeps Needs attention and Reconnect for a real fault", async () => {
+	it("keeps Reconnect visible for a real fault", async () => {
 		const props = await render([
 			{ ...base, accountState: "restricted", connection: null },
 			{
@@ -508,9 +501,7 @@ describe("account list rows", () => {
 		expect(
 			groups.map((group) => group.getAttribute("data-account-group")),
 		).toEqual(["ms-mail", "ms-calendar"]);
-		expect(groups[0]!.textContent).toContain(
-			"Needs attention: Sign-in expired",
-		);
+		expect(groups[0]!.textContent).toContain("Sign-in expired");
 		await act(async () => button("Reconnect")!.click());
 		expect(props.onReconnect).toHaveBeenCalledOnce();
 		expect(
@@ -523,13 +514,15 @@ describe("account list rows", () => {
 	it("keeps management actions disabled without permission", async () => {
 		const props = await render([base, named], { canManage: () => false });
 		await expand();
-		await details();
-		for (const label of ["Reconnect", "Disconnect", "Rename Work account"])
-			expect(
-				[...host.querySelectorAll<HTMLButtonElement>("button")]
-					.filter((item) => item.textContent === label)
-					.every((item) => item.disabled),
-			).toBe(true);
+		const menu = await openActions("Work account");
+		expect(menu.map((item) => item.textContent?.trim())).toEqual([
+			"Reconnect",
+			"Rename",
+			"Disconnect",
+		]);
+		expect(
+			menu.every((item) => item.getAttribute("aria-disabled") === "true"),
+		).toBe(true);
 		expect(props.onDisconnect).not.toHaveBeenCalled();
 	});
 
@@ -610,15 +603,10 @@ describe("account list rows", () => {
 		expect(rows).toHaveLength(2);
 		const [first, other] = rows.map((row) => row.textContent ?? "");
 		expect(first).toContain("owner@example.com");
-		expect(first).toContain("Default · Personal · Used by Google Gmail");
+		expect(first).toContain("Used by Google Gmail");
 		expect(other).toContain("sam@example.com");
-		expect(other).toContain(
-			"Named “Account” · Personal · Used by Google Gmail Tedix",
-		);
-		expect(other).not.toContain("Default ·");
-		expect(other).toContain(
-			"Missing permission for Identity. Reconnect and allow “See your primary Google Account email address” on Google's screen",
-		);
+		expect(other).toContain("Account · Used by Google Gmail Tedix");
+		expect(other).toContain("Connected · Limited access");
 		await details();
 		expect(
 			host.querySelector('[data-app-account="google-gmail"]')?.textContent,
@@ -627,9 +615,6 @@ describe("account list rows", () => {
 			host.querySelector('[data-app-account="google-gmail-tedix"]')
 				?.textContent,
 		).toContain("Google Gmail Tedix uses sam@example.com");
-		expect(host.textContent).toContain(
-			"2 apps use Gmail. Each signs in on its own, so each can use a different account.",
-		);
 		await act(async () =>
 			button("Use sam@example.com for Google Gmail")!.click(),
 		);

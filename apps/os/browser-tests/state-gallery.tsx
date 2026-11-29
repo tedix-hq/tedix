@@ -138,10 +138,9 @@ const surfaces: {
 		partial: (
 			<StatusLine
 				status={{
-					kind: "attention",
+					kind: "unchecked",
 					reason: "Couldn't check this account",
-					label: "Needs attention: Couldn't check this account",
-					action: "reconnect",
+					label: "Status not checked",
 				}}
 			/>
 		),
