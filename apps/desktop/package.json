@@ -66,6 +66,29 @@
 			"target": "dir",
 			"identity": "-",
 			"hardenedRuntime": false
+		},
+		"dmg": {
+			"title": "Tedix Installer",
+			"artifactName": "Tedix-${version}-darwin-${arch}.dmg",
+			"background": "assets/installer.png",
+			"iconSize": 96,
+			"window": {
+				"width": 600,
+				"height": 360
+			},
+			"contents": [
+				{
+					"x": 155,
+					"y": 174,
+					"type": "file"
+				},
+				{
+					"x": 445,
+					"y": 174,
+					"type": "link",
+					"path": "/Applications"
+				}
+			]
 		}
 	}
 }

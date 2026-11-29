@@ -53,11 +53,14 @@ async function macChip(): Promise<"arm" | "x86" | null> {
 export async function latestMacDownload(): Promise<MacDownload> {
 	const response = await fetch(DESKTOP_LATEST_URL);
 	if (!response.ok) throw new Error("The download is not available right now.");
-	const { version } = (await response.json()) as { version?: unknown };
+	const { version, installerFormat } = (await response.json()) as {
+		version?: unknown;
+		installerFormat?: unknown;
+	};
 	if (typeof version !== "string" || !/^\d+\.\d+\.\d+[\w.-]*$/.test(version))
 		throw new Error("The download is not available right now.");
 	const file = (chip: string) =>
-		`https://downloads.tedix.dev/desktop/releases/${version}/Tedix-${version}-darwin-${chip}.zip`;
+		`https://downloads.tedix.dev/desktop/releases/${version}/Tedix-${version}-darwin-${chip}.${installerFormat === "dmg" ? "dmg" : "zip"}`;
 	const chip = await macChip();
 	const appleSilicon = file("arm64");
 	const intel = file("x64");

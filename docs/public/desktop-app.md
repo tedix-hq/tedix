@@ -20,8 +20,8 @@ no terminal is needed.
 
 ## Download
 
-- [Download for Mac with Apple chip](https://downloads.tedix.dev/desktop/latest/Tedix-darwin-arm64.zip)
-- [Download for Mac with Intel chip](https://downloads.tedix.dev/desktop/latest/Tedix-darwin-x64.zip)
+- [Download for Mac with Apple chip](https://downloads.tedix.dev/desktop/latest/Tedix-darwin-arm64.dmg)
+- [Download for Mac with Intel chip](https://downloads.tedix.dev/desktop/latest/Tedix-darwin-x64.dmg)
 
 Not sure which one? Open the Apple menu, choose **About This Mac**, and look
 at **Chip**.
@@ -34,7 +34,7 @@ the links above; allowing it does not mean Apple has checked it for malware.
 
 ## Set it up
 
-1. Open the downloaded file and move **Tedix** to your Applications folder.
+1. Open the downloaded disk image. In **Tedix Installer**, drag **Tedix** onto **Applications**, wait for the copy to finish, then eject the disk image.
 2. Open **Tedix** from Applications. If macOS blocks it, dismiss the alert
    without moving Tedix to the Trash. Depending on your macOS version and
    security settings, the alert may say Apple could not verify Tedix is free

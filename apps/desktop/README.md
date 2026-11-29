@@ -196,10 +196,10 @@ bun install --frozen-lockfile
 bun scripts/fetch-cli.ts arm64
 bun scripts/fetch-cli.ts x64
 bun run compile
-node_modules/.bin/electron-builder --dir --publish never --mac --arm64 --x64 -c.extraMetadata.version=X.Y.Z
+node_modules/.bin/electron-builder --publish never --mac dmg --arm64 --x64 -c.extraMetadata.version=X.Y.Z
 ditto -c -k --keepParent dist/mac-arm64/Tedix.app Tedix-X.Y.Z-darwin-arm64.zip
 ditto -c -k --keepParent dist/mac/Tedix.app Tedix-X.Y.Z-darwin-x64.zip
-shasum -a 256 Tedix-X.Y.Z-darwin-*.zip
+shasum -a 256 Tedix-X.Y.Z-darwin-*.zip dist/Tedix-X.Y.Z-darwin-*.dmg
 ```
 
 An installed app replaces itself only when it runs from a folder it can write

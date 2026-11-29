@@ -139,24 +139,27 @@ describe("serveCliDownload", () => {
 				"desktop/latest.json",
 				JSON.stringify({ schemaVersion: 1, version: "0.1.33" }),
 			),
-			"desktop/releases/0.1.33/Tedix-0.1.33-darwin-arm64.zip": object(
-				"desktop/releases/0.1.33/Tedix-0.1.33-darwin-arm64.zip",
+			"desktop/releases/0.1.33/Tedix-0.1.33-darwin-arm64.dmg": object(
+				"desktop/releases/0.1.33/Tedix-0.1.33-darwin-arm64.dmg",
 			),
 			"desktop/releases/0.1.33/Tedix-0.1.33-darwin-x64.zip": object(
 				"desktop/releases/0.1.33/Tedix-0.1.33-darwin-x64.zip",
 			),
 		});
-		for (const arch of ["arm64", "x64"]) {
+		for (const [arch, extension] of [
+			["arm64", "dmg"],
+			["x64", "zip"],
+		]) {
 			const response = await serveCliDownload(
 				new Request(
-					`https://downloads.tedix.dev/desktop/latest/Tedix-darwin-${arch}.zip`,
+					`https://downloads.tedix.dev/desktop/latest/Tedix-darwin-${arch}.${extension}`,
 				),
 				files,
 				"downloads.tedix.dev",
 			);
 			expect(response?.status).toBe(302);
 			expect(response?.headers.get("Location")).toBe(
-				`https://downloads.tedix.dev/desktop/releases/0.1.33/Tedix-0.1.33-darwin-${arch}.zip`,
+				`https://downloads.tedix.dev/desktop/releases/0.1.33/Tedix-0.1.33-darwin-${arch}.${extension}`,
 			);
 			expect(response?.headers.get("Cache-Control")).toBe("no-store");
 		}
