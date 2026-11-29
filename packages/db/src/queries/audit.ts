@@ -118,6 +118,22 @@ export async function insertAuditEvent(
 	return id;
 }
 
+/**
+ * The part of an audit row the logs copy can hold. The logs store keeps whole
+ * seconds and derives trace_id from metadata, while a Postgres main store keeps
+ * milliseconds and its own trace_id column, which the copy does not write.
+ */
+function copiedAuditFields({
+	traceId: _traceId,
+	timestamp,
+	...row
+}: typeof auditEvents.$inferSelect) {
+	return toJsonValue({
+		...row,
+		timestamp: Math.floor(new Date(timestamp).getTime() / 1000),
+	});
+}
+
 /** Keep atomic batch receipts in main until their complete log copy is verified. */
 export async function moveRoutineAuditEventsToLogs(
 	db: DbClient,
@@ -173,7 +189,8 @@ export async function moveRoutineAuditEventsToLogs(
 		const copied = byId.get(row.id);
 		if (
 			!copied ||
-			stableStringify(toJsonValue(row)) !== stableStringify(toJsonValue(copied))
+			stableStringify(copiedAuditFields(row)) !==
+				stableStringify(copiedAuditFields(copied))
 		)
 			throw new Error(`Routine audit log copy mismatch: ${row.id}`);
 	}

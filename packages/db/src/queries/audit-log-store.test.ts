@@ -1324,3 +1324,31 @@ it("drains a Postgres outbox row whose LOGS_DB copy predates jsonb key order", a
 		await pg.close();
 	}
 });
+
+it("moves Postgres routine receipts whose milliseconds and trace_id LOGS_DB cannot hold", async () => {
+	const pg = await createPGliteFacade();
+	const logs = store();
+	try {
+		for (const ddl of pgTableDdl(pgAuditEvents)) await pg.engine.exec(ddl);
+		configureLogStore(
+			pg.db,
+			{ LOGS_DB: logs.binding },
+			[],
+			postgresClientView(pg.db),
+		);
+		await pg.db.insert(coreTable(pg.db, auditEvents)).values({
+			...event,
+			id: "policy-approval",
+			action: "approval.approved",
+			metadata: { resolvedBy: "policy", traceId: "trace-example" },
+			timestamp: new Date("2026-11-29T16:00:00.123Z"),
+		});
+		expect(await moveRoutineAuditEventsToLogs(pg.db)).toBe(1);
+		expect(
+			logs.sqlite.prepare("SELECT id, trace_id FROM audit_events").all(),
+		).toEqual([{ id: "policy-approval", trace_id: "trace-example" }]);
+	} finally {
+		logs.sqlite.close();
+		await pg.close();
+	}
+});
