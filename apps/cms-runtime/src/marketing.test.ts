@@ -94,6 +94,60 @@ describe("path-mounted CMS image variants", () => {
 	});
 });
 describe("public marketing adapters", () => {
+	it("shows the current desktop files and excludes staged releases from history", async () => {
+		const releases = {
+			"desktop/latest.json": { version: "0.2.10" },
+			"latest.json": { version: "0.3.3" },
+			"desktop/releases/0.2.10/manifest.json": {
+				version: "0.2.10",
+				assets: [
+					{ name: "Tedix-0.2.10-darwin-arm64.zip" },
+					{ name: "Tedix-0.2.10-darwin-arm64.dmg" },
+					{ name: "Tedix-0.2.10-darwin-x64.dmg" },
+				],
+			},
+			"desktop/releases/0.2.2/manifest.json": {
+				version: "0.2.2",
+				assets: [{ name: "Tedix-0.2.2-darwin-arm64.zip" }],
+			},
+			"desktop/releases/0.2.11/manifest.json": {
+				version: "0.2.11",
+				assets: [{ name: "Tedix-0.2.11-darwin-arm64.dmg" }],
+			},
+		};
+		const pageEnv = {
+			...env,
+			CLI_RELEASES: {
+				get: async (key: keyof typeof releases) =>
+					releases[key] ? { json: async () => releases[key] } : null,
+				list: async () => ({
+					truncated: false,
+					delimitedPrefixes: ["0.2.2", "0.2.11", "0.2.10"].map(
+						(version) => `desktop/releases/${version}/`,
+					),
+				}),
+			} as unknown as R2Bucket,
+		};
+		const download = await marketingResponse(
+			new Request("https://tedix.dev/download/"),
+			pageEnv,
+		);
+		const html = (await download?.text()) ?? "";
+		expect(html).toContain("Tedix-0.2.10-darwin-arm64.dmg");
+		expect(html).toContain("Tedix-0.2.10-darwin-x64.dmg");
+		expect(html).toContain("0.3.3");
+		expect(html).not.toContain("Tedix-0.2.10-darwin-arm64.zip");
+		const history = await marketingResponse(
+			new Request("https://tedix.dev/releases/"),
+			pageEnv,
+		);
+		const historyHtml = (await history?.text()) ?? "";
+		expect(historyHtml).toContain("Tedix-0.2.2-darwin-arm64.zip");
+		expect(historyHtml).not.toContain("0.2.11");
+		expect(historyHtml.indexOf("Desktop 0.2.10")).toBeLessThan(
+			historyHtml.indexOf("Desktop 0.2.2"),
+		);
+	});
 	it("uses one contact path match for the route and nested restore permit", () => {
 		expect(isMarketingContactPath("/api/contact")).toBe(true);
 		expect(isMarketingContactPath("/api/contact///")).toBe(true);

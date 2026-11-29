@@ -47,6 +47,7 @@ what is available today.
 
 | You want to…                                                           | Start with                                                                 |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Get the Mac installer or the CLI                                       | [Download Tedix](./download.md)                                            |
 | Install the Tedix app for Mac                                          | [Desktop app (beta)](./desktop-app.md)                                     |
 | Use Tedix from the assistant you already have (Claude, ChatGPT, Codex) | [Use Tedix in ChatGPT, Codex and Claude](./learning-paths/first-plugin.md) |
 | Give a tedi a task and find its result                                 | [Give an AI assistant a task](./learning-paths/first-worker.md)            |
@@ -85,6 +86,7 @@ what is available today.
 | See which sessions work on which project                   | [Track sessions per project](./sessions-per-project.md)                     |
 | Understand what a tedi may do and who approves             | [What an AI assistant may do and who says yes](./workers-and-governance.md) |
 | Choose between skills, automations, flows, and runs        | [Skills, automations, flows, and runs](./skills-flows-workflows.md)         |
+| Find versioned builds and release notes                    | [Tedix releases](./releases.md)                                             |
 | Check what is available today                              | [Release status](./release-status.md)                                       |
 | Understand the license boundary                            | [Licensing and operator FAQ](./licensing.md)                                |
 

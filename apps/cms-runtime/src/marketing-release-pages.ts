@@ -1,0 +1,143 @@
+const downloads = "https://downloads.tedix.dev";
+const docs = "/docs";
+const releasePrefix = "desktop/releases/";
+const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const cliReleases = "https://github.com/tedix-hq/tedix/releases";
+const chips = [
+	{ arch: "arm64", label: "Apple Silicon" },
+	{ arch: "x64", label: "Intel" },
+];
+
+async function readJson(bucket: R2Bucket, key: string): Promise<unknown> {
+	try {
+		return await (await bucket.get(key))?.json();
+	} catch {
+		return null;
+	}
+}
+
+function versionFrom(value: unknown): string | null {
+	if (typeof value !== "object" || !value || !("version" in value)) return null;
+	const version = value.version;
+	return typeof version === "string" && versionPattern.test(version)
+		? version
+		: null;
+}
+
+async function desktopRelease(bucket: R2Bucket, version: string) {
+	const manifest = await readJson(
+		bucket,
+		`${releasePrefix}${version}/manifest.json`,
+	);
+	if (
+		typeof manifest !== "object" ||
+		!manifest ||
+		versionFrom(manifest) !== version ||
+		!("assets" in manifest)
+	)
+		return null;
+	const { assets } = manifest;
+	if (!Array.isArray(assets)) return null;
+	const links = chips.flatMap(({ arch, label }) => {
+		const files = ["dmg", "zip"].map(
+			(ext) => `Tedix-${version}-darwin-${arch}.${ext}`,
+		);
+		const filename = files.find((name) =>
+			assets.some((asset) => asset?.name === name),
+		);
+		return filename ? [{ label, filename }] : [];
+	});
+	return { version, links };
+}
+
+function downloadLinks(
+	release: NonNullable<Awaited<ReturnType<typeof desktopRelease>>>,
+) {
+	return release.links
+		.map(({ label, filename }) => {
+			const extension = filename.endsWith(".dmg") ? "DMG" : "ZIP";
+			return `<a class="button" href="${downloads}/${releasePrefix}${release.version}/${filename}">${label}<span>${extension} ↓</span></a>`;
+		})
+		.join("");
+}
+
+async function releaseHistory(bucket: R2Bucket, latest: string | null) {
+	const versions: string[] = [];
+	let cursor: string | undefined;
+	do {
+		const page = await bucket.list({
+			prefix: releasePrefix,
+			delimiter: "/",
+			cursor,
+		});
+		for (const prefix of page.delimitedPrefixes) {
+			const version = prefix.slice(releasePrefix.length, -1);
+			if (versionPattern.test(version)) versions.push(version);
+		}
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	const collator = new Intl.Collator("en", { numeric: true });
+	// The feed pointer advances after publication. Ignore versions staged ahead of it.
+	const published = versions.filter(
+		(v) => latest && collator.compare(v, latest) <= 0,
+	);
+	const releases = await Promise.all(
+		published
+			.sort((a, b) => collator.compare(b, a))
+			.slice(0, 12)
+			.map((version) => desktopRelease(bucket, version)),
+	);
+	return releases
+		.flatMap((release) =>
+			release && release.links.length
+				? [
+						`<article class="card"><h2>Desktop ${release.version}</h2><div class="buttons">${downloadLinks(release)}</div><a class="detail" href="${downloads}/${releasePrefix}${release.version}/manifest.json">Files and SHA-256 checksums</a></article>`,
+					]
+				: [],
+		)
+		.join("");
+}
+
+export async function marketingReleasePage(
+	request: Request,
+	bucket: R2Bucket,
+): Promise<Response | null> {
+	const path = new URL(request.url).pathname.replace(/\/$/, "");
+	if (path !== "/download" && path !== "/releases") return null;
+	if (request.method !== "GET" && request.method !== "HEAD") return null;
+	const isHistory = path === "/releases";
+	const latest = versionFrom(await readJson(bucket, "desktop/latest.json"));
+	const cli = versionFrom(await readJson(bucket, "latest.json"));
+	const desktop =
+		!isHistory && latest ? await desktopRelease(bucket, latest) : null;
+	const history = isHistory ? await releaseHistory(bucket, latest) : "";
+	const title = isHistory ? "Tedix releases" : "Download Tedix";
+	const currentCli = cli ? ` · ${cli}` : "";
+	const content = isHistory
+		? `<p class="intro">Browse recent desktop builds and verify their files before installing.</p>
+		   <div class="history">${history || "<p>Desktop release history is unavailable right now.</p>"}</div>
+		   <section class="card"><h2>CLI release history</h2><p>Read version notes and browse the published CLI assets.</p><a class="detail" href="${cliReleases}">CLI releases on GitHub ↗</a></section>`
+		: `<p class="intro">Install the Mac app to work with Tedix and connect your agents, or install the CLI for the terminal.</p>
+		   <div class="products"><section class="card"><h2>Desktop for macOS</h2>
+		   <p>${desktop ? `Version ${desktop.version}. Choose the chip shown in About This Mac.` : "Use the installation guide to get the latest Mac build."}</p>
+		   <div class="buttons">${desktop ? downloadLinks(desktop) : ""}</div><a class="detail" href="${docs}/desktop-app/">Mac installation guide ↗</a></section>
+		   <section class="card"><h2>Command-line tool</h2><p>macOS and Linux${currentCli}</p>
+		   <pre><code>curl -fsSL https://downloads.tedix.dev/install.sh | sh</code></pre>
+		   <a class="detail" href="${docs}/cli/">CLI installation guide ↗</a></section></div>`;
+	const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title><meta name="description" content="${isHistory ? "Download published Tedix Desktop and CLI releases." : "Download Tedix for Apple Silicon and Intel Macs, or install the Tedix CLI."}">
+<link rel="canonical" href="https://tedix.dev${path}/"><link rel="icon" href="/favicon.ico">
+<style>
+:root{color-scheme:light dark;--bg:#f8f7fc;--card:#fff;--ink:#1f1a30;--muted:#5a536c;--line:#ded9ec;--accent:#542bb0;--fill:#eee6ff}
+@media(prefers-color-scheme:dark){:root{--bg:#18141f;--card:#241e30;--ink:#f7f1ff;--muted:#c4b8d3;--line:#473d56;--accent:#d7b8ff;--fill:#362448}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}a{color:var(--accent);text-underline-offset:.22em}a:focus-visible{outline:2px solid var(--accent);outline-offset:4px}header{border-bottom:1px solid var(--line)}nav,main{max-width:68rem;margin:auto;padding-inline:clamp(1rem,5vw,3rem)}nav{display:flex;align-items:center;gap:1.3rem;min-height:4.5rem;flex-wrap:wrap}nav a{font-size:.95rem}.brand{margin-right:auto;color:var(--ink);font-size:1.35rem;font-weight:750;text-decoration:none}main{padding-block:clamp(2.5rem,8vw,6rem)}h1{font-size:clamp(2.7rem,8vw,5.3rem);letter-spacing:-.065em;line-height:1;margin:0 0 1rem}h2{margin:0;font-size:1.35rem}.intro,p{color:var(--muted)}.intro{max-width:39rem;font-size:1.1rem;margin:0 0 2.5rem}.products{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.history{display:grid;gap:.85rem;margin-bottom:1rem}.card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:clamp(1rem,3vw,1.7rem);min-width:0}.buttons{display:flex;gap:.65rem;flex-wrap:wrap;margin:1rem 0}.button{background:var(--fill);border-radius:.55rem;text-decoration:none;font-weight:680;padding:.64rem .9rem;display:inline-flex;gap:.7rem;align-items:center;min-height:44px}.button span{font-size:.78rem}.detail{display:inline-block;margin-top:.45rem}pre{padding:.8rem;background:var(--bg);border:1px solid var(--line);border-radius:.55rem;overflow:auto;font-size:.83rem}@media(max-width:43rem){.products{grid-template-columns:1fr}nav{gap:.85rem}}
+</style>
+<header><nav aria-label="Main"><a class="brand" href="/">Tedix</a><a href="/download/"${!isHistory ? ' aria-current="page"' : ""}>Download</a><a href="/releases/"${isHistory ? ' aria-current="page"' : ""}>Releases</a><a href="${docs}/">Docs</a></nav></header>
+<main><h1>${title}</h1>${content}</main></html>`;
+	return new Response(request.method === "HEAD" ? null : html, {
+		headers: {
+			"Content-Type": "text/html; charset=utf-8",
+			"Cache-Control": "public, max-age=60",
+		},
+	});
+}

@@ -44,6 +44,8 @@ security issue privately to [security@tedix.dev](mailto:security@tedix.dev).
 
 ## Releases
 
+[Download Tedix](./download.md) or browse [published releases](./releases.md).
+
 The CLI ships versioned `cli-v*` releases. Product `main` is the source line
 and fixes land as ordinary commits. There are no nightly, candidate, or
 long-term-support channels.

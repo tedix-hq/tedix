@@ -253,6 +253,7 @@ export interface MarketingEnv extends CmsCoreStoreEnv {
 
 import { getCatalogClient } from "./marketing-api";
 import { serveCliDownload } from "./marketing-downloads";
+import { marketingReleasePage } from "./marketing-release-pages";
 
 export function isMarketingHost(
 	host: string,
@@ -400,6 +401,10 @@ export async function marketingResponse(
 		env.CLI_DOWNLOAD_HOST,
 	);
 	if (download) return download;
+	if (url.hostname === "tedix.dev") {
+		const releasePage = await marketingReleasePage(request, env.CLI_RELEASES);
+		if (releasePage) return releasePage;
+	}
 	const db = cmsDb(env);
 	const routing = await getSiteRoutingPolicy(db);
 	const retainedMedia = await retainedMediaResponse(request, env, routing);
