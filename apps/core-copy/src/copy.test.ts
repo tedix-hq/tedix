@@ -25,6 +25,13 @@ import {
 } from "../scripts/generate-plan.ts";
 import { coreCopyMigrationSource } from "../scripts/generate-migrations.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
+import {
+	parseSchemaRequestBody,
+	REVIEWED_ADDITIVE_MIGRATIONS,
+	RolloutError,
+	SCHEMA_LOCK_NAME,
+	withSchemaRolloutLock,
+} from "./schema-rollout.ts";
 
 function memoryStore(): CheckpointStore {
 	const map = new Map<string, string>();
@@ -159,12 +166,74 @@ describe("core-copy worker", () => {
 		expect(planTable("organizations")?.columns.features).toBe("json");
 	});
 
-	test("applySchema is idempotent and records every migration", async () => {
+	const DELEGATION_ROOT_MIGRATION =
+		"20261129113000_work_items_delegation_root_index";
+	const AUDIT_POLL_MIGRATION =
+		"20261129095736_audit-delivery-outbox-poll-order";
+	const TITLE_TRGM_MIGRATION = "20261129113642_work-items-title-trgm";
+	const MIXED_MIGRATION = "20261129062012_work_items_delegation_root_index";
+
+	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
+		expect(parseSchemaRequestBody("")).toEqual({ mode: "ordinary" });
+		expect(
+			parseSchemaRequestBody(JSON.stringify({ only: [AUDIT_POLL_MIGRATION] })),
+		).toEqual({ mode: "scoped", only: [AUDIT_POLL_MIGRATION] });
+		expect(
+			parseSchemaRequestBody(
+				JSON.stringify({ allowDeferred: [MIXED_MIGRATION] }),
+			),
+		).toEqual({ mode: "ordinary", allowDeferred: [MIXED_MIGRATION] });
+
+		const invalidBodies = [
+			"null",
+			"{bad json",
+			"   ",
+			"{}",
+			"[]",
+			"true",
+			"123",
+			'"string"',
+			JSON.stringify({ only: [] }),
+			JSON.stringify({ only: [AUDIT_POLL_MIGRATION, AUDIT_POLL_MIGRATION] }),
+			JSON.stringify({ only: [" "] }),
+			JSON.stringify({ only: [123] }),
+			JSON.stringify({ only: [AUDIT_POLL_MIGRATION], extra: true }),
+			JSON.stringify({
+				only: [AUDIT_POLL_MIGRATION],
+				allowDeferred: [MIXED_MIGRATION],
+			}),
+			JSON.stringify({ allowDeferred: [] }),
+		];
+		for (const raw of invalidBodies) {
+			expect(() => parseSchemaRequestBody(raw)).toThrow(RolloutError);
+			try {
+				parseSchemaRequestBody(raw);
+			} catch (error) {
+				expect((error as RolloutError).status).toBe(400);
+			}
+		}
+	});
+
+	test("ordinary applySchema isolates pending deferred drops unless explicitly authorized", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			const query = pgliteQuery(engine);
-			const first = await applySchema(query);
+			// Empty-body ordinary apply fails closed while deferred 062012 is pending.
+			await expect(applySchema(query)).rejects.toThrow(
+				/deferred bundled migration\(s\) are pending/,
+			);
+			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
+			const emptyLedger = await engine.query(
+				`SELECT count(*)::int AS n FROM core_copy_migrations`,
+			);
+			expect((emptyLedger.rows[0] as { n: number }).n).toBe(0);
+
+			// Explicit authorization preserves ordinary full-apply behavior and idempotency.
+			const first = await applySchema(query, {
+				allowDeferred: [MIXED_MIGRATION],
+			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
+			// Once 062012 is ledgered, plain ordinary apply succeeds as a no-op.
 			const second = await applySchema(query);
 			expect(second.applied).toHaveLength(0);
 			expect(second.alreadyApplied).toBe(CORE_COPY_MIGRATIONS.length);
@@ -179,80 +248,153 @@ describe("core-copy worker", () => {
 		}
 	});
 
-	const DELEGATION_ROOT_MIGRATION =
-		"20261129113000_work_items_delegation_root_index";
-	const AUDIT_POLL_MIGRATION =
-		"20261129095736_audit-delivery-outbox-poll-order";
-	const MIXED_MIGRATION = "20261129062012_work_items_delegation_root_index";
-
 	async function rolloutTables(engine: PGlite) {
 		await engine.exec(`CREATE TABLE work_items (
-			org_id text, delegation_root_id text
+			org_id text, delegation_root_id text, title text
 		);
 		CREATE TABLE audit_delivery_outbox ("timestamp" timestamptz, id text);
 		CREATE TABLE organizations (id text PRIMARY KEY);
 		CREATE INDEX idx_survives ON organizations (id);`);
 	}
 
-	test("scoped apply rolls out only the named additive migrations", async () => {
+	test("scoped apply rolls out all three reviewed additive migrations and validates on replay", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			const query = pgliteQuery(engine);
 			const result = await applySchema(query, {
-				only: [DELEGATION_ROOT_MIGRATION, AUDIT_POLL_MIGRATION],
+				only: [
+					AUDIT_POLL_MIGRATION,
+					DELEGATION_ROOT_MIGRATION,
+					TITLE_TRGM_MIGRATION,
+				],
 			});
-			expect(result.applied.sort()).toEqual(
-				[AUDIT_POLL_MIGRATION, DELEGATION_ROOT_MIGRATION].sort(),
-			);
+			expect(result.applied).toEqual([
+				AUDIT_POLL_MIGRATION,
+				DELEGATION_ROOT_MIGRATION,
+				TITLE_TRGM_MIGRATION,
+			]);
 			const receipts = result.migrations.flatMap((m) => m.statements);
-			expect(receipts.map((r) => r.outcome)).toEqual(["created", "created"]);
-			for (const receipt of receipts) {
+			expect(receipts.map((r) => r.outcome)).toEqual([
+				"created",
+				"created",
+				"created",
+				"created",
+			]);
+			const extReceipt = receipts.find((r) => r.kind === "extension");
+			expect(extReceipt).toMatchObject({
+				kind: "extension",
+				name: "pg_trgm",
+				schema: "public",
+				version: "1.6",
+				outcome: "created",
+			});
+			for (const receipt of receipts.filter((r) => r.kind === "index")) {
 				expect(receipt.ready).toBe(true);
 				expect(receipt.valid).toBe(true);
+				expect(receipt.live).toBe(true);
 				expect(receipt.def).toContain("CREATE INDEX");
 			}
-			// The certified statement executed verbatim, digests are reported,
-			// and the deferred mixed migration is not falsely ledgered.
-			expect(result.migrations[0]!.sha256).toMatch(/^[0-9a-f]{64}$/);
+			// Digests match the pinned reviewed digests, and deferred 062012 is untouched.
+			for (const m of result.migrations) {
+				expect(m.sha256).toBe(
+					REVIEWED_ADDITIVE_MIGRATIONS[m.migration]!.sha256,
+				);
+			}
 			const ledger = await engine.query(
 				`SELECT name FROM core_copy_migrations ORDER BY name`,
 			);
-			expect(ledger.rows.map((r) => r.name)).toEqual(
-				[AUDIT_POLL_MIGRATION, DELEGATION_ROOT_MIGRATION].sort(),
-			);
+			expect(ledger.rows.map((r) => r.name)).toEqual([
+				AUDIT_POLL_MIGRATION,
+				DELEGATION_ROOT_MIGRATION,
+				TITLE_TRGM_MIGRATION,
+			]);
 			const created = await engine.query(
 				`SELECT indexname FROM pg_indexes
-				WHERE indexname IN ('idx_work_items_delegation_root', 'idx_audit_delivery_outbox_timestamp_id')
+				WHERE indexname IN (
+					'idx_work_items_delegation_root',
+					'idx_audit_delivery_outbox_timestamp_id',
+					'idx_work_items_title_trgm'
+				)
 				ORDER BY indexname`,
 			);
 			expect(created.rows.map((r) => r.indexname)).toEqual([
 				"idx_audit_delivery_outbox_timestamp_id",
 				"idx_work_items_delegation_root",
+				"idx_work_items_title_trgm",
 			]);
-			// A second scoped call is a no-op against the ledger.
+			// Replay re-validates every ledgered asset against live catalogs.
 			const again = await applySchema(query, {
-				only: [DELEGATION_ROOT_MIGRATION, AUDIT_POLL_MIGRATION],
+				only: [
+					AUDIT_POLL_MIGRATION,
+					DELEGATION_ROOT_MIGRATION,
+					TITLE_TRGM_MIGRATION,
+				],
 			});
 			expect(again.applied).toHaveLength(0);
-			expect(again.alreadyApplied).toBe(2);
+			expect(again.alreadyApplied).toBe(3);
+			expect(
+				again.migrations.flatMap((m) => m.statements).map((s) => s.outcome),
+			).toEqual(["verified", "verified", "verified", "verified"]);
+
+			// If a previously ledgered index disappears, replay fails closed.
+			await engine.exec(`DROP INDEX idx_work_items_title_trgm`);
+			await expect(
+				applySchema(query, { only: [TITLE_TRGM_MIGRATION] }),
+			).rejects.toThrow(/is absent/);
+
+			// If a previously ledgered extension has the wrong version, replay fails closed.
+			const wrongVersionQuery: PgQuery = async (sql, params) => {
+				if (sql.includes("FROM pg_extension")) {
+					return {
+						rows: [{ name: "pg_trgm", schema: "public", version: "1.5" }],
+					};
+				}
+				return query(sql, params);
+			};
+			await expect(
+				applySchema(wrongVersionQuery, { only: [TITLE_TRGM_MIGRATION] }),
+			).rejects.toThrow(/approved identity\/version/);
 		} finally {
 			await engine.close();
 		}
 	});
 
-	test("scoped apply refuses a non-additive migration before any DDL", async () => {
+	test("scoped apply refuses unreviewed migrations and digest mismatches before any DDL", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			const query = pgliteQuery(engine);
+			// Deferred mixed migration is refused before any DDL.
 			await expect(
 				applySchema(query, {
 					only: [AUDIT_POLL_MIGRATION, MIXED_MIGRATION],
 				}),
-			).rejects.toThrow(/not additive/);
-			// Nothing ran: the additive migration in the same call was not
-			// applied, the ledger was never created, and nothing was dropped.
+			).rejects.toThrow(/not in the reviewed additive allowlist/);
+			// Even a pure CREATE INDEX migration not in REVIEWED_ADDITIVE_MIGRATIONS is refused.
+			const unreviewedName = "20261129120000_unreviewed_index";
+			await expect(
+				applySchema(query, {
+					only: [unreviewedName],
+					migrations: [
+						...CORE_COPY_MIGRATIONS,
+						{
+							name: unreviewedName,
+							sql: `CREATE INDEX "idx_unreviewed" ON "work_items" ("org_id");`,
+						},
+					],
+				}),
+			).rejects.toThrow(/not in the reviewed additive allowlist/);
+			// Tampered SQL for a reviewed migration fails closed on digest mismatch.
+			await expect(
+				applySchema(query, {
+					only: [AUDIT_POLL_MIGRATION],
+					migrations: CORE_COPY_MIGRATIONS.map((m) =>
+						m.name === AUDIT_POLL_MIGRATION ? { ...m, sql: `${m.sql}\n` } : m,
+					),
+				}),
+			).rejects.toThrow(/digest mismatch/);
+			// Nothing ran: the ledger was never created, no index was created, and nothing was dropped.
 			const ledger = await engine.query(
 				`SELECT to_regclass('core_copy_migrations') AS t`,
 			);
@@ -332,7 +474,82 @@ describe("core-copy worker", () => {
 		}
 	});
 
-	test("scoped apply fails closed on an invalid same-name index", async () => {
+	test("scoped apply fails closed on swapped alphabet and wrong expression for trigram index", async () => {
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			await rolloutTables(engine);
+			await engine.exec(`CREATE EXTENSION IF NOT EXISTS pg_trgm;`);
+			// Swapped alphabet: uppercase/lowercase arguments reversed.
+			await engine.exec(
+				`CREATE INDEX "idx_work_items_title_trgm" ON "work_items" USING gin (translate("title", 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') gin_trgm_ops)`,
+			);
+			await expect(
+				applySchema(pgliteQuery(engine), { only: [TITLE_TRGM_MIGRATION] }),
+			).rejects.toThrow(/different definition/);
+			const ledgerAfterSwap = await engine.query(
+				`SELECT count(*)::int AS n FROM core_copy_migrations`,
+			);
+			expect((ledgerAfterSwap.rows[0] as { n: number }).n).toBe(0);
+
+			// Wrong same-name expression (lower(title) instead of translate(...)).
+			await engine.exec(`DROP INDEX "idx_work_items_title_trgm"`);
+			await engine.exec(
+				`CREATE INDEX "idx_work_items_title_trgm" ON "work_items" USING gin (lower("title") gin_trgm_ops)`,
+			);
+			await expect(
+				applySchema(pgliteQuery(engine), { only: [TITLE_TRGM_MIGRATION] }),
+			).rejects.toThrow(/different definition/);
+			const ledgerAfterExpr = await engine.query(
+				`SELECT count(*)::int AS n FROM core_copy_migrations`,
+			);
+			expect((ledgerAfterExpr.rows[0] as { n: number }).n).toBe(0);
+
+			// Different opclass / unowned opclass (even if def/exprs strings match).
+			const baseQuery = pgliteQuery(engine);
+			const wrongOpclassQuery: PgQuery = async (sql, params) => {
+				if (sql.includes("FROM pg_index")) {
+					return {
+						rows: [
+							{
+								schema: "public",
+								name: "idx_work_items_title_trgm",
+								table_schema: "public",
+								table_name: "work_items",
+								method: "gin",
+								is_unique: false,
+								ready: true,
+								valid: true,
+								live: true,
+								def: "CREATE INDEX idx_work_items_title_trgm ON public.work_items USING gin (translate(title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'::text, 'abcdefghijklmnopqrstuvwxyz'::text) gin_trgm_ops)",
+								exprs:
+									"translate(title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'::text, 'abcdefghijklmnopqrstuvwxyz'::text)",
+								pred: null,
+								keys: [
+									{
+										pos: 1,
+										attnum: 0,
+										column: null,
+										opclass: "gin_trgm_ops",
+										opclassSchema: "public",
+										extension: null,
+										extensionVersion: null,
+									},
+								],
+							},
+						],
+					};
+				}
+				return baseQuery(sql, params);
+			};
+			await expect(
+				applySchema(wrongOpclassQuery, { only: [TITLE_TRGM_MIGRATION] }),
+			).rejects.toThrow(/opclass\/ownership mismatch/);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply fails closed on an invalid or not-live same-name index", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
@@ -347,9 +564,17 @@ describe("core-copy worker", () => {
 							{
 								schema: "public",
 								name: "idx_work_items_delegation_root",
+								table_schema: "public",
+								table_name: "work_items",
+								method: "btree",
+								is_unique: false,
 								ready: false,
 								valid: false,
+								live: true,
 								def: "CREATE INDEX idx_work_items_delegation_root ON public.work_items USING btree (org_id, delegation_root_id) WHERE (delegation_root_id IS NOT NULL)",
+								exprs: null,
+								pred: "(delegation_root_id IS NOT NULL)",
+								keys: [],
 							},
 						],
 					};
@@ -378,6 +603,7 @@ describe("core-copy worker", () => {
 						rows: [
 							{
 								index_name: "idx_work_items_delegation_root",
+								schema: "public",
 								phase: "building index",
 							},
 						],
@@ -392,27 +618,41 @@ describe("core-copy worker", () => {
 		}
 	});
 
-	test("scoped apply serializes on the advisory lock and retries lock waits", async () => {
+	test("ordinary and scoped schema paths share the Hyperdrive-safe lease and retry lock waits", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			const baseQuery = pgliteQuery(engine);
-			const contended: PgQuery = async (sql, params) => {
-				if (sql.includes("pg_try_advisory_lock"))
-					return { rows: [{ locked: false }] };
-				return baseQuery(sql, params);
-			};
-			await expect(
-				applySchema(contended, { only: [AUDIT_POLL_MIGRATION] }),
-			).rejects.toThrow(/advisory lock/);
+
+			// While a scoped lock is held, both another scoped call and an ordinary call fail closed with 409.
+			await withSchemaRolloutLock(baseQuery, "scoped", async () => {
+				await expect(
+					applySchema(baseQuery, { only: [AUDIT_POLL_MIGRATION] }),
+				).rejects.toThrow(/holds the lease/);
+				await expect(
+					applySchema(baseQuery, { migrations: [] }),
+				).rejects.toThrow(/holds the lease/);
+			});
+
+			// While an ordinary lock is held, a scoped call fails closed with 409.
+			await withSchemaRolloutLock(baseQuery, "ordinary", async () => {
+				await expect(
+					applySchema(baseQuery, { only: [AUDIT_POLL_MIGRATION] }),
+				).rejects.toThrow(/holds the lease/);
+			});
+
+			// An expired lease row is reclaimed automatically.
+			await engine.query(
+				`INSERT INTO core_copy_schema_locks (lock_name, owner_id, mode, acquired_at, expires_at)
+				VALUES ($1, 'stale-owner', 'scoped', now() - interval '10 minutes', now() - interval '5 minutes')`,
+				[SCHEMA_LOCK_NAME],
+			);
 
 			let failOnce = true;
 			const query: PgQuery = async (sql, params) => {
 				if (
 					failOnce &&
-					sql.startsWith(
-						'CREATE INDEX "idx_audit_delivery_outbox_timestamp_id"',
-					)
+					sql.includes('CREATE INDEX "idx_audit_delivery_outbox_timestamp_id"')
 				) {
 					failOnce = false;
 					throw Object.assign(

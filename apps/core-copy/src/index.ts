@@ -1,7 +1,11 @@
 import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
-import { RolloutError } from "./schema-rollout.ts";
+import {
+	parseSchemaRequestBody,
+	RolloutError,
+	type SchemaRequestOptions,
+} from "./schema-rollout.ts";
 import {
 	extractBearerToken,
 	secureEqual,
@@ -83,35 +87,27 @@ export default {
 		const url = new URL(request.url);
 		if (url.pathname === "/schema" && request.method === "POST") {
 			// An optional {"only": [migration names]} body takes the guarded
-			// additive rollout; an absent body applies every pending migration.
+			// additive rollout; an absent body applies non-deferred pending
+			// migrations; {"allowDeferred": [...]} explicitly authorizes held
+			// bundled migrations. Any malformed or invalid body fails closed.
 			const denied = await requireAdmin(request, env);
 			if (denied) return denied;
-			const body = (await request.json().catch(() => null)) as {
-				only?: unknown;
-			} | null;
-			let only: string[] | undefined;
-			if (body !== null) {
-				const keys = Object.keys(body);
-				const valid =
-					keys.every((key) => key === "only") &&
-					Array.isArray(body.only) &&
-					body.only.length > 0 &&
-					body.only.every(
-						(name): name is string =>
-							typeof name === "string" && name.length > 0,
-					);
-				if (!valid)
-					return Response.json(
-						{
-							error: 'body must be {"only": [migration name, ...]} or empty',
-						},
-						{ status: 400 },
-					);
-				only = body.only as string[];
+			let parsed: SchemaRequestOptions;
+			try {
+				parsed = parseSchemaRequestBody(await request.text());
+			} catch (error) {
+				return jsonError(error);
 			}
 			const { ports, end } = portsFor(env);
 			try {
-				const result = await applySchema(ports.query, { only });
+				const result = await applySchema(
+					ports.query,
+					parsed.mode === "scoped"
+						? { only: parsed.only }
+						: parsed.allowDeferred
+							? { allowDeferred: parsed.allowDeferred }
+							: {},
+				);
 				return Response.json({
 					...result,
 					deployedSha: env.GIT_SHA,

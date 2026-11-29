@@ -59,7 +59,7 @@ function targetListQuery(action: CaptureAction): string {
 		WHERE n.nspname IN ('public', 'catalog')
 			AND c.relkind IN ('r', 'p')
 			AND NOT c.relispartition
-			AND c.relname NOT IN ('cutover_changes', 'core_copy_migrations')
+			AND c.relname NOT IN ('cutover_changes', 'core_copy_migrations', 'core_copy_schema_locks')
 		ORDER BY n.nspname, c.relname`;
 	}
 	return `SELECT n.nspname AS schema_name, c.relname AS table_name

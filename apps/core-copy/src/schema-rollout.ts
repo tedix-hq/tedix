@@ -1,27 +1,34 @@
 /**
  * Guarded additive rollout for predeclared drizzle-pg migrations. POST /schema
- * with {"only": [...]} applies only the named migrations from the certified
- * CORE_COPY_MIGRATIONS manifest: the names are stable operation IDs and the
- * SQL always comes from the embedded manifest, never from the request.
+ * with {"only": [...]} applies only explicitly reviewed migrations bound to
+ * immutable SHA-256 digests from the certified CORE_COPY_MIGRATIONS manifest:
+ * the names are stable operation IDs and the SQL always comes from the
+ * embedded manifest, never from the request.
  *
- * Guards, per the DB reviewer:
- * - Every statement must be an additive CREATE INDEX or CREATE EXTENSION;
- *   any other statement refuses the whole call before DDL runs.
- * - Calls serialize on a session advisory lock instead of interleaving.
- * - Each statement runs with a bounded lock_timeout and retries transient
- *   lock waits; CONCURRENTLY runs as its own bare chunk, never in BEGIN.
- * - A healthy same-name index is preserved and ledgers truthfully; an
- *   invalid, not-ready or differently-defined index fails closed and is
- *   never dropped, and an in-progress build blocks the call.
- * - The ledger records only migrations actually applied, so skipped older
- *   migrations are never written.
+ * Guards:
+ * - Every requested migration must appear in REVIEWED_ADDITIVE_MIGRATIONS and
+ *   its manifest SQL must match the pinned SHA-256 digest verbatim.
+ * - Every statement must classify as an additive CREATE INDEX or CREATE
+ *   EXTENSION matching the pinned reviewed operation expectations.
+ * - Both ordinary and scoped schema paths serialize on a Hyperdrive-compatible
+ *   Postgres lease row (no session advisory locks across autocommit queries).
+ * - Non-concurrent statements run inside BEGIN; SET LOCAL lock_timeout; ...;
+ *   COMMIT; with retries on transient lock waits; CONCURRENTLY runs as its own
+ *   bare chunk outside a transaction block.
+ * - Every asset (including previously ledgered migrations on replay) is
+ *   validated against live Postgres catalogs: extension identity/schema/version
+ *   and index readiness/validity/liveness, exact pg_get_indexdef, exact
+ *   pg_get_expr(indexprs/indpred), and opclass + extension ownership.
+ * - A healthy same-name index is preserved and ledgers truthfully; an invalid,
+ *   not-ready, not-live or differently-defined index fails closed and is never
+ *   dropped, and an in-progress build blocks the call.
+ * - The ledger records only migrations actually applied, so deferred bundled
+ *   migrations are never executed or written.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PgQuery } from "../../../scripts/db/core-copy.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import { isRetryableLockError } from "./capture.ts";
-
-type Row = Record<string, unknown>;
 
 export class RolloutError extends Error {
 	constructor(
@@ -32,29 +39,348 @@ export class RolloutError extends Error {
 	}
 }
 
-export interface IndexKey {
-	text: string;
-	isExpression: boolean;
+export type SchemaRequestOptions =
+	| { mode: "ordinary"; allowDeferred?: string[] }
+	| { mode: "scoped"; only: string[] };
+
+/**
+ * Fail-closed parser for POST /schema bodies. Only a truly empty body selects
+ * ordinary apply; malformed JSON, whitespace-only bodies, JSON null, non-object
+ * values, unknown keys, or invalid arrays always fail closed with 400.
+ */
+export function parseSchemaRequestBody(rawBody: string): SchemaRequestOptions {
+	if (rawBody.length === 0) return { mode: "ordinary" };
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(rawBody);
+	} catch {
+		throw new RolloutError(
+			'malformed JSON body; expected empty body, {"only": [...]} or {"allowDeferred": [...]}',
+			400,
+		);
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new RolloutError(
+			'body must be empty, {"only": [migration name, ...]}, or {"allowDeferred": [migration name, ...]}',
+			400,
+		);
+	}
+	const record = parsed as Record<string, unknown>;
+	const keys = Object.keys(record);
+	const isValidNameList = (value: unknown): value is string[] =>
+		Array.isArray(value) &&
+		value.length > 0 &&
+		value.every(
+			(name): name is string =>
+				typeof name === "string" && name.length > 0 && name === name.trim(),
+		) &&
+		new Set(value).size === value.length;
+
+	if (keys.length === 1 && keys[0] === "only" && isValidNameList(record.only)) {
+		return { mode: "scoped", only: record.only };
+	}
+	if (
+		keys.length === 1 &&
+		keys[0] === "allowDeferred" &&
+		isValidNameList(record.allowDeferred)
+	) {
+		return { mode: "ordinary", allowDeferred: record.allowDeferred };
+	}
+	throw new RolloutError(
+		'body must be empty, {"only": [migration name, ...]}, or {"allowDeferred": [migration name, ...]}',
+		400,
+	);
 }
-export interface ParsedIndex {
+
+export const SCHEMA_LOCK_NAME = "core_copy_schema_rollout";
+const DEFAULT_LEASE_TTL_MS = 5 * 60_000;
+
+export interface SchemaLockHandle {
+	ownerId: string;
+	renew(): Promise<void>;
+}
+
+/**
+ * Hyperdrive-compatible cross-path exclusion lock stored as a single Postgres
+ * lease row. Both ordinary applySchema and scoped applySchemaScoped acquire
+ * this lock before touching the ledger or running DDL.
+ */
+export async function withSchemaRolloutLock<T>(
+	query: PgQuery,
+	mode: "ordinary" | "scoped",
+	run: (lock: SchemaLockHandle) => Promise<T>,
+	options: { leaseTtlMs?: number } = {},
+): Promise<T> {
+	const leaseTtlMs = Math.max(
+		1_000,
+		Math.trunc(options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS),
+	);
+	const ownerId = randomUUID();
+	await query(
+		`CREATE TABLE IF NOT EXISTS core_copy_schema_locks (
+			lock_name text PRIMARY KEY,
+			owner_id text NOT NULL,
+			mode text NOT NULL,
+			acquired_at timestamptz NOT NULL DEFAULT now(),
+			expires_at timestamptz NOT NULL
+		)`,
+		[],
+	);
+	const acquired = await query(
+		`INSERT INTO core_copy_schema_locks (lock_name, owner_id, mode, acquired_at, expires_at)
+		VALUES ($1, $2, $3, now(), now() + ($4::bigint * interval '1 millisecond'))
+		ON CONFLICT (lock_name) DO UPDATE
+			SET owner_id = EXCLUDED.owner_id,
+				mode = EXCLUDED.mode,
+				acquired_at = EXCLUDED.acquired_at,
+				expires_at = EXCLUDED.expires_at
+			WHERE core_copy_schema_locks.expires_at <= now()
+		RETURNING owner_id`,
+		[SCHEMA_LOCK_NAME, ownerId, mode, leaseTtlMs],
+	);
+	if (acquired.rows[0]?.owner_id !== ownerId) {
+		const holder = await query(
+			`SELECT mode, owner_id, expires_at FROM core_copy_schema_locks WHERE lock_name = $1`,
+			[SCHEMA_LOCK_NAME],
+		);
+		const row = holder.rows[0];
+		const detail = row
+			? ` (held by ${String(row.mode)} rollout ${String(row.owner_id)} until ${String(row.expires_at)})`
+			: "";
+		throw new RolloutError(
+			`Another schema rollout holds the lease${detail}; retry after it finishes`,
+			409,
+		);
+	}
+	const renew = async () => {
+		const renewed = await query(
+			`UPDATE core_copy_schema_locks
+			SET expires_at = now() + ($3::bigint * interval '1 millisecond')
+			WHERE lock_name = $1 AND owner_id = $2 AND expires_at > now()
+			RETURNING owner_id`,
+			[SCHEMA_LOCK_NAME, ownerId, leaseTtlMs],
+		);
+		if (renewed.rows[0]?.owner_id !== ownerId) {
+			throw new RolloutError(
+				"Schema rollout lease was lost before completion; aborting",
+				409,
+			);
+		}
+	};
+	try {
+		return await run({ ownerId, renew });
+	} finally {
+		await query(
+			`DELETE FROM core_copy_schema_locks WHERE lock_name = $1 AND owner_id = $2`,
+			[SCHEMA_LOCK_NAME, ownerId],
+		).catch(() => undefined);
+	}
+}
+
+export interface DeferredBundledMigration {
+	name: string;
+	sha256: string;
+	reason: string;
+}
+
+/**
+ * Bundled migrations held out of ordinary empty-body POST /schema until the
+ * operator explicitly authorizes them. Prevents pending unrelated drops from
+ * running accidentally during a guarded additive rollout.
+ */
+export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
+	Record<string, DeferredBundledMigration>
+> = Object.freeze({
+	"20261129062012_work_items_delegation_root_index": Object.freeze({
+		name: "20261129062012_work_items_delegation_root_index",
+		sha256: "6cd75f1b0976070a76b9c54b5d3095e0fda5eed2c83998d605bdc724f0862dd4",
+		reason:
+			"Contains pending DROP INDEX statements deferred for separate owner review",
+	}),
+});
+
+export interface ReviewedIndexKeyExpectation {
+	pos: number;
+	column: string | null;
+	opclass: string;
+	opclassSchema: string;
+	extension: string | null;
+	extensionVersion: string | null;
+}
+
+export interface ReviewedIndexExpectation {
+	kind: "index";
+	schema: string;
+	tableSchema: string;
+	table: string;
+	name: string;
+	method: string;
+	unique: boolean;
+	concurrently: boolean;
+	expectedIndexDef: string;
+	expectedExprs: string | null;
+	expectedPred: string | null;
+	expectedKeys: readonly ReviewedIndexKeyExpectation[];
+}
+
+export interface ReviewedExtensionExpectation {
+	kind: "extension";
+	name: string;
+	schema: string;
+	version: string;
+}
+
+export type ReviewedStatementExpectation =
+	| ReviewedIndexExpectation
+	| ReviewedExtensionExpectation;
+
+export interface ReviewedAdditiveMigration {
+	name: string;
+	sha256: string;
+	statements: readonly ReviewedStatementExpectation[];
+}
+
+/**
+ * Immutable allowlist of reviewed additive rollout operations pinned by exact
+ * migration.sql SHA-256 digest and exact PostgreSQL 18.7 catalog expectations.
+ */
+export const REVIEWED_ADDITIVE_MIGRATIONS: Readonly<
+	Record<string, ReviewedAdditiveMigration>
+> = Object.freeze({
+	"20261129095736_audit-delivery-outbox-poll-order": Object.freeze({
+		name: "20261129095736_audit-delivery-outbox-poll-order",
+		sha256: "ed335eb6ae3d5363ff8fa9281633868af40cf6305dd5bdc8eed16c461f561a86",
+		statements: Object.freeze([
+			Object.freeze({
+				kind: "index" as const,
+				schema: "public",
+				tableSchema: "public",
+				table: "audit_delivery_outbox",
+				name: "idx_audit_delivery_outbox_timestamp_id",
+				method: "btree",
+				unique: false,
+				concurrently: false,
+				expectedIndexDef:
+					'CREATE INDEX idx_audit_delivery_outbox_timestamp_id ON public.audit_delivery_outbox USING btree ("timestamp", id)',
+				expectedExprs: null,
+				expectedPred: null,
+				expectedKeys: Object.freeze([
+					Object.freeze({
+						pos: 1,
+						column: "timestamp",
+						opclass: "timestamptz_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+					Object.freeze({
+						pos: 2,
+						column: "id",
+						opclass: "text_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+				]),
+			}),
+		]),
+	}),
+	"20261129113000_work_items_delegation_root_index": Object.freeze({
+		name: "20261129113000_work_items_delegation_root_index",
+		sha256: "6be95db33ff67581ccf898068c133049a765fc64b1437d343f86389f1889268b",
+		statements: Object.freeze([
+			Object.freeze({
+				kind: "index" as const,
+				schema: "public",
+				tableSchema: "public",
+				table: "work_items",
+				name: "idx_work_items_delegation_root",
+				method: "btree",
+				unique: false,
+				concurrently: false,
+				expectedIndexDef:
+					"CREATE INDEX idx_work_items_delegation_root ON public.work_items USING btree (org_id, delegation_root_id) WHERE (delegation_root_id IS NOT NULL)",
+				expectedExprs: null,
+				expectedPred: "(delegation_root_id IS NOT NULL)",
+				expectedKeys: Object.freeze([
+					Object.freeze({
+						pos: 1,
+						column: "org_id",
+						opclass: "text_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+					Object.freeze({
+						pos: 2,
+						column: "delegation_root_id",
+						opclass: "text_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+				]),
+			}),
+		]),
+	}),
+	"20261129113642_work-items-title-trgm": Object.freeze({
+		name: "20261129113642_work-items-title-trgm",
+		sha256: "80324e68f2e6de5675798afd8e0bdaf70e11352e2bd0a0d365f8c265a9194164",
+		statements: Object.freeze([
+			Object.freeze({
+				kind: "extension" as const,
+				name: "pg_trgm",
+				schema: "public",
+				version: "1.6",
+			}),
+			Object.freeze({
+				kind: "index" as const,
+				schema: "public",
+				tableSchema: "public",
+				table: "work_items",
+				name: "idx_work_items_title_trgm",
+				method: "gin",
+				unique: false,
+				concurrently: true,
+				expectedIndexDef:
+					"CREATE INDEX idx_work_items_title_trgm ON public.work_items USING gin (translate(title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'::text, 'abcdefghijklmnopqrstuvwxyz'::text) gin_trgm_ops)",
+				expectedExprs:
+					"translate(title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'::text, 'abcdefghijklmnopqrstuvwxyz'::text)",
+				expectedPred: null,
+				expectedKeys: Object.freeze([
+					Object.freeze({
+						pos: 1,
+						column: null,
+						opclass: "gin_trgm_ops",
+						opclassSchema: "public",
+						extension: "pg_trgm",
+						extensionVersion: "1.6",
+					}),
+				]),
+			}),
+		]),
+	}),
+});
+
+export function migrationSha256(sql: string): string {
+	return createHash("sha256").update(sql).digest("hex");
+}
+
+export interface ParsedIndexHead {
 	unique: boolean;
 	concurrently: boolean;
 	name: string;
 	schema: string;
 	table: string;
 	method: string;
-	keys: IndexKey[];
-	where: string | null;
 }
+
 export type ClassifiedStatement =
-	| { kind: "index"; index: ParsedIndex }
+	| { kind: "index"; index: ParsedIndexHead }
 	| { kind: "extension"; name: string }
 	| { kind: "other" };
 
 const IDENT = `[a-z_][a-z0-9_]*`;
-const UNQUOTED = new RegExp(`^${IDENT}$`, "i");
-const unquote = (name: string) =>
-	name.startsWith('"') && name.endsWith('"') ? name.slice(1, -1) : name;
 
 export function splitStatements(sql: string): string[] {
 	return sql
@@ -69,55 +395,8 @@ export function splitStatements(sql: string): string[] {
 		.filter((part) => part.length > 0);
 }
 
-function splitTopLevel(text: string): string[] {
-	const parts: string[] = [];
-	let depth = 0;
-	let start = 0;
-	for (let i = 0; i < text.length; i += 1) {
-		const ch = text[i];
-		if (ch === "(") depth += 1;
-		else if (ch === ")") depth -= 1;
-		else if (ch === "," && depth === 0) {
-			parts.push(text.slice(start, i));
-			start = i + 1;
-		}
-	}
-	parts.push(text.slice(start));
-	return parts.map((part) => part.trim()).filter(Boolean);
-}
-
-function parseIndexKey(text: string): IndexKey {
-	let rest = text.trim();
-	let nulls: "first" | "last" | undefined;
-	const nullsMatch = /\s+nulls\s+(first|last)\s*$/i.exec(rest);
-	if (nullsMatch) {
-		nulls = nullsMatch[1]!.toLowerCase() as "first" | "last";
-		rest = rest.slice(0, nullsMatch.index).trim();
-	}
-	let direction: "asc" | "desc" | undefined;
-	const dirMatch = /\s+(asc|desc)\s*$/i.exec(rest);
-	if (dirMatch) {
-		direction = dirMatch[1]!.toLowerCase() as "asc" | "desc";
-		rest = rest.slice(0, dirMatch.index).trim();
-	}
-	const keyMatch = new RegExp(
-		`^("[^"]+"|${IDENT})(?:\\s+("[^"]+"|${IDENT}(?:\\.${IDENT})?))?$`,
-		"i",
-	).exec(rest);
-	if (!keyMatch) return { text: rest, isExpression: true };
-	const column = unquote(keyMatch[1]!);
-	const opclass = keyMatch[2] ? unquote(keyMatch[2]) : undefined;
-	// pg_get_indexdef omits the default ASC direction and the default null
-	// ordering (LAST for ASC, FIRST for DESC).
-	let canonical = column;
-	if (opclass) canonical += ` ${opclass}`;
-	if (direction === "desc") canonical += " DESC";
-	if (nulls === "first" && direction !== "desc") canonical += " NULLS FIRST";
-	if (nulls === "last" && direction === "desc") canonical += " NULLS LAST";
-	return { text: canonical, isExpression: false };
-}
-
-export function parseCreateIndex(statement: string): ParsedIndex {
+function parseCreateIndexHead(statement: string): ParsedIndexHead {
+	const trimmed = statement.trim();
 	const head = new RegExp(
 		`^create\\s+(unique\\s+)?index\\s+(concurrently\\s+)?` +
 			`(if\\s+not\\s+exists\\s+)?` +
@@ -125,83 +404,37 @@ export function parseCreateIndex(statement: string): ParsedIndex {
 			`(?:"(${IDENT})"|(${IDENT}))?(?:\\s*\\.\\s*)?(?:"(${IDENT})"|(${IDENT}))` +
 			`(?:\\s+using\\s+(${IDENT}))?`,
 		"i",
-	).exec(statement.trim());
-	if (!head) throw new RolloutError(`Cannot parse CREATE INDEX: ${statement}`);
+	).exec(trimmed);
+	if (!head)
+		throw new RolloutError(`Cannot parse CREATE INDEX: ${statement}`, 400);
 	const name = head[4] ?? head[5];
 	const first = head[6] ?? head[7];
 	const second = head[8] ?? head[9];
-	// The required identifier is always the table; a leading identifier it
-	// backtracks away from is the schema qualifier.
 	const schema = first ?? "public";
 	const table = second;
 	if (!name || !table)
-		throw new RolloutError(`Cannot parse CREATE INDEX: ${statement}`);
-	const method = (head[10] ?? "btree").toLowerCase();
-	const open = statement.indexOf("(", head[0].length);
-	if (open === -1)
-		throw new RolloutError(`CREATE INDEX has no column list: ${statement}`);
-	let depth = 0;
-	let close = -1;
-	for (let i = open; i < statement.length; i += 1) {
-		if (statement[i] === "(") depth += 1;
-		else if (statement[i] === ")") {
-			depth -= 1;
-			if (depth === 0) {
-				close = i;
-				break;
-			}
-		}
-	}
-	if (close === -1)
+		throw new RolloutError(`Cannot parse CREATE INDEX: ${statement}`, 400);
+	// Guard against multi-statement smuggling after a semicolon.
+	const withoutTrailingSemi = trimmed.replace(/;+\s*$/, "");
+	if (withoutTrailingSemi.includes(";"))
 		throw new RolloutError(
-			`CREATE INDEX column list is unbalanced: ${statement}`,
+			`CREATE INDEX chunk contains multiple statements: ${statement}`,
+			400,
 		);
-	const keys = splitTopLevel(statement.slice(open + 1, close)).map(
-		parseIndexKey,
-	);
-	if (keys.length === 0)
-		throw new RolloutError(`CREATE INDEX has no keys: ${statement}`);
-	const tail = statement
-		.slice(close + 1)
-		.trim()
-		.replace(/;+\s*$/, "");
-	let where: string | null = null;
-	if (tail) {
-		const whereMatch = /^where\s+(.+)$/is.exec(tail);
-		if (!whereMatch)
-			throw new RolloutError(
-				`CREATE INDEX has an unhandled trailing clause: ${tail}`,
-			);
-		where = whereMatch[1]!.trim();
-		// pg_get_indexdef wraps the predicate in parentheses; strip one outer
-		// balanced pair so both sides compare in that canonical form.
-		if (where.startsWith("(") && where.endsWith(")")) {
-			let level = 0;
-			let balanced = true;
-			for (let i = 0; i < where.length; i += 1) {
-				if (where[i] === "(") level += 1;
-				else if (where[i] === ")") level -= 1;
-				if (level === 0 && i < where.length - 1) balanced = false;
-			}
-			if (balanced) where = where.slice(1, -1).trim();
-		}
-	}
 	return {
 		unique: Boolean(head[1]),
 		concurrently: Boolean(head[2]),
 		name,
 		schema,
 		table,
-		method,
-		keys,
-		where,
+		method: (head[10] ?? "btree").toLowerCase(),
 	};
 }
 
 export function classifyStatement(statement: string): ClassifiedStatement {
 	const trimmed = statement.trim();
 	if (/^create\s+(unique\s+)?index\s/i.test(trimmed))
-		return { kind: "index", index: parseCreateIndex(trimmed) };
+		return { kind: "index", index: parseCreateIndexHead(trimmed) };
 	const extension =
 		/^create\s+extension\s+(if\s+not\s+exists\s+)?(?:"([a-z_][a-z0-9_]*)"|([a-z_][a-z0-9_]*))\s*;?\s*$/i.exec(
 			trimmed,
@@ -213,38 +446,76 @@ export function classifyStatement(statement: string): ClassifiedStatement {
 	return { kind: "other" };
 }
 
-function normalizeDef(def: string): string {
-	return def
-		.replace(/"/g, "")
-		.replace(/\s*,\s*/g, ", ")
-		.replace(/\s+/g, " ")
-		.trim();
+export interface ExtensionState {
+	name: string;
+	schema: string;
+	version: string;
 }
 
-/** The canonical indexdef pg_get_indexdef reports for the parsed statement. */
-export function expectedIndexDef(index: ParsedIndex): string {
-	const keys = index.keys
-		.map((key) =>
-			key.isExpression
-				? key.text.startsWith("(")
-					? key.text
-					: `(${key.text})`
-				: key.text,
-		)
-		.join(", ");
-	return normalizeDef(
-		`CREATE ${index.unique ? "UNIQUE " : ""}INDEX ${index.name} ` +
-			`ON ${index.schema}.${index.table} USING ${index.method} (${keys})` +
-			(index.where ? ` WHERE (${index.where})` : ""),
+async function extensionState(
+	query: PgQuery,
+	name: string,
+): Promise<ExtensionState | undefined> {
+	const result = await query(
+		`SELECT e.extname AS name,
+			n.nspname AS schema,
+			e.extversion AS version
+		FROM pg_extension e
+		JOIN pg_namespace n ON n.oid = e.extnamespace
+		WHERE e.extname = $1`,
+		[name],
 	);
+	const row = result.rows[0];
+	if (!row) return undefined;
+	return {
+		name: String(row.name),
+		schema: String(row.schema),
+		version: String(row.version),
+	};
+}
+
+function assertExtensionMatches(
+	expected: ReviewedExtensionExpectation,
+	actual: ExtensionState,
+): void {
+	if (
+		actual.name !== expected.name ||
+		actual.schema !== expected.schema ||
+		actual.version !== expected.version
+	) {
+		throw new RolloutError(
+			`Extension ${expected.name} does not match approved identity/version ` +
+				`(actual: ${actual.name}@${actual.version} in schema ${actual.schema}; ` +
+				`expected: ${expected.name}@${expected.version} in schema ${expected.schema})`,
+			409,
+		);
+	}
+}
+
+export interface IndexKeyState {
+	pos: number;
+	attnum: number;
+	column: string | null;
+	opclass: string | null;
+	opclassSchema: string | null;
+	extension: string | null;
+	extensionVersion: string | null;
 }
 
 export interface IndexState {
 	schema: string;
 	name: string;
+	tableSchema: string;
+	table: string;
+	method: string;
+	unique: boolean;
 	ready: boolean;
 	valid: boolean;
+	live: boolean;
 	def: string;
+	exprs: string | null;
+	pred: string | null;
+	keys: IndexKeyState[];
 }
 
 async function indexState(
@@ -253,63 +524,204 @@ async function indexState(
 	schema: string,
 ): Promise<IndexState | undefined> {
 	const result = await query(
-		`SELECT n.nspname AS schema, c.relname AS name,
-			i.indisready AS ready, i.indisvalid AS valid,
-			pg_get_indexdef(i.indexrelid) AS def
+		`SELECT n.nspname AS schema,
+			c.relname AS name,
+			tn.nspname AS table_schema,
+			t.relname AS table_name,
+			am.amname AS method,
+			i.indisunique AS is_unique,
+			i.indisready AS ready,
+			i.indisvalid AS valid,
+			i.indislive AS live,
+			pg_get_indexdef(i.indexrelid) AS def,
+			pg_get_expr(i.indexprs, i.indrelid) AS exprs,
+			pg_get_expr(i.indpred, i.indrelid) AS pred,
+			(
+				SELECT json_agg(
+					json_build_object(
+						'pos', k.ord,
+						'attnum', k.attnum,
+						'column', a.attname,
+						'opclass', opc.opcname,
+						'opclassSchema', opcn.nspname,
+						'extension', ext.extname,
+						'extensionVersion', ext.extversion
+					) ORDER BY k.ord
+				)
+				FROM unnest(i.indkey::int2[], i.indclass::oid[]) WITH ORDINALITY AS k(attnum, opcoid, ord)
+				LEFT JOIN pg_attribute a
+					ON a.attrelid = i.indrelid AND a.attnum = k.attnum AND k.attnum > 0
+				LEFT JOIN pg_opclass opc ON opc.oid = k.opcoid
+				LEFT JOIN pg_namespace opcn ON opcn.oid = opc.opcnamespace
+				LEFT JOIN pg_depend dep
+					ON dep.classid = 'pg_opclass'::regclass
+					AND dep.objid = opc.oid
+					AND dep.deptype = 'e'
+				LEFT JOIN pg_extension ext ON ext.oid = dep.refobjid
+			) AS keys
 		FROM pg_index i
 		JOIN pg_class c ON c.oid = i.indexrelid
 		JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE c.relname = $1`,
-		[name],
+		JOIN pg_class t ON t.oid = i.indrelid
+		JOIN pg_namespace tn ON tn.oid = t.relnamespace
+		JOIN pg_am am ON am.oid = c.relam
+		WHERE c.relname = $1 AND n.nspname = $2`,
+		[name, schema],
 	);
-	const row = result.rows.find((r) => String(r.schema) === schema);
+	const row = result.rows[0];
 	if (!row) return undefined;
+	const rawKeys =
+		typeof row.keys === "string" ? (JSON.parse(row.keys) as unknown) : row.keys;
+	const keys: IndexKeyState[] = Array.isArray(rawKeys)
+		? rawKeys.map((entry) => {
+				const k = entry as Record<string, unknown>;
+				return {
+					pos: Number(k.pos),
+					attnum: Number(k.attnum),
+					column:
+						k.column === null || k.column === undefined
+							? null
+							: String(k.column),
+					opclass:
+						k.opclass === null || k.opclass === undefined
+							? null
+							: String(k.opclass),
+					opclassSchema:
+						k.opclassSchema === null || k.opclassSchema === undefined
+							? null
+							: String(k.opclassSchema),
+					extension:
+						k.extension === null || k.extension === undefined
+							? null
+							: String(k.extension),
+					extensionVersion:
+						k.extensionVersion === null || k.extensionVersion === undefined
+							? null
+							: String(k.extensionVersion),
+				};
+			})
+		: [];
 	return {
 		schema: String(row.schema),
 		name: String(row.name),
+		tableSchema: String(row.table_schema),
+		table: String(row.table_name),
+		method: String(row.method),
+		unique: row.is_unique === true,
 		ready: row.ready === true,
 		valid: row.valid === true,
+		live: row.live === true,
 		def: String(row.def),
+		exprs:
+			row.exprs === null || row.exprs === undefined ? null : String(row.exprs),
+		pred: row.pred === null || row.pred === undefined ? null : String(row.pred),
+		keys,
 	};
 }
 
 async function assertNoActiveBuild(
 	query: PgQuery,
-	index: ParsedIndex,
+	name: string,
+	schema: string,
 ): Promise<void> {
 	const result = await query(
-		`SELECT c.relname AS index_name, p.phase
+		`SELECT c.relname AS index_name, n.nspname AS schema, p.phase
 		FROM pg_stat_progress_create_index p
 		JOIN pg_class c ON c.oid = p.index_relid
-		WHERE c.relname = $1`,
-		[index.name],
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.relname = $1 AND n.nspname = $2`,
+		[name, schema],
 	);
 	const build = result.rows[0];
 	if (build)
 		throw new RolloutError(
-			`A CREATE INDEX build for ${index.name} is already in progress ` +
+			`A CREATE INDEX build for ${schema}.${name} is already in progress ` +
 				`(phase ${String(build.phase)}); inspect its progress instead of retrying`,
 			409,
 		);
 }
 
-function assertIndexMatches(index: ParsedIndex, state: IndexState): void {
-	if (!state.ready || !state.valid)
+/**
+ * Exact, case-sensitive catalog verification for a reviewed index operation.
+ * Does not strip casts or parentheses or fold SQL literal case.
+ */
+export function assertIndexMatches(
+	expected: ReviewedIndexExpectation,
+	state: IndexState,
+): void {
+	if (!state.ready || !state.valid || !state.live)
 		throw new RolloutError(
-			`Index ${state.name} exists but is not usable ` +
-				`(indisready=${state.ready}, indisvalid=${state.valid}); ` +
+			`Index ${state.schema}.${state.name} exists but is not usable ` +
+				`(indisready=${state.ready}, indisvalid=${state.valid}, indislive=${state.live}); ` +
 				`it is left in place for the owner to inspect or rebuild`,
 			409,
 		);
-	const expected = expectedIndexDef(index);
-	const actual = normalizeDef(state.def);
-	if (actual !== expected)
+	if (
+		state.schema !== expected.schema ||
+		state.tableSchema !== expected.tableSchema ||
+		state.table !== expected.table ||
+		state.method !== expected.method ||
+		state.unique !== expected.unique
+	) {
 		throw new RolloutError(
-			`Index ${state.name} exists with a different definition ` +
-				`(actual: ${state.def}; expected: ${expected}); ` +
+			`Index ${state.schema}.${state.name} has unexpected relation/method metadata ` +
+				`(actual: ${state.tableSchema}.${state.table} USING ${state.method} unique=${state.unique}; ` +
+				`expected: ${expected.tableSchema}.${expected.table} USING ${expected.method} unique=${expected.unique}); ` +
 				`it is left in place for the owner to resolve`,
 			409,
 		);
+	}
+	if (state.def !== expected.expectedIndexDef) {
+		throw new RolloutError(
+			`Index ${state.schema}.${state.name} exists with a different definition ` +
+				`(actual: ${state.def}; expected: ${expected.expectedIndexDef}); ` +
+				`it is left in place for the owner to resolve`,
+			409,
+		);
+	}
+	if (state.exprs !== expected.expectedExprs) {
+		throw new RolloutError(
+			`Index ${state.schema}.${state.name} has a different expression ` +
+				`(actual: ${String(state.exprs)}; expected: ${String(expected.expectedExprs)}); ` +
+				`it is left in place for the owner to resolve`,
+			409,
+		);
+	}
+	if (state.pred !== expected.expectedPred) {
+		throw new RolloutError(
+			`Index ${state.schema}.${state.name} has a different predicate ` +
+				`(actual: ${String(state.pred)}; expected: ${String(expected.expectedPred)}); ` +
+				`it is left in place for the owner to resolve`,
+			409,
+		);
+	}
+	if (state.keys.length !== expected.expectedKeys.length) {
+		throw new RolloutError(
+			`Index ${state.schema}.${state.name} has ${state.keys.length} key(s), ` +
+				`expected ${expected.expectedKeys.length}; it is left in place for the owner to resolve`,
+			409,
+		);
+	}
+	for (let i = 0; i < expected.expectedKeys.length; i += 1) {
+		const exp = expected.expectedKeys[i]!;
+		const act = state.keys[i]!;
+		if (
+			act.pos !== exp.pos ||
+			act.column !== exp.column ||
+			act.opclass !== exp.opclass ||
+			act.opclassSchema !== exp.opclassSchema ||
+			act.extension !== exp.extension ||
+			act.extensionVersion !== exp.extensionVersion
+		) {
+			throw new RolloutError(
+				`Index ${state.schema}.${state.name} key #${exp.pos} opclass/ownership mismatch ` +
+					`(actual: column=${String(act.column)} opclass=${String(act.opclassSchema)}.${String(act.opclass)} ext=${String(act.extension)}@${String(act.extensionVersion)}; ` +
+					`expected: column=${String(exp.column)} opclass=${exp.opclassSchema}.${exp.opclass} ext=${String(exp.extension)}@${String(exp.extensionVersion)}); ` +
+					`it is left in place for the owner to resolve`,
+				409,
+			);
+		}
+	}
 }
 
 export interface RolloutOptions {
@@ -319,24 +731,34 @@ export interface RolloutOptions {
 	maxAttempts?: number;
 	/** Delay between attempts in milliseconds (default 250). */
 	retryDelayMs?: number;
+	/** Lease duration in milliseconds for the Postgres rollout lock (default 300_000). */
+	leaseTtlMs?: number;
 	/** Test hook: replaces the real timer. */
 	wait?: (ms: number) => Promise<unknown>;
-	/** Test seam: the certified migration manifest. */
+	/** Test seam: override the certified migration manifest. */
 	migrations?: { name: string; sql: string }[];
+	/** Test seam: override the reviewed additive migration registry. */
+	reviewedMigrations?: Readonly<Record<string, ReviewedAdditiveMigration>>;
 }
 
 export interface StatementReceipt {
 	kind: "index" | "extension";
 	name: string;
-	outcome: "created" | "preserved";
+	outcome: "created" | "preserved" | "verified";
 	retries: number;
+	schema?: string;
+	version?: string;
 	def?: string;
+	exprs?: string | null;
+	pred?: string | null;
 	ready?: boolean;
 	valid?: boolean;
+	live?: boolean;
 }
 export interface MigrationReceipt {
 	migration: string;
 	sha256: string;
+	ledgered: "applied" | "already_applied";
 	statements: StatementReceipt[];
 }
 export interface RolloutResult {
@@ -369,15 +791,49 @@ async function runWithRetry(
 	}
 }
 
-export async function applySchemaScoped(
+async function executeAdditiveStatement(
 	query: PgQuery,
+	statement: string,
+	concurrently: boolean,
+	lockTimeoutMs: number,
+): Promise<void> {
+	if (concurrently) {
+		await query(statement, []);
+		return;
+	}
+	const trimmed = statement.trim().replace(/;+\s*$/, "");
+	try {
+		await query(
+			`BEGIN; SET LOCAL lock_timeout = '${lockTimeoutMs}ms'; ${trimmed}; COMMIT;`,
+			[],
+		);
+	} catch (error) {
+		await query("ROLLBACK", []).catch(() => undefined);
+		throw error;
+	}
+}
+
+interface PlannedReviewedMigration {
+	migration: { name: string; sql: string };
+	sha256: string;
+	reviewed: ReviewedAdditiveMigration;
+	statements: {
+		statement: string;
+		expected: ReviewedStatementExpectation;
+	}[];
+}
+
+function planReviewedMigrations(
 	only: string[],
-	options: RolloutOptions = {},
-): Promise<RolloutResult> {
+	manifest: { name: string; sql: string }[],
+	reviewedRegistry: Readonly<Record<string, ReviewedAdditiveMigration>>,
+): PlannedReviewedMigration[] {
 	if (!Array.isArray(only) || only.length === 0)
 		throw new RolloutError('"only" must name at least one migration', 400);
-	const manifest = options.migrations ?? CORE_COPY_MIGRATIONS;
 	const requested = new Set(only);
+	if (requested.size !== only.length)
+		throw new RolloutError('"only" must not contain duplicate names', 400);
+
 	const unknown = [...requested].filter(
 		(name) => !manifest.some((m) => m.name === name),
 	);
@@ -387,32 +843,104 @@ export async function applySchemaScoped(
 			400,
 		);
 
-	// Preflight every requested migration before any DDL runs: each statement
-	// must classify as an additive CREATE INDEX or CREATE EXTENSION.
-	const planned = manifest
-		.filter((m) => requested.has(m.name))
-		.map((migration) => ({
-			migration,
-			statements: splitStatements(migration.sql).map((statement) => ({
-				statement,
-				classified: classifyStatement(statement),
-			})),
-		}));
-	for (const { migration, statements } of planned) {
-		if (statements.length === 0)
+	const unreviewed = [...requested].filter((name) => !reviewedRegistry[name]);
+	if (unreviewed.length > 0)
+		throw new RolloutError(
+			`"only" names migration(s) not in the reviewed additive allowlist: ${unreviewed.join(", ")}`,
+			400,
+		);
+
+	const planned: PlannedReviewedMigration[] = [];
+	for (const migration of manifest) {
+		if (!requested.has(migration.name)) continue;
+		const reviewed = reviewedRegistry[migration.name]!;
+		const actualSha = migrationSha256(migration.sql);
+		if (actualSha !== reviewed.sha256) {
+			throw new RolloutError(
+				`Migration ${migration.name} digest mismatch ` +
+					`(actual: ${actualSha}; reviewed: ${reviewed.sha256})`,
+				409,
+			);
+		}
+		const chunks = splitStatements(migration.sql);
+		if (chunks.length === 0) {
 			throw new RolloutError(
 				`Migration ${migration.name} contains no statements`,
 				400,
 			);
-		for (const { statement, classified } of statements) {
-			if (classified.kind === "other")
+		}
+		if (chunks.length !== reviewed.statements.length) {
+			throw new RolloutError(
+				`Migration ${migration.name} statement count (${chunks.length}) ` +
+					`does not match reviewed count (${reviewed.statements.length})`,
+				409,
+			);
+		}
+		const statements: PlannedReviewedMigration["statements"] = [];
+		for (let i = 0; i < chunks.length; i += 1) {
+			const statement = chunks[i]!;
+			const expected = reviewed.statements[i]!;
+			const classified = classifyStatement(statement);
+			if (classified.kind === "other") {
 				throw new RolloutError(
 					`Migration ${migration.name} is not additive; the scoped ` +
 						`rollout refuses this statement: ${statement.slice(0, 160)}`,
 					400,
 				);
+			}
+			if (classified.kind !== expected.kind) {
+				throw new RolloutError(
+					`Migration ${migration.name} statement #${i + 1} classified as ` +
+						`${classified.kind}, expected ${expected.kind}`,
+					409,
+				);
+			}
+			if (
+				classified.kind === "extension" &&
+				expected.kind === "extension" &&
+				classified.name !== expected.name
+			) {
+				throw new RolloutError(
+					`Migration ${migration.name} statement #${i + 1} creates extension ` +
+						`${classified.name}, expected ${expected.name}`,
+					409,
+				);
+			}
+			if (classified.kind === "index" && expected.kind === "index") {
+				if (
+					classified.index.name !== expected.name ||
+					classified.index.schema !== expected.schema ||
+					classified.index.table !== expected.table ||
+					classified.index.method !== expected.method ||
+					classified.index.unique !== expected.unique ||
+					classified.index.concurrently !== expected.concurrently
+				) {
+					throw new RolloutError(
+						`Migration ${migration.name} statement #${i + 1} index header ` +
+							`does not match reviewed expectation for ${expected.name}`,
+						409,
+					);
+				}
+			}
+			statements.push({ statement, expected });
 		}
+		planned.push({ migration, sha256: actualSha, reviewed, statements });
 	}
+	return planned;
+}
+
+export async function applySchemaScoped(
+	query: PgQuery,
+	only: string[],
+	options: RolloutOptions = {},
+): Promise<RolloutResult> {
+	const manifest = options.migrations ?? CORE_COPY_MIGRATIONS;
+	const reviewedRegistry =
+		options.reviewedMigrations ?? REVIEWED_ADDITIVE_MIGRATIONS;
+
+	// Preflight every requested migration (allowlist, immutable SHA-256 digest,
+	// and statement classification) before acquiring any lock or running any DDL.
+	const planned = planReviewedMigrations(only, manifest, reviewedRegistry);
 
 	const lockTimeoutMs = Math.max(
 		1,
@@ -422,139 +950,217 @@ export async function applySchemaScoped(
 	const retryDelayMs = Math.max(0, Math.trunc(options.retryDelayMs ?? 250));
 	const wait = options.wait ?? defaultWait;
 
-	await query(
-		`CREATE TABLE IF NOT EXISTS core_copy_migrations (
-			name text PRIMARY KEY,
-			applied_at timestamptz NOT NULL DEFAULT now()
-		)`,
-		[],
-	);
-	const lock = await query(
-		`SELECT pg_try_advisory_lock(hashtext('core_copy_schema_rollout')) AS locked`,
-		[],
-	);
-	if (lock.rows[0]?.locked !== true)
-		throw new RolloutError(
-			"Another schema rollout holds the advisory lock; retry after it finishes",
-			409,
-		);
-	try {
-		await query(`SET lock_timeout = '${lockTimeoutMs}'`, []);
-		const applied = await query(`SELECT name FROM core_copy_migrations`, []);
-		const done = new Set(applied.rows.map((row) => String(row.name)));
-		const result: RolloutResult = {
-			scoped: true,
-			applied: [],
-			alreadyApplied: 0,
-			total: manifest.length,
-			migrations: [],
-		};
-		for (const { migration, statements } of planned) {
-			if (done.has(migration.name)) {
-				result.alreadyApplied += 1;
-				continue;
-			}
-			const receipt: MigrationReceipt = {
-				migration: migration.name,
-				sha256: createHash("sha256").update(migration.sql).digest("hex"),
-				statements: [],
+	return withSchemaRolloutLock(
+		query,
+		"scoped",
+		async (lock) => {
+			await query(
+				`CREATE TABLE IF NOT EXISTS core_copy_migrations (
+					name text PRIMARY KEY,
+					applied_at timestamptz NOT NULL DEFAULT now()
+				)`,
+				[],
+			);
+			const applied = await query(`SELECT name FROM core_copy_migrations`, []);
+			const done = new Set(applied.rows.map((row) => String(row.name)));
+			const result: RolloutResult = {
+				scoped: true,
+				applied: [],
+				alreadyApplied: 0,
+				total: manifest.length,
+				migrations: [],
 			};
-			for (const { statement, classified } of statements) {
-				if (classified.kind === "extension") {
-					const retries = await runWithRetry(
-						() => query(statement, []),
-						maxAttempts,
-						retryDelayMs,
-						wait,
+			for (const { migration, sha256, statements } of planned) {
+				const alreadyLedgered = done.has(migration.name);
+				const receipt: MigrationReceipt = {
+					migration: migration.name,
+					sha256,
+					ledgered: alreadyLedgered ? "already_applied" : "applied",
+					statements: [],
+				};
+				if (alreadyLedgered) {
+					// Replay validation: never skip catalog/extension checks for
+					// previously ledgered migrations.
+					for (const { expected } of statements) {
+						if (expected.kind === "extension") {
+							const existing = await extensionState(query, expected.name);
+							if (!existing) {
+								throw new RolloutError(
+									`Migration ${migration.name} is ledgered in core_copy_migrations, ` +
+										`but extension ${expected.name} is absent`,
+									409,
+								);
+							}
+							assertExtensionMatches(expected, existing);
+							receipt.statements.push({
+								kind: "extension",
+								name: existing.name,
+								schema: existing.schema,
+								version: existing.version,
+								outcome: "verified",
+								retries: 0,
+							});
+							continue;
+						}
+						await assertNoActiveBuild(query, expected.name, expected.schema);
+						const existing = await indexState(
+							query,
+							expected.name,
+							expected.schema,
+						);
+						if (!existing) {
+							throw new RolloutError(
+								`Migration ${migration.name} is ledgered in core_copy_migrations, ` +
+									`but index ${expected.schema}.${expected.name} is absent`,
+								409,
+							);
+						}
+						assertIndexMatches(expected, existing);
+						receipt.statements.push({
+							kind: "index",
+							name: existing.name,
+							outcome: "verified",
+							retries: 0,
+							def: existing.def,
+							exprs: existing.exprs,
+							pred: existing.pred,
+							ready: existing.ready,
+							valid: existing.valid,
+							live: existing.live,
+						});
+					}
+					result.alreadyApplied += 1;
+					result.migrations.push(receipt);
+					continue;
+				}
+
+				for (const { statement, expected } of statements) {
+					await lock.renew();
+					if (expected.kind === "extension") {
+						const existing = await extensionState(query, expected.name);
+						if (existing) {
+							assertExtensionMatches(expected, existing);
+							receipt.statements.push({
+								kind: "extension",
+								name: existing.name,
+								schema: existing.schema,
+								version: existing.version,
+								outcome: "preserved",
+								retries: 0,
+							});
+							continue;
+						}
+						const retries = await runWithRetry(
+							() =>
+								executeAdditiveStatement(
+									query,
+									statement,
+									false,
+									lockTimeoutMs,
+								),
+							maxAttempts,
+							retryDelayMs,
+							wait,
+						);
+						const created = await extensionState(query, expected.name);
+						if (!created)
+							throw new RolloutError(
+								`Extension ${expected.name} is absent after its ` +
+									`statement in ${migration.name}`,
+								500,
+							);
+						assertExtensionMatches(expected, created);
+						receipt.statements.push({
+							kind: "extension",
+							name: created.name,
+							schema: created.schema,
+							version: created.version,
+							outcome: "created",
+							retries,
+						});
+						continue;
+					}
+
+					await assertNoActiveBuild(query, expected.name, expected.schema);
+					const existing = await indexState(
+						query,
+						expected.name,
+						expected.schema,
 					);
-					const check = await query(
-						`SELECT extname FROM pg_extension WHERE extname = $1`,
-						[classified.name],
-					);
-					if (check.rows.length === 0)
+					if (existing) {
+						assertIndexMatches(expected, existing);
+						receipt.statements.push({
+							kind: "index",
+							name: existing.name,
+							outcome: "preserved",
+							retries: 0,
+							def: existing.def,
+							exprs: existing.exprs,
+							pred: existing.pred,
+							ready: existing.ready,
+							valid: existing.valid,
+							live: existing.live,
+						});
+						continue;
+					}
+					let retries = 0;
+					try {
+						retries = await runWithRetry(
+							() =>
+								executeAdditiveStatement(
+									query,
+									statement,
+									expected.concurrently,
+									lockTimeoutMs,
+								),
+							maxAttempts,
+							retryDelayMs,
+							wait,
+						);
+					} catch (error) {
+						const message =
+							error instanceof Error ? error.message : String(error);
 						throw new RolloutError(
-							`Extension ${classified.name} is absent after its ` +
-								`statement in ${migration.name}`,
+							`Migration ${migration.name} failed: ${message}\n` +
+								statement.slice(0, 200),
+						);
+					}
+					const created = await indexState(
+						query,
+						expected.name,
+						expected.schema,
+					);
+					if (!created)
+						throw new RolloutError(
+							`Index ${expected.schema}.${expected.name} is absent after its statement in ` +
+								`${migration.name}`,
 							500,
 						);
-					receipt.statements.push({
-						kind: "extension",
-						name: classified.name,
-						outcome: "created",
-						retries,
-					});
-					continue;
-				}
-				if (classified.kind !== "index")
-					throw new RolloutError(
-						`Migration ${migration.name} is not additive; the ` +
-							`scoped rollout refuses this statement: ` +
-							statement.slice(0, 160),
-						400,
-					);
-				const index = classified.index;
-				await assertNoActiveBuild(query, index);
-				const existing = await indexState(query, index.name, index.schema);
-				if (existing) {
-					assertIndexMatches(index, existing);
+					assertIndexMatches(expected, created);
 					receipt.statements.push({
 						kind: "index",
-						name: index.name,
-						outcome: "preserved",
-						retries: 0,
-						def: existing.def,
-						ready: existing.ready,
-						valid: existing.valid,
+						name: created.name,
+						outcome: "created",
+						retries,
+						def: created.def,
+						exprs: created.exprs,
+						pred: created.pred,
+						ready: created.ready,
+						valid: created.valid,
+						live: created.live,
 					});
-					continue;
 				}
-				let retries = 0;
-				try {
-					retries = await runWithRetry(
-						() => query(statement, []),
-						maxAttempts,
-						retryDelayMs,
-						wait,
-					);
-				} catch (error) {
-					const message =
-						error instanceof Error ? error.message : String(error);
-					throw new RolloutError(
-						`Migration ${migration.name} failed: ${message}\n` +
-							statement.slice(0, 200),
-					);
-				}
-				const created = await indexState(query, index.name, index.schema);
-				if (!created)
-					throw new RolloutError(
-						`Index ${index.name} is absent after its statement in ` +
-							`${migration.name}`,
-						500,
-					);
-				assertIndexMatches(index, created);
-				receipt.statements.push({
-					kind: "index",
-					name: index.name,
-					outcome: "created",
-					retries,
-					def: created.def,
-					ready: created.ready,
-					valid: created.valid,
-				});
+				await lock.renew();
+				await query(
+					`INSERT INTO core_copy_migrations (name) VALUES ($1)
+					ON CONFLICT (name) DO NOTHING`,
+					[migration.name],
+				);
+				result.applied.push(migration.name);
+				result.migrations.push(receipt);
 			}
-			await query(
-				`INSERT INTO core_copy_migrations (name) VALUES ($1)
-				ON CONFLICT (name) DO NOTHING`,
-				[migration.name],
-			);
-			result.applied.push(migration.name);
-			result.migrations.push(receipt);
-		}
-		return result;
-	} finally {
-		await query(
-			`SELECT pg_advisory_unlock(hashtext('core_copy_schema_rollout'))`,
-			[],
-		).catch(() => undefined);
-	}
+			return result;
+		},
+		{ leaseTtlMs: options.leaseTtlMs },
+	);
 }

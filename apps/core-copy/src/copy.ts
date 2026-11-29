@@ -22,7 +22,14 @@ import {
 	type DeltaPhase,
 	type DeltaProgress,
 } from "./store.ts";
-import { applySchemaScoped, type RolloutOptions } from "./schema-rollout.ts";
+import {
+	applySchemaScoped,
+	DEFERRED_BUNDLED_MIGRATIONS,
+	migrationSha256,
+	RolloutError,
+	withSchemaRolloutLock,
+	type RolloutOptions,
+} from "./schema-rollout.ts";
 
 type Row = Record<string, unknown>;
 type Scalar = string | number | null;
@@ -91,54 +98,126 @@ export function isD1Overloaded(error: unknown): boolean {
  * calls are idempotent. Statements run in file order; a failure mid-migration
  * leaves the ledger untouched and the next call retries that migration.
  *
+ * Both ordinary and scoped paths serialize on the same Hyperdrive-compatible
+ * Postgres lease. Ordinary apply refuses to run while any deferred bundled
+ * migration (such as a pending migration with unrelated drops) is unapplied
+ * unless explicitly authorized via `allowDeferred`.
+ *
  * With `only`, the call instead takes the guarded additive route in
- * schema-rollout.ts: only the named certified migrations, only additive
- * CREATE INDEX/EXTENSION statements, serialized, catalog-validated, and the
- * ledger records just the names actually applied.
+ * schema-rollout.ts: only explicitly reviewed migrations bound to immutable
+ * SHA-256 digests, serialized, catalog-validated on both apply and replay, and
+ * the ledger records just the names actually applied.
  */
 export async function applySchema(
 	query: PgQuery,
-	options: { only?: string[] } & RolloutOptions = {},
+	options: { only?: string[]; allowDeferred?: string[] } & RolloutOptions = {},
 ) {
+	if (options.only !== undefined && options.allowDeferred !== undefined) {
+		throw new RolloutError(
+			'"only" and "allowDeferred" cannot be combined',
+			400,
+		);
+	}
 	if (options.only !== undefined)
 		return applySchemaScoped(query, options.only, options);
-	await query(
-		`CREATE TABLE IF NOT EXISTS core_copy_migrations (
-			name text PRIMARY KEY,
-			applied_at timestamptz NOT NULL DEFAULT now()
-		)`,
-		[],
-	);
-	const applied = await query(`SELECT name FROM core_copy_migrations`, []);
-	const done = new Set(applied.rows.map((row) => String(row.name)));
-	const ran: string[] = [];
-	for (const migration of CORE_COPY_MIGRATIONS) {
-		if (done.has(migration.name)) continue;
-		for (const statement of migration.sql
-			.split(/-->\s*statement-breakpoint/)
-			.map((part) => part.trim())
-			.filter(Boolean)) {
-			try {
-				await query(statement, []);
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				throw new Error(
-					`Migration ${migration.name} failed: ${message}\n${statement.slice(0, 200)}`,
+
+	const authorizedDeferred = new Set<string>();
+	if (options.allowDeferred !== undefined) {
+		if (
+			!Array.isArray(options.allowDeferred) ||
+			options.allowDeferred.length === 0
+		) {
+			throw new RolloutError(
+				'"allowDeferred" must name at least one deferred migration',
+				400,
+			);
+		}
+		for (const name of options.allowDeferred) {
+			if (!DEFERRED_BUNDLED_MIGRATIONS[name]) {
+				throw new RolloutError(
+					`"allowDeferred" names no deferred bundled migration: ${name}`,
+					400,
 				);
 			}
+			authorizedDeferred.add(name);
 		}
-		await query(
-			`INSERT INTO core_copy_migrations (name) VALUES ($1)
-			ON CONFLICT (name) DO NOTHING`,
-			[migration.name],
-		);
-		ran.push(migration.name);
 	}
-	return {
-		applied: ran,
-		alreadyApplied: CORE_COPY_MIGRATIONS.length - ran.length,
-		total: CORE_COPY_MIGRATIONS.length,
-	};
+
+	const manifest = options.migrations ?? CORE_COPY_MIGRATIONS;
+	return withSchemaRolloutLock(
+		query,
+		"ordinary",
+		async (lock) => {
+			await query(
+				`CREATE TABLE IF NOT EXISTS core_copy_migrations (
+					name text PRIMARY KEY,
+					applied_at timestamptz NOT NULL DEFAULT now()
+				)`,
+				[],
+			);
+			const applied = await query(`SELECT name FROM core_copy_migrations`, []);
+			const done = new Set(applied.rows.map((row) => String(row.name)));
+			const pending = manifest.filter((m) => !done.has(m.name));
+
+			const blockedDeferred = pending.filter(
+				(m) =>
+					Boolean(DEFERRED_BUNDLED_MIGRATIONS[m.name]) &&
+					!authorizedDeferred.has(m.name),
+			);
+			if (blockedDeferred.length > 0) {
+				const names = blockedDeferred.map((m) => m.name).join(", ");
+				throw new RolloutError(
+					`Ordinary schema apply refused because deferred bundled migration(s) are pending: ${names}. ` +
+						`Use {"only": [...]} for reviewed additive migrations or explicitly authorize via {"allowDeferred": [...]}`,
+					409,
+				);
+			}
+			for (const migration of pending) {
+				const deferred = DEFERRED_BUNDLED_MIGRATIONS[migration.name];
+				if (!deferred) continue;
+				const actualSha = migrationSha256(migration.sql);
+				if (actualSha !== deferred.sha256) {
+					throw new RolloutError(
+						`Deferred migration ${migration.name} digest mismatch ` +
+							`(actual: ${actualSha}; expected: ${deferred.sha256})`,
+						409,
+					);
+				}
+			}
+
+			const ran: string[] = [];
+			for (const migration of pending) {
+				await lock.renew();
+				for (const statement of migration.sql
+					.split(/-->\s*statement-breakpoint/)
+					.map((part) => part.trim())
+					.filter(Boolean)) {
+					try {
+						await query(statement, []);
+					} catch (error) {
+						const message =
+							error instanceof Error ? error.message : String(error);
+						throw new Error(
+							`Migration ${migration.name} failed: ${message}\n${statement.slice(0, 200)}`,
+						);
+					}
+				}
+				await lock.renew();
+				await query(
+					`INSERT INTO core_copy_migrations (name) VALUES ($1)
+					ON CONFLICT (name) DO NOTHING`,
+					[migration.name],
+				);
+				ran.push(migration.name);
+			}
+			return {
+				applied: ran,
+				alreadyApplied: manifest.length - ran.length,
+				total: manifest.length,
+			};
+		},
+		{ leaseTtlMs: options.leaseTtlMs },
+	);
 }
 
 function blankedRead(ports: CopyPorts, table: CoreCopyTable) {
