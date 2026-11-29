@@ -27,9 +27,15 @@ import * as organizationLog from "../../services/organization-log";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { DsseEnvelope } from "@tedix/agent-governance/seal";
 import { loadChangeRecordSigningKey } from "../../lib/change-record-signing-key";
-import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import {
+	resolveWorkerRevision,
+	safeExceptionTopology,
+} from "../../lib/safe-log-metadata";
 import { spillAuditMetadata } from "../../lib/audit-metadata-spill";
-import { enqueueMcpTelemetryBatch } from "../../services/mcp-telemetry-queue";
+import {
+	computeTelemetryBatchCorrelation,
+	enqueueMcpTelemetryBatch,
+} from "../../services/mcp-telemetry-queue";
 import {
 	type AuditEventOutput,
 	toAuditEventOutput,
@@ -337,10 +343,20 @@ export const createMcpAuditBatch = auditOs.createTelemetryBatch
 				);
 				return { success: true as const };
 			} catch (error) {
+				const correlation = await computeTelemetryBatchCorrelation(
+					input.organizationId,
+					events.map((event) => event.id),
+				);
 				console.warn(
 					JSON.stringify({
 						event: "audit.telemetry.queue_fallback",
+						receivedKind: "mcp_telemetry_batch",
 						organizationId: input.organizationId,
+						producerRevision: resolveWorkerRevision(context.env),
+						eventCount: correlation.eventCount,
+						correlationId: correlation.correlationId,
+						firstEventId: correlation.firstEventId,
+						lastEventId: correlation.lastEventId,
 						exception: safeExceptionTopology(error),
 					}),
 				);

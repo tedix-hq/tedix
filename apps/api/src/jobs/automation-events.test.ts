@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { AutomationQueueMessage } from "./automation-events";
 import {
 	buildAutomationSkillWorkflowInput,
 	consumeAutomationEvents,
 	handleAutomationEventMessage,
+	normalizeReceivedQueueKind,
 } from "./automation-events";
 
 const ORG = "0f0f0f0f-0000-4000-8000-000000000001";
@@ -234,5 +235,128 @@ describe("consumeAutomationEvents", () => {
 			handleAutomationEventMessage(env, event("b", "missed"), {}, deps),
 		).resolves.toBe("ack");
 		expect(dispatched).toEqual(["b"]);
+	});
+
+	it("separates mixed-version unsupported kinds from malformed poison with bounded receivedKind", async () => {
+		expect(normalizeReceivedQueueKind({ kind: "mcp_telemetry_batch" })).toBe(
+			"mcp_telemetry_batch",
+		);
+		expect(normalizeReceivedQueueKind({ kind: "future_kind_v2" })).toBe(
+			"unknown",
+		);
+		expect(normalizeReceivedQueueKind({ kind: "secret payload!" })).toBe(
+			"unknown",
+		);
+		expect(normalizeReceivedQueueKind({ kind: 42 })).toBe("unknown");
+		expect(normalizeReceivedQueueKind({})).toBe("missing");
+		expect(normalizeReceivedQueueKind(null)).toBe("missing");
+
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const consumerEnv = {
+				GIT_SHA: "oldrev01",
+				CF_VERSION_METADATA: { id: "ver-old" },
+			} as unknown as CloudflareEnv;
+
+			const settled: string[] = [];
+			await consumeAutomationEvents(consumerEnv, [
+				{
+					id: "msg-mixed-1",
+					attempts: 1,
+					body: {
+						kind: "future_telemetry_v2",
+						organizationId: ORG,
+						secret: "must-not-log",
+					},
+					ack: () => settled.push("ack:mixed"),
+					retry: () => settled.push("retry:mixed"),
+				},
+				{
+					id: "msg-malformed-1",
+					attempts: 2,
+					body: { kind: "has spaces secret-token" },
+					ack: () => settled.push("ack:malformed"),
+					retry: () => settled.push("retry:malformed"),
+				},
+				{
+					id: "msg-missing-1",
+					attempts: 1,
+					body: null,
+					ack: () => settled.push("ack:missing"),
+					retry: () => settled.push("retry:missing"),
+				},
+				{
+					id: "msg-schema-1",
+					attempts: 1,
+					body: {
+						kind: "mcp_telemetry_batch",
+						organizationId: "not-a-uuid",
+						events: [],
+					},
+					ack: () => settled.push("ack:schema"),
+					retry: () => settled.push("retry:schema"),
+				},
+			]);
+
+			expect(settled.sort()).toEqual([
+				"ack:malformed",
+				"ack:missing",
+				"ack:mixed",
+				"ack:schema",
+			]);
+
+			const warnings = warnSpy.mock.calls.map(
+				(call) => JSON.parse(String(call[0])) as Record<string, unknown>,
+			);
+			const rawAll = warnSpy.mock.calls
+				.map((call) => String(call[0]))
+				.join("\n");
+			expect(rawAll).not.toContain("future_telemetry_v2");
+			expect(rawAll).not.toContain("must-not-log");
+			expect(rawAll).not.toContain("secret-token");
+
+			expect(warnings.find((w) => w.messageId === "msg-mixed-1")).toMatchObject(
+				{
+					event: "automation_events.unsupported_kind",
+					reason: "unsupported_kind",
+					receivedKind: "unknown",
+					messageId: "msg-mixed-1",
+					deliveryAttempt: 1,
+					consumerRevision: "oldrev01@ver-old",
+				},
+			);
+			expect(
+				warnings.find((w) => w.messageId === "msg-malformed-1"),
+			).toMatchObject({
+				event: "automation_events.poison_acked",
+				reason: "malformed_poison",
+				receivedKind: "unknown",
+				messageId: "msg-malformed-1",
+				deliveryAttempt: 2,
+				consumerRevision: "oldrev01@ver-old",
+			});
+			expect(
+				warnings.find((w) => w.messageId === "msg-missing-1"),
+			).toMatchObject({
+				event: "automation_events.poison_acked",
+				reason: "malformed_poison",
+				receivedKind: "missing",
+				messageId: "msg-missing-1",
+				deliveryAttempt: 1,
+				consumerRevision: "oldrev01@ver-old",
+			});
+			expect(
+				warnings.find((w) => w.messageId === "msg-schema-1"),
+			).toMatchObject({
+				event: "automation_events.poison_acked",
+				reason: "schema_mismatch",
+				receivedKind: "mcp_telemetry_batch",
+				messageId: "msg-schema-1",
+				deliveryAttempt: 1,
+				consumerRevision: "oldrev01@ver-old",
+			});
+		} finally {
+			warnSpy.mockRestore();
+		}
 	});
 });

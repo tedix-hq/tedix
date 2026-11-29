@@ -22,7 +22,11 @@ import { AuditActorTypeSchema } from "@tedix/api-contract/schemas/audit";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { insertMcpAuditEventsBatch } from "@tedix/db/queries/audit";
-import type { InsertAuditEventParams } from "@tedix/db/queries/audit";
+import type {
+	InsertAuditEventParams,
+	InsertMcpAuditEventsBatchResult,
+} from "@tedix/db/queries/audit";
+import { resolveWorkerRevision } from "../lib/safe-log-metadata";
 
 /**
  * Events per queue message. The contract caps a telemetry batch at 100
@@ -63,6 +67,38 @@ export type McpTelemetryQueueEvent = z.infer<
 	typeof McpTelemetryQueueEventSchema
 >;
 
+export interface TelemetryBatchCorrelation {
+	correlationId: string;
+	eventCount: number;
+	firstEventId: string;
+	lastEventId: string;
+}
+
+/**
+ * Deterministic opaque join key derived solely from organizationId and the
+ * preassigned event UUIDs so producer and consumer logs match without mutating
+ * the queue envelope or logging payload/actor content.
+ */
+export async function computeTelemetryBatchCorrelation(
+	organizationId: string,
+	eventIds: readonly string[],
+): Promise<TelemetryBatchCorrelation> {
+	const sorted = [...eventIds].sort();
+	const canonical = `${organizationId}:${sorted.join(",")}`;
+	const digest = new Uint8Array(
+		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical)),
+	);
+	const hex = Array.from(digest.subarray(0, 12), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+	return {
+		correlationId: `tqb_${hex}`,
+		eventCount: eventIds.length,
+		firstEventId: sorted[0] ?? "",
+		lastEventId: sorted[sorted.length - 1] ?? "",
+	};
+}
+
 /**
  * Enqueue one telemetry batch as bounded queue messages. Throws when the
  * queue binding is absent or the send fails; the caller decides whether to
@@ -75,7 +111,8 @@ export async function enqueueMcpTelemetryBatch(
 ): Promise<void> {
 	const queue = env.AUTOMATION_EVENTS;
 	if (!queue) throw new Error("Telemetry queue unavailable");
-	const messages = [];
+	if (events.length === 0) return;
+	const messages: { body: McpTelemetryBatchQueue }[] = [];
 	for (let start = 0; start < events.length; start += MCP_TELEMETRY_QUEUE_BATCH)
 		messages.push({
 			body: {
@@ -85,13 +122,39 @@ export async function enqueueMcpTelemetryBatch(
 			},
 		});
 	await queue.sendBatch(messages);
+	const producerRevision = resolveWorkerRevision(env);
+	const correlations = await Promise.all(
+		messages.map((message) =>
+			computeTelemetryBatchCorrelation(
+				organizationId,
+				message.body.events.map((event) => event.id),
+			),
+		),
+	);
+	for (let index = 0; index < correlations.length; index++) {
+		const correlation = correlations[index]!;
+		console.log(
+			JSON.stringify({
+				event: "mcp_telemetry_queue.sent",
+				receivedKind: "mcp_telemetry_batch",
+				organizationId,
+				producerRevision,
+				batchIndex: index,
+				batchTotal: correlations.length,
+				eventCount: correlation.eventCount,
+				correlationId: correlation.correlationId,
+				firstEventId: correlation.firstEventId,
+				lastEventId: correlation.lastEventId,
+			}),
+		);
+	}
 }
 
 /** Write one queued batch through the same store routing as the direct path. */
 export async function processMcpTelemetryBatch(
 	env: CloudflareEnv,
 	batch: McpTelemetryBatchQueue,
-): Promise<void> {
+): Promise<InsertMcpAuditEventsBatchResult | undefined> {
 	const events: InsertAuditEventParams[] = batch.events.map((event) => ({
 		id: event.id,
 		organizationId: batch.organizationId,
@@ -103,5 +166,5 @@ export async function processMcpTelemetryBatch(
 		metadata: event.metadata ?? null,
 		occurredAt: new Date(event.occurredAt),
 	}));
-	await insertMcpAuditEventsBatch(coreDb(env), events);
+	return insertMcpAuditEventsBatch(coreDb(env), events);
 }

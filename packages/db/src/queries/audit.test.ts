@@ -223,14 +223,35 @@ describe("audit evidence insertion", () => {
 			action: "mcp.tool.execute",
 			resourceType: "mcp_tool",
 		};
-		await insertMcpAuditEventsBatch(db, [telemetry]);
-		await insertMcpAuditEventsBatch(db, [
-			{ ...telemetry, actorId: "changed", action: "mcp.tool.error" },
-		]);
-		expect(await db.$count(auditEvents)).toBe(1);
-		const [row] = await db.select().from(auditEvents);
-		expect(row?.actorId).toBe(event.actorId);
-		expect(row?.action).toBe("mcp.tool.execute");
+		expect(await insertMcpAuditEventsBatch(db, [telemetry])).toEqual({
+			attemptedCount: 1,
+			insertedCount: 1,
+			deduplicatedCount: 0,
+		});
+		expect(
+			await insertMcpAuditEventsBatch(db, [
+				{ ...telemetry, actorId: "changed", action: "mcp.tool.error" },
+			]),
+		).toEqual({
+			attemptedCount: 1,
+			insertedCount: 0,
+			deduplicatedCount: 1,
+		});
+		expect(
+			await insertMcpAuditEventsBatch(db, [
+				telemetry,
+				{ ...telemetry, id: "telemetry-2" },
+			]),
+		).toEqual({
+			attemptedCount: 2,
+			insertedCount: 1,
+			deduplicatedCount: 1,
+		});
+		expect(await db.$count(auditEvents)).toBe(2);
+		const rows = await db.select().from(auditEvents);
+		const first = rows.find((row) => row.id === "telemetry-1");
+		expect(first?.actorId).toBe(event.actorId);
+		expect(first?.action).toBe("mcp.tool.execute");
 	});
 });
 

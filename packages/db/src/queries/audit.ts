@@ -193,13 +193,21 @@ export async function insertAuditEventsBatch(
 	await db.batch([first, ...rest]);
 }
 
+export interface InsertMcpAuditEventsBatchResult {
+	attemptedCount: number;
+	insertedCount: number;
+	deduplicatedCount: number;
+}
+
 /** Inline metadata avoids a dictionary read and up to two inserts per event. */
 export async function insertMcpAuditEventsBatch(
 	db: DbClient,
 	events: InsertAuditEventParams[],
-): Promise<void> {
+): Promise<InsertMcpAuditEventsBatchResult> {
 	if (events.some((event) => !MCP_TELEMETRY_ACTIONS.has(event.action)))
 		throw new Error("Only MCP execution telemetry may use the log batch");
+	if (events.length === 0)
+		return { attemptedCount: 0, insertedCount: 0, deduplicatedCount: 0 };
 	const target =
 		auditDeliveryBindings(db) && coreStore(db) === "d1"
 			? db
@@ -226,9 +234,19 @@ export async function insertMcpAuditEventsBatch(
 					timestamp: event.occurredAt ?? new Date(),
 				})),
 			)
-			.onConflictDoNothing(),
+			.onConflictDoNothing()
+			.returning({ id: table.id }),
 	);
-	if (first) await target.batch([first, ...rest]);
+	if (!first)
+		return { attemptedCount: 0, insertedCount: 0, deduplicatedCount: 0 };
+	const results = await target.batch([first, ...rest]);
+	const insertedCount = results.reduce((sum, rows) => sum + rows.length, 0);
+	const attemptedCount = events.length;
+	return {
+		attemptedCount,
+		insertedCount,
+		deduplicatedCount: Math.max(0, attemptedCount - insertedCount),
+	};
 }
 
 /**

@@ -19,7 +19,10 @@
  *   effects exactly once.
  */
 
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import {
+	resolveWorkerRevision,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
 import { createRouterClient } from "@orpc/server";
 import {
 	type AutomationEvent,
@@ -32,6 +35,79 @@ import { cognitiveRuntimeContractRouter } from "../rpc/routers/cognitive-runtime
 import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
 
 export type AutomationMessageOutcome = "ack" | "retry";
+
+export const KNOWN_AUTOMATION_QUEUE_KINDS = [
+	"commitment_wake",
+	"commitment_wake_catchup",
+	"agent_session_events",
+	"mcp_telemetry_batch",
+	"request_filing",
+	"workspace_summary",
+	"workspace_change",
+	"skill_workflow",
+	"tedi_turn",
+] as const;
+
+export type KnownAutomationQueueKind =
+	(typeof KNOWN_AUTOMATION_QUEUE_KINDS)[number];
+
+export type NormalizedQueueReceivedKind =
+	| KnownAutomationQueueKind
+	| "unknown"
+	| "missing";
+
+const KNOWN_QUEUE_KIND_SET: ReadonlySet<string> = new Set(
+	KNOWN_AUTOMATION_QUEUE_KINDS,
+);
+
+const MIXED_VERSION_KIND_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+const SAFE_ISSUE_SEGMENT = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+/** Normalize `body.kind` to a bounded allowlist (`unknown` / `missing` otherwise). */
+export function normalizeReceivedQueueKind(
+	body: unknown,
+): NormalizedQueueReceivedKind {
+	if (!body || typeof body !== "object" || Array.isArray(body))
+		return "missing";
+	if (!("kind" in body)) return "missing";
+	const raw = (body as { kind?: unknown }).kind;
+	if (raw === undefined || raw === null || raw === "") return "missing";
+	if (typeof raw === "string" && KNOWN_QUEUE_KIND_SET.has(raw))
+		return raw as KnownAutomationQueueKind;
+	return "unknown";
+}
+
+function isMixedVersionUnsupportedKind(body: unknown): boolean {
+	if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+	if (!("kind" in body)) return false;
+	const raw = (body as { kind?: unknown }).kind;
+	return (
+		typeof raw === "string" &&
+		MIXED_VERSION_KIND_PATTERN.test(raw) &&
+		!KNOWN_QUEUE_KIND_SET.has(raw)
+	);
+}
+
+function safeIssuePaths(
+	issues: readonly { path: readonly PropertyKey[] }[],
+): string[] {
+	return issues.slice(0, 5).map((issue) => {
+		if (issue.path.length === 0) return "(root)";
+		return issue.path
+			.map((segment) => {
+				if (typeof segment === "number") return "[]";
+				const text = String(segment);
+				return SAFE_ISSUE_SEGMENT.test(text) ? text : "*";
+			})
+			.join(".")
+			.replace(".[]", "[]");
+	});
+}
+
+export interface AutomationQueueMessageMeta {
+	id?: string;
+	attempts?: number;
+}
 
 export interface AutomationEventDeps {
 	fileRequests?: (owner: {
@@ -95,9 +171,16 @@ function internalContext(
 export async function handleAutomationEventMessage(
 	env: CloudflareEnv,
 	body: unknown,
-	opts: { waitUntil?: (p: Promise<unknown>) => void } = {},
+	opts: {
+		waitUntil?: (p: Promise<unknown>) => void;
+		message?: AutomationQueueMessageMeta;
+	} = {},
 	deps: AutomationEventDeps = {},
 ): Promise<AutomationMessageOutcome> {
+	const messageId = opts.message?.id ?? null;
+	const deliveryAttempt = opts.message?.attempts ?? null;
+	const consumerRevision = resolveWorkerRevision(env);
+
 	if (
 		body &&
 		typeof body === "object" &&
@@ -117,7 +200,21 @@ export async function handleAutomationEventMessage(
 		const { AgentSessionEventQueueSchema, processAgentSessionEventQueue } =
 			await import("../services/agent-session-event-queue");
 		const parsed = AgentSessionEventQueueSchema.safeParse(body);
-		if (!parsed.success) return "ack";
+		if (!parsed.success) {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.poison_acked",
+					reason: "schema_mismatch",
+					receivedKind: "agent_session_events",
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+					issueCount: parsed.error.issues.length,
+					issuePaths: safeIssuePaths(parsed.error.issues),
+				}),
+			);
+			return "ack";
+		}
 		try {
 			await processAgentSessionEventQueue(env, parsed.data);
 			return "ack";
@@ -131,14 +228,79 @@ export async function handleAutomationEventMessage(
 		"kind" in body &&
 		body.kind === "mcp_telemetry_batch"
 	) {
-		const { McpTelemetryBatchQueueSchema, processMcpTelemetryBatch } =
-			await import("../services/mcp-telemetry-queue");
+		const {
+			McpTelemetryBatchQueueSchema,
+			computeTelemetryBatchCorrelation,
+			processMcpTelemetryBatch,
+		} = await import("../services/mcp-telemetry-queue");
 		const telemetry = McpTelemetryBatchQueueSchema.safeParse(body);
-		if (!telemetry.success) return "ack";
-		try {
-			await processMcpTelemetryBatch(env, telemetry.data);
+		if (!telemetry.success) {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.poison_acked",
+					reason: "schema_mismatch",
+					receivedKind: "mcp_telemetry_batch",
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+					issueCount: telemetry.error.issues.length,
+					issuePaths: safeIssuePaths(telemetry.error.issues),
+				}),
+			);
 			return "ack";
-		} catch {
+		}
+		const correlation = await computeTelemetryBatchCorrelation(
+			telemetry.data.organizationId,
+			telemetry.data.events.map((event) => event.id),
+		);
+		try {
+			const writeResult = await processMcpTelemetryBatch(env, telemetry.data);
+			const dedupOutcome =
+				writeResult === undefined
+					? "unknown"
+					: writeResult.deduplicatedCount === 0
+						? "all_inserted"
+						: writeResult.insertedCount === 0
+							? "all_deduplicated"
+							: "partial_deduplicated";
+			console.log(
+				JSON.stringify({
+					event: "mcp_telemetry_queue.committed",
+					receivedKind: "mcp_telemetry_batch",
+					organizationId: telemetry.data.organizationId,
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+					eventCount: correlation.eventCount,
+					correlationId: correlation.correlationId,
+					firstEventId: correlation.firstEventId,
+					lastEventId: correlation.lastEventId,
+					...(writeResult
+						? {
+								insertedCount: writeResult.insertedCount,
+								deduplicatedCount: writeResult.deduplicatedCount,
+							}
+						: {}),
+					dedupOutcome,
+				}),
+			);
+			return "ack";
+		} catch (error) {
+			console.warn(
+				JSON.stringify({
+					event: "mcp_telemetry_queue.retry",
+					receivedKind: "mcp_telemetry_batch",
+					organizationId: telemetry.data.organizationId,
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+					eventCount: correlation.eventCount,
+					correlationId: correlation.correlationId,
+					firstEventId: correlation.firstEventId,
+					lastEventId: correlation.lastEventId,
+					exception: safeExceptionTopology(error),
+				}),
+			);
 			return "retry";
 		}
 	}
@@ -151,7 +313,21 @@ export async function handleAutomationEventMessage(
 		const { RequestFilingQueueSchema, processRequestFilingQueue } =
 			await import("../services/request-filing-queue");
 		const filing = RequestFilingQueueSchema.safeParse(body);
-		if (!filing.success) return "ack";
+		if (!filing.success) {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.poison_acked",
+					reason: "schema_mismatch",
+					receivedKind: "request_filing",
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+					issueCount: filing.error.issues.length,
+					issuePaths: safeIssuePaths(filing.error.issues),
+				}),
+			);
+			return "ack";
+		}
 		try {
 			await (
 				deps.fileRequests ?? ((owner) => processRequestFilingQueue(env, owner))
@@ -183,11 +359,35 @@ export async function handleAutomationEventMessage(
 	}
 	const parsed = AutomationEventSchema.safeParse(body);
 	if (!parsed.success) {
+		const receivedKind = normalizeReceivedQueueKind(body);
+		if (isMixedVersionUnsupportedKind(body)) {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.unsupported_kind",
+					reason: "unsupported_kind",
+					receivedKind,
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+				}),
+			);
+			return "ack";
+		}
+		const reason =
+			receivedKind === "skill_workflow" || receivedKind === "tedi_turn"
+				? "schema_mismatch"
+				: "malformed_poison";
 		console.warn(
-			"[automation-events] poison message acked (schema mismatch):",
-			parsed.error.issues
-				.map((i) => `${i.path.join(".")}: ${i.message}`)
-				.join("; "),
+			JSON.stringify({
+				event: "automation_events.poison_acked",
+				reason,
+				receivedKind,
+				messageId,
+				deliveryAttempt,
+				consumerRevision,
+				issueCount: parsed.error.issues.length,
+				issuePaths: safeIssuePaths(parsed.error.issues),
+			}),
 		);
 		return "ack";
 	}
@@ -205,7 +405,15 @@ export async function handleAutomationEventMessage(
 				});
 			const result = await run(event);
 			console.log(
-				`[automation-events] skill_workflow dispatched key=${event.idempotencyKey} status=${result.status}`,
+				JSON.stringify({
+					event: "automation_events.dispatched",
+					receivedKind: event.kind,
+					idempotencyKey: event.idempotencyKey,
+					status: result.status,
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+				}),
 			);
 			return "ack";
 		}
@@ -222,7 +430,15 @@ export async function handleAutomationEventMessage(
 				await hasReplyDraft(event.organizationId, event.skipIfReplyDraftFor)
 			) {
 				console.log(
-					`[automation-events] tedi_turn skipped key=${event.idempotencyKey}: reply already drafted`,
+					JSON.stringify({
+						event: "automation_events.skipped",
+						receivedKind: event.kind,
+						idempotencyKey: event.idempotencyKey,
+						reason: "reply_already_drafted",
+						messageId,
+						deliveryAttempt,
+						consumerRevision,
+					}),
 				);
 				return "ack";
 			}
@@ -249,18 +465,41 @@ export async function handleAutomationEventMessage(
 		const result = await enqueue(event);
 		if (result.status === "failed") {
 			console.warn(
-				`[automation-events] tedi_turn dispatch failed key=${event.idempotencyKey}; retrying`,
+				JSON.stringify({
+					event: "automation_events.retry",
+					receivedKind: event.kind,
+					idempotencyKey: event.idempotencyKey,
+					reason: "dispatch_failed",
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+				}),
 			);
 			return "retry";
 		}
 		console.log(
-			`[automation-events] tedi_turn dispatched key=${event.idempotencyKey}`,
+			JSON.stringify({
+				event: "automation_events.dispatched",
+				receivedKind: event.kind,
+				idempotencyKey: event.idempotencyKey,
+				messageId,
+				deliveryAttempt,
+				consumerRevision,
+			}),
 		);
 		return "ack";
 	} catch (err) {
 		console.warn(
-			`[automation-events] dispatch threw key=${event.idempotencyKey}; retrying`,
-			{ exception: safeExceptionTopology(err) },
+			JSON.stringify({
+				event: "automation_events.retry",
+				receivedKind: event.kind,
+				idempotencyKey: event.idempotencyKey,
+				reason: "dispatch_threw",
+				messageId,
+				deliveryAttempt,
+				consumerRevision,
+				exception: safeExceptionTopology(err),
+			}),
 		);
 		return "retry";
 	}
@@ -268,6 +507,9 @@ export async function handleAutomationEventMessage(
 
 /** Structural shape of a Queues consumer batch (avoids generated-type coupling). */
 export interface AutomationQueueMessage {
+	id?: string;
+	attempts?: number;
+	timestamp?: Date;
 	body: unknown;
 	ack: () => void;
 	retry: () => void;
@@ -289,7 +531,10 @@ export async function consumeAutomationEvents(
 		const outcome = await handleAutomationEventMessage(
 			env,
 			message.body,
-			opts,
+			{
+				...opts,
+				message: { id: message.id, attempts: message.attempts },
+			},
 			deps,
 		);
 		if (outcome === "ack") message.ack();

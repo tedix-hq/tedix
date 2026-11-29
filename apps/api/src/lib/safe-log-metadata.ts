@@ -161,6 +161,27 @@ export function safeErrorClassification(error: unknown) {
 	};
 }
 
+/** Compact Worker revision identifier from deploy env bindings. */
+export function resolveWorkerRevision(env: unknown): string {
+	if (!env || typeof env !== "object") return "unknown";
+	const release = env as {
+		CF_VERSION_METADATA?: { id?: unknown };
+		GIT_SHA?: unknown;
+	};
+	const versionId =
+		typeof release.CF_VERSION_METADATA?.id === "string"
+			? release.CF_VERSION_METADATA.id.trim()
+			: "";
+	const rawSha =
+		typeof release.GIT_SHA === "string" ? release.GIT_SHA.trim() : "";
+	const gitSha =
+		rawSha && !/^(unknown|configured-via-private-overlay)$/.test(rawSha)
+			? rawSha
+			: "";
+	if (gitSha && versionId) return `${gitSha}@${versionId}`;
+	return gitSha || versionId || "unknown";
+}
+
 export async function safeErrorMetadata(
 	error: unknown,
 ): Promise<Record<string, unknown>> {
