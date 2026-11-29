@@ -152,10 +152,10 @@ async function createPartitionedPgFixture() {
 			('rt-old-1', 'org-alpha', 'tedi-1', 'conv-1', 'message', 'cf', '{"text":"old runtime"}'::jsonb, '2026-06-10T08:00:00.000Z'),
 			('rt-live-1', 'org-alpha', 'tedi-1', 'conv-1', 'message', 'cf', '{"text":"live runtime"}'::jsonb, '2026-11-20T08:00:00.000Z');
 
-		INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, kind, delta, payload, created_at)
+		INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, kind, sequence, delta, payload, created_at)
 		VALUES
-			('krt-old-1', 'org-alpha', 'conv-k1', 'message', 'archived needle phrase', '{"content":"archived needle phrase"}'::jsonb, '2026-06-12T09:00:00.000Z'),
-			('krt-live-1', 'org-alpha', 'conv-k1', 'message', 'live needle phrase', '{"content":"live needle phrase"}'::jsonb, '2026-11-21T09:00:00.000Z');
+			('krt-old-1', 'org-alpha', 'conv-k1', 'message', 5, 'archived needle phrase', '{"content":"archived needle phrase"}'::jsonb, '2026-06-12T09:00:00.000Z'),
+			('krt-live-1', 'org-alpha', 'conv-k1', 'message', 6, 'live needle phrase', '{"content":"live needle phrase"}'::jsonb, '2026-11-21T09:00:00.000Z');
 
 		INSERT INTO platform_cron_executions (id, schedule_id, cron, status, scheduled_at, started_at)
 		VALUES
@@ -305,6 +305,7 @@ describe("Postgres monthly partition retention + R2 Parquet archive & merged rea
 				limit: 10,
 			});
 			expect(krtEvents.map((r) => r.id)).toEqual(["krt-live-1", "krt-old-1"]);
+			expect(krtEvents.map((r) => r.sequence)).toEqual([6, 5]);
 
 			// 5. Tampered Parquet bytes in R2 are rejected by checksum check
 			alphaParquet!.body[alphaParquet!.body.byteLength - 1] ^= 0xff;

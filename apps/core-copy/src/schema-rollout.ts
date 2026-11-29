@@ -501,6 +501,8 @@ export const MEMORY_RECALL_VECTOR_MIGRATION =
 	"20261129200100_memory-recall-vector";
 const MEMORY_RECALL_VECTOR_DIGEST =
 	"f2e28b53a1371f3be48b9d8ba15618b23e65fca07e1929aceda48ee6780afd89";
+export const KERNEL_ARCHIVE_PILOT_MIGRATION =
+	"20261129212500_kernel-archive-pilot";
 
 /**
  * Bundled migrations held out of ordinary empty-body POST /schema until the
@@ -527,6 +529,11 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		sha256: MEMORY_RECALL_VECTOR_DIGEST,
 		reason:
 			"Roll out through the reviewed recall vector column, trigger, and index checks",
+	}),
+	[KERNEL_ARCHIVE_PILOT_MIGRATION]: Object.freeze({
+		name: KERNEL_ARCHIVE_PILOT_MIGRATION,
+		sha256: "da416637397bdb24a57621e459fbd7d1e0c488bc1689fed95c1d6439b5afae19",
+		reason: "Create the isolated archive pilot parent only on owner approval",
 	}),
 });
 

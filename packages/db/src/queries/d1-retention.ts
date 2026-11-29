@@ -1527,6 +1527,9 @@ export function hydrateRetentionArchiveRow(
 			hydrated[propKey] = typeof val === "string" ? JSON.parse(val) : val;
 		} else if (col.dataType === "boolean") {
 			hydrated[propKey] = Boolean(val);
+		} else if (col.dataType.startsWith("number ")) {
+			// Parquet v1 can store Drizzle's tagged numeric columns as strings.
+			hydrated[propKey] = Number(val);
 		} else {
 			hydrated[propKey] = val;
 		}

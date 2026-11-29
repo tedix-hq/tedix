@@ -30,6 +30,7 @@ import {
 	ACTIVE_DDL_QUERY_PATTERN,
 	classifyStatement,
 	inspectSchemaRolloutLock,
+	KERNEL_ARCHIVE_PILOT_MIGRATION,
 	MEMORY_RECALL_VECTOR_MIGRATION,
 	migrationSha256,
 	parseSchemaLockReleaseBody,
@@ -234,7 +235,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -247,9 +248,26 @@ describe("core-copy worker", () => {
 					MIXED_MIGRATION,
 					DROP_TABLES_MIGRATION,
 					MEMORY_RECALL_VECTOR_MIGRATION,
+					KERNEL_ARCHIVE_PILOT_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
+			const kernelTables = await engine.query(`
+				SELECT n.nspname AS schema, c.relkind AS kind, pg_get_constraintdef(k.oid) AS primary_key
+				FROM pg_class c
+				JOIN pg_namespace n ON n.oid = c.relnamespace
+				JOIN pg_constraint k ON k.conrelid = c.oid AND k.contype = 'p'
+				WHERE c.relname = 'kernel_runtime_events'
+				ORDER BY n.nspname
+			`);
+			expect(kernelTables.rows).toEqual([
+				{
+					schema: "kernel_archive_pilot",
+					kind: "p",
+					primary_key: "PRIMARY KEY (id, created_at)",
+				},
+				{ schema: "public", kind: "r", primary_key: "PRIMARY KEY (id)" },
+			]);
 			const second = await applySchema(query);
 			expect(second.applied).toHaveLength(0);
 			expect(second.alreadyApplied).toBe(CORE_COPY_MIGRATIONS.length);
