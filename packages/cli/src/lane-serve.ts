@@ -1825,6 +1825,45 @@ function isSettlementOutcome(outcome: string | undefined): outcome is string {
 	return typeof outcome === "string" && SETTLEMENT_OUTCOMES.has(outcome);
 }
 
+const UNDECLARED_INCOMPLETE_PATTERN =
+	/\b(?:unfinished|incomplete|not\s+(?:yet\s+)?(?:done|finished|complete|completed|pushed|verified|landed)|still\s+(?:unmet|unfinished|incomplete|open|remaining|pending|needs?|to\s+do|in\s+progress)|remains?\s+(?:open|unmet|unfinished|incomplete|unverified|pending)|remaining\b|left\s+to\s+do|to\s+be\s+done|in\s+progress|partial(?:ly)?\b|uncommitted|unpushed|unverified|needs?\s+verification|follow-?up\s+(?:needed|required|remains?)|still\s+left|could\s+not\s+(?:finish|complete|push|verify)|couldn't\s+(?:finish|complete|push|verify)|unable\s+to\s+(?:finish|complete|push|verify)|blocked\s+(?:on|by)|timed?\s+out|ran\s+out\s+of)\b/i;
+
+const UNDECLARED_DONE_PATTERN =
+	/\b(?:all\s+(?:done|complete|completed|finished|checks?\s+(?:pass(?:ed|ing)?|green)|tests?\s+(?:pass(?:ed|ing)?|green))|scope\s+(?:is\s+)?(?:done|complete|completed|finished)|work\s+(?:is\s+)?(?:done|complete|completed|finished)|checks?\s+(?:are\s+)?(?:green|pass(?:ed|ing)?)|tests?\s+(?:are\s+)?(?:green|pass(?:ed|ing)?)|(?:pushed|landed)\s+(?:the\s+)?(?:fix|change|changes)|fix\s+is\s+(?:already\s+)?(?:on\s+origin\/main|landed|pushed|in\s+place)|already\s+on\s+origin\/main|accepted\s+outcome\s+(?:is\s+)?(?:met|satisfied|done|complete|completed|verified))\b/i;
+
+function undeclaredResultClaimsScopeDone(
+	lastNote: string | undefined,
+	commentBody?: string,
+): boolean {
+	const raw = lastNote?.trim() ?? "";
+	const candidate =
+		raw && raw !== "No final message" ? raw : (commentBody?.trim() ?? "");
+	if (!candidate) return false;
+	let declaredOutcome: string | undefined;
+	const proseLines: string[] = [];
+	for (const line of candidate.split(/\r?\n/)) {
+		const trimmed = line.trim();
+		if (trimmed.startsWith("TEDIX_LANE_RESULT")) {
+			const rest = trimmed.slice("TEDIX_LANE_RESULT".length).trim();
+			if (rest.startsWith("{")) {
+				try {
+					const parsed = JSON.parse(rest);
+					if (isRecord(parsed) && typeof parsed.outcome === "string")
+						declaredOutcome = parsed.outcome;
+				} catch {
+					// Ignore malformed JSON and evaluate surrounding prose.
+				}
+			}
+			continue;
+		}
+		proseLines.push(line);
+	}
+	const prose = proseLines.join("\n").trim();
+	if (UNDECLARED_INCOMPLETE_PATTERN.test(prose)) return false;
+	if (declaredOutcome !== undefined) return declaredOutcome === "completed";
+	return UNDECLARED_DONE_PATTERN.test(prose);
+}
+
 type OpenCodeTerminalEvidence =
 	| { kind: "none" }
 	| { kind: "incomplete"; sawStepStart: boolean }
@@ -10584,9 +10623,12 @@ ${message.body}`,
 	/**
 	 * A finished run without a valid declaration is not automatically a
 	 * failure: a commit already landed under this Attempt's custody or its
-	 * session left a result comment proves the delivery itself. Only then does
-	 * the dispatcher write the declared outcome under the admitted fence; the
-	 * ordinary settlement proof still runs after it.
+	 * session left a result comment proves the delivery itself. When recovery
+	 * finds landed commits without a valid declaration, it settles
+	 * landed_unverified and leaves the Work open unless the Attempt's last note
+	 * or result clearly says the scope is done. Only then does the dispatcher
+	 * write the recovered outcome under the admitted fence; the ordinary
+	 * settlement proof still runs after it.
 	 */
 	private async recoverUndeclaredResult(receipt: Receipt) {
 		let detail: { workItem?: DispatchItem; comments?: WorkItemComment[] };
@@ -10599,13 +10641,15 @@ ${message.body}`,
 		} catch (error) {
 			throw new LaneOutcomeReadError(String(error));
 		}
-		const comment = (detail.comments ?? []).find(
-			(row) =>
-				row.authorType === "external_agent" &&
-				row.authorId === receipt.executorKey &&
-				isRecord(row.metadata) &&
-				row.metadata.agentSession === receipt.session,
-		);
+		const comment = (detail.comments ?? [])
+			.filter(
+				(row) =>
+					row.authorType === "external_agent" &&
+					row.authorId === receipt.executorKey &&
+					isRecord(row.metadata) &&
+					row.metadata.agentSession === receipt.session,
+			)
+			.at(-1);
 		const evidence = [
 			receipt.commits?.length
 				? `${receipt.commits.length} landed commit${receipt.commits.length === 1 ? "" : "s"}`
@@ -10626,6 +10670,27 @@ ${message.body}`,
 		) {
 			receipt.outcome = "failed";
 			receipt.note = `Accepted outcome was not explicitly declared completed and no landed commit or session result comment proves this Attempt delivered. Work remains open. ${receipt.note}`;
+			return;
+		}
+		if (
+			receipt.commits?.length &&
+			!undeclaredResultClaimsScopeDone(
+				receipt.pendingCommitProof,
+				comment?.body,
+			)
+		) {
+			receipt.laneResult = {
+				outcome: "landed_unverified",
+				workItemId: receipt.itemId,
+				workVersion: receipt.version,
+				contractVersion: contract.version,
+				outcomeText: contract.doneLooksLike,
+				unverified:
+					"Attempt landed commits without a result declaration confirming the scope is done; verification is required.",
+			};
+			await this.checkResultFence(receipt);
+			receipt.outcome = "landed_unverified";
+			receipt.note = `Result declaration recovered as landed_unverified from Attempt evidence (${evidence.join(", ")}); Work remains open for verification. ${receipt.note}`;
 			return;
 		}
 		receipt.laneResult = {

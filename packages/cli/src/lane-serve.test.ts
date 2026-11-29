@@ -5290,6 +5290,48 @@ describe("dispatcher admission", () => {
 			expect(f.events.some(requestsCompletion)).toBe(true);
 		},
 	);
+	it("settles an undeclared Attempt with a landed commit as landed_unverified when its note says work is unfinished", async () => {
+		const f = fixture({ executor: "claude-code" });
+		f.items.splice(1);
+		f.items[0]!.workKind = "coding";
+		const commitSha = "b".repeat(40);
+		f.control.commits = [commitSha];
+		f.control.declareCompleted = false;
+		f.control.finalMessage = `Catch-up remains on main as ${commitSha}. Progress this attempt: scaffold started (uncommitted in retained worktree). Remaining: finish the rest of the scope; work is still unfinished.`;
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		const saved = JSON.parse(
+			readFileSync(join(f.dir, `${item().id}-2.json`), "utf8"),
+		);
+		f.control.history.data = [
+			{
+				id: saved.attemptId,
+				externalSessionKey: saved.session,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300000).toISOString(),
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		f.releases[0]!();
+		await f.dispatcher.drain();
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+			"landed_unverified",
+		);
+		expect(settle.input).toMatchObject({
+			settlement: { mode: "commit", commitShas: [commitSha] },
+		});
+		expect(settle.input?.metadata).toMatchObject({
+			laneResult: {
+				outcome: "landed_unverified",
+				workItemId: item().id,
+				workVersion: item().version,
+				contractVersion: item().acceptanceContract!.version,
+				outcomeText: item().acceptanceContract!.doneLooksLike,
+			},
+		});
+		expect(f.events.some(requestsCompletion)).toBe(false);
+	});
 	it.each([false, true])(
 		"does not complete a push-refused run from an unlanded commit (declared=%s)",
 		async (declared) => {
