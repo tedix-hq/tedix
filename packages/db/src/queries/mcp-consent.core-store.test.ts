@@ -28,23 +28,19 @@ import {
 	stageMcpConsentPending,
 } from "./mcp-consent";
 
-async function fixture(store: "d1" | "postgres"): Promise<DbClient> {
-	let db: DbClient;
-	if (store === "d1") {
-		const sqlite = createMigratedSqlite();
-		onTestFinished(() => sqlite.close());
-		db = createDbClient(createD1Facade(sqlite));
-	} else {
-		const pg = await createPGliteFacade();
-		onTestFinished(pg.close);
-		db = pg.db;
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await pg.engine.exec(ddl);
-	}
+async function createPostgres() {
+	const pg = await createPGliteFacade();
+	onTestFinished(pg.close);
+	for (const migration of readMigrationFiles({
+		migrationsFolder: fileURLToPath(
+			new URL("../../drizzle-pg", import.meta.url),
+		),
+	}))
+		for (const ddl of migration.sql) await pg.engine.exec(ddl);
+	return pg;
+}
+
+async function seed(db: DbClient) {
 	await db.insert(coreTable(db, organizations)).values({
 		id: "org",
 		name: "Example",
@@ -73,6 +69,18 @@ async function fixture(store: "d1" | "postgres"): Promise<DbClient> {
 			},
 		},
 	});
+}
+
+async function fixture(store: "d1" | "postgres"): Promise<DbClient> {
+	let db: DbClient;
+	if (store === "d1") {
+		const sqlite = createMigratedSqlite();
+		onTestFinished(() => sqlite.close());
+		db = createDbClient(createD1Facade(sqlite));
+	} else {
+		db = (await createPostgres()).db;
+	}
+	await seed(db);
 	return db;
 }
 
@@ -183,6 +191,109 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 				lastGrantedAt: expect.any(String),
 			},
 		]);
+	});
+
+	it("leaves member gateways unresolved for a single-tenant resource", async () => {
+		const db = await fixture(store);
+		// example-unified would answer the member org's gateway probe; a
+		// resource without multiOrgConsent must not evaluate it.
+		await db.insert(coreTable(db, apps)).values({
+			id: "single-app",
+			organizationId: "org",
+			name: "Single",
+			slug: "single",
+			metadata: {
+				mcpConfig: {
+					descopeResourceId: "single-resource",
+					authMode: "authenticated",
+				},
+			},
+		});
+		const single = {
+			...key,
+			mcpServerId: "single-resource",
+			revision: "install",
+		};
+		await replaceMcpConsentSelection(db, {
+			...single,
+			appId: "oauth-app",
+			status: "active",
+			selectedTenantIds: ["tenant"],
+			approvedScopes: ["mcp:apps.read"],
+		});
+		await stageMcpConsentPending(db, {
+			...key,
+			mcpServerId: "single-resource",
+			appId: "oauth-app",
+			revision: "step-up",
+			expectedActiveRevision: "install",
+			selectedTenantIds: ["tenant"],
+			approvedScopes: ["mcp:work.read"],
+			expiresAt: "2999-01-01T00:00:00.000Z",
+		});
+		const state = await getMcpConsentVerificationState(db, {
+			...single,
+			selectedTenantIds: ["tenant"],
+		});
+		expect(state?.current).toMatchObject({ revision: "install" });
+		expect(state?.memberships).toEqual([
+			expect.objectContaining({
+				organizationId: "org",
+				descopeTenantId: "tenant",
+				status: "active",
+				gatewaySlug: null,
+			}),
+		]);
+		expect(state?.gateways.size).toBe(0);
+		const pending = await getMcpConsentVerificationState(db, {
+			...single,
+			revision: "step-up",
+			selectedTenantIds: ["tenant"],
+		});
+		expect(pending?.current).toBeNull();
+		expect(pending?.pending).toMatchObject({ revision: "step-up" });
+		expect(pending?.memberships).toEqual([
+			expect.objectContaining({ gatewaySlug: null }),
+		]);
+		expect(pending?.gateways.size).toBe(0);
+	});
+
+	it("resolves the gateway per membership for a multi-org resource", async () => {
+		const db = await fixture(store);
+		// A selected organization without any gateway app keeps a null slug
+		// while a sibling membership still resolves its own.
+		await db.insert(coreTable(db, organizations)).values({
+			id: "org-b",
+			name: "Other",
+			slug: "other",
+			descopeTenantId: "tenant-b",
+		});
+		await db.insert(coreTable(db, organizationMembers)).values({
+			id: "member-b",
+			organizationId: "org-b",
+			descopeUserId: "person",
+			email: "person@example.test",
+			status: "active",
+		});
+		const state = await getMcpConsentVerificationState(db, {
+			...install,
+			selectedTenantIds: ["tenant", "tenant-b"],
+		});
+		expect(state?.memberships).toHaveLength(2);
+		expect(state?.memberships).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					organizationId: "org",
+					gatewaySlug: "example-unified",
+				}),
+				expect.objectContaining({
+					organizationId: "org-b",
+					gatewaySlug: null,
+				}),
+			]),
+		);
+		expect(state?.gateways.get("org")?.slug).toBe("example-unified");
+		expect(state?.gateways.has("org-b")).toBe(false);
 	});
 
 	it("adds a step-up install, expires idle sign-ins and fences a disable", async () => {
@@ -326,5 +437,72 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 				lastSeenAt: "2026-10-26T10:02:00.000Z",
 			}),
 		]);
+	});
+});
+
+describe("MCP consent verification plan (postgres)", () => {
+	it("executes the member gateway probe only for a multi-org resource", async () => {
+		const pg = await createPostgres();
+		const db = pg.db;
+		await seed(db);
+		await db.insert(coreTable(db, apps)).values({
+			id: "single-app",
+			organizationId: "org",
+			name: "Single",
+			slug: "single",
+			metadata: {
+				mcpConfig: {
+					descopeResourceId: "single-resource",
+					authMode: "authenticated",
+				},
+			},
+		});
+		const statements: { sql: string; params: unknown[] }[] = [];
+		const engineQuery = pg.engine.query.bind(pg.engine);
+		pg.engine.query = (async (
+			sqlText: string,
+			params: unknown[] = [],
+			options?: unknown,
+		) => {
+			if (sqlText.includes('"member_org"'))
+				statements.push({ sql: sqlText, params });
+			return engineQuery(sqlText, params, options as never);
+		}) as typeof pg.engine.query;
+		const literal = (value: unknown) =>
+			typeof value === "number" || typeof value === "bigint"
+				? String(value)
+				: value === null || value === undefined
+					? "NULL"
+					: `'${String(value).replaceAll("'", "''")}'`;
+		const plan = async (
+			input: Parameters<typeof getMcpConsentVerificationState>[1],
+		) => {
+			statements.length = 0;
+			await getMcpConsentVerificationState(db, input);
+			const [statement] = statements;
+			expect(statement).toBeDefined();
+			await pg.engine.exec(`PREPARE consent_plan AS ${statement!.sql}`);
+			try {
+				const { rows } = await pg.engine.query<{
+					"QUERY PLAN": string;
+				}>(
+					`EXPLAIN ANALYZE EXECUTE consent_plan(${statement!.params
+						.map(literal)
+						.join(", ")})`,
+				);
+				return rows.map((row) => row["QUERY PLAN"]).join("\n");
+			} finally {
+				await pg.engine.exec("DEALLOCATE consent_plan");
+			}
+		};
+		const multiOrg = await plan({ ...install, selectedTenantIds: ["tenant"] });
+		expect(multiOrg).toMatch(/Index Scan using uniq_app_org_slug/);
+		expect(multiOrg).not.toMatch(/uniq_app_org_slug[^\n]*never executed/);
+		const singleTenant = await plan({
+			...install,
+			mcpServerId: "single-resource",
+			selectedTenantIds: ["tenant"],
+		});
+		expect(singleTenant).toMatch(/uniq_app_org_slug[^\n]*\(never executed\)/);
 	});
 });
