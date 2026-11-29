@@ -3,6 +3,9 @@
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 	"preview_urls": false,
 	"logpush": true,
+	"placement": {
+		"region": "aws:eu-central-1"
+	},
 	"observability": {
 		"enabled": true,
 		"logs": {
