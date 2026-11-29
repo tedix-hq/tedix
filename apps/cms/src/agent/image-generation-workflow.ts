@@ -11,6 +11,10 @@ import {
 	getProviderSpendWindowTotals,
 	insertCallCosts,
 } from "@tedix/db/queries/tedi-usage";
+import {
+	callCostAnalyticsEvent,
+	type CallCostAnalyticsEvent,
+} from "@tedix/api-contract/schemas/call-cost-analytics";
 import { resolveDirectProviderUsagePrice } from "@tedix/db/queries/billing/provider-model-rates";
 import {
 	assertVertexBudgetAllowed,
@@ -547,6 +551,7 @@ async function recordCmsVertexImageCall(
 		callDurationMs: number;
 		usageMetadata?: GeminiImageResponse["usageMetadata"];
 	},
+	apiService?: Fetcher,
 ): Promise<void> {
 	try {
 		const organization = await getOrganizationBySlug(
@@ -584,7 +589,7 @@ async function recordCmsVertexImageCall(
 			}
 			costReason = resolved.reason;
 		}
-		await insertCallCosts(coreQueryDb({ DB: db }), [
+		const inserted = await insertCallCosts(coreQueryDb({ DB: db }), [
 			buildVertexCallCostRow({
 				orgId: organization?.id ?? null,
 				source: "vertex-direct:cms-image",
@@ -601,6 +606,16 @@ async function recordCmsVertexImageCall(
 				costReason,
 			}),
 		]);
+		if (inserted.length > 0 && apiService) {
+			// This worker holds no Analytics Engine binding; the matching cost
+			// datapoints go through the api's internal entrypoint.
+			const api = apiService as unknown as {
+				recordCallCostTelemetry(
+					points: CallCostAnalyticsEvent[],
+				): Promise<void>;
+			};
+			await api.recordCallCostTelemetry(inserted.map(callCostAnalyticsEvent));
+		}
 	} catch (error) {
 		// Ledger evidence must degrade, never fail the tenant's generation.
 		console.warn("vertex-direct ledger write failed", error);
@@ -744,23 +759,31 @@ export class ImageGenerationWorkflow extends WorkflowEntrypoint<
 								prompt,
 								apiAspectRatio,
 							);
-							await recordCmsVertexImageCall(this.env.DB, {
-								orgSlug: params.orgSlug,
-								jobId,
-								model,
-								success: true,
-								callDurationMs: Date.now() - startedAt,
-								usageMetadata: result.usageMetadata,
-							});
+							await recordCmsVertexImageCall(
+								this.env.DB,
+								{
+									orgSlug: params.orgSlug,
+									jobId,
+									model,
+									success: true,
+									callDurationMs: Date.now() - startedAt,
+									usageMetadata: result.usageMetadata,
+								},
+								this.env.API_SERVICE,
+							);
 							return result;
 						} catch (error) {
-							await recordCmsVertexImageCall(this.env.DB, {
-								orgSlug: params.orgSlug,
-								jobId,
-								model,
-								success: false,
-								callDurationMs: Date.now() - startedAt,
-							});
+							await recordCmsVertexImageCall(
+								this.env.DB,
+								{
+									orgSlug: params.orgSlug,
+									jobId,
+									model,
+									success: false,
+									callDurationMs: Date.now() - startedAt,
+								},
+								this.env.API_SERVICE,
+							);
 							throw error;
 						}
 					}),

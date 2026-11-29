@@ -193,6 +193,20 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		);
 	}
 
+	/**
+	 * Call-cost telemetry for ledger writers without an Analytics Engine
+	 * binding (skill-runtime's outbound proxy, the CMS image workflow). They
+	 * write `tedi_call_costs` directly; this emits the matching AE datapoints
+	 * so the platform spend views still see those calls.
+	 */
+	async recordCallCostTelemetry(
+		points: import("@tedix/api-contract/schemas/call-cost-analytics").CallCostAnalyticsEvent[],
+	): Promise<void> {
+		const { emitCallCostDataPoints } =
+			await import("./lib/analytics-engine-call-costs");
+		emitCallCostDataPoints(this.env.D1_REQUESTS, points.slice(0, 100));
+	}
+
 	override async fetch(request: Request): Promise<Response> {
 		const { withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS } =
 			await import("@tedix/db/core-store/scope");

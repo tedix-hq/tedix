@@ -73,6 +73,10 @@ import {
 	insertCallCosts,
 	type VertexCallCostInput,
 } from "@tedix/db/queries/tedi-usage";
+import {
+	callCostAnalyticsEvent,
+	type CallCostAnalyticsEvent,
+} from "@tedix/api-contract/schemas/call-cost-analytics";
 import { resolveDirectProviderUsagePrice } from "@tedix/db/queries/billing/provider-model-rates";
 import {
 	assertVertexBudgetAllowed,
@@ -369,7 +373,7 @@ export class OutboundProxy extends WorkerEntrypoint<
 				}
 				costReason = resolved.reason;
 			}
-			await insertCallCosts(db, [
+			const inserted = await insertCallCosts(db, [
 				buildVertexCallCostRow({
 					...input,
 					orgId: props.organizationId ?? null,
@@ -380,6 +384,21 @@ export class OutboundProxy extends WorkerEntrypoint<
 					costReason,
 				}),
 			]);
+			if (inserted.length > 0) {
+				// This worker holds no Analytics Engine binding, so the matching
+				// cost datapoints go through the api's internal entrypoint — same
+				// fire-and-forget contract as the ledger write around it.
+				const api = this.env.API_SERVICE as unknown as
+					| {
+							recordCallCostTelemetry(
+								points: CallCostAnalyticsEvent[],
+							): Promise<void>;
+					  }
+					| undefined;
+				await api?.recordCallCostTelemetry(
+					inserted.map(callCostAnalyticsEvent),
+				);
+			}
 		})().catch((error) => {
 			// Ledger evidence must degrade, never fail the tenant's call.
 			console.warn("vertex-direct ledger write failed", error);

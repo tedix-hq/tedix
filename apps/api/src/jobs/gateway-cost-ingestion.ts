@@ -48,6 +48,8 @@ import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-exec
 import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservations";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
+import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
+import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
 
@@ -80,6 +82,8 @@ interface GatewayCostIngestionEnv extends FleetAuthorityEnv {
 	 * for every environment.
 	 */
 	CF_AI_GATEWAY_TOKEN: string;
+	/** Analytics Engine sink for the call-cost mirror datapoints. */
+	D1_REQUESTS?: AnalyticsEngineDataset;
 	STRIPE_SECRET_KEY?: string;
 	STRIPE_TEST_SECRET_KEY?: string;
 	STRIPE_WEBHOOK_SECRET?: string;
@@ -840,6 +844,12 @@ async function ingestGateway(
 			ingested += inserted.length;
 			skipped += safeRows.length - inserted.length;
 			await settleReceiptCosts(db, gatewayId, costRows, inserted);
+			// Only `inserted` rows emit — the same dedupe that makes the D1 write
+			// idempotent keeps the Analytics Engine mirror free of replay doubles.
+			emitCallCostDataPoints(
+				env.D1_REQUESTS,
+				inserted.map(callCostAnalyticsEvent),
+			);
 
 			if (inserted.length === 0) {
 				// ON CONFLICT DO NOTHING returns zero when every page row was

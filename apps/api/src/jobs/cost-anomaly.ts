@@ -15,7 +15,20 @@ export async function runCostAnomalyCheck(
 		const { listOrganizations } =
 			await import("@tedix/db/queries/organizations");
 		const { getTedisByOrganization } = await import("@tedix/db/queries/tedis");
+		const { hasAEConfig } = await import("../lib/analytics-engine-query");
 		const db = coreDb(env);
+		// Platform cost views aggregate `call_cost` Analytics Engine datapoints
+		// (emitted beside every tedi_call_costs insert) instead of scanning the
+		// ledger. D1 stays the billing/settlement record and the fallback when
+		// the AE query credentials are unconfigured (local dev, tests).
+		const analyticsEngine = hasAEConfig(env);
+		const spendRate = (tediId: string | null) => {
+			if (!analyticsEngine) return getDailySpendRate(db, tediId, 1);
+			return import("../lib/analytics-engine-call-costs").then(
+				({ getCallCostSpendRate }) =>
+					getCallCostSpendRate(env, { tediId, lookbackDays: 1 }),
+			);
+		};
 
 		let checked = 0;
 		let warnings = 0;
@@ -32,7 +45,7 @@ export async function runCostAnomalyCheck(
 
 		// Platform aggregate (tediId = null)
 		try {
-			const platform = await getDailySpendRate(db, null, 1);
+			const platform = await spendRate(null);
 			checked++;
 			if (platform.anomaly_score === null) {
 				warnings++;
@@ -110,7 +123,7 @@ export async function runCostAnomalyCheck(
 			for (const tedi of orgTedis) {
 				if (tedi.status === "paused") continue;
 				try {
-					const rate = await getDailySpendRate(db, tedi.id, 1);
+					const rate = await spendRate(tedi.id);
 					checked++;
 					if (rate.anomaly_score === null) {
 						warnings++;
@@ -242,10 +255,18 @@ export async function runCostAnomalyCheck(
 				VERTEX_DAILY_REQUEST_CAP,
 				VERTEX_PROVIDER,
 			} = await import("@tedix/worker-kit/vertex-governance");
-			const vertex = await getProviderSpendWindowTotals(db, {
-				provider: VERTEX_PROVIDER,
-				since: utcDayStartIso(),
-			});
+			const vertex = analyticsEngine
+				? await import("../lib/analytics-engine-call-costs").then(
+						({ getProviderCallCostWindowTotals }) =>
+							getProviderCallCostWindowTotals(env, {
+								provider: VERTEX_PROVIDER,
+								since: utcDayStartIso(),
+							}),
+					)
+				: await getProviderSpendWindowTotals(db, {
+						provider: VERTEX_PROVIDER,
+						since: utcDayStartIso(),
+					});
 			checked++;
 			const verdict = evaluateVertexDailyBudget(vertex);
 			const thresholdRatio = Math.max(
@@ -297,7 +318,7 @@ export async function runCostAnomalyCheck(
 						`Daily cost anomaly check flagged ${anomalies.length} scope(s) at ` +
 						`${new Date().toISOString()}:\n\n${bodyLines}\n\n` +
 						`Thresholds: WARN = daily spend > 2x 7-day avg, CRITICAL = > 3x. ` +
-						`Source: getDailySpendRate over D1 tedi usage.`,
+						`Source: ${analyticsEngine ? "Analytics Engine call_cost datapoints" : "getDailySpendRate over D1 tedi usage"}.`,
 					emailRecipients: env.COST_ALERT_EMAIL,
 					webhookUrl: env.HEALTH_ALERT_WEBHOOK,
 					fromName: "Tedix Cost Alerts",

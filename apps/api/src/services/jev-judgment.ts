@@ -1,4 +1,6 @@
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
+import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
+import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import type { DbClient } from "@tedix/db/client";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
@@ -190,7 +192,11 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 		// execution-derived key makes a committed-but-response-lost insert safe.
 		for (let retry = 0; retry < 3; retry++) {
 			try {
-				await insertCallCosts(db, [row]);
+				const inserted = await insertCallCosts(db, [row]);
+				emitCallCostDataPoints(
+					env.D1_REQUESTS,
+					inserted.map(callCostAnalyticsEvent),
+				);
 				return;
 			} catch {
 				if (retry < 2)

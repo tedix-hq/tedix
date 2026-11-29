@@ -14,6 +14,8 @@ import {
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
+import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
+import { emitCallCostDataPoints } from "../../lib/analytics-engine-call-costs";
 import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
 import { runWebSearch } from "../../services/web-search";
 import { resolveCredentialChain } from "./connections/policy-resolution";
@@ -152,7 +154,11 @@ const search = searchOs.search
 				tediId,
 				runId: input.runId ?? null,
 				recordReceipt: async (row) => {
-					await insertCallCosts(context.db, [row]);
+					const inserted = await insertCallCosts(context.db, [row]);
+					emitCallCostDataPoints(
+						context.env.D1_REQUESTS,
+						inserted.map(callCostAnalyticsEvent),
+					);
 				},
 			});
 		let result: Awaited<ReturnType<typeof runWebSearch>>;

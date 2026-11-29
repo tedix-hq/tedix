@@ -36,6 +36,8 @@ import {
 /** Env the kernel's Workers AI client reads: the transport's, plus D1 for billing. */
 export interface KernelWorkersAiEnv extends WorkersAiTransportEnv {
 	DB?: D1Database;
+	/** Analytics Engine sink for call-cost mirror datapoints. */
+	D1_REQUESTS?: AnalyticsEngineDataset;
 	TEDIX_BILLING_SETTLEMENT_MODE?: string;
 }
 
