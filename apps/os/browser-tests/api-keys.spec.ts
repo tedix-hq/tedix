@@ -40,6 +40,13 @@ try {
 	assert.equal(await title.innerText(), "Keys (60)", label);
 
 	assert.equal(await section.locator("table tbody tr").count(), 25);
+	const desktopTableOverflow = await section
+		.locator('[data-slot="table-container"]')
+		.evaluate((element) => element.scrollWidth - element.clientWidth);
+	assert.ok(
+		desktopTableOverflow <= 0,
+		`1280x900 desktop API key table must not overflow its container (overflow=${desktopTableOverflow}px)`,
+	);
 	await page.setViewportSize({ width: 960, height: 650 });
 	await page.getByRole("button", { name: "Create key", exact: true }).click();
 	const createDialog = page.getByRole("dialog", { name: "Create API key" });

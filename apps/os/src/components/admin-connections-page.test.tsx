@@ -796,4 +796,65 @@ describe("Disconnected account recovery matrix", () => {
 		expect(state.connect).not.toHaveBeenCalled();
 		expect(state.mutate).not.toHaveBeenCalled();
 	});
+
+	it("renders visible FormField labels in the rename personal account dialog", async () => {
+		const named = row("Work account");
+		named.accountState = "present";
+		state.rows = [named];
+		state.canManage = true;
+		const page = await mountRecoveryPage("user");
+		await openDetails(page, "Outlook Calendar");
+		await act(async () => recoveryButton(page, "Rename Work account").click());
+		const dialog = document.querySelector('[role="dialog"]');
+		expect(dialog?.textContent).toContain("Rename personal account");
+		const label = dialog?.querySelector("label");
+		const input = dialog?.querySelector<HTMLInputElement>("input");
+		expect(label?.textContent?.trim()).toBe("Account label");
+		expect(label?.getAttribute("for")).toBe(input?.id);
+		expect(input?.getAttribute("aria-labelledby")).toBe(label?.id);
+		expect(input?.value).toBe("Work account");
+	});
+
+	it("wraps multi-field API key inputs in FormField with 16px spacing", async () => {
+		const target = recoveryRow("api_key", "tenant", "missing");
+		target.provider.credentialProfile = {
+			inputFields: [
+				{
+					name: "projectId",
+					label: "Project ID",
+					type: "text",
+					required: true,
+					placeholder: "proj_123",
+				},
+				{
+					name: "managementKey",
+					label: "Management key",
+					type: "password",
+					required: true,
+					placeholder: "Enter secret key",
+				},
+			],
+		};
+		state.rows = [target];
+		state.canManageOrg = true;
+		const page = await mountRecoveryPage("tenant");
+		await act(async () => recoveryButton(page, "Connect").click());
+		const review = document.querySelector('[role="dialog"]')!;
+		await act(async () => recoveryButton(review, "Continue").click());
+		const dialog = document.querySelector('[role="dialog"]')!;
+		expect(dialog.textContent).toContain("Connect Acme Projects");
+		const fieldsContainer = dialog.querySelector("form > div");
+		expect(fieldsContainer?.className).toContain("space-y-4");
+		const labels = [...dialog.querySelectorAll("label")];
+		const inputs = [...dialog.querySelectorAll<HTMLInputElement>("input")];
+		expect(labels.map((item) => item.textContent?.trim())).toEqual([
+			"Project ID",
+			"Management key",
+		]);
+		expect(inputs).toHaveLength(2);
+		for (let i = 0; i < 2; i += 1) {
+			expect(labels[i]?.getAttribute("for")).toBe(inputs[i]?.id);
+			expect(inputs[i]?.getAttribute("aria-labelledby")).toBe(labels[i]?.id);
+		}
+	});
 });

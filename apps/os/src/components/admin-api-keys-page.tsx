@@ -669,7 +669,7 @@ function AdminApiKeysBody({
 	const columns: TableColumn<ApiKey>[] = [
 		{
 			header: "Name",
-			width: "180px",
+			cellClassName: "whitespace-normal min-w-[130px] max-w-[180px]",
 			sticky: "left",
 			accessor: (row) => <ApiKeyNameCell apiKey={row} />,
 		},
@@ -795,7 +795,7 @@ function AdminApiKeysBody({
 						onRetry={() => void listQuery.refetch()}
 						rowKey="id"
 						scrollLabel="API keys"
-						tableClassName="min-w-[760px]"
+						tableClassName="w-full [&_[data-slot=table-head]]:px-2 [&_[data-slot=table-cell]]:px-2 [&_[data-slot=table-head]:first-child]:pl-4 [&_[data-slot=table-cell]:first-child]:pl-4 [&_[data-slot=table-head]:last-child]:pr-3 [&_[data-slot=table-cell]:last-child]:pr-3"
 						emptyTitle="No API keys"
 						emptyMessage="Create your first API key to get started."
 						emptyIcon={<Key className="size-8 text-kumo-subtle" />}

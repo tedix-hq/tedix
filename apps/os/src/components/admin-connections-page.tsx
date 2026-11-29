@@ -24,10 +24,13 @@ import type {
 	ConnectionProvider,
 	ConnectionInventoryRow,
 } from "@tedix/api-contract/schemas/connections";
+import { useForm, useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, Plugs } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
+import * as z from "zod";
 import { isImeComposing } from "@/lib/keyboard";
+import { FormInput } from "@/components/forms/form-input";
 import {
 	LoadError,
 	Alert,
@@ -56,7 +59,8 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
-import { Input } from "@/components/kumo/input";
+import { FormField } from "@/components/kumo/forms/form-field";
+import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
 import {
@@ -185,8 +189,6 @@ export function AdminConnectionsPage({
 	const [apiKeyFlowScope, setApiKeyFlowScope] = useState<"tenant" | "user">(
 		"tenant",
 	);
-	const [apiKeyValue, setApiKeyValue] = useState("");
-	const [apiKeyFields, setApiKeyFields] = useState<Record<string, string>>({});
 	const [disconnectTarget, setDisconnectTarget] =
 		useState<DisconnectConnectionTarget | null>(null);
 	/** OS mounts no global toaster; action failures render as an inline alert. */
@@ -209,14 +211,13 @@ export function AdminConnectionsPage({
 	const [accountEditor, setAccountEditor] = useState<{
 		providerId: string;
 		id: string;
+		initialLabel: string;
 	} | null>(null);
-	const [accountLabel, setAccountLabel] = useState("");
 	const accountMutation = useMutation({
-		mutationFn: async () => {
-			if (!accountEditor) return;
+		mutationFn: async (input: { id: string; label: string }) => {
 			await osApi.connections.renameConnectionInstance({
-				id: accountEditor.id,
-				label: accountLabel.trim(),
+				id: input.id,
+				label: input.label.trim(),
 				scope: scope === "organization" ? "tenant" : "user",
 			});
 		},
@@ -396,8 +397,6 @@ export function AdminConnectionsPage({
 		}) => osApi.connections.storeApiKey(input),
 		onSuccess: () => {
 			setApiKeyFlowAppId(null);
-			setApiKeyValue("");
-			setApiKeyFields({});
 			setActionError(null);
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.connections(),
@@ -453,16 +452,8 @@ export function AdminConnectionsPage({
 		)
 			return;
 		if (connectionType === "api_key") {
-			const defaultFields = Object.fromEntries(
-				(provider?.credentialProfile?.inputFields ?? []).map((field) => [
-					field.name,
-					field.defaultValue ?? "",
-				]),
-			);
 			setApiKeyFlowAppId(appId);
 			setApiKeyFlowScope(tokenScope ?? "tenant");
-			setApiKeyValue("");
-			setApiKeyFields(defaultFields);
 			return;
 		}
 
@@ -492,30 +483,6 @@ export function AdminConnectionsPage({
 					queryKey: osQueryKeys.connections(),
 				});
 			});
-	};
-
-	// ---------------------------------------------------------------------------
-	// API key submit
-	// ---------------------------------------------------------------------------
-	const handleApiKeySubmit = () => {
-		if (!apiKeyFlowAppId || storeApiKeyMutation.isPending) return;
-		const inputFields =
-			apiKeyFlowProvider?.credentialProfile?.inputFields ?? [];
-		const hasStructuredFields = inputFields.length > 0;
-		const hasCredential = hasStructuredFields
-			? inputFields.every(
-					(field) =>
-						field.required === false || apiKeyFields[field.name]?.trim(),
-				)
-			: !!apiKeyValue.trim();
-		if (!hasCredential) return;
-		storeApiKeyMutation.mutate({
-			providerId: apiKeyFlowAppId,
-			...(hasStructuredFields
-				? { credentialFields: apiKeyFields }
-				: { apiKey: apiKeyValue.trim() }),
-			tokenScope: apiKeyFlowScope,
-		});
 	};
 
 	const handleCheckService = async (providerId: string, appSlug: string) => {
@@ -660,43 +627,19 @@ export function AdminConnectionsPage({
 				/>
 			)}
 
-			<Dialog
-				open={accountEditor !== null}
-				onOpenChange={(open) => {
-					if (!open && !accountMutation.isPending) setAccountEditor(null);
-				}}
-			>
-				<DialogContent>
-					<DialogHeader>
-						<DialogTitle>Rename personal account</DialogTitle>
-						<DialogDescription>
-							Use a label such as Work or Personal. Renaming does not change the
-							signed-in account or share it with your organization.
-						</DialogDescription>
-					</DialogHeader>
-					<Input
-						aria-label="Account label"
-						value={accountLabel}
-						maxLength={100}
-						onChange={(event) => setAccountLabel(event.target.value)}
-					/>
-					<DialogFooter>
-						<Button
-							variant="outline"
-							onClick={() => setAccountEditor(null)}
-							disabled={accountMutation.isPending}
-						>
-							Cancel
-						</Button>
-						<Button
-							onClick={() => accountMutation.mutate()}
-							disabled={!accountLabel.trim() || accountMutation.isPending}
-						>
-							Save account
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			{accountEditor ? (
+				<RenamePersonalAccountDialog
+					key={accountEditor.id}
+					initialLabel={accountEditor.initialLabel}
+					isPending={accountMutation.isPending}
+					onCancel={() => {
+						if (!accountMutation.isPending) setAccountEditor(null);
+					}}
+					onSave={(label) =>
+						accountMutation.mutate({ id: accountEditor.id, label })
+					}
+				/>
+			) : null}
 			{providersQuery.data?.hasMore && (
 				<Alert>
 					<AlertDescription>
@@ -822,8 +765,8 @@ export function AdminConnectionsPage({
 								setAccountEditor({
 									providerId: row.provider.appId,
 									id: row.connectionInstanceId,
+									initialLabel: row.instanceLabel ?? "",
 								});
-								setAccountLabel(row.instanceLabel ?? "");
 							}}
 							onDisconnect={(row) => {
 								if (!canManageRow(row)) return;
@@ -958,128 +901,23 @@ export function AdminConnectionsPage({
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
-			{/* API Key Dialog */}
-			<Dialog
-				open={!!apiKeyFlowAppId}
-				onOpenChange={(open) => {
-					if (!open && !storeApiKeyMutation.isPending) {
-						setApiKeyFlowAppId(null);
-						setApiKeyValue("");
-						setApiKeyFields({});
+			{apiKeyFlowAppId ? (
+				<ApiKeyConnectDialog
+					key={apiKeyFlowAppId}
+					provider={apiKeyFlowProvider}
+					isPending={storeApiKeyMutation.isPending}
+					onCancel={() => {
+						if (!storeApiKeyMutation.isPending) setApiKeyFlowAppId(null);
+					}}
+					onSave={(payload) =>
+						storeApiKeyMutation.mutate({
+							providerId: apiKeyFlowAppId,
+							...payload,
+							tokenScope: apiKeyFlowScope,
+						})
 					}
-				}}
-			>
-				<DialogContent>
-					<DialogHeader>
-						<DialogTitle>
-							{`Connect ${apiKeyFlowProvider?.name ?? "Service"}`}
-						</DialogTitle>
-						<DialogDescription>
-							The key is encrypted and stored for the selected credential scope.
-						</DialogDescription>
-					</DialogHeader>
-
-					<div className="space-y-4">
-						<div className="space-y-2">
-							{apiKeyFlowProvider?.credentialProfile?.inputFields?.length ? (
-								apiKeyFlowProvider.credentialProfile.inputFields.map(
-									(field, index) => (
-										<div key={field.name} className="min-w-0">
-											{field.type === "text" ? (
-												<Input
-													label={field.label}
-													description={field.helpText}
-													type="text"
-													placeholder={field.placeholder}
-													value={apiKeyFields[field.name] ?? ""}
-													onChange={(e) =>
-														setApiKeyFields((current) => ({
-															...current,
-															[field.name]: e.target.value,
-														}))
-													}
-													onKeyDown={(e) =>
-														e.key === "Enter" &&
-														!isImeComposing(e) &&
-														handleApiKeySubmit()
-													}
-													autoComplete="off"
-													autoFocus={index === 0}
-												/>
-											) : (
-												<SensitiveInput
-													label={field.label}
-													description={field.helpText}
-													placeholder={field.placeholder}
-													value={apiKeyFields[field.name] ?? ""}
-													onValueChange={(value) =>
-														setApiKeyFields((current) => ({
-															...current,
-															[field.name]: value,
-														}))
-													}
-													onKeyDown={(e) =>
-														e.key === "Enter" &&
-														!isImeComposing(e) &&
-														handleApiKeySubmit()
-													}
-													autoComplete="off"
-													autoFocus={index === 0}
-												/>
-											)}
-										</div>
-									),
-								)
-							) : (
-								<div className="min-w-0">
-									<SensitiveInput
-										label="API key"
-										description={
-											apiKeyFlowProvider?.credentialProfile?.helpText ??
-											"To use multiple project keys, create a separate connection for each project."
-										}
-										placeholder="Enter your API key..."
-										value={apiKeyValue}
-										onValueChange={setApiKeyValue}
-										onKeyDown={(e) =>
-											e.key === "Enter" &&
-											!isImeComposing(e) &&
-											handleApiKeySubmit()
-										}
-										autoComplete="off"
-										autoFocus
-									/>
-								</div>
-							)}
-							{apiKeyFlowProvider?.credentialProfile?.inputFields?.length ? (
-								<Text role="body" tone="secondary">
-									{apiKeyFlowProvider.credentialProfile.helpText ??
-										"To use multiple project keys, create a separate connection for each project."}
-								</Text>
-							) : null}
-						</div>
-						<DialogFooter>
-							<Button
-								className="w-full sm:w-auto"
-								loading={storeApiKeyMutation.isPending}
-								onClick={handleApiKeySubmit}
-								disabled={
-									storeApiKeyMutation.isPending ||
-									(apiKeyFlowProvider?.credentialProfile?.inputFields?.length
-										? !apiKeyFlowProvider.credentialProfile.inputFields.every(
-												(field) =>
-													field.required === false ||
-													apiKeyFields[field.name]?.trim(),
-											)
-										: !apiKeyValue.trim())
-								}
-							>
-								Save key
-							</Button>
-						</DialogFooter>
-					</div>
-				</DialogContent>
-			</Dialog>
+				/>
+			) : null}
 
 			<DisconnectConnectionDialog
 				target={disconnectTarget}
@@ -1095,5 +933,263 @@ export function AdminConnectionsPage({
 				}}
 			/>
 		</Page>
+	);
+}
+
+const RenameAccountSchema = z.object({
+	label: z.string().trim().min(1, "Enter an account label").max(100),
+});
+
+function RenamePersonalAccountDialog({
+	initialLabel,
+	isPending,
+	onCancel,
+	onSave,
+}: {
+	initialLabel: string;
+	isPending: boolean;
+	onCancel: () => void;
+	onSave: (label: string) => void;
+}) {
+	const form = useZodForm({
+		schema: RenameAccountSchema,
+		defaultValues: { label: initialLabel },
+		validateOn: "submit",
+		onSubmit: ({ value }) => {
+			if (!isPending) onSave(value.label);
+		},
+	});
+	const label = useStore(form.store, (state) => state.values.label);
+
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open) onCancel();
+			}}
+		>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Rename personal account</DialogTitle>
+					<DialogDescription>
+						Use a label such as Work or Personal. Renaming does not change the
+						signed-in account or share it with your organization.
+					</DialogDescription>
+				</DialogHeader>
+				<form
+					className="space-y-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						void form.handleSubmit();
+					}}
+				>
+					<FormField form={form} name="label" label="Account label">
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								{...meta}
+								maxLength={100}
+								autoFocus
+								onKeyDown={(event) => {
+									if (event.key === "Enter" && isImeComposing(event)) {
+										event.preventDefault();
+									}
+								}}
+							/>
+						)}
+					</FormField>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={onCancel}
+							disabled={isPending}
+						>
+							Cancel
+						</Button>
+						<Button type="submit" disabled={!label.trim() || isPending}>
+							Save account
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function ApiKeyConnectDialog({
+	provider,
+	isPending,
+	onCancel,
+	onSave,
+}: {
+	provider: ConnectionProvider | null;
+	isPending: boolean;
+	onCancel: () => void;
+	onSave: (
+		payload: { apiKey: string } | { credentialFields: Record<string, string> },
+	) => void;
+}) {
+	const inputFields = provider?.credentialProfile?.inputFields ?? [];
+	const hasStructuredFields = inputFields.length > 0;
+	const form = useForm({
+		defaultValues: {
+			apiKey: "",
+			values: inputFields.map((field) => field.defaultValue ?? ""),
+		},
+		onSubmit: ({ value }) => {
+			if (isPending) return;
+			if (hasStructuredFields) {
+				const ready = inputFields.every(
+					(field, index) =>
+						field.required === false || Boolean(value.values[index]?.trim()),
+				);
+				if (!ready) return;
+				onSave({
+					credentialFields: Object.fromEntries(
+						inputFields.map((field, index) => [
+							field.name,
+							value.values[index] ?? "",
+						]),
+					),
+				});
+				return;
+			}
+			const trimmed = value.apiKey.trim();
+			if (!trimmed) return;
+			onSave({ apiKey: trimmed });
+		},
+	});
+	const values = useStore(form.store, (state) => state.values);
+	const hasCredential = hasStructuredFields
+		? inputFields.every(
+				(field, index) =>
+					field.required === false || Boolean(values.values[index]?.trim()),
+			)
+		: Boolean(values.apiKey.trim());
+
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open) onCancel();
+			}}
+		>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>{`Connect ${provider?.name ?? "Service"}`}</DialogTitle>
+					<DialogDescription>
+						The key is encrypted and stored for the selected credential scope.
+					</DialogDescription>
+				</DialogHeader>
+
+				<form
+					className="space-y-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						void form.handleSubmit();
+					}}
+				>
+					<div className="space-y-4">
+						{hasStructuredFields ? (
+							inputFields.map((inputField, index) => (
+								<FormField
+									key={inputField.name}
+									form={form}
+									name={`values[${index}]`}
+									label={inputField.label}
+									description={inputField.helpText}
+									optional={inputField.required === false}
+								>
+									{(field, meta) =>
+										inputField.type === "text" ? (
+											<FormInput
+												field={field}
+												{...meta}
+												type="text"
+												placeholder={inputField.placeholder}
+												onKeyDown={(event) => {
+													if (event.key === "Enter" && isImeComposing(event)) {
+														event.preventDefault();
+													}
+												}}
+												autoComplete="off"
+												autoFocus={index === 0}
+											/>
+										) : (
+											<SensitiveInput
+												id={meta.id}
+												aria-labelledby={`${meta.id}-label`}
+												aria-invalid={meta.invalid || undefined}
+												aria-describedby={meta.descriptionId}
+												aria-errormessage={meta.errorId}
+												placeholder={inputField.placeholder}
+												value={(field.state.value ?? "") as string}
+												onValueChange={field.handleChange}
+												onKeyDown={(event) => {
+													if (event.key === "Enter" && !isImeComposing(event)) {
+														event.preventDefault();
+														void form.handleSubmit();
+													}
+												}}
+												autoComplete="off"
+												autoFocus={index === 0}
+											/>
+										)
+									}
+								</FormField>
+							))
+						) : (
+							<FormField
+								form={form}
+								name="apiKey"
+								label="API key"
+								description={
+									provider?.credentialProfile?.helpText ??
+									"To use multiple project keys, create a separate connection for each project."
+								}
+							>
+								{(field, meta) => (
+									<SensitiveInput
+										id={meta.id}
+										aria-labelledby={`${meta.id}-label`}
+										aria-invalid={meta.invalid || undefined}
+										aria-describedby={meta.descriptionId}
+										aria-errormessage={meta.errorId}
+										placeholder="Enter your API key..."
+										value={(field.state.value ?? "") as string}
+										onValueChange={field.handleChange}
+										onKeyDown={(event) => {
+											if (event.key === "Enter" && !isImeComposing(event)) {
+												event.preventDefault();
+												void form.handleSubmit();
+											}
+										}}
+										autoComplete="off"
+										autoFocus
+									/>
+								)}
+							</FormField>
+						)}
+						{hasStructuredFields ? (
+							<Text role="body" tone="secondary">
+								{provider?.credentialProfile?.helpText ??
+									"To use multiple project keys, create a separate connection for each project."}
+							</Text>
+						) : null}
+					</div>
+					<DialogFooter>
+						<Button
+							type="submit"
+							className="w-full sm:w-auto"
+							loading={isPending}
+							disabled={isPending || !hasCredential}
+						>
+							Save key
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
 	);
 }
