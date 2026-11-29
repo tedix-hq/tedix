@@ -127,7 +127,7 @@ describe("hot production query plans", () => {
 		);
 	});
 
-	it("counts a project's Work through a covering project-and-disposition index", async () => {
+	it("pages and counts a project's Work in one indexed read", async () => {
 		const { query, lastPlan } = fixture();
 		await listWorkItemsPage(query, {
 			orgId: "org-1",
@@ -135,7 +135,7 @@ describe("hot production query plans", () => {
 			disposition: "accepted",
 		});
 		expect(lastPlan()).toContain(
-			"SEARCH work_items USING COVERING INDEX idx_work_items_org_project_disposition (org_id=? AND project_id=? AND disposition=?)",
+			"SEARCH work_items USING INDEX idx_work_items_org_project_disposition (org_id=? AND project_id=? AND disposition=?)",
 		);
 	});
 

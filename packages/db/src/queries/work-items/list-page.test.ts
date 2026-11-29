@@ -352,6 +352,20 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		);
 	});
 
+	it("reports the exact filtered total for an out-of-range page", async () => {
+		for (let index = 0; index < 7; index += 1) {
+			insert({ id: idFor(index), title: "Sparse anchor" });
+		}
+		const page = await listWorkItemsPage(db, {
+			orgId: ORG,
+			titleContains: "sparse anchor",
+			limit: 5,
+			offset: 20,
+		});
+		expect(page.data).toEqual([]);
+		expect(page.total).toBe(7);
+	});
+
 	it("treats LIKE wildcards in titleContains as literal characters", async () => {
 		insert({ id: idFor(1), title: "100% coverage" });
 		insert({ id: idFor(2), title: "100 percent coverage" });

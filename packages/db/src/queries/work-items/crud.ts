@@ -39,6 +39,7 @@ import {
 	notInArray,
 	or,
 	sql,
+	type SQL,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { policyPacks } from "../../schema/control-plane";
@@ -692,28 +693,56 @@ export async function listWorkItemsPage(
 				desc(storeWorkItems.createdAt),
 				desc(storeWorkItems.id),
 			];
-	const rows = await db
-		.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
-		.from(storeWorkItems)
-		.where(where)
-		.orderBy(...listOrder)
-		.limit(limit)
-		.offset(offset);
-	// With no filter the total is the organization's whole Work, which
-	// database triggers keep exact in one row; counting it read every Work
-	// Item of the organization (about 28,000 rows per call on 17 Nov 2026).
-	const [counted] = filters.some((filter) => filter !== undefined)
-		? await db
-				.select({ total: sql<number>`count(*)` })
-				.from(storeWorkItems)
-				.where(where)
-		: await db
-				.select({ total: storeWorkItemOrgCounts.total })
-				.from(storeWorkItemOrgCounts)
-				.where(eq(storeWorkItemOrgCounts.orgId, options.orgId));
+	const filtered = filters.some((filter) => filter !== undefined);
+	// A filtered page carries its exact total in a windowed count over the
+	// matching set, computed before LIMIT/OFFSET: the page and the count used
+	// to run the same scan as two statements (each read ~34,000 rows per call
+	// on Postgres, 29 Nov 2026). The windowed form reads the set once; only an
+	// out-of-range page returns no row to carry it and pays a second count.
+	const stored = selectedStoredColumns(db, workItems, workItemStoredColumns);
+	const pageQuery = (
+		selection: typeof stored | (typeof stored & { filteredTotal: SQL<number> }),
+	) =>
+		db
+			.select(selection)
+			.from(storeWorkItems)
+			.where(where)
+			.orderBy(...listOrder)
+			.limit(limit)
+			.offset(offset);
+	const rows: Array<
+		WorkItem & { reviewerLeaseExpiresAt?: unknown; filteredTotal?: number }
+	> = filtered
+		? await pageQuery({
+				...stored,
+				filteredTotal: sql<number>`count(*) over ()`.mapWith(Number),
+			})
+		: await pageQuery(stored);
+	let total: number;
+	if (!filtered) {
+		// With no filter the total is the organization's whole Work, which
+		// database triggers keep exact in one row; counting it read every Work
+		// Item of the organization (about 28,000 rows per call on 17 Nov 2026).
+		const [counted] = await db
+			.select({ total: storeWorkItemOrgCounts.total })
+			.from(storeWorkItemOrgCounts)
+			.where(eq(storeWorkItemOrgCounts.orgId, options.orgId));
+		total = Number(counted?.total ?? 0);
+	} else if (rows.length > 0 || offset === 0) {
+		total = Number(rows[0]?.filteredTotal ?? 0);
+	} else {
+		const [counted] = await db
+			.select({ total: sql<number>`count(*)` })
+			.from(storeWorkItems)
+			.where(where);
+		total = Number(counted?.total ?? 0);
+	}
 	return {
-		data: rows.map(normalizeWorkItemRow),
-		total: Number(counted?.total ?? 0),
+		data: rows.map((row) => {
+			const { filteredTotal: _filteredTotal, ...item } = row;
+			return normalizeWorkItemRow(item);
+		}),
+		total,
 	};
 }
 

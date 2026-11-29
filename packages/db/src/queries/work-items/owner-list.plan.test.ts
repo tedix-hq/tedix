@@ -83,10 +83,10 @@ describe.each([
 		expect(page.data.map((row) => row.id)).toEqual(["tie-b", "tie-a", "old"]);
 		expect(page.total).toBe(3);
 		// The page reads only the owner's rows via the index (then sorts by
-		// priority before created_at); the count reads the index alone.
+		// priority before created_at) and carries the exact filtered total in a
+		// windowed count — one read, not a page scan plus a covering-index count.
 		expect(plans).toEqual([
-			`SEARCH work_items USING INDEX ${OWNER_LIST} (org_id=? AND accountable_owner_id=? AND disposition=?) | USE TEMP B-TREE FOR ORDER BY`,
-			`SEARCH work_items USING COVERING INDEX ${OWNER_LIST} (org_id=? AND accountable_owner_id=? AND disposition=?)`,
+			`CO-ROUTINE (subquery-2) | SEARCH work_items USING INDEX ${OWNER_LIST} (org_id=? AND accountable_owner_id=? AND disposition=?) | SCAN (subquery-2) | USE TEMP B-TREE FOR ORDER BY`,
 		]);
 	});
 

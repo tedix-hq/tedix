@@ -138,7 +138,8 @@ describe("maintained Work Item totals", () => {
 			"SEARCH work_item_org_counts USING INDEX sqlite_autoindex_work_item_org_counts_1 (org_id=?)",
 		]);
 
-		// Every filter keeps its exact count over the filtered rows.
+		// Every filter keeps its exact count, carried by the page's windowed
+		// count(*) over () so the filtered set is read once, not twice.
 		for (const [options, rows] of [
 			[{ disposition: "accepted" }, 1],
 			[{ excludeDisposition: "completed" }, 2],
@@ -157,13 +158,31 @@ describe("maintained Work Item totals", () => {
 				statements.filter((query) => query.includes("work_item_org_counts")),
 				JSON.stringify(options),
 			).toEqual([]);
-			expect(
-				statements.some((query) =>
-					query.startsWith('select count(*) from "work_items"'),
-				),
-				JSON.stringify(options),
-			).toBe(true);
+			const reads = statements.filter((query) =>
+				query.includes('from "work_items"'),
+			);
+			expect(reads, JSON.stringify(options)).toHaveLength(1);
+			expect(reads[0], JSON.stringify(options)).toContain("count(*) over ()");
 		}
+
+		// Only an out-of-range page returns no row to carry the total and pays
+		// a second count over the filtered set.
+		statements.length = 0;
+		expect(
+			(
+				await listWorkItemsPage(db, {
+					orgId: "org-a",
+					disposition: "accepted",
+					limit: 1,
+					offset: 5,
+				})
+			).total,
+		).toBe(1);
+		expect(
+			statements.some((query) =>
+				query.startsWith('select count(*) from "work_items"'),
+			),
+		).toBe(true);
 	});
 });
 
