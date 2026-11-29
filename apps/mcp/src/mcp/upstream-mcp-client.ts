@@ -38,7 +38,13 @@ import {
 	MCP_MODERN_PROTOCOL_VERSION,
 	readInputRequiredResult,
 } from "@tedix/mcp-shared/protocol";
-import { googleProviderFailure, isGoogleMcp } from "./google-provider-error";
+import {
+	type GoogleMcpStage,
+	googleMcpStageFromRequestBody,
+	googleProviderFailure,
+	isGoogleMcp,
+} from "./google-provider-error";
+import { createMcpLogger } from "../log";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import { timingSafeEqual } from "@tedix/worker-kit/crypto";
 import {
@@ -95,9 +101,44 @@ export type UpstreamToolOutcome =
 			error: string;
 			providerStatus?: number;
 			providerCode?: string;
+			providerReason?: string;
+			providerStage?: GoogleMcpStage;
 			retrySafe?: boolean;
 			retryAfterMs?: number;
 	  };
+
+const googleMcpLog = createMcpLogger("mcp.upstream.google");
+
+function logGoogleMcpFailure(
+	url: string,
+	toolName: string,
+	failure: ReturnType<typeof googleProviderFailure>,
+	fallbackStage: GoogleMcpStage,
+): void {
+	let serverHost: string | undefined;
+	try {
+		serverHost = new URL(url).hostname;
+	} catch {
+		serverHost = undefined;
+	}
+	const reason = failure.providerReason ?? failure.providerCode;
+	googleMcpLog.warn("Google MCP request failed", {
+		event: "google_mcp.request_failed",
+		...(serverHost ? { serverHost } : {}),
+		toolName,
+		step: failure.providerStage ?? fallbackStage,
+		...(failure.providerStatus !== undefined
+			? { status: failure.providerStatus }
+			: {}),
+		...(reason ? { reason } : {}),
+		outcome:
+			failure.providerStatus === 401 || failure.providerStatus === 403
+				? "denied"
+				: failure.retrySafe
+					? "unavailable"
+					: "invalid",
+	});
+}
 
 const CLIENT_INFO = { name: "tedix-mcp-proxy", version: "1.0.0" };
 const MAX_INPUT_ROUNDS = 8;
@@ -365,12 +406,20 @@ export async function prepareUpstreamIdentityProbe(input: {
 async function callUpstreamMcpToolOnce(
 	call: UpstreamToolCall,
 ): Promise<UpstreamToolOutcome> {
-	let httpFailure: { status: number; retryAfterMs?: number } | undefined;
+	let httpFailure:
+		| {
+				status: number;
+				retryAfterMs?: number;
+				wwwAuthenticate?: string | null;
+				stage?: GoogleMcpStage;
+		  }
+		| undefined;
 	if (isGoogleMcp(call.url)) {
 		const { fetcher } = call;
 		call = {
 			...call,
 			fetcher: async (input, init) => {
+				const requestStage = googleMcpStageFromRequestBody(init?.body);
 				const response = await fetcher(input, init);
 				if (response.status >= 400) {
 					const header = response.headers.get("Retry-After");
@@ -382,6 +431,8 @@ async function callUpstreamMcpToolOnce(
 								: Date.parse(header) - Date.now();
 					httpFailure = {
 						status: response.status,
+						wwwAuthenticate: response.headers.get("WWW-Authenticate"),
+						...(requestStage ? { stage: requestStage } : {}),
 						...(Number.isFinite(delay)
 							? { retryAfterMs: Math.max(0, delay) }
 							: {}),
@@ -547,19 +598,22 @@ async function callUpstreamMcpToolOnce(
 			inputRequired = readInputRequiredResult(result);
 		}
 		if (isGoogleMcp(call.url) && result.isError) {
+			const failure = googleProviderFailure(
+				result.structuredContent ?? {
+					data: Array.isArray(result.content)
+						? result.content.find(
+								(part: { type?: string; text?: string }) =>
+									part.type === "text",
+							)?.text
+						: undefined,
+				},
+				call.readOnly === true,
+				{ stage: "call" },
+			);
+			logGoogleMcpFailure(call.url, call.toolName, failure, "call");
 			return {
 				ok: false,
-				...googleProviderFailure(
-					result.structuredContent ?? {
-						data: Array.isArray(result.content)
-							? result.content.find(
-									(part: { type?: string; text?: string }) =>
-										part.type === "text",
-								)?.text
-							: undefined,
-					},
-					call.readOnly === true,
-				),
+				...failure,
 			};
 		}
 		return { ok: true, era, result };
@@ -579,16 +633,22 @@ async function callUpstreamMcpToolOnce(
 			!call.signal.aborted &&
 			!(error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout)
 		) {
+			const failure = googleProviderFailure(
+				error instanceof SdkHttpError
+					? { status: error.status, data: error.data?.text }
+					: error instanceof ProtocolError
+						? { code: error.code, data: error.data }
+						: httpFailure,
+				call.readOnly === true,
+				{
+					stage: httpFailure?.stage ?? stage,
+					wwwAuthenticate: httpFailure?.wwwAuthenticate,
+				},
+			);
+			logGoogleMcpFailure(call.url, call.toolName, failure, stage);
 			return {
 				ok: false,
-				...googleProviderFailure(
-					error instanceof SdkHttpError
-						? { status: error.status, data: error.data?.text }
-						: error instanceof ProtocolError
-							? { code: error.code, data: error.data }
-							: httpFailure,
-					call.readOnly === true,
-				),
+				...failure,
 				retryAfterMs: httpFailure?.retryAfterMs,
 			};
 		}

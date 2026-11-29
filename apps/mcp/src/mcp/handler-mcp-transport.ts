@@ -935,6 +935,12 @@ export async function executeMcpTransport(
 					...(upstream.providerCode
 						? { providerCode: upstream.providerCode }
 						: {}),
+					...(upstream.providerReason
+						? { providerReason: upstream.providerReason }
+						: {}),
+					...(upstream.providerStage
+						? { providerStage: upstream.providerStage }
+						: {}),
 					...(upstream.retrySafe !== undefined
 						? { retrySafe: upstream.retrySafe }
 						: {}),

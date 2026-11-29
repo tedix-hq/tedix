@@ -61,6 +61,51 @@ describe("Google provider failure mapping", () => {
 			false,
 		);
 	});
+	it("extracts allowlisted WWW-Authenticate and ErrorInfo reasons without leaking details", () => {
+		const fromHeader = googleProviderFailure(
+			{ status: 401, message: "secret token leak" },
+			true,
+			{
+				stage: "call",
+				wwwAuthenticate:
+					'Bearer realm="https://accounts.google.com/", error="invalid_token", error_description="private token detail"',
+			},
+		);
+		expect(fromHeader).toMatchObject({
+			providerStatus: 401,
+			providerReason: "invalid_token",
+			providerStage: "call",
+		});
+		expect(fromHeader.error).toContain("reason: invalid_token");
+		expect(fromHeader.error).toContain("stage: call");
+		expect(fromHeader.error).not.toMatch(/secret|private token detail|realm/);
+
+		const unallowlisted = googleProviderFailure({ status: 401 }, true, {
+			wwwAuthenticate: 'Bearer error="private_custom_reason"',
+		});
+		expect(unallowlisted.providerReason).toBeUndefined();
+		expect(unallowlisted.error).not.toContain("private_custom_reason");
+
+		const fromDetails = googleProviderFailure(
+			{
+				error: {
+					code: 403,
+					status: "PERMISSION_DENIED",
+					message: "private email body",
+					details: [{ reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }],
+				},
+			},
+			true,
+			{ stage: "call" },
+		);
+		expect(fromDetails).toMatchObject({
+			providerStatus: 403,
+			providerCode: "PERMISSION_DENIED",
+			providerReason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+			providerStage: "call",
+		});
+		expect(fromDetails.error).not.toContain("private email body");
+	});
 });
 
 function call(
@@ -321,3 +366,113 @@ it.each([
 		expect(calls).toBe(attempts);
 	},
 );
+
+it("surfaces and logs sanitized stage and allowlisted WWW-Authenticate reason on Google 401", async () => {
+	const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (_url, init) => {
+			const body = JSON.parse(String(init?.body));
+			if (body.method === "server/discover") {
+				return Response.json({
+					jsonrpc: "2.0",
+					id: body.id,
+					error: { code: -32602, message: "Invalid params" },
+				});
+			}
+			if (body.method === "initialize") {
+				return Response.json({
+					jsonrpc: "2.0",
+					id: body.id,
+					result: {
+						protocolVersion: "2025-03-26",
+						capabilities: { tools: {} },
+						serverInfo: { name: "StatelessServer", version: "ESF" },
+					},
+				});
+			}
+			if (body.method === "notifications/initialized") {
+				return new Response(null, { status: 202 });
+			}
+			return new Response(
+				JSON.stringify({
+					id: body.id,
+					jsonrpc: "2.0",
+					result: {
+						isError: true,
+						content: [
+							{
+								type: "text",
+								text: "Request had invalid authentication credentials. secret-email-context",
+							},
+						],
+					},
+				}),
+				{
+					status: 401,
+					headers: {
+						"Content-Type": "application/json",
+						"WWW-Authenticate":
+							'Bearer realm="https://accounts.google.com/", error="invalid_token", error_description="secret-bearer-hint"',
+					},
+				},
+			);
+		}),
+	);
+	const context = {
+		appId: "app_1",
+		app: {
+			id: "app_1",
+			slug: "google-calendar",
+			name: "Google Calendar",
+			organizationId: "org_1",
+		},
+		appCapabilities: {},
+		env: { ENVIRONMENT: "test" },
+		config: {
+			transport: "mcp",
+			mcpServerUrl: "https://calendarmcp.googleapis.com/mcp/v1",
+			mcpToolName: "list_calendars",
+		},
+		toolId: "list_calendars",
+		requestId: "req_401",
+		readOnlyHint: true,
+	} as ToolExecutionContext<ToolConfig>;
+
+	const result = await new ToolHandler().execute({}, context);
+	expect(result).toMatchObject({
+		status: 401,
+		data: {
+			providerStatus: 401,
+			providerReason: "invalid_token",
+			providerStage: "call",
+			retrySafe: false,
+		},
+	});
+	expect(JSON.stringify(result)).not.toMatch(
+		/secret-email-context|secret-bearer-hint/,
+	);
+
+	const googleLogEntry = warnSpy.mock.calls
+		.map((args) => args[0])
+		.find(
+			(entry): entry is Record<string, unknown> =>
+				typeof entry === "object" &&
+				entry !== null &&
+				(entry as Record<string, unknown>).event ===
+					"google_mcp.request_failed",
+		);
+	expect(googleLogEntry).toMatchObject({
+		event: "google_mcp.request_failed",
+		serverHost: "calendarmcp.googleapis.com",
+		toolName: "list_calendars",
+		step: "call",
+		status: 401,
+		reason: "invalid_token",
+		outcome: "denied",
+	});
+	expect(JSON.stringify(googleLogEntry)).not.toMatch(
+		/secret-email-context|secret-bearer-hint/,
+	);
+	warnSpy.mockRestore();
+});
