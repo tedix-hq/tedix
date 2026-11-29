@@ -746,6 +746,14 @@ describe("Home request source adapter", () => {
 		localRecovery.reconcile
 			.mockClear()
 			.mockImplementation(async (_context, row) => row);
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(Date.parse(now) + 10_000);
+		const realDateNow = Date.now.bind(Date);
+		const dateNow = vi.spyOn(Date, "now").mockImplementation(() => {
+			const current = realDateNow();
+			vi.setSystemTime(current + 1);
+			return current;
+		});
 		try {
 			await reconcileDueHomeKernelRequests(context, "org-example");
 			expect(localRecovery.reconcile).toHaveBeenCalledTimes(1);
@@ -759,6 +767,8 @@ describe("Home request source adapter", () => {
 			expect(localRecovery.reconcile).toHaveBeenCalledTimes(2);
 			expect(localRecovery.reconcile.mock.calls[1]![1].id).toBe("repo-second");
 		} finally {
+			dateNow.mockRestore();
+			vi.useRealTimers();
 			localRecovery.reconcile.mockReset();
 		}
 	});

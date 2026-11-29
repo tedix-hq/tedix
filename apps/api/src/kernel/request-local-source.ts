@@ -25,7 +25,8 @@ async function capture(
 	source: AgentSessionRequestRow,
 	policy: KernelRequestPolicy,
 ) {
-	const now = new Date().toISOString();
+	const nowMs = Date.now();
+	const now = new Date(nowMs).toISOString();
 	return receiveKernelRequest(context.db, {
 		id: `agent:${source.id}`,
 		organizationId: source.organizationId,
@@ -35,7 +36,7 @@ async function capture(
 		snapshot: receivedKernelRequest(),
 		nextOwner: policy.nextOwner,
 		nextAction: "file_request",
-		nextDueAt: new Date(Date.now() + policy.retryMs).toISOString(),
+		nextDueAt: new Date(nowMs + policy.retryMs).toISOString(),
 		lastEventId: `agent:${source.id}:1`,
 		createdAt: now,
 		updatedAt: now,

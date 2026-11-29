@@ -80,7 +80,8 @@ export async function captureHomeKernelRequest(
 			throw new Error("Kernel request acceptance is not configured");
 		return;
 	}
-	const now = new Date().toISOString();
+	const nowMs = Date.now();
+	const now = new Date(nowMs).toISOString();
 	if (
 		policy.homeConversationIds &&
 		!policy.homeConversationIds.includes(p.conversationId)
@@ -101,7 +102,7 @@ export async function captureHomeKernelRequest(
 		snapshot: { ...receivedKernelRequest(), checks: p.checks ?? [] },
 		nextOwner: policy.nextOwner,
 		nextAction: "file_request",
-		nextDueAt: new Date(Date.now() + policy.retryMs).toISOString(),
+		nextDueAt: new Date(nowMs + policy.retryMs).toISOString(),
 		lastEventId: `home:${p.runId}:1`,
 		createdAt: now,
 		updatedAt: now,
@@ -410,13 +411,14 @@ async function reconcileDueRequests(
 				1000,
 				Date.parse(row.nextDueAt!) - Date.parse(row.updatedAt),
 			);
+			const nowMs = Date.now();
 			return {
 				...row,
 				expectedVersion: row.version,
 				eventId: `${row.id}:${row.version + 1}`,
 				nextAction: "restore_request_coordinator_configuration",
-				nextDueAt: new Date(Date.now() + retryMs).toISOString(),
-				now: new Date().toISOString(),
+				nextDueAt: new Date(nowMs + retryMs).toISOString(),
+				now: new Date(nowMs).toISOString(),
 			};
 		});
 		await transitionKernelRequests(context.db, transitions);
@@ -473,7 +475,9 @@ async function reconcileDueRequests(
 				});
 				return;
 			}
-			if (updated.nextDueAt && updated.nextDueAt <= new Date().toISOString()) {
+			const nowMs = Date.now();
+			const now = new Date(nowMs).toISOString();
+			if (updated.nextDueAt && updated.nextDueAt <= now) {
 				// Unchanged sources need less polling; transitions reset this interval.
 				const previousRetryMs = Math.max(
 					policy.retryMs,
@@ -487,15 +491,17 @@ async function reconcileDueRequests(
 					...updated,
 					expectedVersion: updated.version,
 					eventId: `${updated.id}:${updated.version + 1}`,
-					nextDueAt: new Date(Date.now() + retryMs).toISOString(),
-					now: new Date().toISOString(),
+					nextDueAt: new Date(nowMs + retryMs).toISOString(),
+					now,
 				});
 			}
 		} catch (error) {
 			// A reader can fail after a durable transition. Fence the current row,
 			// not the stale input, and never reopen a request closed meanwhile.
 			const current = await getKernelRequest(context.db, row);
-			if (current?.nextDueAt && current.nextDueAt <= new Date().toISOString()) {
+			const nowMs = Date.now();
+			const now = new Date(nowMs).toISOString();
+			if (current?.nextDueAt && current.nextDueAt <= now) {
 				const deferred = error instanceof KernelReconcileDeferred;
 				const readerRecoveryAttempts = deferred
 					? current.snapshot.readerRecoveryAttempts
@@ -522,8 +528,8 @@ async function reconcileDueRequests(
 							: "restore_request_reader",
 					nextDueAt: exhausted
 						? null
-						: new Date(Date.now() + policy.retryMs).toISOString(),
-					now: new Date().toISOString(),
+						: new Date(nowMs + policy.retryMs).toISOString(),
+					now,
 				});
 			}
 			console.warn("[kernel-request] recovery deferred", {

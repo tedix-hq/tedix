@@ -509,14 +509,17 @@ export async function reconcileWorkAttemptKernelRequest(
 			}
 			if (!(error instanceof StewardAuthorityPending)) throw error;
 			const current = (await getKernelRequest(db, row)) ?? row;
+			const transitionAt = now();
 			row =
 				(await transitionKernelRequest(db, {
 					...current,
 					expectedVersion: current.version,
 					eventId: `${current.id}:${current.version + 1}`,
 					nextAction: "ready_to_complete",
-					nextDueAt: new Date(Date.now() + policy.retryMs).toISOString(),
-					now: now(),
+					nextDueAt: new Date(
+						Date.parse(transitionAt) + policy.retryMs,
+					).toISOString(),
+					now: transitionAt,
 				})) ?? current;
 			return false;
 		}
