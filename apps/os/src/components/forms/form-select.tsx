@@ -13,10 +13,13 @@ type FormSelectProps = {
 	placeholder?: string;
 	descriptionId?: string;
 	errorId?: string;
+	invalid?: boolean;
+	showErrors?: boolean;
 	disabled?: boolean;
 	className?: string;
 	children: ReactNode;
 	items?: ComponentProps<typeof Select>["items"];
+	onValueChange?: (value: string) => void;
 };
 
 export function FormSelect({
@@ -25,12 +28,15 @@ export function FormSelect({
 	placeholder,
 	descriptionId,
 	errorId,
+	invalid = Boolean(field.state.meta.errors?.length),
+	showErrors = true,
 	disabled,
 	className,
 	children,
 	items,
+	onValueChange,
 }: FormSelectProps) {
-	const hasErrors = Boolean(field.state.meta.errors?.length);
+	const hasErrors = invalid && showErrors;
 	const describedBy =
 		[descriptionId, hasErrors ? errorId : undefined]
 			.filter(Boolean)
@@ -41,7 +47,10 @@ export function FormSelect({
 		<Select
 			items={items}
 			value={value as string}
-			onValueChange={(nextValue) => field.handleChange(nextValue)}
+			onValueChange={(nextValue) => {
+				field.handleChange(nextValue);
+				if (typeof nextValue === "string") onValueChange?.(nextValue);
+			}}
 			disabled={disabled}
 		>
 			<SelectTrigger

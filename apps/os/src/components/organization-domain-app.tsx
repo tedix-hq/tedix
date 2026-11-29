@@ -1,14 +1,29 @@
-import { LoadingArea } from "@/components/loading-area";
-import { SectionTitle } from "@/components/kumo/page";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "@/components/kumo/button";
-import { Input } from "@/components/kumo/input";
-import { Label } from "@/components/kumo/label";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { FormInput } from "@/components/forms/form-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import { FormField } from "@/components/kumo/forms/form-field";
+import { useZodForm } from "@/components/kumo/forms/use-zod-form";
+import {
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+	SettingsSection,
+	SettingsSectionContent,
+} from "@/components/kumo/page";
+import { LoadingArea } from "@/components/loading-area";
+import { customDomainSchema } from "@/components/tedi-settings-forms";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+
+type DomainMutationAction =
+	| { action: "add"; hostname: string }
+	| { action: "verify" }
+	| { action: "remove" };
 
 export function OrganizationDomainApp({
 	organizationId,
@@ -24,21 +39,34 @@ export function OrganizationDomainApp({
 		...osQuery.organizations.getCustomDomain.queryOptions({ input: {} }),
 		enabled: authorized,
 	});
-	const [hostname, setHostname] = useState("");
+	const [confirmRemove, setConfirmRemove] = useState(false);
 	const change = useMutation({
-		mutationFn: async (action: "add" | "verify" | "remove") => {
-			if (action === "add")
-				return osApi.organizations.beginCustomDomain({ hostname });
+		mutationFn: async (input: DomainMutationAction) => {
+			if (input.action === "add")
+				return osApi.organizations.beginCustomDomain({
+					hostname: input.hostname,
+				});
 			if (!domain.data) throw new Error("Reload the domain before continuing.");
-			const input = { claimId: domain.data.claimId };
-			return action === "verify"
-				? osApi.organizations.verifyCustomDomain(input)
-				: osApi.organizations.removeCustomDomain(input);
+			const claim = { claimId: domain.data.claimId };
+			return input.action === "verify"
+				? osApi.organizations.verifyCustomDomain(claim)
+				: osApi.organizations.removeCustomDomain(claim);
+		},
+		onSuccess: (_data, variables) => {
+			if (variables.action === "add") form.reset({ hostname: "" });
+			if (variables.action === "remove") setConfirmRemove(false);
 		},
 		onSettled: () =>
 			cache.invalidateQueries({
 				queryKey: osQuery.organizations.getCustomDomain.key(),
 			}),
+	});
+	const form = useZodForm({
+		schema: customDomainSchema,
+		defaultValues: { hostname: "" },
+		onSubmit: ({ value }) => {
+			change.mutate({ action: "add", hostname: value.hostname });
+		},
 	});
 	if (!authorized)
 		return (
@@ -46,109 +74,134 @@ export function OrganizationDomainApp({
 		);
 	const error = change.error ?? domain.error;
 	return (
-		<section className="min-w-0 space-y-4" aria-label="Organization domain">
-			<SectionTitle>Share domain</SectionTitle>
-			<p>
-				Use your own hostname for this organization's share links. Add the DNS
-				records below, then verify the domain.
-			</p>
-			{error && (
-				<Alert variant="destructive">
-					<AlertTitle>Domain could not be updated</AlertTitle>
-					<AlertDescription>{error.message}</AlertDescription>
-				</Alert>
-			)}
-			{domain.isPending ? (
-				<LoadingArea className="h-16" label="Loading domain" size="base" />
-			) : domain.isError ? (
-				<Button variant="outline" onClick={() => void domain.refetch()}>
-					Retry
-				</Button>
-			) : domain.data ? (
-				<>
-					<p className="break-all">
-						<strong>{domain.data.hostname}</strong> · {domain.data.status}
-					</p>
-					{domain.data.status === "active" ? (
-						<p role="status">Verified. Share links can use this hostname.</p>
-					) : (
-						<p>
-							DNS changes and certificate checks can take time. Keep these
-							records and verify again when they have propagated.
-						</p>
-					)}
-					<dl className="space-y-2 break-all">
-						<dt className="font-semibold">TXT name</dt>
-						<dd>
-							<code>{domain.data.txtName}</code>
-						</dd>
-						<dt className="font-semibold">TXT value</dt>
-						<dd>
-							<code>{domain.data.txtValue}</code>
-						</dd>
-						<dt className="font-semibold">CNAME</dt>
-						<dd>
-							<code>
-								{domain.data.hostname} → {domain.data.cnameTarget}
-							</code>
-						</dd>
-						{domain.data.validationRecords.map((record) => (
-							<div key={`${record.type}:${record.name}`}>
-								<dt>
-									{record.type} · {record.name}
-								</dt>
-								<dd>
-									<code>{record.value}</code>
-								</dd>
-							</div>
-						))}
-					</dl>
-					<p>
-						Removing this domain stops links on it. Links on your Tedix hostname
-						remain available.
-					</p>
-					<div className="flex flex-wrap gap-2">
-						<Button
-							disabled={change.isPending || domain.data.status === "removing"}
-							onClick={() => change.mutate("verify")}
-						>
-							Verify domain
-						</Button>
-						<Button
-							variant="outline"
-							disabled={change.isPending}
-							onClick={() => change.mutate("remove")}
-						>
-							Remove domain
-						</Button>
-					</div>
-				</>
-			) : (
-				<form
-					className="space-y-3"
-					onSubmit={(event) => {
-						event.preventDefault();
-						change.mutate("add");
-					}}
-				>
-					<Label className="block space-y-2">
-						<span>Hostname</span>
-						<Input
-							value={hostname}
-							onChange={(event) => setHostname(event.target.value)}
-							placeholder="share.example.com"
-							aria-label="Hostname"
-							autoComplete="off"
-							required
-							maxLength={253}
-						/>
-					</Label>
-					<Button type="submit" disabled={change.isPending || !hostname.trim()}>
-						Add domain
+		<SettingsSection aria-label="Organization domain">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Share domain</SectionTitle>
+					<SectionDescription>
+						Use your own hostname for this organization's share links. Add the
+						DNS records below, then verify the domain.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent className="space-y-4">
+				{error && (
+					<Alert variant="destructive">
+						<AlertTitle>Domain could not be updated</AlertTitle>
+						<AlertDescription>{error.message}</AlertDescription>
+					</Alert>
+				)}
+				{domain.isPending ? (
+					<LoadingArea className="h-16" label="Loading domain" size="base" />
+				) : domain.isError ? (
+					<Button variant="outline" onClick={() => void domain.refetch()}>
+						Retry
 					</Button>
-				</form>
-			)}
-			{change.isPending && <p role="status">Updating domain…</p>}
-		</section>
+				) : domain.data ? (
+					<>
+						<p className="break-all">
+							<strong>{domain.data.hostname}</strong> · {domain.data.status}
+						</p>
+						{domain.data.status === "active" ? (
+							<p role="status">Verified. Share links can use this hostname.</p>
+						) : (
+							<p>
+								DNS changes and certificate checks can take time. Keep these
+								records and verify again when they have propagated.
+							</p>
+						)}
+						<dl className="space-y-2 break-all">
+							<dt className="font-semibold">TXT name</dt>
+							<dd>
+								<code>{domain.data.txtName}</code>
+							</dd>
+							<dt className="font-semibold">TXT value</dt>
+							<dd>
+								<code>{domain.data.txtValue}</code>
+							</dd>
+							<dt className="font-semibold">CNAME</dt>
+							<dd>
+								<code>
+									{domain.data.hostname} → {domain.data.cnameTarget}
+								</code>
+							</dd>
+							{domain.data.validationRecords.map((record) => (
+								<div key={`${record.type}:${record.name}`}>
+									<dt>
+										{record.type} · {record.name}
+									</dt>
+									<dd>
+										<code>{record.value}</code>
+									</dd>
+								</div>
+							))}
+						</dl>
+						<p>
+							Removing this domain stops links on it. Links on your Tedix
+							hostname remain available.
+						</p>
+						<div className="flex flex-wrap gap-2">
+							<Button
+								disabled={change.isPending || domain.data.status === "removing"}
+								onClick={() => change.mutate({ action: "verify" })}
+							>
+								Verify domain
+							</Button>
+							<Button
+								variant="destructive"
+								disabled={change.isPending}
+								onClick={() => setConfirmRemove(true)}
+							>
+								Remove domain
+							</Button>
+						</div>
+					</>
+				) : (
+					<form
+						className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void form.handleSubmit();
+						}}
+					>
+						<FormField form={form} name="hostname" label="Hostname">
+							{(field, meta) => (
+								<FormInput
+									field={field}
+									{...meta}
+									placeholder="share.example.com"
+									autoComplete="off"
+									maxLength={253}
+									disabled={change.isPending}
+								/>
+							)}
+						</FormField>
+						<Button
+							type="submit"
+							className="self-end"
+							disabled={change.isPending}
+						>
+							Add domain
+						</Button>
+					</form>
+				)}
+				{change.isPending && <p role="status">Updating domain…</p>}
+				<ConfirmDialog
+					open={confirmRemove && domain.data != null}
+					onOpenChange={setConfirmRemove}
+					title={`Remove ${domain.data?.hostname ?? ""}?`}
+					description="Removing this domain stops links on it. Links on your Tedix hostname remain available."
+					confirmLabel="Remove domain"
+					pendingLabel="Removing…"
+					destructive
+					isPending={change.isPending && change.variables?.action === "remove"}
+					confirmDisabled={!domain.data}
+					error={
+						change.variables?.action === "remove" ? change.error : undefined
+					}
+					onConfirm={() => change.mutate({ action: "remove" })}
+				/>
+			</SettingsSectionContent>
+		</SettingsSection>
 	);
 }

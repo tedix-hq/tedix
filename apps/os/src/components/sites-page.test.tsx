@@ -466,7 +466,7 @@ describe("Website actions", () => {
 			"Custom domains are unavailable on this plan",
 		);
 		expect(host.textContent).toContain("_tedix.www.acme.example");
-		expect(host.querySelector('input[id^="cms-domain-"]')).toBeNull();
+		expect(host.querySelector('input[name="hostname"]')).toBeNull();
 		expect(host.textContent).not.toContain("Verify domain");
 		expect(host.textContent).toContain("Remove domain");
 	});
@@ -639,7 +639,7 @@ describe("Website actions", () => {
 		siteCustomDomain.current = null;
 		const host = renderDomain();
 		const input = host.querySelector<HTMLInputElement>(
-			"#cms-domain-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+			'input[name="hostname"]',
 		);
 		const form = input?.closest("form");
 		if (!input || !form) throw new Error("Domain form missing");
@@ -656,6 +656,35 @@ describe("Website actions", () => {
 			),
 		);
 		expect(lifecycleMutation.mutate).toHaveBeenCalledWith("www.new.example");
+	});
+
+	it("wires FormField validation errors on invalid CMS hostnames", async () => {
+		siteCustomDomain.current = null;
+		const host = renderDomain();
+		const input = host.querySelector<HTMLInputElement>(
+			'input[name="hostname"]',
+		);
+		const form = input?.closest("form");
+		if (!input || !form) throw new Error("Domain form missing");
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)?.set?.call(input, "not a hostname");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () =>
+			form.dispatchEvent(
+				new Event("submit", { bubbles: true, cancelable: true }),
+			),
+		);
+		expect(lifecycleMutation.mutate).not.toHaveBeenCalled();
+		expect(input.getAttribute("aria-invalid")).toBe("true");
+		const errorId = input.getAttribute("aria-errormessage");
+		expect(errorId).toBeTruthy();
+		expect(
+			host.querySelector(`#${CSS.escape(errorId!)}`)?.textContent,
+		).toContain("Enter a valid hostname.");
 	});
 
 	it("asks before removing an active custom domain", () => {

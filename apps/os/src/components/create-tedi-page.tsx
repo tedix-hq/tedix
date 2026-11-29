@@ -13,7 +13,11 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import * as z from "zod";
+import { FormInput } from "@/components/forms/form-input";
+import { FormSelect } from "@/components/forms/form-select";
+import { FormTextarea } from "@/components/forms/form-textarea";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
@@ -30,7 +34,6 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
-import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Loader } from "@/components/kumo/loader";
 import {
@@ -41,18 +44,10 @@ import {
 	PageHeading,
 	PageTitle,
 } from "@/components/kumo/page";
-import {
-	KumoSelect,
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
+import { SelectItem } from "@/components/kumo/select";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
 import { Switch } from "@/components/kumo/switch";
 import { Surface } from "@/components/kumo/surface";
-import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import {
 	modelCatalogQueryOptions,
@@ -132,6 +127,30 @@ const INITIAL_STATE: LaunchState = {
 	timezone: "Europe/Berlin",
 };
 
+const CHANNEL_OPTIONS: Array<{ value: CreateTediChannel; label: string }> = [
+	{ value: "telegram", label: "Telegram" },
+	{ value: "webchat", label: "Webchat only" },
+	{ value: "none", label: "Connect later" },
+];
+
+const TELEGRAM_DM_POLICY_OPTIONS: Array<{
+	value: TelegramDmPolicy;
+	label: string;
+}> = [
+	{ value: "pairing", label: "Pairing (recommended)" },
+	{ value: "open", label: "Open DMs" },
+	{ value: "disabled", label: "Disable DMs" },
+];
+
+const TELEGRAM_GROUP_POLICY_OPTIONS: Array<{
+	value: TelegramGroupPolicy;
+	label: string;
+}> = [
+	{ value: "open", label: "Open in groups" },
+	{ value: "allowlist", label: "Allowlist only" },
+	{ value: "disabled", label: "Disable groups" },
+];
+
 const LANGUAGES = [
 	{ value: "en", label: "English" },
 	{ value: "de", label: "Deutsch" },
@@ -149,6 +168,11 @@ const TIMEZONES = [
 	"Asia/Tokyo",
 	"UTC",
 ];
+
+const TIMEZONE_OPTIONS = TIMEZONES.map((timezone) => ({
+	value: timezone,
+	label: timezone,
+}));
 
 async function setSecret(tediId: string, name: string, value: string) {
 	await osApi.tediSecrets.set({ tediId, name, value });
@@ -259,6 +283,15 @@ export function CreateTediPage({
 	const models = useMemo(
 		() => modelsForNewSelection(modelCatalog.data?.models ?? []),
 		[modelCatalog.data],
+	);
+	const modelOptions = useMemo(
+		() =>
+			models.map((model) => ({
+				...model,
+				value: model.ref,
+				label: `${model.label}${model.allowed ? "" : " — unavailable"}`,
+			})),
+		[models],
 	);
 	const selectedModel = models.find((model) => model.ref === state.model);
 	// Seed the picker from the projection's own effective routing answer, falling
@@ -435,11 +468,10 @@ export function CreateTediPage({
 			validateTokenMutation.variables?.channel === channel;
 
 		return (
-			<div className="mt-2 flex items-center gap-2">
+			<div className="mt-2 flex flex-wrap items-center gap-2">
 				<Button
 					type="button"
 					variant="outline"
-					size="xs"
 					disabled={!token.trim() || isLoading}
 					onClick={() => runValidation(channel, token)}
 				>
@@ -509,50 +541,66 @@ export function CreateTediPage({
 					<CardHeader>
 						<CardTitle>Tedi settings</CardTitle>
 					</CardHeader>
-					<CardContent className="space-y-6">
-						<Input
+					<CardContent className="space-y-4">
+						<FormField
+							form={form}
+							name="name"
 							label="Tedi name"
 							description="Choose a name your team will recognize."
-							name="name"
-							required
-							value={state.name}
-							onChange={(e) => form.setFieldValue("name", e.target.value)}
-							placeholder="Support tedi"
-						/>
+						>
+							{(field, meta) => (
+								<FormInput
+									field={field}
+									{...meta}
+									required
+									placeholder="Support tedi"
+								/>
+							)}
+						</FormField>
 
-						<Input
-							label="Display name"
-							description="Optional friendly name shown throughout Tedix."
+						<FormField
+							form={form}
 							name="displayName"
-							value={state.displayName}
-							onChange={(e) =>
-								form.setFieldValue("displayName", e.target.value)
-							}
-							placeholder="Optional friendly name"
-						/>
+							label="Display name"
+							optional
+							description="Optional friendly name shown throughout Tedix."
+						>
+							{(field, meta) => (
+								<FormInput
+									field={field}
+									{...meta}
+									placeholder="Optional friendly name"
+								/>
+							)}
+						</FormField>
 
 						<div className="grid gap-4 md:grid-cols-2">
 							<div className="min-w-0 space-y-2">
-								<KumoSelect<string>
+								<FormField
+									form={form}
+									name="model"
 									label="Model"
 									description="Choose an allowed model from the organization catalog."
-									className="w-full"
-									value={state.model}
-									disabled={models.length === 0}
-									onValueChange={(value) =>
-										form.setFieldValue("model", value ?? "")
-									}
-									items={Object.fromEntries(
-										models.map((model) => [
-											model.ref,
-											{
-												label:
-													model.label + (model.allowed ? "" : " — unavailable"),
-												disabled: !model.allowed,
-											},
-										]),
+								>
+									{(field, meta) => (
+										<FormSelect
+											field={field}
+											{...meta}
+											disabled={models.length === 0}
+											items={modelOptions}
+										>
+											{modelOptions.map((model) => (
+												<SelectItem
+													key={model.ref}
+													value={model.ref}
+													disabled={!model.allowed}
+												>
+													{model.label}
+												</SelectItem>
+											))}
+										</FormSelect>
 									)}
-								/>
+								</FormField>
 								{modelCatalog.isPending ? (
 									<Text role="label" tone="secondary">
 										Loading the model catalog…
@@ -570,46 +618,61 @@ export function CreateTediPage({
 							</div>
 
 							<div className="min-w-0">
-								<KumoSelect<CreateTediChannel>
+								<FormField
+									form={form}
+									name="channel"
 									label="Connection"
 									description="Connect a channel now or launch without one."
-									className="w-full"
-									value={state.channel}
-									onValueChange={(value) => {
-										if (!value) return;
-										const next = value as CreateTediChannel;
-										form.setFieldValue("channel", next);
-										onChannelChange(next);
-									}}
-									items={{
-										telegram: "Telegram",
-										webchat: "Webchat only",
-										none: "Connect later",
-									}}
-								/>
+								>
+									{(field, meta) => (
+										<FormSelect
+											field={field}
+											{...meta}
+											items={CHANNEL_OPTIONS}
+											onValueChange={(value) =>
+												onChannelChange(value as CreateTediChannel)
+											}
+										>
+											{CHANNEL_OPTIONS.map((option) => (
+												<SelectItem key={option.value} value={option.value}>
+													{option.label}
+												</SelectItem>
+											))}
+										</FormSelect>
+									)}
+								</FormField>
 							</div>
 						</div>
 
 						{state.channel === "telegram" ? (
 							<Surface className="space-y-4 p-4">
 								<div className="space-y-2">
-									<Label htmlFor="telegramBotToken">Telegram bot token</Label>
-									<SensitiveInput
-										id="telegramBotToken"
-										value={state.telegramBotToken}
-										onValueChange={(value) => {
-											form.setFieldValue("telegramBotToken", value);
-											setValidationResults((prev) => ({
-												...prev,
-												telegram: undefined,
-											}));
-										}}
-										placeholder="123456:ABC-DEF..."
-										className="font-mono"
-									/>
-									<Text role="label" tone="secondary">
-										Required for immediate Telegram connectivity.
-									</Text>
+									<FormField
+										form={form}
+										name="telegramBotToken"
+										label="Telegram bot token"
+										description="Required for immediate Telegram connectivity."
+									>
+										{(field, meta) => (
+											<SensitiveInput
+												id={meta.id}
+												aria-labelledby={`${meta.id}-label`}
+												aria-invalid={meta.invalid || undefined}
+												aria-describedby={meta.descriptionId}
+												aria-errormessage={meta.errorId}
+												value={field.state.value}
+												onValueChange={(value) => {
+													field.handleChange(value);
+													setValidationResults((prev) => ({
+														...prev,
+														telegram: undefined,
+													}));
+												}}
+												placeholder="123456:ABC-DEF..."
+												className="font-mono"
+											/>
+										)}
+									</FormField>
 									<ChannelTestButton
 										channel="telegram"
 										token={state.telegramBotToken}
@@ -617,77 +680,59 @@ export function CreateTediPage({
 								</div>
 
 								<div className="grid gap-4 md:grid-cols-2">
-									<div className="space-y-2">
-										<Label htmlFor="telegram-dm-policy">DM access</Label>
-										<Select
-											value={state.telegramDmPolicy}
-											items={{
-												pairing: "Pairing (recommended)",
-												open: "Open DMs",
-												disabled: "Disable DMs",
-											}}
-											onValueChange={(value) =>
-												form.setFieldValue(
-													"telegramDmPolicy",
-													value as TelegramDmPolicy,
-												)
-											}
-										>
-											<SelectTrigger id="telegram-dm-policy">
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent>
-												<SelectItem value="pairing">
-													Pairing (recommended)
-												</SelectItem>
-												<SelectItem value="open">Open DMs</SelectItem>
-												<SelectItem value="disabled">Disable DMs</SelectItem>
-											</SelectContent>
-										</Select>
-										<Text role="label" tone="secondary">
-											{state.telegramDmPolicy === "pairing"
+									<FormField
+										form={form}
+										name="telegramDmPolicy"
+										label="DM access"
+										description={
+											state.telegramDmPolicy === "pairing"
 												? "Users must DM the bot and wait for you to approve their pairing request."
 												: state.telegramDmPolicy === "open"
 													? "Anyone who finds the bot can start chatting with your tedi."
-													: "Direct messages are disabled until you change this later."}
-										</Text>
-									</div>
+													: "Direct messages are disabled until you change this later."
+										}
+									>
+										{(field, meta) => (
+											<FormSelect
+												field={field}
+												{...meta}
+												items={TELEGRAM_DM_POLICY_OPTIONS}
+											>
+												{TELEGRAM_DM_POLICY_OPTIONS.map((option) => (
+													<SelectItem key={option.value} value={option.value}>
+														{option.label}
+													</SelectItem>
+												))}
+											</FormSelect>
+										)}
+									</FormField>
 
-									<div className="space-y-2">
-										<Label htmlFor="telegram-group-policy">Group access</Label>
-										<Select
-											value={state.telegramGroupPolicy}
-											items={{
-												open: "Open in groups",
-												allowlist: "Allowlist only",
-												disabled: "Disable groups",
-											}}
-											onValueChange={(value) =>
-												form.setFieldValue(
-													"telegramGroupPolicy",
-													value as TelegramGroupPolicy,
-												)
-											}
-										>
-											<SelectTrigger id="telegram-group-policy">
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent>
-												<SelectItem value="open">Open in groups</SelectItem>
-												<SelectItem value="allowlist">
-													Allowlist only
-												</SelectItem>
-												<SelectItem value="disabled">Disable groups</SelectItem>
-											</SelectContent>
-										</Select>
-										<Text role="label" tone="secondary">
-											{state.telegramGroupPolicy === "open"
+									<FormField
+										form={form}
+										name="telegramGroupPolicy"
+										label="Group access"
+										description={
+											state.telegramGroupPolicy === "open"
 												? "Anyone in a group can interact with the tedi."
 												: state.telegramGroupPolicy === "allowlist"
 													? "Only listed Telegram user IDs can use the tedi in groups."
-													: "The tedi ignores Telegram groups."}
-										</Text>
-									</div>
+													: "The tedi ignores Telegram groups."
+										}
+									>
+										{(field, meta) => (
+											<FormSelect
+												field={field}
+												{...meta}
+												items={TELEGRAM_GROUP_POLICY_OPTIONS}
+											>
+												{TELEGRAM_GROUP_POLICY_OPTIONS.map((option) => (
+													<SelectItem key={option.value} value={option.value}>
+														{option.label}
+													</SelectItem>
+												))}
+											</FormSelect>
+										)}
+									</FormField>
 								</div>
 
 								<Surface className="flex items-center justify-between gap-4 px-3 py-2">
@@ -726,28 +771,24 @@ export function CreateTediPage({
 								) : null}
 
 								{state.telegramGroupPolicy === "allowlist" ? (
-									<div className="space-y-2">
-										<Label htmlFor="telegramGroupAllowFrom">
-											Allowed Telegram user IDs
-										</Label>
-										<Textarea
-											id="telegramGroupAllowFrom"
-											value={state.telegramGroupAllowFrom}
-											onChange={(e) =>
-												form.setFieldValue(
-													"telegramGroupAllowFrom",
-													e.target.value,
-												)
-											}
-											placeholder={"123456789\n987654321"}
-											rows={3}
-											className="font-mono"
-										/>
+									<div className="space-y-1">
+										<FormField
+											form={form}
+											name="telegramGroupAllowFrom"
+											label="Allowed Telegram user IDs"
+											description="Enter one numeric Telegram user ID per line. Required when group access uses allowlist."
+										>
+											{(field, meta) => (
+												<FormTextarea
+													field={field}
+													{...meta}
+													placeholder={"123456789\n987654321"}
+													rows={3}
+													className="font-mono"
+												/>
+											)}
+										</FormField>
 										<div className="space-y-1 text-kumo-subtle type-tedix-label">
-											<p>
-												Enter one numeric Telegram user ID per line. Required
-												when group access uses allowlist.
-											</p>
 											<p>Parsed IDs: {parsedTelegramAllowlist.length}</p>
 											{invalidTelegramAllowlist.length > 0 ? (
 												<Text role="label" tone="error">
@@ -782,42 +823,65 @@ export function CreateTediPage({
 							</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent className="pt-4">
 								<div className="space-y-4">
-									<Textarea
+									<FormField
+										form={form}
+										name="personality"
 										label="Personality"
+										optional
 										description="Optional working style and tone; what it may do is set separately."
-										value={state.personality}
-										onChange={(e) =>
-											form.setFieldValue("personality", e.target.value)
-										}
-										placeholder="Optional SOUL.md-style personality prompt"
-										rows={5}
-									/>
+									>
+										{(field, meta) => (
+											<FormTextarea
+												field={field}
+												{...meta}
+												placeholder="Optional SOUL.md-style personality prompt"
+												rows={5}
+											/>
+										)}
+									</FormField>
 									<div className="grid gap-4 md:grid-cols-2">
-										<KumoSelect<string>
+										<FormField
+											form={form}
+											name="language"
 											label="Language"
 											description="Preferred response language."
-											className="w-full"
-											value={state.language}
-											onValueChange={(value) =>
-												value && form.setFieldValue("language", value)
-											}
-											items={LANGUAGES}
-										/>
-										<KumoSelect<string>
+										>
+											{(field, meta) => (
+												<FormSelect field={field} {...meta} items={LANGUAGES}>
+													{LANGUAGES.map((language) => (
+														<SelectItem
+															key={language.value}
+															value={language.value}
+														>
+															{language.label}
+														</SelectItem>
+													))}
+												</FormSelect>
+											)}
+										</FormField>
+										<FormField
+											form={form}
+											name="timezone"
 											label="Timezone"
 											description="Local-time context for schedules and coordination."
-											className="w-full"
-											value={state.timezone}
-											onValueChange={(value) =>
-												value && form.setFieldValue("timezone", value)
-											}
 										>
-											{TIMEZONES.map((timezone) => (
-												<KumoSelect.Option key={timezone} value={timezone}>
-													{timezone}
-												</KumoSelect.Option>
-											))}
-										</KumoSelect>
+											{(field, meta) => (
+												<FormSelect
+													field={field}
+													{...meta}
+													items={TIMEZONE_OPTIONS}
+												>
+													{TIMEZONE_OPTIONS.map((timezone) => (
+														<SelectItem
+															key={timezone.value}
+															value={timezone.value}
+														>
+															{timezone.label}
+														</SelectItem>
+													))}
+												</FormSelect>
+											)}
+										</FormField>
 									</div>
 								</div>
 							</CollapsibleDefaultContent>

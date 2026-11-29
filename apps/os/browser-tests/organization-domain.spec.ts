@@ -104,6 +104,9 @@ try {
 		fullPage: true,
 	});
 	await remove.click();
+	const confirmDialog = page.getByRole("alertdialog");
+	await confirmDialog.waitFor();
+	await confirmDialog.getByRole("button", { name: "Remove domain" }).click();
 	await app.getByRole("textbox", { name: "Hostname" }).waitFor();
 	assert.deepEqual(errors, []);
 	await page.close();

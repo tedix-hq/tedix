@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { FormInput } from "@/components/forms/form-input";
 import {
 	Alert,
 	AlertTitle,
@@ -17,12 +18,13 @@ import {
 	CardContent,
 } from "@/components/kumo/card";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
-import { Input } from "@/components/kumo/input";
-import { Label } from "@/components/kumo/label";
+import { FormField } from "@/components/kumo/forms/form-field";
+import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { customDomainSchema } from "@/components/tedi-settings-forms";
 import { osApi } from "@/lib/api";
 import { humanize } from "@/lib/format";
 import { osQuery, sitesQueryOptions } from "@/lib/os-query-options";
@@ -200,7 +202,6 @@ export function CmsDomainManager({
 	currentAddress?: string;
 }) {
 	const queryClient = useQueryClient();
-	const [hostname, setHostname] = useState("");
 	const [removeTarget, setRemoveTarget] = useState<{
 		claimId: string;
 		hostname: string;
@@ -226,7 +227,7 @@ export function CmsDomainManager({
 		mutationFn: (nextHostname: string) =>
 			osApi.sites.beginCmsDomain({ siteId, hostname: nextHostname }),
 		onSuccess: () => {
-			setHostname("");
+			form.reset({ hostname: "" });
 			refreshDomain();
 			toast.success(
 				"Domain claim created. Add the DNS records below, then verify.",
@@ -236,6 +237,13 @@ export function CmsDomainManager({
 			toast.error(
 				error instanceof Error ? error.message : "Could not start domain setup",
 			),
+	});
+	const form = useZodForm({
+		schema: customDomainSchema,
+		defaultValues: { hostname: "" },
+		onSubmit: ({ value }) => {
+			begin.mutate(value.hostname);
+		},
 	});
 	const beginRedirect = useMutation({
 		mutationFn: (apexHostname: string) =>
@@ -377,35 +385,31 @@ export function CmsDomainManager({
 				) : null}
 				{canConnect && domain.isSuccess ? (
 					<form
-						className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+						className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]"
 						onSubmit={(event) => {
 							event.preventDefault();
-							begin.mutate(hostname.trim().toLowerCase());
+							void form.handleSubmit();
 						}}
 					>
-						<div className="grid gap-2">
-							<Label htmlFor={`cms-domain-${siteId}`}>
-								{claim ? "Replace with another hostname" : "Hostname"}
-							</Label>
-							<Input
-								id={`cms-domain-${siteId}`}
-								aria-label={claim ? "Replacement hostname" : "Hostname"}
-								value={hostname}
-								required
-								maxLength={253}
-								placeholder="example.com"
-								pattern="(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}"
-								onChange={(event) => setHostname(event.target.value)}
-							/>
-						</div>
+						<FormField
+							form={form}
+							name="hostname"
+							label={claim ? "Replace with another hostname" : "Hostname"}
+						>
+							{(field, meta) => (
+								<FormInput
+									field={field}
+									{...meta}
+									maxLength={253}
+									placeholder="example.com"
+									disabled={begin.isPending || claim?.status === "removing"}
+								/>
+							)}
+						</FormField>
 						<Button
 							type="submit"
-							size="sm"
-							disabled={
-								begin.isPending ||
-								!hostname.trim() ||
-								claim?.status === "removing"
-							}
+							className="self-end"
+							disabled={begin.isPending || claim?.status === "removing"}
 						>
 							{begin.isPending
 								? "Starting…"
