@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import type { PgQuery } from "../../../scripts/db/core-copy.ts";
 import {
@@ -159,7 +160,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("applySchema is idempotent and records every migration", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			const query = pgliteQuery(engine);
 			const first = await applySchema(query);
@@ -194,7 +195,7 @@ describe("core-copy worker", () => {
 	}
 
 	test("scoped apply rolls out only the named additive migrations", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			const query = pgliteQuery(engine);
@@ -241,7 +242,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("scoped apply refuses a non-additive migration before any DDL", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			const query = pgliteQuery(engine);
@@ -270,7 +271,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("scoped apply rejects unknown migration names", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await expect(
 				applySchema(pgliteQuery(engine), {
@@ -283,7 +284,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("scoped apply preserves a healthy existing index and ledgers truthfully", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			await engine.exec(
@@ -306,7 +307,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("scoped apply fails closed on a wrong same-name index without dropping it", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			await engine.exec(
@@ -332,7 +333,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("scoped apply fails closed on an invalid same-name index", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			await engine.exec(
@@ -367,7 +368,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("scoped apply refuses while an index build is in progress", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			const baseQuery = pgliteQuery(engine);
@@ -392,7 +393,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("scoped apply serializes on the advisory lock and retries lock waits", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
 			const baseQuery = pgliteQuery(engine);
@@ -438,7 +439,7 @@ describe("core-copy worker", () => {
 
 	test("copy resumes from its checkpoint after a D1 overload", async () => {
 		const sqlite = seedSource(1100);
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await targetSchema(engine);
 			// Prepare #1 is the high-water probe, #2 the page-size probe, #3 the
@@ -493,7 +494,7 @@ describe("core-copy worker", () => {
 	});
 	test("insert-only copy keeps rows changed in Postgres and adds missing ones", async () => {
 		const sqlite = seedSource(600);
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await targetSchema(engine);
 			// Postgres already holds one source row, changed after the switch.
@@ -537,7 +538,7 @@ describe("core-copy worker", () => {
 	});
 	test("delta copies rows added and rows updated after the first copy", async () => {
 		const sqlite = seedSource(600);
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await targetSchema(engine);
 			const store = new ProgressStore(memoryStore());
@@ -605,7 +606,7 @@ describe("core-copy worker", () => {
 	});
 	test("rollback replay writes captured Postgres changes back into D1 in order", async () => {
 		const sqlite = seedSource(3);
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await engine.exec(`CREATE TABLE cutover_changes (
 				id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -678,7 +679,7 @@ describe("core-copy worker", () => {
 	});
 
 	test("manageCaptureTriggers updates one table per transaction in canonical order and retries lock timeouts", async () => {
-		const engine = new PGlite();
+		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await engine.exec(`
 				CREATE TABLE work_items (id text PRIMARY KEY);
