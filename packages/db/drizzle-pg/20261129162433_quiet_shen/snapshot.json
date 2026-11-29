@@ -1,0 +1,516 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "7b9df694-6a53-4aaf-9b05-ede770062db8",
+	"prevIds": ["ab36dd2d-e07a-496e-9023-5415874a9d7a"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "work_attempt_inspections"],
+			"writes": [
+				"s|tbl|public.work_attempt_inspections",
+				"n|tbl|public.work_attempt_inspections",
+				"e|tbl|public.work_attempt_inspections",
+				"n|rel|public.work_attempt_inspections",
+				"n|type|public.work_attempt_inspections",
+				"n|rel|public.work_attempt_inspections_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_inspections",
+				"uniq_work_attempt_inspection_request"
+			],
+			"writes": [
+				"s|idx|public.uniq_work_attempt_inspection_request",
+				"n|idx|public.uniq_work_attempt_inspection_request",
+				"e|idx|public.uniq_work_attempt_inspection_request",
+				"n|rel|public.uniq_work_attempt_inspection_request"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_inspections",
+				"n|sch|public",
+				"n|col|public.work_attempt_inspections.org_id",
+				"n|col|public.work_attempt_inspections.work_item_id",
+				"n|col|public.work_attempt_inspections.client_request_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_inspections",
+				"idx_work_attempt_inspection_attempt_status"
+			],
+			"writes": [
+				"s|idx|public.idx_work_attempt_inspection_attempt_status",
+				"n|idx|public.idx_work_attempt_inspection_attempt_status",
+				"e|idx|public.idx_work_attempt_inspection_attempt_status",
+				"n|rel|public.idx_work_attempt_inspection_attempt_status"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_inspections",
+				"n|sch|public",
+				"n|col|public.work_attempt_inspections.attempt_id",
+				"n|col|public.work_attempt_inspections.status"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "work_attempt_inspections"],
+			"writes": [
+				"s|fk|public.work_attempt_inspections.work_attempt_inspections_org_id_organizations_id_fk",
+				"n|fk|public.work_attempt_inspections.work_attempt_inspections_org_id_organizations_id_fk",
+				"e|fk|public.work_attempt_inspections.work_attempt_inspections_org_id_organizations_id_fk",
+				"n|con|public.work_attempt_inspections.work_attempt_inspections_org_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_inspections",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.work_attempt_inspections.org_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "work_attempt_inspections"],
+			"writes": [
+				"s|fk|public.work_attempt_inspections.fk_work_attempt_inspection_item_org",
+				"n|fk|public.work_attempt_inspections.fk_work_attempt_inspection_item_org",
+				"e|fk|public.work_attempt_inspections.fk_work_attempt_inspection_item_org",
+				"n|con|public.work_attempt_inspections.fk_work_attempt_inspection_item_org"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_inspections",
+				"n|sch|public",
+				"n|tbl|public.work_items",
+				"n|sch|public",
+				"n|col|public.work_attempt_inspections.org_id",
+				"n|col|public.work_attempt_inspections.work_item_id",
+				"n|col|public.work_items.org_id",
+				"n|col|public.work_items.id",
+				"e|uniqueness|public.work_items.id.org_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "work_attempt_inspections",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "org_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "work_item_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "attempt_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "executor_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "executor_session_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "external_session_key",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "machine_name",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "repository",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "operation",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "path",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "status",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "'requested'",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "result_json",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "client_request_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "created_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "claimed_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "reported_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "expires_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "uniq_work_attempt_inspection_request",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "client_request_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "idx_work_attempt_inspection_attempt_status",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "attempt_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "status",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "work_attempt_inspections_org_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["org_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "fk_work_attempt_inspection_item_org",
+				"nameExplicit": true,
+				"columns": ["org_id", "work_item_id"],
+				"schemaTo": "public",
+				"tableTo": "work_items",
+				"columnsTo": ["org_id", "id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_inspections",
+				"name": "work_attempt_inspections_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

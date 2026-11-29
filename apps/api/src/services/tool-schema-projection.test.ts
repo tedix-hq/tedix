@@ -225,6 +225,7 @@ describe("liveness declaration", () => {
 			"append_work_attempt_steps",
 			"claim_machine_tool_calls",
 			"heartbeat_work_item_attempt",
+			"report_attempt_repository_inspection",
 			"report_dispatcher_health",
 			"report_work_agent_session_status",
 			"settle_work_item_attempt",
