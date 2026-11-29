@@ -13,7 +13,12 @@ import type {
 	OsGadgetRevision,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import {
 	lazy,
 	Suspense,
@@ -213,6 +218,98 @@ export function AppRuntimePreview({
 			layout={layout}
 			translation={translation}
 		/>
+	);
+}
+
+/** A file editor names its slot after its file: `doc_<file id without dashes>`. */
+function outputIdFromEditorSlot(slot: string | undefined): string | undefined {
+	const hex = slot?.match(/^(?:doc|sheet|slides)_([0-9a-f]{32})$/)?.[1];
+	return hex
+		? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+		: undefined;
+}
+
+/**
+ * The editor cannot reach its file. When the file was archived, say so and
+ * let someone who can build restore it; the workspace brings the file's
+ * binding back shortly after, and the editor opens it.
+ */
+function EditorFileUnavailable({
+	workspaceId,
+	slot,
+	canRestore,
+	onRetry,
+}: {
+	workspaceId: string;
+	/** Set only when the editor's file binding is missing. */
+	slot: string | undefined;
+	canRestore: boolean;
+	onRetry: () => void;
+}) {
+	const queryClient = useQueryClient();
+	const outputId = outputIdFromEditorSlot(slot);
+	const file = useQuery({
+		...outputDetailQueryOptions(outputId ?? ""),
+		enabled: Boolean(outputId),
+		retry: false,
+	});
+	const restore = useMutation({
+		mutationFn: () =>
+			osApi.osWorkspaces.outputs.restore({ outputId: outputId ?? "" }),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
+			void queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
+			if (outputId)
+				void queryClient.invalidateQueries({
+					queryKey: outputDetailQueryOptions(outputId).queryKey,
+				});
+		},
+	});
+	// The binding returns once the workspace index sees the restored file.
+	useQuery({
+		...workspaceResourcesQueryOptions(workspaceId),
+		enabled: restore.isSuccess,
+		refetchInterval: restore.isSuccess ? 2_000 : false,
+	});
+	if (restore.isSuccess)
+		return <AppLoading className="h-80" label="Opening the restored file" />;
+	if (file.data?.output.status === "archived")
+		return (
+			<Alert variant="warning">
+				<AlertTitle>This file is archived</AlertTitle>
+				<AlertDescription>
+					{canRestore
+						? `“${file.data.output.title}” was archived. Restore it to open it here again.`
+						: `“${file.data.output.title}” was archived. Ask someone who can build in this workspace to restore it.`}
+				</AlertDescription>
+				{canRestore ? (
+					<Button
+						size="sm"
+						variant="secondary"
+						loading={restore.isPending}
+						onClick={() => restore.mutate()}
+					>
+						Restore file
+					</Button>
+				) : null}
+				{restore.isError ? (
+					<AlertDescription>
+						The file could not be restored. Try again.
+					</AlertDescription>
+				) : null}
+			</Alert>
+		);
+	return (
+		<Alert variant="warning">
+			<AlertTitle>File unavailable</AlertTitle>
+			<AlertDescription>
+				This app could not open its file. The file may have been removed, or
+				your access to it may have changed.
+			</AlertDescription>
+			<Button size="sm" variant="secondary" onClick={onRetry}>
+				Try again
+			</Button>
+		</Alert>
 	);
 }
 
@@ -689,24 +786,20 @@ export function AppRuntimeSandbox({
 			sourceUnavailable)
 	)
 		return (
-			<Alert variant="warning">
-				<AlertTitle>File unavailable</AlertTitle>
-				<AlertDescription>
-					This app could not open its file. The file may have been removed, or
-					your access to it may have changed.
-				</AlertDescription>
-				<Button
-					size="sm"
-					variant="secondary"
-					onClick={() => {
-						void resources.refetch();
-						void opened.refetch();
-						for (const read of outputReads) void read.refetch();
-					}}
-				>
-					Try again
-				</Button>
-			</Alert>
+			<EditorFileUnavailable
+				workspaceId={workspaceId}
+				slot={
+					legacyResource || typeof context.settings.slot !== "string"
+						? undefined
+						: context.settings.slot
+				}
+				canRestore={role === "build" || role === "owner"}
+				onRetry={() => {
+					void resources.refetch();
+					void opened.refetch();
+					for (const read of outputReads) void read.refetch();
+				}}
+			/>
 		);
 	// The Doc gadget keeps an attached file but cannot show it; the host
 	// previews it here, read-only.

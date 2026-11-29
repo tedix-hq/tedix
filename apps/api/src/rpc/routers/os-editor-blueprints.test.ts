@@ -337,6 +337,26 @@ describe("editor gadget attach on create", () => {
 		},
 	);
 
+	it("archives and restores the editor app together with its file", async () => {
+		const c = clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Office" });
+		const made = await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "document",
+			title: "Clip",
+		});
+		const gadgetId = (await editorBinding(c, workspace.id, made.output.id))
+			?.gadget?.id;
+		if (!gadgetId) throw new Error("editor not attached");
+		const status = async () =>
+			(await c.org1.gadgets.get({ workspaceId: workspace.id, gadgetId })).gadget
+				.status;
+		await c.org1.outputs.archive({ outputId: made.output.id });
+		expect(await status()).toBe("archived");
+		await c.org1.outputs.restore({ outputId: made.output.id });
+		expect(await status()).toBe("active");
+	});
+
 	it("attaches an editor when an output moves into another workspace", async () => {
 		const c = clients();
 		// Every output is stored by a workspace, so the move starts from one.

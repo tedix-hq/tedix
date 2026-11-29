@@ -95,7 +95,10 @@ import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,
 } from "../../services/os-derived-resource-access";
-import { attachOutputEditor } from "../../services/os-output-editor";
+import {
+	attachOutputEditor,
+	setOutputEditorArchived,
+} from "../../services/os-output-editor";
 import { saveSheetCellPatch } from "../../services/os-sheet-cell-patch";
 import {
 	editableStoredContent,
@@ -906,6 +909,7 @@ const outputsArchive = authorOs.outputs.archive.handler(
 		if (!row) {
 			throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
 		}
+		await setOutputEditorArchived(context, row, true);
 		await publishOutputMetadataChange(context, row);
 		return { output: mapOsOutputRow(row) };
 	},
@@ -923,6 +927,7 @@ const outputsRestore = authorOs.outputs.restore.handler(
 		if (!row) {
 			throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
 		}
+		await setOutputEditorArchived(context, row, false);
 		await publishOutputMetadataChange(context, row);
 		return { output: mapOsOutputRow(row) };
 	},

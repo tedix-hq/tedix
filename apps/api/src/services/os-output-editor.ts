@@ -17,6 +17,8 @@ import {
 	createOsGadgetRevision,
 	getOsGadget,
 	getOsGadgetRevision,
+	restoreOsGadget,
+	updateOsGadget,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import {
 	findWorkspaceOutputEditor,
@@ -509,6 +511,40 @@ export async function attachOutputEditor(
 		);
 		return { status: "failed", reason };
 	}
+}
+
+/**
+ * A file and the editor app that opens it leave and return together:
+ * archiving the file archives its linked editor, so Files never shows an
+ * editor whose file is gone; restoring the file restores that editor.
+ */
+export async function setOutputEditorArchived(
+	context: BaseContext,
+	output: { id: string; organizationId: string; workspaceId: string | null },
+	archived: boolean,
+): Promise<void> {
+	if (!output.workspaceId) return;
+	const db = queryDb(context);
+	const resource = await findWorkspaceOutputResource(db, {
+		organizationId: output.organizationId,
+		workspaceId: output.workspaceId,
+		outputId: output.id,
+	});
+	const gadgetId =
+		resource?.status === "active" && resource.metadata
+			? linkedGadgetId(resource.metadata)
+			: null;
+	if (!gadgetId) return;
+	const gadget = await getOsGadget(db, {
+		organizationId: output.organizationId,
+		gadgetId,
+	});
+	if (!gadget || gadget.workspaceId !== output.workspaceId) return;
+	const scope = { organizationId: output.organizationId, gadgetId };
+	if (archived && gadget.status === "active")
+		await updateOsGadget(db, scope, { status: "archived" });
+	else if (!archived && gadget.status === "archived")
+		await restoreOsGadget(db, scope);
 }
 
 function metadataField(metadata: string, field: string): string | null {
