@@ -70,16 +70,11 @@ export const UNGENERATED_WORKSPACES: ReadonlyMap<string, string> = new Map([
 /**
  * How one workspace's types are produced.
  *
- * `presync` runs before wrangler (Astro apps only). `narrowEnvironmentLiteral`
- * is the surviving half of apps/api's postprocessor — see POSTPROCESS
- * RATIONALE.
+ * `narrowEnvironmentLiteral` is the surviving half of apps/api's
+ * postprocessor — see POSTPROCESS RATIONALE.
  */
 export type WorkerTypesRecipe = {
 	readonly wranglerArgs: readonly string[];
-	readonly presync?: {
-		readonly args: readonly string[];
-		readonly env: Readonly<Record<string, string>>;
-	};
 	readonly narrowEnvironmentLiteral: boolean;
 };
 
@@ -95,29 +90,6 @@ const CANONICAL_WRANGLER_ARGS = [
 	"CloudflareEnv",
 	"--strict-vars=false",
 ] as const;
-
-/**
- * The Astro MCP UI app needs a different recipe, so the
- * difference is encoded here rather than left as a special case in a shell
- * chain:
- *
- * 1. No `--env-interface CloudflareEnv`. Astro's Cloudflare adapter types
- *    `App.Locals.runtime.env` against the default `Env` interface; renaming the
- *    generated interface would break every `locals.runtime.env` access.
- * 2. `astro sync` must run first so `.astro/types.d.ts` exists — wrangler types
- *    lands in a project whose Astro ambient types are otherwise missing, and
- *    `astro check`/tsc then fail on the app's own generated content types.
- * 3. `*_INSPECTOR_PORT=0` is passed because each app's astro.config reads it to
- *    place the dev inspector. Pinning 0 lets the OS choose a free port, so a
- *    sync running next to a live `bun dev` (or two syncs in this script's own
- *    concurrent pool) cannot collide on a fixed inspector port.
- * 4. MCP UI's sync skips dev-only dependency optimization. Loading those large
- *    include sets otherwise continues after Astro reports generated types and
- *    can exceed the deadline on a cold cache.
- */
-const ASTRO_WORKSPACES: ReadonlyMap<string, string> = new Map([
-	["apps/mcp-ui", "MCP_UI_INSPECTOR_PORT"],
-]);
 
 /**
  * POSTPROCESS RATIONALE — why only one app keeps a postprocess step.
@@ -169,20 +141,6 @@ export function postprocessWorkerTypes(
 
 /** Resolve the recipe for a `group/name` workspace path. */
 export function resolveRecipe(workspace: string): WorkerTypesRecipe {
-	const inspectorPortVar = ASTRO_WORKSPACES.get(workspace);
-	if (inspectorPortVar) {
-		return {
-			wranglerArgs: ["types", "--strict-vars=false"],
-			presync: {
-				args: ["astro", "sync"],
-				env: {
-					[inspectorPortVar]: "0",
-					...(workspace === "apps/mcp-ui" ? { MCP_UI_TYPE_SYNC: "1" } : {}),
-				},
-			},
-			narrowEnvironmentLiteral: false,
-		};
-	}
 	return {
 		wranglerArgs: [...CANONICAL_WRANGLER_ARGS],
 		// See POSTPROCESS RATIONALE: apps/api is the only workspace whose
@@ -390,21 +348,6 @@ async function generateOne(
 	const recipe = resolveRecipe(workspace);
 
 	try {
-		if (recipe.presync) {
-			const sync = await runCommand(
-				recipe.presync.args,
-				dir,
-				recipe.presync.env,
-			);
-			if (sync.code !== 0) {
-				return {
-					workspace,
-					status: "failed",
-					detail: `${recipe.presync.args.join(" ")} exited ${sync.code}\n${sync.stderr.trim()}`,
-				};
-			}
-		}
-
 		// In generate mode the output path is left implicit so the banner matches
 		// what the retired per-app `types` scripts produced; --check must name its
 		// temp target, which normalizeGeneratedBanner then neutralizes.

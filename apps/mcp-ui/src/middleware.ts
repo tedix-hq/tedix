@@ -10,7 +10,7 @@
  *
  * This also deliberately opts every SSR response out of Cloudflare's
  * Workers Cache (the regionally-tiered cache behind the Worker, in front of
- * its entrypoints; see `wrangler.jsonc`'s top-level `cache` field). That
+ * its entrypoints; see `cloudflare.config.ts`'s `cache` field). That
  * feature keys purely on entrypoint + request URL (path+query) + `Vary`
  * header values + `ctx.props` — it does not key on arbitrary request
  * headers. Every SSR route here (`/[app]/r/[layout]`, `/[app]/r/item-detail`,

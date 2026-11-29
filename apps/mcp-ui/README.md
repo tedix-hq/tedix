@@ -24,7 +24,9 @@ Core routes:
 ## Version previews
 
 For an operator-owned installation, configure the Worker and its API/MCP
-bindings before uploading a version. Set the asset origin explicitly:
+bindings before uploading a version. The installation-manifest overlay
+materializes the resolved `wrangler.json` beside `cloudflare.config.ts`; set
+the asset origin explicitly:
 
 ```bash
 MCP_UI_URL=https://widgets.example.com GIT_SHA=<full-commit-sha> bun run build:production
@@ -75,7 +77,7 @@ apps/mcp-ui/
 ├── public/
 │   └── _headers                     # CORS headers for static assets
 ├── astro.config.mjs                 # Astro + Vite configuration
-└── wrangler.jsonc                   # Cloudflare Workers deployment
+└── cloudflare.config.ts             # Cloudflare Workers deployment (deploy values)
 ```
 
 ## Widget Pipeline

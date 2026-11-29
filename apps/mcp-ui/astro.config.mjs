@@ -2,20 +2,30 @@ import cloudflare from "@astrojs/cloudflare";
 import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, fontProviders, sessionDrivers } from "astro/config";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { parse } from "jsonc-parser";
 
 // Production assets use the installation origin, supplied explicitly or by
-// the materialized Worker configuration. Local builds stay on localhost.
-const workerConfig = parse(
-	readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8"),
+// the materialized Worker configuration (a wrangler.json|jsonc the ops
+// overlay writes beside this file with resolved values). Local builds stay
+// on localhost.
+const materializedConfigPath = ["wrangler.json", "wrangler.jsonc"].find(
+	(name) => existsSync(new URL(`./${name}`, import.meta.url)),
 );
+const workerConfig = materializedConfigPath
+	? parse(
+			readFileSync(
+				new URL(`./${materializedConfigPath}`, import.meta.url),
+				"utf8",
+			),
+		)
+	: undefined;
 const production = process.env.CLOUDFLARE_ENV === "production";
 const MCP_UI_URL =
 	process.env.MCP_UI_URL ??
 	(production
-		? (workerConfig.env?.production?.vars?.MCP_UI_URL ??
-			workerConfig.vars?.MCP_UI_URL)
+		? (workerConfig?.env?.production?.vars?.MCP_UI_URL ??
+			workerConfig?.vars?.MCP_UI_URL)
 		: "http://localhost:3001");
 if (
 	production &&

@@ -33,9 +33,7 @@ export type DevPortReservation = {
  * `apps/<app>/astro.config.mjs` as `Number(process.env.<X>_INSPECTOR_PORT ?? N)`
  * — an expression, not data, so it cannot be read without executing the
  * config. The literal `N` lives there; this is the single mirror of it, and
- * `ports.test.ts` asserts the two still agree. Note these apps ALSO declare a
- * `dev.inspector_port` in their `wrangler.jsonc`, which is NOT reserved during
- * `bun dev` because their dev script runs `astro dev`, never `wrangler dev`.
+ * `ports.test.ts` asserts the two still agree.
  */
 const DECLARED_ADAPTER_PORTS: Readonly<Record<string, number>> = {
 	"mcp-ui": 9231,
