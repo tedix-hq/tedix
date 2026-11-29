@@ -38,6 +38,7 @@ import {
 	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../schema/work-items";
+import { noteWorkItemChange } from "../core-store/work-change";
 
 export type { McpToolApprovalGrant, McpToolApprovalGrantKind };
 
@@ -1475,6 +1476,7 @@ export async function recordOwnedChannelAuthorizationEvent(
 		occurredAt: string;
 	},
 ) {
+	noteWorkItemChange(input.orgId, input.workItemId);
 	const workEvents = coreTable(db, d1WorkEvents);
 	const [event] = await db
 		.insert(workEvents)

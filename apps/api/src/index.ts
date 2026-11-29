@@ -28,11 +28,21 @@ import {
 } from "./placed-relay";
 import {
 	DurableObject,
+	env as workerEnv,
+	waitUntil,
 	WorkerEntrypoint,
 	WorkflowEntrypoint,
 	type WorkflowEvent,
 	type WorkflowStep,
 } from "cloudflare:workers";
+import { installWorkItemChangeSink } from "@tedix/db/core-store/work-change";
+import { announceWorkItemChanges } from "./services/work-change-signal";
+
+// Writes anywhere in this Worker (requests, objects, workflows) wake the
+// `workItems.wait` calls watching their Work Items.
+installWorkItemChangeSink((changes) =>
+	announceWorkItemChanges(workerEnv, changes, waitUntil),
+);
 
 // Durable Objects (wrangler.jsonc durable_objects bindings) must be exported
 // as concrete classes at startup; their import graph is the eager floor.

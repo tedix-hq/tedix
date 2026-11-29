@@ -23,6 +23,7 @@ import {
 	WorkFactoryError,
 	type WorkExecutor,
 } from "./factory-state";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** Nine bound values per step row; D1 allows 100 per statement. */
 const STEP_INSERT_CHUNK = 11;
@@ -504,6 +505,7 @@ export async function queueWorkItemFollowUp(
 ): Promise<WorkAttemptMessageRow | null> {
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const workItems = coreTable(db, d1WorkItems);
+	noteWorkItemChange(params.orgId, params.workItemId);
 	const [message] = await db
 		.insert(workAttemptMessages)
 		.select(
@@ -554,6 +556,7 @@ export async function sendWorkAttemptMessage(
 	if (messageId !== undefined && !attemptId) return null;
 	const at = params.at ?? new Date().toISOString();
 	const id = messageId ?? crypto.randomUUID();
+	noteWorkItemChange(params.orgId, params.workItemId);
 	const interrupt = params.kind === "follow_up" && params.interrupt === true;
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const workAttempts = coreTable(db, d1WorkAttempts);

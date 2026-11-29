@@ -62,6 +62,7 @@ import {
 	type WorkActor,
 	type WorkExecutor,
 } from "./factory-state";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 export async function getAuthoritativeWorkItemAttempt(
 	db: DbQueryClient,
@@ -244,6 +245,7 @@ function buildAttemptExpiryStatements(
 	},
 ) {
 	const { timedOut, at } = params;
+	noteWorkItemChange(timedOut.orgId, timedOut.workItemId);
 	const nextVersion = timedOut.version + 1;
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
@@ -477,6 +479,7 @@ export async function startWorkItemAttempt(
 	},
 ): Promise<{ workItem: WorkItem; attempt: WorkAttempt; resumed: boolean }> {
 	const startedAt = params.startedAt ?? new Date().toISOString();
+	noteWorkItemChange(params.orgId, params.workItemId);
 	const expiresAt = params.admission?.expiresAt ?? params.expiresAt;
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workAdmissions = coreTable(db, d1WorkAdmissions);
@@ -1189,6 +1192,7 @@ export async function settleWorkItemAttempt(
 	attempt: WorkAttempt;
 }> {
 	const settledAt = params.settledAt ?? new Date().toISOString();
+	noteWorkItemChange(params.orgId, params.workItemId);
 	const completion = params.completion;
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workItems = coreTable(db, d1WorkItems);

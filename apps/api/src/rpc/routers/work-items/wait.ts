@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/work-wait";
 import { readWorkWaitPage } from "@tedix/db/queries/work-items/wait";
 import { createError, ErrorCodes, withAuthorization } from "../../orpc";
+import { subscribeToWorkItemChanges } from "../../../services/work-change-signal";
 import { assertWorkItemAccess, authOs } from "./policy-helpers";
 
 const readerOs = authOs.use(
@@ -50,95 +51,134 @@ export const waitProcedure = readerOs.wait.handler(
 		const item = input.id
 			? await assertWorkItemAccess(context, input.id)
 			: undefined;
-		// Each poll round costs several queries and holds the request's database
-		// client; back off so a long wait stays cheap.
+		// A Work Item wait subscribes before its first read and then sleeps
+		// until a writer announces the item, so an idle wait reads every 10 s. The
+		// database client goes idle meanwhile and drops its connection.
+		// Request waits, and any wait whose object cannot be reached, poll with
+		// back-off instead.
+		let subscription = item
+			? await subscribeToWorkItemChanges(context.env, {
+					orgId: item.orgId,
+					workItemId: item.id,
+				})
+			: null;
 		let pollMs = WAIT_POLL_INITIAL_MS;
-		while (true) {
-			signal?.throwIfAborted();
-			const page = item
-				? await (async () => {
-						return readWorkWaitPage(context.db, {
+		try {
+			while (true) {
+				signal?.throwIfAborted();
+				const page = item
+					? await (async () => {
+							return readWorkWaitPage(context.db, {
+								orgId: item.orgId,
+								workItemId: item.id,
+								interactionId: input.interactionId,
+								cursor: cursor
+									? WorkItemWaitCursorSchema.parse(cursor)
+									: undefined,
+							});
+						})()
+					: await (async () => {
+							// Reuse the participant checks, tenant scope and delivery policy of reads.
+							const { getProcedure, listUndeliveredProcedure } =
+								await import("../work-interactions");
+							const detail = await call(
+								getProcedure,
+								{ requestId: input.interactionId! },
+								{ context },
+							);
+							const prior = cursor
+								? InteractionWaitCursorSchema.parse(cursor)
+								: undefined;
+							const sessionId = detail.request.metadata?.sessionId;
+							const answers =
+								typeof sessionId === "string"
+									? await call(
+											listUndeliveredProcedure,
+											{ sessionId, limit: 50 },
+											{ context },
+										)
+									: { data: [] };
+							const next = {
+								interactionId: detail.request.id,
+								version: detail.request.version,
+								state: detail.effectiveState,
+								draftId: detail.latestDraft?.id ?? null,
+							};
+							const changed = prior
+								? JSON.stringify(prior) !== JSON.stringify(next)
+								: next.state !== "open" || next.draftId !== null;
+							return {
+								cursor: next,
+								changes: [
+									...(changed
+										? [
+												{
+													kind: "event" as const,
+													id: next.interactionId,
+													type: `interaction.${next.state}`,
+												},
+											]
+										: []),
+									...answers.data.map((answer) => ({
+										kind: "response" as const,
+										id: answer.responseId,
+										type: "answer",
+									})),
+								],
+							};
+						})();
+				cursor = page.cursor;
+				if (page.changes.length) return { reason: "changed" as const, ...page };
+				const remaining = deadline - Date.now();
+				if (remaining <= 0) return { reason: "timeout" as const, ...page };
+				if (subscription && item) {
+					// Workers other than this one do not announce yet, so a quiet
+					// sleep ends in a read after WAIT_SIGNAL_MAX_MS. A watched request
+					// can change state, or expire, without a Work event, so it keeps
+					// the poll interval as its bound.
+					const wake = await subscription.next(
+						Math.min(
+							remaining,
+							input.interactionId ? WAIT_POLL_MAX_MS : WAIT_SIGNAL_MAX_MS,
+						),
+						signal,
+					);
+					if (wake === "closed") {
+						subscription.close();
+						subscription = await subscribeToWorkItemChanges(context.env, {
 							orgId: item.orgId,
 							workItemId: item.id,
-							interactionId: input.interactionId,
-							cursor: cursor
-								? WorkItemWaitCursorSchema.parse(cursor)
-								: undefined,
 						});
-					})()
-				: await (async () => {
-						// Reuse the participant checks, tenant scope and delivery policy of reads.
-						const { getProcedure, listUndeliveredProcedure } =
-							await import("../work-interactions");
-						const detail = await call(
-							getProcedure,
-							{ requestId: input.interactionId! },
-							{ context },
-						);
-						const prior = cursor
-							? InteractionWaitCursorSchema.parse(cursor)
-							: undefined;
-						const sessionId = detail.request.metadata?.sessionId;
-						const answers =
-							typeof sessionId === "string"
-								? await call(
-										listUndeliveredProcedure,
-										{ sessionId, limit: 50 },
-										{ context },
-									)
-								: { data: [] };
-						const next = {
-							interactionId: detail.request.id,
-							version: detail.request.version,
-							state: detail.effectiveState,
-							draftId: detail.latestDraft?.id ?? null,
-						};
-						const changed = prior
-							? JSON.stringify(prior) !== JSON.stringify(next)
-							: next.state !== "open" || next.draftId !== null;
-						return {
-							cursor: next,
-							changes: [
-								...(changed
-									? [
-											{
-												kind: "event" as const,
-												id: next.interactionId,
-												type: `interaction.${next.state}`,
-											},
-										]
-									: []),
-								...answers.data.map((answer) => ({
-									kind: "response" as const,
-									id: answer.responseId,
-									type: "answer",
-								})),
-							],
-						};
-					})();
-			cursor = page.cursor;
-			if (page.changes.length) return { reason: "changed" as const, ...page };
-			const remaining = deadline - Date.now();
-			if (remaining <= 0) return { reason: "timeout" as const, ...page };
-			await new Promise<void>((resolve, reject) => {
-				const abort = () => {
-					clearTimeout(timer);
-					reject(signal?.reason);
-				};
-				const timer = setTimeout(
-					() => {
-						signal?.removeEventListener("abort", abort);
-						resolve();
-					},
-					Math.min(pollMs, remaining),
-				);
-				signal?.addEventListener("abort", abort, { once: true });
-				if (signal?.aborted) abort();
-			});
-			pollMs = Math.min(pollMs * 2, WAIT_POLL_MAX_MS);
+					} else if (wake === "timeout" && Date.now() >= deadline)
+						// The caller's next wait reads first, so a closing read here
+						// would only repeat it.
+						return { reason: "timeout" as const, ...page };
+					continue;
+				}
+				await new Promise<void>((resolve, reject) => {
+					const abort = () => {
+						clearTimeout(timer);
+						reject(signal?.reason);
+					};
+					const timer = setTimeout(
+						() => {
+							signal?.removeEventListener("abort", abort);
+							resolve();
+						},
+						Math.min(pollMs, remaining),
+					);
+					signal?.addEventListener("abort", abort, { once: true });
+					if (signal?.aborted) abort();
+				});
+				pollMs = Math.min(pollMs * 2, WAIT_POLL_MAX_MS);
+			}
+		} finally {
+			subscription?.close();
 		}
 	},
 );
 
 const WAIT_POLL_INITIAL_MS = 1_000;
 const WAIT_POLL_MAX_MS = 5_000;
+/** Longest a subscribed wait sleeps without a wake before it reads anyway. */
+const WAIT_SIGNAL_MAX_MS = 10_000;

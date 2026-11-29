@@ -38,6 +38,7 @@ import {
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
 import { buildCardRevisionLearningStatement } from "./card-revisions";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** A JSON parameter, or SQL NULL; INSERT ... SELECT casts it to the target column. */
 function jsonOrNull(db: object, value: unknown): SQL {
@@ -152,6 +153,7 @@ export async function saveOutbound(
 		};
 	},
 ) {
+	noteWorkItemChange(p.orgId, p.workItemId);
 	const nextVersion = p.expectedVersion + 1;
 	if (containsCardSecret([p.state.draft, p.response, p.revisionFeedback]))
 		throw new Error(CARD_SECRET_MESSAGE);

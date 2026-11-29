@@ -88,6 +88,7 @@ import {
 	canonicalWorkPartyOwner,
 	workPartyKey,
 } from "../external-agent-identity/canonical-party";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 export type WorkAdmissionRejectionCode =
 	| "not_accepted"
@@ -1102,6 +1103,7 @@ function buildWorkAdmissionStatements(
 	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
 	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
 	const item = eligibility.item;
+	noteWorkItemChange(p.orgId, p.workItemId);
 	const explicitTerms = item.acceptanceContract?.taskContract;
 	// Default terms authorize no additional model usage. Owners can allocate it explicitly.
 	const terms: TaskContractTerms = explicitTerms ?? {

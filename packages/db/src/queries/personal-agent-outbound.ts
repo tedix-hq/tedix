@@ -49,6 +49,7 @@ import {
 	currentConfirmationEvent,
 	observationEvent,
 } from "./work-items/observation-ledger";
+import { noteWorkItemChange } from "../core-store/work-change";
 
 export interface PersonalAgentOutcomeSource {
 	orgId: string;
@@ -402,6 +403,7 @@ export async function recordPersonalAgentOutcome(
 ) {
 	const { cfg } = outboundAliases(db);
 	const workEvents = coreTable(db, d1WorkEvents);
+	noteWorkItemChange(orgId, outcome.workItemId);
 	const workItemComments = coreTable(db, d1WorkItemComments);
 	await db.batch([
 		db
@@ -557,6 +559,7 @@ export async function claimPersonalAgentEmail(
 	e: PersonalAgentEnrollment,
 	outcome: PersonalAgentOutcome,
 ) {
+	noteWorkItemChange(e.orgId, outcome.workItemId);
 	const workEvents = coreTable(db, d1WorkEvents);
 	const { cfg } = outboundAliases(db);
 	const rows = await db
@@ -679,6 +682,7 @@ export async function acknowledgePersonalAgentOutcome(
 		)
 		.limit(1);
 	if (!rows[0]) return false;
+	noteWorkItemChange(p.orgId, rows[0].workItemId);
 	await db
 		.insert(workEvents)
 		.select(

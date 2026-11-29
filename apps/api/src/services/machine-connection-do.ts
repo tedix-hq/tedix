@@ -7,6 +7,11 @@
  * The socket is accepted for hibernation and pings are answered without
  * waking the object, so a connection with no calls costs nothing.
  *
+ * The same class also carries Work change signals, under object names of
+ * their own (see `work-change-signal.ts`), so `workItems.wait` can sleep on a
+ * hibernated socket instead of polling the database. Reusing this binding
+ * spares installations a new Durable Object binding.
+ *
  * This file is loaded at Worker startup: it imports the database and the
  * round only when a call or an answer arrives.
  */
@@ -16,6 +21,11 @@ import type {
 	MachineConnectionIdentity,
 	PushedMachineToolCall,
 } from "./machine-connections";
+import {
+	WORK_CHANGE_MESSAGE,
+	WORK_CHANGE_SUBSCRIBE_HEADER,
+	WORK_CHANGE_TAG,
+} from "./work-change-signal";
 
 export const MACHINE_CONNECTION_IDENTITY_HEADER = "X-Tedix-Machine-Connection";
 /** The machine pings every 30 s; silence makes it unavailable for pushes. */
@@ -36,6 +46,8 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 
 	/** The upgrade, already checked by the connect route, which names the machine. */
 	override async fetch(request: Request): Promise<Response> {
+		if (request.headers.has(WORK_CHANGE_SUBSCRIBE_HEADER))
+			return this.#subscribeToWorkChanges(request);
 		const stamped = request.headers.get(MACHINE_CONNECTION_IDENTITY_HEADER);
 		if (
 			request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
@@ -60,6 +72,31 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		// Calls that waited while the machine was away go out at once.
 		this.#state.waitUntil(this.push().catch(() => false));
 		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	/**
+	 * A waiter's subscription to one Work Item's changes. The socket is
+	 * accepted for hibernation, so an idle wait costs the object nothing; the
+	 * waiter's read happens only after this answers, so no announcement that
+	 * follows the read can be missed.
+	 */
+	#subscribeToWorkChanges(request: Request): Response {
+		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+			return new Response("Expected a WebSocket upgrade", { status: 426 });
+		const { 0: client, 1: server } = new WebSocketPair();
+		this.#state.acceptWebSocket(server, [WORK_CHANGE_TAG]);
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	/** A write to this object's Work Item committed: wake every waiter. */
+	async announceWorkChange(): Promise<void> {
+		for (const socket of this.#state.getWebSockets(WORK_CHANGE_TAG)) {
+			try {
+				socket.send(WORK_CHANGE_MESSAGE);
+			} catch {
+				// The waiter left; its close cleans up.
+			}
+		}
 	}
 
 	#open(): { socket: WebSocket; identity: Attachment } | null {

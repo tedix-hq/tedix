@@ -4,6 +4,7 @@ import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { workEvents as d1WorkEvents } from "../../schema/work-items";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 async function delegationEventId(key: string): Promise<string> {
 	const hex = await sha256Hex(key);
@@ -31,6 +32,7 @@ export async function recordDelegationFyi(
 		fyi: DelegationFyi;
 	},
 ) {
+	noteWorkItemChange(input.orgId, input.workItemId);
 	const summary = `Delegated “${input.fyi.task.slice(0, 100)}” to ${input.fyi.tediName}: ${input.fyi.outcome}.`;
 	await db
 		.insert(coreTable(db, d1WorkEvents))
@@ -99,6 +101,7 @@ export async function recordDelegationAutonomyFeedback(
 	},
 ) {
 	const source = await readDelegationFyi(db, input);
+	noteWorkItemChange(input.orgId, input.workItemId);
 	const fyi = source?.payload.delegationFyi;
 	if (
 		!fyi ||

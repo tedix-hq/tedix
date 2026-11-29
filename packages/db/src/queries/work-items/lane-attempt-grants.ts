@@ -8,6 +8,7 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { WorkControlError } from "./factory-validation";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** Admission adds one Attempt to the lane budget for each of these events. */
 export const LANE_ATTEMPT_GRANTED = "lane.attempt_granted";
@@ -32,6 +33,7 @@ export async function grantLaneAttempt(
 ) {
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workEvents = coreTable(db, d1WorkEvents);
+	noteWorkItemChange(p.orgId, p.workItemId);
 	const workItems = coreTable(db, d1WorkItems);
 	const [grant] = await db
 		.insert(workEvents)

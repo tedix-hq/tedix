@@ -15,7 +15,25 @@ const mocks = vi.hoisted(() => ({
 	item: vi.fn(),
 	detail: vi.fn(),
 	answers: vi.fn(),
+	reads: 0,
+	afterRead: undefined as undefined | (() => Promise<void>),
 }));
+vi.mock("@tedix/db/queries/work-items/wait", async (original) => {
+	const real =
+		await original<typeof import("@tedix/db/queries/work-items/wait")>();
+	return {
+		readWorkWaitPage: async (
+			...args: Parameters<typeof real.readWorkWaitPage>
+		) => {
+			mocks.reads++;
+			const page = await real.readWorkWaitPage(...args);
+			const hook = mocks.afterRead;
+			mocks.afterRead = undefined;
+			await hook?.();
+			return page;
+		},
+	};
+});
 vi.mock("@tedix/db/queries/work-items/crud", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/work-items/crud")>()),
 	getWorkItemById: mocks.item,
@@ -27,6 +45,11 @@ vi.mock("../work-interactions", async () => {
 		listUndeliveredProcedure: os.handler(() => mocks.answers()),
 	};
 });
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	installWorkItemChangeSink,
+	noteWorkItemChange,
+} from "@tedix/db/core-store/work-change";
 import { waitProcedure } from "./wait";
 
 const id = "11111111-1111-4111-8111-111111111111";
@@ -78,11 +101,50 @@ beforeEach(() => {
 		},
 	} as BaseContext;
 	mocks.item.mockResolvedValue({ id, orgId });
+	mocks.reads = 0;
 });
 afterEach(() => {
 	vi.useRealTimers();
+	installWorkItemChangeSink();
 	sqlite.close();
 });
+/**
+ * Stands in for the MACHINE_CONNECTIONS objects: each subscription is a
+ * socket, and an announcement messages every socket open for its name.
+ */
+function connectSignalHub() {
+	const sockets = new Map<string, Set<EventTarget>>();
+	context.env = {
+		MACHINE_CONNECTIONS: {
+			idFromName: (name: string) => name,
+			get: (name: string) => ({
+				fetch: async () => {
+					const socket = Object.assign(new EventTarget(), {
+						accept() {},
+						close() {
+							sockets.get(name)?.delete(socket);
+						},
+					});
+					sockets.set(name, (sockets.get(name) ?? new Set()).add(socket));
+					return { status: 101, webSocket: socket };
+				},
+			}),
+		},
+	} as unknown as BaseContext["env"];
+	installWorkItemChangeSink((changes) => {
+		for (const change of changes)
+			for (const socket of sockets.get(
+				`work-change:${change.orgId}:${change.workItemId}`,
+			) ?? [])
+				socket.dispatchEvent(new Event("message"));
+	});
+}
+/** A writer's scope: the write, its note, and the announcement once it settles. */
+const write = (eventId: string) =>
+	withCoreStore({}, async () => {
+		event(eventId);
+		noteWorkItemChange(orgId, id);
+	});
 function event(eventId: string, itemId = id, organization = orgId) {
 	sqlite
 		.prepare(
@@ -293,4 +355,72 @@ it("the same wait wakes on an older session answer and preserves canonical acces
 	await expect(
 		client().wait({ interactionId, timeoutMs: 0 }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+it("a write that commits just after the wait's read still wakes it", async () => {
+	vi.useFakeTimers();
+	connectSignalHub();
+	const baseline = await client().wait({ id, timeoutMs: 0 });
+	mocks.reads = 0;
+	// The read has taken its snapshot; the write lands before the wait sleeps.
+	mocks.afterRead = () => write("late");
+	let settled = false;
+	const pending = client()
+		.wait({ id, cursor: baseline.cursor, timeoutMs: 20_000 })
+		.then((result) => {
+			settled = true;
+			return result;
+		});
+	await vi.advanceTimersByTimeAsync(10);
+	expect(settled).toBe(true);
+	expect(await pending).toMatchObject({
+		reason: "changed",
+		changes: [{ kind: "event", id: "late" }],
+	});
+	expect(mocks.reads).toBe(2);
+});
+it("a subscribed wait wakes on a write and otherwise reads every 10 s", async () => {
+	vi.useFakeTimers();
+	connectSignalHub();
+	const baseline = await client().wait({ id, timeoutMs: 0 });
+	mocks.reads = 0;
+	const pending = client().wait({
+		id,
+		cursor: baseline.cursor,
+		timeoutMs: 25_000,
+	});
+	await vi.advanceTimersByTimeAsync(5_000);
+	await write("woken");
+	const woken = await pending;
+	expect(woken.changes).toEqual([
+		{ kind: "event", id: "woken", type: "work.completed" },
+	]);
+	expect(mocks.reads).toBe(2);
+	mocks.reads = 0;
+	const idle = client().wait({ id, cursor: woken.cursor, timeoutMs: 25_000 });
+	await vi.advanceTimersByTimeAsync(25_000);
+	expect(await idle).toMatchObject({ reason: "timeout", changes: [] });
+	// Reads at 0, 10 and 20 s; none at the deadline.
+	expect(mocks.reads).toBe(3);
+});
+it("a write from a Worker that does not announce is seen within 10 s", async () => {
+	vi.useFakeTimers();
+	connectSignalHub();
+	const baseline = await client().wait({ id, timeoutMs: 0 });
+	let settled = false;
+	const pending = client()
+		.wait({ id, cursor: baseline.cursor, timeoutMs: 25_000 })
+		.then((result) => {
+			settled = true;
+			return result;
+		});
+	await vi.advanceTimersByTimeAsync(1_000);
+	event("unannounced");
+	await vi.advanceTimersByTimeAsync(8_999);
+	expect(settled).toBe(false);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(await pending).toMatchObject({
+		reason: "changed",
+		changes: [{ kind: "event", id: "unannounced" }],
+	});
 });

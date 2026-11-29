@@ -17,6 +17,7 @@ import {
 import type { SupportConfiguration } from "@tedix/api-contract/schemas/support";
 import { workItemPurposeFor } from "./work-items/purpose";
 import { resolveWorkItemSteward } from "./work-items/stewardship";
+import { noteWorkItemChange } from "../core-store/work-change";
 
 export class SupportStateError extends Error {}
 
@@ -100,6 +101,7 @@ export async function repairSupportWorkPurpose(
 			work.projectId,
 			p.now,
 		);
+		noteWorkItemChange(target.orgId, target.id);
 		await db.batch([
 			db
 				.update(workItems)
@@ -495,6 +497,7 @@ export async function updateSupportTicket(
 	);
 	const workId = p.publicComment ? old.workItemId : old.mirrorWorkItemId;
 	const orgId = p.publicComment ? old.orgId : old.platformOrgId;
+	noteWorkItemChange(old.platformOrgId, old.mirrorWorkItemId);
 	const [changed] = await db.batch([
 		db
 			.update(supportTickets)

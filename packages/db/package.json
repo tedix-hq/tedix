@@ -12,6 +12,7 @@
 		"./core-store/cached": "./src/core-store/cached.ts",
 		"./core-store/dialect": "./src/core-store/dialect.ts",
 		"./core-store/scope": "./src/core-store/scope.ts",
+		"./core-store/work-change": "./src/core-store/work-change.ts",
 		"./schema-pg/core": "./src/schema-pg/core.ts",
 		"./schema-pg/retention-partitions": "./src/schema-pg/retention-partitions.ts",
 		"./test/pglite-facade": "./src/test/pglite-facade.ts",

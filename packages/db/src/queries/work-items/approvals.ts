@@ -57,6 +57,7 @@ import { areSameWorkParty } from "../external-agent-identity/canonical-party";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
 import { getActiveOrganizationPolicyPack } from "../kernel-runtime-support";
 import { tedis as d1Tedis } from "../../schema/tedis";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 export interface ProposeWorkApprovalParams {
 	id: string;
@@ -440,6 +441,7 @@ export async function decideWorkApproval(
 					proposal.proposal.acceptanceContract,
 				)
 			: undefined;
+	noteWorkItemChange(p.orgId, proposal.workItemId);
 	const resolvedVersion = p.expectedVersion + 1;
 	const decisionInsert = db
 		.insert(workApprovalDecisions)

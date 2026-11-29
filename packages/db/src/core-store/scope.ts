@@ -27,6 +27,7 @@ import {
 	configureAuditDelivery,
 	withAuditDelivery,
 } from "../queries/audit-delivery-context";
+import { collectWorkItemChanges } from "./work-change";
 
 export interface CoreStoreScope {
 	db: DbClient;
@@ -91,7 +92,14 @@ export async function withCoreStore<T>(
 	 */
 	fresh = false,
 ): Promise<T> {
-	if (isD1CoreStore(env)) return withAuditDelivery(env, fn);
+	if (isD1CoreStore(env)) {
+		const notes = collectWorkItemChanges(() => withAuditDelivery(env, fn));
+		try {
+			return await notes.result;
+		} finally {
+			notes.flush();
+		}
+	}
 	// A nested scope (an entrypoint wrapping serveFetch, say) reuses the open
 	// client instead of holding a second one for the same request.
 	if (!fresh && storage.getStore()) return await fn();
@@ -103,12 +111,15 @@ export async function withCoreStore<T>(
 	configureAuditDelivery(store.db, env);
 	const background: Promise<unknown>[] = [];
 	const startedAt = Date.now();
+	// Writes announce their Work Items once they have settled: after `fn`, and
+	// again after background work that wrote later.
+	const notes = collectWorkItemChanges(() =>
+		storage.run({ db: store.db, close: store.close, background }, fn),
+	);
 	try {
-		return await storage.run(
-			{ db: store.db, close: store.close, background },
-			fn,
-		);
+		return await notes.result;
 	} finally {
+		notes.flush();
 		const queries = store.stats?.queries ?? 0;
 		const wallMs = Date.now() - startedAt;
 		if (queries >= HEAVY_SCOPE_QUERIES || wallMs >= HEAVY_SCOPE_WALL_MS)
@@ -134,8 +145,12 @@ export async function withCoreStore<T>(
 							sleep(Math.max(0, deadline - Date.now())),
 						]);
 					}
+					notes.flush();
 					await sleep(graceMs);
-				})().finally(() => store.close()),
+				})().finally(() => {
+					notes.flush();
+					return store.close();
+				}),
 			);
 		} else await store.close();
 	}

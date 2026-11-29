@@ -27,6 +27,7 @@ import { workInteractions as d1WorkInteractions } from "../../schema/work-factor
 import { tedis as d1Tedis } from "../../schema/tedis";
 import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
 import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** Lane Attempts carry metadata.lane = true; SQLite reads JSON true as 1. */
 function isLane(db: object, metadata: SQLWrapper): SQL {
@@ -109,6 +110,7 @@ export async function recordStaleLanes(
 		.select({
 			id: workAttempts.id,
 			orgId: workAttempts.orgId,
+			workItemId: workAttempts.workItemId,
 			heartbeatAt: workAttempts.heartbeatAt,
 		})
 		.from(workAttempts)
@@ -147,6 +149,7 @@ export async function recordStaleLanes(
 			)
 			.returning({ id: workEvents.id });
 		recorded += rows.length;
+		if (rows.length) noteWorkItemChange(candidate.orgId, candidate.workItemId);
 	}
 	return recorded;
 }

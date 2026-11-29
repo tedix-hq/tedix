@@ -59,6 +59,7 @@ import {
 import { WorkControlError } from "./factory-validation";
 import { selectedStoredColumns } from "./factory-state";
 import { tedis } from "../../schema/tedis";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** Response `metadata.source` of an auto draft answering in the tedi's name. */
 export const AUTO_REPLY_SOURCE = "auto-reply";
@@ -864,6 +865,7 @@ export async function recordAutoReplyDelivery(
 			"CONFLICT",
 			"Question was answered before the draft was delivered",
 		);
+	noteWorkItemChange(p.orgId, request.workItemId);
 	if (!(await decisionSourcesCurrent(db, p.orgId, request)))
 		throw new WorkControlError("CONFLICT", DECISION_SOURCE_CHANGED);
 	const { sessionId, host } = request.metadata;

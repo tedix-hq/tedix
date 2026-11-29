@@ -126,6 +126,7 @@ import {
 	requireWorkCase,
 	requireWorkItem,
 } from "./factory-validation";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 export type InteractionActor = {
 	type: "user" | "tedi" | "external_agent" | "system";
@@ -961,6 +962,7 @@ export async function respondToWorkInteraction(
 			"CONFLICT",
 			"Interaction is no longer respondable",
 		);
+	noteWorkItemChange(p.orgId, request.workItemId);
 	if (
 		request.targetType !== p.responder.type ||
 		request.targetId !== p.responder.id

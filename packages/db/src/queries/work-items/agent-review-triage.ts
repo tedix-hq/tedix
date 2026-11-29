@@ -9,6 +9,7 @@ import {
 
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonParameter } from "../../core-store/dialect";
+import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** Materialize a bounded recent window before examining comments; never scan the project history. */
 // Raw: both CTEs need AS MATERIALIZED, which Drizzle $with cannot emit; flattened, each comment subquery runs repeatedly.
@@ -125,6 +126,7 @@ export async function recordAgentReviewTriageNotice(
 		at: string;
 	},
 ) {
+	noteWorkItemChange(p.orgId, p.workItemId);
 	const workEvents = coreTable(db, d1WorkEvents);
 	const hash = await sha256Hex(
 		`${p.orgId}:${p.projectId}:agent-review:digest:${p.at.slice(0, 10)}`,

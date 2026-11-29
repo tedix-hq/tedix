@@ -137,6 +137,7 @@ export function lifecycleEventInsert(
 	const storeWorkEvents = coreTable(db, workEvents);
 	const storeWorkItems = coreTable(db, workItems);
 	const eventId = crypto.randomUUID();
+	noteWorkItemChange(params.orgId, params.workItemId);
 	return db.insert(storeWorkEvents).select(
 		db
 			.select({
@@ -840,6 +841,7 @@ import {
 	type WorkActor,
 	WorkFactoryError,
 } from "./factory-state";
+import { noteWorkItemChange } from "../../core-store/work-change";
 export async function acceptWorkItem(
 	db: DbQueryClient,
 	params: {
