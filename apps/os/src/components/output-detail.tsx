@@ -6,7 +6,12 @@ import type {
 	OsOutput,
 	OsOutputRevision,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import {
+	Link,
+	useNavigate,
+	useParams,
+	useSearch,
+} from "@tanstack/react-router";
 import { useEffect } from "react";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Button } from "@/components/kumo/button";
@@ -39,6 +44,7 @@ import {
 	workspaceDetailQueryOptions,
 } from "@/lib/os-query-options";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
 import { relativeTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 
@@ -48,16 +54,29 @@ export function OutputDetailPage() {
 	const { outputId } = useParams({
 		from: "/_session/_tenant/outputs_/$outputId",
 	});
-	return <OutputDetail outputId={outputId} key={outputId} />;
+	const { view } = useSearch({ from: "/_session/_tenant/outputs_/$outputId" });
+	return (
+		<OutputDetail
+			outputId={outputId}
+			readOnly={view === READ_ONLY_OUTPUT_VIEW}
+			key={outputId}
+		/>
+	);
 }
 
 /**
  * The saved version of an output. Doc, Sheet and Slides are edited only in
  * their workspace gadget, so an output in an active workspace opens there:
- * old `/outputs/<id>` links land in the editor. Outputs outside a workspace
- * stay readable here.
+ * old `/outputs/<id>` links land in the editor. Outputs outside a workspace,
+ * and any output asked for with `?view=read`, stay readable here.
  */
-function OutputDetail({ outputId }: { outputId: string }) {
+function OutputDetail({
+	outputId,
+	readOnly,
+}: {
+	outputId: string;
+	readOnly: boolean;
+}) {
 	const detail = useQuery(outputDetailQueryOptions(outputId));
 	const workspaceId = detail.data?.output.workspaceId ?? "";
 	const workspace = useQuery({
@@ -70,7 +89,9 @@ function OutputDetail({ outputId }: { outputId: string }) {
 			: null;
 	const navigate = useNavigate();
 	const openInWorkspace =
-		activeWorkspace !== null && detail.data?.output.status === "active";
+		!readOnly &&
+		activeWorkspace !== null &&
+		detail.data?.output.status === "active";
 	useEffect(() => {
 		if (!openInWorkspace || !activeWorkspace) return;
 		void navigate({

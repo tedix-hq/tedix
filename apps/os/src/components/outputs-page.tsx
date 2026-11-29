@@ -9,6 +9,7 @@ import {
 	CaretDown,
 	Clock,
 	DotsThree,
+	Eye,
 	FileText,
 	FolderOpen,
 	List as ListIcon,
@@ -21,7 +22,12 @@ import {
 	User,
 	VideoCamera,
 } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type {
 	OsOutputLibraryItem,
@@ -88,7 +94,13 @@ import {
 	osQuery,
 	osQueryKeys,
 } from "@/lib/os-query-options";
-import { outputOpenAffordance } from "@/lib/output-navigation";
+import {
+	canEditOutputs,
+	outputOpenAffordance,
+	type OutputOpenAffordance,
+	READ_ONLY_OUTPUT_VIEW,
+} from "@/lib/output-navigation";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -179,8 +191,10 @@ function outputMetric(preview: OsOutputLibraryPreview): string {
 }
 
 type OutputActions = {
+	affordance: OutputOpenAffordance;
 	onOpen: () => void;
 	onOpenStandalone: () => void;
+	onOpenReadOnly: () => void;
 	onOpenWorkspace: () => void;
 	onRename: () => void;
 	onShare: () => void;
@@ -194,7 +208,7 @@ type OutputActions = {
  * which is why Share lives in the menu and not as a button beside Open.
  */
 function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
-	const affordance = outputOpenAffordance(props.item);
+	const { affordance } = props;
 	const opensInWorkspace = affordance.target.kind === "workspace";
 	const contentAvailable = props.item.preview.kind !== "unavailable";
 	const archived = props.item.output.status === "archived";
@@ -210,7 +224,7 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 					onClick={props.onOpen}
 					className="output-card-open static after:absolute after:inset-px after:content-['']"
 				>
-					Open
+					{affordance.openLabel}
 				</Button>
 			) : null}
 			<DropdownMenu>
@@ -241,9 +255,17 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 					) : null}
 					{contentAvailable && opensInWorkspace ? (
 						<>
-							<DropdownMenuItem onClick={props.onOpenStandalone}>
-								<ArrowSquareOut size={14} /> Open standalone
-							</DropdownMenuItem>
+							{/* Slides get a real read-only view. Other files keep the
+							    standalone route, which opens their workspace editor. */}
+							{affordance.readOnlyLabel ? (
+								<DropdownMenuItem onClick={props.onOpenReadOnly}>
+									<Eye size={14} /> {affordance.readOnlyLabel}
+								</DropdownMenuItem>
+							) : (
+								<DropdownMenuItem onClick={props.onOpenStandalone}>
+									<ArrowSquareOut size={14} /> Open standalone
+								</DropdownMenuItem>
+							)}
 							<DropdownMenuItem onClick={props.onOpenWorkspace}>
 								<FolderOpen size={14} /> Open workspace
 							</DropdownMenuItem>
@@ -278,10 +300,9 @@ function OutputCard(
 	const { item, layout, ...actions } = props;
 	const Icon = KIND_ICONS[item.output.kind];
 	const provenance = workspaceLabel(item);
-	const affordance = outputOpenAffordance(item);
 	const contentAvailable = item.preview.kind !== "unavailable";
 	const cardLabel = contentAvailable
-		? affordance.cardLabel
+		? actions.affordance.cardLabel
 		: `${item.output.title} — source access unavailable`;
 	const menu = <OutputMenu item={item} {...actions} />;
 	if (layout === "list") {
@@ -562,6 +583,10 @@ export function OutputsPage() {
 	const EmptyIcon = SURFACE_ICONS.outputs;
 	const navigate = useNavigate();
 	const apps = useLibraryApps();
+	// Until permissions load, nobody is promised editing.
+	const canEdit = canEditOutputs(
+		useOsOperationalContext().data?.authority.permissions,
+	);
 	const queryClient = useQueryClient();
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState<KindFilter>("all");
@@ -719,13 +744,51 @@ export function OutputsPage() {
 			inKind.filter((item) => item.scope === "organization").length +
 			appsInKind.filter((item) => item.scope === "organization").length,
 	};
+	// Slides say Edit only where the person builds in the workspace: a
+	// view-only ("use") member is never promised editing.
+	const slideWorkspaceIds = canEdit
+		? [
+				...new Set(
+					allItems.flatMap((item) =>
+						item.output.kind === "presentation" &&
+						item.workspace?.status === "active"
+							? [item.workspace.id]
+							: [],
+					),
+				),
+			]
+		: [];
+	const workspaceAccess = useQueries({
+		queries: slideWorkspaceIds.map((workspaceId) =>
+			osQuery.osCollaborators.access.queryOptions({
+				input: { workspaceId },
+				staleTime: 30_000,
+				retry: false,
+			}),
+		),
+	});
+	const editableWorkspaceIds = new Set(
+		slideWorkspaceIds.filter(
+			(_, index) => workspaceAccess[index]?.data?.role === "build",
+		),
+	);
+	const affordanceOf = (item: OsOutputLibraryItem) =>
+		outputOpenAffordance(item, {
+			canEdit: editableWorkspaceIds.has(item.workspace?.id ?? ""),
+		});
 	const openStandaloneOutput = (item: OsOutputLibraryItem) =>
 		void navigate({
 			to: "/outputs/$outputId",
 			params: { outputId: item.output.id },
 		});
+	const openReadOnlyOutput = (item: OsOutputLibraryItem) =>
+		void navigate({
+			to: "/outputs/$outputId",
+			params: { outputId: item.output.id },
+			search: { view: READ_ONLY_OUTPUT_VIEW },
+		});
 	const openOutput = (item: OsOutputLibraryItem) => {
-		const { target } = outputOpenAffordance(item);
+		const { target } = affordanceOf(item);
 		if (target.kind === "workspace") {
 			void navigate({
 				to: "/workspace/$workspaceId",
@@ -924,8 +987,10 @@ export function OutputsPage() {
 							key={item.output.id}
 							item={item}
 							layout={layout}
+							affordance={affordanceOf(item)}
 							onOpen={() => openOutput(item)}
 							onOpenStandalone={() => openStandaloneOutput(item)}
+							onOpenReadOnly={() => openReadOnlyOutput(item)}
 							onOpenWorkspace={() => openWorkspace(item)}
 							onRename={() => {
 								rename.reset();

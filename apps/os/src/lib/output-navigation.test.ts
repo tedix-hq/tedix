@@ -98,9 +98,41 @@ describe("outputOpenAffordance", () => {
 				workspaceId: WORKSPACE_ID,
 				search: { workpiece: `output:${OUTPUT_ID}`, pane: "workpiece" },
 			},
+			openLabel: "Open",
 			cardLabel: "Open Weekly report in Q3 planning",
 			menuLabel: "Open in workspace",
+			readOnlyLabel: null,
 		});
+	});
+
+	it("says Edit for slides only to an editor and always offers a read-only view", () => {
+		const deck = {
+			output: { ...output, kind: "presentation" as const, title: "Board deck" },
+			workspace: {
+				id: WORKSPACE_ID,
+				name: "Q3 planning",
+				status: "active" as const,
+			},
+		};
+		expect(outputOpenAffordance(deck, { canEdit: true })).toMatchObject({
+			openLabel: "Edit",
+			cardLabel: "Edit Board deck in Q3 planning",
+			menuLabel: "Edit in workspace",
+			readOnlyLabel: "View read-only",
+		});
+		expect(outputOpenAffordance(deck)).toMatchObject({
+			openLabel: "Open",
+			cardLabel: "Open Board deck in Q3 planning",
+			menuLabel: "Open in workspace",
+			readOnlyLabel: "View read-only",
+		});
+		// Its own route is already the read view.
+		expect(
+			outputOpenAffordance(
+				{ ...deck, workspace: { ...deck.workspace, status: "archived" } },
+				{ canEdit: true },
+			),
+		).toMatchObject({ openLabel: "Open", readOnlyLabel: null });
 	});
 
 	it("gives a workspace-less output the same affordance at its own route", () => {
@@ -111,8 +143,10 @@ describe("outputOpenAffordance", () => {
 			}),
 		).toEqual({
 			target: { kind: "standalone", outputId: OUTPUT_ID },
+			openLabel: "Open",
 			cardLabel: "Open Weekly report",
 			menuLabel: "Open output",
+			readOnlyLabel: null,
 		});
 	});
 

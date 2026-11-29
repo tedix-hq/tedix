@@ -32,8 +32,26 @@ vi.mock("@/lib/use-library-apps", () => ({
 }));
 const navigate = vi.hoisted(() => vi.fn());
 
+const access = vi.hoisted(() => ({
+	permissions: [] as string[],
+	roles: {} as Record<string, string>,
+}));
+
 vi.mock("@/lib/api", () => ({
-	osApi: { osWorkspaces: { outputs: outputsApi } },
+	osApi: {
+		osWorkspaces: { outputs: outputsApi },
+		userSettings: {
+			getContext: async () => ({
+				authority: { role: "member", permissions: access.permissions },
+			}),
+		},
+		osCollaborators: {
+			access: async ({ workspaceId }: { workspaceId: string }) => ({
+				role: access.roles[workspaceId] ?? "use",
+				leave: { allowed: true },
+			}),
+		},
+	},
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -138,6 +156,8 @@ function clickButton(container: Element, label: string) {
 beforeEach(() => {
 	for (const method of Object.values(outputsApi)) method.mockReset();
 	navigate.mockReset();
+	access.permissions = [];
+	access.roles = {};
 	Object.defineProperty(window, "localStorage", {
 		configurable: true,
 		value: {
@@ -291,6 +311,96 @@ describe("OutputsPage", () => {
 				workpiece: `output:${OUTPUT_ID}`,
 				pane: "workpiece",
 			},
+		});
+	});
+
+	describe("Slides in an active workspace", () => {
+		const SECOND_WORKSPACE_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+		const deck = (id: string, title: string, workspaceId: string) =>
+			libraryItem({
+				output: {
+					...output,
+					id,
+					kind: "presentation",
+					title,
+					workspaceId,
+				},
+				workspace: { id: workspaceId, name: "Q3 planning", status: "active" },
+				preview: {
+					kind: "presentation",
+					title,
+					bullets: [],
+					slideCount: 2,
+				},
+			});
+		const BUILD_DECK = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
+		const USE_DECK = "aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
+
+		async function menuOf(container: Element, title: string) {
+			const more = container.querySelector<HTMLButtonElement>(
+				`button[aria-label="More actions for ${title}"]`,
+			)!;
+			await act(async () => {
+				more.click();
+			});
+			await flush();
+			return [...document.querySelectorAll('[role="menuitem"]')];
+		}
+
+		it("promises editing only where the person builds, and keeps one read-only path", async () => {
+			access.permissions = ["os:author"];
+			access.roles = { [WORKSPACE_ID]: "build", [SECOND_WORKSPACE_ID]: "use" };
+			outputsApi.library.mockResolvedValue({
+				items: [
+					deck(BUILD_DECK, "Board deck", WORKSPACE_ID),
+					deck(USE_DECK, "Shared deck", SECOND_WORKSPACE_ID),
+				],
+				truncated: false,
+			});
+			const container = renderPage();
+			await flush();
+
+			const edit = container.querySelector<HTMLButtonElement>(
+				'button[aria-label="Edit Board deck in Q3 planning"]',
+			);
+			expect(edit?.textContent).toBe("Edit");
+			const viewOnly = container.querySelector<HTMLButtonElement>(
+				'button[aria-label="Open Shared deck in Q3 planning"]',
+			);
+			expect(viewOnly?.textContent).toBe("Open");
+
+			const items = await menuOf(container, "Board deck");
+			const labels = items.map((item) => item.textContent?.trim());
+			expect(labels.slice(0, 3)).toEqual([
+				"Edit in workspace",
+				"View read-only",
+				"Open workspace",
+			]);
+			expect(labels).not.toContain("Open standalone");
+			act(() => (items[1] as HTMLElement).click());
+			expect(navigate).toHaveBeenLastCalledWith({
+				to: "/outputs/$outputId",
+				params: { outputId: BUILD_DECK },
+				search: { view: "read" },
+			});
+		});
+
+		it("never says Edit without author permission", async () => {
+			access.roles = { [WORKSPACE_ID]: "build" };
+			outputsApi.library.mockResolvedValue({
+				items: [deck(BUILD_DECK, "Board deck", WORKSPACE_ID)],
+				truncated: false,
+			});
+			const container = renderPage();
+			await flush();
+			expect(container.textContent).not.toContain("Edit");
+			const labels = (await menuOf(container, "Board deck")).map((item) =>
+				item.textContent?.trim(),
+			);
+			expect(labels.slice(0, 2)).toEqual([
+				"Open in workspace",
+				"View read-only",
+			]);
 		});
 	});
 

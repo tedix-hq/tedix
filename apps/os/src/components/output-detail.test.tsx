@@ -22,6 +22,7 @@ const harness = vi.hoisted(() => ({
 	outputId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 	detail: null as unknown,
 	workspace: null as unknown,
+	search: {} as { view?: string },
 	navigate: vi.fn(),
 }));
 
@@ -32,6 +33,7 @@ vi.mock("@tanstack/react-query", () => ({
 
 vi.mock("@tanstack/react-router", () => ({
 	useParams: () => ({ outputId: harness.outputId }),
+	useSearch: () => harness.search,
 	useNavigate: () => harness.navigate,
 	Link: ({
 		children,
@@ -176,6 +178,7 @@ beforeEach(() => {
 			},
 		},
 	};
+	harness.search = {};
 	harness.navigate.mockReset();
 });
 
@@ -273,6 +276,16 @@ describe("OutputDetailPage", () => {
 			search: { workpiece: `output:${OUTPUT_ID}`, pane: "workpiece" },
 			replace: true,
 		});
+	});
+
+	it("stays read-only for ?view=read, with a way into the workspace", () => {
+		harness.search = { view: "read" };
+		const { container } = renderPage();
+		expect(harness.navigate).not.toHaveBeenCalled();
+		expect(container.querySelector("[data-output-content]")).not.toBeNull();
+		expect(
+			container.querySelector(`a[href="/workspace/$workspaceId"]`)?.textContent,
+		).toContain("Open in workspace");
 	});
 
 	it("keeps an output without an active workspace readable here", () => {

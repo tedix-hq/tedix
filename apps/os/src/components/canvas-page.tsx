@@ -149,7 +149,7 @@ import {
 	attachOutputEditor,
 	outputEditorKind,
 } from "@/lib/output-editor-attach";
-import { outputIdFromHref } from "@/lib/output-navigation";
+import { canEditOutputs, outputIdFromHref } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useLiveWorkspace } from "@/lib/use-live-workspace";
 import { useWorkspacePresence } from "@/lib/workspace-presence";
@@ -2001,11 +2001,8 @@ export function CanvasPage({
 	 * the read-only view.
 	 */
 	const operationalContext = useOsOperationalContext();
-	const canAttachEditor = (
-		operationalContext.data?.authority.permissions ?? []
-	).some(
-		(permission) =>
-			permission === "os:author" || permission === "settings:manage",
+	const canAttachEditor = canEditOutputs(
+		operationalContext.data?.authority.permissions,
 	);
 	const [readOnlyOutputs, setReadOnlyOutputs] = useState<ReadonlySet<string>>(
 		() => new Set(),

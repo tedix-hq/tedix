@@ -64,27 +64,61 @@ export function primaryOutputNavigationTarget(
 	return { kind: "standalone", outputId: output.id };
 }
 
+/** Whether these permissions may open a file in its workspace editor. */
+export function canEditOutputs(
+	permissions: readonly string[] | undefined,
+): boolean {
+	return (permissions ?? []).some(
+		(permission) =>
+			permission === "os:author" || permission === "settings:manage",
+	);
+}
+
+/** `/outputs/<id>` search that shows the saved file without opening its editor. */
+export const READ_ONLY_OUTPUT_VIEW = "read" as const;
+
+export type OutputOpenAffordance = {
+	target: OutputNavigationTarget;
+	/** Visible text of the card's primary button. */
+	openLabel: "Open" | "Edit";
+	cardLabel: string;
+	menuLabel: string;
+	/**
+	 * Label of the read-only view at `/outputs/<id>?view=read`, offered for
+	 * Slides whose primary destination is the workspace editor.
+	 */
+	readOnlyLabel: string | null;
+};
+
 /**
  * Derive card and menu labels from the navigation target so their wording
- * matches the destination.
+ * matches the destination. Slides in an active workspace say Edit only to
+ * someone who may edit them, and always offer a read-only view.
  */
 export function outputOpenAffordance(
 	item: Pick<OsOutputLibraryItem, "output" | "workspace">,
-): { target: OutputNavigationTarget; cardLabel: string; menuLabel: string } {
+	options: { canEdit?: boolean } = {},
+): OutputOpenAffordance {
 	const target = primaryOutputNavigationTarget(
 		item.output,
 		new Set(item.workspace?.status === "active" ? [item.workspace.id] : []),
 	);
-	if (target.kind === "workspace") {
+	const { title } = item.output;
+	if (target.kind === "standalone")
 		return {
 			target,
-			cardLabel: `Open ${item.output.title} in ${item.workspace?.name ?? "its workspace"}`,
-			menuLabel: "Open in workspace",
+			openLabel: "Open",
+			cardLabel: `Open ${title}`,
+			menuLabel: "Open output",
+			readOnlyLabel: null,
 		};
-	}
+	const slides = item.output.kind === "presentation";
+	const openLabel = slides && options.canEdit ? "Edit" : "Open";
 	return {
 		target,
-		cardLabel: `Open ${item.output.title}`,
-		menuLabel: "Open output",
+		openLabel,
+		cardLabel: `${openLabel} ${title} in ${item.workspace?.name ?? "its workspace"}`,
+		menuLabel: `${openLabel} in workspace`,
+		readOnlyLabel: slides ? "View read-only" : null,
 	};
 }
