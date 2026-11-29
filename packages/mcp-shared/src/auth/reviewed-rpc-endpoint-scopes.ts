@@ -978,6 +978,8 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workItems/getCase": "mcp:work.read",
 	"workItems/getAgentScorecard": "mcp:work.read",
 	"workItems/inspectAttemptRepository": "mcp:work.read",
+	"workItems/openAttemptWorkstationPreview": "mcp:work.read",
+	"workItems/revokeAttemptWorkstationPreview": "mcp:work.write",
 	"workItems/reportAttemptRepositoryInspection": "mcp:work.write",
 	"workItems/reviewAttemptRepository": "mcp:work.read",
 	"workItems/listAttemptProjection": "mcp:work.read",
