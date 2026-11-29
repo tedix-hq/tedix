@@ -46,9 +46,22 @@ function fakeDb() {
 }
 
 // drizzle's eq() returns an opaque SQL node; our fake `where` expects a
-// predicate, so we mock eq() to build a taskId-matching predicate.
+// predicate, so we mock eq()/and() to build column-aware row predicates.
+const columnKeys: Record<string, string> = {
+	id: "id",
+	task_id: "taskId",
+	org_id: "orgId",
+	subject_user_id: "subjectUserId",
+	cancel_requested_at: "cancelRequestedAt",
+	status: "status",
+};
 vi.mock("drizzle-orm", () => ({
-	eq: (_col: unknown, value: unknown) => (r: Row) => r.taskId === value,
+	eq: (col: unknown, value: unknown) => (r: Row) =>
+		r[columnKeys[col as string] ?? (col as string)] === value,
+	and:
+		(...conditions: Array<(r: Row) => boolean>) =>
+		(r: Row) =>
+			conditions.every((condition) => condition(r)),
 }));
 
 vi.mock("@tedix/db/client", () => ({
@@ -64,7 +77,11 @@ vi.mock("@tedix/db/core-store/client", () => ({
 
 vi.mock("@tedix/db/schema/mcp-tasks", () => ({
 	mcpTasks: {
+		id: "id",
 		taskId: "task_id",
+		orgId: "org_id",
+		subjectUserId: "subject_user_id",
+		status: "status",
 		cancelRequestedAt: "cancel_requested_at",
 	},
 }));
@@ -306,6 +323,104 @@ describe("generic task store", () => {
 		});
 		const row = rows.find((r) => r.taskId === taskId);
 		expect(row?.inputRequests).not.toHaveProperty("caller");
+	});
+
+	it("returns the existing row id instead of duplicating a handle+org on create", async () => {
+		const taskId = newGenericTaskId();
+		const first = await createGenericTask({
+			env: ENV,
+			taskId,
+			orgId: ORG,
+			appId: "app-1",
+			toolName: "do_thing",
+		});
+		const second = await createGenericTask({
+			env: ENV,
+			taskId,
+			orgId: ORG,
+			appId: "app-1",
+			toolName: "do_thing",
+		});
+		expect(second).toBe(first);
+		expect(rows.filter((r) => r.taskId === taskId)).toHaveLength(1);
+		// A different org still gets its own row under the same handle.
+		const other = await createGenericTask({
+			env: ENV,
+			taskId,
+			orgId: "other-org",
+			appId: "app-1",
+			toolName: "do_thing",
+		});
+		expect(other).not.toBe(first);
+		expect(rows.filter((r) => r.taskId === taskId)).toHaveLength(2);
+	});
+
+	it("resolves a repeated handle through the org boundary and writes only that row", async () => {
+		// Live D1 never enforced task_id uniqueness, so the same public handle
+		// can exist in several orgs. Reads and mutations must bind
+		// (handle + org) and then the resolved row id — never the bare handle.
+		const taskId = newGenericTaskId();
+		await createGenericTask({
+			env: ENV,
+			taskId,
+			orgId: ORG,
+			appId: "app-1",
+			toolName: "do_thing",
+		});
+		await createGenericTask({
+			env: ENV,
+			taskId,
+			orgId: "other-org",
+			appId: "app-1",
+			toolName: "do_thing",
+		});
+		expect((await getGenericTaskState(ENV, taskId, ORG)).status).toBe(
+			"working",
+		);
+		await cancelGenericTask(ENV, taskId, "other-org");
+		expect(
+			rows.find((r) => r.taskId === taskId && r.orgId === ORG)?.status,
+		).toBe("working");
+		expect(
+			rows.find((r) => r.taskId === taskId && r.orgId === "other-org")?.status,
+		).toBe("cancelled");
+	});
+
+	it("fails closed when a handle names more than one row in the org", async () => {
+		const taskId = newGenericTaskId();
+		// Same-org duplicate handles are ambiguous: nothing may read or mutate
+		// either row.
+		rows.push(
+			{
+				id: "row-a",
+				taskId,
+				orgId: ORG,
+				appId: "app-1",
+				toolName: "do_thing",
+				status: "working",
+				subjectUserId: null,
+			},
+			{
+				id: "row-b",
+				taskId,
+				orgId: ORG,
+				appId: "app-1",
+				toolName: "do_thing",
+				status: "working",
+				subjectUserId: null,
+			},
+		);
+		await expect(getGenericTaskState(ENV, taskId, ORG)).rejects.toMatchObject({
+			code: -32_602,
+		});
+		await expect(cancelGenericTask(ENV, taskId, ORG)).rejects.toMatchObject({
+			code: -32_602,
+		});
+		await expect(
+			updateGenericTaskInput(ENV, taskId, ORG, { answer: "yes" }),
+		).rejects.toMatchObject({ code: -32_602 });
+		expect(rows.every((r) => r.status === "working")).toBe(true);
+		expect(rows.every((r) => r.inputResponses === undefined)).toBe(true);
 	});
 
 	it("projects an expired working task as failed", async () => {

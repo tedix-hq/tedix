@@ -707,7 +707,9 @@ async function executeWithHandler(
 		const workflow = (
 			agent.env as unknown as {
 				GENERIC_TASKS_WORKFLOW?: {
-					create(opts: { params: { taskId: string } }): Promise<{
+					create(opts: {
+						params: { taskId: string; taskRowId?: string };
+					}): Promise<{
 						id: string;
 					}>;
 				};
@@ -748,7 +750,7 @@ async function executeWithHandler(
 							: {}),
 					}
 				: { authType: "service" as const, organizationId: genericTaskOrgId };
-			await createGenericTask({
+			const taskRowId = await createGenericTask({
 				env: agent.env,
 				taskId,
 				orgId: genericTaskOrgId,
@@ -775,7 +777,9 @@ async function executeWithHandler(
 				}),
 			);
 			if (workflow) {
-				const instance = await workflow.create({ params: { taskId } });
+				const instance = await workflow.create({
+					params: { taskId, taskRowId },
+				});
 				// The workflow instance id only exists after `workflow.create`, so
 				// persist it as a follow-up update on the row we just inserted. This
 				// populates the indexed `mcp_tasks.workflow_id` column for

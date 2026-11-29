@@ -148,6 +148,99 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 		});
 
+		it("binds a repeated handle to the org row and fails closed on same-org ambiguity", async () => {
+			await withCoreStore(env, async () => {
+				// Live D1 never enforced task_id uniqueness; the same public handle
+				// can exist in several orgs. Reads and writes must bind
+				// (handle + org) and then the resolved row id.
+				const taskId = `generic-${crypto.randomUUID()}`;
+				const ownRowId = await createGenericTask({
+					env,
+					taskId,
+					orgId: "org",
+					appId: "app",
+					toolName: "ask",
+				});
+				const foreignRowId = await createGenericTask({
+					env,
+					taskId,
+					orgId: "foreign",
+					appId: "app",
+					toolName: "ask",
+				});
+				expect(foreignRowId).not.toBe(ownRowId);
+				expect(await getGenericTaskState(env, taskId, "org")).toMatchObject({
+					status: "working",
+				});
+				// A cancel binds the caller's org row only.
+				expect(await cancelGenericTask(env, taskId, "foreign")).toMatchObject({
+					status: "cancelled",
+				});
+				const table = coreTable(db, mcpTasks);
+				const [own] = await db
+					.select()
+					.from(table)
+					.where(eq(table.id, ownRowId));
+				expect(own?.status).toBe("working");
+				// Re-creating the same handle+org is idempotent — no second row.
+				expect(
+					await createGenericTask({
+						env,
+						taskId,
+						orgId: "org",
+						appId: "app",
+						toolName: "ask",
+					}),
+				).toBe(ownRowId);
+
+				// A same-org duplicate makes ownership ambiguous: every read and
+				// mutation fails closed and neither row changes.
+				const ambiguousId = `generic-${crypto.randomUUID()}`;
+				await createGenericTask({
+					env,
+					taskId: ambiguousId,
+					orgId: "org",
+					appId: "app",
+					toolName: "ask",
+				});
+				await db.insert(table).values({
+					id: crypto.randomUUID(),
+					taskId: ambiguousId,
+					orgId: "org",
+					appId: "app",
+					toolName: "ask",
+					status: "working",
+				});
+				await expect(
+					getGenericTaskState(env, ambiguousId, "org"),
+				).rejects.toMatchObject({ code: -32602 });
+				await expect(
+					readGenericTaskInputSnapshot(env, ambiguousId, "org"),
+				).resolves.toBeNull();
+				await expect(
+					cancelGenericTask(env, ambiguousId, "org"),
+				).rejects.toMatchObject({ code: -32602 });
+				await expect(
+					updateGenericTaskInput(env, ambiguousId, "org", {}),
+				).rejects.toMatchObject({ code: -32602 });
+				await expect(
+					createGenericTask({
+						env,
+						taskId: ambiguousId,
+						orgId: "org",
+						appId: "app",
+						toolName: "ask",
+					}),
+				).rejects.toThrow(/ambiguous/);
+				const stuck = await db
+					.select()
+					.from(table)
+					.where(eq(table.taskId, ambiguousId));
+				expect(stuck).toHaveLength(2);
+				expect(stuck.every((row) => row.status === "working")).toBe(true);
+			});
+		});
+
 		it("enforces ownership while updating, cancelling and expiring tasks", async () => {
 			await withCoreStore(env, async () => {
 				const taskId = `generic-${crypto.randomUUID()}`;

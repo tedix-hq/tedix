@@ -72,8 +72,16 @@ import { publishMcpTaskNotification } from "../subscription-publisher";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export interface GenericTasksWorkflowParams {
-	/** Public MCP task id (`generic-<uuid>`). */
+	/** Public MCP task id (`generic-<uuid>`) — the protocol handle. */
 	taskId: string;
+	/**
+	 * Internal `mcp_tasks.id` of the exact row this run drives. `task_id` is a
+	 * public handle that can repeat across rows (the unique constraint never
+	 * existed on D1 and was dropped on Postgres), so new runs bind the row id.
+	 * Runs created before this field resolve the handle instead and proceed
+	 * only when it names exactly one row — ambiguous ownership fails closed.
+	 */
+	taskRowId?: string;
 }
 
 interface JsonRpcErrorObject {
@@ -272,7 +280,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 		event: WorkflowEvent<GenericTasksWorkflowParams>,
 		step: WorkflowStep,
 	): Promise<void> {
-		const { taskId } = event.payload;
+		const { taskId, taskRowId } = event.payload;
 
 		// Step 1 — load the task lifecycle scalars (Serializable across the step
 		// boundary). The exec-config + caller snapshots (JSON objects) are re-read
@@ -281,16 +289,41 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 			withCoreStore(this.env, async () => {
 				const db = coreDb(this.env);
 				const mcpTasks = coreTable(db, taskTable);
+				const columns = {
+					id: mcpTasks.id,
+					taskId: mcpTasks.taskId,
+					status: mcpTasks.status,
+					cancelRequestedAt: mcpTasks.cancelRequestedAt,
+					orgId: mcpTasks.orgId,
+					appId: mcpTasks.appId,
+				};
+				if (taskRowId) {
+					// Row-bound run: the caller pinned the exact row at create time.
+					// It must still be the row the public handle names.
+					const rows = await db
+						.select(columns)
+						.from(mcpTasks)
+						.where(eq(mcpTasks.id, taskRowId))
+						.limit(1);
+					const row = rows[0];
+					return row && row.taskId === taskId ? row : null;
+				}
+				// Legacy handle-only run (params written before taskRowId): the
+				// handle resolves a row only when it names exactly one — a repeated
+				// task_id makes ownership ambiguous, so fail closed rather than
+				// dispatch under an arbitrary row's org.
 				const rows = await db
-					.select({
-						status: mcpTasks.status,
-						cancelRequestedAt: mcpTasks.cancelRequestedAt,
-						orgId: mcpTasks.orgId,
-						appId: mcpTasks.appId,
-					})
+					.select(columns)
 					.from(mcpTasks)
 					.where(eq(mcpTasks.taskId, taskId))
-					.limit(1);
+					.limit(2);
+				if (rows.length > 1) {
+					console.warn(
+						"[GenericTasksWorkflow] ambiguous task handle; refusing to resolve a row",
+						{ taskId, matchingRows: rows.length },
+					);
+					return null;
+				}
 				return rows[0] ?? null;
 			}),
 		);
@@ -322,7 +355,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 							status: "cancelled",
 							updatedAt: new Date().toISOString(),
 						})
-						.where(eq(mcpTasks.taskId, taskId));
+						.where(eq(mcpTasks.id, task.id));
 				}),
 			);
 			await this.publishCurrentTaskState(taskId, task.orgId, task.appId);
@@ -351,7 +384,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 						inputRequests: mcpTasks.inputRequests,
 					})
 					.from(mcpTasks)
-					.where(eq(mcpTasks.taskId, taskId))
+					.where(eq(mcpTasks.id, task.id))
 					.limit(1);
 				const row = current[0];
 				// Row vanished (deleted/expired) — terminal no-op, do not write.
@@ -449,7 +482,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 					await db
 						.update(mcpTasks)
 						.set({ status: "cancelled", updatedAt: now })
-						.where(eq(mcpTasks.taskId, taskId));
+						.where(eq(mcpTasks.id, task.id));
 					return;
 				}
 				// A dispatch ran (completed/failed). Re-read the cancel marker here
@@ -460,13 +493,13 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 				const fresh = await db
 					.select({ cancelRequestedAt: mcpTasks.cancelRequestedAt })
 					.from(mcpTasks)
-					.where(eq(mcpTasks.taskId, taskId))
+					.where(eq(mcpTasks.id, task.id))
 					.limit(1);
 				if (fresh[0]?.cancelRequestedAt) {
 					await db
 						.update(mcpTasks)
 						.set({ status: "cancelled", updatedAt: now })
-						.where(eq(mcpTasks.taskId, taskId));
+						.where(eq(mcpTasks.id, task.id));
 					return;
 				}
 				if (outcome.kind === "completed") {
@@ -477,7 +510,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 							result: toJsonRecord(outcome.result),
 							updatedAt: now,
 						})
-						.where(eq(mcpTasks.taskId, taskId));
+						.where(eq(mcpTasks.id, task.id));
 					return;
 				}
 				await db
@@ -493,7 +526,7 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 						},
 						updatedAt: now,
 					})
-					.where(eq(mcpTasks.taskId, taskId));
+					.where(eq(mcpTasks.id, task.id));
 			}),
 		);
 		if (outcome.kind !== "noop") {

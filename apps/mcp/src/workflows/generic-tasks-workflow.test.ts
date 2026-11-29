@@ -37,9 +37,23 @@ function fakeDb() {
 	};
 }
 
+// drizzle's eq() returns an opaque SQL node; the fake `where` expects a
+// predicate, so mock eq()/and() to build column-aware row predicates.
+const columnKeys: Record<string, string> = {
+	id: "id",
+	task_id: "taskId",
+	org_id: "orgId",
+	status: "status",
+	cancel_requested_at: "cancelRequestedAt",
+};
 vi.mock("drizzle-orm", async (importOriginal) => ({
 	...(await importOriginal<typeof import("drizzle-orm")>()),
-	eq: (_col: unknown, value: unknown) => (r: Row) => r.taskId === value,
+	eq: (col: unknown, value: unknown) => (r: Row) =>
+		r[columnKeys[col as string] ?? (col as string)] === value,
+	and:
+		(...conditions: Array<(r: Row) => boolean>) =>
+		(r: Row) =>
+			conditions.every((condition) => condition(r)),
 }));
 vi.mock("@tedix/db/core-store/scope", () => ({
 	coreDb: () => fakeDb(),
@@ -50,6 +64,7 @@ vi.mock("@tedix/db/core-store/client", () => ({
 }));
 vi.mock("@tedix/db/schema/mcp-tasks", () => ({
 	mcpTasks: {
+		id: "id",
 		taskId: "task_id",
 		status: "status",
 		cancelRequestedAt: "cancel_requested_at",
@@ -100,6 +115,7 @@ function isMembersCall(call: unknown[]): boolean {
 function seedTask(overrides: Row = {}): string {
 	const taskId = `generic-${crypto.randomUUID()}`;
 	rows.push({
+		id: crypto.randomUUID(),
 		taskId,
 		status: "working",
 		cancelRequestedAt: null,
@@ -259,6 +275,74 @@ describe("GenericTasksWorkflow", () => {
 		const taskId = seedTask({ status: "completed" });
 		await makeWorkflow(fetchImpl).run({ payload: { taskId } } as never, step);
 		expect(fetchImpl).not.toHaveBeenCalled();
+	});
+
+	it("binds a repeated handle to the pinned row id, leaving the foreign row untouched", async () => {
+		// Live D1 allows repeated task_ids across orgs. A row-bound run must
+		// dispatch under its own row's org and terminate only that row.
+		const fetchImpl = vi.fn(
+			async () =>
+				new Response(JSON.stringify({ json: { ok: true } }), {
+					status: 200,
+					headers: { "content-type": "application/json" },
+				}),
+		);
+		const taskId = `generic-${crypto.randomUUID()}`;
+		const boundRowId = crypto.randomUUID();
+		for (const [id, orgId] of [
+			[boundRowId, "org-1"],
+			[crypto.randomUUID(), "org-2"],
+		] as const) {
+			rows.push({
+				id,
+				taskId,
+				status: "working",
+				cancelRequestedAt: null,
+				orgId,
+				toolName: "home__async_canary",
+				inputRequests: {
+					input: {},
+					execConfig: {
+						transport: "rpc",
+						endpoint: "kernelRuntime/readRunSet",
+					},
+				},
+			});
+		}
+		await makeWorkflow(fetchImpl).run(
+			{ payload: { taskId, taskRowId: boundRowId } } as never,
+			step,
+		);
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+		const request = requestFromCall(fetchImpl.mock.calls[0] as unknown[]);
+		expect(request.headers.get("X-Tedix-Org-Id")).toBe("org-1");
+		expect(rows.find((r) => r.id === boundRowId)?.status).toBe("completed");
+		expect(rows.find((r) => r.orgId === "org-2")?.status).toBe("working");
+	});
+
+	it("fails closed on a legacy handle-only run whose handle is ambiguous", async () => {
+		const fetchImpl = vi.fn();
+		const taskId = `generic-${crypto.randomUUID()}`;
+		for (const orgId of ["org-1", "org-2"]) {
+			rows.push({
+				id: crypto.randomUUID(),
+				taskId,
+				status: "working",
+				cancelRequestedAt: null,
+				orgId,
+				toolName: "home__async_canary",
+				inputRequests: {
+					input: {},
+					execConfig: {
+						transport: "rpc",
+						endpoint: "kernelRuntime/readRunSet",
+					},
+				},
+			});
+		}
+		await makeWorkflow(fetchImpl).run({ payload: { taskId } } as never, step);
+		expect(fetchImpl).not.toHaveBeenCalled();
+		expect(rows.every((r) => r.status === "working")).toBe(true);
 	});
 });
 

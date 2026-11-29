@@ -112,13 +112,67 @@ it.each(["postgres", "d1"] as const)(
 						});
 				});
 			}
-			expect(fetch).toHaveBeenCalledTimes(1);
+			// A repeated public handle across orgs: a legacy handle-only run
+			// cannot resolve a unique row and fails closed — no dispatch, no
+			// writes. A row-bound run dispatches and terminates only its row.
+			const sharedId = `generic-${crypto.randomUUID()}`;
+			const boundRowId = crypto.randomUUID();
+			for (const [rowId, orgId] of [
+				[boundRowId, "org-a"],
+				[crypto.randomUUID(), "org-b"],
+			] as const) {
+				await withCoreStore(env, async () => {
+					const db = coreDb(env);
+					await db.insert(coreTable(db, mcpTasks)).values({
+						id: rowId,
+						taskId: sharedId,
+						orgId,
+						appId: "app-example",
+						toolName: "example_read",
+						inputRequests: {
+							input: {},
+							execConfig: {
+								transport: "rpc",
+								endpoint: "kernelRuntime/readRunSet",
+							},
+						},
+					});
+				});
+			}
+			await workflow.run(
+				{ payload: { taskId: sharedId } } as never,
+				step as never,
+			);
+			await workflow.run(
+				{ payload: { taskId: sharedId, taskRowId: boundRowId } } as never,
+				step as never,
+			);
+			await withCoreStore(env, async () => {
+				const db = coreDb(env);
+				const table = coreTable(db, mcpTasks);
+				const [bound] = await db
+					.select()
+					.from(table)
+					.where(eq(table.id, boundRowId));
+				expect(bound?.status).toBe("completed");
+				const foreign = await db
+					.select()
+					.from(table)
+					.where(eq(table.orgId, "org-b"));
+				expect(foreign).toHaveLength(1);
+				expect(foreign[0]?.status).toBe("working");
+			});
+			expect(fetch).toHaveBeenCalledTimes(2);
 			expect(steps).toEqual([
 				"load-task",
 				"dispatch",
 				"write-terminal",
 				"load-task",
 				"write-cancelled",
+				"load-task",
+				"load-task",
+				"dispatch",
+				"write-terminal",
 			]);
 		} finally {
 			engine.emitDestroy();

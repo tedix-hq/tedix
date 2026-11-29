@@ -10,11 +10,12 @@
  * run ids or namespaced `tedi:<id>:<runId>` ids.
  */
 
-import { createDbSession } from "@tedix/db/client";
+import { createDbSession, type DbClient } from "@tedix/db/client";
 import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	mcpTasks as taskTable,
+	type McpTask,
 	type NewMcpTask,
 } from "@tedix/db/schema/mcp-tasks";
 import { toJsonRecord } from "@tedix/db/utils/json";
@@ -107,6 +108,32 @@ export interface CreateGenericTaskInput {
 	workflowId?: string | null;
 }
 
+/**
+ * Rows behind one public task handle within one organization.
+ *
+ * `mcp_tasks.task_id` is a public handle, not a unique key: production D1
+ * never enforced the unique index the schema declares, and the Postgres core
+ * store dropped the constraint to match, so a handle can repeat across rows
+ * — including across organizations. Every read resolves the caller's row
+ * through the org boundary (`task_id` + `org_id`) and every mutation binds
+ * the resolved row's `id`, never the bare handle. A handle that names more
+ * than one row in the same org does not identify a task we may act on —
+ * ownership is ambiguous, so the caller fails closed instead of picking one
+ * arbitrarily. `limit(2)` is enough to detect ambiguity.
+ */
+async function selectOrgTaskRows(
+	db: DbClient,
+	taskId: string,
+	orgId: string,
+): Promise<McpTask[]> {
+	const mcpTasks = coreTable(db, taskTable);
+	return db
+		.select()
+		.from(mcpTasks)
+		.where(and(eq(mcpTasks.taskId, taskId), eq(mcpTasks.orgId, orgId)))
+		.limit(2);
+}
+
 /** Build the `input_requests` JSON column from the input + exec-config snapshot. */
 function buildInputRequests(
 	input: CreateGenericTaskInput,
@@ -119,12 +146,28 @@ function buildInputRequests(
 	});
 }
 
-/** Insert a `working` generic task row. */
+/**
+ * Insert a `working` generic task row and return its internal row id.
+ *
+ * The public `taskId` handle is not unique, so re-creating the same
+ * handle+org must not stack a second row on it (a retry of the create, or a
+ * repeat `os-gadget-…` routing write): the duplicate would make ownership
+ * ambiguous and fail every later resolution closed. An existing row for the
+ * same handle+org is returned as-is; an already-ambiguous handle refuses the
+ * insert.
+ */
 export async function createGenericTask(
 	input: CreateGenericTaskInput,
-): Promise<void> {
+): Promise<string> {
 	const db = coreDb(input.env);
 	const mcpTasks = coreTable(db, taskTable);
+	const existing = await selectOrgTaskRows(db, input.taskId, input.orgId);
+	if (existing.length === 1) return existing[0]!.id;
+	if (existing.length > 1) {
+		throw new Error(
+			`Refusing to create another row for ambiguous task handle ${input.taskId}`,
+		);
+	}
 	const now = new Date();
 	const ttlMs = input.ttlMs ?? GENERIC_TASK_TTL_MS;
 	const row: NewMcpTask = {
@@ -151,6 +194,7 @@ export async function createGenericTask(
 		expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
 	};
 	await db.insert(mcpTasks).values(row);
+	return row.id;
 }
 
 /**
@@ -168,10 +212,12 @@ export async function setGenericTaskWorkflowId(
 ): Promise<void> {
 	const db = coreDb(env);
 	const mcpTasks = coreTable(db, taskTable);
+	const rows = await selectOrgTaskRows(db, taskId, orgId);
+	if (rows.length !== 1) return;
 	await db
 		.update(mcpTasks)
 		.set({ workflowId, updatedAt: new Date().toISOString() })
-		.where(and(eq(mcpTasks.taskId, taskId), eq(mcpTasks.orgId, orgId)));
+		.where(eq(mcpTasks.id, rows[0]!.id));
 }
 
 /**
@@ -194,14 +240,9 @@ export async function readGenericTaskInputSnapshot(
 	const db = useReplica
 		? createDbSession(env.DB!, null, "first-unconstrained").db
 		: coreDb(env);
-	const mcpTasks = coreTable(db, taskTable);
-	const rows = await db
-		.select()
-		.from(mcpTasks)
-		.where(eq(mcpTasks.taskId, taskId))
-		.limit(1);
-	const row = rows[0];
-	if (!row || row.orgId !== orgId)
+	const rows = await selectOrgTaskRows(db, taskId, orgId);
+	const row = rows.length === 1 ? rows[0] : undefined;
+	if (!row)
 		return useReplica
 			? readGenericTaskInputSnapshot(env, taskId, orgId, {})
 			: null;
@@ -239,15 +280,10 @@ export async function getGenericTaskState(
 		? createDbSession(env.DB!, null, "first-unconstrained").db
 		: coreDb(env);
 	const mcpTasks = coreTable(db, taskTable);
-	const rows = await db
-		.select()
-		.from(mcpTasks)
-		.where(eq(mcpTasks.taskId, taskId))
-		.limit(1);
-	const row = rows[0];
+	const rows = await selectOrgTaskRows(db, taskId, orgId);
+	const row = rows.length === 1 ? rows[0] : undefined;
 	if (
 		!row ||
-		row.orgId !== orgId ||
 		(row.subjectUserId !== null && row.subjectUserId !== subjectUserId)
 	) {
 		if (useReplica)
@@ -273,7 +309,7 @@ export async function getGenericTaskState(
 				},
 				updatedAt: new Date().toISOString(),
 			})
-			.where(eq(mcpTasks.taskId, taskId));
+			.where(eq(mcpTasks.id, row.id));
 	}
 
 	const state: McpTaskState = {
@@ -324,15 +360,10 @@ export async function cancelGenericTask(
 ): Promise<McpTaskState> {
 	const db = coreDb(env);
 	const mcpTasks = coreTable(db, taskTable);
-	const rows = await db
-		.select()
-		.from(mcpTasks)
-		.where(eq(mcpTasks.taskId, taskId))
-		.limit(1);
-	const row = rows[0];
+	const rows = await selectOrgTaskRows(db, taskId, orgId);
+	const row = rows.length === 1 ? rows[0] : undefined;
 	if (
 		!row ||
-		row.orgId !== orgId ||
 		(row.subjectUserId !== null && row.subjectUserId !== subjectUserId)
 	)
 		throw McpTaskError.notFound(taskId);
@@ -350,7 +381,7 @@ export async function cancelGenericTask(
 	await db
 		.update(mcpTasks)
 		.set({ status: "cancelled", cancelRequestedAt: now, updatedAt: now })
-		.where(eq(mcpTasks.taskId, taskId));
+		.where(eq(mcpTasks.id, row.id));
 
 	return getGenericTaskState(env, taskId, orgId, subjectUserId);
 }
@@ -369,15 +400,10 @@ export async function updateGenericTaskInput(
 ): Promise<void> {
 	const db = coreDb(env);
 	const mcpTasks = coreTable(db, taskTable);
-	const rows = await db
-		.select()
-		.from(mcpTasks)
-		.where(eq(mcpTasks.taskId, taskId))
-		.limit(1);
-	const row = rows[0];
+	const rows = await selectOrgTaskRows(db, taskId, orgId);
+	const row = rows.length === 1 ? rows[0] : undefined;
 	if (
 		!row ||
-		row.orgId !== orgId ||
 		(row.subjectUserId !== null && row.subjectUserId !== subjectUserId)
 	)
 		throw McpTaskError.notFound(taskId);
@@ -403,5 +429,5 @@ export async function updateGenericTaskInput(
 			...(status === "input_required" ? { status: "working" as const } : {}),
 			updatedAt: new Date().toISOString(),
 		})
-		.where(eq(mcpTasks.taskId, taskId));
+		.where(eq(mcpTasks.id, row.id));
 }

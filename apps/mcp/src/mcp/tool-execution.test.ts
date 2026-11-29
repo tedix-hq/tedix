@@ -28,7 +28,7 @@ vi.mock("./utils/analytics", async () => {
 	};
 });
 
-const createGenericTaskMock = vi.fn(async () => {});
+const createGenericTaskMock = vi.fn(async () => "task-row-1");
 const setGenericTaskWorkflowIdMock = vi.fn(async () => {});
 vi.mock("./generic-task-store", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("./generic-task-store")>();
@@ -1420,6 +1420,16 @@ describe("executeTool generic async task gate (_asyncTask + clientSupportsTasks)
 		expect(String(marker?.taskId).startsWith("generic-")).toBe(true);
 		expect(marker?.status).toBe("working");
 		expect(createGenericTaskMock).toHaveBeenCalledTimes(1);
+		// The workflow run binds the created row's internal id, not just the
+		// (repeatable) public task handle.
+		const workflowCreate = (
+			agent.env as unknown as {
+				GENERIC_TASKS_WORKFLOW: { create: MockInstance };
+			}
+		).GENERIC_TASKS_WORKFLOW.create;
+		expect(workflowCreate).toHaveBeenCalledWith({
+			params: { taskId: marker?.taskId, taskRowId: "task-row-1" },
+		});
 		// Workflow instance id is persisted onto the row after `workflow.create`.
 		expect(setGenericTaskWorkflowIdMock).toHaveBeenCalledTimes(1);
 		const [, persistedTaskId, , persistedWorkflowId] =
