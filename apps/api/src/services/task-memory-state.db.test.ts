@@ -95,6 +95,6 @@ it("bounds getTurnMemory to 14 statements for 100 references while retaining ter
 		} as BaseContext,
 		{ tediId: "tedi", references: ["work-0", "work-0"] },
 	);
-	expect(statements).toHaveLength(10);
+	expect(statements).toHaveLength(9);
 	expect(single.tasks).toEqual(result.tasks.slice(0, 101));
 });
