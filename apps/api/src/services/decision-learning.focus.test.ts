@@ -1,19 +1,17 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { organizations } from "@tedix/db/schema/organizations";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
+import { memoryFacts } from "@tedix/db/schema/memory-graph";
 import { recordLearningInteraction } from "@tedix/db/queries/learning-feedback";
 import { createD1Facade } from "../../../../packages/db/src/test/d1-facade";
 import { schemaDdl } from "../../../../packages/db/src/test/schema-ddl";
 import { readDecisionLearning } from "./decision-learning";
-vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
-	listApprovedAgentLessons: vi.fn().mockResolvedValue([]),
-}));
 
 it("the real model reader learns feed feedback without neutral exposures displacing it", async () => {
 	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, learningInteractionEvents));
+	sqlite.exec(schemaDdl(organizations, learningInteractionEvents, memoryFacts));
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	const db = createDbClient(createD1Facade(sqlite));
 	const organizationId = "fictional-cedar";
