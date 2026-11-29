@@ -9,6 +9,11 @@ import { laneLimitsSchema } from "./lane-limits";
 import { DecisionModelSchema } from "@tedix/api-contract/schemas/jev";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+	threadHostOptionsSchema,
+	parseThreadHostModel,
+	type ThreadHostStatus,
+} from "./thread-host";
 
 export const localExecutors = [
 	"codex",
@@ -16,6 +21,7 @@ export const localExecutors = [
 	"cursor",
 	"opencode",
 	"devin",
+	"thread-host",
 	"tedi",
 ] as const;
 export type LocalExecutor = (typeof localExecutors)[number];
@@ -37,6 +43,9 @@ export const routingPolicySchema = z.strictObject({
 				tags: z.array(z.string()),
 				sizes: z.array(z.string()),
 				risks: z.array(z.string()),
+				complexities: z.array(z.string()).optional(),
+				priorities: z.array(z.string()).optional(),
+				dueWithinMinutes: z.number().positive().optional(),
 				routes: z.array(
 					z
 						.strictObject({
@@ -45,10 +54,18 @@ export const routingPolicySchema = z.strictObject({
 							limits: laneLimitsSchema.optional(),
 							effort: effortSchema.optional(),
 							permission: permissionSchema.optional(),
+							capabilities: z.array(z.string().min(1)).optional(),
+							options: threadHostOptionsSchema.optional(),
 						})
 						.superRefine((route, context) => {
 							try {
 								executionSettings(route.executor, route);
+								if (route.executor === "thread-host")
+									parseThreadHostModel(route.model);
+								else if (route.options)
+									throw new Error(
+										"Model options are supported only by thread hosts",
+									);
 							} catch (error) {
 								context.addIssue({ code: "custom", message: String(error) });
 							}
@@ -166,6 +183,7 @@ const AGENT_NAMES: Record<LocalExecutor, string> = {
 	cursor: "Cursor",
 	opencode: "OpenCode",
 	devin: "Devin",
+	"thread-host": "Thread host",
 	tedi: "Tedi",
 };
 
@@ -178,11 +196,19 @@ export function clefDecides(policy: RoutingPolicy): boolean {
 }
 
 /** A kind of task in plain words, from what a routing rule matches. */
-function taskKind(rule: {
-	tags: string[];
-	sizes: string[];
-	risks: string[];
-}): string {
+function taskKind(rule: RoutingPolicy["rules"][number]): string {
+	const criteria = [
+		rule.complexities?.length
+			? `complexity ${rule.complexities.join(" or ")}`
+			: undefined,
+		rule.priorities?.length
+			? `priority ${rule.priorities.join(" or ")}`
+			: undefined,
+		rule.dueWithinMinutes
+			? `due within ${rule.dueWithinMinutes} minutes`
+			: undefined,
+	].filter(Boolean);
+	if (criteria.length) return `Tasks with ${criteria.join(", ")}`;
 	if (!rule.tags.length && !rule.sizes.length && !rule.risks.length)
 		return "Everything else";
 	if (rule.risks.length || rule.sizes.includes("large"))
@@ -199,7 +225,11 @@ function taskKind(rule: {
 
 /** The agents a rule tries, first choice first, in plain names. */
 function agentChain(routes: RoutingPolicy["rules"][number]["routes"]): string {
-	const names = routes.map((route) => AGENT_NAMES[route.executor]);
+	const names = routes.map((route) =>
+		route.executor === "thread-host" && route.model
+			? `Thread host (${route.model})`
+			: AGENT_NAMES[route.executor],
+	);
 	return names.length ? names.join(", then ") : "no agent";
 }
 
@@ -275,6 +305,7 @@ export interface BudgetSnapshot {
 	estimatedCostUsd?: number;
 	backoffUntil?: number;
 	backoffKind?: "preparation" | "auth";
+	providerBackoffs?: Record<string, BudgetSnapshot>;
 	consecutiveLimits?: number;
 	/** The plan or credit source the tool reported, e.g. "pro" or "azure". */
 	plan?: string;
@@ -601,19 +632,44 @@ export interface ExecutorAvailability {
 	transient?: boolean;
 	/** Set when the probe passed only on its longer second try. */
 	slow?: string;
+	threadHost?: ThreadHostStatus;
+}
+
+interface RoutingWork {
+	tags?: string[];
+	size?: string;
+	risk?: string;
+	complexity?: string;
+	priority?: string;
+	deadline?: string;
+	capabilities?: string[];
+	machine?: string;
+	requiresRepository?: boolean;
 }
 
 /** The first rule a task matches; the last rule takes everything else. */
 export function ruleFor(
-	work: { tags?: string[]; size?: string; risk?: string },
+	work: RoutingWork,
 	policy: RoutingPolicy,
+	now = Date.now(),
 ) {
 	return (
 		policy.rules.find(
 			(row) =>
-				row.tags.some((tag) => work.tags?.includes(tag)) ||
-				row.sizes.includes(work.size ?? "") ||
-				row.risks.includes(work.risk ?? ""),
+				(row.complexities === undefined ||
+					row.complexities.includes(work.complexity ?? "")) &&
+				(row.priorities === undefined ||
+					row.priorities.includes(work.priority ?? "")) &&
+				(row.dueWithinMinutes === undefined ||
+					Date.parse(work.deadline ?? "") <=
+						now + row.dueWithinMinutes * 60_000) &&
+				(row.tags.some((tag) => work.tags?.includes(tag)) ||
+					row.sizes.includes(work.size ?? "") ||
+					row.risks.includes(work.risk ?? "") ||
+					(!row.tags.length &&
+						!row.sizes.length &&
+						!row.risks.length &&
+						(row.complexities || row.priorities || row.dueWithinMinutes))),
 		) ?? policy.rules[policy.rules.length - 1]!
 	);
 }
@@ -662,11 +718,8 @@ export function explorationBucket(id: string, salt: string): number {
 }
 
 export function routeLocalWork(
-	work: {
+	work: RoutingWork & {
 		executor: string;
-		tags?: string[];
-		size?: string;
-		risk?: string;
 		/** Work item id; makes the fair-test draw stable across runners. */
 		id?: string;
 		/**
@@ -677,24 +730,28 @@ export function routeLocalWork(
 		required?: { executor: string; model: string };
 	},
 	policy: RoutingPolicy,
-	available: Record<LocalExecutor, ExecutorAvailability>,
+	available: Partial<Record<LocalExecutor, ExecutorAvailability>>,
 	budgets: ExecutorBudgets,
 	now = Date.now(),
 	options?: { explore?: boolean },
 ) {
-	const rule = ruleFor(work, policy);
+	const rule = ruleFor(work, policy, now);
 	const executorKind = work.required?.executor ?? work.executor;
+	const assigned = rule.routes.filter(
+		(route) => route.executor === executorKind,
+	);
+	const fallback = policy.rules
+		.flatMap((row) => row.routes)
+		.find((route) => route.executor === executorKind);
 	const routes =
 		executorKind === "any-local"
 			? rule.routes
-			: [
-					rule.routes.find((route) => route.executor === executorKind) ??
-						policy.rules
-							.flatMap((row) => row.routes)
-							.find((route) => route.executor === executorKind) ?? {
-							executor: executorSchema.parse(executorKind),
-						},
-				];
+			: executorKind === "thread-host" && assigned.length
+				? assigned
+				: [
+						assigned[0] ??
+							fallback ?? { executor: executorSchema.parse(executorKind) },
+					];
 	if (routes.length === 0)
 		throw new Error(
 			`No routes configured for ${rule.name}; use --routing-config or TEDIX_LANE_ROUTING_CONFIG to choose executors and models`,
@@ -711,6 +768,7 @@ export function routeLocalWork(
 		route: (typeof routes)[number];
 		skipped: string[];
 		model: string | undefined;
+		headroom?: number;
 	}[] = [];
 	for (const route of routes) {
 		const pinned = pins.find((pin) => pin.executor === route.executor)?.model;
@@ -726,7 +784,9 @@ export function routeLocalWork(
 			(now - budget.observedAt <= policy.signalMaxAgeMs ||
 				(budget.resetAt ?? 0) > now);
 		const model =
-			pinned ??
+			(route.executor === "thread-host" && route.model
+				? route.model
+				: pinned) ??
 			(route.executor === "tedi"
 				? policy.tedi
 				: route.executor === "opencode"
@@ -771,8 +831,71 @@ export function routeLocalWork(
 			);
 			continue;
 		}
+		const capabilities = new Set(route.capabilities ?? []);
+		if (work.machine) capabilities.add(`machine:${work.machine}`);
+		if (route.executor === "thread-host" && probe.threadHost) {
+			capabilities.add(
+				`thread-host-environment:${probe.threadHost.environmentId}`,
+			);
+			if (!probe.threadHost.capabilities.includes("browser-use"))
+				capabilities.delete("browser-use");
+		}
+		if (work.capabilities?.some((need) => !capabilities.has(need))) {
+			rejected.push(`${route.executor}: lacks a required runner capability`);
+			continue;
+		}
+		let headroom: number | undefined;
+		if (route.executor === "thread-host") {
+			if (work.requiresRepository === false) {
+				rejected.push("thread-host: needs a registered Git project");
+				continue;
+			}
+			let selected: ReturnType<typeof parseThreadHostModel>;
+			try {
+				selected = parseThreadHostModel(model);
+			} catch (error) {
+				rejected.push(String(error));
+				continue;
+			}
+			if (
+				pinned &&
+				pinned !== selected.model &&
+				pinned !== `${selected.provider}/${selected.model}`
+			) {
+				rejected.push(`thread-host: Work requires model ${pinned}`);
+				continue;
+			}
+			const provider = probe.threadHost?.providers.find(
+				(row) => row.id === selected.provider,
+			);
+			if (!provider?.available) {
+				capacityPaused = true;
+				rejected.push(
+					`thread-host/${selected.provider}: provider is unavailable`,
+				);
+				continue;
+			}
+			const providerBackoff =
+				budget?.providerBackoffs?.[selected.provider]?.backoffUntil ?? 0;
+			if (providerBackoff > now) {
+				capacityPaused = true;
+				rejected.push(
+					`thread-host/${selected.provider}: budget backoff until ${new Date(providerBackoff).toISOString()}`,
+				);
+				continue;
+			}
+			headroom = provider.headroom(selected.model, now, policy.signalMaxAgeMs);
+			if (headroom !== undefined && headroom <= policy.nearLimitPercent) {
+				capacityPaused = true;
+				rejected.push(
+					`thread-host/${selected.provider}: ${headroom}% remaining is at or below the near-limit`,
+				);
+				continue;
+			}
+		}
 		candidates.push({
 			route,
+			headroom,
 			skipped: [...rejected],
 			model,
 		});
@@ -809,13 +932,14 @@ export function routeLocalWork(
 					)
 			]!
 		: candidates[0]!;
-	const { route, skipped, model } = pick;
+	const { route, skipped, model, headroom } = pick;
 	return {
 		...route,
 		...executionSettings(route.executor, route),
 		/** Earlier tools in the rule that could not take it, and why. */
 		skipped,
 		model,
+		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
 		rule: rule.name,
 		...(explored
 			? {

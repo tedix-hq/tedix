@@ -825,6 +825,7 @@ export const workItemsContract = oc
 								"cursor",
 								"opencode",
 								"devin",
+								"thread-host",
 								"tedi",
 								"any-local",
 							]),

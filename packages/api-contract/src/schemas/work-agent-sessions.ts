@@ -8,6 +8,7 @@ export const WorkAgentSessionHarnessSchema = z.enum([
 	"cursor",
 	"opencode",
 	"devin",
+	"thread-host",
 	"tedi",
 	"skill",
 ]);
@@ -46,6 +47,7 @@ export const LaneTelemetryInputSchema = z
 			"cursor",
 			"opencode",
 			"devin",
+			"thread-host",
 			"tedi",
 			"skill",
 		]),

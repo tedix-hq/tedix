@@ -7,6 +7,7 @@ import {
 	unlinkSync,
 } from "node:fs";
 import { join } from "node:path";
+import { threadHostModulePath } from "../src/thread-host";
 
 const root = join(import.meta.dir, "..");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -60,6 +61,7 @@ const result = await Bun.build({
 	},
 	define: {
 		__TEDIX_CLI_VERSION__: JSON.stringify(version),
+		__TEDIX_THREAD_HOST_MODULE__: JSON.stringify(threadHostModulePath()),
 	},
 	minify: true,
 });

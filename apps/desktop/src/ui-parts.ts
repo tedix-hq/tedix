@@ -130,6 +130,7 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 	cursor: "Cursor",
 	devin: "Devin",
 	opencode: "OpenCode",
+	"thread-host": "Thread host",
 	"any-local": "Any agent",
 };
 /** The Mac app each coding tool comes with, for its icon. */

@@ -415,7 +415,7 @@ function assertProfileIdentity(
 
 /** Harness family a principal key or harness names: `codex-gtm-1` and `codex-desktop` are both codex. */
 export function harnessFamily(name: string): string | undefined {
-	return /^(codex|claude|devin|opencode|cursor)(?:[-_:]|$)/i
+	return /^(codex|claude|devin|opencode|cursor|thread-host)(?:[-_:]|$)/i
 		.exec(name)?.[1]
 		?.toLowerCase();
 }

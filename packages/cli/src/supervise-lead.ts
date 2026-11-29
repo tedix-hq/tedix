@@ -13,6 +13,7 @@ import { z } from "zod";
 import { McpNativeContextSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { cliRead, ORGANIZATION_PROBE, type ReadJson } from "./hooks/hook-io";
 import { unwrapToolResult } from "./home-payload";
+import { loadThreadHost, ThreadHostTurnUnconfirmedError } from "./thread-host";
 import { laneChildEnv } from "./lane-child-env";
 import { beginFileLock } from "./local-file-lock";
 import {
@@ -38,7 +39,14 @@ import {
 
 const text = z.string().trim().min(1);
 const executorSchema = z.object({
-	executor: z.enum(["devin", "codex", "claude-code", "cursor", "opencode"]),
+	executor: z.enum([
+		"devin",
+		"codex",
+		"claude-code",
+		"cursor",
+		"opencode",
+		"thread-host",
+	]),
 	session: text.regex(/^[a-zA-Z0-9_-]+$/),
 });
 const configSchema = z.object({
@@ -111,6 +119,8 @@ export function leadCommand(
 				command: "opencode",
 				args: ["run", "--session", session, "--format", "json"],
 			};
+		case "thread-host":
+			throw new Error("Thread host Lead runs use the local server");
 		case "cursor":
 			return {
 				command: "agent",
@@ -166,6 +176,38 @@ export function leadRunner(
 			.parse(info);
 		if (context.actor.authType !== "external_agent")
 			throw new Error("Lead requires a verified external-agent session");
+		if (executor.executor === "thread-host") {
+			try {
+				const host = await loadThreadHost();
+				if (!(await host.state(executor.session)).idle)
+					throw new Error("Thread host Lead thread has an active run");
+				const message = `Use TEDIX_AGENT_SESSION=thread-host:${executor.session} and TEDIX_EXTERNAL_AGENT=1 on each Tedix command.\n\n${prompt}`;
+				const runId = await host.send(executor.session, message);
+				const stop = () => host.interrupt(executor.session, runId);
+				const timer = setTimeout(
+					() => void stop().catch(() => {}),
+					15 * 60_000,
+				);
+				try {
+					const result = await host.watch(executor.session, runId);
+					if (result.exit === 2) {
+						await stop();
+						await host.watch(
+							executor.session,
+							runId,
+							undefined,
+							Date.now() + 30_000,
+						);
+					}
+					onExit?.(result.exit);
+					return result.exit === 0;
+				} finally {
+					clearTimeout(timer);
+				}
+			} catch (error) {
+				throw new ThreadHostTurnUnconfirmedError(String(error));
+			}
+		}
 		const directory = join(configDir(env), "supervisor", "lead");
 		mkdirSync(directory, { recursive: true, mode: 0o700 });
 		const input = join(directory, "prompt.txt");
@@ -417,6 +459,11 @@ export class LeadDuty {
 						},
 					);
 				} catch (error) {
+					if (error instanceof ThreadHostTurnUnconfirmedError) {
+						record({ state: "unknown", lastProblem: error.message });
+						this.log(error.message);
+						return;
+					}
 					this.log(
 						`${executor.executor} launch or receipt failed: ${error instanceof Error ? error.message : "unknown error"}`,
 					);

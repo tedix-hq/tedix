@@ -83,6 +83,7 @@ export interface DispatcherHealthSource {
 	rulesSkillId?: string;
 	/** Why the rules skill admits no Work now; absent while it is active. */
 	rulesProblem?: string;
+	threadHostProblem?: string;
 	admissionPass?: {
 		emptyPasses: number;
 		problem: string | null;
@@ -255,6 +256,13 @@ export function recordDispatcherRules(
 		},
 		process.pid,
 	);
+}
+
+export function recordThreadHostProblem(
+	directory: string,
+	threadHostProblem?: string,
+) {
+	updateSource(directory, { threadHostProblem }, process.pid);
 }
 
 export function recordDispatcherIdle(directory: string, idle: DispatcherIdle) {
@@ -631,6 +639,11 @@ function receiptActivity(
 	}
 	for (const [id, { row }] of latest) {
 		const phase = String(row.phase);
+		const threadHostRun =
+			typeof row.session === "string" &&
+			row.session.startsWith("thread-host:") &&
+			row.threadHostTurn &&
+			typeof row.threadHostTurn === "object";
 		const live = typeof row.pid !== "number" || processAlive(row.pid);
 		const parsedActivity = NativeProviderActivitySchema.safeParse(
 			row.nativeActivity,
@@ -643,7 +656,9 @@ function receiptActivity(
 		if (["admitted", "running", "settling"].includes(phase) && live) active++;
 		if (
 			(["preparing", "admitted"].includes(phase) && live) ||
-			(phase === "running" && typeof row.pid === "number" && live) ||
+			(phase === "running" &&
+				(typeof row.pid === "number" || threadHostRun) &&
+				live) ||
 			phase === "settling"
 		) {
 			current.push({

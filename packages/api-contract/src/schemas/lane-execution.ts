@@ -24,6 +24,7 @@ export const LaneExecutorSchema = z
 			"cursor",
 			"opencode",
 			"devin",
+			"thread-host",
 			"tedi",
 			"skill",
 		]),
@@ -38,9 +39,14 @@ export const LaneExecutorSchema = z
 	.superRefine((value, ctx) => {
 		if (
 			value.kind !== "tedi" &&
-			["codex", "claude", "cursor", "opencode", "devin"].includes(
-				value.kind,
-			) !==
+			[
+				"codex",
+				"claude",
+				"cursor",
+				"opencode",
+				"devin",
+				"thread-host",
+			].includes(value.kind) !==
 				(value.principalType === "external_agent")
 		)
 			ctx.addIssue({

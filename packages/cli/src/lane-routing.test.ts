@@ -915,3 +915,108 @@ describe("each tool's stated reset time", () => {
 		).toBe(now + 60_000);
 	});
 });
+
+it("routes around exhausted thread-host providers while honoring model-specific quota and machine needs", () => {
+	const now = Date.parse("2026-01-01T12:00:00Z");
+	const policy = routingPolicySchema.parse({
+		version: 1,
+		nearLimitPercent: 10,
+		signalMaxAgeMs: 300_000,
+		budgetFiles: {},
+		rules: [
+			{
+				name: "complex and due soon",
+				tags: [],
+				sizes: [],
+				risks: [],
+				complexities: ["high"],
+				priorities: ["urgent"],
+				dueWithinMinutes: 60,
+				routes: [
+					{
+						executor: "thread-host",
+						model: "primary/frontier",
+						capabilities: ["browser-use"],
+					},
+					{
+						executor: "thread-host",
+						model: "backup/frontier",
+						capabilities: ["browser-use"],
+						options: { effort: "high" },
+					},
+				],
+			},
+			{
+				name: "routine",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [{ executor: "thread-host", model: "primary/light" }],
+			},
+		],
+	});
+	const probes = {
+		"thread-host": {
+			available: true,
+			threadHost: {
+				environmentId: "build-mac",
+				capabilities: ["browser-use"],
+				providers: [
+					{
+						id: "primary",
+						available: true,
+						headroom: (model: string) => (model === "frontier" ? 0 : 70),
+					},
+					{ id: "backup", available: true, headroom: () => undefined },
+				],
+			},
+		},
+	};
+	const work = {
+		executor: "thread-host",
+		complexity: "high",
+		priority: "urgent",
+		deadline: new Date(now + 30 * 60_000).toISOString(),
+		capabilities: ["browser-use", "thread-host-environment:build-mac"],
+	};
+	expect(routeLocalWork(work, policy, probes, {}, now)).toMatchObject({
+		model: "backup/frontier",
+		headroom: null,
+		options: { effort: "high" },
+	});
+	expect(
+		routeLocalWork({ executor: "thread-host" }, policy, probes, {}, now),
+	).toMatchObject({
+		model: "primary/light",
+		headroom: 70,
+	});
+	const backoff = {
+		observedAt: now,
+		source: "error" as const,
+		backoffUntil: now + 60_000,
+	};
+	expect(() =>
+		routeLocalWork(
+			work,
+			policy,
+			probes,
+			{
+				"thread-host": {
+					...backoff,
+					backoffUntil: undefined,
+					providerBackoffs: { backup: backoff },
+				},
+			},
+			now,
+		),
+	).toThrow(LocalExecutorCapacityError);
+	expect(() =>
+		routeLocalWork(
+			{ ...work, capabilities: ["thread-host-environment:other"] },
+			policy,
+			probes,
+			{},
+			now,
+		),
+	).toThrow("required runner capability");
+});

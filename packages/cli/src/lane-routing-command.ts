@@ -2,6 +2,7 @@ import { executionSettings } from "./lane-execution-settings";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { loadThreadHost, parseThreadHostModel } from "./thread-host";
 import { probeTediLane } from "./lane-executor-probe";
 import { readRunnerDuties } from "./supervise-runners";
 import {
@@ -21,6 +22,7 @@ const NAMES: Record<LocalExecutor, string> = {
 	cursor: "Cursor",
 	opencode: "OpenCode",
 	devin: "Devin",
+	"thread-host": "Thread host",
 	tedi: "Tedi",
 };
 
@@ -113,32 +115,74 @@ export async function runLaneRouting(
 			})),
 	);
 	const env = process.env;
-	const tools = toolAvailability().map((tool) => {
-		if (tool.executor !== "tedi") return tool;
-		const scope =
-			options.workspace && options.organization
-				? { workspace: options.workspace, organization: options.organization }
-				: undefined;
-		let slug = policy.tedi;
-		if (!slug) {
-			try {
-				slug = readRunnerDuties(env).find(
-					(duty) =>
-						duty.enabled &&
-						duty.tedi &&
-						(!scope ||
-							(duty.workspace === scope.workspace &&
-								duty.organization === scope.organization)),
-				)?.tedi;
-			} catch {}
-		}
-		const status = probeTediLane(slug, env, scope);
-		return {
-			...tool,
-			available: tool.available && status.available,
-			description: `${status.available ? tool.description : `Tedi: unavailable — ${status.reason}`}. Runs Work through a cloud tedi using this Mac's machine tools.`,
-		};
-	});
+	const tools = await Promise.all(
+		toolAvailability().map(async (tool) => {
+			if (tool.executor === "thread-host") {
+				try {
+					const { environmentId, providers } = await (
+						await loadThreadHost()
+					).probe();
+					const selections = new Map(
+						policy.rules.flatMap((rule) =>
+							rule.routes
+								.filter((route) => route.executor === "thread-host")
+								.map(
+									(route) =>
+										[route.model!, parseThreadHostModel(route.model)] as const,
+								),
+						),
+					);
+					const usage = selections.size
+						? [...selections]
+								.map(([model, selection]) => {
+									const provider = providers.find(
+										(row) => row.id === selection.provider,
+									);
+									const left = provider?.headroom(
+										selection.model,
+										Date.now(),
+										policy.signalMaxAgeMs,
+									);
+									return `${model}: ${left === undefined ? "headroom unknown" : `${left}% remaining`}`;
+								})
+								.join("; ")
+						: "No thread host routes are configured.";
+					return {
+						...tool,
+						usage,
+						environmentId,
+						description: "Thread host: local server reachable",
+					};
+				} catch (error) {
+					return { ...tool, available: false, description: String(error) };
+				}
+			}
+			if (tool.executor !== "tedi") return tool;
+			const scope =
+				options.workspace && options.organization
+					? { workspace: options.workspace, organization: options.organization }
+					: undefined;
+			let slug = policy.tedi;
+			if (!slug) {
+				try {
+					slug = readRunnerDuties(env).find(
+						(duty) =>
+							duty.enabled &&
+							duty.tedi &&
+							(!scope ||
+								(duty.workspace === scope.workspace &&
+									duty.organization === scope.organization)),
+					)?.tedi;
+				} catch {}
+			}
+			const status = probeTediLane(slug, env, scope);
+			return {
+				...tool,
+				available: tool.available && status.available,
+				description: `${status.available ? tool.description : `Tedi: unavailable — ${status.reason}`}. Runs Work through a cloud tedi using this Mac's machine tools.`,
+			};
+		}),
+	);
 	if (options.json || args.includes("--json")) {
 		console.log(
 			JSON.stringify({

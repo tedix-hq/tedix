@@ -43,6 +43,13 @@ import {
 	type LaneLimitState,
 } from "./lane-limits";
 import { parseAtifTelemetry, type LaneObservation } from "./lane-telemetry";
+import {
+	loadThreadHost,
+	parseThreadHostModel,
+	threadHostOptionsSchema,
+	ThreadHostTurnUnconfirmedError,
+	type ThreadHostTurnReceipt,
+} from "./thread-host";
 import { laneTurnOutput } from "./lane-output";
 import { laneAgentSteps, type LaneStep } from "./lane-steps";
 import { transientReadFailure } from "./read-retry";
@@ -124,10 +131,11 @@ function cursorEventUsage(event: unknown) {
 	return parsed.success ? parsed.data : null;
 }
 
-export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|opencode|devin|tedi|skill --brief <file> --project <id>
+export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|opencode|devin|thread-host|tedi|skill --brief <file> --project <id>
   [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
   [--transcript <file>] [--telemetry <file>] -- <command> [args...]
 tedix lane import --executor codex|claude-code --transcript <file> --project <id> [--apply]
+Thread hosts use --model <provider-instance/model> and optional --model-options <json>. Omit the command after --.
 Devin needs no command after --; its runner supplies prompt-file, resume and permission arguments.
 
 Registers observations using the owner's selected organization. A report grants no
@@ -276,6 +284,13 @@ async function runLaneProcessWithReporter(
 		admitted?: boolean;
 		agentIdentity?: { session: string; principal: string };
 		devinWorkBridge?: DevinWorkBridge;
+		threadHost?: {
+			pending?: ThreadHostTurnReceipt;
+			beforeSend: () => Promise<void>;
+			saveTurn: (turn: ThreadHostTurnReceipt) => void;
+			onTurnStarted: () => void;
+			shouldStop: () => boolean;
+		};
 		/** Renews an admitted Devin lane's own Tedix credential outside its sandbox. */
 		writeLaneAgentCredential?: (input: {
 			workspace: string;
@@ -329,6 +344,7 @@ async function runLaneProcessWithReporter(
 				"--brief",
 				"--project",
 				"--model",
+				"--model-options",
 				"--reasoning",
 				"--permission",
 				"--rate-scope",
@@ -393,13 +409,183 @@ async function runLaneProcessWithReporter(
 			"cursor",
 			"opencode",
 			"devin",
+			"thread-host",
 			"tedi",
 			"skill",
 		].includes(executor ?? "")
 	)
 		throw new Error(
-			"Choose --executor codex|claude-code|cursor|opencode|devin|tedi|skill",
+			"Choose --executor codex|claude-code|cursor|opencode|devin|thread-host|tedi|skill",
 		);
+	if (executor === "thread-host") {
+		if (
+			args[0] !== "run" ||
+			command.length ||
+			!options.has("--brief") ||
+			!options.has("--project") ||
+			options.has("--reasoning") ||
+			options.has("--permission")
+		)
+			throw new Error(laneRunUsage);
+		if (
+			options.has("--work-item") &&
+			(!deps.admitted || !deps.threadHost || !deps.sessionKey)
+		)
+			throw new Error(
+				"Use a thread host dispatcher to run accepted Work under its own admitted Attempt",
+			);
+		const model = options.get("--model");
+		const modelOptions = threadHostOptionsSchema.parse(
+			JSON.parse(options.get("--model-options") ?? "{}"),
+		);
+		const selected = parseThreadHostModel(model);
+		const host = await loadThreadHost();
+		const brief = readFileSync(options.get("--brief")!, "utf8");
+		const startedAt = new Date().toISOString();
+		let threadId: string;
+		let runId: string;
+		let result;
+		if (!deps.threadHost) {
+			const started = await host.start(
+				deps.cwd ?? process.cwd(),
+				model!,
+				modelOptions,
+				brief,
+			);
+			threadId = started.threadId;
+			runId = started.runId;
+			if (started.link) console.log(started.link);
+			result = await host.watch(threadId, runId);
+			if (result.exit === 2) {
+				console.log(result.message);
+				return result.exit;
+			}
+			console.log(result.message);
+		} else {
+			threadId = deps.sessionKey!;
+			let pending = deps.threadHost.pending;
+			const limits = deps.limits ?? {};
+			const limitState = deps.limitState ?? {
+				startedAt: Date.now(),
+				turns: 0,
+				tokens: 0,
+			};
+			if (!pending && limits.maxCostUsd)
+				throw new Error(
+					"Thread host thread output does not expose token usage for an enforced cost limit",
+				);
+			const turnLimit = !pending && laneLimitReason(limits, limitState);
+			if (turnLimit) {
+				deps.onLimitState?.({ ...limitState, reason: turnLimit });
+				return 1;
+			}
+			try {
+				if (pending) runId = await host.recover(threadId, pending);
+				else {
+					await deps.threadHost.beforeSend();
+					if (deps.canStart?.() === false) return 1;
+					const state = await host.state(threadId);
+					if (!state.idle)
+						throw new Error("Thread host thread already has an active turn");
+					if (deps.canStart?.() === false) return 1;
+					pending = { marker: `[Tedix turn ${randomUUID()}]` };
+					deps.threadHost.saveTurn(pending);
+					runId = await host.send(
+						threadId,
+						`${brief}
+
+${pending.marker}`,
+					);
+				}
+				deps.threadHost.saveTurn({ ...pending, runId });
+				deps.threadHost.onTurnStarted();
+				let interrupt: Promise<void> | undefined;
+				const requestStop = () => {
+					interrupt ??= host.interrupt(threadId, runId);
+					void interrupt.catch(() => {});
+					return interrupt;
+				};
+				let stopAt: number | undefined;
+				const inspect = () => {
+					deps.onAgentEvent?.(Date.now());
+					const reason = laneLimitReason(
+						{ timeoutSec: limits.timeoutSec },
+						limitState,
+					);
+					if (reason) deps.onLimitState?.({ ...limitState, reason });
+					if (reason || deps.threadHost?.shouldStop()) {
+						stopAt ??= Date.now();
+						void requestStop();
+						if (Date.now() - stopAt > 30_000)
+							throw new Error("Thread host run stop could not be confirmed");
+					}
+				};
+				inspect();
+				result = await host.watch(threadId, runId, (state) => {
+					if (
+						state.provider !== selected.provider ||
+						state.model !== selected.model
+					)
+						throw new Error(
+							"Thread host thread model changed during this Attempt",
+						);
+					inspect();
+				});
+				if (result.exit === 0)
+					deps.onLimitState?.({ ...limitState, turns: limitState.turns + 1 });
+				if (result.exit === 2) {
+					await requestStop();
+					await host.watch(threadId, runId, undefined, Date.now() + 30_000);
+				}
+			} catch (error) {
+				if (!pending) throw error;
+				throw new ThreadHostTurnUnconfirmedError(String(error));
+			}
+		}
+		const telemetry: LaneObservation = {
+			executor: "thread-host",
+			model: selected.model,
+			provider: selected.provider,
+			reasoningEffort: null,
+			brief: brief.slice(0, 24000),
+			startedAt,
+			heartbeatAt: new Date().toISOString(),
+			finishedAt: new Date().toISOString(),
+			outcome: result.exit === 0 ? "succeeded" : "failed",
+			tools: {},
+			usage: null,
+			finalMessage: result.message.slice(-24000),
+			shas: [],
+			workItems: options.has("--work-item")
+				? [options.get("--work-item")!]
+				: [],
+			corrections: [],
+			source: "wrapper",
+		};
+		deps.onTelemetry?.(telemetry);
+		await sendReport(
+			ReportWorkAgentSessionStatusInputSchema.parse({
+				harness: "thread-host",
+				sessionKey: threadId,
+				projectId: options.get("--project"),
+				...(options.has("--work-item")
+					? { workItemId: options.get("--work-item") }
+					: {}),
+				state: result.exit === 0 ? "done" : "error",
+				label: deps.label ?? "Thread host",
+				summary: activityOutcomeText(result.message)
+					.replace(/\s+/g, " ")
+					.slice(0, 200),
+				telemetry,
+			}),
+			scope,
+		).catch((error) =>
+			process.stderr.write(
+				`Thread host observation failed: ${String(error)}\n`,
+			),
+		);
+		return result.exit;
+	}
 	const settings = executionSettings(executor!, {
 		effort: options.has("--reasoning")
 			? effortSchema.parse(options.get("--reasoning"))

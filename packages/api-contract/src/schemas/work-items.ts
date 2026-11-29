@@ -1953,6 +1953,7 @@ export const WorkExecutorSchema = z.enum([
 	"cursor",
 	"opencode",
 	"devin",
+	"thread-host",
 	"any-local",
 ]);
 export type WorkExecutor = z.infer<typeof WorkExecutorSchema>;
@@ -1965,6 +1966,7 @@ export const LANE_READY_EXECUTORS = [
 	"cursor",
 	"opencode",
 	"devin",
+	"thread-host",
 	"tedi",
 	"human",
 ] as const satisfies readonly WorkExecutor[];
@@ -2018,7 +2020,14 @@ export const LaneDispatchPlanSchema = z
 				"GitHub owner/name of the only repository a local runner checkout may claim this Work from; runners whose origin differs skip it.",
 			),
 		executor: z
-			.enum(["codex", "claude-code", "cursor", "opencode", "devin"])
+			.enum([
+				"codex",
+				"claude-code",
+				"cursor",
+				"opencode",
+				"devin",
+				"thread-host",
+			])
 			.optional()
 			.describe(
 				"The only local executor harness whose verified external Agent-Session may admit this Work; a session reporting another harness is refused. Paired with model. Owner-set only; runner plan edits cannot add, change or remove it.",

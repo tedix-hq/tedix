@@ -29,6 +29,7 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 	cursor: "Cursor",
 	devin: "Devin",
 	opencode: "OpenCode",
+	"thread-host": "Thread host",
 	"any-local": "Any agent",
 };
 

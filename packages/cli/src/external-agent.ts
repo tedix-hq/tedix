@@ -1434,6 +1434,7 @@ async function issueSessionCredential(
  */
 export async function writeLaneExternalAgentCredential(options: {
 	workspace: string;
+	organization?: string;
 	sessionKey: string;
 	storeDir: string;
 	fetch?: FetchLike;
@@ -1441,6 +1442,7 @@ export async function writeLaneExternalAgentCredential(options: {
 	const { slot, profile, session } = sessionProfile(
 		options.workspace,
 		options.sessionKey,
+		options.organization,
 	);
 	if (!profile || session?.externalSessionKey !== options.sessionKey)
 		throw new Error(
@@ -1462,9 +1464,12 @@ export async function writeLaneExternalAgentCredential(options: {
 		sessions: { [session.externalSessionKey]: session },
 	};
 	const store = { configDir: options.storeDir };
-	writeExternalAgentProfile(slot, lane, store);
+	// An organization-specific host slot may be found via other host profiles.
+	// The isolated store has only the selected organization.
+	const laneSlot = slot.includes("@") ? options.workspace : slot;
+	writeExternalAgentProfile(laneSlot, lane, store);
 	writeExternalAgentCredential(
-		slot,
+		laneSlot,
 		lane,
 		session,
 		credential.accessToken,

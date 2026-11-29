@@ -1180,7 +1180,7 @@ Working sessions are left to their hooks. Missing or unavailable
 sessions leave the answer undelivered for its originating chat. The supervisor
 never creates a Work Item or chooses another chat; delegation remains explicit.
 Enable the optional Lead duty in ~/.tedix/supervisor-lead.json with document
-references and existing executor sessions in fallback order. It defaults to
+references and existing executor sessions in fallback order, including thread hosts. It defaults to
 20 minutes; --once waits for a due pass. See the CLI guide for configuration.
 The supervisor also runs every runner listed in
 ~/.tedix/supervisor-runners.json (written by tedix lane serve --install) as a

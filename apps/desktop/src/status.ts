@@ -142,14 +142,20 @@ export async function readRunnerHealth(
 			typeof health.cliVersion === "string" ? health.cliVersion : undefined,
 		lastAdmissionAt: parseTimestamp(health.lastAdmissionAt),
 		startedAt: parseTimestamp(health.startedAt),
-		problem: rulesProblem || admissionProblem || undefined,
+		problem:
+			rulesProblem ||
+			(typeof health.threadHostProblem === "string"
+				? health.threadHostProblem
+				: "") ||
+			admissionProblem ||
+			undefined,
 	};
 }
 
 /**
  * Run records in a runner's folder, counted while their agent process is
- * alive and their phase is one of a run in progress: the rule of the CLI's
- * own Mac status. A record without a process never counts.
+ * alive and their phase is one of a run in progress. thread-host runs are observed by
+ * the dispatcher, which does not own the thread-host server process.
  */
 export async function readActiveRuns(
 	folder: string,
@@ -157,22 +163,33 @@ export async function readActiveRuns(
 ): Promise<RunningTask[]> {
 	const names = await readdir(folder).catch(() => []);
 	const tasks: RunningTask[] = [];
+	const dispatcher = await json(join(folder, "health-source.json"));
 	for (const name of names) {
 		if (!name.endsWith(".json") || name === "health-source.json") continue;
 		const filePath = join(folder, name);
 		const text = await readFile(filePath, "utf8").catch(() => "");
-		if (!text.includes('"pid"')) continue;
+		if (!text.includes('"pid"') && !text.includes('"threadHostTurn"')) continue;
 		try {
 			const record = JSON.parse(text) as {
 				phase?: unknown;
 				pid?: unknown;
 				itemId?: unknown;
+				session?: unknown;
+				threadHostTurn?: { runId?: unknown };
 				title?: unknown;
 				limitState?: { startedAt?: unknown };
 				telemetry?: { startedAt?: unknown };
 				routing?: { at?: unknown };
 			};
-			if (isLivePhase(record.phase) && isAlive(record.pid)) {
+			const observedThreadHost =
+				typeof record.session === "string" &&
+				record.session.startsWith("thread-host:") &&
+				typeof record.threadHostTurn?.runId === "string" &&
+				isAlive(dispatcher?.pid);
+			if (
+				isLivePhase(record.phase) &&
+				(isAlive(record.pid) || observedThreadHost)
+			) {
 				const startedAt =
 					parseTimestamp(record.limitState?.startedAt) ??
 					parseTimestamp(record.telemetry?.startedAt) ??
@@ -182,6 +199,7 @@ export async function readActiveRuns(
 					itemId: String(record.itemId ?? name.replace(/-\d+\.json$/, "")),
 					title: typeof record.title === "string" ? record.title : undefined,
 					phase: record.phase,
+					...(observedThreadHost ? { executor: "thread-host" } : {}),
 					startedAt,
 				});
 			}
@@ -437,7 +455,7 @@ export async function loadStatus(): Promise<Status> {
 		for (const task of await readActiveRuns(folder))
 			status.activeTasks.push({
 				...task,
-				executor: row.executor,
+				executor: task.executor ?? row.executor,
 				runnerKey: row.key,
 			});
 		status.activeRuns = status.activeTasks.length;

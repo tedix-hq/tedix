@@ -64,6 +64,8 @@ const USAGE_EXPOSURE: Record<LocalExecutor, (policy: RoutingPolicy) => string> =
 			"Codex reports plan and window usage in its own session records.",
 		"claude-code": () =>
 			"Claude Code reports window usage during a run; Tedix records it after each run.",
+		"thread-host": () =>
+			"thread-host reports quota per provider instance through its local server.",
 		opencode: (policy) => {
 			const provider = policy.opencodeModel?.split("/")[0];
 			return `OpenCode exposes no plan quota${provider ? `; the configured model runs on ${provider}` : ""} — cost comes from opencode stats.`;

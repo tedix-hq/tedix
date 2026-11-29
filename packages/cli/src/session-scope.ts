@@ -24,7 +24,7 @@ const NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,255}$/;
 /** An explicit harness selection wins; conflicting inherited host ids are ignored. */
 export function scopeSession(env: NodeJS.ProcessEnv): string | undefined {
 	const explicit =
-		/^(?:codex|claude-code|cursor|devin|opencode|chatgpt):(.+)$/.exec(
+		/^(?:codex|claude-code|cursor|devin|opencode|thread-host|chatgpt):(.+)$/.exec(
 			env.TEDIX_AGENT_SESSION ?? "",
 		)?.[1];
 	if (explicit)

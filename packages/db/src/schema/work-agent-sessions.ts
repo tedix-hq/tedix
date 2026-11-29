@@ -19,6 +19,7 @@ export const WORK_AGENT_SESSION_HARNESS_VALUES = [
 	"cursor",
 	"opencode",
 	"devin",
+	"thread-host",
 	"tedi",
 	"skill",
 ] as const;
@@ -36,14 +37,7 @@ export type WorkAgentSessionState =
 	(typeof WORK_AGENT_SESSION_STATE_VALUES)[number];
 
 export interface LaneTelemetry {
-	executor:
-		| "codex"
-		| "claude-code"
-		| "cursor"
-		| "opencode"
-		| "devin"
-		| "tedi"
-		| "skill";
+	executor: WorkAgentSessionHarness;
 	model: string | null;
 	provider: string | null;
 	reasoningEffort: string | null;

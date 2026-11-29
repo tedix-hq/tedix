@@ -380,6 +380,7 @@ export const NativeProviderApprovalProviderSchema = z.enum([
 	"codex",
 	"claude-code",
 	"opencode",
+	"thread-host",
 ]);
 export type NativeProviderApprovalProvider = z.infer<
 	typeof NativeProviderApprovalProviderSchema

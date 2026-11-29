@@ -33,8 +33,9 @@ export const WorkTriageGrantSchema = z.strictObject({
 				"cursor",
 				"opencode",
 				"devin",
+				"thread-host",
 			]),
 		)
 		.min(1)
-		.max(6),
+		.max(7),
 });

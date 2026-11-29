@@ -561,7 +561,7 @@ and runner health show priority alongside the queued Work.
 
 `tedix lane serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`
 finds accepted Work with `metadata.executor: "codex"`. Named executors are
-`codex`, `claude-code`, `opencode` or `devin`. An idle named runner can take
+`codex`, `claude-code`, `cursor`, `opencode`, `devin`, `thread-host`, and `tedi`. An idle named runner can take
 startable Work after no local runner for its assigned executor has run for 15
 minutes. `--idle-takeover-minutes` changes that interval.
 The owner/admin dispatcher records a reassignment comment and preserves the Work
@@ -569,7 +569,7 @@ revision, failure count and admission fences. It never takes held Work, human
 waits, retained working copies, named harness requirements, or Work with required
 capabilities or authorities. Activity reports current idle blockers; incomplete
 or stale observations remain unknown. This requires the matching API update.
-`--executor any-local` serves all four
+`--executor any-local` serves the configured executors
 and routes Work assigned to `metadata.executor: "any-local"`.
 Without `--project` or `--repo` it replaces the per-executor services: stop
 them before switching; the combined service preserves their retained receipts
@@ -610,7 +610,6 @@ and an any-local runner limited to one project in its own checkout:
 			"workspace": "acme",
 			"organization": "org_acme",
 			"executor": "codex",
-			"max": 4,
 			"rules": "<skill-uuid>",
 			"repo": "/checkouts/repo",
 			"coordinated": false,
@@ -621,7 +620,6 @@ and an any-local runner limited to one project in its own checkout:
 			"workspace": "acme",
 			"organization": "org_acme",
 			"executor": "any-local",
-			"max": 2,
 			"rules": "<skill-uuid>",
 			"repo": "/checkouts/ops",
 			"project": "<project-uuid>",
@@ -769,6 +767,27 @@ assignment waits instead of ignoring the pin — and the native session's
 reported model is checked again before admission and on resume, so a
 retained session on a different model is not continued. Work with no pin is
 unchanged, and duplicate `workItemId`+`executor` entries are rejected.
+
+#### Thread hosts
+
+The `thread-host` executor runs Work through a bundled local integration.
+The dispatcher associates each admitted Attempt with its own provider thread
+and uses that thread for follow-ups and recovery. The desktop runner status
+reports host and compatibility problems.
+
+Configure routes with a `provider-instance/model`, optional model `options`,
+and capabilities. Work can use `metadata.complexity`, Priority, and a
+deadline to select rules with `complexities`, `priorities`, and
+`dueWithinMinutes`. Thread hosts can report quota per provider instance and
+model. Tedix skips exhausted providers and displays unknown headroom when a
+provider has no reading.
+
+Use `metadata.runnerCapabilities` to request capabilities such as
+`browser-use`, `computer-use`, `machine:<name>`, or
+`thread-host-environment:<id>`. Use `work claim-files` to let disjoint edits
+run in parallel and keep overlapping edits waiting. Split work that needs
+several independent runs into child Work Items with an outcome and file
+claims for each thread. See the bundled integration's README for setup.
 
 The private `budgets.state` receipt contains only per-executor usage projections
 and cooldowns. Codex observations come from bounded recent native transcript

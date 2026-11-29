@@ -83,6 +83,7 @@ const EXECUTOR_LABELS: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
 	opencode: "OpenCode",
+	"thread-host": "Thread host",
 	devin: "Devin",
 	cursor: "Cursor",
 	tedi: "Tedi",

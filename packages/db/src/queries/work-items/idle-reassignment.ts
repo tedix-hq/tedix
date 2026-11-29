@@ -17,7 +17,14 @@ import {
 } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 
-const runners = ["codex", "claude-code", "opencode", "devin", "tedi"];
+const runners = [
+	"codex",
+	"claude-code",
+	"opencode",
+	"devin",
+	"thread-host",
+	"tedi",
+];
 
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
 export async function reassignIdleWork(

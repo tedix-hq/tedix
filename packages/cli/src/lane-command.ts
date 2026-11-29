@@ -5,6 +5,7 @@ export function laneCommand(
 	command: string,
 	args: string[],
 	options: ExecFileOptions = {},
+	input?: string,
 ) {
 	return new Promise<{
 		status: number | null;
@@ -45,6 +46,7 @@ export function laneCommand(
 				});
 			},
 		);
-		child.stdin?.end();
+		if (input !== undefined) child.stdin?.on("error", () => {});
+		child.stdin?.end(input);
 	});
 }

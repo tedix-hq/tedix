@@ -33,6 +33,7 @@ export const WORK_EXECUTOR_LABELS: Record<WorkExecutor, string> = {
 	codex: "Codex",
 	cursor: "Cursor",
 	opencode: "OpenCode",
+	"thread-host": "Thread host",
 	"any-local": "Any local agent",
 	devin: "Devin",
 	"claude-code": "Claude Code",

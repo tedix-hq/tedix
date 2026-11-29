@@ -79,6 +79,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			| undefined,
 		launches: [] as string[][],
 		events: [] as string[],
+		threadHostAdmissions: [] as Array<{
+			session?: string;
+			threadHostThreadId?: string;
+		}>,
 		items: undefined as DispatchItem[] | undefined,
 		onLaunch: undefined as
 			| ((workItemId: string, args: string[]) => Promise<void> | void)
@@ -120,6 +124,24 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				mkdirSync(destination, { recursive: true });
 				return destination;
 			},
+			threadHostProbe: async () => ({
+				environmentId: "build-mac",
+				capabilities: [],
+				providers: [
+					{ id: "example", available: true, headroom: () => undefined },
+				],
+			}),
+			threadHostPrepare: async (_source, _repo, model) => {
+				control.events.push("native-thread-host");
+				return {
+					thread: {
+						id: "33333333-3333-4333-8333-000000000001",
+						cliVersion: "1.2.3",
+					},
+					model: model!.split("/")[1]!,
+					modelProvider: "example",
+				};
+			},
 			thread: async (_repo, executor, model, resume, _env, settings) => {
 				control.events.push("native");
 				if (control.nativeError) throw control.nativeError;
@@ -142,7 +164,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					modelProvider: executor === "opencode" ? "example" : "test-provider",
 				};
 			},
-			cli: async <T>(args: string[]): Promise<T> => {
+			cli: async <T>(args: string[], env: NodeJS.ProcessEnv): Promise<T> => {
 				const verb = args[5]!;
 				control.events.push(verb);
 				let response: unknown = {};
@@ -196,6 +218,16 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				if (verb === "start" && args[4] !== "agent" && control.workError)
 					throw control.workError;
 				if (verb === "start") {
+					if (
+						args[4] === "work" &&
+						env.TEDIX_AGENT_SESSION?.startsWith("thread-host:")
+					) {
+						const input = JSON.parse(args[args.indexOf("--input") + 1]!);
+						control.threadHostAdmissions.push({
+							session: env.TEDIX_AGENT_SESSION,
+							threadHostThreadId: input.metadata.threadHostThreadId,
+						});
+					}
 					const target = itemById(args[6]);
 					response =
 						args[4] === "agent"
@@ -1057,4 +1089,30 @@ it("starts a fresh pinned session when a retained session reports another model"
 	expect(control.threads[2]?.model).toBe("claude-opus-5-5-medium");
 	const args = control.launches.at(-1)!;
 	expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5-medium");
+});
+
+it("allocates an idle thread-host thread before admission and launches only the admitted native identity", async () => {
+	const { control, create, item, options } = fixture();
+	item.metadata = { executor: "thread-host" };
+	const policy = structuredClone(testRoutingPolicy);
+	policy.rules[2]!.routes = [
+		{ executor: "thread-host", model: "example/test-model" },
+	];
+	writeFileSync(options.routingConfig!, JSON.stringify(policy));
+	const dispatcher = create({ executor: "thread-host" });
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(control.threadHostAdmissions).toEqual([
+		{
+			session: "thread-host:33333333-3333-4333-8333-000000000001",
+			threadHostThreadId: "33333333-3333-4333-8333-000000000001",
+		},
+	]);
+	expect(control.events.indexOf("native-thread-host")).toBeLessThan(
+		control.events.indexOf("start"),
+	);
+	expect(control.events.lastIndexOf("start")).toBeLessThan(
+		control.events.indexOf("launch"),
+	);
+	expect(control.launches).toHaveLength(1);
 });
