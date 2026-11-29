@@ -1,3 +1,4 @@
+import { Info } from "@phosphor-icons/react";
 import { LoadingArea } from "@/components/loading-area";
 import { Loader } from "@/components/kumo/loader";
 import {
@@ -17,6 +18,12 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Checkbox } from "@/components/kumo/checkbox";
+import {
+	PopoverContent,
+	PopoverRoot,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@/components/kumo/popover";
 import { Surface } from "@/components/kumo/surface";
 import {
 	Collapsible,
@@ -32,7 +39,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { createInboundConsentApi } from "@/lib/api";
-import { TedixBrandMark } from "@/shared/tedix-brand";
+import { TedixBrandLogo } from "@/shared/tedix-brand";
 import { IdentityJourneyFrame } from "@/account/identity-journey";
 import { ConsentPermissionGroups } from "@/account/consent-permission-groups";
 import {
@@ -533,17 +540,10 @@ function GroupedConsentScreen({
 			),
 		[consentOptions, protocolScopes],
 	);
-	const existingScopes = consentOptions?.existingScopes.length
-		? [...consentOptions.existingScopes, ...protocolScopes]
-		: [];
-	const existingPermissions = offeredScopes.filter((scope) =>
-		existingScopes.includes(scope.name),
-	);
 	const selectableScopes = offeredScopes.filter(
-		(scope) =>
-			scope.name !== "platform:admin" && !existingScopes.includes(scope.name),
+		(scope) => scope.name !== "platform:admin",
 	);
-	const platformPermission = offeredScopes.find(
+	const resourceOffersPlatformAdministration = offeredScopes.some(
 		(scope) => scope.name === "platform:admin",
 	);
 	const consentEmail = user?.email?.trim().toLowerCase() ?? "";
@@ -554,16 +554,18 @@ function GroupedConsentScreen({
 	const platformEligible =
 		platformRole.email === consentEmail && platformRole.status === "eligible";
 	const [roleReload, setRoleReload] = useState(0);
-	const [platformAdministration, setPlatformAdministration] = useState(false);
+	const [platformChoice, setPlatformChoice] = useState<boolean | null>(null);
 	const canSelectPlatformAdministration =
-		platformPermission &&
-		platformEligible &&
-		!existingScopes.includes("platform:admin");
+		platformEligible && resourceOffersPlatformAdministration;
+	const platformAdministration =
+		platformChoice ??
+		consentOptions?.existingScopes.includes("platform:admin") ??
+		false;
 	const clientUrl = clientId ? URL.parse(clientId) : null;
 	const clientHost = clientUrl?.protocol === "https:" ? clientUrl.host : null;
 	useEffect(() => {
 		let active = true;
-		setPlatformAdministration(false);
+		setPlatformChoice(null);
 		setPlatformRole({ email: consentEmail, status: "checking" });
 		void descope.me().then(
 			(result) => {
@@ -596,9 +598,9 @@ function GroupedConsentScreen({
 	const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
 	const approvedPermissions = selectedConsentPermissions(
 		offeredScopes,
-		[...existingScopes, ...selectedScopes],
+		selectedScopes,
 		platformEligible,
-		platformAdministration || existingScopes.includes("platform:admin"),
+		platformAdministration,
 	);
 	const [scopePreset, setScopePreset] = useState<HumanConsentPreset>("minimal");
 	const [permissionsExpanded, setPermissionsExpanded] = useState(false);
@@ -607,6 +609,7 @@ function GroupedConsentScreen({
 		let active = true;
 		setConsentOptions(null);
 		setOptionsError(false);
+		setPlatformChoice(null);
 		if (!clientId || !resourceUrl) {
 			setOptionsError(true);
 			return;
@@ -623,12 +626,13 @@ function GroupedConsentScreen({
 				setScopePreset(stepUp ? "custom" : "minimal");
 				setSelectedScopes(
 					stepUp
-						? state.scopes
+						? offered
 								.filter(
 									(scope) =>
-										!["openid", "offline_access"].includes(scope.name) &&
-										!options.existingScopes.includes(scope.name) &&
-										offered.some((candidate) => candidate.name === scope.name),
+										options.existingScopes.includes(scope.name) ||
+										state.scopes.some(
+											(requested) => requested.name === scope.name,
+										),
 								)
 								.map((scope) => scope.name)
 						: selectConsentPreset(offered, "minimal"),
@@ -874,7 +878,44 @@ function GroupedConsentScreen({
 		<main className="consent-page">
 			<Card className="w-full max-w-156">
 				<CardHeader className="gap-2.5">
-					<TedixBrandMark />
+					<div className="flex items-center justify-between gap-3">
+						<TedixBrandLogo />
+						{clientId ? (
+							<PopoverRoot>
+								<PopoverTrigger
+									render={
+										<Button
+											variant="ghost"
+											size="icon"
+											aria-label="Application details"
+										/>
+									}
+								>
+									<Info aria-hidden="true" />
+								</PopoverTrigger>
+								<PopoverContent align="end" className="grid w-80 gap-2 p-3">
+									<PopoverTitle>Application details</PopoverTitle>
+									<Text role="body" tone="secondary" className="break-all">
+										Application ID: {clientId}
+									</Text>
+									{platformRole.status === "unavailable" ? (
+										<>
+											<Text role="body" tone="secondary">
+												Your current account permissions could not be verified.
+											</Text>
+											<Button
+												variant="outline"
+												className="justify-self-start"
+												onClick={() => setRoleReload((value) => value + 1)}
+											>
+												Retry permission check
+											</Button>
+										</>
+									) : null}
+								</PopoverContent>
+							</PopoverRoot>
+						) : null}
+					</div>
 					<CardTitle
 						ref={headingRef}
 						tabIndex={-1}
@@ -895,38 +936,6 @@ function GroupedConsentScreen({
 						<Text role="body" tone="secondary" className="wrap-anywhere">
 							Signed in as {user.email}
 						</Text>
-					) : null}
-					{clientId ? (
-						<Collapsible>
-							<CollapsibleDefaultTrigger>
-								Application details
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent keepMounted>
-								<Text role="body" tone="secondary" className="break-all">
-									Application ID: {clientId}
-								</Text>
-								{platformEligible ? (
-									<Text role="body" tone="secondary">
-										{platformPermission
-											? "Platform administration requires separate approval."
-											: "This resource does not offer platform administration."}
-									</Text>
-								) : null}
-								{platformRole.status === "unavailable" ? (
-									<div className="grid gap-2">
-										<Text role="body" tone="secondary">
-											Your current account permissions could not be verified.
-										</Text>
-										<Button
-											variant="outline"
-											onClick={() => setRoleReload((value) => value + 1)}
-										>
-											Retry permission check
-										</Button>
-									</div>
-								) : null}
-							</CollapsibleDefaultContent>
-						</Collapsible>
 					) : null}
 				</CardHeader>
 				<CardContent className="grid grid-cols-1 gap-3">
@@ -998,9 +1007,7 @@ function GroupedConsentScreen({
 							{selectableScopes.length > 0 ? (
 								<div className="grid gap-2">
 									<Text as="h3" role="body" weight="semibold">
-										{existingPermissions.length
-											? "Additional permissions"
-											: "Access level"}
+										Access level
 									</Text>
 									<SegmentedControl
 										ariaLabel="Permission preset"
@@ -1027,6 +1034,11 @@ function GroupedConsentScreen({
 									<Text role="body" tone="secondary">
 										{PERMISSION_PRESET_DESCRIPTIONS[scopePreset]}
 									</Text>
+									{consentOptions?.existingScopes.length ? (
+										<Text role="label" tone="secondary">
+											These choices apply to this sign-in.
+										</Text>
+									) : null}
 									{selectableScopes.some(
 										(permission) =>
 											permission.admin &&
@@ -1067,24 +1079,6 @@ function GroupedConsentScreen({
 										</CollapsibleDefaultContent>
 									</Collapsible>
 								</div>
-							) : consentOptions &&
-							  existingPermissions.length > 0 &&
-							  !canSelectPlatformAdministration ? (
-								<Text role="body" tone="secondary">
-									No additional permissions to choose.
-								</Text>
-							) : null}
-							{existingPermissions.length > 0 ? (
-								<Collapsible>
-									<CollapsibleDefaultTrigger className="w-full">
-										Already allowed · {existingPermissions.length}
-									</CollapsibleDefaultTrigger>
-									<CollapsibleDefaultContent>
-										<ConsentPermissionGroups
-											permissions={existingPermissions}
-										/>
-									</CollapsibleDefaultContent>
-								</Collapsible>
 							) : null}
 							{canSelectPlatformAdministration ? (
 								<div className="grid gap-2">
@@ -1092,13 +1086,12 @@ function GroupedConsentScreen({
 										label="Platform administration"
 										checked={platformAdministration}
 										onCheckedChange={(checked) =>
-											setPlatformAdministration(checked === true)
+											setPlatformChoice(checked === true)
 										}
 									/>
 									<Text role="body" tone="secondary">
-										Administer the Tedix platform across organizations. This
-										requires your platform administrator role and separate
-										approval.
+										Allow this application to administer the Tedix platform
+										across organizations.
 									</Text>
 								</div>
 							) : null}
@@ -1530,7 +1523,7 @@ function SessionReadyInboundConsent() {
 	if (!ready) {
 		return (
 			<main className="centered-state" aria-busy="true">
-				<TedixBrandMark />
+				<TedixBrandLogo />
 				<Loader size="base" />
 				<p>Getting the access request ready…</p>
 			</main>

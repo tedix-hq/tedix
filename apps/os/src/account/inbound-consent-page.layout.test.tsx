@@ -249,12 +249,20 @@ describe("InboundConsentPage layout", () => {
 					roleTenants: { org_fixture: { roleNames: ["platform-admin"] } },
 				},
 			});
+			if (!visible) {
+				apiMock.getMcpConsentOptions.mockResolvedValue({
+					supportedScopes: ["mcp:apps.read", "platform:admin"],
+					existingScopes: ["mcp:apps.read", "platform:admin"],
+					selectedTenantIds: ["org_tedix"],
+				});
+			}
 			await act(async () => renderConsentPage());
 			const update = descopeMock.flowProps?.onScreenUpdate as (
 				name: string,
 				context: Record<string, unknown>,
 				next: ReturnType<typeof vi.fn>,
 			) => boolean;
+			const next = vi.fn().mockResolvedValue({ ok: true });
 			await act(async () => {
 				update(
 					"Consent Screen - Verified App",
@@ -262,22 +270,30 @@ describe("InboundConsentPage layout", () => {
 						data: {
 							inboundAppApproveScopes: [
 								{ id: "mcp:work.read", desc: "Read work" },
-								{ id: "platform:admin", desc: "Platform administration" },
 							],
 						},
 					},
-					vi.fn(),
+					next,
 				);
 			});
 			const checkbox = [...container.querySelectorAll("label")]
 				.find((label) => label.textContent === "Platform administration")
 				?.querySelector('[role="checkbox"]');
 			expect(Boolean(checkbox)).toBe(visible);
+			await clickButton("All");
 			if (visible) {
 				expect(checkbox?.getAttribute("aria-checked")).toBe("false");
-				await clickButton("All");
-				expect(checkbox?.getAttribute("aria-checked")).toBe("false");
+				await act(async () => checkbox?.closest("label")?.click());
+			} else {
+				expect(container.textContent).not.toMatch(
+					/platform administration|platform:admin/i,
+				);
 			}
+			await clickButton("Authorize");
+			const [submission] = apiMock.stageMultiOrgMcpConsent.mock.calls[0]!;
+			expect(submission.approvedScopes.includes("platform:admin")).toBe(
+				visible,
+			);
 		},
 	);
 
@@ -729,7 +745,6 @@ describe("InboundConsentPage layout", () => {
 					next,
 				),
 			);
-			expect(container.textContent).toContain("Already allowed");
 			const individualPermissions = [
 				...container.querySelectorAll("button"),
 			].find((button) =>
@@ -738,15 +753,23 @@ describe("InboundConsentPage layout", () => {
 			expect(individualPermissions?.getAttribute("aria-expanded")).toBe(
 				"false",
 			);
-			expect(individualPermissions?.textContent).toContain("1 of 2 selected");
-			await act(async () => individualPermissions?.click());
-			const selectedControl = container.querySelector(
-				'[role="checkbox"][aria-checked="true"]',
+			const protocolCount = protocolScopes.length;
+			expect(individualPermissions?.textContent).toContain(
+				`${4 + protocolCount} of ${5 + protocolCount} selected`,
 			);
-			const permissionLabel = selectedControl?.closest("label");
-			expect(permissionLabel).toBeInstanceOf(HTMLLabelElement);
+			await act(async () => individualPermissions?.click());
+			const permissionLabel = [...container.querySelectorAll("label")].find(
+				(label) => label.textContent === "Create and update MCP apps and tools",
+			);
+			expect(
+				permissionLabel
+					?.querySelector('[role="checkbox"]')
+					?.getAttribute("aria-checked"),
+			).toBe("true");
 			await act(async () => permissionLabel?.click());
-			expect(individualPermissions?.textContent).toContain("0 of 2 selected");
+			expect(individualPermissions?.textContent).toContain(
+				`${3 + protocolCount} of ${5 + protocolCount} selected`,
+			);
 			await clickButton("Choose organizations");
 			await clickButton("Review access");
 			await clickButton("Authorize");
@@ -804,10 +827,10 @@ describe("InboundConsentPage layout", () => {
 		);
 	});
 
-	it("summarizes an existing grant when there are no additional permissions", async () => {
+	it("lets a reconnect narrow a fully granted set using presets and individual checkboxes", async () => {
 		apiMock.getMcpConsentOptions.mockResolvedValue({
-			supportedScopes: ["mcp:apps.read"],
-			existingScopes: ["mcp:apps.read"],
+			supportedScopes: ["mcp:apps.read", "mcp:apps.write", "profile"],
+			existingScopes: ["mcp:apps.read", "mcp:apps.write", "profile"],
 			selectedTenantIds: ["org_tedix"],
 		});
 		await act(async () => renderConsentPage());
@@ -825,13 +848,40 @@ describe("InboundConsentPage layout", () => {
 			),
 		);
 
-		expect(container.textContent).toContain(
-			"No additional permissions to choose.",
-		);
-		expect(container.textContent).not.toContain("0 of 0");
 		expect(
-			container.querySelector('[aria-label="Permission preset"]'),
-		).toBeNull();
+			container.querySelector('[role="img"][aria-label="Tedix"]')?.textContent,
+		).toBe("tedix");
+		const details = container.querySelector<HTMLButtonElement>(
+			'button[aria-label="Application details"]',
+		);
+		expect(details?.getAttribute("aria-expanded")).toBe("false");
+		expect(document.body.textContent).not.toContain("Application ID");
+		await act(async () => details?.click());
+		expect(document.body.textContent).toContain("Application ID");
+		await act(async () => details?.click());
+
+		expect(container.textContent).toContain("3 of 3 selected");
+		await clickButton("Read only");
+		expect(container.textContent).toContain("2 of 3 selected");
+		const disclosure = [...container.querySelectorAll("button")].find(
+			(button) => button.textContent?.includes("Individual permissions"),
+		);
+		await act(async () => disclosure?.click());
+		const profileGroup = [...container.querySelectorAll("button")].find(
+			(button) => button.textContent?.startsWith("Profile"),
+		);
+		expect(profileGroup).toBeDefined();
+		await act(async () => profileGroup?.click());
+		const profileLabel = [...container.querySelectorAll("label")].find(
+			(label) => profileGroup?.parentElement?.contains(label),
+		);
+		expect(
+			profileLabel
+				?.querySelector('[role="checkbox"]')
+				?.getAttribute("aria-checked"),
+		).toBe("true");
+		await act(async () => profileLabel?.click());
+		expect(container.textContent).toContain("1 of 3 selected");
 		await clickButton("Authorize");
 		expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith(
 			expect.objectContaining({
