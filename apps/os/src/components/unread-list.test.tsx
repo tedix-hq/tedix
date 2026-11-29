@@ -84,32 +84,44 @@ describe("unread list", () => {
 		);
 	});
 
-	it("groups rows by workspace, labels agent work, and marks everything read", async () => {
+	it("groups rows by workspace and conversation, labels agent work, and marks everything read", async () => {
+		const stopped = {
+			...message,
+			id: "10",
+			kind: "agent_stopped" as const,
+			byAgent: true,
+			occurredAt: "2026-11-12T10:05:00.000Z",
+		};
 		unreadApi.list.mockResolvedValue({
-			total: 2,
+			total: 3,
 			groups: [
 				{
 					workspaceId: "ws-1",
 					workspaceName: "Launch",
-					latestAt: message.occurredAt,
-					items: [message, file],
+					latestAt: stopped.occurredAt,
+					items: [stopped, message, file],
 				},
 			],
 		});
 		unreadApi.markAllRead.mockResolvedValue({ ok: true });
 		const host = await render();
 		const section = host.querySelector("section");
-		expect(section?.getAttribute("aria-label")).toBe("Launch: 2 unread");
+		expect(section?.getAttribute("aria-label")).toBe("Launch: 3 unread");
 		const rows = [...host.querySelectorAll("li")];
+		expect(rows).toHaveLength(2);
 		expect(rows.map((row) => row.textContent)).toEqual([
-			expect.stringContaining("New chat message"),
-			expect.stringMatching(/Launch plan was changed.*Agent/),
+			expect.stringMatching(
+				/An agent run stopped before it finished.*Conversation · 2 new.*Agent/,
+			),
+			expect.stringMatching(
+				/Launch plan was changed.*File · changed by an agent.*Agent/,
+			),
 		]);
-		expect(rows[0]?.textContent).not.toContain("Agent");
 		unreadApi.list.mockResolvedValue({ total: 0, groups: [] });
 		const button = [...host.querySelectorAll("button")].find(
-			(element) => element.textContent === "Mark all read",
+			(element) => element.textContent === "Mark all as read",
 		);
+		expect(button).toBeDefined();
 		await act(async () => {
 			button?.click();
 		});
@@ -132,7 +144,7 @@ describe("unread list", () => {
 			],
 		});
 		const host = await render();
-		const label = host.querySelector("li a span");
+		const label = host.querySelector("li a [title]");
 		expect(label?.className).toContain("truncate");
 		expect(label?.getAttribute("title")).toBe(`${title} was changed`);
 		expect(host.querySelector("li a")?.className).toContain("min-w-0");

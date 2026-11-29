@@ -1049,7 +1049,7 @@
 		display: none;
 	}
 
-	.canvas-workspace-actions [data-slot="badge"],
+	.canvas-workspace-actions > [data-slot="badge"],
 	.canvas-workspace-actions .transport-status {
 		display: none;
 	}

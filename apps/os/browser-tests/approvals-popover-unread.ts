@@ -29,6 +29,9 @@ export function unreadFixture(now: number): WorkspaceUnreadList {
 			byAgent: index % 2 === 0,
 			actorId: "actor",
 			occurredAt: at(group + index / 10),
+			...(group === 2 && (index === 4 || index === 9)
+				? { conversationId: "00000000-0000-4000-8000-000000000301" }
+				: {}),
 			outputId: `00000000-0000-4000-8000-0000000002${group}${index}`,
 			title:
 				"October_board_review_with_revenue_forecast_and_hiring_plan_final_v12.xlsx",

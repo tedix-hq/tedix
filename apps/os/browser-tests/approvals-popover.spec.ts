@@ -227,6 +227,12 @@ try {
 		const unreadPanel = page.locator("[data-approvals-popover]");
 		await unreadPanel.getByText("30 unread", { exact: true }).waitFor();
 		await unreadPanel
+			.getByRole("button", { name: "Mark all as read", exact: true })
+			.waitFor();
+		await unreadPanel
+			.getByText("Conversation · 2 new", { exact: true })
+			.waitFor();
+		await unreadPanel
 			.getByRole("region", {
 				name: /^Quarterly_planning_workspace_.*: 10 unread$/,
 			})
@@ -243,7 +249,7 @@ try {
 					);
 				}),
 			);
-		assert.equal(rows.length, 30);
+		assert.equal(rows.length, 29);
 		assert.equal(rows.every(Boolean), true, "Every unread row fits");
 		await capture(page, `activity-unread-${width}-${theme}`);
 		await page.unroute("**/api/rpc/workspaceUnread/list**");
@@ -378,31 +384,40 @@ try {
 		await page.close();
 	}
 
-	// Spot-check the 5-tab workspace-scoped popover at 390px: no horizontal
-	// clipping on the popover or tablist, and every tab is reachable.
+	// Spot-check the 5-tab workspace-scoped popover at 375px: the trigger count
+	// badge stays visible inside .canvas-workspace-actions below the sm
+	// breakpoint, no horizontal clipping on the popover or tablist, and every
+	// tab is reachable.
 	{
 		const browser = await chromium.launch();
 		browsers.push(browser);
 		const page = await browser.newPage({
-			viewport: { width: 390, height: 844 },
+			viewport: { width: 375, height: 812 },
 			colorScheme: "dark",
 			hasTouch: true,
 		});
 		activePage = page;
-		scenario = "chromium 390x844 dark workspace-5-tabs";
+		scenario = "chromium 375x812 dark workspace-5-tabs";
 		await page.goto(
 			`${server.origin}${fixturePath}?theme=dark&activity&workspace`,
 		);
-		await page
-			.getByRole("button", {
-				name: "Activity and approvals: 6 waiting",
-				exact: true,
-			})
-			.click();
+		const trigger = page.getByRole("button", {
+			name: "Activity and approvals: 6 waiting",
+			exact: true,
+		});
+		const triggerBadge = trigger.locator('[data-slot="badge"]');
+		await triggerBadge.waitFor({ state: "visible" });
+		assert.equal(await triggerBadge.textContent(), "6");
+		const badgeBox = await triggerBadge.boundingBox();
+		assert(
+			badgeBox && badgeBox.width > 0 && badgeBox.height > 0,
+			"Workspace header trigger count badge is visible at 375px",
+		);
+		await trigger.click();
 		const panel = page.locator("[data-approvals-popover]");
 		await panel.waitFor();
 		await page.evaluate(() => document.fonts.ready);
-		await fits(page, 390);
+		await fits(page, 375);
 		const tablist = panel.getByRole("tablist");
 		const tabs = tablist.getByRole("tab");
 		assert.equal(await tabs.count(), 5, "Workspace popover renders all 5 tabs");
@@ -413,7 +428,7 @@ try {
 				panelBox &&
 				tablistBox.x >= panelBox.x &&
 				tablistBox.x + tablistBox.width <= panelBox.x + panelBox.width + 0.5,
-			"Tablist stays within popover bounds at 390px",
+			"Tablist stays within popover bounds at 375px",
 		);
 		// Reach the rightmost tab via overflow scroll control or direct scroll.
 		const scrollRight = panel.getByRole("button", {
@@ -432,8 +447,8 @@ try {
 		await panel
 			.getByText("What applies without asking", { exact: true })
 			.waitFor();
-		await fits(page, 390);
-		await capture(page, "activity-workspace-5tabs-390-dark");
+		await fits(page, 375);
+		await capture(page, "activity-workspace-5tabs-375-dark");
 		await page.close();
 	}
 	console.log(

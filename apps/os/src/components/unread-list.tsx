@@ -76,7 +76,7 @@ export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
 	return rows;
 }
 
-/** The second line of a row on the Inbox page: what kind of thing is new. */
+/** The second line of a row: what kind of thing is new. */
 export function unreadRowPreview({ item, count }: UnreadRow): string {
 	if (item.kind === "file")
 		return `File · changed by ${item.byAgent ? "an agent" : "a teammate"}`;
@@ -107,8 +107,8 @@ function MarkWorkspaceRead({
 
 /**
  * Everything new across the person's workspaces, newest first, grouped by
- * workspace. `page` is the full Inbox page: one row per conversation and
- * file with a second line, and "Mark as read" on each workspace.
+ * workspace with one row per conversation and file. `page` is the full Inbox
+ * page: wrapping titles and "Mark as read" on each workspace.
  */
 export function UnreadList({
 	onNavigate,
@@ -163,7 +163,7 @@ export function UnreadList({
 					size="sm"
 					variant="ghost"
 				>
-					{page ? "Mark all as read" : "Mark all read"}
+					Mark all as read
 				</Button>
 			</div>
 			{list.data.groups.map((group) => (
@@ -189,40 +189,30 @@ export function UnreadList({
 						) : null}
 					</div>
 					<ul className="m-0 grid grid-cols-[minmax(0,1fr)] list-none p-0 pb-1">
-						{(page
-							? unreadRows(group.items)
-							: group.items.map((item) => ({ item, count: 1 }))
-						).map(({ item, count }) => (
+						{unreadRows(group.items).map(({ item, count }) => (
 							<li key={`${item.kind}:${item.id}`}>
 								<Link
 									className={cn(
 										"flex w-full min-w-0 items-center gap-2 rounded-none px-4 text-kumo-default type-tedix-control",
-										page ? "min-h-12 py-2" : "min-h-9 py-1.5 max-sm:min-h-11",
+										page ? "min-h-12 py-2" : "min-h-11 py-2",
 									)}
 									href={unreadItemHref(group.workspaceId, item)}
 									onClick={onNavigate}
 									variant="collection"
 								>
-									{page ? (
-										<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
-											<span
-												className="line-clamp-2 wrap-anywhere"
-												title={unreadItemLabel(item)}
-											>
-												{unreadItemLabel(item)}
-											</span>
-											<span className="truncate text-kumo-subtle type-tedix-label">
-												{unreadRowPreview({ item, count })}
-											</span>
-										</span>
-									) : (
+									<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
 										<span
-											className="min-w-0 flex-1 truncate"
+											className={
+												page ? "line-clamp-2 wrap-anywhere" : "truncate"
+											}
 											title={unreadItemLabel(item)}
 										>
 											{unreadItemLabel(item)}
 										</span>
-									)}
+										<span className="truncate text-kumo-subtle type-tedix-label">
+											{unreadRowPreview({ item, count })}
+										</span>
+									</span>
 									{item.byAgent ? (
 										<Badge className="shrink-0" variant="secondary">
 											Agent

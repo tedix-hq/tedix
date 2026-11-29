@@ -16,6 +16,7 @@ import {
 	unreadSummaryQueryOptions,
 } from "../src/lib/workspace-unread";
 import { unreadFixture } from "./approvals-popover-unread";
+import "../src/components/canvas-page.css";
 import "../src/styles.css";
 
 // Real component, seeded reads: three held delegations (two tedis) or none.
@@ -339,7 +340,10 @@ if (unread) {
 
 createRoot(document.getElementById("root")!).render(
 	<QueryClientProvider client={client}>
-		<header style={{ display: "flex", justifyContent: "flex-end", padding: 8 }}>
+		<header
+			className={workspaceId ? "canvas-workspace-actions" : undefined}
+			style={{ display: "flex", justifyContent: "flex-end", padding: 8 }}
+		>
 			<ApprovalNotifications workspaceId={workspaceId} />
 		</header>
 	</QueryClientProvider>,
