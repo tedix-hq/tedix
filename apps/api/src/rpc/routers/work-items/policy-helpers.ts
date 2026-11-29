@@ -176,7 +176,21 @@ function ownerOnlyCompletionProblem(item: WorkItem): string | undefined {
 	const completionScope =
 		item.acceptanceContract?.doneLooksLike?.trim() || item.description || "";
 	const scope = withoutNegatedClauses(`${item.title}\n${completionScope}`);
-	const reserved = humanReservedActionClasses(scope);
+	// In coding closeout, a UI edit or description of what users see can name
+	// the consent interface. Leave other clauses for the shared action matcher.
+	const actionScope =
+		item.workKind === "coding"
+			? scope
+					.replace(
+						/^([ \t]*(?:simplify|redesign|restyle|reword)[ \t]+(?:the[ \t]+)?(?:[\w-]+[ \t]+)?OAuth)[ \t]+consent(?=[ \t]+(?:screen|page|UI)(?:[ \t]+with[ \t]+[\w-]+)?[ \t]*$)/gim,
+						"$1",
+					)
+					.replace(
+						/^([ \t]*In[ \t]+(?:[\w-]+[ \t]+){0,4}inbound[ \t]+OAuth)[ \t]+consent(?=,[ \t]+users can\b)/gim,
+						"$1",
+					)
+			: scope;
+	const reserved = humanReservedActionClasses(actionScope);
 	if (
 		/\bbilling\b/i.test(scope) ||
 		reserved.some((id) => OWNER_COMPLETION_CLASSES.has(id))

@@ -164,6 +164,51 @@ describe("canCompleteOwnSucceededAttempt", () => {
 		await expect(allowed()).resolves.toBe(false);
 	});
 
+	it("completes the OAuth consent UI work through the delivering session", async () => {
+		const work = item({
+			title: "Simplify the Tedix OAuth consent screen with Kumo",
+			acceptanceContract: {
+				version: 1,
+				doneLooksLike:
+					"In Tedix OS inbound OAuth consent, users can identify the request, see and change organization access promptly, choose a plainly described permission preset and expand individually labeled controls. Reconnects summarize existing access and show an explicit empty state when there is nothing to add. Focused checks cover preset selection, custom toggling and the exact submitted grant.",
+			},
+		});
+		const actor = { type: "external_agent", id: AGENT, sessionId: SESSION };
+		attempts.list.mockResolvedValue({
+			data: [
+				attempt({
+					metadata: { settlement: { mode: "commit", commitShas: [SHA] } },
+				}),
+			],
+			nextCursor: null,
+		});
+		principal.actor.mockResolvedValue(actor);
+		completion.get.mockResolvedValue(work);
+		completion.complete.mockResolvedValue({
+			...work,
+			disposition: "completed",
+		});
+
+		await expect(
+			completeProcedure["~orpc"].handler!({
+				input: { id: work.id },
+				context: { ...context, organizationId: work.orgId },
+				path: ["workItems", "complete"],
+				procedure: completeProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			}),
+		).resolves.toMatchObject({ disposition: "completed" });
+		expect(completion.complete).toHaveBeenLastCalledWith(
+			context.db,
+			expect.objectContaining({
+				workItemId: work.id,
+				expectedWorkItemVersion: work.version,
+				actor,
+			}),
+		);
+	});
+
 	it.each([
 		["another agent's attempt", { executorId: "other-agent" }],
 		["another session of the same agent", { executorSessionId: "other" }],
@@ -454,6 +499,9 @@ describe("canCompleteOwnSucceededAttempt", () => {
 		"No need to ask, send a customer email",
 		"No credential changes. Pay the supplier invoice.",
 		"Rotate the provider API key and paste the new credentials",
+		"Complete OAuth for the production account",
+		"Approve the OAuth consent screen",
+		"Simplify the Tedix OAuth consent screen with Kumo, then complete OAuth for the production account",
 		"Pay the supplier invoice by bank transfer",
 		"Send the weekly summary email to every customer",
 	])("keeps owner completion for reserved work: %s", async (title) => {
