@@ -3256,6 +3256,16 @@ const shipSurfaceNames: Partial<Record<DeployedApp, string>> = {
 	cms: "cms-runtime",
 };
 
+// Released apps (desktop, cli) owe a new publication only for changes to
+// their own source. Shared packages and root dependency markers adopt into
+// the next release instead, and Ship's certified plan names only Worker
+// surfaces, so an inferred release target could never be exempted.
+const releaseSurfaces = new Set(
+	(Object.keys(deployedApps) as DeployedApp[]).filter(
+		(service) => !shipSurfaceNames[service],
+	),
+);
+
 const SHIP_PLAN_MAX_BYTES = 4 * 1024 * 1024;
 
 const ghApiBytes = async (path: string): Promise<Uint8Array> =>
@@ -3648,16 +3658,23 @@ export async function landedDeployments(
 				.split("\0")
 				.filter(Boolean);
 			for (const service of Object.keys(deployedApps) as DeployedApp[]) {
+				const released = releaseSurfaces.has(service);
 				if (
 					!changed.some(
 						(path) =>
-							["package.json", "bun.lock", "bun.lockb", "bunfig.toml"].includes(
-								path,
-							) ||
-							path.startsWith("patches/") ||
-							[...paths.get(service)!].some((prefix) =>
-								path.startsWith(prefix),
-							),
+							(!released &&
+								([
+									"package.json",
+									"bun.lock",
+									"bun.lockb",
+									"bunfig.toml",
+								].includes(path) ||
+									path.startsWith("patches/"))) ||
+							(released
+								? path.startsWith(`${deployedApps[service]}/`)
+								: [...paths.get(service)!].some((prefix) =>
+										path.startsWith(prefix),
+									)),
 					)
 				)
 					continue;

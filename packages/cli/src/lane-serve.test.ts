@@ -10145,6 +10145,106 @@ it("reconciles shared-package surfaces with certified Ship receipts and fails cl
 	}
 }, 20_000);
 
+it("gates Worker-scoped changes on Worker health only, not on release manifests", async () => {
+	const { root, repo, git } = gitFixture(true);
+	const env = {
+		TEDIX_LANE_VERIFY_HEALTH_URLS: undefined,
+		TEDIX_API_URL: "https://api.example.test",
+		TEDIX_OS_URL: "https://os.example.test",
+		TEDIX_BUILDER_URL: "https://builder.example.test",
+		TEDIX_LANE_SHIP_REPOSITORY: undefined,
+	};
+	const previousEnv = Object.keys(env).map(
+		(key) => [key, process.env[key]] as const,
+	);
+	fixtureCleanup.push(async () => {
+		for (const [key, value] of previousEnv) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+	for (const [key, value] of Object.entries(env)) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	const write = (path: string, content: string) => {
+		mkdirSync(dirname(join(repo, path)), { recursive: true });
+		writeFileSync(join(repo, path), content);
+	};
+	for (const [path, name, dependencies] of [
+		["apps/api", "@fixture/api", { "@fixture/db": "workspace:*" }],
+		["apps/cms", "@fixture/cms", { "@fixture/db": "workspace:*" }],
+		["packages/db", "@fixture/db", {}],
+	] as const)
+		write(`${path}/package.json`, JSON.stringify({ name, dependencies }));
+	write(
+		"apps/desktop/package.json",
+		JSON.stringify({
+			name: "@fixture/desktop",
+			devDependencies: { "@fixture/db": "workspace:*" },
+		}),
+	);
+	write(
+		"packages/cli/package.json",
+		JSON.stringify({
+			name: "@fixture/cli",
+			dependencies: { "@fixture/db": "workspace:*" },
+		}),
+	);
+	git(["add", "."]);
+	git(["-c", "commit.gpgsign=false", "commit", "-m", "workspace manifests"]);
+	const base = git(["rev-parse", "HEAD"]);
+	write("packages/db/src/shared.ts", "shared");
+	git(["add", "."]);
+	git(["-c", "commit.gpgsign=false", "commit", "-m", "shared db change"]);
+	const shared = git(["rev-parse", "HEAD"]);
+	write("apps/desktop/src/release.ts", "desktop change");
+	git(["add", "."]);
+	git(["-c", "commit.gpgsign=false", "commit", "-m", "desktop source change"]);
+	const desktopCommit = git(["rev-parse", "HEAD"]);
+	git(["push", "origin", "main"]);
+	git(["remote", "set-url", "origin", "https://github.com/tedix-hq/tedix.git"]);
+	git([
+		"config",
+		`url.${join(root, "origin.git")}.insteadOf`,
+		"https://github.com/tedix-hq/tedix.git",
+	]);
+	const api = async (path: string): Promise<unknown> => {
+		throw new Error(`unexpected api path ${path}`);
+	};
+
+	// The shared change deploys through Workers; the stale desktop and CLI
+	// manifests are never owed or read.
+	const reads: string[] = [];
+	const health = async (url: string) => {
+		reads.push(url);
+		const host = new URL(url).host;
+		if (host === "downloads.tedix.dev")
+			return Response.json({ sourceSha: base });
+		return Response.json({ deployedSha: shared });
+	};
+	await expect(
+		landedDeployments(repo, [shared], undefined, options.scope, health, api),
+	).resolves.toEqual([
+		{ url: "https://api.example.test/health", sha: shared },
+		{ url: "https://builder.example.test/health", sha: shared },
+		{ url: "https://tedix.dev/health/", sha: shared },
+	]);
+	expect(reads.some((url) => url.includes("downloads.tedix.dev"))).toBe(false);
+
+	// A change to the released app's own source still waits on its manifest.
+	await expect(
+		landedDeployments(
+			repo,
+			[desktopCommit],
+			undefined,
+			options.scope,
+			health,
+			api,
+		),
+	).rejects.toThrow("https://downloads.tedix.dev/desktop/latest.json reports");
+}, 20_000);
+
 it.each([
 	["apps/api", "/health", "deployedSha"],
 	["apps/tedi-runtime", "https://tedi.tedix.dev/health", "deployedSha"],
