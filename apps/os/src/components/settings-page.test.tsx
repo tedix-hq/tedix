@@ -104,7 +104,9 @@ function StubMembersLink({
 	);
 }
 
-function render(): HTMLElement {
+function render(
+	section?: NonNullable<Parameters<typeof SettingsPage>[0]>["section"],
+): HTMLElement {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -114,7 +116,10 @@ function render(): HTMLElement {
 	act(() => {
 		root.render(
 			<QueryClientProvider client={client}>
-				<SettingsPage MembersLinkComponent={StubMembersLink} />
+				<SettingsPage
+					section={section}
+					MembersLinkComponent={StubMembersLink}
+				/>
 			</QueryClientProvider>,
 		);
 	});
@@ -410,7 +415,7 @@ describe("SettingsPage", () => {
 	});
 
 	it("builds every deep link from the credential-resolved slug", async () => {
-		const container = render();
+		const container = render("workspace");
 		await flush();
 		const hrefs = [...container.querySelectorAll("a")].map((a) =>
 			a.getAttribute("href"),
@@ -436,7 +441,7 @@ describe("SettingsPage", () => {
 	});
 
 	it("says a restricted charter is a permission boundary, not an empty one", async () => {
-		const container = render();
+		const container = render("workspace");
 		await flush();
 		expect(container.textContent).toContain(
 			"cannot read the charter. This is a permission boundary",
@@ -445,13 +450,13 @@ describe("SettingsPage", () => {
 	});
 
 	it("reports a missing AI plan as unavailable, never as healthy", async () => {
-		const container = render();
+		const container = render("workspace");
 		await flush();
 		expect(container.textContent).toContain("No AI plan is set up");
 	});
 
 	it("explains access in plain words and keeps raw codes behind Technical details", async () => {
-		const container = render();
+		const container = render("workspace");
 		await flush();
 		expect(container.textContent).toContain("What you can do");
 		expect(container.textContent).toContain(
@@ -591,13 +596,15 @@ describe("SettingsPage", () => {
 		userSettingsApi.getContext.mockRejectedValue(
 			new Error("Workspace unavailable"),
 		);
-		const container = render();
+		const container = render("workspace");
 		await flush();
 		expect(container.querySelector('[role="alert"]')?.textContent).toContain(
 			"Workspace context is unavailable",
 		);
+		const connections = render("connected-agents");
+		await flush();
 		const gateway = [
-			...container.querySelectorAll('[data-slot="setting-row"]'),
+			...connections.querySelectorAll('[data-slot="setting-row"]'),
 		].find((row) => row.textContent?.includes("Gateway connection"));
 		expect(gateway?.textContent).toContain("tedix auth status");
 	});

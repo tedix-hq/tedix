@@ -61,7 +61,7 @@ try {
 			}),
 		});
 	});
-	await page.goto(`${server.origin}/account/settings`);
+	await page.goto(`${server.origin}/account/settings/workspace`);
 	const app = page.getByRole("region", { name: "Organization domain" });
 	await app
 		.getByRole("textbox", { name: "Hostname" })

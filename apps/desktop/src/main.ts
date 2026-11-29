@@ -1052,7 +1052,7 @@ function openAppLink(value: string | undefined): void {
 	// `tedix://setup`: the Tedix OS page's "Set up this Mac" button.
 	if (target.host === "setup") {
 		log("link: setup asked for");
-		return setupState().open ? openSetup() : openSettings();
+		return setupState().open ? openSetup() : openSettings("coding-tools");
 	}
 	const code = target.searchParams.get("code");
 	if (code) {
@@ -1475,7 +1475,7 @@ const windowColour = () =>
  * does Settings… in the menu bar icon's menu; Escape or a link to another
  * Tedix page goes back to it.
  */
-function openSettings(): void {
+function openSettings(section?: "this-mac" | "coding-tools"): void {
 	if (!mainWindow || mainWindow.isDestroyed()) return;
 	showMain();
 	let view = settingsView;
@@ -1509,7 +1509,8 @@ function openSettings(): void {
 		});
 		mainWindow.contentView.addChildView(view);
 	}
-	void view.webContents.loadURL(osPageUrl("/account/settings"));
+	const path = section ? `/account/settings/${section}` : "/account/settings";
+	void view.webContents.loadURL(osPageUrl(path));
 	view.setVisible(true);
 	layoutMain();
 	view.webContents.focus();
@@ -1693,7 +1694,7 @@ async function checkForUpdates(
 	if (!asked || failed || inSettings) return void publish();
 	// Chosen from the menu: update at once, or show the result in Settings.
 	if (readyVersion() || cliOffer()) return applyUpdate();
-	openSettings();
+	openSettings("this-mac");
 	void publish();
 }
 /** How old the last look may be before coming back to the window looks again. */
@@ -1963,7 +1964,7 @@ let tray: Tray | undefined;
  */
 function checkThisMac(): void {
 	log("check: Check this Mac chosen");
-	openSettings();
+	openSettings("this-mac");
 	void refreshSetup(true);
 }
 

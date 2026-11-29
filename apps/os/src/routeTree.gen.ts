@@ -75,6 +75,7 @@ import { Route as SessionTenantWorkCapacityRouteImport } from './routes/_session
 import { Route as SessionTenantWorkCasesRouteImport } from './routes/_session/_tenant/work.cases'
 import { Route as SessionTenantWorkInteractionsRouteImport } from './routes/_session/_tenant/work.interactions'
 import { Route as SessionChromeFreeSharedWorkspaceWorkspaceIdRouteImport } from './routes/_session/_chrome-free/shared_.workspace.$workspaceId'
+import { Route as SessionTenantAccountSettingsSectionRouteImport } from './routes/_session/_tenant/account.settings_.$section'
 import { Route as SessionTenantAdminWorkspacesWorkspaceIdRouteImport } from './routes/_session/_tenant/admin.workspaces_.$workspaceId'
 import { Route as SessionTenantAppsAppIdIndexRouteImport } from './routes/_session/_tenant/apps_.$appId.index'
 import { Route as SessionTenantAppsAppIdAnalyticsRouteImport } from './routes/_session/_tenant/apps_.$appId.analytics'
@@ -451,6 +452,12 @@ const SessionChromeFreeSharedWorkspaceWorkspaceIdRoute =
     path: '/shared/workspace/$workspaceId',
     getParentRoute: () => SessionChromeFreeRoute,
   } as any)
+const SessionTenantAccountSettingsSectionRoute =
+  SessionTenantAccountSettingsSectionRouteImport.update({
+    id: '/account/settings_/$section',
+    path: '/account/settings/$section',
+    getParentRoute: () => SessionTenantRoute,
+  } as any)
 const SessionTenantAdminWorkspacesWorkspaceIdRoute =
   SessionTenantAdminWorkspacesWorkspaceIdRouteImport.update({
     id: '/workspaces_/$workspaceId',
@@ -664,6 +671,7 @@ export interface FileRoutesByFullPath {
   '/skills/': typeof SessionTenantSkillsIndexRoute
   '/work/': typeof SessionTenantWorkIndexRoute
   '/shared/workspace/$workspaceId': typeof SessionChromeFreeSharedWorkspaceWorkspaceIdRoute
+  '/account/settings/$section': typeof SessionTenantAccountSettingsSectionRoute
   '/admin/workspaces/$workspaceId': typeof SessionTenantAdminWorkspacesWorkspaceIdRoute
   '/apps/$appId/analytics': typeof SessionTenantAppsAppIdAnalyticsRoute
   '/apps/$appId/content': typeof SessionTenantAppsAppIdContentRoute
@@ -746,6 +754,7 @@ export interface FileRoutesByTo {
   '/skills': typeof SessionTenantSkillsIndexRoute
   '/work': typeof SessionTenantWorkIndexRoute
   '/shared/workspace/$workspaceId': typeof SessionChromeFreeSharedWorkspaceWorkspaceIdRoute
+  '/account/settings/$section': typeof SessionTenantAccountSettingsSectionRoute
   '/admin/workspaces/$workspaceId': typeof SessionTenantAdminWorkspacesWorkspaceIdRoute
   '/apps/$appId/analytics': typeof SessionTenantAppsAppIdAnalyticsRoute
   '/apps/$appId/content': typeof SessionTenantAppsAppIdContentRoute
@@ -840,6 +849,7 @@ export interface FileRoutesById {
   '/_session/_tenant/skills/': typeof SessionTenantSkillsIndexRoute
   '/_session/_tenant/work/': typeof SessionTenantWorkIndexRoute
   '/_session/_chrome-free/shared_/workspace/$workspaceId': typeof SessionChromeFreeSharedWorkspaceWorkspaceIdRoute
+  '/_session/_tenant/account/settings_/$section': typeof SessionTenantAccountSettingsSectionRoute
   '/_session/_tenant/admin/workspaces_/$workspaceId': typeof SessionTenantAdminWorkspacesWorkspaceIdRoute
   '/_session/_tenant/apps_/$appId/analytics': typeof SessionTenantAppsAppIdAnalyticsRoute
   '/_session/_tenant/apps_/$appId/content': typeof SessionTenantAppsAppIdContentRoute
@@ -930,6 +940,7 @@ export interface FileRouteTypes {
     | '/skills/'
     | '/work/'
     | '/shared/workspace/$workspaceId'
+    | '/account/settings/$section'
     | '/admin/workspaces/$workspaceId'
     | '/apps/$appId/analytics'
     | '/apps/$appId/content'
@@ -1012,6 +1023,7 @@ export interface FileRouteTypes {
     | '/skills'
     | '/work'
     | '/shared/workspace/$workspaceId'
+    | '/account/settings/$section'
     | '/admin/workspaces/$workspaceId'
     | '/apps/$appId/analytics'
     | '/apps/$appId/content'
@@ -1105,6 +1117,7 @@ export interface FileRouteTypes {
     | '/_session/_tenant/skills/'
     | '/_session/_tenant/work/'
     | '/_session/_chrome-free/shared_/workspace/$workspaceId'
+    | '/_session/_tenant/account/settings_/$section'
     | '/_session/_tenant/admin/workspaces_/$workspaceId'
     | '/_session/_tenant/apps_/$appId/analytics'
     | '/_session/_tenant/apps_/$appId/content'
@@ -1605,6 +1618,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SessionChromeFreeSharedWorkspaceWorkspaceIdRouteImport
       parentRoute: typeof SessionChromeFreeRoute
     }
+    '/_session/_tenant/account/settings_/$section': {
+      id: '/_session/_tenant/account/settings_/$section'
+      path: '/account/settings/$section'
+      fullPath: '/account/settings/$section'
+      preLoaderRoute: typeof SessionTenantAccountSettingsSectionRouteImport
+      parentRoute: typeof SessionTenantRoute
+    }
     '/_session/_tenant/admin/workspaces_/$workspaceId': {
       id: '/_session/_tenant/admin/workspaces_/$workspaceId'
       path: '/workspaces/$workspaceId'
@@ -2033,6 +2053,7 @@ interface SessionTenantRouteChildren {
   SessionTenantTeamTediIdRoute: typeof SessionTenantTeamTediIdRouteWithChildren
   SessionTenantTeamNewRoute: typeof SessionTenantTeamNewRoute
   SessionTenantSitesIndexRoute: typeof SessionTenantSitesIndexRoute
+  SessionTenantAccountSettingsSectionRoute: typeof SessionTenantAccountSettingsSectionRoute
   SessionTenantExploreAppsSlugRoute: typeof SessionTenantExploreAppsSlugRoute
 }
 
@@ -2065,6 +2086,8 @@ const SessionTenantRouteChildren: SessionTenantRouteChildren = {
   SessionTenantTeamTediIdRoute: SessionTenantTeamTediIdRouteWithChildren,
   SessionTenantTeamNewRoute: SessionTenantTeamNewRoute,
   SessionTenantSitesIndexRoute: SessionTenantSitesIndexRoute,
+  SessionTenantAccountSettingsSectionRoute:
+    SessionTenantAccountSettingsSectionRoute,
   SessionTenantExploreAppsSlugRoute: SessionTenantExploreAppsSlugRoute,
 }
 

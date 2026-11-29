@@ -79,7 +79,7 @@ try {
 		const state = await navState(page);
 		assert.deepEqual(
 			state.groups,
-			["Organization", "Connections", "Billing", "Agents", "History"],
+			["Personal", "Workspace", "Connections", "Billing", "History"],
 			JSON.stringify(state),
 		);
 		assert(state.links.length >= 10, JSON.stringify(state));
@@ -109,7 +109,7 @@ try {
 
 		// Keyboard focus is visible on a row.
 		await navigation
-			.getByRole("link", { name: "My accounts", exact: true })
+			.getByRole("link", { name: "Connected accounts", exact: true })
 			.focus();
 		await page.keyboard.press("Tab");
 		assert.equal(
@@ -158,9 +158,48 @@ try {
 			await page.screenshot({
 				path: `${shots}/settings-sidebar-${width}-${theme}-billing.png`,
 			});
+
+		await page.goto(`${server.origin}/account/settings/this-mac`);
+		await page.waitForURL((url) => url.pathname === "/account/settings");
+		await page
+			.getByRole("heading", { name: "Preferences", level: 1 })
+			.waitFor();
+		if (phone) await page.locator("[data-settings-menu]").click();
+		await navigation.getByRole("link", { name: "Workspace overview" }).click();
+		await page.waitForURL(
+			(url) => url.pathname === "/account/settings/workspace",
+		);
+		await page
+			.getByRole("heading", { name: "Workspace overview", level: 1 })
+			.waitFor();
+		assert.equal(
+			await page.getByRole("button", { name: "Save preferences" }).count(),
+			0,
+		);
 		console.log(`PASS settings-sidebar ${width} ${theme}`);
 		await page.close();
 	}
+
+	const desktop = await browser.newPage({
+		viewport: { width: 900, height: 720 },
+	});
+	await desktop.addInitScript(() => {
+		Object.defineProperty(window, "tedixShell", {
+			value: {
+				appearance: async () => {},
+				onState: () => {},
+				state: () => new Promise(() => {}),
+			},
+		});
+	});
+	await desktop.goto(`${server.origin}/account/settings/this-mac`);
+	await desktop.getByRole("heading", { name: "This Mac", level: 1 }).waitFor();
+	await desktop.locator("[data-settings-menu]").click();
+	await desktop.getByRole("link", { name: "Coding tools" }).click();
+	await desktop
+		.getByRole("heading", { name: "Coding tools", level: 1 })
+		.waitFor();
+	await desktop.close();
 
 	const editor = await browser.newPage({
 		viewport: { width: 1100, height: 800 },

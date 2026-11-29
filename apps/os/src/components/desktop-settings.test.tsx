@@ -89,12 +89,14 @@ function fakeShell(state = panelState()): DesktopShellApi {
 	};
 }
 
-function render(): HTMLElement {
+function render(
+	section: "this-mac" | "coding-tools" = "this-mac",
+): HTMLElement {
 	const container = document.createElement("div");
 	document.body.appendChild(container);
 	const root = createRoot(container);
 	act(() => {
-		root.render(<DesktopSettingsSections />);
+		root.render(<DesktopSettingsSections section={section} />);
 	});
 	cleanups.push(() => {
 		act(() => root.unmount());
@@ -123,15 +125,18 @@ describe("DesktopSettingsSections", () => {
 		expect(container.textContent).toBe("");
 	});
 
-	it("shows This Mac and Agents only when the desktop bridge exists", async () => {
-		window.tedixShell = fakeShell();
-		const container = render();
+	it("separates machine settings from coding tools while sharing one bridge listener", async () => {
+		const shell = fakeShell();
+		window.tedixShell = shell;
+		const mac = render();
+		const tools = render("coding-tools");
 		await flush();
-		expect(container.textContent).toContain("This Mac");
-		expect(container.textContent).toContain("Agents");
-		expect(container.textContent).toContain("Everything on this Mac works");
-		expect(container.textContent).toContain("Check for updates");
-		expect(container.textContent).toContain("Get help");
+		expect(mac.textContent).toContain("Machine settings");
+		expect(mac.textContent).toContain("Check for updates");
+		expect(tools.textContent).toContain("Check for tools");
+		expect(tools.textContent).toContain("Get help");
+		expect(tools.textContent).not.toContain("Change Tedix access");
+		expect(shell.onState).toHaveBeenCalledTimes(1);
 	});
 
 	it("opens browser consent from This Mac while the existing sign-in is active", async () => {

@@ -17,6 +17,7 @@ import { OsSettingsFrame } from "./os-settings-frame";
 afterEach(() => {
 	state.viewer.role = "member";
 	state.viewer.permissions = [];
+	vi.unstubAllGlobals();
 });
 
 function render(pathname: string) {
@@ -47,7 +48,7 @@ describe("Settings sidebar", () => {
 			[...nav(doc).querySelectorAll('[data-sidebar="group-label"]')].map(
 				(label) => label.textContent,
 			),
-		).toEqual(["Organization", "Connections", "Billing", "History"]);
+		).toEqual(["Personal", "Workspace", "Connections", "Billing", "History"]);
 		expect(nav(doc).textContent).toContain("Usage");
 		expect(doc.querySelector('a[href="/audit"]')?.textContent).toBe(
 			"Activity log",
@@ -66,12 +67,21 @@ describe("Settings sidebar", () => {
 		);
 		expect(groups).toEqual([
 			[
-				"Organization",
-				["Settings", "Organization", "Website chat", "Templates"],
+				"Personal",
+				["Preferences", "Notifications", "Organizations", "My accounts"],
 			],
-			["Connections", ["Connected accounts", "My accounts", "API keys"]],
-			["Billing", ["Usage", "Billing"]],
-			["Agents", ["Agent payments"]],
+			[
+				"Workspace",
+				[
+					"Workspace overview",
+					"Admin overview",
+					"Organization",
+					"Website chat",
+					"Templates",
+				],
+			],
+			["Connections", ["Connected accounts", "API keys", "Connected agents"]],
+			["Billing", ["Usage", "Billing", "Agent payments"]],
 			["History", ["Activity log"]],
 		]);
 		for (const link of nav(doc).querySelectorAll("a"))
@@ -99,9 +109,17 @@ describe("Settings sidebar", () => {
 			"Billing",
 		);
 		expect(current(doc)).toEqual(["Billing"]);
-		expect(
-			doc.querySelector('a[href="/admin/billing"]')?.closest("ul")?.textContent,
-		).toBe("UsageBilling");
+	});
+	it("marks linked personal and Mac pages in the shared sidebar", () => {
+		const web = render("/account/settings/notifications");
+		expect(current(web)).toEqual(["Notifications"]);
+		expect(nav(web).textContent).not.toContain("On this Mac");
+		expect(current(render("/account/connections"))).toEqual(["My accounts"]);
+
+		vi.stubGlobal("tedixShell", {});
+		const desktop = render("/account/settings/coding-tools");
+		expect(current(desktop)).toEqual(["Coding tools"]);
+		expect(nav(desktop).textContent).toContain("On this Mac");
 	});
 	it("keeps the Settings sidebar off ordinary pages", () => {
 		expect(render("/team").querySelector("nav")).toBeNull();

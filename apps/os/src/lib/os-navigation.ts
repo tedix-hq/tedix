@@ -1,4 +1,5 @@
 import { navigationDescription, OS_COPY } from "@/shared/os-copy";
+import { isSettingsPageId, SETTINGS_PAGES } from "@/lib/os-settings-pages";
 
 export const OS_SURFACE_IDS = [
 	"work",
@@ -323,6 +324,13 @@ export const OS_PAGES: readonly OsPage[] = [
 		palette: true,
 		settings: true,
 		description: "Choose your appearance and personal preferences.",
+	},
+	{
+		id: "account-settings-section",
+		path: "/account/settings/$section",
+		label: "Settings",
+		parentId: "account-settings",
+		settings: true,
 	},
 	{
 		id: "account-connections",
@@ -680,9 +688,15 @@ export function matchOsPage(pathname: string):
 				params[part.slice(1)] = segments[index]!;
 			} else if (part !== segments[index]) return [];
 		}
+		const section = params.section;
 		return [
 			{
-				page,
+				page:
+					page.id === "account-settings-section" &&
+					section &&
+					isSettingsPageId(section)
+						? { ...page, label: SETTINGS_PAGES[section].label }
+						: page,
 				params,
 				specificity: pattern.filter((part) => !part.startsWith("$")).length,
 			},

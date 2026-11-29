@@ -19,8 +19,8 @@ try {
 			'[aria-label="Settings sections"] a[href="/account/connections"]',
 		);
 		await accounts.waitFor({ state: "attached" });
-		// Below md the settings sidebar opens as a sheet from one menu row.
-		if (width < 768) await page.locator("[data-settings-menu]").click();
+		const settingsMenu = page.locator("[data-settings-menu]");
+		if (await settingsMenu.isVisible()) await settingsMenu.click();
 		await accounts.waitFor();
 		const capabilityRail = page.locator("[data-capability-nav]");
 		await capabilityRail.waitFor({ state: "attached" });

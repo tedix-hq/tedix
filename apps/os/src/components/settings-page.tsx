@@ -2,6 +2,7 @@ import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { DesktopSettingsSections } from "@/components/desktop-settings";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
 import { WebPushSettings } from "@/components/web-push-settings";
+import { SETTINGS_PAGES, type SettingsPageId } from "@/lib/os-settings-pages";
 import type {
 	OrganizationPermission,
 	OsCallerAuthority,
@@ -571,17 +572,133 @@ function OperationalContextSection({
 }
 
 export function SettingsPage({
+	section = "preferences",
 	MembersLinkComponent,
 }: {
+	section?: SettingsPageId;
 	MembersLinkComponent?: ComponentType<TeamMembersLinkProps>;
 } = {}) {
 	useOsFormattingPreferences();
-	const identity = useOsIdentity();
 	const operationalContext = useOsOperationalContext();
+	const preferences = useOsPreferences();
+	const desktop = desktopShell();
+	const savedTheme = preferences.query.data?.preferences.theme;
+	useEffect(() => {
+		if (desktop && savedTheme)
+			void desktop.appearance(savedTheme).catch(() => {});
+	}, [desktop, savedTheme]);
 	const localEvaluation =
 		__LOCAL_DEMO_ENABLED__ &&
 		resolveOsTenant(window.location.hostname).kind === "local";
-	const { query, save } = useOsPreferences();
+	const page = SETTINGS_PAGES[section];
+	const workspace = operationalContext.data;
+
+	return (
+		<Page>
+			<PageHeader divided>
+				<PageHeading>
+					<PageTitle>{page.label}</PageTitle>
+					<PageDescription>{page.description}</PageDescription>
+				</PageHeading>
+			</PageHeader>
+			{section === "preferences" && (
+				<PersonalPreferences
+					localEvaluation={localEvaluation}
+					preferences={preferences}
+				/>
+			)}
+			{section === "notifications" &&
+				(localEvaluation ? (
+					<Text tone="secondary">
+						Push notifications are unavailable in the sample workspace.
+					</Text>
+				) : (
+					<WebPushSettings />
+				))}
+			{section === "organizations" &&
+				(localEvaluation ? (
+					<Text tone="secondary">
+						Organization memberships are unavailable in the sample workspace.
+					</Text>
+				) : (
+					<>
+						<PageSection>
+							<WorkspaceAppRenderer
+								manifest={{
+									entry: "tedix:app/account-organizations",
+									capabilities: [],
+									config: {},
+								}}
+							/>
+						</PageSection>
+						<PersonalAgentValue />
+					</>
+				))}
+			{section === "workspace" && (
+				<>
+					<OperationalContextSection
+						localEvaluation={localEvaluation}
+						localInferenceEnabled={__LOCAL_INFERENCE_ENABLED__}
+						MembersLinkComponent={MembersLinkComponent}
+					/>
+					{!localEvaluation &&
+						workspace &&
+						["owner", "admin"].includes(workspace.authority.role ?? "") && (
+							<PageSection>
+								<WorkspaceAppRenderer
+									manifest={{
+										entry: ORGANIZATION_DOMAIN_ENTRY,
+										capabilities: [],
+										config: { organizationId: workspace.organization.id },
+									}}
+								/>
+							</PageSection>
+						)}
+				</>
+			)}
+			{section === "connected-agents" && (
+				<PageSection>
+					{!localEvaluation && workspace && (
+						<WorkspaceAppRenderer
+							manifest={{
+								entry: "tedix:app/agent-work-management",
+								capabilities: [],
+								config: { organizationId: workspace.organization.id },
+							}}
+						/>
+					)}
+					<SettingsRows>
+						<SettingsRow
+							icon={Plug}
+							title="Gateway connection"
+							description={
+								<>
+									Run <CodeInline>tedix auth status</CodeInline> to see your CLI
+									workspace and gateway.
+									{localEvaluation
+										? " This preview uses separate credentials."
+										: null}
+								</>
+							}
+						/>
+					</SettingsRows>
+				</PageSection>
+			)}
+			{(section === "this-mac" || section === "coding-tools") && (
+				<DesktopSettingsSections section={section} />
+			)}
+		</Page>
+	);
+}
+
+function PersonalPreferences({
+	localEvaluation,
+	preferences: { query, save },
+}: {
+	localEvaluation: boolean;
+	preferences: ReturnType<typeof useOsPreferences>;
+}) {
+	const identity = useOsIdentity();
 	const [draft, setDraft] = useState<OsUserPreferences | null>(null);
 
 	// The server row is the base. A refetch (including the one a conflict
@@ -591,15 +708,6 @@ export function SettingsPage({
 	useEffect(() => {
 		if (serverPreferences) setDraft(serverPreferences);
 	}, [serverPreferences]);
-
-	// One Appearance control for OS and the desktop app: the saved preference
-	// is the shared value, and the desktop window follows it.
-	const desktop = desktopShell();
-	const savedTheme = serverPreferences?.theme;
-	useEffect(() => {
-		if (desktop && savedTheme)
-			void desktop.appearance(savedTheme).catch(() => {});
-	}, [desktop, savedTheme]);
 
 	const dirty =
 		draft !== null &&
@@ -616,18 +724,7 @@ export function SettingsPage({
 	}
 
 	return (
-		<Page width="md">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Settings</PageTitle>
-					<PageDescription>
-						{localEvaluation
-							? "Preferences are stored only locally on this machine."
-							: "Your preferences sync across browsers in this workspace."}
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
-
+		<>
 			{localEvaluation && (
 				<Alert>
 					<AlertTitle>Isolated local evaluation</AlertTitle>
@@ -700,101 +797,112 @@ export function SettingsPage({
 								Sign out
 							</Button>
 						</SettingsRow>
-						{draft && (
-							<>
-								<SettingsRow
-									icon={Desktop}
-									title="Appearance"
-									description="Follow your device or choose light or dark."
-								>
-									<SegmentedControl<OsUserPreferences["theme"]>
-										ariaLabel="Appearance"
-										compact
-										onValueChange={(theme) => patch({ theme })}
-										options={THEME_OPTIONS}
-										value={draft.theme}
-									/>
-								</SettingsRow>
-								<SettingsRow
-									icon={Rows}
-									title="Density"
-									description="Choose how much space appears between items."
-								>
-									<SegmentedControl<OsUserPreferences["density"]>
-										ariaLabel="Density"
-										compact
-										onValueChange={(density) => patch({ density })}
-										options={DENSITY_OPTIONS}
-										value={draft.density}
-									/>
-								</SettingsRow>
-								<SettingsRow
-									icon={Eye}
-									title="Motion"
-									description="System follows your device’s motion preference."
-								>
-									<SegmentedControl<
-										OsUserPreferences["accessibility"]["motion"]
+					</SettingsRows>
+					{draft && (
+						<>
+							<div className="grid gap-2">
+								<Text as="h3" role="section" weight="medium">
+									Display
+								</Text>
+								<SettingsRows>
+									<SettingsRow
+										icon={Desktop}
+										title="Appearance"
+										description="Follow your device or choose light or dark."
 									>
-										ariaLabel="Motion"
-										compact
-										onValueChange={(motion) =>
-											patch({
-												accessibility: { ...draft.accessibility, motion },
-											})
-										}
-										options={MOTION_OPTIONS}
-										value={draft.accessibility.motion}
-									/>
-								</SettingsRow>
-								<SettingsRow
-									icon={Eye}
-									title="Contrast"
-									description="Make borders and secondary text easier to see."
-								>
-									<SegmentedControl<
-										OsUserPreferences["accessibility"]["contrast"]
+										<SegmentedControl<OsUserPreferences["theme"]>
+											ariaLabel="Appearance"
+											compact
+											onValueChange={(theme) => patch({ theme })}
+											options={THEME_OPTIONS}
+											value={draft.theme}
+										/>
+									</SettingsRow>
+									<SettingsRow
+										icon={Rows}
+										title="Density"
+										description="Choose how much space appears between items."
 									>
-										ariaLabel="Contrast"
-										compact
-										onValueChange={(contrast) =>
-											patch({
-												accessibility: { ...draft.accessibility, contrast },
-											})
-										}
-										options={CONTRAST_OPTIONS}
-										value={draft.accessibility.contrast}
-									/>
-								</SettingsRow>
-
-								<SettingsRow
-									icon={Globe}
-									title="Language"
-									description="Used for month names and number formatting."
-								>
-									<RegionalSelect
-										label="Language"
-										value={draft.locale}
-										options={LOCALE_OPTIONS}
-										onValueChange={(locale) => patch({ locale })}
-									/>
-								</SettingsRow>
-								<SettingsRow
-									icon={Globe}
-									title="Time zone"
-									description="Used for times. Calendar dates stay the same."
-								>
-									<RegionalSelect
-										label="Time zone"
-										value={draft.timezone}
-										options={TIMEZONE_OPTIONS}
-										onValueChange={(timezone) => patch({ timezone })}
-									/>
-								</SettingsRow>
-							</>
-						)}
-						{draft && (
-							<CardFooter className="justify-end px-4! py-3">
+										<SegmentedControl<OsUserPreferences["density"]>
+											ariaLabel="Density"
+											compact
+											onValueChange={(density) => patch({ density })}
+											options={DENSITY_OPTIONS}
+											value={draft.density}
+										/>
+									</SettingsRow>
+									<SettingsRow
+										icon={Eye}
+										title="Motion"
+										description="System follows your device’s motion preference."
+									>
+										<SegmentedControl<
+											OsUserPreferences["accessibility"]["motion"]
+										>
+											ariaLabel="Motion"
+											compact
+											onValueChange={(motion) =>
+												patch({
+													accessibility: { ...draft.accessibility, motion },
+												})
+											}
+											options={MOTION_OPTIONS}
+											value={draft.accessibility.motion}
+										/>
+									</SettingsRow>
+									<SettingsRow
+										icon={Eye}
+										title="Contrast"
+										description="Make borders and secondary text easier to see."
+									>
+										<SegmentedControl<
+											OsUserPreferences["accessibility"]["contrast"]
+										>
+											ariaLabel="Contrast"
+											compact
+											onValueChange={(contrast) =>
+												patch({
+													accessibility: { ...draft.accessibility, contrast },
+												})
+											}
+											options={CONTRAST_OPTIONS}
+											value={draft.accessibility.contrast}
+										/>
+									</SettingsRow>
+								</SettingsRows>
+							</div>
+							<div className="grid gap-2">
+								<Text as="h3" role="section" weight="medium">
+									Language and region
+								</Text>
+								<SettingsRows>
+									<SettingsRow
+										icon={Globe}
+										title="Language"
+										description="Used for month names and number formatting."
+									>
+										<RegionalSelect
+											label="Language"
+											value={draft.locale}
+											options={LOCALE_OPTIONS}
+											onValueChange={(locale) => patch({ locale })}
+										/>
+									</SettingsRow>
+									<SettingsRow
+										icon={Globe}
+										title="Time zone"
+										description="Used for times. Calendar dates stay the same."
+									>
+										<RegionalSelect
+											label="Time zone"
+											value={draft.timezone}
+											options={TIMEZONE_OPTIONS}
+											onValueChange={(timezone) => patch({ timezone })}
+										/>
+									</SettingsRow>
+								</SettingsRows>
+							</div>
+							<CardFooter className="justify-end px-0!">
 								{state === "clean" && (
 									<Text role="label" tone="secondary">
 										No unsaved changes
@@ -809,86 +917,10 @@ export function SettingsPage({
 									{save.isPending ? "Saving…" : "Save preferences"}
 								</Button>
 							</CardFooter>
-						)}
-					</SettingsRows>
+						</>
+					)}
 				</div>
 			</PageSection>
-
-			{!localEvaluation && <WebPushSettings />}
-			{!localEvaluation && <PersonalAgentValue />}
-			<DesktopSettingsSections />
-			{!localEvaluation && (
-				<PageSection>
-					<WorkspaceAppRenderer
-						manifest={{
-							entry: "tedix:app/account-organizations",
-							capabilities: [],
-							config: {},
-						}}
-					/>
-				</PageSection>
-			)}
-			{!localEvaluation &&
-				operationalContext.data &&
-				["owner", "admin"].includes(
-					operationalContext.data.authority.role ?? "",
-				) && (
-					<PageSection>
-						<WorkspaceAppRenderer
-							manifest={{
-								entry: ORGANIZATION_DOMAIN_ENTRY,
-								capabilities: [],
-								config: {
-									organizationId: operationalContext.data.organization.id,
-								},
-							}}
-						/>
-					</PageSection>
-				)}
-			<OperationalContextSection
-				localEvaluation={localEvaluation}
-				localInferenceEnabled={__LOCAL_INFERENCE_ENABLED__}
-				MembersLinkComponent={MembersLinkComponent}
-			/>
-
-			<PageSection>
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>Connected agents</SectionTitle>
-						<SectionDescription>
-							{localEvaluation
-								? "CLI sessions and production connections are separate from this preview."
-								: "External agents use the same gateway and permissions as this workspace."}
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
-				{!localEvaluation && operationalContext.data && (
-					<WorkspaceAppRenderer
-						manifest={{
-							entry: "tedix:app/agent-work-management",
-							capabilities: [],
-							config: {
-								organizationId: operationalContext.data.organization.id,
-							},
-						}}
-					/>
-				)}
-				<SettingsRows>
-					<SettingsRow
-						icon={Plug}
-						title="Gateway connection"
-						description={
-							<>
-								Run <CodeInline>tedix auth status</CodeInline> to see your CLI
-								workspace and gateway.
-								{localEvaluation
-									? " This preview does not inherit its credentials."
-									: " This page does not check gateway status."}
-							</>
-						}
-					/>
-				</SettingsRows>
-			</PageSection>
-		</Page>
+		</>
 	);
 }

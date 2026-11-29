@@ -1,5 +1,5 @@
 /**
- * The desktop-only settings pages: "This Mac" and "Agents". They render only
+ * The desktop-only settings pages: "This Mac" and "Coding tools". They render only
  * when the Tedix desktop app's `tedixShell` bridge is present — the preload
  * is granted to app-owned views only, so a plain browser never sees them.
  * The view logic lives in `@/lib/desktop-panel`; this file is the rendering.
@@ -26,7 +26,6 @@ import { Input } from "@/components/kumo/input";
 import {
 	PageSection,
 	SectionActions,
-	SectionDescription,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
@@ -77,6 +76,13 @@ import {
 /* ------------------------------------------------------------------ */
 /* The bridge and one command runner.                                   */
 
+// Installed Desktop bridges do not offer IPC unsubscription. Keep one
+// listener per bridge while Settings pages subscribe and unsubscribe locally.
+const panelListeners = new WeakMap<
+	DesktopShellApi,
+	Set<(state: PanelState) => void>
+>();
+
 export function usePanelState(): {
 	api: DesktopShellApi | undefined;
 	state: PanelState | undefined;
@@ -85,15 +91,23 @@ export function usePanelState(): {
 	const [state, setState] = useState<PanelState | undefined>(undefined);
 	useEffect(() => {
 		if (!api) return;
+		let listeners = panelListeners.get(api);
+		if (!listeners) {
+			const subscribers = new Set<(state: PanelState) => void>();
+			api.onState((incoming) => {
+				for (const notify of subscribers) notify(incoming);
+			});
+			panelListeners.set(api, subscribers);
+			listeners = subscribers;
+		}
+		listeners.add(setState);
 		let live = true;
-		api.onState((incoming) => {
-			if (live) setState(incoming);
-		});
 		void api.state().then((incoming) => {
 			if (live) setState(incoming);
 		});
 		return () => {
 			live = false;
+			listeners.delete(setState);
 		};
 	}, [api]);
 	return { api, state };
@@ -698,10 +712,11 @@ function ThisMacBody({
 	const version = versionItem(state);
 	const check = checkItem(state);
 	const signIn = state.setup.steps["sign-in"];
+	const showAccess = state.setup.signedIn && !state.app.localWorkspace;
 	const tasksRow = noRunner
 		? {
 				title: "This Mac does not run tasks yet",
-				sub: "To let it, sign in and switch an agent on under Agents.",
+				sub: "Sign in and enable an agent under Coding tools to run tasks here.",
 				controls: [
 					{
 						label: "Machines",
@@ -781,7 +796,49 @@ function ThisMacBody({
 
 	return (
 		<>
-			<PanelGroup>
+			{(showAccess || state.openAtLogin !== undefined) && (
+				<PanelGroup title="Access and startup">
+					{showAccess ? (
+						<PanelItem
+							api={api}
+							title="Tedix access on this Mac"
+							sub={
+								<span role="status">
+									{signIn?.working
+										? "Finish authorizing this Mac in your browser…"
+										: (signIn?.error ??
+											signIn?.done ??
+											"Choose which organizations and permissions this Mac can use.")}
+								</span>
+							}
+							tone={signIn?.error ? "warn" : undefined}
+							controls={[
+								{
+									label: "Change Tedix access",
+									kind: "plain",
+									command: { type: "setup", action: "sign-in" },
+									disabled: state.busy || Boolean(signIn?.working),
+									pending: "Waiting for browser…",
+									key: "change-tedix-access",
+								},
+							]}
+						/>
+					) : null}
+					{state.openAtLogin !== undefined ? (
+						<SettingsRow
+							description="Turned on when you enable tasks on this Mac."
+							title="Open at Login"
+						>
+							<PanelToggle
+								checked={state.openAtLogin}
+								label="Open at Login"
+								onChange={(on) => void api.openAtLogin(on).catch(() => {})}
+							/>
+						</SettingsRow>
+					) : null}
+				</PanelGroup>
+			)}
+			<PanelGroup title="Tasks and permissions">
 				{serving !== undefined ? (
 					<SettingsRow
 						description="How this Mac is named on Machines and Work."
@@ -829,44 +886,6 @@ function ThisMacBody({
 					title={tasksRow.title}
 					tone={"tone" in tasksRow ? tasksRow.tone : undefined}
 				/>
-				{state.setup.signedIn && !state.app.localWorkspace ? (
-					<PanelItem
-						api={api}
-						title="Tedix access on this Mac"
-						sub={
-							<span role="status">
-								{signIn?.working
-									? "Finish authorizing this Mac in your browser…"
-									: (signIn?.error ??
-										signIn?.done ??
-										"Choose which organizations and permissions this Mac can use.")}
-							</span>
-						}
-						tone={signIn?.error ? "warn" : undefined}
-						controls={[
-							{
-								label: "Change Tedix access",
-								kind: "plain",
-								command: { type: "setup", action: "sign-in" },
-								disabled: state.busy || Boolean(signIn?.working),
-								pending: "Waiting for browser…",
-								key: "change-tedix-access",
-							},
-						]}
-					/>
-				) : null}
-				{state.openAtLogin !== undefined ? (
-					<SettingsRow
-						description="Turned on when you enable tasks on this Mac."
-						title="Open at Login"
-					>
-						<PanelToggle
-							checked={state.openAtLogin}
-							label="Open at Login"
-							onChange={(on) => void api.openAtLogin(on).catch(() => {})}
-						/>
-					</SettingsRow>
-				) : null}
 				{runnerAttentionRows(status, state.app.paused, EXECUTOR_NAMES).map(
 					(row) => (
 						<PanelItem
@@ -1441,59 +1460,44 @@ function AgentsBody({
 /* ------------------------------------------------------------------ */
 /* The sections Settings shows only inside the Tedix desktop app.       */
 
-/**
- * "This Mac" and "Agents": the settings that live on the computer the app
- * runs on. They render only when the desktop bridge is present, so the same
- * Settings page in a plain browser never offers local controls.
- */
-export function DesktopSettingsSections() {
+/** Local settings are available only through the Desktop bridge. */
+export function DesktopSettingsSections({
+	section,
+}: {
+	section: "this-mac" | "coding-tools";
+}) {
 	const { api, state } = usePanelState();
 	if (!api) return null;
+	if (!state) return <Text tone="secondary">Reading this Mac…</Text>;
+	if (section === "this-mac")
+		return (
+			<PageSection>
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle>Machine settings</SectionTitle>
+					</SectionHeading>
+				</SectionHeader>
+				<ThisMacBody api={api} state={state} />
+			</PageSection>
+		);
 	return (
-		<>
-			<PageSection>
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>This Mac</SectionTitle>
-						<SectionDescription>
-							Settings that live on this computer: name, tasks, sessions,
-							updates and diagnostics.
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
-				{state ? (
-					<ThisMacBody api={api} state={state} />
-				) : (
-					<Text tone="secondary">Reading this Mac…</Text>
-				)}
-			</PageSection>
-			<PageSection>
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>Agents</SectionTitle>
-						<SectionDescription>
-							Coding tools on this Mac that can take Tedix tasks, and the Tedix
-							account each one uses.
-						</SectionDescription>
-					</SectionHeading>
-					<SectionActions>
-						<Button
-							aria-label="Look for agents again"
-							onClick={() => void api.setup("check").catch(() => {})}
-							size="icon-sm"
-							title="Look for agents again"
-							variant="ghost"
-						>
-							<ArrowClockwise size={16} />
-						</Button>
-					</SectionActions>
-				</SectionHeader>
-				{state ? (
-					<AgentsBody api={api} state={state} />
-				) : (
-					<Text tone="secondary">Reading this Mac…</Text>
-				)}
-			</PageSection>
-		</>
+		<PageSection>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Agents on this Mac</SectionTitle>
+				</SectionHeading>
+				<SectionActions>
+					<Button
+						icon={<ArrowClockwise size={16} />}
+						onClick={() => void api.setup("check").catch(() => {})}
+						size="sm"
+						variant="outline"
+					>
+						Check for tools
+					</Button>
+				</SectionActions>
+			</SectionHeader>
+			<AgentsBody api={api} state={state} />
+		</PageSection>
 	);
 }

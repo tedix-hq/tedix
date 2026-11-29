@@ -7,9 +7,12 @@ import {
 } from "react";
 import { useRouter } from "@tanstack/react-router";
 import {
+	Bell,
 	Buildings,
 	CaretDown,
+	Code,
 	CreditCard,
+	Desktop,
 	GearSix,
 	Key,
 	PlugsConnected,
@@ -22,13 +25,21 @@ import {
 	SidebarContent,
 	SidebarGroup,
 	SidebarGroupLabel,
+	SidebarHeader,
 	SidebarMenu,
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarProvider,
 	useSidebar,
 } from "@/components/kumo/sidebar";
+import { desktopShell } from "@/lib/desktop-shell";
 import { getOsSurface, OS_SETTINGS_NAVIGATION } from "@/lib/os-navigation";
+import {
+	ACCOUNT_SETTINGS_PATH,
+	SETTINGS_PAGES,
+	settingsPagePath,
+	type SettingsPageId,
+} from "@/lib/os-settings-pages";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OS_COPY } from "@/shared/os-copy";
@@ -53,20 +64,56 @@ function surfaceItem(id: "blueprints" | "widget" | "audit"): SettingsItem {
 	return { path: surface.path, label: surface.label, icon: SURFACE_ICONS[id] };
 }
 
+function settingsItem(
+	page: SettingsPageId,
+	icon: SettingsItem["icon"],
+): SettingsItem {
+	return {
+		path: settingsPagePath(page),
+		label: SETTINGS_PAGES[page].label,
+		icon,
+	};
+}
+
 function settingsGroups({
 	isAdmin,
 	canManageBilling,
+	isDesktop,
 }: {
 	isAdmin: boolean;
 	canManageBilling: boolean;
+	isDesktop: boolean;
 }): SettingsGroup[] {
 	const admin = (...items: SettingsItem[]) => (isAdmin ? items : []);
 	return [
 		{
-			label: "Organization",
+			label: "Personal",
 			items: [
+				settingsItem("preferences", GearSix),
+				settingsItem("notifications", Bell),
+				settingsItem("organizations", Buildings),
+				{
+					path: "/account/connections",
+					label: "My accounts",
+					icon: UserCircle,
+				},
+			],
+		},
+		{
+			label: "On this Mac",
+			items: isDesktop
+				? [
+						settingsItem("this-mac", Desktop),
+						settingsItem("coding-tools", Code),
+					]
+				: [],
+		},
+		{
+			label: "Workspace",
+			items: [
+				settingsItem("workspace", Buildings),
 				...admin(
-					{ path: "/admin", label: OS_COPY.navigation.settings, icon: GearSix },
+					{ path: "/admin", label: "Admin overview", icon: GearSix },
 					{
 						path: "/admin/organization",
 						label: "Organization",
@@ -85,12 +132,8 @@ function settingsGroups({
 					label: "Connected accounts",
 					icon: PlugsConnected,
 				}),
-				{
-					path: "/account/connections",
-					label: "My accounts",
-					icon: UserCircle,
-				},
 				...admin({ path: "/admin/api-keys", label: "API keys", icon: Key }),
+				settingsItem("connected-agents", PlugsConnected),
 			],
 		},
 		{
@@ -108,21 +151,14 @@ function settingsGroups({
 								label: OS_COPY.navigation.billing,
 								icon: CreditCard,
 							},
+							{
+								path: "/admin/payments",
+								label: "Agent payments",
+								icon: CreditCard,
+							},
 						]
 					: []),
 			],
-		},
-		{
-			label: "Agents",
-			items: canManageBilling
-				? [
-						{
-							path: "/admin/payments",
-							label: "Agent payments",
-							icon: CreditCard,
-						},
-					]
-				: [],
 		},
 		{ label: "History", items: [surfaceItem("audit")] },
 	];
@@ -145,9 +181,16 @@ export function OsSettingsFrame({
 	const isSettings =
 		pathname === "/admin" ||
 		pathname.startsWith("/admin/") ||
+		pathname === "/account/connections" ||
+		pathname === ACCOUNT_SETTINGS_PATH ||
+		pathname.startsWith(`${ACCOUNT_SETTINGS_PATH}/`) ||
 		OS_SETTINGS_NAVIGATION.some((item) => item.path === pathname);
 	if (!isSettings) return children;
-	const groups = settingsGroups({ isAdmin, canManageBilling });
+	const groups = settingsGroups({
+		isAdmin,
+		canManageBilling,
+		isDesktop: Boolean(desktopShell()),
+	});
 	const active = groups
 		.flatMap((group) => group.items)
 		.find((item) => item.path === pathname);
@@ -157,7 +200,7 @@ export function OsSettingsFrame({
 		<SidebarProvider
 			contained
 			collapsible="offcanvas"
-			mobileBreakpoint={768}
+			mobileBreakpoint={1024}
 			className="h-auto min-h-0 flex-1 bg-transparent [--sidebar-bg:var(--color-kumo-base)]"
 			style={{ "--sidebar-width": "240px" } as CSSProperties}
 		>
@@ -204,6 +247,12 @@ function SettingsNavigation({
 	}, [activePath, itemCount, router, scrollItemIntoView]);
 	return (
 		<Sidebar aria-label="Settings menu">
+			<SidebarHeader className="border-b">
+				<GearSix aria-hidden size={16} className="text-kumo-subtle" />
+				<span className="font-semibold text-kumo-strong type-tedix-control">
+					{OS_COPY.navigation.settings}
+				</span>
+			</SidebarHeader>
 			<SidebarContent>
 				<nav aria-label="Settings sections">
 					{groups.map((group) =>
