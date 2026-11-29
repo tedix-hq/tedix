@@ -21,7 +21,7 @@ The request plane is a least-privilege Worker in `apps/docs-runtime`; tenant
 MDX never executes on a live request.
 
 The builder currently pairs `@cloudflare/create-nimbus-docs@0.9.1` with
-`@cloudflare/nimbus-docs@0.20.1`. Keep both versions explicit in the Dockerfile
+`@cloudflare/nimbus-docs@0.20.2`. Keep both versions explicit in the Dockerfile
 and verify a complete image and tenant-content build when either changes. The
 copied templates use Nimbus's built-in icon component. Its shared Markdown
 route does not repair source-relative links, so Tedix retains its custom
