@@ -474,6 +474,16 @@ export const updateSpecificationProcedure =
 			);
 		}
 		if (
+			actor.type !== "user" &&
+			input.laneDispatch &&
+			(input.laneDispatch.executor !== undefined ||
+				input.laneDispatch.model !== undefined)
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"The model requirement remains owner/admin controlled",
+			);
+		if (
 			input.accountableOwnerType !== undefined ||
 			input.accountableOwnerId !== undefined
 		) {

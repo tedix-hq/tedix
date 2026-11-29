@@ -15,6 +15,7 @@ import {
 	rootAttemptBudgetAvailable,
 } from "./child-delegation";
 import { capApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
+import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-items";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import {
 	ownerWorkDelegation,
@@ -602,6 +603,50 @@ async function evaluate(
 			...empty,
 			rejection: { code: "not_accepted", reason: "Work Item is not accepted" },
 		};
+	// An owner-pinned Work admits only the exact executor session and model its
+	// dispatch plan names, checked against the enrolled external Agent-Session's
+	// verified identity. A local workModels file cannot hold this on a mixed
+	// fleet, so the check runs here before any Attempt exists; Work without a
+	// pin costs and changes nothing.
+	const modelRequirement = laneDispatchModelRequirement(
+		item.metadata?.laneDispatch,
+	);
+	if (modelRequirement) {
+		const session =
+			p.executorType === "external_agent"
+				? (
+						await buildExternalSessionStatement(db, {
+							orgId: p.orgId,
+							principalId: p.executorId,
+							sessionId: p.executorSessionId ?? "",
+							externalSessionKey: p.externalSessionKey ?? "",
+						})
+					)[0]
+				: undefined;
+		const reported = session
+			? `${session.modelProvider}/${session.modelId}`
+			: undefined;
+		if (
+			!session ||
+			session.harness !== modelRequirement.executor ||
+			!modelRequirement.model ||
+			(session.modelId !== modelRequirement.model &&
+				reported !== modelRequirement.model)
+		)
+			return {
+				...empty,
+				rejection: {
+					code: "capability_blocked",
+					reason:
+						modelRequirement.executor && modelRequirement.model
+							? `Work requires a ${modelRequirement.executor} session on model ${modelRequirement.model}` +
+								(session
+									? `; the session reports ${session.harness} on ${reported}`
+									: `; the ${p.executorType} executor has no matching external Agent-Session`)
+							: "The Work's model requirement is incomplete",
+				},
+			};
+	}
 	if (facts.humanWait)
 		return {
 			...empty,

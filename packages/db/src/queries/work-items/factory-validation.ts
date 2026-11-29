@@ -116,7 +116,12 @@ export function buildExternalSessionStatement(
 ) {
 	const sessions = coreTable(db, d1ExternalAgentSessions);
 	return db
-		.select({ id: sessions.id })
+		.select({
+			id: sessions.id,
+			harness: sessions.harness,
+			modelProvider: sessions.modelProvider,
+			modelId: sessions.modelId,
+		})
 		.from(sessions)
 		.where(
 			and(

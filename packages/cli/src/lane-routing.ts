@@ -669,6 +669,12 @@ export function routeLocalWork(
 		risk?: string;
 		/** Work item id; makes the fair-test draw stable across runners. */
 		id?: string;
+		/**
+		 * The exact executor+model the Work's dispatch plan requires. A
+		 * declared requirement wins over the assigned executor and any local
+		 * workModels pin; the server refuses a session on anything else.
+		 */
+		required?: { executor: string; model: string };
 	},
 	policy: RoutingPolicy,
 	available: Record<LocalExecutor, ExecutorAvailability>,
@@ -677,15 +683,16 @@ export function routeLocalWork(
 	options?: { explore?: boolean },
 ) {
 	const rule = ruleFor(work, policy);
+	const executorKind = work.required?.executor ?? work.executor;
 	const routes =
-		work.executor === "any-local"
+		executorKind === "any-local"
 			? rule.routes
 			: [
-					rule.routes.find((route) => route.executor === work.executor) ??
+					rule.routes.find((route) => route.executor === executorKind) ??
 						policy.rules
 							.flatMap((row) => row.routes)
-							.find((route) => route.executor === work.executor) ?? {
-							executor: executorSchema.parse(work.executor),
+							.find((route) => route.executor === executorKind) ?? {
+							executor: executorSchema.parse(executorKind),
 						},
 				];
 	if (routes.length === 0)
@@ -693,9 +700,9 @@ export function routeLocalWork(
 			`No routes configured for ${rule.name}; use --routing-config or TEDIX_LANE_ROUTING_CONFIG to choose executors and models`,
 		);
 	// Exact Work+executor model pins; Work without a pin routes as before.
-	const pins = (policy.workModels ?? []).filter(
-		(pin) => pin.workItemId === work.id,
-	);
+	const pins = work.required
+		? [work.required]
+		: (policy.workModels ?? []).filter((pin) => pin.workItemId === work.id);
 	const pinnedExecutors = [...new Set(pins.map((pin) => pin.executor))];
 	let capacityPaused = false;
 	let preflightPaused = false;

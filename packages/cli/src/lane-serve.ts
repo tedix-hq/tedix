@@ -76,6 +76,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import {
 	LaneDispatchPlanSchema,
 	WorkAttemptOutcomeSchema,
+	laneDispatchModelRequirement,
 	type WorkItem,
 	type WorkItemComment,
 	type WorkAttemptSchema,
@@ -344,6 +345,11 @@ export function dispatchSkip(
 	const required = requiredRepository(item);
 	if (required && required !== repository)
 		return `Work requires the ${required} repository`;
+	// A declared exact executor+model pins this Work to one harness: another
+	// named lane cannot claim it (an any-local lane narrows at route time).
+	const modelPin = laneDispatchModelRequirement(item.metadata?.laneDispatch);
+	if (modelPin && executor !== "any-local" && modelPin.executor !== executor)
+		return `Work requires ${modelPin.executor || "another executor"} on model ${modelPin.model || "(unset)"}`;
 	if (item.startAt && Date.parse(item.startAt) > Date.now())
 		return `Work is scheduled for ${item.startAt}`;
 	if (item.activeAttempt && leaseMayBeLive(item.activeAttempt))
@@ -7016,6 +7022,7 @@ export class LaneDispatcher {
 			{
 				executor,
 				id: item.id,
+				required: laneDispatchModelRequirement(metadata.laneDispatch),
 				tags: Array.isArray(metadata.tags)
 					? metadata.tags.filter(
 							(tag): tag is string => typeof tag === "string",
@@ -7756,9 +7763,20 @@ export class LaneDispatcher {
 			const executor = selection.executor;
 			// Exact Work+executor model pin; every thread allocation below —
 			// allocation, resume and adopted resume — must report this model.
-			const modelPins = (policy.workModels ?? []).filter(
-				(pin) => pin.workItemId === item.id,
+			// A dispatch-plan requirement supersedes any local workModels pin;
+			// admission checks the session's enrolled model server-side too.
+			const declaredPin = laneDispatchModelRequirement(
+				item.metadata?.laneDispatch,
 			);
+			const modelPins = declaredPin
+				? [
+						{
+							workItemId: item.id,
+							executor: declaredPin.executor as LocalExecutor,
+							model: declaredPin.model,
+						},
+					]
+				: (policy.workModels ?? []).filter((pin) => pin.workItemId === item.id);
 			const pinnedModel = modelPins.find(
 				(pin) => pin.executor === executor,
 			)?.model;

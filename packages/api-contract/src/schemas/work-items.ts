@@ -2002,9 +2002,60 @@ export const LaneDispatchPlanSchema = z
 			.describe(
 				"GitHub owner/name of the only repository a local runner checkout may claim this Work from; runners whose origin differs skip it.",
 			),
+		executor: z
+			.enum(["codex", "claude-code", "cursor", "opencode", "devin"])
+			.optional()
+			.describe(
+				"The only local executor harness whose verified external Agent-Session may admit this Work; a session reporting another harness is refused. Paired with model. Owner-set only; runner plan edits cannot add, change or remove it.",
+			),
+		model: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"The exact model the admitting external Agent-Session must report: its modelId, or provider/modelId. Paired with executor.",
+			),
 	})
-	.strict();
+	.strict()
+	.superRefine((plan, context) => {
+		if ((plan.executor === undefined) !== (plan.model === undefined))
+			context.addIssue({
+				code: "custom",
+				message: "A model requirement needs both executor and model",
+			});
+	});
 export type LaneDispatchPlan = z.infer<typeof LaneDispatchPlanSchema>;
+
+/**
+ * The exact executor+model a dispatch plan demands of the admitting external
+ * Agent-Session, read leniently from a stored `metadata.laneDispatch`
+ * fragment (which carries no `state`). A half-written or malformed pin still
+ * returns the requirement, so admission fails closed instead of silently
+ * dropping it. Stored only through `LaneDispatchPlanSchema`, which keeps the
+ * pair together; a row written around the schema leaves empty fields nothing
+ * can satisfy.
+ */
+export function laneDispatchModelRequirement(
+	fragment: unknown,
+): { executor: string; model: string } | undefined {
+	if (
+		typeof fragment !== "object" ||
+		fragment === null ||
+		Array.isArray(fragment)
+	)
+		return undefined;
+	const { executor, model } = fragment as {
+		executor?: unknown;
+		model?: unknown;
+	};
+	if (executor === undefined && model === undefined) return undefined;
+	return {
+		executor: typeof executor === "string" ? executor.trim() : "",
+		model: typeof model === "string" ? model.trim() : "",
+	};
+}
 
 export const CreateWorkItemInputSchema = z
 	.object({

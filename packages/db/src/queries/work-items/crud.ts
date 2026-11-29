@@ -21,6 +21,7 @@ import {
 	type LaneDispatchPlan,
 	type WorkExecutorReference,
 	isLaneReadyExecutorReference,
+	laneDispatchModelRequirement,
 	workExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
 import { INTERNAL_WORK_PURPOSE_CONTEXTS } from "@tedix/api-contract/schemas/work-purpose-context";
@@ -1402,23 +1403,32 @@ const APPROVED_SPECIFICATION_FIELDS = [
 
 /**
  * Lane planning (a laneDispatch state with no other change, or a repeat of
- * the current executor) is bookkeeping, not a new specification.
+ * the current executor) is bookkeeping, not a new specification. Setting,
+ * changing or clearing the exact executor+model requirement is a real
+ * specification change: admission fences on the new revision.
  */
 function isPlanningOnlyUpdate(
 	prior: WorkItem,
 	params: Partial<
 		Record<(typeof APPROVED_SPECIFICATION_FIELDS)[number], unknown>
 	> & {
+		actor?: WorkActor;
 		executorReference?: WorkExecutorReference;
 		laneDispatch?: LaneDispatchPlan;
 	},
 ): boolean {
 	const executorReference = params.executorReference;
+	const priorPin = laneDispatchModelRequirement(prior.metadata?.laneDispatch);
+	const nextPin =
+		params.laneDispatch === undefined || params.actor?.type !== "user"
+			? priorPin
+			: laneDispatchModelRequirement(params.laneDispatch);
 	return (
 		(params.laneDispatch !== undefined || executorReference !== undefined) &&
 		(executorReference === undefined ||
 			(executorReference.id === prior.executorId &&
 				executorReference.type === prior.executorType)) &&
+		JSON.stringify(nextPin ?? null) === JSON.stringify(priorPin ?? null) &&
 		APPROVED_SPECIFICATION_FIELDS.every(
 			(field) =>
 				params[field] === undefined ||
@@ -1497,6 +1507,15 @@ export async function updateWorkItemSpecification(
 		(!priorityOnly && prior.dispatchState === "held" && priorDispatch?.reason
 			? { state: "ready" as const }
 			: undefined);
+	// The model requirement is owner-controlled: a signed-in owner's plan write
+	// sets, changes or clears it; any other actor's plan edits keep the pin the
+	// owner set, so a runner's hold or reassign cannot drop the requirement.
+	const modelRequirement =
+		laneDispatch === undefined
+			? undefined
+			: params.actor.type === "user"
+				? laneDispatchModelRequirement(laneDispatch)
+				: laneDispatchModelRequirement(priorDispatch);
 	const dispatch =
 		prior.disposition === "accepted" && laneDispatch?.state === "ready";
 	const projectMove =
@@ -1541,16 +1560,25 @@ export async function updateWorkItemSpecification(
 				...(laneDispatch?.reason ||
 				laneDispatch?.note ||
 				laneDispatch?.score ||
-				laneDispatch?.repository
+				laneDispatch?.repository ||
+				modelRequirement
 					? {
 							laneDispatch: {
-								...(laneDispatch.score === undefined
+								...(laneDispatch!.score === undefined
 									? {}
-									: { score: laneDispatch.score }),
-								...(laneDispatch.reason ? { reason: laneDispatch.reason } : {}),
-								...(laneDispatch.note ? { note: laneDispatch.note } : {}),
-								...(laneDispatch.repository
-									? { repository: laneDispatch.repository }
+									: { score: laneDispatch!.score }),
+								...(laneDispatch!.reason
+									? { reason: laneDispatch!.reason }
+									: {}),
+								...(laneDispatch!.note ? { note: laneDispatch!.note } : {}),
+								...(laneDispatch!.repository
+									? { repository: laneDispatch!.repository }
+									: {}),
+								...(modelRequirement
+									? {
+											executor: modelRequirement.executor,
+											model: modelRequirement.model,
+										}
 									: {}),
 							},
 						}

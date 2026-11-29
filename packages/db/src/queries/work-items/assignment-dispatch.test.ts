@@ -196,6 +196,77 @@ it("keeps a coordinator's repository pin on the dispatch plan", async () => {
 	sqlite.close();
 });
 
+it("keeps the owner's exact executor+model pin through runner plan edits and fences admission on a pin change", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec("PRAGMA foreign_keys=OFF");
+	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	sqlite
+		.prepare(
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','any-local','ready')",
+		)
+		.run(JSON.stringify({}));
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const owner = {
+		orgId: "org-acme",
+		workItemId: "work",
+		actor: { type: "user" as const, id: "fictional-owner" },
+	};
+	const runner = {
+		...owner,
+		actor: { type: "external_agent" as const, id: "codex" },
+	};
+	const pinned = await updateWorkItemSpecification(db, {
+		...owner,
+		laneDispatch: { state: "ready", executor: "devin", model: "swe-2" },
+	});
+	expect(pinned.metadata?.laneDispatch).toEqual({
+		executor: "devin",
+		model: "swe-2",
+	});
+	// A runner's hold is bookkeeping: it cannot touch the pin and does not
+	// fence admission on a new revision.
+	const held = await updateWorkItemSpecification(db, {
+		...runner,
+		laneDispatch: { state: "held", reason: "Native state is missing" },
+	});
+	expect(held.dispatchState).toBe("held");
+	expect(held.metadata?.laneDispatch).toEqual({
+		reason: "Native state is missing",
+		executor: "devin",
+		model: "swe-2",
+	});
+	expect(held.admissionSpecRevision).toBe(pinned.admissionSpecRevision);
+	// A runner's ready plan also preserves the pin.
+	const resumed = await updateWorkItemSpecification(db, {
+		...runner,
+		laneDispatch: { state: "ready" },
+	});
+	expect(resumed.metadata?.laneDispatch).toEqual({
+		executor: "devin",
+		model: "swe-2",
+	});
+	expect(resumed.admissionSpecRevision).toBe(pinned.admissionSpecRevision);
+	// The owner changing the pin is a real specification change: admission
+	// fences on the new revision.
+	const moved = await updateWorkItemSpecification(db, {
+		...owner,
+		laneDispatch: { state: "ready", executor: "devin", model: "swe-3" },
+	});
+	expect(moved.metadata?.laneDispatch).toEqual({
+		executor: "devin",
+		model: "swe-3",
+	});
+	expect(moved.admissionSpecRevision).not.toBe(pinned.admissionSpecRevision);
+	// A plan without the pair clears it.
+	const cleared = await updateWorkItemSpecification(db, {
+		...owner,
+		laneDispatch: { state: "ready" },
+	});
+	expect(cleared.metadata?.laneDispatch).toBeNull();
+	expect(cleared.admissionSpecRevision).not.toBe(moved.admissionSpecRevision);
+	sqlite.close();
+});
+
 it("acceptance renews a lapsed operational purpose window so the accepted item is admissible", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");

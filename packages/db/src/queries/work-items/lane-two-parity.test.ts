@@ -11,6 +11,10 @@ import { organizations } from "../../schema/organizations";
 import { projects } from "../../schema/projects";
 import { tedis } from "../../schema/tedis";
 import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema/external-agent-identity";
+import {
 	workAdmissions,
 	workApprovalProposals,
 } from "../../schema/work-factory";
@@ -359,6 +363,126 @@ for (const store of ["d1", "postgres"] as const)
 						.from(coreTable(db, workAttemptSteps))
 				).length,
 			).toBe(1);
+		});
+
+		it("admits pinned Work only on the declared external session and leaves unpinned Work unchanged", async () => {
+			await db.insert(coreTable(db, externalAgentPrincipals)).values({
+				id: "runner",
+				organizationId: "orchard",
+				key: "runner-mbp",
+				displayName: "Runner",
+				credentialBindingType: "api_key",
+				credentialBindingId: "binding",
+				createdByType: "user",
+				createdById: "person",
+			});
+			const enroll = (
+				id: string,
+				harness: string,
+				modelProvider: string,
+				modelId: string,
+			) =>
+				db.insert(coreTable(db, externalAgentSessions)).values({
+					id,
+					organizationId: "orchard",
+					principalId: "runner",
+					externalSessionKey: `${harness}:${id}`,
+					harness,
+					harnessVersion: "1.0.0",
+					modelProvider,
+					modelId,
+					modelVersion: `unpinned:${modelId}@${harness}/1.0.0`,
+					identitySource: "explicit",
+					startedAt: at,
+					lastSeenAt: at,
+				});
+			// An old runner still enrolled on the prior model.
+			await enroll("old-session", "devin", "devin", "swe-1");
+			await enroll("new-session", "devin", "devin", "swe-2");
+			await enroll("codex-session", "codex", "codex", "swe-2");
+			await db.insert(coreTable(db, workItems)).values({
+				id: "pinned",
+				orgId: "orchard",
+				projectId: "trees",
+				title: "Pinned",
+				disposition: "accepted",
+				admissionSpecRevision: "spec-pinned",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: expires,
+				metadata: {
+					laneDispatch: {
+						state: "ready",
+						executor: "devin",
+						model: "swe-2",
+					},
+				},
+				createdAt: at,
+			});
+			await db.insert(coreTable(db, workItems)).values({
+				id: "plain",
+				orgId: "orchard",
+				projectId: "trees",
+				title: "Plain",
+				disposition: "accepted",
+				admissionSpecRevision: "spec-plain",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: expires,
+				createdAt: at,
+			});
+			const preview = (workItemId: string, revision: string, session: string) =>
+				previewWorkAdmission(db, {
+					orgId: "orchard",
+					workItemId,
+					expectedWorkItemVersion: 1,
+					expectedAdmissionSpecRevision: revision,
+					executorType: "external_agent",
+					executorId: "runner",
+					executorSessionId: session,
+					externalSessionKey: `devin:${session}`,
+					now: at,
+				});
+			// The old enrolled session reports another model: fail closed.
+			expect(
+				(await preview("pinned", "spec-pinned", "old-session")).rejection?.code,
+			).toBe("capability_blocked");
+			// A different harness on the right model is still the wrong session.
+			expect(
+				(
+					await previewWorkAdmission(db, {
+						orgId: "orchard",
+						workItemId: "pinned",
+						expectedWorkItemVersion: 1,
+						expectedAdmissionSpecRevision: "spec-pinned",
+						executorType: "external_agent",
+						executorId: "runner",
+						executorSessionId: "codex-session",
+						externalSessionKey: "codex:codex-session",
+						now: at,
+					})
+				).rejection?.code,
+			).toBe("capability_blocked");
+			// The matching devin session on swe-2 admits.
+			expect(
+				(await preview("pinned", "spec-pinned", "new-session")).rejection,
+			).toBeUndefined();
+			// A tedi executor cannot satisfy an external-session pin.
+			expect(
+				(
+					await previewWorkAdmission(db, {
+						orgId: "orchard",
+						workItemId: "pinned",
+						expectedWorkItemVersion: 1,
+						expectedAdmissionSpecRevision: "spec-pinned",
+						executorType: "tedi",
+						executorId: "gardener",
+						now: at,
+					})
+				).rejection?.code,
+			).toBe("capability_blocked");
+			// A second Work with no pin admits the old session as before.
+			expect(
+				(await preview("plain", "spec-plain", "old-session")).rejection,
+			).toBeUndefined();
 		});
 
 		it("heartbeats the attempt and extends reservations in one batch", async () => {

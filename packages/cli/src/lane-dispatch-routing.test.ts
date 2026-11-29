@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	LaneDispatcher,
+	dispatchSkip,
 	type DispatchItem,
 	type ServeOptions,
 } from "./lane-serve";
@@ -715,6 +716,43 @@ it("enforces the running cap on the fallback when tool selection fails", async (
 	expect(
 		f.control.events.filter((event) => event === "dispatch-reassign"),
 	).toHaveLength(1);
+});
+
+it("runs dispatch-plan pinned Work on its declared executor and model and skips it on other named lanes", async () => {
+	const { item, control, create } = fixture();
+	item.metadata = {
+		...item.metadata,
+		laneDispatch: { executor: "claude-code", model: "swe-2" },
+	};
+	// A named lane on a different harness refuses the pinned Work locally,
+	// before any session or admission is attempted.
+	const staleAssigned = {
+		...item,
+		metadata: {
+			executor: "codex",
+			laneDispatch: { executor: "claude-code", model: "swe-2" },
+		},
+	};
+	expect(dispatchSkip(staleAssigned, [], "codex")).toBe(
+		"Work requires claude-code on model swe-2",
+	);
+	expect(dispatchSkip(staleAssigned, [], "any-local")).toBeUndefined();
+	// A second, unpinned Work on the same runner keeps normal routing.
+	const unpinned = {
+		...item,
+		id: "44444444-4444-4444-8444-444444444444",
+		metadata: { executor: "codex" },
+	};
+	expect(dispatchSkip(unpinned, [], "codex")).toBeUndefined();
+	// The supporting any-local dispatcher routes the item to its declared model.
+	const dispatcher = create();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(control.threads.map((thread) => thread.executor)).toEqual([
+		"claude-code",
+	]);
+	expect(control.threads[0]?.model).toBe("swe-2");
+	expect(control.launches).toHaveLength(1);
 });
 
 it("leaves Auto work to its project duty in another repository", async () => {
