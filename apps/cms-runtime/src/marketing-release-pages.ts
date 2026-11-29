@@ -124,16 +124,161 @@ export async function marketingReleasePage(
 		   <section class="card"><h2>Command-line tool</h2><p>macOS and Linux${currentCli}</p>
 		   <pre><code>curl -fsSL https://downloads.tedix.dev/install.sh | sh</code></pre>
 		   <a class="detail" href="${docs}/cli/">CLI installation guide ↗</a></section></div>`;
-	const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+	const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><meta name="description" content="${isHistory ? "Download published Tedix Desktop and CLI releases." : "Download Tedix for Apple Silicon and Intel Macs, or install the Tedix CLI."}">
 <link rel="canonical" href="https://tedix.dev${path}/"><link rel="icon" href="/favicon.ico">
 <style>
-:root{color-scheme:light dark;--bg:#f8f7fc;--card:#fff;--ink:#1f1a30;--muted:#5a536c;--line:#ded9ec;--accent:#542bb0;--fill:#eee6ff}
-@media(prefers-color-scheme:dark){:root{--bg:#18141f;--card:#241e30;--ink:#f7f1ff;--muted:#c4b8d3;--line:#473d56;--accent:#d7b8ff;--fill:#362448}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}a{color:var(--accent);text-underline-offset:.22em}a:focus-visible{outline:2px solid var(--accent);outline-offset:4px}header{border-bottom:1px solid var(--line)}nav,main{max-width:68rem;margin:auto;padding-inline:clamp(1rem,5vw,3rem)}nav{display:flex;align-items:center;gap:1.3rem;min-height:4.5rem;flex-wrap:wrap}nav a{font-size:.95rem}.brand{margin-right:auto;color:var(--ink);font-size:1.35rem;font-weight:750;text-decoration:none}main{padding-block:clamp(2.5rem,8vw,6rem)}h1{font-size:clamp(2.7rem,8vw,5.3rem);letter-spacing:-.065em;line-height:1;margin:0 0 1rem}h2{margin:0;font-size:1.35rem}.intro,p{color:var(--muted)}.intro{max-width:39rem;font-size:1.1rem;margin:0 0 2.5rem}.products{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.history{display:grid;gap:.85rem;margin-bottom:1rem}.card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:clamp(1rem,3vw,1.7rem);min-width:0}.buttons{display:flex;gap:.65rem;flex-wrap:wrap;margin:1rem 0}.button{background:var(--fill);border-radius:.55rem;text-decoration:none;font-weight:680;padding:.64rem .9rem;display:inline-flex;gap:.7rem;align-items:center;min-height:44px}.button span{font-size:.78rem}.detail{display:inline-block;margin-top:.45rem}pre{padding:.8rem;background:var(--bg);border:1px solid var(--line);border-radius:.55rem;overflow:auto;font-size:.83rem}@media(max-width:43rem){.products{grid-template-columns:1fr}nav{gap:.85rem}}
+:root {
+  color-scheme: light dark;
+  --bg: #f8f7fc;
+  --card: #fff;
+  --ink: #1f1a30;
+  --muted: #5a536c;
+  --line: #ded9ec;
+  --accent: #542bb0;
+  --fill: #eee6ff;
+}
+@media(prefers-color-scheme:dark) {
+  :root {
+    --bg: #18141f;
+    --card: #241e30;
+    --ink: #f7f1ff;
+    --muted: #c4b8d3;
+    --line: #473d56;
+    --accent: #d7b8ff;
+    --fill: #362448;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 1rem/1.55 system-ui,sans-serif;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: .22em;
+}
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+nav,main {
+  max-width: 68rem;
+  margin: auto;
+  padding-inline: clamp(1rem,5vw,3rem);
+}
+nav {
+  display: flex;
+  align-items: center;
+  gap: 1.3rem;
+  min-height: 4.5rem;
+  flex-wrap: wrap;
+}
+nav a {
+  font-size: .95rem;
+}
+.brand {
+  margin-right: auto;
+  color: var(--ink);
+  font-size: 1.35rem;
+  font-weight: 750;
+  text-decoration: none;
+}
+main {
+  padding-block: clamp(2.5rem,8vw,6rem);
+}
+h1 {
+  font-size: clamp(2.7rem,8vw,5.3rem);
+  letter-spacing: -.065em;
+  line-height: 1;
+  margin: 0 0 1rem;
+}
+h2 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+.intro,p {
+  color: var(--muted);
+}
+.intro {
+  max-width: 39rem;
+  font-size: 1.1rem;
+  margin: 0 0 2.5rem;
+}
+.products {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+.history {
+  display: grid;
+  gap: .85rem;
+  margin-bottom: 1rem;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: clamp(1rem,3vw,1.7rem);
+  min-width: 0;
+}
+.buttons {
+  display: flex;
+  gap: .65rem;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+.button {
+  background: var(--fill);
+  border-radius: .55rem;
+  text-decoration: none;
+  font-weight: 680;
+  padding: .64rem .9rem;
+  display: inline-flex;
+  gap: .7rem;
+  align-items: center;
+  min-height: 44px;
+}
+.button span {
+  font-size: .78rem;
+}
+.detail {
+  display: inline-block;
+  margin-top: .45rem;
+}
+pre {
+  padding: .8rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  overflow: auto;
+  font-size: .83rem;
+}
+@media(max-width:43rem) {
+  .products {
+    grid-template-columns: 1fr;
+  }
+  nav {
+    gap: .85rem;
+  }
+}
 </style>
-<header><nav aria-label="Main"><a class="brand" href="/">Tedix</a><a href="/download/"${!isHistory ? ' aria-current="page"' : ""}>Download</a><a href="/releases/"${isHistory ? ' aria-current="page"' : ""}>Releases</a><a href="${docs}/">Docs</a></nav></header>
-<main><h1>${title}</h1>${content}</main></html>`;
+</head>
+<body>
+<header><nav aria-label="Main"><a class="brand" href="/">Tedix</a><a href="/download/"${!isHistory ? ' aria-current="page"' : ""}>Download</a><a href="/releases/"${isHistory ? ' aria-current="page"' : ""}>Releases</a><a href="/oss/">Open source</a><a href="${docs}/">Docs</a></nav></header>
+<main><h1>${title}</h1>${content}</main>
+</body>
+</html>`;
 	return new Response(request.method === "HEAD" ? null : html, {
 		headers: {
 			"Content-Type": "text/html; charset=utf-8",
