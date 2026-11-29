@@ -856,7 +856,26 @@
         "wrangler": "catalog:",
       },
     },
-    "packages/mcp": {
+    "packages/mcp-client-core": {
+      "name": "@tedix/mcp-client-core",
+      "version": "0.0.2",
+      "dependencies": {
+        "@modelcontextprotocol/client": "catalog:",
+        "@tedix/api-contract": "workspace:*",
+        "@tedix/mcp-shared": "workspace:*",
+        "@tedix/ssrf-guard": "workspace:*",
+        "yaml": "^2.9.1",
+      },
+      "devDependencies": {
+        "@tedix/tsconfig": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/mcp-shared": {
       "name": "@tedix/mcp-shared",
       "version": "0.1.1",
       "dependencies": {
@@ -881,25 +900,6 @@
       "optionalPeers": [
         "@cloudflare/codemode",
       ],
-    },
-    "packages/mcp-client-core": {
-      "name": "@tedix/mcp-client-core",
-      "version": "0.0.2",
-      "dependencies": {
-        "@modelcontextprotocol/client": "catalog:",
-        "@tedix/api-contract": "workspace:*",
-        "@tedix/mcp-shared": "workspace:*",
-        "@tedix/ssrf-guard": "workspace:*",
-        "yaml": "^2.9.1",
-      },
-      "devDependencies": {
-        "@tedix/tsconfig": "workspace:*",
-        "@types/node": "catalog:",
-        "typescript": "catalog:",
-        "vite": "catalog:",
-        "vite-plus": "catalog:",
-        "vitest": "catalog:",
-      },
     },
     "packages/provisioning": {
       "name": "@tedix/provisioning",
@@ -2490,7 +2490,7 @@
 
     "@tedix/mcp-client-core": ["@tedix/mcp-client-core@workspace:packages/mcp-client-core"],
 
-    "@tedix/mcp-shared": ["@tedix/mcp-shared@workspace:packages/mcp"],
+    "@tedix/mcp-shared": ["@tedix/mcp-shared@workspace:packages/mcp-shared"],
 
     "@tedix/mcp-ui": ["@tedix/mcp-ui@workspace:apps/mcp-ui"],
 

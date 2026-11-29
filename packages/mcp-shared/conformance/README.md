@@ -10,7 +10,7 @@ server and runs the official `@modelcontextprotocol/conformance` CLI
 ## Run
 
 ```sh
-cd packages/mcp
+cd packages/mcp-shared
 bun run test:conformance        # = bun conformance/run.ts
 ```
 

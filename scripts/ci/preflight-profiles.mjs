@@ -20,7 +20,7 @@ export function procedureParityGates(files) {
 		/^packages\/api-contract\/src\/(contracts\/|utils\/contract-routers)/;
 	const capabilities =
 		/^packages\/api-contract\/src\/schemas\/mcp-capability-scopes/;
-	const mcpAuth = /^packages\/mcp\/src\/auth\//;
+	const mcpAuth = /^packages\/mcp-shared\/src\/auth\//;
 	const profiles = /^scripts\/ci\/preflight-(?:gates\.mjs$|profiles\.)/;
 	const api =
 		/^apps\/api\/src\/(rpc\/(?:routers\/|orpc\.|os-audit|fleet-authority-guards)|services\/tool-schema-(?:sync|overrides|projection))/;
@@ -41,7 +41,7 @@ export function procedureParityGates(files) {
 		},
 		{
 			name: "procedure parity MCP scope mapping",
-			workspace: "packages/mcp",
+			workspace: "packages/mcp-shared",
 			inputs: [mcpAuth, capabilities],
 			script: "test:run",
 			tests: ["src/auth/reviewed-rpc-endpoint-scopes.test.ts"],

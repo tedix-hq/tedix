@@ -4,7 +4,7 @@
  * Builds the `McpServer` + `mountMcp()` options that `serve.ts` mounts so the
  * `@modelcontextprotocol/conformance` CLI (2026-07-28 scenario suite + the
  * `io.modelcontextprotocol/tasks` extension scenarios) can exercise
- * `packages/mcp/src/transport.ts` end to end.
+ * `packages/mcp-shared/src/transport.ts` end to end.
  *
  * The registered tools/resources/prompts mirror the reference
  * "everything server" fixture the conformance suite is written against:

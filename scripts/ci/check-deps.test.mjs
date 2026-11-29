@@ -163,7 +163,7 @@ test("catches every drift shape the manifests can carry", () => {
 			["apps/os", { name: "@fixture/os", version: "0.2.0" }],
 			["apps/new", { name: "@fixture/new" }],
 			[
-				"packages/mcp",
+				"packages/mcp-shared",
 				{
 					name: "@fixture/mcp",
 					peerDependencies: { "@cloudflare/codemode": "^0.5.0" },
@@ -175,7 +175,7 @@ test("catches every drift shape the manifests can carry", () => {
 			workspaces: {
 				"": { name: "fixture" },
 				"apps/os": { name: "@fixture/os", version: "0.1.0" },
-				"packages/mcp": {
+				"packages/mcp-shared": {
 					name: "@fixture/mcp",
 					peerDependencies: { "@cloudflare/codemode": "^0.5.0" },
 				},
@@ -193,7 +193,7 @@ test("catches every drift shape the manifests can carry", () => {
 			"packages/deleted:workspace member",
 			"apps/os:version",
 			"apps/new:workspace member",
-			"packages/mcp:optional peer · @cloudflare/codemode",
+			"packages/mcp-shared:optional peer · @cloudflare/codemode",
 			":overrides · zod",
 			":catalog · typescript",
 			":trustedDependencies · workerd",

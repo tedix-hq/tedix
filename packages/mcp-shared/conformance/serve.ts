@@ -1,6 +1,6 @@
 /**
  * Bun HTTP server mounting the conformance fixture through Tedix's own
- * `mountMcp()` stateless transport (packages/mcp/src/transport.ts).
+ * `mountMcp()` stateless transport (packages/mcp-shared/src/transport.ts).
  *
  * Run directly (`PORT=3921 bun conformance/serve.ts`) or via
  * `bun conformance/run.ts`, which starts it, runs the official

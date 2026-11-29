@@ -315,7 +315,7 @@ validates it.
 - `descopeUserId` is required and never inferred from `sub`.
 - `tenants` carries no roles, so `isPlatformAdmin()` is never true for a tedi.
   Platform authority comes only from `tedis.mcp_capability_profile` via
-  `resolveTediScopes` (`packages/mcp/src/auth/scopes.ts`): `platform_admin`
+  `resolveTediScopes` (`packages/mcp-shared/src/auth/scopes.ts`): `platform_admin`
   includes `platform:admin`; `standard` gets domain `.read`/`.write`; `org_admin`
   gets admin/settings scopes without `platform:admin`. Change the profile, never
   a Descope role.

@@ -72,7 +72,7 @@ Request the output schema only when needed with
 `{ callable, format, declaration, authorized, missingScopes? }` instead: one
 TypeScript declaration with the description as JSDoc, `interface Input` with
 field docs, and `type Output` (marked advisory when inferred). It comes from
-`buildToolDeclaration` in `packages/mcp/src/compact-types.ts`, the same
+`buildToolDeclaration` in `packages/mcp-shared/src/compact-types.ts`, the same
 bounded walker that renders `resultType`.
 The native `catalog/describe` transport retains its full descriptor
 for existing clients; the CLI explicitly fetches output schemas through

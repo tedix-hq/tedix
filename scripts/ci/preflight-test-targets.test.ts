@@ -238,7 +238,7 @@ describe("affectedWorkspaces", () => {
 	 * THE REGRESSION, typecheck half. Type-checking only the OWNING workspace
 	 * misses a consumer-only break: renaming an export nothing inside the package
 	 * uses type-checks clean there and fails in every consumer. Verified live
-	 * against packages/api-contract → packages/mcp, where NO type-check gate
+	 * against packages/api-contract → packages/mcp-shared, where NO type-check gate
 	 * fired before this.
 	 */
 	test("includes the dependents of a changed package", () => {

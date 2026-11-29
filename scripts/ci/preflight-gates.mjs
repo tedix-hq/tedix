@@ -304,7 +304,7 @@ const widgetBundleTouched = touched(
 		f.startsWith("apps/widget/src/") ||
 		f.startsWith("packages/chat-transport/src/") ||
 		f.startsWith("packages/webmcp-core/src/") ||
-		f.startsWith("packages/mcp/src/") ||
+		f.startsWith("packages/mcp-shared/src/") ||
 		f.startsWith("packages/design-tokens/src/"),
 );
 

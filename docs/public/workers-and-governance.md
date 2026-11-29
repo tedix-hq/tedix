@@ -284,7 +284,7 @@ current Tedix behavior with it; it is not a claim of conformance.
 | Grant Review Loop         | People can correct Work Item outcomes and change grants.                                  | No automatic recommendations for future grants.                                         |
 
 The code behind each row starts in `packages/auth/src/principal-identity.ts`,
-`packages/mcp/src/auth/scopes.ts`, `apps/mcp/src/index.ts`,
+`packages/mcp-shared/src/auth/scopes.ts`, `apps/mcp/src/index.ts`,
 `apps/tedi-workstation-egress-broker/src/index.ts`, and
 `packages/db/src/schema/audit-events.ts`.
 

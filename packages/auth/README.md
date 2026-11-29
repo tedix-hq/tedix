@@ -23,7 +23,7 @@ Provides edge-compatible authentication utilities built on `@descope/node-sdk` f
 
 > Note on capability scopes: the `mcp:*` capability-scope vocabulary, profiles
 > (`CAPABILITY_PROFILES`, `resolveTediScopes`, `NON_TEDI_CAPABILITY_SCOPES`) live
-> in `@tedix/mcp-shared` (`packages/mcp/src/auth/scopes.ts`), **not** here. This
+> in `@tedix/mcp-shared` (`packages/mcp-shared/src/auth/scopes.ts`), **not** here. This
 > package owns `scope-sync` (manifest generation) and the identity/connection
 > layers. See the public
 > [workers and governance](../../docs/public/workers-and-governance.md) overview.

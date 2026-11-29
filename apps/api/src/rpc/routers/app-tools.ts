@@ -922,7 +922,7 @@ async function simulateAdapterScope(
 /**
  * The capability scope each tool actually requires, resolved by the SAME
  * function the MCP edge enforces with (`resolveMcpToolRequiredScopes`, now in
- * packages/mcp) rather than re-derived here.
+ * packages/mcp-shared) rather than re-derived here.
  *
  * Two things make this honest rather than approximate:
  *

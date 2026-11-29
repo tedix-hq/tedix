@@ -67,5 +67,5 @@ const runtime = new TedixMcpRuntime({
   Agent runtime's model/tool loop.
 - [MCP app platform](../../docs/public/mcp-app-platform.md) — public context
   for the Tasks and client connection surfaces.
-- `packages/mcp` (`@tedix/mcp-shared`) — protocol constants, schema normalization, and
+- `packages/mcp-shared` (`@tedix/mcp-shared`) — protocol constants, schema normalization, and
   trace-context helpers this package builds on.

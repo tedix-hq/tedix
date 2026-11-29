@@ -12,7 +12,7 @@ import { DOCS_TOOL_SCOPES } from "../contracts/docs-tool-scopes";
  * The `generateToolScopes()` helper drafts a D1-ready `toolScopes` mapping
  * (`mcpConfig.toolScopes`) from tool NAMES alone. It is an authoring aid for a
  * first draft, never a description of what an app enforces: the edge resolves
- * scopes with `resolveMcpToolRequiredScopes` (packages/mcp), where the name
+ * scopes with `resolveMcpToolRequiredScopes` (packages/mcp-shared), where the name
  * mapping below is the LAST fallback, after per-app `toolScopes`,
  * `enforcePolicies` mode, dangerous-tool promotion, and namespace fallbacks.
  * Report enforcement with the resolver; use these helpers only to draft.
@@ -420,7 +420,7 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	rename_external_agent_principal: "mcp:work",
 	set_external_agent_work_management: "mcp:work",
 	// A plugin host starting its owner's own Agent-Session is Work lifecycle.
-	// The edge resolver (packages/mcp tool-scopes) grants mcp:work.write only to
+	// The edge resolver (packages/mcp-shared tool-scopes) grants mcp:work.write only to
 	// the canonical openOwnerHostSession RPC binding; the bare name elsewhere
 	// stays mcp:settings so another transport cannot borrow Work authority.
 	start_external_agent_session_for_host: "mcp:work",

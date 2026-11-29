@@ -19,7 +19,10 @@ test("procedure parity runs the checks whose inputs changed", () => {
 			"packages/api-contract/src/schemas/mcp-capability-scopes.ts",
 			[api, reviewed, capability],
 		],
-		["packages/mcp/src/auth/reviewed-rpc-endpoint-scopes.ts", [api, reviewed]],
+		[
+			"packages/mcp-shared/src/auth/reviewed-rpc-endpoint-scopes.ts",
+			[api, reviewed],
+		],
 		["apps/mcp/src/mcp/aggregate-tedi-catalog.generated.json", [native]],
 		["apps/mcp/src/mcp/home-surface-tools.ts", [native]],
 		["apps/api/src/rpc/routers/connections.ts", [api]],

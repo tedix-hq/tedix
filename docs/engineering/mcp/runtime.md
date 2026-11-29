@@ -99,7 +99,7 @@ apps/api's calls to Tedix's own MCP surfaces use the same client pinned to
 `2026-07-28` (`apps/api/src/lib/first-party-mcp.ts`). The two raw relays that
 must pass `resultType: "task"` and `tasks/*` answers through untouched (the OS
 widget proxy and the skill-runtime bridge) use `bindModernMcpRequest()`
-(`packages/mcp/src/protocol.ts`), because the SDK client rewrites those
+(`packages/mcp-shared/src/protocol.ts`), because the SDK client rewrites those
 results. `upstream_protocol` analytics rows record calls per era; a legacy
 branch is removable only when usage and inventory are both zero.
 

@@ -1910,7 +1910,7 @@ export async function mountMcp(
 	// this is request-scoped, and legacy/unscoped requests stay untouched.
 	// `_negotiatedProtocolVersion` is `protected` on the SDK `Protocol` class
 	// with no public setter as of 2.2.0; the conformance suite
-	// (`packages/mcp/conformance`, MRTR + removed-method scenarios) pins this
+	// (`packages/mcp-shared/conformance`, MRTR + removed-method scenarios) pins this
 	// seam and fails loudly if an SDK bump renames the field.
 	if (
 		request.headers.get(MCP_PROTOCOL_VERSION_HEADER)?.trim() ===

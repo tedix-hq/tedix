@@ -17,7 +17,7 @@ It is imported directly by:
   URLs before any outbound use.
 - **`apps/mcp`** (`src/auth-helpers.ts` and `src/mcp/handler.ts`) — validates
   client metadata URLs, external tool URLs, and OAuth redirects.
-- **`packages/mcp`** (`src/auth/client-credentials.ts`) — validates
+- **`packages/mcp-shared`** (`src/auth/client-credentials.ts`) — validates
   client-credentials token endpoints before fetching.
 - **`apps/tedi-workstation-egress-broker`** and
   **`apps/tedi-workstation-runtime`** (`src/egress.ts`) — default-deny egress

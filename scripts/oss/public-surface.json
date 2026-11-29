@@ -214,7 +214,7 @@
 			"licenseClass": "apache-ecosystem"
 		},
 		{
-			"path": "packages/mcp",
+			"path": "packages/mcp-shared",
 			"decision": "public-ecosystem",
 			"licenseClass": "apache-ecosystem"
 		},

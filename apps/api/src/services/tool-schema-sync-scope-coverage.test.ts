@@ -4,7 +4,7 @@
  *
  * An unmapped endpoint ships green and then fails closed for every caller,
  * platform admins included, with "Missing MCP capability mapping". Map a new
- * endpoint in packages/mcp/src/auth/reviewed-rpc-endpoint-scopes.ts (from its
+ * endpoint in packages/mcp-shared/src/auth/reviewed-rpc-endpoint-scopes.ts (from its
  * API guard, never looser than its dedicated namespace) or with an exact name
  * rule in packages/api-contract/src/schemas/mcp-capability-scopes.ts.
  */

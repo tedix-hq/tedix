@@ -322,7 +322,7 @@ export const EMAIL_TOOLS: TediToolSpec[] = [
 	// Mailbox address self-serve. All four ride the aggregate rpc transport so
 	// the selected tedi is injected as `tediId` and the native dispatch gate
 	// requires mcp:messaging.read / mcp:messaging.write, matching the API's
-	// withAuthorization pairs (packages/mcp reviewed-rpc-endpoint-scopes).
+	// withAuthorization pairs (packages/mcp-shared reviewed-rpc-endpoint-scopes).
 	{
 		name: "list_tedi_email_addresses",
 		remoteName: "list_tedi_email_addresses",

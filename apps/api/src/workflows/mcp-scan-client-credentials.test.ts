@@ -11,7 +11,7 @@ function mockFetch(impl: (url: string, init?: RequestInit) => Response) {
 }
 
 // Exchange mechanics (Basic header, grant body, failure taxonomy) are covered
-// by the shared helper's tests in packages/mcp/src/auth/client-credentials.
+// by the shared helper's tests in packages/mcp-shared/src/auth/client-credentials.
 // These pin the scan wrapper's contract: token-or-null, never throw.
 describe("exchangeScanClientCredentials", () => {
 	it("exchanges raw client_id:client_secret for a Bearer (Basic + grant_type)", async () => {

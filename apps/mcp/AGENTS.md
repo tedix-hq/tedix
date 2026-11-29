@@ -13,7 +13,7 @@ Root rules live in `/AGENTS.md`. Start with `apps/mcp/README.md` and
 `docs/public/mcp-app-platform.md`; the execution and scope boundaries are below.
 
 **Package-name trap first:** this app is `@tedix/mcp`. The shared package at
-`packages/mcp` is published as `@tedix/mcp-shared` — importing `@tedix/mcp`
+`packages/mcp-shared` is published as `@tedix/mcp-shared` — importing `@tedix/mcp`
 never gets you the shared auth/scopes/transport helpers.
 
 ## Stateless per request
