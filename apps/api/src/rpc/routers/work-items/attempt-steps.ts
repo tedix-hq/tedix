@@ -119,6 +119,12 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 						: undefined,
 				accepted: result.accepted,
 				pending: result.pending.map(pendingMessage),
+				inspections: result.inspections.map((row) => ({
+					id: row.id,
+					operation: row.operation,
+					path: row.path,
+					expiresAt: row.expiresAt,
+				})),
 			};
 		} catch (error) {
 			rethrowWorkItemWriteError(error);

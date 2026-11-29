@@ -114,6 +114,24 @@ export const AppendWorkAttemptStepsInputSchema = z.strictObject({
 		.describe("Messages the runner has acted on since its last report."),
 });
 
+/** A bounded live repository inspection the runner is asked to answer. */
+export const WorkAttemptInspectionClaimSchema = z.object({
+	id: z.uuid(),
+	operation: z.enum(["status", "diff", "read"]),
+	path: z
+		.string()
+		.min(1)
+		.max(4_096)
+		.nullable()
+		.describe("Required for per-file diff/read; null for status inventory."),
+	expiresAt: z.iso
+		.datetime()
+		.describe("The runner ignores a claim handed to it after this time."),
+});
+export type WorkAttemptInspectionClaim = z.infer<
+	typeof WorkAttemptInspectionClaimSchema
+>;
+
 export const AppendWorkAttemptStepsResultSchema = z.object({
 	approvalWait: z
 		.object({ id: z.uuid(), expiresAt: z.iso.datetime() })
@@ -127,6 +145,12 @@ export const AppendWorkAttemptStepsResultSchema = z.object({
 		.array(WorkAttemptPendingMessageSchema)
 		.describe(
 			"Messages this run has not yet reported in appliedMessageIds, oldest first. A message is returned again until then, so tell them apart by id.",
+		),
+	inspections: z
+		.array(WorkAttemptInspectionClaimSchema)
+		.optional()
+		.describe(
+			"Bounded live repository inspections waiting for this runner's answer, oldest first. Answer each once through reportAttemptRepositoryInspection.",
 		),
 });
 
@@ -166,6 +190,12 @@ export const WorkAttemptRunCapabilitiesSchema = z.object({
 	followUp: z.boolean(),
 	followUpNote: z.string().max(300).nullable().optional(),
 	repositoryFeedback: z.boolean().optional(),
+	repositoryInspection: z
+		.boolean()
+		.optional()
+		.describe(
+			"True when the runner answers bounded live repository inspections, so the Changes view can read its checkout.",
+		),
 	interrupt: z.boolean(),
 	interruptNote: z.string().max(300).nullable().optional(),
 	stop: z.boolean(),
@@ -244,6 +274,105 @@ export const SendWorkAttemptMessageInputSchema = z.strictObject({
 });
 
 export const StopWorkAttemptInputSchema = z.strictObject({ id: z.uuid() });
+
+const InspectionGitRevisionSchema = z.string().regex(/^[a-f0-9]{40}$/);
+
+/**
+ * The bounded observation a lane runner reports for one inspection claim.
+ * The server stamps `observedAt` and `nonAtomic` when it stores the report;
+ * the full stored row is validated against RepositoryInspectionResultSchema.
+ */
+export const WorkAttemptRepositoryInspectionReportSchema = z.strictObject({
+	baselineSha: InspectionGitRevisionSchema,
+	currentSha: InspectionGitRevisionSchema,
+	/** Stable identity of the checkout generation this observation is from. */
+	generationId: z.string().trim().min(1).max(300),
+	kind: z.enum(["git", "file", "symlink"]),
+	dataBase64: z.string().max(750_000),
+	stderrBase64: z.string().max(750_000),
+	exitCode: z.number().int(),
+	timedOut: z.boolean(),
+	truncated: z.boolean(),
+	truncationReasons: z
+		.array(
+			z.enum([
+				"byte_limit",
+				"entry_limit",
+				"hunk_limit",
+				"line_limit",
+				"timeout",
+			]),
+		)
+		.max(5),
+	files: z
+		.array(
+			z.object({
+				path: z.string().min(1).max(4_096),
+				status: z.enum([
+					"added",
+					"deleted",
+					"modified",
+					"type_changed",
+					"unmerged",
+					"untracked",
+					"unknown",
+				]),
+				rawStatus: z.string().min(1).max(8),
+				untracked: z.boolean(),
+			}),
+		)
+		.max(200)
+		.optional(),
+	entryCount: z.number().int().nonnegative().max(200).optional(),
+	binary: z.boolean().optional(),
+	skipReason: z
+		.enum([
+			"binary",
+			"command_failed",
+			"invalid_utf8",
+			"unsupported_content_filter",
+		])
+		.nullable()
+		.optional(),
+	hunks: z
+		.array(
+			z.object({
+				header: z.string().max(4_096),
+				oldStart: z.number().int().nonnegative(),
+				oldLines: z.number().int().nonnegative(),
+				newStart: z.number().int().nonnegative(),
+				newLines: z.number().int().nonnegative(),
+				lines: z
+					.array(
+						z.object({
+							kind: z.enum(["addition", "context", "deletion", "meta"]),
+							content: z.string().max(16_384),
+							oldLine: z.number().int().positive().nullable(),
+							newLine: z.number().int().positive().nullable(),
+						}),
+					)
+					.max(2_000),
+			}),
+		)
+		.max(200)
+		.optional(),
+	size: z.number().int().nonnegative().optional(),
+});
+export type WorkAttemptRepositoryInspectionReport = z.infer<
+	typeof WorkAttemptRepositoryInspectionReportSchema
+>;
+
+/**
+ * The runner's answer to one inspection claim. `inspectionId` is the claim id
+ * the runner received with its step report; a claim that expired or was
+ * already answered is refused.
+ */
+export const ReportWorkAttemptRepositoryInspectionInputSchema = z.strictObject({
+	id: z.uuid(),
+	attemptId: z.uuid(),
+	inspectionId: z.uuid(),
+	result: WorkAttemptRepositoryInspectionReportSchema,
+});
 
 export const NATIVE_PROVIDER_APPROVAL_CLASS_ID = "native-provider-approval";
 

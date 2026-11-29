@@ -225,6 +225,53 @@ export function createLaneStepSender(
 	};
 }
 
+/**
+ * Answers one repository inspection claim the run was handed with its step
+ * report, under the same admitted Attempt identity. A stale or already
+ * answered claim is refused by the server.
+ */
+export function createLaneInspectionReporter(
+	scope: string[],
+	deps: LaneGatewayDeps = defaultGatewayDeps(),
+) {
+	const gateway = laneGateway(scope, deps, "runner-steps");
+	return async (
+		receipt: LeaseReceipt,
+		input: {
+			inspectionId: string;
+			result: unknown;
+		},
+	): Promise<void> => {
+		const { attemptId, session, executorKey } = receipt;
+		if (!attemptId || !session || !executorKey)
+			throw new Error(
+				"Inspection reports require an admitted Attempt and executor",
+			);
+		const { ctx } = await gateway.open(
+			receipt,
+			session,
+			executorKey,
+			Date.now() + stepTimeoutMs,
+		);
+		const result = await boardCall(
+			ctx,
+			"work.report_attempt_repository_inspection",
+			{
+				id: receipt.itemId,
+				attemptId,
+				inspectionId: input.inspectionId,
+				result: input.result,
+			},
+		);
+		if (result.error)
+			throw new CliReadError(
+				result.error.message,
+				result.error.code,
+				result.error.status,
+			);
+	};
+}
+
 /** Whether a refusal says the server has no usable step tool for this login. */
 export function runStepToolMissing(message: string): boolean {
 	return /^(?:Error: )?(?:Unknown typed Work endpoint|Native Work (?:callable|endpoint|catalog description|descriptor|schema provenance)|Work native descriptor)/.test(

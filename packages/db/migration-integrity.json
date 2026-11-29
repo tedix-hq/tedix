@@ -2176,6 +2176,10 @@
 		{
 			"name": "20261129122133_drop_approval_simulation_dependency_tables/migration.sql",
 			"sha256": "7295e936c925b65a90e5c28575a880bc50bfb7da4fa6eba3f9bcb940adde3b2f"
+		},
+		{
+			"name": "20261129145556_work_attempt_inspections/migration.sql",
+			"sha256": "c2e767a8afd6b4118e3fe0bcb736c10d5d7064d1a28f11b581ccf6ad9a248e81"
 		}
 	]
 }

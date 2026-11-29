@@ -371,7 +371,9 @@ export function WorkItemRunView({
 			{workItemId &&
 			run.live &&
 			!readOnly &&
-			attempt?.executorType === "tedi" &&
+			(attempt?.executorType === "tedi" ||
+				(attempt?.executorType === "external_agent" &&
+					run.capabilities?.repositoryInspection === true)) &&
 			attempt.id === run.attemptId ? (
 				<WorkstationInspectionPanel
 					workItemId={workItemId}

@@ -4,6 +4,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
+	workAttemptInspections,
 	workAttemptMessages,
 	workAttemptSteps,
 	workAttempts,
@@ -46,7 +47,13 @@ async function fixture() {
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(
-		schemaDdl(workItems, workAttempts, workAttemptSteps, workAttemptMessages),
+		schemaDdl(
+			workItems,
+			workAttempts,
+			workAttemptSteps,
+			workAttemptMessages,
+			workAttemptInspections,
+		),
 	);
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	await db.insert(workItems).values({

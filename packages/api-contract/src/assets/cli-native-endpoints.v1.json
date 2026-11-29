@@ -75,6 +75,7 @@
 		"workItems/updateSpecification",
 		"workItems/setParent",
 		"workItems/removeRelation",
+		"workItems/reportAttemptRepositoryInspection",
 		"workScheduler/listReady",
 		"workScheduler/planClusters"
 	]

@@ -891,6 +891,8 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/heartbeatAttempt": "heartbeat_work_item_attempt",
 	"workItems/settleAttempt": "settle_work_item_attempt",
 	"workItems/appendAttemptSteps": "append_work_attempt_steps",
+	"workItems/reportAttemptRepositoryInspection":
+		"report_attempt_repository_inspection",
 	"workItems/listAttemptSteps": "list_work_attempt_steps",
 	"workItems/sendAttemptMessage": "send_work_attempt_message",
 	"workItems/stopAttempt": "stop_work_attempt",
@@ -1042,6 +1044,7 @@ export const WORK_HIERARCHY_KIND_OVERRIDES: Record<
 	"workItems/heartbeatAttempt": "write",
 	"workItems/settleAttempt": "write",
 	"workItems/appendAttemptSteps": "write",
+	"workItems/reportAttemptRepositoryInspection": "write",
 	"workItems/listAttemptSteps": "read",
 	"workItems/sendAttemptMessage": "write",
 	"workItems/stopAttempt": "write",
@@ -1242,6 +1245,7 @@ export const ORG_INJECT_ROUTERS = new Set<string>(["members"]);
 export const LIVENESS_REPORT_ENDPOINTS = new Set<string>([
 	"workItems/heartbeatAttempt",
 	"workItems/appendAttemptSteps",
+	"workItems/reportAttemptRepositoryInspection",
 	"workAgentSessions/report",
 	"dispatcherHealth/report",
 	"machines/claimToolCalls",

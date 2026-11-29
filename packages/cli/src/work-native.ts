@@ -210,6 +210,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	put_work_resource_pool: "workItems/putResourcePool",
 	replace_work_admission_specification:
 		"workItems/replaceAdmissionSpecification",
+	report_attempt_repository_inspection:
+		"workItems/reportAttemptRepositoryInspection",
 	respond_work_interaction: "workInteractions/respond",
 	revoke_owned_channel: "workItems/revokeOwnedChannel",
 	settle_work_item_attempt: "workItems/settleAttempt",

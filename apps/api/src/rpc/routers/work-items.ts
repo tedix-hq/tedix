@@ -93,7 +93,10 @@ import {
 	reopenCaseProcedure,
 	moveCaseProcedure,
 } from "./work-items/cases";
-import { inspectAttemptRepositoryProcedure } from "./work-items/workstation-inspection";
+import {
+	inspectAttemptRepositoryProcedure,
+	reportAttemptRepositoryInspectionProcedure,
+} from "./work-items/workstation-inspection";
 import { readAttemptRepositoryProcedure } from "./work-items/repository-read";
 import {
 	initializeRepositoryCandidateProcedure,
@@ -180,6 +183,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	settleAttempt: settleAttemptProcedure,
 	listAttempts: listAttemptsProcedure,
 	inspectAttemptRepository: inspectAttemptRepositoryProcedure,
+	reportAttemptRepositoryInspection: reportAttemptRepositoryInspectionProcedure,
 	readAttemptRepository: readAttemptRepositoryProcedure,
 	initializeRepositoryCandidate: initializeRepositoryCandidateProcedure,
 	readRepositoryCandidate: readRepositoryCandidateProcedure,

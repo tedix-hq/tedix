@@ -75,6 +75,9 @@ export function describeWorkAttemptRun(
 			interruptNote: null,
 			stop: true,
 			stopNote: null,
+			...(attempt.executorType === "external_agent"
+				? { repositoryInspection: true }
+				: {}),
 		};
 	} else if (harness === "opencode") {
 		capabilities = {

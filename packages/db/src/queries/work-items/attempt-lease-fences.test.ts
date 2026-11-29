@@ -9,6 +9,7 @@ import {
 	workItems,
 	workAttemptSteps,
 	workAttemptMessages,
+	workAttemptInspections,
 	workItemComments,
 } from "../../schema/work-items";
 import {
@@ -48,6 +49,7 @@ async function fixture() {
 			workAttempts,
 			workAttemptSteps,
 			workAttemptMessages,
+			workAttemptInspections,
 			workItemComments,
 			workEvents,
 			workBudgetReservations,

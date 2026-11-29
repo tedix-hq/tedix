@@ -280,6 +280,7 @@ export const AgentLifecycleEndpointSchema = z.enum([
 	"workItems/addComment",
 	"workItems/heartbeatAttempt",
 	"workItems/appendAttemptSteps",
+	"workItems/reportAttemptRepositoryInspection",
 	"workItems/settleAttempt",
 	"externalAgentIdentity/recordKnowledgeCheckpoint",
 	"osWorkspaces/outputs/create",

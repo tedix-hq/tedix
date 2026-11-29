@@ -45,6 +45,7 @@ import {
 	AppendWorkAttemptStepsResultSchema,
 	ListWorkAttemptStepsInputSchema,
 	ListWorkAttemptStepsResultSchema,
+	ReportWorkAttemptRepositoryInspectionInputSchema,
 	SendWorkAttemptMessageInputSchema,
 	StopWorkAttemptInputSchema,
 	WorkAttemptMessageSchema,
@@ -1636,6 +1637,17 @@ export const workItemsContract = oc
 				),
 			)
 			.output(RepositoryInspectionResultSchema),
+
+		reportAttemptRepositoryInspection: oc
+			.route({
+				method: "POST",
+				path: "/{id}/attempts/{attemptId}/repository/inspect/report",
+				summary: "Report a bounded live repository inspection",
+				description:
+					"Called by the runner holding the Attempt to answer one inspection claim it received with its step report. An expired or already-answered claim is refused.",
+			})
+			.input(ReportWorkAttemptRepositoryInspectionInputSchema)
+			.output(z.object({ accepted: z.boolean() })),
 
 		initializeRepositoryCandidate: oc
 			.route({

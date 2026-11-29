@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({
 	authority: vi.fn(),
 	tedi: vi.fn(),
 	fetch: vi.fn(),
+	findPending: vi.fn(),
+	getInspection: vi.fn(),
+	requestInspection: vi.fn(),
 }));
 
 vi.mock("./policy-helpers", async (original) => ({
@@ -22,6 +25,12 @@ vi.mock("@tedix/db/queries/workstations", () => ({
 }));
 vi.mock("@tedix/db/queries/tedis", () => ({
 	getTediByIdForOrganization: mocks.tedi,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-inspections", () => ({
+	findPendingWorkAttemptInspection: mocks.findPending,
+	getWorkAttemptInspection: mocks.getInspection,
+	reportWorkAttemptInspection: vi.fn(),
+	requestWorkAttemptInspection: mocks.requestInspection,
 }));
 
 import { inspectAttemptRepository } from "./workstation-inspection";
@@ -139,7 +148,7 @@ describe("OS repository inspection proxy", () => {
 		],
 		[
 			"wrong executor",
-			() => mocks.attempt.mockResolvedValue({ executorType: "external_agent" }),
+			() => mocks.attempt.mockResolvedValue({ executorType: "service" }),
 		],
 		[
 			"ambiguous or expired lease",
@@ -177,5 +186,87 @@ describe("OS repository inspection proxy", () => {
 		mocks.attempt.mockRejectedValue(error);
 		await expect(inspectAttemptRepository(args())).rejects.toBe(error);
 		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+});
+
+describe("lane repository inspection", () => {
+	const laneAttempt = {
+		id: "attempt-1",
+		executorType: "external_agent",
+		executorId: "agent-1",
+		executorSessionId: "exec-session-1",
+		externalSessionKey: "devin:lane-1",
+		metadata: { machineName: "runner-1" },
+	};
+	const claim = {
+		id: "inspection-1",
+		expiresAt: "2999-01-01T00:00:00.000Z",
+	};
+
+	beforeEach(() => {
+		mocks.attempt.mockReset().mockResolvedValue(laneAttempt);
+		mocks.findPending.mockReset().mockResolvedValue(null);
+		mocks.requestInspection.mockReset().mockResolvedValue(claim);
+		mocks.getInspection.mockReset().mockResolvedValue({
+			status: "reported",
+			resultJson: validResult,
+			expiresAt: claim.expiresAt,
+		});
+	});
+
+	it("returns the stored observation only under the live Attempt fence", async () => {
+		await expect(inspectAttemptRepository(args())).resolves.toEqual(
+			validResult,
+		);
+		expect(mocks.fetch).not.toHaveBeenCalled();
+		expect(mocks.requestInspection).toHaveBeenCalledWith(
+			"db",
+			expect.objectContaining({
+				orgId: "org-1",
+				workItemId: "work-1",
+				attemptId: "attempt-1",
+				operation: "diff",
+				path: "src/index.ts",
+			}),
+		);
+		const reverify = mocks.attempt.mock.calls[1]![1] as Record<string, unknown>;
+		expect(reverify).toMatchObject({
+			attemptId: "attempt-1",
+			executor: { type: "external_agent", id: "agent-1" },
+			sessionId: "exec-session-1",
+			externalSessionKey: "devin:lane-1",
+		});
+	});
+
+	it("rejects a claim the live-Attempt insert fence refused", async () => {
+		mocks.requestInspection.mockResolvedValue(null);
+		await expect(inspectAttemptRepository(args())).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+	});
+
+	it("rejects a stored observation when the Attempt went stale before it was read", async () => {
+		mocks.attempt.mockResolvedValueOnce(laneAttempt).mockRejectedValueOnce(
+			Object.assign(new Error("Attempt is no longer authoritative"), {
+				name: "WorkFactoryError",
+				code: "STALE_ATTEMPT",
+			}),
+		);
+		await expect(inspectAttemptRepository(args())).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "Attempt is no longer authoritative",
+		});
+		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+
+	it("rejects a malformed stored observation", async () => {
+		mocks.getInspection.mockResolvedValue({
+			status: "reported",
+			resultJson: { ok: true },
+			expiresAt: claim.expiresAt,
+		});
+		await expect(inspectAttemptRepository(args())).rejects.toThrow(
+			"Invalid repository inspection response",
+		);
 	});
 });

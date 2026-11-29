@@ -159,7 +159,12 @@ import {
 	type LaneLimits,
 	type LaneLimitState,
 } from "./lane-limits";
-import { createLaneHeartbeat, createLaneStepSender } from "./lane-heartbeat";
+import {
+	createLaneHeartbeat,
+	createLaneInspectionReporter,
+	createLaneStepSender,
+} from "./lane-heartbeat";
+import { inspectLaneRepository } from "./lane-repository-inspection";
 import {
 	childLeaseWatch,
 	createLeaseWatch,
@@ -3957,6 +3962,7 @@ interface DispatcherDeps {
 	cli: typeof cli;
 	createHeartbeat: typeof createLaneHeartbeat;
 	createStepSender: typeof createLaneStepSender;
+	createInspectionReporter: typeof createLaneInspectionReporter;
 	observe: typeof reportLaneObservation;
 	devinAvailability: () =>
 		| Awaited<ReturnType<typeof devinAvailability>>
@@ -4037,6 +4043,7 @@ const defaultDeps: DispatcherDeps = {
 	cli,
 	createHeartbeat: createLaneHeartbeat,
 	createStepSender: createLaneStepSender,
+	createInspectionReporter: createLaneInspectionReporter,
 	observe: reportLaneObservation,
 	confirmLogin: confirmStoredAccess,
 	gatewayCooldownUntil,
@@ -4188,6 +4195,7 @@ export class LaneDispatcher {
 	private renewLease: ReturnType<typeof createLaneHeartbeat>;
 	private watchLease: ReturnType<typeof createLeaseWatch>;
 	private sendSteps: ReturnType<typeof createLaneStepSender>;
+	private reportInspection: ReturnType<typeof createLaneInspectionReporter>;
 	private policy: RoutingPolicy;
 	private policyRaw?: string;
 	private lastPolicyError?: string;
@@ -4221,6 +4229,7 @@ export class LaneDispatcher {
 				)
 			: childLeaseWatch(options.scope, this.ownerEnv);
 		this.sendSteps = this.deps.createStepSender(options.scope);
+		this.reportInspection = this.deps.createInspectionReporter(options.scope);
 		if (options.routingConfig) {
 			const raw = readFileSync(options.routingConfig, "utf8");
 			this.policy = parseRoutingPolicy(raw);
@@ -8599,11 +8608,70 @@ ${message.body}`,
 				}
 			};
 			let readPending = false;
+			/**
+			 * Bounded live inspections the viewer asked for through the fenced
+			 * step channel. Each claim is answered once, against this run's own
+			 * receipt checkout and baseline, under the session that was handed
+			 * it; a failed answer leaves the claim to be handed over again.
+			 */
+			const answeredInspections = new Set<string>();
+			const queueInspectionAnswer = (claim: {
+				id: string;
+				operation: "status" | "diff" | "read";
+				path?: string | null;
+				expiresAt: string;
+			}) => {
+				if (
+					receipt.repoFree ||
+					!receipt.repo ||
+					!receipt.baseCommit ||
+					!receipt.session ||
+					answeredInspections.has(claim.id) ||
+					Date.parse(claim.expiresAt) <= Date.now()
+				)
+					return;
+				answeredInspections.add(claim.id);
+				const session = receipt.session;
+				void inspectLaneRepository({
+					repo: receipt.repo,
+					baselineSha: receipt.baseCommit,
+					operation: claim.operation,
+					path: claim.path ?? undefined,
+					generationId: session,
+					expectedRepository: requiredRepository(item),
+					sessionIsCurrent: () => receipt.session === session,
+				})
+					.then((result) =>
+						this.reportInspection(receipt, {
+							inspectionId: claim.id,
+							result,
+						}),
+					)
+					.then(
+						() => {
+							this.log("inspection-answered", item.id, claim.id);
+						},
+						(error) => {
+							answeredInspections.delete(claim.id);
+							this.log(
+								"inspection-answer-failed",
+								item.id,
+								`${claim.id}: ${error instanceof Error ? error.message.slice(0, 300) : "failed"}`,
+							);
+						},
+					);
+			};
 			const steps = createRunStepLog({
 				seq: receipt.stepSeq,
 				send: async (batch, applied) => {
 					const result = await this.sendSteps(receipt, batch, applied);
 					readPending = isRecord(result) && Array.isArray(result.pending);
+					const claims =
+						AppendWorkAttemptStepsResultSchema.shape.inspections.safeParse(
+							isRecord(result) ? result.inspections : undefined,
+						);
+					if (claims.success && claims.data)
+						for (const claim of claims.data) queueInspectionAnswer(claim);
 					const wait =
 						AppendWorkAttemptStepsResultSchema.shape.approvalWait.safeParse(
 							isRecord(result) ? result.approvalWait : undefined,

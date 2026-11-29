@@ -971,6 +971,84 @@ export const workAttemptMessages = sqliteTable(
 export type WorkAttemptMessageRow = typeof workAttemptMessages.$inferSelect;
 export type NewWorkAttemptMessageRow = typeof workAttemptMessages.$inferInsert;
 
+export const WORK_ATTEMPT_INSPECTION_OPERATION_VALUES = [
+	"status",
+	"diff",
+	"read",
+] as const;
+export type WorkAttemptInspectionOperation =
+	(typeof WORK_ATTEMPT_INSPECTION_OPERATION_VALUES)[number];
+
+export const WORK_ATTEMPT_INSPECTION_STATUS_VALUES = [
+	"requested",
+	"reported",
+] as const;
+export type WorkAttemptInspectionStatus =
+	(typeof WORK_ATTEMPT_INSPECTION_STATUS_VALUES)[number];
+
+/**
+ * A bounded live repository inspection: a viewer asks, the runner holding the
+ * Attempt answers inside the request's short expiry. The row binds org, Work
+ * Item, Attempt and the executor identity the request was created under, so a
+ * stale or replaced Attempt can never receive a report it did not ask for.
+ */
+export const workAttemptInspections = sqliteTable(
+	"work_attempt_inspections",
+	{
+		id: text("id").primaryKey(),
+		orgId: text("org_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		workItemId: text("work_item_id").notNull(),
+		attemptId: text("attempt_id").notNull(),
+		executorId: text("executor_id").notNull(),
+		executorSessionId: text("executor_session_id"),
+		externalSessionKey: text("external_session_key"),
+		machineName: text("machine_name"),
+		/** Repository identity bound to the Work Item's provenance, if any. */
+		repository: text("repository"),
+		operation: text("operation", {
+			enum: WORK_ATTEMPT_INSPECTION_OPERATION_VALUES,
+		}).notNull(),
+		path: text("path"),
+		status: text("status", { enum: WORK_ATTEMPT_INSPECTION_STATUS_VALUES })
+			.notNull()
+			.default("requested"),
+		/** The bounded observation the runner reported; null while it waits. */
+		resultJson: text("result_json", { mode: "json" }).$type<
+			Record<string, JsonValue>
+		>(),
+		/** Idempotency key chosen by the viewer's request. */
+		clientRequestId: text("client_request_id").notNull(),
+		createdAt: text("created_at").notNull(),
+		/** Set when the claim was first handed to the runner. */
+		claimedAt: text("claimed_at"),
+		reportedAt: text("reported_at"),
+		expiresAt: text("expires_at").notNull(),
+	},
+	(table) => [
+		foreignKey({
+			name: "fk_work_attempt_inspection_item_org",
+			columns: [table.orgId, table.workItemId],
+			foreignColumns: [workItems.orgId, workItems.id],
+		}).onDelete("cascade"),
+		uniqueIndex("uniq_work_attempt_inspection_request").on(
+			table.orgId,
+			table.workItemId,
+			table.clientRequestId,
+		),
+		index("idx_work_attempt_inspection_attempt_status").on(
+			table.attemptId,
+			table.status,
+		),
+	],
+);
+
+export type WorkAttemptInspectionRow =
+	typeof workAttemptInspections.$inferSelect;
+export type NewWorkAttemptInspectionRow =
+	typeof workAttemptInspections.$inferInsert;
+
 export const COMMITMENT_WAKE_SOURCE_VALUES = [
 	"work_event",
 	"work_approval",

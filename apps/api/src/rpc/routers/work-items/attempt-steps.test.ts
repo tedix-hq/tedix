@@ -8,6 +8,7 @@ import {
 	workResourceReservations,
 } from "@tedix/db/schema/work-factory";
 import {
+	workAttemptInspections,
 	workAttemptMessages,
 	workAttemptSteps,
 	workEvents,
@@ -64,6 +65,7 @@ function fixture() {
 				tedis,
 				workAttemptSteps,
 				workAttemptMessages,
+				workAttemptInspections,
 				workResourceReservations,
 				workBudgetReservations,
 				workEvents,

@@ -5,11 +5,13 @@ import { anyIds, booleanValue, coreStore } from "../../core-store/dialect";
 import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
 import {
 	type WorkAttempt,
+	type WorkAttemptInspectionRow,
 	type WorkAttemptMessageKind,
 	type WorkAttemptMessageRow,
 	type WorkAttemptMessageSenderType,
 	type WorkAttemptStepKind,
 	type WorkAttemptStepRow,
+	workAttemptInspections as d1WorkAttemptInspections,
 	workAttemptMessages as d1WorkAttemptMessages,
 	workAttemptSteps as d1WorkAttemptSteps,
 	workAttempts as d1WorkAttempts,
@@ -54,6 +56,8 @@ export interface AppendWorkAttemptStepsResult {
 	/** The `seq` of every step this call stored; a retried step is not in it. */
 	acceptedSeqs: number[];
 	pending: WorkAttemptMessageRow[];
+	/** Live repository inspections waiting for this runner's bounded answer. */
+	inspections: WorkAttemptInspectionRow[];
 }
 
 /** A run is live while its Attempt has no outcome and its lease has not expired. */
@@ -116,6 +120,7 @@ export async function appendWorkAttemptSteps(
 
 	const workAttemptSteps = coreTable(db, d1WorkAttemptSteps);
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
+	const workAttemptInspections = coreTable(db, d1WorkAttemptInspections);
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workItems = coreTable(db, d1WorkItems);
 	const rows = params.steps.map((step) => ({
@@ -208,11 +213,29 @@ export async function appendWorkAttemptSteps(
 		})
 		.where(and(attemptMessages, isNull(workAttemptMessages.appliedAt)))
 		.returning();
+	// Inspection claims ride the same fenced channel: only a runner holding the
+	// authoritative Attempt ever sees them, and only until they expire.
+	const claimInspections = db
+		.update(workAttemptInspections)
+		.set({
+			claimedAt: sql`coalesce(${workAttemptInspections.claimedAt}, ${at})`,
+		})
+		.where(
+			and(
+				eq(workAttemptInspections.orgId, params.orgId),
+				eq(workAttemptInspections.workItemId, params.workItemId),
+				eq(workAttemptInspections.attemptId, params.attemptId),
+				eq(workAttemptInspections.status, "requested"),
+				gt(workAttemptInspections.expiresAt, at),
+			),
+		)
+		.returning();
 
-	const [, , pending, ...inserted] = await db.batch([
+	const [, , pending, inspections, ...inserted] = await db.batch([
 		adoptWaiting,
 		markApplied,
 		handOver,
+		claimInspections,
 		...inserts,
 	]);
 	const acceptedSeqs = inserted.flatMap((result) =>
@@ -222,6 +245,10 @@ export async function appendWorkAttemptSteps(
 		accepted: acceptedSeqs.length,
 		acceptedSeqs,
 		pending: [...pending].sort(
+			(a, b) =>
+				a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+		),
+		inspections: [...inspections].sort(
 			(a, b) =>
 				a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
 		),
