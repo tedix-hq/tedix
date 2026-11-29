@@ -501,11 +501,21 @@ describe.each<{ statistics: Statistics }>([
 
 	it("leaves every other read of approvals off the new indexes", async () => {
 		const { db, plans, explain, at } = fixture(statistics);
-		await listApprovalRequests(db, { orgId: ORG, status: "pending" });
-		await listApprovalRequests(db, {
+		// Use a page smaller than the matching rows so listApprovalRequests runs
+		// both its page SELECT and its paginated count(*) query; single-page
+		// offset=0 reads intentionally skip db.$count.
+		const pending = await listApprovalRequests(db, {
+			orgId: ORG,
+			status: "pending",
+			limit: 5,
+		});
+		expect(pending.total).toBeGreaterThan(pending.data.length);
+		const attention = await listApprovalRequests(db, {
 			orgId: ORG,
 			executionAttentionOnly: true,
+			limit: 5,
 		});
+		expect(attention.total).toBeGreaterThan(attention.data.length);
 		await listApprovalRequests(db, { orgId: ORG, tediId: "tedi-1" });
 		await findPendingOwnerToolApproval(db, {
 			organizationId: ORG,
@@ -513,7 +523,7 @@ describe.each<{ statistics: Statistics }>([
 			now: at(0),
 		});
 		await countPendingApprovalsByTedi(db, ORG);
-		expect(plans.length).toBeGreaterThanOrEqual(7);
+		expect(plans).toHaveLength(8);
 		for (const plan of plans) {
 			expect(plan).not.toContain(PENDING);
 			expect(plan).not.toContain(RUNS);
