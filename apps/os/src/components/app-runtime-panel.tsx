@@ -43,6 +43,14 @@ import {
 	saveExportToDrive,
 	useDriveSaveTargets,
 } from "@/components/save-to-drive";
+import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
+import { workspaceMediaFiles } from "@/lib/workspace-output-editors";
+import {
+	Dialog,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import {
 	AppRuntimeErrorBar,
@@ -96,6 +104,23 @@ const feedDisplay = z.strictObject({
 });
 const deckDisplay = z.strictObject({
 	cardLayout: z.enum(["compact", "full"]).optional(),
+});
+
+const docFileLayout = z.strictObject({
+	top: z.number().int().min(0).max(160),
+	hidden: z.boolean(),
+	slots: z
+		.array(
+			z.strictObject({
+				id: z.number().int().positive(),
+				resourceId: WorkspaceFileReferenceSchema.shape.resourceId,
+				x: z.number().int().min(0).max(8_000),
+				y: z.number().int().min(-400).max(8_000),
+				width: z.number().int().min(1).max(1_200),
+				height: z.number().int().min(1).max(400),
+			}),
+		)
+		.max(24),
 });
 
 const FileOutputView = lazy(async () => ({
@@ -674,6 +699,22 @@ export function AppRuntimeSandbox({
 	);
 	const html = useMemo(() => buildAppRuntimeDocument(files), [files]);
 	// What the running app reported. New files are a new page: start over.
+	const [fileLayout, setFileLayout] = useState<z.infer<typeof docFileLayout>>();
+	const [filePickerOpen, setFilePickerOpen] = useState(false);
+	const filePick = useRef<((resourceId: string | null) => void) | null>(null);
+	const finishFilePick = (resourceId: string | null) => {
+		filePick.current?.(resourceId);
+		filePick.current = null;
+		setFilePickerOpen(false);
+	};
+	useEffect(() => {
+		setFileLayout(undefined);
+		setFilePickerOpen(false);
+		return () => {
+			filePick.current?.(null);
+			filePick.current = null;
+		};
+	}, [html, role, workspaceId]);
 	const [errors, setErrors] = useState(EMPTY_APP_RUNTIME_ERROR_LOG);
 	useEffect(() => setErrors(EMPTY_APP_RUNTIME_ERROR_LOG), [html]);
 	const onAppError = useCallback(
@@ -737,10 +778,38 @@ export function AppRuntimeSandbox({
 		gadget.id,
 	]);
 	if (resources.isPending || role === null) return <AppLoading />;
+	const legacyResource = boundOutputs.find(
+		(row) => row.slot === context.settings.slot,
+	);
+	const boundContent = legacyResource
+		? outputReads[boundOutputs.indexOf(legacyResource)]?.data?.currentRevision
+				.content
+		: undefined;
+	const attachedFile =
+		portableDoc && boundContent?.kind === "document"
+			? boundContent.file
+			: undefined;
+	// Old links can still point at the Doc gadget. Open the authorized file
+	// even if its editor binding is missing from the bounded resource list.
+	if (portableDoc || context.settings.editor === "document-v2") {
+		const slot = context.settings.slot;
+		const mediaId =
+			legacyResource?.providerResourceId ??
+			(typeof slot === "string" && slot.startsWith("doc_")
+				? outputIdFromEditorSlot(slot)
+				: undefined);
+		if (mediaId && workspaceMediaFiles(resourceRows ?? []).has(mediaId)) {
+			return (
+				<section className="mx-auto w-full max-w-5xl p-4">
+					<Suspense fallback={<AppLoading />}>
+						<FileOutputView workspaceId={workspaceId} resourceId={mediaId} />
+					</Suspense>
+				</section>
+			);
+		}
+	}
 	if (context.settings.editor === "document-v2") {
-		const resource = boundOutputs.find(
-			(row) => row.slot === context.settings.slot,
-		);
+		const resource = legacyResource;
 		if (resources.isError || !resource || role === "viewer")
 			return (
 				<Alert variant="warning">
@@ -775,9 +844,6 @@ export function AppRuntimeSandbox({
 			</>
 		);
 	}
-	const legacyResource = boundOutputs.find(
-		(row) => row.slot === context.settings.slot,
-	);
 	if (
 		officeEditor &&
 		(resources.isError ||
@@ -801,16 +867,6 @@ export function AppRuntimeSandbox({
 				}}
 			/>
 		);
-	// The Doc gadget keeps an attached file but cannot show it; the host
-	// previews it here, read-only.
-	const boundContent = legacyResource
-		? outputReads[boundOutputs.indexOf(legacyResource)]?.data?.currentRevision
-				.content
-		: undefined;
-	const attachedFile =
-		portableDoc && boundContent?.kind === "document"
-			? boundContent.file
-			: undefined;
 	const frame = (
 		<AppRuntimeFrame
 			key={
@@ -821,6 +877,32 @@ export function AppRuntimeSandbox({
 			html={html}
 			title={title}
 			onCall={async (method, args) => {
+				if (method === "doc.pickWorkspaceFile" || method === "doc.fileSlots") {
+					if (
+						!portableDoc ||
+						!legacyResource ||
+						boundContent?.kind !== "document" ||
+						attachedFile
+					)
+						return { ok: false, error: "not_permitted" };
+					if (method === "doc.pickWorkspaceFile") {
+						if (
+							(role !== "build" && role !== "owner") ||
+							navigator.userActivation?.isActive === false ||
+							filePick.current
+						)
+							return { ok: false, error: "not_permitted" };
+						const picked = new Promise<string | null>((resolve) => {
+							filePick.current = resolve;
+						});
+						setFilePickerOpen(true);
+						return { ok: true, value: await picked };
+					}
+					const parsed = docFileLayout.safeParse(args);
+					if (!parsed.success) return { ok: false, error: "bad_arguments" };
+					setFileLayout(parsed.data);
+					return { ok: true, value: null };
+				}
 				if (method !== "work.display") return onCall(method, args);
 				if (!workRole) return { ok: false, error: "not_permitted" };
 				const parsed = (
@@ -831,6 +913,42 @@ export function AppRuntimeSandbox({
 				return { ok: true, value: null };
 			}}
 			layout={workRole ? "content" : layout}
+			overlay={
+				fileLayout &&
+				fileLayout.slots.length > 0 && (
+					<div
+						className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+						style={{
+							clipPath: `inset(${fileLayout.top}px 0 0)`,
+							visibility: fileLayout.hidden ? "hidden" : undefined,
+						}}
+					>
+						{fileLayout.slots.map((slot) => (
+							<div
+								key={slot.id}
+								className="pointer-events-auto absolute grid content-center overflow-auto rounded-lg bg-kumo-base p-3 [&_img]:max-h-(--embed-media-height) [&_video]:max-h-(--embed-media-height) [&_iframe]:max-h-(--embed-media-height)"
+								style={
+									{
+										left: slot.x,
+										top: slot.y,
+										width: slot.width,
+										height: slot.height,
+										"--embed-media-height": `${Math.max(64, slot.height - 76)}px`,
+									} as React.CSSProperties
+								}
+							>
+								<Suspense fallback={<AppLoading />}>
+									<FileOutputView
+										workspaceId={workspaceId}
+										resourceId={slot.resourceId}
+										embedded
+									/>
+								</Suspense>
+							</div>
+						))}
+					</div>
+				)
+			}
 			loadingContent={
 				context.settings.readySignal === true &&
 				legacyResource &&
@@ -881,8 +999,52 @@ export function AppRuntimeSandbox({
 			/>
 		));
 
+	const pickableFiles = filePickerOpen
+		? (resourceRows ?? []).filter(
+				(resource) =>
+					resource.workspaceId === workspaceId &&
+					resource.providerId === "tedix" &&
+					resource.resourceType === "file" &&
+					resource.status === "active",
+			)
+		: [];
 	return (
 		<>
+			{filePickerOpen && (
+				<Dialog
+					open={filePickerOpen}
+					onOpenChange={(open) => {
+						if (!open) finishFilePick(null);
+					}}
+				>
+					<DialogContent size="sm" showCloseButton>
+						<DialogHeader>
+							<DialogTitle>Insert workspace file</DialogTitle>
+						</DialogHeader>
+						{pickableFiles.length ? (
+							<ul className="m-0 grid list-none gap-1 p-0">
+								{pickableFiles.map((resource) => (
+									<li key={resource.id}>
+										<Button
+											variant="ghost"
+											className="w-full justify-start"
+											onClick={() =>
+												finishFilePick(resource.providerResourceId)
+											}
+										>
+											<span className="truncate">{resource.name}</span>
+										</Button>
+									</li>
+								))}
+							</ul>
+						) : (
+							<p className="text-kumo-subtle">
+								There are no uploaded files in this workspace.
+							</p>
+						)}
+					</DialogContent>
+				</Dialog>
+			)}
 			{layoutError ? (
 				<Alert variant="warning">
 					<AlertTitle>Check the gadget layout</AlertTitle>

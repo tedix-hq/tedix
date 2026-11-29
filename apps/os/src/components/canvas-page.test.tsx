@@ -62,7 +62,12 @@ const osWorkspacesApi = vi.hoisted(() => ({
 		revise: vi.fn(),
 		rename: vi.fn(),
 	},
-	resources: { list: vi.fn(), create: vi.fn(), remove: vi.fn() },
+	resources: {
+		list: vi.fn(),
+		create: vi.fn(),
+		remove: vi.fn(),
+		getFile: vi.fn(),
+	},
 	schedules: { list: vi.fn() },
 	collaboration: {
 		previewBlueprintAppUpdate: vi.fn(),
@@ -1383,6 +1388,60 @@ describe("CanvasPage listing", () => {
 				replace: true,
 			}),
 		);
+	});
+
+	it("opens an uploaded file's deep link in the host even when its legacy Doc gadget is installed", async () => {
+		mockLists();
+		signedIn.permissions = ["os:author"];
+		const sources = await osWorkspacesApi.resources.list();
+		osWorkspacesApi.resources.list.mockResolvedValue({
+			items: [
+				{
+					...sources.items[0],
+					providerId: "tedix",
+					resourceType: "output",
+					providerResourceId: OUTPUT_ID,
+					slot: "document",
+					metadata: { gadgetId: GADGET_ID, kind: "document" },
+				},
+			],
+			truncated: false,
+		});
+		const library = await osWorkspacesApi.outputs.library();
+		osWorkspacesApi.outputs.library.mockResolvedValue({
+			...library,
+			items: [
+				{
+					...library.items[0],
+					preview: { kind: "metadata" },
+					fileMediaKind: "audio",
+				},
+			],
+		});
+		osWorkspacesApi.outputs.get.mockResolvedValue({
+			output: outputFixture(),
+			currentRevision: outputRevisionFixture({
+				content: {
+					kind: "document",
+					blocks: [],
+					file: { workspaceId: WORKSPACE_ID, resourceId: OUTPUT_ID },
+				},
+			}),
+		});
+		osWorkspacesApi.resources.getFile.mockResolvedValue({
+			filename: "recording.mp3",
+			mimeType: "audio/mpeg",
+			size: 123,
+			url: "/api/workspace-files/sample/media?sig=1",
+		});
+		routing.search = { workpiece: `output:${OUTPUT_ID}`, pane: "workpiece" };
+		const container = renderPage();
+		await flush();
+		await vi.waitFor(() =>
+			expect(container.querySelector("audio[controls]")).not.toBeNull(),
+		);
+		expect(routing.search.workpiece).toBe(`output:${OUTPUT_ID}`);
+		expect(osWorkspacesApi.gadgets.installOutputEditor).not.toHaveBeenCalled();
 	});
 
 	it("attaches the editor and opens it when someone who can build opens a file without one", async () => {

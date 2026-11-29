@@ -804,6 +804,51 @@ const signatures = [
 ] as const;
 
 describe("workspace file content validation", () => {
+	it("keeps legacy audio playable and publishes media without an editor gadget", async () => {
+		const f = fixture();
+		const bytes = new Uint8Array([0xff, 0xfb, 0x90, 0x64, 0, 0, 0, 0]);
+		const { ticket, receipts } = await f.upload(
+			bytes.length,
+			"audio/mpeg",
+			bytes,
+			"recording.mp3",
+		);
+		const ref = { workspaceId: W, resourceId: ticket.resourceId };
+		const input = { ...ref, parts: receipts, document: true };
+		await expect(f.confirm(input)).resolves.toMatchObject({
+			outputId: ref.resourceId,
+		});
+		await expect(f.confirm(input)).resolves.toMatchObject({
+			outputId: ref.resourceId,
+		});
+		expect(
+			f.sqlite.prepare("SELECT COUNT(*) AS n FROM os_gadgets").get()?.n,
+		).toBe(0);
+		const library = await createRouterClient(osOutputProcedures.library, {
+			context: f.context(),
+		})({ workspaceId: W, limit: 10 });
+		expect(library.items).toMatchObject([
+			{ output: { id: ref.resourceId }, fileMediaKind: "audio" },
+		]);
+		const key = workspaceFileKey("fictional-a", W, ref.resourceId) + ".json";
+		const manifest = JSON.parse(new TextDecoder().decode(f.objects.get(key)));
+		manifest.mimeType = "application/octet-stream";
+		f.objects.set(key, ascii(JSON.stringify(manifest)));
+		const file = await f.get(ref);
+		expect(file.mimeType).toBe("audio/mpeg");
+		const url = new URL(file.url.replace(/^\/api/, ""), f.env.API_URL);
+		const params = { organizationId: "fictional-a", ...ref };
+		const rangeRequest = () =>
+			new Request(url, { headers: { Range: "bytes=0-1" } });
+		const partial = await serveWorkspaceFile(rangeRequest(), f.env, params);
+		expect(partial.status).toBe(206);
+		expect(partial.headers.get("Content-Type")).toBe("audio/mpeg");
+		expect(partial.headers.get("Content-Disposition")).toMatch(/^inline/);
+		f.sqlite.exec("UPDATE os_workspace_resources SET status='removed'");
+		expect(
+			(await serveWorkspaceFile(rangeRequest(), f.env, params)).status,
+		).toBe(404);
+	});
 	it.each(signatures)(
 		"previews verified %s using a bounded R2 range",
 		async (mime, signature) => {

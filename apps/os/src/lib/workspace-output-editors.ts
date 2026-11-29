@@ -1,9 +1,28 @@
+import { workspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
 
 type EditorResource = Pick<
 	OsWorkspaceResource,
 	"providerId" | "resourceType" | "providerResourceId" | "metadata"
 > & { status?: string };
+
+export function workspaceMediaFiles(
+	resources: readonly Pick<
+		OsWorkspaceResource,
+		"providerId" | "resourceType" | "providerResourceId" | "metadata" | "name"
+	>[],
+) {
+	const files = new Map<
+		string,
+		NonNullable<ReturnType<typeof workspaceFileMediaKind>>
+	>();
+	for (const row of resources) {
+		if (row.providerId !== "tedix" || row.resourceType !== "file") continue;
+		const kind = workspaceFileMediaKind(row.metadata.mimeType, row.name);
+		if (kind) files.set(row.providerResourceId, kind);
+	}
+	return files;
+}
 
 /** Navigation hints never grant access; only apps in this workspace can match. */
 export function workspaceOutputEditors(

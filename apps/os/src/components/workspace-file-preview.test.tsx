@@ -116,7 +116,7 @@ afterEach(async () => {
 });
 
 describe("workspace file preview", () => {
-	it.each(["video/mp4", "video/webm"])(
+	it.each(["video/mp4", "video/webm", "video/quicktime"])(
 		"renders native video controls for %s",
 		(mime) => {
 			state.isPending = false;
@@ -148,7 +148,7 @@ describe("workspace file preview", () => {
 		expect(download?.textContent).toBe("Download file");
 		expect(download?.getAttribute("role")).not.toBe("button");
 		expect(download?.getAttribute("href")).toBe(
-			"/api/workspace-files/fictional/media?sig=1",
+			"/api/workspace-files/fictional/media?sig=1&download=1",
 		);
 		state.isError = true;
 		expect(render()).toContain("no longer have access");

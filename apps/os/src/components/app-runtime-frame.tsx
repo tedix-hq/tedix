@@ -39,6 +39,7 @@ export interface AppRuntimeFrameProps {
 	layout?: "content" | "fill";
 	/** Saved content stays readable until the client reports app.ready. */
 	loadingContent?: ReactNode;
+	overlay?: ReactNode;
 	/** The host's Translate, wired to the app document once it is ready. */
 	translation?: AppRuntimeTranslationChannel;
 	outputRevisions?: readonly AppRuntimeOutputRevision[];
@@ -79,6 +80,7 @@ export function AppRuntimeFrame({
 	onCall,
 	layout = "content",
 	loadingContent,
+	overlay,
 	translation,
 	outputRevisions = [],
 	onError,
@@ -464,7 +466,7 @@ export function AppRuntimeFrame({
 			{/* The frame loads behind the placeholder, then takes its place. */}
 			<div
 				ref={container}
-				className="flex min-h-0 min-w-0 flex-col"
+				className="relative flex min-h-0 min-w-0 flex-col"
 				style={{
 					...(layout === "fill" ? { flex: "1 1 0px" } : {}),
 					...(state === "ready" ? {} : { display: "none" }),
@@ -472,7 +474,9 @@ export function AppRuntimeFrame({
 						? { position: "absolute", inset: 0, visibility: "hidden" }
 						: {}),
 				}}
-			/>
+			>
+				{contentReady && state === "ready" && overlay}
+			</div>
 		</div>
 	);
 }

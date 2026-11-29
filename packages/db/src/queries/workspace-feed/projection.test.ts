@@ -7,7 +7,7 @@ import { createPGliteFacade } from "../../test/pglite-facade";
 import type { WorkspaceChangeEvent } from "@tedix/api-contract/schemas/workspace-feed";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { osWorkspaces } from "../../schema/os-workspaces";
+import { osWorkspaces, osWorkspaceResources } from "../../schema/os-workspaces";
 import {
 	workspaceActivity,
 	workspaceFeedCursors,
@@ -62,6 +62,7 @@ async function createFixture(store: "d1" | "postgres") {
 		sqlite.exec(
 			schemaDdl(
 				osWorkspaces,
+				osWorkspaceResources,
 				workspaceFeedLedger,
 				workspaceFeedCursors,
 				workspaceActivity,

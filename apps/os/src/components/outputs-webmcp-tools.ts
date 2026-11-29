@@ -216,6 +216,8 @@ export function documentBlocksToMarkdown(
 					return block.items
 						.map((item) => `- [${item.checked ? "x" : " "}] ${item.text}`)
 						.join("\n");
+				case "workspaceFile":
+					return "[Workspace file]";
 				case "divider":
 					return "---";
 				case "callout":

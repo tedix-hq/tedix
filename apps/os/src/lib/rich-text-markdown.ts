@@ -117,6 +117,8 @@ export function richTextToMarkdown(
 				);
 				return `${fence}${String(node.attrs?.language ?? "")}\n${text}\n${fence}`;
 			}
+			case "workspaceFile":
+				return "[Workspace file]";
 			case "horizontalRule":
 				return "---";
 			case "image":

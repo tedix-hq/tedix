@@ -8,7 +8,10 @@ import { CanvasOutputTitle } from "@/components/canvas-output-title";
 import { CanvasProposals } from "@/components/canvas-proposals";
 import { OutputExportButtons } from "@/components/output-export-buttons";
 import { ShareButton } from "@/components/share-controls";
-import { SavedOutputContentView } from "@/components/output-content";
+import {
+	FileOutputView,
+	SavedOutputContentView,
+} from "@/components/output-content";
 import { outputWorkshopKindLabel } from "@/components/output-workshop";
 import { outputDetailQueryOptions } from "@/lib/os-query-options";
 import {
@@ -26,6 +29,7 @@ import { LoadingArea } from "@/components/loading-area";
 export function CanvasOutputView({
 	workspaceId,
 	outputId,
+	media = false,
 	onOpenEditor,
 	focusMode = false,
 	onFocusModeChange,
@@ -33,6 +37,7 @@ export function CanvasOutputView({
 }: {
 	workspaceId: string;
 	outputId: string;
+	media?: boolean;
 	onOpenEditor: (gadgetId: string) => void;
 	focusMode?: boolean;
 	/** Focus mode hides the top bar, so leaving it lives here. */
@@ -60,6 +65,37 @@ export function CanvasOutputView({
 	if (!detail.data)
 		return <LoadingArea className="h-64" label="Loading document" />;
 	const { output, currentRevision } = detail.data;
+	const content = currentRevision.content;
+	if (media && content.kind === "document" && content.file) {
+		return (
+			<section
+				aria-label={output.title}
+				className="mx-auto w-full max-w-5xl p-4"
+			>
+				<div className="mb-3 flex justify-end gap-2">
+					{onShare && (
+						<ShareButton
+							compact
+							label="Share this file"
+							title="Share"
+							onClick={onShare}
+						/>
+					)}
+					{focusMode && onFocusModeChange && (
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Exit focus"
+							onClick={() => onFocusModeChange(false)}
+						>
+							<ArrowsIn size={16} />
+						</Button>
+					)}
+				</div>
+				<FileOutputView {...content.file} />
+			</section>
+		);
+	}
 	const editorKind = outputEditorKind(detail.data);
 	const kind = output.kind;
 	const openEditor = async () => {

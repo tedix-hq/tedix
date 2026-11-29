@@ -8,6 +8,7 @@ import type {
 	OsRichTextNode,
 	OsOutputContent,
 } from "../schemas/os-workspaces";
+
 type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
 function textNode(text: string): OsRichTextNode[] {
 	return text ? [{ type: "text", text }] : [];
@@ -62,6 +63,14 @@ export function richTextFromBlocks(
 								],
 							})),
 						})),
+					};
+				case "workspaceFile":
+					return {
+						type: "workspaceFile",
+						attrs: {
+							workspaceId: block.workspaceId,
+							resourceId: block.resourceId,
+						},
 					};
 				case "divider":
 					return { type: "horizontalRule" };
@@ -145,6 +154,15 @@ function listItemText(item: OsRichTextNode): string {
 			return nodeText(child);
 		})
 		.join("\n");
+}
+
+function isWorkspaceFileId(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		/^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i.test(
+			value,
+		)
+	);
 }
 
 /** Project rich editor JSON back to the stable headless block vocabulary. */
@@ -248,6 +266,12 @@ export function blocksFromRichText(
 					type: "paragraph",
 					text: url ? `![${alt}](${url})` : `[Image: ${alt}]`,
 				});
+				break;
+			}
+			case "workspaceFile": {
+				const { workspaceId, resourceId } = node.attrs ?? {};
+				if (isWorkspaceFileId(workspaceId) && isWorkspaceFileId(resourceId))
+					blocks.push({ type: "workspaceFile", workspaceId, resourceId });
 				break;
 			}
 			case "horizontalRule":
@@ -497,6 +521,8 @@ export function documentBlockText(block: OsDocumentBlock): string[] {
 			return block.items.map(
 				(item) => `${item.checked ? "[x]" : "[ ]"} ${item.text}`,
 			);
+		case "workspaceFile":
+			return ["[Workspace file]"];
 		case "divider":
 			return ["---"];
 		case "toggle":

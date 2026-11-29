@@ -16,6 +16,7 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 	OsOutputContentSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { workspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import {
 	listWorkspaceOutputLibrary,
@@ -183,7 +184,18 @@ export function outputLibraryRowsFromIndex(row: WorkspaceOutputLibraryRow): {
 	};
 }
 
-/** Library cards come only from the workspace output index. */
+function uploadedFileKind(file: WorkspaceOutputLibraryRow["uploadedFile"]) {
+	if (!file) return;
+	try {
+		const metadata = JSON.parse(file.metadata) as { mimeType?: unknown } | null;
+		return workspaceFileMediaKind(metadata?.mimeType, file.name);
+	} catch {
+		// Invalid display metadata cannot prevent the rest of the library loading.
+		return;
+	}
+}
+
+/** Library cards use the workspace output index and uploaded file metadata. */
 export async function buildOsOutputLibrary(
 	db: DbQueryClient,
 	params: {
@@ -214,11 +226,16 @@ export async function buildOsOutputLibrary(
 	const rows = indexed.map((row) => ({
 		...outputLibraryRowsFromIndex(row),
 		workspace: row.workspace,
+		uploadedFile: row.uploadedFile,
 	}));
 	return {
 		items: await Promise.all(
 			rows.slice(0, params.limit).map(async (row) => {
 				const { output, revision } = row;
+				const canRead = await params.canReadRevision(revision);
+				const fileMediaKind = canRead
+					? uploadedFileKind(row.uploadedFile)
+					: undefined;
 				return {
 					output: { ...output, currentRevisionId: revision.id },
 					workspace: row.workspace
@@ -238,7 +255,8 @@ export async function buildOsOutputLibrary(
 						output.createdById === params.creator.id
 							? ("mine" as const)
 							: ("organization" as const),
-					preview: !(await params.canReadRevision(revision))
+					...(fileMediaKind ? { fileMediaKind } : {}),
+					preview: !canRead
 						? ({
 								kind: "unavailable",
 								reason: "source_access_unavailable",

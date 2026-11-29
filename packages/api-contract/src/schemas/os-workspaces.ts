@@ -16,6 +16,10 @@
  */
 
 import * as z from "zod";
+import {
+	WorkspaceFileMediaKindSchema,
+	WorkspaceFileReferenceSchema,
+} from "./workspace-files";
 import { BlueprintProvisioningSchema } from "./blueprint-provisioning";
 import { OsLocaleSchema } from "./user-settings";
 import { ApprovalModeSchema } from "./workspace-agent-access";
@@ -1137,6 +1141,7 @@ export const OsDocumentBlockSchema = z.discriminatedUnion("type", [
 		widths: z.array(z.number().int().min(40).max(2_000)).max(64).optional(),
 	}),
 	z.object({ type: z.literal("divider") }),
+	WorkspaceFileReferenceSchema.extend({ type: z.literal("workspaceFile") }),
 	z.object({ type: z.literal("callout"), text: z.string().max(20_000) }),
 	z.object({
 		type: z.literal("toggle"),
@@ -2157,6 +2162,7 @@ export const OsOutputLibraryItemSchema = z.object({
 			"Caller-relative provenance derived from the canonical creator principal; organization means another authorized org principal created it",
 		),
 	preview: OsOutputLibraryPreviewSchema,
+	fileMediaKind: WorkspaceFileMediaKindSchema.optional(),
 });
 
 export const OsCollaborationDocumentTypeSchema = z.enum(["gadget", "output"]);

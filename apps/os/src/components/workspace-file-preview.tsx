@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import type { WorkspaceChatFileLocation } from "@tedix/api-contract/schemas/workspace-files";
+import { useEffect, useRef, useState, type MediaHTMLAttributes } from "react";
+import {
+	WORKSPACE_FILE_AUDIO_TYPES,
+	WORKSPACE_FILE_IMAGE_TYPES,
+	WORKSPACE_FILE_VIDEO_TYPES,
+	type WorkspaceChatFileLocation,
+} from "@tedix/api-contract/schemas/workspace-files";
 import { LoadingArea } from "@/components/loading-area";
 import { formatBytes } from "@/components/run-detail-sections";
 import { useQuery } from "@tanstack/react-query";
@@ -20,21 +25,14 @@ import {
 	TextFilePreview,
 } from "@/components/text-file-preview";
 
-const VIDEO_MIME_TYPES = ["video/mp4", "video/webm"];
-export const IMAGE_MIME_TYPES = [
-	"image/png",
-	"image/jpeg",
-	"image/webp",
-	"image/gif",
-	"image/avif",
-];
+export const IMAGE_MIME_TYPES = WORKSPACE_FILE_IMAGE_TYPES;
 
 /**
  * A media event is obsolete when the element still plays a resource other than
  * the one the current `src` attribute selected — for example events queued
  * before a file change or before a signed-URL rotation finished loading.
  */
-function currentSourceLoaded(video: HTMLVideoElement) {
+function currentSourceLoaded(video: HTMLMediaElement) {
 	return video.currentSrc !== "" && video.currentSrc === video.src;
 }
 
@@ -42,10 +40,12 @@ export function WorkspaceFilePreview({
 	workspaceId,
 	resourceId,
 	chat,
+	embedded = false,
 }: {
 	workspaceId: string;
 	resourceId: string;
 	chat?: WorkspaceChatFileLocation;
+	embedded?: boolean;
 }) {
 	const query = useQuery({
 		...osQuery.osWorkspaces.resources.getFile.queryOptions({
@@ -73,7 +73,7 @@ export function WorkspaceFilePreview({
 			workspaceId={workspaceId}
 			resourceId={resourceId}
 			file={query.data}
-			allowEditableCopy={!chat}
+			allowEditableCopy={!chat && !embedded}
 		/>
 	);
 }
@@ -119,52 +119,57 @@ function FilePreviewContent({
 }) {
 	const fileKey = `${workspaceId}/${resourceId}`;
 	const playback = useRef({ fileKey, time: 0, playing: false });
-	const isVideo = VIDEO_MIME_TYPES.includes(file.mimeType);
-	// Playback survives a same-file URL rotation only: a different file or a
-	// non-video render starts fresh.
-	if (playback.current.fileKey !== fileKey || !isVideo)
+	const isVideo = WORKSPACE_FILE_VIDEO_TYPES.includes(file.mimeType);
+	const isAudio = WORKSPACE_FILE_AUDIO_TYPES.includes(file.mimeType);
+	const Player = isVideo ? "video" : "audio";
+	// A refreshed signed URL keeps playback state only for the same file.
+	if (playback.current.fileKey !== fileKey || !(isVideo || isAudio))
 		playback.current = { fileKey, time: 0, playing: false };
 	const src = file.url;
+	const [failedSource, setFailedSource] = useState<string>();
+	const mediaProps: MediaHTMLAttributes<HTMLMediaElement> = {
+		src,
+		controls: true,
+		preload: "metadata",
+		"aria-label": file.filename,
+		onError: () => setFailedSource(src),
+		onTimeUpdate: ({ currentTarget: media }) => {
+			if (currentSourceLoaded(media) && media.readyState > 0)
+				playback.current.time = media.currentTime;
+		},
+		onPlay: ({ currentTarget: media }) => {
+			if (currentSourceLoaded(media)) playback.current.playing = true;
+		},
+		onPause: ({ currentTarget: media }) => {
+			if (currentSourceLoaded(media) && media.readyState > 0)
+				playback.current.playing = false;
+		},
+		onLoadedMetadata: ({ currentTarget: media }) => {
+			if (!currentSourceLoaded(media)) return;
+			media.currentTime = playback.current.time;
+			if (playback.current.playing)
+				void media.play().catch(() => {
+					playback.current.playing = false;
+				});
+		},
+	};
 	const officeFormat =
 		file.size <= OFFICE_PREVIEW_MAX_BYTES
 			? officeFileFormat(file.filename, file.mimeType)
 			: null;
 	return (
 		<figure className="m-0 grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-			{isVideo ? (
-				<video
-					key={src}
-					src={src}
-					controls
-					preload="metadata"
-					className="w-full rounded-lg bg-black"
-					aria-label={file.filename}
-					onTimeUpdate={(event) => {
-						const video = event.currentTarget;
-						if (currentSourceLoaded(video) && video.readyState > 0)
-							playback.current.time = video.currentTime;
-					}}
-					onPlay={(event) => {
-						if (currentSourceLoaded(event.currentTarget))
-							playback.current.playing = true;
-					}}
-					onPause={(event) => {
-						const video = event.currentTarget;
-						if (currentSourceLoaded(video) && video.readyState > 0)
-							playback.current.playing = false;
-					}}
-					onLoadedMetadata={(event) => {
-						const video = event.currentTarget;
-						if (!currentSourceLoaded(video)) return;
-						video.currentTime = playback.current.time;
-						if (playback.current.playing)
-							void video.play().catch(() => {
-								playback.current.playing = false;
-							});
-					}}
+			{(isVideo || isAudio) && failedSource !== src ? (
+				<Player
+					key={`${fileKey}/${src}`}
+					{...mediaProps}
+					className={
+						isVideo ? "max-h-[70vh] w-full rounded-lg bg-black" : "w-full"
+					}
+					playsInline={isVideo || undefined}
 				>
-					<track kind="captions" />
-				</video>
+					{isVideo && <track kind="captions" />}
+				</Player>
 			) : file.mimeType === "application/pdf" ? (
 				<iframe
 					title={file.filename}
@@ -213,7 +218,9 @@ function FilePreviewContent({
 				<Link
 					variant="plain"
 					className={buttonVariants({ size: "sm", variant: "outline" })}
-					href={src}
+					href={
+						src.startsWith("/api/workspace-files/") ? `${src}&download=1` : src
+					}
 					download={file.filename}
 				>
 					Download file

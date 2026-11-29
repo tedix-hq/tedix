@@ -7,7 +7,10 @@ import { and, desc, eq, exists, inArray, lt, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
+import {
+	osWorkspaces as d1OsWorkspaces,
+	osWorkspaceResources as d1OsWorkspaceResources,
+} from "../../schema/os-workspaces";
 import {
 	type WorkspaceActivityRow,
 	type WorkspaceChangeKind,
@@ -102,6 +105,7 @@ export async function listWorkspaceActivity(
 
 export interface WorkspaceOutputLibraryRow {
 	index: WorkspaceOutputIndexRow;
+	uploadedFile: { name: string; metadata: string } | null;
 	workspace: { id: string; name: string; status: string } | null;
 }
 
@@ -138,6 +142,7 @@ export async function listWorkspaceOutputLibrary(
 ): Promise<WorkspaceOutputLibraryRow[]> {
 	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
 	const osWorkspaces = coreTable(db, d1OsWorkspaces);
+	const uploadedFile = coreTable(db, d1OsWorkspaceResources);
 	const conditions = [
 		eq(workspaceOutputIndex.organizationId, params.organizationId),
 		eq(workspaceOutputIndex.isCurrent, 1),
@@ -171,6 +176,12 @@ export async function listWorkspaceOutputLibrary(
 	const rows = await db
 		.select({
 			index: prefixedColumns(workspaceOutputIndex, "index"),
+			fileName: sql<string | null>`${uploadedFile.name}`.as(
+				"uploaded_file_name",
+			),
+			fileMetadata: sql<string | null>`${uploadedFile.metadata}`.as(
+				"uploaded_file_metadata",
+			),
 			workspaceId: sql<string | null>`${osWorkspaces.id}`.as("ws_id"),
 			workspaceName: sql<string | null>`${osWorkspaces.name}`.as("ws_name"),
 			workspaceStatus: sql<string | null>`${osWorkspaces.status}`.as(
@@ -185,6 +196,16 @@ export async function listWorkspaceOutputLibrary(
 				eq(osWorkspaces.organizationId, params.organizationId),
 			),
 		)
+		.leftJoin(
+			uploadedFile,
+			and(
+				eq(uploadedFile.id, workspaceOutputIndex.outputId),
+				eq(uploadedFile.organizationId, params.organizationId),
+				eq(uploadedFile.workspaceId, workspaceOutputIndex.workspaceId),
+				eq(uploadedFile.providerId, "tedix"),
+				eq(uploadedFile.resourceType, "file"),
+			),
+		)
 		.where(and(...conditions))
 		.orderBy(
 			desc(workspaceOutputIndex.updatedAt),
@@ -194,6 +215,10 @@ export async function listWorkspaceOutputLibrary(
 		.offset(options.offset ?? 0);
 	return rows.map((row) => ({
 		index: row.index as WorkspaceOutputIndexRow,
+		uploadedFile:
+			row.fileName && row.fileMetadata
+				? { name: row.fileName, metadata: row.fileMetadata }
+				: null,
 		workspace:
 			row.workspaceId && row.workspaceName && row.workspaceStatus
 				? {

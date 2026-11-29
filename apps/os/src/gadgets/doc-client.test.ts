@@ -102,6 +102,7 @@ function fixture(role = "owner") {
 				retained = null;
 				return null;
 			}
+			if (method === "doc.pickWorkspaceFile") return file.resourceId;
 			if (method === "app.download") return { filename: "Doc.md" };
 			const output = {
 				id: outputId,
@@ -1324,6 +1325,7 @@ describe("portable rich Doc client", () => {
 				"Code block",
 				"Divider",
 				"Image",
+				"Workspace file",
 				"Table",
 			]);
 			expect(picked(root)).toBe("Text");
@@ -1347,6 +1349,29 @@ describe("portable rich Doc client", () => {
 			const json = JSON.stringify(editor.getJSON());
 			expect(json).toContain('"type":"taskList"');
 			expect(json).not.toContain("/to");
+		});
+		it("saves a picked workspace file by reference and restores its block on reopen", async () => {
+			const test = fixture();
+			const { editor, mounted } = await test.mount();
+			emptyLine(editor, "/workspace file");
+			press(editor.view.dom, { key: "Enter" });
+			await vi.waitFor(() =>
+				expect(editor.getJSON().content).toContainEqual({
+					type: "workspaceFile",
+					attrs: file,
+				}),
+			);
+			await mounted.save(false);
+			expect(test.persisted().blocks).toContainEqual({
+				type: "workspaceFile",
+				...file,
+			});
+			const reopened = await test.mount();
+			expect(
+				reopened.root
+					.querySelector("[data-doc-workspace-file]")
+					?.getAttribute("data-resource-id"),
+			).toBe(file.resourceId);
 		});
 		it("inserts each kind of block in place of the typed text, and opens after a space", async () => {
 			const { root, editor } = await fixture().mount();

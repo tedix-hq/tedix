@@ -1,4 +1,5 @@
 import "./output-views.css";
+import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
 import type {
 	OsOutputContent,
 	OsRichTextNode,
@@ -40,6 +41,7 @@ const FilePreview = lazy(() =>
 export function FileOutputView(props: {
 	workspaceId: string;
 	resourceId: string;
+	embedded?: boolean;
 }) {
 	return (
 		<Suspense fallback={<LoadingArea label="Loading file" />}>
@@ -55,7 +57,7 @@ type DocumentFile = NonNullable<
 export function OutputContentView({
 	content,
 	onEdit,
-	renderFile = (file) => <FileOutputView {...file} />,
+	renderFile,
 }: {
 	content: OsOutputContent;
 	/** Opens the editor; the deck view binds it to the E key. */
@@ -70,8 +72,18 @@ export function OutputContentView({
 		case "document":
 			return (
 				<>
-					{content.file ? renderFile(content.file) : null}
-					<RichDocumentView content={content} onEdit={onEdit} />
+					{content.file ? (
+						renderFile ? (
+							renderFile(content.file)
+						) : (
+							<FileOutputView {...content.file} />
+						)
+					) : null}
+					<RichDocumentView
+						content={content}
+						onEdit={onEdit}
+						allowFileEmbeds={!renderFile}
+					/>
 				</>
 			);
 		case "sheet":
@@ -126,9 +138,11 @@ export function VideoOutputView({
 function RichNode({
 	node,
 	nodeKey,
+	allowFileEmbeds,
 }: {
 	node: OsRichTextNode;
 	nodeKey: string;
+	allowFileEmbeds: boolean;
 }) {
 	const taskLabelId = useId();
 	if (node.type === "text") {
@@ -210,6 +224,7 @@ function RichNode({
 		<RichNode
 			key={`${nodeKey}-${index}`}
 			node={child}
+			allowFileEmbeds={allowFileEmbeds}
 			nodeKey={`${nodeKey}-${index}`}
 		/>
 	));
@@ -224,6 +239,14 @@ function RichNode({
 				: undefined,
 	};
 	switch (node.type) {
+		case "workspaceFile": {
+			const reference = WorkspaceFileReferenceSchema.safeParse(node.attrs);
+			return allowFileEmbeds && reference.success ? (
+				<FileOutputView {...reference.data} embedded />
+			) : (
+				<p>Workspace file</p>
+			);
+		}
 		case "heading": {
 			const level = Math.min(4, Math.max(1, Number(node.attrs?.level) || 2));
 			const Tag = `h${level}` as "h1" | "h2" | "h3" | "h4";
@@ -242,7 +265,12 @@ function RichNode({
 				first.length > 0 && first.every((cell) => cell.type === "tableHeader");
 			const rows = node.content ?? [];
 			const renderRow = (row: OsRichTextNode, index: number) => (
-				<RichNode key={index} node={row} nodeKey={`${nodeKey}-${index}`} />
+				<RichNode
+					key={index}
+					node={row}
+					nodeKey={`${nodeKey}-${index}`}
+					allowFileEmbeds={allowFileEmbeds}
+				/>
 			);
 			return (
 				<div
@@ -418,7 +446,9 @@ function useReadingHeading(
 function RichDocumentView({
 	content,
 	onEdit,
+	allowFileEmbeds,
 }: {
+	allowFileEmbeds: boolean;
 	content: Extract<OsOutputContent, { kind: "document" }>;
 	onEdit?: () => void;
 }) {
@@ -503,6 +533,7 @@ function RichDocumentView({
 							key={`root-${index}`}
 							node={node}
 							nodeKey={`root-${index}`}
+							allowFileEmbeds={allowFileEmbeds}
 						/>
 					))}
 				</article>

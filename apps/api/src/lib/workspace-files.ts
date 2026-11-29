@@ -2,6 +2,9 @@ import { base64UrlEncode } from "@tedix/auth/utils";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 import {
 	WORKSPACE_FILE_PART_BYTES,
+	WORKSPACE_FILE_AUDIO_TYPES,
+	WORKSPACE_FILE_IMAGE_TYPES,
+	WORKSPACE_FILE_VIDEO_TYPES,
 	WorkspaceFileManifestSchema,
 	workspaceFileKey,
 } from "@tedix/api-contract/schemas/workspace-files";
@@ -100,15 +103,10 @@ export function workspaceFilePartSize(size: number, part: number) {
 /** Active content is download-only, even when the uploaded MIME claims otherwise. */
 export function workspaceFileInlineMime(mime: string) {
 	return [
-		"video/mp4",
-		"video/webm",
-		"video/quicktime",
+		...WORKSPACE_FILE_VIDEO_TYPES,
+		...WORKSPACE_FILE_IMAGE_TYPES,
+		...WORKSPACE_FILE_AUDIO_TYPES,
 		"application/pdf",
-		"image/png",
-		"image/jpeg",
-		"image/webp",
-		"image/gif",
-		"image/avif",
 	].includes(mime)
 		? mime
 		: null;
@@ -149,6 +147,30 @@ export function workspaceFileMimeMatches(mime: string, bytes: Uint8Array) {
 			return ["GIF87a", "GIF89a"].includes(text(0, 6));
 		case "image/webp":
 			return text(0, 4) === "RIFF" && text(8, 4) === "WEBP";
+		case "audio/mpeg":
+			return (
+				(bytes.length >= 10 && text(0, 3) === "ID3") ||
+				(bytes.length >= 4 &&
+					bytes[0] === 0xff &&
+					(bytes[1]! & 0xe0) === 0xe0 &&
+					(bytes[1]! & 0x06) !== 0 &&
+					![0, 15].includes(bytes[2]! >> 4))
+			);
+		case "audio/aac":
+			return (
+				bytes.length >= 7 && bytes[0] === 0xff && (bytes[1]! & 0xf6) === 0xf0
+			);
+		case "audio/wav":
+		case "audio/x-wav":
+		case "audio/wave":
+		case "audio/vnd.wave":
+			return text(0, 4) === "RIFF" && text(8, 4) === "WAVE";
+		case "audio/ogg":
+			return bytes.length >= 27 && text(0, 5) === "OggS\0";
+		case "audio/flac":
+		case "audio/x-flac":
+			return text(0, 4) === "fLaC";
+		case "audio/webm":
 		case "video/webm":
 			return (
 				matches([26, 69, 223, 163]) &&
@@ -156,6 +178,8 @@ export function workspaceFileMimeMatches(mime: string, bytes: Uint8Array) {
 					matches([66, 130, 132, 119, 101, 98, 109], index),
 				)
 			);
+		case "audio/mp4":
+		case "audio/x-m4a":
 		case "video/mp4":
 		case "video/quicktime":
 		case "image/avif": {
@@ -168,6 +192,8 @@ export function workspaceFileMimeMatches(mime: string, bytes: Uint8Array) {
 			if (size < 16 || size > bytes.length || size % 4 !== 0) return false;
 			const brand = text(8, 4);
 			if (mime === "video/quicktime") return brand === "qt  ";
+			if (mime === "audio/mp4" || mime === "audio/x-m4a")
+				return ["M4A ", "isom", "iso2", "mp41", "mp42"].includes(brand);
 			if (mime === "image/avif") return ["avif", "avis"].includes(brand);
 			return ["isom", "iso2", "mp41", "mp42", "avc1", "M4V ", "dash"].includes(
 				brand,
@@ -378,7 +404,7 @@ export async function streamWorkspaceFile(
 	const headers = new Headers({
 		"Content-Type": inline ?? "application/octet-stream",
 		"Content-Length": String(range?.length ?? file.size),
-		"Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
+		"Content-Disposition": `${inline && !url.searchParams.has("download") ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
 		"Accept-Ranges": "bytes",
 		"Cache-Control": "private, no-store",
 		"X-Content-Type-Options": "nosniff",

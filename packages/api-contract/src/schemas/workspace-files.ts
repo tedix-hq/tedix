@@ -2,6 +2,71 @@ import * as z from "zod";
 
 export const WORKSPACE_FILE_MAX_BYTES = 200 * 1024 * 1024;
 export const WORKSPACE_FILE_PART_BYTES = 8 * 1024 * 1024;
+export const WORKSPACE_FILE_IMAGE_TYPES: readonly string[] = [
+	"image/png",
+	"image/jpeg",
+	"image/webp",
+	"image/gif",
+	"image/avif",
+];
+export const WORKSPACE_FILE_VIDEO_TYPES: readonly string[] = [
+	"video/mp4",
+	"video/webm",
+	"video/quicktime",
+];
+const AUDIO_TYPES_BY_EXTENSION: Readonly<Record<string, string>> = {
+	mp3: "audio/mpeg",
+	m4a: "audio/mp4",
+	aac: "audio/aac",
+	wav: "audio/wav",
+	ogg: "audio/ogg",
+	oga: "audio/ogg",
+	flac: "audio/flac",
+};
+export const WORKSPACE_FILE_AUDIO_TYPES = [
+	...new Set(Object.values(AUDIO_TYPES_BY_EXTENSION)),
+	"audio/x-m4a",
+	"audio/x-wav",
+	"audio/wave",
+	"audio/vnd.wave",
+	"audio/x-flac",
+	"audio/webm",
+];
+
+/** Older audio uploads were recorded as octet-stream. The name is only a hint. */
+export function workspaceAudioTypeFromFilename(filename: string) {
+	const extension = /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase();
+	return extension && Object.hasOwn(AUDIO_TYPES_BY_EXTENSION, extension)
+		? AUDIO_TYPES_BY_EXTENSION[extension]
+		: undefined;
+}
+
+export const WorkspaceFileMediaKindSchema = z.enum([
+	"image",
+	"video",
+	"audio",
+	"pdf",
+]);
+export type WorkspaceFileMediaKind = z.infer<
+	typeof WorkspaceFileMediaKindSchema
+>;
+
+export function workspaceFileMediaKind(
+	mimeType: unknown,
+	filename = "",
+): WorkspaceFileMediaKind | undefined {
+	if (typeof mimeType !== "string") return;
+	if (mimeType.startsWith("image/")) return "image";
+	if (mimeType.startsWith("video/")) return "video";
+	if (
+		mimeType.startsWith("audio/") ||
+		(mimeType === "application/octet-stream" &&
+			workspaceAudioTypeFromFilename(filename))
+	)
+		return "audio";
+	if (mimeType === "application/pdf") return "pdf";
+}
+
 export const WorkspaceFileReferenceSchema = z.object({
 	workspaceId: z.uuid(),
 	resourceId: z.uuid(),

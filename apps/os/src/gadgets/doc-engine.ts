@@ -354,6 +354,33 @@ export function createDocEngine(options: {
 				alignments: ["left", "center", "right", "justify"],
 			}),
 			Node.create({
+				name: "workspaceFile",
+				group: "block",
+				atom: true,
+				draggable: true,
+				addAttributes: () => ({
+					workspaceId: {
+						default: null,
+						parseHTML: (element) => element.dataset.workspaceId,
+						renderHTML: (attrs) => ({ "data-workspace-id": attrs.workspaceId }),
+					},
+					resourceId: {
+						default: null,
+						parseHTML: (element) => element.dataset.resourceId,
+						renderHTML: (attrs) => ({ "data-resource-id": attrs.resourceId }),
+					},
+				}),
+				parseHTML: () => [{ tag: "div[data-doc-workspace-file]" }],
+				renderHTML: ({ HTMLAttributes }) => [
+					"div",
+					mergeAttributes(HTMLAttributes, {
+						"data-doc-workspace-file": "",
+						contenteditable: "false",
+					}),
+					"Workspace file",
+				],
+			}),
+			Node.create({
 				name: "callout",
 				group: "block",
 				content: "block+",

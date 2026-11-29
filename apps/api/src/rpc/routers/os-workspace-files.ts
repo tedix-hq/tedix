@@ -4,6 +4,8 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import {
 	WORKSPACE_FILE_PART_BYTES,
 	workspaceFileReadAction,
+	workspaceFileMediaKind,
+	workspaceAudioTypeFromFilename,
 	type WorkspaceChatFileInput,
 	type WorkspaceFilePart,
 	workspaceFileKey,
@@ -256,26 +258,19 @@ async function ensureWorkspaceFileDocument(
 			),
 		);
 	}
-	await attachFileDocumentEditor(
-		context,
-		manifest.organizationId,
-		workspaceId,
-		resourceId,
-	);
+	await attachFileDocumentEditor(context, manifest);
 	return resourceId;
 }
 
-/** A file document opens read-only in the Doc gadget, like any document. */
 function attachFileDocumentEditor(
 	context: BaseContext,
-	organizationId: string,
-	workspaceId: string,
-	outputId: string,
+	manifest: WorkspaceFileManifest,
 ) {
+	if (workspaceFileMediaKind(manifest.mimeType, manifest.filename)) return;
 	return attachOutputEditor(context, {
-		id: outputId,
-		organizationId,
-		workspaceId,
+		id: manifest.resourceId,
+		organizationId: manifest.organizationId,
+		workspaceId: manifest.workspaceId,
 		kind: "document",
 	});
 }
@@ -327,11 +322,16 @@ async function validateUploadedFile(
 		range: { offset: 0, length: Math.min(manifest.size, 512) },
 	});
 	if (!prefix) missing();
+	const claimedMime = manifest.mimeType.toLowerCase();
+	const candidateMime =
+		claimedMime === "application/octet-stream"
+			? (workspaceAudioTypeFromFilename(manifest.filename) ?? claimedMime)
+			: claimedMime;
 	manifest.mimeType = workspaceFileMimeMatches(
-		manifest.mimeType,
+		candidateMime,
 		new Uint8Array(await prefix.arrayBuffer()),
 	)
-		? manifest.mimeType
+		? candidateMime
 		: "application/octet-stream";
 	manifest.mimeValidated = true;
 	await context.env.SKILL_ARTIFACTS.put(
@@ -427,13 +427,7 @@ async function publishWorkspaceFile(
 		context.waitUntil?.(
 			retryResourceProjection(queryDb(context), pendingProjection),
 		);
-	if (document)
-		await attachFileDocumentEditor(
-			context,
-			organizationId,
-			workspaceId,
-			resourceId,
-		);
+	if (document) await attachFileDocumentEditor(context, manifest);
 	return {
 		resource: mapWorkspaceResource(resource),
 		...(document ? { outputId: resourceId } : {}),
@@ -614,11 +608,29 @@ export const getFile = read.resources.getFile
 			query.set("conversation", chat.conversationId);
 			query.set("seq", String(chat.seq));
 		}
+		let mimeType = manifest.mimeValidated
+			? manifest.mimeType
+			: "application/octet-stream";
+		const legacyAudio =
+			mimeType === "application/octet-stream" &&
+			workspaceAudioTypeFromFilename(manifest.filename);
+		if (legacyAudio) {
+			const prefix = await context.env.SKILL_ARTIFACTS.get(
+				workspaceFileKey(organizationId, workspaceId, resourceId),
+				{ range: { offset: 0, length: Math.min(manifest.size, 512) } },
+			);
+			if (
+				prefix &&
+				workspaceFileMimeMatches(
+					legacyAudio,
+					new Uint8Array(await prefix.arrayBuffer()),
+				)
+			)
+				mimeType = legacyAudio;
+		}
 		return {
 			filename: manifest.filename,
-			mimeType: manifest.mimeValidated
-				? manifest.mimeType
-				: "application/octet-stream",
+			mimeType,
 			size: manifest.size,
 			url: `/api/workspace-files/${encodeURIComponent(organizationId)}/${input.workspaceId}/${input.resourceId}/media?${query}`,
 			expiresAt: new Date(exp * 1000).toISOString(),

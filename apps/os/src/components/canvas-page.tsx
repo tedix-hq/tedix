@@ -3,6 +3,7 @@ import { AppRuntimeDraftProvider } from "@/components/app-runtime-draft-store";
 import { KeepAliveProvider } from "@/components/keep-alive";
 import {
 	workspaceOutputEditors,
+	workspaceMediaFiles,
 	workspaceAppTitles,
 } from "@/lib/workspace-output-editors";
 import "./canvas-page.css";
@@ -1107,17 +1108,24 @@ export function CanvasPage({
 	 * way of opening an output (a URL, Resources, chat, the outputs panel)
 	 * resolves through this map; an output without an editor opens read-only.
 	 */
-	const outputEditors = useMemo(
-		() =>
-			workspaceOutputEditors(
-				resources.data?.items ?? [],
-				gadgets.data?.items ?? [],
-			),
-		[gadgets.data?.items, resources.data?.items],
-	);
+	const mediaFiles = useMemo(() => {
+		const files = workspaceMediaFiles(resources.data?.items ?? []);
+		for (const item of outputLibrary.data?.items ?? [])
+			if (item.fileMediaKind) files.set(item.output.id, item.fileMediaKind);
+		return files;
+	}, [outputLibrary.data?.items, resources.data?.items]);
+	const outputEditors = useMemo(() => {
+		const editors = workspaceOutputEditors(
+			resources.data?.items ?? [],
+			gadgets.data?.items ?? [],
+		);
+		for (const id of mediaFiles.keys()) editors.delete(id);
+		return editors;
+	}, [gadgets.data?.items, mediaFiles, resources.data?.items]);
 	const outputEditorsReady =
 		gadgets.data !== undefined &&
-		(resources.data !== undefined || resources.isError);
+		(resources.data !== undefined || resources.isError) &&
+		(outputLibrary.data !== undefined || outputLibrary.isError);
 	const selectedAppId =
 		selectedDoc?.type === "gadget"
 			? selectedDoc.id
@@ -2011,6 +2019,7 @@ export function CanvasPage({
 	const opensInEditor =
 		selectedDoc?.type === "output" &&
 		!readOnlyOutputs.has(selectedDoc.id) &&
+		!mediaFiles.has(selectedDoc.id) &&
 		(operationalContext.isPending || canAttachEditor);
 	const attachOutputId =
 		opensInEditor &&
@@ -2646,6 +2655,7 @@ export function CanvasPage({
 												key={canvasDocKey(selectedDoc)}
 												workspaceId={workspaceId}
 												outputId={selectedDoc.id}
+												media={mediaFiles.has(selectedDoc.id)}
 												onOpenEditor={(gadgetId) => void selectGadget(gadgetId)}
 												focusMode={focusMode}
 												onFocusModeChange={(focused) => {

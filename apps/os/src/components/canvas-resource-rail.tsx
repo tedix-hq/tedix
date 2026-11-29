@@ -8,6 +8,9 @@ import {
 import { OS_COPY } from "@/shared/os-copy";
 import {
 	FileText,
+	FilePdf,
+	Image,
+	MusicNotes,
 	MonitorPlay,
 	PresentationChart,
 	Table as TableIcon,
@@ -18,7 +21,11 @@ import type {
 	OsOutputLibraryItem,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { isWorkspaceLinkResource } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { osQuery } from "@/lib/os-query-options";
+import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { ResourceCard } from "@/components/resource-card";
 import { OutputPreview } from "@/components/output-preview";
 import {
@@ -56,7 +63,10 @@ import { WorkspaceRunners } from "@/components/workspace-runners";
 import { WorkspaceSchedules } from "@/components/workspace-schedules";
 import { WorkspaceSourceCards } from "@/components/workspace-source-cards";
 import type { WorkspaceSource } from "@/lib/workspace-sources";
-import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
+import {
+	workspaceMediaFiles,
+	workspaceOutputEditors,
+} from "@/lib/workspace-output-editors";
 import { WorkspaceFileCardMenu } from "@/components/workspace-file-card-menu";
 import { WorkspaceFileUpload } from "./workspace-file-upload";
 
@@ -80,7 +90,21 @@ type ResourceListQuery<TItem> = {
 
 const CanvasIcon = SURFACE_ICONS.workspaces;
 
-function fileLabel(item: OsOutputLibraryItem) {
+const MEDIA_TYPES = {
+	image: { label: "Image", icon: Image },
+	video: { label: "Video", icon: MonitorPlay },
+	audio: { label: "Audio", icon: MusicNotes },
+	pdf: { label: "PDF", icon: FilePdf },
+} satisfies Record<
+	WorkspaceFileMediaKind,
+	{ label: string; icon: typeof FileText }
+>;
+
+function fileLabel(
+	item: OsOutputLibraryItem,
+	mediaKind?: WorkspaceFileMediaKind,
+) {
+	if (mediaKind) return MEDIA_TYPES[mediaKind].label;
 	const label = deliveryBadgeLabel(item);
 	return label
 		.replace(/^revise/, "Needs changes")
@@ -108,12 +132,88 @@ const OUTPUT_KIND_LABELS: Record<OsOutputKind, string> = {
 	video: "Video",
 };
 
-/** A file whose content loads only when opened: its kind and last change. */
-function FileSummaryPreview({ item }: { item: OsOutputLibraryItem }) {
-	const Icon = OUTPUT_KIND_ICONS[item.output.kind];
+function FileThumbnail({
+	workspaceId,
+	resourceId,
+	kind,
+}: {
+	workspaceId: string;
+	resourceId: string;
+	kind: "image" | "video";
+}) {
+	const region = useRef<HTMLDivElement>(null);
+	const [visible, setVisible] = useState(false);
+	useEffect(() => {
+		if (!region.current || typeof IntersectionObserver === "undefined") {
+			setVisible(true);
+			return;
+		}
+		const observer = new IntersectionObserver(([entry]) =>
+			setVisible(entry?.isIntersecting === true),
+		);
+		observer.observe(region.current);
+		return () => observer.disconnect();
+	}, []);
+	const { data, isError } = useQuery({
+		...osQuery.osWorkspaces.resources.getFile.queryOptions({
+			input: { workspaceId, resourceId },
+		}),
+		enabled: visible,
+		refetchInterval: visible ? 240_000 : false,
+		retry: false,
+	});
+	const url = !isError && data?.url;
+	return (
+		<div
+			ref={region}
+			className="pointer-events-none absolute inset-0"
+			aria-hidden="true"
+		>
+			{url &&
+				(kind === "image" ? (
+					<img
+						key={url}
+						src={imageRenditionUrl(url, 320)}
+						alt=""
+						loading="lazy"
+						className="h-full w-full object-cover"
+						onError={(event) => {
+							event.currentTarget.hidden = true;
+						}}
+					/>
+				) : (
+					<video
+						key={url}
+						src={`${url}#t=0.001`}
+						muted
+						playsInline
+						preload="metadata"
+						tabIndex={-1}
+						className="h-full w-full object-cover"
+						onError={(event) => {
+							event.currentTarget.hidden = true;
+						}}
+					>
+						<track kind="captions" />
+					</video>
+				))}
+		</div>
+	);
+}
+
+function FileSummaryPreview({
+	item,
+	mediaKind,
+}: {
+	item: OsOutputLibraryItem;
+	mediaKind?: WorkspaceFileMediaKind;
+}) {
+	const Icon = mediaKind
+		? MEDIA_TYPES[mediaKind].icon
+		: OUTPUT_KIND_ICONS[item.output.kind];
 	const updated = relativeTime(item.output.updatedAt);
 	return (
-		<div className="grid h-full content-center justify-items-center gap-2 bg-kumo-tint px-4 text-center">
+		<div className="relative grid h-full content-center justify-items-center gap-2 bg-kumo-tint px-4 text-center">
 			<Icon
 				aria-hidden
 				className="text-kumo-subtle"
@@ -121,9 +221,20 @@ function FileSummaryPreview({ item }: { item: OsOutputLibraryItem }) {
 				weight="duotone"
 			/>
 			<Text as="span" role="label" tone="secondary">
-				{OUTPUT_KIND_LABELS[item.output.kind]}
+				{mediaKind
+					? MEDIA_TYPES[mediaKind].label
+					: OUTPUT_KIND_LABELS[item.output.kind]}
 				{updated ? ` · Updated ${updated}` : ""}
 			</Text>
+			{item.output.workspaceId &&
+				item.output.status === "active" &&
+				(mediaKind === "image" || mediaKind === "video") && (
+					<FileThumbnail
+						workspaceId={item.output.workspaceId}
+						resourceId={item.output.id}
+						kind={mediaKind}
+					/>
+				)}
 		</div>
 	);
 }
@@ -133,17 +244,20 @@ function DocButton({
 	onSelect,
 	children,
 	item,
+	mediaKind,
 	menu,
 }: {
 	selected: boolean;
 	onSelect: () => void;
 	children: ReactNode;
 	item: OsOutputLibraryItem;
+	mediaKind?: WorkspaceFileMediaKind;
 	/** The file's "…" menu, beside Open. */
 	menu: ReactNode;
 }) {
 	const label = `Open ${item.output.title}`;
 	const disabled = item.preview.kind === "unavailable";
+	const MediaIcon = mediaKind && MEDIA_TYPES[mediaKind].icon;
 	return (
 		<ResourceCard
 			label={label}
@@ -168,7 +282,7 @@ function DocButton({
 			preview={
 				<div data-workspace-output-preview className="h-full">
 					{item.preview.kind === "metadata" ? (
-						<FileSummaryPreview item={item} />
+						<FileSummaryPreview item={item} mediaKind={mediaKind} />
 					) : (
 						<OutputPreview preview={item.preview} />
 					)}
@@ -177,6 +291,13 @@ function DocButton({
 		>
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
 				<FileUnreadDot outputId={item.output.id} />
+				{MediaIcon && (
+					<MediaIcon
+						size={16}
+						aria-hidden
+						className="shrink-0 text-kumo-subtle"
+					/>
+				)}
 				{children}
 			</div>
 		</ResourceCard>
@@ -215,6 +336,9 @@ export function CanvasResourceRail({
 		resources.data?.items ?? [],
 		gadgets.data?.items ?? [],
 	);
+	const mediaFiles = workspaceMediaFiles(resources.data?.items ?? []);
+	for (const item of outputs.data?.items ?? [])
+		if (item.fileMediaKind) mediaFiles.set(item.output.id, item.fileMediaKind);
 	const pairedOutputs = new Set(
 		outputs.data?.items
 			.filter(
@@ -227,9 +351,10 @@ export function CanvasResourceRail({
 		[...pairedOutputs].map((id) => editors.get(id)),
 	);
 	const openFile = (outputId: string) => {
-		const gadgetId = pairedOutputs.has(outputId)
-			? editors.get(outputId)
-			: undefined;
+		const gadgetId =
+			!mediaFiles.has(outputId) && pairedOutputs.has(outputId)
+				? editors.get(outputId)
+				: undefined;
 		if (gadgetId) onSelectGadget(gadgetId);
 		else onSelectOutput(outputId);
 	};
@@ -284,7 +409,7 @@ export function CanvasResourceRail({
 	const searchedOutputs =
 		outputs.data?.items.filter((item) =>
 			matches(
-				`${item.output.title} ${fileLabel(item)} ${gadgets.data?.items.find((gadget) => gadget.id === editors.get(item.output.id))?.name ?? ""}`,
+				`${item.output.title} ${fileLabel(item, mediaFiles.get(item.output.id))} ${gadgets.data?.items.find((gadget) => gadget.id === editors.get(item.output.id))?.name ?? ""}`,
 			),
 		) ?? [];
 	const stateCounts = outputStateCounts(searchedOutputs);
@@ -564,6 +689,7 @@ export function CanvasResourceRail({
 											<li key={item.output.id}>
 												<DocButton
 													item={item}
+													mediaKind={mediaFiles.get(item.output.id)}
 													selected={fileSelected(item.output.id)}
 													onSelect={() => openFile(item.output.id)}
 													menu={fileMenu(item)}
@@ -576,7 +702,7 @@ export function CanvasResourceRail({
 														data-kind={item.output.kind}
 														variant="secondary"
 													>
-														{fileLabel(item)}
+														{fileLabel(item, mediaFiles.get(item.output.id))}
 													</Badge>
 												</DocButton>
 											</li>
