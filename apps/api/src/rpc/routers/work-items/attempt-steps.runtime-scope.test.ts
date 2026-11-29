@@ -264,6 +264,34 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	await expect(starter.markDuplicate(duplicate)).resolves.toMatchObject({
 		disposition: "cancelled",
 	});
+
+	// The original lives in an ungranted factory project. Closing the
+	// duplicate must use its own project's grant and preserve the original.
+	const factoryProjectId = "00000000-0000-4000-8000-000000000308";
+	const filedDuplicateId = "00000000-0000-4000-8000-000000000309";
+	sqlite.exec(`
+		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at)
+			VALUES('${factoryProjectId}','${ORG_ID}','FACTORY','Factory','active','{}','2026-11-19');
+		UPDATE work_items SET project_id='${factoryProjectId}', disposition='completed', accountable_owner_id='${BYSTANDER_TEDI_ID}' WHERE id='${WORK_ITEM_ID}';
+		INSERT INTO work_items(id,org_id,project_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,created_at)
+			VALUES('${filedDuplicateId}','${ORG_ID}','${PROJECT_ID}','Duplicate factory report','coding','proposed','tedi','${STARTER_TEDI_ID}','2026-11-28');
+	`);
+	const factoryDuplicate = { ...duplicate, id: filedDuplicateId };
+	await expect(starter.markDuplicate(factoryDuplicate)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	sqlite
+		.prepare("UPDATE work_items SET accountable_owner_id=? WHERE id=?")
+		.run(STARTER_TEDI_ID, WORK_ITEM_ID);
+	await expect(starter.markDuplicate(factoryDuplicate)).resolves.toMatchObject({
+		disposition: "cancelled",
+		projectId: PROJECT_ID,
+	});
+	expect(
+		sqlite
+			.prepare("SELECT disposition, project_id FROM work_items WHERE id=?")
+			.get(WORK_ITEM_ID),
+	).toEqual({ disposition: "completed", project_id: factoryProjectId });
 });
 
 describe("agent runs through the tedi runtime service binding", () => {

@@ -112,12 +112,19 @@ export const markDuplicateProcedure = triageWriteOs.markDuplicate.handler(
 				"A Work Item cannot duplicate itself",
 			);
 		const reason = input.reason ?? `Duplicate of "${original.title}"`;
+		const duplicateProjectId = workItem.projectId ?? original.projectId;
+		const originalInScope =
+			original.projectId === duplicateProjectId ||
+			(original.accountableOwnerType === "tedi" &&
+				original.accountableOwnerId === context.tediId);
 		const triage =
 			input.reason?.trim() &&
 			original.projectId &&
+			duplicateProjectId &&
+			originalInScope &&
 			(original.disposition === "accepted" ||
 				original.disposition === "completed")
-				? await workTriageAuthority(context, workItem, original.projectId)
+				? await workTriageAuthority(context, workItem, duplicateProjectId)
 				: undefined;
 		const actor =
 			triage?.actor ??
