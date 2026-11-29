@@ -55,16 +55,23 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { setProcessTableReader } from "./host-ancestry";
 
 const previousConfigDir = process.env.TEDIX_CONFIG_DIR;
+const previousLaneAgentStore = process.env.TEDIX_LANE_AGENT_STORE;
 let testConfigDir: string;
 
 // Fictional sessions must not read the operator's credential/session store.
 beforeAll(() => {
 	testConfigDir = mkdtempSync(join(tmpdir(), "tedix-work-config-"));
 	process.env.TEDIX_CONFIG_DIR = testConfigDir;
+	// A dispatcher lane exports its own store, which would win over
+	// TEDIX_CONFIG_DIR and leak real sessions into these tests.
+	delete process.env.TEDIX_LANE_AGENT_STORE;
 });
 afterAll(() => {
 	if (previousConfigDir === undefined) delete process.env.TEDIX_CONFIG_DIR;
 	else process.env.TEDIX_CONFIG_DIR = previousConfigDir;
+	if (previousLaneAgentStore === undefined)
+		delete process.env.TEDIX_LANE_AGENT_STORE;
+	else process.env.TEDIX_LANE_AGENT_STORE = previousLaneAgentStore;
 	rmSync(testConfigDir, { recursive: true, force: true });
 });
 
@@ -517,6 +524,7 @@ function makeContext(
 		organizationId: TEST_ORG,
 		authSource: settings.authSource,
 		attemptStore,
+		cleanupWorktrees: () => [],
 		work: options,
 	};
 	return { ctx, sources, attemptStore, nativeCalls };
@@ -4720,7 +4728,11 @@ describe("native dispatcher coverage", () => {
 					contextSource: "chat",
 				});
 			const tail = spec ? (spec.args ?? ITEM) : pathVerbs.has(verb) ? ITEM : "";
+			const started = performance.now();
 			const result = await capture(`${verb} ${tail}`, fixture.ctx);
+			const elapsed = performance.now() - started;
+			if (elapsed >= 250)
+				console.error(`[timing] work ${verb}: ${elapsed.toFixed(0)}ms`);
 			expect({ verb, code: result.code }).toEqual({
 				verb,
 				code: spec?.expected ?? 0,

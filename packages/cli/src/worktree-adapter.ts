@@ -99,10 +99,13 @@ export function provisionAttemptWorktree(
 	request: WorktreeRequest,
 ): ProvisionedWorktree {
 	const cwd = resolve(request.cwd ?? process.cwd());
-	const repo = realpathSync(git(cwd, ["rev-parse", "--show-toplevel"]));
-	const commonDir = realpathSync(
-		resolve(repo, git(repo, ["rev-parse", "--git-common-dir"])),
-	);
+	const [topLevel, commonDirPath] = git(cwd, [
+		"rev-parse",
+		"--show-toplevel",
+		"--git-common-dir",
+	]).split("\n");
+	const repo = realpathSync(topLevel!);
+	const commonDir = realpathSync(resolve(cwd, commonDirPath!));
 	const primaryRepo = dirname(commonDir);
 	const suffix = `${request.workItemId.slice(0, 8)}-${request.attemptId.slice(0, 8)}`;
 	const harness =
@@ -139,10 +142,13 @@ export function provisionAttemptWorktree(
 				`Refusing to reuse ${path}: it is not owned by this exact Work Item, Attempt, and Agent-Session`,
 			);
 		}
-		const actualRepo = realpathSync(
-			git(path, ["rev-parse", "--show-toplevel"]),
-		);
-		const actualBranch = git(path, ["branch", "--show-current"]);
+		const [actualTop, actualBranch] = git(path, [
+			"rev-parse",
+			"--show-toplevel",
+			"--abbrev-ref",
+			"HEAD",
+		]).split("\n");
+		const actualRepo = realpathSync(actualTop!);
 		if (actualRepo !== realpathSync(path) || actualBranch !== branch) {
 			throw new Error(
 				`Refusing to reuse ${path}: Git worktree identity drifted`,

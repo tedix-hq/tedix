@@ -14,9 +14,31 @@ import { mkdtempSync } from "node:fs";
 import { afterAll, describe, expect, test } from "bun:test";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {
-	cleanupAttemptWorktrees,
-	provisionAttemptWorktree,
+	cleanupAttemptWorktrees as cleanupAttemptWorktreesUntimed,
+	provisionAttemptWorktree as provisionAttemptWorktreeUntimed,
 } from "./worktree-adapter";
+
+function timed<T>(label: string, run: () => T): T {
+	const started = performance.now();
+	const result = run();
+	const elapsed = performance.now() - started;
+	if (elapsed >= 250)
+		console.error(`[timing] ${label}: ${elapsed.toFixed(0)}ms`);
+	return result;
+}
+
+const provisionAttemptWorktree: typeof provisionAttemptWorktreeUntimed = (
+	request,
+) =>
+	timed("provisionAttemptWorktree", () =>
+		provisionAttemptWorktreeUntimed(request),
+	);
+const cleanupAttemptWorktrees: typeof cleanupAttemptWorktreesUntimed = (
+	request,
+) =>
+	timed("cleanupAttemptWorktrees", () =>
+		cleanupAttemptWorktreesUntimed(request),
+	);
 
 /**
  * MUST spawn git with {@link detachedGitEnv}. The pre-push hook runs this suite
@@ -26,11 +48,13 @@ import {
  * breaks every worktree in the repo.
  */
 function git(cwd: string, args: string[]): string {
-	return execFileSync("git", args, {
-		cwd,
-		encoding: "utf8",
-		env: detachedGitEnv(),
-	}).trim();
+	return timed(`git ${args.join(" ")}`, () =>
+		execFileSync("git", args, {
+			cwd,
+			encoding: "utf8",
+			env: detachedGitEnv(),
+		}).trim(),
+	);
 }
 
 const fixtureDirectories: string[] = [];
