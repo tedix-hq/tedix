@@ -178,6 +178,8 @@ describe("core-copy worker", () => {
 		"20261129095736_audit-delivery-outbox-poll-order";
 	const TITLE_TRGM_MIGRATION = "20261129113642_work-items-title-trgm";
 	const MIXED_MIGRATION = "20261129062012_work_items_delegation_root_index";
+	const DROP_TABLES_MIGRATION =
+		"20261129124101_drop_approval_simulation_dependency_tables";
 
 	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
 		expect(parseSchemaRequestBody("")).toEqual({ mode: "ordinary" });
@@ -224,22 +226,26 @@ describe("core-copy worker", () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			const query = pgliteQuery(engine);
-			// Empty-body ordinary apply fails closed while deferred 062012 is pending.
+			// Ordinary apply fails closed while deferred 062012 and 124101 are
+			// pending, and authorizing only one still refuses the other.
 			await expect(applySchema(query)).rejects.toThrow(
 				/deferred bundled migration\(s\) are pending/,
 			);
+			await expect(
+				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
+			).rejects.toThrow(new RegExp(`are pending: ${DROP_TABLES_MIGRATION}`));
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
 				`SELECT count(*)::int AS n FROM core_copy_migrations`,
 			);
 			expect((emptyLedger.rows[0] as { n: number }).n).toBe(0);
 
-			// Explicit authorization preserves ordinary full-apply behavior and idempotency.
+			// Authorizing both runs the whole chain, CONCURRENTLY chunks included.
 			const first = await applySchema(query, {
-				allowDeferred: [MIXED_MIGRATION],
+				allowDeferred: [MIXED_MIGRATION, DROP_TABLES_MIGRATION],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
-			// Once 062012 is ledgered, plain ordinary apply succeeds as a no-op.
+			// Once both are ledgered, plain ordinary apply succeeds as a no-op.
 			const second = await applySchema(query);
 			expect(second.applied).toHaveLength(0);
 			expect(second.alreadyApplied).toBe(CORE_COPY_MIGRATIONS.length);
@@ -285,8 +291,6 @@ describe("core-copy worker", () => {
 	});
 
 	const INSPECTIONS_MIGRATION = "20261129162021_work_attempt_inspections";
-	const DROP_TABLES_MIGRATION =
-		"20261129124101_drop_approval_simulation_dependency_tables";
 
 	test("scoped apply creates the reviewed inspections table, indexes and foreign keys while destructive migrations stay pending", async () => {
 		const pending = [

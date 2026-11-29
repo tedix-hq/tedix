@@ -506,9 +506,15 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 > = Object.freeze({
 	"20261129062012_work_items_delegation_root_index": Object.freeze({
 		name: "20261129062012_work_items_delegation_root_index",
-		sha256: "6cd75f1b0976070a76b9c54b5d3095e0fda5eed2c83998d605bdc724f0862dd4",
+		sha256: "05def5c5413efedef1ce7688e5ad18fc74a02695f9d1be2dabcd4eee0847dbd8",
 		reason:
 			"Contains pending DROP INDEX statements deferred for separate owner review",
+	}),
+	"20261129124101_drop_approval_simulation_dependency_tables": Object.freeze({
+		name: "20261129124101_drop_approval_simulation_dependency_tables",
+		sha256: "a370735c67b8fa6f8909b26cf5aa2ef4b76b54ce0a0901e293c8c1b2ec71493e",
+		reason:
+			"Drops tables and a column; applied only with explicit owner authorization",
 	}),
 });
 
