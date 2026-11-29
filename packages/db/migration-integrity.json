@@ -2164,6 +2164,10 @@
 		{
 			"name": "20261128185838_identity_routing_cache/migration.sql",
 			"sha256": "0401f152eb0373b9223c66fc33b98bc82a00f7985d67ef65a624711055938871"
+		},
+		{
+			"name": "20261129114500_model_catalog_auto_fallback/migration.sql",
+			"sha256": "f868004e48f6ba88446d0fdbb17b052136e2740cbe8cc6354e09464bd23f05c6"
 		}
 	]
 }

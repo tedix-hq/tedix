@@ -1,5 +1,7 @@
 {
 	"version": 1,
-	"maxTransitions": 0,
-	"ladder": {}
+	"maxTransitions": 1,
+	"ladder": {
+		"cloudflare/auto": ["azure-openai/gpt-6.1-terra"]
+	}
 }

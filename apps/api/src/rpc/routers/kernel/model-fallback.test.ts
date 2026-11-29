@@ -14,7 +14,6 @@ import {
 	kernelRuntimeEvents,
 } from "@tedix/db/schema/cognitive-runtime";
 import { kernelFallbackHooks } from "./model-fallback";
-import { PLATFORM_MODEL_FALLBACK } from "@tedix/api-contract/schemas/model-fallback";
 
 const catalog = modelCatalogConfig(
 	[
@@ -70,7 +69,7 @@ describe("kernel fallback ledger boundary", () => {
 				},
 				catalog,
 			);
-			expect(await hooks.load()).toEqual(PLATFORM_MODEL_FALLBACK);
+			expect(await hooks.load()).toEqual(catalog.fallback);
 			await hooks.record(step);
 			const events = await db.select().from(kernelRuntimeEvents);
 			expect(events).toHaveLength(1);
