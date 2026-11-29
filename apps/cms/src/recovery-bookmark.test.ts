@@ -134,3 +134,71 @@ describe("private CMS recovery bookmark relay", () => {
 		expect(relayed.headers.get("X-Forwarded-Authorization")).toBeNull();
 	});
 });
+
+describe("private CMS published-fallback relay", () => {
+	const url =
+		"https://builder.tedix.dev/api/internal/deployments/acme/published-fallback";
+	const env = (dispatch: { fetch: ReturnType<typeof vi.fn> }) =>
+		({
+			PLATFORM_SERVICE_TOKEN: "service-secret",
+			CMS_INTERNAL_AUTH_TOKEN: "runtime-secret",
+			CMS_DISPATCH: dispatch,
+		}) as never;
+
+	it("requires a service token bound to the exact site slug", async () => {
+		const dispatch = { fetch: vi.fn() };
+		const mismatched = await app.request(
+			url,
+			{
+				method: "POST",
+				headers: {
+					Authorization: "Bearer service-secret",
+					"X-Tedix-Connection-Label": "other",
+				},
+				body: JSON.stringify({ action: "block", token: "deprovision" }),
+			},
+			env(dispatch),
+		);
+		expect(mismatched.status).toBe(403);
+		expect(dispatch.fetch).not.toHaveBeenCalled();
+	});
+
+	// A never-deployed site has no active bundle; deprovision must still be
+	// able to block its saved pages (load test 29 Nov: builder returned 404).
+	it("relays a block for a site without an active bundle to the runtime", async () => {
+		storage.getCmsTemplateSelection.mockResolvedValue(null);
+		const dispatch = {
+			fetch: vi
+				.fn()
+				.mockResolvedValue(Response.json({ success: true, generation: null })),
+		};
+		const response = await app.request(
+			url,
+			{
+				method: "POST",
+				headers: {
+					Authorization: "Bearer service-secret",
+					"X-Tedix-Connection-Label": "acme",
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ action: "block", token: "deprovision" }),
+			},
+			env(dispatch),
+		);
+		expect(response.status).toBe(200);
+		await expect(response.json()).resolves.toMatchObject({ generation: null });
+		const relayed = dispatch.fetch.mock.calls[0]?.[0] as Request;
+		expect(relayed.url).toBe(
+			"https://acme.cms.tedix.dev/_tedix/internal/published-fallback",
+		);
+		expect(relayed.headers.get("X-Tedix-CMS-Internal-Auth")).toBe(
+			"runtime-secret",
+		);
+		expect(relayed.headers.get("Authorization")).toBeNull();
+		await expect(relayed.json()).resolves.toEqual({
+			slug: "acme",
+			action: "block",
+			token: "deprovision",
+		});
+	});
+});

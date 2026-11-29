@@ -1343,6 +1343,60 @@ app.post("/api/internal/deployments/:slug/recover-deleted", async (c) => {
 	});
 });
 
+// Service-only published-fallback control. The API blocks last-good pages
+// before archive and deprovision, so this must work for sites that never had a
+// bundle and for paused sites; it does not require an active site.
+app.post("/api/internal/deployments/:slug/published-fallback", async (c) => {
+	const auth = await authenticateRequest(c.req.raw, c.env);
+	const slug = c.req.param("slug");
+	if (
+		!isInternalDeploymentRequestAuthorized(auth, slug) ||
+		!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)
+	) {
+		return c.json({ error: "Internal service authorization required" }, 403);
+	}
+	if (!c.env.CMS_DISPATCH || !c.env.CMS_INTERNAL_AUTH_TOKEN) {
+		return c.json({ error: "CMS runtime unavailable" }, 503);
+	}
+	const input = (await c.req.json().catch(() => null)) as {
+		action?: unknown;
+		token?: unknown;
+		generation?: unknown;
+	} | null;
+	if (
+		!input ||
+		!["ticket", "block", "unblock"].includes(String(input.action)) ||
+		!["lifecycle", "deprovision"].includes(String(input.token)) ||
+		(input.generation !== undefined && typeof input.generation !== "string")
+	)
+		return c.json({ error: "Invalid fallback control" }, 400);
+	const response = await c.env.CMS_DISPATCH.fetch(
+		new Request(
+			`${cmsPlatformHosts(c.env).tenantOrigin(slug)}/_tedix/internal/published-fallback`,
+			{
+				method: "POST",
+				headers: {
+					"X-Tedix-CMS-Internal-Auth": c.env.CMS_INTERNAL_AUTH_TOKEN,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({
+					slug,
+					action: input.action,
+					token: input.token,
+					generation: input.generation,
+				}),
+			},
+		),
+	);
+	const headers = new Headers(response.headers);
+	headers.set("Cache-Control", "no-store");
+	return new Response(response.body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers,
+	});
+});
+
 // Service-only recovery capture. Exact tenant slug and fresh active-site state
 // are checked before the runtime is asked for a primary SQLite bookmark.
 app.post("/api/internal/deployments/:slug/recovery-bookmark", async (c) => {

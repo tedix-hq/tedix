@@ -282,6 +282,14 @@ export const deprovisionSiteProcedure = authedSitesOs.deprovision
 					"block",
 					"deprovision",
 				);
+			} catch (error) {
+				throw createError(
+					ErrorCodes.BAD_GATEWAY,
+					`Could not stop serving saved pages before cleanup, so nothing was deleted. Retry deprovision. Cause: ${error instanceof Error ? error.message : String(error)}`,
+					error,
+				);
+			}
+			try {
 				receipt = await reserveCmsDeprovisionOperation(context.db, {
 					siteId: site.id,
 					organizationId,
@@ -294,7 +302,11 @@ export const deprovisionSiteProcedure = authedSitesOs.deprovision
 						ErrorCodes.CONFLICT,
 						"CMS site is being restored or changed concurrently",
 					);
-				throw error;
+				throw createError(
+					ErrorCodes.INTERNAL_SERVER_ERROR,
+					"Could not record the CMS cleanup operation, so nothing was deleted. Retry deprovision.",
+					error,
+				);
 			}
 		}
 		if (input.confirmation !== receipt.slug)

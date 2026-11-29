@@ -504,6 +504,27 @@ describe("site lifecycle confirmation", () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
+	it("reports a failed saved-page block as a gateway error before reserving cleanup", async () => {
+		mocks.fallbackControl.mockRejectedValueOnce(
+			new Error("CMS published-fallback block returned 404"),
+		);
+		const create = vi.fn();
+		const env = {
+			CMS_DEPROVISION_WORKFLOW: { create, get: vi.fn() },
+		} as unknown as CloudflareEnv;
+		await expect(
+			client(false, env).deprovision({
+				siteId: cmsSite.id,
+				confirmation: cmsSite.slug,
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: expect.stringContaining("nothing was deleted"),
+		});
+		expect(mocks.reserveCmsDeprovisionOperation).not.toHaveBeenCalled();
+		expect(create).not.toHaveBeenCalled();
+	});
+
 	it("keeps the final cleanup receipt readable after the site row is deleted", async () => {
 		mocks.getCmsSiteByIdForOrganization.mockResolvedValue(null);
 		mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValue({
