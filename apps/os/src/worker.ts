@@ -1653,9 +1653,11 @@ export async function handleOsRequest(
 		// This static relay holds no tenant data. Guest apps need it before any
 		// account session; their data calls still require the share capability.
 		!isSandboxProxy &&
-		// The guest document is the one page a signed-out person may open; it
-		// holds nothing itself and every call it makes carries the share session.
+		// The guest document holds no tenant data. Its calls carry the share session.
 		url.pathname !== GUEST_DOCUMENT_PATH &&
+		// The default browser must read and clear Desktop's fragment before
+		// the broker navigates away. This document reads no tenant data.
+		url.pathname !== "/oauth/desktop" &&
 		// The desktop app finishes a browser sign-in by loading `/login` with a
 		// one-time token after "#", which never reaches this server. Sending
 		// that load to the sign-in bounce drops the token and leaves the person

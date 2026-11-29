@@ -850,6 +850,26 @@ describe("Tedix OS origin router", () => {
 		consoleLog.mockRestore();
 	});
 
+	it("serves the Desktop OAuth handoff to a fresh browser and gates the callback", async () => {
+		const env = {
+			...withApiService(assetsReturning("shell")),
+			OS_SESSION_BROKER: SESSION_BROKER,
+		};
+		const document = (path: string) =>
+			handleOsRequest(
+				new Request(`https://acme.os.tedix.dev${path}`, {
+					headers: { Accept: "text/html", "Sec-Fetch-Site": "none" },
+				}),
+				env,
+				provisionedWithTenant,
+			);
+		const handoff = await document("/oauth/desktop");
+		expect(handoff.status).toBe(200);
+		expect(await handoff.text()).toContain("shell");
+		expect(handoff.headers.get("Cache-Control")).toBe("private, no-store");
+		expect((await document("/oauth/callback")).status).toBe(302);
+	});
+
 	it("routes an unauthenticated tenant document into its named broker entrypoint", async () => {
 		const first = await handleOsRequest(
 			new Request("https://acme.os.tedix.dev/workspace/1", {
