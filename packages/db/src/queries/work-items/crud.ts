@@ -525,13 +525,9 @@ function titleSubstringFilter(
 			? sql`${items}.rowid IN (SELECT rowid FROM work_item_title_search WHERE work_item_title_search MATCH ${`"${titleContains.replaceAll('"', '""')}"`})`
 			: undefined,
 		// Keep SQLite's existing lower/instr semantics, including literal % and _.
-		containsText(
-			db,
-			coreStore(db) === "d1"
-				? sql`lower(${items.title})`
-				: sql`translate(${items.title}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`,
-			titleContains,
-		),
+		coreStore(db) === "d1"
+			? containsText(db, sql`lower(${items.title})`, titleContains)
+			: sql`translate(${items.title}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE ${`%${titleContains.replace(/[\\%_]/g, "\\$&")}%`} ESCAPE '\\'`,
 	);
 }
 
