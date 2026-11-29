@@ -6,6 +6,7 @@ import {
 	routeLocalWork,
 	routingPolicySchema,
 	executorBackoff,
+	isProviderAuthFailure,
 	statedResetAt,
 	parseBudgetSignal,
 	resumeThenFresh,
@@ -567,6 +568,23 @@ describe("budget observations", () => {
 			executorBackoff("rate limit", first, 2000)!.backoffUntil,
 		).toBeGreaterThan(first.backoffUntil!);
 		expect(executorBackoff("file missing", undefined, 1000)).toBeUndefined();
+	});
+	it("treats sign-in refresh rejections as provider-auth failures without catching ordinary errors", () => {
+		// Google ADC refresh after the person must reauthenticate.
+		expect(
+			isProviderAuthFailure(
+				'{"type":"error","error":{"name":"APIError","data":{"message":"Failed to refresh the ADC token: invalid_grant (invalid_rapt). Reauthentication failed."}}}',
+			),
+		).toBe(true);
+		expect(
+			isProviderAuthFailure(
+				"reauth related error (invalid_rapt): user must sign in again",
+			),
+		).toBe(true);
+		expect(isProviderAuthFailure("401 Unauthorized")).toBe(true);
+		expect(isProviderAuthFailure("APIError: file missing")).toBe(false);
+		expect(isProviderAuthFailure("authorization needed")).toBe(false);
+		expect(isProviderAuthFailure(undefined)).toBe(false);
 	});
 	it.each(["9".repeat(310), "10000000000000"])(
 		"keeps a reportable, persistent cooldown for oversized retry-after %s",

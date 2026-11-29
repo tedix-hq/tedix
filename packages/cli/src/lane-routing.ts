@@ -247,7 +247,7 @@ export interface BudgetSnapshot {
 	resetAt?: number;
 	estimatedCostUsd?: number;
 	backoffUntil?: number;
-	backoffKind?: "preparation";
+	backoffKind?: "preparation" | "auth";
 	consecutiveLimits?: number;
 	/** The plan or credit source the tool reported, e.g. "pro" or "azure". */
 	plan?: string;
@@ -498,10 +498,10 @@ export function executorBackoff(
 	message: string,
 	previous?: BudgetSnapshot,
 	now = Date.now(),
-	preparationFailed = false,
+	backoffKind?: "preparation" | "auth",
 ): BudgetSnapshot | undefined {
 	if (
-		!preparationFailed &&
+		!backoffKind &&
 		!/\b429\b|\b529\b|overloaded|rate.?limit|usage limit|usageLimitExceeded|limit reached|hit your limit|quota exceeded|insufficient_quota|resource_exhausted|session limit|weekly limit|capacity exhausted|purchase more credits|out of credits|credit balance is too low/i.test(
 			message,
 		)
@@ -528,7 +528,7 @@ export function executorBackoff(
 		source: "error",
 		observedAt: now,
 		consecutiveLimits,
-		backoffKind: preparationFailed ? "preparation" : undefined,
+		backoffKind,
 		backoffUntil: Math.max(previous?.backoffUntil ?? 0, now + duration),
 	};
 }
@@ -549,7 +549,7 @@ export function isProviderAuthFailure(message: string | undefined): boolean {
 	return (
 		typeof message === "string" &&
 		(message.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
-			/provider[._\- ]?auth(?!or)|\b401\b[^\n]{0,160}\b(?:unauthorized|authentication)/i.test(
+			/provider[._\- ]?auth(?!or)|\b401\b[^\n]{0,160}\b(?:unauthorized|authentication)|\binvalid_(?:grant|rapt)\b|\breauth/i.test(
 				message,
 			))
 	);
@@ -703,7 +703,7 @@ export function routeLocalWork(
 		if ((budget?.backoffUntil ?? 0) > now) {
 			capacityPaused = true;
 			rejected.push(
-				`${route.executor}: ${budget?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(budget!.backoffUntil!).toISOString()}`,
+				`${route.executor}: ${budget?.backoffKind === "preparation" ? "native setup" : budget?.backoffKind === "auth" ? "provider sign-in" : "budget"} backoff until ${new Date(budget!.backoffUntil!).toISOString()}`,
 			);
 			continue;
 		}

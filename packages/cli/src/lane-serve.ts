@@ -4237,13 +4237,13 @@ export class LaneDispatcher {
 	private recordLimit(
 		executor: LocalExecutor,
 		message: string,
-		preparationFailed = false,
+		backoffKind?: "preparation" | "auth",
 	) {
 		const next = executorBackoff(
 			message,
 			this.budgets[executor],
 			Date.now(),
-			preparationFailed,
+			backoffKind,
 		);
 		if (next) {
 			this.budgets[executor] = next;
@@ -8062,7 +8062,7 @@ export class LaneDispatcher {
 						: fresh()
 			).catch((error) => {
 				if (!adopted) {
-					this.recordLimit(executor, String(error), true);
+					this.recordLimit(executor, String(error), "preparation");
 					this.ownToolUnavailableSince ??= Date.now();
 				}
 				throw error;
@@ -9084,9 +9084,17 @@ ${message.body}`,
 				this.recordLimit(
 					executor,
 					`${PROVIDER_AUTH_FAILURE_NOTE}: ${runMessage}`,
-					true,
+					"auth",
 				);
 				this.log("provider-auth-paused", item.id, runMessage);
+			} else if (this.budgets[executor]?.backoffKind === "auth") {
+				// The chain of identical sign-in failures is over — the run
+				// either recovered or failed differently — so its wait does not
+				// grow into an unrelated failure.
+				delete this.budgets[executor]!.backoffUntil;
+				delete this.budgets[executor]!.backoffKind;
+				delete this.budgets[executor]!.consecutiveLimits;
+				this.saveBudgets();
 			}
 			if (exit !== 0 && !receipt.providerRecovery && !providerAuthPaused)
 				this.recordLimit(executor, receipt.telemetry?.finalMessage ?? "");

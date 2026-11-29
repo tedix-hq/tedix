@@ -4613,7 +4613,7 @@ describe("dispatcher admission", () => {
 			const budgets = JSON.parse(
 				readFileSync(join(f.dir, "budgets.state"), "utf8"),
 			);
-			expect(budgets.opencode.backoffKind).toBe("preparation");
+			expect(budgets.opencode.backoffKind).toBe("auth");
 			// Sign-in restored: after the backoff the same session resumes and
 			// the Work settles on the resumed turn's real result.
 			now += 120_000;
@@ -4635,6 +4635,102 @@ describe("dispatcher admission", () => {
 				"succeeded",
 			);
 			expect(log()).toContain('"restart-resume"');
+		} finally {
+			clock.mockRestore();
+		}
+	});
+	it("grows the wait between relaunches of an unchanged provider-auth failure instead of relaunching every minute, then recovers the same Attempt", async () => {
+		const f = fixture({ executor: "opencode" });
+		f.items.splice(1);
+		f.items[0]!.metadata = { executor: "opencode" };
+		const thread = f.deps.thread!;
+		f.deps.thread = async (...args) => {
+			const prepared = await thread(...args);
+			const resume = args[3];
+			return resume
+				? { ...prepared, thread: { ...prepared.thread, id: resume } }
+				: prepared;
+		};
+		let now = Date.now();
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		try {
+			f.control.exitCode = 1;
+			f.control.telemetryOutcome = "failed";
+			f.control.declareCompleted = false;
+			// The OpenCode stream's raw error event: a revoked ADC refresh needs
+			// a person, but carries no provider.auth or 401 marker.
+			f.control.finalMessage =
+				'{"type":"error","error":{"name":"APIError","data":{"message":"Failed to refresh the ADC token: invalid_grant (invalid_rapt). Reauthentication failed."}}}';
+			const dispatcher = f.restart();
+			const receiptPath = join(f.dir, `${item().id}-2.json`);
+			const budgets = () =>
+				JSON.parse(readFileSync(join(f.dir, "budgets.state"), "utf8"));
+			const log = () => readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+			await dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			f.releases[0]!();
+			await dispatcher.drain();
+			expect(budgets().opencode.consecutiveLimits).toBe(1);
+			expect(budgets().opencode.backoffUntil).toBe(now + 60_000);
+			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+			const paused = JSON.parse(readFileSync(receiptPath, "utf8"));
+			mkdirSync(paused.repo, { recursive: true });
+			f.control.history.data = [
+				{
+					id: paused.attemptId,
+					externalSessionKey: paused.session,
+					outcome: null,
+					expiresAt: new Date(now + 900_000).toISOString(),
+					metadata: { dispatchVersion: paused.version },
+				},
+			];
+			// The same unchanged rejection pauses again — but the wait doubles
+			// instead of resetting to one minute.
+			now += 61_000;
+			await dispatcher.tick();
+			await until(() => f.releases.length === 2);
+			f.releases[1]!();
+			await dispatcher.drain();
+			expect(budgets().opencode.consecutiveLimits).toBe(2);
+			expect(budgets().opencode.backoffUntil).toBe(now + 120_000);
+			// Inside the grown wait no third launch happens.
+			now += 119_000;
+			await dispatcher.tick();
+			await dispatcher.drain();
+			expect(f.releases).toHaveLength(2);
+			expect(log()).toContain('"restart-resume-paused"');
+			now += 121_000;
+			await dispatcher.tick();
+			await until(() => f.releases.length === 3);
+			f.releases[2]!();
+			await dispatcher.drain();
+			expect(budgets().opencode.consecutiveLimits).toBe(3);
+			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+			// Sign-in restored: after the wait the same session resumes under
+			// the original Attempt and settles on its real result.
+			now += 241_000;
+			f.control.exitCode = 0;
+			f.control.telemetryOutcome = "succeeded";
+			f.control.declareCompleted = true;
+			f.control.finalMessage = "Result recorded in OS.";
+			await dispatcher.tick();
+			await until(() => f.releases.length === 4);
+			f.releases[3]!();
+			await dispatcher.drain();
+			const settled = f.events.find((event) => event.verb === "settle");
+			expect(settled).toBeDefined();
+			expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
+				"succeeded",
+			);
+			expect(f.control.threadSessions).toEqual([
+				undefined,
+				"33333333-3333-4333-8333-000000000001",
+				"33333333-3333-4333-8333-000000000001",
+				"33333333-3333-4333-8333-000000000001",
+			]);
+			// A recovered run ends the auth chain so an unrelated later failure
+			// starts fresh.
+			expect(budgets().opencode.backoffUntil).toBeUndefined();
 		} finally {
 			clock.mockRestore();
 		}
