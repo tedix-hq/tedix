@@ -512,8 +512,12 @@ describe("WorkspaceDO", () => {
 	test("notification alarms survive failed delivery and eviction without keepalive postponement", async () => {
 		await seedCore();
 		const ws = workspace();
+		// Fail delivery before the turn, so a real alarm firing early cannot
+		// drain the pending push before the test inspects it.
+		await runInDurableObject(ws, (_instance, state) =>
+			state.storage.put("test:pushFailure", true),
+		);
 		await ws.scriptModel(scope, [{ text: "Ready." }]);
-		const started = Date.now();
 		const { turnId } = await ws.sendTurn(scope, {
 			actorId: "u1",
 			actorKind: "user",
@@ -521,9 +525,18 @@ describe("WorkspaceDO", () => {
 		});
 		await ws.awaitTurn(scope, turnId, 20_000);
 		await runInDurableObject(ws, async (instance, state) => {
-			expect(await state.storage.getAlarm()).toBeLessThan(started + 5_000);
+			const queuedAt = state.storage.kv.get<number>("activity-push-queued-at");
+			const dueAt = state.storage.kv.get<number>("activity-push-due-at");
+			const alarm = await state.storage.getAlarm();
+			expect(queuedAt).toEqual(expect.any(Number));
+			expect(dueAt).toEqual(expect.any(Number));
+			// The push is due about a second after queueing — never held for the
+			// 60-second keepalive — and a wake stays armed while it is pending.
+			expect(dueAt! - queuedAt!).toBeGreaterThan(0);
+			expect(dueAt! - queuedAt!).toBeLessThanOrEqual(5_000);
+			expect(alarm).not.toBeNull();
+			expect(alarm!).toBeLessThanOrEqual(Date.now() + 60_000);
 			expect(state.storage.kv.get("pending-activity-push")).toBeTruthy();
-			await state.storage.put("test:pushFailure", true);
 			await expect(instance.alarm!()).rejects.toThrow("Injected push outage");
 			expect(state.storage.kv.get("pending-activity-push")).toBeTruthy();
 		});

@@ -6,6 +6,7 @@ import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace
  * Test worker: the real WorkspaceDO with a scripted model instead of the AI
  * Gateway, plus a stand-in for the tedi object a guest turn asks for.
  */
+import type { WorkspaceUsage } from "../src/do";
 import { DurableObject } from "cloudflare:workers";
 import {
 	createFauxCore,
@@ -129,6 +130,14 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		await super.projectAction(scope, record);
 		if (failure === "after")
 			throw new Error("Injected lost action projection reply");
+	}
+
+	protected override async projectUsage(
+		scope: WorkspaceScope,
+		counts: WorkspaceUsage,
+	) {
+		if (await this.ctx.storage.get("test:disableActivityProjection")) return;
+		return super.projectUsage(scope, counts);
 	}
 
 	retryProjections(scope: WorkspaceScope) {

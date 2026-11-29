@@ -396,7 +396,7 @@ const CORE_RUN_STATUS: Record<TurnStatus, string> = {
 	cancelled: "canceled",
 };
 
-interface WorkspaceUsage {
+export interface WorkspaceUsage {
 	usage: OsWorkspaceUsageSummary;
 	runStatus: OsWorkspaceRunStatusSummary;
 }
@@ -787,8 +787,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				event.type === "turn.started" ||
 				(event.type === "approval.requested" && !event.automatic)
 			) {
-				if (!this.#store.get<string>("pending-activity-push"))
+				const pushDueAt = Date.now() + 1_000;
+				if (!this.#store.get<string>("pending-activity-push")) {
 					this.#store.put("activity-push-queued-at", Date.now());
+					this.#store.put("activity-push-due-at", pushDueAt);
+				}
 				this.#store.put("pending-activity-push", crypto.randomUUID());
 				this.#store.put("activity-push-through-seq", event.seq);
 				workspaceLog.info("Workspace activity push scheduled", {
@@ -796,10 +799,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					latestSeq: event.seq,
 					...this.#diagnostics(),
 				});
-				trackWorkspaceWaitUntil(
-					this.ctx,
-					this.#scheduleAlarm(Date.now() + 1_000),
-				);
+				trackWorkspaceWaitUntil(this.ctx, this.#scheduleAlarm(pushDueAt));
 			}
 			// Home lists each participant's chats; they change with these.
 			const listed =
