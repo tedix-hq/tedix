@@ -94,7 +94,7 @@ function fixture() {
 		}) as BaseContext;
 	const tedi = (tediId: string) =>
 		({ ...base, authType: "tedi", tediId }) as BaseContext;
-	return { sqlite, person, tedi };
+	return { sqlite, person, tedi, expiresAt };
 }
 
 function call<Input, Output>(

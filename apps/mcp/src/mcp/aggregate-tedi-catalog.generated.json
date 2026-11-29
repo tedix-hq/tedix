@@ -8846,6 +8846,11 @@
 						"minimum": 0,
 						"maximum": 9007199254740991
 					},
+					"mode": {
+						"description": "Use 'snapshot' to fetch a bounded tail window of the latest steps on reconnect.",
+						"type": "string",
+						"enum": ["incremental", "snapshot"]
+					},
 					"limit": {
 						"default": 200,
 						"type": "integer",
@@ -8876,6 +8881,12 @@
 					},
 					"attemptId": {
 						"description": "Refuse if this is no longer the newest run.",
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"clientRequestId": {
+						"description": "Stable idempotency key for a follow-up to an exact Attempt. Requires attemptId; retrying with the same key and body returns the stored message without duplicating it.",
 						"type": "string",
 						"format": "uuid",
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
