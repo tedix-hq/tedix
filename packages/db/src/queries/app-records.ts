@@ -271,6 +271,21 @@ type ToolSelectionOptions = {
 	endpointPrefixes?: string[];
 	toolIds?: string[];
 	projection?: "definition" | "contract";
+	/**
+	 * Set false when the caller never reads `inputSchemaChars` (metadata-only
+	 * listings): the contract projection then omits the per-row `input_schema`
+	 * size expression — `length(regexp_replace(...))` on Postgres — instead of
+	 * evaluating it for every returned row. Definition rows already carry the
+	 * real schema and never compute it. Internal callers only; the RPC input
+	 * schemas do not expose this flag.
+	 */
+	schemaChars?: boolean;
+	/**
+	 * Set false for an app-only surface: no tool statement is issued at all
+	 * and `tools` comes back empty. For callers that need the resolved app
+	 * (ownership, metadata) but discard its tool list.
+	 */
+	includeTools?: boolean;
 };
 
 type CatalogMcpSurface = {
@@ -662,7 +677,7 @@ function appSurfaceKey(slug: string, options?: ToolSelectionOptions): string {
 	// Sorted so two requests for the same set in a different order share a group.
 	const toolIds = [...(options?.toolIds ?? [])].sort().join(",");
 	const prefixes = [...(options?.endpointPrefixes ?? [])].sort().join(",");
-	return `${slug}\0${toolIds}\0${prefixes}\0${options?.projection ?? "definition"}`;
+	return `${slug}\0${toolIds}\0${prefixes}\0${options?.projection ?? "definition"}\0${options?.schemaChars === false ? "nochars" : "chars"}`;
 }
 
 /**
@@ -993,11 +1008,12 @@ export async function getAppsBySlugsWithTools(
 	>();
 	for (const [index, request] of requests.entries()) {
 		const app = resolvedApps[index];
-		if (!app) continue;
+		if (!app || request.includeTools === false) continue;
 		const options: ToolSelectionOptions = {
 			toolIds: request.toolIds,
 			endpointPrefixes: request.endpointPrefixes,
 			projection: request.projection,
+			schemaChars: request.schemaChars,
 		};
 		const signature = appSurfaceKey("", options);
 		const group = selectionGroups.get(signature) ?? { options, appIds: [] };
@@ -1041,10 +1057,14 @@ export async function getAppsBySlugsWithTools(
 							group.options.projection === "contract"
 								? {
 										...getColumns(appTools),
-										inputSchemaChars:
-											sql<number>`${coreStore(db) === "postgres" ? sql`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))` : sql`length(${appTools.inputSchema})`}`
-												.mapWith(Number)
-												.as("input_schema_chars"),
+										...(group.options.schemaChars === false
+											? {}
+											: {
+													inputSchemaChars:
+														sql<number>`${coreStore(db) === "postgres" ? sql`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))` : sql`length(${appTools.inputSchema})`}`
+															.mapWith(Number)
+															.as("input_schema_chars"),
+												}),
 										inputSchema: (coreStore(db) === "postgres"
 											? sql`'{"type":"object"}'::jsonb`
 											: sql`'{"type":"object"}'`
@@ -1112,6 +1132,7 @@ export async function getAppsBySlugsWithTools(
 			toolIds: request.toolIds,
 			endpointPrefixes: request.endpointPrefixes,
 			projection: request.projection,
+			schemaChars: request.schemaChars,
 		});
 		const tools = toolsBySelection.get(signature)?.get(app.id) ?? [];
 		const toolsWithCsp = tools.map((tool) => ({

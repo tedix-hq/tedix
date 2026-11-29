@@ -226,6 +226,50 @@ describe("getAppsBySlugsWithTools", () => {
 		}
 	});
 
+	it("omits per-row schema size math and skips the tool load for metadata-only requests", async () => {
+		const { client, sqlite, statements } = db();
+		try {
+			const large = JSON.stringify({
+				type: "object",
+				description: "x".repeat(100_000),
+			});
+			sqlite.prepare("UPDATE app_tools SET input_schema = ?").run(large);
+			const [noChars, appOnly, withChars] = await getAppsBySlugsWithTools(
+				client,
+				[
+					{ slug: "beta", projection: "contract", schemaChars: false },
+					{ slug: "alpha", projection: "contract", includeTools: false },
+					{ slug: "beta", projection: "contract" },
+				],
+			);
+			// Same rows in the same order; only the size expression is gone.
+			expect(noChars?.tools.map((tool) => tool.toolId)).toEqual(
+				withChars?.tools.map((tool) => tool.toolId),
+			);
+			expect(
+				noChars?.tools.every(
+					(tool) =>
+						tool.inputSchemaChars === undefined &&
+						(tool.inputSchema as { type?: string }).type === "object",
+				),
+			).toBe(true);
+			expect(
+				withChars?.tools.every(
+					(tool) => tool.inputSchemaChars === large.length,
+				),
+			).toBe(true);
+			expect(appOnly?.app.slug).toBe("alpha");
+			expect(appOnly?.tools).toEqual([]);
+			const toolReads = statements().filter((sql) => sql.includes("app_tools"));
+			expect(toolReads).toHaveLength(2);
+			expect(
+				toolReads.filter((sql) => sql.includes("input_schema_chars")),
+			).toHaveLength(1);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("keeps metadata and definition projections separate within a shared batch", async () => {
 		const { client, sqlite } = db();
 		try {

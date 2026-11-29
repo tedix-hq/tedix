@@ -181,17 +181,22 @@ export async function snapshotOrganizationGatewayToolContracts(
 	let gatewaysChanged = 0;
 
 	for (const [organizationId, selected] of gateways) {
+		// Only the gateway's `mcpConfig.aggregateApps` is read; its own tool
+		// rows are never touched, so no tool statement is issued at all.
 		const [gatewaySurface] = await getAppsBySlugsWithTools(db, [
 			{
 				slug: selected.slug,
 				hostOrganizationId: organizationId,
 				projection: "contract",
+				includeTools: false,
 			},
 		]);
 		if (!gatewaySurface) continue;
 		const gateway = gatewaySurface.app;
 		const gatewayConfig = gateway.metadata?.mcpConfig;
 		const entries = aggregateEntries(gatewayConfig?.aggregateApps);
+		// The snapshot keeps name/scope/capability/hash metadata, never
+		// `inputSchemaChars`, so the per-row schema-size expression is omitted.
 		const sources = await getAppsBySlugsWithTools(
 			db,
 			entries.map((entry) => ({
@@ -199,6 +204,7 @@ export async function snapshotOrganizationGatewayToolContracts(
 				appId: entry.appId,
 				hostOrganizationId: organizationId,
 				projection: "contract",
+				schemaChars: false,
 				toolIds: entry.toolIds,
 				endpointPrefixes: entry.endpointPrefixes,
 			})),

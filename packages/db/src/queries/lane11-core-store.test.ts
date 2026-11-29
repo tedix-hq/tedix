@@ -2324,17 +2324,33 @@ for (const store of stores) {
 				"record-null",
 				"record-one",
 			]);
-			const [contract, absent, definition] = await getAppsBySlugsWithTools(db, [
-				{
-					appId: "record-app",
-					slug: "ignored",
-					hostOrganizationId: "org",
-					projection: "contract",
-					toolIds: candidates,
-				},
-				{ slug: "absent-app" },
-				{ slug: "record-app" },
-			]);
+			const [contract, absent, definition, noChars, appOnly] =
+				await getAppsBySlugsWithTools(db, [
+					{
+						appId: "record-app",
+						slug: "ignored",
+						hostOrganizationId: "org",
+						projection: "contract",
+						toolIds: candidates,
+					},
+					{ slug: "absent-app" },
+					{ slug: "record-app" },
+					{
+						appId: "record-app",
+						slug: "ignored",
+						hostOrganizationId: "org",
+						projection: "contract",
+						schemaChars: false,
+						toolIds: candidates,
+					},
+					{
+						appId: "record-app",
+						slug: "ignored",
+						hostOrganizationId: "org",
+						projection: "contract",
+						includeTools: false,
+					},
+				]);
 			expect(absent).toBeNull();
 			expect(
 				contract?.tools.map((tool) => [
@@ -2347,6 +2363,18 @@ for (const store of stores) {
 				["record-one", { type: "object" }, JSON.stringify(schema).length],
 			]);
 			expect(definition?.tools[0]?.inputSchema).toEqual(schema);
+			expect(
+				noChars?.tools.map((tool) => [
+					tool.id,
+					tool.inputSchema,
+					tool.inputSchemaChars,
+				]),
+			).toEqual([
+				["record-null", { type: "object" }, undefined],
+				["record-one", { type: "object" }, undefined],
+			]);
+			expect(appOnly?.app.id).toBe("record-app");
+			expect(appOnly?.tools).toEqual([]);
 			const select = vi.spyOn(db, "select");
 			try {
 				expect(

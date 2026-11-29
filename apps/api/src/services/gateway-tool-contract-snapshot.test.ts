@@ -146,6 +146,23 @@ describe("organization gateway snapshot", () => {
 		await expect(
 			snapshotOrganizationGatewayToolContracts({} as never, store),
 		).resolves.toEqual({ gatewaysChecked: 1, gatewaysChanged: 1 });
+		// The gateway surface is metadata-only: no tool statement at all. The
+		// sources list drops the per-row schema-size expression the snapshot
+		// never reads.
+		expect(mocks.getAppsBySlugsWithTools).toHaveBeenNthCalledWith(1, {}, [
+			expect.objectContaining({
+				slug: "acme-unified",
+				projection: "contract",
+				includeTools: false,
+			}),
+		]);
+		expect(mocks.getAppsBySlugsWithTools).toHaveBeenNthCalledWith(2, {}, [
+			expect.objectContaining({
+				slug: "tedix",
+				projection: "contract",
+				schemaChars: false,
+			}),
+		]);
 		const written = JSON.parse(store.put.mock.calls[0]?.[1] as string);
 		expect(written.tools.map((tool: { name: string }) => tool.name)).toEqual([
 			"list_work_items",
