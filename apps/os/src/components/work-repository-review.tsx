@@ -1,6 +1,6 @@
 import { LoadingArea } from "@/components/loading-area";
 import { useWorkspaceVerificationPaused } from "@/lib/workspace-verification";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
 	WorkAttemptRepositoryLifecycleSchema,
@@ -91,6 +91,8 @@ export function WorkRepositoryReview({
 	workItemId,
 	attempt,
 	canvasWorkspaceId,
+	initialOpen = false,
+	initialFilePath,
 }: {
 	canvasWorkspaceId?: string;
 	workItemId: string;
@@ -99,6 +101,8 @@ export function WorkRepositoryReview({
 		finishedAt?: string | null;
 		metadata?: Record<string, unknown>;
 	};
+	initialOpen?: boolean;
+	initialFilePath?: string;
 }) {
 	const verificationPaused = useWorkspaceVerificationPaused();
 	const authority = useOsOperationalContext().data?.authority;
@@ -119,11 +123,26 @@ export function WorkRepositoryReview({
 		lifecycle.success,
 	);
 	const head = lifecycle.success ? lifecycle.data.headRevision : "0".repeat(40);
-	const [open, setOpen] = useState(false);
-	const [path, setPath] = useState("");
-	const [file, setFile] = useState<string | null>(null);
+	const initialDir = initialFilePath
+		? initialFilePath.split("/").slice(0, -1).join("/")
+		: "";
+	const [open, setOpen] = useState(() =>
+		Boolean((initialOpen || initialFilePath) && allowed && available),
+	);
+	const [path, setPath] = useState(initialDir);
+	const [file, setFile] = useState<string | null>(initialFilePath ?? null);
 	const [history, setHistory] = useState(false);
 	const [offset, setOffset] = useState(0);
+	useEffect(() => {
+		if ((initialOpen || initialFilePath) && allowed && available) {
+			setOpen(true);
+			if (initialFilePath) {
+				setHistory(false);
+				setPath(initialFilePath.split("/").slice(0, -1).join("/"));
+				setFile(initialFilePath);
+			}
+		}
+	}, [initialOpen, initialFilePath, allowed, available]);
 	const input = {
 		id: workItemId,
 		attemptId: attempt.id,
@@ -153,7 +172,16 @@ export function WorkRepositoryReview({
 			file !== null &&
 			!history,
 	});
-	if (!allowed || !attempt.metadata?.repository) return null;
+	if (!allowed)
+		return initialOpen || initialFilePath ? (
+			<div role="status">
+				<Text role="label" tone="secondary">
+					Repository review requires owner or admin access and secrets
+					management permission.
+				</Text>
+			</div>
+		) : null;
+	if (!attempt.metadata?.repository) return null;
 	const canvasLink = canvasWorkspaceId ? (
 		<Link
 			href={`/workspace/${canvasWorkspaceId}?workpiece=${encodeURIComponent(canvasDocKey({ type: "repository", id: workItemId, attemptId: attempt.id }))}&pane=workpiece`}

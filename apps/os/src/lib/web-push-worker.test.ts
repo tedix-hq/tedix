@@ -155,6 +155,7 @@ describe("push service worker", () => {
 		for (const url of [
 			"//evil.example.test/workspace/00000000-0000-4000-8000-0000000000a1",
 			"/workspace/../settings",
+			"/work/items/../settings",
 			"/settings",
 		]) {
 			await w.dispatch("notificationclick", {
@@ -164,6 +165,55 @@ describe("push service worker", () => {
 				"https://team.os.example.test/work?view=deck",
 			);
 		}
+	});
+	it("reopens exact coding approval, question, and changed-file URLs in background and foreground", async () => {
+		const paths = [
+			"/work/approvals?proposal=00000000-0000-4000-8000-000000000011",
+			"/work/approvals?approval=00000000-0000-4000-8000-000000000012",
+			"/work/interactions/00000000-0000-4000-8000-000000000022",
+			"/work/items/00000000-0000-4000-8000-000000000033?attempt=00000000-0000-4000-8000-000000000044&file=src%2Fapp.ts",
+		];
+		// Background: no window open -> openWindow
+		const bg = worker();
+		for (const path of paths) {
+			await bg.dispatch("push", {
+				data: {
+					json: () => ({
+						title: "Approval needed",
+						body: "A coding approval is waiting for you in Tedix.",
+						url: path,
+					}),
+				},
+			});
+			expect(bg.showNotification).toHaveBeenLastCalledWith(
+				"Approval needed",
+				expect.objectContaining({ data: { url: path } }),
+			);
+			await bg.dispatch("notificationclick", {
+				notification: { close: vi.fn(), data: { url: path } },
+			});
+			expect(bg.openWindow).toHaveBeenLastCalledWith(
+				`https://team.os.example.test${path}`,
+			);
+		}
+		// Foreground: existing visible window on another page -> navigate + focus
+		const navigate = vi.fn(async () => {});
+		const focus = vi.fn(async () => {});
+		const fgClient = {
+			url: "https://team.os.example.test/work?view=deck",
+			visibilityState: "visible",
+			focused: true,
+			navigate,
+			focus,
+		};
+		const fg = worker([fgClient]);
+		await fg.dispatch("notificationclick", {
+			notification: { close: vi.fn(), data: { url: paths[3] } },
+		});
+		expect(navigate).toHaveBeenCalledWith(
+			`https://team.os.example.test${paths[3]}`,
+		);
+		expect(focus).toHaveBeenCalled();
 	});
 	it("ignores malformed push payloads", async () => {
 		const w = worker();

@@ -2,14 +2,27 @@
 self.addEventListener("activate", (event) =>
 	event.waitUntil(self.clients.claim()),
 );
-// A notification opens Decisions, or the workspace it is about. Anything else
-// a payload names, another site included, falls back to Decisions.
+// A notification opens Decisions, or the exact workspace / Work coding target
+// (approval, question, or Attempt changed file) it is about. Anything else a
+// payload names, another site included, falls back to Decisions.
 const DECK_PATH = "/work?view=deck";
+const ALLOWED_PATH =
+	/^(\/workspace\/[0-9a-f-]{36}|\/work\/interactions\/[0-9a-f-]{36}|\/work\/items\/[0-9a-f-]{36}|\/work\/approvals)$/i;
+const SAFE_QUERY = /^(\?[A-Za-z0-9=&%:._/-]*)?$/;
 function notificationPath(url) {
-	return typeof url === "string" &&
-		/^\/workspace\/[0-9a-f-]{36}(\?[A-Za-z0-9=&%:._-]*)?$/.test(url)
-		? url
-		: DECK_PATH;
+	if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//"))
+		return DECK_PATH;
+	if (url.includes("..") || url.includes("\\")) return DECK_PATH;
+	let parsed;
+	try {
+		parsed = new URL(url, self.location.origin);
+	} catch {
+		return DECK_PATH;
+	}
+	if (parsed.origin !== self.location.origin) return DECK_PATH;
+	if (!ALLOWED_PATH.test(parsed.pathname)) return DECK_PATH;
+	if (!SAFE_QUERY.test(parsed.search)) return DECK_PATH;
+	return `${parsed.pathname}${parsed.search}`;
 }
 self.addEventListener("push", (event) => {
 	event.waitUntil(
@@ -88,12 +101,21 @@ self.addEventListener("notificationclick", (event) => {
 				type: "window",
 				includeUncontrolled: true,
 			});
-			const client = clients.find(
+			const sameOriginClients = clients.filter(
 				(client) => new URL(client.url).origin === self.location.origin,
 			);
+			const client =
+				sameOriginClients.find(
+					(candidate) =>
+						candidate.focused || candidate.visibilityState === "visible",
+				) ?? sameOriginClients[0];
 			if (client) {
-				await client.navigate(url);
-				await client.focus();
+				try {
+					await client.navigate(url);
+					await client.focus();
+				} catch {
+					await self.clients.openWindow(url);
+				}
 			} else await self.clients.openWindow(url);
 		})(),
 	);

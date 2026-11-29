@@ -186,6 +186,23 @@ const proposeProcedure = requestOs.propose.handler(
 					);
 				context.waitUntil?.(wake);
 			}
+			if (proposal.approverType === "user") {
+				const push = import("../../services/work-coding-push")
+					.then(({ deliverWorkApprovalPush }) =>
+						deliverWorkApprovalPush(context, {
+							id: proposal.id,
+							orgId: proposal.orgId,
+							approverType: proposal.approverType,
+							approverId: proposal.approverId,
+						}),
+					)
+					.catch((error) =>
+						console.warn("[work-approval] web push failed", {
+							exception: safeExceptionTopology(error),
+						}),
+					);
+				context.waitUntil?.(push);
+			}
 			return proposalOutput(proposal);
 		} catch (error) {
 			rethrowApprovalError(error);

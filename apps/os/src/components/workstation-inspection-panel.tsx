@@ -7,7 +7,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -74,10 +74,14 @@ export function WorkstationInspectionPanel({
 	workItemId,
 	attemptId,
 	onReference,
+	initialOpen = false,
+	initialFilePath,
 }: {
 	workItemId: string;
 	attemptId: string;
 	onReference?: (reference: string) => void;
+	initialOpen?: boolean;
+	initialFilePath?: string;
 }) {
 	const operationalContext = useOsOperationalContext();
 	const authority = operationalContext.data?.authority;
@@ -85,12 +89,20 @@ export function WorkstationInspectionPanel({
 		(authority?.role === "owner" || authority?.role === "admin") &&
 		authority.permissions.includes("secrets:manage"),
 	);
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(
+		() => Boolean(initialOpen || initialFilePath) && canInspectRawRepository,
+	);
 	const [selected, setSelected] = useState<{
 		path: string;
 		data: Awaited<ReturnType<typeof osApi.workItems.inspectAttemptRepository>>;
 	} | null>(null);
 	const request = useRef(0);
+	const autoOpenedFile = useRef<string | null>(null);
+	useEffect(() => {
+		if ((initialOpen || initialFilePath) && canInspectRawRepository) {
+			setOpen(true);
+		}
+	}, [initialOpen, initialFilePath, canInspectRawRepository]);
 	const status = useQuery({
 		...workstationInspectionStatusQueryOptions(workItemId, attemptId),
 		enabled: open && canInspectRawRepository,
@@ -114,6 +126,28 @@ export function WorkstationInspectionPanel({
 	const inventory = status.data
 		? decodeWorkstationInventory(status.data)
 		: null;
+	useEffect(() => {
+		if (
+			!open ||
+			!canInspectRawRepository ||
+			!initialFilePath ||
+			!inventory ||
+			autoOpenedFile.current === initialFilePath
+		)
+			return;
+		const match = inventory.find((entry) => entry.path === initialFilePath);
+		autoOpenedFile.current = initialFilePath;
+		if (match) {
+			content.mutate({ entry: match, token: ++request.current });
+		}
+	}, [open, canInspectRawRepository, initialFilePath, inventory, content]);
+	const missingFocusedFile = Boolean(
+		initialFilePath &&
+		status.isSuccess &&
+		!status.isFetching &&
+		inventory &&
+		!inventory.some((entry) => entry.path === initialFilePath),
+	);
 	const selectedIsCurrent =
 		selected && status.data
 			? sameInspectionProvenance(status.data, selected.data)
@@ -172,6 +206,14 @@ export function WorkstationInspectionPanel({
 			</CollapsibleTrigger>
 			<CollapsibleContent>
 				<div className="min-w-0">
+					{missingFocusedFile ? (
+						<div role="status" data-stale-notification="true" className="mt-2">
+							<Text role="label" tone="secondary">
+								The file from this notification ({initialFilePath}) is no longer
+								in the current working tree changes.
+							</Text>
+						</div>
+					) : null}
 					{status.isPending ? (
 						<LoadingArea className="h-20" label="Loading changes" />
 					) : status.isError ? (

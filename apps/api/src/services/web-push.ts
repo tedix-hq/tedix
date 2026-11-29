@@ -1,6 +1,7 @@
 import { buildPushPayload } from "@block65/webcrypto-web-push";
 import {
 	activeWorkspaceMutes,
+	codingApprovalPushPayload,
 	WebPushPreferencesSchema,
 	WebPushSubscriptionSchema,
 	webPushTemplate,
@@ -190,11 +191,21 @@ async function deliverToMember(
 	)
 		return;
 	const template = webPushTemplate(kind);
+	const approvalId =
+		kind === "approval" &&
+		typeof event.payload?.approvalId === "string" &&
+		/^[0-9a-f-]{36}$/i.test(event.payload.approvalId)
+			? event.payload.approvalId
+			: null;
 	await sendPushToDevices(context, scope, keys, {
 		title: template.title ?? "",
 		body: template.body ?? "",
-		url: template.url,
-		conversationId: event.conversationId,
+		url: approvalId
+			? codingApprovalPushPayload({ approvalId }).url
+			: template.url,
+		conversationId: approvalId
+			? codingApprovalPushPayload({ approvalId }).conversationId
+			: event.conversationId,
 		tag: event.id,
 	});
 }

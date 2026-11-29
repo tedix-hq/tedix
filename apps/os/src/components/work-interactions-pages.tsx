@@ -60,6 +60,7 @@ import {
 	workUrgentInteractionsQueryOptions,
 } from "@/lib/os-query-options";
 import { useDocumentTitle } from "@/lib/use-document-title";
+import { usePushConversation } from "@/lib/use-push-conversation";
 import {
 	FormPicker,
 	useEpicOptions,
@@ -781,6 +782,7 @@ export function WorkInteractionsPage() {
 
 export function WorkInteractionPage({ requestId }: { requestId: string }) {
 	useOsFormattingPreferences();
+	const visibilityRef = usePushConversation(`work-interaction:${requestId}`);
 	const query = useQuery(workInteractionDetailQueryOptions(requestId));
 	const names = useWorkPrincipalNames(query.data?.request.orgId);
 	const request = query.data?.request;
@@ -789,18 +791,20 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 		request ? `${interactionSubject(request)} · Requests` : "Request · Work",
 	);
 	return (
-		<Page width="lg">
-			<PageBack render={<Link href="/work?view=deck" />}>Decisions</PageBack>
-			<WorkInteractionDecisionCard
-				deliveryText={answerDeliveryLine(request?.metadata)?.text}
-				requestId={requestId}
-				askedBy={
-					request
-						? names.get(`${request.creatorType}:${request.creatorId}`)
-						: undefined
-				}
-				drafterName={draft ? names.get(`tedi:${draft.drafterId}`) : undefined}
-			/>
-		</Page>
+		<div ref={visibilityRef}>
+			<Page width="lg">
+				<PageBack render={<Link href="/work?view=deck" />}>Decisions</PageBack>
+				<WorkInteractionDecisionCard
+					deliveryText={answerDeliveryLine(request?.metadata)?.text}
+					requestId={requestId}
+					askedBy={
+						request
+							? names.get(`${request.creatorType}:${request.creatorId}`)
+							: undefined
+					}
+					drafterName={draft ? names.get(`tedi:${draft.drafterId}`) : undefined}
+				/>
+			</Page>
+		</div>
 	);
 }

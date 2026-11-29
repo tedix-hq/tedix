@@ -106,6 +106,32 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 				steps: input.steps,
 				appliedMessageIds: input.appliedMessageIds,
 			});
+			if (
+				result.accepted > 0 &&
+				workItem.accountableOwnerType === "user" &&
+				workItem.accountableOwnerId &&
+				input.steps.some(
+					(step) => step.kind === "file_change" || step.kind === "question",
+				)
+			) {
+				const accountableOwnerId = workItem.accountableOwnerId;
+				const push = import("../../../services/work-coding-push")
+					.then(({ deliverWorkAttemptStepPush }) =>
+						deliverWorkAttemptStepPush(context, {
+							workItem: {
+								id: workItem.id,
+								orgId: workItem.orgId,
+								projectId: workItem.projectId,
+								accountableOwnerType: "user",
+								accountableOwnerId,
+							},
+							attemptId: input.attemptId,
+							steps: input.steps,
+						}),
+					)
+					.catch(() => {});
+				context.waitUntil?.(push);
+			}
 			return {
 				approvalWait:
 					executor.type === "external_agent"

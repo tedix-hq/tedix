@@ -98,3 +98,109 @@ export function webPushTemplate(kind: WebPushKind) {
 	}[kind];
 	return { title: text[0], body: text[1], url: "/work?view=deck" };
 }
+
+/**
+ * Relative repository file path safe to carry in a deep-link query parameter.
+ * Rejects absolute paths, traversal segments, backslashes, and control chars.
+ */
+export function isSafeAttemptFilePath(path: string): boolean {
+	if (!path || path.length > 500) return false;
+	if (path.startsWith("/") || path.includes("\\")) return false;
+	if (/[\u0000-\u001f\u007f]/.test(path)) return false;
+	const segments = path.split("/");
+	return segments.every(
+		(segment) => segment.length > 0 && segment !== "." && segment !== "..",
+	);
+}
+
+export interface CodingPushMessage {
+	title: string;
+	body: string;
+	url: string;
+	conversationId: string;
+	tag: string;
+}
+
+/**
+ * Private push payload for a coding approval. Never carries titles, prompts,
+ * commands, arguments, or repository content in the visible notification text.
+ */
+export function codingApprovalPushPayload(
+	target:
+		| { proposalId: string }
+		| { interactionId: string }
+		| { approvalId: string },
+): CodingPushMessage {
+	if ("interactionId" in target) {
+		return {
+			title: "Approval needed",
+			body: "A coding approval is waiting for you in Tedix.",
+			url: `/work/interactions/${target.interactionId}`,
+			conversationId: `work-interaction:${target.interactionId}`,
+			tag: `work-interaction:${target.interactionId}`,
+		};
+	}
+	if ("proposalId" in target) {
+		return {
+			title: "Approval needed",
+			body: "A decision is waiting for you in Tedix.",
+			url: `/work/approvals?proposal=${encodeURIComponent(target.proposalId)}`,
+			conversationId: `work-approval:${target.proposalId}`,
+			tag: `work-approval:${target.proposalId}`,
+		};
+	}
+	return {
+		title: "Approval needed",
+		body: "A decision is waiting for you in Tedix.",
+		url: `/work/approvals?approval=${encodeURIComponent(target.approvalId)}`,
+		conversationId: `work-approval:${target.approvalId}`,
+		tag: `work-approval:${target.approvalId}`,
+	};
+}
+
+/**
+ * Private push payload for a coding question. Never carries the question text
+ * or Work Item title.
+ */
+export function codingQuestionPushPayload(
+	target: { interactionId: string } | { workItemId: string; attemptId: string },
+): CodingPushMessage {
+	if ("interactionId" in target) {
+		return {
+			title: "Your input is needed",
+			body: "Open Tedix to answer a coding question.",
+			url: `/work/interactions/${target.interactionId}`,
+			conversationId: `work-interaction:${target.interactionId}`,
+			tag: `work-interaction:${target.interactionId}`,
+		};
+	}
+	return {
+		title: "Your input is needed",
+		body: "Open Tedix to answer a question on this run.",
+		url: `/work/items/${target.workItemId}?attempt=${encodeURIComponent(target.attemptId)}`,
+		conversationId: `work-item:${target.workItemId}`,
+		tag: `work-attempt-question:${target.workItemId}:${target.attemptId}`,
+	};
+}
+
+/**
+ * Private push payload for a changed file on an Attempt. Never carries file
+ * contents, diffs, file paths, or Work Item titles in visible notification text.
+ */
+export function codingChangedFilePushPayload(input: {
+	workItemId: string;
+	attemptId: string;
+	filePath?: string;
+}): CodingPushMessage {
+	const fileParam =
+		input.filePath && isSafeAttemptFilePath(input.filePath)
+			? `&file=${encodeURIComponent(input.filePath)}`
+			: "";
+	return {
+		title: "Changes ready to review",
+		body: "Open Tedix to review a changed file on this run.",
+		url: `/work/items/${input.workItemId}?attempt=${encodeURIComponent(input.attemptId)}${fileParam}`,
+		conversationId: `work-item:${input.workItemId}`,
+		tag: `work-attempt-file:${input.workItemId}:${input.attemptId}`,
+	};
+}

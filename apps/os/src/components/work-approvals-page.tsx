@@ -74,6 +74,7 @@ import {
 } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { usePushConversation } from "@/lib/use-push-conversation";
 import {
 	ApprovalRequestError,
 	MutationError,
@@ -123,60 +124,79 @@ export function expiryLabel(expiresAt: string, now = new Date()): string {
 		: `expires ${relativeTime(expiresAt, now)}`;
 }
 
-export function WorkApprovalsPage() {
+export function WorkApprovalsPage({
+	focusProposalId,
+	focusApprovalId,
+}: {
+	focusProposalId?: string;
+	focusApprovalId?: string;
+} = {}) {
 	useOsFormattingPreferences();
+	const visibilityKey = focusProposalId
+		? `work-approval:${focusProposalId}`
+		: focusApprovalId
+			? `work-approval:${focusApprovalId}`
+			: null;
+	const visibilityRef = usePushConversation(visibilityKey);
 	const inbox = useApprovalInbox();
 	const { workStartPending, count: waiting } = inbox;
 	const [tab, setTab] = useState<ApprovalsTab>("needs-you");
 	return (
-		<Page width="lg">
-			<WorkPageHeader
-				title="Approvals"
-				description="Review requests, manage what can run automatically, and see past decisions."
-			/>
-			<Tabs
-				className="gap-0"
-				onValueChange={(value) => setTab(value as ApprovalsTab)}
-				value={tab}
-			>
-				<TabsList aria-label="Approvals" variant="line">
-					<TabsTrigger className="px-2!" value="needs-you">
-						Needs you
-						{waiting > 0 ? (
-							<Badge className="ml-1.5 tabular-nums" variant="secondary">
-								{waiting}
-							</Badge>
-						) : null}
-					</TabsTrigger>
-					<TabsTrigger className="px-2!" value="auto">
-						Automatic rules
-					</TabsTrigger>
-					<TabsTrigger className="px-2!" value="history">
-						History
-					</TabsTrigger>
-				</TabsList>
-				<TabsContent className="pt-4" value="needs-you">
-					<NeedsYou inbox={inbox} workStartPending={workStartPending} />
-				</TabsContent>
-				<TabsContent className="pt-2 pb-28 md:pb-16" value="auto">
-					<Text as="p" className="m-0 pb-1" role="body" tone="secondary">
-						Choose what can run without asking each time. Existing permissions
-						and safeguards still apply.
-					</Text>
-					<ActivityAutoApproval canChange={inbox.canDecide} />
-				</TabsContent>
-				<TabsContent className="pt-2 pb-28 md:pb-16" value="history">
-					<ActivityHistory
-						canRetry={inbox.canDecide}
-						tediNames={inbox.tediNames}
-					/>
-					<div className="px-4 py-3">
-						<ApprovalProvenanceHistory />
-					</div>
-					<WorkStartHistory />
-				</TabsContent>
-			</Tabs>
-		</Page>
+		<div ref={visibilityRef}>
+			<Page width="lg">
+				<WorkPageHeader
+					title="Approvals"
+					description="Review requests, manage what can run automatically, and see past decisions."
+				/>
+				<Tabs
+					className="gap-0"
+					onValueChange={(value) => setTab(value as ApprovalsTab)}
+					value={tab}
+				>
+					<TabsList aria-label="Approvals" variant="line">
+						<TabsTrigger className="px-2!" value="needs-you">
+							Needs you
+							{waiting > 0 ? (
+								<Badge className="ml-1.5 tabular-nums" variant="secondary">
+									{waiting}
+								</Badge>
+							) : null}
+						</TabsTrigger>
+						<TabsTrigger className="px-2!" value="auto">
+							Automatic rules
+						</TabsTrigger>
+						<TabsTrigger className="px-2!" value="history">
+							History
+						</TabsTrigger>
+					</TabsList>
+					<TabsContent className="pt-4" value="needs-you">
+						<NeedsYou
+							inbox={inbox}
+							workStartPending={workStartPending}
+							focusProposalId={focusProposalId}
+							focusApprovalId={focusApprovalId}
+						/>
+					</TabsContent>
+					<TabsContent className="pt-2 pb-28 md:pb-16" value="auto">
+						<Text as="p" className="m-0 pb-1" role="body" tone="secondary">
+							Choose what can run without asking each time. Existing permissions
+							and safeguards still apply.
+						</Text>
+						<ActivityAutoApproval canChange={inbox.canDecide} />
+					</TabsContent>
+					<TabsContent className="pt-2 pb-28 md:pb-16" value="history">
+						<ActivityHistory
+							canRetry={inbox.canDecide}
+							tediNames={inbox.tediNames}
+						/>
+						<div className="px-4 py-3">
+							<ApprovalProvenanceHistory />
+						</div>
+						<WorkStartHistory />
+					</TabsContent>
+				</Tabs>
+			</Page>
+		</div>
 	);
 }
 
@@ -188,9 +208,13 @@ type WorkStartRow = Awaited<
 function NeedsYou({
 	inbox,
 	workStartPending,
+	focusProposalId,
+	focusApprovalId,
 }: {
 	inbox: Inbox;
 	workStartPending: readonly WorkStartRow[];
+	focusProposalId?: string;
+	focusApprovalId?: string;
 }) {
 	const rows = collapseIdenticalItems(inbox.items);
 	const recommended = inbox.items.filter(
@@ -198,6 +222,35 @@ function NeedsYou({
 	);
 	const [confirmBulk, setConfirmBulk] = useState(false);
 	const total = inbox.count;
+	const hasFocusedProposal = Boolean(
+		focusProposalId &&
+		workStartPending.some((row) => row.proposal.id === focusProposalId),
+	);
+	const hasFocusedApproval = Boolean(
+		focusApprovalId &&
+		inbox.items.some(
+			(item) =>
+				item.target.plane === "runtime" &&
+				item.target.approvalId === focusApprovalId,
+		),
+	);
+	const staleFocusedNotification =
+		!inbox.loading &&
+		!inbox.readError &&
+		((Boolean(focusProposalId) && !hasFocusedProposal) ||
+			(Boolean(focusApprovalId) && !hasFocusedApproval));
+	useEffect(() => {
+		if (!focusProposalId && !focusApprovalId) return;
+		const element = document.querySelector('[data-focused-approval="true"]');
+		if (element && "scrollIntoView" in element) {
+			element.scrollIntoView({ block: "center" });
+		}
+	}, [
+		focusProposalId,
+		focusApprovalId,
+		hasFocusedProposal,
+		hasFocusedApproval,
+	]);
 	// The card leaves the list once decided, so the result is a toast that
 	// shows wherever the person has scrolled to.
 	async function decide(
@@ -222,6 +275,19 @@ function NeedsYou({
 				canRetry={inbox.canDecide}
 				tediNames={inbox.tediNames}
 			/>
+			{staleFocusedNotification ? (
+				<Surface
+					className="p-3"
+					data-stale-notification="true"
+					role="status"
+					tier="panel"
+				>
+					<Text as="p" className="m-0" role="body" tone="secondary">
+						This approval notification is no longer active. It may have already
+						been decided, expired, or you may no longer have access.
+					</Text>
+				</Surface>
+			) : null}
 			{inbox.error ? (
 				<Text as="p" className="m-0" role="body" tone="error">
 					The decision could not be saved:{" "}
@@ -302,6 +368,14 @@ function NeedsYou({
 							{rows.map((row) => (
 								<ApprovalCard
 									busy={row.some((item) => inbox.isPending(item.key))}
+									focused={Boolean(
+										focusApprovalId &&
+										row.some(
+											(item) =>
+												item.target.plane === "runtime" &&
+												item.target.approvalId === focusApprovalId,
+										),
+									)}
 									key={row[0]!.key}
 									onDecide={(choice) => void decide(row, choice)}
 									onRefresh={() => void inbox.refresh()}
@@ -316,7 +390,10 @@ function NeedsYou({
 						</Text>
 					) : null}
 					{workStartPending.length > 0 ? (
-						<WorkStartCards rows={workStartPending} />
+						<WorkStartCards
+							rows={workStartPending}
+							focusProposalId={focusProposalId}
+						/>
 					) : null}
 				</>
 			)}
@@ -328,11 +405,13 @@ function NeedsYou({
 function ApprovalCard({
 	row,
 	busy,
+	focused = false,
 	onDecide,
 	onRefresh,
 }: {
 	row: readonly ApprovalListItem[];
 	busy: boolean;
+	focused?: boolean;
 	onDecide: (choice: "approved" | "rejected") => void;
 	onRefresh: () => void;
 }) {
@@ -348,8 +427,13 @@ function ApprovalCard({
 	return (
 		<Surface
 			aria-label={title}
-			className="grid min-w-0 gap-3 p-4"
+			className={
+				focused
+					? "grid min-w-0 gap-3 p-4 ring-2 ring-kumo-accent"
+					: "grid min-w-0 gap-3 p-4"
+			}
 			data-approval-card=""
+			data-focused-approval={focused ? "true" : undefined}
 			render={<li />}
 		>
 			<div className="flex min-w-0 items-start gap-3">
@@ -664,7 +748,13 @@ function useWorkStartDecision() {
 	});
 }
 
-function WorkStartCards({ rows }: { rows: readonly WorkStartRow[] }) {
+function WorkStartCards({
+	rows,
+	focusProposalId,
+}: {
+	rows: readonly WorkStartRow[];
+	focusProposalId?: string;
+}) {
 	const decide = useWorkStartDecision();
 	return (
 		<section aria-labelledby="work-start-title" className="grid gap-2">
@@ -678,105 +768,116 @@ function WorkStartCards({ rows }: { rows: readonly WorkStartRow[] }) {
 				Work waiting to start
 			</Text>
 			<ul className="m-0 grid list-none gap-3 p-0">
-				{rows.map(({ proposal, workItem }) => (
-					<Surface
-						className="grid min-w-0 gap-3 p-4"
-						data-approval-card=""
-						key={proposal.id}
-						render={<li />}
-					>
-						<div className="flex min-w-0 items-start justify-between gap-3">
-							<div className="grid min-w-0 gap-1">
-								<Text
-									as="h3"
-									className="m-0 break-words"
-									role="body"
-									tone="strong"
+				{rows.map(({ proposal, workItem }) => {
+					const focused = focusProposalId === proposal.id;
+					return (
+						<Surface
+							className={
+								focused
+									? "grid min-w-0 gap-3 p-4 ring-2 ring-kumo-accent"
+									: "grid min-w-0 gap-3 p-4"
+							}
+							data-approval-card=""
+							data-focused-approval={focused ? "true" : undefined}
+							key={proposal.id}
+							render={<li />}
+						>
+							<div className="flex min-w-0 items-start justify-between gap-3">
+								<div className="grid min-w-0 gap-1">
+									<Text
+										as="h3"
+										className="m-0 break-words"
+										role="body"
+										tone="strong"
+									>
+										Start{" "}
+										{workItem ? (
+											<Link
+												variant="record"
+												href={`/work/items/${workItem.id}`}
+											>
+												{workItem.title}
+											</Link>
+										) : (
+											"a Work item"
+										)}
+									</Text>
+									<Text
+										as="p"
+										className="m-0 break-words"
+										role="label"
+										tone="secondary"
+									>
+										{sanitizeUntrustedText(proposal.requestRationale)}
+									</Text>
+								</div>
+								<Badge
+									className="shrink-0"
+									title={`Expires ${absoluteTime(proposal.expiresAt)}`}
+									variant="outline"
 								>
-									Start{" "}
-									{workItem ? (
-										<Link variant="record" href={`/work/items/${workItem.id}`}>
-											{workItem.title}
-										</Link>
-									) : (
-										"a Work item"
-									)}
-								</Text>
-								<Text
-									as="p"
-									className="m-0 break-words"
-									role="label"
-									tone="secondary"
-								>
-									{sanitizeUntrustedText(proposal.requestRationale)}
-								</Text>
+									{expiryLabel(proposal.expiresAt)}
+								</Badge>
 							</div>
-							<Badge
-								className="shrink-0"
-								title={`Expires ${absoluteTime(proposal.expiresAt)}`}
-								variant="outline"
-							>
-								{expiryLabel(proposal.expiresAt)}
-							</Badge>
-						</div>
-						<Text as="p" className="m-0" role="body">
-							<span className="text-kumo-subtle">If you approve: </span>
-							the Work item may start with the scope it asked for.
-						</Text>
-						<div className="flex flex-wrap gap-2">
-							<Button
-								disabled={decide.isPending}
-								icon={<Check size={14} />}
-								onClick={() =>
-									decide.mutate({
-										proposalId: proposal.id,
-										version: proposal.version,
-										decision: "approved",
-										workItemId: proposal.workItemId,
-									})
-								}
-							>
-								Approve
-							</Button>
-							<Button
-								disabled={decide.isPending}
-								icon={<X size={14} />}
-								onClick={() =>
-									decide.mutate({
-										proposalId: proposal.id,
-										version: proposal.version,
-										decision: "rejected",
-										workItemId: proposal.workItemId,
-									})
-								}
-								variant="secondary"
-							>
-								Reject
-							</Button>
-						</div>
-						<Collapsible>
-							<CollapsibleDefaultTrigger className="-mx-2 w-fit px-2 text-kumo-subtle">
-								Details
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent>
-								<CodeBlock
-									className="mt-2 max-h-64 overflow-auto"
-									code={JSON.stringify(
-										{
-											action: proposal.action,
-											authority: proposal.authorityKey,
-											proposal: proposal.proposal,
-										},
-										null,
-										2,
-									)}
-									lang="json"
-									showCopyButton
-								/>
-							</CollapsibleDefaultContent>
-						</Collapsible>
-					</Surface>
-				))}
+							<Text as="p" className="m-0" role="body">
+								<span className="text-kumo-subtle">If you approve: </span>
+								the Work item may start with the scope it asked for.
+							</Text>
+							<div className="flex flex-wrap gap-2">
+								<Button
+									disabled={decide.isPending}
+									icon={<Check size={14} />}
+									onClick={() =>
+										decide.mutate({
+											proposalId: proposal.id,
+											version: proposal.version,
+											decision: "approved",
+											workItemId: proposal.workItemId,
+										})
+									}
+								>
+									Approve
+								</Button>
+								<Button
+									disabled={decide.isPending}
+									icon={<X size={14} />}
+									onClick={() =>
+										decide.mutate({
+											proposalId: proposal.id,
+											version: proposal.version,
+											decision: "rejected",
+											workItemId: proposal.workItemId,
+										})
+									}
+									variant="secondary"
+								>
+									Reject
+								</Button>
+							</div>
+							<Collapsible>
+								<CollapsibleDefaultTrigger className="-mx-2 w-fit px-2 text-kumo-subtle">
+									Details
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent>
+									<CodeBlock
+										className="mt-2 max-h-64 overflow-auto"
+										code={JSON.stringify(
+											{
+												action: proposal.action,
+												authority: proposal.authorityKey,
+												proposal: proposal.proposal,
+											},
+											null,
+											2,
+										)}
+										lang="json"
+										showCopyButton
+									/>
+								</CollapsibleDefaultContent>
+							</Collapsible>
+						</Surface>
+					);
+				})}
 			</ul>
 			{decide.isSuccess ? (
 				<div role="status">

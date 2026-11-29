@@ -732,6 +732,28 @@ const createProcedure = writeOs.create.handler(async ({ input, context }) => {
 			}
 		}
 		await queueDeckCuration(context, created, actor);
+		if (created.targetType === "user" && created.targetId) {
+			const targetId = created.targetId;
+			const push = import("../../services/work-coding-push")
+				.then(({ deliverWorkInteractionPush }) =>
+					deliverWorkInteractionPush(context, {
+						id: created.id,
+						orgId: created.orgId,
+						workItemId: created.workItemId,
+						projectId: created.projectId,
+						targetType: "user",
+						targetId,
+						metadata: created.metadata,
+					}),
+				)
+				.catch((error: unknown) =>
+					console.warn("[work-interaction] web push failed", {
+						requestId: created.id,
+						exception: safeExceptionTopology(error),
+					}),
+				);
+			context.waitUntil?.(push);
+		}
 		return requestOutput(created);
 	} catch (error) {
 		rethrowInteractionError(error);

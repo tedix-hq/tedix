@@ -198,6 +198,8 @@ export function WorkItemRunView({
 	stopError,
 	history,
 	readOnly = false,
+	focusAttemptId,
+	focusFilePath,
 }: {
 	workItemId?: string;
 	run: ListWorkAttemptStepsResult;
@@ -208,6 +210,8 @@ export function WorkItemRunView({
 	onSavedDraftChange?: (draft: WorkRunDraft | null) => void;
 	history?: React.ReactNode;
 	readOnly?: boolean;
+	focusAttemptId?: string;
+	focusFilePath?: string;
 	/** `type:id` to display name. */
 	names?: ReadonlyMap<string, string>;
 	/** The signed-in person; their own messages read as "You". */
@@ -359,6 +363,13 @@ export function WorkItemRunView({
 			element.scrollTop = element.scrollHeight;
 	}, [entries.length]);
 
+	const isFocusedLiveAttempt = Boolean(
+		focusAttemptId && run.live && run.attemptId === focusAttemptId,
+	);
+	const isStaleAttemptNotification = Boolean(
+		focusAttemptId && (!run.live || run.attemptId !== focusAttemptId),
+	);
+
 	return (
 		<PageSection aria-label="Run" data-run-live={run.live}>
 			<SectionHeader>
@@ -367,6 +378,18 @@ export function WorkItemRunView({
 				</SectionHeading>
 				{history}
 			</SectionHeader>
+			{isStaleAttemptNotification ? (
+				<p
+					role="status"
+					data-stale-notification="true"
+					className="m-0 rounded border border-kumo-hairline px-3 py-2 text-kumo-subtle text-sm"
+				>
+					This notification is for an earlier or finished run (
+					{focusAttemptId?.slice(0, 8)})
+					{focusFilePath ? ` · ${focusFilePath}` : ""}. Review the current run
+					or recorded attempts below.
+				</p>
+			) : null}
 			<RunHeader run={run} attempt={attempt} names={names} />
 			{workItemId &&
 			run.live &&
@@ -378,6 +401,8 @@ export function WorkItemRunView({
 				<WorkstationInspectionPanel
 					workItemId={workItemId}
 					attemptId={attempt.id}
+					initialOpen={Boolean(isFocusedLiveAttempt && focusFilePath)}
+					initialFilePath={isFocusedLiveAttempt ? focusFilePath : undefined}
 					onReference={
 						canSendReview &&
 						onSend &&
@@ -569,9 +594,13 @@ export function WorkItemRunView({
 export function WorkItemRunSection({
 	itemId,
 	names,
+	focusAttemptId,
+	focusFilePath,
 }: {
 	itemId: string;
 	names?: ReadonlyMap<string, string>;
+	focusAttemptId?: string;
+	focusFilePath?: string;
 }) {
 	const [selected, setSelected] = useState("");
 	const [savedDrafts, setSavedDrafts] = useState<Record<string, WorkRunDraft>>(
@@ -662,6 +691,8 @@ export function WorkItemRunSection({
 				run={run}
 				attempt={attempt}
 				readOnly={Boolean(selected)}
+				focusAttemptId={focusAttemptId}
+				focusFilePath={focusFilePath}
 				savedDraft={savedDrafts[attemptId]}
 				onSavedDraftChange={(draft) => {
 					setSavedDrafts(
