@@ -48,6 +48,7 @@ import {
 	mainWorkCommits,
 	existingLaneCommits,
 	retainedLaneWorktree,
+	laneCheckoutInterrupted,
 	sharesHistoryWithMain,
 	dispatchSkip,
 	FAILOVER_WAIT_MS,
@@ -9344,6 +9345,140 @@ it("defers a future planned start and reuses only a canonically failed Work's re
 	expect(readFileSync(join(repo, "unfinished.txt"), "utf8")).toBe(
 		"Preserve this work",
 	);
+});
+
+it("imports retained work into a clean checkout while an interrupted cherry-pick stays untouched", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-interrupted-test-"));
+	dirs.push(dir);
+	const git = (cwd: string, ...args: string[]) =>
+		spawnSync(
+			"git",
+			["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
+			{ cwd, encoding: "utf8" },
+		);
+	const source = join(dir, "source");
+	mkdirSync(source);
+	git(source, "init", "--quiet", "--initial-branch=main");
+	writeFileSync(join(source, "file"), "base\n");
+	git(source, "add", ".");
+	git(source, "commit", "--quiet", "-m", "base");
+	git(source, "update-ref", "refs/remotes/origin/main", "HEAD");
+	git(source, "checkout", "--quiet", "-b", "lane");
+	writeFileSync(join(source, "new-file"), "lane work\n");
+	git(source, "add", ".");
+	git(source, "commit", "--quiet", "-m", "lane work");
+	const laneSha = git(source, "rev-parse", "HEAD").stdout.trim();
+	git(source, "checkout", "--quiet", "main");
+	git(source, "checkout", "--quiet", "-b", "conflict");
+	writeFileSync(join(source, "file"), "conflict\n");
+	git(source, "commit", "--quiet", "-am", "conflict");
+	const conflictSha = git(source, "rev-parse", "HEAD").stdout.trim();
+	git(source, "checkout", "--quiet", "main");
+	writeFileSync(join(source, "file"), "main moved\n");
+	git(source, "commit", "--quiet", "-am", "main moved");
+	git(source, "update-ref", "refs/remotes/origin/main", "HEAD");
+	const retained = join(dir, "retained");
+	git(source, "worktree", "add", "--quiet", "--detach", retained);
+	expect(await laneCheckoutInterrupted(retained)).toBe(false);
+	const pointer = readFileSync(join(retained, ".git"), "utf8");
+	expect(git(retained, "cherry-pick", conflictSha).status).not.toBe(0);
+	expect(await laneCheckoutInterrupted(retained)).toBe(true);
+	// The supported import: a clean checkout cherry-picks the recorded
+	// commit; the retained checkout and its Git metadata stay untouched.
+	const fresh = join(dir, "fresh");
+	git(source, "worktree", "add", "--quiet", "--detach", fresh, "origin/main");
+	expect(git(fresh, "cherry-pick", "--no-commit", laneSha).status).toBe(0);
+	expect(readFileSync(join(fresh, "new-file"), "utf8")).toBe("lane work\n");
+	expect(readFileSync(join(retained, ".git"), "utf8")).toBe(pointer);
+	expect(await laneCheckoutInterrupted(retained)).toBe(true);
+});
+
+it("provisions a clean worktree when the retained checkout stopped inside an unfinished Git operation", async () => {
+	const f = fixture();
+	f.items.splice(1);
+	const git = (cwd: string, ...args: string[]) =>
+		spawnSync(
+			"git",
+			["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
+			{ cwd, encoding: "utf8" },
+		);
+	const source = join(f.dir, "source-repo");
+	mkdirSync(source);
+	git(source, "init", "--quiet", "--initial-branch=main");
+	writeFileSync(join(source, "file"), "base\n");
+	git(source, "add", ".");
+	git(source, "commit", "--quiet", "-m", "base");
+	git(source, "update-ref", "refs/remotes/origin/main", "HEAD");
+	git(source, "checkout", "--quiet", "-b", "side");
+	writeFileSync(join(source, "file"), "side\n");
+	git(source, "commit", "--quiet", "-am", "side change");
+	const sideSha = git(source, "rev-parse", "HEAD").stdout.trim();
+	git(source, "checkout", "--quiet", "main");
+	writeFileSync(join(source, "file"), "main moved\n");
+	git(source, "commit", "--quiet", "-am", "main moved");
+	git(source, "update-ref", "refs/remotes/origin/main", "HEAD");
+	const retained = join(f.dir, "runs", `${item().id}-1`, "repo");
+	mkdirSync(dirname(retained), { recursive: true });
+	git(source, "worktree", "add", "--quiet", "--detach", retained);
+	const pointer = readFileSync(join(retained, ".git"), "utf8");
+	expect(git(retained, "cherry-pick", sideSha).status).not.toBe(0);
+	const retainedReceipt = join(f.dir, `${item().id}-1.json`);
+	const nativeId = "33333333-3333-4333-8333-000000000099";
+	writeFileSync(
+		retainedReceipt,
+		JSON.stringify({
+			itemId: item().id,
+			version: 1,
+			phase: "deferred",
+			outcome: "failed",
+			admissionState: "admitted",
+			attemptId: "wedged-attempt",
+			laneResult: {
+				...completedResult(),
+				workVersion: 1,
+				outcome: "incomplete",
+				remaining: "Push refused by a pre-push check",
+			},
+			session: `codex:${nativeId}`,
+			executorKey: "local-acme",
+			repo: retained,
+			unpushedCommits: [sideSha],
+		}),
+	);
+	f.control.history.data = [
+		{
+			id: "wedged-attempt",
+			externalSessionKey: `codex:${nativeId}`,
+			outcome: "rejected",
+			metadata: { dispatchVersion: 2 },
+		},
+	];
+	const thread = f.deps.thread!;
+	f.deps.thread = async (...args) => {
+		const prepared = await thread(...args);
+		const resume = args[3];
+		return resume
+			? { ...prepared, thread: { ...prepared.thread, id: resume } }
+			: prepared;
+	};
+	const provision = spyOn(f.deps, "provision");
+	const dispatcher = f.restart();
+	await dispatcher.tick();
+	await until(() => f.releases.length === 1);
+	const saved = JSON.parse(
+		readFileSync(join(f.dir, `${item().id}-2.json`), "utf8"),
+	);
+	expect(provision).toHaveBeenCalledTimes(1);
+	expect(saved.repo).toBe(join(f.dir, "runs", `${item().id}-2`, "repo"));
+	expect(f.briefs.at(-1)).toContain("unfinished Git operation");
+	expect(f.briefs.at(-1)).toContain(sideSha);
+	expect(f.briefs.at(-1)).not.toContain(
+		`Reuse the retained worktree ${retained}`,
+	);
+	expect(readFileSync(join(retained, ".git"), "utf8")).toBe(pointer);
+	expect(await laneCheckoutInterrupted(retained)).toBe(true);
+	f.releases[0]!();
+	await dispatcher.drain();
 });
 
 it("tells a retained tree from before main's history was replaced apart", async () => {

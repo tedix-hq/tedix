@@ -2163,6 +2163,29 @@ export async function sharesHistoryWithMain(repo: string): Promise<boolean> {
 	}
 }
 
+/**
+ * True when Git left the checkout inside an unfinished operation — a
+ * cherry-pick, merge, revert or rebase recorded in its own git metadata.
+ * A retained checkout like that is kept for inspection rather than reused:
+ * resuming inside it hands the new run another run's conflict state, and
+ * clearing that state would rewrite the retained checkout's Git metadata.
+ */
+export async function laneCheckoutInterrupted(repo: string): Promise<boolean> {
+	try {
+		const gitDir = await gitOutput(repo, ["rev-parse", "--absolute-git-dir"]);
+		return [
+			"CHERRY_PICK_HEAD",
+			"MERGE_HEAD",
+			"REVERT_HEAD",
+			"REBASE_HEAD",
+			"rebase-merge",
+			"rebase-apply",
+		].some((name) => existsSync(join(gitDir, name)));
+	} catch {
+		return false;
+	}
+}
+
 async function laneWorktreeInUse(destination: string): Promise<boolean> {
 	try {
 		const root = realpathSync(dirname(destination));
@@ -2901,6 +2924,7 @@ export async function provisionLaneWorktree(
 		const reusable =
 			existsSync(destination) &&
 			!(await gitOutput(destination, ["status", "--porcelain"])) &&
+			!(await laneCheckoutInterrupted(destination)) &&
 			(await gitSucceeds(source, [
 				"merge-base",
 				"--is-ancestor",
@@ -7939,6 +7963,23 @@ export class LaneDispatcher {
 						item.metadata?.requiresRepository === false));
 			const previousLane =
 				retainedLane?.repoFree && !wantsRepoFree ? undefined : retainedLane;
+			// A retained checkout left inside an unfinished Git operation (a
+			// stale cherry-pick, merge, revert or rebase) keeps its own state:
+			// it is left untouched for inspection and the run gets a clean
+			// worktree that imports the recorded commits, rather than resuming
+			// inside — or rewriting — another checkout's Git metadata.
+			const wedgedLane =
+				!adopted &&
+				!receipt.verification &&
+				!!previousLane?.repo &&
+				!previousLane.repoFree &&
+				(await laneCheckoutInterrupted(previousLane.repo));
+			if (wedgedLane)
+				this.log(
+					"run-checkout-interrupted",
+					item.id,
+					`Retained run checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; provisioning a fresh worktree`,
+				);
 			for (const repo of missing) {
 				if (basename(repo) === "task") continue;
 				const ref = await this.deps.evictedWork(this.options.repo, repo);
@@ -7974,12 +8015,12 @@ export class LaneDispatcher {
 				: repairBrief +
 					decisionBrief +
 					(failedAttempt
-						? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}` : evicted.length ? `The earlier checkout was removed to free disk. Its commits and uncommitted files are saved in this repository as Git ref ${evicted.join(", ")}; bring that work into your worktree before editing (git cherry-pick its commits, or git checkout <ref> -- <path>).` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : "No retained local worktree was found."}\n\n`
+						? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${wedgedLane ? `The earlier checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are already objects in this repository: import this task's reviewed net changes into your own checkout with supported Git operations such as git cherry-pick <commit> or git checkout <commit> -- <path>, then commit and push normally.` : previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}` : evicted.length ? `The earlier checkout was removed to free disk. Its commits and uncommitted files are saved in this repository as Git ref ${evicted.join(", ")}; bring that work into your worktree before editing (git cherry-pick its commits, or git checkout <ref> -- <path>).` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : "No retained local worktree was found."}\n\n`
 						: "");
 			receipt.repoFree =
 				wantsRepoFree && (!previousLane || previousLane.repoFree === true);
 			const repo =
-				previousLane?.repo ??
+				(!wedgedLane ? previousLane?.repo : undefined) ??
 				(receipt.repoFree
 					? join(dir, "task")
 					: await this.deps.provision(this.options.repo, join(dir, "repo")));
@@ -7998,7 +8039,8 @@ export class LaneDispatcher {
 			receipt.unpushedReason = previousLane?.unpushedReason;
 			receipt.baseCommit = receipt.repoFree
 				? undefined
-				: (previousLane?.baseCommit ?? (await this.deps.baseCommit(repo)));
+				: ((!wedgedLane ? previousLane?.baseCommit : undefined) ??
+					(await this.deps.baseCommit(repo)));
 			receipt.expectsCode = item.workKind === "coding";
 			const artifactSkillId = item.metadata?.artifactSkillId;
 			const artifactSkillRevision = item.metadata?.artifactSkillRevision;
