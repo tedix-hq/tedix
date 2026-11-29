@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	recordReceipt: vi.fn(),
 	resolve: vi.fn(),
 	settle: vi.fn(),
+	signalWorkflow: vi.fn(),
 	promote: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/approval-simulations", async (importOriginal) => ({
@@ -26,6 +27,7 @@ vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
 }));
 vi.mock("./kernel/write-approval-settlement", () => ({
 	settleHomeToolWriteApproval: mocks.settle,
+	signalApprovalWorkflow: mocks.signalWorkflow,
 }));
 vi.mock(
 	"../../services/provisional-outcome-promotion",

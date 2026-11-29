@@ -21,6 +21,7 @@ import { bindTestContexts } from "../test-context";
 
 const mocks = vi.hoisted(() => ({
 	settleHomeToolWriteApproval: vi.fn(async () => {}),
+	signalApprovalWorkflow: vi.fn(async () => {}),
 	insertAuditEvent: vi.fn(async () => ({}) as never),
 	recordObservedLearningInteraction: vi.fn(async () => true),
 	startIncrementalLessons: vi.fn(async () => true),
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
 // side-effect hooks are stubbed, never the pending→resolved write itself.
 vi.mock("./kernel/write-approval-settlement", () => ({
 	settleHomeToolWriteApproval: mocks.settleHomeToolWriteApproval,
+	signalApprovalWorkflow: mocks.signalApprovalWorkflow,
 }));
 vi.mock("@tedix/db/queries/audit", () => ({
 	insertAuditEvent: mocks.insertAuditEvent,

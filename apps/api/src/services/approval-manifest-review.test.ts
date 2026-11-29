@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 	recordLearning: vi.fn(),
 	resolveApproval: vi.fn(),
 	settleHome: vi.fn(),
+	signalWorkflow: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
@@ -44,6 +45,7 @@ vi.mock("./provisional-outcome-promotion", async (importOriginal) => ({
 }));
 vi.mock("../rpc/routers/kernel/write-approval-settlement", () => ({
 	settleHomeToolWriteApproval: mocks.settleHome,
+	signalApprovalWorkflow: mocks.signalWorkflow,
 }));
 
 import { tediApprovalsContractRouter } from "../rpc/routers/tedi-approvals";

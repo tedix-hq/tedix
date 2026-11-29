@@ -563,7 +563,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				delegatedTediId: "tedi-cto-agent",
 				childRunId: expect.any(String),
 				workItemId,
-				approvalRequestId: "comp-test-b",
+				approvalRequestId: db.approvals[0]!.id,
 			},
 		});
 	});
@@ -1876,7 +1876,11 @@ describe("workstation admission runtime identity", () => {
 			return result;
 		};
 		const approve = (homeRunId: string) => {
-			const approval = db.approvals.find((row) => row.id === homeRunId)!;
+			const approval = db.approvals.find(
+				(row) =>
+					(row.payload as { homeRunId?: string } | null)?.homeRunId ===
+					homeRunId,
+			)!;
 			approval.status = "approved";
 			return resolveKernelWorkstationAttachWorkOrder(context, {
 				approvalRequestId: approval.id,
