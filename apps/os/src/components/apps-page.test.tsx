@@ -551,14 +551,22 @@ describe("Installed Apps layout", () => {
 		const current = page.host.querySelectorAll('[aria-current="page"]');
 		expect([...current].map((element) => element.textContent)).toEqual([
 			"Apps",
-			"In use",
+			"Installed",
 		]);
-		expect(page.host.querySelector('[data-slot="page-actions"]')).toBeNull();
+		const actions = page.host.querySelector('[data-slot="page-actions"]')!;
+		expect([...actions.children].map((element) => element.tagName)).toEqual([
+			"NAV",
+		]);
+		expect(actions.firstElementChild?.getAttribute("aria-label")).toBe(
+			"Apps views",
+		);
 		const browse = [...page.host.querySelectorAll("a")].filter(
 			(link) => link.getAttribute("href") === "/explore/apps",
 		);
-		expect(browse.length).toBeLessThanOrEqual(1);
-		expect(browse[0]?.closest('[data-slot="page-header"]') ?? null).toBeNull();
+		expect(browse).toHaveLength(1);
+		expect(browse[0]?.closest("[data-capability-subnav]")).toBe(
+			actions.firstElementChild,
+		);
 	});
 
 	it("names the gateway in one quiet line instead of listing it as an app", async () => {

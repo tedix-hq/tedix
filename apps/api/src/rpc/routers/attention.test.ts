@@ -155,6 +155,13 @@ beforeEach(() => {
 		count: 0,
 		complete: true,
 		observedAt: "2026-10-19T12:00:00.000Z",
+		phases: {
+			inventoryMs: 0,
+			readsMs: 0,
+			projectMs: 0,
+			qualificationMs: 0,
+			rankMs: 0,
+		},
 	});
 });
 it("refuses machine reads without messaging read scope before querying", async () => {
@@ -169,6 +176,13 @@ it("returns count and incompleteness independently from the bounded card list", 
 		count: 12,
 		complete: false,
 		observedAt: "2026-10-19T12:00:00.000Z",
+		phases: {
+			inventoryMs: 0,
+			readsMs: 0,
+			projectMs: 0,
+			qualificationMs: 0,
+			rankMs: 0,
+		},
 	});
 	expect(await client().listDeckCards({ limit: 1 })).toMatchObject({
 		count: 12,
@@ -193,6 +207,13 @@ it("stored-only Deck reads preserve projection metadata without preparing card f
 		count: 2,
 		complete: false,
 		observedAt: "2026-10-19T12:00:00.000Z",
+		phases: {
+			inventoryMs: 0,
+			readsMs: 0,
+			projectMs: 0,
+			qualificationMs: 0,
+			rankMs: 0,
+		},
 	});
 	expect(
 		await client().listDeckCards({ limit: 1, presentation: "stored" }),

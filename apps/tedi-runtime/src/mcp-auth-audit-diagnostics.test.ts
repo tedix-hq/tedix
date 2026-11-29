@@ -115,9 +115,15 @@ try {
 			expiresAt: null,
 			ipAllowlist: null,
 		}),
-		run: async () => {
-			throw thrown;
-		},
+		update: () => ({
+			set: () => ({
+				where: () => ({
+					returning: async () => {
+						throw thrown;
+					},
+				}),
+			}),
+		}),
 	} as unknown as Parameters<typeof createIsolateApiKeyValidator>[0];
 	const auth = await createIsolateApiKeyValidator(
 		usageDb,

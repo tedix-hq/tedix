@@ -4764,7 +4764,7 @@
 									},
 									"executors": {
 										"minItems": 1,
-										"maxItems": 6,
+										"maxItems": 7,
 										"type": "array",
 										"items": {
 											"type": "string",
@@ -4774,7 +4774,8 @@
 												"claude-code",
 												"cursor",
 												"opencode",
-												"devin"
+												"devin",
+												"thread-host"
 											]
 										}
 									}
@@ -6989,6 +6990,7 @@
 									"cursor",
 									"opencode",
 									"devin",
+									"thread-host",
 									"any-local"
 								]
 							},
@@ -7006,6 +7008,7 @@
 										"cursor",
 										"opencode",
 										"devin",
+										"thread-host",
 										"any-local"
 									]
 								}
@@ -10229,6 +10232,7 @@
 									"cursor",
 									"opencode",
 									"devin",
+									"thread-host",
 									"tedi",
 									"any-local"
 								]
@@ -10311,7 +10315,14 @@
 							"executor": {
 								"description": "The only local executor harness whose verified external Agent-Session may admit this Work; a session reporting another harness is refused. Paired with model. Owner-set only; runner plan edits cannot add, change or remove it.",
 								"type": "string",
-								"enum": ["codex", "claude-code", "cursor", "opencode", "devin"]
+								"enum": [
+									"codex",
+									"claude-code",
+									"cursor",
+									"opencode",
+									"devin",
+									"thread-host"
+								]
 							},
 							"model": {
 								"description": "The exact model the admitting external Agent-Session must report: its modelId, or provider/modelId. Paired with executor.",

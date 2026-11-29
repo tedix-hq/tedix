@@ -515,6 +515,11 @@ export const OS_PAGES: readonly OsPage[] = [
 	},
 	{ id: "oauth-callback", path: "/oauth/callback", label: "Authorization" },
 	{
+		id: "oauth-desktop",
+		path: "/oauth/desktop",
+		label: "Desktop connection",
+	},
+	{
 		id: "app-analytics",
 		path: "/apps/$appId/analytics",
 		label: "Analytics",

@@ -40,12 +40,20 @@ async function validate({
 			reads.push(params);
 			return apiKey && { ...apiKey, ipAllowlist };
 		},
-		run: async (query: SQL) => {
-			const { sql, params } = new SQLiteDialect().sqlToQuery(query);
-			assert.match(sql, /UPDATE "api_keys"/);
-			assert.equal(params[2], row.id);
-			usageWrites++;
-		},
+		update: () => ({
+			set: () => ({
+				where: (condition: SQL) => {
+					const { params } = new SQLiteDialect().sqlToQuery(condition);
+					assert.equal(params[0], row.id);
+					return {
+						returning: async () => {
+							usageWrites++;
+							return [{ id: row.id }];
+						},
+					};
+				},
+			}),
+		}),
 	} as unknown as Parameters<typeof createIsolateApiKeyValidator>[0];
 	const headers = new Headers();
 	if (clientIp !== null) headers.set("CF-Connecting-IP", clientIp);

@@ -1507,25 +1507,33 @@ export async function settleWorkItemAttempt(
 					),
 				),
 		);
-		const [settledRows, , , childReportMessages] = await db.batch([
+		const childReports = childReportStatements(db, {
+			orgId: params.orgId,
+			workItemId: params.workItemId,
+			attemptId: params.attemptId,
+			settledVersion: prior.version + 1,
+			outcome: params.outcome,
+			summary,
+			now: settledAt,
+		});
+		const results = await db.batch([
 			// The event and optional completion each depend on the preceding write.
 			settleMutation,
 			settleEvent,
-			...childReportStatements(db, {
-				orgId: params.orgId,
-				workItemId: params.workItemId,
-				attemptId: params.attemptId,
-				settledVersion: prior.version + 1,
-				outcome: params.outcome,
-				summary,
-				now: settledAt,
-			}),
 			...closeWork,
 			releaseResources,
 			consumeBudgets,
+			// The child-report inserts must not sit between the settle event and
+			// the closeout update: changes() = 1 inside closeWork reads the
+			// immediately preceding statement.
+			...childReports,
 			refuseLateFollowUps,
 		]);
-		const report = childReportMessages[0];
+		const settledRows = results[0] as Awaited<typeof settleMutation>;
+		const childReportMessages = results.at(-2) as
+			| Awaited<(typeof childReports)[1]>
+			| undefined;
+		const report = childReportMessages?.[0];
 		if (report)
 			announceCommittedWorkItemChange(params.orgId, report.workItemId);
 		const attempt = settledRows[0];

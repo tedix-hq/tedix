@@ -16,6 +16,7 @@ mock.module("cloudflare:workers", () => ({
 	tracing: {},
 	exports: {},
 	env: {},
+	waitUntil: (_promise: Promise<unknown>) => {},
 }));
 mock.module("cloudflare:email", () => ({ EmailMessage: class {} }));
 mock.module("cloudflare:workflows", () => ({

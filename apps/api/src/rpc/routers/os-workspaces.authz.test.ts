@@ -30,6 +30,7 @@ import {
 	osGadgetRevisions,
 	osGadgets,
 	osWorkspaceSummaries,
+	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
 import {
@@ -61,6 +62,7 @@ function createEnv(): CloudflareEnv {
 			policyPacks,
 			osWorkspaces,
 			osWorkspaceSummaries,
+			osWorkspaceResources,
 			osGadgets,
 			osGadgetRevisions,
 			osGadgetCode,

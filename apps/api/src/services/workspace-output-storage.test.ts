@@ -25,6 +25,7 @@ import {
 import * as d1Outputs from "../../test/shared-output-fixture";
 import {
 	osWorkspaces,
+	osWorkspaceResources,
 	osCollaborationProposals,
 } from "@tedix/db/schema/os-workspaces";
 import {
@@ -77,6 +78,7 @@ async function fixture(moved = true) {
 			workspaceActivity,
 			workspaceOutputIndex,
 			osCollaborationProposals,
+			osWorkspaceResources,
 		),
 	);
 	const core = createDbQueryClient(createD1Facade(coreSql));
