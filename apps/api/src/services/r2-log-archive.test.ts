@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import {
@@ -317,6 +317,66 @@ describe("Postgres monthly partition retention + R2 Parquet archive & merged rea
 			await pg.close();
 		}
 	});
+
+	it.each([
+		["row_cap", "partition_exceeds_remaining_row_budget"],
+		["skipped", "partition_exceeds_archive_byte_budget"],
+		["time_budget", null],
+	])(
+		"keeps the partition and skips receipts when the export stops with %s",
+		async (stoppedBy, problem) => {
+			const { pg, auditSpec } = await createPartitionedPgFixture();
+			const { bucket, store } = createMemoryR2();
+			try {
+				if (stoppedBy === "row_cap") {
+					await pg.engine.exec(
+						"UPDATE d1_retention_policies SET max_rows_per_run = 1 WHERE table_name = 'audit_events'",
+					);
+				} else if (stoppedBy === "skipped") {
+					await pg.engine.exec(
+						`UPDATE audit_events_2026_06 SET metadata = jsonb_build_object('body', repeat('a', 8500000)) WHERE id = 'audit-old-beta'`,
+					);
+				} else {
+					const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+					const select = pg.db.select.bind(pg.db);
+					vi.spyOn(pg.db, "select").mockImplementation((fields) => {
+						if (fields && "__timestamp" in fields)
+							clock.mockReturnValue(60_001);
+						return select(fields);
+					});
+				}
+				const run = await runD1Retention({
+					db: pg.db,
+					bucket,
+					now: NOW,
+					pagePauseMs: 0,
+				});
+				const result = run.tables.find(
+					(table) => table.tableName === "audit_events",
+				);
+				expect(result).toMatchObject({
+					stoppedBy,
+					problem,
+					archivedRows: 0,
+					deletedRows: 0,
+				});
+				expect(result?.droppedPartitions).toBeUndefined();
+				expect(
+					[...store.keys()].some((key) =>
+						key.startsWith(`${PG_ARCHIVE_PREFIX}audit_events/`),
+					),
+				).toBe(false);
+				expect(
+					(await listPgRetentionPartitions(pg.db, auditSpec)).map(
+						({ name }) => name,
+					),
+				).toContain("audit_events_2026_06");
+			} finally {
+				vi.restoreAllMocks();
+				await pg.close();
+			}
+		},
+	);
 
 	it("keeps Postgres monthly partitions intact when R2 Parquet export fails", async () => {
 		const { pg, auditSpec } = await createPartitionedPgFixture();

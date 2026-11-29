@@ -78,6 +78,9 @@ export const D1_ARCHIVE_CHUNK_ROWS = D1_RETENTION_PAGE_ROWS;
  * grows faster than retention drains it.
  */
 const DEFAULT_TIME_BUDGET_MS = 60_000;
+// Parquet encoding holds both the decoded rows and the encoded archive.
+const PG_ARCHIVE_PAGE_ROWS = 64;
+const PG_ARCHIVE_PARTITION_BYTES = 8 * 1024 * 1024;
 /** Conflicts kept in `last_report` for repair evidence. */
 const D1_RETENTION_CONFLICT_SAMPLE = 20;
 /** Waits before each retry of a statement D1 refused as overloaded. */
@@ -541,7 +544,8 @@ async function runPgPartitionTurn(
 			return;
 		}
 		const dropped: string[] = [];
-		for (const part of expired) {
+		const encoder = new TextEncoder();
+		partitions: for (const part of expired) {
 			if (Date.now() >= deadline) {
 				result.stoppedBy = "time_budget";
 				break;
@@ -559,33 +563,59 @@ async function runPgPartitionTurn(
 				continue;
 			}
 			const rows: D1RetentionRow[] = [];
+			const rowBudget = Math.max(0, policy.maxRowsPerRun - result.archivedRows);
+			let bytes = 0;
 			let after: D1RetentionCursor | null = null;
 			while (true) {
+				if (Date.now() >= deadline) {
+					result.stoppedBy = "time_budget";
+					break partitions;
+				}
+				// Read one extra row when close to the cap to prove exhaustion.
+				const limit = Math.min(
+					PG_ARCHIVE_PAGE_ROWS,
+					rowBudget - rows.length + 1,
+				);
 				const page = await timed(timings, "readMs", () =>
-					readPgRetentionPartitionPage(
-						db,
-						tableSpec,
-						part.name,
-						after,
-						D1_RETENTION_PAGE_ROWS,
-					),
+					readPgRetentionPartitionPage(db, tableSpec, part.name, after, limit),
 				);
 				timings.pages += 1;
+				if (Date.now() >= deadline) {
+					result.stoppedBy = "time_budget";
+					break partitions;
+				}
+				if (rows.length + page.length > rowBudget) {
+					result.stoppedBy = "row_cap";
+					result.problem = "partition_exceeds_remaining_row_budget";
+					break partitions;
+				}
 				if (page.length === 0) break;
-				rows.push(...page);
+				const portablePage = await timed(timings, "readMs", () =>
+					expandD1RetentionAuditRefs(db, tableSpec, page),
+				);
+				for (const row of portablePage) {
+					bytes += encoder.encode(JSON.stringify(row)).byteLength;
+					if (bytes > PG_ARCHIVE_PARTITION_BYTES) {
+						result.stoppedBy = "skipped";
+						result.problem = "partition_exceeds_archive_byte_budget";
+						break partitions;
+					}
+					rows.push(row);
+				}
 				after = d1RetentionCursor(page[page.length - 1]!);
-				if (page.length < D1_RETENTION_PAGE_ROWS) break;
+				if (page.length < limit) break;
+			}
+			if (Date.now() >= deadline) {
+				result.stoppedBy = "time_budget";
+				break;
 			}
 			const archivePartitions: LogArchivePartition[] = [];
 			if (rows.length > 0) {
-				const portableRows = await timed(timings, "readMs", () =>
-					expandD1RetentionAuditRefs(db, tableSpec, rows),
-				);
-				const groups = await groupD1RetentionArchiveRows(
-					db,
-					tableSpec,
-					portableRows,
-				);
+				const groups = await groupD1RetentionArchiveRows(db, tableSpec, rows);
+				if (Date.now() >= deadline) {
+					result.stoppedBy = "time_budget";
+					break;
+				}
 				const written = await timed(timings, "archiveMs", () =>
 					Promise.all(
 						[...groups].map(([ownerId, group]) =>
