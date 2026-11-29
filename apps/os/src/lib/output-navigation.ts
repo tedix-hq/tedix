@@ -80,7 +80,7 @@ export const READ_ONLY_OUTPUT_VIEW = "read" as const;
 export type OutputOpenAffordance = {
 	target: OutputNavigationTarget;
 	/** Visible text of the card's primary button. */
-	openLabel: "Open" | "Edit";
+	openLabel: "Open" | "Edit" | "View";
 	cardLabel: string;
 	menuLabel: string;
 	/**
@@ -93,7 +93,8 @@ export type OutputOpenAffordance = {
 /**
  * Derive card and menu labels from the navigation target so their wording
  * matches the destination. Slides in an active workspace say Edit only to
- * someone who may edit them, and always offer a read-only view.
+ * someone who may edit them, and always offer a read-only view. Standalone
+ * Slides open only the read-only view, so they say View read-only.
  */
 export function outputOpenAffordance(
 	item: Pick<OsOutputLibraryItem, "output" | "workspace">,
@@ -104,15 +105,23 @@ export function outputOpenAffordance(
 		new Set(item.workspace?.status === "active" ? [item.workspace.id] : []),
 	);
 	const { title } = item.output;
-	if (target.kind === "standalone")
-		return {
-			target,
-			openLabel: "Open",
-			cardLabel: `Open ${title}`,
-			menuLabel: "Open output",
-			readOnlyLabel: null,
-		};
 	const slides = item.output.kind === "presentation";
+	if (target.kind === "standalone")
+		return slides
+			? {
+					target,
+					openLabel: "View",
+					cardLabel: `View ${title} read-only`,
+					menuLabel: "View read-only",
+					readOnlyLabel: null,
+				}
+			: {
+					target,
+					openLabel: "Open",
+					cardLabel: `Open ${title}`,
+					menuLabel: "Open output",
+					readOnlyLabel: null,
+				};
 	const openLabel = slides && options.canEdit ? "Edit" : "Open";
 	return {
 		target,

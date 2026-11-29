@@ -132,7 +132,12 @@ describe("outputOpenAffordance", () => {
 				{ ...deck, workspace: { ...deck.workspace, status: "archived" } },
 				{ canEdit: true },
 			),
-		).toMatchObject({ openLabel: "Open", readOnlyLabel: null });
+		).toMatchObject({
+			openLabel: "View",
+			cardLabel: "View Board deck read-only",
+			menuLabel: "View read-only",
+			readOnlyLabel: null,
+		});
 	});
 
 	it("gives a workspace-less output the same affordance at its own route", () => {

@@ -247,6 +247,8 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 						<DropdownMenuItem onClick={props.onOpen}>
 							{opensInWorkspace ? (
 								<SquaresFour size={14} />
+							) : affordance.openLabel === "View" ? (
+								<Eye size={14} />
 							) : (
 								<ArrowSquareOut size={14} />
 							)}{" "}
@@ -788,7 +790,8 @@ export function OutputsPage() {
 			search: { view: READ_ONLY_OUTPUT_VIEW },
 		});
 	const openOutput = (item: OsOutputLibraryItem) => {
-		const { target } = affordanceOf(item);
+		const { target, openLabel } = affordanceOf(item);
+		if (openLabel === "View") return openReadOnlyOutput(item);
 		if (target.kind === "workspace") {
 			void navigate({
 				to: "/workspace/$workspaceId",

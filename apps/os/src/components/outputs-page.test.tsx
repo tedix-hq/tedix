@@ -450,7 +450,7 @@ describe("OutputsPage", () => {
 		expect(cards).toHaveLength(3);
 		expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual([
 			"Open Weekly report in Q3 planning",
-			"Open Investor Update Deck",
+			"View Investor Update Deck read-only",
 			"Open Old plan",
 		]);
 
@@ -459,6 +459,9 @@ describe("OutputsPage", () => {
 			expect(open).not.toBeNull();
 			act(() => open!.click());
 		}
+		expect(
+			cards.map((card) => card.querySelector(".output-card-open")?.textContent),
+		).toEqual(["Open", "View", "Open"]);
 
 		expect(navigate.mock.calls.map(([call]) => call)).toEqual([
 			{
@@ -466,7 +469,11 @@ describe("OutputsPage", () => {
 				params: { workspaceId: WORKSPACE_ID },
 				search: { workpiece: `output:${OUTPUT_ID}`, pane: "workpiece" },
 			},
-			{ to: "/outputs/$outputId", params: { outputId: orgOutputId } },
+			{
+				to: "/outputs/$outputId",
+				params: { outputId: orgOutputId },
+				search: { view: "read" },
+			},
 			{ to: "/outputs/$outputId", params: { outputId: archivedOutputId } },
 		]);
 	});
