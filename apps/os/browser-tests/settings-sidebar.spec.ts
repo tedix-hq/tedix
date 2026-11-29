@@ -206,7 +206,13 @@ try {
 	await desktop
 		.getByRole("heading", { name: "Coding tools", level: 1 })
 		.waitFor();
-	await desktop.getByRole("button", { name: "Leave settings" }).click();
+	const leaveSettings = desktop.getByRole("button", { name: "Leave settings" });
+	const buttonBounds = await leaveSettings.boundingBox();
+	assert(
+		buttonBounds && buttonBounds.x >= 92,
+		"The settings exit must clear the macOS window controls even without the Desktop user agent",
+	);
+	await leaveSettings.click();
 	await desktop.waitForURL((url) => url.pathname === "/work");
 	assert.equal(
 		await desktop.locator("html").getAttribute("data-desktop-action"),

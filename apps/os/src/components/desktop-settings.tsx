@@ -36,6 +36,7 @@ import { SettingsRow, SettingsRows } from "@/components/settings-row";
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
+import { cn } from "@/lib/utils";
 import {
 	type DesktopShellApi,
 	type PanelState,
@@ -1299,7 +1300,11 @@ function AgentsBody({
 					<PanelGroup key={app} title={title}>
 						{items.map((row) => (
 							<SettingsRow
-								className="items-start sm:items-start"
+								className={cn(
+									"sm:items-start",
+									(row.image || row.icon) &&
+										"sm:grid-cols-[2.25rem_minmax(12rem,1fr)_minmax(0,auto)]",
+								)}
 								description={
 									<div className={toneClass(row.tone)}>
 										{row.lines}
