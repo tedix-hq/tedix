@@ -2,6 +2,7 @@ import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/wor
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { Label } from "@/components/kumo/label";
 import {
 	Collection,
@@ -27,12 +28,20 @@ import {
 	WorkRunResult,
 	WorkRunStopConfirm,
 } from "@/components/work-item-run";
+import { WorkstationInspectionPanel } from "@/components/workstation-inspection-panel";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 /** How close to the end of the list still counts as reading the newest step. */
 const FOLLOW_NEWEST_WITHIN_PX = 24;
+const FOLLOW_UP_MAX_LENGTH = 4_000;
+
+type FeedbackDraft = {
+	reference: string;
+	text: string;
+	requestId?: string;
+};
 
 function runOutcome(run: ListWorkAttemptStepsResult, attempt?: WorkRunAttempt) {
 	if (run.live)
@@ -164,8 +173,11 @@ function RunHeader({
  * follow-up and a request to stop.
  */
 export function WorkItemRunView({
+	workItemId,
 	run,
 	attempt,
+	reviewDraft,
+	onReviewDraftChange,
 	names,
 	viewerId,
 	ownMessageIds,
@@ -178,8 +190,11 @@ export function WorkItemRunView({
 	history,
 	readOnly = false,
 }: {
+	workItemId?: string;
 	run: ListWorkAttemptStepsResult;
 	attempt?: WorkRunAttempt;
+	reviewDraft?: FeedbackDraft;
+	onReviewDraftChange?: (draft: FeedbackDraft | null) => void;
 	history?: React.ReactNode;
 	readOnly?: boolean;
 	/** `type:id` to display name. */
@@ -192,7 +207,11 @@ export function WorkItemRunView({
 	 * Resolves once the follow-up is stored; the draft is cleared then. With
 	 * `interrupt` the agent's current step is stopped to apply it right away.
 	 */
-	onSend?: (body: string, interrupt?: boolean) => Promise<unknown>;
+	onSend?: (
+		body: string,
+		interrupt?: boolean,
+		repositoryFeedbackRequestId?: string,
+	) => Promise<unknown>;
 	sending?: boolean;
 	sendError?: unknown;
 	onStop?: () => Promise<unknown>;
@@ -201,6 +220,8 @@ export function WorkItemRunView({
 }) {
 	useOsFormattingPreferences();
 	const [draft, setDraft] = useState("");
+	const reviewReference = reviewDraft?.reference;
+	const draftField = useRef<HTMLTextAreaElement>(null);
 	const [confirmStop, setConfirmStop] = useState(false);
 	const list = useRef<HTMLUListElement>(null);
 	const followNewest = useRef(true);
@@ -211,14 +232,64 @@ export function WorkItemRunView({
 	);
 	const stopRequested = run.messages.some((message) => message.kind === "stop");
 	const fieldId = `work-run-follow-up-${run.attemptId ?? "none"}`;
+	const canSendReview = Boolean(
+		run.capabilities?.repositoryFeedback && !stopRequested,
+	);
+	const canSendFollowUp = run.capabilities?.followUp ?? true;
+	const canInterrupt = canSendFollowUp && (run.capabilities?.interrupt ?? true);
+	const canStop = run.capabilities?.stop ?? true;
+	const showComposer = canSendFollowUp || Boolean(reviewDraft);
+	const followUpLimit = Math.max(
+		0,
+		FOLLOW_UP_MAX_LENGTH - (reviewReference ? reviewReference.length + 2 : 0),
+	);
+	const currentDraft = reviewDraft?.text ?? draft;
+	const draftText = currentDraft.trim();
+	const canSendDraft =
+		draftText.length > 0 &&
+		draftText.length <= followUpLimit &&
+		(reviewReference ? canSendReview : canSendFollowUp) &&
+		!sending;
+	const addReference = (reference: string) => {
+		if (reference !== reviewReference)
+			onReviewDraftChange?.({ reference, text: currentDraft });
+	};
+	const removeReference = () => {
+		setDraft(currentDraft);
+		onReviewDraftChange?.(null);
+	};
 	const sendDraft = (interrupt: boolean) => {
-		const body = draft.trim();
-		if (!body || sending || !onSend) return;
-		void onSend(body, interrupt).then(
-			() => setDraft(""),
+		if (
+			!canSendDraft ||
+			!onSend ||
+			(interrupt && (!canInterrupt || reviewReference))
+		)
+			return;
+		let send: Promise<unknown>;
+		if (reviewDraft) {
+			const requestId = reviewDraft.requestId ?? crypto.randomUUID();
+			if (!reviewDraft.requestId)
+				onReviewDraftChange?.({ ...reviewDraft, requestId });
+			send = onSend(
+				`${draftText}\n\n${reviewDraft.reference}`,
+				false,
+				requestId,
+			);
+		} else {
+			send = onSend(draftText, interrupt);
+		}
+		void send.then(
+			() => {
+				setDraft("");
+				if (reviewDraft) onReviewDraftChange?.(null);
+			},
 			() => {},
 		);
 	};
+
+	useLayoutEffect(() => {
+		if (reviewReference) draftField.current?.focus();
+	}, [reviewReference]);
 
 	useLayoutEffect(() => {
 		const element = list.current;
@@ -235,6 +306,21 @@ export function WorkItemRunView({
 				{history}
 			</SectionHeader>
 			<RunHeader run={run} attempt={attempt} names={names} />
+			{workItemId &&
+			run.live &&
+			!readOnly &&
+			attempt?.executorType === "tedi" &&
+			attempt.id === run.attemptId ? (
+				<WorkstationInspectionPanel
+					workItemId={workItemId}
+					attemptId={attempt.id}
+					onReference={
+						canSendReview && onSend && onReviewDraftChange && !sending
+							? addReference
+							: undefined
+					}
+				/>
+			) : null}
 			{entries.length ? (
 				<Collection
 					ref={list}
@@ -269,7 +355,7 @@ export function WorkItemRunView({
 						: "This run ended without reporting steps. The runner may not support step reporting; review its outcome and task activity."}
 				</p>
 			)}
-			{run.live && !readOnly ? (
+			{run.live && !readOnly && (showComposer || canStop) ? (
 				<form
 					className="grid gap-3"
 					onSubmit={(event) => {
@@ -277,52 +363,112 @@ export function WorkItemRunView({
 						sendDraft(false);
 					}}
 				>
-					<Label htmlFor={fieldId}>Send a follow-up</Label>
-					<Textarea
-						id={fieldId}
-						value={draft}
-						onChange={(event) => setDraft(event.target.value)}
-						maxLength={4000}
-						disabled={sending}
-						placeholder="The agent reads it when its current step ends. Send now stops that step first."
-					/>
+					{showComposer ? (
+						<>
+							<Label htmlFor={fieldId}>
+								{reviewReference ? "Send change feedback" : "Send a follow-up"}
+							</Label>
+							<Textarea
+								ref={draftField}
+								id={fieldId}
+								value={currentDraft}
+								onChange={(event) => {
+									const value = event.target.value;
+									if (reviewDraft) {
+										onReviewDraftChange?.({
+											...reviewDraft,
+											text: value,
+											requestId:
+												value.trim() === draftText
+													? reviewDraft.requestId
+													: undefined,
+										});
+									} else {
+										setDraft(value);
+									}
+								}}
+								maxLength={followUpLimit}
+								disabled={sending}
+								placeholder={
+									reviewReference
+										? "What should the agent change?"
+										: canInterrupt
+											? "The agent reads it when its current step ends. Send now stops that step first."
+											: "The agent reads it when its current step ends."
+								}
+							/>
+						</>
+					) : null}
+					{reviewReference ? (
+						<div className="grid min-w-0 gap-2 rounded-md border border-kumo-hairline p-3">
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<span className="font-medium">Change reference</span>
+								<Button
+									type="button"
+									size="sm"
+									variant="ghost"
+									disabled={sending}
+									onClick={removeReference}
+								>
+									Remove reference
+								</Button>
+							</div>
+							<p className="m-0 whitespace-pre-wrap break-words text-kumo-subtle">
+								{reviewReference}
+							</p>
+							{draftText.length > followUpLimit ? (
+								<p role="status" className="m-0">
+									Shorten the follow-up to fit with this change reference.
+								</p>
+							) : null}
+							{!canSendReview ? (
+								<p role="status" className="m-0">
+									This run can no longer receive change feedback.
+								</p>
+							) : null}
+						</div>
+					) : null}
 					{sendError ? (
 						<p role="alert" className="m-0">
 							{errorMessage(sendError, "The follow-up could not be sent.")}
 						</p>
 					) : null}
 					<div className="flex flex-wrap items-center gap-2">
-						<Button type="submit" disabled={!draft.trim() || sending}>
-							{sending ? "Sending…" : "Send"}
-						</Button>
-						{run.live ? (
-							<>
-								<Button
-									type="button"
-									variant="outline"
-									disabled={!draft.trim() || sending}
-									onClick={() => sendDraft(true)}
-								>
-									Send now
-								</Button>
-								<Button
-									type="button"
-									variant="outline"
-									disabled={stopRequested}
-									onClick={() => setConfirmStop(true)}
-								>
-									{stopRequested ? "Stop requested" : "Stop run"}
-								</Button>
-							</>
+						{showComposer ? (
+							<Button type="submit" disabled={!canSendDraft}>
+								{sending ? "Sending…" : "Send"}
+							</Button>
+						) : null}
+						{canInterrupt && !reviewReference ? (
+							<Button
+								type="button"
+								variant="outline"
+								disabled={!canSendDraft}
+								onClick={() => sendDraft(true)}
+							>
+								Send now
+							</Button>
+						) : null}
+						{canStop ? (
+							<Button
+								type="button"
+								variant="outline"
+								disabled={stopRequested}
+								onClick={() => setConfirmStop(true)}
+							>
+								{stopRequested ? "Stop requested" : "Stop run"}
+							</Button>
 						) : null}
 					</div>
-					<WorkRunStopConfirm
-						open={confirmStop}
-						onOpenChange={setConfirmStop}
-						onStop={onStop}
-						stopping={stopping}
-						stopError={stopError}
-					/>
+					{canStop ? (
+						<WorkRunStopConfirm
+							open={confirmStop}
+							onOpenChange={setConfirmStop}
+							onStop={onStop}
+							stopping={stopping}
+							stopError={stopError}
+						/>
+					) : null}
 				</form>
 			) : null}
 		</PageSection>
@@ -341,6 +487,9 @@ export function WorkItemRunSection({
 	names?: ReadonlyMap<string, string>;
 }) {
 	const [selected, setSelected] = useState("");
+	const [reviewDrafts, setReviewDrafts] = useState<
+		Record<string, FeedbackDraft>
+	>({});
 	const {
 		run,
 		attempt,
@@ -351,58 +500,99 @@ export function WorkItemRunSection({
 		send,
 		stop,
 	} = useWorkItemRun(itemId, false, selected || undefined);
+	const activeAttemptId = run?.live && !selected ? run.attemptId : null;
+	const recovery = Object.entries(reviewDrafts)
+		.filter(([draftAttemptId]) => draftAttemptId !== activeAttemptId)
+		.map(([draftAttemptId, draft]) => (
+			<PageSection key={draftAttemptId} aria-label="Change feedback draft">
+				<p className="m-0">
+					This draft belongs to an Attempt that is no longer open for feedback
+					here.
+				</p>
+				<p className="m-0 whitespace-pre-wrap break-words text-kumo-subtle">
+					{draft.text}
+					{"\n\n"}
+					{draft.reference}
+				</p>
+				<ClipboardText
+					size="sm"
+					text="Copy change feedback draft"
+					textToCopy={`${draft.text}\n\n${draft.reference}`}
+				/>
+			</PageSection>
+		));
 	if (failed)
 		return (
-			<PageSection aria-label="Run">
-				<p role="alert">
-					The run could not be loaded. Reload the page to try again.
-				</p>
-			</PageSection>
+			<>
+				<PageSection aria-label="Run">
+					<p role="alert">
+						The run could not be loaded. Reload the page to try again.
+					</p>
+				</PageSection>
+				{recovery}
+			</>
 		);
-	if (!run?.attemptId) return null;
+	if (!run?.attemptId) return <>{recovery}</>;
+	const attemptId = run.attemptId;
 	return (
-		<WorkItemRunView
-			key={run.attemptId}
-			run={run}
-			attempt={attempt}
-			readOnly={Boolean(selected)}
-			history={
-				attempts.length > 1 ? (
-					<Select
-						value={selected}
-						onValueChange={(value) => setSelected(value ?? "")}
-					>
-						<SelectTrigger aria-label="Earlier runs">
-							<SelectValue placeholder="Earlier runs" />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="">Latest run</SelectItem>
-							{attempts.slice(1).map((row) => (
-								<SelectItem key={row.id} value={row.id}>
-									Run {row.attemptNumber} ·{" "}
-									{row.outcome?.replaceAll("_", " ") ?? row.runtimeState} ·{" "}
-									{absoluteTime(row.startedAt)}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				) : undefined
-			}
-			names={names}
-			viewerId={viewerId}
-			ownMessageIds={ownMessageIds}
-			onSend={(body, interrupt) =>
-				send.mutateAsync({
-					body,
-					interrupt,
-					attemptId: run.attemptId ?? undefined,
-				})
-			}
-			sending={send.isPending}
-			sendError={send.error}
-			onStop={() => stop.mutateAsync()}
-			stopping={stop.isPending}
-			stopError={stop.error}
-		/>
+		<>
+			<WorkItemRunView
+				key={attemptId}
+				workItemId={itemId}
+				run={run}
+				attempt={attempt}
+				readOnly={Boolean(selected)}
+				reviewDraft={reviewDrafts[attemptId]}
+				onReviewDraftChange={(draft) => {
+					setReviewDrafts((previous) => {
+						const next = { ...previous };
+						if (draft) next[attemptId] = draft;
+						else delete next[attemptId];
+						return next;
+					});
+				}}
+				history={
+					attempts.length > 1 ? (
+						<Select
+							value={selected}
+							onValueChange={(value) => setSelected(value ?? "")}
+						>
+							<SelectTrigger aria-label="Earlier runs">
+								<SelectValue placeholder="Earlier runs" />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="">Latest run</SelectItem>
+								{attempts.slice(1).map((row) => (
+									<SelectItem key={row.id} value={row.id}>
+										Run {row.attemptNumber} ·{" "}
+										{row.outcome?.replaceAll("_", " ") ?? row.runtimeState} ·{" "}
+										{absoluteTime(row.startedAt)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					) : undefined
+				}
+				names={names}
+				viewerId={viewerId}
+				ownMessageIds={ownMessageIds}
+				onSend={(body, interrupt, repositoryFeedbackRequestId) =>
+					send.mutateAsync({
+						body,
+						interrupt,
+						attemptId,
+						...(repositoryFeedbackRequestId
+							? { repositoryFeedbackRequestId }
+							: {}),
+					})
+				}
+				sending={send.isPending}
+				sendError={send.error}
+				onStop={() => stop.mutateAsync()}
+				stopping={stop.isPending}
+				stopError={stop.error}
+			/>
+			{recovery}
+		</>
 	);
 }

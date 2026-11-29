@@ -8,10 +8,38 @@ import {
 	workRunResultText,
 	workRunStatus,
 } from "./work-item-run";
-import { WorkItemRunView } from "./work-item-run-section";
+import { WorkItemRunSection, WorkItemRunView } from "./work-item-run-section";
 
 const START = Date.parse("2026-11-19T10:00:00.000Z");
+const WORK_ITEM_ID = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT_ID = "44444444-4444-4444-8444-444444444444";
+const CHANGE_REFERENCE =
+	"Observed working-tree change in src/a.ts, new lines 12–14";
+
+const useRun = vi.hoisted(() => vi.fn());
+vi.mock("@/components/work-item-run", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./work-item-run")>()),
+	useWorkItemRun: useRun,
+}));
+vi.mock("@/components/workstation-inspection-panel", () => ({
+	WorkstationInspectionPanel: ({
+		workItemId,
+		attemptId,
+		onReference,
+	}: {
+		workItemId: string;
+		attemptId: string;
+		onReference?: (reference: string) => void;
+	}) => (
+		<div data-work-item={workItemId} data-attempt={attemptId}>
+			{onReference ? (
+				<button type="button" onClick={() => onReference(CHANGE_REFERENCE)}>
+					Reference lines
+				</button>
+			) : null}
+		</div>
+	),
+}));
 
 const run = (
 	overrides: Partial<ListWorkAttemptStepsResult> = {},
@@ -56,13 +84,13 @@ describe("WorkItemRunView", () => {
 		expect(rows[1]).toContain("Command");
 		expect(rows[1]).toContain("bun test (exit 0)");
 		expect(rows[2]).toContain("You: Keep the old column too.");
-		expect(rows[2]).toContain("Waiting for the current step to finish");
+		expect(rows[2]).toContain("Waiting to be delivered");
 		expect(rows[3]).toContain("File change");
 		expect(doc.querySelector("textarea")).not.toBeNull();
 		expect(doc.body.textContent).toContain("Stop run");
 	});
 
-	it("names another sender and drops the waiting note once applied", () => {
+	it("distinguishes delivered and applied follow-ups and names another sender", () => {
 		const base = run();
 		const doc = page(
 			<WorkItemRunView
@@ -84,6 +112,12 @@ describe("WorkItemRunView", () => {
 						},
 						{
 							...base.messages[0]!,
+							id: "77777777-7777-4777-8777-777777777777",
+							body: "Review the added lines as well.",
+							deliveredAt: new Date(START + 220_000).toISOString(),
+						},
+						{
+							...base.messages[0]!,
 							id: "66666666-6666-4666-8666-666666666666",
 							kind: "stop",
 							body: "",
@@ -97,7 +131,9 @@ describe("WorkItemRunView", () => {
 		);
 		const text = doc.body.textContent ?? "";
 		expect(text).toContain("Team member: Keep the old column too.");
-		expect(text).not.toContain("Waiting for the current step");
+		expect(text).toContain("Applied");
+		expect(text).toContain("Delivered to the runner");
+		expect(text).not.toContain("Waiting to be delivered");
 		// The runner's own record of the follow-up is not listed a second time.
 		expect(doc.querySelectorAll("[data-run-step='follow_up']")).toHaveLength(0);
 		expect(text).toContain("Stop requested by A tedi");
@@ -316,6 +352,128 @@ describe("WorkItemRunView", () => {
 		} finally {
 			act(() => root.unmount());
 			host.remove();
+		}
+	});
+});
+
+describe("WorkItemRunSection change feedback", () => {
+	it("queues referenced feedback for the displayed Attempt and retries unchanged feedback with the same request ID", async () => {
+		const attempt = {
+			id: ATTEMPT_ID,
+			executorType: "tedi",
+			executorId: "tedi-1",
+			outcome: null,
+		};
+		const send = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("Connection interrupted"))
+			.mockRejectedValueOnce(new Error("Connection interrupted"))
+			.mockResolvedValue({});
+		useRun.mockReturnValue({
+			run: run({
+				capabilities: {
+					steps: "live",
+					followUp: false,
+					repositoryFeedback: true,
+					interrupt: false,
+					stop: false,
+				},
+			}),
+			attempt,
+			attempts: [attempt],
+			send: { mutateAsync: send },
+			stop: {},
+		});
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		try {
+			await act(async () =>
+				root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+			);
+			const panel = host.querySelector<HTMLElement>("[data-attempt]")!;
+			expect(panel.closest('[aria-label="Run"]')).not.toBeNull();
+			expect(panel.dataset.workItem).toBe(WORK_ITEM_ID);
+			expect(panel.dataset.attempt).toBe(ATTEMPT_ID);
+			expect(host.querySelector("textarea")).toBeNull();
+			await act(async () => panel.querySelector("button")!.click());
+			const textarea = host.querySelector("textarea")!;
+			const typeFeedback = (value: string) =>
+				act(async () => {
+					const field = host.querySelector("textarea")!;
+					Object.getOwnPropertyDescriptor(
+						HTMLTextAreaElement.prototype,
+						"value",
+					)!.set!.call(field, value);
+					field.dispatchEvent(new Event("input", { bubbles: true }));
+				});
+			await typeFeedback("Keep the original behavior here.");
+			expect(send).not.toHaveBeenCalled();
+			expect(textarea.value).toBe("Keep the original behavior here.");
+			expect(host.textContent).toContain(CHANGE_REFERENCE);
+			expect(host.textContent).not.toContain("Send now");
+			expect(host.textContent).not.toContain("Stop run");
+
+			const submit = () =>
+				act(async () => {
+					host
+						.querySelector<HTMLButtonElement>('button[type="submit"]')!
+						.click();
+				});
+			await submit();
+			await submit();
+			expect(send).toHaveBeenCalledTimes(2);
+			const original = send.mock.calls[0]?.[0];
+			expect(original).toEqual({
+				attemptId: ATTEMPT_ID,
+				body: `Keep the original behavior here.\n\n${CHANGE_REFERENCE}`,
+				interrupt: false,
+				repositoryFeedbackRequestId: expect.stringMatching(/^[\da-f-]{36}$/),
+			});
+			expect(send.mock.calls[1]?.[0]).toEqual(original);
+			expect(textarea.value).toBe("Keep the original behavior here.");
+
+			await typeFeedback("Preserve the error behavior here.");
+			await submit();
+			expect(send.mock.calls[2]?.[0]).toEqual({
+				...original,
+				body: `Preserve the error behavior here.\n\n${CHANGE_REFERENCE}`,
+				repositoryFeedbackRequestId: expect.stringMatching(/^[\da-f-]{36}$/),
+			});
+			expect(send.mock.calls[2]?.[0].repositoryFeedbackRequestId).not.toBe(
+				original.repositoryFeedbackRequestId,
+			);
+			expect(host.querySelector("textarea")).toBeNull();
+			expect(host.textContent).not.toContain(CHANGE_REFERENCE);
+
+			await act(async () => panel.querySelector("button")!.click());
+			await typeFeedback("Draft for the original Attempt.");
+			const nextAttempt = { ...attempt, id: WORK_ITEM_ID };
+			const current = useRun.mock.results.at(-1)?.value;
+			useRun.mockReturnValue({
+				...current,
+				attempt: nextAttempt,
+				attempts: [nextAttempt, attempt],
+				run: { ...current.run, attemptId: nextAttempt.id },
+			});
+			await act(async () =>
+				root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+			);
+			const recovery = host.querySelector(
+				'[aria-label="Change feedback draft"]',
+			);
+			expect(recovery?.textContent).toContain(
+				"Draft for the original Attempt.",
+			);
+			expect(recovery?.textContent).toContain(CHANGE_REFERENCE);
+			expect(recovery?.textContent).toContain("Copy change feedback draft");
+			expect(host.querySelector("textarea")).toBeNull();
+			expect(host.querySelector('button[type="submit"]')).toBeNull();
+			expect(send).toHaveBeenCalledTimes(3);
+		} finally {
+			act(() => root.unmount());
+			host.remove();
+			useRun.mockReset();
 		}
 	});
 });

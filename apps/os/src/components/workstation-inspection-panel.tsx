@@ -9,6 +9,12 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { workstationInspectionStatusQueryOptions } from "@/lib/os-query-options";
@@ -66,9 +72,11 @@ export function decodeWorkstationInventory(result: {
 export function WorkstationInspectionPanel({
 	workItemId,
 	attemptId,
+	onReference,
 }: {
 	workItemId: string;
 	attemptId: string;
+	onReference?: (reference: string) => void;
 }) {
 	const operationalContext = useOsOperationalContext();
 	const authority = operationalContext.data?.authority;
@@ -112,6 +120,28 @@ export function WorkstationInspectionPanel({
 	const incompleteInventory = Boolean(
 		status.data?.timedOut || status.data?.truncated,
 	);
+	const addReference =
+		onReference &&
+		selectedIsCurrent &&
+		selected &&
+		status.isSuccess &&
+		!status.isFetching &&
+		status.data.exitCode === 0 &&
+		!incompleteInventory &&
+		status.data.truncationReasons.length === 0 &&
+		selected.data.kind === "git" &&
+		!selected.data.truncated &&
+		selected.data.truncationReasons.length === 0
+			? (side: "old" | "new", line: number) =>
+					onReference(
+						[
+							"Repository line reference (live, non-atomic observation)",
+							`Path ${JSON.stringify(selected.path)} · ${side} line ${line}`,
+							`Observed base ${selected.data.baselineSha} · HEAD ${selected.data.currentSha}`,
+							`Observed at ${selected.data.observedAt}`,
+						].join("\n"),
+					)
+			: undefined;
 	const refresh = () => {
 		request.current += 1;
 		setSelected(null);
@@ -258,9 +288,44 @@ export function WorkstationInspectionPanel({
 								<div className="mt-2 grid gap-2">
 									{selected.data.hunks.map((hunk, index) => (
 										<div key={`${hunk.header}:${index}`}>
-											<pre className="overflow-auto bg-kumo-control/40 px-2 py-1 text-xs">
-												{hunk.header}
-											</pre>
+											<div className="flex flex-wrap items-center gap-2 bg-kumo-control/40">
+												<pre className="min-w-0 flex-1 overflow-auto px-2 py-1 text-xs">
+													{hunk.header}
+												</pre>
+												{addReference && (
+													<DropdownMenu>
+														<DropdownMenuTrigger
+															render={<Button variant="ghost" size="xs" />}
+															aria-label={`Add line reference from change ${index + 1}`}
+														>
+															Add line reference
+														</DropdownMenuTrigger>
+														<DropdownMenuContent
+															align="end"
+															className="max-h-72 overflow-auto"
+														>
+															{hunk.lines.flatMap(({ oldLine, newLine }) =>
+																(
+																	[
+																		["old", oldLine],
+																		["new", newLine],
+																	] as const
+																).map(([side, number]) =>
+																	number === null ? null : (
+																		<DropdownMenuItem
+																			key={`${side}:${number}`}
+																			onClick={() => addReference(side, number)}
+																		>
+																			{side === "old" ? "Old" : "New"} line{" "}
+																			{number}
+																		</DropdownMenuItem>
+																	),
+																),
+															)}
+														</DropdownMenuContent>
+													</DropdownMenu>
+												)}
+											</div>
 											<pre className="max-h-96 overflow-auto text-xs">
 												{hunk.lines.map((line, lineIndex) => (
 													<span

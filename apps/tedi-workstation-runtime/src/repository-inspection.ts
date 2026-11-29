@@ -125,6 +125,10 @@ export function parseUnifiedDiff(raw: string): {
 	let newLine = 0;
 	let lineCount = 0;
 	for (const line of raw.split("\n")) {
+		if (line.startsWith("diff --git ")) {
+			current = undefined;
+			continue;
+		}
 		const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
 		if (header) {
 			if (hunks.length >= MAX_HUNKS) {
@@ -149,14 +153,14 @@ export function parseUnifiedDiff(raw: string): {
 			truncationReasons.push("line_limit");
 			break;
 		}
-		if (line.startsWith("+") && !line.startsWith("+++")) {
+		if (line.startsWith("+")) {
 			current.lines.push({
 				kind: "addition",
 				content: line.slice(1),
 				oldLine: null,
 				newLine: newLine++,
 			});
-		} else if (line.startsWith("-") && !line.startsWith("---")) {
+		} else if (line.startsWith("-")) {
 			current.lines.push({
 				kind: "deletion",
 				content: line.slice(1),

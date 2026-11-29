@@ -90,7 +90,6 @@ import {
 	isProjectOverdue,
 	projectTargetLabel,
 } from "@/lib/project-target-date";
-import { WorkstationInspectionPanel } from "@/components/workstation-inspection-panel";
 import { WorkRepositoryReview } from "@/components/work-repository-review";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -267,15 +266,6 @@ export function WorkItemReadOnlyLedgers({
 								<Badge variant="outline">
 									{sentenceCase(attempt.runtimeState)}
 								</Badge>
-								{attempt.executorType === "tedi" &&
-								["queued", "running", "waiting", "retrying"].includes(
-									attempt.runtimeState,
-								) ? (
-									<WorkstationInspectionPanel
-										workItemId={workItemId}
-										attemptId={attempt.id}
-									/>
-								) : null}
 								{attempt.metadata?.repository ? (
 									<WorkRepositoryReview
 										workItemId={workItemId}

@@ -76,7 +76,7 @@ describe("repository inspection", () => {
 	it("parses bounded unified hunks with immutable line identities", () => {
 		expect(
 			parseUnifiedDiff(
-				"diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,2 +2,3 @@\n same\n-old\n+new\n+extra\n\\ No newline at end of file\n",
+				"diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -2,2 +2,3 @@\n---old\n+++new\n same\n+extra\n\\ No newline at end of file\n",
 			),
 		).toEqual({
 			hunks: [
@@ -87,9 +87,9 @@ describe("repository inspection", () => {
 					newStart: 2,
 					newLines: 3,
 					lines: [
-						{ kind: "context", content: "same", oldLine: 2, newLine: 2 },
-						{ kind: "deletion", content: "old", oldLine: 3, newLine: null },
-						{ kind: "addition", content: "new", oldLine: null, newLine: 3 },
+						{ kind: "deletion", content: "--old", oldLine: 2, newLine: null },
+						{ kind: "addition", content: "++new", oldLine: null, newLine: 2 },
+						{ kind: "context", content: "same", oldLine: 3, newLine: 3 },
 						{ kind: "addition", content: "extra", oldLine: null, newLine: 4 },
 						{
 							kind: "meta",

@@ -57,7 +57,7 @@ afterEach(async () => {
 	inspection.authority.permissions = ["secrets:manage"];
 });
 
-async function mountPanel() {
+async function mountPanel(onReference?: (reference: string) => void) {
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -70,6 +70,7 @@ async function mountPanel() {
 				<WorkstationInspectionPanel
 					workItemId="00000000-0000-4000-8000-000000000001"
 					attemptId="00000000-0000-4000-8000-000000000002"
+					onReference={onReference}
 				/>
 			</QueryClientProvider>,
 		),
@@ -195,7 +196,7 @@ describe("workstation review surface", () => {
 		generationId: "generation-2",
 		observedAt: "2026-09-23T12:00:00.000Z",
 	};
-	it("shows provenance and rejects a file response older than refreshed inventory", async () => {
+	it("adds code-free references only for complete structured lines in the current observation", async () => {
 		inspection.status
 			.mockResolvedValueOnce({
 				...provenance,
@@ -207,6 +208,7 @@ describe("workstation review surface", () => {
 						untracked: false,
 					},
 				],
+				exitCode: 0,
 				timedOut: false,
 				truncated: false,
 				truncationReasons: [],
@@ -222,11 +224,12 @@ describe("workstation review surface", () => {
 						untracked: false,
 					},
 				],
+				exitCode: 0,
 				timedOut: false,
 				truncated: false,
 				truncationReasons: [],
 			});
-		inspection.file.mockResolvedValue({
+		const file = {
 			...provenance,
 			kind: "git",
 			dataBase64: base64("old diff"),
@@ -245,6 +248,12 @@ describe("workstation review surface", () => {
 					newLines: 1,
 					lines: [
 						{
+							kind: "deletion",
+							content: "structured-old",
+							oldLine: 1,
+							newLine: null,
+						},
+						{
 							kind: "addition",
 							content: "structured-new",
 							oldLine: null,
@@ -253,8 +262,10 @@ describe("workstation review surface", () => {
 					],
 				},
 			],
-		});
-		const view = await mountPanel();
+		};
+		inspection.file.mockResolvedValue(file);
+		const onReference = vi.fn();
+		const view = await mountPanel(onReference);
 		await clickButton("Changes");
 		await vi.waitFor(() => expect(view.textContent).toContain("generation-2"));
 		const disclosure = [...view.querySelectorAll("button")].find((button) =>
@@ -269,6 +280,24 @@ describe("workstation review surface", () => {
 		await clickButton("Modified · src/a.ts");
 		await vi.waitFor(() => expect(view.textContent).toContain("old diff"));
 		expect(view.textContent).toContain("structured-new");
+		for (const side of ["old", "new"]) {
+			await clickButton("Add line reference");
+			const option = [
+				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			].find(
+				(item) => item.textContent?.trim().toLowerCase() === `${side} line 1`,
+			);
+			expect(option).toBeDefined();
+			await act(async () => option?.click());
+			expect(onReference).toHaveBeenLastCalledWith(
+				[
+					"Repository line reference (live, non-atomic observation)",
+					`Path "src/a.ts" · ${side} line 1`,
+					`Observed base ${provenance.baselineSha} · HEAD ${provenance.currentSha}`,
+					`Observed at ${provenance.observedAt}`,
+				].join("\n"),
+			);
+		}
 		await clickButton("Refresh changes");
 		await vi.waitFor(() => expect(inspection.status).toHaveBeenCalledTimes(2));
 		await clickButton("Modified · src/a.ts");
@@ -276,6 +305,25 @@ describe("workstation review surface", () => {
 			expect(view.textContent).toContain("File view is stale"),
 		);
 		expect(view.textContent).not.toContain("old diff");
+		expect(
+			view.querySelector('button[aria-label^="Add line reference"]'),
+		).toBeNull();
+
+		inspection.file.mockResolvedValueOnce({
+			...file,
+			observedAt: "2026-09-23T12:01:01.000Z",
+			truncated: true,
+			truncationReasons: ["line_limit"],
+		});
+		await clickButton("Modified · src/a.ts");
+		await vi.waitFor(() =>
+			expect(view.textContent).toContain("Partial inspection"),
+		);
+		expect(view.textContent).toContain("structured-new");
+		expect(
+			view.querySelector('button[aria-label^="Add line reference"]'),
+		).toBeNull();
+		expect(onReference).toHaveBeenCalledTimes(2);
 	});
 
 	it("does not describe a truncated empty inventory as no changes", async () => {

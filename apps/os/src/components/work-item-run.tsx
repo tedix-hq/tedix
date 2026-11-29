@@ -217,6 +217,19 @@ export function WorkRunResult({ text }: { text: string }) {
 	);
 }
 
+function followUpStatus(message: WorkAttemptMessage, live: boolean) {
+	if (message.kind !== "follow_up") return null;
+	if (message.appliedAt) return "Applied";
+	if (!live)
+		return message.deliveredAt
+			? "Delivered to the runner. The run ended before applying it."
+			: "Not applied: the run ended first";
+	if (message.deliveredAt) return "Delivered to the runner";
+	return message.interrupt
+		? "Queued to interrupt the current step"
+		: "Waiting to be delivered";
+}
+
 /**
  * Memoized on the step or message itself, which a refresh keeps as the same
  * object: a refresh that adds a step leaves the rows above it alone.
@@ -296,14 +309,7 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 	}
 	if (!message) return null;
 	const sender = senderLabel(message, ownMessageIds, names, viewerId);
-	const waiting =
-		message.kind === "follow_up" && message.appliedAt === null
-			? live
-				? message.interrupt
-					? "Stopping the current step to apply this"
-					: "Waiting for the current step to finish"
-				: "Not applied: the run ended first"
-			: null;
+	const delivery = followUpStatus(message, live);
 	return (
 		<li
 			className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3"
@@ -321,9 +327,9 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 						{message.body}
 					</Text>
 				)}
-				{waiting ? (
+				{delivery ? (
 					<Text as="span" role="label" tone="secondary" className="block">
-						{waiting}
+						{delivery}
 					</Text>
 				) : null}
 			</div>
@@ -411,12 +417,18 @@ export function useWorkItemRun(
 			body: string;
 			interrupt?: boolean;
 			attemptId?: string;
+			repositoryFeedbackRequestId?: string;
 		}) =>
 			osApi.workItems.sendAttemptMessage({
 				id: itemId,
 				body: followUp.body,
 				...(followUp.attemptId ? { attemptId: followUp.attemptId } : {}),
 				...(followUp.interrupt ? { interrupt: true } : {}),
+				...(followUp.repositoryFeedbackRequestId
+					? {
+							repositoryFeedbackRequestId: followUp.repositoryFeedbackRequestId,
+						}
+					: {}),
 			}),
 		onSuccess: (message) => {
 			setOwnMessageIds((ids) => new Set(ids).add(message.id));

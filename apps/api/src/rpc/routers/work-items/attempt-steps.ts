@@ -29,6 +29,7 @@ import {
 	ErrorCodes,
 	withAuthorization,
 } from "../../orpc";
+import { withTimeout } from "../kernel/runtime-shared";
 import { resolveAttemptIdentity } from "./factory-lifecycle";
 import {
 	assertWorkItemAccess,
@@ -36,6 +37,12 @@ import {
 	rethrowWorkItemWriteError,
 	workItemStewardActor,
 } from "./policy-helpers";
+import {
+	dispatchWorkstationFeedback,
+	reconcileWorkstationFeedback,
+	requireWorkstationFeedbackAuthor,
+	workstationFeedbackRoute,
+} from "./workstation-feedback";
 
 const runnerOs = authOs.use(
 	withAuthorization(
@@ -285,6 +292,58 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 			const described = result.attempt
 				? describeWorkAttemptRun(result.attempt, result.steps)
 				: undefined;
+			let repositoryFeedback = false;
+			let messages = result.messages;
+			if (
+				result.attemptId &&
+				result.attempt?.executorType === "tedi" &&
+				result.attempt.runId
+			) {
+				const target = {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					attemptId: result.attemptId,
+				};
+				const current =
+					result.live &&
+					(await requireWorkstationFeedbackAuthor(context, workItem.orgId)
+						.then(async (allowed) => {
+							if (
+								!allowed ||
+								(await workItemStewardActor(context, workItem, "completion"))
+									.type !== "user"
+							)
+								return null;
+							return getAuthoritativeWorkItemAttempt(context.db, target);
+						})
+						.catch(() => null));
+				const hasPendingFeedback = messages.some(
+					(message) =>
+						message.kind === "follow_up" && message.appliedAt === null,
+				);
+				const liveRoute =
+					current &&
+					(await workstationFeedbackRoute(context, target, current, true).catch(
+						() => null,
+					));
+				repositoryFeedback = Boolean(liveRoute);
+				if (hasPendingFeedback) {
+					const route =
+						liveRoute ||
+						(await workstationFeedbackRoute(
+							context,
+							target,
+							result.attempt,
+							false,
+						).catch(() => null));
+					if (route)
+						messages = await withTimeout(
+							reconcileWorkstationFeedback(context, target, route, messages),
+							1_000,
+							"Repository feedback receipt read",
+						).catch(() => messages);
+				}
+			}
 			return {
 				attemptId: result.attemptId,
 				live: result.live,
@@ -295,11 +354,14 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 					text: step.text,
 					...(step.choices?.length ? { choices: step.choices } : {}),
 				})),
-				messages: result.messages.map(storedMessage),
+				messages: messages.map(storedMessage),
 				...(described
 					? {
 							runner: described.runner,
-							capabilities: described.capabilities,
+							capabilities: {
+								...described.capabilities,
+								...(repositoryFeedback ? { repositoryFeedback: true } : {}),
+							},
 						}
 					: {}),
 			};
@@ -317,6 +379,7 @@ async function steerRun(
 		kind: "follow_up" | "stop";
 		body: string;
 		interrupt?: boolean;
+		repositoryFeedbackRequestId?: string;
 	},
 ) {
 	const workItem = await assertWorkItemAccess(context, params.id);
@@ -348,6 +411,74 @@ async function steerRun(
 		}
 	}
 	actor ??= await workItemStewardActor(context, workItem, "completion");
+	if (params.repositoryFeedbackRequestId) {
+		if (
+			actor.type !== "user" ||
+			!(await requireWorkstationFeedbackAuthor(context, workItem.orgId))
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Repository feedback requires secrets management authority",
+			);
+		if (!params.attemptId || params.kind !== "follow_up" || params.interrupt)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Repository feedback requires an exact Attempt and cannot interrupt it",
+			);
+		const target = {
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			attemptId: params.attemptId,
+		};
+		const attempt = await getAuthoritativeWorkItemAttempt(
+			context.db,
+			target,
+		).catch(rethrowWorkItemWriteError);
+		const route = await workstationFeedbackRoute(
+			context,
+			target,
+			attempt,
+			true,
+		);
+		if (!route)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This Attempt has no active repository feedback route",
+			);
+		const message = await sendWorkAttemptMessage(context.db, {
+			...target,
+			messageId: params.repositoryFeedbackRequestId,
+			kind: "follow_up",
+			body: params.body,
+			sender: { type: actor.type, id: actor.id },
+		});
+		if (!message)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This Attempt no longer accepts this feedback",
+			);
+		const current = await getAuthoritativeWorkItemAttempt(context.db, {
+			...target,
+			executor: { type: "tedi", id: attempt.executorId },
+		}).catch(rethrowWorkItemWriteError);
+		if (current.runId !== route.childRunId)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The tedi run changed before delivery",
+			);
+		const receipt = await dispatchWorkstationFeedback(
+			context,
+			target,
+			route,
+			message,
+		).catch(() => null);
+		if (!receipt)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The tedi did not confirm receipt. Retry this feedback while the Attempt is active.",
+			);
+		return storedMessage(receipt);
+	}
 	const message = await sendWorkAttemptMessage(context.db, {
 		orgId: workItem.orgId,
 		workItemId: workItem.id,
@@ -389,6 +520,7 @@ export const sendAttemptMessageProcedure =
 			attemptId: input.attemptId,
 			body: input.body,
 			interrupt: input.interrupt,
+			repositoryFeedbackRequestId: input.repositoryFeedbackRequestId,
 		}),
 	);
 

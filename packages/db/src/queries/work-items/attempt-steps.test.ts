@@ -13,6 +13,7 @@ import {
 	appendWorkAttemptSteps,
 	listWorkAttemptSteps,
 	queueWorkItemFollowUp,
+	recordWorkAttemptMessageDelivery,
 	sendWorkAttemptMessage,
 } from "./attempt-steps";
 
@@ -62,6 +63,7 @@ async function fixture() {
 		executorId: "agent",
 		executorSessionId: "session",
 		externalSessionKey: "codex:session",
+		runId: "native-run",
 		runtimeState: "running",
 		attemptNumber: 1,
 		startedAt: start,
@@ -91,6 +93,7 @@ describe("run steps and steering messages", () => {
 			afterSeq: 28,
 			at: during,
 		});
+		expect(listed.attempt?.runId).toBe("native-run");
 		expect(listed.steps.map(({ seq, text }) => [seq, text])).toEqual([
 			[29, "step 29"],
 			[30, "step 30"],
@@ -142,6 +145,130 @@ describe("run steps and steering messages", () => {
 		expect(report.pending).toMatchObject([
 			{ id: waiting!.id, attemptId: "attempt", deliveredAt: during },
 		]);
+	});
+
+	it("replays only an exact message ID retry for the named Attempt", async () => {
+		const { db, sqlite } = await fixture();
+		const input = {
+			orgId: runner.orgId,
+			workItemId: runner.workItemId,
+			attemptId: runner.attemptId,
+			messageId: "native-feedback",
+			kind: "follow_up" as const,
+			body: "Review the selected line",
+			sender: owner,
+			at: start,
+		};
+		const original = await sendWorkAttemptMessage(db, input);
+		expect(original).toMatchObject({ id: input.messageId, createdAt: start });
+		await expect(
+			sendWorkAttemptMessage(db, { ...input, at: during }),
+		).resolves.toEqual(original);
+		for (const change of [
+			{ body: "Different text" },
+			{ interrupt: true },
+			{ kind: "stop" as const },
+			{ sender: { ...owner, id: "another-owner" } },
+			{ sender: { ...owner, type: "tedi" as const } },
+			{ attemptId: undefined },
+			{ orgId: "other-org" },
+			{ workItemId: "other-work" },
+		]) {
+			await expect(
+				sendWorkAttemptMessage(db, { ...input, ...change }),
+			).resolves.toBeNull();
+		}
+		sqlite.exec(
+			`UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='${during}'`,
+		);
+		await db.insert(workAttempts).values({
+			id: "successor",
+			orgId: runner.orgId,
+			workItemId: runner.workItemId,
+			executorType: "tedi",
+			executorId: "other-agent",
+			attemptNumber: 2,
+			runtimeState: "running",
+			startedAt: during,
+			heartbeatAt: during,
+			expiresAt: expiry,
+		});
+		await expect(
+			sendWorkAttemptMessage(db, {
+				...input,
+				attemptId: "successor",
+				at: during,
+			}),
+		).resolves.toBeNull();
+		await expect(
+			sendWorkAttemptMessage(db, { ...input, at: during }),
+		).resolves.toEqual(original);
+		expect(await db.select().from(workAttemptMessages)).toEqual([original]);
+	});
+
+	it("records exact-Attempt receipts monotonically after settlement", async () => {
+		const { db, sqlite } = await fixture();
+		const scope = {
+			orgId: runner.orgId,
+			workItemId: runner.workItemId,
+			attemptId: runner.attemptId,
+		};
+		const send = (messageId: string) =>
+			sendWorkAttemptMessage(db, {
+				...scope,
+				messageId,
+				kind: "follow_up",
+				body: "Review the selected line",
+				sender: owner,
+				at: start,
+			});
+		const delivered = await send("delivered-first");
+		const applied = await send("applied-first");
+		await db.insert(workAttemptMessages).values({
+			...delivered!,
+			id: "other-attempt-message",
+			attemptId: "another-attempt",
+		});
+		await recordWorkAttemptMessageDelivery(db, {
+			...scope,
+			deliveredIds: [delivered!.id],
+			appliedIds: [],
+			at: during,
+		});
+		sqlite.exec(
+			`UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='${during}'`,
+		);
+		const receipt = {
+			...scope,
+			deliveredIds: [],
+			appliedIds: [applied!.id, delivered!.id, "other-attempt-message"],
+			at: expiry,
+		};
+		await recordWorkAttemptMessageDelivery(db, receipt);
+		await recordWorkAttemptMessageDelivery(db, {
+			...receipt,
+			at: "2026-10-01T00:06:00.000Z",
+		});
+		const rows = await db.select().from(workAttemptMessages);
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					id: delivered!.id,
+					deliveredAt: during,
+					appliedAt: expiry,
+				}),
+				expect.objectContaining({
+					id: applied!.id,
+					deliveredAt: expiry,
+					appliedAt: expiry,
+				}),
+				expect.objectContaining({
+					id: "other-attempt-message",
+					deliveredAt: null,
+					appliedAt: null,
+				}),
+			]),
+		);
 	});
 
 	it("returns a message until the runner reports it applied", async () => {

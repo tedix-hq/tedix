@@ -47,10 +47,7 @@ try {
 		assert.equal(await steps.locator("[data-run-step]").count(), 8);
 		const waiting = steps.locator("[data-run-message=follow_up]").first();
 		assert.match(await waiting.innerText(), /Also keep the old export column/);
-		assert.match(
-			await waiting.innerText(),
-			/Waiting for the current step to finish/,
-		);
+		assert.match(await waiting.innerText(), /Delivered to the runner/);
 		// The list opens on its newest step.
 		assert.equal(
 			await steps.evaluate(
@@ -126,7 +123,7 @@ try {
 		await run.getByRole("button", { name: "Send now" }).click();
 		await steps
 			.locator("li", { hasText: `You: ${urgent}` })
-			.getByText("Stopping the current step to apply this")
+			.getByText("Queued to interrupt the current step")
 			.waitFor();
 
 		// Historical questions are log entries; decisions use Work Interactions.

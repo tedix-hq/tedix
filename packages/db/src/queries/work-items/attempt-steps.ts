@@ -265,7 +265,7 @@ export interface ListWorkAttemptStepsResult {
 	outcome: WorkAttempt["outcome"];
 	attempt?: Pick<
 		WorkAttempt,
-		"executorType" | "executorId" | "externalSessionKey" | "metadata"
+		"executorType" | "executorId" | "externalSessionKey" | "runId" | "metadata"
 	>;
 	steps: WorkAttemptStepRow[];
 	messages: WorkAttemptMessageRow[];
@@ -344,6 +344,7 @@ export async function listWorkAttemptSteps(
 			executorType: attempt.executorType,
 			executorId: attempt.executorId,
 			externalSessionKey: attempt.externalSessionKey,
+			runId: attempt.runId,
 			metadata: attempt.metadata,
 		},
 		steps,
@@ -355,6 +356,8 @@ export interface SendWorkAttemptMessageParams {
 	orgId: string;
 	workItemId: string;
 	attemptId?: string;
+	/** Idempotent native feedback must name the exact Attempt. */
+	messageId?: string;
 	kind: WorkAttemptMessageKind;
 	body: string;
 	sender: { type: WorkAttemptMessageSenderType; id: string };
@@ -423,8 +426,10 @@ export async function sendWorkAttemptMessage(
 	db: DbQueryClient,
 	params: SendWorkAttemptMessageParams,
 ): Promise<WorkAttemptMessageRow | null> {
+	const { attemptId, messageId } = params;
+	if (messageId !== undefined && !attemptId) return null;
 	const at = params.at ?? new Date().toISOString();
-	const id = crypto.randomUUID();
+	const id = messageId ?? crypto.randomUUID();
 	const interrupt = params.kind === "follow_up" && params.interrupt === true;
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const workAttempts = coreTable(db, d1WorkAttempts);
@@ -432,61 +437,113 @@ export async function sendWorkAttemptMessage(
 	const live = sql`${workAttempts.outcome} IS NULL
 		AND ${inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES)}
 		AND ${workAttempts.expiresAt} > ${at}`;
-	const insert = db
-		.insert(workAttemptMessages)
-		.select(
-			db
-				.select({
-					id: sql<string>`${id}`.as("message_id"),
-					orgId: workAttempts.orgId,
-					workItemId: workAttempts.workItemId,
-					attemptId: workAttempts.id,
-					kind: sql<WorkAttemptMessageKind>`${params.kind}`.as("message_kind"),
-					body: sql<string>`${params.body}`.as("message_body"),
-					senderType:
-						sql<WorkAttemptMessageSenderType>`${params.sender.type}`.as(
-							"sender_type",
-						),
-					senderId: sql<string>`${params.sender.id}`.as("sender_id"),
-					interrupt: booleanValue(db, interrupt).as("interrupt"),
-					createdAt: sql<string>`${at}`.as("message_created_at"),
-					deliveredAt: sql<null>`NULL`.as("delivered_at"),
-					appliedAt: sql<null>`NULL`.as("applied_at"),
-				})
-				.from(workAttempts)
-				.innerJoin(
-					workItems,
-					and(
-						eq(workItems.id, workAttempts.workItemId),
-						eq(workItems.orgId, workAttempts.orgId),
-					),
-				)
-				.where(
-					and(
-						eq(workAttempts.orgId, params.orgId),
-						eq(workAttempts.workItemId, params.workItemId),
-						params.attemptId
-							? eq(workAttempts.id, params.attemptId)
-							: undefined,
-						sql`NOT EXISTS (
+	const insert = db.insert(workAttemptMessages).select(
+		db
+			.select({
+				id: sql<string>`${id}`.as("message_id"),
+				orgId: workAttempts.orgId,
+				workItemId: workAttempts.workItemId,
+				attemptId: workAttempts.id,
+				kind: sql<WorkAttemptMessageKind>`${params.kind}`.as("message_kind"),
+				body: sql<string>`${params.body}`.as("message_body"),
+				senderType: sql<WorkAttemptMessageSenderType>`${params.sender.type}`.as(
+					"sender_type",
+				),
+				senderId: sql<string>`${params.sender.id}`.as("sender_id"),
+				interrupt: booleanValue(db, interrupt).as("interrupt"),
+				createdAt: sql<string>`${at}`.as("message_created_at"),
+				deliveredAt: sql<null>`NULL`.as("delivered_at"),
+				appliedAt: sql<null>`NULL`.as("applied_at"),
+			})
+			.from(workAttempts)
+			.innerJoin(
+				workItems,
+				and(
+					eq(workItems.id, workAttempts.workItemId),
+					eq(workItems.orgId, workAttempts.orgId),
+				),
+			)
+			.where(
+				and(
+					eq(workAttempts.orgId, params.orgId),
+					eq(workAttempts.workItemId, params.workItemId),
+					attemptId ? eq(workAttempts.id, attemptId) : undefined,
+					sql`NOT EXISTS (
 					SELECT 1 FROM work_attempts successor
 					WHERE successor.work_item_id = ${workAttempts.workItemId}
 					AND successor.org_id = ${workAttempts.orgId}
 					AND successor.attempt_number > ${workAttempts.attemptNumber}
 				)`,
-						interrupt
-							? sql`(${live} AND NOT EXISTS (
+					interrupt
+						? sql`(${live} AND NOT EXISTS (
 							SELECT 1 FROM ${workAttemptMessages}
 							WHERE ${workAttemptMessages.attemptId} = ${workAttempts.id}
 							AND ${workAttemptMessages.kind} = 'stop'
 						))`
-							: live,
-					),
+						: live,
 				),
-		)
-		.returning();
+			),
+	);
+	const [message] = await (
+		messageId === undefined
+			? insert
+			: insert.onConflictDoNothing({ target: workAttemptMessages.id })
+	).returning();
+	if (message || messageId === undefined || !attemptId) return message ?? null;
 
-	return (await insert)[0] ?? null;
+	// A retry can read the identical receipt after settlement; dispatch authority
+	// still belongs to the caller's current Attempt check.
+	const [prior] = await db
+		.select()
+		.from(workAttemptMessages)
+		.where(
+			and(
+				eq(workAttemptMessages.id, messageId),
+				eq(workAttemptMessages.orgId, params.orgId),
+				eq(workAttemptMessages.workItemId, params.workItemId),
+				eq(workAttemptMessages.attemptId, attemptId),
+				eq(workAttemptMessages.kind, params.kind),
+				eq(workAttemptMessages.body, params.body),
+				eq(workAttemptMessages.senderType, params.sender.type),
+				eq(workAttemptMessages.senderId, params.sender.id),
+				eq(workAttemptMessages.interrupt, interrupt),
+			),
+		)
+		.limit(1);
+	return prior ?? null;
+}
+
+/** Record a native receipt against its exact Attempt, even after settlement. */
+export async function recordWorkAttemptMessageDelivery(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		attemptId: string;
+		deliveredIds: string[];
+		appliedIds: string[];
+		at?: string;
+	},
+): Promise<void> {
+	const ids = [...new Set([...params.deliveredIds, ...params.appliedIds])];
+	if (ids.length === 0) return;
+	const at = params.at ?? new Date().toISOString();
+	const messages = coreTable(db, d1WorkAttemptMessages);
+	await db
+		.update(messages)
+		.set({
+			deliveredAt: sql`coalesce(${messages.deliveredAt}, ${at})`,
+			appliedAt: sql`case when ${anyIds(db, messages.id, params.appliedIds)}
+				then coalesce(${messages.appliedAt}, ${at}) else ${messages.appliedAt} end`,
+		})
+		.where(
+			and(
+				eq(messages.orgId, params.orgId),
+				eq(messages.workItemId, params.workItemId),
+				eq(messages.attemptId, params.attemptId),
+				anyIds(db, messages.id, ids),
+			),
+		);
 }
 
 /**

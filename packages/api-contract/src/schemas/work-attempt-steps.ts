@@ -159,6 +159,7 @@ export const WorkAttemptRunCapabilitiesSchema = z.object({
 	stepsNote: z.string().max(300).nullable().optional(),
 	followUp: z.boolean(),
 	followUpNote: z.string().max(300).nullable().optional(),
+	repositoryFeedback: z.boolean().optional(),
 	interrupt: z.boolean(),
 	interruptNote: z.string().max(300).nullable().optional(),
 	stop: z.boolean(),
@@ -193,6 +194,12 @@ export const SendWorkAttemptMessageInputSchema = z.strictObject({
 		.uuid()
 		.optional()
 		.describe("Refuse if this is no longer the newest run."),
+	repositoryFeedbackRequestId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Stable request ID for feedback from live repository review. Requires an exact Attempt and queues without interrupting it.",
+		),
 	body: z
 		.string()
 		.trim()

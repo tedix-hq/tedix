@@ -16,13 +16,32 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
 import { installOrganizationLogFixture } from "../../../../test/organization-log-fixture";
 import type { BaseContext } from "../../orpc";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	appendAttemptStepsProcedure,
 	listAttemptStepsProcedure,
 	sendAttemptMessageProcedure,
 	stopAttemptProcedure,
 } from "./attempt-steps";
+
+const native = vi.hoisted(() => ({
+	lease: vi.fn(),
+	findRun: vi.fn(),
+	steer: vi.fn(),
+}));
+
+vi.mock("@tedix/db/queries/workstations", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	getWorkstationInspectionAuthority: native.lease,
+}));
+vi.mock("@tedix/db/queries/kernel-runtime-runs", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	findKernelRuntimeRunByChild: native.findRun,
+}));
+vi.mock("../kernel-runtime/run-steering", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	controlHomeRunSteering: native.steer,
+}));
 
 const org = "11111111-1111-4111-8111-111111111111";
 const otherOrg = "22222222-2222-4222-8222-222222222222";
@@ -31,6 +50,7 @@ const attempt = "44444444-4444-4444-8444-444444444444";
 const databases: DatabaseSync[] = [];
 afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
+	vi.resetAllMocks();
 });
 
 function fixture() {
@@ -95,6 +115,186 @@ function call<Input, Output>(
 }
 
 describe("run log and steering", () => {
+	function workstationFixture() {
+		const { sqlite, person } = fixture();
+		const homeRun = {
+			id: "home-run",
+			organizationId: org,
+			delegatedTediId: "runner",
+			childRunId: "runner:run",
+			childConversationId: "runner-conversation",
+			metadata: { workItemId: work },
+		};
+		sqlite
+			.prepare("UPDATE work_attempts SET run_id = ? WHERE id = ?")
+			.run(homeRun.childRunId, attempt);
+		native.lease.mockResolvedValue({ workstationLease: { id: "lease" } });
+		native.findRun.mockResolvedValue(homeRun);
+		const owner = {
+			...person("owner-subject"),
+			userRole: "owner",
+			env: { TEDI_SERVICE: {} },
+		} as BaseContext;
+		return { sqlite, owner, person, homeRun };
+	}
+
+	const feedback = {
+		id: work,
+		attemptId: attempt,
+		repositoryFeedbackRequestId: "55555555-5555-4555-8555-555555555555",
+		body: "In src/guide.ts:12, handle the empty result.",
+	};
+
+	it("shows queued repository feedback once and applies it only on the exact native receipt", async () => {
+		const { owner, homeRun, sqlite } = workstationFixture();
+		const receipt = {
+			id: `work-feedback:${feedback.repositoryFeedbackRequestId}`,
+			content: feedback.body,
+			status: "queued",
+		};
+		native.steer.mockResolvedValue([receipt]);
+		await expect(
+			call(listAttemptStepsProcedure, owner, { id: work, attemptId: attempt }),
+		).resolves.toMatchObject({ capabilities: { repositoryFeedback: true } });
+		const sent = await call(sendAttemptMessageProcedure, owner, feedback);
+		expect(sent).toMatchObject({
+			id: feedback.repositoryFeedbackRequestId,
+			body: feedback.body,
+			appliedAt: null,
+		});
+		expect(sent.deliveredAt).not.toBeNull();
+		expect(native.lease).toHaveBeenCalledWith(owner.db, {
+			orgId: org,
+			workItemId: work,
+			attemptId: attempt,
+			tediId: "runner",
+		});
+		expect(native.findRun).toHaveBeenCalledWith(owner.db, {
+			organizationId: org,
+			delegatedTediId: "runner",
+			childRunId: homeRun.childRunId,
+		});
+		expect(native.steer).toHaveBeenCalledWith(owner, homeRun, {
+			action: "enqueue",
+			id: receipt.id,
+			content: receipt.content,
+		});
+
+		await expect(
+			call(sendAttemptMessageProcedure, owner, feedback),
+		).resolves.toEqual(sent);
+		expect(
+			sqlite
+				.prepare("SELECT count(*) AS count FROM work_attempt_messages")
+				.get()?.count,
+		).toBe(1);
+		native.steer.mockResolvedValue([
+			{ ...receipt, status: "read", content: "other body" },
+		]);
+		await expect(
+			call(listAttemptStepsProcedure, owner, { id: work, attemptId: attempt }),
+		).resolves.toMatchObject({ messages: [sent] });
+
+		native.steer.mockResolvedValue([
+			{ ...receipt, status: "read" },
+			{ id: "unrelated", content: "private native steer", status: "read" },
+		]);
+		sqlite.exec(
+			"UPDATE work_attempts SET outcome = 'succeeded', runtime_state = 'finished'",
+		);
+		const finished = await call(listAttemptStepsProcedure, owner, {
+			id: work,
+			attemptId: attempt,
+		});
+		expect(finished.capabilities?.repositoryFeedback).toBeUndefined();
+		expect(finished.messages).toEqual([
+			{ ...sent, appliedAt: expect.any(String) },
+		]);
+		expect(
+			sqlite.prepare("SELECT applied_at FROM work_attempt_messages").get()
+				?.applied_at,
+		).toBe(finished.messages[0]?.appliedAt);
+	});
+
+	it("does not forward feedback for stale or mismatched attempts and leaves ordinary follow-ups alone", async () => {
+		const { owner, homeRun } = workstationFixture();
+		await expect(
+			call(sendAttemptMessageProcedure, owner, {
+				...feedback,
+				attemptId: feedback.repositoryFeedbackRequestId,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		native.findRun.mockResolvedValue({
+			...homeRun,
+			runtimeMetadata: { workItemId: otherOrg },
+		});
+		await expect(
+			call(listAttemptStepsProcedure, owner, { id: work }),
+		).resolves.not.toMatchObject({
+			capabilities: { repositoryFeedback: true },
+		});
+		await expect(
+			call(sendAttemptMessageProcedure, owner, feedback),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(
+			call(sendAttemptMessageProcedure, owner, {
+				id: work,
+				body: "Ordinary follow-up",
+			}),
+		).resolves.toMatchObject({ deliveredAt: null });
+		expect(native.steer).not.toHaveBeenCalled();
+	});
+
+	it("refuses native delivery when the Attempt settles after the receipt row is stored", async () => {
+		const { owner, sqlite } = workstationFixture();
+		sqlite.exec(`
+			CREATE TRIGGER settle_attempt_after_queue AFTER INSERT ON work_attempt_messages
+			BEGIN
+				UPDATE work_attempts SET outcome = 'succeeded', runtime_state = 'finished'
+				WHERE id = NEW.attempt_id;
+			END;
+		`);
+		await expect(
+			call(sendAttemptMessageProcedure, owner, feedback),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(native.steer).not.toHaveBeenCalled();
+	});
+
+	it("retains the same draft id when native feedback delivery is unconfirmed", async () => {
+		const { owner, sqlite, person } = workstationFixture();
+		const receipt = {
+			id: `work-feedback:${feedback.repositoryFeedbackRequestId}`,
+			content: feedback.body,
+			status: "queued",
+		};
+		await expect(
+			call(sendAttemptMessageProcedure, person("member-subject"), feedback),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		native.steer
+			.mockRejectedValueOnce(new Error("transport was interrupted"))
+			.mockResolvedValue([receipt]);
+		await expect(
+			call(sendAttemptMessageProcedure, owner, feedback),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(
+			sqlite
+				.prepare("SELECT delivered_at, applied_at FROM work_attempt_messages")
+				.get(),
+		).toMatchObject({ delivered_at: null, applied_at: null });
+		await expect(
+			call(sendAttemptMessageProcedure, owner, feedback),
+		).resolves.toMatchObject({
+			id: feedback.repositoryFeedbackRequestId,
+			deliveredAt: expect.any(String),
+			appliedAt: null,
+		});
+		expect(
+			sqlite
+				.prepare("SELECT count(*) AS count FROM work_attempt_messages")
+				.get()?.count,
+		).toBe(1);
+	});
+
 	it("delivers an owner's follow-up to the runner and shows it in the log", async () => {
 		const { person, tedi } = fixture();
 		const sent = await call(
