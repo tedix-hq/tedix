@@ -221,8 +221,151 @@ describe("coding-host Work handoff", () => {
 			"env -u TEDIX_AGENT_SESSION -u TEDIX_EXTERNAL_AGENT",
 		);
 		expect(preview.command).toContain(`TEDIX_WORK_ITEM_ID=${ITEM}`);
-		expect(sources).toHaveLength(1);
+		expect(preview.policy).toBe("unverified");
+		expect(preview.authorityChange).toBe(false);
+		expect(preview.included).toContain("readiness policy check");
+		expect(
+			preview.omissions.some((o: string) => o.includes("readiness policy")),
+		).toBe(true);
+		expect(sources).toHaveLength(3);
 		expect(sources[0]).toContain("get_work_items_by_id");
+		expect(sources.some((s) => s.includes("get_work_item_readiness"))).toBe(
+			true,
+		);
+		expect(sources.some((s) => s.includes("list_work_attempt_cli_rows"))).toBe(
+			true,
+		);
+	});
+
+	test("policy check refuses a blocked handoff and names the gate", async () => {
+		const { ctx } = makeContext(
+			{ host: "codex", launch: true },
+			undefined,
+			(source) =>
+				source.includes("get_work_item_readiness")
+					? {
+							state: "approval_blocked",
+							ready: false,
+							reasons: [
+								{
+									code: "approval_blocked",
+									detail: "An admission approval is still open",
+								},
+							],
+						}
+					: source.includes("list_work_attempt_cli_rows")
+						? { data: [] }
+						: { workItem: { id: ITEM, disposition: "accepted" } },
+		);
+		await expect(runWork(`handoff ${ITEM}`, ctx)).rejects.toThrow(
+			"approval_blocked",
+		);
+	});
+
+	test("bounded context shows included sections, omissions and the authority change", async () => {
+		const { ctx } = makeContext({ host: "claude" }, undefined, (source) => {
+			if (source.includes("get_work_item_readiness"))
+				return {
+					state: "already_running",
+					ready: false,
+					reasons: [
+						{
+							code: "already_running",
+							detail: "An active attempt already owns this Work Item",
+						},
+					],
+				};
+			if (source.includes("list_work_attempt_cli_rows"))
+				return {
+					data: [
+						{
+							id: ATTEMPT,
+							attemptNumber: 2,
+							runtimeState: "running",
+							outcome: null,
+							executorType: "external_agent",
+							executorId: "executor-1",
+							externalSessionKey: "codex:old-session",
+							expiresAt: "2026-10-08T00:00:00Z",
+							startedAt: "2026-10-07T12:00:00Z",
+							heartbeatAt: "2026-10-07T12:30:00Z",
+						},
+					],
+				};
+			return {
+				workItem: {
+					id: ITEM,
+					disposition: "accepted",
+					title: "Continue the parser",
+					description: "Implement the continuation in the new provider.",
+					workKind: "coding",
+					riskLevel: "high",
+					priority: "urgent",
+					acceptanceContract: {
+						version: 1,
+						doneLooksLike: "Handoff resumes work in another provider.",
+					},
+				},
+				comments: [
+					{
+						eventType: "comment",
+						body: "Previous run stopped mid-refactor.",
+						createdAt: "2026-10-07T12:00:00Z",
+					},
+				],
+				evidence: [
+					{
+						claimKey: "verification",
+						kind: "test_report",
+						disposition: "accepted",
+						uri: "tedix://evidence/1",
+					},
+				],
+			};
+		});
+		ctx.handoffLocalDiff = () => ({
+			available: true,
+			text: " M src/parser.ts\ndiff --stat HEAD:\n src/parser.ts | 2 +-",
+			truncated: false,
+		});
+		const result = await capture(`handoff ${ITEM}`, ctx);
+		expect(result.code).toBe(0);
+		const preview = JSON.parse(result.out[0]!);
+		expect(preview.policy).toBe("already_running");
+		expect(preview.authorityChange).toBe(true);
+		expect(preview.liveAttempt.id).toBe(ATTEMPT);
+		expect(preview.liveAttempt.session).toBe("codex:old-session");
+		expect(preview.command).toContain(`Attempt ${ATTEMPT}`);
+		expect(preview.command).toContain("verified executor");
+		expect(preview.command).toContain(`tedix work start ${ITEM}`);
+		expect(preview.command).toContain("Never resume, heartbeat or settle");
+		expect(preview.command).toContain("Done looks like: Handoff resumes work");
+		expect(preview.command).toContain("risk=high");
+		expect(preview.command).toContain("Previous run stopped mid-refactor");
+		expect(preview.command).toContain("src/parser.ts");
+		expect(preview.command).toContain("tedix://evidence/1");
+		expect(preview.command).toContain("Included context:");
+		expect(preview.command).toContain("Omitted:");
+		expect(preview.included.join(" ")).toContain("local working-tree diff");
+	});
+
+	test("readiness and attempt reads degrade to an explicit omission, not a block", async () => {
+		const { ctx } = makeContext({ host: "codex" }, undefined, (source) => {
+			if (source.includes("get_work_item_readiness"))
+				return { defined: true, code: "NOT_FOUND", status: 404 };
+			if (source.includes("list_work_attempt_cli_rows"))
+				return { ok: false, error: "projection unavailable" };
+			return { workItem: { id: ITEM, disposition: "accepted" } };
+		});
+		const result = await capture(`handoff ${ITEM}`, ctx);
+		expect(result.code).toBe(0);
+		const preview = JSON.parse(result.out[0]!);
+		expect(preview.policy).toBe("unverified");
+		expect(preview.authorityChange).toBe(false);
+		expect(preview.omissions.join(" ")).toContain(
+			"readiness policy evaluation",
+		);
+		expect(preview.omissions.join(" ")).toContain("attempt ledger");
 	});
 
 	test("launches Codex without the shared daemon for SessionStart", async () => {

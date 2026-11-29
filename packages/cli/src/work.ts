@@ -209,6 +209,12 @@ export interface WorkContext {
 		args: string[],
 		env: NodeJS.ProcessEnv,
 	) => number;
+	/** `handoff`: bounded local working-tree diff (tests inject a fixture). */
+	handoffLocalDiff?: () => {
+		available: boolean;
+		text: string;
+		truncated: boolean;
+	};
 	work: WorkOptions;
 }
 export type NativeToolContext = Pick<
@@ -243,6 +249,8 @@ Lifecycle:
   readiness <id>
   start <id> [--lane] [--worktree [--worktree-root <path>]]
   handoff <id> --host codex|claude [--to codex:<chat-id>] [--launch]
+          (policy-checked bounded context; the receiving host must verify its own
+          executor and start a new Attempt — the launcher's authority never transfers)
   run <id> [--note <result text>] [--commit <sha> ...] -- <command> [args...]
   heartbeat <id> [--watch [seconds]]
   settle <id> --outcome succeeded|landed_unverified|waiting_on_user|failed|cancelled|expired [--note <summary>]

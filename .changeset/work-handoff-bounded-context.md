@@ -1,0 +1,5 @@
+---
+"@tedix/cli": patch
+---
+
+Turn `tedix work handoff` into a policy-checked provider handoff. The command now reads the Work Item's readiness before previewing or launching and refuses blocked states (for example `approval_blocked`, `terminal`, `task_contract_blocked`) instead of stranding the receiving provider at admission. The rendered brief carries bounded context — latest goal and accepted outcome, constraints, plan, the newest comments and attempt summary, the local working-tree diff summary, and evidence links — followed by an explicit "Included context" listing and an "Omitted" listing so the receiver knows exactly what it did not get. When an Attempt is live (`already_running`) the handoff is allowed but names that Attempt, its executor and session, and states that its authority does not transfer: the receiving host must establish its own verified executor identity and start a new admitted Attempt. Exact-chat supervisor registration and the Codex and Claude launch paths are preserved.
