@@ -3,6 +3,12 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.39.1 (2026-11-29)
+
+### Patch Changes
+
+- This is the first public release to include the 0.39.0 changes below.
+
 ## 0.39.0 (2026-11-29)
 
 ### Minor Changes
