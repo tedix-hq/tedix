@@ -8,8 +8,12 @@
  * Guards:
  * - Every requested migration must appear in REVIEWED_ADDITIVE_MIGRATIONS and
  *   its manifest SQL must match the pinned SHA-256 digest verbatim.
- * - Every statement must classify as an additive CREATE INDEX or CREATE
- *   EXTENSION matching the pinned reviewed operation expectations.
+ * - Every statement must classify as one of: CREATE [UNIQUE] INDEX, CREATE
+ *   EXTENSION, a plain CREATE TABLE "<name>" (...), or ALTER TABLE ... ADD
+ *   CONSTRAINT ... FOREIGN KEY ... REFERENCES (never NOT VALID) on a table that
+ *   an earlier statement of the same reviewed migration creates; and it must
+ *   match the pinned reviewed operation expectations. DROP, every other ALTER
+ *   form and any other statement are refused before any lock or DDL.
  * - Both ordinary and scoped schema paths serialize on a Hyperdrive-compatible
  *   Postgres lock row (no session advisory locks across autocommit queries).
  *   Elapsed time never transfers the lock automatically while DDL may still be
@@ -19,12 +23,18 @@
  *   COMMIT; with retries on transient lock waits; CONCURRENTLY runs as its own
  *   bare chunk outside a transaction block.
  * - Every asset (including previously ledgered migrations on replay) is
- *   validated against live Postgres catalogs: extension identity/schema/version
- *   and index readiness/validity/liveness, exact pg_get_indexdef, exact
- *   pg_get_expr(indexprs/indpred), and opclass + extension ownership.
- * - A healthy same-name index is preserved and ledgers truthfully; an invalid,
- *   not-ready, not-live or differently-defined index fails closed and is never
- *   dropped, and an in-progress build blocks the call.
+ *   validated against live Postgres catalogs: extension identity/schema/version;
+ *   index readiness/validity/liveness, exact pg_get_indexdef, exact
+ *   pg_get_expr(indexprs/indpred), uniqueness, and opclass + extension
+ *   ownership; table kind/persistence, exact columns in order (format_type,
+ *   type, nullability, pg_get_expr default, identity, generation), primary key,
+ *   and no constraints beyond that key and the migration's reviewed foreign
+ *   keys; foreign key convalidated plus exact pg_get_constraintdef.
+ * - A healthy same-name index, an exactly matching table, or an identical
+ *   validated foreign key is preserved and ledgers truthfully; an invalid,
+ *   not-ready, not-live or differently-defined index, a table that differs, or
+ *   a different or unvalidated constraint fails closed and is never dropped or
+ *   altered, and an in-progress index build blocks the call.
  * - The ledger records only migrations actually applied, so deferred bundled
  *   migrations are never executed or written.
  */
@@ -533,9 +543,43 @@ export interface ReviewedExtensionExpectation {
 	version: string;
 }
 
+export interface ReviewedTableColumnExpectation {
+	name: string;
+	/** format_type(atttypid, atttypmod) */
+	dataType: string;
+	udtSchema: string;
+	udtName: string;
+	nullable: boolean;
+	/** pg_get_expr(adbin, adrelid), as information_schema.columns.column_default prints it */
+	columnDefault: string | null;
+	/** pg_attribute.attidentity ("" when not an identity column) */
+	identity: string;
+	/** pg_attribute.attgenerated ("" when not generated) */
+	generated: string;
+}
+
+export interface ReviewedTableExpectation {
+	kind: "table";
+	schema: string;
+	name: string;
+	columns: readonly ReviewedTableColumnExpectation[];
+	primaryKey: { name: string; columns: readonly string[] };
+}
+
+export interface ReviewedForeignKeyExpectation {
+	kind: "foreignKey";
+	schema: string;
+	table: string;
+	name: string;
+	/** Exact pg_get_constraintdef(oid) output; the constraint must also be convalidated. */
+	expectedDef: string;
+}
+
 export type ReviewedStatementExpectation =
 	| ReviewedIndexExpectation
-	| ReviewedExtensionExpectation;
+	| ReviewedExtensionExpectation
+	| ReviewedTableExpectation
+	| ReviewedForeignKeyExpectation;
 
 export interface ReviewedAdditiveMigration {
 	name: string;
@@ -1074,6 +1118,291 @@ export const REVIEWED_ADDITIVE_MIGRATIONS: Readonly<
 			}),
 		]),
 	}),
+	"20261129162021_work_attempt_inspections": Object.freeze({
+		name: "20261129162021_work_attempt_inspections",
+		sha256: "d36dbd6f6b8222ba35c379b02eec896ffc5ac163313f386c9f1881915aa42557",
+		statements: Object.freeze([
+			Object.freeze({
+				kind: "table" as const,
+				schema: "public",
+				name: "work_attempt_inspections",
+				columns: Object.freeze([
+					Object.freeze({
+						name: "id",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "org_id",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "work_item_id",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "attempt_id",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "executor_id",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "executor_session_id",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: true,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "external_session_key",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: true,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "machine_name",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: true,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "repository",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: true,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "operation",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "path",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: true,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "status",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: "'requested'::text",
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "result_json",
+						dataType: "jsonb",
+						udtSchema: "pg_catalog",
+						udtName: "jsonb",
+						nullable: true,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "client_request_id",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "created_at",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "claimed_at",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: true,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "reported_at",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: true,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+					Object.freeze({
+						name: "expires_at",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					}),
+				]),
+				primaryKey: Object.freeze({
+					name: "work_attempt_inspections_pkey",
+					columns: Object.freeze(["id"]),
+				}),
+			}),
+			Object.freeze({
+				kind: "index" as const,
+				schema: "public",
+				tableSchema: "public",
+				table: "work_attempt_inspections",
+				name: "uniq_work_attempt_inspection_request",
+				method: "btree",
+				unique: true,
+				concurrently: false,
+				expectedIndexDef:
+					"CREATE UNIQUE INDEX uniq_work_attempt_inspection_request ON public.work_attempt_inspections USING btree (org_id, work_item_id, client_request_id)",
+				expectedExprs: null,
+				expectedPred: null,
+				expectedKeys: Object.freeze([
+					Object.freeze({
+						pos: 1,
+						column: "org_id",
+						opclass: "text_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+					Object.freeze({
+						pos: 2,
+						column: "work_item_id",
+						opclass: "text_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+					Object.freeze({
+						pos: 3,
+						column: "client_request_id",
+						opclass: "text_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+				]),
+			}),
+			Object.freeze({
+				kind: "index" as const,
+				schema: "public",
+				tableSchema: "public",
+				table: "work_attempt_inspections",
+				name: "idx_work_attempt_inspection_attempt_status",
+				method: "btree",
+				unique: false,
+				concurrently: false,
+				expectedIndexDef:
+					"CREATE INDEX idx_work_attempt_inspection_attempt_status ON public.work_attempt_inspections USING btree (attempt_id, status)",
+				expectedExprs: null,
+				expectedPred: null,
+				expectedKeys: Object.freeze([
+					Object.freeze({
+						pos: 1,
+						column: "attempt_id",
+						opclass: "text_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+					Object.freeze({
+						pos: 2,
+						column: "status",
+						opclass: "text_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+				]),
+			}),
+			Object.freeze({
+				kind: "foreignKey" as const,
+				schema: "public",
+				table: "work_attempt_inspections",
+				name: "work_attempt_inspections_org_id_organizations_id_fk",
+				expectedDef:
+					"FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE",
+			}),
+			Object.freeze({
+				kind: "foreignKey" as const,
+				schema: "public",
+				table: "work_attempt_inspections",
+				name: "fk_work_attempt_inspection_item_org",
+				expectedDef:
+					"FOREIGN KEY (org_id, work_item_id) REFERENCES work_items(org_id, id) ON DELETE CASCADE",
+			}),
+		]),
+	}),
 });
 
 export function migrationSha256(sql: string): string {
@@ -1092,6 +1421,8 @@ export interface ParsedIndexHead {
 export type ClassifiedStatement =
 	| { kind: "index"; index: ParsedIndexHead }
 	| { kind: "extension"; name: string }
+	| { kind: "table"; schema: string; name: string }
+	| { kind: "foreignKey"; schema: string; table: string; name: string }
 	| { kind: "other" };
 
 const IDENT = `[a-z_][a-z0-9_]*`;
@@ -1145,10 +1476,83 @@ function parseCreateIndexHead(statement: string): ParsedIndexHead {
 	};
 }
 
+const QUALIFIED_NAME = `(?:(?:"(${IDENT})"|(${IDENT}))\\s*\\.\\s*)?(?:"(${IDENT})"|(${IDENT}))`;
+
+/**
+ * Index just past the parenthesis that closes the one at `open`, skipping
+ * single-quoted literals and double-quoted identifiers; -1 when unbalanced.
+ */
+function matchingParenEnd(text: string, open: number): number {
+	let depth = 0;
+	for (let i = open; i < text.length; i += 1) {
+		const ch = text[i];
+		if (ch === "'" || ch === '"') {
+			const close = text.indexOf(ch, i + 1);
+			if (close === -1) return -1;
+			i = close;
+			continue;
+		}
+		if (ch === "(") depth += 1;
+		else if (ch === ")") {
+			depth -= 1;
+			if (depth === 0) return i + 1;
+		}
+	}
+	return -1;
+}
+
+/**
+ * Plain `CREATE TABLE [schema.]name (...)` whose column list is the whole
+ * statement: no IF NOT EXISTS, TEMP/UNLOGGED, AS SELECT, PARTITION OF,
+ * INHERITS, WITH or TABLESPACE clauses, and no second statement.
+ */
+function classifyCreateTable(trimmed: string): ClassifiedStatement {
+	const head = new RegExp(
+		`^create\\s+table\\s+${QUALIFIED_NAME}\\s*\\(`,
+		"i",
+	).exec(trimmed);
+	if (!head) return { kind: "other" };
+	const name = head[3] ?? head[4];
+	if (!name) return { kind: "other" };
+	const end = matchingParenEnd(trimmed, head[0].length - 1);
+	if (end === -1 || !/^\s*;?\s*$/.test(trimmed.slice(end)))
+		return { kind: "other" };
+	if (trimmed.slice(0, end).includes(";")) return { kind: "other" };
+	return { kind: "table", schema: head[1] ?? head[2] ?? "public", name };
+}
+
+/**
+ * `ALTER TABLE [ONLY] [schema.]table ADD CONSTRAINT name FOREIGN KEY (...)
+ * REFERENCES ...` as one statement, never NOT VALID. Every other ALTER form
+ * classifies as "other".
+ */
+function classifyAddForeignKey(trimmed: string): ClassifiedStatement {
+	const head = new RegExp(
+		`^alter\\s+table\\s+(?:only\\s+)?${QUALIFIED_NAME}\\s+add\\s+constraint\\s+` +
+			`(?:"(${IDENT})"|(${IDENT}))\\s+foreign\\s+key\\s*\\([^;]*\\)\\s*references\\s`,
+		"i",
+	).exec(trimmed);
+	if (!head) return { kind: "other" };
+	const table = head[3] ?? head[4];
+	const name = head[5] ?? head[6];
+	if (!table || !name) return { kind: "other" };
+	const withoutTrailingSemi = trimmed.replace(/;+\s*$/, "");
+	if (withoutTrailingSemi.includes(";")) return { kind: "other" };
+	if (/\snot\s+valid\b/i.test(withoutTrailingSemi)) return { kind: "other" };
+	return {
+		kind: "foreignKey",
+		schema: head[1] ?? head[2] ?? "public",
+		table,
+		name,
+	};
+}
+
 export function classifyStatement(statement: string): ClassifiedStatement {
 	const trimmed = statement.trim();
 	if (/^create\s+(unique\s+)?index\s/i.test(trimmed))
 		return { kind: "index", index: parseCreateIndexHead(trimmed) };
+	if (/^create\s+table\s/i.test(trimmed)) return classifyCreateTable(trimmed);
+	if (/^alter\s+table\s/i.test(trimmed)) return classifyAddForeignKey(trimmed);
 	const extension =
 		/^create\s+extension\s+(if\s+not\s+exists\s+)?(?:"([a-z_][a-z0-9_]*)"|([a-z_][a-z0-9_]*))\s*;?\s*$/i.exec(
 			trimmed,
@@ -1232,7 +1636,7 @@ export interface IndexState {
 	keys: IndexKeyState[];
 }
 
-async function indexState(
+export async function indexState(
 	query: PgQuery,
 	name: string,
 	schema: string,
@@ -1438,6 +1842,254 @@ export function assertIndexMatches(
 	}
 }
 
+export type TableColumnState = ReviewedTableColumnExpectation;
+
+export interface TableConstraintState {
+	name: string;
+	type: string;
+}
+
+export interface TableState {
+	schema: string;
+	name: string;
+	relkind: string;
+	persistence: string;
+	columns: TableColumnState[];
+	primaryKey: { name: string; columns: string[] } | null;
+	/** Every constraint except NOT NULL rows (PostgreSQL 18 stores those in pg_constraint too). */
+	constraints: TableConstraintState[];
+}
+
+function parseJsonColumn(value: unknown): unknown {
+	return typeof value === "string" ? (JSON.parse(value) as unknown) : value;
+}
+
+/** Live catalog state of a table; reviewed table expectations are generated from this read. */
+export async function tableState(
+	query: PgQuery,
+	name: string,
+	schema: string,
+): Promise<TableState | undefined> {
+	const result = await query(
+		`SELECT n.nspname AS schema,
+			c.relname AS name,
+			c.relkind::text AS relkind,
+			c.relpersistence::text AS persistence,
+			(
+				SELECT json_agg(
+					json_build_object(
+						'name', a.attname,
+						'dataType', format_type(a.atttypid, a.atttypmod),
+						'udtSchema', tn.nspname,
+						'udtName', t.typname,
+						'nullable', NOT a.attnotnull,
+						'columnDefault', pg_get_expr(d.adbin, d.adrelid),
+						'identity', a.attidentity::text,
+						'generated', a.attgenerated::text
+					) ORDER BY a.attnum
+				)
+				FROM pg_attribute a
+				JOIN pg_type t ON t.oid = a.atttypid
+				JOIN pg_namespace tn ON tn.oid = t.typnamespace
+				LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+				WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+			) AS columns,
+			(
+				SELECT json_build_object(
+					'name', pk.conname,
+					'columns', (
+						SELECT json_agg(a.attname ORDER BY k.ord)
+						FROM unnest(pk.conkey) WITH ORDINALITY AS k(attnum, ord)
+						JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+					)
+				)
+				FROM pg_constraint pk
+				WHERE pk.conrelid = c.oid AND pk.contype = 'p'
+			) AS primary_key,
+			(
+				SELECT json_agg(
+					json_build_object('name', con.conname, 'type', con.contype::text)
+					ORDER BY con.conname
+				)
+				FROM pg_constraint con
+				WHERE con.conrelid = c.oid AND con.contype <> 'n'
+			) AS constraints
+		FROM pg_class c
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.relname = $1 AND n.nspname = $2`,
+		[name, schema],
+	);
+	const row = result.rows[0];
+	if (!row) return undefined;
+	const rawColumns = parseJsonColumn(row.columns);
+	const rawPk = parseJsonColumn(row.primary_key) as {
+		name: unknown;
+		columns: unknown;
+	} | null;
+	const rawConstraints = parseJsonColumn(row.constraints);
+	return {
+		schema: String(row.schema),
+		name: String(row.name),
+		relkind: String(row.relkind),
+		persistence: String(row.persistence),
+		columns: Array.isArray(rawColumns)
+			? rawColumns.map((entry) => {
+					const col = entry as Record<string, unknown>;
+					return {
+						name: String(col.name),
+						dataType: String(col.dataType),
+						udtSchema: String(col.udtSchema),
+						udtName: String(col.udtName),
+						nullable: col.nullable === true,
+						columnDefault:
+							col.columnDefault === null || col.columnDefault === undefined
+								? null
+								: String(col.columnDefault),
+						identity: String(col.identity ?? ""),
+						generated: String(col.generated ?? ""),
+					};
+				})
+			: [],
+		primaryKey: rawPk
+			? {
+					name: String(rawPk.name),
+					columns: Array.isArray(rawPk.columns)
+						? rawPk.columns.map((column) => String(column))
+						: [],
+				}
+			: null,
+		constraints: Array.isArray(rawConstraints)
+			? rawConstraints.map((entry) => {
+					const con = entry as Record<string, unknown>;
+					return { name: String(con.name), type: String(con.type) };
+				})
+			: [],
+	};
+}
+
+/**
+ * Exact catalog verification for a reviewed CREATE TABLE: ordinary permanent
+ * table, exactly the reviewed columns in order (type, nullability, default,
+ * identity, generation), the reviewed primary key, and no constraint other
+ * than that key and the foreign keys the same reviewed migration adds.
+ */
+export function assertTableMatches(
+	expected: ReviewedTableExpectation,
+	state: TableState,
+	allowedForeignKeys: ReadonlySet<string>,
+): void {
+	const where = `Table ${state.schema}.${state.name}`;
+	const keep = "it is left in place for the owner to resolve";
+	if (state.relkind !== "r" || state.persistence !== "p")
+		throw new RolloutError(
+			`${where} exists but is not an ordinary permanent table ` +
+				`(relkind=${state.relkind}, relpersistence=${state.persistence}); ${keep}`,
+			409,
+		);
+	const actualColumns = JSON.stringify(state.columns);
+	const expectedColumns = JSON.stringify(
+		expected.columns.map((col) => ({
+			name: col.name,
+			dataType: col.dataType,
+			udtSchema: col.udtSchema,
+			udtName: col.udtName,
+			nullable: col.nullable,
+			columnDefault: col.columnDefault,
+			identity: col.identity,
+			generated: col.generated,
+		})),
+	);
+	if (actualColumns !== expectedColumns)
+		throw new RolloutError(
+			`${where} exists with different columns ` +
+				`(actual: ${actualColumns}; expected: ${expectedColumns}); ${keep}`,
+			409,
+		);
+	const actualPk = JSON.stringify(state.primaryKey);
+	const expectedPk = JSON.stringify({
+		name: expected.primaryKey.name,
+		columns: [...expected.primaryKey.columns],
+	});
+	if (actualPk !== expectedPk)
+		throw new RolloutError(
+			`${where} has a different primary key ` +
+				`(actual: ${actualPk}; expected: ${expectedPk}); ${keep}`,
+			409,
+		);
+	const unexpected = state.constraints.filter(
+		(con) =>
+			!(con.type === "p" && con.name === expected.primaryKey.name) &&
+			!(con.type === "f" && allowedForeignKeys.has(con.name)),
+	);
+	if (unexpected.length > 0)
+		throw new RolloutError(
+			`${where} has unreviewed constraint(s) ` +
+				`${unexpected.map((con) => `${con.name} (${con.type})`).join(", ")}; ${keep}`,
+			409,
+		);
+}
+
+export interface ForeignKeyState {
+	schema: string;
+	table: string;
+	name: string;
+	type: string;
+	validated: boolean;
+	def: string;
+}
+
+/** Live catalog state of a named constraint on a table. */
+export async function foreignKeyState(
+	query: PgQuery,
+	schema: string,
+	table: string,
+	name: string,
+): Promise<ForeignKeyState | undefined> {
+	const result = await query(
+		`SELECT n.nspname AS schema,
+			c.relname AS table_name,
+			con.conname AS name,
+			con.contype::text AS type,
+			con.convalidated AS validated,
+			pg_get_constraintdef(con.oid) AS def
+		FROM pg_constraint con
+		JOIN pg_class c ON c.oid = con.conrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE con.conname = $1 AND c.relname = $2 AND n.nspname = $3`,
+		[name, table, schema],
+	);
+	const row = result.rows[0];
+	if (!row) return undefined;
+	return {
+		schema: String(row.schema),
+		table: String(row.table_name),
+		name: String(row.name),
+		type: String(row.type),
+		validated: row.validated === true,
+		def: String(row.def),
+	};
+}
+
+/** Exact pg_get_constraintdef match for a reviewed foreign key, which must be validated. */
+export function assertForeignKeyMatches(
+	expected: ReviewedForeignKeyExpectation,
+	state: ForeignKeyState,
+): void {
+	const where = `Constraint ${state.name} on ${state.schema}.${state.table}`;
+	if (
+		state.type !== "f" ||
+		!state.validated ||
+		state.def !== expected.expectedDef
+	)
+		throw new RolloutError(
+			`${where} differs from the reviewed foreign key ` +
+				`(actual: type=${state.type} convalidated=${state.validated} ${state.def}; ` +
+				`expected: type=f convalidated=true ${expected.expectedDef}); ` +
+				`it is left in place for the owner to resolve`,
+			409,
+		);
+}
+
 export interface RolloutOptions {
 	/** Per-statement lock_timeout in milliseconds (default 10_000). */
 	lockTimeoutMs?: number;
@@ -1456,12 +2108,14 @@ export interface RolloutOptions {
 }
 
 export interface StatementReceipt {
-	kind: "index" | "extension";
+	kind: "index" | "extension" | "table" | "foreignKey";
 	name: string;
 	outcome: "created" | "preserved" | "verified";
 	retries: number;
 	schema?: string;
 	version?: string;
+	table?: string;
+	columns?: number;
 	def?: string;
 	exprs?: string | null;
 	pred?: string | null;
@@ -1535,6 +2189,8 @@ interface PlannedReviewedMigration {
 		statement: string;
 		expected: ReviewedStatementExpectation;
 	}[];
+	/** Reviewed foreign key names per created table ("schema.table"). */
+	foreignKeysByTable: Map<string, Set<string>>;
 }
 
 function planReviewedMigrations(
@@ -1591,6 +2247,8 @@ function planReviewedMigrations(
 			);
 		}
 		const statements: PlannedReviewedMigration["statements"] = [];
+		const createdTables = new Set<string>();
+		const foreignKeysByTable = new Map<string, Set<string>>();
 		for (let i = 0; i < chunks.length; i += 1) {
 			const statement = chunks[i]!;
 			const expected = reviewed.statements[i]!;
@@ -1620,6 +2278,44 @@ function planReviewedMigrations(
 					409,
 				);
 			}
+			if (classified.kind === "table" && expected.kind === "table") {
+				if (
+					classified.schema !== expected.schema ||
+					classified.name !== expected.name
+				) {
+					throw new RolloutError(
+						`Migration ${migration.name} statement #${i + 1} creates table ` +
+							`${classified.schema}.${classified.name}, expected ${expected.schema}.${expected.name}`,
+						409,
+					);
+				}
+				createdTables.add(`${expected.schema}.${expected.name}`);
+			}
+			if (classified.kind === "foreignKey" && expected.kind === "foreignKey") {
+				if (
+					classified.schema !== expected.schema ||
+					classified.table !== expected.table ||
+					classified.name !== expected.name
+				) {
+					throw new RolloutError(
+						`Migration ${migration.name} statement #${i + 1} foreign key header ` +
+							`does not match reviewed expectation for ${expected.name}`,
+						409,
+					);
+				}
+				const tableKey = `${expected.schema}.${expected.table}`;
+				if (!createdTables.has(tableKey)) {
+					throw new RolloutError(
+						`Migration ${migration.name} statement #${i + 1} adds foreign key ` +
+							`${expected.name} to ${tableKey}, which an earlier statement of ` +
+							`the same reviewed migration does not create`,
+						400,
+					);
+				}
+				const names = foreignKeysByTable.get(tableKey) ?? new Set<string>();
+				names.add(expected.name);
+				foreignKeysByTable.set(tableKey, names);
+			}
 			if (classified.kind === "index" && expected.kind === "index") {
 				if (
 					classified.index.name !== expected.name ||
@@ -1638,7 +2334,13 @@ function planReviewedMigrations(
 			}
 			statements.push({ statement, expected });
 		}
-		planned.push({ migration, sha256: actualSha, reviewed, statements });
+		planned.push({
+			migration,
+			sha256: actualSha,
+			reviewed,
+			statements,
+			foreignKeysByTable,
+		});
 	}
 	return planned;
 }
@@ -1684,7 +2386,78 @@ export async function applySchemaScoped(
 				total: manifest.length,
 				migrations: [],
 			};
-			for (const { migration, sha256, statements } of planned) {
+			const verifyTable = (
+				expected: ReviewedTableExpectation,
+				foreignKeysByTable: Map<string, Set<string>>,
+				state: TableState,
+				outcome: StatementReceipt["outcome"],
+				retries: number,
+			): StatementReceipt => {
+				assertTableMatches(
+					expected,
+					state,
+					foreignKeysByTable.get(`${expected.schema}.${expected.name}`) ??
+						new Set<string>(),
+				);
+				return {
+					kind: "table",
+					name: state.name,
+					schema: state.schema,
+					columns: state.columns.length,
+					outcome,
+					retries,
+				};
+			};
+			const verifyForeignKey = (
+				expected: ReviewedForeignKeyExpectation,
+				state: ForeignKeyState,
+				outcome: StatementReceipt["outcome"],
+				retries: number,
+			): StatementReceipt => {
+				assertForeignKeyMatches(expected, state);
+				return {
+					kind: "foreignKey",
+					name: state.name,
+					schema: state.schema,
+					table: state.table,
+					def: state.def,
+					outcome,
+					retries,
+				};
+			};
+			const runDdl = async (
+				migrationName: string,
+				statement: string,
+				concurrently: boolean,
+			): Promise<number> => {
+				try {
+					return await runWithRetry(
+						() =>
+							executeAdditiveStatement(
+								query,
+								statement,
+								concurrently,
+								lockTimeoutMs,
+							),
+						maxAttempts,
+						retryDelayMs,
+						wait,
+					);
+				} catch (error) {
+					const message =
+						error instanceof Error ? error.message : String(error);
+					throw new RolloutError(
+						`Migration ${migrationName} failed: ${message}\n` +
+							statement.slice(0, 200),
+					);
+				}
+			};
+			for (const {
+				migration,
+				sha256,
+				statements,
+				foreignKeysByTable,
+			} of planned) {
 				const alreadyLedgered = done.has(migration.name);
 				const receipt: MigrationReceipt = {
 					migration: migration.name,
@@ -1696,6 +2469,49 @@ export async function applySchemaScoped(
 					// Replay validation: never skip catalog/extension checks for
 					// previously ledgered migrations.
 					for (const { expected } of statements) {
+						if (expected.kind === "table") {
+							const existing = await tableState(
+								query,
+								expected.name,
+								expected.schema,
+							);
+							if (!existing) {
+								throw new RolloutError(
+									`Migration ${migration.name} is ledgered in core_copy_migrations, ` +
+										`but table ${expected.schema}.${expected.name} is absent`,
+									409,
+								);
+							}
+							receipt.statements.push(
+								verifyTable(
+									expected,
+									foreignKeysByTable,
+									existing,
+									"verified",
+									0,
+								),
+							);
+							continue;
+						}
+						if (expected.kind === "foreignKey") {
+							const existing = await foreignKeyState(
+								query,
+								expected.schema,
+								expected.table,
+								expected.name,
+							);
+							if (!existing) {
+								throw new RolloutError(
+									`Migration ${migration.name} is ledgered in core_copy_migrations, ` +
+										`but foreign key ${expected.name} on ${expected.schema}.${expected.table} is absent`,
+									409,
+								);
+							}
+							receipt.statements.push(
+								verifyForeignKey(expected, existing, "verified", 0),
+							);
+							continue;
+						}
 						if (expected.kind === "extension") {
 							const existing = await extensionState(query, expected.name);
 							if (!existing) {
@@ -1750,6 +2566,80 @@ export async function applySchemaScoped(
 
 				for (const { statement, expected } of statements) {
 					await lock.renew();
+					if (expected.kind === "table") {
+						const existing = await tableState(
+							query,
+							expected.name,
+							expected.schema,
+						);
+						if (existing) {
+							// A table that already exists is never dropped or altered:
+							// it is preserved only when it matches exactly.
+							receipt.statements.push(
+								verifyTable(
+									expected,
+									foreignKeysByTable,
+									existing,
+									"preserved",
+									0,
+								),
+							);
+							continue;
+						}
+						const retries = await runDdl(migration.name, statement, false);
+						const created = await tableState(
+							query,
+							expected.name,
+							expected.schema,
+						);
+						if (!created)
+							throw new RolloutError(
+								`Table ${expected.schema}.${expected.name} is absent after its statement in ` +
+									`${migration.name}`,
+								500,
+							);
+						receipt.statements.push(
+							verifyTable(
+								expected,
+								foreignKeysByTable,
+								created,
+								"created",
+								retries,
+							),
+						);
+						continue;
+					}
+					if (expected.kind === "foreignKey") {
+						const existing = await foreignKeyState(
+							query,
+							expected.schema,
+							expected.table,
+							expected.name,
+						);
+						if (existing) {
+							receipt.statements.push(
+								verifyForeignKey(expected, existing, "preserved", 0),
+							);
+							continue;
+						}
+						const retries = await runDdl(migration.name, statement, false);
+						const created = await foreignKeyState(
+							query,
+							expected.schema,
+							expected.table,
+							expected.name,
+						);
+						if (!created)
+							throw new RolloutError(
+								`Foreign key ${expected.name} on ${expected.schema}.${expected.table} is absent ` +
+									`after its statement in ${migration.name}`,
+								500,
+							);
+						receipt.statements.push(
+							verifyForeignKey(expected, created, "created", retries),
+						);
+						continue;
+					}
 					if (expected.kind === "extension") {
 						const existing = await extensionState(query, expected.name);
 						if (existing) {
@@ -1817,28 +2707,11 @@ export async function applySchemaScoped(
 						});
 						continue;
 					}
-					let retries = 0;
-					try {
-						retries = await runWithRetry(
-							() =>
-								executeAdditiveStatement(
-									query,
-									statement,
-									expected.concurrently,
-									lockTimeoutMs,
-								),
-							maxAttempts,
-							retryDelayMs,
-							wait,
-						);
-					} catch (error) {
-						const message =
-							error instanceof Error ? error.message : String(error);
-						throw new RolloutError(
-							`Migration ${migration.name} failed: ${message}\n` +
-								statement.slice(0, 200),
-						);
-					}
+					const retries = await runDdl(
+						migration.name,
+						statement,
+						expected.concurrently,
+					);
 					const created = await indexState(
 						query,
 						expected.name,

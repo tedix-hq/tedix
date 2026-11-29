@@ -27,7 +27,9 @@ import { coreCopyMigrationSource } from "../scripts/generate-migrations.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import {
 	ACTIVE_DDL_QUERY_PATTERN,
+	classifyStatement,
 	inspectSchemaRolloutLock,
+	migrationSha256,
 	parseSchemaLockReleaseBody,
 	parseSchemaRequestBody,
 	releaseSchemaRolloutLock,
@@ -277,6 +279,191 @@ describe("core-copy worker", () => {
 			expect(
 				again.migrations.flatMap((m) => m.statements).map((s) => s.outcome),
 			).toEqual(Array(12).fill("verified"));
+		} finally {
+			await engine.close();
+		}
+	});
+
+	const INSPECTIONS_MIGRATION = "20261129162021_work_attempt_inspections";
+	const DROP_TABLES_MIGRATION =
+		"20261129124101_drop_approval_simulation_dependency_tables";
+
+	test("scoped apply creates the reviewed inspections table, indexes and foreign keys while destructive migrations stay pending", async () => {
+		const pending = [
+			MIXED_MIGRATION,
+			DROP_TABLES_MIGRATION,
+			INSPECTIONS_MIGRATION,
+		];
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			for (const m of CORE_COPY_MIGRATIONS) {
+				if (pending.includes(m.name)) continue;
+				for (const chunk of m.sql.split("--> statement-breakpoint"))
+					if (chunk.trim()) await engine.exec(chunk);
+			}
+			const query = pgliteQuery(engine);
+			const result = await applySchema(query, {
+				only: [INSPECTIONS_MIGRATION],
+			});
+			expect(result.applied).toEqual([INSPECTIONS_MIGRATION]);
+			expect(
+				result.migrations[0]!.statements.map((r) => [
+					r.kind,
+					r.name,
+					r.outcome,
+				]),
+			).toEqual([
+				["table", "work_attempt_inspections", "created"],
+				["index", "uniq_work_attempt_inspection_request", "created"],
+				["index", "idx_work_attempt_inspection_attempt_status", "created"],
+				[
+					"foreignKey",
+					"work_attempt_inspections_org_id_organizations_id_fk",
+					"created",
+				],
+				["foreignKey", "fk_work_attempt_inspection_item_org", "created"],
+			]);
+			const ledger = await engine.query(
+				`SELECT name FROM core_copy_migrations`,
+			);
+			expect(ledger.rows.map((r) => r.name)).toEqual([INSPECTIONS_MIGRATION]);
+			const fks = await engine.query(
+				`SELECT conname FROM pg_constraint
+				WHERE conrelid = 'work_attempt_inspections'::regclass AND contype = 'f'
+				ORDER BY conname`,
+			);
+			expect(fks.rows.map((r) => r.conname)).toEqual([
+				"fk_work_attempt_inspection_item_org",
+				"work_attempt_inspections_org_id_organizations_id_fk",
+			]);
+			// The destructive migrations did not run: their tables, column and
+			// indexes are untouched, and the ordinary path still refuses.
+			const survivors = await engine.query(
+				`SELECT to_regclass('tedi_approval_simulations') AS sims,
+					to_regclass('tedi_approval_dependency_events') AS events,
+					to_regclass('idx_memory_domains_org') AS dropped_index,
+					(SELECT count(*)::int FROM information_schema.columns
+						WHERE table_name = 'tedi_approval_execution_receipts'
+							AND column_name = 'simulation_id') AS simulation_column`,
+			);
+			expect(survivors.rows[0]).toMatchObject({
+				sims: "tedi_approval_simulations",
+				events: "tedi_approval_dependency_events",
+				dropped_index: "idx_memory_domains_org",
+				simulation_column: 1,
+			});
+			await expect(applySchema(query)).rejects.toThrow(
+				/deferred bundled migration\(s\) are pending/,
+			);
+
+			// Replay re-validates the table and both foreign keys, not just indexes.
+			const again = await applySchema(query, { only: [INSPECTIONS_MIGRATION] });
+			expect(again.alreadyApplied).toBe(1);
+			expect(again.migrations[0]!.statements.map((r) => r.outcome)).toEqual(
+				Array(5).fill("verified"),
+			);
+			await engine.exec(
+				`ALTER TABLE work_attempt_inspections DROP CONSTRAINT fk_work_attempt_inspection_item_org`,
+			);
+			await expect(
+				applySchema(query, { only: [INSPECTIONS_MIGRATION] }),
+			).rejects.toThrow(
+				/foreign key fk_work_attempt_inspection_item_org .* is absent/,
+			);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply fails closed on a pre-existing different inspections table without dropping it", async () => {
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			await engine.exec(`CREATE TABLE work_attempt_inspections (
+				id text PRIMARY KEY, org_id text
+			);
+			INSERT INTO work_attempt_inspections VALUES ('keep', 'org-1');`);
+			await expect(
+				applySchema(pgliteQuery(engine), { only: [INSPECTIONS_MIGRATION] }),
+			).rejects.toThrow(/exists with different columns/);
+			const kept = await engine.query(
+				`SELECT id FROM work_attempt_inspections`,
+			);
+			expect(kept.rows.map((r) => r.id)).toEqual(["keep"]);
+			const ledger = await engine.query(
+				`SELECT count(*)::int AS n FROM core_copy_migrations`,
+			);
+			expect((ledger.rows[0] as { n: number }).n).toBe(0);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped classifier still refuses drops, other ALTER forms and foreign keys on tables it did not create", async () => {
+		for (const statement of [
+			`DROP TABLE "tedi_approval_simulations";`,
+			`ALTER TABLE "tedi_approval_execution_receipts" DROP COLUMN "simulation_id";`,
+			`ALTER TABLE "a" DROP CONSTRAINT "a_fk";`,
+			`ALTER TABLE "a" ADD COLUMN "b" text;`,
+			`ALTER TABLE "a" ADD CONSTRAINT "a_fk" FOREIGN KEY ("b") REFERENCES "c"("id") NOT VALID;`,
+			`ALTER TABLE "a" ADD CONSTRAINT "a_fk" FOREIGN KEY ("b") REFERENCES "c"("id"); DROP TABLE "c";`,
+			`CREATE TABLE IF NOT EXISTS "a" ("id" text);`,
+			`CREATE TABLE "a" ("id" text) INHERITS ("b");`,
+			`CREATE TABLE "a" ("id" text); DROP TABLE "b";`,
+		]) {
+			expect(classifyStatement(statement).kind).toBe("other");
+		}
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			const name = "20261129999999_reviewed_drop";
+			const drop = `DROP TABLE "organizations";`;
+			await expect(
+				applySchema(pgliteQuery(engine), {
+					only: [name],
+					migrations: [{ name, sql: drop }],
+					reviewedMigrations: {
+						[name]: {
+							name,
+							sha256: migrationSha256(drop),
+							statements: [
+								{
+									kind: "table",
+									schema: "public",
+									name: "organizations",
+									columns: [],
+									primaryKey: { name: "organizations_pkey", columns: ["id"] },
+								},
+							],
+						},
+					},
+				}),
+			).rejects.toThrow(/not additive/);
+			const fkOnly = `ALTER TABLE "work_items" ADD CONSTRAINT "fk_x" FOREIGN KEY ("org_id") REFERENCES "organizations"("id");`;
+			await expect(
+				applySchema(pgliteQuery(engine), {
+					only: [name],
+					migrations: [{ name, sql: fkOnly }],
+					reviewedMigrations: {
+						[name]: {
+							name,
+							sha256: migrationSha256(fkOnly),
+							statements: [
+								{
+									kind: "foreignKey",
+									schema: "public",
+									table: "work_items",
+									name: "fk_x",
+									expectedDef:
+										"FOREIGN KEY (org_id) REFERENCES organizations(id)",
+								},
+							],
+						},
+					},
+				}),
+			).rejects.toThrow(/does not create/);
+			const ledger = await engine.query(
+				`SELECT to_regclass('core_copy_migrations') AS t`,
+			);
+			expect(ledger.rows[0]!.t).toBeNull();
 		} finally {
 			await engine.close();
 		}
