@@ -233,6 +233,112 @@ describe("findSecretValuePattern", () => {
 				),
 			).toBe("long opaque token");
 		});
+
+		it("lets sevdesk voucher_upload_file anyOf binary uploads with dated invoice filenames through while blocking tokens in other fields", () => {
+			const sevdeskUploadSchema = {
+				type: "object",
+				properties: {
+					confirmDestructive: { type: "boolean" },
+					reason: { type: "string" },
+					file: {
+						anyOf: [
+							{ type: "string", format: "binary" },
+							{
+								type: "object",
+								properties: {
+									data: { type: "string" },
+									base64: { type: "string" },
+									content: { type: "string" },
+									filename: { type: "string" },
+									mimeType: { type: "string" },
+									parts: {
+										type: "array",
+										items: {
+											anyOf: [
+												{ type: "string" },
+												{
+													type: "object",
+													properties: {
+														base64: { type: "string" },
+														filename: { type: "string" },
+													},
+												},
+											],
+										},
+									},
+								},
+							},
+						],
+					},
+				},
+			};
+			const largePdf = toBase64(syntheticPdf(48 * 1024));
+			const unsignedBlob = toBase64(randomBinary(4096));
+
+			for (const filename of [
+				"2026-04-05_Rechnung_Cloudflare_IN-61621733.pdf",
+				"2026-04-28_Rechnung_Cloudflare_IN-63671951.pdf",
+				"2026-08-27_Gutschrift_Cloudflare_IN-63671951-CN-01.pdf",
+				"2026-04-05_Rechnung_Upstash_GAHZEDRW-0001.pdf",
+				"2026-02-03_Gutschrift_OpenAI_21A5D4E9-0011-CN-01.pdf",
+			]) {
+				expect(
+					findSecretValuePattern(
+						{
+							confirmDestructive: true,
+							reason: "Attach invoice PDF",
+							file: {
+								base64: largePdf,
+								filename,
+								mimeType: "application/pdf",
+							},
+						},
+						sevdeskUploadSchema,
+					),
+				).toBeNull();
+			}
+
+			// Schema-declared binary anyOf parent propagates file role to content/parts keys without metadata siblings.
+			expect(
+				findSecretValuePattern(
+					{ file: { data: unsignedBlob } },
+					sevdeskUploadSchema,
+				),
+			).toBeNull();
+			expect(
+				findSecretValuePattern(
+					{ file: { parts: [unsignedBlob, { base64: unsignedBlob }] } },
+					sevdeskUploadSchema,
+				),
+			).toBeNull();
+
+			// Real long opaque tokens in other fields or inside a filename stay blocked.
+			expect(
+				findSecretValuePattern(
+					{
+						reason: OPAQUE_KEY,
+						file: {
+							base64: largePdf,
+							filename: "2026-04-28_Rechnung_Cloudflare_IN-63671951.pdf",
+							mimeType: "application/pdf",
+						},
+					},
+					sevdeskUploadSchema,
+				),
+			).toBe("long opaque token");
+			expect(
+				findSecretValuePattern(
+					{
+						file: {
+							base64: largePdf,
+							filename: `2026-04-28_Rechnung_Cloudflare_${OPAQUE_KEY}.pdf`,
+							mimeType: "application/pdf",
+						},
+					},
+					sevdeskUploadSchema,
+				),
+			).toBe("long opaque token");
+		});
 	});
 
 	describe("pagination cursors", () => {
@@ -378,6 +484,7 @@ describe("findSecretValuePattern", () => {
 				OPAQUE_KEY,
 				"a8f3k29dj4h5_l6m7n8b9v0c1_x2z3q4w5e6r7t8y9",
 				"Ab3d_Ef6h_Ij9l_Mn2p_Qr5t_Uv8x_Yz1b_Cd4f_Gh7j",
+				"A8F3_K29D_J4H5_L6M7_N8B9_V0C1_X2Z3_Q4W5_E6R7",
 				"a8f3_k29d_j4h5_l6m7_n8b9_v0c1_x2z3_q4w5_e6r7",
 				"abcdefghijklmnop0123_qrstuv_wxyz_ab_cd_ef_gh",
 			]) {

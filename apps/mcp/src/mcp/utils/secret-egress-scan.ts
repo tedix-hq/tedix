@@ -15,8 +15,8 @@ import {
  * identify: base64 file bytes (by file signature, or a field the tool schema or
  * the argument shape declares as file content) and declared pagination
  * cursors, plus structured identifiers (full Git commit IDs, CMS deploy job
- * IDs) constrained by the exact schema pattern below, lowercase word slugs,
- * and public JWK members in a JWKS. JSON file text is scanned structurally;
+ * IDs) constrained by the exact schema pattern below, readable word slugs and
+ * structured document filenames, and public JWK members in a JWKS. JSON file text is scanned structurally;
  * base64 that decodes to text is scanned as that text.
  *
  * @module @tedix/mcp/secret-egress-scan
@@ -216,15 +216,47 @@ function findHighConfidencePattern(text: string): string | null {
 }
 
 /**
- * A lowercase underscore- or hyphen-separated word slug such as a copy key
- * (`ui_invoice_ocr_latency_spiked_2_9_on_jun_7_...`): at least six segments,
- * each at most 12 characters and either all letters or all digits. Random
- * base64/base62/hex tokens mix case or mix letters and digits within short
- * chunks, so they essentially never take this shape; provider-prefixed keys
- * are matched by the high-confidence patterns before this check runs.
+ * Natural word segment: all-lowercase, TitleCase, short ALL-CAPS, or simple
+ * brand CamelCase (e.g. `OpenAI`, `GitHub`). Rejects random mixed-case runs.
  */
-const WORD_SLUG_RE =
-	/^(?:[a-z]{1,12}|[0-9]{1,12})(?:[_-](?:[a-z]{1,12}|[0-9]{1,12})){5,}$/;
+const READABLE_WORD_SEGMENT_RE =
+	/^(?:[a-z]{1,16}|[A-Z][a-z]{1,15}|[A-Z]{1,10}|[A-Z][a-z]{1,12}[A-Z][A-Za-z]{0,5})$/;
+const DIGIT_SEGMENT_RE = /^[0-9]{1,12}$/;
+/** Short uppercase alphanumeric invoice/reference code (e.g. `21A5D4E9`). */
+const SHORT_UPPER_CODE_SEGMENT_RE = /^[A-Z0-9]{2,8}$/;
+
+/**
+ * A readable underscore- or hyphen-separated slug or structured document name
+ * such as a copy key (`ui_invoice_ocr_latency_spiked_2_9_on_jun_7_...`),
+ * product URL slug (`123456789-modern-outdoor-garden-table-with-six-chairs`),
+ * or dated invoice filename (`2026-02-03_Gutschrift_OpenAI_21A5D4E9-0011-CN-01`):
+ * at least six non-empty segments, at least two word segments, every segment a
+ * natural word or digit run, with at most one short (<= 8 char) uppercase
+ * alphanumeric reference code. Random base64/base62/hex tokens mix case or mix
+ * letters and digits across chunks, so they never take this shape; provider-
+ * prefixed keys are matched by the high-confidence patterns before this check.
+ */
+function isReadableWordSlug(candidate: string): boolean {
+	const segments = candidate.split(/[_-]/);
+	if (segments.length < 6) return false;
+	let wordSegments = 0;
+	let codeSegments = 0;
+	for (const segment of segments) {
+		if (!segment) return false;
+		if (READABLE_WORD_SEGMENT_RE.test(segment)) {
+			if (segment.length >= 2) wordSegments++;
+			continue;
+		}
+		if (DIGIT_SEGMENT_RE.test(segment)) continue;
+		if (SHORT_UPPER_CODE_SEGMENT_RE.test(segment)) {
+			codeSegments++;
+			if (codeSegments > 1) return false;
+			continue;
+		}
+		return false;
+	}
+	return wordSegments >= 2;
+}
 
 function findOpaqueToken(text: string): string | null {
 	LONG_OPAQUE_SECRET_RE.lastIndex = 0;
@@ -233,7 +265,7 @@ function findOpaqueToken(text: string): string | null {
 		if (
 			HAS_LETTER_RE.test(candidate) &&
 			HAS_DIGIT_RE.test(candidate) &&
-			!WORD_SLUG_RE.test(candidate)
+			!isReadableWordSlug(candidate)
 		)
 			return "long opaque token";
 	}
@@ -340,9 +372,11 @@ function scan(
 			continue;
 		}
 		let childRole: StringRole = "plain";
+		const lowerKey = key.toLowerCase();
 		if (
 			declaresBinary(childSchema) ||
-			(fileShaped && FILE_CONTENT_KEYS.has(key.toLowerCase()))
+			((fileShaped || role === "file") && FILE_CONTENT_KEYS.has(lowerKey)) ||
+			(role === "file" && lowerKey === "parts")
 		) {
 			childRole = "file";
 		} else if (CURSOR_KEY_RE.test(key) && childSchema) {
