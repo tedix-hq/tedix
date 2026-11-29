@@ -22,12 +22,19 @@ import {
 	workInteractions,
 	workInteractionResponses,
 } from "../schema/work-factory";
+import {
+	listDeckSourceObjectivesAndWorkFacts,
+	recordDeckSweepReceipt,
+} from "./work-items/deck-sweep";
+import { listWorkInteractionInboxEnrichment } from "./work-items/interactions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	advanceDecisionLabelScanCheckpoint,
 	beginDecisionLabelSweep,
+	getDecisionLearningAndSweep,
+	listDecisionLearningInputs,
 	finishDecisionLabelSweep,
 	getDecisionDeferralTime,
 	getDecisionExposure,
@@ -416,6 +423,83 @@ for (const store of ["d1", "postgres"] as const)
 			expect(evidence.lessons.map((row) => row.id)).toEqual(["lesson"]);
 			expect(evidence.work).toBeNull();
 			expect(evidence.followUps).toEqual([]);
+		});
+
+		it("batches deck config, learning inputs, and inbox enrichment with tenant isolation", async () => {
+			await recordDeckSweepReceipt(db, "org", {
+				at: t4,
+				mode: "enforce",
+				recipients: 1,
+				retired: 0,
+				merged: 0,
+				proposed: 0,
+				ranked: 0,
+				rankNotes: {},
+				hidden: 0,
+				wouldRetire: 0,
+				errors: 0,
+				removed: [],
+				metrics: [],
+			});
+			const orgConfig = await getDecisionLearningAndSweep(db, "org");
+			expect(orgConfig.config.enabled).toBe(true);
+			expect(orgConfig.sweepReceipt?.at).toBe(t4);
+			const otherOrgConfig = await getDecisionLearningAndSweep(db, "other-org");
+			expect(otherOrgConfig.sweepReceipt).toBeNull();
+
+			const learningInputs = await listDecisionLearningInputs(db, {
+				organizationId: "org",
+				personalScopeId: "river",
+				historyLimit: 50,
+				lessonTopicPrefix: "learning-feed:",
+			});
+			expect(Array.isArray(learningInputs.events)).toBe(true);
+			expect(Array.isArray(learningInputs.lessons)).toBe(true);
+
+			const enrichment = await listWorkInteractionInboxEnrichment(db, {
+				orgId: "org",
+				personId: "river",
+				requests: [
+					{
+						id: "card",
+						version: 1,
+						targetType: "user",
+						targetId: "river",
+						workItemId: null,
+						creatorType: "tedi",
+						creatorId: "tedi",
+						creatorSessionId: null,
+					},
+				],
+				shortIds: [],
+			});
+			expect(enrichment.tedis.map((t) => t.id)).toEqual(["tedi"]);
+			const otherOrgEnrichment = await listWorkInteractionInboxEnrichment(db, {
+				orgId: "other-org",
+				personId: "river",
+				requests: [
+					{
+						id: "card",
+						version: 1,
+						targetType: "user",
+						targetId: "river",
+						workItemId: null,
+						creatorType: "tedi",
+						creatorId: "tedi",
+						creatorSessionId: null,
+					},
+				],
+				shortIds: [],
+			});
+			expect(otherOrgEnrichment.tedis).toEqual([]);
+
+			const workEnrichment = await listDeckSourceObjectivesAndWorkFacts(
+				db,
+				"org",
+				["nonexistent-work"],
+			);
+			expect(workEnrichment.objectives.size).toBe(0);
+			expect(workEnrichment.facts.size).toBe(0);
 		});
 
 		it("prunes expired instrumentation", async () => {

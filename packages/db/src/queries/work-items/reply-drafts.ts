@@ -44,7 +44,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
+import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
 import {
 	type WorkInteractionDeliveryVia,
 	type WorkInteractionReplyDraft,
@@ -166,32 +166,33 @@ export interface GetLatestReplyDraftParams {
 	interactionId: string;
 }
 
+export function buildLatestReplyDraftsStatement(
+	db: DbQueryClient,
+	orgId: string,
+	interactionIds: readonly string[],
+) {
+	const workInteractionReplyDrafts = coreTable(db, draftsTable);
+	return db
+		.select()
+		.from(workInteractionReplyDrafts)
+		.where(
+			and(
+				eq(workInteractionReplyDrafts.orgId, orgId),
+				anyIds(db, workInteractionReplyDrafts.interactionId, interactionIds),
+				sql`${workInteractionReplyDrafts.id} = (SELECT latest.id FROM work_interaction_reply_drafts latest WHERE latest.org_id = ${orgId} AND latest.interaction_id = ${workInteractionReplyDrafts.interactionId} ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)`,
+			),
+		);
+}
+
 /** One bounded read per inbox page, rather than a detail round trip per card. */
 export async function listLatestReplyDrafts(
 	db: DbQueryClient,
 	orgId: string,
 	interactionIds: string[],
-) {
-	const workInteractionReplyDrafts = coreTable(db, draftsTable);
-	const rows: WorkInteractionReplyDraft[] = [];
-	for (let offset = 0; offset < interactionIds.length; offset += 50) {
-		rows.push(
-			...(await db
-				.select()
-				.from(workInteractionReplyDrafts)
-				.where(
-					and(
-						eq(workInteractionReplyDrafts.orgId, orgId),
-						inArray(
-							workInteractionReplyDrafts.interactionId,
-							interactionIds.slice(offset, offset + 50),
-						),
-						sql`${workInteractionReplyDrafts.id} = (SELECT latest.id FROM work_interaction_reply_drafts latest WHERE latest.org_id = ${orgId} AND latest.interaction_id = ${workInteractionReplyDrafts.interactionId} ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)`,
-					),
-				)),
-		);
-	}
-	return rows;
+): Promise<WorkInteractionReplyDraft[]> {
+	const ids = [...new Set(interactionIds)];
+	if (!ids.length) return [];
+	return buildLatestReplyDraftsStatement(db, orgId, ids);
 }
 
 export async function getLatestReplyDraft(

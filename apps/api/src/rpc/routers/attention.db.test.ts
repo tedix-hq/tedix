@@ -164,7 +164,7 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 		expect(first.cards).toHaveLength(4);
 		const singleReadCount = statements.length;
 		statements.length = 0;
-		for (let i = 1; i < 20; i++)
+		for (let i = 1; i < 60; i++)
 			insert.run(
 				crypto.randomUUID(),
 				orgId,
@@ -173,8 +173,23 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 			);
 		const many = await read();
 		expect(many.complete).toBe(true);
-		expect(many.cards).toHaveLength(23);
+		expect(many.cards).toHaveLength(63);
 		expect(statements.length).toBeLessThanOrEqual(singleReadCount);
+		expect(
+			statements.filter(
+				(query) =>
+					query.startsWith('select "metadata" from "organizations"') ||
+					query.includes("deckSweep"),
+			),
+		).toHaveLength(1);
+		expect(
+			statements.filter((query) => query.includes('with "ranked_card_work"')),
+		).toHaveLength(1);
+		expect(
+			statements.filter((query) =>
+				query.includes('select count(*) from "tedi_approval_requests"'),
+			),
+		).toHaveLength(0);
 		expect(
 			many.cards
 				.filter((card) => card.factory)

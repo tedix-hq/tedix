@@ -20,6 +20,29 @@ const relativeDatePattern =
 const bareActionTitle =
 	/^\s*(?:execute|run|send|approve|reject|allow|deny|confirm|continue|proceed|start|stop|create|update|delete|remove|publish|save|submit|apply|authorize|review|call|use)[\s.!?…]*$/i;
 
+const isoCardDateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function isoCardDateFormat(
+	locale: string,
+	timeZone: string | undefined,
+	instant: boolean,
+): Intl.DateTimeFormat {
+	const zone = instant ? timeZone : "UTC";
+	const key = `${locale}|${zone ?? ""}|${instant ? 1 : 0}`;
+	let format = isoCardDateFormats.get(key);
+	if (!format) {
+		format = new Intl.DateTimeFormat(locale, {
+			month: "short",
+			day: "numeric",
+			year: "numeric",
+			timeZone: zone,
+			...(instant ? ({ hour: "numeric", minute: "2-digit" } as const) : {}),
+		});
+		isoCardDateFormats.set(key, format);
+	}
+	return format;
+}
+
 /** Date-only deadlines keep their calendar day; zoned instants keep their time. */
 export function formatIsoCardDates(
 	text: string,
@@ -43,13 +66,11 @@ export function formatIsoCardDates(
 				return value;
 			const date = instant ? new Date(value) : calendar;
 			if (!Number.isFinite(date.getTime())) return value;
-			return new Intl.DateTimeFormat(options.locale ?? "en-US", {
-				month: "short",
-				day: "numeric",
-				year: "numeric",
-				timeZone: instant ? options.timeZone : "UTC",
-				...(instant ? ({ hour: "numeric", minute: "2-digit" } as const) : {}),
-			}).format(date);
+			return isoCardDateFormat(
+				options.locale ?? "en-US",
+				options.timeZone,
+				instant,
+			).format(date);
 		},
 	);
 }

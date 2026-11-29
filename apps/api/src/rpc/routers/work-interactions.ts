@@ -49,10 +49,9 @@ import {
 import { outboundRouter } from "./work-outbound";
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
 import {
-	listCardObjectives,
-	listCardSourceWorkFacts,
+	listDeckSourceObjectives,
+	listDeckSourceObjectivesAndWorkFacts,
 } from "@tedix/db/queries/work-items/deck-sweep";
-import { listExternalAgentSessionHarnessesByIds } from "@tedix/db/queries/external-agent-identity/session-state";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import {
 	getWorkItemById,
@@ -78,8 +77,8 @@ import {
 	delegateWorkInteraction,
 	getWorkInteraction,
 	getWorkInteractionAttention,
-	listLastRelatedDecisions,
 	listWorkInteractionInbox,
+	listWorkInteractionInboxEnrichment,
 	listWorkInteractionResponses,
 	respondToWorkInteraction,
 	sweepSupersededSupportDraftInteractions,
@@ -99,7 +98,6 @@ import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
 import { CAPTURE_HEALTH_SCHEMA } from "@tedix/db/queries/work-items/capture-health";
 import {
 	getLatestReplyDraft,
-	listLatestReplyDrafts,
 	recordAutoReplyDelivery,
 } from "@tedix/db/queries/work-items/reply-drafts";
 import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
@@ -1364,7 +1362,9 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 type RequestOutput = ReturnType<typeof requestOutput>;
 
 /** 8-character Work Item short ids quoted in the lines a person reads. */
-function quotedShortIds(request: RequestOutput): string[] {
+function quotedShortIds(
+	request: Pick<RequestOutput, "subject" | "metadata">,
+): string[] {
 	const metadata = request.metadata as Record<string, unknown>;
 	const text = [request.subject, metadata.neededFromYou, metadata.reason]
 		.filter((value): value is string => typeof value === "string")
@@ -1478,23 +1478,26 @@ const listInboxProcedure = readOs.listInbox.handler(
 			),
 		);
 		page.data = page.data.filter((_, index) => current[index]);
-		const [outboundRows, presentations] = await Promise.all([
-			outboundInteractionOverlays(
-				context.db,
-				orgId,
-				page.data.map((row) => row.request.id),
-			),
-			listDecisionCardPresentations(context.db, {
-				orgId,
-				personId: caller.type === "user" ? caller.id : null,
-				requests: page.data.map((row) => row.request),
-			}),
-		]);
+		const baseShortIds = page.data.flatMap((row) =>
+			quotedShortIds(row.request),
+		);
+		const enrichment = await listWorkInteractionInboxEnrichment(context.db, {
+			orgId,
+			personId: caller.type === "user" ? caller.id : null,
+			requests: page.data.map((row) => row.request),
+			shortIds: baseShortIds,
+		});
 		const outbound = new Map(
-			outboundRows.map((overlay) => [overlay.interactionId, overlay]),
+			enrichment.outboundRows.map((overlay) => [
+				overlay.interactionId,
+				overlay,
+			]),
 		);
 		const copy = new Map(
-			presentations.map((row) => [row.interactionId, row.presentation]),
+			enrichment.presentations.map((row) => [
+				row.interactionId,
+				row.presentation,
+			]),
 		);
 		const requests = page.data.map((row) => {
 			const overlay = outbound.get(row.request.id);
@@ -1516,73 +1519,78 @@ const listInboxProcedure = readOs.listInbox.handler(
 				copy.get(row.request.id),
 			);
 		});
-		const [
-			tedis,
-			references,
-			sessions,
-			drafts,
-			objectives,
-			decisions,
-			sourceWork,
-		] = await Promise.all([
-			listTediDisplayNamesByIds(context.db, {
-				organizationId: orgId,
-				ids: requests
-					.filter((request) => request.creatorType === "tedi")
-					.map((request) => request.creatorId),
-			}),
-			listWorkItemTitlesByShortIds(context.db, {
-				orgId,
-				shortIds: requests.flatMap(quotedShortIds),
-			}),
-			listExternalAgentSessionHarnessesByIds(context.db, {
-				organizationId: orgId,
-				sessionIds: requests
-					.filter(
-						(request) =>
-							request.creatorType === "external_agent" &&
-							/^[0-9a-f-]{36}$/i.test(request.creatorSessionId ?? ""),
-					)
-					.map((request) => request.creatorSessionId!),
-			}),
-			listLatestReplyDrafts(
-				context.db,
-				orgId,
-				requests.map((request) => request.id),
+		const baseShortIdSet = new Set(baseShortIds);
+		const extraShortIds = requests
+			.flatMap(quotedShortIds)
+			.filter((id) => !baseShortIdSet.has(id));
+		const cardWork = new Map(
+			requests.map((request) => [
+				request.id,
+				request.workItemId ?? enrichment.sourceWork.get(request.id),
+			]),
+		);
+		const workIds = [
+			...new Set(
+				[...cardWork.values()].filter((id): id is string => Boolean(id)),
 			),
-			listCardObjectives(context.db, orgId, requests),
-			listLastRelatedDecisions(
-				context.db,
-				orgId,
-				requests.map((request) => request.id),
-			),
+		];
+		const [extraReferences, workEnrichment] = await Promise.all([
+			extraShortIds.length
+				? listWorkItemTitlesByShortIds(context.db, {
+						orgId,
+						shortIds: extraShortIds,
+					})
+				: Promise.resolve([]),
 			// Ranking facts only order the inbox; a failed read never hides it.
-			listCardSourceWorkFacts(context.db, orgId, requests).catch(
-				(error: unknown) => {
+			listDeckSourceObjectivesAndWorkFacts(context.db, orgId, workIds).catch(
+				async (error: unknown) => {
 					console.warn("inbox ranking facts unavailable", {
 						error: error instanceof Error ? error.name : "unknown",
 					});
-					return new Map<string, DeckSourceWorkFacts>();
+					return {
+						objectives: await listDeckSourceObjectives(
+							context.db,
+							orgId,
+							workIds,
+						),
+						facts: new Map<string, DeckSourceWorkFacts>(),
+					};
 				},
 			),
 		]);
+		const references = extraReferences.length
+			? [...enrichment.references, ...extraReferences]
+			: enrichment.references;
+		const objectives = new Map<
+			string,
+			ReturnType<typeof workEnrichment.objectives.get>
+		>();
+		const sourceWork = new Map<string, DeckSourceWorkFacts>();
+		for (const [cardId, workId] of cardWork) {
+			if (!workId) continue;
+			const objective = workEnrichment.objectives.get(workId);
+			if (objective) objectives.set(cardId, objective);
+			const fact = workEnrichment.facts.get(workId);
+			if (fact) sourceWork.set(cardId, fact);
+		}
 		const lastDecisions = new Map(
-			decisions.map((row) => [row.interactionId, row.decision]),
+			enrichment.decisions.map((row) => [row.interactionId, row.decision]),
 		);
 		const tediNames = new Map(
-			tedis.map((tedi) => [tedi.id, tedi.displayName ?? tedi.name]),
+			enrichment.tedis.map((tedi) => [tedi.id, tedi.displayName ?? tedi.name]),
 		);
 		const sessionHarnesses = new Map(
-			sessions.map((session) => [session.id, session]),
+			enrichment.sessions.map((session) => [session.id, session]),
+		);
+		const draftsByInteraction = new Map(
+			enrichment.drafts.map((draft) => [draft.interactionId, draft]),
 		);
 		return {
 			data: page.data.map((row, index) => {
 				const request = requests[index] as (typeof requests)[number];
 				const quoted = new Set(quotedShortIds(request));
 				const lastRelatedDecision = lastDecisions.get(request.id);
-				const draft = drafts.find(
-					(draft) => draft.interactionId === request.id,
-				);
+				const draft = draftsByInteraction.get(request.id);
 				return {
 					request,
 					effectiveState: row.effectiveState,

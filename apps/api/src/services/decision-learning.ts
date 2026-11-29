@@ -4,12 +4,12 @@ import {
 	resolveCardStyleOwner,
 } from "@tedix/db/queries/work-items/card-style-rules";
 import type { DbClient } from "@tedix/db/client";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
 import {
-	listDecisionLearningHistory,
-	listLearningInteractions,
-} from "@tedix/db/queries/learning-feedback";
-import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
+	getDecisionLearningConfig,
+	listDecisionLearningInputs,
+} from "@tedix/db/queries/decision-learning";
+import { listLearningInteractions } from "@tedix/db/queries/learning-feedback";
+import type { DecisionLearningConfig } from "@tedix/api-contract/schemas/decision-learning";
 import {
 	learnDecisions,
 	draftLearningContext,
@@ -19,6 +19,34 @@ import {
 	LessonTriggersSchema,
 } from "@tedix/api-contract/schemas/agent-session-lessons";
 
+const scopedLearningConfigs = new WeakMap<
+	DbClient,
+	Map<string, DecisionLearningConfig>
+>();
+
+/** Reuse an already-loaded org learning config within one request's db scope. */
+export async function withDecisionLearningConfig<T>(
+	db: DbClient | undefined,
+	organizationId: string,
+	config: DecisionLearningConfig,
+	fn: () => Promise<T>,
+): Promise<T> {
+	if (!db) return fn();
+	let map = scopedLearningConfigs.get(db);
+	if (!map) {
+		map = new Map();
+		scopedLearningConfigs.set(db, map);
+	}
+	const previous = map.get(organizationId);
+	map.set(organizationId, config);
+	try {
+		return await fn();
+	} finally {
+		if (previous === undefined) map.delete(organizationId);
+		else map.set(organizationId, previous);
+	}
+}
+
 /** Caller must resolve the person from auth or the canonical artifact owner. */
 export async function readDecisionLearning(
 	db: DbClient,
@@ -27,7 +55,9 @@ export async function readDecisionLearning(
 	now = new Date(),
 	personalOnly = false,
 ) {
-	const config = await getDecisionLearningConfig(db, organizationId);
+	const config =
+		scopedLearningConfigs.get(db)?.get(organizationId) ??
+		(await getDecisionLearningConfig(db, organizationId));
 	if (!config.enabled)
 		return learnDecisions({
 			organizationId,
@@ -43,23 +73,14 @@ export async function readDecisionLearning(
 				: [],
 			now,
 		});
-	const [events, facts] = await Promise.all([
-		listDecisionLearningHistory(db, {
-			organizationId,
-			personalScopeId: personId,
-			limit: config.historyLimit,
-		}),
-		listApprovedAgentLessons(
-			db,
-			{ organizationId: organizationId },
-			AGENT_LESSON_TOPIC_PREFIX,
-			{
-				viewerUserId: personId,
-				personalOnly,
-				limit: 50,
-			},
-		),
-	]);
+	const { events, lessons: facts } = await listDecisionLearningInputs(db, {
+		organizationId,
+		personalScopeId: personId,
+		historyLimit: config.historyLimit,
+		lessonTopicPrefix: AGENT_LESSON_TOPIC_PREFIX,
+		personalOnly,
+		lessonLimit: 50,
+	});
 	return learnDecisions({
 		organizationId,
 		personId,

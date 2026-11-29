@@ -74,9 +74,17 @@ vi.mock("@tedix/db/queries/decision-learning", () => ({
 	getDecisionLearningConfig: vi.fn(async () =>
 		DecisionLearningConfigSchema.parse({}),
 	),
+	getDecisionLearningAndSweep: vi.fn(async () => ({
+		config: DecisionLearningConfigSchema.parse({}),
+		sweepReceipt: null,
+	})),
 }));
-vi.mock("./deck-qualification-graph", () => ({
-	deckQualificationGraph: mocks.graph,
+vi.mock("@tedix/db/queries/decision-graph", () => ({
+	getDeckDecisionContexts: mocks.graph,
+}));
+vi.mock("./decision-graph-reads", () => ({
+	createDecisionGraphReader: vi.fn(() => null),
+	enrichDecisionContexts: vi.fn(async () => undefined),
 }));
 vi.mock("@tedix/db/queries/work-items/deck-sweep", () => ({
 	listDeckSourceStates: mocks.states,

@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import {
+	anyIds,
 	coreStore,
 	jsonParameter,
 	jsonRead,
@@ -137,6 +138,43 @@ export async function saveDecisionCardPresentation(
 		: null;
 }
 
+export function buildDecisionCardPresentationsStatement(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		personId: string;
+		interactionIds: readonly string[];
+	},
+) {
+	const workInteractionCardPresentations = coreTable(db, presentationsTable);
+	return db
+		.select()
+		.from(workInteractionCardPresentations)
+		.where(
+			and(
+				eq(workInteractionCardPresentations.orgId, input.orgId),
+				eq(workInteractionCardPresentations.personId, input.personId),
+				anyIds(
+					db,
+					workInteractionCardPresentations.interactionId,
+					input.interactionIds,
+				),
+			),
+		);
+}
+
+export function formatDecisionCardPresentationRows(
+	rows: (typeof presentationsTable.$inferSelect)[],
+	versions: ReadonlyMap<string, number>,
+) {
+	return rows
+		.filter((row) => versions.get(row.interactionId) === row.requestVersion)
+		.map((row) => ({
+			...row,
+			presentation: displayCopy(row.presentation),
+		}));
+}
+
 export async function listDecisionCardPresentations(
 	db: DbQueryClient,
 	input: {
@@ -153,32 +191,12 @@ export async function listDecisionCardPresentations(
 	);
 	if (!input.personId || !requests.length) return [];
 	const versions = new Map(requests.map((r) => [r.id, r.version]));
-	const result: (typeof presentationsTable.$inferSelect)[] = [];
-	const workInteractionCardPresentations = coreTable(db, presentationsTable);
-	for (const ids of chunkForBoundParams(
-		requests.map((r) => r.id),
-		50,
-	)) {
-		const rows = await db
-			.select()
-			.from(workInteractionCardPresentations)
-			.where(
-				and(
-					eq(workInteractionCardPresentations.orgId, input.orgId),
-					eq(workInteractionCardPresentations.personId, input.personId),
-					inArray(workInteractionCardPresentations.interactionId, ids),
-				),
-			);
-		result.push(
-			...rows
-				.filter((row) => versions.get(row.interactionId) === row.requestVersion)
-				.map((row) => ({
-					...row,
-					presentation: displayCopy(row.presentation),
-				})),
-		);
-	}
-	return result;
+	const rows = await buildDecisionCardPresentationsStatement(db, {
+		orgId: input.orgId,
+		personId: input.personId,
+		interactionIds: [...versions.keys()],
+	});
+	return formatDecisionCardPresentationRows(rows, versions);
 }
 
 const SUMMARY_BACKFILL = "decision-card-summary-backfill:v1";

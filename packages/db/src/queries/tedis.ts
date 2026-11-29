@@ -23,6 +23,7 @@ import {
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import {
+	anyIds,
 	booleanValue,
 	coreStore,
 	jsonRead,
@@ -274,33 +275,38 @@ export async function listTediRoster(
 	return { data, total };
 }
 
+export function buildTediDisplayNamesByIdsStatement(
+	db: DbQueryClient,
+	input: { organizationId: string; ids: readonly string[] },
+) {
+	const storeTedis = coreTable(db, tedis);
+	return db
+		.select({
+			id: storeTedis.id,
+			name: storeTedis.name,
+			displayName: storeTedis.displayName,
+			slug: storeTedis.slug,
+		})
+		.from(storeTedis)
+		.where(
+			and(
+				eq(storeTedis.organizationId, input.organizationId),
+				anyIds(db, storeTedis.id, input.ids),
+			),
+		);
+}
+
 /** Bounded identity/display projection for an org-scoped set of tedis. */
 export async function listTediDisplayNamesByIds(
 	db: DbQueryClient,
 	input: { organizationId: string; ids: string[] },
 ): Promise<Array<Pick<Tedi, "id" | "name" | "displayName" | "slug">>> {
-	if (input.ids.length === 0) return [];
-	const rows: Array<Pick<Tedi, "id" | "name" | "displayName" | "slug">> = [];
-	// D1 caps bound parameters at 100 per statement; chunk the id IN() list.
-	for (const chunk of chunkForBoundParams([...new Set(input.ids)], 50)) {
-		rows.push(
-			...(await db
-				.select({
-					id: tedis.id,
-					name: tedis.name,
-					displayName: tedis.displayName,
-					slug: tedis.slug,
-				})
-				.from(tedis)
-				.where(
-					and(
-						eq(tedis.organizationId, input.organizationId),
-						inArray(tedis.id, chunk),
-					),
-				)),
-		);
-	}
-	return rows;
+	const ids = [...new Set(input.ids)];
+	if (ids.length === 0) return [];
+	return buildTediDisplayNamesByIdsStatement(db, {
+		organizationId: input.organizationId,
+		ids,
+	});
 }
 
 /**

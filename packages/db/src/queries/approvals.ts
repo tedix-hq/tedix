@@ -241,7 +241,10 @@ export async function listApprovalRequests(
 		.limit(limit)
 		.offset(offset);
 
-	const total = await db.$count(tediApprovalRequests, whereClause);
+	const total =
+		offset === 0 && data.length < limit
+			? data.length
+			: await db.$count(tediApprovalRequests, whereClause);
 
 	return { data, total };
 }

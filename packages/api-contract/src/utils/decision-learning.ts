@@ -34,14 +34,18 @@ function learningSource(source: string) {
 		return source;
 	}
 }
+const hourFormats = new Map<string, Intl.DateTimeFormat>();
 function hour(at: string, timezone: string) {
-	return Number(
-		new Intl.DateTimeFormat("en", {
+	let format = hourFormats.get(timezone);
+	if (!format) {
+		format = new Intl.DateTimeFormat("en", {
 			hour: "numeric",
 			hourCycle: "h23",
 			timeZone: timezone,
-		}).format(new Date(at)),
-	);
+		});
+		hourFormats.set(timezone, format);
+	}
+	return Number(format.format(new Date(at)));
 }
 function strength(
 	event: LearningInteractionEvent,
@@ -174,7 +178,7 @@ export function learnDecisions(input: {
 		};
 		old.value += value;
 		old.examples++;
-		old.evidenceIds = [...old.evidenceIds, id].slice(-10);
+		old.evidenceIds.push(id);
 		maps[dimension].set(key, old);
 	}
 	for (const e of events) {
@@ -217,13 +221,9 @@ export function learnDecisions(input: {
 			str(m.projectId) || (e.scopeKind === "project" ? e.scopeId : "");
 		if (projectId) add("priority", `project:${projectId}`, value, e.id);
 		if (m.urgency === "now") add("urgency", `class:${classId}`, value, e.id);
-		add("time", `hour:${hour(e.occurredAt, config.timezone)}`, value, e.id);
-		add(
-			"time",
-			`hour:${hour(e.occurredAt, config.timezone)}:class:${classId}`,
-			value,
-			e.id,
-		);
+		const eventHour = hour(e.occurredAt, config.timezone);
+		add("time", `hour:${eventHour}`, value, e.id);
+		add("time", `hour:${eventHour}:class:${classId}`, value, e.id);
 		for (const key of [
 			`class:${classId}`,
 			e.tediId || str(m.proposerTediId)
@@ -298,6 +298,7 @@ export function learnDecisions(input: {
 			key,
 			[...map.values()].map((w) => ({
 				...w,
+				evidenceIds: w.evidenceIds.slice(-10),
 				value: Math.tanh(w.value / Math.sqrt(Math.max(1, w.examples))),
 			})),
 		]),
@@ -393,13 +394,14 @@ export function scoreLearning(
 	}> = [];
 	if (!model.config.enabled)
 		return { score: 0, factors, lessonIds: [] as string[] };
+	const currentHour = hour(now.toISOString(), model.config.timezone);
 	const keys = new Set([
 		`class:${candidate.classId}`,
 		`project:${candidate.projectId}`,
 		`tedi:${candidate.tediId}`,
 		`source:${learningSource(candidate.source ?? "")}`,
-		`hour:${hour(now.toISOString(), model.config.timezone)}`,
-		`hour:${hour(now.toISOString(), model.config.timezone)}:class:${candidate.classId}`,
+		`hour:${currentHour}`,
+		`hour:${currentHour}:class:${candidate.classId}`,
 		`channel:${candidate.channel}`,
 		...(candidate.personIds ?? []).map((id) => `person:${id}`),
 		...(candidate.entityIds ?? []).map((id) => `entity:${id}`),

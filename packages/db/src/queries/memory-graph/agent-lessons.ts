@@ -72,7 +72,7 @@ function prefixEnd(prefix: string): string {
 	return prefix.slice(0, -1) + String.fromCharCode(last + 1);
 }
 
-export async function listApprovedAgentLessons(
+export function buildApprovedAgentLessonsStatement(
 	db: DbQueryClient,
 	tenantScope: TenantScope,
 	topicPrefix: string,
@@ -81,7 +81,7 @@ export async function listApprovedAgentLessons(
 		limit?: number;
 		personalOnly?: boolean;
 	} = {},
-): Promise<ApprovedAgentLessonRow[]> {
+) {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const owner = sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])}`;
@@ -92,7 +92,7 @@ export async function listApprovedAgentLessons(
 			sql`${owner} IS NULL`,
 		),
 	);
-	const rows = await db
+	return db
 		.select({
 			id: memoryFacts.id,
 			topicKey: memoryFacts.topicKey,
@@ -136,6 +136,32 @@ export async function listApprovedAgentLessons(
 		)
 		.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.updatedAt))
 		.limit(options.limit ?? 200);
+}
+
+export async function filterApprovedAgentLessons(
+	db: DbQueryClient,
+	tenantScope: TenantScope,
+	rows: ApprovedAgentLessonRow[],
+): Promise<ApprovedAgentLessonRow[]> {
+	return filterEvidenceBackedLessons(db, tenantScope, rows);
+}
+
+export async function listApprovedAgentLessons(
+	db: DbQueryClient,
+	tenantScope: TenantScope,
+	topicPrefix: string,
+	options: {
+		viewerUserId?: string | null;
+		limit?: number;
+		personalOnly?: boolean;
+	} = {},
+): Promise<ApprovedAgentLessonRow[]> {
+	const rows = await buildApprovedAgentLessonsStatement(
+		db,
+		tenantScope,
+		topicPrefix,
+		options,
+	);
 	return filterEvidenceBackedLessons(db, tenantScope, rows);
 }
 

@@ -152,6 +152,51 @@ export async function listDeckSourceStates(
 	return result;
 }
 
+function buildDeckSourceObjectivesStatement(
+	db: DbQueryClient,
+	orgId: string,
+	unique: readonly string[],
+) {
+	const projects = coreTable(db, d1Projects);
+	const tediObjectives = coreTable(db, d1TediObjectives);
+	const workItems = coreTable(db, d1WorkItems);
+	const top = db
+		.select({ id: tediObjectives.id })
+		.from(tediObjectives)
+		.where(
+			and(eq(tediObjectives.orgId, orgId), eq(tediObjectives.status, "active")),
+		)
+		.orderBy(tediObjectives.priority, tediObjectives.id)
+		.limit(1);
+	const served = sql<string>`coalesce(CASE WHEN ${workItems.workClass} = 'objective' THEN ${workItems.objectiveId} END, ${projects.objectiveId})`;
+	return db
+		.select({
+			workItemId: workItems.id,
+			// Aliased: work_items.id and tedi_objectives.id share an output name.
+			objectiveId: sql<string>`${tediObjectives.id}`.as("objective_id"),
+			title: tediObjectives.title,
+			priority: tediObjectives.priority,
+			top: sql<number>`${tediObjectives.id} = (${top})`.as("is_top"),
+		})
+		.from(workItems)
+		.leftJoin(
+			projects,
+			and(
+				eq(projects.orgId, workItems.orgId),
+				eq(projects.id, workItems.projectId),
+			),
+		)
+		.innerJoin(
+			tediObjectives,
+			and(
+				eq(tediObjectives.orgId, workItems.orgId),
+				eq(tediObjectives.id, served),
+				eq(tediObjectives.status, "active"),
+			),
+		)
+		.where(and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, unique)));
+}
+
 /**
  * The active objective each Work item serves: its own objective when it is
  * objective work, else its project's. `top` marks the organization's most
@@ -162,47 +207,10 @@ export async function listDeckSourceObjectives(
 	orgId: string,
 	ids: readonly string[],
 ) {
-	const projects = coreTable(db, d1Projects);
-	const tediObjectives = coreTable(db, d1TediObjectives);
-	const workItems = coreTable(db, d1WorkItems);
 	const result = new Map<string, ServedObjective>();
 	const unique = [...new Set(ids)];
-	const top = db
-		.select({ id: tediObjectives.id })
-		.from(tediObjectives)
-		.where(
-			and(eq(tediObjectives.orgId, orgId), eq(tediObjectives.status, "active")),
-		)
-		.orderBy(tediObjectives.priority, tediObjectives.id)
-		.limit(1);
-	const served = sql<string>`coalesce(CASE WHEN ${workItems.workClass} = 'objective' THEN ${workItems.objectiveId} END, ${projects.objectiveId})`;
 	if (unique.length) {
-		const rows = await db
-			.select({
-				workItemId: workItems.id,
-				// Aliased: work_items.id and tedi_objectives.id share an output name.
-				objectiveId: sql<string>`${tediObjectives.id}`.as("objective_id"),
-				title: tediObjectives.title,
-				priority: tediObjectives.priority,
-				top: sql<number>`${tediObjectives.id} = (${top})`.as("is_top"),
-			})
-			.from(workItems)
-			.leftJoin(
-				projects,
-				and(
-					eq(projects.orgId, workItems.orgId),
-					eq(projects.id, workItems.projectId),
-				),
-			)
-			.innerJoin(
-				tediObjectives,
-				and(
-					eq(tediObjectives.orgId, workItems.orgId),
-					eq(tediObjectives.id, served),
-					eq(tediObjectives.status, "active"),
-				),
-			)
-			.where(and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, unique)));
+		const rows = await buildDeckSourceObjectivesStatement(db, orgId, unique);
 		for (const row of rows)
 			result.set(row.workItemId, {
 				id: row.objectiveId,
@@ -244,6 +252,92 @@ export async function listCardObjectives(
 	return result;
 }
 
+function buildDeckSourceWorkFactsStatement(
+	db: DbQueryClient,
+	orgId: string,
+	unique: readonly string[],
+) {
+	const workItems = coreTable(db, d1WorkItems);
+	const workAttempts = coreTable(db, d1WorkAttempts);
+	const workItemRelations = coreTable(db, d1WorkItemRelations);
+	const waiting = sql`FROM ${workItemRelations} r JOIN ${workItems} waiting ON waiting.id=r.to_work_item_id AND waiting.org_id=r.org_id WHERE r.org_id=${orgId} AND r.from_work_item_id=${workItems}.${sql.identifier("id")} AND r.relation_type='blocks' AND waiting.disposition='accepted'`;
+	return db
+		.select({
+			id: workItems.id,
+			dueDate: workItems.dueDate,
+			deadline: workItems.deadline,
+			riskLevel: workItems.riskLevel,
+			blocksCount:
+				sql<number>`(SELECT count(DISTINCT waiting.id) ${waiting})`.as(
+					"blocks_count",
+				),
+			blocksRunning:
+				sql<number>`EXISTS (SELECT 1 ${waiting} AND EXISTS (SELECT 1 FROM ${workAttempts} a WHERE a.org_id=r.org_id AND a.work_item_id=waiting.id AND a.runtime_state IN ('queued','running','waiting','retrying')))`.as(
+					"blocks_running",
+				),
+		})
+		.from(workItems)
+		.where(and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, unique)));
+}
+
+/**
+ * The Work facts that rank each Work item: its due date, deadline and risk,
+ * how many accepted Work items wait on it through a `blocks` relation, and
+ * whether one of those has a live Attempt.
+ */
+export async function listDeckSourceWorkFacts(
+	db: DbQueryClient,
+	orgId: string,
+	ids: readonly string[],
+) {
+	const unique = [...new Set(ids)];
+	const facts = new Map<string, DeckSourceWorkFacts>();
+	if (unique.length) {
+		const rows = await buildDeckSourceWorkFactsStatement(db, orgId, unique);
+		for (const row of rows)
+			facts.set(row.id, {
+				dueDate: row.dueDate,
+				deadline: row.deadline,
+				riskLevel: row.riskLevel,
+				blocksCount: Number(row.blocksCount ?? 0),
+				blocksRunning: Boolean(row.blocksRunning),
+			});
+	}
+	return facts;
+}
+
+/** Read served objectives and ranking facts for a set of Work items in one batch. */
+export async function listDeckSourceObjectivesAndWorkFacts(
+	db: DbQueryClient,
+	orgId: string,
+	ids: readonly string[],
+) {
+	const objectives = new Map<string, ServedObjective>();
+	const facts = new Map<string, DeckSourceWorkFacts>();
+	const unique = [...new Set(ids)];
+	if (!unique.length) return { objectives, facts };
+	const [objectiveRows, factRows] = await db.batch([
+		buildDeckSourceObjectivesStatement(db, orgId, unique),
+		buildDeckSourceWorkFactsStatement(db, orgId, unique),
+	]);
+	for (const row of objectiveRows)
+		objectives.set(row.workItemId, {
+			id: row.objectiveId,
+			title: row.title,
+			priority: row.priority,
+			top: Boolean(row.top),
+		});
+	for (const row of factRows)
+		facts.set(row.id, {
+			dueDate: row.dueDate,
+			deadline: row.deadline,
+			riskLevel: row.riskLevel,
+			blocksCount: Number(row.blocksCount ?? 0),
+			blocksRunning: Boolean(row.blocksRunning),
+		});
+	return { objectives, facts };
+}
+
 /**
  * The Work facts that rank each card: its Work's due date, deadline and risk,
  * how many accepted Work items wait on it through a `blocks` relation, and
@@ -254,9 +348,6 @@ export async function listCardSourceWorkFacts(
 	orgId: string,
 	cards: readonly { id: string; workItemId?: string | null }[],
 ) {
-	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workItemRelations = coreTable(db, d1WorkItemRelations);
 	const edges = await listCardSourceWork(
 		db,
 		orgId,
@@ -265,38 +356,11 @@ export async function listCardSourceWorkFacts(
 	const work = new Map(
 		cards.map((card) => [card.id, card.workItemId ?? edges.get(card.id)]),
 	);
-	const unique = [
-		...new Set([...work.values()].filter((id): id is string => Boolean(id))),
-	];
-	const facts = new Map<string, DeckSourceWorkFacts>();
-	const waiting = sql`FROM ${workItemRelations} r JOIN ${workItems} waiting ON waiting.id=r.to_work_item_id AND waiting.org_id=r.org_id WHERE r.org_id=${orgId} AND r.from_work_item_id=${workItems}.${sql.identifier("id")} AND r.relation_type='blocks' AND waiting.disposition='accepted'`;
-	if (unique.length) {
-		const rows = await db
-			.select({
-				id: workItems.id,
-				dueDate: workItems.dueDate,
-				deadline: workItems.deadline,
-				riskLevel: workItems.riskLevel,
-				blocksCount:
-					sql<number>`(SELECT count(DISTINCT waiting.id) ${waiting})`.as(
-						"blocks_count",
-					),
-				blocksRunning:
-					sql<number>`EXISTS (SELECT 1 ${waiting} AND EXISTS (SELECT 1 FROM ${workAttempts} a WHERE a.org_id=r.org_id AND a.work_item_id=waiting.id AND a.runtime_state IN ('queued','running','waiting','retrying')))`.as(
-						"blocks_running",
-					),
-			})
-			.from(workItems)
-			.where(and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, unique)));
-		for (const row of rows)
-			facts.set(row.id, {
-				dueDate: row.dueDate,
-				deadline: row.deadline,
-				riskLevel: row.riskLevel,
-				blocksCount: Number(row.blocksCount ?? 0),
-				blocksRunning: Boolean(row.blocksRunning),
-			});
-	}
+	const facts = await listDeckSourceWorkFacts(
+		db,
+		orgId,
+		[...work.values()].filter((id): id is string => Boolean(id)),
+	);
 	const result = new Map<string, DeckSourceWorkFacts>();
 	for (const [cardId, workId] of work) {
 		const fact = workId && facts.get(workId);

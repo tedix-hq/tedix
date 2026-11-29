@@ -137,21 +137,24 @@ export const attentionContractRouter = os.router({
 		const started = performance.now();
 		const { loadDeckProjection } =
 			await import("../../services/attention-projection");
-		const { cards, count, complete, observedAt, model } =
+		const { cards, count, complete, observedAt, model, sweepReceipt } =
 			await loadDeckProjection(context, input);
 		const projectionMs = performance.now() - started;
 		const { loadDeckPipelineStatus } =
 			await import("../../services/deck-pipeline-status");
 		const pipelineStarted = performance.now();
-		const pipeline = loadDeckPipelineStatus(context, model?.config).then(
-			(status) => {
-				console.info("deck_read_phase", {
-					event: "deck_read_pipeline",
-					durationMs: performance.now() - pipelineStarted,
-				});
-				return status;
-			},
-		);
+		const pipeline = loadDeckPipelineStatus(
+			context,
+			model?.config,
+			undefined,
+			sweepReceipt,
+		).then((status) => {
+			console.info("deck_read_phase", {
+				event: "deck_read_pipeline",
+				durationMs: performance.now() - pipelineStarted,
+			});
+			return status;
+		});
 		let visible = cards.slice(0, input.limit);
 		const { prepareDeckCardFaces, storedDeckCardFaces } =
 			await import("../../services/deck-card-face");

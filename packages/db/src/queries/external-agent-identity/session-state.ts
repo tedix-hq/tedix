@@ -74,13 +74,11 @@ type ListExternalAgentSessionHarnessesResult = Pick<
 	"id" | "principalId" | "harness"
 >;
 
-export async function listExternalAgentSessionHarnessesByIds(
+export function buildExternalAgentSessionHarnessesByIdsStatement(
 	db: DbQueryClient,
-	params: ListExternalAgentSessionHarnessesParams,
-): Promise<ListExternalAgentSessionHarnessesResult[]> {
+	params: { organizationId: string; sessionIds: readonly string[] },
+) {
 	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const ids = [...new Set(params.sessionIds)];
-	if (!ids.length) return [];
 	return db
 		.select({
 			id: externalAgentSessions.id,
@@ -96,7 +94,19 @@ export async function listExternalAgentSessionHarnessesByIds(
 				coreStore(db) === "d1"
 					? sql`+${externalAgentSessions.organizationId} = ${params.organizationId}`
 					: eq(externalAgentSessions.organizationId, params.organizationId),
-				anyIds(db, externalAgentSessions.id, ids),
+				anyIds(db, externalAgentSessions.id, params.sessionIds),
 			),
 		);
+}
+
+export async function listExternalAgentSessionHarnessesByIds(
+	db: DbQueryClient,
+	params: ListExternalAgentSessionHarnessesParams,
+): Promise<ListExternalAgentSessionHarnessesResult[]> {
+	const ids = [...new Set(params.sessionIds)];
+	if (!ids.length) return [];
+	return buildExternalAgentSessionHarnessesByIdsStatement(db, {
+		organizationId: params.organizationId,
+		sessionIds: ids,
+	});
 }

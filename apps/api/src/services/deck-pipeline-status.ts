@@ -1,4 +1,5 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import type { DeckSweepReceipt } from "@tedix/api-contract/schemas/deck-pipeline";
 import type { DecisionLearningConfig } from "@tedix/api-contract/schemas/decision-learning";
 import { deckPipelineStatus } from "@tedix/api-contract/utils/deck-pipeline";
 import { getDeckSweepReceipt } from "@tedix/db/queries/work-items/deck-sweep";
@@ -10,9 +11,12 @@ export async function loadDeckPipelineStatus(
 	context: BaseContext,
 	config: DecisionLearningConfig | undefined,
 	now = new Date(),
+	prefetchedReceipt?: DeckSweepReceipt | null,
 ) {
 	try {
-		return config ? await readStatus(context, config, now) : undefined;
+		return config
+			? await readStatus(context, config, now, prefetchedReceipt)
+			: undefined;
 	} catch (error) {
 		// The Deck still renders; only its curation footer is missing.
 		console.warn("deck pipeline status unavailable", {
@@ -34,8 +38,12 @@ async function readStatus(
 	context: BaseContext,
 	config: DecisionLearningConfig,
 	now: Date,
+	prefetchedReceipt?: DeckSweepReceipt | null,
 ) {
-	const receipt = await getDeckSweepReceipt(context.db, requireOrgId(context));
+	const receipt =
+		prefetchedReceipt !== undefined
+			? prefetchedReceipt
+			: await getDeckSweepReceipt(context.db, requireOrgId(context));
 	const ids = [context.userId, context.descopeUserId].filter(
 		(id): id is string => typeof id === "string" && id.length > 0,
 	);

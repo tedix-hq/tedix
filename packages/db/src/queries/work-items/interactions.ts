@@ -54,6 +54,26 @@ import {
 	sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import type { BatchItem } from "drizzle-orm/batch";
+import { batchNonEmpty } from "../../utils/batch";
+import {
+	buildOutboundInteractionOverlaysStatement,
+	parseOutboundInteractionOverlayRows,
+	type OutboundInteractionOverlay,
+} from "./outbound";
+import {
+	buildDecisionCardPresentationsStatement,
+	formatDecisionCardPresentationRows,
+} from "./card-presentation";
+import { buildLatestReplyDraftsStatement } from "./reply-drafts";
+import {
+	buildWorkItemTitlesByShortIdsStatement,
+	matchWorkItemTitlesByShortIds,
+	normalizeWorkItemShortIds,
+} from "./crud";
+import { buildTediDisplayNamesByIdsStatement } from "../tedis";
+import { buildExternalAgentSessionHarnessesByIdsStatement } from "../external-agent-identity/session-state";
+import { buildCardSourceWorkStatement } from "../decision-graph";
 import type { DbQueryClient } from "../../query-client";
 import { agentSessionRequests as d1AgentSessionRequests } from "../../schema/agent-session-requests";
 import { nextInteractionDigestAt } from "./interaction-digests";
@@ -2652,11 +2672,10 @@ export async function listWorkInteractionInbox(
 	};
 }
 
-/** Latest answer for the same recipient and Work or decision source. */
-export async function listLastRelatedDecisions(
+export function buildLastRelatedDecisionsStatement(
 	db: DbQueryClient,
 	orgId: string,
-	interactionIds: string[],
+	interactionIds: readonly string[],
 ) {
 	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
 	const workInteractionDecisionHistory = coreTable(
@@ -2664,7 +2683,6 @@ export async function listLastRelatedDecisions(
 		d1WorkInteractionDecisionHistory,
 	);
 	const workInteractions = coreTable(db, d1WorkInteractions);
-	const decisions = [];
 	const prior = alias(workInteractions, "p");
 	const answer = alias(workInteractionResponses, "a");
 	const sources = (metadata: SQLWrapper) =>
@@ -2723,42 +2741,237 @@ export async function listLastRelatedDecisions(
 		)
 		.orderBy(desc(candidateAnswer.respondedAt), desc(candidateAnswer.id))
 		.limit(1);
-	if (interactionIds.length) {
-		const rows = await db
-			.select({
-				interactionId: sql<string>`${cards.id}`.as("interaction_id"),
-				requestId: sql<string | null>`${prior.id}`.as("request_id"),
-				subject: sql<string | null>`${prior.subject}`.as("subject"),
-				body: sql<string | null>`${answer.body}`.as("body"),
-				decidedAt: sql<string | null>`${answer.respondedAt}`.as("decided_at"),
-			})
-			.from(cards)
-			.leftJoin(
-				answer,
-				and(eq(answer.orgId, orgId), eq(answer.id, sql`(${chosen})`)),
-			)
-			.leftJoin(
-				prior,
-				and(eq(prior.orgId, orgId), eq(prior.id, answer.interactionId)),
-			)
-			.where(and(eq(cards.orgId, orgId), anyIds(db, cards.id, interactionIds)))
-			.limit(interactionIds.length);
-		decisions.push(
-			...rows.map((row) => ({
-				interactionId: row.interactionId,
-				decision:
-					row.requestId === null
-						? null
-						: {
-								requestId: row.requestId,
-								subject: row.subject!,
-								body: row.body!,
-								decidedAt: row.decidedAt!,
-							},
-			})),
-		);
+	return db
+		.select({
+			interactionId: sql<string>`${cards.id}`.as("interaction_id"),
+			requestId: sql<string | null>`${prior.id}`.as("request_id"),
+			subject: sql<string | null>`${prior.subject}`.as("subject"),
+			body: sql<string | null>`${answer.body}`.as("body"),
+			decidedAt: sql<string | null>`${answer.respondedAt}`.as("decided_at"),
+		})
+		.from(cards)
+		.leftJoin(
+			answer,
+			and(eq(answer.orgId, orgId), eq(answer.id, sql`(${chosen})`)),
+		)
+		.leftJoin(
+			prior,
+			and(eq(prior.orgId, orgId), eq(prior.id, answer.interactionId)),
+		)
+		.where(and(eq(cards.orgId, orgId), anyIds(db, cards.id, interactionIds)))
+		.limit(interactionIds.length);
+}
+
+function formatLastRelatedDecisionRows(
+	rows: Awaited<ReturnType<typeof buildLastRelatedDecisionsStatement>>,
+) {
+	return rows.map((row) => ({
+		interactionId: row.interactionId,
+		decision:
+			row.requestId === null
+				? null
+				: {
+						requestId: row.requestId,
+						subject: row.subject!,
+						body: row.body!,
+						decidedAt: row.decidedAt!,
+					},
+	}));
+}
+
+/** Latest answer for the same recipient and Work or decision source. */
+export async function listLastRelatedDecisions(
+	db: DbQueryClient,
+	orgId: string,
+	interactionIds: string[],
+) {
+	if (!interactionIds.length) return [];
+	return formatLastRelatedDecisionRows(
+		await buildLastRelatedDecisionsStatement(db, orgId, interactionIds),
+	);
+}
+
+/**
+ * Load all independent inbox enrichment sets in one database batch so Postgres
+ * (single-connection Hyperdrive scope) pipelines them in one network round trip.
+ */
+export async function listWorkInteractionInboxEnrichment(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		personId: string | null;
+		requests: Array<{
+			id: string;
+			version: number;
+			targetType: string | null;
+			targetId: string | null;
+			workItemId: string | null;
+			creatorType: string;
+			creatorId: string;
+			creatorSessionId: string | null;
+		}>;
+		shortIds: readonly string[];
+	},
+) {
+	type OutboundRows = Awaited<
+		ReturnType<typeof buildOutboundInteractionOverlaysStatement>
+	>;
+	type PresentationRows = Awaited<
+		ReturnType<typeof buildDecisionCardPresentationsStatement>
+	>;
+	type TediRows = Awaited<
+		ReturnType<typeof buildTediDisplayNamesByIdsStatement>
+	>;
+	type ShortIdRows = Awaited<
+		ReturnType<typeof buildWorkItemTitlesByShortIdsStatement>
+	>;
+	type SessionRows = Awaited<
+		ReturnType<typeof buildExternalAgentSessionHarnessesByIdsStatement>
+	>;
+	type DraftRows = Awaited<ReturnType<typeof buildLatestReplyDraftsStatement>>;
+	type DecisionRows = Awaited<
+		ReturnType<typeof buildLastRelatedDecisionsStatement>
+	>;
+	type SourceWorkRows = Awaited<
+		ReturnType<typeof buildCardSourceWorkStatement>
+	>;
+
+	if (!input.requests.length) {
+		return {
+			outboundRows: [] as OutboundInteractionOverlay[],
+			presentations: [] as ReturnType<
+				typeof formatDecisionCardPresentationRows
+			>,
+			tedis: [] as TediRows,
+			references: [] as Array<{ shortId: string; title: string }>,
+			sessions: [] as SessionRows,
+			drafts: [] as DraftRows,
+			decisions: [] as ReturnType<typeof formatLastRelatedDecisionRows>,
+			sourceWork: new Map<string, string>(),
+		};
 	}
-	return decisions;
+
+	const interactionIds = [...new Set(input.requests.map((r) => r.id))];
+	const personalRequests = input.personId
+		? input.requests.filter(
+				(r) => r.targetType === "user" && r.targetId === input.personId,
+			)
+		: [];
+	const presentationVersions = new Map(
+		personalRequests.map((r) => [r.id, r.version]),
+	);
+	const tediIds = [
+		...new Set(
+			input.requests
+				.filter((r) => r.creatorType === "tedi")
+				.map((r) => r.creatorId),
+		),
+	];
+	const normalizedShortIds = normalizeWorkItemShortIds(input.shortIds);
+	const sessionIds = [
+		...new Set(
+			input.requests
+				.filter(
+					(r) =>
+						r.creatorType === "external_agent" &&
+						/^[0-9a-f-]{36}$/i.test(r.creatorSessionId ?? ""),
+				)
+				.map((r) => r.creatorSessionId!),
+		),
+	];
+	const cardsWithoutWork = [
+		...new Set(input.requests.filter((r) => !r.workItemId).map((r) => r.id)),
+	];
+
+	const statements: BatchItem<"sqlite">[] = [];
+	const push = (stmt: BatchItem<"sqlite">) => {
+		const index = statements.length;
+		statements.push(stmt);
+		return index;
+	};
+
+	const outboundIdx = push(
+		buildOutboundInteractionOverlaysStatement(db, input.orgId, interactionIds),
+	);
+	const presentationIdx =
+		input.personId && personalRequests.length
+			? push(
+					buildDecisionCardPresentationsStatement(db, {
+						orgId: input.orgId,
+						personId: input.personId,
+						interactionIds: [...presentationVersions.keys()],
+					}),
+				)
+			: -1;
+	const tediIdx = tediIds.length
+		? push(
+				buildTediDisplayNamesByIdsStatement(db, {
+					organizationId: input.orgId,
+					ids: tediIds,
+				}),
+			)
+		: -1;
+	const shortIdIdx = normalizedShortIds.length
+		? push(
+				buildWorkItemTitlesByShortIdsStatement(db, {
+					orgId: input.orgId,
+					shortIds: normalizedShortIds,
+				}),
+			)
+		: -1;
+	const sessionIdx = sessionIds.length
+		? push(
+				buildExternalAgentSessionHarnessesByIdsStatement(db, {
+					organizationId: input.orgId,
+					sessionIds,
+				}),
+			)
+		: -1;
+	const draftIdx = push(
+		buildLatestReplyDraftsStatement(db, input.orgId, interactionIds),
+	);
+	const decisionIdx = push(
+		buildLastRelatedDecisionsStatement(db, input.orgId, interactionIds),
+	);
+	const sourceWorkIdx = cardsWithoutWork.length
+		? push(buildCardSourceWorkStatement(db, input.orgId, cardsWithoutWork))
+		: -1;
+
+	const results = (await db.batch(batchNonEmpty(statements))) as unknown[];
+
+	const sourceWork = new Map<string, string>();
+	if (sourceWorkIdx >= 0) {
+		for (const row of results[sourceWorkIdx] as SourceWorkRows) {
+			sourceWork.set(row.cardId, row.workId);
+		}
+	}
+
+	return {
+		outboundRows: parseOutboundInteractionOverlayRows(
+			results[outboundIdx] as OutboundRows,
+		),
+		presentations:
+			presentationIdx >= 0
+				? formatDecisionCardPresentationRows(
+						results[presentationIdx] as PresentationRows,
+						presentationVersions,
+					)
+				: [],
+		tedis: tediIdx >= 0 ? (results[tediIdx] as TediRows) : [],
+		references:
+			shortIdIdx >= 0
+				? matchWorkItemTitlesByShortIds(
+						normalizedShortIds,
+						results[shortIdIdx] as ShortIdRows,
+					)
+				: [],
+		sessions: sessionIdx >= 0 ? (results[sessionIdx] as SessionRows) : [],
+		drafts: results[draftIdx] as DraftRows,
+		decisions: formatLastRelatedDecisionRows(
+			results[decisionIdx] as DecisionRows,
+		),
+		sourceWork,
+	};
 }
 
 /** Identifier-only projection for the MCP interaction event feed. */

@@ -405,27 +405,27 @@ function prefixUpperBound(prefix: string): string {
 const FULL_UUID_PATTERN =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/**
- * Titles for 8-character short ids quoted in text. A short id that matches
- * no Work Item, or more than one, is left out.
- */
-export async function listWorkItemTitlesByShortIds(
-	db: DbQueryClient,
-	params: { orgId: string; shortIds: readonly string[] },
-): Promise<Array<{ shortId: string; title: string }>> {
-	const storeWorkItems = coreTable(db, workItems);
-	const shortIds = [...new Set(params.shortIds.map((id) => id.toLowerCase()))]
+export function normalizeWorkItemShortIds(
+	shortIds: readonly string[],
+): string[] {
+	return [...new Set(shortIds.map((id) => id.toLowerCase()))]
 		.filter((id) => /^[0-9a-f]{8}$/.test(id))
 		.slice(0, 20);
-	if (!shortIds.length) return [];
-	const rows = await db
+}
+
+export function buildWorkItemTitlesByShortIdsStatement(
+	db: DbQueryClient,
+	params: { orgId: string; shortIds: readonly string[] },
+) {
+	const storeWorkItems = coreTable(db, workItems);
+	return db
 		.select({ id: storeWorkItems.id, title: storeWorkItems.title })
 		.from(storeWorkItems)
 		.where(
 			and(
 				eq(storeWorkItems.orgId, params.orgId),
 				or(
-					...shortIds.map((id) =>
+					...params.shortIds.map((id) =>
 						and(
 							gte(storeWorkItems.id, id),
 							lt(storeWorkItems.id, prefixUpperBound(id)),
@@ -434,11 +434,34 @@ export async function listWorkItemTitlesByShortIds(
 				),
 			),
 		)
-		.limit(shortIds.length * 2);
+		.limit(params.shortIds.length * 2);
+}
+
+export function matchWorkItemTitlesByShortIds(
+	shortIds: readonly string[],
+	rows: ReadonlyArray<{ id: string; title: string }>,
+): Array<{ shortId: string; title: string }> {
 	return shortIds.flatMap((shortId) => {
 		const [match, ...others] = rows.filter((row) => row.id.startsWith(shortId));
 		return match && !others.length ? [{ shortId, title: match.title }] : [];
 	});
+}
+
+/**
+ * Titles for 8-character short ids quoted in text. A short id that matches
+ * no Work Item, or more than one, is left out.
+ */
+export async function listWorkItemTitlesByShortIds(
+	db: DbQueryClient,
+	params: { orgId: string; shortIds: readonly string[] },
+): Promise<Array<{ shortId: string; title: string }>> {
+	const shortIds = normalizeWorkItemShortIds(params.shortIds);
+	if (!shortIds.length) return [];
+	const rows = await buildWorkItemTitlesByShortIdsStatement(db, {
+		orgId: params.orgId,
+		shortIds,
+	});
+	return matchWorkItemTitlesByShortIds(shortIds, rows);
 }
 
 export interface ListWorkItemsPageOptions {

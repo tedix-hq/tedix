@@ -73,9 +73,10 @@ import { userSettingsContractRouter } from "../rpc/routers/user-settings";
 import { workItemsContractRouter } from "../rpc/routers/work-items";
 import { internalDecisionFeed } from "./internal-decision-feed";
 import { requireOrgId } from "../rpc/org-scope";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
-import { deckQualificationGraph } from "./deck-qualification-graph";
+import { getDecisionLearningAndSweep } from "@tedix/db/queries/decision-learning";
+import { getDeckDecisionContexts } from "@tedix/db/queries/decision-graph";
 import { listDeckSourceStates } from "@tedix/db/queries/work-items/deck-sweep";
+import { withDecisionLearningConfig } from "./decision-learning";
 import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";
 import { deckCardStale } from "@tedix/api-contract/utils/deck-ask";
 import { listCardSourceApps } from "@tedix/db/queries/os-workspaces/gadgets";
@@ -309,7 +310,7 @@ export async function loadDeckProjection(
 function deckReadBasics(context: BaseContext) {
 	return Promise.all([
 		call(userSettingsContractRouter.getPreferences, {}, { context }),
-		getDecisionLearningConfig(context.db, requireOrgId(context)),
+		getDecisionLearningAndSweep(context.db, requireOrgId(context)),
 	]);
 }
 
@@ -322,7 +323,8 @@ async function loadConfiguredDeckProjection(
 	onRoute?: (route: DeckRoutingReceipt) => void,
 	basics: ReturnType<typeof deckReadBasics> = deckReadBasics(context),
 ) {
-	const [preferences, learningConfig] = await basics;
+	const [preferences, { config: learningConfig, sweepReceipt }] = await basics;
+	const orgId = requireOrgId(context);
 	const timeZone = input.timeZone ?? preferences.preferences.timezone ?? "UTC";
 	const projectId = input.projectId ?? config.projectId;
 	const now = new Date();
@@ -331,7 +333,9 @@ async function loadConfiguredDeckProjection(
 	const inboxPage = 100;
 	const [model, first, work, runtime, factories, autonomyHistory] =
 		await Promise.all([
-			call(learningFeedbackContractRouter.model, {}, { context }),
+			withDecisionLearningConfig(context.db, orgId, learningConfig, () =>
+				call(learningFeedbackContractRouter.model, {}, { context }),
+			),
 			call(
 				workInteractionsContractRouter.listInbox,
 				{ projectId, limit: inboxPage, states: ["open"] },
@@ -436,22 +440,13 @@ async function loadConfiguredDeckProjection(
 	});
 	if (qualification.enabled) {
 		const qualificationStarted = performance.now();
-		const { createDecisionGraphReader } =
+		const { createDecisionGraphReader, enrichDecisionContexts } =
 			await import("./decision-graph-reads");
-		const graph = await deckQualificationGraph(
-			context.db,
-			requireOrgId(context),
-			cards.map((card) => ({
-				id: card.id,
-				workItemId: card.interaction?.request.workItemId,
-			})),
-			createDecisionGraphReader(context.env, context.db),
-		);
-		console.info("deck_read_phase", {
-			event: "deck_read_qualification_graph",
-			durationMs: performance.now() - qualificationStarted,
-			count: cards.length,
-		});
+		const subjects = cards.map((card) => ({
+			id: card.id,
+			workItemId: card.interaction?.request.workItemId,
+		}));
+		const graph = await getDeckDecisionContexts(context.db, orgId, subjects);
 		const sourceWork = new Map(
 			cards.map((card) => [
 				card.id,
@@ -462,12 +457,27 @@ async function loadConfiguredDeckProjection(
 						.id,
 			]),
 		);
-		const states = await listDeckSourceStates(
-			context.db,
-			requireOrgId(context),
-			[...sourceWork.values()].filter((id): id is string => Boolean(id)),
-			now,
-		);
+		// Source Work states depend only on the canonical store snapshot, so
+		// overlap them with the external graph enrichment round trip.
+		const [, states] = await Promise.all([
+			enrichDecisionContexts(
+				createDecisionGraphReader(context.env, context.db),
+				orgId,
+				subjects,
+				graph,
+			),
+			listDeckSourceStates(
+				context.db,
+				orgId,
+				[...sourceWork.values()].filter((id): id is string => Boolean(id)),
+				now,
+			),
+		]);
+		console.info("deck_read_phase", {
+			event: "deck_read_qualification_graph",
+			durationMs: performance.now() - qualificationStarted,
+			count: cards.length,
+		});
 		for (const card of cards) {
 			const facts = graph.get(card.id);
 			const workId = sourceWork.get(card.id);
@@ -517,6 +527,7 @@ async function loadConfiguredDeckProjection(
 		observedAt: now.toISOString(),
 		model,
 		config,
+		sweepReceipt,
 	};
 }
 

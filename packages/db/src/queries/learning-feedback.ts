@@ -334,14 +334,14 @@ export async function listLearningInteractions(
  * Each half walks its own partial index in time order and stops at `limit`;
  * it states that index's WHERE word for word, which is what lets SQLite use it.
  */
-export async function listDecisionLearningHistory(
+export function buildDecisionLearningHistoryStatement(
 	db: DbQueryClient,
 	input: {
 		organizationId: string;
 		personalScopeId: string | null;
 		limit: number;
 	},
-): Promise<LearningInteractionEventRow[]> {
+) {
 	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	// Production statistics make the planner prefer idx_learning_event_org_occurred
 	// for the shared read, walking ~17k of a tenant's newest events per call
@@ -380,6 +380,17 @@ export async function listDecisionLearningHistory(
 		.unionAll(db.select().from(personalHistory))
 		.orderBy(desc(sql.identifier("history_occurredAt")))
 		.limit(input.limit);
+}
+
+export async function listDecisionLearningHistory(
+	db: DbQueryClient,
+	input: {
+		organizationId: string;
+		personalScopeId: string | null;
+		limit: number;
+	},
+): Promise<LearningInteractionEventRow[]> {
+	return buildDecisionLearningHistoryStatement(db, input);
 }
 
 /**
