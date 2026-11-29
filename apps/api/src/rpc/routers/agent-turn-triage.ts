@@ -1915,6 +1915,7 @@ const recordSessionFeedbackProcedure = writeOs.recordSessionFeedback.handler(
 			ledgerLessonNoveltyModel(
 				organizationModelEnv(context.env, context.db, organizationId),
 				{ db: context.db, organizationId, ownerUserId: actor.actorId },
+				{ reportMissingRate: true },
 			),
 		);
 	},

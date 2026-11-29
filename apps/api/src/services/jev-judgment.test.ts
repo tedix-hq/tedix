@@ -7,7 +7,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { executeJevJudgment } from "./jev-judgment";
+import { executeJevJudgment, JevMissingRateError } from "./jev-judgment";
 import type { KernelExecutionAttempt } from "../rpc/routers/kernel/gateway-attribution";
 const mocks = vi.hoisted(() => ({
 	org: vi.fn(),
@@ -169,6 +169,9 @@ describe("shared Jev execution", () => {
 		expect(await execute()).toBeNull();
 		expect(warn.mock.calls[0]![0]).toBe(
 			"[jev-judgment] judgment unavailable reason=rate_missing_rate",
+		);
+		await expect(execute({ reportMissingRate: true })).rejects.toBeInstanceOf(
+			JevMissingRateError,
 		);
 		expect(mocks.reserve).not.toHaveBeenCalled();
 		expect(mocks.insert).not.toHaveBeenCalled();

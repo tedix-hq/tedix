@@ -32,6 +32,13 @@ export class JevUsagePersistenceError extends Error {
 	}
 }
 
+export class JevMissingRateError extends Error {
+	constructor() {
+		super("Jev judgment requires a published provider rate");
+		this.name = "JevMissingRateError";
+	}
+}
+
 export interface JevJudgmentInput<
 	Q extends Record<string, JevQuestion>,
 > extends JevRequest<Q> {
@@ -45,6 +52,7 @@ export interface JevJudgmentInput<
 	model?: DecisionModel;
 	transport?: "cloudflare" | "direct";
 	onExecutionAttempts?: (attempts: readonly KernelExecutionAttempt[]) => void;
+	reportMissingRate?: boolean;
 	/** A real Worker/DO lifetime holder; admission remains awaited. */
 	holdUsagePersistence?: (work: Promise<void>) => void;
 }
@@ -272,6 +280,8 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 					: "dispatch_or_admission",
 			status: error instanceof JevResponseError ? (error.status ?? null) : null,
 		});
+		if (reason === "rate_missing_rate" && input.reportMissingRate)
+			throw new JevMissingRateError();
 		return null;
 	}
 }

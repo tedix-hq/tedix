@@ -20,6 +20,8 @@ import {
 	listApprovedAgentLessons,
 } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
+import { JevMissingRateError } from "./jev-judgment";
+import { holdLessonsForCorrection } from "./lesson-evidence";
 import { recordSessionFeedback } from "./session-feedback";
 const scope = { organizationId: "fixture-org", ownerUserId: "fixture-user" };
 const candidate = {
@@ -121,6 +123,20 @@ it.each([null, "not JSON", '{"novel":[1]}', new Error("model unavailable")])(
 		).resolves.toMatchObject({ lessons: [{ status: "confirmed" }] });
 	},
 );
+it("records feedback as pending when Jev has no published rate", async () => {
+	const novelty = vi.fn().mockRejectedValue(new JevMissingRateError());
+	const result = await recordSessionFeedback(
+		{} as never,
+		scope,
+		[candidate],
+		novelty,
+	);
+	expect(result.lessons).toMatchObject([
+		{ text: candidate.text, status: "pending" },
+	]);
+	expect(recordLearningInteraction).toHaveBeenCalledOnce();
+	expect(holdLessonsForCorrection).not.toHaveBeenCalled();
+});
 it("project notes stay pending and a replay uses the same fact identity", async () => {
 	await recordSessionFeedback(
 		{} as never,

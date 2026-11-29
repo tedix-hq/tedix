@@ -37,6 +37,7 @@ const comparisonInput = z.strictObject({
 export function ledgerLessonNoveltyModel(
 	env: CloudflareEnv,
 	boundScope?: LessonComparisonScope,
+	options?: { reportMissingRate?: boolean },
 ): LessonNoveltyModel {
 	return async (prompt, scope = boundScope) => {
 		if (!scope?.organizationId.trim() || !scope.ownerUserId.trim()) return null;
@@ -90,6 +91,7 @@ export function ledgerLessonNoveltyModel(
 			source: "system:agent-session-lesson-dedup",
 			billingSource: "system",
 			sessionType: "kernel",
+			reportMissingRate: options?.reportMissingRate,
 		});
 		const novel: number[] = [];
 		for (const candidate of input.candidates) {

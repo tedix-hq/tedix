@@ -11,6 +11,7 @@ import {
 	listApprovedAgentLessons,
 } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
+import { JevMissingRateError } from "./jev-judgment";
 import { observedLearningEventId } from "./learning-interaction-recorder";
 import { holdLessonsForCorrection } from "./lesson-evidence";
 import type { LessonNoveltyModel } from "./request-ledger-lessons";
@@ -123,6 +124,7 @@ export async function recordSessionFeedback(
 			),
 	);
 	let novel: number[] = [];
+	let comparisonSkipped = false;
 	if (pending.length) {
 		let result: unknown;
 		try {
@@ -137,10 +139,13 @@ export async function recordSessionFeedback(
 			);
 			result = JSON.parse(raw ?? "null");
 		} catch (cause) {
-			throw new ORPCError("SERVICE_UNAVAILABLE", {
-				message: "Feedback comparison unavailable",
-				cause,
-			});
+			if (!(cause instanceof JevMissingRateError))
+				throw new ORPCError("SERVICE_UNAVAILABLE", {
+					message: "Feedback comparison unavailable",
+					cause,
+				});
+			comparisonSkipped = true;
+			result = { novel: pending.map((_, index) => index) };
 		}
 		if (
 			!result ||
@@ -206,10 +211,9 @@ export async function recordSessionFeedback(
 				sourceHash: candidate.sourceHash ?? null,
 			},
 		});
-		if (!candidate.sourceFile && candidate.kind !== "project")
+		const confirmed = !comparisonSkipped && candidate.kind !== "project";
+		if (confirmed && !candidate.sourceFile)
 			await holdLessonsForCorrection(db, event);
-		// The owner's feedback auto-confirms; project notes remain candidates.
-		const confirmed = candidate.kind !== "project";
 		// A concurrent import may already have recorded the first extraction.
 		const savedText =
 			typeof event.metadata?.candidate === "string"
