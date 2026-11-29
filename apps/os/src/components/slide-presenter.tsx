@@ -26,8 +26,8 @@ import { bareKey, slideNavigationTarget } from "@/components/slide-navigation";
 function trapFocus(
 	dialog: HTMLDivElement | null,
 	event: KeyboardEvent | React.KeyboardEvent,
-) {
-	if (event.key !== "Tab" || !dialog) return false;
+): HTMLElement | null {
+	if (event.key !== "Tab" || !dialog) return null;
 	const focusable = Array.from(
 		dialog.querySelectorAll<HTMLElement>(
 			'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([data-base-ui-focus-guard])',
@@ -40,10 +40,11 @@ function trapFocus(
 			? current > 0
 			: current !== -1 && current < focusable.length - 1)
 	)
-		return false;
+		return null;
 	event.preventDefault();
-	focusable[event.shiftKey ? focusable.length - 1 : 0]?.focus();
-	return true;
+	const next = focusable[event.shiftKey ? focusable.length - 1 : 0] ?? null;
+	next?.focus();
+	return next;
 }
 
 /**
@@ -107,7 +108,22 @@ export function SlidePresenter({
 	const handleKeyRef = useRef(handleKey);
 	handleKeyRef.current = handleKey;
 	const dialogRef = useRef<HTMLDivElement>(null);
+	const jumpNavRef = useRef<HTMLElement>(null);
 	const canvasRef = useRef<HTMLDivElement>(null);
+	const handleTabTrap = (event: KeyboardEvent | React.KeyboardEvent) => {
+		const next = trapFocus(dialogRef.current, event);
+		if (!next) return false;
+		// Base UI's portaled Popover suppresses focus-out dismissal on capture
+		// focusout when focus jumps programmatically inside the React tree, so
+		// close the jump menu explicitly when Tab wraps to a presenter control.
+		if (jumpOpen && !jumpNavRef.current?.contains(next)) {
+			jumpFinalFocusRef.current = false;
+			setJumpOpen(false);
+		}
+		return true;
+	};
+	const handleTabTrapRef = useRef(handleTabTrap);
+	handleTabTrapRef.current = handleTabTrap;
 	useSlideEntrance(canvasRef, slide?.id, index);
 	const swipe = useSlideSwipe(
 		() => go(index - 1),
@@ -124,7 +140,7 @@ export function SlidePresenter({
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			if (event.defaultPrevented) return;
-			if (trapFocus(dialogRef.current, event)) return;
+			if (handleTabTrapRef.current(event)) return;
 			if (dialogRef.current?.contains(event.target as Node)) return;
 			handleKeyRef.current(event);
 		};
@@ -146,7 +162,7 @@ export function SlidePresenter({
 			data-show-notes={showNotes || undefined}
 			onKeyDown={(event) => {
 				event.stopPropagation();
-				if (trapFocus(dialogRef.current, event)) return;
+				if (handleTabTrap(event)) return;
 				handleKey(event);
 			}}
 		>
@@ -263,6 +279,7 @@ export function SlidePresenter({
 					>
 						<PopoverTitle className="sr-only">Jump to slide</PopoverTitle>
 						<nav
+							ref={jumpNavRef}
 							aria-label="Slides"
 							className="grid justify-center grid-cols-[repeat(auto-fill,2.5rem)] gap-1"
 						>
