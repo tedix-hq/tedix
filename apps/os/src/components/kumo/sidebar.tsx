@@ -428,7 +428,6 @@ function SidebarLoading({
 
 const SidebarGroup = KumoSidebarGroup;
 
-/** Section label: 13px/500 muted, 12px inset, 16px above / 4px below. */
 function SidebarGroupLabel({
 	className,
 	...props
@@ -436,7 +435,7 @@ function SidebarGroupLabel({
 	return (
 		<KumoSidebarGroupLabel
 			className={cn(
-				"border-kumo-hairline [&>div>div]:mt-4 [&>div>div]:mb-1 [&>div>div]:px-3 [&>div>div]:text-tedix-control",
+				"border-kumo-hairline [&>div>div]:mt-3 [&>div>div]:mb-1 [&>div>div]:px-3 [&>div>div]:text-tedix-label",
 				className,
 			)}
 			{...props}
@@ -466,12 +465,8 @@ interface SidebarMenuButtonProps extends Omit<
 }
 
 /**
- * 44px nav row, 8px radius, `0 12px` padding, 8px icon gap, 13px/500 type.
- *
- * Kumo paints hover and selection from one `--sidebar-active-bg` token; the OS
- * separates them (hover on the neutral tint step, selection on the solid
- * `--secondary` control step), so the row rebinds the token on `data-active`
- * instead of fighting Kumo's own background rule in the cascade.
+ * Kumo uses the same token for hover and selection. Override it on active
+ * rows so the current destination remains distinguishable from hover.
  *
  * Hide the collapsed label explicitly; width-based clipping leaks text when
  * icon geometry changes. Keep the name available before its tooltip opens.
@@ -488,8 +483,8 @@ function SidebarMenuButton({
 				(typeof props.tooltip === "string" ? props.tooltip : undefined)
 			}
 			className={cn(
-				"min-h-11 type-tedix-control font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
-				"[--sidebar-active-bg:var(--color-kumo-tint)] data-[active]:[--sidebar-active-bg:var(--color-kumo-control)]",
+				"min-h-9 max-sm:min-h-11 coarse:min-h-11 type-tedix-control font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
+				"[--sidebar-active-bg:var(--color-kumo-tint)] data-[active]:[--sidebar-active-bg:color-mix(in_oklab,var(--color-kumo-brand)_13%,var(--color-kumo-base))] data-[active]:text-kumo-strong",
 				// Kumo's tooltip trigger stamps `cursor-default` even while the
 				// tooltip is disabled (expanded rail); a nav row is always a link.
 				"cursor-pointer!",
@@ -514,7 +509,6 @@ function SidebarMenuButton({
 
 const SidebarMenuSub = KumoSidebarMenuSub;
 
-/** Indented child row. Same 44px rhythm as a top-level row. */
 function SidebarMenuSubButton({
 	className,
 	...props
@@ -522,8 +516,8 @@ function SidebarMenuSubButton({
 	return (
 		<KumoSidebarMenuSubButton
 			className={cn(
-				"min-h-11 type-tedix-control font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
-				"[--sidebar-active-bg:var(--color-kumo-tint)] data-[active]:[--sidebar-active-bg:var(--color-kumo-control)]",
+				"min-h-9 max-sm:min-h-11 coarse:min-h-11 type-tedix-control font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
+				"[--sidebar-active-bg:var(--color-kumo-tint)] data-[active]:[--sidebar-active-bg:color-mix(in_oklab,var(--color-kumo-brand)_13%,var(--color-kumo-base))] data-[active]:text-kumo-strong",
 				className,
 			)}
 			{...props}

@@ -61,13 +61,12 @@ function PopoverContent({
 			>
 				<KumoPopover.Popup
 					className={cn(
-						"max-h-[var(--available-height)] max-w-[calc(100vw-2rem)] overflow-y-auto overflow-x-clip overscroll-contain type-tedix-body shadow-tedix-floating",
+						"max-h-[var(--available-height)] max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] overflow-y-auto overflow-x-clip overscroll-contain rounded-lg bg-kumo-control type-tedix-body shadow-tedix-floating ring-kumo-line",
 						"duration-tedix-standard ease-tedix-standard motion-reduce:transition-none data-[instant]:duration-0",
 						className,
 					)}
 					{...props}
 				>
-					<KumoPopover.Arrow className="text-kumo-base drop-shadow-sm" />
 					{children}
 				</KumoPopover.Popup>
 			</KumoPopover.Positioner>

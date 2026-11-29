@@ -151,6 +151,11 @@ try {
 				tabBox && tabBox.y >= 0 && tabBox.y < 125,
 				"The resource tabs stay visible when navigating sections",
 			);
+			const sectionBox = await page.locator("#app-settings-mcp").boundingBox();
+			assert(
+				tabBox && sectionBox && sectionBox.y >= tabBox.y + tabBox.height + 12,
+				"The destination stays clear of the pinned resource tabs",
+			);
 		} else {
 			assert(
 				railBox.y < formBox.y,

@@ -240,6 +240,11 @@ await runShellSpec(
 				"Connections",
 				"Sites",
 			]);
+			const team = sidebar.getByRole("link", { name: "Team", exact: true });
+			assert.equal(await team.getAttribute("aria-current"), "page");
+			const teamBounds = await team.boundingBox();
+			assert(teamBounds);
+			assert(width === 390 ? teamBounds.height >= 44 : teamBounds.height < 44);
 			const pinned = sidebar.locator('[aria-label="Pinned workspaces"]');
 			await pinned
 				.getByRole("button", { name: "Reddit opportunities", exact: true })

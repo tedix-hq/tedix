@@ -26,7 +26,7 @@ export function SettingsSectionLayout({
 		<div className="@container/settings min-w-0">
 			<div className="@min-[52rem]/settings:grid @min-[52rem]/settings:grid-cols-[minmax(0,1fr)_11rem] @min-[52rem]/settings:gap-8">
 				<SettingsSectionNavigation ariaLabel={ariaLabel} items={items} />
-				<div className="min-w-0 space-y-8 pt-5 [&>[id]]:scroll-mt-[calc(6rem+var(--section-rail-inset,0px))] @min-[52rem]/settings:col-start-1 @min-[52rem]/settings:row-start-1 @min-[52rem]/settings:pt-0 @min-[52rem]/settings:[&>[id]]:scroll-mt-[calc(1.25rem+var(--section-rail-inset,0px))]">
+				<div className="min-w-0 space-y-8 pt-5 [&>[id]]:scroll-mt-[calc(6rem+var(--section-rail-inset,0px))] @min-[52rem]/settings:col-start-1 @min-[52rem]/settings:row-start-1 @min-[52rem]/settings:pt-0 @min-[52rem]/settings:[&>[id]]:scroll-mt-[calc(2.25rem+var(--section-rail-inset,0px))]">
 					{children}
 				</div>
 			</div>
@@ -234,7 +234,9 @@ export function SettingsSectionNavigation({
 		const viewport = viewportRef.current;
 		if (!viewport) return;
 		viewport.scrollBy({
-			behavior: "smooth",
+			behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+				? "instant"
+				: "smooth",
 			left: direction * Math.max(viewport.clientWidth * 0.75, 160),
 		});
 	};
@@ -247,7 +249,7 @@ export function SettingsSectionNavigation({
 		>
 			<div
 				ref={viewportRef}
-				className="min-w-0 max-w-full scroll-px-12 overflow-x-auto overscroll-x-contain @min-[52rem]/settings:overflow-x-visible"
+				className="min-w-0 max-w-full scroll-px-12 overflow-x-auto overscroll-x-contain @min-[52rem]/settings:max-h-[calc(var(--viewport-tedix-height)-8rem-var(--section-rail-inset,0px))] @min-[52rem]/settings:overflow-x-hidden @min-[52rem]/settings:overflow-y-auto @min-[52rem]/settings:overscroll-y-contain"
 			>
 				<Text
 					as="p"
@@ -265,7 +267,7 @@ export function SettingsSectionNavigation({
 							aria-current={activeSection === id ? "location" : undefined}
 							data-section-current={activeSection === id || undefined}
 							data-section-target={id}
-							className="@min-[52rem]/settings:-ms-px @min-[52rem]/settings:justify-start @min-[52rem]/settings:rounded-none @min-[52rem]/settings:border-s @min-[52rem]/settings:border-transparent @min-[52rem]/settings:bg-transparent @min-[52rem]/settings:whitespace-normal @min-[52rem]/settings:data-[section-current=true]:border-kumo-brand"
+							className="@min-[52rem]/settings:-ms-px @min-[52rem]/settings:min-h-8 @min-[52rem]/settings:justify-start @min-[52rem]/settings:rounded-none @min-[52rem]/settings:border-s @min-[52rem]/settings:border-transparent @min-[52rem]/settings:bg-transparent @min-[52rem]/settings:whitespace-normal @min-[52rem]/settings:data-[section-current=true]:border-kumo-brand @min-[52rem]/settings:data-[section-current=true]:bg-kumo-recessed"
 							href={`#${id}`}
 							onClick={(event) => {
 								if (

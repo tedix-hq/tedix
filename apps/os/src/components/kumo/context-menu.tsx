@@ -25,7 +25,7 @@ function ContextMenuContent({
 				<ContextMenuPrimitive.Popup
 					data-kumo-component="ContextMenu"
 					className={cn(
-						"min-w-44 max-h-[var(--available-height)] overflow-y-auto rounded-lg bg-kumo-control p-1.5 text-kumo-default shadow-tedix-floating ring ring-kumo-line outline-hidden",
+						"console-menu-panel min-w-[min(11rem,var(--available-width,100vw))]",
 						className,
 					)}
 				>
@@ -49,7 +49,7 @@ function ContextMenuItem({
 	return (
 		<ContextMenuPrimitive.Item
 			className={cn(
-				"relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 type-tedix-control outline-hidden select-none max-sm:min-h-11 coarse:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-kumo-overlay [&>svg]:shrink-0",
+				"relative flex cursor-default min-h-8 items-center gap-2 rounded-md px-2 py-1.5 wrap-anywhere type-tedix-control outline-hidden select-none max-sm:min-h-11 coarse:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-kumo-tint [&>svg]:shrink-0",
 				variant === "danger" && "text-kumo-danger",
 				className,
 			)}

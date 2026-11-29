@@ -30,7 +30,7 @@ function Card({
 			data-slot="card"
 			data-tone={tone}
 			className={cn(
-				"group/card flex min-w-0 flex-col gap-4 rounded-xl border border-kumo-line py-tedix-card type-tedix-body shadow-none! ring-0 data-[tone=raised]:bg-kumo-elevated data-[tone=raised]:shadow-tedix-raised! data-[size=sm]:gap-3 data-[size=sm]:py-3",
+				"group/card @container/card flex min-w-0 flex-col gap-4 rounded-xl border border-kumo-line py-tedix-card type-tedix-body shadow-none! ring-0 data-[tone=raised]:bg-kumo-elevated data-[tone=raised]:shadow-tedix-raised! data-[size=sm]:gap-3 data-[size=sm]:py-3",
 				className,
 			)}
 			{...props}
@@ -43,7 +43,7 @@ function CardHeader({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="card-header"
 			className={cn(
-				"group/card-header @container/card-header grid min-w-0 auto-rows-min grid-cols-1 items-start gap-2 px-tedix-card sm:has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto] sm:has-data-[slot=card-description]:grid-rows-[auto_auto] group-data-[size=sm]/card:px-3",
+				"group/card-header @container/card-header grid min-w-0 auto-rows-min grid-cols-1 items-start gap-2 px-tedix-card @min-[26rem]/card:has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto] @min-[26rem]/card:has-data-[slot=card-description]:grid-rows-[auto_auto] group-data-[size=sm]/card:px-3",
 				className,
 			)}
 			{...props}
@@ -55,7 +55,10 @@ function CardTitle({ className, ...props }: ComponentProps<"h2">) {
 	return (
 		<h2
 			data-slot="card-title"
-			className={cn("font-medium text-kumo-strong type-tedix-body", className)}
+			className={cn(
+				"wrap-anywhere font-medium text-kumo-strong type-tedix-body",
+				className,
+			)}
 			{...props}
 		/>
 	);
@@ -76,7 +79,7 @@ function CardAction({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="card-action"
 			className={cn(
-				"col-start-1 row-start-auto flex max-w-full flex-wrap self-start justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:justify-self-end",
+				"col-start-1 row-start-auto flex max-w-full flex-wrap self-start justify-self-start @min-[26rem]/card:col-start-2 @min-[26rem]/card:row-span-2 @min-[26rem]/card:row-start-1 @min-[26rem]/card:justify-self-end",
 				className,
 			)}
 			{...props}

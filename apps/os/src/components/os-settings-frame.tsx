@@ -51,14 +51,6 @@ type SettingsItem = {
 };
 type SettingsGroup = { label: string; items: SettingsItem[] };
 
-/**
- * The rail sits on the base surface, where the shell's solid control step is
- * near-invisible and close to the hover tint. Selection takes a brand wash
- * instead, so the current page never reads like a hovered row.
- */
-const SELECTED_ROW =
-	"data-[active]:[--sidebar-active-bg:color-mix(in_oklab,var(--color-kumo-brand)_14%,transparent)] data-[active]:text-kumo-strong";
-
 function surfaceItem(id: "blueprints" | "widget" | "audit"): SettingsItem {
 	const surface = getOsSurface(id);
 	return { path: surface.path, label: surface.label, icon: SURFACE_ICONS[id] };
@@ -270,7 +262,6 @@ function SettingsNavigation({
 										<SidebarMenuItem key={item.path} itemId={item.path}>
 											<SidebarMenuButton
 												active={item.path === activePath}
-												className={`min-h-9 max-sm:min-h-11 coarse:min-h-11 ${SELECTED_ROW}`}
 												aria-current={
 													item.path === activePath ? "page" : undefined
 												}

@@ -100,10 +100,10 @@ const DropdownMenuFilterInput = React.forwardRef<
 
 // The 44px floor is a pointer-capability question: a touch laptop above `sm`
 // still needs it, a narrow desktop window does not.
-const COARSE_MENU_ITEM =
-	"gap-2 type-tedix-control transition-colors motion-reduce:transition-none max-sm:min-h-11 coarse:min-h-11 [&>svg]:shrink-0";
+const MENU_ITEM =
+	"min-h-8 gap-2 wrap-anywhere whitespace-normal type-tedix-control transition-colors motion-reduce:transition-none max-sm:min-h-11 coarse:min-h-11 [&>svg]:shrink-0";
 const MENU_POPUP =
-	"min-w-36 max-h-[var(--available-height)] overflow-y-auto rounded-lg bg-kumo-control p-1.5 text-kumo-default shadow-tedix-floating ring ring-kumo-line";
+	"console-menu-panel min-w-[min(9rem,var(--available-width,100vw))]";
 
 const DropdownMenuContent = React.forwardRef<
 	React.ComponentRef<typeof KumoDropdownMenu.Content>,
@@ -140,7 +140,7 @@ function DropdownMenuItem({
 }: DropdownMenuItemProps) {
 	return (
 		<KumoDropdownMenu.Item
-			className={cn(COARSE_MENU_ITEM, className)}
+			className={cn(MENU_ITEM, className)}
 			variant={variant === "destructive" ? "danger" : variant}
 			{...props}
 		/>
@@ -157,7 +157,7 @@ function DropdownMenuRadioItem({
 }: React.ComponentProps<typeof KumoDropdownMenu.RadioItem>) {
 	return (
 		<KumoDropdownMenu.RadioItem
-			className={cn(COARSE_MENU_ITEM, className)}
+			className={cn(MENU_ITEM, className)}
 			{...props}
 		/>
 	);
@@ -170,7 +170,7 @@ const DropdownMenuLinkItem = React.forwardRef<
 	return (
 		<KumoDropdownMenu.LinkItem
 			ref={ref}
-			className={cn(COARSE_MENU_ITEM, className)}
+			className={cn(MENU_ITEM, className)}
 			{...props}
 		/>
 	);

@@ -111,6 +111,25 @@ try {
 					`${label}: toggle shares the header centre line`,
 				);
 
+				const stackedCardActions = await page
+					.locator('[data-fixture="cards"] [data-slot="card"]')
+					.evaluateAll((cards) =>
+						cards.map((card) => {
+							const title = card
+								.querySelector('[data-slot="card-title"]')!
+								.getBoundingClientRect();
+							const action = card
+								.querySelector('[data-slot="card-action"]')!
+								.getBoundingClientRect();
+							return action.top >= title.bottom;
+						}),
+					);
+				assert.deepEqual(
+					stackedCardActions,
+					[true, width < 640],
+					`${label}: card actions use the card's own width`,
+				);
+
 				const link = page.getByRole("button", { name: "Try again" });
 				assert.equal(
 					await link.evaluate(

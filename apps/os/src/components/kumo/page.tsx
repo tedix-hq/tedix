@@ -53,7 +53,7 @@ function PageHeader({
 			className={cn(
 				// Phones keep page actions compact beside the heading; they wrap to
 				// their own right-aligned row only when the heading needs the width.
-				"flex min-w-0 flex-wrap items-start justify-between gap-3 sm:flex-nowrap sm:items-baseline",
+				"flex min-w-0 flex-wrap items-start justify-between gap-3 sm:items-baseline",
 				"[&>:not([data-slot=page-actions])]:min-w-0 [&>:not([data-slot=page-actions])]:flex-[1_1_14rem]",
 				divided && "border-kumo-line border-b pb-4",
 				"[&_.eyebrow]:!hidden",
@@ -207,7 +207,7 @@ function SectionHeader({ className, ...props }: ComponentProps<"header">) {
 		<header
 			data-slot="section-header"
 			className={cn(
-				"flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between",
+				"flex min-w-0 flex-wrap items-start justify-between gap-2",
 				className,
 			)}
 			{...props}
@@ -219,7 +219,7 @@ function SectionHeading({ className, ...props }: ComponentProps<"div">) {
 	return (
 		<div
 			data-slot="section-heading"
-			className={cn("min-w-0 space-y-0.5", className)}
+			className={cn("min-w-0 flex-[1_1_12rem] space-y-1", className)}
 			{...props}
 		/>
 	);

@@ -8,6 +8,12 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import { Button } from "../src/components/kumo/button";
+import {
+	Card,
+	CardAction,
+	CardHeader,
+	CardTitle,
+} from "../src/components/kumo/card";
 import { SegmentedControl } from "../src/components/kumo/segmented-control";
 import "../src/styles.css";
 
@@ -55,6 +61,20 @@ function Fixture() {
 				<Button aria-label="Close" size="icon-sm" variant="ghost">
 					<X aria-hidden size={14} />
 				</Button>
+			</div>
+			<div data-fixture="cards" className="flex min-w-0 flex-wrap gap-4">
+				{["w-80", "w-[30rem]"].map((cardWidth) => (
+					<Card key={cardWidth} className={`max-w-full ${cardWidth}`}>
+						<CardHeader>
+							<CardTitle>Deployment settings</CardTitle>
+							<CardAction>
+								<Button size="sm" variant="outline">
+									Review changes
+								</Button>
+							</CardAction>
+						</CardHeader>
+					</Card>
+				))}
 			</div>
 			<p className="m-0 type-tedix-body">
 				Workspaces could not be loaded.{" "}

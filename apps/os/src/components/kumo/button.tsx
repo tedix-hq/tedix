@@ -73,7 +73,7 @@ function textSizeClass(size: ButtonSize) {
  * Keep icon geometry independent of Kumo's text-size padding and gaps.
  */
 const ICON_BUTTON_CLASS =
-	"!rounded-full !p-0 !gap-0 !items-center !justify-center [&_svg]:shrink-0";
+	"!p-0 !gap-0 !items-center !justify-center [&_svg]:shrink-0";
 
 const PRODUCT_SIZE_CLASS: Partial<Record<ButtonSize, string>> = {
 	xs: "!h-6",
@@ -195,7 +195,7 @@ function buttonVariants({
 		iconSize && ICON_BUTTON_CLASS,
 		iconSize &&
 			variant === "ghost" &&
-			"focus-visible:bg-kumo-tint not-disabled:active:bg-kumo-tint",
+			"!rounded-full focus-visible:bg-kumo-tint not-disabled:active:bg-kumo-tint",
 		textSizeClass(size),
 		variant === "link" && !iconSize && LINK_CLASS,
 		multiline && !iconSize && MULTILINE_HEIGHT,
@@ -373,7 +373,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 						PRODUCT_SIZE_CLASS[size],
 						ICON_BUTTON_CLASS,
 						variant === "ghost" &&
-							"focus-visible:bg-kumo-tint not-disabled:active:bg-kumo-tint",
+							"!rounded-full focus-visible:bg-kumo-tint not-disabled:active:bg-kumo-tint",
 						className,
 					)}
 					data-icon-only="true"

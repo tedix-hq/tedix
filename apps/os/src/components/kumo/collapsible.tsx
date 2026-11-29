@@ -13,7 +13,7 @@ function CollapsibleTrigger({
 		<KumoCollapsible.Trigger
 			data-kumo-component="CollapsibleTrigger"
 			className={cn(
-				"inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 py-1 text-left text-kumo-subtle type-tedix-control transition-colors hover:bg-kumo-tint hover:text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 coarse:min-h-11",
+				"inline-flex min-h-9 items-center gap-2 rounded-md px-2 py-1 text-left text-kumo-subtle type-tedix-control transition-colors hover:bg-kumo-tint hover:text-kumo-default aria-expanded:text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 coarse:min-h-11",
 				className,
 			)}
 			{...props}
@@ -54,7 +54,7 @@ function CollapsibleDefaultTrigger({
 	return (
 		<KumoCollapsible.DefaultTrigger
 			className={cn(
-				"min-h-8 max-w-full rounded-md px-2 py-1 text-left type-tedix-control hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus max-sm:min-h-11 coarse:min-h-11 [&>span:first-child]:min-w-0 [&>span:first-child]:wrap-anywhere motion-reduce:[&_svg]:transition-none",
+				"min-h-9 max-w-full rounded-md px-2 py-1 text-left type-tedix-control hover:bg-kumo-tint aria-expanded:text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus max-sm:min-h-11 coarse:min-h-11 [&>span:first-child]:min-w-0 [&>span:first-child]:wrap-anywhere motion-reduce:[&_svg]:transition-none",
 				className,
 			)}
 			{...props}

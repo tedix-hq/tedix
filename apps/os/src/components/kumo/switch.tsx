@@ -21,7 +21,7 @@ function Switch({
 			className={cn(
 				"relative after:absolute after:top-1/2 after:left-1/2 after:hidden after:h-11 after:w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-[''] max-sm:after:block coarse:after:block",
 				variant === "default" &&
-					"data-checked:!bg-kumo-brand data-checked:!ring-kumo-brand data-checked:[&>div]:!bg-kumo-base",
+					"!bg-kumo-fill !ring-kumo-interact data-checked:!bg-kumo-brand data-checked:!ring-kumo-brand data-checked:[&>div]:!bg-kumo-base focus-visible:ring-kumo-focus! data-checked:focus-visible:ring-kumo-focus!",
 				className,
 			)}
 			size={size === "default" ? "base" : size}

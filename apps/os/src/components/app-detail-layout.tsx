@@ -174,7 +174,7 @@ export function AppDetailLayout() {
 						</PageHeader>
 					</div>
 
-					<div className="min-w-0 border-kumo-hairline border-b bg-kumo-base pb-3 lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-12 lg:items-center lg:pb-0 lg:before:pointer-events-none lg:before:absolute lg:before:inset-x-0 lg:before:-top-6 lg:before:h-6 lg:before:bg-kumo-base">
+					<div className="min-w-0 border-kumo-hairline border-b bg-kumo-base pb-3 lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-12 lg:items-center lg:pb-0 lg:before:pointer-events-none lg:before:absolute lg:before:-inset-x-px lg:before:-top-6 lg:before:h-6 lg:before:bg-kumo-base">
 						<AppTabStrip appId={appId} />
 					</div>
 					<Outlet />

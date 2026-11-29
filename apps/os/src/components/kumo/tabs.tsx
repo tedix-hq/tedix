@@ -56,12 +56,15 @@ function KumoTabs({
 				className="max-w-full"
 				variant={variant}
 				listClassName={cn(
-					variant === "underline" &&
-						"box-content h-9 w-full scroll-smooth motion-reduce:scroll-auto gap-0 border-kumo-hairline border-b pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+					variant === "underline"
+						? "box-content h-9 w-full scroll-smooth motion-reduce:scroll-auto gap-0 border-kumo-hairline border-b pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+						: "bg-kumo-recessed ring-1 ring-inset ring-kumo-hairline",
 					listClassName,
 				)}
 				indicatorClassName={cn(
-					variant === "underline" && "h-0.5 bg-kumo-brand",
+					variant === "underline"
+						? "h-0.5 bg-kumo-brand"
+						: "bg-kumo-base shadow-none ring-1 ring-inset ring-kumo-line",
 					indicatorClassName,
 				)}
 				labels={labels}

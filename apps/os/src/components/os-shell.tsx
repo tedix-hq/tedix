@@ -144,6 +144,13 @@ function SidebarKeyboardShortcut() {
 	return null;
 }
 
+function SearchShortcut() {
+	const isApple =
+		typeof navigator !== "undefined" &&
+		/Mac|iPhone|iPad/.test(navigator.userAgent);
+	return <Kbd className="ms-auto">{isApple ? "⌘K" : "Ctrl+K"}</Kbd>;
+}
+
 function SidebarNavigationItem({
 	item,
 	pathname,
@@ -151,9 +158,11 @@ function SidebarNavigationItem({
 	item: OsShellNavigationItem;
 	pathname: string;
 }) {
+	const active = isOsShellNavigationItemActive(item, pathname);
 	return (
 		<SidebarMenuButton
-			active={isOsShellNavigationItemActive(item, pathname)}
+			active={active}
+			aria-current={active && pathname === item.path ? "page" : undefined}
 			href={item.path}
 			icon={navigationIcon(item)}
 			tooltip={item.label}
@@ -170,6 +179,7 @@ function SidebarUnreadItem({ pathname }: { pathname: string }) {
 	return (
 		<SidebarMenuButton
 			active={pathname === "/inbox"}
+			aria-current={pathname === "/inbox" ? "page" : undefined}
 			href="/inbox"
 			icon={Tray}
 			tooltip={unread > 0 ? `Inbox: ${unread} unread` : "Inbox"}
@@ -211,14 +221,15 @@ function OsSidebar({
 			<SidebarGroup className="shrink-0 px-2 pb-2 coarse:group-data-[state=collapsed]/sidebar:px-1">
 				{collapsed ? null : (
 					<Button
-						className="mx-0 my-2 flex !h-8 w-full items-center gap-2 whitespace-nowrap rounded-lg border border-transparent bg-kumo-base px-3 justify-start text-left text-kumo-subtle transition-colors hover:border-kumo-hairline hover:bg-kumo-tint hover:text-kumo-default"
+						aria-keyshortcuts="Meta+K Control+K"
+						className="my-2 flex !h-8 w-full justify-start gap-2 bg-kumo-base px-3 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
 						onClick={onOpenPalette}
 						size="sm"
-						variant="ghost"
+						variant="outline"
 					>
 						<MagnifyingGlass size={16} />
 						<span>Quick search…</span>
-						<Kbd className="ml-auto">⌘K</Kbd>
+						<SearchShortcut />
 					</Button>
 				)}
 
@@ -302,7 +313,7 @@ function TopbarSearch({
 		>
 			<MagnifyingGlass size={15} />
 			<span>Search</span>
-			<Kbd>⌘K</Kbd>
+			<SearchShortcut />
 		</Button>
 	);
 }
