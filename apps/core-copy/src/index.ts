@@ -2,8 +2,12 @@ import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
 import {
+	inspectSchemaRolloutLock,
+	parseSchemaLockReleaseBody,
 	parseSchemaRequestBody,
+	releaseSchemaRolloutLock,
 	RolloutError,
+	type SchemaLockReleaseOptions,
 	type SchemaRequestOptions,
 } from "./schema-rollout.ts";
 import {
@@ -112,6 +116,40 @@ export default {
 					...result,
 					deployedSha: env.GIT_SHA,
 				});
+			} catch (error) {
+				return jsonError(error);
+			} finally {
+				await end();
+			}
+		}
+		if (url.pathname === "/schema/lock" && request.method === "GET") {
+			const denied = await requireAdmin(request, env);
+			if (denied) return denied;
+			const { ports, end } = portsFor(env);
+			try {
+				return Response.json(await inspectSchemaRolloutLock(ports.query));
+			} catch (error) {
+				return jsonError(error);
+			} finally {
+				await end();
+			}
+		}
+		if (url.pathname === "/schema/lock/release" && request.method === "POST") {
+			// Explicit owner recovery for a stuck schema lock after verified
+			// quiescence. Requires {"ownerId": "...", "verifiedQuiescent": true}.
+			const denied = await requireAdmin(request, env);
+			if (denied) return denied;
+			let parsed: SchemaLockReleaseOptions;
+			try {
+				parsed = parseSchemaLockReleaseBody(await request.text());
+			} catch (error) {
+				return jsonError(error);
+			}
+			const { ports, end } = portsFor(env);
+			try {
+				return Response.json(
+					await releaseSchemaRolloutLock(ports.query, parsed),
+				);
 			} catch (error) {
 				return jsonError(error);
 			} finally {

@@ -26,7 +26,10 @@ import {
 import { coreCopyMigrationSource } from "../scripts/generate-migrations.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import {
+	inspectSchemaRolloutLock,
+	parseSchemaLockReleaseBody,
 	parseSchemaRequestBody,
+	releaseSchemaRolloutLock,
 	REVIEWED_ADDITIVE_MIGRATIONS,
 	RolloutError,
 	SCHEMA_LOCK_NAME,
@@ -618,7 +621,7 @@ describe("core-copy worker", () => {
 		}
 	});
 
-	test("ordinary and scoped schema paths share the Hyperdrive-safe lease and retry lock waits", async () => {
+	test("ordinary and scoped schema paths share the Hyperdrive-safe lock and retry lock waits", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			await rolloutTables(engine);
@@ -640,13 +643,6 @@ describe("core-copy worker", () => {
 					applySchema(baseQuery, { only: [AUDIT_POLL_MIGRATION] }),
 				).rejects.toThrow(/holds the lease/);
 			});
-
-			// An expired lease row is reclaimed automatically.
-			await engine.query(
-				`INSERT INTO core_copy_schema_locks (lock_name, owner_id, mode, acquired_at, expires_at)
-				VALUES ($1, 'stale-owner', 'scoped', now() - interval '10 minutes', now() - interval '5 minutes')`,
-				[SCHEMA_LOCK_NAME],
-			);
 
 			let failOnce = true;
 			const query: PgQuery = async (sql, params) => {
@@ -672,6 +668,217 @@ describe("core-copy worker", () => {
 				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_audit_delivery_outbox_timestamp_id'`,
 			);
 			expect(created.rows).toHaveLength(1);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("expiry alone cannot admit a second caller while a first DDL statement is still running", async () => {
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			await rolloutTables(engine);
+			const baseQuery = pgliteQuery(engine);
+
+			let markDdlStarted!: () => void;
+			const ddlStarted = new Promise<void>((resolve) => {
+				markDdlStarted = resolve;
+			});
+			let releaseDdl!: () => void;
+			const ddlGate = new Promise<void>((resolve) => {
+				releaseDdl = resolve;
+			});
+
+			const firstCallerQuery: PgQuery = async (sql, params) => {
+				if (
+					sql.includes('CREATE INDEX "idx_audit_delivery_outbox_timestamp_id"')
+				) {
+					markDdlStarted();
+					await ddlGate;
+				}
+				return baseQuery(sql, params);
+			};
+
+			const firstRun = applySchema(firstCallerQuery, {
+				only: [AUDIT_POLL_MIGRATION],
+				leaseTtlMs: 1_000,
+			});
+
+			await ddlStarted;
+
+			// Simulate elapsed time past the lease expiry while the first DDL statement is still in flight.
+			await engine.query(
+				`UPDATE core_copy_schema_locks
+				SET expires_at = now() - interval '10 minutes'
+				WHERE lock_name = $1`,
+				[SCHEMA_LOCK_NAME],
+			);
+
+			const inspected = await inspectSchemaRolloutLock(baseQuery);
+			expect(inspected.lock).not.toBeNull();
+			expect(inspected.lock?.expired).toBe(true);
+			expect(inspected.lock?.mode).toBe("scoped");
+
+			// Second callers (both scoped and ordinary) must be rejected even after expiry.
+			await expect(
+				applySchema(baseQuery, { only: [DELEGATION_ROOT_MIGRATION] }),
+			).rejects.toThrow(/automatic takeover on elapsed time is disabled/);
+			await expect(applySchema(baseQuery, { migrations: [] })).rejects.toThrow(
+				/automatic takeover on elapsed time is disabled/,
+			);
+
+			// Second caller ran zero DDL and wrote nothing to the ledger.
+			const secondIndex = await engine.query(
+				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_work_items_delegation_root'`,
+			);
+			expect(secondIndex.rows).toHaveLength(0);
+			const midLedger = await engine.query(
+				`SELECT count(*)::int AS n FROM core_copy_migrations`,
+			);
+			expect((midLedger.rows[0] as { n: number }).n).toBe(0);
+
+			// Allow the first long-running DDL statement to complete; it still owns the lock,
+			// renews/ledgers cleanly after expiry, and releases the lock on exit.
+			releaseDdl();
+			const firstResult = await firstRun;
+			expect(firstResult.applied).toEqual([AUDIT_POLL_MIGRATION]);
+
+			const afterFirst = await inspectSchemaRolloutLock(baseQuery);
+			expect(afterFirst.lock).toBeNull();
+
+			// Once the first caller finishes and releases the lock, a subsequent caller succeeds.
+			const secondResult = await applySchema(baseQuery, {
+				only: [DELEGATION_ROOT_MIGRATION],
+			});
+			expect(secondResult.applied).toEqual([DELEGATION_ROOT_MIGRATION]);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("explicit owner recovery requires verified quiescence and matching ownerId", async () => {
+		expect(
+			parseSchemaLockReleaseBody(
+				JSON.stringify({ ownerId: "crashed-owner", verifiedQuiescent: true }),
+			),
+		).toEqual({ ownerId: "crashed-owner", verifiedQuiescent: true });
+
+		for (const raw of [
+			"",
+			"{bad",
+			"null",
+			"{}",
+			JSON.stringify({ ownerId: "crashed-owner" }),
+			JSON.stringify({ ownerId: "crashed-owner", verifiedQuiescent: false }),
+			JSON.stringify({ ownerId: " ", verifiedQuiescent: true }),
+			JSON.stringify({
+				ownerId: "crashed-owner",
+				verifiedQuiescent: true,
+				extra: 1,
+			}),
+		]) {
+			expect(() => parseSchemaLockReleaseBody(raw)).toThrow(RolloutError);
+		}
+
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			await rolloutTables(engine);
+			const baseQuery = pgliteQuery(engine);
+
+			await engine.exec(`CREATE TABLE IF NOT EXISTS core_copy_schema_locks (
+				lock_name text PRIMARY KEY,
+				owner_id text NOT NULL,
+				mode text NOT NULL,
+				acquired_at timestamptz NOT NULL DEFAULT now(),
+				expires_at timestamptz NOT NULL
+			)`);
+			await engine.query(
+				`INSERT INTO core_copy_schema_locks (lock_name, owner_id, mode, acquired_at, expires_at)
+				VALUES ($1, 'crashed-owner', 'scoped', now() - interval '15 minutes', now() - interval '10 minutes')`,
+				[SCHEMA_LOCK_NAME],
+			);
+
+			// Expiry alone never transfers the lock to another caller.
+			await expect(
+				applySchema(baseQuery, { only: [AUDIT_POLL_MIGRATION] }),
+			).rejects.toThrow(/automatic takeover on elapsed time is disabled/);
+
+			// Recovery refuses while an index build is still active in Postgres.
+			const activeIndexQuery: PgQuery = async (sql, params) => {
+				if (sql.includes("FROM pg_stat_progress_create_index")) {
+					return {
+						rows: [
+							{
+								schema: "public",
+								index_name: "idx_work_items_title_trgm",
+								phase: "building index",
+							},
+						],
+					};
+				}
+				return baseQuery(sql, params);
+			};
+			await expect(
+				releaseSchemaRolloutLock(activeIndexQuery, {
+					ownerId: "crashed-owner",
+					verifiedQuiescent: true,
+				}),
+			).rejects.toThrow(/CREATE INDEX build is still active/);
+
+			// Recovery refuses while another backend is still running schema DDL.
+			const activeDdlQuery: PgQuery = async (sql, params) => {
+				if (sql.includes("FROM pg_stat_activity")) {
+					return {
+						rows: [
+							{
+								pid: 4242,
+								state: "active",
+								query:
+									"CREATE INDEX CONCURRENTLY idx_work_items_title_trgm ON work_items ...",
+							},
+						],
+					};
+				}
+				return baseQuery(sql, params);
+			};
+			await expect(
+				releaseSchemaRolloutLock(activeDdlQuery, {
+					ownerId: "crashed-owner",
+					verifiedQuiescent: true,
+				}),
+			).rejects.toThrow(/schema DDL is still active/);
+
+			// Recovery refuses if the requested ownerId does not match the lock holder.
+			await expect(
+				releaseSchemaRolloutLock(baseQuery, {
+					ownerId: "wrong-owner",
+					verifiedQuiescent: true,
+				}),
+			).rejects.toThrow(/held by a different owner/);
+
+			// Once quiescence is verified and ownerId matches, explicit recovery releases the lock.
+			const released = await releaseSchemaRolloutLock(baseQuery, {
+				ownerId: "crashed-owner",
+				verifiedQuiescent: true,
+			});
+			expect(released).toMatchObject({
+				released: true,
+				ownerId: "crashed-owner",
+				mode: "scoped",
+			});
+
+			// Releasing again when no lock exists is a safe no-op.
+			expect(
+				await releaseSchemaRolloutLock(baseQuery, {
+					ownerId: "crashed-owner",
+					verifiedQuiescent: true,
+				}),
+			).toEqual({ released: false, reason: "no_lock" });
+
+			// Subsequent rollout now acquires the lock and succeeds.
+			const result = await applySchema(baseQuery, {
+				only: [AUDIT_POLL_MIGRATION],
+			});
+			expect(result.applied).toEqual([AUDIT_POLL_MIGRATION]);
 		} finally {
 			await engine.close();
 		}
