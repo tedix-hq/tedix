@@ -726,7 +726,7 @@ describe("WorkspaceChat", () => {
 		expect(previews).toHaveLength(1);
 		expect(previews[0]!.alt).toBe("photo.jpg");
 		expect(previews[0]!.getAttribute("src")).toBe(
-			"/api/workspace-files/org/ws-1/photo-1/media?sig=s",
+			"/api/workspace-files/org/ws-1/photo-1/media?sig=s&w=640",
 		);
 		expect(host.querySelector('a[href="/outputs/photo-1"]')).not.toBeNull();
 	});

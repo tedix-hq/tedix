@@ -8880,6 +8880,12 @@
 						"format": "uuid",
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					},
+					"repositoryFeedbackRequestId": {
+						"description": "Stable request ID for feedback from live repository review. Requires an exact Attempt and queues without interrupting it.",
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
 					"body": {
 						"type": "string",
 						"minLength": 1,
@@ -10290,9 +10296,48 @@
 								"description": "GitHub owner/name of the only repository a local runner checkout may claim this Work from; runners whose origin differs skip it.",
 								"type": "string",
 								"pattern": "^[\\w.-]+\\/[\\w.-]+$"
+							},
+							"executor": {
+								"description": "The only local executor harness whose verified external Agent-Session may admit this Work; a session reporting another harness is refused. Paired with model. Owner-set only; runner plan edits cannot add, change or remove it.",
+								"type": "string",
+								"enum": ["codex", "claude-code", "cursor", "opencode", "devin"]
+							},
+							"model": {
+								"description": "The exact model the admitting external Agent-Session must report: its modelId, or provider/modelId. Paired with executor.",
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200
 							}
 						},
 						"required": ["state"],
+						"additionalProperties": false
+					},
+					"runtimeAppProof": {
+						"description": "Owner/admin only. Bind an existing installed workspace app revision as the Work settlement proof target. Requires the exact Work version and no active Attempt.",
+						"type": "object",
+						"properties": {
+							"workspaceId": {
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+							},
+							"gadgetId": {
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+							},
+							"revision": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 9007199254740991
+							},
+							"revisionId": {
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+							}
+						},
+						"required": ["workspaceId", "gadgetId", "revision", "revisionId"],
 						"additionalProperties": false
 					},
 					"delegationDepth": {

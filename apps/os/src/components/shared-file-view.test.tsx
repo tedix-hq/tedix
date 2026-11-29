@@ -25,7 +25,9 @@ describe("SharedFileBody", () => {
 
 	it("shows an image inline", () => {
 		const host = render("image/png", "chart.png");
-		expect(host.querySelector("img")?.getAttribute("src")).toBe(URL);
+		expect(host.querySelector("img")?.getAttribute("src")).toBe(
+			`${URL}&w=1280`,
+		);
 		expect(host.querySelector("img")?.getAttribute("alt")).toBe("chart.png");
 		expect(host.querySelector("video")).toBeNull();
 	});

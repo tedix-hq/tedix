@@ -15,7 +15,7 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
 	...(await importOriginal<typeof import("node:fs/promises")>()),
 }));
 import * as evaluationModule from "./ledger-model-evaluation";
-import { StatelessMcpTransport } from "../../mcp/src/transport";
+import { StatelessMcpTransport } from "../../mcp-shared/src/transport";
 import {
 	runLedgerQualification,
 	parseManagedEvaluationEnvelope,
