@@ -122,20 +122,37 @@ for (const store of ["d1", "postgres"] as const)
 				expect(page.total).toBe(1);
 			});
 
-			it("recordUsage merges usage metadata and counters on both stores", async () => {
+			it("recordUsage writes once per window and carries the requests in between", async () => {
 				const { apiKey } = await createApiKey(db, {
 					organizationId: "ak-org",
 					name: "metered",
 				});
+				const at = (seconds: number) =>
+					new Date(
+						Date.parse("2026-11-29T10:00:00.000Z") + seconds * 1000,
+					).toISOString();
 				await recordUsage(db, apiKey.id, {
 					userAgent: "vitest",
 					ipAddress: "127.0.0.1",
+					now: at(0),
 				});
-				await recordUsage(db, apiKey.id, { userAgent: "vitest-2" });
-				const row = await getApiKeyById(db, apiKey.id);
-				expect(row?.totalRequests).toBe(2);
-				expect(row?.requestsThisMonth).toBe(2);
-				expect(row?.metadata?.lastUserAgent).toBe("vitest-2");
+				await recordUsage(db, apiKey.id, {
+					userAgent: "vitest-2",
+					now: at(10),
+				});
+				let row = await getApiKeyById(db, apiKey.id);
+				expect(row?.lastUsedAt).toBe(at(0));
+				expect(row?.totalRequests).toBe(1);
+				expect(row?.metadata?.lastUserAgent).toBe("vitest");
+				await recordUsage(db, apiKey.id, {
+					userAgent: "vitest-3",
+					now: at(60),
+				});
+				row = await getApiKeyById(db, apiKey.id);
+				expect(row?.lastUsedAt).toBe(at(60));
+				expect(row?.totalRequests).toBe(3);
+				expect(row?.requestsThisMonth).toBe(3);
+				expect(row?.metadata?.lastUserAgent).toBe("vitest-3");
 				expect(row?.metadata?.lastIpAddress).toBe("127.0.0.1");
 			});
 		});

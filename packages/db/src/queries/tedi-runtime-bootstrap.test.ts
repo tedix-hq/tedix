@@ -264,16 +264,23 @@ for (const store of ["d1", "postgres"] as const)
 				sql`UPDATE ${coreTable(db, apiKeys)} SET status = 'revoked' WHERE id = 'rotated'`,
 			);
 			expect(await findTediRuntimeApiKeyByHash(db, "old", at)).toBeNull();
-			await recordTediRuntimeApiKeyUsage(db, "current", at);
-			await recordTediRuntimeApiKeyUsage(db, "current", at);
-			expect(
-				await db.get(
+			const usage = () =>
+				db.get(
 					sql`SELECT requests_this_month,total_requests,last_used_at FROM ${coreTable(db, apiKeys)} WHERE id = 'current'`,
-				),
-			).toEqual({
-				requests_this_month: 2,
-				total_requests: 2,
+				);
+			const later = new Date(Date.parse(at) + 60_000).toISOString();
+			await recordTediRuntimeApiKeyUsage(db, "current", at);
+			await recordTediRuntimeApiKeyUsage(db, "current", at);
+			expect(await usage()).toEqual({
+				requests_this_month: 1,
+				total_requests: 1,
 				last_used_at: at,
+			});
+			await recordTediRuntimeApiKeyUsage(db, "current", later);
+			expect(await usage()).toEqual({
+				requests_this_month: 3,
+				total_requests: 3,
+				last_used_at: later,
 			});
 		});
 	});

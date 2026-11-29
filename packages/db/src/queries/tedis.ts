@@ -15,6 +15,7 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	lte,
 	or,
 	sql,
 	type SQL,
@@ -989,8 +990,18 @@ export async function updateTediLastHeartbeat(
 }
 
 /**
+ * At most one activity or heartbeat clock write per tedi per window. The
+ * tightest reader is the runtime status "maybe-alive" verdict, which counts
+ * activity younger than 90 s as fresh; a clock at most 30 s behind keeps that
+ * verdict right and leaves the hour-scale idle and sleep checks unaffected.
+ */
+export const TEDI_ACTIVITY_WRITE_WINDOW_MS = 30_000;
+
+/**
  * Promote a newly ingested cognitive-runtime event into the tedi's canonical
  * activity clocks without letting delayed/backfilled events move time backward.
+ * The WHERE skips the write when the stored clock is already within the window
+ * of this event, so a burst of events costs one write, not one per event.
  */
 export async function updateTediRuntimeActivity(
 	db: DbClient,
@@ -998,23 +1009,20 @@ export async function updateTediRuntimeActivity(
 	timestamp: string,
 	opts: { heartbeat?: boolean } = {},
 ): Promise<void> {
-	const newestHeartbeat = sql<string>`CASE
-		WHEN ${tedis.lastHeartbeatAt} IS NULL OR ${tedis.lastHeartbeatAt} < ${timestamp}
-		THEN ${timestamp}
-		ELSE ${tedis.lastHeartbeatAt}
-	END`;
-	const newestActivity = sql<string>`CASE
-		WHEN ${tedis.lastActivityAt} IS NULL OR ${tedis.lastActivityAt} < ${timestamp}
-		THEN ${timestamp}
-		ELSE ${tedis.lastActivityAt}
-	END`;
+	const table = coreTable(db, schemaTedis);
+	const clock = opts.heartbeat ? table.lastHeartbeatAt : table.lastActivityAt;
+	const windowStart = new Date(
+		Date.parse(timestamp) - TEDI_ACTIVITY_WRITE_WINDOW_MS,
+	).toISOString();
 	await db
-		.update(tedis)
+		.update(table)
 		.set({
 			...(opts.heartbeat
-				? { lastHeartbeatAt: newestHeartbeat }
-				: { lastActivityAt: newestActivity }),
+				? { lastHeartbeatAt: timestamp }
+				: { lastActivityAt: timestamp }),
 			updatedAt: sql`(CURRENT_TIMESTAMP)`,
 		})
-		.where(eq(tedis.id, tediId));
+		.where(
+			and(eq(table.id, tediId), or(isNull(clock), lte(clock, windowStart))),
+		);
 }

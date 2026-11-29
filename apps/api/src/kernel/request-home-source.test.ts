@@ -705,11 +705,12 @@ describe("Home request source adapter", () => {
 					.filter((r) => r.sourceKind === "home")
 					.every((r) => r.snapshot.state === "learned"),
 			).toBe(true);
-			expect(
-				rows
-					.filter((r) => r.sourceKind === "agent_session_request")
-					.map((r) => r.version),
-			).toEqual([2, 2]);
+			// Unchanged sources only move their timer: no new version.
+			const local = rows.filter(
+				(r) => r.sourceKind === "agent_session_request",
+			);
+			expect(local.map((r) => r.version)).toEqual([row.version, row.version]);
+			expect(local.every((r) => r.nextDueAt! > now)).toBe(true);
 			expect(
 				await listDueKernelRequestOrganizations(db, new Date().toISOString()),
 			).toEqual([]);
@@ -763,6 +764,8 @@ describe("Home request source adapter", () => {
 			expect(
 				Date.parse(first.nextDueAt!) - Date.parse(first.updatedAt),
 			).toBeGreaterThanOrEqual(2 * config.value.retryMs);
+			// A timer-only re-arm keeps the version, so it appends no history event.
+			expect(first.version).toBe(row.version);
 			await reconcileDueHomeKernelRequests(context, "org-example");
 			expect(localRecovery.reconcile).toHaveBeenCalledTimes(2);
 			expect(localRecovery.reconcile.mock.calls[1]![1].id).toBe("repo-second");

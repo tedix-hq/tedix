@@ -99,4 +99,17 @@ for (const store of ["d1", "postgres"] as const)
 			expect(row.lastActivityAt).toBe("2026-11-29T06:00:00.000Z");
 			expect(row.updatedAt).toBeTruthy();
 		});
+
+		it("writes the activity clock at most once per window", async () => {
+			// Ten seconds after the stored 06:00 clock: inside the window, no write.
+			await updateTediRuntimeActivity(db, "tedi", "2026-11-29T06:00:10.000Z");
+			expect((await clockRow()).lastActivityAt).toBe(
+				"2026-11-29T06:00:00.000Z",
+			);
+			// A full window after the stored clock: the write lands.
+			await updateTediRuntimeActivity(db, "tedi", "2026-11-29T06:00:30.000Z");
+			expect((await clockRow()).lastActivityAt).toBe(
+				"2026-11-29T06:00:30.000Z",
+			);
+		});
 	});

@@ -6,6 +6,7 @@ import { tedis } from "../schema/tedis";
 import { organizations } from "../schema/organizations";
 import { tediSecrets } from "../schema/tedi-secrets";
 import { apiKeys } from "../schema/api-keys";
+import { recordUsage } from "./api-keys";
 import { billingAccounts, billingPlanVersions } from "../schema/billing";
 import { policyPacks } from "../schema/control-plane";
 import { tediApprovalRequests } from "../schema/approvals";
@@ -116,14 +117,13 @@ export async function findTediRuntimeApiKeyByHash(
 	);
 }
 
+/** Same coalesced write as API requests: at most one per key per window. */
 export async function recordTediRuntimeApiKeyUsage(
 	db: DbQueryClient,
 	id: string,
 	now: string,
 ): Promise<void> {
-	await db.run(sql`UPDATE ${coreTable(db, apiKeys)} SET last_used_at = ${now},
-  requests_this_month = COALESCE(requests_this_month, 0) + 1,
-  total_requests = COALESCE(total_requests, 0) + 1, updated_at = ${now} WHERE id = ${id}`);
+	await recordUsage(db, id, { now });
 }
 
 export interface TediRuntimeIdentityRow {

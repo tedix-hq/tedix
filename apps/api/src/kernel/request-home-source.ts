@@ -8,7 +8,9 @@ import {
 	getKernelRequest,
 	receiveKernelRequest,
 	listDueKernelRequestsWithHomeRuns,
+	rearmKernelRequestTimers,
 	transitionKernelRequests,
+	type RearmKernelRequestParams,
 	type TransitionKernelRequestParams,
 	publishKernelRequestReport,
 	projectKernelRequestOnHomeRun,
@@ -338,6 +340,22 @@ export async function reconcileHomeKernelRequest(
 	return row;
 }
 
+function rearmOf(
+	row: KernelRequestRow,
+	nextDueAt: string,
+	now: string,
+): RearmKernelRequestParams {
+	return {
+		organizationId: row.organizationId,
+		ownerUserId: row.ownerUserId,
+		id: row.id,
+		expectedVersion: row.version,
+		expectedNextDueAt: row.nextDueAt!,
+		nextDueAt,
+		now,
+	};
+}
+
 async function measureReconcileStage<T>(
 	stage: "policy" | "capture" | "due" | KernelRequestRow["sourceKind"],
 	run: () => Promise<T>,
@@ -406,26 +424,38 @@ async function reconcileDueRequests(
 	if (!policy) {
 		// Preserve the configured interval already recorded on each request.
 		// Paused tenants must yield the bounded cross-tenant recovery scan.
-		const transitions = rows.map((row) => {
+		// The first pause records the new next action; later pauses only move
+		// the timer, which needs no new version or history event.
+		const nextAction = "restore_request_coordinator_configuration";
+		const transitions: TransitionKernelRequestParams[] = [];
+		const rearms: RearmKernelRequestParams[] = [];
+		for (const row of rows) {
 			const retryMs = Math.max(
 				1000,
 				Date.parse(row.nextDueAt!) - Date.parse(row.updatedAt),
 			);
 			const nowMs = Date.now();
-			return {
-				...row,
-				expectedVersion: row.version,
-				eventId: `${row.id}:${row.version + 1}`,
-				nextAction: "restore_request_coordinator_configuration",
-				nextDueAt: new Date(nowMs + retryMs).toISOString(),
-				now: new Date(nowMs).toISOString(),
-			};
-		});
+			const nextDueAt = new Date(nowMs + retryMs).toISOString();
+			const now = new Date(nowMs).toISOString();
+			if (row.nextAction === nextAction)
+				rearms.push(rearmOf(row, nextDueAt, now));
+			else
+				transitions.push({
+					...row,
+					expectedVersion: row.version,
+					eventId: `${row.id}:${row.version + 1}`,
+					nextAction,
+					nextDueAt,
+					now,
+				});
+		}
 		await transitionKernelRequests(context.db, transitions);
+		await rearmKernelRequestTimers(context.db, rearms);
 		return rows.length;
 	}
 	let recovered = 0;
 	const transitions: TransitionKernelRequestParams[] = [];
+	const rearms: RearmKernelRequestParams[] = [];
 	const reconcile = async (row: KernelRequestRow) => {
 		if (Date.now() >= deadline) return;
 		const rowPolicy = {
@@ -487,13 +517,9 @@ async function reconcileDueRequests(
 					policy.retryMs,
 					Math.min(15 * 60_000, 2 * previousRetryMs),
 				);
-				transitions.push({
-					...updated,
-					expectedVersion: updated.version,
-					eventId: `${updated.id}:${updated.version + 1}`,
-					nextDueAt: new Date(nowMs + retryMs).toISOString(),
-					now,
-				});
+				rearms.push(
+					rearmOf(updated, new Date(nowMs + retryMs).toISOString(), now),
+				);
 			}
 		} catch (error) {
 			// A reader can fail after a durable transition. Fence the current row,
@@ -563,6 +589,7 @@ async function reconcileDueRequests(
 		})(),
 	]);
 	await transitionKernelRequests(context.db, transitions);
+	await rearmKernelRequestTimers(context.db, rearms);
 	const failures = results.flatMap((result) =>
 		result.status === "rejected" ? [result.reason] : [],
 	);

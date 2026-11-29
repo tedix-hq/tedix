@@ -157,6 +157,44 @@ export async function transitionKernelRequests(
 	}
 }
 
+export interface RearmKernelRequestParams extends KernelRequestScope {
+	expectedVersion: number;
+	/** The due time the caller observed; the re-arm applies only while it is unchanged. */
+	expectedNextDueAt: string;
+	nextDueAt: string;
+	now: string;
+}
+
+/**
+ * Push back the retry timer of requests whose source showed nothing new. The
+ * snapshot, version and history stay as they are: a transition here would
+ * append an event that repeats the previous one. `updated_at` still moves, so
+ * the caller's backoff (next due minus updated) keeps growing. The WHERE
+ * matches only the observed version and due time, so a concurrent transition
+ * or re-arm wins and this one changes nothing.
+ */
+export async function rearmKernelRequestTimers(
+	db: DbQueryClient,
+	requests: RearmKernelRequestParams[],
+) {
+	const kernelRequests = coreTable(db, d1KernelRequests);
+	for (let offset = 0; offset < requests.length; offset += 20) {
+		const statements = requests.slice(offset, offset + 20).map((p) =>
+			db
+				.update(kernelRequests)
+				.set({ nextDueAt: p.nextDueAt, updatedAt: p.now })
+				.where(
+					and(
+						scoped(db, p),
+						eq(kernelRequests.version, p.expectedVersion),
+						eq(kernelRequests.nextDueAt, p.expectedNextDueAt),
+					),
+				),
+		);
+		await db.batch([statements[0]!, ...statements.slice(1)]);
+	}
+}
+
 function buildKernelRequestTransitionStatements(
 	db: DbQueryClient,
 	p: TransitionKernelRequestParams,

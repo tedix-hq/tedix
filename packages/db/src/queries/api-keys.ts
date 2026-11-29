@@ -7,7 +7,7 @@
  */
 
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import { and, eq, getColumns, sql } from "drizzle-orm";
+import { and, eq, getColumns, isNull, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
@@ -418,39 +418,77 @@ export async function getExpiringKeys(
 // ============================================================================
 
 /**
- * Record API key usage
- * Updates lastUsedAt and increments request counters
+ * At most one usage write per key per window. `last_used_at` and the latest
+ * user agent and IP are display-only (admin API keys page), so a minute of
+ * staleness is invisible there; it turns one write per authenticated request
+ * into at most one per key per minute.
+ */
+export const API_KEY_USAGE_WRITE_WINDOW_MS = 60_000;
+
+/**
+ * Requests seen by this isolate but not yet added to the counters. A request
+ * inside the window adds here instead of writing; the next write that lands
+ * carries the whole pending count. An evicted isolate loses at most one
+ * window of its own requests, so the counters are near-exact, not exact.
+ */
+const pendingApiKeyRequests = new Map<string, number>();
+
+/**
+ * Record API key usage: the last-used clock, the request counters and the
+ * latest user agent and IP. One conditional UPDATE, no read; the WHERE skips
+ * it while the stored clock is younger than the window.
  *
  * @param db - Database client
  * @param id - API key ID
  * @param metadata - Optional metadata about the request
  */
 export async function recordUsage(
-	db: DbClient,
+	db: DbQueryClient,
 	id: string,
-	metadata?: { userAgent?: string; ipAddress?: string },
+	metadata?: { userAgent?: string; ipAddress?: string; now?: string },
 ): Promise<void> {
-	const now = new Date().toISOString();
+	const now = metadata?.now ?? new Date().toISOString();
 	const keys = coreTable(db, apiKeys);
 	const usage = {
 		...(metadata?.userAgent && { lastUserAgent: metadata.userAgent }),
 		...(metadata?.ipAddress && { lastIpAddress: metadata.ipAddress }),
 	};
-	// One write, no read. On Postgres, metadata that is not an object or has
-	// grown past a few KB is replaced: postgres.js once JSON-encoded it twice,
-	// and each merge then spread the string into one key per character.
+	// On Postgres, metadata that is not an object or has grown past a few KB
+	// is replaced: postgres.js once JSON-encoded it twice, and each merge then
+	// spread the string into one key per character.
 	const merged =
 		coreStore(db) === "postgres"
 			? sql`(CASE WHEN jsonb_typeof(${keys.metadata}) = 'object' AND pg_column_size(${keys.metadata}) < 8192 THEN ${keys.metadata} ELSE '{}'::jsonb END) || ${JSON.stringify(usage)}::text::jsonb`
 			: sql`json_patch(coalesce(${keys.metadata}, '{}'), ${JSON.stringify(usage)})`;
-	await db
-		.update(keys)
-		.set({
-			lastUsedAt: now,
-			requestsThisMonth: sql`${keys.requestsThisMonth} + 1`,
-			totalRequests: sql`${keys.totalRequests} + 1`,
-			updatedAt: now,
-			...(Object.keys(usage).length ? { metadata: merged as never } : {}),
-		})
-		.where(eq(keys.id, id));
+	const requests = (pendingApiKeyRequests.get(id) ?? 0) + 1;
+	pendingApiKeyRequests.delete(id);
+	const windowStart = new Date(
+		Date.parse(now) - API_KEY_USAGE_WRITE_WINDOW_MS,
+	).toISOString();
+	let written = false;
+	try {
+		const rows = await db
+			.update(keys)
+			.set({
+				lastUsedAt: now,
+				requestsThisMonth: sql`coalesce(${keys.requestsThisMonth}, 0) + ${requests}`,
+				totalRequests: sql`coalesce(${keys.totalRequests}, 0) + ${requests}`,
+				updatedAt: now,
+				...(Object.keys(usage).length ? { metadata: merged as never } : {}),
+			})
+			.where(
+				and(
+					eq(keys.id, id),
+					or(isNull(keys.lastUsedAt), lte(keys.lastUsedAt, windowStart)),
+				),
+			)
+			.returning({ id: keys.id });
+		written = rows.length > 0;
+	} finally {
+		if (!written)
+			pendingApiKeyRequests.set(
+				id,
+				(pendingApiKeyRequests.get(id) ?? 0) + requests,
+			);
+	}
 }
