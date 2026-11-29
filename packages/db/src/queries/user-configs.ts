@@ -55,7 +55,10 @@ export async function upsertUserConfig(
 ): Promise<UserConfig> {
 	const userConfigs = coreTable(db, schemaUserConfigs);
 	const now = new Date().toISOString();
-	await db
+	// RETURNING, not a read-back: a concurrent delete of the same key (the OS
+	// clears a push visibility lease while renewing it) can land between the
+	// write and a second SELECT, which then finds no row.
+	const [saved] = await db
 		.insert(userConfigs)
 		.values({
 			id: crypto.randomUUID(),
@@ -72,9 +75,8 @@ export async function upsertUserConfig(
 				value: input.value,
 				updatedAt: now,
 			},
-		});
-
-	const saved = await getUserConfig(db, input);
+		})
+		.returning();
 	if (!saved) {
 		throw new Error(
 			`Failed to upsert user config: ${input.userId}/${input.namespace}/${input.key}`,
