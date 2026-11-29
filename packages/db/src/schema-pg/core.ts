@@ -1181,6 +1181,7 @@ export const auditDeliveryOutbox = pgTable(
 			t["organizationId"],
 			t["timestamp"],
 		),
+		index("idx_audit_delivery_outbox_timestamp_id").on(t["timestamp"], t["id"]),
 	],
 );
 export const auditEvents = pgTable(

@@ -153,6 +153,11 @@ const pgOnlyIndexes: Record<
 			const timestamp = columnKey(keys, "audit_delivery_outbox", "timestamp");
 			return `index("idx_audit_delivery_outbox_org_timestamp").on(t[${orgId}], t[${timestamp}]),`;
 		},
+		(keys) => {
+			const timestamp = columnKey(keys, "audit_delivery_outbox", "timestamp");
+			const id = columnKey(keys, "audit_delivery_outbox", "id");
+			return `index("idx_audit_delivery_outbox_timestamp_id").on(t[${timestamp}], t[${id}]),`;
+		},
 	],
 };
 
