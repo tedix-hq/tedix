@@ -317,6 +317,11 @@ export async function runSettingsAnchor(
 						"/team/00000010-0000-4000-8000-000000000001/settings",
 					]) {
 						const account = path.startsWith("/account");
+						if (account)
+							await page.setViewportSize({
+								...viewport,
+								height: Math.min(viewport.height, 700),
+							});
 						await page.goto(
 							`${origin}${account ? path : path.replace(/\/settings$/, "")}`,
 							{
@@ -361,7 +366,7 @@ export async function runSettingsAnchor(
 							release();
 						}
 						const heading = page.getByRole("heading", {
-							name: account ? "Settings" : "Identity & personality",
+							name: account ? "Preferences" : "Identity & personality",
 							exact: true,
 						});
 						await heading.waitFor();
@@ -412,6 +417,7 @@ export async function runSettingsAnchor(
 						await page.screenshot({
 							path: `${evidence}/${name}-${path.startsWith("/account") ? "account" : "tedi"}.png`,
 						});
+						if (account) await page.setViewportSize(viewport);
 					}
 					if (scenario === "routes") {
 						await page.goto(`${origin}/admin/organization`);

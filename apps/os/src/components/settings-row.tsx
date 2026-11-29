@@ -15,7 +15,7 @@ export function SettingsRows({
 	return (
 		<Card
 			className={cn(
-				"gap-0 divide-y divide-kumo-line overflow-visible p-0",
+				"gap-0 divide-y divide-kumo-line overflow-visible p-0!",
 				className,
 			)}
 			{...props}
@@ -48,7 +48,7 @@ export function SettingsRow({
 	return (
 		<div
 			className={cn(
-				"grid items-start gap-x-3 gap-y-3 px-4 py-4 sm:items-center",
+				"grid items-start gap-x-3 gap-y-3 px-4 py-4 sm:items-center sm:py-3",
 				icon
 					? "grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.25rem_minmax(0,1fr)_auto]"
 					: "grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]",
@@ -56,7 +56,7 @@ export function SettingsRow({
 			)}
 			data-slot="setting-row"
 		>
-			{icon ? <IconFrame appearance="fill">{iconContent}</IconFrame> : null}
+			{icon ? <IconFrame>{iconContent}</IconFrame> : null}
 			<div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
 				<div
 					className="font-medium text-kumo-default type-tedix-body"

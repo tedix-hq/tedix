@@ -2,6 +2,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+vi.mock("@tanstack/react-router", () => {
+	const router = {
+		navigate: vi.fn(async () => {}),
+		subscribe: () => () => {},
+	};
+	return { useRouter: () => router };
+});
+
 vi.mock("@/components/kumo/link", () => ({
 	Link: ({
 		variant: _variant,
@@ -36,6 +44,22 @@ afterEach(() => {
 	window.history.replaceState(null, "", window.location.pathname);
 });
 
+function mockSectionPositions() {
+	const rect = vi
+		.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+		.mockImplementation(function (this: HTMLElement) {
+			const page = this.closest('[data-slot="page"]');
+			const top =
+				this === page
+					? 20
+					: this.id === "settings-access"
+						? 150 - (page?.scrollTop ?? 0)
+						: 0;
+			return { top } as DOMRect;
+		});
+	cleanups.push(() => rect.mockRestore());
+}
+
 function renderNavigation() {
 	const page = document.createElement("div");
 	page.dataset.slot = "page";
@@ -62,14 +86,7 @@ function renderNavigation() {
 
 describe("SettingsSectionNavigation", () => {
 	it("renders durable anchors and marks exactly one current section", () => {
-		const scrollIntoView = vi.fn();
-		Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-			configurable: true,
-			value: scrollIntoView,
-		});
-		cleanups.push(() => {
-			Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
-		});
+		mockSectionPositions();
 		window.history.replaceState(null, "", "#settings-access");
 		const page = renderNavigation();
 		const navigation = page.querySelector("nav");
@@ -86,7 +103,7 @@ describe("SettingsSectionNavigation", () => {
 			links.filter((link) => link.getAttribute("aria-current") === "location"),
 		).toHaveLength(1);
 		expect(links[1]?.getAttribute("aria-current")).toBe("location");
-		expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+		expect(page.scrollTop).toBe(130);
 	});
 
 	it("tracks hash navigation without replacing link semantics", () => {
@@ -123,24 +140,17 @@ describe("SettingsSectionNavigation", () => {
 	});
 
 	it("restores a deep link while lazy settings content settles", async () => {
-		const scrollIntoView = vi.fn();
-		Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-			configurable: true,
-			value: scrollIntoView,
-		});
-		cleanups.push(() => {
-			Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
-		});
+		mockSectionPositions();
 		window.history.replaceState(null, "", "#settings-access");
 		const page = renderNavigation();
-		scrollIntoView.mockClear();
+		page.scrollTop = 0;
 
 		await act(async () => {
 			page.appendChild(document.createElement("div"));
 			await Promise.resolve();
 		});
 
-		expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+		expect(page.scrollTop).toBe(130);
 	});
 
 	it("selects the final section when the scroll root reaches its end", () => {

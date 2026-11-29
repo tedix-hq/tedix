@@ -27,11 +27,15 @@ vi.mock("@/lib/api", () => ({
 		appSecrets: { list: api.secrets, delete: api.secretDelete },
 	},
 }));
-vi.mock("@tanstack/react-router", async (original) => ({
-	...(await original<typeof import("@tanstack/react-router")>()),
-	useParams: () => ({ appId: route.appId }),
-	useNavigate: () => vi.fn(),
-}));
+vi.mock("@tanstack/react-router", async (original) => {
+	const router = { subscribe: () => () => {} };
+	return {
+		...(await original<typeof import("@tanstack/react-router")>()),
+		useParams: () => ({ appId: route.appId }),
+		useNavigate: () => vi.fn(),
+		useRouter: () => router,
+	};
+});
 vi.mock("@/lib/app-permissions", async (original) => ({
 	...(await original<typeof import("@/lib/app-permissions")>()),
 	useCanManageApps: () => permissions.manage,

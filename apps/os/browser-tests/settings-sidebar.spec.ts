@@ -164,6 +164,10 @@ try {
 		await page
 			.getByRole("heading", { name: "Preferences", level: 1 })
 			.waitFor();
+		if (shots)
+			await page.screenshot({
+				path: `${shots}/preferences-${width}-${theme}.png`,
+			});
 		if (phone) await page.locator("[data-settings-menu]").click();
 		await navigation.getByRole("link", { name: "Workspace overview" }).click();
 		await page.waitForURL(
@@ -181,12 +185,15 @@ try {
 	}
 
 	const desktop = await browser.newPage({
-		viewport: { width: 900, height: 720 },
+		viewport: { width: 760, height: 720 },
 	});
 	await desktop.addInitScript(() => {
 		Object.defineProperty(window, "tedixShell", {
 			value: {
 				appearance: async () => {},
+				action: async (name: string) => {
+					document.documentElement.dataset.desktopAction = name;
+				},
 				onState: () => {},
 				state: () => new Promise(() => {}),
 			},
@@ -199,6 +206,12 @@ try {
 	await desktop
 		.getByRole("heading", { name: "Coding tools", level: 1 })
 		.waitFor();
+	await desktop.getByRole("button", { name: "Leave settings" }).click();
+	await desktop.waitForURL((url) => url.pathname === "/work");
+	assert.equal(
+		await desktop.locator("html").getAttribute("data-desktop-action"),
+		"close-settings",
+	);
 	await desktop.close();
 
 	const editor = await browser.newPage({

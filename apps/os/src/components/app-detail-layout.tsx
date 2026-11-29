@@ -76,7 +76,7 @@ function AppTabStrip({ appId }: { appId: string }) {
 	return (
 		<KumoTabs
 			aria-label="App sections"
-			variant="underline"
+			variant="segmented"
 			value={activeTab}
 			tabs={APP_DETAIL_TABS.map((tab) => ({
 				value: tab.value,
@@ -109,7 +109,7 @@ export function AppDetailLayout() {
 	const isGateway = useIsOrganizationGateway(app);
 
 	return (
-		<Page width="lg">
+		<Page width="lg" className="lg:[--section-rail-inset:3rem]">
 			<PageBack render={<Link to="/apps" />}>All apps</PageBack>
 
 			{detail.isPending && (
@@ -172,10 +172,11 @@ export function AppDetailLayout() {
 								</PageHeading>
 							</div>
 						</PageHeader>
-
-						<AppTabStrip appId={appId} />
 					</div>
 
+					<div className="min-w-0 border-kumo-hairline border-b bg-kumo-base pb-3 lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-12 lg:items-center lg:pb-0 lg:before:pointer-events-none lg:before:absolute lg:before:inset-x-0 lg:before:-top-6 lg:before:h-6 lg:before:bg-kumo-base">
+						<AppTabStrip appId={appId} />
+					</div>
 					<Outlet />
 				</>
 			)}

@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { userProfileQueryOptions } from "@/lib/os-query-options";
 import { Kbd } from "@/components/kumo/kbd";
-import { OsSettingsFrame } from "@/components/os-settings-frame";
+import {
+	isOsSettingsPath,
+	OsSettingsFrame,
+} from "@/components/os-settings-frame";
 import { useOsLocale } from "@/lib/use-os-locale";
 import { WorkActorDirectory } from "@/components/work-actor-directory";
 import {
@@ -9,6 +12,7 @@ import {
 	OsTopbarMenuContext,
 } from "@/components/os-topbar-actions-context";
 import {
+	ArrowLeft,
 	DotsThree,
 	List,
 	MagnifyingGlass,
@@ -22,9 +26,10 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import { Outlet, useRouterState } from "@tanstack/react-router";
+import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { desktopShell } from "@/lib/desktop-shell";
 import { GetStartedEntry } from "@/components/get-started";
 import {
 	isOsShellNavigationItemActive,
@@ -261,9 +266,15 @@ function OsSidebar({
 	);
 }
 
-function TopbarSearch({ onOpenPalette }: { onOpenPalette: () => void }) {
+function TopbarSearch({
+	onOpenPalette,
+	settingsOpen,
+}: {
+	onOpenPalette: () => void;
+	settingsOpen: boolean;
+}) {
 	const { isMobile, state } = useSidebar();
-	if (!isMobile && state === "expanded") return null;
+	if (!settingsOpen && !isMobile && state === "expanded") return null;
 
 	if (isMobile) {
 		return (
@@ -316,6 +327,29 @@ function MobileNavigationTrigger() {
 	);
 }
 
+function SettingsBack({ href }: { href: string | undefined }) {
+	const router = useRouter();
+	const exit = async () => {
+		// An app-menu Settings view starts directly on Settings in its own view.
+		if (!href)
+			await desktopShell()
+				?.action("close-settings")
+				.catch(() => {});
+		await router.navigate({ href: href ?? "/work" });
+	};
+	return (
+		<Button
+			aria-label="Leave settings"
+			icon={<ArrowLeft size={16} />}
+			onClick={() => void exit()}
+			size="sm"
+			variant="ghost"
+		>
+			<span className="max-sm:sr-only">Back to Tedix</span>
+		</Button>
+	);
+}
+
 export function OsShell() {
 	const profile = useQuery(userProfileQueryOptions());
 	useOsLocale();
@@ -340,6 +374,12 @@ export function OsShell() {
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
 	});
+	const href = useRouterState({ select: (state) => state.location.href });
+	const settingsOpen = isOsSettingsPath(pathname);
+	const previousOsPage = useRef<string | undefined>(undefined);
+	useEffect(() => {
+		if (!settingsOpen) previousOsPage.current = href;
+	}, [href, settingsOpen]);
 	const identity = useOsIdentity();
 	// Also the app-wide hydration point for durable preferences: mounting this
 	// applies the stored theme/density/motion/contrast/locale to every surface,
@@ -402,8 +442,10 @@ export function OsShell() {
 							Skip to main content
 						</a>
 						<CloseMobileNavigationOnNavigate />
-						{workspaceWorkbench ? null : <SidebarKeyboardShortcut />}
-						{workspaceWorkbench ? null : (
+						{workspaceWorkbench || settingsOpen ? null : (
+							<SidebarKeyboardShortcut />
+						)}
+						{workspaceWorkbench || settingsOpen ? null : (
 							<OsSidebar
 								identity={identity}
 								onOpenGetStarted={() => setGetStarted("checklist")}
@@ -416,7 +458,11 @@ export function OsShell() {
 						<div className="os-main flex-1">
 							{workspaceWorkbench ? null : (
 								<header className="topbar">
-									<MobileNavigationTrigger />
+									{settingsOpen ? (
+										<SettingsBack href={previousOsPage.current} />
+									) : (
+										<MobileNavigationTrigger />
+									)}
 									<div className="topbar-context" aria-label="Current route">
 										<OsShellBreadcrumbs pathname={pathname} />
 									</div>
@@ -434,7 +480,10 @@ export function OsShell() {
 										<Suspense fallback={null}>
 											<ApprovalNotifications />
 										</Suspense>
-										<TopbarSearch onOpenPalette={() => setPaletteOpen(true)} />
+										<TopbarSearch
+											onOpenPalette={() => setPaletteOpen(true)}
+											settingsOpen={settingsOpen}
+										/>
 										{phone ? (
 											<>
 												<DropdownMenuTrigger

@@ -30,7 +30,7 @@ import {
 	PageHeading,
 	PageTitle,
 } from "@/components/kumo/page";
-import { SettingsSectionNavigation } from "@/components/settings-section-navigation";
+import { SettingsSectionLayout } from "@/components/settings-section-navigation";
 import {
 	organizationDetailQueryOptions,
 	organizationFeaturesQueryOptions,
@@ -95,8 +95,8 @@ const ORGANIZATION_SECTION_ITEMS = [
 
 const ORGANIZATION_OWNER_SECTION_ITEMS = [
 	...ORGANIZATION_SECTION_ITEMS,
-	["Project sections", "organization-portfolio"],
 	["Delegated approvals", "organization-delegated-approvals"],
+	["Project sections", "organization-portfolio"],
 	["Danger", "organization-danger"],
 ] as const;
 
@@ -114,7 +114,7 @@ export function AdminOrganizationPage() {
 	const context = useOsOperationalContext();
 
 	return (
-		<Page width="md">
+		<Page width="xl">
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>Organization settings</PageTitle>
@@ -183,16 +183,12 @@ function AdminOrganizationBody({
 	const ssoEnabled = features.sso || false;
 
 	return (
-		<div className="space-y-8">
-			<SettingsSectionNavigation
-				ariaLabel="Organization settings sections"
-				items={
-					isOwner
-						? ORGANIZATION_OWNER_SECTION_ITEMS
-						: ORGANIZATION_SECTION_ITEMS
-				}
-			/>
-
+		<SettingsSectionLayout
+			ariaLabel="Organization settings sections"
+			items={
+				isOwner ? ORGANIZATION_OWNER_SECTION_ITEMS : ORGANIZATION_SECTION_ITEMS
+			}
+		>
 			<div id="organization-profile" className="scroll-mt-24">
 				<Suspense fallback={<LoadingArea className="h-24" />}>
 					<OrganizationProfileForm
@@ -310,6 +306,6 @@ function AdminOrganizationBody({
 					</div>
 				</Suspense>
 			)}
-		</div>
+		</SettingsSectionLayout>
 	);
 }

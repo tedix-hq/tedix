@@ -292,7 +292,8 @@ await runShellSpec(
 				),
 				"same-document",
 			);
-			if (width === 390) await stateIs(page, "collapsed");
+			assert.equal(await page.locator('[aria-label="Primary"]').count(), 0);
+			await page.getByRole("button", { name: "Leave settings" }).waitFor();
 			const settings = page.getByRole("navigation", {
 				name: "Settings sections",
 				exact: true,
@@ -348,6 +349,17 @@ await runShellSpec(
 					label,
 				);
 			}
+			await page.getByRole("button", { name: "Leave settings" }).click();
+			await page.waitForURL(
+				(url) =>
+					url.pathname === "/team" && url.searchParams.get("tab") === "tedis",
+			);
+			assert.equal(
+				await page.evaluate(
+					() => document.documentElement.dataset.navigationProof,
+				),
+				"same-document",
+			);
 			await page.close();
 		}
 		assert.deepEqual(

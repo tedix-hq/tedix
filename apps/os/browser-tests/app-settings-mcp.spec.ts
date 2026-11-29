@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
@@ -10,6 +11,8 @@ const APP_SETTINGS = "/apps/00000080-0000-4000-8000-000000000001/settings";
 const SERVER_NAME =
 	"samplewarehousetelemetrymcpserverwithanunreasonablylongunbrokenname0123456789abcdef";
 const server = await startFixtureServer("/");
+const shots = process.env.TEDIX_SCREENSHOT_DIR;
+if (shots) await mkdir(shots, { recursive: true });
 
 let browser: Browser | undefined;
 try {
@@ -120,6 +123,44 @@ try {
 				`${label}: capability name and permissions have a visible gap (${gap})`,
 			);
 		}
+		const sections = page.getByRole("navigation", {
+			name: "App settings sections",
+		});
+		const firstSection = page.locator("#app-settings-gateway");
+		const railBox = await sections.boundingBox();
+		const formBox = await firstSection.boundingBox();
+		assert(railBox && formBox);
+		if (width > 1000) {
+			assert(
+				railBox.x >= formBox.x + formBox.width,
+				"The section rail sits beside the forms",
+			);
+			await sections.getByRole("link", { name: "MCP & access" }).click();
+			await page.waitForURL((url) => url.hash === "#app-settings-mcp");
+			await sections
+				.locator('a[aria-current="location"][href="#app-settings-mcp"]')
+				.waitFor();
+			assert.equal(await page.evaluate(() => window.scrollY), 0);
+			await page.mouse.move(0, 0);
+			const selectedTab = page.getByRole("tab", {
+				name: "Settings",
+				selected: true,
+			});
+			const tabBox = await selectedTab.boundingBox();
+			assert(
+				tabBox && tabBox.y >= 0 && tabBox.y < 125,
+				"The resource tabs stay visible when navigating sections",
+			);
+		} else {
+			assert(
+				railBox.y < formBox.y,
+				"The section links stay above the forms on phones",
+			);
+		}
+		if (shots)
+			await page.screenshot({
+				path: `${shots}/resource-settings-${width}-${theme}.png`,
+			});
 		// Drop route handlers first: a request still in flight must not
 		// reach route.fetch() after the context is gone.
 		await page.unrouteAll({ behavior: "ignoreErrors" });

@@ -61,7 +61,7 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
-import { SettingsSectionNavigation } from "@/components/settings-section-navigation";
+import { SettingsSectionLayout } from "@/components/settings-section-navigation";
 import { TypedConfirmDialog } from "@/components/typed-confirm-dialog";
 import { osApi } from "@/lib/api";
 import {
@@ -163,44 +163,45 @@ export function AppSettingsPage() {
 					after="— they may be out of date."
 				/>
 			) : null}
-			<SettingsSectionNavigation
+			<SettingsSectionLayout
 				ariaLabel="App settings sections"
 				items={APP_SETTINGS_SECTION_ITEMS}
-			/>
-			<div id="app-settings-gateway" className="scroll-mt-24">
-				<AppGatewayMembership appId={appId} canManage={canManage} />
-			</div>
-			<div id="app-settings-details" className="scroll-mt-24">
-				<AppDetailsForm app={app} canManage={canManage} />
-			</div>
-			<div id="app-settings-mcp" className="scroll-mt-24 space-y-6">
-				<McpConfigDisplay app={app} />
-				<Suspense fallback={<LoadingArea className="h-24" />}>
-					<McpOAuthSettings
-						appId={appId}
-						mcpConfig={app.metadata?.mcpConfig}
-						tools={tools}
-						metadata={app.metadata}
-						canManage={canManage}
-					/>
-				</Suspense>
-			</div>
-			<div id="app-settings-tedis" className="scroll-mt-24 space-y-6">
-				<Suspense fallback={<LoadingArea className="h-24" />}>
-					<AppTediAssignments appId={appId} />
-				</Suspense>
-				{isGatewayApp(app) ? (
+			>
+				<div id="app-settings-gateway" className="scroll-mt-24">
+					<AppGatewayMembership appId={appId} canManage={canManage} />
+				</div>
+				<div id="app-settings-details" className="scroll-mt-24">
+					<AppDetailsForm app={app} canManage={canManage} />
+				</div>
+				<div id="app-settings-mcp" className="scroll-mt-24 space-y-6">
+					<McpConfigDisplay app={app} />
 					<Suspense fallback={<LoadingArea className="h-24" />}>
-						<AppAggregatedTedis app={app} canManage={canManage} />
+						<McpOAuthSettings
+							appId={appId}
+							mcpConfig={app.metadata?.mcpConfig}
+							tools={tools}
+							metadata={app.metadata}
+							canManage={canManage}
+						/>
 					</Suspense>
-				) : null}
-			</div>
-			<div id="app-settings-secrets" className="scroll-mt-24">
-				<SecretsSection appId={appId} />
-			</div>
-			<div id="app-settings-danger" className="scroll-mt-24">
-				<DangerZone appId={appId} appName={app.name} canManage={canManage} />
-			</div>
+				</div>
+				<div id="app-settings-tedis" className="scroll-mt-24 space-y-6">
+					<Suspense fallback={<LoadingArea className="h-24" />}>
+						<AppTediAssignments appId={appId} />
+					</Suspense>
+					{isGatewayApp(app) ? (
+						<Suspense fallback={<LoadingArea className="h-24" />}>
+							<AppAggregatedTedis app={app} canManage={canManage} />
+						</Suspense>
+					) : null}
+				</div>
+				<div id="app-settings-secrets" className="scroll-mt-24">
+					<SecretsSection appId={appId} />
+				</div>
+				<div id="app-settings-danger" className="scroll-mt-24">
+					<DangerZone appId={appId} appName={app.name} canManage={canManage} />
+				</div>
+			</SettingsSectionLayout>
 		</div>
 	);
 }

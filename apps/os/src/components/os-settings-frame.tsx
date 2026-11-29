@@ -164,6 +164,18 @@ function settingsGroups({
 	];
 }
 
+export function isOsSettingsPath(pathname: string): boolean {
+	const path = pathname.replace(/\/$/, "");
+	return (
+		path === "/admin" ||
+		path.startsWith("/admin/") ||
+		path === "/account/connections" ||
+		path === ACCOUNT_SETTINGS_PATH ||
+		path.startsWith(`${ACCOUNT_SETTINGS_PATH}/`) ||
+		OS_SETTINGS_NAVIGATION.some((item) => item.path === path)
+	);
+}
+
 /** Settings share their existing routes so saved links and read permissions survive. */
 export function OsSettingsFrame({
 	pathname,
@@ -178,14 +190,7 @@ export function OsSettingsFrame({
 		: false;
 	const canManageBilling =
 		context.data?.authority.permissions.includes("billing:manage") ?? false;
-	const isSettings =
-		pathname === "/admin" ||
-		pathname.startsWith("/admin/") ||
-		pathname === "/account/connections" ||
-		pathname === ACCOUNT_SETTINGS_PATH ||
-		pathname.startsWith(`${ACCOUNT_SETTINGS_PATH}/`) ||
-		OS_SETTINGS_NAVIGATION.some((item) => item.path === pathname);
-	if (!isSettings) return children;
+	if (!isOsSettingsPath(pathname)) return children;
 	const groups = settingsGroups({
 		isAdmin,
 		canManageBilling,
@@ -193,16 +198,14 @@ export function OsSettingsFrame({
 	});
 	const active = groups
 		.flatMap((group) => group.items)
-		.find((item) => item.path === pathname);
+		.find((item) => item.path === pathname.replace(/\/$/, ""));
 	return (
-		// A second, contained Kumo sidebar: it scopes its own state so the shell
-		// rail's collapse and phone sheet stay independent of this one.
 		<SidebarProvider
 			contained
 			collapsible="offcanvas"
-			mobileBreakpoint={1024}
+			mobileBreakpoint={820}
 			className="h-auto min-h-0 flex-1 bg-transparent [--sidebar-bg:var(--color-kumo-base)]"
-			style={{ "--sidebar-width": "240px" } as CSSProperties}
+			style={{ "--sidebar-width": "224px" } as CSSProperties}
 		>
 			<SettingsNavigation
 				activePath={active?.path}
@@ -254,7 +257,10 @@ function SettingsNavigation({
 				</span>
 			</SidebarHeader>
 			<SidebarContent>
-				<nav aria-label="Settings sections">
+				<nav
+					aria-label="Settings sections"
+					className="divide-y divide-kumo-hairline"
+				>
 					{groups.map((group) =>
 						group.items.length ? (
 							<SidebarGroup key={group.label}>
@@ -264,7 +270,7 @@ function SettingsNavigation({
 										<SidebarMenuItem key={item.path} itemId={item.path}>
 											<SidebarMenuButton
 												active={item.path === activePath}
-												className={SELECTED_ROW}
+												className={`min-h-9 max-sm:min-h-11 coarse:min-h-11 ${SELECTED_ROW}`}
 												aria-current={
 													item.path === activePath ? "page" : undefined
 												}
