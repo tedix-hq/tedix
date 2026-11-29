@@ -254,15 +254,21 @@ describe("aggregate entry resolution is batched", () => {
 		},
 	);
 
-	// Cross-request in-flight sharing was removed for Postgres (lib/request-local-in-flight.ts); rewrite for request-local loads (follow-up).
-	it.skip("degrades a timed-out shared source join without rejecting the catalog", async () => {
+	it("isolates an independent request from a stalled source load and degrades the timed-out load without rejecting", async () => {
 		vi.useFakeTimers();
 		vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
 			const env = createEnv();
-			installFixtures([{ slug: "join-timeout-source", tools: [tool("list")] }]);
+			const fixtures = installFixtures([
+				{ slug: "join-timeout-source", tools: [tool("list")] },
+			]);
 			getBySlugsWithTools.mockRejectedValue(new Error("batch unavailable"));
-			getBySlugWithTools.mockImplementation(() => new Promise(() => {}));
+			getBySlugWithTools
+				.mockImplementationOnce(() => new Promise(() => {}))
+				.mockImplementationOnce(async ({ slug }: { slug: string }) => {
+					return fixtures.get(slug) ?? { app: null, tools: [] };
+				});
 			const load = (prefix: string) =>
 				aggregateAndPrefixTools(
 					[{ slug: "join-timeout-source", prefix }],
@@ -273,19 +279,36 @@ describe("aggregate entry resolution is batched", () => {
 					undefined,
 					false,
 				);
-			const owner = load("owner");
+			const stalled = load("stalled");
 			await vi.advanceTimersByTimeAsync(26);
-			const joined = load("joined");
-			const outcome = joined.then(
+
+			// An independent request runs its own upstream read rather than joining
+			// the stalled request's in-flight promise.
+			const independent = await load("independent");
+			expect(independent.degraded).toBe(false);
+			expect(independent.tools.map((entry) => entry.toolId)).toEqual([
+				"independent__list",
+			]);
+			expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+
+			// Once L1 is populated by the healthy request, a repeat load reuses it
+			// without another upstream call.
+			const reused = await load("reused");
+			expect(reused.tools.map((entry) => entry.toolId)).toEqual([
+				"reused__list",
+			]);
+			expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+
+			// The stalled request still degrades cleanly at its own timeout instead
+			// of rejecting the catalog.
+			const stalledOutcome = stalled.then(
 				(value) => ({ value }),
 				(error: unknown) => ({ error }),
 			);
-			await vi.advanceTimersByTimeAsync(8_001);
-			expect(await outcome).toMatchObject({
+			await vi.advanceTimersByTimeAsync(12_001);
+			expect(await stalledOutcome).toMatchObject({
 				value: { tools: [], degraded: true },
 			});
-			await vi.advanceTimersByTimeAsync(4_000);
-			await owner;
 		} finally {
 			vi.useRealTimers();
 			vi.restoreAllMocks();
@@ -322,8 +345,7 @@ describe("aggregate entry resolution is batched", () => {
 					false,
 				);
 			const [first, second] = await Promise.all([load(), load()]);
-			// Cross-request in-flight sharing was removed for Postgres
-			// (lib/request-local-in-flight.ts), so concurrent builds stay request-local.
+			// In-flight loads are request-local, so concurrent builds stay isolated.
 			expect(second.tools).toEqual(first.tools);
 			expect(
 				first.tools.map((entry) => [

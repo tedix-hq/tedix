@@ -223,8 +223,7 @@ describe("aggregate snapshot memory", () => {
 		expect(r2Object?.customMetadata?.generation).toBe(generation);
 	});
 
-	// Cross-request in-flight sharing was removed for Postgres (lib/request-local-in-flight.ts); rewrite for request-local loads (follow-up).
-	it.skip("shares nine cold loads and promotes original R2 bytes without reserialization", async () => {
+	it("isolates concurrent cold R2 loads, promotes original bytes without reserialization, and reuses L1 once warm", async () => {
 		await load();
 		aggregateSurfaceCache.clear();
 		colo.store.clear();
@@ -232,12 +231,20 @@ describe("aggregate snapshot memory", () => {
 		const stored = [...r2.objects.values()][0]!;
 		stored.body = `  ${stored.body}\n`;
 		const stringify = vi.spyOn(JSON, "stringify");
-		const results = await Promise.all(Array.from({ length: 9 }, load));
-		expect(results.every((surface) => surface === results[0])).toBe(true);
-		expect(r2.bucket.get).toHaveBeenCalledTimes(1);
+
+		// Two concurrent cold loads stay request-local: neither joins the other's
+		// in-flight R2 read, and neither reserializes the parsed surface when
+		// promoting the original R2 bytes to L2.
+		const [first, second] = await Promise.all([load(), load()]);
+		expect(first).not.toBe(second);
+		expect(second).toEqual(first);
+		expect(r2.bucket.get).toHaveBeenCalledTimes(2);
 		expect(
-			stringify.mock.calls.filter(([value]) => value === results[0]),
+			stringify.mock.calls.filter(
+				([value]) => value === first || value === second,
+			),
 		).toHaveLength(0);
+
 		const promoted = [...colo.store.values()][0]!;
 		expect(promoted.body).toBe(stored.body);
 		const headers = new Headers(promoted.headers);
@@ -246,6 +253,13 @@ describe("aggregate snapshot memory", () => {
 		);
 		expect(headers.get("Cache-Control")).toBe("max-age=600");
 		expect(headers.get("X-Tedix-Aggregate-Cached-At")).toBe(String(Date.now()));
+
+		// Once L1 is warm, subsequent loads reuse the cached surface without
+		// reading R2 again.
+		const reused = await load();
+		expect([first, second]).toContain(reused);
+		expect(await load()).toBe(reused);
+		expect(r2.bucket.get).toHaveBeenCalledTimes(2);
 	});
 
 	it.each(["l2", "r2"])(
@@ -273,58 +287,42 @@ describe("aggregate snapshot memory", () => {
 		},
 	);
 
-	// "joined" dropped: Cross-request in-flight sharing was removed for Postgres (lib/request-local-in-flight.ts); rewrite for request-local loads (follow-up).
-	it.each(["cold"])(
-		"does not retry R2 at a nested %s join deadline",
-		async (kind) => {
-			vi.useFakeTimers();
-			const visited = new Set(["parent-gateway"]);
-			const key = aggregateSurfaceCacheKey(
-				entries,
-				undefined,
-				activation.value,
-				visited,
-			);
-			if (kind === "joined") {
-				aggregateSurfaceInFlight.set(
-					key,
-					new Promise((resolve) =>
-						setTimeout(
-							() =>
-								resolve({
-									tools: [],
-									resources: [],
-									resourceTemplates: [],
-									prompts: [],
-								}),
-							9_000,
-						),
-					),
-				);
-			} else {
-				resolveUpstreamToolsInternally.mockImplementation(
-					() =>
-						new Promise((resolve) =>
-							setTimeout(() => resolve(sourceApp(["read_item"])), 9_000),
-						),
-				);
-			}
-			const result = aggregateAndPrefixTools(
-				entries,
-				env,
-				visited,
-				ctx,
-				undefined,
-				activation,
-			);
-			await vi.advanceTimersByTimeAsync(8_001);
-			// Nested surfaces are L2-only (never written to R2), so neither the cold
-			// miss nor the join deadline touches R2.
-			expect(r2.bucket.get).not.toHaveBeenCalled();
-			await vi.advanceTimersByTimeAsync(1_000);
-			expect((await result).degraded).not.toBe(true);
-		},
-	);
+	it("does not retry R2 at a nested cold deadline or join another request's in-flight load", async () => {
+		vi.useFakeTimers();
+		const visited = new Set(["parent-gateway"]);
+		const key = aggregateSurfaceCacheKey(
+			entries,
+			undefined,
+			activation.value,
+			visited,
+		);
+		// A stalled in-flight entry from another request must not be joined.
+		aggregateSurfaceInFlight.set(key, new Promise(() => {}));
+		resolveUpstreamToolsInternally.mockImplementation(
+			() =>
+				new Promise((resolve) =>
+					setTimeout(() => resolve(sourceApp(["read_item"])), 9_000),
+				),
+		);
+		const result = aggregateAndPrefixTools(
+			entries,
+			env,
+			visited,
+			ctx,
+			undefined,
+			activation,
+		);
+		await vi.advanceTimersByTimeAsync(8_001);
+		// Nested surfaces are L2-only (never written to R2), so neither the cold
+		// miss nor the join deadline touches R2.
+		expect(r2.bucket.get).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1_000);
+		const resolved = await result;
+		expect(resolved.degraded).not.toBe(true);
+		expect(resolved.tools.map((tool) => tool.toolId)).toEqual([
+			"source__read_item",
+		]);
+	});
 
 	it("rebuilds changed tool contracts after activation even across deploys", async () => {
 		await load();

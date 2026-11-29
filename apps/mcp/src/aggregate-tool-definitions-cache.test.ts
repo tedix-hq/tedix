@@ -67,6 +67,7 @@ describe("durable tool definitions cache", () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
+		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 	});
 
@@ -184,27 +185,52 @@ describe("durable tool definitions cache", () => {
 		expect([...internalToolCache.keys()]).toHaveLength(2);
 		expect(cache.put).toHaveBeenCalledTimes(2);
 	});
-	// Cross-request in-flight sharing was removed for Postgres (lib/request-local-in-flight.ts); rewrite for request-local loads (follow-up).
-	it.skip("bounds a joiner without cutting short the owning upstream read", async () => {
+	it("isolates request-local loads when an earlier read stalls and bounds the stalled read", async () => {
 		vi.useFakeTimers();
-		getBySlugWithTools.mockImplementation(
-			() =>
-				new Promise<ReturnType<typeof payload>>((resolve) =>
-					setTimeout(() => resolve(payload("slow", "list")), 9_000),
-				),
-		);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(console, "info").mockImplementation(() => {});
+		getBySlugWithTools
+			.mockImplementationOnce(
+				() => new Promise<ReturnType<typeof payload>>(() => {}),
+			)
+			.mockResolvedValueOnce(payload("slow", "list"));
 		const fetchUpstream = () => getBySlugWithTools();
-		const owner = loadInternalTools("slow-key", "slow", fetchUpstream, ctx);
+
+		const stalled = loadInternalTools("slow-key", "slow", fetchUpstream, ctx);
+		const stalledOutcome = stalled.then(
+			(value) => ({ value }),
+			(error: unknown) => ({ error }),
+		);
 		await vi.advanceTimersByTimeAsync(0);
-		const joined = expect(
-			loadInternalTools("slow-key", "slow", fetchUpstream, ctx),
-		).rejects.toMatchObject({ code: "STEP_BUDGET_EXCEEDED" });
-		await vi.advanceTimersByTimeAsync(8_000);
-		await joined;
+
+		// A second independent request runs its own upstream read instead of
+		// joining the stalled promise, and populates L1 for subsequent reuse.
+		const independent = await loadInternalTools(
+			"slow-key",
+			"slow",
+			fetchUpstream,
+			ctx,
+		);
+		expect(toolIds(independent)).toEqual(["list"]);
+		expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+
+		const reused = await loadInternalTools(
+			"slow-key",
+			"slow",
+			fetchUpstream,
+			ctx,
+		);
+		expect(reused).toBe(independent);
+		expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+
+		// The stalled load is still bounded by its own wedge budget and does not
+		// clobber the healthy L1 cache entry.
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(await stalledOutcome).toMatchObject({
+			error: expect.objectContaining({ code: "STEP_BUDGET_EXCEEDED" }),
+		});
 		expect(internalToolInFlight.has("slow-key")).toBe(false);
-		await vi.advanceTimersByTimeAsync(1_000);
-		expect(toolIds(await owner)).toEqual(["list"]);
-		expect(getBySlugWithTools).toHaveBeenCalledTimes(1);
+		expect(internalToolCache.get("slow-key")?.result).toBe(independent);
 	});
 
 	it.each([false, true])(
