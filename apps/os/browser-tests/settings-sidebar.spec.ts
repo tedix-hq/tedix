@@ -209,8 +209,8 @@ try {
 	const leaveSettings = desktop.getByRole("button", { name: "Leave settings" });
 	const buttonBounds = await leaveSettings.boundingBox();
 	assert(
-		buttonBounds && buttonBounds.x >= 92,
-		"The settings exit must clear the macOS window controls even without the Desktop user agent",
+		buttonBounds && buttonBounds.y >= 36,
+		"The settings exit must sit below the macOS title bar even without the Desktop user agent",
 	);
 	await leaveSettings.click();
 	await desktop.waitForURL((url) => url.pathname === "/work");

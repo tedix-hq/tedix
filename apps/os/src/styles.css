@@ -1317,3 +1317,11 @@ a {
 	.topbar {
 	padding-left: calc(var(--desktop-window-buttons) - 56px);
 }
+
+/* Settings controls sit below the native title bar in the Desktop overlay. */
+:root[data-desktop-app] .topbar[data-settings-header] {
+	height: 92px;
+	padding-top: 36px;
+	padding-left: var(--spacing-tedix-gutter);
+	-webkit-app-region: no-drag;
+}

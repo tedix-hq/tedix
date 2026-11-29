@@ -457,7 +457,10 @@ export function OsShell() {
 
 						<div className="os-main flex-1">
 							{workspaceWorkbench ? null : (
-								<header className="topbar">
+								<header
+									className="topbar"
+									data-settings-header={settingsOpen || undefined}
+								>
 									{settingsOpen ? (
 										<SettingsBack href={previousOsPage.current} />
 									) : (
