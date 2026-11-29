@@ -230,8 +230,27 @@ function remoteOrigin(cwd: string, commonDir: string): string {
 		return gitOrigin(cwd);
 	return urls.at(-1)!;
 }
+/**
+ * Git decides repository membership, but outside any repository `rev-parse`
+ * always exits 128: every resolve in a plain folder paid a fork+exec just to
+ * fail. `detachedGitEnv` strips the variables that could point elsewhere, so
+ * when no ancestor directory holds a `.git` entry the miss is certain and the
+ * spawn is skipped. Any marker at all — worktree gitfile, submodule, bare
+ * candidate — still runs the real check.
+ */
 function repoAt(options?: AgentContextOptions): Repo {
 	const cwd = resolve(options?.cwd ?? process.cwd());
+	let inside = cwd;
+	try {
+		inside = realpathSync(cwd);
+	} catch {
+		/* The spawn below reports the unreadable directory. */
+	}
+	for (let directory = inside; ; directory = dirname(directory)) {
+		if (existsSync(join(directory, ".git"))) break;
+		if (dirname(directory) === directory)
+			throw new Error("Not inside a Git repository");
+	}
 	const [rootValue, commonDirValue, gitDirValue] = git(cwd, [
 		"rev-parse",
 		"--show-toplevel",

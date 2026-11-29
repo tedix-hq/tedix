@@ -39,6 +39,7 @@ function git(cwd: string, args: string[]): string {
 		encoding: "utf8",
 		env: detachedGitEnv(),
 		stdio: ["ignore", "pipe", "pipe"],
+		timeout: 2000,
 	}).trim();
 }
 function fixture(commit = false) {
