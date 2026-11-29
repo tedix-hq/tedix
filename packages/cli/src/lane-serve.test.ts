@@ -10671,6 +10671,97 @@ it("keeps concurrent run metadata unique and stable through prune and peer clean
 	expect(git(["show", ":own.txt"], runs[1])).toBe("1");
 }, 30_000);
 
+function advanceOriginMain(
+	root: string,
+	git: (args: string[], cwd?: string) => string,
+) {
+	const publisher = join(root, "publisher");
+	git(["clone", "--branch", "main", join(root, "origin.git"), publisher]);
+	writeFileSync(join(publisher, "fresh.txt"), "latest main");
+	git(["add", "fresh.txt"], publisher);
+	git(
+		[
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.com",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"-m",
+			"advance main",
+		],
+		publisher,
+	);
+	git(["push", "origin", "main"], publisher);
+	return git(["rev-parse", "HEAD"], publisher);
+}
+
+it("serializes simultaneous source refreshes instead of racing index.lock", async () => {
+	const { root, repo, git } = gitFixture(true);
+	const current = advanceOriginMain(root, git);
+	// Widen the index.lock window: an uncoordinated second merge always
+	// overlaps this marker and then dies on the real index.lock.
+	const merging = join(root, "merging");
+	const overlap = join(root, "overlap");
+	const bin = join(root, "bin");
+	mkdirSync(bin);
+	const realGit = Bun.which("git")!;
+	writeFileSync(
+		join(bin, "git"),
+		`#!/bin/sh
+case "$*" in
+*"merge --ff-only"*)
+  [ -f '${merging}' ] && touch '${overlap}'
+  touch '${merging}'
+  sleep 0.3
+  '${realGit}' "$@"
+  status=$?
+  rm '${merging}'
+  exit $status
+  ;;
+esac
+exec '${realGit}' "$@"
+`,
+		{ mode: 0o755 },
+	);
+	const destinations = ["first", "second"].map((name) => {
+		mkdirSync(join(root, name));
+		return join(root, name, "repo");
+	});
+	const path = process.env.PATH;
+	process.env.PATH = `${bin}:${path}`;
+	try {
+		const runs = await Promise.all(
+			destinations.map((destination) =>
+				provisionLaneWorktree(repo, destination),
+			),
+		);
+		expect(runs).toEqual(destinations);
+	} finally {
+		process.env.PATH = path;
+	}
+	expect(existsSync(overlap)).toBe(false);
+	for (const destination of destinations)
+		expect(git(["rev-parse", "HEAD"], destination)).toBe(current);
+	expect(git(["rev-parse", "HEAD"])).toBe(current);
+}, 30_000);
+
+it("reports another process's index.lock instead of removing it", async () => {
+	const { root, repo, git } = gitFixture(true);
+	advanceOriginMain(root, git);
+	const lock = join(repo, ".git", "index.lock");
+	writeFileSync(lock, "");
+	const destination = join(root, "repo");
+	await expect(provisionLaneWorktree(repo, destination)).rejects.toThrow(
+		/index\.lock/i,
+	);
+	expect(existsSync(lock)).toBe(true);
+	expect(existsSync(destination)).toBe(false);
+	rmSync(lock);
+	expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
+}, 30_000);
+
 it.each(["slow", "failing"])(
 	"clears a %s worktree add, says what happened and lets the next try succeed",
 	async (mode) => {

@@ -2749,10 +2749,9 @@ async function gitSucceeds(repo: string, args: string[]): Promise<boolean> {
 	}
 }
 
-// Git creates a metadata directory before writing its initialization lock.
-// Coordinate add and prune across dispatcher processes sharing one repository.
-async function withLaneWorktreeLock<T>(
+async function withGitDirLock<T>(
 	source: string,
+	name: string,
 	operation: () => Promise<T>,
 ): Promise<T> {
 	const common = await gitOutput(source, [
@@ -2760,13 +2759,33 @@ async function withLaneWorktreeLock<T>(
 		"--path-format=absolute",
 		"--git-common-dir",
 	]);
-	const lock = beginFileLock(join(common, "tedix-worktree-lock"));
+	const lock = beginFileLock(join(common, name));
 	try {
 		while (!lock.ready()) await sleep(50);
 		return await operation();
 	} finally {
 		lock.release();
 	}
+}
+
+// Git creates a metadata directory before writing its initialization lock.
+// Coordinate add and prune across dispatcher processes sharing one repository.
+function withLaneWorktreeLock<T>(
+	source: string,
+	operation: () => Promise<T>,
+): Promise<T> {
+	return withGitDirLock(source, "tedix-worktree-lock", operation);
+}
+
+// Refreshing the shared checkout rewrites its index under index.lock; an
+// admission racing that merge failed on "File exists" and deferred ready
+// Work. Serialize fetch and merge across dispatcher processes so a peer
+// waits its turn; a real Git error or someone else's index.lock still fails.
+function withLaneSourceLock<T>(
+	source: string,
+	operation: () => Promise<T>,
+): Promise<T> {
+	return withGitDirLock(source, "tedix-source-lock", operation);
 }
 
 /**
@@ -2843,20 +2862,28 @@ export async function provisionLaneWorktree(
 	destination: string,
 	addTimeoutMs = 5 * 60_000,
 ): Promise<string> {
-	await gitOutput(source, [
-		"fetch",
-		"origin",
-		"refs/heads/main:refs/remotes/origin/main",
-	]);
-	const head = await gitOutput(source, [
-		"rev-parse",
-		"refs/remotes/origin/main",
-	]);
-	if (
-		!(await gitOutput(source, ["status", "--porcelain"])) &&
-		(await gitSucceeds(source, ["merge-base", "--is-ancestor", "HEAD", head]))
-	)
-		await gitOutput(source, ["merge", "--ff-only", head]);
+	const head = await withLaneSourceLock(source, async () => {
+		await gitOutput(source, [
+			"fetch",
+			"origin",
+			"refs/heads/main:refs/remotes/origin/main",
+		]);
+		const fetched = await gitOutput(source, [
+			"rev-parse",
+			"refs/remotes/origin/main",
+		]);
+		if (
+			!(await gitOutput(source, ["status", "--porcelain"])) &&
+			(await gitSucceeds(source, [
+				"merge-base",
+				"--is-ancestor",
+				"HEAD",
+				fetched,
+			]))
+		)
+			await gitOutput(source, ["merge", "--ff-only", fetched]);
+		return fetched;
+	});
 	await withLaneWorktreeLock(source, () =>
 		gitOutput(source, ["worktree", "prune"]),
 	);
