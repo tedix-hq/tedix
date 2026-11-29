@@ -20,6 +20,7 @@ vi.mock("@/lib/api", () => ({
 			respond: vi.fn().mockResolvedValue({}),
 			cancel: vi.fn(),
 		},
+		decisionGraph: { getContext: vi.fn() },
 	},
 }));
 let root: ReturnType<typeof createRoot>;

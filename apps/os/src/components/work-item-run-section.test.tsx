@@ -178,8 +178,10 @@ describe("WorkItemRunView", () => {
 				}}
 			/>,
 		);
-		expect(doc.querySelector("details pre")?.textContent).toBe(summary);
-		doc.querySelector("details")?.remove();
+		const diagnostics = doc.querySelector("pre")?.closest("[hidden]");
+		expect(diagnostics).not.toBeNull();
+		expect(doc.querySelector("pre")?.textContent).toBe(summary);
+		diagnostics?.remove();
 		expect(doc.body.textContent).toContain(`Runner report:\n${reason}`);
 		expect(doc.body.textContent).not.toContain(generic);
 		expect(workRunResultText(generic)).toBe(generic);
@@ -221,9 +223,10 @@ describe("WorkItemRunView", () => {
 				/>,
 			);
 			expect(doc.querySelector('[role="status"]')?.textContent).toBe(label);
-			expect(doc.querySelector("details")?.hasAttribute("open")).toBe(false);
-			expect(doc.querySelector("details pre")?.textContent).toBe(summary);
-			doc.querySelectorAll("details").forEach((element) => element.remove());
+			const diagnostics = doc.querySelector("pre")?.closest("[hidden]");
+			expect(diagnostics).not.toBeNull();
+			expect(doc.querySelector("pre")?.textContent).toBe(summary);
+			diagnostics?.remove();
 			const text = doc.body.textContent ?? "";
 			expect(text).toContain(`Attempt settlement: ${label}`);
 			expect(text).toContain(`Runner result before settlement: ${runner}`);

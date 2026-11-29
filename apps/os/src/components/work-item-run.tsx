@@ -208,7 +208,7 @@ export function WorkRunResult({ text }: { text: string }) {
 					<CollapsibleDefaultTrigger>
 						Raw run diagnostics
 					</CollapsibleDefaultTrigger>
-					<CollapsibleDefaultContent>
+					<CollapsibleDefaultContent keepMounted>
 						<pre className="whitespace-pre-wrap break-words">{text}</pre>
 					</CollapsibleDefaultContent>
 				</Collapsible>

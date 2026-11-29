@@ -119,6 +119,10 @@ async function mount(element: ReactNode) {
 		routeTree: rootRoute.addChildren([route]),
 		history: createMemoryHistory({ initialEntries: ["/work/interactions"] }),
 	});
+	api.reads["decisionGraph.getContext"] ??= {
+		context: { cardId: "", chain: [], duplicates: [], blocksCount: 0 },
+		explanation: "No earlier linked decisions.",
+	};
 	await router.load();
 	document.body.append(host);
 	await act(async () =>
