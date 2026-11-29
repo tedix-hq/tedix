@@ -26,6 +26,7 @@ import {
 import { coreCopyMigrationSource } from "../scripts/generate-migrations.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import {
+	ACTIVE_DDL_QUERY_PATTERN,
 	inspectSchemaRolloutLock,
 	parseSchemaLockReleaseBody,
 	parseSchemaRequestBody,
@@ -907,6 +908,130 @@ describe("core-copy worker", () => {
 				only: [AUDIT_POLL_MIGRATION],
 			});
 			expect(result.applied).toEqual([AUDIT_POLL_MIGRATION]);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("active DDL regex matches real Postgres DDL and conditional release refuses fresh or concurrently renewed holders", async () => {
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			await rolloutTables(engine);
+			const baseQuery = pgliteQuery(engine);
+
+			// Exercise PostgreSQL's own POSIX regex engine against ACTIVE_DDL_QUERY_PATTERN.
+			const ddlQueries = [
+				"ALTER TABLE demo ADD COLUMN sample integer",
+				"-- leading comment\nALTER TABLE demo ADD COLUMN sample integer",
+				"/* block comment */ ALTER TABLE demo ADD COLUMN sample integer",
+				"CREATE INDEX CONCURRENTLY idx_work_items_title_trgm ON work_items USING gin (title)",
+				"CREATE UNIQUE INDEX idx_example ON public.demo (id)",
+				`BEGIN; SET LOCAL lock_timeout = '10000ms'; CREATE INDEX "idx_audit_delivery_outbox_timestamp_id" ON "audit_delivery_outbox" USING btree ("timestamp","id"); COMMIT;`,
+				"SET lock_timeout = '5s'; ALTER TABLE demo ADD COLUMN x text",
+				"CREATE EXTENSION IF NOT EXISTS pg_trgm",
+				"CREATE TABLE demo (id int)",
+				"DROP INDEX idx_example",
+				"REINDEX TABLE work_items",
+			];
+			for (const sql of ddlQueries) {
+				const res = await engine.query<{ matched: boolean }>(
+					`SELECT $1 ~* $2 AS matched`,
+					[sql, ACTIVE_DDL_QUERY_PATTERN],
+				);
+				expect(res.rows[0]?.matched).toBe(true);
+			}
+
+			const nonDdlQueries = [
+				"SELECT * FROM work_items",
+				"SELECT 'ALTER TABLE demo ADD COLUMN sample integer'",
+				"UPDATE core_copy_schema_locks SET expires_at = now() WHERE lock_name = 'x'",
+				"DELETE FROM core_copy_schema_locks WHERE lock_name = 'x'",
+				"REINDEXX TABLE demo",
+			];
+			for (const sql of nonDdlQueries) {
+				const res = await engine.query<{ matched: boolean }>(
+					`SELECT $1 ~* $2 AS matched`,
+					[sql, ACTIVE_DDL_QUERY_PATTERN],
+				);
+				expect(res.rows[0]?.matched).toBe(false);
+			}
+
+			await engine.exec(`CREATE TABLE IF NOT EXISTS core_copy_schema_locks (
+				lock_name text PRIMARY KEY,
+				owner_id text NOT NULL,
+				mode text NOT NULL,
+				acquired_at timestamptz NOT NULL DEFAULT now(),
+				expires_at timestamptz NOT NULL
+			)`);
+
+			// 1. Fresh (non-expired) lock must be refused even when quiescent.
+			await engine.query(
+				`INSERT INTO core_copy_schema_locks (lock_name, owner_id, mode, acquired_at, expires_at)
+				VALUES ($1, 'active-owner', 'scoped', now(), now() + interval '5 minutes')`,
+				[SCHEMA_LOCK_NAME],
+			);
+			await expect(
+				releaseSchemaRolloutLock(baseQuery, {
+					ownerId: "active-owner",
+					verifiedQuiescent: true,
+				}),
+			).rejects.toThrow(/still holds an active lease/);
+			expect((await inspectSchemaRolloutLock(baseQuery)).lock?.ownerId).toBe(
+				"active-owner",
+			);
+
+			// 2. Concurrent renewal race: lock appears expired during preflight read,
+			// but the owner renews right before the conditional DELETE executes.
+			await engine.query(
+				`UPDATE core_copy_schema_locks
+				SET expires_at = now() - interval '10 minutes'
+				WHERE lock_name = $1`,
+				[SCHEMA_LOCK_NAME],
+			);
+			let renewedBeforeDelete = false;
+			const racingRenewQuery: PgQuery = async (sql, params) => {
+				if (
+					!renewedBeforeDelete &&
+					sql.includes("DELETE FROM core_copy_schema_locks")
+				) {
+					renewedBeforeDelete = true;
+					await baseQuery(
+						`UPDATE core_copy_schema_locks
+						SET expires_at = now() + interval '5 minutes'
+						WHERE lock_name = $1 AND owner_id = $2`,
+						[SCHEMA_LOCK_NAME, "active-owner"],
+					);
+				}
+				return baseQuery(sql, params);
+			};
+			await expect(
+				releaseSchemaRolloutLock(racingRenewQuery, {
+					ownerId: "active-owner",
+					verifiedQuiescent: true,
+				}),
+			).rejects.toThrow(/still holds an active lease/);
+			expect(renewedBeforeDelete).toBe(true);
+			const afterRace = await inspectSchemaRolloutLock(baseQuery);
+			expect(afterRace.lock?.ownerId).toBe("active-owner");
+			expect(afterRace.lock?.expired).toBe(false);
+
+			// 3. Once genuinely expired and quiescent, release succeeds.
+			await engine.query(
+				`UPDATE core_copy_schema_locks
+				SET expires_at = now() - interval '10 minutes'
+				WHERE lock_name = $1`,
+				[SCHEMA_LOCK_NAME],
+			);
+			const released = await releaseSchemaRolloutLock(baseQuery, {
+				ownerId: "active-owner",
+				verifiedQuiescent: true,
+			});
+			expect(released).toMatchObject({
+				released: true,
+				ownerId: "active-owner",
+				mode: "scoped",
+			});
+			expect((await inspectSchemaRolloutLock(baseQuery)).lock).toBeNull();
 		} finally {
 			await engine.close();
 		}

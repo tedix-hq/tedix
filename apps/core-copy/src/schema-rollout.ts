@@ -215,6 +215,14 @@ async function listActiveIndexBuilds(
 	}));
 }
 
+/**
+ * PostgreSQL POSIX ARE (case-insensitive via `~*`) matching active schema DDL
+ * queries in `pg_stat_activity`. Uses `\y` (word boundary in PostgreSQL regexes;
+ * `\b` is ASCII backspace in POSIX ARE).
+ */
+export const ACTIVE_DDL_QUERY_PATTERN =
+	"^(\\s*(--[^\\n]*\\n|/\\*.*?\\*/))*\\s*(begin\\s*;\\s*)?(set\\s+(local\\s+)?[^;]*;\\s*)*(create\\s+(unique\\s+)?index|create\\s+extension|create\\s+table|alter\\s+(table|index)|drop\\s+(index|table|extension)|reindex)\\y";
+
 async function listActiveDdlBackends(
 	query: PgQuery,
 ): Promise<ActiveDdlBackendState[]> {
@@ -225,8 +233,8 @@ async function listActiveDdlBackends(
 			AND datname = current_database()
 			AND backend_type = 'client backend'
 			AND state IS DISTINCT FROM 'idle'
-			AND query ~* '^(\\s*--[^\\n]*\\n)*\\s*(begin\\s*;[^;]*;\\s*)?(create\\s+(unique\\s+)?index|create\\s+extension|create\\s+table|alter\\s+table|drop\\s+(index|table|extension)|reindex)\\b'`,
-		[],
+			AND query ~* $1`,
+		[ACTIVE_DDL_QUERY_PATTERN],
 	);
 	return result.rows.map((row) => ({
 		pid: Number(row.pid),
@@ -274,11 +282,55 @@ export async function inspectSchemaRolloutLock(
 	return { lock, activeIndexBuilds, activeDdlBackends };
 }
 
+function throwIfActiveIndexBuilds(builds: ActiveIndexBuildState[]): void {
+	if (builds.length === 0) return;
+	const first = builds[0]!;
+	const target =
+		first.schema && first.indexName
+			? `${first.schema}.${first.indexName}`
+			: (first.indexName ?? "unknown index");
+	throw new RolloutError(
+		`Cannot release schema rollout lock while a CREATE INDEX build is still active ` +
+			`(${target}, phase ${first.phase})`,
+		409,
+	);
+}
+
+function throwIfActiveDdlBackends(backends: ActiveDdlBackendState[]): void {
+	if (backends.length === 0) return;
+	const first = backends[0]!;
+	throw new RolloutError(
+		`Cannot release schema rollout lock while schema DDL is still active ` +
+			`(pid ${first.pid}, state ${String(first.state)})`,
+		409,
+	);
+}
+
+function throwIfLockNotReleasable(
+	lock: SchemaLockState,
+	requestedOwnerId: string,
+): void {
+	if (lock.ownerId !== requestedOwnerId) {
+		throw new RolloutError(
+			`Schema rollout lock is held by a different owner ` +
+				`(actual: ${lock.ownerId}; requested: ${requestedOwnerId})`,
+			409,
+		);
+	}
+	if (!lock.expired) {
+		throw new RolloutError(
+			`Cannot release schema rollout lock while owner ${lock.ownerId} still holds an active lease ` +
+				`(expires ${lock.expiresAt})`,
+			409,
+		);
+	}
+}
+
 /**
- * Explicit owner recovery for a stuck schema rollout lock after verified
- * quiescence. Requires the exact ownerId and verifiedQuiescent: true, and
- * refuses to release while any index build or active schema DDL backend is
- * observed in Postgres.
+ * Explicit owner recovery for an expired, stuck schema rollout lock after
+ * verified quiescence. Requires the exact ownerId and verifiedQuiescent: true,
+ * and atomically refuses to release while the lease is still fresh/renewed or
+ * any index build or active schema DDL backend is observed in Postgres.
  */
 export async function releaseSchemaRolloutLock(
 	query: PgQuery,
@@ -295,48 +347,47 @@ export async function releaseSchemaRolloutLock(
 			400,
 		);
 	}
-	const activeBuilds = await listActiveIndexBuilds(query);
-	if (activeBuilds.length > 0) {
-		const first = activeBuilds[0]!;
-		const target =
-			first.schema && first.indexName
-				? `${first.schema}.${first.indexName}`
-				: (first.indexName ?? "unknown index");
-		throw new RolloutError(
-			`Cannot release schema rollout lock while a CREATE INDEX build is still active ` +
-				`(${target}, phase ${first.phase})`,
-			409,
-		);
-	}
-	const activeDdl = await listActiveDdlBackends(query);
-	if (activeDdl.length > 0) {
-		const first = activeDdl[0]!;
-		throw new RolloutError(
-			`Cannot release schema rollout lock while schema DDL is still active ` +
-				`(pid ${first.pid}, state ${String(first.state)})`,
-			409,
-		);
-	}
+	throwIfActiveIndexBuilds(await listActiveIndexBuilds(query));
+	throwIfActiveDdlBackends(await listActiveDdlBackends(query));
 	const existing = await readSchemaLockRow(query);
 	if (!existing) {
 		return { released: false, reason: "no_lock" };
 	}
-	if (existing.ownerId !== options.ownerId) {
-		throw new RolloutError(
-			`Schema rollout lock is held by a different owner ` +
-				`(actual: ${existing.ownerId}; requested: ${options.ownerId})`,
-			409,
-		);
-	}
+	throwIfLockNotReleasable(existing, options.ownerId);
+
 	const deleted = await query(
 		`DELETE FROM core_copy_schema_locks
-		WHERE lock_name = $1 AND owner_id = $2
+		WHERE lock_name = $1
+			AND owner_id = $2
+			AND expires_at <= now()
+			AND NOT EXISTS (
+				SELECT 1 FROM pg_stat_progress_create_index
+			)
+			AND NOT EXISTS (
+				SELECT 1
+				FROM pg_stat_activity
+				WHERE pid <> pg_backend_pid()
+					AND datname = current_database()
+					AND backend_type = 'client backend'
+					AND state IS DISTINCT FROM 'idle'
+					AND query ~* $3
+			)
 		RETURNING owner_id, mode, acquired_at, expires_at`,
-		[SCHEMA_LOCK_NAME, options.ownerId],
+		[SCHEMA_LOCK_NAME, options.ownerId, ACTIVE_DDL_QUERY_PATTERN],
 	);
 	const row = deleted.rows[0];
 	if (!row) {
-		return { released: false, reason: "no_lock" };
+		throwIfActiveIndexBuilds(await listActiveIndexBuilds(query));
+		throwIfActiveDdlBackends(await listActiveDdlBackends(query));
+		const after = await readSchemaLockRow(query);
+		if (!after) {
+			return { released: false, reason: "no_lock" };
+		}
+		throwIfLockNotReleasable(after, options.ownerId);
+		throw new RolloutError(
+			`Schema rollout lock for owner ${options.ownerId} could not be released safely; inspect lock state and retry`,
+			409,
+		);
 	}
 	return {
 		released: true,
