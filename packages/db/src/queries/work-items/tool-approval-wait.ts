@@ -1,6 +1,6 @@
 import { and, eq, gt, sql, exists, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import { jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-items";
@@ -47,9 +47,10 @@ export function buildWorkToolApprovalWaitStatement(
 				eq(tediApprovalRequests.orgId, p.orgId),
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
 				gt(tediApprovalRequests.expiresAt, p.now),
-				coreStore(db) === "postgres"
-					? sql`${jsonType(db, tediApprovalRequests.payload, ["workItemId"])} = 'string' AND ${jsonRead(db, tediApprovalRequests.payload, ["workItemId"])} = ${p.workItemId}`
-					: eq(tediApprovalRequests.workItemId, p.workItemId),
+				// Both stores derive work_item_id from a string payload.workItemId
+				// (D1 generated column, Postgres sync trigger), so the
+				// org/action/work index seeks this Work's requests.
+				eq(tediApprovalRequests.workItemId, p.workItemId),
 				sql`${jsonRead(db, tediApprovalRequests.payload, ["requestingWorkVersion"], "number")} = ${p.workVersion}`,
 				sql`${jsonType(db, tediApprovalRequests.payload, ["requestingAgent", "principalId"])} = 'string'`,
 				sql`${jsonType(db, tediApprovalRequests.payload, ["requestingAttemptId"])} = 'string'`,
