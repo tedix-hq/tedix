@@ -39,7 +39,11 @@ import type { OsOutputKind } from "@tedix/api-contract/schemas/os-workspaces";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
-import { outputWorkshopKindLabel } from "@/components/output-workshop";
+import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	outputWorkshopKindLabel,
+	WORKSPACE_MEDIA_TYPES,
+} from "@/components/output-workshop";
 import type { DriveSaveTarget } from "@/components/save-to-drive";
 import {
 	type CanvasWorkpieceSelection,
@@ -69,7 +73,7 @@ export type CanvasWorkpieceModeOption = {
  */
 export function canvasWorkpieceModeOptions(
 	doc: CanvasWorkpieceSelection,
-	outputKind?: OsOutputKind | null,
+	outputKind?: OsOutputKind | WorkspaceFileMediaKind | null,
 	/** Open drafts of a runtime app, counted on the Code tab. */
 	draftCount = 0,
 	activeMode: CanvasWorkpieceMode = "workpiece",
@@ -261,6 +265,7 @@ export function CanvasWorkpieceTabs({
 	selectedKey,
 	gadgets,
 	outputs,
+	mediaFiles,
 	onClose,
 	onCloseOthers,
 	onMove,
@@ -270,6 +275,7 @@ export function CanvasWorkpieceTabs({
 	selectedKey: string | null;
 	gadgets: readonly { id: string; name: string }[];
 	outputs: readonly { id: string; title: string; kind: string }[];
+	mediaFiles?: ReadonlyMap<string, WorkspaceFileMediaKind>;
 	onClose: (key: string) => void;
 	/** Close every tab except this one. */
 	onCloseOthers?: (key: string) => void;
@@ -352,6 +358,9 @@ export function CanvasWorkpieceTabs({
 			>
 				{opened.map((doc) => {
 					const key = canvasDocKey(doc);
+					const mediaKind =
+						doc.type === "output" ? mediaFiles?.get(doc.id) : undefined;
+					const MediaIcon = mediaKind && WORKSPACE_MEDIA_TYPES[mediaKind].icon;
 					const output = outputs.find((candidate) => candidate.id === doc.id);
 					const title =
 						doc.type === "gadget"
@@ -367,7 +376,7 @@ export function CanvasWorkpieceTabs({
 							: doc.type === "repository"
 								? "Repository"
 								: outputWorkshopKindLabel(
-										output?.kind as OsOutputKind | undefined,
+										mediaKind ?? (output?.kind as OsOutputKind | undefined),
 									);
 					const accessibleName = `${title ?? "Workpiece"} (${kindLabel}, ${doc.id}${doc.type === "repository" ? `, session ${doc.attemptId}` : ""})`;
 					const selected = key === selectedKey;
@@ -418,7 +427,16 @@ export function CanvasWorkpieceTabs({
 									}}
 									value={key}
 								>
-									<TabKindIcon kind={kind} />
+									{MediaIcon ? (
+										<MediaIcon
+											aria-hidden
+											className="shrink-0"
+											data-tab-kind={mediaKind}
+											size={13}
+										/>
+									) : (
+										<TabKindIcon kind={kind} />
+									)}
 									<span className="truncate">{title ?? "Workpiece"}</span>
 								</TabsTrigger>
 								<Button

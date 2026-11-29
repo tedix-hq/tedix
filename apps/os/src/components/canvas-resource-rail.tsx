@@ -8,9 +8,6 @@ import {
 import { OS_COPY } from "@/shared/os-copy";
 import {
 	FileText,
-	FilePdf,
-	Image,
-	MusicNotes,
 	MonitorPlay,
 	PresentationChart,
 	Table as TableIcon,
@@ -27,6 +24,7 @@ import { osQuery } from "@/lib/os-query-options";
 import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { ResourceCard } from "@/components/resource-card";
+import { WORKSPACE_MEDIA_TYPES } from "@/components/output-workshop";
 import { OutputPreview } from "@/components/output-preview";
 import {
 	LoadError,
@@ -90,21 +88,11 @@ type ResourceListQuery<TItem> = {
 
 const CanvasIcon = SURFACE_ICONS.workspaces;
 
-const MEDIA_TYPES = {
-	image: { label: "Image", icon: Image },
-	video: { label: "Video", icon: MonitorPlay },
-	audio: { label: "Audio", icon: MusicNotes },
-	pdf: { label: "PDF", icon: FilePdf },
-} satisfies Record<
-	WorkspaceFileMediaKind,
-	{ label: string; icon: typeof FileText }
->;
-
 function fileLabel(
 	item: OsOutputLibraryItem,
 	mediaKind?: WorkspaceFileMediaKind,
 ) {
-	if (mediaKind) return MEDIA_TYPES[mediaKind].label;
+	if (mediaKind) return WORKSPACE_MEDIA_TYPES[mediaKind].label;
 	const label = deliveryBadgeLabel(item);
 	return label
 		.replace(/^revise/, "Needs changes")
@@ -209,7 +197,7 @@ function FileSummaryPreview({
 	mediaKind?: WorkspaceFileMediaKind;
 }) {
 	const Icon = mediaKind
-		? MEDIA_TYPES[mediaKind].icon
+		? WORKSPACE_MEDIA_TYPES[mediaKind].icon
 		: OUTPUT_KIND_ICONS[item.output.kind];
 	const updated = relativeTime(item.output.updatedAt);
 	return (
@@ -222,7 +210,7 @@ function FileSummaryPreview({
 			/>
 			<Text as="span" role="label" tone="secondary">
 				{mediaKind
-					? MEDIA_TYPES[mediaKind].label
+					? WORKSPACE_MEDIA_TYPES[mediaKind].label
 					: OUTPUT_KIND_LABELS[item.output.kind]}
 				{updated ? ` · Updated ${updated}` : ""}
 			</Text>
@@ -257,7 +245,7 @@ function DocButton({
 }) {
 	const label = `Open ${item.output.title}`;
 	const disabled = item.preview.kind === "unavailable";
-	const MediaIcon = mediaKind && MEDIA_TYPES[mediaKind].icon;
+	const MediaIcon = mediaKind && WORKSPACE_MEDIA_TYPES[mediaKind].icon;
 	return (
 		<ResourceCard
 			label={label}
@@ -336,9 +324,10 @@ export function CanvasResourceRail({
 		resources.data?.items ?? [],
 		gadgets.data?.items ?? [],
 	);
-	const mediaFiles = workspaceMediaFiles(resources.data?.items ?? []);
-	for (const item of outputs.data?.items ?? [])
-		if (item.fileMediaKind) mediaFiles.set(item.output.id, item.fileMediaKind);
+	const mediaFiles = workspaceMediaFiles(
+		resources.data?.items ?? [],
+		outputs.data?.items,
+	);
 	const pairedOutputs = new Set(
 		outputs.data?.items
 			.filter(

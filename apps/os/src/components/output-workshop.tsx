@@ -1,14 +1,27 @@
+import { FilePdf, Image, MonitorPlay, MusicNotes } from "@phosphor-icons/react";
+import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import type { OsOutputKind } from "@tedix/api-contract/schemas/os-workspaces";
 import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/utils";
 
-function outputWorkshopKindLabel(kind: OsOutputKind | null | undefined) {
+export const WORKSPACE_MEDIA_TYPES = {
+	image: { label: "Image", icon: Image },
+	video: { label: "Video", icon: MonitorPlay },
+	audio: { label: "Audio", icon: MusicNotes },
+	pdf: { label: "PDF", icon: FilePdf },
+} satisfies Record<
+	WorkspaceFileMediaKind,
+	{ label: string; icon: typeof Image }
+>;
+
+function outputWorkshopKindLabel(
+	kind: OsOutputKind | WorkspaceFileMediaKind | null | undefined,
+) {
 	if (kind === "document") return "Document";
 	if (kind === "sheet") return "Sheet";
 	if (kind === "presentation") return "Slides";
-	if (kind === "video") return "Video";
-	return "Workpiece";
+	return (kind && WORKSPACE_MEDIA_TYPES[kind]?.label) || "Workpiece";
 }
 
 function OutputWorkshopCommandBar({

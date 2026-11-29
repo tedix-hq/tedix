@@ -8,7 +8,6 @@ import {
 	FileText,
 	Kanban,
 	Robot,
-	MonitorPlay,
 	PresentationChart,
 	SquaresFour,
 	Table as TableIcon,
@@ -29,7 +28,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
-import { outputWorkshopKindLabel } from "@/components/output-workshop";
+import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	outputWorkshopKindLabel,
+	WORKSPACE_MEDIA_TYPES,
+} from "@/components/output-workshop";
 import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
 import type { CanvasDocSelection } from "@/lib/canvas-search";
 import { relativeTime } from "@/lib/time";
@@ -87,7 +90,8 @@ export type WorkspaceOutputsPanelItem = {
 	doc: CanvasDocSelection;
 	key: string;
 	title: string;
-	kind: OsOutputKind | "app";
+	kind: OsOutputKind | WorkspaceFileMediaKind | "app";
+	mediaEditorId?: string;
 	kindLabel: string;
 	updatedAt: string;
 	outputId?: string;
@@ -104,6 +108,7 @@ export function workspaceOutputsPanelItems(
 	>[],
 	gadgets: readonly Pick<OsGadget, "id" | "name" | "updatedAt">[],
 	editors: ReadonlyMap<string, string> = new Map(),
+	mediaFiles: ReadonlyMap<string, WorkspaceFileMediaKind> = new Map(),
 ): WorkspaceOutputsPanelItem[] {
 	const byNewest = <T extends { updatedAt: string }>(a: T, b: T) =>
 		Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
@@ -127,20 +132,26 @@ export function workspaceOutputsPanelItems(
 	const files = outputs
 		.filter((output) => output.status === "active")
 		.sort(byNewest)
-		.map((output): WorkspaceOutputsPanelItem => ({
-			doc: editors.has(output.id)
-				? { type: "gadget", id: editors.get(output.id)! }
-				: { type: "output", id: output.id },
-			key: `output:${output.id}`,
-			outputId: output.id,
-			title: output.title,
-			kind: output.kind,
-			kindLabel:
-				editors.has(output.id) && output.kind === "document"
-					? "Doc"
-					: outputWorkshopKindLabel(output.kind),
-			updatedAt: output.updatedAt,
-		}));
+		.map((output): WorkspaceOutputsPanelItem => {
+			const mediaKind = mediaFiles.get(output.id);
+			const editorId = editors.get(output.id);
+			return {
+				doc:
+					editorId && !mediaKind
+						? { type: "gadget", id: editorId }
+						: { type: "output", id: output.id },
+				key: `output:${output.id}`,
+				outputId: output.id,
+				title: output.title,
+				kind: mediaKind ?? output.kind,
+				mediaEditorId: mediaKind ? editorId : undefined,
+				kindLabel:
+					!mediaKind && editorId && output.kind === "document"
+						? "Doc"
+						: outputWorkshopKindLabel(mediaKind ?? output.kind),
+				updatedAt: output.updatedAt,
+			};
+		});
 	return [...apps, ...files];
 }
 
@@ -155,6 +166,12 @@ export function isWorkspaceOutputsItemSelected(
 		return selectedDoc.type === "gadget"
 			? selectedDoc.id === item.doc.id
 			: selectedDoc.linkedGadgetId === item.doc.id;
+	}
+	if (item.mediaEditorId) {
+		if (selectedDoc.type === "gadget")
+			return selectedDoc.id === item.mediaEditorId;
+		if (selectedDoc.linkedGadgetId === item.mediaEditorId)
+			return selectedDoc.id === item.outputId;
 	}
 	// An app's linked output belongs to the app row, not this one.
 	return (
@@ -180,7 +197,7 @@ function OutputKindIcon({
 					? TableIcon
 					: kind === "presentation"
 						? PresentationChart
-						: MonitorPlay;
+						: WORKSPACE_MEDIA_TYPES[kind].icon;
 	return (
 		<Icon
 			aria-hidden

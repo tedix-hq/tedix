@@ -1108,20 +1108,27 @@ export function CanvasPage({
 	 * way of opening an output (a URL, Resources, chat, the outputs panel)
 	 * resolves through this map; an output without an editor opens read-only.
 	 */
-	const mediaFiles = useMemo(() => {
-		const files = workspaceMediaFiles(resources.data?.items ?? []);
-		for (const item of outputLibrary.data?.items ?? [])
-			if (item.fileMediaKind) files.set(item.output.id, item.fileMediaKind);
-		return files;
-	}, [outputLibrary.data?.items, resources.data?.items]);
+	const mediaFiles = useMemo(
+		() =>
+			workspaceMediaFiles(
+				resources.data?.items ?? [],
+				outputLibrary.data?.items,
+			),
+		[outputLibrary.data?.items, resources.data?.items],
+	);
+	const linkedOutputEditors = useMemo(
+		() =>
+			workspaceOutputEditors(
+				resources.data?.items ?? [],
+				gadgets.data?.items ?? [],
+			),
+		[gadgets.data?.items, resources.data?.items],
+	);
 	const outputEditors = useMemo(() => {
-		const editors = workspaceOutputEditors(
-			resources.data?.items ?? [],
-			gadgets.data?.items ?? [],
-		);
+		const editors = new Map(linkedOutputEditors);
 		for (const id of mediaFiles.keys()) editors.delete(id);
 		return editors;
-	}, [gadgets.data?.items, mediaFiles, resources.data?.items]);
+	}, [linkedOutputEditors, mediaFiles]);
 	const outputEditorsReady =
 		gadgets.data !== undefined &&
 		(resources.data !== undefined || resources.isError) &&
@@ -1209,6 +1216,8 @@ export function CanvasPage({
 	const selectedDraftCount = selectedIsRuntimeApp
 		? selectedAppDrafts.length
 		: 0;
+	const selectedMediaKind =
+		selectedDoc?.type === "output" ? mediaFiles.get(selectedDoc.id) : undefined;
 	const selectedOutputKind =
 		selectedDoc?.type === "output"
 			? (outputs.data?.items.find((output) => output.id === selectedDoc.id)
@@ -1684,18 +1693,19 @@ export function CanvasPage({
 			workspaceOutputsPanelItems(
 				outputs.data?.items ?? [],
 				gadgets.data?.items ?? [],
-				workspaceOutputEditors(
-					resources.data?.items ?? [],
-					gadgets.data?.items ?? [],
-				),
+				linkedOutputEditors,
+				mediaFiles,
 			),
-		[gadgets.data?.items, outputs.data?.items, resources.data?.items],
+		[gadgets.data?.items, linkedOutputEditors, mediaFiles, outputs.data?.items],
 	);
 	const outputsPanelList = {
 		items: outputsPanelItems,
 		loading:
 			workspaceId !== null &&
-			(outputs.isPending || gadgets.isPending || resources.isPending),
+			(outputs.isPending ||
+				gadgets.isPending ||
+				resources.isPending ||
+				outputLibrary.isPending),
 		error: outputs.isError,
 		onRetry: () => void outputs.refetch(),
 		retrying: outputs.isFetching,
@@ -2111,7 +2121,7 @@ export function CanvasPage({
 	const workpieceViewOptions = selectedDoc
 		? canvasWorkpieceModeOptions(
 				selectedDoc,
-				selectedOutputKind,
+				selectedMediaKind ?? selectedOutputKind,
 				selectedDraftCount,
 				workpieceMode,
 				selectedFileEditorKind,
@@ -2476,6 +2486,7 @@ export function CanvasPage({
 									{openedDocs.length > 0 ? (
 										<CanvasWorkpieceTabs
 											gadgets={namedApps}
+											mediaFiles={mediaFiles}
 											onClose={closeCanvasDoc}
 											onCloseOthers={closeOtherCanvasDocs}
 											onMove={moveCanvasDoc}
@@ -2655,7 +2666,7 @@ export function CanvasPage({
 												key={canvasDocKey(selectedDoc)}
 												workspaceId={workspaceId}
 												outputId={selectedDoc.id}
-												media={mediaFiles.has(selectedDoc.id)}
+												mediaKind={selectedMediaKind}
 												onOpenEditor={(gadgetId) => void selectGadget(gadgetId)}
 												focusMode={focusMode}
 												onFocusModeChange={(focused) => {
@@ -2772,6 +2783,7 @@ export function CanvasPage({
 								for (const doc of openedDocsRef.current)
 									if (
 										doc.id === item.doc.id ||
+										(doc.type === "gadget" && doc.id === item.mediaEditorId) ||
 										(item.outputId && doc.id === item.outputId)
 									)
 										closeCanvasDoc(canvasDocKey(doc));

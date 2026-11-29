@@ -1,4 +1,5 @@
 import "./output-views.css";
+import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { ArrowsIn } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -29,7 +30,7 @@ import { LoadingArea } from "@/components/loading-area";
 export function CanvasOutputView({
 	workspaceId,
 	outputId,
-	media = false,
+	mediaKind,
 	onOpenEditor,
 	focusMode = false,
 	onFocusModeChange,
@@ -37,7 +38,7 @@ export function CanvasOutputView({
 }: {
 	workspaceId: string;
 	outputId: string;
-	media?: boolean;
+	mediaKind?: WorkspaceFileMediaKind;
 	onOpenEditor: (gadgetId: string) => void;
 	focusMode?: boolean;
 	/** Focus mode hides the top bar, so leaving it lives here. */
@@ -63,10 +64,15 @@ export function CanvasOutputView({
 			</Alert>
 		);
 	if (!detail.data)
-		return <LoadingArea className="h-64" label="Loading document" />;
+		return (
+			<LoadingArea
+				className="h-64"
+				label={mediaKind ? "Loading file" : "Loading document"}
+			/>
+		);
 	const { output, currentRevision } = detail.data;
 	const content = currentRevision.content;
-	if (media && content.kind === "document" && content.file) {
+	if (mediaKind && content.kind === "document" && content.file) {
 		return (
 			<section
 				aria-label={output.title}
@@ -108,7 +114,8 @@ export function CanvasOutputView({
 				<div className="grid min-w-0 gap-1">
 					<CanvasOutputTitle outputId={output.id} title={output.title} />
 					<Text role="body" tone="secondary">
-						{outputWorkshopKindLabel(kind)} · Version {currentRevision.revision}
+						{outputWorkshopKindLabel(mediaKind ?? kind)} · Version{" "}
+						{currentRevision.revision}
 					</Text>
 				</div>
 				<div className="flex items-center gap-2">

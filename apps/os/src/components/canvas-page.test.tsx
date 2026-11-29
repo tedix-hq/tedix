@@ -1390,7 +1390,7 @@ describe("CanvasPage listing", () => {
 		);
 	});
 
-	it("opens an uploaded file's deep link in the host even when its legacy Doc gadget is installed", async () => {
+	it("opens uploaded media from the right-hand Files pane even when its legacy Doc gadget is installed", async () => {
 		mockLists();
 		signedIn.permissions = ["os:author"];
 		const sources = await osWorkspacesApi.resources.list();
@@ -1434,13 +1434,36 @@ describe("CanvasPage listing", () => {
 			size: 123,
 			url: "/api/workspace-files/sample/media?sig=1",
 		});
-		routing.search = { workpiece: `output:${OUTPUT_ID}`, pane: "workpiece" };
+		routing.search = { pane: "resources" };
 		const container = renderPage();
+		await flush();
+		const row = filesPanelRow(container, "Weekly report");
+		expect(row.querySelector(".workspace-outputs-meta")?.textContent).toMatch(
+			/^Audio/,
+		);
+		expect(row.querySelector("svg[data-output-kind='audio']")).not.toBeNull();
+		expect(
+			container.querySelectorAll(
+				'ul[aria-label="Files"] button.workspace-outputs-row',
+			),
+		).toHaveLength(1);
+		click(row);
 		await flush();
 		await vi.waitFor(() =>
 			expect(container.querySelector("audio[controls]")).not.toBeNull(),
 		);
-		expect(routing.search.workpiece).toBe(`output:${OUTPUT_ID}`);
+		expect(routing.navigate).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				search: expect.objectContaining({ workpiece: `output:${OUTPUT_ID}` }),
+			}),
+		);
+		expect(
+			filesPanelRow(container, "Weekly report").getAttribute("aria-current"),
+		).toBe("true");
+		expect(
+			container.querySelector('[aria-label="Active workpiece view"]')
+				?.textContent,
+		).toContain("Audio");
 		expect(osWorkspacesApi.gadgets.installOutputEditor).not.toHaveBeenCalled();
 	});
 

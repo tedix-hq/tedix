@@ -1,5 +1,8 @@
 import { workspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
+import type {
+	OsOutputLibraryItem,
+	OsWorkspaceResource,
+} from "@tedix/api-contract/schemas/os-workspaces";
 
 type EditorResource = Pick<
 	OsWorkspaceResource,
@@ -11,6 +14,10 @@ export function workspaceMediaFiles(
 		OsWorkspaceResource,
 		"providerId" | "resourceType" | "providerResourceId" | "metadata" | "name"
 	>[],
+	library: readonly Pick<
+		OsOutputLibraryItem,
+		"output" | "fileMediaKind"
+	>[] = [],
 ) {
 	const files = new Map<
 		string,
@@ -21,6 +28,8 @@ export function workspaceMediaFiles(
 		const kind = workspaceFileMediaKind(row.metadata.mimeType, row.name);
 		if (kind) files.set(row.providerResourceId, kind);
 	}
+	for (const item of library)
+		if (item.fileMediaKind) files.set(item.output.id, item.fileMediaKind);
 	return files;
 }
 

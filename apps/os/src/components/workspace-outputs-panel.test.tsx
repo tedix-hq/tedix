@@ -128,6 +128,18 @@ describe("workspaceOutputsPanelItems", () => {
 			isWorkspaceOutputsItemSelected(doc, { type: "output", id: "old-doc" }),
 		).toBe(true);
 	});
+	it("highlights the media row when an older editor bookmark is active", () => {
+		const items = workspaceOutputsPanelItems(
+			outputs,
+			gadgets,
+			new Map([["old-doc", "app"]]),
+			new Map([["old-doc", "video"]]),
+		);
+		const media = items.find((item) => item.outputId === "old-doc")!;
+		expect(
+			isWorkspaceOutputsItemSelected(media, { type: "gadget", id: "app" }),
+		).toBe(true);
+	});
 	it("lists apps first, then active outputs newest first", () => {
 		const items = workspaceOutputsPanelItems(outputs, gadgets);
 		expect(items.map((item) => item.key)).toEqual([
