@@ -1,6 +1,6 @@
 import type { DbQueryClient } from "../query-client";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { and, asc, eq, getColumns, lte, sql } from "drizzle-orm";
+import { and, asc, eq, getColumns, lte, sql, type SQL } from "drizzle-orm";
 import {
 	configureLogStore,
 	createDbClient,
@@ -29,6 +29,11 @@ const DRAIN_PAGE_LIMIT = 500;
  * hour per organization.
  */
 const DRAIN_ORGANIZATION_SHARE = 100;
+/**
+ * Rows the ordered probe may scan to assemble one drain page. Past this bound
+ * the page is filled by ranking the whole queue, which reads every row once.
+ */
+const DRAIN_PROBE_LIMIT = DRAIN_PAGE_LIMIT * 10;
 
 export function auditWriteTable(db: object): typeof auditEvents {
 	return auditDeliveryBindings(db)
@@ -189,24 +194,71 @@ export async function drainAuditDeliveryOutbox(
 		store === "postgres"
 			? sql<Date>`${outbox.timestamp}`.as("drain_order")
 			: sql<number>`rowid`.as("drain_order");
-	const ranked = db
-		.select({
-			...getColumns(outbox),
-			position:
-				sql<number>`ROW_NUMBER() OVER (PARTITION BY ${outbox.organizationId} ORDER BY ${ordering})`.as(
-					"drain_position",
-				),
-			orderKey,
-		})
-		.from(outbox)
-		.as("audit_delivery_page");
-	const rows = await db
-		.select()
-		.from(ranked)
-		.where(lte(ranked.position, DRAIN_ORGANIZATION_SHARE))
-		.orderBy(asc(ranked.orderKey), asc(ranked.id))
-		.limit(DRAIN_PAGE_LIMIT);
-	if (!rows.length) return 0;
+	const orderedPage = (limit: number, after?: SQL) =>
+		db
+			.select({ ...getColumns(outbox), orderKey })
+			.from(outbox)
+			.where(after)
+			.orderBy(ordering)
+			.limit(limit);
+	// Rank each organization's pending rows in delivery order as the page is
+	// scanned; an organization admits only its oldest share. A prefix page that
+	// fills or reaches the end of the queue is the exact ranked result.
+	const counts = new Map<string, number>();
+	const kept: Awaited<ReturnType<typeof orderedPage>> = [];
+	const admit = (row: (typeof kept)[number]) => {
+		const count = counts.get(row.organizationId) ?? 0;
+		counts.set(row.organizationId, count + 1);
+		if (count < DRAIN_ORGANIZATION_SHARE) kept.push(row);
+	};
+	const fetched = await orderedPage(DRAIN_PAGE_LIMIT);
+	if (!fetched.length) return 0;
+	for (const row of fetched) admit(row);
+	let rows: typeof kept = kept;
+	if (fetched.length === DRAIN_PAGE_LIMIT && kept.length < DRAIN_PAGE_LIMIT) {
+		// Capped tenants hold part of the head page; rows of tenants still
+		// under their share may fill the rest of the page deeper in the queue.
+		// Probe further only while the uncapped share of the head could
+		// plausibly complete the page inside the scan bound — a bulk backlog
+		// or a queue that cannot fill goes straight to the ranking plan.
+		let uncapped = 0;
+		for (const count of counts.values())
+			if (count < DRAIN_ORGANIZATION_SHARE) uncapped += count;
+		let exhausted = false;
+		if (
+			uncapped * (DRAIN_PROBE_LIMIT - fetched.length) >=
+			(DRAIN_PAGE_LIMIT - kept.length) * fetched.length
+		) {
+			const last = fetched[fetched.length - 1]!;
+			const rest = await orderedPage(
+				DRAIN_PROBE_LIMIT - fetched.length,
+				store === "postgres"
+					? sql`(${outbox.timestamp}, ${outbox.id}) > (${last.timestamp}::timestamptz, ${last.id})`
+					: sql`rowid > ${last.orderKey}`,
+			);
+			for (const row of rest) admit(row);
+			exhausted = rest.length < DRAIN_PROBE_LIMIT - fetched.length;
+		}
+		if (kept.length < DRAIN_PAGE_LIMIT && !exhausted) {
+			const ranked = db
+				.select({
+					...getColumns(outbox),
+					position:
+						sql<number>`ROW_NUMBER() OVER (PARTITION BY ${outbox.organizationId} ORDER BY ${ordering})`.as(
+							"drain_position",
+						),
+					orderKey,
+				})
+				.from(outbox)
+				.as("audit_delivery_page");
+			rows = await db
+				.select()
+				.from(ranked)
+				.where(lte(ranked.position, DRAIN_ORGANIZATION_SHARE))
+				.orderBy(asc(ranked.orderKey), asc(ranked.id))
+				.limit(DRAIN_PAGE_LIMIT);
+		} else rows = kept.slice(0, DRAIN_PAGE_LIMIT);
+	}
 	if (!logs || !runtime)
 		throw new Error("Audit delivery stores are unavailable");
 	const ids = rows.map((row) => row.id);

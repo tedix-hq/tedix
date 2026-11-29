@@ -889,6 +889,76 @@ it("caps a persistently failing organization's share of the drain page", async (
 	}
 });
 
+it("reaches healthy tenants queued behind a capped head page", async () => {
+	const main = store();
+	const logs = store();
+	const delivered = new Map<string, OrganizationAuditEvent[]>();
+	const append = vi.fn(
+		async (org: string, events: OrganizationAuditEvent[]) => {
+			const rows = delivered.get(org) ?? [];
+			rows.push(...events.map((row) => structuredClone(row)));
+			delivered.set(org, rows);
+			return { status: "live" as const, value: events };
+		},
+	);
+	const bindings = {
+		DB: main.binding,
+		LOGS_DB: logs.binding,
+		WORKSPACE_RUNTIME: { organizationAuditAppend: append },
+	};
+	try {
+		await withCoreStore(bindings, async () => {
+			// The head page ends inside a capped tenant's backlog; the healthy
+			// tenant's rows that complete the page sit deeper in the queue.
+			await insertAuditEventsBatch(
+				main.db,
+				Array.from({ length: 450 }, (_, i) => ({
+					...event,
+					id: `bulk-${String(i).padStart(4, "0")}`,
+					organizationId: "org-bulk",
+				})),
+			);
+			await insertAuditEventsBatch(
+				main.db,
+				Array.from({ length: 60 }, (_, i) => ({
+					...event,
+					id: `tail-${String(i).padStart(4, "0")}`,
+					organizationId: "org-tail",
+				})),
+			);
+			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(160);
+			expect(delivered.get("org-bulk")!.map((row) => row.id)).toEqual(
+				Array.from(
+					{ length: 100 },
+					(_, i) => `bulk-${String(i).padStart(4, "0")}`,
+				),
+			);
+			expect(delivered.get("org-tail")!.map((row) => row.id)).toEqual(
+				Array.from(
+					{ length: 60 },
+					(_, i) => `tail-${String(i).padStart(4, "0")}`,
+				),
+			);
+			// The next page continues the capped tenant's backlog in order.
+			expect(await drainAuditDeliveryOutbox(main.db, bindings)).toBe(100);
+			expect(delivered.get("org-bulk")!.map((row) => row.id)).toEqual(
+				Array.from(
+					{ length: 200 },
+					(_, i) => `bulk-${String(i).padStart(4, "0")}`,
+				),
+			);
+			expect(
+				main.sqlite
+					.prepare("SELECT count(*) n FROM audit_delivery_outbox")
+					.get(),
+			).toEqual({ n: 250 });
+		});
+	} finally {
+		main.sqlite.close();
+		logs.sqlite.close();
+	}
+});
+
 it("caps a persistently failing organization's share of the Postgres drain page", async () => {
 	const pg = await createPGliteFacade();
 	const logs = store();
@@ -954,6 +1024,73 @@ it("caps a persistently failing organization's share of the Postgres drain page"
 			Array.from(
 				{ length: 150 },
 				(_, i) => `stuck-${String(i).padStart(4, "0")}`,
+			),
+		);
+	} finally {
+		logs.sqlite.close();
+		await pg.close();
+	}
+});
+
+it("reaches healthy tenants queued behind a capped head page on Postgres", async () => {
+	const pg = await createPGliteFacade();
+	const logs = store();
+	try {
+		for (const ddl of [
+			...pgTableDdl(pgAuditEvents),
+			...pgTableDdl(pgAuditDeliveryOutbox),
+		])
+			await pg.engine.exec(ddl);
+		const delivered = new Map<string, OrganizationAuditEvent[]>();
+		const bindings = {
+			LOGS_DB: logs.binding,
+			WORKSPACE_RUNTIME: {
+				async organizationAuditAppend(
+					org: string,
+					events: OrganizationAuditEvent[],
+				) {
+					const rows = delivered.get(org) ?? [];
+					rows.push(...events.map((row) => structuredClone(row)));
+					delivered.set(org, rows);
+					return { status: "live" as const, value: events };
+				},
+			},
+		};
+		configureLogStore(pg.db, bindings, [], postgresClientView(pg.db));
+		configureAuditDelivery(pg.db, bindings);
+		const change = { ...event, action: "organization.updated" };
+		// Postgres drains oldest timestamp first, so bulk rows must also be older.
+		for (const [org, prefix, offset, count] of [
+			["org-bulk", "bulk", 0, 450],
+			["org-tail", "tail", 450, 60],
+		] as const)
+			for (let index = 0; index < count; index++)
+				await insertAuditEvent(pg.db, {
+					...change,
+					id: `${prefix}-${String(index).padStart(4, "0")}`,
+					organizationId: org,
+					occurredAt: new Date(
+						Date.parse("2026-11-01T00:00:00Z") + (offset + index) * 1000,
+					),
+				});
+		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(160);
+		expect(delivered.get("org-bulk")!.map((row) => row.id)).toEqual(
+			Array.from(
+				{ length: 100 },
+				(_, i) => `bulk-${String(i).padStart(4, "0")}`,
+			),
+		);
+		expect(delivered.get("org-tail")!.map((row) => row.id)).toEqual(
+			Array.from(
+				{ length: 60 },
+				(_, i) => `tail-${String(i).padStart(4, "0")}`,
+			),
+		);
+		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(100);
+		expect(delivered.get("org-bulk")!.map((row) => row.id)).toEqual(
+			Array.from(
+				{ length: 200 },
+				(_, i) => `bulk-${String(i).padStart(4, "0")}`,
 			),
 		);
 	} finally {
