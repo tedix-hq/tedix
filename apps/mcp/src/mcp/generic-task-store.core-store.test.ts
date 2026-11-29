@@ -241,6 +241,84 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 		});
 
+		it("resolves concurrent same-org creates to one row and keeps legacy identity", async () => {
+			await withCoreStore(env, async () => {
+				// Both creates race through the SELECT-then-INSERT window; the
+				// deterministic row id lets the PRIMARY KEY arbitrate instead of
+				// stacking a permanently ambiguous second row.
+				const taskId = `generic-${crypto.randomUUID()}`;
+				const [first, second] = await Promise.all([
+					createGenericTask({
+						env,
+						taskId,
+						orgId: "org",
+						appId: "app",
+						toolName: "ask",
+					}),
+					createGenericTask({
+						env,
+						taskId,
+						orgId: "org",
+						appId: "app",
+						toolName: "ask",
+					}),
+				]);
+				expect(second).toBe(first);
+				const table = coreTable(db, mcpTasks);
+				const stored = await db
+					.select()
+					.from(table)
+					.where(eq(table.taskId, taskId));
+				expect(stored).toHaveLength(1);
+				// A sequential retry after the race returns the surviving row.
+				expect(
+					await createGenericTask({
+						env,
+						taskId,
+						orgId: "org",
+						appId: "app",
+						toolName: "ask",
+					}),
+				).toBe(first);
+
+				// A row written before deterministic ids existed keeps its random
+				// identity: concurrent retries bind it rather than stacking.
+				const legacyId = `generic-${crypto.randomUUID()}`;
+				const legacyRowId = crypto.randomUUID();
+				await db.insert(table).values({
+					id: legacyRowId,
+					taskId: legacyId,
+					orgId: "org",
+					appId: "app",
+					toolName: "ask",
+					status: "working",
+				});
+				const [legacyFirst, legacySecond] = await Promise.all([
+					createGenericTask({
+						env,
+						taskId: legacyId,
+						orgId: "org",
+						appId: "app",
+						toolName: "ask",
+					}),
+					createGenericTask({
+						env,
+						taskId: legacyId,
+						orgId: "org",
+						appId: "app",
+						toolName: "ask",
+					}),
+				]);
+				expect(legacyFirst).toBe(legacyRowId);
+				expect(legacySecond).toBe(legacyFirst);
+				const legacyRows = await db
+					.select()
+					.from(table)
+					.where(eq(table.taskId, legacyId));
+				expect(legacyRows).toHaveLength(1);
+			});
+		});
+
 		it("enforces ownership while updating, cancelling and expiring tasks", async () => {
 			await withCoreStore(env, async () => {
 				const taskId = `generic-${crypto.randomUUID()}`;

@@ -24,6 +24,7 @@ import {
 	type McpTaskState,
 	type McpTaskStatus,
 } from "@tedix/mcp-shared/tasks";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { and, eq } from "drizzle-orm";
 
 export const GENERIC_TASK_PREFIX = "generic-";
@@ -147,6 +148,26 @@ function buildInputRequests(
 }
 
 /**
+ * Deterministic internal row id for one (organization, public handle) pair.
+ *
+ * `task_id` is not unique on any supported store, so the PRIMARY KEY on `id`
+ * is the only durable constraint that can arbitrate two concurrent first
+ * writers of the same handle+org. Deriving the id from the pair makes every
+ * racer attempt the same row: the loser's insert is a no-op and it returns
+ * the winner's row instead of stacking a second, permanently ambiguous row.
+ * Cross-org rows under the same handle still derive distinct ids. Rows
+ * created before this rule keep their original random ids — the pre-insert
+ * SELECT binds them before this derivation is ever used.
+ */
+async function genericTaskRowId(
+	orgId: string,
+	taskId: string,
+): Promise<string> {
+	const hex = await sha256Hex(JSON.stringify(["mcp_task", orgId, taskId]));
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
  * Insert a `working` generic task row and return its internal row id.
  *
  * The public `taskId` handle is not unique, so re-creating the same
@@ -154,7 +175,9 @@ function buildInputRequests(
  * repeat `os-gadget-…` routing write): the duplicate would make ownership
  * ambiguous and fail every later resolution closed. An existing row for the
  * same handle+org is returned as-is; an already-ambiguous handle refuses the
- * insert.
+ * insert. Concurrent first writers resolve through the deterministic row id:
+ * the surviving row — theirs or a legacy row's — is re-read after the insert
+ * so the returned id is always one the store persisted.
  */
 export async function createGenericTask(
 	input: CreateGenericTaskInput,
@@ -171,7 +194,7 @@ export async function createGenericTask(
 	const now = new Date();
 	const ttlMs = input.ttlMs ?? GENERIC_TASK_TTL_MS;
 	const row: NewMcpTask = {
-		id: crypto.randomUUID(),
+		id: await genericTaskRowId(input.orgId, input.taskId),
 		taskId: input.taskId,
 		orgId: input.orgId,
 		subjectUserId: input.caller?.userId ?? null,
@@ -193,8 +216,22 @@ export async function createGenericTask(
 		updatedAt: now.toISOString(),
 		expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
 	};
-	await db.insert(mcpTasks).values(row);
-	return row.id;
+	await db
+		.insert(mcpTasks)
+		.values(row)
+		.onConflictDoNothing({ target: mcpTasks.id });
+	// A concurrent first writer may have won the deterministic id between our
+	// SELECT and INSERT; re-resolve so the returned id is the persisted row's.
+	const resolved = await selectOrgTaskRows(db, input.taskId, input.orgId);
+	if (resolved.length === 1) return resolved[0]!.id;
+	if (resolved.length > 1) {
+		throw new Error(
+			`Refusing to create another row for ambiguous task handle ${input.taskId}`,
+		);
+	}
+	throw new Error(
+		`Generic task insert for ${input.taskId} left no readable row`,
+	);
 }
 
 /**

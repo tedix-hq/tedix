@@ -9,8 +9,22 @@ function fakeDb() {
 	return {
 		insert() {
 			return {
-				async values(row: Row) {
-					rows.push({ ...row });
+				values(row: Row) {
+					const exec = async (ignoreConflict: boolean) => {
+						if (
+							ignoreConflict &&
+							rows.some((existing) => existing.id === row.id)
+						)
+							return;
+						rows.push({ ...row });
+					};
+					return {
+						onConflictDoNothing: () => exec(true),
+						then: (
+							onFulfilled?: (value: void) => unknown,
+							onRejected?: (error: unknown) => unknown,
+						) => exec(false).then(onFulfilled, onRejected),
+					};
 				},
 			};
 		},
@@ -353,6 +367,75 @@ describe("generic task store", () => {
 		});
 		expect(other).not.toBe(first);
 		expect(rows.filter((r) => r.taskId === taskId)).toHaveLength(2);
+	});
+
+	it("resolves concurrent same-org creates to one row", async () => {
+		const taskId = newGenericTaskId();
+		// Both creates race through the SELECT-then-INSERT window: the
+		// deterministic row id lets the PRIMARY KEY arbitrate instead of
+		// stacking a second, permanently ambiguous row.
+		const [first, second] = await Promise.all([
+			createGenericTask({
+				env: ENV,
+				taskId,
+				orgId: ORG,
+				appId: "app-1",
+				toolName: "do_thing",
+			}),
+			createGenericTask({
+				env: ENV,
+				taskId,
+				orgId: ORG,
+				appId: "app-1",
+				toolName: "do_thing",
+			}),
+		]);
+		expect(second).toBe(first);
+		expect(rows.filter((r) => r.taskId === taskId)).toHaveLength(1);
+		// A sequential retry after the race still returns the surviving row.
+		expect(
+			await createGenericTask({
+				env: ENV,
+				taskId,
+				orgId: ORG,
+				appId: "app-1",
+				toolName: "do_thing",
+			}),
+		).toBe(first);
+	});
+
+	it("keeps a legacy random-id row as the create winner under concurrency", async () => {
+		const taskId = newGenericTaskId();
+		// A row written before deterministic ids existed keeps its identity:
+		// concurrent retries bind it instead of adding a second row.
+		rows.push({
+			id: "legacy-random-id",
+			taskId,
+			orgId: ORG,
+			appId: "app-1",
+			toolName: "do_thing",
+			status: "working",
+			subjectUserId: null,
+		});
+		const [first, second] = await Promise.all([
+			createGenericTask({
+				env: ENV,
+				taskId,
+				orgId: ORG,
+				appId: "app-1",
+				toolName: "do_thing",
+			}),
+			createGenericTask({
+				env: ENV,
+				taskId,
+				orgId: ORG,
+				appId: "app-1",
+				toolName: "do_thing",
+			}),
+		]);
+		expect(first).toBe("legacy-random-id");
+		expect(second).toBe("legacy-random-id");
+		expect(rows.filter((r) => r.taskId === taskId)).toHaveLength(1);
 	});
 
 	it("resolves a repeated handle through the org boundary and writes only that row", async () => {
