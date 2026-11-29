@@ -651,7 +651,7 @@ export async function getDailySpendRate(
 	// 1. Current window aggregate + per-model breakdown
 	const windowRows = await db
 		.select({
-			reviewedEstimateRowCount: sql<number>`COALESCE(SUM(${reviewedCostMicros} IS NOT NULL),0)`,
+			reviewedEstimateRowCount: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN 1 ELSE 0 END),0)`,
 			reviewedEstimateTokens: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END),0)`,
 			reviewedEstimateMicros: sql<number>`COALESCE(SUM(${reviewedCostMicros}),0)`,
 			sourceRetiredRowCount: sql<number>`COALESCE(SUM(${sourceRetiredProjection}),0)`,

@@ -150,7 +150,10 @@ export function effectiveCallCostsRelation(
 	db: object,
 ) {
 	const postgres = coreStore(db) === "postgres";
-	const columns = Object.entries(getColumns(tediCallCosts));
+	// The store's own columns: Postgres adds `sequence`, which callers that
+	// spread the core table's columns select from this relation.
+	const fields = getColumns(coreTable(db, tediCallCosts));
+	const columns = Object.entries(fields);
 	const original = sql.join(
 		columns.map(
 			([, c]) =>
@@ -211,12 +214,7 @@ export function effectiveCallCostsRelation(
 	${evidenceJson} AS provider_cost_evidence, 1 AS source_retired
 	FROM leaf WHERE ${Number(archivedRows === undefined)} = 1
 	AND NOT EXISTS (SELECT 1 FROM tedi_call_costs original WHERE original.id = leaf.source_call_id)`;
-	return new Subquery(
-		query,
-		getColumns(tediCallCosts),
-		"tedi_call_costs",
-		false,
-	);
+	return new Subquery(query, fields, "tedi_call_costs", false);
 }
 export const reviewedCostMicros = sql<
 	number | null
