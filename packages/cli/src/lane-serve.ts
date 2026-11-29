@@ -1108,6 +1108,8 @@ export const MAX_FOLLOW_UP_TURNS = 5;
 export const MAX_DECLARATION_CORRECTION_TURNS = 1;
 /** How many bounded recovery rounds a completed turn waits for a failed turn-end follow-up read. */
 export const MAX_TURN_END_READ_RETRIES = 4;
+/** How many settlement attempts a single Attempt gets before lease renewal stops and canonical expiry reconciles it. */
+export const MAX_SETTLEMENT_RETRIES = 6;
 /**
  * How long a turn gets to end after it was asked to stop for an urgent
  * follow-up. Past it the runner says so in the run's log and goes on waiting:
@@ -11466,8 +11468,14 @@ ${message.body}`,
 				try {
 					lease.stop();
 					lease.stop = this.keepLease(receipt);
+					// A vanished run checkout cannot run git fetch; origin/main is
+					// shared with the dispatcher's source repository.
+					const workCommitsRepo =
+						receipt.repo && existsSync(receipt.repo)
+							? receipt.repo
+							: this.options.repo;
 					landed = await this.deps.workCommits(
-						receipt.repo ?? this.options.repo,
+						workCommitsRepo,
 						receipt.itemId,
 						receipt.baseCommit,
 					);
@@ -11527,8 +11535,12 @@ ${message.body}`,
 				? { expectedWorkItemVersion: receipt.version }
 				: undefined;
 		this.save(path, receipt);
-		const runnerChanges = receipt.repo
-			? await laneCommitChanges(receipt.repo, receipt.commits ?? [])
+		const statsRepo =
+			receipt.repo && existsSync(receipt.repo)
+				? receipt.repo
+				: this.options.repo;
+		const runnerChanges = statsRepo
+			? await laneCommitChanges(statsRepo, receipt.commits ?? [])
 			: null;
 		if (await this.deps.darkWake()) {
 			this.log("settlement-deferred", receipt.itemId, "macOS dark wake");
@@ -12277,6 +12289,23 @@ ${message.body}`,
 					"Interrupted run had no terminal outcome; local work retained";
 				await this.recordUnpushedCommits(receipt);
 				this.save(path, receipt);
+			}
+			if ((receipt.settlementRetries ?? 0) >= MAX_SETTLEMENT_RETRIES) {
+				// Stop renewing the lease once bounded settlement retries are
+				// exhausted so the canonical Attempt expires cleanly instead of
+				// keeping the Work permanently blocked.
+				receipt.recheckAt = Math.max(
+					Date.now() + 30_000,
+					Date.parse(attempt.expiresAt) + 5_000,
+				);
+				await this.recordUnpushedCommits(receipt);
+				this.save(path, receipt);
+				this.log(
+					"settlement-retry-exhausted",
+					receipt.itemId,
+					`Stopped renewing Attempt ${receipt.attemptId} after ${receipt.settlementRetries} settlement attempts; waiting for lease expiry at ${attempt.expiresAt}`,
+				);
+				return;
 			}
 			if (receipt.pendingCommitProof === undefined)
 				await this.renewLease(receipt);

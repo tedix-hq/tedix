@@ -37,6 +37,7 @@ import {
 	DISPATCHER_LOG_CAP_BYTES,
 	MIN_FREE_DISK_BYTES,
 	MAX_PREPARATIONS,
+	MAX_SETTLEMENT_RETRIES,
 	cleanupLaneWorktree,
 	installLaneDependencies,
 	laneLandingBrief,
@@ -14826,6 +14827,227 @@ describe("stale hold recovery", () => {
 		releases[0]!();
 		await dispatcher.drain();
 		expect(starts(events)).toHaveLength(1);
+	});
+	it("settles a failed Attempt via the dispatcher repository when its run checkout disappeared", async () => {
+		const root = mkdtempSync(join(tmpdir(), "tedix-missing-checkout-"));
+		const origin = join(root, "origin.git");
+		const repo = join(root, "repo");
+		const git = (args: string[], cwd = repo) => {
+			const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+			if (result.status !== 0)
+				throw new Error(result.stderr || `git ${args.join(" ")} failed`);
+			return result.stdout.trim();
+		};
+		try {
+			git(["init", "--bare", origin], root);
+			git(["init", "-b", "main", repo], root);
+			git(["config", "user.name", "Test"]);
+			git(["config", "user.email", "test@example.com"]);
+			git(["remote", "add", "origin", origin]);
+			writeFileSync(join(repo, "README.md"), "base\n");
+			git(["add", "README.md"]);
+			git(["commit", "-m", "Base commit"]);
+			const baseCommit = git(["rev-parse", "HEAD"]);
+			git(["push", "origin", "main"]);
+
+			const f = fixture();
+			f.items.splice(1);
+			f.config.repo = repo;
+			f.deps.workCommits = (targetRepo, workId, base) =>
+				mainWorkCommits(targetRepo, workId, base);
+			const dispatcher = f.restart();
+			const missingCheckout = join(f.dir, "runs", `${item().id}-2`, "repo");
+			const note = `Not continued after the runner restarted: its checkout ${missingCheckout} is gone. This Attempt ends and the Work starts again with a clean retry`;
+			writeFileSync(
+				receiptPath(f.dir),
+				JSON.stringify({
+					itemId: item().id,
+					version: 2,
+					phase: "settling",
+					outcome: "failed",
+					attemptId: "7c474293-712c-41ca-b3ac-a2b3ec2abd9b",
+					session: "opencode:ses_missing_checkout",
+					executorKey: "opencode-local-test",
+					admissionState: "admitted",
+					repo: missingCheckout,
+					baseCommit,
+					failure: {
+						category: "runner_error",
+						step: "preparation",
+						source: "runner",
+					},
+					note,
+					recheckAt: 0,
+				}),
+			);
+			f.control.history = {
+				data: [
+					attempt({
+						id: "7c474293-712c-41ca-b3ac-a2b3ec2abd9b",
+						externalSessionKey: "opencode:ses_missing_checkout",
+						outcome: null,
+						expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					}),
+				],
+				nextCursor: null,
+			};
+
+			await dispatcher.tick();
+			await dispatcher.drain();
+
+			const settles = f.events.filter((event) => event.verb === "settle");
+			expect(settles).toHaveLength(1);
+			expect(settles[0]!.env.TEDIX_AGENT_SESSION).toBe(
+				"opencode:ses_missing_checkout",
+			);
+			expect(settles[0]!.args[settles[0]!.args.indexOf("--outcome") + 1]).toBe(
+				"failed",
+			);
+			expect(settles[0]!.input?.complete).toBeUndefined();
+			expect(f.events.some(requestsCompletion)).toBe(false);
+			expect(receipt(f.dir)).toMatchObject({
+				phase: "deferred",
+				outcome: "failed",
+				settlementRetries: 1,
+				note,
+				failure: {
+					category: "runner_error",
+					step: "preparation",
+					source: "runner",
+				},
+			});
+			expect(logText(f.dir)).not.toContain('"settlement-proof-deferred"');
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("bounds failed settlement retries without disturbing an active Attempt", async () => {
+		const f = fixture();
+		f.items.splice(2);
+		const activeItem = f.items[1]!;
+		f.deps.workCommits = async () => {
+			throw new LaneCommitFetchError("missing repository");
+		};
+		const baseCli = f.deps.cli!;
+		f.deps.cli = async (args, ...rest) => {
+			if (args[5] === "dispatch-attempts" && args[6] === activeItem.id)
+				return { data: [], nextCursor: null } as never;
+			return (await baseCli(args, ...rest)) as never;
+		};
+		const dispatcher = f.restart();
+		const path = receiptPath(f.dir);
+		const missingCheckout = join(f.dir, "runs", `${item().id}-2`, "repo");
+		const note = `Not continued after the runner restarted: its checkout ${missingCheckout} is gone.`;
+		writeFileSync(
+			path,
+			JSON.stringify({
+				itemId: item().id,
+				version: 2,
+				phase: "settling",
+				outcome: "failed",
+				attemptId: "7c474293-712c-41ca-b3ac-a2b3ec2abd9b",
+				session: "opencode:ses_stuck",
+				executorKey: "opencode-local-test",
+				admissionState: "admitted",
+				repo: missingCheckout,
+				baseCommit: "a".repeat(40),
+				failure: {
+					category: "runner_error",
+					step: "preparation",
+					source: "runner",
+				},
+				note,
+				settlementRetries: MAX_SETTLEMENT_RETRIES,
+				recheckAt: 0,
+			}),
+		);
+		const expiresAt = new Date(Date.now() + 180_000).toISOString();
+		f.control.history = {
+			data: [
+				attempt({
+					id: "7c474293-712c-41ca-b3ac-a2b3ec2abd9b",
+					externalSessionKey: "opencode:ses_stuck",
+					outcome: null,
+					expiresAt,
+				}),
+			],
+			nextCursor: null,
+		};
+
+		// Start the second Work item so an active Attempt is running concurrently.
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		expect(
+			f.events
+				.filter((event) => event.verb === "start" && event.args[4] === "work")
+				.map((event) => event.args[6]),
+		).toEqual([activeItem.id]);
+
+		// Exhausted retries stop renewing the lease and do not call settle.
+		expect(
+			f.events.filter(
+				(event) =>
+					(event.verb === "heartbeat" || event.verb === "settle") &&
+					event.args[6] === item().id,
+			),
+		).toHaveLength(0);
+		expect(logText(f.dir)).toContain('"settlement-retry-exhausted"');
+		const paused = receipt(f.dir);
+		expect(paused).toMatchObject({
+			phase: "settling",
+			outcome: "failed",
+			settlementRetries: MAX_SETTLEMENT_RETRIES,
+			note,
+			attemptId: "7c474293-712c-41ca-b3ac-a2b3ec2abd9b",
+		});
+		expect(paused.recheckAt).toBeGreaterThanOrEqual(
+			Date.parse(expiresAt) + 5_000,
+		);
+
+		// Once the canonical lease elapses, fenced recovery reconciles the receipt
+		// to expired/deferred without fabricating completion or disturbing the live Attempt.
+		f.control.history = {
+			data: [
+				attempt({
+					id: "7c474293-712c-41ca-b3ac-a2b3ec2abd9b",
+					externalSessionKey: "opencode:ses_stuck",
+					outcome: null,
+					expiresAt: new Date(Date.now() - 5_000).toISOString(),
+				}),
+			],
+			nextCursor: null,
+		};
+		paused.recheckAt = 0;
+		writeFileSync(path, JSON.stringify(paused));
+		await dispatcher.tick();
+		expect(receipt(f.dir)).toMatchObject({
+			phase: "deferred",
+			outcome: "expired",
+			note,
+			attemptId: "7c474293-712c-41ca-b3ac-a2b3ec2abd9b",
+		});
+		expect(receipt(f.dir).recheckAt).toBeUndefined();
+		expect(logText(f.dir)).toContain('"settlement-expired"');
+		expect(
+			f.events.filter(
+				(event) => event.verb === "settle" && event.args[6] === item().id,
+			),
+		).toHaveLength(0);
+		expect(f.events.some(requestsCompletion)).toBe(false);
+
+		// Active Attempt on the second Work item is still live and completes normally.
+		expect(
+			f.events.filter(
+				(event) => event.verb === "settle" && event.args[6] === activeItem.id,
+			),
+		).toHaveLength(0);
+		f.releases[0]!();
+		await dispatcher.drain();
+		expect(
+			f.events.filter(
+				(event) => event.verb === "settle" && event.args[6] === activeItem.id,
+			),
+		).toHaveLength(1);
 	});
 	it("logs one line and provisions fresh when the retained run folder is gone", async () => {
 		const { dispatcher, dir, items, control, releases, events } = fixture();
