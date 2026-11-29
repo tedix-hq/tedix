@@ -253,14 +253,12 @@ export async function recordConnectionGrant(
 				eq(connectionInstances.id, params.id),
 				ownerPredicate(params.owner),
 				eq(connectionInstances.providerId, params.providerId),
-				...(params.tokenSub
-					? [
-							or(
-								isNull(connectionInstances.tokenSub),
-								eq(connectionInstances.tokenSub, params.tokenSub),
-							),
-						]
-					: []),
+				params.tokenSub
+					? or(
+							isNull(connectionInstances.tokenSub),
+							eq(connectionInstances.tokenSub, params.tokenSub),
+						)
+					: isNull(connectionInstances.tokenSub),
 			),
 		)
 		.returning();

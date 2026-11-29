@@ -7,6 +7,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	SESSION_BROKER_AUTHORIZE_PATH,
 	SESSION_BROKER_ORIGIN,
@@ -45,6 +46,10 @@ export function connectionFailureMessage(reason?: string): string {
 			return "This connection was not started from your own sign-in, so it was not completed. Start the connection again from your workspace.";
 		case "ticket_rejected":
 			return "This connection could not be completed from your sign-in: it was started by someone else, already completed, or took too long. Start it again.";
+		case "grant_unverified":
+			return "Tedix could not verify a working connection for this account. Start again and choose the account you want to connect.";
+		case "account_identity_mismatch":
+			return "The provider returned a different account. Reconnect with the original account or add a separate account.";
 		default:
 			return "The provider could not be connected.";
 	}
@@ -72,12 +77,41 @@ interface ConnectionFlow {
  */
 export async function redeemConnectionFlow(
 	flow: ConnectionFlow,
-): Promise<"ticket_missing" | "ticket_rejected" | null> {
+): Promise<
+	| "ticket_missing"
+	| "ticket_rejected"
+	| "grant_unverified"
+	| "account_identity_mismatch"
+	| null
+> {
 	if (!flow.ticket) return "ticket_missing";
 	try {
-		await osApi.connections.redeemConnectTicket({ ticket: flow.ticket });
+		const result = await osApi.connections.redeemConnectTicket({
+			ticket: flow.ticket,
+		});
+		if (
+			result.appId !== flow.appId ||
+			result.scope !== flow.effectiveScope ||
+			result.connectionInstanceId !== (flow.connectionInstanceId ?? null)
+		)
+			return "ticket_rejected";
+		if (flow.connectionInstanceId && !result.recorded)
+			return "grant_unverified";
 		return null;
-	} catch {
+	} catch (error) {
+		if (
+			flow.connectionInstanceId &&
+			isRecord(error) &&
+			error.code === "CONFLICT" &&
+			isRecord(error.data)
+		) {
+			const { reason } = error.data;
+			if (
+				reason === "account_identity_mismatch" ||
+				reason === "grant_unverified"
+			)
+				return reason;
+		}
 		return "ticket_rejected";
 	}
 }
@@ -448,12 +482,12 @@ export async function startOauthConnect(input: {
  */
 export async function startNamedOauthConnect(input: {
 	appId: string;
-	effectiveScope?: "user" | "tenant";
+	effectiveScope: "user" | "tenant";
 	label?: string;
 }): Promise<{ connectionInstanceId: string } | undefined> {
 	const flow: ConnectionFlow = {
 		appId: input.appId,
-		effectiveScope: input.effectiveScope ?? "user",
+		effectiveScope: input.effectiveScope,
 		nonce: crypto.randomUUID(),
 	};
 	let popup = openConnectPopup(flow);

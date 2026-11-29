@@ -10,10 +10,12 @@ const mocks = vi.hoisted(() => ({
 	instance: vi.fn(),
 	organization: vi.fn(),
 	personal: vi.fn(),
+	tenant: vi.fn(),
 	record: vi.fn(),
 }));
 vi.mock("@tedix/auth/connections", async (load) => ({
 	...(await load<object>()),
+	fetchNamedTenantConnectionToken: mocks.tenant,
 	fetchPersonalConnectionToken: mocks.personal,
 }));
 vi.mock("@tedix/db/queries/connection-connect-tickets", () => ({
@@ -208,6 +210,69 @@ describe("staged connect tickets", () => {
 			connectionInstanceId: slot,
 			recorded: true,
 		});
+		expect(mocks.tenant).not.toHaveBeenCalled();
+	});
+
+	it.each([null, "original-subject"])(
+		"records an organization account independently of its resource limits (previous subject %s)",
+		async (tokenSub) => {
+			const ticket = staged({ scope: "tenant", connectionInstanceId: slot });
+			mocks.byHash.mockResolvedValue(ticket);
+			mocks.redeem.mockResolvedValue({ ...ticket, status: "redeemed" });
+			mocks.instance.mockResolvedValue({
+				id: slot,
+				allowedResources: [],
+				tokenSub,
+				tokenIds: tokenSub ? ["old-grant"] : [],
+			});
+			mocks.organization.mockResolvedValue({ descopeTenantId: "tenant-1" });
+			mocks.tenant.mockResolvedValue({
+				id: "token-1",
+				accessToken: "opaque",
+				tokenSub: "original-subject",
+			});
+			await expect(
+				call(
+					redeemConnectTicket,
+					{ ticket: "raw-ticket" },
+					{
+						context: context("user-1", ["apps:read", "integrations:manage"]),
+					},
+				),
+			).resolves.toMatchObject({
+				scope: "tenant",
+				connectionInstanceId: slot,
+				recorded: true,
+			});
+			expect(mocks.tenant).toHaveBeenCalledWith(expect.anything(), {
+				appId: "fictional-mail",
+				tenantId: "tenant-1",
+				externalIdentifier: `tedix_${slot}`,
+			});
+			expect(mocks.personal).not.toHaveBeenCalled();
+			expect(mocks.record).toHaveBeenCalledWith(expect.anything(), {
+				owner: { organizationId: "org-1" },
+				providerId: "fictional-mail",
+				id: slot,
+				tokenId: "token-1",
+				tokenSub: "original-subject",
+			});
+		},
+	);
+
+	it("requires current integration permission before consuming an organization ticket", async () => {
+		mocks.byHash.mockResolvedValue(
+			staged({ scope: "tenant", connectionInstanceId: slot }),
+		);
+		await expect(
+			call(
+				redeemConnectTicket,
+				{ ticket: "raw-ticket" },
+				{ context: context() },
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.redeem).not.toHaveBeenCalled();
+		expect(mocks.tenant).not.toHaveBeenCalled();
 	});
 	it.each([
 		{ tokenIds: [] as string[], tokenSub: null },
@@ -270,24 +335,25 @@ describe("staged connect tickets", () => {
 		},
 	);
 
-	it.each([null, { accessToken: "opaque" }])(
-		"does not activate a missing or unidentified vault grant %j",
-		async (token) => {
-			mocks.byHash.mockResolvedValue(staged({ connectionInstanceId: slot }));
-			mocks.redeem.mockResolvedValue(
-				staged({ connectionInstanceId: slot, status: "redeemed" }),
-			);
-			mocks.personal.mockResolvedValue(token);
-			await expect(
-				call(
-					redeemConnectTicket,
-					{ ticket: "raw-ticket" },
-					{ context: context() },
-				),
-			).resolves.toMatchObject({ recorded: false });
-			expect(mocks.record).not.toHaveBeenCalled();
-		},
-	);
+	it.each([
+		null,
+		{ accessToken: "opaque" },
+		{ id: "expired", accessToken: "opaque", reconnectNeeded: true },
+	])("does not activate an unavailable vault grant %j", async (token) => {
+		mocks.byHash.mockResolvedValue(staged({ connectionInstanceId: slot }));
+		mocks.redeem.mockResolvedValue(
+			staged({ connectionInstanceId: slot, status: "redeemed" }),
+		);
+		mocks.personal.mockResolvedValue(token);
+		await expect(
+			call(
+				redeemConnectTicket,
+				{ ticket: "raw-ticket" },
+				{ context: context() },
+			),
+		).resolves.toMatchObject({ recorded: false });
+		expect(mocks.record).not.toHaveBeenCalled();
+	});
 
 	it.each([undefined, "other-subject"])(
 		"preserves the slot identity pin when the redeemed grant subject is %s",
@@ -312,7 +378,12 @@ describe("staged connect tickets", () => {
 					{ ticket: "raw-ticket" },
 					{ context: context() },
 				),
-			).rejects.toMatchObject({ code: "CONFLICT" });
+			).rejects.toMatchObject({
+				code: "CONFLICT",
+				data: {
+					reason: tokenSub ? "account_identity_mismatch" : "grant_unverified",
+				},
+			});
 			expect(mocks.record).not.toHaveBeenCalled();
 		},
 	);
@@ -329,6 +400,9 @@ describe("staged connect tickets", () => {
 				{ ticket: "raw-ticket" },
 				{ context: context() },
 			),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { reason: "grant_unverified" },
+		});
 	});
 });

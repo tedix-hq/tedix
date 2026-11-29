@@ -61,7 +61,16 @@ it("delivers the completion even when redemption resolves only after the fake cl
 	redeem.mockImplementation(
 		() =>
 			new Promise((resolve) => {
-				setTimeout(() => resolve({ appId: "provider", recorded: false }), 80);
+				setTimeout(
+					() =>
+						resolve({
+							appId: "provider",
+							scope: "tenant",
+							connectionInstanceId: null,
+							recorded: false,
+						}),
+					80,
+				);
 			}),
 	);
 	const flow = {

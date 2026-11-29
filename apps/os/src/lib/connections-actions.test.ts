@@ -208,45 +208,74 @@ describe("startOauthConnect", () => {
 		});
 	});
 
-	it("opens Add account synchronously before creating its slot and routes the exact result", async () => {
-		createInstanceMock.mockImplementationOnce(async () => {
+	it.each(["user", "tenant"] as const)(
+		"creates and reconnects the selected %s slot for the same provider",
+		async (scope) => {
+			createInstanceMock.mockImplementationOnce(async () => {
+				expect(open).toHaveBeenCalledOnce();
+				return { id: "11111111-1111-4111-8111-111111111111" };
+			});
+			const started = startNamedOauthConnect({
+				appId: "acme-api",
+				effectiveScope: scope,
+			});
 			expect(open).toHaveBeenCalledOnce();
-			return { id: "11111111-1111-4111-8111-111111111111" };
-		});
-		const started = startNamedOauthConnect({ appId: "acme-api" });
-		expect(open).toHaveBeenCalledOnce();
-		expect(createInstanceMock).toHaveBeenCalledWith({
-			appId: "acme-api",
-			label: "Account",
-			scope: "user",
-		});
-		await flush();
-		const flow = JSON.parse(popup!.sessionStorage.getItem(CONNECT_FLOW_KEY)!);
-		expect(flow.connectionInstanceId).toBe(
-			"11111111-1111-4111-8111-111111111111",
-		);
-		expect(
-			JSON.parse(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body)),
-		).toMatchObject({
-			appId: "acme-api",
-			connectionInstanceId: flow.connectionInstanceId,
-		});
-		const settled = vi.fn();
-		started.then(settled);
-		postCompletion(ORIGIN, popup!, { connectionInstanceId: "wrong-slot" });
-		postCompletion(ORIGIN, popup!, { connectionInstanceId: undefined });
-		await flush();
-		expect(settled).not.toHaveBeenCalled();
-		postCompletion(ORIGIN, popup!);
-		await expect(started).resolves.toEqual({
-			connectionInstanceId: flow.connectionInstanceId,
-		});
-	});
+			expect(createInstanceMock).toHaveBeenCalledWith({
+				appId: "acme-api",
+				label: "Account",
+				scope,
+			});
+			await flush();
+			const flow = JSON.parse(popup!.sessionStorage.getItem(CONNECT_FLOW_KEY)!);
+			expect(flow.connectionInstanceId).toBe(
+				"11111111-1111-4111-8111-111111111111",
+			);
+			const target = {
+				appId: "acme-api",
+				connectionInstanceId: flow.connectionInstanceId,
+			};
+			const expectedBridge = {
+				...target,
+				...(scope === "tenant"
+					? { tenantLevel: true, tenantId: "T-acme" }
+					: {}),
+				options: { redirectUrl: `${ORIGIN}/oauth/callback` },
+			};
+			expect(
+				JSON.parse(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body)),
+			).toEqual(expectedBridge);
+			expect(stageTicketMock).toHaveBeenLastCalledWith({ ...target, scope });
+			const settled = vi.fn();
+			started.then(settled);
+			postCompletion(ORIGIN, popup!, { connectionInstanceId: "wrong-slot" });
+			postCompletion(ORIGIN, popup!, { connectionInstanceId: undefined });
+			await flush();
+			expect(settled).not.toHaveBeenCalled();
+			postCompletion(ORIGIN, popup!);
+			await expect(started).resolves.toEqual({
+				connectionInstanceId: flow.connectionInstanceId,
+			});
+
+			const reconnect = startOauthConnect({ ...target, effectiveScope: scope });
+			await flush();
+			expect(stageTicketMock).toHaveBeenLastCalledWith({ ...target, scope });
+			expect(
+				JSON.parse(String(vi.mocked(fetch).mock.calls[3]?.[1]?.body)),
+			).toEqual(expectedBridge);
+			postCompletion(ORIGIN, popup!);
+			await reconnect;
+			expect(createInstanceMock).toHaveBeenCalledOnce();
+		},
+	);
 
 	it("does not report blocked-popup navigation as completed sign-in", async () => {
 		popup = null;
 		await expect(
-			startNamedOauthConnect({ appId: "acme-api", label: " Work " }),
+			startNamedOauthConnect({
+				appId: "acme-api",
+				effectiveScope: "user",
+				label: " Work ",
+			}),
 		).resolves.toBeUndefined();
 		expect(createInstanceMock).toHaveBeenCalledWith({
 			appId: "acme-api",
@@ -258,16 +287,19 @@ describe("startOauthConnect", () => {
 
 	it("closes the blank popup when slot creation fails without starting OAuth", async () => {
 		createInstanceMock.mockRejectedValueOnce(new Error("No slot available"));
-		await expect(startNamedOauthConnect({ appId: "acme-api" })).rejects.toThrow(
-			"No slot available",
-		);
+		await expect(
+			startNamedOauthConnect({ appId: "acme-api", effectiveScope: "user" }),
+		).rejects.toThrow("No slot available");
 		expect(popup!.closed).toBe(true);
 		expect(fetch).not.toHaveBeenCalled();
 		expect(disconnectProviderMock).not.toHaveBeenCalled();
 	});
 
 	it("retains a cancelled slot for retry without deleting a possibly written grant", async () => {
-		const started = startNamedOauthConnect({ appId: "acme-api" });
+		const started = startNamedOauthConnect({
+			appId: "acme-api",
+			effectiveScope: "user",
+		});
 		await flush();
 		postFailure(ORIGIN, popup!, "consent_denied");
 		await expect(started).rejects.toThrow("cancelled or denied");
@@ -276,7 +308,10 @@ describe("startOauthConnect", () => {
 	});
 
 	it("does not force navigation after the person closes the blank Add account popup", async () => {
-		const started = startNamedOauthConnect({ appId: "acme-api" });
+		const started = startNamedOauthConnect({
+			appId: "acme-api",
+			effectiveScope: "user",
+		});
 		popup!.close();
 		await expect(started).rejects.toThrow(CONNECT_POPUP_ABANDONED_REASON);
 		expect(fetch).not.toHaveBeenCalled();
@@ -291,7 +326,7 @@ describe("startOauthConnect", () => {
 			return initialSet(key, value);
 		};
 		await expect(
-			startNamedOauthConnect({ appId: "acme-api" }),
+			startNamedOauthConnect({ appId: "acme-api", effectiveScope: "user" }),
 		).resolves.toBeUndefined();
 		expect(popup!.closed).toBe(true);
 		expect(location.href).toBe(CONSENT_URL);

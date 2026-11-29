@@ -121,44 +121,93 @@ describe("oauth callback correlation", () => {
 		window.sessionStorage.clear();
 	});
 
-	it("redeems the staged ticket once over the signed-in session, then reports its flow and closes", async () => {
-		vi.useFakeTimers();
-		const postMessage = vi.fn();
-		const close = vi.fn();
-		vi.stubGlobal("opener", { postMessage });
-		vi.stubGlobal("close", close);
-		redeem.mockResolvedValue({ appId: "provider", recorded: false });
-		const flow = {
-			nonce: "unique",
-			appId: "provider",
-			effectiveScope: "tenant",
-			ticket: "raw-ticket",
-		};
-		window.sessionStorage.setItem(CONNECT_FLOW_KEY, JSON.stringify(flow));
-		const { container, root } = await render();
-		try {
-			await actUntil(() => postMessage.mock.calls.length === 1);
-			expect(postMessage).toHaveBeenCalledTimes(1);
-			expect(redeem).toHaveBeenCalledTimes(1);
-			expect(redeem).toHaveBeenCalledWith({ ticket: "raw-ticket" });
-			expect(container.querySelector('[role="status"]')).not.toBeNull();
-			expect(container.textContent).toContain("Authorization returned");
-			expect(postMessage).toHaveBeenCalledWith(
-				{
-					type: CONNECTION_COMPLETE_MESSAGE,
-					nonce: "unique",
-					appId: "provider",
-					effectiveScope: "tenant",
-				},
-				window.location.origin,
+	it.each(["user", "tenant"] as const)(
+		"redeems the named %s ticket once, then reports its flow and closes",
+		async (scope) => {
+			vi.useFakeTimers();
+			const postMessage = vi.fn();
+			const close = vi.fn();
+			vi.stubGlobal("opener", { postMessage });
+			vi.stubGlobal("close", close);
+			redeem.mockResolvedValue({
+				appId: "provider",
+				scope,
+				connectionInstanceId: "slot",
+				recorded: true,
+			});
+			const flow = {
+				nonce: "unique",
+				appId: "provider",
+				effectiveScope: scope,
+				connectionInstanceId: "slot",
+				ticket: "raw-ticket",
+			};
+			window.sessionStorage.setItem(CONNECT_FLOW_KEY, JSON.stringify(flow));
+			const { container, root } = await render();
+			try {
+				await actUntil(() => postMessage.mock.calls.length === 1);
+				expect(postMessage).toHaveBeenCalledTimes(1);
+				expect(redeem).toHaveBeenCalledTimes(1);
+				expect(redeem).toHaveBeenCalledWith({ ticket: "raw-ticket" });
+				expect(container.querySelector('[role="status"]')).not.toBeNull();
+				expect(container.textContent).toContain("Authorization returned");
+				expect(postMessage).toHaveBeenCalledWith(
+					{
+						type: CONNECTION_COMPLETE_MESSAGE,
+						nonce: "unique",
+						appId: "provider",
+						effectiveScope: scope,
+						connectionInstanceId: "slot",
+					},
+					window.location.origin,
+				);
+				expect(window.sessionStorage.getItem(CONNECT_FLOW_KEY)).toBeNull();
+				act(() => vi.advanceTimersByTime(2000));
+				expect(close).toHaveBeenCalledTimes(1);
+			} finally {
+				act(() => root.unmount());
+			}
+		},
+	);
+
+	it.each([
+		{ scope: "user", recorded: false, expected: "grant_unverified" },
+		{ scope: "tenant", recorded: true, expected: "ticket_rejected" },
+	])(
+		"rejects a named result with scope $scope and recorded $recorded",
+		async ({ scope, recorded, expected }) => {
+			vi.useFakeTimers();
+			const postMessage = vi.fn();
+			vi.stubGlobal("opener", { postMessage });
+			redeem.mockResolvedValue({
+				appId: "provider",
+				scope,
+				connectionInstanceId: "slot",
+				recorded,
+			});
+			const flow = {
+				nonce: "unique",
+				appId: "provider",
+				effectiveScope: "user",
+				connectionInstanceId: "slot",
+			};
+			window.sessionStorage.setItem(
+				CONNECT_FLOW_KEY,
+				JSON.stringify({ ...flow, ticket: "raw-ticket" }),
 			);
-			expect(window.sessionStorage.getItem(CONNECT_FLOW_KEY)).toBeNull();
-			act(() => vi.advanceTimersByTime(2000));
-			expect(close).toHaveBeenCalledTimes(1);
-		} finally {
-			act(() => root.unmount());
-		}
-	});
+			const { container, root } = await render();
+			try {
+				await actUntil(() => postMessage.mock.calls.length === 1);
+				expect(container.textContent).toContain("Not connected");
+				expect(postMessage).toHaveBeenCalledWith(
+					{ type: CONNECTION_FAILED_MESSAGE, ...flow, reason: expected },
+					window.location.origin,
+				);
+			} finally {
+				act(() => root.unmount());
+			}
+		},
+	);
 
 	it("reports a provider failure without redeeming anything", async () => {
 		vi.useFakeTimers();
@@ -228,41 +277,60 @@ describe("oauth callback correlation", () => {
 		}
 	});
 
-	it("keeps a rejected ticket visible and tells the opener", async () => {
-		vi.useFakeTimers();
-		const postMessage = vi.fn();
-		const close = vi.fn();
-		vi.stubGlobal("opener", { postMessage });
-		vi.stubGlobal("close", close);
-		redeem.mockRejectedValue(new Error("FORBIDDEN"));
-		const flow = {
-			nonce: "unique",
-			appId: "provider",
-			effectiveScope: "user",
-			ticket: "someone-elses-ticket",
-		};
-		window.sessionStorage.setItem(CONNECT_FLOW_KEY, JSON.stringify(flow));
-		const { container, root } = await render();
-		try {
-			await actUntil(() => postMessage.mock.calls.length === 1);
-			expect(container.textContent).toContain("Not connected");
-			expect(container.textContent).toContain("started by someone else");
-			expect(postMessage).toHaveBeenCalledWith(
-				{
-					type: CONNECTION_FAILED_MESSAGE,
-					nonce: "unique",
-					appId: "provider",
-					effectiveScope: "user",
-					reason: "ticket_rejected",
-				},
-				window.location.origin,
-			);
-			act(() => vi.advanceTimersByTime(2000));
-			expect(close).not.toHaveBeenCalled();
-		} finally {
-			act(() => root.unmount());
-		}
-	});
+	it.each([
+		{
+			error: { code: "FORBIDDEN" },
+			message: "started by someone else",
+			reason: "ticket_rejected",
+		},
+		{
+			error: {
+				code: "CONFLICT",
+				data: { reason: "account_identity_mismatch" },
+			},
+			message: "Reconnect with the original account",
+			reason: "account_identity_mismatch",
+		},
+	])(
+		"keeps $reason visible and tells the opener",
+		async ({ error, message, reason }) => {
+			vi.useFakeTimers();
+			const postMessage = vi.fn();
+			const close = vi.fn();
+			vi.stubGlobal("opener", { postMessage });
+			vi.stubGlobal("close", close);
+			redeem.mockRejectedValue(error);
+			const flow = {
+				nonce: "unique",
+				appId: "provider",
+				effectiveScope: "user",
+				connectionInstanceId: "slot",
+				ticket: "someone-elses-ticket",
+			};
+			window.sessionStorage.setItem(CONNECT_FLOW_KEY, JSON.stringify(flow));
+			const { container, root } = await render();
+			try {
+				await actUntil(() => postMessage.mock.calls.length === 1);
+				expect(container.textContent).toContain("Not connected");
+				expect(container.textContent).toContain(message);
+				expect(postMessage).toHaveBeenCalledWith(
+					{
+						type: CONNECTION_FAILED_MESSAGE,
+						nonce: "unique",
+						appId: "provider",
+						effectiveScope: "user",
+						connectionInstanceId: "slot",
+						reason,
+					},
+					window.location.origin,
+				);
+				act(() => vi.advanceTimersByTime(2000));
+				expect(close).not.toHaveBeenCalled();
+			} finally {
+				act(() => root.unmount());
+			}
+		},
+	);
 
 	it("keeps a native CIMD failure visible and reports its reason", async () => {
 		vi.useFakeTimers();
@@ -314,7 +382,12 @@ describe("oauth callback correlation", () => {
 		});
 		redeem.mockImplementation(async () => {
 			order.push("redeem");
-			return { appId: "provider", recorded: false };
+			return {
+				appId: "provider",
+				scope: "tenant",
+				connectionInstanceId: null,
+				recorded: false,
+			};
 		});
 		const flow = {
 			nonce: "relayed",

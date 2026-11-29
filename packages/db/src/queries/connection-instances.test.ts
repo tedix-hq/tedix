@@ -133,6 +133,13 @@ describe("personal connection instances on D1", () => {
 				tokenId: "wrong",
 			}),
 		).toEqual([]);
+		expect(
+			await recordConnectionGrant(db, {
+				...grant,
+				tokenSub: undefined,
+				tokenId: "unverified",
+			}),
+		).toEqual([]);
 		await clearConnectionGrants(db, { userId: "alice" }, "a");
 		const row = await getConnectionInstance(
 			db,

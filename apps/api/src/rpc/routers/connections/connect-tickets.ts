@@ -1,5 +1,8 @@
 import { base64UrlEncode } from "@tedix/auth/utils";
-import { fetchPersonalConnectionToken } from "@tedix/auth/connections";
+import {
+	fetchNamedTenantConnectionToken,
+	fetchPersonalConnectionToken,
+} from "@tedix/auth/connections";
 import {
 	getConnectionConnectTicketByHash,
 	redeemConnectionConnectTicket,
@@ -15,15 +18,12 @@ import {
 	AUTHZ,
 	type BaseContext,
 	createError,
+	createErrorWithData,
 	ErrorCodes,
 	userHoldsPermission,
 } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
-import {
-	authedOs,
-	fetchNamedConnection,
-	requireUserId,
-} from "./policy-resolution";
+import { authedOs, requireUserId } from "./policy-resolution";
 
 /** Long enough for a provider consent round trip, short enough to bound replay. */
 export const CONNECT_TICKET_TTL_MS = 10 * 60 * 1000;
@@ -108,6 +108,7 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 				ErrorCodes.FORBIDDEN,
 				"This connection took too long; start it again",
 			);
+		const owner = connectOwner(context, staged.scope);
 		const redeemed = await redeemConnectionConnectTicket(context.db, {
 			id: staged.id,
 			organizationId,
@@ -119,43 +120,31 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 				ErrorCodes.CONFLICT,
 				"This connection was already completed",
 			);
-		let recorded = false;
-		if (redeemed.connectionInstanceId && redeemed.scope === "user") {
-			const owner = { userId };
-			const instance = await getConnectionInstance(
-				context.db,
-				owner,
-				redeemed.connectionInstanceId,
-				redeemed.providerId,
-			);
-			if (!instance)
-				throw createError(ErrorCodes.NOT_FOUND, "Account not found");
-			const token = await fetchPersonalConnectionToken(context.env, {
-				appId: redeemed.providerId,
+		const result = {
+			appId: redeemed.providerId,
+			scope: redeemed.scope,
+			connectionInstanceId: redeemed.connectionInstanceId,
+			recorded: false,
+		};
+		if (!redeemed.connectionInstanceId) return result;
+		const instance = await getConnectionInstance(
+			context.db,
+			owner,
+			redeemed.connectionInstanceId,
+			redeemed.providerId,
+		);
+		if (!instance) throw createError(ErrorCodes.NOT_FOUND, "Account not found");
+		const selection = {
+			appId: redeemed.providerId,
+			externalIdentifier: `tedix_${instance.id}`,
+		};
+		let token;
+		if (redeemed.scope === "user") {
+			token = await fetchPersonalConnectionToken(context.env, {
+				...selection,
 				userId,
-				externalIdentifier: `tedix_${instance.id}`,
 			});
-			if (token?.id) {
-				if (instance.tokenSub && token.tokenSub !== instance.tokenSub)
-					throw createError(
-						ErrorCodes.CONFLICT,
-						"Account identity changed during verification",
-					);
-				const grants = await recordConnectionGrant(context.db, {
-					owner,
-					providerId: redeemed.providerId,
-					id: instance.id,
-					tokenId: token.id,
-					tokenSub: token.tokenSub,
-				});
-				if (!grants.length)
-					throw createError(
-						ErrorCodes.CONFLICT,
-						"Account identity changed during verification",
-					);
-				recorded = true;
-			}
-		} else if (redeemed.connectionInstanceId) {
+		} else {
 			const organization = await getOrganizationById(
 				context.db,
 				organizationId,
@@ -165,20 +154,52 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 					ErrorCodes.NOT_FOUND,
 					"Organization connection target unavailable",
 				);
-			const owner = { organizationId, tenantId: organization.descopeTenantId };
-			recorded = Boolean(
-				await fetchNamedConnection(
-					context,
-					owner,
-					redeemed.providerId,
-					redeemed.connectionInstanceId,
-				),
-			);
+			token = await fetchNamedTenantConnectionToken(context.env, {
+				...selection,
+				tenantId: organization.descopeTenantId,
+			});
 		}
-		return {
-			appId: redeemed.providerId,
-			scope: redeemed.scope,
-			connectionInstanceId: redeemed.connectionInstanceId,
-			recorded,
-		};
+		if (!token?.id) return result;
+		if (instance.tokenSub && token.tokenSub !== instance.tokenSub)
+			throw namedGrantConflict(
+				result.scope,
+				token.tokenSub ? "subject_mismatch" : "subject_missing",
+			);
+		if (
+			!token.accessToken ||
+			token.reconnectNeeded ||
+			(token.expiresAt !== undefined && token.expiresAt * 1000 <= Date.now())
+		)
+			return result;
+		const grants = await recordConnectionGrant(context.db, {
+			owner,
+			providerId: redeemed.providerId,
+			id: instance.id,
+			tokenId: token.id,
+			tokenSub: token.tokenSub,
+		});
+		if (!grants.length)
+			throw namedGrantConflict(result.scope, "grant_write_rejected");
+		return { ...result, recorded: true };
 	});
+
+function namedGrantConflict(
+	scope: "user" | "tenant",
+	phase: "subject_missing" | "subject_mismatch" | "grant_write_rejected",
+) {
+	console.warn({
+		event: "connection.named_grant_verification_conflict",
+		scope,
+		phase,
+	});
+	return createErrorWithData(
+		ErrorCodes.CONFLICT,
+		"Account identity changed during verification",
+		{
+			reason:
+				phase === "subject_mismatch"
+					? "account_identity_mismatch"
+					: "grant_unverified",
+		},
+	);
+}
