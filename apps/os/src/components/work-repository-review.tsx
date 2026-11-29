@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
 	WorkAttemptRepositoryLifecycleSchema,
 	WorkAttemptRepositorySchema,
+	type WorkAttemptRepositoryLifecycle,
 	type WorkRepositoryReviewResult,
 } from "@tedix/api-contract/schemas/work-items";
 import { Link } from "@/components/kumo/link";
@@ -39,6 +40,49 @@ function FileContent({ file }: { file: WorkRepositoryReviewResult["head"] }) {
 		<pre className="m-0 max-h-96 overflow-auto whitespace-pre text-xs">
 			<code>{file.text}</code>
 		</pre>
+	);
+}
+
+function AttemptReceipts({
+	lifecycle,
+	currentHeadRevision,
+}: {
+	lifecycle: WorkAttemptRepositoryLifecycle;
+	currentHeadRevision: string | null | undefined;
+}) {
+	const stale =
+		currentHeadRevision !== null &&
+		currentHeadRevision !== undefined &&
+		currentHeadRevision !== lifecycle.headRevision;
+	return (
+		<section aria-label="Attempt receipts" className="grid gap-1">
+			<Text role="label" tone="secondary">
+				Review: {lifecycle.review.status}
+				{lifecycle.review.reviewedAt ? ` · ${lifecycle.review.reviewedAt}` : ""}
+				{lifecycle.review.evidenceRef
+					? ` · ${lifecycle.review.evidenceRef}`
+					: ""}
+			</Text>
+			<Text role="label" tone="mono-secondary" className="break-all">
+				{lifecycle.merge.status === "merged"
+					? `Pushed to ${lifecycle.merge.repository} (${lifecycle.merge.canonicalLedger}) · ${lifecycle.merge.commitSha} · ${lifecycle.merge.mergedAt}`
+					: "Not pushed to a canonical branch"}
+			</Text>
+			<Text role="label" tone="mono-secondary" className="break-all">
+				{lifecycle.deployment.status === "not_deployed"
+					? "Not deployed"
+					: `${lifecycle.deployment.status === "deployed" ? "Deployed" : "Deployment failed"} · ${lifecycle.deployment.surface} · ${lifecycle.deployment.revision} · ${lifecycle.deployment.observedAt}`}
+				{lifecycle.deployment.evidenceRef
+					? ` · ${lifecycle.deployment.evidenceRef}`
+					: ""}
+			</Text>
+			{stale ? (
+				<Text role="label" tone="warning" className="break-all">
+					The repository head moved past this reviewed result:{" "}
+					{currentHeadRevision}
+				</Text>
+			) : null}
+		</section>
 	);
 }
 
@@ -161,10 +205,18 @@ export function WorkRepositoryReview({
 							className="mt-2 grid min-w-0 gap-3"
 						>
 							<Text role="label" tone="secondary">
-								Immutable recorded result. Review and deployment receipts are
-								separate.
+								Immutable recorded result, pinned to the exact reviewed head.
 							</Text>
 							<Text role="label" tone="mono-secondary" className="break-all">
+								Repository:{" "}
+								{repository.success
+									? `${repository.data.repositoryName}${repository.data.defaultBranch ? ` · ${repository.data.defaultBranch}` : ""}${
+											repository.data.mode === "fork"
+												? ` · fork of ${repository.data.sourceRepositoryName}:${repository.data.sourceRef}`
+												: ""
+										}`
+									: "Unavailable"}
+								<br />
 								Base:{" "}
 								{repository.success
 									? (repository.data.baseRevision ?? "Empty repository")
@@ -172,6 +224,15 @@ export function WorkRepositoryReview({
 								<br />
 								Result: {head}
 							</Text>
+							{lifecycle.success ? (
+								<AttemptReceipts
+									lifecycle={lifecycle.data}
+									currentHeadRevision={
+										tree.data?.currentHeadRevision ??
+										comparison.data?.currentHeadRevision
+									}
+								/>
+							) : null}
 							<div className="flex flex-wrap gap-2">
 								<Button
 									size="sm"

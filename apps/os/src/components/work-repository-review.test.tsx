@@ -42,7 +42,11 @@ const work = "11111111-1111-4111-8111-111111111111",
 	admission = "33333333-3333-4333-8333-333333333333";
 const base = "a".repeat(40),
 	head = "b".repeat(40);
-function attempt() {
+function attempt(): {
+	id: string;
+	finishedAt: string;
+	metadata: Record<string, unknown>;
+} {
 	return {
 		id: attemptId,
 		finishedAt: "2026-11-03T17:00:00.000Z",
@@ -220,6 +224,63 @@ describe("retained repository result", () => {
 		await vi.waitFor(() => {
 			expect(host.textContent).toContain("before");
 			expect(host.textContent).toContain("after");
+		});
+	});
+	it("shows the recorded receipts and flags a moved repository head", async () => {
+		const moved = "e".repeat(40);
+		const value = attempt();
+		value.metadata.repositoryLifecycle = {
+			version: 1,
+			headRevision: head,
+			review: {
+				status: "approved",
+				evidenceRef: "evidence:1",
+				reviewedAt: "2026-11-03T16:30:00.000Z",
+			},
+			merge: {
+				status: "merged",
+				canonicalLedger: "github_main",
+				repository: "tedix",
+				commitSha: head,
+				mergedAt: "2026-11-03T16:45:00.000Z",
+			},
+			deployment: {
+				status: "deployed",
+				surface: "tedix-api",
+				revision: head.slice(0, 12),
+				evidenceRef: "health:1",
+				observedAt: "2026-11-03T17:00:00.000Z",
+			},
+		};
+		mocks.read.mockImplementation(async (input) => ({
+			...input,
+			workItemId: work,
+			headRevision: head,
+			baseRevision: base,
+			currentHeadRevision: moved,
+			repository: {
+				name: `work-11111111-${attemptId}`,
+				mode: "fork",
+				defaultBranch: "main",
+				sourceRepositoryName: "source",
+				sourceRef: "main",
+			},
+			lifecycle: value.metadata.repositoryLifecycle,
+			entries: [],
+			commits: [],
+			truncated: false,
+			nextOffset: null,
+		}));
+		await mount(value);
+		await click("Review repository result");
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("Review: approved");
+			expect(host.textContent).toContain("Pushed to tedix");
+			expect(host.textContent).toContain("Deployed · tedix-api");
+			expect(host.textContent).toContain(
+				"repository head moved past this reviewed result",
+			);
+			expect(host.textContent).toContain(moved);
 		});
 	});
 	it("uses only the active snapshot browser before settlement", async () => {

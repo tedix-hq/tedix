@@ -93,6 +93,7 @@ beforeEach(() => {
 		id: "repo-1",
 		name: repositoryName,
 		description: `${prefix};source:source;ref:main;base:${base}`,
+		defaultBranch: "main",
 	});
 	repo.readCommit.mockImplementation(async (ref: string) => ({
 		hash: ref,
@@ -162,6 +163,28 @@ describe("immutable Work repository review", () => {
 		const result = await readWorkRepositoryReview(fixture("compare", "file"));
 		expect(result.base).toMatchObject({ status: "binary", text: null });
 		expect(result.head).toMatchObject({ status: "too_large", text: null });
+	});
+	it("returns the exact recorded receipts and reports a moved default branch", async () => {
+		const moved = "e".repeat(40);
+		repo.log.mockImplementation(async (opts: { ref: string }) =>
+			opts.ref === "main" ? [{ hash: moved, message: "", authoredAt: 2 }] : [],
+		);
+		const result = await readWorkRepositoryReview(fixture());
+		expect(result.currentHeadRevision).toBe(moved);
+		expect(result.repository).toEqual({
+			name: repositoryName,
+			mode: "fork",
+			defaultBranch: "main",
+			sourceRepositoryName: "source",
+			sourceRef: "main",
+		});
+		expect(result.lifecycle).toMatchObject({
+			headRevision: head,
+			review: { status: "not_reviewed" },
+			merge: { status: "not_merged" },
+			deployment: { status: "not_deployed" },
+		});
+		repo.log.mockResolvedValue([]);
 	});
 	it("pins and paginates history at the recorded SHA", async () => {
 		repo.log.mockResolvedValue(

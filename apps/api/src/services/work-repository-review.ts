@@ -102,11 +102,32 @@ export async function readWorkRepositoryReview(params: {
 			throw new RepositoryReviewUnavailable(
 				"The recorded result commit is unavailable",
 			);
+		let currentHeadRevision: string | null = null;
+		try {
+			currentHeadRevision =
+				(
+					await handle.log({
+						ref: info.defaultBranch,
+						limit: 1,
+					})
+				)[0]?.hash ?? null;
+		} catch {
+			// An unresolvable branch only hides the staleness hint.
+		}
 		const result: WorkRepositoryReviewResult = {
 			workItemId: input.id,
 			attemptId: attempt.id,
 			baseRevision: provenance.baseRevision,
 			headRevision,
+			repository: {
+				name: provenance.repositoryName,
+				mode: provenance.mode,
+				defaultBranch: info.defaultBranch,
+				sourceRepositoryName: provenance.sourceRepositoryName,
+				sourceRef: provenance.sourceRef,
+			},
+			lifecycle: lifecycle.data,
+			currentHeadRevision,
 			path: input.path,
 			operation: input.operation,
 			entries: [],

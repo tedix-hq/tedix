@@ -279,9 +279,13 @@ export async function observeRepositoryEvent(
 	};
 	// A push is recorded as delivery evidence for Work closeout. Its advisory
 	// review turn was dropped: its reports landed on already-settled items that
-	// nobody opened.
+	// nobody opened. A repeated push of the same sha and surface returns the
+	// existing observation; it carries no new status, so it does not wake.
+	if (event.kind === "push") {
+		if (row.createdAt === now) await wakeRequests();
+		return { ...receipt, status: "recorded" };
+	}
 	await wakeRequests();
-	if (event.kind === "push") return { ...receipt, status: "recorded" };
 	if (row.metadata?.report && event.kind !== "ship_red")
 		return { ...receipt, status: "reported" };
 	await observations.claimRepositoryObserverWake(context.db, {

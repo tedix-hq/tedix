@@ -425,11 +425,132 @@ const RepositoryReviewFileSchema = z.object({
 	bytes: z.number().int().nonnegative().nullable(),
 });
 
+/** Settlement-time claims that carry an Artifacts result into canonical review. */
+export const WorkAttemptRepositoryLifecycleSchema = z
+	.object({
+		version: z.literal(1),
+		headRevision: GitRevisionSchema,
+		review: z
+			.object({
+				status: z.enum(["not_reviewed", "approved", "changes_requested"]),
+				evidenceRef: z.string().trim().min(1).max(2_000).nullable(),
+				reviewedAt: z.iso.datetime().nullable(),
+			})
+			.strict(),
+		merge: z
+			.object({
+				status: z.enum(["not_merged", "merged"]),
+				canonicalLedger: z.literal("github_main").nullable(),
+				repository: z.string().trim().min(1).max(300).nullable(),
+				commitSha: GitRevisionSchema.nullable(),
+				mergedAt: z.iso.datetime().nullable(),
+			})
+			.strict(),
+		deployment: z
+			.object({
+				status: z.enum(["not_deployed", "deployed", "failed"]),
+				surface: z.string().trim().min(1).max(200).nullable(),
+				revision: z.string().trim().min(1).max(300).nullable(),
+				evidenceRef: z.string().trim().min(1).max(2_000).nullable(),
+				observedAt: z.iso.datetime().nullable(),
+			})
+			.strict(),
+	})
+	.strict()
+	.superRefine((value, context) => {
+		if (
+			value.review.status !== "not_reviewed" &&
+			(!value.review.evidenceRef || !value.review.reviewedAt)
+		) {
+			context.addIssue({
+				code: "custom",
+				path: ["review"],
+				message: "A completed review requires evidenceRef and reviewedAt",
+			});
+		}
+		if (
+			value.review.status === "not_reviewed" &&
+			(value.review.evidenceRef || value.review.reviewedAt)
+		) {
+			context.addIssue({
+				code: "custom",
+				path: ["review"],
+				message: "An unreviewed result cannot carry a review receipt",
+			});
+		}
+		if (
+			value.merge.status === "merged" &&
+			(!value.merge.canonicalLedger ||
+				!value.merge.repository ||
+				!value.merge.commitSha ||
+				!value.merge.mergedAt)
+		) {
+			context.addIssue({
+				code: "custom",
+				path: ["merge"],
+				message: "A merge requires the canonical GitHub main receipt",
+			});
+		}
+		if (
+			value.merge.status === "not_merged" &&
+			(value.merge.canonicalLedger ||
+				value.merge.repository ||
+				value.merge.commitSha ||
+				value.merge.mergedAt)
+		) {
+			context.addIssue({
+				code: "custom",
+				path: ["merge"],
+				message: "An unmerged result cannot carry a merge receipt",
+			});
+		}
+		if (
+			value.deployment.status !== "not_deployed" &&
+			(!value.deployment.surface ||
+				!value.deployment.revision ||
+				!value.deployment.evidenceRef ||
+				!value.deployment.observedAt)
+		) {
+			context.addIssue({
+				code: "custom",
+				path: ["deployment"],
+				message: "A deployment result requires a live receipt",
+			});
+		}
+		if (
+			value.deployment.status === "not_deployed" &&
+			(value.deployment.surface ||
+				value.deployment.revision ||
+				value.deployment.evidenceRef ||
+				value.deployment.observedAt)
+		) {
+			context.addIssue({
+				code: "custom",
+				path: ["deployment"],
+				message: "An undeployed result cannot carry a deployment receipt",
+			});
+		}
+	});
+export type WorkAttemptRepositoryLifecycle = z.infer<
+	typeof WorkAttemptRepositoryLifecycleSchema
+>;
+
 export const WorkRepositoryReviewResultSchema = z.object({
 	workItemId: z.uuid(),
 	attemptId: z.uuid(),
 	baseRevision: GitRevisionSchema.nullable(),
 	headRevision: GitRevisionSchema,
+	repository: z
+		.object({
+			name: ArtifactsRepositoryNameSchema,
+			mode: z.enum(["create", "fork"]),
+			defaultBranch: z.string().trim().min(1).max(300).nullable(),
+			sourceRepositoryName: ArtifactsRepositoryNameSchema.nullable(),
+			sourceRef: z.string().trim().min(1).max(300).nullable(),
+		})
+		.strict(),
+	lifecycle: WorkAttemptRepositoryLifecycleSchema,
+	currentHeadRevision: GitRevisionSchema.nullable(),
 	path: RepositoryReviewPathSchema,
 	operation: z.enum(["tree", "history", "compare"]),
 	entries: z
@@ -554,116 +675,6 @@ export function workSettlementCommits(
 			return [];
 	}
 }
-
-/** Settlement-time claims that carry an Artifacts result into canonical review. */
-export const WorkAttemptRepositoryLifecycleSchema = z
-	.object({
-		version: z.literal(1),
-		headRevision: GitRevisionSchema,
-		review: z
-			.object({
-				status: z.enum(["not_reviewed", "approved", "changes_requested"]),
-				evidenceRef: z.string().trim().min(1).max(2_000).nullable(),
-				reviewedAt: z.iso.datetime().nullable(),
-			})
-			.strict(),
-		merge: z
-			.object({
-				status: z.enum(["not_merged", "merged"]),
-				canonicalLedger: z.literal("github_main").nullable(),
-				repository: z.string().trim().min(1).max(300).nullable(),
-				commitSha: GitRevisionSchema.nullable(),
-				mergedAt: z.iso.datetime().nullable(),
-			})
-			.strict(),
-		deployment: z
-			.object({
-				status: z.enum(["not_deployed", "deployed", "failed"]),
-				surface: z.string().trim().min(1).max(200).nullable(),
-				revision: z.string().trim().min(1).max(300).nullable(),
-				evidenceRef: z.string().trim().min(1).max(2_000).nullable(),
-				observedAt: z.iso.datetime().nullable(),
-			})
-			.strict(),
-	})
-	.strict()
-	.superRefine((value, context) => {
-		if (
-			value.review.status !== "not_reviewed" &&
-			(!value.review.evidenceRef || !value.review.reviewedAt)
-		) {
-			context.addIssue({
-				code: "custom",
-				path: ["review"],
-				message: "A completed review requires evidenceRef and reviewedAt",
-			});
-		}
-		if (
-			value.review.status === "not_reviewed" &&
-			(value.review.evidenceRef || value.review.reviewedAt)
-		) {
-			context.addIssue({
-				code: "custom",
-				path: ["review"],
-				message: "An unreviewed result cannot carry a review receipt",
-			});
-		}
-		if (
-			value.merge.status === "merged" &&
-			(!value.merge.canonicalLedger ||
-				!value.merge.repository ||
-				!value.merge.commitSha ||
-				!value.merge.mergedAt)
-		) {
-			context.addIssue({
-				code: "custom",
-				path: ["merge"],
-				message: "A merge requires the canonical GitHub main receipt",
-			});
-		}
-		if (
-			value.merge.status === "not_merged" &&
-			(value.merge.canonicalLedger ||
-				value.merge.repository ||
-				value.merge.commitSha ||
-				value.merge.mergedAt)
-		) {
-			context.addIssue({
-				code: "custom",
-				path: ["merge"],
-				message: "An unmerged result cannot carry a merge receipt",
-			});
-		}
-		if (
-			value.deployment.status !== "not_deployed" &&
-			(!value.deployment.surface ||
-				!value.deployment.revision ||
-				!value.deployment.evidenceRef ||
-				!value.deployment.observedAt)
-		) {
-			context.addIssue({
-				code: "custom",
-				path: ["deployment"],
-				message: "A deployment result requires a live receipt",
-			});
-		}
-		if (
-			value.deployment.status === "not_deployed" &&
-			(value.deployment.surface ||
-				value.deployment.revision ||
-				value.deployment.evidenceRef ||
-				value.deployment.observedAt)
-		) {
-			context.addIssue({
-				code: "custom",
-				path: ["deployment"],
-				message: "An undeployed result cannot carry a deployment receipt",
-			});
-		}
-	});
-export type WorkAttemptRepositoryLifecycle = z.infer<
-	typeof WorkAttemptRepositoryLifecycleSchema
->;
 
 /**
  * A Git ref a reviewer may pin: an exact commit hash or a branch/tag/HEAD

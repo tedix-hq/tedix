@@ -1060,6 +1060,37 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		attemptId: input.attemptId,
 		baseRevision: "a".repeat(40),
 		headRevision: input.expectedHeadRevision,
+		repository: {
+			name: "work-example",
+			mode: "create",
+			defaultBranch: "main",
+			sourceRepositoryName: null,
+			sourceRef: null,
+		},
+		lifecycle: {
+			version: 1,
+			headRevision: input.expectedHeadRevision,
+			review: {
+				status: "not_reviewed",
+				evidenceRef: null,
+				reviewedAt: null,
+			},
+			merge: {
+				status: "not_merged",
+				canonicalLedger: null,
+				repository: null,
+				commitSha: null,
+				mergedAt: null,
+			},
+			deployment: {
+				status: "not_deployed",
+				surface: null,
+				revision: null,
+				evidenceRef: null,
+				observedAt: null,
+			},
+		},
+		currentHeadRevision: input.expectedHeadRevision,
 		operation: input.operation,
 		path: input.path ?? "",
 		entries:
