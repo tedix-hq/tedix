@@ -694,6 +694,88 @@ describe("distillPersonalLessons", () => {
 			expect(invalidateFact).not.toHaveBeenCalled();
 		},
 	);
+
+	it("logs compact safe attribution distinguishing map chunk failure causes", async () => {
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		let chunkIndex = 0;
+		vi.mocked(runDistillModel).mockImplementation(
+			async (_env, prompt, options) => {
+				if (prompt.startsWith("Below are candidate rules")) return "NONE";
+				const current = chunkIndex++;
+				if (current === 0) {
+					options?.onFailure?.("model_provider_failed:3040");
+					return null;
+				}
+				if (current === 1) {
+					return "Sorry, I cannot follow that format right now.";
+				}
+				return "NONE";
+			},
+		);
+		const stepWithInfraFailure: StepRunner = async (name, _config, body) => {
+			if (name === "lessons-map:user-1:2") {
+				const pgCause = Object.assign(
+					new Error("query timed out for secret-user-prompt-text"),
+					{ code: "57014" },
+				);
+				throw new Error("step failed with secret-user-prompt-text", {
+					cause: pgCause,
+				});
+			}
+			return body();
+		};
+		try {
+			const failed = await distillPersonalLessons(
+				stepWithInfraFailure,
+				db,
+				env,
+				"org-1",
+			);
+			expect(failed.chunksFailed).toBe(3);
+			expect(errorSpy).toHaveBeenCalledTimes(3);
+			expect(errorSpy).toHaveBeenNthCalledWith(
+				1,
+				"[learning-feed] map chunk 0 failed",
+				expect.objectContaining({
+					chunk: 0,
+					replies: CHUNK_REPLIES,
+					reason: "model_provider_failed:3040",
+					exception: { type: "Error" },
+				}),
+			);
+			expect(errorSpy).toHaveBeenNthCalledWith(
+				2,
+				"[learning-feed] map chunk 1 failed",
+				expect.objectContaining({
+					chunk: 1,
+					replies: CHUNK_REPLIES,
+					reason: "model_response_unparseable",
+					exception: { type: "Error" },
+				}),
+			);
+			expect(errorSpy).toHaveBeenNthCalledWith(
+				3,
+				"[learning-feed] map chunk 2 failed",
+				expect.objectContaining({
+					chunk: 2,
+					replies: history.length - 2 * CHUNK_REPLIES,
+					reason: "step_error",
+					exception: { type: "Error", cause: { type: "Error" } },
+					causeChain: [
+						expect.objectContaining({
+							messageClass: ["timed out"],
+							sqlState: "57014",
+						}),
+					],
+				}),
+			);
+			const serialized = JSON.stringify(errorSpy.mock.calls);
+			expect(serialized).not.toContain("secret-user-prompt-text");
+			expect(serialized).not.toContain("Sorry, I cannot follow");
+		} finally {
+			errorSpy.mockRestore();
+		}
+	});
 	describe("incremental", () => {
 		async function currentFromFullRun() {
 			await distillPersonalLessons(direct, db, env, "org-1");

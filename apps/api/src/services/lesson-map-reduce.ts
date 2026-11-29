@@ -1,6 +1,9 @@
 import { backgroundOrganizationMemoryRecorder } from "./organization-memory-binding";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import {
+	safeErrorClassification,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
 import { organizationModelEnv } from "./unrouted-model-egress";
 /**
  * Map-reduce distillation of a person's whole decision history into lessons.
@@ -384,21 +387,60 @@ export function chunkCandidates(
 	return candidates;
 }
 
+const MAP_FAILURE_REASON =
+	/^lesson map: (model_binding_unavailable|model_timeout|model_response_empty|model_residency_blocked|model_authorization_failed|model_unavailable|model_schema_rejected|model_provider_failed(?::\d{4})?|model_response_unparseable|model_no_answer)$/;
+
+/** Safe, bounded attribution for a failed map-chunk Workflow step. */
+export function mapChunkFailureAttribution(
+	error: unknown,
+	context: { chunk: number; replies: number },
+) {
+	const matched =
+		error instanceof Error
+			? MAP_FAILURE_REASON.exec(error.message)?.[1]
+			: undefined;
+	const classification = safeErrorClassification(error);
+	return {
+		chunk: context.chunk,
+		replies: context.replies,
+		model: MAP_REDUCE_MODEL,
+		reason: matched ?? (error instanceof Error ? "step_error" : "unknown"),
+		exception: safeExceptionTopology(error),
+		...(classification.messageClass
+			? { messageClass: classification.messageClass }
+			: {}),
+		...(classification.httpStatus
+			? { httpStatus: classification.httpStatus }
+			: {}),
+		...(classification.causeChain
+			? { causeChain: classification.causeChain }
+			: {}),
+	};
+}
+
 /** MAP: candidate rules of one chunk; throws on a model failure (retried). */
 export async function mapChunk(
 	env: DistillEnv,
 	replies: ChunkReply[],
 ): Promise<RuleCandidate[]> {
 	if (replies.length === 0) return [];
+	let failureReason: string | undefined;
 	const response = await runDistillModel(env, mapPrompt(replies), {
 		maxTokens: 8000,
 		model: MAP_REDUCE_MODEL,
 		timeoutMs: MAP_TIMEOUT_MS,
 		surface: "learning-feed-map",
+		onFailure: (reason) => {
+			failureReason = reason;
+		},
 	});
-	const candidates =
-		response === null ? null : chunkCandidates(response, replies);
-	if (candidates === null) throw new Error("lesson map: no usable answer");
+	if (response === null) {
+		throw new Error(`lesson map: ${failureReason ?? "model_no_answer"}`);
+	}
+	const candidates = chunkCandidates(response, replies);
+	if (candidates === null) {
+		throw new Error("lesson map: model_response_unparseable");
+	}
 	return candidates;
 }
 
@@ -1211,9 +1253,13 @@ export async function distillPersonalLessons(
 					)),
 				);
 			} catch (error) {
-				console.error(`[learning-feed] map chunk ${chunk} failed`, {
-					exception: safeExceptionTopology(error),
-				});
+				console.error(
+					`[learning-feed] map chunk ${chunk} failed`,
+					mapChunkFailureAttribution(error, {
+						chunk,
+						replies: page.replies.length,
+					}),
+				);
 				result.chunksFailed++;
 				complete = false;
 			}
