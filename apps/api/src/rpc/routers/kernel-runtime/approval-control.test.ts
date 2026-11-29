@@ -21,7 +21,11 @@ import { evaluateKernelRunMetadataPatch } from "../__tests__/api-sqlite";
 import * as runQueries from "@tedix/db/queries/kernel-runtime-runs";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch";
 import { predictAgentRunId } from "../kernel/runtime-shared";
-import { workItems, workEvents } from "@tedix/db/schema/work-items";
+import {
+	workItems,
+	workAttempts,
+	workEvents,
+} from "@tedix/db/schema/work-items";
 import { runtimeSubmissions } from "@tedix/db/schema/runtime-submissions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -38,7 +42,10 @@ import {
 	approveHomePlanAssignmentsCore,
 	respondKernelDelegationRecommendationApprovalCore,
 } from "./approval-control";
-import { respondApprovalRoute } from "./delegation-control";
+import { cancelRunRoute, respondApprovalRoute } from "./delegation-control";
+import { delegationWorkOrderApprovalRequestId } from "./run-reads-streams";
+import { tediApprovalsContractRouter } from "../tedi-approvals";
+import { ApprovalRequestIdSchema } from "@tedix/api-contract/schemas/approval-request-id";
 
 describe("kernel metadata fixture SQL evaluation", () => {
 	async function metadataPatch(metadata: Record<string, unknown>) {
@@ -1679,5 +1686,222 @@ describe("native recorded approval single-send lifecycle", () => {
 			writer.mockRestore();
 			vi.useRealTimers();
 		}
+	});
+});
+
+describe("workstation attach approvals of a canceled Home run", () => {
+	async function attachFixture() {
+		const sqlite = new DatabaseSync(":memory:");
+		databases.push(sqlite);
+		sqlite.exec("PRAGMA foreign_keys = OFF");
+		sqlite.exec(canonicalWorkFactoryDdl());
+		sqlite.exec(
+			schemaDdl(
+				kernelRuntimeRuns,
+				kernelRuntimeEvents,
+				runtimeSubmissions,
+				kernelConversations,
+				kernelConversationGrants,
+				organizationMembers,
+				workEvents,
+				tediApprovalRequests,
+				auditEvents,
+				auditDeliveryOutbox,
+				decisionEdges,
+			),
+		);
+		const DB = createD1Facade(sqlite);
+		const context = apiKeyContext({
+			organizationId: ORG,
+			scopes: ["*"],
+			env: { ENVIRONMENT: "test", DB } as CloudflareEnv,
+		});
+		effects.workstation.mockResolvedValue({});
+		// Home caller idempotency keys are not UUIDs; each emitted approval id is
+		// a deterministic UUID digest of the runId so the typed surfaces can open it.
+		const staleRunId = "home-attach-canceled";
+		const validRunId = "home-attach-replacement";
+		const staleApprovalId =
+			await delegationWorkOrderApprovalRequestId(staleRunId);
+		const validApprovalId =
+			await delegationWorkOrderApprovalRequestId(validRunId);
+		const attachApproval = (id: string, homeRunId: string) => ({
+			id,
+			tediId: "tedi-research",
+			orgId: ORG,
+			actionType: "workstation.attach",
+			description: "Approve certified Home workstation attachment",
+			status: "pending" as const,
+			createdAt: AT,
+			expiresAt: "2099-01-01T00:00:00.000Z",
+			payload: {
+				source: "home.workstation_attach",
+				homeRunId,
+				homeConversationId: "home:attach",
+				delegateToTediId: "tedi-research",
+				requestPreview: "Attach the certified workstation",
+				workOrder: {
+					kind: "workstation.attach",
+					targetTediId: "tedi-research",
+					requestPreview: "Attach the certified workstation",
+				},
+			},
+		});
+		await context.db
+			.insert(tediApprovalRequests)
+			.values([
+				attachApproval(staleApprovalId, staleRunId),
+				attachApproval(validApprovalId, validRunId),
+			]);
+		await context.db.insert(kernelRuntimeRuns).values([
+			{
+				id: staleRunId,
+				organizationId: ORG,
+				conversationId: "home:attach",
+				status: "requires_approval",
+				createdAt: AT,
+				updatedAt: AT,
+				metadata: { approvalRequestId: staleApprovalId },
+			},
+			{
+				id: validRunId,
+				organizationId: ORG,
+				conversationId: "home:attach",
+				status: "requires_approval",
+				createdAt: AT,
+				updatedAt: AT,
+				metadata: {
+					approvalRequestId: validApprovalId,
+					workItemId: "wi-attach",
+				},
+			},
+		]);
+		const kernel = createRouterClient(
+			{ respondApproval: respondApprovalRoute, cancelRun: cancelRunRoute },
+			{ context },
+		);
+		const approvals = createRouterClient(tediApprovalsContractRouter, {
+			context,
+		});
+		const approvalStatus = (id: string) =>
+			sqlite
+				.prepare("SELECT status FROM tedi_approval_requests WHERE id = ?")
+				.get(id) as { status: string } | undefined;
+		return {
+			sqlite,
+			context,
+			kernel,
+			approvals,
+			staleRunId,
+			validRunId,
+			staleApprovalId,
+			validApprovalId,
+			approvalStatus,
+		};
+	}
+
+	it("closes only the canceled run's approval and keeps the replacement actionable on both surfaces", async () => {
+		const f = await attachFixture();
+		// Non-UUID caller keys mint schema-valid, deterministic approval ids.
+		expect(ApprovalRequestIdSchema.safeParse(f.staleApprovalId).success).toBe(
+			true,
+		);
+		expect(await delegationWorkOrderApprovalRequestId(f.staleRunId)).toBe(
+			f.staleApprovalId,
+		);
+
+		const canceled = await f.kernel.cancelRun({
+			runId: f.staleRunId,
+			reason: "replaced by a new work order",
+		});
+		expect(canceled.run.status).toBe("canceled");
+		expect(f.approvalStatus(f.staleApprovalId)).toEqual({
+			status: "cancelled",
+		});
+		expect(f.approvalStatus(f.validApprovalId)).toEqual({
+			status: "pending",
+		});
+
+		// The stale row survives as a cancelled audit record — with the cancel
+		// actor and the parent-run provenance — never deleted.
+		const audit = f.sqlite
+			.prepare(
+				"SELECT action, actor_type, resource_type, resource_id, metadata FROM audit_delivery_outbox WHERE resource_id = ? AND action = 'approval.cancelled'",
+			)
+			.get(f.staleApprovalId) as
+			| {
+					action: string;
+					actor_type: string;
+					resource_type: string;
+					resource_id: string;
+					metadata: string;
+			  }
+			| undefined;
+		expect(audit).toMatchObject({
+			action: "approval.cancelled",
+			resource_type: "approval_request",
+			resource_id: f.staleApprovalId,
+		});
+		expect(JSON.parse(audit!.metadata)).toMatchObject({
+			homeRunId: f.staleRunId,
+			reason: "parent_run_canceled",
+		});
+
+		// Nothing can action the stale card — not the Home surface and not the
+		// typed tedi-approvals surface (which the hashed id now parses through).
+		await expect(
+			f.kernel.respondApproval({
+				runId: f.staleRunId,
+				decision: "approve",
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(await f.approvals.getById({ id: f.staleApprovalId })).toMatchObject({
+			status: "cancelled",
+		});
+		await expect(
+			f.approvals.resolve({ id: f.staleApprovalId, status: "approved" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(effects.workstation).not.toHaveBeenCalled();
+
+		// The independent replacement keeps its own approval: the typed surface
+		// opens it through the hashed id, and the Home surface approves and
+		// dispatches it on the live admitted attempt.
+		await f.context.db.insert(workItems).values({
+			id: "wi-attach",
+			orgId: ORG,
+			title: "Attach the certified workstation",
+			disposition: "accepted",
+			createdAt: AT,
+			updatedAt: AT,
+		});
+		await f.context.db.insert(workAttempts).values({
+			id: "attempt-attach",
+			admissionId: "admission-attach",
+			workItemId: "wi-attach",
+			orgId: ORG,
+			executorType: "tedi",
+			executorId: "tedi-research",
+			runId: workstationDispatchIdentity({
+				homeRunId: f.validRunId,
+				target: { id: "tedi-research" },
+			}).runtimeRunId,
+			runtimeState: "running",
+			attemptNumber: 1,
+			startedAt: AT,
+			heartbeatAt: AT,
+			expiresAt: "2099-01-01T00:00:00.000Z",
+		});
+		expect(await f.approvals.getById({ id: f.validApprovalId })).toMatchObject({
+			status: "pending",
+		});
+		const approved = await f.kernel.respondApproval({
+			runId: f.validRunId,
+			decision: "approve",
+		});
+		expect(approved.run.status).toBe("queued");
+		expect(effects.workstation).toHaveBeenCalledTimes(1);
+		expect(f.approvalStatus(f.validApprovalId)).toEqual({
+			status: "approved",
+		});
 	});
 });

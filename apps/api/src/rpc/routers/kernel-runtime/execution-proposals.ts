@@ -362,7 +362,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 					})
 				: null;
 		const approvalRequestId = workstationAttach
-			? delegationWorkOrderApprovalRequestId(runId)
+			? await delegationWorkOrderApprovalRequestId(runId)
 			: null;
 		// Reads the turn needs before its first write, none depending on another
 		// or on the claim below: governance policy (approval TTL, fan-out cap),

@@ -444,3 +444,29 @@ export function boundedArgsJson(
 export function delegationSessionKey(childRunId: string): string {
 	return `agent:main:delegation-${childRunId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 }
+
+/**
+ * Deterministic, RFC-4122-shaped UUID derived from `namespace:key`, used when a
+ * caller-chosen idempotency key cannot stand in for a schema-validated id (for
+ * example a Home run id that is not a UUID but must name a
+ * `tedi_approval_requests` row `tediApprovals.getById` can open). SHA-256 keeps
+ * it stable across retries — an idempotent re-enqueue re-derives the same id.
+ */
+export async function deterministicUuidFromKeyedDigest(
+	namespace: string,
+	key: string,
+): Promise<string> {
+	const digest = new Uint8Array(
+		await crypto.subtle.digest(
+			"SHA-256",
+			new TextEncoder().encode(`${namespace}:${key}`),
+		),
+	);
+	const bytes = digest.slice(0, 16);
+	bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50; // version nibble (v5-style)
+	bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80; // RFC 4122 variant
+	const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+		"",
+	);
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

@@ -5,8 +5,8 @@ import {
 	canCancelOwnApproval,
 	normalizeProvisionalOutcome,
 	resolveApprovalPrincipal,
-	signalApprovalWorkflow,
 } from "./tedi-approvals";
+import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
 import { isApprovedProvisionalPromotion } from "../../services/provisional-outcome-promotion";
 
 describe("tedi approval cancellation ownership", () => {

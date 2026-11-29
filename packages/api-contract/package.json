@@ -143,6 +143,7 @@
 		"./utils/approval-decision": "./src/utils/approval-decision.ts",
 		"./utils/approval-edits": "./src/utils/approval-edits.ts",
 		"./schemas/approval-edits": "./src/schemas/approval-edits.ts",
+		"./schemas/approval-request-id": "./src/schemas/approval-request-id.ts",
 		"./utils/home-route-retry": "./src/utils/home-route-retry.ts",
 		"./utils/attention-copy": "./src/utils/attention-copy.ts",
 		"./schemas/repository-observer": "./src/schemas/repository-observer.ts",

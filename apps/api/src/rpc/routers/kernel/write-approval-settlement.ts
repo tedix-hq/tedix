@@ -11,11 +11,20 @@ import {
 	OsOutputSchema,
 	OsOutputRevisionSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import type { KernelWriteApprovalDecision } from "@tedix/api-contract/utils/approval-policy";
-import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
-import type { CreateApprovalRequestParams } from "@tedix/db/queries/approvals";
-import type { InsertAuditEventParams } from "@tedix/db/queries/audit";
-import { admitKernelAutoWrite } from "@tedix/db/queries/approvals";
+import {
+	type KernelWriteApprovalDecision,
+	runtimeApprovalAuditAction,
+} from "@tedix/api-contract/utils/approval-policy";
+import {
+	admitKernelAutoWrite,
+	type CreateApprovalRequestParams,
+	listPendingApprovalRequestsForHomeRun,
+	resolveApprovalRequest,
+} from "@tedix/db/queries/approvals";
+import type {
+	AuditActorType,
+	InsertAuditEventParams,
+} from "@tedix/db/queries/audit";
 import {
 	listApprovalExecutionReceipts,
 	recordApprovalExecutionReceipt,
@@ -33,6 +42,7 @@ import { roleImpliesPermission } from "@tedix/auth/rbac";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { retainKernelToolResult } from "../../../services/kernel-tool-result-retention";
 import type { BaseContext } from "../../orpc";
 import { settleOwnerToolCallApproval } from "./owner-tool-approval-settlement";
@@ -43,6 +53,7 @@ import {
 } from "./run-store";
 import {
 	boundedArgsJson,
+	deterministicUuidFromKeyedDigest,
 	errorMessage,
 	homeRunProgress,
 	nonNullRecord,
@@ -332,19 +343,89 @@ function extractKernelWriteExecutionId(data: unknown): string | undefined {
 export async function homeToolWriteApprovalRequestId(
 	runId: string,
 ): Promise<string> {
-	const digest = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(`home-tool-write:${runId}`),
-		),
-	);
-	const bytes = digest.slice(0, 16);
-	bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50; // version nibble (v5-style)
-	bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80; // RFC 4122 variant
-	const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
-		"",
-	);
-	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+	return deterministicUuidFromKeyedDigest("home-tool-write", runId);
+}
+
+/** Wake the durable continuation after D1 records the resolution latch. */
+export async function signalApprovalWorkflow(
+	context: BaseContext,
+	approval: TediApprovalRequest,
+): Promise<void> {
+	if (!approval.workflowId) return;
+	try {
+		const instance = await context.env.APPROVAL_WORKFLOW.get(
+			approval.workflowId,
+		);
+		await instance.sendEvent({
+			type: "approval-resolution",
+			payload: {
+				approvalRequestId: approval.id,
+				status: approval.status,
+			},
+		});
+	} catch (error) {
+		// D1 is canonical and the Workflow also polls it after event timeouts.
+		// A failed event only adds latency; it never loses the resolution.
+		console.error("Failed to signal approval workflow", {
+			exception: safeExceptionTopology(error),
+		});
+	}
+}
+
+/**
+ * Close every still-pending approval bound to a canceled Home run
+ * (`payload.homeRunId`), e.g. the workstation-attach request minted beside a
+ * requires_approval run. The run is terminal, so leaving a row pending keeps
+ * a dead order actionable: OS approval groups ("Approve all") would still
+ * offer it and a resolve could latch a decision on a run that can never
+ * dispatch. The row itself stays — cancelled, resolved, and audited — so the
+ * attempt remains reviewable. Only approvals of the EXACT canceled run close;
+ * a separate valid replacement run keeps its own pending approval.
+ */
+export async function cancelPendingHomeRunApprovals(
+	context: BaseContext,
+	input: {
+		organizationId: string;
+		homeRunId: string;
+		actorId: string;
+		actorType: AuditActorType;
+		reason: string | null;
+	},
+): Promise<TediApprovalRequest[]> {
+	const pending = await listPendingApprovalRequestsForHomeRun(context.db, {
+		orgId: input.organizationId,
+		homeRunId: input.homeRunId,
+	});
+	const closed: TediApprovalRequest[] = [];
+	for (const approval of pending) {
+		// The query's json_read narrows to this run; re-check the parsed payload
+		// so only approvals of the exact canceled parent close.
+		if (nonNullRecord(approval.payload)?.homeRunId !== input.homeRunId)
+			continue;
+		const cancelled = await resolveApprovalRequest(context.db, approval.id, {
+			status: "cancelled",
+			resolvedBy: input.actorId,
+			...(input.reason ? { resolution: input.reason } : {}),
+		});
+		if (!cancelled) continue;
+		await insertAuditEvent(context.db, {
+			organizationId: input.organizationId,
+			actorId: input.actorId,
+			actorType: input.actorType,
+			action: runtimeApprovalAuditAction({ status: "cancelled" }),
+			resourceType: "approval_request",
+			resourceId: approval.id,
+			metadata: toJsonRecord({
+				tediId: cancelled.tediId,
+				actionType: cancelled.actionType,
+				homeRunId: input.homeRunId,
+				reason: "parent_run_canceled",
+			}),
+		});
+		await signalApprovalWorkflow(context, cancelled);
+		closed.push(cancelled);
+	}
+	return closed;
 }
 
 /**

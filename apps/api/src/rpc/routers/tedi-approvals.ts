@@ -97,7 +97,10 @@ import {
 	withTediAuth,
 	userHoldsPermission,
 } from "../orpc";
-import { settleHomeToolWriteApproval } from "./kernel/write-approval-settlement";
+import {
+	settleHomeToolWriteApproval,
+	signalApprovalWorkflow,
+} from "./kernel/write-approval-settlement";
 import { retryOwnerToolCallExecution } from "./kernel/owner-tool-approval-settlement";
 import { STALE_OWNER_TOOL_RUN_MS } from "@tedix/api-contract/utils/owner-tool-execution";
 import { requireOrgId } from "../org-scope";
@@ -309,32 +312,6 @@ export function normalizeProvisionalOutcome(
 		rolledBackBy: row.rolledBackBy,
 		rollbackReason: row.rollbackReason,
 	};
-}
-
-/** Wake the durable continuation after D1 records the resolution latch. */
-export async function signalApprovalWorkflow(
-	context: BaseContext,
-	approval: DbApprovalRequest,
-): Promise<void> {
-	if (!approval.workflowId) return;
-	try {
-		const instance = await context.env.APPROVAL_WORKFLOW.get(
-			approval.workflowId,
-		);
-		await instance.sendEvent({
-			type: "approval-resolution",
-			payload: {
-				approvalRequestId: approval.id,
-				status: approval.status,
-			},
-		});
-	} catch (error) {
-		// D1 is canonical and the Workflow also polls it after event timeouts.
-		// A failed event only adds latency; it never loses the resolution.
-		console.error("Failed to signal approval workflow", {
-			exception: safeExceptionTopology(error),
-		});
-	}
 }
 
 // =============================================================================

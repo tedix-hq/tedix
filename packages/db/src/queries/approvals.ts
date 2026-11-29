@@ -293,6 +293,34 @@ export async function getApprovalRequestsByIds(
 	return rows;
 }
 
+/**
+ * Pending approvals bound to a Home kernel run through `payload.homeRunId` —
+ * e.g. the workstation-attach request minted beside a requires_approval run.
+ * Read when the parent run cancels so its still-actionable rows can close.
+ */
+export async function listPendingApprovalRequestsForHomeRun(
+	db: DbClient,
+	input: { orgId: string; homeRunId: string },
+): Promise<TediApprovalRequest[]> {
+	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
+	return db
+		.select(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		)
+		.from(tediApprovalRequests)
+		.where(
+			and(
+				eq(tediApprovalRequests.orgId, input.orgId),
+				eq(tediApprovalRequests.status, "pending"),
+				sql`${jsonRead(db, tediApprovalRequests.payload, ["homeRunId"])} = ${input.homeRunId}`,
+			),
+		);
+}
+
 export async function listProvisionalOutcomes(
 	db: DbClient,
 	input: { orgId: string; tediId?: string; limit?: number },

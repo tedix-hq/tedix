@@ -182,15 +182,6 @@ export type KernelDelegateRunner = (
  * Operator verbs that exist as real commands elsewhere and must never be
  * interpreted as a Home objective. Each maps to the surface that runs it.
  */
-
-export // delegationSessionKey moved to ./kernel/runtime-shared.ts so the unblock
-// watcher's injected enqueue (run-store.ts) shares the exact session-scoping
-// contract. Imported above.
-
-/**
- * Operator verbs that exist as real commands elsewhere and must never be
- * interpreted as a Home objective. Each maps to the surface that runs it.
- */
 const OPERATOR_SLASH_COMMANDS: Record<string, string> = {
 	retry: "tedix retry <workItemId>",
 	cancel: "tedix cancel <homeRunId>",

@@ -12,6 +12,7 @@ import {
 	type JsonValue,
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
+import { ApprovalRequestIdSchema } from "@tedix/api-contract/schemas/approval-request-id";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { readPayloadText } from "./policy-normalization";
@@ -41,6 +42,7 @@ import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtim
 import { addWorkItemRelation } from "@tedix/db/queries/work-items/relations";
 import {
 	childRunStatusKey,
+	deterministicUuidFromKeyedDigest,
 	errorMessage,
 	isTerminalHomeRunStatus,
 	nonNullRecord,
@@ -774,8 +776,22 @@ export async function resolveKernelDelegateTarget(
 	return target;
 }
 
-export function delegationWorkOrderApprovalRequestId(runId: string): string {
-	return runId;
+/**
+ * The Home-bound approval id mirrors the run id so `respondApproval` can reach
+ * it through `runMetadata.approvalRequestId` and one re-enqueue reuses the
+ * pending row. A Home run id is a caller-chosen idempotency key, though, and
+ * `ApprovalRequestIdSchema` (uuid | `tool-review-<64hex>`) narrows what the
+ * typed approval surfaces accept — a non-UUID run id would mint an approval
+ * `tediApprovals.getById/resolve/cancel` can never address. Fall back to a
+ * deterministic digest UUID (same shape as `homeToolWriteApprovalRequestId`)
+ * so any emitted approval stays openable; `payload.homeRunId` keeps the link
+ * back to the run.
+ */
+export async function delegationWorkOrderApprovalRequestId(
+	runId: string,
+): Promise<string> {
+	if (ApprovalRequestIdSchema.safeParse(runId).success) return runId;
+	return deterministicUuidFromKeyedDigest("workstation-attach", runId);
 }
 
 export function assertKernelApprovalStillPending(input: {
@@ -796,14 +812,7 @@ export function assertKernelApprovalStillPending(input: {
  * dispatch trigger — the approval payload only carries a truncated
  * requestPreview, but the work order's source content should be the full ask.
  */
-
-export /**
- * Recover the verbatim operator request for a Home run from its persisted
- * `message.received` ledger event. Used by the human-approval workstation
- * dispatch trigger — the approval payload only carries a truncated
- * requestPreview, but the work order's source content should be the full ask.
- */
-async function readKernelUserMessageContent(
+export async function readKernelUserMessageContent(
 	context: BaseContext,
 	input: {
 		conversationId: string;
