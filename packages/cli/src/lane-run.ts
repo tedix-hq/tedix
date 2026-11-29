@@ -28,7 +28,10 @@ import {
 } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
-import type { CodexLaneServer } from "./codex-lane-thread";
+import type {
+	CodexLaneServer,
+	CodexProviderRequest,
+} from "./codex-lane-thread";
 import type { DevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import { openCodeLaneEnv } from "./opencode-lane-env";
@@ -285,6 +288,7 @@ async function runLaneProcessWithReporter(
 			outputSchema: object;
 			outputPath: string;
 			onTurnStarted: () => void;
+			onProviderRequest?: (request: CodexProviderRequest) => boolean;
 		};
 		canStart?: () => boolean;
 		onSpawn?: (pid: number, awaitingTurn?: boolean) => void;
@@ -1352,6 +1356,7 @@ async function runLaneProcessWithReporter(
 						}))
 							deps.onAgentStep?.(step);
 					},
+					codex.onProviderRequest,
 				);
 				if (!nativeTurn) {
 					appServer.close();

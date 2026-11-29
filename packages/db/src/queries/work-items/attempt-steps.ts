@@ -254,6 +254,7 @@ export interface ListWorkAttemptStepsParams {
 	/** Omitted, the newest Attempt of the Work Item is used. */
 	attemptId?: string;
 	afterSeq?: number;
+	mode?: "incremental" | "snapshot";
 	limit?: number;
 	at?: string;
 }
@@ -269,6 +270,31 @@ export interface ListWorkAttemptStepsResult {
 	>;
 	steps: WorkAttemptStepRow[];
 	messages: WorkAttemptMessageRow[];
+	earliestSeq: number | null;
+	latestSeq: number | null;
+	replayMode: "incremental" | "snapshot";
+	cursorReset: boolean;
+	hasMore: boolean;
+}
+
+/** True only while `attemptId` is still the newest, unreplaced, live Attempt. */
+export async function isWorkAttemptCurrentAndLive(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		attemptId: string;
+		at?: string;
+	},
+): Promise<boolean> {
+	const at = params.at ?? new Date().toISOString();
+	const newest = await findWorkAttemptForSteps(db, {
+		orgId: params.orgId,
+		workItemId: params.workItemId,
+	});
+	return Boolean(
+		newest && newest.id === params.attemptId && isWorkAttemptLive(newest, at),
+	);
 }
 
 /** Steps of one run, oldest first, with the messages sent to it. */
@@ -304,25 +330,41 @@ export async function listWorkAttemptSteps(
 			outcome: null,
 			steps: [],
 			messages,
+			earliestSeq: null,
+			latestSeq: null,
+			replayMode: params.mode ?? "incremental",
+			cursorReset: params.afterSeq !== undefined,
+			hasMore: false,
 		};
 	}
 	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 200)), 500);
-	const [steps, messages] = await db.batch([
-		db
-			.select()
-			.from(workAttemptSteps)
-			.where(
-				and(
-					eq(workAttemptSteps.workItemId, params.workItemId),
-					eq(workAttemptSteps.attemptId, attempt.id),
-					eq(workAttemptSteps.orgId, params.orgId),
-					params.afterSeq === undefined
-						? undefined
-						: gt(workAttemptSteps.seq, params.afterSeq),
-				),
-			)
-			.orderBy(asc(workAttemptSteps.seq))
-			.limit(limit),
+	const requestedSnapshot = params.mode === "snapshot";
+	const stepScope = and(
+		eq(workAttemptSteps.workItemId, params.workItemId),
+		eq(workAttemptSteps.attemptId, attempt.id),
+		eq(workAttemptSteps.orgId, params.orgId),
+	);
+	const [rawSteps, messages, [bounds]] = await db.batch([
+		requestedSnapshot
+			? db
+					.select()
+					.from(workAttemptSteps)
+					.where(stepScope)
+					.orderBy(desc(workAttemptSteps.seq))
+					.limit(limit)
+			: db
+					.select()
+					.from(workAttemptSteps)
+					.where(
+						and(
+							stepScope,
+							params.afterSeq === undefined
+								? undefined
+								: gt(workAttemptSteps.seq, params.afterSeq),
+						),
+					)
+					.orderBy(asc(workAttemptSteps.seq))
+					.limit(limit),
 		db
 			.select()
 			.from(workAttemptMessages)
@@ -335,7 +377,57 @@ export async function listWorkAttemptSteps(
 			)
 			.orderBy(asc(workAttemptMessages.createdAt), asc(workAttemptMessages.id))
 			.limit(MESSAGE_LIST_LIMIT),
+		db
+			.select({
+				earliestSeq: sql<number | null>`min(${workAttemptSteps.seq})`.as(
+					"earliest_seq",
+				),
+				latestSeq: sql<number | null>`max(${workAttemptSteps.seq})`.as(
+					"latest_seq",
+				),
+			})
+			.from(workAttemptSteps)
+			.where(stepScope),
 	]);
+	const earliestSeq =
+		bounds?.earliestSeq !== null && bounds?.earliestSeq !== undefined
+			? Number(bounds.earliestSeq)
+			: null;
+	const latestSeq =
+		bounds?.latestSeq !== null && bounds?.latestSeq !== undefined
+			? Number(bounds.latestSeq)
+			: null;
+	const invalidCursor =
+		!requestedSnapshot &&
+		params.afterSeq !== undefined &&
+		(latestSeq === null || params.afterSeq > latestSeq);
+	let steps: WorkAttemptStepRow[];
+	let replayMode: "incremental" | "snapshot";
+	if (requestedSnapshot) {
+		steps = [...rawSteps].reverse();
+		replayMode = "snapshot";
+	} else if (invalidCursor) {
+		replayMode = "snapshot";
+		if (latestSeq === null) {
+			steps = [];
+		} else {
+			const tail = await db
+				.select()
+				.from(workAttemptSteps)
+				.where(stepScope)
+				.orderBy(desc(workAttemptSteps.seq))
+				.limit(limit);
+			steps = tail.reverse();
+		}
+	} else {
+		steps = rawSteps;
+		replayMode = "incremental";
+	}
+	const hasMore =
+		replayMode === "snapshot"
+			? earliestSeq !== null && steps.length > 0 && steps[0]!.seq > earliestSeq
+			: latestSeq !== null &&
+				(steps.at(-1)?.seq ?? params.afterSeq ?? -1) < latestSeq;
 	return {
 		attemptId: attempt.id,
 		live: isWorkAttemptLive(attempt, at),
@@ -349,6 +441,11 @@ export async function listWorkAttemptSteps(
 		},
 		steps,
 		messages,
+		earliestSeq,
+		latestSeq,
+		replayMode,
+		cursorReset: invalidCursor,
+		hasMore,
 	};
 }
 

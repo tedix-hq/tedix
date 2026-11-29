@@ -287,6 +287,7 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 				workItemId: workItem.id,
 				attemptId: input.attemptId,
 				afterSeq: input.afterSeq,
+				mode: input.mode,
 				limit: input.limit,
 			});
 			const described = result.attempt
@@ -355,6 +356,11 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 					...(step.choices?.length ? { choices: step.choices } : {}),
 				})),
 				messages: messages.map(storedMessage),
+				earliestSeq: result.earliestSeq,
+				latestSeq: result.latestSeq,
+				replayMode: result.replayMode,
+				cursorReset: result.cursorReset,
+				hasMore: result.hasMore,
 				...(described
 					? {
 							runner: described.runner,
@@ -379,6 +385,7 @@ async function steerRun(
 		kind: "follow_up" | "stop";
 		body: string;
 		interrupt?: boolean;
+		clientRequestId?: string;
 		repositoryFeedbackRequestId?: string;
 	},
 ) {
@@ -411,6 +418,16 @@ async function steerRun(
 		}
 	}
 	actor ??= await workItemStewardActor(context, workItem, "completion");
+	if (params.repositoryFeedbackRequestId && params.clientRequestId)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Provide either clientRequestId or repositoryFeedbackRequestId, not both",
+		);
+	if (params.clientRequestId && !params.attemptId)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Idempotent follow-ups require an exact Attempt",
+		);
 	if (params.repositoryFeedbackRequestId) {
 		if (
 			actor.type !== "user" ||
@@ -499,6 +516,7 @@ async function steerRun(
 		orgId: workItem.orgId,
 		workItemId: workItem.id,
 		attemptId: params.attemptId,
+		messageId: params.clientRequestId,
 		kind: params.kind,
 		body: params.body,
 		sender: { type: actor.type, id: actor.id },
@@ -536,6 +554,7 @@ export const sendAttemptMessageProcedure =
 			attemptId: input.attemptId,
 			body: input.body,
 			interrupt: input.interrupt,
+			clientRequestId: input.clientRequestId,
 			repositoryFeedbackRequestId: input.repositoryFeedbackRequestId,
 		}),
 	);

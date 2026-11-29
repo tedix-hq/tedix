@@ -615,6 +615,86 @@ describe("run log and steering", () => {
 		}
 	});
 
+	it("supports idempotent follow-up retry and rejects replaced Attempts or mismatched retries", async () => {
+		const { person, sqlite, expiresAt } = fixture();
+		const owner = person("owner-subject");
+		const requestId = "00000000-0000-4000-8000-000000000301";
+		await expect(
+			call(sendAttemptMessageProcedure, owner, {
+				id: work,
+				clientRequestId: requestId,
+				body: "Missing attempt id",
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+		const first = await call(sendAttemptMessageProcedure, owner, {
+			id: work,
+			attemptId: attempt,
+			clientRequestId: requestId,
+			body: "Keep the retry idempotent",
+		});
+		const duplicate = await call(sendAttemptMessageProcedure, owner, {
+			id: work,
+			attemptId: attempt,
+			clientRequestId: requestId,
+			body: "Keep the retry idempotent",
+		});
+		expect(duplicate.id).toBe(first.id);
+		expect(duplicate.id).toBe(requestId);
+
+		// Reusing the same clientRequestId with a different body is refused.
+		await expect(
+			call(sendAttemptMessageProcedure, owner, {
+				id: work,
+				attemptId: attempt,
+				clientRequestId: requestId,
+				body: "Different body",
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+
+		// Replacing the Attempt rejects new sends targeting the old Attempt.
+		const replacement = "00000000-0000-4000-8000-000000000302";
+		sqlite
+			.prepare(
+				"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z' WHERE id=?",
+			)
+			.run(attempt);
+		sqlite
+			.prepare(
+				"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','codex:next','running',2,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
+			)
+			.run(replacement, work, org, expiresAt);
+		await expect(
+			call(sendAttemptMessageProcedure, owner, {
+				id: work,
+				attemptId: attempt,
+				clientRequestId: "00000000-0000-4000-8000-000000000303",
+				body: "Stale attempt follow-up",
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+
+	it("recovers from an invalid afterSeq cursor with a bounded snapshot", async () => {
+		const { person, sqlite } = fixture();
+		for (const seq of [0, 1, 2, 3]) {
+			sqlite
+				.prepare(
+					"INSERT INTO work_attempt_steps(id,org_id,work_item_id,attempt_id,seq,at,kind,text) VALUES(?,?,?,?,?,?,'message',?)",
+				)
+				.run(`step-${seq}`, org, work, attempt, seq, 1000 + seq, `step ${seq}`);
+		}
+		const recovered = await call(
+			listAttemptStepsProcedure,
+			person("owner-subject"),
+			{ id: work, attemptId: attempt, afterSeq: 50, limit: 2 },
+		);
+		expect(recovered.cursorReset).toBe(true);
+		expect(recovered.replayMode).toBe("snapshot");
+		expect(recovered.latestSeq).toBe(3);
+		expect(recovered.hasMore).toBe(true);
+		expect(recovered.steps.map((step) => step.seq)).toEqual([2, 3]);
+	});
+
 	it("keeps another organization out of the log and the controls", async () => {
 		const { person } = fixture();
 		const outsider = person("outsider-subject", otherOrg);

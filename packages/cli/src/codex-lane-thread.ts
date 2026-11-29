@@ -15,6 +15,16 @@ const clientInfo = { name: "tedix-lane-dispatcher", version: "1" };
 export const CODEX_LANE_CONFIG_ARG =
 	'shell_environment_policy.set.TEDIX_LANE_LOG="1"';
 
+export interface CodexProviderRequest {
+	id: string | number;
+	method: string;
+	params: Record<string, unknown>;
+	/** One-shot live callback to the exact JSON-RPC request; returns false if already answered or transport closed. */
+	respond: (result: unknown) => boolean;
+	/** One-shot live error callback; returns false if already answered or transport closed. */
+	reject: (code: number, message: string) => boolean;
+}
+
 function codexAppServer(
 	executable: string,
 	cwd: string,
@@ -47,6 +57,7 @@ function codexAppServer(
 	let onNotification:
 		| ((method: string, params: Record<string, unknown>) => void)
 		| undefined;
+	let onRequest: ((request: CodexProviderRequest) => boolean) | undefined;
 	const disconnect = (error: Error) => {
 		closed ??= error;
 		for (const request of pending.values()) request.reject(error);
@@ -55,8 +66,14 @@ function codexAppServer(
 	child.on("error", disconnect);
 	child.on("close", () => disconnect(new Error("Codex app-server closed")));
 	child.stdin.on("error", disconnect);
-	const send = (message: object) =>
-		child.stdin.write(`${JSON.stringify(message)}\n`);
+	const send = (message: object) => {
+		if (closed || child.stdin.destroyed || !child.stdin.writable) return false;
+		try {
+			return child.stdin.write(`${JSON.stringify(message)}\n`);
+		} catch {
+			return false;
+		}
+	};
 	lines.on("line", (line) => {
 		let message: unknown;
 		try {
@@ -67,7 +84,33 @@ function codexAppServer(
 		if (!isRecord(message)) return;
 		if (typeof message.method === "string") {
 			if (message.id !== undefined) {
-				// This unattended client cannot answer interactive requests.
+				const requestId =
+					typeof message.id === "number" || typeof message.id === "string"
+						? message.id
+						: null;
+				if (requestId !== null && onRequest) {
+					let answered = false;
+					const handled = onRequest({
+						id: requestId,
+						method: message.method,
+						params: isRecord(message.params) ? message.params : {},
+						respond: (result) => {
+							if (answered || closed) return false;
+							answered = true;
+							return send({ id: requestId, result });
+						},
+						reject: (code, errorMessage) => {
+							if (answered || closed) return false;
+							answered = true;
+							return send({
+								id: requestId,
+								error: { code, message: errorMessage },
+							});
+						},
+					});
+					if (handled) return;
+				}
+				// Unhandled interactive requests fail closed immediately.
 				send({
 					id: message.id,
 					error: {
@@ -111,9 +154,14 @@ function codexAppServer(
 		get closed() {
 			return !!closed;
 		},
-		listen(notification: typeof onNotification, exit?: typeof onExit) {
+		listen(
+			notification: typeof onNotification,
+			exit?: typeof onExit,
+			request?: typeof onRequest,
+		) {
 			onNotification = notification;
 			onExit = exit;
+			onRequest = request;
 		},
 		async initialize() {
 			await call("initialize", {
@@ -232,6 +280,7 @@ function bindCodexLaneThread(
 			outputSchema: object,
 			started: () => void,
 			notify: (method: string, params: Record<string, unknown>) => void,
+			onProviderRequest?: (request: CodexProviderRequest) => boolean,
 		) {
 			if (server.closed) return;
 			let turnId: string | undefined;
@@ -278,6 +327,7 @@ function bindCodexLaneThread(
 				},
 				(error) =>
 					complete({ status: "failed", error: { message: error.message } }),
+				onProviderRequest,
 			);
 			try {
 				let result: unknown;

@@ -474,6 +474,149 @@ describe("WorkItemRunSection change feedback", () => {
 			act(() => root.unmount());
 			host.remove();
 			useRun.mockReset();
+			globalThis.localStorage?.clear();
+		}
+	});
+
+	it("recovers drafts and queued input across phone reconnect without duplicating or leaking to a replaced Attempt", async () => {
+		globalThis.localStorage?.clear();
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const send = vi.fn().mockRejectedValueOnce(new Error("Offline"));
+		const attempt1 = {
+			id: ATTEMPT_ID,
+			executorType: "external_agent",
+			executorId: "codex-runner",
+			outcome: null,
+			startedAt: new Date(START).toISOString(),
+			runtimeState: "running",
+			attemptNumber: 1,
+		};
+		const attempt2 = {
+			...attempt1,
+			id: "88888888-8888-4888-8888-888888888888",
+			attemptNumber: 2,
+		};
+		const baseRun = run({
+			attemptId: ATTEMPT_ID,
+			live: true,
+			messages: [],
+			capabilities: {
+				steps: "live",
+				followUp: true,
+				interrupt: true,
+				stop: true,
+			},
+		});
+		const makeState = (
+			activeRun: ListWorkAttemptStepsResult,
+			activeAttempt = attempt1,
+		) => ({
+			run: activeRun,
+			attempt: activeAttempt,
+			attempts: [activeAttempt],
+			failed: false,
+			viewerId: "user-1",
+			ownMessageIds: new Set<string>(),
+			send: { mutateAsync: send, isPending: false, error: null },
+			stop: { mutateAsync: vi.fn(), isPending: false, error: null },
+		});
+		try {
+			useRun.mockReturnValue(makeState(baseRun));
+			await act(async () =>
+				root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+			);
+			const textarea = host.querySelector("textarea")!;
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLTextAreaElement.prototype,
+					"value",
+				)!.set!.call(textarea, "Keep the retry idempotent on phone.");
+				textarea.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			// First send fails offline; clientRequestId is persisted with the queued draft.
+			await act(async () => {
+				host
+					.querySelector("form")!
+					.dispatchEvent(
+						new Event("submit", { bubbles: true, cancelable: true }),
+					);
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			});
+			expect(send).toHaveBeenCalledTimes(1);
+			const firstRequestId = send.mock.calls[0]?.[0].clientRequestId as string;
+			expect(firstRequestId).toMatch(/^[\da-f-]{36}$/);
+
+			// Phone reloads (unmount + remount): draft and exact clientRequestId are recovered.
+			act(() => root.unmount());
+			const reloadedRoot = createRoot(host);
+			send.mockRejectedValueOnce(new Error("Still offline"));
+			await act(async () =>
+				reloadedRoot.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+			);
+			expect(host.querySelector("textarea")!.value).toBe(
+				"Keep the retry idempotent on phone.",
+			);
+			await act(async () => {
+				host
+					.querySelector("form")!
+					.dispatchEvent(
+						new Event("submit", { bubbles: true, cancelable: true }),
+					);
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			});
+			expect(send).toHaveBeenCalledTimes(2);
+			expect(send.mock.calls[1]?.[0].clientRequestId).toBe(firstRequestId);
+
+			// Phone reconnects and server already has the queued message -> draft auto-clears (no duplicate).
+			useRun.mockReturnValue(
+				makeState({
+					...baseRun,
+					messages: [
+						{
+							id: firstRequestId,
+							kind: "follow_up",
+							body: "Keep the retry idempotent on phone.",
+							senderType: "user",
+							senderId: "user-1",
+							interrupt: false,
+							createdAt: new Date(START + 30_000).toISOString(),
+							deliveredAt: null,
+							appliedAt: null,
+						},
+					],
+				}),
+			);
+			await act(async () =>
+				reloadedRoot.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+			);
+			expect(host.querySelector("textarea")!.value).toBe("");
+
+			// Type a new draft on Attempt 1, then Attempt 1 is replaced by Attempt 2 while offline.
+			const textarea2 = host.querySelector("textarea")!;
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLTextAreaElement.prototype,
+					"value",
+				)!.set!.call(textarea2, "Only for Attempt 1.");
+				textarea2.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			useRun.mockReturnValue(
+				makeState({ ...baseRun, attemptId: attempt2.id }, attempt2),
+			);
+			await act(async () =>
+				reloadedRoot.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+			);
+			expect(host.querySelector("textarea")!.value).toBe("");
+			const recovery = host.querySelector('[aria-label="Follow-up draft"]');
+			expect(recovery?.textContent).toContain("Only for Attempt 1.");
+			expect(send).toHaveBeenCalledTimes(2);
+			act(() => reloadedRoot.unmount());
+		} finally {
+			host.remove();
+			useRun.mockReset();
+			globalThis.localStorage?.clear();
 		}
 	});
 });

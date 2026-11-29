@@ -32,6 +32,13 @@ import { WorkstationInspectionPanel } from "@/components/workstation-inspection-
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import {
+	readWorkRunDrafts,
+	reconcileWorkRunDrafts,
+	removeWorkRunDraft,
+	saveWorkRunDraft,
+	type WorkRunDraft,
+} from "@/lib/work-run-drafts";
 
 /** How close to the end of the list still counts as reading the newest step. */
 const FOLLOW_NEWEST_WITHIN_PX = 24;
@@ -178,6 +185,8 @@ export function WorkItemRunView({
 	attempt,
 	reviewDraft,
 	onReviewDraftChange,
+	savedDraft,
+	onSavedDraftChange,
 	names,
 	viewerId,
 	ownMessageIds,
@@ -195,6 +204,8 @@ export function WorkItemRunView({
 	attempt?: WorkRunAttempt;
 	reviewDraft?: FeedbackDraft;
 	onReviewDraftChange?: (draft: FeedbackDraft | null) => void;
+	savedDraft?: WorkRunDraft;
+	onSavedDraftChange?: (draft: WorkRunDraft | null) => void;
 	history?: React.ReactNode;
 	readOnly?: boolean;
 	/** `type:id` to display name. */
@@ -211,6 +222,7 @@ export function WorkItemRunView({
 		body: string,
 		interrupt?: boolean,
 		repositoryFeedbackRequestId?: string,
+		clientRequestId?: string,
 	) => Promise<unknown>;
 	sending?: boolean;
 	sendError?: unknown;
@@ -220,7 +232,7 @@ export function WorkItemRunView({
 }) {
 	useOsFormattingPreferences();
 	const [draft, setDraft] = useState("");
-	const reviewReference = reviewDraft?.reference;
+	const reviewReference = reviewDraft?.reference ?? savedDraft?.reference;
 	const draftField = useRef<HTMLTextAreaElement>(null);
 	const [confirmStop, setConfirmStop] = useState(false);
 	const list = useRef<HTMLUListElement>(null);
@@ -238,12 +250,13 @@ export function WorkItemRunView({
 	const canSendFollowUp = run.capabilities?.followUp ?? true;
 	const canInterrupt = canSendFollowUp && (run.capabilities?.interrupt ?? true);
 	const canStop = run.capabilities?.stop ?? true;
-	const showComposer = canSendFollowUp || Boolean(reviewDraft);
+	const showComposer =
+		canSendFollowUp || Boolean(reviewDraft) || Boolean(savedDraft?.reference);
 	const followUpLimit = Math.max(
 		0,
 		FOLLOW_UP_MAX_LENGTH - (reviewReference ? reviewReference.length + 2 : 0),
 	);
-	const currentDraft = reviewDraft?.text ?? draft;
+	const currentDraft = reviewDraft?.text ?? savedDraft?.text ?? draft;
 	const draftText = currentDraft.trim();
 	const canSendDraft =
 		draftText.length > 0 &&
@@ -251,12 +264,33 @@ export function WorkItemRunView({
 		(reviewReference ? canSendReview : canSendFollowUp) &&
 		!sending;
 	const addReference = (reference: string) => {
-		if (reference !== reviewReference)
-			onReviewDraftChange?.({ reference, text: currentDraft });
+		if (reference === reviewReference) return;
+		if (onReviewDraftChange) {
+			onReviewDraftChange({ reference, text: currentDraft });
+		} else if (onSavedDraftChange && run.attemptId) {
+			onSavedDraftChange({
+				attemptId: run.attemptId,
+				text: currentDraft,
+				reference,
+				updatedAt: Date.now(),
+			});
+		}
 	};
 	const removeReference = () => {
-		setDraft(currentDraft);
-		onReviewDraftChange?.(null);
+		if (onReviewDraftChange) {
+			setDraft(currentDraft);
+			onReviewDraftChange(null);
+		} else if (onSavedDraftChange && run.attemptId) {
+			if (currentDraft) {
+				onSavedDraftChange({
+					attemptId: run.attemptId,
+					text: currentDraft,
+					updatedAt: Date.now(),
+				});
+			} else {
+				onSavedDraftChange(null);
+			}
+		}
 	};
 	const sendDraft = (interrupt: boolean) => {
 		if (
@@ -275,6 +309,33 @@ export function WorkItemRunView({
 				false,
 				requestId,
 			);
+		} else if (savedDraft?.reference) {
+			const requestId = savedDraft.requestId ?? crypto.randomUUID();
+			onSavedDraftChange?.({
+				...savedDraft,
+				requestId,
+				queued: true,
+				updatedAt: Date.now(),
+			});
+			send = onSend(
+				`${draftText}\n\n${savedDraft.reference}`,
+				false,
+				requestId,
+			);
+		} else if (onSavedDraftChange && run.attemptId) {
+			const requestId =
+				savedDraft && savedDraft.interrupt === interrupt && savedDraft.requestId
+					? savedDraft.requestId
+					: crypto.randomUUID();
+			onSavedDraftChange({
+				attemptId: run.attemptId,
+				text: currentDraft,
+				interrupt,
+				requestId,
+				queued: true,
+				updatedAt: Date.now(),
+			});
+			send = onSend(draftText, interrupt, undefined, requestId);
 		} else {
 			send = onSend(draftText, interrupt);
 		}
@@ -282,6 +343,7 @@ export function WorkItemRunView({
 			() => {
 				setDraft("");
 				if (reviewDraft) onReviewDraftChange?.(null);
+				if (onSavedDraftChange) onSavedDraftChange(null);
 			},
 			() => {},
 		);
@@ -315,7 +377,10 @@ export function WorkItemRunView({
 					workItemId={workItemId}
 					attemptId={attempt.id}
 					onReference={
-						canSendReview && onSend && onReviewDraftChange && !sending
+						canSendReview &&
+						onSend &&
+						(onReviewDraftChange || onSavedDraftChange) &&
+						!sending
 							? addReference
 							: undefined
 					}
@@ -383,6 +448,26 @@ export function WorkItemRunView({
 													? reviewDraft.requestId
 													: undefined,
 										});
+									} else if (onSavedDraftChange && run.attemptId) {
+										if (!value && !savedDraft?.reference) {
+											onSavedDraftChange(null);
+										} else {
+											const unchanged = value.trim() === draftText;
+											onSavedDraftChange({
+												attemptId: run.attemptId,
+												text: value,
+												...(savedDraft?.reference
+													? { reference: savedDraft.reference }
+													: {}),
+												...(unchanged && savedDraft?.interrupt !== undefined
+													? { interrupt: savedDraft.interrupt }
+													: {}),
+												...(unchanged && savedDraft?.requestId
+													? { requestId: savedDraft.requestId }
+													: {}),
+												updatedAt: Date.now(),
+											});
+										}
 									} else {
 										setDraft(value);
 									}
@@ -487,9 +572,9 @@ export function WorkItemRunSection({
 	names?: ReadonlyMap<string, string>;
 }) {
 	const [selected, setSelected] = useState("");
-	const [reviewDrafts, setReviewDrafts] = useState<
-		Record<string, FeedbackDraft>
-	>({});
+	const [savedDrafts, setSavedDrafts] = useState<Record<string, WorkRunDraft>>(
+		() => readWorkRunDrafts(itemId),
+	);
 	const {
 		run,
 		attempt,
@@ -500,27 +585,60 @@ export function WorkItemRunSection({
 		send,
 		stop,
 	} = useWorkItemRun(itemId, false, selected || undefined);
+
+	useEffect(() => {
+		setSavedDrafts(readWorkRunDrafts(itemId));
+	}, [itemId]);
+
+	useEffect(() => {
+		if (!run) return;
+		const { drafts, clearedRequestIds } = reconcileWorkRunDrafts(itemId, run);
+		if (clearedRequestIds.length > 0) setSavedDrafts(drafts);
+	}, [itemId, run]);
+
 	const activeAttemptId = run?.live && !selected ? run.attemptId : null;
-	const recovery = Object.entries(reviewDrafts)
+	const recovery = Object.entries(savedDrafts)
 		.filter(([draftAttemptId]) => draftAttemptId !== activeAttemptId)
-		.map(([draftAttemptId, draft]) => (
-			<PageSection key={draftAttemptId} aria-label="Change feedback draft">
-				<p className="m-0">
-					This draft belongs to an Attempt that is no longer open for feedback
-					here.
-				</p>
-				<p className="m-0 whitespace-pre-wrap break-words text-kumo-subtle">
-					{draft.text}
-					{"\n\n"}
-					{draft.reference}
-				</p>
-				<ClipboardText
-					size="sm"
-					text="Copy change feedback draft"
-					textToCopy={`${draft.text}\n\n${draft.reference}`}
-				/>
-			</PageSection>
-		));
+		.map(([draftAttemptId, draft]) => {
+			const copyText = draft.reference
+				? `${draft.text}\n\n${draft.reference}`
+				: draft.text;
+			const label = draft.reference
+				? "Change feedback draft"
+				: "Follow-up draft";
+			return (
+				<PageSection key={draftAttemptId} aria-label={label}>
+					<p className="m-0">
+						This draft belongs to an Attempt that is no longer open for feedback
+						here.
+					</p>
+					<p className="m-0 whitespace-pre-wrap break-words text-kumo-subtle">
+						{copyText}
+					</p>
+					<div className="flex flex-wrap items-center gap-2">
+						<ClipboardText
+							size="sm"
+							text={
+								draft.reference
+									? "Copy change feedback draft"
+									: "Copy follow-up draft"
+							}
+							textToCopy={copyText}
+						/>
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							onClick={() =>
+								setSavedDrafts(removeWorkRunDraft(itemId, draftAttemptId))
+							}
+						>
+							Dismiss draft
+						</Button>
+					</div>
+				</PageSection>
+			);
+		});
 	if (failed)
 		return (
 			<>
@@ -542,14 +660,13 @@ export function WorkItemRunSection({
 				run={run}
 				attempt={attempt}
 				readOnly={Boolean(selected)}
-				reviewDraft={reviewDrafts[attemptId]}
-				onReviewDraftChange={(draft) => {
-					setReviewDrafts((previous) => {
-						const next = { ...previous };
-						if (draft) next[attemptId] = draft;
-						else delete next[attemptId];
-						return next;
-					});
+				savedDraft={savedDrafts[attemptId]}
+				onSavedDraftChange={(draft) => {
+					setSavedDrafts(
+						draft
+							? saveWorkRunDraft(itemId, draft)
+							: removeWorkRunDraft(itemId, attemptId),
+					);
 				}}
 				history={
 					attempts.length > 1 ? (
@@ -576,7 +693,12 @@ export function WorkItemRunSection({
 				names={names}
 				viewerId={viewerId}
 				ownMessageIds={ownMessageIds}
-				onSend={(body, interrupt, repositoryFeedbackRequestId) =>
+				onSend={(
+					body,
+					interrupt,
+					repositoryFeedbackRequestId,
+					clientRequestId,
+				) =>
 					send.mutateAsync({
 						body,
 						interrupt,
@@ -584,6 +706,7 @@ export function WorkItemRunSection({
 						...(repositoryFeedbackRequestId
 							? { repositoryFeedbackRequestId }
 							: {}),
+						...(clientRequestId ? { clientRequestId } : {}),
 					})
 				}
 				sending={send.isPending}

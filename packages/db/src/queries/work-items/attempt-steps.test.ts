@@ -11,6 +11,7 @@ import {
 } from "../../schema/work-items";
 import {
 	appendWorkAttemptSteps,
+	isWorkAttemptCurrentAndLive,
 	listWorkAttemptSteps,
 	queueWorkItemFollowUp,
 	recordWorkAttemptMessageDelivery,
@@ -546,7 +547,107 @@ describe("run steps and steering messages", () => {
 			outcome: null,
 			steps: [],
 			messages: [],
+			earliestSeq: null,
+			latestSeq: null,
+			replayMode: "incremental",
+			cursorReset: false,
+			hasMore: false,
 		});
 		await expect(read("missing")).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
+	it("recovers from an invalid cursor with a bounded snapshot and supports snapshot mode", async () => {
+		const { db } = await fixture();
+		await appendWorkAttemptSteps(db, {
+			...runner,
+			steps: [0, 1, 2, 3, 4].map((seq) => ({
+				seq,
+				at: 1000 + seq,
+				kind: "message" as const,
+				text: `step ${seq}`,
+			})),
+			at: during,
+		});
+
+		const recovered = await listWorkAttemptSteps(db, {
+			orgId: "org",
+			workItemId: "work",
+			afterSeq: 99,
+			limit: 2,
+			at: during,
+		});
+		expect(recovered.cursorReset).toBe(true);
+		expect(recovered.replayMode).toBe("snapshot");
+		expect(recovered.earliestSeq).toBe(0);
+		expect(recovered.latestSeq).toBe(4);
+		expect(recovered.hasMore).toBe(true);
+		expect(recovered.steps.map((step) => step.seq)).toEqual([3, 4]);
+
+		const snapshot = await listWorkAttemptSteps(db, {
+			orgId: "org",
+			workItemId: "work",
+			mode: "snapshot",
+			limit: 3,
+			at: during,
+		});
+		expect(snapshot.cursorReset).toBe(false);
+		expect(snapshot.replayMode).toBe("snapshot");
+		expect(snapshot.hasMore).toBe(true);
+		expect(snapshot.steps.map((step) => step.seq)).toEqual([2, 3, 4]);
+	});
+
+	it("treats a replaced or expired Attempt as no longer current and live", async () => {
+		const { db, sqlite } = await fixture();
+		await expect(
+			isWorkAttemptCurrentAndLive(db, {
+				orgId: "org",
+				workItemId: "work",
+				attemptId: "attempt",
+				at: during,
+			}),
+		).resolves.toBe(true);
+
+		await expect(
+			isWorkAttemptCurrentAndLive(db, {
+				orgId: "org",
+				workItemId: "work",
+				attemptId: "attempt",
+				at: expiry,
+			}),
+		).resolves.toBe(false);
+
+		sqlite.exec(
+			`UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='${during}' WHERE id='attempt'`,
+		);
+		await db.insert(workAttempts).values({
+			id: "replacement",
+			orgId: "org",
+			workItemId: "work",
+			executorType: "external_agent",
+			executorId: "agent",
+			executorSessionId: "session-2",
+			externalSessionKey: "codex:session-2",
+			runtimeState: "running",
+			attemptNumber: 2,
+			startedAt: during,
+			heartbeatAt: during,
+			expiresAt: expiry,
+		});
+		await expect(
+			isWorkAttemptCurrentAndLive(db, {
+				orgId: "org",
+				workItemId: "work",
+				attemptId: "attempt",
+				at: during,
+			}),
+		).resolves.toBe(false);
+		await expect(
+			isWorkAttemptCurrentAndLive(db, {
+				orgId: "org",
+				workItemId: "work",
+				attemptId: "replacement",
+				at: during,
+			}),
+		).resolves.toBe(true);
 	});
 });

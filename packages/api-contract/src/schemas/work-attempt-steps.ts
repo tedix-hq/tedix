@@ -130,6 +130,9 @@ export const AppendWorkAttemptStepsResultSchema = z.object({
 		),
 });
 
+export const WorkAttemptReplayModeSchema = z.enum(["incremental", "snapshot"]);
+export type WorkAttemptReplayMode = z.infer<typeof WorkAttemptReplayModeSchema>;
+
 export const ListWorkAttemptStepsInputSchema = z.strictObject({
 	id: z.uuid(),
 	attemptId: z
@@ -142,6 +145,9 @@ export const ListWorkAttemptStepsInputSchema = z.strictObject({
 		.nonnegative()
 		.optional()
 		.describe("Return only steps after this seq."),
+	mode: WorkAttemptReplayModeSchema.optional().describe(
+		"Use 'snapshot' to fetch a bounded tail window of the latest steps on reconnect.",
+	),
 	limit: z.coerce.number().int().min(1).max(500).optional().default(200),
 });
 
@@ -181,6 +187,21 @@ export const ListWorkAttemptStepsResultSchema = z.object({
 		),
 	steps: z.array(WorkAttemptStepSchema),
 	messages: z.array(WorkAttemptMessageSchema),
+	earliestSeq: z.number().int().nonnegative().nullable().optional(),
+	latestSeq: z.number().int().nonnegative().nullable().optional(),
+	replayMode: WorkAttemptReplayModeSchema.optional(),
+	cursorReset: z
+		.boolean()
+		.optional()
+		.describe(
+			"True when afterSeq was invalid for this Attempt and the server returned a bounded snapshot instead.",
+		),
+	hasMore: z
+		.boolean()
+		.optional()
+		.describe(
+			"True when more steps exist beyond this bounded replay or snapshot page.",
+		),
 	runner: WorkAttemptRunnerInfoSchema.optional(),
 	capabilities: WorkAttemptRunCapabilitiesSchema.optional(),
 });
@@ -194,6 +215,12 @@ export const SendWorkAttemptMessageInputSchema = z.strictObject({
 		.uuid()
 		.optional()
 		.describe("Refuse if this is no longer the newest run."),
+	clientRequestId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Stable idempotency key for a follow-up to an exact Attempt. Requires attemptId; retrying with the same key and body returns the stored message without duplicating it.",
+		),
 	repositoryFeedbackRequestId: z
 		.uuid()
 		.optional()
@@ -217,3 +244,33 @@ export const SendWorkAttemptMessageInputSchema = z.strictObject({
 });
 
 export const StopWorkAttemptInputSchema = z.strictObject({ id: z.uuid() });
+
+export const NATIVE_PROVIDER_APPROVAL_CLASS_ID = "native-provider-approval";
+
+export const NativeProviderApprovalProviderSchema = z.enum([
+	"codex",
+	"claude-code",
+	"opencode",
+]);
+export type NativeProviderApprovalProvider = z.infer<
+	typeof NativeProviderApprovalProviderSchema
+>;
+
+/**
+ * Metadata binding a Decisions card to a single live provider approval callback
+ * on one exact coding Attempt. Stale or replaced Attempts expire the card.
+ */
+export const NativeProviderApprovalMetadataSchema = z.strictObject({
+	version: z.literal(1),
+	provider: NativeProviderApprovalProviderSchema,
+	workItemId: z.uuid(),
+	attemptId: z.uuid(),
+	providerRequestId: z.string().trim().min(1).max(200),
+	callbackToken: z.uuid(),
+	method: z.string().trim().min(1).max(200),
+	summary: z.string().trim().min(1).max(500),
+	expiresAt: z.iso.datetime(),
+});
+export type NativeProviderApprovalMetadata = z.infer<
+	typeof NativeProviderApprovalMetadataSchema
+>;

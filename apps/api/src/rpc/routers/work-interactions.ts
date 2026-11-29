@@ -75,6 +75,7 @@ import {
 	cancelWorkInteraction,
 	createWorkInteraction,
 	delegateWorkInteraction,
+	expireWorkInteraction,
 	getWorkInteraction,
 	getWorkInteractionAttention,
 	listWorkInteractionInbox,
@@ -83,6 +84,8 @@ import {
 	respondToWorkInteraction,
 	sweepSupersededSupportDraftInteractions,
 } from "@tedix/db/queries/work-items/interactions";
+import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-steps";
+import { NativeProviderApprovalMetadataSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import {
 	LANE_DELEGATION_SOURCE,
 	settleLaneDelegationRequests,
@@ -533,6 +536,43 @@ const createProcedure = writeOs.create.handler(async ({ input, context }) => {
 		}
 	}
 	try {
+		let effectiveExpiresAt = expiresAt;
+		if (creationMetadata.nativeProviderApproval !== undefined) {
+			const parsed = NativeProviderApprovalMetadataSchema.safeParse(
+				creationMetadata.nativeProviderApproval,
+			);
+			if (!parsed.success)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Invalid nativeProviderApproval metadata",
+				);
+			const approval = parsed.data;
+			if (!input.workItemId || input.workItemId !== approval.workItemId)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Native provider approval must be scoped to its exact Work Item",
+				);
+			if (approval.expiresAt <= requestedAt)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Native provider approval expiry must be in the future",
+				);
+			const active = await isWorkAttemptCurrentAndLive(context.db, {
+				orgId,
+				workItemId: approval.workItemId,
+				attemptId: approval.attemptId,
+				at: requestedAt,
+			});
+			if (!active)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Native provider approval requires a live, current Attempt",
+				);
+			effectiveExpiresAt =
+				!effectiveExpiresAt || approval.expiresAt < effectiveExpiresAt
+					? approval.expiresAt
+					: effectiveExpiresAt;
+		}
 		const laneVersion = (
 			creationMetadata.laneBlocker as { workVersion?: unknown } | undefined
 		)?.workVersion;
@@ -570,7 +610,7 @@ const createProcedure = writeOs.create.handler(async ({ input, context }) => {
 			targetType: target.type,
 			targetId: target.id,
 			dueAt: input.dueAt,
-			expiresAt,
+			expiresAt: effectiveExpiresAt,
 			metadata: {
 				...creationMetadata,
 				...(delegated ? { delegatedApproval: delegated } : {}),
@@ -814,6 +854,38 @@ const respondProcedure = writeOs.respond.handler(async ({ input, context }) => {
 			input = { ...input, expectedRequestVersion: claimed.request.version };
 		}
 		if (input.resolvesRequest) {
+			if (
+				initialRequest?.status === "open" &&
+				initialRequest.metadata.nativeProviderApproval !== undefined
+			) {
+				const now = new Date().toISOString();
+				const parsed = NativeProviderApprovalMetadataSchema.safeParse(
+					initialRequest.metadata.nativeProviderApproval,
+				);
+				const approval = parsed.success ? parsed.data : null;
+				const active =
+					approval &&
+					initialRequest.workItemId === approval.workItemId &&
+					approval.expiresAt > now &&
+					(await isWorkAttemptCurrentAndLive(context.db, {
+						orgId,
+						workItemId: approval.workItemId,
+						attemptId: approval.attemptId,
+						at: now,
+					}));
+				if (!active) {
+					await expireWorkInteraction(context.db, {
+						orgId,
+						interactionId: initialRequest.id,
+						expectedVersion: initialRequest.version,
+						now,
+					}).catch(() => null);
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"This approval belonged to an Attempt that is no longer active.",
+					);
+				}
+			}
 			if (
 				initialRequest?.status === "open" &&
 				initialRequest.targetType === responder.type &&

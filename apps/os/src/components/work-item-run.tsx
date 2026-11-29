@@ -417,6 +417,7 @@ export function useWorkItemRun(
 			body: string;
 			interrupt?: boolean;
 			attemptId?: string;
+			clientRequestId?: string;
 			repositoryFeedbackRequestId?: string;
 		}) =>
 			osApi.workItems.sendAttemptMessage({
@@ -424,6 +425,9 @@ export function useWorkItemRun(
 				body: followUp.body,
 				...(followUp.attemptId ? { attemptId: followUp.attemptId } : {}),
 				...(followUp.interrupt ? { interrupt: true } : {}),
+				...(followUp.clientRequestId
+					? { clientRequestId: followUp.clientRequestId }
+					: {}),
 				...(followUp.repositoryFeedbackRequestId
 					? {
 							repositoryFeedbackRequestId: followUp.repositoryFeedbackRequestId,
@@ -457,6 +461,24 @@ export function useWorkItemRun(
 			});
 		}
 		if (live !== undefined) wasLive.current = live;
+	}, [live, client, options.queryKey]);
+
+	useEffect(() => {
+		if (!live || typeof window === "undefined") return;
+		const onReconnect = () => {
+			if (
+				typeof document !== "undefined" &&
+				document.visibilityState === "hidden"
+			)
+				return;
+			void client.invalidateQueries({ queryKey: options.queryKey });
+		};
+		window.addEventListener("online", onReconnect);
+		document.addEventListener("visibilitychange", onReconnect);
+		return () => {
+			window.removeEventListener("online", onReconnect);
+			document.removeEventListener("visibilitychange", onReconnect);
+		};
 	}, [live, client, options.queryKey]);
 
 	const newest = attempts.data?.data;

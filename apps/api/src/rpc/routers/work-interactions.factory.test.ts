@@ -15,7 +15,11 @@ import {
 	workInteractionResponses,
 	workInteractions,
 } from "@tedix/db/schema/work-factory";
-import { workEvents, workItems } from "@tedix/db/schema/work-items";
+import {
+	workAttempts,
+	workEvents,
+	workItems,
+} from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
@@ -31,6 +35,7 @@ function fixture(publish?: (request: Request) => Promise<Response>) {
 	sqlite.exec(
 		schemaDdl(
 			workItems,
+			workAttempts,
 			workEvents,
 			workInteractions,
 			workInteractionCardPresentations,
@@ -586,4 +591,88 @@ it("leaves ordinary user questions and handoffs open unless expiry is explicitly
 			expiresAt,
 		);
 	}
+});
+
+it("scopes native provider approval Decisions to a live Attempt and expires them when replaced", async () => {
+	const { owner, target, sqlite } = fixture();
+	const attempt1 = "11111111-1111-4111-8111-111111111201";
+	const attempt2 = "11111111-1111-4111-8111-111111111202";
+	const leaseExpiry = new Date(Date.now() + 600_000).toISOString();
+	const approvalExpiry = new Date(Date.now() + 180_000).toISOString();
+	sqlite
+		.prepare(
+			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','codex:live','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
+		)
+		.run(attempt1, WORK_ITEM_ID, ORG_ID, leaseExpiry);
+
+	const makeApprovalInput = (providerRequestId: string, attemptId: string) => ({
+		workItemId: WORK_ITEM_ID,
+		kind: "question" as const,
+		reason: "Live codex Attempt needs approval before running bun test.",
+		subject: "Approve codex action",
+		prompt: "Codex requested approval to run bun test.",
+		requestedFrom: { type: "user" as const, id: "target-id" },
+		metadata: {
+			nativeProviderApproval: {
+				version: 1,
+				provider: "codex",
+				workItemId: WORK_ITEM_ID,
+				attemptId,
+				providerRequestId,
+				callbackToken: crypto.randomUUID(),
+				method: "item/commandExecution/requestApproval",
+				summary: "bun test",
+				expiresAt: approvalExpiry,
+			},
+		},
+	});
+
+	const liveCard = await owner.create(makeApprovalInput("req-1", attempt1));
+	expect(liveCard.expiresAt).toBe(approvalExpiry);
+
+	// Replacing Attempt 1 with Attempt 2 blocks creating new cards for Attempt 1
+	// and expires/rejects any open card bound to Attempt 1.
+	sqlite
+		.prepare(
+			"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z' WHERE id=?",
+		)
+		.run(attempt1);
+	sqlite
+		.prepare(
+			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','codex:next','running',2,'2026-10-19T00:01:00.000Z','2026-10-19T00:01:00.000Z',?)",
+		)
+		.run(attempt2, WORK_ITEM_ID, ORG_ID, leaseExpiry);
+
+	await expect(
+		owner.create(makeApprovalInput("req-stale", attempt1)),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+
+	await expect(
+		target.respond({
+			requestId: liveCard.id,
+			expectedRequestVersion: liveCard.version,
+			responseKind: "answer",
+			body: "Approve",
+			resolvesRequest: true,
+			metadata: { optionId: "approve" },
+		}),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+
+	expect(
+		sqlite
+			.prepare("SELECT status FROM work_interactions WHERE id=?")
+			.get(liveCard.id)?.status,
+	).toBe("expired");
+
+	// A card bound to the live replacement Attempt 2 can be answered cleanly.
+	const freshCard = await owner.create(makeApprovalInput("req-2", attempt2));
+	const answered = await target.respond({
+		requestId: freshCard.id,
+		expectedRequestVersion: freshCard.version,
+		responseKind: "answer",
+		body: "Approve",
+		resolvesRequest: true,
+		metadata: { optionId: "approve" },
+	});
+	expect(answered.response.body).toBe("Approve");
 });

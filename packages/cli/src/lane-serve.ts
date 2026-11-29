@@ -171,6 +171,12 @@ import {
 	releaseMachineWorkspace,
 } from "./lane-machine-workspaces";
 import {
+	createLaneProviderRequestBridge,
+	type InteractionLookupResult,
+	type LaneProviderRequestBridge,
+	parseCodexProviderApprovalRequest,
+} from "./lane-provider-requests";
+import {
 	createRunStepLog,
 	RUN_STEP_FLUSH_MS,
 	type RunMessage,
@@ -7672,6 +7678,7 @@ export class LaneDispatcher {
 		let killTimer: ReturnType<typeof setTimeout> | undefined;
 		let stepLog: ReturnType<typeof createRunStepLog> | undefined;
 		let codexServer: CodexLaneServer | undefined;
+		let providerRequests: LaneProviderRequestBridge | undefined;
 		let stepTimer: ReturnType<typeof setInterval> | undefined;
 		let stopKillTimer: ReturnType<typeof setTimeout> | undefined;
 		let failureStep = "preparation";
@@ -8640,7 +8647,73 @@ ${message.body}`,
 				},
 			});
 			stepLog = steps;
-			stepTimer = setInterval(() => void steps.tick(), RUN_STEP_FLUSH_MS);
+			const approvalTargetUserId =
+				(item.accountableOwnerType === "user" && item.accountableOwnerId) ||
+				this.operatorUserId(item);
+			if (
+				executor === "codex" &&
+				codexServer &&
+				receipt.attemptId &&
+				approvalTargetUserId
+			) {
+				providerRequests = createLaneProviderRequestBridge({
+					workItemId: item.id,
+					attemptId: receipt.attemptId,
+					provider: "codex",
+					targetUserId: approvalTargetUserId,
+					createInteraction: async (payload) => {
+						const created = await this.call<{
+							id?: unknown;
+							version?: unknown;
+						}>(
+							[
+								"work",
+								"interaction-create",
+								"--input",
+								JSON.stringify(payload),
+							],
+							receipt.session,
+							receipt.executorKey,
+						);
+						if (typeof created?.id !== "string")
+							throw new Error("Native provider approval returned no id");
+						return {
+							id: created.id,
+							version:
+								typeof created.version === "number"
+									? created.version
+									: undefined,
+						};
+					},
+					getInteraction: async (interactionId) =>
+						this.call<InteractionLookupResult>(
+							["work", "interaction-get", interactionId],
+							receipt.session,
+							receipt.executorKey,
+						),
+					cancelInteraction: async (interactionId, expectedVersion, reason) =>
+						this.call(
+							[
+								"work",
+								"interaction-cancel",
+								interactionId,
+								"--input",
+								JSON.stringify({
+									...(expectedVersion !== undefined
+										? { expectedRequestVersion: expectedVersion }
+										: {}),
+									reason,
+								}),
+							],
+							receipt.session,
+							receipt.executorKey,
+						),
+				});
+			}
+			stepTimer = setInterval(() => {
+				void steps.tick();
+				void providerRequests?.pollResponses();
+			}, RUN_STEP_FLUSH_MS);
 			const brief = join(dir, "brief.txt");
 			// Codex writes each turn's result to a file of its own: the first
 			// free name, so a file left by an earlier turn or by this Attempt
@@ -8879,11 +8952,38 @@ ${message.body}`,
 							? {
 									server: codexServer,
 									onUnavailable: () => {
+										providerRequests?.close("attempt_ended");
+										providerRequests = undefined;
 										codexServer = undefined;
 									},
 									outputSchema: CodexLaneResultJsonSchema,
 									outputPath: last,
 									onTurnStarted,
+									onProviderRequest: providerRequests
+										? (request) => {
+												const parsed = parseCodexProviderApprovalRequest(
+													request.method,
+													request.params,
+												);
+												if (!parsed) return false;
+												void providerRequests!.register({
+													providerRequestId: String(request.id),
+													method: request.method,
+													summary: parsed.summary,
+													respond: (decision) =>
+														request.respond(parsed.toCodexResult(decision)),
+													abort: (reason) => {
+														request.respond(parsed.toCodexResult("decline"));
+														this.log(
+															"provider-approval-closed",
+															item.id,
+															`${String(request.id)}: ${reason}`,
+														);
+													},
+												});
+												return true;
+											}
+										: undefined,
 								}
 							: undefined,
 						onSpawn: (pid, awaitingTurn) => {
@@ -9172,6 +9272,8 @@ ${message.body}`,
 				turnStopped = await turnEnded(exit);
 				await steps.endTurn();
 			}
+			providerRequests?.close("attempt_ended");
+			providerRequests = undefined;
 			codexServer?.close();
 			codexServer = undefined;
 			for (const message of followUps.splice(0)) {
@@ -9434,6 +9536,7 @@ ${message.body}`,
 				receipt.note,
 			);
 		} finally {
+			providerRequests?.close("attempt_ended");
 			codexServer?.close();
 			adoptedLease?.();
 			childFinished = true;

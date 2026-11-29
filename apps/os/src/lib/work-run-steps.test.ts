@@ -79,3 +79,51 @@ it("starts over when a new run has started", async () => {
 	expect(next.attemptId).toBe(RUN_B);
 	expect(next.steps.map((step) => step.seq)).toEqual([0, 1]);
 });
+
+it("recovers cleanly from an invalid cursor via bounded snapshot", async () => {
+	const held = page(RUN_A, steps(0, 5), true);
+	const readPage = vi
+		.fn<Parameters<typeof readWorkRunSteps>[0]>()
+		.mockResolvedValueOnce({
+			...page(RUN_A, steps(10, 2), true),
+			replayMode: "snapshot",
+			cursorReset: true,
+			latestSeq: 11,
+			hasMore: true,
+		});
+	const recovered = await readWorkRunSteps(readPage, held);
+	expect(readPage.mock.calls).toEqual([[{ afterSeq: 4 }]]);
+	expect(recovered.cursorReset).toBe(true);
+	expect(recovered.replayMode).toBe("snapshot");
+	expect(recovered.steps.map((step) => step.seq)).toEqual([10, 11]);
+});
+
+it("falls back to a bounded snapshot when held cursor is corrupt or phone reconnects fresh", async () => {
+	const corruptHeld = page(RUN_A, [
+		{ seq: -3, at: 1000, kind: "message", text: "bad" },
+	]);
+	const readPage = vi
+		.fn<Parameters<typeof readWorkRunSteps>[0]>()
+		.mockResolvedValueOnce({
+			...page(RUN_A, steps(50, 2), true),
+			replayMode: "snapshot",
+			latestSeq: 51,
+			hasMore: true,
+		});
+	const recovered = await readWorkRunSteps(readPage, corruptHeld);
+	expect(readPage.mock.calls).toEqual([[{ mode: "snapshot" }]]);
+	expect(recovered.steps.map((step) => step.seq)).toEqual([50, 51]);
+
+	readPage.mockClear();
+	readPage.mockResolvedValueOnce({
+		...page(RUN_A, steps(50, 3), true),
+		replayMode: "snapshot",
+		latestSeq: 52,
+		hasMore: true,
+	});
+	const reconnected = await readWorkRunSteps(readPage, undefined, {
+		reconnect: true,
+	});
+	expect(readPage.mock.calls).toEqual([[{ mode: "snapshot" }]]);
+	expect(reconnected.steps.map((step) => step.seq)).toEqual([50, 51, 52]);
+});
