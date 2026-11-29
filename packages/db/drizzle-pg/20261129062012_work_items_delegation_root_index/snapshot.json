@@ -1,449 +1,447 @@
 {
-  "type": "diff",
-  "version": "9",
-  "dialect": "postgres",
-  "id": "4ebb7ba2-2879-4bda-b611-7171f45fc9a6",
-  "prevIds": [
-    "aad454c0-8b56-428d-9882-48492c894396"
-  ],
-  "footprints": [
-    {
-      "statementType": "drop_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "memory_domains",
-        "idx_memory_domains_org"
-      ],
-      "writes": [
-        "s|idx|public.idx_memory_domains_org",
-        "n|idx|public.idx_memory_domains_org",
-        "e|idx|public.idx_memory_domains_org",
-        "n|rel|public.idx_memory_domains_org"
-      ],
-      "reads": [
-        "e|tbl|public.memory_domains",
-        "n|sch|public",
-        "e|col|public.memory_domains.organization_id"
-      ],
-      "sharedWrites": []
-    },
-    {
-      "statementType": "drop_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "memory_edges",
-        "idx_memory_edges_source"
-      ],
-      "writes": [
-        "s|idx|public.idx_memory_edges_source",
-        "n|idx|public.idx_memory_edges_source",
-        "e|idx|public.idx_memory_edges_source",
-        "n|rel|public.idx_memory_edges_source"
-      ],
-      "reads": [
-        "e|tbl|public.memory_edges",
-        "n|sch|public",
-        "e|col|public.memory_edges.source_fact_id"
-      ],
-      "sharedWrites": []
-    },
-    {
-      "statementType": "drop_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "tedi_expertise",
-        "idx_tedi_expertise_tedi"
-      ],
-      "writes": [
-        "s|idx|public.idx_tedi_expertise_tedi",
-        "n|idx|public.idx_tedi_expertise_tedi",
-        "e|idx|public.idx_tedi_expertise_tedi",
-        "n|rel|public.idx_tedi_expertise_tedi"
-      ],
-      "reads": [
-        "e|tbl|public.tedi_expertise",
-        "n|sch|public",
-        "e|col|public.tedi_expertise.tedi_id"
-      ],
-      "sharedWrites": []
-    },
-    {
-      "statementType": "recreate_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "provider_execution_attempts",
-        "idx_provider_execution_authorized"
-      ],
-      "writes": [
-        "s|idx|public.idx_provider_execution_authorized",
-        "n|idx|public.idx_provider_execution_authorized",
-        "e|idx|public.idx_provider_execution_authorized",
-        "n|rel|public.idx_provider_execution_authorized"
-      ],
-      "reads": [
-        "n|tbl|public.provider_execution_attempts",
-        "n|sch|public",
-        "n|col|public.provider_execution_attempts.authorized_at",
-        "n|col|public.provider_execution_attempts.billing_reservation_id"
-      ],
-      "sharedWrites": [],
-      "sqlHash": "510433d84895c732"
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "billing_usage_charges",
-        "idx_billing_charge_created"
-      ],
-      "writes": [
-        "s|idx|public.idx_billing_charge_created",
-        "n|idx|public.idx_billing_charge_created",
-        "e|idx|public.idx_billing_charge_created",
-        "n|rel|public.idx_billing_charge_created"
-      ],
-      "reads": [
-        "n|tbl|public.billing_usage_charges",
-        "n|sch|public",
-        "n|col|public.billing_usage_charges.created_at"
-      ]
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "os_workspace_resources",
-        "os_workspace_resources_org_provider_object_status_idx"
-      ],
-      "writes": [
-        "s|idx|public.os_workspace_resources_org_provider_object_status_idx",
-        "n|idx|public.os_workspace_resources_org_provider_object_status_idx",
-        "e|idx|public.os_workspace_resources_org_provider_object_status_idx",
-        "n|rel|public.os_workspace_resources_org_provider_object_status_idx"
-      ],
-      "reads": [
-        "n|tbl|public.os_workspace_resources",
-        "n|sch|public",
-        "n|col|public.os_workspace_resources.organization_id",
-        "n|col|public.os_workspace_resources.provider_id",
-        "n|col|public.os_workspace_resources.resource_type",
-        "n|col|public.os_workspace_resources.provider_resource_id",
-        "n|col|public.os_workspace_resources.status"
-      ]
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "tedi_call_costs",
-        "idx_call_costs_reservation_health"
-      ],
-      "writes": [
-        "s|idx|public.idx_call_costs_reservation_health",
-        "n|idx|public.idx_call_costs_reservation_health",
-        "e|idx|public.idx_call_costs_reservation_health",
-        "n|rel|public.idx_call_costs_reservation_health"
-      ],
-      "reads": [
-        "n|tbl|public.tedi_call_costs",
-        "n|sch|public",
-        "n|col|public.tedi_call_costs.billing_reservation_id",
-        "n|col|public.tedi_call_costs.success",
-        "n|col|public.tedi_call_costs.org_id",
-        "n|col|public.tedi_call_costs.gateway_log_id",
-        "n|col|public.tedi_call_costs.snapshot_at"
-      ]
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "work_interactions",
-        "idx_work_interactions_org_status_created"
-      ],
-      "writes": [
-        "s|idx|public.idx_work_interactions_org_status_created",
-        "n|idx|public.idx_work_interactions_org_status_created",
-        "e|idx|public.idx_work_interactions_org_status_created",
-        "n|rel|public.idx_work_interactions_org_status_created"
-      ],
-      "reads": [
-        "n|tbl|public.work_interactions",
-        "n|sch|public",
-        "n|col|public.work_interactions.org_id",
-        "n|col|public.work_interactions.status",
-        "n|col|public.work_interactions.created_at",
-        "n|col|public.work_interactions.id"
-      ]
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "work_items",
-        "idx_work_items_delegation_root"
-      ],
-      "writes": [
-        "s|idx|public.idx_work_items_delegation_root",
-        "n|idx|public.idx_work_items_delegation_root",
-        "e|idx|public.idx_work_items_delegation_root",
-        "n|rel|public.idx_work_items_delegation_root"
-      ],
-      "reads": [
-        "n|tbl|public.work_items",
-        "n|sch|public",
-        "n|col|public.work_items.org_id",
-        "n|col|public.work_items.delegation_root_id"
-      ]
-    }
-  ],
-  "deltas": [
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_usage_charges",
-        "name": "idx_billing_charge_created",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "created_at",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": false,
-        "where": null,
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "os_workspace_resources",
-        "name": "os_workspace_resources_org_provider_object_status_idx",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "organization_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "provider_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "resource_type",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "provider_resource_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "status",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": false,
-        "where": null,
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "tedi_call_costs",
-        "name": "idx_call_costs_reservation_health",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "billing_reservation_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "success",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "org_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "gateway_log_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "snapshot_at",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": false,
-        "where": null,
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "work_interactions",
-        "name": "idx_work_interactions_org_status_created",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "org_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "status",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "created_at",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": false,
-        "where": null,
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "work_items",
-        "name": "idx_work_items_delegation_root",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "org_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "delegation_root_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": false,
-        "where": "\"delegation_root_id\" IS NOT NULL",
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "drop",
-      "key": "indexes\u0000[\"public\",\"idx_memory_domains_org\"]"
-    },
-    {
-      "op": "drop",
-      "key": "indexes\u0000[\"public\",\"idx_memory_edges_source\"]"
-    },
-    {
-      "op": "drop",
-      "key": "indexes\u0000[\"public\",\"idx_tedi_expertise_tedi\"]"
-    },
-    {
-      "op": "alter",
-      "key": "indexes\u0000[\"public\",\"idx_provider_execution_authorized\"]",
-      "set": {
-        "columns": [
-          {
-            "value": "authorized_at",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "billing_reservation_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ]
-      }
-    }
-  ]
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "4ebb7ba2-2879-4bda-b611-7171f45fc9a6",
+	"prevIds": ["aad454c0-8b56-428d-9882-48492c894396"],
+	"footprints": [
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_domains",
+				"idx_memory_domains_org"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_domains_org",
+				"n|idx|public.idx_memory_domains_org",
+				"e|idx|public.idx_memory_domains_org",
+				"n|rel|public.idx_memory_domains_org"
+			],
+			"reads": [
+				"e|tbl|public.memory_domains",
+				"n|sch|public",
+				"e|col|public.memory_domains.organization_id"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_edges",
+				"idx_memory_edges_source"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_edges_source",
+				"n|idx|public.idx_memory_edges_source",
+				"e|idx|public.idx_memory_edges_source",
+				"n|rel|public.idx_memory_edges_source"
+			],
+			"reads": [
+				"e|tbl|public.memory_edges",
+				"n|sch|public",
+				"e|col|public.memory_edges.source_fact_id"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_expertise",
+				"idx_tedi_expertise_tedi"
+			],
+			"writes": [
+				"s|idx|public.idx_tedi_expertise_tedi",
+				"n|idx|public.idx_tedi_expertise_tedi",
+				"e|idx|public.idx_tedi_expertise_tedi",
+				"n|rel|public.idx_tedi_expertise_tedi"
+			],
+			"reads": [
+				"e|tbl|public.tedi_expertise",
+				"n|sch|public",
+				"e|col|public.tedi_expertise.tedi_id"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "recreate_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"provider_execution_attempts",
+				"idx_provider_execution_authorized"
+			],
+			"writes": [
+				"s|idx|public.idx_provider_execution_authorized",
+				"n|idx|public.idx_provider_execution_authorized",
+				"e|idx|public.idx_provider_execution_authorized",
+				"n|rel|public.idx_provider_execution_authorized"
+			],
+			"reads": [
+				"n|tbl|public.provider_execution_attempts",
+				"n|sch|public",
+				"n|col|public.provider_execution_attempts.authorized_at",
+				"n|col|public.provider_execution_attempts.billing_reservation_id"
+			],
+			"sharedWrites": [],
+			"sqlHash": "510433d84895c732"
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_usage_charges",
+				"idx_billing_charge_created"
+			],
+			"writes": [
+				"s|idx|public.idx_billing_charge_created",
+				"n|idx|public.idx_billing_charge_created",
+				"e|idx|public.idx_billing_charge_created",
+				"n|rel|public.idx_billing_charge_created"
+			],
+			"reads": [
+				"n|tbl|public.billing_usage_charges",
+				"n|sch|public",
+				"n|col|public.billing_usage_charges.created_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_workspace_resources",
+				"os_workspace_resources_org_provider_object_status_idx"
+			],
+			"writes": [
+				"s|idx|public.os_workspace_resources_org_provider_object_status_idx",
+				"n|idx|public.os_workspace_resources_org_provider_object_status_idx",
+				"e|idx|public.os_workspace_resources_org_provider_object_status_idx",
+				"n|rel|public.os_workspace_resources_org_provider_object_status_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_workspace_resources",
+				"n|sch|public",
+				"n|col|public.os_workspace_resources.organization_id",
+				"n|col|public.os_workspace_resources.provider_id",
+				"n|col|public.os_workspace_resources.resource_type",
+				"n|col|public.os_workspace_resources.provider_resource_id",
+				"n|col|public.os_workspace_resources.status"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_call_costs",
+				"idx_call_costs_reservation_health"
+			],
+			"writes": [
+				"s|idx|public.idx_call_costs_reservation_health",
+				"n|idx|public.idx_call_costs_reservation_health",
+				"e|idx|public.idx_call_costs_reservation_health",
+				"n|rel|public.idx_call_costs_reservation_health"
+			],
+			"reads": [
+				"n|tbl|public.tedi_call_costs",
+				"n|sch|public",
+				"n|col|public.tedi_call_costs.billing_reservation_id",
+				"n|col|public.tedi_call_costs.success",
+				"n|col|public.tedi_call_costs.org_id",
+				"n|col|public.tedi_call_costs.gateway_log_id",
+				"n|col|public.tedi_call_costs.snapshot_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_interactions",
+				"idx_work_interactions_org_status_created"
+			],
+			"writes": [
+				"s|idx|public.idx_work_interactions_org_status_created",
+				"n|idx|public.idx_work_interactions_org_status_created",
+				"e|idx|public.idx_work_interactions_org_status_created",
+				"n|rel|public.idx_work_interactions_org_status_created"
+			],
+			"reads": [
+				"n|tbl|public.work_interactions",
+				"n|sch|public",
+				"n|col|public.work_interactions.org_id",
+				"n|col|public.work_interactions.status",
+				"n|col|public.work_interactions.created_at",
+				"n|col|public.work_interactions.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_items",
+				"idx_work_items_delegation_root"
+			],
+			"writes": [
+				"s|idx|public.idx_work_items_delegation_root",
+				"n|idx|public.idx_work_items_delegation_root",
+				"e|idx|public.idx_work_items_delegation_root",
+				"n|rel|public.idx_work_items_delegation_root"
+			],
+			"reads": [
+				"n|tbl|public.work_items",
+				"n|sch|public",
+				"n|col|public.work_items.org_id",
+				"n|col|public.work_items.delegation_root_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_charges",
+				"name": "idx_billing_charge_created",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_workspace_resources",
+				"name": "os_workspace_resources_org_provider_object_status_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "provider_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "resource_type",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "provider_resource_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "status",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_call_costs",
+				"name": "idx_call_costs_reservation_health",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "billing_reservation_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "success",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "gateway_log_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "snapshot_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_interactions",
+				"name": "idx_work_interactions_org_status_created",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "status",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "idx_work_items_delegation_root",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "delegation_root_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"delegation_root_id\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_memory_domains_org\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_memory_edges_source\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_tedi_expertise_tedi\"]"
+		},
+		{
+			"op": "alter",
+			"key": "indexes\u0000[\"public\",\"idx_provider_execution_authorized\"]",
+			"set": {
+				"columns": [
+					{
+						"value": "authorized_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "billing_reservation_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				]
+			}
+		}
+	]
 }
