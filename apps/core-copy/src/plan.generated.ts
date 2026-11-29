@@ -6486,6 +6486,32 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "work_attempt_inspections",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"org_id": "value",
+			"work_item_id": "value",
+			"attempt_id": "value",
+			"executor_id": "value",
+			"executor_session_id": "value",
+			"external_session_key": "value",
+			"machine_name": "value",
+			"repository": "value",
+			"operation": "value",
+			"path": "value",
+			"status": "value",
+			"result_json": "json",
+			"client_request_id": "value",
+			"created_at": "value",
+			"claimed_at": "value",
+			"reported_at": "value",
+			"expires_at": "value"
+		}
+	},
+	{
 		"table": "work_attempts",
 		"keys": [
 			"id"

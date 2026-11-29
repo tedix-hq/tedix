@@ -12273,6 +12273,57 @@ export const workApprovalProposals = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const workAttemptInspections = pgTable(
+	"work_attempt_inspections",
+	{
+		id: text("id").primaryKey(),
+		orgId: text("org_id").notNull(),
+		workItemId: text("work_item_id").notNull(),
+		attemptId: text("attempt_id").notNull(),
+		executorId: text("executor_id").notNull(),
+		executorSessionId: text("executor_session_id"),
+		externalSessionKey: text("external_session_key"),
+		machineName: text("machine_name"),
+		repository: text("repository"),
+		operation: text("operation").notNull(),
+		path: text("path"),
+		status: text("status").notNull().default("requested"),
+		resultJson: jsonb("result_json"),
+		clientRequestId: text("client_request_id").notNull(),
+		createdAt: text("created_at").notNull(),
+		claimedAt: text("claimed_at"),
+		reportedAt: text("reported_at"),
+		expiresAt: text("expires_at").notNull(),
+	},
+	(t) => [
+		uniqueIndex("uniq_work_attempt_inspection_request").on(
+			t["orgId"],
+			t["workItemId"],
+			t["clientRequestId"],
+		),
+		index("idx_work_attempt_inspection_attempt_status").on(
+			t["attemptId"],
+			t["status"],
+		),
+		foreignKey({
+			name: "work_attempt_inspections_org_id_organizations_id_fk",
+			columns: [t["orgId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "fk_work_attempt_inspection_item_org",
+			columns: [t["orgId"], t["workItemId"]],
+			foreignColumns: [
+				referencedColumn("work_items", "org_id"),
+				referencedColumn("work_items", "id"),
+			],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const workAttemptMessages = pgTable(
 	"work_attempt_messages",
 	{
@@ -15804,6 +15855,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(workAgentSessions), workAgentSessions],
 	[getTableName(workApprovalDecisions), workApprovalDecisions],
 	[getTableName(workApprovalProposals), workApprovalProposals],
+	[getTableName(workAttemptInspections), workAttemptInspections],
 	[getTableName(workAttemptMessages), workAttemptMessages],
 	[getTableName(workAttemptSteps), workAttemptSteps],
 	[getTableName(workAttempts), workAttempts],

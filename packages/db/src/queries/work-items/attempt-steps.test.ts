@@ -330,7 +330,12 @@ describe("run steps and steering messages", () => {
 			appliedMessageIds: [stop!.id],
 			at: "2026-10-01T00:02:30.000Z",
 		});
-		expect(third).toEqual({ accepted: 0, acceptedSeqs: [], pending: [] });
+		expect(third).toEqual({
+			accepted: 0,
+			acceptedSeqs: [],
+			pending: [],
+			inspections: [],
+		});
 		const { messages } = await listWorkAttemptSteps(db, {
 			orgId: "org",
 			workItemId: "work",
@@ -405,7 +410,12 @@ describe("run steps and steering messages", () => {
 		await successor("resumed", "codex:session", 2);
 		await expect(
 			appendWorkAttemptSteps(db, { ...resumed, steps: [] }),
-		).resolves.toEqual({ accepted: 0, acceptedSeqs: [], pending: [] });
+		).resolves.toEqual({
+			accepted: 0,
+			acceptedSeqs: [],
+			pending: [],
+			inspections: [],
+		});
 
 		// An interrupted run does, to the same agent session only.
 		sqlite.exec(
@@ -420,7 +430,12 @@ describe("run steps and steering messages", () => {
 				externalSessionKey: "codex:other-session",
 				steps: [],
 			}),
-		).resolves.toEqual({ accepted: 0, acceptedSeqs: [], pending: [] });
+		).resolves.toEqual({
+			accepted: 0,
+			acceptedSeqs: [],
+			pending: [],
+			inspections: [],
+		});
 		end("other", "failed");
 		await successor("again", "codex:session", 4);
 		const again = { ...runner, attemptId: "again" };
@@ -436,7 +451,12 @@ describe("run steps and steering messages", () => {
 				steps: [],
 				appliedMessageIds: [waiting!.id, unseen!.id],
 			}),
-		).resolves.toEqual({ accepted: 0, acceptedSeqs: [], pending: [] });
+		).resolves.toEqual({
+			accepted: 0,
+			acceptedSeqs: [],
+			pending: [],
+			inspections: [],
+		});
 		expect(
 			(await db.select().from(workAttemptMessages)).filter(
 				(message) => message.appliedAt === null,
