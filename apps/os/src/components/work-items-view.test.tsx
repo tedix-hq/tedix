@@ -267,6 +267,10 @@ describe("All work list", () => {
 
 			await act(async () => {
 				shortProjectLink.focus();
+				// Base UI's useFocus defers blur dismissal by a 0ms timeout so it can
+				// distinguish window blur from in-page focus moves; because the short
+				// link does not open a sibling tooltip, wait for that timer to flush.
+				await new Promise((resolve) => setTimeout(resolve, 0));
 			});
 			expect(document.querySelector('[role="tooltip"]')).toBeNull();
 		} finally {
