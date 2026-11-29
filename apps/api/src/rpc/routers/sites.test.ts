@@ -1041,8 +1041,9 @@ describe("CMS site creation", () => {
 			siteId: site.id,
 			slug: input.slug,
 			url: site.canonicalUrl,
-			readyForAuthoring: true,
+			readyForAuthoring: false,
 			published: false,
+			nextStep: expect.stringContaining("theme_deploy"),
 		});
 		expect(mocks.createApp).toHaveBeenCalledWith(
 			expect.anything(),
@@ -1140,6 +1141,7 @@ describe("CMS site creation", () => {
 			siteId: site.id,
 			readyForAuthoring: true,
 			published: true,
+			nextStep: null,
 		});
 		expect(mocks.createApp).not.toHaveBeenCalled();
 		expect(mocks.registerCmsSiteWithinQuota).not.toHaveBeenCalled();

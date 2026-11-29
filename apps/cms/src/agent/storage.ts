@@ -166,6 +166,21 @@ export async function getCmsHumanSiteAuthority(
 	};
 }
 
+/** An active site that has never had a theme deploy has no bundle to serve
+ * content tools from. Read only to explain a human-auth denial. */
+export async function isCmsSiteAwaitingFirstThemeDeploy(
+	db: CmsDatabase,
+	orgSlug: string,
+): Promise<boolean> {
+	const row = await getCmsHumanAuthorityRow(cmsQueryDb(db), orgSlug);
+	return Boolean(
+		row &&
+		row.status === "active" &&
+		row.retiredAt === null &&
+		row.activeBundleCount === 0,
+	);
+}
+
 export interface CmsHumanAuthActivationState {
 	status: "ready" | "unavailable";
 	siteId: string | null;

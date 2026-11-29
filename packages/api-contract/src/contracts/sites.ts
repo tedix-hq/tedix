@@ -203,7 +203,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/cms/create",
 			tags: ["internal"],
-			summary: "Create a CMS site ready for authoring",
+			summary: "Create a CMS site; its first theme deploy enables authoring",
 		})
 		.input(
 			z
@@ -225,6 +225,8 @@ export const sitesContract = oc.errors(baseErrors).router({
 				url: z.url(),
 				readyForAuthoring: z.boolean(),
 				published: z.boolean(),
+				/** What the caller must do before content tools work, if anything. */
+				nextStep: z.string().nullable(),
 			}),
 		),
 	registerCms: oc

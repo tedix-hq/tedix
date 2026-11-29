@@ -21,10 +21,12 @@ import { buildServiceKeyProvisionAuthCandidates } from "./service-key-auth";
 
 const resolverStubs = vi.hoisted(() => ({
 	authority: vi.fn(),
+	awaitingFirstDeploy: vi.fn(async () => false),
 	editorial: vi.fn(),
 }));
 vi.mock("./storage", () => ({
 	getCmsHumanSiteAuthority: resolverStubs.authority,
+	isCmsSiteAwaitingFirstThemeDeploy: resolverStubs.awaitingFirstDeploy,
 }));
 vi.mock("@tedix/auth/descope", () => ({
 	loadUserTenantEditorialIdentity: resolverStubs.editorial,
@@ -230,6 +232,18 @@ describe("CMS editorial authority", () => {
 			identity: null,
 			denial: { reason: "site_unavailable", slug: "acme" },
 		});
+
+		// A freshly created site has no bundle until its first theme deploy.
+		resolverStubs.authority.mockResolvedValueOnce(null);
+		resolverStubs.awaitingFirstDeploy.mockResolvedValueOnce(true);
+		const fresh = await resolveCmsHumanAuthorization({ ...base, user: human });
+		expect(fresh).toEqual({
+			identity: null,
+			denial: { reason: "theme_not_deployed", slug: "acme" },
+		});
+		const next = describeCmsHumanAuthDenial(fresh.denial!);
+		expect(next).toContain("theme_deploy");
+		expect(next).toContain("set_human_auth_activation");
 		// Marker and site denials never reach Descope.
 		expect(resolverStubs.editorial).toHaveBeenCalledTimes(2);
 	});

@@ -102,7 +102,9 @@ export function SitesPage() {
 			void queryClient.invalidateQueries(sitesQueryOptions());
 			void queryClient.invalidateQueries(sitesReconciliationQueryOptions());
 			toast.success(
-				`${result.slug} is ready for authoring. Deploy a theme to publish it.`,
+				result.readyForAuthoring
+					? `${result.slug} is ready for authoring.`
+					: `${result.slug} was created. Deploy its theme before adding content.`,
 			);
 		},
 		onError: (error) =>

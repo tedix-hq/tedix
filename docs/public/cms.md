@@ -23,8 +23,12 @@ For Git-backed product documentation, use [Documentation sites](./docs-sites.md)
 
 CMS is part of the invited Cloud beta. An organization admin can open **Websites**
 and create a CMS site with a name, globally unique slug, and starter template.
-The action creates the site's authoring connection and media storage. The site
-is ready for authoring but remains unpublished until its first theme deploy.
+The action creates the site's authoring connection and media storage. Content
+tools such as `get_site_overview` work only after the site's first theme deploy:
+call `theme_deploy` on the site's CMS connection without arguments to build its
+starter template, poll `theme_deploy_status`, then run
+`get_human_auth_activation` and `set_human_auth_activation`. The create result's
+`nextStep` repeats this until the site has a deployed theme.
 Someone without the organization's `settings:manage` permission can view owned
 sites but cannot create one. The **Websites** page shows the organization's CMS
 site usage and plan limit. Paused sites still use a slot; completed deprovisioning

@@ -114,6 +114,9 @@ async function provisionAndActivateCmsSite(
 	return active;
 }
 
+const CMS_FIRST_THEME_DEPLOY_STEP =
+	"Call theme_deploy on this site's CMS connection without arguments to build its starter template, poll theme_deploy_status until it succeeds, then run get_human_auth_activation and set_human_auth_activation. Content tools such as get_site_overview work after that.";
+
 export const createCmsSiteProcedure = authedSitesOs.createCms
 	.use(withAuthorization("settings:manage", "mcp:content.admin"))
 	.handler(async ({ input, context }) => {
@@ -253,12 +256,19 @@ export const createCmsSiteProcedure = authedSitesOs.createCms
 			authoringApp,
 		);
 		const bundle = await getTenantBundleSummary(context.db, site.slug);
+		// Content tools are served by the site's theme bundle, so a new site
+		// cannot be authored until its first theme deploy.
+		const deployed = site.status === "active" && bundle.activeVersion !== null;
 		return {
 			siteId: site.id,
 			slug: site.slug,
 			url: site.canonicalUrl,
-			readyForAuthoring: site.status === "active",
-			published: site.status === "active" && bundle.activeVersion !== null,
+			readyForAuthoring: deployed,
+			published: deployed,
+			nextStep:
+				site.status === "active" && !deployed
+					? CMS_FIRST_THEME_DEPLOY_STEP
+					: null,
 		};
 	});
 

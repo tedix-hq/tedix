@@ -3,7 +3,10 @@ import { loadUserTenantEditorialIdentity } from "@tedix/auth/descope";
 import { isUserToken } from "@tedix/auth/jwt";
 import type { JWTPayload } from "@tedix/auth/types";
 import type { DescopeEnv } from "@tedix/auth/types";
-import { getCmsHumanSiteAuthority } from "./storage";
+import {
+	getCmsHumanSiteAuthority,
+	isCmsSiteAwaitingFirstThemeDeploy,
+} from "./storage";
 
 /** Identity resolved from current control-plane state, never from the token's dct. */
 export interface CmsHumanIdentity {
@@ -80,6 +83,7 @@ export type CmsHumanAuthDenial =
 	| { reason: "unverified_bearer" }
 	| { reason: "not_human_subject" }
 	| { reason: "site_unavailable"; slug: string }
+	| { reason: "theme_not_deployed"; slug: string }
 	| { reason: "marker_missing"; slug: string; activeBundleEtag: string }
 	| {
 			reason: "marker_stale";
@@ -106,6 +110,8 @@ export function describeCmsHumanAuthDenial(denial: CmsHumanAuthDenial): string {
 			return "The forwarded token is not a human OAuth subject, so the human CMS auth path does not apply.";
 		case "site_unavailable":
 			return `CMS site "${denial.slug}" is not active or has no single active bundle, so human CMS auth cannot be resolved.`;
+		case "theme_not_deployed":
+			return `CMS site "${denial.slug}" has no deployed theme yet, so its content tools are not available. Call theme_deploy on this site's CMS connection without arguments to build its starter template, poll theme_deploy_status until it succeeds, then ${HUMAN_AUTH_ACTIVATION_HINT}.`;
 		case "marker_missing":
 			return `Human CMS auth is not activated for site "${denial.slug}": no human-auth marker is set for the active bundle (etag ${denial.activeBundleEtag}); ${HUMAN_AUTH_ACTIVATION_HINT}.`;
 		case "marker_stale":
@@ -132,7 +138,15 @@ export async function resolveCmsHumanAuthorization(args: {
 		return { identity: null, denial: { reason: "not_human_subject" } };
 	const authority = await getCmsHumanSiteAuthority(binding, slug);
 	if (!authority)
-		return { identity: null, denial: { reason: "site_unavailable", slug } };
+		return {
+			identity: null,
+			denial: {
+				reason: (await isCmsSiteAwaitingFirstThemeDeploy(binding, slug))
+					? "theme_not_deployed"
+					: "site_unavailable",
+				slug,
+			},
+		};
 	if (authority.humanAssertionBundleEtag === null)
 		return {
 			identity: null,
