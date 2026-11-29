@@ -11,6 +11,7 @@ import {
 	appCatalogMcpPrompts,
 } from "../schema/catalog";
 import { appToolCspDomains } from "../schema/configuration";
+import { connectionInstances } from "../schema/connection-instances";
 import { policyPacks } from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
 import { providerInstallations } from "../schema/provider-installations";
@@ -54,6 +55,7 @@ const DDL = [
 	appToolCspDomains,
 	appTools,
 	apps,
+	connectionInstances,
 	organizations,
 	providerInstallations,
 	policyPacks,
@@ -68,6 +70,7 @@ function db(
 	client: DbClient;
 	sqlite: DatabaseSync;
 	statements: () => string[];
+	roundTrips: () => number;
 } {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(DDL);
@@ -140,6 +143,8 @@ function db(
 	const statements: string[] = [];
 	const facade = createD1Facade(sqlite);
 	let batchDepth = 0;
+	// A batch is one round trip; so is every statement executed outside one.
+	let roundTrips = 0;
 	const counted = new Proxy(facade as object, {
 		get(target, prop, receiver) {
 			const value = Reflect.get(target, prop, receiver);
@@ -147,6 +152,7 @@ function db(
 				return async (...args: unknown[]) => {
 					if (roundTripMs)
 						await new Promise((resolve) => setTimeout(resolve, roundTripMs));
+					roundTrips++;
 					batchDepth++;
 					try {
 						return await value.apply(target, args);
@@ -170,6 +176,7 @@ function db(
 							}
 							if (typeof execute !== "function") return execute;
 							return async (...args: unknown[]) => {
+								if (batchDepth === 0) roundTrips++;
 								if (roundTripMs && batchDepth === 0)
 									await new Promise((resolve) =>
 										setTimeout(resolve, roundTripMs),
@@ -188,6 +195,7 @@ function db(
 		client: createDbClient(counted as never),
 		sqlite,
 		statements: () => statements,
+		roundTrips: () => roundTrips,
 	};
 }
 
@@ -462,6 +470,137 @@ describe("getAppsBySlugsWithTools", () => {
 		expect(batched?.tools.map((tool) => tool.toolId)).toEqual(toolIds);
 		for (const sql of statements()) {
 			expect((sql.match(/\?/g) ?? []).length).toBeLessThanOrEqual(100);
+		}
+	});
+
+	it("hydrates apps across organizations with connection filtering in three round trips", async () => {
+		const { client, sqlite, roundTrips } = db();
+		const insertOrg = sqlite.prepare(
+			"INSERT INTO organizations (id, name, slug, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+		);
+		// org-one denies every `crm` connection tool; org-two sets no limit.
+		insertOrg.run(
+			"org-one",
+			"One",
+			"one",
+			JSON.stringify({ connectionResourceLimits: { crm: [] } }),
+			"2026-07-31",
+			"2026-07-31",
+		);
+		insertOrg.run("org-two", "Two", "two", null, "2026-07-31", "2026-07-31");
+		const insertInstance = sqlite.prepare(
+			"INSERT INTO connection_instances (id, provider_id, owner_user_id, organization_id, label, token_ids, created_at, updated_at) VALUES (?, 'crm', 'user', ?, ?, '[]', '2026-07-31', '2026-07-31')",
+		);
+		insertInstance.run("inst-one", "org-one", "One");
+		insertInstance.run("inst-two", "org-two", "Two");
+		sqlite.exec(
+			"INSERT INTO app_catalog (id) VALUES ('catalog-two'); INSERT INTO app_catalog_mcp_prompts (id, catalog_app_id, prompt_name) VALUES ('prompt-two', 'catalog-two', 'summarize')",
+		);
+		const insertApp = sqlite.prepare(
+			"INSERT INTO apps (id, organization_id, slug, name, catalog_app_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		);
+		const insertTool = sqlite.prepare(
+			"INSERT INTO app_tools (id, app_id, tool_id, enabled, sort_order, config, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, '2026-07-31', '2026-07-31')",
+		);
+		const connection = (instance?: string, scope?: string) =>
+			JSON.stringify({
+				auth: {
+					type: "connection",
+					connectionId: "crm",
+					...(instance ? { connectionInstanceId: instance } : {}),
+					...(scope ? { credentialScope: scope } : {}),
+				},
+			});
+		const slugs: string[] = [];
+		for (const org of ["one", "two"]) {
+			for (const suffix of ["a", "b"]) {
+				const slug = `${org}-${suffix}`;
+				slugs.push(slug);
+				insertApp.run(
+					`app-${slug}`,
+					`org-${org}`,
+					slug,
+					slug,
+					slug === "two-b" ? "catalog-two" : null,
+					"2026-07-31",
+					"2026-07-31",
+				);
+				insertTool.run(`${slug}-plain`, `app-${slug}`, "plain", 1, "{}");
+				insertTool.run(
+					`${slug}-user`,
+					`app-${slug}`,
+					"user_scoped",
+					2,
+					connection(`inst-${org}`, "user"),
+				);
+				insertTool.run(
+					`${slug}-own`,
+					`app-${slug}`,
+					"own_instance",
+					3,
+					connection(`inst-${org}`),
+				);
+				// Another tenant's instance id must never satisfy this app.
+				insertTool.run(
+					`${slug}-foreign`,
+					`app-${slug}`,
+					"foreign_instance",
+					4,
+					connection(org === "one" ? "inst-two" : "inst-one"),
+				);
+				insertTool.run(
+					`${slug}-missing`,
+					`app-${slug}`,
+					"missing_instance",
+					5,
+					connection("inst-absent"),
+				);
+			}
+		}
+		sqlite.exec(
+			"INSERT INTO app_tool_csp_domains (id, app_tool_id, domain_type, domain_url, active) VALUES ('csp-two-a', 'two-a-own', 'connect', 'https://two.example', 1)",
+		);
+		try {
+			const before = roundTrips();
+			const batched = await getAppsBySlugsWithTools(
+				client,
+				slugs.map((slug) => ({ slug })),
+			);
+			// Apps, then tools + CSP + catalog, then every organization's
+			// connection limits and instances: constant in apps and organizations.
+			expect(roundTrips() - before).toBe(3);
+			expect(
+				batched.map((surface) => surface?.tools.map((tool) => tool.toolId)),
+			).toEqual([
+				["plain", "user_scoped"],
+				["plain", "user_scoped"],
+				["plain", "user_scoped", "own_instance"],
+				["plain", "user_scoped", "own_instance"],
+			]);
+			expect(
+				batched[2]?.tools.find((tool) => tool.toolId === "own_instance")
+					?.toolCspDomains,
+			).toEqual([
+				{
+					toolId: "own_instance",
+					domainType: "connect",
+					domainUrl: "https://two.example",
+					active: true,
+				},
+			]);
+			expect(batched[3]?.catalogMcp?.id).toBe("catalog-two");
+			expect(batched[3]?.catalogPrompts.map((p) => p.id)).toEqual([
+				"prompt-two",
+			]);
+			for (const [index, slug] of slugs.entries()) {
+				const start = roundTrips();
+				expect(await getAppBySlugWithTools(client, slug)).toEqual(
+					batched[index],
+				);
+				expect(roundTrips() - start).toBe(3);
+			}
+		} finally {
+			sqlite.close();
 		}
 	});
 

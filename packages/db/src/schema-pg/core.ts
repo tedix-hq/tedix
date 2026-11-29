@@ -878,6 +878,7 @@ export const appToolCspDomains = pgTable(
 		),
 	},
 	(t) => [
+		index("idx_app_tool_csp_domains_tool").on(t["appToolId"]),
 		foreignKey({
 			name: "app_tool_csp_domains_app_tool_id_app_tools_id_fk",
 			columns: [t["appToolId"]],

@@ -14,6 +14,7 @@ import {
 	type ConnectionAllowedResources,
 } from "@tedix/api-contract/schemas/connections";
 import { coreTable } from "../core-store/client";
+import { anyIds } from "../core-store/dialect";
 import { organizations } from "../schema/organizations";
 import type { DbClient } from "../client";
 import type { ConnectionProviderRow } from "../schema/connection-providers";
@@ -29,20 +30,40 @@ export async function listOrganizationConnectionAllowedResources(
 	db: DbQueryClient,
 	organizationId: string,
 	providerIds: readonly string[],
-): Promise<
-	Array<{
-		providerId: string;
-		allowedResources: ConnectionAllowedResources | null;
-	}>
-> {
+): Promise<OrganizationConnectionAllowedResources> {
+	if (!providerIds.length) return [];
+	const [row] = await buildOrganizationConnectionLimitsStatement(db, [
+		organizationId,
+	]);
+	return organizationConnectionAllowedResources(row, providerIds);
+}
+
+type OrganizationConnectionAllowedResources = Array<{
+	providerId: string;
+	allowedResources: ConnectionAllowedResources | null;
+}>;
+
+/** Connection resource limits of several organizations, for `db.batch()` composition. */
+export function buildOrganizationConnectionLimitsStatement(
+	db: DbQueryClient,
+	organizationIds: readonly string[],
+) {
+	const table = coreTable(db, organizations);
+	return db
+		.select({ organizationId: table.id, metadata: table.metadata })
+		.from(table)
+		.where(anyIds(db, table.id, [...new Set(organizationIds)]));
+}
+
+/** Resolve provider limits from a row read by {@link buildOrganizationConnectionLimitsStatement}. */
+export function organizationConnectionAllowedResources(
+	row:
+		| { metadata: (typeof organizations.$inferSelect)["metadata"] }
+		| undefined,
+	providerIds: readonly string[],
+): OrganizationConnectionAllowedResources {
 	const ids = [...new Set(providerIds)];
 	if (!ids.length) return [];
-	const table = coreTable(db, organizations);
-	const [row] = await db
-		.select({ metadata: table.metadata })
-		.from(table)
-		.where(eq(table.id, organizationId))
-		.limit(1);
 	if (!row)
 		throw new Error(
 			"Organization not found while resolving connection resources",

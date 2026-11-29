@@ -301,12 +301,14 @@ describe("getAppsBySlugsWithTools catalog sets", () => {
 				expect(catalogReads).toHaveLength(4);
 				expect(catalogBatches).toHaveLength(1);
 				for (const batch of catalogBatches) {
+					// Tool and CSP reads share the batch; the catalog reads bind one set.
+					const reads = batch.filter((read) => catalogReads.includes(read));
 					expect(
-						batch.map(({ sql }) => sql.match(/from "([^"]+)"/)?.[1]).sort(),
+						reads.map(({ sql }) => sql.match(/from "([^"]+)"/)?.[1]).sort(),
 					).toEqual([...CATALOG_TABLES].sort());
-					for (const read of batch) {
+					for (const read of reads) {
 						expect(read.params).toHaveLength(1);
-						expect(read.params).toEqual(batch[0]!.params);
+						expect(read.params).toEqual(reads[0]!.params);
 					}
 				}
 				const catalogIds = [

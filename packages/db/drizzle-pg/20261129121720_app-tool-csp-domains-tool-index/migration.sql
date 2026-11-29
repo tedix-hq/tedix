@@ -1,0 +1,1 @@
+CREATE INDEX "idx_app_tool_csp_domains_tool" ON "app_tool_csp_domains" ("app_tool_id");

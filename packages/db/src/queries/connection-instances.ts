@@ -8,7 +8,7 @@ import type { DbQueryClient } from "../query-client";
 import { connectionInstances } from "../schema/connection-instances";
 import type { ConnectionInstanceRow } from "../schema/connection-instances";
 import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
+import { anyIds, coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
 
 /** Missing, foreign and mismatched pairs are omitted; callers must deny missing slots. */
 export async function listOrganizationConnectionInstances(
@@ -19,22 +19,54 @@ export async function listOrganizationConnectionInstances(
 	Array<Pick<ConnectionInstanceRow, "id" | "providerId" | "allowedResources">>
 > {
 	if (!pairs.length) return [];
+	const rows = await buildOrganizationConnectionInstancesStatement(
+		db,
+		pairs.map(({ providerId, id }) => ({ organizationId, providerId, id })),
+	);
+	return rows.map(({ id, providerId, allowedResources }) => ({
+		id,
+		providerId,
+		allowedResources,
+	}));
+}
+
+/**
+ * One read for organization-owned instances across several organizations, for
+ * `db.batch()` composition. Each triple matches only its own organization, so
+ * an instance id never resolves under a different tenant.
+ */
+export function buildOrganizationConnectionInstancesStatement(
+	db: DbQueryClient,
+	triples: readonly {
+		organizationId: string;
+		providerId: string;
+		id: string;
+	}[],
+) {
 	const table = coreTable(db, connectionInstances);
 	const set = JSON.stringify(
-		pairs.map(({ providerId, id }) => ({ providerId, id })),
+		triples.map(({ organizationId, providerId, id }) => ({
+			organizationId,
+			providerId,
+			id,
+		})),
 	);
+	const organizationIds = [
+		...new Set(triples.map((triple) => triple.organizationId)),
+	];
 	const matches =
 		coreStore(db) === "postgres"
-			? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${set}::text::jsonb) AS pair(value) WHERE pair.value->>'id' = ${table.id} AND pair.value->>'providerId' = ${table.providerId})`
-			: sql`EXISTS (SELECT 1 FROM json_each(${set}) AS pair WHERE json_extract(pair.value, '$.id') = ${table.id} AND json_extract(pair.value, '$.providerId') = ${table.providerId})`;
+			? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${set}::text::jsonb) AS pair(value) WHERE pair.value->>'id' = ${table.id} AND pair.value->>'providerId' = ${table.providerId} AND pair.value->>'organizationId' = ${table.organizationId})`
+			: sql`EXISTS (SELECT 1 FROM json_each(${set}) AS pair WHERE json_extract(pair.value, '$.id') = ${table.id} AND json_extract(pair.value, '$.providerId') = ${table.providerId} AND json_extract(pair.value, '$.organizationId') = ${table.organizationId})`;
 	return db
 		.select({
 			id: table.id,
 			providerId: table.providerId,
+			organizationId: table.organizationId,
 			allowedResources: table.allowedResources,
 		})
 		.from(table)
-		.where(and(eq(table.organizationId, organizationId), matches));
+		.where(and(anyIds(db, table.organizationId, organizationIds), matches));
 }
 
 export type ConnectionOwner =

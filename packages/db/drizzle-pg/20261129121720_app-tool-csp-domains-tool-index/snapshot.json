@@ -1,0 +1,55 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "03e05b68-7250-47d2-8bb6-89fd8ed87d40",
+	"prevIds": ["19c4e571-f1a3-4740-b265-c0c45a7f8e76"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"app_tool_csp_domains",
+				"idx_app_tool_csp_domains_tool"
+			],
+			"writes": [
+				"s|idx|public.idx_app_tool_csp_domains_tool",
+				"n|idx|public.idx_app_tool_csp_domains_tool",
+				"e|idx|public.idx_app_tool_csp_domains_tool",
+				"n|rel|public.idx_app_tool_csp_domains_tool"
+			],
+			"reads": [
+				"n|tbl|public.app_tool_csp_domains",
+				"n|sch|public",
+				"n|col|public.app_tool_csp_domains.app_tool_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "app_tool_csp_domains",
+				"name": "idx_app_tool_csp_domains_tool",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "app_tool_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}

@@ -199,6 +199,13 @@ const pgOnlyIndexes: Record<
 	tedi_call_costs: [
 		() => `index("idx_call_costs_sequence").on(t["sequence"]),`,
 	],
+	// Hot MCP surface reads join CSP rows to app_tools by app_tool_id.
+	app_tool_csp_domains: [
+		(keys) => {
+			const toolId = columnKey(keys, "app_tool_csp_domains", "app_tool_id");
+			return `index("idx_app_tool_csp_domains_tool").on(t[${toolId}]),`;
+		},
+	],
 };
 
 export async function generatePgSchemaSource(): Promise<{

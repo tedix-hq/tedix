@@ -18,8 +18,11 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { resolveConnectionResourceAccess } from "@tedix/api-contract/utils/connection-resource-policy";
-import { listOrganizationConnectionInstances } from "./connection-instances";
-import { listOrganizationConnectionAllowedResources } from "./connection-providers";
+import { buildOrganizationConnectionInstancesStatement } from "./connection-instances";
+import {
+	buildOrganizationConnectionLimitsStatement,
+	organizationConnectionAllowedResources,
+} from "./connection-providers";
 import type { InstallationTrustPolicy } from "@tedix/api-contract/schemas/installation-trust";
 import { getInstallationTrustPolicy } from "./installation-trust";
 import type { WidgetConfig } from "@tedix/api-contract/schemas/widget";
@@ -44,7 +47,6 @@ import {
 	appCatalogMcpResourceTemplates as schemaAppCatalogMcpResourceTemplates,
 } from "../schema/catalog";
 import { appToolCspDomains as schemaAppToolCspDomains } from "../schema/configuration";
-import { organizations as schemaOrganizations } from "../schema/organizations";
 import { providerInstallations as schemaProviderInstallations } from "../schema/provider-installations";
 import { appTools as schemaAppTools } from "../schema/tools";
 import { aggregateAppEntryMatchesSql } from "./aggregate-app-links";
@@ -101,37 +103,69 @@ function appConnectionToolCandidates<T extends { config: AppToolConfig }>(
 type AppConnectionResourceAccess = {
 	providerLimits: Map<
 		string,
-		Awaited<
-			ReturnType<typeof listOrganizationConnectionAllowedResources>
+		ReturnType<
+			typeof organizationConnectionAllowedResources
 		>[number]["allowedResources"]
 	>;
 	instances: Map<
 		string,
-		Awaited<ReturnType<typeof listOrganizationConnectionInstances>>[number]
+		Awaited<
+			ReturnType<typeof buildOrganizationConnectionInstancesStatement>
+		>[number]
 	>;
 };
 
 const connectionInstanceKey = (providerId: string, id: string) =>
 	JSON.stringify([providerId, id]);
 
+type ConnectionAccessNeed = {
+	providerIds: Set<string>;
+	pairs: Map<string, { providerId: string; id: string }>;
+};
+
+/**
+ * Provider limits and instance rows for every organization that needs them,
+ * in one round trip: one organizations read and one instance read across all
+ * organizations, batched together. A missing organization fails closed.
+ */
 async function loadAppConnectionResourceAccess(
 	db: DbClient,
-	organizationId: string,
-	providerIds: string[],
-	pairs: { providerId: string; id: string }[],
-): Promise<AppConnectionResourceAccess> {
-	const [policies, rows] = await Promise.all([
-		listOrganizationConnectionAllowedResources(db, organizationId, providerIds),
-		listOrganizationConnectionInstances(db, organizationId, pairs),
+	needs: ReadonlyMap<string, ConnectionAccessNeed>,
+): Promise<Map<string, AppConnectionResourceAccess>> {
+	const out = new Map<string, AppConnectionResourceAccess>();
+	if (!needs.size) return out;
+	const triples = [...needs].flatMap(([organizationId, need]) =>
+		[...need.pairs.values()].map((pair) => ({ organizationId, ...pair })),
+	);
+	const limitsRead = buildOrganizationConnectionLimitsStatement(db, [
+		...needs.keys(),
 	]);
-	return {
-		providerLimits: new Map(
-			policies.map((row) => [row.providerId, row.allowedResources]),
-		),
-		instances: new Map(
-			rows.map((row) => [connectionInstanceKey(row.providerId, row.id), row]),
-		),
-	};
+	const [organizationRows, instanceRows] = triples.length
+		? await db.batch([
+				limitsRead,
+				buildOrganizationConnectionInstancesStatement(db, triples),
+			])
+		: [await limitsRead, []];
+	const organizationById = new Map(
+		organizationRows.map((row) => [row.organizationId, row]),
+	);
+	for (const [organizationId, need] of needs) {
+		const policies = organizationConnectionAllowedResources(
+			organizationById.get(organizationId),
+			[...need.providerIds],
+		);
+		out.set(organizationId, {
+			providerLimits: new Map(
+				policies.map((row) => [row.providerId, row.allowedResources]),
+			),
+			instances: new Map(
+				instanceRows
+					.filter((row) => row.organizationId === organizationId)
+					.map((row) => [connectionInstanceKey(row.providerId, row.id), row]),
+			),
+		});
+	}
+	return out;
 }
 
 function applyAppConnectionResourceAccess<T extends { config: AppToolConfig }>(
@@ -182,27 +216,15 @@ export async function filterAppConnectionResourceTools<
 	app: Pick<typeof schemaApps.$inferSelect, "organizationId" | "metadata">,
 	tools: T[],
 ): Promise<T[]> {
-	const candidates = appConnectionToolCandidates(app, tools);
-	const tenant = candidates.filter((candidate) => !candidate.bypass);
-	if (!tenant.length) return tools;
-	const access = await loadAppConnectionResourceAccess(
-		db,
-		app.organizationId,
-		tenant.flatMap((candidate) =>
-			candidate.providerId ? [candidate.providerId] : [],
-		),
-		tenant.flatMap(({ providerId, instanceId }) =>
-			providerId && instanceId ? [{ providerId, id: instanceId }] : [],
-		),
-	);
-	return applyAppConnectionResourceAccess(candidates, access);
+	const [filtered] = await filterAppConnectionResourceToolsForApps(db, [
+		{ app, tools },
+	]);
+	return filtered ?? tools;
 }
 
 /**
- * Batched {@link filterAppConnectionResourceTools} — one connection-resource
- * read per organization instead of one per app. Entries sharing an
- * organization share the provider-limit and instance lookups; per-app
- * evaluation is unchanged.
+ * Batched {@link filterAppConnectionResourceTools}: at most one round trip for
+ * every app and organization together. Per-app evaluation is unchanged.
  */
 export async function filterAppConnectionResourceToolsForApps<
 	T extends { config: AppToolConfig },
@@ -215,15 +237,10 @@ export async function filterAppConnectionResourceToolsForApps<
 ): Promise<T[][]> {
 	const prepared = entries.map(({ app, tools }) => ({
 		app,
+		tools,
 		candidates: appConnectionToolCandidates(app, tools),
 	}));
-	const needs = new Map<
-		string,
-		{
-			providerIds: Set<string>;
-			pairs: Map<string, { providerId: string; id: string }>;
-		}
-	>();
+	const needs = new Map<string, ConnectionAccessNeed>();
 	for (const { app, candidates } of prepared) {
 		const tenant = candidates.filter((candidate) => !candidate.bypass);
 		if (!tenant.length) continue;
@@ -243,23 +260,9 @@ export async function filterAppConnectionResourceToolsForApps<
 			}
 		}
 	}
-	const accessByOrg = new Map<string, AppConnectionResourceAccess>();
-	await Promise.all(
-		[...needs].map(async ([organizationId, need]) => {
-			accessByOrg.set(
-				organizationId,
-				await loadAppConnectionResourceAccess(
-					db,
-					organizationId,
-					[...need.providerIds],
-					[...need.pairs.values()],
-				),
-			);
-		}),
-	);
-	return prepared.map(({ app, candidates }) => {
-		if (!candidates.some((candidate) => !candidate.bypass))
-			return candidates.map((candidate) => candidate.tool);
+	const accessByOrg = await loadAppConnectionResourceAccess(db, needs);
+	return prepared.map(({ app, tools, candidates }) => {
+		if (!candidates.some((candidate) => !candidate.bypass)) return tools;
 		return applyAppConnectionResourceAccess(
 			candidates,
 			accessByOrg.get(app.organizationId)!,
@@ -314,91 +317,18 @@ function emptyCatalogMcpSurface(): CatalogMcpSurface {
 	};
 }
 
-async function getCatalogMcpSurfaceForApp(
-	db: DbClient,
-	catalogAppId: string | null,
-): Promise<CatalogMcpSurface> {
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const appCatalogMcpPrompts = coreTable(db, schemaAppCatalogMcpPrompts);
-	const appCatalogMcpResources = coreTable(db, schemaAppCatalogMcpResources);
-	const appCatalogMcpResourceTemplates = coreTable(
-		db,
-		schemaAppCatalogMcpResourceTemplates,
-	);
-	if (!catalogAppId) return emptyCatalogMcpSurface();
-
-	const [
-		catalogRows,
-		catalogResources,
-		catalogResourceTemplates,
-		catalogPrompts,
-	] = await db.batch([
-		db
-			.select({
-				id: appCatalog.id,
-				slug: appCatalog.slug,
-				mcpEndpointNormalized: appCatalog.mcpEndpointNormalized,
-				baseUrl: appCatalog.baseUrl,
-				scanConnectionId: appCatalog.scanConnectionId,
-				scanConnectionHeader: appCatalog.scanConnectionHeader,
-				scanConnectionTemplate: appCatalog.scanConnectionTemplate,
-			})
-			.from(appCatalog)
-			.where(eq(appCatalog.id, catalogAppId))
-			.limit(1),
-		db
-			.select()
-			.from(appCatalogMcpResources)
-			.where(
-				and(
-					eq(appCatalogMcpResources.catalogAppId, catalogAppId),
-					isNull(appCatalogMcpResources.removedAt),
-				),
-			)
-			.orderBy(asc(appCatalogMcpResources.uri)),
-		db
-			.select()
-			.from(appCatalogMcpResourceTemplates)
-			.where(
-				and(
-					eq(appCatalogMcpResourceTemplates.catalogAppId, catalogAppId),
-					isNull(appCatalogMcpResourceTemplates.removedAt),
-				),
-			)
-			.orderBy(asc(appCatalogMcpResourceTemplates.name)),
-		db
-			.select()
-			.from(appCatalogMcpPrompts)
-			.where(
-				and(
-					eq(appCatalogMcpPrompts.catalogAppId, catalogAppId),
-					isNull(appCatalogMcpPrompts.removedAt),
-				),
-			)
-			.orderBy(asc(appCatalogMcpPrompts.promptName)),
-	]);
-
-	return {
-		catalogMcp: catalogRows[0] ?? null,
-		catalogResources,
-		catalogResourceTemplates,
-		catalogPrompts,
-	};
-}
-
 /**
- * Batched {@link getCatalogMcpSurfaceForApp}. Four statements for the bound set of
- * catalog ids instead of four per app — the single-app version issued 4×N
- * queries for an N-app aggregate rebuild.
+ * Four statements for the bound set of catalog ids, for `db.batch()`
+ * composition: catalog rows, resources, resource templates and prompts.
  *
  * Ordering within a catalog app is unchanged: rows come back ordered by
  * (catalog id, natural key), and grouping by catalog id restricts that to the
- * same relative order the per-app query produced.
+ * same relative order a per-app query produced.
  */
-async function getCatalogMcpSurfacesForApps(
+function buildCatalogMcpSurfaceStatements(
 	db: DbClient,
 	catalogAppIds: string[],
-): Promise<Map<string, CatalogMcpSurface>> {
+) {
 	const appCatalog = coreTable(db, schemaAppCatalog);
 	const appCatalogMcpPrompts = coreTable(db, schemaAppCatalogMcpPrompts);
 	const appCatalogMcpResources = coreTable(db, schemaAppCatalogMcpResources);
@@ -406,17 +336,7 @@ async function getCatalogMcpSurfacesForApps(
 		db,
 		schemaAppCatalogMcpResourceTemplates,
 	);
-	const out = new Map<string, CatalogMcpSurface>();
-	const unique = [...new Set(catalogAppIds.filter(Boolean))];
-	for (const id of unique) out.set(id, emptyCatalogMcpSurface());
-	if (unique.length === 0) return out;
-
-	const [
-		catalogRows,
-		catalogResources,
-		catalogResourceTemplates,
-		catalogPrompts,
-	] = await db.batch([
+	return [
 		db
 			.select({
 				id: appCatalog.id,
@@ -428,13 +348,13 @@ async function getCatalogMcpSurfacesForApps(
 				scanConnectionTemplate: appCatalog.scanConnectionTemplate,
 			})
 			.from(appCatalog)
-			.where(anyIds(db, appCatalog.id, unique)),
+			.where(anyIds(db, appCatalog.id, catalogAppIds)),
 		db
 			.select()
 			.from(appCatalogMcpResources)
 			.where(
 				and(
-					anyIds(db, appCatalogMcpResources.catalogAppId, unique),
+					anyIds(db, appCatalogMcpResources.catalogAppId, catalogAppIds),
 					isNull(appCatalogMcpResources.removedAt),
 				),
 			)
@@ -447,7 +367,11 @@ async function getCatalogMcpSurfacesForApps(
 			.from(appCatalogMcpResourceTemplates)
 			.where(
 				and(
-					anyIds(db, appCatalogMcpResourceTemplates.catalogAppId, unique),
+					anyIds(
+						db,
+						appCatalogMcpResourceTemplates.catalogAppId,
+						catalogAppIds,
+					),
 					isNull(appCatalogMcpResourceTemplates.removedAt),
 				),
 			)
@@ -460,7 +384,7 @@ async function getCatalogMcpSurfacesForApps(
 			.from(appCatalogMcpPrompts)
 			.where(
 				and(
-					anyIds(db, appCatalogMcpPrompts.catalogAppId, unique),
+					anyIds(db, appCatalogMcpPrompts.catalogAppId, catalogAppIds),
 					isNull(appCatalogMcpPrompts.removedAt),
 				),
 			)
@@ -468,8 +392,27 @@ async function getCatalogMcpSurfacesForApps(
 				asc(appCatalogMcpPrompts.catalogAppId),
 				asc(appCatalogMcpPrompts.promptName),
 			),
-	]);
+	] as const;
+}
 
+type CatalogMcpSurfaceRows = {
+	[K in keyof ReturnType<typeof buildCatalogMcpSurfaceStatements>]: Awaited<
+		ReturnType<typeof buildCatalogMcpSurfaceStatements>[K]
+	>;
+};
+
+/** Group the rows of {@link buildCatalogMcpSurfaceStatements} by catalog id. */
+function groupCatalogMcpSurfaces(
+	catalogAppIds: string[],
+	[
+		catalogRows,
+		catalogResources,
+		catalogResourceTemplates,
+		catalogPrompts,
+	]: CatalogMcpSurfaceRows,
+): Map<string, CatalogMcpSurface> {
+	const out = new Map<string, CatalogMcpSurface>();
+	for (const id of catalogAppIds) out.set(id, emptyCatalogMcpSurface());
 	for (const row of catalogRows) {
 		const surface = out.get(row.id);
 		if (surface) surface.catalogMcp = row;
@@ -530,6 +473,237 @@ function compareAppToolOrder(
 	const sortB = b.sortOrder ?? Number.NEGATIVE_INFINITY;
 	if (sortA !== sortB) return sortA - sortB;
 	return (a.createdAt ?? "").localeCompare(b.createdAt ?? "");
+}
+
+type AppRow = typeof schemaApps.$inferSelect;
+type AppSurfaceToolRow = typeof schemaAppTools.$inferSelect & {
+	inputSchemaChars?: number;
+};
+type AppToolCspRow = typeof schemaAppToolCspDomains.$inferSelect;
+type AppSurfaceTool = AppSurfaceToolRow & {
+	toolCspDomains: Array<{
+		toolId: string;
+		domainType: AppToolCspRow["domainType"];
+		domainUrl: AppToolCspRow["domainUrl"];
+		active: boolean;
+	}>;
+};
+type LoadedAppSurface = {
+	app: AppRow;
+	tools: AppSurfaceTool[];
+} & CatalogMcpSurface;
+
+/** Groups tool reads that share one selection in the batched surface load. */
+function toolSelectionKey(options: ToolSelectionOptions): string {
+	// Sorted so two requests for the same set in a different order share a group.
+	const toolIds = [...(options.toolIds ?? [])].sort().join(",");
+	const prefixes = [...(options.endpointPrefixes ?? [])].sort().join(",");
+	return `${toolIds}\0${prefixes}\0${options.projection ?? "definition"}\0${options.schemaChars === false ? "nochars" : "chars"}`;
+}
+
+/** Enabled, live tools of `appIds` matching one selection, in surface order. */
+function buildAppSurfaceToolsStatement(
+	db: DbClient,
+	appIds: string[],
+	options: ToolSelectionOptions,
+) {
+	const appTools = coreTable(db, schemaAppTools);
+	return db
+		.select(
+			options.projection === "contract"
+				? {
+						...getColumns(appTools),
+						...(options.schemaChars === false
+							? {}
+							: {
+									inputSchemaChars:
+										sql<number>`${coreStore(db) === "postgres" ? sql`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))` : sql`length(${appTools.inputSchema})`}`
+											.mapWith(Number)
+											.as("input_schema_chars"),
+								}),
+						inputSchema: (coreStore(db) === "postgres"
+							? sql`'{"type":"object"}'::jsonb`
+							: sql`'{"type":"object"}'`
+						)
+							.mapWith(appTools.inputSchema)
+							.as("input_schema"),
+						outputSchema: sql<null>`null`.as("output_schema"),
+						outputTemplate: sql<null>`null`.as("output_template"),
+						icons: sql<null>`null`.as("icons"),
+						reviewDiff: sql<null>`null`.as("review_diff"),
+					}
+				: getColumns(appTools),
+		)
+		.from(appTools)
+		.where(
+			and(
+				anyIds(db, appTools.appId, appIds),
+				...buildToolSelectionConditions(db, options),
+			),
+		)
+		.orderBy(
+			sql`${appTools.sortOrder} ASC NULLS FIRST`,
+			sql`${appTools.createdAt} ASC NULLS FIRST`,
+		);
+}
+
+/** CSP rows of every tool of `appIds`; tool count never adds a statement. */
+function buildAppSurfaceCspStatement(db: DbClient, appIds: string[]) {
+	const appToolCspDomains = coreTable(db, schemaAppToolCspDomains);
+	const appTools = coreTable(db, schemaAppTools);
+	return db
+		.select(getColumns(appToolCspDomains))
+		.from(appToolCspDomains)
+		.innerJoin(appTools, eq(appTools.id, appToolCspDomains.appToolId))
+		.where(anyIds(db, appTools.appId, appIds));
+}
+
+/**
+ * Hydrate resolved apps into tool surfaces with a constant number of round
+ * trips, whatever the number of apps, selections or organizations: one batch
+ * for tools (one statement per distinct selection), CSP and catalog, then at
+ * most one connection-resource batch. Postgres pays a network round trip per
+ * statement outside a batch, so nothing here reads per app.
+ *
+ * `entries` is positional; a `null` entry yields `null`. Per-app ordering is
+ * preserved exactly: `app_tools` is ordered by (sort_order, created_at) and
+ * then grouped by app, which restricts to the same relative order a single-app
+ * query produced. CSP and catalog data are loaded for definition-projection
+ * apps only.
+ */
+async function hydrateAppSurfaces(
+	db: DbClient,
+	entries: ReadonlyArray<{ app: AppRow; options: ToolSelectionOptions } | null>,
+): Promise<Array<LoadedAppSurface | null>> {
+	const selectionGroups = new Map<
+		string,
+		{ options: ToolSelectionOptions; appIds: string[] }
+	>();
+	for (const entry of entries) {
+		if (!entry || entry.options.includeTools === false) continue;
+		const key = toolSelectionKey(entry.options);
+		const group = selectionGroups.get(key) ?? {
+			options: entry.options,
+			appIds: [],
+		};
+		if (!group.appIds.includes(entry.app.id)) group.appIds.push(entry.app.id);
+		selectionGroups.set(key, group);
+	}
+	const definitionApps = [
+		...new Map(
+			entries.flatMap((entry) =>
+				entry && entry.options.projection !== "contract"
+					? [[entry.app.id, entry.app] as const]
+					: [],
+			),
+		).values(),
+	];
+	const catalogAppIds = [
+		...new Set(
+			definitionApps.flatMap((app) =>
+				app.catalogAppId ? [app.catalogAppId] : [],
+			),
+		),
+	];
+
+	const groups = [...selectionGroups];
+	const toolReads = groups.map(([, group]) =>
+		buildAppSurfaceToolsStatement(db, group.appIds, group.options),
+	);
+	const cspReads = definitionApps.length
+		? [
+				buildAppSurfaceCspStatement(
+					db,
+					definitionApps.map((app) => app.id),
+				),
+			]
+		: [];
+	const catalogReads = catalogAppIds.length
+		? buildCatalogMcpSurfaceStatements(db, catalogAppIds)
+		: [];
+	const statements = [...toolReads, ...cspReads, ...catalogReads];
+	// One round trip for every read above.
+	const results: unknown[] = statements.length
+		? await db.batch(batchNonEmpty(statements))
+		: [];
+
+	let cursor = 0;
+	const toolsBySelection = new Map<string, Map<string, AppSurfaceToolRow[]>>();
+	for (const [key, group] of groups) {
+		const rows = results[cursor++] as AppSurfaceToolRow[];
+		const byApp = new Map(
+			group.appIds.map((id) => [id, [] as AppSurfaceToolRow[]]),
+		);
+		const seen = new Set<string>();
+		for (const row of rows) {
+			if (seen.has(row.id)) continue;
+			seen.add(row.id);
+			byApp.get(row.appId)?.push(row);
+		}
+		for (const list of byApp.values()) list.sort(compareAppToolOrder);
+		toolsBySelection.set(key, byApp);
+	}
+	const toolCspByToolId = new Map<string, AppToolCspRow[]>();
+	if (cspReads.length) {
+		for (const row of results[cursor++] as AppToolCspRow[]) {
+			const list = toolCspByToolId.get(row.appToolId) ?? [];
+			list.push(row);
+			toolCspByToolId.set(row.appToolId, list);
+		}
+	}
+	const catalogSurfaces = catalogReads.length
+		? groupCatalogMcpSurfaces(
+				catalogAppIds,
+				results.slice(cursor, cursor + 4) as unknown as CatalogMcpSurfaceRows,
+			)
+		: new Map<string, CatalogMcpSurface>();
+
+	const prepared = entries.map((entry) => {
+		if (!entry) return null;
+		const { app, options } = entry;
+		const tools =
+			options.includeTools === false
+				? []
+				: (toolsBySelection.get(toolSelectionKey(options))?.get(app.id) ?? []);
+		return {
+			app,
+			tools: tools.map((tool) => ({
+				...tool,
+				toolCspDomains: (toolCspByToolId.get(tool.id) ?? []).map((domain) => ({
+					toolId: tool.toolId,
+					domainType: domain.domainType,
+					domainUrl: domain.domainUrl,
+					active: domain.active ?? true,
+				})),
+			})),
+			catalog:
+				catalogSurfaces.get(app.catalogAppId ?? "") ?? emptyCatalogMcpSurface(),
+		};
+	});
+	// One connection-resource round trip for every organization, not per app.
+	const filteredTools = await filterAppConnectionResourceToolsForApps(
+		db,
+		prepared.flatMap((entry) =>
+			entry ? [{ app: entry.app, tools: entry.tools }] : [],
+		),
+	);
+	let filteredCursor = 0;
+	return prepared.map((entry) => {
+		if (!entry) return null;
+		const tools = filteredTools[filteredCursor++] ?? [];
+		return { app: entry.app, tools, ...entry.catalog };
+	});
+}
+
+async function hydrateAppSurface(
+	db: DbClient,
+	app: AppRow,
+	options: ToolSelectionOptions | undefined,
+): Promise<LoadedAppSurface> {
+	const [surface] = await hydrateAppSurfaces(db, [
+		{ app, options: options ?? {} },
+	]);
+	return surface!;
 }
 
 // ============================================================================
@@ -619,65 +793,13 @@ export async function getAppByIdWithToolsForOrganization(
 	options?: ToolSelectionOptions,
 ) {
 	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
-	const appRows = await db
+	const [app] = await db
 		.select()
 		.from(apps)
 		.where(and(eq(apps.id, id), eq(apps.organizationId, organizationId)))
 		.limit(1);
-	const app = appRows[0];
 	if (!app) return null;
-
-	const tools = await db
-		.select()
-		.from(appTools)
-		.where(
-			and(eq(appTools.appId, id), ...buildToolSelectionConditions(db, options)),
-		)
-		.orderBy(
-			sql`${appTools.sortOrder} ASC NULLS FIRST`,
-			sql`${appTools.createdAt} ASC NULLS FIRST`,
-		);
-
-	const toolCsp = await getAppSurfaceCspDomains(
-		db,
-		tools.length ? [app.id] : [],
-	);
-	const toolCspByToolId = new Map<string, typeof toolCsp>();
-	for (const domain of toolCsp) {
-		const list = toolCspByToolId.get(domain.appToolId) ?? [];
-		list.push(domain);
-		toolCspByToolId.set(domain.appToolId, list);
-	}
-
-	const toolsWithCsp = tools.map((tool) => {
-		const cspDomains = toolCspByToolId.get(tool.id) ?? [];
-		return {
-			...tool,
-			toolCspDomains: cspDomains.map((domain) => ({
-				toolId: tool.toolId,
-				domainType: domain.domainType,
-				domainUrl: domain.domainUrl,
-				active: domain.active ?? true,
-			})),
-		};
-	});
-
-	const catalogSurface = await getCatalogMcpSurfaceForApp(db, app.catalogAppId);
-
-	return {
-		app,
-		tools: await filterAppConnectionResourceTools(db, app, toolsWithCsp),
-		...catalogSurface,
-	};
-}
-
-/** Groups tool reads that share one selection in the batched surface load. */
-function appSurfaceKey(slug: string, options?: ToolSelectionOptions): string {
-	// Sorted so two requests for the same set in a different order share a group.
-	const toolIds = [...(options?.toolIds ?? [])].sort().join(",");
-	const prefixes = [...(options?.endpointPrefixes ?? [])].sort().join(",");
-	return `${slug}\0${toolIds}\0${prefixes}\0${options?.projection ?? "definition"}\0${options?.schemaChars === false ? "nochars" : "chars"}`;
+	return hydrateAppSurface(db, app, options);
 }
 
 /**
@@ -690,7 +812,6 @@ export async function getAppBySlugWithTools(
 	options?: ToolSelectionOptions,
 ) {
 	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
 	const app = await readIdentityRoutingValue(
 		db,
 		["app-surface-slug", slug],
@@ -704,58 +825,7 @@ export async function getAppBySlugWithTools(
 		},
 	);
 	if (!app) return null;
-
-	const toolsById = new Map<string, typeof schemaAppTools.$inferSelect>();
-	{
-		const selection = options;
-		const rows = await db
-			.select()
-			.from(appTools)
-			.where(
-				and(
-					eq(appTools.appId, app.id),
-					...buildToolSelectionConditions(db, selection),
-				),
-			)
-			.orderBy(
-				sql`${appTools.sortOrder} ASC NULLS FIRST`,
-				sql`${appTools.createdAt} ASC NULLS FIRST`,
-			);
-		for (const row of rows) toolsById.set(row.id, row);
-	}
-	const tools = [...toolsById.values()].sort(compareAppToolOrder);
-
-	const toolCsp = await getAppSurfaceCspDomains(
-		db,
-		tools.length ? [app.id] : [],
-	);
-	const toolCspByToolId = new Map<string, typeof toolCsp>();
-	for (const domain of toolCsp) {
-		const list = toolCspByToolId.get(domain.appToolId) ?? [];
-		list.push(domain);
-		toolCspByToolId.set(domain.appToolId, list);
-	}
-
-	const toolsWithCsp = tools.map((tool) => {
-		const cspDomains = toolCspByToolId.get(tool.id) ?? [];
-		return {
-			...tool,
-			toolCspDomains: cspDomains.map((domain) => ({
-				toolId: tool.toolId,
-				domainType: domain.domainType,
-				domainUrl: domain.domainUrl,
-				active: domain.active ?? true,
-			})),
-		};
-	});
-
-	const catalogSurface = await getCatalogMcpSurfaceForApp(db, app.catalogAppId);
-
-	return {
-		app,
-		tools: await filterAppConnectionResourceTools(db, app, toolsWithCsp),
-		...catalogSurface,
-	};
+	return hydrateAppSurface(db, app, options);
 }
 
 /**
@@ -844,33 +914,7 @@ export async function isAggregateSourceAllowed(
 }
 
 /** Result element of {@link getAppsBySlugsWithTools}; `null` = slug not found. */
-type LoadedAppSurface = NonNullable<
-	Awaited<ReturnType<typeof getAppBySlugWithTools>>
->;
-export type AppSurfaceResult =
-	| (Omit<LoadedAppSurface, "tools"> & {
-			tools: Array<
-				LoadedAppSurface["tools"][number] & { inputSchemaChars?: number }
-			>;
-	  })
-	| null;
-
-/** Read CSP by resolved app, so tool count never adds serial D1 round trips. */
-async function getAppSurfaceCspDomains(db: DbClient, appIds: string[]) {
-	const appToolCspDomains = coreTable(db, schemaAppToolCspDomains);
-	const appTools = coreTable(db, schemaAppTools);
-	const domains: Array<typeof schemaAppToolCspDomains.$inferSelect> = [];
-	if (appIds.length) {
-		domains.push(
-			...(await db
-				.select(getColumns(appToolCspDomains))
-				.from(appToolCspDomains)
-				.innerJoin(appTools, eq(appTools.id, appToolCspDomains.appToolId))
-				.where(anyIds(db, appTools.appId, appIds))),
-		);
-	}
-	return domains;
-}
+export type AppSurfaceResult = LoadedAppSurface | null;
 
 /**
  * Batched {@link getAppBySlugWithTools} — one apps/api invocation for MANY apps.
@@ -886,10 +930,9 @@ async function getAppSurfaceCspDomains(db: DbClient, appIds: string[]) {
  * was never resolved" (absent / null) without a second lookup. Duplicate slugs
  * with different tool selections are legal and each gets its own entry.
  *
- * Per-app ordering is preserved exactly: `app_tools` is globally ordered by the
- * same (sort_order, created_at) keys and then grouped by app, which restricts to
- * the same relative order the single-app query produced. Same for the catalog
- * surfaces, which order by (catalog id, natural key).
+ * Round trips are constant in the number of entries: one apps read, the
+ * ownership facts only when a target sits outside its host, then the
+ * {@link hydrateAppSurfaces} batches.
  */
 export async function getAppsBySlugsWithTools(
 	db: DbClient,
@@ -897,42 +940,37 @@ export async function getAppsBySlugsWithTools(
 ): Promise<AppSurfaceResult[]> {
 	const apps = coreTable(db, schemaApps);
 	const providerInstallations = coreTable(db, schemaProviderInstallations);
-	const appTools = coreTable(db, schemaAppTools);
 	if (requests.length === 0) return [];
 
 	// ── apps ──────────────────────────────────────────────────────────────
 	// An entry with `appId` resolves by id; only entries without one fall
-	// back to the slug lookup.
+	// back to the slug lookup. Both sets share one statement.
 	const slugs = [
 		...new Set(requests.filter((r) => !r.appId).map((r) => r.slug)),
 	];
 	const ids = [
 		...new Set(requests.map((r) => r.appId).filter((id): id is string => !!id)),
 	];
-	const slugRows: Array<typeof schemaApps.$inferSelect> = [];
-	if (slugs.length) {
-		slugRows.push(
-			...(await readIdentityRoutingValue(db, ["app-slugs", slugs], async () =>
-				db
-					.select()
-					.from(apps)
-					.where(anyIds(db, apps.slug, slugs)),
-			)),
-		);
-	}
-	const idRows: Array<typeof schemaApps.$inferSelect> = [];
-	if (ids.length) {
-		idRows.push(
-			...(await readIdentityRoutingValue(db, ["app-ids", ids], async () =>
-				db
-					.select()
-					.from(apps)
-					.where(anyIds(db, apps.id, ids)),
-			)),
-		);
-	}
+	const matches = [
+		...(slugs.length ? [anyIds(db, apps.slug, slugs)] : []),
+		...(ids.length ? [anyIds(db, apps.id, ids)] : []),
+	];
+	const rows = await readIdentityRoutingValue(
+		db,
+		["app-surface-refs", slugs, ids],
+		async () =>
+			db
+				.select()
+				.from(apps)
+				.where(or(...matches)),
+	);
+	const slugSet = new Set(slugs);
+	const idSet = new Set(ids);
+	const slugRows = rows.filter((app) => slugSet.has(app.slug));
 	const appBySlug = new Map(slugRows.map((app) => [app.slug, app]));
-	const appById = new Map(idRows.map((app) => [app.id, app]));
+	const appById = new Map(
+		rows.filter((app) => idSet.has(app.id)).map((app) => [app.id, app]),
+	);
 
 	const requestedApp = (request: AppSurfaceRequest) =>
 		request.appId
@@ -978,194 +1016,32 @@ export async function getAppsBySlugsWithTools(
 	// Positionally parallel to `requests`. An id entry without a host, or
 	// whose target the ownership rule refuses, is unresolved (`null`) —
 	// never silently re-resolved by its slug.
-	const resolvedApps = requests.map((request) => {
-		const target = requestedApp(request);
-		if (!target) return null;
-		if (!request.hostOrganizationId) return request.appId ? null : target;
-		return aggregateSourceAllowed(
-			request.hostOrganizationId,
-			target.organizationId,
-			trust,
-			providerGrants,
-		)
-			? target
-			: null;
-	});
-	const appRows = [
-		...new Map(
-			resolvedApps
-				.filter((app): app is typeof schemaApps.$inferSelect => app !== null)
-				.map((app) => [app.id, app]),
-		).values(),
-	];
-
-	// ── tools, grouped by identical tool selection ────────────────────────
-	// Requests overwhelmingly share the empty selection, so this is normally
-	// a single statement per selection group.
-	const selectionGroups = new Map<
-		string,
-		{ options: ToolSelectionOptions; appIds: string[] }
-	>();
-	for (const [index, request] of requests.entries()) {
-		const app = resolvedApps[index];
-		if (!app || request.includeTools === false) continue;
-		const options: ToolSelectionOptions = {
-			toolIds: request.toolIds,
-			endpointPrefixes: request.endpointPrefixes,
-			projection: request.projection,
-			schemaChars: request.schemaChars,
-		};
-		const signature = appSurfaceKey("", options);
-		const group = selectionGroups.get(signature) ?? { options, appIds: [] };
-		if (!group.appIds.includes(app.id)) group.appIds.push(app.id);
-		selectionGroups.set(signature, group);
-	}
-
-	const definitionApps = appRows.filter((app) =>
-		requests.some(
-			(request, index) =>
-				request.projection !== "contract" && resolvedApps[index]?.id === app.id,
-		),
-	);
-	const catalogAppIds = [
-		...new Set(
-			definitionApps
-				.map((app) => app.catalogAppId)
-				.filter((id): id is string => Boolean(id)),
-		),
-	];
-	const loadTools = async () => {
-		const bySelection = new Map<
-			string,
-			Map<
-				string,
-				Array<
-					typeof schemaAppTools.$inferSelect & { inputSchemaChars?: number }
-				>
-			>
-		>();
-		const seenBySelection = new Map<string, Set<string>>();
-		const reads = [...selectionGroups].flatMap(([signature, group]) => {
-			bySelection.set(signature, new Map(group.appIds.map((id) => [id, []])));
-			seenBySelection.set(signature, new Set());
-			const conditions = buildToolSelectionConditions(db, group.options);
-			return [
-				{
-					signature,
-					query: db
-						.select(
-							group.options.projection === "contract"
-								? {
-										...getColumns(appTools),
-										...(group.options.schemaChars === false
-											? {}
-											: {
-													inputSchemaChars:
-														sql<number>`${coreStore(db) === "postgres" ? sql`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))` : sql`length(${appTools.inputSchema})`}`
-															.mapWith(Number)
-															.as("input_schema_chars"),
-												}),
-										inputSchema: (coreStore(db) === "postgres"
-											? sql`'{"type":"object"}'::jsonb`
-											: sql`'{"type":"object"}'`
-										)
-											.mapWith(appTools.inputSchema)
-											.as("input_schema"),
-										outputSchema: sql<null>`null`.as("output_schema"),
-										outputTemplate: sql<null>`null`.as("output_template"),
-										icons: sql<null>`null`.as("icons"),
-										reviewDiff: sql<null>`null`.as("review_diff"),
-									}
-								: getColumns(appTools),
-						)
-						.from(appTools)
-						.where(and(anyIds(db, appTools.appId, group.appIds), ...conditions))
-						.orderBy(
-							sql`${appTools.sortOrder} ASC NULLS FIRST`,
-							sql`${appTools.createdAt} ASC NULLS FIRST`,
-						),
-				},
-			];
-		});
-		// All selection groups share one batch round trip.
-		if (reads.length) {
-			const results = await db.batch(
-				batchNonEmpty(reads.map((read) => read.query)),
-			);
-			for (const [index, rows] of results.entries()) {
-				const { signature } = reads[index]!;
-				const seen = seenBySelection.get(signature)!;
-				const byApp = bySelection.get(signature)!;
-				for (const row of rows) {
-					if (seen.has(row.id)) continue;
-					seen.add(row.id);
-					byApp.get(row.appId)?.push(row);
-				}
-			}
-		}
-		for (const byApp of bySelection.values())
-			for (const rows of byApp.values()) rows.sort(compareAppToolOrder);
-		return bySelection;
-	};
-	const [toolsBySelection, cspDomains, catalogSurfaces] = await Promise.all([
-		loadTools(),
-		getAppSurfaceCspDomains(
-			db,
-			definitionApps.map((app) => app.id),
-		),
-		getCatalogMcpSurfacesForApps(db, catalogAppIds),
-	]);
-	const toolCspByToolId = new Map<
-		string,
-		Array<typeof schemaAppToolCspDomains.$inferSelect>
-	>();
-	for (const row of cspDomains) {
-		const list = toolCspByToolId.get(row.appToolId) ?? [];
-		list.push(row);
-		toolCspByToolId.set(row.appToolId, list);
-	}
-
-	const prepared = requests.map((request, index) => {
-		const app = resolvedApps[index];
-		if (!app) return null;
-		const signature = appSurfaceKey("", {
-			toolIds: request.toolIds,
-			endpointPrefixes: request.endpointPrefixes,
-			projection: request.projection,
-			schemaChars: request.schemaChars,
-		});
-		const tools = toolsBySelection.get(signature)?.get(app.id) ?? [];
-		const toolsWithCsp = tools.map((tool) => ({
-			...tool,
-			toolCspDomains: (toolCspByToolId.get(tool.id) ?? []).map((domain) => ({
-				toolId: tool.toolId,
-				domainType: domain.domainType,
-				domainUrl: domain.domainUrl,
-				active: domain.active ?? true,
-			})),
-		}));
-		return {
-			app,
-			tools: toolsWithCsp,
-			catalog:
-				catalogSurfaces.get(app.catalogAppId ?? "") ?? emptyCatalogMcpSurface(),
-		};
-	});
-	// One connection-resource read per organization, not per app.
-	const entries = prepared.flatMap((entry) =>
-		entry ? [{ app: entry.app, tools: entry.tools }] : [],
-	);
-	const filteredTools = await filterAppConnectionResourceToolsForApps(
+	return hydrateAppSurfaces(
 		db,
-		entries,
+		requests.map((request) => {
+			const target = requestedApp(request);
+			if (!target) return null;
+			const allowed = request.hostOrganizationId
+				? aggregateSourceAllowed(
+						request.hostOrganizationId,
+						target.organizationId,
+						trust,
+						providerGrants,
+					)
+				: !request.appId;
+			if (!allowed) return null;
+			return {
+				app: target,
+				options: {
+					toolIds: request.toolIds,
+					endpointPrefixes: request.endpointPrefixes,
+					projection: request.projection,
+					schemaChars: request.schemaChars,
+					includeTools: request.includeTools,
+				},
+			};
+		}),
 	);
-	let cursor = 0;
-	return prepared.map((entry) => {
-		if (!entry) return null;
-		const tools = filteredTools[cursor] ?? [];
-		cursor += 1;
-		return { app: entry.app, tools, ...entry.catalog };
-	});
 }
 
 /**
