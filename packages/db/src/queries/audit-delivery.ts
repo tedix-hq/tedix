@@ -1,6 +1,6 @@
 import type { DbQueryClient } from "../query-client";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, getColumns, lte, sql } from "drizzle-orm";
 import {
 	configureLogStore,
 	createDbClient,
@@ -20,6 +20,15 @@ import type {
 
 const reading = new WeakSet<object>();
 const pending = new WeakSet<object>();
+
+const DRAIN_PAGE_LIMIT = 500;
+/**
+ * One organization can hold at most this many slots in a drain page, so a
+ * persistently failing tenant cannot fill the page and starve healthy tenants.
+ * At the two-minute drain cadence the share still delivers up to 3,000 rows an
+ * hour per organization.
+ */
+const DRAIN_ORGANIZATION_SHARE = 100;
 
 export function auditWriteTable(db: object): typeof auditEvents {
 	return auditDeliveryBindings(db)
@@ -174,15 +183,29 @@ export async function drainAuditDeliveryOutbox(
 	const outbox = coreTable(db, auditDeliveryOutbox);
 	// IDs include deterministic receipts; on D1 rowid order keeps new UUIDs from
 	// starving them. Postgres has no rowid, so oldest event time drains first.
+	const ordering =
+		store === "postgres" ? sql`${outbox.timestamp}, ${outbox.id}` : sql`rowid`;
+	const orderKey =
+		store === "postgres"
+			? sql<Date>`${outbox.timestamp}`.as("drain_order")
+			: sql<number>`rowid`.as("drain_order");
+	const ranked = db
+		.select({
+			...getColumns(outbox),
+			position:
+				sql<number>`ROW_NUMBER() OVER (PARTITION BY ${outbox.organizationId} ORDER BY ${ordering})`.as(
+					"drain_position",
+				),
+			orderKey,
+		})
+		.from(outbox)
+		.as("audit_delivery_page");
 	const rows = await db
 		.select()
-		.from(outbox)
-		.orderBy(
-			...(store === "postgres"
-				? [asc(outbox.timestamp), asc(outbox.id)]
-				: [sql`rowid`]),
-		)
-		.limit(500);
+		.from(ranked)
+		.where(lte(ranked.position, DRAIN_ORGANIZATION_SHARE))
+		.orderBy(asc(ranked.orderKey), asc(ranked.id))
+		.limit(DRAIN_PAGE_LIMIT);
 	if (!rows.length) return 0;
 	if (!logs || !runtime)
 		throw new Error("Audit delivery stores are unavailable");
