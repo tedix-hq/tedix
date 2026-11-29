@@ -134,6 +134,19 @@ describe("DesktopSettingsSections", () => {
 		expect(container.textContent).toContain("Get help");
 	});
 
+	it("opens browser consent from This Mac while the existing sign-in is active", async () => {
+		const shell = fakeShell();
+		window.tedixShell = shell;
+		const container = render();
+		await flush();
+		const button = [...container.querySelectorAll("button")].find(
+			(button) => button.textContent?.trim() === "Change Tedix access",
+		);
+		expect(button).toBeDefined();
+		await act(async () => button?.click());
+		expect(shell.setup).toHaveBeenCalledWith("sign-in", undefined);
+	});
+
 	it("keeps local recovery beside the runner history links", async () => {
 		window.tedixShell = fakeShell(
 			panelState({

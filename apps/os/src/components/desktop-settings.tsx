@@ -697,6 +697,7 @@ function ThisMacBody({
 	const runs = status.activeRuns;
 	const version = versionItem(state);
 	const check = checkItem(state);
+	const signIn = state.setup.steps["sign-in"];
 	const tasksRow = noRunner
 		? {
 				title: "This Mac does not run tasks yet",
@@ -828,6 +829,32 @@ function ThisMacBody({
 					title={tasksRow.title}
 					tone={"tone" in tasksRow ? tasksRow.tone : undefined}
 				/>
+				{state.setup.signedIn && !state.app.localWorkspace ? (
+					<PanelItem
+						api={api}
+						title="Tedix access on this Mac"
+						sub={
+							<span role="status">
+								{signIn?.working
+									? "Finish authorizing this Mac in your browser…"
+									: (signIn?.error ??
+										signIn?.done ??
+										"Choose which organizations and permissions this Mac can use.")}
+							</span>
+						}
+						tone={signIn?.error ? "warn" : undefined}
+						controls={[
+							{
+								label: "Change Tedix access",
+								kind: "plain",
+								command: { type: "setup", action: "sign-in" },
+								disabled: state.busy || Boolean(signIn?.working),
+								pending: "Waiting for browser…",
+								key: "change-tedix-access",
+							},
+						]}
+					/>
+				) : null}
 				{state.openAtLogin !== undefined ? (
 					<SettingsRow
 						description="Turned on when you enable tasks on this Mac."
