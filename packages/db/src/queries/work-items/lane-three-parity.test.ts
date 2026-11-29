@@ -245,6 +245,13 @@ for (const store of ["d1", "postgres"] as const)
 					})
 				).data.map((row) => row.id),
 			).toEqual(["task"]);
+			// Wildcards and the escape character stay literal: as patterns these
+			// would match "Harvest 100%_".
+			for (const titleContains of ["1%0", "h_r", "100%_\\"])
+				expect(
+					(await listWorkItemsPage(db, { orgId: "orchard", titleContains }))
+						.total,
+				).toBe(0);
 			expect(
 				(
 					await listWorkItemsPage(db, { orgId: "orchard", needsProject: true })

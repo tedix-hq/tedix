@@ -117,6 +117,19 @@ const portedIndexes: Record<string, (keys: Map<string, string>) => string> = {
 		const expiresAt = columnKey(keys, "tedi_approval_requests", "expires_at");
 		return `index("idx_approval_requests_open_execution").on(t[${executionStatus}], t[${expiresAt}]).where(sql\`\${t[${status}]} = 'approved' AND \${t[${actionType}]} = 'mcp.tool_call' AND \${t[${executionStatus}]} IN ('queued', 'running', 'failed') AND \${t[${executionDismissedAt}]} IS NULL\`),`;
 	},
+	"agent_session_requests.idx_agent_session_requests_open_unfiled": (keys) => {
+		const orgId = columnKey(keys, "agent_session_requests", "organization_id");
+		const userId = columnKey(keys, "agent_session_requests", "user_id");
+		const sourceAt = columnKey(keys, "agent_session_requests", "source_at");
+		const projectId = columnKey(keys, "agent_session_requests", "project_id");
+		const status = columnKey(keys, "agent_session_requests", "status");
+		return `index("idx_agent_session_requests_open_unfiled").on(t[${orgId}], t[${userId}], t[${sourceAt}]).where(sql\`\${t[${projectId}]} IS NULL AND \${t[${status}]} NOT IN ('done', 'cancelled')\`),`;
+	},
+	"memory_facts.idx_memory_facts_org_source_hash": (keys) => {
+		const orgId = columnKey(keys, "memory_facts", "organization_id");
+		const sourceHash = columnKey(keys, "memory_facts", "source_hash");
+		return `index("idx_memory_facts_org_source_hash").on(t[${orgId}], t[${sourceHash}]).where(sql\`\${t[${sourceHash}]} IS NOT NULL\`),`;
+	},
 	"work_items.idx_work_items_delegation_root": (keys) => {
 		const orgId = columnKey(keys, "work_items", "org_id");
 		const delegationRootId = columnKey(
@@ -158,6 +171,33 @@ const pgOnlyIndexes: Record<
 			const id = columnKey(keys, "audit_delivery_outbox", "id");
 			return `index("idx_audit_delivery_outbox_timestamp_id").on(t[${timestamp}], t[${id}]),`;
 		},
+		// readAuditStores runs every Postgres audit read against the outbox as
+		// well, so it needs the audit_events read paths; the drain's per-org
+		// ranking orders by (timestamp, id) inside each organization.
+		(keys) => {
+			const orgId = columnKey(keys, "audit_delivery_outbox", "organization_id");
+			const timestamp = columnKey(keys, "audit_delivery_outbox", "timestamp");
+			const id = columnKey(keys, "audit_delivery_outbox", "id");
+			return `index("idx_audit_delivery_outbox_org_timestamp_id").on(t[${orgId}], t[${timestamp}], t[${id}]),`;
+		},
+		(keys) => {
+			const orgId = columnKey(keys, "audit_delivery_outbox", "organization_id");
+			const actorId = columnKey(keys, "audit_delivery_outbox", "actor_id");
+			const timestamp = columnKey(keys, "audit_delivery_outbox", "timestamp");
+			return `index("idx_audit_delivery_outbox_org_actor_timestamp").on(t[${orgId}], t[${actorId}], t[${timestamp}]),`;
+		},
+	],
+	audit_events: [
+		(keys) => {
+			const orgId = columnKey(keys, "audit_events", "organization_id");
+			const actorId = columnKey(keys, "audit_events", "actor_id");
+			const timestamp = columnKey(keys, "audit_events", "timestamp");
+			return `index("idx_audit_events_org_actor_timestamp").on(t[${orgId}], t[${actorId}], t[${timestamp}]),`;
+		},
+	],
+	// Settlement reads max(sequence) and walks sequence ranges every tick.
+	tedi_call_costs: [
+		() => `index("idx_call_costs_sequence").on(t["sequence"]),`,
 	],
 };
 

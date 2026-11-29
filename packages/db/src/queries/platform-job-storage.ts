@@ -1,6 +1,7 @@
 import {
 	and,
 	asc,
+	desc,
 	eq,
 	gt,
 	inArray,
@@ -171,11 +172,13 @@ async function scanGatewayCalls(
 		.limit(1);
 	// Read the head before the batch: a row inserted after this point gets a
 	// higher rowid, so it is never behind the cursor this scan commits.
+	// Newest row by index order, not max(): Postgres reads one entry of
+	// idx_call_costs_sequence instead of aggregating the whole ledger.
 	const [head] = await db
-		.select({
-			rowid: sql<number | null>`max(${callRowid(db)})`.mapWith(Number),
-		})
-		.from(tediCallCosts);
+		.select({ rowid: callRowid(db).as("call_rowid") })
+		.from(tediCallCosts)
+		.orderBy(desc(callRowid(db)))
+		.limit(1);
 	const headRowid = head?.rowid ?? 0;
 	const expected = cursor ?? null;
 	const restart = !expected || expected.afterRowid > headRowid;

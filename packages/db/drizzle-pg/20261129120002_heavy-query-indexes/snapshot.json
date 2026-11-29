@@ -1,0 +1,347 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "19c4e571-f1a3-4740-b265-c0c45a7f8e76",
+	"prevIds": ["1fea6e6f-cc0a-47f0-ab24-c73d86845ca3"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"agent_session_requests",
+				"idx_agent_session_requests_open_unfiled"
+			],
+			"writes": [
+				"s|idx|public.idx_agent_session_requests_open_unfiled",
+				"n|idx|public.idx_agent_session_requests_open_unfiled",
+				"e|idx|public.idx_agent_session_requests_open_unfiled",
+				"n|rel|public.idx_agent_session_requests_open_unfiled"
+			],
+			"reads": [
+				"n|tbl|public.agent_session_requests",
+				"n|sch|public",
+				"n|col|public.agent_session_requests.organization_id",
+				"n|col|public.agent_session_requests.user_id",
+				"n|col|public.agent_session_requests.source_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"audit_delivery_outbox",
+				"idx_audit_delivery_outbox_org_timestamp_id"
+			],
+			"writes": [
+				"s|idx|public.idx_audit_delivery_outbox_org_timestamp_id",
+				"n|idx|public.idx_audit_delivery_outbox_org_timestamp_id",
+				"e|idx|public.idx_audit_delivery_outbox_org_timestamp_id",
+				"n|rel|public.idx_audit_delivery_outbox_org_timestamp_id"
+			],
+			"reads": [
+				"n|tbl|public.audit_delivery_outbox",
+				"n|sch|public",
+				"n|col|public.audit_delivery_outbox.organization_id",
+				"n|col|public.audit_delivery_outbox.timestamp",
+				"n|col|public.audit_delivery_outbox.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"audit_delivery_outbox",
+				"idx_audit_delivery_outbox_org_actor_timestamp"
+			],
+			"writes": [
+				"s|idx|public.idx_audit_delivery_outbox_org_actor_timestamp",
+				"n|idx|public.idx_audit_delivery_outbox_org_actor_timestamp",
+				"e|idx|public.idx_audit_delivery_outbox_org_actor_timestamp",
+				"n|rel|public.idx_audit_delivery_outbox_org_actor_timestamp"
+			],
+			"reads": [
+				"n|tbl|public.audit_delivery_outbox",
+				"n|sch|public",
+				"n|col|public.audit_delivery_outbox.organization_id",
+				"n|col|public.audit_delivery_outbox.actor_id",
+				"n|col|public.audit_delivery_outbox.timestamp"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"audit_events",
+				"idx_audit_events_org_actor_timestamp"
+			],
+			"writes": [
+				"s|idx|public.idx_audit_events_org_actor_timestamp",
+				"n|idx|public.idx_audit_events_org_actor_timestamp",
+				"e|idx|public.idx_audit_events_org_actor_timestamp",
+				"n|rel|public.idx_audit_events_org_actor_timestamp"
+			],
+			"reads": [
+				"n|tbl|public.audit_events",
+				"n|sch|public",
+				"n|col|public.audit_events.organization_id",
+				"n|col|public.audit_events.actor_id",
+				"n|col|public.audit_events.timestamp"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_source_hash"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_source_hash",
+				"n|idx|public.idx_memory_facts_org_source_hash",
+				"e|idx|public.idx_memory_facts_org_source_hash",
+				"n|rel|public.idx_memory_facts_org_source_hash"
+			],
+			"reads": [
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_facts.organization_id",
+				"n|col|public.memory_facts.source_hash"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_call_costs",
+				"idx_call_costs_sequence"
+			],
+			"writes": [
+				"s|idx|public.idx_call_costs_sequence",
+				"n|idx|public.idx_call_costs_sequence",
+				"e|idx|public.idx_call_costs_sequence",
+				"n|rel|public.idx_call_costs_sequence"
+			],
+			"reads": [
+				"n|tbl|public.tedi_call_costs",
+				"n|sch|public",
+				"n|col|public.tedi_call_costs.sequence"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "agent_session_requests",
+				"name": "idx_agent_session_requests_open_unfiled",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "user_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "source_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"project_id\" IS NULL AND \"status\" NOT IN ('done', 'cancelled')",
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "audit_delivery_outbox",
+				"name": "idx_audit_delivery_outbox_org_timestamp_id",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "timestamp",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "audit_delivery_outbox",
+				"name": "idx_audit_delivery_outbox_org_actor_timestamp",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "actor_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "timestamp",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "audit_events",
+				"name": "idx_audit_events_org_actor_timestamp",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "actor_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "timestamp",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_facts",
+				"name": "idx_memory_facts_org_source_hash",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "source_hash",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"source_hash\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_call_costs",
+				"name": "idx_call_costs_sequence",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "sequence",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}

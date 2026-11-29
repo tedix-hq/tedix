@@ -1,7 +1,6 @@
 [
 	"agent_session_events.idx_agent_session_events_body_retention: expression or partial index must be ported by its lane",
 	"agent_session_events.idx_agent_session_events_body_backfill: expression or partial index must be ported by its lane",
-	"agent_session_requests.idx_agent_session_requests_open_unfiled: expression or partial index must be ported by its lane",
 	"app_catalog.app_catalog_public_browse_name_idx: expression or partial index must be ported by its lane",
 	"app_catalog.app_catalog_explore_name_idx: expression or partial index must be ported by its lane",
 	"audit_delivery_outbox.trace_id: generated expression must be ported by its lane",
@@ -93,7 +92,6 @@
 	"memory_facts.idx_memory_facts_org_recall_time: expression or partial index must be ported by its lane",
 	"memory_facts.idx_memory_facts_org_recall_until: expression or partial index must be ported by its lane",
 	"memory_facts.idx_memory_facts_org_confirmed_lessons: expression or partial index must be ported by its lane",
-	"memory_facts.idx_memory_facts_org_source_hash: expression or partial index must be ported by its lane",
 	"memory_facts.idx_memory_facts_expertise_live: expression or partial index must be ported by its lane",
 	"memory_facts.idx_memory_facts_org_current_sample: expression or partial index must be ported by its lane",
 	"memory_facts.idx_memory_facts_org_lifecycle: expression or partial index must be ported by its lane",

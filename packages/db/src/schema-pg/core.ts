@@ -164,6 +164,11 @@ export const agentSessionRequests = pgTable(
 			t["harness"],
 			t["sessionKey"],
 		),
+		index("idx_agent_session_requests_open_unfiled")
+			.on(t["organizationId"], t["userId"], t["sourceAt"])
+			.where(
+				sql`${t["projectId"]} IS NULL AND ${t["status"]} NOT IN ('done', 'cancelled')`,
+			),
 		foreignKey({
 			name: "agent_session_requests_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],
@@ -1182,6 +1187,16 @@ export const auditDeliveryOutbox = pgTable(
 			t["timestamp"],
 		),
 		index("idx_audit_delivery_outbox_timestamp_id").on(t["timestamp"], t["id"]),
+		index("idx_audit_delivery_outbox_org_timestamp_id").on(
+			t["organizationId"],
+			t["timestamp"],
+			t["id"],
+		),
+		index("idx_audit_delivery_outbox_org_actor_timestamp").on(
+			t["organizationId"],
+			t["actorId"],
+			t["timestamp"],
+		),
 	],
 );
 export const auditEvents = pgTable(
@@ -1218,6 +1233,11 @@ export const auditEvents = pgTable(
 			t["organizationId"],
 			t["resourceType"],
 			t["resourceId"],
+			t["timestamp"],
+		),
+		index("idx_audit_events_org_actor_timestamp").on(
+			t["organizationId"],
+			t["actorId"],
 			t["timestamp"],
 		),
 	],
@@ -6683,6 +6703,9 @@ export const memoryFacts = pgTable(
 			t["createdAt"],
 		),
 		index("idx_memory_facts_topic_key").on(t["organizationId"], t["topicKey"]),
+		index("idx_memory_facts_org_source_hash")
+			.on(t["organizationId"], t["sourceHash"])
+			.where(sql`${t["sourceHash"]} IS NOT NULL`),
 		index("idx_memory_facts_flywheel_created").on(
 			t["organizationId"],
 			t["tediId"],
@@ -9832,6 +9855,7 @@ export const tediCallCosts = pgTable(
 		),
 		index("idx_call_costs_execution").on(t["executionId"]),
 		uniqueIndex("idx_call_costs_gateway_log_id").on(t["gatewayLogId"]),
+		index("idx_call_costs_sequence").on(t["sequence"]),
 		foreignKey({
 			name: "tedi_call_costs_tedi_id_tedis_id_fk",
 			columns: [t["tediId"]],
