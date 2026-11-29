@@ -198,7 +198,6 @@
 	"work_items.delegation_root_id: generated expression must be ported by its lane",
 	"work_items.idx_work_items_stale_delegation: expression or partial index must be ported by its lane",
 	"work_items.idx_work_items_lane_ready: expression or partial index must be ported by its lane",
-	"work_items.idx_work_items_delegation_root: expression or partial index must be ported by its lane",
 	"work_items.idx_work_items_owner_list: expression or partial index must be ported by its lane",
 	"work_items.idx_work_items_open_repository_observation_columns: expression or partial index must be ported by its lane",
 	"work_items.idx_work_items_deferred_repository_wake_columns: expression or partial index must be ported by its lane",

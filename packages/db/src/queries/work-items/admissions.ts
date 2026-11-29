@@ -535,7 +535,7 @@ async function evaluate(
 				"owner_delegated",
 			),
 			rootBudgetAvailable:
-				sql<boolean>`${rootAttemptBudgetAvailable(db, p.orgId, p.workItemId)}`.as(
+				sql<boolean>`${rootAttemptBudgetAvailable(p.orgId, p.workItemId)}`.as(
 					"root_budget_available",
 				),
 			runningAttemptId: sql<string | null>`${sql`(
@@ -647,7 +647,7 @@ async function evaluate(
 				? [{ available: facts.rootBudgetAvailable }]
 				: await db
 						.select({
-							available: sql<boolean>`${rootAttemptBudgetAvailable(db, p.orgId, root.id)}`,
+							available: sql<boolean>`${rootAttemptBudgetAvailable(p.orgId, root.id)}`,
 						})
 						.from(workItems)
 						.where(eq(workItems.id, root.id))

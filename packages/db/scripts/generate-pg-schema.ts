@@ -117,6 +117,15 @@ const portedIndexes: Record<string, (keys: Map<string, string>) => string> = {
 		const expiresAt = columnKey(keys, "tedi_approval_requests", "expires_at");
 		return `index("idx_approval_requests_open_execution").on(t[${executionStatus}], t[${expiresAt}]).where(sql\`\${t[${status}]} = 'approved' AND \${t[${actionType}]} = 'mcp.tool_call' AND \${t[${executionStatus}]} IN ('queued', 'running', 'failed') AND \${t[${executionDismissedAt}]} IS NULL\`),`;
 	},
+	"work_items.idx_work_items_delegation_root": (keys) => {
+		const orgId = columnKey(keys, "work_items", "org_id");
+		const delegationRootId = columnKey(
+			keys,
+			"work_items",
+			"delegation_root_id",
+		);
+		return `index("idx_work_items_delegation_root").on(t[${orgId}], t[${delegationRootId}]).where(sql\`\${t[${delegationRootId}]} IS NOT NULL\`),`;
+	},
 	// Postgres btree entries are capped near 2.7 KB and reports can be longer, so
 	// keep whether a report exists rather than indexing unbounded report text.
 	"work_items.idx_work_items_observer_report_woken": (keys) => {

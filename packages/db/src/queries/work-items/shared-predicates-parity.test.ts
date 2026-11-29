@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { jsonType } from "../../core-store/dialect";
@@ -36,7 +36,10 @@ import {
 	ownerWorkApprovalIsCurrent,
 	ownerWorkApprovalStatements,
 } from "./planning-approval";
-import { childReportStatements } from "./child-delegation";
+import {
+	childReportStatements,
+	rootAttemptBudgetAvailable,
+} from "./child-delegation";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 
 const at = "2026-11-25T12:00:00.000Z";
@@ -397,6 +400,77 @@ for (const store of ["d1", "postgres"] as const)
 				})
 				.where(eq(requests.id, "tool-request"));
 			expect(await findWorkToolApprovalWait(db, p)).toBeUndefined();
+		});
+		it("holds an exhausted root budget for delegated rows outside the parent tree", async () => {
+			const delegated = async (
+				id: string,
+				rootId: string,
+				values: Partial<typeof workItems.$inferInsert> = {},
+			) => {
+				const row = await item(id, {
+					metadata: { childDelegation: { rootId } },
+					...values,
+				});
+				// D1 derives delegation_root_id from the metadata above; the Postgres
+				// column is populated by copy and explicit writers, not generated.
+				if (store === "postgres")
+					await db.run(
+						sql`UPDATE work_items SET delegation_root_id=${rootId} WHERE id=${id}`,
+					);
+				return row;
+			};
+			const budget = async (rootId: string) => {
+				const table = coreTable(db, workItems);
+				const [row] = await db
+					.select({
+						available:
+							sql<boolean>`${rootAttemptBudgetAvailable("orchard", rootId)}`.as(
+								"available",
+							),
+					})
+					.from(table)
+					.where(eq(table.id, rootId));
+				return Boolean(row?.available);
+			};
+
+			await item("budget-root", { maxAttempts: 1 });
+			await attempt("budget-root-run", "budget-root", "failed");
+			const child = await delegated("budget-child", "budget-root", {
+				parentWorkItemId: "budget-root",
+			});
+			expect(await budget("budget-root")).toBe(false);
+			await item("unrelated-parent");
+			const table = coreTable(db, workItems);
+			await db
+				.update(table)
+				.set({ parentWorkItemId: "unrelated-parent" })
+				.where(eq(table.id, child.id));
+			expect(await budget("budget-root")).toBe(false);
+			await db
+				.update(table)
+				.set({ parentWorkItemId: null })
+				.where(eq(table.id, child.id));
+			expect(await budget("budget-root")).toBe(false);
+
+			await item("deep-root", { maxAttempts: 1 });
+			await attempt("deep-root-run", "deep-root", "succeeded");
+			await item("deep-mid", { parentWorkItemId: "deep-root" });
+			await delegated("deep-child", "deep-root", {
+				parentWorkItemId: "deep-mid",
+			});
+			expect(await budget("deep-root")).toBe(false);
+
+			await item("open-root", { maxAttempts: 2 });
+			await attempt("open-root-run", "open-root", "failed");
+			await delegated("open-child", "open-root", {
+				parentWorkItemId: "open-root",
+			});
+			expect(await budget("open-root")).toBe(true);
+
+			await item("unclaimed-root", { maxAttempts: 1 });
+			await attempt("unclaimed-run", "unclaimed-root", "failed");
+			await delegated("foreign-child", "unclaimed-root", { orgId: "river" });
+			expect(await budget("unclaimed-root")).toBe(true);
 		});
 		it("distinguishes absent JSON from null and scalar types", async () => {
 			const table = coreTable(db, workItems);

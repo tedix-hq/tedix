@@ -22,7 +22,7 @@ it("finds a root's delegated children through the delegation-root index", async 
 			}),
 		);
 		await db.all(
-			sql`SELECT ${rootAttemptBudgetAvailable(db, "org-example", "root-example")} AS available`,
+			sql`SELECT ${rootAttemptBudgetAvailable("org-example", "root-example")} AS available`,
 		);
 		const params = Array.from(
 			{ length: (query.match(/\?/g) ?? []).length },

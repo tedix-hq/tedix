@@ -13439,6 +13439,9 @@ export const workItems = pgTable(
 			t["disposition"],
 		),
 		index("idx_work_items_parent").on(t["parentWorkItemId"]),
+		index("idx_work_items_delegation_root")
+			.on(t["orgId"], t["delegationRootId"])
+			.where(sql`${t["delegationRootId"]} IS NOT NULL`),
 		index("idx_work_items_accountable_owner").on(
 			t["orgId"],
 			t["accountableOwnerType"],

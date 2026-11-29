@@ -587,29 +587,13 @@ export async function inheritedChildAuthority(
 	);
 }
 
-export function rootAttemptBudgetAvailable(
-	db: DbQueryClient,
-	orgId: string,
-	rootId: string,
-) {
-	// Postgres carries no delegation_root_id index (the generated column is not
-	// ported there), so the direct EXISTS seq-scans work_items. Delegated rows
-	// always sit in the root's parent_work_item_id tree; binding the lookup to
-	// that tree keeps the same result through idx_work_items_parent.
-	const delegatedExists =
-		coreStore(db) === "postgres"
-			? sql`EXISTS (
-				WITH RECURSIVE delegated_tree(id) AS (
-					SELECT id FROM work_items WHERE org_id=${orgId} AND id=${rootId}
-					UNION SELECT child.id FROM work_items child
-						JOIN delegated_tree ON child.parent_work_item_id=delegated_tree.id
-						WHERE child.org_id=${orgId}
-				)
-				SELECT 1 FROM work_items delegated
-					JOIN delegated_tree ON delegated.id=delegated_tree.id
-				WHERE delegated.org_id=${orgId} AND delegated.delegation_root_id=${rootId}
-			)`
-			: sql`EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id=${orgId} AND delegated.delegation_root_id=${rootId})`;
+export function rootAttemptBudgetAvailable(orgId: string, rootId: string) {
+	// The delegation-root partial index is ported to Postgres, so the direct
+	// EXISTS scans only delegated rows on both stores. The predicate must stay
+	// org-wide rather than bound to the parent tree: reparenting or detaching a
+	// delegated row leaves its recorded delegation_root_id outside that tree,
+	// and pre-cutover copies may carry the same shape.
+	const delegatedExists = sql`EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id=${orgId} AND delegated.delegation_root_id=${rootId})`;
 	return sql`((NOT ${delegatedExists}) OR ((SELECT COUNT(*) FROM work_attempts root_attempt
 		WHERE root_attempt.org_id=${orgId} AND ${workTreeContains(orgId, rootId, sql`root_attempt.work_item_id`)}
 		AND (root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user')))
