@@ -315,7 +315,12 @@ Do not delete the lock file to release it: the kernel releases the lock when
 its holders exit. Admission logs include queue time, load, wall time and child
 CPU time. Run `python3 packages/db/scripts/admit-db-check.test.py` from the
 repository root to check admission across independent working directories.
-The migration gate still replays the entire fresh chain.
+Locally the chain check restores the newest digest-verified workerd snapshot
+of applied migrations and replays only the pending remainder, publishing the
+extended snapshot after the ledger and foreign-key inspection pass. CI
+replays the entire fresh chain unless the run sets
+`TEDIX_D1_CHAIN_CACHE_DIR` to a persisted snapshot cache, and
+`TEDIX_D1_CHAIN_FULL_REPLAY=1` always forces the clean run.
 
 ### Generated sequence tests
 

@@ -118,11 +118,16 @@ export async function checkD1MigrationChain(
 		);
 	const dbRoot = options.dbRoot ?? DB_ROOT;
 	const env = options.env ?? process.env;
-	// CI (including the hourly --all --ci-policy suite) always rehearses from empty.
+	// CI rehearses from empty unless the run configures a snapshot cache with
+	// TEDIX_D1_CHAIN_CACHE_DIR: the certified lanes persist verified prefixes
+	// between runs, and the digest-verified restore plus the same ledger and
+	// foreign-key inspection keep every failure signal. TEDIX_D1_CHAIN_FULL_REPLAY=1
+	// always forces the clean run, as does any cache miss or damaged snapshot.
+	const envCacheDirectory = env.TEDIX_D1_CHAIN_CACHE_DIR?.trim() || undefined;
+	const configuredCache = envCacheDirectory !== undefined;
 	const fullReplay =
-		env.CI === "true" ||
-		env.CI === "1" ||
-		env.TEDIX_D1_CHAIN_FULL_REPLAY === "1";
+		env.TEDIX_D1_CHAIN_FULL_REPLAY === "1" ||
+		((env.CI === "true" || env.CI === "1") && !configuredCache);
 	const manifest = readMigrationManifest(
 		path.join(dbRoot, "migration-integrity.json"),
 	);
@@ -146,11 +151,14 @@ export async function checkD1MigrationChain(
 		return hash.copy().digest("hex");
 	});
 	const cacheDirectory =
-		options.cacheDirectory ?? path.join(tmpdir(), "tedix-d1-chain-cache-v1");
+		options.cacheDirectory ??
+		envCacheDirectory ??
+		path.join(tmpdir(), "tedix-d1-chain-cache-v1");
 	const persistencePath = mkdtempSync(path.join(tmpdir(), "tedix-d1-chain-"));
 	// Keep Wrangler's debug log out of both the snapshot tree and ~/.wrangler/logs
 	// so every invocation skips scanning and pruning the shared global log dir.
 	const wranglerLogPath = `${persistencePath}.wrangler.log`;
+	const previousRegistryPath = process.env.WRANGLER_REGISTRY_PATH;
 	let cachedCount = 0;
 	try {
 		const restoreStarted = performance.now();
@@ -203,6 +211,9 @@ export async function checkD1MigrationChain(
 			applyStarted,
 		);
 		const inspectStarted = performance.now();
+		// Keep the dev-registry write inside the throwaway tree, like the
+		// Wrangler log above, so the shared global registry stays untouched.
+		process.env.WRANGLER_REGISTRY_PATH = `${persistencePath}.registry`;
 		// Read the same workerd store without booting a second Wrangler CLI.
 		const proxy = await getPlatformProxy<{ DB: D1Database }>({
 			configPath: path.join(dbRoot, "wrangler.jsonc"),
@@ -251,7 +262,13 @@ export async function checkD1MigrationChain(
 		phase("total", started);
 		return { cachedCount, appliedCount: expectedNames.length - cachedCount };
 	} finally {
+		if (previousRegistryPath === undefined) {
+			delete process.env.WRANGLER_REGISTRY_PATH;
+		} else {
+			process.env.WRANGLER_REGISTRY_PATH = previousRegistryPath;
+		}
 		rmSync(persistencePath, { recursive: true, force: true });
+		rmSync(`${persistencePath}.registry`, { recursive: true, force: true });
 		rmSync(wranglerLogPath, { force: true });
 	}
 }

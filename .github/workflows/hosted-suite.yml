@@ -194,7 +194,19 @@ jobs:
       - name: Fetch canonical main for the migration order gate
         if: ${{ !cancelled() && matrix.check == 'policy' }}
         run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      # Verified D1 chain snapshots are content-keyed and digest-verified, so a
+      # restored prefix is identical to rehearsing it. Without this cache the
+      # gate replays the whole chain from empty.
+      - name: Reuse verified D1 chain snapshots
+        if: ${{ !cancelled() && matrix.check == 'policy' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tedix-d1-chain-cache
+          key: d1-chain-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: d1-chain-${{ runner.os }}-${{ runner.arch }}-
       - if: ${{ !cancelled() && matrix.check == 'policy' }}
+        env:
+          TEDIX_D1_CHAIN_CACHE_DIR: ${{ runner.temp }}/tedix-d1-chain-cache
         run: bun run verify --all --ci-policy
 
   aggregate:

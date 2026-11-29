@@ -16,7 +16,7 @@ describe("migration suite", () => {
 			finished = true;
 			return code;
 		});
-		expect(calls).toHaveLength(4);
+		expect(calls).toHaveLength(5);
 		expect(
 			calls.filter(({ args }) => args.includes("db:migrate:history-check")),
 		).toHaveLength(1);
@@ -26,19 +26,19 @@ describe("migration suite", () => {
 					command === "node" && args.includes("scripts/check-migrations.ts"),
 			),
 		).toBe(true);
-		for (const call of calls.slice(0, 3)) call.finish(0);
+		for (const call of calls.slice(0, 4)) call.finish(0);
 		await Promise.resolve();
 		expect(finished).toBe(false);
-		calls[3]!.finish(0);
+		calls[4]!.finish(0);
 		expect(await result).toBe(0);
 	});
 
-	it.each([0, 1, 2, 3])("fails when check %i fails", async (failed) => {
+	it.each([0, 1, 2, 3, 4])("fails when check %i fails", async (failed) => {
 		let index = 0;
 		expect(
 			await checkMigrationSuite(async () => (index++ === failed ? 2 : 0)),
 		).toBe(1);
-		expect(index).toBe(4);
+		expect(index).toBe(5);
 	});
 
 	it("waits for the remaining checks after a launch error", async () => {

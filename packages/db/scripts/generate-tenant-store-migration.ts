@@ -18,6 +18,7 @@ import {
 	exitForDrizzleKitError,
 	requireNoChanges,
 	runDrizzleKit,
+	runDrizzleKitAsync,
 } from "./drizzle-kit-command";
 import {
 	readTenantStoreMigrationFiles,
@@ -84,13 +85,18 @@ async function generateStore(name: StoreName, args: string[], check: boolean) {
 	const store = STORES[name];
 	const migrationDir = path.join(dbRoot, store.folder);
 	const modulePath = path.join(dbRoot, store.module);
-	const response = runDrizzleKit([
+	// Store configs are independent inputs, so a --check over every store runs
+	// its Drizzle Kit explain concurrently; generation stays on the serial path.
+	const drizzleArgs = [
 		"generate",
 		"--config",
 		store.config,
 		...args,
 		...(check ? ["--explain"] : []),
-	]);
+	];
+	const response = check
+		? await runDrizzleKitAsync(drizzleArgs)
+		: runDrizzleKit(drizzleArgs);
 	if (check) {
 		requireNoChanges(response, `${store.label} schema snapshot check`);
 		const generated = (await import(modulePath))[store.exportName];
@@ -134,7 +140,18 @@ async function generate(argv: string[]): Promise<void> {
 	const stores = check
 		? (Object.keys(STORES) as StoreName[])
 		: [(named ?? "tenant-store") as StoreName];
-	for (const name of stores) await generateStore(name, args, check);
+	if (!check) {
+		for (const name of stores) await generateStore(name, args, check);
+		return;
+	}
+	// Every store is checked even when one fails; the thrown failure is the
+	// first store in declared order, so the gate's verdict stays deterministic.
+	const results = await Promise.allSettled(
+		stores.map((name) => generateStore(name, args, check)),
+	);
+	for (const result of results) {
+		if (result.status === "rejected") throw result.reason;
+	}
 }
 
 if (import.meta.main) {

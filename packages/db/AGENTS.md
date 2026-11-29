@@ -80,7 +80,9 @@ owning schema, query module and tests before changing persistence behavior.
   already recorded in `migration-integrity.json`.
 - Generate with `db:migrate:generate`; do not hand-create a timestamp or invoke
   download-on-demand Drizzle/Wrangler binaries. `db:migrate:check` must pass the
-  Drizzle history gate and the complete empty-D1 chain rehearsal.
+  Drizzle history gate and the chain rehearsal, which replays only the pending
+  remainder on top of a digest-verified snapshot when a cache is configured and
+  otherwise replays from an empty D1.
 - Live migrations are separate operator work, not local development. Use the
   authorized installation release procedure, capture its recovery point, and
   verify the target ledger and schema. Never infer a database target from an

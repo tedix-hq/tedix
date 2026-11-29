@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -159,17 +159,27 @@ function runDrizzleKitHumanFallback(args: string[]): string | null {
 	}
 }
 
-export function runDrizzleKit(args: string[]): DrizzleKitResponse {
-	const result = spawnSync(
-		process.execPath,
-		["run", "--silent", "drizzle-kit", "--", ...args, "--output", "json"],
-		{
-			cwd: DB_ROOT,
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "pipe"],
-		},
-	);
+const drizzleKitArgv = (args: string[]): string[] => [
+	"run",
+	"--silent",
+	"drizzle-kit",
+	"--",
+	...args,
+	"--output",
+	"json",
+];
 
+interface RawDrizzleKitResult {
+	stdout: string;
+	stderr: string;
+	status: number | null;
+	error?: Error;
+}
+
+function responseFromRawResult(
+	result: RawDrizzleKitResult,
+	args: string[],
+): DrizzleKitResponse {
 	if (result.error) {
 		throw new DrizzleKitCommandError(
 			`Unable to run the project-installed Drizzle Kit: ${result.error.message}`,
@@ -208,6 +218,58 @@ export function runDrizzleKit(args: string[]): DrizzleKitResponse {
 	assertMatchingExitCode(response, result.status);
 
 	return response;
+}
+
+export function runDrizzleKit(args: string[]): DrizzleKitResponse {
+	const result = spawnSync(process.execPath, drizzleKitArgv(args), {
+		cwd: DB_ROOT,
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	return responseFromRawResult(result, args);
+}
+
+/**
+ * The same installed-CLI call as {@link runDrizzleKit}, without blocking the
+ * event loop: independent Drizzle Kit configs (one per store) check in
+ * parallel instead of serializing on spawnSync.
+ */
+export function runDrizzleKitAsync(
+	args: string[],
+): Promise<DrizzleKitResponse> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, drizzleKitArgv(args), {
+			cwd: DB_ROOT,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		const stdout: Buffer[] = [];
+		const stderr: Buffer[] = [];
+		child.stdout!.on("data", (chunk: Buffer) => stdout.push(chunk));
+		child.stderr!.on("data", (chunk: Buffer) => stderr.push(chunk));
+		child.on("error", (error) =>
+			reject(
+				new DrizzleKitCommandError(
+					`Unable to run the project-installed Drizzle Kit: ${error.message}`,
+				),
+			),
+		);
+		child.on("close", (status) => {
+			try {
+				resolve(
+					responseFromRawResult(
+						{
+							stdout: Buffer.concat(stdout).toString("utf8"),
+							stderr: Buffer.concat(stderr).toString("utf8"),
+							status,
+						},
+						args,
+					),
+				);
+			} catch (error) {
+				reject(error);
+			}
+		});
+	});
 }
 
 /**

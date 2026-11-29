@@ -222,6 +222,30 @@ describe("real local D1 prefix snapshots", () => {
 		});
 	});
 
+	it("reuses a verified prefix in CI when a snapshot cache is configured", async () => {
+		const run = vi.spyOn(wranglerCommand, "runWrangler");
+		expect(
+			await checkD1MigrationChain({
+				dbRoot,
+				env: { CI: "true", TEDIX_D1_CHAIN_CACHE_DIR: cacheDirectory },
+			}),
+		).toEqual({ cachedCount: 1, appliedCount: 0 });
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it("lets the clean-run flag override a configured CI cache", async () => {
+		expect(
+			await checkD1MigrationChain({
+				dbRoot,
+				env: {
+					CI: "true",
+					TEDIX_D1_CHAIN_CACHE_DIR: cacheDirectory,
+					TEDIX_D1_CHAIN_FULL_REPLAY: "1",
+				},
+			}),
+		).toEqual({ cachedCount: 0, appliedCount: 1 });
+	});
+
 	it("rejects unrecorded migrations on a complete cache hit", async () => {
 		migration(names[1]!, "CREATE TABLE unrecorded (id INTEGER PRIMARY KEY);");
 		await expect(check()).rejects.toThrow("diverged at position 1");

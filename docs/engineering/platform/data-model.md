@@ -140,7 +140,9 @@ Each migration is `packages/db/drizzle/<timestamp>_<slug>/` with
 ```bash
 bun run db:migrate:generate -- --name <change>
 bun packages/db/scripts/migration-integrity.ts --write   # record after review
-bun run db:migrate:check   # schema, history, digests, gates, full empty-D1 replay
+bun run db:migrate:check   # schema, history, digests, gates, D1 chain rehearsal
+                           # (pending delta on a verified snapshot, or full
+                           # empty-D1 replay when no cache is configured)
 bun run db:drift:check     # read-only declared-vs-live comparison
 ```
 
