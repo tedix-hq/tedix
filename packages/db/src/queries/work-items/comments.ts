@@ -22,7 +22,7 @@ import {
 	OBSERVATION_EVENT,
 	OBSERVATION_SCHEMA,
 } from "./observation-ledger";
-import { noteWorkItemChange } from "../../core-store/work-change";
+import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 
 /**
  * Unclassified notes remain facts; exempt are the asking agent's declared
@@ -176,7 +176,6 @@ export async function addWorkItemComment(
 	if (!recordActivity) return (await insert)[0]!;
 	if (!params.authorId)
 		throw new Error("Comment activity requires an authenticated author");
-	noteWorkItemChange(params.orgId, params.workItemId);
 	const [rows] = await db.batch([
 		insert,
 		db.insert(workEvents).values({
@@ -194,6 +193,7 @@ export async function addWorkItemComment(
 			occurredAt: params.createdAt,
 		}),
 	]);
+	announceCommittedWorkItemChange(params.orgId, params.workItemId);
 	return rows[0]!;
 }
 

@@ -23,7 +23,7 @@ import {
 	WorkFactoryError,
 	type WorkExecutor,
 } from "./factory-state";
-import { noteWorkItemChange } from "../../core-store/work-change";
+import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 
 /** Nine bound values per step row; D1 allows 100 per statement. */
 const STEP_INSERT_CHUNK = 11;
@@ -505,7 +505,6 @@ export async function queueWorkItemFollowUp(
 ): Promise<WorkAttemptMessageRow | null> {
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const workItems = coreTable(db, d1WorkItems);
-	noteWorkItemChange(params.orgId, params.workItemId);
 	const [message] = await db
 		.insert(workAttemptMessages)
 		.select(
@@ -544,6 +543,8 @@ export async function queueWorkItemFollowUp(
 				),
 		)
 		.returning();
+	if (message)
+		announceCommittedWorkItemChange(message.orgId, message.workItemId);
 	return message ?? null;
 }
 
@@ -556,7 +557,6 @@ export async function sendWorkAttemptMessage(
 	if (messageId !== undefined && !attemptId) return null;
 	const at = params.at ?? new Date().toISOString();
 	const id = messageId ?? crypto.randomUUID();
-	noteWorkItemChange(params.orgId, params.workItemId);
 	const interrupt = params.kind === "follow_up" && params.interrupt === true;
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const workAttempts = coreTable(db, d1WorkAttempts);
@@ -616,7 +616,11 @@ export async function sendWorkAttemptMessage(
 			? insert
 			: insert.onConflictDoNothing({ target: workAttemptMessages.id })
 	).returning();
-	if (message || messageId === undefined || !attemptId) return message ?? null;
+	if (message) {
+		announceCommittedWorkItemChange(message.orgId, message.workItemId);
+		return message;
+	}
+	if (messageId === undefined || !attemptId) return null;
 
 	// A retry can read the identical receipt after settlement; dispatch authority
 	// still belongs to the caller's current Attempt check.

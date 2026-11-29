@@ -13,7 +13,15 @@ import type { ChangeRecordQuery } from "./adapters";
  * `InternalEntrypoint` service binding (RPC) or by forwarding an HTTP request
  * (WebSocket subscribe, MCP). The public fetch serves only health.
  */
-import { WorkerEntrypoint } from "cloudflare:workers";
+import {
+	env as workerEnv,
+	waitUntil,
+	WorkerEntrypoint,
+} from "cloudflare:workers";
+import {
+	installWorkItemChangeSink,
+	relayWorkItemChanges,
+} from "@tedix/db/core-store/work-change";
 import type {
 	DocumentTransfer,
 	DocumentTransferPackage,
@@ -52,6 +60,10 @@ import {
 import { personChatsName, type PersonChatsOwner } from "./person-chats";
 import type { AgentRunReport } from "./run-report";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
+
+installWorkItemChangeSink((changes) =>
+	relayWorkItemChanges(workerEnv.API_SERVICE, changes, waitUntil),
+);
 
 export { TurnFacet, WorkspaceBindingLoopback, WorkspaceDO } from "./do";
 export { OrganizationLogStore } from "./organization-log";

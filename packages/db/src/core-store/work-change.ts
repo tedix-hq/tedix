@@ -27,6 +27,39 @@ export function installWorkItemChangeSink(next?: WorkItemChangeSink): void {
 	sink = next;
 }
 
+/** Relay via the private API binding when this Worker does not own the signal DO. */
+export function relayWorkItemChanges(
+	binding: unknown,
+	changes: WorkItemChange[],
+	waitUntil: (promise: Promise<unknown>) => void,
+): void {
+	const api = binding as
+		| { announceWorkItemChanges(changes: WorkItemChange[]): Promise<void> }
+		| undefined;
+	if (!api) return;
+	waitUntil(
+		Promise.resolve()
+			.then(() => api.announceWorkItemChanges(changes))
+			.catch(() => undefined),
+	);
+}
+
+/** Announce an awaited write without waiting for a long-running turn to finish. */
+export function announceCommittedWorkItemChange(
+	orgId: string,
+	workItemId: string,
+): void {
+	deliver([{ orgId, workItemId }]);
+}
+
+function deliver(changes: WorkItemChange[]): void {
+	try {
+		sink?.(changes);
+	} catch {
+		// Waiters fall back to their next read.
+	}
+}
+
 /** Record that this scope wrote something a wait on the Work Item would see. */
 export function noteWorkItemChange(
 	orgId: string | null | undefined,
@@ -51,11 +84,7 @@ export function collectWorkItemChanges<T>(fn: () => T | Promise<T>): {
 			if (!pending.size) return;
 			const changes = [...pending.values()];
 			pending.clear();
-			try {
-				sink?.(changes);
-			} catch {
-				// Waiters fall back to their next read.
-			}
+			deliver(changes);
 		},
 	};
 }

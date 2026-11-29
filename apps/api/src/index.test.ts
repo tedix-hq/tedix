@@ -397,3 +397,33 @@ describe("attention Postgres canary", () => {
 		},
 	);
 });
+
+describe("Work change relay", () => {
+	it.each([InternalEntrypoint, WorkspaceConnectionsEntrypoint])(
+		"routes a committed write from %s to the Work Item signal",
+		async (Entrypoint) => {
+			const announceWorkChange = vi.fn(async () => {});
+			const getByName = vi.fn(() => ({ announceWorkChange }));
+			const background: Promise<unknown>[] = [];
+			const waitUntil = (promise: Promise<unknown>) => {
+				background.push(promise);
+			};
+			const binding = new Entrypoint(
+				{ waitUntil } as ExecutionContext,
+				{ MACHINE_CONNECTIONS: { getByName } } as unknown as CloudflareEnv,
+			);
+			const { relayWorkItemChanges } =
+				await import("@tedix/db/core-store/work-change");
+			relayWorkItemChanges(
+				binding,
+				[{ orgId: "org-1", workItemId: "item-1" }],
+				waitUntil,
+			);
+			await Promise.all(background);
+			expect(getByName).toHaveBeenCalledExactlyOnceWith(
+				"work-change:org-1:item-1",
+			);
+			expect(announceWorkChange).toHaveBeenCalledTimes(1);
+		},
+	);
+});

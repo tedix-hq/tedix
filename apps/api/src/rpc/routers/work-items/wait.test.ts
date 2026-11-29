@@ -4,7 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { workEvents, workAttemptMessages } from "@tedix/db/schema/work-items";
+import {
+	workEvents,
+	workAttemptMessages,
+	workItemComments,
+} from "@tedix/db/schema/work-items";
+import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import {
 	workInteractions,
 	workInteractionResponses,
@@ -60,7 +65,7 @@ function client() {
 	return createRouterClient({ wait: waitProcedure }, { context });
 }
 beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
+	sqlite = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
 	sqlite.exec(`
 		CREATE TABLE organizations (id TEXT PRIMARY KEY);
 		CREATE TABLE work_items (id TEXT, org_id TEXT, UNIQUE(org_id,id));
@@ -83,6 +88,7 @@ beforeEach(() => {
 		schemaDdl(
 			workEvents,
 			workAttemptMessages,
+			workItemComments,
 			workInteractions,
 			workInteractionResponses,
 		),
@@ -422,5 +428,35 @@ it("a write from a Worker that does not announce is seen within 10 s", async () 
 	expect(await pending).toMatchObject({
 		reason: "changed",
 		changes: [{ kind: "event", id: "unannounced" }],
+	});
+});
+
+it("wakes on a committed comment while the writer's scope is still running", async () => {
+	vi.useFakeTimers();
+	connectSignalHub();
+	const baseline = await client().wait({ id, timeoutMs: 0 });
+	const pending = client().wait({
+		id,
+		cursor: baseline.cursor,
+		timeoutMs: 5_000,
+	});
+	await vi.advanceTimersByTimeAsync(0);
+	await withCoreStore({}, async () => {
+		await addWorkItemComment(context.db, {
+			id: "comment-1",
+			orgId,
+			workItemId: id,
+			authorType: "user",
+			authorId: "person",
+			body: "A committed comment",
+			createdAt: new Date().toISOString(),
+			recordActivity: true,
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		expect(mocks.reads).toBe(3);
+	});
+	expect(await pending).toMatchObject({
+		reason: "changed",
+		changes: [{ kind: "event", id: "comment-1", type: "comment" }],
 	});
 });

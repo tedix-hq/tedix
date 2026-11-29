@@ -35,7 +35,10 @@ import {
 	type WorkflowEvent,
 	type WorkflowStep,
 } from "cloudflare:workers";
-import { installWorkItemChangeSink } from "@tedix/db/core-store/work-change";
+import {
+	installWorkItemChangeSink,
+	type WorkItemChange,
+} from "@tedix/db/core-store/work-change";
 import { announceWorkItemChanges } from "./services/work-change-signal";
 
 // Writes anywhere in this Worker (requests, objects, workflows) wake the
@@ -162,6 +165,12 @@ async function serveFetch(
  * unreachable from a public request.
  */
 export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
+	async announceWorkItemChanges(changes: WorkItemChange[]): Promise<void> {
+		announceWorkItemChanges(this.env, changes, (promise) =>
+			this.ctx.waitUntil(promise),
+		);
+	}
+
 	async reserveRuntimeVoice(
 		input: import("@tedix/voice/billing").RuntimeVoiceAdmission,
 	): Promise<import("@tedix/voice/billing").RuntimeVoiceAdmissionResult> {
@@ -283,6 +292,12 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 
 /** Dedicated RPC capability for the workspace store; no public HTTP route. */
 export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
+	async announceWorkItemChanges(changes: WorkItemChange[]): Promise<void> {
+		announceWorkItemChanges(this.env, changes, (promise) =>
+			this.ctx.waitUntil(promise),
+		);
+	}
+
 	private withStore<T>(fn: () => T | Promise<T>): Promise<T> {
 		return import("@tedix/db/core-store/scope").then(({ withCoreStore }) =>
 			withCoreStore(this.env, fn, (promise) => this.ctx.waitUntil(promise)),
