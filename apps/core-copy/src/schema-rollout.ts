@@ -11,9 +11,10 @@
  * - Every statement must classify as one of: CREATE [UNIQUE] INDEX, CREATE
  *   EXTENSION, a plain CREATE TABLE "<name>" (...), or ALTER TABLE ... ADD
  *   CONSTRAINT ... FOREIGN KEY ... REFERENCES (never NOT VALID) on a table that
- *   an earlier statement of the same reviewed migration creates; and it must
- *   match the pinned reviewed operation expectations. DROP, every other ALTER
- *   form and any other statement are refused before any lock or DDL.
+ *   an earlier statement of the same reviewed migration creates. The recall
+ *   vector migration also permits a bare nullable tsvector column, a
+ *   zero-argument trigger function and a row-level trigger. All statements
+ *   must match their pinned expectations before any lock or DDL.
  * - Both ordinary and scoped schema paths serialize on a Hyperdrive-compatible
  *   Postgres lock row (no session advisory locks across autocommit queries).
  *   Elapsed time never transfers the lock automatically while DDL may still be
@@ -231,7 +232,7 @@ async function listActiveIndexBuilds(
  * `\b` is ASCII backspace in POSIX ARE).
  */
 export const ACTIVE_DDL_QUERY_PATTERN =
-	"^(\\s*(--[^\\n]*\\n|/\\*.*?\\*/))*\\s*(begin\\s*;\\s*)?(set\\s+(local\\s+)?[^;]*;\\s*)*(create\\s+(unique\\s+)?index|create\\s+extension|create\\s+table|alter\\s+(table|index)|drop\\s+(index|table|extension)|reindex)\\y";
+	"^(\\s*(--[^\\n]*\\n|/\\*.*?\\*/))*\\s*(begin\\s*;\\s*)?(set\\s+(local\\s+)?[^;]*;\\s*)*(create\\s+(unique\\s+)?index|create\\s+(or\\s+replace\\s+)?(extension|table|function|trigger)|alter\\s+(table|index|function|trigger)|drop\\s+(index|table|extension|function|trigger)|reindex)\\y";
 
 async function listActiveDdlBackends(
 	query: PgQuery,
@@ -496,6 +497,11 @@ export interface DeferredBundledMigration {
 	reason: string;
 }
 
+export const MEMORY_RECALL_VECTOR_MIGRATION =
+	"20261129200100_memory-recall-vector";
+const MEMORY_RECALL_VECTOR_DIGEST =
+	"f2e28b53a1371f3be48b9d8ba15618b23e65fca07e1929aceda48ee6780afd89";
+
 /**
  * Bundled migrations held out of ordinary empty-body POST /schema until the
  * operator explicitly authorizes them. Prevents pending unrelated drops from
@@ -515,6 +521,12 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		sha256: "a370735c67b8fa6f8909b26cf5aa2ef4b76b54ce0a0901e293c8c1b2ec71493e",
 		reason:
 			"Drops tables and a column; applied only with explicit owner authorization",
+	}),
+	[MEMORY_RECALL_VECTOR_MIGRATION]: Object.freeze({
+		name: MEMORY_RECALL_VECTOR_MIGRATION,
+		sha256: MEMORY_RECALL_VECTOR_DIGEST,
+		reason:
+			"Roll out through the reviewed recall vector column, trigger, and index checks",
 	}),
 });
 
@@ -581,11 +593,28 @@ export interface ReviewedForeignKeyExpectation {
 	expectedDef: string;
 }
 
+type ReviewedAlterTarget = {
+	schema: string;
+	name: string;
+} & (
+	| { kind: "addColumn"; table: string; functionName?: never }
+	| { kind: "function"; table?: never; functionName?: never }
+	| { kind: "trigger"; table: string; functionName: string }
+);
+
+type ReviewedAlterExpectation =
+	| Exclude<ReviewedAlterTarget, { kind: "function" }>
+	| (Extract<ReviewedAlterTarget, { kind: "function" }> & {
+			/** Exact pg_get_functiondef(oid) output. */
+			expectedDef: string;
+	  });
+
 export type ReviewedStatementExpectation =
 	| ReviewedIndexExpectation
 	| ReviewedExtensionExpectation
 	| ReviewedTableExpectation
-	| ReviewedForeignKeyExpectation;
+	| ReviewedForeignKeyExpectation
+	| ReviewedAlterExpectation;
 
 export interface ReviewedAdditiveMigration {
 	name: string;
@@ -600,6 +629,73 @@ export interface ReviewedAdditiveMigration {
 export const REVIEWED_ADDITIVE_MIGRATIONS: Readonly<
 	Record<string, ReviewedAdditiveMigration>
 > = Object.freeze({
+	[MEMORY_RECALL_VECTOR_MIGRATION]: Object.freeze({
+		name: MEMORY_RECALL_VECTOR_MIGRATION,
+		sha256: MEMORY_RECALL_VECTOR_DIGEST,
+		statements: Object.freeze([
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "memory_facts",
+				name: "recall_vector",
+			}),
+			Object.freeze({
+				kind: "function" as const,
+				schema: "public",
+				name: "set_memory_fact_recall_vector",
+				expectedDef: String.raw`CREATE OR REPLACE FUNCTION public.set_memory_fact_recall_vector()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog'
+AS $function$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF OLD.recall_vector IS NOT NULL
+            AND NEW.recall_vector IS NOT DISTINCT FROM OLD.recall_vector
+            AND NEW.summary IS NOT DISTINCT FROM OLD.summary
+            AND NEW.content IS NOT DISTINCT FROM OLD.content THEN
+            RETURN NEW;
+        END IF;
+    END IF;
+    NEW.recall_vector := to_tsvector('simple', coalesce(NEW.summary, '') || E'\n' || NEW.content);
+    RETURN NEW;
+END;
+$function$
+`,
+			}),
+			Object.freeze({
+				kind: "trigger" as const,
+				schema: "public",
+				table: "memory_facts",
+				name: "memory_facts_set_recall_vector",
+				functionName: "set_memory_fact_recall_vector",
+			}),
+			Object.freeze({
+				kind: "index" as const,
+				schema: "public",
+				tableSchema: "public",
+				table: "memory_facts",
+				name: "idx_memory_facts_recall_vector_gin",
+				method: "gin",
+				unique: false,
+				concurrently: true,
+				expectedIndexDef:
+					"CREATE INDEX idx_memory_facts_recall_vector_gin ON public.memory_facts USING gin (recall_vector)",
+				expectedExprs: null,
+				expectedPred: null,
+				expectedKeys: Object.freeze([
+					Object.freeze({
+						pos: 1,
+						column: "recall_vector",
+						opclass: "tsvector_ops",
+						opclassSchema: "pg_catalog",
+						extension: null,
+						extensionVersion: null,
+					}),
+				]),
+			}),
+		]),
+	}),
 	"20261129095736_audit-delivery-outbox-poll-order": Object.freeze({
 		name: "20261129095736_audit-delivery-outbox-poll-order",
 		sha256: "ed335eb6ae3d5363ff8fa9281633868af40cf6305dd5bdc8eed16c461f561a86",
@@ -1429,6 +1525,7 @@ export type ClassifiedStatement =
 	| { kind: "extension"; name: string }
 	| { kind: "table"; schema: string; name: string }
 	| { kind: "foreignKey"; schema: string; table: string; name: string }
+	| ReviewedAlterTarget
 	| { kind: "other" };
 
 const IDENT = `[a-z_][a-z0-9_]*`;
@@ -1555,6 +1652,36 @@ function classifyAddForeignKey(trimmed: string): ClassifiedStatement {
 
 export function classifyStatement(statement: string): ClassifiedStatement {
 	const trimmed = statement.trim();
+	// Admit only these narrow, schema-qualified forms. The digest also pins the
+	// complete function body, whose dollar quotes can contain semicolons.
+	const column =
+		/^alter\s+table\s+"([a-z_][a-z0-9_]*)"\."([a-z_][a-z0-9_]*)"\s+add\s+column\s+"([a-z_][a-z0-9_]*)"\s+tsvector\s*;?$/i.exec(
+			trimmed,
+		);
+	if (column)
+		return {
+			kind: "addColumn",
+			schema: column[1]!,
+			table: column[2]!,
+			name: column[3]!,
+		};
+	const fn =
+		/^create\s+function\s+"([a-z_][a-z0-9_]*)"\."([a-z_][a-z0-9_]*)"\(\)\s+returns\s+trigger\s+language\s+plpgsql\s+set\s+search_path\s*=\s*pg_catalog\s+as\s+\$function\$(?:(?!\$function\$)[\s\S])*\$function\$\s*;?$/i.exec(
+			trimmed,
+		);
+	if (fn) return { kind: "function", schema: fn[1]!, name: fn[2]! };
+	const trigger =
+		/^create\s+trigger\s+"([a-z_][a-z0-9_]*)"\s+before\s+insert\s+or\s+update\s+on\s+"([a-z_][a-z0-9_]*)"\."([a-z_][a-z0-9_]*)"\s+for\s+each\s+row\s+execute\s+function\s+"\2"\."([a-z_][a-z0-9_]*)"\(\)\s*;?$/i.exec(
+			trimmed,
+		);
+	if (trigger)
+		return {
+			kind: "trigger",
+			name: trigger[1]!,
+			schema: trigger[2]!,
+			table: trigger[3]!,
+			functionName: trigger[4]!,
+		};
 	if (/^create\s+(unique\s+)?index\s/i.test(trimmed))
 		return { kind: "index", index: parseCreateIndexHead(trimmed) };
 	if (/^create\s+table\s/i.test(trimmed)) return classifyCreateTable(trimmed);
@@ -1568,6 +1695,113 @@ export function classifyStatement(statement: string): ClassifiedStatement {
 		if (name) return { kind: "extension", name };
 	}
 	return { kind: "other" };
+}
+
+function isReviewedAlter(
+	value: ClassifiedStatement | ReviewedStatementExpectation,
+): value is ReviewedAlterTarget {
+	return (
+		value.kind === "addColumn" ||
+		value.kind === "function" ||
+		value.kind === "trigger"
+	);
+}
+
+async function reviewedAlterState(
+	query: PgQuery,
+	expected: ReviewedAlterExpectation,
+): Promise<{ matches: boolean; def: string } | undefined> {
+	const { kind, schema, table, name, functionName } = expected;
+	if (kind === "function") {
+		const { rows } = await query(
+			`SELECT CASE WHEN p.prokind = 'f' THEN pg_get_functiondef(p.oid) END AS def
+			FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+			WHERE n.nspname = $1 AND p.proname = $2 AND p.pronargs = 0`,
+			[schema, name],
+		);
+		const row = rows[0];
+		return (
+			row && { matches: row.def === expected.expectedDef, def: String(row.def) }
+		);
+	}
+	if (kind === "addColumn") {
+		const { rows } = await query(
+			`SELECT format_type(a.atttypid, a.atttypmod) AS def,
+				a.attname IS NOT NULL AS present,
+				c.relkind = 'r' AND c.relpersistence = 'p' AND NOT EXISTS (
+					SELECT 1 FROM pg_inherits i WHERE i.inhparent = c.oid OR i.inhrelid = c.oid
+				) AS target_ok,
+				a.atttypid = 'pg_catalog.tsvector'::regtype AND a.atttypmod = -1
+				AND NOT a.attnotnull AND NOT a.atthasdef AND NOT a.atthasmissing
+				AND a.attidentity = '' AND a.attgenerated = '' AS matches
+			FROM pg_class c
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = $3
+				AND a.attnum > 0 AND NOT a.attisdropped
+			WHERE n.nspname = $1 AND c.relname = $2`,
+			[schema, table, name],
+		);
+		const row = rows[0];
+		if (row?.target_ok !== true)
+			throw new RolloutError(
+				`Reviewed column target ${schema}.${table} must be an existing permanent table without inheritance`,
+				409,
+			);
+		return row.present === true
+			? { matches: row.matches === true, def: String(row.def) }
+			: undefined;
+	}
+	// pg_trigger's row (1), before (2), insert (4), and update (16) bits.
+	const { rows } = await query(
+		`SELECT pg_get_triggerdef(t.oid) AS def,
+			t.tgtype = 23 AND t.tgenabled = 'O' AND NOT t.tgisinternal
+			AND t.tgconstraint = 0 AND t.tgparentid = 0 AND t.tgnargs = 0
+			AND t.tgattr::text = '' AND t.tgqual IS NULL
+			AND t.tgnewtable IS NULL AND t.tgoldtable IS NULL
+			AND pn.nspname = $1 AND p.proname = $4 AND p.pronargs = 0 AS matches
+		FROM pg_trigger t
+		JOIN pg_class c ON c.oid = t.tgrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_proc p ON p.oid = t.tgfoid
+		JOIN pg_namespace pn ON pn.oid = p.pronamespace
+		WHERE n.nspname = $1 AND c.relname = $2 AND t.tgname = $3`,
+		[schema, table, name, functionName],
+	);
+	const row = rows[0];
+	return row && { matches: row.matches === true, def: String(row.def) };
+}
+
+async function applyReviewedAlter(
+	query: PgQuery,
+	expected: ReviewedAlterExpectation,
+	runDdl?: () => Promise<number>,
+): Promise<StatementReceipt> {
+	const existing = await reviewedAlterState(query, expected);
+	const retries = !existing && runDdl ? await runDdl() : 0;
+	const state =
+		existing ?? (runDdl && (await reviewedAlterState(query, expected)));
+	const target = [expected.schema, expected.table, expected.name]
+		.filter(Boolean)
+		.join(".");
+	if (!state)
+		throw new RolloutError(
+			`Reviewed ${expected.kind} ${target} is absent`,
+			409,
+		);
+	if (!state.matches)
+		throw new RolloutError(
+			`${expected.kind} ${target} differs from the reviewed definition`,
+			409,
+		);
+	return {
+		kind: expected.kind,
+		name: expected.name,
+		schema: expected.schema,
+		table: expected.table,
+		def: state.def,
+		outcome: runDdl ? (existing ? "preserved" : "created") : "verified",
+		retries,
+	};
 }
 
 export interface ExtensionState {
@@ -2114,7 +2348,7 @@ export interface RolloutOptions {
 }
 
 export interface StatementReceipt {
-	kind: "index" | "extension" | "table" | "foreignKey";
+	kind: ReviewedStatementExpectation["kind"];
 	name: string;
 	outcome: "created" | "preserved" | "verified";
 	retries: number;
@@ -2270,6 +2504,19 @@ function planReviewedMigrations(
 				throw new RolloutError(
 					`Migration ${migration.name} statement #${i + 1} classified as ` +
 						`${classified.kind}, expected ${expected.kind}`,
+					409,
+				);
+			}
+			if (
+				isReviewedAlter(classified) &&
+				isReviewedAlter(expected) &&
+				(classified.schema !== expected.schema ||
+					classified.name !== expected.name ||
+					classified.table !== expected.table ||
+					classified.functionName !== expected.functionName)
+			) {
+				throw new RolloutError(
+					`Migration ${migration.name} statement #${i + 1} does not match the reviewed ${expected.kind} target`,
 					409,
 				);
 			}
@@ -2475,6 +2722,12 @@ export async function applySchemaScoped(
 					// Replay validation: never skip catalog/extension checks for
 					// previously ledgered migrations.
 					for (const { expected } of statements) {
+						if (isReviewedAlter(expected)) {
+							receipt.statements.push(
+								await applyReviewedAlter(query, expected),
+							);
+							continue;
+						}
 						if (expected.kind === "table") {
 							const existing = await tableState(
 								query,
@@ -2572,6 +2825,14 @@ export async function applySchemaScoped(
 
 				for (const { statement, expected } of statements) {
 					await lock.renew();
+					if (isReviewedAlter(expected)) {
+						receipt.statements.push(
+							await applyReviewedAlter(query, expected, () =>
+								runDdl(migration.name, statement, false),
+							),
+						);
+						continue;
+					}
 					if (expected.kind === "table") {
 						const existing = await tableState(
 							query,

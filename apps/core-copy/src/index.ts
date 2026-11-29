@@ -1,6 +1,7 @@
 import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
+import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	inspectSchemaRolloutLock,
 	parseSchemaLockReleaseBody,
@@ -116,6 +117,25 @@ export default {
 					...result,
 					deployedSha: env.GIT_SHA,
 				});
+			} catch (error) {
+				return jsonError(error);
+			} finally {
+				await end();
+			}
+		}
+		if (
+			url.pathname === "/backfill/memory-recall-vector" &&
+			request.method === "POST"
+		) {
+			const denied = await requireAdmin(request, env);
+			if (denied) return denied;
+			const after = url.searchParams.get("after");
+			const limit = Number(url.searchParams.get("limit") ?? "250");
+			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
+			try {
+				return Response.json(
+					await backfillMemoryRecallVector(query, limit, after),
+				);
 			} catch (error) {
 				return jsonError(error);
 			} finally {

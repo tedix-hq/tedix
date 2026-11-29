@@ -25,10 +25,12 @@ import {
 } from "../scripts/generate-plan.ts";
 import { coreCopyMigrationSource } from "../scripts/generate-migrations.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
+import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	ACTIVE_DDL_QUERY_PATTERN,
 	classifyStatement,
 	inspectSchemaRolloutLock,
+	MEMORY_RECALL_VECTOR_MIGRATION,
 	migrationSha256,
 	parseSchemaLockReleaseBody,
 	parseSchemaRequestBody,
@@ -226,26 +228,28 @@ describe("core-copy worker", () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
 			const query = pgliteQuery(engine);
-			// Ordinary apply fails closed while deferred 062012 and 124101 are
-			// pending, and authorizing only one still refuses the other.
 			await expect(applySchema(query)).rejects.toThrow(
 				/deferred bundled migration\(s\) are pending/,
 			);
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
-			).rejects.toThrow(new RegExp(`are pending: ${DROP_TABLES_MIGRATION}`));
+			).rejects.toThrow(
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}`,
+			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
 				`SELECT count(*)::int AS n FROM core_copy_migrations`,
 			);
 			expect((emptyLedger.rows[0] as { n: number }).n).toBe(0);
 
-			// Authorizing both runs the whole chain, CONCURRENTLY chunks included.
 			const first = await applySchema(query, {
-				allowDeferred: [MIXED_MIGRATION, DROP_TABLES_MIGRATION],
+				allowDeferred: [
+					MIXED_MIGRATION,
+					DROP_TABLES_MIGRATION,
+					MEMORY_RECALL_VECTOR_MIGRATION,
+				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
-			// Once both are ledgered, plain ordinary apply succeeds as a no-op.
 			const second = await applySchema(query);
 			expect(second.applied).toHaveLength(0);
 			expect(second.alreadyApplied).toBe(CORE_COPY_MIGRATIONS.length);
@@ -254,6 +258,78 @@ describe("core-copy worker", () => {
 			);
 			expect((ledger.rows[0] as { n: number }).n).toBe(
 				CORE_COPY_MIGRATIONS.length,
+			);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("reviewed recall vector rollout validates assets and backfills one bounded page", async () => {
+		const engine = new PGlite();
+		try {
+			const query = pgliteQuery(engine);
+			const only = [MEMORY_RECALL_VECTOR_MIGRATION];
+			await engine.exec(`CREATE TABLE memory_facts (id text PRIMARY KEY, summary text, content text NOT NULL);
+				INSERT INTO memory_facts VALUES ('a', 'Blue', 'vessel'), ('b', NULL, 'orchard');
+				ALTER TABLE memory_facts ADD COLUMN recall_vector tsvector DEFAULT ''::tsvector`);
+			await expect(applySchema(query, { only })).rejects.toThrow(
+				/addColumn public.memory_facts.recall_vector differs/,
+			);
+			await engine.exec("ALTER TABLE memory_facts DROP COLUMN recall_vector");
+
+			const first = await applySchema(query, { only });
+			expect(first.applied).toEqual(only);
+			expect(
+				first.migrations[0]!.statements.map(({ kind, outcome }) => [
+					kind,
+					outcome,
+				]),
+			).toEqual([
+				["addColumn", "created"],
+				["function", "created"],
+				["trigger", "created"],
+				["index", "created"],
+			]);
+			expect(await backfillMemoryRecallVector(query, 1, null)).toEqual({
+				updated: 1,
+				nextAfter: "a",
+			});
+			expect(await backfillMemoryRecallVector(query, 1, "a")).toEqual({
+				updated: 1,
+				nextAfter: "b",
+			});
+			expect(await backfillMemoryRecallVector(query, 1, null)).toEqual({
+				updated: 0,
+				nextAfter: null,
+			});
+			await engine.exec(`UPDATE memory_facts SET content = 'cargo' WHERE id = 'a';
+				INSERT INTO memory_facts (id, content) VALUES ('c', 'canal')`);
+			expect(
+				(
+					await engine.query(
+						"SELECT id, recall_vector::text AS vector FROM memory_facts ORDER BY id",
+					)
+				).rows,
+			).toEqual([
+				{ id: "a", vector: "'blue':1 'cargo':2" },
+				{ id: "b", vector: "'orchard':1" },
+				{ id: "c", vector: "'canal':1" },
+			]);
+
+			const replay = await applySchema(query, { only });
+			expect(replay.migrations[0]!.statements.map((s) => s.outcome)).toEqual(
+				Array(4).fill("verified"),
+			);
+			await engine.exec(
+				"ALTER TABLE memory_facts DISABLE TRIGGER memory_facts_set_recall_vector",
+			);
+			await expect(applySchema(query, { only })).rejects.toThrow(
+				/trigger .* differs/,
+			);
+			await engine.exec(`ALTER TABLE memory_facts ENABLE TRIGGER memory_facts_set_recall_vector;
+				ALTER FUNCTION set_memory_fact_recall_vector() SECURITY DEFINER`);
+			await expect(applySchema(query, { only })).rejects.toThrow(
+				/function .* differs/,
 			);
 		} finally {
 			await engine.close();
