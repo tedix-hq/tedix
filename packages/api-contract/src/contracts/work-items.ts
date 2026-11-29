@@ -82,8 +82,10 @@ import {
 } from "../schemas/agent-review";
 import { PaginationMetaSchema, PaginationSchema } from "../schemas/common";
 import {
+	OpenAttemptWorkstationPreviewResultSchema,
 	RepositoryInspectionRequestSchema,
 	RepositoryInspectionResultSchema,
+	RevokeAttemptWorkstationPreviewResultSchema,
 } from "../schemas/workstation";
 import {
 	AuthorizeOwnedChannelInputSchema,
@@ -1648,6 +1650,64 @@ export const workItemsContract = oc
 			})
 			.input(ReportWorkAttemptRepositoryInspectionInputSchema)
 			.output(z.object({ accepted: z.boolean() })),
+
+		openAttemptWorkstationPreview: oc
+			.route({
+				method: "POST",
+				path: "/{id}/attempts/{attemptId}/workstation/preview/open",
+				summary: "Open a declared Attempt-bound workstation preview",
+				description:
+					"Fetches one bounded capture of a preview declared on the active workstation lease for this Attempt. With `annotation`, the capture is attached as explicit Work evidence. Expired, revoked, undeclared, or foreign-workstation previews are refused.",
+			})
+			.input(
+				z.object({
+					id: z.uuid(),
+					attemptId: z.uuid(),
+					previewId: z
+						.string()
+						.min(1)
+						.max(200)
+						.optional()
+						.describe(
+							"Selects the declared preview; required when more than one is declared. `port` selects by port instead.",
+						),
+					port: z.number().int().min(1024).max(65_535).optional(),
+					path: z
+						.string()
+						.min(1)
+						.max(2_000)
+						.optional()
+						.describe(
+							"Request path fetched on the declared port; defaults to the declared path.",
+						),
+					annotation: z
+						.string()
+						.min(1)
+						.max(2_000)
+						.optional()
+						.describe(
+							"When present, the opened capture is attached to the Work Item as annotation evidence with this label.",
+						),
+				}),
+			)
+			.output(OpenAttemptWorkstationPreviewResultSchema),
+
+		revokeAttemptWorkstationPreview: oc
+			.route({
+				method: "POST",
+				path: "/{id}/attempts/{attemptId}/workstation/preview/revoke",
+				summary: "Revoke a declared Attempt-bound workstation preview",
+				description:
+					"Marks the declared preview revoked on the workstation lease; later opens refuse.",
+			})
+			.input(
+				z.object({
+					id: z.uuid(),
+					attemptId: z.uuid(),
+					previewId: z.string().min(1).max(200),
+				}),
+			)
+			.output(RevokeAttemptWorkstationPreviewResultSchema),
 
 		initializeRepositoryCandidate: oc
 			.route({

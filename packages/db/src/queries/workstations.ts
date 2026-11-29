@@ -231,6 +231,32 @@ export async function getWorkstationLeaseBundle(
 	};
 }
 
+/**
+ * Replace one session's metadata inside its lease. Callers read the session
+ * from the lease bundle, patch the JSON document, and write the whole record
+ * back — the update is scoped by lease so a foreign session id cannot write.
+ */
+export async function updateWorkstationSessionMetadata(
+	db: DbClient,
+	input: {
+		leaseId: string;
+		sessionId: string;
+		metadata: Record<string, JsonValue>;
+	},
+): Promise<WorkstationSessionRow | null> {
+	const rows = await db
+		.update(workstationSessions)
+		.set({ metadata: input.metadata })
+		.where(
+			and(
+				eq(workstationSessions.id, input.sessionId),
+				eq(workstationSessions.leaseId, input.leaseId),
+			),
+		)
+		.returning();
+	return rows[0] ?? null;
+}
+
 export async function upsertWorkstationLeaseBundle(
 	db: DbClient,
 	bundle: WorkstationLeaseRowBundle,

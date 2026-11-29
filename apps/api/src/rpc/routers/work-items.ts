@@ -97,6 +97,10 @@ import {
 	inspectAttemptRepositoryProcedure,
 	reportAttemptRepositoryInspectionProcedure,
 } from "./work-items/workstation-inspection";
+import {
+	openAttemptWorkstationPreviewProcedure,
+	revokeAttemptWorkstationPreviewProcedure,
+} from "./work-items/workstation-preview";
 import { readAttemptRepositoryProcedure } from "./work-items/repository-read";
 import {
 	initializeRepositoryCandidateProcedure,
@@ -184,6 +188,8 @@ export const workItemsContractRouter = workItemsOs.router({
 	listAttempts: listAttemptsProcedure,
 	inspectAttemptRepository: inspectAttemptRepositoryProcedure,
 	reportAttemptRepositoryInspection: reportAttemptRepositoryInspectionProcedure,
+	openAttemptWorkstationPreview: openAttemptWorkstationPreviewProcedure,
+	revokeAttemptWorkstationPreview: revokeAttemptWorkstationPreviewProcedure,
 	readAttemptRepository: readAttemptRepositoryProcedure,
 	initializeRepositoryCandidate: initializeRepositoryCandidateProcedure,
 	readRepositoryCandidate: readRepositoryCandidateProcedure,

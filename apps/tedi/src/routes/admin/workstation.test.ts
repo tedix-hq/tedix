@@ -1,4 +1,7 @@
-import { createWorkstationLease } from "@tedix/api-contract/schemas/workstation";
+import {
+	createWorkstationLease,
+	type WorkstationLease,
+} from "@tedix/api-contract/schemas/workstation";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -71,6 +74,7 @@ const authorityMocks = vi.hoisted(() => ({
 	getWorkstationLeaseRowBundle: vi.fn(),
 	recordWorkstationLeaseBodyInstance: vi.fn(),
 	updateWorkstationLeaseBodyGeneration: vi.fn(),
+	updateWorkstationSessionMetadata: vi.fn(),
 }));
 
 vi.mock("@cloudflare/sandbox", () => ({
@@ -103,6 +107,8 @@ vi.mock("@tedix/db/queries/workstations", () => ({
 		authorityMocks.recordWorkstationLeaseBodyInstance,
 	updateWorkstationLeaseBodyGeneration:
 		authorityMocks.updateWorkstationLeaseBodyGeneration,
+	updateWorkstationSessionMetadata:
+		authorityMocks.updateWorkstationSessionMetadata,
 }));
 vi.mock("../../workstation/persistence", () => ({
 	getWorkstationLeaseBundle: dbMocks.getWorkstationLeaseBundle,
@@ -3040,3 +3046,197 @@ it.each(["fictional-first-bucket", "fictional-second-bucket"])(
 		for (const ref of refs) expect(ref).toMatch(`r2://${bucketName}/`);
 	},
 );
+
+function createPreviewLeaseBundleFixture(
+	previewOverrides: Record<string, unknown> = {},
+) {
+	const bundle = createCodingLeaseBundleFixture();
+	const lease = bundle.workstationLease as WorkstationLease;
+	lease.workItemId = "work-1";
+	lease.attemptId = "attempt-1";
+	const participant = lease.participants[0];
+	const sessionId = `${lease.workstationId}_dev-server`;
+	lease.sessions = [
+		{
+			adapter: "sandbox-workstation",
+			artifactRefs: [],
+			endedAt: null,
+			externalId: null,
+			id: sessionId,
+			kind: "dev-server",
+			leaseId: lease.id,
+			metadata: {
+				preview: {
+					id: "preview-1",
+					mode: "computer_port",
+					port: 3000,
+					path: "/",
+					declaredAt: new Date(Date.now() - 60_000).toISOString(),
+					expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+					revokedAt: null,
+					leaseId: lease.id,
+					workstationId: lease.workstationId,
+					sessionId,
+					attemptId: "attempt-1",
+					workItemId: "work-1",
+					...previewOverrides,
+				},
+			},
+			organizationId: "org_tedix",
+			participantId: participant?.id ?? null,
+			sessionKey: "tedi-1:dev-server",
+			startedAt: lease.createdAt,
+			status: "ready",
+		},
+	];
+	return { ...bundle, workstationLease: lease };
+}
+
+describe("workstation preview", () => {
+	it("opens the declared preview under the active lease", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+			createPreviewLeaseBundleFixture(),
+		);
+		f.raw.containerFetch.mockResolvedValueOnce(
+			new Response("<html>ok</html>", {
+				status: 200,
+				headers: { "content-type": "text/html" },
+			}),
+		);
+		const response = await f.request("preview/open", {
+			leaseId: "test-lease",
+			workstationId: "test-computer",
+			previewId: "preview-1",
+		});
+		expect(response.status).toBe(200);
+		expect(response.body.ok).toBe(true);
+		expect(response.body.preview.id).toBe("preview-1");
+		expect(response.body.status).toBe(200);
+		expect(atob(response.body.bodyBase64)).toBe("<html>ok</html>");
+		expect(response.body.truncated).toBe(false);
+		expect(f.raw.containerFetch).toHaveBeenCalledWith(
+			"http://localhost:3000/",
+			undefined,
+			3000,
+		);
+	});
+
+	it("refuses a port that was never declared", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+			createPreviewLeaseBundleFixture(),
+		);
+		const response = await f.request("preview/open", {
+			leaseId: "test-lease",
+			workstationId: "test-computer",
+			port: 9999,
+		});
+		expect(response.status).toBe(404);
+		expect(f.raw.containerFetch).not.toHaveBeenCalled();
+	});
+
+	it("refuses an expired preview", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+			createPreviewLeaseBundleFixture({
+				expiresAt: new Date(Date.now() - 1_000).toISOString(),
+			}),
+		);
+		const response = await f.request("preview/open", {
+			leaseId: "test-lease",
+			workstationId: "test-computer",
+			previewId: "preview-1",
+		});
+		expect(response.status).toBe(403);
+		expect(response.body.error).toMatch(/expired/);
+		expect(f.raw.containerFetch).not.toHaveBeenCalled();
+	});
+
+	it("refuses a revoked preview", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+			createPreviewLeaseBundleFixture({
+				revokedAt: new Date().toISOString(),
+			}),
+		);
+		const response = await f.request("preview/open", {
+			leaseId: "test-lease",
+			workstationId: "test-computer",
+			previewId: "preview-1",
+		});
+		expect(response.status).toBe(403);
+		expect(response.body.error).toMatch(/revoked/);
+		expect(f.raw.containerFetch).not.toHaveBeenCalled();
+	});
+
+	it("refuses a workstation that does not match the lease", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+			createPreviewLeaseBundleFixture(),
+		);
+		const response = await f.request("preview/open", {
+			leaseId: "test-lease",
+			workstationId: "other-computer",
+			previewId: "preview-1",
+		});
+		expect(response.status).toBe(403);
+		expect(f.raw.containerFetch).not.toHaveBeenCalled();
+	});
+
+	it("refuses an attempt or Work Item the lease is not bound to", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+			createPreviewLeaseBundleFixture(),
+		);
+		for (const extra of [
+			{ attemptId: "attempt-2" },
+			{ workItemId: "work-2" },
+		]) {
+			const response = await f.request("preview/open", {
+				leaseId: "test-lease",
+				workstationId: "test-computer",
+				previewId: "preview-1",
+				...extra,
+			});
+			expect(response.status).toBe(403);
+		}
+		expect(f.raw.containerFetch).not.toHaveBeenCalled();
+	});
+
+	it("refuses a terminal lease", async () => {
+		const f = createTestApp();
+		const bundle = createPreviewLeaseBundleFixture();
+		bundle.workstationLease.status = "released";
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		const response = await f.request("preview/open", {
+			leaseId: "test-lease",
+			workstationId: "test-computer",
+			previewId: "preview-1",
+		});
+		expect(response.status).toBe(403);
+		expect(f.raw.containerFetch).not.toHaveBeenCalled();
+	});
+
+	it("revokes a declared preview durably on the session", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
+			createPreviewLeaseBundleFixture(),
+		);
+		authorityMocks.updateWorkstationSessionMetadata.mockResolvedValueOnce({
+			id: "test-computer_dev-server",
+		});
+		const response = await f.request("preview/revoke", {
+			leaseId: "test-lease",
+			workstationId: "test-computer",
+			previewId: "preview-1",
+		});
+		expect(response.status).toBe(200);
+		expect(response.body.preview.revokedAt).toBeTruthy();
+		const write =
+			authorityMocks.updateWorkstationSessionMetadata.mock.calls[0]?.[1];
+		expect(write.leaseId).toBe("test-lease");
+		expect(write.sessionId).toBe("test-computer_dev-server");
+		expect(write.metadata.preview.revokedAt).toBeTruthy();
+	});
+});

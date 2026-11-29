@@ -12,6 +12,7 @@ import {
 } from "@tedix/api-contract/schemas/workstation";
 import { workstationEgressPolicySummary } from "../../../runtime/workstation-egress";
 import { WORKSTATION_DIR } from "../../../workstation/paths";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../../../core-store";
 import { toJsonRecord } from "@tedix/db/utils/json";
@@ -134,6 +135,7 @@ export function workstationEnvelope(
 		readiness?: WorkstationBootstrapReadiness;
 		session?: WorkstationSessionSelection;
 		sessionId?: string | null;
+		sessionMetadata?: Record<string, JsonValue>;
 		traceBundleId?: string | null;
 		workItemId?: string | null;
 	} = {},
@@ -193,7 +195,10 @@ export function workstationEnvelope(
 			id: selectedSession.sessionId,
 			kind: selectedSession.sessionKind,
 			leaseId: selectedSession.leaseId,
-			metadata: existingSession?.metadata ?? {},
+			metadata: {
+				...existingSession?.metadata,
+				...input.sessionMetadata,
+			},
 			organizationId: existingLease.organizationId,
 			participantId: selectedSession.participantId,
 			sessionKey: `${selectedSession.participantTediId}:${selectedSession.sessionKind}`,
@@ -278,6 +283,7 @@ export async function persistentWorkstationEnvelope(
 		readiness?: WorkstationBootstrapReadiness;
 		session?: WorkstationSessionSelection;
 		sessionId?: string | null;
+		sessionMetadata?: Record<string, JsonValue>;
 		traceBundleId?: string | null;
 		workItemId?: string | null;
 	} = {},

@@ -99,6 +99,8 @@ export const WORKSTATION_PATHS = new Set([
 	"/api/admin/workstation/join",
 	"/api/admin/workstation/release",
 	"/api/admin/workstation/status",
+	"/api/admin/workstation/preview/open",
+	"/api/admin/workstation/preview/revoke",
 ]);
 
 export const CHECKOUT_CLOSING_MARKER = `${WORKSTATION_DIR}/locks/checkout.closing`;

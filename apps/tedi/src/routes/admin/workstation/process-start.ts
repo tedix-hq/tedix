@@ -14,7 +14,11 @@ import {
 	ACTIVE_WORKSTATION_BINDING,
 	DEFAULT_PROCESS_TAIL_BYTES,
 } from "./constants";
-import { type WorkstationJobStatus } from "./types";
+import type {
+	WorkstationJobStatus,
+	WorkstationSessionSelection,
+} from "./types";
+import type { WorkstationPreviewDeclaration } from "@tedix/api-contract/schemas/workstation";
 import {
 	parseJsonBody,
 	workstationSessionSelectionForRequest,
@@ -406,6 +410,40 @@ export async function startWorkstationProcess(c: Context<AppEnv>) {
 	});
 }
 
+/**
+ * A started dev-server port becomes the declared preview for the lease: the
+ * declaration is persisted on the dev-server session and is the only port the
+ * preview open path serves. The declaration outlives no lease — its expiry is
+ * capped by the lease's own expiresAt — and the preview revoke path is what
+ * ends it early.
+ */
+function declareDevServerPreview(
+	body: Record<string, unknown>,
+	session: WorkstationSessionSelection,
+	port: number,
+): WorkstationPreviewDeclaration {
+	const lease = session.leaseBundle?.workstationLease;
+	const declaredAt = new Date().toISOString();
+	const ttlMs = clampTimeout(body.previewTtlMs, 30 * 60_000, 60 * 60_000);
+	let expiresAt = new Date(Date.parse(declaredAt) + ttlMs).toISOString();
+	if (lease?.expiresAt && lease.expiresAt < expiresAt)
+		expiresAt = lease.expiresAt;
+	return {
+		id: `preview-${session.workstationId}-${port}`,
+		mode: "computer_port",
+		port,
+		path: "/",
+		declaredAt,
+		expiresAt,
+		revokedAt: null,
+		leaseId: session.leaseId,
+		workstationId: session.workstationId,
+		sessionId: session.sessionId,
+		attemptId: lease?.attemptId ?? null,
+		workItemId: lease?.workItemId ?? null,
+	};
+}
+
 export async function startWorkstationDevServer(c: Context<AppEnv>) {
 	const body = await parseJsonBody(c);
 	if (!body) return c.json({ ok: false, error: "Invalid JSON body" }, 400);
@@ -567,6 +605,9 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 		portError = errorMessage(error);
 	}
 	const status = portReady && repoReady(state.repoSync) ? "ready" : "degraded";
+	const previewDeclaration = portReady
+		? declareDevServerPreview(body, session, port)
+		: null;
 	const envelope = await persistentWorkstationEnvelope(
 		c,
 		state,
@@ -577,6 +618,9 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 			participantId: session.participantId,
 			session,
 			sessionId: session.sessionId,
+			...(previewDeclaration
+				? { sessionMetadata: { preview: previewDeclaration } }
+				: {}),
 		},
 	);
 	await markWorkstationBodyStatus(c, status);
@@ -614,7 +658,12 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 		participantId: session.participantId,
 		participantTediId: session.participantTediId,
 		portReady,
-		preview: { mode: "computer_port", port, publicUrl: null },
+		preview: {
+			mode: "computer_port",
+			port,
+			publicUrl: null,
+			declaration: previewDeclaration,
+		},
 		sessionId: session.sessionId,
 		sessionKind: session.sessionKind,
 		workstationId: session.workstationId,
