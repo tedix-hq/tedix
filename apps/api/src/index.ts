@@ -65,12 +65,20 @@ const loadApp = (): Promise<AppModule> => {
 	return appModule;
 };
 
+function requestCorePoolSize(env: CloudflareEnv, pathname: string): 1 | 3 {
+	return env.CORE_ATTENTION_POOL_CANARY === "1" &&
+		pathname.startsWith("/rpc/attention/")
+		? 3
+		: 1;
+}
+
 async function serveFetch(
 	request: Request,
 	env: CloudflareEnv,
 	ctx: ExecutionContext,
 ): Promise<Response> {
-	if (new URL(request.url).pathname === "/release-manifest.json") {
+	const { pathname } = new URL(request.url);
+	if (pathname === "/release-manifest.json") {
 		const headers = { "Cache-Control": "no-store" };
 		if (request.method !== "GET")
 			return new Response(null, {
@@ -103,7 +111,7 @@ async function serveFetch(
 	// app — the deploy lane compares it against the runtime's own health
 	// endpoint to catch a stale service binding, and short-circuiting that
 	// would silently pass a broken deploy.
-	if (request.method === "GET" && new URL(request.url).pathname === "/health") {
+	if (request.method === "GET" && pathname === "/health") {
 		// deployedSha is the unauthenticated answer to "is my commit live".
 		// Deploy job conclusions are not: a superseded deploy exits 0 having
 		// shipped nothing, so green means "ran", not "shipped".
@@ -129,14 +137,16 @@ async function serveFetch(
 		import("@tedix/db/core-store/scope"),
 	]);
 	return withD1Ledger(
-		`${request.method} ${new URL(request.url).pathname}`,
+		`${request.method} ${pathname}`,
 		() =>
 			withCoreStore(
 				env,
 				() => handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork)),
 				(promise) => ctx.waitUntil(promise),
 				TRACKED_CLOSE_DELAY_MS,
-				`${request.method} ${new URL(request.url).pathname}`,
+				`${request.method} ${pathname}`,
+				false,
+				requestCorePoolSize(env, pathname),
 			),
 		{
 			maxInFlight: 6,
@@ -221,12 +231,15 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		const { withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS } =
 			await import("@tedix/db/core-store/scope");
 		const ctx = tracked(this.ctx, trackCoreStoreWork);
+		const { pathname } = new URL(request.url);
 		return withCoreStore(
 			this.env,
 			() => this.serveInternalFetch(request, ctx),
 			(promise) => this.ctx.waitUntil(promise),
 			TRACKED_CLOSE_DELAY_MS,
-			`internal ${request.method} ${new URL(request.url).pathname}`,
+			`internal ${request.method} ${pathname}`,
+			false,
+			requestCorePoolSize(this.env, pathname),
 		);
 	}
 

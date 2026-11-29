@@ -354,3 +354,46 @@ describe("WorkspaceConnectionsEntrypoint", () => {
 		expect(h.evaluations).toBe(before);
 	});
 });
+
+describe("attention Postgres canary", () => {
+	it.each([
+		[undefined, "/rpc/attention/listDeckCards", 1],
+		["1", "/rpc/attention/listDeckCards", 3],
+		["1", "/rpc/workItems/get", 1],
+		["1", "/rpc/attentionOther/listDeckCards", 1],
+	] as const)(
+		"with flag %s on %s uses pool limit %i",
+		async (flag, path, size) => {
+			let now = 0;
+			const clock = vi
+				.spyOn(Date, "now")
+				.mockImplementation(() => (now += 2_000));
+			const info = vi.spyOn(console, "info").mockImplementation(() => {});
+			const background: Promise<unknown>[] = [];
+			try {
+				await worker.fetch(
+					new Request(`https://api.tedix.dev${path}`, { method: "POST" }),
+					{
+						CORE_STORE: "postgres",
+						CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
+						CORE_ATTENTION_POOL_CANARY: flag,
+					} as CloudflareEnv,
+					{
+						waitUntil: (promise: Promise<unknown>) => background.push(promise),
+					} as ExecutionContext,
+				);
+				expect(info).toHaveBeenCalledWith(
+					expect.objectContaining({
+						event: "core_store_scope",
+						label: `POST ${path}`,
+						poolSize: size,
+					}),
+				);
+				await Promise.all(background);
+			} finally {
+				clock.mockRestore();
+				info.mockRestore();
+			}
+		},
+	);
+});

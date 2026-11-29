@@ -120,7 +120,10 @@ class PostgresRaw<T> extends QueryPromise<T> {
 		return this.mapResult(result);
 	}
 }
-export function createCoreStore(env: CoreStoreEnv): {
+export function createCoreStore(
+	env: CoreStoreEnv,
+	poolSize: 1 | 3 = 1,
+): {
 	db: DbClient;
 	close(): Promise<void>;
 	/** Statement count, Postgres only. */
@@ -138,7 +141,7 @@ export function createCoreStore(env: CoreStoreEnv): {
 	// Per request: Hyperdrive owns pooling. Ordinary queries use node-postgres,
 	// Cloudflare's recommended Hyperdrive driver, which sends a parameterized
 	// query in one round trip; postgres.js 4 waited for a Describe first, two
-	// round trips per query. A one-client pool still connects on first use, but
+	// round trips per query. The pool connects on first use and
 	// discards a client whose connection died: pg.Client marks it non-queryable
 	// forever, while the pool checks out a fresh client for the next query.
 	const stats = { queries: 0 };
@@ -160,7 +163,7 @@ export function createCoreStore(env: CoreStoreEnv): {
 	}
 	const client = new pg.Pool({
 		connectionString,
-		max: 1,
+		max: poolSize,
 		connectionTimeoutMillis: 10_000,
 		idleTimeoutMillis: 5_000,
 		Client: CountingPgClient,

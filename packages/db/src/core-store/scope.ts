@@ -91,6 +91,7 @@ export async function withCoreStore<T>(
 	 * itself instead of the shorter request or socket scope that launched it.
 	 */
 	fresh = false,
+	poolSize: 1 | 3 = 1,
 ): Promise<T> {
 	if (isD1CoreStore(env)) {
 		const notes = collectWorkItemChanges(() => withAuditDelivery(env, fn));
@@ -103,7 +104,7 @@ export async function withCoreStore<T>(
 	// A nested scope (an entrypoint wrapping serveFetch, say) reuses the open
 	// client instead of holding a second one for the same request.
 	if (!fresh && storage.getStore()) return await fn();
-	const store = createCoreStore(env);
+	const store = createCoreStore(env, poolSize);
 	// Audit and telemetry history stays in the LOGS_DB partitions.
 	configureLogStore(store.db, env, [], postgresClientView(store.db));
 	// Audit writes queue on the core outbox, drained to the organization log
@@ -128,6 +129,7 @@ export async function withCoreStore<T>(
 				label: label ?? null,
 				queries,
 				wallMs,
+				poolSize,
 			});
 		if (schedule) {
 			// Each open client holds ~190 KB, so a fixed linger multiplied by
