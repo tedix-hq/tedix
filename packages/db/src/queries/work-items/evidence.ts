@@ -16,6 +16,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
+import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -240,6 +241,7 @@ export async function submitWorkItemEvidence(
 			"STALE_ATTEMPT",
 			`Attempt ${params.attemptId} is no longer authoritative`,
 		);
+	announceCommittedWorkItemChange(evidence.orgId, evidence.workItemId);
 	return evidence;
 }
 
@@ -321,7 +323,7 @@ export async function recordRepositoryCandidatePublicationObservation(
 		};
 	},
 ): Promise<WorkEvidence> {
-	const { workAttempts, workEvidence } = evidenceTables(db);
+	const { workAttempts, workEvidence, workEvents } = evidenceTables(db);
 	const p = params.preparation,
 		d = p.descriptor,
 		o = params.observation;
@@ -453,7 +455,7 @@ export async function recordRepositoryCandidatePublicationObservation(
 		)
 		.onConflictDoNothing()
 		.returning();
-	await db.batch([
+	const [, events] = await db.batch([
 		insert,
 		evidenceEventInsert(db, {
 			evidenceId: id,
@@ -467,8 +469,13 @@ export async function recordRepositoryCandidatePublicationObservation(
 				claimKey,
 				kind: "repository_candidate_publication",
 			},
+		}).returning({
+			orgId: workEvents.orgId,
+			workItemId: workEvents.workItemId,
 		}),
 	]);
+	const event = events[0];
+	if (event) announceCommittedWorkItemChange(event.orgId, event.workItemId);
 	const evidence = await readFact();
 	if (!evidence)
 		throw new WorkFactoryError(

@@ -62,7 +62,10 @@ import {
 	type WorkActor,
 	type WorkExecutor,
 } from "./factory-state";
-import { noteWorkItemChange } from "../../core-store/work-change";
+import {
+	announceCommittedWorkItemChange,
+	noteWorkItemChange,
+} from "../../core-store/work-change";
 
 export async function getAuthoritativeWorkItemAttempt(
 	db: DbQueryClient,
@@ -1504,13 +1507,10 @@ export async function settleWorkItemAttempt(
 					),
 				),
 		);
-		const [settledRows] = await db.batch([
+		const [settledRows, , , childReportMessages] = await db.batch([
 			// The event and optional completion each depend on the preceding write.
 			settleMutation,
 			settleEvent,
-			...closeWork,
-			releaseResources,
-			consumeBudgets,
 			...childReportStatements(db, {
 				orgId: params.orgId,
 				workItemId: params.workItemId,
@@ -1520,8 +1520,14 @@ export async function settleWorkItemAttempt(
 				summary,
 				now: settledAt,
 			}),
+			...closeWork,
+			releaseResources,
+			consumeBudgets,
 			refuseLateFollowUps,
 		]);
+		const report = childReportMessages[0];
+		if (report)
+			announceCommittedWorkItemChange(params.orgId, report.workItemId);
 		const attempt = settledRows[0];
 		if (attempt) {
 			if (completion)

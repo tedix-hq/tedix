@@ -3,7 +3,8 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import type { NativeStewardCloseoutFence } from "./crud";
 import { organizationMembers } from "../../schema/organization-members";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { installCoreChangeSink } from "../../core-store/work-change";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
@@ -650,6 +651,9 @@ describe("artifact-neutral work factory", () => {
 			expiresAt: "2026-08-20T13:00:00.000Z",
 			startedAt: NOW,
 		});
+		const changes = vi.fn();
+		installCoreChangeSink(changes);
+		onTestFinished(() => installCoreChangeSink());
 		const evidence = await submitWorkItemEvidence(db, {
 			orgId: "org",
 			workItemId: "work",
@@ -661,6 +665,9 @@ describe("artifact-neutral work factory", () => {
 			submittedAt: NOW,
 		});
 		expect(evidence.disposition).toBe("pending");
+		expect(changes).toHaveBeenCalledExactlyOnceWith([
+			{ orgId: "org", workItemId: "work" },
+		]);
 		await settleWorkItemAttempt(db, {
 			orgId: "org",
 			workItemId: "work",
@@ -1088,6 +1095,9 @@ describe("artifact-neutral work factory", () => {
 		sqlite.exec(
 			"CREATE TRIGGER reject_work_event BEFORE INSERT ON work_events BEGIN SELECT RAISE(ABORT, 'event rejected'); END;",
 		);
+		const changes = vi.fn();
+		installCoreChangeSink(changes);
+		onTestFinished(() => installCoreChangeSink());
 		await expect(
 			submitWorkItemEvidence(db, {
 				orgId: "org",
@@ -1099,6 +1109,7 @@ describe("artifact-neutral work factory", () => {
 				submittedAt: NOW,
 			}),
 		).rejects.toThrow("event rejected");
+		expect(changes).not.toHaveBeenCalled();
 		expect(
 			sqlite.prepare("SELECT count(*) AS n FROM work_evidence").get(),
 		).toEqual({ n: 0 });

@@ -287,6 +287,7 @@ export async function createWorkItem(
 		: await insert;
 	const row = rows[0];
 	if (!row) throw new Error("Work Item insert returned no row");
+	if (createdBy) announceCommittedWorkItemChange(row.orgId, row.id);
 	return normalizeWorkItemRow(row);
 }
 
@@ -841,7 +842,10 @@ import {
 	type WorkActor,
 	WorkFactoryError,
 } from "./factory-state";
-import { noteWorkItemChange } from "../../core-store/work-change";
+import {
+	announceCommittedWorkItemChange,
+	noteWorkItemChange,
+} from "../../core-store/work-change";
 export async function acceptWorkItem(
 	db: DbQueryClient,
 	params: {

@@ -1,4 +1,5 @@
 import { coreTable } from "../../core-store/client";
+import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import {
 	jsonRead,
 	jsonType,
@@ -475,6 +476,7 @@ export async function createChildWorkItem(
 				);
 			throw error;
 		});
+	announceCommittedWorkItemChange(parent.orgId, id);
 	return normalizeWorkItemRow(rows[0]!);
 }
 
@@ -695,6 +697,7 @@ export function childReportStatements(
 					)
 					.where(winner),
 			)
-			.onConflictDoNothing(),
+			.onConflictDoNothing()
+			.returning({ workItemId: storeWorkAttemptMessages.workItemId }),
 	] as const;
 }

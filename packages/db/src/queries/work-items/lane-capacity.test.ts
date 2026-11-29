@@ -5,7 +5,8 @@ import { createChildWorkItem } from "./child-delegation";
 import { getWorkItemById } from "./crud";
 import { listReadyWork } from "./scheduler";
 import { deriveWorkItemReadiness } from "./readiness";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { installCoreChangeSink } from "../../core-store/work-change";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
@@ -684,6 +685,9 @@ it("admits a child on its running parent's grant, shares root limits and reports
 			blockedByWorkItemIds: [predecessor],
 			parentWorkItemId: "11111111-1111-4111-8111-111111111111",
 		});
+		const changes = vi.fn();
+		installCoreChangeSink(changes);
+		onTestFinished(() => installCoreChangeSink());
 		const child = (await createChildWorkItem(f.db, {
 			input,
 			parent: root,
@@ -692,6 +696,9 @@ it("admits a child on its running parent's grant, shares root limits and reports
 		}))!;
 		expect(child.disposition).toBe("accepted");
 		expect(child.parentWorkItemId).toBe(root.id);
+		expect(changes).toHaveBeenCalledExactlyOnceWith([
+			{ orgId: "org", workItemId: child.id },
+		]);
 		const admit = (item: typeof child, suffix: string) =>
 			evaluateAndRecordWorkAdmission(f.db, {
 				id: suffix,
@@ -746,6 +753,7 @@ it("admits a child on its running parent's grant, shares root limits and reports
 				now,
 			}),
 		).rejects.toThrow(/depth exhausted/);
+		changes.mockClear();
 		await settleWorkItemAttempt(f.db, {
 			orgId: "org",
 			workItemId: child.id,
@@ -757,6 +765,9 @@ it("admits a child on its running parent's grant, shares root limits and reports
 			settledAt: now,
 			costMicros: 10,
 		});
+		expect(changes).toHaveBeenCalledExactlyOnceWith([
+			{ orgId: "org", workItemId: root.id },
+		]);
 		expect(
 			f.sqlite
 				.prepare("SELECT body FROM work_attempt_messages WHERE attempt_id=?")
