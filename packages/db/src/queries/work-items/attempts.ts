@@ -666,7 +666,7 @@ export async function startWorkItemAttempt(
 							workAdmissions.admissionSpecRevision,
 						),
 						eq(workItems.disposition, "accepted"),
-						rootAttemptBudgetAvailable(params.orgId, rootWork.id),
+						rootAttemptBudgetAvailable(db, params.orgId, rootWork.id),
 						workAttemptLimitAvailable(db),
 						sql`NOT ${workHasUnresolvedHumanInteraction(db, startedAt)}`,
 						params.metadata?.lane === true
