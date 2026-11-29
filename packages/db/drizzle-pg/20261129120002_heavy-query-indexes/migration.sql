@@ -1,5 +1,6 @@
--- Hot reads on the shared Postgres (PlanetScale Insights, 2026-11-29). Plain
--- CREATE INDEX: every table is under ~1M rows, inside the runner's 60 s limit.
+-- Hot reads on the shared Postgres (PlanetScale Insights, 2026-11-29). Each
+-- index builds CONCURRENTLY in its own chunk so writes to these busy tables
+-- continue during the build.
 -- Partial predicates are spelled as pg_get_indexdef prints them so the guarded
 -- core-copy rollout can verify each created index definition.
 -- agent_session_requests: hasUnfiledRequests/listUnfiledRequests walked every
@@ -15,9 +16,9 @@
 --   rows/call, p99 4 s); ports the D1 partial index (recommendation #17).
 -- tedi_call_costs: settlement reads the sequence head and walks sequence
 --   ranges each tick (~749k and ~424k rows/call; recommendation #14).
-CREATE INDEX "idx_agent_session_requests_open_unfiled" ON "agent_session_requests" ("organization_id","user_id","source_at") WHERE ("project_id" IS NULL) AND ("status" <> ALL (ARRAY['done'::text, 'cancelled'::text]));--> statement-breakpoint
-CREATE INDEX "idx_audit_delivery_outbox_org_timestamp_id" ON "audit_delivery_outbox" ("organization_id","timestamp","id");--> statement-breakpoint
-CREATE INDEX "idx_audit_delivery_outbox_org_actor_timestamp" ON "audit_delivery_outbox" ("organization_id","actor_id","timestamp");--> statement-breakpoint
-CREATE INDEX "idx_audit_events_org_actor_timestamp" ON "audit_events" ("organization_id","actor_id","timestamp");--> statement-breakpoint
-CREATE INDEX "idx_memory_facts_org_source_hash" ON "memory_facts" ("organization_id","source_hash") WHERE ("source_hash" IS NOT NULL);--> statement-breakpoint
-CREATE INDEX "idx_call_costs_sequence" ON "tedi_call_costs" ("sequence");
+CREATE INDEX CONCURRENTLY "idx_agent_session_requests_open_unfiled" ON "agent_session_requests" ("organization_id","user_id","source_at") WHERE ("project_id" IS NULL) AND ("status" <> ALL (ARRAY['done'::text, 'cancelled'::text]));--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "idx_audit_delivery_outbox_org_timestamp_id" ON "audit_delivery_outbox" ("organization_id","timestamp","id");--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "idx_audit_delivery_outbox_org_actor_timestamp" ON "audit_delivery_outbox" ("organization_id","actor_id","timestamp");--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "idx_audit_events_org_actor_timestamp" ON "audit_events" ("organization_id","actor_id","timestamp");--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "idx_memory_facts_org_source_hash" ON "memory_facts" ("organization_id","source_hash") WHERE ("source_hash" IS NOT NULL);--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "idx_call_costs_sequence" ON "tedi_call_costs" ("sequence");

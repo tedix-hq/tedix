@@ -251,6 +251,34 @@ describe("core-copy worker", () => {
 		}
 	});
 
+	test("scoped apply builds the reviewed hot-read indexes on the full migrated schema", async () => {
+		const heavy = "20261129120002_heavy-query-indexes";
+		const csp = "20261129121720_app-tool-csp-domains-tool-index";
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			for (const m of CORE_COPY_MIGRATIONS) {
+				if (m.name === heavy || m.name === csp) continue;
+				for (const chunk of m.sql.split("--> statement-breakpoint"))
+					if (chunk.trim()) await engine.exec(chunk);
+			}
+			const query = pgliteQuery(engine);
+			const result = await applySchema(query, { only: [heavy, csp] });
+			expect(result.applied).toEqual([heavy, csp]);
+			const receipts = result.migrations.flatMap((m) => m.statements);
+			expect(receipts).toHaveLength(7);
+			for (const receipt of receipts) {
+				expect(receipt.outcome).toBe("created");
+				expect(receipt.valid).toBe(true);
+			}
+			const again = await applySchema(query, { only: [heavy, csp] });
+			expect(
+				again.migrations.flatMap((m) => m.statements).map((s) => s.outcome),
+			).toEqual(Array(7).fill("verified"));
+		} finally {
+			await engine.close();
+		}
+	});
+
 	async function rolloutTables(engine: PGlite) {
 		await engine.exec(`CREATE TABLE work_items (
 			org_id text, delegation_root_id text, title text
