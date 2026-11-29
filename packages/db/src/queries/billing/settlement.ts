@@ -10,7 +10,11 @@ import { aiCreditsForProviderCost } from "@tedix/api-contract/utils/credit-prici
 import { and, eq, exists, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonParameter } from "../../core-store/dialect";
+import {
+	booleanValue,
+	coreStore,
+	jsonParameter,
+} from "../../core-store/dialect";
 import {
 	type BillingUsageCharge,
 	type BillingUsageSource,
@@ -22,6 +26,17 @@ import {
 	billingUsageReservations as schemaBillingUsageReservations,
 } from "../../schema/billing";
 import { buildCreditConsumptionStatements, parseCreditFx } from "./credit-pool";
+
+/**
+ * A bound dedupe key that can be SQL NULL. Postgres cannot infer the type of
+ * a null parameter appearing only in `IS NOT NULL` position (42P18), so it is
+ * cast to text there.
+ */
+function chargeKeyParameter(db: DbClient, value: string | null | undefined) {
+	return coreStore(db) === "postgres"
+		? sql`${value ?? null}::text`
+		: sql`${value ?? null}`;
+}
 
 function usageDuplicatePredicate(
 	billingUsageCharges: typeof schemaBillingUsageCharges,
@@ -223,8 +238,8 @@ export async function settleBillingUsage(
 			AND reservation.status IN ('reserved', 'expired')
 			AND NOT EXISTS (SELECT 1 FROM ${billingUsageCharges} WHERE reservation_id = reservation.id)
 			AND NOT EXISTS (SELECT 1 FROM ${billingUsageCharges} WHERE
-				(${input.gatewayLogId ?? null} IS NOT NULL AND gateway_log_id = ${input.gatewayLogId ?? null})
-				OR (${input.providerUsageId ?? null} IS NOT NULL AND provider_usage_id = ${input.providerUsageId ?? null}))
+				(${chargeKeyParameter(db, input.gatewayLogId)} IS NOT NULL AND gateway_log_id = ${chargeKeyParameter(db, input.gatewayLogId)})
+				OR (${chargeKeyParameter(db, input.providerUsageId)} IS NOT NULL AND provider_usage_id = ${chargeKeyParameter(db, input.providerUsageId)}))
 		ON CONFLICT DO NOTHING
 	`);
 
