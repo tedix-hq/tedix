@@ -94,6 +94,7 @@ import {
 	SendWorkAttemptMessageInputSchema,
 	StopWorkAttemptInputSchema,
 } from "@tedix/api-contract/schemas/work-attempt-steps";
+import { describeWorkAttemptRun } from "@tedix/api-contract/utils/work-attempt-run";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	listLiveWorkRuns,
@@ -2193,6 +2194,21 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 					? "The person who owns this task can steer its run"
 					: "Steering this run needs an organization owner or admin, or a member the project names as an operator",
 			);
+		if (kind === "follow_up") {
+			const run = await listWorkAttemptSteps(this.deps.core, {
+				orgId: item.orgId,
+				workItemId,
+				limit: 1,
+			});
+			const capabilities =
+				run.live &&
+				run.attempt &&
+				describeWorkAttemptRun(run.attempt, run.steps).capabilities;
+			if (capabilities && !capabilities.followUp)
+				throw new Error(
+					capabilities.followUpNote ?? "This run does not accept follow-ups",
+				);
+		}
 		const message = await sendWorkAttemptMessage(this.deps.core, {
 			orgId: item.orgId,
 			workItemId,

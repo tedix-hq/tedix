@@ -9,6 +9,19 @@ import {
 } from "@tedix/db/query-client";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { connectionProviders } from "@tedix/db/schema/connection-providers";
+import { organizationMembers } from "@tedix/db/schema/organization-members";
+import {
+	osWorkspaceAccessEdges,
+	osWorkspaceCollaborators,
+	osWorkspaceShareLinks,
+} from "@tedix/db/schema/os-collaborators";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import {
+	workAttemptMessages,
+	workAttempts,
+	workAttemptSteps,
+	workItems,
+} from "@tedix/db/schema/work-items";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -479,5 +492,122 @@ describe("workspace agent data storage", () => {
 				},
 			]);
 		});
+	});
+
+	test("refuses follow-ups for live runs whose runner never collects them, while supported follow-ups and stops still work", async () => {
+		const bindings = env as unknown as WorkspaceEnv;
+		const org = "org_run_steer_caps";
+		const workspaceId = "ws_run_steer_caps";
+		const conversationId = "conv_run_steer_caps";
+		const userId = "owner_run_steer_caps";
+		const sourceSessionKey = `workspace:${workspaceId}:${conversationId}`;
+		const now = new Date().toISOString();
+		const expiresAt = new Date(Date.now() + 60_000).toISOString();
+		const devinWorkId = crypto.randomUUID();
+		const devinAttemptId = crypto.randomUUID();
+		const codexWorkId = crypto.randomUUID();
+		const codexAttemptId = crypto.randomUUID();
+
+		await bindings.DB.batch([
+			...[
+				organizationMembers,
+				osWorkspaces,
+				osWorkspaceCollaborators,
+				osWorkspaceAccessEdges,
+				osWorkspaceShareLinks,
+				workItems,
+				workAttempts,
+				workAttemptSteps,
+				workAttemptMessages,
+			].map((table) => bindings.DB.prepare(ddl(table))),
+			bindings.DB.prepare(
+				"INSERT OR REPLACE INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status, created_at, updated_at) VALUES ('m_steer', ?, ?, ?, 'owner@example.test', 'owner', 'active', ?, ?)",
+			).bind(org, userId, userId, now, now),
+			bindings.DB.prepare(
+				"INSERT OR REPLACE INTO os_workspaces (id, organization_id, name, status, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (?, ?, 'Steer test', 'active', 'private', ?, 'user', ?, ?, ?)",
+			).bind(workspaceId, org, userId, userId, now, now),
+			bindings.DB.prepare(
+				"INSERT INTO work_items (id, org_id, title, disposition, work_kind, executor_type, executor_id, accountable_owner_type, accountable_owner_id, source_session_key, created_at) VALUES (?, ?, 'Devin run', 'accepted', 'coding', 'external_agent', 'devin', 'user', ?, ?, ?)",
+			).bind(devinWorkId, org, userId, sourceSessionKey, now),
+			bindings.DB.prepare(
+				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at, metadata) VALUES (?, ?, ?, 'external_agent', 'devin', 'running', 1, ?, ?, ?, '{\"agentHarness\":\"devin\"}')",
+			).bind(devinAttemptId, devinWorkId, org, now, now, expiresAt),
+			bindings.DB.prepare(
+				"INSERT INTO work_items (id, org_id, title, disposition, work_kind, executor_type, executor_id, accountable_owner_type, accountable_owner_id, source_session_key, created_at) VALUES (?, ?, 'Codex run', 'accepted', 'coding', 'external_agent', 'codex', 'user', ?, ?, ?)",
+			).bind(codexWorkId, org, userId, sourceSessionKey, now),
+			bindings.DB.prepare(
+				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at, metadata) VALUES (?, ?, ?, 'external_agent', 'codex', 'running', 1, ?, ?, ?, '{\"agentHarness\":\"codex\"}')",
+			).bind(codexAttemptId, codexWorkId, org, now, now, expiresAt),
+		]);
+
+		const data = new TenantDataPort({
+			organizationId: org,
+			workspaceId,
+			tenant: new Proxy({} as TenantStoreDb, { get: unused }),
+			core: createDbQueryClient(bindings.DB),
+			bucket,
+			workspaceFiles: bucket,
+			actorKind: "user",
+			actingUserId: userId,
+			conversationId,
+			agentTurnId: "turn_steer_caps",
+			validateAppSource: unused,
+			assertWorkspaceAuthority: async () => {},
+			commitOutput: unused,
+			notifyOutputRevision: unused,
+		});
+
+		await expect(
+			data.sendRunMessage({
+				workItemId: devinWorkId,
+				message: "Please also update docs",
+			}),
+		).rejects.toThrow("Devin runs do not accept follow-ups.");
+		expect(
+			(
+				await bindings.DB.prepare(
+					"SELECT kind, body FROM work_attempt_messages WHERE attempt_id = ?",
+				)
+					.bind(devinAttemptId)
+					.all()
+			).results,
+		).toEqual([]);
+
+		await expect(
+			data.stopRun({ workItemId: devinWorkId }),
+		).resolves.toMatchObject({
+			kind: "agent_run_stop",
+			workItemId: devinWorkId,
+		});
+		expect(
+			(
+				await bindings.DB.prepare(
+					"SELECT kind, body FROM work_attempt_messages WHERE attempt_id = ?",
+				)
+					.bind(devinAttemptId)
+					.all()
+			).results,
+		).toEqual([{ kind: "stop", body: "" }]);
+
+		await expect(
+			data.sendRunMessage({
+				workItemId: codexWorkId,
+				message: "Please also update docs",
+			}),
+		).resolves.toMatchObject({
+			kind: "agent_run_message",
+			workItemId: codexWorkId,
+			delivery: "to_running_agent",
+			note: "Saved for the run. The agent gets it after its current step.",
+		});
+		expect(
+			(
+				await bindings.DB.prepare(
+					"SELECT kind, body FROM work_attempt_messages WHERE attempt_id = ?",
+				)
+					.bind(codexAttemptId)
+					.all()
+			).results,
+		).toEqual([{ kind: "follow_up", body: "Please also update docs" }]);
 	});
 });
