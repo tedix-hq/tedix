@@ -730,23 +730,29 @@ describe("InboundConsentPage layout", () => {
 				),
 			);
 			expect(container.textContent).toContain("Already allowed");
-			expect(container.textContent).toContain("1 of 2 selected");
-			expect(
-				[...container.querySelectorAll('[role="checkbox"]')].filter(
-					(control) => control.getAttribute("aria-checked") === "true",
-				),
-			).toHaveLength(1);
+			const individualPermissions = [
+				...container.querySelectorAll("button"),
+			].find((button) =>
+				button.textContent?.includes("Individual permissions"),
+			);
+			expect(individualPermissions?.getAttribute("aria-expanded")).toBe(
+				"false",
+			);
+			expect(individualPermissions?.textContent).toContain("1 of 2 selected");
+			await act(async () => individualPermissions?.click());
+			const selectedControl = container.querySelector(
+				'[role="checkbox"][aria-checked="true"]',
+			);
+			const permissionLabel = selectedControl?.closest("label");
+			expect(permissionLabel).toBeInstanceOf(HTMLLabelElement);
+			await act(async () => permissionLabel?.click());
+			expect(individualPermissions?.textContent).toContain("0 of 2 selected");
 			await clickButton("Choose organizations");
 			await clickButton("Review access");
 			await clickButton("Authorize");
 			expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith(
 				expect.objectContaining({
-					approvedScopes: [
-						"mcp:apps.read",
-						"mcp:apps.write",
-						"email",
-						"profile",
-					],
+					approvedScopes: ["mcp:apps.read", "email", "profile"],
 					selectedTenantIds: ["org_tedix"],
 				}),
 			);
@@ -755,7 +761,6 @@ describe("InboundConsentPage layout", () => {
 				expect.objectContaining({
 					thirdPartyAppApproveScopes: [
 						"mcp:apps.read",
-						"mcp:apps.write",
 						"email",
 						...protocolScopes,
 						"profile",
@@ -795,6 +800,43 @@ describe("InboundConsentPage layout", () => {
 					"email",
 					"profile",
 				],
+			}),
+		);
+	});
+
+	it("summarizes an existing grant when there are no additional permissions", async () => {
+		apiMock.getMcpConsentOptions.mockResolvedValue({
+			supportedScopes: ["mcp:apps.read"],
+			existingScopes: ["mcp:apps.read"],
+			selectedTenantIds: ["org_tedix"],
+		});
+		await act(async () => renderConsentPage());
+		const update = descopeMock.flowProps?.onScreenUpdate as (
+			name: string,
+			context: Record<string, unknown>,
+			next: ReturnType<typeof vi.fn>,
+		) => boolean;
+		const next = vi.fn().mockResolvedValue({ ok: true });
+		await act(async () =>
+			update(
+				"Consent Screen - Verified App",
+				{ data: { inboundAppApproveScopes: ["mcp:apps.read"] } },
+				next,
+			),
+		);
+
+		expect(container.textContent).toContain(
+			"No additional permissions to choose.",
+		);
+		expect(container.textContent).not.toContain("0 of 0");
+		expect(
+			container.querySelector('[aria-label="Permission preset"]'),
+		).toBeNull();
+		await clickButton("Authorize");
+		expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				approvedScopes: ["mcp:apps.read"],
+				selectedTenantIds: ["org_tedix"],
 			}),
 		);
 	});
@@ -1055,12 +1097,8 @@ it("narrows a tenant-bound authorization to the selected scopes and hinted organ
 			next,
 		);
 	});
-	const controls = [
-		...container.querySelectorAll<HTMLElement>('[role="checkbox"]'),
-	];
 	// The SDK removes provider query values before the user presses Authorize.
 	window.history.replaceState({}, "", "/oauth/consent?tenant=org_tedix");
-	expect(controls).toHaveLength(6);
 	expect(container.textContent).toContain("Minimal");
 	expect(container.textContent).toContain("3 of 6 selected");
 	expect(container.textContent).toContain("Signed in as member@example.test");

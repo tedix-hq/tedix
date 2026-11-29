@@ -54,12 +54,23 @@ export function ConsentPermissionGroups({
 					onChange={(event) => setSearch(event.target.value)}
 				/>
 			) : null}
-			{!onSelectionChange || term ? (
+			{(!onSelectionChange || term) && permissionCount > 0 ? (
 				<Text role="label" tone="secondary">
 					{`${permissionCount}${term ? " matching" : ""} permission${permissionCount === 1 ? "" : "s"}`}
 				</Text>
 			) : null}
-			<div className="grid max-h-96 auto-rows-max gap-2 overflow-y-auto pr-1">
+			{term && permissionCount === 0 ? (
+				<Text role="body" tone="secondary">
+					No permissions match your search.
+				</Text>
+			) : null}
+			<div
+				className={
+					onSelectionChange
+						? "grid gap-2"
+						: "grid max-h-96 auto-rows-max gap-2 overflow-y-auto pr-1"
+				}
+			>
 				{groups.map((group) => (
 					<Surface
 						key={`${group.name}:${(expandHighRisk && group.highRisk) || Boolean(term)}`}
@@ -105,13 +116,13 @@ export function ConsentPermissionGroups({
 								{group.permissions.map((permission) => (
 									<li
 										key={permission.name}
-										className="flex items-center justify-between gap-4 px-4 py-3 max-[560px]:items-start"
+										className="flex items-start gap-3 px-4 py-3 [&>div:first-child]:min-w-0 [&>div:first-child]:flex-1"
 									>
 										{onSelectionChange ? (
 											<Checkbox
 												checked={selected.has(permission.name)}
 												disabled={permission.required}
-												aria-label={`Allow ${permission.description}`}
+												label={permission.description}
 												onCheckedChange={(checked) => {
 													const next = new Set(selected);
 													if (checked) next.add(permission.name);
@@ -123,12 +134,15 @@ export function ConsentPermissionGroups({
 													);
 												}}
 											/>
-										) : null}
-										<span className="grid min-w-0 gap-0.5">
-											<Text as="span" role="body" weight="medium">
+										) : (
+											<Text
+												as="span"
+												role="body"
+												className="min-w-0 flex-1 wrap-anywhere"
+											>
 												{permission.description}
 											</Text>
-										</span>
+										)}
 										{permission.required ? (
 											<Badge variant="secondary">Required</Badge>
 										) : null}

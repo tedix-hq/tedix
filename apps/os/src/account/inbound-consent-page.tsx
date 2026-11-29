@@ -17,6 +17,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { Surface } from "@/components/kumo/surface";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -54,6 +55,14 @@ import {
 	type ConsentPermission,
 	normalizeConsentPermissions,
 } from "@/shared/consent-permissions";
+
+const PERMISSION_PRESET_DESCRIPTIONS: Record<HumanConsentPreset, string> = {
+	minimal: "Sign in and find your organizations and workspaces.",
+	read: "View data in the organizations you select.",
+	tasks: "View data, save changes, and use connected tools.",
+	all: "Select every available organization permission.",
+	custom: "Choose individual permissions for this request.",
+};
 
 export const INBOUND_CONSENT_FLOW_ID = "inbound-apps-multi-org-consent";
 export const INBOUND_CONSENT_SCREEN_NAMES = new Set([
@@ -546,6 +555,12 @@ function GroupedConsentScreen({
 		platformRole.email === consentEmail && platformRole.status === "eligible";
 	const [roleReload, setRoleReload] = useState(0);
 	const [platformAdministration, setPlatformAdministration] = useState(false);
+	const canSelectPlatformAdministration =
+		platformPermission &&
+		platformEligible &&
+		!existingScopes.includes("platform:admin");
+	const clientUrl = clientId ? URL.parse(clientId) : null;
+	const clientHost = clientUrl?.protocol === "https:" ? clientUrl.host : null;
 	useEffect(() => {
 		let active = true;
 		setPlatformAdministration(false);
@@ -586,6 +601,8 @@ function GroupedConsentScreen({
 		platformAdministration || existingScopes.includes("platform:admin"),
 	);
 	const [scopePreset, setScopePreset] = useState<HumanConsentPreset>("minimal");
+	const [permissionsExpanded, setPermissionsExpanded] = useState(false);
+	const headingRef = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
 		let active = true;
 		setConsentOptions(null);
@@ -694,6 +711,9 @@ function GroupedConsentScreen({
 		eligibleTenants.has(organization.id),
 	);
 	const bulkOrganizationIds = firstConsentOrganizationIds(visibleOrganizations);
+	const selectedOrganizationNames = visibleOrganizations
+		.filter((organization) => selectedTenantIds.includes(organization.id))
+		.map((organization) => organization.name);
 	const selectedOrganizationsValid = selectedTenantIds.every((id) =>
 		visibleOrganizations.some((organization) => organization.id === id),
 	);
@@ -792,6 +812,9 @@ function GroupedConsentScreen({
 		const timeout = window.setTimeout(() => setCompletionDelayed(true), 15_000);
 		return () => window.clearTimeout(timeout);
 	}, [submitting]);
+	useEffect(() => {
+		headingRef.current?.focus();
+	}, [step]);
 	const continueFlow = async (
 		kind: "authorize" | "cancel",
 		interactionId: string,
@@ -849,23 +872,30 @@ function GroupedConsentScreen({
 
 	return (
 		<main className="consent-page">
-			<Card className="w-full max-w-170">
+			<Card className="w-full max-w-156">
 				<CardHeader className="gap-2.5">
 					<TedixBrandMark />
-					<CardTitle>
+					<CardTitle
+						ref={headingRef}
+						tabIndex={-1}
+						className="type-tedix-dialog"
+					>
 						{step === "organizations"
 							? "Choose organizations"
 							: step === "review"
 								? "Review access"
 								: "Choose permissions"}
 					</CardTitle>
-					<Text role="body" tone="secondary">
-						{step === "permissions"
-							? "Choose what this application can do."
-							: step === "organizations"
-								? "Choose where it can access your data."
-								: "This application will have only the access shown below."}
-					</Text>
+					{clientHost ? (
+						<Text role="body" className="wrap-anywhere">
+							{clientHost} is requesting access.
+						</Text>
+					) : null}
+					{user?.email ? (
+						<Text role="body" tone="secondary" className="wrap-anywhere">
+							Signed in as {user.email}
+						</Text>
+					) : null}
 					{clientId ? (
 						<Collapsible>
 							<CollapsibleDefaultTrigger>
@@ -878,7 +908,7 @@ function GroupedConsentScreen({
 								{platformEligible ? (
 									<Text role="body" tone="secondary">
 										{platformPermission
-											? "This resource offers platform administration with separate approval."
+											? "Platform administration requires separate approval."
 											: "This resource does not offer platform administration."}
 									</Text>
 								) : null}
@@ -897,11 +927,6 @@ function GroupedConsentScreen({
 								) : null}
 							</CollapsibleDefaultContent>
 						</Collapsible>
-					) : null}
-					{user?.email ? (
-						<Text role="body" tone="secondary">
-							Signed in as {user.email}
-						</Text>
 					) : null}
 				</CardHeader>
 				<CardContent className="grid grid-cols-1 gap-3">
@@ -942,78 +967,126 @@ function GroupedConsentScreen({
 									</Button>
 								</>
 							) : null}
-							<Text role="body">
-								You can change permissions later by reconnecting this
-								application.
-							</Text>
-							<Text role="body" tone="secondary">
-								Choose Run tasks to let your agent read information, save
-								results and use connected tools. Read only can look things up,
-								but cannot save changes. Administration is not needed to run
-								ordinary tasks.
-							</Text>
-							<div className="flex flex-wrap gap-2">
-								<SegmentedControl
-									ariaLabel="Permission preset"
-									fill
-									value={scopePreset}
-									options={[
-										{ value: "minimal", label: "Minimal" },
-										{ value: "read", label: "Read only" },
-										{ value: "tasks", label: "Run tasks" },
-										{ value: "all", label: "All" },
-										{ value: "custom", label: "Custom" },
-									]}
-									onValueChange={(preset) => {
-										setScopePreset(preset);
-										if (preset !== "custom")
-											setSelectedScopes(
-												selectConsentPreset(selectableScopes, preset),
-											);
-									}}
-								/>
-								<Button
-									variant="ghost"
-									onClick={() => {
-										setScopePreset("custom");
-										setSelectedScopes([]);
-									}}
-								>
-									Deselect all
-								</Button>
-							</div>
-							<Text role="label" tone="secondary">
-								{selectedScopes.length} of {selectableScopes.length} selected
-							</Text>
-							<Text role="body" tone="secondary">
-								{scopePreset === "minimal"
-									? "Minimal only identifies you, lists your organizations and workspaces, and keeps you signed in."
-									: scopePreset === "tasks"
-										? "Run tasks includes read and write access, but not administrative permissions."
-										: scopePreset === "read"
-											? "Read only allows viewing information without changing it."
-											: scopePreset === "all"
-												? "All includes ordinary administrative permissions. Platform administration stays separate."
-												: "Only the selected permissions will be allowed."}
-							</Text>
-							{existingPermissions.length ? (
-								<>
-									<Text role="label">Already allowed</Text>
-									<ConsentPermissionGroups permissions={existingPermissions} />
-									<Text role="label">Additional permissions</Text>
-								</>
+							{consentOptions ? (
+								<Surface className="flex flex-wrap items-center justify-between gap-3 p-3">
+									<div className="grid min-w-0 flex-1 basis-52 gap-0.5">
+										<Text as="h3" role="body" weight="semibold">
+											Organization access
+										</Text>
+										<Text
+											role="body"
+											tone="secondary"
+											className="wrap-anywhere"
+										>
+											{organizationsLoading || directoryLoading
+												? "Loading organizations…"
+												: organizationsError || directoryError
+													? "Could not load organizations."
+													: selectedOrganizationNames.join(", ") ||
+														"Select at least one organization."}
+										</Text>
+									</div>
+									<Button
+										variant="secondary"
+										disabled={Boolean(submitting)}
+										onClick={() => setStep("organizations")}
+									>
+										Choose organizations
+									</Button>
+								</Surface>
 							) : null}
-							<ConsentPermissionGroups
-								permissions={selectableScopes}
-								selectedScopes={selectedScopes}
-								onSelectionChange={(scopes) => {
-									setScopePreset("custom");
-									setSelectedScopes(scopes);
-								}}
-							/>
-							{platformPermission &&
-							platformEligible &&
-							!existingScopes.includes("platform:admin") ? (
+							{selectableScopes.length > 0 ? (
+								<div className="grid gap-2">
+									<Text as="h3" role="body" weight="semibold">
+										{existingPermissions.length
+											? "Additional permissions"
+											: "Access level"}
+									</Text>
+									<SegmentedControl
+										ariaLabel="Permission preset"
+										fill
+										value={scopePreset}
+										options={[
+											{ value: "minimal", label: "Minimal" },
+											{ value: "read", label: "Read only" },
+											{ value: "tasks", label: "Run tasks" },
+											{ value: "all", label: "All" },
+											{ value: "custom", label: "Custom" },
+										]}
+										onValueChange={(preset) => {
+											setScopePreset(preset);
+											if (preset === "custom") {
+												setPermissionsExpanded(true);
+											} else {
+												setSelectedScopes(
+													selectConsentPreset(selectableScopes, preset),
+												);
+											}
+										}}
+									/>
+									<Text role="body" tone="secondary">
+										{PERMISSION_PRESET_DESCRIPTIONS[scopePreset]}
+									</Text>
+									{selectableScopes.some(
+										(permission) =>
+											permission.admin &&
+											selectedScopes.includes(permission.name),
+									) ? (
+										<Text role="body" weight="medium">
+											Includes management permissions.
+										</Text>
+									) : null}
+									<Collapsible
+										open={permissionsExpanded}
+										onOpenChange={setPermissionsExpanded}
+									>
+										<CollapsibleDefaultTrigger className="w-full">
+											Individual permissions · {selectedScopes.length} of{" "}
+											{selectableScopes.length} selected
+										</CollapsibleDefaultTrigger>
+										<CollapsibleDefaultContent className="[&>div]:grid [&>div]:gap-2">
+											<ConsentPermissionGroups
+												permissions={selectableScopes}
+												selectedScopes={selectedScopes}
+												onSelectionChange={(scopes) => {
+													setScopePreset("custom");
+													setSelectedScopes(scopes);
+												}}
+											/>
+											<Button
+												variant="ghost"
+												className="justify-self-start"
+												disabled={selectedScopes.length === 0}
+												onClick={() => {
+													setScopePreset("custom");
+													setSelectedScopes([]);
+												}}
+											>
+												Deselect all
+											</Button>
+										</CollapsibleDefaultContent>
+									</Collapsible>
+								</div>
+							) : consentOptions &&
+							  existingPermissions.length > 0 &&
+							  !canSelectPlatformAdministration ? (
+								<Text role="body" tone="secondary">
+									No additional permissions to choose.
+								</Text>
+							) : null}
+							{existingPermissions.length > 0 ? (
+								<Collapsible>
+									<CollapsibleDefaultTrigger className="w-full">
+										Already allowed · {existingPermissions.length}
+									</CollapsibleDefaultTrigger>
+									<CollapsibleDefaultContent>
+										<ConsentPermissionGroups
+											permissions={existingPermissions}
+										/>
+									</CollapsibleDefaultContent>
+								</Collapsible>
+							) : null}
+							{canSelectPlatformAdministration ? (
 								<div className="grid gap-2">
 									<Checkbox
 										label="Platform administration"
@@ -1029,34 +1102,7 @@ function GroupedConsentScreen({
 									</Text>
 								</div>
 							) : null}
-							<Text role="label">Organization access</Text>
-							{organizationsLoading || directoryLoading ? (
-								<LoadingArea label="Loading your organizations" />
-							) : organizationsError || directoryError ? (
-								<Text role="body" tone="error">
-									Could not load your organizations. Choose organizations to try
-									again.
-								</Text>
-							) : selectedTenantIds.length ? (
-								visibleOrganizations
-									.filter((organization) =>
-										selectedTenantIds.includes(organization.id),
-									)
-									.map((organization) => (
-										<Text key={organization.id} role="body">
-											{organization.name}
-										</Text>
-									))
-							) : (
-								<Text role="body" tone="secondary">
-									Choose an organization before authorizing.
-								</Text>
-							)}
-							<Text role="body" tone="secondary">
-								Authorize allows only the permissions and organizations shown
-								here. You can remove this access in Connected applications.
-							</Text>
-							<div className="flex flex-wrap justify-end gap-2 pt-2">
+							<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
 								<Button
 									variant="outline"
 									disabled={Boolean(submitting)}
@@ -1069,18 +1115,6 @@ function GroupedConsentScreen({
 									}
 								>
 									Cancel
-								</Button>
-								<Button
-									variant="outline"
-									disabled={
-										!consentOptions ||
-										optionsError ||
-										Boolean(submitting) ||
-										approvedPermissions.length === 0
-									}
-									onClick={() => setStep("organizations")}
-								>
-									Choose organizations
 								</Button>
 								<Button
 									disabled={Boolean(submitting) || !canAuthorize}
@@ -1098,7 +1132,6 @@ function GroupedConsentScreen({
 						</>
 					) : step === "organizations" ? (
 						<>
-							<Text role="body">Select the organizations to include.</Text>
 							<Text role="label" tone="secondary">
 								{selectedTenantIds.length} selected · Up to 10
 							</Text>
@@ -1152,27 +1185,31 @@ function GroupedConsentScreen({
 									Retry
 								</Button>
 							) : null}
-							{visibleOrganizations.map((organization) => (
-								<Checkbox
-									key={organization.id}
-									checked={selectedTenantIds.includes(organization.id)}
-									disabled={
-										Boolean(submitting) ||
-										(!selectedTenantIds.includes(organization.id) &&
-											selectedTenantIds.length >= 10)
-									}
-									onCheckedChange={(checked) =>
-										setSelectedTenantIds((current) =>
-											checked
-												? current.includes(organization.id)
-													? current
-													: [...current, organization.id]
-												: current.filter((id) => id !== organization.id),
-										)
-									}
-									label={organization.name}
-								/>
-							))}
+							{visibleOrganizations.length > 0 ? (
+								<Surface className="grid gap-3 p-3">
+									{visibleOrganizations.map((organization) => (
+										<Checkbox
+											key={organization.id}
+											checked={selectedTenantIds.includes(organization.id)}
+											disabled={
+												Boolean(submitting) ||
+												(!selectedTenantIds.includes(organization.id) &&
+													selectedTenantIds.length >= 10)
+											}
+											onCheckedChange={(checked) =>
+												setSelectedTenantIds((current) =>
+													checked
+														? current.includes(organization.id)
+															? current
+															: [...current, organization.id]
+														: current.filter((id) => id !== organization.id),
+												)
+											}
+											label={organization.name}
+										/>
+									))}
+								</Surface>
+							) : null}
 							{!organizationsLoading &&
 							!directoryLoading &&
 							!organizationsError &&
@@ -1182,7 +1219,7 @@ function GroupedConsentScreen({
 									No eligible organizations were found for this account.
 								</Text>
 							) : null}
-							<div className="flex justify-end gap-2 pt-2">
+							<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
 								<Button
 									variant="outline"
 									onClick={() => setStep("permissions")}
@@ -1217,17 +1254,19 @@ function GroupedConsentScreen({
 										: "Selected access"}
 								</Badge>
 							</div>
+							<Surface className="grid gap-0.5 p-3">
+								<Text as="h3" role="body" weight="semibold">
+									Organization access
+								</Text>
+								<Text role="body" className="wrap-anywhere">
+									{selectedOrganizationNames.join(", ")}
+								</Text>
+							</Surface>
+							<Text as="h3" role="body" weight="semibold">
+								Permissions
+							</Text>
 							<ConsentPermissionGroups permissions={approvedPermissions} />
-							{visibleOrganizations
-								.filter((organization) =>
-									selectedTenantIds.includes(organization.id),
-								)
-								.map((organization) => (
-									<Text key={organization.id} role="body">
-										{organization.name}
-									</Text>
-								))}
-							<div className="flex justify-end gap-2.5 pt-2">
+							<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
 								{
 									<Button
 										variant="ghost"
