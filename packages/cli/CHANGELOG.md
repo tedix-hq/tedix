@@ -3,6 +3,26 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.39.0 (2026-11-29)
+
+### Minor Changes
+
+- Run Work through a thread host that uses your own coding-agent subscriptions, starting with a native integration with T3 Code. The dispatcher picks a provider and model from each one's remaining quota, records the thread on the Attempt, recovers a thread after a lost message without starting a duplicate turn, and shows the thread host's health in runner status.
+
+### Patch Changes
+
+- Let managed coding agents run Tedix CLI commands under their admitted Agent-Session in the task's organization, without a separate sign-in.
+- Honor an exact executor and model that an owner sets on a Work Item. The dispatcher routes it only to that executor and model, and admission refuses any other.
+- Add `workModels` to the dispatcher routing settings to pin an exact model for a Work Item on a given executor.
+- Answer a viewer's bounded "Changes" request from a running single-repository lane, limited to that run's own checkout.
+- Wait for the shared source refresh when several checkouts are prepared at once, instead of failing on Git lock files.
+- Back off longer after repeated OpenCode sign-in failures, up to one hour, and recognize revoked refresh tokens as sign-in problems.
+- Ask non-Codex verifiers once to correct an invalid result declaration instead of failing the check.
+- Wait for a Desktop or CLI release only when that app's own source changed.
+- Keep a finished turn's result when reading follow-ups fails at the end of a turn, and retry the read later.
+- Settle as "landed, not verified" when recovery finds landed commits without a valid result declaration, unless the Attempt clearly says the work is done.
+- Check a Work Item's readiness before `tedix work handoff`, and give the receiving agent a bounded brief that lists what it includes and leaves out. A live Attempt's authority does not transfer.
+
 ## 0.38.5 (2026-11-28)
 
 ### Patch Changes
