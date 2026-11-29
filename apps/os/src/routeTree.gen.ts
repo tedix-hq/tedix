@@ -19,6 +19,7 @@ import { Route as SessionChromeFreeRouteImport } from './routes/_session/_chrome
 import { Route as SessionTenantRouteImport } from './routes/_session/_tenant'
 import { Route as SessionAccountRouteImport } from './routes/_session/account'
 import { Route as BlueprintBlueprintIdRouteImport } from './routes/blueprint.$blueprintId'
+import { Route as OauthDesktopRouteImport } from './routes/oauth.desktop'
 import { Route as SIdRouteImport } from './routes/s.$id'
 import { Route as AuthOauthConsentRouteImport } from './routes/_auth.oauth.consent'
 import { Route as CliSessionCliLoginRouteImport } from './routes/_cli-session/cli/login'
@@ -145,6 +146,11 @@ const SessionAccountRoute = SessionAccountRouteImport.update({
 const BlueprintBlueprintIdRoute = BlueprintBlueprintIdRouteImport.update({
   id: '/blueprint/$blueprintId',
   path: '/blueprint/$blueprintId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthDesktopRoute = OauthDesktopRouteImport.update({
+  id: '/oauth/desktop',
+  path: '/oauth/desktop',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SIdRoute = SIdRouteImport.update({
@@ -616,6 +622,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof AuthLoginRoute
   '/account': typeof SessionAccountRouteWithChildren
   '/blueprint/$blueprintId': typeof BlueprintBlueprintIdRoute
+  '/oauth/desktop': typeof OauthDesktopRoute
   '/s/$id': typeof SIdRouteWithChildren
   '/oauth/consent': typeof AuthOauthConsentRoute
   '/cli/login': typeof CliSessionCliLoginRoute
@@ -705,6 +712,7 @@ export interface FileRoutesByTo {
   '/login': typeof AuthLoginRoute
   '/account': typeof SessionAccountRouteWithChildren
   '/blueprint/$blueprintId': typeof BlueprintBlueprintIdRoute
+  '/oauth/desktop': typeof OauthDesktopRoute
   '/s/$id': typeof SIdRouteWithChildren
   '/oauth/consent': typeof AuthOauthConsentRoute
   '/cli/login': typeof CliSessionCliLoginRoute
@@ -793,6 +801,7 @@ export interface FileRoutesById {
   '/_session/_tenant': typeof SessionTenantRouteWithChildren
   '/_session/account': typeof SessionAccountRouteWithChildren
   '/blueprint/$blueprintId': typeof BlueprintBlueprintIdRoute
+  '/oauth/desktop': typeof OauthDesktopRoute
   '/s/$id': typeof SIdRouteWithChildren
   '/_auth/oauth/consent': typeof AuthOauthConsentRoute
   '/_cli-session/cli/login': typeof CliSessionCliLoginRoute
@@ -885,6 +894,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/account'
     | '/blueprint/$blueprintId'
+    | '/oauth/desktop'
     | '/s/$id'
     | '/oauth/consent'
     | '/cli/login'
@@ -974,6 +984,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/account'
     | '/blueprint/$blueprintId'
+    | '/oauth/desktop'
     | '/s/$id'
     | '/oauth/consent'
     | '/cli/login'
@@ -1061,6 +1072,7 @@ export interface FileRouteTypes {
     | '/_session/_tenant'
     | '/_session/account'
     | '/blueprint/$blueprintId'
+    | '/oauth/desktop'
     | '/s/$id'
     | '/_auth/oauth/consent'
     | '/_cli-session/cli/login'
@@ -1151,6 +1163,7 @@ export interface RootRouteChildren {
   SessionRoute: typeof SessionRouteWithChildren
   GuestRoute: typeof GuestRoute
   BlueprintBlueprintIdRoute: typeof BlueprintBlueprintIdRoute
+  OauthDesktopRoute: typeof OauthDesktopRoute
   SIdRoute: typeof SIdRouteWithChildren
 }
 
@@ -1224,6 +1237,13 @@ declare module '@tanstack/react-router' {
       path: '/blueprint/$blueprintId'
       fullPath: '/blueprint/$blueprintId'
       preLoaderRoute: typeof BlueprintBlueprintIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/desktop': {
+      id: '/oauth/desktop'
+      path: '/oauth/desktop'
+      fullPath: '/oauth/desktop'
+      preLoaderRoute: typeof OauthDesktopRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/s/$id': {
@@ -2144,6 +2164,7 @@ const rootRouteChildren: RootRouteChildren = {
   SessionRoute: SessionRouteWithChildren,
   GuestRoute: GuestRoute,
   BlueprintBlueprintIdRoute: BlueprintBlueprintIdRoute,
+  OauthDesktopRoute: OauthDesktopRoute,
   SIdRoute: SIdRouteWithChildren,
 }
 export const routeTree = rootRouteImport

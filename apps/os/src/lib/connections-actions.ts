@@ -7,6 +7,10 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
+import {
+	SESSION_BROKER_AUTHORIZE_PATH,
+	SESSION_BROKER_ORIGIN,
+} from "@tedix/auth/session-broker";
 import { useEffect } from "react";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -160,6 +164,68 @@ export const CONNECT_POPUP_ABANDONED_REASON =
  * outlive the tab that wrote it.
  */
 export const CONNECT_RETURN_TO_KEY = "tedix:oauth-return-to";
+
+function isBrokerAuthorizeUrl(url: URL | null): url is URL {
+	return (
+		url?.origin === SESSION_BROKER_ORIGIN &&
+		url.pathname === SESSION_BROKER_AUTHORIZE_PATH &&
+		!url.username &&
+		!url.password &&
+		!url.hash &&
+		Boolean(url.searchParams.get("intent"))
+	);
+}
+
+/** Move the staged reconnect to the tab that will receive the callback. */
+export function continueDesktopOauth(target: Window): boolean {
+	const parameters = new URLSearchParams(target.location.hash.slice(1));
+	const authorize = URL.parse(parameters.get("authorize") ?? "");
+	const appId = parameters.get("appId");
+	const connectionInstanceId = parameters.get("connectionInstanceId");
+	const nonce = parameters.get("nonce");
+	const ticket = parameters.get("ticket");
+	const returnPath = parameters.get("returnTo") ?? "";
+	const returnTo = URL.parse(returnPath, target.location.origin);
+	try {
+		// Remove the subject-bound ticket from browser history before leaving OS.
+		target.history.replaceState(
+			target.history.state,
+			"",
+			target.location.pathname,
+		);
+		if (
+			!isBrokerAuthorizeUrl(authorize) ||
+			!appId ||
+			!connectionInstanceId ||
+			!nonce ||
+			!ticket ||
+			!returnPath.startsWith("/") ||
+			returnTo?.origin !== target.location.origin ||
+			returnTo.pathname.startsWith("//")
+		)
+			return false;
+		target.sessionStorage.setItem(
+			CONNECT_RETURN_TO_KEY,
+			`${returnTo.pathname}${returnTo.search}${returnTo.hash}`,
+		);
+		if (
+			!keepConnectionFlow(target, {
+				appId,
+				connectionInstanceId,
+				nonce,
+				ticket,
+				effectiveScope: "user",
+			})
+		) {
+			target.sessionStorage.removeItem(CONNECT_RETURN_TO_KEY);
+			return false;
+		}
+		target.location.replace(authorize.href);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 /** Remember the page the connect started from before leaving it. */
 function rememberConnectReturnTo(): void {
@@ -320,6 +386,29 @@ export async function startOauthConnect(input: {
 			: {}),
 		nonce: crypto.randomUUID(),
 	};
+	if (
+		input.effectiveScope === "user" &&
+		input.connectionInstanceId &&
+		input.registrationMode !== "cimd" &&
+		navigator.userAgent.split(" ").includes("TedixDesktopOAuth/1")
+	) {
+		const { pathname, search, hash } = window.location;
+		await stageConnectTicket(flow);
+		const authorize = await resolveAuthorizeUrl(input);
+		if (!flow.ticket || !isBrokerAuthorizeUrl(URL.parse(authorize))) {
+			throw new Error("Could not prepare the connection for your browser.");
+		}
+		const parameters = new URLSearchParams({
+			authorize,
+			appId: flow.appId,
+			connectionInstanceId: input.connectionInstanceId,
+			nonce: flow.nonce,
+			ticket: flow.ticket,
+			returnTo: `${pathname}${search}${hash}`,
+		});
+		window.location.href = `/oauth/desktop#${parameters}`;
+		return;
+	}
 	let popup = openConnectPopup(flow);
 	try {
 		await stageConnectTicket(flow);

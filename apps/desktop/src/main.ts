@@ -77,7 +77,12 @@ import {
 import { lastLine, run } from "./shell";
 import { loadStatus, type Status, summary } from "./status";
 import { bindTrayMenu } from "./tray-menu";
-import { isOsHost, isOsPage, mainPageAllowed } from "./navigation";
+import {
+	isDesktopOauthHandoff,
+	isOsHost,
+	isOsPage,
+	mainPageAllowed,
+} from "./navigation";
 import {
 	downloadPercent,
 	downloadUpdate,
@@ -1422,18 +1427,10 @@ function createMainWindow(): void {
 			})
 			.catch(() => {});
 	});
-	// Google and Apple block sign-in inside an app window: continue in the
-	// person's normal browser instead of showing their refusal page.
-	const leaveForBrowser = (event: Electron.Event, url: string) => {
-		if (mainPageAllowed(url)) return;
-		event.preventDefault();
-		// The page's own buttons for this app, such as Set up this Mac.
-		if (url.startsWith("tedix:")) openAppLink(url);
-		else if (refusesAppWindows(url)) void signIn();
-		else if (/^https?:/.test(url)) void shell.openExternal(url);
-	};
-	view.webContents.on("will-navigate", leaveForBrowser);
-	view.webContents.on("will-redirect", leaveForBrowser);
+	view.webContents.setUserAgent(
+		`${view.webContents.getUserAgent()} TedixDesktop/${app.getVersion()}`,
+	);
+	configureOsNavigation(view.webContents);
 	// Page addresses without anything after `?` or `#`, to trace a sign-in.
 	view.webContents.on("did-navigate", (_event, url, status) => {
 		const page = URL.parse(url);
@@ -1445,10 +1442,6 @@ function createMainWindow(): void {
 			if (settings().host !== page.host) saveSettings({ host: page.host });
 		void readAppSignIn();
 	});
-	// The added name lets the sign-in page tell this app from a browser.
-	view.webContents.setUserAgent(
-		`${view.webContents.getUserAgent()} TedixDesktop/${app.getVersion()}`,
-	);
 	// After an update, the page that was open, behind "Restarting Tedix…"
 	// until it has loaded.
 	const page = restoring?.page;
@@ -1485,8 +1478,7 @@ function openSettings(section?: "this-mac" | "coding-tools"): void {
 		});
 		settingsView = view;
 		const contents = view.webContents;
-		contents.on("will-navigate", leaveSettingsForBrowser);
-		contents.on("will-redirect", leaveSettingsForBrowser);
+		configureOsNavigation(contents);
 		contents.on("before-input-event", (event, input) => {
 			if (input.type === "keyDown" && input.key === "Escape") {
 				event.preventDefault();
@@ -2090,12 +2082,29 @@ function osPageUrl(path: string): string {
 	return `${origin}${path}`;
 }
 
-/**
- * The Settings overlay shows the same Tedix OS page as the main window, so
- * it follows the same rule: the app's own and sign-in addresses stay inside,
- * and everything else goes to the person's browser.
- */
-function leaveSettingsForBrowser(event: Electron.Event, url: string): void {
+function configureOsNavigation(contents: Electron.WebContents): void {
+	contents.setUserAgent(`${contents.getUserAgent()} TedixDesktopOAuth/1`);
+	contents.on("will-navigate", (event, url) => {
+		if (isDesktopOauthHandoff(url, contents.getURL())) {
+			event.preventDefault();
+			void shell.openExternal(url).then(
+				() => log("provider consent: opened the default browser"),
+				() => {
+					log("provider consent: could not open the default browser");
+					void tell(
+						"Could not open your browser",
+						"Try reconnecting the account again.",
+					);
+				},
+			);
+			return;
+		}
+		leaveOsForBrowser(event, url);
+	});
+	contents.on("will-redirect", leaveOsForBrowser);
+}
+
+function leaveOsForBrowser(event: Electron.Event, url: string): void {
 	if (mainPageAllowed(url)) return;
 	event.preventDefault();
 	if (url.startsWith("tedix:")) openAppLink(url);

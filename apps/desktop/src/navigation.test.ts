@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isOsPage, mainPageAllowed } from "./navigation";
+import { isDesktopOauthHandoff, isOsPage, mainPageAllowed } from "./navigation";
+
+test("only an explicit same-origin account reconnect opens the browser handoff", () => {
+	const from = "https://example.os.tedix.dev/account/settings";
+	assert.equal(
+		isDesktopOauthHandoff(
+			"https://example.os.tedix.dev/oauth/desktop#authorize=test",
+			from,
+		),
+		true,
+	);
+	for (const url of [
+		"https://os.tedix.dev/oauth/desktop#authorize=test",
+		"https://example.os.tedix.dev/oauth/desktop",
+		"https://example.os.tedix.dev/oauth/callback#authorize=test",
+		"https://auth.tedix.dev/tedix/session/authorize?intent=test",
+		"https://accounts.google.com/o/oauth2/v2/auth",
+	])
+		assert.equal(isDesktopOauthHandoff(url, from), false);
+});
 
 test("OS links stay in the main view; editors and other sites cannot replace it", () => {
 	for (const url of [

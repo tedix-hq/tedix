@@ -6,6 +6,17 @@ export function isOsPage(url: string): boolean {
 	return target?.protocol === "https:" && isOsHost(target.host);
 }
 
+export function isDesktopOauthHandoff(url: string, from: string): boolean {
+	const target = URL.parse(url);
+	return (
+		isOsPage(url) &&
+		target?.origin === URL.parse(from)?.origin &&
+		target?.pathname === "/oauth/desktop" &&
+		!target.search &&
+		target.hash.startsWith("#authorize=")
+	);
+}
+
 export function mainPageAllowed(url: string): boolean {
 	const target = URL.parse(url);
 	return (

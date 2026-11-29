@@ -16,6 +16,7 @@ import {
 	CONNECT_FLOW_KEY,
 	CONNECTION_COMPLETE_MESSAGE,
 	CONNECTION_FAILED_MESSAGE,
+	continueDesktopOauth,
 	startOauthConnect,
 	startNamedOauthConnect,
 	useConnectionCompleteListener,
@@ -121,6 +122,7 @@ describe("startOauthConnect", () => {
 		href: string;
 		pathname: string;
 		search: string;
+		hash: string;
 	};
 
 	beforeEach(() => {
@@ -144,6 +146,7 @@ describe("startOauthConnect", () => {
 			href: `${ORIGIN}/apps`,
 			pathname: "/apps",
 			search: "?panel=connections",
+			hash: "",
 		};
 		vi.stubGlobal("location", location);
 		vi.stubGlobal(
@@ -293,6 +296,62 @@ describe("startOauthConnect", () => {
 		expect(popup!.closed).toBe(true);
 		expect(location.href).toBe(CONSENT_URL);
 	});
+	it("moves a Desktop reconnect and its return location to the default browser tab", async () => {
+		const connectionInstanceId = "11111111-1111-4111-8111-111111111111";
+		const authorize =
+			"https://auth.tedix.dev/tedix/session/authorize?intent=test";
+		location.hash = "#named-account";
+		vi.stubGlobal("navigator", {
+			userAgent: "TedixDesktop/1.0.0 TedixDesktopOAuth/1",
+		});
+		vi.mocked(fetch).mockResolvedValueOnce(
+			Response.json({ authenticated: true }),
+		);
+		vi.mocked(fetch).mockResolvedValueOnce(Response.json({ url: authorize }));
+		await startOauthConnect({
+			appId: "acme-api",
+			effectiveScope: "user",
+			connectionInstanceId,
+		});
+		expect(open).not.toHaveBeenCalled();
+		expect(stageTicketMock).toHaveBeenCalledWith({
+			appId: "acme-api",
+			scope: "user",
+			connectionInstanceId,
+		});
+		expect(
+			JSON.parse(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body)),
+		).toMatchObject({ connectionInstanceId });
+		expect(window.sessionStorage.getItem(CONNECT_FLOW_KEY)).toBeNull();
+		const handoff = new URL(location.href, ORIGIN);
+		expect(handoff.pathname).toBe("/oauth/desktop");
+		expect(handoff.search).toBe("");
+		const replace = vi.fn();
+		const replaceState = vi.fn();
+		const browser = {
+			location: {
+				origin: handoff.origin,
+				pathname: handoff.pathname,
+				hash: handoff.hash,
+				replace,
+			},
+			history: { state: null, replaceState },
+			sessionStorage: window.sessionStorage,
+		} as unknown as Window;
+		expect(continueDesktopOauth(browser)).toBe(true);
+		expect(replaceState).toHaveBeenCalledWith(null, "", "/oauth/desktop");
+		expect(replace).toHaveBeenCalledWith(authorize);
+		expect(takeConnectionFlow()).toMatchObject({
+			appId: "acme-api",
+			effectiveScope: "user",
+			connectionInstanceId,
+			ticket: "raw-ticket",
+		});
+		expect(window.sessionStorage.getItem(CONNECT_RETURN_TO_KEY)).toBe(
+			"/apps?panel=connections#named-account",
+		);
+	});
+
 	it("keeps a named account selector in its independent popup and Worker request", async () => {
 		const connectionInstanceId = "11111111-1111-4111-8111-111111111111";
 		const started = startOauthConnect({
