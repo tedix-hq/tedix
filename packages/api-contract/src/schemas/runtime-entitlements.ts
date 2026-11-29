@@ -126,6 +126,7 @@ export const RuntimeEntitlementDenialCodeSchema = z.enum([
 	"pricing_unavailable",
 	"model_tier_not_allowed",
 	"work_budget_exhausted",
+	"model_route_unavailable",
 ]);
 
 export type RuntimeEntitlementDenialCode = z.infer<
@@ -157,6 +158,8 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	model_tier_not_allowed: "This model tier is not allowed by the current plan.",
 	work_budget_exhausted:
 		"This Work's credit budget is used up. An owner can raise the budget on the Work Item, its project, case or objective.",
+	model_route_unavailable:
+		"The organization's model route could not serve this request. An organization owner can review its model route settings.",
 };
 
 /** Shared by turn notices and the billing console; the code identifies the exact gate. */
@@ -202,6 +205,14 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			reservationId: z.string().nullable(),
 			expiresAt: z.string().nullable(),
 			estimatedCredits: z.number().int().nonnegative().nullable(),
+			/**
+			 * An organization-key hop: 0 credits, no rate lookup, no wallet
+			 * hold. The plan checks still ran. The call row records
+			 * `tenant_paid` as its cost reason.
+			 */
+			tenantPaid: z.literal(true).optional(),
+			/** The model-route policy revision this admission pinned. */
+			modelRouteRevisionId: z.string().optional(),
 		}),
 		z.object({
 			allowed: z.literal(false),
@@ -216,12 +227,19 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			Boolean(decision.providerApiKey) !==
 				Boolean(decision.providerExecution) ||
 			(decision.providerExecution &&
-				decision.providerExecution.provider !== "azure-openai")
+				!["azure-openai", "tenant"].includes(
+					decision.providerExecution.provider,
+				))
 		)
 			ctx.addIssue({
 				code: "custom",
 				message:
-					"A regional credential requires its exact supported provider execution identity",
+					"A regional or tenant credential requires its exact supported provider execution identity",
+			});
+		if (decision.tenantPaid && !decision.modelRouteRevisionId)
+			ctx.addIssue({
+				code: "custom",
+				message: "A tenant-paid admission records its model-route revision",
 			});
 		const managed = decision.settlementMode === "managed";
 		const financial =
@@ -234,7 +252,8 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			decision.reservationId === null &&
 			decision.expiresAt === null &&
 			decision.estimatedCredits === null;
-		if (managed ? !financial : !empty)
+		// Tenant-paid hops hold no credits: the org's own key pays upstream.
+		if (decision.tenantPaid ? !empty : managed ? !financial : !empty)
 			ctx.addIssue({
 				code: "custom",
 				message: "Settlement mode and reservation evidence disagree",

@@ -311,8 +311,6 @@ export interface ModelCatalogEvaluationInput {
 	 */
 	wiredProviders: ReadonlySet<ModelProviderId>;
 	entitlement: ModelCatalogEntitlementInput;
-	/** Organization `billing_inference_policies.allowed_model_tiers`; null when unset. */
-	orgAllowedTiers: readonly ModelCatalogTier[] | null;
 	/** Set only when a tedi is in scope — otherwise the tedi filters are absent. */
 	tedi: {
 		/** Tedi `billing_inference_policies.allowed_model_tiers`; null when unset. */
@@ -337,7 +335,6 @@ export const MODEL_CATALOG_SOURCES = {
 	providerHealth: "No durable provider-health signal configured",
 	entitlement:
 		"billing_accounts + billing_plan_versions (getRuntimeEntitlement)",
-	orgTiers: "billing_inference_policies.organization.allowed_model_tiers",
 	tediTiers: "billing_inference_policies.tedi.allowed_model_tiers",
 	runtimeProviders:
 		"@tedix/api-contract/schemas/model-catalog AGENT_RUNTIME_AVAILABLE_PROVIDERS",
@@ -349,16 +346,6 @@ export const MODEL_CATALOG_SOURCES = {
 	utilityObserver: "runtime_profiles.config.modelPolicy.observerModelRef",
 	userConversational: "(no store)",
 } as const;
-
-/**
- * Stated in every org-tier explanation. The org-scope ceiling is READ by the
- * admission path but has no write path in the API today: the update contract's
- * `OrganizationMetadataSchema` does not list `aiGatewayPolicy` (zod strips it),
- * and `updateOrganizationMetadata` — the only helper typed to write it — has no
- * callers. Callers must not read "unset" as "an operator chose unrestricted".
- */
-export const ORG_TIER_UNSETTABLE_NOTE =
-	"NOTE: this input has no write path in the API today — UpdateOrganizationInputSchema's OrganizationMetadataSchema omits `aiGatewayPolicy` (zod strips it) and packages/db updateOrganizationMetadata has no callers — so `unset` here means UNSETTABLE, not an operator decision.";
 
 // =============================================================================
 // ENGINE
@@ -458,13 +445,12 @@ function entitlementCheck(
 }
 
 function tierCheck(
-	filter: "org_model_tier" | "tedi_model_tier",
+	filter: "tedi_model_tier",
 	source: string,
 	tiers: readonly ModelCatalogTier[] | null,
 	entry: ModelCatalogEntry,
-	unsettableNote: string | null,
 ): ModelCatalogCheck {
-	const scopeLabel = filter === "org_model_tier" ? "Organization" : "Tedi";
+	const scopeLabel = "Tedi";
 	const input: ModelCatalogCheckInput = {
 		source,
 		configured: tiers !== null,
@@ -476,7 +462,7 @@ function tierCheck(
 			filter,
 			verdict: "not_configured",
 			reason: `${filter}_not_configured`,
-			detail: `${scopeLabel} model-tier policy is not set, so it constrains nothing — this is the enforcer's own behaviour (an unconstrained scope admits every tier), not an operator allowlisting \`${entry.tier}\`.${unsettableNote ? ` ${unsettableNote}` : ""}`,
+			detail: `${scopeLabel} model-tier policy is not set, so it constrains nothing — this is the enforcer's own behaviour (an unconstrained scope admits every tier), not an operator allowlisting \`${entry.tier}\`.`,
 			input,
 		};
 	}
@@ -567,9 +553,11 @@ function callerAuthorityCheck(
 
 /**
  * Evaluate the full filter chain for one catalog entry. Chain order is fixed:
- * provider wiring → provider health → org entitlement → org tier → tedi tier →
+ * provider wiring → provider health → org entitlement → tedi tier →
  * runtime compatibility → caller authority. Every check is recorded; `deniedBy`
  * is the FIRST `deny`, and `allowed` is true only when no check denied.
+ * (The org-scope `aiGatewayPolicy` tier input was removed — it had no write
+ * path, so it could never be an operator decision; Work 2acc5d63.)
  */
 export function evaluateModelCatalogEntry(
 	entry: ModelCatalogEntry,
@@ -579,13 +567,6 @@ export function evaluateModelCatalogEntry(
 		providerWiredCheck(entry, input.wiredProviders),
 		providerHealthCheck(entry),
 		entitlementCheck(input.entitlement),
-		tierCheck(
-			"org_model_tier",
-			MODEL_CATALOG_SOURCES.orgTiers,
-			input.orgAllowedTiers,
-			entry,
-			ORG_TIER_UNSETTABLE_NOTE,
-		),
 	];
 	// Per-tedi filters are ABSENT when no tedi is in scope — never a passing
 	// check over an input that was not read.
@@ -596,7 +577,6 @@ export function evaluateModelCatalogEntry(
 				MODEL_CATALOG_SOURCES.tediTiers,
 				input.tedi.allowedTiers,
 				entry,
-				null,
 			),
 			runtimeCompatibilityCheck(entry, input.tedi.runtimeProviders),
 		);

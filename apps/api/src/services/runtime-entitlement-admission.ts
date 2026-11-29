@@ -33,6 +33,14 @@ import { RuntimeEntitlementDenialCodeSchema } from "@tedix/api-contract/schemas/
 import { recordResidencyExecution } from "@tedix/db/queries/data-residency";
 import { authorizeRuntimeBudget } from "./runtime-budget-admission";
 import { resolveProviderModelRate } from "./provider-model-pricing";
+import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
+import {
+	MODEL_ROUTE_DEFINITION_KEY,
+	parseModelRoutePolicy,
+	tenantModelRouteHops,
+} from "@tedix/api-contract/schemas/model-route";
+import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	safeErrorClassification,
 	safeExceptionTopology,
@@ -144,19 +152,90 @@ export async function authorizeRuntimeInference(
 			(value) => ({ ok: true, value }) as const,
 			(error: unknown) => ({ ok: false, error }) as const,
 		);
-		let residency = await authorizeDataResidency({
-			db: residencyDb,
-			organizationId: input.request.organizationId,
-			execution: identity,
-			masterKey: input.env.SECRETS_MASTER_KEY,
-			now,
-			modality:
-				input.request.metadata?.residencyModality === "image"
-					? "image"
-					: input.request.metadata?.residencyModality === "text"
-						? "text"
-						: "unknown",
-		});
+		// Organization model-route hop: the caller claims the org's own key and
+		// declared origin. Verify against the org's PINNED capability revision —
+		// the run's revision, not the current head — so an override landing
+		// mid-run cannot change what an admitted call does, and a foreign org's
+		// pin resolves to nothing here.
+		let tenantRouteRevisionId: string | null = null;
+		let tenantApiKey: string | null = null;
+		if (identity.provider === "tenant") {
+			const pinned =
+				typeof input.request.metadata?.modelRouteRevisionId === "string"
+					? input.request.metadata.modelRouteRevisionId
+					: null;
+			const resolved = await resolveCapability(
+				residencyDb,
+				input.request.organizationId,
+				"model-route",
+				pinned,
+			);
+			const policy = parseModelRoutePolicy(
+				resolved?.definition?.[MODEL_ROUTE_DEFINITION_KEY],
+			);
+			const hop =
+				policy && resolved?.owner === "organization"
+					? tenantModelRouteHops(policy, identity.requestModel).find(
+							(candidate) => {
+								try {
+									return (
+										new URL(candidate.route.baseUrl).origin ===
+											identity.providerOrigin &&
+										candidate.upstreamModelId === identity.deployment
+									);
+								} catch {
+									return false;
+								}
+							},
+						)
+					: null;
+			if (!hop || !input.env.SECRETS_MASTER_KEY) {
+				return {
+					allowed: false,
+					code: "model_route_unavailable",
+					message:
+						"The organization's model route does not map this request on the pinned revision.",
+					entitlement: null,
+				};
+			}
+			const secret = await getOrgSecret(
+				residencyDb,
+				input.request.organizationId,
+				hop.route.auth.credentialRef,
+			);
+			// Secret rotation keeps calls working; revocation stops them here.
+			if (!secret) {
+				return {
+					allowed: false,
+					code: "model_route_unavailable",
+					message:
+						"The credential reference on the organization's model route does not resolve.",
+					entitlement: null,
+				};
+			}
+			tenantApiKey = await decryptSecret(
+				input.env.SECRETS_MASTER_KEY,
+				input.request.organizationId,
+				secret.encryptedValue,
+			);
+			tenantRouteRevisionId = resolved!.revisionId;
+		}
+		let residency =
+			identity.provider === "tenant"
+				? null
+				: await authorizeDataResidency({
+						db: residencyDb,
+						organizationId: input.request.organizationId,
+						execution: identity,
+						masterKey: input.env.SECRETS_MASTER_KEY,
+						now,
+						modality:
+							input.request.metadata?.residencyModality === "image"
+								? "image"
+								: input.request.metadata?.residencyModality === "text"
+									? "text"
+									: "unknown",
+					});
 		if (residency)
 			identity = freezeProviderExecutionIdentity(residency.member.execution);
 		// AI Gateway prices Azure from Cloudflare's public list; senders override it
@@ -212,8 +291,11 @@ export async function authorizeRuntimeInference(
 			workItemId: input.request.workItemId,
 			traceId: input.request.traceId ?? null,
 			idempotencyKey: input.request.idempotencyKey,
-			settlementMode: mode,
-			billingReservationId: mode === "managed" ? crypto.randomUUID() : null,
+			settlementMode: tenantRouteRevisionId !== null ? "external" : mode,
+			billingReservationId:
+				mode === "managed" && tenantRouteRevisionId === null
+					? crypto.randomUUID()
+					: null,
 			deploymentScope: providerDeploymentScope(identity),
 			authorizedAt: new Date(now).toISOString(),
 			sendBefore: new Date(sendBefore).toISOString(),
@@ -272,18 +354,22 @@ export async function authorizeRuntimeInference(
 		enterPhase("budget_admission");
 		const decision = await authorizeRuntimeBudget({
 			...input,
+			tenantPaid: tenantRouteRevisionId !== null,
 			request: {
 				...budget,
 				provider: identity.provider,
 				model: identity.requestModel,
 			},
-			execution: mode === "managed" ? execution : undefined,
+			execution:
+				mode === "managed" && tenantRouteRevisionId === null
+					? execution
+					: undefined,
 			executionGuard: prepared?.guard,
 			executionPersisted: Boolean(existing),
 			workItemId: input.request.workItemId ?? null,
 		});
 		if (!decision.allowed) return decision;
-		if (!existing && mode !== "managed") {
+		if (!existing && (mode !== "managed" || tenantRouteRevisionId !== null)) {
 			enterPhase("unmanaged_insert");
 			await buildProviderExecutionInsertStatement(
 				input.db,
@@ -292,19 +378,23 @@ export async function authorizeRuntimeInference(
 			);
 		}
 		enterPhase("final_execution_and_residency_reads");
-		const residencyRead = authorizeDataResidency({
-			db: residencyDb,
-			organizationId: candidate.organizationId,
-			execution: identity,
-			masterKey: input.env.SECRETS_MASTER_KEY,
-			now: input.nowMs ?? Date.now(),
-			modality:
-				input.request.metadata?.residencyModality === "image"
-					? "image"
-					: input.request.metadata?.residencyModality === "text"
-						? "text"
-						: "unknown",
-		}).then(
+		const residencyRead = (
+			identity.provider === "tenant"
+				? Promise.resolve(null)
+				: authorizeDataResidency({
+						db: residencyDb,
+						organizationId: candidate.organizationId,
+						execution: identity,
+						masterKey: input.env.SECRETS_MASTER_KEY,
+						now: input.nowMs ?? Date.now(),
+						modality:
+							input.request.metadata?.residencyModality === "image"
+								? "image"
+								: input.request.metadata?.residencyModality === "text"
+									? "text"
+									: "unknown",
+					})
+		).then(
 			(value) => ({ ok: true, value }) as const,
 			(error: unknown) => ({ ok: false, error }) as const,
 		);
@@ -357,6 +447,14 @@ export async function authorizeRuntimeInference(
 		return {
 			...(residency
 				? { providerApiKey: residency.apiKey, providerExecution: identity }
+				: {}),
+			...(tenantRouteRevisionId && tenantApiKey
+				? {
+						providerApiKey: tenantApiKey,
+						providerExecution: identity,
+						tenantPaid: true as const,
+						modelRouteRevisionId: tenantRouteRevisionId,
+					}
 				: {}),
 			...(rate?.status === "resolved"
 				? {

@@ -168,6 +168,9 @@ export async function reserveKernelBilling(
 			metadata: {
 				source: context.source ?? "kernel",
 				residencyModality: modelInputModality(input.body),
+				...(context.modelRouteRevisionId
+					? { modelRouteRevisionId: context.modelRouteRevisionId }
+					: {}),
 			},
 		},
 	});

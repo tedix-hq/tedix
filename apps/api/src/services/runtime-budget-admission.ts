@@ -93,6 +93,12 @@ export async function authorizeRuntimeBudget(input: {
 	executionPersisted?: boolean;
 	/** Spend counts against this Work Item's credit budgets. */
 	workItemId?: string | null;
+	/**
+	 * Organization-key hop (model-route capability): the org's own credential
+	 * pays upstream, so there is no rate lookup and no wallet hold — 0 credits,
+	 * recorded `tenant_paid`. The entitlement and plan checks still run.
+	 */
+	tenantPaid?: boolean;
 	nowMs?: number;
 	preflightOnly?: boolean;
 }): Promise<RuntimeBudgetDecision> {
@@ -132,7 +138,7 @@ export async function authorizeRuntimeBudget(input: {
 	// (the plan's FX rate is applied once the reads return it).
 	const catalogRead = settle(getModelCatalogConfig(input.db));
 	const estimateRead =
-		mode === "managed" && !input.preflightOnly
+		mode === "managed" && !input.preflightOnly && !input.tenantPaid
 			? settle(
 					prepareAiCreditEstimate(input.db, {
 						provider: input.request.provider,
@@ -189,6 +195,9 @@ export async function authorizeRuntimeBudget(input: {
 	const aiGatewayPolicy = resolveAiGatewayAdmissionPolicy(policySources);
 	const catalog = unwrap(await catalogRead);
 	if (
+		// An org-key route maps whatever the org's gateway exposes; catalog
+		// membership and plan model tiers apply to platform-paid models only.
+		!input.tenantPaid &&
 		!aiGatewayModelTierAllowed(
 			input.request.provider,
 			input.request.model,
@@ -277,6 +286,30 @@ export async function authorizeRuntimeBudget(input: {
 	if (!plan) {
 		done("billing_not_configured");
 		return { allowed: false, code: "billing_not_configured", entitlement };
+	}
+	if (input.tenantPaid) {
+		// No credits move: no estimate, no hold. The dispatch fence still writes
+		// so an admission retry stays exact.
+		if (input.execution && !input.executionPersisted) {
+			const written = await buildProviderExecutionInsertStatement(
+				input.db,
+				input.execution,
+				input.executionGuard,
+			);
+			if ((written.meta?.changes ?? 0) <= 0) {
+				done("execution_refused");
+				throw new Error("Execution admission refused by its dispatch guard");
+			}
+		}
+		done("allowed_tenant_paid");
+		return {
+			allowed: true,
+			settlementMode: mode,
+			reservationId: null,
+			expiresAt: null,
+			estimatedCredits: null,
+			tenantPaid: true,
+		};
 	}
 	const estimateAt = Date.now();
 	const credits = unwrap(await estimateRead!)(plan.creditFx);

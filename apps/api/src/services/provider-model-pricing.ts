@@ -164,7 +164,7 @@ export async function priceKernelUsage(
 	// order, so the reported reason is unchanged.
 	const pricedAttempts = await Promise.all(
 		attempts.map((attempt) =>
-			attempt.usage
+			attempt.usage && attempt.identity.provider !== "tenant"
 				? priceProviderUsage(
 						env,
 						{
@@ -178,7 +178,19 @@ export async function priceKernelUsage(
 				: null,
 		),
 	);
+	let tenantPaidAttempts = 0;
 	for (const [index, attempt] of attempts.entries()) {
+		// An org-key hop costs the platform nothing: no rate lookup, recorded
+		// as settled-by-tenant so it neither fails completeness nor bills.
+		if (attempt.identity.provider === "tenant") {
+			if (!attempt.usage) {
+				reason ??= "missing_attempt_usage";
+				continue;
+			}
+			tenantPaidAttempts++;
+			pricedAttemptCount++;
+			continue;
+		}
 		const priced = pricedAttempts[index];
 		if (!attempt.usage || !priced) {
 			reason ??= "missing_attempt_usage";
@@ -214,7 +226,11 @@ export async function priceKernelUsage(
 				: pricedAttemptCount > 0
 					? "partial"
 					: "unknown",
-			reason: complete ? null : (reason ?? "missing_execution_usage"),
+			reason: complete
+				? tenantPaidAttempts > 0
+					? "tenant_paid"
+					: null
+				: (reason ?? "missing_execution_usage"),
 			executionId: attempts.length === 1 ? attempts[0]!.executionId : null,
 			rateVersionId: versions.size === 1 ? [...versions][0]! : null,
 		},

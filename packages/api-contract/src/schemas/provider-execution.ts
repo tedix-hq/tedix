@@ -40,7 +40,7 @@ export function freezeProviderExecutionIdentity(
 }
 export const ProviderExecutionIdentitySchema = z
 	.strictObject({
-		provider: z.enum(["azure-openai", "workers-ai", "typesafe"]),
+		provider: z.enum(["azure-openai", "workers-ai", "typesafe", "tenant"]),
 		requestModel: identifier,
 		autoRouting: AutoRoutingIdentitySchema.optional(),
 		gatewayAccountId: identifier
@@ -63,6 +63,7 @@ export const ProviderExecutionIdentitySchema = z
 			"azure-responses",
 			"workers-ai-chat",
 			"typesafe-systemone",
+			"tenant-chat",
 		]),
 		providerResource: identifier
 			.nullable()
@@ -138,6 +139,31 @@ export const ProviderExecutionIdentitySchema = z
 					code: "custom",
 					message: "TypeSafe execution requires its exact native endpoint",
 				});
+		} else if (value.provider === "tenant") {
+			// An organization model route: direct HTTPS to the org's own gateway.
+			// `providerOrigin` is the route's declared origin; `deployment` is the
+			// upstream model id the org policy maps `requestModel` to.
+			let originOk = false;
+			try {
+				const url = new URL(value.providerOrigin ?? "");
+				originOk = url.protocol === "https:" && !url.username && !url.password;
+			} catch {
+				originOk = false;
+			}
+			if (
+				value.transportKind !== "direct-https" ||
+				value.apiKind !== "tenant-chat" ||
+				value.gatewayAccountId !== null ||
+				value.gatewayId !== null ||
+				value.providerResource !== null ||
+				!originOk ||
+				!value.deployment
+			)
+				ctx.addIssue({
+					code: "custom",
+					message:
+						"Tenant route execution requires its declared https origin and mapped model",
+				});
 		} else if (
 			value.providerResource !== null ||
 			value.providerOrigin !== null ||
@@ -172,7 +198,7 @@ export function providerDeploymentScope(
 				identity.providerOrigin,
 				identity.deployment,
 			])
-		: identity.provider === "typesafe"
+		: identity.provider === "typesafe" || identity.provider === "tenant"
 			? JSON.stringify([
 					identity.provider,
 					identity.transportKind,

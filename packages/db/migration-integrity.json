@@ -2168,6 +2168,10 @@
 		{
 			"name": "20261129114500_model_catalog_auto_fallback/migration.sql",
 			"sha256": "f868004e48f6ba88446d0fdbb17b052136e2740cbe8cc6354e09464bd23f05c6"
+		},
+		{
+			"name": "20261129114707_tenant-provider-execution/migration.sql",
+			"sha256": "465a7f9c4231c068661b6536bbb3674e95caf3a8cc6ba5bfc26d9ba7cf439184"
 		}
 	]
 }

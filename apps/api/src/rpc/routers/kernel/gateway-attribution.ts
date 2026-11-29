@@ -100,6 +100,12 @@ export interface KernelGatewayContext {
 	workItemId?: string;
 	sessionKey?: string;
 	source?: string;
+	/**
+	 * The model-route policy revision this context pinned (organization model
+	 * routes, Work 2acc5d63). Set once at resolution; admission echoes it so a
+	 * run keeps its revision when the org override changes.
+	 */
+	modelRouteRevisionId?: string;
 	billingReservationId?: string;
 	executionId?: string;
 	executionAttempts?: KernelExecutionAttempt[];

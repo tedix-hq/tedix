@@ -12,7 +12,6 @@ import {
 	type ModelCatalogEvaluationInput,
 	type ModelCatalogFilter,
 	ModelCatalogModelSchema,
-	ORG_TIER_UNSETTABLE_NOTE,
 } from "./model-catalog-projection";
 
 const TEST_CATALOG = [
@@ -50,7 +49,6 @@ function input(
 			status: "active",
 			code: null,
 		},
-		orgAllowedTiers: null,
 		tedi: null,
 		callerAuthorityModelRefs: null,
 		...overrides,
@@ -79,7 +77,6 @@ describe("model-catalog projection — shape guarantees", () => {
 				"provider_wired",
 				"provider_health",
 				"org_entitlement",
-				"org_model_tier",
 				"caller_authority",
 			]);
 		}
@@ -112,7 +109,6 @@ describe("model-catalog projection — shape guarantees", () => {
 			"provider_wired",
 			"provider_health",
 			"org_entitlement",
-			"org_model_tier",
 			"tedi_model_tier",
 			"runtime_compatibility",
 			"caller_authority",
@@ -128,7 +124,12 @@ describe("model-catalog projection — shape guarantees", () => {
 	it("every denied model carries the deciding filter, reason and input", () => {
 		const models = evaluateModelCatalog(
 			TEST_CATALOG,
-			input({ orgAllowedTiers: ["frontier"] }),
+			input({
+				tedi: {
+					allowedTiers: ["frontier"],
+					runtimeProviders: ALL_PROVIDERS,
+				},
+			}),
 		);
 		const denied = models.filter((model) => !model.allowed);
 		expect(denied.length).toBeGreaterThan(0);
@@ -151,12 +152,15 @@ describe("model-catalog projection — shape guarantees", () => {
 			WORKERS_ECONOMY,
 			input({
 				wiredProviders: new Set(["azure-openai"]),
-				orgAllowedTiers: ["frontier"],
+				tedi: {
+					allowedTiers: ["frontier"],
+					runtimeProviders: ALL_PROVIDERS,
+				},
 			}),
 		);
 		expect(model.deniedBy?.filter).toBe("provider_wired");
 		// The later denial is still recorded — the chain is complete, not short-circuited.
-		expect(check(model.checks, "org_model_tier")?.verdict).toBe("deny");
+		expect(check(model.checks, "tedi_model_tier")?.verdict).toBe("deny");
 	});
 });
 
@@ -255,38 +259,10 @@ describe("model-catalog projection — entitlement", () => {
 });
 
 describe("model-catalog projection — tier policy", () => {
-	it("an unset org tier policy is `not_configured`, never a silent allow", () => {
-		const model = evaluateModelCatalogEntry(AZURE_FRONTIER, input());
-		const org = check(model.checks, "org_model_tier");
-		expect(org?.verdict).toBe("not_configured");
-		expect(org?.verdict).not.toBe("allow");
-		expect(org?.input.configured).toBe(false);
-		expect(org?.input.expected).toBeNull();
-		// It must SAY the input is unsettable rather than implying an operator
-		// chose "unrestricted".
-		expect(org?.detail).toContain(ORG_TIER_UNSETTABLE_NOTE);
-	});
-
-	it("distinguishes which scope denied — org vs tedi", () => {
-		const orgDenied = evaluateModelCatalogEntry(
-			WORKERS_ECONOMY,
-			input({
-				orgAllowedTiers: ["frontier"],
-				tedi: {
-					allowedTiers: null,
-					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
-				},
-			}),
-		);
-		expect(orgDenied.deniedBy?.filter).toBe("org_model_tier");
-		expect(orgDenied.deniedBy?.input.source).toBe(
-			"billing_inference_policies.organization.allowed_model_tiers",
-		);
-
+	it("a tedi tier policy denial names its scope and source", () => {
 		const tediDenied = evaluateModelCatalogEntry(
 			WORKERS_ECONOMY,
 			input({
-				orgAllowedTiers: null,
 				tedi: {
 					allowedTiers: ["frontier"],
 					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
@@ -300,7 +276,7 @@ describe("model-catalog projection — tier policy", () => {
 		expect(tediDenied.deniedBy?.reason).toBe("model_tier_not_allowed");
 	});
 
-	it("an unset TEDI tier policy carries no unsettable note — it is settable via tedis.update", () => {
+	it("an unset TEDI tier policy is `not_configured`, never a silent allow", () => {
 		const model = evaluateModelCatalogEntry(
 			AZURE_FRONTIER,
 			input({
@@ -310,9 +286,9 @@ describe("model-catalog projection — tier policy", () => {
 				},
 			}),
 		);
-		expect(check(model.checks, "tedi_model_tier")?.detail).not.toContain(
-			ORG_TIER_UNSETTABLE_NOTE,
-		);
+		const tier = check(model.checks, "tedi_model_tier");
+		expect(tier?.verdict).toBe("not_configured");
+		expect(tier?.verdict).not.toBe("allow");
 	});
 });
 
@@ -417,7 +393,12 @@ describe("model-catalog projection — declared image-input capability", () => {
 	it("is a capability, not a filter: it never denies and survives a denial", () => {
 		const denied = evaluateModelCatalogEntry(
 			AZURE_FRONTIER,
-			input({ orgAllowedTiers: ["economy"] }),
+			input({
+				tedi: {
+					allowedTiers: ["economy"],
+					runtimeProviders: ALL_PROVIDERS,
+				},
+			}),
 		);
 		expect(denied.allowed).toBe(false);
 		expect(denied.imageInput).toBe("supported");

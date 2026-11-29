@@ -379,53 +379,18 @@ describe("modelCatalog.list — tier policy matches the enforcer", () => {
 			const entry = findCatalogEntry(model.ref, catalog);
 			expect(entry).toBeDefined();
 			const tierChecksPass = model.checks
-				.filter(
-					(check) =>
-						check.filter === "org_model_tier" ||
-						check.filter === "tedi_model_tier",
-				)
+				.filter((check) => check.filter === "tedi_model_tier")
 				.every((check) => check.verdict !== "deny");
-			expect(tierChecksPass).toBe(
-				aiGatewayModelTierAllowed(
-					model.provider,
-					model.modelId,
-					policy,
-					catalog,
-				),
+			// The org-scope tier input was removed as unsettable (Work 2acc5d63):
+			// the projection reports only the tedi scope.
+			const tediTiersAllowed = aiGatewayModelTierAllowed(
+				model.provider,
+				model.modelId,
+				{ tedi: policy.tedi },
+				catalog,
 			);
+			expect(tierChecksPass).toBe(tediTiersAllowed);
 		}
-	});
-
-	it("names the ORG scope when only the org policy denies", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		seedInferencePolicy({
-			organizationId: ORG,
-			allowedModelTiers: ["frontier"],
-		});
-		const result = await client(ORG).list({ includeDenied: true });
-		const economy = result.models.filter((model) => model.tier === "economy");
-		expect(economy.length).toBeGreaterThan(0);
-		for (const model of economy) {
-			expect(model.deniedBy?.filter).toBe("org_model_tier");
-			expect(model.deniedBy?.input.source).toBe(
-				"billing_inference_policies.organization.allowed_model_tiers",
-			);
-			expect(model.deniedBy?.input.expected).toEqual(["frontier"]);
-			expect(model.deniedBy?.input.observed).toBe("economy");
-		}
-	});
-
-	it("says the org tier input is UNSETTABLE when it is absent, rather than implying an operator allowed everything", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		const result = await client(ORG).list({ includeDenied: true });
-		const orgCheck = result.models[0]?.checks.find(
-			(check) => check.filter === "org_model_tier",
-		);
-		expect(orgCheck?.verdict).toBe("not_configured");
-		expect(orgCheck?.input.configured).toBe(false);
-		expect(orgCheck?.detail).toContain("no write path");
 	});
 });
 
@@ -690,11 +655,16 @@ describe("modelCatalog.list — includeDenied", () => {
 	it("returns only allowed models when includeDenied is false", async () => {
 		seedOrganization(ORG);
 		seedPlanAndAccount(ORG);
+		seedTedi({ id: TEDI, organizationId: ORG });
 		seedInferencePolicy({
 			organizationId: ORG,
+			tediId: TEDI,
 			allowedModelTiers: ["frontier"],
 		});
-		const result = await client(ORG).list({ includeDenied: false });
+		const result = await client(ORG).list({
+			tediId: TEDI,
+			includeDenied: false,
+		});
 		expect(result.models.length).toBeGreaterThan(0);
 		expect(result.models.every((model) => model.allowed)).toBe(true);
 		expect(result.models.length).toBeLessThan(catalog.length);

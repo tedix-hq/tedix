@@ -196,7 +196,6 @@ export async function buildModelCatalogProjection(
 	const evaluated = evaluateModelCatalog(catalog.entries, {
 		wiredProviders: wired,
 		entitlement: entitlementInput(entitlement, nowMs),
-		orgAllowedTiers: allowedTiers(policy.organization),
 		tedi: input.tedi
 			? {
 					allowedTiers: allowedTiers(policy.tedi),

@@ -1,6 +1,15 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
+import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
+import {
+	MODEL_ROUTE_DEFINITION_KEY,
+	parseModelRoutePolicy,
+	tenantModelRouteHops,
+} from "@tedix/api-contract/schemas/model-route";
+import { tenantRouteChatModel } from "@tedix/workers-ai/tenant-route";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import {
@@ -11,6 +20,7 @@ import { withModelFallback } from "@tedix/workers-ai/model-fallback";
 import { kernelFallbackHooks } from "./model-fallback";
 import {
 	azureExecutionIdentity,
+	freezeProviderExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 /** Kernel selections require a published model entry and a configured provider. */
@@ -67,8 +77,164 @@ export async function configuredKernelModel(
 	context?: KernelGatewayContext | string,
 ) {
 	if (isD1CoreStore(env) && !env.DB) return null;
-	const config = await getModelCatalogConfig(coreDb(env));
+	const store = coreDb(env);
+	const config = await getModelCatalogConfig(store);
+	// An organization's model-route override replaces the platform route for
+	// its own runs. The run pins the resolved revision (context), and the
+	// admission fence re-verifies that pin per call — an override landing
+	// mid-run changes nothing the run already selected.
+	const gatewayContext =
+		typeof context === "string" ? { organizationId: context } : context;
+	const ref =
+		typeof (override ?? { modelRef: env.KERNEL_MODEL_REF?.trim() }).modelRef ===
+		"string"
+			? (override ?? { modelRef: env.KERNEL_MODEL_REF?.trim() }).modelRef
+			: null;
+	if (gatewayContext?.organizationId && typeof ref === "string") {
+		const resolved = await resolveCapability(
+			store,
+			gatewayContext.organizationId,
+			"model-route",
+			gatewayContext.modelRouteRevisionId,
+		);
+		if (resolved?.owner === "organization") {
+			gatewayContext.modelRouteRevisionId = resolved.revisionId;
+			const policy = parseModelRoutePolicy(
+				resolved.definition?.[MODEL_ROUTE_DEFINITION_KEY],
+			);
+			const hops = policy ? tenantModelRouteHops(policy, ref) : [];
+			if (hops.length === 0 && !policy?.platformFallback) {
+				// A broken override stops the call; never a silent platform fallback.
+				throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+					message: `Organization model routes do not serve model ${ref}`,
+				});
+			}
+			if (hops.length > 0) {
+				const models: LanguageModelV2[] = [];
+				for (const hop of hops) {
+					const secret = await getOrgSecret(
+						store,
+						gatewayContext.organizationId,
+						hop.route.auth.credentialRef,
+					);
+					if (!secret || !env.SECRETS_MASTER_KEY) {
+						throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+							message:
+								"Organization model route credential reference does not resolve",
+						});
+					}
+					const apiKey = await decryptSecret(
+						env.SECRETS_MASTER_KEY,
+						gatewayContext.organizationId,
+						secret.encryptedValue,
+					);
+					models.push(
+						tenantRouteChatModel({
+							route: hop.route,
+							upstreamModelId: hop.upstreamModelId,
+							apiKey,
+							fetchImpl: tenantKernelFetch(
+								env,
+								gatewayContext,
+								hop.route.baseUrl,
+								ref,
+								hop.upstreamModelId,
+							),
+						}),
+					);
+				}
+				if (policy?.platformFallback) {
+					const platform = kernelModel(env, override, context, config);
+					if (platform) models.push(platform.model as LanguageModelV2);
+				}
+				const model =
+					models.length === 1 ? models[0]! : chainedLanguageModel(models);
+				const selected = {
+					modelRef: ref,
+					model,
+					forOperation: () => selected,
+					pricingIdentity: null,
+					attempts: [] as NonNullable<
+						KernelGatewayContext["executionAttempts"]
+					>,
+				};
+				return selected;
+			}
+		}
+	}
 	return kernelModel(env, override, context, config);
+}
+
+/**
+ * Chain ordered model hops: a failing hop hands the call to the next — the
+ * organization backup chain, then the opt-in platform hop. The last failure
+ * is the error the caller sees.
+ */
+type LanguageModelV2 = Extract<LanguageModel, { specificationVersion: "v2" }>;
+
+function chainedLanguageModel(models: LanguageModelV2[]): LanguageModelV2 {
+	const [first] = models;
+	const attempt =
+		(kind: "doGenerate" | "doStream") =>
+		(options: Parameters<LanguageModelV2["doGenerate"]>[0]) => {
+			const chain = async (remaining: LanguageModelV2[]): Promise<unknown> => {
+				const [head, ...tail] = remaining;
+				try {
+					return await (kind === "doGenerate"
+						? head!.doGenerate(options)
+						: head!.doStream(options));
+				} catch (error) {
+					if (tail.length === 0) throw error;
+					return chain(tail);
+				}
+			};
+			return chain(models);
+		};
+	return {
+		...first!,
+		doGenerate: attempt("doGenerate") as LanguageModelV2["doGenerate"],
+		doStream: attempt("doStream") as LanguageModelV2["doStream"],
+	};
+}
+
+/**
+ * The billing-admitted fetch for a tenant hop: plan/entitlement admission
+ * still runs per call (reserveKernelBilling) under the `tenant` provider
+ * identity, so a revoked plan or route stops the call — while the hop itself
+ * bills 0 credits (`tenant_paid`).
+ */
+function tenantKernelFetch(
+	env: KernelEnv,
+	context: KernelGatewayContext,
+	baseUrl: string,
+	requestModel: string,
+	upstreamModelId: string,
+): typeof fetch {
+	let origin: string;
+	try {
+		origin = new URL(baseUrl).origin;
+	} catch {
+		origin = baseUrl;
+	}
+	const execution = freezeProviderExecutionIdentity({
+		provider: "tenant",
+		requestModel,
+		gatewayAccountId: null,
+		gatewayId: null,
+		transportKind: "direct-https",
+		apiKind: "tenant-chat",
+		providerResource: null,
+		providerOrigin: origin,
+		deployment: upstreamModelId,
+	});
+	return async (url, init) => {
+		await reserveKernelBilling(env, {
+			context,
+			execution,
+			body: init?.body,
+		});
+		return fetch(url, init);
+	};
 }
 
 export async function configuredKernelRouteModel(
@@ -133,6 +299,8 @@ export interface KernelEnv {
 	KERNEL_WORKERS_AI_MODEL?: string;
 	/** Explicit provider/model ref; absent selects Azure terra. */
 	KERNEL_MODEL_REF?: string;
+	/** Decrypts organization model-route credential references. */
+	SECRETS_MASTER_KEY?: string;
 	/**
 	 * Route-pass hedge deadline (ms without a first partial before one identical
 	 * second request starts; `route-planner.ts`). Unset → 5000; `0` disables.
