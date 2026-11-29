@@ -7178,7 +7178,7 @@ export class LaneDispatcher {
 		item: DispatchItem,
 		executor = String(assignedExecutor(item)),
 		policy = this.policy,
-		options?: { explore?: boolean },
+		options?: { explore?: boolean; stick?: boolean },
 	) {
 		const metadata = item.metadata ?? {};
 		return routeLocalWork(
@@ -7210,6 +7210,7 @@ export class LaneDispatcher {
 					(item.workKind !== "research" ||
 						metadata.requiresRepository !== false) &&
 					this.deps.hasRepository(this.options.repo),
+				keepsTool: keepsItsTool(item) || options?.stick === true,
 			},
 			policy,
 			this.availability,
@@ -7312,19 +7313,22 @@ export class LaneDispatcher {
 		now: number,
 	): boolean {
 		const tool = this.policy.tools?.[executor];
+		const budget = this.budgets[executor];
 		return (
 			this.availability[executor]?.available &&
-			(this.budgets[executor]?.backoffUntil ?? 0) <= now &&
+			(budget?.backoffUntil ?? 0) <= now &&
 			!this.unavailable.has(executor) &&
 			(executor === "thread-host" ||
 				tool?.maxRunning === undefined ||
 				load[executor].running < tool.maxRunning) &&
 			// Nearly spent: the decision model weighs load only weakly, so a
-			// tool at the routing file's near-limit is not offered at all.
+			// tool at the routing file's near-limit is not offered at all. A
+			// reading older than signalMaxAgeMs is stale and counts as unknown.
 			!(
-				(this.budgets[executor]?.remainingPercent ?? 100) <=
-					this.policy.nearLimitPercent &&
-				(this.budgets[executor]?.resetAt ?? Infinity) > now
+				budget !== undefined &&
+				now - budget.observedAt <= this.policy.signalMaxAgeMs &&
+				(budget.remainingPercent ?? 100) <= this.policy.nearLimitPercent &&
+				(budget.resetAt ?? Infinity) > now
 			)
 		);
 	}
@@ -8004,7 +8008,11 @@ export class LaneDispatcher {
 			const routed = adopted
 				? (() => {
 						try {
-							return this.route(item, adoptedExecutor, policy);
+							// A resumed session cannot change harness; its Attempt and
+							// lease stay bound to the adopted executor.
+							return this.route(item, adoptedExecutor, policy, {
+								stick: true,
+							});
 						} catch (error) {
 							if (error instanceof LocalExecutorPreflightError) throw error;
 							const metadata = item.metadata ?? {};

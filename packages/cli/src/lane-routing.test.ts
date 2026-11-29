@@ -118,9 +118,20 @@ describe("local capability routing", () => {
 				).executor,
 			).toBe("codex");
 			expect(budget.remainingPercent).toBe(remainingPercent);
-			expect(() =>
+			// Codex in backoff is a first choice, not a cage: an unkept
+			// assignment falls through to the rule's next route.
+			expect(
 				routeLocalWork(
 					{ executor: "codex" },
+					testRoutingPolicy,
+					available,
+					{ codex: { ...budget, backoffUntil: now + 5000 } },
+					now,
+				).executor,
+			).toBe("claude-code");
+			expect(() =>
+				routeLocalWork(
+					{ executor: "codex", keepsTool: true },
 					testRoutingPolicy,
 					available,
 					{ codex: { ...budget, backoffUntil: now + 5000 } },
@@ -354,13 +365,18 @@ describe("local capability routing", () => {
 	});
 	it("never changes a pinned assignment and never downgrades outside the rule", () => {
 		expect(() =>
-			routeLocalWork({ executor: "codex" }, testRoutingPolicy, available, {
-				codex: {
-					observedAt: Date.now(),
-					source: "error",
-					backoffUntil: Date.now() + 5000,
+			routeLocalWork(
+				{ executor: "codex", keepsTool: true },
+				testRoutingPolicy,
+				available,
+				{
+					codex: {
+						observedAt: Date.now(),
+						source: "error",
+						backoffUntil: Date.now() + 5000,
+					},
 				},
-			}),
+			),
 		).toThrow("No eligible");
 		expect(() =>
 			routeLocalWork(
@@ -399,7 +415,7 @@ describe("local capability routing", () => {
 		]) {
 			expect(() =>
 				routeLocalWork(
-					{ executor },
+					{ executor, keepsTool: true },
 					testRoutingPolicy,
 					available,
 					{ [executor]: budget },
@@ -530,6 +546,73 @@ describe("local capability routing", () => {
 				1_000_000,
 			).executor,
 		).toBe("codex");
+	});
+	it("never lets a quota reading older than signalMaxAgeMs block dispatch", () => {
+		const now = 1_000_000;
+		// A saved reading days old whose weekly reset still lies ahead was
+		// kept "fresh" by that reset and skipped every claude-code dispatch.
+		const stale = {
+			observedAt: now - 4 * 86_400_000,
+			source: "native" as const,
+			remainingPercent: 10,
+			resetAt: now + 5 * 60 * 60_000,
+			windows: [
+				{ name: "Weekly", usedPercent: 50, resetAt: now + 5 * 60 * 60_000 },
+			],
+		};
+		expect(
+			routeLocalWork(
+				{ executor: "claude-code", keepsTool: true },
+				testRoutingPolicy,
+				available,
+				{ "claude-code": stale },
+				now,
+			).executor,
+		).toBe("claude-code");
+		// The same shape observed now is a real near-limit and still blocks.
+		expect(() =>
+			routeLocalWork(
+				{ executor: "claude-code", keepsTool: true },
+				testRoutingPolicy,
+				available,
+				{ "claude-code": { ...stale, observedAt: now } },
+				now,
+			),
+		).toThrow(LocalExecutorCapacityError);
+	});
+	it("offers Work whose first-choice tool is in backoff to the next route", () => {
+		const now = 1_000_000;
+		const budgets = {
+			codex: {
+				observedAt: now,
+				source: "error" as const,
+				backoffUntil: now + 4 * 86_400_000,
+			},
+		};
+		const route = routeLocalWork(
+			{ executor: "codex" },
+			testRoutingPolicy,
+			available,
+			budgets,
+			now,
+		);
+		expect(route.executor).toBe("claude-code");
+		expect(route.skipped?.[0]).toContain("codex: budget backoff until");
+		// And it still waits when the rule's other routes cannot take it either.
+		expect(() =>
+			routeLocalWork(
+				{ executor: "codex" },
+				testRoutingPolicy,
+				{
+					...available,
+					"claude-code": { available: false },
+					opencode: { available: false },
+					devin: { available: false },
+				},
+				budgets,
+				now,
+			),
+		).toThrow(LocalExecutorCapacityError);
 	});
 });
 describe("fair test routing", () => {
@@ -693,6 +776,32 @@ describe("budget observations", () => {
 		expect(snapshot.windows?.[1]?.usedPercent).toBeCloseTo(96);
 		expect(nearUsageLimit(snapshot)).toBe(true);
 	});
+	it("lets the measured window usage agree with remainingPercent, not a status warning", () => {
+		// The incident snapshot: status allowed_warning forced 10% left while
+		// the tool's own Weekly window said 50% used.
+		const snapshot = parseBudgetSignal(
+			{
+				status: "allowed_warning",
+				rateLimitType: "seven_day",
+				unifiedWindows: {
+					seven_day: { utilization: 0.5, resetsAt: 1_800_000_000 },
+				},
+			},
+			1000,
+		);
+		expect(snapshot.remainingPercent).toBe(50);
+		expect(snapshot.windows?.[0]?.usedPercent).toBeCloseTo(50);
+		// A hard refusal still counts as fully spent when a window shows room.
+		expect(
+			parseBudgetSignal({
+				status: "rejected",
+				resetsAt: 1_800_000_000,
+				unifiedWindows: {
+					seven_day: { utilization: 0.5, resetsAt: 1_800_000_000 },
+				},
+			}).remainingPercent,
+		).toBe(0);
+	});
 	it("describes plan, each limit with its reset and the tool's own note", () => {
 		const snapshot = parseBudgetSignal(
 			{
@@ -759,7 +868,7 @@ describe("budget observations", () => {
 			expect(persisted.backoffUntil).toBe(122000);
 			expect(() =>
 				routeLocalWork(
-					{ executor: "codex" },
+					{ executor: "codex", keepsTool: true },
 					testRoutingPolicy,
 					available,
 					{ codex: persisted },

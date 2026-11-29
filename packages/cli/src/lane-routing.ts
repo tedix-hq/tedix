@@ -393,7 +393,9 @@ export function parseBudgetSignal(
 	if (usage.plan) snapshot.plan = usage.plan;
 	if (usage.windows.length) snapshot.windows = usage.windows;
 	// A nested report (Claude's unifiedWindows, Codex's per-window entries)
-	// still bounds the snapshot's remaining share for routing.
+	// still bounds the snapshot's remaining share for routing. The measured
+	// windows are the truer share than a coarse status warning, while a hard
+	// refusal counts as fully spent even when a window shows headroom.
 	const floor = usage.windows.reduce<number | undefined>(
 		(best, window) =>
 			window.usedPercent !== undefined
@@ -402,10 +404,10 @@ export function parseBudgetSignal(
 		undefined,
 	);
 	if (floor !== undefined) {
-		snapshot.remainingPercent = Math.min(
-			snapshot.remainingPercent ?? 100,
-			floor,
-		);
+		snapshot.remainingPercent =
+			root.status === "rejected"
+				? Math.min(snapshot.remainingPercent ?? 100, floor)
+				: floor;
 		snapshot.source = "native";
 		const resets = usage.windows
 			.map((window) => window.resetAt)
@@ -645,6 +647,8 @@ interface RoutingWork {
 	capabilities?: string[];
 	machine?: string;
 	requiresRepository?: boolean;
+	/** A person kept this Work on its assigned tool; it never falls through. */
+	keepsTool?: boolean;
 }
 
 /** The first rule a task matches; the last rule takes everything else. */
@@ -743,7 +747,7 @@ export function routeLocalWork(
 	const fallback = policy.rules
 		.flatMap((row) => row.routes)
 		.find((route) => route.executor === executorKind);
-	const routes =
+	const primary =
 		executorKind === "any-local"
 			? rule.routes
 			: executorKind === "thread-host" && assigned.length
@@ -752,7 +756,7 @@ export function routeLocalWork(
 						assigned[0] ??
 							fallback ?? { executor: executorSchema.parse(executorKind) },
 					];
-	if (routes.length === 0)
+	if (primary.length === 0)
 		throw new Error(
 			`No routes configured for ${rule.name}; use --routing-config or TEDIX_LANE_ROUTING_CONFIG to choose executors and models`,
 		);
@@ -761,28 +765,41 @@ export function routeLocalWork(
 		? [work.required]
 		: (policy.workModels ?? []).filter((pin) => pin.workItemId === work.id);
 	const pinnedExecutors = [...new Set(pins.map((pin) => pin.executor))];
+	// An unpinned assignment is a first choice, not a cage: when every route
+	// for the assigned tool is refused on capacity, the rule's other routes
+	// are offered next in their declared order. Work a person kept on its
+	// tool, pinned models and required executors stay on their own route.
+	const spares =
+		executorKind === "any-local" || pins.length || work.keepsTool
+			? []
+			: rule.routes.filter((route) => !primary.includes(route));
 	let capacityPaused = false;
 	let preflightPaused = false;
+	// True when the assigned tool itself cannot start Work (probe or model
+	// failure): the item waits on its own tool or a server reassignment
+	// rather than falling through to a spare route.
+	let stayOnTool = false;
 	const rejected: string[] = [];
 	const candidates: {
-		route: (typeof routes)[number];
+		route: (typeof primary)[number];
 		skipped: string[];
 		model: string | undefined;
 		headroom?: number;
 	}[] = [];
-	for (const route of routes) {
+	const consider = (route: (typeof primary)[number], isPrimary: boolean) => {
 		const pinned = pins.find((pin) => pin.executor === route.executor)?.model;
 		if (pins.length && pinned === undefined) {
 			rejected.push(
 				`${route.executor}: Work ${work.id} pins its model to ${pinnedExecutors.join(", ")}`,
 			);
-			continue;
+			return;
 		}
 		const budget = budgets[route.executor];
+		// Only a reading observed within signalMaxAgeMs counts: an older
+		// quota reading is stale and treated as unknown, however far ahead
+		// its saved window reset lies.
 		const fresh =
-			budget &&
-			(now - budget.observedAt <= policy.signalMaxAgeMs ||
-				(budget.resetAt ?? 0) > now);
+			budget !== undefined && now - budget.observedAt <= policy.signalMaxAgeMs;
 		const model =
 			(route.executor === "thread-host" && route.model
 				? route.model
@@ -798,21 +815,23 @@ export function routeLocalWork(
 		const modelFailure = probe?.modelFailures?.get(model);
 		if (modelFailure) {
 			preflightPaused = true;
+			if (isPrimary) stayOnTool = true;
 			rejected.push(`${route.executor}: ${modelFailure}`);
-			continue;
+			return;
 		}
 		if (!probe?.available) {
 			if (probe?.transient) capacityPaused = true;
 			if (probe?.preflightFailed) preflightPaused = true;
+			if (isPrimary) stayOnTool = true;
 			rejected.push(`${route.executor}: ${probe?.reason ?? "unavailable"}`);
-			continue;
+			return;
 		}
 		if ((budget?.backoffUntil ?? 0) > now) {
 			capacityPaused = true;
 			rejected.push(
 				`${route.executor}: ${budget?.backoffKind === "preparation" ? "native setup" : budget?.backoffKind === "auth" ? "provider sign-in" : "budget"} backoff until ${new Date(budget!.backoffUntil!).toISOString()}`,
 			);
-			continue;
+			return;
 		}
 		// Codex's included allowance excludes backup credits; actual refusals use backoff.
 		if (
@@ -829,7 +848,7 @@ export function routeLocalWork(
 						? ` until ${new Date(budget.resetAt).toISOString()}`
 						: ""),
 			);
-			continue;
+			return;
 		}
 		const capabilities = new Set(route.capabilities ?? []);
 		if (work.machine) capabilities.add(`machine:${work.machine}`);
@@ -842,28 +861,30 @@ export function routeLocalWork(
 		}
 		if (work.capabilities?.some((need) => !capabilities.has(need))) {
 			rejected.push(`${route.executor}: lacks a required runner capability`);
-			continue;
+			return;
 		}
 		let headroom: number | undefined;
 		if (route.executor === "thread-host") {
 			if (work.requiresRepository === false) {
 				rejected.push("thread-host: needs a registered Git project");
-				continue;
+				return;
 			}
 			let selected: ReturnType<typeof parseThreadHostModel>;
 			try {
 				selected = parseThreadHostModel(model);
 			} catch (error) {
+				if (isPrimary) stayOnTool = true;
 				rejected.push(String(error));
-				continue;
+				return;
 			}
 			if (
 				pinned &&
 				pinned !== selected.model &&
 				pinned !== `${selected.provider}/${selected.model}`
 			) {
+				if (isPrimary) stayOnTool = true;
 				rejected.push(`thread-host: Work requires model ${pinned}`);
-				continue;
+				return;
 			}
 			const provider = probe.threadHost?.providers.find(
 				(row) => row.id === selected.provider,
@@ -873,7 +894,7 @@ export function routeLocalWork(
 				rejected.push(
 					`thread-host/${selected.provider}: provider is unavailable`,
 				);
-				continue;
+				return;
 			}
 			const providerBackoff =
 				budget?.providerBackoffs?.[selected.provider]?.backoffUntil ?? 0;
@@ -882,7 +903,7 @@ export function routeLocalWork(
 				rejected.push(
 					`thread-host/${selected.provider}: budget backoff until ${new Date(providerBackoff).toISOString()}`,
 				);
-				continue;
+				return;
 			}
 			headroom = provider.headroom(selected.model, now, policy.signalMaxAgeMs);
 			if (headroom !== undefined && headroom <= policy.nearLimitPercent) {
@@ -890,7 +911,7 @@ export function routeLocalWork(
 				rejected.push(
 					`thread-host/${selected.provider}: ${headroom}% remaining is at or below the near-limit`,
 				);
-				continue;
+				return;
 			}
 		}
 		candidates.push({
@@ -899,7 +920,10 @@ export function routeLocalWork(
 			skipped: [...rejected],
 			model,
 		});
-	}
+	};
+	for (const route of primary) consider(route, true);
+	if (!candidates.length && spares.length && !stayOnTool)
+		for (const route of spares) consider(route, false);
 	if (!candidates.length) {
 		const message =
 			`No eligible local executor for ${rule.name}` +

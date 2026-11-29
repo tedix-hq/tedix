@@ -6949,11 +6949,17 @@ describe("dispatcher admission", () => {
 		};
 		items.push(kept);
 		let now = Date.now();
-		const until = now + 2 * 60 * 60_000;
 		const clock = spyOn(Date, "now").mockImplementation(() => now);
-		deps.budgets = () => ({
-			codex: { observedAt: now, source: "native", backoffUntil: until },
-		});
+		// A probe failure cannot run in-lane on the next route the way a
+		// backoff can, so the failover path still moves the item server-side.
+		deps.available = (executor) =>
+			executor === "codex"
+				? {
+						available: false,
+						transient: true,
+						reason: "codex --version timed out twice",
+					}
+				: { available: true };
 		const moves = () =>
 			events.filter(
 				(event) =>
@@ -6973,7 +6979,8 @@ describe("dispatcher admission", () => {
 					fromExecutor: "codex",
 					reason: "unavailable",
 					minimumIdleMinutes: 5,
-					detail: `Codex is out of credits or at its usage limit until about ${new Date(until).toISOString().slice(11, 16)} UTC`,
+					detail:
+						"Codex cannot take Work: No eligible local executor for general (codex --version timed out twice); assignments and capability requirements retained",
 				},
 			});
 			// The server's reassignment refuses any key besides these.
@@ -6988,6 +6995,42 @@ describe("dispatcher admission", () => {
 		}
 	});
 
+	it("runs waiting Work on the rule's next route while its first-choice tool is in backoff", async () => {
+		const { restart, deps, items, events, dir, config } = fixture({
+			executor: "codex",
+		});
+		const routing = join(dir, "routing.json");
+		writeFileSync(routing, JSON.stringify(testRoutingPolicy));
+		config.routingConfig = routing;
+		items.splice(1);
+		let now = Date.now();
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		deps.budgets = () => ({
+			codex: {
+				observedAt: now,
+				source: "native",
+				backoffUntil: now + 2 * 60 * 60_000,
+			},
+		});
+		const dispatcher = restart();
+		try {
+			await dispatcher.tick();
+			await dispatcher.drain();
+			const starts = events.filter(
+				(event) => event.verb === "start" && event.args[4] === "agent",
+			);
+			// A multi-day backoff is a capacity refusal, not a cage: the item
+			// runs in this lane on the next route its rule offers.
+			expect(starts).toHaveLength(1);
+			expect(starts[0]!.args).toContain("claude-code");
+			expect(events.some((event) => event.verb === "dispatch-reassign")).toBe(
+				false,
+			);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it.each(["quota", "backoff"])(
 		"waits through routing %s pauses without reads and resumes when capacity returns",
 		async (pause) => {
@@ -6996,6 +7039,9 @@ describe("dispatcher admission", () => {
 				executor,
 			});
 			items.splice(1);
+			// Only Work kept on its tool waits out a capacity pause; an unkept
+			// item runs on the rule's next route instead.
+			items[0]!.metadata = { ...items[0]!.metadata, onlyExecutor: true };
 			let now = Date.now();
 			const capacityUntil = now + 60 * 60_000;
 			let capacityReturned = false;
