@@ -220,4 +220,82 @@ describe("MCP audit batch", () => {
 			expect.objectContaining({ organizationId: input.organizationId }),
 		]);
 	});
+
+	it("logs one mcp.telemetry line per event with a hashed actor and only allowlisted metadata", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			const context = createContext([]);
+			context.headers.set("X-Service-Binding", "true");
+			await createClient(context).createTelemetryBatch({
+				organizationId: input.organizationId,
+				events: [
+					{
+						actorId: "private-actor-id",
+						actorType: "user",
+						action: "mcp.tool.error",
+						resourceType: "mcp_tool",
+						resourceId: "search_docs",
+						occurredAt: "2026-11-23T15:00:00.000Z",
+						metadata: {
+							appId: "app-1",
+							durationMs: 12,
+							errorCode: "TIMEOUT",
+							traceId: "trace-1",
+							executionId: "exec-1",
+							status: "error",
+							subjectUserId: "private-actor-id",
+							arguments: { query: "never-log-me" },
+							result: "never-log-me",
+							sessionId: "never-log-me",
+							bodyKeys: ["never-log-me"],
+						},
+					},
+				],
+			});
+			const raw = log.mock.calls.map((call) => String(call[0]));
+			const lines = raw
+				.map((line) => JSON.parse(line) as Record<string, unknown>)
+				.filter((line) => line.event === "mcp.telemetry");
+			const digest = new Uint8Array(
+				await crypto.subtle.digest(
+					"SHA-256",
+					new TextEncoder().encode(`${input.organizationId}:private-actor-id`),
+				),
+			);
+			const actorHash = Array.from(digest.subarray(0, 8), (byte) =>
+				byte.toString(16).padStart(2, "0"),
+			).join("");
+			expect(lines).toEqual([
+				{
+					event: "mcp.telemetry",
+					id: expect.any(String),
+					organizationId: input.organizationId,
+					occurredAt: "2026-11-23T15:00:00.000Z",
+					actorHash,
+					actorType: "user",
+					action: "mcp.tool.error",
+					resourceType: "mcp_tool",
+					toolName: "search_docs",
+					appId: "app-1",
+					durationMs: 12,
+					errorCode: "TIMEOUT",
+					traceId: "trace-1",
+					executionId: "exec-1",
+					status: "error",
+				},
+			]);
+			expect(actorHash).toMatch(/^[0-9a-f]{16}$/);
+			expect(raw.join("\n")).not.toContain("private-actor-id");
+			expect(raw.join("\n")).not.toContain("never-log-me");
+			// The database path still receives the full event until Work 865c00f2.
+			expect(mocks.insertMcpAuditEventsBatch).toHaveBeenCalledWith(context.db, [
+				expect.objectContaining({
+					actorId: "private-actor-id",
+					metadata: expect.objectContaining({ result: "never-log-me" }),
+				}),
+			]);
+		} finally {
+			log.mockRestore();
+		}
+	});
 });

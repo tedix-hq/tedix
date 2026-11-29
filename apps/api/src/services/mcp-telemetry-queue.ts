@@ -168,3 +168,77 @@ export async function processMcpTelemetryBatch(
 	}));
 	return insertMcpAuditEventsBatch(coreDb(env), events);
 }
+
+/**
+ * Operational metadata keys copied into the `mcp.telemetry` log line. Tool
+ * arguments, results and every other key stay out of logs; `bodyKey` and
+ * `bodyBytes` are the R2 spill pointer when metadata was too large to inline.
+ */
+const MCP_TELEMETRY_LOG_METADATA_KEYS = [
+	"appId",
+	"toolName",
+	"durationMs",
+	"errorCode",
+	"executionId",
+	"traceId",
+	"status",
+	"bodyKey",
+	"bodyBytes",
+] as const;
+
+async function hashTelemetryActor(
+	organizationId: string,
+	actorId: string,
+): Promise<string> {
+	const digest = new Uint8Array(
+		await crypto.subtle.digest(
+			"SHA-256",
+			new TextEncoder().encode(`${organizationId}:${actorId}`),
+		),
+	);
+	return Array.from(digest.subarray(0, 8), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+}
+
+/**
+ * Write one `mcp.telemetry` JSON line per event for Workers Logs and the
+ * Logpush archive. The actor is a per-organization hash and metadata is
+ * limited to `MCP_TELEMETRY_LOG_METADATA_KEYS` scalars.
+ */
+export async function emitMcpTelemetryLines(
+	organizationId: string,
+	events: readonly McpTelemetryQueueEvent[],
+): Promise<void> {
+	for (const event of events) {
+		const fields: Record<string, string | number | boolean> = {};
+		for (const key of MCP_TELEMETRY_LOG_METADATA_KEYS) {
+			const value = event.metadata?.[key];
+			if (
+				typeof value === "string" ||
+				typeof value === "number" ||
+				typeof value === "boolean"
+			)
+				fields[key] = value;
+		}
+		if (
+			fields.toolName === undefined &&
+			event.resourceType === "mcp_tool" &&
+			event.resourceId !== undefined
+		)
+			fields.toolName = event.resourceId;
+		console.log(
+			JSON.stringify({
+				event: "mcp.telemetry",
+				id: event.id,
+				organizationId,
+				occurredAt: event.occurredAt,
+				actorHash: await hashTelemetryActor(organizationId, event.actorId),
+				actorType: event.actorType,
+				action: event.action,
+				resourceType: event.resourceType,
+				...fields,
+			}),
+		);
+	}
+}

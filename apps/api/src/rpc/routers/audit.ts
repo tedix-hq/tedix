@@ -34,6 +34,7 @@ import {
 import { spillAuditMetadata } from "../../lib/audit-metadata-spill";
 import {
 	computeTelemetryBatchCorrelation,
+	emitMcpTelemetryLines,
 	enqueueMcpTelemetryBatch,
 } from "../../services/mcp-telemetry-queue";
 import {
@@ -319,6 +320,21 @@ export const createMcpAuditBatch = auditOs.createTelemetryBatch
 				};
 			}),
 		);
+		const queuedEvents = events.map((event) => ({
+			id: event.id,
+			actorId: event.actorId,
+			actorType: event.actorType,
+			action: event.action,
+			resourceType: event.resourceType,
+			...(event.resourceId === undefined
+				? {}
+				: { resourceId: event.resourceId }),
+			...(event.metadata === undefined ? {} : { metadata: event.metadata }),
+			occurredAt: event.occurredAt.toISOString(),
+		}));
+		await emitMcpTelemetryLines(input.organizationId, queuedEvents);
+		// TODO(Work 865c00f2): remove the queue and LOGS_DB write below once the
+		// Logpush archive to EU R2 is live; the log line above replaces it.
 		// Bursty telemetry rides the queue so the request path does no audit
 		// store writes; ids assigned above make a fallback rewrite a no-op.
 		if (context.env.AUTOMATION_EVENTS) {
@@ -326,20 +342,7 @@ export const createMcpAuditBatch = auditOs.createTelemetryBatch
 				await enqueueMcpTelemetryBatch(
 					context.env,
 					input.organizationId,
-					events.map((event) => ({
-						id: event.id,
-						actorId: event.actorId,
-						actorType: event.actorType,
-						action: event.action,
-						resourceType: event.resourceType,
-						...(event.resourceId === undefined
-							? {}
-							: { resourceId: event.resourceId }),
-						...(event.metadata === undefined
-							? {}
-							: { metadata: event.metadata }),
-						occurredAt: event.occurredAt.toISOString(),
-					})),
+					queuedEvents,
 				);
 				return { success: true as const };
 			} catch (error) {
