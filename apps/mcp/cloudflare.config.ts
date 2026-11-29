@@ -65,6 +65,8 @@ export default defineConfig(({ mode }) => {
 							.map((route) => triggers.fetch(route)),
 					}
 				: {}),
+			// Production runs fetch handlers next to the core Postgres database.
+			...(production ? { placement: { region: "aws:eu-central-1" } } : {}),
 			logpush: true,
 			// Workers Cache key: entrypoint, URL, Vary values and ctx.props; caller
 			// scope rides a header and is not part of it. Only the unauthenticated

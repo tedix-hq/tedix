@@ -458,6 +458,10 @@
 	},
 	"env": {
 		"production": {
+			// Run fetch handlers next to the core Postgres database (Frankfurt).
+			"placement": {
+				"region": "aws:eu-central-1",
+			},
 			"secrets": {
 				"required": [
 					"SECRETS_MASTER_KEY",

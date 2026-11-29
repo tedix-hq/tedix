@@ -41,6 +41,7 @@ export default defineConfig(({ mode }) => {
 			limits: { cpuMs: 300_000 },
 			workersDev: productionIngress.workersDev,
 			previewUrls: productionIngress.previewUrls,
+			logpush: true,
 			// The cron only walks the plan while the run state says running.
 			triggers: production
 				? [triggers.scheduled({ schedule: "*/2 * * * *" })]
