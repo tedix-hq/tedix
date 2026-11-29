@@ -64,9 +64,11 @@ for (const store of ["d1", "postgres"] as const) {
 					new URL("../../../packages/db/drizzle-pg", import.meta.url),
 				);
 				for (const name of readdirSync(migrations).sort()) {
-					await fixture.engine.exec(
-						readFileSync(`${migrations}/${name}/migration.sql`, "utf8"),
-					);
+					for (const sql of readFileSync(
+						`${migrations}/${name}/migration.sql`,
+						"utf8",
+					).split("--> statement-breakpoint"))
+						await fixture.engine.exec(sql);
 				}
 				// Any accidental D1 access must fail on the Postgres path.
 				d1 = {

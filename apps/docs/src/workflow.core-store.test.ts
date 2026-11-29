@@ -31,9 +31,11 @@ it.each(["d1", "postgres"] as const)(
 					new URL("../../../packages/db/drizzle-pg", import.meta.url),
 				);
 				for (const directory of readdirSync(migrations).sort())
-					await pg.engine.exec(
-						readFileSync(join(migrations, directory, "migration.sql"), "utf8"),
-					);
+					for (const sql of readFileSync(
+						join(migrations, directory, "migration.sql"),
+						"utf8",
+					).split("--> statement-breakpoint"))
+						await pg.engine.exec(sql);
 				vi.mocked(createCoreStore).mockReturnValue({ db: pg.db, close });
 			}
 			const seed =
