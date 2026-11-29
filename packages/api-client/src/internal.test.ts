@@ -129,6 +129,38 @@ describe("callRpc", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
+	it("supports a per-attempt retryDelayMs callback across multiple 503 retries", async () => {
+		const attempts: number[] = [];
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({ json: { message: "failover 1" } }, { status: 503 }),
+			)
+			.mockResolvedValueOnce(
+				Response.json({ json: { message: "failover 2" } }, { status: 503 }),
+			)
+			.mockResolvedValueOnce(Response.json({ json: { ok: true } }));
+
+		await expect(
+			callRpc<{ ok: boolean }>(
+				"workItems/listAttempts",
+				{ id: "work-1" },
+				{
+					apiUrl: "https://api.tedix.dev",
+					fetch: fetchMock as typeof fetch,
+					retry: 3,
+					retryStatusCodes: [503],
+					retryDelayMs: (attempt) => {
+						attempts.push(attempt);
+						return 0;
+					},
+				},
+			),
+		).resolves.toEqual({ ok: true });
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+		expect(attempts).toEqual([1, 2]);
+	});
+
 	it.each([
 		[401, "UNAUTHORIZED"],
 		[403, "FORBIDDEN"],

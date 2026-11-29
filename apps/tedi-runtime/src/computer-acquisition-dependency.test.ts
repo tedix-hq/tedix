@@ -203,6 +203,120 @@ for (const call of ["uncertain-first", "uncertain-continuation"]) {
 }
 assert.equal(uncertainOpens, 1);
 assert.equal((await uncertain.selected())?.leaseId, "uncertain-lease");
+
+// Transient 503 on Work authority checks: bounded retry resumes the same
+// acquisition; persistent 503 returns durable terminal evidence without
+// creating a replacement lease; non-503 denials still throw.
+{
+	const scope = "failover-authority-scope";
+	let failoverOpens = 0;
+	let authorityMode: "ok" | "unavailable" | "forbidden" = "ok";
+	let readyNow = false;
+	const failoverController = new ComputerEnvironmentController(
+		store,
+		scope,
+		{
+			...actions,
+			open: async () => ({
+				ok: true,
+				leaseId: `failover-lease-${++failoverOpens}`,
+			}),
+			status: async () => ({
+				ok: true,
+				ready: readyNow,
+				workstationLease: {
+					id: "failover-lease-1",
+					status: "active",
+					...work,
+				},
+				readiness: { toolsReady: true, repoReady: readyNow },
+				repoSync: readyNow
+					? { status: "cloned", workdir: "/home/tedi/workstation/repo" }
+					: { status: "syncing" },
+				provisioningFiber: {
+					fiberId: "failover-fiber",
+					status: readyNow ? "completed" : "running",
+				},
+			}),
+		},
+		async () => {
+			await new Promise((resolve) => setTimeout(resolve, 2));
+		},
+		"failover-run",
+		undefined,
+		{
+			budgetMs: 15,
+			now: () => 0,
+			captureAuthority: async () => {
+				if (authorityMode === "unavailable") {
+					throw Object.assign(
+						new Error("RPC workItems/listAttempts failed (503)"),
+						{
+							status: 503,
+							code: "SERVICE_UNAVAILABLE",
+						},
+					);
+				}
+				if (authorityMode === "forbidden") {
+					throw Object.assign(
+						new Error("RPC workItems/listAttempts failed (403)"),
+						{
+							status: 403,
+							code: "FORBIDDEN",
+						},
+					);
+				}
+				return work;
+			},
+		},
+	);
+	const unconfirmed = (await failoverController.open(
+		"repository",
+		"failover-first",
+	)) as Record<string, unknown>;
+	assert.equal(unconfirmed.dependency, "native_readiness_receipt");
+	assert.equal(failoverOpens, 1);
+
+	authorityMode = "unavailable";
+	const terminal = (await failoverController.open(
+		"repository",
+		"failover-followup-503",
+	)) as Record<string, unknown>;
+	assert.equal(terminal.ok, false);
+	assert.equal(terminal.ready, false);
+	assert.equal(terminal.terminal, true);
+	assert.equal(terminal.dependency, "work_authority_read");
+	assert.equal(terminal.status, 503);
+	assert.equal(terminal.retryable, true);
+	assert.equal(terminal.retainedLeaseId, "failover-lease-1");
+	assert.equal(terminal.leaseId, undefined);
+	assert.equal(terminal.cwd, undefined);
+	assert.equal(failoverOpens, 1);
+	assert.equal(
+		(await failoverController.selected())?.leaseId,
+		"failover-lease-1",
+	);
+	assert.equal(values.get(`${scope}:owner`), "failover-run");
+	assert.equal(values.has("computer-acquisition:failover-followup-503"), false);
+
+	authorityMode = "forbidden";
+	await assert.rejects(
+		failoverController.open("repository", "failover-followup-403"),
+		/403/,
+	);
+
+	authorityMode = "ok";
+	readyNow = true;
+	const resumed = (await failoverController.open(
+		"repository",
+		"failover-followup-recovered",
+	)) as Record<string, unknown>;
+	assert.equal(resumed.ok, true);
+	assert.equal(resumed.ready, true);
+	assert.equal(resumed.cwd, "/home/tedi/workstation/repo");
+	assert.equal(failoverOpens, 1);
+}
+
 console.log(
 	"Computer acquisition: settled repository dependency and immutable Attempt continuation pass",
 );

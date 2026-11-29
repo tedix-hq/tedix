@@ -413,6 +413,46 @@ const REPOSITORY_FAILED_INSTRUCTION =
 const UNCONFIRMED_READINESS =
 	"Computer readiness and ownership are unconfirmed after the foreground deadline; reopen this same acquisition, do not reprovision";
 
+function isTransientAuthorityUnavailable(
+	error: unknown,
+	seen = new Set<unknown>(),
+): boolean {
+	if (!error || typeof error !== "object" || seen.has(error)) return false;
+	seen.add(error);
+	const candidate = error as {
+		status?: unknown;
+		code?: unknown;
+		cause?: unknown;
+	};
+	if (candidate.status === 503 || candidate.code === "SERVICE_UNAVAILABLE") {
+		return true;
+	}
+	return candidate.cause !== undefined
+		? isTransientAuthorityUnavailable(candidate.cause, seen)
+		: false;
+}
+
+function workAuthorityUnavailableResult(
+	environment?: ComputerEnvironment,
+	executed?: false,
+) {
+	return {
+		ok: false,
+		ready: false,
+		...(executed === false ? { executed: false } : {}),
+		terminal: true,
+		dependency: "work_authority_read",
+		status: 503,
+		retryable: true,
+		...(environment ? { retainedLeaseId: environment.leaseId } : {}),
+		error:
+			"Work Attempt authority check remained unavailable (HTTP 503 SERVICE_UNAVAILABLE) after bounded retries.",
+		instruction: environment
+			? "Retain the existing acquisition and lease; no replacement was created and readiness is unconfirmed. Retry open_computer with the same arguments once database availability recovers, or stop with this terminal evidence if unavailability persists."
+			: "No computer acquisition was started because Work Attempt authority could not be verified (HTTP 503). Retry open_computer with the same arguments once database availability recovers, or stop with this terminal evidence if unavailability persists.",
+	};
+}
+
 /** One explicit filesystem selection per immutable conversation/Work scope. */
 export class ComputerEnvironmentController {
 	/** Stable identity of this filesystem selection; keys its read evidence. */
@@ -477,7 +517,15 @@ export class ComputerEnvironmentController {
 			let environment = await this.store.get<ComputerEnvironment>(this.key);
 			context.refreshNative = Boolean(environment);
 			context.deadline.check();
-			const work = (await this.acquisition.captureAuthority?.()) ?? null;
+			let work: AcquisitionWorkAuthority | null;
+			try {
+				work = (await this.acquisition.captureAuthority?.()) ?? null;
+			} catch (error) {
+				if (isTransientAuthorityUnavailable(error)) {
+					return workAuthorityUnavailableResult(environment);
+				}
+				throw error;
+			}
 			context.work = work;
 			context.deadline.check();
 			if (
@@ -1285,10 +1333,18 @@ export class ComputerEnvironmentController {
 			return { result: { ok: false, error: "Open a computer first." } };
 		const owner = await this.store.get(`${this.key}:owner`);
 		if (this.ownerRunId && owner !== this.ownerRunId) {
-			const work = await new AcquisitionDeadline(
-				this.acquisition.budgetMs ?? 20_000,
-				this.acquisition.now,
-			).run(Promise.resolve(this.acquisition.captureAuthority?.()));
+			let work: AcquisitionWorkAuthority | null | undefined;
+			try {
+				work = await new AcquisitionDeadline(
+					this.acquisition.budgetMs ?? 20_000,
+					this.acquisition.now,
+				).run(Promise.resolve(this.acquisition.captureAuthority?.()));
+			} catch (error) {
+				if (isTransientAuthorityUnavailable(error)) {
+					return { result: workAuthorityUnavailableResult(environment, false) };
+				}
+				throw error;
+			}
 			if (work)
 				return {
 					result: {

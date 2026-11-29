@@ -130,7 +130,7 @@ export interface RpcCallOptions {
 	signal?: AbortSignal;
 	/** Opt in only when the procedure is read-only or carries an idempotency key. */
 	retry?: number;
-	retryDelayMs?: number;
+	retryDelayMs?: number | ((attempt: number) => number);
 	/** When set, only HTTP failures with one of these statuses can retry. */
 	retryStatusCodes?: readonly number[];
 }
@@ -230,13 +230,19 @@ export async function callRpc<TOutput = unknown>(
 			)
 		: undefined;
 
+	const retryDelayMs = options.retryDelayMs;
 	try {
 		return (await rpcLink.call(segments, input, {
 			context: {
 				...(options.retry === undefined ? {} : { retry: options.retry }),
-				...(options.retryDelayMs === undefined
+				...(retryDelayMs === undefined
 					? {}
-					: { retryDelay: options.retryDelayMs }),
+					: {
+							retryDelay:
+								typeof retryDelayMs === "function"
+									? ({ attempt }: { attempt: number }) => retryDelayMs(attempt)
+									: retryDelayMs,
+						}),
 				...(options.retryStatusCodes === undefined
 					? {}
 					: {

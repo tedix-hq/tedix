@@ -631,6 +631,9 @@ export type StopRuntimeRunResult =
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
 const RPC_TIMEOUT_MS = 15_000;
+const WORK_AUTHORITY_READ_RETRY_COUNT = 3;
+const workAuthorityReadRetryDelayMs = (attempt: number) =>
+	Math.min(2_000, 250 * 2 ** (attempt - 1));
 
 // ── HttpPlatformClient ───────────────────────────────────────────────────────
 
@@ -1220,13 +1223,18 @@ export class HttpPlatformClient implements PlatformClient {
 		data: WorkAttempt[];
 		nextCursor: { at: string; id: string } | null;
 	}> {
-		// Retry a transient read, never substitute cached execution authority.
+		// Retry a transient read across brief database failover, never substitute
+		// cached execution authority.
 		return this.rpc(
 			"workItems",
 			"listAttempts",
 			{ id: params.workItemId, cursor: params.cursor, limit: 100 },
 			RPC_TIMEOUT_MS,
 			[503],
+			{
+				retry: WORK_AUTHORITY_READ_RETRY_COUNT,
+				retryDelayMs: workAuthorityReadRetryDelayMs,
+			},
 		);
 	}
 
@@ -1438,6 +1446,10 @@ export class HttpPlatformClient implements PlatformClient {
 		input: Record<string, unknown>,
 		timeoutMs = RPC_TIMEOUT_MS,
 		retryStatusCodes?: readonly number[],
+		retryOptions?: {
+			retry?: number;
+			retryDelayMs?: number | ((attempt: number) => number);
+		},
 	): Promise<T> {
 		this.requestSignal?.throwIfAborted();
 		const headers = await this.getHeaders();
@@ -1462,7 +1474,15 @@ export class HttpPlatformClient implements PlatformClient {
 			headers,
 			timeoutMs,
 			signal: this.requestSignal,
-			...(retryStatusCodes ? { retry: 1, retryStatusCodes } : {}),
+			...(retryStatusCodes
+				? {
+						retry: retryOptions?.retry ?? 1,
+						...(retryOptions?.retryDelayMs === undefined
+							? {}
+							: { retryDelayMs: retryOptions.retryDelayMs }),
+						retryStatusCodes,
+					}
+				: {}),
 		});
 	}
 

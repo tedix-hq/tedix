@@ -493,11 +493,11 @@ it("forwards a bounded discovery shortlist through the tenant service binding", 
 	);
 });
 
-it("retries a transient Work authority read and returns the fresh response", async () => {
+it("retries a transient Work authority read across brief failover and returns the fresh response", async () => {
 	const requests: string[] = [];
 	const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
 		requests.push(String(init?.body));
-		return requests.length === 1
+		return requests.length <= 3
 			? Response.json(
 					{
 						json: {
@@ -528,12 +528,12 @@ it("retries a transient Work authority read and returns the fresh response", asy
 		workItemId: "fictional-work",
 	});
 	expect(result.data[0]?.id).toBe("fictional-current-attempt");
-	expect(requests).toHaveLength(2);
-	expect(requests[0]).toBe(requests[1]);
+	expect(requests).toHaveLength(4);
+	expect(new Set(requests).size).toBe(1);
 });
 
 it.each([
-	["read", 503, "SERVICE_UNAVAILABLE", 2],
+	["read", 503, "SERVICE_UNAVAILABLE", 4],
 	["read", 403, "FORBIDDEN", 1],
 	["write", 503, "SERVICE_UNAVAILABLE", 1],
 ] as const)(
