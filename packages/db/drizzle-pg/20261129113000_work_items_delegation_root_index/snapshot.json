@@ -1,0 +1,63 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "6f9c2a74-4b7e-4c1a-9d3e-2f8a5b6c7d8e",
+	"prevIds": ["3821f6aa-a8a2-4687-b339-e4072f9011c8"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_items",
+				"idx_work_items_delegation_root"
+			],
+			"writes": [
+				"s|idx|public.idx_work_items_delegation_root",
+				"n|idx|public.idx_work_items_delegation_root",
+				"e|idx|public.idx_work_items_delegation_root",
+				"n|rel|public.idx_work_items_delegation_root"
+			],
+			"reads": [
+				"n|tbl|public.work_items",
+				"n|sch|public",
+				"n|col|public.work_items.org_id",
+				"n|col|public.work_items.delegation_root_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "idx_work_items_delegation_root",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "delegation_root_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"delegation_root_id\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}

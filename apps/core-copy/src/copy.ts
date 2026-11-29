@@ -22,6 +22,7 @@ import {
 	type DeltaPhase,
 	type DeltaProgress,
 } from "./store.ts";
+import { applySchemaScoped, type RolloutOptions } from "./schema-rollout.ts";
 
 type Row = Record<string, unknown>;
 type Scalar = string | number | null;
@@ -89,8 +90,18 @@ export function isD1Overloaded(error: unknown): boolean {
  * name in core_copy_migrations. Already-applied names are skipped, so repeat
  * calls are idempotent. Statements run in file order; a failure mid-migration
  * leaves the ledger untouched and the next call retries that migration.
+ *
+ * With `only`, the call instead takes the guarded additive route in
+ * schema-rollout.ts: only the named certified migrations, only additive
+ * CREATE INDEX/EXTENSION statements, serialized, catalog-validated, and the
+ * ledger records just the names actually applied.
  */
-export async function applySchema(query: PgQuery) {
+export async function applySchema(
+	query: PgQuery,
+	options: { only?: string[] } & RolloutOptions = {},
+) {
+	if (options.only !== undefined)
+		return applySchemaScoped(query, options.only, options);
 	await query(
 		`CREATE TABLE IF NOT EXISTS core_copy_migrations (
 			name text PRIMARY KEY,

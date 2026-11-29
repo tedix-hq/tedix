@@ -22,6 +22,21 @@ export async function inspectPendingMigrations(query: PgQuery) {
 			`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'
 			AND indexname IN ('uniq_org_member_user', 'uniq_org_purpose_active')`,
 		),
+		indexBuilds: await one(
+			`SELECT c.relname AS index_name, t.relname AS table_name, p.phase
+			FROM pg_stat_progress_create_index p
+			JOIN pg_class c ON c.oid = p.index_relid
+			JOIN pg_class t ON t.oid = p.relid`,
+		),
+		unhealthyIndexes: await one(
+			`SELECT c.relname AS index_name, n.nspname AS schema,
+				i.indisready AS ready, i.indisvalid AS valid,
+				pg_get_indexdef(i.indexrelid) AS def
+			FROM pg_index i
+			JOIN pg_class c ON c.oid = i.indexrelid
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE NOT i.indisvalid OR NOT i.indisready`,
+		),
 		duplicateMemberGroups: (
 			await one(
 				`SELECT count(*)::int AS groups, coalesce(sum(n), 0)::int AS rows FROM (

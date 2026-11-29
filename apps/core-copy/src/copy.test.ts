@@ -178,6 +178,264 @@ describe("core-copy worker", () => {
 		}
 	});
 
+	const DELEGATION_ROOT_MIGRATION =
+		"20261129113000_work_items_delegation_root_index";
+	const AUDIT_POLL_MIGRATION =
+		"20261129095736_audit-delivery-outbox-poll-order";
+	const MIXED_MIGRATION = "20261129062012_work_items_delegation_root_index";
+
+	async function rolloutTables(engine: PGlite) {
+		await engine.exec(`CREATE TABLE work_items (
+			org_id text, delegation_root_id text
+		);
+		CREATE TABLE audit_delivery_outbox ("timestamp" timestamptz, id text);
+		CREATE TABLE organizations (id text PRIMARY KEY);
+		CREATE INDEX idx_survives ON organizations (id);`);
+	}
+
+	test("scoped apply rolls out only the named additive migrations", async () => {
+		const engine = new PGlite();
+		try {
+			await rolloutTables(engine);
+			const query = pgliteQuery(engine);
+			const result = await applySchema(query, {
+				only: [DELEGATION_ROOT_MIGRATION, AUDIT_POLL_MIGRATION],
+			});
+			expect(result.applied.sort()).toEqual(
+				[AUDIT_POLL_MIGRATION, DELEGATION_ROOT_MIGRATION].sort(),
+			);
+			const receipts = result.migrations.flatMap((m) => m.statements);
+			expect(receipts.map((r) => r.outcome)).toEqual(["created", "created"]);
+			for (const receipt of receipts) {
+				expect(receipt.ready).toBe(true);
+				expect(receipt.valid).toBe(true);
+				expect(receipt.def).toContain("CREATE INDEX");
+			}
+			// The certified statement executed verbatim, digests are reported,
+			// and the deferred mixed migration is not falsely ledgered.
+			expect(result.migrations[0]!.sha256).toMatch(/^[0-9a-f]{64}$/);
+			const ledger = await engine.query(
+				`SELECT name FROM core_copy_migrations ORDER BY name`,
+			);
+			expect(ledger.rows.map((r) => r.name)).toEqual(
+				[AUDIT_POLL_MIGRATION, DELEGATION_ROOT_MIGRATION].sort(),
+			);
+			const created = await engine.query(
+				`SELECT indexname FROM pg_indexes
+				WHERE indexname IN ('idx_work_items_delegation_root', 'idx_audit_delivery_outbox_timestamp_id')
+				ORDER BY indexname`,
+			);
+			expect(created.rows.map((r) => r.indexname)).toEqual([
+				"idx_audit_delivery_outbox_timestamp_id",
+				"idx_work_items_delegation_root",
+			]);
+			// A second scoped call is a no-op against the ledger.
+			const again = await applySchema(query, {
+				only: [DELEGATION_ROOT_MIGRATION, AUDIT_POLL_MIGRATION],
+			});
+			expect(again.applied).toHaveLength(0);
+			expect(again.alreadyApplied).toBe(2);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply refuses a non-additive migration before any DDL", async () => {
+		const engine = new PGlite();
+		try {
+			await rolloutTables(engine);
+			const query = pgliteQuery(engine);
+			await expect(
+				applySchema(query, {
+					only: [AUDIT_POLL_MIGRATION, MIXED_MIGRATION],
+				}),
+			).rejects.toThrow(/not additive/);
+			// Nothing ran: the additive migration in the same call was not
+			// applied, the ledger was never created, and nothing was dropped.
+			const ledger = await engine.query(
+				`SELECT to_regclass('core_copy_migrations') AS t`,
+			);
+			expect(ledger.rows[0]!.t).toBeNull();
+			const indexes = await engine.query(
+				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_audit_delivery_outbox_timestamp_id'`,
+			);
+			expect(indexes.rows).toHaveLength(0);
+			const kept = await engine.query(
+				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_survives'`,
+			);
+			expect(kept.rows).toHaveLength(1);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply rejects unknown migration names", async () => {
+		const engine = new PGlite();
+		try {
+			await expect(
+				applySchema(pgliteQuery(engine), {
+					only: ["20269999999999_not_a_migration"],
+				}),
+			).rejects.toThrow(/no certified migration/);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply preserves a healthy existing index and ledgers truthfully", async () => {
+		const engine = new PGlite();
+		try {
+			await rolloutTables(engine);
+			await engine.exec(
+				`CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id","delegation_root_id") WHERE "delegation_root_id" IS NOT NULL`,
+			);
+			const result = await applySchema(pgliteQuery(engine), {
+				only: [DELEGATION_ROOT_MIGRATION],
+			});
+			expect(result.applied).toEqual([DELEGATION_ROOT_MIGRATION]);
+			expect(result.migrations[0]!.statements[0]!.outcome).toBe("preserved");
+			const ledger = await engine.query(
+				`SELECT name FROM core_copy_migrations`,
+			);
+			expect(ledger.rows.map((r) => r.name)).toEqual([
+				DELEGATION_ROOT_MIGRATION,
+			]);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply fails closed on a wrong same-name index without dropping it", async () => {
+		const engine = new PGlite();
+		try {
+			await rolloutTables(engine);
+			await engine.exec(
+				`CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id")`,
+			);
+			await expect(
+				applySchema(pgliteQuery(engine), {
+					only: [DELEGATION_ROOT_MIGRATION],
+				}),
+			).rejects.toThrow(/different definition/);
+			const kept = await engine.query(
+				`SELECT indexname, indexdef FROM pg_indexes WHERE indexname = 'idx_work_items_delegation_root'`,
+			);
+			expect(kept.rows).toHaveLength(1);
+			expect(String(kept.rows[0]!.indexdef)).toContain("(org_id)");
+			const ledger = await engine.query(
+				`SELECT count(*)::int AS n FROM core_copy_migrations`,
+			);
+			expect((ledger.rows[0] as { n: number }).n).toBe(0);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply fails closed on an invalid same-name index", async () => {
+		const engine = new PGlite();
+		try {
+			await rolloutTables(engine);
+			await engine.exec(
+				`CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id","delegation_root_id") WHERE "delegation_root_id" IS NOT NULL`,
+			);
+			const baseQuery = pgliteQuery(engine);
+			const query: PgQuery = async (sql, params) => {
+				if (sql.includes("FROM pg_index"))
+					return {
+						rows: [
+							{
+								schema: "public",
+								name: "idx_work_items_delegation_root",
+								ready: false,
+								valid: false,
+								def: "CREATE INDEX idx_work_items_delegation_root ON public.work_items USING btree (org_id, delegation_root_id) WHERE (delegation_root_id IS NOT NULL)",
+							},
+						],
+					};
+				return baseQuery(sql, params);
+			};
+			await expect(
+				applySchema(query, { only: [DELEGATION_ROOT_MIGRATION] }),
+			).rejects.toThrow(/not usable/);
+			const ledger = await engine.query(
+				`SELECT count(*)::int AS n FROM core_copy_migrations`,
+			);
+			expect((ledger.rows[0] as { n: number }).n).toBe(0);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply refuses while an index build is in progress", async () => {
+		const engine = new PGlite();
+		try {
+			await rolloutTables(engine);
+			const baseQuery = pgliteQuery(engine);
+			const query: PgQuery = async (sql, params) => {
+				if (sql.includes("FROM pg_stat_progress_create_index"))
+					return {
+						rows: [
+							{
+								index_name: "idx_work_items_delegation_root",
+								phase: "building index",
+							},
+						],
+					};
+				return baseQuery(sql, params);
+			};
+			await expect(
+				applySchema(query, { only: [DELEGATION_ROOT_MIGRATION] }),
+			).rejects.toThrow(/already in progress/);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("scoped apply serializes on the advisory lock and retries lock waits", async () => {
+		const engine = new PGlite();
+		try {
+			await rolloutTables(engine);
+			const baseQuery = pgliteQuery(engine);
+			const contended: PgQuery = async (sql, params) => {
+				if (sql.includes("pg_try_advisory_lock"))
+					return { rows: [{ locked: false }] };
+				return baseQuery(sql, params);
+			};
+			await expect(
+				applySchema(contended, { only: [AUDIT_POLL_MIGRATION] }),
+			).rejects.toThrow(/advisory lock/);
+
+			let failOnce = true;
+			const query: PgQuery = async (sql, params) => {
+				if (
+					failOnce &&
+					sql.startsWith(
+						'CREATE INDEX "idx_audit_delivery_outbox_timestamp_id"',
+					)
+				) {
+					failOnce = false;
+					throw Object.assign(
+						new Error("canceling statement due to lock timeout"),
+						{ code: "55P03" },
+					);
+				}
+				return baseQuery(sql, params);
+			};
+			const result = await applySchema(query, {
+				only: [AUDIT_POLL_MIGRATION],
+				wait: noWait,
+			});
+			expect(result.applied).toEqual([AUDIT_POLL_MIGRATION]);
+			expect(result.migrations[0]!.statements[0]!.retries).toBe(1);
+			const created = await engine.query(
+				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_audit_delivery_outbox_timestamp_id'`,
+			);
+			expect(created.rows).toHaveLength(1);
+		} finally {
+			await engine.close();
+		}
+	});
+
 	test("copy resumes from its checkpoint after a D1 overload", async () => {
 		const sqlite = seedSource(1100);
 		const engine = new PGlite();

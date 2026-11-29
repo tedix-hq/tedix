@@ -1,6 +1,7 @@
 import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
+import { RolloutError } from "./schema-rollout.ts";
 import {
 	extractBearerToken,
 	secureEqual,
@@ -71,6 +72,8 @@ function portsFor(env: Env): { ports: CopyPorts; end(): Promise<void> } {
 
 function jsonError(error: unknown): Response {
 	const message = error instanceof Error ? error.message : String(error);
+	if (error instanceof RolloutError)
+		return Response.json({ error: message }, { status: error.status });
 	const status = /Unknown copy table|No checkpoint/.test(message) ? 404 : 500;
 	return Response.json({ error: message }, { status });
 }
@@ -79,11 +82,40 @@ export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url);
 		if (url.pathname === "/schema" && request.method === "POST") {
+			// An optional {"only": [migration names]} body takes the guarded
+			// additive rollout; an absent body applies every pending migration.
 			const denied = await requireAdmin(request, env);
 			if (denied) return denied;
+			const body = (await request.json().catch(() => null)) as {
+				only?: unknown;
+			} | null;
+			let only: string[] | undefined;
+			if (body !== null) {
+				const keys = Object.keys(body);
+				const valid =
+					keys.every((key) => key === "only") &&
+					Array.isArray(body.only) &&
+					body.only.length > 0 &&
+					body.only.every(
+						(name): name is string =>
+							typeof name === "string" && name.length > 0,
+					);
+				if (!valid)
+					return Response.json(
+						{
+							error: 'body must be {"only": [migration name, ...]} or empty',
+						},
+						{ status: 400 },
+					);
+				only = body.only as string[];
+			}
 			const { ports, end } = portsFor(env);
 			try {
-				return Response.json(await applySchema(ports.query));
+				const result = await applySchema(ports.query, { only });
+				return Response.json({
+					...result,
+					deployedSha: env.GIT_SHA,
+				});
 			} catch (error) {
 				return jsonError(error);
 			} finally {
