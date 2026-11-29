@@ -211,9 +211,11 @@ export async function lexicalRecall(
 	if (coreStore(db) === "postgres") {
 		if (!parsed.length) return [];
 		const match = sql`to_tsquery('simple', ${parsed.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
-		// idx_memory_facts_recall_content_gin covers exactly this expression; keep
-		// them textually identical or Postgres cannot match the index.
-		const contentVector = sql`to_tsvector('simple', coalesce(${memoryFacts.summary}, '') || E'\\n' || ${memoryFacts.content})`;
+		// Keep the migration-owned vector out of ordinary fact projections. The
+		// fallback expression still matches idx_memory_facts_recall_content_gin.
+		const storedVector = sql`"memory_facts"."recall_vector"`;
+		const fallbackVector = sql`to_tsvector('simple', coalesce(${memoryFacts.summary}, '') || E'\\n' || ${memoryFacts.content})`;
+		const contentVector = sql`coalesce(${storedVector}, ${fallbackVector})`;
 		// The full vector @@ match decomposes into a content match or an
 		// entity-name match, so candidates come from two bounded arms instead of
 		// ranking every organization fact: the GIN content index, and entity
@@ -226,7 +228,8 @@ export async function lexicalRecall(
 		const organizationId = scope.organizationId;
 		const contentMatch = and(
 			eq(memoryFacts.organizationId, organizationId),
-			sql`${contentVector} @@ ${match}`,
+			// Keep both match branches indexable during backfill.
+			sql`(${storedVector} @@ ${match} OR (${storedVector} IS NULL AND ${fallbackVector} @@ ${match}))`,
 		);
 		// Drive from the entity name match so the GIN index bounds the arm;
 		// mentions and resolutions only fan out from the matching entities.
@@ -269,21 +272,11 @@ export async function lexicalRecall(
 				entityArm,
 			);
 		} else {
-			// Live recall caps each arm so one common term cannot feed the full
-			// ranking tens of thousands of rows. Picking the content arm's best
-			// LEXICAL_RECALL_ARM_CANDIDATES needs a fresh to_tsvector for every
-			// organization match, and that dominates the statement's CPU. A term
-			// that most facts contain ("the": the 'simple' parser keeps stop
-			// words) makes Postgres scan the organization and parse each row
-			// twice, once to filter and once to rank. A 64-row sample picks the
-			// plan: when at least half of it matches, the dense arm parses every
-			// organization row once and filters on that vector; otherwise the
-			// sparse arm keeps the GIN-friendly form. Both arms pick the same
-			// rows in the same order; the unchosen one sits behind a one-time
-			// filter and never runs. ORDER BY/LIMIT stay inside each
-			// parenthesized union arm.
+			// A 64-row sample chooses between a tenant scan for common terms and
+			// an indexable filter for sparse terms. Both arms score the same
+			// vectors and apply their own ORDER BY/LIMIT.
 			const sample = db
-				.select({ summary: memoryFacts.summary, content: memoryFacts.content })
+				.select({ contentVector: contentVector.as("content_vector") })
 				.from(memoryFacts)
 				.where(eq(memoryFacts.organizationId, organizationId))
 				.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
@@ -292,7 +285,7 @@ export async function lexicalRecall(
 				db
 					.select({
 						dense:
-							sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE to_tsvector('simple', coalesce(${sample.summary}, '') || E'\\n' || ${sample.content}) @@ ${match}) * 2 >= count(*)`.as(
+							sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE ${sample.contentVector} @@ ${match}) * 2 >= count(*)`.as(
 								"dense",
 							),
 					})

@@ -110,6 +110,9 @@ for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
+		let pgEngine:
+			| Awaited<ReturnType<typeof createPGliteFacade>>["engine"]
+			| undefined;
 		beforeAll(async () => {
 			const parents =
 				"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other'),('citations','Citations','citations'),('ports','Ports','ports')";
@@ -121,6 +124,7 @@ for (const store of ["d1", "postgres"] as const)
 			} else {
 				const fixture = await createPGliteFacade();
 				db = fixture.db;
+				pgEngine = fixture.engine;
 				close = fixture.close;
 				for (const migration of readMigrationFiles({
 					migrationsFolder: fileURLToPath(
@@ -519,6 +523,48 @@ for (const store of ["d1", "postgres"] as const)
 					rows.some((row) => row.factId.startsWith("meridian-noise-")),
 				).toBe(true);
 		});
+		it.runIf(store === "postgres")(
+			"keeps exact lexical ranking during and after vector backfill",
+			async () => {
+				const engine = pgEngine!;
+				await engine.exec(`INSERT INTO organizations (id, name, slug) VALUES ('vector-parity', 'Vector parity', 'vector-parity');
+				ALTER TABLE memory_facts DISABLE TRIGGER memory_facts_set_recall_vector;
+				INSERT INTO memory_facts (id, organization_id, summary, content, fact_type, visibility, valid_from)
+				VALUES ('vector-summary', 'vector-parity', 'Copper', 'meridian notes', 'technical', 'org', NULL),
+					('vector-content', 'vector-parity', NULL, 'meridian copper copper', 'technical', 'org', NULL),
+					('vector-other', 'vector-parity', NULL, 'meridian cargo', 'technical', 'org', NULL),
+					('vector-private', 'vector-parity', NULL, 'meridian copper cargo', 'technical', 'private', NULL),
+					('vector-foreign', 'other', NULL, 'meridian copper cargo', 'technical', 'org', NULL);
+				ALTER TABLE memory_facts ENABLE TRIGGER memory_facts_set_recall_vector`);
+				const scope = { organizationId: "vector-parity" };
+				const search = () =>
+					Promise.all([
+						lexicalRecall(db, scope, "cargo"),
+						lexicalRecall(db, scope, "meridian copper"),
+						lexicalRecall(
+							db,
+							{ ...scope, now: "2026-11-29T20:00:00.000Z" },
+							"copper",
+						),
+					]);
+				const fallback = await search();
+				expect(
+					fallback.map((matches) => matches.map(({ factId }) => factId)),
+				).toEqual([
+					["vector-other"],
+					["vector-content", "vector-summary", "vector-other"],
+					["vector-content", "vector-summary"],
+				]);
+				await engine.exec(
+					"UPDATE memory_facts SET recall_vector = NULL WHERE id = 'vector-content'",
+				);
+				expect(await search()).toEqual(fallback);
+				await engine.exec(
+					"UPDATE memory_facts SET recall_vector = NULL WHERE organization_id = 'vector-parity' AND recall_vector IS NULL",
+				);
+				expect(await search()).toEqual(fallback);
+			},
+		);
 		it("preserves tenant isolation, JSON rows and bounded confidence updates for large ID sets", async () => {
 			const scope = { organizationId: "org" };
 			await createFact(db, {
