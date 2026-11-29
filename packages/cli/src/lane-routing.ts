@@ -96,6 +96,33 @@ export const routingPolicySchema = z.strictObject({
 		.regex(/^[^/\s]+\/[^\s]+$/)
 		.optional(),
 	tedi: tediSlugSchema.optional(),
+	/**
+	 * Exact native model pins for individual Work items. An entry applies
+	 * only when the Work item id and the assigned executor both match; a
+	 * pinned item never runs another executor's model, on allocation or on
+	 * resume.
+	 */
+	workModels: z
+		.array(
+			z.strictObject({
+				workItemId: z.uuid(),
+				executor: executorSchema,
+				model: z.string().min(1),
+			}),
+		)
+		.superRefine((pins, context) => {
+			const seen = new Set<string>();
+			for (const pin of pins) {
+				const key = `${pin.workItemId} on ${pin.executor}`;
+				if (seen.has(key))
+					context.addIssue({
+						code: "custom",
+						message: `Duplicate model pin for ${key}`,
+					});
+				seen.add(key);
+			}
+		})
+		.optional(),
 });
 export type RoutingPolicy = z.infer<typeof routingPolicySchema>;
 export const defaultRoutingPolicy: RoutingPolicy = {
@@ -665,6 +692,11 @@ export function routeLocalWork(
 		throw new Error(
 			`No routes configured for ${rule.name}; use --routing-config or TEDIX_LANE_ROUTING_CONFIG to choose executors and models`,
 		);
+	// Exact Work+executor model pins; Work without a pin routes as before.
+	const pins = (policy.workModels ?? []).filter(
+		(pin) => pin.workItemId === work.id,
+	);
+	const pinnedExecutors = [...new Set(pins.map((pin) => pin.executor))];
 	let capacityPaused = false;
 	let preflightPaused = false;
 	const rejected: string[] = [];
@@ -674,19 +706,27 @@ export function routeLocalWork(
 		model: string | undefined;
 	}[] = [];
 	for (const route of routes) {
+		const pinned = pins.find((pin) => pin.executor === route.executor)?.model;
+		if (pins.length && pinned === undefined) {
+			rejected.push(
+				`${route.executor}: Work ${work.id} pins its model to ${pinnedExecutors.join(", ")}`,
+			);
+			continue;
+		}
 		const budget = budgets[route.executor];
 		const fresh =
 			budget &&
 			(now - budget.observedAt <= policy.signalMaxAgeMs ||
 				(budget.resetAt ?? 0) > now);
 		const model =
-			route.executor === "tedi"
+			pinned ??
+			(route.executor === "tedi"
 				? policy.tedi
 				: route.executor === "opencode"
 					? (policy.opencodeModel ??
 						route.model ??
 						rule.routes.find((r) => r.executor === "opencode")?.model)
-					: route.model;
+					: route.model);
 		const probe = available[route.executor];
 		const modelFailure = probe?.modelFailures?.get(model);
 		if (modelFailure) {

@@ -1311,6 +1311,12 @@ class RestartResumeFallback extends Error {
 		);
 	}
 }
+/**
+ * A native session reported a different model than the exact one pinned for
+ * this Work item; unlike a native setup failure it says nothing about the
+ * executor's health, so it never feeds its usage-limit backoff.
+ */
+class ModelPinMismatchError extends Error {}
 
 function permanentSkillProofFailure(error: unknown): boolean {
 	if (!(error instanceof CliReadError)) return false;
@@ -7113,6 +7119,9 @@ export class LaneDispatcher {
 		if (
 			!clefDecides(this.policy) ||
 			keepsItsTool(item) ||
+			(this.policy.workModels ?? []).some(
+				(pin) => pin.workItemId === item.id,
+			) ||
 			verificationPlan(item) ||
 			(receipt?.reason === "chosen" && receipt.version === item.version) ||
 			// This revision's last start was refused as not startable (approval,
@@ -7745,6 +7754,18 @@ export class LaneDispatcher {
 					}
 				: routed;
 			const executor = selection.executor;
+			// Exact Work+executor model pin; every thread allocation below —
+			// allocation, resume and adopted resume — must report this model.
+			const modelPins = (policy.workModels ?? []).filter(
+				(pin) => pin.workItemId === item.id,
+			);
+			const pinnedModel = modelPins.find(
+				(pin) => pin.executor === executor,
+			)?.model;
+			if (adopted && modelPins.length && !pinnedModel)
+				throw new RestartResumeFallback(
+					`its model pin names ${[...new Set(modelPins.map((pin) => pin.executor))].join(", ")}`,
+				);
 			receipt.model = selection.model;
 			receipt.routing = (adopted && previous?.routing) || {
 				at: new Date().toISOString(),
@@ -8086,8 +8107,8 @@ export class LaneDispatcher {
 				organization:
 					this.options.scope[this.options.scope.indexOf("--organization") + 1]!,
 			};
-			const prepareThread = (resume?: string) =>
-				this.deps.thread(
+			const prepareThread = async (resume?: string) => {
+				const thread = await this.deps.thread(
 					repo,
 					executor,
 					selection.model,
@@ -8100,6 +8121,16 @@ export class LaneDispatcher {
 					},
 					selection,
 				);
+				if (
+					pinnedModel &&
+					thread.model !== pinnedModel &&
+					`${thread.modelProvider}/${thread.model}` !== pinnedModel
+				)
+					throw new ModelPinMismatchError(
+						`${executor} session ${thread.thread.id} resolved ${thread.modelProvider}/${thread.model}, not the pinned ${pinnedModel} for Work ${item.id}; no model turn launched`,
+					);
+				return thread;
+			};
 			const fresh = () => prepareThread();
 			let thread = await (
 				adopted
@@ -8122,6 +8153,10 @@ export class LaneDispatcher {
 								try {
 									return await prepareThread(previousSession);
 								} catch (error) {
+									if (error instanceof ModelPinMismatchError) {
+										sessionRecovery = `Retained ${executor} session ${previousSession} does not run the pinned model ${pinnedModel}; started a fresh session before admission.`;
+										return fresh();
+									}
 									if (executor !== "devin" || !isDevinSessionBusy(error))
 										throw error;
 									sessionRecovery = `Devin session ${previousSession} is held by another process. Started a fresh session before admission; no Attempt retry was consumed and the other process was left running.`;
@@ -8130,7 +8165,7 @@ export class LaneDispatcher {
 							}, fresh)
 						: fresh()
 			).catch((error) => {
-				if (!adopted) {
+				if (!adopted && !(error instanceof ModelPinMismatchError)) {
 					this.recordLimit(executor, String(error), "preparation");
 					this.ownToolUnavailableSince ??= Date.now();
 				}

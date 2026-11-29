@@ -68,7 +68,14 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			executor: LocalExecutor;
 			resume?: string;
 			settings?: LaneExecutionSettings;
+			model: string;
 		}>,
+		threadModel: undefined as
+			| ((
+					model: string | undefined,
+					resume: string | undefined,
+			  ) => string | undefined)
+			| undefined,
 		launches: [] as string[][],
 		events: [] as string[],
 		items: undefined as DispatchItem[] | undefined,
@@ -115,7 +122,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			thread: async (_repo, executor, model, resume, _env, settings) => {
 				control.events.push("native");
 				if (control.nativeError) throw control.nativeError;
-				control.threads.push({ executor, resume, settings });
+				const reported =
+					control.threadModel?.(model, resume) ??
+					model?.split("/").at(-1) ??
+					"test-model";
+				control.threads.push({ executor, resume, settings, model: reported });
 				if (resume && control.missing) throw new Error("rollout not found");
 				return {
 					thread: {
@@ -126,7 +137,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 								: `33333333-3333-4333-8333-${String(++sequence).padStart(12, "0")}`),
 						cliVersion: "1.2.3",
 					},
-					model: model?.split("/").at(-1) ?? "test-model",
+					model: reported,
 					modelProvider: executor === "opencode" ? "example" : "test-provider",
 				};
 			},
@@ -189,11 +200,13 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						args[4] === "agent"
 							? { principalKey: "local-acme" }
 							: {
-									workItem: target,
+									workItem: {
+										...target,
+										orgId: "55555555-5555-4555-8555-555555555555",
+									},
 									attempt: {
-										id: control.items
-											? `attempt-${target.id}`
-											: "prior-attempt",
+										id: "44444444-4444-4444-8444-444444444444",
+										executorId: "local-acme",
 										expiresAt: new Date(Date.now() + 300000).toISOString(),
 									},
 								};
@@ -316,7 +329,7 @@ it("persists rate-limit cooldown across restarts and routes the next turn elsewh
 	expect(receipt.phase).toBe("deferred");
 	control.history = [
 		{
-			id: "prior-attempt",
+			id: receipt.attemptId,
 			outcome: "failed",
 			externalSessionKey: receipt.session,
 		},
@@ -342,7 +355,7 @@ it("resumes interrupted native state, allocating fresh only when that rollout is
 	expect(receipt.outcome).toBe("expired");
 	control.history = [
 		{
-			id: "prior-attempt",
+			id: receipt.attemptId,
 			outcome: "expired",
 			externalSessionKey: receipt.session,
 		},
@@ -405,7 +418,7 @@ it("readmits with fresh identity when a rollout disappears after allocation", as
 	expect(receipt.phase).toBe("deferred");
 	control.history = [
 		{
-			id: "prior-attempt",
+			id: receipt.attemptId,
 			outcome: "failed",
 			externalSessionKey: receipt.session,
 		},
@@ -875,4 +888,135 @@ it("reloads routing changes before a direct startRequested admission", async () 
 	expect(f.control.threads[0]!.settings?.effort).toBe("max");
 	const args = f.control.launches[0]!;
 	expect(args[args.indexOf("--reasoning") + 1]).toBe("max");
+});
+
+const pinRouting = (
+	dir: string,
+	workModels: Array<{ workItemId: string; executor: string; model: string }>,
+) => {
+	const path = join(dir, "routing.json");
+	const policy = JSON.parse(readFileSync(path, "utf8"));
+	policy.workModels = workModels;
+	writeFileSync(path, JSON.stringify(policy));
+	return policy;
+};
+
+it("runs a model-pinned Work item on its exact executor with the pinned model", async () => {
+	const { dir, item, control, create } = fixture();
+	item.executorId = "devin";
+	item.metadata = { ...item.metadata, requiresRepository: false };
+	pinRouting(dir, [
+		{
+			workItemId: item.id,
+			executor: "devin",
+			model: "claude-opus-5-5-medium",
+		},
+	]);
+	const dispatcher = create({ executor: "devin" });
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(control.threads.map((thread) => thread.executor)).toEqual(["devin"]);
+	expect(control.launches).toHaveLength(1);
+	const args = control.launches[0]!;
+	expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5-medium");
+});
+
+it("fails closed without a native session when a pinned Work item reaches another executor", async () => {
+	const { dir, item, control, create } = fixture();
+	item.executorId = "codex";
+	pinRouting(dir, [
+		{
+			workItemId: item.id,
+			executor: "devin",
+			model: "claude-opus-5-5-medium",
+		},
+	]);
+	const dispatcher = create({ executor: "codex" });
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(control.threads).toHaveLength(0);
+	expect(control.launches).toHaveLength(0);
+	expect(control.events).not.toContain("native");
+	expect(control.events).not.toContain("start");
+	const receipt = JSON.parse(
+		readFileSync(join(dir, "codex", `${item.id}-1.json`), "utf8"),
+	);
+	expect(receipt.phase).toBe("deferred");
+	expect(receipt.note).toContain("pins its model to devin");
+});
+
+const interruptedPinRun = async (
+	f: ReturnType<typeof fixture>,
+	model?: (
+		model: string | undefined,
+		resume: string | undefined,
+	) => string | undefined,
+) => {
+	const { dir, item, control, create } = f;
+	item.executorId = "devin";
+	item.metadata = { ...item.metadata, requiresRepository: false };
+	pinRouting(dir, [
+		{
+			workItemId: item.id,
+			executor: "devin",
+			model: "claude-opus-5-5-medium",
+		},
+	]);
+	control.stopped = true;
+	control.exit = 1;
+	const laneDir = join(dir, "devin");
+	const dispatcher = create({ executor: "devin" }, laneDir);
+	const receiptFile = join(laneDir, `${item.id}-1.json`);
+	await dispatcher.tick();
+	await dispatcher.drain();
+	const receipt = JSON.parse(readFileSync(receiptFile, "utf8"));
+	expect(receipt.outcome).toBe("expired");
+	control.history = [
+		{
+			id: receipt.attemptId,
+			outcome: "expired",
+			externalSessionKey: receipt.session,
+		},
+	];
+	control.stopped = false;
+	control.exit = 0;
+	control.threadModel = model;
+	receipt.recheckAt = 0;
+	writeFileSync(receiptFile, JSON.stringify(receipt));
+	await dispatcher.tick();
+	await dispatcher.drain();
+	return { receipt };
+};
+
+it("resumes a pinned Work item's session that still reports the pinned model", async () => {
+	const f = fixture();
+	const { control } = f;
+	const { receipt } = await interruptedPinRun(f);
+	// The retained session reported the pinned model and was resumed.
+	expect(control.threads).toHaveLength(2);
+	expect(control.threads[1]?.executor).toBe("devin");
+	expect(control.threads[1]?.resume).toBe(
+		receipt.session.slice("devin:".length),
+	);
+	expect(control.threads[1]?.model).toBe("claude-opus-5-5-medium");
+	const args = control.launches.at(-1)!;
+	expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5-medium");
+});
+
+it("starts a fresh pinned session when a retained session reports another model", async () => {
+	const f = fixture();
+	const { control } = f;
+	// The retained session kept its earlier model: it is not continued.
+	const { receipt } = await interruptedPinRun(f, (_model, resume) =>
+		resume ? "unpinned-model" : undefined,
+	);
+	expect(control.threads).toHaveLength(3);
+	expect(control.threads[1]?.resume).toBe(
+		receipt.session.slice("devin:".length),
+	);
+	expect(control.threads[1]?.model).toBe("unpinned-model");
+	expect(control.threads[2]?.resume).toBeUndefined();
+	expect(control.threads[2]?.model).toBe("claude-opus-5-5-medium");
+	const args = control.launches.at(-1)!;
+	expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5-medium");
 });

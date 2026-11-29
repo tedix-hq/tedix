@@ -196,6 +196,115 @@ describe("local capability routing", () => {
 			routeLocalWork({ executor: "devin" }, policy, available, {}).model,
 		).toBeUndefined();
 	});
+	it("pins one Work item's model on its exact executor and leaves other Work unchanged", () => {
+		const pinned = "99d88a27-819b-4683-9563-21e03a4d2b28";
+		const second = "11111111-1111-4111-8111-111111111111";
+		const other = "22222222-2222-4222-8222-222222222222";
+		const policy = routingPolicySchema.parse({
+			...structuredClone(testRoutingPolicy),
+			workModels: [
+				{
+					workItemId: pinned,
+					executor: "devin",
+					model: "claude-opus-5-5-medium",
+				},
+				{ workItemId: second, executor: "devin", model: "swe-2-medium" },
+			],
+		});
+		expect(
+			routeLocalWork({ executor: "devin", id: pinned }, policy, available, {}),
+		).toMatchObject({
+			executor: "devin",
+			model: "claude-opus-5-5-medium",
+		});
+		// A second Work item pinned on the same executor keeps its own pin.
+		expect(
+			routeLocalWork({ executor: "devin", id: second }, policy, available, {})
+				.model,
+		).toBe("swe-2-medium");
+		// Work with no pin on the same executor keeps the route's model.
+		expect(
+			routeLocalWork({ executor: "devin", id: other }, policy, available, {})
+				.model,
+		).toBe("general-devin");
+		expect(
+			routeLocalWork({ executor: "devin" }, policy, available, {}).model,
+		).toBe("general-devin");
+	});
+	it("fails closed on another executor for a pinned Work item", () => {
+		const pinned = "99d88a27-819b-4683-9563-21e03a4d2b28";
+		const policy = routingPolicySchema.parse({
+			...structuredClone(testRoutingPolicy),
+			workModels: [
+				{
+					workItemId: pinned,
+					executor: "devin",
+					model: "claude-opus-5-5-medium",
+				},
+			],
+		});
+		// The item's id matches but its assigned executor does not.
+		expect(() =>
+			routeLocalWork({ executor: "codex", id: pinned }, policy, available, {}),
+		).toThrow("pins its model to devin");
+		expect(() =>
+			routeLocalWork(
+				{ executor: "claude-code", id: pinned },
+				policy,
+				available,
+				{},
+			),
+		).toThrow("No eligible local executor");
+		// An any-local assignment can only take the pinned executor's route.
+		expect(
+			routeLocalWork(
+				{ executor: "any-local", id: pinned },
+				policy,
+				available,
+				{},
+			),
+		).toMatchObject({ executor: "devin", model: "claude-opus-5-5-medium" });
+		// The pinned executor down: the item waits rather than rerouting.
+		expect(() =>
+			routeLocalWork(
+				{ executor: "any-local", id: pinned },
+				policy,
+				{
+					...available,
+					devin: { available: false, reason: "probe failed" },
+				},
+				{},
+			),
+		).toThrow("No eligible local executor");
+	});
+	it("rejects duplicate model pins for one Work item and executor", () => {
+		const pinned = "99d88a27-819b-4683-9563-21e03a4d2b28";
+		expect(() =>
+			routingPolicySchema.parse({
+				...structuredClone(testRoutingPolicy),
+				workModels: [
+					{ workItemId: pinned, executor: "devin", model: "a" },
+					{ workItemId: pinned, executor: "devin", model: "b" },
+				],
+			}),
+		).toThrow("Duplicate model pin");
+		// The same pin for a different Work item, and other executors for
+		// this one, are distinct entries.
+		expect(() =>
+			routingPolicySchema.parse({
+				...structuredClone(testRoutingPolicy),
+				workModels: [
+					{ workItemId: pinned, executor: "devin", model: "a" },
+					{ workItemId: pinned, executor: "codex", model: "b" },
+					{
+						workItemId: "22222222-2222-4222-8222-222222222222",
+						executor: "devin",
+						model: "b",
+					},
+				],
+			}),
+		).not.toThrow();
+	});
 	it("never changes a pinned assignment and never downgrades outside the rule", () => {
 		expect(() =>
 			routeLocalWork({ executor: "codex" }, testRoutingPolicy, available, {

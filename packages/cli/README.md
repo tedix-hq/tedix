@@ -748,6 +748,28 @@ Model names are your configuration, not benchmark or availability claims.
 supply a string or `{ "defaultModel": "provider/model" }` default when present.
 No installation-specific path or provider credential is stored in the policy.
 
+`workModels` pins one exact Work item on one executor to an exact native
+model:
+
+```json
+{
+	"workModels": [
+		{
+			"workItemId": "99d88a27-819b-4683-9563-21e03a4d2b28",
+			"executor": "devin",
+			"model": "claude-opus-5-5-medium"
+		}
+	]
+}
+```
+
+An entry applies only when the Work item id and the assigned executor both
+match: a pinned item never runs another executor's model — a different
+assignment waits instead of ignoring the pin — and the native session's
+reported model is checked again before admission and on resume, so a
+retained session on a different model is not continued. Work with no pin is
+unchanged, and duplicate `workItemId`+`executor` entries are rejected.
+
 The private `budgets.state` receipt contains only per-executor usage projections
 and cooldowns. Codex observations come from bounded recent native transcript
 tails (plan, each rate-limit window with its reset, and credit balance);
