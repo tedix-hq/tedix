@@ -73,13 +73,20 @@ vi.mock("../../services/workspace-available-connections", async (original) => ({
 	>()),
 	discoverWorkspaceConnections: async () => choices,
 }));
-vi.mock("../../services/os-workspace-resource-availability", () => ({
-	resolveWorkspaceResourceAvailability: async () => ({
+vi.mock("../../services/os-workspace-resource-availability", () => {
+	const available = {
 		status: "available",
 		reason: null,
 		checkedAt: "2026-01-01T00:00:00Z",
-	}),
-}));
+	};
+	return {
+		resolveWorkspaceResourceAvailability: async () => available,
+		resolveWorkspaceResourceAvailabilities: async (
+			_context: unknown,
+			resources: unknown[],
+		) => resources.map(() => available),
+	};
+});
 
 it("adds only the selected accounts through the source path and refuses machines and workspace readers", async () => {
 	const c = clients();

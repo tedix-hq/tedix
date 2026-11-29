@@ -3,6 +3,7 @@ import { fetchNamedConnection } from "../rpc/routers/connections/policy-resoluti
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getManagementClient } from "@tedix/auth/client";
 import {
+	type ConnectionToken,
 	fetchTenantConnectionToken,
 	fetchTenantConnectionTokenByScopes,
 } from "@tedix/auth/connections";
@@ -29,6 +30,15 @@ type TokenProjection = {
 	expiresAt?: number | string | null;
 } | null;
 
+type PersonalAccount = Awaited<ReturnType<typeof getConnectionInstance>>;
+type PersonalToken = Awaited<ReturnType<typeof fetchNamedConnection>>;
+type PersonalLookup = {
+	ownerUserId: string;
+	connectionInstanceId: string;
+	providerId: string;
+	requiredScopes: string[];
+};
+
 type AvailabilityDependencies = {
 	resolveTenantId?: (
 		organizationId: string,
@@ -40,6 +50,8 @@ type AvailabilityDependencies = {
 		requiredScopes: string[];
 		userId: string | null;
 	}) => Promise<TokenProjection>;
+	resolvePersonalAccount?: (input: PersonalLookup) => Promise<PersonalAccount>;
+	resolvePersonalToken?: (input: PersonalLookup) => Promise<PersonalToken>;
 	now?: () => Date;
 };
 
@@ -102,25 +114,24 @@ export async function resolveWorkspaceResourceAvailability(
 					"This personal resource requires its exact owner or an explicitly admitted background run.",
 					checkedAt,
 				);
-			const account = await getConnectionInstance(
-				context.db,
-				{ userId: resource.personalOwnerUserId },
-				resource.connectionInstanceId,
-				resource.providerId,
-			);
+			const personal: PersonalLookup = {
+				ownerUserId: resource.personalOwnerUserId,
+				connectionInstanceId: resource.connectionInstanceId,
+				providerId: resource.providerId,
+				requiredScopes: resource.requiredScopes,
+			};
+			const account = dependencies.resolvePersonalAccount
+				? await dependencies.resolvePersonalAccount(personal)
+				: await loadPersonalAccount(context, personal);
 			if (!account?.tokenIds.length || !account.tokenSub)
 				return unavailable(
 					"missing_connection",
 					"The selected personal account is disconnected.",
 					checkedAt,
 				);
-			const token = await fetchNamedConnection(
-				context,
-				{ userId: resource.personalOwnerUserId },
-				resource.providerId,
-				resource.connectionInstanceId,
-				resource.requiredScopes,
-			);
+			const token = dependencies.resolvePersonalToken
+				? await dependencies.resolvePersonalToken(personal)
+				: await fetchPersonalToken(context, personal);
 			if (
 				!token?.id ||
 				!account.tokenIds.includes(token.id) ||
@@ -204,30 +215,172 @@ export async function resolveWorkspaceResourceAvailability(
 	}
 }
 
+type CanonicalTokenInput = {
+	descopeTenantId: string;
+	providerId: string;
+	connectionScope: "tenant" | "user";
+	requiredScopes: string[];
+	userId: string | null;
+};
+
 async function resolveCanonicalToken(
 	context: BaseContext,
-	input: {
-		descopeTenantId: string;
-		providerId: string;
-		connectionScope: "tenant" | "user";
-		requiredScopes: string[];
-		userId: string | null;
-	},
+	input: CanonicalTokenInput,
+	fetchLatest?: () => Promise<ConnectionToken | null>,
 ): Promise<TokenProjection> {
 	const client = getManagementClient(context.env);
 	if (input.connectionScope === "tenant") {
+		const latest =
+			fetchLatest ??
+			(() =>
+				fetchTenantConnectionToken(
+					client,
+					input.providerId,
+					input.descopeTenantId,
+				));
 		return input.requiredScopes.length > 0
 			? fetchTenantConnectionTokenByScopes(
 					client,
 					input.providerId,
 					input.descopeTenantId,
 					input.requiredScopes,
+					latest,
 				)
-			: fetchTenantConnectionToken(
-					client,
-					input.providerId,
-					input.descopeTenantId,
-				);
+			: latest();
 	}
 	return null;
+}
+
+function loadPersonalAccount(context: BaseContext, input: PersonalLookup) {
+	return getConnectionInstance(
+		context.db,
+		{ userId: input.ownerUserId },
+		input.connectionInstanceId,
+		input.providerId,
+	);
+}
+
+function fetchPersonalToken(context: BaseContext, input: PersonalLookup) {
+	return fetchNamedConnection(
+		context,
+		{ userId: input.ownerUserId },
+		input.providerId,
+		input.connectionInstanceId,
+		input.requiredScopes,
+	);
+}
+
+/** Descope round trips one resource list may have in flight at once. */
+const LOOKUP_CONCURRENCY = 4;
+
+function createLimiter(max: number) {
+	let active = 0;
+	const waiting: Array<() => void> = [];
+	return async <T>(task: () => Promise<T>): Promise<T> => {
+		if (active < max) active++;
+		else await new Promise<void>((resolve) => waiting.push(resolve));
+		try {
+			return await task();
+		} finally {
+			// Hand the slot straight to the next waiter so a new caller cannot
+			// take it in between.
+			const next = waiting.shift();
+			if (next) next();
+			else active--;
+		}
+	};
+}
+
+function memoize<I, T>(
+	key: (input: I) => string,
+	run: (input: I) => Promise<T>,
+): (input: I) => Promise<T> {
+	const results = new Map<string, Promise<T>>();
+	return (input) => {
+		const k = key(input);
+		let result = results.get(k);
+		if (!result) {
+			result = run(input);
+			results.set(k, result);
+		}
+		return result;
+	};
+}
+
+function scopeKey(scopes: string[]): string[] {
+	return [...new Set(scopes)].sort();
+}
+
+/**
+ * Request-scoped lookups for checking many resources at once. Resources that
+ * share an organization, app, account or scope set reuse one answer, and at
+ * most LOOKUP_CONCURRENCY Descope calls run at a time.
+ */
+export function createWorkspaceResourceAvailabilityLookups(
+	context: BaseContext,
+): Omit<AvailabilityDependencies, "now"> {
+	const limit = createLimiter(LOOKUP_CONCURRENCY);
+	const latestTenantToken = memoize(
+		(input: { descopeTenantId: string; providerId: string }) =>
+			JSON.stringify([input.descopeTenantId, input.providerId]),
+		(input) =>
+			fetchTenantConnectionToken(
+				getManagementClient(context.env),
+				input.providerId,
+				input.descopeTenantId,
+			),
+	);
+	return {
+		resolveTenantId: memoize(
+			(organizationId) => organizationId,
+			(organizationId) =>
+				getOrganizationDescopeTenantId(context.db, organizationId),
+		),
+		resolveToken: memoize(
+			(input) =>
+				JSON.stringify([
+					input.descopeTenantId,
+					input.providerId,
+					input.connectionScope,
+					scopeKey(input.requiredScopes),
+					input.userId,
+				]),
+			(input) =>
+				limit(() =>
+					resolveCanonicalToken(context, input, () => latestTenantToken(input)),
+				),
+		),
+		resolvePersonalAccount: memoize(
+			(input) =>
+				JSON.stringify([
+					input.ownerUserId,
+					input.connectionInstanceId,
+					input.providerId,
+				]),
+			(input) => loadPersonalAccount(context, input),
+		),
+		resolvePersonalToken: memoize(
+			(input) =>
+				JSON.stringify([
+					input.ownerUserId,
+					input.connectionInstanceId,
+					input.providerId,
+					scopeKey(input.requiredScopes),
+				]),
+			(input) => limit(() => fetchPersonalToken(context, input)),
+		),
+	};
+}
+
+/** Check a list of resources with the fewest Descope round trips. */
+export function resolveWorkspaceResourceAvailabilities(
+	context: BaseContext,
+	resources: ResourceConnectionReference[],
+): Promise<WorkspaceResourceAvailability[]> {
+	const lookups = createWorkspaceResourceAvailabilityLookups(context);
+	return Promise.all(
+		resources.map((resource) =>
+			resolveWorkspaceResourceAvailability(context, resource, lookups),
+		),
+	);
 }

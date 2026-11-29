@@ -155,6 +155,26 @@ describe("Descope SDK transport", () => {
 		});
 		expect(JSON.stringify(fields)).not.toContain("private-secret");
 	});
+	it("treats a Token Vault 404 as not connected but logs other 404s", async () => {
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+		installTransport(async () => new Response("{}", { status: 404 }));
+		const client = createDescopeClient(env);
+		const outbound = client.management.outboundApplication;
+		await outbound.fetchTenantToken("provider-example", "tenant-example", {
+			forceRefresh: false,
+		});
+		await outbound.fetchTenantTokenByScopes(
+			"provider-example",
+			"tenant-example",
+			["read"],
+			{},
+		);
+		await outbound.fetchToken("provider-example", "user-example");
+		expect(errorLog).not.toHaveBeenCalled();
+		await client.management.user.delete("tedi:example");
+		expect(errorLog).toHaveBeenCalledOnce();
+		expect(errorLog.mock.calls[0]![1]).toMatchObject({ status: 404 });
+	});
 	it("aborts a stalled request after ten seconds without retrying", async () => {
 		vi.useFakeTimers();
 		const transport = vi.fn(

@@ -691,6 +691,8 @@ export async function fetchTenantConnectionToken(
  * @param appId - The connected app ID
  * @param tenantId - Descope tenant ID (organization-level)
  * @param scopes - Required OAuth scopes
+ * @param fetchLatest - Optional shared latest-token lookup, so callers checking
+ *   several scope sets for one app and tenant fetch the fallback once
  * @returns Connection token data or null if not found/insufficient scopes
  */
 export async function fetchTenantConnectionTokenByScopes(
@@ -698,10 +700,12 @@ export async function fetchTenantConnectionTokenByScopes(
 	appId: string,
 	tenantId: string,
 	scopes: string[],
+	fetchLatest: () => Promise<ConnectionToken | null> = () =>
+		fetchTenantConnectionToken(client, appId, tenantId),
 ): Promise<ConnectionToken | null> {
 	let lookupFailure: ConnectionTokenLookupError | undefined;
 	const fetchFallback = async () => {
-		const fallback = await fetchTenantConnectionToken(client, appId, tenantId);
+		const fallback = await fetchLatest();
 		if (tokenCoversScopes(fallback, scopes)) return fallback;
 		if (lookupFailure) throw lookupFailure;
 		return null;

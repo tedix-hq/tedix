@@ -51,7 +51,10 @@ import {
 	withAuth,
 } from "../orpc";
 import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
-import { resolveWorkspaceResourceAvailability } from "../../services/os-workspace-resource-availability";
+import {
+	resolveWorkspaceResourceAvailabilities,
+	resolveWorkspaceResourceAvailability,
+} from "../../services/os-workspace-resource-availability";
 import {
 	authorizeWorkspaceResourceRead,
 	resolveWorkspacePersonalReadCredential,
@@ -307,11 +310,17 @@ const list = readOs.resources.list.handler(async ({ input, context }) => {
 		limit: input.limit + 1,
 		hideInactiveOutputs: true,
 	});
+	const resources = rows.slice(0, input.limit).map(mapWorkspaceResource);
+	const availabilities = await resolveWorkspaceResourceAvailabilities(
+		context,
+		resources,
+	);
 	return {
-		items: await Promise.all(
-			rows
-				.slice(0, input.limit)
-				.map((row) => projectWorkspaceResource(context, row)),
+		items: resources.map((resource, index) =>
+			OsWorkspaceResourceSchema.parse({
+				...resource,
+				availability: availabilities[index],
+			}),
 		),
 		truncated: rows.length > input.limit,
 	};

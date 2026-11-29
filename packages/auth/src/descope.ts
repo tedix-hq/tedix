@@ -44,6 +44,28 @@ let cachedKey: string | null = null;
 
 const DESCOPE_PROVIDER_ERROR_CODE = /^E[0-9]{6}$/;
 
+/**
+ * Token Vault reads answer 404 when no token is stored for that app and
+ * tenant or user. Callers in ./connections.ts map it to "not connected", so it
+ * is an ordinary answer, not an error. Every other 404 still logs.
+ */
+const TOKEN_VAULT_READ_PATHS = new Set([
+	"/v1/mgmt/outbound/app/tenant/token",
+	"/v1/mgmt/outbound/app/tenant/token/latest",
+	"/v1/mgmt/outbound/app/user/token",
+	"/v1/mgmt/outbound/app/user/token/latest",
+]);
+
+function isExpectedDescopeMiss(
+	request: { path?: unknown },
+	response: Response,
+): boolean {
+	return (
+		response.status === 404 &&
+		TOKEN_VAULT_READ_PATHS.has(safeDescopePath(request.path) ?? "")
+	);
+}
+
 function isDescopeResponseLog(message: unknown): boolean {
 	return (
 		typeof message === "string" &&
@@ -194,6 +216,7 @@ export function createDescopeClient(
 			beforeRequest: [(request) => ({ ...request, disableRetry: true })],
 			afterRequest: async (request, response) => {
 				if (!response || response.ok) return;
+				if (isExpectedDescopeMiss(request, response)) return;
 				console.error(
 					"[Descope] SDK error",
 					await descopeHttpErrorFields(request, response),

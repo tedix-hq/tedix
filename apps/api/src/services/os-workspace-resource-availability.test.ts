@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
-import { resolveWorkspaceResourceAvailability } from "./os-workspace-resource-availability";
+import {
+	resolveWorkspaceResourceAvailabilities,
+	resolveWorkspaceResourceAvailability,
+} from "./os-workspace-resource-availability";
 
 const mocks = vi.hoisted(() => ({
 	account: {
@@ -22,6 +25,62 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 vi.mock("../rpc/routers/connections/policy-resolution", () => ({
 	fetchNamedConnection: vi.fn(async () => mocks.token),
 }));
+
+const vault = vi.hoisted(() => {
+	let inFlight = 0;
+	const state = {
+		maxInFlight: 0,
+		connected: new Set<string>(),
+		latest: [] as string[],
+		scoped: [] as string[],
+		tenantIds: 0,
+	};
+	// One simulated Descope round trip; 404 ("no token stored") becomes null.
+	const call = async <T>(record: () => T): Promise<T> => {
+		inFlight++;
+		state.maxInFlight = Math.max(state.maxInFlight, inFlight);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		inFlight--;
+		return record();
+	};
+	return { state, call };
+});
+
+vi.mock("@tedix/auth/client", () => ({ getManagementClient: () => ({}) }));
+vi.mock("@tedix/db/queries/organizations", () => ({
+	getOrganizationDescopeTenantId: vi.fn(async () => {
+		vault.state.tenantIds++;
+		return "tenant-1";
+	}),
+}));
+vi.mock("@tedix/auth/connections", () => {
+	const fetchTenantConnectionToken = (
+		_client: unknown,
+		appId: string,
+	): Promise<{ accessToken: string; scopes: string[] } | null> =>
+		vault.call(() => {
+			vault.state.latest.push(appId);
+			return vault.state.connected.has(appId)
+				? { accessToken: "a", scopes: ["repo:read"] }
+				: null;
+		});
+	return {
+		fetchTenantConnectionToken,
+		fetchTenantConnectionTokenByScopes: async (
+			client: unknown,
+			appId: string,
+			tenantId: string,
+			scopes: string[],
+			fetchLatest = () => fetchTenantConnectionToken(client, appId),
+		) => {
+			await vault.call(() => vault.state.scoped.push(appId));
+			const latest = await fetchLatest();
+			return scopes.every((scope) => latest?.scopes.includes(scope))
+				? latest
+				: null;
+		},
+	};
+});
 
 const NOW = new Date("2026-08-21T12:00:00.000Z");
 const context = {
@@ -188,5 +247,72 @@ describe("resolveWorkspaceResourceAvailability", () => {
 			baseDependencies,
 		);
 		expect(removed.status).toBe("not_executable");
+	});
+});
+
+describe("resolveWorkspaceResourceAvailabilities", () => {
+	const listContext = {
+		...context,
+		env: {},
+		db: {},
+	} as unknown as BaseContext;
+
+	beforeEach(() => {
+		vault.state.maxInFlight = 0;
+		vault.state.connected = new Set(["github"]);
+		vault.state.latest = [];
+		vault.state.scoped = [];
+		vault.state.tenantIds = 0;
+	});
+
+	it("shares lookups across resources and matches one-by-one results", async () => {
+		const resources = [
+			resource,
+			{ ...resource, requiredScopes: ["repo:read"] },
+			{ ...resource, requiredScopes: ["repo:write", "repo:read"] },
+			{ ...resource, requiredScopes: [] },
+			{ ...resource, providerId: "slack", requiredScopes: ["chat:write"] },
+			{ ...resource, providerId: "slack", requiredScopes: ["chat:write"] },
+		];
+		const batched = await resolveWorkspaceResourceAvailabilities(
+			listContext,
+			resources,
+		);
+		// github: 2 scope sets, 1 shared latest; slack: 1 scope set, 1 latest.
+		expect(vault.state.scoped.sort()).toEqual(["github", "github", "slack"]);
+		expect(vault.state.latest.sort()).toEqual(["github", "slack"]);
+		expect(vault.state.tenantIds).toBe(1);
+
+		const single = [];
+		for (const item of resources)
+			single.push(
+				await resolveWorkspaceResourceAvailability(listContext, item),
+			);
+		expect(batched.map((result) => result.status)).toEqual(
+			single.map((result) => result.status),
+		);
+		expect(batched.map((result) => result.status)).toEqual([
+			"available",
+			"available",
+			"missing_connection",
+			"available",
+			"missing_connection",
+			"missing_connection",
+		]);
+	});
+
+	it("keeps at most four Descope calls in flight", async () => {
+		const resources = Array.from({ length: 10 }, (_, index) => ({
+			...resource,
+			providerId: `app-${index}`,
+			requiredScopes: [],
+		}));
+		const results = await resolveWorkspaceResourceAvailabilities(
+			listContext,
+			resources,
+		);
+		expect(vault.state.latest).toHaveLength(10);
+		expect(vault.state.maxInFlight).toBe(4);
+		expect(results.every((r) => r.status === "missing_connection")).toBe(true);
 	});
 });
