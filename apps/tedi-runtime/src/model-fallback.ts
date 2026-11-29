@@ -1,11 +1,10 @@
-import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import {
 	validateCatalogFallback,
 	type ModelCatalogConfig,
 } from "@tedix/api-contract/schemas/model-catalog-config";
-import { getTediRuntimeGovernance } from "@tedix/db/queries/tedi-runtime-bootstrap";
 
 export async function loadTediModelFallback(
 	env: CoreStoreEnv & { DB: D1Database },
@@ -13,15 +12,10 @@ export async function loadTediModelFallback(
 	catalog?: ModelCatalogConfig,
 ) {
 	if (!tediId) throw new Error("Model fallback requires a tedi identity");
-	const row = await getTediRuntimeGovernance(coreQueryDb(env), tediId);
-	if (!row) throw new Error("Model fallback organization is unavailable");
-	const metadata =
-		typeof row.organizationMetadata === "string"
-			? JSON.parse(row.organizationMetadata)
-			: row.organizationMetadata;
+	// The published catalog fallback is the only source. Organization model
+	// routing lives in the versioned model-route capability
+	// (`resolveCapability`), never in `organization.metadata.modelFallback` —
+	// that unsettable read was removed with Work 2acc5d63.
 	const config = catalog ?? (await getModelCatalogConfig(coreDb(env)));
-	return validateCatalogFallback(
-		metadata?.modelFallback ?? config.fallback,
-		config.entries,
-	);
+	return validateCatalogFallback(config.fallback, config.entries);
 }
