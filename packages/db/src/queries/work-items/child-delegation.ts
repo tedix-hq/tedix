@@ -594,11 +594,19 @@ export function rootAttemptBudgetAvailable(orgId: string, rootId: string) {
 	// delegated row leaves its recorded delegation_root_id outside that tree,
 	// and pre-cutover copies may carry the same shape.
 	const delegatedExists = sql`EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id=${orgId} AND delegated.delegation_root_id=${rootId})`;
-	return sql`((NOT ${delegatedExists}) OR ((SELECT COUNT(*) FROM work_attempts root_attempt
+	const counted = sql`(root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user'))`;
+	const cap = sql`COALESCE((SELECT max_attempts FROM work_items WHERE org_id=${orgId} AND id=${rootId}),${WORK_DELEGATION_DEFAULTS.maxAttempts})
+		+ (SELECT COUNT(*) FROM work_events WHERE org_id=${orgId} AND work_item_id=${rootId} AND event_type='lane.attempt_granted')`;
+	// A childless root's tree is at most the root itself, so its own Attempts
+	// under the cap prove the tree count is too. Checking that first keeps the
+	// common leaf admission off the org-wide delegated lookup, which a store
+	// without the delegation-root index answers by scanning work_items.
+	const childlessUnderCap = sql`(NOT EXISTS (SELECT 1 FROM work_items root_child WHERE root_child.org_id=${orgId} AND root_child.parent_work_item_id=${rootId})
+		AND (SELECT COUNT(*) FROM work_attempts root_attempt WHERE root_attempt.org_id=${orgId} AND root_attempt.work_item_id=${rootId} AND ${counted}) < ${cap})`;
+	return sql`(${childlessUnderCap} OR (NOT ${delegatedExists}) OR ((SELECT COUNT(*) FROM work_attempts root_attempt
 		WHERE root_attempt.org_id=${orgId} AND ${workTreeContains(orgId, rootId, sql`root_attempt.work_item_id`)}
-		AND (root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user')))
-		< COALESCE((SELECT max_attempts FROM work_items WHERE org_id=${orgId} AND id=${rootId}),${WORK_DELEGATION_DEFAULTS.maxAttempts})
-		+ (SELECT COUNT(*) FROM work_events WHERE org_id=${orgId} AND work_item_id=${rootId} AND event_type='lane.attempt_granted')))`;
+		AND ${counted})
+		< ${cap}))`;
 }
 
 export function childReportStatements(

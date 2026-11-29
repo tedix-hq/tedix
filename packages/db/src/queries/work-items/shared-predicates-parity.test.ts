@@ -419,17 +419,23 @@ for (const store of ["d1", "postgres"] as const)
 					);
 				return row;
 			};
+			// The predicate before the childless-root short-circuit; every shape
+			// below must resolve identically under both.
+			const previousBudget = (rootId: string) =>
+				sql`((NOT EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id='orchard' AND delegated.delegation_root_id=${rootId}))
+				OR ((SELECT COUNT(*) FROM work_attempts root_attempt WHERE root_attempt.org_id='orchard'
+					AND root_attempt.work_item_id IN (WITH RECURSIVE tree(id) AS (
+						SELECT id FROM work_items WHERE org_id='orchard' AND id=${rootId}
+						UNION SELECT child.id FROM work_items child JOIN tree ON child.parent_work_item_id=tree.id WHERE child.org_id='orchard'
+					) SELECT id FROM tree)
+					AND (root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user')))
+				< COALESCE((SELECT max_attempts FROM work_items WHERE org_id='orchard' AND id=${rootId}),20)
+				+ (SELECT COUNT(*) FROM work_events WHERE org_id='orchard' AND work_item_id=${rootId} AND event_type='lane.attempt_granted')))`;
 			const budget = async (rootId: string) => {
-				const table = coreTable(db, workItems);
-				const [row] = await db
-					.select({
-						available:
-							sql<boolean>`${rootAttemptBudgetAvailable("orchard", rootId)}`.as(
-								"available",
-							),
-					})
-					.from(table)
-					.where(eq(table.id, rootId));
+				const [row] = await db.all<{ available: unknown; previous: unknown }>(
+					sql`SELECT ${rootAttemptBudgetAvailable("orchard", rootId)} AS available, ${previousBudget(rootId)} AS previous`,
+				);
+				expect(Boolean(row?.available)).toBe(Boolean(row?.previous));
 				return Boolean(row?.available);
 			};
 
@@ -471,6 +477,30 @@ for (const store of ["d1", "postgres"] as const)
 			await attempt("unclaimed-run", "unclaimed-root", "failed");
 			await delegated("foreign-child", "unclaimed-root", { orgId: "river" });
 			expect(await budget("unclaimed-root")).toBe(true);
+
+			// Childless roots: only their own Attempts can fill the tree.
+			await item("leaf-root", { maxAttempts: 2 });
+			await attempt("leaf-root-run", "leaf-root", "failed");
+			expect(await budget("leaf-root")).toBe(true);
+			await item("spent-leaf", { maxAttempts: 1 });
+			await attempt("spent-leaf-run", "spent-leaf", "failed");
+			expect(await budget("spent-leaf")).toBe(true);
+			await delegated("spent-leaf-detached", "spent-leaf");
+			expect(await budget("spent-leaf")).toBe(false);
+			await item("open-leaf", { maxAttempts: 2 });
+			await attempt("open-leaf-run", "open-leaf", "failed");
+			await delegated("open-leaf-detached", "open-leaf");
+			expect(await budget("open-leaf")).toBe(true);
+			expect(await budget("missing-root")).toBe(true);
+
+			if (store === "postgres") {
+				// Leaf admissions never reach the org-wide delegated lookup.
+				const plan = await db.all<{ "QUERY PLAN": string }>(
+					sql`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT ${rootAttemptBudgetAvailable("orchard", "leaf-root")} AS available`,
+				);
+				const text = plan.map((line) => line["QUERY PLAN"]).join("\n");
+				expect(text).toMatch(/on work_items delegated \(never executed\)/);
+			}
 		});
 		it("distinguishes absent JSON from null and scalar types", async () => {
 			const table = coreTable(db, workItems);
