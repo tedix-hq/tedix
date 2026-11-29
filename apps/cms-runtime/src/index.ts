@@ -4,6 +4,7 @@ import {
 	trackedCmsContext,
 	withCmsCoreStore,
 } from "./core-store";
+import { TRACKED_CLOSE_DELAY_MS } from "@tedix/db/core-store/scope";
 import {
 	loadPoppyDiscovery,
 	POPPY_DISCOVERY_PATH,
@@ -2789,6 +2790,8 @@ export default {
 			env,
 			() => runtime.fetch(request, env, trackedCmsContext(ctx)),
 			(promise) => ctx.waitUntil(promise),
+			TRACKED_CLOSE_DELAY_MS,
+			`${request.method} ${new URL(request.url).pathname}`,
 		),
 	scheduled: (
 		controller: ScheduledController,
@@ -2799,6 +2802,8 @@ export default {
 			env,
 			() => runtime.scheduled(controller, env, trackedCmsContext(ctx)),
 			(promise) => ctx.waitUntil(promise),
+			TRACKED_CLOSE_DELAY_MS,
+			`cron ${controller.cron}`,
 		),
 } satisfies ExportedHandler<Env>;
 

@@ -2208,16 +2208,21 @@ async function fetchWithCorrelation(
 ): Promise<Response> {
 	const traceId = requestTraceId(request.headers);
 	const traffic: { door?: PoppyDoorTraffic } = {};
-	const { withCoreStore } = await import("@tedix/db/core-store/scope");
+	const { withCoreStore, trackedExecutionContext, TRACKED_CLOSE_DELAY_MS } =
+		await import("@tedix/db/core-store/scope");
+	const route = `${request.method} ${new URL(request.url).pathname}`;
 	// The MCP handler owns SEP-414 body metadata; don't override it with a generated header.
 	const response = await correlatedErrorResponse(
 		await withD1Ledger(
-			`${request.method} ${new URL(request.url).pathname}`,
+			route,
 			() =>
 				withCoreStore(
 					env,
-					() => worker.fetch(request, env, ctx, traffic),
+					() =>
+						worker.fetch(request, env, trackedExecutionContext(ctx), traffic),
 					(promise) => ctx.waitUntil(promise),
+					TRACKED_CLOSE_DELAY_MS,
+					route,
 				),
 			{ analytics: { sink: env.D1_REQUESTS, worker: "tedix-mcp" } },
 		).catch((error: unknown) => {

@@ -153,26 +153,38 @@ registerApprovalRoutes(app);
  */
 export class InternalEntrypoint extends WorkerEntrypoint<SkillRuntimeEnv> {
 	override async fetch(request: Request): Promise<Response> {
-		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		const { withCoreStore, trackedExecutionContext, TRACKED_CLOSE_DELAY_MS } =
+			await import("@tedix/db/core-store/scope");
 		return withCoreStore(
 			this.env,
-			() => app.fetch(request, this.env, this.ctx),
+			() => app.fetch(request, this.env, trackedExecutionContext(this.ctx)),
 			(promise) => this.ctx.waitUntil(promise),
+			TRACKED_CLOSE_DELAY_MS,
+			`internal ${request.method} ${new URL(request.url).pathname}`,
 		);
 	}
 }
 
 export default {
 	fetch: async (request, env, ctx) => {
-		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		const { withCoreStore, trackedExecutionContext, TRACKED_CLOSE_DELAY_MS } =
+			await import("@tedix/db/core-store/scope");
 		return withCoreStore(
 			env,
-			() => app.fetch(stripServiceBindingMarker(request), env, ctx),
+			() =>
+				app.fetch(
+					stripServiceBindingMarker(request),
+					env,
+					trackedExecutionContext(ctx),
+				),
 			(promise) => ctx.waitUntil(promise),
+			TRACKED_CLOSE_DELAY_MS,
+			`${request.method} ${new URL(request.url).pathname}`,
 		);
 	},
 	async scheduled(_event, env, ctx) {
-		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		const { withCoreStore, TRACKED_CLOSE_DELAY_MS } =
+			await import("@tedix/db/core-store/scope");
 		await withCoreStore(
 			env,
 			async () => {
@@ -195,6 +207,9 @@ export default {
 				}
 			},
 			(promise) => ctx.waitUntil(promise),
+			// The reconciler takes no ctx, so it starts no waitUntil work.
+			TRACKED_CLOSE_DELAY_MS,
+			"cron reconcile-skill-runs",
 		);
 	},
 } satisfies ExportedHandler<SkillRuntimeEnv>;

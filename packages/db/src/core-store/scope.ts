@@ -44,6 +44,26 @@ export function trackCoreStoreWork(promise: Promise<unknown>): void {
 	storage.getStore()?.background?.push(promise);
 }
 
+/**
+ * `ctx` with `waitUntil` registering each promise via `trackCoreStoreWork`,
+ * so an entrypoint can pass `TRACKED_CLOSE_DELAY_MS` to `withCoreStore`.
+ */
+export function trackedExecutionContext<
+	C extends { waitUntil(promise: Promise<unknown>): void },
+>(ctx: C): C {
+	return new Proxy(ctx, {
+		get(target, key) {
+			if (key === "waitUntil")
+				return (promise: Promise<unknown>) => {
+					trackCoreStoreWork(promise);
+					target.waitUntil(promise);
+				};
+			const value = Reflect.get(target, key, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
 const storage = new AsyncLocalStorage<CoreStoreScope>();
 
 export function isD1CoreStore(env: CoreStoreEnv): boolean {

@@ -23,8 +23,16 @@ export function withCmsCoreStore<T>(
 	env: CmsCoreStoreEnv,
 	run: () => T | Promise<T>,
 	schedule?: (promise: Promise<unknown>) => void,
+	graceMs?: number,
+	label?: string,
 ): Promise<T> {
-	return withCoreStore({ ...env, DB: env.PLATFORM_DB }, run, schedule);
+	return withCoreStore(
+		{ ...env, DB: env.PLATFORM_DB },
+		run,
+		schedule,
+		graceMs,
+		label,
+	);
 }
 
 export function cmsWaitUntil(ctx: {

@@ -95,11 +95,15 @@ const app = new Hono<AppEnv>();
 installHonoErrorHandlers(app, { service: "cms" });
 
 app.use("*", async (c, next) => {
-	const { withCoreStore } = await import("@tedix/db/core-store/scope");
+	const { withCoreStore, TRACKED_CLOSE_DELAY_MS } =
+		await import("@tedix/db/core-store/scope");
+	// No CMS route calls executionCtx.waitUntil, so nothing outlives next().
 	await withCoreStore(
 		c.env,
 		() => next(),
 		(promise) => c.executionCtx.waitUntil(promise),
+		TRACKED_CLOSE_DELAY_MS,
+		`${c.req.method} ${c.req.path}`,
 	);
 });
 

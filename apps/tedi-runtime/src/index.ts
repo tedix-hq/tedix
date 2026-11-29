@@ -2530,11 +2530,14 @@ export default {
 		env: CloudflareEnv,
 		ctx: ExecutionContext,
 	): Promise<void> {
-		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		const { withCoreStore, trackedExecutionContext, TRACKED_CLOSE_DELAY_MS } =
+			await import("@tedix/db/core-store/scope");
 		await withCoreStore(
 			env,
-			() => worker.email(message, env, ctx),
+			() => worker.email(message, env, trackedExecutionContext(ctx)),
 			(promise) => ctx.waitUntil(promise),
+			TRACKED_CLOSE_DELAY_MS,
+			"email",
 		);
 	},
 	async fetch(inbound: Request, env: Cloudflare.Env): Promise<Response> {

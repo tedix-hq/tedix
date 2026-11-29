@@ -170,19 +170,26 @@ app.on("HEAD", "/preview/:buildId", (context) => handlePreview(context));
 
 export default {
 	fetch: async (request, env, ctx) => {
-		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		const { withCoreStore, trackedExecutionContext, TRACKED_CLOSE_DELAY_MS } =
+			await import("@tedix/db/core-store/scope");
 		return withCoreStore(
 			env,
-			() => app.fetch(request, env, ctx),
+			() => app.fetch(request, env, trackedExecutionContext(ctx)),
 			(promise) => ctx.waitUntil(promise),
+			TRACKED_CLOSE_DELAY_MS,
+			`${request.method} ${new URL(request.url).pathname}`,
 		);
 	},
 	async scheduled(_controller, env, ctx) {
-		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		const { withCoreStore, TRACKED_CLOSE_DELAY_MS } =
+			await import("@tedix/db/core-store/scope");
+		// scheduleDocsRelease takes no ctx, so it starts no waitUntil work.
 		await withCoreStore(
 			env,
 			() => scheduleDocsRelease(env),
 			(promise) => ctx.waitUntil(promise),
+			TRACKED_CLOSE_DELAY_MS,
+			"cron docs-release",
 		);
 	},
 } satisfies ExportedHandler<AppEnv["Bindings"]>;
