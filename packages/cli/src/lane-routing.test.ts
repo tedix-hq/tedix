@@ -197,7 +197,7 @@ describe("local capability routing", () => {
 		).toBeUndefined();
 	});
 	it("pins one Work item's model on its exact executor and leaves other Work unchanged", () => {
-		const pinned = "99d88a27-819b-4683-9563-21e03a4d2b28";
+		const pinned = "33333333-3333-4333-8333-333333333333";
 		const second = "11111111-1111-4111-8111-111111111111";
 		const other = "22222222-2222-4222-8222-222222222222";
 		const policy = routingPolicySchema.parse({
@@ -232,7 +232,7 @@ describe("local capability routing", () => {
 		).toBe("general-devin");
 	});
 	it("fails closed on another executor for a pinned Work item", () => {
-		const pinned = "99d88a27-819b-4683-9563-21e03a4d2b28";
+		const pinned = "33333333-3333-4333-8333-333333333333";
 		const policy = routingPolicySchema.parse({
 			...structuredClone(testRoutingPolicy),
 			workModels: [
@@ -278,7 +278,7 @@ describe("local capability routing", () => {
 		).toThrow("No eligible local executor");
 	});
 	it("rejects duplicate model pins for one Work item and executor", () => {
-		const pinned = "99d88a27-819b-4683-9563-21e03a4d2b28";
+		const pinned = "33333333-3333-4333-8333-333333333333";
 		expect(() =>
 			routingPolicySchema.parse({
 				...structuredClone(testRoutingPolicy),

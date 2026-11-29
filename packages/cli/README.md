@@ -755,7 +755,7 @@ model:
 {
 	"workModels": [
 		{
-			"workItemId": "99d88a27-819b-4683-9563-21e03a4d2b28",
+			"workItemId": "33333333-3333-4333-8333-333333333333",
 			"executor": "devin",
 			"model": "claude-opus-5-5-medium"
 		}
