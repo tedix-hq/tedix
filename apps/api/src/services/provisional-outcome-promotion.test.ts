@@ -10,7 +10,6 @@ import {
 } from "@tedix/db/queries/approvals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { tediApprovalDependencyEvents } from "@tedix/db/schema/approval-simulations";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { workItems } from "@tedix/db/schema/work-items";
 import { organizations } from "@tedix/db/schema/organizations";
@@ -40,18 +39,9 @@ function setup() {
 			promoted_at TEXT, promoted_by TEXT, rolled_back_at TEXT,
 			rolled_back_by TEXT, rollback_reason TEXT
 		);
-		CREATE TABLE tedi_approval_simulations (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
-			approval_request_id TEXT NOT NULL, simulator_id TEXT NOT NULL,
-			simulator_version TEXT NOT NULL, canonical_input_hash TEXT NOT NULL,
-			record_hash TEXT NOT NULL, baseline_evidence_refs TEXT NOT NULL,
-			predicted_result TEXT NOT NULL, assumptions TEXT NOT NULL,
-			confidence REAL NOT NULL, evidence_kind TEXT NOT NULL,
-			not_proof INTEGER NOT NULL, created_at TEXT NOT NULL
-		);
 		CREATE TABLE tedi_approval_execution_receipts (
 			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
-			approval_request_id TEXT NOT NULL, simulation_id TEXT,
+			approval_request_id TEXT NOT NULL,
 			idempotency_key TEXT NOT NULL, canonical_input_hash TEXT NOT NULL,
 			record_hash TEXT NOT NULL, baseline_fence_outcome TEXT NOT NULL,
 			outcome TEXT NOT NULL, observed_result TEXT, observed_error TEXT,
@@ -62,7 +52,6 @@ function setup() {
 			ON tedi_approval_execution_receipts
 			(organization_id, approval_request_id, idempotency_key);
 	`);
-	sqlite.exec(schemaDdl(tediApprovalDependencyEvents));
 	sqlite.exec(schemaDdl(organizations, decisionEdges, workItems));
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Example','example')",

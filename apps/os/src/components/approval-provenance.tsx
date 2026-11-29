@@ -19,7 +19,9 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 
-type Cursor = NonNullable<ApprovalProvenance["simulations"]["nextCursor"]>;
+type Cursor = NonNullable<
+	ApprovalProvenance["executionReceipts"]["nextCursor"]
+>;
 type TerminalStatus = Exclude<ApprovalRequest["status"], "pending">;
 
 /** Completed requests remain inspectable when the pending queue is empty. */
@@ -48,8 +50,8 @@ function ApprovalHistoryRequests() {
 	return (
 		<Surface className="mt-2 grid gap-3 p-3">
 			<Text as="p" role="body">
-				Inspect past requests and their recorded predictions or execution
-				receipts. History is read-only; approval alone does not prove execution.
+				Inspect past requests and their recorded execution receipts. History is
+				read-only; approval alone does not prove execution.
 			</Text>
 			<SegmentedControl
 				ariaLabel="History status"
@@ -145,9 +147,7 @@ export function ApprovalProvenanceDisclosure({
 	const [open, setOpen] = useState(false);
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
-			<CollapsibleDefaultTrigger>
-				Predictions and observed execution
-			</CollapsibleDefaultTrigger>
+			<CollapsibleDefaultTrigger>Observed execution</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent keepMounted>
 				{open ? (
 					<ApprovalProvenanceDetails approvalRequestId={approvalRequestId} />
@@ -162,9 +162,6 @@ function ApprovalProvenanceDetails({
 }: {
 	approvalRequestId: string;
 }) {
-	const [simulationCursors, setSimulationCursors] = useState<
-		(Cursor | undefined)[]
-	>([undefined]);
 	const [receiptCursors, setReceiptCursors] = useState<(Cursor | undefined)[]>([
 		undefined,
 	]);
@@ -172,7 +169,6 @@ function ApprovalProvenanceDetails({
 		osQuery.tediApprovals.getProvenance.queryOptions({
 			input: {
 				approvalRequestId,
-				simulations: { limit: 10, cursor: simulationCursors.at(-1) },
 				executionReceipts: { limit: 10, cursor: receiptCursors.at(-1) },
 			},
 		}),
@@ -184,7 +180,7 @@ function ApprovalProvenanceDetails({
 				error={query.error}
 				onRetry={() => void query.refetch()}
 				retrying={query.isFetching}
-				help="Predictions and execution history could not be loaded."
+				help="Execution history could not be loaded."
 				className="mt-2"
 			/>
 		);
@@ -192,64 +188,9 @@ function ApprovalProvenanceDetails({
 		return (
 			<LoadingArea className="h-16" label="Loading provenance" size="base" />
 		);
-	const { simulations, executionReceipts } = query.data;
+	const { executionReceipts } = query.data;
 	return (
 		<Surface className="mt-2 grid gap-3 p-3">
-			<Text as="strong" role="body">
-				Counterfactual predictions
-			</Text>
-			{simulations.records.length === 0 ? (
-				<Text as="p" role="body">
-					No recorded simulations.
-				</Text>
-			) : (
-				simulations.records.map((record) => (
-					<Surface key={record.id} className="grid gap-2 p-2">
-						<Badge variant="outline">Simulated — not executed</Badge>
-						<Text as="p" role="body">
-							{record.simulatorId} · {record.simulatorVersion} · Confidence{" "}
-							{record.confidence}
-						</Text>
-						<Text as="p" role="body">
-							This prediction is counterfactual and is not proof of an effect.
-						</Text>
-						<CodeBlock
-							lang="json"
-							showCopyButton
-							code={JSON.stringify(record, null, 2)}
-							className="max-h-80 overflow-auto"
-						/>
-					</Surface>
-				))
-			)}
-			<Surface
-				className="flex gap-2"
-				role="group"
-				aria-label="Prediction history pages"
-			>
-				<Button
-					variant="outline"
-					disabled={query.isFetching || simulationCursors.length === 1}
-					onClick={() =>
-						setSimulationCursors((previous) => previous.slice(0, -1))
-					}
-				>
-					Previous predictions
-				</Button>
-				<Button
-					variant="outline"
-					disabled={query.isFetching || !simulations.nextCursor}
-					onClick={() => {
-						if (simulations.nextCursor)
-							setSimulationCursors((previous) => [
-								...previous,
-								simulations.nextCursor!,
-							]);
-					}}
-				>
-					Next predictions
-				</Button>
-			</Surface>
 			<Text as="strong" role="body">
 				Observed execution
 			</Text>

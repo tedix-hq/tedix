@@ -6,9 +6,6 @@ const ids = {
 	normal: "10000000-0000-4000-8000-000000000001",
 	rig: "10000000-0000-4000-8000-000000000002",
 	promotion: "10000000-0000-4000-8000-000000000003",
-	prerequisite: "10000000-0000-4000-8000-000000000004",
-	dependent: "10000000-0000-4000-8000-000000000005",
-	componentChild: "10000000-0000-4000-8000-000000000006",
 };
 
 const calls: string[] = [];
@@ -17,8 +14,6 @@ const mocks = vi.hoisted(() => ({
 	executePromotion: vi.fn(),
 	getApproval: vi.fn(),
 	insertAudit: vi.fn(),
-	invalidateDependency: vi.fn(),
-	listDependencies: vi.fn(),
 	listReceipts: vi.fn(),
 	recordLearning: vi.fn(),
 	resolveApproval: vi.fn(),
@@ -34,8 +29,6 @@ vi.mock("@tedix/db/queries/approval-simulations", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/approval-simulations")
 	>()),
-	invalidateApprovalDependency: mocks.invalidateDependency,
-	listActiveApprovalDependencies: mocks.listDependencies,
 	listApprovalExecutionReceipts: mocks.listReceipts,
 }));
 vi.mock("@tedix/db/queries/audit", () => ({
@@ -106,13 +99,8 @@ beforeEach(() => {
 	calls.length = 0;
 	for (const mock of Object.values(mocks)) mock.mockReset();
 	mocks.getApproval.mockImplementation(async (_db, id: string) => rows.get(id));
-	mocks.listDependencies.mockResolvedValue([]);
 	mocks.listReceipts.mockResolvedValue([]);
 	mocks.insertAudit.mockResolvedValue("audit-1");
-	mocks.invalidateDependency.mockImplementation(async () => {
-		calls.push("invalidate");
-		return {};
-	});
 	mocks.settleHome.mockResolvedValue("not_applicable");
 	mocks.resolveApproval.mockImplementation(async (_db, id, resolution) => {
 		const row = rows.get(id);
@@ -250,205 +238,6 @@ describe("ordered approval manifest resolution", () => {
 			state: "unknown",
 			receiptId: null,
 		});
-	});
-
-	it("expands a selected action to its complete hard dependency component", async () => {
-		rows.set(
-			ids.prerequisite,
-			approvalRow({
-				id: ids.prerequisite,
-				description: "Hard prerequisite",
-				createdAt: "2026-09-22T09:00:00.000Z",
-			}),
-		);
-		rows.set(
-			ids.dependent,
-			approvalRow({ id: ids.dependent, description: "Selected action" }),
-		);
-		rows.set(
-			ids.componentChild,
-			approvalRow({
-				id: ids.componentChild,
-				description: "Hard-dependent action",
-				createdAt: "2026-09-22T11:00:00.000Z",
-			}),
-		);
-		const edges = [
-			{
-				id: "dependency-parent",
-				organizationId: "org-1",
-				dependentApprovalRequestId: ids.dependent,
-				prerequisiteApprovalRequestId: ids.prerequisite,
-				simulationId: "simulation-1",
-				eventType: "declared",
-				dependencyKind: "hard",
-				invalidatesEventId: null,
-				reason: null,
-				recordHash: "sha256:dependency-parent",
-				createdAt: "2026-09-22T10:00:00.000Z",
-			},
-			{
-				id: "dependency-child",
-				organizationId: "org-1",
-				dependentApprovalRequestId: ids.componentChild,
-				prerequisiteApprovalRequestId: ids.dependent,
-				simulationId: "simulation-2",
-				eventType: "declared",
-				dependencyKind: "hard",
-				invalidatesEventId: null,
-				reason: null,
-				recordHash: "sha256:dependency-child",
-				createdAt: "2026-09-22T10:01:00.000Z",
-			},
-		];
-		mocks.listDependencies.mockImplementation(async (_db, input) =>
-			edges.filter((edge) => {
-				const dependent = input.approvalRequestIds.includes(
-					edge.dependentApprovalRequestId,
-				);
-				const prerequisite = input.approvalRequestIds.includes(
-					edge.prerequisiteApprovalRequestId,
-				);
-				return input.relation === "dependent"
-					? dependent
-					: input.relation === "prerequisite"
-						? prerequisite
-						: dependent || prerequisite;
-			}),
-		);
-
-		const manifest = await client().getReviewManifest({
-			approvalRequestIds: [ids.dependent],
-		});
-
-		expect(manifest.actions.map((action) => action.approval.id)).toEqual([
-			ids.prerequisite,
-			ids.dependent,
-			ids.componentChild,
-		]);
-		expect(manifest.actions.map((action) => action.inclusion)).toEqual([
-			"hard_dependency_component",
-			"requested",
-			"hard_dependency_component",
-		]);
-		expect(manifest.actions[1]!.dependencies).toEqual([
-			expect.objectContaining({
-				prerequisiteApprovalRequestId: ids.prerequisite,
-				kind: "hard",
-			}),
-		]);
-	});
-
-	it("rejects a hard dependency component whose action cannot be loaded", async () => {
-		rows.set(
-			ids.dependent,
-			approvalRow({ id: ids.dependent, description: "Selected action" }),
-		);
-		mocks.listDependencies.mockImplementation(async (_db, input) =>
-			input.approvalRequestIds.includes(ids.dependent)
-				? [
-						{
-							id: "dependency-missing",
-							organizationId: "org-1",
-							dependentApprovalRequestId: ids.dependent,
-							prerequisiteApprovalRequestId: ids.prerequisite,
-							simulationId: "simulation-1",
-							eventType: "declared",
-							dependencyKind: "hard",
-							invalidatesEventId: null,
-							reason: null,
-							recordHash: "sha256:dependency-missing",
-							createdAt: "2026-09-22T10:00:00.000Z",
-						},
-					]
-				: [],
-		);
-
-		await expect(
-			client().getReviewManifest({ approvalRequestIds: [ids.dependent] }),
-		).rejects.toThrow("dependency component is incomplete");
-	});
-
-	it("cancels hard descendants before invalidating their edge", async () => {
-		rows.set(
-			ids.prerequisite,
-			approvalRow({ id: ids.prerequisite, description: "Root" }),
-		);
-		rows.set(
-			ids.dependent,
-			approvalRow({ id: ids.dependent, description: "Dependent" }),
-		);
-		const edge = {
-			id: "dependency-1",
-			organizationId: "org-1",
-			dependentApprovalRequestId: ids.dependent,
-			prerequisiteApprovalRequestId: ids.prerequisite,
-			simulationId: "simulation-1",
-			eventType: "declared",
-			dependencyKind: "hard",
-			invalidatesEventId: null,
-			reason: null,
-			recordHash: "sha256:dependency",
-			createdAt: "2026-09-22T10:00:00.000Z",
-		};
-		mocks.listDependencies.mockImplementation(async (_db, input) => {
-			if (calls.includes("invalidate")) return [];
-			return input.relation === "dependent"
-				? input.approvalRequestIds.includes(ids.dependent)
-					? [edge]
-					: []
-				: input.relation === "prerequisite"
-					? input.approvalRequestIds.includes(ids.prerequisite)
-						? [edge]
-						: []
-					: input.approvalRequestIds.includes(ids.prerequisite) ||
-						  input.approvalRequestIds.includes(ids.dependent)
-						? [edge]
-						: [];
-		});
-		const api = client({ gatewayEndUserId: "6190" });
-		const manifest = await api.getReviewManifest({
-			approvalRequestIds: [ids.dependent],
-		});
-		const root = manifest.actions.find(
-			(action) => action.approval.id === ids.prerequisite,
-		)!;
-		const dependent = manifest.actions.find(
-			(action) => action.approval.id === ids.dependent,
-		)!;
-		const result = await api.resolveReviewManifest({
-			approvalRequestIds: [ids.dependent],
-			expectedManifestHash: manifest.manifestHash,
-			decisions: [
-				{
-					approvalRequestId: root.approval.id,
-					expectedCanonicalInputHash: root.canonicalInputHash,
-					decision: "veto",
-				},
-				{
-					approvalRequestId: dependent.approval.id,
-					expectedCanonicalInputHash: dependent.canonicalInputHash,
-					decision: "approve",
-				},
-			],
-		});
-		expect(calls).toEqual([
-			`resolve:${ids.prerequisite}:rejected:user:6190`,
-			`resolve:${ids.dependent}:cancelled:user:6190`,
-			"invalidate",
-		]);
-		expect(result.results).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					approvalRequestId: ids.dependent,
-					outcome: "cascade_cancelled",
-				}),
-				expect.objectContaining({
-					approvalRequestId: ids.dependent,
-					outcome: "blocked",
-				}),
-			]),
-		);
 	});
 });
 

@@ -2172,6 +2172,10 @@
 		{
 			"name": "20261129114707_tenant-provider-execution/migration.sql",
 			"sha256": "465a7f9c4231c068661b6536bbb3674e95caf3a8cc6ba5bfc26d9ba7cf439184"
+		},
+		{
+			"name": "20261129122133_drop_approval_simulation_dependency_tables/migration.sql",
+			"sha256": "7295e936c925b65a90e5c28575a880bc50bfb7da4fa6eba3f9bcb940adde3b2f"
 		}
 	]
 }

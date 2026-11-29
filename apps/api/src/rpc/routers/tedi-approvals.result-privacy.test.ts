@@ -3,11 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import {
-	tediApprovalExecutionReceipts,
-	tediApprovalSimulations,
-	tediApprovalDependencyEvents,
-} from "@tedix/db/schema/approval-simulations";
+import { tediApprovalExecutionReceipts } from "@tedix/db/schema/approval-simulations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { userContext, apiKeyContext } from "../test-context";
@@ -18,14 +14,7 @@ let db: ReturnType<typeof createDbClient>;
 beforeEach(async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			tediApprovalRequests,
-			tediApprovalExecutionReceipts,
-			tediApprovalSimulations,
-			tediApprovalDependencyEvents,
-		),
-	);
+	sqlite.exec(schemaDdl(tediApprovalRequests, tediApprovalExecutionReceipts));
 	db = createDbClient(createD1Facade(sqlite));
 	await db.insert(tediApprovalRequests).values({
 		id: ID,
@@ -57,7 +46,6 @@ beforeEach(async () => {
 		id: "receipt-example",
 		organizationId: "org-1",
 		approvalRequestId: ID,
-		simulationId: null,
 		idempotencyKey: "example-once",
 		canonicalInputHash: "sha256:input",
 		recordHash: "sha256:receipt",

@@ -5,7 +5,6 @@ import {
 	auditDeliveryOutbox,
 	auditEvents,
 } from "@tedix/db/schema/audit-events";
-import { tediApprovalDependencyEvents } from "@tedix/db/schema/approval-simulations";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
@@ -185,7 +184,6 @@ async function fixture(
 			organizationMembers,
 			workEvents,
 			tediApprovalRequests,
-			tediApprovalDependencyEvents,
 			auditEvents,
 			auditDeliveryOutbox,
 			decisionEdges,

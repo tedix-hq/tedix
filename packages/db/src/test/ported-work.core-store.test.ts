@@ -4,13 +4,8 @@ import { coreTable } from "../core-store/client";
 import {
 	AppendOnlyApprovalRecordConflictError,
 	buildInsertApprovalExecutionReceiptStatement,
-	declareApprovalDependency,
-	invalidateApprovalDependency,
-	listApprovalDependencyEvents,
 	listApprovalExecutionReceipts,
-	listApprovalSimulations,
 	recordApprovalExecutionReceipt,
-	recordApprovalSimulation,
 } from "../queries/approval-simulations";
 import {
 	acquireCalendarCoordinatorLease,
@@ -126,106 +121,7 @@ for (const store of ["d1", "postgres"] as const)
 				]);
 			});
 
-			it("records simulations, dependencies and receipts append-only", async () => {
-				const simulation = await recordApprovalSimulation(db, {
-					id: "ap-sim-1",
-					organizationId: "ap-org",
-					approvalRequestId: "ap-req-1",
-					simulatorId: "simulator",
-					simulatorVersion: "1",
-					canonicalInputHash: "input-hash",
-					recordHash: "sim-hash",
-					baselineEvidenceRefs: [],
-					predictedResult: { ok: true },
-					assumptions: [],
-					confidence: 0.5,
-					createdAt: now,
-				});
-				expect(simulation.evidenceKind).toBe("simulation");
-				expect(
-					await listApprovalSimulations(db, {
-						organizationId: "ap-org",
-						approvalRequestId: "ap-req-1",
-					}),
-				).toHaveLength(1);
-
-				const declared = await declareApprovalDependency(db, {
-					id: "ap-dep-1",
-					organizationId: "ap-org",
-					dependentApprovalRequestId: "ap-req-2",
-					prerequisiteApprovalRequestId: "ap-req-1",
-					simulationId: "ap-sim-1",
-					dependencyKind: "hard",
-					recordHash: "dep-hash",
-					createdAt: now,
-				});
-				expect(declared.eventType).toBe("declared");
-
-				const simulation2 = await recordApprovalSimulation(db, {
-					id: "ap-sim-2",
-					organizationId: "ap-org",
-					approvalRequestId: "ap-req-2",
-					simulatorId: "simulator",
-					simulatorVersion: "1",
-					canonicalInputHash: "input-hash-2",
-					recordHash: "sim-hash-2",
-					baselineEvidenceRefs: [],
-					predictedResult: { ok: true },
-					assumptions: [],
-					confidence: 0.5,
-					createdAt: now,
-				});
-				await expect(
-					declareApprovalDependency(db, {
-						id: "ap-dep-cycle",
-						organizationId: "ap-org",
-						dependentApprovalRequestId: "ap-req-1",
-						prerequisiteApprovalRequestId: "ap-req-2",
-						simulationId: simulation2.id,
-						dependencyKind: "hard",
-						recordHash: "cycle-hash",
-						createdAt: now,
-					}),
-				).rejects.toThrow(/cycle/i);
-
-				const invalidated = await invalidateApprovalDependency(db, {
-					id: "ap-dep-inv-1",
-					organizationId: "ap-org",
-					dependentApprovalRequestId: "ap-req-2",
-					declarationEventId: declared.id,
-					reason: "prerequisite changed",
-					recordHash: "inv-hash",
-					createdAt: now,
-				});
-				expect(invalidated.eventType).toBe("invalidated");
-				const replay = await invalidateApprovalDependency(db, {
-					id: "ap-dep-inv-2",
-					organizationId: "ap-org",
-					dependentApprovalRequestId: "ap-req-2",
-					declarationEventId: declared.id,
-					reason: "prerequisite changed",
-					recordHash: "inv-hash",
-					createdAt: now,
-				});
-				expect(replay.id).toBe(invalidated.id);
-				await expect(
-					invalidateApprovalDependency(db, {
-						id: "ap-dep-inv-3",
-						organizationId: "ap-org",
-						dependentApprovalRequestId: "ap-req-2",
-						declarationEventId: declared.id,
-						reason: "different",
-						recordHash: "other-hash",
-						createdAt: now,
-					}),
-				).rejects.toBeInstanceOf(AppendOnlyApprovalRecordConflictError);
-				expect(
-					await listApprovalDependencyEvents(db, {
-						organizationId: "ap-org",
-						dependentApprovalRequestId: "ap-req-2",
-					}),
-				).toHaveLength(2);
-
+			it("records execution receipts append-only", async () => {
 				const receipt = await recordApprovalExecutionReceipt(db, {
 					id: "ap-rcpt-1",
 					organizationId: "ap-org",

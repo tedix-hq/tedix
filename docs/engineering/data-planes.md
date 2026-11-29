@@ -435,9 +435,7 @@ Totals: 189 core · 125 workspace · 5 logs · 319 tables.
 
 | table                              | scope key                   | split | query modules (R read / W write)                         | rows | flags |
 | ---------------------------------- | --------------------------- | ----- | -------------------------------------------------------- | ---- | ----- |
-| `tedi_approval_dependency_events`  | organization (+tedi via FK) | tedi  | R: approval-simulations.ts<br>W: approval-simulations.ts | —    |       |
 | `tedi_approval_execution_receipts` | organization (+tedi via FK) | tedi  | R: approval-simulations.ts<br>W: approval-simulations.ts | —    |       |
-| `tedi_approval_simulations`        | organization (+tedi via FK) | tedi  | R: approval-simulations.ts<br>W: approval-simulations.ts | —    |       |
 
 ### `approvals.ts`
 

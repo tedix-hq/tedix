@@ -56,9 +56,6 @@ export function ApprovalManifestActions({
 		>
 			{manifest.actions.map((action) => {
 				const request = action.approval;
-				const blocked = action.dependencies.some(
-					(edge) => edge.kind === "hard",
-				);
 				const pending =
 					request.status === "pending" &&
 					!request.review.timeout.expired &&
@@ -73,7 +70,7 @@ export function ApprovalManifestActions({
 					{
 						value: "approve" as const,
 						label: "Choose approval",
-						disabled: !decidable || blocked,
+						disabled: !decidable,
 					},
 					{
 						value: "veto" as const,
@@ -98,11 +95,7 @@ export function ApprovalManifestActions({
 							<ApprovalDecisionCopy approval={request} />
 						)}
 						<div className="flex flex-wrap gap-2">
-							<Badge variant="outline">
-								{action.inclusion === "requested"
-									? "Selected"
-									: "Included by hard dependency graph"}
-							</Badge>
+							<Badge variant="outline">Selected</Badge>
 							<Badge variant="outline">{request.status}</Badge>
 							<Badge variant="outline">
 								Execution: {action.execution.state}
@@ -111,42 +104,6 @@ export function ApprovalManifestActions({
 								Expires {new Date(request.expiresAt).toLocaleString()}
 							</Text>
 						</div>
-						{action.dependencies.length > 0 ? (
-							<ul
-								aria-label="Recorded dependencies"
-								className="m-0 grid gap-1 pl-5"
-							>
-								{action.dependencies.map((edge) => (
-									<li key={edge.declarationEventId} className="break-all">
-										{edge.kind === "hard"
-											? "Blocked: baseline verification unavailable"
-											: "Informational only"}{" "}
-										· {edge.prerequisiteApprovalRequestId}
-									</li>
-								))}
-							</ul>
-						) : null}
-						{action.vetoCascadeApprovalRequestIds.length > 0 ? (
-							<Collapsible>
-								<CollapsibleDefaultTrigger className="group/disclosure">
-									Veto also cancels{" "}
-									{action.vetoCascadeApprovalRequestIds.length} pending
-									dependent{" "}
-									{action.vetoCascadeApprovalRequestIds.length === 1
-										? "request"
-										: "requests"}
-								</CollapsibleDefaultTrigger>
-								<CollapsibleDefaultContent keepMounted>
-									<ul>
-										{action.vetoCascadeApprovalRequestIds.map((id) => (
-											<li key={id} className="break-all">
-												{id}
-											</li>
-										))}
-									</ul>
-								</CollapsibleDefaultContent>
-							</Collapsible>
-						) : null}
 						<Collapsible>
 							<CollapsibleDefaultTrigger className="group/disclosure">
 								Exact input, evidence and identity
@@ -290,8 +247,6 @@ export function ApprovalManifestReview({
 		query.data?.actions.length === 1 ? query.data.actions[0] : undefined;
 	const fileQuestion =
 		single &&
-		!single.dependencies.length &&
-		!single.vetoCascadeApprovalRequestIds.length &&
 		single.approval.id === approvalRequestIds[0] &&
 		approvalRequestIds.length === 1 &&
 		exactFileQuestion(single.approval.payload);

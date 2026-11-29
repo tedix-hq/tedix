@@ -9431,82 +9431,12 @@ export const stripeWebhookEvents = pgTable(
 		),
 	],
 );
-export const tediApprovalDependencyEvents = pgTable(
-	"tedi_approval_dependency_events",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id").notNull(),
-		dependentApprovalRequestId: text("dependent_approval_request_id").notNull(),
-		prerequisiteApprovalRequestId: text(
-			"prerequisite_approval_request_id",
-		).notNull(),
-		simulationId: text("simulation_id").notNull(),
-		eventType: text("event_type").notNull(),
-		dependencyKind: text("dependency_kind").notNull(),
-		invalidatesEventId: text("invalidates_event_id"),
-		reason: text("reason"),
-		recordHash: text("record_hash").notNull(),
-		createdAt: text("created_at").notNull(),
-	},
-	(t) => [
-		index("idx_approval_dependency_dependent_created").on(
-			t["organizationId"],
-			t["dependentApprovalRequestId"],
-			t["createdAt"],
-		),
-		index("idx_approval_dependency_prerequisite").on(
-			t["organizationId"],
-			t["prerequisiteApprovalRequestId"],
-		),
-		uniqueIndex("uniq_approval_dependency_invalidation").on(
-			t["invalidatesEventId"],
-		),
-		foreignKey({
-			name: "tedi_approval_dependency_events_organization_id_organizations_id_fk",
-			columns: [t["organizationId"]],
-			foreignColumns: [referencedColumn("organizations", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_approval_dependency_events_dependent_approval_request_id_tedi_approval_requests_id_fk",
-			columns: [t["dependentApprovalRequestId"]],
-			foreignColumns: [referencedColumn("tedi_approval_requests", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_approval_dependency_events_prerequisite_approval_request_id_tedi_approval_requests_id_fk",
-			columns: [t["prerequisiteApprovalRequestId"]],
-			foreignColumns: [referencedColumn("tedi_approval_requests", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_approval_dependency_events_simulation_id_tedi_approval_simulations_id_fk",
-			columns: [t["simulationId"]],
-			foreignColumns: [referencedColumn("tedi_approval_simulations", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_approval_dependency_events_invalidates_event_id_tedi_approval_dependency_events_id_fk",
-			columns: [t["invalidatesEventId"]],
-			foreignColumns: [
-				referencedColumn("tedi_approval_dependency_events", "id"),
-			],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-	],
-);
 export const tediApprovalExecutionReceipts = pgTable(
 	"tedi_approval_execution_receipts",
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		approvalRequestId: text("approval_request_id").notNull(),
-		simulationId: text("simulation_id"),
 		idempotencyKey: text("idempotency_key").notNull(),
 		canonicalInputHash: text("canonical_input_hash").notNull(),
 		recordHash: text("record_hash").notNull(),
@@ -9542,13 +9472,6 @@ export const tediApprovalExecutionReceipts = pgTable(
 			foreignColumns: [referencedColumn("tedi_approval_requests", "id")],
 		})
 			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_approval_execution_receipts_simulation_id_tedi_approval_simulations_id_fk",
-			columns: [t["simulationId"]],
-			foreignColumns: [referencedColumn("tedi_approval_simulations", "id")],
-		})
-			.onDelete("set null")
 			.onUpdate("no action"),
 	],
 );
@@ -9627,46 +9550,6 @@ export const tediApprovalRequests = pgTable(
 			name: "tedi_approval_requests_org_id_organizations_id_fk",
 			columns: [t["orgId"]],
 			foreignColumns: [referencedColumn("organizations", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-	],
-);
-export const tediApprovalSimulations = pgTable(
-	"tedi_approval_simulations",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id").notNull(),
-		approvalRequestId: text("approval_request_id").notNull(),
-		simulatorId: text("simulator_id").notNull(),
-		simulatorVersion: text("simulator_version").notNull(),
-		canonicalInputHash: text("canonical_input_hash").notNull(),
-		recordHash: text("record_hash").notNull(),
-		baselineEvidenceRefs: jsonb("baseline_evidence_refs").notNull(),
-		predictedResult: jsonb("predicted_result").notNull(),
-		assumptions: jsonb("assumptions").notNull(),
-		confidence: doublePrecision("confidence").notNull(),
-		evidenceKind: text("evidence_kind").notNull().default("simulation"),
-		notProof: boolean("not_proof").notNull().default(true),
-		createdAt: text("created_at").notNull(),
-	},
-	(t) => [
-		index("idx_approval_simulations_request_created").on(
-			t["organizationId"],
-			t["approvalRequestId"],
-			t["createdAt"],
-		),
-		foreignKey({
-			name: "tedi_approval_simulations_organization_id_organizations_id_fk",
-			columns: [t["organizationId"]],
-			foreignColumns: [referencedColumn("organizations", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_approval_simulations_approval_request_id_tedi_approval_requests_id_fk",
-			columns: [t["approvalRequestId"]],
-			foreignColumns: [referencedColumn("tedi_approval_requests", "id")],
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
@@ -15824,10 +15707,8 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(skillUsageEvents), skillUsageEvents],
 	[getTableName(skillWorkflowSources), skillWorkflowSources],
 	[getTableName(stripeWebhookEvents), stripeWebhookEvents],
-	[getTableName(tediApprovalDependencyEvents), tediApprovalDependencyEvents],
 	[getTableName(tediApprovalExecutionReceipts), tediApprovalExecutionReceipts],
 	[getTableName(tediApprovalRequests), tediApprovalRequests],
-	[getTableName(tediApprovalSimulations), tediApprovalSimulations],
 	[
 		getTableName(tediArtifactContributionReceipts),
 		tediArtifactContributionReceipts,

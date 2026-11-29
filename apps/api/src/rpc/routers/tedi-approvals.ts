@@ -36,10 +36,7 @@ import {
 import { approverEditedPayload } from "../../services/approval-edits";
 import {
 	hasApprovalProvenanceRequest,
-	listApprovalSimulationPage,
 	listApprovalExecutionReceiptPage,
-	invalidateApprovalDependency,
-	listActiveApprovalDependencies,
 	listApprovalExecutionReceipts,
 } from "@tedix/db/queries/approval-simulations";
 import {
@@ -224,143 +221,6 @@ async function approvalInputHash(row: DbApprovalRequest): Promise<string> {
 	})}`;
 }
 
-async function collectHardDescendants(
-	context: BaseContext,
-	organizationId: string,
-	rootId: string,
-): Promise<{ approvalIds: string[]; declarationIds: string[] }> {
-	const seen = new Set([rootId]);
-	const approvalIds: string[] = [];
-	const declarationIds: string[] = [];
-	let frontier = [rootId];
-	while (frontier.length > 0) {
-		if (seen.size > 500) {
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Approval dependency cascade exceeds the supported review bound",
-			);
-		}
-		const edges = await listActiveApprovalDependencies(context.db, {
-			organizationId,
-			approvalRequestIds: frontier,
-			relation: "prerequisite",
-		});
-		const next: string[] = [];
-		for (const edge of edges) {
-			if (edge.dependencyKind !== "hard") continue;
-			declarationIds.push(edge.id);
-			if (seen.has(edge.dependentApprovalRequestId)) continue;
-			seen.add(edge.dependentApprovalRequestId);
-			approvalIds.push(edge.dependentApprovalRequestId);
-			next.push(edge.dependentApprovalRequestId);
-		}
-		frontier = next;
-	}
-	return { approvalIds, declarationIds };
-}
-
-async function collectHardDependencyComponent(
-	context: BaseContext,
-	organizationId: string,
-	requestedIds: string[],
-): Promise<{
-	approvalRequestIds: string[];
-	edges: Awaited<ReturnType<typeof listActiveApprovalDependencies>>;
-}> {
-	const approvalIds = new Set(requestedIds);
-	const edgesById = new Map<
-		string,
-		Awaited<ReturnType<typeof listActiveApprovalDependencies>>[number]
-	>();
-	let frontier = requestedIds;
-	while (frontier.length > 0) {
-		const edges = await listActiveApprovalDependencies(context.db, {
-			organizationId,
-			approvalRequestIds: frontier,
-			relation: "either",
-		});
-		const next = new Set<string>();
-		for (const edge of edges) {
-			edgesById.set(edge.id, edge);
-			if (edge.dependencyKind !== "hard") continue;
-			for (const id of [
-				edge.prerequisiteApprovalRequestId,
-				edge.dependentApprovalRequestId,
-			]) {
-				if (approvalIds.has(id)) continue;
-				if (approvalIds.size >= 25) {
-					throw createError(
-						ErrorCodes.CONFLICT,
-						"Hard approval dependency component exceeds the 25-action review limit",
-					);
-				}
-				approvalIds.add(id);
-				next.add(id);
-			}
-		}
-		frontier = [...next];
-	}
-	return {
-		approvalRequestIds: [...approvalIds],
-		edges: [...edgesById.values()],
-	};
-}
-
-function orderApprovalsByDependencies(
-	approvals: DbApprovalRequest[],
-	edges: Awaited<ReturnType<typeof listActiveApprovalDependencies>>,
-): DbApprovalRequest[] {
-	const byId = new Map(approvals.map((approval) => [approval.id, approval]));
-	const prerequisiteIds = new Map(
-		approvals.map((approval) => [approval.id, new Set<string>()]),
-	);
-	const dependentIds = new Map(
-		approvals.map((approval) => [approval.id, new Set<string>()]),
-	);
-	for (const edge of edges) {
-		if (
-			edge.dependencyKind !== "hard" ||
-			!byId.has(edge.prerequisiteApprovalRequestId) ||
-			!byId.has(edge.dependentApprovalRequestId)
-		)
-			continue;
-		prerequisiteIds
-			.get(edge.dependentApprovalRequestId)
-			?.add(edge.prerequisiteApprovalRequestId);
-		dependentIds
-			.get(edge.prerequisiteApprovalRequestId)
-			?.add(edge.dependentApprovalRequestId);
-	}
-	const compare = (left: DbApprovalRequest, right: DbApprovalRequest) =>
-		left.createdAt.localeCompare(right.createdAt) ||
-		left.id.localeCompare(right.id);
-	const ready = approvals
-		.filter((approval) => prerequisiteIds.get(approval.id)?.size === 0)
-		.sort(compare);
-	const ordered: DbApprovalRequest[] = [];
-	while (ready.length > 0) {
-		const approval = ready.shift();
-		if (!approval) break;
-		ordered.push(approval);
-		for (const dependentId of dependentIds.get(approval.id) ?? []) {
-			const remaining = prerequisiteIds.get(dependentId);
-			remaining?.delete(approval.id);
-			if (remaining?.size === 0) {
-				const dependent = byId.get(dependentId);
-				if (dependent) ready.push(dependent);
-				ready.sort(compare);
-			}
-		}
-	}
-	if (ordered.length !== approvals.length) {
-		throw createError(
-			ErrorCodes.CONFLICT,
-			"Approval dependency graph contains a cycle",
-		);
-	}
-	return ordered;
-}
-
 export async function buildApprovalReviewManifest(
 	context: BaseContext,
 	organizationId: string,
@@ -370,46 +230,23 @@ export async function buildApprovalReviewManifest(
 	const uniqueIds = [...new Set(approvalRequestIds)];
 	if (uniqueIds.length !== approvalRequestIds.length)
 		throw createError(ErrorCodes.BAD_REQUEST, "Approval ids must be unique");
-	const requestedIds = new Set(uniqueIds);
-	const component = await collectHardDependencyComponent(
-		context,
-		organizationId,
-		uniqueIds,
-	);
 	const rows = await Promise.all(
-		component.approvalRequestIds.map((id) =>
-			getApprovalRequestById(context.db, id),
-		),
+		uniqueIds.map((id) => getApprovalRequestById(context.db, id)),
 	);
-	if (
-		rows.some(
-			(row, index) =>
-				requestedIds.has(component.approvalRequestIds[index]!) &&
-				(!row || row.orgId !== organizationId),
-		)
-	) {
+	if (rows.some((row) => !row || row.orgId !== organizationId)) {
 		throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 	}
-	if (rows.some((row) => !row || row.orgId !== organizationId)) {
-		throw createError(
-			ErrorCodes.CONFLICT,
-			"Hard approval dependency component is incomplete",
-		);
-	}
-	const edges = component.edges;
-	const approvals = orderApprovalsByDependencies(
-		rows as DbApprovalRequest[],
-		edges,
+	const approvals = (rows as DbApprovalRequest[]).sort(
+		(left, right) =>
+			left.createdAt.localeCompare(right.createdAt) ||
+			left.id.localeCompare(right.id),
 	);
 	const actions = await Promise.all(
 		approvals.map(async (approval, order) => {
-			const [receipts, cascade] = await Promise.all([
-				listApprovalExecutionReceipts(context.db, {
-					organizationId,
-					approvalRequestId: approval.id,
-				}),
-				collectHardDescendants(context, organizationId, approval.id),
-			]);
+			const receipts = await listApprovalExecutionReceipts(context.db, {
+				organizationId,
+				approvalRequestId: approval.id,
+			});
 			const executableInputHash =
 				approval.payload.kind === "home_tool_write"
 					? `sha256:${await canonicalDigest(approval.payload)}`
@@ -428,20 +265,9 @@ export async function buildApprovalReviewManifest(
 					: "none";
 			return {
 				order,
-				inclusion: requestedIds.has(approval.id)
-					? ("requested" as const)
-					: ("hard_dependency_component" as const),
+				inclusion: "requested" as const,
 				canonicalInputHash: await approvalInputHash(approval),
 				approval: normalizeCanonicalApprovalRequest(approval),
-				dependencies: edges
-					.filter((edge) => edge.dependentApprovalRequestId === approval.id)
-					.map((edge) => ({
-						declarationEventId: edge.id,
-						prerequisiteApprovalRequestId: edge.prerequisiteApprovalRequestId,
-						kind: edge.dependencyKind,
-						enforcement: "unsupported_baseline_verifier" as const,
-					})),
-				vetoCascadeApprovalRequestIds: cascade.approvalIds.sort(),
 				execution: {
 					state: executionState as "none" | "succeeded" | "failed" | "unknown",
 					receiptId: receipt?.id ?? null,
@@ -970,17 +796,13 @@ const getProvenanceProcedure = authedOs.getProvenance
 				"Access denied to this approval request",
 			);
 		const mayReadResult = canReadApprovalResult(context, request);
-		const [simulations, executionReceipts] = await Promise.all([
-			listApprovalSimulationPage(context.db, scope, input.simulations),
-			listApprovalExecutionReceiptPage(
-				context.db,
-				scope,
-				input.executionReceipts,
-			),
-		]);
+		const executionReceipts = await listApprovalExecutionReceiptPage(
+			context.db,
+			scope,
+			input.executionReceipts,
+		);
 		return ApprovalProvenanceSchema.parse({
 			approvalRequestId: input.approvalRequestId,
-			simulations,
 			executionReceipts: {
 				...executionReceipts,
 				records: executionReceipts.records.map((receipt) => ({
@@ -1037,15 +859,7 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 		}
 		const principalByApprovalId = new Map<string, string>();
 		const idsToValidate = new Set(
-			input.decisions.flatMap((decision) => {
-				const action = actionById.get(decision.approvalRequestId);
-				return [
-					decision.approvalRequestId,
-					...(decision.decision === "veto"
-						? (action?.vetoCascadeApprovalRequestIds ?? [])
-						: []),
-				];
-			}),
+			input.decisions.map((decision) => decision.approvalRequestId),
 		);
 		for (const approvalRequestId of idsToValidate) {
 			const row = await getApprovalRequestById(context.db, approvalRequestId);
@@ -1072,14 +886,7 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 		}
 		const results: Array<{
 			approvalRequestId: string;
-			outcome:
-				| "approved"
-				| "vetoed"
-				| "cascade_cancelled"
-				| "blocked"
-				| "failed"
-				| "unknown"
-				| "conflict";
+			outcome: "approved" | "vetoed" | "failed" | "unknown" | "conflict";
 			reason: string;
 		}> = [];
 
@@ -1137,113 +944,6 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				outcome: "vetoed",
 				reason: decision.resolution ?? "Operator vetoed the action",
 			});
-
-			let frontier = [rejected.id];
-			const seen = new Set(frontier);
-			while (frontier.length > 0) {
-				if (seen.size > 500) {
-					throw createError(
-						ErrorCodes.CONFLICT,
-						"Approval dependency cascade exceeds the supported review bound",
-					);
-				}
-				const edges = await listActiveApprovalDependencies(context.db, {
-					organizationId,
-					approvalRequestIds: frontier,
-					relation: "prerequisite",
-				});
-				const next: string[] = [];
-				for (const edge of edges.filter(
-					(candidate) => candidate.dependencyKind === "hard",
-				)) {
-					const dependent = await getApprovalRequestById(
-						context.db,
-						edge.dependentApprovalRequestId,
-					);
-					if (!dependent || dependent.orgId !== organizationId) {
-						results.push({
-							approvalRequestId: edge.dependentApprovalRequestId,
-							outcome: "conflict",
-							reason: "Dependent approval could not be safely loaded",
-						});
-						continue;
-					}
-					if (dependent?.status === "pending") {
-						const cascadeResolvedBy = principalByApprovalId.get(dependent.id);
-						if (!cascadeResolvedBy)
-							throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
-								message: "Missing validated cascade principal",
-							});
-						const cancelled = await resolveApprovalRequest(
-							context.db,
-							dependent.id,
-							{
-								status: "cancelled",
-								resolvedBy: cascadeResolvedBy,
-								resolution: `Cancelled because prerequisite ${rejected.id} was vetoed`,
-							},
-						);
-						if (cancelled) {
-							await signalApprovalWorkflow(context, cancelled);
-							await settleHomeToolWriteApproval(context, {
-								approval: cancelled,
-								status: "cancelled",
-							});
-							results.push({
-								approvalRequestId: cancelled.id,
-								outcome: "cascade_cancelled",
-								reason: `Hard prerequisite ${rejected.id} was vetoed`,
-							});
-							await insertAuditEvent(context.db, {
-								organizationId,
-								actorId: cascadeResolvedBy,
-								actorType:
-									context.authType === "service-binding" ? "service" : "user",
-								action: runtimeApprovalAuditAction({ status: "cancelled" }),
-								resourceType: "approval_request",
-								resourceId: cancelled.id,
-								metadata: toJsonRecord({
-									tediId: cancelled.tediId,
-									actionType: cancelled.actionType,
-									vetoedApprovalRequestId: rejected.id,
-									reviewManifestHash: input.expectedManifestHash,
-								}),
-							});
-						} else {
-							results.push({
-								approvalRequestId: dependent.id,
-								outcome: "conflict",
-								reason:
-									"Dependent approval changed before cascade cancellation",
-							});
-							continue;
-						}
-					} else if (dependent.status === "approved") {
-						results.push({
-							approvalRequestId: dependent.id,
-							outcome: "conflict",
-							reason: "Dependent approval was already approved before the veto",
-						});
-						continue;
-					}
-					// Invalidate only after cancellation is durable. A crash before this
-					// point leaves the active hard edge blocking every legacy resolver.
-					await invalidateApprovalDependency(context.db, {
-						id: crypto.randomUUID(),
-						organizationId,
-						dependentApprovalRequestId: edge.dependentApprovalRequestId,
-						declarationEventId: edge.id,
-						reason: `Prerequisite ${rejected.id} was vetoed`,
-						recordHash: `sha256:${await canonicalDigest({ edgeId: edge.id, vetoedApprovalRequestId: rejected.id })}`,
-						createdAt: new Date().toISOString(),
-					});
-					if (!seen.has(edge.dependentApprovalRequestId)) {
-						seen.add(edge.dependentApprovalRequestId);
-						next.push(edge.dependentApprovalRequestId);
-					}
-				}
-				frontier = next;
-			}
 		}
 
 		for (const action of manifest.actions) {
@@ -1258,16 +958,6 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
 					message: "Missing validated approval principal",
 				});
-			if (
-				action.dependencies.some((dependency) => dependency.kind === "hard")
-			) {
-				results.push({
-					approvalRequestId: action.approval.id,
-					outcome: "blocked",
-					reason: "Hard dependency has no supported baseline verifier",
-				});
-				continue;
-			}
 			const row = await getApprovalRequestById(context.db, action.approval.id);
 			if (!row) continue;
 			const approved = await resolveApprovalRequest(context.db, row.id, {

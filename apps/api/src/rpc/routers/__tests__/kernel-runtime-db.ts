@@ -872,7 +872,6 @@ export function createKernelRuntimeDb(opts?: {
 								throw new Error("D1_ERROR: UNIQUE approval execution receipt");
 							}
 							const normalized = {
-								simulationId: null,
 								observedResult: null,
 								observedError: null,
 								...row,

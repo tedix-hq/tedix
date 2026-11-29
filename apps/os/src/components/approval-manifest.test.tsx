@@ -62,8 +62,6 @@ const manifest = {
 			inclusion: "requested" as const,
 			canonicalInputHash: hash,
 			approval,
-			dependencies: [],
-			vetoCascadeApprovalRequestIds: ["00000000-0000-4000-8000-000000000002"],
 			execution: { state: "none" as const, receiptId: null },
 		},
 	],
@@ -107,7 +105,7 @@ function button(label: string) {
 }
 
 describe("Ordered exact approval review", () => {
-	it("discloses complete description, exact payload/hash and veto consequences", () => {
+	it("discloses complete description and exact payload/hash", () => {
 		const html = renderToStaticMarkup(
 			<ApprovalManifestActions
 				manifest={manifest}
@@ -123,64 +121,8 @@ describe("Ordered exact approval review", () => {
 		expect(html).toContain("organizationId");
 		expect(html).toContain("expiresAt");
 		expect(html).toContain("timeout");
-		expect(html).toContain("Veto also cancels");
 		expect(html).toContain("Selected");
-		expect(html).toContain(
-			manifest.actions[0]!.vetoCascadeApprovalRequestIds[0],
-		);
 		expect(html).not.toContain("Approve all");
-	});
-	it("discloses actions added by hard dependency expansion", () => {
-		const html = renderToStaticMarkup(
-			<ApprovalManifestActions
-				manifest={{
-					...manifest,
-					actions: [
-						{
-							...manifest.actions[0]!,
-							inclusion: "hard_dependency_component",
-						},
-					],
-				}}
-				decisions={{}}
-				disabled={false}
-				onDecision={vi.fn()}
-			/>,
-		);
-		expect(html).toContain("Included by hard dependency graph");
-	});
-	it("blocks unsupported hard dependencies but keeps veto available", async () => {
-		host = document.createElement("div");
-		document.body.append(host);
-		root = createRoot(host);
-		await act(async () =>
-			root?.render(
-				<ApprovalManifestActions
-					manifest={{
-						...manifest,
-						actions: [
-							{
-								...manifest.actions[0]!,
-								dependencies: [
-									{
-										declarationEventId: "edge",
-										prerequisiteApprovalRequestId: id,
-										kind: "hard",
-										enforcement: "unsupported_baseline_verifier",
-									},
-								],
-							},
-						],
-					}}
-					decisions={{}}
-					disabled={false}
-					onDecision={vi.fn()}
-				/>,
-			),
-		);
-		expect(button("Choose approval").disabled).toBe(true);
-		expect(button("Choose veto").disabled).toBe(false);
-		expect(host.textContent).toContain("baseline verification unavailable");
 	});
 	it("disables decisions for a request whose wall-clock expiry has passed", async () => {
 		host = document.createElement("div");
@@ -216,7 +158,6 @@ describe("Ordered exact approval review", () => {
 			actions: [
 				{
 					...manifest.actions[0],
-					vetoCascadeApprovalRequestIds: [],
 					approval: {
 						...approval,
 						payload: {

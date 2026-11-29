@@ -580,7 +580,6 @@ export const DEFERRED_TABLES: ReadonlySet<string> = new Set([
 	"harness_subject_trace_bundles",
 	"trace_bundles",
 	"skill_usage_events",
-	"tedi_approval_dependency_events",
 	"graph_retrieval_benchmark_results",
 ]);
 

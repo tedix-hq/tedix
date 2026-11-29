@@ -2,7 +2,6 @@ import { DatabaseSync } from "node:sqlite";
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
 import { createRouterClient } from "@orpc/server";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { tediApprovalDependencyEvents } from "@tedix/db/schema/approval-simulations";
 import {
 	auditEvents,
 	auditDeliveryOutbox,
@@ -99,7 +98,6 @@ function fixture(service = true) {
 	sqlite.exec(
 		schemaDdl(
 			tediApprovalRequests,
-			tediApprovalDependencyEvents,
 			auditEvents,
 			auditDeliveryOutbox,
 			kernelRuntimeRuns,

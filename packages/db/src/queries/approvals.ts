@@ -62,7 +62,6 @@ import {
 import { auditWriteTable } from "./audit-delivery";
 import { decisionEdges as d1DecisionEdges } from "../schema/decision-graph";
 import { tedis as d1Tedis } from "../schema/tedis";
-import { tediApprovalDependencyEvents as d1TediApprovalDependencyEvents } from "../schema/approval-simulations";
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
@@ -596,10 +595,6 @@ export async function resolveApprovalRequest(
 	params: ResolveApprovalRequestParams,
 ): Promise<TediApprovalRequest | undefined> {
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
-	const tediApprovalDependencyEvents = coreTable(
-		db,
-		d1TediApprovalDependencyEvents,
-	);
 	const resolvedAt = new Date().toISOString();
 	const conditions = [
 		eq(tediApprovalRequests.id, id),
@@ -607,23 +602,6 @@ export async function resolveApprovalRequest(
 	];
 	if (params.status === "approved") {
 		conditions.push(gt(tediApprovalRequests.expiresAt, resolvedAt));
-		// No genuine baseline verifier is wired for dependency simulations yet.
-		// Fail closed at the one shared approval CAS so every current caller
-		// inherits the same authority boundary. Informational edges never block.
-		conditions.push(sql`not exists (
-			select 1
-			from ${tediApprovalDependencyEvents} declared
-			where declared.organization_id = ${tediApprovalRequests.orgId}
-				and declared.dependent_approval_request_id = ${tediApprovalRequests.id}
-				and declared.event_type = 'declared'
-				and declared.dependency_kind = 'hard'
-				and not exists (
-					select 1
-					from ${tediApprovalDependencyEvents} invalidated
-					where invalidated.organization_id = declared.organization_id
-						and invalidated.invalidates_event_id = declared.id
-				)
-		)`);
 	}
 	const decisionId = crypto.randomUUID();
 	// Read only to redact the fallback label; the batch still decides whether

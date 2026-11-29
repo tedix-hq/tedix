@@ -5767,7 +5767,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
-		"table": "tedi_approval_simulations",
+		"table": "tedi_approval_execution_receipts",
 		"keys": [
 			"id"
 		],
@@ -5775,16 +5775,15 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"id": "value",
 			"organization_id": "value",
 			"approval_request_id": "value",
-			"simulator_id": "value",
-			"simulator_version": "value",
+			"idempotency_key": "value",
 			"canonical_input_hash": "value",
 			"record_hash": "value",
-			"baseline_evidence_refs": "json",
-			"predicted_result": "json",
-			"assumptions": "json",
-			"confidence": "value",
-			"evidence_kind": "value",
-			"not_proof": "boolean",
+			"baseline_fence_outcome": "value",
+			"outcome": "value",
+			"observed_result": "json",
+			"observed_error": "json",
+			"provider_receipt_refs": "json",
+			"executed_at": "value",
 			"created_at": "value"
 		}
 	},
@@ -6019,47 +6018,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"sha256": "value",
 			"attempt": "value",
 			"outcome": "value",
-			"created_at": "value"
-		}
-	},
-	{
-		"table": "tedi_approval_dependency_events",
-		"keys": [
-			"id"
-		],
-		"columns": {
-			"id": "value",
-			"organization_id": "value",
-			"dependent_approval_request_id": "value",
-			"prerequisite_approval_request_id": "value",
-			"simulation_id": "value",
-			"event_type": "value",
-			"dependency_kind": "value",
-			"invalidates_event_id": "value",
-			"reason": "value",
-			"record_hash": "value",
-			"created_at": "value"
-		}
-	},
-	{
-		"table": "tedi_approval_execution_receipts",
-		"keys": [
-			"id"
-		],
-		"columns": {
-			"id": "value",
-			"organization_id": "value",
-			"approval_request_id": "value",
-			"simulation_id": "value",
-			"idempotency_key": "value",
-			"canonical_input_hash": "value",
-			"record_hash": "value",
-			"baseline_fence_outcome": "value",
-			"outcome": "value",
-			"observed_result": "json",
-			"observed_error": "json",
-			"provider_receipt_refs": "json",
-			"executed_at": "value",
 			"created_at": "value"
 		}
 	},

@@ -73,19 +73,6 @@ function setup() {
 		);
 		CREATE INDEX idx_approval_requests_status
 			ON tedi_approval_requests (org_id, status);
-		CREATE TABLE tedi_approval_dependency_events (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			dependent_approval_request_id TEXT NOT NULL,
-			prerequisite_approval_request_id TEXT NOT NULL,
-			simulation_id TEXT NOT NULL,
-			event_type TEXT NOT NULL,
-			dependency_kind TEXT NOT NULL,
-			invalidates_event_id TEXT,
-			reason TEXT,
-			record_hash TEXT NOT NULL,
-			created_at TEXT NOT NULL
-		);
 		CREATE TABLE tedi_provisional_outcomes (
 			id TEXT PRIMARY KEY,
 			tedi_id TEXT NOT NULL,
@@ -566,64 +553,6 @@ describe("listApprovalRequests org scoping", () => {
 		expect(total).toBe(8);
 		expect(data).toHaveLength(6);
 		expect(data[0]?.id).toBe("c-7");
-	});
-});
-
-describe("approval resolution dependency guard", () => {
-	it("allows independent approval but blocks every active hard dependency", async () => {
-		const { db } = setup();
-		await seedApproval(db, {
-			id: "parent",
-			orgId: "org-1",
-			tediId: "tedi-1",
-		});
-		await seedApproval(db, {
-			id: "child",
-			orgId: "org-1",
-			tediId: "tedi-1",
-		});
-		expect(
-			await resolveApprovalRequest(db, "parent", {
-				status: "approved",
-				resolvedBy: "user-1",
-			}),
-		).toMatchObject({ status: "approved" });
-		await db.run(sql`insert into tedi_approval_dependency_events
-			(id, organization_id, dependent_approval_request_id,
-			 prerequisite_approval_request_id, simulation_id, event_type,
-			 dependency_kind, record_hash, created_at)
-			values ('edge', 'org-1', 'child', 'parent', 'simulation',
-			'declared', 'hard', 'hash', '2026-09-22T00:00:00.000Z')`);
-		expect(
-			await resolveApprovalRequest(db, "child", {
-				status: "approved",
-				resolvedBy: "user-1",
-			}),
-		).toBeUndefined();
-		expect(
-			await resolveApprovalRequest(db, "child", {
-				status: "rejected",
-				resolvedBy: "user-1",
-			}),
-		).toMatchObject({ status: "rejected" });
-	});
-
-	it("allows approval after the hard dependency declaration is invalidated", async () => {
-		const { db } = setup();
-		for (const id of ["parent", "child"]) {
-			await seedApproval(db, { id, orgId: "org-1", tediId: "tedi-1" });
-		}
-		await db.run(sql`insert into tedi_approval_dependency_events values
-			('edge', 'org-1', 'child', 'parent', 'simulation', 'declared',
-			 'hard', null, null, 'hash', '2026-09-22T00:00:00.000Z'),
-			('invalidated', 'org-1', 'child', 'parent', 'simulation', 'invalidated',
-			 'hard', 'edge', 'obsolete', 'hash-2', '2026-09-22T00:01:00.000Z')`);
-		expect(
-			await resolveApprovalRequest(db, "child", {
-				status: "approved",
-				resolvedBy: "user-1",
-			}),
-		).toMatchObject({ status: "approved" });
 	});
 });
 

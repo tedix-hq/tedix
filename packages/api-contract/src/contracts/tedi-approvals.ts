@@ -114,30 +114,10 @@ const ApprovalProvenancePageInputSchema = z.strictObject({
 	cursor: ApprovalProvenanceCursorSchema.optional(),
 });
 
-export const ApprovalSimulationRecordSchema = z.object({
-	id: z.string(),
-	organizationId: z.string(),
-	approvalRequestId: z.string(),
-	simulatorId: z.string(),
-	simulatorVersion: z.string(),
-	canonicalInputHash: z.string(),
-	recordHash: z.string(),
-	baselineEvidenceRefs: z.array(
-		z.object({ ref: z.string(), revision: z.string().nullable() }),
-	),
-	predictedResult: z.record(z.string(), JsonValueSchema),
-	assumptions: z.array(z.object({ name: z.string(), value: JsonValueSchema })),
-	confidence: z.number().min(0).max(1),
-	evidenceKind: z.literal("simulation"),
-	notProof: z.literal(true),
-	createdAt: z.string(),
-});
-
 const ApprovalExecutionReceiptBaseSchema = z.object({
 	id: z.string(),
 	organizationId: z.string(),
 	approvalRequestId: z.string(),
-	simulationId: z.string().nullable(),
 	idempotencyKey: z.string(),
 	canonicalInputHash: z.string(),
 	recordHash: z.string(),
@@ -171,10 +151,6 @@ export const ApprovalExecutionReceiptRecordSchema = z.discriminatedUnion(
 
 export const ApprovalProvenanceSchema = z.object({
 	approvalRequestId: z.string(),
-	simulations: z.object({
-		records: z.array(ApprovalSimulationRecordSchema).max(25),
-		nextCursor: ApprovalProvenanceCursorSchema.nullable(),
-	}),
 	executionReceipts: z.object({
 		records: z.array(ApprovalExecutionReceiptRecordSchema).max(25),
 		nextCursor: ApprovalProvenanceCursorSchema.nullable(),
@@ -184,18 +160,9 @@ export type ApprovalProvenance = z.infer<typeof ApprovalProvenanceSchema>;
 
 export const ApprovalReviewManifestActionSchema = z.object({
 	order: z.number().int().nonnegative(),
-	inclusion: z.enum(["requested", "hard_dependency_component"]),
+	inclusion: z.literal("requested"),
 	canonicalInputHash: Sha256Schema,
 	approval: ApprovalRequestSchema,
-	dependencies: z.array(
-		z.object({
-			declarationEventId: z.string(),
-			prerequisiteApprovalRequestId: z.string().uuid(),
-			kind: z.enum(["hard", "informational"]),
-			enforcement: z.literal("unsupported_baseline_verifier"),
-		}),
-	),
-	vetoCascadeApprovalRequestIds: z.array(z.string().uuid()),
 	execution: z.object({
 		state: z.enum(["none", "succeeded", "failed", "unknown"]),
 		receiptId: z
@@ -218,15 +185,7 @@ export type ApprovalReviewManifest = z.infer<
 
 export const ApprovalReviewDecisionResultSchema = z.object({
 	approvalRequestId: z.string().uuid(),
-	outcome: z.enum([
-		"approved",
-		"vetoed",
-		"cascade_cancelled",
-		"blocked",
-		"failed",
-		"unknown",
-		"conflict",
-	]),
+	outcome: z.enum(["approved", "vetoed", "failed", "unknown", "conflict"]),
 	reason: z.string(),
 });
 
@@ -468,12 +427,11 @@ export const tediApprovalsContract = oc
 			.route({
 				method: "GET",
 				path: "/{approvalRequestId}/provenance",
-				summary: "Inspect immutable approval predictions and observed receipts",
+				summary: "Inspect immutable observed execution receipts",
 			})
 			.input(
 				z.strictObject({
 					approvalRequestId: z.uuid(),
-					simulations: ApprovalProvenancePageInputSchema.default({ limit: 10 }),
 					executionReceipts: ApprovalProvenancePageInputSchema.default({
 						limit: 10,
 					}),
@@ -487,7 +445,7 @@ export const tediApprovalsContract = oc
 				path: "/review-manifest",
 				summary: "Build an ordered approval review manifest",
 				description:
-					"Builds a server-derived, immutable review snapshot for up to 25 existing approval requests and their complete hard dependency components. Oversized or incomplete components are rejected. This grants no authority.",
+					"Builds a server-derived, immutable review snapshot for up to 25 existing approval requests. This grants no authority.",
 			})
 			.input(
 				z.strictObject({

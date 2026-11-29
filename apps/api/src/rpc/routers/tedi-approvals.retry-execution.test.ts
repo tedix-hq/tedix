@@ -15,7 +15,6 @@ import {
 	listDueOwnerToolApprovals,
 } from "@tedix/db/queries/approvals";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { tediApprovalDependencyEvents } from "@tedix/db/schema/approval-simulations";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -75,7 +74,6 @@ function createFixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
 	sqlite.exec(schemaDdl(tediApprovalRequests));
-	sqlite.exec(schemaDdl(tediApprovalDependencyEvents));
 	sqlite.exec(schemaDdl(decisionEdges));
 	sqlite.exec(schemaDdl(workItems));
 	const facade = createD1Facade(sqlite);

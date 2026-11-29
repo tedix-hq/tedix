@@ -1,0 +1,252 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "670c5d23-520d-4f10-875d-1a946ea8f1ee",
+	"prevIds": ["03e05b68-7250-47d2-8bb6-89fd8ed87d40"],
+	"footprints": [
+		{
+			"statementType": "drop_fk",
+			"statementTarget": ["table", "public", "tedi_approval_dependency_events"],
+			"writes": [
+				"s|fk|public.tedi_approval_dependency_events.tedi_approval_dependency_events_simulation_id_tedi_approval_simulations_id_fk",
+				"n|fk|public.tedi_approval_dependency_events.tedi_approval_dependency_events_simulation_id_tedi_approval_simulations_id_fk",
+				"e|fk|public.tedi_approval_dependency_events.tedi_approval_dependency_events_simulation_id_tedi_approval_simulations_id_fk",
+				"n|con|public.tedi_approval_dependency_events.tedi_approval_dependency_events_simulation_id_tedi_approval_simulations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_approval_dependency_events",
+				"n|sch|public",
+				"e|col|public.tedi_approval_dependency_events.simulation_id"
+			]
+		},
+		{
+			"statementType": "drop_fk",
+			"statementTarget": [
+				"table",
+				"public",
+				"tedi_approval_execution_receipts"
+			],
+			"writes": [
+				"s|fk|public.tedi_approval_execution_receipts.tedi_approval_execution_receipts_simulation_id_tedi_approval_simulations_id_fk",
+				"n|fk|public.tedi_approval_execution_receipts.tedi_approval_execution_receipts_simulation_id_tedi_approval_simulations_id_fk",
+				"e|fk|public.tedi_approval_execution_receipts.tedi_approval_execution_receipts_simulation_id_tedi_approval_simulations_id_fk",
+				"n|con|public.tedi_approval_execution_receipts.tedi_approval_execution_receipts_simulation_id_tedi_approval_simulations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_approval_execution_receipts",
+				"n|sch|public",
+				"e|col|public.tedi_approval_execution_receipts.simulation_id"
+			]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "tedi_approval_dependency_events"],
+			"writes": [
+				"s|tbl|public.tedi_approval_dependency_events",
+				"n|tbl|public.tedi_approval_dependency_events",
+				"e|tbl|public.tedi_approval_dependency_events",
+				"n|rel|public.tedi_approval_dependency_events",
+				"n|type|public.tedi_approval_dependency_events"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "tedi_approval_simulations"],
+			"writes": [
+				"s|tbl|public.tedi_approval_simulations",
+				"n|tbl|public.tedi_approval_simulations",
+				"e|tbl|public.tedi_approval_simulations",
+				"n|rel|public.tedi_approval_simulations",
+				"n|type|public.tedi_approval_simulations"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tedi_approval_execution_receipts",
+				"simulation_id"
+			],
+			"writes": [
+				"s|col|public.tedi_approval_execution_receipts.simulation_id",
+				"n|col|public.tedi_approval_execution_receipts.simulation_id",
+				"e|col|public.tedi_approval_execution_receipts.simulation_id"
+			],
+			"reads": ["n|tbl|public.tedi_approval_execution_receipts", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"tedi_approval_dependency_events\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"tedi_approval_simulations\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"organization_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"dependent_approval_request_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"prerequisite_approval_request_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"simulation_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"event_type\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"dependency_kind\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"invalidates_event_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"reason\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"record_hash\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_dependency_events\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_execution_receipts\",\"simulation_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"organization_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"approval_request_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"simulator_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"simulator_version\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"canonical_input_hash\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"record_hash\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"baseline_evidence_refs\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"predicted_result\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"assumptions\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"confidence\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"evidence_kind\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"not_proof\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_approval_simulations\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_approval_dependency_dependent_created\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_approval_dependency_prerequisite\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"uniq_approval_dependency_invalidation\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_approval_simulations_request_created\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_approval_dependency_events\",\"tedi_approval_dependency_events_organization_id_organizations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_approval_dependency_events\",\"tedi_approval_dependency_events_dependent_approval_request_id_tedi_approval_requests_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_approval_dependency_events\",\"tedi_approval_dependency_events_prerequisite_approval_request_id_tedi_approval_requests_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_approval_dependency_events\",\"tedi_approval_dependency_events_simulation_id_tedi_approval_simulations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_approval_dependency_events\",\"tedi_approval_dependency_events_invalidates_event_id_tedi_approval_dependency_events_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_approval_execution_receipts\",\"tedi_approval_execution_receipts_simulation_id_tedi_approval_simulations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_approval_simulations\",\"tedi_approval_simulations_organization_id_organizations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_approval_simulations\",\"tedi_approval_simulations_approval_request_id_tedi_approval_requests_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"tedi_approval_dependency_events\",\"tedi_approval_dependency_events_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"tedi_approval_simulations\",\"tedi_approval_simulations_pkey\"]"
+		}
+	]
+}
