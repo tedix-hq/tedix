@@ -1,5 +1,8 @@
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import { CapabilityNavigation } from "@/components/capability-navigation";
+import {
+	CapabilityNavigation,
+	CapabilityViewNavigation,
+} from "@/components/capability-navigation";
 /**
  * Admin › Connections
  *
@@ -65,6 +68,7 @@ import { SearchInput } from "@/components/kumo/search-input";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
 import {
 	Page,
+	PageActions,
 	PageDescription,
 	PageHeader,
 	PageHeading,
@@ -584,17 +588,20 @@ export function AdminConnectionsPage({
 	return (
 		<Page width="lg">
 			<div className="grid min-w-0 gap-4">
+				<CapabilityNavigation active={scope} />
 				<PageHeader>
 					<PageHeading>
 						<PageTitle>Accounts</PageTitle>
 						<PageDescription>
 							{scope === "organization"
-								? "Accounts this organization's apps share."
-								: "Accounts only you can use, in every workspace."}
+								? "Accounts shared by this organization."
+								: "Your accounts across workspaces."}
 						</PageDescription>
 					</PageHeading>
+					<PageActions className="max-sm:ms-0">
+						<CapabilityViewNavigation active={scope} />
+					</PageActions>
 				</PageHeader>
-				<CapabilityNavigation active={scope} />
 			</div>
 
 			{inventory.some((row) => !canManageRow(row)) && (
@@ -673,7 +680,7 @@ export function AdminConnectionsPage({
 			) : (
 				<>
 					<PageToolbar aria-label="Account list controls" appearance="inline">
-						<div className="min-w-0 flex-1">
+						<div className="min-w-0 lg:w-fit">
 							<KumoTabs
 								className="min-w-0"
 								value={statusFilter}

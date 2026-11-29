@@ -47,6 +47,7 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/components/capability-navigation", () => ({
 	CapabilityNavigation: () => null,
+	CapabilityViewNavigation: () => null,
 }));
 vi.mock("@/components/connection-resource-limits", () => ({
 	ConnectionResourceLimitsEditor: () => <span>Resource limit controls</span>,
@@ -284,7 +285,6 @@ describe("Account-first personal integration", () => {
 					.click(),
 			);
 			expect(host.textContent).toContain("Shared");
-			expect(host.textContent).toContain("Organization");
 			const add = [...host.querySelectorAll("button")].find((b) =>
 				b.textContent?.includes("Add account"),
 			);
@@ -666,12 +666,9 @@ describe("Disconnected account recovery matrix", () => {
 			expect(page.textContent).toContain(visibleStatus);
 			expect(page.textContent).not.toContain("MCP healthy");
 			// A never-connected default account has nothing to inspect yet; every
-			// other state opens details that name the owner and the setup link.
+			// other state exposes a permission setup link.
 			if (!(status === "missing" && kind !== "named_oauth")) {
 				await openDetails(page, name);
-				expect(page.textContent).toContain(
-					scope === "user" ? "Only you" : "Organization",
-				);
 				await act(async () => recoveryButton(page, "Permissions").click());
 				const link = page.querySelector<HTMLAnchorElement>(
 					'a[aria-label="Set up Read calendar"]',

@@ -714,6 +714,7 @@ export function SkillsPage({
 	return (
 		<Page width="lg">
 			<div className="grid min-w-0 gap-4">
+				<CapabilityNavigation active="skills" />
 				<PageHeader>
 					<PageHeading>
 						<PageTitle>{surface.label}</PageTitle>
@@ -730,7 +731,6 @@ export function SkillsPage({
 						</PageActions>
 					) : null}
 				</PageHeader>
-				<CapabilityNavigation active="skills" />
 				<KumoTabs
 					aria-label="Skills sections"
 					value={search.section}

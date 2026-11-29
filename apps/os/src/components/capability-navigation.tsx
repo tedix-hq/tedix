@@ -26,8 +26,8 @@ export const CAPABILITY_NAV_ITEMS = [
 /** Views inside a tab: each keeps its existing route. */
 export const CAPABILITY_SUB_NAV_ITEMS = {
 	apps: [
-		{ id: "installed", label: "In use", to: "/apps" },
-		{ id: "browse", label: "Browse and add", to: "/explore/apps" },
+		{ id: "installed", label: "Installed", to: "/apps" },
+		{ id: "browse", label: "Browse apps", to: "/explore/apps" },
 	],
 	accounts: [
 		{ id: "organization", label: "Organization", to: "/admin/connections" },
@@ -55,7 +55,7 @@ export const CAPABILITY_NAV_CLASSNAME =
 export const CAPABILITY_NAV_VIEWPORT_CLASSNAME =
 	"min-w-0 flex-1 scroll-px-3 scroll-smooth overflow-x-auto overscroll-x-contain motion-reduce:scroll-auto";
 export const CAPABILITY_NAV_TRACK_CLASSNAME =
-	"flex w-max min-w-full items-center gap-1 pb-3";
+	"flex w-max min-w-full items-center gap-2";
 export const CAPABILITY_NAV_EDGE_TOLERANCE = 12;
 
 export function getCapabilityNavOverflowState({
@@ -77,7 +77,6 @@ export function getCapabilityNavOverflowState({
 /** Navigation between distinct inventories; installation never implies a credential. */
 export function CapabilityNavigation({ active }: { active: CapabilityView }) {
 	const tab = capabilityTab(active);
-	const views = tab === "skills" ? [] : CAPABILITY_SUB_NAV_ITEMS[tab];
 	useOsLocale();
 	const activeItemRef = useRef<HTMLSpanElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
@@ -150,79 +149,87 @@ export function CapabilityNavigation({ active }: { active: CapabilityView }) {
 	};
 
 	return (
-		<div className="grid min-w-0 gap-3">
-			<nav
-				aria-label="Apps, accounts and skills"
-				data-capability-nav=""
-				className={CAPABILITY_NAV_CLASSNAME}
-			>
-				{overflowState.canScrollBack ? (
-					<Button
-						aria-label="Scroll capability navigation left"
-						className="shrink-0 bg-kumo-base"
-						size="icon-sm"
-						variant="outline"
-						onClick={() => scrollRail(-1)}
-					>
-						<CaretLeft aria-hidden size={14} />
-					</Button>
-				) : null}
-				<div
-					ref={viewportRef}
-					data-focus-ring="inset"
-					className={CAPABILITY_NAV_VIEWPORT_CLASSNAME}
+		<nav
+			aria-label="Apps, accounts and skills"
+			data-capability-nav=""
+			className={CAPABILITY_NAV_CLASSNAME}
+		>
+			{overflowState.canScrollBack ? (
+				<Button
+					aria-label="Scroll capability navigation left"
+					className="shrink-0 bg-kumo-base"
+					size="icon-sm"
+					variant="outline"
+					onClick={() => scrollRail(-1)}
 				>
-					<div className={CAPABILITY_NAV_TRACK_CLASSNAME}>
-						{CAPABILITY_NAV_ITEMS.map((item) => {
-							const isActive = tab === item.id;
-							return (
-								<span
-									key={item.id}
-									ref={isActive ? activeItemRef : undefined}
-									className="shrink-0"
-								>
-									<Link
-										variant="navigation"
-										href={item.to}
-										aria-current={isActive ? "page" : undefined}
-									>
-										{item.label}
-									</Link>
-								</span>
-							);
-						})}
-					</div>
-				</div>
-				{overflowState.canScrollForward ? (
-					<Button
-						aria-label="Scroll capability navigation right"
-						className="shrink-0 bg-kumo-base"
-						size="icon-sm"
-						variant="outline"
-						onClick={() => scrollRail(1)}
-					>
-						<CaretRight aria-hidden size={14} />
-					</Button>
-				) : null}
-			</nav>
-			{views.length > 0 ? (
-				<nav
-					aria-label={tab === "apps" ? "Apps views" : "Account owners"}
-					data-capability-subnav=""
-					className="-mx-1 flex min-w-0 scroll-px-1 items-center gap-1 overflow-x-auto overscroll-x-contain p-1"
-				>
-					{views.map((view) => (
-						<Link
-							key={view.id}
-							variant="navigation"
-							href={view.to}
-							aria-current={active === view.id ? "page" : undefined}
-						>
-							{view.label}
-						</Link>
-					))}
-				</nav>
+					<CaretLeft aria-hidden size={14} />
+				</Button>
 			) : null}
-		</div>
+			<div
+				ref={viewportRef}
+				data-focus-ring="inset"
+				className={CAPABILITY_NAV_VIEWPORT_CLASSNAME}
+			>
+				<div className={CAPABILITY_NAV_TRACK_CLASSNAME}>
+					{CAPABILITY_NAV_ITEMS.map((item) => {
+						const isActive = tab === item.id;
+						return (
+							<span
+								key={item.id}
+								ref={isActive ? activeItemRef : undefined}
+								className="shrink-0"
+							>
+								<Link
+									variant="plain"
+									className="inline-flex min-h-10 items-center rounded-none border-transparent border-b-2 px-2 font-medium text-kumo-subtle type-tedix-label hover:text-kumo-strong aria-[current=page]:border-kumo-brand aria-[current=page]:text-kumo-strong focus-visible:outline-offset-[-2px] max-sm:min-h-11"
+									href={item.to}
+									aria-current={isActive ? "page" : undefined}
+								>
+									{item.label}
+								</Link>
+							</span>
+						);
+					})}
+				</div>
+			</div>
+			{overflowState.canScrollForward ? (
+				<Button
+					aria-label="Scroll capability navigation right"
+					className="shrink-0 bg-kumo-base"
+					size="icon-sm"
+					variant="outline"
+					onClick={() => scrollRail(1)}
+				>
+					<CaretRight aria-hidden size={14} />
+				</Button>
+			) : null}
+		</nav>
+	);
+}
+
+export function CapabilityViewNavigation({
+	active,
+}: {
+	active: Exclude<CapabilityView, "skills">;
+}) {
+	const apps = active === "installed" || active === "browse";
+	const views = CAPABILITY_SUB_NAV_ITEMS[apps ? "apps" : "accounts"];
+	return (
+		<nav
+			aria-label={apps ? "Apps views" : "Account owners"}
+			data-capability-subnav=""
+			className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-md border border-kumo-line p-0.5"
+		>
+			{views.map((view) => (
+				<Link
+					key={view.id}
+					variant="navigation"
+					href={view.to}
+					aria-current={active === view.id ? "page" : undefined}
+				>
+					{view.label}
+				</Link>
+			))}
+		</nav>
 	);
 }

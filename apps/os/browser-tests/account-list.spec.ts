@@ -112,10 +112,6 @@ try {
 			await page.getByRole("button", { name: `${target} details` }).click();
 			const opened = await targetRow.innerText();
 			assert.ok(
-				opened.includes(owner === "organization" ? "Organization" : "Only you"),
-				`${label}: opened row shows the account scope`,
-			);
-			assert.ok(
 				opened.includes("Used by"),
 				`${label}: app binding stays visible`,
 			);

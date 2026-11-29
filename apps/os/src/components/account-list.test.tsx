@@ -299,7 +299,6 @@ describe("account list rows", () => {
 		const row = host.querySelector('[data-account-group="ms-calendar"]')!;
 		expect(row.querySelectorAll("[data-account-status]")).toHaveLength(1);
 		await expand();
-		expect(host.textContent).toContain("Only you");
 		expect(row.querySelectorAll("[data-account-status]")).toHaveLength(1);
 		expect(host.textContent).toContain("Used by Microsoft graph calendar");
 		expect(button("Add account")).toBeDefined();
@@ -436,7 +435,6 @@ describe("account list rows", () => {
 			{ owner: "organization" },
 		);
 		await expand();
-		expect(host.textContent).toContain("Organization");
 		expect(host.textContent).toContain("Connected by user@example.com");
 		expect(button("Add account")).toBeUndefined();
 		await details();

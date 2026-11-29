@@ -1,4 +1,7 @@
-import { CapabilityNavigation } from "@/components/capability-navigation";
+import {
+	CapabilityNavigation,
+	CapabilityViewNavigation,
+} from "@/components/capability-navigation";
 import type {
 	EligibilityBadge,
 	EligibilityResult,
@@ -13,7 +16,6 @@ import {
 	Pulse,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { getOsSurface } from "@/lib/os-navigation";
 import type { ReactNode } from "react";
 import { Fragment, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
@@ -30,6 +32,7 @@ import { AppLogo } from "@/components/app-logo";
 import {
 	Collection,
 	Page,
+	PageActions,
 	PageDescription,
 	PageHeader,
 	PageHeading,
@@ -775,7 +778,6 @@ export function AppsPage({
 	onSearchChange: (query: string) => void;
 }) {
 	useOsFormattingPreferences();
-	const surface = getOsSurface("gateways");
 	const [visibleLimit, setVisibleLimit] = useState(APPS_VISIBLE_PAGE_SIZE);
 
 	const apps = useQuery(appListQueryOptions(APPS_LIMIT));
@@ -935,16 +937,18 @@ export function AppsPage({
 	return (
 		<Page width="lg">
 			<div className="grid min-w-0 gap-4">
+				<CapabilityNavigation active="installed" />
 				<PageHeader>
 					<PageHeading>
-						<PageTitle>{surface.label}</PageTitle>
+						<PageTitle>Apps</PageTitle>
 						<PageDescription>
-							Apps this organization uses. The accounts they sign in with are
-							under Accounts.
+							Manage installed apps and their linked accounts.
 						</PageDescription>
 					</PageHeading>
+					<PageActions className="max-sm:ms-0">
+						<CapabilityViewNavigation active="installed" />
+					</PageActions>
 				</PageHeader>
-				<CapabilityNavigation active="installed" />
 			</div>
 
 			<PageSection>

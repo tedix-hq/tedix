@@ -186,9 +186,22 @@ try {
 			secondText.includes("Account · Used by Google Gmail Tedix"),
 			`${label}: the named account binding`,
 		);
+		assert.equal(
+			await page
+				.locator('[data-capability-subnav] [aria-current="page"]')
+				.innerText(),
+			"Only you",
+		);
+		const firstStatus = await owner
+			.locator("[data-account-status]")
+			.boundingBox();
+		const secondStatus = await second
+			.locator("[data-account-status]")
+			.boundingBox();
+		assert.ok(firstStatus && secondStatus);
 		assert.ok(
-			opened.includes("Only you"),
-			`${label}: provider shows ownership`,
+			Math.abs(firstStatus.x - secondStatus.x) <= 1,
+			`${label}: account statuses align`,
 		);
 		assert.equal(await gmail.locator("[data-account-status]").count(), 2);
 		assert.equal(
@@ -223,7 +236,22 @@ try {
 		await permissionTrigger.press("Enter");
 
 		const sheets = page.locator('[data-account-group="google-sheets"]');
-		await sheets.getByRole("button", { name: "Google Sheets details" }).click();
+		const sheetsTrigger = sheets.getByRole("button", {
+			name: "Google Sheets details",
+		});
+		const gmailCaret = await gmail
+			.getByRole("button", { name: "Gmail details" })
+			.locator(":scope > svg")
+			.boundingBox();
+		const sheetsCaret = await sheetsTrigger
+			.locator(":scope > svg")
+			.boundingBox();
+		assert.ok(gmailCaret && sheetsCaret);
+		assert.ok(
+			Math.abs(gmailCaret.x - sheetsCaret.x) <= 1,
+			`${label}: disclosure buttons align with or without Reconnect`,
+		);
+		await sheetsTrigger.click();
 		assert.equal(await sheets.locator("[data-account-status]").count(), 1);
 		assert.equal(
 			await sheets.getByRole("button", { name: /^Reconnect/ }).count(),

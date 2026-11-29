@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	CapabilityNavigation,
+	CapabilityViewNavigation,
 	CAPABILITY_NAV_CLASSNAME,
 	CAPABILITY_NAV_EDGE_TOLERANCE,
 	CAPABILITY_NAV_ITEMS,
@@ -19,7 +20,14 @@ async function renderNavigation(
 	document.body.append(container);
 	await act(async () => {
 		createRoot(container).render(
-			createElement(CapabilityNavigation, { active }),
+			createElement(
+				Fragment,
+				null,
+				createElement(CapabilityNavigation, { active }),
+				active === "skills"
+					? null
+					: createElement(CapabilityViewNavigation, { active }),
+			),
 		);
 	});
 	// The overflow state is measured in an animation frame.
@@ -49,8 +57,8 @@ describe("CapabilityNavigation", () => {
 	});
 
 	it.each([
-		["installed", "Apps", "In use"],
-		["browse", "Apps", "Browse and add"],
+		["installed", "Apps", "Installed"],
+		["browse", "Apps", "Browse apps"],
 		["organization", "Accounts", "Organization"],
 		["personal", "Accounts", "Only you"],
 	] as const)(

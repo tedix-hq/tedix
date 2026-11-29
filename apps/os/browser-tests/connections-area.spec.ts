@@ -26,8 +26,8 @@ try {
 			reducedMotion: "reduce",
 		});
 		for (const [path, tab, view] of [
-			["/apps", "Apps", "In use"],
-			["/explore/apps", "Apps", "Browse and add"],
+			["/apps", "Apps", "Installed"],
+			["/explore/apps", "Apps", "Browse apps"],
 			["/admin/connections", "Accounts", "Organization"],
 			["/account/connections", "Accounts", "Only you"],
 		] as const) {

@@ -444,6 +444,9 @@ function PrimaryAction({
 	);
 }
 
+const providerRowColumns =
+	"grid grid-cols-[2rem_minmax(0,1fr)_6rem_2rem] items-center gap-x-2 px-3 sm:grid-cols-[2rem_minmax(0,1fr)_12rem_6rem_2rem] sm:gap-x-3";
+
 function AvailableRow({
 	group,
 	...props
@@ -453,18 +456,20 @@ function AvailableRow({
 	return (
 		<li
 			data-account-group={group.provider.appId}
-			className="flex items-center gap-3 px-4 py-2.5"
+			className={cn(providerRowColumns, "py-2.5")}
 		>
 			<ProviderLogo provider={group.provider} />
-			<div className="min-w-0 flex-1">
-				<Text weight="medium" className="break-words">
+			<div className="min-w-0">
+				<Text weight="medium" className="wrap-anywhere">
 					{name}
 				</Text>
-				<Text role="label" tone="secondary" className="break-words">
+				<Text role="label" tone="secondary" className="wrap-anywhere">
 					{usedByLine(group)}
 				</Text>
 			</div>
-			<PrimaryAction row={row} status={group.status} props={props} />
+			<div className="col-start-3 justify-self-end sm:col-start-4">
+				<PrimaryAction row={row} status={group.status} props={props} />
+			</div>
 		</li>
 	);
 }
@@ -478,41 +483,52 @@ function AccountGroupRow({
 	const { provider, accounts, status } = group;
 	const name = friendlyProviderName(provider);
 	const single = accounts.length === 1 ? accounts[0]! : null;
+	const showStatus = single !== null || !open;
 	return (
 		<li data-account-group={provider.appId}>
 			<Collapsible open={open} onOpenChange={setOpen}>
-				<div className="flex items-center gap-2 pe-3">
+				<div className={providerRowColumns}>
 					<CollapsibleTrigger
-						className="flex min-w-0 flex-1 items-center gap-2.5 rounded-none py-2.5 ps-3 pe-2 text-kumo-default"
+						className="col-span-full row-start-1 grid min-w-0 grid-cols-subgrid items-center gap-y-0.5 rounded-none px-0 py-2.5 text-left text-kumo-default"
 						aria-label={`${name} details`}
-						aria-describedby={descriptionId}
+						aria-describedby={`${descriptionId}-count${showStatus ? ` ${descriptionId}-status` : ""}`}
 					>
-						<ProviderLogo provider={provider} />
-						<span className="grid min-w-0 flex-1 gap-x-3 gap-y-0.5 sm:flex sm:flex-wrap sm:items-center">
+						<span className="col-start-1 row-start-1 row-span-2 sm:row-span-1">
+							<ProviderLogo provider={provider} />
+						</span>
+						<span className="col-start-2 row-start-1 grid min-w-0">
 							<Text as="span" weight="medium" className="wrap-anywhere">
 								{name}
 							</Text>
-							<span
-								id={descriptionId}
-								className="flex flex-wrap items-center gap-x-2 gap-y-1"
+							<Text
+								id={`${descriptionId}-count`}
+								as="span"
+								role="label"
+								tone="secondary"
 							>
-								<Text as="span" role="label" tone="secondary">
-									{props.owner === "organization" ? "Organization" : "Only you"}
-									{!single && ` · ${accounts.length} accounts`}
-								</Text>
-								{(single || !open) && <StatusLine status={status} />}
-							</span>
+								{!single && `${accounts.length} accounts`}
+							</Text>
 						</span>
+						{showStatus && (
+							<span
+								id={`${descriptionId}-status`}
+								className="col-start-2 row-start-2 min-w-0 justify-self-start max-sm:col-end-4 sm:col-start-3 sm:row-start-1"
+							>
+								<StatusLine status={status} />
+							</span>
+						)}
 						<CaretDown
 							aria-hidden
 							className={cn(
-								"size-4 shrink-0 text-kumo-subtle transition-transform motion-reduce:transition-none",
+								"col-start-4 row-start-1 row-span-2 size-4 justify-self-center text-kumo-subtle transition-transform motion-reduce:transition-none sm:col-start-5 sm:row-span-1",
 								open && "rotate-180",
 							)}
 						/>
 					</CollapsibleTrigger>
 					{single && (
-						<PrimaryAction row={single} status={status} props={props} />
+						<div className="pointer-events-none relative col-start-3 row-start-1 justify-self-end sm:col-start-4 [&>button]:pointer-events-auto">
+							<PrimaryAction row={single} status={status} props={props} />
+						</div>
 					)}
 				</div>
 				<CollapsibleContent>
@@ -605,8 +621,8 @@ function AccountLine({
 			data-account-row={row.connectionInstanceId ?? "default"}
 			className="grid gap-1 py-2"
 		>
-			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-				<div className="grid min-w-0 flex-1 basis-36 gap-0.5">
+			<div className="grid grid-cols-[minmax(0,1fr)_6rem_2rem] items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_12rem_6rem_2rem] sm:gap-x-3">
+				<div className="col-start-1 row-start-1 grid min-w-0 gap-0.5">
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<Text weight="medium" className="min-w-0 wrap-anywhere">
 							{label}
@@ -614,7 +630,6 @@ function AccountLine({
 						{isDefault && label !== "Default account" && (
 							<Badge variant="outline">Default</Badge>
 						)}
-						{multiple && <StatusLine status={status} />}
 					</div>
 					{facts && (
 						<Text
@@ -632,10 +647,17 @@ function AccountLine({
 						</Text>
 					)}
 				</div>
-				<div className="ms-auto flex items-center gap-1">
-					{multiple && (
-						<PrimaryAction row={row} status={status} props={props} />
-					)}
+				{multiple && (
+					<>
+						<div className="col-start-1 row-start-2 min-w-0 justify-self-start max-sm:col-end-3 sm:col-start-2 sm:row-start-1">
+							<StatusLine status={status} />
+						</div>
+						<div className="col-start-2 row-start-1 justify-self-end sm:col-start-3">
+							<PrimaryAction row={row} status={status} props={props} />
+						</div>
+					</>
+				)}
+				<div className="col-start-3 row-start-1 justify-self-center sm:col-start-4">
 					<AccountActions row={row} status={status} props={props} />
 				</div>
 			</div>

@@ -1,5 +1,8 @@
 import { LoadingArea } from "@/components/loading-area";
-import { CapabilityNavigation } from "@/components/capability-navigation";
+import {
+	CapabilityNavigation,
+	CapabilityViewNavigation,
+} from "@/components/capability-navigation";
 import { AppLogo } from "@/components/app-logo";
 import {
 	CATALOG_HEALTH,
@@ -36,6 +39,7 @@ import {
 import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Page,
+	PageActions,
 	PageDescription,
 	PageHeader,
 	PageHeading,
@@ -277,18 +281,20 @@ function CloudAppStorePage({
 	};
 
 	return (
-		<Page width="xl">
+		<Page width="lg">
 			<div className="grid min-w-0 gap-4">
+				<CapabilityNavigation active="browse" />
 				<PageHeader>
 					<PageHeading>
-						<PageTitle>Explore apps</PageTitle>
+						<PageTitle>Browse apps</PageTitle>
 						<PageDescription>
-							Find tools for your work. Review an app, install it for your
-							organization, then connect an account if needed.
+							Find and install apps for your organization.
 						</PageDescription>
 					</PageHeading>
+					<PageActions className="max-sm:ms-0">
+						<CapabilityViewNavigation active="browse" />
+					</PageActions>
 				</PageHeader>
-				<CapabilityNavigation active="browse" />
 			</div>
 			<PageSection>
 				<div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto]">
