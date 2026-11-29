@@ -4,14 +4,14 @@ import {
 	GOVERNED_LEARNING_SKILL_SLUGS,
 } from "@tedix/api-contract/utils/governed-learning";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
-import { unionAll } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import {
-	skillEntries,
-	skillRuns,
-	skillSchedules,
+	skillEntries as d1SkillEntries,
+	skillRuns as d1SkillRuns,
+	skillSchedules as d1SkillSchedules,
 } from "../../schema/cognitive";
-import { tediCronExecutions } from "../../schema/cron-executions";
+import { tediCronExecutions as d1TediCronExecutions } from "../../schema/cron-executions";
 
 interface FlywheelAccess {
 	tediId: string;
@@ -72,6 +72,7 @@ export async function recordCronExecutionStart(
 	access: FlywheelAccess,
 	stamp: CronExecutionStartStamp,
 ): Promise<void> {
+	const tediCronExecutions = coreTable(db, d1TediCronExecutions);
 	await db
 		.insert(tediCronExecutions)
 		.values({
@@ -108,6 +109,7 @@ export async function recordCronExecutionFinish(
 	access: FlywheelAccess,
 	stamp: CronExecutionFinishStamp,
 ): Promise<void> {
+	const tediCronExecutions = coreTable(db, d1TediCronExecutions);
 	await db
 		.insert(tediCronExecutions)
 		.values({
@@ -136,9 +138,14 @@ export async function recordCronExecutionFinish(
 }
 
 /** Scheduled skill-workflow slug `platform-<name>-dogfood` → cron name. */
-const scheduledCronName = sql<string>`replace(replace(${skillRuns.skillSlug}, 'platform-', ''), '-dogfood', '')`;
+function scheduledCronName(skillRuns: typeof d1SkillRuns) {
+	return sql<string>`replace(replace(${skillRuns.skillSlug}, 'platform-', ''), '-dogfood', '')`;
+}
 
-function legacyCronScope(access: FlywheelAccess) {
+function legacyCronScope(
+	tediCronExecutions: typeof d1TediCronExecutions,
+	access: FlywheelAccess,
+) {
 	return and(
 		eq(tediCronExecutions.tediId, access.tediId),
 		eq(tediCronExecutions.orgId, access.orgId),
@@ -149,7 +156,10 @@ function legacyCronScope(access: FlywheelAccess) {
 	);
 }
 
-function scheduledSkillRunScope(access: FlywheelAccess) {
+function scheduledSkillRunScope(
+	skillRuns: typeof d1SkillRuns,
+	access: FlywheelAccess,
+) {
 	return and(
 		eq(skillRuns.tediId, access.tediId),
 		eq(skillRuns.organizationId, access.orgId),
@@ -159,66 +169,82 @@ function scheduledSkillRunScope(access: FlywheelAccess) {
 }
 
 /**
- * Latest execution per cron name. Uses SQLite's documented bare-column-with-
- * MAX() semantics: `status`/`finished_at` come from the same row as the
- * MAX(started_at).
+ * Latest execution per cron name across both legacy cron stamps and scheduled
+ * skill runs. Ranks rows per cronName by startedAt DESC NULLS LAST so status,
+ * finishedAt, mechanism, and runId come from the winning row on both D1 and
+ * Postgres (Postgres rejects bare-column GROUP BY with MAX()).
  */
 export async function getLatestCronExecutions(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<CronExecutionSummaryRow[]> {
+	const tediCronExecutions = coreTable(db, d1TediCronExecutions);
+	const skillRuns = coreTable(db, d1SkillRuns);
 	const executions = db.$with("executions").as(
-		unionAll(
-			db
-				.select({
-					cronName: sql<string>`${tediCronExecutions.cronName}`.as("cronName"),
-					status: sql<string>`${tediCronExecutions.status}`.as("status"),
-					startedAt: sql<string>`${tediCronExecutions.startedAt}`.as(
-						"startedAt",
-					),
-					finishedAt: sql<string | null>`${tediCronExecutions.finishedAt}`.as(
-						"finishedAt",
-					),
-					mechanism: sql<
-						CronExecutionSummaryRow["mechanism"]
-					>`'legacy_cron'`.as("mechanism"),
-					runId: sql<string | null>`${tediCronExecutions.runId}`.as("runId"),
-				})
-				.from(tediCronExecutions)
-				.where(legacyCronScope(access)),
-			db
-				.select({
-					cronName: scheduledCronName.as("cronName"),
-					status: sql<string>`CASE
+		db
+			.select({
+				cronName: sql<string>`${tediCronExecutions.cronName}`.as("cronName"),
+				status: sql<string>`${tediCronExecutions.status}`.as("status"),
+				startedAt: sql<string>`${tediCronExecutions.startedAt}`.as("startedAt"),
+				finishedAt: sql<string | null>`${tediCronExecutions.finishedAt}`.as(
+					"finishedAt",
+				),
+				mechanism: sql<CronExecutionSummaryRow["mechanism"]>`'legacy_cron'`.as(
+					"mechanism",
+				),
+				runId: sql<string | null>`${tediCronExecutions.runId}`.as("runId"),
+			})
+			.from(tediCronExecutions)
+			.where(legacyCronScope(tediCronExecutions, access))
+			.unionAll(
+				db
+					.select({
+						cronName: scheduledCronName(skillRuns).as("cronName"),
+						status: sql<string>`CASE
 						WHEN ${skillRuns.status} = 'completed' THEN 'success'
 						WHEN ${skillRuns.status} IN ('failed', 'canceled') THEN 'failure'
 						ELSE 'running'
 					END`.as("status"),
-					startedAt: sql<string>`${skillRuns.startedAt}`.as("startedAt"),
-					finishedAt: sql<string | null>`${skillRuns.completedAt}`.as(
-						"finishedAt",
-					),
-					mechanism: sql<
-						CronExecutionSummaryRow["mechanism"]
-					>`'scheduled_skill_workflow'`.as("mechanism"),
-					runId: sql<string | null>`${skillRuns.id}`.as("runId"),
-				})
-				.from(skillRuns)
-				.where(scheduledSkillRunScope(access)),
-		),
+						startedAt: sql<string>`${skillRuns.startedAt}`.as("startedAt"),
+						finishedAt: sql<string | null>`${skillRuns.completedAt}`.as(
+							"finishedAt",
+						),
+						mechanism: sql<
+							CronExecutionSummaryRow["mechanism"]
+						>`'scheduled_skill_workflow'`.as("mechanism"),
+						runId: sql<string | null>`${skillRuns.id}`.as("runId"),
+					})
+					.from(skillRuns)
+					.where(scheduledSkillRunScope(skillRuns, access)),
+			),
+	);
+	const ranked = db.$with("latest_executions").as(
+		db
+			.select({
+				cronName: executions.cronName,
+				status: executions.status,
+				startedAt: executions.startedAt,
+				finishedAt: executions.finishedAt,
+				mechanism: executions.mechanism,
+				runId: executions.runId,
+				rank: sql<number>`row_number() OVER (PARTITION BY ${executions.cronName} ORDER BY ${executions.startedAt} DESC NULLS LAST)`.as(
+					"latestRank",
+				),
+			})
+			.from(executions),
 	);
 	return db
-		.with(executions)
+		.with(executions, ranked)
 		.select({
-			cronName: executions.cronName,
-			status: executions.status,
-			startedAt: sql<string>`MAX(${executions.startedAt})`.as("startedAt"),
-			finishedAt: executions.finishedAt,
-			mechanism: executions.mechanism,
-			runId: executions.runId,
+			cronName: ranked.cronName,
+			status: ranked.status,
+			startedAt: ranked.startedAt,
+			finishedAt: ranked.finishedAt,
+			mechanism: ranked.mechanism,
+			runId: ranked.runId,
 		})
-		.from(executions)
-		.groupBy(executions.cronName);
+		.from(ranked)
+		.where(eq(ranked.rank, 1));
 }
 
 /** Count executions per cron name since the given ISO timestamp. */
@@ -227,31 +253,31 @@ export async function getCronExecutionCounts(
 	access: FlywheelAccess,
 	since: string,
 ): Promise<CronExecutionCountRow[]> {
+	const tediCronExecutions = coreTable(db, d1TediCronExecutions);
+	const skillRuns = coreTable(db, d1SkillRuns);
 	const executions = db.$with("executions").as(
-		unionAll(
-			db
-				.select({
-					cronName: sql<string>`${tediCronExecutions.cronName}`.as("cronName"),
-					startedAt: sql<string>`${tediCronExecutions.startedAt}`.as(
-						"startedAt",
-					),
-				})
-				.from(tediCronExecutions)
-				.where(legacyCronScope(access)),
-			db
-				.select({
-					cronName: scheduledCronName.as("cronName"),
-					startedAt: sql<string>`${skillRuns.startedAt}`.as("startedAt"),
-				})
-				.from(skillRuns)
-				.where(scheduledSkillRunScope(access)),
-		),
+		db
+			.select({
+				cronName: sql<string>`${tediCronExecutions.cronName}`.as("cronName"),
+				startedAt: sql<string>`${tediCronExecutions.startedAt}`.as("startedAt"),
+			})
+			.from(tediCronExecutions)
+			.where(legacyCronScope(tediCronExecutions, access))
+			.unionAll(
+				db
+					.select({
+						cronName: scheduledCronName(skillRuns).as("cronName"),
+						startedAt: sql<string>`${skillRuns.startedAt}`.as("startedAt"),
+					})
+					.from(skillRuns)
+					.where(scheduledSkillRunScope(skillRuns, access)),
+			),
 	);
 	return db
 		.with(executions)
 		.select({
 			cronName: executions.cronName,
-			cnt: sql<number>`count(*)`.as("cnt"),
+			cnt: sql<number>`count(*)`.mapWith(Number).as("cnt"),
 		})
 		.from(executions)
 		.where(gte(executions.startedAt, since))
@@ -296,6 +322,8 @@ export async function getGovernedLearningScheduleStates(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<GovernedLearningScheduleStateRow[]> {
+	const skillSchedules = coreTable(db, d1SkillSchedules);
+	const skillEntries = coreTable(db, d1SkillEntries);
 	return db
 		.select({
 			cronName:

@@ -1,7 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
+import { booleanValue } from "../core-store/dialect";
 import { createD1Facade } from "../test/d1-facade";
+import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	cronDarknessSourceIntentId,
 	type FleetCronExecutionRow,
@@ -13,6 +16,7 @@ import {
 	buildCronFlywheelHealth,
 	EXPECTED_COGNITIVE_CRONS,
 	getCronExecutionCounts,
+	getGovernedLearningScheduleStates,
 	getLatestCronExecutions,
 } from "./flywheel/cron-executions";
 
@@ -544,3 +548,203 @@ describe("upsertCronDarknessWorkItems dedupe", () => {
 		expect(rows[0]!.disposition).toBe("completed");
 	});
 });
+
+const OPERATIONS_SUMMARY_SQLITE_DDL = `
+CREATE TABLE skill_entries (
+	id TEXT PRIMARY KEY NOT NULL,
+	slug TEXT
+);
+CREATE TABLE skill_schedules (
+	id TEXT PRIMARY KEY NOT NULL,
+	organization_id TEXT NOT NULL,
+	skill_id TEXT NOT NULL,
+	tedi_id TEXT NOT NULL,
+	enabled INTEGER NOT NULL DEFAULT 1,
+	last_budget_blocked_at TEXT,
+	last_budget_blocked_reason TEXT,
+	last_budget_reset_at TEXT,
+	last_budget_admission_class TEXT
+);
+CREATE TABLE tedi_cron_executions (
+	id TEXT PRIMARY KEY NOT NULL,
+	tedi_id TEXT NOT NULL,
+	org_id TEXT NOT NULL,
+	cron_name TEXT NOT NULL,
+	fire_key TEXT NOT NULL,
+	run_id TEXT,
+	status TEXT NOT NULL DEFAULT 'running',
+	started_at TEXT NOT NULL,
+	finished_at TEXT,
+	transitions TEXT,
+	error TEXT,
+	created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE skill_runs (
+	id TEXT PRIMARY KEY NOT NULL,
+	organization_id TEXT NOT NULL,
+	tedi_id TEXT NOT NULL,
+	skill_slug TEXT,
+	status TEXT NOT NULL,
+	started_at TEXT,
+	completed_at TEXT,
+	created_by TEXT
+);
+`;
+
+const OPERATIONS_SUMMARY_PG_DDL = `
+CREATE TABLE skill_entries (
+	id TEXT PRIMARY KEY NOT NULL,
+	slug TEXT
+);
+CREATE TABLE skill_schedules (
+	id TEXT PRIMARY KEY NOT NULL,
+	organization_id TEXT NOT NULL,
+	skill_id TEXT NOT NULL,
+	tedi_id TEXT NOT NULL,
+	enabled BOOLEAN NOT NULL DEFAULT true,
+	last_budget_blocked_at TEXT,
+	last_budget_blocked_reason TEXT,
+	last_budget_reset_at TEXT,
+	last_budget_admission_class TEXT
+);
+CREATE TABLE tedi_cron_executions (
+	id TEXT PRIMARY KEY NOT NULL,
+	tedi_id TEXT NOT NULL,
+	org_id TEXT NOT NULL,
+	cron_name TEXT NOT NULL,
+	fire_key TEXT NOT NULL,
+	run_id TEXT,
+	status TEXT NOT NULL DEFAULT 'running',
+	started_at TEXT NOT NULL,
+	finished_at TEXT,
+	transitions JSONB,
+	error TEXT,
+	created_at TEXT NOT NULL DEFAULT to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+CREATE TABLE skill_runs (
+	id TEXT PRIMARY KEY NOT NULL,
+	organization_id TEXT NOT NULL,
+	tedi_id TEXT NOT NULL,
+	skill_slug TEXT,
+	status TEXT NOT NULL,
+	started_at TEXT,
+	completed_at TEXT,
+	created_by TEXT
+);
+`;
+
+for (const store of ["d1", "pglite"] as const) {
+	describe(`operations summary cron queries (${store})`, () => {
+		let db: DbClient;
+		let close: () => void | Promise<void>;
+
+		beforeAll(async () => {
+			if (store === "d1") {
+				const sqlite = new DatabaseSync(":memory:");
+				sqlite.exec(OPERATIONS_SUMMARY_SQLITE_DDL);
+				db = createDbClient(createD1Facade(sqlite));
+				close = () => sqlite.close();
+			} else {
+				const fixture = await createPGliteFacade();
+				await fixture.engine.exec(OPERATIONS_SUMMARY_PG_DDL);
+				db = fixture.db;
+				close = fixture.close;
+			}
+		});
+
+		afterAll(async () => {
+			await close();
+		});
+
+		it("returns latest execution per cron with matching row fields, counts, schedule states, and tenant isolation", async () => {
+			const access = { tediId: TEDI, orgId: ORG };
+
+			// Older failure + newer success on legacy cron: newer row must win.
+			await db.run(
+				sql`INSERT INTO tedi_cron_executions (id, tedi_id, org_id, cron_name, fire_key, run_id, status, started_at, finished_at)
+				 VALUES
+				 ('leg-1', ${TEDI}, ${ORG}, 'brain-reflection', 'fk-1', 'run-old', 'failure', ${hoursAgo(30)}, ${hoursAgo(29)}),
+				 ('leg-2', ${TEDI}, ${ORG}, 'brain-reflection', 'fk-2', 'run-new', 'success', ${hoursAgo(2)}, ${hoursAgo(1)}),
+				 ('leg-3', ${TEDI}, ${ORG}, 'objective-review', 'fk-3', 'run-obj-legacy', 'success', ${hoursAgo(5)}, ${hoursAgo(4)}),
+				 ('leg-foreign-org', ${TEDI}, 'org-other', 'brain-reflection', 'fk-foreign-org', 'run-foreign-org', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}),
+				 ('leg-foreign-tedi', 'tedi-other', ${ORG}, 'brain-reflection', 'fk-foreign-tedi', 'run-foreign-tedi', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)})`,
+			);
+
+			// Scheduled skill runs:
+			// - objective-review newer than legacy -> scheduled_skill_workflow wins
+			// - growth-snapshot has one NULL started_at and one non-null -> non-null wins
+			// - foreign org / foreign tedi rows must be excluded
+			await db.run(
+				sql`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by)
+				 VALUES
+				 ('sr-obj-new', ${ORG}, ${TEDI}, 'platform-objective-review-dogfood', 'failed', ${hoursAgo(1)}, ${hoursAgo(0.5)}, 'schedule'),
+				 ('sr-growth-null', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'running', NULL, NULL, 'schedule'),
+				 ('sr-growth-real', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'completed', ${hoursAgo(3)}, ${hoursAgo(2.5)}, 'schedule'),
+				 ('sr-foreign-org', 'org-other', ${TEDI}, 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule'),
+				 ('sr-foreign-tedi', ${ORG}, 'tedi-other', 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule')`,
+			);
+
+			await db.run(
+				sql`INSERT INTO skill_entries (id, slug)
+				 VALUES
+				 ('sk-1', 'platform-objective-review-dogfood'),
+				 ('sk-2', 'platform-growth-snapshot-dogfood')`,
+			);
+			await db.run(
+				sql`INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, enabled, last_budget_blocked_at, last_budget_blocked_reason, last_budget_reset_at, last_budget_admission_class)
+				 VALUES
+				 ('sch-1', ${ORG}, 'sk-1', ${TEDI}, ${booleanValue(db, true)}, NULL, NULL, NULL, NULL),
+				 ('sch-2', 'org-other', 'sk-2', ${TEDI}, ${booleanValue(db, true)}, ${hoursAgo(1)}, 'budget', ${hoursAgo(-2)}, 'governed_learning')`,
+			);
+
+			const [latest, counts, schedules] = await Promise.all([
+				getLatestCronExecutions(db, access),
+				getCronExecutionCounts(db, access, hoursAgo(24)),
+				getGovernedLearningScheduleStates(db, access),
+			]);
+
+			const latestByName = new Map(latest.map((row) => [row.cronName, row]));
+			expect(latestByName.size).toBe(3);
+			expect(latestByName.get("brain-reflection")).toEqual({
+				cronName: "brain-reflection",
+				status: "success",
+				startedAt: hoursAgo(2),
+				finishedAt: hoursAgo(1),
+				mechanism: "legacy_cron",
+				runId: "run-new",
+			});
+			expect(latestByName.get("objective-review")).toEqual({
+				cronName: "objective-review",
+				status: "failure",
+				startedAt: hoursAgo(1),
+				finishedAt: hoursAgo(0.5),
+				mechanism: "scheduled_skill_workflow",
+				runId: "sr-obj-new",
+			});
+			expect(latestByName.get("growth-snapshot")).toEqual({
+				cronName: "growth-snapshot",
+				status: "success",
+				startedAt: hoursAgo(3),
+				finishedAt: hoursAgo(2.5),
+				mechanism: "scheduled_skill_workflow",
+				runId: "sr-growth-real",
+			});
+
+			const countsByName = new Map(
+				counts.map((row) => [row.cronName, row.cnt]),
+			);
+			expect(countsByName.get("brain-reflection")).toBe(1);
+			expect(countsByName.get("objective-review")).toBe(2);
+			expect(countsByName.get("growth-snapshot")).toBe(1);
+			for (const count of countsByName.values()) {
+				expect(typeof count).toBe("number");
+			}
+
+			expect(schedules).toHaveLength(1);
+			expect(schedules[0]!.cronName).toBe("objective-review");
+			expect(
+				schedules[0]!.enabled === true || schedules[0]!.enabled === 1,
+			).toBe(true);
+		});
+	});
+}
