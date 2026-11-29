@@ -565,26 +565,37 @@ export async function temporalRecall(
 					Number,
 				)
 			: sql<number>`1.0 / (1.0 + max(0, julianday(${now}) - julianday(${time})))`;
+	// A fact is a candidate when the time it became valid (created_at when
+	// valid_from is absent) or the time it stopped being valid falls inside
+	// the window.
+	const inWindow = (value: SQL) =>
+		sql`${recallTime(db, value)} >= ${recallTime(db, sql`${window.from}`)} AND ${recallTime(db, value)} < ${recallTime(db, sql`${window.to}`)}`;
+	// Postgres keeps both ranges as flat predicates on the outer row so the
+	// planner can drive the scan from the eligibility indexes; the UNION form
+	// forced two sequential scans of the organization table per call (research
+	// e67821e5, fingerprint 5b4487900030). Eligibility already requires
+	// valid_to later than now, so the second arm cannot match a window ending
+	// at or before now and is left out.
+	const candidates =
+		coreStore(db) === "postgres"
+			? Date.parse(window.to) > Date.parse(now)
+				? sql`(${inWindow(time)} OR ${inWindow(sql`${memoryFacts.validTo}`)})`
+				: inWindow(time)
+			: // Separate time ranges let SQLite use each tenant/time index before
+				// evaluating lifecycle predicates on just the matching fact IDs.
+				sql`${memoryFacts.id} IN (
+				SELECT id FROM memory_facts WHERE organization_id = ${scope.organizationId}
+				AND ${inWindow(sql`coalesce(valid_from, created_at)`)}
+				UNION SELECT id FROM memory_facts WHERE organization_id = ${scope.organizationId}
+				AND ${inWindow(sql`valid_to`)}
+				)`;
 	return db
 		.select({
 			factId: sql<string>`${memoryFacts.id}`.as("temporal_fact_id"),
 			score: decay.as("temporal_score"),
 		})
 		.from(factLookup(db))
-		.where(
-			and(
-				eligible(db, scope),
-				// Separate time ranges let SQLite use each tenant/time index before
-				// evaluating lifecycle predicates on just the matching fact IDs.
-				sql`${memoryFacts.id} IN (
-				SELECT id FROM memory_facts WHERE organization_id = ${scope.organizationId}
-				AND ${recallTime(db, sql`coalesce(valid_from, created_at)`)} >= ${recallTime(db, sql`${window.from}`)}
-				AND ${recallTime(db, sql`coalesce(valid_from, created_at)`)} < ${recallTime(db, sql`${window.to}`)}
-				UNION SELECT id FROM memory_facts WHERE organization_id = ${scope.organizationId}
-				AND ${recallTime(db, sql`valid_to`)} >= ${recallTime(db, sql`${window.from}`)} AND ${recallTime(db, sql`valid_to`)} < ${recallTime(db, sql`${window.to}`)}
-				)`,
-			),
-		)
+		.where(and(eligible(db, scope), candidates))
 		.orderBy(desc(decay), memoryFacts.id)
 		.limit(40);
 }

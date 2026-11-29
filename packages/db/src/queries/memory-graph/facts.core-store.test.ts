@@ -320,6 +320,14 @@ for (const store of ["d1", "postgres"] as const)
 					metadata: { expiresAt: "invalid" },
 				},
 				{
+					id: "recall-ending",
+					content: "Mars station approach",
+					confidence: 0.5,
+					validFrom: "2026-11-20T00:00:00.000Z",
+					validTo: "2026-11-26T18:00:00.000Z",
+					createdAt: "2026-11-20T00:00:00.000Z",
+				},
+				{
 					id: "recall-foreign",
 					content: "Neptune foreign",
 					organizationId: "other",
@@ -428,7 +436,7 @@ for (const store of ["d1", "postgres"] as const)
 				(await fallbackRecall(db, scope))
 					.map((r) => r.id)
 					.filter((id) => id.startsWith("recall-")),
-			).toEqual(["recall-current"]);
+			).toEqual(["recall-current", "recall-ending"]);
 			expect(recallIds(await lexicalRecall(db, scope, "Neptune", 450))).toEqual(
 				["recall-current"],
 			);
@@ -438,8 +446,11 @@ for (const store of ["d1", "postgres"] as const)
 			expect(recallIds(await graphRecall(db, scope, "ocean"))).toEqual([
 				"recall-current",
 			]);
+			// recall-ending qualifies only through the valid_to arm: its validity
+			// ends inside the window while it is still live at now.
 			expect(recallIds(await temporalRecall(db, scope, "2026-11-26"))).toEqual([
 				"recall-current",
+				"recall-ending",
 			]);
 			const hydrated = await hydrateRecall(db, scope, [
 				"recall-current",
