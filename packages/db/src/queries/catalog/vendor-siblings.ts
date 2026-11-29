@@ -22,7 +22,7 @@ import {
 	extractVendorDomain,
 	normalizeVendorName,
 } from "./endpoint-normalization";
-import { getCatalogAppBySlug } from "./get-app";
+import { claimCatalogAppSlug, getCatalogAppBySlug } from "./get-app";
 import { listCatalogStoreListingsByAppIds } from "./store-listings";
 import type { Database } from "./tool-source-policy";
 import { buildRefreshCatalogVendorGroupsStatements } from "./vendor-variants";
@@ -306,8 +306,12 @@ async function firstFreeNumberedSlug(
 }
 
 /**
- * Apply a `reassign` plan in one batch. The holder parks on a unique temporary
- * slug first so the swap never violates `app_catalog.slug UNIQUE`.
+ * Apply a `reassign` plan. The holder parks on a unique temporary slug first
+ * so the plain slug is free, then the winner claims it with a conditional
+ * UPDATE — an unconditional write inside the batch could duplicate the slug
+ * against a writer that raced the plan (`app_catalog_slug_unique` is not
+ * migrated in yet). A contested claim is reported and the holder restored
+ * rather than silently producing a second holder.
  */
 export async function applyCatalogPlainSlugReassignment(
 	db: Database,
@@ -337,9 +341,19 @@ export async function applyCatalogPlainSlugReassignment(
 			.set({ slug, updatedAt: catalogNow(db) })
 			.where(eq(appCatalog.id, catalogAppId));
 
+	const parkedSlug = `${plan.slug}-reassigning-${holderId.slice(0, 8)}`;
+	await setSlug(holderId, parkedSlug);
+	if (!(await claimCatalogAppSlug(db, winner.catalogAppId, plan.slug))) {
+		const restored = await claimCatalogAppSlug(db, holderId, plan.slug);
+		throw new Error(
+			`Cannot move '${plan.slug}' to ${winner.catalogAppId}: another row claimed it. ` +
+				(restored
+					? `The previous holder ${holderId} was restored; recompute the plan.`
+					: `The previous holder ${holderId} is parked on '${parkedSlug}'; recompute the plan.`),
+		);
+	}
+
 	const writes: BatchItem<"sqlite">[] = [
-		setSlug(holderId, `${plan.slug}-reassigning-${holderId.slice(0, 8)}`),
-		setSlug(winner.catalogAppId, plan.slug),
 		setSlug(holderId, holderNextSlug),
 		slugChange(holderId, plan.slug, holderNextSlug),
 		slugChange(winner.catalogAppId, winner.slug, plan.slug),

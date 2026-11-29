@@ -3,7 +3,7 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
-import { eq } from "drizzle-orm";
+import { and, asc, eq, ne, notExists } from "drizzle-orm";
 import { apps as schemaApps } from "../../schema/apps";
 import {
 	appCatalog as schemaAppCatalog,
@@ -14,6 +14,7 @@ import {
 	type NewCatalogStoreListing,
 } from "../../schema/catalog";
 import { coreTable } from "../../core-store/client";
+import { batchNonEmpty } from "../../utils/batch";
 import { catalogNow } from "./clock";
 import {
 	isTemplatedMcpEndpoint,
@@ -38,6 +39,14 @@ export async function getCatalogAppById(
 /**
  * Get a catalog app by slug
  * Used for SEO-friendly URLs (e.g., /marketplace/kleinanzeigen)
+ *
+ * `app_catalog.slug` has no physical UNIQUE yet (schema declares `app_catalog_slug_unique`,
+ * but no migration emitted it — the applied DDL carries only the non-unique
+ * `app_catalog_slug_idx`), so duplicate holders can exist until that index
+ * lands. Resolve to the oldest claim (`createdAt`, then `id`) — the row that
+ * first held the slug is the identity external copies (mcp subdomain,
+ * connection provider ids, Code Mode namespaces, /marketplace links) were
+ * minted against.
  */
 export async function getCatalogAppBySlug(
 	db: Database,
@@ -48,6 +57,7 @@ export async function getCatalogAppBySlug(
 		.select()
 		.from(appCatalog)
 		.where(eq(appCatalog.slug, slug))
+		.orderBy(asc(appCatalog.createdAt), asc(appCatalog.id))
 		.limit(1);
 
 	return result[0] ?? null;
@@ -139,66 +149,10 @@ export function generateSlug(
 }
 
 /**
- * Generate a unique slug for catalog apps.
- *
- * When the plain slug is held by a row of a DIFFERENT vendor (registrable
- * domains differ — `breeze.in` vs `breezesec.com`), the newcomer is a different
- * company that happens to share a name, so it gets a domain-qualified slug
- * (`breeze-breezesec`) rather than a numbered one that reads like a duplicate.
- * `-N` stays the last resort: same-vendor siblings, unknown domains, or a
- * domain-qualified slug that is itself taken.
- */
-export async function generateUniqueCatalogAppSlug(
-	db: Database,
-	name: string,
-	options?: {
-		excludeId?: string;
-		storeSourceId?: string | null;
-		baseUrl?: string | null;
-		/** Vendor website of the row being named; enables domain qualification. */
-		website?: string | null;
-	},
-): Promise<string> {
-	const baseSlug = generateSlug(name, {
-		storeSourceId: options?.storeSourceId,
-		baseUrl: options?.baseUrl,
-	});
-	const appCatalog = coreTable(db, schemaAppCatalog);
-	const isFree = async (candidate: string): Promise<boolean> => {
-		const existing = await db
-			.select({ id: appCatalog.id })
-			.from(appCatalog)
-			.where(eq(appCatalog.slug, candidate))
-			.limit(1);
-		return (
-			existing.length === 0 ||
-			Boolean(options?.excludeId && existing[0]?.id === options.excludeId)
-		);
-	};
-
-	if (await isFree(baseSlug)) return baseSlug;
-	if (await releaseRetiredCatalogSlug(db, baseSlug)) return baseSlug;
-
-	const qualified = await domainQualifiedCatalogSlug(
-		db,
-		baseSlug,
-		options?.website,
-	);
-	if (qualified && (await isFree(qualified))) return qualified;
-
-	for (let counter = 2; counter <= 100; counter++) {
-		const slug = `${baseSlug}-${counter}`;
-		if (await isFree(slug)) return slug;
-	}
-	// Use a random suffix if we've tried too many times
-	return `${baseSlug}-${crypto.randomUUID().slice(0, 8)}`;
-}
-
-/**
  * The domain-qualified alternative to `baseSlug` for a row whose vendor website
- * is `website`, or null when the current holder of `baseSlug` is the same
- * vendor (or either domain is unknown) — then the rows are siblings, not
- * namesakes, and a domain suffix would not distinguish them.
+ * is `website`, or null when ANY holder of `baseSlug` is the same vendor (or
+ * a domain is unknown) — then the rows are siblings, not namesakes, and a
+ * domain suffix would not distinguish them.
  */
 export async function domainQualifiedCatalogSlug(
 	db: Database,
@@ -208,13 +162,17 @@ export async function domainQualifiedCatalogSlug(
 	const appCatalog = coreTable(db, schemaAppCatalog);
 	const domain = registrableVendorDomain(website);
 	if (!domain) return null;
-	const [holder] = await db
+	// All holders must be a different vendor; one same-vendor or unknown-domain
+	// holder makes the rows siblings, not namesakes.
+	const holders = await db
 		.select({ website: appCatalog.website })
 		.from(appCatalog)
-		.where(eq(appCatalog.slug, baseSlug))
-		.limit(1);
-	const holderDomain = registrableVendorDomain(holder?.website);
-	if (!holderDomain || holderDomain === domain) return null;
+		.where(eq(appCatalog.slug, baseSlug));
+	for (const holder of holders) {
+		const holderDomain = registrableVendorDomain(holder.website);
+		if (!holderDomain || holderDomain === domain) return null;
+	}
+	if (holders.length === 0) return null;
 	return qualifySlugWithDomain(baseSlug, domain);
 }
 
@@ -237,49 +195,131 @@ export function qualifySlugWithDomain(
  * history. Move it aside so the vendor's live entry gets the plain name
  * instead of a numbered one (`resend-2`), which every base app, connection
  * provider, tenant install and Code Mode namespace would otherwise inherit.
+ *
+ * Returns true only when nothing but `excludeId` still holds `slug` after the
+ * retired holders moved; a live holder or one with apps built from it keeps
+ * the slug and returns false.
  */
 export async function releaseRetiredCatalogSlug(
 	db: Database,
 	slug: string,
+	excludeId?: string,
 ): Promise<boolean> {
 	const appCatalog = coreTable(db, schemaAppCatalog);
-	const [holder] = await db
+	// Releasing is all-or-nothing: while duplicates can exist, renaming only the
+	// retired holders would report the slug free although a kept holder still
+	// owns it and its external copies.
+	const holders = await db
 		.select({ id: appCatalog.id, status: appCatalog.status })
 		.from(appCatalog)
-		.where(eq(appCatalog.slug, slug))
-		.limit(1);
-	if (!holder || holder.status !== "DISABLED") return false;
+		.where(
+			and(
+				eq(appCatalog.slug, slug),
+				excludeId ? ne(appCatalog.id, excludeId) : undefined,
+			),
+		);
+	if (holders.length === 0) return true;
 	const apps = coreTable(db, schemaApps);
-	const [builtFrom] = await db
-		.select({ id: apps.id })
-		.from(apps)
-		.where(eq(apps.catalogAppId, holder.id))
-		.limit(1);
-	if (builtFrom) return false;
-	await updateCatalogAppSlug(
-		db,
-		holder.id,
-		`${slug}-retired-${holder.id.slice(0, 8)}`,
+	const releases: string[] = [];
+	for (const holder of holders) {
+		if (holder.status !== "DISABLED") return false;
+		const [builtFrom] = await db
+			.select({ id: apps.id })
+			.from(apps)
+			.where(eq(apps.catalogAppId, holder.id))
+			.limit(1);
+		if (builtFrom) return false;
+		releases.push(holder.id);
+	}
+	await db.batch(
+		batchNonEmpty(
+			releases.map((id) =>
+				db
+					.update(appCatalog)
+					.set({
+						slug: `${slug}-retired-${id.slice(0, 8)}`,
+						updatedAt: catalogNow(db),
+					})
+					.where(eq(appCatalog.id, id)),
+			),
+		),
 	);
 	return true;
 }
 
 /**
- * Update an app's slug
+ * Claim `slug` for row `id` in one conditional statement. The schema declares
+ * `app_catalog_slug_unique` but no migration ever emitted it, so a plain
+ * check-then-write can mint the same slug twice; `NOT EXISTS` inside the
+ * UPDATE serializes the claim with any competing write. Returns true when `id`
+ * now holds `slug`.
  */
-export async function updateCatalogAppSlug(
+export async function claimCatalogAppSlug(
 	db: Database,
 	id: string,
 	slug: string,
-): Promise<void> {
+): Promise<boolean> {
 	const appCatalog = coreTable(db, schemaAppCatalog);
-	await db
+	const claimed = await db
 		.update(appCatalog)
-		.set({
-			slug,
-			updatedAt: catalogNow(db),
-		})
-		.where(eq(appCatalog.id, id));
+		.set({ slug, updatedAt: catalogNow(db) })
+		.where(
+			and(
+				eq(appCatalog.id, id),
+				notExists(
+					db
+						.select({ id: appCatalog.id })
+						.from(appCatalog)
+						.where(and(eq(appCatalog.slug, slug), ne(appCatalog.id, id))),
+				),
+			),
+		)
+		.returning({ id: appCatalog.id });
+	return claimed.length === 1;
+}
+
+/**
+ * Assign a slug to an existing row — a fresh insert still carrying no slug, or
+ * a legacy row being backfilled — by claiming candidates in preference order:
+ * the plain slug (after moving retired holders aside), the domain-qualified
+ * form for a different vendor, then `<base>-<n>`. Each claim is atomic, so a
+ * contested candidate is conceded rather than duplicated.
+ */
+export async function assignUniqueCatalogAppSlug(
+	db: Database,
+	id: string,
+	name: string,
+	options?: {
+		storeSourceId?: string | null;
+		baseUrl?: string | null;
+		website?: string | null;
+	},
+): Promise<string> {
+	const baseSlug = generateSlug(name, {
+		storeSourceId: options?.storeSourceId,
+		baseUrl: options?.baseUrl,
+	});
+	if (
+		(await releaseRetiredCatalogSlug(db, baseSlug, id)) &&
+		(await claimCatalogAppSlug(db, id, baseSlug))
+	)
+		return baseSlug;
+	const qualified = await domainQualifiedCatalogSlug(
+		db,
+		baseSlug,
+		options?.website,
+	);
+	if (qualified && (await claimCatalogAppSlug(db, id, qualified)))
+		return qualified;
+	for (let counter = 2; counter <= 100; counter++) {
+		const candidate = `${baseSlug}-${counter}`;
+		if (await claimCatalogAppSlug(db, id, candidate)) return candidate;
+	}
+	const fallback = `${baseSlug}-${crypto.randomUUID().slice(0, 8)}`;
+	if (await claimCatalogAppSlug(db, id, fallback)) return fallback;
+	throw new Error(
+		`Could not claim a slug for "${name}" (${id}): every candidate is held.`,
+	);
 }
 
 export async function updateCatalogAppScanAuth(

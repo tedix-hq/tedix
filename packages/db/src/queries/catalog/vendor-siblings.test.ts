@@ -229,6 +229,54 @@ describe("plain-slug reassignment", () => {
 			/not a reassignment/,
 		);
 	});
+
+	it("reports a contested claim instead of duplicating the slug", async () => {
+		// A rival writer lands the plain slug between the holder's park and the
+		// winner's claim, injected by the D1 facade's onPrepare seam just before
+		// the conditional claim statement is prepared.
+		const sqlite = createMigratedSqlite();
+		let armed = false;
+		let injected = false;
+		db = createDbClient(
+			createD1Facade(sqlite, {
+				onPrepare(query, raw) {
+					if (!armed || injected || !/not exists/i.test(query)) return;
+					injected = true;
+					raw
+						.prepare(
+							`INSERT INTO app_catalog (id, slug, name, connector_type, last_synced_at, status)
+							 VALUES (?, ?, ?, ?, ?, ?)`,
+						)
+						.run(
+							"rival",
+							"pipewise",
+							"Rival",
+							"MCP",
+							"2026-01-01T00:00:00Z",
+							"ENABLED",
+						);
+				},
+			}),
+		);
+		const { brokered, runnable } = await seedVendor();
+		const plan = await planCatalogPlainSlugReassignment(db, {
+			slug: "pipewise",
+			classifyInstallability: classify,
+		});
+		armed = true;
+		await expect(applyCatalogPlainSlugReassignment(db, plan!)).rejects.toThrow(
+			/another row claimed it/,
+		);
+		expect(injected).toBe(true);
+		// No duplicate was minted: the rival keeps the slug, the winner stays
+		// numbered, and the displaced holder remains visibly parked for a
+		// re-plan instead of being silently restored onto a contested slug.
+		expect((await getCatalogAppById(db, "rival"))?.slug).toBe("pipewise");
+		expect((await getCatalogAppById(db, runnable.id))?.slug).toBe("pipewise-2");
+		expect((await getCatalogAppById(db, brokered.id))?.slug).toMatch(
+			/^pipewise-reassigning-/,
+		);
+	});
 });
 
 describe("lookalike names at import", () => {

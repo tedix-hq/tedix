@@ -27,7 +27,7 @@ import {
 	isTemplatedMcpEndpoint,
 	normalizeMcpEndpoint,
 } from "./endpoint-normalization";
-import { generateUniqueCatalogAppSlug, getCatalogAppById } from "./get-app";
+import { assignUniqueCatalogAppSlug, getCatalogAppById } from "./get-app";
 import { isLookalikeCatalogName } from "./lookalike-names";
 import {
 	getCatalogStoreListingBySourceId,
@@ -617,17 +617,15 @@ export async function syncCatalogAppFromStore(
 		}
 		const insertCategory =
 			input.category ?? (input.categories?.[0] as Category | undefined) ?? null;
-		// Create new catalog app
+		// Create new catalog app. The row lands with no slug first so the claim
+		// below can be a single conditional UPDATE — a generate-then-insert check
+		// would let a concurrent create mint the same slug in between
+		// (`app_catalog_slug_unique` is declared in the schema but not yet
+		// migrated into the applied DDL).
 		const id = crypto.randomUUID();
-		const slug = await generateUniqueCatalogAppSlug(db, input.name, {
-			storeSourceId: input.sourceAppId,
-			baseUrl: input.baseUrl,
-			website: input.website,
-		});
 
 		await db.insert(appCatalog).values({
 			id,
-			slug,
 			name: input.name,
 			description: input.description,
 			modelDescription: input.modelDescription,
@@ -706,6 +704,12 @@ export async function syncCatalogAppFromStore(
 				inDirectoryAt: input.seenInDirectory ? now : null,
 			},
 			// Per-store data lives in app_catalog_store_listings (upserted below)
+		});
+
+		await assignUniqueCatalogAppSlug(db, id, input.name, {
+			storeSourceId: input.sourceAppId,
+			baseUrl: input.baseUrl,
+			website: input.website,
 		});
 
 		catalogApp = (await getCatalogAppById(db, id))!;

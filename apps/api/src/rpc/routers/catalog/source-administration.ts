@@ -21,7 +21,6 @@ import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-
 import { validateUrl } from "@tedix/ssrf-guard";
 import {
 	deleteCatalogApp,
-	generateUniqueCatalogAppSlug,
 	getCatalogAppById,
 	getCatalogAppBySlug,
 	updateCatalogApp,
@@ -535,8 +534,6 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 		const { connectMcpServer } = await import("../../../lib/mcp-client");
 		const { insertCatalogHealthHistory } =
 			await import("@tedix/db/queries/catalog/health-history");
-		const { updateCatalogAppSlug } =
-			await import("@tedix/db/queries/catalog/get-app");
 		const {
 			mcpEndpointUrl,
 			name,
@@ -701,17 +698,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 		}
 		const catalogApp = syncResult.app;
 
-		// 3. Generate slug if newly created and missing
-		if (syncResult.created && !catalogApp.slug) {
-			const slug = await generateUniqueCatalogAppSlug(db, serverName, {
-				storeSourceId: mcpEndpointUrl,
-				baseUrl: mcpEndpointUrl,
-			});
-			await updateCatalogAppSlug(db, catalogApp.id, slug);
-			(catalogApp as Record<string, unknown>).slug = slug;
-		}
-
-		// 4. Sync discovered MCP tools
+		// 3. Sync discovered MCP tools
 		const tools = serverInfo?.tools || [];
 		if (serverInfo) {
 			await syncCatalogMcpTools(
