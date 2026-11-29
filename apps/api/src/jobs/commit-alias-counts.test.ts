@@ -31,8 +31,11 @@ function fixture() {
 	const times: number[] = [];
 	const prepare = facade.prepare.bind(facade);
 	vi.spyOn(facade, "prepare").mockImplementation((query: string) => {
-		expect(query.trim()).toMatch(/^(SELECT|EXPLAIN)\b/i);
-		if (!query.trim().startsWith("EXPLAIN")) times.push(Date.now());
+		const trimmed = query.trim();
+		expect(trimmed).toMatch(/^(SELECT|EXPLAIN)\b/i);
+		// Skip EXPLAIN plans and observeD1's sampled raw() instance probe ("SELECT 1").
+		if (!trimmed.startsWith("EXPLAIN") && trimmed !== "SELECT 1")
+			times.push(Date.now());
 		return prepare(query);
 	});
 	return { sqlite, facade, db: createDbClient(facade), times };
@@ -55,6 +58,8 @@ describe("paced commit alias count", () => {
 
 	it("resumes bounded pages, counts rows once, classifies locked rows, and never issues writes", async () => {
 		vi.useFakeTimers();
+		// Exercise observeD1's sampled raw() instance probe deterministically.
+		vi.spyOn(Math, "random").mockReturnValue(0);
 		vi.spyOn(console, "log").mockImplementation(() => {});
 		const info = vi.spyOn(console, "info").mockImplementation(() => {});
 		const f = fixture();
