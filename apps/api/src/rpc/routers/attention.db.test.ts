@@ -202,7 +202,8 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 					query.startsWith('select "id", "organization_id", "name"') &&
 					query.includes('from "os_workspaces"'),
 			),
-		).toHaveLength(2);
+		).toHaveLength(1);
+		expect(background).toHaveLength(0);
 		expect(
 			statements.filter((query) =>
 				query.includes('from "workspace_output_index"'),

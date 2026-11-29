@@ -68,7 +68,10 @@ import {
 } from "@tedix/api-contract/utils/factory-class-autonomy";
 import { factoryCardDelivery } from "@tedix/api-contract/utils/decision-class-policy";
 import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";
-import { readVisibleOutputRevision } from "../rpc/routers/os-workspace-outputs";
+import {
+	listVisibleWorkspaceSheets,
+	readVisibleOutputRevision,
+} from "../rpc/routers/os-workspace-outputs";
 import { userSettingsContractRouter } from "../rpc/routers/user-settings";
 import { workItemsContractRouter } from "../rpc/routers/work-items";
 import { internalDecisionFeed } from "./internal-decision-feed";
@@ -212,7 +215,7 @@ async function factoryCards(
 		};
 	// Match useVisibleCardSources: shared apps may bind other people's workspaces.
 	// The caller's active, authorized workspace inventory defines which bindings apply.
-	const visible = new Set(spaces.items.map((space) => space.id));
+	const visible = new Map(spaces.items.map((space) => [space.id, space]));
 	let complete = !spaces.truncated;
 	const workspaces = [
 		...new Set(sources.map((source) => source.workspaceId)),
@@ -220,10 +223,10 @@ async function factoryCards(
 	const inventories = new Map(
 		await Promise.all(
 			workspaces.map(async (workspaceId) => {
-				const outputs = await call(
-					osWorkspacesContractRouter.outputs.list,
-					{ workspaceId, limit: 200 },
-					{ context },
+				const outputs = await listVisibleWorkspaceSheets(
+					context,
+					visible.get(workspaceId)!,
+					200,
 				);
 				complete &&= !outputs.truncated;
 				return [workspaceId, outputs.items] as const;
@@ -288,12 +291,14 @@ export async function loadDeckProjection(
 	context: BaseContext,
 	input: ViewInput,
 ) {
+	const inventoryStarted = performance.now();
 	// Settings reads do not depend on the app inventory; start them together.
 	const basics = deckReadBasics(context);
 	basics.catch(() => undefined);
 	const apps = await workAppInventory(context);
+	const inventoryMs = performance.now() - inventoryStarted;
 	const manifest = appManifest(apps, "deck", input.gadgetId);
-	return loadConfiguredDeckProjection(
+	const result = await loadConfiguredDeckProjection(
 		context,
 		input,
 		deckConfigWithReviewSources(
@@ -305,6 +310,10 @@ export async function loadDeckProjection(
 		undefined,
 		basics,
 	);
+	return {
+		...result,
+		phases: { inventoryMs, ...result.phases },
+	};
 }
 
 function deckReadBasics(context: BaseContext) {
@@ -323,6 +332,7 @@ async function loadConfiguredDeckProjection(
 	onRoute?: (route: DeckRoutingReceipt) => void,
 	basics: ReturnType<typeof deckReadBasics> = deckReadBasics(context),
 ) {
+	const readsStarted = performance.now();
 	const [preferences, { config: learningConfig, sweepReceipt }] = await basics;
 	const orgId = requireOrgId(context);
 	const timeZone = input.timeZone ?? preferences.preferences.timezone ?? "UTC";
@@ -368,6 +378,8 @@ async function loadConfiguredDeckProjection(
 		requests.push(...next.data);
 		cursor = next.nextCursor;
 	}
+	const readsMs = performance.now() - readsStarted;
+	const projectStarted = performance.now();
 	const cards = projectDeckCards({
 		requests,
 		work: work.data,
@@ -379,7 +391,9 @@ async function loadConfiguredDeckProjection(
 		destination,
 		staleDraftHours: config.staleDraftHours,
 		onRoute,
+		deferRanking: true,
 	});
+	const factoryStartIndex = cards.length;
 	for (const { card, revision } of factories.cards) {
 		if (!isOpen(card)) continue;
 		const source = config.factorySources[card.sourceIndex]!;
@@ -433,19 +447,39 @@ async function loadConfiguredDeckProjection(
 			now,
 			card.interaction?.request,
 		).score;
-	annotateDeckAsk(cards, now, {
-		timeZone,
-		staleDraftHours: config.staleDraftHours,
-		qualification,
-	});
+	if (qualification.enabled) {
+		annotateDeckAsk(cards, now, {
+			timeZone,
+			staleDraftHours: config.staleDraftHours,
+			qualification,
+		});
+	} else if (factoryStartIndex < cards.length) {
+		annotateDeckAsk(cards.slice(factoryStartIndex), now, {
+			timeZone,
+			staleDraftHours: config.staleDraftHours,
+			qualification,
+		});
+	}
+	const projectMs = performance.now() - projectStarted;
+	let qualificationMs = 0;
 	if (qualification.enabled) {
 		const qualificationStarted = performance.now();
-		const { createDecisionGraphReader, enrichDecisionContexts } =
-			await import("./decision-graph-reads");
+		const {
+			applyDecisionGraphEnrichment,
+			createDecisionGraphReader,
+			fetchDecisionGraphEnrichment,
+		} = await import("./decision-graph-reads");
 		const subjects = cards.map((card) => ({
 			id: card.id,
 			workItemId: card.interaction?.request.workItemId,
 		}));
+		// Start external graph reads immediately so they overlap both the
+		// canonical context CTE and source Work state lookup.
+		const enrichmentPromise = fetchDecisionGraphEnrichment(
+			createDecisionGraphReader(context.env, context.db),
+			orgId,
+			subjects,
+		);
 		const graph = await getDeckDecisionContexts(context.db, orgId, subjects);
 		const sourceWork = new Map(
 			cards.map((card) => [
@@ -457,15 +491,8 @@ async function loadConfiguredDeckProjection(
 						.id,
 			]),
 		);
-		// Source Work states depend only on the canonical store snapshot, so
-		// overlap them with the external graph enrichment round trip.
-		const [, states] = await Promise.all([
-			enrichDecisionContexts(
-				createDecisionGraphReader(context.env, context.db),
-				orgId,
-				subjects,
-				graph,
-			),
+		const [enrichment, states] = await Promise.all([
+			enrichmentPromise,
 			listDeckSourceStates(
 				context.db,
 				orgId,
@@ -473,9 +500,11 @@ async function loadConfiguredDeckProjection(
 				now,
 			),
 		]);
+		applyDecisionGraphEnrichment(subjects, graph, enrichment);
+		qualificationMs = performance.now() - qualificationStarted;
 		console.info("deck_read_phase", {
 			event: "deck_read_qualification_graph",
-			durationMs: performance.now() - qualificationStarted,
+			durationMs: qualificationMs,
 			count: cards.length,
 		});
 		for (const card of cards) {
@@ -513,9 +542,11 @@ async function loadConfiguredDeckProjection(
 			}
 		}
 	}
+	const rankStarted = performance.now();
 	// Blocked counts and factory rows arrived after the first pass.
 	applyDeckPriority(cards, now, timeZone);
 	sortByDecisionFreshness(cards, now, timeZone);
+	const rankMs = performance.now() - rankStarted;
 	return {
 		cards,
 		count: cards.length,
@@ -528,6 +559,12 @@ async function loadConfiguredDeckProjection(
 		model,
 		config,
 		sweepReceipt,
+		phases: {
+			readsMs,
+			projectMs,
+			qualificationMs,
+			rankMs,
+		},
 	};
 }
 

@@ -109,12 +109,16 @@ export async function readDecisionLearning(
 		})),
 	});
 }
-export async function readDraftPreferences(
+export type DraftPreferenceBase = {
+	model: Awaited<ReturnType<typeof readDecisionLearning>>;
+	rules: Awaited<ReturnType<typeof listPersonalCardStyleRules>>;
+};
+
+export async function loadDraftPreferenceBase(
 	db: DbClient,
 	organizationId: string,
 	personId: string | null,
-	classId?: string,
-) {
+): Promise<DraftPreferenceBase | null> {
 	try {
 		const owner = personId
 			? await resolveCardStyleOwner(db, organizationId, personId)
@@ -123,8 +127,23 @@ export async function readDraftPreferences(
 			readDecisionLearning(db, organizationId, owner, new Date(), true),
 			owner ? listPersonalCardStyleRules(db, organizationId, owner) : [],
 		]);
-		const learned = draftLearningContext(model, classId);
-		if (!rules.length) return learned;
+		return { model, rules };
+	} catch (error) {
+		console.warn("[decision-learning] writing context unavailable", {
+			exception: safeExceptionTopology(error),
+		});
+		return null;
+	}
+}
+
+export function formatDraftPreferences(
+	base: DraftPreferenceBase | null,
+	classId?: string,
+): string {
+	if (!base) return "";
+	try {
+		const learned = draftLearningContext(base.model, classId);
+		if (!base.rules.length) return learned;
 		const context: {
 			purpose?: string;
 			preferences?: unknown[];
@@ -139,7 +158,7 @@ export async function readDraftPreferences(
 				};
 		context.lessons = [
 			...(context.lessons ?? []),
-			...rules
+			...base.rules
 				.filter(
 					(rule) => !context.lessons?.some((lesson) => lesson.id === rule.id),
 				)
@@ -156,4 +175,14 @@ export async function readDraftPreferences(
 		});
 		return "";
 	}
+}
+
+export async function readDraftPreferences(
+	db: DbClient,
+	organizationId: string,
+	personId: string | null,
+	classId?: string,
+) {
+	const base = await loadDraftPreferenceBase(db, organizationId, personId);
+	return formatDraftPreferences(base, classId);
 }

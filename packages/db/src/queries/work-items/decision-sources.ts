@@ -9,6 +9,7 @@ import {
 import { interactionAuditTime } from "./interaction-store";
 import { informationalCapture } from "@tedix/api-contract/utils/deck-ask";
 import { and, count, desc, eq, gt, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import {
 	DecisionEnvelopeSchema,
 	DecisionSourcesSchema,
@@ -98,24 +99,20 @@ export type DecisionSourcePrefetch = {
 	>;
 };
 
-function citedWorkIds(request: Request): string[] {
-	const ids: string[] = [];
-	const lane = laneBlockerAsk(request);
-	if (lane) ids.push(lane.workItemId);
+function parsedDecisionSources(request: Request): DecisionSource[] {
 	const envelope = DecisionEnvelopeSchema.safeParse(
 		request.metadata.decisionDeck,
 	);
+	const out: DecisionSource[] = [];
 	for (const raw of [
 		request.metadata.decisionSources,
 		envelope.success ? envelope.data.sources : undefined,
 	]) {
 		if (raw === undefined) continue;
 		const sources = DecisionSourcesSchema.safeParse(raw);
-		if (!sources.success) continue;
-		for (const source of sources.data)
-			if (source.kind === "work") ids.push(source.id);
+		if (sources.success) out.push(...sources.data);
 	}
-	return ids;
+	return out;
 }
 
 export async function prefetchDecisionSources(
@@ -125,7 +122,22 @@ export async function prefetchDecisionSources(
 ): Promise<DecisionSourcePrefetch> {
 	const workItemComments = coreTable(db, d1WorkItemComments);
 	const workItems = coreTable(db, d1WorkItems);
-	const ids = [...new Set(requests.flatMap(citedWorkIds))];
+	const requestSources = requests.map(parsedDecisionSources);
+	const workIdSet = new Set<string>();
+	const outputIdSet = new Set<string>();
+	const threadIdSet = new Set<string>();
+	for (let i = 0; i < requests.length; i++) {
+		const lane = laneBlockerAsk(requests[i]!);
+		if (lane) workIdSet.add(lane.workItemId);
+		for (const source of requestSources[i]!) {
+			if (source.kind === "work") workIdSet.add(source.id);
+			else if (source.kind === "output") outputIdSet.add(source.id);
+			else if (source.kind === "email_thread") threadIdSet.add(source.id);
+		}
+	}
+	const ids = [...workIdSet];
+	const outputIds = [...outputIdSet];
+	const threadIds = [...threadIdSet];
 	const prefetch: DecisionSourcePrefetch = {
 		works: new Map(),
 		commentCounts: new Map(),
@@ -133,117 +145,163 @@ export async function prefetchDecisionSources(
 		outputs: new Map(),
 		emailThreads: new Map(),
 	};
-	if (ids.length) {
-		const [works, comments] = await db.batch([
-			db
-				.select({
-					id: workItems.id,
-					disposition: workItems.disposition,
-					version: workItems.version,
-					executorId: workItems.executorId,
-				})
-				.from(workItems)
-				.where(and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, ids))),
-			db
-				.select({
-					workItemId: workItemComments.workItemId,
-					comments: count(),
-				})
-				.from(workItemComments)
-				.where(
-					and(
-						eq(workItemComments.orgId, orgId),
-						anyIds(db, workItemComments.workItemId, ids),
+
+	const statements: BatchItem<"sqlite">[] = [];
+	const push = (stmt: BatchItem<"sqlite">) => {
+		const index = statements.length;
+		statements.push(stmt);
+		return index;
+	};
+
+	const worksIdx = ids.length
+		? push(
+				db
+					.select({
+						id: workItems.id,
+						disposition: workItems.disposition,
+						version: workItems.version,
+						executorId: workItems.executorId,
+					})
+					.from(workItems)
+					.where(
+						and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, ids)),
 					),
-				)
-				.groupBy(workItemComments.workItemId),
-		]);
+			)
+		: -1;
+	const commentsIdx = ids.length
+		? push(
+				db
+					.select({
+						workItemId: workItemComments.workItemId,
+						comments: count(),
+					})
+					.from(workItemComments)
+					.where(
+						and(
+							eq(workItemComments.orgId, orgId),
+							anyIds(db, workItemComments.workItemId, ids),
+						),
+					)
+					.groupBy(workItemComments.workItemId),
+			)
+		: -1;
+	const outputsIdx = outputIds.length
+		? push(
+				(() => {
+					const outputs = coreTable(db, d1WorkspaceOutputIndex);
+					return db
+						.select({
+							id: outputs.outputId,
+							status: outputs.status,
+							revisionId: outputs.revisionId,
+						})
+						.from(outputs)
+						.where(
+							and(
+								eq(outputs.organizationId, orgId),
+								eq(outputs.isCurrent, 1),
+								anyIds(db, outputs.outputId, outputIds),
+							),
+						);
+				})(),
+			)
+		: -1;
+	const threadsIdx = threadIds.length
+		? push(
+				(() => {
+					const threads = coreTable(db, d1TediEmailThreads);
+					const messages = coreTable(db, d1TediEmailMessages);
+					return db
+						.select({
+							id: threads.id,
+							tediId: threads.tediId,
+							updatedAt: threads.updatedAt,
+							lastMessageAt: threads.lastMessageAt,
+							messageCount: count(messages.id),
+						})
+						.from(threads)
+						.leftJoin(
+							messages,
+							and(
+								eq(messages.organizationId, threads.organizationId),
+								eq(messages.tediId, threads.tediId),
+								eq(messages.threadId, threads.id),
+							),
+						)
+						.where(
+							and(
+								eq(threads.organizationId, orgId),
+								anyIds(db, threads.id, threadIds),
+							),
+						)
+						.groupBy(
+							threads.id,
+							threads.tediId,
+							threads.updatedAt,
+							threads.lastMessageAt,
+						);
+				})(),
+			)
+		: -1;
+
+	if (!statements.length) return prefetch;
+
+	const results =
+		statements.length === 1
+			? [await statements[0]]
+			: await db.batch(
+					statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+				);
+
+	if (worksIdx >= 0) {
+		const works = results[worksIdx] as Array<{
+			id: string;
+			disposition: string;
+			version: number;
+			executorId: string | null;
+		}>;
+		const comments = results[commentsIdx] as Array<{
+			workItemId: string;
+			comments: number;
+		}>;
 		for (const work of works) prefetch.works.set(work.id, work);
-		for (const id of ids)
-			prefetch.commentCounts.set(
-				id,
-				Number(comments.find((row) => row.workItemId === id)?.comments ?? 0),
-			);
-		await prefetchChangedWorkComments(db, orgId, requests, prefetch);
-	}
-	const sources = requests.flatMap((request) => {
-		const envelope = DecisionEnvelopeSchema.safeParse(
-			request.metadata.decisionDeck,
+		const commentByWork = new Map(
+			comments.map((row) => [row.workItemId, Number(row.comments)]),
 		);
-		return [
-			request.metadata.decisionSources,
-			envelope.success ? envelope.data.sources : undefined,
-		].flatMap((raw) => DecisionSourcesSchema.safeParse(raw).data ?? []);
-	});
-	const outputIds = [
-		...new Set(
-			sources
-				.filter((source) => source.kind === "output")
-				.map((source) => source.id),
-		),
-	];
-	if (outputIds.length) {
-		const outputs = coreTable(db, d1WorkspaceOutputIndex);
-		const rows = await db
-			.select({
-				id: outputs.outputId,
-				status: outputs.status,
-				revisionId: outputs.revisionId,
-			})
-			.from(outputs)
-			.where(
-				and(
-					eq(outputs.organizationId, orgId),
-					eq(outputs.isCurrent, 1),
-					anyIds(db, outputs.outputId, outputIds),
-				),
-			);
+		for (const id of ids)
+			prefetch.commentCounts.set(id, commentByWork.get(id) ?? 0);
+	}
+	if (outputsIdx >= 0) {
+		const rows = results[outputsIdx] as Array<
+			Pick<
+				typeof d1WorkspaceOutputIndex.$inferSelect,
+				"status" | "revisionId"
+			> & { id: string }
+		>;
 		for (const row of rows) prefetch.outputs.set(row.id, row);
 	}
-	const threadIds = [
-		...new Set(
-			sources
-				.filter((source) => source.kind === "email_thread")
-				.map((source) => source.id),
-		),
-	];
-	if (threadIds.length) {
-		const threads = coreTable(db, d1TediEmailThreads);
-		const messages = coreTable(db, d1TediEmailMessages);
-		const rows = await db
-			.select({
-				id: threads.id,
-				tediId: threads.tediId,
-				updatedAt: threads.updatedAt,
-				lastMessageAt: threads.lastMessageAt,
-				messageCount: count(messages.id),
-			})
-			.from(threads)
-			.leftJoin(
-				messages,
-				and(
-					eq(messages.organizationId, threads.organizationId),
-					eq(messages.tediId, threads.tediId),
-					eq(messages.threadId, threads.id),
-				),
-			)
-			.where(
-				and(
-					eq(threads.organizationId, orgId),
-					anyIds(db, threads.id, threadIds),
-				),
-			)
-			.groupBy(
-				threads.id,
-				threads.tediId,
-				threads.updatedAt,
-				threads.lastMessageAt,
-			);
+	if (threadsIdx >= 0) {
+		const rows = results[threadsIdx] as Array<{
+			id: string;
+			tediId: string;
+			updatedAt: string | null;
+			lastMessageAt: string;
+			messageCount: number;
+		}>;
 		for (const row of rows)
 			prefetch.emailThreads.set(row.id, {
 				...row,
 				messageCount: Number(row.messageCount),
 			});
+	}
+	if (ids.length) {
+		await prefetchChangedWorkComments(
+			db,
+			orgId,
+			requests,
+			requestSources,
+			prefetch,
+		);
 	}
 	return prefetch;
 }
@@ -252,17 +310,12 @@ async function prefetchChangedWorkComments(
 	db: DbQueryClient,
 	orgId: string,
 	requests: Request[],
+	requestSources: readonly DecisionSource[][],
 	prefetch: DecisionSourcePrefetch,
 ) {
 	const workItemComments = coreTable(db, d1WorkItemComments);
 	const pins = requests.flatMap((request, requestIndex) => {
-		const envelope = DecisionEnvelopeSchema.safeParse(
-			request.metadata.decisionDeck,
-		);
-		const sources = [
-			request.metadata.decisionSources,
-			envelope.success ? envelope.data.sources : undefined,
-		].flatMap((raw) => DecisionSourcesSchema.safeParse(raw).data ?? []);
+		const sources = requestSources[requestIndex]!;
 		return sources.flatMap((source) =>
 			source.kind === "work" &&
 			prefetch.works.get(source.id)?.version === source.version &&

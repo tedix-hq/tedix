@@ -179,17 +179,21 @@ export function createDecisionGraphReader(
 	);
 }
 
+export type DecisionGraphEnrichment = {
+	reach: PromiseSettledResult<Map<string, number>>;
+	communities: PromiseSettledResult<Map<string, string[]>>;
+};
+
 /**
- * Add graph facts to D1 contexts in place: blocksReach and the union of D1
- * and graph duplicates. Any graph failure keeps the D1 contexts as they are.
+ * Start the external graph reads without waiting for canonical store context.
+ * Returns null when no graph database is configured or there are no cards.
  */
-export async function enrichDecisionContexts(
+export async function fetchDecisionGraphEnrichment(
 	reader: DecisionGraphReader | null,
 	orgId: string,
 	cards: readonly DecisionGraphCardSubject[],
-	contexts: Map<string, DecisionContext>,
-): Promise<void> {
-	if (!reader || cards.length === 0) return;
+): Promise<DecisionGraphEnrichment | null> {
+	if (!reader || cards.length === 0) return null;
 	const [reach, communities] = await Promise.allSettled([
 		reader.blocksReach(orgId, cards),
 		reader.duplicateCommunities(
@@ -197,6 +201,17 @@ export async function enrichDecisionContexts(
 			cards.map((card) => card.id),
 		),
 	]);
+	return { reach, communities };
+}
+
+/** Merge fetched graph facts into D1 contexts in place. */
+export function applyDecisionGraphEnrichment(
+	cards: readonly DecisionGraphCardSubject[],
+	contexts: Map<string, DecisionContext>,
+	enrichment: DecisionGraphEnrichment | null,
+): void {
+	if (!enrichment) return;
+	const { reach, communities } = enrichment;
 	if (reach.status === "rejected" || communities.status === "rejected") {
 		console.warn("[decision-graph] graph read failed; using D1 only", {
 			reach: reach.status,
@@ -227,4 +242,18 @@ export async function enrichDecisionContexts(
 				.sort();
 		}
 	}
+}
+
+/**
+ * Add graph facts to D1 contexts in place: blocksReach and the union of D1
+ * and graph duplicates. Any graph failure keeps the D1 contexts as they are.
+ */
+export async function enrichDecisionContexts(
+	reader: DecisionGraphReader | null,
+	orgId: string,
+	cards: readonly DecisionGraphCardSubject[],
+	contexts: Map<string, DecisionContext>,
+): Promise<void> {
+	const enrichment = await fetchDecisionGraphEnrichment(reader, orgId, cards);
+	applyDecisionGraphEnrichment(cards, contexts, enrichment);
 }

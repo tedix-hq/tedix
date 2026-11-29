@@ -1,4 +1,5 @@
 import { coreTable } from "../core-store/client";
+import { anyIds } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
@@ -23,6 +24,26 @@ export async function getUserConfig(
 		.limit(1);
 
 	return rows[0] ?? null;
+}
+
+/** Read a bounded set of keys in one namespace for one user in one statement. */
+export async function listUserConfigsByKeys(
+	db: DbQueryClient,
+	input: { userId: string; namespace: string; keys: readonly string[] },
+): Promise<UserConfig[]> {
+	const uniqueKeys = [...new Set(input.keys.filter(Boolean))];
+	if (!uniqueKeys.length) return [];
+	const userConfigs = coreTable(db, schemaUserConfigs);
+	return db
+		.select()
+		.from(userConfigs)
+		.where(
+			and(
+				eq(userConfigs.userId, input.userId),
+				eq(userConfigs.namespace, input.namespace),
+				anyIds(db, userConfigs.key, uniqueKeys),
+			),
+		);
 }
 
 /** List one user's values inside a single application-owned namespace. */

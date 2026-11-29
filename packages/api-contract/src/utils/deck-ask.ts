@@ -201,6 +201,16 @@ export function deckCardHandled(card: {
 	return disposition === "completed" || disposition === "cancelled";
 }
 
+const stalePatterns = new Map<string, RegExp>();
+function staleRegex(pattern: string): RegExp {
+	let regex = stalePatterns.get(pattern);
+	if (!regex) {
+		regex = new RegExp(pattern, "iu");
+		stalePatterns.set(pattern, regex);
+	}
+	return regex;
+}
+
 /** Withdrawal is different from an ordinary actionable missed deadline. */
 export function deckCardStale(
 	card: {
@@ -226,6 +236,7 @@ export function deckCardStale(
 		return false;
 	if (config.blockedDispositions.includes(card.workItem?.disposition ?? ""))
 		return true;
+	if (!deadlineOverdue(deckCardDeadline(card), now, timeZone)) return false;
 	const metadata = card.request?.metadata;
 	const face = metadata?.cardPresentation;
 	const faceBody =
@@ -243,10 +254,7 @@ export function deckCardStale(
 	]
 		.filter(Boolean)
 		.join("\n");
-	return (
-		deadlineOverdue(deckCardDeadline(card), now, timeZone) &&
-		new RegExp(config.stalePattern, "iu").test(text)
-	);
+	return staleRegex(config.stalePattern).test(text);
 }
 
 /** One derivation for every Deck surface: API projection, OS rows and MCP view. */

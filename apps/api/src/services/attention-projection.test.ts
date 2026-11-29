@@ -36,6 +36,11 @@ vi.mock("../rpc/routers/os-workspaces", () => ({
 	},
 }));
 vi.mock("../rpc/routers/os-workspace-outputs", () => ({
+	listVisibleWorkspaceSheets: async (
+		_context: unknown,
+		workspace: { id: string },
+		limit?: number,
+	) => mocks.call("outputs", { workspaceId: workspace.id, limit }),
 	readVisibleOutputRevision: async () =>
 		(await mocks.call("output")).currentRevision,
 }));
@@ -85,6 +90,8 @@ vi.mock("@tedix/db/queries/decision-graph", () => ({
 vi.mock("./decision-graph-reads", () => ({
 	createDecisionGraphReader: vi.fn(() => null),
 	enrichDecisionContexts: vi.fn(async () => undefined),
+	fetchDecisionGraphEnrichment: vi.fn(async () => null),
+	applyDecisionGraphEnrichment: vi.fn(() => undefined),
 }));
 vi.mock("@tedix/db/queries/work-items/deck-sweep", () => ({
 	listDeckSourceStates: mocks.states,

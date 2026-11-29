@@ -17,6 +17,22 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@tedix/db/queries/user-configs", () => ({
 	getUserConfig: mocks.get,
+	listUserConfigsByKeys: async (
+		db: unknown,
+		input: { userId: string; namespace: string; keys: readonly string[] },
+	) => {
+		const rows = await Promise.all(
+			input.keys.map(async (key) => {
+				const row = await mocks.get(db, {
+					userId: input.userId,
+					namespace: input.namespace,
+					key,
+				});
+				return row ? { key, ...row } : null;
+			}),
+		);
+		return rows.filter(Boolean);
+	},
 	putUserConfig: mocks.put,
 }));
 vi.mock("@tedix/db/queries/work-items/card-presentation", () => ({
@@ -29,6 +45,22 @@ vi.mock("./decision-card-generator", async (importOriginal) => ({
 }));
 vi.mock("./decision-learning", () => ({
 	readDraftPreferences: mocks.preferences,
+	loadDraftPreferenceBase: async (
+		db: unknown,
+		orgId: string,
+		personId: string | null,
+	) => ({ db, orgId, personId }),
+	formatDraftPreferences: (
+		base: { db: unknown; orgId: string; personId: string | null } | null,
+		classId?: string,
+	) =>
+		base ? mocks.preferences(base.db, base.orgId, base.personId, classId) : "",
+	withDecisionLearningConfig: async (
+		_db: unknown,
+		_orgId: string,
+		_config: unknown,
+		fn: () => Promise<unknown>,
+	) => fn(),
 }));
 import {
 	prepareDeckCardFace,

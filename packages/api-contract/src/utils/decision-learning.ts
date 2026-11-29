@@ -92,23 +92,27 @@ export function learnDecisions(input: {
 	lessons?: LearningLesson[];
 }): DecisionLearningModel {
 	const config = DecisionLearningConfigSchema.parse(input.config ?? {});
-	const visible = [
-		...new Map(
-			input.events
-				.filter(
-					(e) =>
-						e.organizationId === input.organizationId &&
-						e.surface !== "decision_deck_routing" &&
-						(e.scopeKind !== "personal" ||
-							(input.personId !== null && e.scopeId === input.personId)) &&
-						Number.isFinite(Date.parse(e.occurredAt)) &&
-						Date.parse(e.occurredAt) <= input.now.getTime(),
-				)
-				.map((e) => [e.id, e]),
-		).values(),
-	].sort(
+	const nowMs = input.now.getTime();
+	const seen = new Map<string, LearningInteractionEvent>();
+	for (const e of input.events) {
+		if (
+			e.organizationId !== input.organizationId ||
+			e.surface === "decision_deck_routing" ||
+			(e.scopeKind === "personal" &&
+				(input.personId === null || e.scopeId !== input.personId))
+		)
+			continue;
+		const atMs = Date.parse(e.occurredAt);
+		if (!Number.isFinite(atMs) || atMs > nowMs) continue;
+		seen.set(e.id, e);
+	}
+	const visible = [...seen.values()].sort(
 		(a, b) =>
-			a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id),
+			(a.occurredAt < b.occurredAt
+				? -1
+				: a.occurredAt > b.occurredAt
+					? 1
+					: 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
 	);
 	const byId = new Map(visible.map((e) => [e.id, e]));
 	// Only the same actor can retract its own evidence. Corrections are append-only.

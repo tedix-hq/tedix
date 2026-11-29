@@ -561,6 +561,34 @@ const outputsHistory = readOs.outputs.history.handler(
 	},
 );
 
+/** Reuse an already-authorized workspace to list sheets without background projection repairs. */
+export async function listVisibleWorkspaceSheets(
+	context: BaseContext,
+	workspace: {
+		id: string;
+		organizationId: string;
+		visibility: "org" | "private";
+		ownerUserId: string | null;
+	},
+	limit = 200,
+) {
+	const organizationId = requireOrgId(context);
+	if (workspace.organizationId !== organizationId)
+		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+	const viewer = await resolveOsWorkspaceViewer(context);
+	const rows = await listOsOutputs(
+		queryDb(context),
+		{ workspaceId: workspace.id, organizationId },
+		viewer,
+		{ kind: "sheet", limit: limit + 1, repairProjections: false },
+		workspace,
+	);
+	return {
+		items: rows.slice(0, limit).map(mapOsOutputRow),
+		truncated: rows.length > limit,
+	};
+}
+
 /** Reuse a caller-authorized inventory row; source access is still checked on its revision. */
 export async function readVisibleOutputRevision(
 	context: BaseContext,

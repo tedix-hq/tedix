@@ -137,7 +137,7 @@ export const attentionContractRouter = os.router({
 		const started = performance.now();
 		const { loadDeckProjection } =
 			await import("../../services/attention-projection");
-		const { cards, count, complete, observedAt, model, sweepReceipt } =
+		const { cards, count, complete, observedAt, model, sweepReceipt, phases } =
 			await loadDeckProjection(context, input);
 		const projectionMs = performance.now() - started;
 		const { loadDeckPipelineStatus } =
@@ -181,6 +181,11 @@ export const attentionContractRouter = os.router({
 			facesMs,
 			totalMs: performance.now() - started,
 			count: visible.length,
+			inventoryMs: phases.inventoryMs,
+			readsMs: phases.readsMs,
+			projectMs: phases.projectMs,
+			qualificationMs: phases.qualificationMs,
+			rankMs: phases.rankMs,
 		});
 		return {
 			cards: visible,

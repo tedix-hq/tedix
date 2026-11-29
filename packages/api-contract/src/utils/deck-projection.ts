@@ -267,8 +267,12 @@ export function annotateDeckAsk(
 export function deckInteractionKind(
 	requestKind: string,
 	m: Record<string, unknown>,
+	parsedDecision?: DecisionEnvelope | null,
 ) {
-	const decision = DecisionEnvelopeSchema.safeParse(m.decisionDeck).data;
+	const decision =
+		parsedDecision !== undefined
+			? parsedDecision
+			: (DecisionEnvelopeSchema.safeParse(m.decisionDeck).data ?? null);
 	const connector =
 		typeof m.approvalOperation === "string" &&
 		!!m.approvalOperation.trim() &&
@@ -313,7 +317,7 @@ export function interactionDeckRoute(
 	const m = r.metadata;
 	const decision =
 		DecisionEnvelopeSchema.safeParse(m.decisionDeck).data ?? null;
-	const kind = deckInteractionKind(r.kind, m);
+	const kind = deckInteractionKind(r.kind, m, decision);
 	const presentation = DecisionCardPresentationSchema.safeParse(
 		m.cardPresentation,
 	).data;
@@ -383,6 +387,8 @@ export function projectDeckCards(input: {
 	onRoute?: (route: DeckRoutingReceipt) => void;
 	destination?: "deck" | "all";
 	staleDraftHours?: number;
+	/** Skip ranking, priority, and sorting when the caller appends more cards and sorts once after qualification. */
+	deferRanking?: boolean;
 }): DeckCard[] {
 	const { now, timeZone, model, routing } = input;
 	const cards: DeckCard[] = [];
@@ -515,47 +521,70 @@ export function projectDeckCards(input: {
 			runtimeApproval: row,
 		});
 	}
-	for (const card of cards)
+	annotateDeckAsk(cards, now, {
+		timeZone,
+		staleDraftHours: input.staleDraftHours,
+	});
+	const open = cards.filter((card) => !card.handled && !card.expired);
+	if (input.deferRanking) return open;
+	for (const card of open)
 		card.score = rankDeckCard(
 			card,
 			model,
 			now,
 			card.interaction?.request,
 		).score;
-	annotateDeckAsk(cards, now, {
-		timeZone,
-		staleDraftHours: input.staleDraftHours,
-	});
-	applyDeckPriority(cards, now, timeZone);
-	return sortByDecisionFreshness(
-		cards.filter((card) => !card.handled && !card.expired),
-		now,
-		timeZone,
-	);
+	applyDeckPriority(open, now, timeZone);
+	return sortByDecisionFreshness(open, now, timeZone);
 }
 
 type FreshnessCard = Parameters<typeof compareDecisionFreshness>[0];
 
-/** Sorts in place, computing each card's critical policy and priority once, not per comparison. */
+/** Sorts in place, computing each card's critical policy, priority, curation noise, and timestamps once, not per comparison. */
 export function sortByDecisionFreshness<T extends FreshnessCard>(
 	cards: T[],
 	now: Date,
 	timeZone?: string,
 ): T[] {
-	const priorities = new Map<FreshnessCard, DeckPriority>();
-	for (const card of cards)
-		priorities.set(
-			card,
-			card.priority ??
+	const meta = new Map<
+		FreshnessCard,
+		{
+			settled: number;
+			priority: DeckPriority;
+			noise: number;
+			dueMs: number;
+			requestedMs: number;
+		}
+	>();
+	for (const card of cards) {
+		const dueValue = card.deadline ?? card.dueAt;
+		const parsedDue = dueValue ? Date.parse(dueValue) : NaN;
+		meta.set(card, {
+			settled: Number(
+				Boolean(card.handled || card.expired || card.actionable === false),
+			),
+			priority:
+				card.priority ??
 				deckPriority(
 					deckCardPriorityInput(card, isCriticalDeckCard(card)),
 					now,
 					timeZone,
 				),
+			noise: Number(rankedNoise(card)),
+			dueMs: Number.isFinite(parsedDue) ? parsedDue : Infinity,
+			requestedMs: Date.parse(card.requestedAt ?? "") || 0,
+		});
+	}
+	return cards.sort((a, b) => {
+		const am = meta.get(a)!;
+		const bm = meta.get(b)!;
+		return (
+			am.settled - bm.settled ||
+			compareDeckPriority(am.priority, bm.priority) ||
+			am.noise - bm.noise ||
+			(b.score ?? 0) - (a.score ?? 0) ||
+			(am.dueMs !== bm.dueMs ? am.dueMs - bm.dueMs : 0) ||
+			bm.requestedMs - am.requestedMs
 		);
-	return cards.sort((a, b) =>
-		compareDecisionFreshness(a, b, now, timeZone, (card) =>
-			priorities.get(card as T)!,
-		),
-	);
+	});
 }

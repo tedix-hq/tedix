@@ -151,11 +151,15 @@ export async function listOsOutputs(
 		db: DbQueryClient,
 		scope: TenantScope,
 		viewer: OsWorkspaceViewer,
-		options?: ListOsOutputsOptions,
-		workspace?: OsWorkspaceRow,
+		options?: ListOsOutputsOptions & { repairProjections?: boolean },
+		workspace?: Pick<
+			OsWorkspaceRow,
+			"id" | "organizationId" | "visibility" | "ownerUserId"
+		>,
 	]
 ) {
 	const [db, scope, viewer, options = {}, knownWorkspace] = args;
+	const { repairProjections = true, ...queryOptions } = options;
 	let objectRows;
 	if (scope.workspaceId) {
 		const workspace =
@@ -174,23 +178,25 @@ export async function listOsOutputs(
 		const store = readRuntime();
 		objectRows = await store.outputQuery(
 			{ organizationId: scope.organizationId, workspaceId: scope.workspaceId },
-			{ op: "list", options },
+			{ op: "list", options: queryOptions },
 		);
-		// Repair projections a failed write may have left stale, after the
-		// response: awaiting one refresh per file made every list cost seconds.
-		const workspaceScope = {
-			organizationId: scope.organizationId,
-			workspaceId: scope.workspaceId,
-		};
-		const repairs = objectRows.map((row) =>
-			refreshCommittedOutput(store, workspaceScope, row.id),
-		);
-		if (repairs.length) waitUntil(Promise.all(repairs));
+		if (repairProjections) {
+			// Repair projections a failed write may have left stale, after the
+			// response: awaiting one refresh per file made every list cost seconds.
+			const workspaceScope = {
+				organizationId: scope.organizationId,
+				workspaceId: scope.workspaceId,
+			};
+			const repairs = objectRows.map((row) =>
+				refreshCommittedOutput(store, workspaceScope, row.id),
+			);
+			if (repairs.length) waitUntil(Promise.all(repairs));
+		}
 	} else {
 		const indexed = await listWorkspaceOutputLibrary(
 			db,
 			{ organizationId: scope.organizationId, viewer },
-			options,
+			queryOptions,
 		);
 		objectRows = indexed.map((row) => outputLibraryRowsFromIndex(row).output);
 	}
