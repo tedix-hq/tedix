@@ -4,6 +4,8 @@ import {
 	deployedRunSha,
 	greenBase,
 	hostedObservation,
+	liveSha,
+	releaseEvidence,
 	testedPostDeploySha,
 	WATCH_TITLE,
 } from "./hosted-suite.mjs";
@@ -21,6 +23,47 @@ describe("deployed commit", () => {
 	test("is unknown when reports diverge, so nothing unconfirmed is tested", () => {
 		expect(deployedSha([c, d], isAncestor)).toBeNull();
 		expect(deployedSha([c, "unknown"], isAncestor)).toBeNull();
+	});
+});
+
+describe("release evidence", () => {
+	// The deployment owner's post-deploy payload: Ship 46236608380 released
+	// WorkspaceDO at c while api/os/builder health still reported b.
+	const workerOnly = { sha: c, surfaces: ["workspace-do"] };
+	test("certifies the exact commit and surface a deploy released", () => {
+		expect(releaseEvidence(workerOnly)).toEqual({
+			sha: c,
+			surfaces: ["workspace-do"],
+		});
+		expect(releaseEvidence({ sha: c, surface: "workspace-do" })).toEqual({
+			sha: c,
+			surfaces: ["workspace-do"],
+		});
+	});
+	test("a sha without a released surface attests nothing", () => {
+		expect(releaseEvidence({ sha: c })).toBeNull();
+		expect(releaseEvidence({ sha: c, surfaces: [] })).toBeNull();
+		expect(releaseEvidence({ sha: "not-a-sha", surfaces: ["api"] })).toBeNull();
+		expect(releaseEvidence(null)).toBeNull();
+	});
+	test("an unrelated or failed ship certifies no release", () => {
+		expect(
+			releaseEvidence({ ...workerOnly, conclusion: "failure" }),
+		).toBeNull();
+		expect(releaseEvidence({ ...workerOnly, status: "cancelled" })).toBeNull();
+	});
+});
+
+describe("live commit with release evidence", () => {
+	test("a certified Worker-only release is live while health reports older builds", () => {
+		expect(liveSha([b, b, b], c, isAncestor)).toBe(c);
+	});
+	test("unrelated evidence cannot suppress or replace the health-proven commit", () => {
+		expect(liveSha([b], d, isAncestor)).toBe(b);
+		expect(liveSha([c], null, isAncestor)).toBe(c);
+	});
+	test("divergent reports still have no live commit", () => {
+		expect(liveSha([b, d], a, isAncestor)).toBeNull();
 	});
 });
 

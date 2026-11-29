@@ -1,7 +1,9 @@
 // Hosted test runs that never gate a deploy: affected tests after a commit is
 // live, and the full suite nightly. `plan` reads the deployed commit from the
 // service health endpoints on the hourly schedule, tests each live commit
-// once, and selects the jobs. It never touches the push gate
+// once, and selects the jobs. A post-deploy dispatch's client payload
+// ({sha, surfaces}) is trusted release evidence for releases no public health
+// endpoint reports, such as a Worker-only ship. It never touches the push gate
 // (`full-suite-hourly.yml`), its aggregate, or Ship.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -42,6 +44,51 @@ export function deployedSha(reported, isAncestor = gitIsAncestor) {
 			shas.every((sha) => sha === candidate || isAncestor(sha, candidate)),
 		) ?? null
 	);
+}
+
+/**
+ * The deployment owner's post-deploy dispatch certifies a release: the exact
+ * commit it shipped and the surfaces that commit is live on. Only a sender
+ * with repository access can dispatch, so a sha+surface pair is trusted proof
+ * for Worker-only releases whose services expose no public `/health`. A sha
+ * without a surface scope, or a non-success conclusion, attests nothing.
+ */
+export function releaseEvidence(payload) {
+	if (!payload || typeof payload !== "object") return null;
+	if (
+		["conclusion", "status"].some(
+			(key) => typeof payload[key] === "string" && payload[key] !== "success",
+		)
+	)
+		return null;
+	const sha = typeof payload.sha === "string" ? payload.sha : null;
+	const surfaces = [
+		...(typeof payload.surface === "string" ? [payload.surface] : []),
+		...(Array.isArray(payload.surfaces) ? payload.surfaces : []),
+	]
+		.map((surface) => (typeof surface === "string" ? surface.trim() : ""))
+		.filter(Boolean);
+	return SHA.test(sha ?? "") && surfaces.length ? { sha, surfaces } : null;
+}
+
+/**
+ * A certified release sha joins the deployment view: it can prove a live
+ * commit the health URLs cannot see, but never suppresses the health-proven
+ * one when its report diverges from them.
+ */
+export function liveSha(health, evidenceSha, isAncestor = gitIsAncestor) {
+	return (
+		(evidenceSha && deployedSha([...health, evidenceSha], isAncestor)) ||
+		deployedSha(health, isAncestor)
+	);
+}
+
+function parseJson(raw) {
+	try {
+		return raw ? JSON.parse(raw) : null;
+	} catch {
+		return null;
+	}
 }
 
 export async function readHealthShas(
@@ -157,19 +204,19 @@ export async function greenBase(
 }
 
 /** The live commit a watch run should test, or null when there is nothing new. */
-async function watchedSha(env, urls) {
-	let reported;
+async function watchedSha(env, live) {
+	let view;
 	try {
-		reported = await readHealthShas(urls);
+		view = await live();
 	} catch (error) {
 		// A health outage is the deploy smoke check's incident, not this one's.
 		console.log(`::warning::${error.message}; nothing to test`);
 		return null;
 	}
-	const sha = deployedSha(reported);
+	const { sha, reports } = view;
 	if (!sha || !gitIsAncestor(sha, "origin/main")) {
 		console.log(
-			`::notice::Health reports ${reported.join(", ")} share no deployed commit on main; nothing to test`,
+			`::notice::Reports ${reports.join(", ")} share no deployed commit on main; nothing to test`,
 		);
 		return null;
 	}
@@ -191,6 +238,18 @@ export async function plan(env = process.env) {
 		env.EVENT_NAME === "repository_dispatch";
 	const full = nightly || env.INPUT_FULL === "true";
 	const urls = env.HEALTH_URLS.split(/\s+/).filter(Boolean);
+	const evidence = releaseEvidence(parseJson(env.CLIENT_PAYLOAD));
+	// One deployment view shared by the watch selection and the liveness
+	// check: health reports plus certified release evidence.
+	let view;
+	const live = async () => {
+		if (view) return view;
+		const health = await readHealthShas(urls);
+		return (view = {
+			sha: liveSha(health, evidence?.sha),
+			reports: evidence ? [...health, evidence.sha] : health,
+		});
+	};
 	// A commit deployed after this run started is newer than its checkout.
 	execFileSync("git", [
 		"fetch",
@@ -201,7 +260,7 @@ export async function plan(env = process.env) {
 	]);
 	const sha =
 		(watching
-			? await watchedSha(env, urls)
+			? await watchedSha(env, live)
 			: full && !env.INPUT_SHA
 				? env.GITHUB_SHA
 				: env.INPUT_SHA) ?? "";
@@ -216,12 +275,9 @@ export async function plan(env = process.env) {
 	let files = null;
 	let note = "full suite";
 	if (!full) {
-		const reported = await readHealthShas(urls);
-		const live = deployedSha(reported);
-		if (!live || (live !== sha && !gitIsAncestor(sha, live)))
-			throw new Error(
-				`${sha} is not live: health reports ${reported.join(", ")}`,
-			);
+		const { reports, sha: deployed } = await live();
+		if (!deployed || (deployed !== sha && !gitIsAncestor(sha, deployed)))
+			throw new Error(`${sha} is not live: reports ${reports.join(", ")}`);
 		const runs = [];
 		for (let page = 1; page <= 3; page++) {
 			const result = await github(
@@ -257,7 +313,7 @@ export async function plan(env = process.env) {
 			)
 				.split("\0")
 				.filter(Boolean);
-			note = `affected by ${base}..${sha} (live ${live})`;
+			note = `affected by ${base}..${sha} (live ${deployed}${evidence?.sha === deployed ? `, released ${evidence.surfaces.join(", ")}` : ""})`;
 		} else note = `full suite: no passing post-deploy run before ${sha}`;
 		await github(`/repos/${env.GITHUB_REPOSITORY}/statuses/${sha}`, {
 			method: "POST",

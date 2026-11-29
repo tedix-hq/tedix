@@ -76,7 +76,10 @@ outside the `main-certification` group. Its `Hosted suite` aggregate is not
   with type `post-deploy`. The hourly schedule also starts a watch run. Each reads
   `deployedSha` from the api, os and builder `/health` endpoints. Ship deploys
   only the services a commit changes, so the live commit is the newest report
-  that the other reports are ancestors of. A live commit without a
+  that the other reports are ancestors of. When the dispatch payload certifies
+  a release as `{sha, surfaces}`, that sha joins the report set: a Worker-only
+  release no public health endpoint can see is still recognized, while a
+  payload without a surface scope attests nothing. A live commit without a
   `Hosted suite / post-deploy` commit status is tested once: the run tests the
   workspaces affected since the last passing post-deploy run, so a failed
   range is tested again until a later run passes. The aggregate job's name,

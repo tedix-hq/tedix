@@ -2,7 +2,9 @@ name: Hosted tests after deploy and nightly
 
 # Tests that never gate a deploy. A post-deploy notification and the hourly
 # schedule read the live commit from api/os/builder health and test it once.
-# Each night the full suite runs at main's tip. The deployment owner sends
+# The notification's client_payload ({sha, surfaces}) certifies releases no
+# public health endpoint reports, e.g. a Worker-only ship. Each night the full
+# suite runs at main's tip. The deployment owner sends
 # repository_dispatch: post-deploy using an App token so workflow_run reaches
 # tedix-observer.yml. All jobs use free GitHub-hosted Ubuntu, outside the
 # main-certification group. Ship still requires the push gate's `Main CI`.
@@ -76,6 +78,9 @@ jobs:
           INPUT_SHA: ${{ inputs.sha }}
           INPUT_FULL: ${{ inputs.full }}
           HEALTH_URLS: https://api.tedix.dev/health https://os.tedix.dev/health https://builder.tedix.dev/health
+          # Certified release evidence from the deployment owner's post-deploy
+          # dispatch: {sha, surfaces}; only repo-authorized senders can attach it.
+          CLIENT_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
         run: node scripts/ci/hosted-suite.mjs plan
 
   workspace:
