@@ -15160,19 +15160,207 @@ describe("watching and steering a run", () => {
 	it("cannot settle succeeded when all turn-end reads fail", async () => {
 		const f = fixture();
 		f.items.splice(1);
+		f.control.uniqueAttempts = true;
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		f.deps.turnEndRetryMs = () => 0;
+		const dispatcher = f.restart();
+		// 1 initial turn-end round + 4 bounded recovery rounds, 3 tries each.
 		f.control.stepReplies = Array.from(
-			{ length: 3 },
+			{ length: 15 },
 			() => new Error("Native call deadline elapsed"),
 		);
-		await f.dispatcher.tick();
+		await dispatcher.tick();
 		await until(() => f.releases.length === 1);
 		f.releases[0]!();
-		await f.dispatcher.drain();
+		await dispatcher.drain();
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		f.control.history.data = [
+			{
+				id: "fictional-attempt-1",
+				externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
+				runtimeState: "running",
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+			},
+		];
+		for (let retry = 0; retry < 4; retry++) {
+			await dispatcher.tick();
+			await dispatcher.drain();
+		}
 		const settle = f.events.find((event) => event.verb === "settle")!;
 		expect(settle.args).toContain("failed");
 		expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
-			"Could not read follow-ups at turn end after three tries",
+			"Could not read follow-ups at turn end after three tries: Error: Native call deadline elapsed",
 		);
+		expect(
+			f.events.filter(
+				(event) => event.args[4] === "work" && event.verb === "start",
+			),
+		).toHaveLength(1);
+	});
+
+	it("recovers Devin turn-end follow-up reads under the original Attempt without losing the completed result", async () => {
+		const f = fixture({ executor: "devin" });
+		f.items.splice(1);
+		f.items[0]!.metadata = { executor: "devin" };
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		f.deps.turnEndRetryMs = () => 0;
+		const dispatcher = f.restart();
+		f.control.stepReplies = [
+			new Error("MCP tool error: Error: Internal Server Error"),
+			new Error("MCP tool error: Error: Internal Server Error"),
+			new Error("MCP tool error: Error: Internal Server Error"),
+			[],
+		];
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		// Preserves the admitted Attempt instead of settling failed on the transport error.
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		expect(f.releases).toHaveLength(1);
+		// Transport recovers on the next tick: original Attempt settles succeeded with no second launch.
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(f.releases).toHaveLength(1);
+		expect(
+			f.events.filter(
+				(event) => event.args[4] === "work" && event.verb === "start",
+			),
+		).toHaveLength(1);
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.args).toContain("succeeded");
+	});
+
+	it("recovers Devin turn-end follow-up reads and honors an unread stop without declaring success", async () => {
+		const f = fixture({ executor: "devin" });
+		f.items.splice(1);
+		f.items[0]!.metadata = { executor: "devin" };
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		f.deps.turnEndRetryMs = () => 0;
+		const dispatcher = f.restart();
+		f.control.stepReplies = [
+			new Error("MCP tool error: Error: Internal Server Error"),
+			new Error("MCP tool error: Error: Internal Server Error"),
+			new Error("MCP tool error: Error: Internal Server Error"),
+			[fromOwner("stop-1", "Stop now.", "stop")],
+		];
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(f.releases).toHaveLength(1);
+		expect(
+			f.events.filter(
+				(event) => event.args[4] === "work" && event.verb === "start",
+			),
+		).toHaveLength(1);
+		expect(f.control.stepCalls.flatMap((call) => call.applied)).toContain(
+			"stop-1",
+		);
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.args).toContain("cancelled");
+		expect(settle.args).not.toContain("succeeded");
+	});
+
+	it("recovers a turn-end follow-up read and applies unread follow-ups under the original Attempt", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.control.uniqueAttempts = true;
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		f.deps.turnEndRetryMs = () => 0;
+		const dispatcher = f.restart();
+		f.control.stepReplies = [
+			new Error("MCP tool error: Error: Internal Server Error"),
+			new Error("MCP tool error: Error: Internal Server Error"),
+			new Error("MCP tool error: Error: Internal Server Error"),
+			[fromOwner("message-1", "Also cover pricing.")],
+		];
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		f.control.history.data = [
+			{
+				id: "fictional-attempt-1",
+				externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
+				runtimeState: "running",
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+			},
+		];
+		await dispatcher.tick();
+		await until(() => f.releases.length === 2);
+		f.releases[1]!();
+		await dispatcher.drain();
+		expect(
+			f.events.filter(
+				(event) => event.args[4] === "work" && event.verb === "start",
+			),
+		).toHaveLength(1);
+		expect(f.briefs[1]).toContain("Also cover pricing.");
+		expect(f.control.stepCalls.flatMap((call) => call.applied)).toContain(
+			"message-1",
+		);
+		expect(f.events.find((event) => event.verb === "settle")!.args).toContain(
+			"succeeded",
+		);
+	});
+
+	it("does not declare success if the original Attempt expired before turn-end recovery", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.control.uniqueAttempts = true;
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		f.deps.turnEndRetryMs = () => 0;
+		const dispatcher = f.restart();
+		f.control.stepReplies = [
+			new Error("MCP tool error: Error: Internal Server Error"),
+			new Error("MCP tool error: Error: Internal Server Error"),
+			new Error("MCP tool error: Error: Internal Server Error"),
+		];
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		// Server expires the Attempt before the recovery tick runs.
+		f.control.history.data = [
+			{
+				id: "fictional-attempt-1",
+				externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
+				runtimeState: "expired",
+				outcome: "expired",
+				expiresAt: new Date(Date.now() - 60_000).toISOString(),
+			},
+		];
+		f.items.splice(0);
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(
+			f.events.some(
+				(event) => event.verb === "settle" && event.args.includes("succeeded"),
+			),
+		).toBe(false);
 	});
 
 	it("takes at most five follow-up turns in one Attempt", async () => {

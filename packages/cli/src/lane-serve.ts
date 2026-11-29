@@ -185,6 +185,7 @@ import {
 	createRunStepLog,
 	RUN_STEP_FLUSH_MS,
 	type RunMessage,
+	TurnEndFollowUpReadError,
 } from "./lane-steps";
 import type { LaneObservation } from "./lane-telemetry";
 import { CLI_VERSION, selfCommand } from "./shared";
@@ -1105,6 +1106,8 @@ const LIVE_RUN_SIZE_MS = 60 * 60_000;
 export const MAX_FOLLOW_UP_TURNS = 5;
 /** How many bounded turns a verify-only Attempt gets to fix a malformed declaration. */
 export const MAX_DECLARATION_CORRECTION_TURNS = 1;
+/** How many bounded recovery rounds a completed turn waits for a failed turn-end follow-up read. */
+export const MAX_TURN_END_READ_RETRIES = 4;
 /**
  * How long a turn gets to end after it was asked to stop for an urgent
  * follow-up. Past it the runner says so in the run's log and goes on waiting:
@@ -1508,6 +1511,25 @@ interface Receipt {
 	};
 	/** The last run ended on a provider sign-in rejection; the Attempt is kept, not settled. */
 	providerAuthPaused?: boolean;
+	/**
+	 * A completed turn whose turn-end follow-up read failed on the step channel.
+	 * The original Attempt, its result and unread follow-ups stay preserved under
+	 * the admitted Attempt fence until a fresh turn-end read succeeds or retries exhaust.
+	 */
+	pendingTurnEnd?: {
+		phase: "initial" | "follow_up" | "declaration_correction";
+		exit: number;
+		lastFile: string;
+		turnStopped: boolean;
+		followUpTurns: number;
+		declarationCorrectionTurns: number;
+		preservedVerificationProse?: string;
+		stop?: RunMessage;
+		failedAt: string;
+		retryAt: number;
+		retries: number;
+		lastError: string;
+	};
 }
 class LaneReceiptReadError extends Error {}
 
@@ -1991,6 +2013,7 @@ function resumableAfterRestart(row: Receipt, attempt: WorkAttempt): boolean {
 		!row.verification &&
 		!row.interrupted &&
 		!row.approvalWait &&
+		!row.pendingTurnEnd &&
 		row.pendingCommitProof === undefined &&
 		!row.completionPending &&
 		attempt.externalSessionKey === row.session &&
@@ -4002,6 +4025,7 @@ interface DispatcherDeps {
 	createHeartbeat: typeof createLaneHeartbeat;
 	createStepSender: typeof createLaneStepSender;
 	createInspectionReporter: typeof createLaneInspectionReporter;
+	turnEndRetryMs?: (retry: number) => number;
 	observe: typeof reportLaneObservation;
 	devinAvailability: () =>
 		| Awaited<ReturnType<typeof devinAvailability>>
@@ -5215,6 +5239,33 @@ export class LaneDispatcher {
 				);
 				const processDead = !row.pid || !alive(row.pid);
 				if (
+					row.pendingTurnEnd &&
+					attempt?.externalSessionKey === row.session &&
+					!attempt.outcome &&
+					attempt.expiresAt &&
+					Date.parse(attempt.expiresAt) > Date.now() &&
+					processDead &&
+					!this.running.has(row.itemId) &&
+					!this.preparing.has(row.itemId)
+				) {
+					if (Date.now() < row.pendingTurnEnd.retryAt) {
+						if (Date.parse(attempt.expiresAt) - Date.now() < 5 * 60_000)
+							await this.renewLease(this.leaseIdentity(row)).catch((error) =>
+								this.log(
+									"turn-end-lease-renew-failed",
+									row.itemId,
+									String(error).slice(0, 300),
+								),
+							);
+						continue;
+					}
+					if (!this.stopping) {
+						this.recheckAfter.delete(orphanKey);
+						this.recoverPendingTurnEnd(row, attempt);
+					}
+					continue;
+				}
+				if (
 					attempt?.externalSessionKey === row.session &&
 					!attempt.outcome &&
 					attempt.expiresAt &&
@@ -5222,6 +5273,7 @@ export class LaneDispatcher {
 					processDead &&
 					!this.running.has(row.itemId) &&
 					!this.preparing.has(row.itemId) &&
+					!row.pendingTurnEnd &&
 					(row.phase !== "settling" || !isSettlementOutcome(row.outcome)) &&
 					row.pendingCommitProof === undefined &&
 					!row.completionPending
@@ -5279,6 +5331,7 @@ export class LaneDispatcher {
 					processDead &&
 					!this.running.has(row.itemId) &&
 					!this.preparing.has(row.itemId) &&
+					!row.pendingTurnEnd &&
 					// A run that ended and waits for its settlement, commit proof or
 					// completion has no process by design; its own settlement follows.
 					(row.phase !== "settling" || !isSettlementOutcome(row.outcome)) &&
@@ -7637,6 +7690,47 @@ export class LaneDispatcher {
 			});
 		this.running.set(row.itemId, task);
 	}
+	private turnEndRetryDelayMs(retry: number): number {
+		return this.deps.turnEndRetryMs
+			? this.deps.turnEndRetryMs(retry)
+			: Math.min(5 * 60_000, 15_000 * 2 ** Math.min(retry - 1, 5));
+	}
+	private recoverPendingTurnEnd(row: Receipt, attempt: WorkAttempt) {
+		this.log(
+			"turn-end-read-recovery",
+			row.itemId,
+			`Retrying turn-end follow-up read for ${row.session} under Attempt ${row.attemptId} (retry ${row.pendingTurnEnd?.retries ?? 1}/${MAX_TURN_END_READ_RETRIES})`,
+		);
+		const task = this.call<{ workItem?: DispatchItem }>([
+			"work",
+			"dispatch-get",
+			row.itemId,
+			"--input",
+			"{}",
+		])
+			.then(({ workItem }) => {
+				if (!workItem) throw new Error("Work read returned no item");
+				if (workItem.version !== row.version) {
+					this.log(
+						"turn-end-read-recovery-aborted",
+						row.itemId,
+						`The Work changed to revision ${workItem.version} while revision ${row.version} ran; Attempt ${row.attemptId} is not continued`,
+					);
+					return;
+				}
+				return requestedRun.run({ direct: true }, () =>
+					this.execute(workItem, row, attempt),
+				);
+			})
+			.catch((error) =>
+				this.log("turn-end-read-recovery-failed", row.itemId, String(error)),
+			)
+			.finally(() => {
+				if (this.running.get(row.itemId) === task)
+					this.running.delete(row.itemId);
+			});
+		this.running.set(row.itemId, task);
+	}
 	private async execute(
 		candidate: DispatchItem,
 		previous?: Receipt,
@@ -7666,6 +7760,7 @@ export class LaneDispatcher {
 		// same native session, same checkout.
 		const adopted =
 			adopt && previous?.attemptId === adopt.id ? previous : undefined;
+		const pendingTurnEnd = adopted?.pendingTurnEnd;
 		const interrupted =
 			previous &&
 			previous.itemId === candidate.id &&
@@ -7708,6 +7803,7 @@ export class LaneDispatcher {
 						unpushedCommits: adopted.unpushedCommits,
 						unpushedReason: adopted.unpushedReason,
 						stepSeq: adopted.stepSeq,
+						...(adopted.telemetry ? { telemetry: adopted.telemetry } : {}),
 						...(adopted.nativeActivity
 							? { nativeActivity: adopted.nativeActivity }
 							: {}),
@@ -7720,6 +7816,7 @@ export class LaneDispatcher {
 		let admissionSent = false;
 		let preflightPaused = false;
 		let providerAuthPaused = false;
+		let turnEndDeferred = false;
 		let childFinished = false;
 		let recordingCommits: Promise<void> | undefined;
 		let lease: ReturnType<typeof this.watchLease> | undefined;
@@ -8208,45 +8305,60 @@ export class LaneDispatcher {
 				return thread;
 			};
 			const fresh = () => prepareThread();
-			let thread = await (
-				adopted
-					? prepareThread(previousSession)
-							.catch(async (error: unknown) => {
-								// Devin can hold its session lock a moment after the
-								// stopped process exits.
-								if (executor !== "devin" || !isDevinSessionBusy(error))
-									throw error;
-								await new Promise((done) => setTimeout(done, 5000));
-								return prepareThread(previousSession);
-							})
-							.catch((error: unknown) => {
-								throw new RestartResumeFallback(
-									`session ${adopted.session} could not be resumed (${String(error).slice(0, 300)})`,
-								);
-							})
-					: previousSession
-						? resumeThenFresh(async () => {
-								try {
-									return await prepareThread(previousSession);
-								} catch (error) {
-									if (error instanceof ModelPinMismatchError) {
-										sessionRecovery = `Retained ${executor} session ${previousSession} does not run the pinned model ${pinnedModel}; started a fresh session before admission.`;
-										return fresh();
-									}
-									if (executor !== "devin" || !isDevinSessionBusy(error))
-										throw error;
-									sessionRecovery = `Devin session ${previousSession} is held by another process. Started a fresh session before admission; no Attempt retry was consumed and the other process was left running.`;
-									return fresh();
-								}
-							}, fresh)
-						: fresh()
-			).catch((error) => {
-				if (!adopted && !(error instanceof ModelPinMismatchError)) {
-					this.recordLimit(executor, String(error), "preparation");
-					this.ownToolUnavailableSince ??= Date.now();
-				}
-				throw error;
-			});
+			const devinTurnEndOnly = Boolean(pendingTurnEnd && executor === "devin");
+			let thread = devinTurnEndOnly
+				? {
+						thread: {
+							id: previousSession ?? "",
+							cliVersion: "",
+							path: undefined as string | undefined,
+						},
+						model: adopted?.model ?? selection.model ?? "",
+						modelProvider:
+							typeof adopted?.routing?.modelProvider === "string"
+								? adopted.routing.modelProvider
+								: "devin",
+						codexServer: undefined,
+					}
+				: await (
+						adopted
+							? prepareThread(previousSession)
+									.catch(async (error: unknown) => {
+										// Devin can hold its session lock a moment after the
+										// stopped process exits.
+										if (executor !== "devin" || !isDevinSessionBusy(error))
+											throw error;
+										await new Promise((done) => setTimeout(done, 5000));
+										return prepareThread(previousSession);
+									})
+									.catch((error: unknown) => {
+										throw new RestartResumeFallback(
+											`session ${adopted.session} could not be resumed (${String(error).slice(0, 300)})`,
+										);
+									})
+							: previousSession
+								? resumeThenFresh(async () => {
+										try {
+											return await prepareThread(previousSession);
+										} catch (error) {
+											if (error instanceof ModelPinMismatchError) {
+												sessionRecovery = `Retained ${executor} session ${previousSession} does not run the pinned model ${pinnedModel}; started a fresh session before admission.`;
+												return fresh();
+											}
+											if (executor !== "devin" || !isDevinSessionBusy(error))
+												throw error;
+											sessionRecovery = `Devin session ${previousSession} is held by another process. Started a fresh session before admission; no Attempt retry was consumed and the other process was left running.`;
+											return fresh();
+										}
+									}, fresh)
+								: fresh()
+					).catch((error) => {
+						if (!adopted && !(error instanceof ModelPinMismatchError)) {
+							this.recordLimit(executor, String(error), "preparation");
+							this.ownToolUnavailableSince ??= Date.now();
+						}
+						throw error;
+					});
 			receipt.routing.model = thread.model;
 			receipt.routing.modelProvider = thread.modelProvider;
 			codexServer = thread.codexServer;
@@ -8298,30 +8410,32 @@ export class LaneDispatcher {
 					receipt.session,
 				);
 			};
-			const identity = await registerSession().catch(async (error: unknown) => {
-				// The child CLI can report this refusal as a diagnostic on stderr.
-				if (
-					!["devin", "opencode", "tedi"].includes(executor) ||
-					!(error instanceof CliReadError) ||
-					(error.code !== "immutable_session_conflict" &&
-						!error.message.includes("A session key is immutable:"))
-				)
-					throw error;
-				if (adopted)
-					throw new RestartResumeFallback(
-						`${executor}'s CLI version or model changed for the admitted session`,
-					);
-				if (this.stopping) throw new DispatcherStoppingError();
-				// The permission policy and Work bridge both bind to the native ID.
-				// Allocate a new native session without changing the old identity.
-				const replacement = await fresh();
-				if (replacement.thread.id === thread.thread.id) throw error;
-				sessionRecovery = `${executor} session ${thread.thread.id} was registered with a different CLI version or model. Started a fresh session in the same checkout before admission.`;
-				this.log("session-replaced", item.id, sessionRecovery);
-				thread = replacement;
-				resumed = false;
-				return registerSession();
-			});
+			const identity = devinTurnEndOnly
+				? { principalKey: adopted!.executorKey! }
+				: await registerSession().catch(async (error: unknown) => {
+						// The child CLI can report this refusal as a diagnostic on stderr.
+						if (
+							!["devin", "opencode", "tedi"].includes(executor) ||
+							!(error instanceof CliReadError) ||
+							(error.code !== "immutable_session_conflict" &&
+								!error.message.includes("A session key is immutable:"))
+						)
+							throw error;
+						if (adopted)
+							throw new RestartResumeFallback(
+								`${executor}'s CLI version or model changed for the admitted session`,
+							);
+						if (this.stopping) throw new DispatcherStoppingError();
+						// The permission policy and Work bridge both bind to the native ID.
+						// Allocate a new native session without changing the old identity.
+						const replacement = await fresh();
+						if (replacement.thread.id === thread.thread.id) throw error;
+						sessionRecovery = `${executor} session ${thread.thread.id} was registered with a different CLI version or model. Started a fresh session in the same checkout before admission.`;
+						this.log("session-replaced", item.id, sessionRecovery);
+						thread = replacement;
+						resumed = false;
+						return registerSession();
+					});
 			if (!receipt.session || typeof identity.principalKey !== "string")
 				throw new Error("No verified executor principal");
 			receipt.executorKey = identity.principalKey;
@@ -8918,7 +9032,7 @@ ${message.body}`,
 			// A stop that arrived during preparation must not start a model turn
 			// the drain deadline would then abandon to the next runner.
 			if (this.stopping) throw new DispatcherStoppingError();
-			if ((resumed && resumingInterrupted) || adopted) {
+			if ((resumed && resumingInterrupted) || (adopted && !pendingTurnEnd)) {
 				receipt.nativeResumeCount = (receipt.nativeResumeCount ?? 0) + 1;
 				this.save(path, receipt);
 			}
@@ -9231,14 +9345,79 @@ ${message.body}`,
 			};
 			// A stop that arrived during preparation starts no turn at all.
 			failureStep = "execution";
-			let exit = run.stop ? 1 : await runTurn(brief, resumed);
-			if (receipt.attemptId && this.releasedAttempts.has(receipt.attemptId))
-				return;
-			let turnStopped = await turnEnded(exit);
-			await steps.endTurn();
+			let exit: number;
+			let turnStopped: boolean;
+			let declarationCorrectionTurns =
+				pendingTurnEnd?.declarationCorrectionTurns ?? 0;
+			let preservedVerificationProse =
+				pendingTurnEnd?.preservedVerificationProse ?? "";
+			let activePendingTurnEnd = pendingTurnEnd;
+			const finishTurnStepRead = async (
+				phase: "initial" | "follow_up" | "declaration_correction",
+			): Promise<boolean> => {
+				try {
+					await steps.endTurn();
+					activePendingTurnEnd = undefined;
+					delete receipt.pendingTurnEnd;
+					return true;
+				} catch (error) {
+					if (!(error instanceof TurnEndFollowUpReadError)) throw error;
+					const retries = (activePendingTurnEnd?.retries ?? 0) + 1;
+					if (retries > MAX_TURN_END_READ_RETRIES) throw error;
+					const delayMs = this.turnEndRetryDelayMs(retries);
+					const detail = error.message;
+					receipt.pendingTurnEnd = {
+						phase,
+						exit,
+						lastFile: last,
+						turnStopped,
+						followUpTurns: run.followUpTurns,
+						declarationCorrectionTurns,
+						...(preservedVerificationProse
+							? { preservedVerificationProse }
+							: {}),
+						...(run.stop ? { stop: run.stop } : {}),
+						failedAt:
+							activePendingTurnEnd?.failedAt ?? new Date().toISOString(),
+						retryAt: Date.now() + delayMs,
+						retries,
+						lastError: detail.slice(0, 600),
+					};
+					receipt.note =
+						`Turn completed; waiting to read follow-ups under Attempt ${receipt.attemptId} (retry ${retries}/${MAX_TURN_END_READ_RETRIES}): ${detail}`.slice(
+							0,
+							1800,
+						);
+					turnEndDeferred = true;
+					this.log(
+						"turn-end-read-deferred",
+						item.id,
+						`Attempt ${receipt.attemptId} retry ${retries}/${MAX_TURN_END_READ_RETRIES} in ${Math.round(delayMs / 1000)}s: ${detail.slice(0, 400)}`,
+					);
+					return false;
+				}
+			};
+			if (pendingTurnEnd) {
+				run.started = true;
+				run.followUpTurns = pendingTurnEnd.followUpTurns;
+				if (pendingTurnEnd.stop && !run.stop) run.stop = pendingTurnEnd.stop;
+				exit = pendingTurnEnd.exit;
+				last = pendingTurnEnd.lastFile;
+				turnStopped = pendingTurnEnd.turnStopped;
+				if (receipt.attemptId && this.releasedAttempts.has(receipt.attemptId))
+					return;
+				if (!(await finishTurnStepRead(pendingTurnEnd.phase))) return;
+			} else {
+				exit = run.stop ? 1 : await runTurn(brief, resumed);
+				if (receipt.attemptId && this.releasedAttempts.has(receipt.attemptId))
+					return;
+				turnStopped = await turnEnded(exit);
+				if (!(await finishTurnStepRead("initial"))) return;
+			}
 			// Follow-ups run as further turns on this thread. A question in
 			// the final result ends this Attempt and waits for fresh admission.
 			while (
+				pendingTurnEnd?.phase !== "declaration_correction" &&
 				(exit === 0 || turnStopped) &&
 				!run.stop &&
 				!receipt.approvalWait &&
@@ -9291,7 +9470,7 @@ ${message.body}`,
 				turnStopped = await turnEnded(exit);
 				// A turn that never started leaves its follow-ups unapplied.
 				run.launching = undefined;
-				await steps.endTurn();
+				if (!(await finishTurnStepRead("follow_up"))) return;
 			}
 			const stripLaneResultLines = (message: string) =>
 				message
@@ -9327,8 +9506,6 @@ ${message.body}`,
 			// A verify-only Attempt with a malformed text declaration gets one
 			// bounded serialization correction turn on the same session so live
 			// verification evidence is preserved without starting a fresh run.
-			let declarationCorrectionTurns = 0;
-			let preservedVerificationProse = "";
 			while (
 				receipt.verification &&
 				executor !== "codex" &&
@@ -9385,7 +9562,7 @@ ${message.body}`,
 					break;
 				}
 				turnStopped = await turnEnded(exit);
-				await steps.endTurn();
+				if (!(await finishTurnStepRead("declaration_correction"))) return;
 			}
 			providerRequests?.close("attempt_ended");
 			providerRequests = undefined;
@@ -9670,16 +9847,22 @@ ${message.body}`,
 					? this.keepLease(receipt)
 					: undefined);
 			try {
-				if (admitted && stepLog) {
+				if (admitted && stepLog && !turnEndDeferred) {
 					stepLog.add("finished", `Agent run ended: ${receipt.outcome}`);
 					await stepLog.flush(true);
 				}
 				await recordingCommits;
-				if (admitted) await this.recordUnpushedCommits(receipt);
+				if (admitted && !turnEndDeferred)
+					await this.recordUnpushedCommits(receipt);
 			} finally {
 				stop?.();
 			}
-			if (admitted && !preflightPaused && !providerAuthPaused) {
+			if (
+				admitted &&
+				!preflightPaused &&
+				!providerAuthPaused &&
+				!turnEndDeferred
+			) {
 				if (!isSettlementOutcome(receipt.outcome)) {
 					receipt.outcome = receipt.interrupted ? "expired" : "failed";
 					receipt.failure ??= {
@@ -9694,12 +9877,15 @@ ${message.body}`,
 				receipt.phase = "settling";
 				this.save(path, receipt);
 				await this.settle(receipt);
-			} else if (admitted && (preflightPaused || providerAuthPaused)) {
+			} else if (
+				admitted &&
+				(preflightPaused || providerAuthPaused || turnEndDeferred)
+			) {
 				// Preserve the admitted Attempt without entering settling or
 				// invoking settlement without an outcome.
 				receipt.phase = "admitted";
 				delete receipt.outcome;
-				if (providerAuthPaused) {
+				if (providerAuthPaused || turnEndDeferred) {
 					// Resume needs the live-attempt receipt shape: no pending
 					// proof and no terminal outcome.
 					delete receipt.pendingCommitProof;
@@ -9740,7 +9926,7 @@ ${message.body}`,
 					);
 				}
 			}
-			if (!preflightPaused && !providerAuthPaused)
+			if (!preflightPaused && !providerAuthPaused && !turnEndDeferred)
 				this.scheduleCleanup(receipt, true);
 			// A pre-flight pause before preparation has no receipt to update.
 			if (!preflightPaused || receipt.session) this.save(path, receipt);

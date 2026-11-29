@@ -341,6 +341,20 @@ export function laneAgentSteps(
 /** The server this runner talks to has no step tool; the run goes on without it. */
 export class RunStepsUnavailableError extends Error {}
 
+/** Turn-end follow-up reads failed after retrying; the caller must not treat unread messages as empty. */
+export class TurnEndFollowUpReadError extends Error {
+	readonly lastError?: string;
+	constructor(lastError?: string) {
+		super(
+			lastError
+				? `Could not read follow-ups at turn end after three tries: ${lastError}`
+				: "Could not read follow-ups at turn end after three tries",
+		);
+		this.name = "TurnEndFollowUpReadError";
+		this.lastError = lastError;
+	}
+}
+
 export type SendRunSteps = (
 	steps: Array<LaneStep & { seq: number; at: number }>,
 	appliedMessageIds: string[],
@@ -369,6 +383,7 @@ export function createRunStepLog(options: {
 	let applied: string[] = [];
 	let unavailable = false;
 	let failing = false;
+	let lastError: string | undefined;
 	let sentAt = Number.NEGATIVE_INFINITY;
 	// After a rate-limit refusal: the wait before the next timed send, and
 	// the time before which a send that is refused again is not logged.
@@ -384,6 +399,8 @@ export function createRunStepLog(options: {
 		try {
 			result = await options.send(steps, ids);
 		} catch (error) {
+			const errorDetail = String(error).slice(0, 400);
+			lastError = errorDetail;
 			if (error instanceof RunStepsUnavailableError) {
 				unavailable = true;
 				buffer = [];
@@ -410,16 +427,17 @@ export function createRunStepLog(options: {
 					quietUntil = sentAt + backoffMs;
 					options.log(
 						"run-steps-failed",
-						`Next send in ${backoffMs / 1000} s: ${String(error).slice(0, 400)}`,
+						`Next send in ${backoffMs / 1000} s: ${errorDetail}`,
 					);
 				}
 			} else if (!failing) {
 				failing = true;
-				options.log("run-steps-failed", String(error).slice(0, 400));
+				options.log("run-steps-failed", errorDetail);
 			}
 			return false;
 		}
 		failing = false;
+		lastError = undefined;
 		backoffMs = 0;
 		quietUntil = Number.NEGATIVE_INFINITY;
 		const sent = new Set(steps.map((step) => step.seq));
@@ -540,9 +558,7 @@ export function createRunStepLog(options: {
 			for (let tries = 0; tries < 3; tries++) {
 				if (await this.flush(true)) return;
 			}
-			throw new Error(
-				"Could not read follow-ups at turn end after three tries",
-			);
+			throw new TurnEndFollowUpReadError(lastError);
 		},
 	};
 }
