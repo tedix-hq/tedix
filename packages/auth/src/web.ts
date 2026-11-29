@@ -281,6 +281,7 @@ export async function logoutDescopeSession(
 			},
 			{ fetch: params.fetch },
 		);
+		await response.body?.cancel();
 		if (response.ok) return "revoked";
 		if (response.status === 401 || response.status === 403) {
 			return "already_invalid";

@@ -1098,6 +1098,7 @@ async function authorize(request: Request, env: BrokerEnv): Promise<Response> {
 				method: "POST",
 			}),
 		);
+		await invalidated.body?.cancel();
 		if (!invalidated.ok) throw new Error("Identity cache invalidation failed");
 		const code = randomReference();
 		const codeExpiresAt =
