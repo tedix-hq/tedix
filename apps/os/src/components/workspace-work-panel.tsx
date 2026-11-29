@@ -34,6 +34,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import {
@@ -611,9 +612,10 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 				) : (
 					<>
 						{scheduled.length ? (
-							<section
+							<Surface
+								render={<section />}
 								aria-label="Scheduled work"
-								className="min-w-0 rounded-lg border border-kumo-line"
+								className="min-w-0"
 							>
 								<div className="hidden grid-cols-[16rem_minmax(0,1fr)] border-b border-kumo-line sm:grid">
 									<Text role="label" tone="secondary" className="p-3">
@@ -686,7 +688,7 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 										</div>
 									);
 								})}
-							</section>
+							</Surface>
 						) : (
 							<Text tone="secondary">
 								Schedule a work item to start your timeline.

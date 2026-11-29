@@ -5,6 +5,7 @@ import type * as z from "zod";
 import { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
 import { Button } from "@/components/kumo/button";
 import { SectionTitle } from "@/components/kumo/page";
+import { Surface } from "@/components/kumo/surface";
 import {
 	Select,
 	SelectContent,
@@ -113,8 +114,8 @@ function GrantControl({
 			}),
 	});
 	return (
-		<div
-			className="space-y-3 rounded border p-3"
+		<Surface
+			className="space-y-3 p-3"
 			aria-label={`Work permissions for ${name}`}
 		>
 			<p>
@@ -197,6 +198,6 @@ function GrantControl({
 			{change.isPending && <p role="status">Saving…</p>}
 			{change.error && <p role="alert">{change.error.message}</p>}
 			{change.isSuccess && <p role="status">Work permissions saved.</p>}
-		</div>
+		</Surface>
 	);
 }

@@ -57,6 +57,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Surface } from "@/components/kumo/surface";
 import {
 	Select,
 	SelectContent,
@@ -1383,8 +1384,9 @@ function WorkspaceAccess(props: {
 					</Text>
 				) : null}
 				{stagedRole ? (
-					<form
-						className="grid gap-2 rounded-md border border-kumo-line p-3"
+					<Surface
+						render={<form />}
+						className="grid gap-2 p-3"
 						data-new-link
 						onSubmit={(event) => {
 							event.preventDefault();
@@ -1439,7 +1441,7 @@ function WorkspaceAccess(props: {
 								Cancel
 							</Button>
 						</div>
-					</form>
+					</Surface>
 				) : data && canManage ? (
 					<div>
 						<Button
@@ -1620,8 +1622,9 @@ function LinkSettingsForm(props: {
 		? props.roleOptions
 		: [...props.roleOptions, props.link.role];
 	return (
-		<form
-			className="grid gap-2 rounded-md border border-kumo-line p-3"
+		<Surface
+			render={<form />}
+			className="grid gap-2 p-3"
 			data-link-settings
 			onSubmit={(event) => {
 				event.preventDefault();
@@ -1666,7 +1669,7 @@ function LinkSettingsForm(props: {
 					Cancel
 				</Button>
 			</div>
-		</form>
+		</Surface>
 	);
 }
 

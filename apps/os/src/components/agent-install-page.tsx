@@ -38,6 +38,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 
 const CLI_INSTALL = "curl -fsSL https://downloads.tedix.dev/install.sh | sh";
@@ -336,9 +337,12 @@ function SetupHero({
 	children: ReactNode;
 }) {
 	return (
-		<section
+		<Surface
+			render={<section />}
 			aria-label={title}
-			className="grid gap-5 rounded-xl border border-kumo-line bg-kumo-elevated p-6 sm:p-10"
+			tier="panel"
+			variant="raised"
+			className="grid gap-5 p-6 sm:p-10"
 		>
 			<span className="grid size-11 place-items-center rounded-lg bg-kumo-tint text-kumo-default">
 				<Desktop size={22} aria-hidden="true" />
@@ -362,7 +366,7 @@ function SetupHero({
 					</li>
 				))}
 			</ul>
-		</section>
+		</Surface>
 	);
 }
 

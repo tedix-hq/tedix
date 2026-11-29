@@ -8,6 +8,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osLocale, osTimeZone } from "@/lib/format";
@@ -199,10 +204,14 @@ export function WorkRunResult({ text }: { text: string }) {
 		<>
 			<p className="m-0 whitespace-pre-wrap break-words">{readable}</p>
 			{readable !== text ? (
-				<details className="min-w-0 text-kumo-subtle">
-					<summary>Raw run diagnostics</summary>
-					<pre className="whitespace-pre-wrap break-words">{text}</pre>
-				</details>
+				<Collapsible className="min-w-0 text-kumo-subtle">
+					<CollapsibleDefaultTrigger>
+						Raw run diagnostics
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<pre className="whitespace-pre-wrap break-words">{text}</pre>
+					</CollapsibleDefaultContent>
+				</Collapsible>
 			) : null}
 		</>
 	);

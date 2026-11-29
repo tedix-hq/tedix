@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
+import { Surface } from "@/components/kumo/surface";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -382,7 +383,7 @@ export function SkillWorkflowDrafts({ skillId }: { skillId: string }) {
 function ImprovementHistoryRow({ entry }: { entry: SkillEntry }) {
 	const adoption = entry.improvementAdoption;
 	return (
-		<div className="grid gap-2 rounded border p-3 [overflow-wrap:anywhere]">
+		<Surface className="grid gap-2 p-3 [overflow-wrap:anywhere]">
 			<Text as="strong" role="body">
 				{adoption
 					? `Adopted as revision ${adoption.activatedIntoRevision}`
@@ -411,7 +412,7 @@ function ImprovementHistoryRow({ entry }: { entry: SkillEntry }) {
 				</Link>
 			) : null}
 			<Link href={`/skills/${entry.id}/runs`}>View test runs</Link>
-		</div>
+		</Surface>
 	);
 }
 
@@ -504,8 +505,8 @@ function SkillWorkflowDraftRow({
 				? "default"
 				: "warning";
 	return (
-		<div
-			className="grid gap-2 rounded border p-3 [overflow-wrap:anywhere]"
+		<Surface
+			className="grid gap-2 p-3 [overflow-wrap:anywhere]"
 			aria-label={`Draft ${draft.title}`}
 		>
 			<div className="flex flex-wrap items-center gap-2">
@@ -591,7 +592,7 @@ function SkillWorkflowDraftRow({
 					{reject.isPending ? "Rejecting…" : "Reject draft"}
 				</Button>
 			</div>
-		</div>
+		</Surface>
 	);
 }
 

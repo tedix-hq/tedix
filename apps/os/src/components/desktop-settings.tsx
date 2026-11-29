@@ -21,6 +21,8 @@ import {
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
+import { Input } from "@/components/kumo/input";
 import {
 	PageSection,
 	SectionActions,
@@ -32,6 +34,7 @@ import {
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SettingsRow, SettingsRows } from "@/components/settings-row";
+import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import {
@@ -472,19 +475,23 @@ function SessionsPanel({
 		(project) => !(Date.parse(project.updatedAt) >= recent),
 	);
 	const row = (project: SessionProject) => (
-		<label
-			className="flex cursor-pointer items-center gap-3 px-4 py-2.5"
-			key={project.id}
-		>
-			<input
+		<div className="flex items-center gap-3 px-4 py-2.5" key={project.id}>
+			<Checkbox
 				checked={shown(project)}
 				disabled={Boolean(ran?.working)}
-				onChange={(event) => set([project.id], event.target.checked)}
-				type="checkbox"
+				label={
+					<span className="flex min-w-0 flex-1 items-center gap-2">
+						<span className="min-w-0 flex-1 truncate text-sm">
+							{project.name}
+						</span>
+						<small className="shrink-0 text-kumo-subtle">
+							{ago(project.updatedAt)}
+						</small>
+					</span>
+				}
+				onCheckedChange={(checked) => set([project.id], checked)}
 			/>
-			<span className="min-w-0 flex-1 truncate text-sm">{project.name}</span>
-			<small className="text-kumo-subtle">{ago(project.updatedAt)}</small>
-		</label>
+		</div>
 	);
 
 	return (
@@ -552,7 +559,7 @@ function SessionsPanel({
 						None
 					</Button>
 				</div>
-				<div className="max-h-72 overflow-y-auto rounded-lg border border-kumo-line">
+				<Surface className="max-h-72 overflow-y-auto">
 					{fresh.length > 0 && older.length > 0 ? (
 						<div className="px-4 pt-2 text-xs font-medium text-kumo-subtle">
 							Recent
@@ -570,7 +577,7 @@ function SessionsPanel({
 							No project matches.
 						</Text>
 					) : null}
-				</div>
+				</Surface>
 			</div>
 		</>
 	);
@@ -779,8 +786,8 @@ function ThisMacBody({
 						description="How this Mac is named on Machines and Work."
 						title="Name"
 					>
-						<input
-							className="h-8 w-48 rounded-md border border-kumo-line bg-kumo-base px-2 text-sm"
+						<Input
+							className="w-48"
 							maxLength={100}
 							onBlur={() => {
 								setNameDraft(undefined);

@@ -8,7 +8,6 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { BrowserAgentSeatSchema } from "@tedix/api-contract/schemas/browser-agent-seat";
 import { isLocalWorkersAi } from "@/lib/local-inference";
 import { ArrowDown, FolderSimple } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
 import type {
 	HomeMessage,
 	HomeRun,
@@ -21,6 +20,7 @@ import {
 	AlertTitle,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { Badge } from "@/components/kumo/badge";
@@ -222,12 +222,7 @@ export function ChatMessageBubble({
 									variant="outline"
 									render={
 										<Link
-											to="/admin/connections"
-											search={{
-												q: "",
-												status: "used",
-												connect: readFailure.connectProviderId,
-											}}
+											href={`/admin/connections?status=used&connect=${readFailure.connectProviderId}`}
 										/>
 									}
 								>

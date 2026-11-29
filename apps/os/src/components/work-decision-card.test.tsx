@@ -449,9 +449,9 @@ it("leads with the question, why now with a relative due date, and what each opt
 	expect(host.querySelector("[data-context-item]")).toBeNull();
 	const outcomes = host.querySelector(".fd-outcomes")!.textContent;
 	expect(outcomes).toContain(`Yes${FACE.body}`);
-	expect(host.querySelector(".fd-outcomes")?.closest("details")?.open).toBe(
-		false,
-	);
+	expect(
+		host.querySelector(".fd-outcomes")?.closest("[hidden]"),
+	).not.toBeNull();
 	expect(outcomes).not.toContain("Not nowSkips it for now");
 	expect(
 		host

@@ -24,6 +24,7 @@ import {
 import { OS_COPY } from "@/shared/os-copy";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { Surface } from "@/components/kumo/surface";
 import {
 	Popover,
 	PopoverContent,
@@ -467,10 +468,7 @@ export function CardRevisionPanel({
 				<div className="grid gap-2">
 					<ol className="grid gap-2" aria-label="Comments to send">
 						{anchors.map((anchor, index) => (
-							<li
-								key={index}
-								className="rounded-lg border border-kumo-line p-3"
-							>
+							<Surface render={<li />} key={index} className="p-3">
 								<p className="type-tedix-caption break-words">
 									{index + 1}. “{anchor.quote}”
 								</p>
@@ -487,7 +485,7 @@ export function CardRevisionPanel({
 										Remove
 									</Button>
 								</div>
-							</li>
+							</Surface>
 						))}
 					</ol>
 					<div className="flex flex-wrap gap-2" aria-label="Suggested changes">
@@ -573,9 +571,10 @@ export function CardRevisionPanel({
 										hunk.unchanged ? (
 											<span key={hunk.index}>{hunk.replacement}</span>
 										) : (
-											<span
+											<Surface
+												render={<span />}
 												key={hunk.index}
-												className="block rounded-lg border border-kumo-line p-3"
+												className="block p-3"
 											>
 												{keptHunks.some((kept) => kept.index === hunk.index) ? (
 													<span>
@@ -628,7 +627,7 @@ export function CardRevisionPanel({
 															)}
 													</>
 												)}
-											</span>
+											</Surface>
 										),
 									)}
 						</div>
@@ -780,7 +779,7 @@ export function CardRevisionPanel({
 										className="grid min-w-0 gap-3 sm:grid-cols-2"
 										aria-label="Version comparison"
 									>
-										<div className="min-w-0 rounded-lg border border-kumo-line p-3">
+										<Surface className="min-w-0 p-3">
 											<h4 className="type-tedix-control mb-3">
 												Version {left.revision}
 											</h4>
@@ -797,8 +796,8 @@ export function CardRevisionPanel({
 														),
 													)}
 											</p>
-										</div>
-										<div className="min-w-0 rounded-lg border border-kumo-line p-3">
+										</Surface>
+										<Surface className="min-w-0 p-3">
 											<h4 className="type-tedix-control mb-3">
 												Version {right.revision}
 											</h4>
@@ -818,7 +817,7 @@ export function CardRevisionPanel({
 														),
 													)}
 											</p>
-										</div>
+										</Surface>
 									</div>
 								</div>
 							)}

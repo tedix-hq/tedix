@@ -25,6 +25,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { Input } from "@/components/kumo/input";
@@ -727,10 +728,10 @@ export function WorkspaceSkillDraftPanel({
 		<section className="grid gap-3" aria-label="Skill draft proposals">
 			<SectionEyebrow title="Skill draft proposals" />
 			{resources.map((resource) => (
-				<div key={resource.id} className="rounded border p-3">
+				<Surface key={resource.id} className="p-3">
 					<Text weight="semibold">{resource.name}</Text>
 					<WorkspaceSkillDrafts workspaceId={workspaceId} resource={resource} />
-				</div>
+				</Surface>
 			))}
 			{canManage && (
 				<Collapsible>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { decodeTextFile } from "@tedix/api-contract/utils/workspace-file-text";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 
 /** Larger text files are offered as a download; one long block would stall the page. */
@@ -71,13 +72,17 @@ export function TextFilePreview({
 			</Text>
 		);
 	return (
-		<pre
-			data-text-preview
-			// A scrolling block must be reachable by keyboard.
-			tabIndex={0}
-			className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg border border-kumo-line p-3 text-sm"
+		<Surface
+			render={
+				<pre
+					data-text-preview
+					// A scrolling block must be reachable by keyboard.
+					tabIndex={0}
+				/>
+			}
+			className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 text-sm"
 		>
 			{loaded.text}
-		</pre>
+		</Surface>
 	);
 }

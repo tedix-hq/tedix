@@ -594,7 +594,10 @@ function ExpiredRequests({ inbox }: { inbox: Inbox }) {
 					Clear expired
 				</Button>
 			</div>
-			<ul className="m-0 grid list-none divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline p-0">
+			<Surface
+				render={<ul />}
+				className="m-0 grid list-none divide-y divide-kumo-hairline p-0"
+			>
 				{inbox.expired.map((item) => (
 					<li
 						className="flex min-w-0 items-center justify-between gap-3 px-3 py-2"
@@ -615,7 +618,7 @@ function ExpiredRequests({ inbox }: { inbox: Inbox }) {
 						) : null}
 					</li>
 				))}
-			</ul>
+			</Surface>
 			<MutationError error={inbox.clearExpired.error} />
 		</section>
 	);

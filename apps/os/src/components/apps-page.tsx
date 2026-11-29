@@ -13,7 +13,6 @@ import {
 	Pulse,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { getOsSurface } from "@/lib/os-navigation";
 import type { ReactNode } from "react";
 import { Fragment, useMemo, useState } from "react";
@@ -456,9 +455,8 @@ function AppStatusActions({
 						size="sm"
 						aria-label={`Connect an account for ${app.name}`}
 						render={
-							<Link
-								to="/account/connections"
-								search={{ q: connectQuery, status: "all" }}
+							<KumoLink
+								href={`/account/connections?q=${encodeURIComponent(connectQuery)}&status=all`}
 							/>
 						}
 					>
@@ -469,7 +467,7 @@ function AppStatusActions({
 					size="sm"
 					variant="secondary"
 					aria-label={`Open ${app.name}`}
-					render={<Link to="/apps/$appId" params={{ appId: app.id }} />}
+					render={<KumoLink href={`/apps/${app.id}`} />}
 				>
 					Open
 				</Button>
@@ -694,12 +692,7 @@ export function ConnectionsPanel({
 					/>
 					{catalogAction ? (
 						<Button
-							render={
-								<Link
-									to="/account/connections"
-									search={{ q: "", status: "all" }}
-								/>
-							}
+							render={<KumoLink href="/account/connections?status=all" />}
 							size="sm"
 						>
 							Connect app

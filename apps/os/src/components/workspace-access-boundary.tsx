@@ -4,6 +4,7 @@ import { disposeOsCapabilities } from "@/lib/capability-lifecycle";
 import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
 import { Button } from "@/components/kumo/button";
+import { Surface } from "@/components/kumo/surface";
 import {
 	WorkspaceVerificationPausedContext,
 	isWorkspaceAccessDenied,
@@ -106,10 +107,11 @@ export function WorkspaceAccessBoundary({
 				{children}
 			</WorkspaceEventStreamProvider>
 			{paused && (
-				<div
+				<Surface
+					variant="raised"
 					role="status"
 					data-workspace-access-unverified
-					className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-full border border-kumo-line bg-kumo-elevated py-1 pr-1 pl-3 shadow-tedix-control"
+					className="fixed right-4 bottom-4 z-50 flex items-center gap-2 !rounded-full py-1 pr-1 pl-3"
 				>
 					<Text as="span" className="type-tedix-caption">
 						{access.isFetching ? "Reconnecting…" : "Connection lost"}
@@ -122,7 +124,7 @@ export function WorkspaceAccessBoundary({
 					>
 						Retry
 					</Button>
-				</div>
+				</Surface>
 			)}
 		</WorkspaceVerificationPausedContext.Provider>
 	);

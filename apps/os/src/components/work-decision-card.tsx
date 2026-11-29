@@ -1187,39 +1187,43 @@ export function WorkDecisionCard({
 														</div>
 													)}
 													{outcomes.length > 0 && (
-														<details className="text-sm text-kumo-subtle">
-															<summary className="cursor-pointer">
+														<Collapsible className="text-sm text-kumo-subtle">
+															<CollapsibleDefaultTrigger>
 																{decisionText("What each choice does")}
-															</summary>
-															<dl
-																className="fd-outcomes"
-																aria-label={decisionText("What happens")}
-															>
-																{outcomes.map(([label, effect, actionId]) => (
-																	<div key={actionId ?? label}>
-																		<dt
-																			data-recommended={
-																				(displayRecommended &&
-																					actionId === displayRecommended.id) ||
-																				undefined
-																			}
-																		>
-																			{label}
-																			{displayRecommended &&
-																				actionId === displayRecommended.id && (
-																					<span>
-																						{" "}
-																						· {decisionText("Recommended")}
-																					</span>
-																				)}
-																		</dt>
-																		<dd>
-																			<InlineMarkdown text={effect} />
-																		</dd>
-																	</div>
-																))}
-															</dl>
-														</details>
+															</CollapsibleDefaultTrigger>
+															<CollapsibleDefaultContent keepMounted>
+																<dl
+																	className="fd-outcomes"
+																	aria-label={decisionText("What happens")}
+																>
+																	{outcomes.map(([label, effect, actionId]) => (
+																		<div key={actionId ?? label}>
+																			<dt
+																				data-recommended={
+																					(displayRecommended &&
+																						actionId ===
+																							displayRecommended.id) ||
+																					undefined
+																				}
+																			>
+																				{label}
+																				{displayRecommended &&
+																					actionId ===
+																						displayRecommended.id && (
+																						<span>
+																							{" "}
+																							· {decisionText("Recommended")}
+																						</span>
+																					)}
+																			</dt>
+																			<dd>
+																				<InlineMarkdown text={effect} />
+																			</dd>
+																		</div>
+																	))}
+																</dl>
+															</CollapsibleDefaultContent>
+														</Collapsible>
 													)}
 													{autoAction && autoId && (
 														<p role="status" className="fd-auto-decide">
@@ -1782,7 +1786,10 @@ export function WorkDecisionCard({
 															</CollapsibleDefaultTrigger>
 															{whyTarget &&
 																createPortal(
-																	<CollapsibleDefaultContent className="text-kumo-subtle">
+																	<CollapsibleDefaultContent
+																		className="text-kumo-subtle"
+																		keepMounted
+																	>
 																		{why}
 																		{learnedWhy && (
 																			<DecisionLearningWhy

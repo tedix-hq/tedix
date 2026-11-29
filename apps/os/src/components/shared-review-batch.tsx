@@ -821,16 +821,22 @@ function CardDetail({
 						<ul className="m-0 flex flex-wrap gap-2 p-0">
 							{card.evidence.map((source, index) => (
 								<li key={index} className="list-none">
-									<Link
-										variant="plain"
-										className="inline-flex items-center gap-1 rounded-md border border-kumo-line px-2 py-1 text-sm text-kumo-link hover:bg-kumo-tint"
-										href={source.url}
-										target="_blank"
-										rel="noopener noreferrer"
+									<Button
+										variant="outline"
+										size="sm"
+										className="gap-1"
+										render={
+											<Link
+												variant="plain"
+												href={source.url}
+												target="_blank"
+												rel="noopener noreferrer"
+											/>
+										}
 									>
 										{source.label}
 										<ArrowSquareOut size={12} aria-hidden />
-									</Link>
+									</Button>
 								</li>
 							))}
 						</ul>

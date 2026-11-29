@@ -13,7 +13,6 @@ import {
 	Warning,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type {
 	HomeChildRunEvidence,
@@ -29,6 +28,7 @@ import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { CodeBlock } from "@/components/kumo/code";
 import { Loader } from "@/components/kumo/loader";
+import { Link } from "@/components/kumo/link";
 import { HomeRunIdentity } from "@/components/home-run-identity";
 import {
 	Collection,
@@ -516,9 +516,7 @@ export function HomeExecutionDetailView({
 			{!embedded ? (
 				<>
 					<PageBack
-						render={
-							<Link to="/chat" search={{ conversation: run.conversationId }} />
-						}
+						render={<Link href={`/chat?conversation=${run.conversationId}`} />}
 					>
 						Conversation
 					</PageBack>
@@ -712,9 +710,8 @@ export function HomeExecutionDetailView({
 											</Badge>
 											{branch.workItemId ? (
 												<Link
-													to="/work/items/$workItemId"
-													params={{ workItemId: branch.workItemId }}
-													className="text-kumo-link text-sm"
+													href={`/work/items/${branch.workItemId}`}
+													className="text-sm"
 												>
 													Work item
 												</Link>
@@ -732,11 +729,9 @@ export function HomeExecutionDetailView({
 												</Button>
 											) : (
 												<Link
-													to="/work/executions/$runId"
-													params={{ runId: run.id }}
-													search={{ branch: branch.childRunId }}
+													href={`/work/executions/${run.id}?branch=${branch.childRunId}`}
 													aria-current={selected ? "true" : undefined}
-													className="inline-flex items-center gap-1 text-kumo-link text-sm"
+													className="inline-flex items-center gap-1 text-sm"
 												>
 													{label} <CaretRight size={12} aria-hidden />
 												</Link>
@@ -883,8 +878,7 @@ export function HomeExecutionDetailPage({
 							}
 						/>
 						<Link
-							to="/chat"
-							search={{ conversation: runQuery.data.run.conversationId }}
+							href={`/chat?conversation=${runQuery.data.run.conversationId}`}
 						>
 							Back to conversation
 						</Link>

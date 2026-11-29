@@ -51,6 +51,7 @@ import {
 	EmptyTitle,
 } from "@/components/kumo/empty";
 import { Skeleton } from "@/components/kumo/skeleton";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { WidgetFrame } from "@/components/widget-frame";
 import { sentenceCase } from "@/lib/format";
@@ -814,9 +815,10 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 					</SectionHeading>
 				</SectionHeader>
 				<div className="grid gap-3">
-					<dl
+					<Surface
+						render={<dl />}
 						aria-label="App lifecycle states"
-						className="m-0 grid overflow-hidden rounded-lg border border-kumo-line md:grid-cols-2"
+						className="m-0 grid overflow-hidden md:grid-cols-2"
 					>
 						<LifecycleFact
 							label="Installation"
@@ -871,7 +873,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 							}
 							className="border-kumo-hairline border-t"
 						/>
-					</dl>
+					</Surface>
 					<Collapsible>
 						<CollapsibleDefaultTrigger className="group/disclosure -ml-2">
 							What these states mean

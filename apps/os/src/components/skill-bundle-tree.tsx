@@ -2,6 +2,7 @@ import { CaretDown, CaretRight, File, Folder } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { CodeBlock } from "@/components/kumo/code";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 
 export type SkillBundleNode = {
@@ -134,12 +135,13 @@ export function SkillBundleTree({
 			aria-label="Skill bundle"
 			className="grid gap-3 md:grid-cols-[14rem_minmax(0,1fr)]"
 		>
-			<nav
+			<Surface
+				render={<nav />}
 				aria-label="Bundle files"
-				className="min-w-0 rounded-lg border border-kumo-line p-2"
+				className="min-w-0 p-2"
 			>
 				<TreeNodes nodes={tree} selected={activePath} onSelect={setSelected} />
-			</nav>
+			</Surface>
 			<div className="min-w-0">
 				<Text role="label" tone="secondary" className="mb-1">
 					{activePath}

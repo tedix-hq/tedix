@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
+import { Surface } from "@/components/kumo/surface";
 import {
 	Collection,
 	Page,
@@ -326,9 +327,10 @@ function InspectedFile({
 			</Text>
 		);
 	return (
-		<section
+		<Surface
 			aria-label={file.data.output.title}
-			className="rounded-lg border border-kumo-line p-4"
+			render={<section />}
+			className="p-4"
 		>
 			<OutputContentView
 				content={file.data.currentRevision.content}
@@ -338,7 +340,7 @@ function InspectedFile({
 					</Text>
 				)}
 			/>
-		</section>
+		</Surface>
 	);
 }
 

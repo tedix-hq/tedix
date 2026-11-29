@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { OsInviteSuggestion } from "@tedix/api-contract/schemas/os-collaborators";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { inviteSuggestionsQueryOptions } from "@/lib/os-query-options";
 
@@ -119,12 +120,16 @@ export function InviteSuggestionList(props: {
 }) {
 	if (props.people.length === 0) return null;
 	return (
-		<ul
-			id={INVITE_SUGGESTIONS_ID}
-			role="listbox"
-			aria-label="People in your organization"
-			className="m-0 grid list-none rounded-md border border-kumo-line p-1"
-			data-invite-suggestions
+		<Surface
+			render={
+				<ul
+					id={INVITE_SUGGESTIONS_ID}
+					role="listbox"
+					aria-label="People in your organization"
+					data-invite-suggestions
+				/>
+			}
+			className="m-0 grid list-none rounded-md p-1"
 		>
 			{props.people.map((person) => {
 				const selected = props.active?.userId === person.userId;
@@ -155,7 +160,7 @@ export function InviteSuggestionList(props: {
 					</li>
 				);
 			})}
-		</ul>
+		</Surface>
 	);
 }
 

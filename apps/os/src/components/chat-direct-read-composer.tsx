@@ -1,5 +1,5 @@
 /** Composer card that runs one explicit read-only connected-app tool. */
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/kumo/link";
 import type { HomeReadOnlyApp } from "@tedix/api-contract/schemas/kernel-runtime";
 import { useState } from "react";
 import {
@@ -193,12 +193,7 @@ function DirectReadComposer({
 											variant="outline"
 											render={
 												<Link
-													to="/admin/connections"
-													search={{
-														q: "",
-														status: "used",
-														connect: selectedTool.connectProviderId,
-													}}
+													href={`/admin/connections?status=used&connect=${selectedTool.connectProviderId}`}
 												/>
 											}
 										>

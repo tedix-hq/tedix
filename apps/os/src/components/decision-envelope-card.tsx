@@ -8,6 +8,11 @@ import {
 	WorkDecisionCard,
 	type DecisionCardFeedback,
 } from "@/components/work-decision-card";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
@@ -98,19 +103,21 @@ export function DecisionEnvelopeCard({
 								</blockquote>
 							)}
 							<Text className="whitespace-pre-line">{permission}</Text>
-							<details>
-								<summary className="cursor-pointer">
+							<Collapsible>
+								<CollapsibleDefaultTrigger>
 									{decisionText("Edit permission")}
-								</summary>
-								<Textarea
-									aria-label={decisionText("Edit permission")}
-									rows={4}
-									maxLength={500}
-									value={scope}
-									disabled={disabled}
-									onChange={(event) => setScope(event.target.value)}
-								/>
-							</details>
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent keepMounted>
+									<Textarea
+										aria-label={decisionText("Edit permission")}
+										rows={4}
+										maxLength={500}
+										value={scope}
+										disabled={disabled}
+										onChange={(event) => setScope(event.target.value)}
+									/>
+								</CollapsibleDefaultContent>
+							</Collapsible>
 						</div>
 					)}
 					<Text className="fd-stakes" data-risk>

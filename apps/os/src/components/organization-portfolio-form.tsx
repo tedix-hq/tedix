@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { Surface } from "@/components/kumo/surface";
 import {
 	SettingsSection,
 	SettingsSectionContent,
@@ -82,10 +83,7 @@ export function OrganizationPortfolioForm({
 			</SectionHeader>
 			<SettingsSectionContent className="space-y-3">
 				{buckets.map((bucket, index) => (
-					<div
-						key={index}
-						className="space-y-2 rounded border border-kumo-line p-3"
-					>
+					<Surface key={index} className="space-y-2 p-3">
 						<Label htmlFor={`${id}-${index}-label`}>
 							<span id={`${id}-${index}-label-label`}>Section name</span>
 						</Label>
@@ -152,7 +150,7 @@ export function OrganizationPortfolioForm({
 								Remove
 							</Button>
 						</div>
-					</div>
+					</Surface>
 				))}
 				<div className="flex gap-2">
 					<Button

@@ -440,7 +440,7 @@ function AppDraftCard({
 						This is the app with the change applied. The preview keeps its own
 						app storage, so what you save here stays out of the live app.
 					</Text>
-					<div className="min-w-0 overflow-hidden rounded-lg border border-kumo-line">
+					<Surface className="min-w-0 overflow-hidden">
 						<AppRuntimeSandbox
 							key={`${proposal.id}:${proposal.sequence}`}
 							workspaceId={workspaceId}
@@ -452,7 +452,7 @@ function AppDraftCard({
 							title={`${gadget.name} · ${title}`}
 							layout="content"
 						/>
-					</div>
+					</Surface>
 				</div>
 			)}
 			<div className="flex flex-wrap items-center gap-2">

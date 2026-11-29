@@ -19,6 +19,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Meter } from "@/components/kumo/meter";
 import { SectionTitle } from "@/components/kumo/page";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { useWorkPrincipalNames } from "./work-operations-shared";
 import {
@@ -217,10 +218,7 @@ function Lanes({
 			) : (
 				<ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
 					{lanes.map((lane) => (
-						<li
-							key={lane.id}
-							className="grid gap-1 rounded-md border border-kumo-hairline p-3"
-						>
+						<Surface key={lane.id} render={<li />} className="grid gap-1 p-3">
 							<div className="flex flex-wrap items-center gap-2">
 								<Badge variant={LANE_VARIANT[lane.state]}>
 									{lane.kind === "supervisor" ? "Supervisor" : "Runner"}{" "}
@@ -242,7 +240,7 @@ function Lanes({
 									: ""}
 								{lane.reason}
 							</Text>
-						</li>
+						</Surface>
 					))}
 				</ul>
 			)}

@@ -7,6 +7,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
+import { Surface } from "@/components/kumo/surface";
 import {
 	PageSection,
 	SectionActions,
@@ -115,14 +116,15 @@ export function SkillVersionsPage() {
 						<EmptyDescription>No versions have run yet.</EmptyDescription>
 					</Empty>
 				) : (
-					<ul
+					<Surface
+						render={<ul />}
 						aria-label="Skill versions"
-						className="m-0 grid list-none divide-y divide-kumo-hairline overflow-hidden rounded-lg border border-kumo-line p-0"
+						className="m-0 grid list-none divide-y divide-kumo-hairline overflow-hidden p-0"
 					>
 						{rows.map((row) => (
 							<VersionRow key={row.key} row={row} entry={entry} />
 						))}
-					</ul>
+					</Surface>
 				))}
 			{revisions.data?.mayBeTruncated ? (
 				<Text role="label" tone="secondary" className="m-0">

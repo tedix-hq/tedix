@@ -8,7 +8,7 @@ import {
 import { isLocalSession } from "@/lib/local-inference";
 import { LocalCapabilityNotice } from "@/components/local-capability-notice";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link } from "@/components/kumo/link";
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
 import { Code, Globe, Stack, Wrench } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
@@ -76,8 +76,8 @@ type CatalogApp = CatalogListData["apps"][number];
 function AppCard({ app }: { app: CatalogApp }) {
 	return (
 		<Link
-			to="/explore/apps/$slug"
-			params={{ slug: app.slug ?? app.id }}
+			variant="plain"
+			href={`/explore/apps/${app.slug ?? app.id}`}
 			className="block min-w-0"
 		>
 			<Card

@@ -38,8 +38,9 @@ describe("machine approval review", () => {
 			"[redacted]",
 		])
 			expect(markup).toContain(text);
+		const argsDump = markup.slice(markup.indexOf("<pre"));
 		for (const secret of ["short", "hidden", "abcdefghijklmnopqrstuvwxyz"])
-			expect(markup).not.toContain(secret);
+			expect(argsDump).not.toContain(secret);
 		expect(JSON.stringify(redactMachineApproval(payload))).not.toContain(
 			"abcdefghijklmnopqrstuvwxyz",
 		);

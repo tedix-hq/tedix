@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { Surface } from "@/components/kumo/surface";
 import { Textarea } from "@/components/kumo/textarea";
 const blank = (): OsReviewCard => ({
 	id: crypto.randomUUID(),
@@ -168,9 +169,10 @@ export function CreateReviewBatch({
 						/>
 					</Label>
 					{cards.map((card, index) => (
-						<fieldset
+						<Surface
+							render={<fieldset />}
 							key={card.id}
-							className="grid gap-2 rounded border border-kumo-line p-3"
+							className="grid gap-2 p-3"
 						>
 							<legend className="px-1 text-sm">Item {index + 1}</legend>
 							<Input
@@ -249,7 +251,7 @@ export function CreateReviewBatch({
 									Remove item
 								</Button>
 							)}
-						</fieldset>
+						</Surface>
 					))}
 					<Button
 						variant="secondary"

@@ -11,6 +11,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { versionSavedBy } from "@/components/output-version-history";
@@ -87,10 +88,11 @@ export function AppVersionHistoryDialog({
 				) : (
 					<ol className="grid gap-1" aria-label="Versions">
 						{versions.map((version) => (
-							<li
+							<Surface
+								render={<li />}
 								key={version.id}
 								data-version={version.revision}
-								className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-kumo-hairline p-3"
+								className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3"
 							>
 								<div className="grid min-w-0 gap-0.5">
 									<span className="flex flex-wrap items-center gap-2">
@@ -124,7 +126,7 @@ export function AppVersionHistoryDialog({
 										Restore this version
 									</Button>
 								)}
-							</li>
+							</Surface>
 						))}
 					</ol>
 				)}

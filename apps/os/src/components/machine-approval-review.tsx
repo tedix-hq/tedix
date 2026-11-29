@@ -1,5 +1,10 @@
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 
 const sensitiveKey =
 	/(?:password|secret|token|authorization|credential|api[_-]?key|private[_-]?key|cookie)/i;
@@ -122,17 +127,19 @@ export function MachineApprovalReview({ payload }: { payload: unknown }) {
 	return (
 		<section aria-label="Machine action details">
 			<ApprovalFileTargets args={data.args} />
-			<details open={!fileTargets(data.args).length}>
-				<summary>Action details</summary>
-				<p>Machine: {data.principal}</p>
-				<p>Tool: {data.tool}</p>
-				<p>Operation: {data.operation}</p>
-				<p>Rule risk: {data.risk.replaceAll("_", " ")}</p>
-				<p>Arguments (secret values are redacted):</p>
-				<pre className="whitespace-pre-wrap break-words">
-					{JSON.stringify(data.args, null, 2)}
-				</pre>
-			</details>
+			<Collapsible defaultOpen={!fileTargets(data.args).length}>
+				<CollapsibleDefaultTrigger>Action details</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<p>Machine: {data.principal}</p>
+					<p>Tool: {data.tool}</p>
+					<p>Operation: {data.operation}</p>
+					<p>Rule risk: {data.risk.replaceAll("_", " ")}</p>
+					<p>Arguments (secret values are redacted):</p>
+					<pre className="whitespace-pre-wrap break-words">
+						{JSON.stringify(data.args, null, 2)}
+					</pre>
+				</CollapsibleDefaultContent>
+			</Collapsible>
 			<p>Permission applies once, to this exact action.</p>
 		</section>
 	);

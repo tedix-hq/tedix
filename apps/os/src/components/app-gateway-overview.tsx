@@ -36,6 +36,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -328,7 +329,7 @@ function ConnectSection({ app }: { app: App }) {
 					tooltip={{ text: "Copy address" }}
 				/>
 			</div>
-			<div className="grid min-w-0 gap-4 rounded-lg border border-kumo-line p-4">
+			<Surface className="grid min-w-0 gap-4 p-4">
 				<SegmentedControl
 					ariaLabel="AI tool"
 					value={client}
@@ -343,7 +344,7 @@ function ConnectSection({ app }: { app: App }) {
 						url={url}
 					/>
 				</div>
-			</div>
+			</Surface>
 		</PageSection>
 	);
 }
@@ -579,7 +580,7 @@ function HealthSection({ app }: { app: App }) {
 					<SectionTitle id="gateway-health-title">Is it working?</SectionTitle>
 				</SectionHeading>
 			</SectionHeader>
-			<div className="grid min-w-0 gap-3 rounded-lg border border-kumo-line p-4">
+			<Surface className="grid min-w-0 gap-3 p-4">
 				<div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
 					<Text
 						as="p"
@@ -616,7 +617,7 @@ function HealthSection({ app }: { app: App }) {
 						</Link>
 					</Text>
 				) : null}
-			</div>
+			</Surface>
 		</PageSection>
 	);
 }

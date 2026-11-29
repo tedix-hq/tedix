@@ -35,6 +35,8 @@ import { Button } from "./kumo/button";
 import {
 	Collapsible,
 	CollapsibleContent,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
 	CollapsibleTrigger,
 } from "./kumo/collapsible";
 import { SegmentedControl } from "./kumo/segmented-control";
@@ -858,13 +860,13 @@ export function FocusFeed({
 					)}
 				</div>
 			) : overview ? (
-				<details>
-					<summary className="cursor-pointer text-sm text-kumo-subtle">
-						Feed options
-					</summary>
-					{chips}
-					{today}
-				</details>
+				<Collapsible>
+					<CollapsibleDefaultTrigger>Feed options</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						{chips}
+						{today}
+					</CollapsibleDefaultContent>
+				</Collapsible>
 			) : (
 				chips
 			)}

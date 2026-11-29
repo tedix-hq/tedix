@@ -5,7 +5,6 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type {
 	CatalogAppDetail,
 	CatalogMcpToolWithMetrics,
@@ -311,16 +310,15 @@ export function CatalogAppMetadata({ app }: { app: CatalogAppDetail }) {
 								key={variant.id}
 								className="flex min-w-0 items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
 							>
-								<Link
-									to="/explore/apps/$slug"
-									params={{ slug: variant.slug ?? variant.id }}
-									className="min-w-0 text-kumo-brand hover:underline [overflow-wrap:anywhere]"
+								<KumoLink
+									href={`/explore/apps/${variant.slug ?? variant.id}`}
+									className="min-w-0 [overflow-wrap:anywhere]"
 								>
 									{variant.name}
 									{variant.source ? (
 										<span className="capitalize"> · {variant.source}</span>
 									) : null}
-								</Link>
+								</KumoLink>
 								<Text as="span" role="label" tone="secondary">
 									{variantSummary(variant)}
 								</Text>
@@ -440,7 +438,7 @@ export function InstallButton({
 	return (
 		<>
 			{mutation.isSuccess ? (
-				<Button variant="outline" render={<Link to="/apps" />}>
+				<Button variant="outline" render={<KumoLink href="/apps" />}>
 					Manage installed apps
 				</Button>
 			) : (
@@ -485,21 +483,7 @@ export function AppStoreDetailPage({ slug }: { slug: string }) {
 	const tools = app.tools ?? [];
 	return (
 		<Page width="xl">
-			<PageBack
-				render={
-					<Link
-						to="/explore/apps"
-						search={{
-							search: undefined,
-							category: undefined,
-							connectorType: undefined,
-							sortBy: undefined,
-							healthStatus: undefined,
-							offset: 0,
-						}}
-					/>
-				}
-			>
+			<PageBack render={<KumoLink href="/explore/apps?offset=0" />}>
 				Back to explore
 			</PageBack>
 			<PageHeader>

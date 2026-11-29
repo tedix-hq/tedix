@@ -4,6 +4,11 @@ import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { BillingCard } from "@/components/billing-card";
 import { LoadError } from "@/components/kumo/alert";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Input } from "@/components/kumo/input";
 import {
 	Table,
@@ -100,37 +105,45 @@ export function CloudflarePlatformCosts() {
 								))}
 						</TableBody>
 					</Table>
-					<details>
-						<summary>Daily trend and consumed usage</summary>
-						<Table scrollLabel="Daily Cloudflare cost trend">
-							<TableHeader>
-								<TableRow>
-									<TableHead>UTC day</TableHead>
-									<TableHead>Product</TableHead>
-									<TableHead>Cost (USD)</TableHead>
-									<TableHead>Consumed quantity</TableHead>
-									<TableHead>Fetched at</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{rows.map((row) => (
-									<TableRow
-										key={JSON.stringify([row.accountId, row.service, row.day])}
-									>
-										<TableCell>{row.day}</TableCell>
-										<TableCell>{row.service}</TableCell>
-										<TableCell>{usd(row.costMicros)}</TableCell>
-										<TableCell>
-											{row.consumedQuantity === null
-												? "Unavailable"
-												: `${row.consumedQuantity.toLocaleString()} ${row.consumedUnit ?? ""}`}
-										</TableCell>
-										<TableCell>{row.fetchedAt}</TableCell>
+					<Collapsible>
+						<CollapsibleDefaultTrigger>
+							Daily trend and consumed usage
+						</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent keepMounted>
+							<Table scrollLabel="Daily Cloudflare cost trend">
+								<TableHeader>
+									<TableRow>
+										<TableHead>UTC day</TableHead>
+										<TableHead>Product</TableHead>
+										<TableHead>Cost (USD)</TableHead>
+										<TableHead>Consumed quantity</TableHead>
+										<TableHead>Fetched at</TableHead>
 									</TableRow>
-								))}
-							</TableBody>
-						</Table>
-					</details>
+								</TableHeader>
+								<TableBody>
+									{rows.map((row) => (
+										<TableRow
+											key={JSON.stringify([
+												row.accountId,
+												row.service,
+												row.day,
+											])}
+										>
+											<TableCell>{row.day}</TableCell>
+											<TableCell>{row.service}</TableCell>
+											<TableCell>{usd(row.costMicros)}</TableCell>
+											<TableCell>
+												{row.consumedQuantity === null
+													? "Unavailable"
+													: `${row.consumedQuantity.toLocaleString()} ${row.consumedUnit ?? ""}`}
+											</TableCell>
+											<TableCell>{row.fetchedAt}</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						</CollapsibleDefaultContent>
+					</Collapsible>
 				</>
 			)}
 		</BillingCard>

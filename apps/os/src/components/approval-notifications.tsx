@@ -35,6 +35,7 @@ import { Empty } from "@/components/kumo/empty";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Surface } from "@/components/kumo/surface";
 import {
 	PopoverContent,
 	PopoverDescription,
@@ -476,7 +477,10 @@ function ApprovalRow({
 					</div>
 				</div>
 				<CollapsibleContent>
-					<dl className="m-0 mt-2 grid gap-1.5 rounded-md border border-kumo-hairline p-3 type-tedix-label">
+					<Surface
+						render={<dl />}
+						className="m-0 mt-2 grid gap-1.5 p-3 type-tedix-label"
+					>
 						{[
 							["What", [item.what, ...item.details].join(" · ")],
 							["If you approve", item.ifApproved],
@@ -500,7 +504,7 @@ function ApprovalRow({
 								Suggested: {recommended}
 							</Badge>
 						</div>
-					</dl>
+					</Surface>
 				</CollapsibleContent>
 			</Collapsible>
 			<MachineApprovalReview
