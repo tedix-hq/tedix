@@ -1,4 +1,8 @@
 import { EntityAvatar } from "@/shared/entity-avatar";
+import {
+	hostedImageSrcSet,
+	hostedImageVariantUrl,
+} from "@tedix/api-contract/utils/image-renditions";
 import { createContext, useContext } from "react";
 import type { WorkActorReference } from "@tedix/api-contract/schemas/os-work-actor";
 import { HarnessMark } from "@/assets/harness-marks";
@@ -42,7 +46,13 @@ function Portrait({
 		image && !/^(?:https?:|\/|data:image\/|blob:)/.test(image) ? image : null;
 	return (
 		<Avatar className={className} aria-hidden="true">
-			{image && !glyph && <AvatarImage src={image} alt="" />}
+			{image && !glyph && (
+				<AvatarImage
+					src={hostedImageVariantUrl(image, 96, "cover") ?? image}
+					srcSet={hostedImageSrcSet(image, undefined, "cover") ?? undefined}
+					alt=""
+				/>
+			)}
 			<AvatarFallback>{glyph ?? actorInitials(name)}</AvatarFallback>
 		</Avatar>
 	);

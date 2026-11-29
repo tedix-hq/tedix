@@ -146,15 +146,33 @@ export function registerSkillMediaRoutes(
 		if (media === undefined) return c.text("Artifact content unavailable", 404);
 		if (!media) return c.text("Artifact is not decodable media", 415);
 
-		return new Response(media.bytes, {
+		let body: ArrayBuffer | Uint8Array = media.bytes;
+		let mimeType = media.mimeType;
+		if (!downloadName) {
+			const { renderMediaRendition } = await import("../lib/image-renditions");
+			const rendition = await renderMediaRendition(
+				c.req.raw,
+				c.env,
+				(c.env as { SKILL_ARTIFACTS?: R2Bucket }).SKILL_ARTIFACTS,
+				artifact.contentR2Key,
+				media.bytes,
+				media.mimeType,
+			);
+			if (rendition) {
+				body = rendition.bytes;
+				mimeType = rendition.mimeType;
+			}
+		}
+
+		return new Response(body, {
 			headers: {
-				"Content-Type": media.mimeType,
-				"Content-Length": String(media.bytes.byteLength),
+				"Content-Type": mimeType,
+				"Content-Length": String(body.byteLength),
 				"Cache-Control": "private, max-age=900",
 				"Content-Disposition": downloadName
 					? `attachment; filename="${downloadName}"`
 					: "inline",
-				...skillMediaSecurityHeaders(media.mimeType),
+				...skillMediaSecurityHeaders(mimeType),
 			},
 		});
 	});
@@ -249,13 +267,31 @@ export function registerSkillMediaRoutes(
 		if (media === undefined) return c.text("Artifact content unavailable", 404);
 		if (!media) return c.text("Artifact is not decodable media", 415);
 
-		return new Response(media.bytes, {
+		let body: ArrayBuffer | Uint8Array = media.bytes;
+		let mimeType = media.mimeType;
+		{
+			const { renderMediaRendition } = await import("../lib/image-renditions");
+			const rendition = await renderMediaRendition(
+				c.req.raw,
+				c.env,
+				(c.env as { SKILL_ARTIFACTS?: R2Bucket }).SKILL_ARTIFACTS,
+				artifact.contentR2Key,
+				media.bytes,
+				media.mimeType,
+			);
+			if (rendition) {
+				body = rendition.bytes;
+				mimeType = rendition.mimeType;
+			}
+		}
+
+		return new Response(body, {
 			headers: {
-				"Content-Type": media.mimeType,
-				"Content-Length": String(media.bytes.byteLength),
+				"Content-Type": mimeType,
+				"Content-Length": String(body.byteLength),
 				"Cache-Control": "private, max-age=300",
 				"Content-Disposition": "inline",
-				...skillMediaSecurityHeaders(media.mimeType),
+				...skillMediaSecurityHeaders(mimeType),
 			},
 		});
 	});

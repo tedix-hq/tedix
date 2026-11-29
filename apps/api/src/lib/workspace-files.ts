@@ -332,6 +332,19 @@ export async function streamWorkspaceFile(
 	env: Pick<CloudflareEnv, "SKILL_ARTIFACTS">,
 	file: { key: string; size: number; mimeType: string; filename: string },
 ): Promise<Response> {
+	// Right-sized display rendition when the Images binding is enabled and a
+	// preset width was requested; anything else falls through to the original.
+	const url = new URL(request.url);
+	if (!url.searchParams.get("download") && !request.headers.get("Range")) {
+		const { serveWorkspaceFileRendition } = await import("./image-renditions");
+		const rendition = await serveWorkspaceFileRendition(
+			request,
+			env,
+			env.SKILL_ARTIFACTS,
+			file,
+		);
+		if (rendition) return rendition;
+	}
 	let range: { offset: number; length: number } | undefined;
 	const rawRange = request.headers.get("Range");
 	if (rawRange) {

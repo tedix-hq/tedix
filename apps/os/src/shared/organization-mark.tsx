@@ -1,4 +1,8 @@
 import { useState } from "react";
+import {
+	hostedImageSrcSet,
+	hostedImageVariantUrl,
+} from "@tedix/api-contract/utils/image-renditions";
 
 /**
  * An organization's square mark: its uploaded logo when one loads, otherwise
@@ -29,7 +33,8 @@ export function OrganizationMark({
 				decoding="async"
 				height={pixels}
 				onError={() => setFailedUrl(logoUrl)}
-				src={logoUrl}
+				src={hostedImageVariantUrl(logoUrl, 48, "contain") ?? logoUrl}
+				srcSet={hostedImageSrcSet(logoUrl, undefined, "contain") ?? undefined}
 				width={pixels}
 			/>
 		);

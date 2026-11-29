@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { osQuery } from "@/lib/os-query-options";
 import { IMAGE_MIME_TYPES } from "@/components/workspace-file-preview";
 
@@ -42,13 +43,21 @@ export function ChatImagePreview({
 		refetchInterval: 240_000,
 	});
 	if (!isImage || !file.data) return null;
+	// Preset-width renditions: a 96px chip, a 640px message preview (1280 for
+	// dense screens). The API serves the original when renditions are off.
+	const url = file.data.url;
 	return (
 		<img
 			alt={title}
 			className="workspace-chat-image-preview"
 			data-size={size}
 			data-testid="chat-image-preview"
-			src={file.data.url}
+			src={imageRenditionUrl(url, size === "chip" ? 96 : 640)}
+			srcSet={
+				size === "chip"
+					? undefined
+					: `${imageRenditionUrl(url, 640)} 1x, ${imageRenditionUrl(url, 1280)} 2x`
+			}
 		/>
 	);
 }

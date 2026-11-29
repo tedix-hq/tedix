@@ -2,6 +2,7 @@ import type {
 	WorkspaceChatAttachment,
 	WorkspaceChatFileLocation,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChatImagePreview } from "@/components/chat-image-preview";
@@ -108,7 +109,8 @@ function ChatUpload({
 		<>
 			{metadata && IMAGE_MIME_TYPES.includes(metadata.mimeType) ? (
 				<img
-					src={metadata.url}
+					src={imageRenditionUrl(metadata.url, 640)}
+					srcSet={`${imageRenditionUrl(metadata.url, 640)} 1x, ${imageRenditionUrl(metadata.url, 1280)} 2x`}
 					alt={file.title}
 					className="workspace-chat-image-preview"
 					data-size="message"

@@ -1,4 +1,5 @@
 import type { OsSharedFile } from "@tedix/api-contract/contracts/os-shares";
+import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { useEffect, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { buttonVariants } from "@/components/kumo/button";
@@ -61,7 +62,9 @@ export function SharedFileBody({ file }: { file: OsSharedFile }) {
 	else if (IMAGE_MIME_TYPES.includes(file.mimeType))
 		body = (
 			<img
-				src={file.url}
+				src={imageRenditionUrl(file.url, 1280)}
+				srcSet={`${imageRenditionUrl(file.url, 640)} 640w, ${imageRenditionUrl(file.url, 1280)} 1280w`}
+				sizes="(max-width: 1280px) 100vw, 1280px"
 				alt={file.filename}
 				className="max-h-[75vh] w-full object-contain"
 			/>
