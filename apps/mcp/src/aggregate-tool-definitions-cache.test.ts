@@ -98,6 +98,32 @@ describe("durable tool definitions cache", () => {
 		expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
 	});
 
+	it("returns cold tool definitions while their cache write is pending", async () => {
+		vi.useFakeTimers();
+		const finish = Promise.withResolvers<void>();
+		cache.put.mockReturnValueOnce(finish.promise);
+		getBySlugWithTools.mockResolvedValue(payload("source", "list"));
+		const returned = vi.fn();
+		void resolveUpstreamToolsInternally(
+			{ slug: "source" },
+			env,
+			undefined,
+			"cold-epoch",
+			true,
+			ctx,
+		).then(returned);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(returned).toHaveBeenCalledOnce();
+		expect(cache.put).toHaveBeenCalledOnce();
+		const completed = vi.fn();
+		void Promise.all(background).then(completed);
+		await Promise.resolve();
+		expect(completed).not.toHaveBeenCalled();
+		finish.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(completed).toHaveBeenCalledOnce();
+	});
+
 	it("serves a stale entry while one background refresh replaces it", async () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		const start = Date.now();

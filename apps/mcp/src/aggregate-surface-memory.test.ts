@@ -206,6 +206,7 @@ describe("aggregate snapshot memory", () => {
 	it("writes one serialization to both durable tiers", async () => {
 		const stringify = vi.spyOn(JSON, "stringify");
 		const surface = await load();
+		await settleBackground();
 		const surfaceSerializations = stringify.mock.calls.filter(
 			([value]) => value === surface,
 		);
@@ -223,8 +224,33 @@ describe("aggregate snapshot memory", () => {
 		expect(r2Object?.customMetadata?.generation).toBe(generation);
 	});
 
+	it("returns the cold surface before cache writes and keeps slow writes alive", async () => {
+		vi.useFakeTimers();
+		const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const finish = Promise.withResolvers<void>();
+		colo.cache.put.mockReturnValueOnce(finish.promise);
+		r2.bucket.put.mockReturnValueOnce(finish.promise);
+
+		const returned = vi.fn();
+		void load().then(returned);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(returned).toHaveBeenCalledOnce();
+		expect(colo.cache.put).toHaveBeenCalledOnce();
+		expect(r2.bucket.put).toHaveBeenCalledOnce();
+		const completed = vi.fn();
+		void settleBackground().then(completed);
+		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
+		expect(JSON.stringify(warnings.mock.calls)).toContain("aggregate_l2_write");
+		expect(JSON.stringify(warnings.mock.calls)).toContain("aggregate_r2_write");
+		expect(completed).not.toHaveBeenCalled();
+		finish.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(completed).toHaveBeenCalledOnce();
+	});
+
 	it("isolates concurrent cold R2 loads, promotes original bytes without reserialization, and reuses L1 once warm", async () => {
 		await load();
+		await settleBackground();
 		aggregateSurfaceCache.clear();
 		colo.store.clear();
 		r2.bucket.get.mockClear();
@@ -236,6 +262,7 @@ describe("aggregate snapshot memory", () => {
 		// in-flight R2 read, and neither reserializes the parsed surface when
 		// promoting the original R2 bytes to L2.
 		const [first, second] = await Promise.all([load(), load()]);
+		await settleBackground();
 		expect(first).not.toBe(second);
 		expect(second).toEqual(first);
 		expect(r2.bucket.get).toHaveBeenCalledTimes(2);
@@ -269,10 +296,7 @@ describe("aggregate snapshot memory", () => {
 				id: "deploy-before",
 			} as CloudflareEnv["WORKER_VERSION"];
 			const first = await load();
-			// The cold build keeps its snapshot writes alive; only the reuse
-			// after the deploy must schedule no background work.
-			await Promise.all(pending);
-			pending.length = 0;
+			await settleBackground();
 			aggregateSurfaceCache.clear();
 			aggregateSurfaceInFlight.clear();
 			if (tier === "r2") colo.store.clear();
@@ -283,7 +307,8 @@ describe("aggregate snapshot memory", () => {
 			const second = await load();
 			expect(second).toEqual(first);
 			expect(resolveUpstreamToolsInternally).toHaveBeenCalledTimes(1);
-			expect(pending).toHaveLength(0);
+			expect(pending).toHaveLength(tier === "r2" ? 1 : 0);
+			await settleBackground();
 		},
 	);
 

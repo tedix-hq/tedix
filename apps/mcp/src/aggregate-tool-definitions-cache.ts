@@ -1,6 +1,7 @@
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
 	CACHE_TIER_BUDGET_MS,
+	observeCacheWrite,
 	StepBudgetExceededError,
 	withStepBudget,
 } from "./lib/step-budget";
@@ -93,7 +94,6 @@ export async function readToolDefinitionsL2<T>(
 export async function writeToolDefinitionsL2(
 	cacheKey: string,
 	payload: unknown,
-	ctx?: Pick<ExecutionContext, "waitUntil">,
 	resource?: string,
 ): Promise<void> {
 	try {
@@ -108,23 +108,13 @@ export async function writeToolDefinitionsL2(
 				},
 			}),
 		);
-		// The budget only stops the wait; keep the put alive past it, or the
-		// Worker drops the I/O and the next isolate reads D1 again.
-		ctx?.waitUntil(put.catch(() => {}));
-		await withStepBudget(
-			"tool_definitions_l2_write",
-			CACHE_TIER_BUDGET_MS,
-			put,
-			resource,
-		);
+		await observeCacheWrite("tool_definitions_l2_write", put, resource);
 	} catch (error) {
-		if (!(error instanceof StepBudgetExceededError)) {
-			log.warn("Tool definitions cache write failed", {
-				event: "aggregate.tool_definitions_write_failed",
-				outcome: "unavailable",
-				error: contentFreeMcpException(error),
-			});
-		}
+		log.warn("Tool definitions cache write failed", {
+			event: "aggregate.tool_definitions_write_failed",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
 	}
 }
 

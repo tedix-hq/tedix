@@ -4,7 +4,7 @@
  * The surface build has explicit budgets for the expensive upstream calls
  * (skill-cache fetches, `withUpstreamRetry`, the aggregate entry/join
  * deadlines), but every other await on the same path needs one too: the durable
- * cache tiers (R2 `get`/`put`, `caches.default.match`/`put`), the raw
+ * cache reads (R2 `get`, `caches.default.match`), the raw
  * `apps.getBySlugWithTools` inside the internal tool resolver, and the direct
  * `skills.listByApp`/`listByOrg` calls in `registerAppSkills`. An unbudgeted
  * await that wedges produces a silent hang with no log line — and several sit
@@ -90,6 +90,23 @@ export function withStepBudget<T>(
 	return Promise.race([promise, deadline]).finally(() => {
 		if (timer) clearTimeout(timer);
 	});
+}
+
+/** Keep a background cache write running and report when it crosses the threshold. */
+export function observeCacheWrite<T>(
+	step: string,
+	write: Promise<T>,
+	resource?: string,
+): Promise<T> {
+	const timer = setTimeout(() => {
+		log.warn("Background cache write exceeded threshold", {
+			event: "step_budget.exceeded",
+			step,
+			budgetMs: CACHE_TIER_BUDGET_MS,
+			resourceKey: resource,
+		});
+	}, CACHE_TIER_BUDGET_MS);
+	return write.finally(() => clearTimeout(timer));
 }
 
 /**

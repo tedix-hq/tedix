@@ -106,18 +106,19 @@ async function revalidateAggregate(
 				retain,
 				snapshot.generation,
 			);
-			await writeAggregateL2(cacheKey, snapshot, ctx);
-			if (visited.size === 0) {
-				await writeAggregateR2(
-					env,
-					cacheKey,
-					snapshot,
-					rootSlug,
-					fresh.tools.length,
-					ctx,
-					{ skipIfFresh: unchanged },
-				);
-			}
+			await Promise.all([
+				writeAggregateL2(cacheKey, snapshot),
+				visited.size === 0
+					? writeAggregateR2(
+							env,
+							cacheKey,
+							snapshot,
+							rootSlug,
+							fresh.tools.length,
+							{ skipIfFresh: unchanged },
+						)
+					: undefined,
+			]);
 			console.log(JSON.stringify({ _cm: "aggregate", event: "revalidated" }));
 			emitAggregateCacheMetric(env, {
 				cacheEvent: "revalidated",
@@ -282,6 +283,7 @@ async function aggregateAndPrefixToolsCached(
 				? await readAggregateR2(env, cacheKey, {
 						reuse: cached,
 						promoteToL2: true,
+						ctx,
 					})
 				: null;
 		if (l3) {
@@ -325,21 +327,20 @@ async function aggregateAndPrefixToolsCached(
 		if (!result.degraded) {
 			const snapshot = serializeAggregateSnapshot(result);
 			rememberAggregateSurface(cacheKey, result, retain, snapshot.generation);
-			await writeAggregateL2(cacheKey, snapshot, ctx);
-			// Only root surfaces write durable R2 snapshots: nested `visited`-scoped
-			// keys are only read while rebuilding their parent (which already writes
-			// the composed surface to R2) and firing 20+ nested puts in Promise.all
-			// saturated the Worker connection limit and tripped aggregate_r2_write.
-			if (visited.size === 0) {
-				await writeAggregateR2(
-					env,
-					cacheKey,
-					snapshot,
-					rootSlug,
-					result.tools.length,
-					ctx,
-				);
-			}
+			// Persist only the composed root in R2 to limit concurrent writes.
+			const writes = Promise.all([
+				writeAggregateL2(cacheKey, snapshot),
+				visited.size === 0
+					? writeAggregateR2(
+							env,
+							cacheKey,
+							snapshot,
+							rootSlug,
+							result.tools.length,
+						)
+					: undefined,
+			]);
+			ctx?.waitUntil(writes);
 			return result;
 		}
 		// Stale-beats-degraded: a degraded cold rebuild (upstream entries dropped —

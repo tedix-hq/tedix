@@ -13,6 +13,7 @@ import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
 	CACHE_TIER_BUDGET_MS,
+	observeCacheWrite,
 	StepBudgetExceededError,
 	withStepBudget,
 } from "./lib/step-budget";
@@ -213,6 +214,7 @@ type AggregateTierReadOptions = {
 	 */
 	reuse?: AggregateSurfaceCacheEntry;
 	promoteToL2?: boolean;
+	ctx?: Pick<ExecutionContext, "waitUntil">;
 };
 const AGGREGATE_CACHED_AT_HEADER = "X-Tedix-Aggregate-Cached-At";
 const AGGREGATE_GENERATION_HEADER = "X-Tedix-Aggregate-Generation";
@@ -373,7 +375,6 @@ export async function writeAggregateL2(
 	snapshot: Omit<SerializedAggregateSnapshot, "body"> & {
 		body: string | ReadableStream<Uint8Array>;
 	},
-	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<void> {
 	try {
 		if (typeof caches === "undefined" || !caches.default) return;
@@ -386,25 +387,14 @@ export async function writeAggregateL2(
 			},
 		});
 		const put = caches.default.put(aggregateL2Request(cacheKey), body);
-		// The budget only stops the wait; keep a large snapshot's put alive past
-		// it, or the Worker drops the I/O and every isolate rebuilds from D1.
-		ctx?.waitUntil(put.catch(() => {}));
-		// Budgeted: awaited on the request path, so a wedged put must fail open.
-		await withStepBudget(
-			"aggregate_l2_write",
-			CACHE_TIER_BUDGET_MS,
-			put,
-			cacheKey,
-		);
+		await observeCacheWrite("aggregate_l2_write", put, cacheKey);
 	} catch (error) {
-		if (!(error instanceof StepBudgetExceededError)) {
-			log.warn("Aggregate cache write failed", {
-				event: "aggregate.cache_write_failed",
-				step: "l2",
-				outcome: "unavailable",
-				error: contentFreeMcpException(error),
-			});
-		}
+		log.warn("Aggregate cache write failed", {
+			event: "aggregate.cache_write_failed",
+			step: "l2",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
 	}
 }
 
@@ -563,7 +553,7 @@ export async function readAggregateR2(
 		if (result && promoteToL2) {
 			// Keep the original bytes: stringifying each parsed org graph again
 			// overlaps another full snapshot with all the cold R2 reads.
-			await writeAggregateL2(
+			const write = writeAggregateL2(
 				cacheKey,
 				promotionBody && result.generation
 					? {
@@ -573,6 +563,7 @@ export async function readAggregateR2(
 						}
 					: serializeAggregateSnapshot(result.surface),
 			);
+			options.ctx?.waitUntil(write);
 		} else if (promotionBody) cancelSnapshotBody(() => promotionBody?.cancel());
 		return result;
 	} catch (error) {
@@ -603,7 +594,6 @@ export async function writeAggregateR2(
 	snapshot: SerializedAggregateSnapshot,
 	rootSlug: string | undefined,
 	toolCount: number,
-	ctx?: Pick<ExecutionContext, "waitUntil">,
 	options?: AggregateR2WriteOptions,
 ): Promise<void> {
 	try {
@@ -640,24 +630,14 @@ export async function writeAggregateR2(
 				...(compressed ? { encoding: "gzip" } : {}),
 			},
 		});
-		// See writeAggregateL2: the budget stops the wait, not the write.
-		ctx?.waitUntil(put.catch(() => {}));
-		// Budgeted: awaited on the request path, so a wedged put must fail open.
-		await withStepBudget(
-			"aggregate_r2_write",
-			CACHE_TIER_BUDGET_MS,
-			put,
-			cacheKey,
-		);
+		await observeCacheWrite("aggregate_r2_write", put, cacheKey);
 	} catch (error) {
-		if (!(error instanceof StepBudgetExceededError)) {
-			log.warn("Aggregate cache write failed", {
-				event: "aggregate.cache_write_failed",
-				step: "r2",
-				outcome: "unavailable",
-				error: contentFreeMcpException(error),
-			});
-		}
+		log.warn("Aggregate cache write failed", {
+			event: "aggregate.cache_write_failed",
+			step: "r2",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
 		// Surface silent cache-write failures (e.g. the >1024-byte R2 key bug) as a
 		// queryable metric — appSlug/appCount show which surface failed to cache.
 		emitAggregateCacheMetric(env, {

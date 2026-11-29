@@ -195,8 +195,10 @@ export async function loadInternalTools(
 			const result = await fetchUpstream();
 			const resolved = toInternalResolveResult(upstreamSlug, result);
 			rememberInternalTools(cacheKey, resolved);
-			if (result.app)
-				await writeToolDefinitionsL2(cacheKey, result, ctx, upstreamSlug);
+			if (result.app) {
+				const write = writeToolDefinitionsL2(cacheKey, result, upstreamSlug);
+				ctx?.waitUntil(write);
+			}
 			return resolved;
 		} catch (error) {
 			logToolDefinitionsMiss(cacheKey, "fetch_failed");
