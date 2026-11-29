@@ -67,6 +67,7 @@ export function workstationAttachWorkOrder(input: {
 			"Continue while execution authority is valid; honor cancellation, enforced runtime budgets, and any explicit task deadline.",
 			...(input.workItemId
 				? [
+						"If the operator asked for live repository feedback, announce when the diff is ready and call wait_for_repository_feedback before finishing. Acknowledge any line reference you receive on this run. If the review window expires, report that outcome.",
 						"For this Home-delegated run, the runtime renews the exact assigned Work Attempt, including while Computer commands are pending. When waiting for a pending Computer command, end the current response to yield; the same Home run stays pending and resumes with completion evidence. Do not settle the Work Item or use shell sleeps merely to wait; stop if its authority expires or is revoked.",
 					]
 				: []),

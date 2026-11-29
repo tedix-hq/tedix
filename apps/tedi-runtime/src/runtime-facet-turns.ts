@@ -1,4 +1,6 @@
-import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstations";
 import {
 	assertOriginalExecutionRestriction,
 	resolveTurnExecutionRestriction,
@@ -45,7 +47,12 @@ import {
 	type VoiceSttEnv,
 } from "@tedix/voice/stt";
 import type { SessionMessage } from "agents/sessions";
-import { type ToolSet } from "ai";
+import { tool, type ToolSet } from "ai";
+import { z } from "zod";
+import {
+	REPOSITORY_FEEDBACK_WAIT_MS,
+	REPOSITORY_FEEDBACK_WAIT_TOOL,
+} from "./repository-feedback-wait";
 import {
 	type AdaptiveLearningMode,
 	adaptiveLearningModeForTurn,
@@ -91,6 +98,7 @@ import {
 import {
 	type FacetWorkflowTurnInput,
 	type FacetWorkflowTurnResult,
+	delegatedWorkLeaseKey,
 	observeDelegatedWorkLeaseWorkflow,
 	renewDelegatedWorkLease,
 	scheduleDelegatedWorkLeaseRenewal,
@@ -1412,6 +1420,82 @@ export const runtimeFacetTurns = {
 				),
 			}),
 		);
+		const feedbackWorkId = input.workItemId;
+		const feedbackOrgId = this.state.orgId;
+		const feedbackTediId = this.state.tediId;
+		if (
+			supervised &&
+			feedbackWorkId &&
+			feedbackOrgId &&
+			feedbackTediId &&
+			tools.open_computer &&
+			!input.capabilityPlan &&
+			(input.authorityMode !== "enforce" ||
+				input.authorityEnvelope?.allowedToolIds.includes(
+					REPOSITORY_FEEDBACK_WAIT_TOOL,
+				))
+		) {
+			tools[REPOSITORY_FEEDBACK_WAIT_TOOL] = tool({
+				description:
+					"Wait once, for at most two minutes, for the reviewer to send inline feedback on this Work Item. Call only when explicitly asked and after preparing the diff on this run's open repository computer. Leave the computer open until this returns. Feedback arrives as a steering message. On timeout, proceed without assuming approval or feedback.",
+				inputSchema: z.strictObject({}),
+				execute: async () => {
+					const environment = await this.computerEnvironment(
+						computerScope,
+						computerTurnContext,
+					).selected();
+					const binding = await this.ctx.storage.get<{
+						workItemId: string;
+						attemptId: string;
+					}>(delegatedWorkLeaseKey(input.runId));
+					if (
+						!environment?.ready ||
+						environment.preparation !== "repository" ||
+						binding?.workItemId !== feedbackWorkId
+					)
+						return {
+							error:
+								"Open this Work Item's repository computer before waiting for feedback.",
+						};
+					const target = {
+						orgId: feedbackOrgId,
+						workItemId: feedbackWorkId,
+						attemptId: binding.attemptId,
+					};
+					const db = coreDb(this.env);
+					const [attempt, authority] = await Promise.all([
+						getAuthoritativeWorkItemAttempt(db, {
+							...target,
+							executor: { type: "tedi", id: feedbackTediId },
+						}),
+						getWorkstationInspectionAuthority(db, {
+							...target,
+							tediId: feedbackTediId,
+						}),
+					]);
+					if (
+						attempt.runId !== input.runId ||
+						!authority ||
+						authority.workstationLease.id !== environment.leaseId
+					)
+						return {
+							error:
+								"This run no longer owns the inspected repository computer.",
+						};
+					const leaseExpiry = authority.workstationLease.expiresAt;
+					return {
+						deadlineAt: Math.min(
+							Date.now() + REPOSITORY_FEEDBACK_WAIT_MS,
+							Date.parse(attempt.expiresAt ?? ""),
+							leaseExpiry ? Date.parse(leaseExpiry) : Number.POSITIVE_INFINITY,
+							input.authorityEnvelope?.expiresAt
+								? Date.parse(input.authorityEnvelope.expiresAt)
+								: Number.POSITIVE_INFINITY,
+						),
+					};
+				},
+			});
+		}
 		if (input.toolsOnly)
 			return {
 				tools: input.executionRestriction
@@ -1587,11 +1671,14 @@ export const runtimeFacetTurns = {
 		let firstFacetTurn = false;
 		try {
 			const facet = await this.subAgent(ConversationFacet, facetName);
-			const toolDescriptors = describeFacetTools(
-				configuredRuntimeTools(
-					effectiveTools,
-					this.state.toolPolicy?.runtimeTools,
-				),
+			const configuredTools = configuredRuntimeTools(
+				effectiveTools,
+				this.state.toolPolicy?.runtimeTools,
+			);
+			const toolDescriptors = describeFacetTools(configuredTools).filter(
+				(tool) =>
+					tool.name !== REPOSITORY_FEEDBACK_WAIT_TOOL ||
+					Object.hasOwn(configuredTools, "open_computer"),
 			);
 			const source =
 				input.source ?? inferenceSource(input.sessionKey, input.surface);

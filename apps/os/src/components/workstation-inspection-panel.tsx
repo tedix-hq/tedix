@@ -17,6 +17,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { workstationInspectionStatusQueryOptions } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -175,7 +176,7 @@ export function WorkstationInspectionPanel({
 						<LoadingArea className="h-20" label="Loading changes" />
 					) : status.isError ? (
 						<Text role="label" tone="secondary">
-							Changes unavailable.
+							{errorMessage(status.error, "Changes unavailable.")}
 						</Text>
 					) : inventory === null ? (
 						<Text role="label">Invalid change inventory.</Text>
@@ -230,7 +231,9 @@ export function WorkstationInspectionPanel({
 						<LoadingArea className="h-20" label="Loading file" />
 					) : null}
 					{content.isError ? (
-						<Text role="label">File inspection unavailable.</Text>
+						<Text role="label">
+							{errorMessage(content.error, "File inspection unavailable.")}
+						</Text>
 					) : null}
 					{selected && !selectedIsCurrent ? (
 						<Text role="label">

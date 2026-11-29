@@ -200,7 +200,7 @@ export async function inspectAttemptRepository({
 	)
 		throw createError(
 			ErrorCodes.CONFLICT,
-			"Active repository inspection authority is unavailable",
+			"Live file review is unavailable. Refresh changes while the tedi has an active checkout on this Attempt.",
 		);
 	const response = await context.env.TEDI_SERVICE.fetch(
 		new Request("https://tedi/api/admin/workstation/repository/inspect", {

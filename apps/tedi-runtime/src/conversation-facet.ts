@@ -15,6 +15,11 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { RunSteering } from "./run-steering";
+import {
+	REPOSITORY_FEEDBACK_WAIT_TOOL,
+	repositoryFeedbackWaitOutcome,
+	repositoryFeedbackReadIds,
+} from "./repository-feedback-wait";
 import { steeringTextForRun } from "./turn-trust";
 import {
 	RuntimeRunSteeringInputSchema,
@@ -979,14 +984,69 @@ export class ConversationFacet extends PiAgent<
 	protected async piExtension(): Promise<Extension> {
 		if (this.state.executionRestriction && this.state.toolDescriptors.length)
 			throw new Error("Restricted tool registry is not empty");
+		const RepositoryFeedbackWaitTask = defineTask<
+			{ runId: string; deadlineAt: number; priorReadIds: string[] },
+			{ phase: "wait"; revision: number },
+			"feedback_received" | "timeout" | "cancelled"
+		>({
+			name: "tedix.repository-feedback-wait",
+			version: 1,
+			initial: () => ({ phase: "wait", revision: 0 }),
+			phases: {
+				wait: async (task, runtime, context) => {
+					const { runId, deadlineAt, priorReadIds } = task.input;
+					const messages =
+						Date.now() < deadlineAt
+							? await this.runSteering.inspect(runId)
+							: [];
+					const outcome = repositoryFeedbackWaitOutcome(
+						Date.now(),
+						deadlineAt,
+						priorReadIds,
+						messages,
+					);
+					if (outcome) {
+						await runtime.commit(
+							() => ({
+								status: "terminal",
+								outcome: { status: "completed", result: outcome },
+							}),
+							context,
+						);
+						return;
+					}
+					await runtime.sleepUntil(
+						Math.min(Date.now() + 1000, deadlineAt),
+						{ phase: "wait", revision: task.state.checkpoint.revision + 1 },
+						context,
+					);
+				},
+			},
+			abort: async (_task, runtime, context) => {
+				await runtime.commit(
+					() => ({
+						status: "terminal",
+						outcome: {
+							status: "aborted",
+							reason: "repository feedback wait cancelled",
+							result: "cancelled",
+						},
+					}),
+					context,
+				);
+			},
+		});
 		const tools: ToolRegistration[] = this.state.toolDescriptors.map(
 			(descriptor) => {
 				return {
 					name: descriptor.name,
 					description: descriptor.description,
 					parameters: descriptor.inputSchema as object,
-					replay: "unsafe" as const,
-					execute: async (args, api) => {
+					replay:
+						descriptor.name === REPOSITORY_FEEDBACK_WAIT_TOOL
+							? "safe"
+							: "unsafe",
+					execute: async (args, api, context) => {
 						this.assertToolRegistryAvailable();
 						const denied = this.state.delegationBudget
 							? await new DelegationBudgetGate(this.ctx.storage).claim(
@@ -1001,15 +1061,28 @@ export class ConversationFacet extends PiAgent<
 								control: { terminate: true },
 							};
 						}
-						const result = await (
-							await this.parent()
-						).executeFacetTool({
-							args,
-							runId: this.requireRunId(),
-							tool: descriptor.name,
-							toolCallId: api.callId,
-							deadlineAt: this.state.delegationBudget?.deadlineAt,
-						});
+						const reviewWait =
+							descriptor.name === REPOSITORY_FEEDBACK_WAIT_TOOL;
+						const reviewWindowKey = `repository-feedback-wait:${this.requireRunId()}`;
+						type ReviewWindow = {
+							callId: string;
+							deadlineAt: number;
+							priorReadIds: string[];
+						};
+						const retainedWindow = reviewWait
+							? await this.ctx.storage.get<ReviewWindow>(reviewWindowKey)
+							: undefined;
+						const result = retainedWindow
+							? { deadlineAt: retainedWindow.deadlineAt }
+							: await (
+									await this.parent()
+								).executeFacetTool({
+									args,
+									runId: this.requireRunId(),
+									tool: descriptor.name,
+									toolCallId: api.callId,
+									deadlineAt: this.state.delegationBudget?.deadlineAt,
+								});
 						const releaseResult = this.heapProxy.holdToolResult(result);
 						try {
 							try {
@@ -1022,7 +1095,74 @@ export class ConversationFacet extends PiAgent<
 								throw error;
 							}
 							let projected: unknown = result;
-							if (descriptor.codeModeOutput)
+							if (
+								reviewWait &&
+								result !== null &&
+								typeof result === "object" &&
+								"deadlineAt" in result &&
+								typeof result.deadlineAt === "number" &&
+								Number.isFinite(result.deadlineAt)
+							) {
+								const runId = this.requireRunId();
+								const deadlineAt = Math.min(
+									result.deadlineAt,
+									this.state.delegationBudget?.deadlineAt ??
+										Number.POSITIVE_INFINITY,
+								);
+								const priorReadIds =
+									retainedWindow?.priorReadIds ??
+									repositoryFeedbackReadIds(
+										await this.runSteering.inspect(runId),
+									);
+								const window =
+									retainedWindow ??
+									(await this.ctx.storage.transaction(async (tx) => {
+										const prior = await tx.get<ReviewWindow>(reviewWindowKey);
+										if (prior) return prior;
+										const next = {
+											callId: api.callId,
+											deadlineAt,
+											priorReadIds,
+										};
+										await tx.put(reviewWindowKey, next);
+										return next;
+									}));
+								if (window.callId !== api.callId) {
+									projected = { status: "already_waited" };
+								} else {
+									const savedTask = await api.memo<number>(
+										"tedix-repository-feedback-wait",
+										context,
+									);
+									const taskId =
+										savedTask ??
+										(await api.createTask(
+											RepositoryFeedbackWaitTask,
+											{
+												runId,
+												deadlineAt: Math.min(window.deadlineAt, deadlineAt),
+												priorReadIds: window.priorReadIds,
+											},
+											{ ownership: { kind: "task", taskId: api.taskId } },
+											context,
+										));
+									const id = await api.memo<number>(
+										"tedix-repository-feedback-wait",
+										taskId,
+										context,
+									);
+									const settled = await api.waitForTask(
+										id as TaskId<"feedback_received" | "timeout" | "cancelled">,
+										context,
+									);
+									projected = {
+										status:
+											settled.state.outcome.status === "completed"
+												? settled.state.outcome.result
+												: "cancelled",
+									};
+								}
+							} else if (descriptor.codeModeOutput)
 								projected = codeModeToolModelOutput({ output: result });
 							else if (descriptor.computerExecutionOutput)
 								projected = computerExecutionModelOutput({ output: result });
@@ -1100,7 +1240,7 @@ export class ConversationFacet extends PiAgent<
 		return {
 			name: "tedix-conversation",
 			tools,
-			tasks: [ApprovalWaitTask],
+			tasks: [ApprovalWaitTask, RepositoryFeedbackWaitTask],
 			hooks: [
 				hook(GenerationTask, {
 					beforeRequest: async (_request, api, context) => {
