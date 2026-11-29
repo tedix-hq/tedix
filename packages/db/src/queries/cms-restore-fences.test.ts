@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vite-plus/test";
+import { adaptPostgresClient } from "../core-store/client";
 import { createDbQueryClient } from "../query-client";
+import { relations } from "../schema-pg/relations";
 import { createD1Facade } from "../test/d1-facade";
 import {
 	abortCmsCaptureCronPause,
@@ -925,5 +929,122 @@ describe("CMS restore fence", () => {
 		expect(await getCmsRestoreFenceState(db, replacement)).toMatchObject({
 			fence: { generation: "generation-2" },
 		});
+	});
+});
+
+// Every public CMS request and every 20 s lease renewal used to queue on one
+// exclusive fleet lock. Only writes that change admission state may take it.
+describe("CMS restore fence advisory locks on Postgres", () => {
+	const EXCLUSIVE = "pg_advisory_xact_lock(hashtextextended('cms-write', 0))";
+	const SHARED =
+		"pg_advisory_xact_lock_shared(hashtextextended('cms-write', 0))";
+
+	async function postgresFixture() {
+		const engine = new PGlite();
+		await engine.exec(`
+			CREATE TABLE cms_sites (id text PRIMARY KEY, slug text NOT NULL UNIQUE,
+				status text NOT NULL, restore_epoch bigint NOT NULL DEFAULT 0);
+			INSERT INTO cms_sites (id, slug, status) VALUES ('site-1', 'one', 'active');
+			CREATE TABLE cms_restore_fences (site_id text PRIMARY KEY, slug text NOT NULL,
+				generation text NOT NULL, capture_id text NOT NULL, restore_epoch bigint,
+				closed_at text NOT NULL DEFAULT '2026-11-29 00:00:00');
+			CREATE TABLE cms_capture_cron_pauses (site_id text PRIMARY KEY,
+				slug text NOT NULL, capture_id text NOT NULL,
+				expires_at_unix bigint NOT NULL, drained_at_unix bigint);
+			CREATE TABLE cms_restore_permits (id text PRIMARY KEY, site_id text NOT NULL,
+				slug text NOT NULL, restore_epoch bigint NOT NULL DEFAULT 0,
+				kind text NOT NULL, entered_at text NOT NULL);
+			CREATE TABLE cms_deprovision_operations (id text PRIMARY KEY,
+				organization_id text NOT NULL, slug text NOT NULL, status text NOT NULL);
+		`);
+		const batches: string[][] = [];
+		const db = adaptPostgresClient(
+			drizzle({ client: engine, relations }),
+			(statements) => {
+				batches.push(statements.map((statement) => statement.sql));
+				return engine.transaction(async (transaction) => {
+					const results = [];
+					for (const statement of statements) {
+						const result = await transaction.query(
+							statement.sql,
+							statement.params,
+							{ rowMode: "array" },
+						);
+						results.push({
+							rows: result.rows as unknown[][],
+							count: result.affectedRows ?? result.rows.length,
+							columns: result.fields.map((field) => field.name),
+						});
+					}
+					return results;
+				});
+			},
+		);
+		const locks = async (run: () => Promise<unknown>) => {
+			batches.length = 0;
+			await run();
+			const text = batches.flat().join("\n");
+			return {
+				exclusive: text.includes(EXCLUSIVE),
+				shared: text.includes(SHARED),
+				any: text.includes("pg_advisory"),
+			};
+		};
+		return { db, engine, locks };
+	}
+
+	it("keeps renewal and sweeps off the fleet lock and orders admission against a close", async () => {
+		const { db, engine, locks } = await postgresFixture();
+		const live = cmsRestoreLeasePermit({ ...one, permitId: "live" });
+		const expired = cmsRestoreLeasePermit({ ...one, permitId: "expired" });
+
+		// Admission reads fence state: shared fleet lock plus the site key.
+		expect(
+			await locks(async () => {
+				expect(await enterCmsRestorePermit(db, live)).toBe(true);
+				expect(await enterCmsRestorePermit(db, expired)).toBe(true);
+			}),
+		).toEqual({ exclusive: false, shared: true, any: true });
+		expect(
+			await locks(async () =>
+				expect(await checkCmsRestoreWriteAdmission(db, one)).toBe(true),
+			),
+		).toEqual({ exclusive: false, shared: true, any: true });
+
+		await engine.query(
+			"UPDATE cms_restore_permits SET entered_at = '2026-01-01 00:00:00' WHERE id = $1",
+			[expired.permitId],
+		);
+		expect(
+			await locks(async () => {
+				expect(await renewCmsRestorePermitLease(db, live)).toBe(true);
+				expect(await renewCmsRestorePermitLease(db, expired)).toBe(false);
+			}),
+		).toEqual({ exclusive: false, shared: false, any: false });
+		expect(
+			await locks(async () =>
+				expect(
+					await deleteExpiredCmsRestorePermitLeases(db, { limit: 1_000 }),
+				).toEqual([
+					{ id: expired.permitId, siteId: one.siteId, kind: "outer" },
+				]),
+			),
+		).toEqual({ exclusive: false, shared: false, any: false });
+
+		// A close changes admission state and still excludes every shared holder.
+		expect(
+			await locks(async () =>
+				expect(await closeCmsRestoreFence(db, closed)).toBe(true),
+			),
+		).toEqual({ exclusive: true, shared: false, any: true });
+		expect(await checkCmsRestoreWriteAdmission(db, one)).toBe(false);
+		expect(
+			await enterCmsRestorePermit(
+				db,
+				cmsRestoreLeasePermit({ ...one, permitId: "late" }),
+			),
+		).toBe(false);
+		expect(await countCmsRestorePermitsForSite(db, one.siteId)).toBe(1);
+		await engine.close();
 	});
 });

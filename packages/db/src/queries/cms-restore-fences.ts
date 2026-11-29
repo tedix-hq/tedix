@@ -2,6 +2,7 @@ import { coreTable } from "../core-store/client";
 import {
 	cmsDateTime,
 	cmsEpochNow,
+	runCmsAdmissionCheck,
 	runCmsSitePermitWrite,
 	runCmsWrite,
 	runCmsWriteBatch,
@@ -331,13 +332,15 @@ export async function enterCmsRestorePermit(
 	return rows.length === 1;
 }
 
-/** A guarded no-op UPDATE uses the primary, rather than a possibly stale read. */
+/** A guarded no-op UPDATE uses the primary, rather than a possibly stale read.
+ * It changes no admission state, so the shared fleet lock is enough to order it
+ * against a fence close or deprovision without queueing behind other sites. */
 export async function checkCmsRestoreWriteAdmission(
 	db: DbQueryClient,
 	input: CmsRestoreWriteParams,
 ): Promise<boolean> {
 	const cmsSites = coreTable(db, schemaCmsSites);
-	const rows = await runCmsWrite(
+	const rows = await runCmsAdmissionCheck(
 		db,
 		db
 			.update(cmsSites)
@@ -686,14 +689,15 @@ export async function reconcileCmsRestoreOuterPermits(
 }
 
 /** Renewal cannot resurrect an expired or deleted generation, even if its
- * delayed response arrives after the caller has lost execution authority. */
+ * delayed response arrives after the caller has lost execution authority.
+ * It is a compare-and-set on its own row: the row lock orders it against a
+ * sweep or reconcile delete, and it admits nothing, so no advisory lock. */
 export async function renewCmsRestorePermitLease(
 	db: DbQueryClient,
 	input: CmsRestorePermitParams,
 ): Promise<boolean> {
 	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	const rows = await runCmsWrite(
-		db,
+	const [rows] = await db.batch([
 		db
 			.update(cmsRestorePermits)
 			.set({ enteredAt: cmsDateTime(db) })
@@ -709,7 +713,7 @@ export async function renewCmsRestorePermitLease(
 				),
 			)
 			.returning({ id: cmsRestorePermits.id }),
-	);
+	]);
 	return rows.length === 1;
 }
 
@@ -786,8 +790,25 @@ export async function listCmsLegacyPermitSkippedSites(
 		.limit(1_000);
 }
 
+function expiredPermit(db: DbQueryClient, now: string) {
+	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
+	return or(
+		and(
+			sql`${cmsRestorePermits.id} LIKE 'lease:v1:%'`,
+			sql`${cmsRestorePermits.enteredAt} <= ${cmsDateTime(db, now, -CMS_RESTORE_LEASE_SECONDS)}`,
+		),
+		and(
+			legacyPermitCandidate(db, now),
+			sql`NOT (${siteHasUnfinishedPermitOperation(db)})`,
+		),
+	);
+}
+
 /** Leased holders abort before expiry. Legacy holders use the accepted
- * one-time retirement boundary; administrative claims never expire by age. */
+ * one-time retirement boundary; administrative claims never expire by age.
+ * Every Worker runs this sweep, so it takes no fleet lock: deleting a row that
+ * already lost authority admits nothing. The outer predicate is rechecked on
+ * the current row version, so a renewal that commits first keeps its row. */
 export async function deleteExpiredCmsRestorePermitLeases(
 	db: DbQueryClient,
 	input: DeleteExpiredCmsRestorePermitLeasesParams,
@@ -804,33 +825,29 @@ export async function deleteExpiredCmsRestorePermitLeases(
 		.from(cmsRestorePermits)
 		.where(
 			and(
-				or(
-					and(
-						sql`${cmsRestorePermits.id} LIKE 'lease:v1:%'`,
-						sql`${cmsRestorePermits.enteredAt} <= ${cmsDateTime(db, input.now ?? "now", -CMS_RESTORE_LEASE_SECONDS)}`,
-					),
-					and(
-						legacyPermitCandidate(db, input.now ?? "now"),
-						sql`NOT (${siteHasUnfinishedPermitOperation(db)})`,
-					),
-				),
+				expiredPermit(db, input.now ?? "now"),
 				input.siteId ? eq(cmsRestorePermits.siteId, input.siteId) : undefined,
 			),
 		)
 		.orderBy(cmsRestorePermits.enteredAt, cmsRestorePermits.id)
 		.limit(input.limit);
-	return runCmsWrite(
-		db,
+	const [rows] = await db.batch([
 		db
 			.delete(cmsRestorePermits)
-			// bound-params: `stale` is a LIMIT subquery, not a bound list
-			.where(inArray(cmsRestorePermits.id, stale))
+			.where(
+				and(
+					// bound-params: `stale` is a LIMIT subquery, not a bound list
+					inArray(cmsRestorePermits.id, stale),
+					expiredPermit(db, input.now ?? "now"),
+				),
+			)
 			.returning({
 				id: cmsRestorePermits.id,
 				siteId: cmsRestorePermits.siteId,
 				kind: cmsRestorePermits.kind,
 			}),
-	);
+	]);
+	return rows;
 }
 
 /** Bundle retention runs directly in the cron invocation, whose platform wall
