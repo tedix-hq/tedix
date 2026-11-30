@@ -18,10 +18,9 @@ import { isNewer, isNewerNightly, nightlyVersionPattern } from "./version";
 import { desktopChannel, desktopName } from "./channel";
 
 /**
- * The app's own updater. The app is not signed or notarized yet, so the
- * updater built into Electron does not work. Everything comes from this one
- * https address, laid out like the CLI's releases; see the README for the
- * files a release must publish.
+ * The app's own updater, used instead of the one built into Electron.
+ * Everything comes from this one https address, laid out like the CLI's
+ * releases; see the README for the files a release must publish.
  */
 const nightly = desktopChannel === "nightly";
 const RELEASES = nightly

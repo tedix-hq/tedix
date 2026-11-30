@@ -9,7 +9,10 @@ The app includes the `tedix` command-line tool. It copies it to
 copy, so agents find it on your shell's `PATH`. The Tedix OS page runs
 without access to the app or the computer.
 
-The app is not signed or notarized yet and has been run on macOS only.
+Published builds of Tedix and Tedix Nightly are signed with a Developer ID
+and notarized by Apple, so macOS opens them and their updates without a
+warning. Tedix Local Build is signed only for the Mac that built it. The app
+has been run on macOS only.
 
 ## Develop on a Mac
 
