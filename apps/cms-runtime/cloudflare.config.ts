@@ -90,7 +90,7 @@ export default defineConfig(({ mode }) => {
 						...live
 							.routes("cms-runtime", [])
 							.map((route) => triggers.fetch(route)),
-						triggers.scheduled({ schedule: "* * * * *" }),
+						triggers.scheduled({ schedule: "*/5 * * * *" }),
 					]
 				: undefined,
 			// Live SQLite-backed class. Keep it with the same storage: a changed
