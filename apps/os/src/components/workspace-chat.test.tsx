@@ -22,10 +22,10 @@ import {
 	initialWorkspaceChatState,
 } from "@/lib/workspace-chat-state";
 const notifyChatPosted = vi.hoisted(() => vi.fn());
-const uploadWorkspaceFile = vi.hoisted(() => vi.fn());
+const uploadWorkspaceChatFile = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/workspace-file-upload", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-file-upload")>()),
-	uploadWorkspaceFile,
+	uploadWorkspaceChatFile,
 }));
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
@@ -606,9 +606,10 @@ describe("WorkspaceChat", () => {
 				truncated: false,
 			},
 		);
-		uploadWorkspaceFile.mockResolvedValue({
-			outputId: "upload-1",
-			resource: { name: "sales.csv" },
+		uploadWorkspaceChatFile.mockResolvedValue({
+			resourceId: "upload-1",
+			filename: "sales.csv",
+			mimeType: "text/csv",
 		});
 		const first = fakeClient("c1");
 		mount(first, "c1", false, () => {});

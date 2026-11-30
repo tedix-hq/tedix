@@ -2651,7 +2651,14 @@ function Composer({
 	const canFocus = autoFocus && disabledReason === null;
 	useEffect(() => {
 		if (!canFocus) return;
+		const previousFocus = document.activeElement;
 		const frame = requestAnimationFrame(() => {
+			// A control the person reached after opening the chat keeps focus.
+			if (
+				document.activeElement !== previousFocus &&
+				document.activeElement !== document.body
+			)
+				return;
 			textarea.current?.focus({ preventScroll: true });
 		});
 		return () => cancelAnimationFrame(frame);
