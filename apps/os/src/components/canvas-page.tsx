@@ -83,6 +83,10 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { Breadcrumbs } from "@/components/kumo/breadcrumbs";
+import {
+	WorkspaceItemRenameInput,
+	type WorkspaceMenuItem,
+} from "@/components/workspace-item-menu";
 import { Toolbar } from "@/components/kumo/toolbar";
 import {
 	Dialog,
@@ -156,7 +160,7 @@ import { canEditOutputs, outputIdFromHref } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useLiveWorkspace } from "@/lib/use-live-workspace";
 import { useWorkspacePresence } from "@/lib/workspace-presence";
-import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
+import { useWorkspaceRole } from "@/lib/workspace-view-only";
 import { hostWorkspaceChatDrafts } from "@/lib/workspace-chat-draft-handoff";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import {
@@ -796,6 +800,32 @@ export function canvasArtifactPaneLabel(
 		: outputWorkshopKindLabel(outputKind);
 }
 
+function WorkspaceBreadcrumbTitle({
+	item,
+	workspaceId,
+}: {
+	item: WorkspaceMenuItem;
+	workspaceId: string;
+}) {
+	const [renaming, setRenaming] = useState(false);
+	return renaming ? (
+		<WorkspaceItemRenameInput
+			item={item}
+			workspaceId={workspaceId}
+			onFinish={() => setRenaming(false)}
+		/>
+	) : (
+		<span
+			className="block max-w-full truncate"
+			title={item.title}
+			tabIndex={0}
+			onDoubleClick={() => setRenaming(true)}
+		>
+			{item.title}
+		</span>
+	);
+}
+
 export function CanvasPage({
 	workspaceId: requestedWorkspaceId,
 }: {
@@ -1231,9 +1261,14 @@ export function CanvasPage({
 				: workspaceAppTitles(
 						gadgets.data?.items ?? [],
 						outputs.data?.items ?? [],
-						outputEditors,
+						linkedOutputEditors,
 					),
-		[appTitlesPending, gadgets.data?.items, outputs.data?.items, outputEditors],
+		[
+			appTitlesPending,
+			gadgets.data?.items,
+			outputs.data?.items,
+			linkedOutputEditors,
+		],
 	);
 	const selectedApp = namedApps.find((gadget) => gadget.id === selectedAppId);
 	const openingEditorId =
@@ -1743,7 +1778,8 @@ export function CanvasPage({
 			void navigate({ to: "/outputs/$outputId", params: { outputId } });
 		}
 	};
-	const chatViewOnly = useWorkspaceViewOnly(workspaceId);
+	const workspaceRole = useWorkspaceRole(workspaceId);
+	const chatViewOnly = workspaceRole === "use";
 	// Another pane handing text to the chat (an app's errors) shows the chat
 	// with its message box, without changing the saved choice. Someone who
 	// can only view the workspace has no message box to hand it to.
@@ -2141,6 +2177,26 @@ export function CanvasPage({
 	const canAttachEditor = canEditOutputs(
 		operationalContext.data?.authority.permissions,
 	);
+	const canRename = canAttachEditor && workspaceRole === "build";
+	const renameItemFor = (
+		doc: CanvasWorkpieceSelection,
+	): WorkspaceMenuItem | undefined => {
+		if (doc.type === "repository" || outputsPanelList.loading) return;
+		const gadgetId = doc.type === "gadget" ? doc.id : doc.linkedGadgetId;
+		// If editor bindings could not load, a gadget might still belong to a file.
+		if (gadgetId && resources.isError) return;
+		const item = outputsPanelItems.find((item) =>
+			gadgetId
+				? (item.doc.type === "gadget" && item.doc.id === gadgetId) ||
+					item.mediaEditorId === gadgetId
+				: item.outputId === doc.id,
+		);
+		if (!item) return;
+		return { ...item, gadgetId: item.outputId ? undefined : gadgetId };
+	};
+	const breadcrumbTitle = selectedApp?.name ?? selectedOutput?.title;
+	const breadcrumbItem =
+		canRename && selectedDoc ? renameItemFor(selectedDoc) : undefined;
 	const [readOnlyOutputs, setReadOnlyOutputs] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -2344,18 +2400,35 @@ export function CanvasPage({
 										{ label: "Workspaces", href: "/workspaces" },
 										{
 											label: selectedWorkspace.name,
-											...(selectedApp
+											...(breadcrumbTitle
 												? { href: `/workspace/${selectedWorkspace.id}` }
 												: {}),
 										},
-										...(selectedApp ? [{ label: selectedApp.name }] : []),
+										...(breadcrumbTitle
+											? [
+													{
+														label: breadcrumbTitle,
+														content:
+															workspaceId && breadcrumbItem ? (
+																<WorkspaceBreadcrumbTitle
+																	key={
+																		breadcrumbItem.outputId ??
+																		breadcrumbItem.gadgetId
+																	}
+																	item={breadcrumbItem}
+																	workspaceId={workspaceId}
+																/>
+															) : undefined,
+													},
+												]
+											: []),
 									]}
 								/>
 							) : null}
 							<h1
 								className={`type-tedix-body${selectedWorkspace ? " sm:sr-only" : ""}`}
 							>
-								{selectedApp?.name ?? selectedWorkspace?.name ?? surface.label}
+								{breadcrumbTitle ?? selectedWorkspace?.name ?? surface.label}
 							</h1>
 							<p className="sr-only">
 								{selectedWorkspace?.description || surface.description}
@@ -2570,6 +2643,11 @@ export function CanvasPage({
 											onSelect={openCanvasDoc}
 											opened={openedDocs}
 											outputs={outputs.data?.items ?? []}
+											rename={
+												workspaceId && canRename
+													? { workspaceId, itemFor: renameItemFor }
+													: undefined
+											}
 											selectedKey={
 												selectedDoc ? canvasDocKey(selectedDoc) : null
 											}
@@ -2848,6 +2926,7 @@ export function CanvasPage({
 					{workspaceId !== null ? (
 						<WorkspaceOutputsPanel
 							{...outputsPanelList}
+							canRename={canRename}
 							workspaceId={workspaceId}
 							expanded={narrow || outputsPanelExpanded}
 							canvasView={

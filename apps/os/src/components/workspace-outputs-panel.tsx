@@ -253,6 +253,7 @@ type WorkspaceOutputsListProps = {
 	now?: Date;
 	/** With a workspace, each row offers Open, Rename and Archive. */
 	workspaceId?: string;
+	canRename?: boolean;
 	/** A row was archived; close whatever is showing it. */
 	onArchived?: (item: WorkspaceOutputsPanelItem) => void;
 };
@@ -312,6 +313,7 @@ export function WorkspaceOutputsList({
 	railed = false,
 	now,
 	workspaceId,
+	canRename,
 	onArchived,
 }: WorkspaceOutputsListProps) {
 	return (
@@ -379,6 +381,7 @@ export function WorkspaceOutputsList({
 								{workspaceId && !railed && (item.outputId || gadgetId) ? (
 									<WorkspaceItemMenu
 										workspaceId={workspaceId}
+										canRename={canRename}
 										item={{
 											title: item.title,
 											kindLabel: item.kindLabel,

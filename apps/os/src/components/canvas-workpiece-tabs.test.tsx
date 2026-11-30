@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -228,10 +229,11 @@ describe("workpiece tab keyboard operation", () => {
 });
 
 describe("workpiece tab reordering and menu", () => {
-	function mount() {
+	function mount(canRename = false) {
 		const container = document.createElement("div");
 		document.body.appendChild(container);
 		const root = createRoot(container);
+		const queryClient = new QueryClient();
 		function Harness() {
 			const [opened, setOpened] = useState<CanvasDocSelection[]>([
 				{ type: "output", id: "doc-one" },
@@ -244,6 +246,18 @@ describe("workpiece tab reordering and menu", () => {
 					selectedKey="output:doc-one"
 					gadgets={[]}
 					outputs={outputs}
+					rename={
+						canRename
+							? {
+									workspaceId: "workspace",
+									itemFor: (doc) => ({
+										title: "Q3 Review",
+										kindLabel: "Document",
+										outputId: doc.id,
+									}),
+								}
+							: undefined
+					}
 					onClose={() => {}}
 					onCloseOthers={(key) =>
 						setOpened(opened.filter((doc) => canvasDocKey(doc) === key))
@@ -260,7 +274,13 @@ describe("workpiece tab reordering and menu", () => {
 				/>
 			);
 		}
-		act(() => root.render(<Harness />));
+		act(() =>
+			root.render(
+				<QueryClientProvider client={queryClient}>
+					<Harness />
+				</QueryClientProvider>,
+			),
+		);
 		const order = () =>
 			[...container.querySelectorAll<HTMLElement>('[role="tab"]')].map((tab) =>
 				tab.id.replace("canvas-workpiece-tab-output%3A", ""),
@@ -329,6 +349,53 @@ describe("workpiece tab reordering and menu", () => {
 		expect(entry).toBeDefined();
 		await act(async () => entry!.click());
 		expect(view.order()).toEqual(["doc-two"]);
+		view.unmount();
+	});
+
+	it("focuses Rename from the keyboard menu and keeps composing Enter in the field", async () => {
+		const view = mount(true);
+		const tab = view.container.querySelector<HTMLElement>('[role="tab"]')!;
+		act(() => tab.focus());
+		act(() => {
+			tab.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "F10",
+					shiftKey: true,
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		});
+		const rename = [
+			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((item) => item.textContent === "Rename")!;
+		await act(async () => rename.click());
+		await act(async () => {
+			await new Promise<void>((resolve) =>
+				requestAnimationFrame(() => resolve()),
+			);
+		});
+		const field = view.container.querySelector("input")!;
+		expect(document.activeElement).toBe(field);
+		expect(field.selectionEnd).toBe(field.value.length);
+		expect(
+			field.closest(".canvas-workpiece-tab")?.hasAttribute("draggable"),
+		).toBe(false);
+		act(() => {
+			field.value = "Discard this";
+			field.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					isComposing: true,
+					bubbles: true,
+				}),
+			);
+		});
+		expect(document.activeElement).toBe(field);
+		await press("Escape");
+		const restored = view.container.querySelector('[role="tab"]');
+		expect(document.activeElement).toBe(restored);
+		expect(restored?.textContent).toBe("Q3 Review");
 		view.unmount();
 	});
 });

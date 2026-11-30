@@ -131,6 +131,50 @@ export function useWorkspaceItemActions(
 	return { rename, archive };
 }
 
+export function WorkspaceItemRenameInput({
+	workspaceId,
+	item,
+	onFinish,
+}: {
+	workspaceId: string;
+	item: WorkspaceMenuItem;
+	onFinish: (restoreFocus: boolean) => void;
+}) {
+	const { rename } = useWorkspaceItemActions(workspaceId, item);
+	const finished = useRef(false);
+	const field = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		field.current?.focus();
+		field.current?.select();
+	}, []);
+	const finish = (value: string, restoreFocus: boolean) => {
+		if (finished.current) return;
+		finished.current = true;
+		const name = value.trim();
+		if (name && name !== item.title) rename.mutate(name);
+		onFinish(restoreFocus);
+	};
+	return (
+		<Input
+			aria-label={`Rename ${item.title}`}
+			className="min-w-0 flex-1"
+			size="sm"
+			defaultValue={item.title}
+			maxLength={MAX_WORKSPACE_ITEM_NAME}
+			ref={field}
+			onBlur={(event) => finish(event.currentTarget.value, false)}
+			onKeyDown={(event) => {
+				event.stopPropagation();
+				if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+				if (event.key === "Enter" || event.key === "Escape") {
+					event.preventDefault();
+					finish(event.key === "Enter" ? event.currentTarget.value : "", true);
+				}
+			}}
+		/>
+	);
+}
+
 /**
  * Wraps a Files row with its actions: a "…" button, the same menu on
  * right-click, renaming in place and archiving after a confirmation. A file
@@ -139,6 +183,7 @@ export function useWorkspaceItemActions(
 export function WorkspaceItemMenu({
 	workspaceId,
 	item,
+	canRename = true,
 	onOpen,
 	onArchived,
 	onDraftCreated,
@@ -146,6 +191,7 @@ export function WorkspaceItemMenu({
 }: {
 	workspaceId: string;
 	item: WorkspaceMenuItem;
+	canRename?: boolean;
 	onOpen: () => void;
 	/** The item left the workspace; close whatever was showing it. */
 	onArchived?: () => void;
@@ -210,9 +256,11 @@ export function WorkspaceItemMenu({
 					Update from blueprint <Badge variant="info">Update available</Badge>
 				</Item>
 			)}
-			<Item onClick={startRename}>
-				<PencilSimple size={14} /> Rename
-			</Item>
+			{canRename && (
+				<Item onClick={startRename}>
+					<PencilSimple size={14} /> Rename
+				</Item>
+			)}
 			{item.outputId &&
 				file.entries.map((entry) => (
 					<Item key={entry.key} onClick={entry.onSelect}>
@@ -232,7 +280,7 @@ export function WorkspaceItemMenu({
 					className="workspace-outputs-item"
 					data-workspace-item-menu=""
 				>
-					{renaming ? (
+					{canRename && renaming ? (
 						<Input
 							aria-label={`Rename ${item.title}`}
 							ref={field}

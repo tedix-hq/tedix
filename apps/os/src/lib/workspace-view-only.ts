@@ -11,6 +11,10 @@ export const VIEW_ONLY_CHAT_REASON =
  * the workspace object still refuses a message it may not accept.
  */
 export function useWorkspaceViewOnly(workspaceId: string | null): boolean {
+	return useWorkspaceRole(workspaceId) === "use";
+}
+
+export function useWorkspaceRole(workspaceId: string | null) {
 	const access = useQuery(
 		osQuery.osCollaborators.access.queryOptions({
 			input: { workspaceId: workspaceId ?? "" },
@@ -19,5 +23,5 @@ export function useWorkspaceViewOnly(workspaceId: string | null): boolean {
 			retry: false,
 		}),
 	);
-	return workspaceId !== null && access.data?.role === "use";
+	return workspaceId === null ? undefined : access.data?.role;
 }

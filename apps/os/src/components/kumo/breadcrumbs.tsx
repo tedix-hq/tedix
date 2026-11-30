@@ -1,7 +1,8 @@
 import { Breadcrumbs as KumoBreadcrumbs } from "@cloudflare/kumo/components/breadcrumbs";
+import type { ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
-type BreadcrumbItem = { label: string; href?: string };
+type BreadcrumbItem = { label: string; href?: string; content?: ReactNode };
 
 function BreadcrumbTitle({
 	label,
@@ -61,7 +62,7 @@ export function Breadcrumbs({
 						</KumoBreadcrumbs.Link>
 					) : (
 						<KumoBreadcrumbs.Current key={index}>
-							<BreadcrumbTitle label={item.label} focusable />
+							{item.content ?? <BreadcrumbTitle label={item.label} focusable />}
 						</KumoBreadcrumbs.Current>
 					),
 				])}

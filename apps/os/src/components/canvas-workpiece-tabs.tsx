@@ -39,6 +39,10 @@ import type { OsOutputKind } from "@tedix/api-contract/schemas/os-workspaces";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
+import {
+	WorkspaceItemRenameInput,
+	type WorkspaceMenuItem,
+} from "@/components/workspace-item-menu";
 import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import {
 	outputWorkshopKindLabel,
@@ -266,6 +270,7 @@ export function CanvasWorkpieceTabs({
 	gadgets,
 	outputs,
 	mediaFiles,
+	rename,
 	onClose,
 	onCloseOthers,
 	onMove,
@@ -276,6 +281,10 @@ export function CanvasWorkpieceTabs({
 	gadgets: readonly { id: string; name: string }[];
 	outputs: readonly { id: string; title: string; kind: string }[];
 	mediaFiles?: ReadonlyMap<string, WorkspaceFileMediaKind>;
+	rename?: {
+		workspaceId: string;
+		itemFor: (doc: CanvasWorkpieceSelection) => WorkspaceMenuItem | undefined;
+	};
 	onClose: (key: string) => void;
 	/** Close every tab except this one. */
 	onCloseOthers?: (key: string) => void;
@@ -286,6 +295,8 @@ export function CanvasWorkpieceTabs({
 	const stripRef = useRef<HTMLDivElement>(null);
 	const dragging = useRef<string | null>(null);
 	const [dropKey, setDropKey] = useState<string | null>(null);
+	const [renamingKey, setRenamingKey] = useState<string | null>(null);
+	const menuRenameKey = useRef<string | null>(null);
 	useEffect(() => {
 		const strip = stripRef.current;
 		if (!strip) return;
@@ -358,16 +369,24 @@ export function CanvasWorkpieceTabs({
 			>
 				{opened.map((doc) => {
 					const key = canvasDocKey(doc);
+					const tabId = canvasWorkpieceTabId(doc);
+					const renameItem = rename?.itemFor(doc);
+					const renaming = renameItem && renamingKey === key;
 					const mediaKind =
 						doc.type === "output" ? mediaFiles?.get(doc.id) : undefined;
 					const MediaIcon = mediaKind && WORKSPACE_MEDIA_TYPES[mediaKind].icon;
 					const output = outputs.find((candidate) => candidate.id === doc.id);
-					const title =
+					const gadgetId =
 						doc.type === "gadget"
-							? gadgets.find((candidate) => candidate.id === doc.id)?.name
-							: doc.type === "repository"
-								? `Repository · ${doc.id.slice(0, 8)}`
-								: output?.title;
+							? doc.id
+							: doc.type === "output"
+								? doc.linkedGadgetId
+								: undefined;
+					const gadget = gadgets.find((candidate) => candidate.id === gadgetId);
+					const title =
+						doc.type === "repository"
+							? `Repository · ${doc.id.slice(0, 8)}`
+							: (gadget?.name ?? output?.title);
 					const kind =
 						doc.type === "gadget" ? "gadget" : (output?.kind ?? null);
 					const kindLabel =
@@ -381,13 +400,26 @@ export function CanvasWorkpieceTabs({
 					const accessibleName = `${title ?? "Workpiece"} (${kindLabel}, ${doc.id}${doc.type === "repository" ? `, session ${doc.attemptId}` : ""})`;
 					const selected = key === selectedKey;
 					return (
-						<ContextMenu key={key}>
+						<ContextMenu
+							key={key}
+							onOpenChangeComplete={(open) => {
+								if (!open && menuRenameKey.current === key) {
+									menuRenameKey.current = null;
+									// The menu restores focus to its trigger as it unmounts.
+									requestAnimationFrame(() => setRenamingKey(key));
+								}
+							}}
+						>
 							<ContextMenuTrigger
 								className="canvas-workpiece-tab"
 								data-selected={selected || undefined}
 								data-drop-target={dropKey === key || undefined}
-								draggable={onMove ? true : undefined}
+								draggable={onMove && !renaming ? true : undefined}
 								onDragStart={(event) => {
+									if (renaming) {
+										event.preventDefault();
+										return;
+									}
 									dragging.current = key;
 									event.dataTransfer.effectAllowed = "move";
 									event.dataTransfer.setData("text/plain", key);
@@ -416,14 +448,33 @@ export function CanvasWorkpieceTabs({
 								<TabsTrigger
 									aria-label={accessibleName}
 									aria-controls={CANVAS_WORKPIECE_PANEL_ID}
-									id={canvasWorkpieceTabId(doc)}
+									id={tabId}
 									title={title ?? "Workpiece"}
-									className="min-w-0 flex-1 justify-start gap-1.5 px-2"
+									className={`min-w-0 justify-start gap-1.5 px-2${renaming ? "" : " flex-1"}`}
 									onClick={() => {
 										// Re-tapping the open tab returns to it from the
 										// library or Work pane; the primitive only reports
 										// value changes, so the shell hears this case here.
 										if (selected) onSelect(doc);
+									}}
+									onKeyDown={(event) => {
+										if (
+											event.key !== "ContextMenu" &&
+											!(event.shiftKey && event.key === "F10")
+										)
+											return;
+										event.preventDefault();
+										const tab = event.currentTarget;
+										const { left, bottom } = tab.getBoundingClientRect();
+										tab.dispatchEvent(
+											new MouseEvent("contextmenu", {
+												bubbles: true,
+												cancelable: true,
+												clientX: left,
+												clientY: bottom,
+												button: 2,
+											}),
+										);
 									}}
 									value={key}
 								>
@@ -437,8 +488,27 @@ export function CanvasWorkpieceTabs({
 									) : (
 										<TabKindIcon kind={kind} />
 									)}
-									<span className="truncate">{title ?? "Workpiece"}</span>
+									{!renaming && (
+										<span
+											className="truncate"
+											onDoubleClick={
+												renameItem ? () => setRenamingKey(key) : undefined
+											}
+										>
+											{title ?? "Workpiece"}
+										</span>
+									)}
 								</TabsTrigger>
+								{rename && renaming && (
+									<WorkspaceItemRenameInput
+										workspaceId={rename.workspaceId}
+										item={renameItem}
+										onFinish={(restoreFocus) => {
+											setRenamingKey(null);
+											if (restoreFocus) document.getElementById(tabId)?.focus();
+										}}
+									/>
+								)}
 								<Button
 									aria-label={`Close ${accessibleName}`}
 									className="shrink-0"
@@ -452,6 +522,15 @@ export function CanvasWorkpieceTabs({
 								</Button>
 							</ContextMenuTrigger>
 							<ContextMenuContent>
+								{renameItem && (
+									<ContextMenuItem
+										onClick={() => {
+											menuRenameKey.current = key;
+										}}
+									>
+										Rename
+									</ContextMenuItem>
+								)}
 								<ContextMenuItem onClick={() => onClose(key)}>
 									Close
 								</ContextMenuItem>
