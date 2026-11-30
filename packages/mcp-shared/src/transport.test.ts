@@ -2278,7 +2278,7 @@ describe("validateModernProtocolHeaders", () => {
 		expect(result?.data).toMatchObject({ header: "Mcp-Name", received: null });
 	});
 
-	it("binds skills/get to its skill URI", () => {
+	it("validates the skills/get URI header when supplied", () => {
 		const uri = "skill://tedix/deploy-worker/SKILL.md";
 		expect(
 			validateModernProtocolHeaders({
@@ -2293,6 +2293,16 @@ describe("validateModernProtocolHeaders", () => {
 		expect(
 			validateModernProtocolHeaders({
 				headers: headersWith({ [MCP_METHOD_HEADER]: "skills/get" }),
+				method: "skills/get",
+				params: { uri, _meta: fullMeta },
+			}),
+		).toBeNull();
+		expect(
+			validateModernProtocolHeaders({
+				headers: headersWith({
+					[MCP_METHOD_HEADER]: "skills/get",
+					[MCP_NAME_HEADER]: "skill://tedix/other/SKILL.md",
+				}),
 				method: "skills/get",
 				params: { uri, _meta: fullMeta },
 			})?.code,

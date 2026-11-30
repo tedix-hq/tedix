@@ -55,16 +55,13 @@ export const MCP_NAME_REQUIRED_METHODS: ReadonlySet<string> = new Set([
 /**
  * Subset of {@link MCP_NAME_REQUIRED_METHODS} where inbound validation is
  * validate-only-if-present: header present → must match the body target;
- * header absent → pass. SEP-2663-Final mandates the client-side `Mcp-Name`
- * header for `tasks/*`, but the current SDK v2 core transport only ever sends
- * `Mcp-Name` for `tools/call`, `resources/read`, and `prompts/get` — hard
- * enforcement here would reject every SDK client. Tedix keeps SENDING the
- * header for all name-bound methods (strict outbound, see
- * `apps/mcp/src/subscriptions.ts` and `@tedix/mcp-client-core`) and stays
- * lenient inbound for the methods the SDK never binds.
+ * header absent → pass. The Skills beta does not require the header for
+ * `skills/get`. SDK v2 clients also omit it on task and directory methods.
+ * Tedix still sends it for all name-bound methods.
  */
 export const MCP_NAME_IF_PRESENT_METHODS: ReadonlySet<string> = new Set([
 	"resources/directory/read",
+	"skills/get",
 	...MCP_TASK_METHODS,
 ]);
 
