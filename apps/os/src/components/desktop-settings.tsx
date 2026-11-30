@@ -713,6 +713,15 @@ function ThisMacBody({
 	const version = versionItem(state);
 	const check = checkItem(state);
 	const signIn = state.setup.steps["sign-in"];
+	const organizations = state.setup.organizationProfiles;
+	const accessBusy =
+		state.busy ||
+		Object.values(state.setup.steps).some((step) => Boolean(step.working));
+	const servingOrganization = status.runners.find(
+		(runner) => runner.index === serving,
+	)?.organization;
+	const organizationName = (id: string) =>
+		organizations?.find((org) => org.id === id)?.name ?? orgName(id);
 	const showAccess = state.setup.signedIn && !state.app.localWorkspace;
 	const tasksRow = noRunner
 		? {
@@ -797,9 +806,51 @@ function ThisMacBody({
 
 	return (
 		<>
-			{(showAccess || state.openAtLogin !== undefined) && (
+			{(showAccess ||
+				(organizations && !state.app.localWorkspace) ||
+				state.openAtLogin !== undefined) && (
 				<PanelGroup title="Access and startup">
-					{showAccess ? (
+					{organizations && !state.app.localWorkspace ? (
+						<PanelItem
+							api={api}
+							title="Organizations on this Mac"
+							sub={
+								<span role="status">
+									{signIn?.working ??
+										signIn?.error ??
+										(organizations.length
+											? organizations.map((org) => org.name).join(", ")
+											: "Sign in to an organization to enable its tasks.")}
+								</span>
+							}
+							tone={signIn?.error ? "warn" : undefined}
+							controls={[
+								{
+									label: "Add organization",
+									kind: "plain",
+									command: { type: "setup", action: "add-organization" },
+									disabled: accessBusy || !state.status.cliFound,
+									pending: "Waiting for browser…",
+									key: "add-organization",
+								},
+								...(showAccess
+									? [
+											{
+												label: "Change Tedix access",
+												kind: "quiet" as const,
+												command: {
+													type: "setup" as const,
+													action: "sign-in" as const,
+												},
+												disabled: accessBusy,
+												pending: "Waiting for browser…",
+												key: "change-tedix-access",
+											},
+										]
+									: []),
+							]}
+						/>
+					) : showAccess ? (
 						<PanelItem
 							api={api}
 							title="Tedix access on this Mac"
@@ -842,7 +893,11 @@ function ThisMacBody({
 			<PanelGroup title="Tasks and permissions">
 				{serving !== undefined ? (
 					<SettingsRow
-						description="How this Mac is named on Machines and Work."
+						description={
+							servingOrganization && organizations
+								? `The name used by the machine tools for ${organizationName(servingOrganization)}.`
+								: "How this Mac is named on Machines and Work."
+						}
 						title="Name"
 					>
 						<Input
@@ -867,7 +922,11 @@ function ThisMacBody({
 				{serving !== undefined ? (
 					<SettingsRow
 						description="Tedis are Tedix's own assistants. With this on, a tedi can change files and run commands for a task, in a work folder Tedix sets up for it on this Mac. Commands run as you, so they can reach what your Mac account can. Off: tedis can only read."
-						title="Let tedis edit files and run commands"
+						title={
+							servingOrganization && organizations
+								? `Let ${organizationName(servingOrganization)} tedis edit files and run commands`
+								: "Let tedis edit files and run commands"
+						}
 					>
 						<PanelToggle
 							checked={status.machineWrite}
@@ -887,6 +946,25 @@ function ThisMacBody({
 					title={tasksRow.title}
 					tone={"tone" in tasksRow ? tasksRow.tone : undefined}
 				/>
+				{organizations &&
+					status.runners.map((runner) => (
+						<PanelItem
+							api={api}
+							key={runner.key ?? runner.index}
+							title={`${organizationName(runner.organization)} · ${EXECUTOR_NAMES[runner.executor] ?? runner.executor}`}
+							sub={
+								!runner.enabled
+									? "Off"
+									: state.app.paused
+										? "Paused"
+										: runner.online === true
+											? "Online"
+											: runner.running
+												? "Waiting for organization heartbeat"
+												: "Offline"
+							}
+						/>
+					))}
 				{runnerAttentionRows(status, state.app.paused, EXECUTOR_NAMES).map(
 					(row) => (
 						<PanelItem
@@ -1291,8 +1369,45 @@ function AgentsBody({
 	const { groups, loose } = agentRows(state, api);
 	const help = setupDetails(state);
 	const open = advanced;
+	const organizations = state.setup.organizationProfiles;
 	return (
 		<>
+			{Boolean(organizations?.length) && (
+				<PanelGroup title="Organization">
+					<SettingsRow
+						title="Tasks for"
+						description="Choose which organization's runner settings to edit."
+					>
+						<select
+							aria-label="Organization for tasks"
+							className="rounded-md border border-kumo-line bg-kumo-base px-3 py-1.5 text-sm"
+							disabled={
+								state.busy ||
+								Object.values(state.setup.steps).some((step) =>
+									Boolean(step.working),
+								)
+							}
+							onChange={(event) =>
+								void api
+									.setup("select-organization", event.target.value)
+									.catch(() => {})
+							}
+							value={state.setup.organization}
+						>
+							{!state.setup.organization && (
+								<option value="" disabled>
+									Choose an organization
+								</option>
+							)}
+							{organizations?.map((org) => (
+								<option key={org.id} value={org.id}>
+									{org.name}
+								</option>
+							))}
+						</select>
+					</SettingsRow>
+				</PanelGroup>
+			)}
 			{AGENT_APPS.map(([app, title]) => {
 				const items = groups.get(app) ?? [];
 				if (!items.length) return null;

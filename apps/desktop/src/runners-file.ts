@@ -8,6 +8,8 @@ export interface RunnerEntry {
 	executor: string;
 	organization: string;
 	workspace?: string;
+	repo?: string;
+	rules?: string;
 	enabled: boolean;
 	machineName?: string;
 	machineWriteMode?: string;
@@ -40,6 +42,8 @@ export function readRunners(): RunnerEntry[] {
 		organization: String(runner.organization ?? ""),
 		workspace:
 			typeof runner.workspace === "string" ? runner.workspace : undefined,
+		repo: typeof runner.repo === "string" ? runner.repo : undefined,
+		rules: typeof runner.rules === "string" ? runner.rules : undefined,
 		enabled: runner.enabled !== false,
 		machineName:
 			typeof runner.machineName === "string" ? runner.machineName : undefined,

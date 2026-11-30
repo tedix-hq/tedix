@@ -152,6 +152,45 @@ describe("DesktopSettingsSections", () => {
 		expect(shell.setup).toHaveBeenCalledWith("sign-in", undefined);
 	});
 
+	it("adds organizations in This Mac and selects which organization's runners to edit", async () => {
+		const state = panelState();
+		state.setup.organizationProfiles = [
+			{ id: "org_acme", name: "acme" },
+			{ id: "org_sample", name: "sample" },
+		];
+		state.status.runners = state.setup.organizationProfiles.map(
+			({ id }, index) => ({
+				index,
+				organization: id,
+				executor: "codex",
+				enabled: true,
+				running: true,
+				online: true,
+			}),
+		);
+		const shell = fakeShell(state);
+		window.tedixShell = shell;
+		const mac = render();
+		const tools = render("coding-tools");
+		await flush();
+		expect(mac.textContent).toContain("acme · Codex");
+		expect(mac.textContent).toContain("sample · Codex");
+		const add = [...mac.querySelectorAll("button")].find(
+			(button) => button.textContent?.trim() === "Add organization",
+		);
+		const picker = tools.querySelector("select")!;
+		await act(async () => {
+			add?.click();
+			picker.value = "org_sample";
+			picker.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		expect(shell.setup).toHaveBeenCalledWith("add-organization", undefined);
+		expect(shell.setup).toHaveBeenCalledWith(
+			"select-organization",
+			"org_sample",
+		);
+	});
+
 	it("keeps local recovery beside the runner history links", async () => {
 		window.tedixShell = fakeShell(
 			panelState({

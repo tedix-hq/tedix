@@ -6,6 +6,7 @@
 	"license": "Apache-2.0",
 	"type": "module",
 	"exports": {
+		"./utils/desktop-shell": "./src/utils/desktop-shell.ts",
 		"./utils/runner-problem": "./src/utils/runner-problem.ts",
 		"./utils/agent-memory": "./src/utils/agent-memory.ts",
 		"./utils/work-attempt-run": "./src/utils/work-attempt-run.ts",

@@ -1,6 +1,6 @@
 /// <reference types="bun-types" />
 import { afterAll, expect, mock, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SetupHost } from "./setup";
@@ -9,7 +9,11 @@ import type { RunOptions, RunResult } from "./shell";
 const folder = mkdtempSync(join(tmpdir(), "tedix-task-setup-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 const calls: string[][] = [];
-let authorized = false;
+const saved = new Map<string, string>();
+let current = "";
+const gateway = (name: string) => `https://${name}-unified.mcp.tedix.dev/mcp`;
+const signedInMessage = (name: string) =>
+	`Logged in to workspace "${name}" (${gateway(name)}). Credentials saved.`;
 let approve: (result: RunResult) => void;
 let started: () => void;
 let loginStarted: Promise<void>;
@@ -30,18 +34,26 @@ mock.module("./shell", () => ({
 			started();
 			return result;
 		}
-		if (args.includes("status"))
+		if (args.includes("auth") && args.includes("status")) {
+			const workspace = args.includes("--workspace")
+				? args[args.indexOf("--workspace") + 1]!
+				: current;
+			const org = saved.get(workspace);
 			return {
 				ok: true,
-				output: JSON.stringify(
-					authorized
-						? {
-								wouldUse: "stored-login",
-								storedLogin: { accessToken: { dct: "org_example" } },
-							}
-						: { wouldUse: "none" },
-				),
+				output: JSON.stringify({
+					workspace,
+					workspaces: [...saved].map(([name, org]) => ({
+						name,
+						org,
+						mcpUrl: gateway(name),
+						current: name === current,
+					})),
+					wouldUse: org ? "stored-login" : "none",
+					storedLogin: org ? { org } : null,
+				}),
 			};
+		}
 		return { ok: true, output: "installed" };
 	},
 }));
@@ -74,13 +86,19 @@ const host: SetupHost = {
 	tasksChanged: () => {},
 };
 
-function begin() {
-	authorized = false;
-	calls.length = 0;
-	starts = 0;
+function waitForLogin() {
 	loginStarted = new Promise((resolve) => {
 		started = resolve;
 	});
+}
+
+function begin() {
+	saved.clear();
+	current = "";
+	rmSync(join(folder, "settings.json"), { force: true });
+	calls.length = 0;
+	starts = 0;
+	waitForLogin();
 	return setupAction("run-tasks", "codex", host);
 }
 
@@ -89,8 +107,9 @@ test("one task-enable action waits for authorization then installs and starts wi
 	await loginStarted;
 	expect(starts).toBe(0);
 	expect(calls.some((args) => args.includes("--install"))).toBe(false);
-	authorized = true;
-	approve({ ok: true, output: "Authorized" });
+	saved.set("example", "org_example");
+	current = "example";
+	approve({ ok: true, output: signedInMessage("example") });
 	await enabling;
 	const install = calls.find((args) => args.includes("--install"))!;
 	expect(install[install.indexOf("--organization") + 1]).toBe("org_example");
@@ -104,6 +123,72 @@ test("one task-enable action waits for authorization then installs and starts wi
 	expect(existsSync(join(folder, "no-project"))).toBe(true);
 	expect(starts).toBe(1);
 	expect(setupState().steps["run:codex"]?.done).toBeTruthy();
+});
+
+test("adding another organization enrolls the same tool under its own profile and rules", async () => {
+	writeFileSync(
+		join(folder, "settings.json"),
+		JSON.stringify({ organization: "org_example" }),
+	);
+	writeFileSync(
+		join(folder, "supervisor-runners.json"),
+		JSON.stringify({
+			runners: [
+				{
+					executor: "codex",
+					organization: "org_example",
+					workspace: "example",
+					rules: "example-rules",
+				},
+				{
+					executor: "claude-code",
+					organization: "org_sample",
+					workspace: "sample",
+					rules: "sample-rules",
+				},
+			],
+		}),
+	);
+	saved.clear();
+	saved.set("example", "org_example");
+	current = "example";
+	calls.length = 0;
+	waitForLogin();
+	const adding = setupAction("add-organization", "", host);
+	await loginStarted;
+	saved.set("sample", "org_sample");
+	current = "sample";
+	approve({ ok: true, output: signedInMessage("sample") });
+	await adding;
+	expect(
+		setupState().organizationProfiles.map((profile) => profile.id),
+	).toEqual(["org_example", "org_sample"]);
+	await setupAction("run-tasks", "codex", host);
+	await setupAction("select-organization", "org_example", host);
+	await setupAction("run-tasks", "codex", host);
+	const enrollments = calls.filter((args) => args.includes("enroll"));
+	const installs = calls.filter((args) => args.includes("--install"));
+	expect(enrollments.map((args) => args.slice(0, 4))).toEqual([
+		["--workspace", "sample", "--organization", "org_sample"],
+		["--workspace", "example", "--organization", "org_example"],
+	]);
+	expect(installs.map((args) => args.slice(5))).toEqual(
+		(
+			[
+				["sample", "org_sample", "sample-rules"],
+				["example", "org_example", "example-rules"],
+			] as const
+		).map(([workspace, org, rules]) => [
+			"--workspace",
+			workspace,
+			"--organization",
+			org,
+			"--repo",
+			join(folder, "no-project"),
+			"--rules",
+			rules,
+		]),
+	);
 });
 
 test("denied, unconfirmed and cancelled authorization never installs or starts a runner", async () => {

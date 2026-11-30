@@ -15,6 +15,16 @@ import {
 	ListMcpSignInsResultSchema,
 	type McpAuthorization,
 } from "@tedix/api-contract/schemas/mcp-grant";
+import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
+import {
+	type CliProfile,
+	CONNECT_URL,
+	parseAuthStatus,
+	profileArgs,
+	savedProfiles,
+	sharedProfile,
+	storedLoginEnv,
+} from "./cli-profiles";
 import { type CliState, manageCli, readCli, restoreCli } from "./cli";
 import { codexAccount } from "./codex-account";
 import { checkDevinConnection } from "./devin-connection";
@@ -29,7 +39,7 @@ import {
 } from "./harness-target";
 import type { LocalModelPreferences } from "./local-model-client";
 import { log } from "./log";
-import { readRunners, runnersPath, setRunnerField } from "./runners-file";
+import { readRunners, setRunnerField } from "./runners-file";
 import {
 	configDir,
 	findTedix,
@@ -52,8 +62,6 @@ import {
 	type VerificationTarget,
 	type VerifiedConnection,
 } from "./tool-connection";
-
-const CONNECT_URL = "https://connect.mcp.tedix.dev/mcp";
 
 /**
  * One coding tool the checklist knows. Adding a tool is one entry here.
@@ -437,6 +445,7 @@ export interface SetupState {
 	/** What the live check printed when it did not pass, for "Copy details". */
 	reachDetail: string;
 	organization: string;
+	organizationProfiles: { id: string; name: string }[];
 	tools: ToolRow[];
 	/** What setup found on this Mac, in plain text, for "Copy setup details". */
 	report: string;
@@ -464,7 +473,9 @@ export interface SetupState {
 
 interface Settings {
 	host?: string;
+	organization?: string;
 	repo?: string;
+	organizationRepos?: Record<string, string>;
 	localModels?: LocalModelPreferences;
 	appearance?: "system" | "light" | "dark";
 }
@@ -491,8 +502,8 @@ let appSignIn: AppSignIn = {
 };
 let signedIn = false;
 let loginIdentity = "";
-let organizations: string[] = [];
-let tenant = "";
+let profiles: CliProfile[] = [];
+let activeProfile: CliProfile | undefined;
 let sessionProjects: SetupState["sessionProjects"] = [];
 let sessionsChosen = false;
 let routing: SetupState["routing"];
@@ -611,8 +622,13 @@ function tedix(args: string[], options: Parameters<typeof run>[2] = {}) {
 		});
 	const path = args.includes("setup") ? harnessPath() : toolPath();
 	return run(file, args, {
+		cwd: homedir(),
 		...options,
-		env: { PATH: path, ...options.env },
+		env: {
+			PATH: path,
+			...storedLoginEnv,
+			...options.env,
+		},
 	});
 }
 
@@ -746,50 +762,95 @@ export function plainFailure(detail: string): string {
 	);
 }
 
-async function readSignIn(): Promise<void> {
-	const result = await tedix(["-w", "connect", "auth", "status", "--json"], {
-		timeoutMs: 20_000,
-	});
-	interface Login {
-		loginId?: string;
-		refreshExpiresAt?: string;
-		accessToken?: {
-			sub?: string;
-			dct?: string;
-			selectedOrganizations?: string[];
-		};
-	}
-	let now = false;
-	let login: Login | undefined;
-	try {
-		// Only these fields are read; the output holds no tokens.
-		const status = JSON.parse(result.output) as {
-			wouldUse?: string;
-			storedLogin?: Login | null;
-		};
-		login = status.storedLogin ?? undefined;
-		const expires = login?.refreshExpiresAt;
-		const expired = expires !== undefined && Date.parse(expires) < Date.now();
-		now = status.wouldUse === "stored-login" && !expired;
-	} catch {
-		/* Not signed in, or no command-line tool. */
-	}
-	signedIn = now;
-	loginIdentity = now ? (login?.accessToken?.sub ?? login?.loginId ?? "") : "";
-	tenant = login?.accessToken?.dct ?? "";
-	organizations = login?.accessToken?.selectedOrganizations ?? [];
+const osSlug = (host: string | undefined) =>
+	/^([a-z0-9-]+)\.os\.tedix\.dev$/.exec(host ?? "")?.[1];
+
+function authStatus(workspace?: string) {
+	return tedix(
+		[
+			...(workspace ? ["--workspace", workspace] : []),
+			"auth",
+			"status",
+			"--json",
+		],
+		{ timeoutMs: 20_000 },
+	).then((result) => parseAuthStatus(result.output));
 }
 
-/**
- * The organization new runners work for: the one the Tedix OS view is on
- * when the sign-in covers it, else the one the sign-in was made in.
- */
-function organization(): string {
-	const slug = /^([a-z0-9-]+)\.os\.tedix\.dev$/.exec(
-		settings().host ?? "",
-	)?.[1];
-	const match = slug && organizations.find((id) => id === `org_${slug}`);
-	return match || tenant || organizations[0] || "";
+async function readSignIn(workspace?: string, slug?: string): Promise<void> {
+	const status = await authStatus(workspace);
+	const available = savedProfiles(status);
+	const byOrg = new Map<string, CliProfile>();
+	for (const profile of available) {
+		const prior = byOrg.get(profile.org);
+		if (
+			!prior ||
+			(!sharedProfile(profile) &&
+				(sharedProfile(prior) ||
+					profile.name === workspace ||
+					profile.name === profile.org.replace(/^org_/, "")))
+		)
+			byOrg.set(profile.org, profile);
+	}
+	const { organization: preferred, host } = settings();
+	const hostSlug = slug ?? osSlug(host);
+	const fromHost = available.find(
+		(profile) => profile.name === hostSlug || profile.org === `org_${hostSlug}`,
+	);
+	const current = available.find(
+		(profile) => profile.name === status.workspace,
+	);
+	const target = workspace
+		? current?.org
+		: slug
+			? fromHost?.org
+			: preferred || fromHost?.org || current?.org;
+	const selected = target ? byOrg.get(target) : undefined;
+	const selectedStatus =
+		selected && selected.name !== status.workspace
+			? await authStatus(selected.name)
+			: status;
+	const login = selectedStatus.storedLogin;
+	const expires = login?.refreshExpiresAt;
+	profiles = [...byOrg.values()];
+	activeProfile = selected;
+	signedIn = Boolean(
+		selected &&
+		selectedStatus.wouldUse === "stored-login" &&
+		(login?.org ?? login?.accessToken?.dct) === selected.org &&
+		(!expires || Date.parse(expires) >= Date.now()),
+	);
+	loginIdentity = signedIn
+		? (login?.accessToken?.sub ?? login?.loginId ?? "")
+		: "";
+	const { repo, organizationRepos } = settings();
+	if (signedIn && selected && repo !== undefined) {
+		saveSettings({
+			repo: undefined,
+			organizationRepos: { [selected.org]: repo, ...organizationRepos },
+		});
+	}
+}
+
+const organization = () => activeProfile?.org ?? "";
+
+function scopeArgs(): string[] {
+	return activeProfile ? profileArgs(activeProfile) : [];
+}
+
+function projectFolder(): string | undefined {
+	const saved = settings();
+	const org = organization();
+	return org ? saved.organizationRepos?.[org] : saved.repo;
+}
+
+function saveProjectFolder(repo: string): void {
+	const org = organization();
+	if (org)
+		saveSettings({
+			organizationRepos: { ...settings().organizationRepos, [org]: repo },
+		});
+	else saveSettings({ repo });
 }
 
 /** A kind of task in plain words, from what a routing rule matches. */
@@ -984,8 +1045,7 @@ async function readLocalSignIns(
 	if (!findTedix()) return {};
 	const result = await tedix(
 		[
-			"-w",
-			"connect",
+			...scopeArgs(),
 			"setup",
 			"agents",
 			"--sign-ins",
@@ -1017,10 +1077,7 @@ async function connectCallable(
 	if (!org) return;
 	const discovery = await tedix(
 		[
-			"-w",
-			"connect",
-			"--organization",
-			org,
+			...scopeArgs(),
 			"code",
 			`async () => await discover.search({query: ${JSON.stringify(query)}, limit: 5, includeMetadata: true})`,
 			"--json",
@@ -1058,10 +1115,9 @@ async function callConnect(callable: string, input: unknown): Promise<unknown> {
 	const org = organization();
 	if (!org) return;
 	const source = `async () => await ${callable}(${JSON.stringify(input)})`;
-	const result = await tedix(
-		["-w", "connect", "--organization", org, "code", source, "--json"],
-		{ timeoutMs: 30_000 },
-	);
+	const result = await tedix([...scopeArgs(), "code", source, "--json"], {
+		timeoutMs: 30_000,
+	});
 	if (!result.ok) return;
 	return codeResult(result.output);
 }
@@ -1111,15 +1167,13 @@ async function readConnectionGrants(): Promise<void> {
 	let read = false;
 	const org = organization();
 	const identity = `${loginIdentity}:${org}`;
+	const selectors = scopeArgs();
 	try {
 		if (!signedIn || !org) return;
 		const local = await readLocalSignIns(true);
 		const discovery = await tedix(
 			[
-				"-w",
-				"connect",
-				"--organization",
-				org,
+				...selectors,
 				"code",
 				'async () => await discover.search({query: "list_mcp_authorizations", limit: 5, includeMetadata: true})',
 				"--json",
@@ -1141,10 +1195,9 @@ async function readConnectionGrants(): Promise<void> {
 		if (!tool || !/^[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*$/.test(tool.callable))
 			return;
 		const source = `async () => await ${tool.callable}({resourceUrl: ${JSON.stringify(CONNECT_URL)}, limit: 50, offset: 0})`;
-		const result = await tedix(
-			["-w", "connect", "--organization", org, "code", source, "--json"],
-			{ timeoutMs: 30_000 },
-		);
+		const result = await tedix([...selectors, "code", source, "--json"], {
+			timeoutMs: 30_000,
+		});
 		if (!result.ok) return;
 		const data = ListMcpAuthorizationsResultSchema.parse(
 			codeResult(result.output),
@@ -1229,7 +1282,7 @@ async function readToolFacts(): Promise<void> {
 				connection === "signed-in"
 			) {
 				const profile = await tedix(
-					["-w", "connect", "setup", "agents", `--${tool.id}`, "--verify"],
+					[...scopeArgs(), "setup", "agents", `--${tool.id}`, "--verify"],
 					{
 						env: { PATH: [dirname(command), harnessPath()].join(delimiter) },
 						timeoutMs: 45_000,
@@ -1441,7 +1494,7 @@ function setupReport(tools: ToolRow[]): string {
 			);
 		if (row.note) lines.push(`  Says: ${row.note}`);
 		if (row.detail) lines.push(`  Its answer: ${row.detail}`);
-		for (const kind of ["account", "connect", "verify"]) {
+		for (const kind of ["account", DESKTOP_LINK_TOOL, "verify"]) {
 			const ran = steps[`${kind}:${tool.id}`];
 			if (ran?.error) lines.push(`  Last ${kind} failed: ${clean(ran.error)}`);
 			if (ran?.error && ran.details)
@@ -1466,12 +1519,18 @@ export function setupState(): SetupState {
 		reach,
 		reachDetail,
 		organization: organization(),
+		organizationProfiles: profiles.map((profile) => ({
+			id: profile.org,
+			name: sharedProfile(profile)
+				? profile.org.replace(/^org_/, "")
+				: profile.name,
+		})),
 		tools,
 		report: setupReport(tools),
 		sessionProjects,
 		sessionsChosen,
 		routing,
-		repo: settings().repo ?? "",
+		repo: projectFolder() ?? "",
 		steps,
 		open: appSignIn.state !== "in",
 		desktopApps: {
@@ -1551,6 +1610,8 @@ function checkReach(): Promise<void> {
 		return Promise.resolve();
 	}
 	checking ??= (async () => {
+		const selectors = scopeArgs();
+		const profile = activeProfile?.name;
 		reachWanted = false;
 		reach = "checking";
 		changed();
@@ -1558,10 +1619,14 @@ function checkReach(): Promise<void> {
 		for (let attempt = 0; attempt < 2 && reach === "checking"; attempt++) {
 			if (attempt) await new Promise((resolve) => setTimeout(resolve, 3000));
 			const result = await tedix(
-				["-w", "connect", "mcp", "call", "server/discover"],
+				[...selectors, "mcp", "call", "server/discover"],
 				{ timeoutMs: 20_000 },
 			);
 			output = safe(result.output);
+			if (profile !== activeProfile?.name) {
+				checking = undefined;
+				return checkReach();
+			}
 			let answered = false;
 			try {
 				answered =
@@ -1603,12 +1668,16 @@ export async function refreshSetup(deep: boolean): Promise<void> {
 	if (deep) await refreshShellPath();
 	cli = await readCli();
 	const was = signedIn;
+	const previous = activeProfile?.name;
 	await readSignIn();
+	const switched = previous !== activeProfile?.name;
+	if (switched) reach = "unchecked";
 	changed();
-	if (deep || !agentStatus || signedIn !== was) void readAgentStatus();
+	if (deep || switched || !agentStatus || signedIn !== was)
+		void readAgentStatus();
 	if (deep || (signedIn && !was) || sessionOrganization !== organization())
 		void readSessionProjects();
-	if (deep || (signedIn && !was)) void checkReach();
+	if (deep || switched || (signedIn && !was)) void checkReach();
 }
 
 function classifySignIn(output: string): string {
@@ -1627,9 +1696,10 @@ function classifySignIn(output: string): string {
 async function signInOnMac(
 	key: string,
 	say: (line: string) => void,
+	target?: { org?: string; slug?: string },
 ): Promise<string> {
 	say("Finish authorizing this Mac in your browser…");
-	const result = await tedix(["-w", "connect", "login"], {
+	const result = await tedix(["login"], {
 		env: { TEDIX_DESKTOP_APP: "1" },
 		onLine: say,
 		onStart: (stop) => {
@@ -1638,13 +1708,31 @@ async function signInOnMac(
 		timeoutMs: 15 * 60_000,
 	});
 	if (!result.ok) throw new Error(classifySignIn(result.output));
-	await readSignIn();
-	if (!signedIn) throw new Error("This Mac is not authorized yet. Try again.");
 	if (cancelled.has(key)) throw new Error("Authorization cancelled.");
+	const workspace = / to workspace "([^"\r\n]+)" \(/.exec(result.output)?.[1];
+	if (!workspace)
+		throw new Error(
+			"The command-line tool did not report a saved sign-in. Try again.",
+		);
+	await readSignIn(workspace);
+	const profile = activeProfile;
+	if (
+		!signedIn ||
+		!profile ||
+		sharedProfile(profile) ||
+		(target?.org && profile.org !== target.org) ||
+		(target?.slug && profile.name !== target.slug)
+	) {
+		await readSignIn();
+		throw new Error(
+			"This Mac needs a sign-in for the chosen organization. Update the command-line tool if the problem continues.",
+		);
+	}
+	saveSettings({ organization: profile.org });
 	delete stops[key];
 	delete steps[key]!.address;
 	changed();
-	return "This Mac is authorized.";
+	return `This Mac is authorized for ${profile.name}.`;
 }
 
 /**
@@ -1657,14 +1745,16 @@ export async function appSignInCode(
 	origin: string,
 	key: string,
 ): Promise<string> {
-	await readSignIn();
+	const slug = osSlug(new URL(origin).host);
+	await readSignIn(undefined, slug);
 	if (!signedIn) {
-		await step("sign-in", (say) => signInOnMac("sign-in", say));
-		await refreshSetup(false);
+		await step("sign-in", (say) => signInOnMac("sign-in", say, { slug }));
 	}
-	if (!signedIn) throw new Error("the command-line tool is not signed in");
+	if (!signedIn || !activeProfile)
+		throw new Error("the command-line tool is not signed in");
+	const workspace = activeProfile.name;
 	const result = await tedix(
-		["-w", "connect", "auth", "--", "app-sign-in", origin, key],
+		["--workspace", workspace, "auth", "--", "app-sign-in", origin, key],
 		{ timeoutMs: 60_000 },
 	);
 	const code = result.output
@@ -1681,9 +1771,11 @@ const ACTIONS = [
 	"manage-cli",
 	"restore-cli",
 	"sign-in",
+	"add-organization",
+	"select-organization",
 	"app-sign-in",
 	"cancel",
-	"connect",
+	DESKTOP_LINK_TOOL,
 	"verify",
 	"run-tasks",
 	"choose-folder",
@@ -1726,7 +1818,7 @@ async function readSessionProjects(): Promise<void> {
 	sessionProjects = [];
 	if (!signedIn || !org) return changed();
 	await step("sessions", async () => {
-		const selectors = ["--workspace", "connect", "--organization", org];
+		const selectors = scopeArgs();
 		const source = `async () => {
 			const listed = [];
 			for (let offset = 0; ; offset += 100) {
@@ -1816,7 +1908,11 @@ export async function setupAction(
 	if (action === "check") return refreshSetup(true);
 	if (action === "app-sign-in") return signInToApp();
 	if (action === "open-sign-in") {
-		const pending = /^(account|connect|run):/.test(id) ? steps[id] : undefined;
+		const pending = ["account", DESKTOP_LINK_TOOL, "run"].some((kind) =>
+			id.startsWith(`${kind}:`),
+		)
+			? steps[id]
+			: undefined;
 		const openable =
 			pending && (pending.working || pending.error)
 				? pending.address
@@ -1840,13 +1936,13 @@ export async function setupAction(
 			};
 		else {
 			delete steps.folder;
-			saveSettings({ repo });
+			saveProjectFolder(repo);
 		}
 		return changed();
 	}
 	if (action === "clear-folder") {
 		delete steps.folder;
-		saveSettings({ repo: "" });
+		saveProjectFolder("");
 		return changed();
 	}
 	if (action === "manage-cli" || action === "restore-cli") {
@@ -1855,8 +1951,24 @@ export async function setupAction(
 		);
 		return refreshSetup(false);
 	}
-	if (action === "sign-in") {
-		await step("sign-in", (say) => signInOnMac("sign-in", say));
+	if (action === "select-organization") {
+		if (working() || !profiles.some((profile) => profile.org === id)) return;
+		saveSettings({ organization: id });
+		for (const key of Object.keys(steps))
+			if (key.startsWith("run:")) delete steps[key];
+		return refreshSetup(false);
+	}
+	if (action === "sign-in" || action === "add-organization") {
+		if (working()) return;
+		const profile = activeProfile;
+		const target =
+			action === "sign-in"
+				? { org: profile?.org ?? settings().organization }
+				: undefined;
+		await step("sign-in", (say) => signInOnMac("sign-in", say, target));
+		if (profile?.org !== organization())
+			for (const key of Object.keys(steps))
+				if (key.startsWith("run:") && !steps[key]?.working) delete steps[key];
 		return refreshSetup(false);
 	}
 	if (action === "sessions-on" || action === "sessions-off") {
@@ -1879,16 +1991,14 @@ export async function setupAction(
 		)
 			return;
 		const on = action === "sessions-on";
+		const selectors = scopeArgs();
 		await step(`sessions:${who}`, async () => {
 			if (defaults.length)
 				for (const tool of SESSION_TOOLS) {
 					await must(
 						tedix(
 							[
-								"--workspace",
-								"connect",
-								"--organization",
-								org,
+								...selectors,
 								"setup",
 								"agents",
 								"context",
@@ -1910,10 +2020,7 @@ export async function setupAction(
 				await must(
 					tedix(
 						[
-							"--workspace",
-							"connect",
-							"--organization",
-							org,
+							...selectors,
 							"setup",
 							"agents",
 							"context",
@@ -1948,7 +2055,7 @@ export async function setupAction(
 		// The published plugin ships no hooks; the one inside this app has
 		// them. Swapping plugins keeps the Tedix sign-in, which belongs to the
 		// connection, not the plugin.
-		await step(`connect:${tool.id}`, async (say) => {
+		await step(`${DESKTOP_LINK_TOOL}:${tool.id}`, async (say) => {
 			say(`Replacing the Tedix plugin in ${toolName}…`);
 			const options = { env: probeEnv, timeoutMs: 120_000 };
 			await run(command, ["plugin", "remove", "tedix@tedix-plugins"], options);
@@ -1969,8 +2076,7 @@ export async function setupAction(
 			await must(
 				tedix(
 					[
-						"-w",
-						"connect",
+						...scopeArgs(),
 						"setup",
 						"agents",
 						"--remove",
@@ -1998,16 +2104,13 @@ export async function setupAction(
 			const target = verificationTarget(tool.id, command);
 			say(`Checking a read inside ${tool.name}…`);
 			const output = await must(
-				tedix(
-					["-w", "connect", "setup", "agents", `--${tool.id}`, "--verify"],
-					{
-						env: probeEnv,
-						onStart: (stop) => {
-							stops[`verify:${tool.id}`] = stop;
-						},
-						timeoutMs: 150_000,
+				tedix([...scopeArgs(), "setup", "agents", `--${tool.id}`, "--verify"], {
+					env: probeEnv,
+					onStart: (stop) => {
+						stops[`verify:${tool.id}`] = stop;
 					},
-				),
+					timeoutMs: 150_000,
+				}),
 			);
 			setVerified(tool.id, target);
 			// Only the host's profile result is evidence; never substitute the app login.
@@ -2027,7 +2130,7 @@ export async function setupAction(
 	const connectTool = async (): Promise<boolean> => {
 		if (!tool.signIn || !command || toolFacts[tool.id]?.signInWorks === false)
 			return false;
-		const key = `connect:${tool.id}`;
+		const key = `${DESKTOP_LINK_TOOL}:${tool.id}`;
 		if (steps[key]?.working || steps[`verify:${tool.id}`]?.working)
 			return false;
 		await step(key, async (say) => {
@@ -2057,7 +2160,7 @@ export async function setupAction(
 					else
 						await must(
 							tedix(
-								["-w", "connect", "setup", "agents", tool.add, "--yes"],
+								[...scopeArgs(), "setup", "agents", tool.add, "--yes"],
 								options,
 							),
 						);
@@ -2118,7 +2221,7 @@ export async function setupAction(
 					if (address) say(address);
 				},
 				onStart: (stop) => {
-					stops[`connect:${tool.id}`] = stop;
+					stops[`${DESKTOP_LINK_TOOL}:${tool.id}`] = stop;
 				},
 				timeoutMs: 15 * 60_000,
 			});
@@ -2147,7 +2250,7 @@ export async function setupAction(
 		void readAgentStatus();
 		return;
 	}
-	if (action === "connect") {
+	if (action === DESKTOP_LINK_TOOL) {
 		if (await connectTool()) return readAgentStatus();
 		return;
 	}
@@ -2188,22 +2291,36 @@ export async function setupAction(
 		return readAgentStatus();
 	}
 	if (action === "run-tasks") {
+		if (
+			steps["sign-in"]?.working ||
+			Object.entries(steps).some(
+				([key, ran]) => key.startsWith("run:") && ran.working,
+			)
+		)
+			return;
 		await step(`run:${tool.executor}`, async (say) => {
 			if (!command) throw new Error(`Open ${toolName}, then check again.`);
+			const runKey = `run:${tool.executor}`;
 			await readSignIn();
-			if (!signedIn) await signInOnMac(`run:${tool.executor}`, say);
-			const org = organization();
-			if (!org)
+			const previous = activeProfile;
+			if (!signedIn || !previous || sharedProfile(previous))
+				await signInOnMac(runKey, say, {
+					org: previous?.org ?? settings().organization,
+				});
+			const profile = activeProfile;
+			if (!signedIn || !profile || sharedProfile(profile))
 				throw new Error(
 					"The sign-in names no organization. Sign in again and choose one.",
 				);
-			const orgLabel = org.replace(/^org_/, "");
-			const runKey = `run:${tool.executor}`;
-			const enrollArgs = [
+			const selectors = [
 				"--workspace",
-				"connect",
+				profile.name,
 				"--organization",
-				org,
+				profile.org,
+			];
+			const orgLabel = profile.name;
+			const enrollArgs = [
+				...selectors,
 				"agent",
 				"enroll",
 				"--agent-harness",
@@ -2236,30 +2353,23 @@ export async function setupAction(
 				await new Promise((resolve) => setTimeout(resolve, 5000));
 			}
 			await must(Promise.resolve(enrolled));
-			// An earlier runner on this Mac already says which folder and rules to use.
-			let earlier: { repo?: string; rules?: string } = {};
-			try {
-				earlier =
-					(
-						JSON.parse(readFileSync(runnersPath(), "utf8")) as {
-							runners?: { repo?: string; rules?: string }[];
-						}
-					).runners?.[0] ?? {};
-			} catch {
-				/* No runners yet. */
-			}
+			const sameOrg = readRunners().filter(
+				(runner) => runner.organization === profile.org,
+			);
+			const earlier =
+				sameOrg.find((runner) => runner.executor === tool.executor) ??
+				sameOrg[0];
 			// A project folder is only for code. Without one the runner starts
 			// from an empty folder of its own and gives each task an empty folder.
 			const empty = join(configDir(), "no-project");
 			const chosen =
-				settings().repo || (earlier.repo === empty ? "" : earlier.repo);
+				projectFolder() ?? (earlier?.repo === empty ? "" : earlier?.repo);
 			const repo = chosen || empty;
 			if (chosen) {
 				if (!isCodeProject(repo))
 					throw new Error(
 						"Code tasks need a project folder that holds code managed with Git, and the folder in Settings does not. Under Project folder, choose Use without a folder or another folder, then try again.",
 					);
-				saveSettings({ repo });
 			} else mkdirSync(repo, { recursive: true });
 			await must(
 				tedix(
@@ -2269,13 +2379,10 @@ export async function setupAction(
 						"--executor",
 						tool.executor,
 						"--install",
-						"-w",
-						"connect",
-						"--organization",
-						org,
+						...selectors,
 						"--repo",
 						repo,
-						...(earlier.rules ? ["--rules", earlier.rules] : []),
+						...(earlier?.rules ? ["--rules", earlier.rules] : []),
 					],
 					{ env: probeEnv, onLine: say, timeoutMs: 60_000 },
 				),

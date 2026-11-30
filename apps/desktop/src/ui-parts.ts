@@ -1,3 +1,4 @@
+import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import type { PanelApi, PanelState } from "./api";
 import { icon, type IconName } from "./icons";
 import type { SessionProject, StepRun, ToolRow } from "./setup";
@@ -302,7 +303,11 @@ export const foundTools = (state: PanelState) =>
 	);
 
 export const runnerFor = (state: PanelState, tool: ToolRow) =>
-	state.status.runners.find((runner) => runner.executor === tool.executor);
+	state.status.runners.find(
+		(runner) =>
+			runner.organization === state.setup.organization &&
+			runner.executor === tool.executor,
+	);
 
 /** What one coding tool row says and offers now. */
 export interface ToolView {
@@ -331,7 +336,7 @@ export function toolView(
 		tool.id === "codex" &&
 		tool.desktop &&
 		(tool.hookTrust === "untrusted" || tool.hookTrust === "unknown");
-	const keys = ["account", "connect", "verify"].map(
+	const keys = ["account", DESKTOP_LINK_TOOL, "verify"].map(
 		(kind) => [kind, steps[`${kind}:${tool.id}`]] as const,
 	);
 	const running = view === "tasks" ? steps[`run:${tool.executor}`] : undefined;
@@ -342,7 +347,7 @@ export function toolView(
 		const [kind, ran] = busy;
 		const key = `${kind}:${kind === "run" ? tool.executor : tool.id}`;
 		const browser =
-			(kind === "account" || kind === "connect" || kind === "run") &&
+			(kind === "account" || kind === DESKTOP_LINK_TOOL || kind === "run") &&
 			(ran as StepRun).address?.startsWith("https://");
 		return {
 			sub: "",
@@ -366,7 +371,7 @@ export function toolView(
 		(running?.error ? (["run", running] as const) : undefined);
 	const again: Record<string, Parameters<typeof act>[0]> = {
 		account: "account-sign-in",
-		connect: "connect",
+		[DESKTOP_LINK_TOOL]: DESKTOP_LINK_TOOL,
 		verify: "verify",
 		run: "run-tasks",
 	};
@@ -388,7 +393,7 @@ export function toolView(
 				retry: () =>
 					act(
 						failed[0] === "verify" && tool.connection === "signed-out"
-							? "connect"
+							? DESKTOP_LINK_TOOL
 							: again[failed[0]]!,
 						tool.id,
 					),
@@ -446,7 +451,7 @@ export function toolView(
 				: tool.note,
 			action:
 				tool.canAdd && tool.canSignIn
-					? plain("Connect", "connect", "Connecting…")
+					? plain("Connect", DESKTOP_LINK_TOOL, "Connecting…")
 					: undefined,
 		};
 	if (tool.tedix === "unknown")
@@ -494,7 +499,7 @@ export function toolView(
 									problem.action === "account"
 										? "Sign in as you"
 										: "Sign in again",
-									"connect",
+									DESKTOP_LINK_TOOL,
 									"Signing in…",
 								)
 							: openAgentApp(state, tool),
@@ -508,7 +513,7 @@ export function toolView(
 			...base,
 			ready: false,
 			sub: "",
-			action: plain("Connect", "connect", "Connecting…"),
+			action: plain("Connect", DESKTOP_LINK_TOOL, "Connecting…"),
 		};
 	if (!connected(tool))
 		return {
@@ -701,6 +706,7 @@ export function useForTasks(
 export const otherRunners = (state: PanelState): RunnerRow[] =>
 	state.status.runners.filter(
 		(runner) =>
+			runner.organization === state.setup.organization &&
 			!state.setup.tools.some((tool) => tool.executor === runner.executor),
 	);
 

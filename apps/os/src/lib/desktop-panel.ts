@@ -121,12 +121,19 @@ export const foundTools = (state: PanelState) =>
 	);
 
 export const runnerFor = (state: PanelState, tool: ToolRow) =>
-	state.status.runners.find((runner) => runner.executor === tool.executor);
+	state.status.runners.find(
+		(runner) =>
+			(!state.setup.organizationProfiles ||
+				runner.organization === state.setup.organization) &&
+			runner.executor === tool.executor,
+	);
 
 /** Runner entries for no known tool, such as one for any coding tool. */
 export const otherRunners = (state: PanelState): RunnerRow[] =>
 	state.status.runners.filter(
 		(runner) =>
+			(!state.setup.organizationProfiles ||
+				runner.organization === state.setup.organization) &&
 			!state.setup.tools.some((tool) => tool.executor === runner.executor),
 	);
 
@@ -519,6 +526,12 @@ export function toolView(
 				: runner.problem
 					? "Not running"
 					: "Starting…",
+		};
+	if (state.setup.organizationProfiles && runner.online !== true)
+		return {
+			...base,
+			ready: false,
+			sub: "Waiting for the organization to see this runner online…",
 		};
 	return { ...base, ready: true, sub: "Running tasks" };
 }

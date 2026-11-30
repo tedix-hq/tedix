@@ -781,6 +781,7 @@ export async function main() {
 		// resource. No platform-wide operator grant is required first.
 		let orgSlugArg = options.prompt?.trim();
 		const multiOrganizationLogin =
+			process.env.TEDIX_DESKTOP_APP !== "1" &&
 			!tenant &&
 			!orgSlugArg &&
 			(!options.urlExplicit || isMultiOrganizationMcpUrl(options.url));

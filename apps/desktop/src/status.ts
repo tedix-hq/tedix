@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
 import { open, readdir, readFile, stat } from "node:fs/promises";
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import {
+	type CliProfile,
+	parseAuthStatus,
+	profileArgs,
+	savedProfiles,
+	sharedProfile,
+	storedLoginEnv,
+} from "./cli-profiles";
 import { readRunners, servingRunner } from "./runners-file";
 import { configDir, findTedix, lastLine, run } from "./shell";
 
@@ -353,10 +361,9 @@ const DISPATCHER_HEALTH_CACHE_MS = 60_000;
 
 /** The organization's own record of which local runners reported online. */
 async function dispatcherHealthReports(
-	workspace: string,
-	organization: string,
+	profile: CliProfile,
 ): Promise<DispatcherHealthReport[] | undefined> {
-	const key = `${workspace}\u0000${organization}`;
+	const key = `${profile.name}\u0000${profile.org}`;
 	const cached = dispatcherHealthCache.get(key);
 	if (cached && Date.now() - cached.at < DISPATCHER_HEALTH_CACHE_MS)
 		return cached.reports;
@@ -365,17 +372,14 @@ async function dispatcherHealthReports(
 	const result = await run(
 		tedix,
 		[
-			"--workspace",
-			workspace,
-			"--organization",
-			organization,
+			...profileArgs(profile),
 			"work",
 			"dispatcher-health-list",
 			"--input",
 			"{}",
 			"--json",
 		],
-		{ timeoutMs: 20_000 },
+		{ cwd: homedir(), timeoutMs: 20_000, env: storedLoginEnv },
 	);
 	if (!result.ok) return undefined;
 	try {
@@ -408,8 +412,12 @@ export async function loadStatus(): Promise<Status> {
 		servingIndex: serving?.index,
 		machineName:
 			serving?.machineName ??
-			entries.find((entry) => entry.enabled && entry.machineName)
-				?.machineName ??
+			entries.find(
+				(entry) =>
+					entry.enabled &&
+					entry.organization === serving?.organization &&
+					entry.machineName,
+			)?.machineName ??
 			"",
 		machineWrite: serving?.machineWriteMode === "allow",
 		notes: [],
@@ -436,7 +444,12 @@ export async function loadStatus(): Promise<Status> {
 	const duties = (report.duties ?? []) as Record<string, unknown>[];
 	for (const [index, item] of listed.entries()) {
 		const row = status.runners[index];
-		if (!row || item.executor !== row.executor) continue;
+		if (
+			!row ||
+			item.executor !== row.executor ||
+			item.organization !== row.organization
+		)
+			continue;
 		const folder = join(configDir(), "dispatchers", String(item.runner));
 		row.running = item.running === true;
 		row.key = String(item.runner);
@@ -463,41 +476,53 @@ export async function loadStatus(): Promise<Status> {
 	for (const duty of duties)
 		if (duty.kind === "task" && typeof duty.lastProblem === "string")
 			status.notes.push(`${String(duty.id)}: ${duty.lastProblem}`);
-	const scopes = [
-		...new Set(
-			status.runners
-				.filter((runner) => runner.enabled && runner.key && runner.organization)
-				.map(
-					(runner) =>
-						`${runner.workspace ?? "connect"}\u0000${runner.organization}`,
-				),
-		),
-	];
-	const healthByScope = new Map<string, DispatcherHealthReport[] | undefined>();
-	for (const scope of scopes) {
-		const [workspace, organization] = scope.split("\u0000");
-		healthByScope.set(
-			scope,
-			await dispatcherHealthReports(workspace!, organization!),
-		);
-	}
+	const pending = status.runners.filter(
+		(runner) => runner.enabled && runner.key,
+	);
+	if (!pending.length) return status;
+	const auth = await run(tedix, ["auth", "status", "--json"], {
+		timeoutMs: 20_000,
+		env: storedLoginEnv,
+	});
+	const profiles = savedProfiles(parseAuthStatus(auth.output));
+	const healthByScope = new Map<
+		string,
+		Promise<DispatcherHealthReport[] | undefined>
+	>();
 	const now = Date.now();
 	const reporterId = localReporterId();
-	for (const row of status.runners) {
-		const reports = row.organization
-			? healthByScope.get(
-					`${row.workspace ?? "connect"}\u0000${row.organization}`,
-				)
-			: undefined;
-		if (!reports) continue;
-		const resolved = resolveRunnerOnlineStatus(reports, row, {
-			reporterId,
-			now,
-		});
-		row.healthObservedAt = resolved.healthObservedAt;
-		row.reportedAt = resolved.reportedAt;
-		row.online = resolved.online;
-	}
+	await Promise.all(
+		pending.map(async (row) => {
+			const profile = profiles.find(
+				(profile) => profile.name === row.workspace,
+			);
+			if (
+				!profile ||
+				(!sharedProfile(profile) &&
+					profile.org !== row.organization &&
+					profile.name !== row.organization)
+			)
+				return;
+			const scope = `${row.workspace}\u0000${row.organization}`;
+			let request = healthByScope.get(scope);
+			if (!request) {
+				request = dispatcherHealthReports({
+					...profile,
+					org: row.organization,
+				});
+				healthByScope.set(scope, request);
+			}
+			const reports = await request;
+			if (!reports) return;
+			const resolved = resolveRunnerOnlineStatus(reports, row, {
+				reporterId,
+				now,
+			});
+			row.healthObservedAt = resolved.healthObservedAt;
+			row.reportedAt = resolved.reportedAt;
+			row.online = resolved.online;
+		}),
+	);
 	return status;
 }
 

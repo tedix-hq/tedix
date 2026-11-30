@@ -144,7 +144,9 @@ export function machineToolsIdentity(
 		enabled.find((entry) => entry.executor === "codex") ?? enabled[0];
 	const name =
 		duty?.machineName ??
-		enabled.find((entry) => entry.machineName)?.machineName;
+		enabled.find(
+			(entry) => entry.organization === duty?.organization && entry.machineName,
+		)?.machineName;
 	return {
 		machineName:
 			(name ?? hostname().split(".")[0] ?? "").trim().slice(0, 100) ||

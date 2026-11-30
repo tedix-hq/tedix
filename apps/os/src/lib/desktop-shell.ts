@@ -106,6 +106,8 @@ export interface SetupState {
 	reach: Reach;
 	reachDetail: string;
 	organization: string;
+	/** Absent in Desktop versions without organization selection. */
+	organizationProfiles?: { id: string; name: string }[];
 	tools: ToolRow[];
 	report: string;
 	sessionProjects: SessionProject[];
@@ -126,6 +128,7 @@ export interface RunnerRow {
 	organization: string;
 	enabled: boolean;
 	running: boolean;
+	online?: boolean;
 	key?: string;
 	version?: string;
 	problem?: string;
@@ -192,6 +195,8 @@ export type SetupAction =
 	| "manage-cli"
 	| "restore-cli"
 	| "sign-in"
+	| "add-organization"
+	| "select-organization"
 	| "app-sign-in"
 	| "cancel"
 	| "connect"
