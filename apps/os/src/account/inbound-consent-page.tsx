@@ -63,6 +63,16 @@ import {
 	normalizeConsentPermissions,
 } from "@/shared/consent-permissions";
 
+const CONSENT_STEPS = [
+	{ id: "permissions", label: "Permissions", title: "Choose permissions" },
+	{
+		id: "organizations",
+		label: "Organizations",
+		title: "Choose organizations",
+	},
+	{ id: "review", label: "Review", title: "Review access" },
+] as const;
+
 const PERMISSION_PRESET_DESCRIPTIONS: Record<HumanConsentPreset, string> = {
 	minimal: "Sign in and find your organizations and workspaces.",
 	read: "View data in the organizations you select.",
@@ -592,9 +602,9 @@ function GroupedConsentScreen({
 			active = false;
 		};
 	}, [consentEmail, descope, roleReload]);
-	const [step, setStep] = useState<"permissions" | "organizations" | "review">(
-		"permissions",
-	);
+	const [step, setStep] =
+		useState<(typeof CONSENT_STEPS)[number]["id"]>("permissions");
+	const stepIndex = CONSENT_STEPS.findIndex(({ id }) => id === step);
 	const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
 	const approvedPermissions = selectedConsentPermissions(
 		offeredScopes,
@@ -916,16 +926,31 @@ function GroupedConsentScreen({
 							</PopoverRoot>
 						) : null}
 					</div>
+					<div role="group" aria-label="Consent progress">
+						<Text role="label" tone="secondary">
+							Step {stepIndex + 1} of {CONSENT_STEPS.length}
+						</Text>
+						<ol role="list" className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+							{CONSENT_STEPS.map(({ id, label }) => (
+								<li key={id} aria-current={id === step ? "step" : undefined}>
+									<Text
+										as="span"
+										role="label"
+										tone={id === step ? "default" : "secondary"}
+										weight={id === step ? "semibold" : undefined}
+									>
+										{label}
+									</Text>
+								</li>
+							))}
+						</ol>
+					</div>
 					<CardTitle
 						ref={headingRef}
 						tabIndex={-1}
 						className="type-tedix-dialog"
 					>
-						{step === "organizations"
-							? "Choose organizations"
-							: step === "review"
-								? "Review access"
-								: "Choose permissions"}
+						{CONSENT_STEPS[stepIndex]?.title}
 					</CardTitle>
 					{clientHost ? (
 						<Text role="body" className="wrap-anywhere">
@@ -1234,10 +1259,10 @@ function GroupedConsentScreen({
 						</>
 					) : (
 						<>
-							<div className="flex items-start justify-between gap-3">
+							<div className="flex flex-wrap items-start justify-between gap-2">
 								<Text role="body" tone="secondary">
-									You can remove this access at any time in Connected
-									applications.
+									Authorizing gives this application the access shown below,
+									which you can manage later in Connected applications.
 								</Text>
 								<Badge className="shrink-0" variant="secondary">
 									{isReadOnlyConsentSelection(
@@ -1247,28 +1272,51 @@ function GroupedConsentScreen({
 										: "Selected access"}
 								</Badge>
 							</div>
-							<Surface className="grid gap-0.5 p-3">
-								<Text as="h3" role="body" weight="semibold">
-									Organization access
-								</Text>
+							<Surface className="grid gap-1 p-3">
+								<div className="flex items-center justify-between gap-2">
+									<Text as="h3" role="body" weight="semibold">
+										Organization access
+									</Text>
+									<Button
+										variant="ghost"
+										size="sm"
+										aria-label="Edit organization access"
+										disabled={Boolean(submitting)}
+										onClick={() => setStep("organizations")}
+									>
+										Edit
+									</Button>
+								</div>
 								<Text role="body" className="wrap-anywhere">
 									{selectedOrganizationNames.join(", ")}
 								</Text>
 							</Surface>
-							<Text as="h3" role="body" weight="semibold">
-								Permissions
-							</Text>
+							<div className="flex items-center justify-between gap-2">
+								<Text as="h3" role="body" weight="semibold">
+									Permissions
+								</Text>
+								<Button
+									variant="ghost"
+									size="sm"
+									aria-label="Edit permissions"
+									disabled={Boolean(submitting)}
+									onClick={() => {
+										setPermissionsExpanded(true);
+										setStep("permissions");
+									}}
+								>
+									Edit
+								</Button>
+							</div>
 							<ConsentPermissionGroups permissions={approvedPermissions} />
 							<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
-								{
-									<Button
-										variant="ghost"
-										disabled={Boolean(submitting)}
-										onClick={() => setStep("organizations")}
-									>
-										Back
-									</Button>
-								}
+								<Button
+									variant="ghost"
+									disabled={Boolean(submitting)}
+									onClick={() => setStep("organizations")}
+								>
+									Back
+								</Button>
 								<Button
 									variant="outline"
 									disabled={Boolean(submitting)}

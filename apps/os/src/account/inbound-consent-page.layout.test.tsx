@@ -708,7 +708,7 @@ describe("InboundConsentPage layout", () => {
 		{ protocolScopes: [] },
 		{ protocolScopes: ["offline_access", "openid"] },
 	])(
-		"preserves prior access and submits only the requested protocol scopes on step-up ($protocolScopes)",
+		"preserves prior access when editing from review and submits only the requested protocol scopes on step-up ($protocolScopes)",
 		async ({ protocolScopes }) => {
 			apiMock.getMcpConsentOptions.mockResolvedValue({
 				supportedScopes: [
@@ -745,19 +745,32 @@ describe("InboundConsentPage layout", () => {
 					next,
 				),
 			);
+			expect(
+				container.querySelector('[aria-pressed="true"]')?.textContent,
+			).toBe("Custom");
+			await clickButton("Choose organizations");
+			await clickButton("Review access");
+			expect(
+				container.querySelector('[aria-current="step"]')?.textContent,
+			).toBe("Review");
+			await act(async () =>
+				container
+					.querySelector<HTMLButtonElement>('[aria-label="Edit permissions"]')
+					?.click(),
+			);
+			expect(
+				container.querySelector('[aria-current="step"]')?.textContent,
+			).toBe("Permissions");
 			const individualPermissions = [
 				...container.querySelectorAll("button"),
 			].find((button) =>
 				button.textContent?.includes("Individual permissions"),
 			);
-			expect(individualPermissions?.getAttribute("aria-expanded")).toBe(
-				"false",
-			);
+			expect(individualPermissions?.getAttribute("aria-expanded")).toBe("true");
 			const protocolCount = protocolScopes.length;
 			expect(individualPermissions?.textContent).toContain(
 				`${4 + protocolCount} of ${5 + protocolCount} selected`,
 			);
-			await act(async () => individualPermissions?.click());
 			const permissionLabel = [...container.querySelectorAll("label")].find(
 				(label) => label.textContent === "Create and update MCP apps and tools",
 			);
