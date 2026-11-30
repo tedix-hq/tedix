@@ -119,6 +119,24 @@ function safeErrorClass(message: unknown): string[] | undefined {
 const sqlState = (code: unknown) =>
 	typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
 
+const SCHEMA_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$.]{0,127}$/;
+
+/**
+ * Name the schema object a Postgres "does not exist" error points at. Table,
+ * column and function names are schema identifiers, not data; the thrown text
+ * around them (SQL, bound values) is never returned.
+ */
+function missingSchemaObject(
+	message: string,
+): { kind: string; name: string } | undefined {
+	const match =
+		/\b(column|relation|function|table|type|schema) "([^"\s]{1,128})"(?: of relation "[^"\s]{1,128}")? does not exist/i.exec(
+			message,
+		);
+	if (!match || !SCHEMA_IDENTIFIER.test(match[2]!)) return undefined;
+	return { kind: match[1]!.toLowerCase(), name: match[2]! };
+}
+
 // D1/Drizzle can wrap the transport failure more than once. Keep diagnostics
 // bounded and allowlisted at every level; never emit SQL or bound parameters.
 function safeCauseChain(
@@ -137,6 +155,14 @@ function safeCauseChain(
 			numericCode,
 			// Postgres SQLSTATE: a fixed five-character class code, no thrown text.
 			sqlState: sqlState((cause as { code?: unknown }).code),
+			missingObject: missingSchemaObject(cause.message),
+			// Postgres error fields that name schema objects, never values.
+			pgTable: safeIdentifier((cause as { table?: unknown }).table),
+			pgColumn: safeIdentifier((cause as { column?: unknown }).column),
+			pgConstraint: safeIdentifier(
+				(cause as { constraint?: unknown }).constraint,
+			),
+			pgRoutine: safeIdentifier((cause as { routine?: unknown }).routine),
 			valueRedacted: true,
 		});
 		cause = cause.cause;

@@ -67,3 +67,27 @@ test("compact rows preserve both timing formats and RPC elapsed messages without
 	});
 	expect(row.body).toBeUndefined();
 });
+
+test("procedure failures keep the error name, oRPC code and cause chain", () => {
+	const row = JSON.parse(
+		compactRow({
+			timestamp: 0,
+			source: {
+				event: "tedix.api.procedure",
+				status: "error",
+				procedure: "workItems.startAttempt",
+				name: "DrizzleQueryError",
+				code: "INTERNAL_SERVER_ERROR",
+				message: { chars: 1016, bytes: 1016, sha256: "53bd75fad470490b" },
+				causeChain: [{ sqlState: "42703", missingObject: { kind: "column" } }],
+			},
+		}),
+	);
+	expect(row).toMatchObject({
+		errorName: "DrizzleQueryError",
+		code: "INTERNAL_SERVER_ERROR",
+		messageChars: 1016,
+		causeChain: [{ sqlState: "42703", missingObject: { kind: "column" } }],
+	});
+	expect(row.message).toBeUndefined();
+});

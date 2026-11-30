@@ -1302,6 +1302,14 @@ export function rethrowWorkAdmissionWriteError(error: unknown): never {
 			"Work or executor eligibility changed before Attempt start",
 		],
 		[
+			// The Attempt guard trigger aborts a handed-in Work Item, or a Check
+			// started by the session that handed in the result. That is a refusal
+			// the caller can act on, not a server fault.
+			/waiting on independent review/i,
+			"evaluation_required",
+			"Work is waiting on independent review; a fresh session must run the check",
+		],
+		[
 			/facts exceed admission cap/i,
 			"evaluation_required",
 			"Admission facts exceed the evaluation limit",

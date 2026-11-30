@@ -87,6 +87,30 @@ describe("safeErrorMetadata", () => {
 		expect(JSON.stringify(metadata)).not.toContain("sk_live_abc");
 	});
 
+	it("names the missing Postgres column without logging the query or its values", async () => {
+		const cause = Object.assign(
+			new Error('column "landed_at" does not exist'),
+			{ code: "42703", routine: "errorMissingColumn" },
+		);
+		const error = new Error(
+			'Failed query: select "landed_at" from "work_items" where id = $1\nparams: sk_live_abc',
+			{ cause },
+		);
+		error.name = "DrizzleQueryError";
+
+		const metadata = await safeErrorMetadata(error);
+
+		expect(metadata.causeChain).toMatchObject([
+			{
+				sqlState: "42703",
+				missingObject: { kind: "column", name: "landed_at" },
+				pgRoutine: "errorMissingColumn",
+			},
+		]);
+		expect(JSON.stringify(metadata)).not.toContain("sk_live_abc");
+		expect(JSON.stringify(metadata)).not.toContain("select");
+	});
+
 	it("omits messageClass when no fixed phrase matches", async () => {
 		const metadata = await safeErrorMetadata(new Error("something unrelated"));
 		expect(metadata.messageClass).toBeUndefined();

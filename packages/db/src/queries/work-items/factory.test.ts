@@ -32,6 +32,7 @@ import {
 } from "./crud";
 import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
 import { WorkFactoryError } from "./factory-state";
+import { rethrowWorkAdmissionWriteError } from "./admissions";
 import {
 	deriveWorkItemReadiness,
 	listWorkItemReadinessProjection,
@@ -399,6 +400,19 @@ describe("artifact-neutral work factory", () => {
 		).resolves.toMatchObject({
 			attempt: { runtimeState: "running", executorSessionId: "session-id" },
 		});
+	});
+
+	it("reports a guard-trigger abort for Work waiting on review as a refusal, not a fault", () => {
+		const abort = Object.assign(
+			new Error("Work is waiting on independent review"),
+			{ name: "PostgresError", code: "23514" },
+		);
+		expect(() => rethrowWorkAdmissionWriteError(abort)).toThrow(
+			expect.objectContaining({
+				name: "WorkAdmissionError",
+				rejectionCode: "evaluation_required",
+			}),
+		);
 	});
 
 	it("fences a queued lane start after the same Work version settles", async () => {
