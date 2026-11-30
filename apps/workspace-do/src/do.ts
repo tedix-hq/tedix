@@ -950,7 +950,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			if (this.#ownsOutputs()) return { seeded: false };
 			await this.outputQuery(scope, { op: "initialize" });
 			const outputIds = (tables.os_outputs ?? []).map((row) => String(row.id));
-			await this.#serializeOutput(async () => {
+			await this.#writeOutputs(async () => {
 				this.ctx.storage.transactionSync(() => {
 					for (const [table, rows] of Object.entries(tables))
 						this.importRowsSync(scope, {
@@ -1061,15 +1061,36 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			const operation = query as OutputQuery;
 			if (operation.op === "purge")
 				return this.#serializeOutput(async () => {
+					if (this.#store.get("output-purge-receipt"))
+						return undefined as OutputQueryResult<K>;
+					if (
+						Object.keys(this.#outputTransfers()).length ||
+						["document-transfer-owner:", "incoming-output:"].some(
+							(prefix) =>
+								Array.from(this.ctx.storage.kv.list({ prefix, limit: 1 }))
+									.length > 0,
+						)
+					)
+						throw new Error(
+							"Finish document transfers before purging workspace documents",
+						);
+					// Let a projection already writing to core finish before the caller deletes the index.
+					await this.#publishSerial;
 					this.ctx.storage.transactionSync(() => {
 						purgeWorkspaceDocuments(this.db as TenantStoreDb, scope);
+						this.#store.delete("pending-output-projections");
+						for (const [key] of this.ctx.storage.kv.list({
+							prefix: "output-excerpt:",
+						}))
+							this.#store.delete(key);
+						this.#store.put("output-purge-receipt", true);
 					});
 					return undefined as OutputQueryResult<K>;
 				});
 			if (operation.op === "initialize")
 				return "object" as OutputQueryResult<K>;
 			if (operation.op === "placementPlan")
-				return this.#serializeOutput(async () => {
+				return this.#writeOutputs(async () => {
 					const key = `document-placement:${operation.planId}`;
 					const previous = this.#store.get<DocumentTransfer[]>(key) ?? [];
 					if (
@@ -1090,10 +1111,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					this.#store.put(key, documents);
 					return documents as OutputQueryResult<K>;
 				});
-			if (operation.op === "resources")
-				return this.#serializeOutput(async () => {
-					return executeOutputQuery(this.db as TenantStoreDb, scope, query);
-				});
+			if (operation.op === "resources") {
+				const run = () =>
+					executeOutputQuery(this.db as TenantStoreDb, scope, query);
+				return operation.query.operation === "get" ||
+					operation.query.operation === "find"
+					? this.#serializeOutput(run)
+					: this.#writeOutputs(run);
+			}
 			if (operation.op === "snapshot" || operation.op === "import")
 				throw new Error("Use the output transfer RPC");
 			let outputId =
@@ -1126,9 +1151,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				: operation.op === "create"
 					? operation.revision.id
 					: (operation as OutputQuery<"revise">).params.id;
-			if (excerptRevisionId)
-				this.#store.put(`output-excerpt:${excerptRevisionId}`, excerpt);
 			const write = async () => {
+				if (excerptRevisionId)
+					this.#store.put(`output-excerpt:${excerptRevisionId}`, excerpt);
 				const authorizedQuery: OutputQuery =
 					operation.op === "thin"
 						? {
@@ -1186,7 +1211,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			};
 			const committed = outputId
 				? this.#commitOutput(scope, outputId, write)
-				: write();
+				: operation.op === "rebody"
+					? this.#writeOutputs(write)
+					: write();
 			if (!excerptRevisionId) return committed;
 			// Publishing a revision clears its text. A save that stored no revision
 			// under this id is never published, so its text is cleared here.
@@ -1231,7 +1258,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			await this.#initializeOutputs(scope);
-			return this.#serializeOutput(async () => {
+			return this.#writeOutputs(async () => {
 				if (
 					!transfer.transferId.trim() ||
 					transfer.sourceWorkspaceId !== scope.workspaceId ||
@@ -1324,7 +1351,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
 			await this.#initializeOutputs(scope);
-			return this.#serializeOutput(async () => {
+			return this.#writeOutputs(async () => {
 				const { transfer, snapshot, batches } = payload;
 				if (
 					transfer.targetWorkspaceId !== scope.workspaceId ||
@@ -1502,7 +1529,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					? { ok: true, output }
 					: { ok: false, reason: "not_found" };
 			}
-			const prepared = await this.#serializeOutput(async () => {
+			const prepared = await this.#writeOutputs(async () => {
 				let pending = this.#outputTransfers()[outputId];
 				const owner = this.#store.get<string>(
 					`document-transfer-owner:${outputId}`,
@@ -4647,12 +4674,20 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return next;
 	}
 
+	#writeOutputs<T>(write: () => Promise<T>): Promise<T> {
+		return this.#serializeOutput(async () => {
+			if (this.#store.get("output-purge-receipt"))
+				throw new Error("Workspace documents have been permanently purged");
+			return write();
+		});
+	}
+
 	async #commitOutput<T>(
 		scope: WorkspaceScope,
 		outputId: string,
 		write: () => Promise<T>,
 	): Promise<T> {
-		const written = this.#serializeOutput(async () => {
+		const written = this.#writeOutputs(async () => {
 			if (this.#outputMoving(outputId))
 				throw new Error("Output transfer in progress or output moved");
 			this.#store.put("activity-scope", scope);
@@ -4778,11 +4813,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		outputId: string,
 	): Promise<void> {
 		this.bindScope(scope);
-		if (this.#outputMoving(outputId))
-			throw new Error("Output transfer in progress or output moved");
-		this.#store.put("activity-scope", scope);
-		this.#store.delete(`output-history-through:${outputId}`);
-		await this.#markOutputPending(scope, outputId);
+		await this.#writeOutputs(async () => {
+			if (this.#outputMoving(outputId))
+				throw new Error("Output transfer in progress or output moved");
+			this.#store.put("activity-scope", scope);
+			this.#store.delete(`output-history-through:${outputId}`);
+			await this.#markOutputPending(scope, outputId);
+		});
 		await this.#publishOutput(outputId, Promise.resolve());
 	}
 
@@ -5322,6 +5359,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			assertWorkspaceAuthority: () => this.#initializeOutputs(scope),
 			commitOutput: (outputId, write) =>
 				this.#commitOutput(scope, outputId, write),
+			commitResource: (write) => this.#writeOutputs(write),
 			// Saves through the API notify there; the agent's saves land here.
 			notifyOutputRevision: (notice) =>
 				notifyOutputRevision(

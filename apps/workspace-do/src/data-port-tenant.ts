@@ -331,6 +331,7 @@ export interface TenantDataPortDeps {
 		compatibilityDate?: unknown,
 	) => Promise<void>;
 	commitOutput: <T>(outputId: string, write: () => Promise<T>) => Promise<T>;
+	commitResource: <T>(write: () => Promise<T>) => Promise<T>;
 	/** Tells everyone with the workspace open that a file has a new revision. */
 	notifyOutputRevision: (
 		notice: WorkspaceOutputRevisionNotice,
@@ -1033,27 +1034,32 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 					resourceType: "output",
 					providerResourceId: output.id,
 				};
-				await ensureOsWorkspaceResource(this.deps.tenant, {
-					...key,
-					id: crypto.randomUUID(),
-					slot: `file_${output.id.replaceAll("-", "")}`,
-					connectionScope: "tenant",
-					name: output.title.slice(0, 200),
-					metadata: JSON.stringify({ kind: output.kind }),
-					status: "active",
-					createdByKind: this.deps.actorKind,
-					createdById: actorId,
-					createdAt: now,
-					updatedAt: now,
-				});
-				const row = await findOsWorkspaceTenantResource(this.deps.tenant, key);
-				if (row?.status !== "active" || !row.slot)
-					throw new Error(
-						`"${output.title}" could not be connected to the app`,
+				slot = await this.deps.commitResource(async () => {
+					await ensureOsWorkspaceResource(this.deps.tenant, {
+						...key,
+						id: crypto.randomUUID(),
+						slot: `file_${output.id.replaceAll("-", "")}`,
+						connectionScope: "tenant",
+						name: output.title.slice(0, 200),
+						metadata: JSON.stringify({ kind: output.kind }),
+						status: "active",
+						createdByKind: this.deps.actorKind,
+						createdById: actorId,
+						createdAt: now,
+						updatedAt: now,
+					});
+					const row = await findOsWorkspaceTenantResource(
+						this.deps.tenant,
+						key,
 					);
-				// List screens read the shared copy of the row.
-				await projectOsWorkspaceResource(this.deps.core, row);
-				slot = row.slot;
+					if (row?.status !== "active" || !row.slot)
+						throw new Error(
+							`"${output.title}" could not be connected to the app`,
+						);
+					// List screens read the shared copy of the row.
+					await projectOsWorkspaceResource(this.deps.core, row);
+					return row.slot;
+				});
 			}
 			slots[name] = slot;
 		}

@@ -64,6 +64,7 @@ function port(
 			if (!activated) throw new Error("Workspace activation is required");
 		},
 		commitOutput: unused,
+		commitResource: unused,
 		notifyOutputRevision: unused,
 		...overrides,
 	});
@@ -357,6 +358,7 @@ describe("workspace agent data storage", () => {
 					validateAppSource: unused,
 					assertWorkspaceAuthority: async () => {},
 					commitOutput: unused,
+					commitResource: unused,
 					notifyOutputRevision: unused,
 				}).listResources();
 			const forAna = await list("ana");
@@ -439,6 +441,7 @@ describe("workspace agent data storage", () => {
 					validateAppSource: unused,
 					assertWorkspaceAuthority: async () => {},
 					commitOutput: (_outputId, write) => write(),
+					commitResource: (write) => write(),
 					notifyOutputRevision: async () => {},
 				});
 			const created = await data("turn-1").createOutput({
@@ -554,6 +557,7 @@ describe("workspace agent data storage", () => {
 			validateAppSource: unused,
 			assertWorkspaceAuthority: async () => {},
 			commitOutput: unused,
+			commitResource: unused,
 			notifyOutputRevision: unused,
 		});
 

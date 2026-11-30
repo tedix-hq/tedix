@@ -1442,6 +1442,9 @@ describe("WorkspaceDO", () => {
 			validateAppSource: (files, date) =>
 				validateWorkspaceAppSource(testEnv.LOADER, files, date),
 			assertWorkspaceAuthority: async () => {},
+			commitResource: async () => {
+				throw new Error("Unexpected resource write");
+			},
 			commitOutput: async () => {
 				throw new Error("unused");
 			},
@@ -1808,6 +1811,9 @@ describe("WorkspaceDO", () => {
 			validateAppSource: (source, date) =>
 				validateWorkspaceAppSource(testEnv.LOADER, source, date),
 			assertWorkspaceAuthority: async () => {},
+			commitResource: async () => {
+				throw new Error("Unexpected resource write");
+			},
 			commitOutput: async () => {
 				throw new Error("unused");
 			},
@@ -9886,7 +9892,31 @@ test("purges object documents, revisions and resources in one retryable RPC", as
 	await runInDurableObject(ws, async (_instance, state) => {
 		state.storage.sql.exec("DROP TRIGGER fail_resource_delete");
 	});
-	await ws.outputQuery(purgeScope, { op: "purge" });
+	await runInDurableObject(ws, async (instance) => {
+		const runtime = instance as unknown as WorkspaceRpc;
+		const purged = runtime.outputQuery(purgeScope, { op: "purge" });
+		const lateWrite = runtime.outputQuery(purgeScope, {
+			op: "resources",
+			query: {
+				operation: "create",
+				params: {
+					...purgeScope,
+					id: "late-resource",
+					providerId: "example",
+					connectionScope: "tenant",
+					resourceType: "document",
+					providerResourceId: "late",
+					name: "Late resource",
+					createdByKind: "user",
+					createdById: "u1",
+				},
+			},
+		});
+		await Promise.all([
+			purged,
+			expect(lateWrite).rejects.toThrow("permanently purged"),
+		]);
+	});
 	await ws.outputQuery(purgeScope, { op: "purge" });
 	expect(await ws.outputQuery(purgeScope, { op: "list" })).toEqual([]);
 	expect(
@@ -9902,6 +9932,15 @@ test("purges object documents, revisions and resources in one retryable RPC", as
 		}),
 	).toBeUndefined();
 	await evictDurableObject(ws);
+	await runInDurableObject(ws, async (instance) => {
+		await expect(
+			(instance as unknown as WorkspaceRpc).outputQuery(purgeScope, {
+				op: "update",
+				outputId: "out-doc",
+				patch: { title: "Late edit" },
+			}),
+		).rejects.toThrow("permanently purged");
+	});
 	await ws.outputQuery(purgeScope, { op: "purge" });
 	expect(await ws.outputQuery(purgeScope, { op: "list" })).toEqual([]);
 });
