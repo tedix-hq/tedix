@@ -8180,6 +8180,17 @@
 						"type": "string",
 						"enum": ["low", "medium", "high", "critical"]
 					},
+					"reviewPolicy": {
+						"description": "Post-hand-in policy. Defaults to none for low risk, check for medium risk, and approval for high or critical risk.",
+						"type": "string",
+						"enum": ["none", "check", "review", "approval"]
+					},
+					"approvalReviewerId": {
+						"description": "Person responsible for approval after hand-in. Defaults to the accountable person.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 300
+					},
 					"requiredCapabilities": {
 						"default": [],
 						"maxItems": 100,
@@ -8591,8 +8602,13 @@
 						"type": "string",
 						"maxLength": 10000
 					},
+					"reviewPolicy": {
+						"description": "Raise the review policy at hand-in.",
+						"type": "string",
+						"enum": ["none", "check", "review", "approval"]
+					},
 					"complete": {
-						"description": "Complete this Work revision in the same write as successful settlement.",
+						"description": "Hand in this exact Work revision. The review policy determines whether it completes immediately.",
 						"type": "object",
 						"properties": {
 							"expectedWorkItemVersion": {
@@ -10450,6 +10466,17 @@
 						"type": "string",
 						"enum": ["low", "medium", "high", "critical"]
 					},
+					"reviewPolicy": {
+						"description": "Post-hand-in policy. Defaults to none for low risk, check for medium risk, and approval for high or critical risk.",
+						"type": "string",
+						"enum": ["none", "check", "review", "approval"]
+					},
+					"approvalReviewerId": {
+						"description": "Person responsible for approval after hand-in. Defaults to the accountable person.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 300
+					},
 					"requiredCapabilities": {
 						"default": [],
 						"maxItems": 100,
@@ -10930,6 +10957,10 @@
 					"riskLevel": {
 						"type": "string",
 						"enum": ["low", "medium", "high", "critical"]
+					},
+					"reviewPolicy": {
+						"type": "string",
+						"enum": ["none", "check", "review", "approval"]
 					},
 					"priority": {
 						"type": "string",

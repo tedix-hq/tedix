@@ -110,6 +110,9 @@ vi.mock("@tedix/db/queries/work-graph-steward", () => ({
 	listOrgIdsWithOpenWorkItems: vi.fn().mockResolvedValue([]),
 	runWorkGraphSteward: vi.fn().mockResolvedValue({}),
 }));
+vi.mock("@tedix/db/queries/work-items/hand-in", () => ({
+	recordOverdueWorkReviews: vi.fn().mockResolvedValue(0),
+}));
 afterEach(() => vi.restoreAllMocks());
 
 const emptyBucket = () => ({

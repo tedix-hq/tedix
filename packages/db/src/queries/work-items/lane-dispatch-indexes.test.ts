@@ -54,6 +54,7 @@ describe("lane dispatch indexes", () => {
 			executionContract,
 			generatedColumns,
 			"20261128113748_work_priority",
+			"20261130174254_work_review_policy",
 		])
 			sqlite.exec(
 				readFileSync(
