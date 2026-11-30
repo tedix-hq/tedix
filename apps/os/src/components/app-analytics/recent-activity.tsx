@@ -44,7 +44,7 @@ export function RecentActivitySection({ items }: { items: ActivityItem[] }) {
 					</Badge>
 				</CardTitle>
 			</CardHeader>
-			<CardContent className="px-0">
+			<CardContent flush>
 				<Collection
 					id={activityId}
 					appearance="inline"

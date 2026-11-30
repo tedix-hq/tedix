@@ -165,7 +165,7 @@ export function CodeModeAnalyticsSection({
 					</Badge>
 				</CardTitle>
 			</CardHeader>
-			<CardContent className="space-y-6 px-0">
+			<CardContent flush className="space-y-6">
 				<div className="grid grid-cols-2 gap-4 px-4 sm:grid-cols-4">
 					<CodeModeStatTile
 						label="Executions"

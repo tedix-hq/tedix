@@ -164,7 +164,7 @@ export function EventVolumeTable({
 					</span>
 				</div>
 			</CardHeader>
-			<CardContent className="px-0">
+			<CardContent flush>
 				<Table scrollLabel="Daily event volume">
 					<TableHeader>
 						<TableRow>

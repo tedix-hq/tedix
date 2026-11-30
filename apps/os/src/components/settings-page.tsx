@@ -918,7 +918,7 @@ function PersonalPreferences({
 									</SettingsRow>
 								</SettingsRows>
 							</div>
-							<CardFooter className="justify-end px-0!">
+							<CardFooter flush className="justify-end">
 								{state === "clean" && (
 									<Text role="label" tone="secondary">
 										No unsaved changes

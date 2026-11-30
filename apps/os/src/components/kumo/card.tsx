@@ -30,7 +30,7 @@ function Card({
 			data-slot="card"
 			data-tone={tone}
 			className={cn(
-				"group/card @container/card flex w-full min-w-0 flex-col gap-4 rounded-xl border border-kumo-line py-tedix-card type-tedix-body shadow-none! ring-0 data-[tone=raised]:bg-kumo-elevated data-[tone=raised]:shadow-tedix-raised! data-[size=sm]:gap-3 data-[size=sm]:py-3",
+				"group/card @container/card flex w-full min-w-0 flex-col gap-4 rounded-xl py-tedix-card type-tedix-body shadow-none data-[tone=raised]:bg-kumo-elevated data-[tone=raised]:shadow-tedix-raised data-[size=sm]:gap-3 data-[size=sm]:py-3",
 				className,
 			)}
 			{...props}
@@ -87,12 +87,18 @@ function CardAction({ className, ...props }: ComponentProps<"div">) {
 	);
 }
 
-function CardContent({ className, ...props }: ComponentProps<"div">) {
+/** `flush` drops the horizontal padding so full-bleed rows and tables own theirs. */
+function CardContent({
+	className,
+	flush = false,
+	...props
+}: ComponentProps<"div"> & { flush?: boolean }) {
 	return (
 		<div
 			data-slot="card-content"
 			className={cn(
-				"min-w-0 px-tedix-card group-data-[size=sm]/card:px-3",
+				"min-w-0",
+				!flush && "px-tedix-card group-data-[size=sm]/card:px-3",
 				className,
 			)}
 			{...props}
@@ -100,12 +106,17 @@ function CardContent({ className, ...props }: ComponentProps<"div">) {
 	);
 }
 
-function CardFooter({ className, ...props }: ComponentProps<"div">) {
+function CardFooter({
+	className,
+	flush = false,
+	...props
+}: ComponentProps<"div"> & { flush?: boolean }) {
 	return (
 		<div
 			data-slot="card-footer"
 			className={cn(
-				"flex flex-wrap items-center gap-2 px-tedix-card group-data-[size=sm]/card:px-3",
+				"flex flex-wrap items-center gap-2",
+				!flush && "px-tedix-card group-data-[size=sm]/card:px-3",
 				className,
 			)}
 			{...props}

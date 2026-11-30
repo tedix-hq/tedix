@@ -55,7 +55,7 @@ export function RecentExecutionsSection({
 					</Badge>
 				</CardTitle>
 			</CardHeader>
-			<CardContent className="px-0">
+			<CardContent flush>
 				<Table scrollLabel="Recent code mode executions">
 					<TableHeader>
 						<TableRow>

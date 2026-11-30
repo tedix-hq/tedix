@@ -377,7 +377,7 @@ export function AppAnalyticsPage() {
 								</Badge>
 							</CardTitle>
 						</CardHeader>
-						<CardContent className="px-0">
+						<CardContent flush>
 							<ToolBreakdownTable tools={breakdown.tools} />
 						</CardContent>
 					</Card>
