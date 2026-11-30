@@ -10,6 +10,7 @@ import { IdenticalFailureBudget } from "../../../../../packages/tedi-codemode-co
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { tedis } from "@tedix/db/schema/tedis";
 import { auditEvents } from "@tedix/db/schema/audit-events";
+import { policyPacks } from "@tedix/db/schema/control-plane";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { resolveHumanPolicyReplay } from "../../../../mcp/src/mcp/tenant-human-replay";
@@ -70,6 +71,7 @@ describe("owner policy against a real local D1 facade", () => {
 					tenantToolPolicyMountRevisions,
 					providerProbeReceipts,
 					providerProbeResults,
+					policyPacks,
 				),
 			);
 			const db = createDbClient(createD1Facade(sqlite));
