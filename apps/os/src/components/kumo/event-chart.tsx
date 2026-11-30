@@ -3,5 +3,6 @@
 export {
 	Chart,
 	ChartPalette,
+	TimeseriesChart,
 	type KumoChartOption,
 } from "@cloudflare/kumo/components/chart";
