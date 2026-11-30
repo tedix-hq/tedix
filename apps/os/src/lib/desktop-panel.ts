@@ -91,10 +91,8 @@ export const orgName = (id: string) => id.replace(/^org_/, "");
 export const person = ({ name, email }: { name: string; email: string }) =>
 	name || email || "your account";
 
-/** The public plugin repository, which Claude accepts as a marketplace. */
-export const CLAUDE_MARKETPLACE = "tedix-hq/tedix-plugins";
 export const CLAUDE_PLUGIN_SUB =
-	"Check or sign in to Tedix in Claude under Customize → Connectors → Tedix → Connect.";
+	"Adds the Tedix connector to your Claude account, so chat and Cowork can use it.";
 export const TEDIX_MCP_ADDRESS = "https://connect.mcp.tedix.dev/mcp";
 export const CHATGPT_CHAT_SUB =
 	"Check or sign in to Tedix in your ChatGPT workspace under Plugins → Tedix. To add a custom MCP server, use a workspace that allows it.";
@@ -242,7 +240,7 @@ function openAgentApp(
 	};
 }
 
-const checkAgainDesc = (label = "Check again"): PanelActionDesc => ({
+export const checkAgainDesc = (label = "Check again"): PanelActionDesc => ({
 	label,
 	kind: "quiet",
 	recheck: true,
@@ -250,6 +248,60 @@ const checkAgainDesc = (label = "Check again"): PanelActionDesc => ({
 	pending: "Checking…",
 	key: "check",
 });
+
+/**
+ * What the Claude (Cowork) row says and offers now: Connect opens Claude's
+ * own add-connector dialog with Tedix filled in, and the row says Connected
+ * once the account's connector checks in. `fallback` keeps the plugin file
+ * offer under the row for Claude setups that cannot add a custom connector.
+ */
+export function claudeCoworkView(state: PanelState): {
+	sub: string;
+	connected: boolean;
+	checking: boolean;
+	action?: PanelActionDesc;
+	fallback: boolean;
+} {
+	const connection = state.setup.cowork?.connection ?? "unknown";
+	if (connection === "signed-in")
+		return {
+			sub: "Tedix works in Claude chat and Cowork.",
+			connected: true,
+			checking: false,
+			fallback: false,
+		};
+	if (connection === "checking")
+		return {
+			sub: "Checking…",
+			connected: false,
+			checking: true,
+			fallback: false,
+		};
+	const added = connection === "signed-out";
+	return {
+		sub: added
+			? "Tedix is added to Claude. Connect it under Customize → Connectors → Tedix."
+			: connection === "unknown"
+				? "Connect, then open the Code tab in Claude once so Tedix can check the connection."
+				: CLAUDE_PLUGIN_SUB,
+		connected: false,
+		checking: false,
+		action: added
+			? {
+					label: "Open Connectors",
+					kind: "plain",
+					command: { type: "open", link: "claude-connectors" },
+					key: "cowork:connectors",
+				}
+			: {
+					label: "Connect Claude",
+					kind: "plain",
+					command: { type: "open", link: "connect-claude" },
+					key: "cowork:connect",
+				},
+		fallback: !added,
+	};
+}
 
 /** What one coding tool row says and offers now. */
 export interface ToolView {

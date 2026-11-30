@@ -2,10 +2,9 @@ import type { PanelApi, PanelState } from "./api";
 import { icon, type IconName } from "./icons";
 import {
 	CHATGPT_CHAT_SUB,
-	CLAUDE_PLUGIN_SUB,
 	checkAgain,
 	chatgptChatSteps,
-	claudePluginSteps,
+	claudeCowork,
 	foundTools,
 	keepFocus,
 	namedAgentTool,
@@ -266,20 +265,30 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				below: chatgptChatSteps(),
 			}),
 		);
-	if (desktopApps.claude)
+	if (desktopApps.claude) {
+		const cowork = claudeCowork(now);
 		rows.unshift(
 			row({
 				key: "chat:claude",
 				icon: "bubble",
 				image: now.setup.appIcons?.claude,
 				title: "Claude (Cowork)",
-				sub: CLAUDE_PLUGIN_SUB,
-				control: button("Open Connectors", "plain", () =>
-					tedixShell.open("claude-connectors"),
-				),
-				below: claudePluginSteps(),
+				sub: cowork.sub,
+				control: cowork.connected
+					? el(
+							"span",
+							"controls",
+							done("Connected"),
+							button("Open Claude", "quiet", () =>
+								tedixShell.open("claude-app"),
+							),
+						)
+					: cowork.control,
+				working: cowork.working,
+				below: cowork.below,
 			}),
 		);
+	}
 	for (const [app, id, name] of [
 		["claude", "claude", "Claude Code"],
 		["chatgpt", "codex", "ChatGPT"],

@@ -141,13 +141,29 @@ export function agentGrant(
 	return named.length === 1 ? named[0] : undefined;
 }
 
+/**
+ * The Tedix connector in the Claude account — the row `claude mcp list`
+ * names `claude.ai <name>` — which Claude chat and Cowork call, not the
+ * plugin's own server. `absent`: the account has no Tedix connector row.
+ */
+export function claudeAiConnection(output: string): Connection | "absent" {
+	const line = output
+		.replace(/\x1b\[[0-9;]*m/g, "")
+		.split(/\r?\n/)
+		.find(
+			(row) =>
+				/claude\.ai/i.test(row) &&
+				/https:\/\/connect\.mcp\.tedix\.dev\/mcp(?:[\s)]|$)/.test(row),
+		);
+	if (!line) return "absent";
+	const status = line.split(" - ").at(-1)?.trim() ?? "";
+	if (/needs auth|not connected|failed|error|timed out/i.test(status))
+		return "signed-out";
+	return /connected/i.test(status) ? "signed-in" : "unknown";
+}
+
 export function duplicateClaudeConnection(output: string): boolean {
-	const lines = output.replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n/);
-	return lines.some(
-		(line) =>
-			/claude\.ai/i.test(line) &&
-			/https:\/\/connect\.mcp\.tedix\.dev\/mcp(?:[\s)]|$)/.test(line),
-	);
+	return claudeAiConnection(output) !== "absent";
 }
 
 export type ConnectionProblem = {

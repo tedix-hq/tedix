@@ -52,13 +52,13 @@ import {
 } from "@/lib/desktop-shell";
 import {
 	CHATGPT_CHAT_SUB,
-	CLAUDE_MARKETPLACE,
-	CLAUDE_PLUGIN_SUB,
 	EXECUTOR_NAMES,
 	TEDIX_MCP_ADDRESS,
 	TOOL_APPS,
 	ago,
+	checkAgainDesc,
 	checkItem,
+	claudeCoworkView,
 	foundTools,
 	namedAgentTool,
 	otherRunners,
@@ -655,44 +655,19 @@ function ChatGptChatSteps({ api }: { api: DesktopShellApi }) {
 	);
 }
 
-function ClaudePluginSteps({ api }: { api: DesktopShellApi }) {
+function ClaudeCoworkFallback({ api }: { api: DesktopShellApi }) {
 	return (
-		<div className="grid gap-2">
-			<ol className="m-0 grid list-decimal gap-2 pl-5 text-sm text-kumo-subtle">
-				<li className="flex flex-wrap items-center gap-2">
-					<span>Copy the Tedix plugin address.</span>
-					<CopyButton api={api} text={CLAUDE_MARKETPLACE} />
-				</li>
-				<li className="flex flex-wrap items-center gap-2">
-					<span>
-						In Claude, choose Customize → Plugins → Add marketplace, paste the
-						address and install Tedix.
-					</span>
-					<Button
-						onClick={() => void api.open("claude-app")}
-						size="xs"
-						variant="outline"
-					>
-						Open Claude
-					</Button>
-				</li>
-				<li>
-					In Customize → Connectors, select Tedix and click Connect if Claude
-					asks you to sign in.
-				</li>
-			</ol>
-			<p className="m-0 text-sm text-kumo-subtle">
-				Can’t add a marketplace?{" "}
-				<Button
-					onClick={() => void api.action("save-claude-plugin")}
-					size="xs"
-					variant="link"
-				>
-					Save the plugin file
-				</Button>{" "}
-				and choose Add → Upload plugin in Claude.
-			</p>
-		</div>
+		<p className="m-0 text-sm text-kumo-subtle">
+			Can’t add a connector?{" "}
+			<Button
+				onClick={() => void api.action("save-claude-plugin")}
+				size="xs"
+				variant="link"
+			>
+				Save the plugin file
+			</Button>{" "}
+			and choose Add → Upload plugin in Claude.
+		</p>
 	);
 }
 
@@ -1302,25 +1277,47 @@ function agentRows(
 			],
 			below: <ChatGptChatSteps api={api} />,
 		});
-	if (state.setup.desktopApps.claude)
+	if (state.setup.desktopApps.claude) {
+		const cowork = claudeCoworkView(state);
 		add("claude", {
 			key: "claude-cowork",
 			icon: ChatCircle,
 			image: state.setup.appIcons?.claude,
 			title: "Claude (Cowork)",
-			lines: [<div key="sub">{CLAUDE_PLUGIN_SUB}</div>],
-			controls: [
-				<Button
-					key="connectors"
-					onClick={() => void api.open("claude-connectors")}
-					size="sm"
-					variant="outline"
-				>
-					Open Connectors
-				</Button>,
+			lines: [
+				<div key="sub">
+					{cowork.checking ? (
+						<span className="inline-flex items-center gap-1.5">
+							<CircleNotch className="animate-spin" size={13} />
+							{cowork.sub}
+						</span>
+					) : (
+						cowork.sub
+					)}
+				</div>,
 			],
-			below: <ClaudePluginSteps api={api} />,
+			controls: [
+				cowork.connected ? (
+					<ReadyMark key="ready" label="Connected" />
+				) : cowork.action ? (
+					<PanelButton api={api} desc={cowork.action} key="action" />
+				) : null,
+				cowork.connected ? (
+					<Button
+						key="open"
+						onClick={() => void api.open("claude-app")}
+						size="sm"
+						variant="ghost"
+					>
+						Open Claude
+					</Button>
+				) : cowork.checking ? null : (
+					<PanelButton api={api} desc={checkAgainDesc()} key="check" />
+				),
+			],
+			below: cowork.fallback ? <ClaudeCoworkFallback api={api} /> : null,
 		});
+	}
 	for (const runner of otherRunners(state))
 		loose.push({
 			key: `runner:${runner.executor}`,

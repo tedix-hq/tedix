@@ -143,6 +143,9 @@ const PANEL_LINKS: Record<
 	"install-chatgpt": "https://openai.com/chatgpt/desktop/",
 	"install-claude": "https://claude.com/download",
 	"claude-connectors": "https://claude.ai/customize/connectors",
+	// Claude's own add-custom-connector dialog, filled in for Tedix.
+	"connect-claude":
+		"https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Tedix&connectorUrl=https%3A%2F%2Fconnect.mcp.tedix.dev%2Fmcp",
 	"install-claude-code": "https://claude.com/product/claude-code",
 	"install-codex": "https://openai.com/codex/",
 };

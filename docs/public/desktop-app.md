@@ -63,16 +63,13 @@ provider, Tedix uses the Mac app when its coding tool is ready.
   Mac app. For Codex, review the hooks in **Settings → Hooks** in ChatGPT. In
   Claude Desktop, open the **Code** tab once. Tedix looks for agents again
   when you come back to it; the round arrow next to **Agents** looks at once.
-- **Chat and Cowork in Claude.** The Claude (Cowork) row lists three
-  numbered steps. Choose **Copy** and **Open Claude**. In Claude, choose
-  **Customize → Plugins → Add marketplace**, paste `tedix-hq/tedix-plugins`
-  and install **Tedix**. Then open the plugin's **Connectors** tab and sign
-  in. Claude keeps the plugin up to date. If your organization turns off
-  marketplaces, choose **Save the plugin file** and use **Add → Upload
-  plugin** instead. For local
-  hooks, use the **Claude Code** connection. Plugin availability depends on
-  your Claude account settings. Once Claude chat is signed in to Tedix, the
-  row shows **Connected** instead of the steps.
+- **Chat and Cowork in Claude.** Choose **Connect Claude** on the Claude
+  (Cowork) row. It opens Claude's own add-connector page with Tedix filled
+  in: choose **Add**, then sign in to Tedix when Claude asks. There is
+  nothing to copy or paste. If your Claude plan has no custom connectors,
+  choose **Save the plugin file** and use **Add → Upload plugin** instead.
+  For local hooks, use the **Claude Code** connection. Once the connector is
+  signed in, the row shows **Connected**.
 - **Chat in ChatGPT.** The ChatGPT (Chat) row lists three numbered steps.
   Choose **Copy** and **Open Plugins**. On chatgpt.com, choose **+ → Add
   custom MCP server**, name it Tedix and paste

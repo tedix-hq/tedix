@@ -4,6 +4,7 @@ import {
 	agentConnectionProblem,
 	agentGrant,
 	checkedTedixAccount,
+	claudeAiConnection,
 	claudePluginConnection,
 	duplicateClaudeConnection,
 	devinConnection,
@@ -232,4 +233,38 @@ test("only an unambiguous agent grant is used and an unrelated connector is not 
 		),
 		false,
 	);
+});
+
+test("the Claude account's Tedix connector reports its own sign-in", () => {
+	const list = [
+		"claude.ai Claude Docs: https://api.anthropic.com/v1/pages/mcp - ✔ Connected",
+		"claude.ai Tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - ✔ Connected",
+		"plugin:tedix:tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - ✔ Connected",
+	].join("\n");
+	assert.equal(claudeAiConnection(list), "signed-in");
+	assert.equal(
+		claudeAiConnection(
+			"claude.ai Tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - ✗ needs authentication",
+		),
+		"signed-out",
+	);
+	assert.equal(
+		claudeAiConnection(
+			"claude.ai Other: https://other.example/mcp - Connected",
+		),
+		"absent",
+	);
+	assert.equal(
+		claudeAiConnection(
+			"plugin:tedix:tedix: https://connect.mcp.tedix.dev/mcp - Connected",
+		),
+		"absent",
+	);
+	assert.equal(
+		claudeAiConnection(
+			"claude.ai Tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - something else",
+		),
+		"unknown",
+	);
+	assert.equal(claudeAiConnection("No MCP servers configured"), "absent");
 });

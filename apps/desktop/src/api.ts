@@ -73,6 +73,7 @@ export type PanelLink =
 	| "install-chatgpt"
 	| "install-claude"
 	| "claude-connectors"
+	| "connect-claude"
 	| "claude-app"
 	| "cursor-app"
 	| "devin-app"

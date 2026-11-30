@@ -51,6 +51,7 @@ import {
 import {
 	agentGrant,
 	checkedTedixAccount,
+	claudeAiConnection,
 	claudePluginConnection,
 	duplicateClaudeConnection,
 	type AgentGrant,
@@ -442,6 +443,12 @@ export interface SetupState {
 	/** True while the command-line tool or the sign-in is still to do. */
 	open: boolean;
 	desktopApps: Record<DesktopApp, boolean>;
+	/**
+	 * Tedix in Claude chat and Cowork: the Claude account's connector, as the
+	 * last `claude mcp list` reported it. `absent`: the account has no Tedix
+	 * connector. `unknown`: no Claude command could check it.
+	 */
+	cowork: { connection: Connection | "absent" | "checking" };
 	/** Each installed app's own icon, as an image URL, read from the app. */
 	appIcons: Partial<Record<DesktopApp, string>>;
 	/** True while Tedix looks for apps and checks them. */
@@ -510,6 +517,11 @@ let toolFacts: Record<
 		tedixAccount?: string;
 		providerAccount?: Connection;
 		duplicateConnection?: boolean;
+		/**
+		 * The Claude account's Tedix connector — what chat and Cowork call —
+		 * from `claude mcp list`; `absent` when the account has none.
+		 */
+		coworkConnector?: Connection | "absent";
 		signInWorks: boolean;
 		/** The standalone command, when Tedix uses the Mac app's own tool. */
 		other?: { command: string; version: string; connection?: Connection };
@@ -1253,6 +1265,12 @@ async function readToolFacts(): Promise<void> {
 				duplicateConnection: connections?.ok
 					? duplicateClaudeConnection(connections.output)
 					: undefined,
+				coworkConnector:
+					tool.id === "claude"
+						? connections?.ok
+							? claudeAiConnection(connections.output)
+							: "unknown"
+						: undefined,
 				version,
 				other: other
 					? {
@@ -1492,7 +1510,25 @@ function setupReport(tools: ToolRow[]): string {
 				);
 		}
 	}
+	lines.push(
+		"",
+		`Claude chat and Cowork connector: ${coworkState().connection}`,
+	);
 	return lines.join("\n");
+}
+
+/**
+ * What Claude chat and Cowork can call. The connector belongs to the Claude
+ * account, so only a `claude` command can report it; the desktop app's own
+ * command answers for the account the person uses in Claude.
+ */
+function coworkState(): SetupState["cowork"] {
+	const { command } = harnessTarget("claude");
+	if (!command) return { connection: "unknown" };
+	const facts = toolFacts.claude;
+	if (!facts || facts.command !== command)
+		return { connection: readingStatus ? "checking" : "unknown" };
+	return { connection: facts.coworkConnector ?? "absent" };
 }
 
 export function setupState(): SetupState {
@@ -1531,6 +1567,7 @@ export function setupState(): SetupState {
 			devin: Boolean(desktopAppPath("devin")),
 			opencode: Boolean(desktopAppPath("opencode")),
 		},
+		cowork: coworkState(),
 		appIcons,
 		looking: readingStatus !== undefined,
 	};

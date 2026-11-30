@@ -2,8 +2,11 @@
 
 ## Quick start
 
-1. In Claude, open **Settings**, then **Connectors**, and add a custom connector
-   named **Tedix** with the URL `https://connect.mcp.tedix.dev/mcp`.
+1. In the Tedix Mac app, choose **Connect Claude** on the Claude (Cowork)
+   row; it opens Claude's add-connector dialog with Tedix filled in.
+   Or in Claude, open **Settings**, then **Connectors**, and add a custom
+   connector named **Tedix** with the URL
+   `https://connect.mcp.tedix.dev/mcp`.
 2. Sign in through the browser OAuth flow, pick your organization and review
    the requested access.
 3. Start a new chat and say "Connect my Tedix account".

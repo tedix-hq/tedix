@@ -98,9 +98,10 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   start its browser sign-in. Claude Code and Codex can check the connection
   with a Tedix read. Fresh ChatGPT Work and Claude Code installs use the
   bundled native plugin marketplace, with hook review in the host. For
-  Claude (Cowork), add the `tedix-hq/tedix-plugins` marketplace and install
-  Tedix. If marketplaces are unavailable, save the bundled plugin ZIP for
-  Claude's upload screen. For ChatGPT (Chat), the row gives steps to add
+  Claude (Cowork), **Connect Claude** opens Claude's own add-connector
+  dialog with the Tedix connector filled in, and the row shows Connected
+  once the account's connector checks in. If custom connectors are
+  unavailable, save the bundled plugin ZIP for Claude's upload screen. For ChatGPT (Chat), the row gives steps to add
   `https://connect.mcp.tedix.dev/mcp` as a custom MCP server on chatgpt.com
   (Business or Enterprise workspaces). Both chat rows show Connected once
   that app's own Tedix sign-in is active. Local tasks and session sharing are set up separately in

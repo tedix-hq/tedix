@@ -117,6 +117,12 @@ export interface SetupState {
 	steps: Record<string, StepRun>;
 	open: boolean;
 	desktopApps: Record<DesktopApp, boolean>;
+	/**
+	 * Tedix in Claude chat and Cowork: the Claude account's connector, as the
+	 * last `claude mcp list` reported it. `absent`: the account has no Tedix
+	 * connector. Absent in Desktop versions before this state.
+	 */
+	cowork?: { connection: Connection | "absent" | "checking" };
 	appIcons: Partial<Record<DesktopApp, string>>;
 	looking: boolean;
 	routing?: Routing;
@@ -238,6 +244,7 @@ export type PanelLink =
 	| "install-chatgpt"
 	| "install-claude"
 	| "claude-connectors"
+	| "connect-claude"
 	| "claude-app"
 	| "cursor-app"
 	| "devin-app"
