@@ -150,7 +150,6 @@ describe("truncatePayload", () => {
 			originalType: "object",
 		});
 		expect(JSON.stringify(result).length).toBeLessThanOrEqual(1_000);
-		expect(JSON.stringify(result).length).toBeLessThan(1_500);
 	});
 
 	it("preserves completionEvidence outside the truncated preview", () => {

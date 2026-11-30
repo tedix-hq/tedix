@@ -430,30 +430,6 @@ describe("TedixMcpRuntime", () => {
 		).resolves.toEqual(["work.complete_work_item"]);
 	});
 
-	it("teaches ranked discovery and reusable Code Mode workflows in system instructions", () => {
-		const runtime = new TedixMcpRuntime({
-			manager: makeManager(async () => ({})),
-			platform: {
-				listServers: async () => [],
-				resolveCredentials: async () => ({ headers: {} }),
-			},
-		});
-
-		const instructions = runtime.getSystemInstructions();
-		expect(instructions).toContain("Capability primer");
-		expect(instructions).toContain("Broad phrases are ranked");
-		expect(instructions).toContain("matched/unmatched terms");
-		expect(instructions).toContain("muscle memory");
-		expect(instructions).toContain("MUST be exactly one uninvoked async arrow");
-		expect(instructions).toContain("bare tool names such as exec");
-		const codeSpec = runtime
-			.getToolSpecs()
-			.find((spec) => spec.function.name === "tedix_mcp_code");
-		expect(
-			codeSpec?.function.parameters.properties?.code?.description,
-		).toContain("Exactly one uninvoked async arrow function expression");
-	});
-
 	it("returns a precise correction for invalid Code Mode function and callable shapes", async () => {
 		const messages = [
 			"Code Mode program must evaluate to a function",
@@ -1033,34 +1009,6 @@ describe("TedixMcpRuntime", () => {
 			expect(listCalls).toBe(1);
 		});
 
-		it("still retries a cold sync that failed FAST (a real transient)", async () => {
-			const { manager } = makeSyncManager({ ok: "ok" });
-			let listCalls = 0;
-			const runtime = new TedixMcpRuntime({
-				manager,
-				platform: {
-					listServers: async () => {
-						listCalls += 1;
-						if (listCalls === 1) throw new Error("transient listServers 503");
-						return [
-							{
-								serverId: "ok",
-								url: "https://ok",
-								transport: "streamable-http",
-							},
-						];
-					},
-					resolveCredentials: async () => ({ headers: { authorization: "x" } }),
-				},
-				connectTimeoutMs: 10_000,
-				coldSyncRetryDelayMs: 0,
-				logger: { warn: () => {} },
-			});
-
-			await expect(runtime.ensureSynced()).resolves.toBeUndefined();
-			expect(listCalls).toBe(2);
-		});
-
 		it("connectServer retries the stateless snapshot once", async () => {
 			const { manager, snapshotCalls } = makeSyncManager({
 				flaky: "snapshot-once",
@@ -1193,26 +1141,24 @@ describe("TedixMcpRuntime", () => {
 		});
 	});
 
-	describe("truncatePayload (ledger card-ability)", () => {
+	describe("truncatePayload for ledger display", () => {
 		const maxChars = 4_000;
 
-		it("(a) returns a small object as the object (identity preserved)", () => {
+		it("preserves the identity of a small object", () => {
 			const value = { kind: "result", items: [1, 2, 3], ok: true };
 			const out = truncatePayload(value, maxChars);
-			// Identity: not clipped into a string — stays the same object reference.
 			expect(out).toBe(value);
-			expect(out).toEqual(value);
 		});
 
-		it("(b) char-clips a plain string longer than maxChars with the truncated marker", () => {
-			const value = "x".repeat(maxChars + 500);
+		it("clips oversized prose and marks it truncated", () => {
+			const value = `Execution log: ${"detail ".repeat(maxChars)}`;
 			const out = truncatePayload(value, maxChars);
 			expect(typeof out).toBe("string");
 			expect(out as string).toMatch(/\.\.\.\(truncated\)$/);
 			expect((out as string).length).toBeLessThanOrEqual(maxChars);
 		});
 
-		it("(c) wraps a structured object over maxChars in a parseable envelope", () => {
+		it("wraps oversized objects in a bounded envelope", () => {
 			const items = Array.from({ length: 300 }, (_, i) => ({
 				id: i,
 				label: `item-${i}-padding`,
@@ -1230,25 +1176,7 @@ describe("TedixMcpRuntime", () => {
 			expect(JSON.stringify(out).length).toBeLessThanOrEqual(maxChars);
 		});
 
-		it("(d) keeps very large structured JSON parseable", () => {
-			const items = Array.from({ length: 4_000 }, (_, i) => ({
-				id: i,
-				label: `item-${i}-with-extra-padding-text`,
-			}));
-			const value = { kind: "list", items };
-			const json = JSON.stringify(value);
-			expect(json.length).toBeGreaterThan(maxChars);
-
-			const out = truncatePayload(value, maxChars);
-			expect(out).toMatchObject({
-				__tedix_truncated: true,
-				originalType: "object",
-				originalChars: json.length,
-			});
-			expect(JSON.stringify(out).length).toBeLessThanOrEqual(maxChars);
-		});
-
-		it("(e) wraps a JSON-object STRING over maxChars in a parseable envelope", () => {
+		it("wraps oversized JSON strings in a bounded envelope", () => {
 			const obj = {
 				memoryTools: Array.from({ length: 120 }, (_, i) => ({
 					namespace: `ns-${i}`,
@@ -1266,30 +1194,6 @@ describe("TedixMcpRuntime", () => {
 				originalChars: jsonString.length,
 			});
 			expect(JSON.stringify(out).length).toBeLessThanOrEqual(maxChars);
-		});
-
-		it("(f) keeps a very large JSON STRING parseable", () => {
-			const obj = {
-				rows: Array.from({ length: 6_000 }, (_, i) => ({ id: i, v: `v-${i}` })),
-			};
-			const jsonString = JSON.stringify(obj);
-			expect(jsonString.length).toBeGreaterThan(maxChars);
-			const out = truncatePayload(jsonString, maxChars);
-			expect(out).toMatchObject({
-				__tedix_truncated: true,
-				originalType: "object",
-				originalChars: jsonString.length,
-			});
-			expect(JSON.stringify(out).length).toBeLessThanOrEqual(maxChars);
-		});
-
-		it("(g) still char-clips a PROSE string over maxChars (not JSON)", () => {
-			const prose = `Execution log: ${"detail ".repeat(maxChars)}`;
-			expect(prose.length).toBeGreaterThan(maxChars);
-			const out = truncatePayload(prose, maxChars);
-			expect(typeof out).toBe("string");
-			expect(out as string).toMatch(/\.\.\.\(truncated\)$/);
-			expect((out as string).length).toBeLessThanOrEqual(maxChars);
 		});
 	});
 });

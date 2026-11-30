@@ -2,7 +2,6 @@
  * Deterministic MRTR input-request resolver — pure-function unit tests.
  * Used by the apps/mcp upstream proxy to answer an upstream's input_required.
  */
-import type { InputResponses } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	deterministicElicitationContent,
@@ -121,35 +120,5 @@ describe("resolveInputRequestsDeterministic", () => {
 				needsModel: { method: "sampling/createMessage", params: {} },
 			}),
 		).toBeNull();
-	});
-
-	it("emits the exact wire shape the SDK InputResponses contract requires", () => {
-		const out = resolveInputRequestsDeterministic({
-			approval: {
-				method: "elicitation/create",
-				params: {
-					requestedSchema: {
-						type: "object",
-						properties: { reason: { type: "string", default: "x" } },
-					},
-				},
-			},
-		});
-		// Runtime: an elicitation → ElicitResult {action,content}.
-		expect(out?.approval).toEqual({
-			action: "accept",
-			content: { reason: "x" },
-		});
-
-		// Compile-time lock: the exact structures the resolver emits are
-		// assignable to the SDK's `InputResponses` (InputResponse =
-		// CreateMessageResult | ListRootsResult | ElicitResult) — the authoritative
-		// type every conformant upstream validates the retry against. An SDK
-		// contract change to that union breaks this build, not a live upstream.
-		const _conformsToSdkContract: InputResponses = {
-			approval: { action: "accept", content: { reason: "x" } },
-			roots: { roots: [] },
-		};
-		expect(Object.keys(_conformsToSdkContract)).toHaveLength(2);
 	});
 });

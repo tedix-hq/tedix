@@ -30,16 +30,9 @@ function connectDescription(compactTypes = "") {
 }
 
 describe("code tool description budget", () => {
-	it("keeps the Connect description within 4,000 characters", () => {
-		const { description } = connectDescription();
-		expect(description.length).toBeLessThanOrEqual(
-			MAX_CODEMODE_DESCRIPTION_CHARS,
-		);
-		expect(MAX_CODEMODE_DESCRIPTION_CHARS).toBeLessThanOrEqual(4_000);
-	});
-
 	it("keeps the discovery loop, approvals and result envelope", () => {
 		const { description } = connectDescription();
+		expect(description.length).toBeLessThanOrEqual(4_000);
 		for (const required of [
 			"discover.search",
 			"discover.describe",
