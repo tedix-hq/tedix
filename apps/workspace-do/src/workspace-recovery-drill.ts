@@ -28,6 +28,12 @@ import {
 	type OutputBodyBucket,
 } from "./data-port-tenant";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
+import {
+	gadgetPilotBodyKeys,
+	gadgetPilotKey,
+	prepareGadgetPilot,
+	restoreGadgetPilot,
+} from "./gadget-definition-pilot";
 
 export type WorkspaceRecoveryPhase = "prepare" | "restore" | "verify";
 
@@ -65,6 +71,7 @@ type Receipt =
 			revokedId: string;
 			executionId: string;
 			executionSha256: string;
+			gadgetId?: string;
 	  };
 
 const markerKey = "workspace-recovery-drill-marker";
@@ -228,6 +235,13 @@ export async function runWorkspaceRecoveryDrill(input: {
 				expectedSha256: await sha256Hex(await readOutputBody(bucket, revision)),
 			});
 		}
+		const gadget = await prepareGadgetPilot(
+			shared,
+			ctx.storage,
+			bucket,
+			scope,
+			input.agentId,
+		);
 		await ctx.storage.put(markerKey, witness);
 		const bookmark = await ctx.storage.getCurrentBookmark();
 		const capturedAt = new Date().toISOString();
@@ -238,6 +252,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 				{ title: "After recovery point" },
 			);
 		}
+		await ctx.storage.delete(gadgetPilotKey);
 		await ctx.storage.put(markerKey, "After recovery point");
 		await bucket.put(
 			receiptKey,
@@ -246,11 +261,12 @@ export async function runWorkspaceRecoveryDrill(input: {
 				bookmark,
 				capturedAt,
 				outputs,
-				bodyKeys: [...bodyKeys],
+				bodyKeys: [...bodyKeys, ...gadgetPilotBodyKeys(scope, gadget)],
 				ownerId,
 				revokedId,
 				executionId,
 				executionSha256: execution.sha256,
+				gadgetId: gadget.definition.id,
 			}),
 		);
 		return { state: "prepared", capturedAt } as const;
@@ -318,6 +334,15 @@ export async function runWorkspaceRecoveryDrill(input: {
 		directory.createdById !== input.agentId
 	) {
 		throw new Error("Workspace recovery directory diverged");
+	}
+	if (prior.gadgetId) {
+		await restoreGadgetPilot(
+			shared,
+			ctx.storage,
+			bucket,
+			scope,
+			prior.gadgetId,
+		);
 	}
 	const restored =
 		directory.status === "archived"

@@ -108,6 +108,13 @@ import {
 	mergeOsCollaborationProposal,
 } from "@tedix/db/queries/os-workspaces/collaboration";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
+import {
+	gadgetPilotBodyKeys,
+	gadgetPilotKey,
+	prepareGadgetPilot,
+	readGadgetPilot,
+	restoreGadgetPilot,
+} from "../src/gadget-definition-pilot";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
 	createLoaderSandbox,
@@ -9650,6 +9657,51 @@ test("workspace recovery cannot target a normal workspace object", async () => {
 				crypto.randomUUID(),
 			),
 		).rejects.toThrow("reserved fixture");
+	});
+});
+
+test("recovers gadget code from retained source for both current and pinned revisions", async () => {
+	await seedCore();
+	await testEnv.DB.batch(
+		[osGadgetRevisions, osGadgetCode, osGadgetCodeBlobs].map((table) =>
+			testEnv.DB.prepare(ddl(table)),
+		),
+	);
+	const ws = workspace();
+	await runInDurableObject(ws, async (_instance, { storage }) => {
+		const db = createDbQueryClient(testEnv.DB);
+		const bucket = testEnv.R2_BUCKET;
+		const app = await prepareGadgetPilot(db, storage, bucket, scope, "agent");
+		const id = app.definition.id;
+		const pinned = app.revisions[1]!.revision.id;
+		const latest = await readGadgetPilot(storage, bucket, scope, id);
+		const previous = await readGadgetPilot(storage, bucket, scope, id, pinned);
+		expect(latest?.revision.revision).toBe(2);
+		expect(previous?.revision.revision).toBe(1);
+		expect(previous?.code.files).not.toBe(latest?.code.files);
+		await expect(
+			readGadgetPilot(
+				storage,
+				bucket,
+				{ ...scope, workspaceId: crypto.randomUUID() },
+				id,
+				pinned,
+			),
+		).resolves.toBeUndefined();
+		await bucket.delete(gadgetPilotBodyKeys(scope, app));
+		await expect(
+			readGadgetPilot(storage, bucket, scope, id, pinned),
+		).rejects.toThrow("code body is missing");
+		await storage.delete(gadgetPilotKey);
+		await expect(
+			restoreGadgetPilot(db, storage, bucket, scope, id),
+		).rejects.toThrow("metadata did not restore");
+		await storage.put(gadgetPilotKey, app);
+		await restoreGadgetPilot(db, storage, bucket, scope, id);
+		expect(await readGadgetPilot(storage, bucket, scope, id)).toEqual(latest);
+		expect(await readGadgetPilot(storage, bucket, scope, id, pinned)).toEqual(
+			previous,
+		);
 	});
 });
 
