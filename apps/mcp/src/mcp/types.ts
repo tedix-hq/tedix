@@ -3,6 +3,14 @@
  * Core type definitions for MCP tools, resources, and widgets
  */
 
+export interface ConnectionCredentialReceipt {
+	scope: "personal" | "organization";
+	providerId: string;
+	organizationId: string;
+	connectionInstanceId?: string;
+	account?: "default";
+}
+
 // ============================================================================
 // MCP App Type (subset from API response, not full D1 type)
 // ============================================================================

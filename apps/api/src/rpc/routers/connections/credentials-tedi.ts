@@ -194,6 +194,13 @@ export const fetchTediToken = mcpOrAuthOs.fetchTediToken
 				return {
 					accessToken: resolved.accessToken,
 					scopes: resolved.delegation.requiredScopes,
+					selectedCredential: {
+						scope: "user" as const,
+						organizationId,
+						providerId: resolved.delegation.providerId,
+						userId: resolved.delegation.ownerUserId,
+						connectionInstanceId: resolved.delegation.connectionInstanceId,
+					},
 				};
 			}
 			if (

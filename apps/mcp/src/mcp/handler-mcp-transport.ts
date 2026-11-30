@@ -51,6 +51,8 @@ import { auditConnectionAccountUse } from "./connection-account-audit";
 import {
 	buildCredentialErrorData,
 	buildCredentialRecovery,
+	connectionCredentialReceipt,
+	type ForwardedConnectionCredential,
 	fetchConnectionToken,
 	getClientCredentialsCacheKey,
 	resolveClientCredentialsToken,
@@ -216,6 +218,7 @@ export async function executeMcpTransport(
 			},
 		};
 	let verifiedPolicyToken: string | undefined;
+	let forwardedCredential: ForwardedConnectionCredential | undefined;
 	let probeCredential:
 		| import("@tedix/api-contract/schemas/connections").SelectedConnectionCredential
 		| undefined;
@@ -577,6 +580,11 @@ export async function executeMcpTransport(
 				"{token}",
 				finalToken,
 			);
+			forwardedCredential = {
+				selectedCredential: credentialResult.selectedCredential,
+				headerName: "X-Tedix-Provider-Authorization",
+				headerValue: headers["X-Tedix-Provider-Authorization"]!,
+			};
 		}
 	} else if (config.auth && !toolGateway) {
 		if (config.auth.type === "connection" && config.auth.connectionId) {
@@ -692,6 +700,11 @@ export async function executeMcpTransport(
 			const finalToken =
 				config.auth.encoding === "base64" ? btoa(token) : token;
 			headers[headerName] = template.replace("{token}", finalToken);
+			forwardedCredential = {
+				selectedCredential: credentialResult.selectedCredential,
+				headerName,
+				headerValue: headers[headerName]!,
+			};
 		} else if (config.auth.type === "header" && config.auth.value) {
 			const headerName = config.auth.header ?? "Authorization";
 			headers[headerName] = config.auth.value;
@@ -737,6 +750,10 @@ export async function executeMcpTransport(
 				? `Bearer ${toolGateway.credential}`
 				: toolGateway.credential;
 	}
+	const credentialReceipt = connectionCredentialReceipt(
+		forwardedCredential,
+		headers,
+	);
 
 	if (isDev) {
 		console.log(
@@ -1078,6 +1095,7 @@ export async function executeMcpTransport(
 		if (rpcResult.result?.isError) {
 			return {
 				data: { error: textContent || "Remote MCP tool returned an error" },
+				...(credentialReceipt ? { credentialReceipt } : {}),
 				// Site Builder strips this attestation from tenant tool responses.
 				...(serviceBinding === ctx.env.CMS &&
 				ctx.env.CMS &&
@@ -1241,6 +1259,7 @@ export async function executeMcpTransport(
 			data,
 			status: 200,
 			tokensUsed: usage?.totalTokens,
+			...(credentialReceipt ? { credentialReceipt } : {}),
 			...(readObservation ? { readObservation } : {}),
 		};
 	} catch (error) {

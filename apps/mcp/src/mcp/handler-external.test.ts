@@ -75,6 +75,61 @@ describe("ToolHandler external transport", () => {
 		},
 	);
 
+	it.each([false, true])(
+		"reports the resolved connection only when its header was forwarded (%s)",
+		async (overrideHeader) => {
+			const config: ToolConfig = {
+				transport: "external",
+				method: "GET",
+				baseUrl: "https://example.com",
+				endpoint: "page",
+				auth: {
+					type: "connection",
+					connectionId: "configured",
+					scope: "hybrid",
+				},
+				...(overrideHeader
+					? { staticHeaders: { Authorization: "alternate-header" } }
+					: {}),
+			};
+			globalThis.fetch = vi.fn(async (_url, init) => {
+				expect(new Headers(init?.headers).get("authorization")).toBe(
+					overrideHeader ? "alternate-header" : "Bearer fake-token",
+				);
+				return Response.json({ ok: true });
+			});
+			const result = await executeExternalTransport(
+				{},
+				ctx({ ...config }),
+				config,
+				"page",
+				{
+					fetchConnectionToken: vi.fn(async () => ({
+						token: "fake-token",
+						selectedCredential: {
+							scope: "user" as const,
+							userId: "private-owner",
+							organizationId: "org_1",
+							providerId: "resolved",
+							accountRevisionDigest: "private-digest",
+						},
+					})),
+					fetchOrgConnectionToken: vi.fn(),
+				},
+			);
+			expect(result.credentialReceipt).toEqual(
+				overrideHeader
+					? undefined
+					: {
+							scope: "personal",
+							providerId: "resolved",
+							organizationId: "org_1",
+							account: "default",
+						},
+			);
+		},
+	);
+
 	it("encodes and consumes hyphenated OpenAPI Graph path parameters", async () => {
 		globalThis.fetch = vi.fn(async (url) => {
 			expect(String(url)).toBe(

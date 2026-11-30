@@ -49,6 +49,7 @@ interface FakeRpcResult {
 	data: Record<string, unknown>;
 	tokensUsed?: number;
 	providerConfirmation?: string;
+	credentialReceipt?: import("./handler").RpcToolResult["credentialReceipt"];
 	connectionRecovery?: import("@tedix/mcp-shared/tool-result").ConnectionRecovery;
 	credentialMissing?: true;
 	osGadgetTask?: {
@@ -227,13 +228,26 @@ it("emits reconnect control only for the canonical unexecuted credential outcome
 		connectionRecovery,
 	);
 	expect(missing._meta?.["tedix/credentialMissing"]).toBe(true);
+	const credentialReceipt = {
+		scope: "organization" as const,
+		providerId: "calendar",
+		organizationId: "org-1",
+		connectionInstanceId: connectionRecovery.connectionInstanceId,
+	};
 	const success = await executeTool(
-		makeAgent({ status: 200, data: { ok: true }, connectionRecovery }),
+		makeAgent({
+			status: 200,
+			data: { ok: true },
+			connectionRecovery,
+			credentialReceipt,
+		}),
 		makeTool(),
 		{},
 		options,
 	);
 	expect(success._meta?.["tedix/connectionRecovery"]).toBeUndefined();
+	expect(success._meta?.["com.tedix/credential"]).toEqual(credentialReceipt);
+	expect(success.structuredContent).not.toHaveProperty("credentialReceipt");
 	const arbitrary = await executeTool(
 		makeAgent({
 			status: 403,

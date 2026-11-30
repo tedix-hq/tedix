@@ -65,6 +65,7 @@ import {
 	renderActionReceipt,
 	ACTION_RECEIPT_META_KEY,
 } from "@tedix/api-contract/utils/action-receipt";
+import { CONNECTED_CREDENTIAL_META_KEY } from "./codemode-results";
 import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
 import {
 	mcpInventoryListChangedKinds,
@@ -1526,6 +1527,9 @@ async function executeWithHandler(
 				"openai/toolInvocation/invoking": `Processing ${tool.title}...`,
 				"openai/toolInvocation/invoked": textContent.substring(0, 50),
 				...structuredMetadata,
+				...(result.credentialReceipt
+					? { [CONNECTED_CREDENTIAL_META_KEY]: result.credentialReceipt }
+					: {}),
 				...(ctx.secretEgressDecision
 					? { "com.tedix/security": ctx.secretEgressDecision }
 					: {}),

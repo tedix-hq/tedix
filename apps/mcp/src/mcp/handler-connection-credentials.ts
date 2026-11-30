@@ -17,6 +17,7 @@ import { getApiClient } from "../lib/api-client";
 import { callApiRpc } from "../lib/rpc";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import type { ToolExecutionContext } from "./handler";
+import type { ConnectionCredentialReceipt } from "./types";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
 
@@ -52,6 +53,34 @@ export interface CredentialFetchResult {
 	selectedCredential?: SelectedConnectionCredential;
 	status?: number;
 	detail?: string;
+}
+
+export interface ForwardedConnectionCredential {
+	selectedCredential?: SelectedConnectionCredential;
+	headerName: string;
+	headerValue: string;
+}
+
+export function connectionCredentialReceipt(
+	forwarded: ForwardedConnectionCredential | undefined,
+	headers: Record<string, string>,
+): ConnectionCredentialReceipt | undefined {
+	if (!forwarded?.selectedCredential) return undefined;
+	const selected = forwarded.selectedCredential;
+	const name = forwarded.headerName.toLowerCase();
+	const matches = Object.entries(headers).filter(
+		([key]) => key.toLowerCase() === name,
+	);
+	if (matches.length !== 1 || matches[0]?.[1] !== forwarded.headerValue)
+		return undefined;
+	return {
+		scope: selected.scope === "user" ? "personal" : "organization",
+		providerId: selected.providerId,
+		organizationId: selected.organizationId,
+		...(selected.connectionInstanceId
+			? { connectionInstanceId: selected.connectionInstanceId }
+			: { account: "default" }),
+	};
 }
 
 /** Only an exact account lookup that proved absence can offer continuation. */

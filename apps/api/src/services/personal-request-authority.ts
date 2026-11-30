@@ -368,5 +368,15 @@ export async function resolveRequestPersonalCredential(
 			tediId: input.tediId,
 			conversationId: grant.conversationId,
 		});
-	return { accessToken: token.accessToken, scopes };
+	return {
+		accessToken: token.accessToken,
+		scopes,
+		selectedCredential: {
+			scope: "user" as const,
+			organizationId: input.organizationId,
+			providerId: input.providerId,
+			userId,
+			...(instance ? { connectionInstanceId: instance.id } : {}),
+		},
+	};
 }

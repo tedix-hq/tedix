@@ -29,6 +29,8 @@ import {
 	buildCredentialErrorData,
 	buildCredentialErrorMessage,
 	buildCredentialRecovery,
+	connectionCredentialReceipt,
+	type ForwardedConnectionCredential,
 	fetchConnectionToken,
 	fetchOrgConnectionToken,
 	getClientCredentialsCacheKey,
@@ -194,6 +196,7 @@ export async function executeExternalTransport(
 	// Build headers, then let the request body encoder set Content-Type.
 	const headers: Record<string, string> = {};
 	let delegatedTransportToken: string | undefined;
+	let forwardedCredential: ForwardedConnectionCredential | undefined;
 
 	if (
 		!delegation &&
@@ -235,6 +238,14 @@ export async function executeExternalTransport(
 				status: 401,
 			};
 		delegatedTransportToken = credentialResult.token;
+		forwardedCredential = {
+			selectedCredential: credentialResult.selectedCredential,
+			headerName: delegation.authHeader,
+			headerValue: delegation.authTemplate.replace(
+				"{token}",
+				credentialResult.token,
+			),
+		};
 	} else if (config.auth) {
 		if (config.auth.type === "connection" && config.auth.connectionId) {
 			// _aggregateConnectionLabel is a legacy routing hint for stored
@@ -312,6 +323,11 @@ export async function executeExternalTransport(
 			const finalToken =
 				config.auth.encoding === "base64" ? btoa(token) : token;
 			headers[headerName] = template.replace("{token}", finalToken);
+			forwardedCredential = {
+				selectedCredential: credentialResult.selectedCredential,
+				headerName,
+				headerValue: headers[headerName]!,
+			};
 		} else if (config.auth.type === "header" && config.auth.value) {
 			const headerName = config.auth.header ?? "Authorization";
 			headers[headerName] = config.auth.value;
@@ -356,6 +372,10 @@ export async function executeExternalTransport(
 	applyWorkflowExecutionHeaders(headers, ctx.callerIdentity, {
 		includeTedixProvenance: false,
 	});
+	const credentialReceipt = connectionCredentialReceipt(
+		forwardedCredential,
+		headers,
+	);
 	const explicitQueryParams = consumeNamedParams(
 		params,
 		stringParamsFromConfig(config, "queryParams"),
@@ -511,6 +531,7 @@ export async function executeExternalTransport(
 		return {
 			data: respData,
 			status: resp.status,
+			...(credentialReceipt ? { credentialReceipt } : {}),
 			...(providerMessageId
 				? { providerConfirmation: `gmail-message:${providerMessageId}` }
 				: {}),
@@ -552,7 +573,11 @@ export async function executeExternalTransport(
 				snippet: text.slice(0, 300),
 			};
 		}
-		return { data: sendData, status: sendStatus };
+		return {
+			data: sendData,
+			status: sendStatus,
+			...(credentialReceipt ? { credentialReceipt } : {}),
+		};
 	}
 
 	try {
@@ -732,7 +757,11 @@ export async function executeExternalTransport(
 			data = attachExternalSourceProvenance(data, url, ctx, config);
 		}
 
-		return { data, status };
+		return {
+			data,
+			status,
+			...(credentialReceipt ? { credentialReceipt } : {}),
+		};
 	} catch (error) {
 		if (error instanceof ExternalRequestInputError) {
 			return { data: { error: error.message }, status: 400 };

@@ -257,6 +257,7 @@ export interface ToolExecutionContext<TConfig = unknown> {
 export interface RpcToolResult {
 	data: unknown;
 	status: number;
+	credentialReceipt?: import("./types").ConnectionCredentialReceipt;
 	tokensUsed?: number;
 	/** Trusted adapter-only signal; never synthesized from generic result data. */
 	providerConfirmation?: string;
