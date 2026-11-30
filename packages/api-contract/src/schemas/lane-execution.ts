@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ConfiguredLocalExecutorSchema } from "./local-executor";
 import { ApprovalModeSchema } from "./workspace-agent-access";
 
 export const WORK_DELEGATION_DEFAULTS = {
@@ -18,15 +19,18 @@ const micros = z.number().int().safe().positive();
 export const LaneExecutorSchema = z
 	.object({
 		id: key,
-		kind: z.enum([
-			"codex",
-			"claude",
-			"cursor",
-			"opencode",
-			"devin",
-			"thread-host",
-			"tedi",
-			"skill",
+		kind: z.union([
+			z.enum([
+				"codex",
+				"claude",
+				"cursor",
+				"opencode",
+				"devin",
+				"thread-host",
+				"tedi",
+				"skill",
+			]),
+			ConfiguredLocalExecutorSchema,
 		]),
 		principalType: z.enum(["external_agent", "tedi"]),
 		principalId: key,
@@ -39,15 +43,7 @@ export const LaneExecutorSchema = z
 	.superRefine((value, ctx) => {
 		if (
 			value.kind !== "tedi" &&
-			[
-				"codex",
-				"claude",
-				"cursor",
-				"opencode",
-				"devin",
-				"thread-host",
-			].includes(value.kind) !==
-				(value.principalType === "external_agent")
+			(value.kind !== "skill") !== (value.principalType === "external_agent")
 		)
 			ctx.addIssue({
 				code: "custom",

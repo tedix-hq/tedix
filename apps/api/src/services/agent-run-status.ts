@@ -9,7 +9,7 @@ import type {
 	AgentRun,
 	AgentRunReason,
 } from "@tedix/api-contract/schemas/work-agent-runs";
-import { WorkExecutorSchema } from "@tedix/api-contract/schemas/work-items";
+import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
 	AGENT_RUN_LIST_WINDOW_DAYS,
 	type AgentRunRow,
@@ -30,7 +30,6 @@ export const RUNNER_REPORT_STALE_MS = 300_000;
 const READINESS_LIMIT = 5;
 const DETAIL_LIMIT = 700;
 const SUMMARY_LIMIT = 500;
-const LocalExecutorSchema = WorkExecutorSchema.exclude(["human", "tedi"]);
 
 const RUNNER_WAIT_REASONS: Record<string, string> = {
 	retry: "it will retry the task",
@@ -144,7 +143,9 @@ export function agentRunReason(
 			report.running &&
 			facts.now - Date.parse(report.reportedAt) <= RUNNER_REPORT_STALE_MS,
 	);
-	const localExecutor = LocalExecutorSchema.safeParse(executor).success;
+	const localExecutor =
+		executor === "any-local" ||
+		(executor !== "tedi" && LocalExecutorSchema.safeParse(executor).success);
 	const skip = facts.reports
 		.filter((report) => {
 			const observedAt = Date.parse(report.duty?.skips?.observedAt ?? "");

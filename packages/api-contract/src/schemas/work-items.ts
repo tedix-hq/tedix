@@ -1,4 +1,9 @@
 import * as z from "zod";
+import {
+	BuiltInLocalExecutorSchema,
+	ConfiguredLocalExecutorSchema,
+	LocalExecutorSchema,
+} from "./local-executor";
 import { TaskContractTermsSchema } from "./task-contract-terms";
 import { JsonValueSchema } from "./common";
 import { PersonalAgentContributionSchema } from "./personal-agent-inbound";
@@ -1945,7 +1950,7 @@ export const WorkItemTimestampSchema = z.union([
 	z.iso.date(),
 ]);
 
-export const WorkExecutorSchema = z.enum([
+export const BuiltInWorkExecutorSchema = z.enum([
 	"human",
 	"tedi",
 	"codex",
@@ -1956,20 +1961,11 @@ export const WorkExecutorSchema = z.enum([
 	"thread-host",
 	"any-local",
 ]);
+export const WorkExecutorSchema = z.union([
+	BuiltInWorkExecutorSchema,
+	ConfiguredLocalExecutorSchema,
+]);
 export type WorkExecutor = z.infer<typeof WorkExecutorSchema>;
-
-/** Executors whose assigned Work is ready to dispatch without a planner. */
-export const LANE_READY_EXECUTORS = [
-	"any-local",
-	"codex",
-	"claude-code",
-	"cursor",
-	"opencode",
-	"devin",
-	"thread-host",
-	"tedi",
-	"human",
-] as const satisfies readonly WorkExecutor[];
 
 export function workExecutorReference(executor: string): WorkExecutorReference {
 	return {
@@ -1990,7 +1986,8 @@ export function isLaneReadyExecutorReference(
 	if (executor.type === "human" || executor.type === "tedi") return true;
 	return (
 		executor.type === "external_agent" &&
-		(LANE_READY_EXECUTORS as readonly string[]).includes(executor.id)
+		(executor.id === "any-local" ||
+			LocalExecutorSchema.safeParse(executor.id).success)
 	);
 }
 
@@ -2020,13 +2017,9 @@ export const LaneDispatchPlanSchema = z
 				"GitHub owner/name of the only repository a local runner checkout may claim this Work from; runners whose origin differs skip it.",
 			),
 		executor: z
-			.enum([
-				"codex",
-				"claude-code",
-				"cursor",
-				"opencode",
-				"devin",
-				"thread-host",
+			.union([
+				BuiltInLocalExecutorSchema.exclude(["tedi"]),
+				ConfiguredLocalExecutorSchema,
 			])
 			.optional()
 			.describe(

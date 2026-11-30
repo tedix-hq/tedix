@@ -1,3 +1,4 @@
+import { ConfiguredLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
 	externalAgentProfileSlot,
 	ownHarnessSessionKey,
@@ -129,7 +130,10 @@ function harnessFromSessionPrefix(session: string): string | undefined {
 	const separator = session.indexOf(":");
 	if (separator <= 0) return undefined;
 	const prefix = session.slice(0, separator);
-	return KNOWN_AGENT_HARNESSES.has(prefix) ? prefix : undefined;
+	return KNOWN_AGENT_HARNESSES.has(prefix) ||
+		ConfiguredLocalExecutorSchema.safeParse(prefix).success
+		? prefix
+		: undefined;
 }
 
 /**

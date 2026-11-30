@@ -9,22 +9,15 @@
  * a Work project is also listed among that project's contributors.
  */
 
+import type { WorkAgentSessionHarnessSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+import type { z } from "zod";
 import { sql } from "drizzle-orm";
 import { index, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
 
-export const WORK_AGENT_SESSION_HARNESS_VALUES = [
-	"claude-code",
-	"codex",
-	"cursor",
-	"opencode",
-	"devin",
-	"thread-host",
-	"tedi",
-	"skill",
-] as const;
-export type WorkAgentSessionHarness =
-	(typeof WORK_AGENT_SESSION_HARNESS_VALUES)[number];
+export type WorkAgentSessionHarness = z.infer<
+	typeof WorkAgentSessionHarnessSchema
+>;
 
 export const WORK_AGENT_SESSION_STATE_VALUES = [
 	"needs_you",
@@ -94,9 +87,7 @@ export const workAgentSessions = sqliteTable(
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		/** Canonical Tedix user id of the human who runs the session. */
 		userId: text("user_id").notNull(),
-		harness: text("harness", {
-			enum: WORK_AGENT_SESSION_HARNESS_VALUES,
-		}).notNull(),
+		harness: text("harness").$type<WorkAgentSessionHarness>().notNull(),
 		/** The host's own session id, such as Claude Code `session_id`. */
 		sessionKey: text("session_key").notNull(),
 		label: text("label").notNull().default(""),

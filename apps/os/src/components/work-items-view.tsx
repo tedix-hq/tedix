@@ -30,7 +30,10 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
-import { WORK_EXECUTOR_LABELS } from "@/components/work-dispatch-app";
+import {
+	WORK_EXECUTOR_LABELS,
+	workExecutorLabel,
+} from "@/components/work-dispatch-app";
 import {
 	dispositionVariant,
 	workOwnerName,
@@ -116,7 +119,7 @@ function executorLabel(item: WorkItemRow): string {
 	if (item.executorType === "organization")
 		return `Organization · ${item.executorId}`;
 	const executor = WorkExecutorSchema.safeParse(item.executorId);
-	return executor.success ? WORK_EXECUTOR_LABELS[executor.data] : "Not set";
+	return executor.success ? workExecutorLabel(executor.data) : "Not set";
 }
 
 function nextWorkAction(
@@ -168,7 +171,7 @@ function nextWorkAction(
 		return {
 			label: verifying ? "Verify landed work" : "Work in progress",
 			who: harness.success
-				? WORK_EXECUTOR_LABELS[harness.data]
+				? workExecutorLabel(harness.data)
 				: holder.executorType === "tedi"
 					? workOwnerName("tedi", holder.executorId, names)
 					: runner,

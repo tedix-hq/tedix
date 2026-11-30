@@ -15,9 +15,10 @@ export function observeUnavailableRunners(
 	previous: Map<LocalExecutor, UnavailableRunner>,
 	scope: { workspace: string; organization: string },
 	now = Date.now(),
+	executors: readonly LocalExecutor[] = localExecutors,
 ) {
 	const next = new Map<LocalExecutor, UnavailableRunner>();
-	for (const executor of localExecutors) {
+	for (const executor of executors) {
 		const matching = reports.filter(
 			(row) =>
 				row.executor === executor &&

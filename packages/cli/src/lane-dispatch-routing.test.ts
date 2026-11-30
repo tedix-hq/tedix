@@ -1,7 +1,14 @@
-import type {
-	LaneExecutionSettings,
-	RunnerPolicyRevision,
+import {
+	organizationRunnerPolicySchema,
+	type LaneExecutionSettings,
+	type RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	ChooseWorkToolInputSchema,
+	ChooseWorkToolResultSchema,
+} from "@tedix/api-contract/schemas/agent-turn-triage";
+import { runLaneProcess } from "./lane-run";
+import { runLaneRouting } from "./lane-routing-command";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import {
 	mkdtempSync,
@@ -16,6 +23,7 @@ import {
 	LaneDispatcher,
 	dispatchSkip,
 	type DispatchItem,
+	parseServeOptions,
 	type ServeOptions,
 } from "./lane-serve";
 import type { ExecutorBudgets, LocalExecutor } from "./lane-routing";
@@ -71,6 +79,9 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		stopped: false,
 		missing: false,
 		history: [] as Record<string, unknown>[],
+		clefPick: undefined as LocalExecutor | undefined,
+		admittedSession: undefined as string | undefined,
+		settledSession: undefined as string | undefined,
 		threads: [] as Array<{
 			executor: LocalExecutor;
 			resume?: string;
@@ -114,6 +125,13 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				expiresAt: new Date(Date.now() + 300_000).toISOString(),
 			}),
 			createStepSender: () => async () => ({ accepted: 0, pending: [] }),
+			waitForIdentity: async () => undefined,
+			observe: async (input) => {
+				if (control.clefPick && input.harness === control.clefPick)
+					expect(`${input.harness}:${input.sessionKey}`).toBe(
+						control.admittedSession ?? "no admitted session",
+					);
+			},
 			health: () => [],
 			darkWake: () => false,
 			available: () => ({ available: true }),
@@ -194,6 +212,22 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						pagination: { hasMore: false },
 					};
 				}
+				if (verb === "choose-tool" && control.clefPick) {
+					const input = ChooseWorkToolInputSchema.parse(
+						JSON.parse(args[args.indexOf("--input") + 1]!),
+					);
+					if (!input.tools.some((tool) => tool.executor === control.clefPick))
+						throw new Error("Configured tool was not offered to Clef");
+					response = ChooseWorkToolResultSchema.parse({
+						status: "ok",
+						executor: control.clefPick,
+						confidence: 0.9,
+						probabilities: null,
+						model: "clef",
+						latencyMs: 10,
+						reason: null,
+					});
+				}
 				if (verb === "dispatch-reassign") {
 					const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 					const target = itemById(args[6]);
@@ -229,7 +263,19 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					response = { rules: { content: "Own the Attempt", version: 1 } };
 				if (verb === "start" && args[4] !== "agent" && control.workError)
 					throw control.workError;
+				if (verb === "settle" && control.clefPick) {
+					control.settledSession = env.TEDIX_AGENT_SESSION;
+					response = {
+						workItem: {
+							...itemById(args[6]),
+							disposition: "completed",
+							completedAt: new Date().toISOString(),
+						},
+					};
+				}
 				if (verb === "start") {
+					if (args[4] === "work")
+						control.admittedSession = env.TEDIX_AGENT_SESSION;
 					if (
 						args[4] === "work" &&
 						env.TEDIX_AGENT_SESSION?.startsWith("thread-host:")
@@ -258,9 +304,15 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				}
 				return response as T;
 			},
+			writeLaneCredential: async ({ sessionKey }) => {
+				if (sessionKey !== control.admittedSession)
+					throw new Error("Credential issued before admission");
+				return { principalKey: "local-acme", expiresAt: Date.now() + 120_000 };
+			},
 			launch: async (args, deps) => {
 				control.events.push("launch");
 				control.launches.push(args);
+				if (deps?.configured) return runLaneProcess(args, deps);
 				const workItemId = args[args.indexOf("--work-item") + 1]!;
 				await control.onLaunch?.(workItemId, args);
 				const target = itemById(workItemId);
@@ -322,6 +374,30 @@ it("retains unconfigured automatic Work without native allocation or admission",
 	expect(receipt.phase).toBe("deferred");
 	expect(receipt.note).toContain("--routing-config");
 });
+it("allows configured IDs in the organization runner menu and keeps commands on the machine", () => {
+	const { budgetFiles: _budgetFiles, ...routing } = testRoutingPolicy;
+	const runners = ["local-review" as const];
+	expect(
+		organizationRunnerPolicySchema.parse({ routing, runners }).runners,
+	).toEqual(runners);
+	expect(
+		organizationRunnerPolicySchema.safeParse({
+			routing: {
+				...routing,
+				executorDefinitions: {
+					"local-review": {
+						command: ["review-agent"],
+						name: "Review agent",
+						provider: "review",
+						model: "default",
+					},
+				},
+			},
+			runners,
+		}).success,
+	).toBe(false);
+});
+
 it("applies an organization policy edit on the next poll without crossing organizations", async () => {
 	const f = fixture(false);
 	const makeRevision = (
@@ -727,6 +803,120 @@ const autoItem = (item: DispatchItem) => {
 	item.executorId = "any-local";
 	item.dispatchState = "ready";
 };
+
+it("lists and launches Clef's configuration-only pick under the admitted Attempt", async () => {
+	const f = fixture();
+	autoItem(f.item);
+	const executor = "local-review";
+	const routingConfig = join(f.dir, "routing.json");
+	const command = join(f.dir, "review-agent");
+	const result = {
+		outcome: "completed",
+		workItemId: f.item.id,
+		workVersion: f.item.version,
+		contractVersion: f.item.acceptanceContract!.version,
+		outcomeText: f.item.acceptanceContract!.doneLooksLike,
+	};
+	writeFileSync(
+		command,
+		`#!/bin/sh
+if [ "$1" = "--version" ]; then echo 1.2.3; exit 0; fi
+set -eu
+test "$#" = 4
+test "$1 $2 $3 $4" = "--model review-model --effort high"
+test "$TEDIX_EXTERNAL_AGENT" = local-acme
+test -n "$TEDIX_LANE_AGENT_STORE"
+ps -p "$PPID" -o command= | grep -F "\${TEDIX_AGENT_SESSION#*:}" > /dev/null
+brief=$(cat)
+printf '%s' "$brief" | grep -F "already holds Attempt 44444444-4444-4444-8444-444444444444" > /dev/null
+printf '%s' "$brief" | grep -F "$TEDIX_AGENT_SESSION" > /dev/null
+printf '%s\n' 'TEDIX_LANE_RESULT ${JSON.stringify(result)}'
+`,
+		{ mode: 0o700 },
+	);
+	writeFileSync(
+		routingConfig,
+		JSON.stringify({
+			...testRoutingPolicy,
+			explorationShare: 0,
+			executorDefinitions: {
+				[executor]: {
+					command: [command],
+					name: "Review agent",
+					provider: "review",
+					model: "review-default",
+					modelFlag: "--model",
+					effortFlag: "--effort",
+				},
+			},
+			tools: {
+				codex: { strengths: "General-purpose coding" },
+				[executor]: { strengths: "Inspecting widgets" },
+			},
+			rules: [
+				{
+					name: "default",
+					tags: [],
+					sizes: [],
+					risks: [],
+					routes: [
+						{ executor: "codex" },
+						{ executor, model: "review-model", effort: "high" },
+					],
+				},
+			],
+		}),
+	);
+	const log = spyOn(console, "log").mockImplementation(() => {});
+	try {
+		await runLaneRouting(["--routing-config", routingConfig, "--json"]);
+		const listing = JSON.parse(log.mock.calls[0]![0]);
+		expect(listing.tools).toContainEqual(
+			expect.objectContaining({
+				executor,
+				description: "Review agent: available",
+			}),
+		);
+	} finally {
+		log.mockRestore();
+	}
+	expect(
+		parseServeOptions(
+			[
+				"--workspace",
+				"acme",
+				"--organization",
+				"org_acme",
+				"--executor",
+				executor,
+				"--routing-config",
+				routingConfig,
+			],
+			{},
+		).executor,
+	).toBe(executor);
+	f.control.clefPick = executor;
+	const dispatcher = f.create();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(f.item.executorId).toBe(executor);
+	// Reassignment and the following pass can run under different runners.
+	if (f.control.launches.length === 0) {
+		await dispatcher.tick();
+		await dispatcher.drain();
+	}
+	expect(f.control.launches).toHaveLength(1);
+	expect(f.control.events.indexOf("choose-tool")).toBeLessThan(
+		f.control.events.indexOf("dispatch-reassign"),
+	);
+	expect(f.control.admittedSession).toStartWith(`${executor}:`);
+	expect(f.control.settledSession).toBe(f.control.admittedSession);
+	expect(JSON.parse(readFileSync(f.receiptPath, "utf8"))).toMatchObject({
+		phase: "settled",
+		outcome: "succeeded",
+		telemetry: { executor, model: "review-model", provider: "review" },
+	});
+});
 
 it("routes Auto to the sole eligible alternate when the preferred harness is at its cap", async () => {
 	const f = fixture();

@@ -24,9 +24,10 @@ export function readToolLoad(
 	now = Date.now(),
 	/** True when the path is one runner's own directory, not their parent. */
 	single = false,
+	executors: readonly LocalExecutor[] = localExecutors,
 ): Record<LocalExecutor, ToolLoad> {
 	const load = Object.fromEntries(
-		localExecutors.map((executor) => [
+		executors.map((executor) => [
 			executor,
 			{ running: 0, waiting: 0, recent: { finished: 0, failed: 0, total: 0 } },
 		]),
@@ -57,8 +58,9 @@ export function readToolLoad(
 					outcome?: string;
 				};
 				const executor = receipt.session?.split(":")[0] as LocalExecutor;
-				if (!receipt.itemId || !load[executor]) continue;
+				if (!receipt.itemId || !Object.hasOwn(load, executor)) continue;
 				const tool = load[executor];
+				if (!tool) continue;
 				if (receipt.phase === "running" || receipt.phase === "admitted")
 					tool.running++;
 				else if (receipt.phase === "preparing") tool.waiting++;

@@ -19,7 +19,7 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
-import { WORK_AGENT_SESSION_HARNESS_VALUES } from "./work-agent-sessions";
+import type { WorkAgentSessionHarness } from "./work-agent-sessions";
 
 export const AGENT_SESSION_REQUEST_KIND_VALUES = [
 	"request",
@@ -54,9 +54,7 @@ export const agentSessionRequests = sqliteTable(
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		/** Canonical Tedix user id of the person who sent the message. */
 		userId: text("user_id").notNull(),
-		harness: text("harness", {
-			enum: WORK_AGENT_SESSION_HARNESS_VALUES,
-		}).notNull(),
+		harness: text("harness").$type<WorkAgentSessionHarness>().notNull(),
 		/** The host's own session id, such as Claude Code `session_id`. */
 		sessionKey: text("session_key").notNull(),
 		/** Repository name or working folder label, when known. */
@@ -150,9 +148,7 @@ export const agentSessionEvents = sqliteTable(
 			.notNull()
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		userId: text("user_id").notNull(),
-		harness: text("harness", {
-			enum: WORK_AGENT_SESSION_HARNESS_VALUES,
-		}).notNull(),
+		harness: text("harness").$type<WorkAgentSessionHarness>().notNull(),
 		sessionKey: text("session_key").notNull(),
 		repository: text("repository"),
 		kind: text("kind", { enum: AGENT_SESSION_EVENT_KIND_VALUES }).notNull(),

@@ -1,7 +1,11 @@
 import { laneCommand } from "./lane-command";
 import { laneChildEnv } from "./lane-child-env";
 import { cursorCommand } from "./cursor-config";
-import type { ExecutorAvailability, LocalExecutor } from "./lane-routing";
+import {
+	builtInExecutors,
+	type ExecutorAvailability,
+	type LocalExecutor,
+} from "./lane-routing";
 import { machineWriteUnavailable } from "./lane-machine-tools";
 
 /** The first `<binary> --version` probe gets this long before it is tried again. */
@@ -14,10 +18,12 @@ export const EXECUTOR_PROBE_CACHE_MS = 5 * 60_000;
 export const EXECUTOR_PROBE_TIMEOUT_CACHE_MS = 30_000;
 
 export function executorBinary(executor: LocalExecutor) {
-	if (executor === "claude-code") return "claude";
 	// Cursor's CLI is `agent` (or `cursor-agent`); prefer whichever exists.
 	if (executor === "cursor") return cursorCommand() ?? "agent";
-	return executor;
+	return Object.hasOwn(builtInExecutors, executor)
+		? (builtInExecutors[executor as keyof typeof builtInExecutors].command ??
+				executor)
+		: executor;
 }
 
 export function probeTediLane(
@@ -94,19 +100,19 @@ export async function probeExecutorVersion(
  * seen right away. A probe that timed out twice is the exception: it blocks
  * the runner for both limits, so its answer is reused for a short while.
  */
-export function cachedExecutorProbe(
+export function cachedExecutorProbe<Executor extends string = LocalExecutor>(
 	probe: (
-		executor: LocalExecutor,
+		executor: Executor,
 	) => ExecutorAvailability | Promise<ExecutorAvailability> = (executor) =>
-		probeExecutorVersion(executorBinary(executor)),
+		probeExecutorVersion(executorBinary(executor as LocalExecutor)),
 	cacheMs = EXECUTOR_PROBE_CACHE_MS,
 	now: () => number = Date.now,
 	timeoutCacheMs = EXECUTOR_PROBE_TIMEOUT_CACHE_MS,
-): (executor: LocalExecutor) => Promise<ExecutorAvailability> {
-	const cache = new Map<LocalExecutor, number>();
-	const pending = new Map<LocalExecutor, Promise<ExecutorAvailability>>();
+): (executor: Executor) => Promise<ExecutorAvailability> {
+	const cache = new Map<Executor, number>();
+	const pending = new Map<Executor, Promise<ExecutorAvailability>>();
 	const busy = new Map<
-		LocalExecutor,
+		Executor,
 		{ at: number; result: ExecutorAvailability }
 	>();
 	return async (executor) => {

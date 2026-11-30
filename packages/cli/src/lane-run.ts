@@ -1,4 +1,8 @@
 import {
+	ConfiguredLocalExecutorSchema,
+	LocalExecutorSchema,
+} from "@tedix/api-contract/schemas/local-executor";
+import {
 	effortSchema,
 	permissionSchema,
 	executionSettings,
@@ -286,6 +290,11 @@ async function runLaneProcessWithReporter(
 		/** The caller already holds an admitted Attempt for this Work. */
 		admitted?: boolean;
 		agentIdentity?: { session: string; principal: string };
+		configured?: {
+			storeDir: string;
+			provider: string;
+			renewCredential: () => Promise<void>;
+		};
 		devinWorkBridge?: DevinWorkBridge;
 		threadHost?: {
 			pending?: ThreadHostTurnReceipt;
@@ -405,21 +414,22 @@ async function runLaneProcessWithReporter(
 		);
 		return 0;
 	}
-	const executor = options.get("--executor");
+	const requestedExecutor = options.get("--executor");
+	const executor =
+		requestedExecutor === "skill"
+			? "skill"
+			: LocalExecutorSchema.parse(requestedExecutor);
+	const configured = ConfiguredLocalExecutorSchema.safeParse(executor).success;
 	if (
-		![
-			"codex",
-			"claude-code",
-			"cursor",
-			"opencode",
-			"devin",
-			"thread-host",
-			"tedi",
-			"skill",
-		].includes(executor ?? "")
+		configured &&
+		(!deps.admitted ||
+			!deps.configured ||
+			!deps.sessionKey ||
+			deps.agentIdentity?.session !== `${executor}:${deps.sessionKey}` ||
+			!deps.agentIdentity.principal)
 	)
 		throw new Error(
-			"Choose --executor codex|claude-code|cursor|opencode|devin|thread-host|tedi|skill",
+			"Configured tools require their own admitted dispatcher session",
 		);
 	if (executor === "thread-host") {
 		if (
@@ -590,14 +600,21 @@ ${pending.marker}`,
 		);
 		return result.exit;
 	}
-	const settings = executionSettings(executor!, {
-		effort: options.has("--reasoning")
-			? effortSchema.parse(options.get("--reasoning"))
-			: undefined,
-		permission: options.has("--permission")
-			? permissionSchema.parse(JSON.parse(options.get("--permission")!))
-			: undefined,
-	});
+	const settings = configured
+		? {
+				effort: options.has("--reasoning")
+					? effortSchema.parse(options.get("--reasoning"))
+					: undefined,
+				permission: undefined,
+			}
+		: executionSettings(executor, {
+				effort: options.has("--reasoning")
+					? effortSchema.parse(options.get("--reasoning"))
+					: undefined,
+				permission: options.has("--permission")
+					? permissionSchema.parse(JSON.parse(options.get("--permission")!))
+					: undefined,
+			});
 	if (executor === "codex" || executor === "claude-code")
 		command.splice(
 			executor === "codex" ? 2 : 1,
@@ -685,21 +702,23 @@ ${pending.marker}`,
 	let telemetry: LaneObservation = {
 		executor: executor as LaneObservation["executor"],
 		model: nativeThread?.model ?? options.get("--model") ?? null,
-		provider: devin
-			? "devin"
-			: executor === "codex"
-				? "openai"
-				: executor === "claude-code"
-					? "anthropic"
-					: cursor
-						? "cursor"
-						: opencode
-							? (nativeThread?.modelProvider ??
-								options.get("--model")?.split("/")[0] ??
-								null)
-							: tedi
-								? "tedix"
-								: null,
+		provider:
+			deps.configured?.provider ??
+			(devin
+				? "devin"
+				: executor === "codex"
+					? "openai"
+					: executor === "claude-code"
+						? "anthropic"
+						: cursor
+							? "cursor"
+							: opencode
+								? (nativeThread?.modelProvider ??
+									options.get("--model")?.split("/")[0] ??
+									null)
+								: tedi
+									? "tedix"
+									: null),
 		reasoningEffort:
 			settings.effort === "model-default" ? null : (settings.effort ?? null),
 		brief: options.has("--brief")
@@ -881,6 +900,9 @@ ${pending.marker}`,
 					TEDIX_EXTERNAL_AGENT: deps.agentIdentity.principal,
 				}
 			: {}),
+		...(configured
+			? { TEDIX_LANE_AGENT_STORE: deps.configured!.storeDir }
+			: {}),
 		...(devin
 			? {
 					TEDIX_DEVIN_LANE_ROOT: deps.cwd ?? process.cwd(),
@@ -994,12 +1016,13 @@ ${pending.marker}`,
 		);
 	}
 	const renewLaneAgent = async () => {
-		if (!laneAgent) return;
 		try {
-			await (
-				deps.writeLaneAgentCredential ??
-				(await import("./external-agent")).writeLaneExternalAgentCredential
-			)(laneAgent);
+			if (deps.configured) await deps.configured.renewCredential();
+			else if (laneAgent)
+				await (
+					deps.writeLaneAgentCredential ??
+					(await import("./external-agent")).writeLaneExternalAgentCredential
+				)(laneAgent);
 		} catch (error) {
 			process.stderr.write(`Lane Tedix credential: ${String(error)}\n`);
 		}
@@ -1056,10 +1079,11 @@ ${pending.marker}`,
 		limitState.reason = laneLimitReason(limits, limitState);
 		if (limitState.reason) break;
 		if (bridge) telemetry.finalMessage = "";
-		await renewLaneAgent();
-		const credentialTimer = laneAgent
-			? setInterval(() => void renewLaneAgent(), LANE_CREDENTIAL_RENEW_MS)
-			: undefined;
+		if (laneAgent) await renewLaneAgent();
+		const credentialTimer =
+			laneAgent || deps.configured
+				? setInterval(() => void renewLaneAgent(), LANE_CREDENTIAL_RENEW_MS)
+				: undefined;
 		// Numbered after the files already in the folder, not by this loop: a
 		// follow-up or resumed turn is a new call for the same Attempt.
 		const output = deps.detachedChild
@@ -1102,14 +1126,24 @@ ${pending.marker}`,
 		};
 		const launchExec = () =>
 			new Promise<[number, NodeJS.Signals | null]>((resolve, reject) => {
-				const worker = (child = spawn(command[0]!, command.slice(1), {
+				// Keep the session in the process group's argv for orphan recovery.
+				const argv = configured
+					? ["/bin/sh", "-c", '"$@"; exit "$?"', deps.sessionKey!, ...command]
+					: command;
+				const worker = (child = spawn(argv[0]!, argv.slice(1), {
 					env,
 					cwd: deps.cwd,
 					detached: deps.detachedChild || Object.keys(limits).length > 0,
 					stdio: [
 						"pipe",
 						stdout?.fd ??
-							(codexJson || claudeJson || opencode || cursor || devin || tedi
+							(codexJson ||
+							claudeJson ||
+							opencode ||
+							cursor ||
+							devin ||
+							tedi ||
+							configured
 								? "pipe"
 								: "inherit"),
 						stderr?.fd ?? "pipe",
@@ -1120,13 +1154,15 @@ ${pending.marker}`,
 				if (worker.pid) deps.onSpawn?.(worker.pid);
 				worker.stderr?.on("data", receiveStderr);
 				worker.stdout?.on("data", receiveStdout);
+				if (configured) worker.stdin?.on("error", () => {});
 				worker.stdin?.end(
 					devin || cursor ? undefined : readFileSync(options.get("--brief")!),
 				);
 			});
 		function receiveStdout(chunk: Buffer) {
 			process.stdout.write(chunk);
-			if (devin || tedi) {
+			if (configured) deps.onAgentEvent?.(Date.now());
+			if (devin || tedi || configured) {
 				telemetry.finalMessage = (
 					telemetry.finalMessage + chunk.toString()
 				).slice(-24000);

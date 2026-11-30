@@ -3563,6 +3563,7 @@ describe("dispatcher admission", () => {
 				skipped: [],
 				executor: "codex",
 				configuredModel: null,
+				effort: "medium",
 				model: "test-model",
 				modelProvider: "test-provider",
 				clef: null,
@@ -7190,7 +7191,7 @@ describe("dispatcher admission", () => {
 			deps.budgets = () => ({
 				[executor]: {
 					observedAt: now,
-					source: "native",
+					source: "native" as const,
 					remainingPercent: capacityReturned
 						? 90
 						: pause === "quota"
@@ -9269,6 +9270,7 @@ it("spends a few gateway requests per pass on a lane of waiting items", async ()
 		clock.mockRestore();
 	}
 	const count = (verb: string) => requests.filter((v) => v === verb).length;
+	expect(count("runner-policy-get")).toBe(20);
 	expect(count("dispatch-list")).toBe(20);
 	expect(count("dispatch-get")).toBe(20);
 	expect(count("interaction-create")).toBe(10);
@@ -9276,7 +9278,7 @@ it("spends a few gateway requests per pass on a lane of waiting items", async ()
 	// rules and one of the organization's skill, not one per pass.
 	expect(count("runner-rules")).toBe(1);
 	expect(count("show")).toBe(1);
-	expect(requests).toHaveLength(52);
+	expect(requests).toHaveLength(72);
 });
 
 it("admits ready Work behind 80 owner-held items in the first round and remembers the skips", async () => {

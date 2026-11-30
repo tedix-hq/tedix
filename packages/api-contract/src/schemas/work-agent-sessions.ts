@@ -1,16 +1,11 @@
 import * as z from "zod";
+import { LocalExecutorSchema } from "./local-executor";
 import { OfficeObservationSchema } from "./office-activity";
 
 /** Local coding-agent hosts that report turn status through the Tedix plugin. */
-export const WorkAgentSessionHarnessSchema = z.enum([
-	"claude-code",
-	"codex",
-	"cursor",
-	"opencode",
-	"devin",
-	"thread-host",
-	"tedi",
-	"skill",
+export const WorkAgentSessionHarnessSchema = z.union([
+	LocalExecutorSchema,
+	z.literal("skill"),
 ]);
 
 /** State reported by a plugin hook at a turn boundary. */
@@ -41,16 +36,7 @@ const SummarySchema = z
 /** Observed execution facts, separate from Work admission and verification. */
 export const LaneTelemetryInputSchema = z
 	.strictObject({
-		executor: z.enum([
-			"codex",
-			"claude-code",
-			"cursor",
-			"opencode",
-			"devin",
-			"thread-host",
-			"tedi",
-			"skill",
-		]),
+		executor: WorkAgentSessionHarnessSchema,
 		model: z.string().max(200).nullable(),
 		provider: z.string().max(80).nullable(),
 		reasoningEffort: z.string().max(40).nullable(),

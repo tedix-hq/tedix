@@ -344,12 +344,15 @@ export function workOwnerArgs(value: string | undefined) {
 	return { accountableOwnerType: match[1], accountableOwnerId: match[2] };
 }
 
-export function workExecutorArg(value: string | undefined) {
+export function workExecutorArg(
+	value: string | undefined,
+	flag = "--executor",
+) {
 	if (value === undefined) return undefined;
 	const parsed = WorkExecutorSchema.safeParse(value.trim());
 	if (!parsed.success)
 		throw new Error(
-			`--executor must be one of ${WorkExecutorSchema.options.join("|")}, got "${value}"`,
+			`${flag} must be one of the built-in executors or a local-<name> lane, got "${value}"`,
 		);
 	return parsed.data;
 }
@@ -390,12 +393,11 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 			ctx.work.workClass,
 			"workClass",
 		),
-		...listEnumArg(
-			"--executor",
-			WorkExecutorSchema.options,
-			ctx.work.executor,
-			"executor",
-		),
+		...(ctx.work.executor === undefined
+			? {}
+			: {
+					executor: workExecutorArg(ctx.work.executor, "work list --executor"),
+				}),
 	};
 	const objective = ctx.work.objective?.trim();
 	if (objective && !isUuid(objective)) {

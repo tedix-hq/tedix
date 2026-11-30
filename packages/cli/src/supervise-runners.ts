@@ -1,4 +1,7 @@
-import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	runnerExecutorSchema,
+	tediSlugSchema,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -24,7 +27,6 @@ import {
 	RunnerPolicyCache,
 } from "./runner-policy-client";
 import { laneChildEnv } from "./lane-child-env";
-import { localExecutors } from "./lane-routing";
 import { selfCommand } from "./shared";
 import { alive, configDir, supervisorLog } from "./supervise-drivers";
 import {
@@ -161,7 +163,7 @@ const text = z.string().trim().min(1);
 const runnerSchema = z.object({
 	workspace: text,
 	organization: text,
-	executor: z.enum([...localExecutors, "any-local"]),
+	executor: runnerExecutorSchema,
 	tedi: tediSlugSchema.optional(),
 	rules: text.optional(),
 	repo: text.refine(isAbsolute, "repo must be an absolute path"),

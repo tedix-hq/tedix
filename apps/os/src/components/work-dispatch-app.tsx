@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+	BuiltInWorkExecutorSchema,
 	WorkExecutorSchema,
 	workExecutorReference,
 	type WorkExecutor,
@@ -38,6 +39,11 @@ export const WORK_EXECUTOR_LABELS: Record<WorkExecutor, string> = {
 	devin: "Devin",
 	"claude-code": "Claude Code",
 };
+
+export function workExecutorLabel(executor: WorkExecutor): string {
+	return WORK_EXECUTOR_LABELS[executor] ?? executor;
+}
+
 function ExecutorChoice({
 	value,
 	onChange,
@@ -51,12 +57,17 @@ function ExecutorChoice({
 }) {
 	const generatedId = useId();
 	const id = providedId ?? generatedId;
+	const choices: WorkExecutor[] = [...BuiltInWorkExecutorSchema.options];
+	if (!choices.includes(value)) choices.push(value);
+	const items = Object.fromEntries(
+		choices.map((executor) => [executor, workExecutorLabel(executor)]),
+	);
 	return (
 		<>
 			<Label htmlFor={id}>Executor</Label>
 			<Select
 				value={value}
-				items={WORK_EXECUTOR_LABELS}
+				items={items}
 				onValueChange={(next) => onChange(WorkExecutorSchema.parse(next))}
 				disabled={disabled}
 			>
@@ -64,9 +75,9 @@ function ExecutorChoice({
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
-					{WorkExecutorSchema.options.map((executor) => (
+					{choices.map((executor) => (
 						<SelectItem key={executor} value={executor}>
-							{WORK_EXECUTOR_LABELS[executor]}
+							{workExecutorLabel(executor)}
 						</SelectItem>
 					))}
 				</SelectContent>
@@ -269,7 +280,7 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 					) : queued ? (
 						<div className="grid gap-2">
 							<Text tone="secondary">
-								Queued for {WORK_EXECUTOR_LABELS[executor]}.
+								Queued for {workExecutorLabel(executor)}.
 							</Text>
 							{!starting && readiness.data && !readiness.isError
 								? readiness.data.reasons.map((reason, index) => (

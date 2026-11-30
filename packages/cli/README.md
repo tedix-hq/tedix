@@ -722,6 +722,43 @@ use their cloud configuration and do not accept these local execution settings.
 explicit settings for a direct Claude launch. Use a Codex permission object for
 Codex. `tedix lane routing` shows the effective settings for every route.
 
+To add a tool installed on the runner machine, put its definition in the
+machine's routing file. The organization runner policy can include the
+runner ID in its menu. The machine owner supplies the executable command.
+Add the same ID to a rule's `routes`, and add it under `tools` if Clef should
+consider it.
+
+```json
+"executorDefinitions": {
+	"local-review": {
+		"name": "Review agent",
+		"command": ["/usr/local/bin/review-agent", "run"],
+		"provider": "example",
+		"model": "review-default",
+		"modelFlag": "--model",
+		"effortFlag": "--effort",
+		"limitMessages": ["allowance exhausted"]
+	}
+}
+```
+
+Use a `local-` ID with lowercase letters, digits and hyphens. The executable
+must accept `--version` on its own. During an admitted Attempt, the runner
+launches the command in the Work directory, passes the brief on stdin and
+reads the `TEDIX_LANE_RESULT` line from stdout. The runner supplies the
+Attempt's own Tedix session and credential store. Put tool-specific permission
+flags in the command and keep credentials in the tool's own credential store.
+
+The runner appends a model or effort as a separate argument when the
+corresponding flag is set. Without `modelFlag`, configure the CLI to use the
+model named in the definition. Without `effortFlag`, the CLI chooses its
+effort. Add usage snapshots under `budgetFiles` or list distinctive quota
+failure messages under `limitMessages` to make the runner wait after a limit.
+Configured commands support wall-clock limits and a single turn per Attempt.
+Use `tedix lane routing --routing-config <file>` to check the definition, then
+use it in an `any-local` runner or with `tedix lane serve --executor local-review
+--routing-config <file>`.
+
 Clef can pick the tool. Add each tool's strengths to the routing file and runners
 ask the Clef decision model, once per task revision, which of the tools available
 right now fits a task best:

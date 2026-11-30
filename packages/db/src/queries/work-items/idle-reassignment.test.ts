@@ -141,32 +141,36 @@ it("lets a runner reporting its tool unavailable move Work past a cancelled Atte
 	}
 });
 
-it("moves Work to the tool the decision model chose without waiting, from any-local too", async () => {
-	const { sqlite, db, input } = fixture();
-	try {
-		sqlite.exec("UPDATE work_items SET executor_id='any-local'");
-		// A tedi's status follow-up does not hold the task back.
-		sqlite
-			.prepare(
-				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,metadata) VALUES('follow-up','org-acme','work','question','Follow up','Status?','tedi','example-tedi',?,?)",
-			)
-			.run(now, JSON.stringify({ source: "commitment_followup" }));
-		const moved = await reassignIdleWork(db, {
-			...input,
-			fromExecutor: "any-local",
-			unavailableSince: now,
-			reason: "chosen",
-			detail: "Clef chose OpenCode (82% sure): small routine edits and docs",
-		});
-		expect(moved.executorId).toBe("opencode");
-		expect(moved.metadata?.idleReassignment).toMatchObject({
-			reason: "chosen",
-			version: 3,
-		});
-	} finally {
-		sqlite.close();
-	}
-});
+it.each(["opencode", "local-review"])(
+	"moves Work to the decision model pick %s without waiting, from any-local too",
+	async (executor) => {
+		const { sqlite, db, input } = fixture();
+		try {
+			sqlite.exec("UPDATE work_items SET executor_id='any-local'");
+			// A tedi's status follow-up does not hold the task back.
+			sqlite
+				.prepare(
+					"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,metadata) VALUES('follow-up','org-acme','work','question','Follow up','Status?','tedi','example-tedi',?,?)",
+				)
+				.run(now, JSON.stringify({ source: "commitment_followup" }));
+			const moved = await reassignIdleWork(db, {
+				...input,
+				executor,
+				fromExecutor: "any-local",
+				unavailableSince: now,
+				reason: "chosen",
+				detail: "Clef chose OpenCode (82% sure): small routine edits and docs",
+			});
+			expect(moved.executorId).toBe(executor);
+			expect(moved.metadata?.idleReassignment).toMatchObject({
+				reason: "chosen",
+				version: 3,
+			});
+		} finally {
+			sqlite.close();
+		}
+	},
+);
 
 it("reassigns when the last open coordination request expires without changing either request", async () => {
 	const { sqlite, db, input } = fixture();

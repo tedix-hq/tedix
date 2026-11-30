@@ -4,8 +4,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ThreadHostStatus } from "./thread-host";
 import {
+	BuiltInLocalExecutorSchema,
+	ConfiguredLocalExecutorSchema,
+	LocalExecutorSchema as executorSchema,
+} from "@tedix/api-contract/schemas/local-executor";
+import {
+	configuredExecutor,
 	executionSettings,
-	executorSchema,
 	localExecutors,
 	parseThreadHostModel,
 	routingPolicySchema,
@@ -15,6 +20,36 @@ import {
 
 export { localExecutors };
 export type { LocalExecutor, RoutingPolicy };
+
+export const builtInExecutors = {
+	codex: { name: "Codex", command: "codex" },
+	"claude-code": { name: "Claude Code", command: "claude" },
+	cursor: { name: "Cursor", command: "agent" },
+	opencode: { name: "OpenCode", command: "opencode" },
+	devin: { name: "Devin", command: "devin" },
+	"thread-host": { name: "Thread host", command: undefined },
+	tedi: { name: "Tedi", command: undefined },
+} satisfies Record<
+	z.infer<typeof BuiltInLocalExecutorSchema>,
+	{
+		name: string;
+		command: string | undefined;
+	}
+>;
+export function policyExecutors(policy: RoutingPolicy): LocalExecutor[] {
+	return [
+		...localExecutors,
+		...(Object.keys(policy.executorDefinitions ?? {}).sort() as z.infer<
+			typeof ConfiguredLocalExecutorSchema
+		>[]),
+	];
+}
+
+export function executorName(id: string, policy?: RoutingPolicy): string {
+	if (Object.hasOwn(builtInExecutors, id))
+		return builtInExecutors[id as keyof typeof builtInExecutors].name;
+	return (policy && configuredExecutor(policy, id)?.name) ?? id;
+}
 
 export const defaultRoutingPolicy: RoutingPolicy = {
 	version: 1,
@@ -51,16 +86,6 @@ export function readRoutingPolicy(
 	}
 	return policy;
 }
-const AGENT_NAMES: Record<LocalExecutor, string> = {
-	codex: "Codex",
-	"claude-code": "Claude Code",
-	cursor: "Cursor",
-	opencode: "OpenCode",
-	devin: "Devin",
-	"thread-host": "Thread host",
-	tedi: "Tedi",
-};
-
 /** True when Clef picks the tool: switched on and at least two tools described. */
 export function clefDecides(policy: RoutingPolicy): boolean {
 	return (
@@ -98,11 +123,14 @@ function taskKind(rule: RoutingPolicy["rules"][number]): string {
 }
 
 /** The agents a rule tries, first choice first, in plain names. */
-function agentChain(routes: RoutingPolicy["rules"][number]["routes"]): string {
+function agentChain(
+	routes: RoutingPolicy["rules"][number]["routes"],
+	policy: RoutingPolicy,
+): string {
 	const names = routes.map((route) =>
 		route.executor === "thread-host" && route.model
 			? `Thread host (${route.model})`
-			: AGENT_NAMES[route.executor],
+			: executorName(route.executor, policy),
 	);
 	return names.length ? names.join(", then ") : "no agent";
 }
@@ -114,7 +142,7 @@ function agentChain(routes: RoutingPolicy["rules"][number]["routes"]): string {
  * unless a budget file is configured.
  */
 export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
-	const chains = policy.rules.map((rule) => agentChain(rule.routes));
+	const chains = policy.rules.map((rule) => agentChain(rule.routes, policy));
 	const lines: string[] = [];
 	const strengths = Object.entries(policy.tools ?? {});
 	if (clefDecides(policy)) {
@@ -122,9 +150,7 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 			"Clef picks the tool for each task from the tools available now; the order below is the backup.",
 		);
 		for (const [executor, tool] of strengths)
-			lines.push(
-				`${AGENT_NAMES[executor as LocalExecutor]}: ${tool!.strengths}`,
-			);
+			lines.push(`${executorName(executor, policy)}: ${tool!.strengths}`);
 	} else if (policy.decide === "clef")
 		lines.push(
 			"Clef is chosen to pick the tool, but fewer than two tools have strengths written down, so the order below decides.",
@@ -151,7 +177,9 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 		lines.push(
 			`A fair-test share of ${Math.round(share * 100)}% of low and medium risk tasks goes to a different eligible agent; each choice is recorded.`,
 		);
-	if (Object.values(policy.budgetFiles).some((files) => files.length > 0))
+	if (
+		Object.values(policy.budgetFiles).some((files) => (files?.length ?? 0) > 0)
+	)
 		lines.push(
 			`An agent counts as out of budget at ${policy.nearLimitPercent}% or less of its allowance left.`,
 		);
@@ -454,9 +482,11 @@ export function executorBackoff(
 	previous?: BudgetSnapshot,
 	now = Date.now(),
 	backoffKind?: "preparation" | "auth",
+	configuredLimit = false,
 ): BudgetSnapshot | undefined {
 	if (
 		!backoffKind &&
+		!configuredLimit &&
 		!/\b429\b|\b529\b|overloaded|rate.?limit|usage limit|usageLimitExceeded|limit reached|hit your limit|quota exceeded|insufficient_quota|resource_exhausted|session limit|weekly limit|capacity exhausted|purchase more credits|out of credits|credit balance is too low/i.test(
 			message,
 		)
@@ -718,6 +748,14 @@ export function routeLocalWork(
 			);
 			return;
 		}
+		const definition = configuredExecutor(policy, route.executor);
+		if (
+			ConfiguredLocalExecutorSchema.safeParse(route.executor).success &&
+			!definition
+		) {
+			rejected.push(`${route.executor}: no configured executor definition`);
+			return;
+		}
 		const budget = budgets[route.executor];
 		// Only a reading observed within signalMaxAgeMs counts: an older
 		// quota reading is stale and treated as unknown, however far ahead
@@ -734,7 +772,7 @@ export function routeLocalWork(
 					? (policy.opencodeModel ??
 						route.model ??
 						rule.routes.find((r) => r.executor === "opencode")?.model)
-					: route.model);
+					: (route.model ?? definition?.model));
 		const probe = available[route.executor];
 		const modelFailure = probe?.modelFailures?.get(model);
 		if (modelFailure) {
@@ -883,7 +921,9 @@ export function routeLocalWork(
 	const { route, skipped, model, headroom } = pick;
 	return {
 		...route,
-		...executionSettings(route.executor, route),
+		...(configuredExecutor(policy, route.executor)
+			? { effort: route.effort, permission: undefined }
+			: executionSettings(route.executor, route)),
 		/** Earlier tools in the rule that could not take it, and why. */
 		skipped,
 		model,

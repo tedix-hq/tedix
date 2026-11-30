@@ -12,6 +12,7 @@
  */
 
 import * as z from "zod";
+import { ConfiguredLocalExecutorSchema } from "./local-executor";
 import { ResolvedRoutingModeSchema } from "./routing-mode";
 import { DecisionModelSchema } from "./jev";
 import { DecisionClassPoliciesSchema } from "./os-decision-deck";
@@ -843,13 +844,18 @@ export const RetriageAgentTurnQuestionsResultSchema = z.object({
 });
 
 /** The coding tools a runner can hand a task to. */
-export const LocalToolSchema = z.enum([
+const BuiltInToolSchema = z.enum([
 	"codex",
 	"claude-code",
 	"cursor",
 	"opencode",
 	"devin",
 	"tedi",
+]);
+
+export const LocalToolSchema = z.union([
+	BuiltInToolSchema,
+	ConfiguredLocalExecutorSchema,
 ]);
 
 export const ChooseWorkToolInputSchema = z.strictObject({
@@ -893,7 +899,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 			}),
 		)
 		.min(2)
-		.max(LocalToolSchema.options.length)
+		.max(32)
 		.describe("Only the tools available right now"),
 	model: DecisionModelSchema.optional().describe(
 		"Decision model: Clef (default, the organization's configured one) or typesafe/jev",

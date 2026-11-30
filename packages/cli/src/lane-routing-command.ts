@@ -1,4 +1,5 @@
 import {
+	configuredExecutor,
 	executionSettings,
 	parseThreadHostModel,
 } from "@tedix/api-contract/schemas/runner-policy";
@@ -6,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadThreadHost } from "./thread-host";
-import { probeTediLane } from "./lane-executor-probe";
+import { probeExecutorVersion, probeTediLane } from "./lane-executor-probe";
 import { readRunnerDuties } from "./supervise-runners";
 import { readRunnerPolicy } from "./runner-policy-client";
 import { getCurrentWorkspace } from "./credential-store";
@@ -14,23 +15,16 @@ import type { RunnerPolicyRevision } from "@tedix/api-contract/schemas/runner-po
 import {
 	describeRoutingPolicy,
 	describeUsage,
-	localExecutors,
+	executorName,
+	policyExecutors,
+	defaultRoutingPolicy,
 	nearUsageLimit,
 	readRoutingPolicy,
 	type BudgetSnapshot,
 	type ExecutorBudgets,
 	type LocalExecutor,
+	type RoutingPolicy,
 } from "./lane-routing";
-
-const NAMES: Record<LocalExecutor, string> = {
-	codex: "Codex",
-	"claude-code": "Claude Code",
-	cursor: "Cursor",
-	opencode: "OpenCode",
-	devin: "Devin",
-	"thread-host": "Thread host",
-	tedi: "Tedi",
-};
 
 /**
  * Each tool's availability as this Mac's runners last saw it, from the
@@ -40,6 +34,7 @@ export function toolAvailability(
 	env: NodeJS.ProcessEnv = process.env,
 	now = Date.now(),
 	directory?: { root: string; single: boolean },
+	policy: RoutingPolicy = defaultRoutingPolicy,
 ) {
 	const root =
 		directory?.root ??
@@ -56,7 +51,7 @@ export function toolAvailability(
 			const budgets = JSON.parse(
 				readFileSync(join(root, name, "budgets.state"), "utf8"),
 			) as ExecutorBudgets;
-			for (const executor of localExecutors) {
+			for (const executor of policyExecutors(policy)) {
 				const snapshot = budgets[executor];
 				const end = snapshot?.backoffUntil ?? 0;
 				if (end > now && end > (until[executor] ?? 0)) {
@@ -71,7 +66,7 @@ export function toolAvailability(
 			}
 		} catch {}
 	}
-	return localExecutors.map((executor) => {
+	return policyExecutors(policy).map((executor) => {
 		const end = until[executor];
 		const usage = describeUsage(snapshots[executor]);
 		// A wait inside half a day reads as today on a clock time alone; a
@@ -94,8 +89,8 @@ export function toolAvailability(
 			available: !end,
 			until: end ? new Date(end).toISOString() : null,
 			description: end
-				? `${NAMES[executor]}: ${blocked[executor]?.backoffKind === "preparation" ? "could not start a task, trying again around" : blocked[executor]?.backoffKind === "auth" ? "provider sign-in needed, retrying around" : "out of credits or at its usage limit, back around"} ${eta}`
-				: `${NAMES[executor]}: available`,
+				? `${executorName(executor, policy)}: ${blocked[executor]?.backoffKind === "preparation" ? "could not start a task, trying again around" : blocked[executor]?.backoffKind === "auth" ? "provider sign-in needed, retrying around" : "out of credits or at its usage limit, back around"} ${eta}`
+				: `${executorName(executor, policy)}: available`,
 			usage: usage || undefined,
 			nearLimit: nearUsageLimit(snapshots[executor]),
 		};
@@ -169,11 +164,23 @@ export async function runLaneRouting(
 			.map((route) => ({
 				rule: rule.name,
 				executor: route.executor,
-				...executionSettings(route.executor, route),
+				...(configuredExecutor(policy, route.executor)
+					? { effort: route.effort }
+					: executionSettings(route.executor, route)),
 			})),
 	);
 	const tools = await Promise.all(
-		toolAvailability().map(async (tool) => {
+		toolAvailability(env, Date.now(), undefined, policy).map(async (tool) => {
+			const definition = configuredExecutor(policy, tool.executor);
+			if (definition && tool.available) {
+				const probe = await probeExecutorVersion(definition.command[0]);
+				if (!probe.available)
+					return {
+						...tool,
+						available: false,
+						description: `${definition.name}: ${probe.reason}`,
+					};
+			}
 			if (tool.executor === "thread-host") {
 				try {
 					const { environmentId, providers } = await (
@@ -280,7 +287,7 @@ export async function runLaneRouting(
 	console.log("\nExecution settings:");
 	for (const route of settings)
 		console.log(
-			`- ${route.rule} / ${NAMES[route.executor]}: effort ${route.effort}; permissions ${JSON.stringify(route.permission)}`,
+			`- ${route.rule} / ${executorName(route.executor, policy)}: effort ${route.effort ?? "model-default"}${route.permission ? `; permissions ${JSON.stringify(route.permission)}` : ""}`,
 		);
 	console.log("\nRight now:");
 	for (const tool of tools) {

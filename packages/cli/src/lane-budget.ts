@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { laneChildEnv } from "./lane-child-env";
 import {
-	localExecutors,
+	policyExecutors,
 	parseBudgetSignal,
 	type BudgetSnapshot,
 	type ExecutorBudgets,
@@ -58,24 +58,25 @@ export function recordExecutorUsageSignal(
 	}
 }
 /** What each tool does and does not expose, in plain words. */
-const USAGE_EXPOSURE: Record<LocalExecutor, (policy: RoutingPolicy) => string> =
-	{
-		codex: () =>
-			"Codex reports plan and window usage in its own session records.",
-		"claude-code": () =>
-			"Claude Code reports window usage during a run; Tedix records it after each run.",
-		"thread-host": () =>
-			"thread-host reports quota per provider instance through its local server.",
-		opencode: (policy) => {
-			const provider = policy.opencodeModel?.split("/")[0];
-			return `OpenCode exposes no plan quota${provider ? `; the configured model runs on ${provider}` : ""} — cost comes from opencode stats.`;
-		},
-		cursor: () =>
-			"Cursor agent exposes no plan quota; usage is billed to the Cursor account.",
-		devin: () =>
-			"Devin CLI exposes usage only inside a session (`/usage`); there is no scriptable account read.",
-		tedi: () => "Tedi exposes no plan quota.",
-	};
+const USAGE_EXPOSURE: Partial<
+	Record<LocalExecutor, (policy: RoutingPolicy) => string>
+> = {
+	codex: () =>
+		"Codex reports plan and window usage in its own session records.",
+	"claude-code": () =>
+		"Claude Code reports window usage during a run; Tedix records it after each run.",
+	"thread-host": () =>
+		"thread-host reports quota per provider instance through its local server.",
+	opencode: (policy) => {
+		const provider = policy.opencodeModel?.split("/")[0];
+		return `OpenCode exposes no plan quota${provider ? `; the configured model runs on ${provider}` : ""} — cost comes from opencode stats.`;
+	},
+	cursor: () =>
+		"Cursor agent exposes no plan quota; usage is billed to the Cursor account.",
+	devin: () =>
+		"Devin CLI exposes usage only inside a session (`/usage`); there is no scriptable account read.",
+	tedi: () => "Tedi exposes no plan quota.",
+};
 
 function tail(path: string) {
 	const fd = openSync(path, "r");
@@ -112,7 +113,7 @@ export async function readExecutorBudgets(
 	env = process.env,
 ): Promise<ExecutorBudgets> {
 	const result: ExecutorBudgets = {};
-	for (const executor of localExecutors) {
+	for (const executor of policyExecutors(policy)) {
 		let best: BudgetSnapshot = { source: "unknown", observedAt: Date.now() };
 		const automatic =
 			executor === "codex"
@@ -202,7 +203,9 @@ export async function readExecutorBudgets(
 			/* No recorded run signal yet. */
 		}
 		if (!best.plan && !best.windows?.length)
-			best.note = USAGE_EXPOSURE[executor](policy);
+			best.note =
+				USAGE_EXPOSURE[executor]?.(policy) ??
+				"No usage reading is available for this tool.";
 		result[executor] = best;
 	}
 	return result;

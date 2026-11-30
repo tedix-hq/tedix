@@ -310,7 +310,7 @@ export const workItemsContract = oc
 						executor: z
 							.union([
 								WorkExecutorSchema,
-								z.array(WorkExecutorSchema).min(1).max(10),
+								z.array(WorkExecutorSchema).min(1).max(32),
 							])
 							.optional(),
 						executorType: WorkExecutorReferenceSchema.shape.type
@@ -833,16 +833,9 @@ export const workItemsContract = oc
 					id: z.uuid(),
 					idleReassignment: z
 						.strictObject({
-							fromExecutor: z.enum([
-								"codex",
-								"claude-code",
-								"cursor",
-								"opencode",
-								"devin",
-								"thread-host",
-								"tedi",
-								"any-local",
-							]),
+							fromExecutor: WorkExecutorSchema.refine(
+								(executor) => executor !== "human",
+							),
 							unavailableSince: z.iso.datetime(),
 							minimumIdleMinutes: z.number().int().min(1).max(1440).default(15),
 							reason: z

@@ -1,5 +1,10 @@
 import * as z from "zod";
 import { DecisionModelSchema } from "./jev";
+import {
+	BuiltInLocalExecutorSchema,
+	ConfiguredLocalExecutorSchema,
+	LocalExecutorSchema as executorSchema,
+} from "./local-executor";
 
 export const effortSchema = z.enum([
 	"none",
@@ -140,25 +145,78 @@ export const laneLimitsSchema = z
 	});
 
 export type LaneLimits = z.infer<typeof laneLimitsSchema>;
-export const localExecutors = [
-	"codex",
-	"claude-code",
-	"cursor",
-	"opencode",
-	"devin",
-	"thread-host",
-	"tedi",
-] as const;
-export type LocalExecutor = (typeof localExecutors)[number];
-export const executorSchema = z.enum(localExecutors);
+export const localExecutors = BuiltInLocalExecutorSchema.options;
+export type LocalExecutor = z.infer<typeof executorSchema>;
+
+const argument = z
+	.string()
+	.min(1)
+	.max(4096)
+	.regex(/^[^\0]+$/);
+const flag = z.string().regex(/^--?[a-zA-Z0-9][a-zA-Z0-9-]*$/);
+const modelId = z
+	.string()
+	.min(1)
+	.max(120)
+	.regex(/^[^-\s\0][^\s\0]*$/);
+const configuredExecutorSchema = z.strictObject({
+	name: z.string().trim().min(1).max(100),
+	command: z.tuple(
+		[
+			argument.refine(
+				(value) =>
+					value.startsWith("/") || /^[a-zA-Z0-9_][a-zA-Z0-9._-]*$/.test(value),
+				"Use an absolute path or a command on PATH",
+			),
+		],
+		argument,
+	),
+	provider: z.string().trim().min(1).max(80),
+	model: modelId,
+	modelFlag: flag.optional(),
+	effortFlag: flag.optional(),
+	limitMessages: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+});
+type ConfiguredExecutor = z.infer<typeof configuredExecutorSchema>;
+
+export function configuredModelAllowed(
+	definition: ConfiguredExecutor,
+	model: string,
+) {
+	return (
+		modelId.safeParse(model).success &&
+		(definition.modelFlag !== undefined || model === definition.model)
+	);
+}
+
+export function configuredExecutor(
+	policy: {
+		executorDefinitions?: Record<
+			z.infer<typeof ConfiguredLocalExecutorSchema>,
+			ConfiguredExecutor
+		>;
+	},
+	id: string,
+) {
+	const key = ConfiguredLocalExecutorSchema.safeParse(id);
+	return key.success ? policy.executorDefinitions?.[key.data] : undefined;
+}
+
 export const tediSlugSchema = z
 	.string()
 	.trim()
 	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-export const routingPolicySchema = z.strictObject({
+const routingPolicyFields = z.strictObject({
 	version: z.literal(1),
 	nearLimitPercent: z.number().min(0).max(100),
 	signalMaxAgeMs: z.number().positive(),
+	executorDefinitions: z
+		.record(ConfiguredLocalExecutorSchema, configuredExecutorSchema)
+		.refine(
+			(definitions) => Object.keys(definitions).length <= 24,
+			"At most 24 configured executors",
+		)
+		.optional(),
 	rules: z
 		.array(
 			z.strictObject({
@@ -184,7 +242,11 @@ export const routingPolicySchema = z.strictObject({
 						})
 						.superRefine((route, context) => {
 							try {
-								executionSettings(route.executor, route);
+								if (
+									!ConfiguredLocalExecutorSchema.safeParse(route.executor)
+										.success
+								)
+									executionSettings(route.executor, route);
 								if (route.executor === "thread-host")
 									parseThreadHostModel(route.model);
 								else if (route.options)
@@ -266,14 +328,96 @@ export const routingPolicySchema = z.strictObject({
 		})
 		.optional(),
 });
+type RoutingPolicyFields = z.infer<typeof routingPolicyFields>;
+
+function validateRoutingPolicy(
+	policy: Omit<RoutingPolicyFields, "budgetFiles"> &
+		Partial<Pick<RoutingPolicyFields, "budgetFiles">>,
+	context: z.RefinementCtx,
+) {
+	const requireDefinition = (id: string, path: (string | number)[]) => {
+		if (
+			ConfiguredLocalExecutorSchema.safeParse(id).success &&
+			!configuredExecutor(policy, id)
+		)
+			context.addIssue({
+				code: "custom",
+				path,
+				message: `Missing executor definition for ${id}`,
+			});
+	};
+	for (const field of ["budgetFiles", "tools"] as const)
+		for (const id of Object.keys(policy[field] ?? {}))
+			requireDefinition(id, [field, id]);
+	for (const [index, pin] of (policy.workModels ?? []).entries()) {
+		requireDefinition(pin.executor, ["workModels", index, "executor"]);
+		const definition = configuredExecutor(policy, pin.executor);
+		if (definition && !configuredModelAllowed(definition, pin.model))
+			context.addIssue({
+				code: "custom",
+				path: ["workModels", index, "model"],
+				message: "The configured executor cannot select this model",
+			});
+	}
+	for (const [index, rule] of policy.rules.entries()) {
+		for (const [routeIndex, route] of rule.routes.entries()) {
+			const path = ["rules", index, "routes", routeIndex];
+			requireDefinition(route.executor, [...path, "executor"]);
+			const definition = configuredExecutor(policy, route.executor);
+			if (!definition) continue;
+			if (
+				route.model !== undefined &&
+				!configuredModelAllowed(definition, route.model)
+			)
+				context.addIssue({
+					code: "custom",
+					path: [...path, "model"],
+					message: "The configured executor cannot select this model",
+				});
+			if (
+				route.effort &&
+				route.effort !== "model-default" &&
+				!definition.effortFlag
+			)
+				context.addIssue({
+					code: "custom",
+					path: [...path, "effort"],
+					message:
+						"Set effortFlag in the executor definition to select reasoning effort",
+				});
+			if (route.permission)
+				context.addIssue({
+					code: "custom",
+					path: [...path, "permission"],
+					message:
+						"Set the configured executor's permission flags in its command",
+				});
+			if (route.limits?.maxTurns || route.limits?.maxCostUsd)
+				context.addIssue({
+					code: "custom",
+					path: [...path, "limits"],
+					message: "Configured executors support only wall-clock limits",
+				});
+		}
+	}
+}
+export const routingPolicySchema = routingPolicyFields.superRefine(
+	validateRoutingPolicy,
+);
 export type RoutingPolicy = z.infer<typeof routingPolicySchema>;
 
-export const runnerExecutorSchema = z.enum([...localExecutors, "any-local"]);
+export const runnerExecutorSchema = z.union([
+	executorSchema,
+	z.literal("any-local"),
+]);
 export const organizationRunnerPolicySchema = z.strictObject({
-	routing: routingPolicySchema.omit({ budgetFiles: true }),
+	// Executable commands are installed by the machine owner in a local routing file.
+	routing: routingPolicyFields
+		.omit({ budgetFiles: true, executorDefinitions: true })
+		.superRefine(validateRoutingPolicy),
 	runners: z
 		.array(runnerExecutorSchema)
-		.max(runnerExecutorSchema.options.length)
+		.max(localExecutors.length + 1 + 24)
 		.refine(
 			(runners) => new Set(runners).size === runners.length,
 			"Duplicate runner",

@@ -1,3 +1,4 @@
+import { ConfiguredLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { and, eq, sql } from "drizzle-orm";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
@@ -25,6 +26,13 @@ const runners = [
 	"thread-host",
 	"tedi",
 ];
+
+function runnerExecutor(executor: string) {
+	return (
+		runners.includes(executor) ||
+		ConfiguredLocalExecutorSchema.safeParse(executor).success
+	);
+}
 
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
 export async function reassignIdleWork(
@@ -54,9 +62,9 @@ export async function reassignIdleWork(
 		? item.metadata.tags
 		: [];
 	if (
-		!runners.includes(input.executor) ||
+		!runnerExecutor(input.executor) ||
 		!(
-			runners.includes(input.fromExecutor) ||
+			runnerExecutor(input.fromExecutor) ||
 			(input.reason === "chosen" && input.fromExecutor === "any-local")
 		) ||
 		input.executor === input.fromExecutor ||
