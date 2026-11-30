@@ -27,6 +27,7 @@ import { getToolPaymentPolicy } from "./payments-policy";
 import { settleToolPayment } from "./payments-settlement";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool, preflightSecretEgress } from "./tool-execution";
+import type { ToolGatewayRouteState } from "./tool-gateway";
 import { guardGatewayCall, recordGatewayRefusal } from "./gateway-adapters";
 import {
 	setWireToolClassDeclaration,
@@ -222,12 +223,14 @@ export async function registerTextOnlyTool(
 			return scopeDenial;
 		}
 
+		const toolGateway: ToolGatewayRouteState = {};
 		const guarded = await guardGatewayCall(
 			{
 				agent,
 				tool,
 				annotations,
 				args,
+				toolGateway,
 				approval: {
 					args,
 					extra,
@@ -259,6 +262,7 @@ export async function registerTextOnlyTool(
 						verifiedHomeAgentPrincipalId,
 						verifiedOwnerToolUserId,
 						secretEgressDecision: secretEgress.decision,
+						toolGateway,
 						...(nativeCandidate
 							? { expectedNativePolicyRevalidate: nativeCandidate.revalidate }
 							: {}),

@@ -171,6 +171,53 @@ export const ResolveAgentTransportPolicyResponseSchema = z.object({
 		.optional(),
 });
 
+/**
+ * Organization tool gateway (control-plane capability "tool-gateway", Work
+ * 464d6b8c). The MCP gateway resolves it once per external upstream call;
+ * the policy metadata never carries the credential — that is released
+ * separately under connection-credential authority for the exact pinned
+ * revision.
+ */
+export const ResolveToolGatewayInputSchema = z.object({
+	organizationId: z.string().min(1),
+	/** Resolve exactly this recorded policy_packs revision instead of head. */
+	pinnedRevisionId: z.string().min(1).optional(),
+});
+export const ResolveToolGatewayResponseSchema = z.object({
+	/**
+	 * The organization-owned gateway an approved tool call is routed to;
+	 * `null` means the organization inherits the platform default (direct
+	 * upstream calls). Never a platform revision: a platform head would point
+	 * back into Tedix, which the target checks refuse anyway.
+	 */
+	gateway: z
+		.object({
+			endpoint: z.string(),
+			authHeader: z.enum(["authorization", "api-key"]),
+			credentialRef: z.string(),
+			/** The `policy_packs` revision that answered — the call pins it. */
+			revisionId: z.string(),
+			version: z.number(),
+		})
+		.nullable(),
+	/**
+	 * An organization override that cannot be honored (definition does not
+	 * parse). A broken override stops the call — never a silent platform
+	 * fallback.
+	 */
+	broken: z.object({ revisionId: z.string(), reason: z.string() }).optional(),
+});
+
+export const ResolveToolGatewaySecretInputSchema = z.object({
+	organizationId: z.string().min(1),
+	/** The exact `policy_packs` revision the caller resolved and pinned. */
+	revisionId: z.string().min(1),
+});
+export const ResolveToolGatewaySecretResponseSchema = z.object({
+	/** The decrypted organization secret named by the pinned revision. */
+	credential: z.string(),
+});
+
 const AutoApprovalToolNameSchema = z
 	.string()
 	.trim()

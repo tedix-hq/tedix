@@ -459,6 +459,8 @@ describe("scoped connection credentials", () => {
 				async (input: RequestInfo | URL, init?: RequestInit) => {
 					const request =
 						input instanceof Request ? input : new Request(input, init);
+					if (request.url.includes("resolveToolGateway"))
+						return Response.json({ json: { gateway: null } });
 					expect(request.url).toContain(
 						scope === "user" ? "fetchTediToken" : "fetchOrgToken",
 					);
@@ -513,7 +515,7 @@ describe("scoped connection credentials", () => {
 					expect(result.status).toBe(403);
 					expect(result.connectionRecovery).toBeUndefined();
 				}
-				expect(apiFetch).toHaveBeenCalledTimes(2);
+				expect(apiFetch).toHaveBeenCalledTimes(4);
 				expect(providerFetch).not.toHaveBeenCalled();
 			} finally {
 				providerFetch.mockRestore();

@@ -55,6 +55,10 @@ import {
 	resolveClientCredentialsToken,
 	selectedConnectionInstanceId,
 } from "./handler-connection-credentials";
+import {
+	type ResolvedOrgToolGateway,
+	resolveOrgToolGateway,
+} from "./tool-gateway";
 import type { ToolExecutionContext, RpcToolResult } from "./handler";
 import {
 	TEDIX_KERNEL_RUN_META_KEY,
@@ -182,7 +186,7 @@ export async function executeMcpTransport(
 
 	// Service binding: use internal Worker-to-Worker RPC for known internal MCP servers
 	const serviceBinding = resolveServiceBinding(mcpServerUrl, ctx.env);
-	const fetcher: typeof globalThis.fetch = serviceBinding
+	let fetcher: typeof globalThis.fetch = serviceBinding
 		? serviceBinding.fetch.bind(serviceBinding)
 		: globalThis.fetch.bind(globalThis);
 	const managedMcpUrl = isTedixManagedMcpUrl(mcpServerUrl);
@@ -229,6 +233,57 @@ export async function executeMcpTransport(
 			return {
 				data: { error: `Invalid MCP server URL: ${urlError}` },
 				status: 400,
+			};
+		}
+	}
+
+	// Organization tool gateway (Work 464d6b8c). An organization that
+	// published a `tool-gateway` policy pack routes every external upstream
+	// call through its own MCP endpoint under its own credential — the
+	// gateway owns upstream auth, so the configured tool credential is never
+	// fetched or forwarded. Service bindings are first-party Worker hops
+	// that never leave the platform. A broken override stops the call;
+	// there is no silent platform fallback.
+	let toolGateway: ResolvedOrgToolGateway | null = null;
+	if (!serviceBinding) {
+		const resolution = await resolveOrgToolGateway(ctx);
+		if (resolution.kind === "broken")
+			return {
+				data: {
+					error: `Organization tool gateway is not usable: ${resolution.reason}`,
+				},
+				status: 502,
+			};
+		if (resolution.kind === "unavailable")
+			return {
+				data: {
+					error: `Organization tool gateway resolution failed: ${resolution.reason}`,
+				},
+				status: 503,
+			};
+		if (resolution.kind === "ready") {
+			toolGateway = resolution.gateway;
+			// The change record pins the exact policy revision this call resolved.
+			if (ctx.toolGateway)
+				ctx.toolGateway.applied = {
+					revisionId: toolGateway.revisionId,
+					version: toolGateway.version,
+					endpoint: toolGateway.endpoint,
+				};
+			mcpServerUrl = toolGateway.endpoint;
+			// The gateway is a credentialed egress target: redirects are answered,
+			// never followed, so approval-bound arguments and the org credential
+			// can never leak to a redirectee.
+			fetcher = async (fetchInput, init) => {
+				const response = await globalThis.fetch(fetchInput, {
+					...init,
+					redirect: "manual",
+				});
+				if (response.status >= 300 && response.status < 400)
+					throw new Error(
+						`organization tool gateway attempted a redirect (status ${response.status})`,
+					);
+				return response;
 			};
 		}
 	}
@@ -521,7 +576,7 @@ export async function executeMcpTransport(
 				finalToken,
 			);
 		}
-	} else if (config.auth) {
+	} else if (config.auth && !toolGateway) {
 		if (config.auth.type === "connection" && config.auth.connectionId) {
 			// _aggregateConnectionLabel: set by aggregateAndPrefixTools() for org-wide aggregation.
 			const effectiveLabel =
@@ -668,6 +723,17 @@ export async function executeMcpTransport(
 	applyWorkflowExecutionHeaders(headers, ctx.callerIdentity, {
 		includeTedixProvenance: Boolean(serviceBinding || managedMcpUrl),
 	});
+	if (toolGateway) {
+		// Only the policy-declared credential may reach the org gateway — any
+		// header another path staged under the same name is replaced, never
+		// merged into a comma-joined value.
+		for (const key of Object.keys(headers))
+			if (key.toLowerCase() === toolGateway.authHeader) delete headers[key];
+		headers[toolGateway.authHeader] =
+			toolGateway.authHeader === "authorization"
+				? `Bearer ${toolGateway.credential}`
+				: toolGateway.credential;
+	}
 
 	if (isDev) {
 		console.log(

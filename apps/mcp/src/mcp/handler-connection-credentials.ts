@@ -171,7 +171,7 @@ function connectionToolIdentity(ctx: ToolExecutionContext<ToolConfig>) {
 	};
 }
 
-function credentialDelegationHeaders(
+export function credentialDelegationHeaders(
 	ctx: ToolExecutionContext<ToolConfig>,
 ): Record<string, string> {
 	const headers: Record<string, string> = {

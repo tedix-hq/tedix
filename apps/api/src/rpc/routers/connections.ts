@@ -50,6 +50,7 @@ import { settleOutboundOAuth } from "./connections/outbound-oauth-settle";
 import { saveExportToDrive } from "./connections/drive-export";
 import { connectionsOs } from "./connections/policy-resolution";
 import { fetchPoppyToken } from "./connections/poppy-credentials";
+import { resolveToolGatewaySecret } from "./connections/tool-gateway";
 
 // =============================================================================
 // ROUTER
@@ -81,6 +82,7 @@ export const connectionsContractRouter = connectionsOs.router({
 	fetchTediToken,
 	fetchOrgToken,
 	fetchPoppyToken,
+	resolveToolGatewaySecret,
 	getTediConnections,
 	storeApiKey,
 	createProvider,

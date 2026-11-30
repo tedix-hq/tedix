@@ -70,6 +70,7 @@ import {
 } from "./change-record-policy";
 import { INPUT_REQUIRED_META_KEY } from "./mrtr";
 import type { AppTool, ServerContext } from "./server-context";
+import type { ToolGatewayRouteState } from "./tool-gateway";
 import {
 	enforceToolRiskRateLimit,
 	resolveToolRiskPolicy,
@@ -108,6 +109,12 @@ export interface GatewayCallGates {
 	toolName?: string;
 	/** Request surface, for the ledger row. */
 	surface?: "mcp_gateway" | "mcp_codemode" | "mcp_widget";
+	/**
+	 * Per-call holder shared with the transport: when an organization tool
+	 * gateway diverts the call (Work 464d6b8c), the transport writes the
+	 * pinned revision here and the ledger records it.
+	 */
+	toolGateway?: ToolGatewayRouteState;
 }
 
 /** A call refused before the gates ran, which may be before a server exists. */
@@ -311,6 +318,8 @@ export interface GatewayLedgerOptions {
 	subject?: ChangeRecord["subject"];
 	/** Digest of the policy inputs the gates judged the call by. */
 	policyDigest?: string;
+	/** The call's org tool-gateway holder; read at append, after execution. */
+	toolGateway?: ToolGatewayRouteState;
 }
 
 /**
@@ -320,6 +329,7 @@ export interface GatewayLedgerOptions {
 export function gatewayChangeContext(
 	agent: LedgerContext,
 	policyDigest: string | undefined,
+	toolGateway?: ToolGatewayRouteState,
 ): Pick<ChangeRecord, "environment" | "parent"> {
 	const env = agent.env as
 		| { GIT_SHA?: string; WORKER_VERSION?: { id?: string } }
@@ -341,6 +351,15 @@ export function gatewayChangeContext(
 				: {}),
 		...(model ? { model } : {}),
 		...(policyDigest ? { policyDigest } : {}),
+		...(toolGateway?.applied
+			? {
+					toolGateway: {
+						revisionId: toolGateway.applied.revisionId,
+						version: toolGateway.applied.version,
+						endpoint: toolGateway.applied.endpoint,
+					},
+				}
+			: {}),
 	};
 	const runId = identity?.requestRunId ?? identity?.skillRunId;
 	const rootRunId =
@@ -417,7 +436,11 @@ export class GatewayAccountabilityAdapter implements AccountabilityAdapter {
 		const subject = input.subject ?? this.options.subject;
 		const unstored: ChangeRecord = {
 			schemaVersion: CHANGE_RECORD_SCHEMA_VERSION,
-			...gatewayChangeContext(this.agent, this.options.policyDigest),
+			...gatewayChangeContext(
+				this.agent,
+				this.options.policyDigest,
+				this.options.toolGateway,
+			),
 			...input,
 			...(subject ? { subject } : {}),
 			id: crypto.randomUUID(),
@@ -639,6 +662,7 @@ async function ledgerOptions(
 		),
 		subject: workItemSubject(gates.tool, gates.args),
 		policyDigest: await gatewayPolicyDigest(gates),
+		...(gates.toolGateway ? { toolGateway: gates.toolGateway } : {}),
 	};
 }
 

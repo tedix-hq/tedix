@@ -31,6 +31,7 @@ import { findAgentApprovalWork } from "@tedix/db/queries/work-items/attempts";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import {
 	getOrganizationById,
+	getOrganizationByDescopeId,
 	getOrganizationPersonalDataRedaction,
 	getOrganizationSecretEgressMode,
 } from "@tedix/db/queries/organizations";
@@ -140,6 +141,12 @@ import {
 	skillMcpProxyIncludesSource,
 } from "@tedix/db/queries/cognitive/skill-mcp-bindings";
 import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
+import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
+import {
+	TOOL_GATEWAY_CAPABILITY,
+	TOOL_GATEWAY_DEFINITION_KEY,
+	parseToolGatewayPolicy,
+} from "@tedix/api-contract/schemas/tool-gateway";
 import { getActivePolicyPackDefinition } from "@tedix/db/queries/kernel-runtime-support";
 import {
 	findActionTypeOptIn,
@@ -2704,6 +2711,51 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				...optOut,
 				requireExplicitApprovalPolicy:
 					governance.requireExplicitThirdPartyApprovalPolicy === true,
+			};
+		},
+	),
+	resolveToolGateway: serviceOs.resolveToolGateway.handler(
+		async ({ input, context }) => {
+			// The edge may address the organization by its canonical id or its
+			// Descope tenant shape; the lookup and the gateway fence both run
+			// on the canonical row.
+			const organization =
+				(await getOrganizationById(context.db, input.organizationId)) ??
+				(await getOrganizationByDescopeId(context.db, input.organizationId));
+			if (!organization)
+				throw createError(ErrorCodes.NOT_FOUND, "Unknown organization");
+			await assertGatewayOrganization(context, organization.id);
+			const resolved = await resolveCapability(
+				context.db,
+				organization.id,
+				TOOL_GATEWAY_CAPABILITY,
+				input.pinnedRevisionId,
+			);
+			// A platform head answers the published default — the organization
+			// has no own gateway, so calls keep their direct upstream transport.
+			if (!resolved || resolved.owner !== "organization")
+				return { gateway: null };
+			const policy = parseToolGatewayPolicy(
+				resolved.definition?.[TOOL_GATEWAY_DEFINITION_KEY],
+			);
+			// A broken override stops the call; the gateway is never bypassed
+			// back to the platform default.
+			if (!policy)
+				return {
+					gateway: null,
+					broken: {
+						revisionId: resolved.revisionId,
+						reason: "tool gateway policy does not parse",
+					},
+				};
+			return {
+				gateway: {
+					endpoint: policy.endpoint,
+					authHeader: policy.auth.header,
+					credentialRef: policy.auth.credentialRef,
+					revisionId: resolved.revisionId,
+					version: resolved.version,
+				},
 			};
 		},
 	),

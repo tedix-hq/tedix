@@ -13,6 +13,7 @@ import { guardGatewayCall } from "./gateway-adapters";
 import { isApprovedReplayCall, textToolRequestBinding } from "./governance";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool } from "./tool-execution";
+import type { ToolGatewayRouteState } from "./tool-gateway";
 import {
 	isExternalOpenApiTool,
 	normalizeOpenApiExternalArgs,
@@ -176,12 +177,14 @@ export async function registerDynamicTool(
 			const extra = {
 				_meta: resolveToolRequestMeta(ctx.mcpReq?._meta, agent.requestMeta),
 			};
+			const toolGateway: ToolGatewayRouteState = {};
 			const guarded = await guardGatewayCall(
 				{
 					agent,
 					tool,
 					annotations,
 					args,
+					toolGateway,
 					approval: {
 						args,
 						extra,
@@ -201,6 +204,7 @@ export async function registerDynamicTool(
 							homeApprovedCall: isApprovedReplayCall(agent, { extra }),
 							verifiedHomeAgentPrincipalId,
 							verifiedOwnerToolUserId,
+							toolGateway,
 							resultStrategy:
 								(tool.resultStrategy as ResultStrategy) ?? "merge",
 						}),

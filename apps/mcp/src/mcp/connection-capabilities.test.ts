@@ -45,7 +45,11 @@ describe("unconfigured MCP capabilities", () => {
 				appId: "fictional-app",
 				app: { id: "fictional-app", organizationId: "fictional-org" },
 				appCapabilities: {},
-				env: {},
+				env: {
+					API_SERVICE: {
+						fetch: async () => Response.json({ json: { gateway: null } }),
+					},
+				},
 				toolId: "read_mail",
 				requestId: "request",
 				traceId: "trace",

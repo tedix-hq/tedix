@@ -1498,7 +1498,8 @@ describe("ToolHandler MCP transport", () => {
 			const tediFetch = (ctx.env.TEDI_SERVICE as Fetcher).fetch as ReturnType<
 				typeof vi.fn
 			>;
-			expect(apiFetch).toHaveBeenCalledTimes(1);
+			// The org tool-gateway policy read runs before the managed-auth lookup.
+			expect(apiFetch).toHaveBeenCalledTimes(2);
 			expect(tediFetch).not.toHaveBeenCalled();
 			expect(upstreamFetch).toHaveBeenCalledTimes(2);
 

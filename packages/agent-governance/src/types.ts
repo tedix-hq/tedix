@@ -268,6 +268,16 @@ export interface ChangeEnvironment {
 	 * gates read the same tool rules.
 	 */
 	policyDigest?: string;
+	/**
+	 * The organization tool gateway this call routed through, when the org
+	 * published a `tool-gateway` policy pack. Names the exact resolved
+	 * `policy_packs` revision the call pinned — never the credential.
+	 */
+	toolGateway?: {
+		revisionId: string;
+		version: number;
+		endpoint: string;
+	};
 }
 
 /** Where the call sits in a run tree. */

@@ -41,7 +41,14 @@ const context = {
 	appId: "app",
 	app: { id: "app", organizationId: "org" },
 	appCapabilities: {},
-	env: { ENVIRONMENT: "development" },
+	env: {
+		ENVIRONMENT: "development",
+		// The org tool-gateway policy read runs on every external upstream
+		// call; `{ gateway: null }` means the org inherits the platform default.
+		API_SERVICE: {
+			fetch: vi.fn(async () => Response.json({ json: { gateway: null } })),
+		},
+	},
 	config,
 	toolId: "edit",
 	requestId: "request",

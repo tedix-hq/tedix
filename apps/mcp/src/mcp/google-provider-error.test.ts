@@ -340,7 +340,12 @@ it.each([
 				organizationId: "org_1",
 			},
 			appCapabilities: {},
-			env: { ENVIRONMENT: "test" },
+			env: {
+				ENVIRONMENT: "test",
+				API_SERVICE: {
+					fetch: vi.fn(async () => Response.json({ json: { gateway: null } })),
+				},
+			},
 			config: {
 				transport: "mcp",
 				mcpServerUrl: "https://gmailmcp.googleapis.com/mcp/v1",
@@ -349,7 +354,7 @@ it.each([
 			toolId: toolName,
 			requestId: "req_1",
 			readOnlyHint,
-		} as ToolExecutionContext<ToolConfig>;
+		} as unknown as ToolExecutionContext<ToolConfig>;
 		const pending = new ToolHandler().execute({}, context);
 		await vi.runAllTimersAsync();
 		expect(await pending).toMatchObject({
@@ -428,7 +433,12 @@ it("surfaces and logs sanitized stage and allowlisted WWW-Authenticate reason on
 			organizationId: "org_1",
 		},
 		appCapabilities: {},
-		env: { ENVIRONMENT: "test" },
+		env: {
+			ENVIRONMENT: "test",
+			API_SERVICE: {
+				fetch: vi.fn(async () => Response.json({ json: { gateway: null } })),
+			},
+		},
 		config: {
 			transport: "mcp",
 			mcpServerUrl: "https://calendarmcp.googleapis.com/mcp/v1",
@@ -437,7 +447,7 @@ it("surfaces and logs sanitized stage and allowlisted WWW-Authenticate reason on
 		toolId: "list_calendars",
 		requestId: "req_401",
 		readOnlyHint: true,
-	} as ToolExecutionContext<ToolConfig>;
+	} as unknown as ToolExecutionContext<ToolConfig>;
 
 	const result = await new ToolHandler().execute({}, context);
 	expect(result).toMatchObject({

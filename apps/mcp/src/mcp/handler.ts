@@ -63,6 +63,7 @@ import {
 	selectedConnectionInstanceId,
 } from "./handler-connection-credentials";
 import { executeExternalTransport } from "./handler-external-transport";
+import type { ToolGatewayRouteState } from "./tool-gateway";
 import { executeMcpTransport } from "./handler-mcp-transport";
 import { executeCodeTransport } from "./handler-code-transport";
 import {
@@ -128,6 +129,13 @@ export interface ToolExecutionContext<TConfig = unknown> {
 	publicEgress?: boolean;
 	/** Set by the handler when secret-egress scanning makes a gate decision. */
 	secretEgressDecision?: Record<string, string>;
+	/**
+	 * Per-call holder for the organization tool gateway this call routed
+	 * through (Work 464d6b8c). The MCP transport writes `applied` when it
+	 * diverts the call; the change ledger reads it at append time so the
+	 * record pins the resolved policy revision.
+	 */
+	toolGateway?: ToolGatewayRouteState;
 	/** Internal preparation only, after loading an owner-reviewed profile. */
 	prepareIdentityProbe?: {
 		profile: ProviderIdentityProbeProfile;

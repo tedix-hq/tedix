@@ -89,6 +89,8 @@ it("checks each Poppy request before a signed-out agent receives connected provi
 					return Response.json({ json: { status: "invalid_session" } });
 				}
 			}
+			if (request.url.includes("resolveToolGateway"))
+				return Response.json({ json: { gateway: null } });
 			expect(request.url).toContain("connections/fetchPoppyToken");
 			expect(request.headers.get("X-Tedix-Auth-Poppy-App-Id")).toBe(appId);
 			expect(body.json).toMatchObject({

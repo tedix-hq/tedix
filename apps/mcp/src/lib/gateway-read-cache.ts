@@ -8,6 +8,7 @@ const MAX_ENTRIES = 500;
 const READ_PATHS = new Set([
 	GRANT_PATH,
 	"/rpc/mcpGovernance/resolveAgentTransportPolicy",
+	"/rpc/mcpGovernance/resolveToolGateway",
 	// Whether the organization has any policy fence, read up to twice per MCP
 	// call; the same ten seconds a transport policy change already waits.
 	"/rpc/mcpGovernance/resolveTenantPolicyOrganizationPresence",

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { capabilityTargetBlockReason } from "./capability-target";
 
 /**
  * Organization model routes (control-plane capability "model-route").
@@ -106,86 +107,13 @@ export function parseModelRoutePolicy(value: unknown): ModelRoutePolicy | null {
 // CALL-TIME TARGET SAFETY
 // =============================================================================
 
-const OWNED_HOSTS = [
-	"tedix.dev",
-	"workers.dev",
-	"tedix.ai",
-	"tedix.net",
-] as const;
-
-const FORBIDDEN_HOSTNAMES = new Set([
-	"localhost",
-	"ip6-localhost",
-	"broadcasthost",
-]);
-
-function isIPv4Literal(hostname: string): boolean {
-	const parts = hostname.split(".");
-	return (
-		parts.length === 4 &&
-		parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
-	);
-}
-
-function isIPv6Literal(hostname: string): boolean {
-	return hostname.startsWith("[") || hostname.includes(":");
-}
-
-/** Numeric hostnames like `2130706433` or `0177.0.0.1` are IP literals too. */
-function isObscuredIpLiteral(hostname: string): boolean {
-	if (/^\d+$/.test(hostname)) return true;
-	const parts = hostname.split(".");
-	return (
-		parts.length >= 1 &&
-		parts.length <= 4 &&
-		parts.every((part) => /^(0x[0-9a-f]+|\d+)$/i.test(part))
-	);
-}
-
 /**
- * The call-time egress rule for an organization route: the URL parser
- * canonicalizes the host first, so `0x7f.0.0.1`, `2130706433` and punycode
- * forms are judged on the resolved name. HTTPS only; no IP literals, no
- * localhost-style names, none of our own public hosts. DNS-private ranges are
- * refused where they can be checked (IP literals); named hosts behind private
- * DNS are the organization's own declared endpoint and the org's key only ever
- * goes to this exact URL.
+ * The call-time egress rule for an organization route. Shared with the other
+ * tenant-target capabilities in `capability-target.ts` so a new capability
+ * never loosens them.
  */
 export function modelRouteTargetBlockReason(rawUrl: string): string | null {
-	let url: URL;
-	try {
-		url = new URL(rawUrl);
-	} catch {
-		return "not a valid URL";
-	}
-	if (url.protocol !== "https:") return "must use https";
-	const hostname = url.hostname.toLowerCase();
-	if (!hostname) return "has no host";
-	if (
-		isIPv4Literal(hostname) ||
-		isIPv6Literal(hostname) ||
-		isObscuredIpLiteral(hostname)
-	)
-		return "IP literal hosts are not allowed";
-	if (FORBIDDEN_HOSTNAMES.has(hostname)) return "localhost is not allowed";
-	if (
-		hostname.endsWith(".localhost") ||
-		hostname.endsWith(".local") ||
-		hostname.endsWith(".internal") ||
-		hostname.endsWith(".lan") ||
-		hostname.endsWith(".corp") ||
-		hostname.endsWith(".home")
-	)
-		return "local-style hostnames are not allowed";
-	if (
-		OWNED_HOSTS.some(
-			(host) => hostname === host || hostname.endsWith(`.${host}`),
-		)
-	)
-		return "Tedix platform hosts cannot be model routes";
-	if (url.username || url.password)
-		return "credentials in the route URL are not allowed";
-	return null;
+	return capabilityTargetBlockReason(rawUrl, "model routes");
 }
 
 /** Ordered tenant hops for one requested model ref: default, then backups. */

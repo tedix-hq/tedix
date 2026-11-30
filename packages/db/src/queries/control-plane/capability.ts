@@ -15,9 +15,10 @@ import { getPolicyPackById } from "./definitions";
  * invocation via `memoizeD1InvocationRead`.
  */
 
-/** Capability name -> owning policy-pack slug. Only model routes exist. */
+/** Capability name -> owning policy-pack slug. */
 const CAPABILITY_SLUGS = {
 	"model-route": "model-routes",
+	"tool-gateway": "tool-gateway",
 } as const;
 export type ControlPlaneCapability = keyof typeof CAPABILITY_SLUGS;
 

@@ -87,6 +87,7 @@ import { INPUT_REQUIRED_META_KEY } from "./mrtr";
 import { checkToolPayment, attachPaymentResponseMeta } from "./payments";
 import { settleToolPayment } from "./payments-settlement";
 import { executeTool, preflightSecretEgress } from "./tool-execution";
+import type { ToolGatewayRouteState } from "./tool-gateway";
 import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";
 import {
 	collectCodeModeCollectionRead,
@@ -695,6 +696,7 @@ export function buildNamespaceGroups(
 							: {}),
 					},
 				};
+				const toolGateway: ToolGatewayRouteState = {};
 				const admission = await admitGatewayCall({
 					agent:
 						executionRefs.ownerHostSession && serverCtx.callerIdentity
@@ -712,6 +714,7 @@ export function buildNamespaceGroups(
 					args: toolArgs,
 					toolName: `${ns}.${safeName}`,
 					surface: "mcp_codemode",
+					toolGateway,
 					approval: {
 						toolName: `${ns}.${safeName}`,
 						// Replaying a partially executed program could repeat writes.
@@ -780,6 +783,7 @@ export function buildNamespaceGroups(
 						resultStrategy,
 						executionId: executionRefs.executionId,
 						secretEgressDecision: secretEgress.decision,
+						toolGateway,
 						ownerHostSession: executionRefs.ownerHostSession,
 						verifiedHomeAgentPrincipalId:
 							admission.verifiedHomeAgentPrincipalId,

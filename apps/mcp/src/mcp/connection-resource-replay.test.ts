@@ -41,6 +41,8 @@ function fixture({
 	let writes = 0;
 	let calls = 0;
 	const api = vi.fn(async (request: Request) => {
+		if (request.url.includes("resolveToolGateway"))
+			return Response.json({ json: { gateway: null } });
 		const input = (
 			(await request.json()) as {
 				json: { delegatedToolUse: { appId: string; arguments: unknown } };
@@ -182,7 +184,7 @@ describe("repository policy across gateway transports and approval replay", () =
 			const f = fixture({ aggregate: true, pause: true, revoke });
 			const result = await new ToolHandler().execute(args, f.ctx);
 			expect(result.status).toBe(revoke ? 403 : 200);
-			expect(f.api).toHaveBeenCalledTimes(2);
+			expect(f.api).toHaveBeenCalledTimes(3);
 			expect(f.calls()).toBe(revoke ? 1 : 2);
 			expect(f.writes()).toBe(revoke ? 0 : 1);
 		},

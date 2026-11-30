@@ -34,6 +34,11 @@ import {
 	MODEL_ROUTE_POLICY_SLUG,
 	ModelRoutePolicySchema,
 } from "@tedix/api-contract/schemas/model-route";
+import {
+	TOOL_GATEWAY_DEFINITION_KEY,
+	TOOL_GATEWAY_POLICY_SLUG,
+	ToolGatewayPolicySchema,
+} from "@tedix/api-contract/schemas/tool-gateway";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import { controlPlaneContract } from "@tedix/api-contract/contracts/control-plane";
 import { isPlatformPrincipal } from "@tedix/auth/types";
@@ -541,6 +546,11 @@ const createPolicyPackProcedure = authedOs.createPolicyPack
 			{ scope, slug: input.slug },
 			input.definition,
 		);
+		await assertValidToolGatewayPolicy(
+			context.db,
+			{ scope, slug: input.slug },
+			input.definition,
+		);
 		const pack = await createPolicyPack(context.db, {
 			name: input.name,
 			slug: input.slug,
@@ -779,6 +789,45 @@ export async function assertValidModelRoutePolicy(
 	}
 }
 
+/**
+ * Organization tool gateway (Work 464d6b8c). On save: an https MCP
+ * Streamable HTTP endpoint and a credential reference only (the schema's
+ * credentialRef grammar — never a key value). The call-time checks are
+ * re-run on every call; a broken override stops the call, never a silent
+ * platform fallback.
+ */
+export async function assertValidToolGatewayPolicy(
+	_db: BaseContext["db"],
+	pack: { scope?: string | null; slug?: string | null } | null | undefined,
+	definition: unknown,
+): Promise<void> {
+	if (pack?.slug !== TOOL_GATEWAY_POLICY_SLUG || definition === undefined)
+		return;
+	const parsed = ToolGatewayPolicySchema.safeParse(
+		(definition as Record<string, unknown> | null | undefined)?.[
+			TOOL_GATEWAY_DEFINITION_KEY
+		],
+	);
+	if (!parsed.success) {
+		const issue = parsed.error.issues[0];
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			`Tool gateway is invalid at ${TOOL_GATEWAY_DEFINITION_KEY}.${issue?.path.join(".") ?? ""}: ${issue?.message ?? "invalid"}`,
+		);
+	}
+	let protocol: string;
+	try {
+		protocol = new URL(parsed.data.endpoint).protocol;
+	} catch {
+		protocol = "";
+	}
+	if (protocol !== "https:")
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			`Tool gateway is invalid at ${TOOL_GATEWAY_DEFINITION_KEY}.endpoint: must use an https endpoint`,
+		);
+}
+
 const publishPolicyPackRevisionProcedure = authedOs.publishPolicyPackRevision
 	.use(AUTHZ.settingsWrite)
 	.handler(async ({ input, context }) => {
@@ -787,6 +836,7 @@ const publishPolicyPackRevisionProcedure = authedOs.publishPolicyPackRevision
 		assertOwnedControlPlaneRecord(context, existing, "Policy pack not found");
 		assertValidModelCatalog(existing?.slug ?? "", input.definition);
 		await assertValidModelRoutePolicy(context.db, existing, input.definition);
+		await assertValidToolGatewayPolicy(context.db, existing, input.definition);
 		assertRunnerRulesStayPublished(existing, input);
 		if (input.status != null && input.status !== "active")
 			await assertRowDependentsClear(

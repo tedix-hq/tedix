@@ -19,7 +19,12 @@ function upstreamCtx(mcpServerUrl: string): ToolExecutionContext<ToolConfig> {
 			organizationId: "org_1",
 		} as ToolExecutionContext["app"],
 		appCapabilities: {},
-		env: { ENVIRONMENT: "test" } as unknown as CloudflareEnv,
+		env: {
+			ENVIRONMENT: "test",
+			API_SERVICE: {
+				fetch: async () => Response.json({ json: { gateway: null } }),
+			},
+		} as unknown as CloudflareEnv,
 		config: {
 			transport: "mcp",
 			mcpServerUrl,

@@ -25,6 +25,7 @@ import { tracing } from "cloudflare:workers";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
+import type { ToolGatewayRouteState } from "./tool-gateway";
 import { getApiClient } from "../lib/api-client";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 /**
@@ -293,6 +294,8 @@ export async function executeTool(
 		expectedPolicyProbe?: ToolExecutionContext<ToolConfig>["expectedPolicyProbe"];
 		expectedNativePolicyRevalidate?: () => Promise<boolean>;
 		secretEgressDecision?: Record<string, string>;
+		/** Per-call org tool-gateway pin shared with the change ledger. */
+		toolGateway?: ToolGatewayRouteState;
 	},
 ): Promise<{
 	content: Array<{ type: "text"; text: string }>;
@@ -376,6 +379,7 @@ export async function executeTool(
 				options.expectedPolicyProbe,
 				options.expectedNativePolicyRevalidate,
 				options.secretEgressDecision,
+				options.toolGateway,
 			),
 		);
 	}
@@ -426,6 +430,7 @@ export async function executeTool(
 					options.expectedPolicyProbe,
 					options.expectedNativePolicyRevalidate,
 					options.secretEgressDecision,
+					options.toolGateway,
 				),
 		);
 		const errorMessage = result.isError
@@ -595,6 +600,7 @@ async function executeWithHandler(
 	expectedPolicyProbe?: ToolExecutionContext<ToolConfig>["expectedPolicyProbe"],
 	expectedNativePolicyRevalidate?: () => Promise<boolean>,
 	secretEgressDecision?: Record<string, string>,
+	toolGateway?: ToolGatewayRouteState,
 ): Promise<{
 	content: Array<{ type: "text"; text: string }>;
 	structuredContent: unknown;
@@ -852,6 +858,7 @@ async function executeWithHandler(
 		expectedPolicyProbe,
 		expectedNativePolicyRevalidate,
 		secretEgressDecision,
+		toolGateway,
 		noFunds: hasNoFundsRestriction(agent),
 		appId: agent.appId,
 		app: agent.app,

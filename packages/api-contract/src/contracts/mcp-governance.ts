@@ -75,6 +75,8 @@ import {
 	ResolveAgentLifecycleAuthorizationResponseSchema,
 	ResolveAgentTransportPolicyInputSchema,
 	ResolveAgentTransportPolicyResponseSchema,
+	ResolveToolGatewayInputSchema,
+	ResolveToolGatewayResponseSchema,
 	ResolveMcpToolApprovalGrantInputSchema,
 	ResolveMcpToolApprovalGrantResponseSchema,
 	ResolveWorkItemAuthorizationInputSchema,
@@ -171,6 +173,17 @@ export const mcpGovernanceContract = oc
 			})
 			.input(ResolveAgentTransportPolicyInputSchema)
 			.output(ResolveAgentTransportPolicyResponseSchema),
+		resolveToolGateway: oc
+			.route({
+				method: "POST",
+				path: "/resolve-tool-gateway",
+				summary: "Resolve the organization's tool-gateway override",
+				description:
+					"Internal service-binding lookup used by the MCP gateway. Returns the organization-scoped `tool-gateway` policy pack head (or the pinned revision): its MCP Streamable HTTP endpoint, auth header and credential reference — never the secret, which `connections/resolveToolGatewaySecret` releases separately for the pinned revision. `gateway: null` means the organization inherits the platform default; `broken` means a published override cannot be honored and the call must stop.",
+				tags: ["internal"],
+			})
+			.input(ResolveToolGatewayInputSchema)
+			.output(ResolveToolGatewayResponseSchema),
 		resolveToolApprovalGrant: oc
 			.route({
 				method: "POST",

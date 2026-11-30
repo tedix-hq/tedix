@@ -33,6 +33,10 @@ import {
 	UserConnectionSchema,
 } from "../schemas/connections";
 import {
+	ResolveToolGatewaySecretInputSchema,
+	ResolveToolGatewaySecretResponseSchema,
+} from "../schemas/mcp-governance";
+import {
 	destructiveAuditReason,
 	StatelessDestructiveConfirmationShape,
 } from "./cognitive";
@@ -556,6 +560,31 @@ export const connectionsContract = oc
 					selectedCredential: SelectedConnectionCredentialSchema.optional(),
 				}),
 			),
+
+		/**
+		 * Release the organization secret a pinned tool-gateway revision names.
+		 * POST /connections/tool-gateway-secret
+		 *
+		 * The MCP edge resolves the org's `tool-gateway` policy pack through
+		 * mcpGovernance/resolveToolGateway, pins its revisionId, then asks for
+		 * the credential of exactly that revision — the policy is re-read here
+		 * so the reference can never name a secret outside the pinned policy.
+		 *
+		 * Auth: platform principal, or trusted service binding carrying a
+		 * verified MCP tool actor and `connections.read`/`connections.execute`
+		 * scope. The forwarded organization must match the target.
+		 */
+		resolveToolGatewaySecret: oc
+			.route({
+				method: "POST",
+				path: "/tool-gateway-secret",
+				tags: ["internal"],
+				summary: "Release the pinned tool gateway credential",
+				description:
+					"Decrypts the organization secret that the named `tool-gateway` policy revision references. The revision must be an organization-scoped pack owned by the target organization.",
+			})
+			.input(ResolveToolGatewaySecretInputSchema)
+			.output(ResolveToolGatewaySecretResponseSchema),
 
 		/**
 		 * List connections available to a tedi
