@@ -40,12 +40,9 @@ import * as z from "zod";
 import { OutputPreview } from "@/components/output-preview";
 import { NewResourceMenu } from "@/components/create-document-dialog";
 import { FormInput } from "@/components/forms/form-input";
-import {
-	LoadError,
-	Alert,
-	AlertDescription,
-	AlertTitle,
-} from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
+import { toast } from "@/components/kumo/toast";
+import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { Button } from "@/components/kumo/button";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import {
@@ -489,7 +486,6 @@ const renameOutputSchema = z.object({
 function RenameDialog(props: {
 	item: OsOutputLibraryItem | null;
 	busy: boolean;
-	error?: Error | null;
 	onClose: () => void;
 	onSave: (title: string) => void;
 }) {
@@ -527,12 +523,6 @@ function RenameDialog(props: {
 							<FormInput field={field} {...meta} autoFocus maxLength={120} />
 						)}
 					</FormField>
-					{props.error ? (
-						<Alert variant="destructive">
-							<AlertTitle>Output not renamed</AlertTitle>
-							<AlertDescription>{props.error.message}</AlertDescription>
-						</Alert>
-					) : null}
 					<DialogFooter>
 						<Button
 							type="button"
@@ -554,7 +544,6 @@ function RenameDialog(props: {
 function ArchiveDialog(props: {
 	item: OsOutputLibraryItem | null;
 	busy: boolean;
-	error?: Error | null;
 	onClose: () => void;
 	onConfirm: () => void;
 }) {
@@ -571,14 +560,7 @@ function ArchiveDialog(props: {
 			destructive
 			isPending={props.busy}
 			onConfirm={props.onConfirm}
-		>
-			{props.error ? (
-				<Alert variant="destructive">
-					<AlertTitle>Output not archived</AlertTitle>
-					<AlertDescription>{props.error.message}</AlertDescription>
-				</Alert>
-			) : null}
-		</ConfirmDialog>
+		/>
 	);
 }
 
@@ -624,6 +606,10 @@ export function OutputsPage() {
 	const invalidate = () => refreshWorkspaceItems(queryClient);
 	const rename = useMutation({
 		...osQuery.osWorkspaces.outputs.rename.mutationOptions(),
+		onError: (error) =>
+			toast.error("Could not rename file", {
+				description: fileActionRefusal(error, "rename this file"),
+			}),
 		onSuccess: ({ output }) => {
 			queryClient.setQueryData<OutputLibraryData>(
 				outputLibraryOptions.queryKey,
@@ -643,6 +629,10 @@ export function OutputsPage() {
 	});
 	const archive = useMutation({
 		...osQuery.osWorkspaces.outputs.archive.mutationOptions(),
+		onError: (error) =>
+			toast.error("Could not archive file", {
+				description: fileActionRefusal(error, "archive this file"),
+			}),
 		onSuccess: ({ output }) => {
 			reportWorkspaceArchive(queryClient, {
 				outputId: output.id,
@@ -667,7 +657,12 @@ export function OutputsPage() {
 	});
 	const restore = useMutation({
 		...osQuery.osWorkspaces.outputs.restore.mutationOptions(),
+		onError: (error) =>
+			toast.error("Could not restore file", {
+				description: fileActionRefusal(error, "restore this file"),
+			}),
 		onSuccess: ({ output }) => {
+			toast.success(`Restored ${output.title}`);
 			queryClient.setQueryData<OutputLibraryData>(
 				archivedLibraryOptions.queryKey,
 				(current) =>
@@ -930,12 +925,6 @@ export function OutputsPage() {
 					retrying={outputs.isFetching}
 				/>
 			) : null}
-			{restore.isError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Document not restored</AlertTitle>
-					<AlertDescription>{restore.error.message}</AlertDescription>
-				</Alert>
-			) : null}
 			{outputs.data &&
 			visibleOutputs.length === 0 &&
 			visibleApps.length === 0 &&
@@ -1044,7 +1033,6 @@ export function OutputsPage() {
 			<RenameDialog
 				item={renameTarget}
 				busy={rename.isPending}
-				error={rename.error}
 				onClose={() => setRenameTarget(null)}
 				onSave={(title) =>
 					renameTarget &&
@@ -1064,7 +1052,6 @@ export function OutputsPage() {
 			<ArchiveDialog
 				item={archiveTarget}
 				busy={archive.isPending}
-				error={archive.error}
 				onClose={() => setArchiveTarget(null)}
 				onConfirm={() =>
 					archiveTarget && archive.mutate({ outputId: archiveTarget.output.id })

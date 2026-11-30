@@ -99,7 +99,13 @@
 	transform: scale(0.985);
 }
 
-/* Selection is the solid control step, never the hover tint. */
+.workspace-outputs-row.workspace-outputs-row[aria-pressed="true"] {
+	background: var(--color-kumo-tint);
+	box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+	color: var(--text-color-kumo-strong);
+}
+
+/* The open file uses the solid control step. */
 .workspace-outputs-row.workspace-outputs-row[data-selected] {
 	background: var(--color-kumo-control);
 	color: var(--text-color-kumo-strong);
@@ -173,14 +179,6 @@
 	margin: 8px;
 }
 
-.workspace-outputs-note {
-	margin: 0;
-	color: var(--text-color-kumo-subtle);
-	font-size: var(--text-tedix-label);
-	line-height: var(--text-tedix-label--line-height);
-	padding: 12px 10px;
-}
-
 /* The rail: icons only. Labels fade as the width closes over them. */
 .workspace-outputs-panel[data-expanded="false"] .workspace-outputs-label,
 .workspace-outputs-panel[data-expanded="false"] .workspace-outputs-heading {
@@ -189,7 +187,6 @@
 }
 
 .workspace-outputs-panel[data-expanded="false"] .workspace-outputs-empty,
-.workspace-outputs-panel[data-expanded="false"] .workspace-outputs-note,
 .workspace-outputs-panel[data-expanded="false"] .workspace-outputs-skeleton {
 	visibility: hidden;
 }

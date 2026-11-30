@@ -18,7 +18,14 @@ import type {
 	OsOutput,
 	OsOutputKind,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import type { ReactElement } from "react";
+import {
+	type MouseEvent,
+	type ReactElement,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -33,9 +40,14 @@ import {
 	outputWorkshopKindLabel,
 	WORKSPACE_MEDIA_TYPES,
 } from "@/components/output-workshop";
+import { MoveOutputDialog } from "@/components/output-move-dialog";
 import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
 import type { CanvasDocSelection } from "@/lib/canvas-search";
 import { relativeTime } from "@/lib/time";
+import {
+	type WorkspaceArchiveTarget,
+	useArchiveWorkspaceItems,
+} from "@/lib/workspace-item-archive";
 
 /**
  * The workspace's Files rail: a narrow column on the right edge of the
@@ -44,7 +56,7 @@ import { relativeTime } from "@/lib/time";
  * folds down to an icon rail when the panel needs the room; the top bar's
  * Files toggle drives the fold. A phone shows it full width as its Files tab.
  *
- * Presentational: the list queries, selection and URL writes stay in
+ * The list queries, open tab and URL writes stay in
  * canvas-page.tsx, which owns the workbench.
  */
 
@@ -239,6 +251,7 @@ type WorkspaceOutputsListProps = {
 	retrying?: boolean;
 	selectedDoc: CanvasDocSelection | null;
 	onSelect: (doc: CanvasDocSelection) => void;
+	onOpenInBackground?: (doc: CanvasDocSelection) => void;
 	onOpenAppDraft?: (gadgetId: string) => void;
 	/** Opens the whole library (search, sources, schedules) in the canvas. */
 	onBrowseLibrary: () => void;
@@ -254,7 +267,7 @@ type WorkspaceOutputsListProps = {
 	/** With a workspace, each row offers Open, Rename and Archive. */
 	workspaceId?: string;
 	canRename?: boolean;
-	onMoved?: (item: WorkspaceOutputsPanelItem) => void;
+	onMoved?: (items: WorkspaceOutputsPanelItem[]) => void;
 };
 
 /** A footer row: an icon and a label, named in a tooltip when railed. */
@@ -295,6 +308,56 @@ function FooterRow({
 	);
 }
 
+function BulkArchiveDialog({
+	items,
+	workspaceId,
+	onClose,
+	onArchived,
+}: {
+	items: WorkspaceOutputsPanelItem[];
+	workspaceId: string;
+	onClose: () => void;
+	onArchived: (keys: string[]) => void;
+}) {
+	const archive = useArchiveWorkspaceItems((archived) => {
+		onArchived(
+			archived.map((item) =>
+				item.outputId ? `output:${item.outputId}` : `gadget:${item.gadgetId}`,
+			),
+		);
+		onClose();
+	});
+	return (
+		<ConfirmDialog
+			open
+			onOpenChange={(open) => !open && onClose()}
+			title={`Archive ${items.length} selected items?`}
+			description="These items leave the workspace’s Files. You can restore them from the Files library."
+			confirmLabel="Archive"
+			pendingLabel="Archiving…"
+			destructive
+			isPending={archive.isPending}
+			onConfirm={() =>
+				archive.mutate(
+					items.map((item): WorkspaceArchiveTarget => ({
+						workspaceId,
+						title: item.title,
+						...(item.outputId
+							? {
+									outputId: item.outputId,
+									gadgetId:
+										item.doc.type === "gadget"
+											? item.doc.id
+											: item.mediaEditorId,
+								}
+							: { gadgetId: item.doc.id }),
+					})),
+				)
+			}
+		/>
+	);
+}
+
 /** The list itself. */
 export function WorkspaceOutputsList({
 	items,
@@ -304,6 +367,7 @@ export function WorkspaceOutputsList({
 	retrying,
 	selectedDoc,
 	onSelect,
+	onOpenInBackground,
 	onOpenAppDraft,
 	onBrowseLibrary,
 	onOpenWork,
@@ -315,6 +379,90 @@ export function WorkspaceOutputsList({
 	canRename,
 	onMoved,
 }: WorkspaceOutputsListProps) {
+	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+	const anchor = useRef<string | null>(null);
+	const [bulk, setBulk] = useState<{
+		action: "archive" | "move";
+		items: WorkspaceOutputsPanelItem[];
+	} | null>(null);
+	const selectedItems = items.filter((item) => selection.has(item.key));
+	const hasSelection = selectedItems.length > 0;
+	const openRow = (item: WorkspaceOutputsPanelItem) => {
+		setSelection(new Set());
+		anchor.current = item.key;
+		onSelect(item.doc);
+	};
+	useEffect(() => {
+		if (!hasSelection) return;
+		const escape = (event: KeyboardEvent) => {
+			if (
+				event.key !== "Escape" ||
+				event.defaultPrevented ||
+				(event.target instanceof HTMLElement &&
+					(event.target.isContentEditable ||
+						event.target.closest(
+							"input, textarea, select, [role=dialog], [role=alertdialog], [role=menu], .cm-editor",
+						)))
+			)
+				return;
+			event.preventDefault();
+			anchor.current = null;
+			setSelection(new Set());
+		};
+		document.addEventListener("keydown", escape);
+		return () => document.removeEventListener("keydown", escape);
+	}, [hasSelection]);
+	const removeFromSelection = (keys: string[]) => {
+		setSelection(
+			(current) => new Set([...current].filter((key) => !keys.includes(key))),
+		);
+		if (anchor.current && keys.includes(anchor.current)) anchor.current = null;
+	};
+	const clickRow = (event: MouseEvent, item: WorkspaceOutputsPanelItem) => {
+		if (event.metaKey || event.ctrlKey) {
+			event.preventDefault();
+			if (!workspaceId || railed) return;
+			anchor.current = item.key;
+			setSelection((current) => {
+				const next = new Set(
+					items.filter((row) => current.has(row.key)).map((row) => row.key),
+				);
+				if (!next.delete(item.key)) next.add(item.key);
+				return next;
+			});
+			return;
+		}
+		if (event.shiftKey) {
+			event.preventDefault();
+			if (!workspaceId || railed) return;
+			const end = items.indexOf(item);
+			const start = items.findIndex((row) => row.key === anchor.current);
+			const base =
+				start >= 0
+					? start
+					: items.findIndex((row) =>
+							isWorkspaceOutputsItemSelected(row, selectedDoc),
+						);
+			const from = base >= 0 ? base : end;
+			anchor.current = items[from]!.key;
+			setSelection(
+				new Set(
+					items
+						.slice(Math.min(from, end), Math.max(from, end) + 1)
+						.map((row) => row.key),
+				),
+			);
+			return;
+		}
+		openRow(item);
+	};
+	const bulkActions = {
+		count: selectedItems.length,
+		archive: () => setBulk({ action: "archive", items: selectedItems }),
+		move: selectedItems.every((item) => item.outputId)
+			? () => setBulk({ action: "move", items: selectedItems })
+			: undefined,
+	};
 	return (
 		<div className="workspace-outputs-body">
 			{loading ? (
@@ -341,6 +489,7 @@ export function WorkspaceOutputsList({
 				<ul className="workspace-outputs-list" aria-label="Files">
 					{items.map((item) => {
 						const selected = isWorkspaceOutputsItemSelected(item, selectedDoc);
+						const checked = !railed && selection.has(item.key);
 						const updated = relativeTime(item.updatedAt, now);
 						const row = (
 							<RailTooltip
@@ -349,15 +498,27 @@ export function WorkspaceOutputsList({
 							>
 								<Button
 									aria-current={selected || undefined}
+									aria-pressed={workspaceId && !railed ? checked : undefined}
 									aria-label={railed ? item.title : undefined}
 									className="workspace-outputs-row"
 									data-selected={selected || undefined}
 									multiline
-									onClick={() => onSelect(item.doc)}
+									onClick={(event) => clickRow(event, item)}
+									onMouseDown={(event) => {
+										if (event.button === 1) event.preventDefault();
+									}}
+									onAuxClick={(event) => {
+										if (event.button !== 1) return;
+										event.preventDefault();
+										onOpenInBackground?.(item.doc);
+									}}
 									size="sm"
 									variant="ghost"
 								>
-									<OutputKindIcon kind={item.kind} selected={selected} />
+									<OutputKindIcon
+										kind={item.kind}
+										selected={selected || checked}
+									/>
 									<span className="workspace-outputs-label">
 										<span className="workspace-outputs-title">
 											{item.title}
@@ -391,9 +552,10 @@ export function WorkspaceOutputsList({
 													? item.doc.id
 													: item.mediaEditorId,
 										}}
-										onOpen={() => onSelect(item.doc)}
+										bulkActions={checked ? bulkActions : undefined}
+										onOpen={() => openRow(item)}
 										onDraftCreated={onOpenAppDraft}
-										onMoved={() => onMoved?.(item)}
+										onMoved={() => onMoved?.([item])}
 									>
 										{row}
 									</WorkspaceItemMenu>
@@ -404,6 +566,32 @@ export function WorkspaceOutputsList({
 						);
 					})}
 				</ul>
+			)}
+			{workspaceId && bulk?.action === "archive" && (
+				<BulkArchiveDialog
+					items={bulk.items}
+					workspaceId={workspaceId}
+					onClose={() => setBulk(null)}
+					onArchived={removeFromSelection}
+				/>
+			)}
+			{workspaceId && bulk?.action === "move" && (
+				<MoveOutputDialog
+					files={bulk.items.flatMap((item) =>
+						item.outputId
+							? [{ outputId: item.outputId, title: item.title }]
+							: [],
+					)}
+					workspaceId={workspaceId}
+					onClose={() => setBulk(null)}
+					onMoved={(files) => {
+						const moved = bulk.items.filter((item) =>
+							files.some((file) => file.outputId === item.outputId),
+						);
+						removeFromSelection(moved.map((item) => item.key));
+						onMoved?.(moved);
+					}}
+				/>
 			)}
 			<div className="workspace-outputs-footer">
 				<FooterRow
@@ -481,6 +669,7 @@ export function WorkspaceOutputsPanel({
 				)}
 			</header>
 			<WorkspaceOutputsList
+				key={workspaceId}
 				{...list}
 				railed={!expanded}
 				workspaceId={workspaceId}

@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
 	canvasDocKey,
 	canvasDocsFromSearch,
@@ -79,36 +80,69 @@ async function reopenItem(
 	});
 }
 
+async function setArchived(
+	item: WorkspaceArchiveTarget,
+	action: "archive" | "restore",
+) {
+	if (item.outputId !== undefined)
+		await osApi.osWorkspaces.outputs[action]({ outputId: item.outputId });
+	else
+		await osApi.osWorkspaces.gadgets[action]({
+			workspaceId: item.workspaceId,
+			gadgetId: item.gadgetId,
+		});
+}
+
 function showArchiveToast(
 	queryClient: QueryClient,
-	item: WorkspaceArchiveTarget,
-	{ local, canRestore }: { local: boolean; canRestore: boolean },
+	items: readonly WorkspaceArchiveTarget[],
+	{
+		local,
+		canRestore,
+		failure,
+	}: {
+		local: boolean;
+		canRestore: boolean;
+		failure?: { count: number; description: string };
+	},
 ) {
+	const single = items.length === 1 && !failure ? items[0] : undefined;
+	const subject = single?.title ?? `${items.length} items`;
+	let remaining = items;
 	let restoring = false;
 	let toastId: string;
 	const undo = async () => {
-		if (restoring) return;
+		if (restoring || !remaining.length) return;
 		restoring = true;
-		try {
-			if (item.outputId !== undefined)
-				await osApi.osWorkspaces.outputs.restore({ outputId: item.outputId });
-			else
-				await osApi.osWorkspaces.gadgets.restore({
-					workspaceId: item.workspaceId,
-					gadgetId: item.gadgetId,
-				});
-		} catch {
-			restoring = false;
-			toast.error(`Could not restore ${item.title}`);
-			return;
+		const results = await Promise.allSettled(
+			remaining.map((item) => setArchived(item, "restore")),
+		);
+		remaining = remaining.filter(
+			(_, index) => results[index]?.status === "rejected",
+		);
+		restoring = false;
+		const refusal = results.find((result) => result.status === "rejected");
+		if (refusal) {
+			toast.error(
+				single
+					? `Could not restore ${single.title}`
+					: `Could not restore ${remaining.length} of ${items.length} items`,
+				{
+					description: fileActionRefusal(
+						refusal.reason,
+						"restore the archived items",
+					),
+				},
+			);
+		} else {
+			toast.dismiss(toastId);
+			toast.success(`Restored ${subject}`);
 		}
-		toast.dismiss(toastId);
-		try {
-			await refreshWorkspaceItems(queryClient);
-			await reopenItem(queryClient, item);
-		} catch {
-			toast.info(`Restored ${item.title}. Open it from Files.`);
-		}
+		await refreshWorkspaceItems(queryClient);
+		if (single && !refusal)
+			await reopenItem(queryClient, single).catch(() =>
+				toast.info(`Open ${single.title} from Files`),
+			);
 	};
 	const options = canRestore
 		? {
@@ -116,9 +150,14 @@ function showArchiveToast(
 				actions: [{ children: "Undo", onClick: () => void undo() }],
 			}
 		: undefined;
-	toastId = local
-		? toast.success(`Archived ${item.title}`, options)
-		: toast.info(`${item.title} was archived`, options);
+	toastId = failure
+		? toast.error(
+				`Archived ${items.length} of ${items.length + failure.count} items`,
+				{ ...options, description: failure.description },
+			)
+		: local
+			? toast.success(`Archived ${subject}`, options)
+			: toast.info(`${subject} was archived`, options);
 }
 
 // A move or a permission change can also remove an item from the workspace.
@@ -144,7 +183,7 @@ export async function reportUnavailableWorkspaceItem(
 					.then(({ gadget }) => gadget.status)
 	).catch(() => null);
 	if (status === "archived")
-		showArchiveToast(queryClient, item, { local: false, canRestore });
+		showArchiveToast(queryClient, [item], { local: false, canRestore });
 	else toast.info(`${item.title} is no longer available`);
 }
 
@@ -152,10 +191,58 @@ export function reportWorkspaceArchive(
 	queryClient: QueryClient,
 	item: WorkspaceArchiveTarget,
 ) {
+	reportWorkspaceArchives(queryClient, [item]);
+}
+
+function reportWorkspaceArchives(
+	queryClient: QueryClient,
+	items: readonly WorkspaceArchiveTarget[],
+	failure?: { count: number; description: string },
+) {
 	window.dispatchEvent(
-		new CustomEvent(WORKSPACE_ITEM_ARCHIVED, { detail: item }),
+		new CustomEvent(WORKSPACE_ITEM_ARCHIVED, { detail: items }),
 	);
-	showArchiveToast(queryClient, item, { local: true, canRestore: true });
+	showArchiveToast(queryClient, items, {
+		local: true,
+		canRestore: true,
+		failure,
+	});
+}
+
+export function useArchiveWorkspaceItems(
+	onArchived: (items: WorkspaceArchiveTarget[]) => void,
+) {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: async (items: WorkspaceArchiveTarget[]) => {
+			const results = await Promise.allSettled(
+				items.map((item) => setArchived(item, "archive")),
+			);
+			return results;
+		},
+		onSuccess: (results, items) => {
+			const archived = items.filter(
+				(_, index) => results[index]?.status === "fulfilled",
+			);
+			const refusal = results.find((result) => result.status === "rejected");
+			const failure = refusal && {
+				count: items.length - archived.length,
+				description: fileActionRefusal(
+					refusal.reason,
+					"archive the selected items",
+				),
+			};
+			if (!archived.length) {
+				toast.error(`Could not archive ${items.length} items`, {
+					description: failure?.description,
+				});
+				return;
+			}
+			reportWorkspaceArchives(queryClient, archived, failure);
+			onArchived(archived);
+			void refreshWorkspaceItems(queryClient);
+		},
+	});
 }
 
 export function useArchiveWorkspaceItem(
@@ -164,15 +251,11 @@ export function useArchiveWorkspaceItem(
 ) {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: async () => {
-			if (item.outputId !== undefined)
-				await osApi.osWorkspaces.outputs.archive({ outputId: item.outputId });
-			else
-				await osApi.osWorkspaces.gadgets.archive({
-					workspaceId: item.workspaceId,
-					gadgetId: item.gadgetId,
-				});
-		},
+		mutationFn: () => setArchived(item, "archive"),
+		onError: (error) =>
+			toast.error(`Could not archive ${item.title}`, {
+				description: fileActionRefusal(error, "archive this item"),
+			}),
 		onSuccess: () => {
 			reportWorkspaceArchive(queryClient, item);
 			onArchived?.();

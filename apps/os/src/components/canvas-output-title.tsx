@@ -1,5 +1,7 @@
+import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "@/components/kumo/toast";
 import { Input } from "@/components/kumo/input";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
@@ -20,7 +22,6 @@ export function CanvasOutputTitle({
 	disabled?: boolean;
 }) {
 	const queryClient = useQueryClient();
-	const errorId = useId();
 	const [draft, setDraft] = useState(title);
 	const cancelled = useRef(false);
 	useEffect(() => setDraft(title), [title]);
@@ -28,7 +29,12 @@ export function CanvasOutputTitle({
 		...osQuery.osWorkspaces.outputs.rename.mutationOptions(),
 		onSuccess: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-		onError: () => setDraft(title),
+		onError: (error) => {
+			setDraft(title);
+			toast.error(`Could not rename ${title}`, {
+				description: fileActionRefusal(error, "rename this file"),
+			});
+		},
 	});
 	const commit = () => {
 		if (cancelled.current) {
@@ -45,34 +51,25 @@ export function CanvasOutputTitle({
 		rename.mutate({ outputId, title: next });
 	};
 	return (
-		<>
-			<Input
-				aria-label="Document title"
-				className="canvas-document-title-input"
-				size="sm"
-				value={draft}
-				maxLength={MAX_TITLE}
-				disabled={disabled || rename.isPending}
-				title={draft}
-				aria-invalid={rename.isError || undefined}
-				aria-describedby={rename.isError ? errorId : undefined}
-				onChange={(event) => setDraft(event.target.value)}
-				onBlur={commit}
-				onKeyDown={(event) => {
-					if (event.key === "Enter") {
-						event.preventDefault();
-						event.currentTarget.blur();
-					} else if (event.key === "Escape") {
-						cancelled.current = true;
-						event.currentTarget.blur();
-					}
-				}}
-			/>
-			{rename.isError && (
-				<span id={errorId} role="alert" className="text-sm text-kumo-danger">
-					The name could not be saved. Try again.
-				</span>
-			)}
-		</>
+		<Input
+			aria-label="Document title"
+			className="canvas-document-title-input"
+			size="sm"
+			value={draft}
+			maxLength={MAX_TITLE}
+			disabled={disabled || rename.isPending}
+			title={draft}
+			onChange={(event) => setDraft(event.target.value)}
+			onBlur={commit}
+			onKeyDown={(event) => {
+				if (event.key === "Enter") {
+					event.preventDefault();
+					event.currentTarget.blur();
+				} else if (event.key === "Escape") {
+					cancelled.current = true;
+					event.currentTarget.blur();
+				}
+			}}
+		/>
 	);
 }

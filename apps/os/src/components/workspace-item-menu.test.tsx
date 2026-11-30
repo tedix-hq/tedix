@@ -228,7 +228,10 @@ describe("WorkspaceItemMenu", () => {
 			name: "Board",
 		});
 		expect(view.rows(gadgetsKey)[0]!.name).toBe("Tracker");
-		expect(view.host.textContent).toContain("could not be saved");
+		expect(toasts.error).toHaveBeenCalledWith("Could not rename Tracker", {
+			description: "no",
+		});
+		expect(view.host.querySelector('[role="alert"]')).toBeNull();
 	});
 
 	it("archives an app after a confirmation and reports it", async () => {

@@ -3,6 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("@/components/kumo/toast", () => ({ toast: toasts }));
+
 const api = vi.hoisted(() => ({ list: vi.fn(), move: vi.fn() }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -39,7 +42,7 @@ async function until(ready: () => boolean) {
 	for (let turn = 0; turn < 200 && !ready(); turn++) await settle();
 }
 
-async function setup() {
+async function setup(files = [{ outputId, title: "Plan" }]) {
 	api.list.mockResolvedValue({
 		items: [
 			{ id: here, name: "Drafts" },
@@ -61,8 +64,7 @@ async function setup() {
 		createRoot(host).render(
 			<QueryClientProvider client={client}>
 				<MoveOutputDialog
-					outputId={outputId}
-					title="Plan"
+					files={files}
 					workspaceId={here}
 					onClose={onClose}
 					onMoved={onMoved}
@@ -86,9 +88,7 @@ async function setup() {
 	const move = async (label: string) => {
 		await click(button(label));
 		await until(
-			() =>
-				onMoved.mock.calls.length > 0 ||
-				document.querySelector("[data-move-error]") !== null,
+			() => onMoved.mock.calls.length > 0 || toasts.error.mock.calls.length > 0,
 		);
 	};
 	return { choices, button, click, move, invalidate, onClose, onMoved };
@@ -109,7 +109,10 @@ describe("MoveOutputDialog", () => {
 		expect(view.choices()[0]!.getAttribute("aria-checked")).toBe("true");
 		await view.move("Move to Launch");
 		expect(api.move).toHaveBeenCalledWith({ outputId, workspaceId: there });
-		expect(view.onMoved).toHaveBeenCalledWith({ id: there, name: "Launch" });
+		expect(view.onMoved).toHaveBeenCalledWith([{ outputId, title: "Plan" }], {
+			id: there,
+			name: "Launch",
+		});
 		expect(view.onClose).toHaveBeenCalledTimes(1);
 		expect(view.invalidate).toHaveBeenCalledTimes(2);
 	});
@@ -123,9 +126,9 @@ describe("MoveOutputDialog", () => {
 		const view = await setup();
 		await view.click(view.choices()[0]!);
 		await view.move("Move to Launch");
-		expect(document.querySelector("[data-move-error]")?.textContent).toBe(
-			"Output transfer already in progress",
-		);
+		expect(toasts.error).toHaveBeenCalledWith("Could not move “Plan”", {
+			description: "Output transfer already in progress",
+		});
 		expect(view.onMoved).not.toHaveBeenCalled();
 		expect(view.onClose).not.toHaveBeenCalled();
 	});
@@ -137,8 +140,33 @@ describe("MoveOutputDialog", () => {
 		const view = await setup();
 		await view.click(view.choices()[0]!);
 		await view.move("Move to Launch");
-		expect(document.querySelector("[data-move-error]")?.textContent).toContain(
-			"You are not allowed to move this file",
-		);
+		expect(toasts.error).toHaveBeenCalledWith("Could not move “Plan”", {
+			description: expect.stringContaining(
+				"You are not allowed to move this file",
+			),
+		});
+	});
+
+	it("closes only the files that moved when part of a selection is refused", async () => {
+		const first = { outputId, title: "Plan" };
+		const second = {
+			outputId: "44444444-4444-4444-8444-444444444444",
+			title: "Notes",
+		};
+		api.move.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("Busy"));
+		const view = await setup([first, second]);
+		await view.click(view.choices()[0]!);
+		await view.move("Move to Launch");
+		expect(api.move.mock.calls).toEqual([
+			[{ outputId: first.outputId, workspaceId: there }],
+			[{ outputId: second.outputId, workspaceId: there }],
+		]);
+		expect(view.onMoved).toHaveBeenCalledWith([first], {
+			id: there,
+			name: "Launch",
+		});
+		expect(toasts.error).toHaveBeenCalledWith("Moved 1 of 2 files to Launch", {
+			description: "Busy",
+		});
 	});
 });

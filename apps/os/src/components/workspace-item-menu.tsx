@@ -1,5 +1,6 @@
 import {
 	Archive,
+	ArrowsLeftRight,
 	ArrowSquareOut,
 	DotsThree,
 	PencilSimple,
@@ -34,8 +35,10 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
+import { toast } from "@/components/kumo/toast";
 import { useOutputFileActions } from "@/components/output-file-actions";
 import { osApi } from "@/lib/api";
+import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
@@ -109,7 +112,12 @@ export function useWorkspaceItemActions(
 			);
 			return () => queryClient.setQueryData(key, previous);
 		},
-		onError: (_error, _name, undo) => void undo?.(),
+		onError: (error, _name, undo) => {
+			undo?.();
+			toast.error(`Could not rename ${item.title}`, {
+				description: fileActionRefusal(error, "rename this item"),
+			});
+		},
 		onSettled: () => refreshWorkspaceItems(queryClient),
 	});
 	const archive = useArchiveWorkspaceItem(
@@ -181,6 +189,7 @@ export function WorkspaceItemMenu({
 	onOpen,
 	onMoved,
 	onDraftCreated,
+	bulkActions,
 	children,
 }: {
 	workspaceId: string;
@@ -189,6 +198,7 @@ export function WorkspaceItemMenu({
 	onOpen: () => void;
 	onMoved?: () => void;
 	onDraftCreated?: (gadgetId: string) => void;
+	bulkActions?: { count: number; archive: () => void; move?: () => void };
 	children: ReactElement;
 }) {
 	const { rename, archive } = useWorkspaceItemActions(workspaceId, item);
@@ -239,33 +249,43 @@ export function WorkspaceItemMenu({
 	const actions = (
 		Item: typeof DropdownMenuItem | typeof ContextMenuItem,
 		Separator: () => ReactNode,
-	) => (
-		<>
-			<Item onClick={onOpen}>
-				<ArrowSquareOut size={14} /> Open
-			</Item>
-			{update && (
-				<Item onClick={() => setUpdateOpen(true)}>
-					Update from blueprint <Badge variant="info">Update available</Badge>
+	) =>
+		bulkActions ? (
+			<>
+				<Item onClick={bulkActions.move} disabled={!bulkActions.move}>
+					<ArrowsLeftRight size={14} /> Move to workspace…
 				</Item>
-			)}
-			{canRename && (
-				<Item onClick={startRename}>
-					<PencilSimple size={14} /> Rename
+				<Item variant="danger" onClick={bulkActions.archive}>
+					<Archive size={14} /> Archive {bulkActions.count} selected
 				</Item>
-			)}
-			{item.outputId &&
-				file.entries.map((entry) => (
-					<Item key={entry.key} onClick={entry.onSelect}>
-						{entry.icon} {entry.label}
+			</>
+		) : (
+			<>
+				<Item onClick={onOpen}>
+					<ArrowSquareOut size={14} /> Open
+				</Item>
+				{update && (
+					<Item onClick={() => setUpdateOpen(true)}>
+						Update from blueprint <Badge variant="info">Update available</Badge>
 					</Item>
-				))}
-			<Separator />
-			<Item variant="danger" onClick={() => setConfirming(true)}>
-				<Archive size={14} /> Archive
-			</Item>
-		</>
-	);
+				)}
+				{canRename && (
+					<Item onClick={startRename}>
+						<PencilSimple size={14} /> Rename
+					</Item>
+				)}
+				{item.outputId &&
+					file.entries.map((entry) => (
+						<Item key={entry.key} onClick={entry.onSelect}>
+							{entry.icon} {entry.label}
+						</Item>
+					))}
+				<Separator />
+				<Item variant="danger" onClick={() => setConfirming(true)}>
+					<Archive size={14} /> Archive
+				</Item>
+			</>
+		);
 	return (
 		<>
 			<ContextMenu>
@@ -325,11 +345,6 @@ export function WorkspaceItemMenu({
 					))}
 				</ContextMenuContent>
 			</ContextMenu>
-			{rename.isError && (
-				<p className="workspace-outputs-note" role="alert">
-					The name could not be saved. Try again.
-				</p>
-			)}
 			{updateOpen && update && gadget && (
 				<BlueprintAppUpdateDialog
 					workspaceId={workspaceId}
@@ -349,7 +364,6 @@ export function WorkspaceItemMenu({
 				pendingLabel="Archiving…"
 				destructive
 				isPending={archive.isPending}
-				error={archive.error}
 				onConfirm={() =>
 					archive.mutate(undefined, {
 						onSuccess: () => setConfirming(false),

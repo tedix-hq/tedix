@@ -116,7 +116,6 @@ export function WorkspaceFileCardMenu({
 				pendingLabel="Renaming…"
 				isPending={rename.isPending}
 				confirmDisabled={!name}
-				error={rename.error}
 				form={formId}
 				onConfirm={saveName}
 			>
@@ -145,7 +144,6 @@ export function WorkspaceFileCardMenu({
 				pendingLabel="Archiving…"
 				destructive
 				isPending={archive.isPending}
-				error={archive.error}
 				onConfirm={() =>
 					archive.mutate(undefined, {
 						onSuccess: () => setConfirming(false),

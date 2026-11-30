@@ -3,6 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("@/components/kumo/toast", () => ({ toast: toasts }));
+
 const api = vi.hoisted(() => ({
 	history: vi.fn(),
 	get: vi.fn(),
@@ -181,10 +184,12 @@ describe("OutputVersionHistoryDialog", () => {
 		const view = await setup();
 		await view.click("Restore version 2");
 		await view.click("Restore");
-		await until(() => document.querySelector("[data-confirm-error]") !== null);
-		expect(
-			document.querySelector("[data-confirm-error]")?.textContent,
-		).toContain("You are not allowed to restore this version");
+		await until(() => toasts.error.mock.calls.length > 0);
+		expect(toasts.error).toHaveBeenCalledWith("Could not restore version", {
+			description: expect.stringContaining(
+				"You are not allowed to restore this version",
+			),
+		});
 		expect(view.invalidate).not.toHaveBeenCalled();
 	});
 });

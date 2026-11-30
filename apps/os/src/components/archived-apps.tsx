@@ -4,12 +4,9 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import {
-	Alert,
-	AlertDescription,
-	AlertTitle,
-	LoadError,
-} from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
+import { toast } from "@/components/kumo/toast";
+import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -32,7 +29,12 @@ export function ArchivedApps() {
 	});
 	const restore = useMutation({
 		...osQuery.osWorkspaces.gadgets.restore.mutationOptions(),
-		onSuccess: async (_, input) => {
+		onError: (error) =>
+			toast.error("Could not restore app", {
+				description: fileActionRefusal(error, "restore this app"),
+			}),
+		onSuccess: async ({ gadget }, input) => {
+			toast.success(`Restored ${gadget.name}`);
 			queryClient.setQueryData(
 				osQuery.osWorkspaces.gadgets.list.queryOptions({
 					input: {
@@ -77,13 +79,6 @@ export function ArchivedApps() {
 					}}
 				/>
 			) : null}
-			{restore.isError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Could not restore the app</AlertTitle>
-					<AlertDescription>{restore.error.message}</AlertDescription>
-				</Alert>
-			) : null}
-			{restore.isSuccess ? <Text>App restored.</Text> : null}
 			{!pending && !failed && items.length === 0 ? (
 				<Text tone="secondary">No archived apps in the loaded workspaces.</Text>
 			) : null}

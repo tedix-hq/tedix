@@ -1,3 +1,4 @@
+import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { readWorkLayout } from "@tedix/api-contract/blueprints/work-layout";
 import { WorkLayoutContext, WorkLayoutRegion } from "./work-layout";
 import { WorkHomeOverview } from "./work-home-overview";
@@ -45,6 +46,7 @@ import {
 } from "@/components/save-to-drive";
 import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceMediaFiles } from "@/lib/workspace-output-editors";
+import { toast } from "@/components/kumo/toast";
 import {
 	Dialog,
 	DialogContent,
@@ -277,7 +279,12 @@ function EditorFileUnavailable({
 	const restore = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.outputs.restore({ outputId: outputId ?? "" }),
-		onSuccess: () => {
+		onError: (error) =>
+			toast.error("Could not restore file", {
+				description: fileActionRefusal(error, "restore this file"),
+			}),
+		onSuccess: ({ output }) => {
+			toast.success(`Restored ${output.title}`);
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
 			if (outputId)
@@ -312,11 +319,6 @@ function EditorFileUnavailable({
 					>
 						Restore file
 					</Button>
-				) : null}
-				{restore.isError ? (
-					<AlertDescription>
-						The file could not be restored. Try again.
-					</AlertDescription>
 				) : null}
 			</Alert>
 		);

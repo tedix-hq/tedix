@@ -2693,7 +2693,6 @@ export function ChatThread({
 								<WorkspaceFileUpload
 									compact
 									workspaceId={workspaceId}
-									onError={setAttachmentError}
 									onUploaded={(file) =>
 										updateDraft(
 											`${draft}${draft ? "\n\n" : ""}Workspace file: ${file.name} (${new URL(file.url, window.location.origin).href})`,

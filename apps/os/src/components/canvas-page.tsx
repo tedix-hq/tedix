@@ -839,7 +839,7 @@ function WorkspaceBreadcrumbTitle({
 }
 
 function archiveMatchesDoc(
-	item: WorkspaceArchiveTarget,
+	item: { gadgetId?: string; outputId?: string },
 	doc: CanvasWorkpieceSelection,
 ) {
 	return doc.type === "gadget"
@@ -1472,23 +1472,29 @@ export function CanvasPage({
 		);
 		return true;
 	};
-	const onLocalArchive = useEffectEvent((item: WorkspaceArchiveTarget) => {
-		if (item.workspaceId !== workspaceId || !workspaceId) return;
-		const gadgetId =
-			item.gadgetId ??
-			(item.outputId ? linkedOutputEditors.get(item.outputId) : undefined);
-		removeUnavailableDocs(
-			(doc) =>
-				archiveMatchesDoc(gadgetId ? { ...item, gadgetId } : item, doc) ||
-				(doc.type === "gadget" &&
-					item.outputId !== undefined &&
-					knownWorkpieces.current.get(canvasDocKey(doc))?.outputId ===
-						item.outputId),
+	const onLocalArchive = useEffectEvent((items: WorkspaceArchiveTarget[]) => {
+		const archived = items
+			.filter((item) => item.workspaceId === workspaceId)
+			.map((item) => ({
+				...item,
+				gadgetId:
+					item.gadgetId ??
+					(item.outputId ? linkedOutputEditors.get(item.outputId) : undefined),
+			}));
+		removeUnavailableDocs((doc) =>
+			archived.some(
+				(item) =>
+					archiveMatchesDoc(item, doc) ||
+					(doc.type === "gadget" &&
+						item.outputId !== undefined &&
+						knownWorkpieces.current.get(canvasDocKey(doc))?.outputId ===
+							item.outputId),
+			),
 		);
 	});
 	useEffect(() => {
 		const handleArchive = (event: Event) =>
-			onLocalArchive((event as CustomEvent<WorkspaceArchiveTarget>).detail);
+			onLocalArchive((event as CustomEvent<WorkspaceArchiveTarget[]>).detail);
 		window.addEventListener(WORKSPACE_ITEM_ARCHIVED, handleArchive);
 		return () =>
 			window.removeEventListener(WORKSPACE_ITEM_ARCHIVED, handleArchive);
@@ -2032,6 +2038,22 @@ export function CanvasPage({
 		setTransitionEnabled(true);
 		if (doc.type === "gadget") void selectGadget(doc.id);
 		else selectOutput(doc.id);
+	};
+	const openOutputsPanelItemInBackground = (item: CanvasDocSelection) => {
+		const editorId =
+			item.type === "output" ? outputEditors.get(item.id) : undefined;
+		const doc = editorId ? { type: "gadget" as const, id: editorId } : item;
+		const current = openedDocsRef.current;
+		if (current.some((open) => canvasDocKey(open) === canvasDocKey(doc)))
+			return;
+		const next = [...current, doc];
+		openedDocsRef.current = next;
+		setOpenedDocs(next);
+		if (requestedDoc)
+			writeCanvasSearch(
+				{ ...canvasSearch, workpieces: openedDocsSearch(next) },
+				true,
+			);
 	};
 	const changeOutputsPanelExpanded = (expanded: boolean) => {
 		setOutputsPanelExpanded(expanded);
@@ -3146,15 +3168,19 @@ export function CanvasPage({
 							onOpenWork={() => showPane("work")}
 							onOpenAgents={() => showPane("agents")}
 							onSelect={openOutputsPanelItem}
+							onOpenInBackground={openOutputsPanelItemInBackground}
 							onOpenAppDraft={(gadgetId) =>
 								openCanvasDoc({ type: "gadget", id: gadgetId }, "edit")
 							}
-							onMoved={(item) =>
+							onMoved={(items) =>
 								removeUnavailableDocs((doc) =>
-									doc.type === "output"
-										? doc.id === item.outputId
-										: doc.type === "gadget" &&
-											(doc.id === item.doc.id || doc.id === item.mediaEditorId),
+									items.some((item) =>
+										doc.type === "output"
+											? doc.id === item.outputId
+											: doc.type === "gadget" &&
+												(doc.id === item.doc.id ||
+													doc.id === item.mediaEditorId),
+									),
 								)
 							}
 						/>

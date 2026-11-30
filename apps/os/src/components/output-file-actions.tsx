@@ -100,14 +100,10 @@ export function useOutputFileActions(
 				)}
 				{open === "move" && (
 					<MoveOutputDialog
-						outputId={file.outputId}
-						title={file.title}
+						files={[file]}
 						workspaceId={file.workspaceId}
 						onClose={() => setOpen(null)}
-						onMoved={(target) => {
-							toast.success(`Moved “${file.title}” to ${target.name}`);
-							events.onMoved?.(target);
-						}}
+						onMoved={(_files, target) => events.onMoved?.(target)}
 					/>
 				)}
 			</>
@@ -152,7 +148,6 @@ export function useOutputArchiveAction(
 				pendingLabel="Archiving…"
 				destructive
 				isPending={archive.isPending}
-				error={archive.error}
 				onConfirm={() => archive.mutate()}
 			/>
 		) : null,

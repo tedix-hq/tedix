@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { UploadSimple } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
-import { Alert } from "@/components/kumo/alert";
+import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
 import {
@@ -33,35 +33,30 @@ export async function refreshWorkspaceFileLists(
 
 /**
  * `compact` is the chat composer's footer control: one icon button whose label
- * the composer hides at narrow widths. Progress stays on the button and a
- * failure goes to `onError`, so nothing stacks under the one-row footer.
+ * the composer hides at narrow widths. Progress stays on the button.
  */
 export function WorkspaceFileUpload({
 	workspaceId,
 	onUploaded,
 	compact,
-	onError,
 	document = true,
 	label = "Upload file",
 }: {
 	workspaceId: string;
 	onUploaded?: (file: { outputId: string; name: string; url: string }) => void;
 	compact?: boolean;
-	onError?: (message: string | null) => void;
 	/** Publish the file as a document Output; false retains it on the resource alone. */
 	document?: boolean;
 	label?: string;
 }) {
 	const input = useRef<HTMLInputElement>(null);
 	const busyRef = useRef(false);
-	const latest = useRef({ workspaceId, onUploaded, onError, document });
-	latest.current = { workspaceId, onUploaded, onError, document };
+	const latest = useRef({ workspaceId, onUploaded, document });
+	latest.current = { workspaceId, onUploaded, document };
 	const [progress, setProgress] = useState<number | null>(null);
-	const [error, setError] = useState<string | null>(null);
 	const queryClient = useQueryClient();
 	useEffect(() => {
 		setProgress(null);
-		setError(null);
 	}, [workspaceId]);
 	const refresh = () => refreshWorkspaceFileLists(queryClient, workspaceId);
 	async function upload(file: File) {
@@ -69,8 +64,6 @@ export function WorkspaceFileUpload({
 		busyRef.current = true;
 		const current = () => latest.current.workspaceId === workspaceId;
 		setProgress(0);
-		setError(null);
-		latest.current.onError?.(null);
 		try {
 			const result = await uploadWorkspaceFile(
 				workspaceId,
@@ -80,6 +73,7 @@ export function WorkspaceFileUpload({
 				},
 				{ document: latest.current.document },
 			);
+			toast.success(`Uploaded ${result.resource.name}`);
 			if (current()) {
 				try {
 					await refresh();
@@ -97,12 +91,10 @@ export function WorkspaceFileUpload({
 					});
 			}
 		} catch (error) {
-			if (current()) {
-				const message =
-					error instanceof Error ? error.message : "File upload failed.";
-				setError(message);
-				latest.current.onError?.(message);
-			}
+			toast.error(`Could not upload ${file.name}`, {
+				description:
+					error instanceof Error ? error.message : "File upload failed.",
+			});
 		} finally {
 			busyRef.current = false;
 			setProgress(null);
@@ -165,7 +157,6 @@ export function WorkspaceFileUpload({
 					{progress === 100 ? "Saving file…" : `Uploading ${progress}%`}
 				</Text>
 			) : null}
-			{error ? <Alert variant="destructive" description={error} /> : null}
 		</div>
 	);
 }

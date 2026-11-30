@@ -11,6 +11,9 @@ import {
 	vi,
 } from "vite-plus/test";
 
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("@/components/kumo/toast", () => ({ toast: toasts }));
+
 const resources = vi.hoisted(() => ({
 	requestFileUpload: vi.fn(),
 	confirmFileUpload: vi.fn(),
@@ -141,9 +144,9 @@ describe("WorkspaceFileUpload", () => {
 			const file = new File(["demo"], "sample.txt");
 			Object.defineProperty(file, "size", { value: size });
 			await choose(file);
-			expect(container.textContent).toContain(
-				"Choose a file between 1 byte and 200 MiB.",
-			);
+			expect(toasts.error).toHaveBeenCalledWith("Could not upload sample.txt", {
+				description: "Choose a file between 1 byte and 200 MiB.",
+			});
 			expect(resources.requestFileUpload).not.toHaveBeenCalled();
 			expect(onUploaded).not.toHaveBeenCalled();
 		},
@@ -152,39 +155,32 @@ describe("WorkspaceFileUpload", () => {
 		vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
 		const file = new File(["demo"], "sample.txt");
 		await choose(file);
-		expect(container.textContent).toContain("Upload failed (503)");
+		expect(toasts.error).toHaveBeenCalledWith("Could not upload sample.txt", {
+			description: expect.stringContaining("Upload failed (503)"),
+		});
 		expect(resources.confirmFileUpload).not.toHaveBeenCalled();
 		expect(onUploaded).not.toHaveBeenCalled();
 		await choose(file);
-		expect(container.textContent).not.toContain("Upload failed");
+		expect(toasts.success).toHaveBeenCalledWith("Uploaded sample.txt");
 		expect(onUploaded).toHaveBeenCalledTimes(1);
 	});
-	it("compact: names the icon button and hands failures to the composer", async () => {
-		const onError = vi.fn();
+	it("compact: names the icon button and toasts upload failures", async () => {
 		act(() => {
 			root.render(
 				<QueryClientProvider client={client}>
-					<WorkspaceFileUpload
-						compact
-						workspaceId={WORKSPACE_ID}
-						onUploaded={onUploaded}
-						onError={onError}
-					/>
+					<WorkspaceFileUpload compact workspaceId={WORKSPACE_ID} />
 				</QueryClientProvider>,
 			);
 		});
-		const button = container.querySelector("button")!;
-		expect(button.getAttribute("aria-label")).toBe("Upload file");
-		expect(button.querySelector("svg")).not.toBeNull();
+		expect(container.querySelector("button")?.getAttribute("aria-label")).toBe(
+			"Upload file",
+		);
 		vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
 		await choose(new File(["demo"], "sample.txt"));
-		expect(onError).toHaveBeenLastCalledWith(
-			expect.stringContaining("Upload failed (503)"),
-		);
+		expect(toasts.error).toHaveBeenCalledWith("Could not upload sample.txt", {
+			description: expect.stringContaining("Upload failed (503)"),
+		});
 		expect(container.querySelector('[role="alert"]')).toBeNull();
-		expect(container.textContent).not.toContain("Upload failed");
-		await choose(new File(["demo"], "sample.txt"));
-		expect(onError).toHaveBeenLastCalledWith(null);
 	});
 	it("disables the control while uploading and ignores duplicate selection", async () => {
 		let finish!: (value: unknown) => void;
@@ -268,7 +264,9 @@ describe("WorkspaceFileUpload", () => {
 		vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
 		const invalidate = vi.spyOn(client, "invalidateQueries");
 		await choose(new File(["demo"], "sample.txt"));
-		expect(container.textContent).toContain("Upload failed (503)");
+		expect(toasts.error).toHaveBeenCalledWith("Could not upload sample.txt", {
+			description: expect.stringContaining("Upload failed (503)"),
+		});
 		await act(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 1_100));
 		});

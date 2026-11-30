@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { toast } from "@/components/kumo/toast";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Surface } from "@/components/kumo/surface";
@@ -132,7 +133,12 @@ export function OutputVersionHistoryDialog({
 	const currentRevision = versions[0]?.revision;
 	const restore = useMutation({
 		mutationFn: (revision: number) => restoreVersion(outputId, revision),
+		onError: (error) =>
+			toast.error("Could not restore version", {
+				description: fileActionRefusal(error, "restore this version"),
+			}),
 		onSuccess: async () => {
+			toast.success(`Restored a version of “${title}”`);
 			setConfirming(false);
 			setViewing(null);
 			// Every read of the files, including this paged list of versions.
@@ -268,15 +274,9 @@ export function OutputVersionHistoryDialog({
 					onOpenChange={setConfirming}
 					title={`Restore version ${asked}?`}
 					description={`“${title}” goes back to what it was in version ${asked}, saved as a new version. Nothing is deleted: every version stays in the history, so you can return to today's version the same way.`}
-					confirmLabel="Restore"
+					confirmLabel={restore.isError ? "Try again" : "Restore"}
 					pendingLabel="Restoring…"
-					retryLabel="Try again"
 					isPending={restore.isPending}
-					error={
-						restore.error
-							? fileActionRefusal(restore.error, "restore this version")
-							: undefined
-					}
 					onConfirm={() => restore.mutate(asked)}
 				/>
 			</DialogContent>
