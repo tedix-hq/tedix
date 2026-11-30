@@ -421,6 +421,118 @@ process.stdin.resume(); process.stdin.on('end', () => {
 	).toEqual({ shell: 1 });
 });
 
+it("ends and settles a finished turn that only waits on background tasks", async () => {
+	const dir = fixture();
+	const brief = join(dir, "brief.txt");
+	const child = join(dir, "opencode");
+	writeFileSync(brief, "Inspect a fictional widget");
+	writeFileSync(
+		child,
+		`#!${process.execPath}
+process.stdin.resume(); process.stdin.on('end', () => {
+ console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(id)},part:{messageID:'final',text:'final result'}}));
+ console.log(JSON.stringify({type:'step_finish',sessionID:${JSON.stringify(id)},part:{id:'step-1',reason:'stop',tokens:{input:100,output:10}}}));
+ console.log(JSON.stringify({type:'background_wait',sessionID:${JSON.stringify(id)},jobs:[{id:'sh_1',kind:'shell',title:'sleep 3600'}]}));
+ setInterval(() => {}, 1000);
+});`,
+	);
+	chmodSync(child, 0o700);
+	const reports: Record<string, unknown>[] = [];
+	const code = await runLaneProcess(
+		[
+			"run",
+			"--executor",
+			"opencode",
+			"--model",
+			"fictional/model",
+			"--project",
+			"11111111-1111-4111-8111-111111111111",
+			"--brief",
+			brief,
+			"--",
+			child,
+		],
+		{
+			cwd: dir,
+			sessionKey: id,
+			backgroundWaitIdleMs: 40,
+			report: async (input) => {
+				reports.push(input);
+				return {};
+			},
+		},
+	);
+	expect(code).toBe(0);
+	const telemetry = reports.at(-1)?.telemetry as {
+		finalMessage: string;
+		outcome: string;
+		usage: unknown;
+	};
+	expect(telemetry.outcome).toBe("succeeded");
+	expect(telemetry.finalMessage).toBe("final result");
+	expect(telemetry.usage).toEqual({
+		input: 100,
+		output: 10,
+		cached: 0,
+		reasoning: 0,
+	});
+});
+
+it("keeps a run whose events continue after a background_wait", async () => {
+	const dir = fixture();
+	const brief = join(dir, "brief.txt");
+	const child = join(dir, "opencode");
+	writeFileSync(brief, "Inspect a fictional widget");
+	writeFileSync(
+		child,
+		`#!${process.execPath}
+process.stdin.resume(); process.stdin.on('end', () => {
+ console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(id)},part:{messageID:'one',text:'first'}}));
+ console.log(JSON.stringify({type:'step_finish',sessionID:${JSON.stringify(id)},part:{id:'step-1',reason:'stop',tokens:{input:1,output:1}}}));
+ console.log(JSON.stringify({type:'background_wait',sessionID:${JSON.stringify(id)},jobs:[{id:'sh_1',kind:'shell',title:'sleep 1'}]}));
+ setTimeout(() => {
+  console.log(JSON.stringify({type:'step_start',sessionID:${JSON.stringify(id)},part:{messageID:'two'}}));
+  console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(id)},part:{messageID:'two',text:'resumed'}}));
+  console.log(JSON.stringify({type:'step_finish',sessionID:${JSON.stringify(id)},part:{id:'step-2',reason:'stop',tokens:{input:2,output:2}}}));
+  process.exit(0);
+ }, 60);
+});`,
+	);
+	chmodSync(child, 0o700);
+	const reports: Record<string, unknown>[] = [];
+	const code = await runLaneProcess(
+		[
+			"run",
+			"--executor",
+			"opencode",
+			"--model",
+			"fictional/model",
+			"--project",
+			"11111111-1111-4111-8111-111111111111",
+			"--brief",
+			brief,
+			"--",
+			child,
+		],
+		{
+			cwd: dir,
+			sessionKey: id,
+			backgroundWaitIdleMs: 200,
+			report: async (input) => {
+				reports.push(input);
+				return {};
+			},
+		},
+	);
+	expect(code).toBe(0);
+	const telemetry = reports.at(-1)?.telemetry as {
+		finalMessage: string;
+		outcome: string;
+	};
+	expect(telemetry.outcome).toBe("succeeded");
+	expect(telemetry.finalMessage).toBe("resumed");
+});
+
 it("marks a provider sign-in rejection so the dispatcher pauses instead of failing the task", async () => {
 	const dir = fixture();
 	const brief = join(dir, "brief.txt");

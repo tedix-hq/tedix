@@ -161,6 +161,12 @@ export const LANE_HEARTBEAT_MS = 120_000;
 /** Lane credentials live at least two minutes, so a missed renewal still overlaps. */
 const LANE_CREDENTIAL_RENEW_MS = 60_000;
 export const OPENCODE_PROVIDER_STALL_MS = 15 * 60_000;
+/**
+ * A finished OpenCode turn can leave `opencode run` alive only to wait on its
+ * background tasks. A final step_finish followed by background_wait and no
+ * further event for this long ends the run like a normal exit.
+ */
+export const OPENCODE_BACKGROUND_WAIT_IDLE_MS = 5 * 60_000;
 
 export function openCodeExportHasNoToolAction(
 	value: unknown,
@@ -315,6 +321,7 @@ async function runLaneProcessWithReporter(
 		onFailure?: (error: unknown, step: string) => void;
 		onNativeActivity?: (value: NativeProviderActivity) => void;
 		providerStallMs?: number;
+		backgroundWaitIdleMs?: number;
 		confirmProviderStallSafe?: (input: {
 			executable: string;
 			sessionKey: string;
@@ -1074,6 +1081,11 @@ ${pending.marker}`,
 		let stallKillTimer: ReturnType<typeof setTimeout> | undefined;
 		let limitKillTimer: ReturnType<typeof setTimeout> | undefined;
 		let limitRead: Promise<void> | undefined;
+		let openCodeTurnComplete = false;
+		let openCodeIdleStop = false;
+		let openCodeLastEventAt: number | undefined;
+		let openCodeBackgroundWaitAt: number | undefined;
+		let backgroundWaitKillTimer: ReturnType<typeof setTimeout> | undefined;
 		const initialTurns = limitState.turns;
 		const initialTokens = limitState.tokens;
 		function receiveStderr(chunk: Buffer) {
@@ -1205,6 +1217,7 @@ ${pending.marker}`,
 					}
 
 					if (opencode) {
+						openCodeLastEventAt = Date.now();
 						if (event.sessionID) {
 							nativeId = event.sessionID;
 							if (nativeId !== sessionKey) {
@@ -1223,6 +1236,13 @@ ${pending.marker}`,
 						}
 						if (event.type === "step_start") {
 							nativeMessageId = event.part?.messageID;
+							openCodeTurnComplete = false;
+							observeNativeActivity("provider_waiting");
+						}
+						if (event.type === "step_finish")
+							openCodeTurnComplete = event.part?.reason !== "tool-calls";
+						if (event.type === "background_wait") {
+							openCodeBackgroundWaitAt = openCodeLastEventAt;
 							observeNativeActivity("provider_waiting");
 						}
 						if (
@@ -1521,6 +1541,33 @@ ${pending.marker}`,
 					Math.min(30_000, Math.max(10, Math.floor(providerStallMs / 2))),
 				)
 			: undefined;
+		const backgroundWaitIdleMs =
+			deps.backgroundWaitIdleMs ?? OPENCODE_BACKGROUND_WAIT_IDLE_MS;
+		const backgroundWaitTimer = opencode
+			? setInterval(
+					() => {
+						if (
+							openCodeIdleStop ||
+							turnClosed ||
+							!openCodeTurnComplete ||
+							openCodeBackgroundWaitAt === undefined ||
+							(openCodeLastEventAt ?? 0) > openCodeBackgroundWaitAt ||
+							Date.now() - openCodeBackgroundWaitAt < backgroundWaitIdleMs
+						)
+							return;
+						openCodeIdleStop = true;
+						process.stderr.write(
+							"OpenCode finished its turn and only waits on background tasks; ending the run.\n",
+						);
+						terminate();
+						backgroundWaitKillTimer = setTimeout(
+							() => forward("SIGKILL"),
+							5000,
+						);
+					},
+					Math.min(30_000, Math.max(10, Math.floor(backgroundWaitIdleMs / 2))),
+				)
+			: undefined;
 		if (deps.forwardSignals !== false) {
 			process.on("SIGINT", interrupt);
 			process.on("SIGTERM", terminate);
@@ -1568,6 +1615,12 @@ ${pending.marker}`,
 				}
 			} else if (canStart()) {
 				[exitCode, signal] = await launchExec();
+				// A process the lane stopped for an idle background wait settles
+				// from the captured output like a normal exit.
+				if (openCodeIdleStop && signal) {
+					exitCode = 0;
+					signal = null;
+				}
 			}
 		} catch (error) {
 			deps.onFailure?.(error, "execution");
@@ -1586,6 +1639,8 @@ ${pending.marker}`,
 			drainStepLog();
 			if (stallTimer) clearInterval(stallTimer);
 			if (stallKillTimer) clearTimeout(stallKillTimer);
+			if (backgroundWaitTimer) clearInterval(backgroundWaitTimer);
+			if (backgroundWaitKillTimer) clearTimeout(backgroundWaitKillTimer);
 			if (limitsTimer) clearInterval(limitsTimer);
 			if (limitKillTimer) clearTimeout(limitKillTimer);
 			await limitRead;
