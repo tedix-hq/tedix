@@ -3,6 +3,21 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.41.1 (2026-11-30)
+
+### Patch Changes
+
+- Runners spread Work across your tools by how much weekly allowance and prepaid credit each has left, pick a model by how hard the task is, and record why they chose it.
+- Clef can choose the model and effort from the runner's allowed list, including Thread host providers, and each Attempt records the settings it used.
+- Codex runs now report token totals, so cost estimates can be calculated.
+- Runners delete a finished Attempt's checkout straight away instead of waiting for the disk to fill, keep any unpushed work in Git recovery refs, and log how much space was freed.
+- Runners keep the organization's routing rules in `lane-routing.json`, so routing keeps working across restarts and short outages.
+- Checks come with a how-to-verify playbook, can ask to run again later when they can't judge yet, and are no longer opened by default for medium-risk Work.
+- Long Work comments and reports are kept in full in the Attempt's evidence; text over the limit is reported as a CLI error, not a failed run.
+- Several runners sharing one sign-in no longer fail with a 409 when they renew their session at the same time.
+- `work list --changed-since/--changed-until` filters by time, `work events --cursor` pages past the first 100 events, and Work rows show when they landed.
+- The Tedix plugin uses the Stop handler each host supports: background wake-up in Claude Code and a synchronous wait in Codex.
+
 ## 0.41.0 (2026-11-30)
 
 ### Minor Changes
