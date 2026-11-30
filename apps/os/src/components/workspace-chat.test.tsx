@@ -1208,8 +1208,11 @@ describe("WorkspaceChat", () => {
 
 		mount(fakeClient("c2"), "c2");
 		expect(host.textContent).not.toContain("Jump to latest");
+		fake.set({ catchingUp: true });
 		mount(fake, "c1");
 		const restored = host.querySelector<HTMLElement>(".workspace-chat-thread")!;
+		expect(restored.scrollTop).toBe(0);
+		act(() => fake.set({ catchingUp: false }));
 		expect(restored.scrollTop).toBe(200);
 		Object.defineProperty(restored, "scrollHeight", { value: height });
 		act(() =>

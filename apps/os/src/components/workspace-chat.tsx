@@ -750,9 +750,7 @@ export function WorkspaceChat({
 				queued={state.queued}
 				pendingSend={state.pendingSend}
 				sendConnectionOpen={connection.phase === "open"}
-				catchingUp={
-					catchingUp && state.turns.length === 0 && conversationId !== null
-				}
+				catchingUp={catchingUp && conversationId !== null}
 				hasEarlier={state.hasEarlier}
 				onLoadEarlier={() => client?.loadEarlier()}
 				onDecide={(approvalId, decision, options) => {
@@ -1021,6 +1019,7 @@ function Thread({
 	const threadKey = JSON.stringify([workspaceId, conversationId]);
 	const positioned = useRef<HTMLDivElement | null>(null);
 	const lastPendingId = useRef<string | undefined>(undefined);
+	const loading = catchingUp && turns.length === 0;
 	const launches = new Set(
 		turns.flatMap((turn) => [...launchedRuns(turn).keys()]),
 	);
@@ -1037,8 +1036,10 @@ function Thread({
 	// follows new output only while the person is already at the bottom.
 	useLayoutEffect(() => {
 		const node = scroller.current;
-		if (!node || catchingUp) return;
+		if (!node) return;
 		const opening = positioned.current !== node;
+		// During replay the saved row may not have arrived yet.
+		if (opening && catchingUp) return;
 		const pendingId = pendingSend?.clientTurnId;
 		const sent = pendingId !== undefined && lastPendingId.current !== pendingId;
 		lastPendingId.current = pendingId;
@@ -1100,7 +1101,7 @@ function Thread({
 				}}
 				onScroll={(event) => {
 					const node = event.currentTarget;
-					if (positioned.current !== node || catchingUp) return;
+					if (positioned.current !== node) return;
 					stick.current =
 						node.scrollHeight - node.scrollTop - node.clientHeight < 48;
 					setAtLatest(stick.current);
@@ -1125,13 +1126,13 @@ function Thread({
 						Load earlier
 					</Button>
 				) : null}
-				{catchingUp ? (
+				{loading ? (
 					<LoadingArea
 						className="min-h-40 flex-1"
 						label="Loading the conversation"
 					/>
 				) : null}
-				{turns.length === 0 && !pendingSend && !catchingUp ? (
+				{turns.length === 0 && !pendingSend && !loading ? (
 					<Empty
 						appearance="quiet"
 						className="workspace-chat-empty"
