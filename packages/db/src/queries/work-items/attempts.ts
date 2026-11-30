@@ -19,6 +19,7 @@ import {
 	WorkAttemptRepositorySchema,
 	type WorkAttemptRepository,
 	type WorkAttemptRepositoryLifecycle,
+	type WorkItemReviewPolicy,
 } from "@tedix/api-contract/schemas/work-items";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -36,7 +37,11 @@ import {
 	buildAttemptOutcomeInsert,
 	buildMarkAttemptOutcomesReworked,
 } from "./attempt-outcomes";
-import { lifecycleEventInsert } from "./crud";
+import {
+	assertWorkReviewPolicyChange,
+	buildHandInStatements,
+	workReviewPolicy,
+} from "./hand-in";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
 	rethrowWorkAdmissionWriteError,
@@ -587,6 +592,16 @@ export async function startWorkItemAttempt(
 		params.orgId,
 		params.workItemId,
 	);
+	if (currentWork.handedInAt)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"This Work Item already has a settled result",
+		);
+	if (currentWork.metadata?.reviewExcludedExecutorId === params.executor.id)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"The executor that handed in the result cannot check it",
+		);
 	const rootWork = (await workDelegationAncestors(db, currentWork)).at(-1)!;
 	const attemptId = crypto.randomUUID();
 	// The lease this admission reaps, resolved before the batch so the retirement
@@ -1215,6 +1230,7 @@ export async function settleWorkItemAttempt(
 		sessionId?: string;
 		externalSessionKey?: string;
 		outcome: WorkAttemptOutcome;
+		reviewPolicy?: WorkItemReviewPolicy;
 		summary?: string;
 		metadata?: Record<string, JsonValue>;
 		repositoryLifecycle?: WorkAttemptRepositoryLifecycle;
@@ -1349,40 +1365,42 @@ export async function settleWorkItemAttempt(
 				Date.parse(settledAt) - Date.parse(history!.firstAdmittedAt),
 			),
 		};
-		const closeWork = completion
-			? [
-					db
-						.update(workItems)
-						.set({
-							disposition: "completed",
-							completedAt: settledAt,
-							updatedAt: settledAt,
-							version: sql`${workItems.version} + 1`,
-						})
-						.where(
-							and(
-								completionFence,
-								// Postgres has no changes(); the settlement winner
-								// fence proves the settle event was written.
-								coreStore(db) === "postgres"
-									? sql`EXISTS (SELECT 1 FROM work_attempts AS settlement_winner WHERE settlement_winner.id=${params.attemptId} AND settlement_winner.version=${prior.version + 1} AND settlement_winner.runtime_state=${runtimeState} AND settlement_winner.finished_at=${settledAt} AND settlement_winner.outcome=${params.outcome})`
-									: sql`changes() = 1`,
-							),
-						),
-					lifecycleEventInsert(db, {
-						orgId: params.orgId,
-						workItemId: params.workItemId,
-						disposition: "completed",
-						expectedVersion: completion.expectedWorkItemVersion + 1,
-						// The version and disposition predicates already prove
-						// the closeout write on Postgres.
-						requiresPreviousWrite: coreStore(db) === "d1",
-						eventType: "work.completed",
-						actor: completion.actor,
-						occurredAt: settledAt,
-					}),
-				]
-			: [];
+		const currentWork = await getScopedWorkItem(
+			db,
+			params.orgId,
+			params.workItemId,
+		);
+		if (params.reviewPolicy) {
+			if (
+				params.outcome !== "succeeded" &&
+				params.outcome !== "landed_unverified"
+			)
+				throw new WorkFactoryError(
+					"NOT_READY",
+					"Review policy can be raised with a successful hand-in",
+				);
+			assertWorkReviewPolicyChange(currentWork, params.reviewPolicy, {
+				type: prior.executorType === "human" ? "user" : prior.executorType,
+			});
+		}
+		const handInItem = {
+			...currentWork,
+			reviewPolicy: params.reviewPolicy ?? currentWork.reviewPolicy,
+		};
+		const closesWork = completion && workReviewPolicy(handInItem) === "none";
+		const handIn = await buildHandInStatements(db, {
+			item: handInItem,
+			attempt: prior,
+			outcome: params.outcome,
+			at: settledAt,
+			summary,
+			laneResult: settlementMetadata.laneResult,
+			winner: sql`EXISTS (
+				SELECT 1 FROM work_attempts
+				WHERE id = ${params.attemptId} AND version = ${prior.version + 1}
+					AND finished_at = ${settledAt} AND outcome = ${params.outcome}
+			)`,
+		});
 		const settleMutation = db
 			.update(workAttempts)
 			.set({
@@ -1390,7 +1408,7 @@ export async function settleWorkItemAttempt(
 				outcome: params.outcome,
 				summary,
 				finishedAt: settledAt,
-				metadata: completion
+				metadata: closesWork
 					? {
 							...settlementMetadata,
 							closedWorkVersion: completion.expectedWorkItemVersion,
@@ -1413,6 +1431,11 @@ export async function settleWorkItemAttempt(
 						? eq(workAttempts.externalSessionKey, params.externalSessionKey)
 						: isNull(workAttempts.externalSessionKey),
 					inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+					handIn.length
+						? sql`EXISTS (SELECT 1 FROM ${workItems}
+							WHERE id = ${params.workItemId} AND org_id = ${params.orgId}
+								AND version = ${currentWork.version})`
+						: undefined,
 					completionFence
 						? sql`EXISTS (
 							SELECT 1 FROM ${workItems}
@@ -1550,15 +1573,12 @@ export async function settleWorkItemAttempt(
 			now: settledAt,
 		});
 		const results = await db.batch([
-			// The event and optional completion each depend on the preceding write.
+			// On D1 the event checks that the immediately preceding write won.
 			settleMutation,
 			settleEvent,
-			...closeWork,
+			...handIn,
 			releaseResources,
 			consumeBudgets,
-			// The child-report inserts must not sit between the settle event and
-			// the closeout update: changes() = 1 inside closeWork reads the
-			// immediately preceding statement.
 			...childReports,
 			refuseLateFollowUps,
 			// The outcome row reads the attempt and budget state settled above.
@@ -1582,17 +1602,29 @@ export async function settleWorkItemAttempt(
 			announceCommittedWorkItemChange(params.orgId, report.workItemId);
 		const attempt = settledRows[0];
 		if (attempt) {
-			if (completion)
+			const workItem = await getScopedWorkItem(
+				db,
+				params.orgId,
+				params.workItemId,
+			);
+			if (workItem.reviewOfWorkItemId)
+				announceCommittedWorkItemChange(
+					params.orgId,
+					workItem.reviewOfWorkItemId,
+				);
+			if (workItem.reviewWorkItemId)
+				announceCommittedWorkItemChange(
+					params.orgId,
+					workItem.reviewWorkItemId,
+				);
+			if (workItem.disposition === "completed")
 				await retireDecisionReviews(db, {
 					orgId: params.orgId,
 					workItemId: params.workItemId,
 					now: settledAt,
 				});
 
-			return {
-				workItem: await getScopedWorkItem(db, params.orgId, params.workItemId),
-				attempt,
-			};
+			return { workItem, attempt };
 		}
 		if (completion) {
 			const current = await getScopedWorkItem(

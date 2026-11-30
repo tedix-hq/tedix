@@ -15,6 +15,8 @@ const PROJECT = "project-1";
 const DDL = `
 CREATE TABLE work_interactions (id TEXT PRIMARY KEY, org_id TEXT, work_item_id TEXT, target_type TEXT, kind TEXT, status TEXT, expires_at TEXT);
 CREATE TABLE work_items (
+ review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
+ review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
  disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other',
  risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,

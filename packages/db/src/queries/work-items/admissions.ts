@@ -1,3 +1,4 @@
+import { blockingWorkItem, workReviewWaitDetail } from "./hand-in";
 import {
 	workHasUnresolvedHumanInteraction,
 	HUMAN_WAIT_DETAIL,
@@ -548,7 +549,7 @@ async function evaluate(
 			blockingRelationId: sql<string | null>`${sql`(
 			SELECT r.id FROM ${workItemRelations} r JOIN ${workItems} blocker ON blocker.id=r.from_work_item_id
 			WHERE r.org_id=${p.orgId} AND r.to_work_item_id=${workItems.id} AND r.relation_type='blocks'
-			AND blocker.disposition NOT IN ('completed','cancelled') LIMIT 1
+			AND ${blockingWorkItem(sql`blocker`)} LIMIT 1
 		)`}`.as("blocking_relation_id"),
 		})
 		.from(sql`(SELECT 1) AS admission_subject`)
@@ -603,6 +604,17 @@ async function evaluate(
 		return {
 			...empty,
 			rejection: { code: "not_accepted", reason: "Work Item is not accepted" },
+		};
+	const reviewWait = workReviewWaitDetail(item);
+	if (reviewWait || item.metadata?.reviewExcludedExecutorId === p.executorId)
+		return {
+			...empty,
+			rejection: {
+				code: "evaluation_required",
+				reason:
+					reviewWait ??
+					"The executor that handed in the result cannot check it",
+			},
 		};
 	// An owner-pinned Work admits only the exact executor session and model its
 	// dispatch plan names, checked against the enrolled external Agent-Session's

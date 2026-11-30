@@ -1,3 +1,4 @@
+import { eq, sql } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
@@ -12,6 +13,7 @@ import {
 	workAttemptMessages,
 	workAttemptInspections,
 	workItemComments,
+	workItemRelations,
 } from "../../schema/work-items";
 import {
 	workBudgetReservations,
@@ -20,6 +22,7 @@ import {
 } from "../../schema/work-factory";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
+import { blockingWorkItem } from "./hand-in";
 import {
 	appendWorkAttemptSteps,
 	listWorkAttemptSteps,
@@ -53,6 +56,7 @@ async function fixture() {
 			workAttemptMessages,
 			workAttemptInspections,
 			workItemComments,
+			workItemRelations,
 			workEvents,
 			workBudgetReservations,
 			workResourceReservations,
@@ -107,6 +111,173 @@ async function fixture() {
 	});
 	return { db, sqlite };
 }
+
+describe("Work review on hand-in", () => {
+	const at = "2026-10-01T00:01:00.000Z";
+
+	it.each(["coding", "research"] as const)(
+		"releases a %s dependent and files a linked fix when its independent check fails",
+		async (workKind) => {
+			const { db } = await fixture();
+			await db.update(workItems).set({
+				workKind,
+				accountableOwnerType: "user",
+				accountableOwnerId: "owner",
+			});
+			await db.insert(workItems).values({
+				id: "dependent",
+				orgId: "org",
+				title: "Dependent work",
+				disposition: "accepted",
+				createdAt: start,
+			});
+			await db.insert(workItemRelations).values({
+				id: "dependency",
+				orgId: "org",
+				fromWorkItemId: "work",
+				toWorkItemId: "dependent",
+				relationType: "blocks",
+				createdAt: start,
+			});
+			const result = await settleWorkItemAttempt(db, {
+				...caller,
+				outcome: "landed_unverified",
+				settledAt: at,
+			});
+			expect(result.workItem).toMatchObject({
+				handedInAt: at,
+				disposition: "accepted",
+				reviewPolicy: "check",
+			});
+			const [check] = await db
+				.select()
+				.from(workItems)
+				.where(eq(workItems.parentWorkItemId, "work"));
+			expect(check).toMatchObject({
+				id: result.workItem.reviewWorkItemId,
+				executorId: "any-local",
+				disposition: "accepted",
+				metadata: { reviewStep: "check", reviewExcludedExecutorId: "agent" },
+			});
+			const blockers = await db
+				.select({ id: workItems.id })
+				.from(workItems)
+				.where(
+					sql`${workItems.id} = 'work' AND ${blockingWorkItem(sql`${workItems}`)}`,
+				);
+			expect(blockers).toEqual([]);
+			await db.insert(workAttempts).values([
+				{
+					id: "dependent-attempt",
+					orgId: "org",
+					workItemId: "dependent",
+					executorType: "tedi",
+					executorId: "worker",
+					runtimeState: "running",
+					attemptNumber: 1,
+					startedAt: at,
+					heartbeatAt: at,
+					expiresAt: expiry,
+				},
+				{
+					id: "check-attempt",
+					orgId: "org",
+					workItemId: check!.id,
+					executorType: "tedi",
+					executorId: "checker",
+					runtimeState: "running",
+					attemptNumber: 1,
+					startedAt: at,
+					heartbeatAt: at,
+					expiresAt: expiry,
+				},
+			]);
+			await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: check!.id,
+				attemptId: "check-attempt",
+				executor: { type: "tedi", id: "checker" },
+				outcome: "failed",
+				settledAt: "2026-10-01T00:02:00.000Z",
+				summary: "Result missing",
+			});
+			const [original] = await db
+				.select()
+				.from(workItems)
+				.where(eq(workItems.id, "work"));
+			expect(original).toMatchObject({
+				disposition: "accepted",
+				reviewRound: 1,
+			});
+			const [fix] = await db
+				.select()
+				.from(workItems)
+				.where(eq(workItems.id, original!.reviewWorkItemId!));
+			expect(fix).toMatchObject({
+				parentWorkItemId: "work",
+				workKind,
+				metadata: { reviewStep: "fix" },
+			});
+			const [notice] = await db.select().from(workItemComments);
+			expect(notice).toMatchObject({ workItemId: "dependent" });
+			expect(notice!.body).toContain(fix!.id);
+		},
+	);
+
+	it.each(["none", "approval"] as const)(
+		"applies the %s hand-in policy",
+		async (reviewPolicy) => {
+			const { db } = await fixture();
+			await db.update(workItems).set({
+				reviewPolicy,
+				accountableOwnerType: "user",
+				accountableOwnerId: "owner",
+			});
+			const result = await settleWorkItemAttempt(db, {
+				...caller,
+				outcome: "succeeded",
+				settledAt: at,
+			});
+			expect(result.workItem).toMatchObject({
+				handedInAt: at,
+				disposition: reviewPolicy === "none" ? "completed" : "accepted",
+				reviewerId: reviewPolicy === "approval" ? "owner" : null,
+			});
+			const blockers = await db
+				.select({ id: workItems.id })
+				.from(workItems)
+				.where(blockingWorkItem(sql`${workItems}`));
+			expect(blockers).toEqual(
+				reviewPolicy === "approval" ? [{ id: "work" }] : [],
+			);
+			if (reviewPolicy === "approval") {
+				const approval = {
+					orgId: "org",
+					workItemId: "work",
+					completedAt: "2026-10-01T00:02:00.000Z",
+				};
+				await expect(
+					completeWorkItem(db, {
+						...approval,
+						actor: { type: "user", id: "other" },
+					}),
+				).rejects.toThrow("assigned reviewer");
+				await expect(
+					completeWorkItem(db, {
+						...approval,
+						actor: { type: "user", id: "owner" },
+					}),
+				).resolves.toMatchObject({ disposition: "completed" });
+				expect(
+					await db
+						.select({ id: workItems.id })
+						.from(workItems)
+						.where(blockingWorkItem(sql`${workItems}`)),
+				).toEqual([]);
+			}
+		},
+	);
+});
 
 describe("Attempt lease write fences", () => {
 	it.each(["unread", "delivered", "applied", "failed"])(
@@ -311,6 +482,7 @@ describe("Attempt lease write fences", () => {
 	});
 	it("renews and settles a live Attempt, then completes after its lease deadline", async () => {
 		const { db } = await fixture();
+		await db.update(workItems).set({ reviewPolicy: "none" });
 		const renewed = await heartbeatWorkItemAttempt(db, {
 			...caller,
 			heartbeatAt: "2026-10-01T00:04:00.000Z",
@@ -336,12 +508,11 @@ describe("Attempt lease write fences", () => {
 	});
 	it("atomically corrects a design classification only for the fenced implementation attempt", async () => {
 		const { db, sqlite } = await fixture();
-		sqlite.exec("UPDATE work_items SET work_kind='design' WHERE id='work'");
-		await settleWorkItemAttempt(db, {
-			...caller,
-			settledAt: "2026-10-01T00:01:00.000Z",
-			outcome: "succeeded",
-		});
+		sqlite.exec(`
+			UPDATE work_items SET work_kind='design' WHERE id='work';
+			UPDATE work_attempts SET runtime_state='finished', outcome='succeeded',
+				finished_at='2026-10-01T00:01:00.000Z' WHERE id='attempt';
+		`);
 		const [before] = await db.select().from(workItems);
 		const params = {
 			orgId: "org",

@@ -13386,6 +13386,15 @@ export const workItems = pgTable(
 		disposition: text("disposition").notNull().default("proposed"),
 		workKind: text("work_kind").notNull().default("other"),
 		riskLevel: text("risk_level").notNull().default("medium"),
+		reviewPolicy: text("review_policy").notNull().default("check"),
+		handedInAt: text("handed_in_at"),
+		handedInAttemptId: text("handed_in_attempt_id"),
+		reviewDueAt: text("review_due_at"),
+		reviewWorkItemId: text("review_work_item_id"),
+		reviewOfWorkItemId: text("review_of_work_item_id"),
+		reviewRound: bigint("review_round", { mode: "number" })
+			.notNull()
+			.default(0),
 		acceptanceContract: jsonb("acceptance_contract"),
 		requiredCapabilities: jsonb("required_capabilities").notNull().default([]),
 		requiredAuthorities: jsonb("required_authorities").notNull().default([]),

@@ -175,6 +175,8 @@ export interface CliOptions {
 	workOwner?: string;
 	workKind?: string;
 	workPriority?: string;
+	workReviewPolicy?: string;
+	workApprovalReviewer?: string;
 	workObjective?: string;
 	workClass?: string;
 	workExpires?: string;

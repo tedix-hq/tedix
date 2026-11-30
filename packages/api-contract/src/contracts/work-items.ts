@@ -156,6 +156,7 @@ import {
 	WorkItemPrioritySchema,
 	WorkItemTimestampSchema,
 	WorkItemRiskLevelSchema,
+	WorkItemReviewPolicySchema,
 	WorkItemReadinessSchema,
 	WorkItemReadinessProjectionSchema,
 	WorkItemRelationSchema,
@@ -175,6 +176,7 @@ const JsonRecordSchema = z.record(z.string(), z.unknown());
  * `null` means there is no canonical Attempt.
  */
 export const WorkItemListRowSchema = WorkItemSchema.extend({
+	reviewExecutorId: z.string().nullable().optional(),
 	latestAttempt: WorkAttemptSummarySchema.nullable().describe(
 		"Latest canonical Attempt summary. Null means no Attempt. A succeeded Attempt is not Work completion.",
 	),
@@ -908,6 +910,7 @@ export const workItemsContract = oc
 							"Owner/admin renewal of operational purpose, bounded to 30 days.",
 						),
 					riskLevel: WorkItemRiskLevelSchema.optional(),
+					reviewPolicy: WorkItemReviewPolicySchema.optional(),
 					priority: WorkItemPrioritySchema.optional(),
 					accountableOwnerType: WorkItemOwnerTypeSchema.nullable().optional(),
 					accountableOwnerId: z.string().max(300).nullable().optional(),
@@ -1170,6 +1173,8 @@ export const workItemsContract = oc
 				z.object({
 					id: z.uuid(),
 					acceptanceContract: WorkItemAcceptanceContractSchema,
+					approvalReviewerId: z.string().min(1).max(300).optional(),
+					reviewPolicy: WorkItemReviewPolicySchema.optional(),
 					priority: WorkItemPrioritySchema.optional(),
 				}),
 			)
@@ -1589,13 +1594,16 @@ export const workItemsContract = oc
 						"expired",
 					]),
 					summary: z.string().max(10_000).optional(),
+					reviewPolicy: WorkItemReviewPolicySchema.optional().describe(
+						"Raise the review policy at hand-in.",
+					),
 					complete: z
 						.strictObject({
 							expectedWorkItemVersion: z.number().int().positive(),
 						})
 						.optional()
 						.describe(
-							"Complete this Work revision in the same write as successful settlement.",
+							"Hand in this exact Work revision. The review policy determines whether it completes immediately.",
 						),
 					settlement: WorkAttemptSettlementSchema.optional().describe(
 						"Result delivered by the Attempt.",

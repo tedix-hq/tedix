@@ -65,6 +65,13 @@ const item: WorkItem = {
 	disposition: "accepted",
 	workKind: "operations",
 	riskLevel: "high",
+	reviewPolicy: "approval",
+	handedInAt: null,
+	handedInAttemptId: null,
+	reviewOfWorkItemId: null,
+	reviewWorkItemId: null,
+	reviewDueAt: null,
+	reviewRound: 0,
 	acceptanceContract: {
 		version: 1,
 		doneLooksLike: "Final provider state is verified",

@@ -1,0 +1,768 @@
+import type { BatchItem } from "drizzle-orm/batch";
+import {
+	and,
+	asc,
+	eq,
+	isNotNull,
+	isNull,
+	lt,
+	sql,
+	type SQL,
+} from "drizzle-orm";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import { coreTable } from "../../core-store/client";
+import { jsonParameter } from "../../core-store/dialect";
+import type { DbQueryClient } from "../../query-client";
+import {
+	type WorkAttempt,
+	type WorkAttemptOutcome,
+	type WorkItem,
+	type WorkItemRiskLevel,
+	workItems as d1WorkItems,
+	workAttempts as d1WorkAttempts,
+	workEvents as d1WorkEvents,
+	workItemRelations as d1WorkItemRelations,
+	workItemComments as d1WorkItemComments,
+} from "../../schema/work-items";
+import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
+import { announceCommittedWorkItemChange } from "../../core-store/work-change";
+
+const policyOrder: readonly WorkItemReviewPolicy[] = [
+	"none",
+	"check",
+	"review",
+	"approval",
+];
+
+export function defaultWorkReviewPolicy(
+	risk: WorkItemRiskLevel = "medium",
+): WorkItemReviewPolicy {
+	if (risk === "low") return "none";
+	if (risk === "medium") return "check";
+	return "approval";
+}
+
+export function workReviewPolicy(item: WorkItem): WorkItemReviewPolicy {
+	return item.riskLevel === "critical" || item.metadata?.destructive === true
+		? "approval"
+		: item.reviewPolicy;
+}
+
+export function assertWorkReviewPolicyChange(
+	item: WorkItem,
+	policy: WorkItemReviewPolicy | undefined,
+	actor: { type: string },
+) {
+	if (policy === undefined || policy === item.reviewPolicy) return;
+	if (item.handedInAt || item.reviewOfWorkItemId)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Review policy is fixed after hand-in",
+		);
+	if (
+		actor.type !== "user" &&
+		policyOrder.indexOf(policy) < policyOrder.indexOf(item.reviewPolicy)
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Only a person can lower the review policy",
+		);
+}
+
+const reviewDue = (at: string) =>
+	new Date(Date.parse(at) + 86_400_000).toISOString();
+
+type ReviewStep = "check" | "fix";
+
+function reviewEvent(
+	db: DbQueryClient,
+	params: {
+		item: WorkItem;
+		attempt?: WorkAttempt;
+		actorId?: string;
+		event: string;
+		at: string;
+		after: SQL;
+		payload: Record<string, JsonValue>;
+	},
+) {
+	const items = coreTable(db, d1WorkItems);
+	const events = coreTable(db, d1WorkEvents);
+	const { item, attempt, event, at, after, payload } = params;
+	const executor = attempt?.executorType;
+	const actorType =
+		executor === "human" || !executor
+			? "user"
+			: executor === "organization"
+				? "system"
+				: executor;
+	return db
+		.insert(
+			events,
+			"id",
+			"orgId",
+			"workItemId",
+			"actorType",
+			"actorId",
+			"actorSessionId",
+			"eventType",
+			"occurredAt",
+			"payload",
+		)
+		.select(
+			db
+				.select({
+					id: sql<string>`${crypto.randomUUID()}`.as("id"),
+					orgId: items.orgId,
+					workItemId: items.id,
+					actorType: sql<typeof actorType>`${actorType}`.as("actor_type"),
+					actorId: sql<string>`${attempt?.executorId ?? params.actorId}`.as(
+						"actor_id",
+					),
+					actorSessionId: sql<
+						string | null
+					>`${attempt?.executorSessionId ?? null}`.as("actor_session_id"),
+					eventType: sql<string>`${event}`.as("event_type"),
+					occurredAt: sql<string>`${at}`.as("occurred_at"),
+					payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+						...payload,
+						sourceAttemptId: attempt?.id ?? null,
+						workItemVersion: item.version + 1,
+					})}`.as("payload"),
+				})
+				.from(items)
+				.where(
+					and(
+						eq(items.orgId, item.orgId),
+						eq(items.id, item.id),
+						eq(items.version, item.version + 1),
+						after,
+					),
+				),
+		);
+}
+
+/** Add the next review or fix to the same transaction as its source settlement. */
+function createReviewStep(
+	db: DbQueryClient,
+	parent: WorkItem,
+	params: {
+		id: string;
+		step: ReviewStep;
+		at: string;
+		after: SQL;
+		excludedExecutorId?: string;
+		excludedLane?: string;
+		failure?: string;
+		hold?: boolean;
+	},
+) {
+	const items = coreTable(db, d1WorkItems);
+	const check = params.step === "check";
+	const verb = check
+		? parent.reviewPolicy === "review"
+			? "Review"
+			: "Check"
+		: "Fix";
+	const description = check
+		? `Independently verify the accepted outcome and evidence of Work ${parent.id}. Use read-only checks. Report a concrete discrepancy if the outcome fails, or defer if evidence is unavailable.`
+		: `Correct the discrepancy reported for Work ${parent.id}.\n\n${params.failure ?? "See the original Work and its check Attempt."}`;
+	const doneLooksLike = check
+		? "Independent evidence confirms that the original Work meets its accepted outcome, and the evidence is recorded."
+		: (parent.acceptanceContract?.doneLooksLike ??
+			"The reported discrepancy is fixed.");
+	return db
+		.insert(
+			items,
+			"id",
+			"orgId",
+			"title",
+			"description",
+			"disposition",
+			"workKind",
+			"riskLevel",
+			"reviewPolicy",
+			"acceptanceContract",
+			"requiredCapabilities",
+			"requiredAuthorities",
+			"admissionSpecRevision",
+			"priority",
+			"accountableOwnerType",
+			"accountableOwnerId",
+			"stewardType",
+			"stewardId",
+			"objectiveId",
+			"workClass",
+			"purposeExceptionExpiresAt",
+			"projectId",
+			"parentWorkItemId",
+			"executorType",
+			"executorId",
+			"dispatchState",
+			"reviewOfWorkItemId",
+			"deadline",
+			"metadata",
+			"createdAt",
+			"updatedAt",
+			"acceptedAt",
+		)
+		.select(
+			db
+				.select({
+					id: sql<string>`${params.id}`.as("id"),
+					orgId: items.orgId,
+					title: sql<string>`${`${verb}: ${parent.title}`.slice(0, 500)}`.as(
+						"title",
+					),
+					description: sql<string>`${description.slice(0, 10_000)}`.as(
+						"description",
+					),
+					disposition: sql<"accepted">`'accepted'`.as("disposition"),
+					workKind: sql<
+						WorkItem["workKind"]
+					>`${check ? "research" : parent.workKind}`.as("work_kind"),
+					riskLevel:
+						sql<WorkItemRiskLevel>`${check ? "low" : parent.riskLevel}`.as(
+							"risk_level",
+						),
+					reviewPolicy: sql<"none">`'none'`.as("review_policy"),
+					acceptanceContract: sql<
+						WorkItem["acceptanceContract"]
+					>`${jsonParameter(db, { version: 1, doneLooksLike })}`.as(
+						"acceptance_contract",
+					),
+					requiredCapabilities: sql<
+						string[]
+					>`${check ? jsonParameter(db, []) : items.requiredCapabilities}`.as(
+						"required_capabilities",
+					),
+					requiredAuthorities: sql<
+						string[]
+					>`${check ? jsonParameter(db, []) : items.requiredAuthorities}`.as(
+						"required_authorities",
+					),
+					admissionSpecRevision: sql<string>`${params.id}`.as(
+						"admission_spec_revision",
+					),
+					priority: items.priority,
+					accountableOwnerType: items.accountableOwnerType,
+					accountableOwnerId: items.accountableOwnerId,
+					stewardType: items.stewardType,
+					stewardId: items.stewardId,
+					objectiveId: items.objectiveId,
+					workClass: items.workClass,
+					purposeExceptionExpiresAt: items.purposeExceptionExpiresAt,
+					projectId: items.projectId,
+					parentWorkItemId: items.id,
+					executorType: sql<
+						WorkItem["executorType"]
+					>`${check ? "external_agent" : parent.executorType}`.as(
+						"executor_type",
+					),
+					executorId: sql<
+						string | null
+					>`${check ? "any-local" : parent.executorId}`.as("executor_id"),
+					dispatchState: sql<
+						"held" | "ready"
+					>`${params.hold ? "held" : "ready"}`.as("dispatch_state"),
+					reviewOfWorkItemId: items.id,
+					deadline: sql<string>`${reviewDue(params.at)}`.as("deadline"),
+					metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+						reviewStep: params.step,
+						reviewExcludedExecutorId: params.excludedExecutorId ?? null,
+						reviewExcludedLane: params.excludedLane ?? null,
+					})}`.as("metadata"),
+					createdAt: sql<string>`${params.at}`.as("created_at"),
+					updatedAt: sql<string>`${params.at}`.as("updated_at"),
+					acceptedAt: sql<string>`${params.at}`.as("accepted_at"),
+				})
+				.from(items)
+				.where(
+					and(
+						eq(items.orgId, parent.orgId),
+						eq(items.id, parent.id),
+						params.after,
+					),
+				),
+		);
+}
+
+export async function buildHandInStatements(
+	db: DbQueryClient,
+	params: {
+		item: WorkItem;
+		attempt: WorkAttempt;
+		outcome: WorkAttemptOutcome;
+		at: string;
+		winner: SQL;
+		summary?: string;
+		laneResult?: JsonValue;
+	},
+) {
+	const { item, attempt, outcome, at, winner } = params;
+	const items = coreTable(db, d1WorkItems);
+	const succeeded = outcome === "succeeded" || outcome === "landed_unverified";
+	const check =
+		item.metadata?.reviewStep === "check" && item.reviewOfWorkItemId !== null;
+	const reviewSucceeded = outcome === "succeeded";
+	const reviewFailed =
+		(outcome === "failed" || outcome === "rejected") &&
+		(!isRecord(params.laneResult) ||
+			params.laneResult.outcome === "incomplete");
+	const statements: BatchItem<"sqlite">[] = [];
+	if (
+		succeeded &&
+		(!check || reviewSucceeded) &&
+		!item.handedInAt &&
+		item.disposition === "accepted"
+	) {
+		const policy = workReviewPolicy(item);
+		const needsCheck = policy === "check" || policy === "review";
+		const stepId = needsCheck ? crypto.randomUUID() : null;
+		const reviewerId =
+			policy === "approval"
+				? item.reviewerType === "user"
+					? item.reviewerId
+					: item.accountableOwnerType === "user"
+						? item.accountableOwnerId
+						: null
+				: null;
+		if (policy === "approval" && !reviewerId)
+			throw new WorkFactoryError(
+				"NOT_READY",
+				"Name a person as the accountable owner before handing in Work that requires approval",
+			);
+		statements.push(
+			db
+				.update(items)
+				.set({
+					reviewPolicy: policy,
+					handedInAt: at,
+					handedInAttemptId: attempt.id,
+					reviewWorkItemId: stepId,
+					reviewDueAt: policy === "none" ? null : reviewDue(at),
+					reviewerType: reviewerId ? "user" : null,
+					reviewerId,
+					disposition: policy === "none" ? "completed" : "accepted",
+					completedAt: policy === "none" ? at : null,
+					dispatchState: "held",
+					version: sql`${items.version} + 1`,
+					updatedAt: at,
+				})
+				.where(
+					and(
+						eq(items.id, item.id),
+						eq(items.orgId, item.orgId),
+						eq(items.version, item.version),
+						eq(items.disposition, "accepted"),
+						isNull(items.handedInAt),
+						winner,
+					),
+				),
+		);
+		statements.push(
+			reviewEvent(db, {
+				item,
+				attempt,
+				at,
+				event: policy === "none" ? "work.completed" : "work.handed_in",
+				after: sql`handed_in_attempt_id = ${attempt.id}`,
+				payload: { reviewPolicy: policy, reviewWorkItemId: stepId },
+			}),
+		);
+		if (stepId)
+			statements.push(
+				createReviewStep(db, item, {
+					id: stepId,
+					step: "check",
+					at,
+					after: sql`review_work_item_id = ${stepId}`,
+					excludedExecutorId: attempt.executorId,
+					excludedLane:
+						attempt.executorType === "external_agent"
+							? item.executorId === "any-local"
+								? attempt.externalSessionKey?.split(":", 1)[0]
+								: (item.executorId ?? undefined)
+							: undefined,
+				}),
+			);
+	}
+
+	if (
+		!item.reviewOfWorkItemId ||
+		(!reviewSucceeded && !(check && reviewFailed))
+	)
+		return statements;
+	const parent = await getScopedWorkItem(
+		db,
+		item.orgId,
+		item.reviewOfWorkItemId,
+	);
+	if (parent.disposition !== "accepted" || parent.reviewWorkItemId !== item.id)
+		return statements;
+
+	const finished = check && reviewSucceeded;
+	const round = parent.reviewRound + (check && reviewFailed ? 1 : 0);
+	const escalated = round >= 3;
+	const stepId = finished || (!check && escalated) ? null : crypto.randomUUID();
+	const followUp = check ? "fix" : "check";
+	if (check && reviewFailed) {
+		const comments = coreTable(db, d1WorkItemComments);
+		const relations = coreTable(db, d1WorkItemRelations);
+		statements.push(
+			db
+				.update(items)
+				.set({
+					disposition: "cancelled",
+					cancelledAt: at,
+					updatedAt: at,
+					version: sql`${items.version} + 1`,
+				})
+				.where(
+					and(
+						eq(items.orgId, item.orgId),
+						eq(items.id, item.id),
+						eq(items.disposition, "accepted"),
+						winner,
+					),
+				),
+		);
+		if (escalated)
+			statements.push(
+				db
+					.insert(
+						comments,
+						"id",
+						"orgId",
+						"workItemId",
+						"authorType",
+						"body",
+						"createdAt",
+					)
+					.select(
+						db
+							.select({
+								id: sql<string>`${attempt.id + ":escalated"}`.as("id"),
+								orgId: items.orgId,
+								workItemId: items.id,
+								authorType: sql<"system">`'system'`.as("author_type"),
+								body: sql<string>`${`Three independent checks failed. Work owner ${parent.accountableOwnerId} must review the discrepancy and decide how to proceed with fix Work ${stepId}.`}`.as(
+									"body",
+								),
+								createdAt: sql<string>`${at}`.as("created_at"),
+							})
+							.from(items)
+							.where(
+								and(
+									eq(items.orgId, parent.orgId),
+									eq(items.id, parent.id),
+									winner,
+								),
+							),
+					)
+					.onConflictDoNothing(),
+			);
+		statements.push(
+			db
+				.insert(
+					comments,
+					"id",
+					"orgId",
+					"workItemId",
+					"authorType",
+					"body",
+					"createdAt",
+				)
+				.select(
+					db
+						.select({
+							id: sql<string>`${attempt.id + ":"} || ${relations.toWorkItemId}`.as(
+								"id",
+							),
+							orgId: relations.orgId,
+							workItemId: relations.toWorkItemId,
+							authorType: sql<"system">`'system'`.as("author_type"),
+							body: sql<string>`${`The independent check of dependency ${parent.id} failed. Follow fix Work ${stepId}.`}`.as(
+								"body",
+							),
+							createdAt: sql<string>`${at}`.as("created_at"),
+						})
+						.from(relations)
+						.where(
+							and(
+								eq(relations.orgId, parent.orgId),
+								eq(relations.fromWorkItemId, parent.id),
+								eq(relations.relationType, "blocks"),
+								winner,
+								sql`EXISTS (SELECT 1 FROM work_attempts dependent
+					WHERE dependent.org_id = ${relations.orgId} AND dependent.work_item_id = ${relations.toWorkItemId})`,
+							),
+						),
+				)
+				.onConflictDoNothing(),
+		);
+	}
+	statements.push(
+		db
+			.update(items)
+			.set({
+				reviewRound: round,
+				reviewWorkItemId: stepId,
+				reviewDueAt: finished ? null : reviewDue(at),
+				disposition: finished ? "completed" : "accepted",
+				completedAt: finished ? at : null,
+				updatedAt: at,
+				version: sql`${items.version} + 1`,
+			})
+			.where(
+				and(
+					eq(items.orgId, parent.orgId),
+					eq(items.id, parent.id),
+					eq(items.reviewWorkItemId, item.id),
+					eq(items.disposition, "accepted"),
+					winner,
+				),
+			),
+	);
+	statements.push(
+		reviewEvent(db, {
+			item: parent,
+			attempt,
+			at,
+			event: finished
+				? "work.completed"
+				: check
+					? "work.review_failed"
+					: "work.review_queued",
+			after: winner,
+			payload: { reviewWorkItemId: stepId, reviewRound: round },
+		}),
+	);
+	if (stepId)
+		statements.push(
+			createReviewStep(db, parent, {
+				id: stepId,
+				step: followUp,
+				at,
+				after: sql`review_work_item_id = ${stepId}`,
+				excludedExecutorId:
+					followUp === "check" ? attempt.executorId : undefined,
+				excludedLane:
+					followUp === "check" && item.executorType === "external_agent"
+						? (item.executorId ?? undefined)
+						: undefined,
+				failure: params.summary,
+				hold: escalated,
+			}),
+		);
+	return statements;
+}
+
+export async function changePendingWorkReviewPolicy(
+	db: DbQueryClient,
+	item: WorkItem,
+	policy: WorkItemReviewPolicy,
+	actor: { type: string; id: string },
+	at: string,
+) {
+	if (
+		actor.type !== "user" ||
+		item.disposition !== "accepted" ||
+		!item.handedInAt ||
+		item.reviewOfWorkItemId
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Only a person can change a pending Work review",
+		);
+	if (policy === item.reviewPolicy) return item;
+	if (workReviewPolicy({ ...item, reviewPolicy: policy }) !== policy)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Destructive Work requires approval",
+		);
+
+	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	const switchToCheck =
+		item.reviewPolicy === "approval" &&
+		(policy === "check" || policy === "review");
+	const replacementId = switchToCheck ? crypto.randomUUID() : null;
+	const reviewerId =
+		policy === "approval" && item.accountableOwnerType === "user"
+			? item.accountableOwnerId
+			: null;
+	if (policy === "approval" && !reviewerId)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Name a person responsible for approval",
+		);
+	const reviewWorkItemId =
+		policy === "approval" || policy === "none"
+			? null
+			: (replacementId ?? item.reviewWorkItemId);
+	const [delivery] = switchToCheck
+		? await db
+				.select({ executorId: attempts.executorId })
+				.from(attempts)
+				.where(
+					and(
+						eq(attempts.orgId, item.orgId),
+						eq(attempts.workItemId, item.id),
+						eq(attempts.id, item.handedInAttemptId!),
+					),
+				)
+				.limit(1)
+		: [];
+	if (switchToCheck && !delivery)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"The original hand-in Attempt could not be found",
+		);
+
+	const update = db
+		.update(items)
+		.set({
+			reviewPolicy: policy,
+			reviewerType: reviewerId ? "user" : null,
+			reviewerId,
+			reviewWorkItemId,
+			reviewDueAt: policy === "none" ? null : reviewDue(at),
+			disposition: policy === "none" ? "completed" : "accepted",
+			completedAt: policy === "none" ? at : null,
+			updatedAt: at,
+			version: item.version + 1,
+		})
+		.where(
+			and(
+				eq(items.orgId, item.orgId),
+				eq(items.id, item.id),
+				eq(items.version, item.version),
+				eq(items.disposition, "accepted"),
+			),
+		)
+		.returning({ id: items.id });
+	const changed = sql`version = ${item.version + 1} AND updated_at = ${at} AND review_policy = ${policy}`;
+	const [updated] = await db.batch([
+		update,
+		reviewEvent(db, {
+			item,
+			actorId: actor.id,
+			at,
+			after: changed,
+			event:
+				policy === "none" ? "work.completed" : "work.review_policy_changed",
+			payload: { priorReviewPolicy: item.reviewPolicy, reviewPolicy: policy },
+		}),
+		...(replacementId
+			? [
+					createReviewStep(
+						db,
+						{ ...item, reviewPolicy: policy },
+						{
+							id: replacementId,
+							step: "check",
+							at,
+							after: changed,
+							excludedExecutorId: delivery?.executorId,
+							excludedLane:
+								item.executorType === "external_agent"
+									? (item.executorId ?? undefined)
+									: undefined,
+						},
+					),
+				]
+			: []),
+		...(item.reviewWorkItemId && !reviewWorkItemId
+			? [
+					db
+						.update(items)
+						.set({
+							dispatchState: "held",
+							updatedAt: at,
+							version: sql`${items.version} + 1`,
+						})
+						.where(
+							and(
+								eq(items.orgId, item.orgId),
+								eq(items.id, item.reviewWorkItemId),
+								eq(items.disposition, "accepted"),
+								sql`EXISTS (SELECT 1 FROM ${items} WHERE org_id = ${item.orgId} AND id = ${item.id} AND ${changed})`,
+							),
+						),
+				]
+			: []),
+	]);
+	if (!updated.length)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Work changed before its review policy could be updated",
+		);
+	announceCommittedWorkItemChange(item.orgId, item.id);
+	if (replacementId) announceCommittedWorkItemChange(item.orgId, replacementId);
+	return getScopedWorkItem(db, item.orgId, item.id);
+}
+
+export function blockingWorkItem(item: SQL) {
+	return sql`${item}.disposition NOT IN ('completed', 'cancelled')
+		AND (${item}.handed_in_at IS NULL OR ${item}.review_policy = 'approval')`;
+}
+
+export function workReviewWaitDetail(
+	item: WorkItem,
+	checkExecutorId?: string,
+): string | undefined {
+	if (!item.handedInAt || item.disposition !== "accepted") return;
+	if (workReviewPolicy(item) === "approval")
+		return `Handed in. Waiting on ${item.reviewerId} for approval by ${item.reviewDueAt}.`;
+	if (item.reviewRound >= 3)
+		return `Handed in. Waiting on ${item.accountableOwnerId} to resolve three failed checks by ${item.reviewDueAt}.`;
+	return checkExecutorId
+		? `Handed in. Waiting on ${checkExecutorId} for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`
+		: `Handed in. Waiting on an independent executor for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`;
+}
+
+/** Record overdue reviews on their own Work so the owner can find them. */
+export async function recordOverdueWorkReviews(
+	db: DbQueryClient,
+	orgId: string,
+	at: string,
+) {
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const overdue = await db
+		.select()
+		.from(items)
+		.where(
+			and(
+				eq(items.orgId, orgId),
+				eq(items.disposition, "accepted"),
+				isNotNull(items.handedInAt),
+				lt(items.reviewDueAt, at),
+				sql`NOT EXISTS (
+			SELECT 1 FROM work_item_comments c
+			WHERE c.id = ${items.id} || ':review-overdue:' || ${items.reviewDueAt}
+		)`,
+			),
+		)
+		.orderBy(asc(items.reviewDueAt), asc(items.id))
+		.limit(100);
+	if (!overdue.length) return 0;
+	// Each notice is keyed by its specific review deadline.
+	for (const item of overdue) {
+		await db
+			.insert(comments)
+			.values({
+				id: `${item.id}:review-overdue:${item.reviewDueAt}`,
+				orgId,
+				workItemId: item.id,
+				authorType: "system",
+				body: `Review overdue. ${workReviewWaitDetail(item)}`,
+				createdAt: at,
+			})
+			.onConflictDoNothing();
+	}
+	return overdue.length;
+}

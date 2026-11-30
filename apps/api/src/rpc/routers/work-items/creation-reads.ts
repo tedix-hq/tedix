@@ -239,6 +239,12 @@ export const createProcedure = authOs.create.handler(
 				accountableOwnerType,
 				accountableOwnerId,
 			);
+			await assertActiveWorkItemOwner(
+				context.db,
+				orgId,
+				input.approvalReviewerId ? "user" : undefined,
+				input.approvalReviewerId,
+			);
 			return await createWorkItem(context.db, {
 				id: crypto.randomUUID(),
 				orgId,
@@ -247,6 +253,8 @@ export const createProcedure = authOs.create.handler(
 				description: input.description,
 				workKind: input.workKind,
 				riskLevel: ownerHeldRiskLevel(context.authType, input.riskLevel),
+				reviewPolicy: input.reviewPolicy,
+				approvalReviewerId: input.approvalReviewerId,
 				requiredCapabilities: input.requiredCapabilities,
 				requiredAuthorities: input.requiredAuthorities,
 				priority: input.priority,
@@ -381,6 +389,9 @@ export const listProcedure = authOs.list.handler(async ({ input, context }) => {
 			...item,
 			activeAttempt: holders.get(String(item.id)) ?? null,
 			latestAttempt: latest.get(item.id) ?? null,
+			reviewExecutorId: item.reviewWorkItemId
+				? (holders.get(item.reviewWorkItemId)?.executorId ?? null)
+				: null,
 		})),
 		pagination: {
 			limit,

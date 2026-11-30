@@ -356,6 +356,13 @@ export async function workItemStewardActor(
 		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this Work Item");
 	const actor = await verifiedActiveWorkActor(context, item.orgId);
 	if (actor.type === "user") {
+		if (
+			action === "completion" &&
+			item.handedInAt &&
+			item.reviewPolicy === "approval" &&
+			item.reviewerId === actor.id
+		)
+			return actor;
 		return {
 			type: "user" as const,
 			id:

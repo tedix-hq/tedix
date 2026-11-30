@@ -47,6 +47,8 @@ CREATE TABLE tedi_objectives (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, status 
 CREATE TABLE projects (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, key TEXT NOT NULL, objective_id TEXT, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, name TEXT, description TEXT, lead_tedi_id TEXT, owner_user_id TEXT, target_date TEXT, metadata TEXT DEFAULT '{}', updated_at TEXT, archived_from_status TEXT, archived_at TEXT);
 CREATE UNIQUE INDEX uniq_projects_org_id ON projects(org_id,id);
 CREATE TABLE work_items (
+ review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
+ review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
  disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other', risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
  required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]', resource_scopes TEXT NOT NULL DEFAULT '[]', budget_limit_micros INTEGER,
@@ -1669,6 +1671,8 @@ describe("bounded CLI projections using owning D1 reads", () => {
 		try {
 			await pg.engine.exec(`
 				CREATE TABLE work_items (
+ review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
+ review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
 					id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
 					disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other',
 					risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract JSONB,

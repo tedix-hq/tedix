@@ -2196,6 +2196,10 @@
 		{
 			"name": "20261130171535_workspace-deletion-receipts/migration.sql",
 			"sha256": "df72eb351edf17d6e18f00410637e60a37296651f5f5ac8000b64300b1c787df"
+		},
+		{
+			"name": "20261130174254_work_review_policy/migration.sql",
+			"sha256": "c554eb8748fd8e5ec09028f767a04db9ff17bf1d3d63ee4bd904ccad9de0baea"
 		}
 	]
 }

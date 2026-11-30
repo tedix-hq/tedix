@@ -62,7 +62,16 @@ export async function canShowWorkItemCompletion(
 		context.externalAgentClientRecordId
 	)
 		return false;
+	if (item.reviewOfWorkItemId) return false;
 	try {
+		if (item.handedInAt) {
+			if (item.reviewPolicy !== "approval") return false;
+			const membership = await verifiedActiveUserMembership(
+				context,
+				item.orgId,
+			);
+			return membership.userId === item.reviewerId;
+		}
 		await workItemOperatorAuthor(context, item, "completion", project);
 		return true;
 	} catch {

@@ -67,6 +67,7 @@ import {
 	WorkAdmissionSpecificationError,
 	type WorkAdmissionRejectionCode,
 } from "@tedix/db/queries/work-items/admissions";
+import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/hand-in";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import {
 	createWorkResourcePool,
@@ -512,6 +513,30 @@ export const updateSpecificationProcedure =
 				ErrorCodes.CONFLICT,
 				"Work changed before specification update",
 			);
+		if (workItem.handedInAt && input.reviewPolicy !== undefined) {
+			if (
+				Object.keys(input).some(
+					(key) =>
+						!["id", "expectedWorkItemVersion", "reviewPolicy"].includes(key) &&
+						input[key as keyof typeof input] !== undefined,
+				)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Update a pending review policy by itself",
+				);
+			try {
+				return await changePendingWorkReviewPolicy(
+					context.db,
+					workItem,
+					input.reviewPolicy,
+					actor,
+					new Date().toISOString(),
+				);
+			} catch (error) {
+				rethrowWorkItemWriteError(error);
+			}
+		}
 		if (
 			actor.type !== "user" &&
 			[
@@ -693,6 +718,7 @@ export const updateSpecificationProcedure =
 				workClass: purpose.workClass ?? undefined,
 				purposeExceptionExpiresAt: purpose.purposeExceptionExpiresAt,
 				riskLevel: input.riskLevel,
+				reviewPolicy: input.reviewPolicy,
 				priority: input.priority,
 				accountableOwnerType: input.accountableOwnerType,
 				accountableOwnerId: input.accountableOwnerId,
@@ -776,10 +802,18 @@ export const acceptProcedure = factoryOs.accept.handler(
 		);
 		try {
 			requireFactoryAcceptance(workItem.metadata, input.acceptanceContract);
+			await assertActiveWorkItemOwner(
+				context.db,
+				workItem.orgId,
+				input.approvalReviewerId ? "user" : undefined,
+				input.approvalReviewerId,
+			);
 			return await acceptWorkItem(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				acceptanceContract: input.acceptanceContract,
+				approvalReviewerId: input.approvalReviewerId,
+				reviewPolicy: input.reviewPolicy,
 				priority: input.priority,
 				actor,
 				expectedWorkItemVersion: workItem.version,
@@ -1489,6 +1523,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 					executor.type === "external_agent" ? executor.sessionId : undefined,
 				externalSessionKey: external?.externalSessionKey,
 				outcome: input.outcome,
+				reviewPolicy: input.reviewPolicy,
 				summary: input.summary,
 				metadata: external
 					? toJsonRecord(stampExternalAgentMetadata(external, metadata))
@@ -1519,7 +1554,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 			);
 			if (context.waitUntil) context.waitUntil(lesson);
 			else await lesson;
-			if (completion)
+			if (settled.workItem.disposition === "completed")
 				await recordWorkCompletedLearning(context, settled.workItem);
 			return { ...settled, settlement };
 		} catch (error) {

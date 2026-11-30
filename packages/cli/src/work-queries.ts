@@ -2,6 +2,7 @@ import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contra
 import {
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
+	WorkItemReviewPolicySchema,
 	WorkItemClassSchema,
 	WorkExecutorSchema,
 	workExecutorReference,
@@ -574,6 +575,14 @@ export async function workCreate(
 		...(desc?.trim() ? { description: desc.trim() } : {}),
 		...owner,
 		...(kind ? { workKind: kind } : {}),
+		...(ctx.work.reviewPolicy === undefined
+			? {}
+			: {
+					reviewPolicy: WorkItemReviewPolicySchema.parse(ctx.work.reviewPolicy),
+				}),
+		...(ctx.work.approvalReviewer === undefined
+			? {}
+			: { approvalReviewerId: ctx.work.approvalReviewer }),
 		...(priority ? { priority } : {}),
 		...(objective ? { objectiveId: objective.trim() } : {}),
 		...(workClass ? { workClass, purposeExceptionExpiresAt } : {}),

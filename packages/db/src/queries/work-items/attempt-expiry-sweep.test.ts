@@ -65,6 +65,8 @@ CREATE TABLE work_events (
  occurred_at TEXT NOT NULL
 );
 CREATE TABLE work_items (
+ review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
+ review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
  disposition TEXT NOT NULL DEFAULT 'accepted', work_kind TEXT NOT NULL DEFAULT 'coding',
  risk_level TEXT NOT NULL DEFAULT 'medium', project_id TEXT,

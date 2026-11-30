@@ -215,7 +215,7 @@ describe("verified native artifact completion", () => {
 			};
 			sqlite
 				.prepare(
-					"UPDATE work_items SET disposition='accepted',work_kind='coding',acceptance_contract=?,metadata=? WHERE id=?",
+					"UPDATE work_items SET disposition='accepted', review_policy='none',work_kind='coding',acceptance_contract=?,metadata=? WHERE id=?",
 				)
 				.run(JSON.stringify(contract), JSON.stringify(metadata), id);
 			const now = new Date().toISOString();
@@ -560,7 +560,7 @@ describe("owner-granted external-agent Work management", () => {
 			const contract = { version: 1, doneLooksLike: "The fix is on main." };
 			sqlite
 				.prepare(
-					"UPDATE work_items SET disposition='accepted', work_kind='coding', acceptance_contract=? WHERE id=?",
+					"UPDATE work_items SET disposition='accepted', review_policy='none', work_kind='coding', acceptance_contract=? WHERE id=?",
 				)
 				.run(JSON.stringify(contract), id);
 			const base = {

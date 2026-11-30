@@ -8,6 +8,8 @@ import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
 
 const DDL = `
 CREATE TABLE work_items (
+ review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
+ review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
  disposition TEXT NOT NULL, work_kind TEXT NOT NULL, risk_level TEXT NOT NULL,
  acceptance_contract TEXT, required_capabilities TEXT NOT NULL DEFAULT '[]',

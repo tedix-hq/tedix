@@ -92,6 +92,14 @@ export const WorkItemRiskLevelSchema = z.enum([
 	"critical",
 ]);
 
+export const WorkItemReviewPolicySchema = z.enum([
+	"none",
+	"check",
+	"review",
+	"approval",
+]);
+export type WorkItemReviewPolicy = z.infer<typeof WorkItemReviewPolicySchema>;
+
 export const WorkItemAcceptanceContractSchema = z
 	.object({
 		version: z.literal(1),
@@ -1572,6 +1580,13 @@ export const WorkItemSchema = z.object({
 	disposition: WorkItemDispositionSchema,
 	workKind: WorkItemKindSchema,
 	riskLevel: WorkItemRiskLevelSchema,
+	reviewPolicy: WorkItemReviewPolicySchema,
+	handedInAt: z.string().nullable(),
+	reviewDueAt: z.string().nullable(),
+	reviewWorkItemId: z.uuid().nullable(),
+	handedInAttemptId: z.uuid().nullable(),
+	reviewOfWorkItemId: z.uuid().nullable(),
+	reviewRound: z.number().int().nonnegative(),
 	acceptanceContract: WorkItemAcceptanceContractSchema.nullable(),
 	requiredCapabilities: z.array(z.string()),
 	requiredAuthorities: z.array(z.string()),
@@ -2120,6 +2135,17 @@ export const CreateWorkItemInputSchema = z
 		description: z.string().max(10000).optional(),
 		workKind: WorkItemKindSchema.default("other"),
 		riskLevel: WorkItemRiskLevelSchema.default("medium"),
+		reviewPolicy: WorkItemReviewPolicySchema.optional().describe(
+			"Post-hand-in policy. Defaults to none for low risk, check for medium risk, and approval for high or critical risk.",
+		),
+		approvalReviewerId: z
+			.string()
+			.min(1)
+			.max(300)
+			.optional()
+			.describe(
+				"Person responsible for approval after hand-in. Defaults to the accountable person.",
+			),
 		requiredCapabilities: z
 			.array(z.string().min(1).max(200))
 			.max(100)

@@ -1533,6 +1533,12 @@ export async function main() {
 					...(options.workOwner ? { owner: options.workOwner } : {}),
 					...(options.workKind ? { kind: options.workKind } : {}),
 					...(options.workPriority ? { priority: options.workPriority } : {}),
+					...(options.workReviewPolicy === undefined
+						? {}
+						: { reviewPolicy: options.workReviewPolicy }),
+					...(options.workApprovalReviewer === undefined
+						? {}
+						: { approvalReviewer: options.workApprovalReviewer }),
 					...(options.workObjective
 						? { objective: options.workObjective }
 						: {}),

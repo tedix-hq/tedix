@@ -39,6 +39,8 @@ import {
 const REAL_DDL = `
 CREATE TABLE organizations (id TEXT PRIMARY KEY, metadata TEXT);
 CREATE TABLE work_items (
+ review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
+ review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
 	id TEXT PRIMARY KEY NOT NULL,
 	org_id TEXT NOT NULL,
 	title TEXT NOT NULL,

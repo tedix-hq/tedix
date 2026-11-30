@@ -1,0 +1,208 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "2164638d-b6e8-47fe-8fa8-e06141625ab3",
+	"prevIds": ["3be78649-e56f-477b-a566-ec5d2afab4cd"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "work_items", "review_policy"],
+			"writes": [
+				"s|col|public.work_items.review_policy",
+				"n|col|public.work_items.review_policy",
+				"e|col|public.work_items.review_policy"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "work_items", "handed_in_at"],
+			"writes": [
+				"s|col|public.work_items.handed_in_at",
+				"n|col|public.work_items.handed_in_at",
+				"e|col|public.work_items.handed_in_at"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_items",
+				"handed_in_attempt_id"
+			],
+			"writes": [
+				"s|col|public.work_items.handed_in_attempt_id",
+				"n|col|public.work_items.handed_in_attempt_id",
+				"e|col|public.work_items.handed_in_attempt_id"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "work_items", "review_due_at"],
+			"writes": [
+				"s|col|public.work_items.review_due_at",
+				"n|col|public.work_items.review_due_at",
+				"e|col|public.work_items.review_due_at"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_items",
+				"review_work_item_id"
+			],
+			"writes": [
+				"s|col|public.work_items.review_work_item_id",
+				"n|col|public.work_items.review_work_item_id",
+				"e|col|public.work_items.review_work_item_id"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_items",
+				"review_of_work_item_id"
+			],
+			"writes": [
+				"s|col|public.work_items.review_of_work_item_id",
+				"n|col|public.work_items.review_of_work_item_id",
+				"e|col|public.work_items.review_of_work_item_id"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "work_items", "review_round"],
+			"writes": [
+				"s|col|public.work_items.review_round",
+				"n|col|public.work_items.review_round",
+				"e|col|public.work_items.review_round"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "review_policy",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "'check'",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "handed_in_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "handed_in_attempt_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "review_due_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "review_work_item_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "review_of_work_item_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "review_round",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "0",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

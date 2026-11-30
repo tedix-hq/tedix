@@ -19,6 +19,7 @@ import {
 } from "@tedix/api-contract/utils/card-secrets";
 import {
 	type LaneDispatchPlan,
+	type WorkItemReviewPolicy,
 	type RuntimeAppProofTarget,
 	type WorkExecutorReference,
 	isLaneReadyExecutorReference,
@@ -71,6 +72,11 @@ import {
 	planningApprovalVersion,
 } from "./planning-approval";
 import { acceptanceRenewedPurposeExpiry } from "./purpose";
+import {
+	defaultWorkReviewPolicy,
+	assertWorkReviewPolicyChange,
+	workReviewPolicy,
+} from "./hand-in";
 import { resolveWorkItemSteward } from "./stewardship";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
@@ -88,6 +94,8 @@ export interface CreateWorkItemParams {
 	description?: string;
 	workKind?: WorkItemKind;
 	riskLevel?: WorkItemRiskLevel;
+	reviewPolicy?: WorkItemReviewPolicy;
+	approvalReviewerId?: string;
 	requiredCapabilities?: string[];
 	requiredAuthorities?: string[];
 	accountableOwnerType?: WorkItemAccountabilityPrincipalType;
@@ -247,7 +255,7 @@ export async function createWorkItem(
 			if (existing) return normalizeWorkItemRow(existing);
 		}
 	}
-	const { createdBy, ...values } = params;
+	const { createdBy, approvalReviewerId, ...values } = params;
 	const insert = db
 		.insert(storeWorkItems)
 		.values({
@@ -256,6 +264,10 @@ export async function createWorkItem(
 			disposition: "proposed",
 			workKind: params.workKind ?? "other",
 			riskLevel: params.riskLevel ?? "medium",
+			reviewPolicy:
+				params.reviewPolicy ?? defaultWorkReviewPolicy(params.riskLevel),
+			reviewerId: approvalReviewerId,
+			reviewerType: approvalReviewerId ? "user" : undefined,
 			requiredCapabilities: params.requiredCapabilities ?? [],
 			requiredAuthorities: params.requiredAuthorities ?? [],
 			admissionSpecRevision: crypto.randomUUID(),
@@ -852,6 +864,8 @@ export async function acceptWorkItem(
 		orgId: string;
 		workItemId: string;
 		acceptanceContract: WorkItemAcceptanceContract;
+		approvalReviewerId?: string;
+		reviewPolicy?: WorkItemReviewPolicy;
 		priority?: WorkItemPriority;
 		actor: WorkActor;
 		acceptedAt?: string;
@@ -872,6 +886,7 @@ export async function acceptWorkItem(
 		prior.version !== params.expectedWorkItemVersion
 	)
 		throw new WorkFactoryError("NOT_READY", "Work changed before acceptance");
+	assertWorkReviewPolicyChange(prior, params.reviewPolicy, params.actor);
 	// Acceptance is the exit from triage: it fixes where the work lives, what
 	// done looks like and who answers for it.
 	const missing =
@@ -905,6 +920,9 @@ export async function acceptWorkItem(
 		.update(storeWorkItems)
 		.set({
 			disposition: "accepted",
+			reviewPolicy: params.reviewPolicy,
+			reviewerId: params.approvalReviewerId,
+			reviewerType: params.approvalReviewerId ? "user" : undefined,
 			priority: params.priority,
 			dispatchState: dispatch ? "ready" : undefined,
 			...(purposeExceptionExpiresAt ? { purposeExceptionExpiresAt } : {}),
@@ -1076,9 +1094,21 @@ export async function completeWorkItem(
 			);
 		return item;
 	}
-	// Settled means done: completion carries no evidence count and no review
-	// requirement (decisions/minimal-gates-over-pre-proof.md). Legacy
-	// contract-bearing items and contract-less items complete through one path.
+	if (item.reviewOfWorkItemId)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Settle the assigned review or fix Attempt to close this Work",
+		);
+	if (
+		item.handedInAt &&
+		(workReviewPolicy(item) !== "approval" ||
+			params.actor.type !== "user" ||
+			params.actor.id !== item.reviewerId)
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Work is waiting for its assigned reviewer",
+		);
 	if (item.disposition !== "accepted")
 		throw new WorkFactoryError(
 			"ACCEPTANCE_REQUIRED",
@@ -1458,6 +1488,7 @@ export async function updateWorkItemSpecification(
 		workClass?: WorkItemClass;
 		purposeExceptionExpiresAt?: string | null;
 		riskLevel?: WorkItemRiskLevel;
+		reviewPolicy?: WorkItemReviewPolicy;
 		priority?: WorkItemPriority;
 		accountableOwnerType?: WorkItemAccountabilityPrincipalType | null;
 		accountableOwnerId?: string | null;
@@ -1482,6 +1513,7 @@ export async function updateWorkItemSpecification(
 	const storeWorkItems = coreTable(db, workItems);
 	const updatedAt = params.updatedAt ?? new Date().toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
+	assertWorkReviewPolicyChange(prior, params.reviewPolicy, params.actor);
 	const priorityOnly =
 		params.priority !== undefined &&
 		params.executorReference === undefined &&
@@ -1615,6 +1647,7 @@ export async function updateWorkItemSpecification(
 			workClass: params.workClass,
 			purposeExceptionExpiresAt: params.purposeExceptionExpiresAt,
 			riskLevel: params.riskLevel,
+			reviewPolicy: params.reviewPolicy,
 			priority: params.priority,
 			accountableOwnerType: params.accountableOwnerType,
 			accountableOwnerId: params.accountableOwnerId,

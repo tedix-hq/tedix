@@ -1,3 +1,4 @@
+import { blockingWorkItem, workReviewWaitDetail } from "./hand-in";
 import {
 	workHasUnresolvedHumanInteraction,
 	HUMAN_WAIT_DETAIL,
@@ -26,7 +27,7 @@ import {
 	buildWorkRiskApprovalsStatement,
 } from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
-import { and, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
@@ -126,6 +127,7 @@ interface ReadinessFacts {
 	inheritedAuthority?: boolean;
 	derivedAt: string;
 	activeAttemptId?: string;
+	reviewExecutorId?: string;
 	blockingDependencyId?: string;
 	hasResourceRequirement: boolean;
 	hasBudgetEnvelope: boolean;
@@ -367,6 +369,7 @@ function evaluateWorkItemReadiness(
 						: "No start date")),
 		},
 	];
+	const reviewWait = workReviewWaitDetail(item, facts.reviewExecutorId);
 	let state: WorkItemReadiness = "ready",
 		detail: string | undefined;
 	if (terminal) {
@@ -375,6 +378,9 @@ function evaluateWorkItemReadiness(
 	} else if (!accepted) {
 		state = "not_accepted";
 		detail = "WorkSpec has not been accepted";
+	} else if (reviewWait) {
+		state = "evaluation_required";
+		detail = reviewWait;
 	} else if (facts.contractRefusal) {
 		state = "task_contract_blocked";
 		detail = facts.contractRefusal;
@@ -399,6 +405,28 @@ function evaluateWorkItemReadiness(
 		derivedAt,
 		gates,
 	};
+}
+
+async function currentReviewExecutor(
+	db: DbQueryClient,
+	item: WorkItem,
+	at: string,
+) {
+	if (!item.reviewWorkItemId || item.disposition !== "accepted") return;
+	const attempts = coreTable(db, d1WorkAttempts);
+	const [active] = await db
+		.select({ executorId: attempts.executorId })
+		.from(attempts)
+		.where(
+			and(
+				eq(attempts.orgId, item.orgId),
+				eq(attempts.workItemId, item.reviewWorkItemId),
+				inArray(attempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+				sql`${attempts.expiresAt} > ${at}`,
+			),
+		)
+		.limit(1);
+	return active?.executorId;
 }
 
 async function readinessInheritedAuthority(
@@ -621,7 +649,7 @@ async function loadReadinessCapacities(
 					SELECT blocker.id FROM ${workItemRelations} relation
 					JOIN ${workItems} blocker ON blocker.org_id=${params.orgId} AND blocker.id=relation.from_work_item_id
 					WHERE relation.org_id=${params.orgId} AND relation.to_work_item_id=${workItems.id}
-						AND relation.relation_type='blocks' AND blocker.disposition NOT IN ('completed','cancelled')
+						AND relation.relation_type='blocks' AND ${blockingWorkItem(sql`blocker`)}
 					LIMIT 1
 				)`}`.as("blocking_dependency_id"),
 				// Nested SQL preserves outer-column qualification in SELECT projections.
@@ -737,6 +765,7 @@ async function deriveReadiness(
 		contractRefusal: await taskContractRefusal(db, item, derivedAt),
 		derivedAt,
 		activeAttemptId: capacity.activeAttemptId ?? undefined,
+		reviewExecutorId: await currentReviewExecutor(db, item, derivedAt),
 		blockingDependencyId: capacity.blockingDependencyId ?? undefined,
 		hasResourceRequirement: Boolean(capacity.hasResourceRequirement),
 		hasBudgetEnvelope: Boolean(capacity.hasBudgetEnvelope),
@@ -857,8 +886,7 @@ export async function listWorkItemReadinessProjection(
 						// bound-params: itemIds is derived from this projection's max-50 page.
 						anyIds(db, workItemRelations.toWorkItemId, itemIds),
 						eq(workItemRelations.relationType, "blocks"),
-						ne(workItems.disposition, "completed"),
-						ne(workItems.disposition, "cancelled"),
+						blockingWorkItem(sql`${workItems}`),
 					),
 				),
 			db
@@ -975,6 +1003,7 @@ export async function listWorkItemReadinessProjection(
 				contractRefusal: await taskContractRefusal(db, item, observedAt),
 				derivedAt: observedAt,
 				activeAttemptId: activeAttempts.get(item.id),
+				reviewExecutorId: await currentReviewExecutor(db, item, observedAt),
 				blockingDependencyId: blockers.get(item.id),
 				hasResourceRequirement: requirements.has(item.id),
 				hasBudgetEnvelope: budgets.has(item.id),

@@ -1,3 +1,4 @@
+import { blockingWorkItem } from "./hand-in";
 import { taskContractRefusal } from "./task-contract";
 import {
 	inheritedChildAuthority,
@@ -351,8 +352,7 @@ export async function listReadyWork(
 							eq(workItemRelations.orgId, p.orgId),
 							eq(workItemRelations.relationType, "blocks"),
 							anyIds(db, workItemRelations.toWorkItemId, idsChunk),
-							ne(workItems.disposition, "completed"),
-							ne(workItems.disposition, "cancelled"),
+							blockingWorkItem(sql`${workItems}`),
 						),
 					)
 					.limit(edgeLimit + 1),
@@ -606,6 +606,13 @@ export async function listReadyWork(
 	};
 	const ready: ReadyWorkCandidate[] = [];
 	for (const item of candidates) {
+		if (
+			item.handedInAt ||
+			item.metadata?.reviewExcludedExecutorId === p.executorId
+		) {
+			reject("evaluation_required");
+			continue;
+		}
 		if (await taskContractRefusal(db, item, p.now)) {
 			reject("task_contract_blocked");
 			continue;

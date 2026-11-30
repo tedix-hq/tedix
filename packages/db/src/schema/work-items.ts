@@ -5,6 +5,7 @@
  * conversations, TaskFlow runtime state, and external task/project providers.
  */
 
+import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
 import { getColumns, sql } from "drizzle-orm";
@@ -237,6 +238,16 @@ export const workItems = sqliteTable(
 		riskLevel: text("risk_level", { enum: WORK_ITEM_RISK_LEVEL_VALUES })
 			.notNull()
 			.default("medium"),
+		reviewPolicy: text("review_policy")
+			.$type<WorkItemReviewPolicy>()
+			.notNull()
+			.default("check"),
+		handedInAt: text("handed_in_at"),
+		handedInAttemptId: text("handed_in_attempt_id"),
+		reviewDueAt: text("review_due_at"),
+		reviewWorkItemId: text("review_work_item_id"),
+		reviewOfWorkItemId: text("review_of_work_item_id"),
+		reviewRound: integer("review_round").notNull().default(0),
 		acceptanceContract: text("acceptance_contract", {
 			mode: "json",
 		}).$type<WorkItemAcceptanceContract>(),

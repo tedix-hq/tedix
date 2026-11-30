@@ -276,6 +276,7 @@ export type DispatchItem = Pick<
 	| "accountableOwnerId"
 > & {
 	activeAttempt?: unknown;
+	handedInAt?: WorkItem["handedInAt"];
 	provenance?: WorkItem["provenance"];
 	riskLevel?: WorkItem["riskLevel"];
 	priority?: WorkItem["priority"];
@@ -7108,6 +7109,7 @@ export class LaneDispatcher {
 					duty.coordinated &&
 					runnerOnMenu(duty, this.organizationPolicy) &&
 					duty.executor !== "any-local" &&
+					duty.executor !== item.metadata?.reviewExcludedLane &&
 					!this.unavailable.has(duty.executor) &&
 					resolve(duty.repo) === resolve(this.options.repo),
 			)
@@ -7272,6 +7274,19 @@ export class LaneDispatcher {
 		options?: { explore?: boolean; stick?: boolean },
 	) {
 		const metadata = item.metadata ?? {};
+		const excludedLane = metadata.reviewExcludedLane;
+		const reviewPolicy =
+			typeof excludedLane === "string" && excludedLane !== "any-local"
+				? {
+						...policy,
+						rules: policy.rules.map((rule) => ({
+							...rule,
+							routes: rule.routes.filter(
+								(route) => route.executor !== excludedLane,
+							),
+						})),
+					}
+				: policy;
 		return routeLocalWork(
 			{
 				executor,
@@ -7303,7 +7318,7 @@ export class LaneDispatcher {
 					this.deps.hasRepository(this.options.repo),
 				keepsTool: keepsItsTool(item) || options?.stick === true,
 			},
-			policy,
+			reviewPolicy,
 			this.availability,
 			this.budgets,
 			Date.now(),
@@ -10440,6 +10455,7 @@ ${message.body}`,
 					plan.reason === LEGACY_VERIFY_NEEDS_ACCESS);
 			if (
 				workItem.disposition !== "accepted" ||
+				workItem.handedInAt ||
 				(workItem.version !== row.version && !legacyHold && !accessHeld)
 			) {
 				row.verificationRecorded = true;
@@ -12115,8 +12131,12 @@ ${message.body}`,
 					z.infer<typeof WorkAttemptCloseoutResultSchema>
 				>(settleArgs(), receipt.session, receipt.executorKey);
 			}
-			if (sentComplete) {
-				const work = result?.workItem;
+			const work = result?.workItem;
+			const handedInForReview =
+				work?.id === receipt.itemId &&
+				work.disposition === "accepted" &&
+				!!work.handedInAt;
+			if (sentComplete && !handedInForReview) {
 				if (
 					work?.id !== receipt.itemId ||
 					work.disposition !== "completed" ||
@@ -12130,9 +12150,13 @@ ${message.body}`,
 					receipt.itemId,
 					work.completedAt,
 				);
+				this.log("completed", receipt.itemId, "Work completion confirmed");
+			}
+			if (handedInForReview)
+				this.log("handed-in", receipt.itemId, "Waiting for Work review");
+			if (sentComplete || handedInForReview) {
 				receipt.completionPending = false;
 				delete receipt.completionError;
-				this.log("completed", receipt.itemId, "Work completion confirmed");
 			}
 
 			receipt.phase =
@@ -12151,7 +12175,11 @@ ${message.body}`,
 					: laneDeferralAt(receipt.laneResult);
 			else delete receipt.recheckAt;
 			this.log("settled", receipt.itemId, receipt.outcome);
-			if (!sentComplete && receipt.outcome === "succeeded") {
+			if (
+				!sentComplete &&
+				!handedInForReview &&
+				receipt.outcome === "succeeded"
+			) {
 				await this.complete(receipt, !!receipt.existingProof);
 			}
 		} catch (error) {

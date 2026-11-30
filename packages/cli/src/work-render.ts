@@ -148,6 +148,7 @@ export function renderContextBrief(
 			item.priority ?? "—",
 		)} · owner ${shortId(item.accountableOwnerId)} · steward ${shortId(item.stewardId)}`,
 	);
+	if (item.reviewPolicy) console.log(`  Review policy: ${item.reviewPolicy}`);
 	if (item.reviewerId) {
 		console.log(
 			`  reviewer ${String(item.reviewerType ?? "?")}:${shortId(item.reviewerId)}`,
@@ -264,6 +265,10 @@ export function contextBriefJson(value: Record<string, unknown>): unknown {
 		workKind: item.workKind ?? null,
 		disposition: item.disposition ?? null,
 		riskLevel: item.riskLevel ?? null,
+		reviewPolicy: item.reviewPolicy ?? null,
+		handedInAt: item.handedInAt ?? null,
+		reviewDueAt: item.reviewDueAt ?? null,
+		reviewWorkItemId: item.reviewWorkItemId ?? null,
 		priority: item.priority ?? null,
 		title: item.title ?? null,
 		projectId: item.projectId ?? null,

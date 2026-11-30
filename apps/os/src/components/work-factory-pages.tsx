@@ -711,7 +711,14 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 	);
 }
 
-function WorkItemCompletion({ itemId }: { itemId: string }) {
+function WorkItemCompletion({
+	itemId,
+	approval,
+}: {
+	itemId: string;
+	approval: boolean;
+}) {
+	const label = approval ? "Approve hand-in" : OS_COPY.work.complete;
 	const [open, setOpen] = useState(false);
 	const client = useQueryClient();
 	const complete = useMutation({
@@ -741,14 +748,18 @@ function WorkItemCompletion({ itemId }: { itemId: string }) {
 					setOpen(true);
 				}}
 			>
-				{OS_COPY.work.complete}
+				{label}
 			</Button>
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title={OS_COPY.work.completeTitle}
-				description={OS_COPY.work.completeDescription}
-				confirmLabel={OS_COPY.work.complete}
+				title={approval ? "Approve this Work?" : OS_COPY.work.completeTitle}
+				description={
+					approval
+						? "Approval completes this Work and releases dependent items."
+						: OS_COPY.work.completeDescription
+				}
+				confirmLabel={label}
 				pendingLabel={OS_COPY.work.completing}
 				isPending={complete.isPending}
 				error={complete.error}
@@ -1527,7 +1538,13 @@ export function WorkItemPage({
 				acceptAction={<WorkItemAcceptance item={item} />}
 				completeAction={
 					canComplete && !hasActiveAttempt ? (
-						<WorkItemCompletion key={item.id} itemId={item.id} />
+						<WorkItemCompletion
+							key={item.id}
+							itemId={item.id}
+							approval={
+								item.handedInAt !== null && item.reviewPolicy === "approval"
+							}
+						/>
 					) : null
 				}
 				attemptState={

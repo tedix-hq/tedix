@@ -107,6 +107,8 @@ export interface WorkOptions {
 	kind?: string;
 	/** `create` / `accept`: --priority low|normal|high|urgent. */
 	priority?: string;
+	reviewPolicy?: string;
+	approvalReviewer?: string;
 	/** `create`: --objective <objectiveId> — the normal purpose path. */
 	objective?: string;
 	/** `create`: --class maintenance|incident|hygiene — time-bounded exception. */
@@ -244,7 +246,9 @@ Usage: tedix work <verb> [args] [options]
 Lifecycle:
   create "<title>" --kind <kind> (--parent <id> | --project <id> | --objective <id> | --class <class> --expires <duration>)
               [--project <id>] [--desc|--description <text>] [--owner tedi:<id>] [--executor <exec>]
+              [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
   accept <id> --done-when "<what done looks like>" [--executor <exec>] [--owner <type>:<id>] [--priority low|normal|high|urgent]
+              [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
   priority <id> <low|normal|high|urgent>
   readiness <id>
   start <id> [--lane] [--worktree [--worktree-root <path>]]
@@ -254,6 +258,7 @@ Lifecycle:
   run <id> [--note <result text>] [--commit <sha> ...] -- <command> [args...]
   heartbeat <id> [--watch [seconds]]
   settle <id> --outcome succeeded|landed_unverified|waiting_on_user|failed|cancelled|expired [--note <summary>]
+              [--review-policy none|check|review|approval]
               [--commit <sha> ...]
   complete <id>
   cancel <id> [--reason <summary>]

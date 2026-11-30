@@ -1,6 +1,7 @@
 import {
 	WorkAttemptSettlementSchema,
 	WorkItemPrioritySchema,
+	WorkItemReviewPolicySchema,
 	workExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -434,6 +435,14 @@ export async function workAccept(
 		id,
 		acceptanceContract,
 		...(priority ? { priority } : {}),
+		...(ctx.work.reviewPolicy === undefined
+			? {}
+			: {
+					reviewPolicy: WorkItemReviewPolicySchema.parse(ctx.work.reviewPolicy),
+				}),
+		...(ctx.work.approvalReviewer === undefined
+			? {}
+			: { approvalReviewerId: ctx.work.approvalReviewer }),
 	});
 	if (call.error)
 		return fail(
@@ -521,6 +530,13 @@ export async function workSettle(
 			id,
 			attemptId,
 			outcome,
+			...(ctx.work.reviewPolicy === undefined
+				? {}
+				: {
+						reviewPolicy: WorkItemReviewPolicySchema.parse(
+							ctx.work.reviewPolicy,
+						),
+					}),
 			...(ctx.work.note?.trim() ? { summary: ctx.work.note.trim() } : {}),
 			...(settlement ? { settlement } : {}),
 			...(input.complete !== undefined ? { complete: input.complete } : {}),

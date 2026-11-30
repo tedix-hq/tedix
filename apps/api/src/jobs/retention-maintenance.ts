@@ -712,18 +712,26 @@ function retentionCleanupSteps(
 			run: async ({ deadlineMs }) => {
 				const { listOrgIdsWithOpenWorkItems, runWorkGraphSteward } =
 					await import("@tedix/db/queries/work-graph-steward");
+				const { recordOverdueWorkReviews } =
+					await import("@tedix/db/queries/work-items/hand-in");
 				const stewardNow = scheduledDate.toISOString();
 				const orgIds = await listOrgIdsWithOpenWorkItems(db, { limit: 100 });
 				let dupLinks = 0;
 				let flags = 0;
 				let idleAccepted = 0;
 				let expiredAttempts = 0;
+				let overdueReviews = 0;
 				let stewardErrorCount = 0;
 				let visited = 0;
 				for (const orgId of orgIds) {
 					if (Date.now() >= deadlineMs) break;
 					visited++;
 					try {
+						overdueReviews += await recordOverdueWorkReviews(
+							db,
+							orgId,
+							stewardNow,
+						);
 						const outcome = await runWorkGraphSteward(db, {
 							orgId,
 							now: stewardNow,
@@ -751,6 +759,8 @@ function retentionCleanupSteps(
 						});
 					}
 				}
+				if (overdueReviews)
+					console.log("[Scheduled] Overdue Work reviews", { overdueReviews });
 				console.log(
 					formatWorkGraphStewardSummary({
 						orgs: visited,

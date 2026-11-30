@@ -81,6 +81,12 @@ type WorkItemRow = Pick<
 			| "startAt"
 			| "dispatchState"
 			| "metadata"
+			| "reviewPolicy"
+			| "handedInAt"
+			| "reviewDueAt"
+			| "reviewWorkItemId"
+			| "reviewExecutorId"
+			| "reviewRound"
 			| "reviewerId"
 			| "reviewerType"
 			| "stewardId"
@@ -156,6 +162,23 @@ function nextWorkAction(
 			missing: null,
 		};
 	if (item.disposition !== "accepted") return null;
+	if (item.handedInAt)
+		return {
+			label:
+				item.reviewPolicy === "approval"
+					? "Handed in · Awaiting approval"
+					: "Handed in · Awaiting review",
+			who:
+				(item.reviewRound ?? 0) >= 3
+					? owner
+					: item.reviewWorkItemId
+						? item.reviewExecutorId
+							? (names?.get(item.reviewExecutorId) ?? item.reviewExecutorId)
+							: "Independent executor"
+						: reviewer,
+			since: item.handedInAt,
+			missing: item.reviewDueAt ? `Due ${workDate(item.reviewDueAt)}` : null,
+		};
 	if (last?.outcome === "waiting_on_user")
 		return {
 			label: "Reply to the Work request",
