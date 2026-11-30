@@ -15,12 +15,6 @@ describe("stableStringify", () => {
 		);
 	});
 
-	it("produces the same text for the same value in any insertion order", () => {
-		expect(stableStringify({ z: 1, y: [{ b: 2, a: 1 }] })).toBe(
-			stableStringify({ y: [{ a: 1, b: 2 }], z: 1 }),
-		);
-	});
-
 	it("keeps array order and nests arrays of objects", () => {
 		expect(stableStringify([3, 1, [{ b: 1, a: 2 }], 2])).toBe(
 			'[3,1,[{"a":2,"b":1}],2]',

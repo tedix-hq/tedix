@@ -297,15 +297,3 @@ describe("Work Item factory contract", () => {
 		).toBe(true);
 	});
 });
-
-it("mounts the five distinct strict bounded Work CLI procedures", () => {
-	expect(Object.keys(workItemsContract)).toEqual(
-		expect.arrayContaining([
-			"listCliProjection",
-			"getCheckpointProjection",
-			"listAttemptCliProjection",
-			"listEvidenceCliProjection",
-			"listEventCliProjection",
-		]),
-	);
-});

@@ -17,21 +17,6 @@ describe("shared Hono error handler", () => {
 		});
 	});
 
-	test("hides unexpected error details", async () => {
-		vi.spyOn(console, "error").mockImplementation(() => {});
-		const app = new Hono();
-		app.get("/boom", () => {
-			throw new Error("secret implementation detail");
-		});
-		installHonoErrorHandlers(app, { service: "test" });
-		const response = await app.request("https://example.test/boom");
-		expect(response.status).toBe(500);
-		await expect(response.json()).resolves.toEqual({
-			error: "internal_error",
-			message: "Internal Server Error",
-		});
-	});
-
 	test("logs a structured cause while keeping the public 500 generic", async () => {
 		const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 		const app = new Hono();

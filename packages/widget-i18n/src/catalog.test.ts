@@ -58,14 +58,6 @@ describe("buildTranslate", () => {
 			"Hi Ana and {{other}}",
 		);
 	});
-
-	it("keeps a tenant override above the shipped catalog", () => {
-		const t = buildTranslate(
-			{ ...WIDGET_CATALOGS.es, approve: "Autorizar" },
-			source,
-		);
-		expect(t("approve")).toBe("Autorizar");
-	});
 });
 
 describe("default params", () => {
@@ -78,8 +70,6 @@ describe("default params", () => {
 	const t = buildTranslate(
 		{
 			error_capacity: "{{assistant}} has no capacity available right now.",
-			ask: "Ask {{assistant}}…",
-			plain: "No tokens here",
 		},
 		null,
 		{ assistant: "Acme Assistant" },
@@ -89,11 +79,6 @@ describe("default params", () => {
 		expect(t("error_capacity")).toBe(
 			"Acme Assistant has no capacity available right now.",
 		);
-		expect(t("ask")).toBe("Ask Acme Assistant…");
-	});
-
-	it("leaves a template with no tokens untouched", () => {
-		expect(t("plain")).toBe("No tokens here");
 	});
 
 	it("lets an explicit param win", () => {

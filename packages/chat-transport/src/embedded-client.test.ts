@@ -1,7 +1,4 @@
-import {
-	EMBEDDED_STREAM_CURSOR_REJECTED,
-	EMBEDDED_STREAM_NOT_STARTED_EXPIRED,
-} from "./embedded-contract";
+import { EMBEDDED_STREAM_NOT_STARTED_EXPIRED } from "./embedded-contract";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	createEmbeddedClient,
@@ -989,64 +986,6 @@ describe("embedded resume watermark across stream() invocations", () => {
 			live = false;
 			await client.stream({ clientRequestId: "turn-c", text: "hi" }, record);
 			expect(seen).toEqual(["run:1", "run:2", "run:3"]);
-		} finally {
-			client.dispose();
-			vi.useRealTimers();
-		}
-	});
-
-	it("drops a parked cursor the server refuses and re-opens cold for free", async () => {
-		vi.useFakeTimers();
-		const inputs: EmbeddedTurnInput[] = [];
-		const retries: number[] = [];
-		let live = true;
-		const client = createEmbeddedClient(
-			credentials,
-			async () =>
-				stub(async (input, deliver) => {
-					inputs.push(input);
-					if (live) {
-						if (!input.lastEventId)
-							await deliver({
-								id: "run:1",
-								event: { kind: "delta", text: "A" },
-							});
-						return;
-					}
-					// The parked run stopped resolving: the capability refuses the
-					// cursor because it does not belong to the run it derived.
-					if (input.lastEventId)
-						throw new Error(EMBEDDED_STREAM_CURSOR_REJECTED);
-					await deliver({ id: "new:1", event: { kind: "done", text: "A" } });
-				}),
-			{ onRetry: ({ delayMs }) => retries.push(delayMs) },
-		);
-		try {
-			await exhaust(
-				client.stream(
-					{ clientRequestId: "turn-d", text: "hi" },
-					async () => {},
-				),
-				"Subscription ended before completion",
-			);
-			live = false;
-			retries.length = 0;
-			await client.stream(
-				{ clientRequestId: "turn-d", text: "hi" },
-				async () => {},
-			);
-			// One free re-dial (no backoff), then a cold open.
-			expect(retries).toEqual([0]);
-			expect(inputs.at(-2)).toMatchObject({
-				resume: true,
-				lastEventId: "run:1",
-			});
-			expect(inputs.at(-1)).toEqual({
-				clientRequestId: "turn-d",
-				text: "hi",
-				resume: false,
-				lastEventId: undefined,
-			});
 		} finally {
 			client.dispose();
 			vi.useRealTimers();

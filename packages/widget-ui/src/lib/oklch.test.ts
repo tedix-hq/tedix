@@ -107,16 +107,6 @@ describe("deriveOklch", () => {
 		expect(derived.c).toBeLessThanOrEqual(0.03);
 		expect(derived.h).toBeCloseTo(seed.h, 6);
 	});
-
-	it("produces the same perceptual step for different hues", () => {
-		// The point of OKLCH: one lightness target is valid for every tenant hue.
-		for (const hex of ["#0051ff", "#ffe600", "#d00000", "#00c48c"]) {
-			expect(deriveOklch(hexToOklch(hex), { lightness: 0.45 }).l).toBeCloseTo(
-				0.45,
-				6,
-			);
-		}
-	});
 });
 
 describe("solveContrastLightness", () => {

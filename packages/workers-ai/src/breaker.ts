@@ -21,7 +21,7 @@
  */
 
 /** Default cooldown before a tripped breaker re-probes the primary provider. */
-export const DEFAULT_BREAKER_COOLDOWN_MS = 300_000;
+const DEFAULT_BREAKER_COOLDOWN_MS = 300_000;
 
 export interface ProviderBreaker {
 	/** True while the primary provider should be skipped. */

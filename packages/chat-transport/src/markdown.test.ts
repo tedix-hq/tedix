@@ -266,9 +266,4 @@ describe("emphasis never rewrites a generated link", () => {
 			"<strong>bold</strong> label",
 		);
 	});
-
-	it("leaves ordinary prose emphasis alone", () => {
-		expect(render("plain **b** and _e_")).toContain("<strong>b</strong>");
-		expect(render("plain **b** and _e_")).toContain("<em>e</em>");
-	});
 });

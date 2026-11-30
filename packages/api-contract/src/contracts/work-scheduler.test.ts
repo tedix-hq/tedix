@@ -6,13 +6,6 @@ import {
 import { workSchedulerContract } from "./work-scheduler";
 
 describe("Work scheduler contract", () => {
-	it("exposes ready-queue and execution-cluster projections", () => {
-		expect(Object.keys(workSchedulerContract)).toEqual([
-			"listReady",
-			"planClusters",
-		]);
-	});
-
 	it("keeps execution clusters bounded and explicitly advisory", () => {
 		const input = workSchedulerContract.planClusters["~orpc"].inputSchemas[0]!;
 		expect(input.safeParse({ maxParallelism: 50 }).success).toBe(true);

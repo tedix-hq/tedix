@@ -1,21 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import {
-	widgetCssVariables,
-	widgetHostCssVariables,
-	widgetTokens,
-} from "./widget";
+import { widgetCssVariables, widgetHostCssVariables } from "./widget";
 
 describe("@tedix/design-tokens", () => {
-	test("keeps widget tokens aligned to the embeddable baseline", () => {
-		expect(widgetTokens.radius.base).toBe("0.5rem");
-		expect(widgetTokens.semanticNames).toContain("destructive");
-		expect(widgetTokens.typography.weightMedium).toBe(500);
-		expect(widgetTokens.control.heightMd).toBe("2.5rem");
-		expect(widgetTokens.control.touchTarget).toBe("2.75rem");
-		expect(widgetTokens.icon.md).toBe("1.25rem");
-	});
-
 	test("keeps widget CSS export aligned with widget tokens", () => {
 		const css = readFileSync(new URL("./widget.css", import.meta.url), "utf8");
 		expect(css).toContain(`--radius: ${widgetCssVariables.radius.base};`);

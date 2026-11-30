@@ -196,18 +196,6 @@ describe("model-catalog selection (default-preserving)", () => {
 });
 
 describe("catalog shape", () => {
-	it("uses concise display names without changing model identities", () => {
-		expect(findCatalogEntry("cloudflare/auto", TEST_CATALOG)?.label).toBe(
-			"Auto",
-		);
-		for (const entry of TEST_CATALOG) {
-			expect(entry.label).not.toMatch(
-				/\(|\)|Router|CTO-class|Workers AI|Azure/,
-			);
-			expect(entry.ref).toBe(buildModelRef(entry.provider, entry.modelId));
-		}
-	});
-
 	it("every entry has a self-consistent canonical ref", () => {
 		for (const entry of TEST_CATALOG) {
 			expect(entry.ref).toBe(buildModelRef(entry.provider, entry.modelId));

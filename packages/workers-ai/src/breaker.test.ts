@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createProviderBreaker, DEFAULT_BREAKER_COOLDOWN_MS } from "./breaker";
+import { createProviderBreaker } from "./breaker";
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -50,12 +50,11 @@ describe("createProviderBreaker", () => {
 	});
 
 	it("defaults to a five-minute cooldown", () => {
-		expect(DEFAULT_BREAKER_COOLDOWN_MS).toBe(300_000);
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
 		const breaker = createProviderBreaker();
 		breaker.trip();
-		vi.advanceTimersByTime(DEFAULT_BREAKER_COOLDOWN_MS - 1);
+		vi.advanceTimersByTime(299_999);
 		expect(breaker.isOpen()).toBe(true);
 		vi.advanceTimersByTime(1);
 		expect(breaker.isOpen()).toBe(false);

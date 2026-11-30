@@ -211,8 +211,19 @@ it("atomically audits re-grading without changing authentic responses or making 
 			usage: { inputTokens: 10, outputTokens: 1 },
 		};
 	};
+	const run = (maxCalls: number) =>
+		runLedgerQualification(
+			directory,
+			call,
+			["azure-openai/gpt-6-astra"],
+			maxCalls,
+			{
+				surface: "status",
+				promptVariant: "production",
+			},
+		);
 	try {
-		const first = await runLedgerQualification(directory, call, undefined, 1);
+		const first = await run(1);
 		expect(first.records[0]!.gradingVersion).toBe(
 			LEDGER_QUALIFICATION_GRADING_VERSION,
 		);
@@ -220,7 +231,7 @@ it("atomically audits re-grading without changing authentic responses or making 
 		const original = JSON.parse(await readFile(path, "utf8"));
 		const oldGrade = original.grade;
 		await writeFile(path, JSON.stringify({ ...original, gradingVersion: 1 }));
-		await runLedgerQualification(directory, call, undefined, 0);
+		await run(0);
 		const migrated = JSON.parse(await readFile(path, "utf8"));
 		expect(migrated.gradingVersion).toBe(LEDGER_QUALIFICATION_GRADING_VERSION);
 		expect(migrated.gradeHistory).toEqual([
@@ -235,7 +246,7 @@ it("atomically audits re-grading without changing authentic responses or making 
 			path,
 			JSON.stringify({ ...migrated, grade: incorrectGrade }),
 		);
-		await runLedgerQualification(directory, call, undefined, 0);
+		await run(0);
 		const corrected = JSON.parse(await readFile(path, "utf8"));
 		expect(corrected.grade).toEqual(oldGrade);
 		expect(corrected.gradeHistory).toHaveLength(2);
@@ -245,13 +256,13 @@ it("atomically audits re-grading without changing authentic responses or making 
 		});
 		delete corrected.gradingVersion;
 		await writeFile(path, JSON.stringify(corrected));
-		await runLedgerQualification(directory, call, undefined, 0);
+		await run(0);
 		const legacy = JSON.parse(await readFile(path, "utf8"));
 		expect(legacy.gradeHistory[2]).toMatchObject({
 			gradingVersion: null,
 			grade: oldGrade,
 		});
-		await runLedgerQualification(directory, call, undefined, 0);
+		await run(0);
 		expect(JSON.parse(await readFile(path, "utf8"))).toEqual(legacy);
 		for (const key of [
 			"job",

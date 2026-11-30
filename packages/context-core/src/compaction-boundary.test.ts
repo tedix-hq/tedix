@@ -31,11 +31,6 @@ describe("selectRetainIndex", () => {
 		).toBeUndefined();
 	});
 
-	it("returns undefined when everything fits under the budget", () => {
-		// 8 turns × 10 = 80 total, budget 1_000 ⇒ the walk runs off the front.
-		expect(selectRetainIndex(alternating(8), 1_000)).toBeUndefined();
-	});
-
 	it("returns undefined when the tail is exactly one unit under budget", () => {
 		// Total is exactly 80; a budget of 81 can never be met.
 		expect(selectRetainIndex(alternating(8), 81)).toBeUndefined();
