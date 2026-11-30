@@ -33,20 +33,23 @@ vi.mock("cloudflare:workers", () => ({
 }));
 
 // Replace only the network connection; exercise the real scope and query code.
-const connection = vi.hoisted(() => ({
-	db: undefined as DbClient | undefined,
-	closed: 0,
-	created: 0,
-	stores: [] as { closed: boolean }[],
-}));
+function bindPostgres(env: CoreStoreEnv, db: DbClient) {
+	const connection = { db, closed: 0, stores: [] as { closed: boolean }[] };
+	postgresConnections.set(env, connection);
+	return connection;
+}
+
+const postgresConnections = vi.hoisted(
+	() => new WeakMap<CoreStoreEnv, ReturnType<typeof bindPostgres>>(),
+);
 vi.mock("@tedix/db/core-store/client", async (original) => {
 	const actual = await original<typeof import("@tedix/db/core-store/client")>();
 	return {
 		...actual,
 		createCoreStore: (env: CoreStoreEnv) => {
 			if (env.CORE_STORE !== "postgres") return actual.createCoreStore(env);
-			if (!connection.db) throw new Error("Core connection unavailable");
-			connection.created++;
+			const connection = postgresConnections.get(env);
+			if (!connection) throw new Error("Core connection unavailable");
 			const store = { closed: false };
 			connection.stores.push(store);
 			return {
@@ -91,11 +94,16 @@ for (const dialect of ["d1", "postgres"] as const) {
 					);
 				}
 				if (pg) {
-					for (const migration of readMigrationFiles({
+					const [baseline, ...migrations] = readMigrationFiles({
 						migrationsFolder: fileURLToPath(
 							new URL("../../../packages/db/drizzle-pg", import.meta.url),
 						),
-					}))
+					});
+					if (!baseline) throw new Error("Postgres baseline migration missing");
+					// The baseline is transactional. Later migrations can require
+					// separate commands for concurrent index changes.
+					await pg.engine.exec(baseline.sql.join("\n"));
+					for (const migration of migrations)
 						for (const ddl of migration.sql) await pg.engine.exec(ddl);
 					await pg.engine.exec(
 						"INSERT INTO organizations(id,name,slug) VALUES ('fixture-org','Fixture','fixture')",
@@ -109,9 +117,12 @@ for (const dialect of ["d1", "postgres"] as const) {
 							},
 						};
 				const db = pg?.db ?? createDbClient(d1 as D1Database);
-				connection.db = db;
-				connection.closed = 0;
-				connection.created = 0;
+				const env = {
+					DB: d1 as D1Database,
+					CORE_STORE: dialect,
+					AI_GATEWAY_ACCOUNT_ID: "fixture-account",
+				};
+				const connection = pg && bindPostgres(env, db);
 				await db.insert(coreTable(db, osWorkspaces)).values({
 					id: scope.workspaceId,
 					organizationId: scope.organizationId,
@@ -134,7 +145,7 @@ for (const dialect of ["d1", "postgres"] as const) {
 				});
 				const scheduled: Promise<unknown>[] = [];
 				const receiver = {
-					env: { DB: d1, CORE_STORE: dialect },
+					env,
 					ctx: {
 						waitUntil: (promise: Promise<unknown>) => {
 							scheduled.push(promise);
@@ -187,12 +198,7 @@ for (const dialect of ["d1", "postgres"] as const) {
 					runCount: 1,
 				});
 				await Promise.all(scheduled);
-				if (pg) expect(connection.closed).toBe(3);
-				const env = {
-					DB: d1 as D1Database,
-					CORE_STORE: dialect,
-					AI_GATEWAY_ACCOUNT_ID: "fixture-account",
-				};
+				if (connection) expect(connection.closed).toBe(3);
 				const modelId = "@cf/example/model";
 				await db.insert(coreTable(db, providerModelRateVersions)).values({
 					id: "fixture-rate",
@@ -248,9 +254,8 @@ for (const dialect of ["d1", "postgres"] as const) {
 						await priceTurn(query, env, "@cf/example/missing", usage, at),
 					).toEqual({ costUnavailable: "no price for this model" });
 				});
-				if (pg) expect(connection.closed).toBe(4);
+				if (connection) expect(connection.closed).toBe(4);
 			} finally {
-				connection.db = undefined;
 				sqlite?.close();
 				await pg?.close();
 			}
@@ -270,11 +275,8 @@ it("keeps an unavailable core access check distinct from revoked access", async 
 it("keeps a turn's own scope open after the request scope closes", async () => {
 	const pg = await createPGliteFacade();
 	try {
-		connection.db = pg.db;
-		connection.closed = 0;
-		connection.created = 0;
-		connection.stores.length = 0;
 		const env: CoreStoreEnv = { CORE_STORE: "postgres" };
+		const connection = bindPostgres(env, pg.db);
 		const scheduled: Promise<unknown>[] = [];
 		const ctx = {
 			waitUntil: (promise: Promise<unknown>) => {
@@ -304,7 +306,7 @@ it("keeps a turn's own scope open after the request scope closes", async () => {
 				),
 			);
 		});
-		expect(connection.created).toBe(2);
+		expect(connection.stores).toHaveLength(2);
 		// The request scope closes on its own schedule; the turn's stays open.
 		await scheduled[1];
 		expect(connection.stores[0]?.closed).toBe(true);
@@ -316,7 +318,6 @@ it("keeps a turn's own scope open after the request scope closes", async () => {
 		expect(connection.stores[1]?.closed).toBe(true);
 		expect(connection.closed).toBe(2);
 	} finally {
-		connection.db = undefined;
 		await pg.close();
 	}
 });
