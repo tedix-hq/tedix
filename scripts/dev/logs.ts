@@ -90,6 +90,8 @@ export function compactRow(event: LogEvent) {
 		phase: source.phase,
 		status: source.status,
 		procedure: source.procedure,
+		messageClass:
+			source.event === "tedix.api.procedure" ? source.messageClass : undefined,
 		workerOutcome: event.$workers?.outcome,
 		httpStatus: event.$workers?.event?.response?.status,
 		message:

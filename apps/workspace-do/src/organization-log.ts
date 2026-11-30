@@ -261,9 +261,8 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 	}
 
 	/**
-	 * Read tail, hash and write run one at a time. Web Crypto awaits sit
-	 * between the read and the write, and input gates do not hold across
-	 * them, so every step that touches the chain goes through this queue.
+	 * Serialize appends so Web Crypto can yield between reading and advancing
+	 * the tail without two writes using the same sequence.
 	 */
 	#serial<T>(step: () => Promise<T>): Promise<T> {
 		const next = this.#queue.then(step);
@@ -450,28 +449,25 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 			this.#insertLinked(linked);
 			return this.#recordById(id) as OrganizationLogRecord;
 		});
-		await this.#scheduleCheckpoint(organizationId);
+		await this.#scheduleCheckpoint();
 		return { status: "stored", record };
 	}
 
 	#uncheckpointed(): number {
 		const last = this.#lastCheckpoint()?.last_sequence ?? 0;
-		const [row] = this.#sql
-			.exec<{ n: number }>(
-				"SELECT COUNT(*) AS n FROM change_records WHERE sequence > ?",
-				last,
-			)
-			.toArray();
-		return row?.n ?? 0;
+		return Number(this.#meta("tail_sequence") ?? 0) - last;
 	}
 
-	async #scheduleCheckpoint(organizationId: string) {
+	async #scheduleCheckpoint() {
+		const alarm = await this.ctx.storage.getAlarm();
+		const now = Date.now();
+		// Wake the alarm early at the size threshold. Sealing and archive I/O
+		// stay off the append path even when many writers hit the same store.
 		if (this.#uncheckpointed() >= RECORDS_PER_CHECKPOINT) {
-			await this.#closeCheckpoints(organizationId);
-			return;
+			if (alarm === null || alarm > now) await this.ctx.storage.setAlarm(now);
+		} else if (alarm === null) {
+			await this.ctx.storage.setAlarm(now + CHECKPOINT_AFTER_MS);
 		}
-		if ((await this.ctx.storage.getAlarm()) === null)
-			await this.ctx.storage.setAlarm(Date.now() + CHECKPOINT_AFTER_MS);
 	}
 
 	override async alarm() {
@@ -480,73 +476,73 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 		try {
 			await this.#closeCheckpoints(organizationId);
 			await this.#writeMissingBundles(organizationId);
-			await this.#serial(() => this.#pruneArchived(organizationId));
+			await this.#pruneArchived(organizationId);
 		} finally {
 			// Idle stores still age; failed archives must not stop retention alarms.
 			await this.ctx.storage.setAlarm(Date.now() + CHECKPOINT_AFTER_MS);
 		}
 	}
 
-	/** Seal every record after the last checkpoint, in runs of at most 500. */
-	#closeCheckpoints(organizationId: string): Promise<void> {
-		return this.#serial(async () => {
-			const key = await this.#signingKey();
-			if (!key) {
-				// An unsigned checkpoint would be a permanent unsigned link in the
-				// chain. Records stay chained but unsealed until the key is set.
-				console.error(
-					JSON.stringify({
-						event: "organization_log.signing_key_missing",
-						organizationId,
-						uncheckpointedRecords: this.#uncheckpointed(),
-					}),
-				);
-				return;
-			}
-			for (;;) {
-				const last = this.#lastCheckpoint();
-				const rows = this.#sql
-					.exec<RecordRow>(
-						"SELECT * FROM change_records WHERE sequence > ? ORDER BY sequence LIMIT ?",
-						last?.last_sequence ?? 0,
-						RECORDS_PER_CHECKPOINT,
-					)
-					.toArray();
-				if (rows.length === 0) return;
-				const records = rows.map(toRecord);
-				const sealedAt = new Date().toISOString();
-				const { seals, checkpoint } = await sealRun({
+	/** Seal the appended prefix captured by this alarm in runs of at most 500. */
+	async #closeCheckpoints(organizationId: string): Promise<void> {
+		const key = await this.#signingKey();
+		if (!key) {
+			// An unsigned checkpoint would be a permanent unsigned link in the
+			// chain. Records stay chained but unsealed until the key is set.
+			console.error(
+				JSON.stringify({
+					event: "organization_log.signing_key_missing",
 					organizationId,
-					records: records.map(digestedView),
-					previousChainHash: last?.head_chain_hash ?? null,
-					previousCheckpointDigest: last?.checkpoint_digest ?? null,
-					sealedAt,
-					signer: key
-						? { privateKey: key.privateKey, keyId: this.#keyId(key) }
-						: undefined,
-				});
-				seals.forEach((seal, i) => {
-					if (seal.chainHash !== records[i]?.chainHash)
-						throw new Error(
-							`Record ${seal.sequence} does not match its stored chain hash`,
-						);
-				});
-				this.#sql.exec(
-					"INSERT INTO change_record_checkpoints (id, first_sequence, last_sequence, record_count, head_chain_hash, previous_checkpoint_digest, previous_chain_hash, checkpoint_digest, sealed_at, envelope, key_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-					crypto.randomUUID(),
-					checkpoint.firstSequence,
-					checkpoint.lastSequence,
-					checkpoint.recordCount,
-					checkpoint.headChainHash,
-					checkpoint.previousCheckpointDigest,
-					checkpoint.previousChainHash,
-					checkpoint.digest,
-					sealedAt,
-					checkpoint.envelope ? JSON.stringify(checkpoint.envelope) : null,
-					checkpoint.envelope && key ? this.#keyId(key) : null,
-				);
-			}
-		});
+					uncheckpointedRecords: this.#uncheckpointed(),
+				}),
+			);
+			return;
+		}
+		const throughSequence = Number(this.#meta("tail_sequence") ?? 0);
+		for (;;) {
+			const last = this.#lastCheckpoint();
+			const rows = this.#sql
+				.exec<RecordRow>(
+					"SELECT * FROM change_records WHERE sequence > ? AND sequence <= ? ORDER BY sequence LIMIT ?",
+					last?.last_sequence ?? 0,
+					throughSequence,
+					RECORDS_PER_CHECKPOINT,
+				)
+				.toArray();
+			if (rows.length === 0) return;
+			const records = rows.map(toRecord);
+			const sealedAt = new Date().toISOString();
+			const { seals, checkpoint } = await sealRun({
+				organizationId,
+				records: records.map(digestedView),
+				previousChainHash: last?.head_chain_hash ?? null,
+				previousCheckpointDigest: last?.checkpoint_digest ?? null,
+				sealedAt,
+				signer: key
+					? { privateKey: key.privateKey, keyId: this.#keyId(key) }
+					: undefined,
+			});
+			seals.forEach((seal, i) => {
+				if (seal.chainHash !== records[i]?.chainHash)
+					throw new Error(
+						`Record ${seal.sequence} does not match its stored chain hash`,
+					);
+			});
+			this.#sql.exec(
+				"INSERT INTO change_record_checkpoints (id, first_sequence, last_sequence, record_count, head_chain_hash, previous_checkpoint_digest, previous_chain_hash, checkpoint_digest, sealed_at, envelope, key_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				crypto.randomUUID(),
+				checkpoint.firstSequence,
+				checkpoint.lastSequence,
+				checkpoint.recordCount,
+				checkpoint.headChainHash,
+				checkpoint.previousCheckpointDigest,
+				checkpoint.previousChainHash,
+				checkpoint.digest,
+				sealedAt,
+				checkpoint.envelope ? JSON.stringify(checkpoint.envelope) : null,
+				checkpoint.envelope && key ? this.#keyId(key) : null,
+			);
+		}
 	}
 
 	/** Write the bundle and manifest entry of every checkpoint that has none. */

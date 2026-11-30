@@ -148,6 +148,30 @@ test("a new organization's store is live from its first append and seals it", as
 	).toMatchObject({ ok: true, recordsVerified: 3, checkpointsVerified: 1 });
 });
 
+test("appends at the checkpoint threshold succeed even when signing fails", async () => {
+	const organizationId = "org_log_checkpoint_failure";
+	const log = store(organizationId);
+	await runInDurableObject(log, async (instance) => {
+		const own = instance as unknown as {
+			env: Record<string, unknown>;
+		} & OrganizationLogStore;
+		own.env = { ...own.env, CHANGE_RECORD_SIGNING_KEY: "invalid" };
+		const append = (n: number) =>
+			own.organizationLogAppend(organizationId, {
+				...body(n),
+				id: id(n),
+				recordedAt: new Date().toISOString(),
+			});
+		for (let n = 1; n < 500; n++) await append(n);
+		const records = await Promise.all([append(500), append(501)]);
+		expect(records).toMatchObject([
+			{ status: "stored", record: { sequence: 500 } },
+			{ status: "stored", record: { sequence: 501 } },
+		]);
+		expect(await append(500)).toEqual(records[0]);
+	});
+});
+
 test("without a signing key the store chains records but writes no checkpoint", async () => {
 	const organizationId = "org_log_no_key";
 	const log = store(organizationId);

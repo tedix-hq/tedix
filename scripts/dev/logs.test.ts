@@ -41,12 +41,13 @@ test("compact rows preserve both timing formats and RPC elapsed messages without
 		compactRow({
 			timestamp: 0,
 			source: {
-				event: "save",
+				event: "tedix.api.procedure",
 				phase: "exchangeAihClientCredentials",
 				status: "started",
 				handlerMs: 431,
 				total_ms: 300,
 				message: "--> POST /rpc/audit/createEvent \u001b[32m200\u001b[0m 113ms",
+				messageClass: ["overloaded"],
 				body: "private payload",
 			},
 			$workers: { wallTimeMs: 809, outcome: "canceled" },
@@ -62,6 +63,7 @@ test("compact rows preserve both timing formats and RPC elapsed messages without
 		status: "started",
 		trace: "example",
 		message: "--> POST /rpc/audit/createEvent 200 113ms",
+		messageClass: ["overloaded"],
 	});
 	expect(row.body).toBeUndefined();
 });
