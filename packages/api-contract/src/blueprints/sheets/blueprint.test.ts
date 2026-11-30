@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
+import { SHEET_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";
 import {
 	OsBlueprintDefinitionSchema,
 	type OsOutputContent,
@@ -138,7 +139,11 @@ describe("Sheet blueprint", () => {
 		]);
 		expect(definition.gadgets[0]!.manifest.config).toEqual({
 			version: 1,
-			settings: { slot: "budget", blueprintVersion: 34, readySignal: true },
+			settings: {
+				slot: "budget",
+				blueprintVersion: SHEET_BLUEPRINT_VERSION,
+				readySignal: true,
+			},
 		});
 		const operations = definition.gadgets[0]!.manifest.operations!;
 		expect(

@@ -58,6 +58,11 @@ import {
 	referenceSlot,
 } from "../lib/formula-assist";
 import { lastingSaveFailure } from "../lib/save-failure";
+import {
+	EDITOR_SAVE_STATUS,
+	EDITOR_SAVE_STATUS_CSS,
+	showEditorSaveStatus,
+} from "./editor-save-status";
 import { createOutputSync } from "../lib/output-sync";
 import {
 	createLandedChanges,
@@ -98,8 +103,6 @@ const MAX_ROWS = OS_SHEET_MAX_ROWS,
 // pass is tried again quickly at first, then less and less often.
 const SAVE_PAUSE = 220,
 	SAVE_CAP = 1200,
-	SAVE_SLOW = 900,
-	SAVED_FLASH = 1600,
 	RETRY_FIRST = 40,
 	RETRY_CAP = 10000,
 	RETAIN_PAUSE = 400,
@@ -144,12 +147,8 @@ const css = [
 	`.toolbar select,.toolbar input[type=number]{flex:none;height:28px;padding:0 6px;border:1px solid transparent;border-radius:6px;background:transparent;transition:background-color .12s var(--ease),border-color .12s var(--ease)}`,
 	`.toolbar select:hover:not(:disabled),.toolbar input[type=number]:hover:not(:disabled){background:var(--hover)}.toolbar select:disabled,.toolbar input:disabled{opacity:.4}`,
 	`#number-format{width:104px}#font-size{width:44px;text-align:center}`,
-	// Status: a dot and a word. While everything is fine an editor sees the dot
-	// alone; its title says the changes are saved.
 	`.status{display:flex;align-items:center;gap:6px;max-width:260px;padding:0 6px;font-size:12px;color:var(--muted-fg);white-space:nowrap;transition:opacity .15s var(--ease)}.status span{overflow:hidden;text-overflow:ellipsis}`,
-	`.status[data-state=idle][title=""]{opacity:0;width:0;padding:0;overflow:hidden}.status[data-state=idle] .dot{background:var(--success);opacity:.7}.status[data-state=idle][data-unsaved=true] .dot{background:var(--muted-fg)}.dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--muted-fg)}`,
-	`.status[data-state=saving] .dot{background:var(--primary);animation:pulse 1.1s ease-in-out infinite}.status[data-state=saved] .dot{background:var(--success)}.status[data-state=error]{max-width:440px;color:var(--danger)}.status[data-state=error] .dot{background:var(--danger)}`,
-	`@keyframes pulse{50%{opacity:.3;transform:scale(.75)}}`,
+	`.status[data-state=idle]{padding:0}.status[data-state=error]{max-width:440px;color:var(--danger)}`,
 	// Formula row.
 	`.formula{flex:none;display:flex;align-items:center;height:28px;border-bottom:1px solid var(--line)}.formula input{height:100%;border:0;border-radius:0;background:transparent;padding:0 8px;outline-offset:-2px}`,
 	`#range{width:84px;text-align:center;border-right:1px solid var(--line);font-variant-numeric:tabular-nums}.formula label{padding:0 4px 0 8px;color:var(--muted-fg);font-style:italic;font-size:12px}#formula{flex:1;min-width:60px;font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}.formula input:disabled{opacity:.5}`,
@@ -245,7 +244,7 @@ export async function mountSheetClient(
 	bridge: SheetClientBridge,
 ) {
 	const style = document.createElement("style");
-	style.textContent = css;
+	style.textContent = css + EDITOR_SAVE_STATUS_CSS;
 	document.head.append(style);
 	root.classList.add("sheet-app");
 	const formatButtons =
@@ -265,7 +264,7 @@ export async function mountSheetClient(
 	) =>
 		`<label class="icon" title="${label}">${glyph(name)}<i class="swatch" aria-hidden="true"></i><input id="${id}" aria-label="${label}" type="color" value="${value}"></label>`;
 	root.innerHTML = `<h1 class="sr">Sheet</h1>
-<div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Filter" aria-label="Filter" aria-pressed="false">Filter</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end"><div class="status" role="status" aria-live="polite" data-state="idle"><i class="dot" aria-hidden="true"></i><span></span></div>${sheetButton('id="help" aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
+<div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Filter" aria-label="Filter" aria-pressed="false">Filter</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end">${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
 <div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false"></div>
 <div class="stage"><div class="grid" tabindex="0" aria-label="Spreadsheet keyboard navigation"><table role="grid" aria-label="Sheet cells" aria-multiselectable="true"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div class="overlay"><div class="find" role="search" hidden><input id="find-value" type="search" placeholder="Find in sheet" aria-label="Find in sheet" autocomplete="off"><span id="find-count" role="status" aria-live="polite"></span><button type="button" id="find-previous" aria-label="Previous match" title="Previous match (⇧↵)">↑</button><button type="button" id="find-next" aria-label="Next match" title="Next match (↵)">↓</button><button type="button" id="find-options" aria-label="Search options" title="Search options" aria-haspopup="menu">…</button><button type="button" id="find-close" aria-label="Close" title="Close (Esc)">✕</button></div><div id="updates" role="status" aria-live="polite"></div><div class="command" hidden><label id="command-label" for="command-value"></label><input id="command-value"><button type="button" id="command-apply" class="primary">Apply</button><button type="button" id="command-cancel">Cancel</button></div></div></div>
 <div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div></div>`;
@@ -283,6 +282,7 @@ export async function mountSheetClient(
 		tabButtons = q("#tab-buttons"),
 		status = q(".status"),
 		statusText = q(".status span"),
+		saveStatus = q(".editor-save-status"),
 		statsBox = q(".stats"),
 		updates = q("#updates");
 	const toolControls = [
@@ -361,7 +361,6 @@ export async function mountSheetClient(
 	let calcTimer: ReturnType<typeof setTimeout> | undefined,
 		retainTimer: ReturnType<typeof setTimeout> | undefined,
 		saveTimer: ReturnType<typeof setTimeout> | undefined,
-		slowTimer: ReturnType<typeof setTimeout> | undefined,
 		statusTimer: ReturnType<typeof setTimeout> | undefined;
 	// What someone else changed while the sheet was open here: the cells to
 	// light up, by tab, the one to bring into view, and whether undoing an
@@ -387,7 +386,6 @@ export async function mountSheetClient(
 		// Why the last save cannot succeed as it is; empty while saving may recover.
 		lasting = "",
 		fatal = "",
-		slow = false,
 		flash = false,
 		merging = false,
 		refreshing = false,
@@ -442,6 +440,15 @@ export async function mountSheetClient(
 
 	// ---- Status -------------------------------------------------------------
 
+	function markSave() {
+		showEditorSaveStatus(saveStatus, {
+			active: available && canEdit && !busy,
+			dirty,
+			saving: !!saving,
+			error: saveError,
+		});
+	}
+
 	function setStatus(state: string, value = "", detail = "") {
 		clearTimeout(statusTimer);
 		noting = false;
@@ -452,28 +459,21 @@ export async function mountSheetClient(
 	}
 	/** Show whatever is true right now; nothing at all when everything is fine. */
 	function restStatus() {
+		markSave();
 		if (fatal) setStatus("error", fatal);
 		else if (saveError)
 			setStatus(
 				"error",
 				lasting
 					? "Not saved. " + lasting
-					: typeof navigator !== "undefined" && navigator.onLine === false
-						? "Offline. Your changes will save when you are back online."
+					: !navigator.onLine
+						? "Your changes will save when you are back online."
 						: "Couldn't save. Trying again…",
 				saveError,
 			);
-		else if (saving && slow) setStatus("saving", "Saving…");
 		else if (busy) setStatus("loading", "Loading…");
 		else if (available && !canEdit) setStatus("readonly", "View only");
-		else {
-			setStatus(
-				"idle",
-				"",
-				!available ? "" : dirty ? "Changes not saved yet" : "All changes saved",
-			);
-			status.dataset.unsaved = String(dirty);
-		}
+		else setStatus("idle");
 	}
 	/** A short message about what just happened; it clears on its own. */
 	function note(value: string, error = false, time = NOTE_TIME) {
@@ -503,6 +503,7 @@ export async function mountSheetClient(
 		q<HTMLButtonElement>("#redo").disabled = !editable() || !redo.length;
 	}
 	function controls() {
+		markSave();
 		const on = editable();
 		formula.disabled = !on;
 		for (const node of toolControls) node.disabled = !on;
@@ -650,7 +651,7 @@ export async function mountSheetClient(
 	async function unavailable(error: unknown) {
 		generation++;
 		available = false;
-		for (const timer of [calcTimer, retainTimer, saveTimer, slowTimer])
+		for (const timer of [calcTimer, retainTimer, saveTimer])
 			clearTimeout(timer);
 		retainTimer = undefined;
 		const args = loaded ? draftArgs() : undefined;
@@ -695,7 +696,7 @@ export async function mountSheetClient(
 		}
 		generation++;
 		dirty = true;
-		if (status.dataset.state === "idle") restStatus();
+		markSave();
 		retainSoon();
 		scheduleSave();
 	}
@@ -4122,7 +4123,7 @@ export async function mountSheetClient(
 	/**
 	 * Save the sheet. One save runs at a time; changes made meanwhile go out
 	 * with the next one. `now` is someone asking for it (Ctrl/⌘ S): it also
-	 * takes the cell being typed and confirms with a short "Saved".
+	 * takes the cell being typed and records an explicit revision.
 	 */
 	function save(now = false): Promise<void> {
 		if (now) {
@@ -4136,10 +4137,6 @@ export async function mountSheetClient(
 			return saving;
 		}
 		if (!editable() || reviewing || !dirty || choice > basis || merging) {
-			if (flash && editable() && !dirty && !saveError) {
-				setStatus("saved", "Saved");
-				statusTimer = setTimeout(restStatus, SAVED_FLASH);
-			}
 			if (!dirty) flash = false;
 			return Promise.resolve();
 		}
@@ -4147,6 +4144,7 @@ export async function mountSheetClient(
 			saving = undefined;
 			after();
 		});
+		markSave();
 		return saving;
 	}
 	let saveOutcome: "saved" | "failed" | "conflict" | "stopped" = "stopped";
@@ -4155,12 +4153,6 @@ export async function mountSheetClient(
 		saveDeadline = 0;
 		saveQueued = false;
 		saveOutcome = "stopped";
-		slow = false;
-		if (status.dataset.state === "saved") restStatus();
-		slowTimer = setTimeout(() => {
-			slow = true;
-			restStatus();
-		}, SAVE_SLOW);
 		const version = generation;
 		try {
 			const content = await evaluate(structuredClone(draft!));
@@ -4224,21 +4216,15 @@ export async function mountSheetClient(
 				lasting = lastingSaveFailure(error);
 				saveError = lasting || text(error);
 			}
-		} finally {
-			clearTimeout(slowTimer);
 		}
 	}
 	/** Report the save and line up whatever comes next. */
 	function after() {
 		if (destroyed || !available) return;
-		const recovered = !!saveError && saveOutcome === "saved";
 		if (saveOutcome === "saved") {
 			saveError = lasting = "";
 			retryDelay = retryAt = 0;
-			if (flash || recovered || slow) {
-				setStatus("saved", "Saved");
-				statusTimer = setTimeout(restStatus, SAVED_FLASH);
-			} else if (!noting) restStatus();
+			if (!noting) restStatus();
 			flash = false;
 			if (dirty) scheduleSave(saveQueued ? 0 : SAVE_PAUSE);
 		} else if (saveOutcome === "failed" && lasting) {
@@ -4255,7 +4241,7 @@ export async function mountSheetClient(
 			restStatus();
 			scheduleSave(retryDelay);
 		} else if (!noting) restStatus();
-		slow = false;
+		markSave();
 		// A conflict merges the newer version in, then saves again.
 		external();
 	}
@@ -4375,7 +4361,9 @@ export async function mountSheetClient(
 		if (document.visibilityState === "hidden") leaving();
 	};
 	const onOnline = () => {
-		if (!saveError || !dirty) return;
+		if (!noting) restStatus();
+		else markSave();
+		if (!dirty || lasting) return;
 		retryAt = 0;
 		void save();
 	};
@@ -4388,6 +4376,7 @@ export async function mountSheetClient(
 	document.addEventListener("visibilitychange", onVisibility);
 	window.addEventListener("pagehide", leaving);
 	window.addEventListener("online", onOnline);
+	window.addEventListener("offline", markSave);
 	window.addEventListener("beforeunload", beforeUnload);
 	const settled = () =>
 		Promise.allSettled([saving, ...pendingDraftWrites, draftQueue]);
@@ -4442,7 +4431,6 @@ export async function mountSheetClient(
 				calcTimer,
 				retainTimer,
 				saveTimer,
-				slowTimer,
 				statusTimer,
 				litTimer,
 				offerTimer,
@@ -4455,6 +4443,7 @@ export async function mountSheetClient(
 			window.removeEventListener("message", onMessage);
 			window.removeEventListener("pagehide", leaving);
 			window.removeEventListener("online", onOnline);
+			window.removeEventListener("offline", markSave);
 			window.removeEventListener("beforeunload", beforeUnload);
 			style.remove();
 			return settled();

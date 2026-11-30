@@ -559,7 +559,8 @@ describe("portable Slides canvas", () => {
 	it("says once why a file over the limit is not saved, stops retrying and tries the next change", async () => {
 		vi.useFakeTimers();
 		const api = await mount();
-		const mark = () => document.querySelector<HTMLElement>(".slides-save")!;
+		const mark = () =>
+			document.querySelector<HTMLElement>(".editor-save-status")!;
 		expect(mark().hidden).toBe(false);
 		expect(mark().title).toBe("All changes saved");
 		const answer = api.call.getMockImplementation()!;
@@ -575,13 +576,13 @@ describe("portable Slides canvas", () => {
 		clickElement();
 		format();
 		change("Text", "Too big");
-		expect(mark().title).toBe("Changes not saved yet");
+		expect(mark().textContent).toBe("Saving…");
 		await vi.advanceTimersByTimeAsync(1600);
 		expect(attempts()).toBe(1);
 		expect(status()).toBe(
 			"This file is over the 8 MB limit, so new changes are not saved. Remove or shrink large images.",
 		);
-		expect(mark().dataset.state).toBe("failed");
+		expect(mark().dataset.state).toBe("error");
 		expect(mark().title).toContain("Not saved. This file is over the 8 MB");
 		expect(api.draft()).not.toBeNull();
 		await vi.advanceTimersByTimeAsync(120_000);
@@ -604,8 +605,8 @@ describe("portable Slides canvas", () => {
 		await vi.advanceTimersByTimeAsync(230);
 		expect(status()).toContain("saving will try again");
 		expect(
-			document.querySelector<HTMLElement>(".slides-save")!.dataset.state,
-		).toBe("failed");
+			document.querySelector<HTMLElement>(".editor-save-status")!.dataset.state,
+		).toBe("error");
 		// Retries follow after 40 ms, then 80 ms.
 		await vi.advanceTimersByTimeAsync(200);
 		expect(api.result().revision.content.slides[0]?.title).toBe(
@@ -613,7 +614,7 @@ describe("portable Slides canvas", () => {
 		);
 		expect(status()).toBe("");
 	});
-	it("saves by itself after a pause, stays quiet and flashes Saved on Ctrl+S", async () => {
+	it("saves after a pause and avoids a duplicate revision on Ctrl+S", async () => {
 		vi.useFakeTimers();
 		const api = await mount();
 		expect(document.querySelector("#save,#reload")).toBeNull();
@@ -667,9 +668,9 @@ describe("portable Slides canvas", () => {
 		expect(api.draft()).toBeNull();
 		key(stage(), { key: "s", ctrlKey: true });
 		await vi.advanceTimersByTimeAsync(0);
-		expect(status()).toBe("Saved");
-		await vi.advanceTimersByTimeAsync(2000);
-		expect(status()).toBe("");
+		expect(document.querySelector(".editor-save-status")!.textContent).toBe(
+			"Saved",
+		);
 		expect(api.saves()).toBe(1);
 	});
 	it("never waits longer than the maximum while edits keep coming", async () => {

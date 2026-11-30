@@ -334,11 +334,12 @@ function download(kind: "csv" | "xlsx" | "pdf" | "pdf-revision") {
 const display = (address: string) =>
 	cell(address)?.querySelector("output")?.textContent;
 const state = () => q(".status").dataset.state;
+const saveStatus = () => q(".editor-save-status");
 const choose = (name: string) => click(`#updates [data-choice="${name}"]`);
 /** Ask for a save now and wait until the editor reports it. */
 async function saved() {
 	key("s", { ctrlKey: true });
-	await vi.waitFor(() => expect(state()).toBe("saved"));
+	await vi.waitFor(() => expect(saveStatus().dataset.state).toBe("saved"));
 }
 const draftWrites = (app: Awaited<ReturnType<typeof editor>>) =>
 	app.call.mock.calls.filter(([method]) => method === "app.draft.write");
@@ -1179,7 +1180,7 @@ describe("Portable Sheet grid", () => {
 	it("says once why a file over the limit is not saved and waits for the next change", async () => {
 		const app = await editor();
 		expect(state()).toBe("idle");
-		expect(q(".status").title).toBe("All changes saved");
+		expect(saveStatus().textContent).toBe("Saved");
 		const original = app.call.getMockImplementation()!;
 		const writes = () =>
 			app.call.mock.calls.filter(([method]) => method === "outputs.patch")
@@ -1192,7 +1193,7 @@ describe("Portable Sheet grid", () => {
 		vi.useFakeTimers();
 		cleanups.unshift(() => vi.useRealTimers());
 		edit("A1", "Big");
-		expect(q(".status").title).toBe("Changes not saved yet");
+		expect(saveStatus().textContent).toBe("Saving…");
 		await vi.advanceTimersByTimeAsync(10_000);
 		expect(state()).toBe("error");
 		expect(q(".status").textContent).toBe(
@@ -1235,7 +1236,7 @@ describe("Portable Sheet grid", () => {
 		expect(app.outputsWrite).not.toHaveBeenCalled();
 		app.call.mockImplementation(original);
 		await vi.waitFor(() => expect(app.revision()).toBe(2), { timeout: 8000 });
-		await vi.waitFor(() => expect(q(".status").textContent).toBe("Saved"));
+		await vi.waitFor(() => expect(saveStatus().textContent).toBe("Saved"));
 		expect(app.saved().workbook!.sheets[0]!.rows[98]![25]!.input).toBe("7");
 	}, 12000);
 
@@ -1457,7 +1458,7 @@ describe("Portable Sheet grid", () => {
 		key("s", { ctrlKey: true });
 		await vi.waitFor(() => expect(app.revision()).toBe(2));
 		finish!();
-		await vi.waitFor(() => expect(q(".status").textContent).toBe("Saved"));
+		await vi.waitFor(() => expect(saveStatus().textContent).toBe("Saved"));
 		await vi.waitFor(() => expect(app.drafts.size).toBe(0));
 		await app.reopen();
 		expect(display("C1")).toBe("9");

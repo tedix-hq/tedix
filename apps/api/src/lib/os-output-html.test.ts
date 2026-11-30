@@ -674,7 +674,15 @@ it("exports rich links and styled resized images without external image requests
 										},
 										{
 											type: "textStyle",
-											attrs: { fontSize: "20px", fontFamily: "Georgia, serif" },
+											attrs: {
+												color: "palette:purple",
+												fontSize: "20px",
+												fontFamily: "Georgia, serif",
+											},
+										},
+										{
+											type: "highlight",
+											attrs: { color: "palette:yellow" },
 										},
 									],
 								},
@@ -700,6 +708,8 @@ it("exports rich links and styled resized images without external image requests
 	expect(html).toContain('href="https://tedix.dev/task?a=1&amp;b=2"');
 	expect(html).toContain("font-size:20px");
 	expect(html).toContain("font-family:Georgia, serif");
+	expect(html).toContain("color:#644185");
+	expect(html).toContain("background:#fbefc4");
 	expect(html).toContain('width="320" height="160"');
 	expect(html).not.toContain('src="https:');
 });

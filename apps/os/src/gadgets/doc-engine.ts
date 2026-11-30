@@ -1,5 +1,16 @@
 import { OS_EDITOR_UNDO_STEPS } from "@tedix/api-contract/utils/os-output-limits";
-import { Editor, Extension, Node, mergeAttributes } from "@tiptap/core";
+import {
+	documentColorCss,
+	documentColorName,
+} from "@tedix/api-contract/utils/os-document";
+import {
+	Editor,
+	Extension,
+	Node,
+	getStyleProperty,
+	isValidCSSStyleValue,
+	mergeAttributes,
+} from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node as DocNode } from "@tiptap/pm/model";
 import { diffOutputContent } from "@tedix/api-contract/utils/output-patch";
@@ -34,6 +45,45 @@ export {
 };
 export { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 export type { Editor };
+
+function colorAttribute(kind: "text" | "highlight") {
+	const property = kind === "text" ? "color" : "background-color";
+	return {
+		default: null,
+		parseHTML: (element: HTMLElement) => {
+			const color =
+				element.getAttribute("data-color") ||
+				getStyleProperty(element, property) ||
+				element.style.getPropertyValue(property);
+			return color ? documentColorName(color, kind) : null;
+		},
+		renderHTML: (attributes: Record<string, unknown>) => {
+			const color = documentColorCss(attributes.color, kind);
+			if (!isValidCSSStyleValue(color)) return {};
+			return {
+				"data-color": attributes.color,
+				style: `${property}: ${color}${kind === "highlight" ? "; color: inherit" : ""}`,
+			};
+		},
+	};
+}
+
+const DocumentColor = Color.extend({
+	addGlobalAttributes() {
+		return [
+			{
+				types: this.options.types,
+				attributes: { color: colorAttribute("text") },
+			},
+		];
+	},
+});
+
+const DocumentHighlight = Highlight.extend({
+	addAttributes() {
+		return { color: colorAttribute("highlight") };
+	},
+}).configure({ multicolor: true });
 
 /**
  * Hint text for an empty document, and the block name on the empty heading
@@ -307,8 +357,8 @@ export function createDocEngine(options: {
 			TextStyle,
 			FontFamily,
 			FontSize,
-			Color,
-			Highlight.configure({ multicolor: true }),
+			DocumentColor,
+			DocumentHighlight,
 			Image.extend({
 				addAttributes() {
 					return {

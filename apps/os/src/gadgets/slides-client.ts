@@ -74,6 +74,11 @@ import {
 import { SLIDES_CSS } from "./slides-style";
 import { EDITOR_ICON_CSS, editorIcon, type EditorIcon } from "./editor-icons";
 import {
+	EDITOR_SAVE_STATUS,
+	EDITOR_SAVE_STATUS_CSS,
+	showEditorSaveStatus,
+} from "./editor-save-status";
+import {
 	mergeOutputContent,
 	type OutputMergePreference,
 } from "@tedix/api-contract/utils/output-merge";
@@ -126,8 +131,6 @@ const DECK_LOGO = "deck-logo";
  */
 const SAVE_IDLE_MS = 220,
 	SAVE_MAX_WAIT_MS = 1200,
-	/** A save quicker than this stays silent. */
-	SAVE_SLOW_MS = 900,
 	SAVE_RETRY_MS = 40,
 	SAVE_RETRY_MAX_MS = 10_000,
 	/** While typing, the recovery draft is written at most this often. */
@@ -244,10 +247,10 @@ export async function mountSlidesClient(
 	const icon = (name: EditorIcon) => editorIcon(name);
 	const divider = '<span class="bar-divider" aria-hidden="true"></span>';
 	const style = document.createElement("style");
-	style.textContent = EDITOR_ICON_CSS + SLIDES_CSS;
+	style.textContent = EDITOR_ICON_CSS + SLIDES_CSS + EDITOR_SAVE_STATUS_CSS;
 	document.head.append(style);
 	root.innerHTML = `<main class="slides-app" aria-label="Slides gadget" data-loading>
-<header class="slides-bar"><div class="slides-bar-left"><h1>Slides</h1></div>
+<header class="slides-bar"><div class="slides-bar-left"><h1>Slides</h1>${EDITOR_SAVE_STATUS}</div>
 <div class="slides-bar-tools" role="toolbar" aria-label="Slide tools">${tool("undo", "Undo", icon("undo"), keys("Z"))}${tool("redo", "Redo", icon("redo"), keys("Z", true))}${divider}${tool("add-slide", "New slide", glyph(GLYPHS.addSlide))}<span class="slides-menu-anchor">${tool("layouts", "New slide layout", glyph(GLYPHS.caret), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="layout-menu" role="menu" aria-label="New slide layout" hidden>${NEW_SLIDE_LAYOUTS.map(
 		([layout, name]) =>
 			`<button role="menuitem" data-layout="${layout}">${name}</button>`,
@@ -272,7 +275,7 @@ export async function mountSlidesClient(
 				)
 				.join(""),
 	).join("<hr>")}</div></span></div>
-<div class="slides-bar-right"><span class="slides-save" role="img" hidden></span><span class="slides-counter" role="group" aria-label="Slide position"><button id="slide-previous" class="ghost" aria-label="Previous slide" title="Previous slide (←)">${glyph(GLYPHS.previous)}</button><span class="slides-menu-anchor"><button id="slide-count" class="ghost" aria-haspopup="menu" aria-expanded="false" title="Go to slide">1 / 1</button><div class="slides-menu" id="goto-menu" role="menu" aria-label="Go to slide" hidden></div></span><button id="slide-next" class="ghost" aria-label="Next slide" title="Next slide (→)">${glyph(GLYPHS.next)}</button></span><span class="slides-zoom" role="group" aria-label="Zoom"><button id="zoom-out" class="ghost" title="Zoom out (${keys("−")})" aria-label="Zoom out">−</button><button id="zoom-fit" class="ghost" title="Fit (${keys("0")})" aria-label="Zoom to fit">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (${keys("+")})" aria-label="Zoom in">+</button></span><button id="mode" class="ghost" title="Edit (E)" aria-pressed="false" hidden>Edit</button><button id="format" class="ghost" title="Format (Enter)" aria-expanded="false" aria-controls="slides-inspector">${glyph(GLYPHS.format)} Format</button><button id="present" class="ghost primary">${icon("play")} Present</button><span class="slides-menu-anchor">${tool("more", "More", glyph(GLYPHS.more), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu end" id="more-menu" role="menu" aria-label="More" hidden>${EXPORTS.map(
+<div class="slides-bar-right"><span class="slides-counter" role="group" aria-label="Slide position"><button id="slide-previous" class="ghost" aria-label="Previous slide" title="Previous slide (←)">${glyph(GLYPHS.previous)}</button><span class="slides-menu-anchor"><button id="slide-count" class="ghost" aria-haspopup="menu" aria-expanded="false" title="Go to slide">1 / 1</button><div class="slides-menu" id="goto-menu" role="menu" aria-label="Go to slide" hidden></div></span><button id="slide-next" class="ghost" aria-label="Next slide" title="Next slide (→)">${glyph(GLYPHS.next)}</button></span><span class="slides-zoom" role="group" aria-label="Zoom"><button id="zoom-out" class="ghost" title="Zoom out (${keys("−")})" aria-label="Zoom out">−</button><button id="zoom-fit" class="ghost" title="Fit (${keys("0")})" aria-label="Zoom to fit">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (${keys("+")})" aria-label="Zoom in">+</button></span><button id="mode" class="ghost" title="Edit (E)" aria-pressed="false" hidden>Edit</button><button id="format" class="ghost" title="Format (Enter)" aria-expanded="false" aria-controls="slides-inspector">${glyph(GLYPHS.format)} Format</button><button id="present" class="ghost primary">${icon("play")} Present</button><span class="slides-menu-anchor">${tool("more", "More", glyph(GLYPHS.more), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu end" id="more-menu" role="menu" aria-label="More" hidden>${EXPORTS.map(
 		([format, name]) =>
 			`<button role="menuitem" data-export="${format}">Download as ${name}</button>`,
 	).join(
@@ -322,7 +325,7 @@ export async function mountSlidesClient(
 		pill = find("#position"),
 		notes = find<HTMLTextAreaElement>("#notes"),
 		status = find(".slides-status"),
-		saveMark = find(".slides-save"),
+		saveStatus = find(".editor-save-status"),
 		updates = find(".slides-updates");
 	const guides = document.createElement("div");
 	guides.className = "slides-guides";
@@ -585,28 +588,13 @@ export async function mountSlidesClient(
 		message(saveError || (editable ? "" : "View only"), !!saveError);
 		markSave();
 	}
-	/** The steady dot beside the status: whether the latest changes are stored. */
 	function markSave() {
-		const state = !canWrite()
-			? ""
-			: saveError
-				? "failed"
-				: saving
-					? "saving"
-					: dirty
-						? "pending"
-						: "saved";
-		saveMark.hidden = !state;
-		saveMark.dataset.state = state;
-		saveMark.title =
-			state === "failed"
-				? `Not saved. ${saveError}`
-				: state === "saving"
-					? "Saving…"
-					: state === "pending"
-						? "Changes not saved yet"
-						: "All changes saved";
-		saveMark.setAttribute("aria-label", saveMark.title);
+		showEditorSaveStatus(saveStatus, {
+			active: canWrite(),
+			dirty,
+			saving: !!saving,
+			error: saveError,
+		});
 	}
 	const canWrite = () => !!editable && editMode && available && !loading;
 	const active = () =>
@@ -740,10 +728,7 @@ export async function mountSlidesClient(
 		if (saving) return saving.then(() => (dirty || asked ? save(asked) : true));
 		clearTimeout(saveTimer);
 		saveTimer = undefined;
-		if (!dirty) {
-			if (asked && canWrite() && !saveError) message("Saved", false, 1600);
-			return Promise.resolve(true);
-		}
+		if (!dirty) return Promise.resolve(true);
 		if (asked) stuck = -1;
 		// A save never races a read that is about to change what it builds on,
 		// and a refused save is not sent again unchanged.
@@ -770,7 +755,6 @@ export async function mountSlidesClient(
 	}
 	async function send(asked: boolean) {
 		const sent = edits;
-		const slow = setTimeout(() => message("Saving…"), SAVE_SLOW_MS);
 		try {
 			const result = parse(
 				await sync.save(projectDeck(deck!), basis, read, asked),
@@ -804,8 +788,7 @@ export async function mountSlidesClient(
 				unsavedSince = Date.now();
 				void retainDraft();
 			}
-			if (asked && !dirty) message("Saved", false, 1600);
-			else quiet();
+			quiet();
 			return true;
 		} catch (error) {
 			if (destroyed) return false;
@@ -834,8 +817,6 @@ export async function mountSlidesClient(
 					"Your latest changes are not saved yet. They are kept on this device and saving will try again.";
 			quiet();
 			return false;
-		} finally {
-			clearTimeout(slow);
 		}
 	}
 	/** Save now rather than after the usual pause. */
@@ -3230,8 +3211,15 @@ export async function mountSlidesClient(
 		if (document.visibilityState === "hidden") void flush();
 	};
 	const onLeave = () => void flush();
+	const onOnline = () => {
+		markSave();
+		retryAt = 0;
+		scheduleSave();
+	};
 	document.addEventListener("visibilitychange", onHide);
 	window.addEventListener("pagehide", onLeave);
+	window.addEventListener("online", onOnline);
+	window.addEventListener("offline", markSave);
 
 	// ---- Bar, menus and panels ----
 
@@ -4024,6 +4012,8 @@ export async function mountSlidesClient(
 			thumbWatch?.disconnect();
 			window.removeEventListener("message", onMessage);
 			window.removeEventListener("pagehide", onLeave);
+			window.removeEventListener("online", onOnline);
+			window.removeEventListener("offline", markSave);
 			document.removeEventListener("visibilitychange", onHide);
 			document.removeEventListener("pointerdown", onOutside);
 			root.removeEventListener("keydown", onKeyDown);

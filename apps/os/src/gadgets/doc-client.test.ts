@@ -261,6 +261,8 @@ const patches = (test: ReturnType<typeof fixture>) =>
 		.map(([, args]) => (args as { patch: OutputPatch }).patch);
 const statusText = (root: HTMLElement) =>
 	root.querySelector(".doc-status")!.textContent;
+const saveStatus = (root: HTMLElement) =>
+	root.querySelector<HTMLElement>(".editor-save-status")!;
 
 describe("portable rich Doc client", () => {
 	it.each(["owner", "view"])(
@@ -508,8 +510,17 @@ describe("portable rich Doc client", () => {
 		const release = test.hold();
 		editor.commands.insertContentAt(1, "First ");
 		const saving = mounted.save();
-		await vi.advanceTimersByTimeAsync(1100);
-		expect(statusText(root)).toBe("Saving…");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(saveStatus(root).textContent).toBe("Saving…");
+		const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+		window.dispatchEvent(new Event("offline"));
+		expect(saveStatus(root)).toMatchObject({
+			textContent: "Offline",
+			role: "status",
+		});
+		expect(saveStatus(root).getAttribute("aria-label")).toBe("Save status");
+		online.mockReturnValue(true);
+		window.dispatchEvent(new Event("online"));
 		editor.commands.insertContentAt(1, "Second ");
 		void mounted.save();
 		void mounted.save();
@@ -524,9 +535,7 @@ describe("portable rich Doc client", () => {
 		expect(test.persisted().richText!.content[0]!.content![0]!.text).toBe(
 			"Second First Original",
 		);
-		expect(statusText(root)).toBe("Saved");
-		await vi.advanceTimersByTimeAsync(1400);
-		expect(statusText(root)).toBe("");
+		expect(saveStatus(root).textContent).toBe("Saved");
 	});
 	it("saves when the tab is hidden and on the save shortcut", async () => {
 		const test = fixture(),
@@ -537,7 +546,7 @@ describe("portable rich Doc client", () => {
 		expect(statusText(root)).toBe("");
 		editor.commands.insertContentAt(1, "Shortcut ");
 		expect(press(editor.view.dom, { key: "s", metaKey: true })).toBe(false);
-		await vi.waitFor(() => expect(statusText(root)).toBe("Saved"));
+		await vi.waitFor(() => expect(saveStatus(root).textContent).toBe("Saved"));
 		expect(saves(test)).toBe(2);
 	});
 	it("moves complete blocks from the keyboard with native undo and keeps table, tasks, details and embedded images", async () => {
@@ -1203,21 +1212,47 @@ describe("portable rich Doc client", () => {
 		});
 	});
 	describe("color, tables and shortcuts", () => {
-		it("colors and highlights the selected text from the palette", async () => {
-			const { root, editor } = await fixture().mount();
-			editor.commands.selectAll();
+		it("stores palette choices by name and migrates legacy colors on save", async () => {
+			const test = fixture();
+			const content = test.persisted();
+			content.richText.content[1]!.content![0]!.marks = [
+				{ type: "textStyle", attrs: { color: "#9065B0" } },
+				{ type: "highlight", attrs: { color: "#fbefc4" } },
+			];
+			test.content(content);
+			const { root, editor, mounted } = await test.mount();
+			expect(
+				root.querySelector('[data-color="palette:purple"] mark')?.textContent,
+			).toBe("Keep formatting");
+			expect(saves(test)).toBe(0);
+			editor.commands.setTextSelection({ from: 1, to: 9 });
 			click(root, "Color");
 			expect(root.querySelector(".doc-colors")!.hasAttribute("hidden")).toBe(
 				false,
 			);
 			click(root, "Text Red");
-			editor.commands.selectAll();
 			click(root, "Color");
 			click(root, "Highlight Yellow");
-			const json = JSON.stringify(editor.getJSON());
-			expect(json).toContain('"color":"#d44c47"');
-			expect(json).toContain('"color":"#fbefc4"');
-			expect(json).toContain('"type":"highlight"');
+			await mounted.save();
+			const paragraphs = test.persisted().richText.content;
+			expect(paragraphs[0]!.content![0]!.marks).toEqual(
+				expect.arrayContaining([
+					{
+						type: "textStyle",
+						attrs: expect.objectContaining({ color: "palette:red" }),
+					},
+					{ type: "highlight", attrs: { color: "palette:yellow" } },
+				]),
+			);
+			expect(paragraphs[1]!.content![0]!.marks).toEqual(
+				expect.arrayContaining([
+					{
+						type: "textStyle",
+						attrs: expect.objectContaining({ color: "palette:purple" }),
+					},
+					{ type: "highlight", attrs: { color: "palette:yellow" } },
+				]),
+			);
 			expect(root.querySelector(".doc-colors")!.hasAttribute("hidden")).toBe(
 				true,
 			);

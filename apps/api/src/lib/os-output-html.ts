@@ -1,4 +1,7 @@
-import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
+import {
+	documentColorCss,
+	richTextFromBlocks,
+} from "@tedix/api-contract/utils/os-document";
 /**
  * Print-friendly HTML rendering for Tedix OS output exports.
  *
@@ -104,9 +107,7 @@ export function renderRichTextNode(node: OsRichTextNode): string {
 					break;
 				case "highlight": {
 					const color = safeCssColor(
-						typeof mark.attrs?.color === "string"
-							? mark.attrs.color
-							: undefined,
+						documentColorCss(mark.attrs?.color, "highlight", "light"),
 					);
 					value = color
 						? `<mark style="background:${color}">${value}</mark>`
@@ -121,9 +122,7 @@ export function renderRichTextNode(node: OsRichTextNode): string {
 				}
 				case "textStyle": {
 					const color = safeCssColor(
-						typeof mark.attrs?.color === "string"
-							? mark.attrs.color
-							: undefined,
+						documentColorCss(mark.attrs?.color, "text", "light"),
 					);
 					const size = mark.attrs?.fontSize;
 					const family = mark.attrs?.fontFamily;

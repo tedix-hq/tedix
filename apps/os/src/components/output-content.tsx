@@ -1,5 +1,6 @@
 import "./output-views.css";
 import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
+import { documentColorCss } from "@tedix/api-contract/utils/os-document";
 import type {
 	OsOutputContent,
 	OsRichTextNode,
@@ -181,10 +182,7 @@ function RichNode({
 						<span
 							key={key}
 							style={{
-								color:
-									typeof mark.attrs?.color === "string"
-										? mark.attrs.color
-										: undefined,
+								color: documentColorCss(mark.attrs?.color, "text"),
 								fontSize:
 									typeof mark.attrs?.fontSize === "string" &&
 									/^\d+(?:\.\d+)?px$/.test(mark.attrs.fontSize)
@@ -205,10 +203,11 @@ function RichNode({
 						<mark
 							key={key}
 							style={{
-								background:
-									typeof mark.attrs?.color === "string"
-										? mark.attrs.color
-										: undefined,
+								backgroundColor: documentColorCss(
+									mark.attrs?.color ?? "palette:yellow",
+									"highlight",
+								),
+								color: "inherit",
 							}}
 						>
 							{child}

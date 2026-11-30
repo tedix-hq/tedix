@@ -65,6 +65,19 @@ try {
 			};
 		}, phone);
 	assert.equal((await coversScreen()).covered, false, `${label}: editor`);
+	const mode = frame.locator("#mode");
+	await mode.tap();
+	const saveStatus = frame.getByRole("status", { name: "Save status" });
+	await saveStatus.waitFor();
+	assert.equal(await saveStatus.textContent(), "Saved");
+	assert(
+		await saveStatus.evaluate((element) => {
+			const { left, right } = element.getBoundingClientRect();
+			return left >= 0 && right <= window.innerWidth;
+		}),
+		`${label}: save status fits inside the editor`,
+	);
+	await mode.tap();
 	if (shots) await page.screenshot({ path: `${shots}/${label}-editor.png` });
 
 	await frame.locator("#present").tap();
