@@ -28,6 +28,8 @@ import {
 	osGadgetCodeBlobs,
 	osWorkspaceProjects,
 	osWorkspaceResources,
+	osWorkspaceSkillDraftGrants,
+	osWorkspaceSkillDraftProposals,
 	osWorkspaceSummaries,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
@@ -64,7 +66,11 @@ import {
 	workspaceOutputIndex,
 } from "@tedix/db/schema/workspace-feed";
 import { projects } from "@tedix/db/schema/projects";
-import { osShareLinks, osReviewBatches } from "@tedix/db/schema/os-shares";
+import {
+	osShareLinks,
+	osReviewBatches,
+	osShareSkillReadGrants,
+} from "@tedix/db/schema/os-shares";
 import { osCollaborationProposals } from "@tedix/db/schema/os-workspaces";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
 import { workEvidence } from "@tedix/db/schema/work-items";
@@ -520,6 +526,149 @@ const READ_ONLY_CODE = `export default async (env) => {
 }`;
 
 describe("WorkspaceDO", () => {
+	test("moves skill collaboration receipts once and fences revoked replay after eviction", async () => {
+		await seedCore();
+		const pilot = { ...scope, workspaceId: "skill-collaboration-pilot" };
+		await seedWorkspaceRows([pilot]);
+		await testEnv.DB.batch(
+			[
+				osWorkspaceSkillDraftGrants,
+				osWorkspaceSkillDraftProposals,
+				osShareSkillReadGrants,
+			].map((table) => testEnv.DB.prepare(ddl(table))),
+		);
+		const db = createDbQueryClient(testEnv.DB);
+		const grant = {
+			...pilot,
+			memberId: "contributor",
+			resourceId: "research",
+			skillId: "skill",
+			enabled: true,
+			expiresAt: new Date(Date.now() + 60_000).toISOString(),
+			grantedBy: "owner",
+			updatedAt: "2026-11-01T00:00:00.000Z",
+		};
+		const { organizationId, workspaceId, resourceId, memberId, skillId } =
+			grant;
+		const proposal = {
+			organizationId,
+			workspaceId,
+			resourceId,
+			memberId,
+			skillId,
+			id: "saved-proposal",
+			sourceRevision: 4,
+			baseContent: "Original instructions",
+			content: "Draft instructions",
+			files: { "scripts/workflow.ts": "export default {}" },
+			reason: "Improve the review instructions",
+			payloadDigest: "saved-payload",
+			status: "pending" as const,
+			createdAt: grant.updatedAt,
+		};
+		const share = {
+			...pilot,
+			resourceId,
+			id: "saved-share-approval",
+			shareLinkId: "share",
+			gadgetId: "gadget",
+			revisionId: "app-revision",
+			providerResourceId: skillId,
+			slot: "research",
+			approvedByUserId: "owner",
+			approvedAt: grant.updatedAt,
+		};
+		await db.batch([
+			db.insert(osWorkspaceSkillDraftGrants).values(grant),
+			db.insert(osWorkspaceSkillDraftProposals).values(proposal),
+			db.insert(osShareSkillReadGrants).values(share),
+		]);
+		const ws = workspace(pilot);
+		const proposalTarget = { ...pilot, resourceId, proposalId: proposal.id };
+		const author = { ...proposalTarget, memberId, skillId };
+		const shareTarget = {
+			...pilot,
+			gadgetId: share.gadgetId,
+			shareLinkId: share.shareLinkId,
+		};
+		await expect(
+			ws.workspaceSkillCollaboration(pilot, {
+				operation: "submitProposal",
+				params: author,
+			}),
+		).resolves.toMatchObject({ allowed: true, proposal });
+		await expect(
+			ws.workspaceSkillCollaboration(pilot, {
+				operation: "getProposal",
+				params: proposalTarget,
+			}),
+		).resolves.toMatchObject({ sourceRevision: 4, memberId });
+		await expect(
+			ws.workspaceSkillCollaboration(pilot, {
+				operation: "getProposal",
+				params: { ...proposalTarget, memberId: "other-contributor" },
+			}),
+		).resolves.toBeUndefined();
+		await runInDurableObject(ws, async (instance) => {
+			await expect(
+				(instance as unknown as WorkspaceRpc).workspaceSkillCollaboration(
+					pilot,
+					{
+						operation: "getProposal",
+						params: { ...proposalTarget, workspaceId: scope.workspaceId },
+					},
+				),
+			).rejects.toThrow("outside this workspace");
+		});
+		await expect(
+			ws.workspaceSkillCollaboration(pilot, {
+				operation: "getShareGrant",
+				params: { ...shareTarget, slot: share.slot },
+			}),
+		).resolves.toMatchObject({ revisionId: share.revisionId });
+
+		await ws.workspaceSkillCollaboration(pilot, {
+			operation: "setGrant",
+			params: { ...grant, enabled: false },
+		});
+		await ws.workspaceSkillCollaboration(pilot, {
+			operation: "setShareGrants",
+			params: shareTarget,
+			grants: [],
+		});
+		await evictDurableObject(ws);
+		await expect(
+			ws.workspaceSkillCollaboration(pilot, {
+				operation: "submitProposal",
+				params: author,
+			}),
+		).resolves.toEqual({ allowed: false });
+		await expect(
+			ws.workspaceSkillCollaboration(pilot, {
+				operation: "getShareGrant",
+				params: { ...shareTarget, slot: share.slot },
+			}),
+		).resolves.toBeUndefined();
+		await expect(
+			ws.workspaceSkillCollaboration(pilot, {
+				operation: "getProposal",
+				params: { ...proposalTarget, memberId },
+			}),
+		).resolves.toMatchObject({ id: proposal.id, sourceRevision: 4 });
+		await ws.outputQuery(pilot, { op: "purge" });
+		await runInDurableObject(ws, async (instance) => {
+			await expect(
+				(instance as unknown as WorkspaceRpc).workspaceSkillCollaboration(
+					pilot,
+					{
+						operation: "setGrant",
+						params: grant,
+					},
+				),
+			).rejects.toThrow("permanently purged");
+		});
+	});
+
 	test("notification alarms survive failed delivery and eviction without keepalive postponement", async () => {
 		await seedCore();
 		const ws = workspace();

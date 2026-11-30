@@ -2,6 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { and, eq } from "drizzle-orm";
 import { env } from "cloudflare:workers";
 import { onTestFinished } from "vite-plus/test";
+import {
+	executeWorkspaceSkillCollaboration,
+	type WorkspaceSkillCollaborationRuntime,
+} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
@@ -80,7 +84,11 @@ export function workspaceOutputFixture(
 	const plans = new Map<string, DocumentTransfer[]>();
 	const excerpts = new Map<string, string>();
 	const transfers = new Map<string, DocumentTransferPackage>();
-	const runtime: WorkspaceOutputRuntime & DocumentTransferRuntime = {
+	const runtime: WorkspaceOutputRuntime &
+		DocumentTransferRuntime &
+		WorkspaceSkillCollaborationRuntime = {
+		workspaceSkillCollaboration: (scope, query) =>
+			executeWorkspaceSkillCollaboration(core, scope, query),
 		async prepareDocumentTransfer(scope, transfer) {
 			await initialize(scope);
 			const key = `${scope.organizationId}:${transfer.transferId}`;

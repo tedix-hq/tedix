@@ -213,6 +213,7 @@ const deleteGadget = adminOs.gadgets.delete.handler(
 			context,
 			{
 				kind: "gadget",
+				workspaceId: gadget.workspaceId,
 				id: gadget.id,
 				orgId: gadget.organizationId,
 				noun: "app",

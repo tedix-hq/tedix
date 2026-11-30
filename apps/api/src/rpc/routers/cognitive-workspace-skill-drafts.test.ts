@@ -1,3 +1,4 @@
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { WorkspaceSkillDraftInputSchema } from "@tedix/api-contract/schemas/cognitive";
@@ -76,6 +77,7 @@ function fixture() {
 		('${RESOURCE}','org-fixture','${WS}','tedix','tenant','skill','source','Research','user','owner','2026-01-01','2026-01-01'),
 		('${OTHER_RESOURCE}','org-fixture','${OTHER_WS}','tedix','tenant','skill','source','Research elsewhere','user','owner','2026-01-01','2026-01-01');
 	`);
+	workspaceOutputFixture(sqlite);
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade) as BaseContext["db"];
 	function client(

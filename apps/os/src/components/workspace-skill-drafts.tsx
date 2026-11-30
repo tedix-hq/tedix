@@ -585,6 +585,7 @@ function WorkspaceSkillDraftReviewBody(target: {
 			proposal.files?.["scripts/workflow.ts"] !== undefined ? (
 				<WorkspaceDraftTestPath
 					skillId={proposal.skillId}
+					sourceRevision={proposal.sourceRevision}
 					content={proposal.content}
 					workflow={proposal.files["scripts/workflow.ts"]}
 					reason={proposal.reason}
@@ -602,12 +603,14 @@ function WorkspaceSkillDraftReviewBody(target: {
  */
 function WorkspaceDraftTestPath({
 	skillId,
+	sourceRevision,
 	content,
 	workflow,
 	reason,
 	proposalId,
 }: {
 	skillId: string;
+	sourceRevision: number;
 	content: string;
 	workflow: string;
 	reason: string;
@@ -624,6 +627,10 @@ function WorkspaceDraftTestPath({
 			});
 			if (!result.entry)
 				throw new Error("The linked skill could not be loaded.");
+			if (result.entry.revision !== sourceRevision)
+				throw new Error(
+					"The linked skill changed. Ask the contributor to submit a draft based on the current version.",
+				);
 			return result.entry;
 		},
 		onSuccess: setBaseline,

@@ -2,6 +2,7 @@ import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { anyIds, changedRows, coreStore } from "../core-store/dialect";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
+import type { TenantStoreDb } from "./durable-sqlite/tenant-store";
 import type { DbQueryClient } from "../query-client";
 import { apiKeys as d1ApiKeys } from "../schema/api-keys";
 import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../schema/external-agent-identity";
@@ -75,8 +76,9 @@ export async function getOsShareGrantApprover(
 }
 
 export async function getOsShareSkillReadGrant(
-	db: DbQueryClient,
+	db: DbQueryClient | TenantStoreDb,
 	params: OsShareLinkScopeParams & {
+		workspaceId?: string;
 		gadgetId: string;
 		slot: string;
 	},
@@ -90,6 +92,9 @@ export async function getOsShareSkillReadGrant(
 				eq(osShareSkillReadGrants.organizationId, params.organizationId),
 				eq(osShareSkillReadGrants.shareLinkId, params.shareLinkId),
 				eq(osShareSkillReadGrants.gadgetId, params.gadgetId),
+				params.workspaceId === undefined
+					? undefined
+					: eq(osShareSkillReadGrants.workspaceId, params.workspaceId),
 				eq(osShareSkillReadGrants.slot, params.slot),
 				isNull(osShareSkillReadGrants.revokedAt),
 			),
@@ -98,9 +103,9 @@ export async function getOsShareSkillReadGrant(
 	return row;
 }
 
-export async function setOsShareSkillReadGrants(
-	db: DbQueryClient,
-	scope: OsShareLinkScopeParams,
+export function buildSetOsShareSkillReadGrantStatements(
+	db: DbQueryClient | TenantStoreDb,
+	scope: OsShareLinkScopeParams & { workspaceId?: string },
 	grants: readonly NewOsShareSkillReadGrantRow[],
 ) {
 	const osShareSkillReadGrants = coreTable(db, d1OsShareSkillReadGrants);
@@ -108,7 +113,9 @@ export async function setOsShareSkillReadGrants(
 		grants.some(
 			(grant) =>
 				grant.organizationId !== scope.organizationId ||
-				grant.shareLinkId !== scope.shareLinkId,
+				grant.shareLinkId !== scope.shareLinkId ||
+				(scope.workspaceId !== undefined &&
+					grant.workspaceId !== scope.workspaceId),
 		)
 	)
 		throw new Error("Share approval scope mismatch");
@@ -131,7 +138,7 @@ export async function setOsShareSkillReadGrants(
 		);
 	}
 	const size = coreStore(db) === "postgres" ? Math.max(unique.size, 1) : 6;
-	await db.batch([
+	return [
 		db
 			.update(osShareSkillReadGrants)
 			.set({ revokedAt: new Date().toISOString() })
@@ -139,6 +146,9 @@ export async function setOsShareSkillReadGrants(
 				and(
 					eq(osShareSkillReadGrants.organizationId, scope.organizationId),
 					eq(osShareSkillReadGrants.shareLinkId, scope.shareLinkId),
+					scope.workspaceId === undefined
+						? undefined
+						: eq(osShareSkillReadGrants.workspaceId, scope.workspaceId),
 				),
 			),
 		...chunkForBoundParams([...unique.values()], size).map((rows) =>
@@ -161,7 +171,15 @@ export async function setOsShareSkillReadGrants(
 					},
 				}),
 		),
-	]);
+	] as const;
+}
+
+export async function setOsShareSkillReadGrants(
+	db: DbQueryClient,
+	scope: OsShareLinkScopeParams & { workspaceId?: string },
+	grants: readonly NewOsShareSkillReadGrantRow[],
+) {
+	await db.batch(buildSetOsShareSkillReadGrantStatements(db, scope, grants));
 }
 
 export async function createOsShareLink(

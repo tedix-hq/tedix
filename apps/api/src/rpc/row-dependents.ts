@@ -5,6 +5,7 @@ import {
 	type RowDependentTargetKind,
 } from "@tedix/db/queries/row-dependents";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { workspaceSkillCollaboration } from "../services/workspace-skill-collaboration";
 import { requireOrgId } from "./org-scope";
 import { type BaseContext, createErrorWithData, ErrorCodes } from "./orpc";
 
@@ -17,6 +18,7 @@ export async function assertRowDependentsClear(
 	context: BaseContext,
 	target: {
 		kind: RowDependentTargetKind;
+		workspaceId?: string;
 		id: string;
 		/** The row's own organization; falls back to the caller's org. */
 		orgId?: string | null;
@@ -34,12 +36,28 @@ export async function assertRowDependentsClear(
 	 */
 	db?: DbQueryClient,
 ): Promise<RowDependent[]> {
-	const dependents = await listRowDependents(db ?? context.db, {
-		kind: target.kind,
-		id: target.id,
-		orgId: target.orgId ?? requireOrgId(context),
-		slug: target.slug ?? null,
-	});
+	const orgId = target.orgId ?? requireOrgId(context);
+	const readGrantCount =
+		target.kind === "gadget" && target.workspaceId
+			? await workspaceSkillCollaboration({
+					operation: "countShareGrants",
+					params: {
+						organizationId: orgId,
+						workspaceId: target.workspaceId,
+						gadgetId: target.id,
+					},
+				})
+			: undefined;
+	const dependents = await listRowDependents(
+		db ?? context.db,
+		{
+			kind: target.kind,
+			id: target.id,
+			orgId,
+			slug: target.slug ?? null,
+		},
+		readGrantCount,
+	);
 	const blocking = rowDependentsBlocking(dependents, acknowledged);
 	if (blocking.length === 0) return dependents;
 	throw createErrorWithData(

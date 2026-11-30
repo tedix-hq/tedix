@@ -25,6 +25,8 @@ export default defineConfig({
 				bindings: {
 					DO_JURISDICTION: "",
 					ENVIRONMENT: "test",
+					WORKSPACE_SKILL_COLLABORATION_PILOT:
+						"org_test/skill-collaboration-pilot",
 					CHANGE_RECORD_SIGNING_KEY: signingKey,
 				},
 				durableObjects: {

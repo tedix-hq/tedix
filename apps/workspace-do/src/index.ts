@@ -23,6 +23,11 @@ import {
 	relayCoreChanges,
 } from "@tedix/db/core-store/work-change";
 import type {
+	SkillCollaborationOperation,
+	SkillCollaborationQuery,
+	SkillCollaborationResult,
+} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import type {
 	DocumentTransfer,
 	DocumentTransferPackage,
 	OutputOperation,
@@ -275,6 +280,16 @@ export class InternalEntrypoint
 			stubFor(this.env, scope) as WorkspaceRpc & WorkspaceOutputRuntime
 		).refreshOutputProjection(scope, outputId);
 	}
+	workspaceSkillCollaboration<K extends SkillCollaborationOperation>(
+		scope: WorkspaceScope,
+		query: SkillCollaborationQuery<K>,
+	): Promise<SkillCollaborationResult<K>> {
+		return stubFor(this.env, scope).workspaceSkillCollaboration<K>(
+			scope,
+			query,
+		);
+	}
+
 	outputQuery<K extends OutputOperation>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,

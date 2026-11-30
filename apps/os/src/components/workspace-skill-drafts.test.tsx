@@ -568,6 +568,21 @@ describe("workspace skill draft safety and usability", () => {
 		expect(harness.propose).not.toHaveBeenCalled();
 	});
 
+	it("requires owners to use the draft's reviewed source revision", async () => {
+		harness.permissions = ["team:manage", "tedis:update"];
+		harness.listProposals.mockResolvedValue({
+			proposals: [receipt().proposal],
+		});
+		harness.getSource.mockResolvedValue({ entry: { ...source, revision: 5 } });
+		await mount();
+		await click(button("View pending draft"));
+		await click(button("Test and adopt this draft"));
+		expect(document.body.textContent).toContain(
+			"Ask the contributor to submit a draft based on the current version.",
+		);
+		expect(document.body.textContent).not.toContain("from a workspace draft");
+	});
+
 	it("distinguishes unavailable saved history from an empty list and retries the read", async () => {
 		harness.listProposals.mockRejectedValueOnce(
 			new Error("Service unavailable"),

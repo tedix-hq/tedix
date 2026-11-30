@@ -1008,12 +1008,13 @@ async function listGadgetDependents(
 	db: DbQueryClient,
 	orgId: string,
 	gadgetId: string,
+	readGrantCount?: number,
 ): Promise<RowDependent[]> {
 	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const osShareSkillReadGrants = coreTable(db, d1OsShareSkillReadGrants);
 	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
-	const [openProposals, shares, readGrants, liveExecutions] = await db.batch([
+	const [openProposals, shares, liveExecutions] = await db.batch([
 		db
 			.select({ count: sql<number>`count(*)`.mapWith(Number) })
 			.from(osCollaborationProposals)
@@ -1034,16 +1035,6 @@ async function listGadgetDependents(
 					eq(osShareLinks.resourceType, "gadget"),
 					eq(osShareLinks.resourceId, gadgetId),
 					isNull(osShareLinks.revokedAt),
-				),
-			),
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(osShareSkillReadGrants)
-			.where(
-				and(
-					eq(osShareSkillReadGrants.organizationId, orgId),
-					eq(osShareSkillReadGrants.gadgetId, gadgetId),
-					isNull(osShareSkillReadGrants.revokedAt),
 				),
 			),
 		db
@@ -1077,7 +1068,21 @@ async function listGadgetDependents(
 			lastSeenAt: null,
 			blocksArchive: true,
 		});
-	const grants = readGrants[0]?.count ?? 0;
+	const grants =
+		readGrantCount ??
+		(
+			await db
+				.select({ count: sql<number>`count(*)`.mapWith(Number) })
+				.from(osShareSkillReadGrants)
+				.where(
+					and(
+						eq(osShareSkillReadGrants.organizationId, orgId),
+						eq(osShareSkillReadGrants.gadgetId, gadgetId),
+						isNull(osShareSkillReadGrants.revokedAt),
+					),
+				)
+		)[0]?.count ??
+		0;
 	if (grants > 0)
 		dependents.push({
 			key: "grants:skill-read",
@@ -1105,6 +1110,7 @@ async function listGadgetDependents(
 export async function listRowDependents(
 	db: DbQueryClient,
 	target: RowDependentTarget,
+	gadgetSkillReadGrantCount?: number,
 ): Promise<RowDependent[]> {
 	switch (target.kind) {
 		case "tedi": {
@@ -1136,7 +1142,12 @@ export async function listRowDependents(
 		}
 		case "gadget": {
 			if (!target.orgId) return [];
-			return listGadgetDependents(db, target.orgId, target.id);
+			return listGadgetDependents(
+				db,
+				target.orgId,
+				target.id,
+				gadgetSkillReadGrantCount,
+			);
 		}
 	}
 }

@@ -23,8 +23,8 @@ import {
 	restrictOsShareLink,
 	revokeOsShareLink,
 	updateOsShareLinkSettings,
-	setOsShareSkillReadGrants,
 } from "@tedix/db/queries/os-shares";
+import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
 import {
 	findTedixPersonByEmail,
 	listOsWorkspaceOrganizationMemberRoles,
@@ -960,11 +960,16 @@ const sharesUpdate = audienceOs.shares.update.handler(
 				"This link was deleted. Make a new link instead.",
 			);
 		if (guestGrants !== undefined)
-			await setOsShareSkillReadGrants(
-				db,
-				{ organizationId, shareLinkId: current.id },
-				guestGrants,
-			);
+			await workspaceSkillCollaboration({
+				operation: "setShareGrants",
+				params: {
+					organizationId,
+					workspaceId: guestGrants.workspaceId,
+					gadgetId: guestGrants.gadgetId,
+					shareLinkId: current.id,
+				},
+				grants: guestGrants.grants,
+			});
 		if (endSessions || guestGrants !== undefined)
 			await cutShareLinkAppSessions(context, db, result.share);
 		return {
@@ -1055,6 +1060,20 @@ const sharesDelete = audienceOs.shares.delete.handler(
 				shareLinkId: row.id,
 			});
 			if (revoked) await cutShareLinkAppSessions(context, db, revoked);
+		}
+		if (row.resourceType === "gadget") {
+			const workspaceId = await linkWorkspaceId(db, row);
+			if (workspaceId)
+				await workspaceSkillCollaboration({
+					operation: "setShareGrants",
+					params: {
+						organizationId,
+						workspaceId,
+						gadgetId: row.resourceId,
+						shareLinkId: row.id,
+					},
+					grants: [],
+				});
 		}
 		const removed = await deleteOsShareLink(db, {
 			organizationId,

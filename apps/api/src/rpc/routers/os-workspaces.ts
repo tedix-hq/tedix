@@ -517,6 +517,7 @@ const gadgetsArchive = authorOs.gadgets.archive.handler(
 			context,
 			{
 				kind: "gadget",
+				workspaceId: gadget.workspaceId,
 				id: gadget.id,
 				orgId: gadget.organizationId,
 				noun: "app",

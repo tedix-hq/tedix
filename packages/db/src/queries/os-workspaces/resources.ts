@@ -20,7 +20,7 @@ export interface OsWorkspaceSkillDraftGrantIdentity extends OsWorkspaceResourceI
 }
 
 export async function getOsWorkspaceSkillDraftGrant(
-	db: DbQueryClient,
+	db: DbQueryClient | TenantStoreDb,
 	params: OsWorkspaceSkillDraftGrantIdentity,
 ) {
 	const osWorkspaceSkillDraftGrants = coreTable(
@@ -43,7 +43,7 @@ export async function getOsWorkspaceSkillDraftGrant(
 }
 
 export async function setOsWorkspaceSkillDraftGrant(
-	db: DbQueryClient,
+	db: DbQueryClient | TenantStoreDb,
 	grant: typeof d1OsWorkspaceSkillDraftGrants.$inferInsert,
 ) {
 	const osWorkspaceSkillDraftGrants = coreTable(
@@ -80,8 +80,11 @@ export interface OsWorkspaceResourceScope {
 }
 
 export async function getOsWorkspaceSkillDraftProposal(
-	db: DbQueryClient,
-	input: OsWorkspaceResourceIdentity & { proposalId: string },
+	db: DbQueryClient | TenantStoreDb,
+	input: OsWorkspaceResourceIdentity & {
+		proposalId: string;
+		memberId?: string;
+	},
 ) {
 	const osWorkspaceSkillDraftProposals = coreTable(
 		db,
@@ -96,6 +99,9 @@ export async function getOsWorkspaceSkillDraftProposal(
 				eq(osWorkspaceSkillDraftProposals.workspaceId, input.workspaceId),
 				eq(osWorkspaceSkillDraftProposals.resourceId, input.resourceId),
 				eq(osWorkspaceSkillDraftProposals.id, input.proposalId),
+				input.memberId === undefined
+					? undefined
+					: eq(osWorkspaceSkillDraftProposals.memberId, input.memberId),
 			),
 		)
 		.limit(1);
@@ -103,7 +109,7 @@ export async function getOsWorkspaceSkillDraftProposal(
 }
 
 export async function createOsWorkspaceSkillDraftProposal(
-	db: DbQueryClient,
+	db: DbQueryClient | TenantStoreDb,
 	proposal: typeof d1OsWorkspaceSkillDraftProposals.$inferInsert,
 ) {
 	const osWorkspaceSkillDraftProposals = coreTable(
@@ -121,22 +127,23 @@ export async function createOsWorkspaceSkillDraftProposal(
 }
 
 export async function listOsWorkspaceSkillDraftProposals(
-	db: DbQueryClient,
+	db: DbQueryClient | TenantStoreDb,
 	input: OsWorkspaceResourceIdentity & { memberId?: string },
 ) {
 	const osWorkspaceSkillDraftProposals = coreTable(
 		db,
 		d1OsWorkspaceSkillDraftProposals,
 	);
-	return db
-		.select({
-			id: osWorkspaceSkillDraftProposals.id,
-			memberId: osWorkspaceSkillDraftProposals.memberId,
-			sourceRevision: osWorkspaceSkillDraftProposals.sourceRevision,
-			reason: osWorkspaceSkillDraftProposals.reason,
-			createdAt: osWorkspaceSkillDraftProposals.createdAt,
-			status: osWorkspaceSkillDraftProposals.status,
-		})
+	const fields = {
+		id: osWorkspaceSkillDraftProposals.id,
+		memberId: osWorkspaceSkillDraftProposals.memberId,
+		sourceRevision: osWorkspaceSkillDraftProposals.sourceRevision,
+		reason: osWorkspaceSkillDraftProposals.reason,
+		createdAt: osWorkspaceSkillDraftProposals.createdAt,
+		status: osWorkspaceSkillDraftProposals.status,
+	};
+	const select = "batch" in db ? db.select(fields) : db.select(fields);
+	return select
 		.from(osWorkspaceSkillDraftProposals)
 		.where(
 			and(
@@ -156,7 +163,7 @@ export async function listOsWorkspaceSkillDraftProposals(
 }
 
 export async function withdrawOsWorkspaceSkillDraftProposal(
-	db: DbQueryClient,
+	db: DbQueryClient | TenantStoreDb,
 	input: OsWorkspaceSkillDraftGrantIdentity & {
 		proposalId: string;
 		now: string;

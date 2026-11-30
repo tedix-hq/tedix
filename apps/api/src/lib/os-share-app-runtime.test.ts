@@ -1464,7 +1464,7 @@ describe("owner-approved guest skill reads", () => {
 				})
 			).status,
 		).toBe(404);
-		const grants = await prepareGuestSkillReadGrants(f.context, f.row, [
+		const { grants } = await prepareGuestSkillReadGrants(f.context, f.row, [
 			"research",
 		]);
 		await setOsShareSkillReadGrants(f.db, f.scope, grants);
@@ -1580,7 +1580,8 @@ describe("owner-approved guest skill reads", () => {
 			await setOsShareSkillReadGrants(
 				f.db,
 				f.scope,
-				await prepareGuestSkillReadGrants(f.context, f.row, ["research"]),
+				(await prepareGuestSkillReadGrants(f.context, f.row, ["research"]))
+					.grants,
 			);
 			const id = crypto.randomUUID();
 			await f.db.insert(osGadgetRevisions).values({
@@ -1620,7 +1621,8 @@ describe("owner-approved guest skill reads", () => {
 		await setOsShareSkillReadGrants(
 			f.db,
 			f.scope,
-			await prepareGuestSkillReadGrants(f.context, f.row, ["research"]),
+			(await prepareGuestSkillReadGrants(f.context, f.row, ["research"]))
+				.grants,
 		);
 		const scope = { ...f.scope };
 		if (change === "other organization") scope.organizationId = "other-org";

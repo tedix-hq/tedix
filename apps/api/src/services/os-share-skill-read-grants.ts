@@ -2,10 +2,8 @@ import {
 	getMemberByUserId,
 	getMemberByCanonicalUserId,
 } from "@tedix/db/queries/organization-members";
-import {
-	getOsShareSkillReadGrant,
-	getOsShareGrantApprover,
-} from "@tedix/db/queries/os-shares";
+import { getOsShareGrantApprover } from "@tedix/db/queries/os-shares";
+import { workspaceSkillCollaboration } from "./workspace-skill-collaboration";
 import {
 	getOsGadget,
 	getOsGadgetRevision,
@@ -41,8 +39,11 @@ export async function approvedGuestSkillRead(
 	slot: string,
 	resources?: readonly OsWorkspaceResourceRow[],
 ) {
-	const grant = await getOsShareSkillReadGrant(db, { ...scope, slot });
-	if (!grant || grant.workspaceId !== scope.workspaceId) return null;
+	const grant = await workspaceSkillCollaboration({
+		operation: "getShareGrant",
+		params: { ...scope, slot },
+	});
+	if (!grant) return null;
 	// The stored revision records what the owner approved. Code edits may keep
 	// that approval only when both revisions grant exactly the same skill read.
 	const revisionIds = [...new Set([grant.revisionId, scope.revisionId])];
@@ -184,7 +185,7 @@ export async function prepareGuestSkillReadGrants(
 		status: "active",
 		limit: 200,
 	});
-	return slots.map((slot) => {
+	const grants = slots.map((slot) => {
 		const resource = resources.find(
 			(row) =>
 				row.slot === slot &&
@@ -222,4 +223,5 @@ export async function prepareGuestSkillReadGrants(
 			revokedAt: null,
 		};
 	});
+	return { workspaceId: app.workspaceId, gadgetId: app.id, grants };
 }

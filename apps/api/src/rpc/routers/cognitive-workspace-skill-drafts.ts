@@ -2,15 +2,9 @@ import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { validateSkillInput } from "@tedix/db/queries/cognitive/skill-validation";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/organization-members";
-import {
-	getOsWorkspaceResource,
-	getOsWorkspaceSkillDraftGrant,
-	setOsWorkspaceSkillDraftGrant,
-	createOsWorkspaceSkillDraftProposal,
-	getOsWorkspaceSkillDraftProposal,
-	listOsWorkspaceSkillDraftProposals,
-	withdrawOsWorkspaceSkillDraftProposal,
-} from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import type { SkillCollaborationQuery } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
@@ -92,17 +86,24 @@ async function requireLinkedSkill(
 	return { workspace, resource, skill };
 }
 
+function canReviewDrafts(
+	context: BaseContext,
+	actor: Awaited<ReturnType<typeof requireMember>>,
+) {
+	return (
+		context.authType === "user" &&
+		!context.tediId &&
+		!context.externalAgentPrincipalId &&
+		actor.kind === "human" &&
+		["owner", "admin"].includes(actor.role)
+	);
+}
+
 function assertHumanDraftAdministrator(
 	context: BaseContext,
 	actor: Awaited<ReturnType<typeof requireMember>>,
 ) {
-	if (
-		context.authType !== "user" ||
-		context.tediId ||
-		context.externalAgentPrincipalId ||
-		actor.kind !== "human" ||
-		!["owner", "admin"].includes(actor.role)
-	)
+	if (!canReviewDrafts(context, actor))
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"An active human owner or administrator is required to manage workspace skill draft access",
@@ -128,11 +129,14 @@ export const skillsGetWorkspaceDraftGrant = authedSkills.getWorkspaceDraftGrant
 			member = targetMember;
 		}
 		const { skill } = await requireLinkedSkill(context, input);
-		const grant = await getOsWorkspaceSkillDraftGrant(context.db, {
-			organizationId: member.organizationId,
-			memberId: member.id,
-			workspaceId: input.workspaceId,
-			resourceId: input.resourceId,
+		const grant = await workspaceSkillCollaboration({
+			operation: "getGrant",
+			params: {
+				organizationId: member.organizationId,
+				memberId: member.id,
+				workspaceId: input.workspaceId,
+				resourceId: input.resourceId,
+			},
 		});
 		return {
 			grant: grant ?? null,
@@ -172,16 +176,19 @@ export const skillsSetWorkspaceDraftGrant = authedSkills.setWorkspaceDraftGrant
 				"Draft access must expire within 30 days",
 			);
 		const { skill } = await requireLinkedSkill(context, input);
-		const grant = await setOsWorkspaceSkillDraftGrant(context.db, {
-			organizationId: actor.organizationId,
-			memberId: input.memberId,
-			workspaceId: input.workspaceId,
-			resourceId: input.resourceId,
-			skillId: skill.id,
-			enabled: input.enabled,
-			expiresAt: new Date(expiresAt).toISOString(),
-			grantedBy: actor.id,
-			updatedAt: new Date().toISOString(),
+		const grant = await workspaceSkillCollaboration({
+			operation: "setGrant",
+			params: {
+				organizationId: actor.organizationId,
+				memberId: input.memberId,
+				workspaceId: input.workspaceId,
+				resourceId: input.resourceId,
+				skillId: skill.id,
+				enabled: input.enabled,
+				expiresAt: new Date(expiresAt).toISOString(),
+				grantedBy: actor.id,
+				updatedAt: new Date().toISOString(),
+			},
 		});
 		await emitAuditEvent(context.db, {
 			organizationId: actor.organizationId,
@@ -210,11 +217,14 @@ export const skillsProposeWorkspaceRevision =
 				context,
 				input,
 			);
-			const grant = await getOsWorkspaceSkillDraftGrant(context.db, {
-				organizationId: member.organizationId,
-				memberId: member.id,
-				workspaceId: workspace.id,
-				resourceId: resource.id,
+			const grant = await workspaceSkillCollaboration({
+				operation: "getGrant",
+				params: {
+					organizationId: member.organizationId,
+					memberId: member.id,
+					workspaceId: workspace.id,
+					resourceId: resource.id,
+				},
 			});
 			if (
 				!grant?.enabled ||
@@ -251,11 +261,12 @@ export const skillsProposeWorkspaceRevision =
 				resourceId: resource.id,
 				proposalId: input.requestId,
 			};
-			let proposal = await getOsWorkspaceSkillDraftProposal(
-				context.db,
-				identity,
-			);
-			if (!proposal) {
+			const saved = await workspaceSkillCollaboration({
+				operation: "getProposal",
+				params: identity,
+			});
+			let newProposal: SkillCollaborationQuery<"submitProposal">["params"]["newProposal"];
+			if (!saved) {
 				if (skill.revision !== input.expectedSourceRevision)
 					throw createError(
 						ErrorCodes.CONFLICT,
@@ -287,7 +298,7 @@ export const skillsProposeWorkspaceRevision =
 					),
 					"error",
 				);
-				proposal = await createOsWorkspaceSkillDraftProposal(context.db, {
+				newProposal = {
 					id: input.requestId,
 					organizationId: member.organizationId,
 					memberId: member.id,
@@ -303,8 +314,23 @@ export const skillsProposeWorkspaceRevision =
 					payloadDigest,
 					createdAt: new Date().toISOString(),
 					status: "pending",
-				});
+				};
 			}
+			const submitted = await workspaceSkillCollaboration({
+				operation: "submitProposal",
+				params: {
+					...identity,
+					memberId: member.id,
+					skillId: skill.id,
+					newProposal,
+				},
+			});
+			if (!submitted.allowed)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Ask an owner or administrator for draft access to this workspace skill",
+				);
+			const { proposal } = submitted;
 			if (
 				!proposal ||
 				proposal.memberId !== member.id ||
@@ -349,12 +375,13 @@ export const skillsListWorkspaceDraftProposals =
 			const member = await requireMember(context);
 			await requireWorkspace(context, input.workspaceId);
 			return {
-				proposals: await listOsWorkspaceSkillDraftProposals(context.db, {
-					organizationId: member.organizationId,
-					...input,
-					...(["owner", "admin"].includes(member.role)
-						? {}
-						: { memberId: member.id }),
+				proposals: await workspaceSkillCollaboration({
+					operation: "listProposals",
+					params: {
+						organizationId: member.organizationId,
+						...input,
+						memberId: canReviewDrafts(context, member) ? undefined : member.id,
+					},
 				}),
 			};
 		});
@@ -365,15 +392,15 @@ export const skillsGetWorkspaceDraftProposal =
 		.handler(async ({ input, context }) => {
 			const member = await requireMember(context);
 			await requireWorkspace(context, input.workspaceId);
-			const proposal = await getOsWorkspaceSkillDraftProposal(context.db, {
-				organizationId: member.organizationId,
-				...input,
+			const proposal = await workspaceSkillCollaboration({
+				operation: "getProposal",
+				params: {
+					organizationId: member.organizationId,
+					...input,
+					memberId: canReviewDrafts(context, member) ? undefined : member.id,
+				},
 			});
-			if (
-				!proposal ||
-				(proposal.memberId !== member.id &&
-					!["owner", "admin"].includes(member.role))
-			)
+			if (!proposal)
 				throw createError(ErrorCodes.NOT_FOUND, "Draft proposal not found");
 			return {
 				proposal,
@@ -396,18 +423,12 @@ export const skillsWithdrawWorkspaceDraftProposal =
 				memberId: member.id,
 				...input,
 			};
-			const existing = await getOsWorkspaceSkillDraftProposal(
-				context.db,
-				identity,
-			);
-			if (!existing || existing.memberId !== member.id)
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					"Your draft proposal was not found",
-				);
-			const proposal = await withdrawOsWorkspaceSkillDraftProposal(context.db, {
-				...identity,
-				now: new Date().toISOString(),
+			const proposal = await workspaceSkillCollaboration({
+				operation: "withdrawProposal",
+				params: {
+					...identity,
+					now: new Date().toISOString(),
+				},
 			});
 			if (!proposal)
 				throw createError(

@@ -54,6 +54,16 @@ import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
+	executeWorkspaceSkillCollaboration,
+	importWorkspaceSkillCollaboration,
+	purgeWorkspaceSkillCollaboration,
+	readWorkspaceSkillCollaborationSource,
+	type SkillCollaborationOperation,
+	type SkillCollaborationQuery,
+	type SkillCollaborationResult,
+	type WorkspaceSkillCollaborationRuntime,
+} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import {
 	executeOutputQuery,
 	type OutputQuery,
 	type OutputQueryResult,
@@ -66,6 +76,7 @@ import {
 	purgeWorkspaceDocuments,
 	initializeWorkspaceDirectory,
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getOrganizationAgentDefaults } from "@tedix/db/queries/organizations";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
@@ -1066,6 +1077,64 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		});
 	}
 
+	async workspaceSkillCollaboration<K extends SkillCollaborationOperation>(
+		scope: WorkspaceScope,
+		query: SkillCollaborationQuery<K>,
+	): Promise<SkillCollaborationResult<K>> {
+		return withWorkspaceCoreStore<SkillCollaborationResult<K>>(
+			this.env,
+			this.ctx,
+			async () => {
+				this.bindScope(scope);
+				await this.#initializeOutputs(scope);
+				return this.#writeOutputs(async () => {
+					const owner = this.db as TenantStoreDb;
+					const source = coreQueryDb(this.env);
+					const operation = query as SkillCollaborationQuery;
+					if (
+						operation.operation === "setShareGrants" &&
+						operation.grants.length
+					) {
+						const link = await getScopedOsShareLink(source, operation.params);
+						if (
+							!link ||
+							link.revokedAt ||
+							link.disabledAt ||
+							link.resourceType !== "gadget" ||
+							link.resourceId !== operation.params.gadgetId ||
+							link.role !== "use" ||
+							link.access !== "anyone_with_link" ||
+							link.policyMaxRole === "viewer" ||
+							(link.expiresAt && Date.parse(link.expiresAt) <= Date.now())
+						)
+							throw new Error(
+								"Share link is no longer eligible for skill reads",
+							);
+					}
+					const authorityKey = "workspace-skill-collaboration-owner";
+					if (this.#store.get(authorityKey))
+						return executeWorkspaceSkillCollaboration<K>(owner, scope, query);
+
+					if (
+						this.env.WORKSPACE_SKILL_COLLABORATION_PILOT !==
+						`${scope.organizationId}/${scope.workspaceId}`
+					)
+						return executeWorkspaceSkillCollaboration<K>(source, scope, query);
+
+					const snapshot = await readWorkspaceSkillCollaborationSource(
+						source,
+						scope,
+					);
+					this.ctx.storage.transactionSync(() => {
+						importWorkspaceSkillCollaboration(owner, snapshot);
+						this.#store.put(authorityKey, true);
+					});
+					return executeWorkspaceSkillCollaboration<K>(owner, scope, query);
+				});
+			},
+		);
+	}
+
 	async outputQuery<K extends OutputQuery["op"]>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
@@ -1093,6 +1162,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					await this.#publishSerial;
 					this.ctx.storage.transactionSync(() => {
 						purgeWorkspaceDocuments(this.db as TenantStoreDb, scope);
+						purgeWorkspaceSkillCollaboration(this.db as TenantStoreDb, scope);
 						this.#store.delete("pending-output-projections");
 						for (const [key] of this.ctx.storage.kv.list({
 							prefix: "output-excerpt:",
@@ -7358,6 +7428,7 @@ export interface WorkspaceRpc extends DocumentTransferRuntime {
 		scope: WorkspaceScope,
 		outputId: string,
 	): Promise<void>;
+	workspaceSkillCollaboration: WorkspaceSkillCollaborationRuntime["workspaceSkillCollaboration"];
 	outputQuery<K extends OutputQuery["op"]>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
