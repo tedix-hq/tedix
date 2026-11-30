@@ -73,7 +73,7 @@ outside the `main-certification` group. Its `Hosted suite` aggregate is not
 `Main CI`, so neither Ship nor the push gate reads it.
 
 - After deploy: the deployment owner sends a `repository_dispatch` event
-  with type `post-deploy`. The hourly schedule also starts a watch run. Each reads
+  with type `post-deploy`. The run reads
   `deployedSha` from the api, os and builder `/health` endpoints. Ship deploys
   only the services a commit changes, so the live commit is the newest report
   that the other reports are ancestors of. When the dispatch payload certifies

@@ -1,6 +1,6 @@
 // Hosted test runs that never gate a deploy: affected tests after a commit is
-// live, and the full suite nightly. `plan` reads the deployed commit from the
-// service health endpoints on the hourly schedule, tests each live commit
+// live, and the full suite nightly. On a post-deploy dispatch `plan` reads the
+// deployed commit from the service health endpoints, tests each live commit
 // once, and selects the jobs. A post-deploy dispatch's client payload
 // ({sha, surfaces}) is trusted release evidence for releases no public health
 // endpoint reports, such as a Worker-only ship. It never touches the push gate
@@ -233,9 +233,7 @@ async function watchedSha(env, live) {
 export async function plan(env = process.env) {
 	const nightly =
 		env.EVENT_NAME === "schedule" && env.SCHEDULE === NIGHTLY_CRON;
-	const watching =
-		(env.EVENT_NAME === "schedule" && !nightly) ||
-		env.EVENT_NAME === "repository_dispatch";
+	const watching = env.EVENT_NAME === "repository_dispatch";
 	const full = nightly || env.INPUT_FULL === "true";
 	const urls = env.HEALTH_URLS.split(/\s+/).filter(Boolean);
 	const evidence = releaseEvidence(parseJson(env.CLIENT_PAYLOAD));

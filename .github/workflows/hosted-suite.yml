@@ -1,7 +1,9 @@
 name: Hosted tests after deploy and nightly
 
-# Tests that never gate a deploy. A post-deploy notification and the hourly
-# schedule read the live commit from api/os/builder health and test it once.
+# Tests that never gate a deploy. A post-deploy notification reads the live
+# commit from api/os/builder health and tests it once. A missed notification
+# is covered by the next deploy's run, which re-tests every change since the
+# last passing run, and by the nightly full suite.
 # The notification's client_payload ({sha, surfaces}) certifies releases no
 # public health endpoint reports, e.g. a Worker-only ship. Each night the full
 # suite runs at main's tip. The deployment owner sends
@@ -16,7 +18,6 @@ on:
     types: [post-deploy]
   schedule:
     - cron: "17 2 * * *"
-    - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
       sha:
