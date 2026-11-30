@@ -1175,24 +1175,8 @@
 	}
 }
 
-/* A hairline along the top edge of present mode: how far through the deck. */
-.slides-present-progress {
-	position: absolute;
-	inset: 0 0 auto;
-	height: 3px;
-	background: var(--color-kumo-brand);
-	transform-origin: left;
-	pointer-events: none;
-}
-
 .slides-present-stage {
 	touch-action: pan-y;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.slides-present-progress {
-		transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
-	}
 }
 
 .slides-present-body {

@@ -137,6 +137,48 @@ function DialogSurface({
 	);
 }
 
+/*
+ * A full-bleed modal for stage-themed takeovers such as present mode: the same
+ * Base UI popup (focus trap, Escape, scroll lock, focus return) without the
+ * card, backdrop or drawer swipe. The caller supplies the surface classes.
+ */
+function DialogStage({
+	children,
+	className,
+	container,
+	...props
+}: Omit<
+	React.ComponentProps<typeof Drawer.Popup>,
+	"children" | "className" | "render"
+> & {
+	children?: React.ReactNode;
+	className?: string;
+	container?: React.ComponentProps<typeof Drawer.Portal>["container"];
+}) {
+	const opener = useRef<HTMLElement | null>(null);
+	return (
+		<Drawer.Portal container={container}>
+			<Drawer.Viewport
+				data-base-ui-swipe-ignore=""
+				className="fixed inset-0 z-(--tedix-layer-overlay)"
+			>
+				<Drawer.Popup
+					data-slot="dialog-stage"
+					render={<div />}
+					finalFocus={() =>
+						opener.current?.isConnected ? opener.current : true
+					}
+					className={cn("fixed inset-0 outline-none", className)}
+					{...props}
+				>
+					<RememberOpener opener={opener} returnOnUnmount />
+					{children}
+				</Drawer.Popup>
+			</Drawer.Viewport>
+		</Drawer.Portal>
+	);
+}
+
 function Dialog(props: LayerDialogRootProps) {
 	return <LayerDialog.Root {...props} />;
 }
@@ -160,14 +202,30 @@ function DialogTrigger({
  */
 function RememberOpener({
 	opener,
+	returnOnUnmount = false,
 }: {
 	opener: React.RefObject<HTMLElement | null>;
+	returnOnUnmount?: boolean;
 }) {
 	useLayoutEffect(() => {
 		const active = document.activeElement;
 		opener.current =
 			active instanceof HTMLElement && active !== document.body ? active : null;
 	}, [opener]);
+	// A stage that is unmounted outright (not closed through `open`) never runs
+	// Base UI's final focus, so hand focus back when it was dropped on <body>.
+	useLayoutEffect(
+		() => () => {
+			const target = opener.current;
+			if (
+				returnOnUnmount &&
+				target?.isConnected &&
+				(!document.activeElement || document.activeElement === document.body)
+			)
+				target.focus();
+		},
+		[opener, returnOnUnmount],
+	);
 	return null;
 }
 
@@ -271,6 +329,7 @@ export {
 	DialogDescription,
 	DialogFooter,
 	DialogHeader,
+	DialogStage,
 	DialogSurface,
 	DialogTitle,
 	DialogTrigger,

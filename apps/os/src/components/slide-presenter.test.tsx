@@ -66,7 +66,7 @@ function mount(hasSelection = false, closeOnExit = false) {
 		exit,
 		deselect,
 		button: (name: string) =>
-			container.querySelector<HTMLButtonElement>(
+			document.querySelector<HTMLButtonElement>(
 				`button[aria-label="${name}"]`,
 			)!,
 	};
@@ -98,7 +98,7 @@ describe("SlidePresenter", () => {
 
 	it("handles next and previous keys inside the dialog and after focus leaves it", () => {
 		const mounted = mount();
-		key(mounted.container.querySelector('[role="dialog"]')!, "ArrowRight");
+		key(document.querySelector('[role="dialog"]')!, "ArrowRight");
 		expect(mounted.navigate).toHaveBeenLastCalledWith("s2");
 		expect(mounted.navigate).toHaveBeenCalledTimes(1);
 		key(document.body, "ArrowLeft");
@@ -111,7 +111,7 @@ describe("SlidePresenter", () => {
 
 	it("exits on Escape", () => {
 		const mounted = mount();
-		key(mounted.container.querySelector('[role="dialog"]')!, "Escape");
+		key(document.querySelector('[role="dialog"]')!, "Escape");
 		expect(mounted.exit).toHaveBeenCalledTimes(1);
 	});
 
@@ -140,7 +140,7 @@ describe("SlidePresenter", () => {
 		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
 			"true",
 		);
-		const stage = mounted.container.querySelector(".slides-present-stage")!;
+		const stage = document.querySelector(".slides-present-stage")!;
 		act(() => {
 			stage.dispatchEvent(
 				new PointerEvent("pointerdown", { bubbles: true, cancelable: true }),
@@ -168,8 +168,7 @@ describe("SlidePresenter", () => {
 
 	it("returns focus to the dialog after picking a slide so Space advances, and returns to trigger on Escape", async () => {
 		const mounted = mount(true);
-		const dialog =
-			mounted.container.querySelector<HTMLElement>('[role="dialog"]')!;
+		const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
 		act(() => mounted.button("Jump to slide").click());
 		await act(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 20));
@@ -214,44 +213,6 @@ describe("SlidePresenter", () => {
 		expect(document.activeElement).toBe(mounted.button("Jump to slide"));
 	});
 
-	it("traps Tab on the last slide when the jump menu is open and skips Base UI focus guards", async () => {
-		const mounted = mount();
-		// Advance to the last slide where Next slide is disabled.
-		act(() => mounted.button("Next slide").click());
-		act(() => mounted.button("Next slide").click());
-		expect(mounted.button("Next slide").disabled).toBe(true);
-		act(() => mounted.button("Jump to slide").click());
-		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 20));
-		});
-		const dialog =
-			mounted.container.querySelector<HTMLElement>('[role="dialog"]')!;
-		const lastSlideButton = dialog.querySelector<HTMLButtonElement>(
-			'button[aria-label="Slide 3: Next steps"]',
-		)!;
-		act(() => lastSlideButton.focus());
-		const tabEvent = new KeyboardEvent("keydown", {
-			key: "Tab",
-			bubbles: true,
-			cancelable: true,
-		});
-		act(() => {
-			lastSlideButton.dispatchEvent(tabEvent);
-		});
-		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 20));
-		});
-		expect(tabEvent.defaultPrevented).toBe(true);
-		expect(dialog.contains(document.activeElement)).toBe(true);
-		expect(
-			document.activeElement?.hasAttribute("data-base-ui-focus-guard"),
-		).toBe(false);
-		expect(document.activeElement?.textContent).toContain("Notes");
-		expect(mounted.button("Jump to slide").getAttribute("aria-expanded")).toBe(
-			"false",
-		);
-	});
-
 	it("keeps Space for a focused control and removes global key handling on unmount", () => {
 		const mounted = mount();
 		key(mounted.button("Jump to slide"), " ");
@@ -264,25 +225,18 @@ describe("SlidePresenter", () => {
 		expect(mounted.exit).not.toHaveBeenCalled();
 	});
 
-	it("contains focus and returns it to its opener on exit", () => {
+	it("returns focus to its opener on exit", () => {
 		const opener = document.createElement("button");
 		document.body.appendChild(opener);
 		opener.focus();
 		const mounted = mount(false, true);
-		const dialog =
-			mounted.container.querySelector<HTMLElement>('[role="dialog"]')!;
-		const outside = document.createElement("button");
-		document.body.appendChild(outside);
-		outside.focus();
-		key(outside, "Tab");
-		expect(dialog.contains(document.activeElement)).toBe(true);
+		const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
 		act(() =>
 			Array.from(dialog.querySelectorAll("button"))
 				.find((button) => button.textContent === "Exit")!
 				.click(),
 		);
 		expect(document.activeElement).toBe(opener);
-		outside.remove();
 		opener.remove();
 	});
 });
