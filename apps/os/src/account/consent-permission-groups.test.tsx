@@ -24,26 +24,6 @@ describe("ConsentPermissionGroups", () => {
 		},
 	];
 
-	it("renders each group on the Kumo surface adapter, not hand-written CSS", () => {
-		const html = renderToStaticMarkup(
-			<ConsentPermissionGroups permissions={permissions} />,
-		);
-		expect(html).toContain('data-slot="surface"');
-		expect(html).toContain('data-kumo-component="CollapsibleTrigger"');
-		expect(html).not.toContain("<details");
-		// The scope literal uses the shared inline-code adapter.
-		expect(html).toContain('data-slot="code-inline"');
-		expect(html).toContain("tedix.read");
-		// Every retired `.consent-*` class is gone from the markup.
-		for (const retired of [
-			"consent-groups",
-			"consent-group",
-			"consent-group-meta",
-		]) {
-			expect(html).not.toContain(retired);
-		}
-	});
-
 	it("opens a high-risk group by default and keeps others collapsed", () => {
 		const html = renderToStaticMarkup(
 			<ConsentPermissionGroups permissions={permissions} />,

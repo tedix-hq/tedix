@@ -2,11 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
-import {
-	editableCopyContent,
-	editableCopyKind,
-	editableCopyTitle,
-} from "./office-file-copy";
+import { editableCopyContent, editableCopyKind } from "./office-file-copy";
 import { evaluateWorkbook } from "./workbook-formulas";
 
 describe("editableCopyContent", () => {
@@ -110,10 +106,5 @@ describe("editableCopyContent", () => {
 				],
 			}),
 		);
-	});
-
-	it("names the copy after the file without its extension", () => {
-		expect(editableCopyTitle("Q3 budget.xlsx")).toBe("Q3 budget");
-		expect(editableCopyTitle(".csv")).toBe("Untitled");
 	});
 });

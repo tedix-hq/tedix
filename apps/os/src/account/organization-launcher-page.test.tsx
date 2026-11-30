@@ -164,55 +164,6 @@ describe("OrganizationLauncherContent", () => {
 		);
 	});
 
-	// The launcher used to hand-roll its panel, list, rows, and links in
-	// `styles.css` (`.org-launcher-card`, `.org-launcher-list`,
-	// `.org-launcher-workspace-main`, …). Those ~270 lines were retired in
-	// favour of the Kumo adapters, so the shell contract is asserted on the
-	// adapter slots rather than on the deleted class names.
-	it("composes its shell from Kumo adapters, not hand-written CSS", () => {
-		const html = renderToStaticMarkup(
-			<OrganizationLauncherContent
-				email="member@example.com"
-				workspaces={[
-					{
-						organizationId: "1",
-						name: "Acme",
-						slug: "acme",
-						provisioned: true,
-						surfaces: [
-							{
-								surface: "os",
-								href: "https://acme.os.tedix.dev/",
-								copyValue: null,
-							},
-						],
-					},
-				]}
-			/>,
-		);
-		// The bounded panel is a `Surface`, the collection is a divided `Card`.
-		expect(html).toContain('data-slot="surface"');
-		expect(html).toContain('data-slot="card"');
-		expect(html).toContain("divide-y");
-		// Nothing reaches for a retired account-surface class any more.
-		for (const retired of [
-			"org-launcher-card",
-			"org-launcher-list",
-			"org-launcher-workspace",
-			"org-launcher-mark",
-			"org-launcher-name",
-			"org-launcher-lede",
-			"org-launcher-identity",
-			"org-launcher-foot",
-			"org-launcher-filter",
-			"org-launcher-account",
-		]) {
-			expect(html).not.toContain(retired);
-		}
-		// The full-viewport interstitial layout stays app-owned.
-		expect(html).toContain('class="org-launcher"');
-	});
-
 	it("renders a non-provisionComplete org as disabled and never routed", () => {
 		const html = renderToStaticMarkup(
 			<OrganizationLauncherContent

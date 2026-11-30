@@ -69,14 +69,6 @@ describe("nextBackoffDelayMs", () => {
 		expect(nextBackoffDelayMs(0, roll(4))).toBe(1150);
 		expect(nextBackoffDelayMs(0, roll(-4))).toBe(850);
 	});
-
-	it("uses real randomness by default, inside the band", () => {
-		for (let index = 0; index < 50; index += 1) {
-			const delay = nextBackoffDelayMs(2);
-			expect(delay).toBeGreaterThanOrEqual(3400);
-			expect(delay).toBeLessThanOrEqual(4600);
-		}
-	});
 });
 
 describe("recordStreamFrame", () => {

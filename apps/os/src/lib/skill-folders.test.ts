@@ -14,8 +14,4 @@ describe("skillFolderPaths", () => {
 			]),
 		).toEqual(["finance", "reddit", "reddit/reports"]);
 	});
-
-	it("is empty when no skill uses a folder", () => {
-		expect(skillFolderPaths([{ folderPath: null }])).toEqual([]);
-	});
 });

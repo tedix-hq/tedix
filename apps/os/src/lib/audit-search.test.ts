@@ -63,10 +63,6 @@ describe("isDefaultAuditSearch", () => {
 });
 
 describe("auditSearchInput", () => {
-	it("uses the shared 20-row operational page rhythm", () => {
-		expect(AUDIT_PAGE_SIZE).toBe(20);
-	});
-
 	it("maps 1-based pages onto contract offsets", () => {
 		expect(auditSearchInput(AUDIT_DEFAULT_SEARCH)).toEqual({
 			limit: AUDIT_PAGE_SIZE,

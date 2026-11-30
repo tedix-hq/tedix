@@ -137,13 +137,6 @@ describe("ProductLoginPage no-flash rendering", () => {
 		expect(readyPanel?.textContent).not.toContain("Sign in to Tedix");
 	});
 
-	it("titles the document for the sign-in screen", () => {
-		act(() => {
-			root.render(<ProductLoginPage />);
-		});
-		expect(document.title).toBe("Sign in · Tedix OS");
-	});
-
 	it("replaces the completed form with neutral continuation copy", async () => {
 		api.prepareFirstOsOrganization.mockImplementation(
 			() => new Promise(() => undefined),

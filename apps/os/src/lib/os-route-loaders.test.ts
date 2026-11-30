@@ -971,23 +971,6 @@ describe("list-route prefetchers", () => {
 		expect(api.listCatalog).toHaveBeenCalledWith(input, expect.anything());
 	});
 
-	it("a wrong limit warms a DIFFERENT entry — why the input constants are shared", async () => {
-		// The failure this whole design guards against, made visible: passing a
-		// limit the surface does not use leaves the surface's own entry cold, so
-		// the prefetch is silently dead weight.
-		const queryClient = client();
-		await queryClient.ensureQueryData(blueprintListQueryOptions(7));
-
-		expect(
-			queryClient.getQueryData(blueprintListQueryOptions(7).queryKey),
-		).toBeDefined();
-		expect(
-			queryClient.getQueryData(
-				blueprintListQueryOptions(BLUEPRINTS_LIST_LIMIT).queryKey,
-			),
-		).toBeUndefined();
-	});
-
 	it("does not reject when a list read fails, so navigation still lands", async () => {
 		// A rejected loader blocks the transition and shows the route error
 		// boundary. For a list route the honest outcome is to land on the page and

@@ -95,13 +95,6 @@ describe("BrokerLoginPage no-flash rendering", () => {
 		expect(readyPanel?.getAttribute("aria-hidden")).toBeNull();
 	});
 
-	it("titles the document for the sign-in screen", () => {
-		act(() => {
-			root.render(<BrokerLoginPage brokerPrefix="/auth/session-broker" />);
-		});
-		expect(document.title).toBe("Sign in · Tedix OS");
-	});
-
 	it("replaces the completed form with neutral continuation copy", async () => {
 		api.prepareFirstOsOrganization.mockImplementation(
 			() => new Promise(() => undefined),

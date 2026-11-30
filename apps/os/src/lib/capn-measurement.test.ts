@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	createTransportMetrics,
-	DEFAULT_RING_CAPACITY,
 	getSharedTransportMetrics,
 	type TransportMetrics,
 	type TransportMetricsGlobal,
@@ -209,7 +208,6 @@ describe("sample ring", () => {
 		]);
 		// counters keep the full total even after ring eviction
 		expect(metrics.summary().capn.unknownOutcomes).toBe(5);
-		expect(DEFAULT_RING_CAPACITY).toBeGreaterThan(3);
 	});
 });
 

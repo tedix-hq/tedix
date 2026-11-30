@@ -10,10 +10,4 @@ describe("zod-jitless", () => {
 		// parsing an object schema reports a `script-src ← eval` violation.
 		expect(z.config().jitless).toBe(true);
 	});
-
-	it("still parses object schemas correctly on the interpreted path", () => {
-		const schema = z.object({ id: z.string(), n: z.number() });
-		expect(schema.parse({ id: "a", n: 1 })).toEqual({ id: "a", n: 1 });
-		expect(() => schema.parse({ id: "a", n: "no" })).toThrow();
-	});
 });

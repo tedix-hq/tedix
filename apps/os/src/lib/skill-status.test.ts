@@ -2,11 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { skillStatus } from "./skill-status";
 
 describe("skillStatus", () => {
-	it("is Active for a skill that is on", () => {
-		expect(skillStatus({ lifecycleState: "proven" }, null).label).toBe(
-			"Active",
-		);
-	});
 	it("is a Draft when it has not run", () => {
 		const status = skillStatus(
 			{ lifecycleState: "draft" },

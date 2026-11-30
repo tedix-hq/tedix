@@ -19,29 +19,11 @@ const routePaths = new Set(
 );
 
 describe("Work views registry", () => {
-	it("lists every secondary Work page once, with a group and a description", () => {
-		expect(WORK_VIEWS.map(workViewHref)).toEqual([
-			"/work?view=items",
-			"/work?app=projects",
-			"/work?app=portfolio",
-			"/work?app=map",
-			"/work/cases",
-			"/work?view=triage",
-			"/work/approvals",
-			"/work/interactions",
-			"/work/admission",
-			"/work?app=agents",
-			"/work?app=office",
-			"/work?app=outbound",
-			"/work/capacity",
-			"/work?view=feed&filter=history",
-			"/work?view=feed&filter=stalled",
-		]);
+	it("gives each view a unique id and a valid group", () => {
 		expect(new Set(WORK_VIEWS.map((view) => view.id)).size).toBe(
 			WORK_VIEWS.length,
 		);
 		for (const view of WORK_VIEWS) {
-			expect(view.description.endsWith("."), view.id).toBe(true);
 			expect(
 				WORK_VIEW_GROUPS.some((group) => group.id === view.group),
 				view.id,

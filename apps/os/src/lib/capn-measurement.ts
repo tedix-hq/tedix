@@ -134,7 +134,7 @@ export type TransportMetrics = {
 	summary(): TransportMetricsSummary;
 };
 
-export const DEFAULT_RING_CAPACITY = 500;
+const DEFAULT_RING_CAPACITY = 500;
 
 /** Bounded FIFO id set: dedupe memory can never grow past `capacity`. */
 const SEEN_ID_CAPACITY = 10_000;

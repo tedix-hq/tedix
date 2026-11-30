@@ -25,19 +25,7 @@ function stampedShell(): Response {
 }
 
 describe("injectWebMcpBridge (workerd)", () => {
-	it("appends the bridge tag inside <head> on a tenant host", async () => {
-		const result = injectWebMcpBridge(stampedShell(), "tenant");
-		const html = await result.text();
-		expect(html).toContain(webMcpBridgeTag());
-		const headEnd = html.indexOf("</head>");
-		expect(html.indexOf("data-tedix-webmcp")).toBeGreaterThan(-1);
-		expect(html.indexOf("data-tedix-webmcp")).toBeLessThan(headEnd);
-		// The document around the tag is intact.
-		expect(html).toContain("<title>Tedix OS</title>");
-		expect(html).toContain('<div id="root"></div>');
-	});
-
-	it("preserves the stamped security headers through the rewrite", async () => {
+	it("injects the bridge into <head> and preserves the stamped security headers", async () => {
 		const result = injectWebMcpBridge(stampedShell(), "tenant");
 		expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		expect(result.headers.get("X-Frame-Options")).toBe("DENY");
@@ -49,7 +37,14 @@ describe("injectWebMcpBridge (workerd)", () => {
 		);
 		expect(result.headers.get("Cache-Control")).toBe("private, no-store");
 		expect(result.status).toBe(200);
-		await result.text();
+		const html = await result.text();
+		expect(html).toContain(webMcpBridgeTag());
+		const headEnd = html.indexOf("</head>");
+		expect(html.indexOf("data-tedix-webmcp")).toBeGreaterThan(-1);
+		expect(html.indexOf("data-tedix-webmcp")).toBeLessThan(headEnd);
+		// The document around the tag is intact.
+		expect(html).toContain("<title>Tedix OS</title>");
+		expect(html).toContain('<div id="root"></div>');
 	});
 
 	it("does not inject on the launcher — it has no /mcp relay", async () => {

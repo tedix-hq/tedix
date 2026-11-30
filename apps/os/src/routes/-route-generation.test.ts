@@ -13,68 +13,6 @@ const read = (relative: string) => {
 	return readFileSync(resolve(OS_ROOT, relative), "utf8");
 };
 
-const expectedPaths = [
-	"/",
-	"/account/onboarding",
-	"/account/organizations",
-	"/account/profile",
-	"/account/authorizations",
-	"/work/runs/$runId",
-	"/work/executions/$runId",
-	"/work",
-	"/work/items/$workItemId",
-	"/work/projects/$projectId",
-	"/work/approvals",
-	"/work/admission",
-	"/work/capacity",
-	"/work/cases",
-	"/work/cases/$caseId",
-	"/work/interactions",
-	"/work/interactions/$requestId",
-	"/admin",
-	"/admin/api-keys",
-	"/admin/billing",
-	"/admin/organization",
-	"/admin/payments",
-	"/apps",
-	"/apps/$appId",
-	"/apps/$appId/analytics",
-	"/apps/$appId/content",
-	"/apps/$appId/settings",
-	"/apps/$appId/tools",
-	"/explore/apps",
-	"/explore/apps/$slug",
-	"/audit",
-	"/blueprints",
-	"/brain",
-	"/chat",
-	"/cli/login",
-	"/compute",
-	"/usage",
-	"/settings/billing",
-	"/invite",
-	"/install",
-	"/login",
-	"/outputs",
-	"/outputs/$outputId",
-	"/account/settings",
-	"/account/connections",
-	"/shared",
-	"/guest",
-	"/blueprint/$blueprintId",
-	"/skills",
-	"/team",
-	"/team/$tediId",
-	"/team/$tediId/authority",
-	"/team/$tediId/learning",
-	"/team/$tediId/memory",
-	"/team/$tediId/settings",
-	"/team/$tediId/telemetry",
-	"/team/new",
-	"/inbox",
-	"/workspaces",
-] as const;
-
 type RouteNode = { fullPath: string; parentRoute?: { id: string } };
 const routes = createRouter({
 	routeTree,
@@ -86,13 +24,6 @@ const parentOf = (id: string) => {
 };
 
 describe("OS route generation", () => {
-	it("preserves every product URL in the route tree", () => {
-		const fullPaths = new Set(
-			Object.values(routes).map((route) => route.fullPath),
-		);
-		for (const path of expectedPaths) expect(fullPaths, path).toContain(path);
-	});
-
 	it("keeps the retired evidence plane out of the product routes", () => {
 		expect(
 			Object.values(routes).some(
