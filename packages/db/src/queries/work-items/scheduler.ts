@@ -1,4 +1,4 @@
-import { blockingWorkItem } from "./hand-in";
+import { blockingWorkItem, isReviewExcludedSession } from "./hand-in";
 import { taskContractRefusal } from "./task-contract";
 import {
 	inheritedChildAuthority,
@@ -608,7 +608,10 @@ export async function listReadyWork(
 	for (const item of candidates) {
 		if (
 			item.handedInAt ||
-			item.metadata?.reviewExcludedExecutorId === p.executorId
+			isReviewExcludedSession(item, {
+				sessionId: p.executorSessionId,
+				sessionKey: p.externalSessionKey,
+			})
 		) {
 			reject("evaluation_required");
 			continue;

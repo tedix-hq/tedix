@@ -2200,6 +2200,10 @@
 		{
 			"name": "20261130174254_work_review_policy/migration.sql",
 			"sha256": "c554eb8748fd8e5ec09028f767a04db9ff17bf1d3d63ee4bd904ccad9de0baea"
+		},
+		{
+			"name": "20261130200000_work_review_session_independence/migration.sql",
+			"sha256": "8311c32a56e3fb048fdbf105f06de2d4757af1f5b8a26f7472a271e8964da75b"
 		}
 	]
 }

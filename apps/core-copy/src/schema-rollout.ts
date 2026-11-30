@@ -543,6 +543,12 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		reason:
 			"Backfills review policy, holds landed unverified Work, inserts review Work and replaces admission guards; owner reviews the live row counts first",
 	}),
+	"20261130200000_work_review_session_independence": Object.freeze({
+		name: "20261130200000_work_review_session_independence",
+		sha256: "f4bb1ee015c0e6baa68890bf685a69b216f02ba0abed26253b26b43526085063",
+		reason:
+			"Replaces both admission guard functions and converts existing Check items to the session rule; apply after 20261130184500_work_review_policy_hand_in with the DB session",
+	}),
 	[KERNEL_ARCHIVE_PILOT_MIGRATION]: Object.freeze({
 		name: KERNEL_ARCHIVE_PILOT_MIGRATION,
 		sha256: "da416637397bdb24a57621e459fbd7d1e0c488bc1689fed95c1d6439b5afae19",

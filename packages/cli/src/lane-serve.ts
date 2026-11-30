@@ -7103,17 +7103,22 @@ export class LaneDispatcher {
 			item.projectId!,
 			scope[scope.indexOf("--workspace") + 1]!,
 		);
-		const eligible = duties
-			.filter(
-				(duty) =>
-					duty.coordinated &&
-					runnerOnMenu(duty, this.organizationPolicy) &&
-					duty.executor !== "any-local" &&
-					duty.executor !== item.metadata?.reviewExcludedLane &&
-					!this.unavailable.has(duty.executor) &&
-					resolve(duty.repo) === resolve(this.options.repo),
-			)
-			.map((duty) => duty.executor as LocalExecutor);
+		const usable = duties.filter(
+			(duty) =>
+				duty.coordinated &&
+				runnerOnMenu(duty, this.organizationPolicy) &&
+				duty.executor !== "any-local" &&
+				!this.unavailable.has(duty.executor) &&
+				resolve(duty.repo) === resolve(this.options.repo),
+		);
+		// A review prefers a different model than the original, and falls back
+		// to the same one (in a fresh session) when nothing else is available.
+		const different = usable.filter(
+			(duty) => duty.executor !== item.metadata?.reviewExcludedLane,
+		);
+		const eligible = (different.length ? different : usable).map(
+			(duty) => duty.executor as LocalExecutor,
+		);
 		if (!eligible.includes(this.options.executor)) return true;
 		try {
 			await Promise.all(
@@ -7279,12 +7284,13 @@ export class LaneDispatcher {
 			typeof excludedLane === "string" && excludedLane !== "any-local"
 				? {
 						...policy,
-						rules: policy.rules.map((rule) => ({
-							...rule,
-							routes: rule.routes.filter(
+						rules: policy.rules.map((rule) => {
+							// Prefer another model; keep the same one when it is the only route.
+							const other = rule.routes.filter(
 								(route) => route.executor !== excludedLane,
-							),
-						})),
+							);
+							return { ...rule, routes: other.length ? other : rule.routes };
+						}),
 					}
 				: policy;
 		return routeLocalWork(

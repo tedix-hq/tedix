@@ -10,6 +10,7 @@ import {
 	type SQL,
 } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { coreTable } from "../../core-store/client";
@@ -75,6 +76,29 @@ const reviewDue = (at: string) =>
 	new Date(Date.parse(at) + 86_400_000).toISOString();
 
 type ReviewStep = "check" | "fix";
+
+const sessionOf = (attempt: WorkAttempt) => ({
+	sessionId: attempt.executorSessionId,
+	sessionKey: attempt.externalSessionKey,
+});
+
+/**
+ * Independence is a different session (a fresh context), not a different
+ * runner identity: one identity can cover every model on a machine, and an
+ * organization with one runner must still be able to review its own Work.
+ */
+export function isReviewExcludedSession(
+	item: Pick<WorkItem, "metadata">,
+	executor: { sessionId?: string | null; sessionKey?: string | null },
+): boolean {
+	const m = item.metadata;
+	return (
+		(!!executor.sessionId &&
+			m?.reviewExcludedSessionId === executor.sessionId) ||
+		(!!executor.sessionKey &&
+			m?.reviewExcludedSessionKey === executor.sessionKey)
+	);
+}
 
 function reviewEvent(
 	db: DbQueryClient,
@@ -153,7 +177,12 @@ function createReviewStep(
 		step: ReviewStep;
 		at: string;
 		after: SQL;
-		excludedExecutorId?: string;
+		/** The Attempt session whose context the review must never reuse. */
+		excludedSession?: {
+			sessionId?: string | null;
+			sessionKey?: string | null;
+		};
+		/** Preferred away from, never required: a different model checks first. */
 		excludedLane?: string;
 		failure?: string;
 		hold?: boolean;
@@ -271,7 +300,9 @@ function createReviewStep(
 					deadline: sql<string>`${reviewDue(params.at)}`.as("deadline"),
 					metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
 						reviewStep: params.step,
-						reviewExcludedExecutorId: params.excludedExecutorId ?? null,
+						reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
+						reviewExcludedSessionKey:
+							params.excludedSession?.sessionKey ?? null,
 						reviewExcludedLane: params.excludedLane ?? null,
 					})}`.as("metadata"),
 					createdAt: sql<string>`${params.at}`.as("created_at"),
@@ -379,7 +410,7 @@ export async function buildHandInStatements(
 					step: "check",
 					at,
 					after: sql`review_work_item_id = ${stepId}`,
-					excludedExecutorId: attempt.executorId,
+					excludedSession: sessionOf(attempt),
 					excludedLane:
 						attempt.executorType === "external_agent"
 							? item.executorId === "any-local"
@@ -547,8 +578,7 @@ export async function buildHandInStatements(
 				step: followUp,
 				at,
 				after: sql`review_work_item_id = ${stepId}`,
-				excludedExecutorId:
-					followUp === "check" ? attempt.executorId : undefined,
+				excludedSession: followUp === "check" ? sessionOf(attempt) : undefined,
 				excludedLane:
 					followUp === "check" && item.executorType === "external_agent"
 						? (item.executorId ?? undefined)
@@ -605,7 +635,10 @@ export async function changePendingWorkReviewPolicy(
 			: (replacementId ?? item.reviewWorkItemId);
 	const [delivery] = switchToCheck
 		? await db
-				.select({ executorId: attempts.executorId })
+				.select({
+					sessionId: attempts.executorSessionId,
+					sessionKey: attempts.externalSessionKey,
+				})
 				.from(attempts)
 				.where(
 					and(
@@ -666,7 +699,7 @@ export async function changePendingWorkReviewPolicy(
 							step: "check",
 							at,
 							after: changed,
-							excludedExecutorId: delivery?.executorId,
+							excludedSession: delivery,
 							excludedLane:
 								item.executorType === "external_agent"
 									? (item.executorId ?? undefined)
@@ -724,7 +757,12 @@ export function workReviewWaitDetail(
 		: `Handed in. Waiting on an independent executor for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`;
 }
 
-/** Record overdue reviews on their own Work so the owner can find them. */
+/**
+ * Act on overdue reviews. The first deadline opens the review to any executor
+ * in a fresh session (dropping the different-model preference) and gives it
+ * one more day. If it is still unreviewed after that, the accountable person
+ * gets a decision card with the evidence. Either way the Work shows a comment.
+ */
 export async function recordOverdueWorkReviews(
 	db: DbQueryClient,
 	orgId: string,
@@ -749,9 +787,86 @@ export async function recordOverdueWorkReviews(
 		)
 		.orderBy(asc(items.reviewDueAt), asc(items.id))
 		.limit(100);
-	if (!overdue.length) return 0;
 	// Each notice is keyed by its specific review deadline.
 	for (const item of overdue) {
+		const review =
+			item.reviewWorkItemId && workReviewPolicy(item) !== "approval"
+				? await getScopedWorkItem(db, orgId, item.reviewWorkItemId).catch(
+						() => null,
+					)
+				: null;
+		let action = "";
+		if (review && review.disposition === "accepted") {
+			if (!review.metadata?.reviewOpenedAt) {
+				const [opened] = await db.batch([
+					db
+						.update(items)
+						.set({
+							executorType: "external_agent",
+							executorId: "any-local",
+							dispatchState: "ready",
+							metadata: {
+								...review.metadata,
+								reviewExcludedLane: null,
+								reviewOpenedAt: at,
+							},
+							updatedAt: at,
+							version: sql`${items.version} + 1`,
+						})
+						.where(
+							and(
+								eq(items.orgId, orgId),
+								eq(items.id, review.id),
+								eq(items.version, review.version),
+							),
+						)
+						.returning({ id: items.id }),
+					db
+						.update(items)
+						.set({
+							reviewDueAt: reviewDue(at),
+							updatedAt: at,
+							version: sql`${items.version} + 1`,
+						})
+						.where(
+							and(
+								eq(items.orgId, orgId),
+								eq(items.id, item.id),
+								eq(items.version, item.version),
+							),
+						),
+				]);
+				if (opened.length) {
+					announceCommittedWorkItemChange(orgId, review.id);
+					action = ` The check ${review.id} is now open to any executor in a fresh session.`;
+				}
+			} else if (item.accountableOwnerType === "user") {
+				const { createWorkInteraction, getWorkInteraction } =
+					await import("./interactions");
+				const id = `review-overdue:${item.id}:${item.reviewDueAt}`;
+				if (!(await getWorkInteraction(db, { orgId, interactionId: id })))
+					await createWorkInteraction(db, {
+						id,
+						orgId,
+						workItemId: item.id,
+						kind: "question",
+						subject: `Nobody has checked “${item.title}”`.slice(0, 500),
+						prompt: `${workReviewWaitDetail(item)} It was open to any executor in a fresh session and is still unchecked. Approve it, reject it, or take it over yourself.`,
+						creator: { type: "system", id: "tedix" },
+						targetType: "user",
+						targetId: item.accountableOwnerId!,
+						metadata: {
+							triage: { status: "ok", urgency: "now" },
+							decisionDeck: reviewOverdueDecision(item, review.id),
+						},
+						now: at,
+					}).catch(async (error) => {
+						if (!(await getWorkInteraction(db, { orgId, interactionId: id })))
+							throw error;
+					});
+				action = " A decision card is waiting for the owner.";
+			}
+		}
 		await db
 			.insert(comments)
 			.values({
@@ -759,10 +874,64 @@ export async function recordOverdueWorkReviews(
 				orgId,
 				workItemId: item.id,
 				authorType: "system",
-				body: `Review overdue. ${workReviewWaitDetail(item)}`,
+				body: `Review overdue. ${workReviewWaitDetail(item)}${action}`,
 				createdAt: at,
 			})
 			.onConflictDoNothing();
 	}
 	return overdue.length;
+}
+
+function reviewOverdueDecision(item: WorkItem, reviewId: string) {
+	return DecisionEnvelopeSchema.parse({
+		version: 1,
+		kind: "decision",
+		classId: "work.review_overdue",
+		proposal: `Nobody has checked “${item.title}”`.slice(0, 500),
+		whyNow: `Its check (Work ${reviewId}) was due ${item.reviewDueAt} and is still waiting, even after it was opened to any executor in a fresh session.`,
+		recommendation:
+			"Read the evidence on the Work and approve it if it matches the outcome; otherwise reject it or take it over.",
+		reversibility: "two_way",
+		tasteOrStrategy: false,
+		protectedEffects: [],
+		blastRadius: `Work ${item.id} and anything waiting on it`,
+		confidence: null,
+		costOfWaiting:
+			"The Work stays handed in and anything waiting on it stays blocked.",
+		reasoning: "The check was never picked up.",
+		options: [
+			{
+				id: "approve",
+				label: "Approve",
+				intent: "approve",
+				consequence: "Marks the Work completed without a further check.",
+				cost: "None",
+				effect: { kind: "complete_work", workItemId: item.id },
+			},
+			{
+				id: "reject",
+				label: "Reject",
+				intent: "reject",
+				consequence: "Cancels the Work and its pending check.",
+				cost: "The delivered result is not kept as accepted.",
+				effect: {
+					kind: "cancel_work",
+					workItemId: item.id,
+					workVersion: item.version,
+				},
+			},
+			{
+				id: "reassign",
+				label: "I will check it",
+				intent: "delegate",
+				consequence: "Makes you the owner so you can review it yourself.",
+				cost: "Your time",
+				effect: {
+					kind: "own_work",
+					workItemId: item.id,
+					workVersion: item.version,
+				},
+			},
+		],
+	});
 }

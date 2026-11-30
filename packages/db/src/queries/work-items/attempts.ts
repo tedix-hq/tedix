@@ -40,6 +40,7 @@ import {
 import {
 	assertWorkReviewPolicyChange,
 	buildHandInStatements,
+	isReviewExcludedSession,
 	workReviewPolicy,
 } from "./hand-in";
 import { retireDecisionReviews } from "./decision-review-retirement";
@@ -597,10 +598,15 @@ export async function startWorkItemAttempt(
 			"NOT_READY",
 			"This Work Item already has a settled result",
 		);
-	if (currentWork.metadata?.reviewExcludedExecutorId === params.executor.id)
+	if (
+		isReviewExcludedSession(currentWork, {
+			sessionId: params.sessionId,
+			sessionKey: params.externalSessionKey,
+		})
+	)
 		throw new WorkFactoryError(
 			"NOT_READY",
-			"The executor that handed in the result cannot check it",
+			"The session that handed in the result cannot check it; start a fresh session",
 		);
 	const rootWork = (await workDelegationAncestors(db, currentWork)).at(-1)!;
 	const attemptId = crypto.randomUUID();

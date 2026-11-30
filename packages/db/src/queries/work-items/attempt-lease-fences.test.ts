@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
+import { organizationMembers } from "../../schema/organization-members";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
@@ -22,7 +23,11 @@ import {
 } from "../../schema/work-factory";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
-import { blockingWorkItem } from "./hand-in";
+import {
+	blockingWorkItem,
+	isReviewExcludedSession,
+	recordOverdueWorkReviews,
+} from "./hand-in";
 import {
 	appendWorkAttemptSteps,
 	listWorkAttemptSteps,
@@ -61,6 +66,7 @@ async function fixture() {
 			workBudgetReservations,
 			workResourceReservations,
 			workInteractions,
+			organizationMembers,
 		),
 	);
 	const db = createDbQueryClient(createD1Facade(sqlite));
@@ -157,7 +163,11 @@ describe("Work review on hand-in", () => {
 				id: result.workItem.reviewWorkItemId,
 				executorId: "any-local",
 				disposition: "accepted",
-				metadata: { reviewStep: "check", reviewExcludedExecutorId: "agent" },
+				metadata: {
+					reviewStep: "check",
+					reviewExcludedSessionId: "session",
+					reviewExcludedSessionKey: "codex:session",
+				},
 			});
 			const blockers = await db
 				.select({ id: workItems.id })
@@ -223,6 +233,107 @@ describe("Work review on hand-in", () => {
 			expect(notice!.body).toContain(fix!.id);
 		},
 	);
+
+	it("lets the only runner identity check its own Work in a fresh session", async () => {
+		const { db } = await fixture();
+		await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "landed_unverified",
+			settledAt: at,
+		});
+		const [check] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.parentWorkItemId, "work"));
+		// The same identity ("agent") with a new session is admitted ...
+		expect(
+			isReviewExcludedSession(check!, {
+				sessionId: "fresh",
+				sessionKey: "codex:fresh",
+			}),
+		).toBe(false);
+		// ... but the original session never reviews itself.
+		expect(
+			isReviewExcludedSession(check!, {
+				sessionId: "session",
+				sessionKey: "codex:other",
+			}),
+		).toBe(true);
+	});
+
+	it("opens an overdue review to any executor, then asks the owner", async () => {
+		const { db } = await fixture();
+		await db.insert(organizationMembers).values({
+			id: "member",
+			organizationId: "org",
+			userId: "owner",
+			descopeUserId: "owner",
+			email: "owner@example.test",
+			role: "owner",
+			status: "active",
+		});
+		const id = "6c0f1a52-3d2e-4b7a-8c1d-0e9f2a4b5c61";
+		await db.insert(workItems).values({
+			id,
+			orgId: "org",
+			title: "Owned work",
+			disposition: "accepted",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			createdAt: start,
+		});
+		await db.insert(workAttempts).values({
+			id: "owned-attempt",
+			orgId: "org",
+			workItemId: id,
+			admissionId: "owned-admission",
+			executorType: "external_agent",
+			executorId: "agent",
+			executorSessionId: "session",
+			externalSessionKey: "codex:session",
+			runtimeState: "running",
+			attemptNumber: 1,
+			startedAt: start,
+			heartbeatAt: start,
+			expiresAt: expiry,
+		});
+		const { workItem } = await settleWorkItemAttempt(db, {
+			...caller,
+			workItemId: id,
+			attemptId: "owned-attempt",
+			outcome: "landed_unverified",
+			settledAt: at,
+		});
+		const check = workItem.reviewWorkItemId!;
+		await db
+			.update(workItems)
+			.set({
+				metadata: { reviewStep: "check", reviewExcludedLane: "codex" },
+			})
+			.where(eq(workItems.id, check));
+		const due1 = "2026-10-03T00:00:00.000Z";
+		await recordOverdueWorkReviews(db, "org", due1);
+		const [opened] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, check));
+		expect(opened!.metadata).toMatchObject({
+			reviewExcludedLane: null,
+			reviewOpenedAt: due1,
+		});
+		expect(await db.select().from(workInteractions)).toEqual([]);
+		const due2 = "2026-10-05T00:00:00.000Z";
+		await recordOverdueWorkReviews(db, "org", due2);
+		await recordOverdueWorkReviews(db, "org", due2);
+		const cards = await db.select().from(workInteractions);
+		expect(cards).toHaveLength(1);
+		expect(cards[0]).toMatchObject({ targetId: "owner", workItemId: id });
+		expect(
+			(cards[0]!.metadata as any).decisionDeck.options.map(
+				(o: { effect: { kind: string } }) => o.effect.kind,
+			),
+		).toEqual(["complete_work", "cancel_work", "own_work"]);
+	});
 
 	it.each(["none", "approval"] as const)(
 		"applies the %s hand-in policy",

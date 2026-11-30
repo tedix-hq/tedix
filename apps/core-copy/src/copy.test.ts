@@ -185,6 +185,8 @@ describe("core-copy worker", () => {
 		"20261129124101_drop_approval_simulation_dependency_tables";
 	const REVIEW_POLICY_MIGRATION = "20261130172210_work_review_policy";
 	const REVIEW_HAND_IN_MIGRATION = "20261130184500_work_review_policy_hand_in";
+	const REVIEW_SESSION_MIGRATION =
+		"20261130200000_work_review_session_independence";
 
 	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
 		expect(parseSchemaRequestBody("")).toEqual({ mode: "ordinary" });
@@ -242,7 +244,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -257,6 +259,7 @@ describe("core-copy worker", () => {
 					MEMORY_RECALL_VECTOR_MIGRATION,
 					KERNEL_ARCHIVE_PILOT_MIGRATION,
 					REVIEW_HAND_IN_MIGRATION,
+					REVIEW_SESSION_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
@@ -299,6 +302,7 @@ describe("core-copy worker", () => {
 			).rejects.toThrow(/regular migration\(s\) are pending/);
 			const held = new Set([
 				REVIEW_HAND_IN_MIGRATION,
+				REVIEW_SESSION_MIGRATION,
 				KERNEL_ARCHIVE_PILOT_MIGRATION,
 			]);
 			await applySchema(query, {

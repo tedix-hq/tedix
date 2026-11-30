@@ -1,4 +1,8 @@
-import { blockingWorkItem, workReviewWaitDetail } from "./hand-in";
+import {
+	blockingWorkItem,
+	isReviewExcludedSession,
+	workReviewWaitDetail,
+} from "./hand-in";
 import {
 	workHasUnresolvedHumanInteraction,
 	HUMAN_WAIT_DETAIL,
@@ -606,14 +610,18 @@ async function evaluate(
 			rejection: { code: "not_accepted", reason: "Work Item is not accepted" },
 		};
 	const reviewWait = workReviewWaitDetail(item);
-	if (reviewWait || item.metadata?.reviewExcludedExecutorId === p.executorId)
+	const excludedSession = isReviewExcludedSession(item, {
+		sessionId: p.executorSessionId,
+		sessionKey: p.externalSessionKey,
+	});
+	if (reviewWait || excludedSession)
 		return {
 			...empty,
 			rejection: {
 				code: "evaluation_required",
 				reason:
 					reviewWait ??
-					"The executor that handed in the result cannot check it",
+					"The session that handed in the result cannot check it; start a fresh session",
 			},
 		};
 	// An owner-pinned Work admits only the exact executor session and model its
