@@ -37,6 +37,8 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { getOsSurface } from "@/lib/os-navigation";
 import {
 	type CSSProperties,
+	type HTMLAttributes,
+	type PointerEvent,
 	lazy,
 	Suspense,
 	useCallback,
@@ -231,16 +233,28 @@ export const CANVAS_PANEL_WIDTH_DEFAULT = 560;
  * rail.
  */
 export const CANVAS_CHAT_MIN_WIDTH = 400;
+const CANVAS_FILES_WIDTH_KEY = "tedix-os:canvas-files-width";
+const CANVAS_FILES_WIDTH_MIN = 180;
+const CANVAS_FILES_WIDTH_MAX = 480;
+const CANVAS_FILES_WIDTH_DEFAULT = 240;
+// Match the chat's CSS floor and leave one pixel for its divider.
+const CANVAS_CHAT_AND_DIVIDER_WIDTH = 321;
+
+function subscribeCanvasWidth(onChange: () => void) {
+	window.addEventListener("resize", onChange);
+	return () => window.removeEventListener("resize", onChange);
+}
 
 export function clampCanvasPanelWidth(
 	width: number,
 	viewportWidth: number = typeof window === "undefined"
 		? Number.POSITIVE_INFINITY
 		: window.innerWidth,
+	reservedWidth = CANVAS_CHAT_MIN_WIDTH,
 ): number {
 	const viewportMax = Math.max(
 		CANVAS_PANEL_WIDTH_MIN,
-		viewportWidth - CANVAS_CHAT_MIN_WIDTH,
+		viewportWidth - reservedWidth,
 	);
 	return Math.max(
 		CANVAS_PANEL_WIDTH_MIN,
@@ -475,15 +489,122 @@ function focusWorkspaceFocusModeControl(
 
 export function restoreCanvasPanelWidth(
 	storage: Pick<Storage, "getItem">,
+	key = CANVAS_PANEL_WIDTH_KEY,
+	defaultWidth = CANVAS_PANEL_WIDTH_DEFAULT,
 ): number {
 	try {
-		const stored = Number(storage.getItem(CANVAS_PANEL_WIDTH_KEY));
-		return Number.isFinite(stored) && stored > 0
-			? clampCanvasPanelWidth(stored)
-			: CANVAS_PANEL_WIDTH_DEFAULT;
+		const stored = Number(storage.getItem(key));
+		return Number.isFinite(stored) && stored > 0 ? stored : defaultWidth;
 	} catch {
-		return CANVAS_PANEL_WIDTH_DEFAULT;
+		return defaultWidth;
 	}
+}
+
+function useCanvasPanelResize({
+	storageKey,
+	defaultWidth,
+	minWidth,
+	maxWidth,
+	visible,
+}: {
+	storageKey: string;
+	defaultWidth: number;
+	minWidth: number;
+	maxWidth: number;
+	visible: boolean;
+}) {
+	const [preferredWidth, setPreferredWidth] = useState(() =>
+		restoreCanvasPanelWidth(window.localStorage, storageKey, defaultWidth),
+	);
+	const [dragging, setDragging] = useState(false);
+	const drag = useRef<{
+		id: number;
+		x: number;
+		start: number;
+		width: number;
+	} | null>(null);
+	const clamp = (value: number) =>
+		Math.max(minWidth, Math.min(maxWidth, Math.round(value)));
+	const width = clamp(preferredWidth);
+
+	const persistWidth = (value: number) => {
+		const next = clamp(value);
+		setPreferredWidth(next);
+		try {
+			window.localStorage.setItem(storageKey, String(next));
+		} catch {
+			// Resizing still works with browser storage disabled.
+		}
+	};
+
+	const stopDragging = (event: PointerEvent<HTMLDivElement>) => {
+		if (!drag.current || drag.current.id !== event.pointerId) return;
+		const next = drag.current.width;
+		drag.current = null;
+		setDragging(false);
+		persistWidth(next);
+	};
+
+	const separator = {
+		"aria-hidden": !visible || undefined,
+		"aria-orientation": "vertical",
+		"aria-valuemax": maxWidth,
+		"aria-valuemin": minWidth,
+		"aria-valuenow": width,
+		"data-dragging": (dragging && visible) || undefined,
+		inert: !visible,
+		role: "separator",
+		tabIndex: visible ? 0 : -1,
+		onKeyDown(event) {
+			// Both panels are to the right of their divider.
+			switch (event.key) {
+				case "ArrowLeft":
+					persistWidth(width + 24);
+					break;
+				case "ArrowRight":
+					persistWidth(width - 24);
+					break;
+				case "Home":
+					persistWidth(minWidth);
+					break;
+				case "End":
+					persistWidth(maxWidth);
+					break;
+				default:
+					return;
+			}
+			event.preventDefault();
+		},
+		onDoubleClick: () => persistWidth(defaultWidth),
+		onPointerDown(event) {
+			if (event.button !== 0 || drag.current) return;
+			drag.current = {
+				id: event.pointerId,
+				x: event.clientX,
+				start: width,
+				width,
+			};
+			try {
+				event.currentTarget.setPointerCapture?.(event.pointerId);
+			} catch {
+				// The pointer can be gone before capture is established.
+			}
+			setDragging(true);
+		},
+		onPointerMove(event) {
+			const current = drag.current;
+			if (!visible || !current || current.id !== event.pointerId) return;
+			current.width = clamp(current.start - (event.clientX - current.x));
+			setPreferredWidth(current.width);
+		},
+		onPointerUp: stopDragging,
+		onPointerCancel: stopDragging,
+		onLostPointerCapture: stopDragging,
+	} satisfies HTMLAttributes<HTMLDivElement> & {
+		"data-dragging": true | undefined;
+	};
+
+	return { width, dragging: dragging && visible, separator };
 }
 
 export function nextCanvasDocAfterClose(
@@ -815,9 +936,6 @@ export function CanvasPage({
 	const [workpieceMode, setWorkpieceMode] = useState<CanvasWorkpieceMode>(
 		requestedView ?? "workpiece",
 	);
-	const [panelWidth, setPanelWidth] = useState(() =>
-		restoreCanvasPanelWidth(window.localStorage),
-	);
 	const [activeConversationId, setActiveConversationId] = useState<
 		string | null
 	>(requestedConversation ?? null);
@@ -834,7 +952,6 @@ export function CanvasPage({
 	const [conversationListOpen, setConversationListOpen] = useState(
 		requestedConversation === undefined,
 	);
-	const [resizingPanel, setResizingPanel] = useState(false);
 	// Every conversation the workspace chat knows; the Agents view reads the
 	// ones an agent started from here instead of asking for them again.
 	const [chatConversations, setChatConversations] = useState<
@@ -869,8 +986,6 @@ export function CanvasPage({
 	const visitedWorkspaceRef = useRef<string | null>(null);
 	const primaryWorkpieceWorkspaceRef = useRef<string | null>(null);
 	const openedDocsRef = useRef<CanvasWorkpieceSelection[]>([]);
-	const resizeStartRef = useRef({ pointerX: 0, width: panelWidth });
-	const panelWidthRef = useRef(panelWidth);
 
 	const writeCanvasSearch = useCallback(
 		(next: CanvasSearch, replace = false) => {
@@ -903,37 +1018,6 @@ export function CanvasPage({
 		},
 		[],
 	);
-
-	const persistPanelWidth = (width: number) => {
-		const next = clampCanvasPanelWidth(width);
-		panelWidthRef.current = next;
-		setPanelWidth(next);
-		try {
-			window.localStorage.setItem(CANVAS_PANEL_WIDTH_KEY, String(next));
-		} catch {
-			// Width persistence is convenience only; the workbench remains usable.
-		}
-	};
-
-	// A viewport that shrinks under a persisted width re-clamps it so the chat
-	// keeps its floor.
-	useEffect(() => {
-		const reclamp = () => {
-			const next = clampCanvasPanelWidth(panelWidthRef.current);
-			if (next !== panelWidthRef.current) {
-				panelWidthRef.current = next;
-				setPanelWidth(next);
-			}
-		};
-		window.addEventListener("resize", reclamp);
-		return () => window.removeEventListener("resize", reclamp);
-	}, []);
-
-	const stopResizingPanel = () => {
-		if (!resizingPanel) return;
-		setResizingPanel(false);
-		persistPanelWidth(panelWidthRef.current);
-	};
 
 	// The workspace screen has no OS shell around it, so it opens the command
 	// palette itself.
@@ -1820,7 +1904,42 @@ export function CanvasPage({
 	);
 	const chatCollapsedActive = chatCollapsed && stageOpen;
 	const chatHidden = narrow ? mobilePane !== "chat" : chatCollapsedActive;
-	const resizerVisible = stageOpen && !chatCollapsedActive;
+	const viewportWidth = useSyncExternalStore(
+		subscribeCanvasWidth,
+		() => window.innerWidth,
+	);
+	const filesVisible =
+		workspaceId !== null && outputsPanelExpanded && !narrow && !focusMode;
+	const filesPanel = useCanvasPanelResize({
+		storageKey: CANVAS_FILES_WIDTH_KEY,
+		defaultWidth: CANVAS_FILES_WIDTH_DEFAULT,
+		minWidth: CANVAS_FILES_WIDTH_MIN,
+		maxWidth: Math.max(
+			CANVAS_FILES_WIDTH_MIN,
+			Math.min(
+				CANVAS_FILES_WIDTH_MAX,
+				viewportWidth - CANVAS_CHAT_AND_DIVIDER_WIDTH - CANVAS_PANEL_WIDTH_MIN,
+			),
+		),
+		visible: filesVisible,
+	});
+	const sidePanel = useCanvasPanelResize({
+		storageKey: CANVAS_PANEL_WIDTH_KEY,
+		defaultWidth: CANVAS_PANEL_WIDTH_DEFAULT,
+		minWidth: CANVAS_PANEL_WIDTH_MIN,
+		maxWidth: clampCanvasPanelWidth(
+			CANVAS_PANEL_WIDTH_MAX,
+			viewportWidth,
+			filesVisible
+				? Math.max(
+						CANVAS_CHAT_MIN_WIDTH,
+						CANVAS_CHAT_AND_DIVIDER_WIDTH + filesPanel.width,
+					)
+				: CANVAS_CHAT_MIN_WIDTH,
+		),
+		visible: stageOpen && !chatCollapsedActive && !narrow && !focusMode,
+	});
+	const resizingPanel = sidePanel.dragging || filesPanel.dragging;
 	const unread = useWorkspaceUnread(workspaceId ?? "", {
 		enabled: workspaceId !== null,
 		signal: `${chatAt}:${peerChatAt}`,
@@ -2331,7 +2450,12 @@ export function CanvasPage({
 						/>
 					</PageActions>
 				</PageHeader>
-				<div className="canvas-workbench min-w-0">
+				<div
+					className="canvas-workbench min-w-0"
+					style={
+						{ "--canvas-files-width": `${filesPanel.width}px` } as CSSProperties
+					}
+				>
 					{agentWorking ? (
 						<Progress
 							aria-label="The agent is working"
@@ -2417,58 +2541,9 @@ export function CanvasPage({
 					</aside>
 					{/* Stays in place while the pane is closed, so its width can animate. */}
 					<div
-						aria-hidden={!resizerVisible || undefined}
+						{...sidePanel.separator}
 						aria-label="Resize side panel"
-						aria-orientation="vertical"
-						aria-valuemax={CANVAS_PANEL_WIDTH_MAX}
-						aria-valuemin={CANVAS_PANEL_WIDTH_MIN}
-						aria-valuenow={panelWidth}
 						className="canvas-chat-resizer"
-						onKeyDown={(event) => {
-							// The divider moves with the arrow; the panel is on its right.
-							if (event.key === "ArrowLeft") {
-								event.preventDefault();
-								persistPanelWidth(panelWidth + 24);
-							} else if (event.key === "ArrowRight") {
-								event.preventDefault();
-								persistPanelWidth(panelWidth - 24);
-							} else if (event.key === "Home") {
-								event.preventDefault();
-								persistPanelWidth(CANVAS_PANEL_WIDTH_MIN);
-							} else if (event.key === "End") {
-								event.preventDefault();
-								persistPanelWidth(CANVAS_PANEL_WIDTH_MAX);
-							}
-						}}
-						onDoubleClick={() => persistPanelWidth(CANVAS_PANEL_WIDTH_DEFAULT)}
-						onPointerDown={(event) => {
-							resizeStartRef.current = {
-								pointerX: event.clientX,
-								width: panelWidth,
-							};
-							// The handle keeps the pointer, so the drag carries on over an
-							// open app and ends wherever the button is let go.
-							try {
-								event.currentTarget.setPointerCapture?.(event.pointerId);
-							} catch {
-								// No such pointer; the handle still follows it while over it.
-							}
-							setResizingPanel(true);
-						}}
-						onPointerMove={(event) => {
-							if (!resizingPanel) return;
-							const next = clampCanvasPanelWidth(
-								resizeStartRef.current.width -
-									(event.clientX - resizeStartRef.current.pointerX),
-							);
-							panelWidthRef.current = next;
-							setPanelWidth(next);
-						}}
-						onPointerUp={stopResizingPanel}
-						onPointerCancel={stopResizingPanel}
-						onLostPointerCapture={stopResizingPanel}
-						role="separator"
-						tabIndex={resizerVisible ? 0 : -1}
 					/>
 					<section
 						aria-label="Side panel"
@@ -2477,7 +2552,9 @@ export function CanvasPage({
 						data-simple-mode={simpleMode}
 						inert={!stageOpen}
 						style={
-							{ "--canvas-panel-width": `${panelWidth}px` } as CSSProperties
+							{
+								"--canvas-panel-width": `${sidePanel.width}px`,
+							} as CSSProperties
 						}
 					>
 						<ChatOutputLinkContext.Provider value={stageOutputLinks}>
@@ -2759,6 +2836,15 @@ export function CanvasPage({
 							</div>
 						</ChatOutputLinkContext.Provider>
 					</section>
+					<div
+						{...filesPanel.separator}
+						aria-controls={
+							filesVisible ? WORKSPACE_OUTPUTS_PANEL_ID : undefined
+						}
+						aria-label="Resize files panel"
+						className="canvas-files-resizer"
+						hidden={!filesVisible}
+					/>
 					{workspaceId !== null ? (
 						<WorkspaceOutputsPanel
 							{...outputsPanelList}

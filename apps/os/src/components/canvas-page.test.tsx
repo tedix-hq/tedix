@@ -3469,11 +3469,7 @@ describe("CanvasPage chat-first workspace", () => {
 		const surface = container.querySelector(".canvas-surface");
 		expect(surface?.getAttribute("data-simple-mode")).toBe("false");
 		expect(surface?.getAttribute("data-canvas-transition")).toBe("true");
-		const stage = container.querySelector(".canvas-stage") as HTMLElement;
 		expect(surface?.getAttribute("data-stage-open")).toBe("true");
-		expect(stage.style.getPropertyValue("--canvas-panel-width")).toBe(
-			`${CANVAS_PANEL_WIDTH_DEFAULT}px`,
-		);
 		expect(
 			container.querySelector(".canvas-chat-resizer")?.getAttribute("tabindex"),
 		).toBe("0");
@@ -3486,7 +3482,7 @@ describe("CanvasPage chat-first workspace", () => {
 		const innerWidth = window.innerWidth;
 		Object.defineProperty(window, "innerWidth", {
 			configurable: true,
-			value: 1_600,
+			value: 1_800,
 		});
 		try {
 			mockLists();
@@ -3504,6 +3500,9 @@ describe("CanvasPage chat-first workspace", () => {
 					);
 				});
 
+			expect(stage.style.getPropertyValue("--canvas-panel-width")).toBe(
+				`${CANVAS_PANEL_WIDTH_DEFAULT}px`,
+			);
 			pointer("pointerdown", 500);
 			expect(surface.hasAttribute("data-resizing-panel")).toBe(true);
 			// Far wider than the old limit, and only the handle hears the move.
@@ -3536,6 +3535,38 @@ describe("CanvasPage chat-first workspace", () => {
 				value: innerWidth,
 			});
 			window.localStorage.removeItem(CANVAS_PANEL_WIDTH_KEY);
+		}
+	});
+
+	it("keeps room for chat and the stage when a wide Files panel meets a smaller viewport", async () => {
+		const filesWidthKey = "tedix-os:canvas-files-width";
+		const filesExpandedKey = "tedix-os:workspace-outputs-panel";
+		vi.stubGlobal("innerWidth", 1_280);
+		window.localStorage.setItem(filesExpandedKey, "expanded");
+		window.localStorage.setItem(filesWidthKey, "480");
+		try {
+			mockLists();
+			routing.search = { pane: "resources" };
+			const container = renderPage();
+			await flush();
+			const files = container.querySelector(
+				'[aria-label="Resize files panel"]',
+			)!;
+			const stage = container.querySelector(".canvas-chat-resizer")!;
+			expect(files.getAttribute("aria-valuenow")).toBe("480");
+			expect(stage.getAttribute("aria-valuenow")).toBe("479");
+
+			act(() => {
+				vi.stubGlobal("innerWidth", 960);
+				window.dispatchEvent(new Event("resize"));
+			});
+			expect(files.getAttribute("aria-valuenow")).toBe("279");
+			expect(stage.getAttribute("aria-valuenow")).toBe("360");
+			expect(window.localStorage.getItem(filesWidthKey)).toBe("480");
+		} finally {
+			vi.unstubAllGlobals();
+			window.localStorage.removeItem(filesWidthKey);
+			window.localStorage.removeItem(filesExpandedKey);
 		}
 	});
 

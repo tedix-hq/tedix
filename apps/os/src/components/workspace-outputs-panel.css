@@ -6,12 +6,11 @@
  * and fade behind the icons and nothing reflows mid-motion.
  */
 .workspace-outputs-panel {
-	--workspace-outputs-width: 240px;
 	--workspace-outputs-rail: 48px;
 	--workspace-outputs-cell: 36px;
 
 	display: flex;
-	width: var(--workspace-outputs-width);
+	width: var(--canvas-files-width, 240px);
 	min-height: 0;
 	flex: none;
 	flex-direction: column;
@@ -19,6 +18,10 @@
 	border-left: 1px solid var(--border);
 	background: var(--background-lighter);
 	transition: width var(--duration-tedix-structural) var(--ease-tedix-standard);
+}
+
+.canvas-surface[data-resizing-panel] .workspace-outputs-panel {
+	transition: none;
 }
 
 .workspace-outputs-panel[data-expanded="false"] {

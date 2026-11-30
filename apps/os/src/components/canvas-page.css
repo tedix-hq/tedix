@@ -485,7 +485,8 @@
 		opacity 160ms ease-out;
 }
 
-.canvas-chat-resizer {
+.canvas-chat-resizer,
+.canvas-files-resizer {
 	position: relative;
 	width: 1px;
 	flex: none;
@@ -494,7 +495,14 @@
 	touch-action: none;
 }
 
-.canvas-chat-resizer::after {
+/* Overlay the Files border without adding another pixel to the workbench. */
+.canvas-files-resizer {
+	z-index: 1;
+	margin-right: -1px;
+}
+
+.canvas-chat-resizer::after,
+.canvas-files-resizer::after {
 	position: absolute;
 	top: 0;
 	right: -6px;
@@ -503,9 +511,11 @@
 	content: "";
 }
 
-.canvas-chat-resizer:hover,
-.canvas-chat-resizer:focus-visible,
-.canvas-surface[data-resizing-panel] .canvas-chat-resizer {
+:is(.canvas-chat-resizer, .canvas-files-resizer):is(
+	:hover,
+	:focus-visible,
+	[data-dragging]
+) {
 	background: var(--tedix-action-primary);
 	outline: none;
 }
