@@ -196,6 +196,11 @@ describe("core-copy worker", () => {
 				JSON.stringify({ allowDeferred: [MIXED_MIGRATION] }),
 			),
 		).toEqual({ mode: "ordinary", allowDeferred: [MIXED_MIGRATION] });
+		expect(
+			parseSchemaRequestBody(
+				JSON.stringify({ deferredOnly: [MIXED_MIGRATION] }),
+			),
+		).toEqual({ mode: "ordinary", deferredOnly: [MIXED_MIGRATION] });
 
 		const invalidBodies = [
 			"null",
@@ -279,6 +284,40 @@ describe("core-copy worker", () => {
 			);
 			expect((ledger.rows[0] as { n: number }).n).toBe(
 				CORE_COPY_MIGRATIONS.length,
+			);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("deferredOnly applies just the named deferred migration and leaves others pending", async () => {
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			const query = pgliteQuery(engine);
+			await expect(
+				applySchema(query, { deferredOnly: [REVIEW_HAND_IN_MIGRATION] }),
+			).rejects.toThrow(/regular migration\(s\) are pending/);
+			const held = new Set([
+				REVIEW_HAND_IN_MIGRATION,
+				KERNEL_ARCHIVE_PILOT_MIGRATION,
+			]);
+			await applySchema(query, {
+				migrations: CORE_COPY_MIGRATIONS.filter((m) => !held.has(m.name)),
+				allowDeferred: [
+					MIXED_MIGRATION,
+					DROP_TABLES_MIGRATION,
+					MEMORY_RECALL_VECTOR_MIGRATION,
+				],
+			});
+			const result = await applySchema(query, {
+				deferredOnly: [REVIEW_HAND_IN_MIGRATION],
+			});
+			expect(result.applied).toEqual([REVIEW_HAND_IN_MIGRATION]);
+			await expect(
+				applySchema(query, { deferredOnly: [REVIEW_HAND_IN_MIGRATION] }),
+			).rejects.toThrow(/not pending/);
+			await expect(applySchema(query)).rejects.toThrow(
+				KERNEL_ARCHIVE_PILOT_MIGRATION,
 			);
 		} finally {
 			await engine.close();

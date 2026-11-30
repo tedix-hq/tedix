@@ -110,11 +110,17 @@ export function isD1Overloaded(error: unknown): boolean {
  */
 export async function applySchema(
 	query: PgQuery,
-	options: { only?: string[]; allowDeferred?: string[] } & RolloutOptions = {},
+	options: {
+		only?: string[];
+		allowDeferred?: string[];
+		/** Apply exactly these deferred migrations; other deferred ones stay pending. */
+		deferredOnly?: string[];
+	} & RolloutOptions = {},
 ) {
-	if (options.only !== undefined && options.allowDeferred !== undefined) {
+	const modes = [options.only, options.allowDeferred, options.deferredOnly];
+	if (modes.filter((value) => value !== undefined).length > 1) {
 		throw new RolloutError(
-			'"only" and "allowDeferred" cannot be combined',
+			'"only", "allowDeferred" and "deferredOnly" cannot be combined',
 			400,
 		);
 	}
@@ -122,6 +128,21 @@ export async function applySchema(
 		return applySchemaScoped(query, options.only, options);
 
 	const authorizedDeferred = new Set<string>();
+	if (options.deferredOnly !== undefined) {
+		if (options.deferredOnly.length === 0)
+			throw new RolloutError(
+				'"deferredOnly" must name at least one deferred migration',
+				400,
+			);
+		for (const name of options.deferredOnly) {
+			if (!DEFERRED_BUNDLED_MIGRATIONS[name])
+				throw new RolloutError(
+					`"deferredOnly" names no deferred bundled migration: ${name}`,
+					400,
+				);
+			authorizedDeferred.add(name);
+		}
+	}
 	if (options.allowDeferred !== undefined) {
 		if (
 			!Array.isArray(options.allowDeferred) ||
@@ -157,7 +178,28 @@ export async function applySchema(
 			);
 			const applied = await query(`SELECT name FROM core_copy_migrations`, []);
 			const done = new Set(applied.rows.map((row) => String(row.name)));
-			const pending = manifest.filter((m) => !done.has(m.name));
+			let pending = manifest.filter((m) => !done.has(m.name));
+			if (options.deferredOnly !== undefined) {
+				// Run only the named deferred migrations, and only when no regular
+				// migration is waiting, so nothing runs out of order.
+				const regular = pending.filter(
+					(m) => !DEFERRED_BUNDLED_MIGRATIONS[m.name],
+				);
+				if (regular.length > 0)
+					throw new RolloutError(
+						`"deferredOnly" refused because regular migration(s) are pending: ${regular.map((m) => m.name).join(", ")}`,
+						409,
+					);
+				const notPending = [...authorizedDeferred].filter(
+					(name) => !pending.some((m) => m.name === name),
+				);
+				if (notPending.length > 0)
+					throw new RolloutError(
+						`"deferredOnly" names migration(s) that are not pending: ${notPending.join(", ")}`,
+						409,
+					);
+				pending = pending.filter((m) => authorizedDeferred.has(m.name));
+			}
 
 			const blockedDeferred = pending.filter(
 				(m) =>

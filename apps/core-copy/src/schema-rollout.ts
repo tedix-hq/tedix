@@ -54,7 +54,7 @@ export class RolloutError extends Error {
 }
 
 export type SchemaRequestOptions =
-	| { mode: "ordinary"; allowDeferred?: string[] }
+	| { mode: "ordinary"; allowDeferred?: string[]; deferredOnly?: string[] }
 	| { mode: "scoped"; only: string[] };
 
 /**
@@ -99,6 +99,13 @@ export function parseSchemaRequestBody(rawBody: string): SchemaRequestOptions {
 		isValidNameList(record.allowDeferred)
 	) {
 		return { mode: "ordinary", allowDeferred: record.allowDeferred };
+	}
+	if (
+		keys.length === 1 &&
+		keys[0] === "deferredOnly" &&
+		isValidNameList(record.deferredOnly)
+	) {
+		return { mode: "ordinary", deferredOnly: record.deferredOnly };
 	}
 	throw new RolloutError(
 		'body must be empty, {"only": [migration name, ...]}, or {"allowDeferred": [migration name, ...]}',

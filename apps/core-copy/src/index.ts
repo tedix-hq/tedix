@@ -94,7 +94,9 @@ export default {
 			// An optional {"only": [migration names]} body takes the guarded
 			// additive rollout; an absent body applies non-deferred pending
 			// migrations; {"allowDeferred": [...]} explicitly authorizes held
-			// bundled migrations. Any malformed or invalid body fails closed.
+			// bundled migrations; {"deferredOnly": [...]} applies exactly those
+			// deferred migrations when nothing else is pending. Any malformed or
+			// invalid body fails closed.
 			const denied = await requireAdmin(request, env);
 			if (denied) return denied;
 			let parsed: SchemaRequestOptions;
@@ -111,7 +113,9 @@ export default {
 						? { only: parsed.only }
 						: parsed.allowDeferred
 							? { allowDeferred: parsed.allowDeferred }
-							: {},
+							: parsed.deferredOnly
+								? { deferredOnly: parsed.deferredOnly }
+								: {},
 				);
 				return Response.json({
 					...result,
