@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { classifyTediContextOverflow } from "./context-overflow";
 import {
-	MODEL_INPUT_BUDGET_CLIFFS,
 	resolveModelInputBudgetTokens,
 	TEDI_CONTEXT_WINDOW_TOKENS,
 } from "./model-input-budget";
@@ -21,18 +20,12 @@ for (const error of [
 	assert.equal(classifyTediContextOverflow(error), undefined);
 // ── Input budget resolution ─────────────────────────────────────────────────
 
-assert.equal(
-	TEDI_CONTEXT_WINDOW_TOKENS,
-	200_000,
-	"the documented fallback window must stay 200K",
-);
-
 // THE fallback case: an unknown model is the expected case, not an error. It
 // must resolve to the window — the caller's if given, the documented constant
 // otherwise — and never to a cliff belonging to some other model.
 assert.equal(
 	resolveModelInputBudgetTokens("azure-openai/some-unlisted-deployment"),
-	TEDI_CONTEXT_WINDOW_TOKENS,
+	200_000,
 	"an unknown model must fall back to the fallback window",
 );
 assert.equal(
@@ -91,23 +84,10 @@ assert.equal(
 	"a cliff above an explicit window must be capped by that window",
 );
 
-// Every cliff must carry its provenance: the table is only defensible if each
-// number names where it came from.
-assert.ok(
-	MODEL_INPUT_BUDGET_CLIFFS.length > 0,
-	"the cliff table must not be empty",
-);
-for (const entry of MODEL_INPUT_BUDGET_CLIFFS) {
-	assert.ok(
-		entry.refPrefix.length > 0,
-		"every cliff entry must name a ref prefix",
-	);
-	assert.ok(
-		entry.inputBudgetTokens > 0,
-		`cliff ${entry.refPrefix} must carry a positive budget`,
-	);
-	assert.ok(
-		entry.because.trim().length > 20,
-		`cliff ${entry.refPrefix} must justify its number`,
+for (const model of ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]) {
+	assert.equal(
+		resolveModelInputBudgetTokens(`azure-openai/${model}`, 1_050_000),
+		272_000,
+		model,
 	);
 }

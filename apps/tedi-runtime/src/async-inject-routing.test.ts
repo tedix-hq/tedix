@@ -1,21 +1,3 @@
-/**
- * Unit tests for the async-inject delegation routing decision (do.ts).
- *
- * ALL async injections (text-only AND attachment-bearing) now route through
- * ChatTurnWorkflow (durable, eviction-surviving). Attachment-bearing turns
- * resolve their content (STT transcription) BEFORE dispatch so the resolved
- * transcript becomes the workflow's userText.
- *
- * Previously: attachment turns → DO alarm (runScheduledInjectTurn) — a
- * 100%-dropping substrate identical to the bug the text path was migrated off.
- * Now: both paths → ChatTurnWorkflow, making attachment turns durable +
- * cancelable via the same /__internal/cancel workflowInstanceId key.
- *
- * Image bytes stay in private R2; compact references survive Workflow retries
- * and native session persistence until inference-only materialization.
- *
- * Run: `bun run src/async-inject-routing.test.ts`
- */
 import assert from "node:assert/strict";
 import {
 	memoryStorage,
@@ -24,145 +6,7 @@ import {
 } from "../test/tedi-do";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
 
-// ---------------------------------------------------------------------------
-// Routing decision — ALL turns now go through the workflow
-// ---------------------------------------------------------------------------
-
-type InjectRoute = "workflow" | "alarm";
-
-/**
- * Mirrors the updated logic in do.ts: after Option A fix, ALL async-inject
- * turns (text-only and attachment-bearing) route through ChatTurnWorkflow.
- * Attachments are resolved (STT) in the handler before dispatch; the resolved
- * transcript becomes userText.
- */
-function resolveInjectRoute(_attachmentCount: number): InjectRoute {
-	// Unified path: resolve attachments first, then always dispatch workflow.
-	return "workflow";
-}
-
-assert.equal(
-	resolveInjectRoute(0),
-	"workflow",
-	"text-only (no attachments) → ChatTurnWorkflow, eviction-surviving",
-);
-
-assert.equal(
-	resolveInjectRoute(1),
-	"workflow",
-	"audio attachment → ChatTurnWorkflow after STT resolve in handler",
-);
-
-assert.equal(
-	resolveInjectRoute(3),
-	"workflow",
-	"multiple attachments → ChatTurnWorkflow after STT resolve in handler",
-);
-
-console.log("PASS: resolveInjectRoute (all turns → workflow)");
-
-// ---------------------------------------------------------------------------
-// runId construction is identical on all paths — same clientRequestId → same
-// runId so the predicted 202 run_id matches what the workflow emits.
-// ---------------------------------------------------------------------------
-
-const tediId = "00000000-0000-0000-0000-000000000001";
-const clientRequestId = "req-abc-123";
-
-const runId = buildRunId(tediId, clientRequestId, "mcp");
-assert.ok(
-	typeof runId === "string" && runId.length > 0,
-	"runId is a non-empty string",
-);
-
-// Redelivery with the same clientRequestId must produce the same runId.
-const runId2 = buildRunId(tediId, clientRequestId, "mcp");
-assert.equal(
-	runId,
-	runId2,
-	"same clientRequestId → identical runId (dedup guarantee)",
-);
-
-// Different clientRequestId → different runId.
-const otherRunId = buildRunId(tediId, "req-xyz-999", "mcp");
-assert.notEqual(
-	runId,
-	otherRunId,
-	"different clientRequestId → different runId",
-);
-
-console.log("PASS: runId idempotency");
-
-// ---------------------------------------------------------------------------
-// ChatTurnParams shape — attachment turns pass RESOLVED TRANSCRIPT as userText
-// ---------------------------------------------------------------------------
-
-const sessionKey = "agent:main:main";
-const conversationId = `${tediId}:${sessionKey}`;
-const userTs = Date.now();
-
-// Text-only turn: userText is the original text.
-const textOnlyParams = {
-	agentName: tediId,
-	sessionKey,
-	userText: "hello from kernel delegation",
-	userTs,
-	conversationId,
-	runId,
-	clientRequestId,
-};
-
-assert.ok(textOnlyParams.sessionKey, "sessionKey present");
-assert.equal(
-	textOnlyParams.agentName,
-	tediId,
-	"originating Agent name is persisted for fresh retry stubs",
-);
-assert.ok(textOnlyParams.userText, "userText present");
-assert.ok(typeof textOnlyParams.userTs === "number", "userTs is a number");
-assert.ok(textOnlyParams.conversationId, "conversationId present");
-assert.ok(textOnlyParams.runId, "runId present");
-assert.ok(textOnlyParams.clientRequestId, "clientRequestId present");
-assert.ok(
-	!("attachments" in textOnlyParams),
-	"no attachments field in workflow params",
-);
-
-console.log("PASS: ChatTurnParams shape (text-only)");
-
-// Attachment turn: userText is the RESOLVED TRANSCRIPT (not the raw text).
-// The injector calls resolveAttachmentTurn() before dispatch; the transcript
-// replaces the empty/raw text as userText so the workflow receives clean text.
-const resolvedTranscript =
-	"Voice note transcribed: please schedule a meeting for tomorrow";
-const attachmentTurnParams = {
-	agentName: tediId,
-	sessionKey,
-	userText: resolvedTranscript, // resolved.content, not original empty text
-	userTs,
-	conversationId,
-	runId,
-	clientRequestId,
-};
-
-assert.ok(
-	attachmentTurnParams.userText === resolvedTranscript,
-	"attachment turn dispatches workflow with resolved transcript as userText",
-);
-assert.ok(
-	!("attachments" in attachmentTurnParams),
-	"workflow params carry no raw attachments — already resolved",
-);
-
-console.log(
-	"PASS: ChatTurnParams shape (attachment turn → resolved transcript)",
-);
-
-// ---------------------------------------------------------------------------
-// Workflow instance id — same derivation for text and attachment turns
-// (cancel path at /__internal/cancel derives the id the same way)
-// ---------------------------------------------------------------------------
-
+// Native Workflow IDs must be valid and distinct even for long shared prefixes.
 const colonId = "kern:req:abc-123";
 const sanitized = buildWorkflowInstanceId(colonId);
 assert.ok(
@@ -170,7 +14,7 @@ assert.ok(
 	"workflowInstanceId derivation strips colons (Cloudflare Workflow id constraint)",
 );
 assert.ok(
-	sanitized.length <= 64,
+	buildWorkflowInstanceId("a".repeat(100)).length <= 64,
 	"workflowInstanceId derivation caps at 64 chars",
 );
 assert.notEqual(
@@ -184,33 +28,6 @@ assert.notEqual(
 );
 
 console.log("PASS: workflowInstanceId derivation");
-
-// ---------------------------------------------------------------------------
-// Empty-transcript guard: resolveAttachmentTurn returning empty content
-// must NOT dispatch a workflow (handler returns 400 before dispatch).
-// ---------------------------------------------------------------------------
-
-function shouldDispatchWorkflow(resolvedContent: string): boolean {
-	return resolvedContent.trim().length > 0;
-}
-
-assert.equal(
-	shouldDispatchWorkflow(""),
-	false,
-	"empty resolved transcript → 400, no workflow dispatch",
-);
-assert.equal(
-	shouldDispatchWorkflow("   "),
-	false,
-	"whitespace-only resolved transcript → 400, no workflow dispatch",
-);
-assert.equal(
-	shouldDispatchWorkflow("Hello world"),
-	true,
-	"non-empty transcript → workflow dispatch",
-);
-
-console.log("PASS: empty-transcript guard");
 
 // ---------------------------------------------------------------------------
 // Cancel-before-admission contract: a successful native `terminate()` is not

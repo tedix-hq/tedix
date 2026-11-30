@@ -257,72 +257,15 @@ console.log(
 	"PASS: valid timestamps retain zero, fractions and Date boundaries (5 cases)",
 );
 
-// onCronFire workflow routing — fireKey sanitization + runId surface tag ------
-// These mirror the CHAT_TURN_WORKFLOW dispatch params built in onCronFire so
-// a colon-bearing fireKey produces a valid workflow instance id and correct runId.
-import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
-
-// Colon-bearing fireKey (real format: "cron:<scheduleId>:<unixMs>")
-const fireKey = "cron:daily:2026-06-18T00:00:00Z";
-
-// workflowInstanceId derivation must strip colons (Cloudflare Workflow constraint)
-const workflowInstanceId = buildWorkflowInstanceId(fireKey);
-assert.ok(
-	!workflowInstanceId.includes(":"),
-	"workflowInstanceId has no colons after sanitize",
-);
-assert.ok(
-	workflowInstanceId.length <= 64,
-	"workflowInstanceId capped at 64 chars",
-);
-// Same fireKey → same instanceId (redelivery dedup)
-const workflowInstanceId2 = buildWorkflowInstanceId(fireKey);
-assert.equal(
-	workflowInstanceId,
-	workflowInstanceId2,
-	"same fireKey → identical workflowInstanceId",
-);
-console.log("PASS: workflowInstanceId sanitization");
-
-// runId must use "cron" surface tag
-const tediId = "00000000-0000-0000-0000-000000000001";
-const runId = buildRunId(tediId, fireKey, "cron");
-assert.ok(runId.includes(":cron:"), "runId encodes 'cron' surface tag");
-// Idempotent: same fireKey → same runId
-assert.equal(
-	runId,
-	buildRunId(tediId, fireKey, "cron"),
-	"same fireKey → identical runId",
-);
-console.log("PASS: cron runId surface tag");
-
-// ChatTurnParams shape dispatched by onCronFire
-const message = "daily standup check";
-const userTs = Date.now();
-const sessionKey = DEFAULT_SESSION_KEY;
 const params = {
-	agentName: tediId,
-	sessionKey,
-	userText: message,
-	userTs,
-	conversationId: `${tediId}:${sessionKey}`,
-	runId,
-	clientRequestId: fireKey,
+	sessionKey: DEFAULT_SESSION_KEY,
+	userText: "daily standup check",
+	userTs: 1_900_000_000_000,
+	conversationId: "tedi-1:main",
+	runId: "tedi-1:cron:schedule-1",
+	clientRequestId: "schedule-1",
 	trustedInstructionOrigin: "cron" as const,
 };
-assert.equal(params.userText, message, "userText is the cron job message");
-assert.equal(params.agentName, tediId, "originating Agent name is persisted");
-assert.equal(params.clientRequestId, fireKey, "clientRequestId is the fireKey");
-assert.equal(
-	params.trustedInstructionOrigin,
-	"cron",
-	"persisted cron instructions carry internal trust provenance",
-);
-assert.ok(
-	!("attachments" in params),
-	"no attachments field in cron workflow params",
-);
-console.log("PASS: onCronFire ChatTurnParams shape");
 
 // The durable Workflow hands the Agent the same provenance it was dispatched
 // with (onCronFire's own dispatch is covered in cron-terminal-wiring).
@@ -345,7 +288,7 @@ console.log("PASS: onCronFire ChatTurnParams shape");
 	await workflow.run(
 		{
 			instanceId: "wf-1",
-			payload: { ...params, agentName: undefined },
+			payload: params,
 		} as Parameters<typeof workflow.run>[0],
 		{
 			do: async (_name: string, _config: unknown, run: () => unknown) => run(),

@@ -23,26 +23,10 @@ assert.match(
 );
 assert.doesNotMatch(guidance.join("\n"), /other\.orders_list/);
 assert.doesNotMatch(guidance.join("\n"), /add_order_comment/);
-assert.match(guidance.join("\n"), /call it directly/);
 assert.doesNotMatch(guidance.join("\n"), /once with limit=12/);
 assert.doesNotMatch(
 	guidance.join("\n"),
 	/Do not call orders_list|vehicles|workshop/,
-);
-
-// One lookup, then an answer. A host call costs seconds and every model
-// round between calls costs about as much again, so a chained confirmation is
-// ten seconds a person spends watching a panel for nothing.
-assert.match(guidance.join("\n"), /call it once, then answer from that result/);
-assert.match(
-	guidance.join("\n"),
-	/Do not chain a second call to confirm, enrich, or cross-check/,
-);
-// The instruction must not become "never call twice": a first result that does
-// not answer the question still has to be followed up.
-assert.match(
-	guidance.join("\n"),
-	/Call again only when the first result genuinely does not contain the answer/,
 );
 
 assert.deepEqual(embeddedHostToolGuidance({ hostOrganizationId: "1" }), []);

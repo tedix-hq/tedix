@@ -346,7 +346,7 @@ export function sseFrames(body: string): Array<Record<string, unknown>> {
 		.map((data) => JSON.parse(data) as Record<string, unknown>);
 }
 
-export interface FacetStreamInput {
+interface FacetStreamInput {
 	system: string;
 	tools: Record<string, unknown>;
 	userText: string;

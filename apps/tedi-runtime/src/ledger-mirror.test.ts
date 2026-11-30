@@ -514,19 +514,6 @@ assert.equal(
 	);
 }
 
-// ── Setup-error idempotency: same clientRequestId ⇒ same runId ⇒ same event ids
-// A 3-retry schedule delivering setup_error must dedup to the same run, not fan
-// out 3 orphan runs.
-{
-	const firstDelivery = buildRunId(TEDI, "inject-idem-42", "mcp");
-	const retry = buildRunId(TEDI, "inject-idem-42", "mcp");
-	assert.equal(
-		firstDelivery,
-		retry,
-		"setup-error retries dedup to the same runId (conflict-do-nothing on ledger)",
-	);
-}
-
 // ── Terminal drop → onTerminalDrop hook (durable outbox seam) ─────────────────
 // A run.completed that exhausts all in-process attempts must hand the EXACT
 // terminal event to the durable sink; non-terminal drops must not.

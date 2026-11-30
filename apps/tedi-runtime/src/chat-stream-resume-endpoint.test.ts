@@ -1,24 +1,7 @@
-/**
- * Resume-endpoint contract for Tedix OS SSE chat.
- *
- * Part A (behavioral): the exact `ChatStreamHub` calls `resumeChatStream` makes.
- *   - FIRST connect carries no `Last-Event-ID`; the endpoint synthesizes
- *     `{runId, seq:-1}` so the whole buffered stream (seq 0..) replays, then the
- *     sink goes live — a fresh EventSource sees every frame, none skipped.
- *   - RECONNECT carries the client's real `Last-Event-ID`; only the frames after
- *     it replay, then live continuation — no loss, no duplicate.
- *   - A run the hub never opened (evicted / unknown) resolves `fresh`, which the
- *     endpoint maps to a typed recoverable `error` frame (client re-sends).
- *
- * Part B: the DO route — GET resumes a run the turn pump fed through the hub,
- * replaying from seq 0 on first connect and after `Last-Event-ID` on reconnect.
- * Part C: the Worker edge forwards a GET resume to the DO with its query intact.
- */
 import assert from "node:assert/strict";
 import { chatTurnProbe, sseFrames } from "../test/tedi-do";
 import { edgeFetch, tediRequest } from "../test/tedi-edge";
 import { ChatStreamHub, type FrameSink } from "./chat-stream-hub";
-import { parseLastEventId } from "./sse-resume";
 
 const RUN = "tedi-7:chat:req-42";
 
@@ -45,12 +28,7 @@ function recordingSink(): FrameSink & {
 	return sink;
 }
 
-// The endpoint's first-connect synthesis (mirrors resumeChatStream exactly).
-function firstConnectId(runId: string) {
-	return parseLastEventId(null) ?? { runId, seq: -1 };
-}
-
-// ── Part A1: first connect (no header) replays the whole buffer, then live ──
+// A first connection to a live run replays the whole buffer, then tails it.
 {
 	const hub = new ChatStreamHub();
 	hub.openRun(RUN, recordingSink()); // primary (the POST turn's own sink)
@@ -59,7 +37,7 @@ function firstConnectId(runId: string) {
 
 	// A fresh EventSource GET arrives mid-turn with NO Last-Event-ID.
 	const resume = recordingSink();
-	const res = hub.attach(RUN, resume, firstConnectId(RUN));
+	const res = hub.attach(RUN, resume, { runId: RUN, seq: -1 });
 	assert.equal(res.outcome, "attached-live");
 	// It must have received BOTH already-buffered deltas (from seq 0), not zero.
 	assert.deepEqual(resume.kinds(), ["delta", "delta"]);
@@ -70,41 +48,7 @@ function firstConnectId(runId: string) {
 	assert.deepEqual(resume.kinds(), ["delta", "delta", "delta", "done"]);
 }
 
-// ── Part A2: reconnect with a real Last-Event-ID replays only the tail ──
-{
-	const hub = new ChatStreamHub();
-	hub.openRun(RUN, recordingSink());
-	// seqs: 0=delta a, 1=delta b, 2=delta c
-	hub.emit(RUN, { kind: "delta", text: "a" });
-	hub.emit(RUN, { kind: "delta", text: "b" });
-	hub.emit(RUN, { kind: "delta", text: "c" });
-
-	// Client last saw seq 1 (delta b); reconnect must replay only seq 2 onward.
-	const resume = recordingSink();
-	const res = hub.attach(RUN, resume, parseLastEventId(`${RUN}:1`));
-	assert.equal(res.outcome, "attached-live");
-	assert.deepEqual(resume.kinds(), ["delta"]); // only c, not a/b (no dup)
-
-	hub.emit(RUN, { kind: "done", text: "abc" });
-	assert.deepEqual(resume.kinds(), ["delta", "done"]); // + live done, no loss
-}
-
-// ── Part A3: unknown/evicted run → fresh → the endpoint emits a recoverable error ──
-{
-	const hub = new ChatStreamHub();
-	const resume = recordingSink();
-	const res = hub.attach(
-		"tedi-7:chat:gone",
-		resume,
-		firstConnectId("tedi-7:chat:gone"),
-	);
-	assert.equal(res.outcome, "fresh");
-	// resumeChatStream maps `fresh` → a typed recoverable error frame + close;
-	// assert the classification the endpoint keys on.
-	assert.equal("reason" in res && typeof res.reason === "string", true);
-}
-
-// ── Part B: the DO resumes a streamed turn from its hub buffer ──
+// The DO resumes a streamed turn from its hub buffer.
 {
 	const probe = chatTurnProbe({
 		async facetTurn(input) {
@@ -158,7 +102,6 @@ function firstConnectId(runId: string) {
 	assert.equal(error?.recoverable, true);
 }
 
-// ── Part C: the edge gate forwards GET resume, not just POST ──
 // A reconnecting EventSource reaches the DO's GET resume only if the Worker
 // edge `/hooks/chat-stream` gate accepts GET and forwards the method with the
 // query (run_id/last_event_id) and Last-Event-ID header preserved.

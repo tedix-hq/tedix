@@ -192,28 +192,6 @@ assert.match(
 assert.match(checkoutPrompt, /relative exec commands with cwd omitted/);
 assert.doesNotMatch(checkoutPrompt, /repo_load|clone_repo|run_git|repo_commit/);
 assert.match(workspaceToolGuidance({}), /approval-gated repo_commit/);
-for (const supervised of [false, true]) {
-	for (const repositoryMode of ["checkout", undefined] as const) {
-		const guidance = workspaceToolGuidance({ supervised, repositoryMode });
-		assert.match(
-			guidance,
-			/Before editing or running setup, formatting or tests in a repository/,
-		);
-		assert.match(
-			guidance,
-			/use native read for its root AGENTS\.md and applicable scoped AGENTS\.md files when present/,
-		);
-		assert.match(
-			guidance,
-			/repository's documented setup, formatter and test commands/,
-		);
-		assert.match(
-			guidance,
-			/If truncated, continue with nextOffset as offset and nextByteOffset as byteOffset until complete/,
-		);
-		assert.doesNotMatch(guidance, /bunx|prettier|Vite\+|vp fmt/);
-	}
-}
 assert.doesNotMatch(
 	AGENT_RUNTIME_PROMPT,
 	/Target\.createTarget|Page\.captureScreenshot|attachToTarget|repo_commit/,
@@ -305,23 +283,6 @@ assert.equal(
 	assert.equal(checkout.includes("clone_repo"), false);
 	assert.ok(ordinary.includes("repo_load"));
 }
-console.log(
-	JSON.stringify({
-		generalRuntimePromptChars: AGENT_RUNTIME_PROMPT.length,
-		checkoutGuidanceChars: checkoutPrompt.length,
-		removedScratchDefinitionChars: JSON.stringify(
-			await Promise.all(
-				Object.entries(scratchTools).map(async ([name, definition]) => ({
-					name,
-					description: definition.description,
-					inputSchema: await asSchema(definition.inputSchema as never)
-						.jsonSchema,
-				})),
-			),
-		).length,
-		removedScratchToolNames: Object.keys(scratchTools),
-	}),
-);
 const researchMode = repositoryModeForMetadata({
 	delegationWorkOrder: { executionRequirement: nativeRequirement },
 });

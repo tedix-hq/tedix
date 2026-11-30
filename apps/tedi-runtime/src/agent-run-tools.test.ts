@@ -511,6 +511,8 @@ assert.deepEqual(Object.keys(build({}).tools), [
 		Object.keys(configuredRuntimeTools(tools, ["read_agent_run", "read"])),
 		["read_agent_run"],
 	);
+	assert.deepEqual(configuredRuntimeTools(tools, []), {});
+	assert.deepEqual(configuredRuntimeTools(tools, ["unknown"]), {});
 	assert.deepEqual(supervisedDelegationToolSet(tools, true), {});
 	// An unverified author is never offered them: not by email, Telegram or an
 	// MCP caller, and not in the embedded widget (`embed:` sessions), whose

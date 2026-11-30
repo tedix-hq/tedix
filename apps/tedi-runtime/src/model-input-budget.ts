@@ -43,7 +43,7 @@ export interface ModelInputBudgetCliff {
  * — for an unknown model that fallback IS the answer, not a gap to fill with a
  * plausible-looking guess.
  */
-export const MODEL_INPUT_BUDGET_CLIFFS: readonly ModelInputBudgetCliff[] = [
+const MODEL_INPUT_BUDGET_CLIFFS: readonly ModelInputBudgetCliff[] = [
 	...(["gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"] as const).map(
 		(model) => ({
 			refPrefix: `azure-openai/${model}`,

@@ -11,7 +11,7 @@ export const EDGE_TEDI = {
 	organizationDescopeTenantId: null,
 } as const;
 
-export interface EdgeRun {
+interface EdgeRun {
 	response: Response;
 	/** Every request the edge forwarded to the tedi's Durable Object, in order. */
 	forwarded: Request[];

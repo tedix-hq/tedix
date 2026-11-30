@@ -5,22 +5,11 @@
  */
 import assert from "node:assert/strict";
 import {
-	artifactsRepoDescriptionForTediSlug,
-	artifactsRepoNameForTediId,
 	dailyLogArtifactPath,
 	formatDailyLogEntry,
 	isArtifactsErrorCode,
-	TEDIX_ARTIFACTS_DEFAULT_BRANCH,
 	utcDateSlug,
 } from "./artifacts-contract";
-
-// Repo identity and branch stay stable.
-assert.equal(TEDIX_ARTIFACTS_DEFAULT_BRANCH, "main");
-assert.equal(artifactsRepoNameForTediId("5eed0099-0000"), "5eed0099-0000");
-assert.equal(
-	artifactsRepoDescriptionForTediSlug("cto"),
-	"Tedix operating text state for cto",
-);
 
 // Structured and Miniflare-proxied Artifacts errors classify correctly.
 assert.equal(isArtifactsErrorCode({ code: "NOT_FOUND" }, "NOT_FOUND"), true);

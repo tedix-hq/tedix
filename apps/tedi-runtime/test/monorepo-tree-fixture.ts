@@ -8,7 +8,7 @@
  * exercise the production selection over the same shape without any network.
  */
 
-export interface FixtureTreeEntry {
+interface FixtureTreeEntry {
 	path: string;
 	type: "blob" | "tree";
 	sha: string;
