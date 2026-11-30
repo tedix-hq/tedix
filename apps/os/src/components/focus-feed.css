@@ -109,10 +109,12 @@
 .focus-row-tools button {
 	color: var(--muted-foreground);
 }
+/* Full column width like the disclosure toggles, keeping the button's inset so
+   the hover background does not touch the text. */
 .feed-deck .focus-more[data-slot="button"] {
 	width: 100%;
 	justify-content: flex-start;
-	padding-inline: 0;
+	padding-inline: 0.5rem;
 	color: var(--muted-foreground);
 }
 /* Same inset as .focus-row, so Today and the lists above share one inner edge. */

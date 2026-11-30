@@ -933,7 +933,7 @@ export function FocusFeed({
 								open={heldOpen}
 								onOpenChange={(open) => reveal(() => setHeldOpen(open))}
 							>
-								<CollapsibleTrigger className="w-full justify-start px-0">
+								<CollapsibleTrigger className="w-full justify-start">
 									{heldOpen
 										? OS_COPY.feed.timeline.lowerPriorityHide
 										: OS_COPY.feed.timeline.lowerPriority(waiting.length)}
@@ -948,7 +948,7 @@ export function FocusFeed({
 								open={handledOpen}
 								onOpenChange={(open) => reveal(() => setHandledOpen(open))}
 							>
-								<CollapsibleTrigger className="w-full justify-start px-0">
+								<CollapsibleTrigger className="w-full justify-start">
 									{OS_COPY.feed.timeline.handled(handled.length)}
 								</CollapsibleTrigger>
 								<CollapsibleContent>{days(handled)}</CollapsibleContent>
@@ -968,7 +968,7 @@ export function FocusFeed({
 			{more && (
 				<Button
 					variant="ghost"
-					className="focus-more !px-0"
+					className="focus-more"
 					onClick={() => setRequest((r) => r + 1)}
 					disabled={loading}
 				>
