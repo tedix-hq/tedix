@@ -12,6 +12,10 @@ import {
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	WorkAttemptSettlementSchema,
+	workSettlementCommits,
+} from "@tedix/api-contract/schemas/work-items";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { coreTable } from "../../core-store/client";
 import { jsonParameter } from "../../core-store/dialect";
@@ -76,6 +80,85 @@ const reviewDue = (at: string) =>
 	new Date(Date.parse(at) + 86_400_000).toISOString();
 
 type ReviewStep = "check" | "fix";
+
+export type ReviewVerdict = {
+	verdict: "pass" | "fail" | "cannot_judge";
+	evidence?: string;
+	findings: string[];
+	missing?: string;
+	missingCapability?: string;
+};
+
+const textOf = (value: unknown, max: number) =>
+	typeof value === "string" && value.trim()
+		? value.trim().slice(0, max)
+		: undefined;
+
+/**
+ * A check's result is the verdict in its lane result. The run outcome never
+ * stands in for one: a crash, a missing result or "landed_unverified" is no
+ * verdict, so the check stays open.
+ */
+export function reviewVerdictOf(
+	laneResult: unknown,
+): ReviewVerdict | undefined {
+	if (!isRecord(laneResult) || laneResult.outcome !== "review_verdict") return;
+	const verdict = laneResult.verdict;
+	if (verdict !== "pass" && verdict !== "fail" && verdict !== "cannot_judge")
+		return;
+	return {
+		verdict,
+		evidence: textOf(laneResult.evidence, 1800),
+		findings: Array.isArray(laneResult.findings)
+			? laneResult.findings.flatMap((f) => textOf(f, 600) ?? [])
+			: [],
+		missing: textOf(laneResult.missing, 1800),
+		missingCapability: textOf(laneResult.missingCapability, 200),
+	};
+}
+
+/** What the reviewer needs from the original's recorded evidence, so it need not reach for live access. */
+function originalEvidence(attempt: WorkAttempt): string {
+	const meta = attempt.metadata;
+	const lines: string[] = [];
+	const settlement = WorkAttemptSettlementSchema.safeParse(meta?.settlement);
+	const commits = new Set<string>(
+		settlement.success ? workSettlementCommits(settlement.data) : [],
+	);
+	const lane = isRecord(meta?.laneResult) ? meta.laneResult : {};
+	if (typeof lane.commitSha === "string") commits.add(lane.commitSha);
+	if (Array.isArray(lane.existingCommits))
+		for (const sha of lane.existingCommits)
+			if (typeof sha === "string") commits.add(sha);
+	if (commits.size)
+		lines.push(`Commits: ${[...commits].slice(0, 10).join(", ")}`);
+	if (isRecord(lane.repositoryProof)) {
+		const p = lane.repositoryProof;
+		lines.push(
+			`CI run: ${String(p.repository)} run ${String(p.runId)} (${String(p.workflowName)}) at ${String(p.commitSha)}`,
+		);
+	}
+	const deployment = isRecord(meta?.repositoryLifecycle)
+		? meta.repositoryLifecycle.deployment
+		: undefined;
+	if (isRecord(deployment) && deployment.status === "deployed")
+		lines.push(
+			`Deploy: ${String(deployment.surface)} at ${String(deployment.revision)} (${String(deployment.evidenceRef)})`,
+		);
+	if (Array.isArray(lane.evidenceRefs) && lane.evidenceRefs.length)
+		lines.push(
+			`Evidence refs: ${lane.evidenceRefs
+				.filter((r) => typeof r === "string")
+				.slice(0, 30)
+				.join(", ")}`,
+		);
+	const unverified = textOf(lane.unverified, 1000);
+	if (unverified)
+		lines.push(`Not confirmed by the original run: ${unverified}`);
+	return lines.length
+		? `\n\nRecorded evidence from the original run:\n${lines.join("\n")}`
+		: "";
+}
 
 const sessionOf = (attempt: WorkAttempt) => ({
 	sessionId: attempt.executorSessionId,
@@ -186,8 +269,16 @@ function createReviewStep(
 		excludedLane?: string;
 		failure?: string;
 		hold?: boolean;
+		/** The original's recorded evidence, copied into the check brief. */
+		evidence?: string;
 	},
 ) {
+	// A review step is never itself reviewed: its parent is always the original.
+	if (parent.reviewOfWorkItemId || parent.metadata?.reviewStep)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"A review step cannot have its own review",
+		);
 	const items = coreTable(db, d1WorkItems);
 	const check = params.step === "check";
 	const verb = check
@@ -196,7 +287,7 @@ function createReviewStep(
 			: "Check"
 		: "Fix";
 	const description = check
-		? `Independently verify the accepted outcome and evidence of Work ${parent.id}. Use read-only checks. Report a concrete discrepancy if the outcome fails, or defer if evidence is unavailable.`
+		? `Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below; read CI runs and deploy health read-only. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence or access is missing).${params.evidence ?? ""}`
 		: `Correct the discrepancy reported for Work ${parent.id}.\n\n${params.failure ?? "See the original Work and its check Attempt."}`;
 	const doneLooksLike = check
 		? "Independent evidence confirms that the original Work meets its accepted outcome, and the evidence is recorded."
@@ -320,6 +411,197 @@ function createReviewStep(
 		);
 }
 
+/** A check run that ended without a verdict. Two of them ask the owner's lead agent, once. */
+async function failedCheckRunStatements(
+	db: DbQueryClient,
+	params: {
+		check: WorkItem;
+		attempt: WorkAttempt;
+		at: string;
+		winner: SQL;
+	},
+): Promise<BatchItem<"sqlite">[]> {
+	const { check, attempt, at, winner } = params;
+	const attempts = coreTable(db, d1WorkAttempts);
+	const [prior] = await db
+		.select({ n: sql<number>`count(*)` })
+		.from(attempts)
+		.where(
+			and(
+				eq(attempts.orgId, check.orgId),
+				eq(attempts.workItemId, check.id),
+				sql`${attempts.id} <> ${attempt.id}`,
+				sql`${attempts.outcome} IN ('failed', 'rejected', 'expired')`,
+			),
+		);
+	if (Number(prior?.n ?? 0) + 1 < 2) return [];
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	return [
+		db
+			.insert(
+				comments,
+				"id",
+				"orgId",
+				"workItemId",
+				"authorType",
+				"body",
+				"createdAt",
+			)
+			.select(
+				db
+					.select({
+						id: sql<string>`${`${check.id}:failed-runs`}`.as("id"),
+						orgId: items.orgId,
+						workItemId: items.id,
+						authorType: sql<"system">`'system'`.as("author_type"),
+						body: sql<string>`${`The independent check ${check.id} ended without a verdict in 2 runs (a crash, timeout or missing result is not a verdict). No Fix was opened. Request to the owner's lead agent: check Work ${check.reviewOfWorkItemId} yourself or re-run the check.`}`.as(
+							"body",
+						),
+						createdAt: sql<string>`${at}`.as("created_at"),
+					})
+					.from(items)
+					.where(
+						and(
+							eq(items.orgId, check.orgId),
+							eq(items.id, check.reviewOfWorkItemId!),
+							eq(items.reviewWorkItemId, check.id),
+							sql`EXISTS (SELECT 1 FROM work_attempts WHERE id = ${attempt.id} AND outcome = ${attempt.outcome ?? "failed"} AND finished_at IS NOT NULL)`,
+						),
+					),
+			)
+			.onConflictDoNothing(),
+	];
+}
+
+/**
+ * The reviewer could not judge. The check records what is missing and is
+ * offered to executors that have that capability; if the reviewer named none,
+ * or a second reviewer also could not judge, the owner's lead agent is asked
+ * once and the original's readiness shows that waiter and its due date.
+ */
+function cannotJudgeStatements(
+	db: DbQueryClient,
+	params: {
+		check: WorkItem;
+		parent: WorkItem;
+		attempt: WorkAttempt;
+		at: string;
+		winner: SQL;
+		verdict: ReviewVerdict;
+	},
+): BatchItem<"sqlite">[] {
+	const { check, parent, attempt, at, winner, verdict } = params;
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const prior = Number(check.metadata?.reviewCannotJudgeCount ?? 0);
+	const count = prior + 1;
+	const capability = verdict.missingCapability;
+	const offerAgain =
+		!!capability &&
+		count < 2 &&
+		!check.requiredCapabilities.includes(capability);
+	const missing = verdict.missing ?? "the evidence or access needed";
+	const dueAt = reviewDue(at);
+	const waiter = offerAgain
+		? undefined
+		: {
+				on: `lead agent of ${parent.accountableOwnerId}`,
+				what: `Check ${missing}${capability ? ` (needs ${capability})` : ""} for Work ${parent.id}: ${parent.acceptanceContract?.doneLooksLike ?? parent.title}`.slice(
+					0,
+					1800,
+				),
+				dueAt,
+			};
+	const statements: BatchItem<"sqlite">[] = [
+		db
+			.update(items)
+			.set({
+				metadata: {
+					...check.metadata,
+					reviewCannotJudgeCount: count,
+					reviewMissing: missing,
+					reviewMissingCapability: capability ?? null,
+				},
+				requiredCapabilities: offerAgain
+					? [...check.requiredCapabilities, capability!]
+					: check.requiredCapabilities,
+				dispatchState: offerAgain ? "ready" : "held",
+				updatedAt: at,
+				version: sql`${items.version} + 1`,
+			})
+			.where(
+				and(
+					eq(items.orgId, check.orgId),
+					eq(items.id, check.id),
+					eq(items.disposition, "accepted"),
+					winner,
+				),
+			),
+		db
+			.update(items)
+			.set({
+				metadata: {
+					...parent.metadata,
+					reviewWaiter: waiter ?? null,
+				},
+				reviewDueAt: dueAt,
+				updatedAt: at,
+				version: sql`${items.version} + 1`,
+			})
+			.where(
+				and(
+					eq(items.orgId, parent.orgId),
+					eq(items.id, parent.id),
+					eq(items.reviewWorkItemId, check.id),
+					eq(items.disposition, "accepted"),
+					winner,
+				),
+			),
+		reviewEvent(db, {
+			item: parent,
+			attempt,
+			at,
+			event: "work.review_cannot_judge",
+			after: winner,
+			payload: {
+				reviewWorkItemId: check.id,
+				missing,
+				missingCapability: capability ?? null,
+			},
+		}),
+		db
+			.insert(
+				comments,
+				"id",
+				"orgId",
+				"workItemId",
+				"authorType",
+				"body",
+				"createdAt",
+			)
+			.select(
+				db
+					.select({
+						id: sql<string>`${attempt.id + ":cannot-judge"}`.as("id"),
+						orgId: items.orgId,
+						workItemId: items.id,
+						authorType: sql<"system">`'system'`.as("author_type"),
+						body: sql<string>`${(waiter ? `The independent check could not judge: ${missing}. Waiting on ${waiter.on} by ${dueAt}: ${waiter.what}` : `The independent check could not judge: ${missing}. It is offered to executors with ${capability}.`).slice(0, 4000)}`.as(
+							"body",
+						),
+						createdAt: sql<string>`${at}`.as("created_at"),
+					})
+					.from(items)
+					.where(
+						and(eq(items.orgId, parent.orgId), eq(items.id, parent.id), winner),
+					),
+			)
+			.onConflictDoNothing(),
+	];
+	return statements;
+}
+
 export async function buildHandInStatements(
 	db: DbQueryClient,
 	params: {
@@ -337,19 +619,24 @@ export async function buildHandInStatements(
 	const succeeded = outcome === "succeeded" || outcome === "landed_unverified";
 	const check =
 		item.metadata?.reviewStep === "check" && item.reviewOfWorkItemId !== null;
-	const reviewSucceeded = outcome === "succeeded";
-	const reviewFailed =
-		(outcome === "failed" || outcome === "rejected") &&
-		(!isRecord(params.laneResult) ||
-			params.laneResult.outcome === "incomplete");
+	// The verdict, not the run outcome, decides a check. A run that crashed,
+	// timed out or returned no verdict is a failed run only.
+	const verdict =
+		check && outcome === "succeeded"
+			? reviewVerdictOf(params.laneResult)
+			: undefined;
+	const fixSucceeded = !check && outcome === "succeeded";
+	const reviewPassed = verdict?.verdict === "pass";
+	const reviewFailed = verdict?.verdict === "fail";
 	const statements: BatchItem<"sqlite">[] = [];
 	if (
 		succeeded &&
-		(!check || reviewSucceeded) &&
+		(!check || reviewPassed) &&
 		!item.handedInAt &&
 		item.disposition === "accepted"
 	) {
-		const policy = workReviewPolicy(item);
+		// A review step is never itself reviewed.
+		const policy = item.reviewOfWorkItemId ? "none" : workReviewPolicy(item);
 		const needsCheck = policy === "check" || policy === "review";
 		const stepId = needsCheck ? crypto.randomUUID() : null;
 		const reviewerId =
@@ -409,6 +696,7 @@ export async function buildHandInStatements(
 					id: stepId,
 					step: "check",
 					at,
+					evidence: originalEvidence(attempt),
 					after: sql`review_work_item_id = ${stepId}`,
 					excludedSession: sessionOf(attempt),
 					excludedLane:
@@ -421,11 +709,23 @@ export async function buildHandInStatements(
 			);
 	}
 
-	if (
-		!item.reviewOfWorkItemId ||
-		(!reviewSucceeded && !(check && reviewFailed))
-	)
-		return statements;
+	if (!item.reviewOfWorkItemId) return statements;
+	if (check && !verdict) {
+		// A failed run is not a verdict: the check stays open, no Fix is opened
+		// and no review round is counted. Two failed runs ask the lead agent.
+		if (outcome === "succeeded" || outcome === "landed_unverified")
+			return statements;
+		return [
+			...statements,
+			...(await failedCheckRunStatements(db, {
+				check: item,
+				attempt,
+				at,
+				winner,
+			})),
+		];
+	}
+	if (!check && !fixSucceeded) return statements;
 	const parent = await getScopedWorkItem(
 		db,
 		item.orgId,
@@ -433,8 +733,20 @@ export async function buildHandInStatements(
 	);
 	if (parent.disposition !== "accepted" || parent.reviewWorkItemId !== item.id)
 		return statements;
+	if (verdict?.verdict === "cannot_judge")
+		return [
+			...statements,
+			...cannotJudgeStatements(db, {
+				check: item,
+				parent,
+				attempt,
+				at,
+				winner,
+				verdict,
+			}),
+		];
 
-	const finished = check && reviewSucceeded;
+	const finished = check && reviewPassed;
 	const round = parent.reviewRound + (check && reviewFailed ? 1 : 0);
 	const escalated = round >= 3;
 	const stepId = finished || (!check && escalated) ? null : crypto.randomUUID();
@@ -583,7 +895,10 @@ export async function buildHandInStatements(
 					followUp === "check" && item.executorType === "external_agent"
 						? (item.executorId ?? undefined)
 						: undefined,
-				failure: params.summary,
+				failure: verdict?.findings.length
+					? `The independent check found these unmet parts of the accepted outcome:\n${verdict.findings.map((f) => `- ${f}`).join("\n")}${verdict.evidence ? `\n\nEvidence: ${verdict.evidence}` : ""}`
+					: (verdict?.evidence ?? params.summary),
+				evidence: followUp === "check" ? originalEvidence(attempt) : undefined,
 				hold: escalated,
 			}),
 		);
@@ -750,6 +1065,9 @@ export function workReviewWaitDetail(
 	if (!item.handedInAt || item.disposition !== "accepted") return;
 	if (workReviewPolicy(item) === "approval")
 		return `Handed in. Waiting on ${item.reviewerId} for approval by ${item.reviewDueAt}.`;
+	const waiter = item.metadata?.reviewWaiter;
+	if (isRecord(waiter) && typeof waiter.on === "string")
+		return `Handed in. The independent check could not judge. Waiting on ${waiter.on} by ${String(waiter.dueAt ?? item.reviewDueAt)}: ${String(waiter.what ?? "see the Work comments")}`;
 	if (item.reviewRound >= 3)
 		return `Handed in. Waiting on ${item.accountableOwnerId} to resolve three failed checks by ${item.reviewDueAt}.`;
 	return checkExecutorId

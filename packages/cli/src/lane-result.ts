@@ -80,6 +80,26 @@ export const LaneResultSchema = z.discriminatedUnion("outcome", [
 		// A wait only a date can end; the runner records it as the Work's start date.
 		notBefore: z.iso.datetime().optional(),
 	}),
+	// A review step's result is a verdict on the original Work, not a run outcome.
+	z.strictObject({
+		...fence,
+		outcome: z.literal("review_verdict"),
+		verdict: z.enum(["pass", "fail", "cannot_judge"]),
+		// pass: what was checked. fail: the unmet parts of the contract.
+		// cannot_judge: what evidence or access is missing.
+		evidence: z.string().trim().min(1).max(1800).optional(),
+		findings: z
+			.array(z.string().trim().min(1).max(600))
+			.min(1)
+			.max(20)
+			.optional(),
+		missing: z.string().trim().min(1).max(1800).optional(),
+		missingCapability: z.string().trim().min(1).max(200).optional(),
+		evidenceRefs: z
+			.array(z.string().trim().min(1).max(2000))
+			.max(30)
+			.optional(),
+	}),
 	z.strictObject({
 		...fence,
 		outcome: z.literal("already_satisfied"),
@@ -186,7 +206,7 @@ export function formatLaneResultValidationError(
 				reasons.push(
 					verification
 						? 'Invalid "outcome" discriminator; for a verify-only Attempt, "outcome" must be "completed", "incomplete", or "landed_unverified".'
-						: 'Invalid "outcome" discriminator; expected "completed", "incomplete", "landed_unverified", "waiting_on_user", "deferred", or "already_satisfied".',
+						: 'Invalid "outcome" discriminator; expected "completed", "incomplete", "landed_unverified", "waiting_on_user", "deferred", "review_verdict", or "already_satisfied".',
 				);
 			} else if (issue.path.length > 0) {
 				reasons.push(`Field "${issue.path.join(".")}": ${issue.message}.`);
@@ -630,3 +650,7 @@ export async function verifyRepositoryLaneResult(
 		evidenceUri: `https://github.com/${target}/actions/runs/${proof.id}`,
 	};
 }
+
+/** The only result a check may return; commits and landed_unverified are not allowed. */
+export const REVIEW_CHECK_RESULT_INSTRUCTION =
+	'This Work is an independent check of another Work. Judge the original against its accepted outcome from the recorded evidence in the brief (commits, deploy, CI run, evidence refs); you may read CI runs and deploy health read-only. Do not change files or commit. End with exactly one TEDIX_LANE_RESULT JSON line with the common fields plus outcome="review_verdict" and verdict: "pass" (the original meets its acceptance contract; put the evidence you checked in "evidence"), "fail" (list each unmet part of the contract in "findings"), or "cannot_judge" (say in "missing" what evidence or access you lack and name it in "missingCapability", e.g. "ci_run_read", "deploy_health_read", "production_read", "live_ui"). Never use "completed", "landed_unverified", "incomplete", "commitSha" or "existingCommits" on a check. Only "fail" opens a Fix, so do not use it for missing access.';

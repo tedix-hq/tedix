@@ -40,6 +40,7 @@ import {
 import {
 	assertWorkReviewPolicyChange,
 	buildHandInStatements,
+	reviewVerdictOf,
 	isReviewExcludedSession,
 	workReviewPolicy,
 } from "./hand-in";
@@ -1251,6 +1252,28 @@ export async function settleWorkItemAttempt(
 }> {
 	const settledAt = params.settledAt ?? new Date().toISOString();
 	noteWorkItemChange(params.orgId, params.workItemId);
+	if (
+		params.outcome === "succeeded" ||
+		params.outcome === "landed_unverified"
+	) {
+		// A check returns a verdict, never landed_unverified or commits. A
+		// finished run with no verdict is a failed run, not a review result.
+		const reviewed = await getScopedWorkItem(
+			db,
+			params.orgId,
+			params.workItemId,
+		);
+		if (
+			reviewed.metadata?.reviewStep === "check" &&
+			reviewed.reviewOfWorkItemId &&
+			!reviewVerdictOf(params.metadata?.laneResult)
+		)
+			params = {
+				...params,
+				outcome: "failed",
+				summary: `A check must return a verdict (pass, fail or cannot_judge); it returned a ${params.outcome} run result. No verdict was recorded.${params.summary ? `\n\n${params.summary}` : ""}`,
+			};
+	}
 	const completion = params.completion;
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workItems = coreTable(db, d1WorkItems);

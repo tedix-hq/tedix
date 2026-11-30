@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
@@ -27,6 +28,7 @@ import {
 	blockingWorkItem,
 	isReviewExcludedSession,
 	recordOverdueWorkReviews,
+	workReviewWaitDetail,
 } from "./hand-in";
 import {
 	appendWorkAttemptSteps,
@@ -45,6 +47,11 @@ const caller = {
 	externalSessionKey: "codex:session",
 };
 const databases: DatabaseSync[] = [];
+function verdictMetadata(result: Record<string, JsonValue>) {
+	return {
+		laneResult: { outcome: "review_verdict", ...result },
+	} as Record<string, JsonValue>;
+}
 afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
 });
@@ -207,9 +214,12 @@ describe("Work review on hand-in", () => {
 				workItemId: check!.id,
 				attemptId: "check-attempt",
 				executor: { type: "tedi", id: "checker" },
-				outcome: "failed",
+				outcome: "succeeded",
 				settledAt: "2026-10-01T00:02:00.000Z",
-				summary: "Result missing",
+				metadata: verdictMetadata({
+					verdict: "fail",
+					findings: ["The endpoint still returns 500"],
+				}),
 			});
 			const [original] = await db
 				.select()
@@ -231,8 +241,160 @@ describe("Work review on hand-in", () => {
 			const [notice] = await db.select().from(workItemComments);
 			expect(notice).toMatchObject({ workItemId: "dependent" });
 			expect(notice!.body).toContain(fix!.id);
+			expect(fix!.description).toContain("The endpoint still returns 500");
 		},
 	);
+
+	async function handedInCheck() {
+		const { db } = await fixture();
+		await db.update(workItems).set({
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+		});
+		const { workItem } = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		const checkId = workItem.reviewWorkItemId!;
+		await db.insert(workAttempts).values({
+			id: "check-attempt",
+			orgId: "org",
+			workItemId: checkId,
+			executorType: "tedi",
+			executorId: "checker",
+			runtimeState: "running",
+			attemptNumber: 1,
+			startedAt: at,
+			heartbeatAt: at,
+			expiresAt: expiry,
+		});
+		const settleCheck = (
+			outcome: "succeeded" | "failed" | "landed_unverified",
+			metadata?: Record<string, JsonValue>,
+		) =>
+			settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: checkId,
+				attemptId: "check-attempt",
+				executor: { type: "tedi", id: "checker" },
+				outcome,
+				settledAt: "2026-10-01T00:02:00.000Z",
+				metadata,
+			});
+		const original = async () =>
+			(await db.select().from(workItems).where(eq(workItems.id, "work")))[0]!;
+		const children = async () =>
+			db.select().from(workItems).where(eq(workItems.parentWorkItemId, "work"));
+		return { db, checkId, settleCheck, original, children };
+	}
+
+	it("completes the original when the check passes", async () => {
+		const { settleCheck, original, children } = await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({ verdict: "pass", evidence: "CI run 7 is green" }),
+		);
+		expect(await original()).toMatchObject({
+			disposition: "completed",
+			reviewRound: 0,
+		});
+		expect(await children()).toHaveLength(1);
+	});
+
+	it("opens no Fix when the check run crashes or returns no verdict", async () => {
+		const { settleCheck, original, children } = await handedInCheck();
+		await settleCheck("failed");
+		expect(await original()).toMatchObject({
+			disposition: "accepted",
+			reviewRound: 0,
+		});
+		expect(await children()).toHaveLength(1);
+	});
+
+	it("treats landed_unverified on a check as a failed run, not a verdict", async () => {
+		const { settleCheck, original, children, db, checkId } =
+			await handedInCheck();
+		await settleCheck("landed_unverified", {
+			laneResult: { outcome: "landed_unverified", unverified: "no access" },
+		});
+		expect(await original()).toMatchObject({ disposition: "accepted" });
+		expect(await children()).toHaveLength(1);
+		const [attempt] = await db
+			.select()
+			.from(workAttempts)
+			.where(eq(workAttempts.workItemId, checkId));
+		expect(attempt!.outcome).toBe("failed");
+	});
+
+	it("names a waiter on the original when the check cannot judge", async () => {
+		const { settleCheck, original, children, checkId, db } =
+			await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "production read access",
+			}),
+		);
+		const waiting = await original();
+		expect(waiting).toMatchObject({
+			disposition: "accepted",
+			reviewRound: 0,
+			reviewWorkItemId: checkId,
+		});
+		expect(workReviewWaitDetail(waiting)).toContain("lead agent of owner");
+		expect(workReviewWaitDetail(waiting)).toContain("production read access");
+		const all = await children();
+		expect(all).toHaveLength(1);
+		expect(all[0]).toMatchObject({ dispatchState: "held" });
+		expect(
+			(await db.select().from(workItemComments)).map((c) => c.body).join(),
+		).toContain("could not judge");
+	});
+
+	it("re-offers a check that names a missing capability to lanes that have it", async () => {
+		const { settleCheck, children } = await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "deploy health",
+				missingCapability: "deploy_health_read",
+			}),
+		);
+		expect((await children())[0]).toMatchObject({
+			dispatchState: "ready",
+			requiredCapabilities: ["deploy_health_read"],
+		});
+	});
+
+	it("never creates a review of a review step", async () => {
+		const { db, checkId } = await handedInCheck();
+		await db
+			.update(workItems)
+			.set({ reviewPolicy: "check" })
+			.where(eq(workItems.id, checkId));
+		await expect(
+			(async () => {
+				await settleWorkItemAttempt(db, {
+					orgId: "org",
+					workItemId: checkId,
+					attemptId: "check-attempt",
+					executor: { type: "tedi", id: "checker" },
+					outcome: "succeeded",
+					settledAt: "2026-10-01T00:03:00.000Z",
+					metadata: verdictMetadata({ verdict: "pass" }),
+				});
+				return (
+					await db
+						.select()
+						.from(workItems)
+						.where(eq(workItems.parentWorkItemId, checkId))
+				).length;
+			})(),
+		).resolves.toBe(0);
+	});
 
 	it("lets the only runner identity check its own Work in a fresh session", async () => {
 		const { db } = await fixture();
