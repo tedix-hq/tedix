@@ -73,13 +73,67 @@ export async function handleWorkspaceAppCall(
 		`${session.organizationId}:${session.workspaceId}`,
 	);
 	const started = Date.now();
-	const { value, capabilityMs } = await host.callTimed(input);
-	// The API forwards these so a slow app call names its slow hop.
-	return Response.json(value, {
-		headers: {
-			"Server-Timing": `rt-host;dur=${Date.now() - started}, rt-capability;dur=${capabilityMs}`,
-		},
-	});
+	try {
+		const { value, capabilityMs } = await host.callTimed(input);
+		// The API forwards these so a slow app call names its slow hop.
+		return Response.json(value, {
+			headers: {
+				"Server-Timing": `rt-host;dur=${Date.now() - started}, rt-capability;dur=${capabilityMs}`,
+			},
+		});
+	} catch (error) {
+		const classified = classifyAppCallError(error);
+		if (!classified) throw error;
+		return Response.json(
+			{ error: { code: classified.code, message: classified.message } },
+			{ status: classified.status },
+		);
+	}
+}
+
+type AppCallErrorCode =
+	| "CONFLICT"
+	| "FORBIDDEN"
+	| "NOT_FOUND"
+	| "BAD_REQUEST"
+	| "UNPROCESSABLE_CONTENT";
+
+const MAX_APP_ERROR_MESSAGE = 500;
+const HOST_INTEGRITY_ERRORS = new Set([
+	"Workspace host scope mismatch",
+	"App code does not match the signed revision",
+]);
+const CONFLICT_ERROR_MESSAGES = new Set([
+	"row_changed",
+	"App revision changed",
+	"App draft closed",
+	"Output revision changed",
+]);
+const FORBIDDEN_ERROR_MESSAGES = new Set([
+	"App interaction requires use access",
+	"App access changed",
+	"App capability denied",
+]);
+
+function classifyAppCallError(
+	error: unknown,
+): { status: number; code: AppCallErrorCode; message: string } | null {
+	const raw = error instanceof Error ? error.message : String(error);
+	const message = raw
+		// oxlint-disable-next-line no-control-regex
+		.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+		.trim()
+		.slice(0, MAX_APP_ERROR_MESSAGE);
+	if (!message || HOST_INTEGRITY_ERRORS.has(message)) return null;
+	if (message.startsWith("CONFLICT:") || CONFLICT_ERROR_MESSAGES.has(message))
+		return { status: 409, code: "CONFLICT", message };
+	if (message.startsWith("FORBIDDEN:") || FORBIDDEN_ERROR_MESSAGES.has(message))
+		return { status: 403, code: "FORBIDDEN", message };
+	if (message.startsWith("NOT_FOUND:") || message === "Unknown app method")
+		return { status: 404, code: "NOT_FOUND", message };
+	if (message.startsWith("BAD_REQUEST:"))
+		return { status: 400, code: "BAD_REQUEST", message };
+	return { status: 422, code: "UNPROCESSABLE_CONTENT", message };
 }
 
 export const WORKSPACE_APP_CLOSE_DRAFT_PATH =

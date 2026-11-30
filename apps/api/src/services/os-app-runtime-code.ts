@@ -30,7 +30,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
-import { createError, ErrorCodes } from "../rpc/orpc";
+import { createError, ErrorCodes, type ErrorCode } from "../rpc/orpc";
 
 /**
  * A published revision's manifest without its code. Code rows are written
@@ -162,6 +162,7 @@ export async function runAppRuntimeCall(
 			settleOsAppCallExecution(db, { ...receiptScope, ...outcome }),
 		);
 	let result: JsonValue;
+	let failureReason = "Workspace app call failed";
 	try {
 		const response = await serviceBindingFetch(env.TEDI_SERVICE)(
 			"https://tedi-runtime/__internal/workspace-app/call",
@@ -181,8 +182,14 @@ export async function runAppRuntimeCall(
 				}),
 			},
 		);
-		if (!response.ok)
+		if (!response.ok) {
+			const appError = await readAppCallError(response);
+			if (appError) {
+				failureReason = appError.message;
+				throw createError(appError.code, appError.message);
+			}
 			throw createError(ErrorCodes.BAD_GATEWAY, "Workspace app call failed");
+		}
 		result = JsonValueSchema.parse(await response.json());
 		input.timing?.push(`runtime;dur=${Date.now() - started}`);
 		const runtimeTiming = response.headers.get("Server-Timing");
@@ -191,7 +198,7 @@ export async function runAppRuntimeCall(
 	} catch (error) {
 		await settle({
 			status: "failed",
-			error: "Workspace app call failed",
+			error: failureReason,
 		}).catch(() => {});
 		throw error;
 	}
@@ -202,6 +209,38 @@ export async function runAppRuntimeCall(
 	if (input.waitUntil) input.waitUntil(settled);
 	else await settled;
 	return result;
+}
+
+const FORWARDED_APP_ERROR_CODES = new Set<ErrorCode>([
+	ErrorCodes.CONFLICT,
+	ErrorCodes.UNPROCESSABLE_CONTENT,
+	ErrorCodes.BAD_REQUEST,
+	ErrorCodes.FORBIDDEN,
+	ErrorCodes.NOT_FOUND,
+]);
+
+async function readAppCallError(
+	response: Response,
+): Promise<{ code: ErrorCode; message: string } | null> {
+	const contentType = response.headers.get("content-type") ?? "";
+	if (!contentType.toLowerCase().includes("application/json")) return null;
+	try {
+		const body = (await response.json()) as {
+			error?: { code?: unknown; message?: unknown };
+		};
+		const code = body?.error?.code;
+		const message = body?.error?.message;
+		if (
+			typeof code === "string" &&
+			FORWARDED_APP_ERROR_CODES.has(code as ErrorCode) &&
+			typeof message === "string" &&
+			message.trim().length > 0
+		)
+			return { code: code as ErrorCode, message: message.trim().slice(0, 500) };
+	} catch {
+		return null;
+	}
+	return null;
 }
 
 /** A closed or changed proposal never falls back to the deployed revision. */

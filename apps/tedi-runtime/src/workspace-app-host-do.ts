@@ -16,7 +16,11 @@ import {
 	loadAppRuntimeWorker,
 	appRuntimePermission,
 } from "@tedix/api-contract/utils/app-runtime";
-import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
+import {
+	callRpc,
+	RpcCallError,
+	serviceBindingFetch,
+} from "@tedix/api-client/internal";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { withDynamicWorkerLoaderDiagnostics } from "@tedix/tedi-codemode-core/model-authored-code-loader";
@@ -561,24 +565,52 @@ export class WorkspaceAppCapability extends WorkerEntrypoint<
 			!appRuntimePermission({ ...props, operation, slot }).allowed
 		)
 			throw new Error("App capability denied");
-		return callRpc(
-			["osAppRuntime", "capability"],
-			{
-				session: props.token,
-				...(props.callGrant ? { callGrant: props.callGrant } : {}),
-				operation,
-				slot,
-				args,
-			},
-			{
-				apiUrl: "https://api",
-				fetch: serviceBindingFetch(this.env.API_SERVICE),
-				headers: {
-					"X-Service-Binding": "true",
-					"X-Tedix-Org-Id": props.organizationId,
+		try {
+			return await callRpc(
+				["osAppRuntime", "capability"],
+				{
+					session: props.token,
+					...(props.callGrant ? { callGrant: props.callGrant } : {}),
+					operation,
+					slot,
+					args,
 				},
-			},
-		);
+				{
+					apiUrl: "https://api",
+					fetch: serviceBindingFetch(this.env.API_SERVICE),
+					headers: {
+						"X-Service-Binding": "true",
+						"X-Tedix-Org-Id": props.organizationId,
+					},
+				},
+			);
+		} catch (error) {
+			if (error instanceof RpcCallError) {
+				const parsed = parseRpcErrorBody(error.detail);
+				if (parsed?.code && parsed.message)
+					throw new Error(`${parsed.code}: ${parsed.message}`);
+			}
+			throw error;
+		}
+	}
+}
+
+function parseRpcErrorBody(
+	detail: string,
+): { code?: string; message?: string } | null {
+	try {
+		const parsed = JSON.parse(detail) as Record<string, unknown>;
+		const payload =
+			parsed && typeof parsed.json === "object" && parsed.json !== null
+				? (parsed.json as Record<string, unknown>)
+				: parsed;
+		return {
+			code: typeof payload.code === "string" ? payload.code : undefined,
+			message:
+				typeof payload.message === "string" ? payload.message : undefined,
+		};
+	} catch {
+		return null;
 	}
 }
 

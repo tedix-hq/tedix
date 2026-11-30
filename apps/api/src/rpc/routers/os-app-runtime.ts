@@ -1285,23 +1285,31 @@ export function createOsAppRuntimeRouter() {
 				.parse(input.args);
 			if (args.content.kind !== output.kind)
 				throw createError(ErrorCodes.BAD_REQUEST, "Output kind mismatch");
-			const result = await createOsOutputRevision(queryDb(acting), {
-				id: crypto.randomUUID(),
-				organizationId: scope.organizationId,
-				outputId: output.id,
-				content: JSON.stringify(args.content),
-				expectedRevision: args.expectedRevision,
-				createdByKind:
-					session.principal.kind === "external_agent"
-						? "external_agent"
-						: "user",
-				// A trigger acts for the person who saved the app revision.
-				createdById:
-					session.principal.kind === "external_agent"
-						? session.principal.id
-						: (session.actorUserId ?? session.principal.id),
-				accessEnvelope: revision.accessEnvelope,
-			});
+			const result = await createOsOutputRevision(
+				queryDb(acting),
+				{
+					id: crypto.randomUUID(),
+					organizationId: scope.organizationId,
+					outputId: output.id,
+					content: JSON.stringify(args.content),
+					expectedRevision: args.expectedRevision,
+					createdByKind:
+						session.principal.kind === "external_agent"
+							? "external_agent"
+							: "user",
+					// A trigger acts for the person who saved the app revision.
+					createdById:
+						session.principal.kind === "external_agent"
+							? session.principal.id
+							: (session.actorUserId ?? session.principal.id),
+					accessEnvelope: revision.accessEnvelope,
+				},
+				undefined,
+				revision,
+				context.waitUntil
+					? { lap: () => {}, waitUntil: context.waitUntil }
+					: undefined,
+			);
 			if (!result.ok)
 				throw createError(ErrorCodes.CONFLICT, "Output revision changed");
 			return JsonValueSchema.parse(result);

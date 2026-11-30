@@ -1,6 +1,10 @@
 import { env } from "cloudflare:workers";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
+import {
+	SELF,
+	runInDurableObject,
+	runDurableObjectAlarm,
+} from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { WorkspaceAppHostDO } from "../../src/workspace-app-host-do";
@@ -626,5 +630,51 @@ describe("proposal facet lifecycle", () => {
 			(async () =>
 				stub.call({ session: draft.token, method: "count", args: [] }))(),
 		).rejects.toThrow("App code does not match the signed revision");
+	});
+
+	it("returns structured conflict and validation errors from the app call route", async () => {
+		const stub = createHost();
+		const reviewFiles = {
+			"client.js": "",
+			"server.js": `
+export class App {
+  async save(mode) {
+    if (mode === "stale") throw new Error("row_changed");
+    if (mode === "invalid") throw new Error("details_required");
+    return { saved: true };
+  }
+}`,
+		};
+		const { token } = await mint(stub, reviewFiles);
+		const post = (mode: string) =>
+			SELF.fetch("https://tedi-runtime/__internal/workspace-app/call", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"X-Service-Binding": "true",
+				},
+				body: JSON.stringify({
+					session: token,
+					files: reviewFiles,
+					method: "save",
+					args: [mode],
+				}),
+			});
+
+		const ok = await post("ok");
+		expect(ok.status).toBe(200);
+		expect(await ok.json()).toEqual({ saved: true });
+
+		const stale = await post("stale");
+		expect(stale.status).toBe(409);
+		expect(await stale.json()).toEqual({
+			error: { code: "CONFLICT", message: "row_changed" },
+		});
+
+		const invalid = await post("invalid");
+		expect(invalid.status).toBe(422);
+		expect(await invalid.json()).toEqual({
+			error: { code: "UNPROCESSABLE_CONTENT", message: "details_required" },
+		});
 	});
 });

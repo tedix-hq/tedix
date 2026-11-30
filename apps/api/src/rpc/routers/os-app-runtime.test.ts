@@ -1374,6 +1374,115 @@ describe("workspace app runtime API under attack", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
+	it("returns committed sheet saves immediately and surfaces stale row conflicts distinctly", async () => {
+		const f = await fixture();
+		await grantAll(f.db);
+		const sheet = {
+			kind: "sheet" as const,
+			columns: ["Review ID", "Feedback"],
+			rows: [["r-1", "Original"]],
+		};
+		await createOsOutput(
+			f.db,
+			{
+				id: outputId,
+				organizationId: "org-1",
+				workspaceId,
+				kind: "sheet",
+				title: "Tracker",
+				currentRevisionId: outputRevisionId,
+				createdByKind: "user",
+				createdById: "user-1",
+			},
+			{
+				id: outputRevisionId,
+				organizationId: "org-1",
+				outputId,
+				revision: 1,
+				content: JSON.stringify(sheet),
+				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+				createdByKind: "user",
+				createdById: "user-1",
+			},
+		);
+		await f.db.insert(osWorkspaceResources).values({
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			workspaceId,
+			slot: "sheet",
+			providerId: "tedix",
+			connectionScope: "tenant",
+			resourceType: "output",
+			providerResourceId: outputId,
+			name: "Tracker",
+			createdByKind: "user",
+			createdById: "user-1",
+		});
+		const { session } = await f.client.open(scope);
+		const internal = internalClient(f);
+		const updated = {
+			...sheet,
+			rows: [["r-1", "Saved clarification"]],
+		};
+		// Commit revision 2, then read immediately while the shared index still holds revision 1.
+		const written = (await internal.capability({
+			session,
+			operation: "outputs.write",
+			slot: "sheet",
+			args: { content: updated, expectedRevision: 1 },
+		})) as { revision: { revision: number } };
+		expect(written.revision.revision).toBe(2);
+		await f.db
+			.delete(workspaceOutputIndex)
+			.where(eq(workspaceOutputIndex.revision, 2));
+		const readBack = (await internal.capability(read(session))) as {
+			revision: { revision: number; content: typeof updated };
+		};
+		expect(readBack.revision.revision).toBe(2);
+		expect(readBack.revision.content.rows).toEqual(updated.rows);
+
+		// A stale expectedRevision is rejected with CONFLICT without overwriting revision 2.
+		await expect(
+			internal.capability({
+				session,
+				operation: "outputs.write",
+				slot: "sheet",
+				args: {
+					content: { ...sheet, rows: [["r-1", "Stale write"]] },
+					expectedRevision: 1,
+				},
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "Output revision changed",
+		});
+
+		// A runtime-app stale row rejection surfaces as CONFLICT with its distinct reason, not generic BAD_GATEWAY.
+		f.fetch.mockResolvedValueOnce(
+			Response.json(
+				{ error: { code: "CONFLICT", message: "row_changed" } },
+				{ status: 409 },
+			),
+		);
+		await expect(
+			f.client.call({
+				...scope,
+				session,
+				method: "save",
+				args: ["r-1", JSON.stringify(["r-1", "Original"]), { Feedback: "New" }],
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "row_changed",
+		});
+		const [receipt] = await f.db.select().from(osGadgetExecutions);
+		expect(receipt).toMatchObject({
+			status: "failed",
+			error: "row_changed",
+			output: null,
+		});
+	});
+
 	it("does not let one app's session call another app in the same workspace", async () => {
 		const f = await fixture();
 		await f.db.insert(osGadgets).values({
