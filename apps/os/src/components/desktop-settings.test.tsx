@@ -222,11 +222,18 @@ describe("DesktopSettingsSections", () => {
 		const add = [...mac.querySelectorAll("button")].find(
 			(button) => button.textContent?.trim() === "Add organization",
 		);
-		const picker = tools.querySelector("select")!;
+		const picker = tools.querySelector<HTMLElement>(
+			'[aria-label="Organization for tasks"]',
+		)!;
 		await act(async () => {
 			add?.click();
-			picker.value = "org_sample";
-			picker.dispatchEvent(new Event("change", { bubbles: true }));
+			picker.click();
+		});
+		const option = [
+			...document.querySelectorAll<HTMLElement>('[role="option"]'),
+		].find((item) => item.textContent?.includes("sample"));
+		await act(async () => {
+			option?.click();
 		});
 		expect(shell.setup).toHaveBeenCalledWith("add-organization", undefined);
 		expect(shell.setup).toHaveBeenCalledWith(

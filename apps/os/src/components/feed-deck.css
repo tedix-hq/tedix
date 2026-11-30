@@ -484,16 +484,6 @@
 .fd-proposal-more {
 	color: var(--fd-muted);
 }
-.fd-link-chip {
-	display: inline-flex;
-	border-radius: 2rem;
-	padding: 0.1rem 0.6rem;
-	background: var(--fd-paper);
-	font-size: 0.8125rem;
-	text-decoration: none;
-	max-width: 100%;
-	overflow-wrap: anywhere;
-}
 
 /* Keep actions visible; expanded details scroll inside the card. */
 .fd-deck {

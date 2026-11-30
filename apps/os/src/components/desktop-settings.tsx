@@ -9,7 +9,6 @@ import {
 	BracketsCurly,
 	ChatCircle,
 	Check,
-	CircleNotch,
 	Code,
 	Copy,
 	Cursor,
@@ -23,6 +22,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Input } from "@/components/kumo/input";
+import { Loader } from "@/components/kumo/loader";
 import {
 	PageSection,
 	SectionActions,
@@ -31,6 +31,13 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { SearchInput } from "@/components/kumo/search-input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SettingsRow, SettingsRows } from "@/components/settings-row";
 import { Surface } from "@/components/kumo/surface";
@@ -1171,7 +1178,7 @@ function agentRows(
 			<div key="state">
 				{view.working ? (
 					<span className="inline-flex items-center gap-1.5">
-						<CircleNotch className="animate-spin" size={13} />
+						<Loader size="sm" />
 						{view.working}
 					</span>
 				) : limit ? (
@@ -1382,33 +1389,37 @@ function AgentsBody({
 						title="Tasks for"
 						description="Choose which organization's runner settings to edit."
 					>
-						<select
-							aria-label="Organization for tasks"
-							className="rounded-md border border-kumo-line bg-kumo-base px-3 py-1.5 text-sm"
+						<Select
 							disabled={
 								state.busy ||
 								Object.values(state.setup.steps).some((step) =>
 									Boolean(step.working),
 								)
 							}
-							onChange={(event) =>
+							onValueChange={(value) =>
 								void api
-									.setup("select-organization", event.target.value)
+									.setup("select-organization", String(value))
 									.catch(() => {})
 							}
-							value={state.setup.organization}
+							value={state.setup.organization || null}
 						>
-							{!state.setup.organization && (
-								<option value="" disabled>
-									Choose an organization
-								</option>
-							)}
-							{organizations?.map((org) => (
-								<option key={org.id} value={org.id}>
-									{org.name}
-								</option>
-							))}
-						</select>
+							<SelectTrigger aria-label="Organization for tasks">
+								<SelectValue placeholder="Choose an organization">
+									{
+										organizations?.find(
+											(org) => org.id === state.setup.organization,
+										)?.name
+									}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{organizations?.map((org) => (
+									<SelectItem key={org.id} value={org.id}>
+										{org.name}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					</SettingsRow>
 				</PanelGroup>
 			)}

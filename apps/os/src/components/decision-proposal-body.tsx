@@ -10,6 +10,7 @@ import {
 	resolveChatMarkdownHref,
 } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
+import { Badge } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
 import { OS_COPY } from "@/shared/os-copy";
 
@@ -90,16 +91,20 @@ function DecisionLink({
 		typeof children === "string" &&
 		(/^https?:\/\//.test(children) || children === href);
 	return (
-		<Link
-			className="fd-link-chip"
-			href={resolved.href}
-			variant="plain"
-			{...(resolved.external
-				? { target: "_blank", rel: "noopener noreferrer" }
-				: {})}
+		<Badge
+			variant="secondary"
+			className="h-auto max-w-full [overflow-wrap:anywhere]"
 		>
-			{bare ? linkTitle(resolved.href) : children}
-		</Link>
+			<Link
+				href={resolved.href}
+				variant="plain"
+				{...(resolved.external
+					? { target: "_blank", rel: "noopener noreferrer" }
+					: {})}
+			>
+				{bare ? linkTitle(resolved.href) : children}
+			</Link>
+		</Badge>
 	);
 }
 
@@ -161,17 +166,21 @@ export function DecisionProposalHeading({ title }: { title: string }) {
 				if (!/^https?:\/\//.test(part)) return part;
 				const resolved = resolveChatMarkdownHref(part);
 				return resolved ? (
-					<Link
+					<Badge
 						key={index}
-						href={resolved.href}
-						variant="plain"
-						className="fd-link-chip"
-						{...(resolved.external
-							? { target: "_blank", rel: "noopener noreferrer" }
-							: {})}
+						variant="secondary"
+						className="h-auto max-w-full [overflow-wrap:anywhere]"
 					>
-						{OS_COPY.feedDeckVisual.linkedPage}
-					</Link>
+						<Link
+							href={resolved.href}
+							variant="plain"
+							{...(resolved.external
+								? { target: "_blank", rel: "noopener noreferrer" }
+								: {})}
+						>
+							{OS_COPY.feedDeckVisual.linkedPage}
+						</Link>
+					</Badge>
 				) : (
 					OS_COPY.feedDeckVisual.linkedPage
 				);
