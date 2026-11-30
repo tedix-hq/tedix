@@ -23,7 +23,6 @@ import {
 	PencilSimple,
 	GearSix,
 	ShieldCheck,
-	Stop,
 	Trash,
 	WarningCircle,
 	Wrench,
@@ -61,6 +60,7 @@ import { ChatMarkdown } from "@/components/chat-markdown";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertAction, AlertDescription } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { ComposerStopButton } from "@/components/composer-stop-button";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -2770,32 +2770,6 @@ function Composer({
 						/>
 					) : null}
 					<div className="workspace-chat-composer-actions">
-						{onStop ? (
-							// The turning ring is the sign that the agent is working.
-							<Tooltip>
-								<TooltipTrigger
-									render={
-										<Button
-											aria-label="Stop"
-											className="workspace-chat-stop"
-											onClick={() => {
-												if (workingTurnId)
-													returnedMessages.stopped(workingTurnId);
-												onStop();
-											}}
-											size="icon-sm"
-											type="button"
-											variant="outline"
-										/>
-									}
-								>
-									<Stop aria-hidden weight="fill" />
-								</TooltipTrigger>
-								<TooltipContent>
-									Stop. Messages the agent has not read come back here.
-								</TooltipContent>
-							</Tooltip>
-						) : null}
 						{canDictate &&
 						dictation.phase === "idle" &&
 						disabledReason === null ? (
@@ -2818,30 +2792,46 @@ function Composer({
 								<TooltipContent>Dictate a message</TooltipContent>
 							</Tooltip>
 						) : null}
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										aria-label="Send"
-										disabled={
-											disabledReason !== null ||
-											submitted !== null ||
-											uploads.busy ||
-											!draft.trim()
-										}
-										size="icon-sm"
-										type="submit"
-									/>
-								}
-							>
-								<PaperPlaneRight aria-hidden />
-							</TooltipTrigger>
-							<TooltipContent>
-								{onStop
-									? "Send to the agent while it works (Enter). It reads this at its next step."
-									: "Send (Enter). Shift+Enter adds a line."}
-							</TooltipContent>
-						</Tooltip>
+						{/* While the agent works and nothing is typed, the Send slot is
+						    Stop. Typing turns it back into Send, which steers the turn. */}
+						{onStop &&
+						!draft.trim() &&
+						selected.length === 0 &&
+						dictation.phase === "idle" ? (
+							<ComposerStopButton
+								runId={workingTurnId ?? "working"}
+								onStop={() => {
+									if (workingTurnId) returnedMessages.stopped(workingTurnId);
+									onStop();
+								}}
+								tooltip="Stop. Messages the agent has not read come back here."
+							/>
+						) : (
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											aria-label="Send"
+											disabled={
+												disabledReason !== null ||
+												submitted !== null ||
+												uploads.busy ||
+												!draft.trim()
+											}
+											size="icon-sm"
+											type="submit"
+										/>
+									}
+								>
+									<PaperPlaneRight aria-hidden />
+								</TooltipTrigger>
+								<TooltipContent>
+									{onStop
+										? "Send to the agent while it works (Enter). It reads this at its next step."
+										: "Send (Enter). Shift+Enter adds a line."}
+								</TooltipContent>
+							</Tooltip>
+						)}
 					</div>
 				</div>
 			</div>

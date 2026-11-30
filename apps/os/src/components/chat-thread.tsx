@@ -28,7 +28,6 @@ import {
 	Plus,
 	Paperclip,
 	Sparkle,
-	Square,
 	X,
 } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,6 +52,7 @@ import {
 } from "@/lib/use-composer-dictation";
 import { DictationCapture } from "@/components/composer-dictation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { ComposerStopButton } from "@/components/composer-stop-button";
 import { Button } from "@/components/kumo/button";
 import { Collapsible, CollapsibleContent } from "@/components/kumo/collapsible";
 import { Link } from "@/components/kumo/link";
@@ -2910,14 +2910,10 @@ export function ChatThread({
 							isStoppableRunStatus(pendingRun.status) &&
 							!draft.trim() &&
 							attachments.length === 0 ? (
-								<Button
-									type="button"
-									size="icon-sm"
-									aria-label="Stop"
-									title="Stop"
-									icon={<Square size={14} weight="fill" />}
-									disabled={cancelRun.isPending || retryRun.isPending}
-									onClick={() => cancelRun.mutate({ runId: pendingRun.id })}
+								<ComposerStopButton
+									runId={pendingRun.id}
+									disabled={retryRun.isPending}
+									onStop={() => cancelRun.mutate({ runId: pendingRun.id })}
 								/>
 							) : (
 								<Button

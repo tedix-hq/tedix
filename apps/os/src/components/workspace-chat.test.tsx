@@ -230,6 +230,8 @@ beforeEach(() => {
 afterEach(() => {
 	act(() => root.unmount());
 	host.remove();
+	// Drafts are kept per conversation; one test's text must not prefill the next.
+	sessionStorage.clear();
 });
 
 function mount(
@@ -778,12 +780,12 @@ describe("WorkspaceChat", () => {
 		expect(working()).toMatch(/^Working · (\d+m )?\d+s$/);
 	});
 
-	it("shows Stop beside Send while a turn runs, and takes it away when it ends", () => {
+	it("puts Stop in Send's place while a turn runs and nothing is typed", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
 		expect(host.querySelector('[aria-label="Stop"]')).toBeNull();
 		act(() => fake.feed([started]));
-		expect(host.querySelector('[aria-label="Send"]')).not.toBeNull();
+		expect(host.querySelector('[aria-label="Send"]')).toBeNull();
 		expect(host.querySelectorAll('[aria-label="Stop"]').length).toBe(1);
 		expect(host.querySelector(".workspace-chat-turn-footer button")).toBeNull();
 		act(() =>
@@ -793,8 +795,13 @@ describe("WorkspaceChat", () => {
 		expect(
 			fake.calls.some((call) => (call as unknown[])[0] === "sendTurn"),
 		).toBe(false);
+		// A second click cannot stop twice or land on Send.
+		const stopping = host.querySelector<HTMLButtonElement>(
+			'[aria-label="Stopping"]',
+		)!;
+		expect(stopping.disabled).toBe(true);
 
-		// Text typed while the turn runs can still be sent with the button.
+		// Typing while the turn runs turns the slot back into Send.
 		const textarea = host.querySelector("textarea")!;
 		act(() => {
 			Object.getOwnPropertyDescriptor(
@@ -803,7 +810,7 @@ describe("WorkspaceChat", () => {
 			)!.set!.call(textarea, "Also count closed ones");
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		expect(host.querySelector('[aria-label="Stop"]')).not.toBeNull();
+		expect(host.querySelector('[aria-label^="Stop"]')).toBeNull();
 		expect(host.querySelector('[aria-label="Send"]')).not.toBeNull();
 		act(() => {
 			Object.getOwnPropertyDescriptor(
