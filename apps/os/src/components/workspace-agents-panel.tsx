@@ -1,7 +1,8 @@
-import { CaretDown, CaretRight } from "@phosphor-icons/react";
+import { CaretDown, CaretRight, UserPlus } from "@phosphor-icons/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { WORKSPACE_TEDI_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useContext, useEffect, useMemo, useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
@@ -10,12 +11,17 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
-import { ListSkeleton } from "@/components/list-skeleton";
+import {
+	WorkspacePaneHeader,
+	WorkspacePaneSkeleton,
+} from "@/components/workspace-pane";
+import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
 import {
 	skillRunsQueryOptions,
 	skillDetailQueryOptions,
 	tediDetailQueryOptions,
 	workspaceCollaboratorsQueryOptions,
+	workspaceDetailQueryOptions,
 	workspaceResourcesQueryOptions,
 	workspaceSchedulesQueryOptions,
 } from "@/lib/os-query-options";
@@ -165,37 +171,58 @@ export function WorkspaceAgentsPanel({
 		tediIdsBySkill,
 		now,
 	});
+	const loading =
+		agents.length === 0 &&
+		(schedules.isPending ||
+			resources.isPending ||
+			sharing.isPending ||
+			skills.some((row) => row.isPending));
+	const empty =
+		agents.length === 0 &&
+		!loading &&
+		!schedules.isError &&
+		!resources.isError &&
+		!sharing.isError &&
+		!skills.some((row) => row.isError);
+	const [inviteWorkspaceId, setInviteWorkspaceId] = useState<string | null>(
+		null,
+	);
+	const inviteOpen = inviteWorkspaceId === workspaceId;
+	const canInvite = sharing.data?.role === "build";
+	const workspace = useQuery({
+		...workspaceDetailQueryOptions(workspaceId),
+		enabled: canInvite && (empty || inviteOpen),
+	});
+	const details = workspace.data?.workspace;
 
 	return (
 		<section
 			aria-label="Workspace agents"
 			className="min-h-0 min-w-0 flex-1 overflow-auto"
 		>
-			<header className="grid gap-1 border-b border-kumo-line px-4 py-3 md:px-6">
-				<Text as="h2" role="section" tone="strong" className="m-0">
-					Agents
-				</Text>
-				<Text as="p" role="label" tone="secondary" className="m-0">
-					Work that starts without you typing in the chat: what is running, what
-					needs you and what ran today.
-				</Text>
-			</header>
+			<WorkspacePaneHeader
+				title="Agents"
+				description="See what is running, what needs you, and what ran today."
+			/>
 			<div className="grid gap-2 p-4 md:p-6">
-				{(schedules.isPending ||
-					resources.isPending ||
-					sharing.isPending ||
-					skills.some((row) => row.isPending)) &&
-				agents.length === 0 ? (
-					<ListSkeleton rows={2} rowClassName="h-14" />
-				) : agents.length === 0 &&
-				  !schedules.isError &&
-				  !resources.isError &&
-				  !skills.some((row) => row.isError) ? (
+				{loading ? (
+					<WorkspacePaneSkeleton label="Loading workspace agents" />
+				) : empty ? (
 					<Empty
 						appearance="quiet"
 						title="No agents work in this workspace yet"
-						description="Invite a tedi, link a skill in Overview, or let a connected app send this workspace a task."
-					/>
+					>
+						{canInvite && !workspace.isError && (
+							<Button
+								size="sm"
+								loading={workspace.isPending}
+								onClick={() => setInviteWorkspaceId(workspaceId)}
+							>
+								<UserPlus size={16} aria-hidden />
+								Invite a tedi
+							</Button>
+						)}
+					</Empty>
 				) : (
 					<ul className="m-0 grid list-none gap-2 p-0" aria-label="Agents">
 						{agents.map((agent) => (
@@ -218,7 +245,15 @@ export function WorkspaceAgentsPanel({
 						))}
 					</ul>
 				)}
-				{resources.isError ? (
+				{empty && canInvite && workspace.isError && (
+					<LoadError
+						title="Couldn't load the workspace invitation"
+						error={workspace.error}
+						retrying={workspace.isFetching}
+						onRetry={() => void workspace.refetch()}
+					/>
+				)}
+				{resources.isError || sharing.isError ? (
 					<Text as="p" role="label" tone="secondary" className="m-0">
 						The tedis linked to this workspace could not be loaded.
 					</Text>
@@ -230,6 +265,18 @@ export function WorkspaceAgentsPanel({
 					</Text>
 				) : null}
 			</div>
+			{inviteOpen && canInvite && details ? (
+				<WorkspaceShareDialog
+					key={workspaceId}
+					workspaceId={workspaceId}
+					workspaceName={details.name}
+					visibility={details.visibility}
+					open
+					onOpenChange={(open) => {
+						if (!open) setInviteWorkspaceId(null);
+					}}
+				/>
+			) : null}
 		</section>
 	);
 }
@@ -270,7 +317,7 @@ function AgentRow({
 				<Caret
 					aria-hidden
 					className="mt-1 shrink-0 text-kumo-subtle"
-					size={14}
+					size={16}
 				/>
 				<EntityAvatar
 					id={agent.tediId ?? agent.key}

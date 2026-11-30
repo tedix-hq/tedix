@@ -1,5 +1,5 @@
 import { FileUnreadDot } from "@/components/unread-badge";
-import { SectionTitle } from "@/components/kumo/page";
+import { NewResourceMenu } from "@/components/create-document-dialog";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -66,6 +66,10 @@ import {
 	workspaceOutputEditors,
 } from "@/lib/workspace-output-editors";
 import { WorkspaceFileCardMenu } from "@/components/workspace-file-card-menu";
+import {
+	WorkspacePaneHeader,
+	WorkspacePaneSkeleton,
+} from "@/components/workspace-pane";
 import { WorkspaceFileUpload } from "./workspace-file-upload";
 
 /**
@@ -414,40 +418,35 @@ export function CanvasResourceRail({
 	const visibleHistory = showHistory
 		? earlierIterations
 		: earlierIterations.slice(0, 5);
+	const loadingWorkspace =
+		workspaceId !== null &&
+		(workspaces.isPending || resources.isPending || gadgets.isPending);
 	const emptyWorkspace =
 		workspaceId !== null &&
+		!loadingWorkspace &&
 		gadgets.data?.items.length === 0 &&
 		outputs.data?.items.length === 0;
-	if (workspaceId !== null && (resources.isPending || gadgets.isPending))
-		return (
-			<aside aria-label="Workspace library" className="canvas-resource-rail">
-				<ListSkeleton rows={3} />
-			</aside>
-		);
 
 	return (
 		<aside aria-label="Workspace library" className="canvas-resource-rail">
-			<div className="canvas-resource-library">
-				<header className="canvas-resource-library-header">
-					<div className="grid gap-3">
-						<SectionTitle>{OS_COPY.workspace.overview}</SectionTitle>
-						<p className="type-tedix-body">
-							{emptyWorkspace
-								? "Choose New in Files to create a document, sheet or slides, upload a file, or add a source below. You can also ask this workspace to help."
-								: shownGadgets.length > 0
-									? "Open an app to work through this workspace, or a file to read or edit it. Use the conversation to ask for changes."
-									: "Start with a file below. Open it in the Editor to read or edit it, or use the conversation to ask for changes."}
-						</p>
-					</div>
+			<WorkspacePaneHeader title={OS_COPY.workspace.overview}>
+				{!loadingWorkspace && (
 					<SearchInput
-						containerClassName="canvas-resource-search"
+						containerClassName="w-full sm:max-w-80"
 						aria-label="Search workspace"
 						placeholder="Search this workspace"
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
 					/>
-				</header>
-				{workspaces.isPending && <ListSkeleton rows={2} rowClassName="h-9" />}
+				)}
+			</WorkspacePaneHeader>
+			<div className="canvas-resource-library">
+				{loadingWorkspace && (
+					<WorkspacePaneSkeleton label="Loading workspace overview" />
+				)}
+				{!loadingWorkspace && workspaces.isPending && (
+					<WorkspacePaneSkeleton label="Loading workspaces" />
+				)}
 				{workspaces.isError && (
 					<LoadError
 						title="Workspaces are unavailable"
@@ -462,7 +461,7 @@ export function CanvasResourceRail({
 					<Empty appearance="quiet">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
-								<CanvasIcon size={20} />
+								<CanvasIcon size={16} />
 							</EmptyMedia>
 							<EmptyTitle>No workspaces yet</EmptyTitle>
 							<EmptyDescription>
@@ -472,20 +471,39 @@ export function CanvasResourceRail({
 						</EmptyHeader>
 					</Empty>
 				)}
-				{workspaces.data && workspaceId !== null && (
+				{emptyWorkspace && workspaceId && (
+					<Empty
+						appearance="quiet"
+						title="No files or apps yet"
+						description="Create a document, a sheet, or a slide deck to get started."
+					>
+						<div className="flex flex-wrap justify-center gap-2">
+							<NewResourceMenu
+								workspaceId={workspaceId}
+								onCreated={(output) => onSelectOutput(output.id)}
+								onAppCreated={(gadget) => onSelectGadget(gadget.id)}
+							/>
+							<WorkspaceFileUpload workspaceId={workspaceId} />
+							<Button
+								size="sm"
+								variant="outline"
+								nativeButton={false}
+								render={<a href="/blueprints" />}
+							>
+								Browse templates
+							</Button>
+						</div>
+					</Empty>
+				)}
+				{!loadingWorkspace && workspaces.data && workspaceId !== null && (
 					<div className="canvas-resource-library-sections">
-						{(gadgets.isPending ||
-							gadgets.isError ||
-							shownGadgets.length > 0) && (
+						{(gadgets.isError || shownGadgets.length > 0) && (
 							<section className="canvas-resource-section canvas-resource-apps">
 								<SectionEyebrow
 									title="Apps"
 									count={shownGadgets.length}
 									variant="console"
 								/>
-								{gadgets.isPending && (
-									<ListSkeleton rows={1} rowClassName="h-44" />
-								)}
 								{gadgets.isError && (
 									<LoadError
 										title="Apps are unavailable"
@@ -520,7 +538,9 @@ export function CanvasResourceRail({
 								count={shownOutputs.length}
 								variant="console"
 							/>
-							<WorkspaceFileUpload workspaceId={workspaceId} />
+							{!emptyWorkspace && (
+								<WorkspaceFileUpload workspaceId={workspaceId} />
+							)}
 							{outputs.isPending && (
 								<ListSkeleton rows={2} rowClassName="h-9" />
 							)}
@@ -720,9 +740,6 @@ export function CanvasResourceRail({
 								Accounts and files that tedis in this workspace may use, with
 								your permission.
 							</Text>
-							{resources.isPending && (
-								<ListSkeleton rows={1} rowClassName="h-24" />
-							)}
 							{resources.isError && (
 								<Text as="p" role="label" tone="error" className="m-0">
 									Connected sources are unavailable.

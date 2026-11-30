@@ -223,10 +223,10 @@ const button = (text: string) =>
 		(element) => element.textContent === text,
 	)!;
 
-async function searchProjects(value: string) {
+async function enterSearch(value: string, label = "Search projects") {
 	await act(async () => {
 		const input = document.querySelector<HTMLInputElement>(
-			'[aria-label="Search projects"]',
+			`[aria-label="${label}"]`,
 		)!;
 		Object.getOwnPropertyDescriptor(
 			HTMLInputElement.prototype,
@@ -237,6 +237,15 @@ async function searchProjects(value: string) {
 }
 
 describe("Workspace work", () => {
+	it("restores work from the filtered empty state", async () => {
+		const host = await renderPanel();
+		await enterSearch("unmatched", "Search work");
+		expect(host.textContent).toContain("No work matches these filters.");
+		await act(async () => button("Clear filters").click());
+		expect(host.textContent).toContain("finance task");
+		expect(host.textContent).toContain("operations task");
+	});
+
 	it("searches the whole organization and pages matches beyond the first 100", async () => {
 		const data = Array.from({ length: 101 }, (_, index) => ({
 			...baseProject,
@@ -289,7 +298,7 @@ describe("Workspace work", () => {
 			{ limit: 100, offset: 100 },
 			expect.anything(),
 		);
-		await searchProjects("  Work and runners  ");
+		await enterSearch("  Work and runners  ");
 		await act(async () => {
 			await vi.waitFor(() => {
 				expect(mocks.listProjects).toHaveBeenCalledWith(
@@ -302,7 +311,7 @@ describe("Workspace work", () => {
 			});
 		});
 		expect(document.querySelector('[aria-label="Remove Finance"]')).toBeNull();
-		await searchProjects("PROJECT-100");
+		await enterSearch("PROJECT-100");
 		await act(async () => {
 			await vi.waitFor(() => {
 				expect(mocks.listProjects).toHaveBeenCalledWith(

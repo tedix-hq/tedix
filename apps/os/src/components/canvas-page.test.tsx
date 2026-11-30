@@ -1893,8 +1893,7 @@ describe("CanvasPage listing", () => {
 		expect(surface?.getAttribute("data-resource-rail-open")).toBe("true");
 		expect(surface?.getAttribute("data-mobile-pane")).toBe("resources");
 		expect(
-			container.querySelector(".canvas-resource-library-header h2")
-				?.textContent,
+			container.querySelector(".canvas-resource-rail header h2")?.textContent,
 		).toBe("Overview");
 		expect(
 			container.querySelector("[data-workspace-output-preview]"),
@@ -3579,12 +3578,16 @@ describe("CanvasPage chat-first workspace", () => {
 		const container = renderPage();
 		await flush();
 
-		const overview = container.querySelector(".canvas-resource-library-header");
-		expect(overview?.textContent).toContain(
-			"Choose New in Files to create a document",
+		const overview = container.querySelector(".canvas-resource-library")!;
+		const empty = overview.querySelector('[data-slot="empty"]')!;
+		expect(findButton(empty, "Upload file")).toBeTruthy();
+		expect(empty.querySelector('a[href="/blueprints"]')?.textContent).toBe(
+			"Browse templates",
 		);
-		expect(overview?.textContent).toContain("upload a file, or add a source");
-		expect(overview?.textContent).toContain("ask this workspace to help");
+		click(findButton(empty, "New"));
+		expect(document.querySelector('[role="menu"]')?.textContent).toContain(
+			"Document from a template",
+		);
 	});
 
 	it("gives chat the whole workbench and collapses the stage on a fresh workspace", async () => {

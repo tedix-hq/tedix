@@ -1,3 +1,4 @@
+import { LinkSimple } from "@phosphor-icons/react";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import {
 	useMutation,
@@ -6,7 +7,6 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { type CSSProperties, useState } from "react";
-import { LoadingArea } from "@/components/loading-area";
 import { LoadError } from "@/components/kumo/alert";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Empty } from "@/components/kumo/empty";
@@ -36,6 +36,11 @@ import {
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
+import {
+	WorkspacePaneHeader,
+	WorkspacePaneSkeleton,
+} from "@/components/workspace-pane";
 import { osApi } from "@/lib/api";
 import {
 	projectListQueryOptions,
@@ -259,6 +264,8 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 	const effectiveProjectId = linked.some((link) => link.projectId === projectId)
 		? projectId
 		: "all";
+	const hasFilters =
+		effectiveProjectId !== "all" || status !== "all" || search.trim() !== "";
 	const visibleIds = linked
 		.filter(
 			(link) =>
@@ -421,8 +428,15 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 			aria-label="Workspace Work"
 			className="min-h-0 min-w-0 flex-1 overflow-auto"
 		>
-			<header className="sticky top-0 z-10 grid gap-3 border-b border-kumo-line bg-kumo-base px-4 py-3 md:px-6">
-				<div className="flex flex-wrap items-center justify-between gap-2">
+			<WorkspacePaneHeader
+				title="Work"
+				actions={
+					<Button variant="ghost" size="sm" onClick={() => setManage(true)}>
+						Manage projects
+					</Button>
+				}
+			>
+				<div className="flex flex-wrap items-center gap-2">
 					<Picker
 						name="Work project"
 						value={effectiveProjectId}
@@ -435,11 +449,6 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 							})),
 						]}
 					/>
-					<Button variant="ghost" size="sm" onClick={() => setManage(true)}>
-						Manage projects
-					</Button>
-				</div>
-				<div className="flex flex-wrap items-center gap-2">
 					<SegmentedControl
 						ariaLabel="Work view"
 						compact
@@ -476,7 +485,7 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 						</Button>
 					) : null}
 				</div>
-			</header>
+			</WorkspacePaneHeader>
 			<div className="grid gap-5 p-4 md:p-6">
 				{attemptQueries.some(
 					(query) => query.isError || query.data?.hasMore,
@@ -503,27 +512,41 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 				) : null}
 				{links.isError ? null : links.isPending ||
 				  itemQueries.some((query) => query.isPending) ? (
-					<LoadingArea className="h-24" label="Loading work" />
+					<WorkspacePaneSkeleton label="Loading work" />
 				) : !linked.length ? (
 					<Empty
-						appearance="inline"
+						appearance="quiet"
 						title="No linked projects"
 						description="Bring your project work into this workspace."
 					>
 						<Button size="sm" onClick={() => setManage(true)}>
+							<LinkSimple size={16} aria-hidden />
 							Link a project
 						</Button>
 					</Empty>
 				) : !work.length ? (
 					<Empty
-						appearance="inline"
-						title="No work to show"
-						description={
-							allItems.length
+						appearance="quiet"
+						title={
+							hasFilters
 								? "No work matches these filters."
 								: "No work in the linked projects yet."
 						}
-					/>
+					>
+						{hasFilters && (
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => {
+									setProjectId("all");
+									setStatus("all");
+									setSearch("");
+								}}
+							>
+								Clear filters
+							</Button>
+						)}
+					</Empty>
 				) : view === "list" ? (
 					groups
 						.filter((group) => group.items.length)

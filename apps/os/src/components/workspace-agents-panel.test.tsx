@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 	schedules: vi.fn(),
 	resources: vi.fn(),
 	collaborators: vi.fn(),
+	workspace: vi.fn(),
 	runs: vi.fn(),
 	skill: vi.fn(),
 	tedi: vi.fn(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: {
+			workspaces: { get: mocks.workspace },
 			resources: { list: mocks.resources },
 			schedules: { list: mocks.schedules },
 		},
@@ -29,6 +31,11 @@ vi.mock("@/lib/api", () => ({
 		tedis: { get: mocks.tedi },
 		osCollaborators: { list: mocks.collaborators },
 	},
+}));
+vi.mock("@/components/workspace-share-dialog", () => ({
+	WorkspaceShareDialog: ({ workspaceName }: { workspaceName: string }) => (
+		<div role="dialog">Share {workspaceName}</div>
+	),
 }));
 import { WorkActorDirectoryContext } from "./work-actor-avatar";
 import { WorkspaceAgentsPanel } from "./workspace-agents-panel";
@@ -291,13 +298,22 @@ describe("WorkspaceAgentsPanel", () => {
 		expect(host.textContent).not.toContain("No agents work");
 	});
 
-	it("says so when no agent works in the workspace", async () => {
+	it("opens workspace sharing to invite a tedi from the empty state", async () => {
 		mocks.schedules.mockResolvedValue({ items: [] });
 		mocks.resources.mockResolvedValue({ items: [] });
-		await mount(
-			[],
-			() => host.textContent?.includes("No agents work") === true,
-		);
+		mocks.collaborators.mockResolvedValue({ collaborators: [], role: "build" });
+		mocks.workspace.mockResolvedValue({
+			workspace: { name: "Example workspace", visibility: "private" },
+		});
+		const inviteButton = () =>
+			Array.from(host.querySelectorAll("button")).find(
+				(button) => button.textContent === "Invite a tedi" && !button.disabled,
+			);
+		await mount([], () => Boolean(inviteButton()));
 		expect(host.textContent).toContain("No agents work in this workspace yet");
+		await act(async () => inviteButton()!.click());
+		expect(host.querySelector('[role="dialog"]')?.textContent).toBe(
+			"Share Example workspace",
+		);
 	});
 });
