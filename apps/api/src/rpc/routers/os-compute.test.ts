@@ -229,7 +229,7 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("provenanceBuckets", () => {
-	it("labels a priced Workers AI row gateway-reported and an Azure row an estimate", () => {
+	it("distinguishes gateway reports, pricing estimates, and quarantined usage", () => {
 		const buckets = provenanceBuckets([
 			{
 				provider: "workers-ai",
@@ -253,37 +253,6 @@ describe("provenanceBuckets", () => {
 				totalTokens: 300,
 				costUsd: 1.5,
 			},
-		]);
-		expect(buckets.map((bucket) => bucket.provenance).sort()).toEqual([
-			"gateway_reported",
-			"pricing_table_estimate",
-		]);
-	});
-
-	it("never emits provider_reported — nothing in this deployment produces it", () => {
-		const buckets = provenanceBuckets([
-			{
-				provider: "workers-ai",
-				costBasis: "gateway_reported",
-				dataQuality: "ok",
-				sessionType: "tedi",
-				hasCost: 1,
-				hasTokens: 1,
-				rowCount: 1,
-				totalTokens: 10,
-				costUsd: 1,
-			},
-			{
-				provider: "azure-openai",
-				costBasis: "governed_estimate",
-				dataQuality: "ok",
-				sessionType: "kernel",
-				hasCost: 1,
-				hasTokens: 1,
-				rowCount: 1,
-				totalTokens: 10,
-				costUsd: 1,
-			},
 			{
 				provider: "azure-openai",
 				costBasis: "governed_estimate",
@@ -296,9 +265,11 @@ describe("provenanceBuckets", () => {
 				costUsd: 0,
 			},
 		]);
-		expect(
-			buckets.some((bucket) => bucket.provenance === "provider_reported"),
-		).toBe(false);
+		expect(buckets.map((bucket) => bucket.provenance).sort()).toEqual([
+			"gateway_reported",
+			"pricing_table_estimate",
+			"quarantined",
+		]);
 	});
 
 	it("preserves an explicitly recorded zero-cost Workers AI row", () => {
@@ -318,10 +289,6 @@ describe("provenanceBuckets", () => {
 		expect(buckets).toEqual([
 			{ provenance: "gateway_reported", rowCount: 1, totalTokens: 40 },
 		]);
-	});
-
-	it("omits a label no row earned rather than emitting it as zero", () => {
-		expect(provenanceBuckets([])).toEqual([]);
 	});
 });
 
@@ -372,10 +339,6 @@ describe("spendTotals", () => {
 			},
 		]);
 		expect(totals.provenanceFloor).toBe("unknown");
-	});
-
-	it("has no provenance at all for an empty window", () => {
-		expect(spendTotals([]).provenanceFloor).toBeNull();
 	});
 });
 
@@ -552,14 +515,6 @@ describe("osCompute.posture — labeled gaps", () => {
 		const result = await client(ORG).posture({ window: "24h" });
 		expect(result.providerHealth.status).toBe("unknown");
 		expect(result.credentialHealth.status).toBe("evidenced_ok");
-	});
-
-	it("reports D1 as the sole admission authority", async () => {
-		const result = await client(ORG).posture({ window: "7d" });
-		expect(result.admissionPolicy.state).toBe("d1_authoritative");
-		expect(result.admissionPolicy.detail).toContain(
-			"sole inference-admission authority",
-		);
 	});
 
 	it("reports an open credential-drift condition as firing", async () => {

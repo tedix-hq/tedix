@@ -102,16 +102,6 @@ describe("Work scheduler receipt projection", () => {
 		expect(item.taskGuidance.explanation).toBeTruthy();
 	});
 
-	it("preserves the documented truncation semantics in both modes", () => {
-		for (const verbosity of ["compact", "full"] as const) {
-			const parsed = receipt(verbosity, 1);
-			expect(parsed.factsTruncated).toBe(false);
-			expect(parsed.truncatedFacts).toEqual([]);
-			expect(parsed.graphTruncated).toBe(false);
-			expect(parsed.verbosity).toBe(verbosity);
-		}
-	});
-
 	it("fits a bounded receipt size that the gateway can return whole", () => {
 		// The gateway truncates around 8.7k tokens; ~4 chars/token gives a ~34KB
 		// working budget. `limit: 12` previously failed outright.

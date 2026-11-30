@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
 import { parseRuntimeSchedules, schedulesFromAdminFetch } from "./schedules";
 
-describe("parseRuntimeSchedules", () => {
-	test("maps a well-formed runtime payload to contract schedules", () => {
-		const result = parseRuntimeSchedules({
+describe("runtime schedules", () => {
+	test("maps a successful admin fetch to contract schedules", () => {
+		const payload = {
 			ok: true,
 			tediId: "00000000-0000-0000-0000-000000000001",
 			slug: "cto",
@@ -33,6 +33,11 @@ describe("parseRuntimeSchedules", () => {
 					nextRunAt: null,
 				},
 			],
+		};
+		const result = schedulesFromAdminFetch({
+			ok: true,
+			status: 200,
+			json: payload,
 		});
 		expect(result.warning).toBeUndefined();
 		expect(result.schedules).toHaveLength(2);
@@ -94,9 +99,7 @@ describe("parseRuntimeSchedules", () => {
 		expect(result.schedules).toEqual([]);
 		expect(result.warning).toBe("Partial read: getSchedules unavailable");
 	});
-});
 
-describe("schedulesFromAdminFetch", () => {
 	test("runtime unreachable (fetch error/timeout) → empty list + warning", () => {
 		const result = schedulesFromAdminFetch({
 			error: "timeout_after_10000ms",
@@ -121,21 +124,5 @@ describe("schedulesFromAdminFetch", () => {
 		});
 		expect(result.schedules).toEqual([]);
 		expect(result.warning).toBe("Runtime returned status 503");
-	});
-
-	test("2xx response delegates to the payload parser", () => {
-		const result = schedulesFromAdminFetch({
-			ok: true,
-			status: 200,
-			json: {
-				ok: true,
-				schedules: [
-					{ id: "s1", callback: "onCronFire", kind: "cron", expr: "0 8 * * 1" },
-				],
-			},
-		});
-		expect(result.schedules).toHaveLength(1);
-		expect(result.schedules[0]?.expr).toBe("0 8 * * 1");
-		expect(result.warning).toBeUndefined();
 	});
 });
