@@ -2267,6 +2267,42 @@ function ApprovalCard({
 	);
 }
 
+function composerPromptHistory(
+	state: WorkspaceChatState,
+	conversationId: string | null,
+) {
+	const prompts = state.turns
+		.filter((turn) => turn.conversationId === conversationId)
+		.flatMap((turn) => [
+			...(turn.runReport || turn.handedFrom
+				? []
+				: [{ ...turn, id: turn.turnId, at: turn.startedAt }]),
+			...(turn.added ?? []).map((message) => ({
+				...message,
+				id: message.messageId,
+			})),
+		]);
+	if (state.conversationId === conversationId) {
+		for (const message of state.queued)
+			prompts.push({ ...message, id: message.messageId });
+	}
+	const entries: { id: string; text: string }[] = [];
+	for (const prompt of prompts.sort(
+		(a, b) => Date.parse(a.at) - Date.parse(b.at),
+	)) {
+		if (
+			prompt.authorKind !== "person" ||
+			(prompt.authorId !== "" && prompt.authorId !== state.viewerId)
+		)
+			continue;
+		const text = prompt.text.trim();
+		if (!text) continue;
+		if (entries.at(-1)?.text === text) entries.pop();
+		entries.push({ id: prompt.id, text });
+	}
+	return entries;
+}
+
 function Composer({
 	client,
 	draftConversationId,
@@ -2325,6 +2361,8 @@ function Composer({
 	const [draft, setDraftText] = useState(() =>
 		readWorkspaceChatDraft(workspaceId, draftConversationId),
 	);
+	const historyPosition = useRef<{ id: string; text: string } | null>(null);
+	const historyCaret = useRef<number | null>(null);
 	const [pickedTediId, setPickedTediId] = useState<string | null>(null);
 	const composerQueryClient = useQueryClient();
 	const [raisingMode, setRaisingMode] = useState(false);
@@ -2449,6 +2487,8 @@ function Composer({
 			previous.draftConversationId === draftConversationId
 		)
 			return;
+		historyPosition.current = null;
+		historyCaret.current = null;
 		// A new conversation gets its id with the first message. That is the
 		// same conversation, so what is typed and attached stays.
 		if (
@@ -2505,6 +2545,12 @@ function Composer({
 		}
 	}, [state.turns, state.queued, state.returned, state.lastError, submitted]);
 	const textarea = useRef<HTMLTextAreaElement | null>(null);
+	useLayoutEffect(() => {
+		const caret = historyCaret.current;
+		if (caret === null) return;
+		historyCaret.current = null;
+		textarea.current?.setSelectionRange(caret, caret);
+	});
 	useEffect(() => {
 		if (autoFocus) textarea.current?.focus();
 	}, [autoFocus]);
@@ -2686,6 +2732,44 @@ function Composer({
 				return;
 			}
 		}
+		const backward = event.key === "ArrowUp";
+		if (
+			(backward || event.key === "ArrowDown") &&
+			!skillPickerOpen &&
+			!event.shiftKey &&
+			!event.altKey &&
+			!event.metaKey &&
+			!event.ctrlKey &&
+			!isImeComposing(event) &&
+			!selected.length &&
+			!uploads.busy
+		) {
+			const edge = backward ? 0 : draft.length;
+			const { selectionStart, selectionEnd } = event.currentTarget;
+			if (selectionStart === edge && selectionEnd === edge) {
+				const recalled = historyPosition.current;
+				if (draft === "" || recalled?.text === draft) {
+					const entries = composerPromptHistory(state, draftConversationId);
+					let active = -1;
+					if (recalled?.text === draft) {
+						active = entries.findIndex(({ id }) => id === recalled.id);
+						if (active < 0)
+							active = entries.findLastIndex(({ text }) => text === draft);
+					}
+					const entry = backward
+						? entries[draft === "" ? entries.length - 1 : active - 1]
+						: entries[active + 1];
+					if ((backward && entry) || (!backward && active >= 0)) {
+						const text = entry?.text ?? "";
+						event.preventDefault();
+						historyPosition.current = entry ?? null;
+						historyCaret.current = backward ? 0 : text.length;
+						setDraft(text);
+						return;
+					}
+				}
+			}
+		}
 		if (event.key === "Enter" && !event.shiftKey && !isImeComposing(event)) {
 			event.preventDefault();
 			submit();
@@ -2762,6 +2846,7 @@ function Composer({
 					className="workspace-chat-composer-input"
 					disabled={disabledReason !== null}
 					onChange={(event) => {
+						historyPosition.current = null;
 						setMentionDismissed(false);
 						setDraft(event.target.value);
 					}}
