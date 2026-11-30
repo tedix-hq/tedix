@@ -1358,6 +1358,7 @@ export function listRunners(env: NodeJS.ProcessEnv): number {
 			runner: runnerKey(runner),
 			executor: runner.executor,
 			organization: runner.organization,
+			...(runner.project ? { project: runner.project } : {}),
 			enabled: runner.enabled,
 			running: pid !== null,
 			pid,

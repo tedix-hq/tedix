@@ -442,6 +442,42 @@ describe("running the dispatchers", () => {
 		expect(f.lines.join("\n")).not.toContain("any-local missed");
 	});
 
+	test("starts both installed thread-host projects in one supervisor pass", () => {
+		const f = setup();
+		const projects = [PROJECT, "77777777-7777-4777-8777-777777777777"];
+		const log = console.log;
+		console.log = () => {};
+		try {
+			for (const project of projects) {
+				installLaneService(
+					parseServeOptions(
+						[
+							"--executor",
+							"thread-host",
+							"--project",
+							project,
+							"--repo",
+							"/repo/fixture",
+							"--workspace",
+							"fixture",
+							"--organization",
+							"org_fixture",
+						],
+						f.env,
+					),
+					f.env,
+					true,
+				);
+			}
+		} finally {
+			console.log = log;
+		}
+		f.duties.tick();
+		expect(
+			f.spawned.map(({ args }) => args[args.indexOf("--project") + 1]),
+		).toEqual(projects);
+	});
+
 	test("a runner that never passes since starting, e.g. waiting on a draining lock holder, is restarted", () => {
 		const f = setup();
 		f.write([runner()]);

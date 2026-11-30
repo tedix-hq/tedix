@@ -200,20 +200,19 @@ export interface ServeLike {
 }
 
 /**
- * The dispatcher directory name. An
- * any-local runner limited to a project or a repo serves only that slice of
- * Work, so its key carries the scope and it conflicts only with runners
- * serving the same scope; an unscoped one replaces the per-executor runners
- * under their shared `org:any-local` lane.
+ * The dispatcher directory name. Thread-host duties use one dispatcher per
+ * project. Scoped any-local duties carry both the project and the repo in
+ * their key.
  */
 export function runnerKey(
 	runner: Pick<RunnerDuty, "organization" | "executor"> &
 		Partial<Pick<RunnerDuty, "project" | "repo">>,
 ) {
-	const lane =
-		runner.executor === "any-local" && (runner.project ?? runner.repo)
-			? `${runner.executor}:${runner.project ?? "-"}:${runner.repo ?? "-"}`
-			: runner.executor;
+	let lane: string = runner.executor;
+	if (runner.executor === "thread-host" && runner.project)
+		lane = `${runner.executor}:${runner.project}`;
+	if (runner.executor === "any-local" && (runner.project ?? runner.repo))
+		lane = `${runner.executor}:${runner.project ?? "-"}:${runner.repo ?? "-"}`;
 	return createHash("sha256")
 		.update(`${runner.organization}:${lane}`)
 		.digest("hex")
@@ -362,7 +361,7 @@ function writeRunnerDuties(
 	renameSync(`${path}.tmp`, path);
 }
 
-/** Adds or replaces the dispatcher for the duty's organization and executor. */
+/** Adds or replaces the duty with the same dispatcher key. */
 export function writeRunnerDuty(
 	env: NodeJS.ProcessEnv,
 	runner: RunnerDuty,

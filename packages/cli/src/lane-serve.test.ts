@@ -1244,6 +1244,41 @@ describe("dispatcher lock handoff", () => {
 			await f.cleanup();
 		}
 	});
+	it("lets another thread-host project pass while its own project lock stays exclusive", async () => {
+		const otherProject = "33333333-3333-4333-8333-333333333333";
+		const projectLock = (directory: string, project: string) =>
+			beginFileLock(
+				join(
+					directory,
+					"dispatchers",
+					runnerKey({
+						organization: "org_acme",
+						executor: "thread-host",
+						project,
+						repo: "/fictional/peer-checkout",
+					}),
+					"lock",
+				),
+			);
+		let own!: ReturnType<typeof beginFileLock>;
+		let peer!: ReturnType<typeof beginFileLock>;
+		const f = handoff("thread-host", ["--project", projectId], (directory) => {
+			own = projectLock(directory, projectId);
+			peer = projectLock(directory, otherProject);
+		});
+		try {
+			await until(() => f.polls > 0);
+			expect(f.tick).not.toHaveBeenCalled();
+			own.release();
+			await until(() => f.tick.mock.calls.length > 0);
+			expect(await f.running).toBe(0);
+			expect(peer.ready()).toBe(true);
+		} finally {
+			own.release();
+			peer.release();
+			await f.cleanup();
+		}
+	});
 	describe("a scoped any-local runner", () => {
 		const repo = "/fictional/ops-checkout";
 		const scopedKey = () =>
