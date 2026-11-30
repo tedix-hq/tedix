@@ -576,12 +576,30 @@ describe("core-copy worker", () => {
 		CREATE INDEX idx_survives ON organizations (id);`);
 	}
 
-	test("scoped apply verifies the runner policy revision table and its organization fence", async () => {
+	test.each([
+		[
+			"20261130122302_runner_policy",
+			[
+				["table", "created"],
+				["foreignKey", "created"],
+			],
+		],
+		[
+			"20261130133446_routing_mode",
+			[
+				["table", "created"],
+				["table", "created"],
+				["index", "created"],
+				["foreignKey", "created"],
+				["foreignKey", "created"],
+			],
+		],
+	])("scoped apply creates and then verifies %s", async (name, expected) => {
 		const engine = new PGlite();
 		try {
 			await rolloutTables(engine);
 			const query = pgliteQuery(engine);
-			const only = ["20261130122302_runner_policy"];
+			const only = [name];
 			const result = await applySchema(query, { only });
 			expect(result.applied).toEqual(only);
 			expect(
@@ -589,15 +607,12 @@ describe("core-copy worker", () => {
 					kind,
 					outcome,
 				]),
-			).toEqual([
-				["table", "created"],
-				["foreignKey", "created"],
-			]);
+			).toEqual(expected);
 			expect(
 				(await applySchema(query, { only })).migrations[0]?.statements.map(
 					({ outcome }) => outcome,
 				),
-			).toEqual(["verified", "verified"]);
+			).toEqual(expected.map(() => "verified"));
 		} finally {
 			await engine.close();
 		}

@@ -2651,6 +2651,46 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "routing_decisions",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"work_item_id": "value",
+			"work_title": "value",
+			"mode": "value",
+			"mode_source": "value",
+			"status": "value",
+			"executor": "value",
+			"likelihood": "value",
+			"offered": "json",
+			"model": "value",
+			"latency_ms": "value",
+			"reason": "value",
+			"created_at": "value"
+		}
+	},
+	{
+		"table": "routing_mode_settings",
+		"keys": [
+			"organization_id",
+			"scope",
+			"scope_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"scope": "value",
+			"scope_id": "value",
+			"mode": "value",
+			"economy_success_floor": "value",
+			"label": "value",
+			"updated_by": "value",
+			"updated_at": "value"
+		}
+	},
+	{
 		"table": "runtime_profiles",
 		"keys": [
 			"id"

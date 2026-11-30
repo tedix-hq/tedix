@@ -14227,6 +14227,69 @@ export const deletionInventorySources = pgTable(
 		}),
 	],
 );
+export const routingModeSettings = pgTable(
+	"routing_mode_settings",
+	{
+		organizationId: text("organization_id").notNull(),
+		scope: text("scope").notNull(),
+		scopeId: text("scope_id").notNull(),
+		mode: text("mode").notNull(),
+		economySuccessFloor: doublePrecision("economy_success_floor"),
+		label: text("label"),
+		updatedBy: text("updated_by"),
+		updatedAt: text("updated_at")
+			.notNull()
+			.default(
+				sql.raw(
+					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+				),
+			),
+	},
+	(t) => [
+		primaryKey({
+			columns: [t["organizationId"], t["scope"], t["scopeId"]],
+		}),
+		foreignKey({
+			name: "fk_routing_mode_settings_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
+export const routingDecisions = pgTable(
+	"routing_decisions",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		workItemId: text("work_item_id"),
+		workTitle: text("work_title"),
+		mode: text("mode").notNull(),
+		modeSource: text("mode_source").notNull(),
+		status: text("status").notNull(),
+		executor: text("executor"),
+		likelihood: doublePrecision("likelihood"),
+		offered: jsonb("offered").notNull(),
+		model: text("model").notNull(),
+		latencyMs: bigint("latency_ms", { mode: "number" }).notNull(),
+		reason: text("reason"),
+		createdAt: text("created_at").notNull(),
+	},
+	(t) => [
+		index("routing_decisions_org_created_idx").on(
+			t["organizationId"],
+			t["createdAt"],
+		),
+		foreignKey({
+			name: "fk_routing_decisions_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const kernelRequestEvents = pgTable(
 	"kernel_request_events",
 	{
@@ -16003,6 +16066,8 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(residencyExecutionReceipts), residencyExecutionReceipts],
 	[getTableName(residencyProviderVersions), residencyProviderVersions],
 	[getTableName(deletionInventorySources), deletionInventorySources],
+	[getTableName(routingModeSettings), routingModeSettings],
+	[getTableName(routingDecisions), routingDecisions],
 	[getTableName(kernelRequestEvents), kernelRequestEvents],
 	[getTableName(kernelRequests), kernelRequests],
 	[getTableName(graphRetrievalBenchmarkCases), graphRetrievalBenchmarkCases],
