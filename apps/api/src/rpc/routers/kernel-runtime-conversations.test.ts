@@ -30,7 +30,8 @@ describe("kernel runtime router: conversations", () => {
 			normalizeKernelConversationInsert({
 				organizationId: ORG_ID,
 				conversationId: "home:old-archived",
-				workspaceId: "workspace-1",
+				// Not in a workspace: an organization API key may not read workspace
+				// conversations, and this case is about paging.
 				archivedAt: "2026-05-01T00:00:00.000Z",
 				lastMessageAt: "2026-01-01T00:00:00.000Z",
 			}),
@@ -48,7 +49,6 @@ describe("kernel runtime router: conversations", () => {
 		expect(exact.conversations).toMatchObject([
 			{
 				id: "home:old-archived",
-				workspaceId: "workspace-1",
 				status: "archived",
 			},
 		]);

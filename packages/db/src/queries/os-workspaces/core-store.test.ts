@@ -478,12 +478,13 @@ for (const store of ["d1", "postgres"] as const) {
 				proposalId: proposal.id,
 				now: "2026-11-20T12:05:00.000Z",
 			};
+			// Another member can neither withdraw nor read the author's proposal.
 			expect(
 				await withdrawOsWorkspaceSkillDraftProposal(db, {
 					...withdrawal,
 					memberId: "another",
 				}),
-			).toMatchObject({ status: "pending" });
+			).toBeUndefined();
 			expect(
 				await withdrawOsWorkspaceSkillDraftProposal(db, withdrawal),
 			).toMatchObject({ status: "withdrawn", withdrawnAt: withdrawal.now });

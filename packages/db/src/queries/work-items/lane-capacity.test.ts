@@ -765,7 +765,9 @@ it("admits a child on its running parent's grant, shares root limits and reports
 			settledAt: now,
 			costMicros: 10,
 		});
-		expect(changes).toHaveBeenCalledExactlyOnceWith([
+		// The report reaches the root; the handed-in child also signals its new
+		// review item.
+		expect(changes).toHaveBeenNthCalledWith(1, [
 			{ orgId: "org", workItemId: root.id },
 		]);
 		expect(

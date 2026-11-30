@@ -291,12 +291,14 @@ describe("migrated Work factory raw-D1 invariants", () => {
 						const terms = JSON.parse(event!.payload as string).taskContract;
 						expect(terms.goal).toContain("Check the delegated change");
 						expect(terms.deadline > now).toBe(true);
+						// End the Attempt without a result so the Work stays open; a
+						// success would hand it in for review.
 						await settleWorkItemAttempt(db, {
 							orgId: "org",
 							workItemId: source,
 							attemptId: attempt.id,
 							executor: { type: "tedi", id: "tedi" },
-							outcome: "succeeded",
+							outcome: "failed",
 							settledAt: now,
 						});
 					}
