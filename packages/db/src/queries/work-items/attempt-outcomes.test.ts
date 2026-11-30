@@ -345,4 +345,74 @@ describe("attempt outcome records", () => {
 		expect(filtered.rows.map((row) => row.workKind)).toEqual(["research"]);
 		sqlite.close();
 	});
+
+	it("filters by tool, task shape, start window, policy revision and headroom", async () => {
+		const { sqlite, db } = fixture();
+		sqlite.exec(`INSERT INTO work_items (id,org_id,title,created_at) VALUES
+			('w1','org','w1','${NOW}'),('w2','org','w2','${NOW}');
+		INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES
+			('a1','w1','org','tedi','w','finished',1,'2026-10-01T10:00:00.000Z','${NOW}'),
+			('a2','w1','org','tedi','w','finished',2,'2026-10-02T10:00:00.000Z','${NOW}'),
+			('a3','w2','org','tedi','w','finished',1,'2026-10-02T10:00:00.000Z','${NOW}'),
+			('a4','w2','org','tedi','w','finished',2,'2026-10-02T10:00:00.000Z','${NOW}');
+		INSERT INTO work_attempt_outcomes
+			(id,org_id,work_item_id,attempt_id,attempt_number,work_kind,risk_level,size,executor_type,executor_id,tool,model,effort,started_at,finished_at,wall_time_ms,outcome,metadata)
+			VALUES
+			('r1','org','w1','a1',1,'coding','low','m','tedi','w','devin','m1','high','2026-10-01T10:00:00.000Z','2026-10-01T11:00:00.000Z',3600000,'succeeded','{"routing":{"policyRevision":7,"headroom":15}}'),
+			('r2','org','w1','a2',2,'coding','low','m','tedi','w','devin','m1','high','2026-10-02T10:00:00.000Z','2026-10-02T11:00:00.000Z',3600000,'succeeded','{"routing":{"policyRevision":8,"headroom":30}}'),
+			('r3','org','w2','a3',1,'coding','low','m','tedi','w','codex','m2','low','2026-10-02T10:00:00.000Z','2026-10-02T11:00:00.000Z',3600000,'failed','{"routing":{"policyRevision":7,"headroom":5}}'),
+			('r4','org','w2','a4',2,'research','high','l','tedi','w','devin','m1','high','2026-10-02T10:00:00.000Z','2026-10-02T11:00:00.000Z',3600000,'succeeded','{"routing":{"policyRevision":7}}');`);
+		const tools = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			tools: ["devin"],
+		});
+		expect(tools.rows).toHaveLength(2);
+		expect(tools.rows.map((row) => [row.tool, row.attempts])).toEqual([
+			["devin", 2],
+			["devin", 1],
+		]);
+		const shaped = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			riskLevel: "low",
+			size: "m",
+		});
+		expect(shaped.rows.map((row) => [row.tool, row.attempts])).toEqual([
+			["devin", 2],
+			["codex", 1],
+		]);
+		const window = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			startedSince: "2026-10-02T00:00:00.000Z",
+		});
+		expect(window.rows.reduce((sum, row) => sum + row.attempts, 0)).toBe(3);
+		const revision = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			policyRevision: 7,
+		});
+		expect(revision.rows.reduce((sum, row) => sum + row.attempts, 0)).toBe(3);
+		const lowHeadroom = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			headroomAtMost: 20,
+		});
+		expect(lowHeadroom.rows.reduce((sum, row) => sum + row.attempts, 0)).toBe(
+			2,
+		);
+		const highHeadroom = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			headroomAbove: 20,
+		});
+		expect(highHeadroom.rows.map((row) => [row.tool, row.attempts])).toEqual([
+			["devin", 1],
+		]);
+		const combined = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			policyRevision: 7,
+			headroomAtMost: 20,
+		});
+		expect(combined.rows.map((row) => [row.tool, row.attempts])).toEqual([
+			["codex", 1],
+			["devin", 1],
+		]);
+		sqlite.close();
+	});
 });

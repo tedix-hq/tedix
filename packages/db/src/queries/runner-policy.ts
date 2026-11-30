@@ -9,7 +9,16 @@ const revisionFields = {
 	policy: revisions.policy,
 	updatedAt: revisions.updatedAt,
 	updatedBy: revisions.updatedBy,
+	reason: revisions.reason,
 };
+
+export async function listRunnerPolicyOrgs(db: DbQueryClient) {
+	const pg = db as unknown as PostgresJsDatabase;
+	const rows = await pg
+		.selectDistinct({ orgId: revisions.organizationId })
+		.from(revisions);
+	return rows.map((row) => row.orgId);
+}
 
 export function listRunnerPolicyRevisions(
 	db: DbQueryClient,
@@ -41,12 +50,14 @@ export async function appendRunnerPolicyRevision(
 		policy,
 		updatedAt,
 		updatedBy,
+		reason,
 	}: {
 		organizationId: string;
 		expectedRevision: number;
 		policy: OrganizationRunnerPolicy;
 		updatedAt: string;
 		updatedBy: string;
+		reason?: string;
 	},
 ) {
 	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
@@ -62,6 +73,7 @@ export async function appendRunnerPolicyRevision(
 			policy,
 			updatedAt,
 			updatedBy,
+			reason: reason ?? null,
 		})
 		.onConflictDoNothing()
 		.returning(revisionFields);

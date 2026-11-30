@@ -483,6 +483,14 @@ const dispatchScheduled = async (
 			);
 		}
 
+		if (maintenanceIsDue("routing-retune", event)) {
+			const { coreQueryDb } = await import("@tedix/db/core-store/scope");
+			const { retuneOrgRouting } = await import("./routing-retune");
+			await trackPlatformCronPath(env, event, "routing-retune", () =>
+				retuneOrgRouting(coreQueryDb(env), env, new Date(event.scheduledTime)),
+			);
+		}
+
 		if (maintenanceIsDue("factory-weight-update", event)) {
 			const { coreDb } = await import("@tedix/db/core-store/scope");
 			const { updateFactoryWeights } = await import("./factory-weight-update");

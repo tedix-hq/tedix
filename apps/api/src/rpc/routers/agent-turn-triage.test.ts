@@ -24,7 +24,11 @@ import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { createDbClient } from "@tedix/db/client";
 import { userConfigs } from "@tedix/db/schema/user-configs";
-import { workAttempts, workItems } from "@tedix/db/schema/work-items";
+import {
+	workAttemptOutcomes,
+	workAttempts,
+	workItems,
+} from "@tedix/db/schema/work-items";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { workInteractions } from "@tedix/db/schema/work-factory";
 import {
@@ -617,6 +621,7 @@ it("supplies scorecard evidence and the Work Item's routing mode to Clef and rec
 		schemaDdl(
 			workItems,
 			workAttempts,
+			workAttemptOutcomes,
 			workAgentSessions,
 			workInteractions,
 			routingModeSettings,

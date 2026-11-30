@@ -454,6 +454,45 @@ it("applies an organization policy edit on the next poll without crossing organi
 	]);
 });
 
+it("caches the organization policy in lane-routing.json and stamps its revision on the receipt", async () => {
+	const f = fixture(false);
+	f.control.policy = (organization) =>
+		organization === "org_acme"
+			? {
+					revision: 7,
+					updatedAt: "2026-11-30T12:20:00.000Z",
+					updatedBy: "owner",
+					policy: {
+						routing: {
+							version: 1,
+							nearLimitPercent: 10,
+							signalMaxAgeMs: 300_000,
+							rules: [
+								{
+									name: "default",
+									tags: [],
+									sizes: [],
+									risks: [],
+									routes: [{ executor: "codex" }],
+								},
+							],
+						},
+						runners: ["any-local"],
+					},
+				}
+			: null;
+	const dispatcher = f.create();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	const cached = JSON.parse(
+		readFileSync(join(f.dir, "lane-routing.json"), "utf8"),
+	) as { rules: { routes: { executor: string }[] }[] };
+	expect(cached.rules[0]!.routes[0]!.executor).toBe("codex");
+	expect(JSON.parse(readFileSync(f.receiptPath, "utf8"))).toMatchObject({
+		routing: { executor: "codex", policyRevision: 7 },
+	});
+});
+
 it("passes the fallback route settings to native preparation and launch", async () => {
 	const settings = { effort: "high", permission: { mode: "dontAsk" } } as const;
 	const { control, create } = fixture(true, settings);

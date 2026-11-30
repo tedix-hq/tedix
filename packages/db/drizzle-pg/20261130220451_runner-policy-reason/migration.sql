@@ -1,0 +1,1 @@
+ALTER TABLE "runner_policy_revisions" ADD COLUMN "reason" text;

@@ -130,17 +130,24 @@ export async function runLaneRouting(
 			policyError = String(error);
 		}
 	}
-	const routingSource = path
-		? "machine-override"
-		: current
-			? "organization"
+	const routingSource = current
+		? "organization"
+		: path
+			? "local-file"
 			: policyError
 				? "unavailable"
 				: "defaults";
-	const policy =
-		!path && current
-			? { ...current.policy.routing, budgetFiles: {} }
-			: readRoutingPolicy(path);
+	// The routing file is a cache of the organization policy plus machine-local
+	// executor definitions and budget files; only while no organization policy
+	// is known does the file's own routing apply.
+	const file = path ? readRoutingPolicy(path) : undefined;
+	const policy = current
+		? {
+				...current.policy.routing,
+				executorDefinitions: file?.executorDefinitions,
+				budgetFiles: file?.budgetFiles ?? {},
+			}
+		: file || readRoutingPolicy(undefined);
 	const duties = scope
 		? readRunnerDuties(env).filter(
 				(duty) =>

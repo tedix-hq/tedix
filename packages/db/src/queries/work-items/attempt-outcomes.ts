@@ -25,6 +25,7 @@ import { coreStore, jsonRead, unixTime } from "../../core-store/dialect";
 import {
 	type WorkAttemptOutcome,
 	type WorkAttemptOutcomeDecider,
+	type WorkAttemptOutcomeRow,
 	type WorkAttemptRuntimeState,
 	type WorkItemKind,
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
@@ -32,6 +33,7 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { workBudgetReservations as d1WorkBudgetReservations } from "../../schema/work-factory";
+import { personalWorkFeedPredicate } from "./personal-feed";
 
 /**
  * The exact terminal write this insert must follow. `version` is the Attempt
@@ -252,14 +254,29 @@ export async function summarizeWorkAttemptOutcomes(
 		orgId: string;
 		projectId?: string;
 		workKind?: WorkItemKind;
+		viewerUserId?: string;
+		riskLevel?: WorkAttemptOutcomeRow["riskLevel"];
+		size?: string;
+		tools?: readonly string[];
+		startedSince?: string;
+		policyRevision?: number;
+		headroomAbove?: number;
+		headroomAtMost?: number;
 		since?: string;
 		until?: string;
 		limit?: number;
 	},
 ): Promise<WorkAttemptOutcomeSummary> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const items = coreTable(db, d1WorkItems);
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
 	const reportedCostMicros = sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
+	const headroom = jsonRead(
+		db,
+		outcomes.metadata,
+		["routing", "headroom"],
+		"number",
+	);
 	const rows = await db
 		.select({
 			workKind: outcomes.workKind,
@@ -321,9 +338,13 @@ export async function summarizeWorkAttemptOutcomes(
 				.mapWith(Number)
 				.as("g_cost_micros"),
 			successCostMicros:
-				sql<number>`coalesce(sum(case when ${outcomes.outcome}='succeeded' then ${reportedCostMicros} else 0 end),0)`
+				sql<number>`sum(case when ${outcomes.outcome}='succeeded' then ${reportedCostMicros} end)`.as(
+					"g_success_cost_micros",
+				),
+			pricedSuccesses:
+				sql<number>`count(case when ${outcomes.outcome}='succeeded' then ${reportedCostMicros} end)`
 					.mapWith(Number)
-					.as("g_success_cost_micros"),
+					.as("g_priced_successes"),
 			successWallTimeMs:
 				sql<number>`coalesce(sum(case when ${outcomes.outcome}='succeeded' then ${outcomes.wallTimeMs} else 0 end),0)`
 					.mapWith(Number)
@@ -335,6 +356,46 @@ export async function summarizeWorkAttemptOutcomes(
 				eq(outcomes.orgId, params.orgId),
 				params.projectId ? eq(outcomes.projectId, params.projectId) : undefined,
 				params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
+				params.riskLevel ? eq(outcomes.riskLevel, params.riskLevel) : undefined,
+				params.size ? eq(outcomes.size, params.size) : undefined,
+				params.tools?.length
+					? sql`${outcomes.tool} IN (${sql.join(
+							params.tools.map((tool) => sql`${tool}`),
+							sql`, `,
+						)})`
+					: undefined,
+				params.viewerUserId
+					? sql`EXISTS (${db
+							.select({ id: items.id })
+							.from(items)
+							.where(
+								and(
+									eq(items.orgId, outcomes.orgId),
+									eq(items.id, outcomes.workItemId),
+									personalWorkFeedPredicate(params.viewerUserId),
+								),
+							)})`
+					: undefined,
+				params.startedSince
+					? gte(outcomes.startedAt, params.startedSince)
+					: undefined,
+				params.policyRevision !== undefined
+					? eq(
+							jsonRead(
+								db,
+								outcomes.metadata,
+								["routing", "policyRevision"],
+								"number",
+							),
+							params.policyRevision,
+						)
+					: undefined,
+				params.headroomAbove !== undefined
+					? sql`${headroom} > ${params.headroomAbove}`
+					: undefined,
+				params.headroomAtMost !== undefined
+					? lte(headroom, params.headroomAtMost)
+					: undefined,
 				params.since ? gte(outcomes.finishedAt, params.since) : undefined,
 				params.until ? lte(outcomes.finishedAt, params.until) : undefined,
 			),
@@ -350,17 +411,20 @@ export async function summarizeWorkAttemptOutcomes(
 		.limit(limit);
 	return {
 		observedAt: new Date().toISOString(),
-		rows: rows.map(({ successCostMicros, successWallTimeMs, ...row }) => ({
-			...row,
-			successRate: row.succeeded / row.attempts,
-			landedRate: (row.succeeded + row.landedUnverified) / row.attempts,
-			reworkRate: row.reworked / row.attempts,
-			costPerSuccessMicros: row.succeeded
-				? successCostMicros / row.succeeded
-				: null,
-			timePerSuccessMs: row.succeeded
-				? successWallTimeMs / row.succeeded
-				: null,
-		})),
+		rows: rows.map(
+			({ successCostMicros, pricedSuccesses, successWallTimeMs, ...row }) => ({
+				...row,
+				successRate: row.succeeded / row.attempts,
+				landedRate: (row.succeeded + row.landedUnverified) / row.attempts,
+				reworkRate: row.reworked / row.attempts,
+				costPerSuccessMicros:
+					row.succeeded && pricedSuccesses === row.succeeded
+						? Number(successCostMicros) / row.succeeded
+						: null,
+				timePerSuccessMs: row.succeeded
+					? successWallTimeMs / row.succeeded
+					: null,
+			}),
+		),
 	};
 }

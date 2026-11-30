@@ -502,6 +502,7 @@ export const runnerPolicyRevisionSchema = z.object({
 	revision: z.number().int().positive(),
 	updatedAt: z.iso.datetime(),
 	updatedBy: z.string().min(1),
+	reason: z.string().nullable().optional(),
 	policy: organizationRunnerPolicySchema,
 });
 export type RunnerPolicyRevision = z.infer<typeof runnerPolicyRevisionSchema>;

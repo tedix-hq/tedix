@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "629f862e-2be2-4e89-bc48-7833091cf6eb",
+	"prevIds": ["2801c35f-5f67-4533-be66-fc1ab5202204"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"runner_policy_revisions",
+				"reason"
+			],
+			"writes": [
+				"s|col|public.runner_policy_revisions.reason",
+				"n|col|public.runner_policy_revisions.reason",
+				"e|col|public.runner_policy_revisions.reason"
+			],
+			"reads": ["n|tbl|public.runner_policy_revisions", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runner_policy_revisions",
+				"name": "reason",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

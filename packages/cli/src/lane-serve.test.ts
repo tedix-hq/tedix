@@ -3570,6 +3570,8 @@ describe("dispatcher admission", () => {
 				model: "test-model",
 				modelProvider: "test-provider",
 				clef: null,
+				policyRevision: null,
+				headroom: null,
 			},
 		});
 		expect(readFileSync(join(dir, "dispatcher.log"), "utf8")).toContain(

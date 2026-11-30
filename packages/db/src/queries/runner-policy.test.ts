@@ -12,27 +12,33 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 		await engine.exec(
 			"CREATE TABLE organizations (id text PRIMARY KEY); INSERT INTO organizations VALUES ('first'), ('second');",
 		);
-		await engine.exec(
-			readFileSync(
-				new URL(
-					"../../drizzle-pg/20261130122302_runner_policy/migration.sql",
-					import.meta.url,
+		for (const migration of [
+			"20261130122302_runner_policy",
+			"20261130220451_runner-policy-reason",
+		])
+			await engine.exec(
+				readFileSync(
+					new URL(
+						`../../drizzle-pg/${migration}/migration.sql`,
+						import.meta.url,
+					),
+					"utf8",
 				),
-				"utf8",
-			),
-		);
+			);
 		const updatedAt = "2026-11-30T12:20:00.000Z";
 		const save = (
 			organizationId: string,
 			expectedRevision: number,
 			updatedBy: string,
 			explorationShare: number,
+			reason?: string,
 		) =>
 			appendRunnerPolicyRevision(db, {
 				organizationId,
 				expectedRevision,
 				updatedAt,
 				updatedBy,
+				reason,
 				policy: {
 					routing: {
 						version: 1,
@@ -55,12 +61,20 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 		});
 		expect(await save("first", 1, "stale-editor", 0.3)).toBeUndefined();
 		expect(
+			await save("first", 2, "routing-retune", 0.25, "leader established"),
+		).toMatchObject({ revision: 3, reason: "leader established" });
+		expect(
 			(await listRunnerPolicyRevisions(db, "first", 20)).map(
-				({ revision, policy }) => [revision, policy.routing.explorationShare],
+				({ revision, reason, policy }) => [
+					revision,
+					policy.routing.explorationShare,
+					reason ?? null,
+				],
 			),
 		).toEqual([
-			[2, 0.2],
-			[1, 0.1],
+			[3, 0.25, "leader established"],
+			[2, 0.2, null],
+			[1, 0.1, null],
 		]);
 		expect(await listRunnerPolicyRevisions(db, "second", 20)).toMatchObject([
 			{

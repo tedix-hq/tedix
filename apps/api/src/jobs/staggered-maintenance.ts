@@ -18,6 +18,7 @@ export const MAINTENANCE_CRONS = {
 	"tedi-access-key-rotation": "19 3 * * *",
 	"tool-test-and-quality": "13 6 * * *",
 	"content-sync": "13 7 * * *",
+	"routing-retune": "47 4 * * *",
 	"factory-weight-update": "17 7 * * *",
 	"capture-health-heartbeat": "19 7 * * *",
 	"platform-health-digest": "13 8 * * *",

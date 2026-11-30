@@ -4357,10 +4357,22 @@ export class LaneDispatcher {
 			this.log(
 				"routing-config-override",
 				undefined,
-				`Routing machine override: ${options.routingConfig}`,
+				`Routing file: ${options.routingConfig}`,
 			);
 		} else {
+			// lane-routing.json caches the last organization policy the dispatcher
+			// applied, so a restart keeps routing while the policy is unreachable.
 			this.policy = readRoutingPolicy(undefined);
+			const cache = join(directory, "lane-routing.json");
+			try {
+				const raw = readFileSync(cache, "utf8");
+				this.policy = parseRoutingPolicy(raw);
+				this.log(
+					"routing-cache-loaded",
+					undefined,
+					`Routing cached policy: ${cache}`,
+				);
+			} catch {}
 		}
 		if (options.tedi) this.policy.tedi = options.tedi;
 		this.availability.tedi = this.tediStatus();
@@ -7213,14 +7225,14 @@ export class LaneDispatcher {
 			const previous = this.organizationPolicy;
 			if (current && (!previous || current.revision > previous.revision)) {
 				this.organizationPolicy = current;
-				if (!this.options.routingConfig) {
-					this.policy = { ...current.policy.routing, budgetFiles: {} };
-					if (this.options.tedi) this.policy.tedi = this.options.tedi;
-				}
+				// The organization policy governs routing; the local file caches it
+				// and supplies only machine-local executorDefinitions/budgetFiles.
+				this.policy = this.mergeOrganizationRouting(this.policy);
+				this.writeRoutingCache();
 				this.log(
 					"runner-policy-reloaded",
 					undefined,
-					`Runner menu: organization revision ${current.revision}; routing: ${this.options.routingConfig ? `machine override ${this.options.routingConfig}` : `organization revision ${current.revision}`}`,
+					`Runner menu: organization revision ${current.revision}; routing: organization revision ${current.revision} (cached ${this.routingCachePath()})`,
 				);
 			}
 			this.organizationPolicyError = undefined;
@@ -7235,6 +7247,55 @@ export class LaneDispatcher {
 			this.organizationPolicyError = detail;
 		}
 		this.reloadRoutingPolicy();
+	}
+
+	/** The routing file: an explicit --routing-config path or the lane's cache. */
+	private routingCachePath() {
+		return (
+			this.options.routingConfig ?? join(this.directory, "lane-routing.json")
+		);
+	}
+
+	/**
+	 * The organization routing policy over the machine-local fields a file
+	 * supplies (executorDefinitions and budgetFiles); the local policy as-is
+	 * while no organization revision is known.
+	 */
+	private mergeOrganizationRouting(
+		local: Pick<RoutingPolicy, "executorDefinitions" | "budgetFiles">,
+	): RoutingPolicy {
+		const routing = this.organizationPolicy?.policy.routing;
+		if (!routing) return local as RoutingPolicy;
+		return {
+			...routing,
+			executorDefinitions: local.executorDefinitions,
+			budgetFiles: local.budgetFiles ?? {},
+			tedi: this.options.tedi ?? routing.tedi,
+		};
+	}
+
+	/** Persist the effective policy so a restart routes while offline. */
+	private writeRoutingCache() {
+		const path = this.routingCachePath();
+		try {
+			const raw = `${JSON.stringify(this.policy)}\n`;
+			if (existsSync(path) && readFileSync(path, "utf8") === raw) return;
+			const temporary = `${path}.tmp`;
+			writeFileSync(temporary, raw, { mode: 0o600 });
+			renameSync(temporary, path);
+			if (path === this.options.routingConfig) this.policyRaw = raw;
+			this.log(
+				"runner-policy-cached",
+				undefined,
+				`Routing policy cached at ${path}`,
+			);
+		} catch (error) {
+			this.log(
+				"runner-policy-cache-failed",
+				undefined,
+				`Could not cache routing policy at ${path}: ${String(error)}`,
+			);
+		}
 	}
 
 	/**
@@ -7261,7 +7322,10 @@ export class LaneDispatcher {
 			return this.policy;
 		}
 		try {
-			const next = parseRoutingPolicy(raw);
+			const file = parseRoutingPolicy(raw);
+			// The file is a cache of the organization policy plus machine-local
+			// executor definitions; organization routing fields stay governed.
+			const next = this.mergeOrganizationRouting(file);
 			if (this.options.tedi) next.tedi = this.options.tedi;
 			for (const id of Object.keys(this.policy.executorDefinitions ?? {})) {
 				const previous = configuredExecutor(this.policy, id);
@@ -8474,6 +8538,8 @@ export class LaneDispatcher {
 				reason: selection.reason,
 				balance: selection.balance ?? null,
 				effort,
+				policyRevision: this.organizationPolicy?.revision ?? null,
+				headroom: selection.headroom ?? null,
 				...(selection.options ? { options: selection.options } : {}),
 				...(chosen.pick
 					? { decider: chosen.pick.decider, reason: chosen.pick.reason }

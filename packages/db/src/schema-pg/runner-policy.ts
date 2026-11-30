@@ -12,6 +12,7 @@ export const runnerPolicyRevisions = pgTable(
 		policy: jsonb("policy").$type<OrganizationRunnerPolicy>().notNull(),
 		updatedAt: text("updated_at").notNull(),
 		updatedBy: text("updated_by").notNull(),
+		reason: text("reason"),
 	},
 	(t) => [primaryKey({ columns: [t.organizationId, t.revision] })],
 );

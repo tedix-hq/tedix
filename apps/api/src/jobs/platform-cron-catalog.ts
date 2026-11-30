@@ -15,6 +15,7 @@ export const PLATFORM_CRON_IDS = [
 	"agent-review-triage",
 	"deck-pipeline-sweep",
 	"factory-weight-update",
+	"routing-retune",
 	"decision-outcome-labeller",
 	"card-summary-backfill",
 	"provider-event-maintenance",
@@ -263,6 +264,11 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 	{
 		id: "factory-weight-update",
 		cron: MAINTENANCE_CRONS["factory-weight-update"],
+		intervalMinutes: 1_440,
+	},
+	{
+		id: "routing-retune",
+		cron: MAINTENANCE_CRONS["routing-retune"],
 		intervalMinutes: 1_440,
 	},
 	{
