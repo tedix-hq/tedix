@@ -109,7 +109,7 @@ export function medianOf(values: number[]): number | null {
 }
 
 /** Nearest-rank percentile: value at ceil(q·n) in the sorted sample. */
-export function percentileOf(values: number[], q: number): number | null {
+function percentileOf(values: number[], q: number): number | null {
 	if (values.length === 0) return null;
 	const sorted = [...values].sort((a, b) => a - b);
 	const rank = Math.min(

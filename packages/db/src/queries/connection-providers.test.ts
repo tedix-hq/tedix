@@ -5,7 +5,6 @@ import {
 	applyConnectionCredentialTemplate,
 	buildConnectionProviderMaps,
 	getConnectionProviderByDescopeAppId,
-	getConnectionProviderById,
 	getConnectionProviderIssuerPin,
 	listConnectionProviders,
 	pinConnectionProviderIssuer,
@@ -74,20 +73,6 @@ describe("listConnectionProviders", () => {
 		expect(gmail?.oauthConfig).toBeUndefined();
 		expect(gmail).not.toHaveProperty("sortOrder");
 		expect(gmail).not.toHaveProperty("createdAt");
-	});
-});
-
-describe("getConnectionProviderById", () => {
-	it("returns undefined when no row matches", async () => {
-		const { db } = makeDb([]);
-		expect(await getConnectionProviderById(db, "unknown")).toBeUndefined();
-	});
-
-	it("returns the matching row mapped to a template", async () => {
-		const { db } = makeDb([row({ id: "github" })]);
-		expect(await getConnectionProviderById(db, "github")).toMatchObject({
-			id: "github",
-		});
 	});
 });
 

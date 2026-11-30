@@ -11,7 +11,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, createDbSession, D1_BOOKMARK_HEADER } from "./client";
+import { createDbClient, createDbSession } from "./client";
 import { organizations } from "./schema/organizations";
 import { createD1Facade } from "./test/d1-facade";
 import { schemaDdl } from "./test/schema-ddl";
@@ -92,10 +92,6 @@ describe("createDbSession", () => {
 		const session = createDbSession(d1(), null, "first-primary");
 		await session.db.select().from(organizations);
 		expect(session.getBookmark()).toContain("first-primary");
-	});
-
-	it("exposes the header name callers must echo", () => {
-		expect(D1_BOOKMARK_HEADER).toBe("x-d1-bookmark");
 	});
 	it("measures bound statements and batches without changing their native execution", async () => {
 		const statement = {

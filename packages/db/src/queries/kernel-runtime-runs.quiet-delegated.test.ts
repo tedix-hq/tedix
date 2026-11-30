@@ -111,12 +111,11 @@ describe("listQuietDelegatedRuns", () => {
 			"quiet-running",
 			"quiet-queued",
 		]);
-	});
-
-	it("bounds one pass", async () => {
-		const db = await fixture();
-		const rows = await listQuietDelegatedRuns(db, { before: BEFORE, limit: 1 });
-		expect(rows.map((row) => row.id)).toEqual(["never-started"]);
+		const first = await listQuietDelegatedRuns(db, {
+			before: BEFORE,
+			limit: 1,
+		});
+		expect(first.map((row) => row.id)).toEqual(["never-started"]);
 	});
 
 	it("compares mixed timestamp spellings by instant and excludes the cutoff second", async () => {

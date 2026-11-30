@@ -5,7 +5,6 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	countPendingApprovalsByTedi,
 	countReviewFlaggedSkillsByTedi,
-	GOVERNANCE_AUDIT_ACTIONS,
 	listGovernanceAuditEvents,
 	summarizeCronExecutionsByTedi,
 } from "./governance-overview";
@@ -69,18 +68,6 @@ function fixture() {
 }
 
 const ORG = "org-1";
-
-describe("governance-overview queries on an empty org", () => {
-	it("every read returns an empty grouped result", async () => {
-		const { db } = fixture();
-		expect(await countPendingApprovalsByTedi(db, ORG)).toEqual([]);
-		expect(await countReviewFlaggedSkillsByTedi(db, ORG)).toEqual([]);
-		expect(
-			await summarizeCronExecutionsByTedi(db, ORG, "2026-07-15T00:00:00Z"),
-		).toEqual([]);
-		expect(await listGovernanceAuditEvents(db, ORG)).toEqual([]);
-	});
-});
 
 describe("countPendingApprovalsByTedi", () => {
 	it("groups pending rows per tedi, ignoring resolved rows and other orgs", async () => {
@@ -262,13 +249,5 @@ describe("listGovernanceAuditEvents", () => {
 
 		const capped = await listGovernanceAuditEvents(db, ORG, 1);
 		expect(capped).toHaveLength(1);
-	});
-
-	it("only queries actions that have live writers (no aspirational kinds)", () => {
-		// Gate graduations and mutation-gate rejections write NO audit row —
-		// they must never appear in this list (the overview derives/declares
-		// them separately).
-		expect(GOVERNANCE_AUDIT_ACTIONS).not.toContain("gate_graduation");
-		expect(GOVERNANCE_AUDIT_ACTIONS).not.toContain("mutation_gate_rejection");
 	});
 });

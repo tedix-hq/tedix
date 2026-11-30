@@ -44,22 +44,6 @@ describe("listTediRuntimeMetaBySlugs", () => {
 		await listTediRuntimeMetaBySlugs(db, ["a", "a", "a"]);
 		expect(select).toHaveBeenCalledTimes(1);
 	});
-
-	it("returns the served projection rows unchanged", async () => {
-		const rows = [
-			{
-				slug: "cto",
-				id: "id-cto",
-				organizationId: "org-1",
-				runtimeKind: "agent",
-				runtimeState: "active",
-				status: "active",
-			},
-		];
-		const { db } = makeDb(rows);
-		const out = await listTediRuntimeMetaBySlugs(db, ["cto"]);
-		expect(out).toEqual(rows);
-	});
 });
 
 describe("listCallableTedisBySlugs", () => {

@@ -38,10 +38,6 @@ import {
 	getOrganizationTedi,
 } from "./kernel-runtime-support";
 import {
-	listWithdrawnSteeringMessageIds,
-	steeringWithdrawalEventId,
-} from "./kernel-runtime-steering";
-import {
 	listHomeRunAuditReferences,
 	listHomeRunWakeReceipts,
 } from "./kernel-home-run-trace";
@@ -311,42 +307,6 @@ for (const store of stores) {
 					organizationId: "org",
 				}),
 			).toMatchObject({ id: "tedi-1", organizationId: "org" });
-		});
-
-		it("lists withdrawn steering message ids", async () => {
-			const events = coreTable(db, kernelRuntimeEvents);
-			await db.insert(events).values([
-				{
-					id: steeringWithdrawalEventId("org", "m-1"),
-					organizationId: "org",
-					kind: "message.progress",
-					conversationId: "conv-1",
-					messageId: "m-1",
-					createdAt: "2026-11-25T10:00:00.000Z",
-				},
-				{
-					id: steeringWithdrawalEventId("org", "m-2"),
-					organizationId: "org",
-					kind: "message.progress",
-					conversationId: "conv-1",
-					messageId: "m-2",
-					createdAt: "2026-11-25T10:01:00.000Z",
-				},
-				{
-					id: "ev-unrelated",
-					organizationId: "org",
-					kind: "message.progress",
-					conversationId: "conv-1",
-					messageId: "m-3",
-					createdAt: "2026-11-25T10:02:00.000Z",
-				},
-			]);
-			const withdrawn = await listWithdrawnSteeringMessageIds(db, {
-				organizationId: "org",
-				conversationId: "conv-1",
-				messageIds: ["m-1", "m-2", "m-3"],
-			});
-			expect(withdrawn.sort()).toEqual(["m-1", "m-2"]);
 		});
 
 		it("lists home run wake receipts and audit references", async () => {

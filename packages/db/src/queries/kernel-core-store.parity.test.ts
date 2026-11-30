@@ -660,10 +660,18 @@ for (const store of ["d1", "postgres"] as const) {
 					messageId,
 					createdAt: now,
 				});
+			await db.insert(coreTable(db, kernelRuntimeEvents)).values({
+				id: "unrelated-progress",
+				organizationId: "org",
+				conversationId: "home",
+				kind: "message.progress",
+				messageId: "unrelated",
+				createdAt: now,
+			});
 			const input = {
 				organizationId: "org",
 				conversationId: "home",
-				messageIds: [...ids, ids[0]!],
+				messageIds: [...ids, ids[0]!, "unrelated"],
 			};
 			expect(new Set(await listWithdrawnSteeringMessageIds(db, input))).toEqual(
 				new Set(ids),

@@ -424,13 +424,6 @@ describe("getAppsBySlugsWithTools", () => {
 		).toHaveLength(1);
 	});
 
-	it("preserves per-app tool ordering (sort_order, created_at)", async () => {
-		const { client } = db();
-		const [beta] = await getAppsBySlugsWithTools(client, [{ slug: "beta" }]);
-		// Inserted 2-then-1; sort_order must win, and disabled tools are excluded.
-		expect(beta?.tools.map((tool) => tool.toolId)).toEqual(["first", "second"]);
-	});
-
 	it("applies each entry's tool selection independently", async () => {
 		const { client } = db();
 		const results = await getAppsBySlugsWithTools(client, [

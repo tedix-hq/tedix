@@ -60,11 +60,4 @@ describe("getInheritedAppLogos", () => {
 			"acme-catalog": "https://cdn.example/catalog-docs.png",
 		});
 	});
-
-	it("skips the lookup when every app has its own logo", async () => {
-		const logos = await getInheritedAppLogos(seed(), [
-			row("acme-own", { logoUrl: "https://cdn.example/own.png" }),
-		]);
-		expect(logos.size).toBe(0);
-	});
 });

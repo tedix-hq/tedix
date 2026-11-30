@@ -1240,7 +1240,7 @@ for (const store of stores) {
 			});
 		});
 
-		it("keeps new reconciliation findings open while resolving old ones in one batch", async () => {
+		it("preserves recurring reconciliation findings and resolves absent ones in one batch", async () => {
 			const finding = {
 				siteId: "reconcile-site",
 				slug: "example",
@@ -1256,10 +1256,11 @@ for (const store of stores) {
 				completedAt: "2026-11-25T00:00:01Z",
 				sitesChecked: 1,
 			};
+			const recurring = { ...finding, code: "recurring" };
 			await recordSiteReconciliation(db, {
 				...input,
 				runId: "reconcile-first",
-				findings: [finding],
+				findings: [finding, recurring],
 			});
 			const batch = vi.spyOn(db, "batch");
 			try {
@@ -1267,15 +1268,27 @@ for (const store of stores) {
 					...input,
 					runId: "reconcile-next",
 					completedAt: "2026-11-25T01:00:01Z",
-					findings: [{ ...finding, code: "new" }],
+					findings: [recurring, { ...finding, code: "new" }],
 				});
 				expect(batch).toHaveBeenCalledTimes(1);
 			} finally {
 				batch.mockRestore();
 			}
-			expect(await getLatestSiteReconciliation(db, "org")).toMatchObject({
-				run: { id: "reconcile-next", issueCount: 1 },
-				findings: [{ code: "new", resolvedAt: null }],
+			const latest = await getLatestSiteReconciliation(db, "org");
+			expect(latest?.findings).toHaveLength(2);
+			expect(latest).toMatchObject({
+				run: { id: "reconcile-next", issueCount: 2 },
+				findings: expect.arrayContaining(
+					[
+						{ code: "new", resolvedAt: null },
+						{
+							code: "recurring",
+							firstDetectedAt: input.completedAt,
+							lastDetectedAt: "2026-11-25T01:00:01Z",
+							resolvedAt: null,
+						},
+					].map((fields) => expect.objectContaining(fields)),
+				),
 			});
 			expect(await getLatestSiteReconciliation(db, "other")).toBeNull();
 			expect(
@@ -1289,7 +1302,18 @@ for (const store of stores) {
 				}),
 			).rejects.toThrow();
 			expect(await getLatestSiteReconciliation(db, "org")).toMatchObject({
-				findings: [{ code: "new", resolvedAt: null }],
+				findings: latest?.findings,
+			});
+			await recordSiteReconciliation(db, {
+				...input,
+				runId: "reconcile-clear",
+				source: "manual",
+				completedAt: "2026-11-25T02:00:01Z",
+				findings: [],
+			});
+			expect(await getLatestSiteReconciliation(db, "org")).toMatchObject({
+				run: { id: "reconcile-clear", issueCount: 0 },
+				findings: [],
 			});
 		});
 
@@ -1634,6 +1658,7 @@ for (const store of stores) {
 				.where(eq(coreTable(db, organizations).id, "org"));
 			expect(await getOrganizationModelFallback(db, "org")).toEqual(policy);
 			expect(await getOrganizationModelFallback(db, "other")).toBeNull();
+			expect(await getOrganizationModelFallback(db, "missing")).toBeNull();
 		});
 
 		const site = (id: string) =>
