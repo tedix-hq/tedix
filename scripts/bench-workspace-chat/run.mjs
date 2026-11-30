@@ -60,7 +60,7 @@ export function observeWorkspaceEvent(state, event, elapsedMs) {
 	}
 }
 
-export function tableRows(results) {
+function tableRows(results) {
 	return results.map((result) => ({
 		question: result.id,
 		transport: result.transport,

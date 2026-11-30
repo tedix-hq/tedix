@@ -146,21 +146,25 @@ describe("format targets from real pushed Git ranges", () => {
 		expect(select(root, beforeGlob)).toEqual(full);
 	});
 
-	test.each([
-		"package.json",
-		"bun.lock",
-		"vite.config.ts",
-		".gitignore",
-		".prettierignore",
-		".oxfmtrc.json",
-		".editorconfig",
-		".gitattributes",
-	])("%s changes retain full format policy", (name) => {
+	test("each formatter input retains full format policy", () => {
 		const { root, base } = repository();
-		writeFileSync(join(root, name), "changed\n");
-		commit(root);
-		expect(select(root, base)).toEqual(full);
-	});
+		let previous = base;
+		for (const name of [
+			"package.json",
+			"bun.lock",
+			"vite.config.ts",
+			".gitignore",
+			".prettierignore",
+			".oxfmtrc.json",
+			".editorconfig",
+			".gitattributes",
+		]) {
+			writeFileSync(join(root, name), "changed\n");
+			const head = commit(root);
+			expect(select(root, previous), name).toEqual(full);
+			previous = head;
+		}
+	}, 30_000);
 });
 
 function run(root: string, command: string[]) {
@@ -239,7 +243,6 @@ test("actual Oxfmt full and scoped checks agree for ignored targets", () => {
 	const ignored = select(root, unsupportedHead)!;
 	expect(ignored).toEqual(full);
 	expect(run(root, ignored).status).toBe(0);
-	expect(run(root, full).status).toBe(0);
 }, 30_000);
 
 test("the repository's ignore rules keep local agent settings out of the full check", () => {

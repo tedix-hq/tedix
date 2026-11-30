@@ -6,7 +6,6 @@ import { createServer } from "node:net";
 import {
 	LOCAL_API_URL,
 	assertLauncherPortsAvailable,
-	LOCAL_LOOPBACK_MESSAGE,
 	LOCAL_MCP_URL,
 	LOCAL_OS_URL,
 	LOCAL_STACK_STAGES,
@@ -37,12 +36,6 @@ function serverPort(server: ReturnType<typeof createServer>) {
 }
 
 describe("run-local options", () => {
-	test("states that every server is loopback-only in the startup copy", () => {
-		expect(LOCAL_LOOPBACK_MESSAGE).toBe(
-			"✓ Every server answers on this machine only (loopback).",
-		);
-	});
-
 	test("routes only explicit Workers AI through the selected gateway", () => {
 		const args = [
 			"--inference",

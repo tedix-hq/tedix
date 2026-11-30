@@ -41,12 +41,15 @@ test("procedure parity runs the checks whose inputs changed", () => {
 	}
 });
 
-describe("fast pre-push parity failures", () => {
+describe("fast pre-push policy selection", () => {
 	const bin = mkdtempSync(join(tmpdir(), "preflight-parity-"));
 	writeFileSync(
 		join(bin, "bun"),
 		`#!/bin/sh
 case "$*" in
+  'run lint:deps')
+    echo 'fixture lockfile drift'
+    exit 1 ;;
   *tool-schema-sync-scope-coverage.test.ts*)
     i=0
     while [ "$i" -lt 14 ]; do
@@ -97,6 +100,7 @@ exit 0
 	};
 	const result = run("packages/api-contract/src/contracts/example.ts");
 	const docs = run("README.md");
+	const manifest = run("packages/example/package.json");
 	afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
 	test("refuses parity failures with actionable messages", () => {
@@ -116,6 +120,12 @@ exit 0
 		}
 		expect(docs.status).toBe(0);
 		expect(docs.stderr).not.toContain("procedure parity");
+	});
+
+	test("refuses dependency drift when a workspace manifest changes", () => {
+		expect(docs.status).toBe(0);
+		expect(manifest.status).toBe(1);
+		expect(manifest.stderr).toContain("fixture lockfile drift");
 	});
 });
 

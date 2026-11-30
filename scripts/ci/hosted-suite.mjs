@@ -331,13 +331,18 @@ export async function plan(env = process.env) {
 		suiteSelection(".", { eventName: "push", files }),
 		"full",
 	);
+	// Main CI checks policy before Ship. A deployed run exercises behavior;
+	// nightly and manual full runs still sweep policy across main.
+	const checks = full
+		? selected.checks
+		: selected.checks.filter((check) => check !== "policy");
 	appendFileSync(
 		env.GITHUB_OUTPUT,
-		`run=true\nlane=${full ? "full" : "deployed"}\nsha=${sha}\nmatrix=${JSON.stringify(selected.matrix)}\nworkspace=${selected.matrix.include.length > 0}\nrepository=${selected.repository && selected.checks.length > 0}\nchecks=${JSON.stringify(selected.checks)}\n`,
+		`run=true\nlane=${full ? "full" : "deployed"}\nsha=${sha}\nmatrix=${JSON.stringify(selected.matrix)}\nworkspace=${selected.matrix.include.length > 0}\nrepository=${checks.length > 0}\nchecks=${JSON.stringify(checks)}\n`,
 	);
 	appendFileSync(
 		env.GITHUB_STEP_SUMMARY,
-		`${sha}: ${note}; ${selected.matrix.include.length} workspace shards; checks=${selected.checks.join(",") || "none"}; scope=${selected.scope}\n`,
+		`${sha}: ${note}; ${selected.matrix.include.length} workspace shards; checks=${checks.join(",") || "none"}; scope=${selected.scope}\n`,
 	);
 }
 

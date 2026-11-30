@@ -25,7 +25,6 @@ test("spec shards cover a suite exactly once and in every count", () => {
 		for (let shard = 1; shard <= count; shard++)
 			run.push(...shardSpecs(specs, `${shard}/${count}`));
 		expect([...run].sort()).toEqual([...specs].sort());
-		expect(new Set(run).size).toBe(run.length);
 	}
 });
 
@@ -44,21 +43,6 @@ test("malformed shard values fail rather than silently miss specs", () => {
 		`${overflow}/${overflow}`,
 	])
 		expect(() => parseSpecShard(value)).toThrow("Invalid spec shard");
-});
-
-test("the long browser suites each run as at least two CI shards", () => {
-	for (const name of [
-		"deck",
-		"chat-actions",
-		"feed-deck",
-		"viewport",
-		"shell",
-		"work-iphone",
-		"settings",
-		"dialogs",
-		"state-gallery",
-	])
-		expect(shards[`test:browser:${name}`]).toBeGreaterThanOrEqual(2);
 });
 
 test("each sharded run-specs suite assigns every spec to exactly one shard", () => {

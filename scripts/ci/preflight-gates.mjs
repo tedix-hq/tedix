@@ -279,6 +279,12 @@ const NODE_REQUIRED_HINT =
 	"  PATH=/path/to/node/bin:$PATH git push";
 
 const workflowsTouched = touched((f) => f.startsWith(".github/"));
+const dependencyInputsTouched = touched(
+	(f) =>
+		/(^|\/)(package\.json|bun\.lockb?|bunfig\.toml|\.gitignore)$/.test(f) ||
+		f === "scripts/ci/check-deps.mjs" ||
+		f === "scripts/ci/preflight-gates.mjs",
+);
 let schemaImports;
 const dbTouched = touched((f) =>
 	isD1SchemaGateInput(f, () => {
@@ -545,7 +551,7 @@ const gates = [
 		// regenerating bun.lock, which breaks `bun install --frozen-lockfile` on
 		// a clean checkout of main.
 		name: "lint:deps (Sherif + catalog escape + lockfile drift)",
-		when: true,
+		when: dependencyInputsTouched,
 		cmd: ["bun", "run", "lint:deps"],
 		fix: 'use "catalog:" for catalog-declared deps; after a manifest edit run bun install and commit bun.lock',
 	},

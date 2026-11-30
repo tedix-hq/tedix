@@ -35,9 +35,8 @@
  *
  * WHAT THIS DOES *NOT* CHECK. A package declared at two different versions
  * across workspace members is already covered by Sherif's
- * `multiple-dependency-versions` (`bun run lint:deps`), and preflight already runs it unconditionally. This gate
- * covers only the gap Sherif has no opinion about: manifests and lockfile
- * disagreeing.
+ * `multiple-dependency-versions` (`bun run lint:deps`). This gate covers the
+ * gap Sherif has no opinion about: manifests and lockfile disagreeing.
  *
  * The comparison mirrors what Bun records per workspace in `bun.lock` — the
  * manifest's identity, its four dependency maps, its optional peers — plus the

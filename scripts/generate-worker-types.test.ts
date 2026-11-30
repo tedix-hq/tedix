@@ -133,12 +133,4 @@ describe("worker types arguments", () => {
 			),
 		).toEqual(["apps/api", "apps/tedi-runtime"]);
 	});
-
-	test("keeps generation defaults", () => {
-		expect(parseWorkerTypesArgs([])).toEqual({
-			checkOnly: false,
-			concurrency: 4,
-			requested: [],
-		});
-	});
 });

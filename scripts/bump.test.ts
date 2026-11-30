@@ -18,7 +18,7 @@ for (const mode of ["--check", "--verify"]) {
 		const fixture = mkdtempSync(join(tmpdir(), "tedix-bump-test-"));
 		const cwd = join(fixture, "repo");
 		const bin = join(fixture, "bin");
-		const callsFile = join(fixture, "calls.jsonl");
+		const callsFile = join(fixture, "calls");
 		const env = detachedGitEnv({
 			...process.env,
 			GIT_CONFIG_GLOBAL: "/dev/null",
@@ -43,7 +43,7 @@ for (const mode of ["--check", "--verify"]) {
 				const path = join(bin, command);
 				writeFileSync(
 					path,
-					`#!${process.execPath}\nimport { appendFileSync } from "node:fs";\nappendFileSync(process.env.BUMP_TEST_COMMANDS, JSON.stringify([${JSON.stringify(command)}, ...process.argv.slice(2)]) + "\\n");\nconsole.log("{}");\n`,
+					`#!/bin/sh\nprintf '%s\\0' '${command}' "$@" >> "$BUMP_TEST_COMMANDS"\nprintf '\\n' >> "$BUMP_TEST_COMMANDS"\nprintf '{}\\n'\n`,
 				);
 				chmodSync(path, 0o755);
 			}
@@ -76,7 +76,7 @@ for (const mode of ["--check", "--verify"]) {
 			const calls = readFileSync(callsFile, "utf8")
 				.trim()
 				.split("\n")
-				.map((line) => JSON.parse(line) as string[]);
+				.map((line) => line.split("\0").slice(0, -1));
 			const templateCalls =
 				mode === "--check"
 					? calls.filter((call) => call.includes("--packageFile"))

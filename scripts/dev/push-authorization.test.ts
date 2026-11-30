@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
 	chmodSync,
@@ -15,7 +15,7 @@ import { authorizePush } from "./push-authorization";
 import { detachedGitEnv } from "../oss/git-env";
 
 const roots: string[] = [];
-afterEach(() => {
+afterAll(() => {
 	for (const root of roots.splice(0))
 		rmSync(root, { recursive: true, force: true });
 });
@@ -116,8 +116,8 @@ function fixture(release = false, marker = release) {
 	};
 }
 
-test.each(["ordinary", "stored-login", "release-main", "release-tag"])(
-	"actual pre-push guard on disposable refs: %s settled, expired and live",
+describe.each(["ordinary", "stored-login", "release-main", "release-tag"])(
+	"actual pre-push guard on disposable refs: %s",
 	(path) => {
 		const f = fixture(path.startsWith("release-"));
 		if (path === "stored-login") f.auth.wouldUse = "stored-login";
@@ -135,7 +135,11 @@ test.each(["ordinary", "stored-login", "release-main", "release-tag"])(
 		mkdirSync(join(repo, "scripts/ci"), { recursive: true });
 		writeFileSync(
 			join(repo, "scripts/ci/preflight-gates.mjs"),
-			`import {readFileSync,writeFileSync} from 'node:fs'; if(process.env.EXPIRE_DURING_CHECK){const f=process.env.AUTH_FIXTURE; const v=JSON.parse(readFileSync(f,'utf8'));v.attempt.expiresAt='2000-01-01T00:00:00Z';writeFileSync(f,JSON.stringify(v));}`,
+			`import { copyFileSync } from 'node:fs';
+if (process.env.EXPIRE_DURING_CHECK) {
+  const dir = process.env.AUTH_FIXTURE;
+  copyFileSync(dir + '/expired.json', dir + '/attempts.json');
+}`,
 		);
 		const hook = join(repo, ".git/hooks/pre-push");
 		writeFileSync(
@@ -147,11 +151,28 @@ test.each(["ordinary", "stored-login", "release-main", "release-tag"])(
 		mkdirSync(bin);
 		writeFileSync(
 			join(bin, "tedix"),
-			`#!${process.execPath}\nimport {readFileSync,appendFileSync} from 'node:fs'; const args=process.argv.slice(2);appendFileSync(process.env.AUTH_CALLS,JSON.stringify({args,cwd:process.cwd()})+'\\n');const v=JSON.parse(readFileSync(process.env.AUTH_FIXTURE,'utf8'));if(v.unavailable)process.exit(1);console.log(JSON.stringify(args[4]==='auth'?v.auth:args[5]==='context'?v.work:{data:[v.attempt]}));\n`,
+			String.raw`#!/bin/sh
+printf '%s\t%s\n' "$1 $2 $3 $4" "$PWD" >> "$AUTH_CALLS"
+case "$5 $6" in
+  'auth status') reply=auth ;;
+  'work context') reply=work ;;
+  'work attempts') reply=attempts ;;
+  *) exit 1 ;;
+esac
+IFS= read -r body < "$AUTH_FIXTURE/$reply.json"
+printf '%s\n' "$body"
+`,
 		);
 		chmodSync(join(bin, "tedix"), 0o755);
-		const data = join(root, "data.json");
-		const calls = join(root, "calls.jsonl");
+		const data = join(root, "responses");
+		mkdirSync(data);
+		const writeResponse = (name: string, body: unknown) =>
+			writeFileSync(join(data, `${name}.json`), `${JSON.stringify(body)}\n`);
+		writeResponse("auth", f.auth);
+		writeResponse("work", f.work);
+		const expired = { ...f.attempt, expiresAt: "2000-01-01T00:00:00Z" };
+		writeResponse("expired", { data: [expired] });
+		const calls = join(root, "calls");
 		const runEnv = {
 			...env,
 			PATH: `${bin}:${process.env.PATH}`,
@@ -167,83 +188,73 @@ test.each(["ordinary", "stored-login", "release-main", "release-tag"])(
 			git("--git-dir", f.remote, "fetch", repo, `${f.head}:refs/heads/main`);
 		}
 		const remoteRef = () =>
-			git("ls-remote", "origin", ref).split(/\s/)[0] || "absent";
-		for (const state of ["settled", "expired", "live"] as const) {
-			const attempt = {
-				...f.attempt,
-				...(state === "settled"
-					? {
-							runtimeState: "finished",
-							outcome: "succeeded",
-							finishedAt: new Date().toISOString(),
-						}
-					: state === "expired"
-						? { expiresAt: "2000-01-01T00:00:00Z" }
-						: {}),
-			};
-			writeFileSync(
-				data,
-				JSON.stringify({ auth: f.auth, work: f.work, attempt }),
-			);
-			const before = remoteRef();
-			const result = spawnSync("git", ["push", "origin", `${f.head}:${ref}`], {
-				cwd: repo,
-				env: runEnv,
-				encoding: "utf8",
-			});
-			const after = remoteRef();
-			console.info(
-				JSON.stringify({
-					path,
-					state,
-					ref,
-					before,
-					after,
-					exit: result.status,
-					authorization: result.stderr
-						.split("\n")
-						.filter((line) => line.startsWith("pre-push:")),
-				}),
-			);
-			expect(result.status).toBe(state === "live" ? 0 : 1);
-			expect(after).toBe(state === "live" ? f.head : before);
-			expect(result.stderr).toContain(
-				state === "live" ? "authorized" : "live matching Work Attempt",
-			);
-		}
-		const logged = readFileSync(calls, "utf8")
-			.trim()
-			.split("\n")
-			.map((line) => JSON.parse(line));
-		expect(
-			logged.every(
-				(call) =>
-					call.args.slice(0, 4).join(" ") ===
-					"--organization fixture-org --workspace fixture-workspace",
-			),
-		).toBe(true);
-		expect(logged.every((call) => call.cwd !== repo)).toBe(true);
-		// A lease that expires while checks run refuses a subsequent candidate.
-		if (path === "ordinary" || path === "stored-login") {
 			git(
-				"commit",
-				"--allow-empty",
-				"-qm",
-				`next\n\nWork-Item: ${workId}\nAgent-Session: ${session}`,
-			);
-			writeFileSync(
-				data,
-				JSON.stringify({ auth: f.auth, work: f.work, attempt: f.attempt }),
-			);
+				"--git-dir",
+				f.remote,
+				"for-each-ref",
+				"--format=%(objectname)",
+				ref,
+			) || "absent";
+		const before = remoteRef();
+		test.each(["settled", "expired", "live"] as const)(
+			"%s Attempt",
+			(state) => {
+				const attempt = {
+					...f.attempt,
+					...(state === "settled"
+						? {
+								runtimeState: "finished",
+								outcome: "succeeded",
+								finishedAt: new Date().toISOString(),
+							}
+						: state === "expired"
+							? expired
+							: {}),
+				};
+				writeResponse("attempts", { data: [attempt] });
+				writeFileSync(calls, "");
+				const result = spawnSync(
+					"git",
+					["push", "origin", `${f.head}:${ref}`],
+					{
+						cwd: repo,
+						env: runEnv,
+						encoding: "utf8",
+					},
+				);
+				const after = remoteRef();
+				if (after !== before) {
+					const reset = before === "absent" ? ["-d", ref] : [ref, before];
+					git("--git-dir", f.remote, "update-ref", ...reset);
+				}
+				expect(result.status, result.stderr).toBe(state === "live" ? 0 : 1);
+				expect(after).toBe(state === "live" ? f.head : before);
+				expect(result.stderr).toContain(
+					state === "live" ? "authorized" : "live matching Work Attempt",
+				);
+				for (const line of readFileSync(calls, "utf8").trim().split("\n")) {
+					const [selectors, cwd] = line.split("\t");
+					expect(selectors).toBe(
+						"--organization fixture-org --workspace fixture-workspace",
+					);
+					expect(cwd).toBeTruthy();
+					expect(cwd).not.toBe(repo);
+				}
+			},
+		);
+		if (path === "release-main" || path === "release-tag") return;
+		test("refuses the push when the lease expires during checks", () => {
+			writeResponse("attempts", { data: [f.attempt] });
 			const result = spawnSync("git", ["push", "origin", "HEAD:main"], {
 				cwd: repo,
 				env: { ...runEnv, EXPIRE_DURING_CHECK: "1" },
 				encoding: "utf8",
 			});
-			expect(result.status).toBe(1);
+			expect(result.status, result.stderr).toBe(1);
+			expect(result.stderr).toContain("authorized");
 			expect(result.stderr).toContain("live matching Work Attempt");
-			expect(remoteRef()).toBe(f.head);
-		}
+			expect(remoteRef()).toBe(before);
+		});
 	},
 );
 

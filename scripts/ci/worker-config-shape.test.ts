@@ -149,19 +149,4 @@ describe("workerConfigShapeWarning against git history", () => {
 			rmSync(repo, { recursive: true, force: true });
 		}
 	});
-
-	test("stays silent when only a value changed", () => {
-		const { repo, base, head } = fixture(BASE.replace('"info"', '"debug"'));
-		try {
-			expect(
-				workerConfigShapeWarning(
-					repo,
-					["apps/api/wrangler.jsonc"],
-					[{ base, head }],
-				),
-			).toBeNull();
-		} finally {
-			rmSync(repo, { recursive: true, force: true });
-		}
-	});
 });

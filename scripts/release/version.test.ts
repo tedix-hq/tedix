@@ -5,18 +5,8 @@ import { releaseSteps, runRelease } from "./version";
 
 const root = resolve(import.meta.dirname, "../..");
 
-describe("releaseSteps", () => {
-	test("refreshes bun.lock between the version bump and the drift check", () => {
-		expect(releaseSteps().map((step) => step.argv.join(" "))).toEqual([
-			"bun changeset version",
-			"bun install",
-			"bun scripts/ci/check-deps.mjs",
-		]);
-	});
-});
-
 describe("runRelease", () => {
-	test("runs the steps in order", () => {
+	test("refreshes bun.lock between the version bump and the drift check", () => {
 		const ran: string[] = [];
 		const status = runRelease(root, releaseSteps(), (argv) => {
 			ran.push(argv.join(" "));

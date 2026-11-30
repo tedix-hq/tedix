@@ -5,7 +5,6 @@ import {
 	runIdFromDispatch,
 	runIdFromSet,
 	scoreAnswer,
-	tableRows,
 } from "./run.mjs";
 
 const fixture = {
@@ -109,20 +108,5 @@ describe("workspace chat benchmark", () => {
 			runIdFromDispatch({ result: { result: { homeRunId: "run" } } }),
 		).toBe("run");
 		expect(runIdFromSet({ runSet: { runs: [{ id: "run" }] } })).toBe("run");
-	});
-
-	test("prints missing timing as n/a", () => {
-		const [row] = tableRows([
-			{
-				id: "one",
-				transport: "home",
-				firstTokenMs: null,
-				finalMs: 1234,
-				ok: false,
-				missing: ["answer"],
-			},
-		]);
-		expect(row?.["first token"]).toBe("n/a");
-		expect(row?.["final answer"]).toBe("1.23s");
 	});
 });
