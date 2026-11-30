@@ -1,4 +1,5 @@
 import { EntityAvatar } from "@/shared/entity-avatar";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { AppRuntimeDraftProvider } from "@/components/app-runtime-draft-store";
 import { KeepAliveProvider } from "@/components/keep-alive";
 import {
@@ -2947,15 +2948,16 @@ export function CanvasPage({
 										ref={setWorkpieceActionsSlot}
 									/>
 									{canvasView === "doc" ? workpieceViewControls : null}
-									<Button
-										aria-label="Close"
-										className="canvas-stage-close"
-										icon={<X size={16} />}
-										onClick={closeStage}
-										size="icon-sm"
-										title="Close (Esc)"
-										variant="ghost"
-									/>
+									<WithTooltip label="Close (Esc)">
+										<Button
+											aria-label="Close"
+											className="canvas-stage-close"
+											icon={<X size={16} />}
+											onClick={closeStage}
+											size="icon-sm"
+											variant="ghost"
+										/>
+									</WithTooltip>
 								</div>
 							) : null}
 							{canvasView === "library" ? (

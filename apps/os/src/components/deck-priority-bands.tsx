@@ -2,6 +2,7 @@ import type {
 	DeckPriority,
 	DeckPriorityBand,
 } from "@tedix/api-contract/schemas/deck-priority";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	deckBandCounts,
 	deckPriorityDay,
@@ -72,22 +73,23 @@ export function DeckPriorityBands({
 								? `overdue since ${deckPriorityDay(dot.deadline, timeZone)}`
 								: `due ${deckPriorityDay(dot.deadline, timeZone)}`;
 							return (
-								<Button
-									key={dot.id}
-									variant="ghost"
-									size="icon-xs"
-									className="fd-deck-timeline-dot"
-									data-overdue={dot.overdue}
-									style={{
-										left: slot(dot.day),
-										top: `${0.25 + level * 0.5}rem`,
-									}}
-									aria-label={`${dot.label}, ${when}`}
-									title={`${dot.label} · ${when}`}
-									onClick={() => onOpen(dot.id)}
-								>
-									<span aria-hidden />
-								</Button>
+								<WithTooltip label={`${dot.label} · ${when}`}>
+									<Button
+										key={dot.id}
+										variant="ghost"
+										size="icon-xs"
+										className="fd-deck-timeline-dot"
+										data-overdue={dot.overdue}
+										style={{
+											left: slot(dot.day),
+											top: `${0.25 + level * 0.5}rem`,
+										}}
+										aria-label={`${dot.label}, ${when}`}
+										onClick={() => onOpen(dot.id)}
+									>
+										<span aria-hidden />
+									</Button>
+								</WithTooltip>
 							);
 						})}
 						<span className="fd-deck-timeline-label" data-edge="start">

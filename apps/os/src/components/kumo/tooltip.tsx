@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactElement, ReactNode } from "react";
+
 import { Tooltip as TooltipPrimitive } from "@cloudflare/kumo/primitives/tooltip";
 
 import { cn } from "@/lib/utils";
@@ -75,4 +77,32 @@ function TooltipContent({
 	);
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };
+/**
+ * Tooltip for an icon-only control, replacing the native `title` attribute.
+ * Keep the control's `aria-label`; the tooltip adds sighted and keyboard-focus
+ * help and does not name the control. Wrap a menu trigger from the outside.
+ */
+function WithTooltip({
+	label,
+	side,
+	children,
+}: {
+	label: ReactNode;
+	side?: TooltipPrimitive.Positioner.Props["side"];
+	children: ReactElement;
+}) {
+	return (
+		<Tooltip>
+			<TooltipTrigger render={children} />
+			<TooltipContent side={side}>{label}</TooltipContent>
+		</Tooltip>
+	);
+}
+
+export {
+	Tooltip,
+	WithTooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+};

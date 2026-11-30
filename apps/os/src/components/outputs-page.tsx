@@ -1,4 +1,5 @@
 import "./outputs-page.css";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { useLibraryApps } from "@/lib/use-library-apps";
 import { WorkspaceAppCard } from "@/components/workspace-app-cards";
 import {
@@ -228,20 +229,21 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 				</Button>
 			) : null}
 			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<Button
-							aria-label={`More actions for ${props.item.output.title}`}
-							title="More actions"
-							size="icon-sm"
-							variant="ghost"
-							// Open's height, so the row reads as one line of controls.
-							className="relative z-10 !size-7"
-						/>
-					}
-				>
-					<DotsThree size={16} weight="bold" />
-				</DropdownMenuTrigger>
+				<WithTooltip label="More actions">
+					<DropdownMenuTrigger
+						render={
+							<Button
+								aria-label={`More actions for ${props.item.output.title}`}
+								size="icon-sm"
+								variant="ghost"
+								// Open's height, so the row reads as one line of controls.
+								className="relative z-10 !size-7"
+							/>
+						}
+					>
+						<DotsThree size={16} weight="bold" />
+					</DropdownMenuTrigger>
+				</WithTooltip>
 				<DropdownMenuContent align="end">
 					{contentAvailable ? (
 						<DropdownMenuItem onClick={props.onOpen}>

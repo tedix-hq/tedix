@@ -28,6 +28,7 @@ import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
+	WithTooltip,
 } from "@/components/kumo/tooltip";
 import { UnreadBadge } from "@/components/unread-badge";
 import { cn } from "@/lib/utils";
@@ -317,20 +318,21 @@ function ConversationRowView({
 			)}
 			{hasMenu && !renaming ? (
 				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={
-							<Button
-								aria-label={`Actions for ${row.title}`}
-								className="absolute top-1/2 right-1 -translate-y-1/2 bg-transparent text-kumo-subtle opacity-0 transition-opacity hover:bg-kumo-tint group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[popup-open]:opacity-100 max-sm:opacity-100 coarse:opacity-100"
-								disabled={disabled}
-								size="icon-sm"
-								title={`Actions for ${row.title}`}
-								variant="ghost"
-							/>
-						}
-					>
-						<DotsThree aria-hidden size={16} weight="bold" />
-					</DropdownMenuTrigger>
+					<WithTooltip label={`Actions for ${row.title}`}>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									aria-label={`Actions for ${row.title}`}
+									className="absolute top-1/2 right-1 -translate-y-1/2 bg-transparent text-kumo-subtle opacity-0 transition-opacity hover:bg-kumo-tint group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[popup-open]:opacity-100 max-sm:opacity-100 coarse:opacity-100"
+									disabled={disabled}
+									size="icon-sm"
+									variant="ghost"
+								/>
+							}
+						>
+							<DotsThree aria-hidden size={16} weight="bold" />
+						</DropdownMenuTrigger>
+					</WithTooltip>
 					<DropdownMenuContent align="end">
 						{onStartRename ? (
 							<DropdownMenuItem onClick={onStartRename}>

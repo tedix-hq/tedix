@@ -1,4 +1,5 @@
 import "./output-views.css";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { ArrowsIn } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -135,16 +136,17 @@ export function CanvasOutputView({
 						/>
 					)}
 					{focusMode && onFocusModeChange && (
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							aria-label="Exit focus"
-							title="Exit focus"
-							onClick={() => onFocusModeChange(false)}
-						>
-							<ArrowsIn size={16} />
-							<span className="sr-only">Exit focus</span>
-						</Button>
+						<WithTooltip label="Exit focus">
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label="Exit focus"
+								onClick={() => onFocusModeChange(false)}
+							>
+								<ArrowsIn size={16} />
+								<span className="sr-only">Exit focus</span>
+							</Button>
+						</WithTooltip>
 					)}
 				</div>
 			</div>

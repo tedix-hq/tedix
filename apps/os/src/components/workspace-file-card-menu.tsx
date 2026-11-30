@@ -4,6 +4,7 @@ import {
 	DotsThree,
 	PencilSimple,
 } from "@phosphor-icons/react";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { useId, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
@@ -63,19 +64,20 @@ export function WorkspaceFileCardMenu({
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<Button
-							aria-label={`Actions for ${title}`}
-							title="File actions"
-							size="icon-sm"
-							variant="ghost"
-							className="relative z-10"
-						/>
-					}
-				>
-					<DotsThree size={16} weight="bold" />
-				</DropdownMenuTrigger>
+				<WithTooltip label="File actions">
+					<DropdownMenuTrigger
+						render={
+							<Button
+								aria-label={`Actions for ${title}`}
+								size="icon-sm"
+								variant="ghost"
+								className="relative z-10"
+							/>
+						}
+					>
+						<DotsThree size={16} weight="bold" />
+					</DropdownMenuTrigger>
+				</WithTooltip>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem onClick={onOpen}>
 						<ArrowSquareOut size={14} /> Open

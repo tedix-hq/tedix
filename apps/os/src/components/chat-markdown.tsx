@@ -1,4 +1,5 @@
 import { Check, Copy } from "@phosphor-icons/react";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { safeMarkdownHref } from "@tedix/chat-transport/markdown";
 import {
 	Children,
@@ -103,24 +104,25 @@ function CopyCodeButton({ code }: { code: string }) {
 	);
 	const label = copied ? "Copied" : "Copy code";
 	return (
-		<Button
-			type="button"
-			variant="ghost"
-			size="icon-xs"
-			aria-label={label}
-			title={label}
-			icon={copied ? <Check size={14} /> : <Copy size={14} />}
-			onClick={async () => {
-				try {
-					await navigator.clipboard.writeText(code);
-					setCopied(true);
-					if (reset.current) clearTimeout(reset.current);
-					reset.current = setTimeout(() => setCopied(false), 2000);
-				} catch {
-					toast.error("Could not copy");
-				}
-			}}
-		/>
+		<WithTooltip label={label}>
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon-xs"
+				aria-label={label}
+				icon={copied ? <Check size={14} /> : <Copy size={14} />}
+				onClick={async () => {
+					try {
+						await navigator.clipboard.writeText(code);
+						setCopied(true);
+						if (reset.current) clearTimeout(reset.current);
+						reset.current = setTimeout(() => setCopied(false), 2000);
+					} catch {
+						toast.error("Could not copy");
+					}
+				}}
+			/>
+		</WithTooltip>
 	);
 }
 

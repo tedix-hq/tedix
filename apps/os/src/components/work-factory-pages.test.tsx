@@ -112,6 +112,7 @@ const item: WorkItem = {
 	acceptedAt: "2026-08-20T00:01:00.000Z",
 	completedAt: null,
 	cancelledAt: null,
+	landedAt: null,
 	version: 1,
 };
 

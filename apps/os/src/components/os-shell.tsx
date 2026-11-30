@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { userProfileQueryOptions } from "@/lib/os-query-options";
 import { Kbd } from "@/components/kumo/kbd";
 import {
@@ -289,16 +290,17 @@ function TopbarSearch({
 
 	if (isMobile) {
 		return (
-			<Button
-				aria-label="Search"
-				aria-keyshortcuts="Meta+K Control+K"
-				onClick={onOpenPalette}
-				size="icon-sm"
-				title="Search (⌘/Ctrl+K)"
-				variant="outline"
-			>
-				<MagnifyingGlass size={15} />
-			</Button>
+			<WithTooltip label="Search (⌘/Ctrl+K)">
+				<Button
+					aria-label="Search"
+					aria-keyshortcuts="Meta+K Control+K"
+					onClick={onOpenPalette}
+					size="icon-sm"
+					variant="outline"
+				>
+					<MagnifyingGlass size={15} />
+				</Button>
+			</WithTooltip>
 		);
 	}
 
@@ -323,18 +325,19 @@ function MobileNavigationTrigger() {
 	const { isMobile, openMobile, toggleSidebar } = useSidebar();
 	if (!isMobile) return null;
 	return (
-		<Button
-			aria-label="Toggle navigation"
-			aria-expanded={openMobile}
-			aria-keyshortcuts="Meta+B Control+B"
-			data-sidebar="trigger"
-			onClick={toggleSidebar}
-			size="icon-sm"
-			variant="ghost"
-			title="Toggle navigation"
-		>
-			<List size={18} />
-		</Button>
+		<WithTooltip label="Toggle navigation">
+			<Button
+				aria-label="Toggle navigation"
+				aria-expanded={openMobile}
+				aria-keyshortcuts="Meta+B Control+B"
+				data-sidebar="trigger"
+				onClick={toggleSidebar}
+				size="icon-sm"
+				variant="ghost"
+			>
+				<List size={18} />
+			</Button>
+		</WithTooltip>
 	);
 }
 

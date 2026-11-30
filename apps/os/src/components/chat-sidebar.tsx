@@ -1,4 +1,5 @@
 import { SectionTitle } from "@/components/kumo/page";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import {
@@ -609,17 +610,18 @@ export function ChatSidebar({
 					    message is enqueued, so New is a synthetic unselected state. */}
 					<div className="flex shrink-0 items-center gap-2">
 						<DropdownMenu>
-							<DropdownMenuTrigger
-								render={
-									<Button
-										size="icon-sm"
-										variant="ghost"
-										aria-label="Conversation list options"
-										title="Conversation list options"
-										icon={<DotsThree size={16} />}
-									/>
-								}
-							/>
+							<WithTooltip label="Conversation list options">
+								<DropdownMenuTrigger
+									render={
+										<Button
+											size="icon-sm"
+											variant="ghost"
+											aria-label="Conversation list options"
+											icon={<DotsThree size={16} />}
+										/>
+									}
+								/>
+							</WithTooltip>
 							<DropdownMenuContent>
 								<DropdownMenuItem
 									onClick={() => setShowArchived((value) => !value)}
@@ -815,16 +817,17 @@ export function ChatConversationHeader({
 
 	return (
 		<div className="canvas-chat-conversation-header flex min-w-0 flex-1 items-center gap-1">
-			<Button
-				aria-label="Back to conversations"
-				title="Back to conversations"
-				className={backClassName}
-				onClick={onBack}
-				size="icon-sm"
-				variant="ghost"
-			>
-				<CaretLeft size={14} />
-			</Button>
+			<WithTooltip label="Back to conversations">
+				<Button
+					aria-label="Back to conversations"
+					className={backClassName}
+					onClick={onBack}
+					size="icon-sm"
+					variant="ghost"
+				>
+					<CaretLeft size={14} />
+				</Button>
+			</WithTooltip>
 			{editing ? (
 				<div className="flex min-w-0 flex-1 flex-col">
 					<div className="flex items-center gap-1">
@@ -895,18 +898,19 @@ export function ChatConversationHeader({
 				</>
 			)}
 			{conversationId === null || !onToggleDetails ? null : (
-				<Button
-					aria-label="Chat details"
-					title="Chat details"
-					aria-expanded={detailsOpen}
-					// ChatThread's details panel.
-					aria-controls="chat-details-panel"
-					onClick={onToggleDetails}
-					size="icon-sm"
-					variant="ghost"
-				>
-					<Info size={14} />
-				</Button>
+				<WithTooltip label="Chat details">
+					<Button
+						aria-label="Chat details"
+						aria-expanded={detailsOpen}
+						// ChatThread's details panel.
+						aria-controls="chat-details-panel"
+						onClick={onToggleDetails}
+						size="icon-sm"
+						variant="ghost"
+					>
+						<Info size={14} />
+					</Button>
+				</WithTooltip>
 			)}
 			{/* A thread that does not exist yet has nothing to rename or delete. */}
 			{conversationId === null ? null : (

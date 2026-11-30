@@ -1,4 +1,5 @@
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	type ClipboardEvent,
 	type ComponentProps,
@@ -329,16 +330,17 @@ export function WorkspaceChatComposerFiles({
 										: `Uploading ${upload.progress}%`}
 								</Text>
 							)}
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="ghost"
-								aria-label={`Remove ${upload.name}`}
-								title="Remove"
-								onClick={() => onRemoveUpload(upload.id)}
-							>
-								<X aria-hidden size={12} />
-							</Button>
+							<WithTooltip label="Remove">
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="ghost"
+									aria-label={`Remove ${upload.name}`}
+									onClick={() => onRemoveUpload(upload.id)}
+								>
+									<X aria-hidden size={12} />
+								</Button>
+							</WithTooltip>
 						</li>
 					))}
 				</ul>
@@ -454,16 +456,17 @@ function AttachedFile({
 			) : (
 				<span className="truncate">{file.title}</span>
 			)}
-			<Button
-				type="button"
-				size="icon-sm"
-				variant="ghost"
-				aria-label={`Remove ${file.title}`}
-				title="Remove"
-				onClick={onRemove}
-			>
-				<X aria-hidden size={12} />
-			</Button>
+			<WithTooltip label="Remove">
+				<Button
+					type="button"
+					size="icon-sm"
+					variant="ghost"
+					aria-label={`Remove ${file.title}`}
+					onClick={onRemove}
+				>
+					<X aria-hidden size={12} />
+				</Button>
+			</WithTooltip>
 		</li>
 	);
 }

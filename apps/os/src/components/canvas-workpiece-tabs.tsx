@@ -6,6 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -509,17 +510,18 @@ export function CanvasWorkpieceTabs({
 										}}
 									/>
 								)}
-								<Button
-									aria-label={`Close ${accessibleName}`}
-									className="shrink-0"
-									onClick={() => onClose(key)}
-									size="icon-sm"
-									tabIndex={-1}
-									title="Close tab"
-									variant="ghost"
-								>
-									<X size={12} />
-								</Button>
+								<WithTooltip label="Close tab">
+									<Button
+										aria-label={`Close ${accessibleName}`}
+										className="shrink-0"
+										onClick={() => onClose(key)}
+										size="icon-sm"
+										tabIndex={-1}
+										variant="ghost"
+									>
+										<X size={12} />
+									</Button>
+								</WithTooltip>
 							</ContextMenuTrigger>
 							<ContextMenuContent>
 								{renameItem && (

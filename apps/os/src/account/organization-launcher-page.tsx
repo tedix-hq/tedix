@@ -1,4 +1,5 @@
 import { PageTitle } from "@/components/kumo/page";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	ArrowRight,
 	Browser,
@@ -561,28 +562,31 @@ function CopySurfaceEntry({ value }: { value: string }) {
 	const [copied, setCopied] = useState(false);
 	const meta = SURFACE_META.mcp;
 	return (
-		<Button
-			aria-label={copied ? "MCP gateway copied" : "Copy MCP gateway"}
-			title={copied ? "Copied" : `${meta.label}: ${displayHost(value)}`}
-			type="button"
-			size="icon-sm"
-			variant="ghost"
-			onClick={() => {
-				navigator.clipboard
-					?.writeText(value)
-					.then(() => {
-						setCopied(true);
-						setTimeout(() => setCopied(false), 1600);
-					})
-					.catch(() => undefined);
-			}}
+		<WithTooltip
+			label={copied ? "Copied" : `${meta.label}: ${displayHost(value)}`}
 		>
-			{copied ? (
-				<Check size={16} aria-hidden="true" />
-			) : (
-				<Copy size={16} aria-hidden="true" />
-			)}
-		</Button>
+			<Button
+				aria-label={copied ? "MCP gateway copied" : "Copy MCP gateway"}
+				type="button"
+				size="icon-sm"
+				variant="ghost"
+				onClick={() => {
+					navigator.clipboard
+						?.writeText(value)
+						.then(() => {
+							setCopied(true);
+							setTimeout(() => setCopied(false), 1600);
+						})
+						.catch(() => undefined);
+				}}
+			>
+				{copied ? (
+					<Check size={16} aria-hidden="true" />
+				) : (
+					<Copy size={16} aria-hidden="true" />
+				)}
+			</Button>
+		</WithTooltip>
 	);
 }
 
@@ -596,15 +600,16 @@ function RouteSurfaceEntry({
 }) {
 	const meta = SURFACE_META[surface];
 	return (
-		<Button
-			aria-label={`Open ${meta.label}`}
-			render={<a href={href} />}
-			size="icon-sm"
-			title={`${meta.label}: ${displayHost(href)}`}
-			variant="ghost"
-		>
-			<meta.Icon size={16} aria-hidden="true" />
-		</Button>
+		<WithTooltip label={`${meta.label}: ${displayHost(href)}`}>
+			<Button
+				aria-label={`Open ${meta.label}`}
+				render={<a href={href} />}
+				size="icon-sm"
+				variant="ghost"
+			>
+				<meta.Icon size={16} aria-hidden="true" />
+			</Button>
+		</WithTooltip>
 	);
 }
 

@@ -79,6 +79,7 @@ const item: WorkItem = {
 	acceptedAt: null,
 	completedAt: null,
 	cancelledAt: null,
+	landedAt: null,
 };
 
 const mounts: { root: Root; host: HTMLDivElement; client: QueryClient }[] = [];

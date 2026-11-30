@@ -13,6 +13,7 @@ import {
 	Prohibit,
 	ShareNetwork,
 } from "@phosphor-icons/react";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	type OsShareAccess,
@@ -1860,21 +1861,22 @@ export function ShareButton(props: {
 	}
 	// The explicit tabIndex keeps the trigger in WebKit's Tab order.
 	return props.compact ? (
-		<Button
-			type="button"
-			tabIndex={0}
-			variant="ghost"
-			size="icon-sm"
-			aria-label={label}
-			title={props.title ?? label}
-			aria-haspopup="dialog"
-			aria-expanded={props.expanded}
-			onClick={props.onClick}
-			data-share-button
-		>
-			<ShareNetwork size={16} />
-			<span className="sr-only">{label}</span>
-		</Button>
+		<WithTooltip label={props.title ?? label}>
+			<Button
+				type="button"
+				tabIndex={0}
+				variant="ghost"
+				size="icon-sm"
+				aria-label={label}
+				aria-haspopup="dialog"
+				aria-expanded={props.expanded}
+				onClick={props.onClick}
+				data-share-button
+			>
+				<ShareNetwork size={16} />
+				<span className="sr-only">{label}</span>
+			</Button>
+		</WithTooltip>
 	) : (
 		<Button
 			type="button"

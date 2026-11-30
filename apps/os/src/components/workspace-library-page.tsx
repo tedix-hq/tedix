@@ -1,4 +1,5 @@
 import { WorkspaceMutedIcon } from "@/components/workspace-muted-icon";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { WorkspaceUnreadBadge } from "@/components/workspace-unread-badge";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { WorkspaceListRow } from "./workspace-list-row";
@@ -317,42 +318,45 @@ export function WorkspaceLibraryPage({
 													/>
 												) : null}
 											</Link>
-											<Button
-												aria-label={
-													favoritesKnown
-														? `${preference?.favorite ? "Remove" : "Add"} ${workspace.name} ${preference?.favorite ? "from" : "to"} favorites`
-														: `Favorites unavailable for ${workspace.name}`
-												}
-												aria-pressed={
-													favoritesKnown
-														? (preference?.favorite ?? false)
-														: undefined
-												}
-												title={
+											<WithTooltip
+												label={
 													favoritesKnown
 														? `${preference?.favorite ? "Remove from" : "Add to"} favorites`
 														: "Favorite state is unverified"
 												}
-												disabled={!favoritesKnown || favorite.isPending}
-												className={cn(
-													"relative z-10 shrink-0",
-													favoritesKnown && preference?.favorite
-														? "text-kumo-link"
-														: "text-kumo-subtle",
-												)}
-												onClick={togglePin}
-												size="icon-sm"
-												variant="ghost"
 											>
-												{favoritesKnown ? (
-													<Star
-														size={16}
-														weight={preference?.favorite ? "fill" : "regular"}
-													/>
-												) : (
-													<Question size={16} />
-												)}
-											</Button>
+												<Button
+													aria-label={
+														favoritesKnown
+															? `${preference?.favorite ? "Remove" : "Add"} ${workspace.name} ${preference?.favorite ? "from" : "to"} favorites`
+															: `Favorites unavailable for ${workspace.name}`
+													}
+													aria-pressed={
+														favoritesKnown
+															? (preference?.favorite ?? false)
+															: undefined
+													}
+													disabled={!favoritesKnown || favorite.isPending}
+													className={cn(
+														"relative z-10 shrink-0",
+														favoritesKnown && preference?.favorite
+															? "text-kumo-link"
+															: "text-kumo-subtle",
+													)}
+													onClick={togglePin}
+													size="icon-sm"
+													variant="ghost"
+												>
+													{favoritesKnown ? (
+														<Star
+															size={16}
+															weight={preference?.favorite ? "fill" : "regular"}
+														/>
+													) : (
+														<Question size={16} />
+													)}
+												</Button>
+											</WithTooltip>
 										</WorkspaceRowMenu>
 									);
 								})}

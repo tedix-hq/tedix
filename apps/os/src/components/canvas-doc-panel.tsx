@@ -2,6 +2,7 @@ import {
 	WorkspaceAppRenderer,
 	WorkspaceAppRunsInfo,
 } from "@/components/workspace-app-renderer";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	ArrowsIn,
 	ClockCounterClockwise,
@@ -704,15 +705,16 @@ export function CanvasDocPanel({
 					<AppTranslateButton translation={translation} compact />
 				)}
 				{isRuntimeApp && gadgetDetail.data?.currentRevision && (
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Version history"
-						title="Version history"
-						onClick={() => setVersionsOpen(true)}
-					>
-						<ClockCounterClockwise size={16} />
-					</Button>
+					<WithTooltip label="Version history">
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Version history"
+							onClick={() => setVersionsOpen(true)}
+						>
+							<ClockCounterClockwise size={16} />
+						</Button>
+					</WithTooltip>
 				)}
 				{versionsOpen && (
 					<AppVersionHistoryDialog
@@ -733,16 +735,17 @@ export function CanvasDocPanel({
 					/>
 				)}
 				{focusMode && (
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Exit focus"
-						title="Exit focus"
-						onClick={() => onFocusModeChange(false)}
-					>
-						<ArrowsIn size={16} />
-						<span className="sr-only">Exit focus</span>
-					</Button>
+					<WithTooltip label="Exit focus">
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Exit focus"
+							onClick={() => onFocusModeChange(false)}
+						>
+							<ArrowsIn size={16} />
+							<span className="sr-only">Exit focus</span>
+						</Button>
+					</WithTooltip>
 				)}
 			</OutputWorkshopActions>
 		</>

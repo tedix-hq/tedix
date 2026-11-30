@@ -1,4 +1,5 @@
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import { LoadingArea } from "@/components/loading-area";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
@@ -708,15 +709,16 @@ export function WorkspaceChat({
 				/>
 				<ConnectionChip client={client} connection={connection} />
 				{conversationId && changeConversation ? (
-					<Button
-						aria-label="Delete conversation"
-						onClick={() => setConfirmingDelete(true)}
-						size="icon-sm"
-						title="Delete conversation"
-						variant="ghost"
-					>
-						<Trash aria-hidden />
-					</Button>
+					<WithTooltip label="Delete conversation">
+						<Button
+							aria-label="Delete conversation"
+							onClick={() => setConfirmingDelete(true)}
+							size="icon-sm"
+							variant="ghost"
+						>
+							<Trash aria-hidden />
+						</Button>
+					</WithTooltip>
 				) : null}
 			</div>
 			<ConfirmDialog

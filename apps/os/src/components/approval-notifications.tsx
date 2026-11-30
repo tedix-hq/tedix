@@ -7,6 +7,7 @@ import {
 	ShieldCheck,
 	X,
 } from "@phosphor-icons/react";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { type ReactNode, useState } from "react";
 import { ActivityAutoApproval } from "@/components/activity-auto-approval";
 import { ActivityHistory } from "@/components/activity-history";
@@ -91,30 +92,33 @@ export function ApprovalNotifications({
 
 	return (
 		<PopoverRoot open={open} onOpenChange={openPanel}>
-			<PopoverTrigger
-				render={
-					<Button
-						aria-label={`Activity and approvals: ${count === 0 ? "none" : count} waiting${unread > 0 ? `, ${unread} unread` : ""}`}
-						className="relative"
-						size="icon-sm"
-						title={`Activity and approvals. ${WORK_COUNT_DEFINITIONS.approvals}`}
-						variant={count > 0 ? "secondary" : "ghost"}
-					>
-						<ShieldCheck size={16} weight={count > 0 ? "bold" : "regular"} />
-						{count > 0 ? (
-							<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
-								{count > 99 ? "99+" : count}
-							</Badge>
-						) : (
-							<UnreadBadge
-								className="absolute -right-1 -top-1"
-								count={unread}
-								label="unread"
-							/>
-						)}
-					</Button>
-				}
-			/>
+			<WithTooltip
+				label={`Activity and approvals. ${WORK_COUNT_DEFINITIONS.approvals}`}
+			>
+				<PopoverTrigger
+					render={
+						<Button
+							aria-label={`Activity and approvals: ${count === 0 ? "none" : count} waiting${unread > 0 ? `, ${unread} unread` : ""}`}
+							className="relative"
+							size="icon-sm"
+							variant={count > 0 ? "secondary" : "ghost"}
+						>
+							<ShieldCheck size={16} weight={count > 0 ? "bold" : "regular"} />
+							{count > 0 ? (
+								<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
+									{count > 99 ? "99+" : count}
+								</Badge>
+							) : (
+								<UnreadBadge
+									className="absolute -right-1 -top-1"
+									count={unread}
+									label="unread"
+								/>
+							)}
+						</Button>
+					}
+				/>
+			</WithTooltip>
 			<PopoverContent
 				align="end"
 				className="flex w-[min(28rem,calc(100vw-2rem))] max-h-[min(40rem,var(--available-height))] flex-col gap-0 overflow-hidden p-0"

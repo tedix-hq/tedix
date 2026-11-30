@@ -1,4 +1,5 @@
 import { SignOut, UsersThree, X } from "@phosphor-icons/react";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsSharedWorkspace } from "@tedix/api-contract/schemas/os-collaborators";
 import { useState } from "react";
@@ -72,25 +73,27 @@ export function SharedWorkspacesList() {
 										: `opened ${relativeTime(item.lastOpenedAt)}`}
 								</Text>
 							</span>
-							<Button
-								size="icon-sm"
-								variant="ghost"
-								aria-label={`Hide ${item.title}`}
-								title="Hide from this list"
-								disabled={dismiss.isPending}
-								onClick={() => dismiss.mutate(item.workspaceId)}
-							>
-								<X size={14} />
-							</Button>
-							<Button
-								size="icon-sm"
-								variant="ghost"
-								aria-label={`Leave ${item.title}`}
-								title="Leave workspace"
-								onClick={() => setLeaving(item)}
-							>
-								<SignOut size={14} />
-							</Button>
+							<WithTooltip label="Hide from this list">
+								<Button
+									size="icon-sm"
+									variant="ghost"
+									aria-label={`Hide ${item.title}`}
+									disabled={dismiss.isPending}
+									onClick={() => dismiss.mutate(item.workspaceId)}
+								>
+									<X size={14} />
+								</Button>
+							</WithTooltip>
+							<WithTooltip label="Leave workspace">
+								<Button
+									size="icon-sm"
+									variant="ghost"
+									aria-label={`Leave ${item.title}`}
+									onClick={() => setLeaving(item)}
+								>
+									<SignOut size={14} />
+								</Button>
+							</WithTooltip>
 						</li>
 					))}
 				</ul>
