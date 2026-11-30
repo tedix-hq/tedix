@@ -280,6 +280,15 @@ function reviewEvent(
 		);
 }
 
+/** True when the original has no open check step. */
+function noOpenCheck(parent: { orgId: string; id: string }) {
+	return sql`NOT EXISTS (SELECT 1 FROM work_items open_check
+		WHERE open_check.org_id = ${parent.orgId}
+		AND open_check.review_of_work_item_id = ${parent.id}
+		AND open_check.disposition = 'accepted'
+		AND json_extract(open_check.metadata, '$.reviewStep') = 'check')`;
+}
+
 /** Add the next review or fix to the same transaction as its source settlement. */
 function createReviewStep(
 	db: DbQueryClient,
@@ -435,6 +444,9 @@ function createReviewStep(
 						eq(items.orgId, parent.orgId),
 						eq(items.id, parent.id),
 						params.after,
+						// One open check per original: a second hand-in, policy change or
+						// backfill racing the first adds nothing.
+						check ? noOpenCheck(parent) : undefined,
 					),
 				),
 		);
@@ -1089,6 +1101,8 @@ export async function changePendingWorkReviewPolicy(
 				eq(items.id, item.id),
 				eq(items.version, item.version),
 				eq(items.disposition, "accepted"),
+				// Never point the original at a second check while one is open.
+				switchToCheck ? noOpenCheck(item) : undefined,
 			),
 		)
 		.returning({ id: items.id });

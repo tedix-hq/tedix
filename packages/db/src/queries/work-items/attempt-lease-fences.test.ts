@@ -26,6 +26,7 @@ import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
 import {
 	blockingWorkItem,
+	changePendingWorkReviewPolicy,
 	isReviewExcludedSession,
 	recordOverdueWorkReviews,
 	workReviewWaitDetail,
@@ -523,6 +524,41 @@ describe("Work review on hand-in", () => {
 				(o: { effect: { kind: string } }) => o.effect.kind,
 			),
 		).toEqual(["complete_work", "cancel_work", "own_work"]);
+	});
+
+	it("never opens a second check while the original has one open", async () => {
+		const { db } = await fixture();
+		await db.update(workItems).set({
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+		});
+		const result = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		await db
+			.update(workItems)
+			.set({ reviewPolicy: "approval" })
+			.where(eq(workItems.id, "work"));
+		const [current] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, "work"));
+		await expect(
+			changePendingWorkReviewPolicy(
+				db,
+				current!,
+				"check",
+				{ type: "user", id: "owner" },
+				"2026-10-01T00:02:00.000Z",
+			),
+		).rejects.toThrow();
+		const checks = await db
+			.select({ id: workItems.id })
+			.from(workItems)
+			.where(eq(workItems.parentWorkItemId, "work"));
+		expect(checks).toEqual([{ id: result.workItem.reviewWorkItemId }]);
 	});
 
 	it.each(["none", "approval"] as const)(
