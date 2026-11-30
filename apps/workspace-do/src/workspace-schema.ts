@@ -8,7 +8,7 @@ import { STAGED_SCHEMA } from "./staged-changes";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 1;
+export const WORKSPACE_SCHEMA_VERSION = 2;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -104,20 +104,28 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 	storage.run(STAGED_SCHEMA);
 	storage.run(MEMORY_SCHEMA);
 	storage.run(ACTIVITY_SCHEMA);
-	// Version-zero stores may predate approval modes and ledger seals.
-	// Retire this upgrade only after the complete live namespace sweep reaches v1.
-	storage.delete("auto-approval-rules");
-	for (const [table, column] of [
-		["approvals", "action_class"],
-		["change_records", "record_digest"],
-		["change_records", "chain_hash"],
-	] as const) {
-		if (
-			!storage
-				.exec<{ name: string }>(`PRAGMA table_info(${table})`)
-				.some((entry) => entry.name === column)
-		)
-			storage.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+	if (version < 1) {
+		// Version-zero stores may predate approval modes and ledger seals.
+		// Retire this upgrade only after the complete live namespace sweep reaches v1.
+		storage.delete("auto-approval-rules");
+		for (const [table, column] of [
+			["approvals", "action_class"],
+			["change_records", "record_digest"],
+			["change_records", "chain_hash"],
+		] as const) {
+			if (
+				!storage
+					.exec<{ name: string }>(`PRAGMA table_info(${table})`)
+					.some((entry) => entry.name === column)
+			)
+				storage.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+		}
+	}
+	if (version < 2) {
+		// Keys the November chat move left beside the dropped kernel_* tables.
+		// The tables themselves go in the TenantStore migration chain.
+		storage.deleteKeysWithPrefix?.("moved-chat-event:");
+		storage.delete("moved-chat-visible-archives");
 	}
 	storage.run(
 		"INSERT OR REPLACE INTO workspace_schema_version (slot, version, applied_at) VALUES (1, ?, ?)",

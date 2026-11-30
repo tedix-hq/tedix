@@ -243,8 +243,7 @@ digest) and the memory tables. The store initializes from the workspace's
 directory row on first document or resource use if creation did not initialize
 it. A missing directory row is refused. Apps and Work items are read from the core
 database. Chat lists, turn reads and socket replay use only the native chat
-tables; `kernel_*` rows copied in by the November 2026 move are kept only
-until their conversation is deleted.
+tables.
 
 ## Check it
 

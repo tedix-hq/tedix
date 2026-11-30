@@ -661,6 +661,9 @@ function sqlStorage(storage: DurableObjectStorage): WorkspaceStorage {
 		delete(key: string) {
 			storage.kv.delete(key);
 		},
+		deleteKeysWithPrefix(prefix: string) {
+			for (const [key] of storage.kv.list({ prefix })) storage.kv.delete(key);
+		},
 	};
 }
 
@@ -3467,12 +3470,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				conversationId,
 			))
 				this.#store.delete(`approval-result:${approval.approval_id}`);
-			// A conversation moved in from before the workspace kept its own chat.
-			for (const moved of this.#store.exec<{ id: string }>(
-				"SELECT id FROM kernel_runtime_events WHERE conversation_id = ?",
-				conversationId,
-			))
-				this.#store.delete(`moved-chat-event:${moved.id}`);
 			for (const table of [
 				"approvals",
 				"queued_messages",
@@ -3480,10 +3477,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				"events",
 				"turns",
 				"web_domain_grants",
-				"kernel_tool_results",
-				"kernel_runtime_events",
-				"kernel_runtime_runs",
-				"kernel_conversations",
 			])
 				this.#store.run(
 					`DELETE FROM ${table} WHERE conversation_id = ?`,

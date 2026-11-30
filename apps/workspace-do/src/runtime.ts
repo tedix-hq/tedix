@@ -34,6 +34,7 @@ export interface WorkspaceStorage {
 	get<T>(key: string): T | undefined;
 	put<T>(key: string, value: T): void;
 	delete(key: string): void;
+	deleteKeysWithPrefix?(prefix: string): void;
 }
 
 export interface SandboxRunInput {

@@ -22,6 +22,7 @@ test.each([true, false])(
 				"output-authority": "object",
 				"output-import-generation": 3,
 				"moved-chat-visible-archives": true,
+				"moved-chat-event:e1": { kept: false },
 				"unrelated-setting": { enabled: false, values: [1, "kept"] },
 			});
 			if (legacy) {
@@ -42,10 +43,15 @@ test.each([true, false])(
 		});
 		const expected = new Map(before);
 		expected.delete("auto-approval-rules");
+		// Only a store below v2 still has these retired keys to drop.
+		if (legacy) {
+			expected.delete("moved-chat-visible-archives");
+			expected.delete("moved-chat-event:e1");
+		}
 		await evictDurableObject(ws);
 		const rpc = ws as unknown as WorkspaceRpc;
 		const version = await rpc.readOwnSchemaVersion();
-		expect(version.version).toBe(1);
+		expect(version.version).toBe(2);
 		expect(version.appliedAt).toEqual(expect.any(String));
 		await runInDurableObject(ws, async (_instance, state) => {
 			expect(await state.storage.list()).toEqual(expected);
@@ -82,14 +88,14 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 		fresh.toString(),
 		"invalid",
 	]);
-	expect(result.expectedVersion).toBe(1);
+	expect(result.expectedVersion).toBe(2);
 	expect(result.stores).toEqual([
 		{
 			objectId: existing.id.toString(),
-			version: 1,
+			version: 2,
 			appliedAt: expect.any(String),
 		},
-		{ objectId: fresh.toString(), version: 1, appliedAt: expect.any(String) },
+		{ objectId: fresh.toString(), version: 2, appliedAt: expect.any(String) },
 		{ objectId: "invalid", error: "unavailable" },
 	]);
 });

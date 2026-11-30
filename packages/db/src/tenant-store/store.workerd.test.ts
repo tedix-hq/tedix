@@ -80,6 +80,7 @@ describe("TenantStore", () => {
 			"20261126072815_drop_redundant_memory_prefix_indexes",
 			"20261126220924_happy_sandman",
 			"20261130180714_magical_menace",
+			"20261130200328_condemned_sharon_ventura",
 		]);
 		// A second call is served by the same object and keeps its identity.
 		const again = await tenantStoreStub(

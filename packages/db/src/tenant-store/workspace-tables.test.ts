@@ -9,15 +9,7 @@ afterEach(() => {
 });
 
 /** Tables mirrored from the core into the workspace store besides memory. */
-const workspaceTables = [
-	"os_workspaces",
-	"os_workspace_resources",
-	"kernel_conversations",
-	"kernel_runtime_runs",
-	"kernel_runtime_events",
-	"kernel_tool_results",
-	"tedi_artifacts",
-];
+const workspaceTables = ["os_workspaces", "os_workspace_resources"];
 
 /**
  * The core's Drizzle schema keys this index on coalesced owner and connection
@@ -25,12 +17,6 @@ const workspaceTables = [
  * store follows the schema; that key is wider, so every core row still fits.
  */
 const EXPRESSION_INDEX = "os_workspace_resources_provider_object_unique";
-
-/**
- * Serves the core's sweep of quiet delegated runs across organizations, which
- * never reads a workspace store.
- */
-const CORE_SWEEP_INDEX = "idx_kernel_runtime_runs_quiet_delegated";
 
 describe("workspace table contract", () => {
 	it.each(["main", "workspace"])(
@@ -90,7 +76,7 @@ describe("workspace table contract", () => {
 			const indexes = (db: DatabaseSync) =>
 				db
 					.prepare(
-						`SELECT name, sql FROM sqlite_schema AS s WHERE type='index' AND tbl_name=? AND name NOT IN (?, ?)
+						`SELECT name, sql FROM sqlite_schema AS s WHERE type='index' AND tbl_name=? AND name <> ?
 							AND NOT EXISTS (
 								SELECT 1 FROM pragma_index_info(s.name) AS i
 								JOIN pragma_table_xinfo(s.tbl_name) AS c ON c.name = i.name
@@ -98,7 +84,7 @@ describe("workspace table contract", () => {
 							)
 							ORDER BY name`,
 					)
-					.all(table, EXPRESSION_INDEX, CORE_SWEEP_INDEX);
+					.all(table, EXPRESSION_INDEX);
 			expect(indexes(local), table).toEqual(indexes(platform));
 		}
 	});
