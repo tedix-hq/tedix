@@ -47,10 +47,8 @@ import {
 	gadgetExecutionReceiptPrefix,
 	type checkGadgetExecutionReceiptPilot,
 } from "./gadget-execution-archive";
-import {
-	gadgetStatePilotPrefix,
-	type checkGadgetStatePilot,
-} from "./gadget-state-pilot";
+import type { checkGadgetStatePilot } from "./gadget-state-pilot";
+import { deleteGadgetState } from "./gadget-state";
 
 export type WorkspaceRecoveryPhase = "prepare" | "restore" | "verify";
 
@@ -401,7 +399,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 				"Workspace event pilot did not advance by its replay event",
 			);
 		ctx.storage.kv.delete(`${gadgetExecutionReceiptPrefix}${executionId}`);
-		ctx.storage.kv.delete(`${gadgetStatePilotPrefix}${gadgetId}`);
+		deleteGadgetState(ctx.storage, gadgetId);
 		for (const output of outputs) {
 			await updateOsOutput(
 				db,

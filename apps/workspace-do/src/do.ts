@@ -24,10 +24,8 @@ import {
 	gadgetExecutionReceiptPrefix,
 	readGadgetExecutionBody,
 } from "./gadget-execution-archive";
-import {
-	checkGadgetStatePilot,
-	gadgetStatePilotPrefix,
-} from "./gadget-state-pilot";
+import { checkGadgetStatePilot } from "./gadget-state-pilot";
+import { gadgetStatePrefix } from "./gadget-state";
 import {
 	migrateWorkspaceSchema,
 	readWorkspaceSchemaVersion,
@@ -1211,7 +1209,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						}))
 							this.#store.delete(key);
 						for (const [key] of this.ctx.storage.kv.list({
-							prefix: gadgetStatePilotPrefix,
+							prefix: gadgetStatePrefix,
 						}))
 							this.#store.delete(key);
 						this.#store.put("output-purge-receipt", true);

@@ -37,6 +37,15 @@ import {
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { checkGadgetStatePilot } from "../src/gadget-state-pilot";
 import {
+	advanceGadgetStateEpoch,
+	getGadgetStateRecord,
+	listGadgetStateRecords,
+	mutateGadgetStateRecord,
+	openGadgetState,
+	resetGadgetState,
+	type GadgetStateMutation,
+} from "../src/gadget-state";
+import {
 	checkGadgetExecutionReceiptPilot,
 	gadgetExecutionReceiptPrefix,
 } from "../src/gadget-execution-archive";
@@ -10009,7 +10018,7 @@ test("replays one state mutation once and rejects a stale epoch after eviction",
 		await expect(checkGadgetStatePilot(copy)).rejects.toThrow("already");
 		return result;
 	});
-	expect(proof).toMatchObject({ revision: 1, historyCount: 1, epoch: 2 });
+	expect(proof).toMatchObject({ revision: 1, historyCount: 2, epoch: 2 });
 	await evictDurableObject(ws);
 	await runInDurableObject(ws, async (_instance, { storage }) => {
 		const verify = { storage, scope, gadgetId, phase: "verify" } as const;
@@ -10020,6 +10029,134 @@ test("replays one state mutation once and rejects a stale epoch after eviction",
 				scope: { ...scope, workspaceId: crypto.randomUUID() },
 			}),
 		).rejects.toThrow("did not match");
+	});
+});
+
+test("gadget state: one concurrent update wins, old epochs fail, upgrade keeps and reset clears", async () => {
+	const ws = workspace();
+	const gadgetId = crypto.randomUUID();
+	const put = (
+		epoch: number,
+		key: string,
+		expectedRevision: number,
+		idempotencyKey: string,
+		value: string | null = idempotencyKey,
+	): GadgetStateMutation => ({
+		key,
+		epoch,
+		expectedRevision,
+		idempotencyKey,
+		digest: `${key}:${expectedRevision}:${value}`,
+		value,
+		deleted: value === null,
+		accessEnvelope: "{}",
+		executionId: "execution",
+		now: "2026-01-01T00:00:00.000Z",
+	});
+	await runInDurableObject(ws, async (_instance, { storage }) => {
+		expect(() =>
+			mutateGadgetStateRecord(storage, scope, gadgetId, put(1, "a", 0, "x")),
+		).toThrow("not open");
+		openGadgetState(storage, scope, gadgetId, 1);
+		const a = mutateGadgetStateRecord(
+			storage,
+			scope,
+			gadgetId,
+			put(1, "a", 0, "a1"),
+		);
+		const b = mutateGadgetStateRecord(
+			storage,
+			scope,
+			gadgetId,
+			put(1, "a", 0, "a2"),
+		);
+		expect([a.outcome, b.outcome]).toEqual(["applied", "conflict"]);
+		expect(getGadgetStateRecord(storage, scope, gadgetId, "a")).toMatchObject({
+			revision: 1,
+			value: "a1",
+		});
+		// A tombstone keeps its revision, so a writer cannot restart the key at zero.
+		mutateGadgetStateRecord(
+			storage,
+			scope,
+			gadgetId,
+			put(1, "a", 1, "gone", null),
+		);
+		expect(
+			mutateGadgetStateRecord(storage, scope, gadgetId, put(1, "a", 0, "again"))
+				.outcome,
+		).toBe("conflict");
+		expect(getGadgetStateRecord(storage, scope, gadgetId, "a")).toMatchObject({
+			revision: 2,
+			deleted: true,
+		});
+		mutateGadgetStateRecord(storage, scope, gadgetId, put(1, "b/1", 0, "b1"));
+		mutateGadgetStateRecord(storage, scope, gadgetId, put(1, "b/2", 0, "b2"));
+		expect(
+			listGadgetStateRecords(storage, scope, gadgetId, {
+				prefix: "b/",
+				after: "b/1",
+				limit: 5,
+			}).map((row) => row.key),
+		).toEqual(["b/2"]);
+		expect(() =>
+			mutateGadgetStateRecord(
+				storage,
+				scope,
+				gadgetId,
+				put(1, "a", 0, "a1", "different"),
+			),
+		).toThrow("different mutation");
+
+		advanceGadgetStateEpoch(storage, scope, gadgetId, 2);
+		expect(() =>
+			mutateGadgetStateRecord(
+				storage,
+				scope,
+				gadgetId,
+				put(1, "b/1", 1, "old"),
+			),
+		).toThrow("stale");
+		expect(
+			getGadgetStateRecord(storage, scope, gadgetId, "b/1")?.revision,
+		).toBe(1);
+		expect(
+			mutateGadgetStateRecord(storage, scope, gadgetId, put(2, "b/1", 1, "new"))
+				.record?.revision,
+		).toBe(2);
+		expect(() => advanceGadgetStateEpoch(storage, scope, gadgetId, 2)).toThrow(
+			"advance",
+		);
+	});
+	await evictDurableObject(ws);
+	await runInDurableObject(ws, async (_instance, { storage }) => {
+		expect(getGadgetStateRecord(storage, scope, gadgetId, "b/1")).toMatchObject(
+			{ revision: 2, value: "new" },
+		);
+		expect(() =>
+			mutateGadgetStateRecord(
+				storage,
+				scope,
+				gadgetId,
+				put(1, "b/1", 2, "late"),
+			),
+		).toThrow("stale");
+		resetGadgetState(storage, scope, gadgetId, 3);
+		expect(
+			listGadgetStateRecords(storage, scope, gadgetId, { limit: 10 }),
+		).toEqual([]);
+		expect(() =>
+			mutateGadgetStateRecord(
+				storage,
+				scope,
+				gadgetId,
+				put(2, "b/1", 0, "old"),
+			),
+		).toThrow("stale");
+		expect(
+			mutateGadgetStateRecord(storage, scope, gadgetId, put(3, "b/1", 0, "a1"))
+				.outcome,
+		).toBe("applied");
 	});
 });
 
