@@ -64,7 +64,6 @@ import {
 	jsonRpcEnvelopeResponse,
 	readJsonRpcBody,
 	readJsonRpcEnvelope,
-	requestBodyTooLargeResponse,
 	validateModernFastPathRequest,
 } from "./json-rpc-envelope";
 import {
@@ -206,7 +205,7 @@ export async function maybeHandleBootstrapFastMcp(
 ): Promise<Response | null> {
 	if (request.method !== "POST") return null;
 	const envelope = await readJsonRpcEnvelope(request);
-	if (envelope && "tooLarge" in envelope) return requestBodyTooLargeResponse();
+	if (envelope && "error" in envelope) return envelope.error;
 	if (!envelope) return null;
 	const modernError = validateModernFastPathRequest(request, envelope);
 	if (modernError) return modernError;
@@ -392,7 +391,7 @@ export async function maybeHandleCodeModeCompactMcp(
 		return null;
 
 	const envelope = await readJsonRpcEnvelope(request);
-	if (envelope && "tooLarge" in envelope) return requestBodyTooLargeResponse();
+	if (envelope && "error" in envelope) return envelope.error;
 	if (!envelope) return null;
 	const body = envelope.body;
 	const method = typeof body.method === "string" ? body.method : "";

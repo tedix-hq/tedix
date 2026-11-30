@@ -608,7 +608,7 @@ describe("McpSubscriptionDurableObject", () => {
 describe("jsonRpcEnvelopeErrorResponse (subscriptions/listen fast path)", () => {
 	it("answers method-not-found (-32601) with HTTP 404 for the modern fast path, body unchanged", async () => {
 		const response = jsonRpcEnvelopeErrorResponse(
-			{ body: { jsonrpc: "2.0", id: "sub-404" }, isSingleItemBatch: false },
+			{ body: { jsonrpc: "2.0", id: "sub-404" } },
 			-32601,
 			"Method not found: subscriptions/listen is not configured for this MCP Worker",
 		);
@@ -623,7 +623,7 @@ describe("jsonRpcEnvelopeErrorResponse (subscriptions/listen fast path)", () => 
 	it("keeps ladder and version codes on HTTP 400 and echoes the request id", async () => {
 		for (const code of [-32600, -32020, -32021, -32022]) {
 			const response = jsonRpcEnvelopeErrorResponse(
-				{ body: { jsonrpc: "2.0", id: 7 }, isSingleItemBatch: false },
+				{ body: { jsonrpc: "2.0", id: 7 } },
 				code,
 				"rejected",
 			);

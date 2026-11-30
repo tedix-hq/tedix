@@ -22,7 +22,6 @@ import {
 	jsonRpcEnvelopeErrorResponse,
 	jsonRpcEnvelopeResponse,
 	readJsonRpcEnvelope,
-	requestBodyTooLargeResponse,
 	validateModernFastPathRequest,
 } from "./json-rpc-envelope";
 
@@ -45,7 +44,7 @@ export async function maybeHandleInteractionEvents(
 ): Promise<Response | null> {
 	if (request.method !== "POST" || !enabled) return null;
 	const envelope = await readJsonRpcEnvelope(request);
-	if (envelope && "tooLarge" in envelope) return requestBodyTooLargeResponse();
+	if (envelope && "error" in envelope) return envelope.error;
 	if (
 		!envelope ||
 		![
@@ -359,7 +358,7 @@ export async function maybeHandleSubscriptionsListen(
 ): Promise<Response | null> {
 	if (request.method !== "POST") return null;
 	const envelope = await readJsonRpcEnvelope(request);
-	if (envelope && "tooLarge" in envelope) return requestBodyTooLargeResponse();
+	if (envelope && "error" in envelope) return envelope.error;
 	if (envelope?.body.method !== SUBSCRIPTIONS_LISTEN_METHOD) return null;
 
 	if (request.headers.get("MCP-Protocol-Version") !== "2026-07-28") {

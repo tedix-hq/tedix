@@ -17,10 +17,9 @@ import type { ResolvedApp } from "./resolution";
 
 export interface JsonRpcEnvelope {
 	body: Record<string, unknown>;
-	isSingleItemBatch: boolean;
 }
 
-type JsonRpcEnvelopeRead = JsonRpcEnvelope | { tooLarge: true } | null;
+type JsonRpcEnvelopeRead = JsonRpcEnvelope | { error: Response } | null;
 
 export function jsonRpcEnvelopeResponse(
 	envelope: JsonRpcEnvelope,
@@ -34,13 +33,7 @@ export function jsonRpcEnvelopeResponse(
 	};
 	const headers = new Headers(init?.headers);
 	headers.set("Content-Type", "application/json");
-	return new Response(
-		JSON.stringify(envelope.isSingleItemBatch ? [payload] : payload),
-		{
-			...init,
-			headers,
-		},
-	);
+	return new Response(JSON.stringify(payload), { ...init, headers });
 }
 
 /** The handshake identity directories and hosts show for this server. */
@@ -93,7 +86,7 @@ export async function readJsonRpcEnvelope(
 		const maxBytes = 4 * 1024 * 1024;
 		const clone = request.clone();
 		if (Number(clone.headers.get("content-length")) > maxBytes) {
-			return { tooLarge: true };
+			return { error: requestBodyTooLargeResponse() };
 		}
 		if (!clone.body) return null;
 		const reader = clone.body.getReader();
@@ -108,7 +101,7 @@ export async function readJsonRpcEnvelope(
 					// Cancelling a cloned (teed) branch can wait for the original
 					// body, which remains unread until routing finishes.
 					void reader.cancel().catch(() => {});
-					return { tooLarge: true };
+					return { error: requestBodyTooLargeResponse() };
 				}
 				chunks.push(value);
 			}
@@ -123,10 +116,16 @@ export async function readJsonRpcEnvelope(
 		}
 		const body = JSON.parse(new TextDecoder().decode(bytes));
 		if (isRecord(body)) {
-			return { body, isSingleItemBatch: false };
+			return { body };
 		}
-		if (Array.isArray(body) && body.length === 1 && isRecord(body[0])) {
-			return { body: body[0], isSingleItemBatch: true };
+		if (Array.isArray(body)) {
+			return {
+				error: jsonRpcEnvelopeErrorResponse(
+					{ body: {} },
+					-32_600,
+					"Invalid Request: JSON-RPC batches are not supported",
+				),
+			};
 		}
 		return null;
 	} catch {
@@ -135,8 +134,7 @@ export async function readJsonRpcEnvelope(
 }
 
 /**
- * Fast-path JSON-RPC error envelope. Every emission site here runs only for
- * modern (2026-07-28) callers — the ladder codes (`-32600`/`-32020`/`-32021`)
+ * Fast-path JSON-RPC error envelope. The ladder codes (`-32600`/`-32020`/`-32021`)
  * and `-32022` answer 400, while method-not-found (`-32601`, e.g.
  * `subscriptions/listen` without the `MCP_SUBSCRIPTIONS` binding) answers 404
  * per the modern spec's method-not-found → HTTP 404 mapping.
@@ -152,13 +150,10 @@ export function jsonRpcEnvelopeErrorResponse(
 		id: envelope.body.id ?? null,
 		error: { code, message, ...(data ? { data } : {}) },
 	};
-	return new Response(
-		JSON.stringify(envelope.isSingleItemBatch ? [payload] : payload),
-		{
-			status: code === -32_601 ? 404 : 400,
-			headers: { "Content-Type": "application/json" },
-		},
-	);
+	return new Response(JSON.stringify(payload), {
+		status: code === -32_601 ? 404 : 400,
+		headers: { "Content-Type": "application/json" },
+	});
 }
 
 /** Early version gate used before auth/routing; preserve an echoable JSON-RPC id. */
@@ -166,7 +161,7 @@ export async function unsupportedProtocolVersionResponse(
 	request: Request,
 ): Promise<Response> {
 	const envelope = await readJsonRpcEnvelope(request);
-	if (envelope && "tooLarge" in envelope) return requestBodyTooLargeResponse();
+	if (envelope && "error" in envelope) return envelope.error;
 	const requestId = envelope?.body.id;
 	return new Response(
 		JSON.stringify({
@@ -192,7 +187,7 @@ export async function readJsonRpcBody(
 	return envelope && "body" in envelope ? envelope.body : null;
 }
 
-export function requestBodyTooLargeResponse(): Response {
+function requestBodyTooLargeResponse(): Response {
 	return new Response(
 		JSON.stringify({
 			jsonrpc: "2.0",

@@ -1270,7 +1270,7 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 		expect(buildMcpServer).not.toHaveBeenCalled();
 	});
 
-	it("answers single-item batch get_info without building a full execution server", async () => {
+	it("serves get_info on the fast path only for a single JSON-RPC object", async () => {
 		installFixtures([
 			{
 				slug: "code-mode-host-info",
@@ -1287,20 +1287,26 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 			},
 		]);
 
-		const response = await postMcp("code-mode-host-info", [
-			{
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/call",
-				params: { name: "get_info", arguments: {} },
-			},
-		]);
+		const request = {
+			jsonrpc: "2.0",
+			id: 1,
+			method: "tools/call",
+			params: { name: "get_info", arguments: {} },
+		};
 
+		const response = await postMcp("code-mode-host-info", request);
 		expect(response.status).toBe(200);
-		const payload = (await response.json()) as Array<{
-			result?: { structuredContent?: { fastPath?: string } };
-		}>;
-		expect(payload[0]?.result?.structuredContent?.fastPath).toBe("bootstrap");
+		await expect(response.json()).resolves.toMatchObject({
+			id: 1,
+			result: { structuredContent: { fastPath: "bootstrap" } },
+		});
+
+		const batch = await postMcp("code-mode-host-info", [request]);
+		expect(batch.status).toBe(400);
+		await expect(batch.json()).resolves.toMatchObject({
+			id: null,
+			error: { code: -32_600 },
+		});
 		expect(buildMcpServer).not.toHaveBeenCalled();
 	});
 
@@ -1402,7 +1408,7 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 		);
 	});
 
-	it("hydrates only directly called Code Mode namespaces from a single-item batch", async () => {
+	it("hydrates only directly called Code Mode namespaces", async () => {
 		installFixtures([
 			{
 				slug: "code-mode-host-batch",
@@ -1426,19 +1432,17 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 			},
 		]);
 
-		await postMcp("code-mode-host-batch", [
-			{
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/call",
-				params: {
-					name: "code",
-					arguments: {
-						code: "async () => ({ runtime: await codemode.__runtime(), status: await cpo.exec({ command: 'git status' }) })",
-					},
+		await postMcp("code-mode-host-batch", {
+			jsonrpc: "2.0",
+			id: 1,
+			method: "tools/call",
+			params: {
+				name: "code",
+				arguments: {
+					code: "async () => ({ runtime: await codemode.__runtime(), status: await cpo.exec({ command: 'git status' }) })",
 				},
 			},
-		]);
+		});
 
 		expect(buildMcpServer).toHaveBeenCalledOnce();
 		const cachedData = (buildMcpServer.mock.calls[0] as unknown[])[0] as {

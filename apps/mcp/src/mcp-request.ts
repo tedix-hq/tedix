@@ -135,7 +135,6 @@ import {
 	jsonRpcEnvelopeResponse,
 	readJsonRpcBody,
 	readJsonRpcEnvelope,
-	requestBodyTooLargeResponse,
 	resolvedMcpServerInfo,
 	validateModernFastPathRequest,
 } from "./json-rpc-envelope";
@@ -781,8 +780,7 @@ export async function handleMcpRequest(
 	const connectionLabel = headerConnectionLabel ?? mcpConnectionLabel;
 	if (requestedToolName === "get_info") {
 		const envelope = await readJsonRpcEnvelope(request);
-		if (envelope && "tooLarge" in envelope)
-			return requestBodyTooLargeResponse();
+		if (envelope && "error" in envelope) return envelope.error;
 		if (!envelope) return new Response("Invalid MCP request", { status: 400 });
 		const modernError = validateModernFastPathRequest(request, envelope);
 		if (modernError) return modernError;
