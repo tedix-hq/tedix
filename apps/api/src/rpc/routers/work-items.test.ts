@@ -921,6 +921,26 @@ describe("tedi Work stewardship", () => {
 			[`${role}Id`]: "tedi-nova",
 		});
 	}
+	it("lets a verified steward accept routine stewardship Work without a separate acceptance scope", async () => {
+		const item = await ownedItem("steward");
+		await client("owner").updateSpecification({
+			id: item.id,
+			workKind: "stewardship",
+		});
+		await expect(
+			client("tedi").accept({
+				id: item.id,
+				acceptanceContract: {
+					version: 1,
+					doneLooksLike: "Failure investigated",
+				},
+			}),
+		).resolves.toMatchObject({
+			disposition: "accepted",
+			executorId: "any-local",
+			dispatchState: "ready",
+		});
+	});
 	it.each(["accountableOwner", "steward"] as const)(
 		"lets the tedi %s edit descriptive specs and complete under its own identity",
 		async (role) => {

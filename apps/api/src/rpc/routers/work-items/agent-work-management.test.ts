@@ -27,11 +27,13 @@ import {
 import {
 	createWorkItem,
 	getWorkItemById,
+	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/crud";
 import type { BaseContext } from "../../orpc";
 import { workItemStewardActor } from "./policy-helpers";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
 import {
+	acceptProcedure,
 	cancelFactoryWorkItemProcedure,
 	completeProcedure,
 	putBudgetEnvelopeProcedure,
@@ -156,6 +158,109 @@ async function fixture({
 		});
 	return { db, sqlite, context, item, update };
 }
+
+describe("filing agent stewardship acceptance", () => {
+	async function proposal() {
+		const fixtureState = await fixture({ actions: [] });
+		const { db, sqlite } = fixtureState;
+		sqlite.exec(
+			"INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-11-30')",
+		);
+		const item = await createWorkItem(db, {
+			id: "22222222-2222-4222-8222-222222222222",
+			orgId: "org",
+			projectId: "project",
+			title: "Red CI post-deploy",
+			workKind: "stewardship",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			createdBy: { type: "external_agent", id: "bot", sessionId: "session" },
+			createdAt: new Date().toISOString(),
+		});
+		const accept = () =>
+			acceptProcedure["~orpc"].handler!({
+				context: fixtureState.context,
+				input: {
+					id: item.id,
+					acceptanceContract: {
+						version: 1,
+						doneLooksLike: "Failure investigated and repair Work filed",
+					},
+				},
+				path: [],
+				procedure: acceptProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			});
+		return { ...fixtureState, item, accept };
+	}
+
+	it("accepts its own proposal with a default runner and records agent attribution", async () => {
+		const { db, sqlite, item, accept } = await proposal();
+		expect(await accept()).toMatchObject({
+			disposition: "accepted",
+			executorType: "external_agent",
+			executorId: "any-local",
+			dispatchState: "ready",
+		});
+		const queued = await listWorkItemsPage(db, {
+			orgId: "org",
+			disposition: "accepted",
+			executor: "any-local",
+			dispatchReadyOnly: true,
+		});
+		expect(queued.data.map((work) => work.id)).toEqual([item.id]);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT actor_type,actor_id FROM work_events WHERE work_item_id=? AND event_type='work.accepted'",
+				)
+				.get(item.id),
+		).toMatchObject({ actor_type: "external_agent", actor_id: "bot" });
+		expect(
+			sqlite
+				.prepare("SELECT body FROM work_item_comments WHERE work_item_id=?")
+				.get(item.id),
+		).toMatchObject({
+			body: expect.stringMatching(/^Dispatched to any-local at /),
+		});
+	});
+
+	it("lets the filer select an executor before acceptance and preserves that choice", async () => {
+		const { item, context, accept } = await proposal();
+		await updateSpecificationProcedure["~orpc"].handler!({
+			context,
+			input: {
+				id: item.id,
+				executorReference: { type: "external_agent", id: "codex" },
+			},
+			path: [],
+			procedure: updateSpecificationProcedure,
+			signal: undefined,
+			lastEventId: undefined,
+		});
+		expect(await accept()).toMatchObject({
+			executorId: "codex",
+			dispatchState: "ready",
+		});
+	});
+
+	it.each([
+		"UPDATE work_items SET risk_level='high'",
+		"UPDATE work_items SET work_kind='coding'",
+		"UPDATE work_items SET required_authorities='[\"owner\"]'",
+		"UPDATE work_items SET project_id=NULL",
+		"UPDATE work_items SET accountable_owner_id=NULL",
+		"UPDATE work_events SET actor_id='other' WHERE event_type='work.created'",
+	])(
+		"does not extend acceptance authority beyond routine own proposals: %s",
+		async (sql) => {
+			const { sqlite, accept } = await proposal();
+			sqlite.exec(sql);
+			await expect(accept()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		},
+	);
+});
 
 it("does not let an external specification grant bind a runtime app proof target", async () => {
 	const { update } = await fixture();

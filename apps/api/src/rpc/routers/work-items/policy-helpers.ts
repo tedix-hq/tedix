@@ -20,6 +20,7 @@ import {
 	getProjectByIdForOrganization,
 } from "@tedix/db/queries/projects";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { workItemCreatedByActor } from "@tedix/db/queries/work-items/specification-access";
 import {
 	getWorkAttemptRepositoryAdmission,
 	listWorkItemAttempts,
@@ -346,6 +347,35 @@ export async function ownAttemptCompletionProblem(
 		return artifactCloseoutProblem(context, item, attempt, settlement);
 }
 
+/** Routine proposals may be accepted by their verified filer or steward. */
+async function canAcceptStewardshipItem(
+	context: BaseContext,
+	item: WorkItem,
+	actor: { type: "user" | "tedi" | "external_agent"; id: string },
+): Promise<boolean> {
+	if (
+		item.orgId !== requireOrgId(context) ||
+		actor.type === "user" ||
+		item.disposition !== "proposed" ||
+		item.workKind !== "stewardship" ||
+		!["low", "medium"].includes(item.riskLevel) ||
+		!item.projectId ||
+		!item.accountableOwnerId ||
+		item.requiredAuthorities.length
+	)
+		return false;
+	return (
+		(item.stewardType === actor.type && item.stewardId === actor.id) ||
+		(item.accountableOwnerType === actor.type &&
+			item.accountableOwnerId === actor.id) ||
+		(await workItemCreatedByActor(context.db, {
+			orgId: item.orgId,
+			workItemId: item.id,
+			actor,
+		}))
+	);
+}
+
 export async function workItemStewardActor(
 	context: BaseContext,
 	item: WorkItem,
@@ -371,6 +401,11 @@ export async function workItemStewardActor(
 					: await workItemOperatorAuthor(context, item, action),
 		};
 	}
+	if (
+		action === "specification" &&
+		(await canAcceptStewardshipItem(context, item, actor))
+	)
+		return { ...actor, canAssignExecutor: !item.executorId };
 	if (
 		actor.type === "external_agent" &&
 		action === "completion" &&
@@ -510,7 +545,8 @@ export function hasWorkAcceptanceScope(
  * recorded a human who had not acted. It now records who actually did.
  *
  * An owner/admin still accepts without any extra scope; project member
- * operators use their explicit project policy. Other
+ * operators use their explicit project policy. Routine stewardship proposals
+ * may also be accepted by their verified filer, owner or steward. Other
  * principals fail closed with the scope named.
  */
 export async function workItemAcceptanceActor(
@@ -531,6 +567,8 @@ export async function workItemAcceptanceActor(
 					),
 		};
 	}
+	if (item && (await canAcceptStewardshipItem(context, item, actor)))
+		return { type: actor.type, id: actor.id };
 	if (context.ownerHostSessionId) {
 		await requireOwnerAdminWorkItemAuthor(
 			context,

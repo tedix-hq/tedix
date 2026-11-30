@@ -909,12 +909,14 @@ export async function acceptWorkItem(
 			"ACCEPTANCE_REQUIRED",
 			acceptanceRefusal(missing),
 		);
-	const executor = prior.executorId;
-	const dispatch = isLaneReadyExecutorReference(
-		prior.executorType && executor
-			? { type: prior.executorType, id: executor }
-			: undefined,
-	);
+	const executorReference =
+		prior.executorType && prior.executorId
+			? { type: prior.executorType, id: prior.executorId }
+			: prior.workKind === "stewardship"
+				? ({ type: "external_agent", id: "any-local" } as const)
+				: undefined;
+	const executor = executorReference?.id;
+	const dispatch = isLaneReadyExecutorReference(executorReference);
 	const receiptId = crypto.randomUUID();
 	const parent =
 		prior.parentWorkItemId && prior.workClass !== "objective"
@@ -929,6 +931,8 @@ export async function acceptWorkItem(
 		.update(storeWorkItems)
 		.set({
 			disposition: "accepted",
+			executorType: executorReference?.type,
+			executorId: executorReference?.id,
 			reviewPolicy: params.reviewPolicy,
 			reviewerId: params.approvalReviewerId,
 			reviewerType: params.approvalReviewerId ? "user" : undefined,
