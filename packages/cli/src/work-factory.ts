@@ -103,6 +103,24 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		namespace: "dispatcher",
 		write: false,
 	},
+	"runner-policy-get": {
+		tool: "get_runner_policy",
+		namespace: "dispatcher",
+		write: false,
+		defaultInput: () => ({}),
+	},
+	"runner-policy-history": {
+		tool: "list_runner_policy_revisions",
+		namespace: "dispatcher",
+		write: false,
+		defaultInput: () => ({}),
+	},
+	"runner-policy-set": {
+		tool: "set_runner_policy",
+		namespace: "dispatcher",
+		write: true,
+		example: "tedix work runner-policy-set --input @runner-policy.json",
+	},
 	"runner-rules": {
 		tool: "get_runner_rules",
 		namespace: "dispatcher",

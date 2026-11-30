@@ -1,10 +1,16 @@
-import { executionSettings } from "./lane-execution-settings";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+	executionSettings,
+	parseThreadHostModel,
+} from "@tedix/api-contract/schemas/runner-policy";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadThreadHost, parseThreadHostModel } from "./thread-host";
+import { loadThreadHost } from "./thread-host";
 import { probeTediLane } from "./lane-executor-probe";
 import { readRunnerDuties } from "./supervise-runners";
+import { readRunnerPolicy } from "./runner-policy-client";
+import { getCurrentWorkspace } from "./credential-store";
+import type { RunnerPolicyRevision } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	describeRoutingPolicy,
 	describeUsage,
@@ -96,7 +102,7 @@ export function toolAvailability(
 	});
 }
 
-/** The routing file runners on this Mac read, or none when none is set. */
+/** Only explicitly selected routing files override an organization policy. */
 export function routingConfigPath(
 	args: string[],
 	env: NodeJS.ProcessEnv = process.env,
@@ -105,20 +111,57 @@ export function routingConfigPath(
 	if (at >= 0 && args[at + 1]) return resolve(args[at + 1]!);
 	if (env.TEDIX_LANE_ROUTING_CONFIG)
 		return resolve(env.TEDIX_LANE_ROUTING_CONFIG);
-	const file = join(
-		env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
-		"lane-routing.json",
-	);
-	return existsSync(file) ? file : undefined;
+	return undefined;
 }
 
-/** `tedix lane routing`: shows the routing file and what it does. Changes nothing. */
+/** `tedix lane routing` shows the effective policy and local availability. */
 export async function runLaneRouting(
 	args: string[],
 	options: { json?: boolean; workspace?: string; organization?: string } = {},
 ): Promise<number> {
-	const path = routingConfigPath(args);
-	const policy = readRoutingPolicy(path);
+	const env = process.env;
+	const path = routingConfigPath(args, env);
+	const workspace =
+		options.workspace ?? env.TEDIX_WORKSPACE ?? getCurrentWorkspace();
+	const organization = options.organization ?? env.TEDIX_ORGANIZATION;
+	const scope =
+		workspace && organization ? { workspace, organization } : undefined;
+	let current: RunnerPolicyRevision | null = null;
+	let policyError: string | undefined;
+	if (scope) {
+		try {
+			current = await readRunnerPolicy(scope, env);
+		} catch (error) {
+			policyError = String(error);
+		}
+	}
+	const routingSource = path
+		? "machine-override"
+		: current
+			? "organization"
+			: policyError
+				? "unavailable"
+				: "defaults";
+	const policy =
+		!path && current
+			? { ...current.policy.routing, budgetFiles: {} }
+			: readRoutingPolicy(path);
+	const duties = scope
+		? readRunnerDuties(env).filter(
+				(duty) =>
+					duty.enabled &&
+					duty.organization === scope.organization &&
+					duty.workspace === scope.workspace,
+			)
+		: [];
+	const menuOverrides = duties
+		.filter((duty) => duty.runnerMenuOverride)
+		.map((duty) => duty.executor);
+	const routingOverrides = duties.flatMap((duty) =>
+		duty.routingConfig
+			? [{ executor: duty.executor, path: duty.routingConfig }]
+			: [],
+	);
 	const description = describeRoutingPolicy(policy);
 	const settings = policy.rules.flatMap((rule) =>
 		rule.routes
@@ -129,7 +172,6 @@ export async function runLaneRouting(
 				...executionSettings(route.executor, route),
 			})),
 	);
-	const env = process.env;
 	const tools = await Promise.all(
 		toolAvailability().map(async (tool) => {
 			if (tool.executor === "thread-host") {
@@ -173,10 +215,6 @@ export async function runLaneRouting(
 				}
 			}
 			if (tool.executor !== "tedi") return tool;
-			const scope =
-				options.workspace && options.organization
-					? { workspace: options.workspace, organization: options.organization }
-					: undefined;
 			let slug = policy.tedi;
 			if (!slug) {
 				try {
@@ -202,19 +240,42 @@ export async function runLaneRouting(
 		console.log(
 			JSON.stringify({
 				path: path ?? null,
+				routingSource,
+				revision: current?.revision ?? null,
+				updatedBy: current?.updatedBy ?? null,
+				updatedAt: current?.updatedAt ?? null,
+				runnerMenu: current?.policy.runners ?? null,
+				runnerMenuOverrides: menuOverrides,
+				routingOverrides,
+				policyError,
 				policy,
 				description,
 				settings,
 				tools,
 			}),
 		);
-		return 0;
+		return policyError ? 1 : 0;
 	}
-	console.log(
-		path
-			? `Routing file: ${path}\nEdit it to change which agent takes which tasks; runners reload valid changes before dispatching new Work.\n`
-			: "No routing file is set. Each runner takes only the tasks assigned to its own agent.\n",
-	);
+	if (path) console.log(`Routing machine override: ${path}`);
+	else if (current)
+		console.log(`Routing from organization revision ${current.revision}`);
+	else if (!policyError) console.log("Routing from defaults");
+	if (current) {
+		console.log(
+			`Organization revision ${current.revision}, saved by ${current.updatedBy} at ${current.updatedAt}`,
+		);
+		console.log(
+			`Organization runner menu: ${current.policy.runners.join(", ") || "empty"}`,
+		);
+	}
+	for (const override of routingOverrides)
+		console.log(
+			`${override.executor} routing machine override: ${override.path}`,
+		);
+	if (menuOverrides.length)
+		console.log(`Runner menu machine overrides: ${menuOverrides.join(", ")}`);
+	if (policyError)
+		console.error(`Could not read organization runner policy: ${policyError}`);
 	for (const line of description) console.log(`- ${line}`);
 	console.log("\nExecution settings:");
 	for (const route of settings)
@@ -226,5 +287,5 @@ export async function runLaneRouting(
 		console.log(`- ${tool.description}`);
 		if (tool.usage) console.log(`  ${tool.usage}`);
 	}
-	return 0;
+	return policyError ? 1 : 0;
 }

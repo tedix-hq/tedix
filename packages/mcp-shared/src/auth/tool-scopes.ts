@@ -592,6 +592,9 @@ const TEDI_WORK_ITEM_TOOL_NAME_RE = /(^|_)work_items?(_|$)/;
 const TEDI_WORK_BOARD_TOOL_NAMES = new Set([
 	"complete_work_item",
 	"get_runner_rules",
+	"get_runner_policy",
+	"list_runner_policy_revisions",
+	"set_runner_policy",
 	"heartbeat_work_attempt",
 	"list_dispatcher_health",
 	"list_work_attempts",

@@ -77,6 +77,15 @@ const REPORT_DISPATCHER_HEALTH_SCHEMA = zodToToolInputJsonSchema(
 const LIST_DISPATCHER_HEALTH_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(dispatcherHealthContract.list),
 );
+const GET_RUNNER_POLICY_SCHEMA = zodToToolInputJsonSchema(
+	procedureInputSchema(dispatcherHealthContract.getRunnerPolicy),
+);
+const LIST_RUNNER_POLICY_REVISIONS_SCHEMA = zodToToolInputJsonSchema(
+	procedureInputSchema(dispatcherHealthContract.listRunnerPolicyRevisions),
+);
+const SET_RUNNER_POLICY_SCHEMA = zodToToolInputJsonSchema(
+	procedureInputSchema(dispatcherHealthContract.setRunnerPolicy),
+);
 const GET_RUNNER_RULES_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(dispatcherHealthContract.getRunnerRules),
 );
@@ -133,6 +142,33 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		inputSchema: LIST_DISPATCHER_HEALTH_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "dispatcherHealth/list",
+		includeTediIdParam: false,
+	},
+	{
+		name: "get_runner_policy",
+		remoteName: "get_runner_policy",
+		description: "Read the organization's current runner policy.",
+		inputSchema: GET_RUNNER_POLICY_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "dispatcherHealth/getRunnerPolicy",
+		includeTediIdParam: false,
+	},
+	{
+		name: "list_runner_policy_revisions",
+		remoteName: "list_runner_policy_revisions",
+		description: "List runner policy revisions and who saved them and when.",
+		inputSchema: LIST_RUNNER_POLICY_REVISIONS_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "dispatcherHealth/listRunnerPolicyRevisions",
+		includeTediIdParam: false,
+	},
+	{
+		name: "set_runner_policy",
+		remoteName: "set_runner_policy",
+		description: "Save the organization's runner policy as an owner.",
+		inputSchema: SET_RUNNER_POLICY_SCHEMA,
+		annotations: MUTATING,
+		rpcEndpoint: "dispatcherHealth/setRunnerPolicy",
 		includeTediIdParam: false,
 	},
 	{

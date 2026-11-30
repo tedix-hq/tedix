@@ -6947,6 +6947,382 @@
 			"includeTediIdParam": false
 		},
 		{
+			"name": "get_runner_policy",
+			"remoteName": "get_runner_policy",
+			"description": "Read the organization's current runner policy.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "dispatcherHealth/getRunnerPolicy",
+			"includeTediIdParam": false
+		},
+		{
+			"name": "list_runner_policy_revisions",
+			"remoteName": "list_runner_policy_revisions",
+			"description": "List runner policy revisions and who saved them and when.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"beforeRevision": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "dispatcherHealth/listRunnerPolicyRevisions",
+			"includeTediIdParam": false
+		},
+		{
+			"name": "set_runner_policy",
+			"remoteName": "set_runner_policy",
+			"description": "Save the organization's runner policy as an owner.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"expectedRevision": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 2147483646
+					},
+					"policy": {
+						"type": "object",
+						"properties": {
+							"routing": {
+								"type": "object",
+								"properties": {
+									"version": {
+										"type": "number",
+										"const": 1
+									},
+									"nearLimitPercent": {
+										"type": "number",
+										"minimum": 0,
+										"maximum": 100
+									},
+									"signalMaxAgeMs": {
+										"type": "number",
+										"exclusiveMinimum": 0
+									},
+									"rules": {
+										"minItems": 1,
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"name": {
+													"type": "string",
+													"minLength": 1
+												},
+												"description": {
+													"type": "string",
+													"maxLength": 300
+												},
+												"tags": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"sizes": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"risks": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"complexities": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"priorities": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"dueWithinMinutes": {
+													"type": "number",
+													"exclusiveMinimum": 0
+												},
+												"routes": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"executor": {
+																"type": "string",
+																"enum": [
+																	"codex",
+																	"claude-code",
+																	"cursor",
+																	"opencode",
+																	"devin",
+																	"thread-host",
+																	"tedi"
+																]
+															},
+															"model": {
+																"type": "string",
+																"minLength": 1
+															},
+															"limits": {
+																"type": "object",
+																"properties": {
+																	"maxTurns": {
+																		"type": "integer",
+																		"exclusiveMinimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	"timeoutSec": {
+																		"type": "number",
+																		"exclusiveMinimum": 0
+																	},
+																	"maxCostUsd": {
+																		"type": "number",
+																		"exclusiveMinimum": 0
+																	},
+																	"usdPerMillionTokens": {
+																		"type": "number",
+																		"exclusiveMinimum": 0
+																	}
+																},
+																"additionalProperties": false
+															},
+															"effort": {
+																"type": "string",
+																"enum": [
+																	"none",
+																	"minimal",
+																	"low",
+																	"medium",
+																	"high",
+																	"xhigh",
+																	"max",
+																	"model-default"
+																]
+															},
+															"permission": {
+																"type": "object",
+																"properties": {
+																	"sandbox": {
+																		"type": "string",
+																		"enum": [
+																			"read-only",
+																			"workspace-write",
+																			"danger-full-access"
+																		]
+																	},
+																	"approval": {
+																		"type": "string",
+																		"enum": [
+																			"untrusted",
+																			"on-failure",
+																			"on-request",
+																			"never"
+																		]
+																	},
+																	"mode": {
+																		"type": "string",
+																		"minLength": 1
+																	}
+																},
+																"additionalProperties": false
+															},
+															"capabilities": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"minLength": 1
+																}
+															},
+															"options": {
+																"type": "object",
+																"propertyNames": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"additionalProperties": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"minLength": 1
+																		},
+																		{
+																			"type": "boolean"
+																		}
+																	]
+																}
+															}
+														},
+														"required": ["executor"],
+														"additionalProperties": false
+													}
+												}
+											},
+											"required": ["name", "tags", "sizes", "risks", "routes"],
+											"additionalProperties": false
+										}
+									},
+									"decide": {
+										"type": "string",
+										"enum": ["clef", "rules"]
+									},
+									"tools": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string",
+											"enum": [
+												"codex",
+												"claude-code",
+												"cursor",
+												"opencode",
+												"devin",
+												"thread-host",
+												"tedi"
+											]
+										},
+										"additionalProperties": {
+											"type": "object",
+											"properties": {
+												"strengths": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 300
+												},
+												"examples": {
+													"maxItems": 5,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"maxRunning": {
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": ["strengths"],
+											"additionalProperties": false
+										}
+									},
+									"decideModel": {
+										"type": "string",
+										"enum": [
+											"typesafe/jev",
+											"@cf/cloudflare/clef",
+											"@cf/cloudflare/clef-flash"
+										]
+									},
+									"clefMinConfidence": {
+										"type": "number",
+										"minimum": 0,
+										"maximum": 1
+									},
+									"explorationShare": {
+										"type": "number",
+										"minimum": 0,
+										"maximum": 1
+									},
+									"opencodeModel": {
+										"type": "string",
+										"pattern": "^[^/\\s]+\\/[^\\s]+$"
+									},
+									"tedi": {
+										"type": "string",
+										"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+									},
+									"workModels": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"workItemId": {
+													"type": "string",
+													"format": "uuid",
+													"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+												},
+												"executor": {
+													"type": "string",
+													"enum": [
+														"codex",
+														"claude-code",
+														"cursor",
+														"opencode",
+														"devin",
+														"thread-host",
+														"tedi"
+													]
+												},
+												"model": {
+													"type": "string",
+													"minLength": 1
+												}
+											},
+											"required": ["workItemId", "executor", "model"],
+											"additionalProperties": false
+										}
+									}
+								},
+								"required": [
+									"version",
+									"nearLimitPercent",
+									"signalMaxAgeMs",
+									"rules"
+								],
+								"additionalProperties": false
+							},
+							"runners": {
+								"maxItems": 8,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"codex",
+										"claude-code",
+										"cursor",
+										"opencode",
+										"devin",
+										"thread-host",
+										"tedi",
+										"any-local"
+									]
+								}
+							}
+						},
+						"required": ["routing", "runners"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["expectedRevision", "policy"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false
+			},
+			"rpcEndpoint": "dispatcherHealth/setRunnerPolicy",
+			"includeTediIdParam": false
+		},
+		{
 			"name": "get_runner_rules",
 			"remoteName": "get_runner_rules",
 			"description": "Read the runner rules every organization inherits: the text each local runner briefs its runs with, and its published version. An organization's own rules skill adds to it.",

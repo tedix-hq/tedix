@@ -1,3 +1,7 @@
+import type {
+	LaneExecutionSettings,
+	RunnerPolicyRevision,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import {
 	mkdtempSync,
@@ -14,7 +18,6 @@ import {
 	type DispatchItem,
 	type ServeOptions,
 } from "./lane-serve";
-import type { LaneExecutionSettings } from "./lane-execution-settings";
 import type { ExecutorBudgets, LocalExecutor } from "./lane-routing";
 import type { RunnerDuty } from "./supervise-runners";
 import { testRoutingPolicy } from "./lane-routing.fixture";
@@ -57,6 +60,9 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	};
 	const control = {
 		budgets: {} as ExecutorBudgets,
+		policy: undefined as
+			| ((organization: string) => RunnerPolicyRevision | null)
+			| undefined,
 		preflightFailures: {} as Partial<Record<LocalExecutor, string>>,
 		message: "Verified",
 		nativeError: undefined as Error | undefined,
@@ -166,6 +172,12 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			},
 			cli: async <T>(args: string[], env: NodeJS.ProcessEnv): Promise<T> => {
 				const verb = args[5]!;
+				if (verb === "runner-policy-get")
+					return {
+						current:
+							control.policy?.(args[args.indexOf("--organization") + 1]!) ??
+							null,
+					} as T;
 				control.events.push(verb);
 				let response: unknown = {};
 				if (verb === "dispatch-list") {
@@ -310,6 +322,62 @@ it("retains unconfigured automatic Work without native allocation or admission",
 	expect(receipt.phase).toBe("deferred");
 	expect(receipt.note).toContain("--routing-config");
 });
+it("applies an organization policy edit on the next poll without crossing organizations", async () => {
+	const f = fixture(false);
+	const makeRevision = (
+		revision: number,
+		executor: "codex" | "claude-code",
+	): RunnerPolicyRevision => ({
+		revision,
+		updatedAt: "2026-11-30T12:20:00.000Z",
+		updatedBy: "owner",
+		policy: {
+			routing: {
+				version: 1,
+				nearLimitPercent: 10,
+				signalMaxAgeMs: 300_000,
+				rules: [
+					{
+						name: "default",
+						tags: [],
+						sizes: [],
+						risks: [],
+						routes: [{ executor }],
+					},
+				],
+			},
+			runners: ["any-local"],
+		},
+	});
+	let acme = makeRevision(1, "codex");
+	const other = makeRevision(1, "claude-code");
+	f.control.policy = (organization) =>
+		organization === "org_acme" ? acme : other;
+	const primary = f.create();
+	const secondary = f.create(
+		{ scope: ["--workspace", "acme", "--organization", "org_other"] },
+		join(f.dir, "other"),
+	);
+	await primary.tick();
+	await primary.drain();
+	await secondary.tick();
+	await secondary.drain();
+	expect(f.control.threads.map(({ executor }) => executor)).toEqual([
+		"codex",
+		"claude-code",
+	]);
+
+	acme = makeRevision(2, "claude-code");
+	f.control.items = [{ ...f.item, id: "11111111-1111-4111-8111-111111111112" }];
+	await primary.tick();
+	await primary.drain();
+	expect(f.control.threads.map(({ executor }) => executor)).toEqual([
+		"codex",
+		"claude-code",
+		"claude-code",
+	]);
+});
+
 it("passes the fallback route settings to native preparation and launch", async () => {
 	const settings = { effort: "high", permission: { mode: "dontAsk" } } as const;
 	const { control, create } = fixture(true, settings);

@@ -1,147 +1,21 @@
-import {
-	effortSchema,
-	permissionSchema,
-	executionSettings,
-} from "./lane-execution-settings";
 import * as z from "zod";
 import { createHash } from "node:crypto";
-import { laneLimitsSchema } from "./lane-limits";
-import { DecisionModelSchema } from "@tedix/api-contract/schemas/jev";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { ThreadHostStatus } from "./thread-host";
 import {
-	threadHostOptionsSchema,
+	executionSettings,
+	executorSchema,
+	localExecutors,
 	parseThreadHostModel,
-	type ThreadHostStatus,
-} from "./thread-host";
+	routingPolicySchema,
+	type LocalExecutor,
+	type RoutingPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
 
-export const localExecutors = [
-	"codex",
-	"claude-code",
-	"cursor",
-	"opencode",
-	"devin",
-	"thread-host",
-	"tedi",
-] as const;
-export type LocalExecutor = (typeof localExecutors)[number];
-const executorSchema = z.enum(localExecutors);
-export const tediSlugSchema = z
-	.string()
-	.trim()
-	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-export const routingPolicySchema = z.strictObject({
-	version: z.literal(1),
-	nearLimitPercent: z.number().min(0).max(100),
-	signalMaxAgeMs: z.number().positive(),
-	rules: z
-		.array(
-			z.strictObject({
-				name: z.string().min(1),
-				/** Why this rule exists, in the owner's words; shown with the rule. */
-				description: z.string().max(300).optional(),
-				tags: z.array(z.string()),
-				sizes: z.array(z.string()),
-				risks: z.array(z.string()),
-				complexities: z.array(z.string()).optional(),
-				priorities: z.array(z.string()).optional(),
-				dueWithinMinutes: z.number().positive().optional(),
-				routes: z.array(
-					z
-						.strictObject({
-							executor: executorSchema,
-							model: z.string().min(1).optional(),
-							limits: laneLimitsSchema.optional(),
-							effort: effortSchema.optional(),
-							permission: permissionSchema.optional(),
-							capabilities: z.array(z.string().min(1)).optional(),
-							options: threadHostOptionsSchema.optional(),
-						})
-						.superRefine((route, context) => {
-							try {
-								executionSettings(route.executor, route);
-								if (route.executor === "thread-host")
-									parseThreadHostModel(route.model);
-								else if (route.options)
-									throw new Error(
-										"Model options are supported only by thread hosts",
-									);
-							} catch (error) {
-								context.addIssue({ code: "custom", message: String(error) });
-							}
-						}),
-				),
-			}),
-		)
-		.min(1),
-	budgetFiles: z.partialRecord(executorSchema, z.array(z.string())),
-	/**
-	 * Who picks the tool for a task that is not kept on one: "clef" asks the
-	 * Clef decision model among the tools available now, with the rules as
-	 * the backup; "rules" uses the rules alone. Default "clef".
-	 */
-	decide: z.enum(["clef", "rules"]).optional(),
-	/** Each tool's strengths in the owner's words, offered to Clef. */
-	tools: z
-		.partialRecord(
-			executorSchema,
-			z.strictObject({
-				strengths: z.string().min(1).max(300),
-				/** Titles of tasks this tool did well, shown to the decision model. */
-				examples: z.array(z.string().min(1).max(200)).max(5).optional(),
-				/** Never offered while it runs this many tasks on this Mac. */
-				maxRunning: z.number().int().positive().optional(),
-			}),
-		)
-		.optional(),
-	/** The decision model: Clef (default: the organization's) or Jev. */
-	decideModel: DecisionModelSchema.optional(),
-	/**
-	 * Below this probability for its pick (among the offered tools) the rules
-	 * decide. Default 0.35; four tools at random would be 0.25 each.
-	 */
-	clefMinConfidence: z.number().min(0).max(1).optional(),
-	/**
-	 * Share of comparable low and medium risk tasks sent to a different
-	 * eligible agent than the rules' top pick, so every agent is measured on
-	 * the same kinds of work. Default 0.15; 0 turns exploration off. Never
-	 * applies to high or critical risk work or items pinned to one agent.
-	 */
-	explorationShare: z.number().min(0).max(1).optional(),
-	opencodeModel: z
-		.string()
-		.regex(/^[^/\s]+\/[^\s]+$/)
-		.optional(),
-	tedi: tediSlugSchema.optional(),
-	/**
-	 * Exact native model pins for individual Work items. An entry applies
-	 * only when the Work item id and the assigned executor both match; a
-	 * pinned item never runs another executor's model, on allocation or on
-	 * resume.
-	 */
-	workModels: z
-		.array(
-			z.strictObject({
-				workItemId: z.uuid(),
-				executor: executorSchema,
-				model: z.string().min(1),
-			}),
-		)
-		.superRefine((pins, context) => {
-			const seen = new Set<string>();
-			for (const pin of pins) {
-				const key = `${pin.workItemId} on ${pin.executor}`;
-				if (seen.has(key))
-					context.addIssue({
-						code: "custom",
-						message: `Duplicate model pin for ${key}`,
-					});
-				seen.add(key);
-			}
-		})
-		.optional(),
-});
-export type RoutingPolicy = z.infer<typeof routingPolicySchema>;
+export { localExecutors };
+export type { LocalExecutor, RoutingPolicy };
+
 export const defaultRoutingPolicy: RoutingPolicy = {
 	version: 1,
 	nearLimitPercent: 10,
@@ -808,7 +682,7 @@ export function routeLocalWork(
 					];
 	if (primary.length === 0)
 		throw new Error(
-			`No routes configured for ${rule.name}; use --routing-config or TEDIX_LANE_ROUTING_CONFIG to choose executors and models`,
+			`No routes configured for ${rule.name}; set an organization runner policy or pass --routing-config for a machine override`,
 		);
 	// Exact Work+executor model pins; Work without a pin routes as before.
 	const pins = work.required

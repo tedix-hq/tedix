@@ -660,9 +660,30 @@ Rules match `metadata.tags`, `metadata.size` or Work's `riskLevel`, in order,
 with the last rule as the default. Within a rule, routes are tried in order: an
 agent that is busy, out of budget or failing passes the task to the next one.
 An empty route list pauses automatic assignments for that rule. A rule may carry
-a `description` in your own words. `tedix lane routing` prints the file runners
-use and which tool takes which tasks, in plain words (`--json` adds the parsed
-policy and resolved execution settings); it changes nothing.
+a `description` in your own words. `tedix lane routing` shows the policy source,
+revision, and execution settings. Use the same workspace and organization selectors
+as the lane.
+
+An organization owner can edit the shared policy with these CLI commands:
+
+```sh
+tedix -w connect --organization org_example work runner-policy-get --json
+tedix -w connect --organization org_example work runner-policy-set --input @runner-policy.json
+tedix -w connect --organization org_example work runner-policy-history
+```
+
+The save input contains `expectedRevision` (0 for the first save) and a `policy`
+object with `routing` and `runners`. Use the routing object shown above without
+`budgetFiles`, which contains machine paths. Set `runners` to the executor names
+enabled across the organization, such as `["codex", "any-local"]`. Enroll each
+machine's runners and repository paths with `lane serve --install`. The supervisor
+applies the organization menu to those enrollments. Before the first organization
+revision it uses the local enrollments.
+
+Lanes read changes at their next poll. Use `--routing-config` or
+`TEDIX_LANE_ROUTING_CONFIG` to select a machine's routing override explicitly.
+Set `runnerMenuOverride: true` on a local supervisor duty to keep an enrolled
+runner enabled on that machine when the organization menu omits it.
 
 Each route can set `effort` and `permission`. For example:
 

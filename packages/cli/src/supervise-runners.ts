@@ -1,3 +1,4 @@
+import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-policy";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -17,8 +18,13 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
+import {
+	readRunnerPolicy,
+	runnerOnMenu,
+	RunnerPolicyCache,
+} from "./runner-policy-client";
 import { laneChildEnv } from "./lane-child-env";
-import { localExecutors, tediSlugSchema } from "./lane-routing";
+import { localExecutors } from "./lane-routing";
 import { selfCommand } from "./shared";
 import { alive, configDir, supervisorLog } from "./supervise-drivers";
 import {
@@ -170,6 +176,8 @@ const runnerSchema = z.object({
 	coordinated: z.boolean().default(false),
 	acceptProposed: z.boolean().default(false),
 	enabled: z.boolean().default(true),
+	/** Keep this enrolled runner enabled on this machine even if the organization omits it. */
+	runnerMenuOverride: z.boolean().optional(),
 	/** The name a tedi uses for this machine; the host name when unset. */
 	machineName: text.max(100).optional(),
 	/**
@@ -374,6 +382,7 @@ export function writeRunnerDuty(
 	if (index >= 0)
 		runners[index] = {
 			machineName: runners[index]!.machineName,
+			runnerMenuOverride: runners[index]!.runnerMenuOverride,
 			machineWriteMode: runners[index]!.machineWriteMode,
 			...runner,
 		};
@@ -463,6 +472,8 @@ export class RunnerDuties {
 	private readonly exits = new Map<string, number[]>();
 	private readonly restartAt = new Map<string, number>();
 	private configError: string | undefined;
+	private readonly policyCache = new RunnerPolicyCache();
+	private readonly policyErrors = new Map<string, string>();
 	private readonly reported = new Set<string>();
 	private checkedAt = 0;
 	private awakeAt = 0;
@@ -535,6 +546,38 @@ export class RunnerDuties {
 		}));
 	}
 
+	/** Refresh each enrolled organization independently. A failed read keeps its menu. */
+	async refreshPolicies(read = readRunnerPolicy): Promise<void> {
+		const scopes = new Map(
+			readRunnerDuties(this.deps.env).map(({ organization, workspace }) => [
+				JSON.stringify([workspace, organization]),
+				{ organization, workspace },
+			]),
+		);
+		await Promise.all(
+			[...scopes].map(async ([key, scope]) => {
+				const previous = this.policyCache.get(scope);
+				try {
+					const current = await this.policyCache.refresh(scope, () =>
+						read(scope, this.deps.env),
+					);
+					this.policyErrors.delete(key);
+					if (previous?.revision === current?.revision) return;
+					this.log(
+						`${scope.organization} runner menu: ${current ? `organization revision ${current.revision}` : "local enrollment"}`,
+					);
+				} catch (error) {
+					const detail = String(error);
+					if (this.policyErrors.get(key) !== detail)
+						this.log(
+							`${scope.organization} runner policy unavailable; keeping current menu: ${detail}`,
+						);
+					this.policyErrors.set(key, detail);
+				}
+			}),
+		);
+	}
+
 	/** Starts missing dispatchers, notes exits, stops removed ones. */
 	tick(): void {
 		let runners: RunnerDuty[];
@@ -550,17 +593,22 @@ export class RunnerDuties {
 			this.configError = message;
 			return;
 		}
+		const onMenu = (runner: RunnerDuty) =>
+			runnerOnMenu(runner, this.policyCache.get(runner));
 		const wanted = new Map(
 			runners
-				.filter((runner) => runner.enabled)
+				.filter((runner) => runner.enabled && onMenu(runner))
 				.map((runner) => [runnerKey(runner), runner]),
 		);
 		for (const runner of runners)
 			capRunnerLog(runnerLogPath(this.deps.env, runner));
+		const enrolled = new Set(runners.map(runnerKey));
 		for (const [key, entry] of this.running) {
 			if (wanted.has(key)) continue;
 			this.log(
-				`${entry.runner.executor} removed from ${RUNNERS_FILE}; stopping`,
+				enrolled.has(key)
+					? `${entry.runner.executor} no longer enabled for this machine; stopping`
+					: `${entry.runner.executor} removed from ${RUNNERS_FILE}; stopping`,
 			);
 			this.stopOne(key, entry);
 		}
@@ -568,14 +616,29 @@ export class RunnerDuties {
 		if (this.checkedAt && now - this.checkedAt > CHECK_GAP_MS)
 			this.awakeAt = now;
 		this.checkedAt = now;
-		for (const runner of runners.filter((row) => !row.enabled))
+		for (const runner of runners.filter((row) => !row.enabled || !onMenu(row)))
 			this.record(
 				runner,
-				{ state: "stopped", retryAt: null, lastProblem: "Runner disabled" },
+				{
+					state: "stopped",
+					retryAt: null,
+					lastProblem: runner.enabled
+						? "Excluded from organization runner menu"
+						: "Runner disabled on this machine",
+				},
 				now,
 			);
 		for (const [key, runner] of wanted) {
 			const entry = this.running.get(key);
+			if (
+				runner.runnerMenuOverride &&
+				!this.reported.has(`menu-override:${key}`)
+			) {
+				this.log(
+					`${runner.organization} ${runner.executor}: runner menu machine override`,
+				);
+				this.reported.add(`menu-override:${key}`);
+			}
 			if (entry) {
 				if (
 					entry.child ||

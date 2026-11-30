@@ -1,3 +1,4 @@
+import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-policy";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -9,7 +10,6 @@ import { resolveStoredLoginAuth } from "./auth-resolve";
 import { resolveCodeResult } from "./code-result";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
-import { tediSlugSchema } from "./lane-routing";
 import { machineWriteUnavailable } from "./lane-machine-tools";
 import { machineWorkspaceFolder } from "./lane-machine-workspaces";
 import { parseOptions } from "./options";

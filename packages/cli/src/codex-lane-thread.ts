@@ -1,8 +1,8 @@
 import {
 	executionSettings,
-	executionFlags,
 	type LaneExecutionSettings,
-} from "./lane-execution-settings";
+} from "@tedix/api-contract/schemas/runner-policy";
+import { executionFlags } from "./lane-execution-settings";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

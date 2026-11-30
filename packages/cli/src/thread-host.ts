@@ -1,27 +1,8 @@
 import { join } from "node:path";
-import { z } from "zod";
-
-export const threadHostOptionsSchema = z.record(
-	z.string().min(1),
-	z.union([z.string().min(1), z.boolean()]),
-);
+import type { z } from "zod";
+import type { threadHostOptionsSchema } from "@tedix/api-contract/schemas/runner-policy";
 
 type ThreadHostOptions = z.infer<typeof threadHostOptionsSchema>;
-
-export function parseThreadHostModel(value: string | undefined) {
-	const separator = value?.indexOf("/") ?? -1;
-	const provider = value?.slice(0, separator);
-	const model = value?.slice(separator + 1);
-	if (
-		separator <= 0 ||
-		!provider ||
-		!/^[\w.-]{1,80}$/.test(provider) ||
-		!model ||
-		/\s/.test(model)
-	)
-		throw new Error('Thread host routes need model "provider-instance/model"');
-	return { provider, model };
-}
 
 export interface ThreadHostTurnReceipt {
 	marker: string;

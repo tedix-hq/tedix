@@ -1241,9 +1241,29 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		let stopped = false;
 		// Runners are checked on their own clock: a slow question or lead pass
 		// must not delay restarting a hung runner.
+		let policyRefresh: Promise<void> | undefined;
 		const checkRunners = () => {
 			try {
-				runners?.tick();
+				policyRefresh ??= runners
+					?.refreshPolicies()
+					.catch((error) =>
+						supervisorLog(
+							env,
+							`runners: policy refresh failed: ${String(error).slice(0, 200)}`,
+						),
+					)
+					.then(() => {
+						if (!stopped) runners.tick();
+					})
+					.finally(() => {
+						policyRefresh = undefined;
+					})
+					.catch((error) =>
+						supervisorLog(
+							env,
+							`runners: tick failed: ${String(error).slice(0, 200)}`,
+						),
+					);
 				machineTools?.tick();
 			} catch (error) {
 				supervisorLog(
@@ -1360,6 +1380,9 @@ export function listRunners(env: NodeJS.ProcessEnv): number {
 			organization: runner.organization,
 			...(runner.project ? { project: runner.project } : {}),
 			enabled: runner.enabled,
+			...(runner.runnerMenuOverride
+				? { runnerMenuSource: "machine override" }
+				: {}),
 			running: pid !== null,
 			pid,
 			log: join(

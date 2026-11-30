@@ -6,6 +6,13 @@ import {
 	ListDispatcherHealthResultSchema,
 	ReportDispatcherHealthInputSchema,
 } from "../schemas/dispatcher-health";
+import {
+	getRunnerPolicyResultSchema,
+	listRunnerPolicyRevisionsInputSchema,
+	listRunnerPolicyRevisionsResultSchema,
+	runnerPolicyRevisionSchema,
+	setRunnerPolicyInputSchema,
+} from "../schemas/runner-policy";
 import { RunnerRulesResultSchema } from "../schemas/runner-rules";
 
 export const dispatcherHealthContract = oc
@@ -27,6 +34,29 @@ export const dispatcherHealthContract = oc
 				summary: "List current dispatcher lane health",
 			})
 			.output(ListDispatcherHealthResultSchema),
+		getRunnerPolicy: oc
+			.route({
+				method: "GET",
+				path: "/runner-policy",
+				summary: "Read the organization's current runner policy",
+			})
+			.output(getRunnerPolicyResultSchema),
+		listRunnerPolicyRevisions: oc
+			.route({
+				method: "GET",
+				path: "/runner-policy/revisions",
+				summary: "List runner policy revisions with who changed them and when",
+			})
+			.input(listRunnerPolicyRevisionsInputSchema)
+			.output(listRunnerPolicyRevisionsResultSchema),
+		setRunnerPolicy: oc
+			.route({
+				method: "POST",
+				path: "/runner-policy",
+				summary: "Save a runner policy revision as an organization owner",
+			})
+			.input(setRunnerPolicyInputSchema)
+			.output(runnerPolicyRevisionSchema),
 		getRunnerRules: oc
 			.route({
 				method: "GET",

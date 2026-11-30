@@ -2085,6 +2085,81 @@ $function$
 			},
 		],
 	}),
+	"20261130122302_runner_policy": Object.freeze({
+		name: "20261130122302_runner_policy",
+		sha256: "8d0eb6e1b707d8fba6a156bb574705a4eb7bf8708c56739014abe01b04ecbc22",
+		statements: [
+			{
+				kind: "table" as const,
+				schema: "public",
+				name: "runner_policy_revisions",
+				columns: [
+					{
+						name: "organization_id",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					},
+					{
+						name: "revision",
+						dataType: "integer",
+						udtSchema: "pg_catalog",
+						udtName: "int4",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					},
+					{
+						name: "policy",
+						dataType: "jsonb",
+						udtSchema: "pg_catalog",
+						udtName: "jsonb",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					},
+					{
+						name: "updated_at",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					},
+					{
+						name: "updated_by",
+						dataType: "text",
+						udtSchema: "pg_catalog",
+						udtName: "text",
+						nullable: false,
+						columnDefault: null,
+						identity: "",
+						generated: "",
+					},
+				],
+				primaryKey: {
+					name: "runner_policy_revisions_pkey",
+					columns: ["organization_id", "revision"],
+				},
+			},
+			{
+				kind: "foreignKey" as const,
+				schema: "public",
+				table: "runner_policy_revisions",
+				name: "runner_policy_revisions_organization_id_organizations_id_fkey",
+				expectedDef:
+					"FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+			},
+		],
+	}),
 });
 
 export function migrationSha256(sql: string): string {

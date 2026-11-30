@@ -283,6 +283,40 @@ describe("running the dispatchers", () => {
 		};
 	}
 
+	test("refreshes each organization's runner menu and preserves explicit machine overrides", async () => {
+		const f = setup();
+		f.write([
+			runner(),
+			runner({ organization: "org_other" }),
+			runner({ executor: "devin", runnerMenuOverride: true }),
+		]);
+		const refresh = (revision: number, open: boolean) =>
+			f.duties.refreshPolicies(async (scope) => ({
+				revision: scope.organization === "org_fixture" ? revision : 1,
+				updatedAt: "2026-11-30T12:20:00.000Z",
+				updatedBy: "owner",
+				policy: {
+					routing: {
+						version: 1,
+						nearLimitPercent: 10,
+						signalMaxAgeMs: 300_000,
+						rules: [],
+					},
+					runners: scope.organization === "org_other" || open ? ["codex"] : [],
+				},
+			}));
+		await refresh(1, true);
+		f.duties.tick();
+		expect(f.duties.status()).toHaveLength(3);
+		await refresh(2, false);
+		f.duties.tick();
+		expect(f.duties.status().map(({ key }) => key)).toEqual([
+			runnerKey(runner({ organization: "org_other" })),
+			runnerKey(runner({ executor: "devin" })),
+		]);
+		expect(f.lines.join("\n")).toContain("runner menu machine override");
+	});
+
 	test("starts each enabled runner once with the lane serve arguments and records its pid", () => {
 		const f = setup();
 		f.write([runner(), runner({ executor: "devin", enabled: false })]);

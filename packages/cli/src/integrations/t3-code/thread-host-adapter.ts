@@ -1,3 +1,4 @@
+import { parseThreadHostModel } from "@tedix/api-contract/schemas/runner-policy";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -6,7 +7,6 @@ import { z } from "zod";
 import { laneChildEnv } from "../../lane-child-env";
 import { laneCommand } from "../../lane-command";
 import {
-	parseThreadHostModel,
 	type ThreadHostAdapter,
 	type ThreadHostTurnReceipt,
 } from "../../thread-host";

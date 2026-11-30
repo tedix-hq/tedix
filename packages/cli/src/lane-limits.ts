@@ -1,18 +1,5 @@
-import * as z from "zod";
+import type { LaneLimits } from "@tedix/api-contract/schemas/runner-policy";
 
-export const laneLimitsSchema = z
-	.strictObject({
-		maxTurns: z.number().int().positive().optional(),
-		timeoutSec: z.number().positive().optional(),
-		maxCostUsd: z.number().positive().optional(),
-		/** Owner-supplied blended estimate, including cached input and output. */
-		usdPerMillionTokens: z.number().positive().optional(),
-	})
-	.refine((limits) => !limits.maxCostUsd || !!limits.usdPerMillionTokens, {
-		message: "maxCostUsd needs usdPerMillionTokens",
-	});
-
-export type LaneLimits = z.infer<typeof laneLimitsSchema>;
 export interface LaneLimitState {
 	startedAt: number;
 	turns: number;

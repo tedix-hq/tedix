@@ -1,0 +1,305 @@
+import * as z from "zod";
+import { DecisionModelSchema } from "./jev";
+
+export const effortSchema = z.enum([
+	"none",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+	"model-default",
+]);
+export const permissionSchema = z.strictObject({
+	sandbox: z
+		.enum(["read-only", "workspace-write", "danger-full-access"])
+		.optional(),
+	approval: z
+		.enum(["untrusted", "on-failure", "on-request", "never"])
+		.optional(),
+	mode: z.string().min(1).optional(),
+});
+export interface LaneExecutionSettings {
+	effort?: z.infer<typeof effortSchema>;
+	permission?: z.infer<typeof permissionSchema>;
+}
+
+/** Resolve once from the route, never from the owner's harness settings. */
+export function executionSettings(
+	executor: string,
+	settings: LaneExecutionSettings = {},
+): LaneExecutionSettings {
+	const effort =
+		settings.effort ??
+		(executor === "devin" || executor === "cursor"
+			? "model-default"
+			: "medium");
+	const permission = settings.permission ?? {};
+	const invalid = (message: string): never => {
+		throw new Error(`${executor}: ${message}`);
+	};
+	if (executor === "codex") {
+		if (["max", "model-default"].includes(effort) || permission.mode)
+			invalid(
+				"unsupported effort or permission mode; use sandbox and approval",
+			);
+		return {
+			effort,
+			permission: {
+				sandbox: permission.sandbox ?? "workspace-write",
+				approval: permission.approval ?? "never",
+			},
+		};
+	}
+	if (permission.sandbox || permission.approval)
+		invalid("sandbox and approval fields are only supported by Codex");
+	if (executor === "claude-code") {
+		if (!["low", "medium", "high", "xhigh", "max"].includes(effort))
+			invalid("unsupported effort");
+		const mode = permission.mode ?? "auto";
+		if (
+			![
+				"default",
+				"acceptEdits",
+				"plan",
+				"auto",
+				"dontAsk",
+				"bypassPermissions",
+			].includes(mode)
+		)
+			invalid("unsupported permission mode");
+		return { effort, permission: { mode } };
+	}
+	if (executor === "opencode") {
+		const mode = permission.mode ?? "auto";
+		if (!["auto", "reject"].includes(mode))
+			invalid("permission mode must be auto or reject");
+		if (effort === "model-default")
+			invalid("choose an explicit model variant as effort");
+		return { effort, permission: { mode } };
+	}
+	if (executor === "cursor") {
+		// Cursor agent has no documented effort flag; the model decides.
+		if (effort !== "model-default")
+			invalid("Cursor has no supported effort launch flag; use model-default");
+		// Headless turns cannot answer approval prompts: default to --force.
+		const mode = permission.mode ?? "force";
+		if (!["force", "default"].includes(mode))
+			invalid("permission mode must be force or default");
+		return { effort, permission: { mode } };
+	}
+	if (executor === "devin") {
+		// Devin exposes thinking levels interactively, but no documented launch override.
+		if (effort !== "model-default")
+			invalid("Devin has no supported effort launch flag; use model-default");
+		const mode = permission.mode ?? "normal";
+		if (
+			!["normal", "accept-edits", "smart", "dangerous", "autonomous"].includes(
+				mode,
+			)
+		)
+			invalid("unsupported permission mode");
+		return { effort, permission: { mode } };
+	}
+	if (settings.effort || settings.permission)
+		invalid("execution settings are not supported");
+	return {};
+}
+
+export const threadHostOptionsSchema = z.record(
+	z.string().min(1),
+	z.union([z.string().min(1), z.boolean()]),
+);
+
+export function parseThreadHostModel(value: string | undefined) {
+	const separator = value?.indexOf("/") ?? -1;
+	const provider = value?.slice(0, separator);
+	const model = value?.slice(separator + 1);
+	if (
+		separator <= 0 ||
+		!provider ||
+		!/^[\w.-]{1,80}$/.test(provider) ||
+		!model ||
+		/\s/.test(model)
+	)
+		throw new Error('Thread host routes need model "provider-instance/model"');
+	return { provider, model };
+}
+
+export const laneLimitsSchema = z
+	.strictObject({
+		maxTurns: z.number().int().positive().optional(),
+		timeoutSec: z.number().positive().optional(),
+		maxCostUsd: z.number().positive().optional(),
+		/** Owner-supplied blended estimate, including cached input and output. */
+		usdPerMillionTokens: z.number().positive().optional(),
+	})
+	.refine((limits) => !limits.maxCostUsd || !!limits.usdPerMillionTokens, {
+		message: "maxCostUsd needs usdPerMillionTokens",
+	});
+
+export type LaneLimits = z.infer<typeof laneLimitsSchema>;
+export const localExecutors = [
+	"codex",
+	"claude-code",
+	"cursor",
+	"opencode",
+	"devin",
+	"thread-host",
+	"tedi",
+] as const;
+export type LocalExecutor = (typeof localExecutors)[number];
+export const executorSchema = z.enum(localExecutors);
+export const tediSlugSchema = z
+	.string()
+	.trim()
+	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export const routingPolicySchema = z.strictObject({
+	version: z.literal(1),
+	nearLimitPercent: z.number().min(0).max(100),
+	signalMaxAgeMs: z.number().positive(),
+	rules: z
+		.array(
+			z.strictObject({
+				name: z.string().min(1),
+				/** Why this rule exists, in the owner's words; shown with the rule. */
+				description: z.string().max(300).optional(),
+				tags: z.array(z.string()),
+				sizes: z.array(z.string()),
+				risks: z.array(z.string()),
+				complexities: z.array(z.string()).optional(),
+				priorities: z.array(z.string()).optional(),
+				dueWithinMinutes: z.number().positive().optional(),
+				routes: z.array(
+					z
+						.strictObject({
+							executor: executorSchema,
+							model: z.string().min(1).optional(),
+							limits: laneLimitsSchema.optional(),
+							effort: effortSchema.optional(),
+							permission: permissionSchema.optional(),
+							capabilities: z.array(z.string().min(1)).optional(),
+							options: threadHostOptionsSchema.optional(),
+						})
+						.superRefine((route, context) => {
+							try {
+								executionSettings(route.executor, route);
+								if (route.executor === "thread-host")
+									parseThreadHostModel(route.model);
+								else if (route.options)
+									throw new Error(
+										"Model options are supported only by thread hosts",
+									);
+							} catch (error) {
+								context.addIssue({ code: "custom", message: String(error) });
+							}
+						}),
+				),
+			}),
+		)
+		.min(1),
+	budgetFiles: z.partialRecord(executorSchema, z.array(z.string())),
+	/**
+	 * Who picks the tool for a task that is not kept on one: "clef" asks the
+	 * Clef decision model among the tools available now, with the rules as
+	 * the backup; "rules" uses the rules alone. Default "clef".
+	 */
+	decide: z.enum(["clef", "rules"]).optional(),
+	/** Each tool's strengths in the owner's words, offered to Clef. */
+	tools: z
+		.partialRecord(
+			executorSchema,
+			z.strictObject({
+				strengths: z.string().min(1).max(300),
+				/** Titles of tasks this tool did well, shown to the decision model. */
+				examples: z.array(z.string().min(1).max(200)).max(5).optional(),
+				/** Never offered while it runs this many tasks on this Mac. */
+				maxRunning: z.number().int().positive().optional(),
+			}),
+		)
+		.optional(),
+	/** The decision model: Clef (default: the organization's) or Jev. */
+	decideModel: DecisionModelSchema.optional(),
+	/**
+	 * Below this probability for its pick (among the offered tools) the rules
+	 * decide. Default 0.35; four tools at random would be 0.25 each.
+	 */
+	clefMinConfidence: z.number().min(0).max(1).optional(),
+	/**
+	 * Share of comparable low and medium risk tasks sent to a different
+	 * eligible agent than the rules' top pick, so every agent is measured on
+	 * the same kinds of work. Default 0.15; 0 turns exploration off. Never
+	 * applies to high or critical risk work or items pinned to one agent.
+	 */
+	explorationShare: z.number().min(0).max(1).optional(),
+	opencodeModel: z
+		.string()
+		.regex(/^[^/\s]+\/[^\s]+$/)
+		.optional(),
+	tedi: tediSlugSchema.optional(),
+	/**
+	 * Exact native model pins for individual Work items. An entry applies
+	 * only when the Work item id and the assigned executor both match; a
+	 * pinned item never runs another executor's model, on allocation or on
+	 * resume.
+	 */
+	workModels: z
+		.array(
+			z.strictObject({
+				workItemId: z.uuid(),
+				executor: executorSchema,
+				model: z.string().min(1),
+			}),
+		)
+		.superRefine((pins, context) => {
+			const seen = new Set<string>();
+			for (const pin of pins) {
+				const key = `${pin.workItemId} on ${pin.executor}`;
+				if (seen.has(key))
+					context.addIssue({
+						code: "custom",
+						message: `Duplicate model pin for ${key}`,
+					});
+				seen.add(key);
+			}
+		})
+		.optional(),
+});
+export type RoutingPolicy = z.infer<typeof routingPolicySchema>;
+
+export const runnerExecutorSchema = z.enum([...localExecutors, "any-local"]);
+export const organizationRunnerPolicySchema = z.strictObject({
+	routing: routingPolicySchema.omit({ budgetFiles: true }),
+	runners: z
+		.array(runnerExecutorSchema)
+		.max(runnerExecutorSchema.options.length)
+		.refine(
+			(runners) => new Set(runners).size === runners.length,
+			"Duplicate runner",
+		),
+});
+export type OrganizationRunnerPolicy = z.infer<
+	typeof organizationRunnerPolicySchema
+>;
+
+export const runnerPolicyRevisionSchema = z.object({
+	revision: z.number().int().positive(),
+	updatedAt: z.iso.datetime(),
+	updatedBy: z.string().min(1),
+	policy: organizationRunnerPolicySchema,
+});
+export type RunnerPolicyRevision = z.infer<typeof runnerPolicyRevisionSchema>;
+export const getRunnerPolicyResultSchema = z.object({
+	current: runnerPolicyRevisionSchema.nullable(),
+});
+export const listRunnerPolicyRevisionsInputSchema = z.strictObject({
+	beforeRevision: z.number().int().positive().optional(),
+});
+export const listRunnerPolicyRevisionsResultSchema = z.object({
+	revisions: z.array(runnerPolicyRevisionSchema),
+});
+export const setRunnerPolicyInputSchema = z.strictObject({
+	expectedRevision: z.number().int().nonnegative().max(2147483646),
+	policy: organizationRunnerPolicySchema,
+});

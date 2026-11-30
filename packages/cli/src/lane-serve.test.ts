@@ -427,6 +427,7 @@ function fixture({
 		},
 		cli: async <T>(args: string[], env: NodeJS.ProcessEnv): Promise<T> => {
 			const verb = args[5]!;
+			if (verb === "runner-policy-get") return { current: null } as T;
 			const inputIndex = args.indexOf("--input");
 			const input =
 				inputIndex < 0 ? undefined : JSON.parse(args[inputIndex + 1]!);

@@ -9,6 +9,16 @@ import {
 } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
+const runnerPolicy = vi.hoisted(() => ({
+	listRunnerPolicyRevisions: vi.fn(),
+	appendRunnerPolicyRevision: vi.fn(),
+}));
+const membership = vi.hoisted(() => ({
+	getRequestOrganizationMembership: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/runner-policy", () => runnerPolicy);
+vi.mock("../org-membership", () => membership);
+
 const mocks = vi.hoisted(() => ({
 	listDispatcherHealthReports: vi.fn(),
 	getDispatcherHealthSettings: vi.fn(),
@@ -71,6 +81,66 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("dispatcher health router", () => {
+	it("saves a revision for the authenticated owner and rejects a non-owner", async () => {
+		const base = context("org-1");
+		const ownerContext = {
+			...base,
+			env: { ...base.env, CORE_STORE: "postgres" },
+			user: { ...base.user!, permissions: ["settings:manage", "tedis:read"] },
+		} as BaseContext;
+		const client = createRouterClient(dispatcherHealthContractRouter, {
+			context: ownerContext,
+		});
+		const input = {
+			expectedRevision: 0,
+			policy: {
+				routing: {
+					version: 1 as const,
+					nearLimitPercent: 10,
+					signalMaxAgeMs: 300_000,
+					rules: [
+						{ name: "default", tags: [], risks: [], sizes: [], routes: [] },
+					],
+				},
+				runners: ["codex" as const],
+			},
+		};
+		runnerPolicy.appendRunnerPolicyRevision.mockReset().mockResolvedValue({
+			revision: 1,
+			policy: input.policy,
+			updatedAt: new Date(NOW).toISOString(),
+			updatedBy: "owner-id",
+		});
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "admin",
+			userId: "owner-id",
+		});
+		await expect(client.setRunnerPolicy(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
+
+		membership.getRequestOrganizationMembership.mockResolvedValue({
+			status: "active",
+			role: "owner",
+			userId: "owner-id",
+		});
+		await expect(client.setRunnerPolicy(input)).resolves.toMatchObject({
+			revision: 1,
+			updatedBy: "owner-id",
+		});
+		expect(runnerPolicy.appendRunnerPolicyRevision).toHaveBeenCalledWith(
+			base.db,
+			{
+				...input,
+				organizationId: "org-1",
+				updatedBy: "owner-id",
+				updatedAt: new Date(NOW).toISOString(),
+			},
+		);
+	});
+
 	it("uses this organization's heartbeat grace for lane freshness", async () => {
 		const client = createRouterClient(dispatcherHealthContractRouter, {
 			context: context("org-1"),

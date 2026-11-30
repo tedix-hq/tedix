@@ -103,6 +103,9 @@ const TEST_ENDPOINTS: Record<string, string> = {
 	report_dispatcher_health: "dispatcherHealth/report",
 	list_dispatcher_health: "dispatcherHealth/list",
 	get_runner_rules: "dispatcherHealth/getRunnerRules",
+	get_runner_policy: "dispatcherHealth/getRunnerPolicy",
+	list_runner_policy_revisions: "dispatcherHealth/listRunnerPolicyRevisions",
+	set_runner_policy: "dispatcherHealth/setRunnerPolicy",
 	list_work_item_cli_rows: "workItems/listCliProjection",
 	accept_work_item: "workItems/accept",
 	add_comment: "workItems/addComment",
@@ -1600,10 +1603,13 @@ describe("factory control verbs", () => {
 		expect(workUsage()).not.toContain("milestone");
 	});
 
-	test("routes dispatcher health through its deployed namespace", async () => {
+	test("routes dispatcher health and runner policy through the dispatcher namespace", async () => {
 		for (const [verb, callable] of [
 			["dispatcher-health-list", "dispatcher.list_dispatcher_health"],
 			["dispatcher-health-record", "dispatcher.report_dispatcher_health"],
+			["runner-policy-get", "dispatcher.get_runner_policy"],
+			["runner-policy-history", "dispatcher.list_runner_policy_revisions"],
+			["runner-policy-set", "dispatcher.set_runner_policy"],
 		] as const) {
 			const { ctx, sources } = makeContext({ input: "{}" });
 			expect(await runWork(verb, ctx)).toBe(0);

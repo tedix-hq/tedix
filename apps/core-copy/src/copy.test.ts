@@ -576,6 +576,33 @@ describe("core-copy worker", () => {
 		CREATE INDEX idx_survives ON organizations (id);`);
 	}
 
+	test("scoped apply verifies the runner policy revision table and its organization fence", async () => {
+		const engine = new PGlite();
+		try {
+			await rolloutTables(engine);
+			const query = pgliteQuery(engine);
+			const only = ["20261130122302_runner_policy"];
+			const result = await applySchema(query, { only });
+			expect(result.applied).toEqual(only);
+			expect(
+				result.migrations[0]?.statements.map(({ kind, outcome }) => [
+					kind,
+					outcome,
+				]),
+			).toEqual([
+				["table", "created"],
+				["foreignKey", "created"],
+			]);
+			expect(
+				(await applySchema(query, { only })).migrations[0]?.statements.map(
+					({ outcome }) => outcome,
+				),
+			).toEqual(["verified", "verified"]);
+		} finally {
+			await engine.close();
+		}
+	});
+
 	test("scoped apply rolls out all three reviewed additive migrations and validates on replay", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {

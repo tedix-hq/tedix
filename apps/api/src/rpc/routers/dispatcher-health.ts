@@ -9,6 +9,13 @@ import {
 	listDispatcherWorkReferences,
 	upsertDispatcherHealthReport,
 } from "@tedix/db/queries/work-items/dispatcher-health";
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { isD1CoreStore } from "@tedix/db/core-store/scope";
+import {
+	appendRunnerPolicyRevision,
+	listRunnerPolicyRevisions,
+} from "@tedix/db/queries/runner-policy";
+import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { machineReporterAccount } from "./machines-principal";
 import { type BaseContext, withAuth, withAuthorization } from "../orpc";
@@ -85,6 +92,72 @@ const rulesProcedure = os.getRunnerRules
 	.handler(async ({ context }) => {
 		requireOrgId(context);
 		return { rules: await getRunnerRules(context.db) };
+	});
+
+const getRunnerPolicy = os.getRunnerPolicy
+	.use(withAuthorization("tedis:read", "work:read"))
+	.handler(async ({ context }) => {
+		const organizationId = requireOrgId(context);
+		if (isD1CoreStore(context.env)) return { current: null };
+		const [current] = await listRunnerPolicyRevisions(
+			context.db,
+			organizationId,
+			1,
+		);
+		return { current: current ?? null };
+	});
+
+const policyHistory = os.listRunnerPolicyRevisions
+	.use(withAuthorization("tedis:read", "work:read"))
+	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(context);
+		if (isD1CoreStore(context.env)) return { revisions: [] };
+		return {
+			revisions: await listRunnerPolicyRevisions(
+				context.db,
+				organizationId,
+				20,
+				input.beforeRevision,
+			),
+		};
+	});
+
+const setRunnerPolicy = os.setRunnerPolicy
+	.use(withAuthorization("settings:manage", "work:write"))
+	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(context);
+		const subject = context.user?.sub;
+		const member =
+			context.authType === "user" && subject
+				? await getRequestOrganizationMembership(
+						context,
+						organizationId,
+						subject,
+						{
+							canonicalUserId: context.userId ?? undefined,
+						},
+					)
+				: null;
+		if (!subject || member?.status !== "active" || member.role !== "owner")
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "Only an organization owner can change runner policy",
+			});
+		if (isD1CoreStore(context.env))
+			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+				message: "Runner policy requires the Postgres core store",
+			});
+		const revision = await appendRunnerPolicyRevision(context.db, {
+			organizationId,
+			...input,
+			updatedAt: new Date().toISOString(),
+			updatedBy: member.userId ?? subject,
+		});
+		if (!revision)
+			throw baseErrorConstructors.CONFLICT({
+				message:
+					"Runner policy changed. Read its current revision before saving again.",
+			});
+		return revision;
 	});
 
 const listProcedure = os.list
@@ -204,4 +277,7 @@ export const dispatcherHealthContractRouter = os.router({
 	report: reportProcedure,
 	list: listProcedure,
 	getRunnerRules: rulesProcedure,
+	getRunnerPolicy,
+	listRunnerPolicyRevisions: policyHistory,
+	setRunnerPolicy,
 });

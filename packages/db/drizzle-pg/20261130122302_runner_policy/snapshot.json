@@ -1,0 +1,159 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "db3138d5-d84d-4afc-a108-49b2da6b0f0e",
+	"prevIds": ["fea32236-eef4-46f1-bcbe-2837612b122d"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "runner_policy_revisions"],
+			"writes": [
+				"s|tbl|public.runner_policy_revisions",
+				"n|tbl|public.runner_policy_revisions",
+				"e|tbl|public.runner_policy_revisions",
+				"n|rel|public.runner_policy_revisions",
+				"n|type|public.runner_policy_revisions",
+				"n|rel|public.runner_policy_revisions_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "runner_policy_revisions"],
+			"writes": [
+				"s|fk|public.runner_policy_revisions.runner_policy_revisions_organization_id_organizations_id_fkey",
+				"n|fk|public.runner_policy_revisions.runner_policy_revisions_organization_id_organizations_id_fkey",
+				"e|fk|public.runner_policy_revisions.runner_policy_revisions_organization_id_organizations_id_fkey",
+				"n|con|public.runner_policy_revisions.runner_policy_revisions_organization_id_organizations_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.runner_policy_revisions",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.runner_policy_revisions.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "runner_policy_revisions",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runner_policy_revisions",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runner_policy_revisions",
+				"name": "revision",
+				"type": "integer",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runner_policy_revisions",
+				"name": "policy",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runner_policy_revisions",
+				"name": "updated_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runner_policy_revisions",
+				"name": "updated_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runner_policy_revisions",
+				"name": "runner_policy_revisions_organization_id_organizations_id_fkey",
+				"nameExplicit": false,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runner_policy_revisions",
+				"name": "runner_policy_revisions_pkey",
+				"columns": ["organization_id", "revision"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

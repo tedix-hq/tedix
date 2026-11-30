@@ -1,10 +1,10 @@
+import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-policy";
 import { describe, expect, it } from "bun:test";
 import {
 	describeRoutingPolicy,
 	describeUsage,
 	nearUsageLimit,
 	routeLocalWork,
-	routingPolicySchema,
 	executorBackoff,
 	backoffEta,
 	isProviderAuthFailure,

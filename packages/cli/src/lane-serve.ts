@@ -1,5 +1,10 @@
+import {
+	type LaneExecutionSettings,
+	tediSlugSchema,
+	laneLimitsSchema,
+	type LaneLimits,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { DispatchReadTrace } from "./dispatch-read-trace";
-import type { LaneExecutionSettings } from "./lane-execution-settings";
 import {
 	WorkItemWaitCursorSchema as WorkWaitCursorSchema,
 	WorkWaitResultSchema,
@@ -96,7 +101,6 @@ import { laneReservedActions, userPresenceStep } from "./lane-reserved-actions";
 import { cachedExecutorBudgets } from "./lane-budget";
 import {
 	localExecutors,
-	tediSlugSchema,
 	parseRoutingPolicy,
 	readRoutingPolicy,
 	routeLocalWork,
@@ -124,7 +128,12 @@ import {
 } from "./thread-host";
 import { writeLaneExternalAgentCredential } from "./external-agent";
 import { cachedExecutorProbe, probeTediLane } from "./lane-executor-probe";
-import { routingConfigPath, toolAvailability } from "./lane-routing-command";
+import { toolAvailability } from "./lane-routing-command";
+import {
+	getRunnerPolicyResultSchema,
+	type RunnerPolicyRevision,
+} from "@tedix/api-contract/schemas/runner-policy";
+import { runnerOnMenu } from "./runner-policy-client";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import {
 	createCodexLaneThread,
@@ -162,11 +171,7 @@ import { newerInstalledVersion } from "./update";
 import { inDarkWake } from "./oauth-provider";
 import { lastLaneOutputTurn } from "./lane-output";
 import { runLaneProcess, reportLaneObservation } from "./lane-run";
-import {
-	laneLimitsSchema,
-	type LaneLimits,
-	type LaneLimitState,
-} from "./lane-limits";
+import { type LaneLimitState } from "./lane-limits";
 import {
 	createLaneHeartbeat,
 	createLaneInspectionReporter,
@@ -993,16 +998,6 @@ export function parseServeOptions(
 		selectors.set(key, value);
 	}
 	result.scope = [...selectors].sort(([a], [b]) => a.localeCompare(b)).flat();
-	if (!result.routingConfig) {
-		const path = routingConfigPath([], env);
-		if (path && result.tedi) result.routingConfig = path;
-		else if (path) {
-			try {
-				// A tedi slug opts the runner into the policy at the default path.
-				if (readRoutingPolicy(path, env).tedi) result.routingConfig = path;
-			} catch {}
-		}
-	}
 	return result;
 }
 
@@ -4291,6 +4286,8 @@ export class LaneDispatcher {
 	private reportInspection: ReturnType<typeof createLaneInspectionReporter>;
 	private policy: RoutingPolicy;
 	private policyRaw?: string;
+	private organizationPolicy?: RunnerPolicyRevision | null;
+	private organizationPolicyError?: string;
 	private lastPolicyError?: string;
 	private budgets: ExecutorBudgets = {};
 	private availability = Object.fromEntries(
@@ -4327,6 +4324,11 @@ export class LaneDispatcher {
 			const raw = readFileSync(options.routingConfig, "utf8");
 			this.policy = parseRoutingPolicy(raw);
 			this.policyRaw = raw;
+			this.log(
+				"routing-config-override",
+				undefined,
+				`Routing machine override: ${options.routingConfig}`,
+			);
 		} else {
 			this.policy = readRoutingPolicy(undefined);
 		}
@@ -5039,7 +5041,7 @@ export class LaneDispatcher {
 					);
 					return true;
 				}
-				this.reloadRoutingPolicy();
+				await this.refreshRoutingPolicy();
 				if (await this.selectAuto(item, record)) return true;
 				this.route(item);
 				if (waiting) {
@@ -5140,7 +5142,7 @@ export class LaneDispatcher {
 			return;
 		}
 		await this.declareRules();
-		this.reloadRoutingPolicy();
+		await this.refreshRoutingPolicy();
 		this.idleItems.clear();
 		if (Date.now() - this.healthCheckedAt >= 60_000) {
 			this.health = this.deps.health(this.ownerEnv);
@@ -7077,6 +7079,7 @@ export class LaneDispatcher {
 			.filter(
 				(duty) =>
 					duty.coordinated &&
+					runnerOnMenu(duty, this.organizationPolicy) &&
 					duty.executor !== "any-local" &&
 					!this.unavailable.has(duty.executor) &&
 					resolve(duty.repo) === resolve(this.options.repo),
@@ -7145,6 +7148,38 @@ export class LaneDispatcher {
 			this.log("auto-selection-retained", item.id, String(error));
 		}
 		return true;
+	}
+
+	private async refreshRoutingPolicy() {
+		try {
+			const { current } = getRunnerPolicyResultSchema.parse(
+				await this.call(["work", "runner-policy-get"]),
+			);
+			const previous = this.organizationPolicy;
+			if (current && (!previous || current.revision > previous.revision)) {
+				this.organizationPolicy = current;
+				if (!this.options.routingConfig) {
+					this.policy = { ...current.policy.routing, budgetFiles: {} };
+					if (this.options.tedi) this.policy.tedi = this.options.tedi;
+				}
+				this.log(
+					"runner-policy-reloaded",
+					undefined,
+					`Runner menu: organization revision ${current.revision}; routing: ${this.options.routingConfig ? `machine override ${this.options.routingConfig}` : `organization revision ${current.revision}`}`,
+				);
+			}
+			this.organizationPolicyError = undefined;
+		} catch (error) {
+			const detail = String(error);
+			if (this.organizationPolicyError !== detail)
+				this.log(
+					"runner-policy-unavailable",
+					undefined,
+					`Keeping current routing policy: ${detail}`,
+				);
+			this.organizationPolicyError = detail;
+		}
+		this.reloadRoutingPolicy();
 	}
 
 	/**
