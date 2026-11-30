@@ -173,3 +173,24 @@ export async function revokePersonalResourceDelegation(
 	const row = await getPersonalResourceDelegation(db, input);
 	return row?.ownerUserId === input.ownerUserId ? row : undefined;
 }
+/** Every consent recorded for one workspace, for a parity check against an owner store. */
+export async function listWorkspacePersonalResourceDelegations(
+	db: DbQueryClient,
+	input: { organizationId: string; workspaceId: string },
+) {
+	const personalResourceDelegations = coreTable(
+		db,
+		schemaPersonalResourceDelegations,
+	);
+	return db
+		.select()
+		.from(personalResourceDelegations)
+		.where(
+			and(
+				eq(personalResourceDelegations.organizationId, input.organizationId),
+				eq(personalResourceDelegations.workspaceId, input.workspaceId),
+			),
+		)
+		.orderBy(personalResourceDelegations.id)
+		.limit(500);
+}

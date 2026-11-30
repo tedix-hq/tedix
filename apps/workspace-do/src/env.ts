@@ -10,6 +10,8 @@ export type WorkspaceEnv = Cloudflare.Env &
 		WORKSPACE_CONVERSATION_PILOT?: string;
 		/** JSON pair [organizationId, workspaceId] selected for the feed owner-store pilot. */
 		WORKSPACE_FEED_PILOT?: string;
+		/** JSON pair [organizationId, workspaceId] selected for the calendar owner-store pilot. */
+		WORKSPACE_CALENDAR_PILOT?: string;
 		/** Installation operator opt-in for one organization/workspace after all callers are deployed. */
 		WORKSPACE_SKILL_COLLABORATION_PILOT?: string;
 	};

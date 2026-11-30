@@ -183,6 +183,14 @@ export class InternalEntrypoint
 			return "disabled" as const;
 		return stubFor(this.env, scope).syncFeedOwnerStore(scope);
 	}
+	syncCalendarOwnerStore(scope: WorkspaceScope) {
+		if (
+			this.env.WORKSPACE_CALENDAR_PILOT !==
+			JSON.stringify([scope.organizationId, scope.workspaceId])
+		)
+			return "disabled" as const;
+		return stubFor(this.env, scope).syncCalendarOwnerStore(scope);
+	}
 	readKernelConversationProjection(
 		scope: WorkspaceScope,
 		input: {

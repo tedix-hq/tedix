@@ -116,6 +116,12 @@ import { listWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger
 import { getWorkspaceFeedCursor } from "@tedix/db/queries/workspace-feed/projection";
 import { FeedOwnerStore, type FeedOwnerReadout } from "./feed-owner-store";
 import {
+	CalendarOwnerStore,
+	type CalendarOwnerReadout,
+} from "./calendar-owner-store";
+import { listCalendarCoordinators } from "@tedix/db/queries/calendar-coordinator";
+import { listWorkspacePersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
+import {
 	hasWorkspaceActionProjection,
 	publishWorkspaceAction,
 } from "@tedix/db/queries/workspace-feed/action-publication";
@@ -2317,6 +2323,68 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				);
 				const coreCursor = await getWorkspaceFeedCursor(db, scope.workspaceId);
 				return owner.readout(startedAt, coreCursor, rows);
+			}),
+		);
+	}
+
+	/**
+	 * Pilot: copy this workspace's calendar coordinator configurations and
+	 * personal delegations from core into the owner store (replay-safe, a
+	 * stored revocation stays) and report parity. Core stays authoritative.
+	 */
+	async syncCalendarOwnerStore(
+		scope: WorkspaceScope,
+	): Promise<CalendarOwnerReadout | "disabled"> {
+		if (
+			this.env.WORKSPACE_CALENDAR_PILOT !==
+			JSON.stringify([scope.organizationId, scope.workspaceId])
+		)
+			return "disabled";
+		return withWorkspaceCoreStore(this.env, this.ctx, () =>
+			this.#writeOutputs(async () => {
+				this.bindScope(scope);
+				const db = coreQueryDb(this.env);
+				const configurations = await listCalendarCoordinators(
+					db,
+					scope.organizationId,
+					scope.workspaceId,
+				);
+				const delegations = await listWorkspacePersonalResourceDelegations(
+					db,
+					scope,
+				);
+				const owner = new CalendarOwnerStore(this.#store);
+				this.ctx.storage.transactionSync(() => {
+					for (const c of configurations)
+						owner.putConfiguration({
+							id: c.id,
+							ownerUserId: c.ownerUserId,
+							revision: c.revision,
+							mode: c.mode,
+							configuration: c.configuration,
+							updatedAt: c.updatedAt,
+						});
+					for (const d of delegations)
+						owner.putDelegation({
+							id: d.id,
+							ownerUserId: d.ownerUserId,
+							tediId: d.tediId,
+							skillId: d.skillId,
+							resourceId: d.resourceId,
+							operations: d.operations,
+							expiresAt: d.expiresAt,
+							revokedAt: d.revokedAt,
+						});
+				});
+				return owner.readout(
+					configurations,
+					delegations.map((d) => ({
+						id: d.id,
+						ownerUserId: d.ownerUserId,
+						revokedAt: d.revokedAt,
+						expiresAt: d.expiresAt,
+					})),
+				);
 			}),
 		);
 	}
@@ -7701,6 +7769,9 @@ export interface WorkspaceRpc extends DocumentTransferRuntime {
 	syncFeedOwnerStore(
 		scope: WorkspaceScope,
 	): Promise<FeedOwnerReadout | "disabled">;
+	syncCalendarOwnerStore(
+		scope: WorkspaceScope,
+	): Promise<CalendarOwnerReadout | "disabled">;
 	readKernelConversationProjection(
 		scope: WorkspaceScope,
 		input: {
