@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	AgentTurnTriagePolicyInputSchema,
 	AgentTurnTriagePolicySchema,
+	ChooseWorkToolInputSchema,
+	ChooseWorkToolResultSchema,
 	LabelAgentReplyResultSchema,
 	ProposeAgentReplyDraftInputSchema,
 	TriageAgentTurnInputSchema,
@@ -14,6 +16,26 @@ const question = {
 };
 
 describe("agentTurnTriageContract", () => {
+	it("accepts thread-host as an offered executor and a Clef choice", () => {
+		const input = ChooseWorkToolInputSchema.parse({
+			title: "Fix Work routing",
+			tools: [
+				{ executor: "thread-host", strengths: "Run Work in a native thread" },
+				{ executor: "codex", strengths: "Run Work in the CLI" },
+			],
+		});
+		const result = ChooseWorkToolResultSchema.parse({
+			status: "ok",
+			executor: "thread-host",
+			confidence: 0.8,
+			probabilities: { "thread-host": 0.8, codex: 0.2 },
+			model: "@cf/cloudflare/clef-flash",
+			latencyMs: 100,
+			reason: null,
+		});
+		expect(result.executor).toBe(input.tools[0]?.executor);
+	});
+
 	it("defaults drafting off and eligibility to 90% over 50 drafts", () => {
 		const stored = AgentTurnTriagePolicySchema.parse({
 			enabled: true,

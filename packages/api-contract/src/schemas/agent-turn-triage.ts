@@ -12,7 +12,7 @@
  */
 
 import * as z from "zod";
-import { ConfiguredLocalExecutorSchema } from "./local-executor";
+import { LocalExecutorSchema } from "./local-executor";
 import { ResolvedRoutingModeSchema } from "./routing-mode";
 import { DecisionModelSchema } from "./jev";
 import { DecisionClassPoliciesSchema } from "./os-decision-deck";
@@ -843,21 +843,6 @@ export const RetriageAgentTurnQuestionsResultSchema = z.object({
 	),
 });
 
-/** The coding tools a runner can hand a task to. */
-const BuiltInToolSchema = z.enum([
-	"codex",
-	"claude-code",
-	"cursor",
-	"opencode",
-	"devin",
-	"tedi",
-]);
-
-export const LocalToolSchema = z.union([
-	BuiltInToolSchema,
-	ConfiguredLocalExecutorSchema,
-]);
-
 export const ChooseWorkToolInputSchema = z.strictObject({
 	title: z.string().min(1).max(500),
 	description: z.string().max(4_000).default(""),
@@ -868,7 +853,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 	tools: z
 		.array(
 			z.strictObject({
-				executor: LocalToolSchema,
+				executor: LocalExecutorSchema,
 				strengths: z
 					.string()
 					.min(1)
@@ -928,7 +913,7 @@ export const ChooseWorkToolResultSchema = z.object({
 		.describe(
 			"`unavailable` when the model failed, timed out or answered outside the offered tools",
 		),
-	executor: LocalToolSchema.nullable(),
+	executor: LocalExecutorSchema.nullable(),
 	confidence: z.number().min(0).max(1).nullable(),
 	probabilities: z.record(z.string(), z.number()).nullable(),
 	model: z.string(),
