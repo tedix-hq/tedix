@@ -104,9 +104,7 @@ export function BillingCreditUsage({
 			{status && (
 				<Badge
 					className="justify-self-start"
-					variant={
-						overview.account.status === "trial" ? "secondary" : "destructive"
-					}
+					variant={overview.account.status === "trial" ? "secondary" : "error"}
 				>
 					{status}
 				</Badge>

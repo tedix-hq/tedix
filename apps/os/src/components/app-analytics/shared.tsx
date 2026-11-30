@@ -249,7 +249,7 @@ export function ActivityFreshnessStrip({
 					<div className="space-y-1">
 						<div className="flex flex-wrap items-center gap-2">
 							<Badge
-								variant={hasCurrentWindow ? "default" : "outline"}
+								variant={hasCurrentWindow ? "primary" : "outline"}
 								className="font-normal"
 							>
 								Audit trail
@@ -334,7 +334,7 @@ export function PeriodChange({ change }: { change?: number }) {
 	if (change == null || change === 0) return null;
 	return (
 		<Badge
-			variant={change > 0 ? "success" : "destructive"}
+			variant={change > 0 ? "success" : "error"}
 			className="gap-0.5 font-normal"
 		>
 			{change > 0 ? (

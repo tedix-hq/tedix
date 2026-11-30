@@ -89,11 +89,11 @@ const CHANGE_LABEL: Record<AppDraftFileChange["kind"], string> = {
 
 const CHANGE_VARIANT: Record<
 	AppDraftFileChange["kind"],
-	"success" | "secondary" | "destructive"
+	"success" | "secondary" | "error"
 > = {
 	added: "success",
 	changed: "secondary",
-	removed: "destructive",
+	removed: "error",
 };
 
 /**

@@ -1811,7 +1811,7 @@ function approvalStatus(approval: ChatApproval) {
 
 function approvalBadge(approval: ChatApproval): BadgeVariant {
 	if (approval.execution?.status === "applied") return "success";
-	if (approval.execution?.status === "failed") return "destructive";
+	if (approval.execution?.status === "failed") return "error";
 	if (approval.decision === null && !approval.automatic) return "warning";
 	return "secondary";
 }

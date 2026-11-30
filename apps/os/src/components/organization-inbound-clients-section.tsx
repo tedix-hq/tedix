@@ -97,7 +97,7 @@ function draftStatus(
 const STATUS_COPY = {
 	allowed: { label: "On the list", variant: "success" },
 	unlisted: { label: "Not on the list", variant: "secondary" },
-	blocked: { label: "Blocked", variant: "destructive" },
+	blocked: { label: "Blocked", variant: "error" },
 } as const;
 
 export function OrganizationInboundClientsSection({

@@ -199,7 +199,7 @@ export type CollabConnectionStatus =
 const CONNECTION_VARIANTS: Record<CollabConnectionStatus, BadgeVariant> = {
 	connecting: "info",
 	connected: "success",
-	disconnected: "destructive",
+	disconnected: "error",
 };
 
 export function ConnectionChip({

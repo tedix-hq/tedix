@@ -81,7 +81,7 @@ export function PayAsYouGoForm({
 	return (
 		<BillingCard
 			title="Pay-as-you-go"
-			actions={capReached && <Badge variant="destructive">Cap reached</Badge>}
+			actions={capReached && <Badge variant="error">Cap reached</Badge>}
 			bodyClassName="grid gap-4"
 		>
 			{capReached && (

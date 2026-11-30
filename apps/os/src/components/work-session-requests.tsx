@@ -44,7 +44,7 @@ const STATUS: Record<
 	{ label: string; variant: BadgeVariant }
 > = {
 	waiting_on_user: { label: "Needs you", variant: "warning" },
-	dropped_risk: { label: "At risk", variant: "destructive" },
+	dropped_risk: { label: "At risk", variant: "error" },
 	open: { label: "Open", variant: "info" },
 	in_progress: { label: "In progress", variant: "secondary" },
 	done: { label: "Done", variant: "success" },

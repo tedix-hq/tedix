@@ -7,7 +7,7 @@ export type ChipTone = "neutral" | "active" | "blocked" | "done" | "warn";
 const CHIP_VARIANTS: Record<ChipTone, BadgeVariant> = {
 	neutral: "outline",
 	active: "info",
-	blocked: "destructive",
+	blocked: "error",
 	done: "success",
 	warn: "warning",
 };

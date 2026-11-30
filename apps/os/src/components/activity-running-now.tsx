@@ -251,7 +251,7 @@ function RunnerProblems({
 			className="flex flex-wrap items-center gap-1.5"
 		>
 			{notRunning.map((runner) => (
-				<Badge key={runner} variant="destructive">
+				<Badge key={runner} variant="error">
 					{runner} not running
 				</Badge>
 			))}

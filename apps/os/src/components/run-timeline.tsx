@@ -646,7 +646,7 @@ export function RunTimelineStep({
 				<Badge
 					variant={
 						event.outcome === "failure"
-							? "destructive"
+							? "error"
 							: event.outcome === "pending"
 								? "secondary"
 								: "success"

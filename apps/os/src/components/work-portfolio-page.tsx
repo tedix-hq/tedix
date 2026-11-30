@@ -243,7 +243,7 @@ export function latestActivity(
 const HEALTH_VARIANT = {
 	on_track: "success",
 	at_risk: "warning",
-	off_track: "destructive",
+	off_track: "error",
 	paused: "secondary",
 } as const;
 
@@ -332,8 +332,8 @@ const VERDICT_BADGES: Record<
 > = {
 	healthy: { label: "Healthy", variant: "success" },
 	idle: { label: "Idle", variant: "warning" },
-	failing: { label: "Failing", variant: "destructive" },
-	not_firing: { label: "Not firing", variant: "destructive" },
+	failing: { label: "Failing", variant: "error" },
+	not_firing: { label: "Not firing", variant: "error" },
 	paused: { label: "Paused", variant: "outline" },
 	pending: { label: "Waiting for a run", variant: "secondary" },
 };

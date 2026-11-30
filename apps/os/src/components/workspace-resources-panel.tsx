@@ -494,7 +494,7 @@ export function WorkspaceResourcesPanel({
 										resource.availability?.status === "available"
 											? "secondary"
 											: resource.availability
-												? "destructive"
+												? "error"
 												: "outline"
 									}
 									title={

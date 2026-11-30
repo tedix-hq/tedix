@@ -247,7 +247,7 @@ function InstallationAccess({
 				<Badge
 					variant={
 						row.policy.enabled && row.status === "active"
-							? "default"
+							? "primary"
 							: "secondary"
 					}
 				>

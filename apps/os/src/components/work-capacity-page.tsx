@@ -681,7 +681,7 @@ export function WorkCapacityPage({
 														<br />
 														<Badge
 															variant={
-																availableMicros <= 0 ? "destructive" : "outline"
+																availableMicros <= 0 ? "error" : "outline"
 															}
 														>
 															{availableMicros > 0

@@ -84,7 +84,7 @@ function SetupItems({ items }: { items: TediSetup["items"] }) {
 								item.state === "ready"
 									? "success"
 									: item.state === "missing"
-										? "destructive"
+										? "error"
 										: "warning"
 							}
 						>
@@ -139,9 +139,7 @@ function SetupGroups({ groups }: { groups: TediSetup["items"][] }) {
 					>
 						<Text>{title}</Text>
 						<div className="flex flex-wrap gap-2">
-							{missing > 0 && (
-								<Badge variant="destructive">{missing} missing</Badge>
-							)}
+							{missing > 0 && <Badge variant="error">{missing} missing</Badge>}
 							{needsYou > 0 && (
 								<Badge variant="warning">{needsYou} need you</Badge>
 							)}

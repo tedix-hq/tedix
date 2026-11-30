@@ -75,7 +75,7 @@ type SyncInterval = "daily" | "weekly" | "monthly" | "disabled";
 const STATUS_BADGE: Record<string, { variant: BadgeVariant; label: string }> = {
 	pending: { variant: "outline", label: "Pending" },
 	success: { variant: "success", label: "Synced" },
-	failed: { variant: "destructive", label: "Failed" },
+	failed: { variant: "error", label: "Failed" },
 	stale: { variant: "secondary", label: "Stale" },
 };
 

@@ -147,7 +147,7 @@ export function SiteDeleteStatus() {
 						<Badge
 							variant={
 								receipt.status === "failed"
-									? "destructive"
+									? "error"
 									: receipt.status === "succeeded"
 										? "outline"
 										: "warning"

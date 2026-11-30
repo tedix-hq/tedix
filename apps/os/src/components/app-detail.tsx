@@ -263,7 +263,7 @@ export function appOverviewToolPreview(tools: AppTool[]): AppTool[] {
 const TOOL_CHIP_VARIANTS: Record<ToolChipSpec["tone"], BadgeVariant> = {
 	read: "info",
 	write: "warning",
-	destructive: "destructive",
+	destructive: "error",
 	neutral: "outline",
 };
 

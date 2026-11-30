@@ -29,7 +29,7 @@ export function stagedStatus(approval: ChatApproval): {
 			label: /stale/i.test(approval.execution.error ?? "")
 				? "Stale"
 				: "Not applied",
-			variant: "destructive",
+			variant: "error",
 			note: approval.execution.error,
 		};
 	if (approval.decision === "deny")

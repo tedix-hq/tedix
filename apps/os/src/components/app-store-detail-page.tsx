@@ -95,7 +95,7 @@ export function CatalogToolList({
 								<Badge variant="outline">Read-only</Badge>
 							) : null}
 							{tool.annotations?.destructiveHint ? (
-								<Badge variant="destructive">Destructive</Badge>
+								<Badge variant="error">Destructive</Badge>
 							) : null}
 							{tool.testSuccessRate != null ? (
 								<Badge
@@ -104,7 +104,7 @@ export function CatalogToolList({
 											? "success"
 											: tool.testSuccessRate >= 0.5
 												? "secondary"
-												: "destructive"
+												: "error"
 									}
 								>
 									{Math.round(tool.testSuccessRate * 100)}% success

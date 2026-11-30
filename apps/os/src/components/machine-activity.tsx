@@ -297,7 +297,7 @@ function MachineActionRow({
 						) : action.status === "waiting" ? (
 							<Badge variant="outline">{STATUS_LABEL.waiting}</Badge>
 						) : failed ? (
-							<Badge variant="destructive">
+							<Badge variant="error">
 								{action.status === "failed"
 									? STATUS_LABEL.failed
 									: `Exit ${action.exitCode}`}
@@ -397,9 +397,7 @@ export function MachineActivity({
 										{machines[0]}
 									</Text>
 								) : null}
-								{failed ? (
-									<Badge variant="destructive">{failed} failed</Badge>
-								) : null}
+								{failed ? <Badge variant="error">{failed} failed</Badge> : null}
 								{waiting ? (
 									<Badge variant="outline">{waiting} waiting</Badge>
 								) : null}

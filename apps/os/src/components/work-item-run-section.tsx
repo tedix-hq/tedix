@@ -121,7 +121,7 @@ function RunHeader({
 				<Badge
 					variant={
 						attempt?.outcome === "failed"
-							? "destructive"
+							? "error"
 							: attempt?.outcome === "succeeded"
 								? "success"
 								: "secondary"

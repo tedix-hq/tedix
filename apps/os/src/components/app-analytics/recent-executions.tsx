@@ -131,7 +131,7 @@ function ExecutionRow({
 					</Text>
 				</TableCell>
 				<TableCell className="text-right">
-					<Badge variant={execution.success ? "success" : "destructive"}>
+					<Badge variant={execution.success ? "success" : "error"}>
 						{execution.success ? "OK" : "Error"}
 					</Badge>
 				</TableCell>
@@ -260,7 +260,7 @@ function ExecutionDrilldownPanel({ executionId }: { executionId: string }) {
 						{data.execution.toolName}
 					</Text>
 					<Badge
-						variant={data.execution.success ? "success" : "destructive"}
+						variant={data.execution.success ? "success" : "error"}
 						className="shrink-0"
 					>
 						{data.execution.success ? "OK" : "Error"}

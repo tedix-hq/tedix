@@ -276,7 +276,7 @@ function InstallationEditor({
 						configuration.activation.status === "ready"
 							? "success"
 							: configuration.activation.status === "blocked"
-								? "destructive"
+								? "error"
 								: "secondary"
 					}
 				>

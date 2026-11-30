@@ -209,7 +209,7 @@ export function MemberStatusBadge({ status }: { status: Member["status"] }) {
 	if (status === "active") return <Badge variant="success">Active</Badge>;
 	if (status === "invited") return <Badge variant="secondary">Invited</Badge>;
 	if (status === "deactivated") {
-		return <Badge variant="destructive">Deactivated</Badge>;
+		return <Badge variant="error">Deactivated</Badge>;
 	}
 	return <Badge variant="outline">Unknown</Badge>;
 }

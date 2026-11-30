@@ -30,7 +30,7 @@ import {
 } from "@tedix/mcp-shared/auth/scopes";
 import { CaretDown, Key, LockKey, ShieldCheck } from "@phosphor-icons/react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
+import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import {
 	Card,
 	CardContent,
@@ -63,12 +63,15 @@ const GROUP_LABELS: Record<PermissionGroup, string> = {
 	platform: "Platform",
 };
 
-const ROLE_BADGE_VARIANTS = {
-	owner: "default",
-	admin: "secondary",
-	member: "outline",
-	viewer: "ghost",
-} as const;
+const ROLE_BADGE_VARIANTS: Record<
+	MemberRole,
+	{ variant: BadgeVariant; className?: string }
+> = {
+	owner: { variant: "primary" },
+	admin: { variant: "secondary" },
+	member: { variant: "outline" },
+	viewer: { variant: "secondary", className: "bg-transparent" },
+};
 
 /** Human labels for everything a role actually grants, in render order. */
 
@@ -164,7 +167,10 @@ export function RolePermissionsMatrix() {
 										className="whitespace-normal align-top"
 									>
 										<div className="space-y-2">
-											<Badge variant={ROLE_BADGE_VARIANTS[role]}>
+											<Badge
+												variant={ROLE_BADGE_VARIANTS[role].variant}
+												className={ROLE_BADGE_VARIANTS[role].className}
+											>
 												{details.label}
 											</Badge>
 											<Text
@@ -203,7 +209,12 @@ export function RolePermissionsMatrix() {
 							aria-label={`${details.label} role`}
 							className="grid min-w-0 gap-3 p-4"
 						>
-							<Badge variant={ROLE_BADGE_VARIANTS[role]}>{details.label}</Badge>
+							<Badge
+								variant={ROLE_BADGE_VARIANTS[role].variant}
+								className={ROLE_BADGE_VARIANTS[role].className}
+							>
+								{details.label}
+							</Badge>
 							<Text tone="secondary">{details.description}</Text>
 							<Text weight="medium">{details.responsibility}</Text>
 							<PermissionBadges role={role} expandable />

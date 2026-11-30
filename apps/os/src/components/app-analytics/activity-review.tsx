@@ -121,9 +121,7 @@ export function HumanActivityReviewSection({
 						{warningText}
 					</Badge>
 					<Badge
-						variant={
-							securityPosture.deniedEvents > 0 ? "destructive" : "outline"
-						}
+						variant={securityPosture.deniedEvents > 0 ? "error" : "outline"}
 						className="font-normal"
 						title={
 							securityPosture.denialReasons.length > 0
@@ -213,11 +211,11 @@ function traceEvidenceCoverageVariant(
 ): BadgeVariant {
 	switch (status) {
 		case "met":
-			return "default";
+			return "primary";
 		case "warning":
 			return "secondary";
 		case "breach":
-			return "destructive";
+			return "error";
 		case "no_data":
 			return "outline";
 	}
@@ -228,11 +226,11 @@ function traceFreshnessCoverageVariant(
 ): BadgeVariant {
 	switch (status) {
 		case "met":
-			return "default";
+			return "primary";
 		case "warning":
 			return "secondary";
 		case "breach":
-			return "destructive";
+			return "error";
 		case "no_data":
 			return "outline";
 	}
@@ -264,9 +262,7 @@ function ActivityReviewRow({ group }: { group: ActivityReviewGroup }) {
 				<Text as="span" role="label" weight="medium">
 					{group.title}
 				</Text>
-				<Badge
-					variant={denied || group.errorEvents > 0 ? "destructive" : "default"}
-				>
+				<Badge variant={denied || group.errorEvents > 0 ? "error" : "primary"}>
 					{denied
 						? `${group.securityPosture.deniedEvents} denied`
 						: group.errorEvents > 0

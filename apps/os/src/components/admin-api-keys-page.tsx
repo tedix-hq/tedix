@@ -242,7 +242,7 @@ export function scopesSummary(scopes: readonly string[] | null): string {
 
 export function apiKeyStatusVariant(status: ApiKey["status"]): BadgeVariant {
 	if (status === "active" || status === null) return "success";
-	if (status === "revoked") return "destructive";
+	if (status === "revoked") return "error";
 	return "secondary";
 }
 
@@ -328,7 +328,7 @@ function ApiKeyPreviewCell({ apiKey }: { apiKey: ApiKey }) {
 }
 function ApiKeyEnvironmentCell({ apiKey }: { apiKey: ApiKey }) {
 	return (
-		<Badge variant={apiKey.environment === "live" ? "default" : "secondary"}>
+		<Badge variant={apiKey.environment === "live" ? "primary" : "secondary"}>
 			{apiKey.environment ?? "test"}
 		</Badge>
 	);

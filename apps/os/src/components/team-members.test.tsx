@@ -280,7 +280,9 @@ describe("members pure helpers", () => {
 			const name = host.querySelector<HTMLElement>('[data-slot="text"]');
 			expect(name?.className).toContain("min-w-0");
 			expect(name?.className).toContain("truncate");
-			const badge = host.querySelector<HTMLElement>('[data-slot="badge"]');
+			const badge = host.querySelector<HTMLElement>(
+				'[data-kumo-component="Badge"]',
+			);
 			expect(badge?.textContent).toBe("You");
 			expect(badge?.className).toContain("shrink-0");
 		}

@@ -129,7 +129,7 @@ function ToolCallPayloadDetail({ payload }: { payload: ToolCallPayload }) {
 					<Badge variant="secondary">Truncated</Badge>
 				) : null}
 				{payload.errorCode ? (
-					<Badge variant="destructive">{payload.errorCode}</Badge>
+					<Badge variant="error">{payload.errorCode}</Badge>
 				) : null}
 				<Text
 					as="span"

@@ -118,13 +118,15 @@ export function WorkNeedsYouCount() {
 	if (!config.success || queue.pending || queue.failed) return null;
 	if (count === 0) return null;
 	return (
-		<Badge
-			variant="warning"
-			className="ml-auto tabular-nums group-data-[state=collapsed]/sidebar:hidden"
-			aria-label={`Decisions waiting: ${count}${queue.more ? "+" : ""}`}
-			title={WORK_COUNT_DEFINITIONS.decisions}
-		>
-			{count > 99 ? "99+" : `${count}${queue.more ? "+" : ""}`}
-		</Badge>
+		<span className="ml-auto group-data-[state=collapsed]/sidebar:hidden">
+			<Badge
+				variant="warning"
+				className="tabular-nums"
+				aria-label={`Decisions waiting: ${count}${queue.more ? "+" : ""}`}
+				title={WORK_COUNT_DEFINITIONS.decisions}
+			>
+				{count > 99 ? "99+" : `${count}${queue.more ? "+" : ""}`}
+			</Badge>
+		</span>
 	);
 }

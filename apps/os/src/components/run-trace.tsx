@@ -173,7 +173,7 @@ const RECONCILIATION_VARIANTS: Record<ReconciliationTone, BadgeVariant> = {
 	done: "success",
 	active: "info",
 	warn: "warning",
-	blocked: "destructive",
+	blocked: "error",
 };
 
 /**

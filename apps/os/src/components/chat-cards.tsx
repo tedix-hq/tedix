@@ -22,11 +22,7 @@ import type {
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import type { ComponentType, ReactNode } from "react";
 import { useState } from "react";
-import {
-	Badge,
-	badgeVariants,
-	type BadgeVariant,
-} from "@/components/kumo/badge";
+import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Surface } from "@/components/kumo/surface";
@@ -152,10 +148,12 @@ export function RunLinkChip({
 			params={{ runId }}
 			title={`Open run ${runId}`}
 			aria-label={`Open ${label.toLowerCase()} for run ${runId}`}
-			className={cn(badgeVariants({ variant: "outline" }), "no-underline")}
+			className="no-underline"
 		>
-			{label}
-			<CaretRight size={11} aria-hidden />
+			<Badge variant="outline">
+				{label}
+				<CaretRight size={11} aria-hidden />
+			</Badge>
 		</LinkComponent>
 	);
 }
@@ -183,12 +181,21 @@ export function ExecutionLinkChip({
 			aria-label={`Open ${label.toLowerCase()} for Home run ${runId}`}
 			className={
 				appearance === "chip"
-					? cn(badgeVariants({ variant: "outline" }), "no-underline")
+					? "no-underline"
 					: "inline-flex items-center gap-0.5 text-kumo-subtle text-xs no-underline transition-colors hover:text-kumo-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus min-h-8 rounded-md px-1 max-sm:min-h-11 coarse:min-h-11"
 			}
 		>
-			{label}
-			<CaretRight size={11} aria-hidden />
+			{appearance === "chip" ? (
+				<Badge variant="outline">
+					{label}
+					<CaretRight size={11} aria-hidden />
+				</Badge>
+			) : (
+				<>
+					{label}
+					<CaretRight size={11} aria-hidden />
+				</>
+			)}
 		</LinkComponent>
 	);
 }

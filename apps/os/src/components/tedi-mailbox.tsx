@@ -159,7 +159,7 @@ export const ADDRESS_STATUS_VARIANTS: Record<
 export const THREAD_STATUS_VARIANTS: Record<
 	InboxThread["status"],
 	BadgeVariant
-> = { open: "default", archived: "secondary", spam: "destructive" };
+> = { open: "primary", archived: "secondary", spam: "error" };
 
 const INBOX_FILTERS: readonly { value: InboxFilter; label: string }[] = [
 	{ value: "open", label: "Open" },
@@ -763,7 +763,7 @@ export function InboxCard({ tediId }: { tediId: string }) {
 															"(no subject)"}
 													</Text>
 													{thread.unreadCount > 0 && (
-														<Badge variant="default">
+														<Badge variant="primary">
 															{thread.unreadCount} unread
 														</Badge>
 													)}
@@ -773,9 +773,7 @@ export function InboxCard({ tediId }: { tediId: string }) {
 														{sentenceCase(thread.status)}
 													</Badge>
 													{thread.senderTrust === "untrusted" && (
-														<Badge variant="destructive">
-															Unverified sender
-														</Badge>
+														<Badge variant="error">Unverified sender</Badge>
 													)}
 												</div>
 												<Text role="caption" tone="secondary">

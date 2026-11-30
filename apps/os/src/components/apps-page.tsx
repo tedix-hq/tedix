@@ -294,7 +294,7 @@ export function appServiceStatus(check?: AppServiceCheck): AppStatus {
 const CHIP_VARIANTS: Record<ChipTone, BadgeVariant> = {
 	neutral: "outline",
 	active: "info",
-	blocked: "destructive",
+	blocked: "error",
 	done: "success",
 	warn: "warning",
 };

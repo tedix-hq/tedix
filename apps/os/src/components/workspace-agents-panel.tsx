@@ -447,7 +447,7 @@ function RunRow({
 					run.state === "needs_you"
 						? "warning"
 						: run.state === "failed"
-							? "destructive"
+							? "error"
 							: "outline"
 				}
 			>

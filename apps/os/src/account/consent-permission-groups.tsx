@@ -147,7 +147,7 @@ export function ConsentPermissionGroups({
 											<Badge variant="secondary">Required</Badge>
 										) : null}
 										{permission.admin ? (
-											<Badge variant="destructive">Manage</Badge>
+											<Badge variant="error">Manage</Badge>
 										) : null}
 									</li>
 								))}

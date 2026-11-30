@@ -71,13 +71,13 @@ const TERMINAL_EXECUTION_STATUSES = new Set([
 ]);
 
 const EXECUTION_VARIANTS: Record<OsGadgetExecution["status"], BadgeVariant> = {
-	denied: "destructive",
+	denied: "error",
 	queued: "info",
 	awaiting_approval: "warning",
 	running: "info",
 	paused: "secondary",
 	completed: "success",
-	failed: "destructive",
+	failed: "error",
 	canceled: "outline",
 };
 

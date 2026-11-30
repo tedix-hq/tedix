@@ -384,7 +384,7 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 												</SelectTrigger>
 												<SelectContent>
 													<SelectItem value="operator">
-														<Badge variant="default">Operator</Badge>
+														<Badge variant="primary">Operator</Badge>
 													</SelectItem>
 													<SelectItem value="observer">
 														<Badge variant="secondary">Observer</Badge>

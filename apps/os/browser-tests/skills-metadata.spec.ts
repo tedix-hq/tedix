@@ -25,13 +25,15 @@ try {
 		await summary.waitFor();
 		await page.evaluate(() => document.fonts.ready);
 		const badge = page
-			.locator('[data-slot="badge"]')
+			.locator('[data-kumo-component="Badge"]')
 			.filter({ hasText: "Scheduled" });
 		const metrics = await page.evaluate(() => {
 			const summary =
 				document.querySelector<HTMLElement>("[data-row-summary]")!;
 			const badge = [
-				...document.querySelectorAll<HTMLElement>('[data-slot="badge"]'),
+				...document.querySelectorAll<HTMLElement>(
+					'[data-kumo-component="Badge"]',
+				),
 			].find((element) => element.textContent?.startsWith("Scheduled"))!;
 			const measure = (element: HTMLElement) => ({
 				whiteSpace: getComputedStyle(element).whiteSpace,

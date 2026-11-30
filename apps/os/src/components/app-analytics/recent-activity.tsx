@@ -92,7 +92,7 @@ function ActivityRow({ item }: { item: ActivityItem }) {
 					{formatActivityTime(item.timestamp)}
 				</Text>
 				<Badge
-					variant={item.success ? "success" : "destructive"}
+					variant={item.success ? "success" : "error"}
 					className="shrink-0"
 				>
 					{item.success ? "OK" : (item.errorCode ?? "Error")}
@@ -203,7 +203,7 @@ function TraceActivityPanel({ traceId }: { traceId: string }) {
 					key={`${event.timestamp}-${event.toolName ?? event.action}-${index}`}
 					className="flex items-center gap-2"
 				>
-					<Badge variant={event.success ? "success" : "destructive"}>
+					<Badge variant={event.success ? "success" : "error"}>
 						{event.success ? "OK" : (event.errorCode ?? "Err")}
 					</Badge>
 					<span

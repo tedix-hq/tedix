@@ -69,10 +69,10 @@ export function appConnectionRows(
 
 const STATUS_BADGE: Record<
 	AppConnectionRow["status"],
-	{ variant: "secondary" | "destructive" | "outline" }
+	{ variant: "secondary" | "error" | "outline" }
 > = {
 	connected: { variant: "secondary" },
-	needs_connection: { variant: "destructive" },
+	needs_connection: { variant: "error" },
 	not_attached: { variant: "outline" },
 };
 

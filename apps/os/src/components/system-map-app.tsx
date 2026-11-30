@@ -46,11 +46,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CONNECTION_STATE: Record<
 	NonNullable<SystemMapNode["state"]>,
-	{ label: string; variant: "success" | "warning" | "destructive" | "outline" }
+	{ label: string; variant: "success" | "warning" | "error" | "outline" }
 > = {
 	present: { label: "Connected", variant: "success" },
 	expired: { label: "Needs reconnecting", variant: "warning" },
-	missing: { label: "Not connected", variant: "destructive" },
+	missing: { label: "Not connected", variant: "error" },
 	restricted: { label: "Restricted", variant: "warning" },
 	unknown: { label: "Not checked", variant: "outline" },
 };
@@ -242,7 +242,7 @@ export function SystemMapView({
 							>
 								<Badge
 									variant={
-										finding.kind === "dangling_edge" ? "destructive" : "outline"
+										finding.kind === "dangling_edge" ? "error" : "outline"
 									}
 								>
 									{finding.kind === "dangling_edge" ? "Broken link" : "Unused"}

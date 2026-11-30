@@ -20,7 +20,7 @@ export type RunnerStatusKind =
 export type RunnerStatus = {
 	kind: RunnerStatusKind;
 	label: string;
-	variant: "success" | "secondary" | "warning" | "error";
+	variant: "success" | "neutral" | "warning" | "error";
 };
 
 export type SkipCategory =
@@ -165,7 +165,7 @@ export function runnerStatus(
 	if (isTask) {
 		return { kind: "busy", label: "Checking", variant: "success" };
 	}
-	return { kind: "idle", label: "Idle", variant: "secondary" };
+	return { kind: "idle", label: "Idle", variant: "neutral" };
 }
 
 export function formatPhaseLabel(

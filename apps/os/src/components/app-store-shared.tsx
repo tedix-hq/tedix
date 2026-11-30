@@ -20,7 +20,7 @@ export const CATALOG_HEALTH = {
 	},
 	unhealthy: {
 		label: "Unhealthy",
-		variant: "destructive" as const,
+		variant: "error" as const,
 		icon: XCircle,
 	},
 	requires_auth: {
@@ -30,7 +30,7 @@ export const CATALOG_HEALTH = {
 	},
 	blocked: {
 		label: "Blocked",
-		variant: "destructive" as const,
+		variant: "error" as const,
 		icon: XCircle,
 	},
 	unsupported: {

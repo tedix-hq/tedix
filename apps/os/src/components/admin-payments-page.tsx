@@ -981,7 +981,7 @@ function StatusBadge({ event }: { event: McpPaymentEvent }): ReactNode {
 	}
 	if (event.status === "rejected") {
 		return (
-			<Badge variant="destructive" className="gap-1">
+			<Badge variant="error" className="gap-1">
 				<XCircle className="h-3 w-3" />
 				Rejected
 			</Badge>
@@ -999,7 +999,7 @@ function BudgetBadge({ event }: { event: McpPaymentEvent }): ReactNode {
 	const decision = asRecord(event.budgetDecision);
 	if (decision) {
 		return decision.allowed === false ? (
-			<Badge variant="destructive">Denied</Badge>
+			<Badge variant="error">Denied</Badge>
 		) : (
 			<Badge variant="success">Allowed</Badge>
 		);

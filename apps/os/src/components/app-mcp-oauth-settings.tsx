@@ -452,7 +452,7 @@ export function McpOAuthSettings({
 									profiles in managed mode.
 								</Text>
 							</div>
-							<Badge variant={isManagedAssignment ? "default" : "secondary"}>
+							<Badge variant={isManagedAssignment ? "primary" : "secondary"}>
 								{isManagedAssignment ? "Managed" : "Manual"}
 							</Badge>
 						</div>
@@ -546,7 +546,7 @@ export function McpOAuthSettings({
 								</Text>
 							</div>
 							<Badge
-								variant={hasDescopeRegistration ? "default" : "destructive"}
+								variant={hasDescopeRegistration ? "primary" : "error"}
 								className="gap-1"
 							>
 								{hasDescopeRegistration ? (
