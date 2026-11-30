@@ -537,6 +537,18 @@ export const updateSpecificationProcedure =
 				rethrowWorkItemWriteError(error);
 			}
 		}
+		if (input.doneLooksLike !== undefined) {
+			if (actor.type !== "user")
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only an owner or admin can change the done-when",
+				);
+			await requireOwnerAdminWorkItemAuthor(
+				context,
+				workItem.orgId,
+				"Changing the done-when",
+			);
+		}
 		if (
 			actor.type !== "user" &&
 			[
@@ -713,6 +725,7 @@ export const updateSpecificationProcedure =
 				projectId: input.projectId,
 				title: input.title,
 				description: input.description,
+				doneLooksLike: input.doneLooksLike,
 				workKind: input.workKind,
 				objectiveId: purpose.objectiveId,
 				workClass: purpose.workClass ?? undefined,

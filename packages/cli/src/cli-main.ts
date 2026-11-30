@@ -1530,6 +1530,11 @@ export async function main() {
 						? { idempotencyKey: options.idempotencyKey }
 						: {}),
 					...(options.workDesc ? { desc: options.workDesc } : {}),
+					...(options.workTitle ? { title: options.workTitle } : {}),
+					...(options.workRisk ? { risk: options.workRisk } : {}),
+					...(options.workDescriptionFile
+						? { descriptionFile: options.workDescriptionFile }
+						: {}),
 					...(options.workOwner ? { owner: options.workOwner } : {}),
 					...(options.workKind ? { kind: options.workKind } : {}),
 					...(options.workPriority ? { priority: options.workPriority } : {}),

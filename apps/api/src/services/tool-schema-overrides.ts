@@ -819,6 +819,7 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/reopenCase": "reopen_epic",
 	"workItems/moveCase": "move_epic",
 	"workItems/attachCaseWorkItem": "attach_work_case_item",
+	"workItems/addCaseComment": "add_work_case_comment",
 	"workItems/detachCaseWorkItem": "detach_work_case_item",
 	"workItems/restoreFiling": "restore_work_filing",
 	"workItems/replaceAdmissionSpecification":
@@ -979,6 +980,7 @@ export const WORK_HIERARCHY_KIND_OVERRIDES: Record<
 	"workItems/reopenCase": "write",
 	"workItems/moveCase": "write",
 	"workItems/attachCaseWorkItem": "write",
+	"workItems/addCaseComment": "write",
 	"workItems/detachCaseWorkItem": "write",
 	"workItems/restoreFiling": "write",
 	"workItems/replaceAdmissionSpecification": "write",

@@ -1,4 +1,6 @@
 import {
+	addWorkCaseNote,
+	workCaseNotes,
 	reopenWorkCase,
 	moveWorkCase,
 	createWorkCase,
@@ -14,6 +16,7 @@ import {
 	WorkCaseSchema,
 } from "@tedix/api-contract/schemas/work-items";
 import { requireOrgId } from "../../org-scope";
+import { verifiedWorkItemCommentAuthor } from "../work-items-principal";
 import { AUTHZ, withAuthorization } from "../../orpc";
 import {
 	authOs,
@@ -149,6 +152,7 @@ export const getCaseProcedure = caseReadOs.getCase.handler(
 			});
 			return {
 				workCase: caseOutput(workCase),
+				notes: workCaseNotes(workCase),
 				items: {
 					data: items.data.map(caseItemOutput),
 					nextCursor: items.nextCursor,
@@ -172,6 +176,32 @@ export const updateCaseProcedure = caseWriteOs.updateCase.handler(
 					now: new Date().toISOString(),
 				}),
 			);
+		} catch (error) {
+			rethrowCaseError(error);
+		}
+	},
+);
+
+export const addCaseCommentProcedure = caseWriteOs.addCaseComment.handler(
+	async ({ input, context }) => {
+		const orgId = requireOrgId(context);
+		const author = await verifiedWorkItemCommentAuthor(
+			context,
+			orgId,
+			undefined,
+		);
+		try {
+			return await addWorkCaseNote(context.db, {
+				orgId,
+				caseId: input.caseId,
+				note: {
+					id: crypto.randomUUID(),
+					authorType: author.authorType,
+					authorId: author.authorId,
+					body: input.body,
+					createdAt: new Date().toISOString(),
+				},
+			});
 		} catch (error) {
 			rethrowCaseError(error);
 		}

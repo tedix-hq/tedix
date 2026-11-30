@@ -49,6 +49,7 @@ import {
 	workStart,
 	workHeartbeat,
 	workAccept,
+	workEdit,
 	workSettle,
 	workSubmitEvidence,
 	workComplete,
@@ -101,6 +102,10 @@ export interface WorkOptions {
 	limit?: number;
 	/** `create`: --desc / --description body. */
 	desc?: string;
+	/** `edit`: --title, --risk and --description-file. */
+	title?: string;
+	risk?: string;
+	descriptionFile?: string;
 	/** `create` / `accept`: --owner <user|tedi|team|system>:<id>. */
 	owner?: string;
 	/** `create`: adapter-neutral work kind. */
@@ -291,8 +296,13 @@ Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
       Starts from now without a cursor; returns changed record IDs or reason timeout.
       Preserve the cursor for the next wait. Maximum timeout: 25000 ms.
 Checkpoint: checkpoint (read selected chat Work and bounded open requests addressed to you; no writes)
+Edit:         edit <id> [--title <t>] [--description <text>|--description-file <path>]
+                [--done-when <text>] [--risk low|medium|high|critical] [--priority <p>]
+              Changes accepted or proposed Work; --done-when is owner/admin only and a
+              running Attempt reads the new text. accept cannot change a done-when.
 Collaboration: comment <id> [text] [--body|--message|--text <text>]
                comment <id> <text> --evidence <ref> [--contradicts]
+               comment <epic-id> <text>  (an epic id posts to the epic's own comment list)
 
 Use parent <id> <parent|none> to change or clear a parent later.
 --project files the item under a portfolio project and inherits its goal (--objective). For example:
@@ -387,6 +397,7 @@ const VERBS: Record<string, VerbHandler> = {
 	find: (ctx, id, text) => workFind(ctx, text ? `${id} ${text}` : id),
 	create: (ctx, id, text) => workCreate(ctx, text ? `${id} ${text}` : id),
 	accept: (ctx, id) => workAccept(ctx, id),
+	edit: (ctx, id) => workEdit(ctx, id),
 	readiness: (ctx, id) => workReadiness(ctx, id),
 	start: (ctx, id) => workStart(ctx, id),
 	run: (ctx, id) => workRun(ctx, id),

@@ -969,6 +969,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workItems/addRelation": "mcp:work.write",
 	"workItems/removeRelation": "mcp:work.write",
 	"workItems/attachCaseWorkItem": "mcp:work.write",
+	"workItems/addCaseComment": "mcp:work.write",
 	"workItems/detachCaseWorkItem": "mcp:work.write",
 	"workItems/restoreFiling": "mcp:work.write",
 	"workItems/authorizeOwnedChannel": "mcp:work.write",

@@ -887,6 +887,15 @@ export async function acceptWorkItem(
 	)
 		throw new WorkFactoryError("NOT_READY", "Work changed before acceptance");
 	assertWorkReviewPolicyChange(prior, params.reviewPolicy, params.actor);
+	if (
+		prior.disposition === "accepted" &&
+		prior.acceptanceContract?.doneLooksLike !==
+			params.acceptanceContract.doneLooksLike
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			'Work is already accepted with a different done-when; accepting again would not change it. Change it with `tedix work edit <id> --done-when "..."`',
+		);
 	// Acceptance is the exit from triage: it fixes where the work lives, what
 	// done looks like and who answers for it.
 	const missing =
@@ -1448,6 +1457,7 @@ function isPlanningOnlyUpdate(
 		actor?: WorkActor;
 		executorReference?: WorkExecutorReference;
 		laneDispatch?: LaneDispatchPlan;
+		doneLooksLike?: string;
 	},
 ): boolean {
 	const executorReference = params.executorReference;
@@ -1457,6 +1467,7 @@ function isPlanningOnlyUpdate(
 			? priorPin
 			: laneDispatchModelRequirement(params.laneDispatch);
 	return (
+		params.doneLooksLike === undefined &&
 		(params.laneDispatch !== undefined || executorReference !== undefined) &&
 		(executorReference === undefined ||
 			(executorReference.id === prior.executorId &&
@@ -1483,6 +1494,8 @@ export async function updateWorkItemSpecification(
 		projectId?: string;
 		title?: string;
 		description?: string | null;
+		/** Replaces acceptanceContract.doneLooksLike; accepted Work only. */
+		doneLooksLike?: string;
 		workKind?: WorkItemKind;
 		objectiveId?: string | null;
 		workClass?: WorkItemClass;
@@ -1514,8 +1527,17 @@ export async function updateWorkItemSpecification(
 	const updatedAt = params.updatedAt ?? new Date().toISOString();
 	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
 	assertWorkReviewPolicyChange(prior, params.reviewPolicy, params.actor);
+	if (
+		params.doneLooksLike !== undefined &&
+		(prior.disposition !== "accepted" || !prior.acceptanceContract)
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Done-when can be changed only on accepted Work",
+		);
 	const priorityOnly =
 		params.priority !== undefined &&
+		params.doneLooksLike === undefined &&
 		params.executorReference === undefined &&
 		params.laneDispatch === undefined &&
 		APPROVED_SPECIFICATION_FIELDS.every(
@@ -1642,6 +1664,13 @@ export async function updateWorkItemSpecification(
 			projectId: projectMove?.to,
 			title: params.title,
 			description: params.description,
+			acceptanceContract:
+				params.doneLooksLike !== undefined && prior.acceptanceContract
+					? {
+							...prior.acceptanceContract,
+							doneLooksLike: params.doneLooksLike,
+						}
+					: undefined,
 			workKind: params.workKind,
 			objectiveId: params.objectiveId,
 			workClass: params.workClass,
@@ -1704,6 +1733,14 @@ export async function updateWorkItemSpecification(
 				: {}),
 			...(params.priority !== undefined && params.priority !== prior.priority
 				? { priority: { from: prior.priority, to: params.priority } }
+				: {}),
+			...(params.doneLooksLike !== undefined
+				? {
+						doneLooksLike: {
+							from: prior.acceptanceContract?.doneLooksLike ?? null,
+							to: params.doneLooksLike,
+						},
+					}
 				: {}),
 			...(planningOnly
 				? {

@@ -4659,6 +4659,7 @@ describe("native dispatcher coverage", () => {
 		> = {
 			checkpoint: { args: "" },
 			priority: { args: `${ITEM} urgent` },
+			edit: { args: ITEM, work: { doneWhen: "The new outcome" } },
 			"agent-turn-triage": {
 				args: "",
 				work: { input: JSON.stringify({ text: "Fictional turn" }) },

@@ -100,6 +100,23 @@ export async function workComment(
 				: {}),
 		}),
 	);
+	// Epics are not Work Items: when no item has this id, try the epic's own list.
+	if (
+		call.error &&
+		/not.?found/i.test(`${call.error.code} ${call.error.message}`)
+	) {
+		if (ctx.work.evidence?.trim())
+			throw new Error("Epic comments take no --evidence observation");
+		const epic = await boardCall(
+			ctx,
+			mutationCallable(ctx.work.as, "work.add_work_case_comment"),
+			{ caseId: id, body: text.trim() },
+		);
+		if (!epic.error)
+			return ok(ctx, epic.value, () =>
+				console.log(`${green("Commented", ctx.color)} on epic ${id}.`),
+			);
+	}
 	if (call.error) {
 		return fail(
 			ctx,

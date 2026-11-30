@@ -37,6 +37,7 @@
 		"workInteractions/recordDraftDelivery",
 		"workInteractions/respond",
 		"workItems/accept",
+		"workItems/addCaseComment",
 		"workItems/addComment",
 		"workItems/appendAttemptSteps",
 		"workItems/attachCaseWorkItem",

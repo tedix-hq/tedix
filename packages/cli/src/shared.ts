@@ -171,6 +171,10 @@ export interface CliOptions {
 	workNoDeliver?: boolean;
 	// `tedix work create` guided-creation flags.
 	workDesc?: string;
+	/** `work edit`: new title, risk level, and a file holding the new description. */
+	workTitle?: string;
+	workRisk?: string;
+	workDescriptionFile?: string;
 	/** `work create --owner <type>:<id>` (parsed as the shared `--owner`). */
 	workOwner?: string;
 	workKind?: string;

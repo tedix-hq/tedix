@@ -1,9 +1,11 @@
 import {
 	WorkAttemptSettlementSchema,
 	WorkItemPrioritySchema,
+	WorkItemRiskLevelSchema,
 	WorkItemReviewPolicySchema,
 	workExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
+import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { resolveCommitFlag } from "./local-context";
 import { dim, errorText, green } from "./format";
@@ -873,6 +875,52 @@ export async function workPriority(
 		);
 	return ok(ctx, call.value, () =>
 		console.log(`${green("Set", ctx.color)} ${id} priority to ${priority}.`),
+	);
+}
+
+/** Change title, description, done-when, risk or priority; the server fences on the current version. */
+export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
+	if (!id) throw new Error("work edit requires a work item id");
+	const { title, desc, descriptionFile, doneWhen, risk, priority } = ctx.work;
+	if (desc !== undefined && descriptionFile !== undefined)
+		throw new Error(
+			"work edit takes --description or --description-file, not both",
+		);
+	const description =
+		descriptionFile === undefined
+			? desc
+			: readFileSync(descriptionFile, "utf8");
+	const changes = {
+		...(title?.trim() ? { title: title.trim() } : {}),
+		...(description === undefined ? {} : { description: description.trim() }),
+		...(doneWhen?.trim() ? { doneLooksLike: doneWhen.trim() } : {}),
+		...(risk === undefined
+			? {}
+			: { riskLevel: WorkItemRiskLevelSchema.parse(risk) }),
+		...(priority === undefined
+			? {}
+			: { priority: WorkItemPrioritySchema.parse(priority) }),
+	};
+	if (Object.keys(changes).length === 0)
+		throw new Error(
+			"work edit needs at least one of --title, --description, --description-file, --done-when, --risk, --priority",
+		);
+	mutationCallable(ctx.work.as?.trim(), "work.update_work_item_specification");
+	id = await resolveWorkItemId(ctx, id);
+	const call = await boardCall(ctx, "work.update_work_item_specification", {
+		id,
+		...changes,
+	});
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			`Could not edit ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+		);
+	return ok(ctx, call.value, () =>
+		console.log(
+			`${green("Edited", ctx.color)} ${id} (${Object.keys(changes).join(", ")}).`,
+		),
 	);
 }
 

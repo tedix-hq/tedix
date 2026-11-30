@@ -1748,9 +1748,23 @@ export const WorkCaseItemSchema = z
 	})
 	.strict();
 
+export const WorkCaseNoteSchema = z
+	.object({
+		id: z.uuid(),
+		caseId: z.uuid(),
+		authorType: z.enum(["user", "tedi", "system", "external_agent"]),
+		authorId: z.string().nullable(),
+		body: z.string().min(1).max(10_000),
+		createdAt: z.iso.datetime(),
+	})
+	.strict();
+
 export const WorkCaseDetailSchema = z
 	.object({
 		workCase: WorkCaseSchema,
+		notes: z
+			.array(WorkCaseNoteSchema)
+			.describe("Epic comments, oldest first; the newest 200 are kept."),
 		items: z
 			.object({
 				data: z.array(WorkCaseItemSchema),

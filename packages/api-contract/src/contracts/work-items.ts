@@ -135,6 +135,7 @@ import {
 	WorkResourcePoolProjectionSchema,
 	WorkBudgetEnvelopeProjectionSchema,
 	WorkCaseDetailSchema,
+	WorkCaseNoteSchema,
 	WorkCaseItemSchema,
 	WorkCaseKindSchema,
 	WorkCaseProofSchema,
@@ -651,6 +652,28 @@ export const workItemsContract = oc
 			)
 			.output(WorkCaseItemSchema),
 
+		addCaseComment: oc
+			.route({
+				method: "POST",
+				path: "/cases/{caseId}/comments",
+				summary: "Comment on an epic",
+				successStatus: 201,
+				description:
+					"Record a decision or note about a group of Work Items on the epic itself. Epics are not Work Items, so they keep their own comment list, returned by getCase.",
+			})
+			.input(
+				z
+					.strictObject({
+						caseId: z.uuid(),
+						body: z.string().min(1).max(10_000),
+					})
+					.refine(
+						(value) => !containsCardSecret([value.body]),
+						CARD_SECRET_MESSAGE,
+					),
+			)
+			.output(WorkCaseNoteSchema),
+
 		detachCaseWorkItem: oc
 			.route({
 				method: "DELETE",
@@ -899,6 +922,15 @@ export const workItemsContract = oc
 						),
 					title: z.string().min(1).max(500).optional(),
 					description: z.string().max(10000).nullable().optional(),
+					doneLooksLike: z
+						.string()
+						.trim()
+						.min(1)
+						.max(2000)
+						.optional()
+						.describe(
+							"Owner/admin only. Replaces the done-when (acceptance contract doneLooksLike) of accepted Work. The next context read, brief and verification use the new text; the change rotates the admission revision like any specification edit.",
+						),
 					workKind: WorkItemKindSchema.optional(),
 					workClass: WorkItemClassSchema.optional().describe(
 						"Owner/admin purpose repair. Choose objective to use the project's objective and clear the exception expiry; other existing classes cannot change.",

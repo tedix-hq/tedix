@@ -165,6 +165,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_work_item_cli_rows: "workItems/listCliProjection",
 	accept_work_item: "workItems/accept",
 	add_comment: "workItems/addComment",
+	add_work_case_comment: "workItems/addCaseComment",
 	append_work_attempt_steps: "workItems/appendAttemptSteps",
 	attach_work_case_item: "workItems/attachCaseWorkItem",
 	detach_work_case_item: "workItems/detachCaseWorkItem",
