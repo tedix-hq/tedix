@@ -566,10 +566,18 @@ describe("Code Mode tail telemetry", () => {
 			},
 			observedAt: "2026-11-01T00:00:00Z",
 		};
+		const credential = {
+			scope: "personal",
+			provider: "google-calendar",
+			connectionId: "fixture-account",
+		};
 		executeToolMock.mockResolvedValue({
 			content: [],
 			structuredContent: { value: "ok" },
-			_meta: { "io.tedix/readObservation": observation },
+			_meta: {
+				"io.tedix/readObservation": observation,
+				"com.tedix/credential": credential,
+			},
 			isError: false,
 		});
 		await registerCodeModeTools(
@@ -583,7 +591,17 @@ describe("Code Mode tail telemetry", () => {
 			invocation: { callable: "test.soft_fail", args: {} },
 		});
 		expect(response.structuredContent.result).toMatchObject({ value: "ok" });
-		expect(response.structuredContent.completionEvidence).toBeDefined();
+		expect(response.structuredContent).not.toHaveProperty("completionEvidence");
+		expect(response.structuredContent.result).not.toHaveProperty(
+			"completionEvidence",
+		);
+		expect(JSON.parse(response.content[0].text)).toEqual(
+			response.structuredContent,
+		);
+		expect(response._meta["com.tedix/receipt"]).toEqual({
+			executionId: response.structuredContent.executionId,
+			credentials: [{ call: 0, credential }],
+		});
 		// The rpc transport is Tedix's own; a program sees that beside the result.
 		expect(response.structuredContent.trust).toEqual({
 			untrusted: [],
@@ -609,9 +627,7 @@ describe("Code Mode tail telemetry", () => {
 		expect(response.structuredContent.result).toEqual(
 			legacy.structuredContent.result,
 		);
-		expect(response.structuredContent.completionEvidence).toEqual(
-			legacy.structuredContent.completionEvidence,
-		);
+		expect(legacy.structuredContent).not.toHaveProperty("completionEvidence");
 		executeToolMock.mockResolvedValue({
 			content: [],
 			structuredContent: { value: "large ".repeat(10000) },
@@ -1410,14 +1426,14 @@ describe("Code Mode tail telemetry", () => {
 	});
 
 	it.each([
-		["active", {}, "succeeded", 3, [0, 0, 0]],
-		["provisioning", {}, "succeeded", 3, [0, 0, 0]],
-		["active", { error: "explicit failure" }, "failed", 2, [1, 2, 2]],
-		["active", { id: "invalid" }, "partial", 2, [1, 2, 2]],
-		["active", { running: true }, "pending", 3, [0, 0, 0]],
+		["active", {}, 3],
+		["provisioning", {}, 3],
+		["active", { error: "explicit failure" }, 2],
+		["active", { id: "invalid" }, 2],
+		["active", { running: true }, 3],
 	] as const)(
 		"accounts repeated typed lookup %s %j honestly",
-		async (status, flags, expected, dispatches, attempts) => {
+		async (status, flags, dispatches) => {
 			const record = { ...tediRecord, status, ...flags };
 			if (!("id" in flags))
 				expect(TediSchema.safeParse(record).success).toBe(true);
@@ -1454,13 +1470,8 @@ describe("Code Mode tail telemetry", () => {
 					result: Array<{
 						id?: string;
 						status?: string;
-						completionEvidence: {
-							status: string;
-							providerConfirmation: string;
-							retry: { attempts: number; blocked: boolean };
-						};
+						completionEvidence?: unknown;
 					}>;
-					completionEvidence: { status: string; unsupportedClaims: string[] };
 				};
 			};
 			expect(executeToolMock).toHaveBeenCalledTimes(dispatches);
@@ -1472,33 +1483,13 @@ describe("Code Mode tail telemetry", () => {
 			}
 			const rows = response.structuredContent.result;
 			expect(rows).toHaveLength(3);
-			expect(rows.map((row) => row.completionEvidence.retry.attempts)).toEqual(
-				attempts,
+			expect(rows.map((row) => row.status)).toEqual(Array(3).fill(status));
+			expect(rows.every((row) => row.completionEvidence === undefined)).toBe(
+				true,
 			);
-			expect(
-				rows.slice(0, dispatches).map((row) => row.completionEvidence.status),
-			).toEqual(Array(dispatches).fill(expected));
-			expect(rows[0]?.status).toBe(status);
-			if (dispatches === 3) {
-				expect(rows.every((row) => !row.completionEvidence.retry.blocked)).toBe(
-					true,
-				);
-				expect(
-					rows.every(
-						(row) => row.completionEvidence.providerConfirmation === "unknown",
-					),
-				).toBe(true);
-			} else expect(rows[2]?.completionEvidence.retry.blocked).toBe(true);
-			expect(response.structuredContent.completionEvidence.status).toBe(
-				expected === "succeeded"
-					? "succeeded"
-					: expected === "pending" || expected === "partial"
-						? "partial"
-						: "failed",
+			expect(response.structuredContent).not.toHaveProperty(
+				"completionEvidence",
 			);
-			expect(
-				response.structuredContent.completionEvidence.unsupportedClaims,
-			).toContain("the delegated task's goal was achieved");
 		},
 	);
 
@@ -2140,8 +2131,24 @@ describe("Code Mode tail telemetry", () => {
 		};
 
 		await registerCodeModeTools(server as never, serverCtx);
-		await registered.get("code")?.({
+		const result = await registered.get("code")?.({
 			code: "async () => parallel_computer_side_effects",
+		});
+		expect(result).toMatchObject({
+			structuredContent: {
+				completionEvidence: {
+					status: "succeeded",
+					supportedClaims: [expect.stringContaining("cto.exec=succeeded")],
+				},
+				result: [
+					expect.objectContaining({
+						completionEvidence: expect.objectContaining({
+							status: "succeeded",
+						}),
+					}),
+					expect.anything(),
+				],
+			},
 		});
 
 		expect(calls).toEqual([

@@ -30,6 +30,9 @@ import {
 	X402_PAYMENT_META_KEY,
 } from "@tedix/mcp-shared/payment";
 
+export const CONNECTED_CREDENTIAL_META_KEY = "com.tedix/credential";
+export const CODE_MODE_RECEIPT_META_KEY = "com.tedix/receipt";
+
 /**
  * Bound the model-facing `code` result without silent type degradation. An
  * oversized structured result becomes a `__tedix_truncated` envelope (see

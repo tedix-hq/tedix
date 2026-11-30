@@ -1041,6 +1041,21 @@ describe("executeTool provider completion evidence", () => {
 
 		expect(result.structuredContent).not.toHaveProperty("completionEvidence");
 	});
+
+	it("omits completion evidence from declared reads", async () => {
+		const result = await executeTool(
+			makeAgent({
+				status: 200,
+				data: { id: "sample" },
+				providerConfirmation: "provider-read",
+			}),
+			{ ...makeTool(), writeCapability: "read" },
+			{},
+			{ adapterScope: "primary", resultStrategy: "merge" },
+		);
+		expect(result.structuredContent).toMatchObject({ id: "sample" });
+		expect(result.structuredContent).not.toHaveProperty("completionEvidence");
+	});
 });
 
 describe("executeTool Code Mode inner-call telemetry", () => {

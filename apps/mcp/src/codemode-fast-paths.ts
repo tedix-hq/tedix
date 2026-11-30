@@ -237,7 +237,7 @@ function compactCodeModeToolDescription(resolvedApp: ResolvedApp): string {
 	return [
 		`Run one async JavaScript function that calls ${appName} tools: Work Items, knowledge, apps, workspace outputs and connected services in the organizations you authorized.`,
 		'Find tools first with discovery, for example `async () => await discover.search({"query":"list work items","limit":3})`, then call each returned callable exactly as given, namespace included. A search or `discover.describe("namespace.tool")` with a known namespace loads only that namespace.',
-		"The function's return value comes back as the result, with completionEvidence describing what the calls actually did. Tools that change or delete data may ask the user to approve first.",
+		"The function's return value comes back as the result. Write calls carry completionEvidence and may ask the user to approve first.",
 		"Call `codemode.__runtime()` to see which organization and caller the run uses.",
 	].join(" ");
 }

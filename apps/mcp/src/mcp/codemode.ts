@@ -116,6 +116,8 @@ import {
 	codeModeResultMeta,
 	codeModeReadObservationMeta,
 	codeModeCollectionReadMeta,
+	CODE_MODE_RECEIPT_META_KEY,
+	CONNECTED_CREDENTIAL_META_KEY,
 } from "./codemode-results";
 import {
 	ownerHostAuditMetadata,
@@ -681,14 +683,39 @@ export async function registerCodeModeTools(
 					executionRefs.collectionReads,
 				);
 			};
-			// A failed program reached no provider when every inner call it
-			// made stopped for a missing credential.
-			const credentialMissingMeta = () =>
-				executionRefs.toolReceipts.length > 0 &&
-				executionRefs.credentialMissingCalls ===
-					executionRefs.toolReceipts.length
-					? { _meta: { [CREDENTIAL_MISSING_META_KEY]: true } }
-					: {};
+			const compactReceiptMeta = () => {
+				const { toolReceipts, credentialReceipts = [] } = executionRefs;
+				if (
+					!credentialReceipts.length &&
+					(!toolReceipts.length ||
+						toolReceipts.some((receipt) => !receipt.readOnly))
+				)
+					return {};
+				const credentials = credentialReceipts.slice(0, 100);
+				return {
+					[CODE_MODE_RECEIPT_META_KEY]: {
+						executionId,
+						...(credentials.length ? { credentials } : {}),
+						...(credentialReceipts.length > credentials.length
+							? {
+									credentialsOmitted:
+										credentialReceipts.length - credentials.length,
+								}
+							: {}),
+					},
+				};
+			};
+			const failureMetadata = () => {
+				const meta = {
+					...compactReceiptMeta(),
+					...(executionRefs.toolReceipts.length > 0 &&
+					executionRefs.credentialMissingCalls ===
+						executionRefs.toolReceipts.length
+						? { [CREDENTIAL_MISSING_META_KEY]: true }
+						: {}),
+				};
+				return Object.keys(meta).length ? { _meta: meta } : {};
+			};
 			const secretEgressFailure = () => {
 				const detail = executionRefs.secretEgressError;
 				if (!detail) return undefined;
@@ -765,6 +792,7 @@ export async function registerCodeModeTools(
 				executionRefs.discoverParameterRequests = 0;
 				executionRefs.failureBudget = new IdenticalFailureBudget();
 				executionRefs.toolReceipts = [];
+				executionRefs.credentialReceipts = undefined;
 				executionRefs.trust.untrusted.clear();
 				executionRefs.trust.trusted.clear();
 				executionRefs.skillWorkflowRunIds.clear();
@@ -975,7 +1003,7 @@ export async function registerCodeModeTools(
 								executionId,
 								error: enrichedError,
 							},
-							...credentialMissingMeta(),
+							...failureMetadata(),
 						},
 						executionRefs.readObservations,
 						executionRefs.collectionReads,
@@ -1008,9 +1036,11 @@ export async function registerCodeModeTools(
 							}
 						: baseIdentity;
 				const resultProjection = structuredUiResultProjection(result.result);
-				const executionReceipt = buildCodeModeExecutionReceipt(
-					executionRefs.toolReceipts,
-				);
+				const executionReceipt = executionRefs.toolReceipts.some(
+					(receipt) => !receipt.readOnly,
+				)
+					? buildCodeModeExecutionReceipt(executionRefs.toolReceipts)
+					: null;
 				// Failed inner calls surface by name and cause on the outer result:
 				// programs return hand-built projections that swallow ok:false inner
 				// envelopes, so without this an audit has to stringify every inner
@@ -1087,8 +1117,11 @@ export async function registerCodeModeTools(
 				delete projectedMeta[READ_COLLECTION_META_KEY];
 				delete projectedMeta[READ_COLLECTIONS_META_KEY];
 				delete projectedMeta[CREDENTIAL_MISSING_META_KEY];
+				delete projectedMeta[CODE_MODE_RECEIPT_META_KEY];
+				delete projectedMeta[CONNECTED_CREDENTIAL_META_KEY];
 				const resultMeta = {
 					...projectedMeta,
+					...compactReceiptMeta(),
 					...codeModeReadObservationMeta(executionRefs.readObservations),
 					...codeModeCollectionReadMeta(executionRefs.collectionReads),
 					...(paymentResponseMeta
@@ -1147,7 +1180,7 @@ export async function registerCodeModeTools(
 							executionId,
 							error: enrichedError,
 						},
-						...credentialMissingMeta(),
+						...failureMetadata(),
 					},
 					executionRefs.readObservations,
 					executionRefs.collectionReads,
@@ -1173,6 +1206,7 @@ export async function registerCodeModeTools(
 					executionRefs.discoverCalls = 0;
 					executionRefs.discoverParameterRequests = 0;
 					executionRefs.toolReceipts = [];
+					executionRefs.credentialReceipts = undefined;
 					executionRefs.trust.untrusted.clear();
 					executionRefs.trust.trusted.clear();
 					executionRefs.readObservations = [];

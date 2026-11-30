@@ -1322,6 +1322,8 @@ async function executeWithHandler(
 		const evidencedStructuredContent =
 			!tool.outputSchema &&
 			!isErrorResult &&
+			(annotations?.readOnlyHint !== true ||
+				annotations.destructiveHint === true) &&
 			result.providerConfirmation &&
 			isRecord(projectedStructuredContent)
 				? {

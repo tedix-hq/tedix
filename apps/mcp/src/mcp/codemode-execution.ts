@@ -91,6 +91,7 @@ import { executeTool, preflightSecretEgress } from "./tool-execution";
 import type { ToolGatewayRouteState } from "./tool-gateway";
 import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";
 import {
+	CONNECTED_CREDENTIAL_META_KEY,
 	collectCodeModeCollectionRead,
 	collectCodeModeReadObservation,
 	attachCodeModeWidgetMetadata,
@@ -200,20 +201,15 @@ export interface CodeModeExecutionRefs {
 	/** Dynamic Worker loads this execution started; 0 = worker-free path. */
 	workerLoads: number;
 	trust: { untrusted: Set<string>; trusted: Set<string> };
-	/**
-	 * EXECUTION RECEIPTS the executor observed itself, one per namespaced tool
-	 * call this program made. Every inner call is already wrapped with
-	 * `completionEvidence`, but a program returns a hand-built PROJECTION and
-	 * routinely drops it — so the receipt has to travel out-of-band, beside the
-	 * program's return value, or the delegation proof gate reads execution
-	 * evidence as unknown for work that demonstrably ran.
-	 */
+	/** Receipts recorded by the executor even when the program projects the result. */
 	toolReceipts: {
 		operation: string;
 		status: CompletionEvidence["status"];
+		readOnly?: true;
 		error?: string;
 		actionReceipt?: ActionReceipt;
 	}[];
+	credentialReceipts?: { call: number; credential: Record<string, unknown> }[];
 	/** Exact inner workflow run identities, retained even if JS returns a summary. */
 	skillWorkflowRunIds: Set<string>;
 	readObservations: OwnedReadObservation[];
@@ -615,6 +611,10 @@ export function buildNamespaceGroups(
 			}
 			let actionReceipt: ActionReceipt | undefined;
 			let admitted = false;
+			const declaredAnnotations = resolveWireAnnotations(tool);
+			const readOnly =
+				declaredAnnotations?.readOnlyHint === true &&
+				declaredAnnotations.destructiveHint !== true;
 			const runTool = async () => {
 				if (executionRefs.approvalResult)
 					throw new Error("Destructive approval pending");
@@ -705,21 +705,6 @@ export function buildNamespaceGroups(
 					}
 					throw error;
 				}
-				// The declared capability folded in, exactly as `buildCatalogProvider`
-				// does for discovery. Passing raw `tool.annotations` here meant
-				// discovery and ENFORCEMENT disagreed inside this one file: a row
-				// declared `destructive` with no upstream annotations was advertised
-				// by `discover.search()` as `destructiveHint: true` and then executed
-				// with no approval and no elicitation, because
-				// `requireDestructiveToolApproval` keys on
-				// `annotations?.destructiveHint !== true`.
-				//
-				// That row shape is the PRIMARY PRODUCT of declared capability —
-				// `updateAppTool` sets `writeCapability` while leaving `annotations`
-				// untouched, for the ~52 third-party tools whose upstream never sends
-				// annotations at all. So the declaration was inert on the one path
-				// tedis actually execute on, which is the gateway-native default.
-				const declaredAnnotations = resolveWireAnnotations(tool);
 				const approvalExtra = {
 					_meta: {
 						...executionRefs.approvalExtra?._meta,
@@ -833,6 +818,15 @@ export function buildNamespaceGroups(
 					});
 					innerResultChars = callToolResultChars(result);
 					executionRefs.innerPayloadChars += innerResultChars;
+					const credential = recordFrom(
+						result._meta?.[CONNECTED_CREDENTIAL_META_KEY],
+					);
+					if (credential) {
+						(executionRefs.credentialReceipts ??= []).push({
+							call: innerCallOrdinal,
+							credential,
+						});
+					}
 					if (result.isError) {
 						rpcSuccess = false;
 						throw innerToolError(result);
@@ -991,9 +985,11 @@ export function buildNamespaceGroups(
 					executionRefs.toolReceipts.push({
 						operation: `${ns}.${safeName}`,
 						status: evidence.status,
+						...(readOnly ? { readOnly: true as const } : {}),
 						...(actionReceipt ? { actionReceipt } : {}),
 						...(resultError ? { error: resultError.slice(0, 300) } : {}),
 					});
+					if (readOnly) return resultRecord ?? { value: result };
 					return withCompletionEvidence(safeName, result, {
 						key: retryKey,
 						attempts: updatedRetryState.attempts,
@@ -1046,6 +1042,7 @@ export function buildNamespaceGroups(
 					executionRefs.toolReceipts.push({
 						operation: `${ns}.${safeName}`,
 						status: "failed",
+						...(readOnly ? { readOnly: true as const } : {}),
 						error: (error instanceof Error
 							? error.message
 							: String(error)
