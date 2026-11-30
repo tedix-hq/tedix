@@ -1,32 +1,19 @@
 /**
- * MCP telemetry burst-write queue — the `mcp_telemetry_batch` kind on the
+ * MCP telemetry archive lines and the `mcp_telemetry_batch` drain path on the
  * shared `AUTOMATION_EVENTS` queue.
  *
- * `audit.createTelemetryBatch` used to write every buffered MCP execution
- * event to the audit store inside the request. Under a burst that is one
- * Postgres (or LOGS_DB) write per isolate-second per organization on the
- * shared database. The handler now assigns each event its id, spills large
- * metadata to R2, and enqueues bounded messages instead; this consumer writes
- * them through `insertMcpAuditEventsBatch`, which lands them in LOGS_DB on
- * Postgres and in the delivery outbox on D1 exactly as the direct path did.
- *
- * Delivery semantics match the other private kinds in
- * `jobs/automation-events.ts`: a body that fails the schema is poison and
- * acked; a write failure retries through the queue's own redelivery, and the
- * primary-key conflict guard in `insertMcpAuditEventsBatch` makes a
- * redelivery or a producer fallback rewrite a no-op.
+ * `audit.createTelemetryBatch` and `audit.createEvent` emit each MCP execution
+ * event as one bounded `mcp.telemetry` console line; Workers Logpush delivers
+ * those lines to the R2 archive. No audit-store write happens for telemetry
+ * anymore: the queue producer and the `insertMcpAuditEventsBatch` LOGS_DB
+ * write were removed once the archive went live (Work 865c00f2). The consumer
+ * branch stays so messages queued before the cutover still emit their lines
+ * instead of retrying a write that no longer exists.
  */
 
 import * as z from "zod";
 import { AuditActorTypeSchema } from "@tedix/api-contract/schemas/audit";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
-import { coreDb } from "@tedix/db/core-store/scope";
-import { insertMcpAuditEventsBatch } from "@tedix/db/queries/audit";
-import type {
-	InsertAuditEventParams,
-	InsertMcpAuditEventsBatchResult,
-} from "@tedix/db/queries/audit";
-import { resolveWorkerRevision } from "../lib/safe-log-metadata";
 
 /**
  * Events per queue message. The contract caps a telemetry batch at 100
@@ -100,73 +87,14 @@ export async function computeTelemetryBatchCorrelation(
 }
 
 /**
- * Enqueue one telemetry batch as bounded queue messages. Throws when the
- * queue binding is absent or the send fails; the caller decides whether to
- * fall back to a direct write.
+ * Drain one queued batch by emitting its archive lines. The producing handler
+ * already emitted the same lines before enqueueing, so a redelivery can repeat
+ * a line; the event id lets archive readers dedupe.
  */
-export async function enqueueMcpTelemetryBatch(
-	env: CloudflareEnv,
-	organizationId: string,
-	events: McpTelemetryQueueEvent[],
-): Promise<void> {
-	const queue = env.AUTOMATION_EVENTS;
-	if (!queue) throw new Error("Telemetry queue unavailable");
-	if (events.length === 0) return;
-	const messages: { body: McpTelemetryBatchQueue }[] = [];
-	for (let start = 0; start < events.length; start += MCP_TELEMETRY_QUEUE_BATCH)
-		messages.push({
-			body: {
-				kind: "mcp_telemetry_batch" as const,
-				organizationId,
-				events: events.slice(start, start + MCP_TELEMETRY_QUEUE_BATCH),
-			},
-		});
-	await queue.sendBatch(messages);
-	const producerRevision = resolveWorkerRevision(env);
-	const correlations = await Promise.all(
-		messages.map((message) =>
-			computeTelemetryBatchCorrelation(
-				organizationId,
-				message.body.events.map((event) => event.id),
-			),
-		),
-	);
-	for (let index = 0; index < correlations.length; index++) {
-		const correlation = correlations[index]!;
-		console.log(
-			JSON.stringify({
-				event: "mcp_telemetry_queue.sent",
-				receivedKind: "mcp_telemetry_batch",
-				organizationId,
-				producerRevision,
-				batchIndex: index,
-				batchTotal: correlations.length,
-				eventCount: correlation.eventCount,
-				correlationId: correlation.correlationId,
-				firstEventId: correlation.firstEventId,
-				lastEventId: correlation.lastEventId,
-			}),
-		);
-	}
-}
-
-/** Write one queued batch through the same store routing as the direct path. */
 export async function processMcpTelemetryBatch(
-	env: CloudflareEnv,
 	batch: McpTelemetryBatchQueue,
-): Promise<InsertMcpAuditEventsBatchResult | undefined> {
-	const events: InsertAuditEventParams[] = batch.events.map((event) => ({
-		id: event.id,
-		organizationId: batch.organizationId,
-		actorId: event.actorId,
-		actorType: event.actorType,
-		action: event.action,
-		resourceType: event.resourceType,
-		resourceId: event.resourceId ?? null,
-		metadata: event.metadata ?? null,
-		occurredAt: new Date(event.occurredAt),
-	}));
-	return insertMcpAuditEventsBatch(coreDb(env), events);
+): Promise<void> {
+	await emitMcpTelemetryLines(batch.organizationId, batch.events);
 }
 
 /**

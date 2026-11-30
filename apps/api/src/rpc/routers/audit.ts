@@ -20,23 +20,16 @@ import {
 import {
 	getAuditEventsByResource as getAuditEventsByResourceQuery,
 	insertAuditEvent,
-	insertMcpAuditEventsBatch,
 	searchAuditEvents as searchAuditEventsQuery,
 } from "@tedix/db/queries/audit";
 import * as organizationLog from "../../services/organization-log";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { MCP_TELEMETRY_ACTIONS } from "@tedix/db/utils/audit-telemetry";
 import type { DsseEnvelope } from "@tedix/agent-governance/seal";
 import { loadChangeRecordSigningKey } from "../../lib/change-record-signing-key";
-import {
-	resolveWorkerRevision,
-	safeExceptionTopology,
-} from "../../lib/safe-log-metadata";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { spillAuditMetadata } from "../../lib/audit-metadata-spill";
-import {
-	computeTelemetryBatchCorrelation,
-	emitMcpTelemetryLines,
-	enqueueMcpTelemetryBatch,
-} from "../../services/mcp-telemetry-queue";
+import { emitMcpTelemetryLines } from "../../services/mcp-telemetry-queue";
 import {
 	type AuditEventOutput,
 	toAuditEventOutput,
@@ -284,6 +277,25 @@ export const createAuditEvent = auditOs.createEvent
 						organizationId: input.organizationId,
 						auditId: id,
 					});
+		// MCP execution telemetry is archived through the Worker's
+		// `mcp.telemetry` line to the R2 Logpush bucket, not the audit store.
+		if (MCP_TELEMETRY_ACTIONS.has(input.action)) {
+			await emitMcpTelemetryLines(input.organizationId, [
+				{
+					id,
+					actorId: input.actorId,
+					actorType: input.actorType,
+					action: input.action,
+					resourceType: input.resourceType,
+					...(input.resourceId === undefined
+						? {}
+						: { resourceId: input.resourceId }),
+					...(metadata === undefined ? {} : { metadata }),
+					occurredAt: new Date().toISOString(),
+				},
+			]);
+			return { success: true as const };
+		}
 		await insertAuditEvent(context.db, {
 			id,
 			organizationId: input.organizationId,
@@ -320,52 +332,21 @@ export const createMcpAuditBatch = auditOs.createTelemetryBatch
 				};
 			}),
 		);
-		const queuedEvents = events.map((event) => ({
-			id: event.id,
-			actorId: event.actorId,
-			actorType: event.actorType,
-			action: event.action,
-			resourceType: event.resourceType,
-			...(event.resourceId === undefined
-				? {}
-				: { resourceId: event.resourceId }),
-			...(event.metadata === undefined ? {} : { metadata: event.metadata }),
-			occurredAt: event.occurredAt.toISOString(),
-		}));
-		await emitMcpTelemetryLines(input.organizationId, queuedEvents);
-		// TODO(Work 865c00f2): remove the queue and LOGS_DB write below once the
-		// Logpush archive to EU R2 is live; the log line above replaces it.
-		// Bursty telemetry rides the queue so the request path does no audit
-		// store writes; ids assigned above make a fallback rewrite a no-op.
-		if (context.env.AUTOMATION_EVENTS) {
-			try {
-				await enqueueMcpTelemetryBatch(
-					context.env,
-					input.organizationId,
-					queuedEvents,
-				);
-				return { success: true as const };
-			} catch (error) {
-				const correlation = await computeTelemetryBatchCorrelation(
-					input.organizationId,
-					events.map((event) => event.id),
-				);
-				console.warn(
-					JSON.stringify({
-						event: "audit.telemetry.queue_fallback",
-						receivedKind: "mcp_telemetry_batch",
-						organizationId: input.organizationId,
-						producerRevision: resolveWorkerRevision(context.env),
-						eventCount: correlation.eventCount,
-						correlationId: correlation.correlationId,
-						firstEventId: correlation.firstEventId,
-						lastEventId: correlation.lastEventId,
-						exception: safeExceptionTopology(error),
-					}),
-				);
-			}
-		}
-		await insertMcpAuditEventsBatch(context.db, events);
+		await emitMcpTelemetryLines(
+			input.organizationId,
+			events.map((event) => ({
+				id: event.id,
+				actorId: event.actorId,
+				actorType: event.actorType,
+				action: event.action,
+				resourceType: event.resourceType,
+				...(event.resourceId === undefined
+					? {}
+					: { resourceId: event.resourceId }),
+				...(event.metadata === undefined ? {} : { metadata: event.metadata }),
+				occurredAt: event.occurredAt.toISOString(),
+			})),
+		);
 		return { success: true as const };
 	});
 

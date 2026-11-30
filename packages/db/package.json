@@ -485,6 +485,7 @@
 		"./queries/users": "./src/queries/users.ts",
 		"./queries/user-configs": "./src/queries/user-configs.ts",
 		"./vector/catalog": "./src/vector/catalog-vector.ts",
+		"./utils/audit-telemetry": "./src/utils/audit-telemetry.ts",
 		"./utils/secrets-encryption": "./src/utils/secrets-encryption.ts",
 		"./utils/tedi-routing": "./src/utils/tedi-routing.ts",
 		"./utils/model-pricing": "./src/utils/model-pricing.ts",

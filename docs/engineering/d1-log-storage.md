@@ -18,27 +18,31 @@ feature flag, no configuration row.
 
 ## Where each class goes
 
-| Class                                           | New rows                                                                    | Rows past the keep window                                              |
-| ----------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Known MCP execution telemetry                   | `LOGS_DB.audit_events` (`queries/audit.ts`), metadata over 4 KiB in R2      | `move_to_logs_db`                                                      |
-| Every other audit action                        | Main D1, including rows composed into a main-database batch                 | `move_to_logs_db`                                                      |
-| `tedi_runtime_events`                           | Main D1                                                                     | `move_to_logs_db`                                                      |
-| `kernel_runtime_events`                         | Main D1                                                                     | `move_to_logs_db`                                                      |
-| `kernel_request_events`                         | Main D1 (inserted from its request row in one batch)                        | `move_to_logs_db`, 30-day floor; `listKernelRequestEvents` merges      |
-| `platform_cron_executions`                      | Main D1                                                                     | `move_to_logs_db`, 90-day floor; finished runs only                    |
-| `tedi_usage_events`, `widget_events`            | Main D1                                                                     | `move_to_logs_db`, 30-day floor (formerly deleted at 30 days)          |
-| `workflow_run_ledger`                           | Main D1                                                                     | `move_to_logs_db`, 90-day floor; finished runs only                    |
-| `skill_run_artifacts`                           | Pointer row in main D1; body in the private artifact bucket when over 4 KiB | `move_to_logs_db`                                                      |
-| `external_agent_attributions`                   | Main D1 (credential-checked insert, unique key)                             | `move_to_logs_db`, 7-day floor, unreviewed `mcp_execution` rows only   |
-| Workflow source snapshots                       | Main D1 `skill_workflow_sources`, one row per skill and SHA-256             | n/a                                                                    |
-| `tedi_call_costs`                               | Main D1                                                                     | `move_to_logs_db`, 90-day floor; settled, quarantined or platform rows |
-| Other financial ledgers, security audit, grants | Main D1                                                                     | Not moved by these policies                                            |
+| Class                                           | New rows                                                                                              | Rows past the keep window                                              |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Known MCP execution telemetry                   | `mcp.telemetry` console line → Workers Logpush `workers_trace_events` → R2; metadata over 4 KiB in R2 | Historical rows age out of `LOGS_DB`                                   |
+| Every other audit action                        | Main D1, including rows composed into a main-database batch                                           | `move_to_logs_db`                                                      |
+| `tedi_runtime_events`                           | Main D1                                                                                               | `move_to_logs_db`                                                      |
+| `kernel_runtime_events`                         | Main D1                                                                                               | `move_to_logs_db`                                                      |
+| `kernel_request_events`                         | Main D1 (inserted from its request row in one batch)                                                  | `move_to_logs_db`, 30-day floor; `listKernelRequestEvents` merges      |
+| `platform_cron_executions`                      | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; finished runs only                    |
+| `tedi_usage_events`, `widget_events`            | Main D1                                                                                               | `move_to_logs_db`, 30-day floor (formerly deleted at 30 days)          |
+| `workflow_run_ledger`                           | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; finished runs only                    |
+| `skill_run_artifacts`                           | Pointer row in main D1; body in the private artifact bucket when over 4 KiB                           | `move_to_logs_db`                                                      |
+| `external_agent_attributions`                   | Main D1 (credential-checked insert, unique key)                                                       | `move_to_logs_db`, 7-day floor, unreviewed `mcp_execution` rows only   |
+| Workflow source snapshots                       | Main D1 `skill_workflow_sources`, one row per skill and SHA-256                                       | n/a                                                                    |
+| `tedi_call_costs`                               | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; settled, quarantined or platform rows |
+| Other financial ledgers, security audit, grants | Main D1                                                                                               | Not moved by these policies                                            |
 
 The execution telemetry allowlist covers `mcp.tool.execute`, `mcp.tool.error`,
 `mcp.code.execute`, `mcp.code.error`, `mcp.prompt.execute`, `mcp.prompt.error`,
-`mcp.resource.read` and `mcp.resource.error`. Access denials, payment events,
-unknown actions and audit inserts composed into main-database batches stay
-in main D1. New telemetry actions require an explicit review before redirecting.
+`mcp.resource.read` and `mcp.resource.error`. With the Logpush archive live,
+`audit.createTelemetryBatch` and `audit.createEvent` emit each of these actions
+as one bounded `mcp.telemetry` console line — hashed actor, allowlisted
+metadata, R2 spill pointer — instead of an audit-store write. Access denials,
+payment events, unknown actions and audit inserts composed into main-database
+batches stay in main D1. New telemetry actions require an explicit review
+before redirecting.
 
 Why runtime and kernel event rows are not redirected at write time: twenty
 query modules read them with joins and correlated checks that need the row in
@@ -232,7 +236,7 @@ Steps, in order:
 3. Apply the main-database migration `shared_workflow_sources` through the
    normal release.
 4. Add the `LOGS_DB` binding to the api overlay and release. From that deploy
-   on, new allowlisted MCP telemetry rows land in the logs database and the merged
+   on, the logs database holds the delivered audit projection and the merged
    readers are active.
 5. Watch one `d1-retention` receipt (`d1MainSizeMb`, `d1LogsSizeMb`,
    each table's `dry_run` report), then switch tables to `move_to_logs_db`

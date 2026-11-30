@@ -254,18 +254,10 @@ export async function handleAutomationEventMessage(
 			telemetry.data.events.map((event) => event.id),
 		);
 		try {
-			const writeResult = await processMcpTelemetryBatch(env, telemetry.data);
-			const dedupOutcome =
-				writeResult === undefined
-					? "unknown"
-					: writeResult.deduplicatedCount === 0
-						? "all_inserted"
-						: writeResult.insertedCount === 0
-							? "all_deduplicated"
-							: "partial_deduplicated";
+			await processMcpTelemetryBatch(telemetry.data);
 			console.log(
 				JSON.stringify({
-					event: "mcp_telemetry_queue.committed",
+					event: "mcp_telemetry_queue.emitted",
 					receivedKind: "mcp_telemetry_batch",
 					organizationId: telemetry.data.organizationId,
 					messageId,
@@ -275,13 +267,6 @@ export async function handleAutomationEventMessage(
 					correlationId: correlation.correlationId,
 					firstEventId: correlation.firstEventId,
 					lastEventId: correlation.lastEventId,
-					...(writeResult
-						? {
-								insertedCount: writeResult.insertedCount,
-								deduplicatedCount: writeResult.deduplicatedCount,
-							}
-						: {}),
-					dedupOutcome,
 				}),
 			);
 			return "ack";

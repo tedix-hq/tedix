@@ -11,14 +11,12 @@ import {
 const mocks = vi.hoisted(() => ({
 	getAuditEventsByResource: vi.fn(),
 	insertAuditEvent: vi.fn(),
-	insertMcpAuditEventsBatch: vi.fn(),
 	searchAuditEvents: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/audit", () => ({
 	getAuditEventsByResource: mocks.getAuditEventsByResource,
 	insertAuditEvent: mocks.insertAuditEvent,
-	insertMcpAuditEventsBatch: mocks.insertMcpAuditEventsBatch,
 	searchAuditEvents: mocks.searchAuditEvents,
 }));
 
@@ -162,14 +160,7 @@ describe("MCP audit batch", () => {
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 		context.headers.set("X-Service-Binding", "true");
 		await createClient(context).createTelemetryBatch(input);
-		expect(mocks.insertMcpAuditEventsBatch).toHaveBeenCalledWith(context.db, [
-			expect.objectContaining({
-				organizationId: input.organizationId,
-				actorId: "caller",
-				occurredAt: new Date(input.events[0].occurredAt),
-				metadata: { appId: "example" },
-			}),
-		]);
+		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
 		await expect(
 			createClient(context).createTelemetryBatch({
 				...input,
@@ -184,7 +175,7 @@ describe("MCP audit batch", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
-	it("enqueues telemetry through the queue binding and falls back on send failure", async () => {
+	it("emits telemetry without the queue binding or an audit-store write", async () => {
 		const sendBatch = vi.fn().mockResolvedValue({});
 		const context = createContext([]);
 		context.headers.set("X-Service-Binding", "true");
@@ -192,33 +183,10 @@ describe("MCP audit batch", () => {
 			...context.env,
 			AUTOMATION_EVENTS: { sendBatch },
 		} as CloudflareEnv;
-		const client = createClient(context);
 
-		await client.createTelemetryBatch(input);
-		expect(mocks.insertMcpAuditEventsBatch).not.toHaveBeenCalled();
-		expect(sendBatch).toHaveBeenCalledTimes(1);
-		const messages = sendBatch.mock.calls[0]![0] as {
-			body: {
-				kind: string;
-				organizationId: string;
-				events: { id: string; occurredAt: string }[];
-			};
-		}[];
-		expect(messages).toHaveLength(1);
-		expect(messages[0]!.body.kind).toBe("mcp_telemetry_batch");
-		expect(messages[0]!.body.organizationId).toBe(input.organizationId);
-		expect(messages[0]!.body.events[0]).toMatchObject({
-			actorId: "caller",
-			action: "mcp.tool.execute",
-			occurredAt: input.events[0]!.occurredAt,
-		});
-		expect(messages[0]!.body.events[0]!.id).toEqual(expect.any(String));
-
-		sendBatch.mockRejectedValueOnce(new Error("queue unavailable"));
-		await client.createTelemetryBatch(input);
-		expect(mocks.insertMcpAuditEventsBatch).toHaveBeenCalledWith(context.db, [
-			expect.objectContaining({ organizationId: input.organizationId }),
-		]);
+		await createClient(context).createTelemetryBatch(input);
+		expect(sendBatch).not.toHaveBeenCalled();
+		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
 	});
 
 	it("logs one mcp.telemetry line per event with a hashed actor and only allowlisted metadata", async () => {
@@ -287,13 +255,53 @@ describe("MCP audit batch", () => {
 			expect(actorHash).toMatch(/^[0-9a-f]{16}$/);
 			expect(raw.join("\n")).not.toContain("private-actor-id");
 			expect(raw.join("\n")).not.toContain("never-log-me");
-			// The database path still receives the full event until Work 865c00f2.
-			expect(mocks.insertMcpAuditEventsBatch).toHaveBeenCalledWith(context.db, [
-				expect.objectContaining({
-					actorId: "private-actor-id",
-					metadata: expect.objectContaining({ result: "never-log-me" }),
-				}),
-			]);
+			expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it("emits the archive line for single-event telemetry and keeps other actions on the audit store", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			const context = createContext([]);
+			context.headers.set("X-Service-Binding", "true");
+			const client = createClient(context);
+			await client.createEvent({
+				organizationId: input.organizationId,
+				actorId: "private-actor-id",
+				actorType: "user",
+				action: "mcp.tool.execute",
+				resourceType: "mcp_tool",
+				resourceId: "tool-a",
+				metadata: { appId: "app-1", arguments: "never-log-me" },
+			});
+			expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
+			const lines = log.mock.calls
+				.map((call) => JSON.parse(String(call[0])) as Record<string, unknown>)
+				.filter((line) => line.event === "mcp.telemetry");
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toMatchObject({
+				organizationId: input.organizationId,
+				action: "mcp.tool.execute",
+				resourceType: "mcp_tool",
+				toolName: "tool-a",
+				appId: "app-1",
+			});
+			expect(JSON.stringify(lines[0])).not.toContain("private-actor-id");
+			expect(JSON.stringify(lines[0])).not.toContain("never-log-me");
+
+			await client.createEvent({
+				organizationId: input.organizationId,
+				actorId: "caller",
+				actorType: "user",
+				action: "mcp.access.denied",
+				resourceType: "mcp_tool",
+			});
+			expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
+				context.db,
+				expect.objectContaining({ action: "mcp.access.denied" }),
+			);
 		} finally {
 			log.mockRestore();
 		}
