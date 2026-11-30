@@ -118,6 +118,22 @@
 	justify-content: flex-end;
 }
 
+.workspace-chat-user-folded {
+	max-height: 11rem;
+	overflow: clip;
+	mask-image: linear-gradient(
+		to bottom,
+		black calc(100% - 2.5rem),
+		transparent
+	);
+}
+
+.workspace-chat-user-fold-control {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 6px;
+}
+
 .workspace-chat-author {
 	display: flex;
 	align-items: center;

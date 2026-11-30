@@ -1,3 +1,4 @@
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
 import {
@@ -18,10 +19,54 @@ export function UserBubble({
 	sentAt?: number;
 }) {
 	const time = sentAt === undefined ? null : formatDayAwareTimestamp(sentAt);
+	const bodyId = useId();
+	const content = useRef<HTMLDivElement>(null);
+	const [tallEnough, setTallEnough] = useState(false);
+	const [expanded, setExpanded] = useState(false);
+	useLayoutEffect(() => {
+		const node = content.current;
+		if (!node) return;
+		const measure = () => {
+			const rem =
+				Number.parseFloat(
+					getComputedStyle(document.documentElement).fontSize,
+				) || 16;
+			// A fold must hide at least as much as its 11rem preview shows.
+			setTallEnough(node.offsetHeight >= 2 * 11 * rem);
+		};
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, []);
 	return (
 		<div className="workspace-chat-user">
 			<div className="chat-user-bubble bg-kumo-fill">
-				<ChatMarkdown content={text} preserveLineBreaks />
+				<div
+					id={bodyId}
+					className={
+						tallEnough && !expanded ? "workspace-chat-user-folded" : undefined
+					}
+				>
+					<div ref={content}>
+						<ChatMarkdown content={text} preserveLineBreaks />
+					</div>
+				</div>
+				{tallEnough ? (
+					<div className="workspace-chat-user-fold-control">
+						<Button
+							aria-controls={bodyId}
+							aria-expanded={expanded}
+							onClick={() => setExpanded((value) => !value)}
+							size="xs"
+							type="button"
+							variant="ghost"
+						>
+							{expanded ? "Show less" : "Show more"}
+						</Button>
+					</div>
+				) : null}
 			</div>
 			{sentAt !== undefined ? (
 				<div className="workspace-chat-message-actions workspace-chat-user-actions">
