@@ -68,6 +68,8 @@ export interface CallerIdentity {
 		descopeTenantId: string;
 		gatewaySlug: string;
 	}>;
+	/** Selected request routing target. This carries no additional authority. */
+	connectDefaultOrganization?: { organizationId: string; gatewaySlug: string };
 	/**
 	 * Kernel marker (audit contract): the call is a tenant
 	 * control-plane action ("Home used a tool for this turn"), not a generic

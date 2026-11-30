@@ -30,12 +30,20 @@ const PAID_TOOL_GUIDANCE =
  * Longer Code Mode guidance for server instructions. `connectionAppSlug` is
  * the ingress connection, which decides whether payments are available.
  */
-export function codeModeServerGuidance(connectionAppSlug: string): string {
+export function codeModeServerGuidance(
+	connectionAppSlug: string,
+	defaultOrganization?: string,
+): string {
 	return [
 		"## Code Mode",
 		...(connectionAppSlug === "connect"
 			? [
-					"Connect discovery: pass organization to discover.search or discover.describe for a selected organization. Call platform tools as tedix.tool({ organization, args }). For inventory, use discover.list_namespaces({ countsOnly: true }).",
+					...(defaultOrganization
+						? [
+								`Default Connect organization: ${JSON.stringify(defaultOrganization.replace(/-unified$/, ""))}.`,
+							]
+						: []),
+					"Call tedix.tool({ args }) in the default organization or pass organization to target a selected one. Pass organization to the outer code tool to switch the default for that execution. Use organization with discover.search or discover.describe for a specific organization. For inventory, use discover.list_namespaces({ countsOnly: true }).",
 				]
 			: []),
 		"Evidence: claim only completionEvidence.supportedClaims and cite evidenceRefs. For queued work, check read_execution later for terminal evidence. When retry.blocked is true, change the arguments or plan.",
@@ -50,8 +58,14 @@ export function codeModeServerGuidance(connectionAppSlug: string): string {
 }
 
 /** Platform instruction parts for a Code Mode surface, before tenant text. */
-export function codeModeInstructionParts(connectionAppSlug: string): string[] {
-	return [ATTENTION_GUIDANCE, codeModeServerGuidance(connectionAppSlug)];
+export function codeModeInstructionParts(
+	connectionAppSlug: string,
+	defaultOrganization?: string,
+): string[] {
+	return [
+		ATTENTION_GUIDANCE,
+		codeModeServerGuidance(connectionAppSlug, defaultOrganization),
+	];
 }
 
 /** Join instruction parts and keep the result within the host budget. */

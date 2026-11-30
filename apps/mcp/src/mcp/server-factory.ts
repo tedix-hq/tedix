@@ -759,8 +759,9 @@ async function buildServerInstructions(
 ): Promise<string | undefined> {
 	const appId = cachedData.app.id;
 	const orgId = cachedData.organizationId;
-	// The connection decides the payment guidance, so it is part of the key.
-	const instructionsCacheKey = `${orgId ?? "no-org"}:${appId}:${callerIdentity?.tediId ?? ""}:${connectionAppSlug}`;
+	const defaultOrganization =
+		callerIdentity?.connectDefaultOrganization?.gatewaySlug;
+	const instructionsCacheKey = `${orgId ?? "no-org"}:${appId}:${callerIdentity?.tediId ?? ""}:${connectionAppSlug}:${defaultOrganization ?? ""}`;
 
 	// Cache hit — return early without any API call
 	const cached = instructionsCache.get(instructionsCacheKey);
@@ -773,7 +774,7 @@ async function buildServerInstructions(
 	// skill list, never the Code Mode rules moved out of the tool description.
 	const parts: string[] =
 		mcpConfig?.codeMode === true
-			? codeModeInstructionParts(connectionAppSlug)
+			? codeModeInstructionParts(connectionAppSlug, defaultOrganization)
 			: cachedData.tools.some((tool) =>
 						["show_deck", "show_feed"].includes(tool.toolId),
 				  )

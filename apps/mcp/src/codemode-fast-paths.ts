@@ -245,6 +245,7 @@ function compactCodeModeToolDescription(resolvedApp: ResolvedApp): string {
 export function modernDiscoverInstructions(
 	resolvedApp: ResolvedApp,
 	connectionAppSlug: string,
+	defaultOrganization?: string,
 ): string | undefined {
 	const mcpConfig = resolvedApp.metadata?.mcpConfig;
 	const configured =
@@ -259,7 +260,7 @@ export function modernDiscoverInstructions(
 						"Long-running work may return task handles; poll tasks/get and provide requested input through tasks/update.",
 						"For operator-to-tedi validation, prefer the governed Home/kernel path or direct tedi namespace run_tedi_turn/messages_read when explicitly requested.",
 					].join(" "),
-					...codeModeInstructionParts(connectionAppSlug),
+					...codeModeInstructionParts(connectionAppSlug, defaultOrganization),
 				]
 			: [];
 	// Platform guidance first: the cap trims tenant text, not Code Mode rules.
@@ -381,6 +382,7 @@ export async function maybeHandleCodeModeCompactMcp(
 	interactionEventsEnabled = false,
 	connectionAppSlug = resolvedApp.app.slug,
 	crossOrganizationConnect = false,
+	defaultOrganization?: string,
 ): Promise<Response | null> {
 	if (request.method !== "POST") return null;
 	if (resolvedApp.metadata?.mcpConfig?.codeMode !== true) return null;
@@ -431,7 +433,11 @@ export async function maybeHandleCodeModeCompactMcp(
 					...(exposesHomeTasks ? { [MCP_TASKS_EXTENSION]: {} } : {}),
 				},
 			},
-			instructions: modernDiscoverInstructions(resolvedApp, connectionAppSlug),
+			instructions: modernDiscoverInstructions(
+				resolvedApp,
+				connectionAppSlug,
+				defaultOrganization,
+			),
 			...DEFAULT_MCP_CACHE_HINT,
 		});
 		writeCodeModeListAnalytics(

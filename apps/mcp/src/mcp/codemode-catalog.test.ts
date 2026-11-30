@@ -1584,6 +1584,31 @@ describe("discover.search on a multi-organization surface", () => {
 		);
 		expect(alpha).not.toHaveBeenCalled();
 		expect(beta).toHaveBeenCalledExactlyOnceWith({ beta: "sample" });
+
+		const switched = {
+			...context,
+			callerIdentity: {
+				...context.callerIdentity!,
+				connectDefaultOrganization: organizations[1],
+			},
+		};
+		const switchedList = buildConnectPlatformGroup(switched, groups)!.fns
+			.list_records!;
+		expect(await switchedList({ args: { beta: "default" } })).toBe("beta");
+		expect(
+			await switchedList({
+				organization: "alpha",
+				args: { alpha: "explicit" },
+			}),
+		).toBe("alpha");
+		const switchedCatalog = buildCatalogProvider(switched, undefined);
+		const defaultRows = await runSearch(switchedCatalog, "list records", 1, {
+			includeParameters: true,
+		});
+		expect(defaultRows.results[0]).toMatchObject({
+			organization: "org-beta",
+			parameters: { required: ["args"] },
+		});
 	});
 
 	it("validates search arguments and preserves string queries", async () => {

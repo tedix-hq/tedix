@@ -16,11 +16,22 @@ export function connectPlatformMounts(server: ServerContext) {
 		return undefined;
 	const namespace = (gatewaySlug: string) =>
 		organizationAppNamespace(gatewaySlug, { slug: CONNECT_PLATFORM_NAMESPACE });
+	const defaultOrganization = selected.find(
+		(org) =>
+			org.organizationId ===
+			server.callerIdentity?.connectDefaultOrganization?.organizationId,
+	);
 	return {
 		byNamespace: new Map(
 			selected.map((org) => [namespace(org.gatewaySlug), org.organizationId]),
 		),
 		resolve(target: unknown) {
+			if (target === undefined && defaultOrganization) {
+				return {
+					namespace: namespace(defaultOrganization.gatewaySlug),
+					organization: defaultOrganization.organizationId,
+				};
+			}
 			if (typeof target !== "string" || !target.trim()) {
 				throw new Error("Pass a selected organization slug, ID or tenant ID.");
 			}
@@ -36,8 +47,17 @@ export function connectPlatformMounts(server: ServerContext) {
 	};
 }
 
-export function connectPlatformInputSchema(input: unknown) {
+export function connectPlatformInputSchema(
+	input: unknown,
+	organizationRequired: boolean,
+) {
 	const schema = isRecord(input) ? input : { type: "object" };
+	const required = [
+		...(organizationRequired ? ["organization"] : []),
+		...(Array.isArray(schema.required) && schema.required.length
+			? ["args"]
+			: []),
+	];
 	return {
 		type: "object",
 		properties: {
@@ -47,10 +67,7 @@ export function connectPlatformInputSchema(input: unknown) {
 			},
 			args: schema,
 		},
-		required:
-			Array.isArray(schema.required) && schema.required.length
-				? ["organization", "args"]
-				: ["organization"],
+		...(required.length ? { required } : {}),
 		additionalProperties: false,
 		...(schema.$defs ? { $defs: schema.$defs } : {}),
 		...(schema.definitions ? { definitions: schema.definitions } : {}),

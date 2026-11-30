@@ -45,7 +45,7 @@ describe("outer-surface lanes", () => {
 				Object.keys(
 					(tools[0]!.inputSchema as { properties: object }).properties,
 				).sort(),
-			).toEqual(["agentSessionId", "code", "invocation"]);
+			).toEqual(["agentSessionId", "code", "invocation", "organization"]);
 			expect(tools[0]!.description).toContain(
 				"Run one async JavaScript function",
 			);

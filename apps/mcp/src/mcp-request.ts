@@ -96,6 +96,7 @@ import {
 } from "@tedix/mcp-shared/transport";
 import { type MultiOrgMcpSelection } from "./auth-helpers";
 import {
+	defaultConnectOrganization,
 	organizationScopedRequest,
 	resolveConnectOrganization,
 } from "./connect-organization";
@@ -223,7 +224,40 @@ export async function handleMcpRequest(
 			headers: { "Content-Type": "application/json" },
 		});
 	}
+	const requestedToolName = await extractMcpToolCallName(request);
 	const organizationTarget = request.headers.get("X-Tedix-Organization");
+	if (multiOrgResource && callerIdentity && multiOrgSelection) {
+		const requestedDefault =
+			requestedToolName === "code"
+				? (await extractDirectToolCallArguments(request)).organization
+				: undefined;
+		if (requestedDefault !== undefined && organizationTarget !== null) {
+			return Response.json(
+				{ error: "organization_target_ambiguous" },
+				{ status: 403 },
+			);
+		}
+		try {
+			callerIdentity.connectDefaultOrganization =
+				typeof requestedDefault === "string"
+					? resolveConnectOrganization(multiOrgSelection, requestedDefault)
+					: defaultConnectOrganization(
+							multiOrgSelection,
+							callerIdentity.organizationId,
+						);
+		} catch (error) {
+			return Response.json(
+				{
+					error: "organization_target_invalid",
+					message:
+						error instanceof Error
+							? error.message
+							: "Invalid organization target",
+				},
+				{ status: 403 },
+			);
+		}
+	}
 	if (multiOrgResource && multiOrgSelection && organizationTarget !== null) {
 		let selected: MultiOrgMcpSelection["organizations"][number];
 		try {
@@ -313,6 +347,7 @@ export async function handleMcpRequest(
 		interactionEventsEnabled,
 		connectionAppSlug,
 		multiOrgResource,
+		callerIdentity?.connectDefaultOrganization?.gatewaySlug,
 	);
 	if (compactResponse) return compactResponse;
 	// Use let — tool merging below builds a per-request copy without mutating the cache.
@@ -383,7 +418,6 @@ export async function handleMcpRequest(
 			),
 		};
 	}
-	const requestedToolName = await extractMcpToolCallName(request);
 	const requestedCodeModeNamespaces =
 		requestedToolName === "code"
 			? await extractRequestedCodeModeNamespaces(request)

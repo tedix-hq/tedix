@@ -1,5 +1,18 @@
 import type { MultiOrgMcpSelection } from "./auth-helpers";
 
+export function defaultConnectOrganization(
+	selection: MultiOrgMcpSelection,
+	consentTenant: string | undefined,
+) {
+	return (
+		selection.organizations.find(
+			(org) =>
+				org.descopeTenantId === consentTenant ||
+				org.organizationId === consentTenant,
+		) ?? selection.organizations[0]
+	);
+}
+
 /**
  * Connect consent belongs to the human, not a tedi in the hosting org.
  *

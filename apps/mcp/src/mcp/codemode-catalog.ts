@@ -663,7 +663,11 @@ export function buildCatalogProvider(
 			(catalog[ns] ??= {})[safeName] = primaryEntry;
 		}
 	}
-	const currentOrganizationId = currentCatalogOrganizationId(serverCtx);
+	const defaultOrganization =
+		serverCtx.callerIdentity?.connectDefaultOrganization;
+	const skillOrganizationId = currentCatalogOrganizationId(serverCtx);
+	const currentOrganizationId =
+		defaultOrganization?.organizationId ?? skillOrganizationId;
 	const aliasesFor = (organization: string) => {
 		const mount = [...(platformMounts?.byNamespace ?? [])].find(
 			([, id]) => id === organization,
@@ -710,6 +714,12 @@ export function buildCatalogProvider(
 				rows[name] ??= canonicalPlatformEntry(alias);
 		}
 		catalog[CONNECT_PLATFORM_NAMESPACE] = rows;
+		if (currentOrganizationId && aliasesFor(currentOrganizationId)) {
+			namespaceOrganizations.set(
+				CONNECT_PLATFORM_NAMESPACE,
+				currentOrganizationId,
+			);
+		}
 	}
 	const entryFor = (callable: string, organization?: unknown) => {
 		const { namespace, tool } = splitCallable(callable);
@@ -835,7 +845,10 @@ export function buildCatalogProvider(
 					platformAliases.size &&
 					entry?.namespace === CONNECT_PLATFORM_NAMESPACE
 				) {
-					row.parameters = connectPlatformInputSchema(row.parameters);
+					row.parameters = connectPlatformInputSchema(
+						row.parameters,
+						!defaultOrganization,
+					);
 				}
 			}
 		}
@@ -1033,7 +1046,6 @@ export function buildCatalogProvider(
 					// a task query surfaces the procedure, not just the verbs.
 					// The listing is scoped to the caller's organization, so the load
 					// expression must name a loader mounted for that organization.
-					const skillOrganizationId = currentOrganizationId;
 					const platformSkillLoader =
 						skillOrganizationId &&
 						aliasesFor(skillOrganizationId)?.get_skills_for_mcp;
@@ -1042,6 +1054,8 @@ export function buildCatalogProvider(
 					].find(([, id]) => id === skillOrganizationId)?.[0];
 					const skillLoader =
 						namespaceFilter ||
+						(defaultOrganization &&
+							defaultOrganization.organizationId !== skillOrganizationId) ||
 						(organizationFilter && organizationId !== skillOrganizationId)
 							? undefined
 							: platformSkillLoader
@@ -1133,7 +1147,7 @@ export function buildCatalogProvider(
 							currentOrganizationFirst(
 								reranked.entries,
 								namespaceOrganizations,
-								currentCatalogOrganizationId(serverCtx),
+								currentOrganizationId,
 							),
 							limit,
 							offset,

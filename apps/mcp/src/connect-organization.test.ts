@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+	defaultConnectOrganization,
 	organizationScopedRequest,
 	resolveConnectOrganization,
 	shouldBindHumanToTedi,
@@ -18,6 +19,22 @@ const sample = {
 };
 
 describe("Connect organization targeting", () => {
+	it("defaults to the selected consent tenant, then the first verified selection", () => {
+		const selection = { organizations: [sample, tedix] };
+		expect(defaultConnectOrganization(selection, tedix.descopeTenantId)).toBe(
+			tedix,
+		);
+		expect(defaultConnectOrganization(selection, tedix.organizationId)).toBe(
+			tedix,
+		);
+		expect(defaultConnectOrganization(selection, "outside-consent")).toBe(
+			sample,
+		);
+		expect(
+			defaultConnectOrganization({ organizations: [] }, undefined),
+		).toBeUndefined();
+	});
+
 	it("keeps verified Connect humans unbound while preserving ordinary app policy", () => {
 		for (const config of [undefined, {}, { bindHumanToTedi: true }]) {
 			expect(

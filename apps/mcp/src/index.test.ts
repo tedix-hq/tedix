@@ -1160,11 +1160,41 @@ describe("Connect compact protocol organization routing", () => {
 			{ organizations: [organization] },
 		);
 		const body = (await response.json()) as {
-			result: { capabilities: { extensions: Record<string, unknown> } };
+			result: {
+				capabilities: { extensions: Record<string, unknown> };
+				instructions: string;
+			};
 		};
+		expect(body.result.instructions).toContain(
+			'Default Connect organization: "tedix".',
+		);
 		expect(body.result.capabilities.extensions).not.toHaveProperty(
 			"io.modelcontextprotocol/tasks",
 		);
+	});
+	it("rejects an unselected Code Mode default before loading the gateway", async () => {
+		const original = request("tools/call");
+		const body = (await original.json()) as { params: Record<string, unknown> };
+		body.params.name = "code";
+		body.params.arguments = {
+			code: "async () => codemode.__runtime()",
+			organization: "unselected",
+		};
+		const result = await handleMcpRequest(
+			new Request(original.url, {
+				method: "POST",
+				headers: original.headers,
+				body: JSON.stringify(body),
+			}),
+			connect,
+			createEnv(),
+			ctx,
+			{ organizations: [organization] },
+		);
+		expect(result.status).toBe(403);
+		expect(await result.json()).toMatchObject({
+			error: "organization_target_invalid",
+		});
 	});
 	it.each(["tedix", "unselected"])(
 		"routes the public fetch path for target %s before discovery",

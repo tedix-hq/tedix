@@ -38,6 +38,17 @@ export const codeModeOutputSchema = z.looseObject({
 export function codeModeInputSchema(appSlug: string) {
 	return z
 		.strictObject({
+			...(appSlug === "connect"
+				? {
+						organization: z
+							.string()
+							.min(1)
+							.optional()
+							.describe(
+								"Selected organization slug, ID or tenant ID to use as the default for this execution.",
+							),
+					}
+				: {}),
 			invocation: McpStructuredInvocationSchema.optional(),
 			code: z
 				.string()
