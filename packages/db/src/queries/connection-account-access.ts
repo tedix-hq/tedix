@@ -6,10 +6,41 @@ import { and, eq, isNotNull, isNull, max } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { anyIds, jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { auditEvents as d1AuditEvents } from "../schema/audit-events";
 import { connectionInstances as d1ConnectionInstances } from "../schema/connection-instances";
 import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 import { users as d1Users } from "../schema/users";
+import { auditReadTable, readAuditStores } from "./audit-delivery";
+
+async function listAccountUsage(db: DbQueryClient, organizationId: string) {
+	const read = (store: DbQueryClient) => {
+		const audit = auditReadTable(store);
+		return store
+			.select({
+				resourceId: audit.resourceId,
+				lastUsedAt: max(audit.timestamp).as("last_used_at"),
+			})
+			.from(audit)
+			.where(
+				and(
+					eq(audit.organizationId, organizationId),
+					eq(audit.resourceType, CONNECTION_ACCOUNT_RESOURCE),
+					eq(audit.action, CONNECTION_ACCOUNT_USED),
+				),
+			)
+			.groupBy(audit.resourceId);
+	};
+	const pages = await readAuditStores(db, async (store) => await read(store));
+	if (!pages) return read(db);
+
+	const latest = new Map<string, { resourceId: string; lastUsedAt: Date }>();
+	for (const { resourceId, lastUsedAt } of pages.flat()) {
+		if (!resourceId || !lastUsedAt) continue;
+		const previous = latest.get(resourceId);
+		if (!previous || previous.lastUsedAt < lastUsedAt)
+			latest.set(resourceId, { resourceId, lastUsedAt });
+	}
+	return [...latest.values()];
+}
 
 export async function listOrganizationAccountAccessFacts(
 	db: DbQueryClient,
@@ -18,8 +49,7 @@ export async function listOrganizationAccountAccessFacts(
 	const members = coreTable(db, d1OrganizationMembers);
 	const users = coreTable(db, d1Users);
 	const accounts = coreTable(db, d1ConnectionInstances);
-	const audit = coreTable(db, d1AuditEvents);
-	const [owners, instances, usage] = await db.batch([
+	const [owners, instances] = await db.batch([
 		db
 			.select({
 				userId: users.id,
@@ -54,21 +84,8 @@ export async function listOrganizationAccountAccessFacts(
 					isNotNull(accounts.tokenSub),
 				),
 			),
-		db
-			.select({
-				resourceId: audit.resourceId,
-				lastUsedAt: max(audit.timestamp).as("last_used_at"),
-			})
-			.from(audit)
-			.where(
-				and(
-					eq(audit.organizationId, organizationId),
-					eq(audit.resourceType, CONNECTION_ACCOUNT_RESOURCE),
-					eq(audit.action, CONNECTION_ACCOUNT_USED),
-				),
-			)
-			.groupBy(audit.resourceId),
 	]);
+	const usage = await listAccountUsage(db, organizationId);
 	return { owners, instances, usage };
 }
 

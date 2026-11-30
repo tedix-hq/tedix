@@ -1,13 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
-import { auditEvents } from "../schema/audit-events";
+import { auditDeliveryOutbox, auditEvents } from "../schema/audit-events";
 import { connectionInstances } from "../schema/connection-instances";
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { users } from "../schema/users";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { configureAuditDelivery } from "./audit-delivery-context";
 import {
 	listMemberAccountSlots,
 	listOrganizationAccountAccessFacts,
@@ -15,6 +16,7 @@ import {
 
 it("scopes use, account slots, and active account owners to the requested organization", async () => {
 	const sqlite = new DatabaseSync(":memory:");
+	const logs = new DatabaseSync(":memory:");
 	try {
 		for (const table of [
 			users,
@@ -22,6 +24,7 @@ it("scopes use, account slots, and active account owners to the requested organi
 			organizationMembers,
 			connectionInstances,
 			auditEvents,
+			auditDeliveryOutbox,
 		])
 			sqlite.exec(schemaDdl(table));
 		const db = createDbQueryClient(createD1Facade(sqlite));
@@ -125,7 +128,34 @@ it("scopes use, account slots, and active account owners to the requested organi
 			"other-account",
 		]);
 		expect(personal.map(({ id }) => id)).toEqual(["descope-owner"]);
+
+		logs.exec(schemaDdl(auditEvents));
+		const logsBinding = createD1Facade(logs);
+		const projection = createDbQueryClient(logsBinding);
+		configureAuditDelivery(db, { LOGS_DB: logsBinding });
+		const projectedAt = new Date("2026-01-01T12:00:00Z");
+		await projection.insert(auditEvents).values({
+			...baseEvent,
+			id: "projected",
+			organizationId: "org-a",
+			timestamp: projectedAt,
+		});
+		const pendingAt = new Date("2026-01-01T13:00:00Z");
+		await db.insert(auditDeliveryOutbox).values({
+			...baseEvent,
+			id: "pending",
+			organizationId: "org-a",
+			timestamp: pendingAt,
+		});
+		expect(
+			(await listOrganizationAccountAccessFacts(db, "org-a")).usage,
+		).toEqual([{ resourceId, lastUsedAt: pendingAt }]);
+		await db.delete(auditDeliveryOutbox);
+		expect(
+			(await listOrganizationAccountAccessFacts(db, "org-a")).usage,
+		).toEqual([{ resourceId, lastUsedAt: projectedAt }]);
 	} finally {
+		logs.close();
 		sqlite.close();
 	}
 });
