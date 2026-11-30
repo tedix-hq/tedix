@@ -10,6 +10,7 @@ import {
 } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
 import {
 	Card,
 	CardContent,
@@ -38,6 +39,7 @@ export function ArtifactReleaseReview({
 	const [attestation, setAttestation] = useState("");
 	const [acknowledged, setAcknowledged] = useState(false);
 	const [decisionPending, setDecisionPending] = useState(false);
+	const [releaseUrl, setReleaseUrl] = useState<string | null>(null);
 	const operationalContext = useOsOperationalContext();
 	const descopeTenantId =
 		operationalContext.data?.organization.descopeTenantId ?? null;
@@ -149,6 +151,7 @@ export function ArtifactReleaseReview({
 					childContentDigest: snapshot.childContentDigest,
 					reason: snapshot.reason,
 				});
+				setReleaseUrl(null);
 				await refresh();
 				toast.success("Artifact release revoked");
 			} catch (error) {
@@ -160,7 +163,7 @@ export function ArtifactReleaseReview({
 			}
 		});
 	};
-	const copyReleaseLink = async (
+	const createReleaseLink = async (
 		review: NonNullable<typeof query.data>["review"],
 	) => {
 		if (!review?.activeApprovalId) return;
@@ -169,8 +172,7 @@ export function ArtifactReleaseReview({
 				tediId,
 				artifactId: review.childArtifactId,
 			});
-			await navigator.clipboard.writeText(result.url);
-			toast.success("Approved release link copied");
+			setReleaseUrl(result.url);
 		} catch (error) {
 			toast.error(
 				error instanceof Error
@@ -323,19 +325,27 @@ export function ArtifactReleaseReview({
 									Approve exact revision
 								</Button>
 							)}
-							{query.data.review.activeApprovalId ? (
+							{query.data.review.activeApprovalId && !releaseUrl ? (
 								<Button
 									variant="outline"
 									disabled={decisionPending}
-									onClick={() => void copyReleaseLink(query.data!.review)}
+									onClick={() => void createReleaseLink(query.data!.review)}
 								>
-									Copy approved link
+									Get approved link
 								</Button>
 							) : null}
 							<Button variant="ghost" onClick={() => setOpen(false)}>
 								Close
 							</Button>
 						</div>
+						{query.data.review.activeApprovalId && releaseUrl ? (
+							<ClipboardText
+								size="sm"
+								text={releaseUrl}
+								labels={{ copyAction: "Copy approved link" }}
+								className="min-w-0 max-w-full"
+							/>
+						) : null}
 					</>
 				) : null}
 			</CardContent>

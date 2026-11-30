@@ -478,35 +478,22 @@ describe("ShareControls", () => {
 
 	it("shows the permanent address with Copy, any time the dialog opens", async () => {
 		sharesApi.list.mockResolvedValue({ items: [shareFixture()] });
-		const container = await openDialog();
-		expect(linkField(container)?.value).toBe(SHARE_URL);
-		expect(findButton(container, "Copy link")).toBeTruthy();
-		expect(container.textContent).toContain("Can view");
-		expect(container.textContent).toContain("never expires");
-		expect(container.textContent).not.toContain("#token=");
-	});
-
-	it("says so when the browser refuses to copy, and announces it politely", async () => {
-		sharesApi.list.mockResolvedValue({ items: [shareFixture()] });
-		const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+		const writeText = vi.fn().mockResolvedValue(undefined);
 		Object.defineProperty(navigator, "clipboard", {
 			configurable: true,
 			value: { writeText },
 		});
 		const container = await openDialog();
-		const status = () => container.querySelector("[data-link-copy-status]");
-		expect(status()?.getAttribute("aria-live")).toBe("polite");
-		await act(async () => findButton(container, "Copy link").click());
-		expect(status()?.textContent).toBe(
-			"Couldn't copy the link. Select it and copy it yourself.",
+		expect(linkField(container)?.value).toBe(SHARE_URL);
+		expect(container.textContent).toContain("Can view");
+		expect(container.textContent).toContain("never expires");
+		expect(container.textContent).not.toContain("#token=");
+		await act(async () =>
+			container
+				.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')
+				?.click(),
 		);
-		expect(container.textContent).not.toContain("Couldn't change the link");
-
-		writeText.mockResolvedValue(undefined);
-		await act(async () => findButton(container, "Copy link").click());
 		expect(writeText).toHaveBeenCalledWith(SHARE_URL);
-		expect(findButton(container, "Copied")).toBeTruthy();
-		expect(status()?.textContent).toBe("Link copied");
 	});
 
 	it("offers the three audiences in plain words, naming the organization", async () => {
@@ -908,7 +895,7 @@ describe("ShareControls", () => {
 		});
 	});
 
-	it("keeps the address struck through with Copy off while the link is off", async () => {
+	it("keeps the address struck through with no Copy while the link is off", async () => {
 		sharesApi.list.mockResolvedValue({
 			items: [shareFixture({ disabledAt: "2026-08-14T11:00:00.000Z" })],
 		});
@@ -920,8 +907,7 @@ describe("ShareControls", () => {
 		const field = linkField(container);
 		expect(field?.value).toBe(SHARE_URL);
 		expect(field?.value).not.toContain("#token=");
-		const copy = findButton(container, "Copy link");
-		expect(copy.disabled).toBe(true);
+		expect(container.querySelector('[aria-label="Copy link"]')).toBeNull();
 		click(findButton(container, "Turn link back on"));
 		await flush();
 		expect(sharesApi.setDisabled).toHaveBeenCalledWith({

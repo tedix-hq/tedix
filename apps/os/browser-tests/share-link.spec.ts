@@ -271,16 +271,17 @@ for (const [label, url] of ${JSON.stringify([
 			path: `${evidence}/${width}-${theme}-turn-off.png`,
 		});
 		await confirm.getByRole("button", { name: "Turn off link" }).click();
-		// Off keeps the same address, struck through, with Copy disabled.
+		// Off keeps the same address, struck through, with no Copy.
 		await current.getByRole("button", { name: "Turn link back on" }).waitFor();
 		assert.equal(
 			await address.textContent(),
 			url,
 			`${label}: turning the link off keeps its address`,
 		);
-		assert(
-			await current.getByRole("button", { name: "Copy link" }).isDisabled(),
-			`${label}: Copy is disabled while the link is off`,
+		assert.equal(
+			await current.getByRole("button", { name: "Copy link" }).count(),
+			0,
+			`${label}: Copy is gone while the link is off`,
 		);
 		await page.screenshot({
 			path: `${evidence}/${width}-${theme}-off.png`,

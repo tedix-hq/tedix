@@ -106,6 +106,7 @@ import { dayAndTime } from "@/lib/workspace-schedules";
 import { DecisionLearningFeedback } from "@/components/decision-learning-feedback";
 import { decisionText } from "@/shared/os-copy";
 import { relativeTime } from "@/lib/time";
+import { copyText } from "@/hooks/use-copy-text";
 import { useOsLocale } from "@/lib/use-os-locale";
 import { scoreLearning } from "@tedix/api-contract/utils/decision-learning";
 import { WorkDecisionCard } from "@/components/work-decision-card";
@@ -807,13 +808,8 @@ export function CardReviewApp({
 			if (verdict === "do_it" && source.doIt === "copy_and_open") {
 				// Open first: a popup must start inside the user's gesture.
 				if (card.link) window.open(card.link, "_blank", "noopener,noreferrer");
-				if (card.draft) {
-					try {
-						await navigator.clipboard.writeText(card.draft);
-					} catch {
-						toast.warning("Copy the draft by hand; the clipboard is blocked");
-					}
-				}
+				if (card.draft && !(await copyText(card.draft)))
+					toast.warning("Copy the draft by hand; the clipboard is blocked");
 			}
 			setBusy(true);
 			try {

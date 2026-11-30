@@ -1,5 +1,4 @@
 import { Check, Copy } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
 import { ChatExecutionDetailsButton } from "@/components/chat-execution-sheet";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
@@ -8,6 +7,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
+import { useCopyText } from "@/hooks/use-copy-text";
 import { cn } from "@/lib/utils";
 
 export function ChatMessageActions({
@@ -19,14 +19,7 @@ export function ChatMessageActions({
 	runId?: string | null;
 	latest?: boolean;
 }) {
-	const [copied, setCopied] = useState(false);
-	const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
-	useEffect(
-		() => () => {
-			if (reset.current) clearTimeout(reset.current);
-		},
-		[],
-	);
+	const { copied, copy } = useCopyText();
 	return (
 		<span
 			data-slot="chat-message-actions"
@@ -45,15 +38,8 @@ export function ChatMessageActions({
 								size="icon-sm"
 								aria-label={copied ? "Copied" : "Copy"}
 								onClick={async () => {
-									try {
-										await navigator.clipboard.writeText(content);
-										setCopied(true);
-										toast.success("Copied");
-										if (reset.current) clearTimeout(reset.current);
-										reset.current = setTimeout(() => setCopied(false), 2000);
-									} catch {
-										toast.error("Could not copy response");
-									}
+									if (await copy(content)) toast.success("Copied");
+									else toast.error("Could not copy response");
 								}}
 								icon={copied ? <Check size={16} /> : <Copy size={16} />}
 							/>

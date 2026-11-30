@@ -291,9 +291,13 @@ describe("ArtifactReleaseReview", () => {
 		await act(async () => {
 			click(
 				[...container.querySelectorAll("button")].find((button) =>
-					button.textContent?.includes("Copy approved"),
+					button.textContent?.includes("Get approved link"),
 				) ?? null,
 			);
+			await Promise.resolve();
+		});
+		await act(async () => {
+			click(container.querySelector('[aria-label="Copy approved link"]'));
 			await Promise.resolve();
 		});
 		expect(api.writeText).toHaveBeenCalledWith("https://artifact.test/release");

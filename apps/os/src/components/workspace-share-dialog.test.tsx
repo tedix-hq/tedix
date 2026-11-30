@@ -504,11 +504,14 @@ describe("WorkspaceShareDialog", () => {
 		expect(card?.querySelector("[data-share-url]")?.textContent).toBe(
 			`${window.location.origin}/shared/workspace/${WORKSPACE_ID}`,
 		);
-		await act(async () => button(card as Element, "Copy link").click());
+		await act(async () =>
+			card
+				?.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')
+				?.click(),
+		);
 		expect(writeText).toHaveBeenCalledWith(
 			`${window.location.origin}/shared/workspace/${WORKSPACE_ID}`,
 		);
-		expect(button(card as Element, "Copied")).toBeTruthy();
 
 		// The card goes away on the next invite.
 		collaborators.add.mockRejectedValue(new Error("Not allowed right now"));

@@ -1,5 +1,5 @@
 import { ArrowClockwise, Check, Copy } from "@phosphor-icons/react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext } from "react";
 import { ChatOutputLinkContext } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
 import {
@@ -14,6 +14,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
+import { useCopyText } from "@/hooks/use-copy-text";
 import type { ChatStep } from "@/lib/workspace-chat-state";
 
 /** What a step ran: its code, or the request it made. */
@@ -201,28 +202,14 @@ export function MessageCopyButton({
 	text: string;
 	label?: string;
 }) {
-	const [copied, setCopied] = useState(false);
-	const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
-	useEffect(
-		() => () => {
-			if (reset.current) clearTimeout(reset.current);
-		},
-		[],
-	);
+	const { copied, copy } = useCopyText();
 	return (
 		<Button
 			aria-label={copied ? "Copied" : label}
 			icon={copied ? <Check size={16} /> : <Copy size={16} />}
 			onClick={async () => {
-				try {
-					await navigator.clipboard.writeText(text);
-					setCopied(true);
-					toast.success("Copied");
-					if (reset.current) clearTimeout(reset.current);
-					reset.current = setTimeout(() => setCopied(false), 2000);
-				} catch {
-					toast.error("Could not copy message");
-				}
+				if (await copy(text)) toast.success("Copied");
+				else toast.error("Could not copy message");
 			}}
 			size="icon-sm"
 			title={copied ? "Copied" : label}

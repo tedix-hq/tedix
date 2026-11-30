@@ -22,6 +22,7 @@ import {
 	type OutboundRecord,
 	OutboundActionSchema,
 } from "@tedix/api-contract/schemas/outbound";
+import { useCopyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
 import {
 	osQuery,
@@ -30,6 +31,7 @@ import {
 } from "@/lib/os-query-options";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
+import { toast } from "@/components/kumo/toast";
 import {
 	Card,
 	CardContent,
@@ -136,7 +138,7 @@ export function OutboundReviewCard({
 	const [recipient, setRecipient] = useState(state.draft.recipient);
 	const [subject, setSubject] = useState(state.draft.subject);
 	const [account, setAccount] = useState<string | null>(null);
-	const [copied, setCopied] = useState(false);
+	const { copied, copy } = useCopyText();
 	const connections = useQuery({
 		...osQuery.workInteractions.outbound.accounts.queryOptions({ input: {} }),
 		enabled: state.draft.channel === "email",
@@ -366,8 +368,8 @@ export function OutboundReviewCard({
 				<Button
 					variant="ghost"
 					onClick={async () => {
-						await navigator.clipboard.writeText(state.draft.body);
-						setCopied(true);
+						if (!(await copy(state.draft.body)))
+							toast.warning("Copy the text by hand; the clipboard is blocked");
 					}}
 				>
 					{copied ? "Copied" : "Copy text"}

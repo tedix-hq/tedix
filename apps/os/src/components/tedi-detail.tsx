@@ -12,6 +12,7 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { renderTediWiring } from "@/lib/tedi-wiring";
+import { copyText } from "@/hooks/use-copy-text";
 import {
 	Link,
 	Outlet,
@@ -266,12 +267,8 @@ export function TediWiringView({
 }) {
 	const wiring = renderTediWiring(tedi, setup);
 	const copy = async () => {
-		try {
-			await navigator.clipboard.writeText(wiring.markdown);
-			toast.success("Copied as Markdown");
-		} catch {
-			toast.warning("Copy it by hand; the clipboard is blocked");
-		}
+		if (await copyText(wiring.markdown)) toast.success("Copied as Markdown");
+		else toast.warning("Copy it by hand; the clipboard is blocked");
 	};
 	return (
 		<PageSection id="wiring" className="scroll-mt-6">

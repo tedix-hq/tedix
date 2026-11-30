@@ -2,7 +2,6 @@ import {
 	Buildings,
 	CaretRight,
 	Check,
-	Copy,
 	ArrowsClockwise,
 	DotsThree,
 	Eye,
@@ -36,6 +35,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { DateTimePicker } from "@/components/kumo/date-picker";
 import {
 	Dialog,
@@ -63,6 +63,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
+import type { CopyState } from "@/hooks/use-copy-text";
 
 declare const __LOCAL_DEMO_ENABLED__: boolean;
 
@@ -486,57 +487,15 @@ export function ShareRow(props: {
 	);
 }
 
-export const COPY_FAILED_TEXT =
+const COPY_FAILED_TEXT =
 	"Couldn't copy the link. Select it and copy it yourself.";
-
-const COPIED_RESET_MS = 2000;
-
-export type LinkCopyState = "idle" | "copied" | "failed";
-
-/**
- * Copies a link and says how it went: "copied" for about two seconds, or
- * "failed" until the next try, so the person knows to copy it by hand.
- */
-export function useLinkCopy(): {
-	state: LinkCopyState;
-	copy: (url: string) => Promise<boolean>;
-} {
-	const [state, setState] = useState<LinkCopyState>("idle");
-	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-	useEffect(
-		() => () => {
-			if (timer.current) clearTimeout(timer.current);
-		},
-		[],
-	);
-	const settle = (next: LinkCopyState) => {
-		if (timer.current) clearTimeout(timer.current);
-		timer.current =
-			next === "copied"
-				? setTimeout(() => setState("idle"), COPIED_RESET_MS)
-				: null;
-		setState(next);
-	};
-	const copy = async (url: string) => {
-		try {
-			if (!navigator.clipboard) throw new Error("Clipboard unavailable");
-			await navigator.clipboard.writeText(url);
-			settle("copied");
-			return true;
-		} catch {
-			settle("failed");
-			return false;
-		}
-	};
-	return { state, copy };
-}
 
 /**
  * Announces a copy to screen readers and shows the failure to everyone. The
  * button already reads "Copied", so success stays hidden unless asked for.
  */
 export function LinkCopyStatus(props: {
-	state: LinkCopyState;
+	state: CopyState;
 	showCopied?: boolean;
 }) {
 	const failed = props.state === "failed";
@@ -566,34 +525,26 @@ export function FreshLink(props: {
 	note?: string;
 	onDismiss?: () => void;
 }) {
-	const { state, copy } = useLinkCopy();
-	const copied = state === "copied";
 	return (
 		<Surface className="grid gap-2 p-3" data-share-new-link>
 			<Text as="span" role="label" tone="strong" className="m-0">
 				{props.title ?? "Your link is ready"}
 			</Text>
-			<Text
-				as="code"
-				role="label"
-				tone="strong"
-				className="m-0 select-all break-all rounded-md bg-kumo-recessed px-2 py-1.5 font-mono"
-				aria-label="Share link URL"
-				data-share-url
-			>
-				{props.url}
-			</Text>
-			<div className="flex flex-wrap items-center gap-2">
-				<Button size="sm" autoFocus onClick={() => void copy(props.url)}>
-					<Copy size={14} /> {copied ? "Copied" : "Copy link"}
-				</Button>
-				{props.onDismiss ? (
+			<div className="min-w-0" data-share-url>
+				<ClipboardText
+					size="sm"
+					text={props.url}
+					labels={{ copyAction: "Copy link" }}
+					className="min-w-0 max-w-full"
+				/>
+			</div>
+			{props.onDismiss ? (
+				<div className="flex flex-wrap items-center gap-2">
 					<Button variant="ghost" size="sm" onClick={props.onDismiss}>
 						Done
 					</Button>
-				) : null}
-			</div>
-			<LinkCopyStatus state={state} />
+				</div>
+			) : null}
 			{props.note ? (
 				<Text role="label" tone="secondary" className="m-0">
 					{props.note}
@@ -899,31 +850,27 @@ const ACCESS_ICON: Record<OsShareAccess, typeof Globe> = {
 
 /** The link's permanent address, always on show, with a copy button. */
 export function PermanentUrl(props: { url: string; off?: boolean }) {
-	const { state, copy } = useLinkCopy();
-	const copied = state === "copied";
+	if (props.off)
+		return (
+			<Text
+				as="code"
+				role="label"
+				tone="secondary"
+				className="m-0 min-w-0 select-all truncate rounded-md bg-kumo-recessed px-2 py-1.5 font-mono line-through"
+				data-share-permanent-url
+				data-share-url
+			>
+				{props.url}
+			</Text>
+		);
 	return (
-		<div className="grid min-w-0 gap-1" data-share-permanent-url>
-			<div className="flex min-w-0 items-center gap-2">
-				<Text
-					as="code"
-					role="label"
-					tone={props.off ? "secondary" : "strong"}
-					className={`m-0 min-w-0 flex-1 select-all truncate rounded-md bg-kumo-recessed px-2 py-1.5 font-mono${props.off ? " line-through" : ""}`}
-					aria-label="Link address"
-					data-share-url
-				>
-					{props.url}
-				</Text>
-				<Button
-					size="sm"
-					className="shrink-0"
-					disabled={props.off}
-					onClick={() => void copy(props.url)}
-				>
-					<Copy size={14} /> {copied ? "Copied" : "Copy link"}
-				</Button>
-			</div>
-			<LinkCopyStatus state={state} />
+		<div className="min-w-0" data-share-permanent-url data-share-url>
+			<ClipboardText
+				size="sm"
+				text={props.url}
+				labels={{ copyAction: "Copy link" }}
+				className="min-w-0 max-w-full"
+			/>
 		</div>
 	);
 }

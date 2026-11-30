@@ -10,8 +10,6 @@ import {
 	type ReactElement,
 	type ReactNode,
 	useContext,
-	useEffect,
-	useRef,
 	useState,
 } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -29,6 +27,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { toast } from "@/components/kumo/toast";
+import { useCopyText } from "@/hooks/use-copy-text";
 import { outputIdFromHref } from "@/lib/output-navigation";
 import {
 	rehypeStripDirectionControls,
@@ -94,14 +93,7 @@ const FOLD_ABOVE_LINES = 24;
 const FOLDED_LINES = 20;
 
 function CopyCodeButton({ code }: { code: string }) {
-	const [copied, setCopied] = useState(false);
-	const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
-	useEffect(
-		() => () => {
-			if (reset.current) clearTimeout(reset.current);
-		},
-		[],
-	);
+	const { copied, copy } = useCopyText();
 	const label = copied ? "Copied" : "Copy code";
 	return (
 		<WithTooltip label={label}>
@@ -112,14 +104,7 @@ function CopyCodeButton({ code }: { code: string }) {
 				aria-label={label}
 				icon={copied ? <Check size={14} /> : <Copy size={14} />}
 				onClick={async () => {
-					try {
-						await navigator.clipboard.writeText(code);
-						setCopied(true);
-						if (reset.current) clearTimeout(reset.current);
-						reset.current = setTimeout(() => setCopied(false), 2000);
-					} catch {
-						toast.error("Could not copy");
-					}
+					if (!(await copy(code))) toast.error("Could not copy");
 				}}
 			/>
 		</WithTooltip>

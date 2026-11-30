@@ -5,7 +5,6 @@ import {
 	Browser,
 	CaretDown,
 	Check,
-	Copy,
 	type Icon,
 	MagnifyingGlass,
 	PlugsConnected,
@@ -37,6 +36,7 @@ import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Card } from "@/components/kumo/card";
+import { InlineCopyText } from "@/components/kumo/clipboard-text";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -557,35 +557,21 @@ export function OrganizationOnboardingForm({
 	);
 }
 
-/** Copy an MCP gateway endpoint to the clipboard with transient confirmation. */
+/** Copy an MCP gateway endpoint; Kumo shows the confirmation. */
 function CopySurfaceEntry({ value }: { value: string }) {
-	const [copied, setCopied] = useState(false);
 	const meta = SURFACE_META.mcp;
 	return (
-		<WithTooltip
-			label={copied ? "Copied" : `${meta.label}: ${displayHost(value)}`}
-		>
-			<Button
-				aria-label={copied ? "MCP gateway copied" : "Copy MCP gateway"}
-				type="button"
-				size="icon-sm"
-				variant="ghost"
-				onClick={() => {
-					navigator.clipboard
-						?.writeText(value)
-						.then(() => {
-							setCopied(true);
-							setTimeout(() => setCopied(false), 1600);
-						})
-						.catch(() => undefined);
+		<WithTooltip label={`${meta.label}: ${displayHost(value)}`}>
+			<InlineCopyText
+				value={value}
+				labels={{
+					copyAction: "Copy MCP gateway",
+					copied: "MCP gateway copied",
 				}}
+				className="h-8 min-w-8 justify-center rounded-md px-1.5 hover:bg-kumo-tint"
 			>
-				{copied ? (
-					<Check size={16} aria-hidden="true" />
-				) : (
-					<Copy size={16} aria-hidden="true" />
-				)}
-			</Button>
+				<meta.Icon size={16} aria-hidden="true" />
+			</InlineCopyText>
 		</WithTooltip>
 	);
 }

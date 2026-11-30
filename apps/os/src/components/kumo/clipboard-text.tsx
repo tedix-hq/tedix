@@ -1,4 +1,5 @@
 import { ClipboardText as KumoClipboardText } from "@cloudflare/kumo/components/clipboard-text";
+import { InlineCopyText as KumoInlineCopyText } from "@cloudflare/kumo/components/inline-copy-text";
 import { forwardRef, type ComponentPropsWithoutRef } from "react";
 import { cn } from "@/lib/utils";
 
@@ -26,4 +27,21 @@ const ClipboardText = forwardRef<
 ));
 ClipboardText.displayName = "ClipboardText";
 
-export { ClipboardText };
+/**
+ * Borderless copy control for a short value shown inline: an id in a table
+ * cell, or an icon whose value is a URL. On touch screens it keeps the 44px
+ * target every OS button has.
+ */
+const InlineCopyText = forwardRef<
+	HTMLButtonElement,
+	ComponentPropsWithoutRef<typeof KumoInlineCopyText>
+>(({ className, ...props }, ref) => (
+	<KumoInlineCopyText
+		ref={ref}
+		className={cn("coarse:min-h-11 coarse:min-w-11", className)}
+		{...props}
+	/>
+));
+InlineCopyText.displayName = "InlineCopyText";
+
+export { ClipboardText, InlineCopyText };

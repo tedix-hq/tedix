@@ -79,13 +79,13 @@ import {
 	SHARE_DIALOG_CLASS,
 	ShareLinksPanel,
 	shareStatus,
-	useLinkCopy,
 	workspaceGuestLimitsText,
 } from "@/components/share-controls";
 import {
 	InvitePeopleField,
 	useInviteSuggestions,
 } from "@/components/workspace-invite-people";
+import { useCopyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
 import {
 	canvasGadgetDetailQueryOptions,
@@ -687,7 +687,7 @@ function WorkspaceAccess(props: {
 	const [inviteRole, setInviteRole] = useState<OsCollaboratorRole>("use");
 	const [freshUrl, setFreshUrl] = useState<string | null>(null);
 	const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
-	const linkCopy = useLinkCopy();
+	const linkCopy = useCopyText();
 	const [invited, setInvited] = useState<InviteResult | null>(null);
 	/** The role of a named link being set up; null while that form is closed. */
 	const [stagedRole, setStagedRole] = useState<OsCollaboratorRole | null>(null);

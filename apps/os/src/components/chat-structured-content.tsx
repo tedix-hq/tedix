@@ -5,7 +5,7 @@ import {
 	WarningCircle,
 } from "@phosphor-icons/react";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
@@ -29,6 +29,7 @@ import {
 	type WriteApprovalRequest,
 	type WriteFailure,
 } from "@/lib/chat-structured-content";
+import { useCopyText } from "@/hooks/use-copy-text";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
@@ -37,14 +38,7 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 // text) or `ChatMarkdown` (markdown) at the render site.
 
 function CopyJsonButton({ text }: { text: string }) {
-	const [copied, setCopied] = useState(false);
-	const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
-	useEffect(
-		() => () => {
-			if (reset.current) clearTimeout(reset.current);
-		},
-		[],
-	);
+	const { copied, copy } = useCopyText();
 	return (
 		<Button
 			type="button"
@@ -53,14 +47,7 @@ function CopyJsonButton({ text }: { text: string }) {
 			aria-label={copied ? "Copied" : "Copy JSON"}
 			icon={copied ? <Check size={14} /> : <Copy size={14} />}
 			onClick={async () => {
-				try {
-					await navigator.clipboard.writeText(text);
-					setCopied(true);
-					if (reset.current) clearTimeout(reset.current);
-					reset.current = setTimeout(() => setCopied(false), 2000);
-				} catch {
-					toast.error("Could not copy");
-				}
+				if (!(await copy(text))) toast.error("Could not copy");
 			}}
 		>
 			{copied ? "Copied" : "Copy"}
