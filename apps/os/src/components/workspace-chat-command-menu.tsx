@@ -1,0 +1,235 @@
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { Button } from "@/components/kumo/button";
+import { PopoverContent, PopoverRoot } from "@/components/kumo/popover";
+import { skillPickerTrigger } from "@/lib/chat-skill-picker";
+
+type CommandTrigger = {
+	kind: "mention" | "skill";
+	query: string;
+	start: number;
+	end: number;
+};
+
+export function workspaceChatCommand(
+	draft: string,
+	caret: number,
+): CommandTrigger | null {
+	const before = draft.slice(0, caret);
+	const after = draft.slice(caret);
+	const mention = /(?:^|\s)@([^\s@]*)$/u.exec(before);
+	if (mention) {
+		const query = mention[1]!;
+		const tail = /^[\p{L}\p{M}\p{N}_-]*/u.exec(after)?.[0] ?? "";
+		return {
+			kind: "mention",
+			query,
+			start: caret - query.length - 1,
+			end: caret + tail.length,
+		};
+	}
+	const start = before.lastIndexOf("\n") + 1;
+	const query = skillPickerTrigger(before.slice(start));
+	const lineTail = after.split("\n", 1)[0]!;
+	return query !== null && /^[a-z0-9-]*$/.test(lineTail)
+		? { kind: "skill", query, start, end: caret + lineTail.length }
+		: null;
+}
+
+// A textarea has no DOM range for its value. Mirror its wrapping and measure
+// a marker between the text before and after the caret.
+function caretRect(input: HTMLTextAreaElement, offset: number): DOMRect {
+	const style = getComputedStyle(input);
+	const mirror = document.createElement("div");
+	for (const property of [
+		"direction",
+		"font",
+		"letter-spacing",
+		"line-height",
+		"padding",
+		"tab-size",
+		"text-align",
+		"text-indent",
+		"text-transform",
+		"word-break",
+		"word-spacing",
+	])
+		mirror.style.setProperty(property, style.getPropertyValue(property));
+	Object.assign(mirror.style, {
+		position: "fixed",
+		left: "0",
+		top: "0",
+		visibility: "hidden",
+		whiteSpace: "pre-wrap",
+		overflowWrap: "break-word",
+		boxSizing: "border-box",
+		width: `${input.clientWidth}px`,
+		margin: "0",
+		border: "0",
+	});
+	const marker = document.createElement("span");
+	marker.textContent = input.value.slice(offset) || "\u200b";
+	mirror.append(input.value.slice(0, offset), marker);
+	document.body.append(mirror);
+	const range = document.createRange();
+	range.setStart(marker.firstChild!, 0);
+	range.collapse(true);
+	const point =
+		range.getBoundingClientRect?.() ?? marker.getBoundingClientRect();
+	const origin = input.getBoundingClientRect();
+	mirror.remove();
+	return new DOMRect(
+		Math.max(
+			origin.left,
+			Math.min(
+				origin.right,
+				origin.left + input.clientLeft + point.left - input.scrollLeft,
+			),
+		),
+		Math.max(
+			origin.top,
+			Math.min(
+				origin.bottom,
+				origin.top + input.clientTop + point.top - input.scrollTop,
+			),
+		),
+		0,
+		point.height || Number.parseFloat(style.lineHeight) || 16,
+	);
+}
+
+export type WorkspaceChatCommandItem = {
+	id: string;
+	title: string;
+	detail?: string | null;
+	summary?: string | null;
+};
+
+export function WorkspaceChatCommandMenu({
+	input,
+	caret,
+	draft,
+	scrollTop,
+	kind,
+	listId,
+	items,
+	activeIndex,
+	loading,
+	error,
+	onDismiss,
+	onRetry,
+	onHighlight,
+	onSelect,
+}: {
+	input: HTMLTextAreaElement;
+	caret: number;
+	draft: string;
+	scrollTop: number;
+	kind: CommandTrigger["kind"];
+	listId: string;
+	items: readonly WorkspaceChatCommandItem[];
+	activeIndex: number;
+	loading: boolean;
+	error: boolean;
+	onDismiss: () => void;
+	onRetry: () => void;
+	onHighlight: (index: number) => void;
+	onSelect: (index: number) => void;
+}) {
+	const anchor = useMemo(
+		() => ({
+			contextElement: input,
+			getBoundingClientRect: () => caretRect(input, caret),
+		}),
+		[input, caret, draft, scrollTop],
+	);
+	const list = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		list.current?.children[activeIndex]?.scrollIntoView?.({ block: "nearest" });
+	}, [activeIndex]);
+	return (
+		<PopoverRoot
+			open
+			modal={false}
+			onOpenChange={(open, details) => {
+				if (open) return;
+				if (
+					details.reason === "outside-press" &&
+					details.event.target === input
+				) {
+					details.cancel();
+					return;
+				}
+				onDismiss();
+			}}
+		>
+			<PopoverContent
+				anchor={anchor}
+				side="top"
+				align="start"
+				initialFocus={false}
+				finalFocus={false}
+				className="w-72 p-1"
+			>
+				<div
+					data-workspace-chat-command-menu=""
+					data-slot={kind === "skill" ? "skill-picker" : undefined}
+				>
+					{error ? (
+						<div
+							role="alert"
+							className="flex items-center justify-between gap-2 p-2"
+						>
+							Couldn't load skills.
+							<Button
+								type="button"
+								size="xs"
+								variant="outline"
+								onClick={onRetry}
+							>
+								Retry
+							</Button>
+						</div>
+					) : loading ? (
+						<div role="status" className="p-2">
+							Loading skills…
+						</div>
+					) : (
+						<div
+							id={listId}
+							ref={list}
+							role="listbox"
+							aria-label={kind === "mention" ? "Mention a tedi" : "Skills"}
+						>
+							{items.map((item, index) => (
+								<div
+									aria-selected={index === activeIndex}
+									className={`cursor-pointer rounded-md px-2 py-1.5 ${index === activeIndex ? "bg-kumo-tint" : ""}`}
+									id={`${listId}-option-${index}`}
+									key={item.id}
+									role="option"
+									onMouseDown={(event) => event.preventDefault()}
+									onMouseEnter={() => onHighlight(index)}
+									onClick={() => onSelect(index)}
+								>
+									<div className="flex flex-wrap items-baseline gap-x-2">
+										<span className="font-medium">{item.title}</span>
+										{item.detail ? (
+											<span className="text-sm text-kumo-subtle">
+												{item.detail}
+											</span>
+										) : null}
+									</div>
+									{item.summary ? (
+										<div className="truncate text-sm text-kumo-subtle">
+											{item.summary}
+										</div>
+									) : null}
+								</div>
+							))}
+						</div>
+					)}
+				</div>
+			</PopoverContent>
+		</PopoverRoot>
+	);
+}

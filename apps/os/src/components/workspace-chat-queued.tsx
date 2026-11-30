@@ -1,5 +1,10 @@
-import { useEffect, useRef } from "react";
+import { PencilSimple, PaperPlaneRight, X } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
+import { WithTooltip } from "@/components/kumo/tooltip";
+import type { QueuedMessageChange } from "@/lib/workspace-chat-protocol";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
@@ -23,6 +28,8 @@ export function QueuedMessages({
 	canSaveFiles,
 	tediNames,
 	viewerId = null,
+	onChangeMessage,
+	connected = false,
 }: {
 	messages: readonly ChatQueuedMessage[];
 	tediNames: Record<string, string>;
@@ -30,7 +37,13 @@ export function QueuedMessages({
 	canSaveFiles: boolean;
 	/** The person reading; their own messages carry no name. */
 	viewerId?: string | null;
+	onChangeMessage?: (change: QueuedMessageChange) => boolean;
+	connected?: boolean;
 }) {
+	const [editing, setEditing] = useState<{
+		messageId: string;
+		text: string;
+	} | null>(null);
 	if (messages.length === 0) return null;
 	return (
 		<ul aria-label="Messages not read yet" className="workspace-chat-queued">
@@ -43,16 +56,73 @@ export function QueuedMessages({
 							tediNames={tediNames}
 						/>
 					)}
-					<div className="workspace-chat-queued-text">
-						<UserBubble
-							text={message.text}
-							sentAt={
-								ownMessage(message, viewerId)
-									? Date.parse(message.at)
-									: undefined
-							}
-						/>
-					</div>
+					{editing?.messageId === message.messageId && onChangeMessage ? (
+						<form
+							className="flex w-full flex-col items-end gap-1"
+							onSubmit={(event) => {
+								event.preventDefault();
+								const text = editing.text.trim();
+								if (
+									text &&
+									onChangeMessage({
+										action: "edit",
+										messageId: message.messageId,
+										text,
+									})
+								)
+									setEditing(null);
+							}}
+						>
+							<Textarea
+								aria-label="Edit queued message"
+								autoFocus
+								value={editing.text}
+								onChange={(event) =>
+									setEditing({
+										messageId: message.messageId,
+										text: event.target.value,
+									})
+								}
+								onKeyDown={(event) => {
+									if (
+										event.key === "Escape" &&
+										!event.nativeEvent.isComposing
+									) {
+										event.preventDefault();
+										setEditing(null);
+									}
+								}}
+							/>
+							<div className="flex gap-1">
+								<Button
+									type="button"
+									size="xs"
+									variant="ghost"
+									onClick={() => setEditing(null)}
+								>
+									Cancel
+								</Button>
+								<Button
+									type="submit"
+									size="xs"
+									disabled={!connected || !editing.text.trim()}
+								>
+									Save
+								</Button>
+							</div>
+						</form>
+					) : (
+						<div className="workspace-chat-queued-text">
+							<UserBubble
+								text={message.text}
+								sentAt={
+									ownMessage(message, viewerId)
+										? Date.parse(message.at)
+										: undefined
+								}
+							/>
+						</div>
+					)}
 					<WorkspaceChatMessageFiles
 						workspaceId={workspaceId}
 						files={message.attachments}
@@ -66,9 +136,67 @@ export function QueuedMessages({
 						}
 						canSave={canSaveFiles}
 					/>
-					<Text as="span" role="caption" tone="secondary">
-						Not read yet
-					</Text>
+					<div className="flex items-center gap-1">
+						<Text as="span" role="caption" tone="secondary">
+							{message.next ? "Sending next" : "Not read yet"}
+						</Text>
+						{onChangeMessage &&
+						message.authorKind === "person" &&
+						message.authorId &&
+						message.authorId === viewerId &&
+						editing?.messageId !== message.messageId ? (
+							<>
+								<WithTooltip label="Edit">
+									<Button
+										type="button"
+										size="icon-sm"
+										variant="ghost"
+										icon={<PencilSimple />}
+										aria-label="Edit queued message"
+										disabled={!connected}
+										onClick={() =>
+											setEditing({
+												messageId: message.messageId,
+												text: message.text,
+											})
+										}
+									/>
+								</WithTooltip>
+								<WithTooltip label="Remove">
+									<Button
+										type="button"
+										size="icon-sm"
+										variant="ghost"
+										icon={<X />}
+										aria-label="Remove queued message"
+										disabled={!connected}
+										onClick={() =>
+											onChangeMessage({
+												action: "remove",
+												messageId: message.messageId,
+											})
+										}
+									/>
+								</WithTooltip>
+								<WithTooltip label="Send next">
+									<Button
+										type="button"
+										size="icon-sm"
+										variant="ghost"
+										icon={<PaperPlaneRight />}
+										aria-label="Send queued message next"
+										disabled={!connected || message.next}
+										onClick={() =>
+											onChangeMessage({
+												action: "send_next",
+												messageId: message.messageId,
+											})
+										}
+									/>
+								</WithTooltip>
+							</>
+						) : null}
+					</div>
 				</li>
 			))}
 		</ul>

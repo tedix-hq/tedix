@@ -116,6 +116,8 @@ export type ChatQueuedMessage = {
 	at: string;
 	authorId: string;
 	authorKind: "person" | "tedi";
+	queueSeq?: number;
+	next?: boolean;
 	attachments?: ChatTurn["attachments"];
 	attachmentSeq?: number;
 	conversationId?: string;
@@ -251,6 +253,8 @@ export type WorkspaceChatState = {
 	hasEarlier: boolean;
 	/** Messages sent to a working turn that the agent has not read yet. */
 	queued: ChatQueuedMessage[];
+	/** Keep older history pages from restoring removed messages. */
+	removedQueued: ReadonlySet<string>;
 	/**
 	 * Messages Stop handed back unread. The tab that sent one, or pressed
 	 * Stop, puts its text back into the composer.
@@ -305,6 +309,7 @@ export function initialWorkspaceChatState(
 		viewerId: null,
 		hasEarlier: false,
 		queued: [],
+		removedQueued: new Set(),
 		returned: [],
 		pendingSend: null,
 		lastError: null,
@@ -534,8 +539,10 @@ export function applyWorkspaceChatEvent(
 	let turns = state.turns;
 	let pendingSend = state.pendingSend;
 	let queued = state.queued;
+	let removedQueued = state.removedQueued;
 	let returned = state.returned;
 	const settled = (messageId: string) =>
+		removedQueued.has(messageId) ||
 		returned.some((message) => message.messageId === messageId) ||
 		turns.some(
 			(turn) =>
@@ -582,15 +589,29 @@ export function applyWorkspaceChatEvent(
 			break;
 		}
 		case "message.queued":
+		case "message.queue_updated": {
 			if (pendingSend?.clientTurnId === event.messageId) pendingSend = null;
 			// An older history page must not bring back a message already settled.
 			if (
 				!settled(event.messageId) &&
-				!queued.some((message) => message.messageId === event.messageId)
+				!queued.some(
+					(message) =>
+						message.messageId === event.messageId &&
+						(message.queueSeq ?? -1) >= event.seq,
+				)
 			)
-				queued = [...queued, queuedMessage(event)].sort((a, b) =>
-					a.at.localeCompare(b.at),
+				queued = [
+					...queued.filter((message) => message.messageId !== event.messageId),
+					queuedMessage(event),
+				].sort(
+					(a, b) =>
+						Number(!!b.next) - Number(!!a.next) || a.at.localeCompare(b.at),
 				);
+			break;
+		}
+		case "message.queue_removed":
+			unqueue(event.messageId);
+			removedQueued = new Set([...removedQueued, event.messageId]);
 			break;
 		case "message.read":
 			unqueue(event.messageId);
@@ -1029,6 +1050,7 @@ export function applyWorkspaceChatEvent(
 		lastEventAt: Math.max(state.lastEventAt ?? 0, Date.parse(event.at) || 0),
 		turns,
 		queued,
+		removedQueued,
 		returned,
 		pendingSend,
 		approvalDecisions,
@@ -1039,20 +1061,34 @@ export function applyWorkspaceChatEvent(
 function queuedMessage(
 	event: Extract<
 		WorkspaceChatLedgerEvent,
-		{ type: "message.queued" | "message.read" | "message.returned" }
+		{
+			type:
+				| "message.queued"
+				| "message.queue_updated"
+				| "message.read"
+				| "message.returned";
+		}
 	>,
 ): ChatQueuedMessage {
 	return {
 		messageId: event.messageId,
 		turnId: event.turnId,
 		text: event.displayText ?? event.text,
-		at: event.at,
+		at: event.type === "message.queue_updated" ? event.queuedAt : event.at,
 		authorId: event.authorId,
 		authorKind: event.authorKind,
+		...(event.type === "message.queued" ||
+		event.type === "message.queue_updated"
+			? { queueSeq: event.seq }
+			: {}),
+		...(event.type === "message.queue_updated" ? { next: event.next } : {}),
 		...(event.attachments?.length
 			? {
 					attachments: event.attachments,
-					attachmentSeq: event.seq,
+					attachmentSeq:
+						event.type === "message.queue_updated"
+							? event.queuedSeq
+							: event.seq,
 					conversationId: event.conversationId,
 				}
 			: {}),
@@ -1061,10 +1097,14 @@ function queuedMessage(
 
 /** The object has a message sent from this tab: as a turn, queued, read or handed back. */
 export function messageAccepted(
-	state: Pick<WorkspaceChatState, "turns" | "queued" | "returned">,
+	state: Pick<
+		WorkspaceChatState,
+		"turns" | "queued" | "removedQueued" | "returned"
+	>,
 	messageId: string,
 ): boolean {
 	return (
+		state.removedQueued.has(messageId) ||
 		state.queued.some((message) => message.messageId === messageId) ||
 		state.returned.some((message) => message.messageId === messageId) ||
 		state.turns.some(

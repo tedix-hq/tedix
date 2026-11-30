@@ -340,6 +340,7 @@ const FRAME_TYPES = new Set([
 	"decide_approval",
 	"decide_approvals",
 	"cancel_turn",
+	"change_queued_message",
 	"rename_conversation",
 	"archive_conversation",
 	"delete_conversation",
@@ -355,6 +356,8 @@ const SETTINGS_TTL_MS = 60_000;
 
 /** What a chat frame did not do, as the start of one sentence. */
 function frameWhat(type: string | undefined) {
+	if (type === "change_queued_message")
+		return "The queued message was not changed";
 	return type === "send_turn"
 		? "Your message was not sent"
 		: type === "decide_approval" || type === "decide_approvals"
@@ -542,7 +545,7 @@ interface QueuedMessageRow {
 	message_id: string;
 	conversation_id: string;
 	at: string;
-	status: "queued" | "read" | "returned" | "started";
+	status: "queued" | "next" | "read" | "removed" | "returned" | "started";
 	/** The turn it waited for, then the turn that read it. */
 	turn_id: string;
 	seq: number;
@@ -3054,10 +3057,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		)[0];
 	}
 
-	/** Messages no turn has read yet, oldest first. */
+	/** Messages no turn has read yet, with the selected next message first. */
 	#queuedMessages(conversationId: string): QueuedMessageRow[] {
 		return this.#store.exec<QueuedMessageRow>(
-			"SELECT * FROM queued_messages WHERE conversation_id = ? AND status = 'queued' ORDER BY rowid ASC",
+			"SELECT * FROM queued_messages WHERE conversation_id = ? AND status IN ('queued', 'next') ORDER BY (status = 'next') DESC, rowid ASC",
 			conversationId,
 		);
 	}
@@ -3128,6 +3131,114 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			turnId: message.turn_id,
 			messageId: message.message_id,
 			...(JSON.parse(message.request) as QueuedRequest).shown,
+		});
+	}
+
+	#publishQueuedChange(
+		message: QueuedMessageRow,
+		request: QueuedRequest,
+		next: boolean,
+	) {
+		this.#events.append(message.conversation_id, {
+			type: "message.queue_updated",
+			turnId: message.turn_id,
+			messageId: message.message_id,
+			queuedAt: message.at,
+			queuedSeq: message.seq,
+			next,
+			...request.shown,
+		});
+	}
+
+	#changeQueuedMessage(
+		session: WorkspaceSession,
+		frame: Extract<ClientFrame, { type: "change_queued_message" }>,
+	): void {
+		if (typeof frame.messageId !== "string" || session.actorKind !== "user")
+			throw new Error("You can only change a message you sent");
+		this.ctx.storage.transactionSync(() => {
+			const message = this.#queuedMessage(frame.messageId);
+			if (
+				!message ||
+				message.conversation_id !== frame.conversationId ||
+				message.actor_kind !== "user" ||
+				message.actor_id !== session.actorId
+			)
+				throw new Error(
+					"You can only change a message you sent in this conversation",
+				);
+			if (message.status === "removed" && frame.action === "remove") return;
+			if (message.status !== "queued" && message.status !== "next")
+				throw new Error("This message has already left the queue");
+
+			switch (frame.action) {
+				case "edit": {
+					const text = typeof frame.text === "string" ? frame.text.trim() : "";
+					if (!text) throw new Error("A message needs text");
+					if (!text.isWellFormed())
+						throw new Error("The edited text has an incomplete character");
+					const request = JSON.parse(message.request) as QueuedRequest;
+					if (text === (request.shown.displayText ?? request.shown.text))
+						return;
+					const attachmentContext = message.model_text.slice(
+						request.input.text.trim().length,
+					);
+					request.input.text = text;
+					request.shown.text = text;
+					delete request.displayText;
+					delete request.shown.displayText;
+					this.#store.run(
+						"UPDATE queued_messages SET model_text = ?, request = ? WHERE message_id = ?",
+						text + attachmentContext,
+						JSON.stringify(request),
+						message.message_id,
+					);
+					this.#publishQueuedChange(
+						message,
+						request,
+						message.status === "next",
+					);
+					return;
+				}
+				case "remove":
+					// Keep the receipt so a replay of the original send cannot recreate it.
+					this.#store.run(
+						"UPDATE queued_messages SET status = 'removed' WHERE message_id = ?",
+						message.message_id,
+					);
+					this.#events.append(message.conversation_id, {
+						type: "message.queue_removed",
+						turnId: message.turn_id,
+						messageId: message.message_id,
+					});
+					return;
+				case "send_next": {
+					if (message.status === "next") return;
+					const [previous] = this.#store.exec<QueuedMessageRow>(
+						"SELECT * FROM queued_messages WHERE conversation_id = ? AND status = 'next'",
+						message.conversation_id,
+					);
+					if (previous) {
+						this.#store.run(
+							"UPDATE queued_messages SET status = 'queued' WHERE message_id = ?",
+							previous.message_id,
+						);
+						this.#publishQueuedChange(
+							previous,
+							JSON.parse(previous.request),
+							false,
+						);
+					}
+					this.#store.run(
+						"UPDATE queued_messages SET status = 'next' WHERE message_id = ?",
+						message.message_id,
+					);
+					this.#publishQueuedChange(message, JSON.parse(message.request), true);
+					return;
+				}
+				default:
+					throw new Error("Unknown queued message action");
+			}
 		});
 	}
 
@@ -4589,6 +4700,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					case "cancel_turn":
 						await this.cancelTurn(scope, frame.turnId);
 						return;
+					case "change_queued_message":
+						this.#changeQueuedMessage(attachment, frame);
+						return;
 					case "rename_conversation":
 						this.renameConversation(scope, {
 							conversationId: frame.conversationId,
@@ -4728,7 +4842,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		if (scope)
 			for (const row of this.#store.exec<{ conversation_id: string }>(
-				"SELECT DISTINCT conversation_id FROM queued_messages WHERE status = 'queued'",
+				"SELECT DISTINCT conversation_id FROM queued_messages WHERE status IN ('queued', 'next')",
 			))
 				await this.#startQueuedMessage(scope, row.conversation_id);
 		if (scope) this.#retryRunReports(scope);
@@ -4941,11 +5055,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	#recordConversationActivity(event: WireEvent): void {
-		// Reply progress and model/usage receipts remain in the chat ledger only.
+		// Reply progress, model/usage receipts and queue changes stay in chat.
 		if (
-			["assistant.delta", "turn.model", "turn.usage", "turn.retrying"].includes(
-				event.type,
-			)
+			[
+				"assistant.delta",
+				"turn.model",
+				"turn.usage",
+				"turn.retrying",
+				"message.queue_updated",
+				"message.queue_removed",
+			].includes(event.type)
 		)
 			return;
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");

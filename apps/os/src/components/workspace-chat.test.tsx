@@ -92,6 +92,7 @@ function fakeClient(conversationId: string | null) {
 		cancelTurn(turnId) {
 			calls.push(["cancelTurn", turnId]);
 		},
+		changeQueuedMessage: () => false,
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},
@@ -316,8 +317,8 @@ describe("WorkspaceChat", () => {
 				return event;
 			};
 			const highlighted = () =>
-				host.querySelector(
-					'[aria-label="Mention a tedi"] [aria-pressed="true"]',
+				document.querySelector(
+					'[aria-label="Mention a tedi"] [aria-selected="true"]',
 				)?.textContent;
 			await type("Ask @C");
 			expect(highlighted()).toBe("CEO");
@@ -423,6 +424,67 @@ describe("WorkspaceChat", () => {
 		)?.[1] as { text: string };
 		expect(sent.text).toContain("/skill weekly-report");
 		expect(sent.text).toContain("Summarize last week");
+	});
+
+	it("picks a tedi at the caret and keeps the rest of the draft", async () => {
+		queryClient.setQueryData<unknown>(
+			tediRosterQueryOptions(100, { status: "active" }).queryKey,
+			{
+				data: [
+					{
+						id: "tedi-support",
+						name: "support",
+						displayName: "Support",
+						scope: "organization",
+						status: "active",
+					},
+				],
+			},
+		);
+		const fake = fakeClient("c1");
+		mount(fake);
+		const textarea = host.querySelector<HTMLTextAreaElement>("textarea")!;
+		await act(async () => {
+			textarea.focus();
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(textarea, "Ask @Su about this");
+			textarea.setSelectionRange(7, 7);
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		const list = document.querySelector(
+			'[role="listbox"][aria-label="Mention a tedi"]',
+		);
+		expect(list?.textContent).toContain("Support");
+		expect(list?.id).toBe(textarea.getAttribute("aria-controls"));
+		act(() =>
+			textarea.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					bubbles: true,
+					cancelable: true,
+				}),
+			),
+		);
+		expect(textarea.value).toBe("Ask @Support about this");
+		expect(textarea.selectionStart).toBe(13);
+		act(() =>
+			textarea.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					bubbles: true,
+					cancelable: true,
+				}),
+			),
+		);
+		expect(fake.calls).toContainEqual([
+			"sendTurn",
+			expect.objectContaining({
+				text: "Ask @Support about this",
+				tediId: "tedi-support",
+			}),
+		]);
 	});
 
 	it("dismisses the skill picker when focus exits the textarea to composer controls", async () => {

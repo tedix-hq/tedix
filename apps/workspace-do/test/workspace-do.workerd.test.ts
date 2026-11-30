@@ -9260,6 +9260,96 @@ describe("a message sent while the agent works", () => {
 		},
 	);
 
+	test("only the sender changes a queued message, and the next model call uses the updated order and text", async () => {
+		await seedCore();
+		const ws = midTurnWorkspace();
+		const callsBefore = (await ws.readModelCalls(midTurnScope)).length;
+		await ws.scriptModel(midTurnScope, [
+			{ code: SLOW_STEP },
+			{ text: "Ready." },
+		]);
+		const turn = await ws.sendTurn(midTurnScope, {
+			actorId: "u1",
+			actorKind: "user",
+			text: "Start work",
+		});
+		const queued = async (text: string, actorId = "u1") => {
+			const input = {
+				turnId: crypto.randomUUID(),
+				conversationId: turn.conversationId,
+				actorId,
+				actorKind: "user" as const,
+				text,
+			};
+			expect((await ws.sendTurn(midTurnScope, input)).queued).toBe(true);
+			return input;
+		};
+		const kept = await queued("Keep this", "another-user");
+		const removed = await queued("Remove this");
+		const next = await queued("Old text");
+		const url = new URL("https://workspace.test/subscribe");
+		url.searchParams.set("after", "0");
+		url.searchParams.set("conversation", turn.conversationId);
+		const socket = (
+			await ws.fetch(
+				new Request(url, {
+					headers: {
+						Upgrade: "websocket",
+						"X-Workspace-Org": midTurnScope.organizationId,
+						"X-Workspace-Id": midTurnScope.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				}),
+			)
+		).webSocket!;
+		const frames: Record<string, unknown>[] = [];
+		socket.addEventListener("message", (event) => {
+			frames.push(JSON.parse(String(event.data)));
+		});
+		socket.accept();
+		const got = (frame: Record<string, unknown>) =>
+			vi.waitFor(() =>
+				expect(frames).toContainEqual(expect.objectContaining(frame)),
+			);
+		const change = (messageId: string, action: string, text?: string) =>
+			socket.send(
+				JSON.stringify({
+					type: "change_queued_message",
+					conversationId: turn.conversationId,
+					messageId,
+					action,
+					text,
+				}),
+			);
+		try {
+			await got({ type: "caught_up" });
+			change(kept.turnId, "remove");
+			await got({ type: "error" });
+			change(next.turnId, "edit", "Edited text");
+			await got({
+				type: "message.queue_updated",
+				messageId: next.turnId,
+				text: "Edited text",
+			});
+			change(removed.turnId, "remove");
+			await got({ type: "message.queue_removed", messageId: removed.turnId });
+			// A send replay after removal must not create another queued copy.
+			await ws.sendTurn(midTurnScope, removed);
+			change(next.turnId, "send_next");
+			await got({
+				type: "message.queue_updated",
+				messageId: next.turnId,
+				next: true,
+			});
+			await ws.awaitTurn(midTurnScope, turn.turnId, 20_000);
+			expect(
+				(await ws.readModelCalls(midTurnScope)).slice(callsBefore),
+			).toEqual([["Start work"], ["Start work", "Edited text", "Keep this"]]);
+		} finally {
+			socket.close(1000, "test complete");
+		}
+	});
+
 	test("starts a separate turn for a guest tedi addressed while another agent works", async () => {
 		await seedCore();
 		const ws = midTurnWorkspace();

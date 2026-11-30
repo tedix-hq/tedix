@@ -39,9 +39,9 @@ import { WorkspaceChat } from "./workspace-chat";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** A client whose snapshot the test drives by hand. */
-function fakeClient(conversationId: string) {
+function fakeClient(conversationId: string, viewerId: string | null = null) {
 	let snapshot: WorkspaceChatSnapshot = {
-		state: initialWorkspaceChatState(conversationId),
+		state: { ...initialWorkspaceChatState(conversationId), viewerId },
 		connection: { phase: "open", since: 0 },
 		catchingUp: false,
 	};
@@ -66,6 +66,10 @@ function fakeClient(conversationId: string) {
 		decideApprovals() {},
 		cancelTurn(turnId) {
 			calls.push(["cancelTurn", turnId]);
+		},
+		changeQueuedMessage(change) {
+			calls.push(["changeQueuedMessage", change]);
+			return true;
 		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
@@ -103,7 +107,7 @@ const message = (
 	seq: number,
 	messageId: string,
 	text: string,
-): WorkspaceChatLedgerEvent => ({
+): Extract<WorkspaceChatLedgerEvent, { type: typeof type }> => ({
 	seq,
 	at: at(seq),
 	conversationId: "c1",
@@ -177,6 +181,76 @@ const queuedRows = () =>
 	].map((row) => row.textContent);
 
 describe("messages sent while the agent works", () => {
+	it("offers queue actions to the sender and replays edits and removals", () => {
+		const fake = fakeClient("c1", "p");
+		mount(fake);
+		const own = message("message.queued", 2, "own", "Original");
+		const other = {
+			...message("message.queued", 3, "other", "Other"),
+			authorId: "other-person",
+		};
+		act(() => fake.feed([started, own, other]));
+		expect(
+			host.querySelectorAll('button[aria-label="Remove queued message"]'),
+		).toHaveLength(1);
+		act(() => button("Edit queued message")!.click());
+		type("Revised");
+		act(() => {
+			host
+				.querySelector('[data-testid="workspace-chat-queued-message"] form')!
+				.dispatchEvent(
+					new Event("submit", { bubbles: true, cancelable: true }),
+				);
+		});
+		act(() => button("Send queued message next")!.click());
+		expect(fake.calls).toEqual([
+			[
+				"changeQueuedMessage",
+				{ action: "edit", messageId: "own", text: "Revised" },
+			],
+			["changeQueuedMessage", { action: "send_next", messageId: "own" }],
+		]);
+		act(() =>
+			fake.feed([
+				{
+					...own,
+					type: "message.queue_updated",
+					turnId: "t1",
+					messageId: "own",
+					text: "Revised",
+					authorId: "p",
+					authorKind: "person",
+					seq: 4,
+					queuedAt: at(2),
+					queuedSeq: 2,
+					next: true,
+				},
+			]),
+		);
+		expect(queuedRows()[0]).toContain("Revised");
+		act(() => button("Remove queued message")!.click());
+		expect(fake.calls.at(-1)).toEqual([
+			"changeQueuedMessage",
+			{ action: "remove", messageId: "own" },
+		]);
+		act(() =>
+			fake.feed([
+				{
+					type: "message.queue_removed",
+					seq: 5,
+					at: at(5),
+					conversationId: "c1",
+					turnId: "t1",
+					messageId: "own",
+				},
+				own,
+			]),
+		);
+		expect(queuedRows()).toHaveLength(1);
+		expect(queuedRows()[0]).toContain("Other");
+		expect(textarea().value).toBe("");
+	});
+
 	it("shows a sent message dimmed with Not read yet until the agent reads it", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

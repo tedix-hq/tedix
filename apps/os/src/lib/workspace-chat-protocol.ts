@@ -125,6 +125,10 @@ export type WorkspaceChatClientMessage =
 			runId?: string;
 	  }
 	| { type: "cancel_turn"; turnId: string }
+	| (QueuedMessageChange & {
+			type: "change_queued_message";
+			conversationId: string;
+	  })
 	| { type: "rename_conversation"; conversationId: string; title: string }
 	| {
 			/** `archived: false` puts the conversation back in the list. */
@@ -230,6 +234,11 @@ type QueuedMessage = Stamped & {
 	authorKind: "person" | "tedi";
 };
 
+export type QueuedMessageChange = { messageId: string } & (
+	| { action: "edit"; text: string }
+	| { action: "remove" | "send_next" }
+);
+
 /** Events the object writes to its ledger; each one carries a `seq`. */
 export type WorkspaceChatLedgerEvent =
 	| (Stamped & {
@@ -243,6 +252,17 @@ export type WorkspaceChatLedgerEvent =
 	 * this `messageId` settles it.
 	 */
 	| (QueuedMessage & { type: "message.queued" })
+	| (QueuedMessage & {
+			type: "message.queue_updated";
+			queuedAt: string;
+			queuedSeq: number;
+			next: boolean;
+	  })
+	| (Stamped & {
+			type: "message.queue_removed";
+			turnId: string;
+			messageId: string;
+	  })
 	/** The working turn read it. */
 	| (QueuedMessage & { type: "message.read" })
 	/** The turn was stopped first; no turn read it. */
@@ -545,6 +565,8 @@ export type WorkspaceChatServerMessage =
 const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"turn.started",
 	"message.queued",
+	"message.queue_updated",
+	"message.queue_removed",
 	"message.read",
 	"message.returned",
 	"turn.model",

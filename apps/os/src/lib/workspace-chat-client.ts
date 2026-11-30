@@ -21,6 +21,7 @@ import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-a
 import { nextBackoffDelayMs } from "./conversation-stream";
 import {
 	type ApprovalDecision,
+	type QueuedMessageChange,
 	isLedgerEvent,
 	parseWorkspaceChatServerMessage,
 	type WorkspaceChatClientMessage,
@@ -131,6 +132,7 @@ export type WorkspaceChatClient = {
 	/** The person has read what the last decision reported. */
 	dismissApprovalNotice(): void;
 	cancelTurn(turnId: string): void;
+	changeQueuedMessage(change: QueuedMessageChange): boolean;
 	/** Rename, archive, restore or delete a conversation of this workspace. */
 	changeConversation(change: ConversationChange): void;
 	loadEarlier(): void;
@@ -725,6 +727,12 @@ export function createWorkspaceChatClient(
 		},
 		cancelTurn(turnId) {
 			send({ type: "cancel_turn", turnId });
+		},
+		changeQueuedMessage(change) {
+			return (
+				conversationId !== null &&
+				send({ type: "change_queued_message", conversationId, ...change })
+			);
 		},
 		changeConversation(change) {
 			send(change);

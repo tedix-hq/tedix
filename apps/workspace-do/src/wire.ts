@@ -105,6 +105,13 @@ export type WireEventBody =
 			type: "message.queued";
 	  } & QueuedMessageBody)
 	| ({
+			type: "message.queue_updated";
+			queuedAt: string;
+			queuedSeq: number;
+			next: boolean;
+	  } & QueuedMessageBody)
+	| { type: "message.queue_removed"; turnId: string; messageId: string }
+	| ({
 			/** The working turn read the message; it is part of `turnId` now. */
 			type: "message.read";
 	  } & QueuedMessageBody)
@@ -501,6 +508,11 @@ export type WireControlFrame =
 	| { type: "pong" }
 	| { type: "error"; code: string; message: string; clientTurnId?: string };
 
+type QueuedMessageChange = { messageId: string } & (
+	| { action: "edit"; text: string }
+	| { action: "remove" | "send_next" }
+);
+
 export type ClientFrame =
 	| { type: "subscribe"; conversationId: string | null; cursor: number | null }
 	| {
@@ -539,6 +551,10 @@ export type ClientFrame =
 			runId?: string;
 	  }
 	| { type: "cancel_turn"; turnId: string }
+	| (QueuedMessageChange & {
+			type: "change_queued_message";
+			conversationId: string;
+	  })
 	| { type: "rename_conversation"; conversationId: string; title: string }
 	| {
 			/** `archived: false` puts the conversation back in the list. */

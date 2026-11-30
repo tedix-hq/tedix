@@ -43,6 +43,7 @@ function harness() {
 			dismissApprovalNotice() {},
 			decideApprovals() {},
 			cancelTurn() {},
+			changeQueuedMessage: () => false,
 			changeConversation() {},
 			loadEarlier() {},
 			forceDrop() {},

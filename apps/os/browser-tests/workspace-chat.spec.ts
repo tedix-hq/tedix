@@ -506,11 +506,28 @@ return focusClipAudit();
 				name: "Message the workspace",
 			});
 			await message.fill("@Pers");
-			await page
-				.getByRole("group", { name: "Mention a tedi" })
-				.getByRole("button", { name: "Personal Tedi" })
-				.waitFor();
-			await message.fill("@Personal Tedi Please review the notes");
+			const mentions = page.getByRole("listbox", { name: "Mention a tedi" });
+			await mentions.getByRole("option", { name: "Personal Tedi" }).waitFor();
+			if (width === 1280) {
+				// The popup can mount before the positioner measures the caret.
+				await page.waitForFunction(() => {
+					const input = document.querySelector(
+						".workspace-chat-composer-input",
+					);
+					const menu = document.getElementById(
+						input?.getAttribute("aria-controls") ?? "",
+					);
+					return (
+						menu &&
+						input &&
+						menu.getBoundingClientRect().x >
+							input.getBoundingClientRect().x + 12
+					);
+				});
+			}
+			await message.press("Enter");
+			assert.equal(await message.inputValue(), "@Personal Tedi ");
+			await message.pressSequentially("Please review the notes");
 			await message.press("Enter");
 			await page
 				.getByText("@Personal Tedi Please review the notes", { exact: true })

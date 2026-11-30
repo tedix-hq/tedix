@@ -45,14 +45,9 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
+import { ChatSkillPills } from "@/components/chat-skill-picker";
 import {
-	ChatSkillPicker,
-	ChatSkillPills,
-} from "@/components/chat-skill-picker";
-import {
-	type ComposerSkill,
 	composerReachableSkills,
-	draftPickerTrigger,
 	filterComposerSkills,
 	insertSkillReference,
 	removeSkillReference,
@@ -185,6 +180,10 @@ import {
 	QueuedMessages,
 	useReturnedMessages,
 } from "./workspace-chat-queued";
+import {
+	WorkspaceChatCommandMenu,
+	workspaceChatCommand,
+} from "./workspace-chat-command-menu";
 import {
 	ApprovalTray,
 	approvalSubject,
@@ -750,6 +749,18 @@ export function WorkspaceChat({
 				viewerId={state.viewerId}
 				models={state.models}
 				queued={state.queued}
+				onChangeQueuedMessage={
+					!viewOnly && client && !chatOff
+						? (change) => {
+								const sent = client.changeQueuedMessage(change);
+								if (!sent)
+									toast.error(
+										"The queued message couldn't be changed. Try again when chat reconnects.",
+									);
+								return sent;
+							}
+						: undefined
+				}
 				pendingSend={state.pendingSend}
 				sendConnectionOpen={connection.phase === "open"}
 				catchingUp={catchingUp && conversationId !== null}
@@ -973,6 +984,7 @@ function Thread({
 	viewerId,
 	models,
 	queued,
+	onChangeQueuedMessage,
 	pendingSend,
 	sendConnectionOpen,
 	catchingUp,
@@ -999,6 +1011,7 @@ function Thread({
 	models: ReadonlyArray<{ id: string; label: string }>;
 	/** Sent while the agent works; it has not read them yet. */
 	queued: WorkspaceChatState["queued"];
+	onChangeQueuedMessage?: WorkspaceChatClient["changeQueuedMessage"];
 	pendingSend: WorkspaceChatState["pendingSend"];
 	sendConnectionOpen: boolean;
 	catchingUp: boolean;
@@ -1201,6 +1214,8 @@ function Thread({
 				})}
 				<QueuedMessages
 					messages={queued}
+					onChangeMessage={onChangeQueuedMessage}
+					connected={sendConnectionOpen}
 					workspaceId={workspaceId}
 					canSaveFiles={canSaveFiles}
 					tediNames={tediNames}
@@ -2541,26 +2556,16 @@ function Composer({
 		tedi.id === defaultTedi?.id
 			? `${tedi.name} (workspace default)`
 			: tedi.name;
-	const mention = /(?:^|\s)@([^\s@]*)$/u.exec(draft)?.[1];
-	const mentionOptions =
-		mention !== undefined
-			? recipients
-					.filter((tedi) =>
-						tedi.name.toLowerCase().startsWith(mention.toLowerCase()),
-					)
-					.slice(0, 6)
-			: [];
-	const [mentionDismissed, setMentionDismissed] = useState(false);
-	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
-	const activeMentionIndex = Math.min(
-		mentionActiveIndex,
-		mentionOptions.length - 1,
-	);
-	const mentionPickerOpen =
-		!mentionDismissed && disabledReason === null && mentionOptions.length > 0;
-	useEffect(() => {
-		setMentionActiveIndex(0);
-	}, [mention]);
+	const [selection, setSelection] = useState<{
+		draft: string;
+		caret: number | null;
+	}>({
+		draft: "",
+		caret: 0,
+	});
+	const [commandDismissed, setCommandDismissed] = useState(false);
+	const [commandIndex, setCommandIndex] = useState(-1);
+	const [composerScrollTop, setComposerScrollTop] = useState(0);
 	const setDraft = (next: string | ((text: string) => string)) =>
 		setDraftText((text) => {
 			const value = typeof next === "function" ? next(text) : next;
@@ -2665,7 +2670,14 @@ function Composer({
 		} else if (state.lastError?.clientTurnId === submitted.id) {
 			setSubmitted(null);
 		}
-	}, [state.turns, state.queued, state.returned, state.lastError, submitted]);
+	}, [
+		state.turns,
+		state.queued,
+		state.removedQueued,
+		state.returned,
+		state.lastError,
+		submitted,
+	]);
 	const textarea = useRef<HTMLTextAreaElement | null>(null);
 	useLayoutEffect(() => {
 		const caret = historyCaret.current;
@@ -2694,7 +2706,7 @@ function Composer({
 			const input = textarea.current;
 			if (!input || input.disabled || input.hidden) return false;
 			historyPosition.current = null;
-			setMentionDismissed(false);
+			setCommandDismissed(false);
 			setDraft(append ? (current) => current + text : text);
 			input.focus({ preventScroll: true });
 			return true;
@@ -2757,13 +2769,13 @@ function Composer({
 				conversationId: draftConversationId,
 			});
 	};
-	// A bare `/` token opens the same bounded skill picker Home chat has. A
-	// pick writes the canonical `/skill <slug>` line into the message; the
-	// workspace object loads that skill for the turn.
-	const skillTrigger = draftPickerTrigger(draft);
-	const [skillDismissed, setSkillDismissed] = useState(false);
-	const [skillActiveIndex, setSkillActiveIndex] = useState(-1);
-	const skillListboxId = useId();
+	const caret = selection.draft === draft ? selection.caret : draft.length;
+	const command =
+		caret !== null && disabledReason === null && dictation.phase === "idle"
+			? workspaceChatCommand(draft, caret)
+			: null;
+	const skillTrigger = command?.kind === "skill" ? command.query : null;
+	const commandListId = useId();
 	// Archived skills and improvement copies are dropped on the server; a
 	// large catalog otherwise fills the bounded page with skills the picker
 	// never offers, and `/` shows nothing.
@@ -2773,7 +2785,7 @@ function Composer({
 			excludeArchived: true,
 			excludeImprovements: true,
 		}),
-		enabled: skillTrigger !== null && !skillDismissed,
+		enabled: skillTrigger !== null && !commandDismissed,
 		staleTime: 0,
 		gcTime: 0,
 		retry: false,
@@ -2789,14 +2801,28 @@ function Composer({
 				: filterComposerSkills(reachableSkills, skillTrigger),
 		[reachableSkills, skillTrigger],
 	);
-	const skillPickerOpen =
-		skillTrigger !== null &&
-		!skillDismissed &&
-		(skillCatalog.isPending || skillCatalog.isError || skillMatches.length > 0);
-	useEffect(() => {
-		setSkillActiveIndex(-1);
-		if (skillTrigger === null) setSkillDismissed(false);
-	}, [skillTrigger]);
+	const mentionMatches =
+		command?.kind === "mention"
+			? recipients
+					.filter((tedi) =>
+						tedi.name.toLowerCase().startsWith(command.query.toLowerCase()),
+					)
+					.slice(0, 6)
+			: [];
+	const commandItems =
+		command?.kind === "mention"
+			? mentionMatches.map((tedi) => ({ id: tedi.id, title: tediLabel(tedi) }))
+			: skillMatches.map((skill) => ({ ...skill, detail: skill.slug }));
+	const commandLoading = command?.kind === "skill" && skillCatalog.isPending;
+	const commandError = command?.kind === "skill" && skillCatalog.isError;
+	const commandOpen =
+		command !== null &&
+		!commandDismissed &&
+		(commandLoading || commandError || commandItems.length > 0);
+	const activeCommandIndex = Math.min(
+		command?.kind === "mention" ? Math.max(0, commandIndex) : commandIndex,
+		commandItems.length - 1,
+	);
 	const skillPills = useMemo(() => {
 		const titles = new Map(
 			reachableSkills.map((skill) => [skill.slug, skill.title]),
@@ -2806,75 +2832,75 @@ function Composer({
 			title: titles.get(slug) ?? slug,
 		}));
 	}, [draft, reachableSkills]);
-	const confirmSkill = (skill: ComposerSkill) => {
-		setDraft(insertSkillReference(draft, skill.slug));
-		setSkillActiveIndex(-1);
-		textarea.current?.focus();
-	};
-	const confirmMention = (tedi: { id: string; name: string }) => {
-		setDraft(
-			`${draft.slice(0, draft.length - (mention?.length ?? 0))}${tedi.name} `,
-		);
-		setPickedTediId(tedi.id);
+	const confirmCommand = (index: number) => {
+		if (!command) return;
+		const before = draft.slice(0, command.start);
+		const after = draft.slice(command.end);
+		if (command.kind === "mention") {
+			const tedi = mentionMatches[index];
+			if (!tedi) return;
+			const suffixHasSpace = /^\s/.test(after);
+			const needsSpace = !suffixHasSpace && !/^[.,!?;:)]/.test(after);
+			const inserted = `${before}@${tedi.name}${needsSpace ? " " : ""}`;
+			const nextDraft = inserted + after;
+			const nextCaret = inserted.length + (suffixHasSpace ? 1 : 0);
+			historyCaret.current = nextCaret;
+			setSelection({ draft: nextDraft, caret: nextCaret });
+			setDraft(nextDraft);
+			setPickedTediId(tedi.id);
+		} else {
+			const skill = skillMatches[index];
+			if (!skill) return;
+			setDraft(insertSkillReference(before + after, skill.slug));
+		}
+		setCommandDismissed(true);
+		setCommandIndex(-1);
 		textarea.current?.focus();
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (mentionPickerOpen && !isImeComposing(event)) {
+		if (commandOpen && !isImeComposing(event)) {
+			const forward =
+				event.key === "ArrowDown" ||
+				(command.kind === "mention" && event.key === "ArrowRight");
+			const backward =
+				event.key === "ArrowUp" ||
+				(command.kind === "mention" && event.key === "ArrowLeft");
 			if (
-				["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(event.key)
+				commandItems.length > 0 &&
+				(forward || backward) &&
+				!event.shiftKey &&
+				!event.altKey &&
+				!event.ctrlKey &&
+				!event.metaKey
 			) {
 				event.preventDefault();
-				const step =
-					event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
-				setMentionActiveIndex(
-					(activeMentionIndex + step + mentionOptions.length) %
-						mentionOptions.length,
+				const next = activeCommandIndex + (forward ? 1 : -1);
+				setCommandIndex(
+					next < 0 ? commandItems.length - 1 : next % commandItems.length,
 				);
 				return;
 			}
-			if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
-				event.preventDefault();
-				confirmMention(mentionOptions[activeMentionIndex]!);
-				return;
-			}
-			if (event.key === "Escape") {
-				event.preventDefault();
-				setMentionDismissed(true);
-				return;
-			}
-		}
-		if (skillPickerOpen && !isImeComposing(event)) {
+			// Slash text still sends on Enter until a skill is highlighted.
 			if (
-				skillMatches.length > 0 &&
-				(event.key === "ArrowDown" || event.key === "ArrowUp")
+				!event.shiftKey &&
+				activeCommandIndex >= 0 &&
+				(event.key === "Enter" ||
+					(event.key === "Tab" && command.kind === "mention"))
 			) {
 				event.preventDefault();
-				const step = event.key === "ArrowDown" ? 1 : -1;
-				setSkillActiveIndex((index) => {
-					const next = index + step;
-					if (next < 0) return skillMatches.length - 1;
-					return next >= skillMatches.length ? 0 : next;
-				});
-				return;
-			}
-			// Enter confirms only from a row the person highlighted, so typing
-			// `/anything` and pressing Enter still sends.
-			const highlighted = skillMatches[skillActiveIndex];
-			if (event.key === "Enter" && !event.shiftKey && highlighted) {
-				event.preventDefault();
-				confirmSkill(highlighted);
+				confirmCommand(activeCommandIndex);
 				return;
 			}
 			if (event.key === "Escape") {
 				event.preventDefault();
-				setSkillDismissed(true);
+				setCommandDismissed(true);
 				return;
 			}
 		}
 		const backward = event.key === "ArrowUp";
 		if (
 			(backward || event.key === "ArrowDown") &&
-			!skillPickerOpen &&
+			!commandOpen &&
 			!event.shiftKey &&
 			!event.altKey &&
 			!event.metaKey &&
@@ -2917,17 +2943,22 @@ function Composer({
 	return (
 		<form className="workspace-chat-composer" onSubmit={submit}>
 			<div className="workspace-chat-composer-card">
-				{skillPickerOpen ? (
-					<ChatSkillPicker
-						activeIndex={skillActiveIndex}
-						anchorRef={textarea}
-						error={skillCatalog.isError}
-						listboxId={skillListboxId}
-						loading={skillCatalog.isPending}
-						onDismiss={() => setSkillDismissed(true)}
+				{commandOpen && textarea.current && caret !== null ? (
+					<WorkspaceChatCommandMenu
+						activeIndex={activeCommandIndex}
+						input={textarea.current}
+						caret={caret}
+						draft={draft}
+						scrollTop={composerScrollTop}
+						kind={command.kind}
+						error={commandError}
+						listId={commandListId}
+						loading={commandLoading}
+						onDismiss={() => setCommandDismissed(true)}
 						onRetry={() => void skillCatalog.refetch()}
-						onSelect={confirmSkill}
-						skills={skillMatches}
+						onHighlight={setCommandIndex}
+						onSelect={confirmCommand}
+						items={commandItems}
 					/>
 				) : null}
 				<ChatSkillPills
@@ -2949,28 +2980,6 @@ function Composer({
 					}
 					onRemoveUpload={uploads.remove}
 				/>
-				{mentionPickerOpen ? (
-					<div
-						className="flex flex-wrap gap-1"
-						aria-label="Mention a tedi"
-						role="group"
-					>
-						{mentionOptions.map((tedi, index) => (
-							<Button
-								key={tedi.id}
-								type="button"
-								size="xs"
-								variant="ghost"
-								aria-pressed={index === activeMentionIndex}
-								className={index === activeMentionIndex ? "bg-kumo-tint" : ""}
-								onMouseEnter={() => setMentionActiveIndex(index)}
-								onClick={() => confirmMention(tedi)}
-							>
-								{tedi.name}
-							</Button>
-						))}
-					</div>
-				) : null}
 				{dictation.error ? (
 					<Alert variant="destructive">
 						<WarningCircle aria-hidden />
@@ -2982,23 +2991,47 @@ function Composer({
 				) : null}
 				<Textarea
 					aria-label={label}
+					aria-autocomplete="list"
+					aria-controls={
+						commandOpen && commandItems.length ? commandListId : undefined
+					}
+					aria-activedescendant={
+						commandOpen && activeCommandIndex >= 0
+							? `${commandListId}-option-${activeCommandIndex}`
+							: undefined
+					}
 					className="workspace-chat-composer-input"
 					disabled={disabledReason !== null}
 					onChange={(event) => {
 						historyPosition.current = null;
-						setMentionDismissed(false);
-						setDraft(event.target.value);
+						const input = event.currentTarget;
+						setSelection({ draft: input.value, caret: input.selectionStart });
+						setCommandDismissed(false);
+						setCommandIndex(-1);
+						setDraft(input.value);
+					}}
+					onSelect={(event) => {
+						const input = event.currentTarget;
+						const next =
+							input.selectionStart === input.selectionEnd
+								? input.selectionStart
+								: null;
+						if (next === caret && input.value === draft) return;
+						setSelection({ draft: input.value, caret: next });
+						setCommandDismissed(false);
+						setCommandIndex(-1);
 					}}
 					onBlur={(event) => {
 						if (
-							skillPickerOpen &&
-							event.relatedTarget instanceof Element &&
-							!event.relatedTarget.closest('[data-slot="skill-picker"]')
-						) {
-							setSkillDismissed(true);
-						}
+							!(event.relatedTarget instanceof Element) ||
+							!event.relatedTarget.closest("[data-workspace-chat-command-menu]")
+						)
+							setCommandDismissed(true);
 					}}
 					onKeyDown={onKeyDown}
+					onScroll={(event) =>
+						setComposerScrollTop(event.currentTarget.scrollTop)
+					}
 					onPaste={(event) => {
 						const files = pastedFiles(event);
 						if (files.length === 0) return;

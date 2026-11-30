@@ -48,6 +48,10 @@ export function fakeWorkspaceChatClient(conversationId: string | null) {
 		cancelTurn(turnId) {
 			calls.push(["cancelTurn", turnId]);
 		},
+		changeQueuedMessage(change) {
+			calls.push(["changeQueuedMessage", change]);
+			return true;
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},

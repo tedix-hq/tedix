@@ -480,6 +480,7 @@ describe("WorkspaceChat conversation management", () => {
 			dismissApprovalNotice() {},
 			decideApprovals() {},
 			cancelTurn() {},
+			changeQueuedMessage: () => false,
 			changeConversation: (change) => changes.push(change),
 			loadEarlier() {},
 			forceDrop() {},
