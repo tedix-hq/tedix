@@ -10,7 +10,8 @@ import {
 } from "react";
 import { disposeOsCapabilities } from "@/lib/capability-lifecycle";
 import { Text } from "@/components/kumo/text";
-import { Button } from "@/components/kumo/button";
+import { Button, buttonVariants } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
 import {
 	WorkspaceVerificationPausedContext,
@@ -185,9 +186,13 @@ function WorkspaceOpenError({
 					Try again. If the problem continues, return to your workspaces.
 				</Text>
 				<div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-					<Button variant="secondary" render={<a href="/workspaces" />}>
+					<Link
+						variant="plain"
+						href="/workspaces"
+						className={buttonVariants({ variant: "secondary" })}
+					>
 						Go to workspaces
-					</Button>
+					</Link>
 					<Button loading={retrying} onClick={onRetry}>
 						Try again
 					</Button>

@@ -273,7 +273,7 @@ describe("open workspace permission changes", () => {
 			expect(container.querySelector("h1")?.textContent).toBe(
 				"We couldn't load this workspace",
 			);
-			const back = container.querySelector("a");
+			const back = container.querySelector('a[href]:not([role="button"])');
 			expect(back?.textContent).toBe("Go to workspaces");
 			expect(back?.getAttribute("href")).toBe("/workspaces");
 			const tryAgain = container.querySelector("button");
