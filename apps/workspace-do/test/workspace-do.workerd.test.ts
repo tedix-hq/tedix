@@ -6976,6 +6976,78 @@ test.each(["before", "after"] as const)(
 	},
 );
 
+test("merged activity replay pages both streams and rebuilds the same rows after the projection is lost", async () => {
+	await seedCore();
+	const mergedScope = { ...scope, workspaceId: crypto.randomUUID() };
+	await createDbQueryClient(testEnv.DB).insert(osWorkspaces).values({
+		id: mergedScope.workspaceId,
+		organizationId: mergedScope.organizationId,
+		name: "Merged replay",
+		visibility: "org",
+		createdByKind: "user",
+		createdById: "u1",
+	});
+	const ws = workspace(mergedScope);
+	await ws.scriptModel(mergedScope, [
+		{ code: "export default async (env) => env.work.listOpen()" },
+		{ text: "Read the Work list." },
+	]);
+	const { turnId } = await ws.sendTurn(mergedScope, {
+		actorId: "u1",
+		actorKind: "user",
+		text: "Private question secret-marker",
+	});
+	expect((await ws.awaitTurn(mergedScope, turnId, 20_000)).status).toBe(
+		"finished",
+	);
+	await ws.retryProjections(mergedScope);
+	const snapshot = async () =>
+		(
+			await testEnv.DB.prepare(
+				"SELECT change_record_id, kind, actor_kind, actor_id, summary FROM workspace_activity WHERE workspace_id = ? ORDER BY change_record_id",
+			)
+				.bind(mergedScope.workspaceId)
+				.all()
+		).results;
+	const before = await snapshot();
+	expect(before.length).toBeGreaterThan(2);
+	await testEnv.DB.prepare(
+		"DELETE FROM workspace_activity WHERE workspace_id = ?",
+	)
+		.bind(mergedScope.workspaceId)
+		.run();
+	const first = await ws.reconcileActivity(mergedScope, {
+		source: "merged",
+		limit: 1_000,
+	});
+	expect(first.coverage).toBe("recorded_activity");
+	expect(first.missing).toHaveLength(before.length);
+	// Small pages walk both streams once each; the cursor never repeats a record.
+	let cursor: { actions: number; events: number } | undefined;
+	let published = 0;
+	for (let page = 0; page < 20; page += 1) {
+		const result = await ws.replayActivity(mergedScope, {
+			source: "merged",
+			limit: 2,
+			cursor,
+		});
+		if (result.published === 0) break;
+		published += result.published;
+		cursor = result.cursor;
+	}
+	expect(published).toBe(before.length);
+	expect(
+		(
+			await ws.reconcileActivity(mergedScope, {
+				source: "merged",
+				limit: 1_000,
+			})
+		).missing,
+	).toEqual([]);
+	expect(await snapshot()).toEqual(before);
+	expect(JSON.stringify(await snapshot())).not.toContain("secret-marker");
+});
+
 test("a slow workspace feed does not hold a file save", async () => {
 	await seedCore();
 	const ws = workspace();

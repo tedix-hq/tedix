@@ -413,10 +413,19 @@ function defaultApprovalMode(
 /** How long the default tedi's profile may take before the agent answers. */
 const DEFAULT_TEDI_PROFILE_TIMEOUT_MS = 4_000;
 
+/** Position in both activity streams; each half only moves forward. */
+export interface MergedActivityCursor {
+	actions: number;
+	events: number;
+}
+
 interface ActivityPageInput {
 	afterSequence?: number;
 	limit?: number;
-	source?: "bindings" | "events";
+	/** `merged` reads binding actions and workspace events as one ordered stream. */
+	source?: "bindings" | "events" | "merged";
+	/** Where a merged page resumes; absent means from the start. */
+	cursor?: MergedActivityCursor;
 }
 
 type TurnStatus = "running" | "finished" | "failed" | "cancelled" | "waiting";
@@ -5032,6 +5041,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				// A replay also rebuilds the core's chat counts for this workspace.
 				this.#store.delete("published-usage");
 				await this.#publishUsage(scope);
+				if (input.source === "merged") {
+					const page = await this.#mergedActivityPage(input);
+					for (const item of page.items) {
+						if (item.stream === "actions")
+							await this.projectAction(scope, item.record);
+						else await this.projectEvent(item.record.event);
+					}
+					return {
+						published: page.items.length,
+						lastSequence: 0,
+						cursor: page.cursor,
+					};
+				}
 				if (input.source === "events") {
 					const records = this.#activityRecords.list(input);
 					for (const record of records) await this.projectEvent(record.event);
@@ -5050,12 +5072,73 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		});
 	}
 
+	/**
+	 * One bounded page across both streams, ordered by recorded time, then
+	 * stream, then sequence. Ids come from the stored records, so a rebuild
+	 * after restore republishes the same rows.
+	 */
+	async #mergedActivityPage(input: ActivityPageInput) {
+		const limit = Math.min(Math.max(input.limit ?? 100, 1), 1_000);
+		const cursor = input.cursor ?? { actions: 0, events: 0 };
+		const actions = (
+			await this.#ledger.list({ afterSequence: cursor.actions, limit })
+		).map((record) => ({
+			stream: "actions" as const,
+			at: record.recordedAt,
+			sequence: record.sequence,
+			record,
+		}));
+		const events = this.#activityRecords
+			.list({ afterSequence: cursor.events, limit })
+			.map((record) => ({
+				stream: "events" as const,
+				at: record.event.at,
+				sequence: record.sequence,
+				record,
+			}));
+		const items = [...actions, ...events]
+			.sort(
+				(a, b) =>
+					Date.parse(a.at) - Date.parse(b.at) ||
+					(a.stream === b.stream ? 0 : a.stream === "actions" ? -1 : 1) ||
+					a.sequence - b.sequence,
+			)
+			.slice(0, limit);
+		const next = { ...cursor };
+		for (const item of items) next[item.stream] = item.sequence;
+		return { items, cursor: next };
+	}
+
 	async reconcileActivity(
 		scope: WorkspaceScope,
 		input: ActivityPageInput = {},
 	) {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
+			if (input.source === "merged") {
+				const page = await this.#mergedActivityPage(input);
+				const missing: string[] = [];
+				for (const item of page.items) {
+					const id =
+						item.stream === "actions"
+							? item.record.id
+							: item.record.event.changeRecordId;
+					if (
+						!(await hasWorkspaceActionProjection(coreQueryDb(this.env), {
+							...scope,
+							changeRecordId: id,
+						}))
+					)
+						missing.push(id);
+				}
+				return {
+					checked: page.items.length,
+					missing,
+					lastSequence: 0,
+					cursor: page.cursor,
+					coverage: "recorded_activity" as const,
+				};
+			}
 			const records =
 				input.source === "events"
 					? this.#activityRecords.list(input).map((record) => ({
@@ -7583,7 +7666,11 @@ export interface WorkspaceRpc extends DocumentTransferRuntime {
 	replayActivity(
 		scope: WorkspaceScope,
 		input?: ActivityPageInput,
-	): Promise<{ published: number; lastSequence: number }>;
+	): Promise<{
+		published: number;
+		lastSequence: number;
+		cursor?: MergedActivityCursor;
+	}>;
 	reconcileActivity(
 		scope: WorkspaceScope,
 		input?: ActivityPageInput,
@@ -7591,7 +7678,11 @@ export interface WorkspaceRpc extends DocumentTransferRuntime {
 		checked: number;
 		missing: string[];
 		lastSequence: number;
-		coverage: "recorded_binding_actions" | "recorded_workspace_events";
+		cursor?: MergedActivityCursor;
+		coverage:
+			| "recorded_binding_actions"
+			| "recorded_workspace_events"
+			| "recorded_activity";
 	}>;
 
 	refreshOutputProjection(
