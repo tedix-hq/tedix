@@ -1294,6 +1294,19 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "workspace_deletion_receipts",
+		"keys": [
+			"organization_id",
+			"workspace_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"workspace_id": "value",
+			"operation_id": "value",
+			"completed_at": "value"
+		}
+	},
+	{
 		"table": "agent_session_events",
 		"keys": [
 			"sequence"
@@ -6293,6 +6306,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"accepted_at": "value",
 			"completed_at": "value",
 			"cancelled_at": "value",
+			"landed_at": "value",
 			"version": "value"
 		}
 	},

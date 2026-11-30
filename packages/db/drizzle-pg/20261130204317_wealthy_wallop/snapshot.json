@@ -1,298 +1,267 @@
 {
-  "type": "diff",
-  "version": "9",
-  "dialect": "postgres",
-  "id": "2801c35f-5f67-4533-be66-fc1ab5202204",
-  "prevIds": [
-    "61b8c915-6deb-4710-b6db-448564b115ef"
-  ],
-  "footprints": [
-    {
-      "statementType": "create_table",
-      "statementTarget": [
-        "table",
-        "public",
-        "workspace_deletion_receipts"
-      ],
-      "writes": [
-        "s|tbl|public.workspace_deletion_receipts",
-        "n|tbl|public.workspace_deletion_receipts",
-        "e|tbl|public.workspace_deletion_receipts",
-        "n|rel|public.workspace_deletion_receipts",
-        "n|type|public.workspace_deletion_receipts",
-        "n|rel|public.workspace_deletion_receipts_pkey"
-      ],
-      "reads": [
-        "n|sch|public"
-      ]
-    },
-    {
-      "statementType": "drop_pk",
-      "statementTarget": [
-        "table",
-        "public",
-        "routing_mode_settings"
-      ],
-      "writes": [
-        "s|pk|public.routing_mode_settings",
-        "n|pk|public.routing_mode_settings",
-        "e|pk|public.routing_mode_settings",
-        "n|con|public.routing_mode_settings.routing_mode_settings_pkey",
-        "n|rel|public.routing_mode_settings_pkey"
-      ],
-      "reads": [
-        "n|tbl|public.routing_mode_settings",
-        "n|sch|public",
-        "e|col|public.routing_mode_settings.organization_id",
-        "e|col|public.routing_mode_settings.scope",
-        "e|col|public.routing_mode_settings.scope_id"
-      ],
-      "sharedWrites": [
-        "e|uniqueness|public.routing_mode_settings.organization_id.scope.scope_id"
-      ]
-    },
-    {
-      "statementType": "rename_constraint",
-      "statementTarget": [
-        "table",
-        "public",
-        "routing_decisions"
-      ],
-      "writes": [
-        "s|fk|public.routing_decisions.fk_routing_decisions_organization_id_organizations_id_fk",
-        "n|fk|public.routing_decisions.fk_routing_decisions_organization_id_organizations_id_fk",
-        "n|con|public.routing_decisions.fk_routing_decisions_organization_id_organizations_id_fk",
-        "s|fk|public.routing_decisions.routing_decisions_organization_id_organizations_id_fk",
-        "n|fk|public.routing_decisions.routing_decisions_organization_id_organizations_id_fk",
-        "n|con|public.routing_decisions.routing_decisions_organization_id_organizations_id_fk"
-      ],
-      "reads": [
-        "n|tbl|public.routing_decisions",
-        "n|sch|public",
-        "e|col|public.routing_decisions.organization_id"
-      ]
-    },
-    {
-      "statementType": "rename_constraint",
-      "statementTarget": [
-        "table",
-        "public",
-        "routing_mode_settings"
-      ],
-      "writes": [
-        "s|fk|public.routing_mode_settings.fk_routing_mode_settings_organization_id_organizations_id_fk",
-        "n|fk|public.routing_mode_settings.fk_routing_mode_settings_organization_id_organizations_id_fk",
-        "n|con|public.routing_mode_settings.fk_routing_mode_settings_organization_id_organizations_id_fk",
-        "s|fk|public.routing_mode_settings.routing_mode_settings_organization_id_organizations_id_fk",
-        "n|fk|public.routing_mode_settings.routing_mode_settings_organization_id_organizations_id_fk",
-        "n|con|public.routing_mode_settings.routing_mode_settings_organization_id_organizations_id_fk"
-      ],
-      "reads": [
-        "n|tbl|public.routing_mode_settings",
-        "n|sch|public",
-        "e|col|public.routing_mode_settings.organization_id"
-      ]
-    },
-    {
-      "statementType": "add_column",
-      "statementTarget": [
-        "column",
-        "public",
-        "work_items",
-        "landed_at"
-      ],
-      "writes": [
-        "s|col|public.work_items.landed_at",
-        "n|col|public.work_items.landed_at",
-        "e|col|public.work_items.landed_at"
-      ],
-      "reads": [
-        "n|tbl|public.work_items",
-        "n|sch|public"
-      ]
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "routing_mode_settings",
-        "routing_mode_settings_scope_unique"
-      ],
-      "writes": [
-        "s|idx|public.routing_mode_settings_scope_unique",
-        "n|idx|public.routing_mode_settings_scope_unique",
-        "e|idx|public.routing_mode_settings_scope_unique",
-        "n|rel|public.routing_mode_settings_scope_unique"
-      ],
-      "reads": [
-        "n|tbl|public.routing_mode_settings",
-        "n|sch|public",
-        "n|col|public.routing_mode_settings.organization_id",
-        "n|col|public.routing_mode_settings.scope",
-        "n|col|public.routing_mode_settings.scope_id"
-      ]
-    }
-  ],
-  "deltas": [
-    {
-      "op": "rename",
-      "key": "fks\u0000[\"public\",\"routing_decisions\",\"fk_routing_decisions_organization_id_organizations_id_fk\"]",
-      "set": {
-        "name": "routing_decisions_organization_id_organizations_id_fk"
-      }
-    },
-    {
-      "op": "rename",
-      "key": "fks\u0000[\"public\",\"routing_mode_settings\",\"fk_routing_mode_settings_organization_id_organizations_id_fk\"]",
-      "set": {
-        "name": "routing_mode_settings_organization_id_organizations_id_fk"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "name": "workspace_deletion_receipts",
-        "isRlsEnabled": false,
-        "entityType": "tables"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "work_items",
-        "name": "landed_at",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": false,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "workspace_deletion_receipts",
-        "name": "organization_id",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "workspace_deletion_receipts",
-        "name": "workspace_id",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "workspace_deletion_receipts",
-        "name": "operation_id",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "workspace_deletion_receipts",
-        "name": "completed_at",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "routing_mode_settings",
-        "name": "routing_mode_settings_scope_unique",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "organization_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "scope",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "scope_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": true,
-        "where": null,
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "workspace_deletion_receipts",
-        "name": "workspace_deletion_receipts_pkey",
-        "columns": [
-          "organization_id",
-          "workspace_id"
-        ],
-        "nameExplicit": false,
-        "entityType": "pks"
-      }
-    },
-    {
-      "op": "drop",
-      "key": "pks\u0000[\"public\",\"routing_mode_settings\",\"routing_mode_settings_pkey\"]"
-    }
-  ]
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "2801c35f-5f67-4533-be66-fc1ab5202204",
+	"prevIds": ["61b8c915-6deb-4710-b6db-448564b115ef"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "workspace_deletion_receipts"],
+			"writes": [
+				"s|tbl|public.workspace_deletion_receipts",
+				"n|tbl|public.workspace_deletion_receipts",
+				"e|tbl|public.workspace_deletion_receipts",
+				"n|rel|public.workspace_deletion_receipts",
+				"n|type|public.workspace_deletion_receipts",
+				"n|rel|public.workspace_deletion_receipts_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_pk",
+			"statementTarget": ["table", "public", "routing_mode_settings"],
+			"writes": [
+				"s|pk|public.routing_mode_settings",
+				"n|pk|public.routing_mode_settings",
+				"e|pk|public.routing_mode_settings",
+				"n|con|public.routing_mode_settings.routing_mode_settings_pkey",
+				"n|rel|public.routing_mode_settings_pkey"
+			],
+			"reads": [
+				"n|tbl|public.routing_mode_settings",
+				"n|sch|public",
+				"e|col|public.routing_mode_settings.organization_id",
+				"e|col|public.routing_mode_settings.scope",
+				"e|col|public.routing_mode_settings.scope_id"
+			],
+			"sharedWrites": [
+				"e|uniqueness|public.routing_mode_settings.organization_id.scope.scope_id"
+			]
+		},
+		{
+			"statementType": "rename_constraint",
+			"statementTarget": ["table", "public", "routing_decisions"],
+			"writes": [
+				"s|fk|public.routing_decisions.fk_routing_decisions_organization_id_organizations_id_fk",
+				"n|fk|public.routing_decisions.fk_routing_decisions_organization_id_organizations_id_fk",
+				"n|con|public.routing_decisions.fk_routing_decisions_organization_id_organizations_id_fk",
+				"s|fk|public.routing_decisions.routing_decisions_organization_id_organizations_id_fk",
+				"n|fk|public.routing_decisions.routing_decisions_organization_id_organizations_id_fk",
+				"n|con|public.routing_decisions.routing_decisions_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.routing_decisions",
+				"n|sch|public",
+				"e|col|public.routing_decisions.organization_id"
+			]
+		},
+		{
+			"statementType": "rename_constraint",
+			"statementTarget": ["table", "public", "routing_mode_settings"],
+			"writes": [
+				"s|fk|public.routing_mode_settings.fk_routing_mode_settings_organization_id_organizations_id_fk",
+				"n|fk|public.routing_mode_settings.fk_routing_mode_settings_organization_id_organizations_id_fk",
+				"n|con|public.routing_mode_settings.fk_routing_mode_settings_organization_id_organizations_id_fk",
+				"s|fk|public.routing_mode_settings.routing_mode_settings_organization_id_organizations_id_fk",
+				"n|fk|public.routing_mode_settings.routing_mode_settings_organization_id_organizations_id_fk",
+				"n|con|public.routing_mode_settings.routing_mode_settings_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.routing_mode_settings",
+				"n|sch|public",
+				"e|col|public.routing_mode_settings.organization_id"
+			]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "work_items", "landed_at"],
+			"writes": [
+				"s|col|public.work_items.landed_at",
+				"n|col|public.work_items.landed_at",
+				"e|col|public.work_items.landed_at"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"routing_mode_settings",
+				"routing_mode_settings_scope_unique"
+			],
+			"writes": [
+				"s|idx|public.routing_mode_settings_scope_unique",
+				"n|idx|public.routing_mode_settings_scope_unique",
+				"e|idx|public.routing_mode_settings_scope_unique",
+				"n|rel|public.routing_mode_settings_scope_unique"
+			],
+			"reads": [
+				"n|tbl|public.routing_mode_settings",
+				"n|sch|public",
+				"n|col|public.routing_mode_settings.organization_id",
+				"n|col|public.routing_mode_settings.scope",
+				"n|col|public.routing_mode_settings.scope_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "rename",
+			"key": "fks\u0000[\"public\",\"routing_decisions\",\"fk_routing_decisions_organization_id_organizations_id_fk\"]",
+			"set": {
+				"name": "routing_decisions_organization_id_organizations_id_fk"
+			}
+		},
+		{
+			"op": "rename",
+			"key": "fks\u0000[\"public\",\"routing_mode_settings\",\"fk_routing_mode_settings_organization_id_organizations_id_fk\"]",
+			"set": {
+				"name": "routing_mode_settings_organization_id_organizations_id_fk"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "workspace_deletion_receipts",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "landed_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_deletion_receipts",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_deletion_receipts",
+				"name": "workspace_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_deletion_receipts",
+				"name": "operation_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_deletion_receipts",
+				"name": "completed_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_mode_settings",
+				"name": "routing_mode_settings_scope_unique",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "scope",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "scope_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workspace_deletion_receipts",
+				"name": "workspace_deletion_receipts_pkey",
+				"columns": ["organization_id", "workspace_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"routing_mode_settings\",\"routing_mode_settings_pkey\"]"
+		}
+	]
 }
