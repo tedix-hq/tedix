@@ -6,6 +6,7 @@ import {
 	routeLocalWork,
 	routingPolicySchema,
 	executorBackoff,
+	backoffEta,
 	isProviderAuthFailure,
 	statedResetAt,
 	parseBudgetSignal,
@@ -1014,14 +1015,76 @@ describe("each tool's stated reset time", () => {
 		],
 	])("reads %s", (message, expected) => {
 		expect(statedResetAt(message, now)).toBe(expected);
+	});
+	it.each([
+		[
+			`Claude AI usage limit reached|${new Date(2026, 10, 22, 23, 0).getTime() / 1000}`,
+			new Date(2026, 10, 22, 23, 0).getTime(),
+		],
+		[
+			"429 quota exceeded; resets at 2026-11-23T01:00:00Z",
+			Date.parse("2026-11-23T01:00:00Z"),
+		],
+	])("honors the exact reset %s states", (message, expected) => {
 		expect(executorBackoff(message, undefined, now)?.backoffUntil).toBe(
 			expected,
+		);
+	});
+	it("caps one failure's guessed wait at the next window reset or about an hour", () => {
+		// "resets 3:30 AM" names only a clock time; the day is a guess, so a
+		// first failure waits about an hour rather than through the night.
+		expect(
+			executorBackoff(
+				"You've hit your limit · resets 3:30 AM (Europe/Berlin)",
+				undefined,
+				now,
+			)?.backoffUntil,
+		).toBe(now + 60 * 60_000);
+		// A stated clock time inside the cap still lands on it.
+		expect(
+			executorBackoff("5-hour limit reached ∙ resets 9pm", undefined, now)
+				?.backoffUntil,
+		).toBe(new Date(2026, 10, 22, 21, 0).getTime());
+		// The soonest window reset the last reading reported shortens the
+		// guessed wait further.
+		expect(
+			executorBackoff(
+				"You've hit your limit · resets 3:30 AM (Europe/Berlin)",
+				{
+					observedAt: now,
+					source: "native",
+					windows: [
+						{
+							name: "5-hour",
+							usedPercent: 100,
+							resetAt: now + 20 * 60_000,
+						},
+					],
+				},
+				now,
+			)?.backoffUntil,
+		).toBe(now + 20 * 60_000);
+	});
+	it("honors the stated clock time once failures repeat", () => {
+		const message = "You've hit your limit · resets 3:30 AM (Europe/Berlin)";
+		const first = executorBackoff(message, undefined, now)!;
+		expect(executorBackoff(message, first, now)?.backoffUntil).toBe(
+			new Date(2026, 10, 23, 3, 30).getTime(),
 		);
 	});
 	it("guesses a short doubling wait when no time is stated", () => {
 		expect(
 			executorBackoff("529 overloaded", undefined, now)?.backoffUntil,
 		).toBe(now + 60_000);
+	});
+	it("names the date when a backoff is more than half a day away", () => {
+		const seen = Date.parse("2026-11-29T12:00:00Z");
+		expect(backoffEta(Date.parse("2026-11-29T16:44:00Z"), seen)).toBe(
+			"16:44 UTC",
+		);
+		expect(backoffEta(Date.parse("2026-12-03T16:44:00Z"), seen)).toBe(
+			"Dec 3 16:44 UTC",
+		);
 	});
 });
 

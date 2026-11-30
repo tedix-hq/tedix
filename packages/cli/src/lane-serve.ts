@@ -103,6 +103,7 @@ import {
 	ruleFor,
 	clefDecides,
 	executorBackoff,
+	backoffEta,
 	explorationBucket,
 	isProviderAuthFailure,
 	PROVIDER_AUTH_FAILURE_NOTE,
@@ -495,7 +496,7 @@ export function unavailableDetail(executor: string, error: Error): string {
 		new RegExp(`${executor}: budget backoff until (\\S+?)\\)?(?:;|$)`),
 	)?.[1];
 	if (until && Number.isFinite(Date.parse(until)))
-		return `${name} is out of credits or at its usage limit until about ${new Date(until).toISOString().slice(11, 16)} UTC`;
+		return `${name} is out of credits or at its usage limit until about ${backoffEta(Date.parse(until))}`;
 	if (new RegExp(`${executor}: \\d+% remaining`).test(error.message))
 		return `${name} is near its usage limit`;
 	if (error instanceof LocalExecutorPreflightError)
@@ -5190,12 +5191,22 @@ export class LaneDispatcher {
 				}
 				this.availability[executor] = probe;
 				const prior = this.budgets[executor];
+				const reading = observed[executor];
+				// A fresh native reading still above the near-limit disproves a
+				// recorded limit backoff: the window was not spent after all.
+				// Setup and sign-in waits are not quota findings and stay.
+				const quotaDisproved =
+					prior?.backoffUntil !== undefined &&
+					prior.backoffKind === undefined &&
+					reading?.source === "native" &&
+					Date.now() - reading.observedAt <= this.policy.signalMaxAgeMs &&
+					(reading.remainingPercent ?? 0) > this.policy.nearLimitPercent;
 				this.budgets[executor] = {
-					...observed[executor]!,
+					...reading!,
 					...(prior?.providerBackoffs
 						? { providerBackoffs: prior.providerBackoffs }
 						: {}),
-					...(prior?.backoffUntil
+					...(prior?.backoffUntil !== undefined && !quotaDisproved
 						? {
 								backoffUntil: prior.backoffUntil,
 								consecutiveLimits: prior.consecutiveLimits,
@@ -5203,6 +5214,12 @@ export class LaneDispatcher {
 							}
 						: {}),
 				};
+				if (quotaDisproved)
+					this.log(
+						"executor-backoff-cleared",
+						undefined,
+						`${executor}: fresh reading shows ${reading!.remainingPercent}% remaining, above the ${this.policy.nearLimitPercent}% near-limit; recorded limit backoff cleared`,
+					);
 			}),
 		);
 		this.saveBudgets();
@@ -7631,7 +7648,7 @@ export class LaneDispatcher {
 		});
 		const body = `All tools for this kind of task (the “${rule.name}” routing rule) are unavailable right now${
 			next
-				? `; next back: ${AGENT_NAMES[next.executor] ?? next.executor} at about ${new Date(next.until).toISOString().slice(11, 16)} UTC`
+				? `; next back: ${AGENT_NAMES[next.executor] ?? next.executor} at about ${backoffEta(next.until, now)}`
 				: ""
 		}. The task waits and starts by itself when a tool is back; nothing is failed or retried meanwhile.`;
 		await this.call(["work", "comment", item.id, "--body", body]).catch(

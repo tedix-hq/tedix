@@ -7031,6 +7031,109 @@ describe("dispatcher admission", () => {
 		}
 	});
 
+	it("clears a recorded limit backoff once a fresh reading shows quota above the near-limit", async () => {
+		const { restart, deps, items, events, releases, dir, config } = fixture({
+			executor: "codex",
+		});
+		const routing = join(dir, "routing.json");
+		writeFileSync(routing, JSON.stringify(testRoutingPolicy));
+		config.routingConfig = routing;
+		items.splice(1);
+		items[0]!.metadata = { ...items[0]!.metadata, onlyExecutor: true };
+		const now = Date.now();
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		// One limit failure stored a multi-day backoff while the lane's own
+		// native reading still showed quota left: the incident this guards.
+		writeFileSync(
+			join(dir, "budgets.state"),
+			JSON.stringify({
+				codex: {
+					observedAt: now - 60_000,
+					source: "error",
+					backoffUntil: now + 3 * 24 * 60 * 60_000,
+					consecutiveLimits: 1,
+				},
+			}),
+		);
+		deps.budgets = () => ({
+			codex: {
+				observedAt: now,
+				source: "native",
+				remainingPercent: 22,
+				windows: [
+					{
+						name: "Weekly",
+						usedPercent: 78,
+						resetAt: now + 4 * 24 * 60 * 60_000,
+					},
+				],
+			},
+		});
+		const budgets = () =>
+			JSON.parse(readFileSync(join(dir, "budgets.state"), "utf8"));
+		const dispatcher = restart();
+		try {
+			await dispatcher.tick();
+			await until(() => releases.length === 1);
+			releases[0]!();
+			await dispatcher.drain();
+			expect(budgets().codex.backoffUntil).toBeUndefined();
+			expect(budgets().codex.consecutiveLimits).toBeUndefined();
+			expect(budgets().codex.remainingPercent).toBe(22);
+			const starts = events.filter(
+				(event) => event.verb === "start" && event.args[4] === "agent",
+			);
+			expect(starts).toHaveLength(1);
+			expect(starts[0]!.args).toContain("codex");
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("keeps the recorded backoff while a fresh reading stays at the near-limit", async () => {
+		const { restart, deps, items, events, dir, config } = fixture({
+			executor: "codex",
+		});
+		const routing = join(dir, "routing.json");
+		writeFileSync(routing, JSON.stringify(testRoutingPolicy));
+		config.routingConfig = routing;
+		items.splice(1);
+		items[0]!.metadata = { ...items[0]!.metadata, onlyExecutor: true };
+		const now = Date.now();
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		const backAt = now + 3 * 24 * 60 * 60_000;
+		writeFileSync(
+			join(dir, "budgets.state"),
+			JSON.stringify({
+				codex: {
+					observedAt: now - 60_000,
+					source: "error",
+					backoffUntil: backAt,
+					consecutiveLimits: 1,
+				},
+			}),
+		);
+		deps.budgets = () => ({
+			codex: {
+				observedAt: now,
+				source: "native",
+				remainingPercent: 10,
+				windows: [{ name: "Weekly", usedPercent: 90, resetAt: backAt }],
+			},
+		});
+		const budgets = () =>
+			JSON.parse(readFileSync(join(dir, "budgets.state"), "utf8"));
+		const dispatcher = restart();
+		try {
+			await dispatcher.tick();
+			await dispatcher.drain();
+			expect(budgets().codex.backoffUntil).toBe(backAt);
+			expect(events.some((event) => event.verb === "start")).toBe(false);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it.each(["quota", "backoff"])(
 		"waits through routing %s pauses without reads and resumes when capacity returns",
 		async (pause) => {
