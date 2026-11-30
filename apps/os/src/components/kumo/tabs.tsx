@@ -18,8 +18,13 @@ import { cn } from "@/lib/utils";
 
 import { Button } from "./button";
 
-// Kumo does not forward an accessible name to its tablist.
-// Keep the labelled group around its items-array API.
+// Touch targets are the only sizing the wrapper adds; heights come from
+// Kumo's `size` prop (base h-9, sm h-6.5) and underline's own rail.
+const TOUCH_LIST = "max-sm:h-11 coarse:h-11";
+const TOUCH_TAB = "max-sm:min-w-11 max-sm:px-3 coarse:min-w-11 coarse:px-3";
+
+// Kumo does not forward an accessible name to its tablist, so the wrapper
+// names the tablist itself and keeps a labelled group for the items-array API.
 function KumoTabs({
 	"aria-label": ariaLabel,
 	className,
@@ -31,24 +36,31 @@ function KumoTabs({
 	...props
 }: KumoTabsProps & { "aria-label": string }) {
 	const groupRef = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		groupRef.current
+			?.querySelector('[role="tablist"]')
+			?.setAttribute("aria-label", ariaLabel);
+	}, [ariaLabel]);
+	// Same direction handling as Kumo's own overflow controls: in RTL,
+	// scrollLeft runs negative toward the end.
 	const scroll = (direction: -1 | 1) => {
 		const list = groupRef.current?.querySelector('[role="tablist"]');
 		if (!list) return;
+		const rtl = getComputedStyle(list).direction === "rtl";
 		list.scrollBy({
 			behavior: "auto",
-			left: direction * Math.max(list.clientWidth * 0.75, 160),
+			left:
+				(rtl ? -direction : direction) * Math.max(list.clientWidth * 0.75, 160),
 		});
 	};
+	const isUnderline = variant === "underline";
 	return (
 		<div
 			ref={groupRef}
 			role="group"
 			aria-label={ariaLabel}
 			className={cn(
-				"group/routed-tabs relative min-w-0 max-w-full [&_[role=tablist]]:max-w-full [&_[role=tab]]:focus-visible:ring-inset [&_[data-kumo-part=overflow-control][aria-hidden=true]]:hidden max-sm:[&_[role=tablist]]:!h-auto max-sm:[&_[role=tab]]:!h-11 max-sm:[&_[role=tab]]:min-w-11 max-sm:[&_[role=tab]]:px-3 max-sm:[&_[data-kumo-part=overflow-control]]:min-h-11 max-sm:[&_[data-kumo-part=overflow-control]]:min-w-11 coarse:[&_[role=tablist]]:!h-auto coarse:[&_[role=tab]]:!h-11 coarse:[&_[role=tab]]:min-w-11 coarse:[&_[role=tab]]:px-3 coarse:[&_[data-kumo-part=overflow-control]]:min-h-11 coarse:[&_[data-kumo-part=overflow-control]]:min-w-11",
-				variant === "segmented"
-					? "[&_[role=tablist]]:!h-8 [&_[role=tablist]]:rounded-lg [&_[role=tablist]]:text-tedix-control [&_[role=tablist]]:leading-[1.125rem] [&_[role=tab]]:!h-7 [&_[role=tab]]:shrink-0 [&_[role=tab]]:whitespace-nowrap [&_[role=tab]]:px-2.5 [&_[role=tab]]:py-0"
-					: "[&_[role=tab]]:h-full [&_[role=tab]]:shrink-0 [&_[role=tab]]:justify-center [&_[role=tab]]:rounded-none [&_[role=tab]]:px-3 [&_[role=tab]]:py-0 [&_[role=tab]]:text-kumo-subtle [&_[role=tab]]:hover:bg-transparent [&_[role=tab]]:hover:text-kumo-default [&_[role=tab]]:aria-selected:text-kumo-default",
+				"group/routed-tabs relative min-w-0 max-w-full [&_[data-kumo-part=overflow-control][aria-hidden=true]]:hidden max-sm:[&_[data-kumo-part=overflow-control]]:min-h-11 max-sm:[&_[data-kumo-part=overflow-control]]:min-w-11 coarse:[&_[data-kumo-part=overflow-control]]:min-h-11 coarse:[&_[data-kumo-part=overflow-control]]:min-w-11",
 				className,
 			)}
 		>
@@ -56,52 +68,57 @@ function KumoTabs({
 				className="max-w-full"
 				variant={variant}
 				listClassName={cn(
-					variant === "underline"
+					"max-w-full",
+					TOUCH_LIST,
+					isUnderline
 						? "box-content h-9 w-full scroll-smooth motion-reduce:scroll-auto gap-0 border-kumo-hairline border-b pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 						: "bg-kumo-recessed ring-1 ring-inset ring-kumo-hairline",
 					listClassName,
 				)}
 				indicatorClassName={cn(
-					variant === "underline"
+					isUnderline
 						? "h-0.5 bg-kumo-brand"
 						: "bg-kumo-base shadow-none ring-1 ring-inset ring-kumo-line",
 					indicatorClassName,
 				)}
 				labels={labels}
-				tabs={
-					variant === "underline"
-						? tabs?.map((tab) => ({
-								...tab,
-								className: cn("type-tedix-control", tab.className),
-							}))
-						: tabs
-				}
+				tabs={tabs?.map((tab) => ({
+					...tab,
+					className: cn(
+						"shrink-0 whitespace-nowrap focus-visible:ring-inset",
+						TOUCH_TAB,
+						isUnderline
+							? "h-full justify-center rounded-none px-3 py-0 type-tedix-control text-kumo-subtle hover:bg-transparent hover:text-kumo-default aria-selected:text-kumo-default"
+							: "py-0",
+						tab.className,
+					),
+				}))}
 				{...props}
 			/>
 			{/* Kumo 2.19.1 still renders overflow controls only for segmented tabs. */}
-			{variant === "underline" && (
+			{isUnderline && (
 				<>
 					<Button
 						type="button"
 						data-kumo-part="overflow-control"
 						aria-label={labels?.scrollStart ?? `Scroll ${ariaLabel} left`}
-						className="absolute top-0 left-0 z-10 hidden bg-kumo-base group-has-[[role=tablist][data-overflow-start]]/routed-tabs:flex"
+						className="absolute start-0 top-0 z-10 hidden bg-kumo-base group-has-[[role=tablist][data-overflow-start]]/routed-tabs:flex"
 						size="icon-sm"
 						variant="outline"
 						onClick={() => scroll(-1)}
 					>
-						<CaretLeft aria-hidden size={14} />
+						<CaretLeft aria-hidden size={14} className="rtl:-scale-x-100" />
 					</Button>
 					<Button
 						type="button"
 						data-kumo-part="overflow-control"
 						aria-label={labels?.scrollEnd ?? `Scroll ${ariaLabel} right`}
-						className="absolute top-0 right-0 z-10 hidden bg-kumo-base group-has-[[role=tablist][data-overflow-end]]/routed-tabs:flex"
+						className="absolute end-0 top-0 z-10 hidden bg-kumo-base group-has-[[role=tablist][data-overflow-end]]/routed-tabs:flex"
 						size="icon-sm"
 						variant="outline"
 						onClick={() => scroll(1)}
 					>
-						<CaretRight aria-hidden size={14} />
+						<CaretRight aria-hidden size={14} className="rtl:-scale-x-100" />
 					</Button>
 				</>
 			)}
