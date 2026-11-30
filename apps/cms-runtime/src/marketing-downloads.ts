@@ -1,5 +1,6 @@
 const RELEASE_PREFIX = "releases/";
 const DESKTOP_LATEST = "desktop/latest.json";
+const DESKTOP_FEEDS = new Set([DESKTOP_LATEST, "desktop/nightly/latest.json"]);
 const DESKTOP_RELEASE_PREFIX = "desktop/releases/";
 const MUTABLE_KEYS = new Set(["install.sh", "latest.json", "beta.json"]);
 
@@ -10,14 +11,16 @@ const DESKTOP_LATEST_ASSET =
 const RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 const isRelease = (key: string) =>
-	key.startsWith(RELEASE_PREFIX) || key.startsWith(DESKTOP_RELEASE_PREFIX);
+	key.startsWith(RELEASE_PREFIX) ||
+	key.startsWith(DESKTOP_RELEASE_PREFIX) ||
+	key.startsWith("desktop/nightly/releases/");
 
 function objectKey(pathname: string): string | null {
 	const key = pathname.replace(/^\/+/, "");
 	if (!key || key.includes("..") || key.includes("\\") || key.includes("//")) {
 		return null;
 	}
-	if (MUTABLE_KEYS.has(key) || key === DESKTOP_LATEST || isRelease(key))
+	if (MUTABLE_KEYS.has(key) || DESKTOP_FEEDS.has(key) || isRelease(key))
 		return key;
 	return null;
 }
@@ -46,7 +49,7 @@ function responseHeaders(object: R2Object, key: string): Headers {
 		"Cache-Control",
 		isRelease(key)
 			? "public, max-age=31536000, immutable"
-			: key === DESKTOP_LATEST
+			: DESKTOP_FEEDS.has(key)
 				? "no-store"
 				: "public, max-age=300, must-revalidate",
 	);

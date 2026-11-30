@@ -31,3 +31,21 @@ export function newerTool(
 		inside && !(published && isNewer(published, inside)) ? inside : published;
 	return have && best && isNewer(best, have) ? best : undefined;
 }
+
+export const nightlyVersionPattern =
+	/^\d+\.\d+\.\d+-nightly\.\d{8}\.(?:0|[1-9]\d*)$/;
+
+export function isNewerNightly(candidate: string, current: string): boolean {
+	if (
+		!nightlyVersionPattern.test(candidate) ||
+		!nightlyVersionPattern.test(current)
+	)
+		return false;
+	if (!sameRelease(candidate, current)) return isNewer(candidate, current);
+	const currentParts = current.split(".");
+	const candidateParts = candidate.split(".");
+	const nextDate = candidateParts.at(-2)!;
+	const currentDate = currentParts.at(-2)!;
+	if (nextDate !== currentDate) return nextDate > currentDate;
+	return BigInt(candidateParts.at(-1)!) > BigInt(currentParts.at(-1)!);
+}

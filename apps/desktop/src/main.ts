@@ -91,7 +91,13 @@ import {
 	readyVersion,
 	restartToUpdate,
 } from "./update";
-import { isNewer } from "./version";
+import {
+	desktopChannel,
+	desktopName,
+	desktopProtocol,
+	isolatedDesktop,
+} from "./channel";
+import { isNewer, isNewerNightly } from "./version";
 import { moveAppFolders, userDataFolder } from "./app-folders";
 
 // The copy run from source keeps its own name and data folder and leaves the
@@ -104,10 +110,13 @@ const appFolders = {
 	home: app.getPath("home"),
 	packaged: app.isPackaged,
 };
-const folderMoves = moveAppFolders(appFolders);
-app.setName(app.isPackaged ? "Tedix" : "Tedix Dev");
-app.setPath("userData", userDataFolder(appFolders));
-app.setAppLogsPath(join(userDataFolder(appFolders), "logs"));
+const folderMoves = isolatedDesktop ? [] : moveAppFolders(appFolders);
+const profile = isolatedDesktop
+	? join(appFolders.appData, desktopName)
+	: userDataFolder(appFolders);
+app.setName(app.isPackaged ? desktopName : "Tedix Dev");
+app.setPath("userData", profile);
+app.setAppLogsPath(join(profile, "logs"));
 for (const line of folderMoves) log(line);
 
 /**
@@ -874,6 +883,7 @@ async function signInWithBrowser(): Promise<void> {
 	const pending = await prepareSignIn();
 	const page = new URL("/auth/desktop/sign-in", pending.origin);
 	page.searchParams.set("key", pending.publicKey);
+	if (isolatedDesktop) page.searchParams.set("channel", desktopChannel);
 	await shell.openExternal(page.href);
 	void readAppSignIn();
 }
@@ -1045,7 +1055,7 @@ async function finishBrowserSignIn(code: string): Promise<void> {
 function openAppLink(value: string | undefined): void {
 	const target = URL.parse(value ?? "");
 	if (
-		target?.protocol !== "tedix:" ||
+		target?.protocol !== `${desktopProtocol}:` ||
 		(target.host !== "sign-in" && target.host !== "setup")
 	)
 		return;
@@ -1293,7 +1303,7 @@ function createMainWindow(): void {
 		show: false,
 		minWidth: 720,
 		minHeight: 520,
-		title: "Tedix",
+		title: desktopName,
 		titleBarStyle: "hiddenInset",
 		// Centres the buttons in the page's 56 px top bar.
 		trafficLightPosition: { x: 20, y: 20 },
@@ -1785,7 +1795,14 @@ function trayImage(): Electron.NativeImage {
 	const points = 18;
 	const scale = 2;
 	const size = points * scale;
-	const icon = nativeImage.createFromPath(join(root, "assets/icon.png"));
+	const icon = nativeImage.createFromPath(
+		join(
+			root,
+			desktopChannel === "nightly"
+				? "assets/icon-nightly.png"
+				: "assets/icon.png",
+		),
+	);
 	// Where the figure's upper half is in the 1024-pixel icon.
 	const unit = icon.getSize().width / 1024;
 	const pixels = icon
@@ -1827,6 +1844,8 @@ function runnersLine(): string {
  * menu opens only on a real right click.
  */
 function runnersItem(): MenuItemConstructorOptions {
+	if (isolatedDesktop)
+		return { label: "Tasks are managed by Tedix", enabled: false };
 	return runnersPaused() || !runnersRunning()
 		? { label: "Resume Tasks", click: () => void restartRunners() }
 		: {
@@ -1848,6 +1867,7 @@ async function pauseAsked(): Promise<void> {
  * by itself. The other runners and their tasks keep running.
  */
 async function restartRunner(index: number): Promise<void> {
+	if (isolatedDesktop) return;
 	const runner = status?.runners.find((row) => row.index === index);
 	if (!runner?.key || !/^[0-9a-f]{16}$/.test(runner.key)) return;
 	const runs = status?.activeTasks.filter(
@@ -2233,7 +2253,8 @@ async function newChat(text: string): Promise<void> {
  * off the last one turns it off again. Settings shows the result.
  */
 function matchOpenAtLogin(): void {
-	if (process.platform !== "darwin" || !app.isPackaged) return;
+	if (isolatedDesktop || process.platform !== "darwin" || !app.isPackaged)
+		return;
 	const wanted = readRunners().some((entry) => entry.enabled);
 	if (app.getLoginItemSettings().openAtLogin === wanted) return;
 	app.setLoginItemSettings({ openAtLogin: wanted });
@@ -2286,7 +2307,7 @@ async function openedAtLogin(): Promise<boolean> {
 }
 
 const appLink = (args: string[]) =>
-	args.find((arg) => arg.startsWith("tedix://"));
+	args.find((arg) => arg.startsWith(`${desktopProtocol}://`));
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else if (process.argv.includes("--local-model")) {
@@ -2304,7 +2325,7 @@ else if (process.argv.includes("--local-model")) {
 		openLocalModelChat();
 	});
 } else {
-	if (app.isPackaged) app.setAsDefaultProtocolClient("tedix");
+	if (app.isPackaged) app.setAsDefaultProtocolClient(desktopProtocol);
 	// macOS hands a clicked link over here; other systems pass it as an argument.
 	app.on("open-url", (event, url) => {
 		event.preventDefault();
@@ -2353,7 +2374,7 @@ else if (process.argv.includes("--local-model")) {
 		const atLogin = await openedAtLogin();
 		const first = firstRun();
 		createMainWindow();
-		void removeOldRuntimes();
+		if (!isolatedDesktop) void removeOldRuntimes();
 		if (first) {
 			log("start: first run; the setup opens first");
 			openSetup();
@@ -2443,7 +2464,12 @@ else if (process.argv.includes("--local-model")) {
 			"set",
 			async (event, index: number, key: RunnerField, value: unknown) => {
 				fromLocalPage(event);
-				if (!Number.isInteger(index) || !RUNNER_FIELDS.includes(key)) return;
+				if (
+					isolatedDesktop ||
+					!Number.isInteger(index) ||
+					!RUNNER_FIELDS.includes(key)
+				)
+					return;
 				if (
 					value !== undefined &&
 					typeof value !== "string" &&
@@ -2772,10 +2798,17 @@ else if (process.argv.includes("--local-model")) {
 					await refreshSetup(false);
 					await applyCommandLineTool(true);
 				});
-				if (!failure && clicked.from && isNewer(app.getVersion(), clicked.from))
+				if (
+					!failure &&
+					clicked.from &&
+					(desktopChannel === "nightly" ? isNewerNightly : isNewer)(
+						app.getVersion(),
+						clicked.from,
+					)
+				)
 					void sayUpdated();
 			}
-			await takeOverRunners();
+			if (!isolatedDesktop) await takeOverRunners();
 		});
 		// The app and the command-line tool have their own releases. By itself
 		// the app at most asks, downloads a newer app and reads which

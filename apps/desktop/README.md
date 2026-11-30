@@ -11,6 +11,23 @@ without access to the app or the computer.
 
 The app is not signed or notarized yet and has been run on macOS only.
 
+## Develop on a Mac
+
+From the repository root, run `bun install --frozen-lockfile` once.
+
+- Run `bun run --cwd apps/desktop dev:watch` to open Tedix Dev. Editing
+  desktop source, assets, HTML or CSS rebuilds and restarts Electron.
+  Press Ctrl+C to stop the watcher.
+- Run `bun run --cwd apps/desktop build:local` to build an ad-hoc signed
+  app for this Mac and install it at `~/Applications/Tedix Local Build.app`.
+  Quit the previous local build before rebuilding. Open the installed copy
+  with `env -u ELECTRON_RUN_AS_NODE open "$HOME/Applications/Tedix Local Build.app"`. This build fetches
+  the published CLI and skips the optional bundled local workspace.
+
+Tedix Nightly and Tedix Local Build each have their own macOS profile and
+browser sign-in link. They run the CLI bundled in the app for desktop
+commands. The shared shell CLI and background runners are managed by Tedix.
+
 ## What you can do
 
 - **Keep Tedix in the menu bar.** Closing the window leaves Tedix running
@@ -204,6 +221,36 @@ shasum -a 256 Tedix-X.Y.Z-darwin-*.zip dist/Tedix-X.Y.Z-darwin-*.dmg
 
 An installed app replaces itself only when it runs from a folder it can write
 to, such as Applications. The first install is still by hand.
+
+## Package a nightly
+
+From `apps/desktop`, run the following with a release version such as
+`0.2.0-nightly.20261130.1`. The date is UTC and the final number increases
+for builds on the same day.
+
+```sh
+bun scripts/fetch-cli.ts arm64
+bun scripts/fetch-cli.ts x64
+bun run package nightly 0.2.0-nightly.20261130.1 arm64 x64 --dir
+```
+
+Pass an exact published CLI version after the architecture to pin both
+builds to the same CLI release. Use `--file path` in its place to bundle a
+separately built CLI. Set `DESKTOP_SOURCE_SHA` to the product commit when
+the package should include the bundled local workspace.
+
+Packaging writes `dist/nightly/mac-arm64/Tedix Nightly.app` and
+`dist/nightly/mac/Tedix Nightly.app`. Omit `--dir` to also generate DMGs.
+These are ad-hoc signed inputs. For publication, sign and notarize the app,
+rebuild and sign the DMG from that app, and create
+`Tedix-Nightly-<version>-darwin-<arch>.zip` with `ditto -c -k --keepParent`.
+
+Publish the files under `desktop/nightly/releases/<version>/` with
+`manifest.json` containing the same `version` and an `assets` array
+with `name`, `sha256` and `size` for each final file. After those assets
+are available, publish `{"version":"<version>"}` to
+`desktop/nightly/latest.json`. The download page is
+[tedix.dev/download/?channel=nightly](https://tedix.dev/download/?channel=nightly).
 
 ## Where things are
 

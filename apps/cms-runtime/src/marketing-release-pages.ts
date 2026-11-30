@@ -2,6 +2,8 @@ const downloads = "https://downloads.tedix.dev";
 const docs = "/docs";
 const releasePrefix = "desktop/releases/";
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const nightlyVersionPattern = /^\d+\.\d+\.\d+-nightly\.\d{8}\.(?:0|[1-9]\d*)$/;
+const nightlyReleasePrefix = "desktop/nightly/releases/";
 const cliReleases = "https://github.com/tedix-hq/tedix/releases";
 const chips = [
 	{ arch: "arm64", label: "Apple Silicon" },
@@ -16,23 +18,24 @@ async function readJson(bucket: R2Bucket, key: string): Promise<unknown> {
 	}
 }
 
-function versionFrom(value: unknown): string | null {
+function versionFrom(value: unknown, pattern = versionPattern): string | null {
 	if (typeof value !== "object" || !value || !("version" in value)) return null;
 	const version = value.version;
-	return typeof version === "string" && versionPattern.test(version)
-		? version
-		: null;
+	return typeof version === "string" && pattern.test(version) ? version : null;
 }
 
-async function desktopRelease(bucket: R2Bucket, version: string) {
-	const manifest = await readJson(
-		bucket,
-		`${releasePrefix}${version}/manifest.json`,
-	);
+async function desktopRelease(
+	bucket: R2Bucket,
+	version: string,
+	nightly = false,
+) {
+	const prefix = nightly ? nightlyReleasePrefix : releasePrefix;
+	const manifest = await readJson(bucket, `${prefix}${version}/manifest.json`);
 	if (
 		typeof manifest !== "object" ||
 		!manifest ||
-		versionFrom(manifest) !== version ||
+		versionFrom(manifest, nightly ? nightlyVersionPattern : versionPattern) !==
+			version ||
 		!("assets" in manifest)
 	)
 		return null;
@@ -40,14 +43,15 @@ async function desktopRelease(bucket: R2Bucket, version: string) {
 	if (!Array.isArray(assets)) return null;
 	const links = chips.flatMap(({ arch, label }) => {
 		const files = ["dmg", "zip"].map(
-			(ext) => `Tedix-${version}-darwin-${arch}.${ext}`,
+			(ext) =>
+				`${nightly ? "Tedix-Nightly" : "Tedix"}-${version}-darwin-${arch}.${ext}`,
 		);
 		const filename = files.find((name) =>
 			assets.some((asset) => asset?.name === name),
 		);
 		return filename ? [{ label, filename }] : [];
 	});
-	return { version, links };
+	return { version, links, prefix };
 }
 
 function downloadLinks(
@@ -56,7 +60,7 @@ function downloadLinks(
 	return release.links
 		.map(({ label, filename }) => {
 			const extension = filename.endsWith(".dmg") ? "DMG" : "ZIP";
-			return `<a class="button" href="${downloads}/${releasePrefix}${release.version}/${filename}">${label}<span>${extension} ↓</span></a>`;
+			return `<a class="button" href="${downloads}/${release.prefix}${release.version}/${filename}">${label}<span>${extension} ↓</span></a>`;
 		})
 		.join("");
 }
@@ -102,24 +106,37 @@ export async function marketingReleasePage(
 	request: Request,
 	bucket: R2Bucket,
 ): Promise<Response | null> {
-	const path = new URL(request.url).pathname.replace(/\/$/, "");
+	const url = new URL(request.url);
+	const path = url.pathname.replace(/\/$/, "");
 	if (path !== "/download" && path !== "/releases") return null;
 	if (request.method !== "GET" && request.method !== "HEAD") return null;
 	const isHistory = path === "/releases";
-	const latest = versionFrom(await readJson(bucket, "desktop/latest.json"));
+	const nightly = !isHistory && url.searchParams.get("channel") === "nightly";
+	const latest = versionFrom(
+		await readJson(
+			bucket,
+			nightly ? "desktop/nightly/latest.json" : "desktop/latest.json",
+		),
+		nightly ? nightlyVersionPattern : versionPattern,
+	);
 	const cli = versionFrom(await readJson(bucket, "latest.json"));
 	const desktop =
-		!isHistory && latest ? await desktopRelease(bucket, latest) : null;
+		!isHistory && latest ? await desktopRelease(bucket, latest, nightly) : null;
 	const history = isHistory ? await releaseHistory(bucket, latest) : "";
-	const title = isHistory ? "Tedix releases" : "Download Tedix";
+	const title = isHistory
+		? "Tedix releases"
+		: nightly
+			? "Download Tedix Nightly"
+			: "Download Tedix";
 	const currentCli = cli ? ` · ${cli}` : "";
 	const content = isHistory
 		? `<p class="intro">Browse recent desktop builds and verify their files before installing.</p>
 		   <div class="history">${history || "<p>Desktop release history is unavailable right now.</p>"}</div>
 		   <section class="card"><h2>CLI release history</h2><p>Read version notes and browse the published CLI assets.</p><a class="detail" href="${cliReleases}">CLI releases on GitHub ↗</a></section>`
 		: `<p class="intro">Install the Mac app to work with Tedix and connect your agents, or install the CLI for the terminal.</p>
-		   <div class="products"><section class="card"><h2>Desktop for macOS</h2>
-		   <p>${desktop ? `Version ${desktop.version}. Choose the chip shown in About This Mac.` : "Use the installation guide to get the latest Mac build."}</p>
+		   <div class="products"><section class="card"><h2>${nightly ? "Tedix Nightly for macOS" : "Desktop for macOS"}</h2>
+		   <a class="detail" href="${nightly ? "/download/" : "/download/?channel=nightly"}">${nightly ? "Stable downloads" : "Nightly downloads"}</a>
+		   <p>${desktop ? `Version ${desktop.version}. Choose the chip shown in About This Mac.` : nightly ? "No nightly build is available yet." : "Use the installation guide to get the latest Mac build."}</p>
 		   <div class="buttons">${desktop ? downloadLinks(desktop) : ""}</div><a class="detail" href="${docs}/desktop-app/">Mac installation guide ↗</a></section>
 		   <section class="card"><h2>Command-line tool</h2><p>macOS and Linux${currentCli}</p>
 		   <pre><code>curl -fsSL https://downloads.tedix.dev/install.sh | sh</code></pre>
@@ -129,7 +146,7 @@ export async function marketingReleasePage(
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><meta name="description" content="${isHistory ? "Download published Tedix Desktop and CLI releases." : "Download Tedix for Apple Silicon and Intel Macs, or install the Tedix CLI."}">
-<link rel="canonical" href="https://tedix.dev${path}/"><link rel="icon" href="/favicon.ico">
+<link rel="canonical" href="https://tedix.dev${path}/${nightly ? "?channel=nightly" : ""}"><link rel="icon" href="/favicon.ico">
 <style>
 :root {
   color-scheme: light dark;

@@ -1,3 +1,4 @@
+import { isolatedDesktop } from "./channel";
 import { createHash } from "node:crypto";
 import {
 	appendFileSync,
@@ -298,8 +299,14 @@ function accessNote(): string | undefined {
  * and never touches this Mac's runners.
  */
 export async function readCli(): Promise<CliState> {
-	const canRestore = existsSync(kept);
 	const source = bundled();
+	if (isolatedDesktop)
+		return {
+			kind: source ? "own" : "missing",
+			version: source ? await versionOf(source) : "",
+			canRestore: false,
+		};
+	const canRestore = existsSync(kept);
 	if (!source) {
 		const version = linkExists() ? await versionOf(link) : "";
 		return { kind: version ? "own" : "missing", version, canRestore: false };
@@ -543,7 +550,8 @@ function track(
  * the person chose it: then the answer is shown either way.
  */
 export async function lookForCliUpdate(asked: boolean): Promise<void> {
-	if (process.platform !== "darwin" || !existsSync(staged())) return;
+	if (isolatedDesktop || process.platform !== "darwin" || !existsSync(staged()))
+		return;
 	let text: string;
 	try {
 		const latest = (await (await download("latest.json", 30_000)).json()) as {

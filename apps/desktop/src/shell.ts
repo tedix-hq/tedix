@@ -1,3 +1,4 @@
+import { isolatedDesktop } from "./channel";
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { homedir, userInfo } from "node:os";
@@ -106,6 +107,7 @@ export function findCommand(
 
 /** The `tedix` command: `~/.local/bin` first, where the app links its copy. */
 export function findTedix(): string | undefined {
+	if (isolatedDesktop) return join(process.resourcesPath, "cli", "tedix");
 	return findCommand("tedix");
 }
 

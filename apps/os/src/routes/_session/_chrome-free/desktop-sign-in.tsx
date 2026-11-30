@@ -19,6 +19,7 @@ import { buildBrokerStartPath } from "@/shared/session-status";
 
 const searchSchema = z.object({
 	key: z.catch(z.optional(z.string()), undefined),
+	channel: z.catch(z.optional(z.enum(["nightly", "local"])), undefined),
 });
 
 async function requestCode(key: string): Promise<string> {
@@ -40,13 +41,15 @@ async function requestCode(key: string): Promise<string> {
 }
 
 export const Route = createFileRoute("/_session/_chrome-free/desktop-sign-in")({
-	validateSearch: (search: { key?: string } & SearchSchemaInput) =>
-		searchSchema.parse(search),
+	validateSearch: (
+		search: { key?: string; channel?: "nightly" | "local" } & SearchSchemaInput,
+	) => searchSchema.parse(search),
 	component: DesktopSignInPage,
 });
 
 function DesktopSignInPage() {
-	const { key } = Route.useSearch();
+	const { key, channel } = Route.useSearch();
+	const protocol = channel ? `tedix-${channel}` : "tedix";
 	const identity = useOsIdentity();
 	const code = useMutation({ mutationFn: requestCode });
 
@@ -73,7 +76,7 @@ function DesktopSignInPage() {
 						</Text>
 						<Button
 							className="max-w-full justify-center"
-							render={<a href={`tedix://sign-in?code=${code.data}`} />}
+							render={<a href={`${protocol}://sign-in?code=${code.data}`} />}
 						>
 							Open the Tedix app
 						</Button>
@@ -105,7 +108,7 @@ function DesktopSignInPage() {
 							<Link
 								href={buildBrokerStartPath("/auth/session-broker", {
 									operation: "logout",
-									redirectTo: `/auth/desktop/sign-in?key=${key}`,
+									redirectTo: `/auth/desktop/sign-in?key=${key}${channel ? `&channel=${channel}` : ""}`,
 								})}
 							>
 								Use a different account

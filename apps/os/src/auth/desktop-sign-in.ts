@@ -190,14 +190,16 @@ export async function handleDesktopSignIn(
 	}
 	// Not signed in in this browser yet: sign in the usual way, then return.
 	// Signed in: Tedix OS asks the person to confirm with one click.
+	const channel = url.searchParams.get("channel");
+	const query = `?key=${key}${channel === "nightly" || channel === "local" ? `&channel=${channel}` : ""}`;
 	return new Response(null, {
 		status: 302,
 		headers: {
 			"Cache-Control": "no-store",
 			Location:
 				session && payload?.sub
-					? `${DESKTOP_SIGN_IN_CONFIRM_PATH}?key=${key}`
-					: `/auth/session-broker/continue?redirect_to=${encodeURIComponent(`${DESKTOP_SIGN_IN_PATH}?key=${key}`)}`,
+					? `${DESKTOP_SIGN_IN_CONFIRM_PATH}${query}`
+					: `/auth/session-broker/continue?redirect_to=${encodeURIComponent(`${DESKTOP_SIGN_IN_PATH}${query}`)}`,
 		},
 	});
 }

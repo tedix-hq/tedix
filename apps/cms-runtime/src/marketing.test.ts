@@ -97,6 +97,14 @@ describe("public marketing adapters", () => {
 	it("shows the current desktop files and excludes staged releases from history", async () => {
 		const releases = {
 			"desktop/latest.json": { version: "0.2.10" },
+			"desktop/nightly/latest.json": { version: "0.2.11-nightly.20261130.1" },
+			"desktop/nightly/releases/0.2.11-nightly.20261130.1/manifest.json": {
+				version: "0.2.11-nightly.20261130.1",
+				assets: [
+					{ name: "Tedix-Nightly-0.2.11-nightly.20261130.1-darwin-arm64.dmg" },
+				],
+			},
+
 			"latest.json": { version: "0.3.3" },
 			"desktop/releases/0.2.10/manifest.json": {
 				version: "0.2.10",
@@ -137,6 +145,17 @@ describe("public marketing adapters", () => {
 		expect(html).toContain("Tedix-0.2.10-darwin-x64.dmg");
 		expect(html).toContain("0.3.3");
 		expect(html).not.toContain("Tedix-0.2.10-darwin-arm64.zip");
+		expect(html).toContain("/download/?channel=nightly");
+		expect(html).not.toContain("Tedix-Nightly-0.2.11");
+		const nightly = await marketingResponse(
+			new Request("https://tedix.dev/download/?channel=nightly"),
+			pageEnv,
+		);
+		const nightlyHtml = (await nightly?.text()) ?? "";
+		expect(nightlyHtml).toContain(
+			"/desktop/nightly/releases/0.2.11-nightly.20261130.1/Tedix-Nightly-0.2.11-nightly.20261130.1-darwin-arm64.dmg",
+		);
+		expect(nightlyHtml).not.toContain("Tedix-0.2.10-darwin-arm64.dmg");
 		const history = await marketingResponse(
 			new Request("https://tedix.dev/releases/"),
 			pageEnv,

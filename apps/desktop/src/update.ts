@@ -14,7 +14,8 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { app, net } from "electron";
 import { log } from "./log";
-import { isNewer } from "./version";
+import { isNewer, isNewerNightly, nightlyVersionPattern } from "./version";
+import { desktopChannel, desktopName } from "./channel";
 
 /**
  * The app's own updater. The app is not signed or notarized yet, so the
@@ -22,7 +23,10 @@ import { isNewer } from "./version";
  * https address, laid out like the CLI's releases; see the README for the
  * files a release must publish.
  */
-const RELEASES = "https://downloads.tedix.dev/desktop";
+const nightly = desktopChannel === "nightly";
+const RELEASES = nightly
+	? "https://downloads.tedix.dev/desktop/nightly"
+	: "https://downloads.tedix.dev/desktop";
 
 /** A newer published app for this Mac, found but not downloaded yet. */
 export interface FoundUpdate {
@@ -64,6 +68,8 @@ function installedBundle(): string {
 function cannotUpdate(): string | undefined {
 	if (process.platform !== "darwin")
 		return "Updates are only available on macOS for now.";
+	if (desktopChannel === "local")
+		return "Rebuild this copy from source to update it.";
 	if (!app.isPackaged)
 		return "This copy runs from source. Update it with git instead.";
 	const bundle = installedBundle();
@@ -106,11 +112,15 @@ export async function findUpdate(): Promise<UpdateResult> {
 		version?: unknown;
 	};
 	const version = latest.version;
-	if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version))
+	if (
+		typeof version !== "string" ||
+		!(nightly ? nightlyVersionPattern : /^\d+\.\d+\.\d+$/).test(version)
+	)
 		throw new Error("The release list is not valid");
-	if (!isNewer(version, app.getVersion())) return { kind: "current" };
+	if (!(nightly ? isNewerNightly : isNewer)(version, app.getVersion()))
+		return { kind: "current" };
 
-	const name = `Tedix-${version}-darwin-${process.arch}.zip`;
+	const name = `${nightly ? "Tedix-Nightly" : "Tedix"}-${version}-darwin-${process.arch}.zip`;
 	const manifest = (await (
 		await get(`${RELEASES}/releases/${version}/manifest.json`, 30_000)
 	).json()) as {
@@ -176,9 +186,9 @@ async function fetchApp(
 			),
 		);
 		rmSync(zip);
-		const bundle = join(folder, "Tedix.app");
+		const bundle = join(folder, `${desktopName}.app`);
 		if (!existsSync(join(bundle, "Contents", "Info.plist")))
-			throw new Error("The download holds no Tedix.app");
+			throw new Error(`The download holds no ${desktopName}.app`);
 		ready = { version, bundle };
 		log(`update: ${version} is downloaded, checked and ready`);
 	} catch (error) {

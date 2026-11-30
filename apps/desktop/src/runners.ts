@@ -1,3 +1,4 @@
+import { isolatedDesktop } from "./channel";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
 	closeSync,
@@ -87,7 +88,11 @@ async function serviceLoaded(): Promise<boolean> {
  */
 export async function removeLoginService(): Promise<boolean> {
 	if (process.platform !== "darwin") return false;
-	if (!app.isPackaged && process.env.TEDIX_DEV_RUNNERS !== "1") return false;
+	if (
+		isolatedDesktop ||
+		(!app.isPackaged && process.env.TEDIX_DEV_RUNNERS !== "1")
+	)
+		return false;
 	const loaded = await serviceLoaded();
 	if (!loaded && !existsSync(servicePlist())) return false;
 	log("runners: removing the dev.tedix.supervisor login service");
@@ -198,6 +203,8 @@ function fail(reason: string): RunResult {
 export async function startRunners(): Promise<RunResult> {
 	if (process.platform !== "darwin")
 		return fail("Run tedix supervise yourself on this system.");
+	if (isolatedDesktop)
+		return fail("This edition leaves the Mac’s runners to Tedix.");
 	// Like `tedix://` links, the runners belong to the installed app.
 	if (!app.isPackaged && process.env.TEDIX_DEV_RUNNERS !== "1")
 		return fail(
