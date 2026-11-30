@@ -14,6 +14,10 @@ export function workHasUnresolvedHumanInteraction(db: object, now: string) {
 			AND human_request.target_type = 'user'
 			AND human_request.kind IN ('question', 'input', 'handoff')
 			AND human_request.status = 'open'
+			AND NOT (
+				${workItems.reviewOfWorkItemId} IS NOT NULL
+				AND human_request.source = 'deadline-decisions'
+			)
 			AND (human_request.expires_at IS NULL OR human_request.expires_at > ${now})
 	)`}`;
 }

@@ -7176,7 +7176,9 @@ export class LaneDispatcher {
 						unavailableSince: new Date().toISOString(),
 						minimumIdleMinutes: 1,
 						reason: "chosen",
-						detail: routingPickNote(selection, this.policy),
+						// The API caps this detail at 300 characters; a longer note (skips,
+						// exploration share) made every such reassignment fail.
+						detail: routingPickNote(selection, this.policy).slice(0, 300),
 					},
 				}),
 			]);

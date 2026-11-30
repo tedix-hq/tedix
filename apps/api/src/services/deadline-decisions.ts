@@ -32,7 +32,10 @@ export async function materializeDeadlineDecisions(
 		hasMore = offset + page.data.length < page.total;
 		for (const work of page.data) {
 			const deadline = work.deadline ?? work.dueDate;
+			// A review's deadline is the runner's window, not a person's reminder;
+			// an open person question would hold the review from every runner.
 			if (
+				work.reviewOfWorkItemId ||
 				work.accountableOwnerType !== "user" ||
 				!deadline ||
 				!["proposed", "accepted"].includes(work.disposition)

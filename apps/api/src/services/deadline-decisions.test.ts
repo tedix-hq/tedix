@@ -10,7 +10,7 @@ import { materializeDeadlineDecisions } from "./deadline-decisions";
 const orgId = "00000000-0000-4000-8000-000000000001";
 const now = new Date("2026-10-19T15:00:00Z");
 describe("deadline decision producer", () => {
-	it("creates one card per owned near deadline and excludes other people, tenants, distant and completed work", async () => {
+	it("creates one card per owned near deadline and excludes other people, tenants, distant, completed and review work", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		sqlite.exec("PRAGMA foreign_keys = OFF");
 		sqlite.exec(schemaDdl(workItems, workInteractions, organizationMembers));
@@ -40,6 +40,10 @@ describe("deadline decision producer", () => {
 			{ ...base, id: "far", deadline: "2026-11-20" },
 			{ ...base, id: "done", disposition: "completed" },
 		]);
+		// A review's deadline is its runner window; no person is asked about it.
+		await db
+			.insert(workItems)
+			.values({ ...base, id: "review", reviewOfWorkItemId: "far" });
 		await db.insert(workItems).values({
 			...base,
 			id: "no-source-deadline",
