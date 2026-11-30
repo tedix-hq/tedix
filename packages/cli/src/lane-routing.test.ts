@@ -12,6 +12,7 @@ import {
 	parseBudgetSignal,
 	resumeThenFresh,
 	LocalExecutorCapacityError,
+	balanceTools,
 } from "./lane-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 
@@ -23,6 +24,102 @@ const available = {
 	devin: { available: true },
 	tedi: { available: false },
 };
+
+it("spreads a day's picks by live weekly and credit resources, preserving model pins", () => {
+	const now = Date.now();
+	const policy = structuredClone(testRoutingPolicy);
+	policy.tools = {
+		codex: {
+			strengths: "example",
+			menu: [
+				{ difficulty: "mechanical", model: "small" },
+				{ difficulty: "general", model: "standard" },
+				{ difficulty: "hard", model: "strong" },
+			],
+		},
+		opencode: {
+			strengths: "example",
+			menu: [
+				{ difficulty: "mechanical", model: "example/small" },
+				{ difficulty: "hard", model: "example/strong" },
+			],
+		},
+	};
+	const budgets = {
+		codex: parseBudgetSignal(
+			{
+				primary: { used_percent: 30, window_minutes: 300 },
+				secondary: { used_percent: 20, window_minutes: 10080 },
+				credits: { balance: "0" },
+			},
+			now,
+		),
+		"claude-code": parseBudgetSignal({ seven_day: { utilization: 60 } }, now),
+		opencode: parseBudgetSignal(
+			{ credits: { balance: 2000, total: 10000 } },
+			now,
+		),
+	};
+	const picks: Partial<Record<"codex" | "claude-code" | "opencode", number>> =
+		{};
+	const executors = ["codex", "claude-code", "opencode"] as const;
+	for (let index = 0; index < 140; index++) {
+		const choice = balanceTools(executors, budgets, policy, picks, now);
+		expect(choice.weighted).toBe(true);
+		const executor = choice.executor as (typeof executors)[number];
+		picks[executor] = (picks[executor] ?? 0) + 1;
+	}
+	expect(picks).toEqual({ codex: 80, "claude-code": 40, opencode: 20 });
+	expect(balanceTools(executors, {}, policy, picks, now)).toMatchObject({
+		weighted: false,
+		executor: "codex",
+	});
+	expect(
+		balanceTools(
+			executors,
+			budgets,
+			policy,
+			picks,
+			now + policy.signalMaxAgeMs + 1,
+		).weighted,
+	).toBe(false);
+	for (const [work, model] of [
+		[{ size: "small" }, "small"],
+		[{}, "standard"],
+		[{ size: "small", risk: "high" }, "strong"],
+	] as const) {
+		expect(
+			routeLocalWork(
+				{ executor: "codex", ...work },
+				policy,
+				available,
+				budgets,
+				now,
+			).model,
+		).toBe(model);
+	}
+	policy.workModels = [
+		{ workItemId: "pinned", executor: "codex", model: "exact" },
+	];
+	expect(
+		routeLocalWork(
+			{ executor: "any-local", id: "pinned", risk: "high" },
+			policy,
+			available,
+			budgets,
+			now,
+		),
+	).toMatchObject({ executor: "codex", model: "exact", balance: undefined });
+	expect(
+		routeLocalWork(
+			{ executor: "opencode", risk: "high" },
+			policy,
+			available,
+			budgets,
+			now,
+		).model,
+	).toBe("example/strong");
+});
 describe("local capability routing", () => {
 	it("retains each route's settings when pinned or falling back and rejects incompatible modes", () => {
 		const policy = structuredClone(testRoutingPolicy);

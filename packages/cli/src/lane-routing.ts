@@ -209,6 +209,7 @@ export interface BudgetSnapshot {
 	remainingPercent?: number;
 	resetAt?: number;
 	estimatedCostUsd?: number;
+	credits?: { balance: number; total?: number; observedAt: number };
 	backoffUntil?: number;
 	backoffKind?: "preparation" | "auth";
 	providerBackoffs?: Record<string, BudgetSnapshot>;
@@ -232,6 +233,22 @@ export function parseBudgetSignal(
 			: {};
 	const root = record(signal);
 	const limits = record(root.rate_limits ?? root.rateLimits ?? signal);
+	const credits = record(limits.credits ?? root.credits);
+	const balance = Number(credits.balance);
+	const total = Number(credits.total);
+	if (
+		(typeof credits.balance === "number" ||
+			(typeof credits.balance === "string" && credits.balance.trim() !== "")) &&
+		Number.isFinite(balance) &&
+		balance >= 0
+	) {
+		snapshot.credits = {
+			balance,
+			observedAt: now,
+			...(Number.isFinite(total) && total > 0 ? { total } : {}),
+		};
+		snapshot.source = "native";
+	}
 	const candidates = [
 		limits.primary,
 		limits.secondary,
@@ -448,6 +465,13 @@ export function describeUsage(snapshot: BudgetSnapshot | undefined): string {
 			parts.push(text);
 		} else if (window.detail) parts.push(`${name}: ${window.detail}`);
 	}
+	if (
+		snapshot.credits &&
+		!snapshot.windows?.some((window) => window.name === "Credits")
+	)
+		parts.push(
+			`Credits: ${snapshot.credits.balance}${snapshot.credits.total ? ` of ${snapshot.credits.total}` : ""} left`,
+		);
 	if (snapshot.estimatedCostUsd !== undefined)
 		parts.push(`cost $${snapshot.estimatedCostUsd.toFixed(2)} today`);
 	if (!parts.length && snapshot.note) return snapshot.note;
@@ -592,6 +616,117 @@ interface RoutingWork {
 	keepsTool?: boolean;
 }
 
+export function taskDifficulty(
+	work: RoutingWork,
+): "mechanical" | "general" | "hard" {
+	if (
+		work.risk === "high" ||
+		work.risk === "critical" ||
+		work.size === "large" ||
+		["hard", "complex"].includes(work.complexity ?? "") ||
+		work.tags?.includes("security")
+	)
+		return "hard";
+	if (
+		["mechanical", "simple"].includes(work.complexity ?? "") ||
+		work.size === "small" ||
+		work.tags?.some((tag) => ["mechanical", "formatting", "docs"].includes(tag))
+	)
+		return "mechanical";
+	return "general";
+}
+
+/** Use daily picks to correct drift rather than repeatedly picking the fullest tool. */
+export function balanceTools(
+	executors: readonly LocalExecutor[],
+	budgets: ExecutorBudgets,
+	policy: RoutingPolicy,
+	picks: Partial<Record<LocalExecutor, number>>,
+	now = Date.now(),
+) {
+	const resources = executors.map((executor) => {
+		const budget = budgets[executor];
+		let allowance: number | undefined;
+		if (
+			budget &&
+			budget.source !== "unknown" &&
+			now >= budget.observedAt &&
+			now - budget.observedAt <= policy.signalMaxAgeMs &&
+			(budget.resetAt ?? Infinity) > now
+		) {
+			const weekly = budget.windows
+				?.filter((window) => /weekly$/i.test(window.name))
+				.map(
+					(window) =>
+						window.remainingPercent ??
+						(window.usedPercent === undefined
+							? undefined
+							: 100 - window.usedPercent),
+				)
+				.filter((value): value is number => value !== undefined);
+			allowance = weekly?.length
+				? Math.min(...weekly)
+				: budget.remainingPercent;
+		}
+		const credits = budget?.credits;
+		const credit =
+			credits?.total &&
+			now >= credits.observedAt &&
+			now - credits.observedAt <= policy.signalMaxAgeMs
+				? (100 * credits.balance) / credits.total
+				: undefined;
+		// Paid credits back up the included subscription; a zero backup balance does not exhaust it.
+		const remaining =
+			allowance !== undefined || credit !== undefined
+				? Math.max(0, Math.min(100, Math.max(allowance ?? 0, credit ?? 0)))
+				: undefined;
+		return {
+			executor,
+			remainingPercent: remaining ?? null,
+			allowanceLeftPercent: allowance ?? null,
+			credits: credits ?? null,
+			picks: picks[executor] ?? 0,
+		};
+	});
+	// An unknown resource is not a zero allowance and cannot establish a fair share.
+	const measured = resources.filter((row) => row.remainingPercent !== null);
+	if (measured.length < 2 || !measured.some((row) => row.remainingPercent! > 0))
+		return {
+			executor: executors[0]!,
+			weighted: false,
+			resources,
+			reason:
+				"Capacity signals missing, stale or exhausted; configured order decides.",
+		};
+	const totalWeight = measured.reduce(
+		(sum, row) => sum + row.remainingPercent!,
+		0,
+	);
+	const totalPicks = measured.reduce((sum, row) => sum + row.picks, 0);
+	const shares = measured.map((row) => ({
+		...row,
+		share: row.remainingPercent! / totalWeight,
+	}));
+	const pick = shares
+		.filter((row) => row.share > 0)
+		.reduce((best, row) =>
+			(totalPicks + 1) * row.share - row.picks >
+			(totalPicks + 1) * best.share - best.picks
+				? row
+				: best,
+		);
+	return {
+		executor: pick.executor,
+		weighted: true,
+		resources: resources.map((row) => ({
+			...row,
+			share:
+				shares.find((share) => share.executor === row.executor)?.share ?? null,
+		})),
+		reason: `Remaining capacity balance chose ${pick.executor}: ${(pick.share * 100).toFixed(1)}% share, ${pick.picks} of ${totalPicks} picks in the last day.`,
+	};
+}
+
 /** The first rule a task matches; the last rule takes everything else. */
 export function ruleFor(
 	work: RoutingWork,
@@ -695,9 +830,14 @@ export function routeLocalWork(
 	available: Partial<Record<LocalExecutor, ExecutorAvailability>>,
 	budgets: ExecutorBudgets,
 	now = Date.now(),
-	options?: { explore?: boolean; modelChoice?: RunnerModelChoice },
+	options?: {
+		explore?: boolean;
+		modelChoice?: RunnerModelChoice;
+		picks?: Partial<Record<LocalExecutor, number>>;
+	},
 ) {
 	const rule = ruleFor(work, policy, now);
+	const difficulty = taskDifficulty(work);
 	const executorKind = work.required?.executor ?? work.executor;
 	const assigned = rule.routes.filter(
 		(route) => route.executor === executorKind,
@@ -778,6 +918,22 @@ export function routeLocalWork(
 			);
 			return;
 		}
+		const tier =
+			!pins.length && !modelChoice
+				? policy.tools?.[route.executor]?.menu?.find(
+						(choice) => choice.difficulty === difficulty,
+					)
+				: undefined;
+		if (tier) {
+			const { reasoningEffort, effort, ...otherOptions } = route.options ?? {};
+			const options = { ...otherOptions, ...tier.options };
+			route = {
+				...route,
+				model: tier.model,
+				effort: tier.effort,
+				options: Object.keys(options).length ? options : undefined,
+			};
+		}
 		const definition = configuredExecutor(policy, route.executor);
 		if (
 			ConfiguredLocalExecutorSchema.safeParse(route.executor).success &&
@@ -794,6 +950,7 @@ export function routeLocalWork(
 			budget !== undefined && now - budget.observedAt <= policy.signalMaxAgeMs;
 		const model =
 			modelChoice?.model ??
+			tier?.model ??
 			(route.executor === "thread-host" && route.model
 				? route.model
 				: pinned) ??
@@ -940,15 +1097,32 @@ export function routeLocalWork(
 		candidates.length > 1 &&
 		share > 0 &&
 		!!work.id;
-	const explored = explorable && explorationBucket(work.id!, "explore") < share;
-	const pick = explored
-		? candidates[
-				1 +
-					Math.floor(
-						explorationBucket(work.id!, "pick") * (candidates.length - 1),
-					)
-			]!
-		: candidates[0]!;
+	const balance =
+		work.executor === "any-local" && !pins.length && !work.keepsTool
+			? balanceTools(
+					[...new Set(candidates.map((candidate) => candidate.route.executor))],
+					budgets,
+					policy,
+					options?.picks ?? {},
+					now,
+				)
+			: undefined;
+	const explored =
+		!balance?.weighted &&
+		explorable &&
+		explorationBucket(work.id!, "explore") < share;
+	const pick = balance?.weighted
+		? candidates.find(
+				(candidate) => candidate.route.executor === balance.executor,
+			)!
+		: explored
+			? candidates[
+					1 +
+						Math.floor(
+							explorationBucket(work.id!, "pick") * (candidates.length - 1),
+						)
+				]!
+			: candidates[0]!;
 	const { route, skipped, model, headroom } = pick;
 	return {
 		...route,
@@ -960,6 +1134,9 @@ export function routeLocalWork(
 		model,
 		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
 		rule: rule.name,
+		difficulty,
+		balance,
+		reason: `${difficulty} task; ${balance?.reason ?? "Assigned tool or model retained."}`,
 		...(explored
 			? {
 					exploration: {

@@ -133,6 +133,7 @@ export function parseThreadHostModel(value: string | undefined) {
 }
 
 export const runnerModelChoiceSchema = z.strictObject({
+	difficulty: z.enum(["mechanical", "general", "hard"]).optional(),
 	model: z.string().min(1).max(240),
 	effort: effortSchema.optional(),
 	options: z

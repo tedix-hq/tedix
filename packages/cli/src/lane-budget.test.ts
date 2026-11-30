@@ -14,6 +14,7 @@ import {
 	routeLocalWork,
 } from "./lane-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
+import { readToolLoad, recordToolPick } from "./lane-tool-load";
 const dirs: string[] = [];
 afterEach(() => {
 	for (const dir of dirs.splice(0))
@@ -63,6 +64,53 @@ it("reads native usage and explicit plan caps, omitting secrets and keeping abse
 	} finally {
 		command.mockRestore();
 	}
+});
+
+it("retains separately reported credits and counts handoffs once across midnight and restart", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-resources-"));
+	dirs.push(dir);
+	const now = Date.parse("2026-11-30T00:01:00Z");
+	recordToolPick(dir, "work-a", 1, "codex", now - 120_000);
+	recordToolPick(dir, "work-a", 2, "codex", now - 60_000);
+	recordToolPick(dir, "work-b", 1, "opencode", now - 30_000);
+	recordToolPick(dir, "expired", 1, "codex", now - 86_400_001);
+	writeFileSync(
+		join(dir, "receipt.json"),
+		JSON.stringify({
+			itemId: "work-a",
+			version: 1,
+			session: "codex:session",
+			routing: { at: new Date(now - 90_000).toISOString() },
+		}),
+	);
+	expect(readToolLoad(dir, now, true).codex.picks).toBe(1);
+	expect(readToolLoad(dir, now, true).opencode.picks).toBe(1);
+	const credits = join(dir, "credits.jsonl");
+	writeFileSync(
+		credits,
+		[
+			JSON.stringify({
+				timestamp: new Date(now - 1000).toISOString(),
+				credits: { balance: 9000, total: 10000 },
+			}),
+			JSON.stringify({
+				timestamp: new Date(now).toISOString(),
+				remainingPercent: 90,
+			}),
+		].join("\n"),
+	);
+	const policy = structuredClone(testRoutingPolicy);
+	policy.budgetFiles = { opencode: [credits] };
+	const budgets = await readExecutorBudgets(policy, {
+		PATH: "/missing",
+		TEDIX_CONFIG_DIR: dir,
+		CODEX_HOME: dir,
+		CLAUDE_CONFIG_DIR: dir,
+	});
+	expect(budgets.opencode).toMatchObject({
+		remainingPercent: 90,
+		credits: { balance: 9000, total: 10000, observedAt: now - 1000 },
+	});
 });
 it("keeps the freshest run signal and says plainly what a tool does not expose", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "lane-usage-test-"));

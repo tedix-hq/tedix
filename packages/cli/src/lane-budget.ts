@@ -47,6 +47,7 @@ export function recordExecutorUsageSignal(
 				prior.observedAt > snapshot.observedAt
 			)
 				return;
+			if (!snapshot.credits && prior.credits) snapshot.credits = prior.credits;
 		} catch {
 			/* No earlier signal or an unreadable one; the new one wins. */
 		}
@@ -115,6 +116,7 @@ export async function readExecutorBudgets(
 	const result: ExecutorBudgets = {};
 	for (const executor of policyExecutors(policy)) {
 		let best: BudgetSnapshot = { source: "unknown", observedAt: Date.now() };
+		let credits: BudgetSnapshot["credits"];
 		const automatic =
 			executor === "codex"
 				? recentFiles(
@@ -160,6 +162,11 @@ export async function readExecutorBudgets(
 							Number.isFinite(timestamp) ? timestamp : observedAt,
 						);
 						if (
+							snapshot.credits &&
+							(!credits || snapshot.credits.observedAt >= credits.observedAt)
+						)
+							credits = snapshot.credits;
+						if (
 							snapshot.source !== "unknown" &&
 							(best.source === "unknown" ||
 								snapshot.observedAt >= best.observedAt)
@@ -193,6 +200,11 @@ export async function readExecutorBudgets(
 				readFileSync(usageSignalPath(env, executor), "utf8"),
 			) as BudgetSnapshot;
 			if (
+				saved?.credits &&
+				(!credits || saved.credits.observedAt >= credits.observedAt)
+			)
+				credits = saved.credits;
+			if (
 				saved &&
 				saved.source !== "unknown" &&
 				(best.source === "unknown" ||
@@ -202,7 +214,8 @@ export async function readExecutorBudgets(
 		} catch {
 			/* No recorded run signal yet. */
 		}
-		if (!best.plan && !best.windows?.length)
+		if (credits) best.credits = credits;
+		if (!best.plan && !best.windows?.length && !best.credits)
 			best.note =
 				USAGE_EXPOSURE[executor]?.(policy) ??
 				"No usage reading is available for this tool.";

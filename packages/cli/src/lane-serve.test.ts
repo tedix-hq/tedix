@@ -3563,6 +3563,9 @@ describe("dispatcher admission", () => {
 				skipped: [],
 				executor: "codex",
 				configuredModel: null,
+				difficulty: "general",
+				reason: "general task; Assigned tool or model retained.",
+				balance: null,
 				effort: "medium",
 				model: "test-model",
 				modelProvider: "test-provider",
@@ -6857,17 +6860,18 @@ describe("dispatcher admission", () => {
 					),
 				).toBe(true);
 			} else if (answers) {
-				expect(moves).toHaveLength(1);
-				expect(moves[0]!.input).toMatchObject({
-					executorReference: { type: "external_agent", id: "opencode" },
-					idleReassignment: {
-						fromExecutor: "codex",
-						reason: "chosen",
-						detail: expect.stringContaining(
-							`Clef chose OpenCode (${percent}% likely, Economy mode): Activity scorecard: 7d 8/10 succeeded; 30d 20/25 succeeded; model example-model.`,
-						),
-					},
-				});
+				expect(moves).toHaveLength(0);
+				expect(
+					events.some(
+						(event) =>
+							event.verb === "comment" &&
+							event.args.some((arg) =>
+								arg.startsWith(
+									"Capacity signals missing, stale or exhausted; configured order decides.",
+								),
+							),
+					),
+				).toBe(true);
 			} else {
 				expect(moves).toHaveLength(0);
 				expect(
@@ -6995,6 +6999,72 @@ describe("dispatcher admission", () => {
 			);
 		},
 	);
+
+	it("hands off by fresh remaining resources and persists the actual pick separately from Clef's recommendation", async () => {
+		const { restart, deps, items, events, dir, config } = fixture();
+		items.splice(1);
+		items[0]!.metadata = { ...items[0]!.metadata, complexity: "mechanical" };
+		const routing = join(dir, "routing.json");
+		writeFileSync(
+			routing,
+			JSON.stringify({
+				...testRoutingPolicy,
+				tools: {
+					codex: { strengths: "example" },
+					opencode: {
+						strengths: "example",
+						menu: [
+							{ model: "example/hard", difficulty: "hard" },
+							{ model: "example/small", difficulty: "mechanical" },
+						],
+					},
+				},
+			}),
+		);
+		config.routingConfig = routing;
+		deps.budgets = () => ({
+			codex: { source: "native", observedAt: Date.now(), remainingPercent: 20 },
+			opencode: {
+				source: "native",
+				observedAt: Date.now(),
+				credits: { balance: 9000, total: 10000, observedAt: Date.now() },
+			},
+		});
+		const base = deps.cli!;
+		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) =>
+			args[5] === "choose-tool"
+				? ({
+						status: "ok",
+						executor: "codex",
+						confidence: 0.9,
+						model: "clef",
+						latencyMs: 1,
+						reason: null,
+					} as T)
+				: base<T>(args, env);
+		const dispatcher = restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(
+			events.find((event) => event.verb === "dispatch-reassign")?.input,
+		).toMatchObject({
+			executorReference: { type: "external_agent", id: "opencode" },
+			idleReassignment: { routingPick: { model: "example/small" } },
+		});
+		const comment = events
+			.filter((event) => event.verb === "comment")
+			.flatMap((event) => event.args)
+			.find((arg) => arg.includes("Runner choice: "))!;
+		const choice = JSON.parse(comment.split("Runner choice: ")[1]!);
+		expect(choice).toMatchObject({
+			executor: "opencode",
+			modelRecommendation: { executor: "codex" },
+			balance: { weighted: true },
+			difficulty: "mechanical",
+			selected: { executor: "opencode", model: "example/small" },
+			reason: expect.stringContaining("81.8% share"),
+		});
+	});
 
 	it("does not ask Clef about a revision whose last start was refused as not startable", async () => {
 		const { restart, deps, items, dir, config, releases } = fixture();

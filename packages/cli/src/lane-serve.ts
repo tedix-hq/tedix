@@ -124,6 +124,8 @@ import {
 	routeLocalWork,
 	ruleFor,
 	clefDecides,
+	balanceTools,
+	taskDifficulty,
 	executorBackoff,
 	backoffEta,
 	explorationBucket,
@@ -259,7 +261,7 @@ import {
 	type LocalDispatcherHealth,
 	recordDispatcherRules,
 } from "./dispatcher-health";
-import { readToolLoad, type ToolLoad } from "./lane-tool-load";
+import { readToolLoad, recordToolPick, type ToolLoad } from "./lane-tool-load";
 import {
 	observeUnavailableRunners,
 	idleReason,
@@ -501,6 +503,7 @@ export function routingPickNote(
 		rule: string;
 		skipped?: string[];
 		headroom?: number | null;
+		reason?: string;
 		exploration?: { share: number; topPick: string };
 	},
 	policy?: RoutingPolicy,
@@ -520,7 +523,7 @@ export function routingPickNote(
 			: selection.headroom === null
 				? " Thread host provider headroom is unknown."
 				: ` Thread host provider headroom was ${selection.headroom}%.`;
-	return `Taken by ${name} under the “${selection.rule}” routing rule.${quota}${skipped.length ? ` Skipped: ${skipped.join("; ")}.` : ""} The task names no tool, so the rules chose; set a tool on the task to keep it on that one.${exploration}`;
+	return `Taken by ${name} under the “${selection.rule}” routing rule.${quota}${skipped.length ? ` Skipped: ${skipped.join("; ")}.` : ""} The task names no tool, so the rules chose; set a tool on the task to keep it on that one.${exploration}${selection.reason ? ` ${selection.reason}` : ""}`;
 }
 
 /** Why a tool cannot take Work, in plain words, from its routing refusal. */
@@ -7348,6 +7351,15 @@ export class LaneDispatcher {
 			{
 				explore: options?.explore !== false && !keepsItsTool(item),
 				modelChoice: options?.modelChoice,
+				picks:
+					executor === "any-local"
+						? Object.fromEntries(
+								Object.entries(this.toolLoad(Date.now())).map(([id, row]) => [
+									id,
+									row.picks,
+								]),
+							)
+						: undefined,
 			},
 		);
 	}
@@ -7442,6 +7454,20 @@ export class LaneDispatcher {
 			basename(dirname(this.directory)) !== "dispatchers",
 			policyExecutors(this.policy),
 		);
+	}
+	private recordPick(item: DispatchItem, executor: LocalExecutor) {
+		try {
+			recordToolPick(
+				basename(dirname(this.directory)) === "dispatchers"
+					? dirname(this.directory)
+					: this.directory,
+				item.id,
+				item.version,
+				executor,
+			);
+		} catch (error) {
+			this.log("tool-pick-record-failed", item.id, String(error));
+		}
 	}
 	private hasToolCapacity(
 		executor: LocalExecutor,
@@ -7576,6 +7602,18 @@ export class LaneDispatcher {
 				mode: 0o600,
 			});
 		};
+		const metadata = item.metadata ?? {};
+		const difficulty = taskDifficulty({
+			size: typeof metadata.size === "string" ? metadata.size : undefined,
+			risk: item.riskLevel,
+			complexity:
+				typeof metadata.complexity === "string"
+					? metadata.complexity
+					: undefined,
+			tags: Array.isArray(metadata.tags)
+				? metadata.tags.filter((tag): tag is string => typeof tag === "string")
+				: [],
+		});
 		const now = Date.now();
 		const load = this.toolLoad(now);
 		const menus = new Map<
@@ -7585,8 +7623,12 @@ export class LaneDispatcher {
 		for (const executor of new Set(eligible)) {
 			const tool = this.policy.tools?.[executor];
 			if (!tool || !this.hasToolCapacity(executor, load, now)) continue;
-			const menu = tool.menu?.filter((settings) =>
-				this.routeMenuChoice(item, executor, settings, this.policy),
+			const tierMenu = tool.menu?.filter(
+				(settings) => settings.difficulty === difficulty,
+			);
+			const menu = (tierMenu?.length ? tierMenu : tool.menu)?.filter(
+				(settings) =>
+					this.routeMenuChoice(item, executor, settings, this.policy),
 			);
 			if (menu?.length) menus.set(executor, menu);
 			else if (
@@ -7605,7 +7647,6 @@ export class LaneDispatcher {
 			remember();
 			return false;
 		}
-		const metadata = item.metadata ?? {};
 		const comment = (body: string) =>
 			this.call([
 				"work",
@@ -7677,6 +7718,17 @@ export class LaneDispatcher {
 			workVersion: item.version,
 			at: new Date(now).toISOString(),
 			...answer,
+			modelRecommendation: answer,
+			difficulty,
+			balance: balanceTools(
+				offered,
+				this.budgets,
+				this.policy,
+				Object.fromEntries(
+					Object.entries(load).map(([id, row]) => [id, row.picks]),
+				),
+				now,
+			),
 			offered,
 			minimumConfidence: this.policy.clefMinConfidence ?? 0.35,
 			selected: null as RunnerRoutingPick | null,
@@ -7688,7 +7740,7 @@ export class LaneDispatcher {
 		};
 		// How likely the model rates its own pick among the offered tools; its
 		// separate confidence figure stays near 0.1 even for clear picks.
-		const top = candidates.find(
+		const recommended = candidates.find(
 			({ executor, settings }) =>
 				executor === answer.executor &&
 				(settings
@@ -7696,6 +7748,13 @@ export class LaneDispatcher {
 						(runnerChoiceEffort(settings) ?? null) === answer.effort
 					: answer.selectedModel === undefined && answer.effort === undefined),
 		);
+		const top = choice.balance.weighted
+			? recommended?.executor === choice.balance.executor
+				? recommended
+				: candidates.find(
+						(candidate) => candidate.executor === choice.balance.executor,
+					)
+			: recommended;
 		const likely = top?.settings
 			? (answer.selectionConfidence ?? -1)
 			: ((answer.executor
@@ -7709,11 +7768,12 @@ export class LaneDispatcher {
 		const minimumPercent = (minimum * 100).toFixed(precision);
 		const fromName = executorName(from, this.policy);
 		if (
-			answer.status !== "ok" ||
 			!top ||
-			!Number.isFinite(likely) ||
-			likely < minimum ||
-			likely > 1
+			(!choice.balance.weighted &&
+				(answer.status !== "ok" ||
+					!Number.isFinite(likely) ||
+					likely < minimum ||
+					likely > 1))
 		) {
 			const why =
 				answer.status !== "ok"
@@ -7728,6 +7788,12 @@ export class LaneDispatcher {
 			remember();
 			return false;
 		}
+		if (!choice.balance.weighted && offered.length > 1) {
+			choice.fallbackReason = choice.balance.reason;
+			await comment(choice.balance.reason);
+			remember();
+			return false;
+		}
 		const describe = ({ executor, settings }: (typeof candidates)[number]) =>
 			`${executorName(executor, this.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}`;
 		const name = describe(top);
@@ -7736,11 +7802,16 @@ export class LaneDispatcher {
 			? `, ${answer.routingMode.mode[0]!.toUpperCase()}${answer.routingMode.mode.slice(1)} mode`
 			: "";
 		const reason = (
+			(choice.balance.weighted
+				? `${difficulty} task. ${choice.balance.reason}`
+				: null) ||
 			answer.reason ||
 			answer.evidence ||
 			this.policy.tools![top.executor]!.strengths
 		).slice(0, 500);
-		const detail = `${decider} chose ${name} (${likelyPercent}% likely${mode}): ${reason}${loadNote(top.executor, offered, load, this.policy)}`;
+		const detail = choice.balance.weighted
+			? `${decider} chose ${name}: ${reason}`
+			: `${decider} chose ${name} (${likelyPercent}% likely${mode}): ${reason}${loadNote(top.executor, offered, load, this.policy)}`;
 		const receiptLine = `Model ${answer.model}, ${answer.latencyMs} ms, billed as Workers AI usage.`;
 		// Fair test routing, same as the rules path: a configurable share of
 		// comparable low and medium risk Work goes to another eligible tool
@@ -7753,6 +7824,7 @@ export class LaneDispatcher {
 				(from === "any-local" || candidate.executor === top.executor),
 		);
 		const explores =
+			!choice.balance.weighted &&
 			(item.riskLevel === "low" || item.riskLevel === "medium") &&
 			alternatives.length > 0 &&
 			share > 0 &&
@@ -7781,9 +7853,23 @@ export class LaneDispatcher {
 				} satisfies RunnerRoutingPick)
 			: null;
 		choice.selected = pick;
+		choice.executor = target.executor;
+		choice.reason = reason;
+		if (choice.balance.weighted) {
+			choice.status = "ok";
+			choice.selectedModel = target.settings?.model;
+			choice.effort = target.settings
+				? (runnerChoiceEffort(target.settings) ?? null)
+				: undefined;
+			choice.confidence = null;
+			choice.probabilities = null;
+			choice.selectionConfidence = undefined;
+			choice.evidence = undefined;
+		}
 		await comment(`${detail}.${explorationNote} ${receiptLine}`);
 		if (target.executor === from) {
 			this.log("tool-choice", item.id, `${detail}${explorationNote}`);
+			this.recordPick(item, target.executor);
 			remember(pick);
 			return false;
 		}
@@ -7812,6 +7898,7 @@ export class LaneDispatcher {
 				item.id,
 				`${detail}${explorationNote}; moved from ${from}`,
 			);
+			this.recordPick(item, target.executor);
 			return true;
 		} catch (error) {
 			const body = `${detail}, but the move was refused (${String(error).slice(0, 160)}), so the task stays with ${fromName}.`;
@@ -8296,6 +8383,9 @@ export class LaneDispatcher {
 								limits: match?.limits,
 								headroom: undefined,
 								skipped: [] as string[],
+								difficulty: undefined,
+								reason: "Resumed the existing executor and model.",
+								balance: undefined,
 								rule: "restart-resume",
 								exploration: undefined,
 							};
@@ -8380,6 +8470,9 @@ export class LaneDispatcher {
 				skipped: selection.skipped,
 				executor,
 				configuredModel: selection.model ?? null,
+				difficulty: selection.difficulty,
+				reason: selection.reason,
+				balance: selection.balance ?? null,
 				effort,
 				...(selection.options ? { options: selection.options } : {}),
 				...(chosen.pick
@@ -8392,6 +8485,7 @@ export class LaneDispatcher {
 					: {}),
 				clef,
 			};
+			if (!adopted) this.recordPick(item, executor);
 			const pickNote =
 				!adopted && !chosen.pick
 					? fallbackReason
@@ -8723,7 +8817,9 @@ export class LaneDispatcher {
 				executor === "opencode" &&
 				previous?.providerRecovery?.reason === "provider_stall" &&
 				previous.providerRecovery.safeToRetry === true;
-			const retainedSession = previousLane?.session;
+			const retainedSession =
+				previousLane?.session ??
+				(interrupted?.repo === repo ? interrupted.session : undefined);
 			// A thread-host preparation that failed after its thread was allocated
 			// — an enrollment parked on approval, a pin mismatch — left that idle
 			// thread on this same receipt. It never ran a turn, so the retry

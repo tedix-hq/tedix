@@ -596,7 +596,30 @@ matching Clef choice. Clef choices are also saved as Work comments before a
 handoff, including the decision model, raw confidence, probabilities and fallback
 threshold. A null choice means no recorded Clef decision for that Work revision.
 
-Clef follows the organization's routing mode. **Adaptive** (the default) picks
+Local runners balance eligible tools with fresh capacity readings in proportion
+to their remaining weekly allowance or prepaid credits. Picks in the last
+24 hours count toward each tool's share, including handoffs that have not started
+yet. At least two measured tools are needed; otherwise the configured routing
+order decides. Missing readings stay unknown and do not block dispatch.
+The receipt keeps the capacity readings, shares, counts, task difficulty and
+reason alongside the decision model's recommendation. Picks made concurrently
+can briefly exceed a share; subsequent picks correct the difference.
+
+In a routing policy, each `tools.<executor>.menu` entry can name a
+`difficulty`: `mechanical`, `general` or `hard`. Large, high risk or complex
+tasks use the hard tier; small or routine tasks use mechanical; other tasks
+use general. An explicit Work model pin wins. If no menu entry names the
+matching tier, the existing menu and configured route remain the fallback.
+For prepaid capacity such as Vertex, a local `budgetFiles` entry can contain
+`{"credits":{"balance":9000,"total":10000}}`. Use the same units for both
+numbers and refresh the file within `signalMaxAgeMs`. A balance without a total
+is shown but cannot establish a proportional share. A zero backup credit
+balance does not exhaust an unused subscription allowance. Cost estimates
+are spending history, not a credit balance.
+
+The decision model's recommendation follows the organization's routing mode;
+local runners apply the capacity shares above to the final pick.
+**Adaptive** (the default) picks
 the cheaper agent among those that succeed about as often. **Quality** prefers
 the agent with the highest measured success, whatever it costs. **Economy**
 picks the cheapest agent whose success rate stays above a floor (80% unless

@@ -896,6 +896,14 @@ printf '%s\n' 'TEDIX_LANE_RESULT ${JSON.stringify(result)}'
 		).executor,
 	).toBe(executor);
 	f.control.clefPick = executor;
+	f.control.budgets = {
+		codex: { source: "native", observedAt: Date.now(), remainingPercent: 20 },
+		[executor]: {
+			source: "native",
+			observedAt: Date.now(),
+			remainingPercent: 90,
+		},
+	};
 	const dispatcher = f.create();
 	await dispatcher.tick();
 	await dispatcher.drain();
