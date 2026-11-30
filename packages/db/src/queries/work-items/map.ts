@@ -3,7 +3,8 @@
  * their latest event, comment and Attempt, the epics above them, child
  * progress, purposes, open requests, relations, active resource claims and
  * supervisor heartbeats. One sequential D1 batch; signals are derived by the
- * caller.
+ * caller. `excludeProjectId` withholds one project's rows and reports its
+ * work item ids so the caller can detach cross-project parent references.
  */
 import {
 	and,
@@ -13,6 +14,7 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
+	ne,
 	or,
 	sql,
 } from "drizzle-orm";
@@ -38,7 +40,7 @@ export const WORK_MAP_ITEM_LIMIT = 500;
 
 export async function readWorkMapSnapshot(
 	db: DbQueryClient,
-	p: { orgId: string; now: string },
+	p: { orgId: string; now: string; excludeProjectId?: string },
 ) {
 	const workItems = coreTable(db, d1WorkItems);
 	const projects = coreTable(db, d1Projects);
@@ -51,6 +53,12 @@ export async function readWorkMapSnapshot(
 	const c = alias(coreTable(db, d1WorkItemComments), "c");
 	const a = alias(coreTable(db, d1WorkAttempts), "a");
 	const child = alias(workItems, "child");
+	const outsideExcludedProject = p.excludeProjectId
+		? or(
+				isNull(workItems.projectId),
+				ne(workItems.projectId, p.excludeProjectId),
+			)
+		: undefined;
 	const [
 		items,
 		epics,
@@ -61,6 +69,7 @@ export async function readWorkMapSnapshot(
 		relations,
 		claims,
 		heartbeats,
+		excludedIdRows,
 	] = await db.batch([
 		db
 			.select({
@@ -118,6 +127,7 @@ export async function readWorkMapSnapshot(
 				and(
 					eq(workItems.orgId, p.orgId),
 					inArray(workItems.disposition, ["proposed", "accepted"]),
+					outsideExcludedProject,
 				),
 			)
 			.orderBy(desc(workItems.createdAt))
@@ -135,6 +145,7 @@ export async function readWorkMapSnapshot(
 			.where(
 				and(
 					eq(workItems.orgId, p.orgId),
+					outsideExcludedProject,
 					// bound-params: subquery, no caller-supplied list
 					inArray(
 						workItems.id,
@@ -162,6 +173,7 @@ export async function readWorkMapSnapshot(
 				and(
 					eq(workItems.orgId, p.orgId),
 					isNotNull(workItems.parentWorkItemId),
+					outsideExcludedProject,
 				),
 			)
 			.groupBy(workItems.parentWorkItemId, workItems.disposition),
@@ -173,7 +185,13 @@ export async function readWorkMapSnapshot(
 				ownerUserId: projects.ownerUserId,
 			})
 			.from(projects)
-			.where(and(eq(projects.orgId, p.orgId), isNull(projects.archivedAt)))
+			.where(
+				and(
+					eq(projects.orgId, p.orgId),
+					isNull(projects.archivedAt),
+					p.excludeProjectId ? ne(projects.id, p.excludeProjectId) : undefined,
+				),
+			)
 			.limit(WORK_MAP_ITEM_LIMIT),
 		db
 			.select({ id: tediObjectives.id, title: tediObjectives.title })
@@ -237,6 +255,17 @@ export async function readWorkMapSnapshot(
 			.select()
 			.from(dispatcherHealthReports)
 			.where(eq(dispatcherHealthReports.orgId, p.orgId)),
+		db
+			.select({ id: workItems.id })
+			.from(workItems)
+			.where(
+				and(
+					eq(workItems.orgId, p.orgId),
+					p.excludeProjectId
+						? eq(workItems.projectId, p.excludeProjectId)
+						: sql`false`,
+				),
+			),
 	]);
 	return {
 		items: items.slice(0, WORK_MAP_ITEM_LIMIT),
@@ -249,6 +278,7 @@ export async function readWorkMapSnapshot(
 		relations,
 		claims,
 		heartbeats,
+		excludedIds: excludedIdRows.map((row) => row.id),
 	};
 }
 

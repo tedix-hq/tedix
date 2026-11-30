@@ -167,6 +167,10 @@ export function buildWorkMap(
 	p: { organizationId: string; now: number; stalledAfterHours: number },
 ): WorkMap {
 	const { now } = p;
+	// Withheld rows (a private review project) must not leak through a kept
+	// row's parent reference either; detach them instead of dropping the row.
+	const hidden = new Set(snapshot.excludedIds);
+	const detached = (id: string | null) => (id && hidden.has(id) ? null : id);
 	const live = new Map(snapshot.items.map((row) => [row.id, row]));
 	const projects = new Map(snapshot.projects.map((row) => [row.id, row]));
 	const titles = new Map<string, string>([
@@ -231,6 +235,7 @@ export function buildWorkMap(
 
 	const stalledMs = p.stalledAfterHours * 3_600_000;
 	const items: WorkMapItem[] = snapshot.items.map((row) => {
+		const parentId = detached(row.parentId);
 		const signals: WorkMapSignal[] = [];
 		const owner = ownerOf(row);
 		const lastAt =
@@ -323,7 +328,7 @@ export function buildWorkMap(
 				relatedWorkItemId: other,
 			});
 		}
-		if (!row.projectId && !row.objectiveId && !row.workClass && !row.parentId)
+		if (!row.projectId && !row.objectiveId && !row.workClass && !parentId)
 			signals.push({
 				kind: "orphan",
 				reason: "No purpose: not in a project, objective or epic.",
@@ -335,7 +340,7 @@ export function buildWorkMap(
 			title: row.title,
 			disposition: row.disposition,
 			priority: row.priority,
-			parentId: row.parentId,
+			parentId,
 			projectId: row.projectId,
 			objectiveId: row.objectiveId,
 			executor: row.executor,
@@ -360,7 +365,7 @@ export function buildWorkMap(
 			id: row.id,
 			title: row.title,
 			disposition: row.disposition,
-			parentId: row.parentId,
+			parentId: detached(row.parentId),
 			projectId: row.projectId,
 			objectiveId: row.objectiveId,
 			progress: {

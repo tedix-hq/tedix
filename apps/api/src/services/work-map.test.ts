@@ -69,6 +69,7 @@ const empty: WorkMapSnapshot = {
 	relations: [],
 	claims: [],
 	heartbeats: [],
+	excludedIds: [],
 };
 
 describe("buildWorkMapLanes", () => {
@@ -230,5 +231,31 @@ describe("buildWorkMap", () => {
 		expect(kinds("b")).toContain("overlap");
 		expect(kinds("c")).toEqual(expect.arrayContaining(["conflict", "orphan"]));
 		expect(map.notMoving).toEqual([]);
+	});
+
+	it("detaches kept rows from a withheld parent instead of leaking its id", () => {
+		const map = buildWorkMap(
+			{
+				...empty,
+				excludedIds: ["secret-epic"],
+				items: [item("a", { parentId: "secret-epic" })],
+				epics: [
+					{
+						id: "epic",
+						title: "Epic: EU data layout",
+						disposition: "accepted",
+						projectId: "p1",
+						objectiveId: null,
+						parentId: "secret-epic",
+					},
+				],
+				relations: [{ fromId: "secret-epic", toId: "a", type: "blocks" }],
+				claims: [{ workItemId: "secret-epic", resourceKey: "file:x" }],
+			},
+			{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
+		);
+		expect(map.items[0]?.parentId).toBeNull();
+		expect(map.epics[0]?.parentId).toBeNull();
+		expect(JSON.stringify(map)).not.toContain("secret-epic");
 	});
 });
