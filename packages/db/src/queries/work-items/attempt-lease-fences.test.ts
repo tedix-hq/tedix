@@ -302,6 +302,14 @@ describe("Work review on hand-in", () => {
 		expect(await children()).toHaveLength(1);
 	});
 
+	it("reads a completed check from an older CLI as a pass", async () => {
+		const { settleCheck, original } = await handedInCheck();
+		await settleCheck("succeeded", {
+			laneResult: { outcome: "completed", summary: "Checked on main" },
+		});
+		expect(await original()).toMatchObject({ disposition: "completed" });
+	});
+
 	it("opens no Fix when the check run crashes or returns no verdict", async () => {
 		const { settleCheck, original, children } = await handedInCheck();
 		await settleCheck("failed");

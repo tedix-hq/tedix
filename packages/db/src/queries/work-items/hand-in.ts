@@ -102,7 +102,19 @@ const textOf = (value: unknown, max: number) =>
 export function reviewVerdictOf(
 	laneResult: unknown,
 ): ReviewVerdict | undefined {
-	if (!isRecord(laneResult) || laneResult.outcome !== "review_verdict") return;
+	if (!isRecord(laneResult)) return;
+	// Runners on CLI 0.40.0 and older report a passed check as a completed run.
+	// Read that as a pass until every lane sends review_verdict (CLI 0.41.0).
+	if (
+		laneResult.outcome === "completed" ||
+		laneResult.outcome === "already_satisfied"
+	)
+		return {
+			verdict: "pass",
+			evidence: textOf(laneResult.summary, 1800),
+			findings: [],
+		};
+	if (laneResult.outcome !== "review_verdict") return;
 	const verdict = laneResult.verdict;
 	if (verdict !== "pass" && verdict !== "fail" && verdict !== "cannot_judge")
 		return;
