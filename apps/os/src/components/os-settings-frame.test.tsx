@@ -74,6 +74,7 @@ describe("Settings sidebar", () => {
 				"Workspace",
 				[
 					"Workspace overview",
+					"Routing",
 					"Admin overview",
 					"Organization",
 					"Website chat",

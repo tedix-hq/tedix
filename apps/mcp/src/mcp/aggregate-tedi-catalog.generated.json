@@ -7067,15 +7067,23 @@
 														"type": "object",
 														"properties": {
 															"executor": {
-																"type": "string",
-																"enum": [
-																	"codex",
-																	"claude-code",
-																	"cursor",
-																	"opencode",
-																	"devin",
-																	"thread-host",
-																	"tedi"
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"enum": [
+																			"codex",
+																			"claude-code",
+																			"cursor",
+																			"opencode",
+																			"devin",
+																			"thread-host",
+																			"tedi"
+																		]
+																	},
+																	{
+																		"type": "string",
+																		"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+																	}
 																]
 															},
 															"model": {
@@ -7187,15 +7195,23 @@
 									"tools": {
 										"type": "object",
 										"propertyNames": {
-											"type": "string",
-											"enum": [
-												"codex",
-												"claude-code",
-												"cursor",
-												"opencode",
-												"devin",
-												"thread-host",
-												"tedi"
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"codex",
+														"claude-code",
+														"cursor",
+														"opencode",
+														"devin",
+														"thread-host",
+														"tedi"
+													]
+												},
+												{
+													"type": "string",
+													"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+												}
 											]
 										},
 										"additionalProperties": {
@@ -7262,15 +7278,23 @@
 													"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 												},
 												"executor": {
-													"type": "string",
-													"enum": [
-														"codex",
-														"claude-code",
-														"cursor",
-														"opencode",
-														"devin",
-														"thread-host",
-														"tedi"
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"codex",
+																"claude-code",
+																"cursor",
+																"opencode",
+																"devin",
+																"thread-host",
+																"tedi"
+															]
+														},
+														{
+															"type": "string",
+															"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+														}
 													]
 												},
 												"model": {
@@ -7292,19 +7316,34 @@
 								"additionalProperties": false
 							},
 							"runners": {
-								"maxItems": 8,
+								"maxItems": 32,
 								"type": "array",
 								"items": {
-									"type": "string",
-									"enum": [
-										"codex",
-										"claude-code",
-										"cursor",
-										"opencode",
-										"devin",
-										"thread-host",
-										"tedi",
-										"any-local"
+									"anyOf": [
+										{
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"codex",
+														"claude-code",
+														"cursor",
+														"opencode",
+														"devin",
+														"thread-host",
+														"tedi"
+													]
+												},
+												{
+													"type": "string",
+													"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+												}
+											]
+										},
+										{
+											"type": "string",
+											"const": "any-local"
+										}
 									]
 								}
 							}
@@ -7357,35 +7396,51 @@
 					"executor": {
 						"anyOf": [
 							{
-								"type": "string",
-								"enum": [
-									"human",
-									"tedi",
-									"codex",
-									"claude-code",
-									"cursor",
-									"opencode",
-									"devin",
-									"thread-host",
-									"any-local"
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"human",
+											"tedi",
+											"codex",
+											"claude-code",
+											"cursor",
+											"opencode",
+											"devin",
+											"thread-host",
+											"any-local"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+									}
 								]
 							},
 							{
 								"minItems": 1,
-								"maxItems": 10,
+								"maxItems": 32,
 								"type": "array",
 								"items": {
-									"type": "string",
-									"enum": [
-										"human",
-										"tedi",
-										"codex",
-										"claude-code",
-										"cursor",
-										"opencode",
-										"devin",
-										"thread-host",
-										"any-local"
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"human",
+												"tedi",
+												"codex",
+												"claude-code",
+												"cursor",
+												"opencode",
+												"devin",
+												"thread-host",
+												"any-local"
+											]
+										},
+										{
+											"type": "string",
+											"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+										}
 									]
 								}
 							}
@@ -10601,16 +10656,25 @@
 						"type": "object",
 						"properties": {
 							"fromExecutor": {
-								"type": "string",
-								"enum": [
-									"codex",
-									"claude-code",
-									"cursor",
-									"opencode",
-									"devin",
-									"thread-host",
-									"tedi",
-									"any-local"
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"human",
+											"tedi",
+											"codex",
+											"claude-code",
+											"cursor",
+											"opencode",
+											"devin",
+											"thread-host",
+											"any-local"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+									}
 								]
 							},
 							"unavailableSince": {
@@ -10690,14 +10754,22 @@
 							},
 							"executor": {
 								"description": "The only local executor harness whose verified external Agent-Session may admit this Work; a session reporting another harness is refused. Paired with model. Owner-set only; runner plan edits cannot add, change or remove it.",
-								"type": "string",
-								"enum": [
-									"codex",
-									"claude-code",
-									"cursor",
-									"opencode",
-									"devin",
-									"thread-host"
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"codex",
+											"claude-code",
+											"cursor",
+											"opencode",
+											"devin",
+											"thread-host"
+										]
+									},
+									{
+										"type": "string",
+										"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+									}
 								]
 							},
 							"model": {
