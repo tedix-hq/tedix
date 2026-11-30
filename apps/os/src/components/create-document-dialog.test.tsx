@@ -123,14 +123,11 @@ describe("document creation", () => {
 			await flush();
 			click(label);
 			await flush();
-			expect(document.body.textContent).toContain(
-				"Create a file you can edit in this workspace.",
-			);
-			click(`Create ${label}`);
-			await flush();
+			expect(document.querySelector('[role="dialog"]')).toBeNull();
 			expect(api.create.mock.calls[0]![0]).toMatchObject({
 				workspaceId: WORKSPACE_ID,
 				kind,
+				title: "Untitled",
 				content: { kind },
 			});
 			expect(
@@ -158,8 +155,6 @@ describe("document creation", () => {
 		await flush();
 		click("Doc");
 		await flush();
-		click("Create Doc");
-		await flush();
 		expect(document.body.textContent).toContain("Your file was created");
 		expect(onAppCreated).not.toHaveBeenCalled();
 		click("Try again");
@@ -179,8 +174,6 @@ describe("document creation", () => {
 		click("New");
 		await flush();
 		click("Doc");
-		await flush();
-		click("Create Doc");
 		await flush();
 		expect(onCreated).not.toHaveBeenCalled();
 		click("Open file read-only");

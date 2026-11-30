@@ -55,6 +55,7 @@ type Props = {
 	workspaceId?: string;
 	onCreated: (output: OsOutput) => void;
 	onAppCreated?: (gadget: OsGadget) => void;
+	onUpload?: () => void;
 	/** A side panel uses a quiet button; a page keeps the filled one. */
 	variant?: "default" | "ghost";
 };
@@ -69,6 +70,7 @@ export function NewResourceMenu(props: Props) {
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					render={<Button size="sm" variant={props.variant ?? "default"} />}
+					disabled={appKind !== null}
 				>
 					<Plus size={16} />
 					New
@@ -83,6 +85,9 @@ export function NewResourceMenu(props: Props) {
 					<DropdownMenuItem onClick={() => setAppKind("presentation")}>
 						Slides
 					</DropdownMenuItem>
+					{props.onUpload && (
+						<DropdownMenuItem onClick={props.onUpload}>Upload</DropdownMenuItem>
+					)}
 					<DropdownMenuLinkItem href="/blueprints">
 						Browse templates
 					</DropdownMenuLinkItem>
@@ -94,6 +99,7 @@ export function NewResourceMenu(props: Props) {
 			</DropdownMenu>
 			{appKind && (
 				<CreateOutputAppDialog
+					createImmediately
 					workspaceId={props.workspaceId}
 					kind={appKind}
 					onCreated={(gadget) => {

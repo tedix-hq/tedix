@@ -23,7 +23,9 @@ async function uploadParts(
 	file: File,
 	onProgress?: (percent: number) => void,
 	chatOnly?: true,
+	signal?: AbortSignal,
 ) {
+	signal?.throwIfAborted();
 	if (file.size < 1 || file.size > WORKSPACE_FILE_MAX_BYTES)
 		throw new Error("Choose a file between 1 byte and 200 MiB.");
 	const mimeType = file.type || "application/octet-stream";
@@ -42,6 +44,7 @@ async function uploadParts(
 			body: file.slice(offset, offset + part.size),
 			credentials: "omit",
 			headers: { "Content-Type": "application/octet-stream" },
+			signal,
 		});
 		if (!response.ok)
 			throw new Error(
@@ -73,13 +76,21 @@ export async function uploadWorkspaceFile(
 	workspaceId: string,
 	file: File,
 	onProgress?: (percent: number) => void,
-	options?: { document?: boolean },
+	options?: {
+		document?: boolean;
+		signal?: AbortSignal;
+		onSaving?: () => void;
+	},
 ) {
 	const { resourceId, parts } = await uploadParts(
 		workspaceId,
 		file,
 		onProgress,
+		undefined,
+		options?.signal,
 	);
+	options?.signal?.throwIfAborted();
+	options?.onSaving?.();
 	return confirmUpload(() =>
 		osApi.osWorkspaces.resources.confirmFileUpload({
 			workspaceId,

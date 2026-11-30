@@ -70,7 +70,10 @@ import {
 	WorkspacePaneHeader,
 	WorkspacePaneSkeleton,
 } from "@/components/workspace-pane";
-import { WorkspaceFileUpload } from "./workspace-file-upload";
+import {
+	WorkspaceFileUpload,
+	useWorkspaceFileUploads,
+} from "./workspace-file-upload";
 
 /**
  * The Canvas resource rail: workspace apps (gadgets) first, then the skills
@@ -321,6 +324,7 @@ export function CanvasResourceRail({
 	/** A file was archived or moved away; `ids` are the file and its editor app. */
 	onFileGone?: (ids: string[]) => void;
 }) {
+	const upload = useWorkspaceFileUploads(workspaceId);
 	const [query, setQuery] = useState("");
 	const [showHistory, setShowHistory] = useState(false);
 	const [stateFilter, setStateFilter] = useState<OutputStateFilter>("active");
@@ -428,7 +432,11 @@ export function CanvasResourceRail({
 		outputs.data?.items.length === 0;
 
 	return (
-		<aside aria-label="Workspace library" className="canvas-resource-rail">
+		<aside
+			{...upload.dropHandlers}
+			aria-label="Workspace library"
+			className="canvas-resource-rail relative"
+		>
 			<WorkspacePaneHeader title={OS_COPY.workspace.overview}>
 				{!loadingWorkspace && (
 					<SearchInput
@@ -440,6 +448,8 @@ export function CanvasResourceRail({
 					/>
 				)}
 			</WorkspacePaneHeader>
+			{upload.picker}
+			{upload.progress}
 			<div className="canvas-resource-library">
 				{loadingWorkspace && (
 					<WorkspacePaneSkeleton label="Loading workspace overview" />
@@ -480,10 +490,13 @@ export function CanvasResourceRail({
 						<div className="flex flex-wrap justify-center gap-2">
 							<NewResourceMenu
 								workspaceId={workspaceId}
+								onUpload={upload.pick}
 								onCreated={(output) => onSelectOutput(output.id)}
 								onAppCreated={(gadget) => onSelectGadget(gadget.id)}
 							/>
-							<WorkspaceFileUpload workspaceId={workspaceId} />
+							<Button size="sm" variant="outline" onClick={upload.pick}>
+								Upload file
+							</Button>
 							<Button
 								size="sm"
 								variant="outline"
@@ -539,7 +552,9 @@ export function CanvasResourceRail({
 								variant="console"
 							/>
 							{!emptyWorkspace && (
-								<WorkspaceFileUpload workspaceId={workspaceId} />
+								<Button size="sm" variant="outline" onClick={upload.pick}>
+									Upload file
+								</Button>
 							)}
 							{outputs.isPending && (
 								<ListSkeleton rows={2} rowClassName="h-9" />
@@ -780,6 +795,7 @@ export function CanvasResourceRail({
 					</div>
 				)}
 			</div>
+			{upload.dropOverlay}
 		</aside>
 	);
 }

@@ -1,6 +1,7 @@
 import { ListSkeleton } from "@/components/list-skeleton";
 import { FileUnreadDot } from "@/components/unread-badge";
 import { NewResourceMenu } from "./create-document-dialog";
+import { useWorkspaceFileUploads } from "./workspace-file-upload";
 import { OS_COPY } from "@/shared/os-copy";
 import "./workspace-outputs-panel.css";
 import {
@@ -267,6 +268,7 @@ type WorkspaceOutputsListProps = {
 	workspaceId?: string;
 	canRename?: boolean;
 	onMoved?: (items: WorkspaceOutputsPanelItem[]) => void;
+	emptyActions?: ReactElement;
 };
 
 /** A footer row: an icon and a label, named in a tooltip when railed. */
@@ -327,6 +329,7 @@ export function WorkspaceOutputsList({
 	workspaceId,
 	canRename,
 	onMoved,
+	emptyActions,
 }: WorkspaceOutputsListProps) {
 	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
 	const anchor = useRef<string | null>(null);
@@ -454,6 +457,7 @@ export function WorkspaceOutputsList({
 					description={WORKSPACE_OUTPUTS_EMPTY_COPY}
 					icon={<Tray aria-hidden size={20} />}
 					title="Nothing here yet"
+					contents={emptyActions}
 				/>
 			) : (
 				<ul className="workspace-outputs-list" aria-label="Files">
@@ -597,15 +601,28 @@ export function WorkspaceOutputsPanel({
 	expanded,
 	workspaceId,
 	...list
-}: Omit<WorkspaceOutputsListProps, "railed"> & {
+}: Omit<WorkspaceOutputsListProps, "railed" | "emptyActions"> & {
 	expanded: boolean;
 	workspaceId?: string;
 }) {
 	const count = list.loading || list.error ? null : list.items.length;
+	const upload = useWorkspaceFileUploads(workspaceId ?? null);
+	const newMenu = workspaceId && (
+		<NewResourceMenu
+			variant={count === 0 ? "default" : "ghost"}
+			workspaceId={workspaceId}
+			onUpload={upload.pick}
+			onCreated={(output) => list.onSelect({ type: "output", id: output.id })}
+			onAppCreated={(gadget) =>
+				list.onSelect({ type: "gadget", id: gadget.id })
+			}
+		/>
+	);
 	return (
 		<aside
+			{...upload.dropHandlers}
 			aria-label="Workspace files"
-			className="workspace-outputs-panel"
+			className="workspace-outputs-panel relative"
 			data-expanded={expanded}
 			id={WORKSPACE_OUTPUTS_PANEL_ID}
 		>
@@ -614,28 +631,27 @@ export function WorkspaceOutputsPanel({
 					Files
 					{count ? <Badge variant="secondary">{count}</Badge> : null}
 				</h2>
-				{/* The workspace's one New menu; templates are in it too. */}
-				{expanded && workspaceId && (
-					<div className="ml-auto flex items-center gap-1">
-						<NewResourceMenu
-							variant="ghost"
-							workspaceId={workspaceId}
-							onCreated={(output) =>
-								list.onSelect({ type: "output", id: output.id })
-							}
-							onAppCreated={(gadget) =>
-								list.onSelect({ type: "gadget", id: gadget.id })
-							}
-						/>
-					</div>
-				)}
+				{expanded && count !== 0 && <div className="ml-auto">{newMenu}</div>}
 			</header>
+			{upload.picker}
+			{expanded && upload.progress}
 			<WorkspaceOutputsList
 				key={workspaceId}
 				{...list}
 				railed={!expanded}
 				workspaceId={workspaceId}
+				emptyActions={
+					expanded && workspaceId ? (
+						<div className="flex flex-wrap justify-center gap-2">
+							{newMenu}
+							<Button size="sm" variant="outline" onClick={upload.pick}>
+								Upload
+							</Button>
+						</div>
+					) : undefined
+				}
 			/>
+			{upload.dropOverlay}
 		</aside>
 	);
 }

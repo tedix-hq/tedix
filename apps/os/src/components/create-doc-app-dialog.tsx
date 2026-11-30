@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	OsGadget,
@@ -33,12 +33,14 @@ import {
 } from "@/lib/os-query-options";
 
 export function CreateOutputAppDialog({
+	createImmediately = false,
 	workspaceId,
 	kind = "document",
 	onCreated,
 	onOpenOutput,
 	onClose,
 }: {
+	createImmediately?: boolean;
 	workspaceId?: string;
 	kind?: "document" | "sheet" | "presentation";
 	onCreated: (gadget: OsGadget) => void;
@@ -57,12 +59,8 @@ export function CreateOutputAppDialog({
 		(workspaces.data?.items.length === 1 ? workspaces.data.items[0]!.id : "");
 	const label =
 		kind === "document" ? "Doc" : kind === "sheet" ? "Sheet" : "Slides";
-	const defaultTitle =
-		kind === "document"
-			? "Untitled document"
-			: kind === "sheet"
-				? "Untitled sheet"
-				: "Untitled presentation";
+	const placeholder = `Untitled ${kind}`;
+	const [title, setTitle] = useState("");
 	const content: OsOutputContentInput =
 		kind === "document"
 			? { kind, blocks: [] }
@@ -70,7 +68,7 @@ export function CreateOutputAppDialog({
 				? { kind, columns: ["A", "B", "C"], rows: [] }
 				: { kind, slides: [{ title: "Untitled slide", bullets: [] }] };
 	const submitting = useRef(false);
-	const [title, setTitle] = useState("");
+	const started = useRef(false);
 	const [output, setOutput] = useState<OsOutput | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const create = useMutation(
@@ -80,6 +78,21 @@ export function CreateOutputAppDialog({
 		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
 	);
 	const pending = create.isPending || install.isPending;
+	const reconcileOutput = (document: OsOutput) => {
+		client.setQueryData(
+			canvasOutputsQueryOptions(targetWorkspace).queryKey,
+			(current) =>
+				current
+					? {
+							...current,
+							items: [
+								document,
+								...current.items.filter((item) => item.id !== document.id),
+							],
+						}
+					: undefined,
+		);
+	};
 	const submit = async () => {
 		if (submitting.current || !targetWorkspace) return;
 		submitting.current = true;
@@ -90,30 +103,18 @@ export function CreateOutputAppDialog({
 				(
 					await create.mutateAsync({
 						workspaceId: targetWorkspace,
-						title: title.trim() || defaultTitle,
+						title: createImmediately ? "Untitled" : title.trim() || placeholder,
 						kind,
 						content,
 					})
 				).output;
 			setOutput(document);
-			client.setQueryData(
-				canvasOutputsQueryOptions(targetWorkspace).queryKey,
-				(current) =>
-					current
-						? {
-								...current,
-								items: [
-									document,
-									...current.items.filter((item) => item.id !== document.id),
-								],
-							}
-						: undefined,
-			);
 			const { gadget } = await install.mutateAsync({
 				workspaceId: targetWorkspace,
 				outputId: document.id,
 				kind,
 			});
+			reconcileOutput(document);
 			client.setQueryData(
 				canvasGadgetsQueryOptions(targetWorkspace).queryKey,
 				(current) =>
@@ -145,6 +146,15 @@ export function CreateOutputAppDialog({
 			submitting.current = false;
 		}
 	};
+	const createInWorkspace = useEffectEvent(() => {
+		if (!createImmediately || !workspaceId || started.current) return;
+		started.current = true;
+		void submit();
+	});
+	useEffect(() => {
+		createInWorkspace();
+	}, []);
+	if (createImmediately && workspaceId && !error) return null;
 	return (
 		<Dialog
 			open
@@ -156,19 +166,24 @@ export function CreateOutputAppDialog({
 				<DialogHeader>
 					<DialogTitle>New {label}</DialogTitle>
 					<DialogDescription>
-						Create a file you can edit in this workspace. You can look back at
-						earlier versions.
+						{!createImmediately
+							? "Create a file you can edit in this workspace."
+							: workspaceId
+								? "Try creating or opening the file again."
+								: "Choose a workspace for the new file."}
 					</DialogDescription>
 				</DialogHeader>
-				<Label className="grid gap-1">
-					Title
-					<Input
-						value={title}
-						onChange={(event) => setTitle(event.target.value)}
-						placeholder={defaultTitle}
-						disabled={pending || !!output}
-					/>
-				</Label>
+				{!createImmediately && (
+					<Label className="grid gap-1">
+						Title
+						<Input
+							value={title}
+							onChange={(event) => setTitle(event.target.value)}
+							placeholder={placeholder}
+							disabled={pending || !!output}
+						/>
+					</Label>
+				)}
 				{!workspaceId && (
 					<Label className="grid gap-1">
 						Workspace
@@ -225,6 +240,7 @@ export function CreateOutputAppDialog({
 						<Button
 							variant="secondary"
 							onClick={() => {
+								reconcileOutput(output);
 								onOpenOutput(output);
 								onClose();
 							}}

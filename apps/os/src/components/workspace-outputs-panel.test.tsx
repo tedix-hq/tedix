@@ -259,7 +259,7 @@ describe("WorkspaceOutputsPanel", () => {
 		["Sheet", "sheet"],
 		["Slides", "presentation"],
 	])(
-		"creates %s from the Files header and selects its gadget",
+		"creates %s from empty Files and selects its gadget",
 		async (label, kind) => {
 			const workspaceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 				onSelect = vi.fn();
@@ -285,7 +285,9 @@ describe("WorkspaceOutputsPanel", () => {
 				),
 			);
 			try {
-				const trigger = host.querySelector<HTMLButtonElement>("header button")!;
+				const trigger = host.querySelector<HTMLButtonElement>(
+					"[data-workspace-outputs-empty] button",
+				)!;
 				expect(trigger.textContent).toContain("New");
 				await act(async () => trigger.click());
 				const choice = [
@@ -334,7 +336,11 @@ describe("WorkspaceOutputsPanel", () => {
 		);
 		try {
 			await act(async () =>
-				host.querySelector<HTMLButtonElement>("header button")!.click(),
+				host
+					.querySelector<HTMLButtonElement>(
+						"[data-workspace-outputs-empty] button",
+					)!
+					.click(),
 			);
 			await act(async () =>
 				[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
@@ -415,12 +421,17 @@ describe("WorkspaceOutputsPanel", () => {
 		).toBe(false);
 	});
 
-	it("explains an empty workspace", () => {
-		const doc = renderPanel({ items: [] });
+	it("offers New and Upload in an empty workspace", () => {
+		const doc = renderPanel({ items: [], workspaceId: "workspace" });
+		const empty = doc.querySelector("[data-workspace-outputs-empty]")!;
+		expect(empty.textContent).toContain(WORKSPACE_OUTPUTS_EMPTY_COPY);
 		expect(
-			doc.querySelector("[data-workspace-outputs-empty]")?.textContent,
-		).toContain(WORKSPACE_OUTPUTS_EMPTY_COPY);
+			[...empty.querySelectorAll("button")].map((button) => button.textContent),
+		).toEqual(["New", "Upload"]);
 		expect(doc.querySelector('ul[aria-label="Files"]')).toBeNull();
+		expect(
+			doc.querySelector('input[type="file"]')?.hasAttribute("multiple"),
+		).toBe(true);
 	});
 
 	it("opens rows, the library, Work and Agents through its callbacks", () => {

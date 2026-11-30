@@ -25,7 +25,10 @@ vi.mock("@/lib/api", () => ({
 		osWorkspaces: { resources, outputs: { list: vi.fn(), library: vi.fn() } },
 	},
 }));
-import { WorkspaceFileUpload } from "./workspace-file-upload";
+import {
+	WorkspaceFileUpload,
+	useWorkspaceFileUploads,
+} from "./workspace-file-upload";
 import {
 	canvasOutputsQueryOptions,
 	osQuery,
@@ -106,6 +109,66 @@ afterEach(() => {
 });
 
 describe("WorkspaceFileUpload", () => {
+	it("keeps the rest of a drop queued when the active file is cancelled", async () => {
+		const part = { partNumber: 1, size: 4, url: "/upload" };
+		resources.requestFileUpload.mockImplementation(async ({ filename }) => ({
+			resourceId: filename,
+			partSize: 4,
+			parts: [part],
+		}));
+		const put = vi.mocked(fetch);
+		put
+			.mockImplementationOnce((_url, options) => {
+				const signal = options!.signal!;
+				return new Promise<Response>((_resolve, reject) => {
+					signal.addEventListener("abort", () => reject(signal.reason));
+				});
+			})
+			.mockImplementation(async () =>
+				Response.json({ partNumber: 1, etag: "part-etag" }),
+			);
+		function DropTarget() {
+			const upload = useWorkspaceFileUploads(WORKSPACE_ID);
+			return <div {...upload.dropHandlers}>{upload.progress}</div>;
+		}
+		act(() => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<DropTarget />
+				</QueryClientProvider>,
+			);
+		});
+		const drop = new Event("drop", { bubbles: true, cancelable: true });
+		Object.defineProperty(drop, "dataTransfer", {
+			value: {
+				types: ["Files"],
+				files: ["first.txt", "second.txt", "third.txt"].map(
+					(name) => new File(["demo"], name),
+				),
+			},
+		});
+		act(() => {
+			container.firstElementChild!.dispatchEvent(drop);
+		});
+		await flush();
+		expect(drop.defaultPrevented).toBe(true);
+		expect(container.textContent).toContain("first.txtUploading 0%");
+		expect(container.textContent).toContain("second.txtQueued");
+		act(() => {
+			container
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Cancel upload of first.txt"]',
+				)!
+				.click();
+		});
+		await flush();
+		expect(put.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+		expect(
+			resources.confirmFileUpload.mock.calls.map(([input]) => input.resourceId),
+		).toEqual(["second.txt", "third.txt"]);
+		expect(toasts.error).not.toHaveBeenCalled();
+	});
+
 	it("accepts a file, confirms the upload and refreshes workspace and library readers", async () => {
 		const invalidate = vi.spyOn(client, "invalidateQueries");
 		await choose(new File(["demo"], "sample.txt", { type: "text/plain" }));

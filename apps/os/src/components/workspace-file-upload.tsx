@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { UploadSimple } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
+import { Surface } from "@/components/kumo/surface";
 import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
 import {
 	osQuery,
@@ -29,6 +30,189 @@ export async function refreshWorkspaceFileLists(
 			queryKey: osQuery.osWorkspaces.outputs.library.key(),
 		}),
 	]);
+}
+
+type FileUpload = {
+	id: number;
+	workspaceId: string;
+	name: string;
+	status: "Queued" | "Saving…" | `Uploading ${number}%`;
+	cancel: () => void;
+};
+
+/** One queue and one picker for the Files pane, its New menu, or Overview. */
+export function useWorkspaceFileUploads(workspaceId: string | null) {
+	const queryClient = useQueryClient();
+	const input = useRef<HTMLInputElement>(null);
+	const nextId = useRef(0);
+	const queue = useRef(Promise.resolve());
+	const [uploads, setUploads] = useState<FileUpload[]>([]);
+	const [dragging, setDragging] = useState(false);
+	const depth = useRef(0);
+	const resetDrag = () => {
+		depth.current = 0;
+		setDragging(false);
+	};
+	const addFiles = (files: File[]) => {
+		if (!workspaceId) return;
+		for (const file of files) {
+			const id = ++nextId.current;
+			const controller = new AbortController();
+			const { signal } = controller;
+			let saving = false;
+			const remove = () =>
+				setUploads((items) => items.filter((item) => item.id !== id));
+			const cancel = () => {
+				if (saving) return;
+				controller.abort();
+				remove();
+			};
+			setUploads((items) => [
+				...items,
+				{ id, workspaceId, name: file.name, cancel, status: "Queued" },
+			]);
+			const update = (status: FileUpload["status"]) => {
+				setUploads((items) =>
+					items.map((item) => (item.id === id ? { ...item, status } : item)),
+				);
+			};
+			queue.current = queue.current.then(async () => {
+				if (signal.aborted) return;
+				update("Uploading 0%");
+				try {
+					const result = await uploadWorkspaceFile(
+						workspaceId,
+						file,
+						(percent) => update(`Uploading ${percent}%`),
+						{
+							document: true,
+							signal,
+							onSaving: () => {
+								saving = true;
+								update("Saving…");
+							},
+						},
+					);
+					toast.success(`Uploaded ${result.resource.name}`);
+					const refresh = () =>
+						refreshWorkspaceFileLists(queryClient, workspaceId);
+					void refresh().catch(() => {
+						setTimeout(
+							() => void refresh().catch(() => {}),
+							RECONCILIATION_RETRY_MS,
+						);
+					});
+				} catch (error) {
+					if (!signal.aborted) {
+						toast.error(`Could not upload ${file.name}`, {
+							description:
+								error instanceof Error ? error.message : "File upload failed.",
+						});
+					}
+				} finally {
+					remove();
+				}
+			});
+		}
+	};
+	const accepts = (event: DragEvent) =>
+		workspaceId && event.dataTransfer.types.includes("Files");
+	const activeUploads = uploads.filter(
+		(item) => item.workspaceId === workspaceId,
+	);
+	return {
+		pick: () => input.current?.click(),
+		picker: (
+			<input
+				ref={input}
+				type="file"
+				multiple
+				className="hidden"
+				aria-label="Upload workspace files"
+				onChange={(event) => {
+					addFiles(Array.from(event.currentTarget.files ?? []));
+					event.currentTarget.value = "";
+				}}
+			/>
+		),
+		progress: activeUploads.length > 0 && (
+			<ul
+				aria-label="File uploads"
+				className="m-0 max-h-40 list-none space-y-1 overflow-y-auto px-2 py-1"
+			>
+				{activeUploads.map((item) => (
+					<li key={item.id} className="flex items-center justify-between gap-1">
+						<div className="min-w-0">
+							<Text
+								as="p"
+								role="label"
+								className="m-0 truncate"
+								title={item.name}
+							>
+								{item.name}
+							</Text>
+							<Text
+								as="p"
+								role="label"
+								tone="secondary"
+								className="m-0"
+								aria-live="polite"
+							>
+								{item.status}
+							</Text>
+						</div>
+						{item.status !== "Saving…" && (
+							<Button
+								size="sm"
+								variant="ghost"
+								aria-label={`Cancel upload of ${item.name}`}
+								onClick={item.cancel}
+							>
+								Cancel
+							</Button>
+						)}
+					</li>
+				))}
+			</ul>
+		),
+		dropHandlers: {
+			onDragEnter: (event: DragEvent) => {
+				if (!accepts(event)) return;
+				event.preventDefault();
+				depth.current += 1;
+				setDragging(true);
+			},
+			onDragOver: (event: DragEvent) => {
+				if (!accepts(event)) return;
+				event.preventDefault();
+				event.dataTransfer.dropEffect = "copy";
+				setDragging(true);
+			},
+			onDragLeave: () => {
+				depth.current = Math.max(0, depth.current - 1);
+				if (depth.current === 0) setDragging(false);
+			},
+			onDragEnd: resetDrag,
+			onDrop: (event: DragEvent) => {
+				if (!accepts(event)) return;
+				event.preventDefault();
+				event.stopPropagation();
+				resetDrag();
+				addFiles(Array.from(event.dataTransfer.files));
+			},
+		},
+		dropOverlay: dragging && workspaceId && (
+			<Surface
+				role="status"
+				className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-lg border-2 border-dashed border-kumo-brand p-4 text-center"
+			>
+				<Text role="body" className="m-0 flex items-center gap-2">
+					<UploadSimple size={20} aria-hidden="true" />
+					Drop files to upload
+				</Text>
+			</Surface>
+		),
+	};
 }
 
 /**
