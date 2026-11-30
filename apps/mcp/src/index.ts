@@ -716,7 +716,7 @@ const worker = {
 			protocolVersion !== null &&
 			!MCP_SUPPORTED_PROTOCOL_VERSIONS.includes(protocolVersion)
 		) {
-			return unsupportedProtocolVersionResponse(request);
+			return unsupportedProtocolVersionResponse(request, protocolVersion);
 		}
 
 		if (

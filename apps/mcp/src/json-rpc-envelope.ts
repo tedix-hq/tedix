@@ -159,6 +159,7 @@ export function jsonRpcEnvelopeErrorResponse(
 /** Early version gate used before auth/routing; preserve an echoable JSON-RPC id. */
 export async function unsupportedProtocolVersionResponse(
 	request: Request,
+	requested: string,
 ): Promise<Response> {
 	const envelope = await readJsonRpcEnvelope(request);
 	if (envelope && "error" in envelope) return envelope.error;
@@ -173,7 +174,7 @@ export async function unsupportedProtocolVersionResponse(
 			error: {
 				code: -32_022,
 				message: "Unsupported MCP protocol version",
-				data: { supported: MCP_SUPPORTED_PROTOCOL_VERSIONS },
+				data: { supported: MCP_SUPPORTED_PROTOCOL_VERSIONS, requested },
 			},
 		}),
 		{ status: 400, headers: { "Content-Type": "application/json" } },

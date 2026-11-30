@@ -637,7 +637,7 @@ describe("jsonRpcEnvelopeErrorResponse (subscriptions/listen fast path)", () => 
 });
 
 describe("unsupportedProtocolVersionResponse", () => {
-	it("echoes a parseable JSON-RPC request id", async () => {
+	it("echoes the request id and the rejected protocol version", async () => {
 		const response = await unsupportedProtocolVersionResponse(
 			new Request("https://example.test/mcp", {
 				method: "POST",
@@ -648,12 +648,19 @@ describe("unsupportedProtocolVersionResponse", () => {
 					method: "tools/list",
 				}),
 			}),
+			"1900-01-01",
 		);
 		expect(response.status).toBe(400);
 		expect(await response.json()).toMatchObject({
 			jsonrpc: "2.0",
 			id: "req-42",
-			error: { code: -32022 },
+			error: {
+				code: -32022,
+				data: {
+					requested: "1900-01-01",
+					supported: expect.arrayContaining(["2026-07-28"]),
+				},
+			},
 		});
 	});
 
@@ -664,6 +671,7 @@ describe("unsupportedProtocolVersionResponse", () => {
 				headers: { "Content-Type": "application/json" },
 				body: "not-json",
 			}),
+			"1900-01-01",
 		);
 		expect(await response.json()).toMatchObject({ jsonrpc: "2.0", id: null });
 	});
@@ -678,6 +686,7 @@ describe("unsupportedProtocolVersionResponse", () => {
 				},
 				body: "{}",
 			}),
+			"1900-01-01",
 		);
 		expect(response.status).toBe(413);
 		expect(await response.json()).toMatchObject({ error: { code: -32000 } });
