@@ -597,11 +597,9 @@
 	flex: 1 1 auto;
 	align-items: center;
 	gap: 4px;
-	overflow-x: auto;
 	padding: 3px 0;
 	border-bottom: 0;
 	background: transparent;
-	scrollbar-width: thin;
 }
 
 /* The view tabs: one bordered group, apart from the open-item tabs. */

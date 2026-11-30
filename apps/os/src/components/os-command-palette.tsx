@@ -2,6 +2,9 @@ import { EntityAvatar } from "@/shared/entity-avatar";
 import {
 	AppWindow,
 	ArrowsOut,
+	ArrowCounterClockwise,
+	CaretLeft,
+	CaretRight,
 	ChatCircle,
 	FolderOpen,
 	GearSix,
@@ -27,6 +30,7 @@ import {
 import type { ComponentType } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CreateOutputAppDialog } from "@/components/create-doc-app-dialog";
+import { workspaceShortcutLabel } from "@/components/canvas-workpiece-tabs";
 import { WorkspaceFormDialog } from "@/components/workspace-actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -45,11 +49,13 @@ import {
 	skillRunHistoryQueryOptions,
 	workAppsQueryOptions,
 	workspacePreferencesQueryOptions,
+	workspaceResourcesQueryOptions,
 } from "@/lib/os-query-options";
 import { canvasDocKey } from "@/lib/canvas-search";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { openableWorkViews, WORK_VIEWS, type WorkView } from "@/lib/work-views";
+import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 
 // Other resource groups remain bounded; workspace search loads every page.
 const PALETTE_LIST_LIMIT = 12;
@@ -61,6 +67,11 @@ type PaletteCreateKind = "workspace" | "document" | "sheet" | "presentation";
 
 type WorkspacePaletteActions = {
 	closeTab?: () => void;
+	reopenTab?: () => void;
+	previousTab?: () => void;
+	nextTab?: () => void;
+	selectTabAt?: (index: number) => void;
+	tabCount?: number;
 	rename?: () => void;
 	toggleChat?: () => void;
 	toggleFiles?: () => void;
@@ -74,6 +85,7 @@ type PaletteCommand = {
 	description: string;
 	icon: ComponentType<{ size?: number; className?: string }>;
 	shortcut?: string;
+	disabled?: boolean;
 	fuzzyTitle?: boolean;
 	workspace?: {
 		id: string;
@@ -426,6 +438,11 @@ export function OsCommandPalette({
 		enabled: open && !!currentWorkspaceId,
 		staleTime: 0,
 	});
+	const workspaceResources = useQuery({
+		...workspaceResourcesQueryOptions(currentWorkspaceId ?? ""),
+		enabled: open && !!currentWorkspaceId && !commandsOnly,
+		staleTime: 30_000,
+	});
 	const searchingWorkspace =
 		!!currentWorkspaceId && !commandsOnly && searchQuery.trim() !== "";
 	useLoadPalettePages(open && searchingWorkspace, workspaceOutputs);
@@ -471,6 +488,9 @@ export function OsCommandPalette({
 			query: currentWorkspaceId ? workspaceOutputs : outputs,
 		},
 		{ label: "Apps", query: currentWorkspaceId ? workspaceApps : apps },
+		...(currentWorkspaceId
+			? [{ label: "Workspace app bindings", query: workspaceResources }]
+			: []),
 		{ label: "Skills", query: skills },
 		{ label: "Recent runs", query: runs },
 	];
@@ -583,17 +603,25 @@ export function OsCommandPalette({
 						},
 					};
 				});
+		const workspaceAppItems =
+			workspaceApps.data?.pages.flatMap((page) => page.items) ?? [];
+		const fileEditorIds = new Set(
+			workspaceOutputEditors(
+				workspaceResources.data?.items ?? [],
+				workspaceAppItems,
+			).values(),
+		);
 		const appCommands: PaletteCommand[] = currentWorkspaceId
-			? (workspaceApps.data?.pages.flatMap((page) => page.items) ?? []).map(
-					(app) => ({
+			? (workspaceResources.data ? workspaceAppItems : [])
+					.filter((app) => !fileEditorIds.has(app.id))
+					.map((app) => ({
 						id: `app-${app.id}`,
 						title: app.name,
 						description: "Workspace app",
 						icon: AppWindow,
 						fuzzyTitle: true,
 						run: () => openWorkspaceItem(currentWorkspaceId, "gadget", app.id),
-					}),
-				)
+					}))
 			: (apps.data?.data ?? []).map((app) => ({
 					id: `app-${app.id}`,
 					title: app.name,
@@ -643,16 +671,70 @@ export function OsCommandPalette({
 
 		const create = createCommands(setCreating, !!currentWorkspaceId);
 		const commands: PaletteCommand[] = [];
-		const { closeTab, rename, toggleChat, toggleFiles, toggleFocus, focused } =
-			workspaceActions ?? {};
-		if (closeTab)
+		const {
+			closeTab,
+			reopenTab,
+			previousTab,
+			nextTab,
+			selectTabAt,
+			tabCount = 0,
+			rename,
+			toggleChat,
+			toggleFiles,
+			toggleFocus,
+			focused,
+		} = workspaceActions ?? {};
+		const showShortcuts = commandsOnly && !!workspaceActions;
+		if (closeTab || showShortcuts)
 			commands.push({
 				id: "close-tab",
 				title: "Close tab",
 				description: "Close the open file or app",
 				icon: X,
-				run: closeTab,
+				shortcut: workspaceShortcutLabel("W"),
+				disabled: !closeTab,
+				run: () => closeTab?.(),
 			});
+		if (showShortcuts) {
+			commands.push(
+				{
+					id: "reopen-tab",
+					title: "Reopen closed tab",
+					description: "Restore the last tab you closed",
+					icon: ArrowCounterClockwise,
+					shortcut: workspaceShortcutLabel("Shift+T"),
+					disabled: !reopenTab,
+					run: () => reopenTab?.(),
+				},
+				{
+					id: "previous-tab",
+					title: "Previous tab",
+					description: "Switch to the tab to the left",
+					icon: CaretLeft,
+					shortcut: workspaceShortcutLabel("Shift+["),
+					disabled: !previousTab,
+					run: () => previousTab?.(),
+				},
+				{
+					id: "next-tab",
+					title: "Next tab",
+					description: "Switch to the tab to the right",
+					icon: CaretRight,
+					shortcut: workspaceShortcutLabel("Shift+]"),
+					disabled: !nextTab,
+					run: () => nextTab?.(),
+				},
+				...Array.from({ length: 9 }, (_, index) => ({
+					id: `jump-tab-${index + 1}`,
+					title: `Switch to tab ${index + 1}`,
+					description: "Switch by tab position",
+					icon: Stack,
+					shortcut: workspaceShortcutLabel(String(index + 1)),
+					disabled: index >= tabCount,
+					run: () => selectTabAt?.(index),
+				})),
+			);
+		}
 		if (rename)
 			commands.push({
 				id: "rename-tab",
@@ -661,13 +743,15 @@ export function OsCommandPalette({
 				icon: PencilSimple,
 				run: rename,
 			});
-		if (toggleChat)
+		if (toggleChat || showShortcuts)
 			commands.push({
 				id: "toggle-chat",
 				title: "Toggle chat",
 				description: "Show or hide workspace chat",
 				icon: ChatCircle,
-				run: toggleChat,
+				shortcut: workspaceShortcutLabel("Alt+B"),
+				disabled: !toggleChat,
+				run: () => toggleChat?.(),
 			});
 		if (toggleFiles)
 			commands.push({
@@ -675,6 +759,7 @@ export function OsCommandPalette({
 				title: "Toggle files",
 				description: "Show or hide workspace files",
 				icon: FolderOpen,
+				shortcut: workspaceShortcutLabel("B"),
 				run: toggleFiles,
 			});
 		if (toggleFocus)
@@ -718,6 +803,7 @@ export function OsCommandPalette({
 		];
 	}, [
 		apps.data,
+		commandsOnly,
 		currentWorkspaceId,
 		navigate,
 		pathname,
@@ -729,6 +815,7 @@ export function OsCommandPalette({
 		workspaceActions,
 		workspaceApps.data,
 		workspaceOutputs.data,
+		workspaceResources.data,
 		workspaces.data,
 	]);
 
@@ -784,6 +871,7 @@ export function OsCommandPalette({
 	}, [commandsOnly, currentWorkspaceId, groups, lastOpenedAt, searchQuery]);
 
 	const select = (command: PaletteCommand) => {
+		if (command.disabled) return;
 		setQuery("");
 		if (command.id.startsWith("create-")) {
 			// Stay mounted: the dialog replaces the search until it is done.
@@ -918,6 +1006,7 @@ export function OsCommandPalette({
 									return (
 										<CommandPalette.Item
 											key={item.id}
+											disabled={item.disabled}
 											onClick={() => select(item)}
 											value={item}
 										>

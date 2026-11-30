@@ -6,7 +6,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -39,7 +38,9 @@ import type { AppRuntimeExportFormat } from "@tedix/api-contract/schemas/os-app-
 import type { OsOutputKind } from "@tedix/api-contract/schemas/os-workspaces";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Kbd } from "@/components/kumo/kbd";
 import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	WorkspaceItemRenameInput,
 	type WorkspaceMenuItem,
@@ -261,6 +262,13 @@ export function CanvasWorkpieceExportMenu({
 
 export const CANVAS_WORKPIECE_PANEL_ID = "canvas-workpiece-panel";
 
+export function workspaceShortcutLabel(keys: string): string {
+	const apple = /Mac|iPhone|iPad/.test(navigator.platform);
+	return apple
+		? `⌘${keys.replaceAll("Shift+", "⇧").replaceAll("Alt+", "⌥")}`
+		: `Ctrl+${keys}`;
+}
+
 export function canvasWorkpieceTabId(doc: CanvasWorkpieceSelection): string {
 	return `canvas-workpiece-tab-${encodeURIComponent(canvasDocKey(doc))}`;
 }
@@ -274,6 +282,8 @@ export function CanvasWorkpieceTabs({
 	rename,
 	onClose,
 	onCloseOthers,
+	onCloseRight,
+	onCloseAll,
 	onMove,
 	onSelect,
 }: {
@@ -289,6 +299,8 @@ export function CanvasWorkpieceTabs({
 	onClose: (key: string) => void;
 	/** Close every tab except this one. */
 	onCloseOthers?: (key: string) => void;
+	onCloseRight?: (key: string) => void;
+	onCloseAll?: () => void;
 	/** Put the tab `key` where the tab `beforeKey` is. */
 	onMove?: (key: string, beforeKey: string) => void;
 	onSelect: (doc: CanvasWorkpieceSelection) => void;
@@ -368,7 +380,7 @@ export function CanvasWorkpieceTabs({
 				onKeyDown={onListKeyDown}
 				className="min-h-full"
 			>
-				{opened.map((doc) => {
+				{opened.map((doc, index) => {
 					const key = canvasDocKey(doc);
 					const tabId = canvasWorkpieceTabId(doc);
 					const renameItem = rename?.itemFor(doc);
@@ -416,6 +428,15 @@ export function CanvasWorkpieceTabs({
 								data-selected={selected || undefined}
 								data-drop-target={dropKey === key || undefined}
 								draggable={onMove && !renaming ? true : undefined}
+								onMouseDown={(event) => {
+									if (event.button === 1) event.preventDefault();
+								}}
+								onAuxClick={(event) => {
+									if (event.button !== 1) return;
+									event.preventDefault();
+									event.stopPropagation();
+									onClose(key);
+								}}
 								onDragStart={(event) => {
 									if (renaming) {
 										event.preventDefault();
@@ -446,60 +467,70 @@ export function CanvasWorkpieceTabs({
 									setDropKey(null);
 								}}
 							>
-								<TabsTrigger
-									aria-label={accessibleName}
-									aria-controls={CANVAS_WORKPIECE_PANEL_ID}
-									id={tabId}
-									title={title ?? "Workpiece"}
-									className={`min-w-0 justify-start gap-1.5 px-2${renaming ? "" : " flex-1"}`}
-									onClick={() => {
-										// Re-tapping the open tab returns to it from the
-										// library or Work pane; the primitive only reports
-										// value changes, so the shell hears this case here.
-										if (selected) onSelect(doc);
-									}}
-									onKeyDown={(event) => {
-										if (
-											event.key !== "ContextMenu" &&
-											!(event.shiftKey && event.key === "F10")
-										)
-											return;
-										event.preventDefault();
-										const tab = event.currentTarget;
-										const { left, bottom } = tab.getBoundingClientRect();
-										tab.dispatchEvent(
-											new MouseEvent("contextmenu", {
-												bubbles: true,
-												cancelable: true,
-												clientX: left,
-												clientY: bottom,
-												button: 2,
-											}),
-										);
-									}}
-									value={key}
-								>
-									{MediaIcon ? (
-										<MediaIcon
-											aria-hidden
-											className="shrink-0"
-											data-tab-kind={mediaKind}
-											size={13}
-										/>
-									) : (
-										<TabKindIcon kind={kind} />
-									)}
-									{!renaming && (
-										<span
-											className="truncate"
-											onDoubleClick={
-												renameItem ? () => setRenamingKey(key) : undefined
-											}
-										>
+								<WithTooltip
+									label={
+										<span className="flex items-center gap-2">
 											{title ?? "Workpiece"}
+											{index < 9 && (
+												<Kbd>{workspaceShortcutLabel(String(index + 1))}</Kbd>
+											)}
 										</span>
-									)}
-								</TabsTrigger>
+									}
+								>
+									<TabsTrigger
+										aria-label={accessibleName}
+										aria-controls={CANVAS_WORKPIECE_PANEL_ID}
+										id={tabId}
+										className={`min-w-0 justify-start gap-1.5 px-2${renaming ? "" : " flex-1"}`}
+										onClick={() => {
+											// Re-tapping the open tab returns to it from the
+											// library or Work pane; the primitive only reports
+											// value changes, so the shell hears this case here.
+											if (selected) onSelect(doc);
+										}}
+										onKeyDown={(event) => {
+											if (
+												event.key !== "ContextMenu" &&
+												!(event.shiftKey && event.key === "F10")
+											)
+												return;
+											event.preventDefault();
+											const tab = event.currentTarget;
+											const { left, bottom } = tab.getBoundingClientRect();
+											tab.dispatchEvent(
+												new MouseEvent("contextmenu", {
+													bubbles: true,
+													cancelable: true,
+													clientX: left,
+													clientY: bottom,
+													button: 2,
+												}),
+											);
+										}}
+										value={key}
+									>
+										{MediaIcon ? (
+											<MediaIcon
+												aria-hidden
+												className="shrink-0"
+												data-tab-kind={mediaKind}
+												size={13}
+											/>
+										) : (
+											<TabKindIcon kind={kind} />
+										)}
+										{!renaming && (
+											<span
+												className="truncate"
+												onDoubleClick={
+													renameItem ? () => setRenamingKey(key) : undefined
+												}
+											>
+												{title ?? "Workpiece"}
+											</span>
+										)}
+									</TabsTrigger>
+								</WithTooltip>
 								{rename && renaming && (
 									<WorkspaceItemRenameInput
 										workspaceId={rename.workspaceId}
@@ -510,7 +541,17 @@ export function CanvasWorkpieceTabs({
 										}}
 									/>
 								)}
-								<WithTooltip label="Close tab">
+								<WithTooltip
+									label={
+										selected ? (
+											<span className="flex items-center gap-2">
+												Close tab <Kbd>{workspaceShortcutLabel("W")}</Kbd>
+											</span>
+										) : (
+											"Close tab"
+										)
+									}
+								>
 									<Button
 										aria-label={`Close ${accessibleName}`}
 										className="shrink-0"
@@ -542,6 +583,19 @@ export function CanvasWorkpieceTabs({
 										onClick={() => onCloseOthers(key)}
 									>
 										Close other tabs
+									</ContextMenuItem>
+								)}
+								{onCloseRight && (
+									<ContextMenuItem
+										disabled={index === opened.length - 1}
+										onClick={() => onCloseRight(key)}
+									>
+										Close to the right
+									</ContextMenuItem>
+								)}
+								{onCloseAll && (
+									<ContextMenuItem onClick={onCloseAll}>
+										Close all
 									</ContextMenuItem>
 								)}
 								{onMove && opened.length > 1 && (

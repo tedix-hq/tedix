@@ -62,6 +62,7 @@ import {
 	CanvasWorkpieceViewMenu,
 	canvasWorkpieceModeOptions,
 	canvasWorkpieceTabId,
+	workspaceShortcutLabel,
 } from "@/components/canvas-workpiece-tabs";
 import { CanvasWorkspaceControls } from "@/components/canvas-workspace-controls";
 import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
@@ -926,6 +927,9 @@ export function CanvasPage({
 		requestedPane ?? (requestedDoc ? "workpiece" : "chat"),
 	);
 	const [openedDocs, setOpenedDocs] = useState<CanvasWorkpieceSelection[]>([]);
+	const [closedTabs, setClosedTabs] = useState<
+		ReadonlyMap<string, readonly CanvasWorkpieceSelection[]>
+	>(() => new Map());
 	const narrow = useCanvasNarrow();
 	const phone = useCanvasMediaQuery(CANVAS_PHONE_QUERY);
 	// The item pane beside the chat. Closing it keeps the tabs and the selected
@@ -1459,6 +1463,15 @@ export function CanvasPage({
 	const removeUnavailableDocs = (
 		matches: (doc: CanvasWorkpieceSelection) => boolean,
 	) => {
+		if (workspaceId) {
+			setClosedTabs((history) => {
+				const tabs = history.get(workspaceId);
+				const remaining = tabs?.filter((doc) => !matches(doc));
+				return tabs && remaining && remaining.length !== tabs.length
+					? new Map(history).set(workspaceId, remaining)
+					: history;
+			});
+		}
 		const current = openedDocsRef.current;
 		const remaining = current.filter((doc) => !matches(doc));
 		const requestedGone = requestedDoc !== null && matches(requestedDoc);
@@ -1541,6 +1554,7 @@ export function CanvasPage({
 		const known = knownWorkpieces.current;
 		for (const doc of [
 			...openedDocsRef.current,
+			...(closedTabs.get(workspaceId) ?? []),
 			...(requestedDoc ? [requestedDoc] : []),
 		]) {
 			if (doc.type === "repository") continue;
@@ -2335,6 +2349,7 @@ export function CanvasPage({
 	}, [escClosesPanel]);
 
 	const closeCanvasDoc = (closingKey: string) => {
+		if (pendingCloseRef.current?.key === closingKey) return;
 		const lastTab =
 			openedDocsRef.current.length === 1 &&
 			canvasDocKey(openedDocsRef.current[0]!) === closingKey;
@@ -2364,15 +2379,48 @@ export function CanvasPage({
 		}
 		removeCanvasDoc(closingKey);
 	};
-	const removeCanvasDoc = (closingKey: string) => {
-		const nextSelected = nextCanvasDocAfterClose(
-			openedDocs,
-			closingKey,
-			selectedDoc ? canvasDocKey(selectedDoc) : null,
-		);
-		updateOpenedDocs((current) =>
-			current.filter((doc) => canvasDocKey(doc) !== closingKey),
-		);
+	const removeCanvasDocs = (closing: ReadonlySet<string>, keepKey?: string) => {
+		const current = openedDocsRef.current;
+		const remaining = current.filter((doc) => !closing.has(canvasDocKey(doc)));
+		const removed = current.filter((doc) => closing.has(canvasDocKey(doc)));
+		if (removed.length === 0) return;
+		cancelPendingClose();
+		const selectedKey = selectedDoc ? canvasDocKey(selectedDoc) : null;
+		const nextSelected = keepKey
+			? (remaining.find((doc) => canvasDocKey(doc) === keepKey) ?? null)
+			: (nextCanvasDocAfterClose(current, closing, selectedKey) ??
+				remaining[0] ??
+				null);
+		if (workspaceId) {
+			const active = removed.findIndex(
+				(doc) => canvasDocKey(doc) === selectedKey,
+			);
+			if (active >= 0) removed.push(...removed.splice(active, 1));
+			setClosedTabs((history) =>
+				new Map(history).set(
+					workspaceId,
+					[
+						...(history.get(workspaceId) ?? []).filter(
+							(doc) => !closing.has(canvasDocKey(doc)),
+						),
+						...removed,
+					].slice(-20),
+				),
+			);
+		}
+		openedDocsRef.current = remaining;
+		setOpenedDocs(remaining);
+		if (
+			(nextSelected && canvasDocKey(nextSelected) === selectedKey) ||
+			(!keepKey && !selectedKey && remaining.length > 0)
+		) {
+			writeCanvasSearch({
+				...canvasSearch,
+				workpieces: openedDocsSearch(remaining),
+			});
+			return;
+		}
+		selectionRequestRef.current += 1;
 		setSelectedDoc(nextSelected);
 		setWorkpieceMode("workpiece");
 		if (nextSelected === null) {
@@ -2383,20 +2431,17 @@ export function CanvasPage({
 			setFocusMode(false);
 			writeCanvasSearch({});
 		} else {
-			const remaining = openedDocsRef.current.filter(
-				(doc) => canvasDocKey(doc) !== closingKey,
-			);
+			setMobilePane("workpiece");
+			setResourceRailOpen(false);
+			setFocusMode(false);
 			writeCanvasSearch({
-				workpiece: canvasDocKey(
-					selectedDoc && canvasDocKey(selectedDoc) === closingKey
-						? nextSelected
-						: (selectedDoc ?? nextSelected),
-				),
+				workpiece: canvasDocKey(nextSelected),
 				workpieces: openedDocsSearch(remaining),
 				pane: "workpiece",
 			});
 		}
 	};
+	const removeCanvasDoc = (key: string) => removeCanvasDocs(new Set([key]));
 
 	const removeCanvasDocRef = useRef(removeCanvasDoc);
 	useEffect(() => {
@@ -2404,19 +2449,119 @@ export function CanvasPage({
 	});
 
 	const closeOtherCanvasDocs = (keepKey: string) => {
-		const keep = openedDocsRef.current.find(
-			(doc) => canvasDocKey(doc) === keepKey,
+		removeCanvasDocs(
+			new Set(
+				openedDocsRef.current
+					.map(canvasDocKey)
+					.filter((key) => key !== keepKey),
+			),
+			keepKey,
 		);
-		if (!keep) return;
-		updateOpenedDocs(() => [keep]);
-		setSelectedDoc(keep);
-		setWorkpieceMode("workpiece");
-		writeCanvasSearch({
-			workpiece: keepKey,
-			workpieces: openedDocsSearch([keep]),
-			pane: "workpiece",
-		});
 	};
+	const closeCanvasDocsToRight = (key: string) => {
+		const keys = openedDocsRef.current.map(canvasDocKey);
+		const index = keys.indexOf(key);
+		if (index >= 0) removeCanvasDocs(new Set(keys.slice(index + 1)));
+	};
+	const closeAllCanvasDocs = () => {
+		const keys = openedDocsRef.current.map(canvasDocKey);
+		if (keys.length === 1) closeCanvasDoc(keys[0]!);
+		else removeCanvasDocs(new Set(keys));
+	};
+	const selectCanvasTab = (doc: CanvasWorkpieceSelection) => {
+		selectionRequestRef.current += 1;
+		openCanvasDoc(doc);
+	};
+	const selectAdjacentCanvasTab = (direction: -1 | 1) => {
+		const tabs = openedDocsRef.current;
+		if (tabs.length < 2) return;
+		const key = selectedDoc ? canvasDocKey(selectedDoc) : null;
+		const index = tabs.findIndex((doc) => canvasDocKey(doc) === key);
+		const next =
+			index < 0
+				? direction === 1
+					? 0
+					: tabs.length - 1
+				: (index + direction + tabs.length) % tabs.length;
+		selectCanvasTab(tabs[next]!);
+	};
+	const selectCanvasTabAt = (index: number) => {
+		const doc = openedDocsRef.current[index];
+		if (doc) selectCanvasTab(doc);
+	};
+	const reopenCandidate = workspaceId
+		? closedTabs
+				.get(workspaceId)
+				?.findLast(
+					(doc) =>
+						!openedDocs.some(
+							(open) => canvasDocKey(open) === canvasDocKey(doc),
+						),
+				)
+		: undefined;
+	const reopenCanvasTab = () => {
+		const pending = pendingCloseRef.current;
+		const closingTab =
+			pending &&
+			openedDocsRef.current.find((doc) => canvasDocKey(doc) === pending.key);
+		if (closingTab) {
+			selectCanvasTab(closingTab);
+			return;
+		}
+		if (!workspaceId || !reopenCandidate) return;
+		const key = canvasDocKey(reopenCandidate);
+		setClosedTabs((history) =>
+			new Map(history).set(
+				workspaceId,
+				(history.get(workspaceId) ?? []).filter(
+					(doc) => canvasDocKey(doc) !== key,
+				),
+			),
+		);
+		selectCanvasTab(reopenCandidate);
+	};
+	const onWorkspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
+		if (
+			!workspaceId ||
+			paletteOpen ||
+			event.defaultPrevented ||
+			event.isComposing ||
+			event.metaKey === event.ctrlKey
+		)
+			return;
+		const key = event.key.toLowerCase();
+		let run: (() => void) | undefined;
+		if (
+			!event.shiftKey &&
+			(key === "b" || event.code === "KeyB") &&
+			(event.altKey || !isTypingTarget(event.target))
+		) {
+			if (!event.altKey) run = () => togglePalettePane("files");
+			else if (narrow || stageOpen) run = () => togglePalettePane("chat");
+		} else if (!event.altKey && event.shiftKey) {
+			if (key === "t" && (reopenCandidate || pendingCloseRef.current))
+				run = reopenCanvasTab;
+			if (openedDocs.length > 1) {
+				if (event.code === "BracketLeft" || key === "[" || key === "{")
+					run = () => selectAdjacentCanvasTab(-1);
+				if (event.code === "BracketRight" || key === "]" || key === "}")
+					run = () => selectAdjacentCanvasTab(1);
+			}
+		} else if (!event.altKey && !event.shiftKey) {
+			if (key === "w" && selectedDoc)
+				run = () => closeCanvasDoc(canvasDocKey(selectedDoc));
+			if (/^[1-9]$/.test(key) && openedDocs[Number(key) - 1])
+				run = () => selectCanvasTabAt(Number(key) - 1);
+		}
+		if (!run || hasOpenOverlay()) return;
+		event.preventDefault();
+		if (!event.repeat) run();
+	});
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => onWorkspaceShortcut(event);
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, []);
 	const moveCanvasDoc = (key: string, beforeKey: string) => {
 		const current = openedDocsRef.current;
 		const from = current.findIndex((doc) => canvasDocKey(doc) === key);
@@ -2765,7 +2910,7 @@ export function CanvasPage({
 										/>
 									}
 									onClick={toggleChatCollapsed}
-									title={chatCollapsed ? "Show chat" : "Hide chat"}
+									title={`${chatCollapsed ? "Show chat" : "Hide chat"} (${workspaceShortcutLabel("Alt+B")})`}
 								/>
 							) : null}
 							<Toolbar.Button
@@ -2777,7 +2922,7 @@ export function CanvasPage({
 								onClick={() =>
 									changeOutputsPanelExpanded(!outputsPanelExpanded)
 								}
-								title={outputsPanelExpanded ? "Hide files" : "Show files"}
+								title={`${outputsPanelExpanded ? "Hide files" : "Show files"} (${workspaceShortcutLabel("B")})`}
 							/>
 							{canvasView === "doc" && stageOpen ? (
 								<Toolbar.Button
@@ -2924,8 +3069,10 @@ export function CanvasPage({
 											mediaFiles={mediaFiles}
 											onClose={closeCanvasDoc}
 											onCloseOthers={closeOtherCanvasDocs}
+											onCloseRight={closeCanvasDocsToRight}
+											onCloseAll={closeAllCanvasDocs}
 											onMove={moveCanvasDoc}
-											onSelect={openCanvasDoc}
+											onSelect={selectCanvasTab}
 											opened={openedDocs}
 											outputs={outputs.data?.items ?? []}
 											rename={
@@ -3293,6 +3440,20 @@ export function CanvasPage({
 							closeTab: selectedDoc
 								? () => closeCanvasDoc(canvasDocKey(selectedDoc))
 								: undefined,
+							reopenTab:
+								reopenCandidate || pendingCloseRef.current
+									? reopenCanvasTab
+									: undefined,
+							previousTab:
+								openedDocs.length > 1
+									? () => selectAdjacentCanvasTab(-1)
+									: undefined,
+							nextTab:
+								openedDocs.length > 1
+									? () => selectAdjacentCanvasTab(1)
+									: undefined,
+							selectTabAt: selectCanvasTabAt,
+							tabCount: openedDocs.length,
 							rename: breadcrumbItemKey
 								? () => {
 										if (focusMode) leaveFocusMode();

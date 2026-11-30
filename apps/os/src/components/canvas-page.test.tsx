@@ -4061,6 +4061,33 @@ describe("CanvasPage item pane", () => {
 		expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
 	});
 
+	it("closes and reopens the selected workspace tab by keyboard", async () => {
+		const container = await openWeeklyReport();
+		const shortcut = (key: string, shiftKey = false) => {
+			const event = new KeyboardEvent("keydown", {
+				key,
+				shiftKey,
+				metaKey: true,
+				cancelable: true,
+			});
+			act(() => window.dispatchEvent(event));
+			expect(event.defaultPrevented).toBe(true);
+		};
+		shortcut("w");
+		await act(async () => {
+			await new Promise((resolve) =>
+				setTimeout(resolve, CANVAS_STAGE_CLOSE_SETTLE_MS + 50),
+			);
+		});
+		expect(container.querySelector('[role="tab"]')).toBeNull();
+		shortcut("T", true);
+		expect(stageOpen(container)).toBe("true");
+		expect(
+			container.querySelector('[role="tab"][aria-selected="true"]')
+				?.textContent,
+		).toBe("Weekly report");
+	});
+
 	it("guards Focus mode Escape for overlays and typing targets and restores focus after Quick search closes", async () => {
 		const container = await openWeeklyReport();
 		const surface = container.querySelector(".canvas-surface")!;

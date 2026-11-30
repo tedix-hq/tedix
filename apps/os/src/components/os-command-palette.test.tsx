@@ -39,6 +39,7 @@ const reads = vi.hoisted(() => ({
 		}),
 	),
 	workspaceApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
+	workspaceResources: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	skills: vi.fn(async (_limit: number): Promise<unknown> => ({ entries: [] })),
 	runs: vi.fn(async (_limit: number): Promise<unknown> => ({ runs: [] })),
 	workApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
@@ -80,6 +81,10 @@ vi.mock("@/lib/os-query-options", async (importOriginal) => {
 		commandPaletteWorkspaceAppsQueryOptions: (workspaceId: string) => ({
 			...original.commandPaletteWorkspaceAppsQueryOptions(workspaceId),
 			queryFn: () => reads.workspaceApps(),
+		}),
+		workspaceResourcesQueryOptions: (workspaceId: string) => ({
+			...original.workspaceResourcesQueryOptions(workspaceId),
+			queryFn: () => reads.workspaceResources(),
 		}),
 		skillCatalogQueryOptions: (limit: number) => ({
 			...original.skillCatalogQueryOptions(limit),
@@ -340,6 +345,7 @@ describe("mounted palette resource states", () => {
 			.mockReset()
 			.mockResolvedValue({ items: [], nextOffset: null });
 		reads.workspaceApps.mockReset().mockResolvedValue({ items: [] });
+		reads.workspaceResources.mockReset().mockResolvedValue({ items: [] });
 		reads.skills.mockReset().mockResolvedValue({ entries: [] });
 		reads.runs.mockReset().mockResolvedValue({ runs: [] });
 		reads.workApps.mockReset().mockResolvedValue({ items: [] });
@@ -503,10 +509,27 @@ describe("mounted palette resource states", () => {
 		expect(option("Alpha plans")).toBeDefined();
 	});
 
-	it("finds a workspace output by subsequence on a later page and opens it", async () => {
+	it("opens a matching file from a later page and hides its bound editor app", async () => {
 		const workspaceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 		const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+		const editorId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 		reads.pathname = `/workspace/${workspaceId}`;
+		reads.workspaceApps.mockResolvedValue({
+			items: [
+				{ id: editorId, name: "Doc · Quarterly roadmap" },
+				{ id: "standalone", name: "Quarterly roadmap viewer" },
+			],
+		});
+		reads.workspaceResources.mockResolvedValue({
+			items: [
+				{
+					providerId: "tedix",
+					resourceType: "output",
+					providerResourceId: id,
+					metadata: { gadgetId: editorId },
+				},
+			],
+		});
 		reads.workspaceOutputs.mockImplementation(async (_workspaceId, offset) =>
 			offset === 0
 				? {
@@ -526,7 +549,15 @@ describe("mounted palette resource states", () => {
 		);
 		await settled();
 		expect(reads.outputs).not.toHaveBeenCalled();
-		await act(async () => option("Quarterly roadmap").click());
+		expect(options().some((row) => row.textContent?.includes("Doc ·"))).toBe(
+			false,
+		);
+		expect(option("Quarterly roadmap viewer")).toBeDefined();
+		const file = options().find(
+			(row) => row.textContent === "Quarterly roadmapdocument",
+		);
+		expect(file).toBeDefined();
+		await act(async () => file!.click());
 		const navigation = reads.navigate.mock.lastCall?.[0];
 		expect(navigation.params).toEqual({ workspaceId });
 		expect(navigation.search({ conversation: "home:main" })).toMatchObject({
