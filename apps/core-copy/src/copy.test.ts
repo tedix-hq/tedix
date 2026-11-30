@@ -183,6 +183,8 @@ describe("core-copy worker", () => {
 	const MIXED_MIGRATION = "20261129062012_work_items_delegation_root_index";
 	const DROP_TABLES_MIGRATION =
 		"20261129124101_drop_approval_simulation_dependency_tables";
+	const REVIEW_POLICY_MIGRATION = "20261130172210_work_review_policy";
+	const REVIEW_HAND_IN_MIGRATION = "20261130184500_work_review_policy_hand_in";
 
 	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
 		expect(parseSchemaRequestBody("")).toEqual({ mode: "ordinary" });
@@ -235,7 +237,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -249,6 +251,7 @@ describe("core-copy worker", () => {
 					DROP_TABLES_MIGRATION,
 					MEMORY_RECALL_VECTOR_MIGRATION,
 					KERNEL_ARCHIVE_PILOT_MIGRATION,
+					REVIEW_HAND_IN_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
@@ -276,6 +279,41 @@ describe("core-copy worker", () => {
 			);
 			expect((ledger.rows[0] as { n: number }).n).toBe(
 				CORE_COPY_MIGRATIONS.length,
+			);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("reviewed plain columns apply once and refuse a differing live column", async () => {
+		const engine = new PGlite();
+		try {
+			const query = pgliteQuery(engine);
+			const only = [REVIEW_POLICY_MIGRATION];
+			await engine.exec(`CREATE TABLE work_items (id text PRIMARY KEY);
+				INSERT INTO work_items VALUES ('a');
+				ALTER TABLE work_items ADD COLUMN review_round bigint DEFAULT 1 NOT NULL`);
+			await expect(applySchema(query, { only })).rejects.toThrow(
+				/addColumn public.work_items.review_round differs/,
+			);
+			await engine.exec(
+				"ALTER TABLE work_items DROP COLUMN review_round, DROP COLUMN review_policy, DROP COLUMN handed_in_at, DROP COLUMN handed_in_attempt_id, DROP COLUMN review_due_at, DROP COLUMN review_work_item_id, DROP COLUMN review_of_work_item_id",
+			);
+			const first = await applySchema(query, { only });
+			expect(first.applied).toEqual(only);
+			expect(
+				first.migrations[0]!.statements.map((statement) => statement.outcome),
+			).toEqual(Array(7).fill("created"));
+			expect(
+				(
+					await engine.query(
+						"SELECT review_policy, review_round::int AS round FROM work_items",
+					)
+				).rows,
+			).toEqual([{ review_policy: "check", round: 0 }]);
+			const replay = await applySchema(query, { only });
+			expect(replay.migrations[0]!.statements.map((s) => s.outcome)).toEqual(
+				Array(7).fill("verified"),
 			);
 		} finally {
 			await engine.close();
@@ -501,7 +539,10 @@ describe("core-copy worker", () => {
 			`DROP TABLE "tedi_approval_simulations";`,
 			`ALTER TABLE "tedi_approval_execution_receipts" DROP COLUMN "simulation_id";`,
 			`ALTER TABLE "a" DROP CONSTRAINT "a_fk";`,
-			`ALTER TABLE "a" ADD COLUMN "b" text;`,
+			`ALTER TABLE "a" ADD COLUMN "b" integer;`,
+			`ALTER TABLE "a" ADD COLUMN "b" text DEFAULT now();`,
+			`ALTER TABLE "a" ADD COLUMN "b" bigint DEFAULT 'x';`,
+			`ALTER TABLE "a" ADD COLUMN "b" text; DROP TABLE "c";`,
 			`ALTER TABLE "a" ADD CONSTRAINT "a_fk" FOREIGN KEY ("b") REFERENCES "c"("id") NOT VALID;`,
 			`ALTER TABLE "a" ADD CONSTRAINT "a_fk" FOREIGN KEY ("b") REFERENCES "c"("id"); DROP TABLE "c";`,
 			`CREATE TABLE IF NOT EXISTS "a" ("id" text);`,

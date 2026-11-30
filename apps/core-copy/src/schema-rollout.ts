@@ -530,6 +530,12 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		reason:
 			"Roll out through the reviewed recall vector column, trigger, and index checks",
 	}),
+	"20261130184500_work_review_policy_hand_in": Object.freeze({
+		name: "20261130184500_work_review_policy_hand_in",
+		sha256: "c00f7e7ed2cd0f8aa9e7a244afdec9187a6176ac0d0f7e47b3ebdc1c6c07cefa",
+		reason:
+			"Backfills review policy, holds landed unverified Work, inserts review Work and replaces admission guards; owner reviews the live row counts first",
+	}),
 	[KERNEL_ARCHIVE_PILOT_MIGRATION]: Object.freeze({
 		name: KERNEL_ARCHIVE_PILOT_MIGRATION,
 		sha256: "da416637397bdb24a57621e459fbd7d1e0c488bc1689fed95c1d6439b5afae19",
@@ -600,11 +606,29 @@ export interface ReviewedForeignKeyExpectation {
 	expectedDef: string;
 }
 
+/** A plain text/bigint column with an optional constant default. */
+export interface ReviewedPlainColumn {
+	/** format_type(atttypid, atttypmod) */
+	dataType: "text" | "bigint";
+	nullable: boolean;
+	/** pg_get_expr(adbin, adrelid), or null for no default */
+	columnDefault: string | null;
+}
+
 type ReviewedAlterTarget = {
 	schema: string;
 	name: string;
 } & (
-	| { kind: "addColumn"; table: string; functionName?: never }
+	| {
+			kind: "addColumn";
+			table: string;
+			functionName?: never;
+			/**
+			 * Exact plain-column expectation. Absent means the original nullable
+			 * tsvector recall column, which carries no default.
+			 */
+			column?: ReviewedPlainColumn;
+	  }
 	| { kind: "function"; table?: never; functionName?: never }
 	| { kind: "trigger"; table: string; functionName: string }
 );
@@ -2160,6 +2184,89 @@ $function$
 			},
 		],
 	}),
+	"20261130172210_work_review_policy": Object.freeze({
+		name: "20261130172210_work_review_policy",
+		sha256: "1c294dc55474480f2227348fada7f76dac623bcbc39f1e9b1eeba08821b120a3",
+		statements: Object.freeze([
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "work_items",
+				name: "review_policy",
+				column: Object.freeze({
+					dataType: "text" as const,
+					nullable: false,
+					columnDefault: "'check'::text",
+				}),
+			}),
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "work_items",
+				name: "handed_in_at",
+				column: Object.freeze({
+					dataType: "text" as const,
+					nullable: true,
+					columnDefault: null,
+				}),
+			}),
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "work_items",
+				name: "handed_in_attempt_id",
+				column: Object.freeze({
+					dataType: "text" as const,
+					nullable: true,
+					columnDefault: null,
+				}),
+			}),
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "work_items",
+				name: "review_due_at",
+				column: Object.freeze({
+					dataType: "text" as const,
+					nullable: true,
+					columnDefault: null,
+				}),
+			}),
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "work_items",
+				name: "review_work_item_id",
+				column: Object.freeze({
+					dataType: "text" as const,
+					nullable: true,
+					columnDefault: null,
+				}),
+			}),
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "work_items",
+				name: "review_of_work_item_id",
+				column: Object.freeze({
+					dataType: "text" as const,
+					nullable: true,
+					columnDefault: null,
+				}),
+			}),
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "work_items",
+				name: "review_round",
+				column: Object.freeze({
+					dataType: "bigint" as const,
+					nullable: false,
+					columnDefault: "0",
+				}),
+			}),
+		]),
+	}),
 	"20261130133446_routing_mode": Object.freeze({
 		name: "20261130133446_routing_mode",
 		sha256: "381cfa208831b5b14c359a314f894cce43c70c0e97efe2541dcaddd955721bfb",
@@ -2619,6 +2726,35 @@ export function classifyStatement(statement: string): ClassifiedStatement {
 			table: column[2]!,
 			name: column[3]!,
 		};
+	const plain =
+		/^alter\s+table\s+"([a-z_][a-z0-9_]*)"\s+add\s+column\s+"([a-z_][a-z0-9_]*)"\s+(text|bigint)(?:\s+default\s+('[a-z0-9_]*'|-?\d+))?(\s+not\s+null)?\s*;?$/i.exec(
+			trimmed,
+		);
+	if (plain) {
+		const dataType = plain[3]!.toLowerCase() as ReviewedPlainColumn["dataType"];
+		const literal = plain[4];
+		if (
+			literal !== undefined &&
+			literal.startsWith("'") !== (dataType === "text")
+		)
+			return { kind: "other" };
+		return {
+			kind: "addColumn",
+			schema: "public",
+			table: plain[1]!,
+			name: plain[2]!,
+			column: {
+				dataType,
+				nullable: plain[5] === undefined,
+				columnDefault:
+					literal === undefined
+						? null
+						: dataType === "text"
+							? `${literal}::text`
+							: literal,
+			},
+		};
+	}
 	const fn =
 		/^create\s+function\s+"([a-z_][a-z0-9_]*)"\."([a-z_][a-z0-9_]*)"\(\)\s+returns\s+trigger\s+language\s+plpgsql\s+set\s+search_path\s*=\s*pg_catalog\s+as\s+\$function\$(?:(?!\$function\$)[\s\S])*\$function\$\s*;?$/i.exec(
 			trimmed,
@@ -2687,11 +2823,15 @@ async function reviewedAlterState(
 				) AS target_ok,
 				a.atttypid = 'pg_catalog.tsvector'::regtype AND a.atttypmod = -1
 				AND NOT a.attnotnull AND NOT a.atthasdef AND NOT a.atthasmissing
-				AND a.attidentity = '' AND a.attgenerated = '' AS matches
+				AND a.attidentity = '' AND a.attgenerated = '' AS matches,
+				NOT a.attnotnull AS nullable,
+				pg_get_expr(d.adbin, d.adrelid) AS column_default,
+				a.attidentity = '' AND a.attgenerated = '' AS plain
 			FROM pg_class c
 			JOIN pg_namespace n ON n.oid = c.relnamespace
 			LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = $3
 				AND a.attnum > 0 AND NOT a.attisdropped
+			LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
 			WHERE n.nspname = $1 AND c.relname = $2`,
 			[schema, table, name],
 		);
@@ -2701,9 +2841,15 @@ async function reviewedAlterState(
 				`Reviewed column target ${schema}.${table} must be an existing permanent table without inheritance`,
 				409,
 			);
-		return row.present === true
-			? { matches: row.matches === true, def: String(row.def) }
-			: undefined;
+		if (row.present !== true) return undefined;
+		const column = expected.column;
+		const matches = column
+			? row.plain === true &&
+				row.def === column.dataType &&
+				row.nullable === column.nullable &&
+				(row.column_default ?? null) === column.columnDefault
+			: row.matches === true;
+		return { matches, def: String(row.def) };
 	}
 	// pg_trigger's row (1), before (2), insert (4), and update (16) bits.
 	const { rows } = await query(
@@ -3467,7 +3613,11 @@ function planReviewedMigrations(
 				(classified.schema !== expected.schema ||
 					classified.name !== expected.name ||
 					classified.table !== expected.table ||
-					classified.functionName !== expected.functionName)
+					classified.functionName !== expected.functionName ||
+					(classified.kind === "addColumn" &&
+						expected.kind === "addColumn" &&
+						JSON.stringify(classified.column ?? null) !==
+							JSON.stringify(expected.column ?? null)))
 			) {
 				throw new RolloutError(
 					`Migration ${migration.name} statement #${i + 1} does not match the reviewed ${expected.kind} target`,
