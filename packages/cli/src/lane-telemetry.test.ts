@@ -279,3 +279,64 @@ it("deduplicates cumulative events while retaining every request for context-tie
 		}),
 	);
 });
+
+it.each([false, true])(
+	"reads Codex request receipts without double-counting legacy events (legacy: %s)",
+	async (legacy) => {
+		const usage = {
+			input_tokens: 100,
+			cached_input_tokens: 80,
+			cache_write_input_tokens: 5,
+			output_tokens: 10,
+			reasoning_output_tokens: 5,
+		};
+		const receipt = (n: number, thread = "example-session") => ({
+			type: "token_usage_record",
+			payload: {
+				thread_id: thread,
+				response_id: `response-${n}`,
+				usage,
+				thread_token_usage: Object.fromEntries(
+					Object.entries(usage).map(([k, v]) => [k, v * n]),
+				),
+			},
+		});
+		const old = (n: number) => ({
+			type: "event_msg",
+			payload: {
+				type: "token_count",
+				info: {
+					last_token_usage: usage,
+					total_token_usage: receipt(n).payload.thread_token_usage,
+				},
+			},
+		});
+		const parsed = await transcript([
+			meta,
+			{ type: "turn_context", payload: { model: "fictional-model" } },
+			receipt(1),
+			...(legacy ? [old(1)] : []),
+			receipt(1),
+			receipt(2),
+			...(legacy ? [old(2)] : []),
+			receipt(99, "another-session"),
+		]);
+		expect(parsed.telemetry.usage).toEqual({
+			input: 200,
+			cached: 160,
+			output: 20,
+			reasoning: 10,
+		});
+		expect(parsed.modelTurns).toBe(2);
+		expect(parsed.telemetry.usageSamples).toEqual(
+			Array(2).fill({
+				model: "fictional-model",
+				input: 100,
+				cached: 80,
+				output: 10,
+				reasoning: 5,
+				cacheWrite: 5,
+			}),
+		);
+	},
+);

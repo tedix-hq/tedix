@@ -699,6 +699,8 @@ ${pending.marker}`,
 	const startedAt = new Date().toISOString();
 	const usageEventIds = new Set<string>();
 	let claudeResultUsage: LaneObservation["usage"] = null;
+	let codexStreamUsage: LaneObservation["usage"] = null;
+	const codexStreamSamples: NonNullable<LaneObservation["usageSamples"]> = [];
 	let telemetry: LaneObservation = {
 		executor: executor as LaneObservation["executor"],
 		model: nativeThread?.model ?? options.get("--model") ?? null,
@@ -1623,6 +1625,46 @@ ${pending.marker}`,
 					},
 					(method, params) => {
 						deps.onAgentEvent?.(Date.now());
+						if (method === "thread/tokenUsage/updated") {
+							const tokenUsage = params.tokenUsage as
+								| {
+										total?: Record<string, unknown>;
+										last?: Record<string, unknown>;
+								  }
+								| undefined;
+							const total = tokenUsage?.total;
+							const usage = LaneTelemetryInputSchema.shape.usage.safeParse({
+								input: total?.inputTokens,
+								cached: total?.cachedInputTokens ?? 0,
+								output: total?.outputTokens,
+								reasoning: total?.reasoningOutputTokens ?? 0,
+							});
+							if (usage.success && usage.data) {
+								const last = tokenUsage?.last;
+								const current = usage.data;
+								const sample = LaneTelemetryInputSchema.shape.usageSamples
+									.unwrap()
+									.element.safeParse({
+										model: telemetry.model,
+										input: last?.inputTokens,
+										cached: last?.cachedInputTokens ?? 0,
+										output: last?.outputTokens,
+										reasoning: last?.reasoningOutputTokens ?? 0,
+										cacheWrite: last?.cacheWriteInputTokens ?? 0,
+									});
+								if (
+									sample.success &&
+									(["input", "output", "cached", "reasoning"] as const).every(
+										(key) =>
+											current[key] - (codexStreamUsage?.[key] ?? 0) ===
+											sample.data[key],
+									) &&
+									(sample.data.input || sample.data.output)
+								)
+									codexStreamSamples.push(sample.data);
+								codexStreamUsage = usage.data;
+							}
+						}
 						for (const step of laneAgentSteps("codex", {
 							...params,
 							type: method,
@@ -1952,6 +1994,13 @@ ${pending.marker}`,
 	};
 	if (!telemetry.usage && claudeResultUsage)
 		telemetry.usage = claudeResultUsage;
+	if (!telemetry.usage && codexStreamUsage) telemetry.usage = codexStreamUsage;
+	if (
+		!telemetry.usageSamples &&
+		codexStreamSamples.length &&
+		codexStreamSamples.length <= 10000
+	)
+		telemetry.usageSamples = codexStreamSamples;
 	deps.onTelemetry?.(telemetry);
 	writeFileSync(
 		receipt,

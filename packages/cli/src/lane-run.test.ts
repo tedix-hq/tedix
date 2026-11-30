@@ -201,6 +201,8 @@ const send = (message) => console.log(JSON.stringify(message));
 let turns = 0;
 const reply = (id, result) => send({ id, result });
 const finish = (threadId, turnId, text) => {
+	const usage = { method: "thread/tokenUsage/updated", params: { threadId, turnId, tokenUsage: { total: { inputTokens: 100 * turns, outputTokens: 10 * turns, cachedInputTokens: 50 * turns, reasoningOutputTokens: 0 }, last: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 50, reasoningOutputTokens: 0 } } } };
+	send(usage); send(usage);
 	send({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", text } } });
 	send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
 };
@@ -235,6 +237,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 			);
 			args[2] = "codex";
 			args.splice(-2, 2, codex, "exec");
+			args.splice(3, 0, "--model", "test-model");
 			const { codexServer } = await createCodexLaneThread(
 				join(out, ".."),
 				codex,
@@ -255,11 +258,17 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 				additionalProperties: false,
 			};
 			let delivery: Promise<boolean> | undefined;
+			const reportedUsage: unknown[] = [];
+			const reportedSamples: unknown[] = [];
 			const run = (outputPath: string, onTurnStarted: () => void) =>
 				runLaneProcess(args, {
 					sessionKey: threadId,
 					admitted: true,
 					report: async () => ({}),
+					onTelemetry: (telemetry) => {
+						reportedUsage.push(telemetry.usage);
+						reportedSamples.push(telemetry.usageSamples);
+					},
 					onAgentStep: (step) => steps.push(step.text),
 					onSpawn: (pid) => pids.push(pid),
 					codex: {
@@ -281,6 +290,23 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 					text: "Use the updated brief",
 				});
 				expect(await run(`${out}.second`, () => {})).toBe(0);
+				expect(reportedUsage).toEqual([
+					{ input: 100, output: 10, cached: 50, reasoning: 0 },
+					{ input: 200, output: 20, cached: 100, reasoning: 0 },
+				]);
+				expect(reportedSamples).toEqual([
+					[
+						{
+							model: "test-model",
+							input: 100,
+							output: 10,
+							cached: 50,
+							reasoning: 0,
+							cacheWrite: 0,
+						},
+					],
+					undefined,
+				]);
 				expect(pids).toEqual([pids[0]!, pids[0]!]);
 				expect(steps).toEqual([
 					'{"text":"Use the updated brief"}',

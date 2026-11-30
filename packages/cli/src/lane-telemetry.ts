@@ -121,6 +121,11 @@ export async function parseLaneTranscript(
 	>();
 	const samples: NonNullable<LaneObservation["usageSamples"]> = [];
 	const calls = new Set<string>();
+	const codexRequestIds = new Set<string>();
+	const codexRequests = new Map<
+		string,
+		NonNullable<LaneObservation["usageSamples"]>[number]
+	>();
 	let modelTurns = 0;
 	for await (const line of createInterface({
 		input: createReadStream(path),
@@ -149,6 +154,34 @@ export async function parseLaneTranscript(
 			telemetry.model = p.model ?? telemetry.model;
 			telemetry.reasoningEffort =
 				p.effort ?? p.reasoning_effort ?? telemetry.reasoningEffort;
+		}
+		if (
+			executor === "codex" &&
+			row.type === "token_usage_record" &&
+			p.thread_id === sessionKey &&
+			typeof p.response_id === "string"
+		) {
+			codexRequestIds.add(p.response_id);
+			const u = p.usage;
+			const sample = LaneTelemetryInputSchema.shape.usageSamples
+				.unwrap()
+				.element.safeParse({
+					model: telemetry.model,
+					input: u?.input_tokens,
+					cached: u?.cached_input_tokens ?? 0,
+					output: u?.output_tokens,
+					reasoning: u?.reasoning_output_tokens ?? 0,
+					cacheWrite: u?.cache_write_input_tokens ?? 0,
+				});
+			if (sample.success) codexRequests.set(p.response_id, sample.data);
+			const total = p.thread_token_usage;
+			const usage = LaneTelemetryInputSchema.shape.usage.safeParse({
+				input: total?.input_tokens,
+				cached: total?.cached_input_tokens ?? 0,
+				output: total?.output_tokens,
+				reasoning: total?.reasoning_output_tokens ?? 0,
+			});
+			if (usage.success) telemetry.usage = usage.data;
 		}
 		if (
 			row.type === "event_msg" &&
@@ -297,6 +330,11 @@ export async function parseLaneTranscript(
 			{ input: 0, cached: 0, output: 0, reasoning: 0 },
 		);
 	if (executor === "claude-code") samples.push(...messages.values());
+	// New Codex receipts accompany the legacy cumulative events. Use one ledger.
+	if (codexRequests.size) {
+		samples.splice(0, samples.length, ...codexRequests.values());
+	}
+	modelTurns = Math.max(modelTurns, codexRequestIds.size);
 	if (samples.length && samples.length <= 10000)
 		telemetry.usageSamples = samples;
 	telemetry.shas = [
