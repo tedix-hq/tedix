@@ -30,7 +30,7 @@ function Card({
 			data-slot="card"
 			data-tone={tone}
 			className={cn(
-				"group/card @container/card flex min-w-0 flex-col gap-4 rounded-xl border border-kumo-line py-tedix-card type-tedix-body shadow-none! ring-0 data-[tone=raised]:bg-kumo-elevated data-[tone=raised]:shadow-tedix-raised! data-[size=sm]:gap-3 data-[size=sm]:py-3",
+				"group/card @container/card flex w-full min-w-0 flex-col gap-4 rounded-xl border border-kumo-line py-tedix-card type-tedix-body shadow-none! ring-0 data-[tone=raised]:bg-kumo-elevated data-[tone=raised]:shadow-tedix-raised! data-[size=sm]:gap-3 data-[size=sm]:py-3",
 				className,
 			)}
 			{...props}

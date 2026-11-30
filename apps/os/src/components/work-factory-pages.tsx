@@ -24,7 +24,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import * as z from "zod";
 import { WorkItemDescription } from "@/components/work-item-description";
 import { WorkItemCommentComposer } from "@/components/work-item-comment-composer";
@@ -124,9 +124,15 @@ const WORK_LIST_LIMIT = 100;
 const PROJECTION_FAILURE_FALLBACK =
 	"This list could not be loaded. Try again; if it keeps failing, ask an administrator to check the service status.";
 
-export function WorkItemInspectorPage({ children }: { children: ReactNode }) {
+export function WorkItemInspectorPage({
+	children,
+	ref,
+}: {
+	children: ReactNode;
+	ref?: Ref<HTMLElement>;
+}) {
 	return (
-		<Page width="lg">
+		<Page ref={ref} width="lg">
 			<PageBack render={<Link href="/work?view=items" />}>All work</PageBack>
 			{children}
 		</Page>
@@ -1431,7 +1437,7 @@ export function WorkItemPage({
 	focusFilePath?: string;
 }) {
 	useOsFormattingPreferences();
-	const visibilityRef = usePushConversation(`work-item:${itemId}`);
+	const visibilityRef = usePushConversation<HTMLElement>(`work-item:${itemId}`);
 	const attemptPaging = useCursorPaging<{ at: string; id: string }>();
 	const evidencePaging = useCursorPaging<{ at: string; id: string }>();
 	const detail = useQuery(workItemDetailQueryOptions(itemId));
@@ -1495,276 +1501,272 @@ export function WorkItemPage({
 		),
 	);
 	return (
-		<div ref={visibilityRef}>
-			<WorkItemInspectorPage>
-				<WorkPageHeader
-					title={plainWorkText(item.title)}
-					description={OS_COPY.work.kinds[item.workKind]}
+		<WorkItemInspectorPage ref={visibilityRef}>
+			<WorkPageHeader
+				title={plainWorkText(item.title)}
+				description={OS_COPY.work.kinds[item.workKind]}
+			/>
+			<WorkExecutorChoice item={item} />
+			<WorkItemRunSection
+				key={item.id}
+				itemId={item.id}
+				names={principalNames}
+				focusAttemptId={focusAttemptId}
+				focusFilePath={focusFilePath}
+			/>
+			<WorkItemSpecificationEditor
+				key={`${item.id}:${item.version}`}
+				item={item}
+			/>
+			<WorkItemStatusSummary
+				disposition={item.disposition}
+				accountableOwnerType={item.accountableOwnerType}
+				accountableOwnerId={item.accountableOwnerId}
+				principalNames={principalNames}
+				readiness={readiness.data}
+				acceptAction={<WorkItemAcceptance item={item} />}
+				completeAction={
+					canComplete && !hasActiveAttempt ? (
+						<WorkItemCompletion key={item.id} itemId={item.id} />
+					) : null
+				}
+				attemptState={
+					attempts.data?.data.find(
+						(a) =>
+							a.runtimeState === "running" || a.runtimeState === "retrying",
+					)?.runtimeState
+				}
+			/>
+			{item.disposition === "completed" ? (
+				<WorkRecordedOutcome
+					attempt={latestAttempt}
+					pending={latestAttempts.isPending}
+					error={latestAttempts.error}
+					onRetry={() => latestAttempts.refetch({ cancelRefetch: false })}
+					retrying={latestAttempts.isFetching}
 				/>
-				<WorkExecutorChoice item={item} />
-				<WorkItemRunSection
-					key={item.id}
-					itemId={item.id}
-					names={principalNames}
-					focusAttemptId={focusAttemptId}
-					focusFilePath={focusFilePath}
-				/>
-				<WorkItemSpecificationEditor
-					key={`${item.id}:${item.version}`}
-					item={item}
-				/>
-				<WorkItemStatusSummary
-					disposition={item.disposition}
-					accountableOwnerType={item.accountableOwnerType}
-					accountableOwnerId={item.accountableOwnerId}
-					principalNames={principalNames}
-					readiness={readiness.data}
-					acceptAction={<WorkItemAcceptance item={item} />}
-					completeAction={
-						canComplete && !hasActiveAttempt ? (
-							<WorkItemCompletion key={item.id} itemId={item.id} />
-						) : null
-					}
-					attemptState={
-						attempts.data?.data.find(
-							(a) =>
-								a.runtimeState === "running" || a.runtimeState === "retrying",
-						)?.runtimeState
-					}
-				/>
-				{item.disposition === "completed" ? (
-					<WorkRecordedOutcome
-						attempt={latestAttempt}
-						pending={latestAttempts.isPending}
-						error={latestAttempts.error}
-						onRetry={() => latestAttempts.refetch({ cancelRefetch: false })}
-						retrying={latestAttempts.isFetching}
-					/>
-				) : null}
-				<Surface
-					render={<section />}
-					tier="panel"
-					aria-label={OS_COPY.work.atAGlance}
-					className="grid gap-3 p-4"
-				>
-					<Text as="h2" weight="semibold">
-						{OS_COPY.work.atAGlance}
-					</Text>
-					<dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						{[
-							[
-								OS_COPY.work.owner,
-								workOwnerName(
-									item.accountableOwnerType,
-									item.accountableOwnerId,
-									principalNames,
-								),
-							],
-							[
-								OS_COPY.work.due,
-								item.deadline || item.dueDate
-									? `${workDate((item.deadline || item.dueDate)!)} · ${workDue((item.deadline || item.dueDate)!)}`
-									: OS_COPY.work.noDue,
-							],
-							[
-								OS_COPY.work.nextStep,
-								workChecklist(
-									item.description ?? "",
-									detail.data?.comments,
-								).find((task) => !task.checked)?.text ??
-									OS_COPY.work.noNextStep,
-							],
-							[
-								OS_COPY.work.reminders,
-								workReminders(item.metadata, item.description ?? "").join(
-									" · ",
-								) || OS_COPY.work.noReminders,
-							],
-						].map(([label, value]) => (
-							<div key={label} className="min-w-0">
-								<Text as="dt" role="label" tone="secondary">
-									{label}
-								</Text>
-								<dd className="m-0">
+			) : null}
+			<Surface
+				render={<section />}
+				tier="panel"
+				aria-label={OS_COPY.work.atAGlance}
+				className="grid gap-3 p-4"
+			>
+				<Text as="h2" weight="semibold">
+					{OS_COPY.work.atAGlance}
+				</Text>
+				<dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					{[
+						[
+							OS_COPY.work.owner,
+							workOwnerName(
+								item.accountableOwnerType,
+								item.accountableOwnerId,
+								principalNames,
+							),
+						],
+						[
+							OS_COPY.work.due,
+							item.deadline || item.dueDate
+								? `${workDate((item.deadline || item.dueDate)!)} · ${workDue((item.deadline || item.dueDate)!)}`
+								: OS_COPY.work.noDue,
+						],
+						[
+							OS_COPY.work.nextStep,
+							workChecklist(item.description ?? "", detail.data?.comments).find(
+								(task) => !task.checked,
+							)?.text ?? OS_COPY.work.noNextStep,
+						],
+						[
+							OS_COPY.work.reminders,
+							workReminders(item.metadata, item.description ?? "").join(
+								" · ",
+							) || OS_COPY.work.noReminders,
+						],
+					].map(([label, value]) => (
+						<div key={label} className="min-w-0">
+							<Text as="dt" role="label" tone="secondary">
+								{label}
+							</Text>
+							<dd className="m-0">
+								<WorkItemDescription
+									item={item}
+									comments={[]}
+									content={value}
+									interactive={false}
+								/>
+								{label === OS_COPY.work.owner ? (
+									<WorkItemOwnerEditor
+										key={`${item.id}:${item.version}`}
+										item={item}
+									/>
+								) : null}
+							</dd>
+						</div>
+					))}
+					<div className="min-w-0">
+						<Text as="dt" role="label" tone="secondary">
+							{OS_COPY.work.project}
+						</Text>
+						<dd className="m-0">
+							{detail.data?.project ? (
+								<Link
+									variant="record"
+									className="tap-target-y"
+									href={`/work/projects/${detail.data.project.id}`}
+								>
+									{detail.data.project.name}
+								</Link>
+							) : (
+								OS_COPY.work.noProject
+							)}
+						</dd>
+					</div>
+					<div className="min-w-0">
+						<Text as="dt" role="label" tone="secondary">
+							Epic
+						</Text>
+						<dd className="m-0 flex flex-wrap gap-x-3 gap-y-1">
+							{detail.data?.epics?.length
+								? detail.data.epics.map((epic) => (
+										<Link
+											key={epic.id}
+											variant="record"
+											href={`/work/cases/${epic.id}`}
+										>
+											{epic.title}
+										</Link>
+									))
+								: "No epic"}
+						</dd>
+					</div>
+				</dl>
+			</Surface>
+			{item.description ? (
+				<Card>
+					<CardHeader>
+						<CardTitle>{OS_COPY.work.description}</CardTitle>
+					</CardHeader>
+					<CardContent>
+						<WorkItemDescription
+							item={item}
+							comments={detail.data?.comments ?? []}
+						/>
+					</CardContent>
+				</Card>
+			) : null}
+			<Card>
+				<CardContent>
+					<WorkItemCommentComposer key={item.id} itemId={item.id} />
+				</CardContent>
+			</Card>
+			<SectionCollection
+				title={OS_COPY.work.activity}
+				description={OS_COPY.work.activityDescription}
+				empty={OS_COPY.work.emptyActivity}
+			>
+				{detail.data?.comments.length
+					? detail.data.comments
+							.slice(-20)
+							.reverse()
+							.map((comment) => (
+								<li className="min-w-0" key={comment.id}>
+									<WorkActorAvatar
+										actor={workActorReference(
+											comment.authorType,
+											comment.authorId,
+											comment.metadata,
+										)}
+										name={
+											principalNames.get(
+												`${comment.authorType}:${comment.authorId}`,
+											) ?? "Team member"
+										}
+									/>
+									<Text role="label" tone="secondary">
+										{principalNames.get(
+											`${comment.authorType}:${comment.authorId}`,
+										) ?? "Team member"}{" "}
+										·{" "}
+										<time
+											dateTime={comment.createdAt}
+											title={absoluteTime(comment.createdAt)}
+										>
+											{workDate(comment.createdAt, true)}
+										</time>
+									</Text>
 									<WorkItemDescription
 										item={item}
 										comments={[]}
-										content={value}
+										content={comment.body}
 										interactive={false}
 									/>
-									{label === OS_COPY.work.owner ? (
-										<WorkItemOwnerEditor
-											key={`${item.id}:${item.version}`}
-											item={item}
-										/>
-									) : null}
-								</dd>
-							</div>
-						))}
-						<div className="min-w-0">
-							<Text as="dt" role="label" tone="secondary">
-								{OS_COPY.work.project}
-							</Text>
-							<dd className="m-0">
-								{detail.data?.project ? (
-									<Link
-										variant="record"
-										className="tap-target-y"
-										href={`/work/projects/${detail.data.project.id}`}
-									>
-										{detail.data.project.name}
-									</Link>
-								) : (
-									OS_COPY.work.noProject
-								)}
-							</dd>
-						</div>
-						<div className="min-w-0">
-							<Text as="dt" role="label" tone="secondary">
-								Epic
-							</Text>
-							<dd className="m-0 flex flex-wrap gap-x-3 gap-y-1">
-								{detail.data?.epics?.length
-									? detail.data.epics.map((epic) => (
-											<Link
-												key={epic.id}
-												variant="record"
-												href={`/work/cases/${epic.id}`}
-											>
-												{epic.title}
-											</Link>
-										))
-									: "No epic"}
-							</dd>
-						</div>
-					</dl>
-				</Surface>
-				{item.description ? (
-					<Card>
-						<CardHeader>
-							<CardTitle>{OS_COPY.work.description}</CardTitle>
-						</CardHeader>
-						<CardContent>
-							<WorkItemDescription
-								item={item}
-								comments={detail.data?.comments ?? []}
-							/>
-						</CardContent>
-					</Card>
-				) : null}
-				<Card>
-					<CardContent>
-						<WorkItemCommentComposer key={item.id} itemId={item.id} />
-					</CardContent>
-				</Card>
-				<SectionCollection
-					title={OS_COPY.work.activity}
-					description={OS_COPY.work.activityDescription}
-					empty={OS_COPY.work.emptyActivity}
-				>
-					{detail.data?.comments.length
-						? detail.data.comments
-								.slice(-20)
-								.reverse()
-								.map((comment) => (
-									<li className="min-w-0" key={comment.id}>
-										<WorkActorAvatar
-											actor={workActorReference(
-												comment.authorType,
-												comment.authorId,
-												comment.metadata,
-											)}
-											name={
-												principalNames.get(
-													`${comment.authorType}:${comment.authorId}`,
-												) ?? "Team member"
-											}
-										/>
-										<Text role="label" tone="secondary">
-											{principalNames.get(
-												`${comment.authorType}:${comment.authorId}`,
-											) ?? "Team member"}{" "}
-											·{" "}
-											<time
-												dateTime={comment.createdAt}
-												title={absoluteTime(comment.createdAt)}
-											>
-												{workDate(comment.createdAt, true)}
-											</time>
-										</Text>
-										<WorkItemDescription
-											item={item}
-											comments={[]}
-											content={comment.body}
-											interactive={false}
-										/>
-									</li>
-								))
-						: undefined}
-				</SectionCollection>
-				<ClipboardText
-					size="sm"
-					text={OS_COPY.work.copyLink}
-					className="w-fit max-w-full"
-					textToCopy={`${window.location.origin}/work/items/${item.id}`}
-				/>
-				<Collapsible
-					key={hasFocusedSettledRepoAttempt ? "repo-open" : "repo-closed"}
-					defaultOpen={hasFocusedSettledRepoAttempt}
-				>
-					<CollapsibleDefaultTrigger>
-						{OS_COPY.work.technicalDetails}
-					</CollapsibleDefaultTrigger>
-					<CollapsibleDefaultContent>
-						<div className="grid gap-4 pt-4">
-							<ClipboardText size="sm" text={item.id} textToCopy={item.id} />
-							<WorkItemReadOnlyLedgers
-								principalNames={principalNames}
-								workItemId={item.id}
-								focusAttemptId={focusAttemptId}
-								focusFilePath={focusFilePath}
-								repositoryWorkspaceId={
-									z.uuid().safeParse(item.provenance?.workspaceId).data
-								}
-								acceptanceContract={item.acceptanceContract}
-								attempts={attempts.data?.data ?? []}
-								attemptsError={attempts.error}
-								attemptsRetry={() => attempts.refetch({ cancelRefetch: false })}
-								attemptsRetrying={attempts.isFetching}
-								attemptControls={
-									<PageControls
-										hasPrevious={attemptPaging.hasPrevious}
-										hasNext={Boolean(attempts.data?.nextCursor)}
-										onPrevious={attemptPaging.reset}
-										onBack={attemptPaging.previous}
-										onNext={() => {
-											if (attempts.data?.nextCursor)
-												attemptPaging.next(attempts.data.nextCursor);
-										}}
-									/>
-								}
-								evidence={evidence.data?.data ?? []}
-								evidenceError={evidence.error}
-								evidenceRetry={() => evidence.refetch({ cancelRefetch: false })}
-								evidenceRetrying={evidence.isFetching}
-								evidenceControls={
-									<PageControls
-										hasPrevious={evidencePaging.hasPrevious}
-										hasNext={Boolean(evidence.data?.nextCursor)}
-										onPrevious={evidencePaging.reset}
-										onBack={evidencePaging.previous}
-										onNext={() => {
-											if (evidence.data?.nextCursor)
-												evidencePaging.next(evidence.data.nextCursor);
-										}}
-									/>
-								}
-								events={events.data?.events ?? []}
-							/>
-						</div>
-					</CollapsibleDefaultContent>
-				</Collapsible>
-			</WorkItemInspectorPage>
-		</div>
+								</li>
+							))
+					: undefined}
+			</SectionCollection>
+			<ClipboardText
+				size="sm"
+				text={OS_COPY.work.copyLink}
+				className="w-fit max-w-full"
+				textToCopy={`${window.location.origin}/work/items/${item.id}`}
+			/>
+			<Collapsible
+				key={hasFocusedSettledRepoAttempt ? "repo-open" : "repo-closed"}
+				defaultOpen={hasFocusedSettledRepoAttempt}
+			>
+				<CollapsibleDefaultTrigger>
+					{OS_COPY.work.technicalDetails}
+				</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<div className="grid gap-4 pt-4">
+						<ClipboardText size="sm" text={item.id} textToCopy={item.id} />
+						<WorkItemReadOnlyLedgers
+							principalNames={principalNames}
+							workItemId={item.id}
+							focusAttemptId={focusAttemptId}
+							focusFilePath={focusFilePath}
+							repositoryWorkspaceId={
+								z.uuid().safeParse(item.provenance?.workspaceId).data
+							}
+							acceptanceContract={item.acceptanceContract}
+							attempts={attempts.data?.data ?? []}
+							attemptsError={attempts.error}
+							attemptsRetry={() => attempts.refetch({ cancelRefetch: false })}
+							attemptsRetrying={attempts.isFetching}
+							attemptControls={
+								<PageControls
+									hasPrevious={attemptPaging.hasPrevious}
+									hasNext={Boolean(attempts.data?.nextCursor)}
+									onPrevious={attemptPaging.reset}
+									onBack={attemptPaging.previous}
+									onNext={() => {
+										if (attempts.data?.nextCursor)
+											attemptPaging.next(attempts.data.nextCursor);
+									}}
+								/>
+							}
+							evidence={evidence.data?.data ?? []}
+							evidenceError={evidence.error}
+							evidenceRetry={() => evidence.refetch({ cancelRefetch: false })}
+							evidenceRetrying={evidence.isFetching}
+							evidenceControls={
+								<PageControls
+									hasPrevious={evidencePaging.hasPrevious}
+									hasNext={Boolean(evidence.data?.nextCursor)}
+									onPrevious={evidencePaging.reset}
+									onBack={evidencePaging.previous}
+									onNext={() => {
+										if (evidence.data?.nextCursor)
+											evidencePaging.next(evidence.data.nextCursor);
+									}}
+								/>
+							}
+							events={events.data?.events ?? []}
+						/>
+					</div>
+				</CollapsibleDefaultContent>
+			</Collapsible>
+		</WorkItemInspectorPage>
 	);
 }

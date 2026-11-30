@@ -30,6 +30,7 @@ try {
 		"Code block",
 		"Divider",
 		"Image",
+		"Workspace file",
 		"Table",
 	]);
 	// The list sits under the line that was typed on, inside the page.

@@ -137,66 +137,64 @@ export function WorkApprovalsPage({
 		: focusApprovalId
 			? `work-approval:${focusApprovalId}`
 			: null;
-	const visibilityRef = usePushConversation(visibilityKey);
+	const visibilityRef = usePushConversation<HTMLElement>(visibilityKey);
 	const inbox = useApprovalInbox();
 	const { workStartPending, count: waiting } = inbox;
 	const [tab, setTab] = useState<ApprovalsTab>("needs-you");
 	return (
-		<div ref={visibilityRef}>
-			<Page width="lg">
-				<WorkPageHeader
-					title="Approvals"
-					description="Review requests, manage what can run automatically, and see past decisions."
-				/>
-				<Tabs
-					className="gap-0"
-					onValueChange={(value) => setTab(value as ApprovalsTab)}
-					value={tab}
-				>
-					<TabsList aria-label="Approvals" variant="line">
-						<TabsTrigger className="px-2!" value="needs-you">
-							Needs you
-							{waiting > 0 ? (
-								<Badge className="ml-1.5 tabular-nums" variant="secondary">
-									{waiting}
-								</Badge>
-							) : null}
-						</TabsTrigger>
-						<TabsTrigger className="px-2!" value="auto">
-							Automatic rules
-						</TabsTrigger>
-						<TabsTrigger className="px-2!" value="history">
-							History
-						</TabsTrigger>
-					</TabsList>
-					<TabsContent className="pt-4" value="needs-you">
-						<NeedsYou
-							inbox={inbox}
-							workStartPending={workStartPending}
-							focusProposalId={focusProposalId}
-							focusApprovalId={focusApprovalId}
-						/>
-					</TabsContent>
-					<TabsContent className="pt-2 pb-28 md:pb-16" value="auto">
-						<Text as="p" className="m-0 pb-1" role="body" tone="secondary">
-							Choose what can run without asking each time. Existing permissions
-							and safeguards still apply.
-						</Text>
-						<ActivityAutoApproval canChange={inbox.canDecide} />
-					</TabsContent>
-					<TabsContent className="pt-2 pb-28 md:pb-16" value="history">
-						<ActivityHistory
-							canRetry={inbox.canDecide}
-							tediNames={inbox.tediNames}
-						/>
-						<div className="px-4 py-3">
-							<ApprovalProvenanceHistory />
-						</div>
-						<WorkStartHistory />
-					</TabsContent>
-				</Tabs>
-			</Page>
-		</div>
+		<Page ref={visibilityRef} width="lg">
+			<WorkPageHeader
+				title="Approvals"
+				description="Review requests, manage what can run automatically, and see past decisions."
+			/>
+			<Tabs
+				className="gap-0"
+				onValueChange={(value) => setTab(value as ApprovalsTab)}
+				value={tab}
+			>
+				<TabsList aria-label="Approvals" variant="line">
+					<TabsTrigger className="px-2!" value="needs-you">
+						Needs you
+						{waiting > 0 ? (
+							<Badge className="ml-1.5 tabular-nums" variant="secondary">
+								{waiting}
+							</Badge>
+						) : null}
+					</TabsTrigger>
+					<TabsTrigger className="px-2!" value="auto">
+						Automatic rules
+					</TabsTrigger>
+					<TabsTrigger className="px-2!" value="history">
+						History
+					</TabsTrigger>
+				</TabsList>
+				<TabsContent className="pt-4" value="needs-you">
+					<NeedsYou
+						inbox={inbox}
+						workStartPending={workStartPending}
+						focusProposalId={focusProposalId}
+						focusApprovalId={focusApprovalId}
+					/>
+				</TabsContent>
+				<TabsContent className="pt-2 pb-28 md:pb-16" value="auto">
+					<Text as="p" className="m-0 pb-1" role="body" tone="secondary">
+						Choose what can run without asking each time. Existing permissions
+						and safeguards still apply.
+					</Text>
+					<ActivityAutoApproval canChange={inbox.canDecide} />
+				</TabsContent>
+				<TabsContent className="pt-2 pb-28 md:pb-16" value="history">
+					<ActivityHistory
+						canRetry={inbox.canDecide}
+						tediNames={inbox.tediNames}
+					/>
+					<div className="px-4 py-3">
+						<ApprovalProvenanceHistory />
+					</div>
+					<WorkStartHistory />
+				</TabsContent>
+			</Tabs>
+		</Page>
 	);
 }
 

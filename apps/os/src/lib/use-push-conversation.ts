@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
 
 /** A visible chat renews a short lease; closing or hiding it clears the lease. */
-export function usePushConversation(conversationId: string | null) {
-	const element = useRef<HTMLDivElement>(null);
+export function usePushConversation<T extends HTMLElement = HTMLDivElement>(
+	conversationId: string | null,
+) {
+	const element = useRef<T>(null);
 	useEffect(() => {
 		if (
 			!conversationId ||

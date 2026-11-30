@@ -461,6 +461,8 @@ const BLOCK_PARAMETER_DESCRIPTIONS: Record<string, string> = {
 	widths: "Optional column widths in pixels, one per column.",
 	summary: "Visible details heading, for example Supporting notes.",
 	checked: "true marks a checklist entry complete; false leaves it open.",
+	workspaceId: "UUID of the workspace that owns the referenced file.",
+	resourceId: "UUID of the workspace file resource to reference.",
 };
 
 function describeBlockParameters(node: Record<string, unknown>): void {
