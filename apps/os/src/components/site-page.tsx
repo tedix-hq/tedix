@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { Link as KumoLink } from "@/components/kumo/link";
 import { LoadError } from "@/components/kumo/alert";
 import {
@@ -246,17 +247,11 @@ export function SitePage({ siteId }: { siteId: string }) {
 					{new URL(site.url).host}
 				</KumoLink>
 				{site.type === "docs" && site.activeRevisionId ? (
-					<Button
-						variant="outline"
-						onClick={() =>
-							void navigator.clipboard.writeText(site.url).then(
-								() => toast.success("Link copied"),
-								() => toast.error("Could not copy link"),
-							)
-						}
-					>
-						Copy link
-					</Button>
+					<ClipboardText
+						size="sm"
+						text={site.url}
+						className="min-w-0 max-w-full"
+					/>
 				) : null}
 				<Text role="body" tone="secondary" className="min-w-0 break-words">
 					{site.activeRevisionId ? (

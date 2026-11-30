@@ -15,6 +15,7 @@ import {
 } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -267,17 +268,11 @@ function GitHubDocsForm({ onClose }: { onClose: () => void }) {
 			{live && siteUrl ? (
 				<div className="flex flex-wrap items-center gap-2">
 					<KumoLink href={siteUrl}>{siteUrl}</KumoLink>
-					<Button
-						type="button"
-						onClick={() =>
-							void navigator.clipboard.writeText(siteUrl).then(
-								() => toast.success("Link copied"),
-								() => toast.error("Could not copy link"),
-							)
-						}
-					>
-						Copy link
-					</Button>
+					<ClipboardText
+						size="sm"
+						text={siteUrl}
+						className="min-w-0 max-w-full"
+					/>
 				</div>
 			) : null}
 			<div className="flex justify-end gap-2">
