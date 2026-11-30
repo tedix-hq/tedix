@@ -1,13 +1,12 @@
 import { waitForFixtureServer } from "../dev/fixture-server-readiness";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { createServer } from "node:net";
-import { chromium, type Page } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { DeckCardSchema } from "@tedix/api-contract/schemas/attention";
 import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 
-const cwd = new URL("../", import.meta.url).pathname;
+import { startFixtureServer } from "./fixture-server";
 
 // The Activity overview shows posts only. Factory cards are app activity: the
 // Apps chip behind the closed Feed options disclosure shows their timeline.
@@ -33,27 +32,11 @@ async function openDeckCard(page: Page, name: RegExp) {
 		else await page.waitForTimeout(250);
 	}
 }
-const probe = createServer();
-await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-const address = probe.address();
-assert(address && typeof address !== "string");
-const port = String(address.port);
-await new Promise<void>((resolve) => probe.close(() => resolve()));
-const origin = process.env.SOCIAL_CARDS_ORIGIN ?? `http://127.0.0.1:${port}`;
-const server = process.env.SOCIAL_CARDS_ORIGIN
-	? null
-	: Bun.spawn(
-			[
-				"../../node_modules/.bin/vp",
-				"dev",
-				"--port",
-				port,
-				"--strictPort",
-				"--host",
-				"127.0.0.1",
-			],
-			{ cwd, stdout: "inherit", stderr: "inherit", detached: true },
-		);
+const externalOrigin = process.env.SOCIAL_CARDS_ORIGIN;
+const server = externalOrigin
+	? undefined
+	: await startFixtureServer("/", { shared: false });
+const origin = externalOrigin ?? server!.origin;
 async function rpc(path: string, input: unknown) {
 	const response = await fetch(`${origin}/api/rpc/${path}`, {
 		method: "POST",
@@ -63,9 +46,10 @@ async function rpc(path: string, input: unknown) {
 	assert(response.ok, `${path}: ${await response.clone().text()}`);
 	return (await response.json()).json;
 }
-const browser = await chromium.launch({ headless: true });
+let browser: Browser | undefined;
 try {
-	await waitForFixtureServer(origin, { server });
+	if (externalOrigin) await waitForFixtureServer(externalOrigin);
+	browser = await chromium.launch({ headless: true });
 	const { items: spaces } = await rpc("osWorkspaces/workspaces/list", {
 		status: "active",
 		limit: 100,
@@ -660,6 +644,9 @@ try {
 		"Social/Inbox Feed, ordinary Deck batch, deep link, verdict readback and 390px light/dark checks passed.",
 	);
 } finally {
-	await browser.close();
-	if (server) process.kill(-server.pid, "SIGTERM");
+	try {
+		await browser?.close();
+	} finally {
+		await server?.stop();
+	}
 }

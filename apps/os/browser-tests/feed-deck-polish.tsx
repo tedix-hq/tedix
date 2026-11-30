@@ -15,6 +15,7 @@ import {
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DeckCardSchema } from "@tedix/api-contract/schemas/attention";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { WorkspaceAppRenderer } from "../src/components/workspace-app-renderer";
 import { WorkDecisionCard } from "../src/components/work-decision-card";
 import { ActivityFeedApp } from "../src/components/activity-feed-app";
@@ -718,7 +719,7 @@ if (todayMode) {
 						? null
 						: {
 								id: "66666666-6666-4666-8666-666666666666",
-								content: {
+								content: canonicalizeOutputContent({
 									kind: "document",
 									blocks: [
 										{ type: "paragraph", text: "Fictional purpose." },
@@ -763,7 +764,7 @@ if (todayMode) {
 											],
 										},
 									],
-								},
+								}),
 							},
 			},
 		);

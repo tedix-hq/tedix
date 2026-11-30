@@ -5,6 +5,7 @@ import { startEditorTabs } from "./doc-editor-tabs";
 const content = {
 	kind: "document",
 	blocks: [],
+	richText: { type: "doc", content: [] },
 	file: {
 		workspaceId: "00000030-0000-4000-8000-000000000001",
 		resourceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",

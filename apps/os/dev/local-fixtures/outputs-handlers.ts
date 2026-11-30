@@ -2,12 +2,15 @@
 
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
+	canonicalizeOutputContent,
+	type OsOutputContentDraft,
+} from "@tedix/api-contract/utils/os-output-content";
+import {
 	applyOutputPatch,
 	diffOutputContent,
 	type OutputPatch,
 } from "@tedix/api-contract/utils/output-patch";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
-import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import type {
 	OsCollaborationProposal,
@@ -84,7 +87,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 		kind: OsOutput["kind"];
 		title: string;
 		workspaceId?: string;
-		content: OsOutputContent;
+		content: OsOutputContentDraft;
 		note?: string;
 	}) => {
 		if (input.content.kind !== input.kind) {
@@ -257,7 +260,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 	},
 	"osWorkspaces/outputs/revise": (input: {
 		outputId: string;
-		content: OsOutputContent;
+		content: OsOutputContentDraft;
 		note?: string;
 		expectedRevision?: number;
 	}) => {
@@ -698,7 +701,9 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 							organizationId: ORG_ID,
 							outputId: output.id,
 							revision: revisionNumber,
-							content: proposal.content as OsOutputContent,
+							content: canonicalizeOutputContent(
+								proposal.content as OsOutputContentDraft,
+							),
 							note: input.rationale,
 							producedBy: null,
 							accessEnvelope: null,
