@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
 	access: vi.fn(),
 	author: vi.fn(),
 	attempt: vi.fn(),
+	recorded: vi.fn(),
 	authority: vi.fn(),
 	tedi: vi.fn(),
 	fetch: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock("./policy-helpers", async (original) => ({
 }));
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.attempt,
+	getRecordedWorkItemAttempt: mocks.recorded,
 }));
 vi.mock("@tedix/db/queries/workstations", () => ({
 	getWorkstationInspectionAuthority: mocks.authority,
@@ -78,6 +80,13 @@ describe("OS repository inspection proxy", () => {
 			id: "attempt-1",
 			executorType: "tedi",
 			executorId: "tedi-1",
+		});
+		mocks.recorded.mockReset().mockResolvedValue({
+			id: "attempt-1",
+			executorType: "tedi",
+			executorId: "tedi-1",
+			executorSessionId: null,
+			externalSessionKey: null,
 		});
 		mocks.tedi.mockReset().mockResolvedValue({ id: "tedi-1", slug: "cto" });
 		mocks.authority.mockReset().mockResolvedValue({
@@ -205,6 +214,7 @@ describe("lane repository inspection", () => {
 
 	beforeEach(() => {
 		mocks.attempt.mockReset().mockResolvedValue(laneAttempt);
+		mocks.recorded.mockReset().mockResolvedValue(laneAttempt);
 		mocks.findPending.mockReset().mockResolvedValue(null);
 		mocks.requestInspection.mockReset().mockResolvedValue(claim);
 		mocks.getInspection.mockReset().mockResolvedValue({
@@ -236,6 +246,39 @@ describe("lane repository inspection", () => {
 			sessionId: "exec-session-1",
 			externalSessionKey: "devin:lane-1",
 		});
+	});
+
+	it("fences the viewer lookup to the Attempt's recorded session binding", async () => {
+		await expect(inspectAttemptRepository(args())).resolves.toEqual(
+			validResult,
+		);
+		expect(mocks.recorded).toHaveBeenCalledWith("db", {
+			orgId: "org-1",
+			workItemId: "work-1",
+			attemptId: "22222222-2222-4222-8222-222222222222",
+		});
+		const lookup = mocks.attempt.mock.calls[0]![1] as Record<string, unknown>;
+		expect(lookup).toMatchObject({
+			attemptId: "22222222-2222-4222-8222-222222222222",
+			executor: { type: "external_agent", id: "agent-1" },
+			sessionId: "exec-session-1",
+			externalSessionKey: "devin:lane-1",
+		});
+	});
+
+	it("rejects the viewer lookup when the recorded Attempt is stale", async () => {
+		mocks.attempt.mockReset().mockRejectedValue(
+			Object.assign(new Error("Attempt is no longer authoritative"), {
+				name: "WorkFactoryError",
+				code: "STALE_ATTEMPT",
+			}),
+		);
+		await expect(inspectAttemptRepository(args())).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: "Attempt is no longer authoritative",
+		});
+		expect(mocks.requestInspection).not.toHaveBeenCalled();
+		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
 
 	it("rejects a claim the live-Attempt insert fence refused", async () => {

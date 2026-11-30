@@ -1,7 +1,10 @@
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { RepositoryInspectionResultSchema } from "@tedix/api-contract/schemas/workstation";
 import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstations";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import {
+	getAuthoritativeWorkItemAttempt,
+	getRecordedWorkItemAttempt,
+} from "@tedix/db/queries/work-items/attempts";
 import {
 	findPendingWorkAttemptInspection,
 	getWorkAttemptInspection,
@@ -50,6 +53,30 @@ function boundRepository(workItem: {
 	)
 		return provenance.githubFullName;
 	return null;
+}
+
+/**
+ * The executor/session fence the Attempt row currently holds. A viewer names
+ * the Attempt but carries none of these secrets; resolving them server-side
+ * lets the authoritative check prove liveness, expiry and successor freshness
+ * without demanding a fence the viewer cannot know. `team` and `organization`
+ * executors cannot satisfy the Attempt identity CHECK and carry no executor
+ * predicate.
+ */
+function attemptSessionBinding(attempt: WorkAttempt) {
+	return {
+		executor:
+			attempt.executorType === "human" ||
+			attempt.executorType === "tedi" ||
+			attempt.executorType === "external_agent"
+				? {
+						type: attempt.executorType,
+						id: attempt.executorId,
+					}
+				: undefined,
+		sessionId: attempt.executorSessionId ?? undefined,
+		externalSessionKey: attempt.externalSessionKey ?? undefined,
+	};
 }
 
 /** How long a request waits for the runner's bounded answer before a 409 retry. */
@@ -140,9 +167,7 @@ async function inspectLaneRepository({
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				attemptId: attempt.id,
-				executor: { type: "external_agent", id: attempt.executorId },
-				sessionId: attempt.executorSessionId ?? undefined,
-				externalSessionKey: attempt.externalSessionKey ?? undefined,
+				...attemptSessionBinding(attempt),
 			}).catch(rethrowWorkItemWriteError);
 			return parsed.data;
 		}
@@ -170,10 +195,15 @@ export async function inspectAttemptRepository({
 			ErrorCodes.FORBIDDEN,
 			"Raw repository inspection requires secrets management authority",
 		);
-	const attempt = await getAuthoritativeWorkItemAttempt(context.db, {
+	const scope = {
 		orgId: workItem.orgId,
 		workItemId: workItem.id,
 		attemptId: input.attemptId,
+	};
+	const recorded = await getRecordedWorkItemAttempt(context.db, scope);
+	const attempt = await getAuthoritativeWorkItemAttempt(context.db, {
+		...scope,
+		...(recorded ? attemptSessionBinding(recorded) : {}),
 	}).catch(rethrowWorkItemWriteError);
 	if (attempt.executorType === "external_agent")
 		return inspectLaneRepository({ input, context, workItem, attempt });
