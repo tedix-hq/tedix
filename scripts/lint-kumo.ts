@@ -1,15 +1,14 @@
 #!/usr/bin/env bun
 
 /**
- * The Tedix OS Kumo design contract, in three parts (`bun run lint:kumo`).
+ * The Tedix Kumo design contract, in three parts (`bun run lint:kumo`).
  * There is no debt baseline: any finding exits 1.
  *
  * 1. COLORS — OS source uses Kumo semantic tokens or `--tedix-hue-*`
  *    categorical tokens, never a raw Tailwind palette step (`bg-emerald-500`).
- * 2. ADAPTERS — OS declares `@cloudflare/kumo`, product call sites import Kumo
- *    only through the app-local adapters (`apps/os/src/components/kumo/`) or
- *    the theme bridge, never the aggregate barrel, and the bridge loads both
- *    Kumo's Tailwind styles and the Tedix semantic projection.
+ * 2. ADAPTERS — OS and public release pages declare `@cloudflare/kumo` and
+ *    import it only in their app-local adapters or theme bridge, never the
+ *    aggregate barrel. Each bridge loads Kumo styles and its Tedix tokens.
  * 3. TOKENS — see below.
  */
 /**
@@ -150,7 +149,7 @@ export function scanFile(source: string): Finding[] {
 // ── 2. Adapters ─────────────────────────────────────────────────────────────
 
 export type KumoAppSnapshot = {
-	readonly app: "os";
+	readonly app: "os" | "cms-runtime";
 	readonly bridge: string;
 	readonly kumoVersion: string | undefined;
 };
@@ -163,6 +162,7 @@ export type KumoImportSite = {
 export type KumoAdapterContractInput = {
 	readonly imports: readonly KumoImportSite[];
 	readonly os: KumoAppSnapshot;
+	readonly cmsRuntime: KumoAppSnapshot;
 };
 
 export const REQUIRED_BRIDGE_IMPORTS = [
@@ -173,7 +173,9 @@ export const REQUIRED_BRIDGE_IMPORTS = [
 function isAuthorizedKumoImport(file: string): boolean {
 	return (
 		file.startsWith("apps/os/src/components/kumo/") ||
-		file === "apps/os/src/kumo-tedix.css"
+		file === "apps/os/src/kumo-tedix.css" ||
+		file.startsWith("apps/cms-runtime/src/components/kumo/") ||
+		file === "apps/cms-runtime/src/kumo-public.css"
 	);
 }
 
@@ -190,6 +192,15 @@ export function analyzeKumoAdapterContract(
 		if (!input.os.bridge.includes(requiredImport)) {
 			findings.push(`os Kumo bridge must import ${requiredImport}`);
 		}
+	}
+	if (!input.cmsRuntime.kumoVersion)
+		findings.push("cms-runtime must declare @cloudflare/kumo.");
+	for (const requiredImport of [
+		REQUIRED_BRIDGE_IMPORTS[0],
+		'@import "@tedix/design-tokens/public.css";',
+	]) {
+		if (!input.cmsRuntime.bridge.includes(requiredImport))
+			findings.push(`cms-runtime Kumo bridge must import ${requiredImport}`);
 	}
 
 	for (const site of input.imports) {
@@ -274,7 +285,10 @@ function parseModuleBody(
 	return parsed.program.body as ReadonlyArray<ModuleStatement>;
 }
 
-function snapshot(app: "os", bridgePath: string): KumoAppSnapshot {
+function snapshot(
+	app: KumoAppSnapshot["app"],
+	bridgePath: string,
+): KumoAppSnapshot {
 	const packageJson = readJson(join(REPO_ROOT, `apps/${app}/package.json`));
 	const dependencies = packageJson.dependencies as
 		| Record<string, string>
@@ -327,6 +341,7 @@ export function runKumoAdapterLint(): string[] {
 	return analyzeKumoAdapterContract({
 		imports: collectKumoImports(),
 		os: snapshot("os", "apps/os/src/kumo-tedix.css"),
+		cmsRuntime: snapshot("cms-runtime", "apps/cms-runtime/src/kumo-public.css"),
 	});
 }
 

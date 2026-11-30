@@ -17,14 +17,15 @@ fix one of them in the same change. Kumo adapter mechanics and lint gates are in
 
 Tedix has several UI runtimes. They share tokens and contracts, not components.
 
-| Runtime                   | Owner                    | Contract                                                                                       |
-| ------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------- |
-| Tedix OS                  | `apps/os`                | The only product frontend; Tedix tokens over app-local Kumo adapters (`src/components/kumo/`)  |
-| MCP Apps / widget runtime | `apps/mcp-ui`            | Astro SSR + React islands, json-render, `@tedix/widget-ui`; must work in any MCP Apps host     |
-| Embedded host widget      | `apps/widget`            | Framework-neutral Shadow DOM; sandboxed tool projections loaded from `apps/mcp-ui`             |
-| CMS public sites          | `apps/cms/templates/*`   | Locked infrastructure; per-org retheming only via `src/styles/theme.css` and platform branding |
-| Shared widget components  | `packages/widget-ui`     | Embeddable widget primitives, composites, layouts; not an OS component package                 |
-| Shared tokens             | `packages/design-tokens` | Typed tokens for OS (via the Kumo bridge `kumo.css`) and widgets (`widget.css`), parity-tested |
+| Runtime                   | Owner                    | Contract                                                                                                                    |
+| ------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Tedix OS                  | `apps/os`                | The only product frontend; Tedix tokens over app-local Kumo adapters (`src/components/kumo/`)                               |
+| MCP Apps / widget runtime | `apps/mcp-ui`            | Astro SSR + React islands, json-render, `@tedix/widget-ui`; must work in any MCP Apps host                                  |
+| Embedded host widget      | `apps/widget`            | Framework-neutral Shadow DOM; sandboxed tool projections loaded from `apps/mcp-ui`                                          |
+| CMS public sites          | `apps/cms/templates/*`   | Locked infrastructure; per-org retheming only via `src/styles/theme.css` and platform branding                              |
+| Public release pages      | `apps/cms-runtime`       | Server-rendered app-local Kumo adapters (`src/components/kumo/`) and the `kumo-public.css` bridge over shared public tokens |
+| Shared widget components  | `packages/widget-ui`     | Embeddable widget primitives, composites, layouts; not an OS component package                                              |
+| Shared tokens             | `packages/design-tokens` | Typed tokens for OS (via the Kumo bridge `kumo.css`) and widgets (`widget.css`), parity-tested                              |
 
 Do not import another app's Kumo adapters into OS, retheme a CMS site by editing
 locked files, or treat the Emdash admin UI as a Kumo surface. Widget iframes

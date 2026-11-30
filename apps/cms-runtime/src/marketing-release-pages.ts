@@ -1,7 +1,5 @@
-import { LinkButton } from "@cloudflare/kumo/components/button";
-import { createElement, type CSSProperties } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import publicStyles from "./marketing-release-pages.css?inline";
+import { renderDownloadLink } from "./components/kumo/download-link";
+import publicStyles from "./kumo-public.css?inline";
 import { themeInitializationScript } from "../../cms/templates/tedix/src/lib/theme-preference";
 
 const downloads = "https://downloads.tedix.dev";
@@ -66,19 +64,9 @@ function downloadLinks(
 	return release.links
 		.map(({ label, filename }) => {
 			const extension = filename.endsWith(".dmg") ? "DMG" : "ZIP";
-			return renderToStaticMarkup(
-				createElement(LinkButton, {
-					href: `${downloads}/${release.prefix}${release.version}/${filename}`,
-					variant: "primary",
-					size: "lg",
-					style: {
-						"--kumo-button-emphasis-bg": "var(--public-action)",
-						"--kumo-button-emphasis-ring": "var(--public-action)",
-						"--kumo-button-emphasis-gradient-start": "var(--public-action)",
-						"--kumo-button-emphasis-gradient-end": "var(--public-action)",
-					} as CSSProperties,
-					children: `${label} · ${extension} ↓`,
-				}),
+			return renderDownloadLink(
+				`${downloads}/${release.prefix}${release.version}/${filename}`,
+				`${label} · ${extension} ↓`,
 			);
 		})
 		.join("");
