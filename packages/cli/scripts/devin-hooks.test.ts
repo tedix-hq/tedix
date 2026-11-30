@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { devinHooksSchema } from "./devin-hooks";
-import { ROOT } from "./package-plugin";
+import { packageFiles, ROOT } from "./package-plugin";
 
 const read = (path: string) =>
 	JSON.parse(readFileSync(join(ROOT, path), "utf8"));
@@ -40,23 +40,16 @@ test("rejects wrappers, unsupported events, and host-specific handler keys", () 
 	).toBe(false);
 });
 
-test("Claude and both Codex manifest forms explicitly resolve the same host hooks", () => {
-	const hooks = read("config/host-hooks.json");
-	const manifests = [
-		read(".claude-plugin/plugin.json"),
-		read(".codex-plugin/plugin.json"),
-		read("plugin.json").extensions["com.openai"],
-	];
-	for (const manifest of manifests) {
-		expect(manifest.hooks).toBe("./config/host-hooks.json");
-		expect(read(manifest.hooks)).toEqual(hooks);
+test("source and packaged manifests register the same Stop handlers per host", () => {
+	for (const [manifest, host] of [
+		[read(".claude-plugin/plugin.json"), "claude"],
+		[read(".codex-plugin/plugin.json"), "openai"],
+		[read("plugin.json").extensions["com.openai"], "openai"],
+	] as const) {
+		const files = packageFiles({ host, local: true });
+		const packaged = JSON.parse(
+			new TextDecoder().decode(files.get("hooks/hooks.json")),
+		);
+		expect(read(manifest.hooks).hooks.Stop).toEqual(packaged.hooks.Stop);
 	}
-	expect(hooks.hooks.SessionStart[0].hooks[0].command).toContain(
-		"tedix hooks session-start",
-	);
-	expect(
-		hooks.hooks.Stop.flatMap(
-			(definition: { hooks: { asyncRewake?: boolean }[] }) => definition.hooks,
-		).some((handler: { asyncRewake?: boolean }) => handler.asyncRewake),
-	).toBe(true);
 });

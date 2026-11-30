@@ -156,7 +156,7 @@ turns between invocations.
 
 ## Hooks
 
-Installing the plugin registers these hooks in Claude Code. Each runs
+The local Claude Code package registers these hooks. Each runs
 `tedix hooks <name>` behind a guard: when the `tedix` command is not installed,
 the hook exits 0 with no output, so Claude Code shows no error. With the CLI,
 each hook still does nothing until you opt in to its feature.
@@ -169,7 +169,6 @@ each hook still does nothing until you opt in to its feature.
 | `UserPromptSubmit` (background)                                                                                          | `capture-reply`  | Decision capture: sends your redacted reply, bounded to 6,000 characters, and uploads each message you type for your private request ledger.                                                       |
 | `Stop` (background)                                                                                                      | `capture-stop`   | Decision capture: sends the turn's redacted final message, bounded to 6,000 characters, as a question in your organization. Also uploads the turn and its activity digest for your request ledger. |
 | `Stop` (background, `asyncRewake`, up to four hours)                                                                     | `await-input`    | Decision capture: wakes the session with your Tedix OS answer or an automatic tedi reply.                                                                                                          |
-| `Stop` (up to 320 seconds)                                                                                               | `await-input`    | Codex only. It is registered when you install from the marketplace and exits at once in Claude Code.                                                                                               |
 | `UserPromptSubmit`, `PostToolUse`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SessionEnd` (background) | `status`         | Turn status: a local status line and macOS notification; with a profile, sends the state, session ID, repo/branch and a 160-character summary.                                                     |
 
 Opt in to the context reads with a repository binding or

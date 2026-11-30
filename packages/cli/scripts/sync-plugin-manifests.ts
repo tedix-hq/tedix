@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_MANIFESTS, hostManifest } from "./plugin-manifest";
-import { ROOT } from "./package-plugin";
+import { localHooks, ROOT } from "./package-plugin";
 
 export function syncPluginManifests(root = ROOT, check = false): void {
 	const canonical = JSON.parse(readFileSync(join(root, "plugin.json"), "utf8"));
 	const manifests = new Map<string, unknown>([
 		["listing.json", canonical.extensions["com.openai"].interface],
+		["config/claude-hooks.json", localHooks(root, "claude")],
 		...Object.entries(HOST_MANIFESTS).map(
 			([host, path]) =>
 				[path, hostManifest(root, host as keyof typeof HOST_MANIFESTS)] as [

@@ -155,29 +155,23 @@ function addFiles(
 }
 
 /** The local hooks, in the host's native form; the logic lives in the Tedix CLI. */
-function localHooks(root: string, host: Host): any {
+export function localHooks(root: string, host: Host): any {
 	const hooks = readJson(root, "config/host-hooks.json");
-	// The same wait uses background rewake in Claude and a Stop continuation in Codex.
-	const shipped = (handler: any): boolean =>
-		hookName(handler.command) === "await-input"
-			? (handler.asyncRewake === true) === (host === "claude")
-			: host === "claude" || handler.asyncRewake !== true;
-	for (const [event, definitions] of Object.entries<any[]>(hooks.hooks)) {
-		for (const definition of definitions)
-			definition.hooks = definition.hooks.filter(shipped);
-		hooks.hooks[event] = definitions.filter(
-			(definition) => definition.hooks.length,
-		);
-	}
 	for (const [event, definitions] of Object.entries<any[]>(hooks.hooks))
 		for (const definition of definitions)
 			for (const handler of definition.hooks) {
-				if (!hookName(handler.command))
+				const name = hookName(handler.command);
+				if (!name)
 					throw new Error(
 						"Unsupported hook command; review the host adapter before packaging",
 					);
 				// Shell form: the guard needs a shell to test for the CLI.
 				if (host === "claude") delete handler.additionalContextLimit;
+				if (host === "claude" && event === "Stop" && name === "await-input") {
+					handler.command = `${HOOK_GUARD}tedix hooks await-input --host claude-code`;
+					handler.timeout = 14460;
+					handler.asyncRewake = true;
+				}
 				// Codex runs SessionEnd hooks synchronously within 3 seconds and
 				// warns about anything else, which hides whether they are trusted.
 				if (host !== "claude" && event === "SessionEnd") {
@@ -301,9 +295,6 @@ export function packageFiles(
 				"This local artifact includes opt-in context hooks, opt-in decision capture and an opt-in turn-status reporter, run by the installed Tedix CLI, and contains no credentials or copied tokens.",
 			);
 		paths.push(".mcp.json");
-		const claude = hostManifest(root, "claude");
-		delete claude.hooks;
-		files.set(".claude-plugin/plugin.json", json(claude));
 		files.set("hooks/hooks.json", json(localHooks(root, "openai")));
 		// The portable extension is authoritative. Mirror its complete overlay,
 		// rather than rely on an older compatibility manifest being merged.

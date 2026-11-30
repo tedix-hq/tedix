@@ -29,8 +29,13 @@ and verify its account and organization; do not disable it to force plugin names
    Never request, print, copy, or store a token, cookie, or password. For access
    changes, use the host's connection management and fresh consent; do not invent
    a Tedix management URL or claim a reauthorization changed every tool.
-   After connection, inspect the tools the host actually provides. On the
-   directory surface, call `get_profile` and `get_connection_info`; then make
+   After connection, inspect the tools the host actually provides. In Claude
+   Code, if the plugin server is connected and `code` isn't visible, run
+   ToolSearch with `select:mcp__plugin_tedix_tedix__code`. If a different
+   Tedix connector won address deduplication, search for its exact tool name.
+   If `code` is still missing, report the connected server and visible tools.
+   Use the CLI only if that separate connection is authorized for the task.
+   On the directory surface, call `get_profile` and `get_connection_info`; then make
    one bounded read with an explicit tool such as `list_work_items`. On Connect,
    call `codemode.__runtime()` through `code`, then discover and call the exact
    read-only operation. Never infer the account from a stale host nickname or

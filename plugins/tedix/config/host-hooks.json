@@ -69,16 +69,6 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "command -v tedix >/dev/null 2>&1 || exit 0; tedix hooks await-input --host claude-code",
-						"timeout": 14460,
-						"asyncRewake": true
-					}
-				]
-			},
-			{
-				"hooks": [
-					{
-						"type": "command",
 						"command": "command -v tedix >/dev/null 2>&1 || exit 0; tedix hooks await-input --host codex",
 						"timeout": 320
 					}

@@ -19,5 +19,5 @@
 		"mcp",
 		"task-management"
 	],
-	"hooks": "./config/host-hooks.json"
+	"hooks": "./config/claude-hooks.json"
 }

@@ -145,6 +145,7 @@ import {
 } from "./mcp-events-routes";
 import { getAllowedMcpOrigins, normalizeOrigin } from "./mcp-origin";
 import {
+	compactCodeModeTools,
 	extractDirectToolCallArguments,
 	extractDirectlyCalledCodeModeNamespaces,
 	extractRequestedCodeModeNamespaces,
@@ -311,6 +312,7 @@ export async function handleMcpRequest(
 		env,
 		interactionEventsEnabled,
 		connectionAppSlug,
+		multiOrgResource,
 	);
 	if (compactResponse) return compactResponse;
 	// Use let — tool merging below builds a per-request copy without mutating the cache.
@@ -806,7 +808,14 @@ export async function handleMcpRequest(
 			bootstrapContext.loadedTools.set(tool.toolId, tool);
 		const info = {
 			...buildBootstrapInfo(bootstrapContext, cachedData.tools),
-			toolCount: 1,
+			toolCount:
+				multiOrgResource && resolvedApp.metadata?.mcpConfig?.codeMode === true
+					? compactCodeModeTools(
+							resolvedApp,
+							request.headers,
+							connectionAppSlug,
+						).length
+					: 1,
 			fastPath: "bootstrap",
 		};
 		return jsonRpcEnvelopeResponse(

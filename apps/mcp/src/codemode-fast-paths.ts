@@ -380,6 +380,7 @@ export async function maybeHandleCodeModeCompactMcp(
 	env: CloudflareEnv,
 	interactionEventsEnabled = false,
 	connectionAppSlug = resolvedApp.app.slug,
+	crossOrganizationConnect = false,
 ): Promise<Response | null> {
 	if (request.method !== "POST") return null;
 	if (resolvedApp.metadata?.mcpConfig?.codeMode !== true) return null;
@@ -444,11 +445,12 @@ export async function maybeHandleCodeModeCompactMcp(
 	}
 
 	if (method === "tools/list") {
-		// Only explicitly configured native widget tools need the hydrated
-		// session surface; by default Code Mode lists `code` alone.
+		// Connect lists its outer tools without an organization registry. An
+		// Apps declaration alone cannot make scoped widgets available there.
 		const nativeToolNames =
 			resolvedApp.metadata?.mcpConfig?.codeModeNativeTools;
 		if (
+			!crossOrganizationConnect &&
 			clientSupportsMcpApps(body) &&
 			Array.isArray(nativeToolNames) &&
 			nativeToolNames.length > 0 &&

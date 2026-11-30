@@ -58,8 +58,8 @@ For the default OpenAI artifact, root `plugin.json` owns the canonical `tedix` i
 recorded passes. The current plugin version is the `version` field in
 [`plugin.json`](plugin.json); the host reports the installed one. The default cloud
 artifact contains the manifest, portable MCP connection, skills and assets.
-`--local` adds the opt-in `hooks/hooks.json` and host compatibility files to
-the same plugin identity. The hooks contain no scripts: each runs
+`--local` adds opt-in hooks for Codex. Use `--host claude --local` for a Claude
+Code package with its own Stop handler. Each hook runs
 `tedix hooks <name>` in the installed Tedix CLI, which is their only
 requirement, and exits silently when that CLI is not installed. Neither
 artifact contains app registrations or credentials.
@@ -132,11 +132,14 @@ Use these requests to check host discovery after packaging:
 | `tedix-workspace-output` | “Create a report in our Tedix Workspace”; “Update that Tedix sheet” | “Edit this local DOCX”    |
 | `tedix-factory`          | “Build a factory”; “Tune this factory's delivery cadence”           | “Schedule one local task” |
 
-On a local Codex or Claude Code host, use the installed `tedix` CLI and run
-`tedix auth status` before a live call. In a host without a local shell, use
-its authenticated Tedix MCP connection. The owner completes browser sign-in
-and consent; agents never request or store a copied token. Select a workspace
-per command with `-w <workspace>` instead of changing the saved default.
+Use the host's authenticated Tedix MCP connection for remote work. In Claude
+Code, if the installed Tedix plugin's `code` tool isn't visible, use ToolSearch
+with `select:mcp__plugin_tedix_tedix__code`. Follow
+[`tedix-connect`](skills/tedix-connect/SKILL.md) if the tool is still missing.
+Use the CLI when the task needs local automation, repository policy requires
+it, or the native tool is unavailable and the user has authorized CLI access.
+Check the CLI's separate grant with `tedix -w <workspace> auth status`.
+The owner completes browser sign-in and consent.
 
 The Work execution procedure ships with
 [tedix-resume-work](skills/tedix-resume-work/SKILL.md) and its bundled lifecycle

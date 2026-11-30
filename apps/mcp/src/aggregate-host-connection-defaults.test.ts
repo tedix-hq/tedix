@@ -1135,6 +1135,8 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 			mcpConfig: {
 				codeMode: true,
 				multiOrgConsent: true,
+				authMode: "authenticated",
+				codeModeNativeTools: ["get_info", "get_profile"],
 				sidebarApp: {
 					title: "Sample",
 					tabs: [{ id: "deck", label: "Deck", tool: "show_deck" }],
@@ -1155,39 +1157,66 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 				},
 			],
 		};
-		const response = await handleMcpRequest(
-			new Request("https://connect.mcp.example/mcp", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"x-tedix-auth-type": "oauth",
-					"x-tedix-auth-user-id": "sample-user",
-					"x-tedix-auth-org-id": "sample-hosting-org",
-					"x-tedix-auth-scopes": "mcp:work.read",
-				},
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: 1,
-					method: "tools/call",
-					params: { name: "get_info", arguments: {} },
+		const request = (method: string, params = {}) =>
+			handleMcpRequest(
+				new Request("https://connect.mcp.example/mcp", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"MCP-Protocol-Version": "2026-07-28",
+						"Mcp-Method": method,
+						...(method === "tools/call" ? { "Mcp-Name": "get_info" } : {}),
+						"x-tedix-auth-type": "oauth",
+						"x-tedix-auth-user-id": "sample-user",
+						"x-tedix-auth-org-id": "sample-hosting-org",
+						"x-tedix-auth-scopes": "mcp:work.read",
+					},
+					body: JSON.stringify({
+						jsonrpc: "2.0",
+						id: 1,
+						method,
+						params: {
+							...params,
+							_meta: {
+								"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+								"io.modelcontextprotocol/clientCapabilities": {
+									extensions: { "io.modelcontextprotocol/ui": {} },
+								},
+							},
+						},
+					}),
 				}),
-			}),
-			{
-				...appResponse(host),
-				metadata: {
-					mcpConfig: host.mcpConfig,
-					capabilities: { cart: { enabled: true } },
-				},
-			} as unknown as Parameters<typeof handleMcpRequest>[1],
-			createEnv(),
-			createExecutionContext(),
-			selection,
-		);
+				{
+					...appResponse(host),
+					metadata: {
+						mcpConfig: host.mcpConfig,
+						capabilities: { cart: { enabled: true } },
+					},
+				} as unknown as Parameters<typeof handleMcpRequest>[1],
+				createEnv(),
+				createExecutionContext(),
+				selection,
+			);
+		const listing = await request("tools/list");
+		expect(listing.status).toBe(200);
+		const { result } = (await listing.json()) as {
+			result: { tools: { name: string }[] };
+		};
+		expect(result.tools.map((tool) => tool.name)).toEqual([
+			"code",
+			"get_info",
+			"get_profile",
+		]);
+		const response = await request("tools/call", {
+			name: "get_info",
+			arguments: {},
+		});
 		expect(response.status).toBe(200);
 		const body = (await response.json()) as {
 			result: { structuredContent: Record<string, unknown> };
 		};
 		expect(body.result.structuredContent).toMatchObject({
+			toolCount: result.tools.length,
 			capabilities: { cart: { enabled: true } },
 			nativeContext: null,
 			nativeCatalog: { status: "unavailable", search: null, describe: null },

@@ -371,12 +371,7 @@ describe("plugin packager", () => {
 		expect(
 			new Set([...local.keys()].filter((name) => !cloud.has(name))),
 		).toEqual(
-			new Set([
-				".mcp.json",
-				".claude-plugin/plugin.json",
-				".codex-plugin/plugin.json",
-				"hooks/hooks.json",
-			]),
+			new Set([".mcp.json", ".codex-plugin/plugin.json", "hooks/hooks.json"]),
 		);
 		const hooks = decode(local, "hooks/hooks.json").hooks;
 		expect(decode(local, "mcp.json").mcpServers.tedix.url).toBe(
@@ -429,7 +424,7 @@ describe("plugin packager", () => {
 	});
 
 	test("prompt context fits the limit both installed plugins declare", () => {
-		// Installed Claude plugins run the source hooks.json; Codex runs the package.
+		// The Codex source and packaged hook both declare the context limit.
 		const declared = [
 			JSON.parse(readFileSync(join(ROOT, "config/host-hooks.json"), "utf8"))
 				.hooks,
