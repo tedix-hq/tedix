@@ -49,13 +49,13 @@ export async function attachConversationArtifactPin(
 
 export async function listConversationArtifactPins(
 	db: DbQueryClient,
-	input: { organizationId: string; conversationId: string },
+	input: { organizationId: string; conversationId: string; limit?: number },
 ): Promise<KernelConversationArtifactPin[]> {
 	const kernelConversationArtifactPins = coreTable(
 		db,
 		d1KernelConversationArtifactPins,
 	);
-	return db
+	const query = db
 		.select()
 		.from(kernelConversationArtifactPins)
 		.where(
@@ -65,6 +65,7 @@ export async function listConversationArtifactPins(
 			),
 		)
 		.orderBy(asc(kernelConversationArtifactPins.replayName));
+	return input.limit === undefined ? query : query.limit(input.limit);
 }
 
 export async function detachConversationArtifactPin(

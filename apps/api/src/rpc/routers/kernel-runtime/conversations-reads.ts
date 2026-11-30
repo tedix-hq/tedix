@@ -67,6 +67,7 @@ import {
 	purgeKernelConversation,
 } from "@tedix/db/queries/kernel-conversations";
 import { cleanupExactKernelToolResults } from "../../../services/kernel-tool-result-retention";
+import { readWorkspaceConversationProjection } from "../../../services/workspace-conversation-projection";
 import {
 	attachConversationCapability,
 	ConversationCapabilityConflictError,
@@ -275,16 +276,25 @@ export const listConversationArtifactPinsRoute =
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
+			const conversation = await ensureHomeConversationAccess(context, {
 				conversationId: input.conversationId,
 				organizationId,
 				required: "read",
 			});
+			const projection = await readWorkspaceConversationProjection(
+				context,
+				conversation,
+				true,
+			);
 			return {
-				pins: await readConversationArtifactPins(context.db, {
-					organizationId,
-					conversationId: input.conversationId,
-				}),
+				pins: await readConversationArtifactPins(
+					context.db,
+					{
+						organizationId,
+						conversationId: input.conversationId,
+					},
+					projection?.pins,
+				),
 			};
 		});
 

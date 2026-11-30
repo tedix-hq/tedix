@@ -170,6 +170,20 @@ export class InternalEntrypoint
 			? log.organizationLogCheckpoints(organizationId, query)
 			: { status: "not_live" as const };
 	}
+	readKernelConversationProjection(
+		scope: WorkspaceScope,
+		input: { conversationId: string; userId: string; includePins: boolean },
+	) {
+		if (
+			this.env.WORKSPACE_CONVERSATION_PILOT !==
+			JSON.stringify([scope.organizationId, scope.workspaceId])
+		)
+			return "disabled" as const;
+		return stubFor(this.env, scope).readKernelConversationProjection(
+			scope,
+			input,
+		);
+	}
 	async rehearseStorageRecovery(
 		organizationId: string,
 		agentId: string,

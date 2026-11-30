@@ -1,5 +1,6 @@
 import { requireOrgId } from "../../org-scope";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import { readWorkspaceConversationProjection } from "../../../services/workspace-conversation-projection";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import type { HarnessSubjectVersion } from "@tedix/api-contract/schemas/harness-version";
 import type {
@@ -619,14 +620,22 @@ export async function listKernelConversationsFromIndex(
 			? Math.min(input.limit * 5, 500)
 			: input.limit;
 	const exact = input.list.conversationId
-		? await getKernelConversation(context.db, {
+		? await ensureHomeConversationAccess(context, {
 				organizationId: input.organizationId,
 				conversationId: input.list.conversationId,
+				required: "read",
 			})
 		: undefined;
+	const selected =
+		exact &&
+		(!input.list.workspaceId || exact.workspaceId === input.list.workspaceId) &&
+		!exact.deletedAt
+			? ((await readWorkspaceConversationProjection(context, exact))
+					?.conversation ?? exact)
+			: undefined;
 	const rows = input.list.conversationId
-		? exact
-			? [exact]
+		? selected
+			? [selected]
 			: []
 		: await selectKernelConversationIndexPage(context.db, {
 				organizationId: input.organizationId,
@@ -635,6 +644,35 @@ export async function listKernelConversationsFromIndex(
 				workspaceId: input.list.workspaceId,
 				includeArchived: input.list.includeArchived,
 			});
+	const authorizedWorkspaceConversations = new Set<string>();
+	for (const row of rows) {
+		if (
+			!row.workspaceId ||
+			row.deletedAt ||
+			isEphemeralHomeConversation(row.conversationId)
+		)
+			continue;
+		if (!input.list.conversationId) {
+			try {
+				const current = await ensureHomeConversationAccess(context, {
+					organizationId: input.organizationId,
+					conversationId: row.conversationId,
+					required: "read",
+				});
+				if (current?.workspaceId !== row.workspaceId || current.deletedAt)
+					continue;
+			} catch (error) {
+				if (
+					error instanceof Error &&
+					"code" in error &&
+					(error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
+				)
+					continue;
+				throw error;
+			}
+		}
+		authorizedWorkspaceConversations.add(row.conversationId);
+	}
 	const matches = new Map<string, string>();
 	if (input.list.search) {
 		for (let start = 0; start < rows.length; start += 50) {
@@ -642,7 +680,10 @@ export async function listKernelConversationsFromIndex(
 				.slice(start, start + 50)
 				.filter(
 					(row) =>
-						!row.deletedAt && !isEphemeralHomeConversation(row.conversationId),
+						!row.deletedAt &&
+						!isEphemeralHomeConversation(row.conversationId) &&
+						(!row.workspaceId ||
+							authorizedWorkspaceConversations.has(row.conversationId)),
 				)
 				.map((row) => row.conversationId);
 			if (!conversationIds.length) continue;
@@ -696,6 +737,11 @@ export async function listKernelConversationsFromIndex(
 	let stoppedEarly = false;
 	for (const row of rows) {
 		lastConsumed = row;
+		if (
+			row.workspaceId &&
+			!authorizedWorkspaceConversations.has(row.conversationId)
+		)
+			continue;
 		if (row.deletedAt || (row.archivedAt && !input.list.includeArchived))
 			continue;
 		// Ephemeral CI-smoke conversations are operational noise — never surface

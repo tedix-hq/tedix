@@ -108,19 +108,22 @@ export async function ensureHomeConversationAccess(
 		required: input.required,
 	});
 	if (decision.allowed) {
-		if (context.authType === "user") {
-			const conversation = await getKernelConversation(context.db, input);
-			if (conversation?.workspaceId) {
-				await requireWorkspaceCollaboratorAccess(
-					context,
-					conversation.workspaceId,
-					"app.chat",
-					{ collaborators: false },
+		const conversation = await getKernelConversation(context.db, input);
+		if (conversation?.workspaceId) {
+			const { workspace } = await requireWorkspaceCollaboratorAccess(
+				context,
+				conversation.workspaceId,
+				"app.chat",
+				{ collaborators: false },
+			);
+			if (workspace.organizationId !== input.organizationId) {
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"Workspace conversation not found",
 				);
 			}
-			return conversation;
 		}
-		return;
+		return conversation;
 	}
 	throw createError(
 		ErrorCodes.FORBIDDEN,

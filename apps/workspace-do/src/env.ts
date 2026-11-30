@@ -6,6 +6,8 @@ export type WorkspaceEnv = Cloudflare.Env &
 	WorkspaceModelEnv & {
 		/** Set only by the local demo launcher. */
 		LOCAL_WORKSPACE_SEED_TOKEN?: string;
+		/** JSON pair [organizationId, workspaceId] selected for the conversation pilot. */
+		WORKSPACE_CONVERSATION_PILOT?: string;
 	};
 
 export type ActorKind = "user" | "tedi" | "external_agent" | "service";

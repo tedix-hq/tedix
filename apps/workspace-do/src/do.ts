@@ -41,6 +41,15 @@ import {
 } from "./workspace-recovery-drill";
 import type { Message } from "@earendil-works/pi-ai";
 import { createDbSession } from "@tedix/db/client";
+import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
+import { listConversationArtifactPins } from "@tedix/db/queries/conversation-artifact-pins";
+import { listKernelConversationGrants } from "@tedix/db/queries/kernel-conversation-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
+import {
+	storeConversationProjection,
+	type ConversationProjection,
+} from "./conversation-projection";
 import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
@@ -2137,6 +2146,63 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	listConversations(scope: WorkspaceScope): ConversationSummary[] {
 		this.bindScope(scope);
 		return this.#listConversations(this.#events.usageByConversation());
+	}
+
+	async readKernelConversationProjection(
+		scope: WorkspaceScope,
+		input: { conversationId: string; userId: string; includePins: boolean },
+	): Promise<ConversationProjection | "disabled" | null> {
+		if (
+			this.env.WORKSPACE_CONVERSATION_PILOT !==
+			JSON.stringify([scope.organizationId, scope.workspaceId])
+		)
+			return "disabled";
+		return withWorkspaceCoreStore(this.env, this.ctx, () =>
+			this.#writeOutputs(async () => {
+				this.bindScope(scope);
+				const db = coreDb(this.env);
+				const key = {
+					organizationId: scope.organizationId,
+					conversationId: input.conversationId,
+				};
+				const conversation = await getKernelConversation(db, key);
+				if (
+					conversation?.workspaceId !== scope.workspaceId ||
+					conversation.deletedAt
+				)
+					return null;
+				const pins = input.includePins
+					? await listConversationArtifactPins(db, { ...key, limit: 201 })
+					: undefined;
+				const grants = await listKernelConversationGrants(db, {
+					...key,
+					limit: 50,
+				});
+				if (
+					!input.userId ||
+					(grants.length &&
+						!grants.some(
+							(grant) => grant.granteeDescopeUserId === input.userId,
+						))
+				)
+					return null;
+				const role = await readWorkspaceRuntimeRole(
+					coreQueryDb(this.env),
+					scope,
+					{ actorKind: "user", actorId: input.userId },
+				);
+				if (!operationAllowed(role, "app.chat")) return null;
+				if (
+					pins &&
+					(pins.length > 200 ||
+						new TextEncoder().encode(JSON.stringify(pins)).length > 100_000)
+				)
+					throw new Error("Conversation pins exceed the workspace pilot limit");
+				return this.ctx.storage.transactionSync(() =>
+					storeConversationProjection(this.#store, { conversation, pins }),
+				);
+			}),
+		);
 	}
 
 	/** The newest 200 conversations of the list, or of the archive. */
@@ -7235,6 +7301,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 /** The RPC surface other workers call; typed by hand so callers avoid deep stub inference. */
 export interface WorkspaceRpc extends DocumentTransferRuntime {
+	readKernelConversationProjection(
+		scope: WorkspaceScope,
+		input: { conversationId: string; userId: string; includePins: boolean },
+	): Promise<ConversationProjection | "disabled" | null>;
 	readOwnSchemaVersion(): {
 		objectId: string;
 		version: number;

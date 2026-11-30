@@ -59,8 +59,9 @@ export function conversationArtifactPinView(
 export async function readConversationArtifactPins(
 	db: DbClient,
 	input: { organizationId: string; conversationId: string },
+	projectedPins?: PinRow[],
 ): Promise<ConversationArtifactPin[]> {
-	const pins = await listConversationArtifactPins(db, input);
+	const pins = projectedPins ?? (await listConversationArtifactPins(db, input));
 	const views = await Promise.all(
 		pins.map(async (pin) =>
 			conversationArtifactPinView(
