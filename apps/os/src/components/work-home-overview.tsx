@@ -1,3 +1,4 @@
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { WorkLayoutRegion } from "./work-layout";
 import { ActivityOwnerOverview } from "./activity-owner-overview";
 import { PencilSimple, Pulse, SlidersHorizontal } from "@phosphor-icons/react";
@@ -239,31 +240,23 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 				slots={{
 					toolbar: (
 						<>
-							<div
-								role="group"
-								aria-label="Activity scope"
-								className="activity-toolbar flex flex-wrap items-center gap-1 border-b border-kumo-line"
-							>
-								<Button
-									size="sm"
-									variant="ghost"
-									aria-pressed={following}
+							<div className="activity-toolbar flex flex-wrap items-center gap-1 border-b border-kumo-line">
+								<SegmentedControl
+									ariaLabel="Activity scope"
 									disabled={!preferences || save.isPending}
-									onClick={() =>
-										projects.length ? choose("following") : setPick(true)
+									value={following ? "following" : "all"}
+									onValueChange={(next) =>
+										next === "all"
+											? choose("all")
+											: projects.length
+												? choose("following")
+												: setPick(true)
 									}
-								>
-									Following
-								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									aria-pressed={!following}
-									disabled={!preferences || save.isPending}
-									onClick={() => choose("all")}
-								>
-									All work
-								</Button>
+									options={[
+										{ value: "following", label: "Following" },
+										{ value: "all", label: "All work" },
+									]}
+								/>
 								<Button
 									size="sm"
 									variant="ghost"

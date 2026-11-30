@@ -142,40 +142,21 @@ function ScopedCalendarResourcePicker({
 			className="grid min-w-0 gap-3 break-words [overflow-wrap:anywhere]"
 			aria-label="Choose a connected calendar"
 		>
-			{tokenScope === "either" &&
-				(disabled ? (
-					<div className="flex flex-wrap gap-2">
-						<Button
-							type="button"
-							variant={scope === "user" ? "default" : "outline"}
-							disabled
-							aria-pressed={scope === "user"}
-						>
-							My accounts
-						</Button>
-						<Button
-							type="button"
-							variant={scope === "tenant" ? "default" : "outline"}
-							disabled
-							aria-pressed={scope === "tenant"}
-						>
-							Organization accounts
-						</Button>
-					</div>
-				) : (
-					<SegmentedControl
-						ariaLabel="Whose accounts"
-						value={scope}
-						onValueChange={(next) => {
-							setScope(next);
-							setAccountId("");
-						}}
-						options={[
-							{ value: "user", label: "My accounts" },
-							{ value: "tenant", label: "Organization accounts" },
-						]}
-					/>
-				))}
+			{tokenScope === "either" && (
+				<SegmentedControl
+					ariaLabel="Whose accounts"
+					disabled={disabled}
+					value={scope}
+					onValueChange={(next) => {
+						setScope(next);
+						setAccountId("");
+					}}
+					options={[
+						{ value: "user", label: "My accounts" },
+						{ value: "tenant", label: "Organization accounts" },
+					]}
+				/>
+			)}
 			<Text as="p" role="label">
 				Connected account
 			</Text>

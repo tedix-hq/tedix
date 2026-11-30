@@ -1,3 +1,4 @@
+import { KumoTabs } from "@/components/kumo/tabs";
 import { Eye } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -215,26 +216,17 @@ export function WorkspaceInspectionPage({
 							</PageTitle>
 						</PageHeading>
 					</PageHeader>
-					<div className="flex flex-wrap gap-2" role="group" aria-label="Show">
-						{(
-							[
-								["files", "Files"],
-								["apps", "Apps"],
-								["chat", "Chat"],
-								["activity", "Activity"],
-							] as const
-						).map(([value, label]) => (
-							<Button
-								key={value}
-								aria-pressed={tab === value}
-								variant={tab === value ? "default" : "outline"}
-								size="sm"
-								onClick={() => setTab(value)}
-							>
-								{label}
-							</Button>
-						))}
-					</div>
+					<KumoTabs
+						aria-label="Show"
+						value={tab}
+						onValueChange={(value) => setTab(value as typeof tab)}
+						tabs={[
+							{ value: "files", label: "Files" },
+							{ value: "apps", label: "Apps" },
+							{ value: "chat", label: "Chat" },
+							{ value: "activity", label: "Activity" },
+						]}
+					/>
 					{tab === "files" ? (
 						<InspectedFiles workspaceId={workspaceId} />
 					) : tab === "apps" ? (

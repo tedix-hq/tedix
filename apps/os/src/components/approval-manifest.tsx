@@ -151,21 +151,8 @@ export function ApprovalManifestActions({
 										value === "pending" ? undefined : value,
 									)
 								}
-								options={choices.filter((option) => !option.disabled)}
+								options={choices}
 							/>
-							{/* The shared control has no disabled segments; an unavailable choice stays visible as a disabled button. */}
-							{choices
-								.filter((option) => option.disabled)
-								.map((option) => (
-									<Button
-										key={option.value}
-										variant="outline"
-										disabled
-										aria-pressed={choice === option.value}
-									>
-										{option.label}
-									</Button>
-								))}
 						</div>
 					</Surface>
 				);

@@ -1,3 +1,4 @@
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
@@ -501,29 +502,22 @@ export function SkillDetailLayout() {
 								<legend className="mb-1.5 text-sm font-medium">
 									Your folders
 								</legend>
-								<div className="flex flex-wrap gap-1.5">
-									{[null, ...folders].map((folder) => {
-										const selected = (folderDraft.trim() || null) === folder;
-										return (
-											<Button
-												key={folder ?? "root"}
-												type="button"
-												size="sm"
-												variant={selected ? "default" : "outline"}
-												aria-pressed={selected}
-												onClick={() => setFolderDraft(folder ?? "")}
-											>
-												{folder === null ? (
-													"No folder"
-												) : (
-													<>
-														<FolderOpen size={14} /> {folder}
-													</>
-												)}
-											</Button>
-										);
-									})}
-								</div>
+								<SegmentedControl
+									ariaLabel="Your folders"
+									value={folderDraft.trim() || ""}
+									onValueChange={setFolderDraft}
+									options={[
+										{ value: "", label: "No folder" },
+										...folders.map((folder) => ({
+											value: folder,
+											label: (
+												<>
+													<FolderOpen size={14} /> {folder}
+												</>
+											),
+										})),
+									]}
+								/>
 							</fieldset>
 						) : null}
 						<div className="grid gap-1.5">

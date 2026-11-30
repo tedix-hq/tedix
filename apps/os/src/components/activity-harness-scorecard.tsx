@@ -1,3 +1,4 @@
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
@@ -12,7 +13,6 @@ import {
 	TableRow,
 } from "./kumo/table";
 import { Text } from "./kumo/text";
-import { Button } from "./kumo/button";
 
 const compact = new Intl.NumberFormat("en", {
 	notation: "compact",
@@ -58,19 +58,15 @@ export function ActivityHarnessScorecard({
 	const window = history?.windows.find((window) => window.days === days);
 	return (
 		<section aria-label="Agent scorecard" className="grid min-w-0 gap-2">
-			<div className="flex gap-2" role="group" aria-label="Scorecard period">
-				{([7, 30] as const).map((period) => (
-					<Button
-						key={period}
-						size="sm"
-						variant={days === period ? "secondary" : "ghost"}
-						aria-pressed={days === period}
-						onClick={() => setDays(period)}
-					>
-						{period} days
-					</Button>
-				))}
-			</div>
+			<SegmentedControl
+				ariaLabel="Scorecard period"
+				value={String(days) as "7" | "30"}
+				onValueChange={(next) => setDays(next === "7" ? 7 : 30)}
+				options={[
+					{ value: "7", label: "7 days" },
+					{ value: "30", label: "30 days" },
+				]}
+			/>
 			{failed && (
 				<WorkReadFailure
 					title="Agent scorecard unavailable"

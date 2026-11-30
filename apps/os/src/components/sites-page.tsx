@@ -1,3 +1,4 @@
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { useStore } from "@tanstack/react-form";
 import { Input } from "@/components/kumo/input";
 import type { CmsTemplateSlug } from "@tedix/api-contract/schemas/cms-template";
@@ -431,22 +432,15 @@ export function SitesPage() {
 					className="@container grid w-full max-w-3xl min-w-0 gap-4 p-4 sm:p-5"
 				>
 					<SectionTitle>New site</SectionTitle>
-					<div className="flex gap-2">
-						<Button
-							type="button"
-							aria-pressed={siteType === "website"}
-							onClick={() => setSiteType("website")}
-						>
-							Website
-						</Button>
-						<Button
-							type="button"
-							aria-pressed={siteType === "docs"}
-							onClick={() => setSiteType("docs")}
-						>
-							Documentation
-						</Button>
-					</div>
+					<SegmentedControl
+						ariaLabel="Site type"
+						value={siteType}
+						onValueChange={setSiteType}
+						options={[
+							{ value: "website", label: "Website" },
+							{ value: "docs", label: "Documentation" },
+						]}
+					/>
 					{siteType === "docs" ? (
 						<GitHubDocsForm onClose={() => setCreateOpen(false)} />
 					) : (

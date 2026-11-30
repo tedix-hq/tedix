@@ -1,3 +1,4 @@
+import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
 import "./output-views.css";
 import { CaretDown, CaretUp, Table } from "@phosphor-icons/react";
 import type {
@@ -306,25 +307,23 @@ export function WorkbookView({
 					{/* Tabs live INSIDE the page, as they do in the editor: the grid
 					    scrolls beneath them and the page stays one object. */}
 					<div className="sheet-footer">
-						<div
+						<Tabs
+							value={sheet.id}
+							onValueChange={(id) => openSheet(id)}
 							className="sheet-tab-strip"
-							role="group"
-							aria-label="Workbook sheets"
 						>
-							{workbook.sheets.map((candidate) => (
-								<Button
-									key={candidate.id}
-									type="button"
-									variant="ghost"
-									size="xs"
-									className="sheet-tab !h-full"
-									aria-pressed={candidate.id === sheet.id}
-									onClick={() => openSheet(candidate.id)}
-								>
-									{candidate.name}
-								</Button>
-							))}
-						</div>
+							<TabsList aria-label="Workbook sheets" variant="filter">
+								{workbook.sheets.map((candidate) => (
+									<TabsTrigger
+										key={candidate.id}
+										value={candidate.id}
+										className="sheet-tab"
+									>
+										{candidate.name}
+									</TabsTrigger>
+								))}
+							</TabsList>
+						</Tabs>
 						<span className="sheet-status type-tedix-label" aria-live="polite">
 							{empty
 								? "Empty"

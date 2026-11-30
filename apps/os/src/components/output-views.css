@@ -981,7 +981,7 @@
 	color: var(--tedix-sheet-muted) !important;
 }
 
-.sheet-tab[aria-pressed="true"] {
+.sheet-tab[aria-selected="true"] {
 	color: var(--tedix-sheet-ink) !important;
 }
 
@@ -989,7 +989,7 @@
 	border-right: 1px solid var(--tedix-sheet-rule) !important;
 }
 
-.sheet-read-page .sheet-tab[aria-pressed="true"] {
+.sheet-read-page .sheet-tab[aria-selected="true"] {
 	background:
 		linear-gradient(var(--color-kumo-focus), var(--color-kumo-focus)) top / 100%
 			2px no-repeat,

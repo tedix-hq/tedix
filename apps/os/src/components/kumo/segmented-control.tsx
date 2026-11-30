@@ -12,6 +12,8 @@ type SegmentedOption<Value extends string> = {
 	ariaLabel?: string;
 	/** Drawn before the label. */
 	icon?: ReactNode;
+	/** Stays visible but cannot be chosen. */
+	disabled?: boolean;
 };
 
 /** An icon segment: the label is its accessible name and tooltip. */
@@ -19,6 +21,7 @@ type IconSegmentedOption<Value extends string> = {
 	value: Value;
 	label: string;
 	icon: ReactNode;
+	disabled?: boolean;
 };
 
 type SegmentedControlProps<Value extends string> = {
@@ -26,6 +29,8 @@ type SegmentedControlProps<Value extends string> = {
 	onValueChange: (value: Value) => void;
 	ariaLabel: string;
 	className?: string;
+	/** Disables every segment; the selection stays visible. */
+	disabled?: boolean;
 	compact?: boolean;
 	/** Stretch to the container width with equal-width segments. */
 	fill?: boolean;
@@ -66,6 +71,7 @@ function SegmentedControl<Value extends string>({
 	fill = false,
 	tabBar = false,
 	iconOnly = false,
+	disabled = false,
 }: SegmentedControlProps<Value>) {
 	const groupRef = useRef<HTMLDivElement>(null);
 	// A narrow row scrolls the segments; keep the selected one in sight when the
@@ -106,6 +112,7 @@ function SegmentedControl<Value extends string>({
 				const next = groupValue[0];
 				if (next !== undefined && next !== value) onValueChange(next);
 			}}
+			disabled={disabled}
 			value={[value]}
 		>
 			{options.map((option) => {
@@ -146,6 +153,7 @@ function SegmentedControl<Value extends string>({
 								/>
 							)
 						}
+						disabled={option.disabled}
 						value={option.value}
 					>
 						{iconOnly ? option.icon : option.label}
