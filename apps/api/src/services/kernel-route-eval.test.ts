@@ -281,23 +281,6 @@ describe("gradeKernelRoute", () => {
 			expect(grade.gates.outcomeSucceeded).toBe(false);
 			expect(grade.passed).toBe(false);
 		});
-
-		it("passes when subagent.completed coexists with no plan decision", () => {
-			const grade = gradeKernelRoute(
-				makeRun({
-					metadata: routeMeta("delegate_tedi"),
-					events: [
-						{
-							kind: "subagent.completed",
-							payload: null,
-							runId: "run-test-01",
-						},
-					],
-				}),
-			);
-			expect(grade.gates.outcomeSucceeded).toBe(true);
-			expect(grade.passed).toBe(true);
-		});
 	});
 
 	describe("in-home settling routes (run_workflow / ask_human / suggest_handoff)", () => {

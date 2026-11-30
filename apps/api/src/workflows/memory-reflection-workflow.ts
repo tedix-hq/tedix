@@ -1061,7 +1061,7 @@ export function buildCapabilityEvidenceLines(
 }
 
 /** Pure prompt builder — tiny, bounded by the line/objective caps above. */
-export function buildCapabilityDistillationPrompt(input: {
+function buildCapabilityDistillationPrompt(input: {
 	tediName: string;
 	passed: number;
 	total: number;

@@ -6,20 +6,17 @@ import {
 } from "./inbox-wake-recovery";
 
 describe("resolveInboxWakeDelayMs", () => {
-	it("defaults to a sub-second coordination debounce", () => {
-		expect(resolveInboxWakeDelayMs(undefined)).toBe(
-			DEFAULT_INBOX_WAKE_DELAY_MS,
-		);
-	});
-
 	it("accepts an explicit bounded integer", () => {
 		expect(resolveInboxWakeDelayMs("400")).toBe(400);
 	});
 
-	it("clamps unsafe values and rejects malformed input", () => {
+	it("clamps unsafe values and defaults on missing or malformed input", () => {
 		expect(resolveInboxWakeDelayMs("0")).toBe(100);
 		expect(resolveInboxWakeDelayMs("99999")).toBe(5_000);
 		expect(resolveInboxWakeDelayMs("250ms")).toBe(DEFAULT_INBOX_WAKE_DELAY_MS);
+		expect(resolveInboxWakeDelayMs(undefined)).toBe(
+			DEFAULT_INBOX_WAKE_DELAY_MS,
+		);
 	});
 });
 

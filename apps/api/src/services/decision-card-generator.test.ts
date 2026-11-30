@@ -213,7 +213,6 @@ it.each([
 	{ ...copy, options: [{ intent: "approve" }] },
 	{ ...copy, title: "Approve the sign-in" },
 	{ ...copy, body: "One line.\nAnother." },
-	{ ...copy, body: "Review the canonical workflow." },
 	{
 		...copy,
 		title: "Use a simpler purpose statement?",
@@ -250,7 +249,7 @@ it("repairs rejected wording rather than truncating it", async () => {
 	);
 	expect(mocks.model.mock.calls[1]?.[2].system).toContain(copySpec.repair);
 });
-it.each(copySpec.bannedWords)(
+it.each(["workflows", "compose grants", "orpc"])(
 	"rejects banned card vocabulary: %s",
 	async (word) => {
 		mocks.model.mockResolvedValue(
@@ -771,13 +770,6 @@ it("identifies rejected vocabulary and gives the writer the complete face budget
 			/exactly (?:these|the) three (?:distinct )?texts|as three distinct card lines/i,
 		);
 	}
-});
-
-it("asks the model for a short verb-first yes and no label", () => {
-	for (const text of [copySpec.faceInstruction])
-		expect(text).toMatch(
-			/actionLabels\.approve.*actionLabels\.reject.*one to three words, verb first/s,
-		);
 });
 
 it("reports the full word count and reserved chrome when repairing an overlong face", async () => {

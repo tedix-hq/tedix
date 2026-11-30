@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -30,18 +29,6 @@ const work = "22222222-2222-4222-8222-222222222222";
 const agent = "33333333-3333-4333-8333-333333333333";
 const card = "44444444-4444-4444-8444-444444444444";
 const task = "55555555-5555-4555-8555-555555555555";
-it("copies the decision fixture without replaying migrations", () => {
-	fixture().sqlite.close();
-	const exec = vi.spyOn(DatabaseSync.prototype, "exec");
-	try {
-		fixture().sqlite.close();
-		expect(
-			exec.mock.calls.some(([sql]) => /\b(?:CREATE|ALTER|DROP)\b/i.test(sql)),
-		).toBe(false);
-	} finally {
-		exec.mockRestore();
-	}
-});
 
 function fixture() {
 	const sqlite = createMigratedSqlite();

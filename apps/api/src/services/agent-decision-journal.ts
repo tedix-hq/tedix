@@ -83,7 +83,7 @@ import {
 type LearningActor = ReturnType<typeof observedLearningActor>;
 
 /** Same surface the learning-feed miner groups agent mistakes on. */
-export const AGENT_MISTAKE_SURFACE = "work_fix";
+const AGENT_MISTAKE_SURFACE = "work_fix";
 const JOURNAL_PRODUCER = "agent-decision-journal";
 const EDGE_SOURCE = "agent_decision";
 const MAX_BACKDATE_MS = 30 * 86_400_000;

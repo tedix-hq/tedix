@@ -23,14 +23,12 @@ import {
 } from "@tedix/api-contract/schemas/agent-decisions";
 import type { BaseContext } from "../rpc/orpc";
 import {
-	AGENT_MISTAKE_SURFACE,
 	agentDecisionFeed,
 	listAgentDecisions,
 	recordAgentDecision,
 	recordAgentDecisionOutcome,
 	runAgentDecisionMorningReview,
 } from "./agent-decision-journal";
-import { WORK_FIX_LEARNING_SURFACE } from "./learning-feed-miner";
 
 const ORG = "00000000-0000-4000-8000-0000000000aa";
 const WORK = "00000000-0000-4000-8000-0000000000bb";
@@ -291,7 +289,6 @@ describe("agent decision journal", () => {
 			NOW,
 		);
 		expect(outcome).toMatchObject({ correction: true, mistakeRecorded: true });
-		expect(AGENT_MISTAKE_SURFACE).toBe(WORK_FIX_LEARNING_SURFACE);
 		const events = await f.db.select().from(learningInteractionEvents);
 		expect(events.find((e) => e.surface === "work_fix")).toMatchObject({
 			eventKind: "undone",

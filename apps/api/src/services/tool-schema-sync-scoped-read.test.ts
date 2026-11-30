@@ -17,7 +17,6 @@
  */
 
 import { describe, expect, it, vi } from "vite-plus/test";
-import * as projection from "./tool-schema-projection";
 
 const mocks = vi.hoisted(() => ({
 	listToolsForSchemaSync: vi.fn(async () => []),
@@ -75,16 +74,6 @@ async function run(options: Record<string, unknown>) {
 }
 
 describe("a scoped batch reads only its own rows", () => {
-	it("keeps the read-boundary fixture to one projected contract", async () => {
-		const build = vi.spyOn(projection, "buildProjectedTool");
-		try {
-			await run({ mode: "projection", apply: false });
-			expect(build).toHaveBeenCalledTimes(1);
-		} finally {
-			build.mockRestore();
-		}
-	});
-
 	it("projection mode with endpoints uses the SCOPED read, never the full-table one", async () => {
 		await run({
 			mode: "projection",

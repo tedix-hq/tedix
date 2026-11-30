@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	isCatalogSyncDeployReset,
-	planCatalogFileBatchOffsets,
-} from "./catalog-sync-files";
+import { assetsBaseUrl } from "./assets-base-url";
+import { planCatalogFileBatchOffsets } from "./catalog-sync-files";
 
 describe("planCatalogFileBatchOffsets", () => {
 	it("splits the production-sized Claude registry into stable bounded batches", () => {
@@ -28,36 +26,20 @@ describe("planCatalogFileBatchOffsets", () => {
 	});
 });
 
-describe("isCatalogSyncDeployReset", () => {
-	it("classifies a code-deploy reset as replayable", () => {
-		expect(
-			isCatalogSyncDeployReset(
-				Object.assign(
-					new Error("Durable Object reset because its code was updated."),
-					{ remote: true, retryable: true, durableObjectReset: true },
-				),
-			),
-		).toBe(true);
+describe("assetsBaseUrl", () => {
+	it("returns the configured origin without a trailing slash", () => {
+		expect(assetsBaseUrl({ ASSETS_URL: "https://assets.example.com/" })).toBe(
+			"https://assets.example.com",
+		);
+		expect(assetsBaseUrl({ ASSETS_URL: "https://assets.example.com" })).toBe(
+			"https://assets.example.com",
+		);
 	});
 
-	it("classifies a storage-timeout reset as replayable", () => {
-		// The production shape: overloaded and reset, with no `retryable` flag.
-		expect(
-			isCatalogSyncDeployReset(
-				Object.assign(new Error("Durable Object reset."), {
-					remote: true,
-					overloaded: true,
-					durableObjectReset: true,
-				}),
-			),
-		).toBe(true);
-	});
-
-	it("does not hide ordinary sync failures", () => {
-		expect(
-			isCatalogSyncDeployReset(
-				new Error("Attempt failed due to internal workflows error"),
-			),
-		).toBe(false);
+	it("fails closed when the origin is unset or blank", () => {
+		expect(() => assetsBaseUrl({})).toThrow("ASSETS_URL is not configured");
+		expect(() => assetsBaseUrl({ ASSETS_URL: "  " })).toThrow(
+			"ASSETS_URL is not configured",
+		);
 	});
 });

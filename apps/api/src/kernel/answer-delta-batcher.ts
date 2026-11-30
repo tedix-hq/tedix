@@ -50,7 +50,7 @@ export interface AnswerDeltaBatcher {
 	end(): void;
 }
 
-export const DEFAULT_ANSWER_DELTA_FLUSH_INTERVAL_MS = 1_000;
+const DEFAULT_ANSWER_DELTA_FLUSH_INTERVAL_MS = 1_000;
 
 export function createAnswerDeltaBatcher(
 	options: AnswerDeltaBatcherOptions,

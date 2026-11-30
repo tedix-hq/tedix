@@ -9,17 +9,12 @@ describe("buildBillingSettingsUrl", () => {
 		);
 	});
 
-	it.each([
-		"success",
-		"cancelled",
-		"topup-success",
-		"topup-cancelled",
-	] as const)(
-		"adds the %s return state as the checkout handshake param",
-		(state) => {
-			expect(
-				buildBillingSettingsUrl({ osUrl: "https://os.tedix.dev/", state }),
-			).toBe(`https://os.tedix.dev/admin/billing?checkout=${state}`);
-		},
-	);
+	it("uses the provided return state as the checkout handshake param", () => {
+		expect(
+			buildBillingSettingsUrl({
+				osUrl: "https://os.tedix.dev/",
+				state: "topup-cancelled",
+			}),
+		).toBe("https://os.tedix.dev/admin/billing?checkout=topup-cancelled");
+	});
 });

@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	groupToolTestTargets,
 	splitToolTestsIntoBatches,
-	TOOL_TEST_BATCH_SIZE,
 } from "./tool-test-batching";
 
 describe("groupToolTestTargets", () => {
@@ -29,7 +28,6 @@ describe("splitToolTestsIntoBatches", () => {
 	it("splits work into independently retryable five-tool steps", () => {
 		const tools = Array.from({ length: 12 }, (_, index) => index);
 
-		expect(TOOL_TEST_BATCH_SIZE).toBe(5);
 		expect(splitToolTestsIntoBatches(tools)).toEqual([
 			[0, 1, 2, 3, 4],
 			[5, 6, 7, 8, 9],

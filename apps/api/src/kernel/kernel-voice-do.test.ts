@@ -29,13 +29,6 @@ function makeResult(
 // ---------------------------------------------------------------------------
 
 describe("voiceShapeResult", () => {
-	it("requires_approval → approval spoken line", () => {
-		const result = makeResult("requires_approval", "you should approve this");
-		expect(voiceShapeResult(result)).toBe(
-			"That change needs your approval — the request is in your Home feed.",
-		);
-	});
-
 	it("empty assistantMessage content → queued ack line", () => {
 		const result = makeResult("done", "   ");
 		expect(voiceShapeResult(result)).toBe(

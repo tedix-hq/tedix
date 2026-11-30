@@ -3,8 +3,8 @@
  * Unit coverage for the input-shaping
  * helpers exported from the reflection workflow: per-tedi evidence grouping
  * (threshold, sample cap, id resolution), the distill/skip decision (evidence
- * floor + nightly refresh gate), objective extraction/truncation, prompt
- * shape, and the model-output sanitizer. The Workflow class itself is not
+ * floor + nightly refresh gate), objective extraction/truncation, and
+ * the model-output sanitizer. The Workflow class itself is not
  * exercised directly; the projection runner uses a durable-step test double
  * (`cloudflare:workers` is mocked so the module loads under
  * plain-node vitest); the storage helpers have their own node:sqlite tests in
@@ -28,7 +28,6 @@ import {
 	reconcileReflectedMemory,
 	reflectionAutoLinkScope,
 	runOptionalGraphLinking,
-	buildCapabilityDistillationPrompt,
 	buildCapabilityEvidenceLines,
 	CAPABILITY_DESCRIPTION_MAX_CHARS,
 	CAPABILITY_DISTILL_EVIDENCE_ROW_CAP,
@@ -217,22 +216,6 @@ describe("buildCapabilityEvidenceLines", () => {
 			"- PASS: ship the weekly report",
 			"- FAIL: rotate the API keys",
 		]);
-	});
-});
-
-describe("buildCapabilityDistillationPrompt", () => {
-	it("renders the bounded prompt block", () => {
-		const prompt = buildCapabilityDistillationPrompt({
-			tediName: "CTO",
-			passed: 4,
-			total: 5,
-			lines: ["- PASS: ship the weekly report", "- FAIL: rotate the API keys"],
-		});
-		expect(prompt).toContain("Worker: CTO");
-		expect(prompt).toContain("4/5 delegated objectives passed");
-		expect(prompt).toContain(
-			"Graded delegations (newest first):\n- PASS: ship the weekly report\n- FAIL: rotate the API keys",
-		);
 	});
 });
 

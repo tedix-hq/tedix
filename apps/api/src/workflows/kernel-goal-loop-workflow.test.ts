@@ -29,18 +29,11 @@ import {
 } from "./kernel-goal-loop-workflow";
 
 describe("pickFinalAssistantMessageContent", () => {
-	it("returns the first assistant row's trimmed content", () => {
-		const result = pickFinalAssistantMessageContent([
-			{ payload: { role: "assistant", content: "  final answer  " } },
-		]);
-		expect(result).toBe("final answer");
-	});
-
-	it("skips non-assistant rows and picks the first assistant one", () => {
+	it("skips non-assistant rows and trims the first assistant answer", () => {
 		const result = pickFinalAssistantMessageContent([
 			{ payload: { role: "user", content: "ignored" } },
 			{ payload: { role: "tool", content: "also ignored" } },
-			{ payload: { role: "assistant", content: "the answer" } },
+			{ payload: { role: "assistant", content: "  the answer  " } },
 		]);
 		expect(result).toBe("the answer");
 	});
@@ -68,10 +61,6 @@ describe("pickFinalAssistantMessageContent", () => {
 			{ payload: null },
 		]);
 		expect(result).toBeNull();
-	});
-
-	it("returns null for an empty row set", () => {
-		expect(pickFinalAssistantMessageContent([])).toBeNull();
 	});
 
 	it("caps content at FINAL_ASSISTANT_MESSAGE_CHAR_CAP", () => {

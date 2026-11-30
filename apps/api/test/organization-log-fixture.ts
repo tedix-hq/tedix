@@ -23,7 +23,7 @@ interface Chain {
 	next: number;
 }
 
-export function createOrganizationLogFixture() {
+function createOrganizationLogFixture() {
 	const chains = new Map<string, Chain>();
 	const chain = (organizationId: string) => {
 		let found = chains.get(organizationId);

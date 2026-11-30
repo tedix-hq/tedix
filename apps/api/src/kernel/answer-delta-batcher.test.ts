@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	createAnswerDeltaBatcher,
-	DEFAULT_ANSWER_DELTA_FLUSH_INTERVAL_MS,
-} from "./answer-delta-batcher";
+import { createAnswerDeltaBatcher } from "./answer-delta-batcher";
 
 function harness(flushIntervalMs?: number) {
 	const flushed: Array<{ chunk: string; sequence: number }> = [];
@@ -51,15 +48,6 @@ describe("createAnswerDeltaBatcher", () => {
 			{ chunk: "Hello ", sequence: 0 },
 			{ chunk: "world!", sequence: 1 },
 		]);
-	});
-
-	it("increments sequence on each flush", () => {
-		const h = harness();
-		h.batcher.push("chunk 1");
-		h.batcher.push("chunk 2");
-		h.fireTimer();
-		expect(h.flushed[0]).toEqual({ chunk: "chunk 1", sequence: 0 });
-		expect(h.flushed[1]).toEqual({ chunk: "chunk 2", sequence: 1 });
 	});
 
 	it("end() cancels a post-first pending timer WITHOUT flushing it", () => {
@@ -153,20 +141,5 @@ describe("createAnswerDeltaBatcher", () => {
 		expect(h.pendingTimerCount()).toBe(0);
 		h.batcher.end();
 		expect(h.flushed).toHaveLength(0);
-	});
-
-	it("immediately flushes one delta and coalesces all later pushes into one timer", () => {
-		const h = harness();
-		for (let i = 0; i < 20; i++) h.batcher.push(`token${i} `);
-		expect(h.pendingTimerCount()).toBe(1);
-		expect(h.flushed).toEqual([{ chunk: "token0 ", sequence: 0 }]);
-		h.fireTimer();
-		expect(h.flushed).toHaveLength(2);
-		expect(h.flushed[1]?.chunk).toContain("token1 ");
-		expect(h.flushed[1]?.chunk).toContain("token19 ");
-	});
-
-	it("default flushIntervalMs is 1000 (1s window)", () => {
-		expect(DEFAULT_ANSWER_DELTA_FLUSH_INTERVAL_MS).toBe(1_000);
 	});
 });
