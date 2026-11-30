@@ -29,7 +29,10 @@ import {
 	buildCatalogProvider,
 	currentCatalogOrganizationId,
 } from "./codemode-catalog";
-import { namespaceGlobalsPrelude } from "./codemode-execution";
+import {
+	buildConnectPlatformGroup,
+	namespaceGlobalsPrelude,
+} from "./codemode-execution";
 import { shapeCodeModeResultForModel } from "./codemode-results";
 import {
 	enrichToolNotFoundError,
@@ -1496,6 +1499,93 @@ return result;`,
 });
 
 describe("discover.search on a multi-organization surface", () => {
+	it("discovers one platform callable and routes it only through the selected mount", async () => {
+		const organizations = ["alpha", "beta"].map((slug) => ({
+			organizationId: `org-${slug}`,
+			descopeTenantId: `tenant-${slug}`,
+			gatewaySlug: `${slug}-unified`,
+		}));
+		const rows = ["alpha", "beta"].map((slug) => {
+			const namespace = `${slug}_unified_tedix`;
+			return tool({
+				toolId: `${namespace}__list_records`,
+				config: {
+					_aggregateNamespace: namespace,
+					_multiOrgOrganizationId: `org-${slug}`,
+				},
+				inputSchema: {
+					type: "object",
+					properties: { [slug]: { type: "string" } },
+					required: [slug],
+				},
+			});
+		});
+		const context = {
+			appSlug: "connect",
+			appMetadata: { mcpConfig: { multiOrgConsent: true } },
+			loadedTools: new Map(rows.map((row) => [row.toolId, row])),
+			callerIdentity: {
+				authType: "oauth",
+				scopes: [],
+				verifiedMultiOrgOrganizations: organizations,
+			},
+		} as unknown as ServerContext;
+		const provider = buildCatalogProvider(context, undefined);
+		const tools = provider.tools as Record<
+			string,
+			{ execute: (input: unknown) => Promise<unknown> }
+		>;
+		expect(
+			await tools.list_namespaces!.execute({ countsOnly: true }),
+		).toMatchObject({ tedix: 1 });
+		expect(
+			await tools.list_namespaces!.execute({ includeTools: true }),
+		).not.toHaveProperty("beta_unified_tedix");
+		const result = await runSearch(provider, "list records", 5);
+		expect(
+			result.results
+				.filter((entry) => entry.tool === "list_records")
+				.map((entry) => entry.callable),
+		).toEqual(["tedix.list_records"]);
+		const scoped = await runSearch(provider, "list records", 5, {
+			organization: "beta",
+			includeParameters: true,
+		});
+		expect(scoped.results[0]).toMatchObject({
+			callable: "tedix.list_records",
+			organization: "org-beta",
+			parameters: {
+				required: ["organization", "args"],
+				properties: { args: { required: ["beta"] } },
+			},
+		});
+		expect(
+			await tools.describe!.execute({
+				callable: "tedix.list_records",
+				organization: "tenant-beta",
+			}),
+		).toMatchObject({ organization: "org-beta" });
+		expect(
+			await tools.describe!.execute("beta_unified_tedix.list_records"),
+		).toMatchObject({ parameters: { required: ["beta"] } });
+
+		const alpha = vi.fn(async () => "alpha");
+		const beta = vi.fn(async () => "beta");
+		const groups = new Map([
+			["alpha_unified_tedix", { fns: { list_records: alpha }, schemas: {} }],
+			["beta_unified_tedix", { fns: { list_records: beta }, schemas: {} }],
+		]);
+		const list = buildConnectPlatformGroup(context, groups)!.fns.list_records!;
+		expect(
+			await list({ organization: "tenant-beta", args: { beta: "sample" } }),
+		).toBe("beta");
+		await expect(list({ organization: "outsider", args: {} })).rejects.toThrow(
+			"not uniquely selected",
+		);
+		expect(alpha).not.toHaveBeenCalled();
+		expect(beta).toHaveBeenCalledExactlyOnceWith({ beta: "sample" });
+	});
+
 	it("validates search arguments and preserves string queries", async () => {
 		const provider = buildCatalogProvider(buildLargeServerCtx(2), undefined);
 		await expect(runSearch(provider, "", 5, { q: "list" })).rejects.toThrow(

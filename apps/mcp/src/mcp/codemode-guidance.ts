@@ -33,6 +33,11 @@ const PAID_TOOL_GUIDANCE =
 export function codeModeServerGuidance(connectionAppSlug: string): string {
 	return [
 		"## Code Mode",
+		...(connectionAppSlug === "connect"
+			? [
+					"Connect discovery: pass organization to discover.search or discover.describe for a selected organization. Call platform tools as tedix.tool({ organization, args }). For inventory, use discover.list_namespaces({ countsOnly: true }).",
+				]
+			: []),
 		"Evidence: claim only completionEvidence.supportedClaims and cite evidenceRefs. For queued work, check read_execution later for terminal evidence. When retry.blocked is true, change the arguments or plan.",
 		"Long work: for about 10 or more tool steps, use flow.run({ source, capabilities }) and check flow.status later. Save bulk output in an artifact and return its reference. Tedix CLI command: `tedix flow run --file plan.ts --watch`.",
 		"Agent-Session: if this conversation started an owner-host Agent-Session with start_external_agent_session_for_host, pass its session.id as agentSessionId on every code call; never invent one.",
@@ -68,6 +73,7 @@ export function capServerInstructions(
 export interface CodeModeDescriptionInput {
 	toolCount: number;
 	namespaceCount: number;
+	smallCatalogNamespaces?: string;
 	moduleNames: readonly string[];
 	/** Per-tool compact type declarations, inlined only when they fit. */
 	compactTypes: string;
@@ -90,6 +96,9 @@ export function buildCodeModeDescription(input: CodeModeDescriptionInput): {
 			: "";
 	const base = [
 		`Execute JavaScript to call this app's ${input.toolCount} tools across ${input.namespaceCount} namespaces.`,
+		input.smallCatalogNamespaces
+			? `Namespaces: ${input.smallCatalogNamespaces}`
+			: "",
 		"Write one async arrow function in plain JavaScript (no TypeScript, no named functions defined then called). Chain calls, branch, loop and handle errors inside it. Globals are only the provider namespaces and standard built-ins: no host, fs, require, process or external fetch; use provider tools for every side effect.",
 		`Limits: one execution may run ${Math.round(input.timeoutMs / 1000)} s of wall time. The gateway admits ${MCP_REQUEST_LIMIT.requestsPerMinute} requests per minute per caller; calls inside one execution are not counted separately, so batch them. Never sleep or poll with setTimeout: wait on a Work Item status with flow.watch, start other long work with flow.run, and check the runId in a later call.`,
 		"Find, inspect, call:",

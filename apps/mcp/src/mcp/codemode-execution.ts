@@ -1,6 +1,7 @@
 import { personalAgentAuditMetadata } from "@tedix/api-contract/utils/personal-agent-attribution";
 import { resolveToolTrustLabel } from "@tedix/mcp-shared/content-sanitize";
 import { catalogProjectionSource } from "./catalog-projection";
+import { connectPlatformMounts } from "./codemode-connect-platform";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
 import { gateDecisionMetadata } from "./gate-decision";
@@ -436,6 +437,40 @@ function lazyRecord<T>(
 		get: (_, name) =>
 			typeof name === "string" && known.has(name) ? read(name) : undefined,
 	});
+}
+
+export function buildConnectPlatformGroup(
+	server: ServerContext,
+	groups: ReadonlyMap<string, NamespaceGroup>,
+): NamespaceGroup | undefined {
+	const mounts = connectPlatformMounts(server);
+	if (!mounts) return undefined;
+	const names = new Set(
+		[...mounts.byNamespace.keys()].flatMap((namespace) =>
+			Object.keys(groups.get(namespace)?.fns ?? {}),
+		),
+	);
+	if (names.size === 0) return undefined;
+	return {
+		schemas: {},
+		fns: lazyRecord([...names], (name) => async (input) => {
+			const wrapped = recordFrom(input);
+			const target = mounts.resolve(wrapped?.organization);
+			const args = wrapped?.args === undefined ? {} : recordFrom(wrapped.args);
+			if (
+				!args ||
+				Object.keys(wrapped ?? {}).some(
+					(key) => key !== "organization" && key !== "args",
+				)
+			) {
+				throw new Error("Pass platform tool arguments inside args.");
+			}
+			const binding = groups.get(target.namespace)?.fns[name];
+			if (!binding)
+				throw new Error("Tool is unavailable in the selected organization.");
+			return binding(args);
+		}),
+	};
 }
 
 export function buildLazyNamespaceGroups(

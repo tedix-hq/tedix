@@ -30,6 +30,7 @@ import {
 import {
 	writeCodeModeLog,
 	type CodeModeExecutionRefs,
+	buildConnectPlatformGroup,
 	buildLazyNamespaceGroups,
 	buildNamespaceGroups,
 	runSerializedSideEffect,
@@ -70,6 +71,10 @@ import {
 } from "./codemode-flow";
 import { UI_NAMESPACE, buildUiProvider } from "./codemode-ui";
 import { resolveLazyCatalogProvider } from "./codemode-catalog";
+import {
+	CONNECT_PLATFORM_NAMESPACE,
+	connectPlatformMounts,
+} from "./codemode-connect-platform";
 import { extractCodeModeExecutionNamespacesFromCode } from "./code-mode-namespaces";
 import { configuredAggregateNamespaces } from "./aggregate-namespaces";
 import { evaluateMcpToolScopeAuthorization } from "./codemode-auth";
@@ -266,6 +271,13 @@ export async function registerCodeModeTools(
 		executionRefs,
 		collisionKeys,
 	);
+	const platformMounts = connectPlatformMounts(serverCtx);
+	const platformGroup = buildConnectPlatformGroup(serverCtx, namespaceGroups);
+	if (platformGroup)
+		namespaceGroups.set(CONNECT_PLATFORM_NAMESPACE, platformGroup);
+	const hiddenMounts = [...namespaceGroups].filter(([ns]) =>
+		platformMounts?.byNamespace.has(ns),
+	);
 	const appToolCount = serverCtx.loadedTools.size;
 	const quarantinedToolCount = [...collisionOwners.values()].reduce(
 		(sum, owners) => sum + owners.length,
@@ -274,11 +286,18 @@ export async function registerCodeModeTools(
 	const exposedToolCount =
 		appToolCount -
 		quarantinedToolCount +
+		Object.keys(platformGroup?.fns ?? {}).length -
+		hiddenMounts.reduce(
+			(sum, [, group]) => sum + Object.keys(group.fns).length,
+			0,
+		) +
 		UI_TOOL_COUNT +
 		CODEMODE_TOOL_COUNT +
 		FLOW_TOOL_COUNT;
 	const namespaceCount = new Set([
-		...namespaceGroups.keys(),
+		...[...namespaceGroups.keys()].filter(
+			(ns) => !platformMounts?.byNamespace.has(ns),
+		),
 		UI_NAMESPACE,
 		CODEMODE_NAMESPACE,
 		FLOW_NAMESPACE,
@@ -397,10 +416,24 @@ export async function registerCodeModeTools(
 	const compactTypes = shouldInlineCompactTypes
 		? buildCompactTypes(namespaceGroups)
 		: "";
+	const smallCatalogNamespaces =
+		shouldInlineCompactTypes && !platformMounts
+			? [
+					...[...namespaceGroups].map(
+						([ns, group]) => `${ns} (${Object.keys(group.fns).length})`,
+					),
+					`${CODEMODE_NAMESPACE} (${CODEMODE_TOOL_COUNT})`,
+					`${UI_NAMESPACE} (${UI_TOOL_COUNT})`,
+					`${FLOW_NAMESPACE} (${FLOW_TOOL_COUNT})`,
+				]
+					.join(", ")
+					.slice(0, 500)
+			: undefined;
 
 	const { description, compactTypesInlined } = buildCodeModeDescription({
 		toolCount: exposedToolCount,
 		namespaceCount,
+		smallCatalogNamespaces,
 		moduleNames,
 		compactTypes,
 		connectionAppSlug: serverCtx.connectionAppSlug ?? serverCtx.appSlug,
