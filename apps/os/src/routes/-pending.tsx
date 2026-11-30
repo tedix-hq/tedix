@@ -7,9 +7,13 @@ import { Page, PageHeader } from "@/components/kumo/page";
  * Match the workbench's single mobile pane below 960px and its 420px chat
  * pane beside the stage on desktop.
  */
-export function CanvasPending() {
+export function CanvasPending({ embedded = false }: { embedded?: boolean }) {
+	const Shell = embedded ? "div" : "main";
 	return (
-		<main aria-busy className="canvas-route-shell">
+		<Shell
+			aria-busy
+			className={embedded ? "flex w-full" : "canvas-route-shell"}
+		>
 			<div className="flex h-full min-h-0 w-full flex-1 flex-col">
 				<div className="flex h-12 shrink-0 items-center gap-3 border-kumo-line border-b px-4">
 					<Skeleton className="size-6 rounded-md" />
@@ -32,7 +36,7 @@ export function CanvasPending() {
 					</section>
 				</div>
 			</div>
-		</main>
+		</Shell>
 	);
 }
 

@@ -244,6 +244,56 @@ describe("open workspace permission changes", () => {
 		}
 	});
 
+	it("keeps the Canvas skeleton during a cold check and recovers from a failed check", async () => {
+		vi.useFakeTimers();
+		const initial = Promise.withResolvers<{ role: string }>();
+		const retry = Promise.withResolvers<{ role: string }>();
+		mocks.access
+			.mockReturnValueOnce(initial.promise)
+			.mockReturnValueOnce(retry.promise);
+		const client = new QueryClient();
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<WorkspaceAccessBoundary workspaceId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa">
+							<div>Private Canvas</div>
+						</WorkspaceAccessBoundary>
+					</QueryClientProvider>,
+				);
+			});
+			expect(container.querySelector("[aria-busy] aside")).not.toBeNull();
+			expect(container.textContent).not.toContain("Private Canvas");
+			await act(async () => {
+				initial.reject({ status: 503 });
+				await vi.advanceTimersByTimeAsync(1);
+			});
+			expect(container.querySelector("h1")?.textContent).toBe(
+				"We couldn't load this workspace",
+			);
+			const back = container.querySelector("a");
+			expect(back?.textContent).toBe("Go to workspaces");
+			expect(back?.getAttribute("href")).toBe("/workspaces");
+			const tryAgain = container.querySelector("button");
+			expect(tryAgain?.textContent).toBe("Try again");
+			await act(async () => {
+				tryAgain!.click();
+				await vi.advanceTimersByTimeAsync(1);
+			});
+			expect(container.querySelector("button")).toBe(tryAgain);
+			await act(async () => {
+				retry.resolve({ role: "build" });
+				await vi.advanceTimersByTimeAsync(1);
+			});
+			expect(container.textContent).toBe("Private Canvas");
+		} finally {
+			act(() => root.unmount());
+			client.clear();
+		}
+	});
+
 	it("keeps the refused page in place while later checks are refused too", async () => {
 		vi.useFakeTimers();
 		mocks.access.mockRejectedValue({ code: "NOT_FOUND", status: 404 });

@@ -1,7 +1,14 @@
+import { WarningCircle } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useId,
+	useRef,
+	type ReactNode,
+} from "react";
 import { disposeOsCapabilities } from "@/lib/capability-lifecycle";
-import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
@@ -10,6 +17,7 @@ import {
 	isWorkspaceAccessDenied,
 } from "@/lib/workspace-verification";
 import { osQuery } from "@/lib/os-query-options";
+import { CanvasPending } from "@/routes/-pending";
 import {
 	WORKSPACE_STREAM_FALLBACK_MS,
 	WorkspaceEventStreamProvider,
@@ -32,9 +40,8 @@ const SharedWorkspacePage = lazy(async () => ({
 export const WORKSPACE_ACCESS_CHECK_MS = 3_000;
 
 /**
- * A clear denial retires the mounted editors and chat at once. Any other
- * failed check is a connection problem: the workspace stays usable, the
- * check retries, and a small pill shows only if the retries also fail.
+ * A clear denial retires mounted editors and chat at once. A transient
+ * failure keeps an already verified workspace open while the check retries.
  */
 export function WorkspaceAccessBoundary({
 	workspaceId,
@@ -43,6 +50,7 @@ export function WorkspaceAccessBoundary({
 	workspaceId: string;
 	children: ReactNode;
 }) {
+	const retainedWorkspace = useRef<string | null>(null);
 	const streamOpen = useWorkspaceEventStream(workspaceId);
 	const access = useQuery(
 		osQuery.osCollaborators.access.queryOptions({
@@ -54,7 +62,9 @@ export function WorkspaceAccessBoundary({
 			refetchOnWindowFocus: true,
 			refetchOnReconnect: true,
 			retry: (failures, error) =>
-				!isWorkspaceAccessDenied(error) && failures < 3,
+				retainedWorkspace.current === workspaceId &&
+				!isWorkspaceAccessDenied(error) &&
+				failures < 3,
 			retryDelay: (attempt) => Math.min(8_000, 1_000 * 2 ** attempt),
 		}),
 	);
@@ -68,7 +78,6 @@ export function WorkspaceAccessBoundary({
 		: access.isFetchedAfterMount &&
 			access.data !== undefined &&
 			access.data.role !== "build";
-	const retainedWorkspace = useRef<string | null>(null);
 	// A refused check with nothing loaded goes back to "pending" on every
 	// recheck. The refused page stays up through those rechecks, or it would
 	// blink and reopen every few seconds; only a verified check replaces it.
@@ -86,18 +95,25 @@ export function WorkspaceAccessBoundary({
 	}, [denied, verified, workspaceId]);
 	if (denied || (!verified && refusedWorkspace.current === workspaceId))
 		return (
-			<Suspense
-				fallback={
-					<LoadingArea className="h-60" label="Opening shared workspace" />
-				}
-			>
+			<Suspense fallback={<CanvasPending embedded />}>
 				<SharedWorkspacePage workspaceId={workspaceId} />
 			</Suspense>
 		);
-	if (!verified && retainedWorkspace.current !== workspaceId)
-		return (
-			<LoadingArea className="min-h-dvh" label="Checking workspace access" />
-		);
+	if (!verified && retainedWorkspace.current !== workspaceId) {
+		if (
+			access.isError ||
+			access.isPaused ||
+			(access.isPending && access.errorUpdateCount > 0)
+		) {
+			return (
+				<WorkspaceOpenError
+					retrying={access.isFetching}
+					onRetry={() => void access.refetch()}
+				/>
+			);
+		}
+		return <CanvasPending embedded />;
+	}
 	// Editing, chat and live sync carry on; only repository saves read this
 	// and wait for a fresh check.
 	const paused = !verified;
@@ -127,5 +143,56 @@ export function WorkspaceAccessBoundary({
 				</Surface>
 			)}
 		</WorkspaceVerificationPausedContext.Provider>
+	);
+}
+
+function WorkspaceOpenError({
+	retrying,
+	onRetry,
+}: {
+	retrying: boolean;
+	onRetry: () => void;
+}) {
+	const titleId = useId();
+	const descriptionId = useId();
+	const titleRef = useRef<HTMLHeadingElement>(null);
+	useEffect(() => titleRef.current?.focus(), []);
+
+	return (
+		<div className="flex min-h-full w-full items-center justify-center bg-kumo-base px-6 py-12">
+			<section
+				aria-atomic="true"
+				aria-describedby={descriptionId}
+				aria-labelledby={titleId}
+				aria-live="polite"
+				className="w-full max-w-md rounded-2xl border border-kumo-line bg-kumo-base px-6 py-8 text-center"
+			>
+				<div className="mx-auto flex size-10 items-center justify-center rounded-lg border border-kumo-line bg-kumo-tint text-kumo-subtle">
+					<WarningCircle aria-hidden size={20} weight="bold" />
+				</div>
+				<Text
+					as="h1"
+					role="dialog"
+					weight="semibold"
+					id={titleId}
+					ref={titleRef}
+					tabIndex={-1}
+					className="mt-5 outline-none"
+				>
+					We couldn't load this workspace
+				</Text>
+				<Text tone="secondary" id={descriptionId} className="mt-2">
+					Try again. If the problem continues, return to your workspaces.
+				</Text>
+				<div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+					<Button variant="secondary" render={<a href="/workspaces" />}>
+						Go to workspaces
+					</Button>
+					<Button loading={retrying} onClick={onRetry}>
+						Try again
+					</Button>
+				</div>
+			</section>
+		</div>
 	);
 }

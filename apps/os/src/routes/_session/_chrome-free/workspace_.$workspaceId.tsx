@@ -88,7 +88,7 @@ function WorkspaceRoute() {
 							workspaceId={workspaceId}
 						/>
 					) : (
-						<Suspense fallback={<CanvasPending />}>
+						<Suspense fallback={<CanvasPending embedded />}>
 							<CanvasPage workspaceId={workspaceId} />
 						</Suspense>
 					)}
