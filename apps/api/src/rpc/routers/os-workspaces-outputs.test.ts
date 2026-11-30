@@ -806,6 +806,60 @@ describe("outputs", () => {
 		expect((await c.org2.outputs.list({})).items).toHaveLength(0);
 	});
 
+	it("runs chat file actions through the workspace author routes and undoes an archive with its editor", async () => {
+		const { workspaceFileAction } =
+			await import("../../services/workspace-file-action");
+		const workspaceId = await homeWorkspaceId(c.env);
+		const scope = { organizationId: "org-1", workspaceId, userId: "user-1" };
+		const { output } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Letter of interest",
+		});
+		const link = await findWorkspaceOutputResource(
+			createDbQueryClient(c.env.DB),
+			{
+				organizationId: scope.organizationId,
+				workspaceId,
+				outputId: output.id,
+			},
+		);
+		const gadgetId = JSON.parse(link!.metadata!).gadgetId as string;
+		const editor = () => c.org1.gadgets.get({ workspaceId, gadgetId });
+		const rename = {
+			kind: "output",
+			method: "rename",
+			id: output.id,
+			title: "LOI",
+		} as const;
+		const { item: expected } = await workspaceFileAction(c.env, {
+			...scope,
+			phase: "prepare",
+			action: rename,
+		});
+		const apply = { ...scope, phase: "apply", turnId: "fixture-turn" };
+		await expect(
+			workspaceFileAction(c.env, { ...apply, action: rename, expected }),
+		).resolves.toMatchObject({ item: { name: "LOI" } });
+		await expect(
+			workspaceFileAction(c.env, { ...apply, action: rename, expected }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		const { undo } = await workspaceFileAction(c.env, {
+			...apply,
+			action: { kind: "output", method: "archive", id: output.id },
+		});
+		expect(await editor()).toMatchObject({ gadget: { status: "archived" } });
+		await workspaceFileAction(c.env, { ...scope, phase: "undo", undo });
+		expect(await editor()).toMatchObject({ gadget: { status: "active" } });
+		expect(await c.org1.outputs.get({ outputId: output.id })).toMatchObject({
+			output: {
+				title: "LOI",
+				status: "active",
+				currentRevisionId: output.currentRevisionId,
+			},
+		});
+	});
+
 	it("revises with CAS, enforces kind stability, and archives in scope", async () => {
 		const { output } = await c.org1.outputs.create({
 			workspaceId: await homeWorkspaceId(c.env),

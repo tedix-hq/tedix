@@ -1,3 +1,8 @@
+import type {
+	WorkspaceFileAction,
+	WorkspaceFileActionResult,
+} from "@tedix/api-contract/schemas/workspace-file-action";
+import { fileActionWrite, parseWorkspaceFileAction } from "./file-actions";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 /**
  * The objects the sandbox `env` exposes. Each is a plain object over the
@@ -73,6 +78,9 @@ import type {
 
 export interface BindingDeps {
 	data: WorkspaceDataPort;
+	fileAction?: (
+		action: WorkspaceFileAction,
+	) => Promise<WorkspaceFileActionResult>;
 	chatFile?: (resourceId: string) => Promise<{
 		resourceId: string;
 		workspaceId: string;
@@ -156,6 +164,15 @@ export function buildWorkspaceBindings(
 		onRecorded: deps.onRecorded,
 	};
 	const data = deps.data;
+	const fileAction =
+		(binding: "outputs" | "apps" | "resources", method: string) =>
+		(input: unknown) => {
+			if (!deps.fileAction)
+				throw new Error(
+					"A person must send the turn to change workspace files, apps or resources",
+				);
+			return deps.fileAction(parseWorkspaceFileAction(binding, method, input));
+		};
 
 	// The lines of an uploaded file's text, or the reason it has none.
 	const fileText = async (input: { outputId?: unknown }) => {
@@ -190,6 +207,11 @@ export function buildWorkspaceBindings(
 			: { named, reason: fileTextUnavailable(stored) };
 	};
 	const outputs = {
+		rename: fileAction("outputs", "rename"),
+		archive: fileAction("outputs", "archive"),
+		restore: fileAction("outputs", "restore"),
+		move: fileAction("outputs", "move"),
+		duplicate: fileAction("outputs", "duplicate"),
 		list: (options?: {
 			kind?: OutputSummary["kind"];
 			status?: OutputSummary["status"];
@@ -327,7 +349,11 @@ export function buildWorkspaceBindings(
 		},
 	);
 	const apps = {
-		list: () => data.listApps(),
+		rename: fileAction("apps", "rename"),
+		archive: fileAction("apps", "archive"),
+		restore: fileAction("apps", "restore"),
+		list: (options?: { status?: "active" | "archived" }) =>
+			data.listApps(options),
 		operations: (input: ListAppOperations) => data.listAppOperations(input),
 		run: async (input: RunAppOperation) => {
 			const { operations } = await data.listAppOperations({
@@ -482,6 +508,8 @@ export function buildWorkspaceBindings(
 		);
 	};
 	const resources = {
+		rename: fileAction("resources", "rename"),
+		remove: fileAction("resources", "remove"),
 		list: () => data.listResources(),
 		available,
 		requestLink: async (input: { connections: string[]; reason: string }) => {
@@ -854,6 +882,11 @@ export function buildWorkspaceBindings(
 			...common,
 			resource: "output",
 			methods: {
+				rename: fileActionWrite,
+				archive: fileActionWrite,
+				restore: fileActionWrite,
+				move: fileActionWrite,
+				duplicate: fileActionWrite,
 				list: { riskTier: "read", blastRadius: "none" },
 				get: { riskTier: "read", blastRadius: "none" },
 				readFileText: { riskTier: "read", blastRadius: "none" },
@@ -888,6 +921,9 @@ export function buildWorkspaceBindings(
 			...common,
 			resource: "app",
 			methods: {
+				rename: fileActionWrite,
+				archive: fileActionWrite,
+				restore: fileActionWrite,
 				registerSchedule: {
 					riskTier: "bounded_write",
 					blastRadius: "single_resource",
@@ -939,6 +975,8 @@ export function buildWorkspaceBindings(
 			...common,
 			resource: "resource",
 			methods: {
+				rename: fileActionWrite,
+				remove: fileActionWrite,
 				list: { riskTier: "read", blastRadius: "none" },
 				available: { riskTier: "read", blastRadius: "none" },
 				requestLink: { riskTier: "read", blastRadius: "none" },

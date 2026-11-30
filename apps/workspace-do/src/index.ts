@@ -387,6 +387,10 @@ export class InternalEntrypoint
 	readChangeRecords(scope: WorkspaceScope, query?: ChangeRecordQuery) {
 		return stubFor(this.env, scope).readChangeRecords(scope, query);
 	}
+	readFileActionUndo(scope: WorkspaceScope, approvalId: string) {
+		return stubFor(this.env, scope).readFileActionUndo(scope, approvalId);
+	}
+
 	readMessages(scope: WorkspaceScope, conversationId: string, limit?: number) {
 		return stubFor(this.env, scope).readMessages(scope, conversationId, limit);
 	}

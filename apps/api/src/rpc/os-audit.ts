@@ -279,6 +279,12 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 			highestApprovalMode: input.highestApprovalMode,
 		}),
 	},
+	"workspaces.undoFileAction": {
+		action: "os.workspace.file_action_undone",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => text(input.workspaceId),
+		metadata: ({ input }) => ({ approvalId: text(input.approvalId) }),
+	},
 	"workspaces.archive": {
 		action: "os.workspace.archived",
 		resourceType: "os_workspace",

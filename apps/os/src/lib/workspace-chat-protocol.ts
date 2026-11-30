@@ -2,7 +2,7 @@ import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-d
 
 /** What the review card shows for one staged change. */
 export interface WorkspaceChatStagedCard {
-	kind: "output" | "work";
+	kind: "output" | "work" | "file_action";
 	/** Nothing decided by then expires, and nothing is applied. */
 	expiresAt: string;
 	/** Lines the staged file adds and removes, at most a few of each. */
@@ -375,6 +375,7 @@ export type WorkspaceChatLedgerEvent =
 			error?: string;
 			/** The file the write saved; revision 1 means it created the file. */
 			output?: { outputId: string; revision: number };
+			undoFileAction?: true;
 			/** The app the write created. */
 			app?: { appId: string; name: string };
 	  })

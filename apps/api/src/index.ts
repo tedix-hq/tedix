@@ -432,6 +432,17 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Run the same file actions available to workspace authors in OS. */
+	async workspaceFileAction(
+		input: import("@tedix/api-contract/schemas/workspace-file-action").WorkspaceFileRequest,
+	) {
+		return this.withStore(async () => {
+			const { workspaceFileAction } =
+				await import("./services/workspace-file-action");
+			return workspaceFileAction(this.env, input);
+		});
+	}
+
 	/** List an app's declared steps as the person who sent the turn. */
 	async listWorkspaceAppOperations(
 		input: import("@tedix/api-contract/schemas/workspace-app-operation").WorkspaceListAppOperations,

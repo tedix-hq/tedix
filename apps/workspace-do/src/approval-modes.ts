@@ -1,3 +1,4 @@
+import { isWorkspaceFileOperation } from "./file-actions";
 import { namesOtherOrganization } from "@tedix/api-contract/utils/approval-holds";
 /**
  * Which of the agent's actions wait for the person, by approval mode. Every
@@ -164,7 +165,8 @@ export function stagesCall(call: {
 		(call.mode === "ask_every_time" || call.mode === "ask_for_changes") &&
 		call.cls === "change" &&
 		!removesContent(call.args) &&
-		(STAGED_WRITES[call.resource]?.includes(call.operation) ?? false)
+		(STAGED_WRITES[call.resource]?.includes(call.operation) ||
+			isWorkspaceFileOperation(call.resource, call.operation))
 	);
 }
 

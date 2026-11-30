@@ -325,7 +325,7 @@ export interface WorkspaceDataPort {
 		actorId: string;
 		note?: string;
 	}): Promise<OutputDetail>;
-	listApps(): Promise<AppSummary[]>;
+	listApps(options?: { status?: "active" | "archived" }): Promise<AppSummary[]>;
 	getAppAccess(input: {
 		appId: string;
 	}): Promise<NonNullable<OsGadgetManifest["resourceGrants"]>>;

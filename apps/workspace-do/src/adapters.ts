@@ -28,6 +28,7 @@ import {
 } from "@tedix/agent-governance/types";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { actionClass, STAGED_REASON, stagesCall } from "./approval-modes";
+import { isWorkspaceFileOperation } from "./file-actions";
 import type { WorkspaceStorage } from "./runtime";
 
 export const LEDGER_SCHEMA = `
@@ -259,6 +260,14 @@ function holdFor(
 	const plainRead = !call.riskTier || call.riskTier === "read";
 	if (cls === "read" && plainRead) return "run";
 	if (cls === "computer_read" && !holds.computerReadsHeld) return "run";
+	// These writes use an automatic receipt so the reply can offer Undo.
+	if (
+		cls === "change" &&
+		holds.mode === "auto" &&
+		holds.personSent &&
+		isWorkspaceFileOperation(call.resource, call.operation)
+	)
+		return "ask";
 	const hold = HOLDS[cls][holds.mode];
 	if (hold !== "ask") return hold;
 	if (

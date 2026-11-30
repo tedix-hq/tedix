@@ -1,3 +1,4 @@
+import { isWorkspaceFileAction } from "./file-actions";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
 	WorkspaceChatAttachment,
@@ -14,7 +15,7 @@ export type AuthorKind = "person" | "tedi";
 
 /** What the review card shows for one staged change. */
 export interface StagedCard {
-	kind: "output" | "work";
+	kind: "output" | "work" | "file_action";
 	/** Nothing decided by then expires, and nothing is applied. */
 	expiresAt: string;
 	/** Lines the staged file adds and removes, at most a few of each. */
@@ -215,6 +216,7 @@ export type WireEventBody =
 			error?: string;
 			/** The file the write saved; revision 1 means it created the file. */
 			output?: { outputId: string; revision: number };
+			undoFileAction?: true;
 			/** The app the write created. */
 			app?: { appId: string; name: string };
 	  }
@@ -673,6 +675,11 @@ export function stepLabel(
 ): { label: string; kind: "read" | "write" } {
 	const table: Record<string, Record<string, string>> = {
 		outputs: {
+			rename: "Renaming a file",
+			archive: "Archiving a file",
+			restore: "Restoring a file",
+			move: "Moving a file",
+			duplicate: "Duplicating a file",
 			list: "Listing documents and sheets",
 			get: "Reading a document or sheet",
 			readFileText: "Reading part of an uploaded file",
@@ -696,6 +703,9 @@ export function stepLabel(
 			edit: "Editing slides",
 		},
 		apps: {
+			rename: "Renaming an app",
+			archive: "Archiving an app",
+			restore: "Restoring an app",
 			list: "Looking up the workspace's apps",
 			access: "Checking app access",
 			getCode: "Reading app code",
@@ -713,6 +723,8 @@ export function stepLabel(
 			run: "Running an app step",
 		},
 		resources: {
+			rename: "Renaming a workspace resource",
+			remove: "Removing a workspace resource",
 			list: "Checking connections",
 			available: "Finding available connections",
 			requestLink: "Proposing workspace connections",
@@ -762,6 +774,7 @@ export function stepLabel(
 		},
 	};
 	const write =
+		isWorkspaceFileAction(binding, method) ||
 		(binding === "apps" &&
 			[
 				"editFile",

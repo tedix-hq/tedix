@@ -67,7 +67,7 @@ export const STAGED_NOTE =
 export const STAGED_CONFLICT =
 	"This has a staged change in this chat that the person has not accepted or rejected yet. Nothing was changed; the change waits until the staged one is accepted or discarded on the review card.";
 
-export type StagedKind = "output" | "work";
+export type StagedKind = "output" | "work" | "file_action";
 
 export interface StagedRow {
 	approval_id: string;

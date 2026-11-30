@@ -328,6 +328,7 @@ export function WorkspaceChat({
 	const onOutputChanged = useCallback(() => {
 		void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 		void queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
+		void queryClient.invalidateQueries({ queryKey: osQueryKeys.resources() });
 	}, [queryClient]);
 	const { snapshot, client } = useWorkspaceChat(
 		workspaceId,
@@ -1387,7 +1388,8 @@ function TurnView({
 					/>
 				))}
 				<ReplyApprovalActions
-					approvals={held}
+					workspaceId={workspaceId}
+					approvals={turn.approvals}
 					approvingAll={held.some(
 						(approval) =>
 							approval.decision === null &&

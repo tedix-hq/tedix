@@ -1,0 +1,73 @@
+import {
+	WorkspaceFileActionSchema,
+	type WorkspaceFileAction,
+	type WorkspaceFileActionResult,
+} from "@tedix/api-contract/schemas/workspace-file-action";
+import type { UndoPlan } from "@tedix/agent-governance/types";
+
+const fileBindings = {
+	outputs: {
+		kind: "output",
+		id: "outputId",
+		methods: ["rename", "archive", "restore", "move", "duplicate"],
+	},
+	apps: { kind: "app", id: "appId", methods: ["rename", "archive", "restore"] },
+	resources: {
+		kind: "resource",
+		id: "resourceId",
+		methods: ["rename", "remove"],
+	},
+} as const;
+
+export function isWorkspaceFileAction(
+	binding: string,
+	method: string,
+): binding is keyof typeof fileBindings {
+	const entry = fileBindings[binding as keyof typeof fileBindings];
+	return (
+		(entry?.methods as readonly string[] | undefined)?.includes(method) ?? false
+	);
+}
+
+export function isWorkspaceFileOperation(resource: string, method: string) {
+	return Object.values(fileBindings).some(
+		(entry) =>
+			entry.kind === resource &&
+			(entry.methods as readonly string[]).includes(method),
+	);
+}
+
+export function parseWorkspaceFileAction(
+	binding: keyof typeof fileBindings,
+	method: string,
+	input: unknown,
+): WorkspaceFileAction {
+	const { kind, id } = fileBindings[binding];
+	const fields = (input ?? {}) as Record<string, unknown>;
+	const { title, name, workspaceId } = fields;
+	return WorkspaceFileActionSchema.parse({
+		kind,
+		method,
+		id: fields[id],
+		title,
+		name,
+		workspaceId,
+	});
+}
+
+export const fileActionWrite = {
+	riskTier: "bounded_write",
+	blastRadius: "single_resource",
+	undo: (_args: unknown[], value: unknown): UndoPlan | undefined => {
+		const undo = (value as WorkspaceFileActionResult).undo;
+		if (undo)
+			return {
+				kind: "compensating_call",
+				call: {
+					resource: undo.action.kind,
+					operation: undo.action.method,
+					args: [undo],
+				},
+			};
+	},
+} as const;

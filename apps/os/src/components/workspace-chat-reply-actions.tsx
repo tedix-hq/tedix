@@ -7,12 +7,10 @@ import { refreshWorkspaceItems } from "@/lib/workspace-item-archive";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 
 /** A file one approved change saved. Revision 1 means the change created it. */
-export type ReplyChange = {
-	approvalId: string;
-	title: string;
-	outputId: string;
-	revision: number;
-};
+type ReplyChange = { approvalId: string; title: string } & (
+	| { outputId: string; revision: number }
+	| { fileAction: true }
+);
 
 /** Proposals of one reply still waiting for a decision. */
 export function waitingApprovals(approvals: ChatApproval[]): ChatApproval[] {
@@ -23,16 +21,15 @@ export function waitingApprovals(approvals: ChatApproval[]): ChatApproval[] {
 
 /** The files a reply's approved changes saved, in the order they landed. */
 export function appliedChanges(approvals: ChatApproval[]): ReplyChange[] {
-	return approvals.flatMap((approval) => {
-		const output = approval.execution?.output;
-		if (approval.execution?.status !== "applied" || !output) return [];
-		return [
-			{
-				approvalId: approval.approvalId,
-				title: approval.target?.title ?? approval.title,
-				...output,
-			},
-		];
+	return approvals.flatMap((approval): ReplyChange[] => {
+		const execution = approval.execution;
+		if (execution?.status !== "applied") return [];
+		const change = {
+			approvalId: approval.approvalId,
+			title: approval.target?.title ?? approval.title,
+		};
+		if (execution.undoFileAction) return [{ ...change, fileAction: true }];
+		return execution.output ? [{ ...change, ...execution.output }] : [];
 	});
 }
 
@@ -43,9 +40,21 @@ type UndoResult = { title: string; undone: boolean; reason?: string };
  * (it can be restored), a changed file gets the version before the change
  * as a new version. A file changed again since is left alone.
  */
-async function undoChange(change: ReplyChange): Promise<UndoResult> {
-	const { title, outputId, revision } = change;
+async function undoChange(
+	change: ReplyChange,
+	workspaceId?: string,
+): Promise<UndoResult> {
+	const { title } = change;
 	try {
+		if ("fileAction" in change) {
+			if (!workspaceId) throw new Error("the workspace is unavailable");
+			await osApi.osWorkspaces.workspaces.undoFileAction({
+				workspaceId,
+				approvalId: change.approvalId,
+			});
+			return { title, undone: true };
+		}
+		const { outputId, revision } = change;
 		const current = await osApi.osWorkspaces.outputs.get({ outputId });
 		if (current.output.status === "archived")
 			return { title, undone: false, reason: "it is archived" };
@@ -107,19 +116,22 @@ function undoSummary(results: UndoResult[]): string {
  */
 export function ReplyApprovalActions({
 	approvals,
+	workspaceId,
 	approvingAll,
 	onApproveAll,
 }: {
 	approvals: ChatApproval[];
+	workspaceId?: string;
 	approvingAll: boolean;
 	onApproveAll: (approvalIds: string[]) => void;
 }) {
 	const queryClient = useQueryClient();
 	const waiting = waitingApprovals(approvals);
 	const changes = appliedChanges(approvals);
+	const held = waiting.filter((approval) => !approval.staged);
 	const [undoing, setUndoing] = useState(false);
 	const [summary, setSummary] = useState<string | null>(null);
-	const showApprove = waiting.length >= 2;
+	const showApprove = held.length >= 2;
 	const showUndo = waiting.length === 0 && changes.length > 0 && !summary;
 	if (!showApprove && !showUndo && !summary) return null;
 	const undoAll = async () => {
@@ -127,7 +139,7 @@ export function ReplyApprovalActions({
 		const results: UndoResult[] = [];
 		// Newest first, so a file changed twice by one reply ends where it began.
 		for (const change of [...changes].reverse())
-			results.push(await undoChange(change));
+			results.push(await undoChange(change, workspaceId));
 		await refreshWorkspaceItems(queryClient);
 		setUndoing(false);
 		setSummary(undoSummary(results));
@@ -141,11 +153,11 @@ export function ReplyApprovalActions({
 				<Button
 					disabled={approvingAll}
 					onClick={() =>
-						onApproveAll(waiting.map((approval) => approval.approvalId))
+						onApproveAll(held.map((approval) => approval.approvalId))
 					}
 					size="sm"
 				>
-					{approvingAll ? "Approving all…" : `Approve all (${waiting.length})`}
+					{approvingAll ? "Approving all…" : `Approve all (${held.length})`}
 				</Button>
 			) : null}
 			{showUndo ? (

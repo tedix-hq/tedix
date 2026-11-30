@@ -1,4 +1,14 @@
 import type {
+	WorkspaceFileActionResult,
+	WorkspaceFileRequest,
+	WorkspaceFileState,
+	WorkspaceFileUndo,
+} from "@tedix/api-contract/schemas/workspace-file-action";
+import {
+	isWorkspaceFileAction,
+	parseWorkspaceFileAction,
+} from "./file-actions";
+import type {
 	StagedAppDraft,
 	WorkspacePublishAppDraft,
 } from "@tedix/api-contract/schemas/workspace-app-draft";
@@ -2620,6 +2630,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#ledger.list(query);
 	}
 
+	/** The inverse of a successful chat file action, in this workspace only. */
+	readFileActionUndo(
+		scope: WorkspaceScope,
+		approvalId: string,
+	): WorkspaceFileUndo | undefined {
+		this.bindScope(scope);
+		return this.#store.get<WorkspaceFileUndo>(`file-action-undo:${approvalId}`);
+	}
+
 	readMessages(
 		scope: WorkspaceScope,
 		conversationId: string,
@@ -3512,6 +3531,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					call.args,
 					approval.binding === "accounts" ? approvalId : undefined,
 					true,
+					staged?.kind === "file_action"
+						? (JSON.parse(staged.state) as WorkspaceFileState)
+						: undefined,
 				).catch((error: unknown) => ({
 					ok: false as const,
 					error: error instanceof Error ? error.message : String(error),
@@ -3532,6 +3554,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					? changedOutput(outcome.value)
 					: null;
 			const app = outcome.ok && createsApp ? createdApp(outcome.value) : null;
+			const fileUndo =
+				outcome.ok && isWorkspaceFileAction(approval.binding, approval.method)
+					? (outcome.value as WorkspaceFileActionResult).undo
+					: undefined;
+			if (fileUndo) this.#store.put(`file-action-undo:${approvalId}`, fileUndo);
 			this.#events.append(approval.conversation_id, {
 				type: "approval.executed",
 				approvalId,
@@ -3539,6 +3566,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				...(!outcome.ok ? { error: outcome.error } : {}),
 				...(output ? { output } : {}),
 				...(app ? { app } : {}),
+				...(fileUndo ? { undoFileAction: true as const } : {}),
 			});
 			const resultText = outcome.ok ? JSON.stringify(outcome.value) : "";
 			const createdId =
@@ -3651,6 +3679,79 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const expiresAt = new Date(now.getTime() + STAGED_TTL_MS).toISOString();
 		if (call.binding === "work")
 			return this.#stageWork(scope, turn, call, approvalId, now, expiresAt);
+		if (isWorkspaceFileAction(call.binding, call.method)) {
+			if (turn.actor.kind !== "user")
+				throw new Error("A person must send the turn");
+			const action = parseWorkspaceFileAction(
+				call.binding,
+				call.method,
+				call.args[0],
+			);
+			const argsHash = await hashArguments(call.args);
+			const repeated = this.#store.exec<{ state: string }>(
+				"SELECT s.state AS state FROM staged_changes s JOIN approvals a ON a.approval_id = s.approval_id WHERE s.conversation_id = ? AND a.status = 'pending' AND a.binding = ? AND a.method = ? AND a.args_hash = ? LIMIT 1",
+				turn.conversationId,
+				call.binding,
+				call.method,
+				argsHash,
+			)[0];
+			if (repeated)
+				return {
+					ok: true,
+					value: { item: JSON.parse(repeated.state), staged: STAGED_NOTE },
+				};
+			const { item } = await this.workspaceFileAction({
+				...scope,
+				phase: "prepare",
+				action,
+				userId: turn.actor.id,
+			});
+			const verb = call.method[0]!.toUpperCase() + call.method.slice(1);
+			const destination =
+				"title" in action
+					? action.title
+					: "name" in action
+						? action.name
+						: "workspaceId" in action
+							? action.workspaceId
+							: undefined;
+			const title = `${verb} “${item.name}”${destination ? ` to “${destination}”` : ""}`;
+			this.#insertStaged(turn, call.stepId, approvalId, {
+				binding: call.binding,
+				method: call.method,
+				args: call.args,
+				resource: action.kind,
+				argsHash,
+			});
+			this.#staged.insert({
+				approval_id: approvalId,
+				conversation_id: turn.conversationId,
+				kind: "file_action",
+				target_id: item.id,
+				creates: 0,
+				title,
+				base_revision: null,
+				edits: 1,
+				state: JSON.stringify(item),
+				depends_on: null,
+				staged_at: now.toISOString(),
+				expires_at: expiresAt,
+			});
+			this.#events.append(turn.conversationId, {
+				type: "approval.requested",
+				...approvalParties(this.#turn(turn.turnId)),
+				turnId: turn.turnId,
+				stepId: call.stepId,
+				approvalId,
+				title,
+				reason: STAGED_REASON,
+				input: boundedEventInput(call.args[0]),
+				target: { id: item.id, title: item.name },
+				staged: { kind: "file_action", expiresAt },
+			});
+			return { ok: true, value: { item, staged: STAGED_NOTE } };
+		}
+
 		const capture: StagedCapture = { writes: [] };
 		const staging = this.#bindings(scope, turn, policy, undefined, capture)[
 			call.binding as BindingName
@@ -5608,6 +5709,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		approvalRequestId?: string,
 		/** Run against the conversation's pending layer: file writes stage. */
 		staging?: StagedCapture,
+		fileActionExpected?: WorkspaceFileState,
 	) {
 		const source: Source = {
 			surface: "workspace_object",
@@ -5642,6 +5744,18 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return buildWorkspaceBindings({
 			memory: this.#memory,
 			data,
+			fileAction:
+				accountActor && policy.personSent
+					? (action) =>
+							this.workspaceFileAction({
+								...scope,
+								phase: "apply",
+								userId: accountActor.id,
+								turnId: turn.turnId,
+								action,
+								expected: fileActionExpected,
+							})
+					: undefined,
 			chatFile: (resourceId) =>
 				this.#events.hasChatFile(turn.conversationId, resourceId)
 					? workspaceChatUpload(this.env.SKILL_ARTIFACTS, scope, resourceId)
@@ -5822,14 +5936,20 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		approvalRequestId?: string,
 		/** The person decided this call: it runs or fails, it never stages. */
 		decided = false,
+		fileActionExpected?: WorkspaceFileState,
 	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
 		if (!(BINDING_NAMES as readonly string[]).includes(binding))
 			return { ok: false, error: `Unknown binding ${binding}` };
 		const policy = await this.#turnPolicy(scope, turn.turnId);
 		if (!decided) this.#expireStaged(turn.conversationId);
-		const target = this.#bindings(scope, turn, policy, approvalRequestId)[
-			binding as BindingName
-		] as Record<string, unknown>;
+		const target = this.#bindings(
+			scope,
+			turn,
+			policy,
+			approvalRequestId,
+			undefined,
+			fileActionExpected,
+		)[binding as BindingName] as Record<string, unknown>;
 		const fn = target[method];
 		if (typeof fn !== "function")
 			return { ok: false, error: `${binding}.${method} is not a method` };
@@ -5998,11 +6118,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				// The agent's own create or edit of one workspace file applies at
 				// once; version history and undo are the way back. Removing
 				// content, deleting, sharing and anything else waits for a person.
-				const appliesNow = fileWriteAppliesAtOnce(binding, method, args, {
-					destructive:
-						error.decision.riskTier !== "bounded_write" ||
-						error.decision.blastRadius !== "single_resource",
-				});
 				const approvalId = error.record.id;
 				const cls = actionClass({
 					resource: error.record.resource,
@@ -6015,6 +6130,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					args,
 					organizationId: scope.organizationId,
 				});
+				const appliesNow =
+					(!isWorkspaceFileAction(binding, method) ||
+						(policy.personSent &&
+							policy.mode === "auto" &&
+							cls === "change")) &&
+					fileWriteAppliesAtOnce(binding, method, args, {
+						destructive:
+							error.decision.riskTier !== "bounded_write" ||
+							error.decision.blastRadius !== "single_resource",
+					});
 				this.#store.run(
 					"INSERT OR IGNORE INTO approvals (approval_id, turn_id, conversation_id, step_id, binding, method, args, resource, args_hash, actor_id, actor_kind, tedi_id, status, action_class) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
 					approvalId,
@@ -7042,6 +7167,17 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		}
 	}
 
+	protected workspaceFileAction(
+		input: WorkspaceFileRequest,
+	): Promise<WorkspaceFileActionResult> {
+		const api = this.env.API_SERVICE as unknown as {
+			workspaceFileAction(
+				input: WorkspaceFileRequest,
+			): Promise<WorkspaceFileActionResult>;
+		};
+		return api.workspaceFileAction(input);
+	}
+
 	protected publishAppDraft(
 		input: WorkspacePublishAppDraft,
 	): Promise<CreatedApp> {
@@ -7544,6 +7680,11 @@ export interface WorkspaceRpc extends DocumentTransferRuntime {
 		scope: WorkspaceScope,
 		query?: ChangeRecordQuery,
 	): Promise<ChangeRecord[]>;
+	readFileActionUndo(
+		scope: WorkspaceScope,
+		approvalId: string,
+	): Promise<WorkspaceFileUndo | undefined>;
+
 	readMessages(
 		scope: WorkspaceScope,
 		conversationId: string,
@@ -7934,6 +8075,30 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	create(...args: unknown[]) {
 		return this.#call("create", args);
 	}
+	rename(...args: unknown[]) {
+		return this.#call("rename", args);
+	}
+
+	archive(...args: unknown[]) {
+		return this.#call("archive", args);
+	}
+
+	restore(...args: unknown[]) {
+		return this.#call("restore", args);
+	}
+
+	move(...args: unknown[]) {
+		return this.#call("move", args);
+	}
+
+	duplicate(...args: unknown[]) {
+		return this.#call("duplicate", args);
+	}
+
+	remove(...args: unknown[]) {
+		return this.#call("remove", args);
+	}
+
 	revise(...args: unknown[]) {
 		return this.#call("revise", args);
 	}

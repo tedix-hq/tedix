@@ -1,3 +1,4 @@
+import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
 import { readWorkApps } from "../../services/work-apps";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
@@ -279,6 +280,57 @@ const workspacesChangeRecords = readOs.workspaces.changeRecords.handler(
 			{ organizationId: workspace.organizationId, workspaceId: workspace.id },
 			input,
 		);
+	},
+);
+
+const undoFileAction = authorOs.workspaces.undoFileAction.handler(
+	async ({ input, context }) => {
+		const userId = context.authType === "user" ? context.user?.sub : undefined;
+		if (!userId || context.browserAgentSeat || context.externalAgentPrincipalId)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only a person can undo a chat file action",
+			);
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		const scope = {
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
+		};
+		await requireWorkspaceCollaboratorAccess(
+			context,
+			workspace.id,
+			"files.write",
+		);
+		const runtime = (
+			env as unknown as {
+				WORKSPACE_RUNTIME?: {
+					readFileActionUndo(
+						scope: { organizationId: string; workspaceId: string },
+						approvalId: string,
+					): Promise<WorkspaceFileUndo | undefined>;
+				};
+			}
+		).WORKSPACE_RUNTIME;
+		if (!runtime)
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Workspace runtime unavailable",
+			);
+		const undo = await runtime.readFileActionUndo(scope, input.approvalId);
+		if (!undo)
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"This action has no change to undo",
+			);
+		const { workspaceFileAction } =
+			await import("../../services/workspace-file-action");
+		await workspaceFileAction(context.env, {
+			...scope,
+			userId,
+			phase: "undo",
+			undo,
+		});
+		return { undone: true as const };
 	},
 );
 
@@ -2877,6 +2929,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		...workspaceLibrary.osWorkspaceProcedures,
 		...workspaceActivity.osWorkspaceActivityProcedures,
 		changeRecords: workspacesChangeRecords,
+		undoFileAction,
 		conversationCharges: workspaceConversationCharges,
 		previewBlueprintUpgrade: workspacesPreviewBlueprintUpgrade,
 		decideBlueprintUpgrade: workspacesDecideBlueprintUpgrade,

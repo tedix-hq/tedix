@@ -73,6 +73,7 @@ export type ChatApproval = {
 		error?: string;
 		/** The file the write saved; revision 1 means it created the file. */
 		output?: { outputId: string; revision: number };
+		undoFileAction?: true;
 		/** The app the write created. */
 		app?: { appId: string; name: string };
 	};
@@ -969,6 +970,7 @@ export function applyWorkspaceChatEvent(
 				status: event.status,
 				error: event.error,
 				...(event.output ? { output: event.output } : {}),
+				...(event.undoFileAction ? { undoFileAction: true as const } : {}),
 				...(event.app ? { app: event.app } : {}),
 			};
 			approvalExecutions = {

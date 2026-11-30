@@ -110,7 +110,7 @@ async function projectWorkspaceResource(
 	return OsWorkspaceResourceSchema.parse({ ...resource, availability });
 }
 
-async function requireResource(
+export async function requireResource(
 	context: BaseContext,
 	workspaceId: string,
 	resourceId: string,

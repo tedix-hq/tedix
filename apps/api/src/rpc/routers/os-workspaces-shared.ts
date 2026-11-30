@@ -543,6 +543,7 @@ export async function requireOutput(
 	const output = await getOsOutput(queryDb(context), {
 		organizationId,
 		outputId,
+		workspaceId: context.workspaceFileSourceId,
 	});
 	if (!output) {
 		throw createError(ErrorCodes.NOT_FOUND, "OS output not found");

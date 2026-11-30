@@ -1,3 +1,7 @@
+import type {
+	WorkspaceFileActionResult,
+	WorkspaceFileRequest,
+} from "@tedix/api-contract/schemas/workspace-file-action";
 import type { WorkspacePublishAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { DocumentTransferPackage } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type { ChangeRecord } from "@tedix/agent-governance/types";
@@ -270,6 +274,54 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	}
 
 	#personCalls: WorkspacePersonMemoryInput[] = [];
+
+	// The Workers fixture has no API service. Land metadata in the real workspace store.
+	protected override async workspaceFileAction(
+		input: WorkspaceFileRequest,
+	): Promise<WorkspaceFileActionResult> {
+		if (input.phase === "undo" || input.action.kind !== "output")
+			throw new Error("Unsupported fixture action");
+		const { id, method } = input.action;
+		const row = await this.outputQuery(input, { op: "get", outputId: id });
+		if (!row) throw new Error("Fixture output not found");
+		const before = {
+			id,
+			workspaceId: input.workspaceId,
+			name: row.title,
+			status: row.status,
+			revisionId: row.currentRevisionId,
+		};
+		if (input.phase === "prepare") return { item: before };
+		if (method === "rename") {
+			await this.outputQuery(input, {
+				op: "update",
+				outputId: id,
+				patch: { title: input.action.title },
+			});
+			const item = { ...before, name: input.action.title };
+			return {
+				item,
+				undo: {
+					action: { kind: "output", method: "rename", id, title: before.name },
+					expected: item,
+				},
+			};
+		}
+		if (method !== "archive") throw new Error("Unsupported fixture action");
+		const item = { ...before, status: "archived" as const };
+		await this.outputQuery(input, {
+			op: "update",
+			outputId: id,
+			patch: { status: item.status },
+		});
+		return {
+			item,
+			undo: {
+				action: { kind: "output", method: "restore", id },
+				expected: item,
+			},
+		};
+	}
 
 	protected override async publishAppDraft(input: WorkspacePublishAppDraft) {
 		const calls =

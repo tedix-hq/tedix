@@ -684,10 +684,10 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		};
 	}
 
-	async listApps() {
+	async listApps(options?: { status?: "active" | "archived" }) {
 		const rows = await listOsGadgets(this.deps.core, this.deps.organizationId, {
 			workspaceId: this.deps.workspaceId,
-			status: "active",
+			status: options?.status === "archived" ? "archived" : "active",
 		});
 		return rows.map((row) => ({
 			id: row.id,

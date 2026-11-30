@@ -389,6 +389,8 @@ export async function updateOsOutput(
 		args[1].outputId,
 	);
 	if (!scope) throw new Error("Workspace output location is missing");
+	if (args[1].workspaceId && args[1].workspaceId !== scope.workspaceId)
+		return undefined;
 	return store.outputQuery(scope, {
 		op: "update",
 		outputId: args[1].outputId,

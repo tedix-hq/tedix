@@ -776,6 +776,8 @@ const UNPROJECTABLE_ENDPOINTS = new Set([
 	"osWorkspaces/inspections/workspaces",
 	"osWorkspaces/inspections/start",
 	"osWorkspaces/inspections/history",
+	// Chat Undo requires a signed-in person with workspace build access.
+	"osWorkspaces/workspaces/undoFileAction",
 	// Only a running flow.watch may call it (trusted run header); tedis reach
 	// it through their own tool surface.
 	"skills/checkWorkItemWatch",

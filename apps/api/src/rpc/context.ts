@@ -122,6 +122,8 @@ export interface BaseContext {
 	user?: JWTPayload;
 	/** Trusted workspace-store source for an automatic app draft decision. */
 	workspaceAgentTurnId?: string;
+	/** Source workspace pinned by the internal workspace file action. */
+	workspaceFileSourceId?: string;
 	/** Set only after an exact saved human factory approval is verified server-side. */
 	factoryOperatorApproval?: { requestId: string; userId: string };
 	/** Stable Tedix user id resolved from the external identity mapping. */

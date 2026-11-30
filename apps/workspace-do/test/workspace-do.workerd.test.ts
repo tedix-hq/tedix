@@ -2326,6 +2326,119 @@ describe("WorkspaceDO", () => {
 		).toHaveLength(4);
 	});
 
+	test.each([
+		"auto",
+		"ask_for_changes",
+		"ask_every_time",
+		"read_only",
+	] as const)(
+		"one workspace turn can rename two files and archive one in %s",
+		async (mode) => {
+			await seedCore();
+			const own = { ...scope, workspaceId: crypto.randomUUID() };
+			await seedWorkspaceRows([own]);
+			await privateTo(own, "u1");
+			const ws = workspace(own);
+			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			const send = async (text: string, code: string) => {
+				await ws.scriptModel(own, [{ code }, { text: "Done." }]);
+				const turn = await ws.sendTurn(own, {
+					actorId: "u1",
+					actorKind: "user",
+					text,
+				});
+				expect(await ws.awaitTurn(own, turn.turnId, 20_000)).toMatchObject({
+					status: "finished",
+				});
+				return turn;
+			};
+			await send(
+				"Create two letters",
+				`export default async env => {
+				for (const suffix of ["A", "B"]) await env.outputs.create({
+					title: "Letter of interest - " + suffix,
+					content: { kind: "document", blocks: [{ type: "paragraph", text: suffix }] },
+				});
+			}`,
+			);
+			const state = async () =>
+				(await ws.outputQuery(own, { op: "list" }))
+					.map(({ title, status }) => [title, status])
+					.sort();
+			const original = [
+				["Letter of interest - A", "active"],
+				["Letter of interest - B", "active"],
+			];
+			const applied = [
+				["LOI - A", "archived"],
+				["LOI - B", "active"],
+			];
+			expect(await state()).toEqual(original);
+
+			await ws.setApprovalMode(own, { userId: "u1", mode });
+			const turn = await send(
+				"Rename both letters to LOI and archive A",
+				`export default async env => {
+				const files = await env.outputs.list({ status: "active" });
+				const results = [];
+				for (const file of files) results.push(await env.outputs.rename({
+					outputId: file.id,
+					title: file.title.replace("Letter of interest", "LOI"),
+				}).catch(error => error.message));
+				results.push(await env.outputs.archive({ outputId: files.find(file => file.title.endsWith("A")).id }).catch(error => error.message));
+				return results;
+			}`,
+			);
+			const events = async () =>
+				ws.readEvents(own, { conversationId: turn.conversationId });
+			const requests = (await events()).filter(
+				(event) => event.type === "approval.requested",
+			);
+			if (mode === "read_only") {
+				expect(requests).toHaveLength(0);
+				expect(JSON.stringify(await events())).toContain("Read only is on");
+				expect(await state()).toEqual(original);
+				return;
+			}
+			expect(requests).toHaveLength(3);
+			const approvalIds = requests.map((event) => event.approvalId);
+			if (mode === "auto") {
+				expect(requests.every((event) => event.automatic)).toBe(true);
+			} else {
+				expect(
+					requests.every((event) => event.staged?.kind === "file_action"),
+				).toBe(true);
+				expect(await state()).toEqual(original);
+				await ws.scriptModel(own, [{ text: "Applied." }]);
+				await ws.decideApprovals(own, {
+					approvalIds,
+					decision: "approve",
+					by: "u1",
+				});
+			}
+			expect(await state()).toEqual(applied);
+			expect(
+				(await events()).filter((event) => event.type === "approval.executed"),
+			).toEqual(
+				approvalIds.map((approvalId) =>
+					expect.objectContaining({
+						approvalId,
+						status: "applied",
+						undoFileAction: true,
+					}),
+				),
+			);
+			expect(
+				await ws.readFileActionUndo(own, approvalIds.at(-1)!),
+			).toMatchObject({ action: { method: "restore" } });
+			expect(
+				(await ws.readChangeRecords(own, { resource: "output" })).filter(
+					(record) => record.undo?.kind === "compensating_call",
+				),
+			).toHaveLength(3);
+		},
+	);
+
 	test("a Doc edit in an asking mode is staged: the agent builds on it, nobody else sees it, and accepting applies it at its base", async () => {
 		await seedCore();
 		const ws = workspace() as Stub & {

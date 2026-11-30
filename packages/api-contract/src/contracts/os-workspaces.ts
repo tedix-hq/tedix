@@ -1,3 +1,4 @@
+import { WorkspaceFileUndoInputSchema } from "../schemas/workspace-file-action";
 import {
 	AvailableWorkspaceConnectionSchema,
 	LinkWorkspaceConnectionsInputSchema,
@@ -414,6 +415,14 @@ export const osWorkspacesContract = oc
 				})
 				.input(OsWorkspaceChangeRecordsInputSchema)
 				.output(OsWorkspaceChangeRecordsExportSchema),
+			undoFileAction: oc
+				.route({
+					method: "POST",
+					path: "/workspaces/{workspaceId}/file-actions/{approvalId}/undo",
+					summary: "Undo a workspace chat file action",
+				})
+				.input(WorkspaceFileUndoInputSchema)
+				.output(z.object({ undone: z.literal(true) })),
 			list: oc
 				.route({
 					method: "GET",

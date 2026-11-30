@@ -729,7 +729,11 @@ const outputsRename = authorOs.outputs.rename.handler(
 		const output = await requireOutput(context, input.outputId);
 		const row = await updateOsOutput(
 			queryDb(context),
-			{ organizationId: output.organizationId, outputId: output.id },
+			{
+				organizationId: output.organizationId,
+				workspaceId: context.workspaceFileSourceId,
+				outputId: output.id,
+			},
 			{ title: input.title },
 		);
 		if (!row) throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
@@ -993,7 +997,11 @@ const outputsArchive = authorOs.outputs.archive.handler(
 		);
 		const row = await updateOsOutput(
 			queryDb(context),
-			{ organizationId: output.organizationId, outputId: output.id },
+			{
+				organizationId: output.organizationId,
+				workspaceId: context.workspaceFileSourceId,
+				outputId: output.id,
+			},
 			{ status: "archived" },
 		);
 		if (!row) {
@@ -1011,7 +1019,11 @@ const outputsRestore = authorOs.outputs.restore.handler(
 		if (output.status === "active") return { output: mapOsOutputRow(output) };
 		const row = await updateOsOutput(
 			queryDb(context),
-			{ organizationId: output.organizationId, outputId: output.id },
+			{
+				organizationId: output.organizationId,
+				workspaceId: context.workspaceFileSourceId,
+				outputId: output.id,
+			},
 			{ status: "active" },
 		);
 		if (!row) {

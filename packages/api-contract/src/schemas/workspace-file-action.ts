@@ -1,0 +1,103 @@
+import { z } from "zod";
+
+const id = z.uuid();
+const name = z.string().trim().min(1).max(120);
+
+export const WorkspaceFileActionSchema = z.union([
+	z.object({
+		kind: z.literal("output"),
+		method: z.literal("rename"),
+		id,
+		title: name,
+	}),
+	z.object({
+		kind: z.literal("output"),
+		method: z.enum(["archive", "restore"]),
+		id,
+	}),
+	z.object({
+		kind: z.literal("output"),
+		method: z.literal("move"),
+		id,
+		workspaceId: id,
+	}),
+	z.object({
+		kind: z.literal("output"),
+		method: z.literal("duplicate"),
+		id,
+		title: name.optional(),
+	}),
+	z.object({ kind: z.literal("app"), method: z.literal("rename"), id, name }),
+	z.object({
+		kind: z.literal("app"),
+		method: z.enum(["archive", "restore"]),
+		id,
+	}),
+	z.object({
+		kind: z.literal("resource"),
+		method: z.literal("rename"),
+		id,
+		name,
+	}),
+	z.object({ kind: z.literal("resource"), method: z.literal("remove"), id }),
+]);
+
+export type WorkspaceFileAction = z.infer<typeof WorkspaceFileActionSchema>;
+
+export const WorkspaceFileStateSchema = z.object({
+	id,
+	name: z.string(),
+	status: z.enum(["active", "archived", "removed"]),
+	workspaceId: id,
+	revisionId: id.nullable().optional(),
+});
+
+export type WorkspaceFileState = z.infer<typeof WorkspaceFileStateSchema>;
+
+export const WorkspaceFileUndoSchema = z.object({
+	action: z.union([
+		WorkspaceFileActionSchema,
+		z.object({ kind: z.literal("resource"), method: z.literal("restore"), id }),
+	]),
+	expected: WorkspaceFileStateSchema,
+});
+
+export type WorkspaceFileUndo = z.infer<typeof WorkspaceFileUndoSchema>;
+
+export interface WorkspaceFileActionResult {
+	item: WorkspaceFileState;
+	undo?: WorkspaceFileUndo;
+}
+
+const scope = {
+	organizationId: z.string().min(1),
+	workspaceId: id,
+	userId: z.string().min(1),
+};
+
+export const WorkspaceFileRequestSchema = z.discriminatedUnion("phase", [
+	z.object({
+		...scope,
+		phase: z.literal("prepare"),
+		action: WorkspaceFileActionSchema,
+	}),
+	z.object({
+		...scope,
+		phase: z.literal("apply"),
+		action: WorkspaceFileActionSchema,
+		turnId: z.string().min(1),
+		expected: WorkspaceFileStateSchema.optional(),
+	}),
+	z.object({
+		...scope,
+		phase: z.literal("undo"),
+		undo: WorkspaceFileUndoSchema,
+	}),
+]);
+
+export type WorkspaceFileRequest = z.infer<typeof WorkspaceFileRequestSchema>;
+
+export const WorkspaceFileUndoInputSchema = z.object({
+	workspaceId: id,
+	approvalId: id,
+});

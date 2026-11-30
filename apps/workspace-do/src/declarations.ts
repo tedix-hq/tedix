@@ -32,6 +32,12 @@ interface OutputSummary {
   id: string; kind: OutputKind; title: string; status: "active" | "archived";
   revision: number; revisionId: string | null; updatedAt: string;
 }
+/** In Auto these actions apply at once; the asking modes stage them for review, and Read only refuses. */
+interface WorkspaceFileActionResult {
+  item: { id: string; workspaceId: string; name: string; status: "active" | "archived" | "removed"; revisionId?: string | null };
+  /** Present while the action is waiting on this chat's review card. */
+  staged?: string;
+}
 /** Body shapes follow the workspace output content schema. */
 type DocumentBlock = { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
   | { type: "paragraph" | "quote" | "callout"; text: string }
@@ -141,6 +147,16 @@ interface Documents {
 	outputs: `
 /** Documents, sheets and presentations that belong to this workspace. */
 interface Outputs {
+  /** Rename a file. Its contents and revision history stay intact. */
+  rename(input: { outputId: string; title: string }): Promise<WorkspaceFileActionResult>;
+  /** Archive a file and its editor app. Restorable. */
+  archive(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
+  /** Restore an archived file and its editor app. List with status "archived" to find it. */
+  restore(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
+  /** Move a file to another workspace where the sender can build. */
+  move(input: { outputId: string; workspaceId: string }): Promise<WorkspaceFileActionResult>;
+  /** Copy the current file into this workspace, with its source access requirements. */
+  duplicate(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
   /** Every output, newest first. Read-only. */
   list(options?: { kind?: OutputKind; status?: "active" | "archived" }): Promise<OutputSummary[]>;
   /** One output with its current body. Read-only. */
@@ -170,6 +186,12 @@ interface Outputs {
 /** Apps installed in this workspace. Code edits preserve the manifest and resource grants. */
 interface AppCode { id: string; name: string; revision: number; revisionId: string; manifest: Record<string, unknown>; files: Record<string, string>; proposalId?: string; sequence?: number; otherDraftCount?: number }
 interface Apps {
+  /** Rename an app in this workspace without editing its code. */
+  rename(input: { appId: string; name: string }): Promise<WorkspaceFileActionResult>;
+  /** Archive an app in this workspace. Restorable. */
+  archive(input: { appId: string }): Promise<WorkspaceFileActionResult>;
+  /** Restore an archived app in this workspace. List with status "archived" to find it. */
+  restore(input: { appId: string }): Promise<WorkspaceFileActionResult>;
   /** Register a new scheduled run. It stays off until a person switches it on in chat, Activity or Connections. Tell the person it is off. */
   registerSchedule(input: { appId: string; expectedRevisionId: string; schedule: { id: string; kind: "schedule"; cron: string; method: string; args?: unknown[] } }): Promise<{ gadgetId: string; triggerId: string; name: string; enabled: false; message: string }>;
   /** Workspace resources the saved gadget may use. Match each slot to resources.list(). */
@@ -190,7 +212,7 @@ interface Apps {
   restoreVersion(input: {appId:string; revisionId:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number}): Promise<AppCode>;
   /** Publish only this conversation's staged draft at the exact sequence last written. Auto runs for a person's own message within the workspace's configured limit; other modes wait for Accept and publish on the draft card. Read only refuses. After success, say plainly which app and changes you published and the new version. */
   publishDraft(input: {appId:string; proposalId:string; expectedSequence:number; rationale:string}): Promise<{id:string; name:string; revision:number; revisionId:string}>;
-  list(): Promise<Array<{ id: string; name: string; description: string | null; status: string; updatedAt: string }>>;
+  list(options?: { status?: "active" | "archived" }): Promise<Array<{ id: string; name: string; description: string | null; status: string; updatedAt: string }>>;
   /** The steps an app declares: name, what it does, its input shape, and whether it only reads ("read") or changes something ("write"). Call this before run. */
   operations(input: { appId: string }): Promise<{ appId: string; revisionId: string; operations: Array<{ name: string; description?: string; input: Record<string, unknown>; effect: "read" | "write"; outputSlot?: string }> }>;
   /**
@@ -244,6 +266,10 @@ interface AvailableConnection {
   access: Array<{ label: string; riskTier: string }>;
 }
 interface Resources {
+  /** Change a resource's display name, preserving its slot and permissions. */
+  rename(input: { resourceId: string; name: string }): Promise<WorkspaceFileActionResult>;
+  /** Remove the workspace's reference. The underlying connection and files are preserved. */
+  remove(input: { resourceId: string }): Promise<WorkspaceFileActionResult>;
   /** Unlinked accounts visible to the sending person. Never needs approval; no credentials or other people's personal accounts. null status means unknown. */
   available(): Promise<AvailableConnection[]>;
   /** One card with all relevant connection ids preselected. Changes nothing until the person selects Add to workspace. */

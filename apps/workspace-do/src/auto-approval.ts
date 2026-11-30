@@ -5,6 +5,7 @@
  * Work and anything outside the workspace's own files waits for a person.
  */
 import { removesContent } from "./approval-modes";
+import { isWorkspaceFileAction } from "./file-actions";
 
 /** The exact binding methods that apply at once. */
 const FILE_WRITES: Record<string, readonly string[]> = {
@@ -23,5 +24,8 @@ export function fileWriteAppliesAtOnce(
 ): boolean {
 	if (options.destructive) return false;
 	if (removesContent(args)) return false;
-	return FILE_WRITES[binding]?.includes(method) ?? false;
+	return (
+		isWorkspaceFileAction(binding, method) ||
+		(FILE_WRITES[binding]?.includes(method) ?? false)
+	);
 }
