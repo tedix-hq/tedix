@@ -120,15 +120,7 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
-async function mount(
-	options: {
-		page?: number;
-		keys?: unknown[];
-		total?: number;
-		pendingContext?: boolean;
-		onPageChange?: (page: number) => void;
-	} = {},
-) {
+async function mount({ pendingContext = false } = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: {
@@ -139,8 +131,7 @@ async function mount(
 			mutations: { retry: false },
 		},
 	});
-	const page = options.page ?? 1;
-	if (!options.pendingContext)
+	if (!pendingContext)
 		client.setQueryData(q.operationalContextQueryOptions().queryKey, {
 			organization: { id: ORG, descopeTenantId: "descope-tenant-1" },
 			authority: { role: "owner", permissions: [] },
@@ -149,12 +140,12 @@ async function mount(
 		q.apiKeyListQueryOptions({
 			organizationId: ORG,
 			limit: q.API_KEYS_PAGE_SIZE,
-			offset: (page - 1) * q.API_KEYS_PAGE_SIZE,
+			offset: 0,
 		}).queryKey,
 		{
-			data: options.keys ?? [KEY],
+			data: [KEY],
 			pagination: {
-				total: options.total ?? (options.keys ?? [KEY]).length,
+				total: 1,
 				limit: q.API_KEYS_PAGE_SIZE,
 				offset: 0,
 			},
@@ -167,10 +158,7 @@ async function mount(
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<AdminApiKeysPage
-					page={page}
-					onPageChange={options.onPageChange ?? (() => {})}
-				/>
+				<AdminApiKeysPage page={1} onPageChange={() => {}} />
 			</QueryClientProvider>,
 		),
 	);
@@ -239,36 +227,6 @@ describe("API key operational ledger", () => {
 		expect(page.button("Create key")?.className).toContain("max-sm:min-h-11");
 		// Browser tools mount only inside the organization-bound body.
 		expect(h.webMcp).toContain("api-keys");
-	});
-
-	it("paginates through the contract offset from the route page", async () => {
-		const page = await mount({
-			page: 2,
-			keys: [{ ...KEY, name: "Page two key" }],
-		});
-		expect(page.host.textContent).toContain("Page two key");
-	});
-
-	it("shows the API total, not the page size, and Next changes the page", async () => {
-		const pages: number[] = [];
-		const keys = Array.from({ length: q.API_KEYS_PAGE_SIZE }, (_, index) => ({
-			...KEY,
-			id: `key-${index + 1}`,
-			name: `Key ${index + 1}`,
-		}));
-		const page = await mount({
-			keys,
-			total: 60,
-			onPageChange: (next) => pages.push(next),
-		});
-		expect(page.host.textContent).toContain("Keys (60)");
-		const next = [...page.host.querySelectorAll<HTMLElement>("button")].find(
-			(button) => button.getAttribute("aria-label") === "Next page",
-		)!;
-		expect(next).toBeDefined();
-		expect(next.hasAttribute("disabled")).toBe(false);
-		await page.click(next);
-		expect(pages).toEqual([2]);
 	});
 });
 

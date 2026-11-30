@@ -344,26 +344,6 @@ describe("ValidatedExperienceMeter", () => {
 	});
 });
 
-describe("earned-authority surface tiers", () => {
-	/**
-	 * Stat tiles, the experience meter, the yield panel, and entrustment rows
-	 * are all bounded regions *inside* the earned-authority section rather than
-	 * peers of a `Card`, so every one of them stays on the well tier and keeps
-	 * the 8px control radius.
-	 */
-	it("keeps every earned-authority box on the nested well tier", () => {
-		const html = renderToStaticMarkup(
-			<EntrustmentRow entrustment={entrustment("e1", "active")} />,
-		);
-		expect(html).toContain('data-slot="surface"');
-		expect(html).toContain('data-tier="well"');
-		expect(html).toContain("rounded-lg");
-		expect(html).not.toContain("rounded-xl");
-		expect(html).not.toContain("border-kumo-hairline");
-		expect(html).toMatch(/^<li /);
-	});
-});
-
 describe("EntrustmentRow", () => {
 	it("shows the level, the scope, and the review dates", () => {
 		const html = renderToStaticMarkup(

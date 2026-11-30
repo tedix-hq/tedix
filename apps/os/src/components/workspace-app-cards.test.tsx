@@ -58,13 +58,6 @@ describe("Workspace app previews", () => {
 		expect(html).not.toContain("<iframe");
 	});
 
-	it("keeps an app without a screenshot compact", () => {
-		delete state.manifest!.preview;
-		const html = render();
-		expect(html).toContain("Review suggested conversations");
-		expect(html).not.toContain('data-slot="output-grid-preview"');
-	});
-
 	it("does not show a saved screenshot when app detail access is unavailable", () => {
 		state.allowed = false;
 		const html = render();

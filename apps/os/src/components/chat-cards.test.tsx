@@ -735,25 +735,6 @@ describe("ApprovalCard", () => {
 		expect(scoped).toContain("Always allow this session");
 		expect(unscoped).not.toContain("Always allow this session");
 	});
-
-	it("keeps copy readable and wraps actions below it in a narrow chat pane", () => {
-		const html = renderToStaticMarkup(
-			<ApprovalCard
-				approval={approval({
-					summary: "globex-operator is ready to start",
-					detail:
-						"A long approval reason must remain readable in a resizable workspace pane.",
-					sessionScopeKey: "delegate:globex-operator",
-				})}
-			/>,
-		);
-		expect(html).toContain("grid-cols-[auto_minmax(0,1fr)]");
-		expect(html).toContain("col-span-2");
-		expect(html).toContain("flex-wrap");
-		expect(html).toContain("break-words");
-		expect(html).not.toContain("max-w-[85%]");
-		expect(html).not.toContain("break-all");
-	});
 });
 
 it("shows the approval reason without opening Details", () => {

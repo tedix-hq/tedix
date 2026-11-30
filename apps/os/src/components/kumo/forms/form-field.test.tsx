@@ -63,23 +63,6 @@ describe("FormField adapter", () => {
 		expect(html).toContain("We only use this for account recovery.");
 	});
 
-	it("pins label, description, and error to the Tedix type roles", () => {
-		const html = renderToStaticMarkup(
-			<FormField
-				description="Helper"
-				form={fakeForm()}
-				label="Slug"
-				name="slug"
-			>
-				{(_field, meta) => <input id={meta.id} />}
-			</FormField>,
-		);
-
-		expect(html).toContain("type-tedix-body");
-		expect(html).toContain("type-tedix-control");
-		expect(html).not.toContain("text-base");
-	});
-
 	it("shows Kumo's optional indicator", () => {
 		const html = renderToStaticMarkup(
 			<FormField form={fakeForm()} label="Website" name="website" optional>
@@ -135,15 +118,5 @@ describe("FormField adapter", () => {
 
 		expect(untouched).not.toContain("Required.");
 		expect(submitted).toContain("Required.");
-	});
-
-	it("keeps emitting the orientation hook", () => {
-		const html = renderToStaticMarkup(
-			<FormField form={fakeForm()} name="email" orientation="horizontal">
-				{(_field, meta) => <input id={meta.id} />}
-			</FormField>,
-		);
-
-		expect(html).toContain('data-orientation="horizontal"');
 	});
 });

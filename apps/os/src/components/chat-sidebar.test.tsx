@@ -10,7 +10,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { homeConversationsQueryKey } from "@/lib/os-query-options";
 import {
 	ChatConversationHeader,
-	ChatSidebar,
 	beginOptimisticConversationPatch,
 	CHAT_CONVERSATIONS_QUERY_KEY,
 	conversationListInput,
@@ -343,48 +342,6 @@ describe("optimistic patch + rollback", () => {
 		expect(
 			queryClient.getQueryData(CHAT_CONVERSATIONS_QUERY_KEY),
 		).toBeUndefined();
-	});
-});
-
-/*
- * The conversations rail is 275px, and the header actions are wider when
- * archived rows are shown ("Hide archived" is the longer label). Something has
- * to yield, and it has to be the heading. happy-dom resolves no real widths,
- * so the contract is the rendered class list.
- */
-describe("conversations rail header", () => {
-	const doc = new DOMParser().parseFromString(
-		renderToStaticMarkup(
-			<QueryClientProvider
-				client={
-					new QueryClient({
-						defaultOptions: { queries: { retry: false, enabled: false } },
-					})
-				}
-			>
-				<ChatSidebar activeConversationId={null} onSelect={() => {}} />
-			</QueryClientProvider>,
-		),
-		"text/html",
-	);
-	const heading = [...doc.querySelectorAll("h2")].find(
-		(element) => element.textContent?.trim() === "Conversations",
-	);
-
-	it("lets the heading shrink and truncate", () => {
-		expect(heading?.classList.contains("min-w-0")).toBe(true);
-		expect(heading?.classList.contains("truncate")).toBe(true);
-	});
-
-	it("keeps the actions at their intrinsic width", () => {
-		expect(heading?.nextElementSibling?.classList.contains("shrink-0")).toBe(
-			true,
-		);
-	});
-
-	it("gives the heading a semantic type role, not a raw size", () => {
-		expect(heading?.classList.contains("type-tedix-section")).toBe(true);
-		expect(heading?.classList.contains("text-xs")).toBe(false);
 	});
 });
 

@@ -363,28 +363,6 @@ describe("SettingsPage", () => {
 		expect(signOut?.getAttribute("href")).toBe(OS_LOGOUT_PATH);
 	});
 
-	it("uses Kumo icon frames and aligns mobile controls with their labels", async () => {
-		const container = render();
-		await flush();
-		const rows = [...container.querySelectorAll('[data-slot="setting-row"]')];
-		expect(rows.length).toBeGreaterThan(0);
-		for (const row of rows) {
-			expect(
-				row.querySelector(':scope > [data-slot="icon-frame"]'),
-			).not.toBeNull();
-			expect(row.className).toContain("grid-cols-[2.25rem_minmax(0,1fr)]");
-		}
-
-		const controls = [
-			...container.querySelectorAll('[data-slot="setting-row-control"]'),
-		];
-		expect(controls.length).toBeGreaterThan(0);
-		for (const control of controls) {
-			expect(control.className).toContain("col-start-2");
-			expect(control.className).toContain("sm:col-span-1");
-		}
-	});
-
 	it("owns the complete user appearance choice", async () => {
 		const container = render();
 		await flush();

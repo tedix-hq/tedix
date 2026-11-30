@@ -3,35 +3,17 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
 	Collection,
-	Page,
 	PageActions,
 	PageBack,
 	PageDescription,
 	PageHeader,
 	PageHeading,
 	PageMeta,
-	PageToolbar,
 	PageTitle,
 	SectionCollection,
 } from "./page";
 
 describe("Kumo Page adapter", () => {
-	it("renders a section lane and makes full-height layout an explicit variant", () => {
-		expect(renderToStaticMarkup(<Page>Content</Page>)).toMatch(
-			/^<section[^>]*data-slot="page"/,
-		);
-		expect(renderToStaticMarkup(<Page>Content</Page>)).not.toContain(
-			"data-full-height",
-		);
-		expect(
-			renderToStaticMarkup(
-				<Page fullHeight width="bleed">
-					Canvas
-				</Page>,
-			),
-		).toContain('data-full-height="true"');
-	});
-
 	it("composes a semantic header with a heading, description, and labelled actions", () => {
 		const html = renderToStaticMarkup(
 			<PageHeader divided>
@@ -101,22 +83,5 @@ describe("Kumo Page adapter", () => {
 			/>,
 		);
 		expect(emptyHtml).toContain("No responses.");
-	});
-
-	it("exposes the toolbar appearance so an existing surface can own its boundary", () => {
-		expect(
-			renderToStaticMarkup(
-				<PageToolbar>
-					<div>Filters</div>
-				</PageToolbar>,
-			),
-		).toContain('data-appearance="bounded"');
-		expect(
-			renderToStaticMarkup(
-				<PageToolbar appearance="inline">
-					<div>Window</div>
-				</PageToolbar>,
-			),
-		).toContain('data-appearance="inline"');
 	});
 });

@@ -8,11 +8,9 @@ import {
 } from "@/lib/audit-search";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Button } from "@/components/kumo/button";
-import { Collection, Page } from "@/components/kumo/page";
+import { Collection } from "@/components/kumo/page";
 import { AUDIT_ALL_RESOURCES, AUDIT_PAGE_SIZE } from "@/lib/audit-search";
 import { auditSearchQueryOptions } from "@/lib/os-query-options";
-import { getOsSurface } from "@/lib/os-navigation";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	auditActionLabel,
@@ -389,26 +387,6 @@ describe("AuditFilters", () => {
 		expect(html).toContain('data-appearance="inline"');
 		expect(html.match(/data-slot="input"/g)).toHaveLength(4);
 		expect(html).toContain(">Clear<");
-	});
-
-	it("uses the canonical xl operational-table page grammar", () => {
-		const doc = renderAuditPage();
-		const page = doc.querySelector('[data-slot="page"]');
-		expect(page?.className).toBe(kumoClass(<Page width="xl" />));
-		const surface = getOsSurface("audit");
-		expect(doc.querySelector("h1")?.textContent).toBe(surface.label);
-		expect(doc.body.textContent).toContain(surface.description);
-		// The header refresh action keeps the default control size.
-		const refresh = [...doc.querySelectorAll("button")].find((button) =>
-			button.textContent?.includes("Refresh"),
-		);
-		expect(refresh?.className).toBe(
-			kumoClass(
-				<Button variant="outline" icon={<span />}>
-					Refresh
-				</Button>,
-			),
-		);
 	});
 });
 

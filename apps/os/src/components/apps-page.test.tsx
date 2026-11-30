@@ -46,7 +46,6 @@ import {
 	userConnectionsQueryOptions,
 } from "@/lib/os-query-options";
 import {
-	AppChip,
 	appConnectionStatus,
 	appGatewayStatus,
 	appMcpHost,
@@ -227,20 +226,6 @@ describe("toolCountLabel", () => {
 		).toBe("1 tool listed");
 		expect(toolCountLabel({ ...readyResult, availableTools: [] })).toBe(
 			"tool count unavailable",
-		);
-	});
-});
-
-describe("AppChip", () => {
-	it("renders a Kumo Badge stamped with its governance tone", () => {
-		const html = renderToStaticMarkup(<AppChip tone="done">x</AppChip>);
-		expect(html).toContain('data-slot="badge"');
-		expect(html).toContain('data-tone="done"');
-	});
-
-	it("stamps the warn tone for warning chips", () => {
-		expect(renderToStaticMarkup(<AppChip tone="warn">x</AppChip>)).toContain(
-			'data-tone="warn"',
 		);
 	});
 });

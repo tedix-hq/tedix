@@ -3,7 +3,7 @@ import { Badge } from "@/components/kumo/badge";
 import { sentenceCase } from "@/lib/format";
 import { TONE_BADGE_VARIANTS } from "@/lib/status-tone";
 
-export function runStatusTone(
+function runStatusTone(
 	status: SkillRunStatus,
 ): "neutral" | "active" | "blocked" | "done" {
 	switch (status) {

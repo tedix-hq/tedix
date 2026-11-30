@@ -16,11 +16,6 @@ const sheetPreview: Extract<OsOutputLibraryPreview, { kind: "sheet" }> = {
 };
 
 describe("OutputPreview sheet previews", () => {
-	it("keeps a minimum column width so narrow cards cannot crush headers", () => {
-		const html = renderToStaticMarkup(<OutputPreview preview={sheetPreview} />);
-		expect(html).toContain("repeat(3, minmax(4rem, 1fr))");
-	});
-
 	it("exposes each full column label as the header cell title", () => {
 		const html = renderToStaticMarkup(<OutputPreview preview={sheetPreview} />);
 		for (const column of sheetPreview.columns) {

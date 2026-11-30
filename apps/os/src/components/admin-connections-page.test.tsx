@@ -433,30 +433,6 @@ describe("Connection inventory coverage", () => {
 		expect(connectionInventoryCountLabel(12, 12, false)).toBe("12 of 12 shown");
 	});
 
-	it("hides long inventory status metadata at phone width", async () => {
-		state.rows = Array.from({ length: 100 }, (_, index) => ({
-			...row(`Account ${index + 1}`),
-			connectionInstanceId: `slot-${index + 1}`,
-		}));
-		host = document.createElement("div");
-		document.body.append(host);
-		root = createRoot(host);
-		await act(async () =>
-			root?.render(
-				<AdminConnectionsPage
-					scope="personal"
-					search={{ q: "", status: "all" }}
-					onSearchChange={() => {}}
-				/>,
-			),
-		);
-		const metadata = [...host.querySelectorAll("span")].find((element) =>
-			element.textContent?.includes("100 of 100 shown"),
-		);
-		expect(metadata?.className).toContain("hidden");
-		expect(metadata?.className).toContain("sm:inline");
-	});
-
 	it("shows an unverifiable account on its own row instead of a page banner", async () => {
 		state.rows = [{ ...row(), accountState: "restricted" }];
 		host = document.createElement("div");

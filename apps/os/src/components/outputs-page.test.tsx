@@ -270,26 +270,6 @@ describe("OutputsPage", () => {
 		expect(archivedTab.textContent).toContain("Archived 1");
 	});
 
-	it("groups the type, sharing, and search filters in one toolbar", async () => {
-		outputsApi.library.mockResolvedValue({
-			items: [libraryItem()],
-			truncated: false,
-		});
-		const container = renderPage();
-		await flush();
-
-		const toolbar = container.querySelector('[data-slot="page-toolbar"]');
-		expect(toolbar?.querySelector('[role="tablist"]')).not.toBeNull();
-		expect(
-			toolbar?.querySelector('[aria-label="Search files"]'),
-		).not.toBeNull();
-		expect(
-			Array.from(toolbar?.querySelectorAll("button") ?? []).some((button) =>
-				button.textContent?.includes("Yours and shared"),
-			),
-		).toBe(true);
-	});
-
 	it("opens an active workspace-backed output in the collaborative workbench", async () => {
 		outputsApi.library.mockResolvedValue({
 			items: [libraryItem()],

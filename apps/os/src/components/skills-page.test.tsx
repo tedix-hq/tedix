@@ -85,7 +85,6 @@ import {
 	workflowMetaLabel,
 	WorkflowsEmpty,
 } from "./skills-page";
-import { SkillChip } from "./skill-chip";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -326,14 +325,6 @@ describe("scheduleSummary", () => {
 				{ ...baseSchedule, id: "other", cron: "0 18 * * 5" },
 			])?.label,
 		).toBe("2 schedules");
-	});
-});
-
-describe("SkillChip", () => {
-	it("renders a Kumo Badge stamped with its tone", () => {
-		const html = renderToStaticMarkup(<SkillChip tone="done">x</SkillChip>);
-		expect(html).toContain('data-slot="badge"');
-		expect(html).toContain('data-tone="done"');
 	});
 });
 

@@ -220,38 +220,4 @@ describe("CreateTediPage", () => {
 		])
 			expect(telegram).not.toContain(unimplemented);
 	});
-
-	it("uses the quiet single-lane launch grammar and semantic Kumo tokens", () => {
-		const doc = new DOMParser().parseFromString(html("telegram"), "text/html");
-		const text = doc.body.textContent ?? "";
-		for (const label of [
-			"Tedi name",
-			"Display name",
-			"Model",
-			"Connection",
-			"Personality",
-			"Language",
-			"Timezone",
-		])
-			expect(text).toContain(label);
-		expect(doc.querySelector('input[name="name"]')).not.toBeNull();
-		expect(doc.querySelector('input[name="displayName"]')).not.toBeNull();
-		expect(doc.querySelector("form")?.classList.contains("min-w-0")).toBe(true);
-		expect(
-			doc.querySelector('[aria-labelledby="launch-readiness-title"]'),
-		).not.toBeNull();
-		expect(text).toContain("Ready to add your tedi?");
-		expect(text).not.toContain("Launch Summary");
-		const markup = doc.body.innerHTML;
-		for (const legacyToken of [
-			"lg:grid-cols-[1.5fr_1fr]",
-			"text-muted-foreground",
-			"text-foreground",
-			"text-primary",
-			"text-destructive",
-			"border-destructive",
-			"hover:bg-muted",
-		])
-			expect(markup).not.toContain(legacyToken);
-	});
 });

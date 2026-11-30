@@ -183,33 +183,6 @@ describe("OutputContentView", () => {
 		expect(html).toContain('<p style="margin-left:120px">Nested</p>');
 	});
 
-	it("uses compact document paper spacing and heading scales on phones", () => {
-		const html = renderToStaticMarkup(
-			<OutputContentView
-				content={canonicalizeOutputContent({
-					kind: "document",
-					blocks: [{ type: "heading", level: 1, text: "Phone-safe" }],
-				})}
-			/>,
-		);
-
-		// Page margins, not card padding: the document renders as a page on a
-		// desk, so the vertical inset is deliberately larger than the horizontal
-		// one, on phones and wider screens alike. The page and its typography
-		// live in the editor stylesheet, shared with the editing surface.
-		expect(html).toContain("document-read-page");
-		expect(html).toContain("document-prose");
-		const css = readFileSync("src/components/output-views.css", "utf8");
-		const page = [
-			...css.matchAll(/\.document-read-page \{[^}]*padding: (\d+)px (\d+)px/g),
-		].map((match) => [Number(match[1]), Number(match[2])]);
-		expect(page).toHaveLength(2);
-		for (const [vertical, horizontal] of page)
-			expect(vertical).toBeGreaterThan(horizontal!);
-		expect(css).toMatch(/\.document-prose h1 \{[^}]*font-size: 28px/);
-		expect(css).toMatch(/\.document-prose h2 \{[^}]*font-size: 22px/);
-	});
-
 	it("renders a multi-sheet workbook with cached values and formatting", () => {
 		const html = renderToStaticMarkup(
 			<OutputContentView

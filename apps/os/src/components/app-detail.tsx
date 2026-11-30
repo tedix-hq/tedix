@@ -267,7 +267,7 @@ const TOOL_CHIP_VARIANTS: Record<ToolChipSpec["tone"], BadgeVariant> = {
 	neutral: "outline",
 };
 
-export function ToolChip({ chip }: { chip: ToolChipSpec }) {
+function ToolChip({ chip }: { chip: ToolChipSpec }) {
 	return (
 		<Badge variant={TOOL_CHIP_VARIANTS[chip.tone]} data-tone={chip.tone}>
 			{sentenceCase(chip.label)}

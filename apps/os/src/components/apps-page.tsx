@@ -299,13 +299,7 @@ const CHIP_VARIANTS: Record<ChipTone, BadgeVariant> = {
 	warn: "warning",
 };
 
-export function AppChip({
-	tone,
-	children,
-}: {
-	tone: ChipTone;
-	children: ReactNode;
-}) {
+function AppChip({ tone, children }: { tone: ChipTone; children: ReactNode }) {
 	// Sentence-case is applied by callers (string labels run through
 	// sentenceCase) — no CSS `capitalize`, which title-cases every word.
 	return (

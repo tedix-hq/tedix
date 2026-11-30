@@ -293,24 +293,6 @@ describe("RunEventGateRow", () => {
 	});
 });
 
-describe("RunReconciliationPanel surface contract", () => {
-	/**
-	 * The reconciliation panel is a bounded region nested inside the run
-	 * detail's evidence column, not a peer of a `Card`, so it takes the
-	 * `Surface` well tier and keeps the 8px control radius.
-	 */
-	it("is a nested Surface well, not a hand-rolled bounded box", () => {
-		const html = renderToStaticMarkup(
-			<RunReconciliationPanel run={makeRun({})} />,
-		);
-		expect(html).toContain('data-slot="surface"');
-		expect(html).toContain('data-tier="well"');
-		expect(html).toContain("rounded-lg");
-		expect(html).not.toContain("rounded-xl");
-		expect(html).not.toContain("border-kumo-hairline px-4 py-3");
-	});
-});
-
 describe("RunReconciliationPanel", () => {
 	it("renders the binding namespace, reconciler stamp, and epoch", () => {
 		const html = renderToStaticMarkup(

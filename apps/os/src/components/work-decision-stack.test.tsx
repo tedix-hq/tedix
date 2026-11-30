@@ -58,11 +58,6 @@ vi.mock("@/components/work-decision-card", () => ({
 import { ApprovalDecisionCard } from "./work-decision-stack";
 
 describe("Deck standing approval", () => {
-	it("does not expose the obsolete decision stack", async () => {
-		expect(await import("./work-decision-stack")).not.toHaveProperty(
-			"WorkDecisionStack",
-		);
-	});
 	it("names the app in confirmation and saves only that exact tool scope", async () => {
 		renderToStaticMarkup(
 			<ApprovalDecisionCard

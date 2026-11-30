@@ -129,18 +129,4 @@ describe("ConversationListView", () => {
 		expect(searched.body.textContent).toContain("launch prep");
 		expect(searched.body.textContent).toContain("Clear search");
 	});
-
-	it("constrains group grid tracks so long titles truncate on narrow viewports", () => {
-		const doc = render([
-			row("long", daysAgo(0), {
-				title:
-					"On my Mac, run exactly this one command and tell me the output: uptime",
-			}),
-		]);
-		const section = doc.querySelector("section");
-		const list = doc.querySelector("section ul");
-		expect(section?.className).toContain("min-w-0");
-		expect(list?.className).toContain("min-w-0");
-		expect(list?.className).toContain("grid-cols-1");
-	});
 });

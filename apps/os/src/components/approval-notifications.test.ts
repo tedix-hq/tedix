@@ -20,11 +20,7 @@ import {
 	isActionableHomeApproval,
 	isActionableRuntimeApproval,
 } from "./approval-inbox";
-import {
-	ActivityPanel,
-	ApprovalNotifications,
-	approvalGroupHeadingClassName,
-} from "./approval-notifications";
+import { ActivityPanel, ApprovalNotifications } from "./approval-notifications";
 
 describe("approval popover authority", () => {
 	it.each(
@@ -132,13 +128,6 @@ describe("approval popover authority", () => {
 			client.clear();
 		},
 	);
-});
-
-describe("approval group heading", () => {
-	it("wraps unbroken tedi labels within the popover", () => {
-		expect(approvalGroupHeadingClassName).toContain("min-w-0");
-		expect(approvalGroupHeadingClassName).toContain("wrap-anywhere");
-	});
 });
 
 describe("approvalAttentionCount", () => {

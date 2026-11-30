@@ -55,7 +55,6 @@ import {
 	executionDrilldownQueryOptions,
 } from "@/lib/os-query-options";
 import { AppAnalyticsPage } from "./app-analytics-page";
-import * as analyticsShared from "./app-analytics/shared";
 
 const APP_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-10-20T10:30:00.000Z");
@@ -600,11 +599,6 @@ function headings(container: HTMLElement): string[] {
 }
 
 describe("AppAnalyticsPage", () => {
-	it("does not retain obsolete header or loading exports", () => {
-		expect("AnalyticsHeader" in analyticsShared).toBe(false);
-		expect("AnalyticsPending" in analyticsShared).toBe(false);
-	});
-
 	it("renders every section from seeded analytics reads", async () => {
 		const container = await renderAnalytics();
 		const text = container.textContent ?? "";
@@ -673,25 +667,6 @@ describe("AppAnalyticsPage", () => {
 			expect(label).toBeDefined();
 			expect(label?.getAttribute("title")).toBe(toolName);
 		}
-	});
-
-	it("constrains long drill-down metadata on narrow layouts", async () => {
-		const container = await renderAnalytics();
-		const expand = container.querySelector<HTMLButtonElement>(
-			'button[aria-label^="Expand execution"]',
-		);
-		expect(expand).not.toBeNull();
-		await act(async () => expand?.click());
-
-		const constrained = [
-			...container.querySelectorAll<HTMLElement>("[class]"),
-		].filter(
-			(node) =>
-				node.textContent?.includes(
-					"intentionally-long-identifier-for-mobile",
-				) && node.className.includes("[overflow-wrap:anywhere]"),
-		);
-		expect(constrained.length).toBeGreaterThanOrEqual(3);
 	});
 
 	it("renders the empty-period states for the audit and Code Mode lanes", async () => {

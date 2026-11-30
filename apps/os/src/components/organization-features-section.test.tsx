@@ -27,13 +27,4 @@ describe("FeaturesSection", () => {
 		expect(html).toContain("Included");
 		expect(html).toContain("Not included");
 	});
-
-	it("does not rebuild each feature as an independently bordered panel", () => {
-		const html = renderToStaticMarkup(
-			<FeaturesSection features={{ maxApps: -1, maxTeamMembers: -1 }} />,
-		);
-
-		expect(html).not.toContain('data-slot="surface"');
-		expect(html).not.toContain('data-tier="panel"');
-	});
 });

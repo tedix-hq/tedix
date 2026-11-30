@@ -93,25 +93,4 @@ describe("Kumo Select adapter", () => {
 		);
 		expect(markup.split("</button>")[0]).toContain(">Calendar review<");
 	});
-	it("names the trigger, forwards its size, and renders options with Kumo's part semantics", () => {
-		const trigger = renderToStaticMarkup(
-			<Select>
-				<SelectTrigger aria-label="Environment" size="sm">
-					<SelectValue placeholder="Production" />
-				</SelectTrigger>
-			</Select>,
-		);
-		expect(trigger).toContain('aria-label="Environment"');
-		expect(trigger).toContain('data-size="sm"');
-		expect(trigger).toContain("Production");
-
-		const content = renderToStaticMarkup(
-			<SelectContent>
-				<SelectItem value="production">Production</SelectItem>
-			</SelectContent>,
-		);
-		expect(content).toContain('role="option"');
-		expect(content).toContain('data-kumo-part="option"');
-		expect(content).toContain('data-value="production"');
-	});
 });

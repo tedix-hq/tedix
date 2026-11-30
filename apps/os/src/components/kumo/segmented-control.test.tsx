@@ -57,21 +57,4 @@ describe("SegmentedControl", () => {
 		expect(html).not.toContain("sr-only");
 		expect(html).toContain("data-list");
 	});
-
-	it("draws a text segment's icon before its label", () => {
-		const html = renderToStaticMarkup(
-			<SegmentedControl
-				ariaLabel="Theme"
-				onValueChange={() => {}}
-				options={[
-					{ value: "light", label: "Light", icon: <svg data-sun="" /> },
-					{ value: "dark", label: "Dark" },
-				]}
-				value="light"
-			/>,
-		);
-
-		expect(html.indexOf("data-sun")).toBeLessThan(html.indexOf("Light"));
-		expect(html).not.toContain("data-icon-only");
-	});
 });

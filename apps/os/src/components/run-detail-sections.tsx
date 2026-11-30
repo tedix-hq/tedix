@@ -163,7 +163,7 @@ export function RunRationaleEmpty({
 	);
 }
 
-export function RunDetailSectionHeader({
+function RunDetailSectionHeader({
 	title,
 	description,
 	count,

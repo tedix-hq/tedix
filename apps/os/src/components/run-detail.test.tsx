@@ -12,7 +12,6 @@ import {
 	formatBytes,
 	RunArtifactRow,
 	RunCostsSection,
-	RunDetailSectionHeader,
 	RunErrorAlert,
 	RunEvidenceSections,
 	RunRationaleEmpty,
@@ -189,24 +188,6 @@ describe("connection recovery notice", () => {
 		);
 		expect(tenant).toContain('href="/admin/connections"');
 		expect(tenant).toContain("disabled");
-	});
-});
-
-describe("RunDetailSectionHeader", () => {
-	it("uses the canonical Kumo section hierarchy with an optional count", () => {
-		const html = renderToStaticMarkup(
-			<RunDetailSectionHeader
-				title="Tool calls"
-				description="Governed MCP invocations and their provider receipts."
-				count={12}
-			/>,
-		);
-		expect(html).toContain('data-slot="section-header"');
-		expect(html).toContain('data-slot="section-title"');
-		expect(html).toContain("Tool calls");
-		expect(html).toContain("Governed MCP invocations");
-		expect(html).toContain('data-slot="badge"');
-		expect(html).toContain(">12<");
 	});
 });
 

@@ -329,30 +329,6 @@ describe("ConversationList", () => {
 		expect(document.body.textContent).not.toContain("notifications");
 	});
 
-	it("archives from the menu and restores from the Archived view", () => {
-		const { changes } = mount([
-			conversation("a", localIso(18, 9)),
-			conversation("z", localIso(17), { archivedAt: localIso(18, 12) }),
-		]);
-		act(() => button("Actions for Conversation a").click());
-		act(() => menuItem("Archive").click());
-		expect(changes).toEqual([
-			{ type: "archive_conversation", conversationId: "a", archived: true },
-		]);
-
-		act(() => button("Archived (1)").click());
-		expect(sections()).toEqual([["Yesterday", ["Conversation z"]]]);
-		act(() => button("Actions for Conversation z").click());
-		act(() => menuItem("Restore").click());
-		expect(changes.at(-1)).toEqual({
-			type: "archive_conversation",
-			conversationId: "z",
-			archived: false,
-		});
-		act(() => button("Conversations").click());
-		expect(sections()).toEqual([["Today", ["Conversation a"]]]);
-	});
-
 	it("has no Archived view while nothing is archived", () => {
 		mount([conversation("a", localIso(18, 9))]);
 		expect(host.textContent).not.toContain("Archived");

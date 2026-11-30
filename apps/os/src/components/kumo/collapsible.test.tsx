@@ -3,8 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
 	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "./collapsible";
@@ -27,17 +25,5 @@ describe("Collapsible", () => {
 		expect(trigger?.querySelectorAll("svg")).toHaveLength(1);
 		const panel = host.querySelector("[hidden]");
 		expect(panel?.textContent).toBe("Saved record");
-	});
-	it("renders the Kumo trigger and shows the panel body when open by default", () => {
-		const html = renderToStaticMarkup(
-			<Collapsible defaultOpen>
-				<CollapsibleTrigger>Operational details</CollapsibleTrigger>
-				<CollapsibleContent>Body</CollapsibleContent>
-			</Collapsible>,
-		);
-
-		expect(html).toContain('data-kumo-component="CollapsibleTrigger"');
-		expect(html).toContain("Operational details");
-		expect(html).toContain("Body");
 	});
 });

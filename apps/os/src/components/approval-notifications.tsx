@@ -69,7 +69,7 @@ const ACTIVITY_SCOPES: readonly { value: ActivityScope; label: string }[] = [
 	{ value: "everywhere", label: "Everywhere" },
 ];
 
-export const approvalGroupHeadingClassName =
+const approvalGroupHeadingClassName =
 	"m-0 flex min-w-0 items-center gap-2 wrap-anywhere px-4 pb-1 pt-3 text-kumo-subtle type-tedix-caption font-semibold";
 
 export function ApprovalNotifications({

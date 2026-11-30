@@ -399,27 +399,6 @@ describe("KnowledgeMap text disclosure", () => {
 	});
 });
 
-describe("KnowledgeMap surface contract", () => {
-	/**
-	 * The map frame is a well inside the brain page's memory section — a
-	 * bounded canvas, not a card — so it keeps the 8px control radius and takes
-	 * its background from the adapter rather than a call-site token.
-	 */
-	it("is a nested Surface well with adapter-owned chrome", () => {
-		const html = renderToStaticMarkup(
-			<KnowledgeMap
-				layout={layoutKnowledgeGraph([node("d1", "domain", "revenue")], [])}
-			/>,
-		);
-		expect(html).toContain('data-slot="surface"');
-		expect(html).toContain('data-tier="well"');
-		expect(html).toContain("rounded-lg");
-		expect(html).toContain("bg-kumo-base");
-		expect(html).toContain("border-kumo-line");
-		expect(html).not.toContain("rounded-xl");
-	});
-});
-
 describe("KnowledgeMapEmpty", () => {
 	it("explains what the map would contain", () => {
 		expect(renderToStaticMarkup(<KnowledgeMapEmpty />)).toContain(

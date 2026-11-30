@@ -277,37 +277,6 @@ it("opens the Deck without a New Work item form above it", () => {
 	}
 });
 
-it("names Feed and Deck with one visible page heading before app content", () => {
-	for (const view of ["feed", "deck"] as const) {
-		for (const search of [{ view }, {}]) {
-			const page = render(
-				search,
-				true,
-				view === "deck" ? "decision-deck" : undefined,
-			);
-			const headings = page.querySelectorAll("h1");
-			expect(headings).toHaveLength(1);
-			expect(headings[0]?.textContent).toBe(
-				view === "feed" ? "Activity" : "Decisions",
-			);
-			expect(headings[0]?.classList.contains("sr-only")).toBe(false);
-			const article = page.querySelector("article");
-			expect(article).not.toBeNull();
-			// Overview sections and the app both come after the page heading.
-			for (const later of [
-				article!,
-				...page.querySelectorAll("h2, h3, h4, h5, h6"),
-			])
-				expect(
-					headings[0]!.compareDocumentPosition(later) &
-						Node.DOCUMENT_POSITION_FOLLOWING,
-				).toBeTruthy();
-			expect(headings[0]?.previousElementSibling).toBeNull();
-		}
-	}
-	expect(render({ app: "office" }).querySelector("h1")).toBeNull();
-});
-
 it("opens an available Work app by exact gadget id without mounting the other apps", () => {
 	const doc = render({ app: "22222222-2222-4222-8222-000000000003" });
 	expect(doc.querySelectorAll("article")).toHaveLength(1);

@@ -62,7 +62,6 @@ import {
 	mcpEndpointHost,
 	mcpEndpointUrl,
 	sortTools,
-	ToolChip,
 	toolAnnotationChips,
 	toolChips,
 	WidgetFrameBoundary,
@@ -674,17 +673,6 @@ describe("sortTools", () => {
 	});
 });
 
-describe("ToolChip", () => {
-	it("renders a Kumo Badge with the annotation tone stamped", () => {
-		const html = renderToStaticMarkup(
-			<ToolChip chip={{ label: "destructive", tone: "destructive" }} />,
-		);
-		expect(html).toContain('data-slot="badge"');
-		expect(html).toContain('data-tone="destructive"');
-		expect(html).toContain("Destructive");
-	});
-});
-
 describe("WidgetPreviewFrame", () => {
 	it("mounts an opaque-origin sandboxed iframe at the preview URL", () => {
 		const html = renderToStaticMarkup(
@@ -743,18 +731,6 @@ describe("WidgetHostOnlyPanel", () => {
 		// tier. See docs/engineering/product/design.md ("Radii").
 		expect(html).toContain("rounded-xl");
 		expect(html).toContain("rounded-lg");
-	});
-});
-
-describe("app overview loading geometry", () => {
-	it("uses the shared 8px radius tier", () => {
-		const doc = renderOverview();
-		const rows = [...doc.querySelectorAll('[aria-hidden="true"] > *')];
-		expect(rows).toHaveLength(3);
-		for (const row of rows) {
-			expect(row.classList.contains("rounded-lg")).toBe(true);
-			expect(row.classList.contains("rounded-xl")).toBe(false);
-		}
 	});
 });
 
