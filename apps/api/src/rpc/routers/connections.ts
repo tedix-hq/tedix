@@ -7,6 +7,7 @@ import {
 	setConsumerGrants,
 } from "./connections/consumer-grants";
 import { getConnectionsOverview } from "./connections/inventory";
+import { listOrganizationAccountAccess } from "./connections/account-access";
 /**
  * connections router composition.
  * Capability handlers and shared policy live in ./connections/.
@@ -71,6 +72,7 @@ export const connectionsContractRouter = connectionsOs.router({
 	settleOutboundOAuth,
 	bindConnectionInstance,
 	getConnectionsOverview,
+	listOrganizationAccountAccess,
 	listProviders,
 	setProviderAccountMode,
 	auditProviderSettings,

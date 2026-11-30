@@ -256,6 +256,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"connections/getConsumerGrants": "mcp:settings.read",
 	"connections/getTediConnections": "mcp:settings.read",
 	"connections/getUserConnections": "mcp:settings.read",
+	"connections/listOrganizationAccountAccess": "mcp:settings.admin",
 	"connections/listProviders": "mcp:settings.read",
 	"connections/preparePersonalConnection": "mcp:settings.write",
 	"connections/redeemConnectTicket": "mcp:settings.write",

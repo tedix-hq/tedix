@@ -24,6 +24,7 @@ import {
 } from "./embedded-host-delegation";
 import { buildQueryString } from "./utils/query-params";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
+import { auditConnectionAccountUse } from "./connection-account-audit";
 import {
 	buildCredentialErrorData,
 	buildCredentialErrorMessage,
@@ -205,6 +206,9 @@ export async function executeExternalTransport(
 	)
 		return { data: { error: EMBEDDED_SESSION_REQUIRED_MESSAGE }, status: 403 };
 
+	let selectedCredential: Awaited<
+		ReturnType<typeof fetchConnectionToken>
+	>["selectedCredential"];
 	if (delegation) {
 		const credentialResult = await credentials.fetchOrgConnectionToken(
 			{
@@ -271,6 +275,7 @@ export async function executeExternalTransport(
 				};
 			}
 
+			selectedCredential = credentialResult.selectedCredential;
 			let token = credentialResult.token;
 
 			// OAuth2 client credentials exchange: stored credential is base64(client_id:client_secret),
@@ -678,6 +683,13 @@ export async function executeExternalTransport(
 			});
 		}
 		const status = response.status;
+		if (selectedCredential)
+			await auditConnectionAccountUse(
+				ctx,
+				selectedCredential,
+				new URL(url).hostname,
+				status,
+			);
 
 		// Block redirects — prevents SSRF via open redirect
 		if (status >= 300 && status < 400) {

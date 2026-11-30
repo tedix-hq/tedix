@@ -12,6 +12,10 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
+	OrganizationAccountAccessInputSchema,
+	OrganizationAccountAccessSchema,
+} from "../schemas/connection-account-access";
+import {
 	ConnectionAccessCheckSchema,
 	ConnectionAllowedResourcesSchema,
 	ConnectionConsumerGrantsSchema,
@@ -254,6 +258,16 @@ export const connectionsContract = oc
 			})
 			.input(ConnectionInventoryInputSchema)
 			.output(ConnectionInventorySchema),
+		listOrganizationAccountAccess: oc
+			.route({
+				method: "GET",
+				path: "/organization-account-access",
+				summary: "List organization account access",
+				description:
+					"Read connected account slots, authorized agent and skill policies, and last observed use in the current organization. Requires connection administration. Returns no credentials.",
+			})
+			.input(OrganizationAccountAccessInputSchema)
+			.output(OrganizationAccountAccessSchema),
 		/**
 		 * List available connection providers for the organization
 		 * GET /connections/providers

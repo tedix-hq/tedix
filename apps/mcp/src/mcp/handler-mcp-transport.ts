@@ -47,6 +47,7 @@ import {
 import { validateUrl } from "@tedix/ssrf-guard";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
+import { auditConnectionAccountUse } from "./connection-account-audit";
 import {
 	buildCredentialErrorData,
 	buildCredentialRecovery,
@@ -218,6 +219,7 @@ export async function executeMcpTransport(
 	let probeCredential:
 		| import("@tedix/api-contract/schemas/connections").SelectedConnectionCredential
 		| undefined;
+	let selectedCredential: typeof probeCredential;
 
 	if (!serviceBinding) {
 		// SSRF protection — service bindings are trusted Worker-to-Worker RPC
@@ -614,6 +616,7 @@ export async function executeMcpTransport(
 				};
 			}
 
+			selectedCredential = credentialResult.selectedCredential;
 			if (ctx.expectedPolicyCredential) {
 				const expected = ctx.expectedPolicyCredential;
 				if (
@@ -1016,6 +1019,18 @@ export async function executeMcpTransport(
 		}
 		const upstreamProtocol = upstream.era;
 		const rpcResult = { result: upstream.result as UpstreamCallToolResult };
+		const inputRequired = readInputRequiredResult(rpcResult.result);
+		if (selectedCredential)
+			await auditConnectionAccountUse(
+				ctx,
+				selectedCredential,
+				new URL(mcpServerUrl).hostname,
+				inputRequired
+					? "mcp_input_required"
+					: rpcResult.result?.isError
+						? "mcp_error"
+						: "mcp_result",
+			);
 
 		// This is compatibility-removal evidence, so record only calls whose
 		// transport and JSON-RPC layers both succeeded. Negotiation probes and
@@ -1036,7 +1051,6 @@ export async function executeMcpTransport(
 		// (e.g. a sampling request that needs a model, or a booleans-only
 		// confirm the filler fails closed on) surfaces as 428 so a capable
 		// caller can still resolve it. Nothing executed upstream.
-		const inputRequired = readInputRequiredResult(rpcResult.result);
 		if (inputRequired) {
 			return {
 				data: {

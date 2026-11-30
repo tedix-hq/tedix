@@ -1240,6 +1240,11 @@ const worker = {
 						);
 						markAuth("grant");
 						if (!resolved.ok) return humanMcpGrantFailureResponse(resolved);
+						const revision = authResult.payload.tedixConsentRevision;
+						if (typeof revision === "string") {
+							headers.set("x-tedix-auth-consent-revision", revision);
+							headers.set("x-tedix-auth-consent-resource-id", mcpServerId);
+						}
 						const selection = resolved.selection;
 						// A refreshed provider token cannot exceed this installation's consent.
 						if (selection.effectiveScopes !== undefined)

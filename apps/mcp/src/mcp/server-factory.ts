@@ -397,6 +397,8 @@ export function extractCallerIdentity(
 		externalAgentModel:
 			request.headers.get("x-tedix-auth-external-model") ?? undefined,
 		clientId: request.headers.get("x-tedix-auth-client-id") ?? undefined,
+		humanMcpConsentRevision: tokenHeader("x-tedix-auth-consent-revision"),
+		humanMcpConsentResourceId: tokenHeader("x-tedix-auth-consent-resource-id"),
 		requestRunId: tokenHeader("x-tedix-auth-request-run-id"),
 		requestRootRunId: tokenHeader("x-tedix-auth-request-root-run-id"),
 		requestWorkItemId: tokenHeader("x-tedix-auth-request-work-item-id"),

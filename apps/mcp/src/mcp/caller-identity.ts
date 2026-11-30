@@ -24,6 +24,9 @@ export interface CallerIdentity {
 	organizationId?: string;
 	email?: string;
 	clientId?: string;
+	/** Revision accepted by the gateway's live human consent check. */
+	humanMcpConsentRevision?: string;
+	humanMcpConsentResourceId?: string;
 	tediId?: string;
 	externalAgentPrincipalId?: string;
 	externalAgentSessionId?: string;
