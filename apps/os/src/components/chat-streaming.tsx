@@ -121,7 +121,7 @@ export function StreamedRationaleRow({
 			<div className="min-h-5 min-w-0 max-w-full">
 				{text ? (
 					<Collapsible>
-						<CollapsibleTrigger className="min-h-5 gap-1 px-0 py-0 hover:bg-transparent">
+						<CollapsibleTrigger flush className="min-h-5 gap-1">
 							<span className="tabular-nums">Thought for {seconds}s</span>
 							<CaretRight
 								size={11}

@@ -435,7 +435,7 @@ function ApprovalRow({
 					<div className="grid min-w-0 flex-1 gap-1">
 						<CollapsibleTrigger
 							aria-label={`${title}. ${expanded ? "Hide" : "Show"} details`}
-							className="group/disclosure -mx-2 min-h-0 items-start px-2 py-0.5 text-kumo-default"
+							className="group/disclosure min-h-0 items-start py-0.5 text-kumo-default"
 						>
 							<span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere font-medium type-tedix-control">
 								{title}

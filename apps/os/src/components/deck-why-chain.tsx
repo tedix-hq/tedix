@@ -90,7 +90,7 @@ export function DeckWhyChain({ cardId }: { cardId: string }) {
 		);
 	return (
 		<Collapsible key={cardId} className="min-w-0">
-			<CollapsibleDefaultTrigger className="max-w-full whitespace-normal break-words px-0 type-tedix-label">
+			<CollapsibleDefaultTrigger className="max-w-full whitespace-normal break-words type-tedix-label">
 				{explanation}
 			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>

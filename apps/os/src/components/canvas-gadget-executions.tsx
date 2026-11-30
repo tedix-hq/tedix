@@ -280,7 +280,7 @@ function Disclosure({
 }) {
 	return (
 		<Collapsible>
-			<CollapsibleDefaultTrigger className="group/disclosure -ml-2">
+			<CollapsibleDefaultTrigger className="group/disclosure">
 				{label}
 			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent className="min-w-0 pt-2">

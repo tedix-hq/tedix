@@ -198,7 +198,7 @@ export function RunErrorAlert({ error }: { error: string }) {
 			</AlertDescription>
 			{error !== summary && (
 				<Collapsible>
-					<CollapsibleDefaultTrigger className="-mx-2 w-fit">
+					<CollapsibleDefaultTrigger className="w-fit">
 						Details
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
@@ -447,7 +447,7 @@ export function RunTechnicalSection({
 	return (
 		<PageSection>
 			<Collapsible>
-				<CollapsibleDefaultTrigger className="-mx-2 w-fit">
+				<CollapsibleDefaultTrigger className="w-fit">
 					Technical details
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>

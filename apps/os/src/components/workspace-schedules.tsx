@@ -174,7 +174,7 @@ function WorkspaceScheduleRow({
 						className="text-kumo-subtle type-tedix-control"
 						data-schedule-last-run-details
 					>
-						<CollapsibleDefaultTrigger className="group/disclosure -mx-2">
+						<CollapsibleDefaultTrigger className="group/disclosure">
 							Technical details
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent keepMounted>

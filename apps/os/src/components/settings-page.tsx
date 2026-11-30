@@ -375,7 +375,7 @@ function AuthorityDescription({ authority }: { authority: OsCallerAuthority }) {
 			<span>{authoritySummary(authority)}</span>
 			{details.length > 0 && (
 				<Collapsible>
-					<CollapsibleDefaultTrigger className="group/disclosure -mx-2 w-fit px-2">
+					<CollapsibleDefaultTrigger className="group/disclosure w-fit">
 						Technical details
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>

@@ -549,7 +549,7 @@ export function CardRevisionPanel({
 
 			{previous && current && reviewed && (
 				<Collapsible>
-					<CollapsibleDefaultTrigger className="group/disclosure w-full px-0">
+					<CollapsibleDefaultTrigger className="group/disclosure w-full">
 						What changed
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
@@ -741,7 +741,7 @@ export function CardRevisionPanel({
 					defaultOpen
 				>
 					<Collapsible open={historyOpen} onOpenChange={setHistoryOpen}>
-						<CollapsibleDefaultTrigger className="group/disclosure w-full px-0">
+						<CollapsibleDefaultTrigger className="group/disclosure w-full">
 							Version history
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent keepMounted>

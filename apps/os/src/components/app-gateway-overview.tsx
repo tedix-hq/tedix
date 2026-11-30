@@ -659,7 +659,7 @@ function AdvancedSection({
 	const authMode = app.metadata?.mcpConfig?.authMode;
 	return (
 		<Collapsible data-gateway-advanced="">
-			<CollapsibleDefaultTrigger className="group/disclosure -ml-2">
+			<CollapsibleDefaultTrigger className="group/disclosure">
 				Advanced
 			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>

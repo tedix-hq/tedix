@@ -508,7 +508,7 @@ function CloudAppStorePage({
 				) : null}
 			</PageSection>
 			<Collapsible>
-				<CollapsibleDefaultTrigger className="-ms-2 w-fit text-kumo-subtle">
+				<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
 					Catalog diagnostics
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>

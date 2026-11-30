@@ -93,7 +93,7 @@ export function JsonDetails({
 	const size = payload.complete ? jsonSizeLabel(payload.value) : null;
 	return (
 		<Collapsible defaultOpen={defaultOpen} data-slot="chat-json-details">
-			<CollapsibleDefaultTrigger className="group/disclosure -ml-2">
+			<CollapsibleDefaultTrigger className="group/disclosure">
 				{label}
 				{size ? <span className="text-kumo-subtle">· {size}</span> : null}
 			</CollapsibleDefaultTrigger>
@@ -203,7 +203,7 @@ export function ChatErrorLine({
 			</p>
 			{category || referenceId ? (
 				<Collapsible className="pl-6">
-					<CollapsibleDefaultTrigger className="-ml-2 min-h-6 py-0 text-kumo-subtle type-tedix-caption">
+					<CollapsibleDefaultTrigger className="min-h-6 py-0 text-kumo-subtle type-tedix-caption">
 						Details
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>

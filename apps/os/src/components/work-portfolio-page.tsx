@@ -774,9 +774,7 @@ function ProjectStatusGroup({
 	if (collapsed && !forceOpen)
 		return (
 			<Collapsible data-project-group={label.toLowerCase()}>
-				<CollapsibleDefaultTrigger className="-ml-2">
-					{heading}
-				</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultTrigger>{heading}</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<div className="pt-2">{list}</div>
 				</CollapsibleDefaultContent>

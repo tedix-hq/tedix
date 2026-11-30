@@ -875,7 +875,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 						/>
 					</Surface>
 					<Collapsible>
-						<CollapsibleDefaultTrigger className="group/disclosure -ml-2">
+						<CollapsibleDefaultTrigger className="group/disclosure">
 							What these states mean
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>

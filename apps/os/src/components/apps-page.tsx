@@ -403,7 +403,7 @@ export function AppTechnicalDetails({
 			className="min-w-0 text-kumo-subtle type-tedix-control"
 			data-app-technical-details
 		>
-			<CollapsibleDefaultTrigger className="group/disclosure -mx-2">
+			<CollapsibleDefaultTrigger className="group/disclosure">
 				Technical details
 			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent keepMounted>

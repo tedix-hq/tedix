@@ -177,7 +177,7 @@ function PayloadBlock({
 }) {
 	return (
 		<Collapsible className="space-y-1" onOpenChange={onToggle} open={isOpen}>
-			<CollapsibleTrigger className="-ms-2">
+			<CollapsibleTrigger>
 				{isOpen ? (
 					<CaretDown size={12} aria-hidden />
 				) : (

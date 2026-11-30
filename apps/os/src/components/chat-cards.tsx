@@ -930,7 +930,8 @@ export function DelegationActivityList({
 		<Collapsible open={open} onOpenChange={setOpen} className="pl-7">
 			<CollapsibleTrigger
 				data-slot="delegation-activity-toggle"
-				className="min-h-6 px-0 py-0 hover:bg-transparent"
+				flush
+				className="min-h-6"
 			>
 				<Text as="span" role="caption" tone="secondary">
 					{steps.length} step{steps.length === 1 ? "" : "s"}

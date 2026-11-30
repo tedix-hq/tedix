@@ -5,15 +5,22 @@ import { cn } from "@/lib/utils";
 
 const Collapsible = KumoCollapsible.Root;
 
+/*
+ * The padded hit area sits outside the text: `-ms-2` cancels `px-2` on the
+ * inline-start side (logical, so RTL works) and the label stays on the content
+ * line. `flush` is for inline text triggers with no hit-area padding or fill.
+ */
 function CollapsibleTrigger({
 	className,
+	flush = false,
 	...props
-}: ComponentProps<typeof KumoCollapsible.Trigger>) {
+}: ComponentProps<typeof KumoCollapsible.Trigger> & { flush?: boolean }) {
 	return (
 		<KumoCollapsible.Trigger
 			data-kumo-component="CollapsibleTrigger"
 			className={cn(
 				"inline-flex min-h-9 items-center gap-2 rounded-md px-2 py-1 text-left text-kumo-subtle type-tedix-control transition-colors hover:bg-kumo-tint hover:text-kumo-default aria-expanded:text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 coarse:min-h-11",
+				flush ? "px-0 py-0 hover:bg-transparent" : "-ms-2",
 				className,
 			)}
 			{...props}
@@ -54,7 +61,7 @@ function CollapsibleDefaultTrigger({
 	return (
 		<KumoCollapsible.DefaultTrigger
 			className={cn(
-				"min-h-9 max-w-full rounded-md px-2 py-1 text-left type-tedix-control hover:bg-kumo-tint aria-expanded:text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus max-sm:min-h-11 coarse:min-h-11 [&>span:first-child]:min-w-0 [&>span:first-child]:wrap-anywhere motion-reduce:[&_svg]:transition-none",
+				"-ms-2 min-h-9 max-w-full rounded-md px-2 py-1 text-left type-tedix-control hover:bg-kumo-tint aria-expanded:text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus max-sm:min-h-11 coarse:min-h-11 [&>span:first-child]:min-w-0 [&>span:first-child]:wrap-anywhere motion-reduce:[&_svg]:transition-none",
 				className,
 			)}
 			{...props}

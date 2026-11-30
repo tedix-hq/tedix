@@ -137,7 +137,7 @@ export function TediDetailHeader({
 					</PageMeta>
 					{summary && (
 						<Collapsible>
-							<CollapsibleDefaultTrigger className="-ml-2">
+							<CollapsibleDefaultTrigger>
 								Activity and authority
 							</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent keepMounted className="p-1 -m-1">

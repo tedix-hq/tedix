@@ -345,7 +345,7 @@ export function AccountList(props: AccountListProps) {
 			{available.length > 0 && (
 				<PageSection aria-label="Available to connect">
 					<Collapsible open={availableOpen} onOpenChange={setShowAvailable}>
-						<CollapsibleDefaultTrigger className="-ms-2">
+						<CollapsibleDefaultTrigger>
 							Available to connect
 							<span className="ms-1.5 text-kumo-subtle tabular-nums">
 								{" "}
@@ -739,7 +739,7 @@ function PermissionDetails({
 	return (
 		<Collapsible>
 			<CollapsibleTrigger
-				className="group -ms-2 w-fit"
+				className="group w-fit"
 				aria-label={
 					multiple ? `Permissions for ${accountLabel(row)}` : undefined
 				}

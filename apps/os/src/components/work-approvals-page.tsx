@@ -539,7 +539,7 @@ function ApprovalCard({
 				) : null}
 			</div>
 			<Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
-				<CollapsibleDefaultTrigger className="group/disclosure -mx-2 w-fit px-2 text-kumo-subtle">
+				<CollapsibleDefaultTrigger className="group/disclosure w-fit text-kumo-subtle">
 					Details
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
@@ -853,7 +853,7 @@ function WorkStartCards({
 								</Button>
 							</div>
 							<Collapsible>
-								<CollapsibleDefaultTrigger className="-mx-2 w-fit px-2 text-kumo-subtle">
+								<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
 									Details
 								</CollapsibleDefaultTrigger>
 								<CollapsibleDefaultContent>
