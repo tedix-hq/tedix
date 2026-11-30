@@ -33,6 +33,13 @@
 			"pattern": "^(?:run_skill_workflow|run_os_gadget|start_work_item_attempt)$",
 			"endpointPattern": "^(?:skills/runWorkflow|osWorkspaces/gadgets/run|workItems/startAttempt)$",
 			"callablePattern": "^skills\\.run_workflow$"
+		},
+		{
+			"id": "dispatcher_health",
+			"label": "Dispatcher health reports",
+			"pattern": "^report_dispatcher_health$",
+			"endpointPattern": "^dispatcherHealth/report$",
+			"callablePattern": "^$"
 		}
 	]
 }

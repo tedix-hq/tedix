@@ -800,6 +800,7 @@ describe("platform-default autonomy (organization-autonomy.v1.json)", () => {
 		["skills.improve_skills", "skills_and_schedules"],
 		["skills.run_skill_workflow", "runs"],
 		["os.run_os_gadget", "runs"],
+		["tedix__report_dispatcher_health", "dispatcher_health"],
 	])("classifies %s as %s by the tool, not the request", (tool, id) => {
 		expect(platformAutonomousOperation(tool)?.id).toBe(id);
 	});
