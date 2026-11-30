@@ -342,6 +342,65 @@ describe("artifact-neutral work factory", () => {
 		expect(settled.workItem.disposition).toBe("accepted");
 	});
 
+	it("admits a fresh check session past a deadline reminder while honoring a real request", async () => {
+		const { sqlite, db } = fixture();
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(projects, workCases));
+		sqlite.exec(
+			"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture')",
+		);
+		seed(sqlite, "original");
+		seed(sqlite, "check");
+		sqlite.exec(`UPDATE work_items SET review_of_work_item_id='original',
+			metadata='{"reviewStep":"check","reviewExcludedSessionId":"session"}' WHERE id='check';`);
+		await db.insert(workInteractions).values({
+			id: "request",
+			orgId: "org",
+			workItemId: "check",
+			kind: "question",
+			subject: "Check the outcome",
+			prompt: "Verify the result",
+			creatorType: "system",
+			creatorId: "tedix",
+			targetType: "user",
+			targetId: "owner",
+			createdAt: NOW,
+		});
+		const readiness = () =>
+			deriveWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId: "check",
+				derivedAt: NOW,
+			});
+		expect(await readiness()).toMatchObject({
+			ready: false,
+			reasons: [{ detail: "Waiting on a person's answer to an open request" }],
+		});
+		sqlite.exec(
+			`UPDATE work_interactions SET metadata='{"source":"deadline-decisions"}' WHERE id='request';`,
+		);
+		expect(await readiness()).toMatchObject({ ready: true });
+		const start = (sessionId: string, admissionId: string) =>
+			startWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: "check",
+				admissionId,
+				executor: { type: "external_agent", id: "agent" },
+				sessionId,
+				externalSessionKey: "external-key",
+				startedAt: NOW,
+				expiresAt: "2026-08-20T13:00:00.000Z",
+			});
+		await expect(start("session", "admission-check-agent")).rejects.toThrow(
+			"The session that handed in the result cannot check it",
+		);
+		await expect(
+			start("session-id", "admission-check-agent-final"),
+		).resolves.toMatchObject({
+			attempt: { runtimeState: "running", executorSessionId: "session-id" },
+		});
+	});
+
 	it("fences a queued lane start after the same Work version settles", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
