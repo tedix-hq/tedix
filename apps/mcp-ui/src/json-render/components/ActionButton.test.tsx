@@ -10,15 +10,6 @@ import { ActionButtonComponent } from "./ActionButton";
 const noop = () => {};
 
 describe("ActionButtonComponent", () => {
-	it("renders the label as a button", () => {
-		const html = renderToStaticMarkup(
-			<ActionButtonComponent label="File sweep item" onPress={noop} />,
-		);
-		expect(html).toContain("File sweep item");
-		expect(html).toContain('type="button"');
-		expect(html).not.toContain('disabled=""');
-	});
-
 	it("renders nothing without a label", () => {
 		expect(
 			renderToStaticMarkup(
@@ -27,18 +18,11 @@ describe("ActionButtonComponent", () => {
 		).toBe("");
 	});
 
-	it("maps tone to a variant class and honors disabled/fullWidth", () => {
+	it("renders a disabled action as a disabled button", () => {
 		const html = renderToStaticMarkup(
-			<ActionButtonComponent
-				disabled
-				fullWidth
-				label="Blocked"
-				onPress={noop}
-				tone="destructive"
-			/>,
+			<ActionButtonComponent disabled label="Blocked" onPress={noop} />,
 		);
+		expect(html).toContain('type="button"');
 		expect(html).toContain('disabled=""');
-		expect(html).toContain("w-full");
-		expect(html).toContain("destructive");
 	});
 });

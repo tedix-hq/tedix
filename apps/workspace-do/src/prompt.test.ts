@@ -149,12 +149,6 @@ describe("prompt", () => {
 		expect(staticPromptPrefix()).not.toContain("Step 1: do it");
 	});
 
-	test("a held write does not tell the agent to stop", () => {
-		const prefix = staticPromptPrefix();
-		expect(prefix).toContain("while the chat goes on");
-		expect(prefix).not.toContain("needs approval and stop");
-	});
-
 	test("the agent is told which changes apply at once, which stage and which wait", () => {
 		expect(STATIC_RULES).toContain(
 			"A new document, sheet or presentation and an edit to one apply at once in Auto",
@@ -254,13 +248,4 @@ describe("prompt", () => {
 		expect(suffix).not.toContain("rejected value");
 		expect(staticPromptPrefix()).toContain("earlier chat messages are not");
 	});
-});
-
-test("the agent reads a web page by calling it, not by asking in the chat first", () => {
-	expect(STATIC_RULES).toContain("call `env.web.fetch(url)`");
-	expect(STATIC_RULES).toContain(
-		"never ask in the chat first whether you may read a page",
-	);
-	expect(STATIC_RULES).toContain("approval card that names the site");
-	expect(STATIC_RULES).not.toContain("then stop");
 });

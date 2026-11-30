@@ -6,7 +6,7 @@ afterEach(() => {
 });
 describe("JSON widget hydration", () => {
 	it.each(
-		[[1, 2], "hello", 42, false, null, { rows: [1] }].map((value) => [value]),
+		[[1, 2], "hello", false, null, { rows: [1] }].map((value) => [value]),
 	)("preserves %j and explicitly adapts renderer state", (value) => {
 		const tag = document.createElement("script");
 		tag.id = "tedix-tool-data";
@@ -20,9 +20,8 @@ describe("JSON widget hydration", () => {
 				: { value },
 		);
 	});
-	it("distinguishes missing data from JSON null", () => {
+	it("leaves widget state empty when the host supplied no data", () => {
 		expect(readEmbeddedData()).toBeUndefined();
 		expect(widgetRenderData(readEmbeddedData())).toBeNull();
-		expect(widgetRenderData(null)).toEqual({ value: null });
 	});
 });

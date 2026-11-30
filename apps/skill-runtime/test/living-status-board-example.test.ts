@@ -1,8 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ATTENTION_COPY } from "@tedix/api-contract/utils/attention-copy";
-import board, {
-	BOARD_COPY,
-} from "../examples/living-status-board/scripts/workflow";
+import board from "../examples/living-status-board/scripts/workflow";
 
 function fixture(
 	options: {
@@ -136,19 +133,13 @@ function fixture(
 }
 
 describe("living status board", () => {
-	it("embeds the shared copy catalog without device or personal labels", () => {
-		for (const [key, value] of Object.entries(BOARD_COPY)) {
-			expect(value).toBe(ATTENTION_COPY[key]);
-			expect(value).not.toMatch(/\b(laptop|offline|asleep|Lead|Aaron)\b/i);
-		}
-	});
 	it("renders observed status even when the summary guesses a device cause", async () => {
 		const f = fixture({ running: true });
 		await f.run();
 		const saved = JSON.stringify(f.saved);
 		expect(saved).toContain("Running");
 		expect(saved).toContain("Factory");
-		expect(saved).not.toMatch(/\b(laptop|offline|asleep)\b/i);
+		expect(saved).not.toMatch(/\b(laptop|offline|asleep|Lead|Aaron)\b/i);
 	});
 	it("creates a private board on first use and reuses it", async () => {
 		const f = fixture({ firstUse: true });

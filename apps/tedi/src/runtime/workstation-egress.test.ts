@@ -394,6 +394,7 @@ describe("workstationEgressPolicySummary", () => {
 				configWith({
 					allowedHosts: ["api.github.com"],
 					deniedHosts: ["blocked.example.com"],
+					loggingMode: "deny_only",
 				}),
 			),
 		).toEqual({
@@ -439,19 +440,5 @@ describe("workstationEgressPolicySummary", () => {
 			mode: "allow_list",
 		});
 		expect(JSON.stringify(summary)).not.toContain("vendor-secret");
-	});
-
-	it("reports configured deny-only logging mode", () => {
-		expect(
-			workstationEgressPolicySummary(
-				configWith({
-					allowedHosts: ["api.github.com"],
-					loggingMode: "deny_only",
-				}),
-			),
-		).toMatchObject({
-			allowedHosts: ["api.github.com"],
-			loggingMode: "deny_only",
-		});
 	});
 });

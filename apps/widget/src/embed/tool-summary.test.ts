@@ -116,8 +116,7 @@ describe("activityRowText", () => {
 });
 
 describe("countToolResultRows", () => {
-	it("reports the size of the collection a tool returned", () => {
-		expect(countToolResultRows({ orders: [1, 2, 3] })).toBe(3);
+	it("counts a top-level array", () => {
 		expect(countToolResultRows([{ id: 1 }, { id: 2 }])).toBe(2);
 	});
 

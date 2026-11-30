@@ -1,5 +1,5 @@
 // Embedded catalog subset: sandboxed workflows cannot import modules.
-export const BOARD_COPY = {
+const BOARD_COPY = {
 	skillRun: "Skill run",
 	running: "Running",
 	factory: "Factory",

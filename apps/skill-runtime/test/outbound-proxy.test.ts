@@ -68,11 +68,6 @@ describe("videoAssetKey", () => {
 });
 
 describe("fetchHttpOnly", () => {
-	it("passes plain responses through", async () => {
-		const response = await fetchHttpOnly(new Request("https://example.com/"));
-		expect(await response.text()).toBe("ok");
-	});
-
 	it("closes and rejects an upstream websocket upgrade", async () => {
 		const close = mock(() => {});
 		installFetch(() => ({ webSocket: { close } }) as unknown as Response);

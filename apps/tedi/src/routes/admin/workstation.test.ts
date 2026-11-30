@@ -155,18 +155,13 @@ describe("probeTool", () => {
 	const execOk = (stdout: string) =>
 		vi.fn().mockResolvedValue({ exitCode: 0, stdout, stderr: "" });
 
-	it("omits version entirely when stdout is empty", async () => {
+	it("omits version entirely when stdout has no version text", async () => {
 		// A `version: undefined` property is not JSON, so persisting it fails
 		// metadata.tools schema validation and 500s the wake route.
-		const probe = await probeTool(execOk(""), "gh --version");
-		expect(probe).toEqual({ ok: true });
-		expect("version" in probe).toBe(false);
-		expect(JSON.parse(JSON.stringify(probe))).toEqual(probe);
-	});
-
-	it("omits version when stdout is only whitespace", async () => {
-		const probe = await probeTool(execOk("  \n \n"), "gh --version");
-		expect("version" in probe).toBe(false);
+		for (const stdout of ["", "  \n \n"]) {
+			const probe = await probeTool(execOk(stdout), "gh --version");
+			expect(probe).toStrictEqual({ ok: true });
+		}
 	});
 
 	it("keeps only the first line of a multi-line version banner", async () => {

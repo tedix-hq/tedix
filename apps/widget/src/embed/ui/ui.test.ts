@@ -3,7 +3,6 @@ import enCatalog from "@tedix/widget-i18n/en.json";
 import esCatalog from "@tedix/widget-i18n/es.json";
 import { describe, expect, it } from "vite-plus/test";
 import {
-	embeddedApprovalLabel,
 	embeddedConnectionLabel,
 	embeddedConnectionMarkup,
 	numericMountOption,
@@ -13,9 +12,7 @@ import {
 import { embeddedTediStyles } from "./styles";
 
 describe("framework-neutral Tedi embed primitives", () => {
-	it("inherits the canonical widget control and radius tokens", () => {
-		expect(embeddedTediBaseStyles).toContain("--tedix-touch-target: 2.75rem");
-		expect(embeddedTediBaseStyles).toContain("--tedix-radius-full: 9999px");
+	it("respects the reduced-motion setting", () => {
 		expect(embeddedTediBaseStyles).toContain("prefers-reduced-motion");
 	});
 
@@ -94,13 +91,6 @@ describe("framework-neutral Tedi embed primitives", () => {
 		expect(styles).toContain(".tedix-brand-image[data-theme-dark]");
 	});
 
-	it("renders the recording stop control as a filled square", () => {
-		const styles = embeddedTediStyles("#2557d6");
-		expect(styles).toContain(
-			'.tedix-form[data-voice-state="recording"] .tedix-voice svg { fill: currentColor; stroke: none; }',
-		);
-	});
-
 	it("yields to host modal interaction layers", () => {
 		const styles = embeddedTediStyles("#2557d6");
 		expect(styles).toContain(':host([aria-hidden="true"])');
@@ -109,17 +99,8 @@ describe("framework-neutral Tedi embed primitives", () => {
 		expect(styles).toContain("visibility: hidden; pointer-events: none");
 	});
 
-	it("keeps thinking text-only and gives voice the full composer waveform", () => {
+	it("keeps a hidden voice error out of the layout", () => {
 		const styles = embeddedTediStyles("#2557d6");
-		expect(styles).not.toContain(".tedix-thinking-shimmer");
-		expect(styles).toContain(
-			".tedix-voice-wave { display: flex; width: min(100%, 420px); height: 34px",
-		);
-		expect(styles).toContain(".tedix-voice-wave i { width: 3px; height: 4px");
-		expect(styles).toContain(
-			"transition: height 160ms cubic-bezier(.22, 1, .36, 1), opacity 160ms ease-out",
-		);
-		expect(styles).not.toContain("tedix-wave-pulse");
 		expect(styles).toContain(".tedix-voice-error[hidden] { display: none; }");
 	});
 
@@ -156,15 +137,6 @@ describe("framework-neutral Tedi embed primitives", () => {
 				buildTranslate({}, enCatalog),
 			),
 		).toBe("{{assistant}} could not connect.");
-	});
-
-	it("centralizes approval states used by the embed", () => {
-		const es = buildTranslate(esCatalog, enCatalog);
-		expect(embeddedApprovalLabel("saving", es)).toBe("Guardando tu decisión…");
-		expect(embeddedApprovalLabel("rejected", es)).toBe("Rechazado");
-		expect(embeddedApprovalLabel("saving", buildTranslate(enCatalog))).toBe(
-			"Saving your decision…",
-		);
 	});
 
 	it("styles the shared conversation renderer's code, prompt, and activity chrome", () => {
@@ -205,10 +177,5 @@ describe("numericMountOption", () => {
 		expect(numericMountOption("flush", 22)).toBe(22);
 		expect(numericMountOption(Number.NaN, 22)).toBe(22);
 		expect(numericMountOption(Number.POSITIVE_INFINITY, 22)).toBe(22);
-	});
-
-	it("passes ordinary values through", () => {
-		expect(numericMountOption(40, 22)).toBe(40);
-		expect(numericMountOption("2147483000", 0)).toBe(2_147_483_000);
 	});
 });

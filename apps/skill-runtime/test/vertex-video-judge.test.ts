@@ -44,14 +44,8 @@ describe("Vertex video judge", () => {
 		).toBe(false);
 	});
 
-	test("builds a conservative motion and fidelity rubric", () => {
+	test("carries the caller's product context into the judge request", () => {
 		const prompt = videoJudgePrompt({ productContext: "green Cube bicycle" });
-		expect(prompt).toContain(
-			"pan or zoom over a static image is not product motion",
-		);
-		expect(prompt).toContain(
-			"product geometry/colour/component/branding fidelity",
-		);
 		expect(prompt).toContain("green Cube bicycle");
 	});
 

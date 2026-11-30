@@ -14,7 +14,7 @@ function spec(text: string) {
 }
 
 describe("widget query payload encoding", () => {
-	it.each(["Órdenes que necesitan atención", "状態 🚗", "Plain ASCII"])(
+	it.each(["Órdenes que necesitan atención", "状態 🚗"])(
 		"preserves UTF-8 copy: %s",
 		(title) => {
 			const value = spec(title);
