@@ -119,7 +119,6 @@ export interface SetupState {
 	desktopApps: Record<DesktopApp, boolean>;
 	appIcons: Partial<Record<DesktopApp, string>>;
 	looking: boolean;
-	chatConnected: Partial<Record<"chatgpt" | "claude", boolean>>;
 	routing?: Routing;
 }
 

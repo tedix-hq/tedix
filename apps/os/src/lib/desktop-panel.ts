@@ -94,12 +94,10 @@ export const person = ({ name, email }: { name: string; email: string }) =>
 /** The public plugin repository, which Claude accepts as a marketplace. */
 export const CLAUDE_MARKETPLACE = "tedix-hq/tedix-plugins";
 export const CLAUDE_PLUGIN_SUB =
-	"Add Tedix to Claude as a plugin. Claude keeps it up to date.";
+	"Check or sign in to Tedix in Claude under Customize → Connectors → Tedix → Connect.";
 export const TEDIX_MCP_ADDRESS = "https://connect.mcp.tedix.dev/mcp";
 export const CHATGPT_CHAT_SUB =
-	"Use Tedix in ChatGPT chats. Needs a ChatGPT Business or Enterprise workspace that lets you add custom MCP servers.";
-export const CHAT_CONNECTED = (app: string) =>
-	`Connected. You can use Tedix in ${app} chats.`;
+	"Check or sign in to Tedix in your ChatGPT workspace under Plugins → Tedix. To add a custom MCP server, use a workspace that allows it.";
 
 /** The tool confirmed its connection to Tedix. */
 export const connected = (tool: ToolRow) =>
@@ -336,16 +334,6 @@ export function toolView(
 				} as PanelCommand,
 			}
 		: {};
-	if (running?.error)
-		return {
-			...base,
-			ready: false,
-			sub: "",
-			action:
-				running.approval && running.address?.startsWith("https://")
-					? openStep(`run:${tool.executor}`, true)
-					: undefined,
-		};
 	const plain = (
 		label: string,
 		action: SetupAction,
@@ -435,7 +423,10 @@ export function toolView(
 			...base,
 			ready: false,
 			tone: "warn",
-			sub: problem.text,
+			sub:
+				problem.action === "signin" && !tool.canSignIn && tool.note
+					? tool.note
+					: problem.text,
 			action:
 				problem.action === "remove"
 					? {
@@ -450,7 +441,9 @@ export function toolView(
 							? plain(
 									problem.action === "account"
 										? "Sign in as you"
-										: "Sign in again",
+										: tool.connection === "signed-out"
+											? "Sign in"
+											: "Sign in again",
 									"connect",
 									"Signing in…",
 								)
@@ -464,8 +457,8 @@ export function toolView(
 		return {
 			...base,
 			ready: false,
-			sub: "",
-			action: plain("Connect", "connect", "Connecting…"),
+			sub: tool.note,
+			action: plain("Sign in", "connect", "Signing in…"),
 		};
 	if (!connected(tool))
 		return {
@@ -478,6 +471,16 @@ export function toolView(
 			action:
 				tool.connection !== "signed-out"
 					? plain("Check connection", "verify", "Checking…")
+					: undefined,
+		};
+	if (running?.error)
+		return {
+			...base,
+			ready: false,
+			sub: "",
+			action:
+				running.approval && running.address?.startsWith("https://")
+					? openStep(`run:${tool.executor}`, true)
 					: undefined,
 		};
 	// A plugin without hooks has nothing to allow: offer the app's own copy.

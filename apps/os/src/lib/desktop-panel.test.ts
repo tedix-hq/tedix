@@ -56,7 +56,6 @@ function makeState(patch: {
 			},
 			appIcons: {},
 			looking: false,
-			chatConnected: {},
 			...patch.setup,
 		},
 		summary: "",

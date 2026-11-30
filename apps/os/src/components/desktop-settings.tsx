@@ -45,7 +45,6 @@ import {
 } from "@/lib/desktop-shell";
 import {
 	CHATGPT_CHAT_SUB,
-	CHAT_CONNECTED,
 	CLAUDE_MARKETPLACE,
 	CLAUDE_PLUGIN_SUB,
 	EXECUTOR_NAMES,
@@ -637,16 +636,9 @@ function ChatGptChatSteps({ api }: { api: DesktopShellApi }) {
 			</li>
 			<li className="flex flex-wrap items-center gap-2">
 				<span>
-					In ChatGPT on the web, open Plugins, choose + → Add custom MCP server,
-					name it Tedix and paste the address.
+					If Tedix is missing, choose + → Add custom MCP server, name it Tedix
+					and paste the address.
 				</span>
-				<Button
-					onClick={() => void api.open("chatgpt-plugins")}
-					size="xs"
-					variant="outline"
-				>
-					Open Plugins
-				</Button>
 			</li>
 			<li>
 				Keep OAuth for sign-in, accept the warning, choose Create as a plugin
@@ -677,7 +669,10 @@ function ClaudePluginSteps({ api }: { api: DesktopShellApi }) {
 						Open Claude
 					</Button>
 				</li>
-				<li>Open the plugin’s Connectors tab and sign in.</li>
+				<li>
+					In Customize → Connectors, select Tedix and click Connect if Claude
+					asks you to sign in.
+				</li>
 			</ol>
 			<p className="m-0 text-sm text-kumo-subtle">
 				Can’t add a marketplace?{" "}
@@ -1281,22 +1276,24 @@ function agentRows(
 			),
 		});
 	}
-	const chat = state.setup.chatConnected ?? {};
 	if (state.setup.desktopApps.chatgpt)
 		add("chatgpt", {
 			key: "chatgpt-chat",
 			icon: ChatCircle,
 			image: state.setup.appIcons?.chatgpt,
 			title: "ChatGPT (Chat)",
-			lines: [
-				<div key="sub">
-					{chat.chatgpt ? CHAT_CONNECTED("ChatGPT") : CHATGPT_CHAT_SUB}
-				</div>,
+			lines: [<div key="sub">{CHATGPT_CHAT_SUB}</div>],
+			controls: [
+				<Button
+					key="plugins"
+					onClick={() => void api.open("chatgpt-plugins")}
+					size="sm"
+					variant="outline"
+				>
+					Open Plugins
+				</Button>,
 			],
-			controls: chat.chatgpt
-				? [<ReadyMark key="ready" label="Connected" />]
-				: [],
-			below: chat.chatgpt ? undefined : <ChatGptChatSteps api={api} />,
+			below: <ChatGptChatSteps api={api} />,
 		});
 	if (state.setup.desktopApps.claude)
 		add("claude", {
@@ -1304,15 +1301,18 @@ function agentRows(
 			icon: ChatCircle,
 			image: state.setup.appIcons?.claude,
 			title: "Claude (Cowork)",
-			lines: [
-				<div key="sub">
-					{chat.claude ? CHAT_CONNECTED("Claude") : CLAUDE_PLUGIN_SUB}
-				</div>,
+			lines: [<div key="sub">{CLAUDE_PLUGIN_SUB}</div>],
+			controls: [
+				<Button
+					key="connectors"
+					onClick={() => void api.open("claude-connectors")}
+					size="sm"
+					variant="outline"
+				>
+					Open Connectors
+				</Button>,
 			],
-			controls: chat.claude
-				? [<ReadyMark key="ready" label="Connected" />]
-				: [],
-			below: chat.claude ? undefined : <ClaudePluginSteps api={api} />,
+			below: <ClaudePluginSteps api={api} />,
 		});
 	for (const runner of otherRunners(state))
 		loose.push({

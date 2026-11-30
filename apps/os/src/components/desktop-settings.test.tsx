@@ -52,7 +52,6 @@ function panelState(patch: Partial<PanelState> = {}): PanelState {
 			},
 			appIcons: {},
 			looking: false,
-			chatConnected: {},
 		},
 		summary: "",
 		lastOutput: "",
@@ -137,6 +136,51 @@ describe("DesktopSettingsSections", () => {
 		expect(tools.textContent).toContain("Get help");
 		expect(tools.textContent).not.toContain("Change Tedix access");
 		expect(shell.onState).toHaveBeenCalledTimes(1);
+	});
+
+	it("offers host sign-in even when an older desktop reports chat grants and a task setup failed", async () => {
+		const state = panelState();
+		Object.assign(state.setup, {
+			chatConnected: { claude: true, chatgpt: true },
+		});
+		state.setup.desktopApps.claude = true;
+		state.setup.desktopApps.chatgpt = true;
+		state.setup.tools = [
+			{
+				id: "claude",
+				name: "Claude Code",
+				executor: "claude-code",
+				found: "found",
+				tedix: "added",
+				version: "1.0.0",
+				enabled: true,
+				connection: "signed-out",
+				account: "signed-in",
+				desktop: true,
+				bothInstalled: false,
+				readVerified: true,
+				hookTrust: "trusted",
+				canAdd: false,
+				canSignIn: true,
+				canSignInAccount: true,
+				note: "",
+			},
+		];
+		state.setup.steps["run:claude-code"] = { error: "Task setup failed." };
+		const shell = fakeShell(state);
+		window.tedixShell = shell;
+		const container = render("coding-tools");
+		await flush();
+		expect(container.textContent).not.toContain("Connected. You can use Tedix");
+		const buttons = [...container.querySelectorAll("button")];
+		for (const label of ["Sign in", "Open Connectors", "Open Plugins"]) {
+			const button = buttons.find((item) => item.textContent?.trim() === label);
+			expect(button).toBeDefined();
+			await act(async () => button?.click());
+		}
+		expect(shell.setup).toHaveBeenCalledWith("connect", "claude");
+		expect(shell.open).toHaveBeenCalledWith("claude-connectors");
+		expect(shell.open).toHaveBeenCalledWith("chatgpt-plugins");
 	});
 
 	it("opens browser consent from This Mac while the existing sign-in is active", async () => {
