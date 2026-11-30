@@ -1,17 +1,10 @@
 import { useEffect, useRef } from "react";
-import { ChatMarkdown } from "@/components/chat-markdown";
 import { Text } from "@/components/kumo/text";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
 
-function Bubble({ message }: { message: ChatQueuedMessage }) {
-	return (
-		<div className="chat-user-bubble bg-kumo-fill">
-			<ChatMarkdown content={message.text} preserveLineBreaks />
-		</div>
-	);
-}
+import { UserBubble } from "./workspace-chat-user-message";
 
 function ownMessage(message: ChatQueuedMessage, viewerId: string | null) {
 	return (
@@ -51,7 +44,14 @@ export function QueuedMessages({
 						/>
 					)}
 					<div className="workspace-chat-queued-text">
-						<Bubble message={message} />
+						<UserBubble
+							text={message.text}
+							sentAt={
+								ownMessage(message, viewerId)
+									? Date.parse(message.at)
+									: undefined
+							}
+						/>
 					</div>
 					<WorkspaceChatMessageFiles
 						workspaceId={workspaceId}
@@ -101,9 +101,12 @@ export function AddedMessages({
 							tediNames={tediNames}
 						/>
 					)}
-					<div className="workspace-chat-user">
-						<Bubble message={message} />
-					</div>
+					<UserBubble
+						text={message.text}
+						sentAt={
+							ownMessage(message, viewerId) ? Date.parse(message.at) : undefined
+						}
+					/>
 					<WorkspaceChatMessageFiles
 						workspaceId={workspaceId}
 						files={message.attachments}

@@ -121,20 +121,7 @@ export function ReplyActions({
 	details: string[];
 	onRetry: (() => void) | null;
 }) {
-	const [copied, setCopied] = useState(false);
-	const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
-	useEffect(
-		() => () => {
-			if (reset.current) clearTimeout(reset.current);
-		},
-		[],
-	);
-	const time = Number.isFinite(startedAt)
-		? new Date(startedAt).toLocaleTimeString([], {
-				hour: "2-digit",
-				minute: "2-digit",
-			})
-		: null;
+	const time = formatDayAwareTimestamp(startedAt);
 	if (!time && !text && !onRetry) return null;
 	return (
 		<div
@@ -170,26 +157,7 @@ export function ReplyActions({
 					{time}
 				</Text>
 			) : null}
-			{text ? (
-				<Button
-					aria-label={copied ? "Copied" : "Copy"}
-					icon={copied ? <Check size={16} /> : <Copy size={16} />}
-					onClick={async () => {
-						try {
-							await navigator.clipboard.writeText(text);
-							setCopied(true);
-							toast.success("Copied");
-							if (reset.current) clearTimeout(reset.current);
-							reset.current = setTimeout(() => setCopied(false), 2000);
-						} catch {
-							toast.error("Could not copy response");
-						}
-					}}
-					size="icon-sm"
-					title={copied ? "Copied" : "Copy"}
-					variant="ghost"
-				/>
-			) : null}
+			{text ? <MessageCopyButton text={text} /> : null}
 			{onRetry ? (
 				<Button
 					aria-label="Retry"
@@ -201,6 +169,65 @@ export function ReplyActions({
 				/>
 			) : null}
 		</div>
+	);
+}
+
+const timeFormatter = new Intl.DateTimeFormat(undefined, {
+	hour: "2-digit",
+	minute: "2-digit",
+});
+
+export function formatDayAwareTimestamp(timestamp: number, now = new Date()) {
+	if (!Number.isFinite(timestamp)) return null;
+	const date = new Date(timestamp);
+	const yesterday = new Date(now);
+	yesterday.setDate(yesterday.getDate() - 1);
+	const time = timeFormatter.format(date);
+	if (date.toDateString() === now.toDateString()) return time;
+	if (date.toDateString() === yesterday.toDateString())
+		return `Yesterday at ${time}`;
+	const day = date.toLocaleDateString(undefined, {
+		month: "numeric",
+		day: "numeric",
+		year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+	});
+	return `${day} ${time}`;
+}
+
+export function MessageCopyButton({
+	text,
+	label = "Copy",
+}: {
+	text: string;
+	label?: string;
+}) {
+	const [copied, setCopied] = useState(false);
+	const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (reset.current) clearTimeout(reset.current);
+		},
+		[],
+	);
+	return (
+		<Button
+			aria-label={copied ? "Copied" : label}
+			icon={copied ? <Check size={16} /> : <Copy size={16} />}
+			onClick={async () => {
+				try {
+					await navigator.clipboard.writeText(text);
+					setCopied(true);
+					toast.success("Copied");
+					if (reset.current) clearTimeout(reset.current);
+					reset.current = setTimeout(() => setCopied(false), 2000);
+				} catch {
+					toast.error("Could not copy message");
+				}
+			}}
+			size="icon-sm"
+			title={copied ? "Copied" : label}
+			variant="ghost"
+		/>
 	);
 }
 

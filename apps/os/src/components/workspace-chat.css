@@ -110,6 +110,11 @@
 
 .workspace-chat-user {
 	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+}
+
+.workspace-chat-user-actions {
 	justify-content: flex-end;
 }
 
@@ -138,9 +143,7 @@
 }
 
 .workspace-chat-queued-text {
-	display: flex;
 	width: 100%;
-	justify-content: flex-end;
 	opacity: 0.55;
 }
 
@@ -322,8 +325,8 @@
 	margin: 0;
 }
 
-/* Time, copy and retry under a reply: shown on hover or keyboard focus. */
-.workspace-chat-reply-hover {
+/* Message actions appear on hover or keyboard focus. */
+:is(.workspace-chat-reply-hover, .workspace-chat-message-actions) {
 	display: flex;
 	min-height: 32px;
 	align-items: center;
@@ -333,18 +336,19 @@
 }
 
 .workspace-chat-turn:hover .workspace-chat-reply-hover,
-.workspace-chat-reply-hover:focus-within {
+.workspace-chat-user:hover .workspace-chat-message-actions,
+:is(.workspace-chat-reply-hover, .workspace-chat-message-actions):focus-within {
 	opacity: 1;
 }
 
 @media (pointer: coarse) {
-	.workspace-chat-reply-hover {
+	:is(.workspace-chat-reply-hover, .workspace-chat-message-actions) {
 		opacity: 1;
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.workspace-chat-reply-hover {
+	:is(.workspace-chat-reply-hover, .workspace-chat-message-actions) {
 		transition: none;
 	}
 }

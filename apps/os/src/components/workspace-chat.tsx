@@ -57,6 +57,7 @@ import {
 	removeSkillReference,
 } from "@/lib/chat-skill-picker";
 import { ChatMarkdown } from "@/components/chat-markdown";
+import { UserBubble } from "./workspace-chat-user-message";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertAction, AlertDescription } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -1176,7 +1177,7 @@ function Thread({
 					<div className="workspace-chat-turn" data-pending="true">
 						{(!pendingSend.retryOfTurnId ||
 							pendingSend.retryOfTurnId !== visibleTurns.at(-1)?.turnId) && (
-							<UserBubble text={pendingSend.text} />
+							<UserBubble text={pendingSend.text} sentAt={pendingSend.sentAt} />
 						)}
 						<Working
 							label={sendConnectionOpen ? "Sending" : "Waiting to confirm send"}
@@ -1348,7 +1349,7 @@ function TurnView({
 							tediNames={tediNames}
 						/>
 					) : null}
-					<UserBubble text={turn.text} />
+					<UserBubble text={turn.text} sentAt={own ? startedAt : undefined} />
 					{turn.fromAppId ? (
 						<AskedFromApp workspaceId={workspaceId} appId={turn.fromAppId} />
 					) : null}
@@ -1721,16 +1722,6 @@ function AskedFromApp({
 			<Text role="caption" tone="secondary">
 				Asked from {name ?? "a workspace app"}
 			</Text>
-		</div>
-	);
-}
-
-function UserBubble({ text }: { text: string }) {
-	return (
-		<div className="workspace-chat-user">
-			<div className="chat-user-bubble bg-kumo-fill">
-				<ChatMarkdown content={text} preserveLineBreaks />
-			</div>
 		</div>
 	);
 }
