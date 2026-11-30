@@ -175,6 +175,14 @@ export class InternalEntrypoint
 			? log.organizationLogCheckpoints(organizationId, query)
 			: { status: "not_live" as const };
 	}
+	syncFeedOwnerStore(scope: WorkspaceScope) {
+		if (
+			this.env.WORKSPACE_FEED_PILOT !==
+			JSON.stringify([scope.organizationId, scope.workspaceId])
+		)
+			return "disabled" as const;
+		return stubFor(this.env, scope).syncFeedOwnerStore(scope);
+	}
 	readKernelConversationProjection(
 		scope: WorkspaceScope,
 		input: {

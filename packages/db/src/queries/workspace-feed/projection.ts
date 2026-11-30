@@ -46,7 +46,7 @@ function clip(value: string | undefined, max: number): string | null {
 	return value.length > max ? value.slice(0, max) : value;
 }
 
-function searchTextOf(summary: WorkspaceChangeSummary): string | null {
+export function searchTextOf(summary: WorkspaceChangeSummary): string | null {
 	if (!summary.excerpt) return null;
 	return summary.excerpt.toLowerCase().slice(0, SEARCH_TEXT_MAX);
 }

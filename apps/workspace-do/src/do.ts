@@ -110,7 +110,11 @@ import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference"
 import {
 	retireWorkspaceOutputIndex,
 	getWorkspaceOutputIndexRevision,
+	listWorkspaceOutputIndexCurrent,
 } from "@tedix/db/queries/workspace-feed/read";
+import { listWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger";
+import { getWorkspaceFeedCursor } from "@tedix/db/queries/workspace-feed/projection";
+import { FeedOwnerStore, type FeedOwnerReadout } from "./feed-owner-store";
 import {
 	hasWorkspaceActionProjection,
 	publishWorkspaceAction,
@@ -2272,6 +2276,49 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	listConversations(scope: WorkspaceScope): ConversationSummary[] {
 		this.bindScope(scope);
 		return this.#listConversations(this.#events.usageByConversation());
+	}
+
+	/**
+	 * Pilot: bring this workspace's own feed cursor and output index up to the
+	 * retained core ledger, resuming from its own cursor (an empty store after
+	 * a restore replays from the start), and report how it compares with the
+	 * core projection that search still reads.
+	 */
+	async syncFeedOwnerStore(
+		scope: WorkspaceScope,
+	): Promise<FeedOwnerReadout | "disabled"> {
+		if (
+			this.env.WORKSPACE_FEED_PILOT !==
+			JSON.stringify([scope.organizationId, scope.workspaceId])
+		)
+			return "disabled";
+		return withWorkspaceCoreStore(this.env, this.ctx, () =>
+			this.#writeOutputs(async () => {
+				this.bindScope(scope);
+				const db = coreDb(this.env);
+				const owner = new FeedOwnerStore(this.#store);
+				const startedAt = owner.cursor();
+				for (;;) {
+					const cursor = owner.cursor();
+					const page = await listWorkspaceFeedLedger(db, {
+						workspaceId: scope.workspaceId,
+						fromSeq: cursor + 1,
+						limit: 500,
+					});
+					if (page.length === 0) break;
+					const { lastSeq } = this.ctx.storage.transactionSync(() =>
+						owner.apply(page),
+					);
+					if (lastSeq <= cursor) break;
+				}
+				const rows = await listWorkspaceOutputIndexCurrent(
+					coreQueryDb(this.env),
+					scope,
+				);
+				const coreCursor = await getWorkspaceFeedCursor(db, scope.workspaceId);
+				return owner.readout(startedAt, coreCursor, rows);
+			}),
+		);
 	}
 
 	async readKernelConversationProjection(
@@ -7651,6 +7698,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 /** The RPC surface other workers call; typed by hand so callers avoid deep stub inference. */
 export interface WorkspaceRpc extends DocumentTransferRuntime {
+	syncFeedOwnerStore(
+		scope: WorkspaceScope,
+	): Promise<FeedOwnerReadout | "disabled">;
 	readKernelConversationProjection(
 		scope: WorkspaceScope,
 		input: {
