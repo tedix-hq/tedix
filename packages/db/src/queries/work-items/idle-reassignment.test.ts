@@ -141,7 +141,7 @@ it("lets a runner reporting its tool unavailable move Work past a cancelled Atte
 	}
 });
 
-it.each(["opencode", "local-review"])(
+it.each(["opencode", "thread-host", "local-review"] as const)(
 	"moves Work to the decision model pick %s without waiting, from any-local too",
 	async (executor) => {
 		const { sqlite, db, input } = fixture();
@@ -153,18 +153,28 @@ it.each(["opencode", "local-review"])(
 					"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,metadata) VALUES('follow-up','org-acme','work','question','Follow up','Status?','tedi','example-tedi',?,?)",
 				)
 				.run(now, JSON.stringify({ source: "commitment_followup" }));
+			const routingPick = {
+				executor,
+				model: "provider/model",
+				effort: "high",
+				decider: "Clef",
+				reason: "Fits a routine edit",
+			} as const;
 			const moved = await reassignIdleWork(db, {
 				...input,
 				executor,
 				fromExecutor: "any-local",
 				unavailableSince: now,
 				reason: "chosen",
+				routingPick,
 				detail: "Clef chose OpenCode (82% sure): small routine edits and docs",
 			});
 			expect(moved.executorId).toBe(executor);
 			expect(moved.metadata?.idleReassignment).toMatchObject({
 				reason: "chosen",
 				version: 3,
+				to: executor,
+				routingPick,
 			});
 		} finally {
 			sqlite.close();

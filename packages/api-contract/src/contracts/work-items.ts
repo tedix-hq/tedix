@@ -19,6 +19,7 @@ import {
 	WorkWaitResultSchema,
 } from "../schemas/work-wait";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
+import { runnerRoutingPickSchema } from "../schemas/runner-policy";
 import {
 	LaneAttemptGrantInputSchema,
 	LaneAttemptGrantSchema,
@@ -875,6 +876,7 @@ export const workItemsContract = oc
 							),
 							unavailableSince: z.iso.datetime(),
 							minimumIdleMinutes: z.number().int().min(1).max(1440).default(15),
+							routingPick: runnerRoutingPickSchema.optional(),
 							reason: z
 								.enum(["unreachable", "unavailable", "chosen"])
 								.describe(

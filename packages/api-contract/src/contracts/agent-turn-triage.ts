@@ -99,9 +99,9 @@ export const agentTurnTriageContract = oc
 			.route({
 				method: "POST",
 				path: "/choose-tool",
-				summary: "Choose a coding tool for a task",
+				summary: "Choose a coding tool and settings for a task",
 				description:
-					"Asks the Clef decision model which of the offered coding tools fits the task best, from its title, description, kind, risk, size and each tool's strengths, following the routing mode (Adaptive, Quality or Economy) pinned on the Work Item, its project or the organization. Offer only tools available now. Records the pick, its mode and reason for the routing mode page; billed as a Workers AI call. Model failure, a 2 s timeout or an answer outside the offered tools returns `status: \"unavailable\"` so the caller's routing rules decide.",
+					'Asks Clef to choose an available coding tool and, when a menu is offered, an exact model and effort combination. Uses task context, scorecards, and the routing mode set for the Work Item, project or organization. Records the pick, mode and reason. Model failure, a 2 s timeout or a choice outside the offer returns `status: "unavailable"` so the caller\'s routing rules decide.',
 			})
 			.input(ChooseWorkToolInputSchema)
 			.output(ChooseWorkToolResultSchema),

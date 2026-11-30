@@ -15,6 +15,7 @@ import {
 	parseThreadHostModel,
 	routingPolicySchema,
 	type LocalExecutor,
+	type RunnerModelChoice,
 	type RoutingPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
 
@@ -86,11 +87,14 @@ export function readRoutingPolicy(
 	}
 	return policy;
 }
-/** True when Clef picks the tool: switched on and at least two tools described. */
+/** Clef needs at least two configured choices, which can share a tool. */
 export function clefDecides(policy: RoutingPolicy): boolean {
 	return (
 		(policy.decide ?? "clef") === "clef" &&
-		Object.keys(policy.tools ?? {}).length >= 2
+		Object.values(policy.tools ?? {}).reduce(
+			(count, tool) => count + (tool?.menu?.length ?? 1),
+			0,
+		) >= 2
 	);
 }
 
@@ -147,13 +151,13 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 	const strengths = Object.entries(policy.tools ?? {});
 	if (clefDecides(policy)) {
 		lines.push(
-			"Clef picks the tool for each task from the tools available now; the order below is the backup.",
+			"Clef picks from the available tools and model settings. The rules below are the backup.",
 		);
 		for (const [executor, tool] of strengths)
 			lines.push(`${executorName(executor, policy)}: ${tool!.strengths}`);
 	} else if (policy.decide === "clef")
 		lines.push(
-			"Clef is chosen to pick the tool, but fewer than two tools have strengths written down, so the order below decides.",
+			"Clef needs at least two configured choices. The rules below decide.",
 		);
 	if (chains.every((chain) => chain === chains[0])) {
 		lines.push(
@@ -691,7 +695,7 @@ export function routeLocalWork(
 	available: Partial<Record<LocalExecutor, ExecutorAvailability>>,
 	budgets: ExecutorBudgets,
 	now = Date.now(),
-	options?: { explore?: boolean },
+	options?: { explore?: boolean; modelChoice?: RunnerModelChoice },
 ) {
 	const rule = ruleFor(work, policy, now);
 	const executorKind = work.required?.executor ?? work.executor;
@@ -701,7 +705,7 @@ export function routeLocalWork(
 	const fallback = policy.rules
 		.flatMap((row) => row.routes)
 		.find((route) => route.executor === executorKind);
-	const primary =
+	let primary =
 		executorKind === "any-local"
 			? rule.routes
 			: executorKind === "thread-host" && assigned.length
@@ -719,12 +723,38 @@ export function routeLocalWork(
 		? [work.required]
 		: (policy.workModels ?? []).filter((pin) => pin.workItemId === work.id);
 	const pinnedExecutors = [...new Set(pins.map((pin) => pin.executor))];
+	const modelChoice =
+		pins.length || executorKind === "any-local"
+			? undefined
+			: options?.modelChoice;
+	const chosenRoute =
+		modelChoice &&
+		primary.find(
+			(route) =>
+				route.executor === executorKind &&
+				route.executor === "thread-host" &&
+				route.model?.split("/", 1)[0] === modelChoice.model.split("/", 1)[0],
+		);
+	if (modelChoice && primary[0]) {
+		const base = chosenRoute || primary[0];
+		const { reasoningEffort, effort, ...otherOptions } =
+			chosenRoute?.options ?? {};
+		const options = { ...otherOptions, ...modelChoice.options };
+		primary = [
+			{
+				...base,
+				model: modelChoice.model,
+				effort: modelChoice.effort,
+				options: Object.keys(options).length ? options : undefined,
+			},
+		];
+	}
 	// An unpinned assignment is a first choice, not a cage: when every route
 	// for the assigned tool is refused on capacity, the rule's other routes
 	// are offered next in their declared order. Work a person kept on its
 	// tool, pinned models and required executors stay on their own route.
 	const spares =
-		executorKind === "any-local" || pins.length || work.keepsTool
+		executorKind === "any-local" || pins.length || work.keepsTool || modelChoice
 			? []
 			: rule.routes.filter((route) => !primary.includes(route));
 	let capacityPaused = false;
@@ -763,6 +793,7 @@ export function routeLocalWork(
 		const fresh =
 			budget !== undefined && now - budget.observedAt <= policy.signalMaxAgeMs;
 		const model =
+			modelChoice?.model ??
 			(route.executor === "thread-host" && route.model
 				? route.model
 				: pinned) ??

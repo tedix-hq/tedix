@@ -17,6 +17,45 @@ handles the rest. The `tedix` command gives you that from a terminal:
 Using it with Tedix Cloud needs an invitation; see
 [Release status](../../docs/public/release-status.md).
 
+## Runner model menus
+
+Set `tools.<executor>.menu` in the runner routing policy to let Clef pick a
+model and effort for Work without an executor or model pin. Each entry names a
+`model` and can include `effort`, `unitCost` (use a consistent estimate across
+the menu), and `context`. For `thread-host`, give the provider instance and
+model together as `provider/model`. Each combination is offered separately,
+and the runner checks provider health and quota before offering it.
+
+```json
+{
+	"codex": {
+		"strengths": "Direct coding and review",
+		"menu": [{ "model": "gpt-6.2-sol", "effort": "medium" }]
+	},
+	"thread-host": {
+		"strengths": "Coding through the thread host",
+		"menu": [
+			{ "model": "codex/gpt-6.2-sol", "options": { "reasoningEffort": "low" } },
+			{
+				"model": "codex/gpt-6.2-sol",
+				"options": { "reasoningEffort": "high" }
+			},
+			{
+				"model": "claudeAgent/claude-sonnet-5-5",
+				"options": { "effort": "medium" }
+			},
+			{ "model": "acpRegistry_devin/swe-2-high" }
+		]
+	}
+}
+```
+
+The routing rules supply permissions and take over when Clef is unavailable,
+answers below `clefMinConfidence`, or chooses outside the available menu. Direct
+tools without a menu still use the rule's settings when selected. The
+`explorationShare` can choose another available combination for low- and
+medium-risk Work. The task note and Attempt record the result.
+
 ## Runner limits
 
 Runner routing files can set `limits` on each route, for example

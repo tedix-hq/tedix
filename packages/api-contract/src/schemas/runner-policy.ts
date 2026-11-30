@@ -132,6 +132,35 @@ export function parseThreadHostModel(value: string | undefined) {
 	return { provider, model };
 }
 
+export const runnerModelChoiceSchema = z.strictObject({
+	model: z.string().min(1).max(240),
+	effort: effortSchema.optional(),
+	options: z
+		.strictObject({
+			reasoningEffort: effortSchema.optional(),
+			effort: effortSchema.optional(),
+		})
+		.optional(),
+	unitCost: z.number().nonnegative().optional(),
+	context: z.string().min(1).max(300).optional(),
+});
+export type RunnerModelChoice = z.infer<typeof runnerModelChoiceSchema>;
+
+export function runnerChoiceEffort(choice: RunnerModelChoice) {
+	return (
+		choice.options?.reasoningEffort ?? choice.options?.effort ?? choice.effort
+	);
+}
+
+export const runnerRoutingPickSchema = z.strictObject({
+	executor: executorSchema,
+	model: z.string().min(1).max(240),
+	effort: effortSchema.nullable(),
+	decider: z.enum(["Clef", "Jev"]),
+	reason: z.string().min(1).max(500),
+});
+export type RunnerRoutingPick = z.infer<typeof runnerRoutingPickSchema>;
+
 export const laneLimitsSchema = z
 	.strictObject({
 		maxTurns: z.number().int().positive().optional(),
@@ -278,6 +307,7 @@ const routingPolicyFields = z.strictObject({
 				examples: z.array(z.string().min(1).max(200)).max(5).optional(),
 				/** Never offered while it runs this many tasks on this Mac. */
 				maxRunning: z.number().int().positive().optional(),
+				menu: z.array(runnerModelChoiceSchema).min(1).max(16).optional(),
 			}),
 		)
 		.optional(),
@@ -349,6 +379,46 @@ function validateRoutingPolicy(
 	for (const field of ["budgetFiles", "tools"] as const)
 		for (const id of Object.keys(policy[field] ?? {}))
 			requireDefinition(id, [field, id]);
+	for (const [executor, tool] of Object.entries(policy.tools ?? {})) {
+		const seen = new Set<string>();
+		const definition = configuredExecutor(policy, executor);
+		for (const [index, choice] of (tool?.menu ?? []).entries()) {
+			try {
+				const key = JSON.stringify([choice.model, runnerChoiceEffort(choice)]);
+				if (seen.has(key)) throw new Error("Duplicate model and effort");
+				seen.add(key);
+				if (executor === "thread-host") {
+					parseThreadHostModel(choice.model);
+					if (
+						choice.effort ||
+						(choice.options?.effort && choice.options.reasoningEffort)
+					)
+						throw new Error("Use one thread-host effort option");
+				} else {
+					if (choice.options)
+						throw new Error("Options belong to thread-host choices");
+					if (definition) {
+						if (!configuredModelAllowed(definition, choice.model))
+							throw new Error("The executor cannot select this model");
+						if (
+							choice.effort &&
+							choice.effort !== "model-default" &&
+							!definition.effortFlag
+						)
+							throw new Error("Set effortFlag to select reasoning effort");
+					} else {
+						executionSettings(executor, choice);
+					}
+				}
+			} catch (error) {
+				context.addIssue({
+					code: "custom",
+					path: ["tools", executor, "menu", index],
+					message: String(error),
+				});
+			}
+		}
+	}
 	for (const [index, pin] of (policy.workModels ?? []).entries()) {
 		requireDefinition(pin.executor, ["workModels", index, "executor"]);
 		const definition = configuredExecutor(policy, pin.executor);

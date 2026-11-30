@@ -1,4 +1,5 @@
-import { ConfiguredLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
+import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
+import type { RunnerRoutingPick } from "@tedix/api-contract/schemas/runner-policy";
 import { and, eq, sql } from "drizzle-orm";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
@@ -18,22 +19,6 @@ import {
 } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 
-const runners = [
-	"codex",
-	"claude-code",
-	"opencode",
-	"devin",
-	"thread-host",
-	"tedi",
-];
-
-function runnerExecutor(executor: string) {
-	return (
-		runners.includes(executor) ||
-		ConfiguredLocalExecutorSchema.safeParse(executor).success
-	);
-}
-
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
 export async function reassignIdleWork(
 	db: DbQueryClient,
@@ -48,6 +33,7 @@ export async function reassignIdleWork(
 		reason: "unreachable" | "unavailable" | "chosen";
 		/** Why the tool cannot take Work, in plain words, for the item's comment. */
 		detail?: string;
+		routingPick?: RunnerRoutingPick;
 		now?: string;
 	},
 ) {
@@ -62,11 +48,14 @@ export async function reassignIdleWork(
 		? item.metadata.tags
 		: [];
 	if (
-		!runnerExecutor(input.executor) ||
+		!LocalExecutorSchema.safeParse(input.executor).success ||
 		!(
-			runnerExecutor(input.fromExecutor) ||
+			LocalExecutorSchema.safeParse(input.fromExecutor).success ||
 			(input.reason === "chosen" && input.fromExecutor === "any-local")
 		) ||
+		(input.routingPick &&
+			(input.reason !== "chosen" ||
+				input.routingPick.executor !== input.executor)) ||
 		input.executor === input.fromExecutor ||
 		!Number.isFinite(age) ||
 		input.minimumIdleMinutes < 1 ||
@@ -101,6 +90,7 @@ export async function reassignIdleWork(
 			to: input.executor,
 			reason: input.reason,
 			...(input.detail ? { detail: input.detail } : {}),
+			...(input.routingPick ? { routingPick: input.routingPick } : {}),
 			// The revision it was decided on, so a pick is not asked again.
 			version: item.version,
 			unavailableSince: input.unavailableSince,

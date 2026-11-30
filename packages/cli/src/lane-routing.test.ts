@@ -1157,6 +1157,18 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 		options: { effort: "high" },
 	});
 	expect(
+		routeLocalWork(work, policy, probes, {}, now, {
+			modelChoice: {
+				model: "primary/light",
+				options: { reasoningEffort: "low" },
+			},
+		}),
+	).toMatchObject({
+		model: "primary/light",
+		headroom: 70,
+		options: { reasoningEffort: "low" },
+	});
+	expect(
 		routeLocalWork({ executor: "thread-host" }, policy, probes, {}, now),
 	).toMatchObject({
 		model: "primary/light",

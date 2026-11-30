@@ -1,11 +1,18 @@
 import {
 	configuredExecutor,
 	configuredModelAllowed,
+	effortSchema,
 	type LaneExecutionSettings,
 	tediSlugSchema,
+	threadHostOptionsSchema,
 	laneLimitsSchema,
 	type LaneLimits,
+	type RunnerModelChoice,
+	type RunnerRoutingPick,
+	runnerChoiceEffort,
+	runnerRoutingPickSchema,
 } from "@tedix/api-contract/schemas/runner-policy";
+import type { ChooseWorkToolResult } from "@tedix/api-contract/schemas/agent-turn-triage";
 import {
 	ConfiguredLocalExecutorSchema,
 	LocalExecutorSchema,
@@ -4274,7 +4281,7 @@ export class LaneDispatcher {
 	/** When a failed move of one Work revision to another tool may be tried again. */
 	private failoverRetryAt = new Map<string, number>();
 	/** Work revisions whose tool was already decided by Clef or the rules. */
-	private toolChoices?: Set<string>;
+	private toolChoices?: Map<string, RunnerRoutingPick | null>;
 	/** Work revisions already told that every tool for them is unavailable. */
 	private limitNotes?: Set<string>;
 	private idleItems = new Map<string, ReturnType<typeof idleReason>>();
@@ -5064,7 +5071,7 @@ export class LaneDispatcher {
 				}
 				await this.refreshRoutingPolicy();
 				if (await this.selectAuto(item, record)) return true;
-				this.route(item);
+				this.routeWithPick(item, this.policy).route ?? this.route(item);
 				if (waiting) {
 					this.log(
 						"requested",
@@ -5963,7 +5970,7 @@ export class LaneDispatcher {
 				// every retry; routing is local and preparation routes again.
 				const paused = (() => {
 					try {
-						this.route(item);
+						this.routeWithPick(item, this.policy).route ?? this.route(item);
 					} catch (error) {
 						if (error instanceof LocalExecutorCapacityError) return error;
 					}
@@ -7171,7 +7178,7 @@ export class LaneDispatcher {
 				item.id,
 				"--input",
 				JSON.stringify({
-					executorReference: workExecutorReference(selection.executor),
+					executorReference: { type: "external_agent", id: selection.executor },
 					expectedWorkItemVersion: item.version,
 					idleReassignment: {
 						fromExecutor: "any-local",
@@ -7281,7 +7288,11 @@ export class LaneDispatcher {
 		item: DispatchItem,
 		executor = String(assignedExecutor(item)),
 		policy = this.policy,
-		options?: { explore?: boolean; stick?: boolean },
+		options?: {
+			explore?: boolean;
+			stick?: boolean;
+			modelChoice?: RunnerModelChoice;
+		},
 	) {
 		const metadata = item.metadata ?? {};
 		const excludedLane = metadata.reviewExcludedLane;
@@ -7334,12 +7345,16 @@ export class LaneDispatcher {
 			this.budgets,
 			Date.now(),
 			// Fair-test exploration never applies to Work pinned to one agent.
-			{ explore: options?.explore !== false && !keepsItsTool(item) },
+			{
+				explore: options?.explore !== false && !keepsItsTool(item),
+				modelChoice: options?.modelChoice,
+			},
 		);
 	}
 	private async threadHostAvailability(): Promise<ExecutorAvailability> {
 		if (
 			this.options.executor !== "thread-host" &&
+			!this.policy.tools?.["thread-host"]?.menu &&
 			!this.policy.rules.some((rule) =>
 				rule.routes.some((route) => route.executor === "thread-host"),
 			)
@@ -7394,6 +7409,9 @@ export class LaneDispatcher {
 			models.add(
 				executor === "opencode" ? this.policy.opencodeModel : undefined,
 			);
+		if (executor === "opencode")
+			for (const choice of this.policy.tools?.opencode?.menu ?? [])
+				models.add(choice.model);
 		const modelFailures = new Map<string | undefined, string>();
 		for (const model of models) {
 			const failure = await this.preflight(executor, model);
@@ -7450,6 +7468,64 @@ export class LaneDispatcher {
 			)
 		);
 	}
+	private canChooseSettings(item: DispatchItem, policy: RoutingPolicy) {
+		return (
+			!keepsItsTool(item) &&
+			!laneDispatchModelRequirement(item.metadata?.laneDispatch) &&
+			!policy.workModels?.some((pin) => pin.workItemId === item.id) &&
+			!verificationPlan(item)
+		);
+	}
+
+	private routeMenuChoice(
+		item: DispatchItem,
+		executor: LocalExecutor,
+		modelChoice: RunnerModelChoice | undefined,
+		policy: RoutingPolicy,
+	) {
+		if (executor === "tedi" && modelChoice && modelChoice.model !== policy.tedi)
+			return undefined;
+		try {
+			return this.route(item, executor, policy, {
+				explore: false,
+				stick: true,
+				modelChoice,
+			});
+		} catch {
+			return undefined;
+		}
+	}
+
+	private routeWithPick(item: DispatchItem, policy: RoutingPolicy) {
+		if (!this.canChooseSettings(item, policy) || !clefDecides(policy))
+			return {};
+		const reassignment = item.metadata?.idleReassignment;
+		const saved =
+			isRecord(reassignment) && reassignment.version === item.version
+				? reassignment.reason === "chosen" &&
+					reassignment.to === assignedExecutor(item)
+					? reassignment.routingPick
+					: undefined
+				: this.toolChoices?.get(`${item.id}:${item.version}`);
+		const parsed = runnerRoutingPickSchema.safeParse(saved);
+		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
+			return {};
+		const pick = parsed.data;
+		const settings = policy.tools?.[pick.executor]?.menu?.find(
+			(choice) =>
+				choice.model === pick.model &&
+				(runnerChoiceEffort(choice) ?? null) === pick.effort,
+		);
+		const route =
+			settings && this.routeMenuChoice(item, pick.executor, settings, policy);
+		return route
+			? { route, pick }
+			: {
+					fallbackReason:
+						"The selected model or effort is no longer available on this runner",
+				};
+	}
+
 	/**
 	 * Clef picks the tool for Work that is not kept on one, from the tools
 	 * available now, once per Work revision. True when the Work moved to
@@ -7468,11 +7544,7 @@ export class LaneDispatcher {
 			| undefined;
 		if (
 			!clefDecides(this.policy) ||
-			keepsItsTool(item) ||
-			(this.policy.workModels ?? []).some(
-				(pin) => pin.workItemId === item.id,
-			) ||
-			verificationPlan(item) ||
+			!this.canChooseSettings(item, this.policy) ||
 			(receipt?.reason === "chosen" && receipt.version === item.version) ||
 			// This revision's last start was refused as not startable (approval,
 			// purpose, budget): another tool cannot start it either. Asked again
@@ -7485,38 +7557,51 @@ export class LaneDispatcher {
 		const file = join(this.directory, "tool-choices.state");
 		if (!this.toolChoices) {
 			try {
-				this.toolChoices = new Set(JSON.parse(readFileSync(file, "utf8")));
+				const saved = JSON.parse(readFileSync(file, "utf8")) as Array<
+					string | [string, RunnerRoutingPick | null]
+				>;
+				this.toolChoices = new Map(
+					saved.map((entry) =>
+						typeof entry === "string" ? [entry, null] : entry,
+					),
+				);
 			} catch {
-				this.toolChoices = new Set();
+				this.toolChoices = new Map();
 			}
 		}
 		if (this.toolChoices.has(key)) return false;
-		const remember = () => {
-			this.toolChoices!.add(key);
+		const remember = (pick: RunnerRoutingPick | null = null) => {
+			this.toolChoices!.set(key, pick);
 			writeFileSync(file, JSON.stringify([...this.toolChoices!].slice(-1000)), {
 				mode: 0o600,
 			});
 		};
 		const now = Date.now();
 		const load = this.toolLoad(now);
-		const offered = eligible.filter((executor) => {
-			if (
-				!this.policy.tools?.[executor] ||
-				!this.hasToolCapacity(executor, load, now)
+		const menus = new Map<
+			LocalExecutor,
+			readonly (RunnerModelChoice | undefined)[]
+		>();
+		for (const executor of new Set(eligible)) {
+			const tool = this.policy.tools?.[executor];
+			if (!tool || !this.hasToolCapacity(executor, load, now)) continue;
+			const menu = tool.menu?.filter((settings) =>
+				this.routeMenuChoice(item, executor, settings, this.policy),
+			);
+			if (menu?.length) menus.set(executor, menu);
+			else if (
+				!tool.menu &&
+				executor !== "thread-host" &&
+				(!item.metadata?.runnerCapabilities ||
+					this.routeMenuChoice(item, executor, undefined, this.policy))
 			)
-				return false;
-			if (executor !== "thread-host" && !item.metadata?.runnerCapabilities)
-				return true;
-			try {
-				return (
-					this.route(item, executor, this.policy, { explore: false })
-						.executor === executor
-				);
-			} catch {
-				return false;
-			}
-		});
-		if (offered.length < 2) {
+				menus.set(executor, [undefined]);
+		}
+		const offered = [...menus.keys()];
+		const candidates = [...menus].flatMap(([executor, menu]) =>
+			menu.map((settings) => ({ executor, settings })),
+		);
+		if (candidates.length < 2) {
 			remember();
 			return false;
 		}
@@ -7529,18 +7614,7 @@ export class LaneDispatcher {
 				"--body",
 				`${body}\nRunner choice: ${JSON.stringify(choice)}`,
 			]);
-		let answer: {
-			status: "ok" | "unavailable";
-			evidence?: string;
-			evidenceRefs?: string[];
-			executor: LocalExecutor | null;
-			confidence: number | null;
-			probabilities?: Record<string, number> | null;
-			model: string;
-			latencyMs: number;
-			reason: string | null;
-			routingMode?: { mode: string; source: string };
-		};
+		let answer: ChooseWorkToolResult;
 		try {
 			answer = await this.call([
 				"work",
@@ -7563,6 +7637,9 @@ export class LaneDispatcher {
 						const toolLoad = load[executor];
 						return {
 							executor,
+							menu: this.policy.tools?.[executor]?.menu
+								? menus.get(executor)
+								: undefined,
 							strengths: this.policy.tools![executor]!.strengths,
 							examples: this.policy.tools![executor]!.examples ?? [],
 							load: {
@@ -7590,6 +7667,7 @@ export class LaneDispatcher {
 				status: "unavailable",
 				executor: null,
 				confidence: null,
+				probabilities: null,
 				model: "clef",
 				latencyMs: 0,
 				reason: String(error).slice(0, 120),
@@ -7601,6 +7679,8 @@ export class LaneDispatcher {
 			...answer,
 			offered,
 			minimumConfidence: this.policy.clefMinConfidence ?? 0.35,
+			selected: null as RunnerRoutingPick | null,
+			fallbackReason: null as string | null,
 			exploration: null as {
 				share: number;
 				topPick: string;
@@ -7608,9 +7688,21 @@ export class LaneDispatcher {
 		};
 		// How likely the model rates its own pick among the offered tools; its
 		// separate confidence figure stays near 0.1 even for clear picks.
-		const likely = answer.executor
-			? (answer.probabilities?.[answer.executor] ?? answer.confidence ?? 0)
-			: 0;
+		const top = candidates.find(
+			({ executor, settings }) =>
+				executor === answer.executor &&
+				(settings
+					? settings.model === answer.selectedModel &&
+						(runnerChoiceEffort(settings) ?? null) === answer.effort
+					: answer.selectedModel === undefined && answer.effort === undefined),
+		);
+		const likely = top?.settings
+			? (answer.selectionConfidence ?? -1)
+			: ((answer.executor
+					? answer.probabilities?.[answer.executor]
+					: undefined) ??
+				answer.confidence ??
+				0);
 		const minimum = this.policy.clefMinConfidence ?? 0.35;
 		const precision = Math.abs(likely - minimum) < 0.01 ? 1 : 0;
 		const likelyPercent = (likely * 100).toFixed(precision);
@@ -7618,43 +7710,49 @@ export class LaneDispatcher {
 		const fromName = executorName(from, this.policy);
 		if (
 			answer.status !== "ok" ||
-			!answer.executor ||
-			!offered.includes(answer.executor) ||
-			likely < minimum
+			!top ||
+			!Number.isFinite(likely) ||
+			likely < minimum ||
+			likely > 1
 		) {
 			const why =
 				answer.status !== "ok"
 					? `Clef did not answer (${answer.reason ?? "unavailable"})`
-					: `Clef would pick ${executorName(answer.executor ?? "", this.policy)} but rates it only ${likelyPercent}% likely (threshold ${minimumPercent}%)`;
+					: !top
+						? "Clef picked a tool, model or effort outside the offered menu"
+						: `Clef would pick ${executorName(top.executor, this.policy)} but rates it only ${likelyPercent}% likely (threshold ${minimumPercent}%)`;
+			choice.fallbackReason = why;
 			const body = `${why}, so the routing rules decide${from === "any-local" ? "" : ` and the task stays with ${fromName}`}.`;
 			this.log("tool-choice", item.id, body);
 			await comment(body);
 			remember();
 			return false;
 		}
-		const name = executorName(answer.executor, this.policy);
+		const describe = ({ executor, settings }: (typeof candidates)[number]) =>
+			`${executorName(executor, this.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}`;
+		const name = describe(top);
 		const decider = answer.model.includes("jev") ? "Jev" : "Clef";
 		const mode = answer.routingMode
 			? `, ${answer.routingMode.mode[0]!.toUpperCase()}${answer.routingMode.mode.slice(1)} mode`
 			: "";
-		const detail = `${decider} chose ${name} (${likelyPercent}% likely${mode}): ${answer.evidence ?? this.policy.tools![answer.executor]!.strengths}${loadNote(answer.executor, offered, load, this.policy)}`;
+		const reason = (
+			answer.reason ||
+			answer.evidence ||
+			this.policy.tools![top.executor]!.strengths
+		).slice(0, 500);
+		const detail = `${decider} chose ${name} (${likelyPercent}% likely${mode}): ${reason}${loadNote(top.executor, offered, load, this.policy)}`;
 		const receiptLine = `Model ${answer.model}, ${answer.latencyMs} ms, billed as Workers AI usage.`;
-		if (answer.executor === from) {
-			this.log("tool-choice", item.id, detail);
-			await comment(`${detail}. ${receiptLine}`);
-			remember();
-			return false;
-		}
 		// Fair test routing, same as the rules path: a configurable share of
 		// comparable low and medium risk Work goes to another eligible tool
 		// than the decision model's pick, recorded on the choice. Never on
 		// high or critical risk, and never on Work pinned to one agent.
 		const share = this.policy.explorationShare ?? 0.15;
-		const alternatives = offered.filter(
-			(executor) => executor !== answer.executor,
+		const alternatives = candidates.filter(
+			(candidate) =>
+				candidate !== top &&
+				(from === "any-local" || candidate.executor === top.executor),
 		);
 		const explores =
-			from === "any-local" &&
 			(item.riskLevel === "low" || item.riskLevel === "medium") &&
 			alternatives.length > 0 &&
 			share > 0 &&
@@ -7663,13 +7761,32 @@ export class LaneDispatcher {
 			? alternatives[
 					Math.floor(explorationBucket(item.id, "pick") * alternatives.length)
 				]!
-			: answer.executor;
-		choice.exploration = explores ? { share, topPick: answer.executor } : null;
+			: top;
+		choice.exploration = explores ? { share, topPick: name } : null;
 		const explorationNote = explores
-			? ` Fair-test exploration (${Math.round(share * 100)}% share): ${executorName(target, this.policy)} takes it instead of ${name}, recorded so every agent is measured on the same kinds of work.`
+			? ` Fair-test exploration (${Math.round(share * 100)}% share): ${describe(target)} takes it.`
 			: "";
-		// Persist before reassignment: the receiving runner reads this same choice.
+		const pick = target.settings
+			? ({
+					executor: target.executor,
+					model: target.settings.model,
+					effort: runnerChoiceEffort(target.settings) ?? null,
+					decider,
+					reason: explores
+						? `Fair-test exploration after ${decider} picked ${name}. ${reason}`.slice(
+								0,
+								500,
+							)
+						: reason,
+				} satisfies RunnerRoutingPick)
+			: null;
+		choice.selected = pick;
 		await comment(`${detail}.${explorationNote} ${receiptLine}`);
+		if (target.executor === from) {
+			this.log("tool-choice", item.id, `${detail}${explorationNote}`);
+			remember(pick);
+			return false;
+		}
 		remember();
 		try {
 			await this.call([
@@ -7678,25 +7795,28 @@ export class LaneDispatcher {
 				item.id,
 				"--input",
 				JSON.stringify({
-					executorReference: workExecutorReference(target),
+					executorReference: { type: "external_agent", id: target.executor },
 					expectedWorkItemVersion: item.version,
 					idleReassignment: {
 						fromExecutor: from,
 						unavailableSince: new Date(now).toISOString(),
 						minimumIdleMinutes: 1,
 						reason: "chosen",
-						detail: `${detail}.${explorationNote} ${receiptLine}`,
+						detail: `${detail}.${explorationNote} ${receiptLine}`.slice(0, 300),
+						...(pick ? { routingPick: pick } : {}),
 					},
 				}),
 			]);
 			this.log(
 				"tool-choice",
 				item.id,
-				`${detail}${explores ? `; exploration pick ${target}` : ""}; moved from ${from}`,
+				`${detail}${explorationNote}; moved from ${from}`,
 			);
 			return true;
 		} catch (error) {
 			const body = `${detail}, but the move was refused (${String(error).slice(0, 160)}), so the task stays with ${fromName}.`;
+			choice.selected = null;
+			choice.fallbackReason = "The selected executor could not be assigned";
 			this.log("tool-choice", item.id, body);
 			await comment(body);
 			return false;
@@ -8137,6 +8257,7 @@ export class LaneDispatcher {
 				if (health?.preflightFailed)
 					throw new LocalExecutorPreflightError(health.reason);
 			}
+			const chosen = adopted ? {} : this.routeWithPick(item, policy);
 			const routed = adopted
 				? (() => {
 						try {
@@ -8180,14 +8301,27 @@ export class LaneDispatcher {
 							};
 						}
 					})()
-				: this.route(item, undefined, policy);
-			// A continued run keeps the executor and model its session runs on.
+				: (chosen.route ?? this.route(item, undefined, policy));
+			const retainedRouting = adopted?.routing;
+			const retainsChoice =
+				retainedRouting?.decider === "Clef" ||
+				retainedRouting?.decider === "Jev";
 			const selection = adopted
 				? {
 						...routed,
 						rule: "restart-resume",
 						executor: adoptedExecutor!,
 						model: adopted.model ?? routed.model,
+						...(retainsChoice &&
+							(adoptedExecutor === "thread-host"
+								? {
+										options: threadHostOptionsSchema.safeParse(
+											retainedRouting.options,
+										).data,
+									}
+								: {
+										effort: effortSchema.safeParse(retainedRouting.effort).data,
+									})),
 					}
 				: routed;
 			const executor = selection.executor;
@@ -8221,30 +8355,50 @@ export class LaneDispatcher {
 						},
 					]
 				: (policy.workModels ?? []).filter((pin) => pin.workItemId === item.id);
-			const pinnedModel = modelPins.find(
-				(pin) => pin.executor === executor,
-			)?.model;
+			const pinnedModel =
+				modelPins.find((pin) => pin.executor === executor)?.model ??
+				chosen.pick?.model;
 			if (adopted && modelPins.length && !pinnedModel)
 				throw new RestartResumeFallback(
 					`its model pin names ${[...new Set(modelPins.map((pin) => pin.executor))].join(", ")}`,
 				);
 			receipt.model = selection.model;
+			const clef = runnerChoice(detail.comments ?? [], item.version);
+			const fallbackReason =
+				chosen.fallbackReason ??
+				(typeof clef?.fallbackReason === "string"
+					? clef.fallbackReason
+					: undefined);
+			const effort =
+				selection.options?.reasoningEffort ??
+				selection.options?.effort ??
+				selection.effort ??
+				null;
 			receipt.routing = (adopted && previous?.routing) || {
 				at: new Date().toISOString(),
 				rule: selection.rule,
 				skipped: selection.skipped,
 				executor,
 				configuredModel: selection.model ?? null,
-				effort: selection.effort ?? null,
+				effort,
+				...(selection.options ? { options: selection.options } : {}),
+				...(chosen.pick
+					? { decider: chosen.pick.decider, reason: chosen.pick.reason }
+					: fallbackReason
+						? { decider: "rules", reason: fallbackReason }
+						: {}),
 				...(selection.exploration
 					? { exploration: selection.exploration }
 					: {}),
-				clef: runnerChoice(detail.comments ?? [], item.version),
+				clef,
 			};
-			// Work that names no tool records which one the rules picked, and why.
 			const pickNote =
-				!adopted && assignedExecutor(item) === "any-local"
-					? routingPickNote(selection, this.policy)
+				!adopted && !chosen.pick
+					? fallbackReason
+						? `${fallbackReason}. The routing rules chose ${executorName(executor, policy)}${selection.model ? ` on ${selection.model}` : ""} at ${effort ?? "default"} effort.`
+						: assignedExecutor(item) === "any-local"
+							? routingPickNote(selection, policy)
+							: undefined
 					: undefined;
 			this.log(
 				"routed",

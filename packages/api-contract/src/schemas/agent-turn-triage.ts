@@ -17,6 +17,7 @@ import { ResolvedRoutingModeSchema } from "./routing-mode";
 import { DecisionModelSchema } from "./jev";
 import { DecisionClassPoliciesSchema } from "./os-decision-deck";
 import { TediCareerStageSchema } from "./earned-delegation";
+import { effortSchema, runnerModelChoiceSchema } from "./runner-policy";
 
 export const AGENT_TURN_TRIAGE_MODELS = [
 	"@cf/cloudflare/clef-flash",
@@ -854,6 +855,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.array(
 			z.strictObject({
 				executor: LocalExecutorSchema,
+				menu: z.array(runnerModelChoiceSchema).min(1).max(16).optional(),
 				strengths: z
 					.string()
 					.min(1)
@@ -883,8 +885,13 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 					.describe("What this tool is doing now and how it did lately"),
 			}),
 		)
-		.min(2)
+		.min(1)
 		.max(32)
+		.refine(
+			(tools) =>
+				new Set(tools.map((tool) => tool.executor)).size === tools.length,
+			"Duplicate tool",
+		)
 		.describe("Only the tools available right now"),
 	model: DecisionModelSchema.optional().describe(
 		"Decision model: Clef (default, the organization's configured one) or typesafe/jev",
@@ -916,12 +923,22 @@ export const ChooseWorkToolResultSchema = z.object({
 	executor: LocalExecutorSchema.nullable(),
 	confidence: z.number().min(0).max(1).nullable(),
 	probabilities: z.record(z.string(), z.number()).nullable(),
-	model: z.string(),
+	model: z.string().describe("The decision model that made the pick"),
+	selectedModel: z
+		.string()
+		.min(1)
+		.max(240)
+		.optional()
+		.describe("The execution model selected from the menu"),
+	effort: effortSchema.nullable().optional(),
+	selectionConfidence: z.number().min(0).max(1).optional(),
 	latencyMs: z.number().int().nonnegative(),
 	reason: z
 		.string()
 		.nullable()
-		.describe("Why it is unavailable: error, timeout or malformed"),
+		.describe(
+			"Decision context for a menu pick, or why the decision was unavailable",
+		),
 	routingMode: ResolvedRoutingModeSchema.optional().describe(
 		"The routing mode Clef was asked to follow and where it was set",
 	),

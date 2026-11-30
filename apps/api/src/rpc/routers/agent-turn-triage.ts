@@ -104,7 +104,11 @@ import {
 } from "@tedix/api-contract/utils/routing-mode";
 import { resolveRoutingModeFor } from "./routing-mode";
 import { executeJevJudgment } from "../../services/jev-judgment";
-import type { ChooseWorkToolInput } from "@tedix/api-contract/schemas/agent-turn-triage";
+import type {
+	ChooseWorkToolInput,
+	ChooseWorkToolResult,
+} from "@tedix/api-contract/schemas/agent-turn-triage";
+import { runnerChoiceEffort } from "@tedix/api-contract/schemas/runner-policy";
 import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
 import {
 	summarizeAgentHistory,
@@ -634,14 +638,16 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 			status: answer.status,
 			executor: answer.executor,
 			likelihood: answer.executor
-				? (answer.probabilities?.[answer.executor] ?? answer.confidence)
+				? (answer.selectionConfidence ??
+					answer.probabilities?.[answer.executor] ??
+					answer.confidence)
 				: null,
 			offered,
 			model: answer.model,
 			latencyMs: answer.latencyMs,
 			reason:
 				(answer.status === "ok"
-					? (answer.evidence ?? null)
+					? (answer.reason ?? answer.evidence ?? null)
 					: answer.reason
 				)?.slice(0, 2_000) ?? null,
 			createdAt: new Date(now).toISOString(),
@@ -661,7 +667,7 @@ async function decideTool(
 		offered,
 		routingMode,
 	}: { offered: string[]; routingMode: ResolvedRoutingMode },
-) {
+): Promise<ChooseWorkToolResult> {
 	const history = summarizeAgentHistory(
 		await readAgentScorecardHistory(context.db, {
 			orgId: organizationId,
@@ -697,11 +703,32 @@ async function decideTool(
 				"Start-time cohorts. Success = succeeded / all terminal Attempts; unverified, failed, cancelled, expired and rejected stay separate. Durations are per settled Attempt. Cost/tokens include all cohort Attempts divided by newly landed items; missing usage stays unknown. Quality counts require repository receipts linked by exact commit and Work-Item trailer; coverage is explicit. Historical evidence is descriptive, not a guarantee of task fit.",
 		},
 	};
+	const choices = new Map(
+		input.tools.flatMap((tool) =>
+			(tool.menu ?? [undefined]).map((settings, index) => {
+				const provider =
+					tool.executor === "thread-host" && settings
+						? settings.model.split("/", 1)[0]
+						: undefined;
+				const key = settings
+					? [tool.executor, provider?.replace(/[^\w.-]/g, "_"), index]
+							.filter((part) => part !== undefined)
+							.join(".")
+					: tool.executor;
+				return [key, { tool, settings }] as const;
+			}),
+		),
+	);
 	const question = {
 		type: "choice" as const,
-		instructions: `${CHOOSE_TOOL_INSTRUCTIONS} ${routingModeInstruction(routingMode)}`,
+		instructions: `${CHOOSE_TOOL_INSTRUCTIONS} ${routingModeInstruction(routingMode)}${input.tools.some((tool) => tool.menu) ? " Choose one exact offered model and effort combination. Compare its context and unit cost where supplied." : ""}`,
 		criteria: Object.fromEntries(
-			input.tools.map((tool) => [tool.executor, toolCriterion(tool)]),
+			Array.from(choices, ([key, { tool, settings }]) => [
+				key,
+				settings
+					? `${tool.executor} model ${settings.model}; effort ${runnerChoiceEffort(settings) ?? "default"}. ${settings.unitCost === undefined ? "" : `Unit cost: ${settings.unitCost}. `}${settings.context ? `Context: ${settings.context}. ` : ""}${toolCriterion(tool)}`
+					: toolCriterion(tool),
+			]),
 		),
 	};
 	const unavailable = (model: string, latencyMs: number, reason: string) => ({
@@ -713,6 +740,42 @@ async function decideTool(
 		latencyMs,
 		reason,
 	});
+	const picked = (
+		answer: {
+			choice: string;
+			confidence: number;
+			probabilities: Record<string, number>;
+		},
+		model: string,
+		latencyMs: number,
+	) => {
+		const option = choices.get(answer.choice);
+		if (!option) return unavailable(model, latencyMs, "malformed");
+		const { tool, settings } = option;
+		const scorecard = evidence(tool.executor);
+		return {
+			status: "ok" as const,
+			executor: tool.executor,
+			...scorecard,
+			confidence: answer.confidence,
+			probabilities: answer.probabilities,
+			model,
+			latencyMs,
+			reason: settings
+				? `Selected ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort in ${routingMode.mode} mode. ${settings.context ?? scorecard.evidence}`.slice(
+						0,
+						500,
+					)
+				: null,
+			...(settings && {
+				selectedModel: settings.model,
+				effort: runnerChoiceEffort(settings) ?? null,
+				selectionConfidence: Object.hasOwn(answer.probabilities, answer.choice)
+					? answer.probabilities[answer.choice]
+					: answer.confidence,
+			}),
+		};
+	};
 	if (input.model === "typesafe/jev") {
 		const started = Date.now();
 		try {
@@ -731,19 +794,8 @@ async function decideTool(
 			});
 			const answer = result?.answers.tool;
 			const latencyMs = Date.now() - started;
-			if (!answer || !offered.includes(answer.choice))
-				return unavailable("typesafe/jev", latencyMs, "malformed");
-			return {
-				status: "ok" as const,
-				...evidence(answer.choice),
-				executor:
-					answer.choice as ChooseWorkToolInput["tools"][number]["executor"],
-				confidence: answer.confidence,
-				probabilities: answer.probabilities,
-				model: result!.model,
-				latencyMs,
-				reason: null,
-			};
+			if (!answer) return unavailable("typesafe/jev", latencyMs, "malformed");
+			return picked(answer, result!.model, latencyMs);
 		} catch {
 			return unavailable("typesafe/jev", Date.now() - started, "error");
 		}
@@ -764,26 +816,13 @@ async function decideTool(
 		},
 	);
 	const answer = result.ok ? result.answers.tool : undefined;
-	if (
-		!result.ok ||
-		answer?.type !== "choice" ||
-		!offered.includes(answer.choice)
-	)
+	if (!result.ok || answer?.type !== "choice")
 		return unavailable(
 			model,
 			result.latencyMs,
 			result.ok ? "malformed" : result.reason,
 		);
-	return {
-		status: "ok" as const,
-		executor: answer.choice as ChooseWorkToolInput["tools"][number]["executor"],
-		...evidence(answer.choice),
-		confidence: answer.confidence,
-		probabilities: answer.probabilities,
-		model,
-		latencyMs: result.latencyMs,
-		reason: null,
-	};
+	return picked(answer, model, result.latencyMs);
 }
 
 const labelReply = readOs.labelReply.handler(async ({ input, context }) => {

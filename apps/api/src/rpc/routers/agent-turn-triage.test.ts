@@ -702,6 +702,52 @@ it("supplies scorecard evidence and the Work Item's routing mode to Clef and rec
 			succeeded: 0,
 			landedUnverified: 1,
 		});
+		run.mockResolvedValueOnce({
+			answers: {
+				tool: {
+					type: "choice",
+					choice: "thread-host.claudeAgent.1",
+					confidence: 0.1,
+					probabilities: { "thread-host.claudeAgent.1": 0.8 },
+				},
+			},
+		});
+		const pick = await client(context).chooseTool({
+			title: "Implement an example",
+			workItemId: "scorecard-work",
+			tools: [
+				{
+					executor: "thread-host",
+					strengths: "Native threads",
+					examples: [],
+					menu: [
+						{ model: "codex/example", options: { reasoningEffort: "low" } },
+						{
+							model: "claudeAgent/frontier",
+							options: { effort: "high" },
+							unitCost: 4,
+							context: "Large changes",
+						},
+					],
+				},
+			],
+		});
+		expect(run.mock.calls[1]![1].questions.tool.criteria).toMatchObject({
+			"thread-host.codex.0": expect.stringContaining(
+				"codex/example; effort low",
+			),
+			"thread-host.claudeAgent.1": expect.stringContaining(
+				"claudeAgent/frontier; effort high. Unit cost: 4. Context: Large changes.",
+			),
+		});
+		expect(pick).toMatchObject({
+			status: "ok",
+			executor: "thread-host",
+			selectedModel: "claudeAgent/frontier",
+			effort: "high",
+			selectionConfidence: 0.8,
+			reason: expect.stringContaining("Large changes"),
+		});
 	} finally {
 		sqlite.close();
 	}

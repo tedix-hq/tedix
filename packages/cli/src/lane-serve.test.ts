@@ -4536,6 +4536,8 @@ describe("dispatcher admission", () => {
 				executorKey: "local-acme",
 				pid: 2_000_000_000,
 				repo,
+				model: "test-model",
+				routing: { decider: "Clef", effort: "high" },
 				nativeActivity: {
 					state: "provider_waiting",
 					observedAt: new Date().toISOString(),
@@ -4555,6 +4557,10 @@ describe("dispatcher admission", () => {
 		f.deps.thread = async (...args) => {
 			const prepared = await thread(...args);
 			const resume = args[3];
+			if (resume) {
+				expect(args[2]).toBe("test-model");
+				expect(args[5]?.effort).toBe("high");
+			}
 			return resume
 				? { ...prepared, thread: { ...prepared.thread, id: resume } }
 				: prepared;
@@ -6876,6 +6882,117 @@ describe("dispatcher admission", () => {
 					),
 				).toBe(true);
 			}
+		},
+	);
+
+	it.each([
+		["accepts", "high", "high", 0.9, "fast-example", "high", "Clef"],
+		["explores", "medium", "high", 0.9, "deep-example", "low", "Clef"],
+		[
+			"rejects an unoffered effort",
+			"high",
+			"low",
+			0.9,
+			"review-example",
+			"medium",
+			"rules",
+		],
+		[
+			"rejects low confidence",
+			"high",
+			"high",
+			0.2,
+			"review-example",
+			"medium",
+			"rules",
+		],
+	] as const)(
+		"%s Clef's model and effort and records the launched settings",
+		async (
+			_case,
+			riskLevel,
+			effort,
+			selectionConfidence,
+			model,
+			launchedEffort,
+			decider,
+		) => {
+			const { restart, deps, items, events, dir, config, releases, control } =
+				fixture();
+			items.splice(1);
+			items[0]!.riskLevel = riskLevel;
+			const menu = [
+				{
+					model: "fast-example",
+					effort: "high",
+					unitCost: 2,
+					context: "Short tasks",
+				},
+				{ model: "deep-example", effort: "low" },
+			];
+			config.routingConfig = join(dir, "routing.json");
+			writeFileSync(
+				config.routingConfig,
+				JSON.stringify({
+					...testRoutingPolicy,
+					explorationShare: 1,
+					tools: { codex: { strengths: "Coding", menu } },
+				}),
+			);
+			const cli = deps.cli!;
+			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+				if (args[5] === "choose-tool") {
+					expect(JSON.parse(args.at(-1)!).tools).toMatchObject([
+						{ executor: "codex", menu },
+					]);
+					return {
+						status: "ok",
+						executor: "codex",
+						model: "clef",
+						selectedModel: "fast-example",
+						effort,
+						selectionConfidence,
+						confidence: 0.9,
+						latencyMs: 200,
+						reason: "Short tasks",
+					} as T;
+				}
+				if (args[5] === "comment" && args.at(-1)?.includes("\nRunner choice: "))
+					control.comments.push({
+						body: args.at(-1)!,
+						createdAt: new Date().toISOString(),
+					});
+				return cli<T>(args, env);
+			};
+			const thread = deps.thread!;
+			deps.thread = async (...args) => {
+				expect(args[2]).toBe(model);
+				expect(args[5]).toMatchObject({ effort: launchedEffort });
+				return { ...(await thread(...args)), model };
+			};
+			const dispatcher = restart();
+			await dispatcher.tick();
+			await until(() => releases.length === 1);
+			releases[0]!();
+			await dispatcher.drain();
+			expect(
+				events.find((event) => event.verb === "start" && event.input)?.input,
+			).toMatchObject({
+				metadata: {
+					routing: {
+						configuredModel: model,
+						model,
+						effort: launchedEffort,
+						decider,
+						reason: expect.any(String),
+					},
+				},
+			});
+			expect(control.comments[0]?.body).toContain(
+				decider === "rules"
+					? "the routing rules decide"
+					: "Clef chose Codex on fast-example at high effort",
+			);
 		},
 	);
 
