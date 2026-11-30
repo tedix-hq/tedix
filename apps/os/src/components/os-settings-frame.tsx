@@ -17,6 +17,7 @@ import {
 	Key,
 	PlugsConnected,
 	UserCircle,
+	Path,
 } from "@phosphor-icons/react";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { Button } from "@/components/kumo/button";
@@ -104,6 +105,7 @@ function settingsGroups({
 			label: "Workspace",
 			items: [
 				settingsItem("workspace", Buildings),
+				settingsItem("routing", Path),
 				...admin(
 					{ path: "/admin", label: "Admin overview", icon: GearSix },
 					{

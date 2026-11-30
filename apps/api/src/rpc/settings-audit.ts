@@ -144,3 +144,10 @@ export const SETTINGS_AUDIT_NON_EMITTING: Readonly<Record<string, string>> = {
 	"organizations.verifyMultiOrgMcpGrant":
 		"Internal grant verification and lazy activation; human consent changes are audited at stage and revoke.",
 };
+export const ROUTING_MODE_AUDIT: OsAuditRegistry = {
+	set: entry(
+		actions.routingModeSet,
+		"routing_mode",
+		(frame) => inputId("scopeId")(frame) ?? organizationId(frame),
+	),
+};

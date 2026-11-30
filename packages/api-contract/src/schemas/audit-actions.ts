@@ -21,6 +21,7 @@ export const SETTINGS_AUDIT_ACTIONS = {
 	pushUnsubscribed: "organization.web_push.unsubscribed",
 	pushPreferencesSet: "organization.web_push.preferences_set",
 	pushVisibilitySet: "organization.web_push.visibility_set",
+	routingModeSet: "organization.routing_mode.set",
 } as const;
 
 export type SettingsAuditAction =

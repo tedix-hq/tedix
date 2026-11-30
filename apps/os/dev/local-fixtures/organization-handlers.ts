@@ -42,6 +42,123 @@ import {
 } from "./policies";
 import { localCustomDomain, setLocalCustomDomain } from "./sharing";
 import { state } from "./state";
+import type {
+	GetRoutingModeResult,
+	SetRoutingModeInput,
+} from "@tedix/api-contract/schemas/routing-mode";
+
+const sampleRouting: GetRoutingModeResult = {
+	organization: {
+		mode: "adaptive",
+		source: "default",
+		economySuccessFloor: 0.8,
+	},
+	canEdit: true,
+	pins: [
+		{
+			scope: "project",
+			scopeId: "project-sample",
+			label: "Sample project",
+			mode: "quality",
+			updatedAt: "2026-11-28T09:00:00.000Z",
+			updatedBy: "sample-owner",
+		},
+	],
+	recentPicks: [
+		{
+			id: "pick-1",
+			at: "2026-11-30T08:40:00.000Z",
+			workItemId: "work-sample-1",
+			workTitle: "Fix the sample export button",
+			mode: "adaptive",
+			modeSource: "default",
+			status: "ok",
+			executor: "opencode",
+			likelihood: 0.64,
+			offered: ["codex", "opencode"],
+			model: "@cf/cloudflare/clef-flash",
+			reason:
+				"Activity scorecard: 7d 8/10 succeeded; 30d 20/25 succeeded; $0.40 per landed item.",
+		},
+		{
+			id: "pick-2",
+			at: "2026-11-30T07:10:00.000Z",
+			workItemId: "work-sample-2",
+			workTitle: "Migrate the sample billing tables",
+			mode: "quality",
+			modeSource: "project",
+			status: "ok",
+			executor: "codex",
+			likelihood: 0.81,
+			offered: ["codex", "claude-code", "opencode"],
+			model: "@cf/cloudflare/clef-flash",
+			reason: "Activity scorecard: 30d 18/19 succeeded; $2.10 per landed item.",
+		},
+	],
+	outcomes: {
+		windows: [
+			{
+				days: 7,
+				attempts: 24,
+				succeeded: 20,
+				landedItems: 19,
+				successRate: 0.83,
+				costPerSuccessUsd: 0.92,
+			},
+			{
+				days: 30,
+				attempts: 96,
+				succeeded: 77,
+				landedItems: 74,
+				successRate: 0.8,
+				costPerSuccessUsd: 1.18,
+			},
+		],
+		trend: { costPerSuccess: "lower", successRate: "steady" },
+		agents: [
+			{
+				executor: "codex",
+				model: "gpt-5-codex",
+				attempts: 51,
+				successRate: 0.86,
+				costPerSuccessUsd: 1.6,
+			},
+			{
+				executor: "opencode",
+				model: "example-model",
+				attempts: 45,
+				successRate: 0.73,
+				costPerSuccessUsd: 0.45,
+			},
+		],
+	},
+};
+
+function setSampleRouting(input: SetRoutingModeInput) {
+	if (input.scope === "organization")
+		sampleRouting.organization = {
+			mode: input.mode,
+			source: "organization",
+			economySuccessFloor:
+				input.economySuccessFloor ??
+				sampleRouting.organization.economySuccessFloor,
+		};
+	else {
+		sampleRouting.pins = sampleRouting.pins.filter(
+			(pin) => pin.scope !== input.scope || pin.scopeId !== input.scopeId,
+		);
+		if (input.mode)
+			sampleRouting.pins.unshift({
+				scope: input.scope,
+				scopeId: input.scopeId,
+				label: null,
+				mode: input.mode,
+				updatedAt: new Date().toISOString(),
+				updatedBy: "sample-owner",
+			});
+	}
+	return sampleRouting;
+}
 
 export const organizationHandlers: Record<string, (input: never) => unknown> = {
 	"userProfile/getMine": () => ({
@@ -390,6 +507,9 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 		created: { organization: false, member: false },
 	}),
 	"organizations/getCustomDomain": () => localCustomDomain,
+	"routingMode/get": () => sampleRouting,
+	"routingMode/set": (input: SetRoutingModeInput) => setSampleRouting(input),
+	"routingMode/resolve": () => sampleRouting.organization,
 	// Sample data never checks DNS: a domain stays pending until it is removed.
 	"organizations/beginCustomDomain": (input: { hostname: string }) => {
 		const hostname = input.hostname.trim().toLowerCase();

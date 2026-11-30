@@ -12,6 +12,7 @@
  */
 
 import * as z from "zod";
+import { ResolvedRoutingModeSchema } from "./routing-mode";
 import { DecisionModelSchema } from "./jev";
 import { DecisionClassPoliciesSchema } from "./os-decision-deck";
 import { TediCareerStageSchema } from "./earned-delegation";
@@ -897,6 +898,14 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 	model: DecisionModelSchema.optional().describe(
 		"Decision model: Clef (default, the organization's configured one) or typesafe/jev",
 	),
+	workItemId: z
+		.string()
+		.min(1)
+		.max(128)
+		.optional()
+		.describe(
+			"The Work Item being routed: its routing mode pin, or its project's, applies before the organization's",
+		),
 });
 export type ChooseWorkToolInput = z.infer<typeof ChooseWorkToolInputSchema>;
 
@@ -922,5 +931,8 @@ export const ChooseWorkToolResultSchema = z.object({
 		.string()
 		.nullable()
 		.describe("Why it is unavailable: error, timeout or malformed"),
+	routingMode: ResolvedRoutingModeSchema.optional().describe(
+		"The routing mode Clef was asked to follow and where it was set",
+	),
 });
 export type ChooseWorkToolResult = z.infer<typeof ChooseWorkToolResultSchema>;

@@ -27,6 +27,10 @@ import { userConfigs } from "@tedix/db/schema/user-configs";
 import { workAttempts, workItems } from "@tedix/db/schema/work-items";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { workInteractions } from "@tedix/db/schema/work-factory";
+import {
+	routingDecisions,
+	routingModeSettings,
+} from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -596,7 +600,7 @@ it("does not answer or classify when installation configuration is unavailable",
 	expect(env.AI.run).not.toHaveBeenCalled();
 });
 
-it("supplies server scorecard evidence to Clef and returns the selected tool's citation", async () => {
+it("supplies scorecard evidence and the Work Item's routing mode to Clef and records the pick", async () => {
 	const { env, sqlite } = createEnv(async () => ({
 		answers: {
 			tool: {
@@ -610,10 +614,31 @@ it("supplies server scorecard evidence to Clef and returns the selected tool's c
 	env.OS_URL = "https://console.example.test";
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(
-		schemaDdl(workItems, workAttempts, workAgentSessions, workInteractions),
+		schemaDdl(
+			workItems,
+			workAttempts,
+			workAgentSessions,
+			workInteractions,
+			routingModeSettings,
+			routingDecisions,
+		),
 	);
 	try {
 		const context = apiKeyContext(env, ["mcp:messaging.read"]);
+		await context.db.insert(routingModeSettings).values([
+			{
+				organizationId: ORG_1,
+				scope: "organization",
+				scopeId: ORG_1,
+				mode: "economy",
+			},
+			{
+				organizationId: ORG_1,
+				scope: "work_item",
+				scopeId: "scorecard-work",
+				mode: "quality",
+			},
+		]);
 		const at = new Date(Date.now() - 60_000).toISOString();
 		await context.db.insert(workItems).values({
 			id: "scorecard-work",
@@ -638,6 +663,7 @@ it("supplies server scorecard evidence to Clef and returns the selected tool's c
 		});
 		const result = await client(context).chooseTool({
 			title: "Implement an example",
+			workItemId: "scorecard-work",
 			tools: [
 				{ executor: "codex", strengths: "Owner preference", examples: [] },
 				{ executor: "opencode", strengths: "Owner preference", examples: [] },
@@ -654,6 +680,21 @@ it("supplies server scorecard evidence to Clef and returns the selected tool's c
 		]);
 		const run = env.AI.run as unknown as ReturnType<typeof vi.fn>;
 		const body = run.mock.calls[0]![1];
+		expect(result.routingMode).toMatchObject({
+			mode: "quality",
+			source: "work_item",
+		});
+		expect(body.questions.tool.instructions).toContain("Routing mode Quality");
+		expect(await context.db.select().from(routingDecisions)).toMatchObject([
+			{
+				organizationId: ORG_1,
+				workItemId: "scorecard-work",
+				mode: "quality",
+				modeSource: "work_item",
+				executor: "codex",
+				likelihood: 0.9,
+			},
+		]);
 		expect(body.state.scorecard.windows).toHaveLength(2);
 		expect(body.state.scorecard.windows[0].rows[0]).toMatchObject({
 			executor: "codex",

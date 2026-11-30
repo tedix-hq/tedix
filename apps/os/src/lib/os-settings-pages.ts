@@ -18,6 +18,11 @@ export const SETTINGS_PAGES = {
 		label: "Workspace overview",
 		description: "Review access and services for the current workspace.",
 	},
+	routing: {
+		label: "Routing",
+		description:
+			"Choose how Clef trades quality against cost and see what it picked.",
+	},
 	"connected-agents": {
 		label: "Connected agents",
 		description: "Review the agents and tools that connect to this workspace.",

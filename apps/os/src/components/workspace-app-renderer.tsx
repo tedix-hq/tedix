@@ -3,6 +3,7 @@ import {
 	WorkspaceActivityConfigSchema,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
+import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import {
 	WORK_DISPATCH_ENTRY,
 	WorkDispatchConfigSchema,
@@ -128,6 +129,12 @@ const OrganizationDomainApp = lazy(() =>
 	})),
 );
 
+const RoutingModeApp = lazy(() =>
+	import("./routing-mode-app").then((m) => ({
+		default: m.RoutingModeApp,
+	})),
+);
+
 const Portfolio = lazy(() =>
 	import("./organization-portfolio-app").then((m) => ({
 		default: m.OrganizationPortfolioApp,
@@ -194,6 +201,7 @@ function InstalledApp({
 		return (
 			<OrganizationDomainApp organizationId={manifest.config.organizationId} />
 		);
+	if (entry === ROUTING_MODE_ENTRY) return <RoutingModeApp />;
 	if (
 		entry === "tedix:app/portfolio" ||
 		entry === "tedix:app/portfolio-settings"

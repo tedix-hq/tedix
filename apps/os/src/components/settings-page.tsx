@@ -1,6 +1,7 @@
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { DesktopSettingsSections } from "@/components/desktop-settings";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
+import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import { WebPushSettings } from "@/components/web-push-settings";
 import { SETTINGS_PAGES, type SettingsPageId } from "@/lib/os-settings-pages";
 import type {
@@ -655,6 +656,21 @@ export function SettingsPage({
 							</PageSection>
 						)}
 				</>
+			)}
+			{section === "routing" && (
+				<PageSection>
+					{localEvaluation || !workspace ? (
+						<Text>Routing is unavailable in the sample workspace.</Text>
+					) : (
+						<WorkspaceAppRenderer
+							manifest={{
+								entry: ROUTING_MODE_ENTRY,
+								capabilities: [],
+								config: { organizationId: workspace.organization.id },
+							}}
+						/>
+					)}
+				</PageSection>
 			)}
 			{section === "connected-agents" && (
 				<PageSection>

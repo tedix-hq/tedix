@@ -96,6 +96,13 @@ import {
 import { getCaptureHealth } from "@tedix/db/queries/work-items/capture-health";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { type ClefQuestion, runClef } from "../../lib/clef";
+import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
+import type { ResolvedRoutingMode } from "@tedix/api-contract/schemas/routing-mode";
+import {
+	resolveRoutingMode,
+	routingModeInstruction,
+} from "@tedix/api-contract/utils/routing-mode";
+import { resolveRoutingModeFor } from "./routing-mode";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import type { ChooseWorkToolInput } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
@@ -604,6 +611,57 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
 	const offered = input.tools.map((tool) => tool.executor as string);
 	const now = Date.now();
+	// An unreadable setting must not block the pick: Adaptive is the default.
+	const { workTitle, ...routingMode } = await resolveRoutingModeFor(
+		context.db,
+		{ organizationId, workItemId: input.workItemId },
+	).catch(() => ({
+		...resolveRoutingMode({}),
+		workTitle: null,
+	}));
+	const answer = await decideTool(input, context, organizationId, now, {
+		offered,
+		routingMode,
+	});
+	try {
+		await insertRoutingDecision(context.db, {
+			id: crypto.randomUUID(),
+			organizationId,
+			workItemId: workTitle === null ? null : (input.workItemId ?? null),
+			workTitle: workTitle ?? input.title.slice(0, 200),
+			mode: routingMode.mode,
+			modeSource: routingMode.source,
+			status: answer.status,
+			executor: answer.executor,
+			likelihood: answer.executor
+				? (answer.probabilities?.[answer.executor] ?? answer.confidence)
+				: null,
+			offered,
+			model: answer.model,
+			latencyMs: answer.latencyMs,
+			reason:
+				(answer.status === "ok"
+					? (answer.evidence ?? null)
+					: answer.reason
+				)?.slice(0, 2_000) ?? null,
+			createdAt: new Date(now).toISOString(),
+		});
+	} catch (error) {
+		console.warn("routing decision not recorded", safeExceptionTopology(error));
+	}
+	return { ...answer, routingMode };
+});
+
+async function decideTool(
+	input: ChooseWorkToolInput,
+	context: BaseContext,
+	organizationId: string,
+	now: number,
+	{
+		offered,
+		routingMode,
+	}: { offered: string[]; routingMode: ResolvedRoutingMode },
+) {
 	const history = summarizeAgentHistory(
 		await readAgentScorecardHistory(context.db, {
 			orgId: organizationId,
@@ -628,6 +686,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		risk: input.riskLevel ?? null,
 		size: input.size ?? null,
 		tags: input.tags,
+		routingMode: routingMode.mode,
 		scorecard: {
 			...history,
 			windows: history.windows.map((window) => ({
@@ -640,7 +699,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	};
 	const question = {
 		type: "choice" as const,
-		instructions: CHOOSE_TOOL_INSTRUCTIONS,
+		instructions: `${CHOOSE_TOOL_INSTRUCTIONS} ${routingModeInstruction(routingMode)}`,
 		criteria: Object.fromEntries(
 			input.tools.map((tool) => [tool.executor, toolCriterion(tool)]),
 		),
@@ -725,7 +784,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		latencyMs: result.latencyMs,
 		reason: null,
 	};
-});
+}
 
 const labelReply = readOs.labelReply.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);

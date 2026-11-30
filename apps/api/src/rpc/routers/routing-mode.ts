@@ -1,0 +1,307 @@
+/**
+ * Routing mode: Adaptive (default), Quality or Economy, set per organization
+ * and pinned per project or Work Item by organization owners. `chooseTool`
+ * (agent-turn-triage) resolves it for each pick and records the pick here;
+ * the nightly retune resolves it through `resolve` and chooses with
+ * `pickByRoutingMode` from `@tedix/api-contract/utils/routing-mode`.
+ */
+import { implement } from "@orpc/server";
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { routingModeContract } from "@tedix/api-contract/contracts/routing-mode";
+import type {
+	GetRoutingModeResult,
+	ResolvedRoutingMode,
+	RoutingMode,
+	RoutingOutcomeWindow,
+} from "@tedix/api-contract/schemas/routing-mode";
+import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
+import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import {
+	getMemberByCanonicalUserId,
+	getMemberByUserId,
+} from "@tedix/db/queries/organization-members";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import {
+	deleteRoutingModeSetting,
+	listRecentRoutingDecisions,
+	listRoutingModeSettings,
+	readRoutingModeScopes,
+	upsertRoutingModeSetting,
+} from "@tedix/db/queries/routing-mode";
+import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
+import { summarizeAgentHistory } from "../../services/agent-history";
+import { AUTHZ, type BaseContext, withAuth } from "../orpc";
+import { osAudit } from "../os-audit";
+import { requireOrgId } from "../org-scope";
+import { ROUTING_MODE_AUDIT } from "../settings-audit";
+
+const os = implement(routingModeContract).$context<BaseContext>();
+const authed = os.use(withAuth).use(osAudit(ROUTING_MODE_AUDIT));
+
+function memberDb(context: BaseContext) {
+	return !isD1CoreStore(context.env) || context.env.DB
+		? coreDb(context.env)
+		: context.db;
+}
+
+async function isOwner(context: BaseContext, organizationId: string) {
+	if (context.authType !== "user" || !context.user?.sub) return false;
+	const member = context.userId
+		? await getMemberByCanonicalUserId(
+				memberDb(context),
+				organizationId,
+				context.userId,
+			)
+		: await getMemberByUserId(
+				memberDb(context),
+				organizationId,
+				context.user.sub,
+			);
+	return member?.status === "active" && member.role === "owner";
+}
+
+/** The mode for a Work Item (with its project) or a project in this organization. */
+export async function resolveRoutingModeFor(
+	db: BaseContext["db"],
+	params: { organizationId: string; workItemId?: string; projectId?: string },
+): Promise<ResolvedRoutingMode & { workTitle: string | null }> {
+	const item = params.workItemId
+		? await getWorkItemById(db, params.workItemId, params.organizationId)
+		: null;
+	const projectId = item?.projectId ?? params.projectId ?? null;
+	const rows = await readRoutingModeScopes(db, {
+		organizationId: params.organizationId,
+		projectId,
+		workItemId: item?.id ?? null,
+	});
+	const find = (scope: string, id: string | null) =>
+		id
+			? rows.find((row) => row.scope === scope && row.scopeId === id)
+			: undefined;
+	const organization = find("organization", params.organizationId);
+	return {
+		...resolveRoutingMode({
+			organization: organization
+				? {
+						mode: organization.mode,
+						economySuccessFloor: organization.economySuccessFloor,
+					}
+				: undefined,
+			project: find("project", projectId)?.mode,
+			workItem: find("work_item", item?.id ?? null)?.mode,
+		}),
+		workTitle: item?.title?.slice(0, 200) ?? null,
+	};
+}
+
+const DAY = 86_400_000;
+
+async function outcomes(
+	context: BaseContext,
+	organizationId: string,
+): Promise<GetRoutingModeResult["outcomes"]> {
+	const now = Date.now();
+	const history = summarizeAgentHistory(
+		await readAgentScorecardHistory(context.db, {
+			orgId: organizationId,
+			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
+			since: new Date(now - 30 * DAY).toISOString(),
+			now: new Date(now).toISOString(),
+		}),
+		now,
+	);
+	const windows: RoutingOutcomeWindow[] = history.windows.map((window) => {
+		let attempts = 0;
+		let succeeded = 0;
+		let terminal = 0;
+		let landedItems = 0;
+		let costedLanded = 0;
+		let cost = 0;
+		for (const row of window.rows) {
+			attempts += row.attempts;
+			succeeded += row.succeeded;
+			terminal += row.attempts - row.unsettled;
+			landedItems += row.landedItems;
+			if (row.costPerLandedItemUsd !== null && row.landedItems > 0) {
+				costedLanded += row.landedItems;
+				cost += row.costPerLandedItemUsd * row.landedItems;
+			}
+		}
+		return {
+			days: window.days,
+			attempts,
+			succeeded,
+			landedItems,
+			successRate: terminal ? succeeded / terminal : null,
+			costPerSuccessUsd: costedLanded ? cost / costedLanded : null,
+		};
+	});
+	const week = windows.find((window) => window.days === 7);
+	const month = windows.find((window) => window.days === 30);
+	const compare = (
+		recent: number | null | undefined,
+		baseline: number | null | undefined,
+		tolerance: number,
+	) =>
+		recent == null || baseline == null
+			? "unknown"
+			: recent > baseline * (1 + tolerance)
+				? "up"
+				: recent < baseline * (1 - tolerance)
+					? "down"
+					: "steady";
+	const cost = compare(week?.costPerSuccessUsd, month?.costPerSuccessUsd, 0.1);
+	const success = compare(week?.successRate, month?.successRate, 0.05);
+	const monthRows = history.windows.find((window) => window.days === 30)?.rows;
+	return {
+		windows,
+		trend: {
+			costPerSuccess:
+				cost === "up" ? "higher" : cost === "down" ? "lower" : cost,
+			successRate:
+				success === "up" ? "higher" : success === "down" ? "lower" : success,
+		},
+		agents: (monthRows ?? [])
+			.toSorted((a, b) => b.attempts - a.attempts)
+			.slice(0, 12)
+			.map((row) => ({
+				executor: row.executor,
+				model: row.model,
+				attempts: row.attempts,
+				successRate: row.successRate,
+				costPerSuccessUsd: row.costPerLandedItemUsd,
+			})),
+	};
+}
+
+async function readState(
+	context: BaseContext,
+	organizationId: string,
+): Promise<GetRoutingModeResult> {
+	const [settings, decisions, measured, canEdit] = await Promise.all([
+		listRoutingModeSettings(context.db, organizationId),
+		listRecentRoutingDecisions(context.db, { organizationId, limit: 20 }),
+		outcomes(context, organizationId),
+		isOwner(context, organizationId),
+	]);
+	const organization = settings.find(
+		(row) => row.scope === "organization" && row.scopeId === organizationId,
+	);
+	return {
+		organization: resolveRoutingMode({
+			organization: organization
+				? {
+						mode: organization.mode,
+						economySuccessFloor: organization.economySuccessFloor,
+					}
+				: undefined,
+		}),
+		canEdit,
+		pins: settings.flatMap((row) =>
+			row.scope === "organization"
+				? []
+				: [
+						{
+							scope: row.scope,
+							scopeId: row.scopeId,
+							label: row.label,
+							mode: row.mode,
+							updatedAt: row.updatedAt,
+							updatedBy: row.updatedBy,
+						},
+					],
+		),
+		recentPicks: decisions.map((row) => ({
+			id: row.id,
+			at: row.createdAt,
+			workItemId: row.workItemId,
+			workTitle: row.workTitle,
+			mode: row.mode,
+			modeSource: row.modeSource,
+			status: row.status,
+			executor: row.executor,
+			likelihood: row.likelihood,
+			offered: row.offered,
+			model: row.model,
+			reason: row.reason,
+		})),
+		outcomes: measured,
+	};
+}
+
+const get = authed.get
+	.use(AUTHZ.settingsRead)
+	.handler(async ({ context }) => readState(context, requireOrgId(context)));
+
+const resolve = authed.resolve
+	.use(AUTHZ.settingsRead)
+	.handler(async ({ input, context }) => {
+		const { workTitle: _title, ...resolved } = await resolveRoutingModeFor(
+			context.db,
+			{ organizationId: requireOrgId(context), ...input },
+		);
+		return resolved;
+	});
+
+const set = authed.set
+	.use(AUTHZ.settingsWrite)
+	.handler(async ({ input, context }) => {
+		const organizationId = requireOrgId(context);
+		if (!(await isOwner(context, organizationId)))
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "Only an organization owner can change the routing mode",
+			});
+		const updatedBy = context.userId ?? context.user?.sub ?? null;
+		const now = new Date().toISOString();
+		if (input.scope === "organization") {
+			await upsertRoutingModeSetting(context.db, {
+				organizationId,
+				scope: "organization",
+				scopeId: organizationId,
+				mode: input.mode,
+				...(input.economySuccessFloor !== undefined
+					? { economySuccessFloor: input.economySuccessFloor }
+					: {}),
+				updatedBy,
+				now,
+			});
+			return readState(context, organizationId);
+		}
+		const label =
+			input.scope === "project"
+				? (
+						await getProjectByIdForOrganization(
+							context.db,
+							organizationId,
+							input.scopeId,
+						)
+					)?.name
+				: (await getWorkItemById(context.db, input.scopeId, organizationId))
+						?.title;
+		if (label === undefined)
+			throw baseErrorConstructors.NOT_FOUND({
+				message:
+					input.scope === "project"
+						? "No such project in this organization"
+						: "No such Work Item in this organization",
+			});
+		await (input.mode === null
+			? deleteRoutingModeSetting(context.db, {
+					organizationId,
+					scope: input.scope,
+					scopeId: input.scopeId,
+				})
+			: upsertRoutingModeSetting(context.db, {
+					organizationId,
+					scope: input.scope,
+					scopeId: input.scopeId,
+					mode: input.mode satisfies RoutingMode,
+					label: label.slice(0, 200),
+					updatedBy,
+					now,
+				}));
+		return readState(context, organizationId);
+	});
+
+export const routingModeRouter = os.router({ get, resolve, set });

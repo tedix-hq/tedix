@@ -19,6 +19,7 @@ import { tediConsoleContract } from "./tedi-console";
 import { adapterBindingsContract } from "./adapter-bindings";
 import { aeoContract } from "./aeo";
 import { agentTurnTriageContract } from "./agent-turn-triage";
+import { routingModeContract } from "./routing-mode";
 import { analyticsContract } from "./analytics";
 import { appAdaptersContract } from "./app-adapters";
 import { appGatingContract } from "./app-gating";
@@ -301,6 +302,7 @@ export const apiContract = oc.route({ prefix: "/v1" }).router({
 	// AEO (Answer Engine Optimization) live citation-rate measurement
 	aeo: aeoContract,
 	agentTurnTriage: agentTurnTriageContract,
+	routingMode: routingModeContract,
 
 	// Audit trail (org-scoped event history)
 	audit: auditContract,

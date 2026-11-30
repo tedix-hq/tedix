@@ -6765,6 +6765,7 @@ describe("dispatcher admission", () => {
 								model: "@cf/cloudflare/clef-flash",
 								latencyMs: 400,
 								reason: null,
+								routingMode: { mode: "economy", source: "project" },
 							}
 						: {
 								status: "unavailable",
@@ -6785,6 +6786,7 @@ describe("dispatcher admission", () => {
 			await dispatcher.drain();
 			expect(asked).toHaveLength(1);
 			expect(asked[0]).toMatchObject({
+				workItemId: items[0]!.id,
 				tools: [
 					{
 						executor: "codex",
@@ -6818,7 +6820,7 @@ describe("dispatcher admission", () => {
 						fromExecutor: "codex",
 						reason: "chosen",
 						detail: expect.stringContaining(
-							`Clef chose OpenCode (${percent}% likely): Activity scorecard: 7d 8/10 succeeded; 30d 20/25 succeeded; model example-model.`,
+							`Clef chose OpenCode (${percent}% likely, Economy mode): Activity scorecard: 7d 8/10 succeeded; 30d 20/25 succeeded; model example-model.`,
 						),
 					},
 				});

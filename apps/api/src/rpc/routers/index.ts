@@ -340,6 +340,9 @@ export const apiRouter = {
 	agentTurnTriage: lazyRouter(() =>
 		import("./agent-turn-triage").then((m) => m.agentTurnTriageContractRouter),
 	),
+	routingMode: lazyRouter(() =>
+		import("./routing-mode").then((m) => m.routingModeRouter),
+	),
 	audit: lazyRouter(() => import("./audit").then((m) => m.auditContractRouter)),
 	knowledge: lazyRouter(() =>
 		import("./cognitive").then((m) => m.knowledgeContractRouter),

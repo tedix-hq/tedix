@@ -7438,6 +7438,7 @@ export class LaneDispatcher {
 			model: string;
 			latencyMs: number;
 			reason: string | null;
+			routingMode?: { mode: string; source: string };
 		};
 		try {
 			answer = await this.call([
@@ -7445,6 +7446,7 @@ export class LaneDispatcher {
 				"choose-tool",
 				"--input",
 				JSON.stringify({
+					workItemId: item.id,
 					title: item.title.slice(0, 500),
 					description: (item.description ?? "").slice(0, 4_000),
 					workKind: item.workKind,
@@ -7532,7 +7534,10 @@ export class LaneDispatcher {
 		}
 		const name = AGENT_NAMES[answer.executor] ?? answer.executor;
 		const decider = answer.model.includes("jev") ? "Jev" : "Clef";
-		const detail = `${decider} chose ${name} (${likelyPercent}% likely): ${answer.evidence ?? this.policy.tools![answer.executor]!.strengths}${loadNote(answer.executor, offered, load)}`;
+		const mode = answer.routingMode
+			? `, ${answer.routingMode.mode[0]!.toUpperCase()}${answer.routingMode.mode.slice(1)} mode`
+			: "";
+		const detail = `${decider} chose ${name} (${likelyPercent}% likely${mode}): ${answer.evidence ?? this.policy.tools![answer.executor]!.strengths}${loadNote(answer.executor, offered, load)}`;
 		const receiptLine = `Model ${answer.model}, ${answer.latencyMs} ms, billed as Workers AI usage.`;
 		if (answer.executor === from) {
 			this.log("tool-choice", item.id, detail);

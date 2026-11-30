@@ -1,0 +1,50 @@
+import "@orpc/openapi/extensions/route";
+import { oc } from "@orpc/contract";
+import { baseErrors } from "../errors";
+import {
+	GetRoutingModeInputSchema,
+	GetRoutingModeResultSchema,
+	ResolveRoutingModeInputSchema,
+	ResolvedRoutingModeSchema,
+	SetRoutingModeInputSchema,
+} from "../schemas/routing-mode";
+
+/**
+ * Routing mode: how Clef and the nightly retune trade quality against cost
+ * for the organization, a project or one Work Item.
+ */
+export const routingModeContract = oc
+	.route({ tags: ["routing-mode"], prefix: "/routing-mode" })
+	.errors(baseErrors)
+	.router({
+		get: oc
+			.route({
+				method: "GET",
+				path: "/state",
+				summary: "Read the routing mode, pins, recent picks and outcomes",
+				description:
+					"Returns the organization's routing mode (Adaptive, Quality or Economy), every project and Work Item pin, Clef's 20 most recent tool picks with their mode and reason, and 7- and 30-day success rate and cost per success with the trend.",
+			})
+			.input(GetRoutingModeInputSchema)
+			.output(GetRoutingModeResultSchema),
+		resolve: oc
+			.route({
+				method: "POST",
+				path: "/resolve",
+				summary: "Resolve the routing mode for a Work Item or project",
+				description:
+					"Returns the mode that applies: the Work Item's pin, then its project's, then the organization's, then Adaptive. The nightly retune and other routers read this before choosing.",
+			})
+			.input(ResolveRoutingModeInputSchema)
+			.output(ResolvedRoutingModeSchema),
+		set: oc
+			.route({
+				method: "POST",
+				path: "/set",
+				summary: "Set the routing mode or pin one",
+				description:
+					"Organization owners only. Sets the organization's mode (and its Economy success floor), or pins a mode on a project or Work Item; `mode: null` removes a pin.",
+			})
+			.input(SetRoutingModeInputSchema)
+			.output(GetRoutingModeResultSchema),
+	});

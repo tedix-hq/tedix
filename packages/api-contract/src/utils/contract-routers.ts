@@ -17,6 +17,7 @@ import { tediConsoleContract } from "../contracts/tedi-console";
 import { adapterBindingsContract } from "../contracts/adapter-bindings";
 import { aeoContract } from "../contracts/aeo";
 import { agentTurnTriageContract } from "../contracts/agent-turn-triage";
+import { routingModeContract } from "../contracts/routing-mode";
 import { analyticsContract } from "../contracts/analytics";
 import { appAdaptersContract } from "../contracts/app-adapters";
 import { appGatingContract } from "../contracts/app-gating";
@@ -214,6 +215,7 @@ export const ROUTERS: Record<string, unknown> = {
 	seo: seoContract,
 	aeo: aeoContract,
 	agentTurnTriage: agentTurnTriageContract,
+	routingMode: routingModeContract,
 	skills: skillsContract,
 	tediAppAssignments: tediAppAssignmentsContract,
 	tediApprovals: tediApprovalsContract,

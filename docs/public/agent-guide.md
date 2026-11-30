@@ -588,6 +588,18 @@ Runner routing receipts are stored on the server in each Attempt's
 matching Clef choice. Clef choices are also saved as Work comments before a
 handoff, including the decision model, raw confidence, probabilities and fallback
 threshold. A null choice means no recorded Clef decision for that Work revision.
+
+Clef follows the organization's routing mode. **Adaptive** (the default) picks
+the cheaper agent among those that succeed about as often. **Quality** prefers
+the agent with the highest measured success, whatever it costs. **Economy**
+picks the cheapest agent whose success rate stays above a floor (80% unless
+the owner changes it). Organization owners set the mode in Tedix OS under
+**Settings → Routing**, and can pin a different mode on a project or a single
+Work Item; a Work Item pin wins over its project's, which wins over the
+organization's. The same page shows Clef's last 20 picks with the mode and
+reason, and the 7- and 30-day success rate and cost per success. Read or change
+it through `routingMode/get`, `routingMode/resolve` and `routingMode/set`; the
+nightly retune reads the mode through `routingMode/resolve`.
 Admission and settlement are Work events; tool calls and run failures are
 Attempt steps. Read them through `workItems/listAttempts`, `workItems/listEvents`
 and `workItems/listAttemptSteps`, respectively.
