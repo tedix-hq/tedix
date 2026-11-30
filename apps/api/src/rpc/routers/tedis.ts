@@ -50,6 +50,7 @@ import { createTediProcedure } from "./tedis/create";
 import {
 	decommissionTediProcedure,
 	inspectAgentMemoryProcedure,
+	inventoryTediDeletion,
 } from "./tedis/decommission";
 import { deleteTediProcedure } from "./tedis/delete";
 import { getLogsProcedure, getTedi, listTedis } from "./tedis/crud";
@@ -203,6 +204,7 @@ export const tedisContractRouter = tedisOs.router({
 	updateGovernance: updateTediGovernanceProcedure,
 	rebind: rebindProcedure,
 	decommission: decommissionTediProcedure,
+	inventoryDeletion: inventoryTediDeletion,
 	authorizeCodingSession: authorizeCodingSessionProcedure,
 	revokeCodingSession: revokeCodingSessionProcedure,
 });

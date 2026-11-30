@@ -226,7 +226,7 @@ import type { AgentEmail } from "agents/email";
 import { tool, type ToolSet } from "ai";
 import * as z from "zod";
 import { type AdaptiveLearningMode } from "./adaptive-learning";
-import { agentMemoryProfileName } from "./agent-memory-tools";
+import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { DoDedupStore } from "./brain-bridge-do";
 import { DoBrainDigestStore } from "./brain-digest-store-do";
 import { type BrainDigest } from "./brain/brain-digest";

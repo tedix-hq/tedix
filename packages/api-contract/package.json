@@ -7,8 +7,10 @@
 	"type": "module",
 	"exports": {
 		"./utils/runner-problem": "./src/utils/runner-problem.ts",
+		"./utils/agent-memory": "./src/utils/agent-memory.ts",
 		"./utils/work-attempt-run": "./src/utils/work-attempt-run.ts",
 		"./schemas/commit-alias-counts": "./src/schemas/commit-alias-counts.ts",
+		"./schemas/deletion-inventory": "./src/schemas/deletion-inventory.ts",
 		"./schemas/hook-context": "./src/schemas/hook-context.ts",
 		"./contracts/rules": "./src/contracts/rules.ts",
 		"./schemas/rules": "./src/schemas/rules.ts",

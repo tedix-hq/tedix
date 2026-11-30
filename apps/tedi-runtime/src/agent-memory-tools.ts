@@ -1,10 +1,4 @@
-/** Legacy per-tedi profile naming retained only for bounded operator inspection
- * and hard-purge cleanup. Canonical writes and recall use the API memory-graph
- * router: apps/api/src/rpc/routers/memory-graph/retrieval-learning.ts (learn)
- * and memory-graph/graph-operations.ts (search). */
-export function agentMemoryProfileName(orgId: string, tediId: string): string {
-	return `org-${orgId}-tedi-${tediId}`;
-}
+import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 
 export async function deleteAgentMemoryProfile(
 	namespace: AgentMemoryNamespace,

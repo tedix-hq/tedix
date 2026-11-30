@@ -108,6 +108,7 @@ import {
 import {
 	cancelOrganizationContract,
 	deleteOrganizationContract,
+	inventoryOrganizationDeletion,
 	syncFromDescopeContract,
 	requireForceDeleteAuthority,
 } from "./organizations-lifecycle";
@@ -941,6 +942,7 @@ export const organizationsContractRouter = organizationsOs.router({
 	update: updateOrganizationContract,
 	cancel: cancelOrganizationContract,
 	delete: deleteOrganizationContract,
+	inventoryDeletion: inventoryOrganizationDeletion,
 	syncFromDescope: syncFromDescopeContract,
 	getFeatures: getFeaturesContract,
 	repairCmsDomainEntitlement: repairCmsDomainEntitlementContract,

@@ -35,6 +35,18 @@ export async function deleteOrganizationWorkspaceDocuments(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
+	for await (const scope of organizationWorkspaceDeletionScopes(
+		db,
+		organizationId,
+	)) {
+		await deleteObjectWorkspaceDocuments(db, scope);
+	}
+}
+
+export async function* organizationWorkspaceDeletionScopes(
+	db: DbQueryClient,
+	organizationId: string,
+) {
 	let afterId: string | undefined;
 	for (;;) {
 		const page = await listOrganizationWorkspaceDeletionCandidates(
@@ -43,10 +55,10 @@ export async function deleteOrganizationWorkspaceDocuments(
 			afterId,
 		);
 		for (const workspace of page) {
-			await deleteObjectWorkspaceDocuments(db, {
+			yield {
 				organizationId,
 				workspaceId: workspace.id,
-			});
+			};
 		}
 		if (page.length < 100) return;
 		afterId = page[page.length - 1]!.id;

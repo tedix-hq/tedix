@@ -2180,6 +2180,10 @@
 		{
 			"name": "20261129145556_work_attempt_inspections/migration.sql",
 			"sha256": "c2e767a8afd6b4118e3fe0bcb736c10d5d7064d1a28f11b581ccf6ad9a248e81"
+		},
+		{
+			"name": "20261130085712_deletion_inventory/migration.sql",
+			"sha256": "3e5dfcfceec4c1af3ec609e36a2eec72bc45a862e941b11ce80af1b9afd4825d"
 		}
 	]
 }

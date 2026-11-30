@@ -53,10 +53,8 @@ import {
 	summarizeQueue,
 } from "./admin-agent-diag";
 import { handleAgentMemoryProjectionInspect } from "./agent-memory-projection";
-import {
-	agentMemoryProfileName,
-	handleAgentMemoryProfileDelete,
-} from "./agent-memory-tools";
+import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
+import { handleAgentMemoryProfileDelete } from "./agent-memory-tools";
 import { TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION } from "./artifacts-contract";
 import type { ArtifactsPushReceipt } from "./artifacts-git";
 import type { DoSqlRunner } from "./brain-bridge-do";

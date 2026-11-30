@@ -35,7 +35,7 @@ function makeDeps(
 		purgeAgentMemoryProfile: vi.fn(async () => ({
 			step: "agent_memory_profile_delete",
 			ok: true,
-			detail: "org:org-1:tedi:tedi-1",
+			detail: "org-org-1-tedi-tedi-1",
 		})),
 		deleteRow: vi.fn(async () => {}),
 		emitAudit: vi.fn(() => {}),
@@ -292,7 +292,7 @@ describe("orchestrateTediDecommission — hard-purge orchestration", () => {
 		const residual = result.residualManualSteps.find((step) =>
 			/Agent Memory/.test(step.step),
 		);
-		expect(residual?.step).toContain("org:org-1:tedi:tedi-1");
+		expect(residual?.step).toContain("org-org-1-tedi-tedi-1");
 	});
 
 	test("retains the tedi row for retry when external identity cleanup fails", async () => {

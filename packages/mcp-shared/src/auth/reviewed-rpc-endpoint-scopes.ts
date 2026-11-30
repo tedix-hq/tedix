@@ -533,6 +533,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	// Browser-only consent presentation; the API independently requires a human.
 	"organizations/getMcpConsentOptions": "platform:admin",
 	"organizations/getSsoStatus": "platform:admin",
+	"organizations/inventoryDeletion": "platform:admin",
 	"organizations/isSlugAvailable": "platform:admin",
 	"organizations/list": "platform:admin",
 	"organizations/listInboundClientInventory": "platform:admin",
@@ -898,6 +899,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"tedis/inspectAgentMemory": "platform:admin",
 	"tedis/inspectRuntimeOutbox": "platform:admin",
 	"tedis/inspectRuntimeRecovery": "platform:admin",
+	"tedis/inventoryDeletion": "platform:admin",
 	"tedis/list": "mcp:tedis.read",
 	"tedis/listCallableBySlugs": "platform:admin",
 	"tedis/listCustomDomains": "mcp:tedis.read",

@@ -1,0 +1,163 @@
+import { DatabaseSync } from "node:sqlite";
+import { configureLogStore, createDbSession } from "@tedix/db/client";
+import { createDbQueryClient } from "@tedix/db/query-client";
+import { deletionInventorySources } from "@tedix/db/schema/deletion-inventory";
+import { logPartition } from "@tedix/db/schema/logs-db";
+import { organizations } from "@tedix/db/schema/organizations";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import { tedis } from "@tedix/db/schema/tedis";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { expect, it, vi } from "vite-plus/test";
+import type { BaseContext } from "../rpc/orpc";
+import {
+	inventoryOwnerDeletion,
+	persistDeletionInventory,
+} from "./deletion-inventory";
+
+it("retries failed owner reads without replacing recorded targets or sharing them across tenants or owners", async () => {
+	using sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(schemaDdl(deletionInventorySources));
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const operationId = "db2a96e0-8fed-4e68-a51e-1923ef5068e6";
+	const owner = { kind: "organization", organizationId: "org-a" } as const;
+	const logTarget = {
+		kind: "logs-partition",
+		partitionId: "partition-a",
+		owner,
+	} as const;
+	const workspaces = vi.fn(() => ({
+		targets: [{ kind: "workspace-do" as const, workspaceId: "workspace-a" }],
+	}));
+	const logs = vi
+		.fn()
+		.mockRejectedValueOnce(new Error("partition unavailable"))
+		.mockResolvedValue({
+			targets: [logTarget],
+		});
+	const first = await persistDeletionInventory(db, owner, operationId, {
+		workspaces,
+		"logs-db": logs,
+	});
+	expect(first.status).toBe("partial");
+	expect(first.sources[1]).toEqual({
+		source: "logs-db",
+		status: "retryable",
+		targets: [],
+		unresolved: [
+			{
+				target: "logs-db",
+				reason: "Owner inventory read failed. Retry this operation.",
+			},
+		],
+	});
+
+	const retry = await persistDeletionInventory(db, owner, operationId, {
+		workspaces,
+		"logs-db": logs,
+	});
+	expect(workspaces).toHaveBeenCalledOnce();
+	expect(logs).toHaveBeenCalledTimes(2);
+	expect(retry.status).toBe("recorded");
+	expect(retry.sources[0]).toEqual(first.sources[0]);
+	expect(retry.sources[1]?.targets).toEqual([logTarget]);
+
+	const otherTenant = await persistDeletionInventory(
+		db,
+		{ ...owner, organizationId: "org-b" },
+		operationId,
+		{
+			workspaces: () => ({
+				targets: [{ kind: "workspace-do", workspaceId: "workspace-b" }],
+			}),
+		},
+	);
+	expect(otherTenant.sources[0]?.targets).toEqual([
+		{ kind: "workspace-do", workspaceId: "workspace-b" },
+	]);
+
+	const tedi = await persistDeletionInventory(
+		db,
+		{ kind: "tedi", organizationId: owner.organizationId, tediId: "tedi-a" },
+		operationId,
+		{ "logs-db": () => ({ targets: [] }) },
+	);
+	expect(tedi.sources[0]?.targets).toEqual([]);
+});
+
+it("selects owner namespaces from the workspace, tedi and logs directories", async () => {
+	using platform = new DatabaseSync(":memory:", {
+		enableForeignKeyConstraints: false,
+	});
+	using logs = new DatabaseSync(":memory:");
+	platform.exec(
+		schemaDdl(deletionInventorySources, organizations, osWorkspaces, tedis),
+	);
+	logs.exec(schemaDdl(logPartition));
+	const DB = createD1Facade(platform);
+	const LOGS_DB = createD1Facade(logs);
+	const db = createDbSession(DB).db;
+	const owner = { kind: "organization", organizationId: "org-a" } as const;
+	for (const tenant of ["a", "ab"]) {
+		const organizationId = `org-${tenant}`;
+		await db.insert(osWorkspaces).values({
+			id: `workspace-${tenant}`,
+			organizationId,
+			name: "Private workspace",
+			visibility: "private",
+			createdByKind: "user",
+			createdById: "user",
+		});
+		await db.insert(tedis).values({
+			id: `tedi-${tenant}`,
+			organizationId,
+			name: "Retired tedi",
+			slug: `retired-${tenant}`,
+			retiredAt: "2026-11-30T00:00:00.000Z",
+			isolateAgentId: `original-${tenant}`,
+		});
+	}
+	await createDbQueryClient(LOGS_DB).insert(logPartition).values({
+		id: "verified-partition",
+		state: "active",
+		fromTs: "2026-11-01T00:00:00.000Z",
+		createdAt: "2026-11-01T00:00:00.000Z",
+	});
+	configureLogStore(db, { LOGS_DB });
+	const result = await inventoryOwnerDeletion(
+		{ db, env: { DB } } as BaseContext,
+		owner,
+		"db2a96e0-8fed-4e68-a51e-1923ef5068e6",
+	);
+	const targets = result.sources.flatMap((source) => source.targets);
+	expect(targets).toContainEqual({
+		kind: "workspace-do",
+		workspaceId: "workspace-a",
+	});
+	expect(targets).toContainEqual({
+		kind: "agent-tedi-do",
+		tediId: "tedi-a",
+		instanceName: "original-a",
+	});
+	expect(targets).toContainEqual({
+		kind: "agent-memory",
+		tediId: "tedi-a",
+		profileName: "org-org-a-tedi-tedi-a",
+	});
+	expect(targets).toContainEqual({
+		kind: "logs-partition",
+		partitionId: "verified-partition",
+		owner,
+	});
+	expect(targets).toContainEqual({
+		kind: "r2-prefix",
+		binding: "TEDI_STORAGE",
+		tediId: "tedi-a",
+		prefix: "orgs/org-a/tedis/tedi-a/",
+	});
+	expect(JSON.stringify(targets)).not.toMatch(/(?:org|workspace|tedi)-ab/);
+	expect(result.status).toBe("partial");
+	expect(
+		result.sources.find(({ source }) => source === "kv")?.unresolved[0]?.target,
+	).toBe("IDENTITY_ROUTING_KV");
+});

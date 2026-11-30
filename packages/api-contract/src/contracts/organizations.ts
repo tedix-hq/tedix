@@ -3,6 +3,10 @@ import {
 	AutomationInventoryResultSchema,
 } from "../schemas/automation-inventory";
 import {
+	DeletionInventoryOperationIdSchema,
+	DeletionInventoryResultSchema,
+} from "../schemas/deletion-inventory";
+import {
 	OrganizationDomainSchema,
 	OrganizationDomainBeginSchema,
 	OrganizationDomainKeySchema,
@@ -608,6 +612,25 @@ export const organizationsContract = oc
 				}),
 			)
 			.output(SuccessResponseSchema),
+
+		// =========================================================================
+		// DELETION INVENTORY (Internal)
+		// =========================================================================
+
+		inventoryDeletion: oc
+			.route({
+				method: "POST",
+				path: "/{organizationId}/deletion-inventory",
+				tags: ["internal"],
+				summary: "Record a read-only organization deletion inventory",
+			})
+			.input(
+				z.object({
+					organizationId: z.uuid(),
+					operationId: DeletionInventoryOperationIdSchema,
+				}),
+			)
+			.output(DeletionInventoryResultSchema),
 
 		// =========================================================================
 		// DESCOPE SYNC (Internal)

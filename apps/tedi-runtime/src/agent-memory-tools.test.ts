@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
+import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import {
-	agentMemoryProfileName,
 	deleteAgentMemoryProfile,
 	handleAgentMemoryProfileDelete,
 } from "./agent-memory-tools";

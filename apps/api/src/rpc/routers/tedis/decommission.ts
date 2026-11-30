@@ -1,6 +1,8 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { deleteTedi, updateTedi } from "@tedix/db/queries/tedis";
 import { invalidateKernelContextCache } from "../../../kernel/context-cache";
+import { inventoryOwnerDeletion } from "../../../services/deletion-inventory";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { AUTHZ, authedTedisOs, createError, ErrorCodes } from "./helpers";
 import {
@@ -35,6 +37,19 @@ function requireSuccessfulAgentMemoryResponse(
 	}
 	return result.json as Record<string, unknown>;
 }
+
+export const inventoryTediDeletion = authedTedisOs.inventoryDeletion
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ input, context }) => {
+		assertPlatformAdminOrServiceBinding(context);
+		const tedi = await requireTediDeleteAccess(context, input.tediId);
+		return inventoryOwnerDeletion(
+			context,
+			{ kind: "tedi", organizationId: tedi.organizationId, tediId: tedi.id },
+			input.operationId,
+			tedi,
+		);
+	});
 
 export const inspectAgentMemoryProcedure = authedTedisOs.inspectAgentMemory
 	.use(AUTHZ.platformAdmin)
@@ -170,7 +185,7 @@ function purgeResidualManualSteps(
 	];
 	if (!agentMemoryDeleted) {
 		steps.push({
-			step: `Delete this tedi's Cloudflare Agent Memory profile \`org:${orgId}:tedi:${tediId}\` from the runtime AGENT_MEMORY namespace`,
+			step: `Delete this tedi's Cloudflare Agent Memory profile \`${agentMemoryProfileName(orgId, tediId)}\` from the runtime AGENT_MEMORY namespace`,
 			reason:
 				"The authenticated programmatic profile deletion failed; Agent Memory is external to D1 and R2, so the hard purge cannot erase it through either storage cascade.",
 			scope: "Cloudflare Agent Memory profile delete (account-level binding)",

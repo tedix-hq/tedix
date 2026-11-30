@@ -1,4 +1,5 @@
 /** Organization offboarding lifecycle: cancel, delete and syncFromDescope. */
+import { inventoryOwnerDeletion } from "../../services/deletion-inventory";
 import { deleteOrganizationWorkspaceDocuments } from "../../services/workspace-document-delete";
 
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
@@ -34,6 +35,7 @@ import {
 	resolveInstallationEntitlementGrants,
 } from "../../lib/billing-settlement-mode";
 import {
+	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
@@ -117,6 +119,27 @@ export const cancelOrganizationContract = authedOrganizationsOs.cancel
 	});
 
 const ORG_OFFBOARDING_GRACE_DAYS = 14;
+
+export const inventoryOrganizationDeletion =
+	authedOrganizationsOs.inventoryDeletion
+		.use(AUTHZ.platformAdmin)
+		.handler(async ({ input, context }) => {
+			if (!isPlatformPrincipal(context)) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Platform authority is required",
+				);
+			}
+			const org = await getOrganizationById(context.db, input.organizationId);
+			if (!org) {
+				throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
+			}
+			return inventoryOwnerDeletion(
+				context,
+				{ kind: "organization", organizationId: org.id },
+				input.operationId,
+			);
+		});
 
 export const deleteOrganizationContract = authedOrganizationsOs.delete
 	.use(

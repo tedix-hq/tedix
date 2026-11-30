@@ -31,6 +31,7 @@ export default defineConfig({
 		"./src/schema/work-due.ts",
 		"./src/schema/auth-context-cache.ts",
 		"./src/schema/data-residency.ts",
+		"./src/schema/deletion-inventory.ts",
 		"./src/schema/kernel-requests.ts",
 		"./src/schema/index.ts",
 		"./src/schema/graph-retrieval-benchmarks.ts",

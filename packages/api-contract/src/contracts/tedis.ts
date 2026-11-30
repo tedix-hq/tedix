@@ -2,6 +2,10 @@ import {
 	EmbeddedModelSelectionSchema,
 	EmbeddedTediSelectionSchema,
 } from "../schemas/embedded-widget-access";
+import {
+	DeletionInventoryOperationIdSchema,
+	DeletionInventoryResultSchema,
+} from "../schemas/deletion-inventory";
 import { HostDelegationSchema } from "../schemas/host-delegation";
 import { ConnectionCapabilitySchema } from "../schemas/connections";
 import {
@@ -1916,6 +1920,20 @@ export const tedisContract = oc
 		// =====================================================================
 		// DECOMMISSION / HARD-PURGE
 		// =====================================================================
+
+		inventoryDeletion: oc
+			.route({
+				method: "POST",
+				path: "/{tediId}/deletion-inventory",
+				tags: ["internal"],
+				summary: "Record a read-only tedi deletion inventory",
+			})
+			.input(
+				TediIdParamSchema.extend({
+					operationId: DeletionInventoryOperationIdSchema,
+				}),
+			)
+			.output(DeletionInventoryResultSchema),
 
 		decommission: oc
 			.route({
