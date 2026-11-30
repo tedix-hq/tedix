@@ -1,12 +1,17 @@
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, URL } from "node:url";
+import { getTableName } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import { createDbClient } from "@tedix/db/client";
 import { coreTable } from "@tedix/db/core-store/client";
-import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { providerModelRateVersions } from "@tedix/db/schema";
+import {
+	coreQueryDb,
+	TRACKED_CLOSE_DELAY_MS,
+	withCoreStore,
+} from "@tedix/db/core-store/scope";
+import { organizations, providerModelRateVersions } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -68,6 +73,53 @@ const scope = {
 	workspaceId: "fixture-workspace",
 };
 const at = "2026-11-20T10:00:00.000Z";
+const projectionTables = [
+	osWorkspaces,
+	osWorkspaceSummaries,
+	workspaceActivity,
+	workspaceFeedCursors,
+	workspaceFeedLedger,
+	workspaceOutputIndex,
+	providerModelRateVersions,
+];
+const unavailableD1 = {
+	prepare() {
+		throw new Error("Postgres must not touch D1");
+	},
+} as unknown as D1Database;
+
+async function seedPostgresProjection(
+	engine: Awaited<ReturnType<typeof createPGliteFacade>>["engine"],
+) {
+	const names = new Set<string>(
+		[organizations, ...projectionTables].map(getTableName),
+	);
+	const touchesFixture = (sql: string) => {
+		const table = sql
+			.trimStart()
+			.match(
+				/^(?:CREATE TABLE |ALTER TABLE |CREATE (?:UNIQUE )?INDEX (?:CONCURRENTLY )?"[^"]+" ON )"([^"]+)"/,
+			)?.[1];
+		return table !== undefined && names.has(table);
+	};
+	const [baseline, ...migrations] = readMigrationFiles({
+		migrationsFolder: fileURLToPath(
+			new URL("../../../packages/db/drizzle-pg", import.meta.url),
+		),
+	});
+	if (!baseline) throw new Error("Postgres baseline migration missing");
+	// Use the real table defaults, constraints and indexes without building
+	// the rest of the core store. Keep follow-up DDL with its migration helpers.
+	await engine.exec(baseline.sql.filter(touchesFixture).join("\n"));
+	for (const migration of migrations.filter(({ sql }) =>
+		sql.some(touchesFixture),
+	)) {
+		for (const ddl of migration.sql) await engine.exec(ddl);
+	}
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('fixture-org','Fixture','fixture')",
+	);
+}
 
 for (const dialect of ["d1", "postgres"] as const) {
 	describe(dialect, () => {
@@ -81,44 +133,13 @@ for (const dialect of ["d1", "postgres"] as const) {
 					sqlite.exec(
 						"CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('fixture-org');",
 					);
-					sqlite.exec(
-						schemaDdl(
-							osWorkspaces,
-							osWorkspaceSummaries,
-							workspaceActivity,
-							workspaceFeedCursors,
-							workspaceFeedLedger,
-							workspaceOutputIndex,
-							providerModelRateVersions,
-						),
-					);
+					sqlite.exec(schemaDdl(...projectionTables));
 				}
-				if (pg) {
-					const [baseline, ...migrations] = readMigrationFiles({
-						migrationsFolder: fileURLToPath(
-							new URL("../../../packages/db/drizzle-pg", import.meta.url),
-						),
-					});
-					if (!baseline) throw new Error("Postgres baseline migration missing");
-					// The baseline is transactional. Later migrations can require
-					// separate commands for concurrent index changes.
-					await pg.engine.exec(baseline.sql.join("\n"));
-					for (const migration of migrations)
-						for (const ddl of migration.sql) await pg.engine.exec(ddl);
-					await pg.engine.exec(
-						"INSERT INTO organizations(id,name,slug) VALUES ('fixture-org','Fixture','fixture')",
-					);
-				}
-				const d1 = sqlite
-					? createD1Facade(sqlite)
-					: {
-							prepare() {
-								throw new Error("Postgres must not touch D1");
-							},
-						};
-				const db = pg?.db ?? createDbClient(d1 as D1Database);
+				if (pg) await seedPostgresProjection(pg.engine);
+				const d1 = sqlite ? createD1Facade(sqlite) : unavailableD1;
+				const db = pg?.db ?? createDbClient(d1);
 				const env = {
-					DB: d1 as D1Database,
+					DB: d1,
 					CORE_STORE: dialect,
 					AI_GATEWAY_ACCOUNT_ID: "fixture-account",
 				};
@@ -273,20 +294,18 @@ it("keeps an unavailable core access check distinct from revoked access", async 
 });
 
 it("keeps a turn's own scope open after the request scope closes", async () => {
-	const pg = await createPGliteFacade();
+	const db = createDbClient(unavailableD1);
+	const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	try {
 		const env: CoreStoreEnv = { CORE_STORE: "postgres" };
-		const connection = bindPostgres(env, pg.db);
+		const connection = bindPostgres(env, db);
 		const scheduled: Promise<unknown>[] = [];
 		const ctx = {
 			waitUntil: (promise: Promise<unknown>) => {
 				scheduled.push(promise);
 			},
 		};
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
 		let nestedScopes = 0;
 		// sendTurn's shape: the request scope returns while the turn it
 		// schedules opens its own scope for the whole turn.
@@ -300,7 +319,7 @@ it("keeps a turn's own scope open after the request scope closes", async () => {
 							nestedScopes++;
 						});
 						await gate;
-						expect(coreQueryDb(env)).toBe(pg.db);
+						expect(coreQueryDb(env)).toBe(db);
 					},
 					true,
 				),
@@ -308,16 +327,19 @@ it("keeps a turn's own scope open after the request scope closes", async () => {
 		});
 		expect(connection.stores).toHaveLength(2);
 		// The request scope closes on its own schedule; the turn's stays open.
+		await vi.advanceTimersByTimeAsync(TRACKED_CLOSE_DELAY_MS);
 		await scheduled[1];
 		expect(connection.stores[0]?.closed).toBe(true);
 		expect(connection.stores[1]?.closed).toBe(false);
 		release();
 		await scheduled[0];
+		await vi.advanceTimersByTimeAsync(TRACKED_CLOSE_DELAY_MS);
 		await Promise.all(scheduled);
 		expect(nestedScopes).toBe(1);
 		expect(connection.stores[1]?.closed).toBe(true);
 		expect(connection.closed).toBe(2);
 	} finally {
-		await pg.close();
+		release();
+		vi.useRealTimers();
 	}
 });
