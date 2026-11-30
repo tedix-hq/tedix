@@ -23,6 +23,7 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 import {
 	osGadgets,
+	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgetCode,
 	osGadgetCodeBlobs,
@@ -33,6 +34,11 @@ import {
 	osWorkspaceSummaries,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
+import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
+import {
+	checkGadgetExecutionReceiptPilot,
+	gadgetExecutionReceiptPrefix,
+} from "../src/gadget-execution-archive";
 import {
 	applyOsWorkspaceSummary,
 	getOsWorkspaceSummary,
@@ -9793,6 +9799,91 @@ test("copies execution output idempotently and rejects another workspace", async
 			output,
 		),
 	).rejects.toThrow();
+});
+
+test("copies only the settled receipt and checks its shared page position after eviction", async () => {
+	await seedCore();
+	await testEnv.DB.prepare(ddl(osGadgetExecutions)).run();
+	const db = createDbQueryClient(testEnv.DB);
+	const ws = workspace();
+	const executionId = crypto.randomUUID();
+	const gadgetId = crypto.randomUUID();
+	const { sha256 } = await ws.copyGadgetExecutionOutput(
+		scope,
+		executionId,
+		'{"result":1}',
+	);
+	const fixture = {
+		...scope,
+		gadgetId,
+		createdByKind: "external_agent",
+		createdById: "fixture",
+		runtimeEnvironment: "test",
+		grantedCapabilities: '["app.call"]',
+		policyDecision: '{"allowed":true,"reasons":[]}',
+	} as const;
+	const activeId = crypto.randomUUID();
+	await createOsGadgetExecution(db, {
+		...fixture,
+		id: activeId,
+		status: "running",
+		createdAt: "2026-11-07T10:00:02Z",
+	});
+	await createOsGadgetExecution(db, {
+		...fixture,
+		id: executionId,
+		status: "completed",
+		createdAt: "2026-11-07T10:00:01Z",
+		completedAt: "2026-11-07T10:00:02Z",
+		workspaceOutputSha256: sha256,
+	});
+	await createOsGadgetExecution(db, {
+		...fixture,
+		id: crypto.randomUUID(),
+		status: "failed",
+		createdAt: "2026-11-07T10:00:00Z",
+	});
+	const input = {
+		db,
+		bucket: testEnv.R2_BUCKET,
+		scope,
+		gadgetId,
+		executionId,
+		environment: "test",
+	};
+	const proof = await runInDurableObject(ws, async (_instance, { storage }) => {
+		const copy = { ...input, storage, phase: "copy" } as const;
+		await expect(
+			checkGadgetExecutionReceiptPilot({
+				...copy,
+				scope: { ...scope, workspaceId: crypto.randomUUID() },
+			}),
+		).rejects.toThrow("outside the settled receipt pilot");
+		await expect(
+			checkGadgetExecutionReceiptPilot({ ...copy, executionId: activeId }),
+		).rejects.toThrow("outside the settled receipt pilot");
+		return checkGadgetExecutionReceiptPilot(copy);
+	});
+	expect(proof).toMatchObject({
+		executionId,
+		pagePosition: 2,
+		outputSha256: sha256,
+	});
+	await evictDurableObject(ws);
+	await runInDurableObject(ws, async (_instance, { storage }) => {
+		const verify = { ...input, storage, phase: "verify" } as const;
+		expect(await checkGadgetExecutionReceiptPilot(verify)).toEqual(proof);
+		expect(
+			Array.from(
+				storage.kv.list({ prefix: gadgetExecutionReceiptPrefix }),
+				([key]) => key,
+			),
+		).toEqual([`${gadgetExecutionReceiptPrefix}${executionId}`]);
+		storage.kv.delete(`${gadgetExecutionReceiptPrefix}${executionId}`);
+		await expect(checkGadgetExecutionReceiptPilot(verify)).rejects.toThrow(
+			"did not match",
+		);
+	});
 });
 
 test("workspace recovery cannot target a normal workspace object", async () => {

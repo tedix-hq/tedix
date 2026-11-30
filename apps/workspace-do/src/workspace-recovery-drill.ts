@@ -43,6 +43,10 @@ import {
 	prepareGadgetPilot,
 	restoreGadgetPilot,
 } from "./gadget-definition-pilot";
+import {
+	gadgetExecutionReceiptPrefix,
+	type checkGadgetExecutionReceiptPilot,
+} from "./gadget-execution-archive";
 
 export type WorkspaceRecoveryPhase = "prepare" | "restore" | "verify";
 
@@ -82,6 +86,11 @@ type Receipt =
 			executionSha256: string;
 			gadgetId?: string;
 			eventPilot?: { checkpoint: EventWitness; replay: EventWitness };
+			receiptPilot?: Awaited<
+				ReturnType<typeof checkGadgetExecutionReceiptPilot>
+			> & {
+				gadgetId: string;
+			};
 	  };
 
 interface EventWitness {
@@ -133,6 +142,11 @@ export async function runWorkspaceRecoveryDrill(input: {
 	readExecution(executionId: string, sha256: string): Promise<string>;
 	readChangeHints(scope: WorkspaceScope, after?: number): WorkspaceChangeHint[];
 	replayChangeHints(expectedHead: number, hints: WorkspaceChangeHint[]): void;
+	pilotExecutionReceipt(
+		phase: "copy" | "verify",
+		gadgetId: string,
+		executionId: string,
+	): ReturnType<typeof checkGadgetExecutionReceiptPilot>;
 	restart: () => void;
 }) {
 	const { ctx, db, env, scope, phase, restart } = input;
@@ -180,7 +194,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 	if (phase === "prepare") {
 		if (prior?.state === "preparing")
 			throw new Error("Use a fresh drill ID after interrupted preparation");
-		if (prior) return { state: prior.state, capturedAt: prior.capturedAt };
+		if (prior) return recoveryResult(prior);
 		const reserved = await bucket.put(
 			receiptKey,
 			JSON.stringify({ state: "preparing" }),
@@ -235,23 +249,46 @@ export async function runWorkspaceRecoveryDrill(input: {
 			throw new Error("Workspace recovery fixture revocation was not observed");
 		}
 		const executionId = crypto.randomUUID();
+		const gadgetId = crypto.randomUUID();
 		const execution = await input.copyExecution(
 			executionId,
 			JSON.stringify({ witness }),
 		);
-		await createOsGadgetExecution(shared, {
+		const executionFixture = {
 			...scope,
-			id: executionId,
-			gadgetId: crypto.randomUUID(),
-			status: "completed",
+			gadgetId,
 			grantedCapabilities: '["app.call"]',
 			policyDecision: '{"allowed":true,"reasons":[]}',
 			runtimeEnvironment: env.ENVIRONMENT,
-			completedAt: now,
-			workspaceOutputSha256: execution.sha256,
 			createdByKind: "external_agent",
 			createdById: input.agentId,
+		} as const;
+		await createOsGadgetExecution(shared, {
+			...executionFixture,
+			id: executionId,
+			status: "completed",
+			createdAt: now,
+			completedAt: now,
+			workspaceOutputSha256: execution.sha256,
 		});
+		await createOsGadgetExecution(shared, {
+			...executionFixture,
+			id: crypto.randomUUID(),
+			status: "failed",
+			createdAt: new Date(Date.parse(now) + 1).toISOString(),
+			completedAt: new Date(Date.parse(now) + 1).toISOString(),
+		});
+		await createOsGadgetExecution(shared, {
+			...executionFixture,
+			id: crypto.randomUUID(),
+			status: "denied",
+			createdAt: new Date(Date.parse(now) - 1).toISOString(),
+			completedAt: new Date(Date.parse(now) - 1).toISOString(),
+		});
+		const receiptPilot = {
+			...(await input.pilotExecutionReceipt("copy", gadgetId, executionId)),
+			gadgetId,
+		};
 
 		const bodyWitness = crypto.randomUUID();
 		const bodies = {
@@ -348,6 +385,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 			throw new Error(
 				"Workspace event pilot did not advance by its replay event",
 			);
+		ctx.storage.kv.delete(`${gadgetExecutionReceiptPrefix}${executionId}`);
 		for (const output of outputs) {
 			await updateOsOutput(
 				db,
@@ -357,38 +395,32 @@ export async function runWorkspaceRecoveryDrill(input: {
 		}
 		await ctx.storage.delete(gadgetPilotKey);
 		await ctx.storage.put(markerKey, "After recovery point");
-		await bucket.put(
-			receiptKey,
-			JSON.stringify({
-				state: "prepared",
-				bookmark,
-				capturedAt,
-				outputs,
-				bodyKeys: [...bodyKeys, ...gadgetPilotBodyKeys(scope, gadget)],
-				ownerId,
-				revokedId,
-				executionId,
-				executionSha256: execution.sha256,
-				gadgetId: gadget.definition.id,
-				eventPilot: { checkpoint, replay },
-			}),
-		);
-		return { state: "prepared", capturedAt } as const;
+		const prepared = {
+			state: "prepared" as const,
+			bookmark,
+			capturedAt,
+			outputs,
+			bodyKeys: [...bodyKeys, ...gadgetPilotBodyKeys(scope, gadget)],
+			ownerId,
+			revokedId,
+			executionId,
+			executionSha256: execution.sha256,
+			gadgetId: gadget.definition.id,
+			eventPilot: { checkpoint, replay },
+			receiptPilot,
+		};
+		await bucket.put(receiptKey, JSON.stringify(prepared));
+		return recoveryResult(prepared);
 	}
 
 	if (!prior || prior.state === "preparing")
 		throw new Error("Workspace recovery checkpoint is unavailable");
-	if (prior.state === "verified")
-		return {
-			state: "verified",
-			capturedAt: prior.capturedAt,
-			eventPilot: prior.eventPilot,
-		} as const;
+	if (prior.state === "verified") return recoveryResult(prior);
 
 	if (phase === "restore") {
 		const current = await ctx.storage.get(markerKey);
 		if (current === scope.workspaceId || current === eventsReplayedMarker)
-			return { state: "prepared", capturedAt: prior.capturedAt } as const;
+			return recoveryResult(prior);
 		if (current !== "After recovery point")
 			throw new Error("Workspace recovery fixture diverged");
 		const directory = await getOsWorkspace(shared, scope);
@@ -487,10 +519,24 @@ export async function runWorkspaceRecoveryDrill(input: {
 			requireEventParity(restored, replay);
 		}
 	}
-	await bucket.put(receiptKey, JSON.stringify({ ...prior, state: "verified" }));
-	return {
-		state: "verified",
-		capturedAt: prior.capturedAt,
-		eventPilot: prior.eventPilot,
-	} as const;
+	if (prior.receiptPilot) {
+		const { gadgetId, ...expected } = prior.receiptPilot;
+		const actual = await input.pilotExecutionReceipt(
+			"verify",
+			gadgetId,
+			prior.executionId,
+		);
+		if (JSON.stringify(actual) !== JSON.stringify(expected))
+			throw new Error(
+				"Execution receipt, output or page position did not restore",
+			);
+	}
+	const verified = { ...prior, state: "verified" } as const;
+	await bucket.put(receiptKey, JSON.stringify(verified));
+	return recoveryResult(verified);
+}
+
+function recoveryResult(receipt: Exclude<Receipt, { state: "preparing" }>) {
+	const { state, capturedAt, eventPilot, receiptPilot } = receipt;
+	return { state, capturedAt, eventPilot, receiptPilot };
 }

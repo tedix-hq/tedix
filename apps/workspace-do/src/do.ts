@@ -8,8 +8,10 @@ import type {
 	WorkspaceRunAppOperation,
 } from "@tedix/api-contract/schemas/workspace-app-operation";
 import {
+	checkGadgetExecutionReceiptPilot,
 	copyGadgetExecutionBody,
 	gadgetExecutionOutputKey,
+	gadgetExecutionReceiptPrefix,
 	readGadgetExecutionBody,
 } from "./gadget-execution-archive";
 import {
@@ -1022,6 +1024,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				},
 				replayChangeHints: (expectedHead, hints) =>
 					this.#events.replayChangeHints(expectedHead, hints),
+				pilotExecutionReceipt: (phase, gadgetId, executionId) =>
+					this.#writeOutputs(() =>
+						checkGadgetExecutionReceiptPilot({
+							storage: this.ctx.storage,
+							db: coreQueryDb(this.env),
+							bucket: this.env.R2_BUCKET,
+							scope,
+							phase,
+							gadgetId,
+							executionId,
+							environment: this.env.ENVIRONMENT,
+						}),
+					),
 				restart: () => this.ctx.abort(),
 			});
 		});
@@ -1166,6 +1181,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						this.#store.delete("pending-output-projections");
 						for (const [key] of this.ctx.storage.kv.list({
 							prefix: "output-excerpt:",
+						}))
+							this.#store.delete(key);
+						for (const [key] of this.ctx.storage.kv.list({
+							prefix: gadgetExecutionReceiptPrefix,
 						}))
 							this.#store.delete(key);
 						this.#store.put("output-purge-receipt", true);

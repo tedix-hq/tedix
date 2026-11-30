@@ -107,6 +107,16 @@ export const WorkspaceRecoveryDrillResultSchema = z.object({
 			replay: WorkspaceEventPilotWitnessSchema,
 		})
 		.optional(),
+	receiptPilot: z
+		.object({
+			gadgetId: z.uuid(),
+			executionId: z.uuid(),
+			receiptSha256: Sha256HexSchema,
+			outputSha256: Sha256HexSchema,
+			pageSha256: Sha256HexSchema,
+			pagePosition: z.number().int().positive(),
+		})
+		.optional(),
 });
 export type WorkspaceRecoveryDrillResult = z.infer<
 	typeof WorkspaceRecoveryDrillResultSchema

@@ -389,7 +389,7 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/storage-recovery-drill",
 					summary:
-						"Rehearse workspace SQLite and document storage recovery in a disposable EU fixture",
+						"Rehearse workspace SQLite, document, and execution receipt recovery in a disposable EU fixture",
 					description:
 						"Machine-agent only. Use one drill ID for prepare, restore and verify. Restore restarts the disposable object, so the verification call determines whether it succeeded. No existing workspace can be targeted.",
 				})
