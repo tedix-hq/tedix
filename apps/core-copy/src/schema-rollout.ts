@@ -2280,6 +2280,23 @@ $function$
 			}),
 		]),
 	}),
+	"20261130200001_docs-github-connection": Object.freeze({
+		name: "20261130200001_docs-github-connection",
+		sha256: "0f06be2e0eb1c7ce9f8af29afa11ff12a6846575827768efdd67bc5c750de195",
+		statements: Object.freeze([
+			Object.freeze({
+				kind: "addColumn" as const,
+				schema: "public",
+				table: "docs_sites",
+				name: "github_connection",
+				column: Object.freeze({
+					dataType: "text" as const,
+					nullable: true,
+					columnDefault: null,
+				}),
+			}),
+		]),
+	}),
 	"20261130133446_routing_mode": Object.freeze({
 		name: "20261130133446_routing_mode",
 		sha256: "381cfa208831b5b14c359a314f894cce43c70c0e97efe2541dcaddd955721bfb",

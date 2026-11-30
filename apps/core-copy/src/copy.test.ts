@@ -656,6 +656,7 @@ describe("core-copy worker", () => {
 			org_id text, delegation_root_id text, title text
 		);
 		CREATE TABLE audit_delivery_outbox ("timestamp" timestamptz, id text);
+		CREATE TABLE docs_sites (id text PRIMARY KEY);
 		CREATE TABLE organizations (id text PRIMARY KEY);
 		CREATE INDEX idx_survives ON organizations (id);`);
 	}
@@ -678,6 +679,7 @@ describe("core-copy worker", () => {
 				["foreignKey", "created"],
 			],
 		],
+		["20261130200001_docs-github-connection", [["addColumn", "created"]]],
 	])("scoped apply creates and then verifies %s", async (name, expected) => {
 		const engine = new PGlite();
 		try {
