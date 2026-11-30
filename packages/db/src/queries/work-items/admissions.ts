@@ -1,8 +1,4 @@
-import {
-	blockingWorkItem,
-	isReviewExcludedSession,
-	workReviewWaitDetail,
-} from "./hand-in";
+import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import {
 	workHasUnresolvedHumanInteraction,
 	HUMAN_WAIT_DETAIL,
@@ -11,6 +7,7 @@ import {
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
 } from "./attempt-limit";
+import { dependencyBlocks } from "./dependency-readiness";
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
 import { taskContractRefusal } from "./task-contract";
 import { findSpentCreditBudget } from "./budgets";
@@ -551,9 +548,22 @@ async function evaluate(
 			AND a.expires_at>${p.now} LIMIT 1
 		)`}`.as("running_attempt_id"),
 			blockingRelationId: sql<string | null>`${sql`(
-			SELECT r.id FROM ${workItemRelations} r JOIN ${workItems} blocker ON blocker.id=r.from_work_item_id
+			SELECT r.id FROM ${workItemRelations} r JOIN ${workItems} blocker ON blocker.org_id=r.org_id AND blocker.id=r.from_work_item_id
 			WHERE r.org_id=${p.orgId} AND r.to_work_item_id=${workItems.id} AND r.relation_type='blocks'
-			AND ${blockingWorkItem(sql`blocker`)} LIMIT 1
+			AND ${dependencyBlocks(
+				db,
+				{
+					orgId: sql`r.org_id`,
+					fromId: sql`r.from_work_item_id`,
+					toId: sql`r.to_work_item_id`,
+					metadata: sql`r.metadata`,
+				},
+				{
+					disposition: sql`blocker.disposition`,
+					handedInAt: sql`blocker.handed_in_at`,
+					reviewPolicy: sql`blocker.review_policy`,
+				},
+			)} LIMIT 1
 		)`}`.as("blocking_relation_id"),
 		})
 		.from(sql`(SELECT 1) AS admission_subject`)

@@ -18,7 +18,7 @@ import {
 } from "@tedix/api-contract/schemas/work-items";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
+import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
@@ -281,12 +281,12 @@ function reviewEvent(
 }
 
 /** True when the original has no open check step. */
-function noOpenCheck(parent: { orgId: string; id: string }) {
+function noOpenCheck(db: DbQueryClient, parent: { orgId: string; id: string }) {
 	return sql`NOT EXISTS (SELECT 1 FROM work_items open_check
 		WHERE open_check.org_id = ${parent.orgId}
 		AND open_check.review_of_work_item_id = ${parent.id}
 		AND open_check.disposition = 'accepted'
-		AND json_extract(open_check.metadata, '$.reviewStep') = 'check')`;
+		AND ${jsonRead(db, sql`open_check.metadata`, ["reviewStep"])} = 'check')`;
 }
 
 /** Add the next review or fix to the same transaction as its source settlement. */
@@ -446,7 +446,7 @@ function createReviewStep(
 						params.after,
 						// One open check per original: a second hand-in, policy change or
 						// backfill racing the first adds nothing.
-						check ? noOpenCheck(parent) : undefined,
+						check ? noOpenCheck(db, parent) : undefined,
 					),
 				),
 		);
@@ -1102,7 +1102,7 @@ export async function changePendingWorkReviewPolicy(
 				eq(items.version, item.version),
 				eq(items.disposition, "accepted"),
 				// Never point the original at a second check while one is open.
-				switchToCheck ? noOpenCheck(item) : undefined,
+				switchToCheck ? noOpenCheck(db, item) : undefined,
 			),
 		)
 		.returning({ id: items.id });

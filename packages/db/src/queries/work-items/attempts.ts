@@ -1,3 +1,4 @@
+import { verificationRepairStatements } from "./verification-repair";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import {
 	laneDispatchHasNoSettledResult,
@@ -1482,10 +1483,11 @@ export async function settleWorkItemAttempt(
 				),
 			)
 			.returning();
+		const settleEventId = crypto.randomUUID();
 		const settleEvent = db.insert(workEvents).select(
 			db
 				.select({
-					id: sql<string>`${crypto.randomUUID()}`.as("id"),
+					id: sql<string>`${settleEventId}`.as("id"),
 					orgId: workAttempts.orgId,
 					workItemId: workAttempts.workItemId,
 					attemptId: workAttempts.id,
@@ -1601,11 +1603,22 @@ export async function settleWorkItemAttempt(
 			summary,
 			now: settledAt,
 		});
+		const verificationRepairs =
+			params.outcome === "rejected"
+				? verificationRepairStatements(db, {
+						attempt: prior,
+						settleEventId,
+						now: settledAt,
+						summary: params.summary,
+						metadata: params.metadata,
+					})
+				: [];
 		const results = await db.batch([
 			// On D1 the event checks that the immediately preceding write won.
 			settleMutation,
 			settleEvent,
 			...handIn,
+			...verificationRepairs,
 			releaseResources,
 			consumeBudgets,
 			...childReports,

@@ -2216,6 +2216,10 @@
 		{
 			"name": "20261130203457_melted_lethal_legion/migration.sql",
 			"sha256": "8c09ce41a72748c152a1ef329c0b7bb1fbeb982fbce42e9290520b569c213246"
+		},
+		{
+			"name": "20261201070500_landed_dependency_verification/migration.sql",
+			"sha256": "9a86d11938b5ef481ee9d843ff3d341aa14abe0c9f19c99fcb13983b6f31432c"
 		}
 	]
 }

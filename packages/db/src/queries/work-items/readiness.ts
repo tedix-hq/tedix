@@ -1,4 +1,5 @@
-import { blockingWorkItem, workReviewWaitDetail } from "./hand-in";
+import { workReviewWaitDetail } from "./hand-in";
+import { hasQueuedLandedVerification } from "@tedix/api-contract/schemas/work-items";
 import {
 	workHasUnresolvedHumanInteraction,
 	HUMAN_WAIT_DETAIL,
@@ -27,6 +28,7 @@ import {
 	buildWorkRiskApprovalsStatement,
 } from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
+import { dependencyBlocks, landedAndUnverified } from "./dependency-readiness";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -128,6 +130,8 @@ interface ReadinessFacts {
 	derivedAt: string;
 	activeAttemptId?: string;
 	reviewExecutorId?: string;
+	verificationHolder?: string;
+	landedUnverified: boolean;
 	blockingDependencyId?: string;
 	hasResourceRequirement: boolean;
 	hasBudgetEnvelope: boolean;
@@ -378,6 +382,12 @@ function evaluateWorkItemReadiness(
 	} else if (!accepted) {
 		state = "not_accepted";
 		detail = "WorkSpec has not been accepted";
+	} else if (
+		item.dispatchState === "held" &&
+		typeof item.metadata?.verificationRepairId === "string"
+	) {
+		state = "evaluation_required";
+		detail = `Live verification failed. Fix Work ${item.metadata.verificationRepairId}.`;
 	} else if (reviewWait) {
 		state = "evaluation_required";
 		detail = reviewWait;
@@ -397,11 +407,30 @@ function evaluateWorkItemReadiness(
 		state = "not_before";
 		detail = notBefore ? notBeforeDetail(notBefore) : facts.deferralWait;
 	}
+	const reasons: WorkItemReadinessReason[] =
+		state === "ready" ? [] : [{ code: state, detail: detail! }];
+	if (accepted && facts.landedUnverified) {
+		const holder = facts.verificationHolder ?? facts.reviewExecutorId;
+		reasons.unshift({
+			code: "landed_verifying",
+			detail: holder
+				? `Landed, verifying. Held by ${holder}.`
+				: "Landed, verifying. The dispatcher is waiting for deployment or an available verifier.",
+		});
+		return {
+			workItemId: item.id,
+			state: "landed_verifying",
+			ready: state === "ready" && hasQueuedLandedVerification(item),
+			reasons,
+			derivedAt,
+			gates,
+		};
+	}
 	return {
 		workItemId: item.id,
 		state,
 		ready: state === "ready",
-		reasons: state === "ready" ? [] : [{ code: state, detail: detail! }],
+		reasons,
 		derivedAt,
 		gates,
 	};
@@ -450,6 +479,8 @@ interface ReadinessCapacity {
 	attemptLimitAvailable: boolean;
 	blockingDependencyId: string | null;
 	activeAttemptId: string | null;
+	verificationHolder: string | null;
+	landedUnverified: boolean;
 	hasResourceRequirement: boolean;
 	hasBudgetEnvelope: boolean;
 	hasSpentCreditBudget: boolean;
@@ -649,9 +680,32 @@ async function loadReadinessCapacities(
 					SELECT blocker.id FROM ${workItemRelations} relation
 					JOIN ${workItems} blocker ON blocker.org_id=${params.orgId} AND blocker.id=relation.from_work_item_id
 					WHERE relation.org_id=${params.orgId} AND relation.to_work_item_id=${workItems.id}
-						AND relation.relation_type='blocks' AND ${blockingWorkItem(sql`blocker`)}
+						AND relation.relation_type='blocks' AND ${dependencyBlocks(
+							db,
+							{
+								orgId: sql`relation.org_id`,
+								fromId: sql`relation.from_work_item_id`,
+								toId: sql`relation.to_work_item_id`,
+								metadata: sql`relation.metadata`,
+							},
+							{
+								disposition: sql`blocker.disposition`,
+								handedInAt: sql`blocker.handed_in_at`,
+								reviewPolicy: sql`blocker.review_policy`,
+							},
+						)}
 					LIMIT 1
 				)`}`.as("blocking_dependency_id"),
+				landedUnverified:
+					sql<boolean>`${landedAndUnverified(db, workItems.orgId, workItems.id)}`.as(
+						"landed_unverified",
+					),
+				verificationHolder: sql<string | null>`${sql`(
+					SELECT COALESCE(a.external_session_key, a.executor_id) FROM ${workAttempts} a
+					WHERE a.org_id=${params.orgId} AND a.work_item_id=${workItems.id}
+						AND a.runtime_state IN ('queued','running','waiting','retrying')
+						AND a.expires_at>${derivedAt} LIMIT 1
+				)`}`.as("verification_holder"),
 				// Nested SQL preserves outer-column qualification in SELECT projections.
 				activeAttemptId: sql<string | null>`${sql`(
 					SELECT a.id FROM ${workAttempts} a
@@ -766,6 +820,8 @@ async function deriveReadiness(
 		derivedAt,
 		activeAttemptId: capacity.activeAttemptId ?? undefined,
 		reviewExecutorId: await currentReviewExecutor(db, item, derivedAt),
+		landedUnverified: Boolean(capacity.landedUnverified),
+		verificationHolder: capacity.verificationHolder ?? undefined,
 		blockingDependencyId: capacity.blockingDependencyId ?? undefined,
 		hasResourceRequirement: Boolean(capacity.hasResourceRequirement),
 		hasBudgetEnvelope: Boolean(capacity.hasBudgetEnvelope),
@@ -811,6 +867,10 @@ export async function listWorkItemReadinessProjection(
 	const rows = await db
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+			landedUnverified:
+				sql<boolean>`${landedAndUnverified(db, workItems.orgId, workItems.id)}`.as(
+					"landed_unverified",
+				),
 			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
 				"human_wait",
 			),
@@ -856,7 +916,14 @@ export async function listWorkItemReadinessProjection(
 	const [attemptRows, blockerRows, requirementRows, budgetRows, approvalRows] =
 		await Promise.all([
 			db
-				.select({ workItemId: workAttempts.workItemId, id: workAttempts.id })
+				.select({
+					workItemId: workAttempts.workItemId,
+					id: workAttempts.id,
+					holder:
+						sql<string>`COALESCE(${workAttempts.externalSessionKey}, ${workAttempts.executorId})`.as(
+							"active_holder",
+						),
+				})
 				.from(workAttempts)
 				.where(
 					and(
@@ -886,7 +953,20 @@ export async function listWorkItemReadinessProjection(
 						// bound-params: itemIds is derived from this projection's max-50 page.
 						anyIds(db, workItemRelations.toWorkItemId, itemIds),
 						eq(workItemRelations.relationType, "blocks"),
-						blockingWorkItem(sql`${workItems}`),
+						dependencyBlocks(
+							db,
+							{
+								orgId: workItemRelations.orgId,
+								fromId: workItemRelations.fromWorkItemId,
+								toId: workItemRelations.toWorkItemId,
+								metadata: workItemRelations.metadata,
+							},
+							{
+								disposition: workItems.disposition,
+								handedInAt: workItems.handedInAt,
+								reviewPolicy: workItems.reviewPolicy,
+							},
+						),
 					),
 				),
 			db
@@ -966,7 +1046,7 @@ export async function listWorkItemReadinessProjection(
 				.limit(5001),
 		]);
 	const activeAttempts = new Map(
-		attemptRows.map((row) => [row.workItemId, row.id]),
+		attemptRows.map((row) => [row.workItemId, row]),
 	);
 	const blockers = new Map(
 		blockerRows.map((row) => [row.workItemId, row.blockingDependencyId]),
@@ -1002,8 +1082,10 @@ export async function listWorkItemReadinessProjection(
 				),
 				contractRefusal: await taskContractRefusal(db, item, observedAt),
 				derivedAt: observedAt,
-				activeAttemptId: activeAttempts.get(item.id),
+				activeAttemptId: activeAttempts.get(item.id)?.id,
 				reviewExecutorId: await currentReviewExecutor(db, item, observedAt),
+				verificationHolder: activeAttempts.get(item.id)?.holder,
+				landedUnverified: Boolean(rows[index]?.landedUnverified),
 				blockingDependencyId: blockers.get(item.id),
 				hasResourceRequirement: requirements.has(item.id),
 				hasBudgetEnvelope: budgets.has(item.id),

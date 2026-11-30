@@ -1,10 +1,15 @@
+import { settleWorkItemAttempt } from "./attempts";
+import { deriveWorkItemReadiness } from "./readiness";
 import {
 	createChildWorkItem,
 	inheritedChildAuthority,
 	workDelegationAncestors,
 } from "./child-delegation";
 import { taskContractRefusal } from "./task-contract";
-import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import {
+	CreateWorkItemInputSchema,
+	LANDED_VERIFICATION_REASON,
+} from "@tedix/api-contract/schemas/work-items";
 import { listWorkActivity } from "./activity";
 import { workAgentSessions } from "../../schema/work-agent-sessions";
 import {
@@ -38,6 +43,7 @@ import { tedis } from "../../schema/tedis";
 import {
 	workItems,
 	workAttempts,
+	workEvidence,
 	workItemComments,
 	workEvents,
 	workItemRelations,
@@ -820,5 +826,373 @@ for (const store of ["d1", "postgres"] as const)
 			expect(
 				await db.select().from(events).where(eq(events.workItemId, child.id)),
 			).toHaveLength(1);
+		});
+		it("releases a landed dependency, preserves verification-only edges, and records a refutation", async () => {
+			const orgId = "orchard";
+			const workItemId = "inventory-landing";
+			const following = "persist-inventory-results";
+			const destructive = "retire-inventory-source";
+			const notStarted = "read-inventory-results";
+			const items = coreTable(db, workItems);
+			const attempts = coreTable(db, workAttempts);
+			const admissions = coreTable(db, workAdmissions);
+			const comments = coreTable(db, workItemComments);
+			const landedAt = "2026-11-25T12:01:00.000Z";
+			const nextAt = "2026-11-25T12:02:00.000Z";
+			const verifiedAt = "2026-11-25T12:03:00.000Z";
+			await db.insert(items).values(
+				[workItemId, following, destructive, notStarted].map((id) => ({
+					id,
+					orgId,
+					title: id,
+					disposition: "accepted" as const,
+					projectId: "trees",
+					workClass: "maintenance" as const,
+					purposeExceptionExpiresAt: "2026-11-26T00:00:00.000Z",
+					admissionSpecRevision: id,
+					createdAt: at,
+				})),
+			);
+			await db.insert(coreTable(db, workItemRelations)).values(
+				[following, destructive, notStarted].map((toWorkItemId) => ({
+					id: `inventory-${toWorkItemId}`,
+					orgId,
+					fromWorkItemId: workItemId,
+					toWorkItemId,
+					relationType: "blocks" as const,
+					createdAt: at,
+					metadata: { requiresVerification: toWorkItemId === destructive },
+				})),
+			);
+			const executor = { type: "tedi", id: "gardener" } as const;
+			const admit = async (id: string, startedAt: string, version = 1) => {
+				await db.insert(admissions).values({
+					id: `${id}-${version}`,
+					orgId,
+					workItemId: id,
+					workItemVersion: version,
+					admissionSpecRevision: id,
+					executorType: executor.type,
+					executorId: executor.id,
+					decision: "admitted",
+					decidedAt: startedAt,
+					expiresAt: expires,
+					createdAt: startedAt,
+				});
+			};
+			const start = (id: string, startedAt: string, version = 1) =>
+				db.insert(attempts).values({
+					id: `${id}-attempt-${version}`,
+					admissionId: `${id}-${version}`,
+					orgId,
+					workItemId: id,
+					executorType: executor.type,
+					executorId: executor.id,
+					runtimeState: "running",
+					attemptNumber: version,
+					startedAt,
+					heartbeatAt: startedAt,
+					expiresAt: expires,
+				});
+			const readiness = (id: string) =>
+				deriveWorkItemReadiness(db, {
+					orgId,
+					workItemId: id,
+					derivedAt: nextAt,
+				});
+			await admit(workItemId, at);
+			await start(workItemId, at);
+			expect((await readiness(following)).state).toBe("dependencies_blocked");
+			await expect(admit(following, at)).rejects.toThrow();
+
+			const proof = { mode: "commit", commitShas: ["a".repeat(40)] };
+			await settleWorkItemAttempt(db, {
+				orgId,
+				workItemId,
+				attemptId: `${workItemId}-attempt-1`,
+				executor,
+				outcome: "landed_unverified",
+				settledAt: landedAt,
+				metadata: { settlement: proof },
+			});
+			expect(await readiness(workItemId)).toMatchObject({
+				state: "landed_verifying",
+				ready: false,
+			});
+			expect((await readiness(following)).state).toBe("ready");
+			expect((await readiness(destructive)).state).toBe("dependencies_blocked");
+			await expect(admit(destructive, nextAt)).rejects.toThrow();
+			await admit(following, nextAt);
+			await start(following, nextAt);
+
+			// The lane handed the landed item in, so its open check is the verify
+			// step; no same-item Attempt can start while it runs.
+			await expect(admit(workItemId, nextAt, 2)).rejects.toThrow();
+			const check = await db
+				.select()
+				.from(items)
+				.where(eq(items.reviewOfWorkItemId, workItemId));
+			expect(check).toHaveLength(1);
+			expect(check[0]).toMatchObject({
+				disposition: "accepted",
+				reviewOfWorkItemId: workItemId,
+			});
+			expect(check[0]?.metadata).toMatchObject({ reviewStep: "check" });
+			await db.insert(admissions).values({
+				id: `${check[0]!.id}-1`,
+				orgId,
+				workItemId: check[0]!.id,
+				workItemVersion: 1,
+				admissionSpecRevision: check[0]!.admissionSpecRevision!,
+				executorType: executor.type,
+				executorId: executor.id,
+				decision: "admitted",
+				decidedAt: nextAt,
+				expiresAt: expires,
+				createdAt: nextAt,
+			});
+			await db.insert(attempts).values({
+				id: `${check[0]!.id}-attempt-1`,
+				admissionId: `${check[0]!.id}-1`,
+				orgId,
+				workItemId: check[0]!.id,
+				executorType: executor.type,
+				executorId: executor.id,
+				runtimeState: "running",
+				attemptNumber: 1,
+				startedAt: nextAt,
+				heartbeatAt: nextAt,
+				expiresAt: expires,
+			});
+			expect((await readiness(workItemId)).reasons[0]?.detail).toContain(
+				"Held by gardener",
+			);
+			await settleWorkItemAttempt(db, {
+				orgId,
+				workItemId: check[0]!.id,
+				attemptId: `${check[0]!.id}-attempt-1`,
+				executor,
+				outcome: "succeeded",
+				settledAt: verifiedAt,
+				metadata: {
+					laneResult: {
+						outcome: "review_verdict",
+						verdict: "fail",
+						findings: ["The inventory endpoint still returns 404."],
+						evidence: "https://example.test/inventory",
+					},
+				},
+			});
+			// A failed check files a fix item and posts on the dependents that
+			// started; the landed item stays open behind the fix.
+			const steps = await db
+				.select()
+				.from(items)
+				.where(eq(items.reviewOfWorkItemId, workItemId));
+			const fix = steps.find((step) => step.metadata?.reviewStep === "fix");
+			expect(fix).toMatchObject({ disposition: "accepted" });
+			expect(await getWorkItemById(db, workItemId, orgId)).toMatchObject({
+				disposition: "accepted",
+				reviewWorkItemId: fix?.id,
+			});
+			const notices = await db
+				.select()
+				.from(comments)
+				.where(eq(comments.workItemId, following));
+			expect(notices[0]?.body).toContain(
+				`The independent check of dependency ${workItemId} failed.`,
+			);
+			expect(notices[0]?.body).toContain(fix!.id);
+			// The fix tracks the repair rather than re-blocking ordinary
+			// dependents; the verification-marked edge keeps waiting.
+			expect((await readiness(notStarted)).state).toBe("ready");
+			await admit(notStarted, verifiedAt);
+			expect((await readiness(destructive)).state).toBe("dependencies_blocked");
+		});
+		it("files a repair when a dispatcher verify run refutes a landed item", async () => {
+			const orgId = "orchard";
+			const workItemId = "legacy-landing";
+			const dependent = "legacy-follower";
+			const items = coreTable(db, workItems);
+			const attempts = coreTable(db, workAttempts);
+			const admissions = coreTable(db, workAdmissions);
+			const relations = coreTable(db, workItemRelations);
+			const comments = coreTable(db, workItemComments);
+			const landedAt = "2026-11-25T12:01:00.000Z";
+			const nextAt = "2026-11-25T12:02:00.000Z";
+			const verifiedAt = "2026-11-25T12:03:00.000Z";
+			const executor = { type: "tedi", id: "gardener" } as const;
+			await db.insert(items).values(
+				[workItemId, dependent].map((id) => ({
+					id,
+					orgId,
+					title: id,
+					disposition: "accepted" as const,
+					projectId: "trees",
+					workClass: "maintenance" as const,
+					purposeExceptionExpiresAt: "2026-11-26T00:00:00.000Z",
+					admissionSpecRevision: id,
+					createdAt: at,
+				})),
+			);
+			await db.insert(relations).values({
+				id: "legacy-edge",
+				orgId,
+				fromWorkItemId: workItemId,
+				toWorkItemId: dependent,
+				relationType: "blocks",
+				createdAt: at,
+			});
+			// A landed receipt recorded before hand-in existed leaves the item
+			// accepted with no review holding it.
+			await db.insert(admissions).values({
+				id: `${workItemId}-1`,
+				orgId,
+				workItemId,
+				workItemVersion: 1,
+				admissionSpecRevision: workItemId,
+				executorType: executor.type,
+				executorId: executor.id,
+				decision: "admitted",
+				decidedAt: at,
+				expiresAt: expires,
+				createdAt: at,
+			});
+			await db.insert(attempts).values({
+				id: `${workItemId}-attempt-1`,
+				admissionId: `${workItemId}-1`,
+				orgId,
+				workItemId,
+				executorType: executor.type,
+				executorId: executor.id,
+				runtimeState: "finished",
+				attemptNumber: 1,
+				startedAt: at,
+				heartbeatAt: at,
+				finishedAt: landedAt,
+				outcome: "landed_unverified",
+				expiresAt: expires,
+				metadata: {
+					settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
+				},
+			});
+			expect(
+				(
+					await deriveWorkItemReadiness(db, {
+						orgId,
+						workItemId: dependent,
+						derivedAt: nextAt,
+					})
+				).state,
+			).toBe("ready");
+			await db.insert(admissions).values({
+				id: `${dependent}-1`,
+				orgId,
+				workItemId: dependent,
+				workItemVersion: 1,
+				admissionSpecRevision: dependent,
+				executorType: executor.type,
+				executorId: executor.id,
+				decision: "admitted",
+				decidedAt: nextAt,
+				expiresAt: expires,
+				createdAt: nextAt,
+			});
+			await db.insert(attempts).values({
+				id: `${dependent}-attempt-1`,
+				admissionId: `${dependent}-1`,
+				orgId,
+				workItemId: dependent,
+				executorType: executor.type,
+				executorId: executor.id,
+				runtimeState: "running",
+				attemptNumber: 1,
+				startedAt: nextAt,
+				heartbeatAt: nextAt,
+				expiresAt: expires,
+			});
+			// The dispatcher queues verification on the item itself.
+			await db
+				.update(items)
+				.set({
+					dispatchState: "ready",
+					metadata: {
+						laneDispatch: { reason: LANDED_VERIFICATION_REASON },
+					},
+				})
+				.where(eq(items.id, workItemId));
+			await db.insert(admissions).values({
+				id: `${workItemId}-verify`,
+				orgId,
+				workItemId,
+				workItemVersion: 1,
+				admissionSpecRevision: workItemId,
+				executorType: executor.type,
+				executorId: executor.id,
+				decision: "admitted",
+				decidedAt: nextAt,
+				expiresAt: expires,
+				createdAt: nextAt,
+			});
+			await db.insert(attempts).values({
+				id: `${workItemId}-attempt-verify`,
+				admissionId: `${workItemId}-verify`,
+				orgId,
+				workItemId,
+				executorType: executor.type,
+				executorId: executor.id,
+				runtimeState: "running",
+				attemptNumber: 2,
+				startedAt: nextAt,
+				heartbeatAt: nextAt,
+				expiresAt: expires,
+			});
+			await db.insert(coreTable(db, workEvidence)).values({
+				id: "legacy-live-report",
+				orgId,
+				workItemId,
+				attemptId: `${workItemId}-attempt-verify`,
+				claimKey: "verification",
+				kind: "test_report",
+				uri: "https://example.test/legacy",
+				submittedByType: executor.type,
+				submittedById: executor.id,
+				submittedAt: nextAt,
+			});
+			const settled = await settleWorkItemAttempt(db, {
+				orgId,
+				workItemId,
+				attemptId: `${workItemId}-attempt-verify`,
+				executor,
+				outcome: "rejected",
+				settledAt: verifiedAt,
+				metadata: {
+					failureCategory: "acceptance_failed",
+					laneResult: {
+						outcome: "incomplete",
+						remaining: "The retry changed the recorded target.",
+						evidenceRefs: ["legacy-live-report"],
+					},
+				},
+			});
+			expect(settled.workItem).toMatchObject({
+				disposition: "accepted",
+				dispatchState: "held",
+			});
+			expect(
+				await getWorkItemById(db, `${workItemId}-attempt-verify`, orgId),
+			).toMatchObject({
+				disposition: "proposed",
+				parentWorkItemId: workItemId,
+				projectId: "trees",
+			});
+			const notices = await db
+				.select()
+				.from(comments)
+				.where(eq(comments.authorId, "lane-verification"));
+			expect(notices.map((row) => row.workItemId)).toEqual([dependent]);
+			expect(notices[0]?.body).toContain(
+				`/work/items/${workItemId}-attempt-verify`,
+			);
 		});
 	});

@@ -22,6 +22,7 @@ import {
 	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
 import {
+	hasQueuedLandedVerification,
 	PersonalCliReleaseTargetSchema,
 	WorkAttemptCliRowSchema,
 	WorkAttemptSettlementSchema,
@@ -853,7 +854,14 @@ export const getReadinessProcedure = factoryOs.getReadiness.handler(
 		}
 		const { workItem, readiness } = snapshot;
 		const external = await verifiedExternalAgent(context, workItem.orgId);
-		if (!external && !context.tediId) return readiness;
+		const verifying = readiness.state === "landed_verifying";
+		if (
+			(!external && !context.tediId) ||
+			(verifying && !hasQueuedLandedVerification(workItem)) ||
+			(workItem.dispatchState === "held" &&
+				typeof workItem.metadata?.verificationRepairId === "string")
+		)
+			return readiness;
 		if (!external)
 			await assertTediAccess(context, context.tediId!, workItem.orgId);
 		try {
@@ -869,7 +877,14 @@ export const getReadinessProcedure = factoryOs.getReadiness.handler(
 						executor: { type: "tedi", id: context.tediId! },
 						now,
 					});
-			return executorReadiness(readiness, preview.rejection);
+			const evaluated = executorReadiness(readiness, preview.rejection);
+			if (verifying)
+				return {
+					...evaluated,
+					state: "landed_verifying" as const,
+					reasons: [readiness.reasons[0]!, ...evaluated.reasons],
+				};
+			return evaluated;
 		} catch (error) {
 			rethrowAttemptWriteError(error);
 		}

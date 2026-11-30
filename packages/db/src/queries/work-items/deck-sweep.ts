@@ -1,3 +1,4 @@
+import { dependencyBlocks } from "./dependency-readiness";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
@@ -132,7 +133,20 @@ export async function listDeckSourceStates(
 				id: workItems.id,
 				state: sql<string>`CASE
 			WHEN ${workItems.disposition} IN ('completed','cancelled') THEN ${workItems.disposition}
-			WHEN EXISTS (SELECT 1 FROM ${workItemRelations} r JOIN ${workItems} dependency ON dependency.id=r.from_work_item_id AND dependency.org_id=r.org_id WHERE r.org_id=${orgId} AND r.to_work_item_id=${workItems}.${sql.identifier("id")} AND r.relation_type='blocks' AND dependency.disposition NOT IN ('completed','cancelled')) THEN 'blocked'
+			WHEN EXISTS (SELECT 1 FROM ${workItemRelations} r JOIN ${workItems} dependency ON dependency.id=r.from_work_item_id AND dependency.org_id=r.org_id WHERE r.org_id=${orgId} AND r.to_work_item_id=${workItems}.${sql.identifier("id")} AND r.relation_type='blocks' AND ${dependencyBlocks(
+				db,
+				{
+					orgId: sql`r.org_id`,
+					fromId: sql`r.from_work_item_id`,
+					toId: sql`r.to_work_item_id`,
+					metadata: sql`r.metadata`,
+				},
+				{
+					disposition: sql`dependency.disposition`,
+					handedInAt: sql`dependency.handed_in_at`,
+					reviewPolicy: sql`dependency.review_policy`,
+				},
+			)}) THEN 'blocked'
 			WHEN (SELECT CASE WHEN a.runtime_state='expired' OR (a.runtime_state IN ('running','queued','waiting','retrying') AND a.expires_at<=${now.toISOString()}) THEN 1 ELSE 0 END FROM ${workAttempts} a WHERE a.org_id=${orgId} AND a.work_item_id=${workItems}.${sql.identifier("id")} ORDER BY a.attempt_number DESC, a.id DESC LIMIT 1)=1 THEN 'expired'
 			ELSE ${workItems.disposition} END`,
 			})

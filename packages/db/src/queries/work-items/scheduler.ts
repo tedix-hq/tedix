@@ -1,4 +1,5 @@
-import { blockingWorkItem, isReviewExcludedSession } from "./hand-in";
+import { isReviewExcludedSession } from "./hand-in";
+import { dependencyBlocks } from "./dependency-readiness";
 import { taskContractRefusal } from "./task-contract";
 import {
 	inheritedChildAuthority,
@@ -345,14 +346,30 @@ export async function listReadyWork(
 					.from(workItemRelations)
 					.innerJoin(
 						workItems,
-						eq(workItems.id, workItemRelations.fromWorkItemId),
+						and(
+							eq(workItems.orgId, workItemRelations.orgId),
+							eq(workItems.id, workItemRelations.fromWorkItemId),
+						),
 					)
 					.where(
 						and(
 							eq(workItemRelations.orgId, p.orgId),
 							eq(workItemRelations.relationType, "blocks"),
 							anyIds(db, workItemRelations.toWorkItemId, idsChunk),
-							blockingWorkItem(sql`${workItems}`),
+							dependencyBlocks(
+								db,
+								{
+									orgId: workItemRelations.orgId,
+									fromId: workItemRelations.fromWorkItemId,
+									toId: workItemRelations.toWorkItemId,
+									metadata: workItemRelations.metadata,
+								},
+								{
+									disposition: workItems.disposition,
+									handedInAt: workItems.handedInAt,
+									reviewPolicy: workItems.reviewPolicy,
+								},
+							),
 						),
 					)
 					.limit(edgeLimit + 1),

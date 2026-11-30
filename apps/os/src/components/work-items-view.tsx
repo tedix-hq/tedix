@@ -1,6 +1,8 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import {
+	FAILED_LIVE_VERIFICATION_REASON,
+	LANDED_VERIFICATION_REASON,
 	WorkExecutorSchema,
 	WorkItemDispositionSchema,
 	type WorkExecutor,
@@ -142,7 +144,7 @@ function nextWorkAction(
 			: undefined;
 	const reason = typeof plan?.reason === "string" ? plan.reason : undefined;
 	const note = typeof plan?.note === "string" ? plan.note : undefined;
-	const verifying = reason === "Agent verification of landed commits";
+	const verifying = reason === LANDED_VERIFICATION_REASON;
 	const runner =
 		item.executorType === "tedi"
 			? workOwnerName("tedi", item.executorId, names)
@@ -192,7 +194,7 @@ function nextWorkAction(
 			holder.agentSession?.split(":", 1)[0],
 		);
 		return {
-			label: verifying ? "Verify landed work" : "Work in progress",
+			label: verifying ? "Landed, verifying" : "Work in progress",
 			who: harness.success
 				? workExecutorLabel(harness.data)
 				: holder.executorType === "tedi"
@@ -205,17 +207,19 @@ function nextWorkAction(
 	if (item.dispatchState === "held")
 		return {
 			label:
-				last?.outcome === "landed_unverified"
-					? "Unblock verification"
-					: "Review the hold",
+				reason === FAILED_LIVE_VERIFICATION_REASON
+					? FAILED_LIVE_VERIFICATION_REASON
+					: last?.outcome === "landed_unverified"
+						? "Unblock verification"
+						: "Review the hold",
 			who: reviewer,
 			since,
 			missing: note ?? missing ?? reason ?? "Check the hold on the Work item",
 		};
 	if (last?.outcome === "landed_unverified" || verifying)
 		return {
-			label: "Verify landed work",
-			who: verifying && item.executorId ? runner : reviewer,
+			label: "Landed, verifying",
+			who: "Dispatcher",
 			since: last?.delivery?.landedAt ?? since,
 			missing: missing ?? "Verification of the accepted outcome",
 		};

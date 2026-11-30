@@ -33,6 +33,7 @@ export type WorkItemDisposition = (typeof WORK_ITEM_DISPOSITION_VALUES)[number];
 
 export const WORK_ITEM_READINESS_VALUES = [
 	"ready",
+	"landed_verifying",
 	"not_accepted",
 	"purpose_blocked",
 	"dependencies_blocked",

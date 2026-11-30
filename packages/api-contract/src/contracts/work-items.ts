@@ -1483,7 +1483,9 @@ export const workItemsContract = oc
 					id: z.uuid(),
 					toWorkItemId: z.uuid(),
 					relationType: WorkItemRelationTypeSchema,
-					metadata: JsonRecordSchema.optional(),
+					metadata: JsonRecordSchema.optional().describe(
+						"Set requiresVerification to true on a blocks relation before destructive data steps such as dropping a table or retiring a source.",
+					),
 				}),
 			)
 			.output(WorkItemRelationSchema),

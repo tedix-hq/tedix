@@ -29,7 +29,7 @@ CREATE TABLE work_attempts (
 );
 CREATE TABLE work_item_relations (
  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, from_work_item_id TEXT NOT NULL,
- to_work_item_id TEXT NOT NULL, relation_type TEXT NOT NULL
+ to_work_item_id TEXT NOT NULL, relation_type TEXT NOT NULL, metadata TEXT
 );
 `;
 

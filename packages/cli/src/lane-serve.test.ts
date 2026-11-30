@@ -6086,7 +6086,8 @@ describe("dispatcher admission", () => {
 				expectedReleases++;
 				await until(() => f.releases.length === expectedReleases);
 				const initialBrief = f.briefs.at(-1)!;
-				expect(initialBrief).toContain("Verify-only Attempt");
+				expect(initialBrief).toContain("Verify-only Attempt. Open check:");
+				expect(initialBrief).toContain("Live readback remains open");
 				expect(initialBrief).toContain("https://live.example.test/health");
 				expect(initialBrief).not.toContain("To land a change");
 				expect(initialBrief).toContain(
@@ -6171,8 +6172,8 @@ describe("dispatcher admission", () => {
 			);
 			if (verdict === "refuted") {
 				expect(work.metadata?.laneDispatch).toEqual({
-					state: "ready",
-					reason: "Repair after agent verification round 1",
+					state: "held",
+					reason: "Live verification failed",
 					note: "The live row is still absent",
 				});
 				expect(

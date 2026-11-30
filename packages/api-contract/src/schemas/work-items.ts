@@ -116,6 +116,7 @@ export const WorkItemAcceptanceContractSchema = z
 
 export const WorkItemReadinessStateSchema = z.enum([
 	"ready",
+	"landed_verifying",
 	"not_accepted",
 	"purpose_blocked",
 	"dependencies_blocked",
@@ -2079,6 +2080,23 @@ export const LaneDispatchPlanSchema = z
 			});
 	});
 export type LaneDispatchPlan = z.infer<typeof LaneDispatchPlanSchema>;
+
+export const LANDED_VERIFICATION_REASON =
+	"Agent verification of landed commits";
+export const FAILED_LIVE_VERIFICATION_REASON = "Live verification failed";
+
+export function hasQueuedLandedVerification(
+	item: Pick<WorkItem, "dispatchState" | "metadata">,
+) {
+	const dispatch = item.metadata?.laneDispatch;
+	return (
+		item.dispatchState === "ready" &&
+		dispatch != null &&
+		typeof dispatch === "object" &&
+		!Array.isArray(dispatch) &&
+		dispatch.reason === LANDED_VERIFICATION_REASON
+	);
+}
 
 /**
  * The exact executor+model a dispatch plan demands of the admitting external

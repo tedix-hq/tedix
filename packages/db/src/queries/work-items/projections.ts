@@ -1,3 +1,4 @@
+import { dependencyBlocks } from "./dependency-readiness";
 import {
 	canonicalSettlementMetadata,
 	createCommitResolver,
@@ -9,7 +10,6 @@ import {
 	eq,
 	inArray,
 	lt,
-	notInArray,
 	or,
 	sql,
 	type SQL,
@@ -305,7 +305,20 @@ export async function listOrgWorkRecovery(
 				and(
 					eq(workItemRelations.orgId, params.orgId),
 					eq(workItemRelations.relationType, "blocks"),
-					notInArray(blocker.disposition, ["completed", "cancelled"]),
+					dependencyBlocks(
+						db,
+						{
+							orgId: workItemRelations.orgId,
+							fromId: workItemRelations.fromWorkItemId,
+							toId: workItemRelations.toWorkItemId,
+							metadata: workItemRelations.metadata,
+						},
+						{
+							disposition: blocker.disposition,
+							handedInAt: blocker.handedInAt,
+							reviewPolicy: blocker.reviewPolicy,
+						},
+					),
 				),
 			)
 			.groupBy(workItemRelations.toWorkItemId),

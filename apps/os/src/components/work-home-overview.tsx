@@ -431,6 +431,7 @@ export function OverviewSections() {
 		if (
 			row.readiness.ready ||
 			row.readiness.state === "already_running" ||
+			row.readiness.state === "landed_verifying" ||
 			row.readiness.state === "not_before"
 		)
 			continue;
