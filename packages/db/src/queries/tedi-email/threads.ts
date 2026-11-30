@@ -5,15 +5,17 @@
 import type { SQL } from "drizzle-orm";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
-import { tediEmailMessages, tediEmailThreads } from "../../schema/tedi-email";
+import { anyIds, coreStore } from "../../core-store/dialect";
+import {
+	type TediEmailMessage,
+	tediEmailAttachments,
+	tediEmailMessages,
+	tediEmailThreads,
+} from "../../schema/tedi-email";
 import { toJsonRecord } from "../../utils/json";
 import { prefixedColumns } from "../../utils/select";
 import { recordTediEmailEvent } from "./events";
-import {
-	getTediEmailAttachmentsForMessage,
-	getTediEmailMessage,
-} from "./messages";
+import { getTediEmailMessage } from "./messages";
 import {
 	type NormalizedTediEmailMessage,
 	type NormalizedTediEmailThread,
@@ -114,12 +116,33 @@ export async function listTediEmailThreads(
 		.limit(limit + 1);
 
 	const page = rows.slice(0, limit);
-	const threads = await Promise.all(
-		page.map(async (thread) => ({
-			...normalizeStoredThread(thread),
-			latestMessage: await getLatestMessageForThread(db, thread.id),
-		})),
+	const latest = page.length
+		? await db
+				.select()
+				.from(tediEmailMessages)
+				.where(
+					and(
+						anyIds(
+							db,
+							tediEmailMessages.threadId,
+							page.map((thread) => thread.id),
+						),
+						sql`${tediEmailMessages.id} = (
+							SELECT latest.id FROM tedi_email_messages latest
+							WHERE latest.thread_id = ${tediEmailMessages.threadId}
+							ORDER BY latest.created_at DESC NULLS LAST, latest.id DESC LIMIT 1
+						)`,
+					),
+				)
+		: [];
+	const messages = await attachMessages(db, latest);
+	const byThread = new Map(
+		messages.map((message) => [message.threadId, message]),
 	);
+	const threads = page.map((thread) => ({
+		...normalizeStoredThread(thread),
+		latestMessage: byThread.get(thread.id) ?? null,
+	}));
 
 	const last = page.at(-1);
 	return {
@@ -129,22 +152,32 @@ export async function listTediEmailThreads(
 	};
 }
 
-async function getLatestMessageForThread(
+async function attachMessages(
 	db: DbClient,
-	threadId: string,
-): Promise<TediEmailMessageWithAttachments | null> {
-	const rows = await db
+	messages: TediEmailMessage[],
+): Promise<TediEmailMessageWithAttachments[]> {
+	if (!messages.length) return [];
+	const attachments = await db
 		.select()
-		.from(tediEmailMessages)
-		.where(eq(tediEmailMessages.threadId, threadId))
-		.orderBy(desc(tediEmailMessages.createdAt))
-		.limit(1);
-	const message = rows[0];
-	if (!message) return null;
-	return {
+		.from(tediEmailAttachments)
+		.where(
+			anyIds(
+				db,
+				tediEmailAttachments.messageId,
+				messages.map((message) => message.id),
+			),
+		)
+		.orderBy(tediEmailAttachments.createdAt);
+	const byMessage = new Map<string, typeof attachments>();
+	for (const attachment of attachments) {
+		const group = byMessage.get(attachment.messageId) ?? [];
+		group.push(attachment);
+		byMessage.set(attachment.messageId, group);
+	}
+	return messages.map((message) => ({
 		...normalizeStoredMessage(message),
-		attachments: await getTediEmailAttachmentsForMessage(db, message.id),
-	};
+		attachments: byMessage.get(message.id) ?? [],
+	}));
 }
 
 export async function getTediEmailThread(
@@ -169,12 +202,7 @@ export async function getTediEmailThread(
 		.orderBy(tediEmailMessages.createdAt);
 	return {
 		thread: normalizeStoredThread(thread),
-		messages: await Promise.all(
-			messages.map(async (message) => ({
-				...normalizeStoredMessage(message),
-				attachments: await getTediEmailAttachmentsForMessage(db, message.id),
-			})),
-		),
+		messages: await attachMessages(db, messages),
 	};
 }
 
