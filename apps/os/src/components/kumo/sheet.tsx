@@ -17,8 +17,10 @@ const sheetSizeClasses: Record<SheetSize, string> = {
 	"2xl": "sm:max-w-2xl",
 };
 
-// Kumo does not currently ship a drawer/sheet primitive. Keep Base UI's Dialog
-// behavior and style the drawer with Kumo semantic tokens.
+// Kumo does ship a Drawer primitive (`@cloudflare/kumo/primitives/drawer`),
+// which kumo/dialog.tsx already composes — but it is a bottom-anchored
+// swipe-to-dismiss surface, while Sheet anchors to any edge. Keep Base UI's
+// Dialog behavior and style the drawer with Kumo semantic tokens.
 function Sheet(props: SheetPrimitive.Root.Props) {
 	return <SheetPrimitive.Root {...props} />;
 }

@@ -3,7 +3,9 @@ import { Skeleton } from "@/components/kumo/skeleton";
 /**
  * The one loading recipe for list surfaces: grey blocks in the geometry of the
  * rows they replace. `rowClassName` sets the row height (defaults to the
- * standard 56px list row).
+ * standard 56px list row). Rows stay on `Skeleton`, the OS adapter over Kumo's
+ * `SkeletonLine`, so the list draws the same shimmer as every other loading
+ * state.
  */
 export function ListSkeleton({
 	rows = 3,

@@ -45,7 +45,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import { Input } from "@/components/kumo/input";
-import { ListSkeleton } from "@/components/list-skeleton";
+import { SidebarLoading } from "@/components/kumo/sidebar";
 import { osApi } from "@/lib/api";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import {
@@ -592,7 +592,7 @@ export function ChatSidebar({
 			onSelect={onSelect}
 			placeholder={
 				conversations.isPending || messageSearch.isFetching ? (
-					<ListSkeleton rows={5} rowClassName="h-10" />
+					<SidebarLoading label="Loading conversations" />
 				) : undefined
 			}
 			query={search}

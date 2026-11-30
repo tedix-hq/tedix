@@ -1,27 +1,39 @@
+import { SkeletonLine } from "@cloudflare/kumo/components/loader";
 import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils";
 
 /*
- * Generic geometry adapter. The shimmer is genuinely Kumo's, but it arrives as
- * a stylesheet rule rather than an import: `.skeleton` and its `@keyframes
- * skeleton` live in `@cloudflare/kumo/styles/kumo.css`, which the OS loads via
- * the `@cloudflare/kumo/styles/tailwind` import in `src/kumo-tedix.css`. That
- * rule is unlayered, so its `background` shorthand paints the sweep and resets
- * the layered `bg-kumo-fill` utility to transparent. Preserve Kumo's
- * theme-adaptive fill token as an inline longhand underneath the gradient;
- * callers can still override it through `style`. Nothing here to import — do
- * not "fix" this file by reaching for a Kumo component that does not exist.
- * The app-wide `prefers-reduced-motion` block in `src/styles.css` stops the
- * sweep, which is why no `motion-reduce` utility appears below.
+ * Generic block adapter over Kumo's own skeleton. `SkeletonLine`
+ * (`@cloudflare/kumo/components/loader`; a `sketch` variant draws wireframe
+ * strokes) renders `.skeleton-line` — the recessed fill plus sliding-shimmer
+ * `::after` that Kumo's other loading states (Select, Breadcrumbs,
+ * `Sidebar.Loading`) share. The component forwards only `className` and
+ * randomizes width (30–100%) and shimmer timing for prose-mimicking rows,
+ * while OS callers pass block geometry plus `aria-*`/`role`/`style` props, so
+ * the carrier keeps the `ComponentProps<"div">` contract and a pinned
+ * full-width SkeletonLine paints the block inside it: `flex-1` stretches it
+ * to the caller's `h-*`/`size-*` on the carrier and `rounded-[inherit]` hands
+ * it the carrier's radius. `bg-kumo-fill` is a utilities-layer override of
+ * `.skeleton-line`'s neutral base fill, keeping the theme-adaptive token
+ * without the inline-longhand shim the stylesheet-only adapter needed. The
+ * app-wide `prefers-reduced-motion` block in `src/styles.css` still stops the
+ * sweep. For nav-shaped placeholders `Sidebar.Loading` composes these rows
+ * already — see `chat-sidebar.tsx`.
  */
 function Skeleton({ className, style, ...props }: ComponentProps<"div">) {
 	return (
 		<div
 			data-slot="skeleton"
-			className={cn("skeleton rounded-lg bg-kumo-fill", className)}
-			style={{ backgroundColor: "var(--color-kumo-fill)", ...style }}
+			className={cn("flex flex-col rounded-lg", className)}
+			style={style}
 			{...props}
-		/>
+		>
+			<SkeletonLine
+				className="w-full flex-1 rounded-[inherit] bg-kumo-fill"
+				minWidth={100}
+				maxWidth={100}
+			/>
+		</div>
 	);
 }
 
