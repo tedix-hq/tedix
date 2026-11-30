@@ -24,14 +24,23 @@ export async function readConversationSessionPolicyLayer(
 		organizationId: string;
 		conversationId: string | undefined;
 		targetTediId: string | null | undefined;
+		/** Rows the workspace pilot already read after the grant check. */
+		projectedPolicies?: Awaited<
+			ReturnType<typeof listConversationSessionPolicies>
+		>;
 	},
 ): Promise<DispatchPolicyLayer | null> {
 	if (!input.conversationId || !input.targetTediId) return null;
 	try {
-		const rows = await listConversationSessionPolicies(db, {
-			organizationId: input.organizationId,
-			conversationId: input.conversationId,
-		});
+		const now = new Date().toISOString();
+		const rows = input.projectedPolicies
+			? input.projectedPolicies.filter(
+					(row) => !row.expiresAt || row.expiresAt > now,
+				)
+			: await listConversationSessionPolicies(db, {
+					organizationId: input.organizationId,
+					conversationId: input.conversationId,
+				});
 		const scopeKey = delegationSessionScopeKey(input.targetTediId);
 		const match = rows.find(
 			(row) => row.scopeKey === scopeKey && row.effect === "allow",

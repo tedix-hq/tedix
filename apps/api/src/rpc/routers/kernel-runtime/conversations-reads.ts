@@ -145,15 +145,23 @@ export const listConversationCapabilitiesRoute =
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
+			const conversation = await ensureHomeConversationAccess(context, {
 				conversationId: input.conversationId,
 				organizationId,
 				required: "read",
 			});
-			const references = await listConversationCapabilities(context.db, {
-				organizationId,
-				conversationId: input.conversationId,
-			});
+			const projection = await readWorkspaceConversationProjection(
+				context,
+				conversation,
+				false,
+				true,
+			);
+			const references =
+				projection?.policy?.capabilities ??
+				(await listConversationCapabilities(context.db, {
+					organizationId,
+					conversationId: input.conversationId,
+				}));
 			const capabilities = await Promise.all(
 				references.map(async (reference) => {
 					const capability = await getCapabilityByIdForOrganization(

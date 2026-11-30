@@ -177,7 +177,12 @@ export class InternalEntrypoint
 	}
 	readKernelConversationProjection(
 		scope: WorkspaceScope,
-		input: { conversationId: string; userId: string; includePins: boolean },
+		input: {
+			conversationId: string;
+			userId: string;
+			includePins: boolean;
+			includePolicy?: boolean;
+		},
 	) {
 		if (
 			this.env.WORKSPACE_CONVERSATION_PILOT !==

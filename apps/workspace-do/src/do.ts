@@ -60,7 +60,10 @@ import { listConversationArtifactPins } from "@tedix/db/queries/conversation-art
 import { listKernelConversationGrants } from "@tedix/db/queries/kernel-conversation-access";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
+import { listConversationCapabilities } from "@tedix/db/queries/conversation-capabilities";
+import { listConversationSessionPolicies } from "@tedix/db/queries/conversation-session-policies";
 import {
+	dropConversationPolicyProjection,
 	storeConversationProjection,
 	type ConversationProjection,
 } from "./conversation-projection";
@@ -2273,7 +2276,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	async readKernelConversationProjection(
 		scope: WorkspaceScope,
-		input: { conversationId: string; userId: string; includePins: boolean },
+		input: {
+			conversationId: string;
+			userId: string;
+			includePins: boolean;
+			includePolicy?: boolean;
+		},
 	): Promise<ConversationProjection | "disabled" | null> {
 		if (
 			this.env.WORKSPACE_CONVERSATION_PILOT !==
@@ -2292,8 +2300,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				if (
 					conversation?.workspaceId !== scope.workspaceId ||
 					conversation.deletedAt
-				)
+				) {
+					dropConversationPolicyProjection(this.#store, input.conversationId);
 					return null;
+				}
 				const pins = input.includePins
 					? await listConversationArtifactPins(db, { ...key, limit: 201 })
 					: undefined;
@@ -2307,14 +2317,27 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						!grants.some(
 							(grant) => grant.granteeDescopeUserId === input.userId,
 						))
-				)
+				) {
+					dropConversationPolicyProjection(this.#store, input.conversationId);
 					return null;
+				}
 				const role = await readWorkspaceRuntimeRole(
 					coreQueryDb(this.env),
 					scope,
 					{ actorKind: "user", actorId: input.userId },
 				);
-				if (!operationAllowed(role, "app.chat")) return null;
+				if (!operationAllowed(role, "app.chat")) {
+					dropConversationPolicyProjection(this.#store, input.conversationId);
+					return null;
+				}
+				// Capabilities and session policies are read only after grant and role
+				// passed, from the same authoritative rows the API reads.
+				const policy = input.includePolicy
+					? {
+							capabilities: await listConversationCapabilities(db, key),
+							sessionPolicies: await listConversationSessionPolicies(db, key),
+						}
+					: undefined;
 				if (
 					pins &&
 					(pins.length > 200 ||
@@ -2322,7 +2345,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				)
 					throw new Error("Conversation pins exceed the workspace pilot limit");
 				return this.ctx.storage.transactionSync(() =>
-					storeConversationProjection(this.#store, { conversation, pins }),
+					storeConversationProjection(this.#store, {
+						conversation,
+						pins,
+						policy,
+					}),
 				);
 			}),
 		);
@@ -7626,7 +7653,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 export interface WorkspaceRpc extends DocumentTransferRuntime {
 	readKernelConversationProjection(
 		scope: WorkspaceScope,
-		input: { conversationId: string; userId: string; includePins: boolean },
+		input: {
+			conversationId: string;
+			userId: string;
+			includePins: boolean;
+			includePolicy?: boolean;
+		},
 	): Promise<ConversationProjection | "disabled" | null>;
 	readOwnSchemaVersion(): {
 		objectId: string;
