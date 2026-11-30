@@ -2192,6 +2192,10 @@
 		{
 			"name": "20261130093804_work_attempt_outcomes/migration.sql",
 			"sha256": "2c061c3b5882e59ea95da186c200a58e85c46f3d720963921aec086439012b8a"
+		},
+		{
+			"name": "20261130171535_workspace-deletion-receipts/migration.sql",
+			"sha256": "df72eb351edf17d6e18f00410637e60a37296651f5f5ac8000b64300b1c787df"
 		}
 	]
 }

@@ -31,18 +31,6 @@ export async function deleteObjectWorkspaceDocuments(
 	return true;
 }
 
-export async function deleteOrganizationWorkspaceDocuments(
-	db: DbQueryClient,
-	organizationId: string,
-) {
-	for await (const scope of organizationWorkspaceDeletionScopes(
-		db,
-		organizationId,
-	)) {
-		await deleteObjectWorkspaceDocuments(db, scope);
-	}
-}
-
 export async function* organizationWorkspaceDeletionScopes(
 	db: DbQueryClient,
 	organizationId: string,

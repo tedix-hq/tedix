@@ -1,6 +1,8 @@
 /** Organization offboarding lifecycle: cancel, delete and syncFromDescope. */
-import { inventoryOwnerDeletion } from "../../services/deletion-inventory";
-import { deleteOrganizationWorkspaceDocuments } from "../../services/workspace-document-delete";
+import {
+	deleteOrganizationWorkspaceDocuments,
+	inventoryOwnerDeletion,
+} from "../../services/deletion-inventory";
 
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { assertDescopeOk } from "@tedix/auth/descope";
@@ -9,7 +11,6 @@ import { getDescopeManagement } from "../../lib/descope-management";
 import { deleteAllAppRelations } from "@tedix/auth/fga";
 import { descopeIssuer } from "@tedix/auth/principal-identity";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { deleteApp, getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { deleteMcpServerRegistration } from "../../lib/provider-facts-cache";
@@ -274,10 +275,7 @@ export const deleteOrganizationContract = authedOrganizationsOs.delete
 			return { success: true as const };
 		}
 
-		await deleteOrganizationWorkspaceDocuments(
-			coreQueryDb(context.env),
-			organizationId,
-		);
+		await deleteOrganizationWorkspaceDocuments(context.env, organizationId);
 
 		// Keep retirement retryable until the linked tenant is deleted.
 		if (org.descopeTenantId) {

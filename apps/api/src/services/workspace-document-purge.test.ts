@@ -4,6 +4,10 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
+	deletionInventorySources,
+	workspaceDeletionReceipts,
+} from "@tedix/db/schema/deletion-inventory";
+import {
 	osWorkspaces,
 	osWorkspaceResources,
 	osCollaborationProposals,
@@ -29,10 +33,8 @@ import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { createOsOutput } from "./workspace-output-storage";
-import {
-	deleteWorkspaceWithDocuments,
-	deleteOrganizationWorkspaceDocuments,
-} from "./workspace-document-delete";
+import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
+import { deleteOrganizationWorkspaceDocuments } from "./deletion-inventory";
 import { purgeArchivedOsItems } from "./os-archived-purge";
 import { userContext } from "../rpc/routers/__tests__/os-workspaces-env";
 import { createRouterClient } from "@orpc/server";
@@ -61,6 +63,8 @@ function fixture() {
 			osGadgets,
 			auditEvents,
 			userConfigs,
+			deletionInventorySources,
+			workspaceDeletionReceipts,
 		),
 	);
 	const binding = createD1Facade(sql);
@@ -263,12 +267,15 @@ it("organization deletion retries serially across private owners and leaves othe
 		},
 	);
 	await expect(
-		deleteOrganizationWorkspaceDocuments(f.db, "org-1"),
+		deleteOrganizationWorkspaceDocuments(f.context.env, "org-1"),
 	).rejects.toThrow("object unavailable");
 	expect(calls).toEqual(["a", "b"]);
 	expect(f.ids("os_outputs")).toEqual(["doc-b", "doc-foreign"]);
-	await deleteOrganizationWorkspaceDocuments(f.db, "org-1");
-	expect(calls).toEqual(["a", "b", "a", "b"]);
+	const [firstReceipt] = await f.db.select().from(workspaceDeletionReceipts);
+	expect(firstReceipt?.workspaceId).toBe("a");
+	await f.seed("new");
+	await deleteOrganizationWorkspaceDocuments(f.context.env, "org-1");
+	expect(calls).toEqual(["a", "b", "b", "new"]);
 	expect(f.ids("os_outputs")).toEqual(["doc-foreign"]);
 	expect(f.ids("os_output_revisions")).toEqual(["rev-foreign"]);
 	expect(f.ids("os_workspace_resources")).toEqual(["resource-foreign"]);
@@ -285,7 +292,7 @@ it("organization cleanup preserves documents and index when the store is unavail
 	f.state.active = false;
 	const query = vi.spyOn(f.runtime, "outputQuery");
 	await expect(
-		deleteOrganizationWorkspaceDocuments(f.db, "org-1"),
+		deleteOrganizationWorkspaceDocuments(f.context.env, "org-1"),
 	).rejects.toThrow("store is unavailable");
 	expect(query.mock.calls.map(([, operation]) => operation.op)).toEqual([
 		"purge",

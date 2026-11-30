@@ -24,7 +24,8 @@ const mocks = vi.hoisted(() => ({
 	deleteOrganizationWorkspaceDocuments: vi.fn(),
 }));
 
-vi.mock("../../services/workspace-document-delete", () => ({
+vi.mock("../../services/deletion-inventory", async (load) => ({
+	...(await load<typeof import("../../services/deletion-inventory")>()),
 	deleteOrganizationWorkspaceDocuments:
 		mocks.deleteOrganizationWorkspaceDocuments,
 }));

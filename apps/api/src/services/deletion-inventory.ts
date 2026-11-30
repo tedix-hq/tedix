@@ -9,7 +9,9 @@ import { createDbSession, getLogStores } from "@tedix/db/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	readDeletionInventorySources,
+	readWorkspaceDeletionReceipts,
 	recordDeletionInventorySource,
+	recordWorkspaceDeletionReceipt,
 } from "@tedix/db/queries/deletion-inventory";
 import { readLogPartition } from "@tedix/db/queries/log-partitions";
 import { listRowDependents } from "@tedix/db/queries/row-dependents";
@@ -17,7 +19,10 @@ import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../rpc/orpc";
-import { organizationWorkspaceDeletionScopes } from "./workspace-document-delete";
+import {
+	deleteObjectWorkspaceDocuments,
+	organizationWorkspaceDeletionScopes,
+} from "./workspace-document-delete";
 
 type SourceContents = Pick<DeletionInventorySourceResult, "targets"> &
 	Partial<Pick<DeletionInventorySourceResult, "unresolved">>;
@@ -186,6 +191,66 @@ async function logsInventory(
 	};
 }
 
+async function workspaceInventory(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<SourceContents> {
+	const targets: DeletionInventoryTarget[] = [];
+	for await (const { workspaceId } of organizationWorkspaceDeletionScopes(
+		db,
+		organizationId,
+	)) {
+		targets.push({ kind: "workspace-do", workspaceId });
+	}
+	return { targets };
+}
+
+export async function deleteOrganizationWorkspaceDocuments(
+	env: BaseContext["env"],
+	organizationId: string,
+) {
+	const ledger = createDbSession(env.DB, null, "first-primary").db;
+	const core = coreQueryDb(env);
+	// Refresh the directory on retry to pick up workspaces created since an
+	// earlier pass. Per-workspace receipts survive the new inventory snapshot.
+	const operationId = crypto.randomUUID();
+	const {
+		sources: [workspaces],
+	} = await persistDeletionInventory(
+		ledger,
+		{ kind: "organization", organizationId },
+		operationId,
+		{ workspaces: () => workspaceInventory(core, organizationId) },
+	);
+	if (
+		!workspaces ||
+		workspaces.status !== "recorded" ||
+		workspaces.unresolved.length
+	) {
+		throw new Error(
+			"Workspace deletion inventory is incomplete. Retry retirement.",
+		);
+	}
+	const completed = new Set(
+		(await readWorkspaceDeletionReceipts(ledger, organizationId)).map(
+			({ workspaceId }) => workspaceId,
+		),
+	);
+	for (const target of workspaces.targets) {
+		if (target.kind !== "workspace-do")
+			throw new Error("Unexpected workspace deletion target");
+		const { workspaceId } = target;
+		if (completed.has(workspaceId)) continue;
+		await deleteObjectWorkspaceDocuments(core, { organizationId, workspaceId });
+		await recordWorkspaceDeletionReceipt(ledger, {
+			organizationId,
+			workspaceId,
+			operationId,
+			completedAt: new Date().toISOString(),
+		});
+	}
+}
+
 export function inventoryOwnerDeletion(
 	context: BaseContext,
 	owner: DeletionInventoryOwner,
@@ -235,16 +300,8 @@ export function inventoryOwnerDeletion(
 
 	const { organizationId } = owner;
 	return persistDeletionInventory(ledger, owner, operationId, {
-		workspaces: async () => {
-			const targets: DeletionInventoryTarget[] = [];
-			for await (const { workspaceId } of organizationWorkspaceDeletionScopes(
-				coreQueryDb(context.env),
-				organizationId,
-			)) {
-				targets.push({ kind: "workspace-do", workspaceId });
-			}
-			return { targets };
-		},
+		workspaces: () =>
+			workspaceInventory(coreQueryDb(context.env), organizationId),
 		"tedi-storage": async () => {
 			const tedis = await getTedisByOrganization(context.db, organizationId, {
 				includeRetired: true,

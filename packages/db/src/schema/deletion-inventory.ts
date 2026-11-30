@@ -36,3 +36,17 @@ export const deletionInventorySources = sqliteTable(
 		}),
 	],
 );
+
+/** Kept on platform D1 alongside the inventory, independent of core placement. */
+export const workspaceDeletionReceipts = sqliteTable(
+	"workspace_deletion_receipts",
+	{
+		organizationId: text("organization_id").notNull(),
+		workspaceId: text("workspace_id").notNull(),
+		operationId: text("operation_id").notNull(),
+		completedAt: text("completed_at").notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.organizationId, table.workspaceId] }),
+	],
+);

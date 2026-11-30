@@ -4,7 +4,10 @@ import type {
 	DeletionInventorySourceResult,
 } from "@tedix/api-contract/schemas/deletion-inventory";
 import type { DbQueryClient } from "../query-client";
-import { deletionInventorySources as sources } from "../schema/deletion-inventory";
+import {
+	deletionInventorySources as sources,
+	workspaceDeletionReceipts as receipts,
+} from "../schema/deletion-inventory";
 
 interface InventoryOperation {
 	owner: DeletionInventoryOwner;
@@ -67,4 +70,21 @@ export async function recordDeletionInventorySource(
 			set: { status: result.status, result },
 			setWhere: eq(sources.status, "retryable"),
 		});
+}
+
+export async function readWorkspaceDeletionReceipts(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return db
+		.select({ workspaceId: receipts.workspaceId })
+		.from(receipts)
+		.where(eq(receipts.organizationId, organizationId));
+}
+
+export async function recordWorkspaceDeletionReceipt(
+	db: DbQueryClient,
+	receipt: typeof receipts.$inferInsert,
+) {
+	await db.insert(receipts).values(receipt).onConflictDoNothing();
 }
