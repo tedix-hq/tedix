@@ -950,6 +950,15 @@ const STARTER_PROMPTS: readonly Starter[] = [
 	},
 ];
 
+type ThreadPosition = {
+	top: number;
+	turnId?: string;
+	offset?: number;
+};
+
+// Missing entries follow the end, including when a new conversation opens.
+const threadPositions = new Map<string, ThreadPosition>();
+
 function Thread({
 	workspaceId,
 	conversationId,
@@ -1003,7 +1012,9 @@ function Thread({
 	const scroller = useRef<HTMLDivElement | null>(null);
 	const stick = useRef(true);
 	const [atLatest, setAtLatest] = useState(true);
-	const shownConversation = useRef(conversationId);
+	const threadKey = JSON.stringify([workspaceId, conversationId]);
+	const positioned = useRef<string | null>(null);
+	const lastPendingId = useRef<string | undefined>(undefined);
 	const launches = new Set(
 		turns.flatMap((turn) => [...launchedRuns(turn).keys()]),
 	);
@@ -1016,32 +1027,65 @@ function Thread({
 		reports.set(id, [...(reports.get(id) ?? []), turn]);
 		return false;
 	});
-	const scrollToLatest = (behavior: ScrollBehavior) => {
-		const node = scroller.current;
-		if (!node) return;
-		if (typeof node.scrollTo === "function")
-			node.scrollTo({ top: node.scrollHeight, behavior });
-		else node.scrollTop = node.scrollHeight;
-	};
 	// Before paint, so a thread never shows its top and then jumps down. It
 	// follows new output only while the person is already at the bottom.
 	useLayoutEffect(() => {
-		if (shownConversation.current !== conversationId) {
-			shownConversation.current = conversationId;
+		const node = scroller.current;
+		if (!node || catchingUp) return;
+		const opening = positioned.current !== threadKey;
+		const pendingId = pendingSend?.clientTurnId;
+		const sent = pendingId !== undefined && lastPendingId.current !== pendingId;
+		lastPendingId.current = pendingId;
+		if (opening) {
+			positioned.current = threadKey;
+			const position = threadPositions.get(threadKey);
+			stick.current = position === undefined;
+			if (position) {
+				const row = Array.from(
+					node.querySelectorAll("[data-chat-turn-id]"),
+				).find(
+					(element) =>
+						element.getAttribute("data-chat-turn-id") === position.turnId,
+				);
+				node.scrollTop =
+					row && position.offset !== undefined
+						? node.scrollTop +
+							row.getBoundingClientRect().top -
+							node.getBoundingClientRect().top +
+							position.offset
+						: position.top;
+			}
+			setAtLatest(stick.current);
+		} else if (sent) {
 			stick.current = true;
 			setAtLatest(true);
 		}
-		if (stick.current) scrollToLatest("auto");
+		if (stick.current) node.scrollTop = node.scrollHeight;
 	});
 	return (
 		<div className="workspace-chat-thread-frame">
 			<div
 				className="workspace-chat-thread"
+				key={threadKey}
 				onScroll={(event) => {
+					if (positioned.current !== threadKey || catchingUp) return;
 					const node = event.currentTarget;
 					stick.current =
 						node.scrollHeight - node.scrollTop - node.clientHeight < 48;
 					setAtLatest(stick.current);
+					if (stick.current) {
+						threadPositions.delete(threadKey);
+					} else {
+						const top = node.getBoundingClientRect().top;
+						const row = Array.from(
+							node.querySelectorAll("[data-chat-turn-id]"),
+						).find((element) => element.getBoundingClientRect().bottom > top);
+						threadPositions.set(threadKey, {
+							top: node.scrollTop,
+							turnId: row?.getAttribute("data-chat-turn-id") ?? undefined,
+							offset: row ? top - row.getBoundingClientRect().top : undefined,
+						});
+					}
 				}}
 				ref={scroller}
 			>
@@ -1148,7 +1192,8 @@ function Thread({
 					onClick={() => {
 						stick.current = true;
 						setAtLatest(true);
-						scrollToLatest("smooth");
+						const node = scroller.current;
+						if (node) node.scrollTop = node.scrollHeight;
 					}}
 					size="sm"
 					variant="secondary"
@@ -1285,6 +1330,7 @@ function TurnView({
 	return (
 		<article
 			className="workspace-chat-turn"
+			data-chat-turn-id={turn.turnId}
 			data-status={turn.status}
 			data-testid="workspace-chat-turn"
 		>
