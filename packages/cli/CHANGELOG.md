@@ -3,6 +3,19 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.41.0 (2026-11-30)
+
+### Minor Changes
+
+- Set a Work Item's review policy with `work create` or `work accept`, and see whether it is handed in for review in `work context`.
+- Change a Work Item's title, description, done-when, risk or priority with `tedix work edit <id>`. Owners can change the done-when of accepted Work; `work accept` with a different done-when on accepted Work now refuses and points to `work edit`. `work comment <epic-id>` posts on an epic.
+
+### Patch Changes
+
+- Independent checks now return a verdict (pass, fail or cannot_judge) instead of a run outcome, so a review can complete the Work it checks.
+- A runner that is the only one on the machine can review its own Work in a fresh session. Reviews still prefer a different model when one is available.
+- The connection check now confirms that a fresh Claude Code or Codex session loads Tedix's code tool before it reports success.
+
 ## 0.40.0 (2026-11-30)
 
 ### Minor Changes
