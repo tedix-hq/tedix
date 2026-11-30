@@ -60,6 +60,7 @@ export const resolveToolGatewaySecret = mcpOrAuthOs.resolveToolGatewaySecret
 					ErrorCodes.NOT_FOUND,
 					`Organization ${input.organizationId} not found`,
 				);
+			const organizationId = org.id;
 
 			// Another tenant's credential is never released: non-platform callers
 			// must forward the owner organization itself.
@@ -67,7 +68,7 @@ export const resolveToolGatewaySecret = mcpOrAuthOs.resolveToolGatewaySecret
 				const callerOrganizationId =
 					context.organizationId ??
 					(await resolveServiceBindingOrganizationId(context));
-				if (callerOrganizationId !== org.id)
+				if (callerOrganizationId !== organizationId)
 					throw createError(
 						ErrorCodes.FORBIDDEN,
 						"Organization access denied for this resource",
@@ -79,7 +80,7 @@ export const resolveToolGatewaySecret = mcpOrAuthOs.resolveToolGatewaySecret
 				!pack ||
 				pack.slug !== TOOL_GATEWAY_POLICY_SLUG ||
 				pack.scope !== "organization" ||
-				pack.organizationId !== org.id
+				pack.organizationId !== organizationId
 			)
 				throw createError(
 					ErrorCodes.NOT_FOUND,
@@ -104,7 +105,7 @@ export const resolveToolGatewaySecret = mcpOrAuthOs.resolveToolGatewaySecret
 				);
 			const secret = await getOrgSecret(
 				context.db,
-				org.id,
+				organizationId,
 				policy.auth.credentialRef,
 			);
 			if (!secret)
@@ -114,7 +115,7 @@ export const resolveToolGatewaySecret = mcpOrAuthOs.resolveToolGatewaySecret
 				);
 			const credential = await decryptSecret(
 				masterKey,
-				org.id,
+				organizationId,
 				secret.encryptedValue,
 			);
 			return { credential };
