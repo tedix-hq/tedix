@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { osQueryKeys } from "@/lib/os-query-options";
+import { refreshWorkspaceItems } from "@/lib/workspace-item-archive";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 
 /** A file one approved change saved. Revision 1 means the change created it. */
@@ -128,7 +128,7 @@ export function ReplyApprovalActions({
 		// Newest first, so a file changed twice by one reply ends where it began.
 		for (const change of [...changes].reverse())
 			results.push(await undoChange(change));
-		await queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
+		await refreshWorkspaceItems(queryClient);
 		setUndoing(false);
 		setSummary(undoSummary(results));
 	};

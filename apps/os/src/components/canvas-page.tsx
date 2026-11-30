@@ -43,6 +43,7 @@ import {
 	Suspense,
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useMemo,
 	useRef,
 	useState,
@@ -53,6 +54,7 @@ import { AppReviewRounds } from "@/components/app-review-rounds";
 import { CanvasProposals } from "@/components/canvas-proposals";
 import { CanvasPresence } from "@/components/canvas-presence";
 import { CanvasResourceRail } from "@/components/canvas-resource-rail";
+import { useOutputArchiveAction } from "@/components/output-file-actions";
 import {
 	CANVAS_WORKPIECE_PANEL_ID,
 	CanvasWorkpieceTabs,
@@ -158,6 +160,11 @@ import {
 } from "@/lib/output-editor-attach";
 import { canEditOutputs, outputIdFromHref } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import {
+	reportUnavailableWorkspaceItem,
+	WORKSPACE_ITEM_ARCHIVED,
+	type WorkspaceArchiveTarget,
+} from "@/lib/workspace-item-archive";
 import { useLiveWorkspace } from "@/lib/use-live-workspace";
 import { useWorkspacePresence } from "@/lib/workspace-presence";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
@@ -613,18 +620,23 @@ function useCanvasPanelResize({
 
 export function nextCanvasDocAfterClose(
 	opened: readonly CanvasWorkpieceSelection[],
-	closingKey: string,
+	closing: string | ReadonlySet<string>,
 	selectedKey: string | null,
 ): CanvasWorkpieceSelection | null {
-	if (selectedKey !== closingKey) {
+	const isClosing = (key: string) =>
+		typeof closing === "string" ? key === closing : closing.has(key);
+	if (!selectedKey || !isClosing(selectedKey)) {
 		return opened.find((doc) => canvasDocKey(doc) === selectedKey) ?? null;
 	}
 	const closingIndex = opened.findIndex(
-		(doc) => canvasDocKey(doc) === closingKey,
+		(doc) => canvasDocKey(doc) === selectedKey,
 	);
-	const remaining = opened.filter((doc) => canvasDocKey(doc) !== closingKey);
+	const stays = (doc: CanvasWorkpieceSelection) =>
+		!isClosing(canvasDocKey(doc));
 	return (
-		remaining[Math.min(Math.max(closingIndex, 0), remaining.length - 1)] ?? null
+		opened.slice(Math.max(0, closingIndex)).find(stays) ??
+		opened.findLast(stays) ??
+		null
 	);
 }
 
@@ -824,6 +836,18 @@ function WorkspaceBreadcrumbTitle({
 			{item.title}
 		</span>
 	);
+}
+
+function archiveMatchesDoc(
+	item: WorkspaceArchiveTarget,
+	doc: CanvasWorkpieceSelection,
+) {
+	return doc.type === "gadget"
+		? doc.id === item.gadgetId
+		: doc.type === "output" &&
+				(doc.id === item.outputId ||
+					(item.outputId === undefined &&
+						doc.linkedGadgetId === item.gadgetId));
 }
 
 export function CanvasPage({
@@ -1123,6 +1147,13 @@ export function CanvasPage({
 		(workspace) => workspace.id === requestedWorkspaceId,
 	);
 	const workspaceId = selectedWorkspace?.id ?? null;
+	const operationalContext = useOsOperationalContext();
+	const canAttachEditor = canEditOutputs(
+		operationalContext.data?.authority.permissions,
+	);
+	const workspaceRole = useWorkspaceRole(workspaceId);
+	const chatViewOnly = workspaceRole === "use";
+	const canAuthorWorkspace = canAttachEditor && workspaceRole === "build";
 	useLiveWorkspace(
 		workspaceId,
 		selectedDoc?.type === "repository" ? null : selectedDoc,
@@ -1181,9 +1212,14 @@ export function CanvasPage({
 		if (workspaceId) recordWorkspaceVisit(workspaceId);
 	}, [workspaceId]);
 
+	// Archive can come from another session that shares no chat stream.
+	const itemListRefresh = openedDocs.some((doc) => doc.type !== "repository")
+		? 30_000
+		: false;
 	const gadgets = useQuery({
 		...canvasGadgetsQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,
+		refetchInterval: itemListRefresh,
 	});
 	const appNavigation = useQueries({
 		queries:
@@ -1206,6 +1242,7 @@ export function CanvasPage({
 	const outputs = useQuery({
 		...canvasOutputsQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,
+		refetchInterval: itemListRefresh,
 	});
 	const outputLibrary = useQuery({
 		...canvasOutputLibraryQueryOptions(workspaceId ?? ""),
@@ -1384,11 +1421,163 @@ export function CanvasPage({
 		},
 	});
 
+	// Remember the file/editor pairing before either live list removes it.
+	const knownWorkpieces = useRef(new Map<string, WorkspaceArchiveTarget>());
+	const knownWorkspace = useRef(workspaceId);
+	const searchBeingReplaced = useRef<CanvasSearch | null>(null);
+	const removeUnavailableDocs = (
+		matches: (doc: CanvasWorkpieceSelection) => boolean,
+	) => {
+		const current = openedDocsRef.current;
+		const remaining = current.filter((doc) => !matches(doc));
+		const requestedGone = requestedDoc !== null && matches(requestedDoc);
+		if (!requestedGone && remaining.length === current.length) return false;
+		openedDocsRef.current = remaining;
+		setOpenedDocs(remaining);
+		const selectedGone = selectedDoc !== null && matches(selectedDoc);
+		if (!requestedGone && !selectedGone) {
+			writeCanvasSearch(
+				{ ...canvasSearch, workpieces: canvasDocsSearchValue(remaining) },
+				true,
+			);
+			return true;
+		}
+		searchBeingReplaced.current = canvasSearch;
+		const closing = new Set(current.filter(matches).map(canvasDocKey));
+		if (requestedGone) closing.add(canvasDocKey(requestedDoc));
+		const previous = selectedDoc ?? requestedDoc;
+		const next = nextCanvasDocAfterClose(
+			current,
+			closing,
+			previous ? canvasDocKey(previous) : null,
+		);
+		selectionRequestRef.current += 1;
+		cancelPendingClose();
+		setSelectedDoc(next);
+		setMissingWorkpiece(null);
+		setWorkpieceMode("workpiece");
+		setFocusMode(false);
+		setResourceRailOpen(false);
+		setMobilePane(next ? "workpiece" : "chat");
+		if (!next) primaryWorkpieceWorkspaceRef.current = workspaceId;
+		writeCanvasSearch(
+			next
+				? {
+						workpiece: canvasDocKey(next),
+						workpieces: canvasDocsSearchValue(remaining),
+						pane: "workpiece",
+					}
+				: { pane: "chat" },
+			true,
+		);
+		return true;
+	};
+	const onLocalArchive = useEffectEvent((item: WorkspaceArchiveTarget) => {
+		if (item.workspaceId !== workspaceId || !workspaceId) return;
+		const gadgetId =
+			item.gadgetId ??
+			(item.outputId ? linkedOutputEditors.get(item.outputId) : undefined);
+		removeUnavailableDocs(
+			(doc) =>
+				archiveMatchesDoc(gadgetId ? { ...item, gadgetId } : item, doc) ||
+				(doc.type === "gadget" &&
+					item.outputId !== undefined &&
+					knownWorkpieces.current.get(canvasDocKey(doc))?.outputId ===
+						item.outputId),
+		);
+	});
+	useEffect(() => {
+		const handleArchive = (event: Event) =>
+			onLocalArchive((event as CustomEvent<WorkspaceArchiveTarget>).detail);
+		window.addEventListener(WORKSPACE_ITEM_ARCHIVED, handleArchive);
+		return () =>
+			window.removeEventListener(WORKSPACE_ITEM_ARCHIVED, handleArchive);
+	}, []);
+
+	const reconcileUnavailableDocs = useEffectEvent(() => {
+		if (knownWorkspace.current !== workspaceId) {
+			knownWorkspace.current = workspaceId;
+			knownWorkpieces.current.clear();
+		}
+		if (!workspaceId) return false;
+		const gone = new Map<string, WorkspaceArchiveTarget>();
+		const known = knownWorkpieces.current;
+		for (const doc of [
+			...openedDocsRef.current,
+			...(requestedDoc ? [requestedDoc] : []),
+		]) {
+			if (doc.type === "repository") continue;
+			const key = canvasDocKey(doc);
+			const previous = known.get(key);
+			const outputId =
+				doc.type === "output"
+					? doc.id
+					: ([...linkedOutputEditors].find(
+							([, editorId]) => editorId === doc.id,
+						)?.[0] ?? previous?.outputId);
+			const output = outputs.data?.items.find((item) => item.id === outputId);
+			const gadget =
+				doc.type === "gadget"
+					? gadgets.data?.items.find((item) => item.id === doc.id)
+					: undefined;
+			const outputGone =
+				outputId !== undefined &&
+				(output?.status === "archived" ||
+					(!output && outputs.data && !outputs.data.truncated));
+			const gadgetGone =
+				doc.type === "gadget" &&
+				!gadget &&
+				gadgets.data &&
+				!gadgets.data.truncated;
+			if (previous && (outputGone || gadgetGone)) {
+				gone.set(previous.outputId ?? previous.gadgetId, previous);
+			} else if (
+				output?.status === "active" &&
+				(doc.type === "output" || gadget)
+			) {
+				known.set(key, {
+					workspaceId,
+					title: output.title,
+					outputId: output.id,
+					gadgetId: linkedOutputEditors.get(output.id) ?? previous?.gadgetId,
+				});
+			} else if (gadget && !previous?.outputId) {
+				known.set(key, {
+					workspaceId,
+					title: gadget.name,
+					gadgetId: gadget.id,
+				});
+			}
+		}
+		const unavailable = [...gone.values()];
+		if (
+			!unavailable.length ||
+			!removeUnavailableDocs((doc) =>
+				unavailable.some((item) => archiveMatchesDoc(item, doc)),
+			)
+		)
+			return false;
+		for (const item of unavailable)
+			void reportUnavailableWorkspaceItem(
+				queryClient,
+				item,
+				canAuthorWorkspace,
+			);
+		return true;
+	});
+
 	// URL search is the durable selection contract. Local state mirrors it so a
 	// click feels immediate, while this effect replays refresh and history
 	// changes and removes stale/deleted resource ids once their bounded list has
 	// resolved.
 	useEffect(() => {
+		if (
+			knownWorkspace.current === workspaceId &&
+			searchBeingReplaced.current === canvasSearch
+		)
+			return;
+		searchBeingReplaced.current = null;
+		if (reconcileUnavailableDocs()) return;
 		if (!requestedDoc) {
 			const pane = requestedPane ?? "chat";
 			paneRequestKeyRef.current = null;
@@ -1447,7 +1636,10 @@ export function CanvasPage({
 		if (requestedDoc.type !== "repository" && !candidates) return;
 		if (
 			requestedDoc.type !== "repository" &&
-			!candidates?.some((candidate) => candidate.id === requestedDoc.id)
+			!candidates?.some(
+				(candidate) =>
+					candidate.id === requestedDoc.id && candidate.status !== "archived",
+			)
 		) {
 			// Drop the unresolvable param so the URL stays canonical and no
 			// downstream query is issued for it, but land on the workbench and
@@ -1492,7 +1684,13 @@ export function CanvasPage({
 			if (doc.type === "repository") return true;
 			const list =
 				doc.type === "gadget" ? gadgets.data?.items : outputs.data?.items;
-			return !list || list.some((candidate) => candidate.id === doc.id);
+			return (
+				!list ||
+				list.some(
+					(candidate) =>
+						candidate.id === doc.id && candidate.status !== "archived",
+				)
+			);
 		});
 		updateOpenedDocs((current) => {
 			const next: CanvasWorkpieceSelection[] = [];
@@ -1538,11 +1736,12 @@ export function CanvasPage({
 		}
 	}, [
 		canvasSearch,
-		gadgets.data?.items,
+		gadgets.data,
+		linkedOutputEditors,
 		openStagePane,
 		outputEditors,
 		outputEditorsReady,
-		outputs.data?.items,
+		outputs.data,
 		requestedDoc,
 		requestedDocs,
 		requestedFocus,
@@ -1778,8 +1977,6 @@ export function CanvasPage({
 			void navigate({ to: "/outputs/$outputId", params: { outputId } });
 		}
 	};
-	const workspaceRole = useWorkspaceRole(workspaceId);
-	const chatViewOnly = workspaceRole === "use";
 	// Another pane handing text to the chat (an app's errors) shows the chat
 	// with its message box, without changing the saved choice. Someone who
 	// can only view the workspace has no message box to hand it to.
@@ -2173,11 +2370,6 @@ export function CanvasPage({
 	 * tab. Everyone else, and a file whose editor could not be attached, gets
 	 * the read-only view.
 	 */
-	const operationalContext = useOsOperationalContext();
-	const canAttachEditor = canEditOutputs(
-		operationalContext.data?.authority.permissions,
-	);
-	const canRename = canAttachEditor && workspaceRole === "build";
 	const renameItemFor = (
 		doc: CanvasWorkpieceSelection,
 	): WorkspaceMenuItem | undefined => {
@@ -2196,7 +2388,7 @@ export function CanvasPage({
 	};
 	const breadcrumbTitle = selectedApp?.name ?? selectedOutput?.title;
 	const breadcrumbItem =
-		canRename && selectedDoc ? renameItemFor(selectedDoc) : undefined;
+		canAuthorWorkspace && selectedDoc ? renameItemFor(selectedDoc) : undefined;
 	const [readOnlyOutputs, setReadOnlyOutputs] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -2324,6 +2516,14 @@ export function CanvasPage({
 
 	// The Overview, Work and Agents open from the Files rail only; the menu
 	// keeps what belongs to the open item.
+	const openFile =
+		selectedOutput ??
+		outputs.data?.items.find((output) => output.id === selectedEditedOutputId);
+	const archiveFile = useOutputArchiveAction(
+		openFile?.status === "active" && canAuthorWorkspace
+			? { outputId: openFile.id, title: openFile.title, workspaceId }
+			: null,
+	);
 	const workspaceMenuItems = selectedDoc ? (
 		<>
 			<DropdownMenuItem onClick={() => selectWorkpieceMode("connections")}>
@@ -2332,6 +2532,11 @@ export function CanvasPage({
 			<DropdownMenuItem onClick={() => selectWorkpieceMode("activity")}>
 				<ListChecks size={14} /> Review changes
 			</DropdownMenuItem>
+			{archiveFile.entry ? (
+				<DropdownMenuItem variant="danger" onClick={archiveFile.entry.onSelect}>
+					{archiveFile.entry.icon} {archiveFile.entry.label}
+				</DropdownMenuItem>
+			) : null}
 		</>
 	) : undefined;
 	// The open conversation has a turn working; a bar across the top says so.
@@ -2344,6 +2549,7 @@ export function CanvasPage({
 
 	const page = (
 		<UnreadFilesContext.Provider value={unreadFiles}>
+			{archiveFile.dialog}
 			<Page
 				fullHeight
 				width="bleed"
@@ -2644,7 +2850,7 @@ export function CanvasPage({
 											opened={openedDocs}
 											outputs={outputs.data?.items ?? []}
 											rename={
-												workspaceId && canRename
+												workspaceId && canAuthorWorkspace
 													? { workspaceId, itemFor: renameItemFor }
 													: undefined
 											}
@@ -2688,10 +2894,10 @@ export function CanvasPage({
 									onSelectOutput={selectOutput}
 									onAddSource={() => setAddSourceOpen(true)}
 									onFileGone={(ids) => {
-										// Close every tab that was showing the file.
-										for (const doc of openedDocsRef.current)
-											if (ids.includes(doc.id))
-												closeCanvasDoc(canvasDocKey(doc));
+										removeUnavailableDocs(
+											(doc) =>
+												doc.type !== "repository" && ids.includes(doc.id),
+										);
 									}}
 								/>
 							) : canvasView === "work" && workspaceId ? (
@@ -2926,7 +3132,7 @@ export function CanvasPage({
 					{workspaceId !== null ? (
 						<WorkspaceOutputsPanel
 							{...outputsPanelList}
-							canRename={canRename}
+							canRename={canAuthorWorkspace}
 							workspaceId={workspaceId}
 							expanded={narrow || outputsPanelExpanded}
 							canvasView={
@@ -2943,16 +3149,14 @@ export function CanvasPage({
 							onOpenAppDraft={(gadgetId) =>
 								openCanvasDoc({ type: "gadget", id: gadgetId }, "edit")
 							}
-							onArchived={(item) => {
-								// Close every tab that was showing the archived item.
-								for (const doc of openedDocsRef.current)
-									if (
-										doc.id === item.doc.id ||
-										(doc.type === "gadget" && doc.id === item.mediaEditorId) ||
-										(item.outputId && doc.id === item.outputId)
-									)
-										closeCanvasDoc(canvasDocKey(doc));
-							}}
+							onMoved={(item) =>
+								removeUnavailableDocs((doc) =>
+									doc.type === "output"
+										? doc.id === item.outputId
+										: doc.type === "gadget" &&
+											(doc.id === item.doc.id || doc.id === item.mediaEditorId),
+								)
+							}
 						/>
 					) : null}
 				</div>

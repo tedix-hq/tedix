@@ -41,7 +41,7 @@ export function WorkspaceFileCardMenu({
 	title: string;
 	kindLabel: string;
 	onOpen: () => void;
-	/** The file was archived or moved away; close whatever was showing it. */
+	/** The file moved away; close whatever was showing it. */
 	onGone?: () => void;
 }) {
 	const { rename, archive } = useWorkspaceItemActions(workspaceId, {
@@ -148,10 +148,7 @@ export function WorkspaceFileCardMenu({
 				error={archive.error}
 				onConfirm={() =>
 					archive.mutate(undefined, {
-						onSuccess: () => {
-							setConfirming(false);
-							onGone?.();
-						},
+						onSuccess: () => setConfirming(false),
 					})
 				}
 			/>

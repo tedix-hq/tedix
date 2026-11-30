@@ -83,7 +83,7 @@ function setup(
 		],
 	});
 	vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined);
-	const onArchived = vi.fn();
+	const onMoved = vi.fn();
 	const onDraftCreated = vi.fn();
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -99,7 +99,7 @@ function setup(
 						...item,
 					}}
 					onOpen={() => undefined}
-					onArchived={onArchived}
+					onMoved={onMoved}
 					onDraftCreated={onDraftCreated}
 				>
 					<button type="button">row</button>
@@ -139,7 +139,7 @@ function setup(
 			(node) => node.textContent?.trim(),
 		);
 	};
-	return { host, open, labels, rows, onArchived, onDraftCreated, client };
+	return { host, open, labels, rows, onMoved, onDraftCreated, client };
 }
 const settle = () =>
 	act(async () => {
@@ -243,7 +243,12 @@ describe("WorkspaceItemMenu", () => {
 		await settle();
 		expect(api.gadgets.archive).toHaveBeenCalledWith({ workspaceId, gadgetId });
 		expect(view.rows(gadgetsKey)).toHaveLength(0);
-		expect(view.onArchived).toHaveBeenCalledTimes(1);
+		expect(toasts.success).toHaveBeenCalledWith(
+			"Archived Tracker",
+			expect.objectContaining({
+				actions: [expect.objectContaining({ children: "Undo" })],
+			}),
+		);
 	});
 
 	it("offers version history, duplicate and move for a file, not for an app", async () => {
@@ -330,12 +335,12 @@ describe("WorkspaceItemMenu", () => {
 			...document.querySelectorAll<HTMLButtonElement>("button"),
 		].find((node) => node.textContent === "Move to Launch");
 		await act(async () => move!.click());
-		await until(() => view.onArchived.mock.calls.length > 0);
+		await until(() => view.onMoved.mock.calls.length > 0);
 		expect(api.outputs.move).toHaveBeenCalledWith({
 			outputId,
 			workspaceId: gadgetId,
 		});
 		expect(toasts.success).toHaveBeenCalledWith("Moved “Plan” to Launch");
-		expect(view.onArchived).toHaveBeenCalledTimes(1);
+		expect(view.onMoved).toHaveBeenCalledTimes(1);
 	});
 });

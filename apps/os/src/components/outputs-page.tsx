@@ -101,6 +101,10 @@ import {
 	READ_ONLY_OUTPUT_VIEW,
 } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import {
+	refreshWorkspaceItems,
+	reportWorkspaceArchive,
+} from "@/lib/workspace-item-archive";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -617,11 +621,7 @@ export function OutputsPage() {
 		retry: false,
 	});
 	const outputs = kind === "archived" ? archivedOutputs : activeOutputs;
-	const invalidate = () =>
-		Promise.all([
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.resources() }),
-		]);
+	const invalidate = () => refreshWorkspaceItems(queryClient);
 	const rename = useMutation({
 		...osQuery.osWorkspaces.outputs.rename.mutationOptions(),
 		onSuccess: ({ output }) => {
@@ -644,6 +644,11 @@ export function OutputsPage() {
 	const archive = useMutation({
 		...osQuery.osWorkspaces.outputs.archive.mutationOptions(),
 		onSuccess: ({ output }) => {
+			reportWorkspaceArchive(queryClient, {
+				outputId: output.id,
+				workspaceId: output.workspaceId,
+				title: output.title,
+			});
 			queryClient.setQueryData<OutputLibraryData>(
 				outputLibraryOptions.queryKey,
 				(current) =>

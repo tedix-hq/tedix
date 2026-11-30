@@ -1,4 +1,5 @@
 import {
+	Archive,
 	ArrowsLeftRight,
 	ClockCounterClockwise,
 	Copy,
@@ -8,6 +9,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-workspaces";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -20,6 +22,7 @@ import { OutputVersionHistoryDialog } from "@/components/output-version-history"
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { useArchiveWorkspaceItem } from "@/lib/workspace-item-archive";
 
 export interface OutputFile {
 	outputId: string;
@@ -29,7 +32,7 @@ export interface OutputFile {
 }
 
 export interface OutputFileActionEntry {
-	key: "history" | "duplicate" | "move";
+	key: "history" | "duplicate" | "move" | "archive";
 	label: string;
 	icon: ReactNode;
 	onSelect: () => void;
@@ -112,6 +115,50 @@ export function useOutputFileActions(
 	};
 }
 
+export function useOutputArchiveAction(
+	file: OutputFile | null,
+	onArchived?: () => void,
+) {
+	const [target, setTarget] = useState<OutputFile | null>(null);
+	const archive = useArchiveWorkspaceItem(
+		target ?? { outputId: "", title: "", workspaceId: null },
+		() => {
+			setTarget(null);
+			onArchived?.();
+		},
+	);
+	const entry: OutputFileActionEntry | null = file
+		? {
+				key: "archive",
+				label: "Archive",
+				icon: <Archive size={14} />,
+				onSelect: () => {
+					archive.reset();
+					setTarget(file);
+				},
+			}
+		: null;
+	return {
+		entry,
+		dialog: target ? (
+			<ConfirmDialog
+				open
+				onOpenChange={(open) => {
+					if (!open) setTarget(null);
+				}}
+				title={`Archive “${target.title}”?`}
+				description="The file leaves the workspace’s Files. You can restore it from the Files library."
+				confirmLabel="Archive"
+				pendingLabel="Archiving…"
+				destructive
+				isPending={archive.isPending}
+				error={archive.error}
+				onConfirm={() => archive.mutate()}
+			/>
+		) : null,
+	};
+}
+
 /** The same file actions as a "…" button, for a page that shows one file. */
 export function OutputFileMenuButton({
 	title,
@@ -138,7 +185,11 @@ export function OutputFileMenuButton({
 			/>
 			<DropdownMenuContent align="end">
 				{entries.map((entry) => (
-					<DropdownMenuItem key={entry.key} onClick={entry.onSelect}>
+					<DropdownMenuItem
+						key={entry.key}
+						onClick={entry.onSelect}
+						variant={entry.key === "archive" ? "danger" : undefined}
+					>
 						{entry.icon} {entry.label}
 					</DropdownMenuItem>
 				))}

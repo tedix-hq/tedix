@@ -17,7 +17,9 @@ const outputs = vi.hoisted(() => ({
 	history: vi.fn(),
 	revise: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ osApi: { osWorkspaces: { outputs } } }));
+vi.mock("@/lib/api", () => ({
+	osApi: { osWorkspaces: { outputs, gadgets: {}, resources: {} } },
+}));
 
 import { ReplyApprovalActions } from "./workspace-chat-reply-actions";
 

@@ -39,8 +39,11 @@ import { osApi } from "@/lib/api";
 import {
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
-	osQueryKeys,
 } from "@/lib/os-query-options";
+import {
+	refreshWorkspaceItems,
+	useArchiveWorkspaceItem,
+} from "@/lib/workspace-item-archive";
 
 export const MAX_WORKSPACE_ITEM_NAME = 120;
 
@@ -52,11 +55,12 @@ export interface WorkspaceMenuItem {
 	outputId?: string;
 	/** Set for a standalone app. */
 	gadgetId?: string;
+	editorGadgetId?: string;
 }
 
 /**
- * Rename and archive for one workspace file or app. Both show at once in the
- * Files list and the tab strip and are put back if the server refuses.
+ * Rename optimistically. Archive only removes the row after confirmation from
+ * the server so its menu remains mounted while the request is pending.
  */
 export function useWorkspaceItemActions(
 	workspaceId: string,
@@ -67,12 +71,9 @@ export function useWorkspaceItemActions(
 	const gadgetsKey = canvasGadgetsQueryOptions(workspaceId).queryKey;
 	const key: readonly unknown[] = item.outputId ? outputsKey : gadgetsKey;
 	const id = item.outputId ?? item.gadgetId;
-	/** Apply `change` to this item's row now; return how to undo it. */
-	const optimistic = async (
+	const updateRow = (
 		change: (row: Record<string, unknown>) => Record<string, unknown> | null,
 	) => {
-		await queryClient.cancelQueries({ queryKey: key });
-		const previous = queryClient.getQueryData(key);
 		queryClient.setQueryData(key, (current: unknown) => {
 			const list = current as { items?: Record<string, unknown>[] } | undefined;
 			if (!list?.items) return current;
@@ -85,14 +86,7 @@ export function useWorkspaceItemActions(
 				}),
 			};
 		});
-		return () => queryClient.setQueryData(key, previous);
 	};
-	const settle = () =>
-		Promise.all([
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() }),
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.resources() }),
-		]);
 	const rename = useMutation<void, Error, string, () => void>({
 		mutationFn: async (name) => {
 			if (item.outputId)
@@ -107,27 +101,27 @@ export function useWorkspaceItemActions(
 					name,
 				});
 		},
-		onMutate: (name) =>
-			optimistic((row) =>
+		onMutate: async (name) => {
+			await queryClient.cancelQueries({ queryKey: key });
+			const previous = queryClient.getQueryData(key);
+			updateRow((row) =>
 				item.outputId ? { ...row, title: name } : { ...row, name },
-			),
-		onError: (_error, _name, undo) => void undo?.(),
-		onSettled: settle,
-	});
-	const archive = useMutation<void, Error, void, () => void>({
-		mutationFn: async () => {
-			if (item.outputId)
-				await osApi.osWorkspaces.outputs.archive({ outputId: item.outputId });
-			else
-				await osApi.osWorkspaces.gadgets.archive({
-					workspaceId,
-					gadgetId: item.gadgetId!,
-				});
+			);
+			return () => queryClient.setQueryData(key, previous);
 		},
-		onMutate: () => optimistic(() => null),
-		onError: (_error, _input, undo) => void undo?.(),
-		onSettled: settle,
+		onError: (_error, _name, undo) => void undo?.(),
+		onSettled: () => refreshWorkspaceItems(queryClient),
 	});
+	const archive = useArchiveWorkspaceItem(
+		{
+			workspaceId,
+			title: item.title,
+			...(item.outputId
+				? { outputId: item.outputId, gadgetId: item.editorGadgetId }
+				: { gadgetId: item.gadgetId! }),
+		},
+		() => updateRow(() => null),
+	);
 	return { rename, archive };
 }
 
@@ -185,7 +179,7 @@ export function WorkspaceItemMenu({
 	item,
 	canRename = true,
 	onOpen,
-	onArchived,
+	onMoved,
 	onDraftCreated,
 	children,
 }: {
@@ -193,8 +187,7 @@ export function WorkspaceItemMenu({
 	item: WorkspaceMenuItem;
 	canRename?: boolean;
 	onOpen: () => void;
-	/** The item left the workspace; close whatever was showing it. */
-	onArchived?: () => void;
+	onMoved?: () => void;
 	onDraftCreated?: (gadgetId: string) => void;
 	children: ReactElement;
 }) {
@@ -208,7 +201,7 @@ export function WorkspaceItemMenu({
 	const [updateOpen, setUpdateOpen] = useState(false);
 	const file = useOutputFileActions(
 		{ outputId: item.outputId ?? "", title: item.title, workspaceId },
-		{ onMoved: onArchived },
+		{ onMoved },
 	);
 	const [renaming, setRenaming] = useState(false);
 	const [draft, setDraft] = useState(item.title);
@@ -359,10 +352,7 @@ export function WorkspaceItemMenu({
 				error={archive.error}
 				onConfirm={() =>
 					archive.mutate(undefined, {
-						onSuccess: () => {
-							setConfirming(false);
-							onArchived?.();
-						},
+						onSuccess: () => setConfirming(false),
 					})
 				}
 			/>

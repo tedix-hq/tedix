@@ -34,6 +34,7 @@ import { SavedOutputContentView } from "@/components/output-content";
 import { OutputExportButtons } from "@/components/output-export-buttons";
 import {
 	OutputFileMenuButton,
+	useOutputArchiveAction,
 	useOutputFileActions,
 } from "@/components/output-file-actions";
 import { useOutputsWebMcpTools } from "@/components/outputs-webmcp-tools";
@@ -44,7 +45,9 @@ import {
 	workspaceDetailQueryOptions,
 } from "@/lib/os-query-options";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
+import { canEditOutputs, READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
 import { relativeTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 
@@ -192,6 +195,22 @@ function OutputDetailActions({
 	activeWorkspaceId: string | null;
 }) {
 	const navigate = useNavigate();
+	const operationalContext = useOsOperationalContext();
+	const viewOnly = useWorkspaceViewOnly(output.workspaceId);
+	const canArchive =
+		output.status === "active" &&
+		!viewOnly &&
+		canEditOutputs(operationalContext.data?.authority.permissions);
+	const archive = useOutputArchiveAction(
+		canArchive
+			? {
+					outputId: output.id,
+					title: output.title,
+					workspaceId: activeWorkspaceId,
+				}
+			: null,
+		() => void navigate({ to: "/outputs", replace: true }),
+	);
 	const file = useOutputFileActions(
 		{
 			outputId: output.id,
@@ -206,6 +225,9 @@ function OutputDetailActions({
 				}),
 		},
 	);
+	const entries = archive.entry
+		? [...file.entries, archive.entry]
+		: file.entries;
 	const workspaceLink = activeWorkspaceId ? (
 		<Link
 			to="/workspace/$workspaceId"
@@ -245,11 +267,12 @@ function OutputDetailActions({
 								<SquaresFour size={14} /> Open in workspace
 							</DropdownMenuLinkItem>
 						) : null}
-						{file.entries.map((entry) => (
+						{entries.map((entry) => (
 							<DropdownMenuItem
 								key={entry.key}
 								className="sm:hidden"
 								onClick={entry.onSelect}
+								variant={entry.key === "archive" ? "danger" : undefined}
 							>
 								{entry.icon} {entry.label}
 							</DropdownMenuItem>
@@ -260,10 +283,11 @@ function OutputDetailActions({
 			/>
 			<OutputFileMenuButton
 				title={output.title}
-				entries={file.entries}
+				entries={entries}
 				className="hidden sm:inline-flex"
 			/>
 			{file.dialogs}
+			{archive.dialog}
 		</PageActions>
 	);
 }

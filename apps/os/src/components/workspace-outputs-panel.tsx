@@ -254,8 +254,7 @@ type WorkspaceOutputsListProps = {
 	/** With a workspace, each row offers Open, Rename and Archive. */
 	workspaceId?: string;
 	canRename?: boolean;
-	/** A row was archived; close whatever is showing it. */
-	onArchived?: (item: WorkspaceOutputsPanelItem) => void;
+	onMoved?: (item: WorkspaceOutputsPanelItem) => void;
 };
 
 /** A footer row: an icon and a label, named in a tooltip when railed. */
@@ -314,7 +313,7 @@ export function WorkspaceOutputsList({
 	now,
 	workspaceId,
 	canRename,
-	onArchived,
+	onMoved,
 }: WorkspaceOutputsListProps) {
 	return (
 		<div className="workspace-outputs-body">
@@ -387,10 +386,14 @@ export function WorkspaceOutputsList({
 											kindLabel: item.kindLabel,
 											outputId: item.outputId,
 											gadgetId,
+											editorGadgetId:
+												item.doc.type === "gadget"
+													? item.doc.id
+													: item.mediaEditorId,
 										}}
 										onOpen={() => onSelect(item.doc)}
 										onDraftCreated={onOpenAppDraft}
-										onArchived={() => onArchived?.(item)}
+										onMoved={() => onMoved?.(item)}
 									>
 										{row}
 									</WorkspaceItemMenu>

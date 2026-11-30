@@ -15,6 +15,7 @@ type ToastOptions = {
 	description?: ReactNode;
 	duration?: number;
 	id?: string;
+	actions?: Parameters<typeof osToastManager.add>[0]["actions"];
 };
 
 type ToastVariant = "default" | "success" | "error" | "warning" | "info";
@@ -22,13 +23,14 @@ type ToastVariant = "default" | "success" | "error" | "warning" | "info";
 function notify(
 	variant: ToastVariant,
 	title: ReactNode,
-	{ description, duration, id }: ToastOptions = {},
+	{ description, duration, id, actions }: ToastOptions = {},
 ) {
 	return osToastManager.add({
 		id,
 		title,
 		description,
 		variant,
+		actions,
 		...(duration === undefined ? {} : { timeout: duration }),
 	});
 }

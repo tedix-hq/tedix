@@ -61,6 +61,8 @@ const osWorkspacesApi = vi.hoisted(() => ({
 		get: vi.fn(),
 		revise: vi.fn(),
 		rename: vi.fn(),
+		archive: vi.fn(),
+		restore: vi.fn(),
 	},
 	resources: {
 		list: vi.fn(),
@@ -106,10 +108,27 @@ const routing = vi.hoisted(() => ({
 	search: {} as {
 		conversation?: string;
 		workpiece?: string;
+		workpieces?: string;
 		view?: "workpiece" | "edit" | "history" | "connections" | "activity";
 		pane?: "files" | "resources" | "work" | "agents" | "chat" | "workpiece";
 		focus?: true;
 	},
+}));
+
+const archiveToasts = vi.hoisted(() => ({
+	success: vi.fn<
+		(title: string, options?: { actions?: { onClick: () => void }[] }) => string
+	>(() => "archive-toast"),
+	info: vi.fn<
+		(title: string, options?: { actions?: { onClick: () => void }[] }) => string
+	>(() => "archive-toast"),
+}));
+vi.mock("@/components/kumo/toast", async (original) => {
+	const real = await original<typeof import("@/components/kumo/toast")>();
+	return { ...real, toast: { ...real.toast, ...archiveToasts } };
+});
+vi.mock("@/router", () => ({
+	osRouter: { matchRoute: () => ({}), navigate: routing.navigate },
 }));
 
 const collab = vi.hoisted(() => ({
@@ -407,6 +426,7 @@ import {
 	workspaceConnectionContext,
 } from "./canvas-page";
 import { canvasWorkpieceModeOptions } from "./canvas-workpiece-tabs";
+import { WORKSPACE_OUTPUTS_PANEL_KEY } from "./workspace-outputs-panel";
 import { parseOutputDraft } from "@/lib/canvas-draft";
 import {
 	type CanvasDocSelection,
@@ -422,6 +442,10 @@ import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { CollabCommitBasis } from "@/lib/use-collab-doc";
 import { groupWorkspaceLibrary } from "@/lib/workspace-library";
+import {
+	canvasGadgetsQueryOptions,
+	canvasOutputsQueryOptions,
+} from "@/lib/os-query-options";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -812,6 +836,7 @@ function mockLists() {
 const cleanups: Array<() => void> = [];
 
 function createPageHarness(workspaceId = WORKSPACE_ID): {
+	client: QueryClient;
 	container: HTMLElement;
 	rerender: () => void;
 	leave: () => void;
@@ -840,6 +865,7 @@ function createPageHarness(workspaceId = WORKSPACE_ID): {
 		container.remove();
 	});
 	return {
+		client,
 		container,
 		rerender,
 		leave: () => act(() => root.render(null)),
@@ -981,6 +1007,8 @@ beforeEach(() => {
 	window.sessionStorage.clear();
 	routing.navigate.mockReset();
 	routing.search = {};
+	archiveToasts.success.mockClear();
+	archiveToasts.info.mockClear();
 	mockCollab({ initial: docJson(baseContent) });
 });
 
@@ -1390,6 +1418,144 @@ describe("CanvasPage listing", () => {
 			}),
 		);
 	});
+
+	it.each(["from Files", "from another session"] as const)(
+		"closes an archived editor %s and lets the user restore it",
+		async (source) => {
+			mockLists();
+			const panel = window.localStorage.getItem(WORKSPACE_OUTPUTS_PANEL_KEY);
+			const permissions = signedIn.permissions;
+			cleanups.push(() => {
+				if (panel === null)
+					window.localStorage.removeItem(WORKSPACE_OUTPUTS_PANEL_KEY);
+				else window.localStorage.setItem(WORKSPACE_OUTPUTS_PANEL_KEY, panel);
+				signedIn.permissions = permissions;
+			});
+			window.localStorage.setItem(WORKSPACE_OUTPUTS_PANEL_KEY, "expanded");
+			signedIn.permissions = ["os:author"];
+			const local = source === "from Files";
+			const neighbourId = "66666666-6666-4666-8666-666666666666";
+			const neighbours = local
+				? [gadgetFixture({ id: neighbourId, name: "Notes app" })]
+				: [];
+			let archived = false;
+			const sources = await osWorkspacesApi.resources.list();
+			osWorkspacesApi.resources.list.mockResolvedValue({
+				items: [
+					{
+						...sources.items[0],
+						providerId: "tedix",
+						resourceType: "output",
+						providerResourceId: OUTPUT_ID,
+						slot: "document",
+						metadata: { gadgetId: GADGET_ID },
+					},
+				],
+				truncated: false,
+			});
+			osWorkspacesApi.outputs.list.mockImplementation(async () => ({
+				items: archived ? [] : [outputFixture()],
+				truncated: false,
+			}));
+			osWorkspacesApi.gadgets.list.mockImplementation(async () => ({
+				items: archived ? neighbours : [gadgetFixture(), ...neighbours],
+				truncated: false,
+			}));
+			osWorkspacesApi.outputs.get.mockImplementation(async () => ({
+				output: outputFixture({ status: archived ? "archived" : "active" }),
+				currentRevision: outputRevisionFixture(),
+			}));
+			osWorkspacesApi.gadgets.get.mockImplementation(async ({ gadgetId }) => ({
+				gadget: gadgetFixture({ id: gadgetId }),
+				currentRevision: gadgetRevisionFixture(),
+			}));
+			osWorkspacesApi.outputs.archive.mockImplementation(async () => {
+				archived = true;
+				return { output: outputFixture({ status: "archived" }) };
+			});
+			osWorkspacesApi.outputs.restore.mockImplementation(async () => {
+				archived = false;
+				return { output: outputFixture() };
+			});
+			routing.search = {
+				workpiece: `gadget:${GADGET_ID}`,
+				workpieces: local
+					? `gadget:${GADGET_ID},gadget:${neighbourId}`
+					: undefined,
+				pane: "workpiece",
+			};
+			routing.navigate.mockImplementation(({ search }) => {
+				routing.search =
+					typeof search === "function" ? search(routing.search) : search;
+			});
+			const { client, container, rerender } = createPageHarness();
+			await flush();
+			expect(
+				container.querySelector('[role="tab"][aria-selected="true"]')
+					?.textContent,
+			).toContain("Weekly report");
+
+			if (local) {
+				const row = filesPanelRow(container, "Weekly report").closest(
+					"[data-workspace-item-menu]",
+				)!;
+				await act(async () => {
+					row.dispatchEvent(
+						new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+					);
+				});
+				await flush();
+				click(findMenuItem("Archive"));
+				await flush();
+				const confirm = [...document.querySelectorAll("button")].find(
+					(button) => button.textContent === "Archive",
+				)!;
+				click(confirm);
+			} else {
+				archived = true;
+				await act(async () => {
+					await Promise.all([
+						client.invalidateQueries({
+							queryKey: canvasOutputsQueryOptions(WORKSPACE_ID).queryKey,
+						}),
+						client.invalidateQueries({
+							queryKey: canvasGadgetsQueryOptions(WORKSPACE_ID).queryKey,
+						}),
+					]);
+				});
+			}
+			await flush();
+			expect(routing.search.workpiece).toBe(
+				local ? `gadget:${neighbourId}` : undefined,
+			);
+			expect(routing.search.pane).toBe(local ? "workpiece" : "chat");
+			expect(
+				container.querySelector("[data-canvas-workpiece-missing]"),
+			).toBeNull();
+			expect(
+				[...container.querySelectorAll('[role="tab"]')].map(
+					(tab) => tab.textContent,
+				),
+			).not.toContain("Weekly report");
+			const notification = local ? archiveToasts.success : archiveToasts.info;
+			expect(notification).toHaveBeenCalledWith(
+				local ? "Archived Weekly report" : "Weekly report was archived",
+				expect.objectContaining({
+					actions: [expect.objectContaining({ children: "Undo" })],
+				}),
+			);
+			await act(async () => {
+				notification.mock.lastCall![1]!.actions![0]!.onClick();
+			});
+			await flush();
+			expect(osWorkspacesApi.outputs.restore).toHaveBeenCalledWith({
+				outputId: OUTPUT_ID,
+			});
+			rerender();
+			await flush();
+			expect(routing.search.workpiece).toBe(`gadget:${GADGET_ID}`);
+		},
+	);
 
 	it("opens uploaded media from the right-hand Files pane even when its legacy Doc gadget is installed", async () => {
 		mockLists();
