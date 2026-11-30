@@ -8,8 +8,7 @@ import {
 } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
 
-function memoryStorage(): WorkspaceStorage {
-	const db = new Database(":memory:");
+function memoryStorage(db = new Database(":memory:")): WorkspaceStorage {
 	return {
 		exec: <T>(sql: string, ...params: unknown[]) =>
 			db.query(sql).all(...(params as never[])) as T[],
@@ -42,6 +41,44 @@ describe("boundedEventInput", () => {
 		// Two events (step.started + approval.requested) now cost under 4 KB.
 		expect(stored.length * 2).toBeLessThan(4_000);
 	});
+});
+
+test("workspace change hints preserve source cursors across restore and replay", () => {
+	const db = new Database(":memory:");
+	const pushed: number[] = [];
+	const ledger = new SqlEventLedger(memoryStorage(db), (event) =>
+		pushed.push(event.seq),
+	);
+	const chat = ledger.append("chat", {
+		type: "assistant.done",
+		turnId: "turn",
+		messageId: "message",
+		text: "Done",
+	});
+	const checkpoint = [
+		{ cursor: 12, kind: "access" },
+		{ cursor: 25, kind: "runs" },
+	] as const;
+	ledger.replayChangeHints(0, [...checkpoint]);
+	const backup = db.serialize();
+	const suffix = [{ cursor: 29, kind: "proposals" }] as const;
+	ledger.replayChangeHints(25, [...suffix]);
+	expect(ledger.changeHints(25)).toEqual(suffix);
+	expect(() => ledger.replayChangeHints(25, [...suffix])).toThrow(
+		"Workspace event head changed",
+	);
+	expect(ledger.latestSeq()).toBe(chat.seq);
+	expect(ledger.replay(0, null)).toEqual([chat]);
+	expect(pushed).toEqual([chat.seq]);
+
+	const restored = new SqlEventLedger(
+		memoryStorage(new Database(backup)),
+		() => {},
+	);
+	expect(restored.changeHints()).toEqual(checkpoint);
+	restored.replayChangeHints(25, [...suffix]);
+	expect(restored.changeHints()).toEqual(ledger.changeHints());
+	expect(restored.changeHints(25)).toEqual(suffix);
 });
 
 describe("usageByConversation", () => {

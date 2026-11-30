@@ -93,10 +93,24 @@ export const WorkspaceRecoveryDrillInputSchema = z.object({
 	drillId: z.uuid(),
 	phase: z.enum(["prepare", "restore", "verify"]),
 });
+const WorkspaceEventPilotWitnessSchema = z.object({
+	head: z.number().int().positive(),
+	count: z.number().int().positive(),
+	historySha256: Sha256HexSchema,
+});
 export const WorkspaceRecoveryDrillResultSchema = z.object({
 	state: z.enum(["prepared", "verified"]),
 	capturedAt: z.string(),
+	eventPilot: z
+		.object({
+			checkpoint: WorkspaceEventPilotWitnessSchema,
+			replay: WorkspaceEventPilotWitnessSchema,
+		})
+		.optional(),
 });
+export type WorkspaceRecoveryDrillResult = z.infer<
+	typeof WorkspaceRecoveryDrillResultSchema
+>;
 
 export const OsWorkspaceStatusSchema = z.enum(["active", "archived"]);
 

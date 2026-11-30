@@ -3,8 +3,18 @@
  * sees lands here first, so a subscriber that connects late or reconnects
  * replays from any sequence number, per conversation or object-wide.
  */
+import type { OsWorkspaceEventKind } from "@tedix/db/queries/os-workspace-events";
 import type { WorkspaceStorage } from "./runtime";
 import type { UsageTotals, WireEvent, WireEventBody } from "./wire";
+
+const CHANGE_HINT = "workspace.change_hint";
+const CHANGE_HINT_STREAM = "@workspace-change-hints";
+export const CHANGE_HINT_PILOT_LIMIT = 50;
+
+export interface WorkspaceChangeHint {
+	cursor: number;
+	kind: OsWorkspaceEventKind;
+}
 
 export const EVENT_LEDGER_SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -82,6 +92,40 @@ export class SqlEventLedger {
 		return event;
 	}
 
+	changeHints(after = 0): WorkspaceChangeHint[] {
+		return this.storage
+			.exec<{ body: string }>(
+				"SELECT body FROM events WHERE conversation_id = ? AND type = ? ORDER BY seq ASC",
+				CHANGE_HINT_STREAM,
+				CHANGE_HINT,
+			)
+			.map((row) => JSON.parse(row.body) as WorkspaceChangeHint)
+			.filter((hint) => hint.cursor > after);
+	}
+
+	/** Called in a storage transaction. The source head fences stale replays. */
+	replayChangeHints(expectedHead: number, hints: WorkspaceChangeHint[]): void {
+		const history = this.changeHints();
+		let head = history.at(-1)?.cursor ?? 0;
+		if (head !== expectedHead) throw new Error("Workspace event head changed");
+		if (history.length + hints.length > CHANGE_HINT_PILOT_LIMIT)
+			throw new Error("Workspace event pilot exceeds its row limit");
+		for (const hint of hints) {
+			if (!Number.isSafeInteger(hint.cursor) || hint.cursor <= head)
+				throw new Error("Workspace event cursors are out of order");
+			head = hint.cursor;
+		}
+		for (const hint of hints) {
+			this.storage.run(
+				"INSERT INTO events (conversation_id, at, type, body) VALUES (?, ?, ?, ?)",
+				CHANGE_HINT_STREAM,
+				this.now().toISOString(),
+				CHANGE_HINT,
+				JSON.stringify(hint),
+			);
+		}
+	}
+
 	/**
 	 * Events after `afterSeq`, oldest first; one conversation or all. Stops at
 	 * `EVENT_PAGE_CHARS`, so a caller that needs the rest asks again from the
@@ -146,9 +190,10 @@ export class SqlEventLedger {
 		const scopeParams = conversationId ? [conversationId] : [];
 		const sizes = this.storage.exec<{ seq: number; size: number }>(
 			direction === "after"
-				? `SELECT seq, LENGTH(body) AS size FROM events WHERE ${scope}seq > ? ORDER BY seq ASC LIMIT ?`
-				: `SELECT seq, LENGTH(body) AS size FROM events WHERE ${scope}seq < ? ORDER BY seq DESC LIMIT ?`,
+				? `SELECT seq, LENGTH(body) AS size FROM events WHERE ${scope}type != ? AND seq > ? ORDER BY seq ASC LIMIT ?`
+				: `SELECT seq, LENGTH(body) AS size FROM events WHERE ${scope}type != ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
 			...scopeParams,
+			CHANGE_HINT,
 			seq,
 			bounded + 1,
 		);
@@ -163,8 +208,9 @@ export class SqlEventLedger {
 		const edge = sizes[taken - 1]?.seq;
 		if (edge === undefined) return { events: [], more: false };
 		const rows = this.storage.exec<EventRow>(
-			`SELECT * FROM events WHERE ${scope}seq >= ? AND seq <= ? ORDER BY seq ASC`,
+			`SELECT * FROM events WHERE ${scope}type != ? AND seq >= ? AND seq <= ? ORDER BY seq ASC`,
 			...scopeParams,
+			CHANGE_HINT,
 			direction === "after" ? seq + 1 : edge,
 			direction === "after" ? edge : seq - 1,
 		);
@@ -198,7 +244,8 @@ export class SqlEventLedger {
 
 	latestSeq(): number {
 		const [row] = this.storage.exec<{ seq: number | null }>(
-			"SELECT MAX(seq) AS seq FROM events",
+			"SELECT MAX(seq) AS seq FROM events WHERE type != ?",
+			CHANGE_HINT,
 		);
 		return row?.seq ?? 0;
 	}
@@ -247,8 +294,10 @@ export class SqlEventLedger {
 
 	trim(): void {
 		this.storage.run(
-			"DELETE FROM events WHERE seq <= (SELECT MAX(seq) FROM events) - ?",
+			"DELETE FROM events WHERE seq <= (SELECT MAX(seq) FROM events WHERE type != ?) - ? AND type != ?",
+			CHANGE_HINT,
 			EVENT_RETENTION,
+			CHANGE_HINT,
 		);
 	}
 }

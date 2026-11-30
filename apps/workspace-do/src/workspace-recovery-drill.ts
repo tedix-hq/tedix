@@ -1,6 +1,11 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
 import {
+	getLatestOsWorkspaceEventCursor,
+	listOsWorkspaceEventsAfter,
+	recordOsWorkspaceEvent,
+} from "@tedix/db/queries/os-workspace-events";
+import {
 	grantOsWorkspaceAccess,
 	severOsWorkspaceUserAccess,
 } from "@tedix/db/queries/os-collaborators";
@@ -28,6 +33,10 @@ import {
 	type OutputBodyBucket,
 } from "./data-port-tenant";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
+import {
+	CHANGE_HINT_PILOT_LIMIT,
+	type WorkspaceChangeHint,
+} from "./event-ledger";
 import {
 	gadgetPilotBodyKeys,
 	gadgetPilotKey,
@@ -72,9 +81,43 @@ type Receipt =
 			executionId: string;
 			executionSha256: string;
 			gadgetId?: string;
+			eventPilot?: { checkpoint: EventWitness; replay: EventWitness };
 	  };
 
+interface EventWitness {
+	head: number;
+	count: number;
+	historySha256: string;
+}
+
+function orderedChangeHints(history: WorkspaceChangeHint[]): string {
+	return JSON.stringify(history.map(({ cursor, kind }) => [cursor, kind]));
+}
+
+async function eventWitness(
+	history: WorkspaceChangeHint[],
+): Promise<EventWitness> {
+	return {
+		head: history.at(-1)?.cursor ?? 0,
+		count: history.length,
+		historySha256: await sha256Hex(orderedChangeHints(history)),
+	};
+}
+
+function requireEventParity(
+	actual: EventWitness,
+	expected: EventWitness,
+): void {
+	if (
+		actual.head !== expected.head ||
+		actual.count !== expected.count ||
+		actual.historySha256 !== expected.historySha256
+	)
+		throw new Error("Workspace event head or replay history diverged");
+}
+
 const markerKey = "workspace-recovery-drill-marker";
+const eventsReplayedMarker = "event replay verified";
 
 export async function runWorkspaceRecoveryDrill(input: {
 	ctx: DurableObjectState;
@@ -88,6 +131,8 @@ export async function runWorkspaceRecoveryDrill(input: {
 		output: string,
 	): Promise<{ sha256: string }>;
 	readExecution(executionId: string, sha256: string): Promise<string>;
+	readChangeHints(scope: WorkspaceScope, after?: number): WorkspaceChangeHint[];
+	replayChangeHints(expectedHead: number, hints: WorkspaceChangeHint[]): void;
 	restart: () => void;
 }) {
 	const { ctx, db, env, scope, phase, restart } = input;
@@ -99,6 +144,39 @@ export async function runWorkspaceRecoveryDrill(input: {
 	const receiptKey = `workspace-recovery-drill/v1/${encodeURIComponent(scope.organizationId)}/${encodeURIComponent(scope.workspaceId)}/receipt.json`;
 	const object = await bucket.get(receiptKey);
 	const prior = object ? await object.json<Receipt>() : null;
+	const sourceHistory = () =>
+		listOsWorkspaceEventsAfter(shared, {
+			workspaceId: scope.workspaceId,
+			after: 0,
+			limit: CHANGE_HINT_PILOT_LIMIT + 1,
+		});
+	const catchUpEvents = async (
+		expectedHead: number,
+		restoredReplay?: EventWitness,
+	) => {
+		const source = await sourceHistory();
+		const expected = await eventWitness(source);
+		if (
+			expected.head !==
+			(await getLatestOsWorkspaceEventCursor(shared, scope.workspaceId))
+		)
+			throw new Error("Workspace event source moved while reading the pilot");
+		if (restoredReplay) requireEventParity(expected, restoredReplay);
+		const suffix = source.filter(({ cursor }) => cursor > expectedHead);
+		const actual = ctx.storage.transactionSync(() => {
+			input.replayChangeHints(expectedHead, suffix);
+			const history = input.readChangeHints(scope);
+			if (
+				orderedChangeHints(history) !== orderedChangeHints(source) ||
+				orderedChangeHints(input.readChangeHints(scope, expectedHead)) !==
+					orderedChangeHints(suffix)
+			)
+				throw new Error("Workspace event head or replay history diverged");
+			if (restoredReplay) ctx.storage.kv.put(markerKey, eventsReplayedMarker);
+			return history;
+		});
+		return eventWitness(actual);
+	};
 	if (phase === "prepare") {
 		if (prior?.state === "preparing")
 			throw new Error("Use a fresh drill ID after interrupted preparation");
@@ -242,9 +320,34 @@ export async function runWorkspaceRecoveryDrill(input: {
 			scope,
 			input.agentId,
 		);
+		const checkpoint = await catchUpEvents(0);
+		if (checkpoint.count < 2)
+			throw new Error("Workspace event pilot needs an ordered source history");
+		let denied = false;
+		try {
+			input.readChangeHints({ ...scope, workspaceId: crypto.randomUUID() });
+		} catch (error) {
+			if (
+				!(error instanceof Error) ||
+				error.message !== "TenantStore scope does not match this object"
+			)
+				throw error;
+			denied = true;
+		}
+		if (!denied)
+			throw new Error("Workspace event pilot allowed another workspace");
 		await ctx.storage.put(markerKey, witness);
 		const bookmark = await ctx.storage.getCurrentBookmark();
 		const capturedAt = new Date().toISOString();
+		const tail = await recordOsWorkspaceEvent(shared, {
+			workspaceId: scope.workspaceId,
+			kind: "access",
+		});
+		const replay = await catchUpEvents(checkpoint.head);
+		if (replay.head !== tail || replay.count !== checkpoint.count + 1)
+			throw new Error(
+				"Workspace event pilot did not advance by its replay event",
+			);
 		for (const output of outputs) {
 			await updateOsOutput(
 				db,
@@ -267,6 +370,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 				executionId,
 				executionSha256: execution.sha256,
 				gadgetId: gadget.definition.id,
+				eventPilot: { checkpoint, replay },
 			}),
 		);
 		return { state: "prepared", capturedAt } as const;
@@ -275,11 +379,15 @@ export async function runWorkspaceRecoveryDrill(input: {
 	if (!prior || prior.state === "preparing")
 		throw new Error("Workspace recovery checkpoint is unavailable");
 	if (prior.state === "verified")
-		return { state: "verified", capturedAt: prior.capturedAt } as const;
+		return {
+			state: "verified",
+			capturedAt: prior.capturedAt,
+			eventPilot: prior.eventPilot,
+		} as const;
 
 	if (phase === "restore") {
 		const current = await ctx.storage.get(markerKey);
-		if (current === scope.workspaceId)
+		if (current === scope.workspaceId || current === eventsReplayedMarker)
 			return { state: "prepared", capturedAt: prior.capturedAt } as const;
 		if (current !== "After recovery point")
 			throw new Error("Workspace recovery fixture diverged");
@@ -298,7 +406,8 @@ export async function runWorkspaceRecoveryDrill(input: {
 		throw new Error("Workspace recovery restart scheduled");
 	}
 
-	if ((await ctx.storage.get(markerKey)) !== scope.workspaceId)
+	const marker = await ctx.storage.get(markerKey);
+	if (marker !== scope.workspaceId && marker !== eventsReplayedMarker)
 		throw new Error("Workspace storage restore has not been observed");
 	for (const output of prior.outputs) {
 		const row = await getOsOutput(db, { ...scope, outputId: output.id });
@@ -368,6 +477,20 @@ export async function runWorkspaceRecoveryDrill(input: {
 	) {
 		throw new Error("Workspace execution archive did not recover");
 	}
+	if (prior.eventPilot) {
+		const { checkpoint, replay } = prior.eventPilot;
+		const restored = await eventWitness(input.readChangeHints(scope));
+		if (marker === scope.workspaceId) {
+			requireEventParity(restored, checkpoint);
+			await catchUpEvents(checkpoint.head, replay);
+		} else {
+			requireEventParity(restored, replay);
+		}
+	}
 	await bucket.put(receiptKey, JSON.stringify({ ...prior, state: "verified" }));
-	return { state: "verified", capturedAt: prior.capturedAt } as const;
+	return {
+		state: "verified",
+		capturedAt: prior.capturedAt,
+		eventPilot: prior.eventPilot,
+	} as const;
 }

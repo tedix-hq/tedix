@@ -996,6 +996,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					this.copyGadgetExecutionOutput(scope, id, output),
 				readExecution: (id, sha256) =>
 					this.readGadgetExecutionOutput(scope, id, sha256),
+				readChangeHints: (target, after) => {
+					this.bindScope(target);
+					return this.#events.changeHints(after);
+				},
+				replayChangeHints: (expectedHead, hints) =>
+					this.#events.replayChangeHints(expectedHead, hints),
 				restart: () => this.ctx.abort(),
 			});
 		});

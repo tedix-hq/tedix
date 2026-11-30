@@ -16,6 +16,7 @@ import {
 	type OsCreatedByKind,
 	type OsWorkspacePreference,
 	OsWorkspacePreferenceSchema,
+	type WorkspaceRecoveryDrillResult,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { listOsCollaborationProposals } from "@tedix/db/queries/os-workspaces/collaboration";
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";
@@ -726,7 +727,7 @@ const rehearseStorageRecovery =
 							agentId: string,
 							drillId: string,
 							phase: typeof input.phase,
-						): Promise<{ state: "prepared" | "verified"; capturedAt: string }>;
+						): Promise<WorkspaceRecoveryDrillResult>;
 					};
 				}
 			).WORKSPACE_RUNTIME;
