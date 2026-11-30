@@ -1,6 +1,18 @@
 import type { McpAuthorization } from "@tedix/api-contract/schemas/mcp-grant";
 export type Connection = "signed-in" | "signed-out" | "unknown";
 
+export function claudePluginConnection(output: string): Connection {
+	const plain = output.replace(/\x1b\[[0-9;]*m/g, "");
+	if (!/^\s*URL: https:\/\/connect\.mcp\.tedix\.dev\/mcp\s*$/m.test(plain))
+		return "unknown";
+	const status = /^\s*Status:[ \t]*(?:[✔✓✗✘⚠]\s*)?([^\r\n]+)/m
+		.exec(plain)?.[1]
+		?.trim();
+	if (/^(?:needs authentication|not connected)$/i.test(status ?? ""))
+		return "signed-out";
+	return /^connected$/i.test(status ?? "") ? "signed-in" : "unknown";
+}
+
 export function checkedTedixAccount(output: string): string | undefined {
 	return /, as ([^\s,]+)\.\s*$/m.exec(output)?.[1];
 }

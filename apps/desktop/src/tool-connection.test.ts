@@ -4,6 +4,7 @@ import {
 	agentConnectionProblem,
 	agentGrant,
 	checkedTedixAccount,
+	claudePluginConnection,
 	duplicateClaudeConnection,
 	devinConnection,
 	opencodeConnection,
@@ -84,6 +85,19 @@ test("a current sign-in rejection wins over an earlier read", () => {
 	assert.equal(toolConnection("signed-out", true), "signed-out");
 	assert.equal(toolConnection("unknown", false), "unknown");
 	assert.equal(toolConnection(undefined, true), "signed-in");
+});
+
+test("Claude Code's Tedix status must match the Connect server and the whole status", () => {
+	const url = "  URL: https://connect.mcp.tedix.dev/mcp";
+	assert.equal(
+		claudePluginConnection(`  Status: ✔ Connected\n${url}`),
+		"signed-in",
+	);
+	assert.equal(
+		claudePluginConnection(`  Status: ✗ Not connected\n${url}`),
+		"signed-out",
+	);
+	assert.equal(claudePluginConnection("  Status: ✔ Connected"), "unknown");
 });
 
 test("OpenCode's terminal and desktop status formats identify the Tedix connection", () => {

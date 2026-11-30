@@ -574,6 +574,10 @@ async function codexSetup(
 			throw new Error(
 				"Codex is not signed in to Tedix any more. Choose Sign in.",
 			);
+		if (!asRecord(server.tools)?.code)
+			throw new Error(
+				"Codex connected to Tedix but did not load the code tool. Restart Codex, then check again.",
+			);
 		const result = asRecord(
 			await request("mcpServer/tool/call", {
 				threadId,
@@ -634,35 +638,45 @@ function profileRead(value: unknown): boolean {
  * can replace the plugin's connection in a headless run; check the active
  * connection and report the account it actually returns.
  */
-const CLAUDE_TEDIX_SERVERS = ["plugin:tedix:tedix", "claude.ai tedix"];
-const CLAUDE_PROFILE_TOOLS = [
-	"mcp__plugin_tedix_tedix__get_profile",
-	"mcp__claude_ai_tedix__get_profile",
-];
+const CLAUDE_TEDIX_SERVERS = {
+	"plugin:tedix:tedix": "mcp__plugin_tedix_tedix",
+	"claude.ai tedix": "mcp__claude_ai_tedix",
+} as const;
+const CLAUDE_PROFILE_TOOLS = Object.values(CLAUDE_TEDIX_SERVERS).map(
+	(prefix) => `${prefix}__get_profile`,
+);
 
-/** What a background Claude Code run showed. Host tool results only, never the model's claim. */
-export function claudeSetupRead(output: string): {
+type ClaudeSetupRead = {
 	loaded: boolean;
+	hasCode: boolean;
 	called: boolean;
 	account?: string;
 	failed: boolean;
-} {
-	const read = { loaded: false, called: false, failed: false } as {
-		loaded: boolean;
-		called: boolean;
-		account?: string;
-		failed: boolean;
+};
+
+/** What a background Claude Code run showed. Host tool results only, never the model's claim. */
+export function claudeSetupRead(output: string): ClaudeSetupRead {
+	const read: ClaudeSetupRead = {
+		loaded: false,
+		hasCode: false,
+		called: false,
+		failed: false,
 	};
 	const calls = new Set<string>();
 	for (const line of output.split(/\r?\n/)) {
 		try {
 			const event = asRecord(JSON.parse(line));
-			if (event?.type === "system" && event.subtype === "init")
-				read.loaded = records(event.mcp_servers).some(
-					(server) =>
-						CLAUDE_TEDIX_SERVERS.includes(String(server.name).toLowerCase()) &&
-						server.status === "connected",
-				);
+			if (event?.type === "system" && event.subtype === "init") {
+				const connected = records(event.mcp_servers)
+					.filter((server) => server.status === "connected")
+					.map((server) => String(server.name).toLowerCase());
+				const tools = Array.isArray(event.tools) ? event.tools : [];
+				for (const [name, prefix] of Object.entries(CLAUDE_TEDIX_SERVERS)) {
+					if (!connected.includes(name)) continue;
+					read.loaded = true;
+					if (tools.includes(`${prefix}__code`)) read.hasCode = true;
+				}
+			}
 			for (const block of records(asRecord(event?.message)?.content)) {
 				if (
 					event?.type === "assistant" &&
@@ -747,6 +761,10 @@ async function verifyHost(
 		if (!read.loaded)
 			throw new Error(
 				"Claude Code did not load a connected Tedix plugin or claude.ai connector. Check the active Tedix connection in Claude, then check again.",
+			);
+		if (!read.hasCode)
+			throw new Error(
+				"Claude Code connected to Tedix but did not load the code tool. Start a new Claude Code session, then check again.",
 			);
 		if (!read.account)
 			throw new Error(

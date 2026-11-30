@@ -26,7 +26,7 @@ import {
 	storedLoginEnv,
 } from "./cli-profiles";
 import { type CliState, manageCli, readCli, restoreCli } from "./cli";
-import { codexAccount } from "./codex-account";
+import { codexAccount, codexConnection } from "./codex-account";
 import { checkDevinConnection } from "./devin-connection";
 import {
 	desktopAppPath,
@@ -51,6 +51,7 @@ import {
 import {
 	agentGrant,
 	checkedTedixAccount,
+	claudePluginConnection,
 	duplicateClaudeConnection,
 	type AgentGrant,
 	type Connection,
@@ -97,9 +98,8 @@ interface Tool {
 }
 const home = homedir();
 /**
- * Codex lists and signs in only the servers in its own settings, not the one
- * the Tedix plugin brings. Naming the same server and address for one command
- * makes both work on the sign-in the plugin uses, and changes no settings.
+ * The Codex login command looks in MCP settings. Pass the plugin's server
+ * name and address to that command without changing the user's settings.
  */
 const CODEX_TEDIX = ["-c", `mcp_servers.tedix.url="${CONNECT_URL}"`];
 const TOOLS: Tool[] = [
@@ -118,8 +118,7 @@ const TOOLS: Tool[] = [
 				["mcp", "get", "plugin:tedix:tedix"],
 				{ timeoutMs: 45_000 },
 			);
-			if (/Needs authentication/i.test(output)) return "signed-out";
-			return /Status:.*Connected/i.test(output) ? "signed-in" : "unknown";
+			return claudePluginConnection(output);
 		},
 		signIn: ["mcp", "login", "plugin:tedix:tedix"],
 		accountSignIn: ["auth", "login"],
@@ -127,7 +126,7 @@ const TOOLS: Tool[] = [
 			(await run(command, ["mcp", "login", "--help"], { timeoutMs: 20_000 }))
 				.ok,
 		signInSay:
-			"Update Claude Code to connect from Tedix, then choose Look again.",
+			"In Claude, open Code, type /mcp, select Tedix and choose Authenticate.",
 	},
 	{
 		id: "codex",
@@ -137,24 +136,7 @@ const TOOLS: Tool[] = [
 		executor: "codex",
 		status: "codex",
 		add: "--codex",
-		connection: async (command) => {
-			const { output } = await run(
-				command,
-				["mcp", "list", "--json", ...CODEX_TEDIX],
-				{ timeoutMs: 45_000 },
-			);
-			try {
-				const state = (
-					JSON.parse(output) as { name?: string; auth_status?: string }[]
-				).find((server) => server.name === "tedix")?.auth_status;
-				if (state === "not_logged_in") return "signed-out";
-				return state === "o_auth" || state === "bearer_token"
-					? "signed-in"
-					: "unknown";
-			} catch {
-				return "unknown";
-			}
-		},
+		connection: codexConnection,
 		signIn: ["mcp", "login", "tedix", ...CODEX_TEDIX],
 		accountSignIn: ["login"],
 		signInSay: "Codex asks you to sign in to Tedix the first time you use it.",
@@ -464,8 +446,6 @@ export interface SetupState {
 	appIcons: Partial<Record<DesktopApp, string>>;
 	/** True while Tedix looks for apps and checks them. */
 	looking: boolean;
-	/** The chat apps whose own Tedix sign-in is active for this organization. */
-	chatConnected: Partial<Record<"chatgpt" | "claude", boolean>>;
 	/**
 	 * Which tool takes which tasks, one plain sentence per rule, and the file
 	 * runners read it from. Undefined when the command-line tool cannot say.
@@ -1396,7 +1376,7 @@ function toolRows(): ToolRow[] {
 		row.enabled = host?.enabled !== false;
 		row.connection = toolConnection(
 			tool.connection ? facts.connection : undefined,
-			row.readVerified,
+			tool.id !== "codex" && tool.id !== "claude" && row.readVerified,
 		);
 		if (!row.enabled) {
 			row.note = `Switch the Tedix plugin on in ${tool.name}, then choose Check again.`;
@@ -1553,23 +1533,7 @@ export function setupState(): SetupState {
 		},
 		appIcons,
 		looking: readingStatus !== undefined,
-		chatConnected: chatConnected(),
 	};
-}
-
-/** ChatGPT chat and Claude chat sign in to Tedix under their app's own name. */
-function chatConnected(): SetupState["chatConnected"] {
-	if (grantIdentity !== `${loginIdentity}:${organization()}` || !serverGrants)
-		return {};
-	const active = (name: RegExp) =>
-		serverGrants?.some(
-			(grant) =>
-				name.test(grant.clientName ?? "") &&
-				grant.status === "active" &&
-				grant.providerStatus !== "missing" &&
-				grant.selectedTenantIds.includes(organization()),
-		) ?? false;
-	return { chatgpt: active(/^chatgpt$/i), claude: active(/^claude$/i) };
 }
 
 /** The apps' own icons, read once per app path so a moved or updated app shows its new one. */
@@ -2240,7 +2204,7 @@ export async function setupAction(
 			});
 			if (!login.ok)
 				throw new Error(
-					`Tedix sign-in did not finish in ${source}. Choose Connect to try again.`,
+					`Tedix sign-in did not finish in ${source}. Try signing in again.`,
 				);
 			// Connect replaces this Mac's grant: end the revisions the new
 			// token no longer carries and leave every other sign-in alone.
@@ -2264,7 +2228,10 @@ export async function setupAction(
 		return;
 	}
 	if (action === DESKTOP_LINK_TOOL) {
-		if (await connectTool()) return readAgentStatus();
+		if (await connectTool()) {
+			await readingStatus;
+			return readAgentStatus();
+		}
 		return;
 	}
 	if (action === "account-sign-in" && tool.accountSignIn && command) {
@@ -2301,6 +2268,7 @@ export async function setupAction(
 				row.readVerified;
 			if (!linked) await connectTool();
 		}
+		await readingStatus;
 		return readAgentStatus();
 	}
 	if (action === "run-tasks") return enableTasks(tool, startRunnersIfStopped);

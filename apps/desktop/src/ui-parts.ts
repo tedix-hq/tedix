@@ -170,17 +170,13 @@ export const namedAgentTool = (tool: ToolRow): ToolRow => {
 export const CLAUDE_MARKETPLACE = "tedix-hq/tedix-plugins";
 
 export const CLAUDE_PLUGIN_SUB =
-	"Add Tedix to Claude as a plugin. Claude keeps it up to date.";
+	"Check or sign in to Tedix in Claude under Customize → Connectors → Tedix → Connect.";
 
 /** The address chat apps connect to. */
 export const TEDIX_MCP_ADDRESS = "https://connect.mcp.tedix.dev/mcp";
 
 export const CHATGPT_CHAT_SUB =
-	"Use Tedix in ChatGPT chats. Needs a ChatGPT Business or Enterprise workspace that lets you add custom MCP servers.";
-
-/** A chat app's row once its own Tedix sign-in is active. */
-export const CHAT_CONNECTED = (app: string) =>
-	`Connected. You can use Tedix in ${app} chats.`;
+	"Check or sign in to Tedix in your ChatGPT workspace under Plugins → Tedix. To add a custom MCP server, use a workspace that allows it.";
 
 /** Adding Tedix to ChatGPT chat as a custom MCP server, on chatgpt.com. */
 export function chatgptChatSteps(): HTMLElement {
@@ -203,10 +199,7 @@ export function chatgptChatSteps(): HTMLElement {
 				),
 			),
 			step(
-				"In ChatGPT on the web, open Plugins, choose + → Add custom MCP server, name it Tedix and paste the address.",
-				button("Open Plugins", "plain", () =>
-					tedixShell.open("chatgpt-plugins"),
-				),
+				"If Tedix is missing, choose + → Add custom MCP server, name it Tedix and paste the address.",
 			),
 			step(
 				"Keep OAuth for sign-in, accept the warning, choose Create as a plugin and sign in to Tedix.",
@@ -242,7 +235,9 @@ export function claudePluginSteps(): HTMLElement {
 				"In Claude, choose Customize → Plugins → Add marketplace, paste the address and install Tedix.",
 				button("Open Claude", "plain", () => tedixShell.open("claude-app")),
 			),
-			step("Open the plugin’s Connectors tab and sign in."),
+			step(
+				"In Customize → Connectors, select Tedix and click Connect if Claude asks you to sign in.",
+			),
 		),
 		el(
 			"p",
@@ -487,7 +482,10 @@ export function toolView(
 			...base,
 			ready: false,
 			tone: "warn",
-			sub: problem.text,
+			sub:
+				problem.action === "signin" && !tool.canSignIn && tool.note
+					? tool.note
+					: problem.text,
 			action:
 				problem.action === "remove"
 					? button("Remove", "plain", () =>
@@ -499,7 +497,9 @@ export function toolView(
 							? plain(
 									problem.action === "account"
 										? "Sign in as you"
-										: "Sign in again",
+										: tool.connection === "signed-out"
+											? "Sign in"
+											: "Sign in again",
 									DESKTOP_LINK_TOOL,
 									"Signing in…",
 								)
@@ -513,8 +513,8 @@ export function toolView(
 		return {
 			...base,
 			ready: false,
-			sub: "",
-			action: plain("Connect", DESKTOP_LINK_TOOL, "Connecting…"),
+			sub: tool.note,
+			action: plain("Sign in", DESKTOP_LINK_TOOL, "Signing in…"),
 		};
 	if (!connected(tool))
 		return {

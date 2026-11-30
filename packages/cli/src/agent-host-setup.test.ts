@@ -330,10 +330,15 @@ describe("agent host setup", () => {
 describe("Claude Code connection check", () => {
 	const lines = (...events: unknown[]) =>
 		events.map((event) => JSON.stringify(event)).join("\n");
-	const init = (status: string, name = "plugin:tedix:tedix") => ({
+	const init = (
+		status: string,
+		name = "plugin:tedix:tedix",
+		tools: string[] = [],
+	) => ({
 		type: "system",
 		subtype: "init",
 		mcp_servers: [{ name, status }],
+		tools,
 	});
 	const call = (name = "mcp__plugin_tedix_tedix__get_profile") => ({
 		type: "assistant",
@@ -362,17 +367,34 @@ describe("Claude Code connection check", () => {
 		expect(
 			claudeSetupRead(
 				lines(
-					init("connected", server),
+					init("connected", server, [tool.replace(/__get_profile$/, "__code")]),
 					call(tool),
 					result(JSON.stringify({ id: "U1", email: "person@example.com" })),
 				),
 			),
 		).toEqual({
 			loaded: true,
+			hasCode: true,
 			called: true,
 			failed: false,
 			account: "person@example.com",
 		});
+	});
+
+	it("distinguishes an authenticated session with only profile and info from one with code", () => {
+		const profile = "mcp__plugin_tedix_tedix__get_profile";
+		const read = claudeSetupRead(
+			lines(
+				init("connected", "plugin:tedix:tedix", [
+					profile,
+					"mcp__plugin_tedix_tedix__get_info",
+					"mcp__other__code",
+				]),
+				call(profile),
+				result(JSON.stringify({ id: "U1" })),
+			),
+		);
+		expect(read).toMatchObject({ loaded: true, hasCode: false, account: "U1" });
 	});
 
 	it("tells a missing plugin connection apart from a failed sign-in", () => {
@@ -393,6 +415,11 @@ describe("Claude Code connection check", () => {
 				{ type: "result", result: "Tedix profile read succeeded." },
 			),
 		);
-		expect(read).toEqual({ loaded: false, called: false, failed: false });
+		expect(read).toEqual({
+			loaded: false,
+			hasCode: false,
+			called: false,
+			failed: false,
+		});
 	});
 });

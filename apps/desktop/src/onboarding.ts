@@ -1,7 +1,6 @@
 import type { PanelApi, PanelState } from "./api";
 import { icon, type IconName } from "./icons";
 import {
-	CHAT_CONNECTED,
 	CHATGPT_CHAT_SUB,
 	CLAUDE_PLUGIN_SUB,
 	checkAgain,
@@ -253,7 +252,6 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				cancel: view.cancel,
 			});
 		});
-	const chat = now.setup.chatConnected ?? {};
 	if (desktopApps.chatgpt)
 		rows.unshift(
 			row({
@@ -261,9 +259,11 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				icon: "bubble",
 				image: now.setup.appIcons?.chatgpt,
 				title: "ChatGPT (Chat)",
-				sub: chat.chatgpt ? CHAT_CONNECTED("ChatGPT") : CHATGPT_CHAT_SUB,
-				control: chat.chatgpt ? done("Connected") : undefined,
-				below: chat.chatgpt ? undefined : chatgptChatSteps(),
+				sub: CHATGPT_CHAT_SUB,
+				control: button("Open Plugins", "plain", () =>
+					tedixShell.open("chatgpt-plugins"),
+				),
+				below: chatgptChatSteps(),
 			}),
 		);
 	if (desktopApps.claude)
@@ -273,9 +273,11 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				icon: "bubble",
 				image: now.setup.appIcons?.claude,
 				title: "Claude (Cowork)",
-				sub: chat.claude ? CHAT_CONNECTED("Claude") : CLAUDE_PLUGIN_SUB,
-				control: chat.claude ? done("Connected") : undefined,
-				below: chat.claude ? undefined : claudePluginSteps(),
+				sub: CLAUDE_PLUGIN_SUB,
+				control: button("Open Connectors", "plain", () =>
+					tedixShell.open("claude-connectors"),
+				),
+				below: claudePluginSteps(),
 			}),
 		);
 	for (const [app, id, name] of [
@@ -320,7 +322,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			row({
 				key: "check",
 				icon: "laptop",
-				title: next?.text ?? "Everything on this Mac works",
+				title: next?.text ?? "Check your apps on this Mac",
 				sub: "",
 				control: el(
 					"span",
