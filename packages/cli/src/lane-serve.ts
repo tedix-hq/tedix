@@ -4792,9 +4792,6 @@ export class LaneDispatcher {
 		session?: string,
 		executorKey?: string,
 	): Promise<T> {
-		args = args.map((value, index) =>
-			args[index - 1] === "--note" ? value.slice(0, 2000) : value,
-		);
 		const env: NodeJS.ProcessEnv = {
 			...this.ownerEnv,
 			TEDIX_CLI_COMPONENT: "dispatcher",
@@ -9680,6 +9677,14 @@ ${message.body}`,
 						},
 						onAgentStep: (step) => steps.add(step.kind, step.text),
 						onFailure: (error, step) => {
+							if (
+								error instanceof CliReadError &&
+								error.code === "WORK_WRITE_CLIENT_BUG"
+							) {
+								preflightPaused = true;
+								this.log("work-write-client-bug", item.id, error.message);
+								return;
+							}
 							receipt.failure = runnerFailure(error, step);
 							this.save(path, receipt);
 						},
@@ -10218,6 +10223,15 @@ ${message.body}`,
 				}
 			}
 		} catch (error) {
+			if (
+				error instanceof CliReadError &&
+				error.code === "WORK_WRITE_CLIENT_BUG"
+			) {
+				preflightPaused = true;
+				receipt.note = error.message;
+				this.log("work-write-client-bug", candidate.id, error.message);
+				return;
+			}
 			if (
 				error instanceof ThreadHostTurnUnconfirmedError &&
 				(admitted || !admissionSent)
@@ -11907,6 +11921,8 @@ ${message.body}`,
 					error instanceof LaneRuntimeAppProofReadError ||
 					error instanceof LaneLocalBranchProofReadError ||
 					error instanceof LaneOutcomeReadError ||
+					(error instanceof CliReadError &&
+						error.code === "WORK_WRITE_CLIENT_BUG") ||
 					transientReadFailure(error)
 				) {
 					// An unavailable proof source cannot prove either success or failure.

@@ -27,6 +27,9 @@ import { fileGatewayCooldown } from "./gateway-cooldown";
 import { parseOptions } from "./options";
 import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
 import { callConfiguredNativeTool, boardErrorFromValue } from "./work-native";
+import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
+import { RecordAgentDecisionInputSchema } from "@tedix/api-contract/schemas/agent-decisions";
+import type { ZodType } from "zod";
 import {
 	attemptSessionLabel,
 	contextBriefJson,
@@ -96,6 +99,7 @@ const CLI_TASK_CONTRACT = {
 const TEST_ORG = "99999999-9999-4999-8999-999999999999";
 const TEST_ENDPOINTS: Record<string, string> = {
 	triage_agent_turn: "agentTurnTriage/triage",
+	record_agent_decision: "decisionGraph/recordAgentDecision",
 	choose_work_tool: "agentTurnTriage/chooseTool",
 	label_agent_reply: "agentTurnTriage/labelReply",
 	request_agent_reply_draft: "agentTurnTriage/requestReplyDraft",
@@ -5970,5 +5974,113 @@ describe("work run command lifecycle", () => {
 		} finally {
 			clearTimeout(timer);
 		}
+	});
+});
+
+describe("bounded Work writes", () => {
+	test("accepts a 20k comment, 1000-character routing note and 500-character decision label", async () => {
+		const original = "c".repeat(20_000);
+		const fixture = makeContext({}, ATTEMPT);
+		const invoke = fixture.ctx.client.callTool.bind(fixture.ctx.client);
+		fixture.ctx.client.callTool = async (name, args, options) => {
+			if (name === "configured_work__add_comment")
+				(
+					workItemsContract.addComment["~orpc"].inputSchemas![0] as ZodType
+				).parse(args);
+			if (name === "configured_work__update_work_item_specification")
+				(
+					workItemsContract.updateSpecification["~orpc"]
+						.inputSchemas![0] as ZodType
+				).parse(args);
+			if (name === "configured_work__submit_work_item_evidence")
+				(
+					workItemsContract.submitEvidence["~orpc"].inputSchemas![0] as ZodType
+				).parse(args);
+			if (name === "configured_work__record_agent_decision")
+				RecordAgentDecisionInputSchema.parse(args);
+			return invoke(name, args, options);
+		};
+		const previousOrigin = process.env.TEDIX_OS_URL;
+		try {
+			process.env.TEDIX_OS_URL = "https://desk.example.test";
+			expect(
+				(await capture(`comment ${ITEM} ${original}`, fixture.ctx)).code,
+			).toBe(0);
+		} finally {
+			if (previousOrigin === undefined) delete process.env.TEDIX_OS_URL;
+			else process.env.TEDIX_OS_URL = previousOrigin;
+		}
+		fixture.ctx.work.input = JSON.stringify({
+			executorReference: { type: "external_agent", id: "codex" },
+			idleReassignment: {
+				fromExecutor: "any-local",
+				unavailableSince: "2030-01-01T00:00:00Z",
+				reason: "chosen",
+				detail: "r".repeat(1000),
+			},
+		});
+		expect((await capture(`dispatch-reassign ${ITEM}`, fixture.ctx)).code).toBe(
+			0,
+		);
+		await callConfiguredNativeTool(fixture.ctx, "work.record_agent_decision", {
+			agentSession: fixture.ctx.work.session,
+			decisionClass: "lane.route",
+			question: "Which lane?",
+			options: [
+				{ id: "codex", label: "l".repeat(500) },
+				{ id: "claude", label: "Claude" },
+			],
+			chosen: "codex",
+			reason: "Available",
+			reversibility: "two_way",
+			workItemId: ITEM,
+		});
+		const calls = fixture.nativeCalls;
+		const evidence = calls.find(
+			(call) => call.name === "configured_work__submit_work_item_evidence",
+		)!;
+		expect(evidence.args).toMatchObject({
+			id: ITEM,
+			attemptId: ATTEMPT,
+			metadata: { fields: { body: original } },
+			uri: `https://desk.example.test/work/items/${ITEM}?attempt=${ATTEMPT}`,
+		});
+		const comment = calls.find(
+			(call) => call.name === "configured_work__add_comment",
+		)!;
+		expect(comment.args.body).toContain(
+			`Full text: ${evidence.args.uri}#evidence-${ITEM}`,
+		);
+		expect(comment.args.body).toContain("... (cut, ");
+		expect(calls.indexOf(evidence)).toBeLessThan(calls.indexOf(comment));
+		const routing = calls.find(
+			(call) => call.name === "configured_work__update_work_item_specification",
+		)!;
+		expect(
+			(routing.args.idleReassignment as { detail: string }).detail,
+		).toContain("... (cut, ");
+		const decision = calls.find(
+			(call) => call.name === "configured_work__record_agent_decision",
+		)!;
+		expect((decision.args.options as { label: string }[])[0]!.label).toContain(
+			"... (cut, ",
+		);
+	});
+
+	test("keeps the original comment unsent when full-text evidence fails", async () => {
+		const fixture = makeContext({}, ATTEMPT, (source) =>
+			source.includes("submit_work_item_evidence")
+				? { ok: false, error: "Evidence unavailable" }
+				: { id: ITEM },
+		);
+		const result = await capture(
+			`comment ${ITEM} ${"c".repeat(20_000)}`,
+			fixture.ctx,
+		);
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		expect(result.out.join()).toContain("WORK_WRITE_CLIENT_BUG");
+		expect(
+			fixture.sources.some((source) => source.startsWith("work.add_comment(")),
+		).toBe(false);
 	});
 });

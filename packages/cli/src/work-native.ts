@@ -28,6 +28,14 @@ import {
 import * as z from "zod";
 import { errorText } from "./format";
 import { workErrorReason } from "./work-error";
+import {
+	boundedWorkWrite,
+	WorkWriteClientBug,
+	workWriteLengthBug,
+	workWriteSchemas,
+} from "./work-write";
+import { cachedAttemptId } from "./work-identity";
+import type { WorkContext } from "./work";
 import { retryRead } from "./read-retry";
 import { parseServerResponse } from "./server-response";
 import { NATIVE_DESCRIPTOR_CACHE_TTL_MS } from "./native-bootstrap-cache";
@@ -481,7 +489,17 @@ export async function boardCall(
 			WORK_NATIVE_ENDPOINTS[callable.slice(callable.indexOf(".") + 1)];
 		if (!expectedEndpoint) throw new Error("Unknown typed Work endpoint");
 		const projectionSchema = CLI_PROJECTION_SCHEMAS[expectedEndpoint];
-		projectionSchema?.input.parse(input);
+		const isWrite = workWriteSchemas(expectedEndpoint).length > 0;
+		const projectionInput = projectionSchema?.input.safeParse(input);
+		if (
+			projectionInput &&
+			!projectionInput.success &&
+			(!isWrite ||
+				projectionInput.error.issues.some(
+					(issue) => issue.code !== "too_big" || issue.origin !== "string",
+				))
+		)
+			throw projectionInput.error;
 		const dot = callable.indexOf(".");
 		const resolve = async () => {
 			const bootstrap = await nativeBootstrap(ctx);
@@ -569,7 +587,8 @@ export async function boardCall(
 				throw new Error(
 					`Native Work schema provenance for ${callable} cannot be verified: the tool changed after its schema sync and is not generated from ${descriptor.endpoint}`,
 				);
-			validateNativeInput(callable, detail.parameters, input);
+			if (!isRecord(detail.parameters))
+				throw new Error("Native Work schema is absent");
 			// Prove the output schema is supported before invoking a mutation.
 			if (!isRecord(row.outputSchema))
 				throw new Error("Native Work output schema is absent");
@@ -598,7 +617,11 @@ export async function boardCall(
 			}
 			return {
 				descriptor,
-				detail: { ...detail, outputSchema: row.outputSchema },
+				detail: {
+					...detail,
+					parameters: detail.parameters,
+					outputSchema: row.outputSchema,
+				},
 			};
 		};
 		const resolveFresh = async () => {
@@ -632,6 +655,54 @@ export async function boardCall(
 			}
 		} else resolved = await resolveFresh();
 		const { descriptor, detail } = resolved;
+		if (!isRecord(detail.parameters))
+			throw new Error("Native Work schema is absent");
+		await boundedWorkWrite(
+			expectedEndpoint,
+			input,
+			z.fromJSONSchema(detail.parameters),
+			async (fields) => {
+				const id = typeof input.id === "string" ? input.id : input.workItemId;
+				const attemptId =
+					typeof input.attemptId === "string"
+						? input.attemptId
+						: typeof id === "string" && "attemptStore" in ctx
+							? cachedAttemptId(ctx as WorkContext, id)
+							: null;
+				if (typeof id !== "string" || !attemptId)
+					throw new WorkWriteClientBug(
+						Object.keys(fields).join(", "),
+						"full text needs this session's cached Attempt for evidence",
+					);
+				const origin =
+					process.env.TEDIX_OS_URL?.trim() || "https://os.tedix.dev";
+				const uri = new URL(`/work/items/${id}?attempt=${attemptId}`, origin)
+					.href;
+				const result = await boardCall(ctx, "work.submit_work_item_evidence", {
+					id,
+					attemptId,
+					claimKey: "cli_write_overflow",
+					kind: "text",
+					uri,
+					mediaType: "application/json",
+					label: "Full CLI Work write text",
+					metadata: { endpoint: expectedEndpoint, fields },
+				});
+				if (result.error)
+					throw new WorkWriteClientBug(
+						Object.keys(fields).join(", "),
+						`could not preserve full text: ${result.error.message}`,
+					);
+				if (!isRecord(result.value) || typeof result.value.id !== "string")
+					throw new WorkWriteClientBug(
+						Object.keys(fields).join(", "),
+						"evidence submission returned no record ID",
+					);
+				return `${uri}#evidence-${result.value.id}`;
+			},
+		);
+		validateNativeInput(callable, detail.parameters, input);
+		if (isWrite) projectionSchema?.input.parse(input);
 		recordNativeTool(ctx, callable, descriptor.name);
 		let value = destructiveApprovalReason
 			? await ctx.client.callToolWithDestructiveApproval(
@@ -651,6 +722,8 @@ export async function boardCall(
 			};
 		const error = boardErrorFromValue(value);
 		if (error) {
+			const lengthBug = workWriteLengthBug(value);
+			if (lengthBug) throw lengthBug;
 			if (isNativeSchemaError(error)) invalidateNativeResolution(ctx, callable);
 			return { value, error };
 		}
@@ -683,7 +756,8 @@ export async function boardCall(
 				`The ${callable} response`,
 			);
 		return { value };
-	} catch (error) {
+	} catch (caught) {
+		const error = workWriteLengthBug(caught) ?? caught;
 		if (isNativeSchemaError(error)) invalidateNativeResolution(ctx, callable);
 		return {
 			value: undefined,
@@ -718,6 +792,7 @@ export async function callConfiguredNativeTool(
 		deadlineAt: Date.now() + ctx.client.getTimeoutMs(),
 	});
 	const result = await boardCall(ctx, callable, input);
-	if (result.error) throw new Error(result.error.message);
+	if (result.error)
+		throw Object.assign(new Error(result.error.message), result.error);
 	return result.value;
 }

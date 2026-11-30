@@ -16429,3 +16429,28 @@ it("reads the newest server choice only for the admitted Work revision", () => {
 	});
 	expect(runnerChoice(comments, 1)).toBeNull();
 });
+
+it("does not settle a Work write client bug as a run or review failure", async () => {
+	const f = fixture();
+	f.items.splice(1);
+	f.deps.launch = async (_args, deps) => {
+		deps!.onFailure!(
+			new CliReadError(
+				"CLI Work write client bug at options.0.label",
+				"WORK_WRITE_CLIENT_BUG",
+			),
+			"work_delivery",
+		);
+		return 1;
+	};
+	const dispatcher = f.restart();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+	const receipt = JSON.parse(
+		readFileSync(join(f.dir, `${item().id}-${item().version}.json`), "utf8"),
+	);
+	expect(receipt.phase).toBe("admitted");
+	expect(receipt.outcome).toBeUndefined();
+	expect(receipt.failure).toBeUndefined();
+});
