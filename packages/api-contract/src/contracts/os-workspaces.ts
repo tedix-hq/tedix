@@ -1380,6 +1380,7 @@ export const osWorkspacesContract = oc
 							"Filter by lifecycle status; omitted returns all statuses",
 						),
 						limit: listLimitSchema,
+						offset: z.number().int().nonnegative().optional(),
 					}),
 				)
 				.output(
@@ -1387,6 +1388,7 @@ export const osWorkspacesContract = oc
 						items: z.array(OsGadgetSchema),
 						/** True when more rows exist beyond `limit`. */
 						truncated: z.boolean(),
+						nextOffset: z.number().int().nonnegative().nullable().optional(),
 					}),
 				),
 			create: oc

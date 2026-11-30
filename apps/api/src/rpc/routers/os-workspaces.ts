@@ -367,10 +367,13 @@ const gadgetsList = readOs.gadgets.list.handler(async ({ input, context }) => {
 		workspaceId: workspace.id,
 		status: input.status,
 		limit: input.limit + 1,
+		offset: input.offset,
 	});
 	return {
 		items: rows.slice(0, input.limit).map(mapGadget),
 		truncated: rows.length > input.limit,
+		nextOffset:
+			rows.length > input.limit ? (input.offset ?? 0) + input.limit : null,
 	};
 });
 

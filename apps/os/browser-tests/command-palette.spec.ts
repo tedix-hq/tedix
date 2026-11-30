@@ -165,7 +165,7 @@ try {
 
 	// Inside a workspace a new file is created there without asking where.
 	await page.keyboard.press("ControlOrMeta+k");
-	await input.fill("new doc");
+	await paletteDialog.getByRole("combobox").fill("> new doc");
 	await page.getByRole("option", { name: /in this workspace/ }).click();
 	const docDialog = page.getByRole("dialog", { name: "New Doc" });
 	await docDialog.waitFor();
@@ -179,6 +179,84 @@ try {
 	);
 	await docDialog.waitFor({ state: "hidden" });
 	console.log("New doc creates the document in the workspace on screen");
+
+	const searchWorkspace = await createWorkspace("00 Quick Open sample");
+	const createOutput = async (title: string) => {
+		const response = await page.request.post(
+			`${origin}/api/rpc/osWorkspaces/outputs/create`,
+			{
+				data: {
+					json: {
+						workspaceId: searchWorkspace.id,
+						kind: "document",
+						title,
+						content: { kind: "document", blocks: [] },
+					},
+				},
+			},
+		);
+		assert.equal(response.status(), 200);
+		return (await response.json()).json.output;
+	};
+	const older = await createOutput("Quarterly roadmap");
+	for (let i = 0; i < 100; i++) await createOutput(`Newer notes ${i}`);
+	const firstOutputs = await page.request.post(
+		`${origin}/api/rpc/osWorkspaces/outputs/list`,
+		{ data: { json: { workspaceId: searchWorkspace.id, limit: 100 } } },
+	);
+	const firstOutputPage = (await firstOutputs.json()).json;
+	assert(firstOutputPage.truncated);
+	assert(
+		!firstOutputPage.items.some((row: { id: string }) => row.id === older.id),
+	);
+
+	await page.goto(`${origin}/workspace/${searchWorkspace.id}`);
+	await page.locator("h1").filter({ hasText: searchWorkspace.name }).waitFor();
+	await page.keyboard.press("ControlOrMeta+p");
+	const workspaceInput = paletteDialog.getByRole("combobox");
+	await workspaceInput.fill("qtr rdmp");
+	await paletteDialog
+		.getByRole("option", { name: /Quarterly roadmap/ })
+		.click();
+	await page.waitForURL(
+		(url) => !!url.searchParams.get("workpiece")?.startsWith("gadget:"),
+	);
+	await page
+		.locator("h1")
+		.filter({ hasText: "Quarterly roadmap" })
+		.waitFor({ state: "attached" });
+
+	const runCommand = async (title: string) => {
+		await page.keyboard.press("ControlOrMeta+p");
+		await workspaceInput.fill(`> ${title}`);
+		await paletteDialog
+			.getByRole("option", { name: new RegExp(title, "i") })
+			.click();
+	};
+	await runCommand("rename");
+	const rename = page.getByRole("textbox", {
+		name: "Rename Quarterly roadmap",
+	});
+	await rename.fill("Quarterly plan");
+	await rename.press("Enter");
+	await page
+		.locator("h1")
+		.filter({ hasText: "Quarterly plan" })
+		.waitFor({ state: "attached" });
+	await runCommand("toggle chat");
+	await page.getByRole("button", { name: /^Show chat/ }).waitFor();
+	await runCommand("toggle files");
+	await page.getByRole("button", { name: "Show files" }).waitFor();
+	await runCommand("enter focus mode");
+	await focusSurface.waitFor();
+	await runCommand("exit focus mode");
+	await focusSurface.waitFor({ state: "hidden" });
+	await runCommand("close tab");
+	await page
+		.locator("h1")
+		.filter({ hasText: "Quarterly plan" })
+		.waitFor({ state: "detached" });
+	console.log("Cmd+P opens an older file and runs workspace commands");
 } finally {
 	await browser?.close();
 	await server.stop();

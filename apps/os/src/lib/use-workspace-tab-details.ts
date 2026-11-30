@@ -1,0 +1,113 @@
+import { useQueries } from "@tanstack/react-query";
+import type {
+	OsGadget,
+	OsOutput,
+	OsWorkspaceResource,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import type { CanvasWorkpieceSelection } from "@/lib/canvas-search";
+import {
+	canvasGadgetDetailQueryOptions,
+	outputDetailQueryOptions,
+} from "@/lib/os-query-options";
+import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
+
+type Page<T> = { items: T[]; truncated: boolean };
+type Detail<T> = { data: T | undefined; isPending: boolean };
+type WorkspaceItem = { id: string; workspaceId: string | null };
+
+function missingIds(
+	page: Page<WorkspaceItem> | undefined,
+	ids: Set<string>,
+): string[] {
+	if (!page || ids.size === 0) return [];
+	const listed = new Set(page.items.map(({ id }) => id));
+	return [...ids].filter((id) => !listed.has(id));
+}
+
+function withTabDetails<T extends WorkspaceItem>(
+	page: Page<T> | undefined,
+	details: Detail<T>[],
+	workspaceId: string | null,
+) {
+	const items = details.flatMap(({ data }) =>
+		data && data.workspaceId === workspaceId ? [data] : [],
+	);
+	return {
+		data:
+			page && items.length
+				? { ...page, items: [...page.items, ...items] }
+				: page,
+		pending: details.some(({ isPending }) => isPending),
+	};
+}
+
+/** A bounded file rail cannot rule out links to items beyond its first page. */
+export function useWorkspaceTabDetails({
+	workspaceId,
+	docs,
+	gadgetPage,
+	outputPage,
+	resources,
+	refetchInterval,
+}: {
+	workspaceId: string | null;
+	docs: readonly CanvasWorkpieceSelection[];
+	gadgetPage: Page<OsGadget> | undefined;
+	outputPage: Page<OsOutput> | undefined;
+	resources: readonly OsWorkspaceResource[];
+	refetchInterval: number | false;
+}) {
+	const gadgetIds = new Set(
+		docs.flatMap((doc) =>
+			doc.type === "gadget"
+				? [doc.id]
+				: doc.type === "output" && doc.linkedGadgetId
+					? [doc.linkedGadgetId]
+					: [],
+		),
+	);
+	const outputIds = new Set(
+		docs.flatMap((doc) => (doc.type === "output" ? [doc.id] : [])),
+	);
+	for (const resource of resources) {
+		const editorId = resource.metadata.gadgetId;
+		if (
+			resource.providerId === "tedix" &&
+			resource.resourceType === "output" &&
+			resource.status === "active" &&
+			typeof editorId === "string" &&
+			outputIds.has(resource.providerResourceId)
+		)
+			gadgetIds.add(editorId);
+	}
+	const gadgets = useQueries({
+		queries: workspaceId
+			? missingIds(gadgetPage, gadgetIds).map((id) => ({
+					...canvasGadgetDetailQueryOptions(workspaceId, id),
+					select: (data: { gadget: OsGadget }) => data.gadget,
+					refetchInterval,
+				}))
+			: [],
+		combine: (details) => withTabDetails(gadgetPage, details, workspaceId),
+	});
+
+	// Keep the file record after its URL has resolved to the editor tab.
+	const editors = workspaceOutputEditors(resources, gadgets.data?.items ?? []);
+	for (const [outputId, editorId] of editors)
+		if (gadgetIds.has(editorId)) outputIds.add(outputId);
+	const outputs = useQueries({
+		queries: workspaceId
+			? missingIds(outputPage, outputIds).map((id) => ({
+					...outputDetailQueryOptions(id),
+					select: (data: { output: OsOutput }) => data.output,
+					refetchInterval,
+				}))
+			: [],
+		combine: (details) => withTabDetails(outputPage, details, workspaceId),
+	});
+	return {
+		gadgets: gadgets.data,
+		outputs: outputs.data,
+		pending: gadgets.pending || outputs.pending,
+	};
+}

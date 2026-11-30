@@ -104,6 +104,7 @@ export interface ListOsGadgetsOptions {
 	workspaceId?: string;
 	status?: OsGadgetRow["status"];
 	limit?: number;
+	offset?: number;
 }
 
 export interface UpdateOsGadgetPatch {
@@ -187,7 +188,8 @@ export async function listOsGadgets(
 		.from(osGadgets)
 		.where(and(...conditions))
 		.orderBy(asc(osGadgets.name))
-		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500));
+		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
+		.offset(options.offset ?? 0);
 }
 
 export async function updateOsGadget(

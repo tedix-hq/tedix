@@ -1,13 +1,18 @@
 import { EntityAvatar } from "@/shared/entity-avatar";
 import {
 	AppWindow,
+	ArrowsOut,
+	ChatCircle,
+	FolderOpen,
 	GearSix,
 	Lightning,
 	MagnifyingGlass,
+	PencilSimple,
 	Plus,
 	Pulse,
 	SquaresFour,
 	Stack,
+	X,
 } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -33,6 +38,8 @@ import { Kbd } from "@/components/kumo/kbd";
 import {
 	appListQueryOptions,
 	commandPaletteOutputLibraryQueryOptions,
+	commandPaletteWorkspaceAppsQueryOptions,
+	commandPaletteWorkspaceOutputsQueryOptions,
 	commandPaletteWorkspacesQueryOptions,
 	skillCatalogQueryOptions,
 	skillRunHistoryQueryOptions,
@@ -52,11 +59,22 @@ const PALETTE_RECENT_LIMIT = 5;
 
 type PaletteCreateKind = "workspace" | "document" | "sheet" | "presentation";
 
+type WorkspacePaletteActions = {
+	closeTab?: () => void;
+	rename?: () => void;
+	toggleChat?: () => void;
+	toggleFiles?: () => void;
+	toggleFocus?: () => void;
+	focused?: boolean;
+};
+
 type PaletteCommand = {
 	id: string;
 	title: string;
 	description: string;
 	icon: ComponentType<{ size?: number; className?: string }>;
+	shortcut?: string;
+	fuzzyTitle?: boolean;
 	workspace?: {
 		id: string;
 		name: string;
@@ -159,11 +177,33 @@ function queryTokens(query: string): string[] {
 	return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
+// Subsequence scoring from the Cloudflare OS palette. Prefer adjacent
+// characters, word boundaries and matches near the start of the title.
+function fuzzyMatch(text: string, query: string) {
+	const title = text.toLowerCase();
+	const indices: number[] = [];
+	let score = 0;
+	let consecutive = 0;
+	let previous = -2;
+	for (const character of query) {
+		const found = title.indexOf(character, previous + 1);
+		if (found === -1) return null;
+		indices.push(found);
+		if (found === previous + 1) {
+			consecutive += 1;
+			score += 5 + consecutive;
+		} else {
+			consecutive = 0;
+			score += 1;
+		}
+		if (found === 0 || /[\s\-_/]/.test(title[found - 1]!)) score += 10;
+		previous = found + character.length - 1;
+	}
+	return { score: score - (indices[0] ?? 0), indices };
+}
+
 function matchesCommand(command: PaletteCommand, query: string): boolean {
-	const tokens = queryTokens(query);
-	if (tokens.length === 0) return true;
-	const haystack = `${command.title} ${command.description}`.toLowerCase();
-	return tokens.every((token) => haystack.includes(token));
+	return commandScore(command, query) > 0;
 }
 
 /**
@@ -172,7 +212,6 @@ function matchesCommand(command: PaletteCommand, query: string): boolean {
  * then the description only. 0 means it does not match.
  */
 function commandScore(command: PaletteCommand, query: string): number {
-	if (!matchesCommand(command, query)) return 0;
 	const tokens = queryTokens(query);
 	if (tokens.length === 0) return 1;
 	const title = command.title.toLowerCase();
@@ -183,7 +222,13 @@ function commandScore(command: PaletteCommand, query: string): number {
 	if (tokens.every((token) => words.some((word) => word.startsWith(token))))
 		return 3;
 	if (tokens.every((token) => title.includes(token))) return 2;
-	return 1;
+	if (command.fuzzyTitle) {
+		const match = fuzzyMatch(title, typed);
+		// Keep any subsequence below a substring while preserving its rank.
+		return match ? 1 + Math.atan(match.score) / Math.PI : 0;
+	}
+	const haystack = `${title} ${command.description.toLowerCase()}`;
+	return tokens.every((token) => haystack.includes(token)) ? 1 : 0;
 }
 
 /**
@@ -217,6 +262,7 @@ function rankCommands(
 function highlightParts(
 	text: string,
 	query: string,
+	fuzzyTitle = false,
 ): { text: string; match: boolean }[] {
 	const lower = text.toLowerCase();
 	const tokens = queryTokens(query);
@@ -231,6 +277,16 @@ function highlightParts(
 			at = lower.indexOf(token, at + token.length)
 		)
 			ranges.push([at, at + token.length]);
+	}
+	if (fuzzyTitle && !tokens.every((token) => lower.includes(token))) {
+		const match = fuzzyMatch(text, tokens.join(" "));
+		if (match) {
+			ranges.length = 0;
+			for (const at of match.indices) {
+				const character = lower.codePointAt(at)!;
+				ranges.push([at, at + (character > 0xffff ? 2 : 1)]);
+			}
+		}
 	}
 	ranges.sort((left, right) => left[0] - right[0]);
 	const parts: { text: string; match: boolean }[] = [];
@@ -250,10 +306,18 @@ function highlightParts(
 	return parts;
 }
 
-function Highlighted({ text, query }: { text: string; query: string }) {
+function Highlighted({
+	text,
+	query,
+	fuzzyTitle,
+}: {
+	text: string;
+	query: string;
+	fuzzyTitle?: boolean;
+}) {
 	return (
 		<>
-			{highlightParts(text, query).map((part, index) =>
+			{highlightParts(text, query, fuzzyTitle).map((part, index) =>
 				part.match ? (
 					<mark
 						className="rounded-xs bg-kumo-warning-tint text-inherit"
@@ -269,17 +333,42 @@ function Highlighted({ text, query }: { text: string; query: string }) {
 	);
 }
 
+function useLoadPalettePages(
+	enabled: boolean,
+	{
+		hasNextPage,
+		isFetching,
+		isFetchNextPageError,
+		fetchNextPage,
+	}: {
+		hasNextPage: boolean;
+		isFetching: boolean;
+		isFetchNextPageError: boolean;
+		fetchNextPage: () => Promise<unknown>;
+	},
+) {
+	useEffect(() => {
+		if (enabled && hasNextPage && !isFetching && !isFetchNextPageError) {
+			void fetchNextPage();
+		}
+	}, [enabled, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+}
+
 export function OsCommandPalette({
 	open,
 	onOpenChange,
+	workspaceActions,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	workspaceActions?: WorkspacePaletteActions;
 }) {
 	const locale = useOsLocale();
 	const navigate = useNavigate();
 	const pathname = useLocation({ select: (location) => location.pathname });
 	const [query, setQuery] = useState("");
+	const commandsOnly = query.startsWith(">");
+	const searchQuery = commandsOnly ? query.slice(1) : query;
 	// A "New …" command hides the search and shows its dialog in the same
 	// place, so the page that opened the palette needs no dialog of its own.
 	const [creating, setCreating] = useState<PaletteCreateKind | null>(null);
@@ -293,6 +382,7 @@ export function OsCommandPalette({
 		typeof document === "undefined" ? null : document.activeElement,
 	);
 	const stillOpen = useRef(open);
+	const restoreFocusOnClose = useRef(true);
 	useEffect(() => {
 		stillOpen.current = open;
 		if (!open) return;
@@ -301,6 +391,7 @@ export function OsCommandPalette({
 			requestAnimationFrame(() => {
 				if (
 					!stillOpen.current &&
+					restoreFocusOnClose.current &&
 					returnFocus instanceof HTMLElement &&
 					returnFocus.isConnected
 				) {
@@ -314,23 +405,31 @@ export function OsCommandPalette({
 		enabled: open,
 		staleTime: 30_000,
 	});
-	const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } =
-		workspaces;
-	useEffect(() => {
-		if (open && hasNextPage && !isFetching && !isFetchNextPageError) {
-			void fetchNextPage();
-		}
-	}, [open, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+	useLoadPalettePages(open, workspaces);
 	const outputs = useQuery({
 		...commandPaletteOutputLibraryQueryOptions(PALETTE_LIST_LIMIT),
-		enabled: open,
+		enabled: open && !currentWorkspaceId,
 		staleTime: 30_000,
 	});
 	const apps = useQuery({
 		...appListQueryOptions(PALETTE_LIST_LIMIT),
-		enabled: open,
+		enabled: open && !currentWorkspaceId,
 		staleTime: 30_000,
 	});
+	const workspaceOutputs = useInfiniteQuery({
+		...commandPaletteWorkspaceOutputsQueryOptions(currentWorkspaceId ?? ""),
+		enabled: open && !!currentWorkspaceId,
+		staleTime: 0,
+	});
+	const workspaceApps = useInfiniteQuery({
+		...commandPaletteWorkspaceAppsQueryOptions(currentWorkspaceId ?? ""),
+		enabled: open && !!currentWorkspaceId,
+		staleTime: 0,
+	});
+	const searchingWorkspace =
+		!!currentWorkspaceId && !commandsOnly && searchQuery.trim() !== "";
+	useLoadPalettePages(open && searchingWorkspace, workspaceOutputs);
+	useLoadPalettePages(open && searchingWorkspace, workspaceApps);
 	const skills = useQuery({
 		...skillCatalogQueryOptions(PALETTE_LIST_LIMIT),
 		enabled: open,
@@ -367,13 +466,24 @@ export function OsCommandPalette({
 	);
 	const resources = [
 		{ label: "Workspaces", query: workspaces },
-		{ label: OS_COPY.navigation.outputs, query: outputs },
-		{ label: "Apps", query: apps },
+		{
+			label: OS_COPY.navigation.outputs,
+			query: currentWorkspaceId ? workspaceOutputs : outputs,
+		},
+		{ label: "Apps", query: currentWorkspaceId ? workspaceApps : apps },
 		{ label: "Skills", query: skills },
 		{ label: "Recent runs", query: runs },
 	];
-	const loadingResources = resources.some(({ query }) => query.isPending);
-	const failedResources = resources.filter(({ query }) => query.isError);
+	const loadingResources =
+		!commandsOnly &&
+		(resources.some(({ query }) => query.isPending) ||
+			(searchingWorkspace &&
+				[workspaceOutputs, workspaceApps].some(
+					(query) => query.hasNextPage && !query.isError,
+				)));
+	const failedResources = commandsOnly
+		? []
+		: resources.filter(({ query }) => query.isError);
 	const [retryingResources, setRetryingResources] = useState<
 		{ label: string; cached: boolean }[]
 	>([]);
@@ -391,16 +501,30 @@ export function OsCommandPalette({
 		setRetryingResources(unavailableResources);
 		void Promise.allSettled(
 			failedResources.map(({ query }) =>
-				query.refetch({ cancelRefetch: false }),
+				"isFetchNextPageError" in query && query.isFetchNextPageError
+					? query.fetchNextPage({ cancelRefetch: false })
+					: query.refetch({ cancelRefetch: false }),
 			),
 		).then(() => setRetryingResources([]));
 	};
 
 	const groups = useMemo<PaletteGroup[]>(() => {
-		const go = (to: string) => () => {
-			void navigate({ to });
-		};
 		const pages = pageCommands((path) => void navigate({ to: path }), pathname);
+		const openWorkspaceItem = (
+			workspaceId: string,
+			type: "output" | "gadget",
+			id: string,
+		) =>
+			void navigate({
+				to: "/workspace/$workspaceId",
+				params: { workspaceId },
+				search: (previous) => ({
+					...previous,
+					workpiece: canvasDocKey({ type, id }),
+					view: undefined,
+					pane: "workpiece",
+				}),
+			});
 
 		const workspaceCommands: PaletteCommand[] = (
 			workspaces.data?.pages.flatMap((page) => page.items) ?? []
@@ -417,55 +541,78 @@ export function OsCommandPalette({
 				});
 			},
 		}));
-		const outputCommands: PaletteCommand[] = (outputs.data?.items ?? []).map(
-			(item) => {
-				const output = item.output;
-				const activeWorkspaceIds = new Set(
-					item.workspace?.status === "active" ? [item.workspace.id] : [],
-				);
-				return {
-					id: `output-${output.id}`,
-					title: output.title,
-					description: `${output.kind} · ${output.workspaceId && activeWorkspaceIds.has(output.workspaceId) ? "open collaboratively" : "document"}`,
-					icon: Stack,
-					run: () => {
-						const target = primaryOutputNavigationTarget(
-							output,
-							activeWorkspaceIds,
-						);
-						if (target.kind === "workspace") {
+		const outputCommands: PaletteCommand[] = currentWorkspaceId
+			? (workspaceOutputs.data?.pages.flatMap((page) => page.items) ?? []).map(
+					(output) => ({
+						id: `output-${output.id}`,
+						title: output.title,
+						description: output.kind,
+						icon: Stack,
+						fuzzyTitle: true,
+						run: () =>
+							openWorkspaceItem(currentWorkspaceId, "output", output.id),
+					}),
+				)
+			: (outputs.data?.items ?? []).map((item) => {
+					const output = item.output;
+					const activeWorkspaceIds = new Set(
+						item.workspace?.status === "active" ? [item.workspace.id] : [],
+					);
+					return {
+						id: `output-${output.id}`,
+						title: output.title,
+						description: `${output.kind} · ${output.workspaceId && activeWorkspaceIds.has(output.workspaceId) ? "open collaboratively" : "document"}`,
+						icon: Stack,
+						run: () => {
+							const target = primaryOutputNavigationTarget(
+								output,
+								activeWorkspaceIds,
+							);
+							if (target.kind === "workspace") {
+								void navigate({
+									to: "/workspace/$workspaceId",
+									params: { workspaceId: target.workspaceId },
+									search: target.search,
+								});
+								return;
+							}
 							void navigate({
-								to: "/workspace/$workspaceId",
-								params: { workspaceId: target.workspaceId },
-								search: target.search,
+								to: "/outputs/$outputId",
+								params: { outputId: target.outputId },
 							});
-							return;
-						}
-						void navigate({
-							to: "/outputs/$outputId",
-							params: { outputId: target.outputId },
-						});
-					},
-				};
-			},
-		);
-		const appCommands: PaletteCommand[] = (apps.data?.data ?? []).map(
-			(app) => ({
-				id: `app-${app.id}`,
-				title: app.name,
-				description: `${app.slug} · app`,
-				icon: AppWindow,
-				run: () =>
-					void navigate({ to: "/apps/$appId", params: { appId: app.id } }),
-			}),
-		);
+						},
+					};
+				});
+		const appCommands: PaletteCommand[] = currentWorkspaceId
+			? (workspaceApps.data?.pages.flatMap((page) => page.items) ?? []).map(
+					(app) => ({
+						id: `app-${app.id}`,
+						title: app.name,
+						description: "Workspace app",
+						icon: AppWindow,
+						fuzzyTitle: true,
+						run: () => openWorkspaceItem(currentWorkspaceId, "gadget", app.id),
+					}),
+				)
+			: (apps.data?.data ?? []).map((app) => ({
+					id: `app-${app.id}`,
+					title: app.name,
+					description: `${app.slug} · app`,
+					icon: AppWindow,
+					run: () =>
+						void navigate({ to: "/apps/$appId", params: { appId: app.id } }),
+				}));
 		const skillCommands: PaletteCommand[] = (skills.data?.entries ?? []).map(
 			(skill) => ({
 				id: `skill-${skill.id}`,
 				title: skill.title,
 				description: `${skill.slug ?? skill.id.slice(0, 8)} · skill`,
 				icon: Lightning,
-				run: go("/skills"),
+				run: () =>
+					void navigate({
+						to: "/skills/$skillId",
+						params: { skillId: skill.id },
+					}),
 			}),
 		);
 		const runCommands: PaletteCommand[] = (runs.data?.runs ?? []).map(
@@ -494,11 +641,64 @@ export function OsCommandPalette({
 			else void navigate({ to: view.to });
 		}, workViews);
 
+		const create = createCommands(setCreating, !!currentWorkspaceId);
+		const commands: PaletteCommand[] = [];
+		const { closeTab, rename, toggleChat, toggleFiles, toggleFocus, focused } =
+			workspaceActions ?? {};
+		if (closeTab)
+			commands.push({
+				id: "close-tab",
+				title: "Close tab",
+				description: "Close the open file or app",
+				icon: X,
+				run: closeTab,
+			});
+		if (rename)
+			commands.push({
+				id: "rename-tab",
+				title: "Rename",
+				description: "Rename the open file or app",
+				icon: PencilSimple,
+				run: rename,
+			});
+		if (toggleChat)
+			commands.push({
+				id: "toggle-chat",
+				title: "Toggle chat",
+				description: "Show or hide workspace chat",
+				icon: ChatCircle,
+				run: toggleChat,
+			});
+		if (toggleFiles)
+			commands.push({
+				id: "toggle-files",
+				title: "Toggle files",
+				description: "Show or hide workspace files",
+				icon: FolderOpen,
+				run: toggleFiles,
+			});
+		if (toggleFocus)
+			commands.push({
+				id: "focus",
+				title: focused ? "Exit focus mode" : "Enter focus mode",
+				description: "Toggle focus on the open file or app",
+				icon: ArrowsOut,
+				shortcut: focused ? "Esc" : undefined,
+				run: toggleFocus,
+			});
+		if (currentWorkspaceId)
+			commands.push({
+				id: "open-settings",
+				title: "Open settings",
+				description: "Open personal settings",
+				icon: GearSix,
+				run: () => void navigate({ to: "/account/settings" }),
+			});
 		return [
 			{
-				id: "create",
-				label: "Create",
-				items: createCommands(setCreating, currentWorkspaceId !== undefined),
+				id: "commands",
+				label: currentWorkspaceId ? "Commands" : "Create",
+				items: [...commands, ...create],
 			},
 			{ id: "pages", label: "OS", items: pages },
 			{ id: "work-views", label: "Work views", items: workViewItems },
@@ -526,11 +726,23 @@ export function OsCommandPalette({
 		runs.data,
 		skills.data,
 		workApps.data,
+		workspaceActions,
+		workspaceApps.data,
+		workspaceOutputs.data,
 		workspaces.data,
 	]);
 
 	const filteredGroups = useMemo(() => {
-		if (queryTokens(query).length === 0) {
+		if (commandsOnly) {
+			return groups
+				.filter((group) => group.id === "commands")
+				.map((group) => ({
+					...group,
+					items: rankCommands(group.items, searchQuery),
+				}))
+				.filter((group) => group.items.length > 0);
+		}
+		if (queryTokens(searchQuery).length === 0) {
 			// Nothing typed yet: lead with the workspaces opened most recently.
 			const recent = rankCommands(
 				groups
@@ -549,24 +761,27 @@ export function OsCommandPalette({
 								...group,
 								items: group.items.filter((item) => !recent.includes(item)),
 							}
-						: group,
+						: currentWorkspaceId &&
+							  (group.id === "outputs" || group.id === "apps")
+							? { ...group, items: group.items.slice(0, PALETTE_LIST_LIMIT) }
+							: group,
 				),
 			].filter((group) => group.items.length > 0);
 		}
 		// The group holding the best match comes first.
 		return groups
 			.map((group, index) => {
-				const items = rankCommands(group.items, query, lastOpenedAt);
+				const items = rankCommands(group.items, searchQuery, lastOpenedAt);
 				return {
 					group: { ...group, items },
 					index,
-					best: items[0] ? commandScore(items[0], query) : 0,
+					best: items[0] ? commandScore(items[0], searchQuery) : 0,
 				};
 			})
 			.filter((entry) => entry.best > 0)
 			.sort((left, right) => right.best - left.best || left.index - right.index)
 			.map((entry) => entry.group);
-	}, [groups, lastOpenedAt, query]);
+	}, [commandsOnly, currentWorkspaceId, groups, lastOpenedAt, searchQuery]);
 
 	const select = (command: PaletteCommand) => {
 		setQuery("");
@@ -575,6 +790,7 @@ export function OsCommandPalette({
 			command.run();
 			return;
 		}
+		restoreFocusOnClose.current = command.id !== "rename-tab";
 		onOpenChange(false);
 		command.run();
 	};
@@ -647,7 +863,11 @@ export function OsCommandPalette({
 				autoComplete="off"
 				className="type-tedix-control"
 				leading={<MagnifyingGlass size={16} className="text-kumo-subtle" />}
-				placeholder="Search pages, workspaces, documents, apps, skills…"
+				placeholder={
+					currentWorkspaceId
+						? "Search workspace files and apps, or type > for commands"
+						: "Search pages, workspaces, documents, apps, skills…"
+				}
 			/>
 			<CommandPalette.List>
 				{unavailableResources.length > 0 ? (
@@ -718,14 +938,22 @@ export function OsCommandPalette({
 											) : (
 												<Icon size={16} className="shrink-0 text-kumo-subtle" />
 											)}
-											<div className="min-w-0">
+											<div className="min-w-0 flex-1">
 												<div className="font-medium text-kumo-default">
-													<Highlighted text={item.title} query={query} />
+													<Highlighted
+														text={item.title}
+														query={searchQuery}
+														fuzzyTitle={item.fuzzyTitle}
+													/>
 												</div>
 												<div className="truncate text-kumo-subtle text-xs">
-													<Highlighted text={item.description} query={query} />
+													<Highlighted
+														text={item.description}
+														query={searchQuery}
+													/>
 												</div>
 											</div>
+											{item.shortcut ? <Kbd>{item.shortcut}</Kbd> : null}
 										</CommandPalette.Item>
 									);
 								}}
@@ -735,9 +963,11 @@ export function OsCommandPalette({
 				</CommandPalette.Results>
 				{loadingResources ? null : (
 					<CommandPalette.Empty>
-						{unavailableResources.length > 0
-							? "No matches in available pages or resources"
-							: "No matching pages or resources"}
+						{commandsOnly
+							? "No matching commands"
+							: unavailableResources.length > 0
+								? "No matches in available pages or resources"
+								: "No matching pages or resources"}
 					</CommandPalette.Empty>
 				)}
 			</CommandPalette.List>

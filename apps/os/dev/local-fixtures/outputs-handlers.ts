@@ -45,18 +45,32 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 					workspaceId?: string;
 					kind?: OsOutput["kind"];
 					status?: OsOutput["status"];
+					limit?: number;
+					offset?: number;
 			  }
 			| undefined,
-	) => ({
-		items: state.outputs.filter(
-			(row) =>
-				(input?.workspaceId === undefined ||
-					row.workspaceId === input.workspaceId) &&
-				(input?.kind === undefined || row.kind === input.kind) &&
-				(input?.status === undefined || row.status === input.status),
-		),
-		truncated: false,
-	}),
+	) => {
+		const offset = input?.offset ?? 0;
+		const end = offset + (input?.limit ?? 50);
+		const rows = state.outputs
+			.filter(
+				(row) =>
+					(input?.workspaceId === undefined ||
+						row.workspaceId === input.workspaceId) &&
+					(input?.kind === undefined || row.kind === input.kind) &&
+					(input?.status === undefined || row.status === input.status),
+			)
+			.sort(
+				(a, b) =>
+					b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id),
+			);
+		const truncated = end < rows.length;
+		return {
+			items: rows.slice(offset, end),
+			truncated,
+			nextOffset: truncated ? end : null,
+		};
+	},
 	"osWorkspaces/outputs/library": (
 		input:
 			| {

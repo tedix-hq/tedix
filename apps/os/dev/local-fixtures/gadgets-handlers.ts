@@ -155,14 +155,25 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/gadgets/list": (input: {
 		workspaceId: string;
 		status?: OsGadget["status"];
-	}) => ({
-		items: state.gadgets.filter(
-			(row) =>
-				row.workspaceId === input.workspaceId &&
-				(input.status === undefined || row.status === input.status),
-		),
-		truncated: false,
-	}),
+		limit?: number;
+		offset?: number;
+	}) => {
+		const offset = input.offset ?? 0;
+		const end = offset + (input.limit ?? 50);
+		const rows = state.gadgets
+			.filter(
+				(row) =>
+					row.workspaceId === input.workspaceId &&
+					(input.status === undefined || row.status === input.status),
+			)
+			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+		const truncated = end < rows.length;
+		return {
+			items: rows.slice(offset, end),
+			truncated,
+			nextOffset: truncated ? end : null,
+		};
+	},
 	"osWorkspaces/gadgets/create": (input: {
 		workspaceId: string;
 		name: string;

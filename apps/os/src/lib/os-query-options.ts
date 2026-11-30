@@ -424,6 +424,32 @@ export const commandPaletteOutputLibraryQueryOptions = (limit: number) =>
 		input: { status: "active", limit },
 	});
 
+export const commandPaletteWorkspaceOutputsQueryOptions = (
+	workspaceId: string,
+) =>
+	osQuery.osWorkspaces.outputs.list.infiniteOptions({
+		input: (offset: number) => ({
+			workspaceId,
+			status: "active",
+			limit: CANVAS_RESOURCE_LIST_LIMIT,
+			offset,
+		}),
+		initialPageParam: 0,
+		getNextPageParam: (page) => page.nextOffset ?? undefined,
+	});
+
+export const commandPaletteWorkspaceAppsQueryOptions = (workspaceId: string) =>
+	osQuery.osWorkspaces.gadgets.list.infiniteOptions({
+		input: (offset: number) => ({
+			workspaceId,
+			status: "active",
+			limit: CANVAS_RESOURCE_LIST_LIMIT,
+			offset,
+		}),
+		initialPageParam: 0,
+		getNextPageParam: (page) => page.nextOffset ?? undefined,
+	});
+
 /**
  * Home's run set and transcript. The realtime lane patches both entries by
  * exact key, so the reads, the focus-convergence invalidations, and the realtime

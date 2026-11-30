@@ -152,12 +152,20 @@ function revisionParams(id: string, expectedRevision?: number) {
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`os gadgets: ${store}`, () => {
-		it("creates gadgets and lists them scoped by organization and workspace", async () => {
+		it("pages gadgets in name order within the organization and workspace", async () => {
 			const { db } = await fixture(store);
+			await createOsGadget(db, { ...gadget, id: "gd-2", name: "Review" });
 			await createOsGadget(db, gadget);
 			expect(
-				await listOsGadgets(db, "org-1", { workspaceId: "ws-1" }),
-			).toHaveLength(1);
+				await listOsGadgets(db, "org-1", { workspaceId: "ws-1", limit: 1 }),
+			).toMatchObject([{ id: "gd-1" }]);
+			expect(
+				await listOsGadgets(db, "org-1", {
+					workspaceId: "ws-1",
+					limit: 1,
+					offset: 1,
+				}),
+			).toMatchObject([{ id: "gd-2" }]);
 			expect(await listOsGadgets(db, "org-2")).toHaveLength(0);
 			expect(
 				await getOsGadget(db, { organizationId: "org-2", gadgetId: "gd-1" }),

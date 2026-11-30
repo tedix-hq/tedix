@@ -32,6 +32,13 @@ const reads = vi.hoisted(() => ({
 	})),
 	outputs: vi.fn(async (_limit: number): Promise<unknown> => ({ items: [] })),
 	apps: vi.fn(async (_limit: number): Promise<unknown> => ({ data: [] })),
+	workspaceOutputs: vi.fn(
+		async (_workspaceId: string, _offset: number): Promise<unknown> => ({
+			items: [],
+			nextOffset: null,
+		}),
+	),
+	workspaceApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	skills: vi.fn(async (_limit: number): Promise<unknown> => ({ entries: [] })),
 	runs: vi.fn(async (_limit: number): Promise<unknown> => ({ runs: [] })),
 	workApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
@@ -64,6 +71,15 @@ vi.mock("@/lib/os-query-options", async (importOriginal) => {
 		appListQueryOptions: (limit: number) => ({
 			...original.appListQueryOptions(limit),
 			queryFn: () => reads.apps(limit),
+		}),
+		commandPaletteWorkspaceOutputsQueryOptions: (workspaceId: string) => ({
+			...original.commandPaletteWorkspaceOutputsQueryOptions(workspaceId),
+			queryFn: ({ pageParam }: { pageParam: number }) =>
+				reads.workspaceOutputs(workspaceId, pageParam),
+		}),
+		commandPaletteWorkspaceAppsQueryOptions: (workspaceId: string) => ({
+			...original.commandPaletteWorkspaceAppsQueryOptions(workspaceId),
+			queryFn: () => reads.workspaceApps(),
 		}),
 		skillCatalogQueryOptions: (limit: number) => ({
 			...original.skillCatalogQueryOptions(limit),
@@ -320,6 +336,10 @@ describe("mounted palette resource states", () => {
 		reads.workspaces.mockReset().mockResolvedValue({ items: [] });
 		reads.outputs.mockReset().mockResolvedValue({ items: [] });
 		reads.apps.mockReset().mockResolvedValue({ data: [] });
+		reads.workspaceOutputs
+			.mockReset()
+			.mockResolvedValue({ items: [], nextOffset: null });
+		reads.workspaceApps.mockReset().mockResolvedValue({ items: [] });
 		reads.skills.mockReset().mockResolvedValue({ entries: [] });
 		reads.runs.mockReset().mockResolvedValue({ runs: [] });
 		reads.workApps.mockReset().mockResolvedValue({ items: [] });
@@ -481,6 +501,39 @@ describe("mounted palette resource states", () => {
 		expect(document.body.textContent).not.toContain("unavailable");
 		expect(document.body.textContent).not.toContain("Recent workspaces");
 		expect(option("Alpha plans")).toBeDefined();
+	});
+
+	it("finds a workspace output by subsequence on a later page and opens it", async () => {
+		const workspaceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+		const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+		reads.pathname = `/workspace/${workspaceId}`;
+		reads.workspaceOutputs.mockImplementation(async (_workspaceId, offset) =>
+			offset === 0
+				? {
+						items: [{ id: "new", title: "Today's notes", kind: "document" }],
+						nextOffset: 1,
+					}
+				: {
+						items: [{ id, title: "Quarterly roadmap", kind: "document" }],
+						nextOffset: null,
+					},
+		);
+		await mount();
+		await openPalette();
+		await search("qtr rdmp");
+		await vi.waitFor(() =>
+			expect(reads.workspaceOutputs).toHaveBeenCalledWith(workspaceId, 1),
+		);
+		await settled();
+		expect(reads.outputs).not.toHaveBeenCalled();
+		await act(async () => option("Quarterly roadmap").click());
+		const navigation = reads.navigate.mock.lastCall?.[0];
+		expect(navigation.params).toEqual({ workspaceId });
+		expect(navigation.search({ conversation: "home:main" })).toMatchObject({
+			conversation: "home:main",
+			workpiece: `output:${id}`,
+			pane: "workpiece",
+		});
 	});
 
 	it("opens the create workspace dialog from New workspace and closes with it", async () => {

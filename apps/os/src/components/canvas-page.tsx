@@ -160,6 +160,7 @@ import {
 } from "@/lib/output-editor-attach";
 import { canEditOutputs, outputIdFromHref } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { useWorkspaceTabDetails } from "@/lib/use-workspace-tab-details";
 import {
 	reportUnavailableWorkspaceItem,
 	WORKSPACE_ITEM_ARCHIVED,
@@ -815,23 +816,26 @@ export function canvasArtifactPaneLabel(
 function WorkspaceBreadcrumbTitle({
 	item,
 	workspaceId,
+	renaming,
+	onRenameChange,
 }: {
 	item: WorkspaceMenuItem;
 	workspaceId: string;
+	renaming: boolean;
+	onRenameChange: (renaming: boolean) => void;
 }) {
-	const [renaming, setRenaming] = useState(false);
 	return renaming ? (
 		<WorkspaceItemRenameInput
 			item={item}
 			workspaceId={workspaceId}
-			onFinish={() => setRenaming(false)}
+			onFinish={() => onRenameChange(false)}
 		/>
 	) : (
 		<span
 			className="block max-w-full truncate"
 			title={item.title}
 			tabIndex={0}
-			onDoubleClick={() => setRenaming(true)}
+			onDoubleClick={() => onRenameChange(true)}
 		>
 			{item.title}
 		</span>
@@ -1076,12 +1080,20 @@ export function CanvasPage({
 	// The workspace screen has no OS shell around it, so it opens the command
 	// palette itself.
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	const [renamingItemKey, setRenamingItemKey] = useState<string | null>(null);
 	const stageContentRef = useRef<HTMLDivElement>(null);
 	const paletteReturnFocusRef = useRef<HTMLElement | null>(null);
 	const wasPaletteOpenRef = useRef(false);
 	useEffect(() => {
 		const togglePalette = (event: KeyboardEvent) => {
-			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+			const key = event.key.toLowerCase();
+			if (
+				!event.defaultPrevented &&
+				!event.altKey &&
+				!event.shiftKey &&
+				(event.metaKey || event.ctrlKey) &&
+				(key === "k" || key === "p")
+			) {
 				event.preventDefault();
 				setPaletteOpen((open) => {
 					if (!open) {
@@ -1123,16 +1135,19 @@ export function CanvasPage({
 		return () => window.cancelAnimationFrame(frame);
 	}, [focusMode, paletteOpen]);
 
+	const leaveFocusMode = useCallback(() => {
+		setFocusMode(false);
+		writeCanvasSearch({ ...canvasSearch, focus: undefined });
+	}, [canvasSearch, writeCanvasSearch]);
 	useEffect(() => {
 		if (!focusMode || paletteOpen) return;
 		const exitFocus = (event: KeyboardEvent) => {
 			if (shouldIgnoreEscapeShortcut(event)) return;
-			setFocusMode(false);
-			writeCanvasSearch({ ...canvasSearch, focus: undefined });
+			leaveFocusMode();
 		};
 		window.addEventListener("keydown", exitFocus);
 		return () => window.removeEventListener("keydown", exitFocus);
-	}, [canvasSearch, focusMode, paletteOpen, writeCanvasSearch]);
+	}, [focusMode, leaveFocusMode, paletteOpen]);
 
 	const workspaces = useQuery(activeWorkspacesQueryOptions());
 	const touchWorkspace = useMutation({
@@ -1216,15 +1231,15 @@ export function CanvasPage({
 	const itemListRefresh = openedDocs.some((doc) => doc.type !== "repository")
 		? 30_000
 		: false;
-	const gadgets = useQuery({
+	const gadgetPage = useQuery({
 		...canvasGadgetsQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,
 		refetchInterval: itemListRefresh,
 	});
 	const appNavigation = useQueries({
 		queries:
-			(gadgets.data?.items.length ?? 0) > 0
-				? gadgets.data!.items.map((app) => ({
+			(gadgetPage.data?.items.length ?? 0) > 0
+				? gadgetPage.data!.items.map((app) => ({
 						...canvasGadgetDetailQueryOptions(workspaceId ?? "", app.id),
 						enabled:
 							workspaceId !== null &&
@@ -1239,7 +1254,7 @@ export function CanvasPage({
 	const appNavigationPending = appNavigation.some(
 		(app) => app.isPending && app.fetchStatus !== "idle",
 	);
-	const outputs = useQuery({
+	const outputPage = useQuery({
 		...canvasOutputsQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,
 		refetchInterval: itemListRefresh,
@@ -1252,6 +1267,21 @@ export function CanvasPage({
 		...workspaceResourcesQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,
 	});
+	const tabDetails = useWorkspaceTabDetails({
+		workspaceId,
+		docs: [
+			...requestedDocs,
+			...openedDocs,
+			...(requestedDoc ? [requestedDoc] : []),
+		],
+		gadgetPage: gadgetPage.data,
+		outputPage: outputPage.data,
+		resources: resources.data?.items ?? [],
+		refetchInterval: itemListRefresh,
+	});
+	const gadgets = { ...gadgetPage, data: tabDetails.gadgets };
+	const outputs = { ...outputPage, data: tabDetails.outputs };
+	const tabDetailsPending = tabDetails.pending;
 	const documentsLoaded =
 		gadgets.data !== undefined && outputs.data !== undefined;
 	/*
@@ -1531,10 +1561,11 @@ export function CanvasPage({
 				(output?.status === "archived" ||
 					(!output && outputs.data && !outputs.data.truncated));
 			const gadgetGone =
-				doc.type === "gadget" &&
-				!gadget &&
-				gadgets.data &&
-				!gadgets.data.truncated;
+				gadget?.status === "archived" ||
+				(doc.type === "gadget" &&
+					!gadget &&
+					gadgets.data &&
+					!gadgets.data.truncated);
 			if (previous && (outputGone || gadgetGone)) {
 				gone.set(previous.outputId ?? previous.gadgetId, previous);
 			} else if (
@@ -1603,19 +1634,20 @@ export function CanvasPage({
 			return;
 		}
 
+		if (tabDetailsPending) return;
+		const toEditor = (
+			doc: CanvasWorkpieceSelection,
+		): CanvasWorkpieceSelection => {
+			const gadgetId =
+				doc.type === "output" ? outputEditors.get(doc.id) : undefined;
+			return gadgetId ? { type: "gadget", id: gadgetId } : doc;
+		};
 		if (
 			requestedDoc.type === "output" ||
 			requestedDocs.some((doc) => doc.type === "output")
 		) {
 			// An output link names the file; its gadget is where it opens.
 			if (!outputEditorsReady) return;
-			const toEditor = (
-				doc: CanvasWorkpieceSelection,
-			): CanvasWorkpieceSelection => {
-				const gadgetId =
-					doc.type === "output" ? outputEditors.get(doc.id) : undefined;
-				return gadgetId ? { type: "gadget", id: gadgetId } : doc;
-			};
 			const selected = toEditor(requestedDoc);
 			if (
 				canvasDocKey(selected) !== canvasDocKey(requestedDoc) ||
@@ -1681,9 +1713,8 @@ export function CanvasPage({
 		setSelectedDoc(resolvedDoc);
 		/*
 		 * Replay the URL's whole tab set, not only the selection. Per-element
-		 * validation: an entry is kept while its bounded list has not resolved,
-		 * and dropped once the list proves it stale -- one dead id in a shared
-		 * link must not discard the rest of the set. User-opened tabs that are
+		 * validation lets one stale id drop out without discarding the other
+		 * tabs in a shared link. User-opened tabs that are
 		 * not in the URL survive after it.
 		 */
 		const urlDocs = requestedDocs.filter((doc) => {
@@ -1717,7 +1748,7 @@ export function CanvasPage({
 				);
 			}
 			push(resolvedDoc);
-			for (const doc of current) push(doc);
+			for (const doc of current) push(toEditor(doc));
 			return next.length === current.length &&
 				next.every(
 					(doc, at) => canvasDocKey(doc) === canvasDocKey(current[at]!),
@@ -1753,6 +1784,7 @@ export function CanvasPage({
 		requestedFocus,
 		requestedPane,
 		requestedView,
+		tabDetailsPending,
 		updateOpenedDocs,
 		workspaceId,
 		writeCanvasSearch,
@@ -2073,6 +2105,19 @@ export function CanvasPage({
 			pane,
 			focus: pane === "workpiece" ? canvasSearch.focus : undefined,
 		});
+	};
+	const togglePalettePane = (pane: "chat" | "files") => {
+		if (narrow) {
+			const otherPane = pane === "chat" ? "files" : "chat";
+			showPane(
+				mobilePane !== pane ? pane : selectedDoc ? "workpiece" : otherPane,
+			);
+			return;
+		}
+		if (focusMode) leaveFocusMode();
+		if (pane === "files")
+			changeOutputsPanelExpanded(focusMode || !outputsPanelExpanded);
+		else if (!focusMode || chatCollapsed) toggleChatCollapsed();
 	};
 	/** A run in the Agents view: its conversation opens in the chat. */
 	const openAgentRun = (conversationId: string) => {
@@ -2411,6 +2456,8 @@ export function CanvasPage({
 	const breadcrumbTitle = selectedApp?.name ?? selectedOutput?.title;
 	const breadcrumbItem =
 		canAuthorWorkspace && selectedDoc ? renameItemFor(selectedDoc) : undefined;
+	const breadcrumbItemKey =
+		breadcrumbItem?.outputId ?? breadcrumbItem?.gadgetId;
 	const [readOnlyOutputs, setReadOnlyOutputs] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -2637,14 +2684,21 @@ export function CanvasPage({
 													{
 														label: breadcrumbTitle,
 														content:
-															workspaceId && breadcrumbItem ? (
+															workspaceId &&
+															breadcrumbItem &&
+															breadcrumbItemKey ? (
 																<WorkspaceBreadcrumbTitle
-																	key={
-																		breadcrumbItem.outputId ??
-																		breadcrumbItem.gadgetId
-																	}
+																	key={breadcrumbItemKey}
 																	item={breadcrumbItem}
 																	workspaceId={workspaceId}
+																	renaming={
+																		renamingItemKey === breadcrumbItemKey
+																	}
+																	onRenameChange={(renaming) =>
+																		setRenamingItemKey(
+																			renaming ? breadcrumbItemKey : null,
+																		)
+																	}
 																/>
 															) : undefined,
 													},
@@ -3228,7 +3282,33 @@ export function CanvasPage({
 			<KeepAliveProvider>{page}</KeepAliveProvider>
 			{paletteOpen ? (
 				<Suspense fallback={null}>
-					<OsCommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+					<OsCommandPalette
+						open={paletteOpen}
+						onOpenChange={setPaletteOpen}
+						workspaceActions={{
+							closeTab: selectedDoc
+								? () => closeCanvasDoc(canvasDocKey(selectedDoc))
+								: undefined,
+							rename: breadcrumbItemKey
+								? () => {
+										if (focusMode) leaveFocusMode();
+										setRenamingItemKey(breadcrumbItemKey);
+									}
+								: undefined,
+							toggleChat:
+								narrow || stageOpen
+									? () => togglePalettePane("chat")
+									: undefined,
+							toggleFiles: () => togglePalettePane("files"),
+							toggleFocus:
+								canvasView === "doc" && stageOpen
+									? focusMode
+										? leaveFocusMode
+										: enterFocusMode
+									: undefined,
+							focused: focusMode,
+						}}
+					/>
 				</Suspense>
 			) : null}
 		</AppRuntimeDraftProvider>
