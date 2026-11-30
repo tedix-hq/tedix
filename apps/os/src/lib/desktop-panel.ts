@@ -284,9 +284,15 @@ export function toolView(
 		(kind) => [kind, steps[`${kind}:${tool.id}`]] as const,
 	);
 	const running = view === "tasks" ? steps[`run:${tool.executor}`] : undefined;
+	const openStep = (key: string, approval?: boolean): PanelActionDesc => ({
+		label: approval ? "Open approval" : "Open sign-in again",
+		kind: "plain",
+		command: { type: "setup", action: "open-sign-in", id: key },
+		key: `${tool.id}:open-sign-in`,
+	});
 	const busy =
-		keys.find(([, ran]) => ran?.working) ??
-		(running?.working ? (["run", running] as const) : undefined);
+		(running?.working ? (["run", running] as const) : undefined) ??
+		keys.find(([, ran]) => ran?.working);
 	if (busy) {
 		const [kind, ran] = busy;
 		const key = `${kind}:${kind === "run" ? tool.executor : tool.id}`;
@@ -300,14 +306,7 @@ export function toolView(
 				kind === "account"
 					? "Finish signing in in your browser…"
 					: (ran as StepRun).working,
-			action: browser
-				? {
-						label: "Open sign-in again",
-						kind: "plain",
-						command: { type: "setup", action: "open-sign-in", id: key },
-						key: `${tool.id}:open-sign-in`,
-					}
-				: undefined,
+			action: browser ? openStep(key, ran?.approval) : undefined,
 			cancel:
 				kind !== "run" || browser
 					? { type: "setup", action: "cancel", id: key }
@@ -315,8 +314,8 @@ export function toolView(
 		};
 	}
 	const failed =
-		keys.find(([, ran]) => ran?.error) ??
-		(running?.error ? (["run", running] as const) : undefined);
+		(running?.error ? (["run", running] as const) : undefined) ??
+		keys.find(([, ran]) => ran?.error);
 	const again: Record<string, SetupAction> = {
 		account: "account-sign-in",
 		connect: "connect",
@@ -337,6 +336,16 @@ export function toolView(
 				} as PanelCommand,
 			}
 		: {};
+	if (running?.error)
+		return {
+			...base,
+			ready: false,
+			sub: "",
+			action:
+				running.approval && running.address?.startsWith("https://")
+					? openStep(`run:${tool.executor}`, true)
+					: undefined,
+		};
 	const plain = (
 		label: string,
 		action: SetupAction,
@@ -531,7 +540,7 @@ export function toolView(
 		return {
 			...base,
 			ready: false,
-			sub: "Waiting for the organization to see this runner online…",
+			sub: `Waiting for ${orgName(runner.organization)} to see the ${tool.name} runner online…`,
 		};
 	return { ...base, ready: true, sub: "Running tasks" };
 }

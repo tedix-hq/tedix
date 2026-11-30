@@ -50,7 +50,7 @@ mock.module("./shell", () => ({
 						current: name === current,
 					})),
 					wouldUse: org ? "stored-login" : "none",
-					storedLogin: org ? { org } : null,
+					storedLogin: org ? { org, loginId: "fixture-owner" } : null,
 				}),
 			};
 		}
@@ -72,7 +72,14 @@ mock.module("./harness-target", () => ({
 	harnessTarget: () => ({ command: "/fixture/codex" }),
 	desktopAppPath: () => undefined,
 }));
-const { setupAction, setupState } = await import("./setup");
+const {
+	refreshSetup,
+	resumeTaskEnrollments,
+	saveSettings,
+	settings,
+	setupAction,
+	setupState,
+} = await import("./setup");
 const host: SetupHost = {
 	chooseFolder: async () => {
 		throw new Error("Non-code tasks must not ask for a project folder");
@@ -206,4 +213,48 @@ test("denied, unconfirmed and cancelled authorization never installs or starts a
 		expect(starts).toBe(0);
 		expect(setupState().steps["run:codex"]?.done).toBeUndefined();
 	}
+});
+
+test("reopening resumes only the signed-in organization's saved enrollment", async () => {
+	saved.set("example", "org_example");
+	saved.set("another", "org_another");
+	current = "another";
+	calls.length = 0;
+	starts = 0;
+	const existingIntent = JSON.stringify([
+		"fixture-owner",
+		"org_example",
+		"codex",
+	]);
+	saveSettings({
+		organization: "org_another",
+		pendingRunnerEnrollments: [existingIntent],
+	});
+	await refreshSetup(false);
+	await resumeTaskEnrollments(host.startRunnersIfStopped);
+	expect(calls.some((args) => args.includes("enroll"))).toBe(false);
+
+	saveSettings({ organization: "org_example" });
+	await refreshSetup(false);
+	expect(setupState().organization).toBe("org_example");
+	expect(setupState().signedIn).toBe(true);
+	await Promise.all([
+		resumeTaskEnrollments(host.startRunnersIfStopped),
+		resumeTaskEnrollments(host.startRunnersIfStopped),
+	]);
+	const enrollments = calls.filter((args) => args.includes("enroll"));
+	expect(enrollments).toEqual([
+		[
+			"--workspace",
+			"example",
+			"--organization",
+			"org_example",
+			"agent",
+			"enroll",
+			"--agent-harness",
+			"codex",
+		],
+	]);
+	expect(starts).toBe(1);
+	expect(settings().pendingRunnerEnrollments).toEqual([]);
 });

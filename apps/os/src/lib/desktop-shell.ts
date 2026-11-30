@@ -72,6 +72,7 @@ export interface StepRun {
 	details?: string;
 	done?: string;
 	address?: string;
+	approval?: boolean;
 }
 
 export interface Routing {

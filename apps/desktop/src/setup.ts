@@ -384,6 +384,8 @@ export interface StepRun {
 	done?: string;
 	/** The sign-in address, to copy when the browser did not open. */
 	address?: string;
+	approval?: boolean;
+	organization?: string;
 }
 
 /**
@@ -476,6 +478,7 @@ interface Settings {
 	organization?: string;
 	repo?: string;
 	organizationRepos?: Record<string, string>;
+	pendingRunnerEnrollments?: string[];
 	localModels?: LocalModelPreferences;
 	appearance?: "system" | "light" | "dark";
 }
@@ -667,11 +670,13 @@ async function step(
 		}
 		const reason = safe(error instanceof Error ? error.message : String(error));
 		const detail = error instanceof StepFailure ? safe(error.detail) : reason;
-		const address = steps[key]?.address;
+		const { address, approval, organization } = steps[key] ?? {};
 		steps[key] = {
 			error: reason,
 			details: [`Step: ${key}`, ...lines.slice(-40), detail].join("\n"),
-			...(address ? { address } : {}),
+			address,
+			approval,
+			organization,
 		};
 		if (detail !== reason) log(`setup: ${key} said: ${detail}`);
 		log(`setup: ${key} failed (${reason})`);
@@ -1512,6 +1517,7 @@ function setupReport(tools: ToolRow[]): string {
 
 export function setupState(): SetupState {
 	const tools = toolRows();
+	const targetOrganization = organization();
 	return {
 		cli,
 		app: appSignIn,
@@ -1531,7 +1537,12 @@ export function setupState(): SetupState {
 		sessionsChosen,
 		routing,
 		repo: projectFolder() ?? "",
-		steps,
+		steps: Object.fromEntries(
+			Object.entries(steps).filter(
+				([, step]) =>
+					!step.organization || step.organization === targetOrganization,
+			),
+		),
 		open: appSignIn.state !== "in",
 		desktopApps: {
 			claude: Boolean(desktopAppPath("claude")),
@@ -1914,7 +1925,9 @@ export async function setupAction(
 			? steps[id]
 			: undefined;
 		const openable =
-			pending && (pending.working || pending.error)
+			pending &&
+			(pending.working || pending.error) &&
+			(!pending.organization || pending.organization === organization())
 				? pending.address
 				: undefined;
 		const url = openable ? URL.parse(openable) : undefined;
@@ -2290,107 +2303,183 @@ export async function setupAction(
 		}
 		return readAgentStatus();
 	}
-	if (action === "run-tasks") {
-		if (
-			steps["sign-in"]?.working ||
-			Object.entries(steps).some(
-				([key, ran]) => key.startsWith("run:") && ran.working,
-			)
-		)
-			return;
-		await step(`run:${tool.executor}`, async (say) => {
-			if (!command) throw new Error(`Open ${toolName}, then check again.`);
-			const runKey = `run:${tool.executor}`;
-			await readSignIn();
-			const previous = activeProfile;
-			if (!signedIn || !previous || sharedProfile(previous))
-				await signInOnMac(runKey, say, {
-					org: previous?.org ?? settings().organization,
-				});
-			const profile = activeProfile;
-			if (!signedIn || !profile || sharedProfile(profile))
-				throw new Error(
-					"The sign-in names no organization. Sign in again and choose one.",
-				);
-			const selectors = [
-				"--workspace",
-				profile.name,
-				"--organization",
-				profile.org,
-			];
-			const orgLabel = profile.name;
-			const enrollArgs = [
-				...selectors,
-				"agent",
-				"enroll",
-				"--agent-harness",
-				tool.executor,
-			];
-			say(`Enrolling the ${tool.name} runner for ${orgLabel} on this Mac…`);
-			const approvalDeadline = Date.now() + 15 * 60_000;
-			let enrolled = { ok: false, output: "" };
-			for (;;) {
-				if (cancelled.has(runKey)) throw new Error("Enrollment stopped.");
-				enrolled = await tedix(enrollArgs, {
-					env: probeEnv,
-					onLine: say,
-					onStart: (stop) => {
-						stops[runKey] = stop;
-					},
-					timeoutMs: 60_000,
-				});
-				if (enrolled.ok) break;
-				if (!/waiting for owner approval/i.test(enrolled.output)) break;
-				const approvalUrl = /https?:\/\/\S+/
-					.exec(enrolled.output)?.[0]
-					.replace(/[.,;:!?)\]]+$/, "");
-				if (approvalUrl) say(approvalUrl);
-				say(`Waiting for ${orgLabel} to approve the ${tool.name} runner…`);
-				if (Date.now() >= approvalDeadline)
-					throw new Error(
-						`The ${orgLabel} approval for the ${tool.name} runner is still waiting. Open the approval link, then try again.`,
-					);
-				await new Promise((resolve) => setTimeout(resolve, 5000));
-			}
-			await must(Promise.resolve(enrolled));
-			const sameOrg = readRunners().filter(
-				(runner) => runner.organization === profile.org,
-			);
-			const earlier =
-				sameOrg.find((runner) => runner.executor === tool.executor) ??
-				sameOrg[0];
-			// A project folder is only for code. Without one the runner starts
-			// from an empty folder of its own and gives each task an empty folder.
-			const empty = join(configDir(), "no-project");
-			const chosen =
-				projectFolder() ?? (earlier?.repo === empty ? "" : earlier?.repo);
-			const repo = chosen || empty;
-			if (chosen) {
-				if (!isCodeProject(repo))
-					throw new Error(
-						"Code tasks need a project folder that holds code managed with Git, and the folder in Settings does not. Under Project folder, choose Use without a folder or another folder, then try again.",
-					);
-			} else mkdirSync(repo, { recursive: true });
-			await must(
-				tedix(
-					[
-						"lane",
-						"serve",
-						"--executor",
-						tool.executor,
-						"--install",
-						...selectors,
-						"--repo",
-						repo,
-						...(earlier?.rules ? ["--rules", earlier.rules] : []),
-					],
-					{ env: probeEnv, onLine: say, timeoutMs: 60_000 },
-				),
-			);
-			// A running supervisor reads the new entry by itself and starts only
-			// this tool's runner; the other tools keep their tasks.
-			await startRunnersIfStopped();
-			return `${tool.name} can run tasks on this Mac.`;
-		});
+	if (action === "run-tasks") return enableTasks(tool, startRunnersIfStopped);
+}
+
+function runnerEnrollmentKey(tool: Tool): string | undefined {
+	const profile = activeProfile;
+	if (signedIn && loginIdentity && profile && !sharedProfile(profile))
+		return JSON.stringify([loginIdentity, profile.org, tool.executor]);
+}
+
+function setRunnerEnrollmentPending(key: string, pending: boolean): void {
+	const keys = new Set(settings().pendingRunnerEnrollments);
+	if (keys.has(key) === pending) return;
+	if (pending) keys.add(key);
+	else keys.delete(key);
+	saveSettings({ pendingRunnerEnrollments: [...keys] });
+}
+
+/** Reopening Desktop retries the signed-in account's existing approval on this Mac. */
+export async function resumeTaskEnrollments(
+	startRunnersIfStopped: () => Promise<void>,
+): Promise<void> {
+	const pending = settings().pendingRunnerEnrollments;
+	if (!pending?.length) return;
+	for (const tool of TOOLS) {
+		const key = runnerEnrollmentKey(tool);
+		if (key && pending.includes(key) && harnessTarget(tool.id).command)
+			await enableTasks(tool, startRunnersIfStopped, true);
 	}
+}
+
+async function enableTasks(
+	tool: Tool,
+	startRunnersIfStopped: () => Promise<void>,
+	resuming = false,
+): Promise<void> {
+	const { command, desktop } = harnessTarget(tool.id);
+	const toolName = desktop ?? tool.name;
+	const probeEnv = command
+		? { PATH: [dirname(command), harnessPath()].join(delimiter) }
+		: undefined;
+	const runKey = `run:${tool.executor}`;
+	if (
+		steps["sign-in"]?.working ||
+		Object.entries(steps).some(
+			([key, ran]) => key.startsWith("run:") && ran.working,
+		)
+	)
+		return;
+	await step(runKey, async (say) => {
+		if (!command) throw new Error(`Open ${toolName}, then check again.`);
+		await readSignIn();
+		const previous = activeProfile;
+		if ((!signedIn || !previous || sharedProfile(previous)) && !resuming)
+			await signInOnMac(runKey, say, {
+				org: previous?.org ?? settings().organization,
+			});
+		const profile = activeProfile;
+		const enrollment = runnerEnrollmentKey(tool);
+		if (
+			resuming &&
+			(!enrollment ||
+				!settings().pendingRunnerEnrollments?.includes(enrollment))
+		)
+			return "";
+		if (!profile || !enrollment)
+			throw new Error(
+				"The sign-in names no organization. Sign in again and choose one.",
+			);
+		const orgLabel = profile.name;
+		steps[runKey]!.organization = profile.org;
+		const selectors = [
+			"--workspace",
+			profile.name,
+			"--organization",
+			profile.org,
+		];
+		setRunnerEnrollmentPending(enrollment, true);
+		const stopWaiting = () => setRunnerEnrollmentPending(enrollment, false);
+		const enrollArgs = [
+			...selectors,
+			"agent",
+			"enroll",
+			"--agent-harness",
+			tool.executor,
+		];
+		say(`Enrolling the ${tool.name} runner for ${orgLabel} on this Mac…`);
+		const approvalDeadline = Date.now() + 15 * 60_000;
+		let enrolled = { ok: false, output: "" };
+		for (;;) {
+			if (cancelled.has(runKey)) throw new Error("Enrollment stopped.");
+			if (runnerEnrollmentKey(tool) !== enrollment)
+				throw new Error(
+					"Return to the original Tedix account and organization to resume enrollment.",
+				);
+			enrolled = await tedix(enrollArgs, {
+				env: probeEnv,
+				onStart: (stop) => {
+					stops[runKey] = () => {
+						stop();
+						stopWaiting();
+					};
+				},
+				timeoutMs: 60_000,
+			});
+			stops[runKey] = stopWaiting;
+			if (cancelled.has(runKey)) throw new Error("Enrollment stopped.");
+			if (enrolled.ok) break;
+			if (!/waiting for owner approval/i.test(enrolled.output)) {
+				// A decided request needs an explicit retry. A connection failure
+				// can be retried on reopening without losing an existing request.
+				if (
+					/Owner approval [0-9a-f-]+ for .+ identity is /i.test(enrolled.output)
+				) {
+					setRunnerEnrollmentPending(enrollment, false);
+					delete steps[runKey]!.approval;
+					delete steps[runKey]!.address;
+				}
+				break;
+			}
+			const approvalUrl = /Decide at (https:\/\/\S+)/i
+				.exec(enrolled.output)?.[1]
+				?.replace(/\.$/, "");
+			steps[runKey]!.approval = true;
+			if (approvalUrl) steps[runKey]!.address = approvalUrl;
+			say(`Waiting for ${orgLabel} to approve the ${tool.name} runner…`);
+			if (Date.now() >= approvalDeadline)
+				throw new Error(
+					`The ${orgLabel} approval for the ${tool.name} runner is still waiting. Open the approval link, then try again.`,
+				);
+			await new Promise((resolve) => setTimeout(resolve, 5000));
+		}
+		if (runnerEnrollmentKey(tool) !== enrollment)
+			throw new Error(
+				"Return to the original Tedix account and organization to resume enrollment.",
+			);
+		await must(Promise.resolve(enrolled));
+		delete steps[runKey]!.approval;
+		delete steps[runKey]!.address;
+		delete stops[runKey];
+		say(`Starting the ${tool.name} runner for ${orgLabel} on this Mac…`);
+		const sameOrg = readRunners().filter(
+			(runner) => runner.organization === profile.org,
+		);
+		const earlier =
+			sameOrg.find((runner) => runner.executor === tool.executor) ?? sameOrg[0];
+		// A project folder is only for code. Without one the runner starts
+		// from an empty folder of its own and gives each task an empty folder.
+		const empty = join(configDir(), "no-project");
+		const chosen =
+			projectFolder() ?? (earlier?.repo === empty ? "" : earlier?.repo);
+		const repo = chosen || empty;
+		if (chosen) {
+			if (!isCodeProject(repo))
+				throw new Error(
+					"Code tasks need a project folder that holds code managed with Git, and the folder in Settings does not. Under Project folder, choose Use without a folder or another folder, then try again.",
+				);
+		} else mkdirSync(repo, { recursive: true });
+		await must(
+			tedix(
+				[
+					"lane",
+					"serve",
+					"--executor",
+					tool.executor,
+					"--install",
+					...selectors,
+					"--repo",
+					repo,
+					...(earlier?.rules ? ["--rules", earlier.rules] : []),
+				],
+				{ env: probeEnv, onLine: say, timeoutMs: 60_000 },
+			),
+		);
+		// A running supervisor reads the new entry by itself and starts only
+		// this tool's runner; the other tools keep their tasks.
+		await startRunnersIfStopped();
+		setRunnerEnrollmentPending(enrollment, false);
+		return `Waiting for ${orgLabel} to see the ${tool.name} runner online.`;
+	});
 }

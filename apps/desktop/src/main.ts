@@ -61,6 +61,7 @@ import {
 	onSetupChange,
 	readAgentStatus,
 	refreshSetup,
+	resumeTaskEnrollments,
 	saveSettings,
 	setAppSignIn,
 	type SetupAction,
@@ -1517,8 +1518,18 @@ function openSettings(section?: "this-mac" | "coding-tools"): void {
 	layoutMain();
 	view.webContents.focus();
 	void refresh();
-	void refreshSetup(true);
+	void refreshSetupAndResume();
 	void readAppSignIn();
+}
+
+async function startTaskRunners(): Promise<void> {
+	matchOpenAtLogin();
+	await startRunnersIfStopped();
+}
+
+async function refreshSetupAndResume(): Promise<void> {
+	await refreshSetup(true);
+	await resumeTaskEnrollments(startTaskRunners);
 }
 
 function closeSettings(): void {
@@ -1577,7 +1588,7 @@ function openSetup(): void {
 	});
 	void window.loadFile(join(root, "setup.html"));
 	void refresh();
-	void refreshSetup(true);
+	void refreshSetupAndResume();
 }
 
 async function saveClaudePlugin(window: BrowserWindow): Promise<void> {
@@ -2563,10 +2574,7 @@ else if (process.argv.includes("--local-model")) {
 				},
 				openSignIn: (url) => shell.openExternal(url),
 				// Called once an agent was switched on for tasks.
-				startRunnersIfStopped: async () => {
-					matchOpenAtLogin();
-					await startRunnersIfStopped();
-				},
+				startRunnersIfStopped: startTaskRunners,
 				confirmRemove: async (name) =>
 					(
 						await dialog.showMessageBox(asking, {
@@ -2809,6 +2817,7 @@ else if (process.argv.includes("--local-model")) {
 					void sayUpdated();
 			}
 			if (!isolatedDesktop) await takeOverRunners();
+			await resumeTaskEnrollments(startTaskRunners);
 		});
 		// The app and the command-line tool have their own releases. By itself
 		// the app at most asks, downloads a newer app and reads which

@@ -229,4 +229,110 @@ describe("DesktopSettingsSections", () => {
 		expect(links).toContain("Work");
 		expect(links).toContain("Open");
 	});
+	it("enables tasks through approval and waits for the target Mac runner's heartbeat", async () => {
+		const state = panelState();
+		state.setup.organizationProfiles = [{ id: "org_acme", name: "acme" }];
+		state.setup.tools = [
+			{
+				id: "codex",
+				name: "Codex",
+				executor: "codex",
+				found: "found",
+				tedix: "added",
+				account: "signed-in",
+				enabled: true,
+				connection: "signed-in",
+				version: "1.0.0",
+				desktop: true,
+				bothInstalled: false,
+				readVerified: true,
+				hookTrust: "trusted",
+				canAdd: true,
+				canSignIn: true,
+				canSignInAccount: true,
+				note: "",
+			},
+		];
+		const anotherRunner = {
+			index: 0,
+			executor: "codex",
+			organization: "org_other",
+			enabled: true,
+			running: true,
+			online: true,
+		};
+		state.status.runners = [anotherRunner];
+		const shell = fakeShell(state);
+		let publish!: (state: PanelState) => void;
+		shell.onState = (listener) => {
+			publish = listener;
+		};
+		window.tedixShell = shell;
+		const container = render("coding-tools");
+		await flush();
+		const button = (label: string) => {
+			const found = [...container.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === label,
+			);
+			expect(found).toBeDefined();
+			return found!;
+		};
+		const ready = () =>
+			[...container.querySelectorAll("span")].some(
+				(span) => span.textContent?.trim() === "Ready",
+			);
+		expect(ready()).toBe(false);
+		await act(async () => button("Enable tasks on this Mac").click());
+		expect(shell.setup).toHaveBeenCalledWith("run-tasks", "codex");
+
+		await act(async () =>
+			publish({
+				...state,
+				setup: {
+					...state.setup,
+					steps: {
+						"run:codex": {
+							working: "Waiting for acme to approve the Codex runner…",
+							address: "https://acme.example/work/approvals#existing",
+							approval: true,
+						},
+					},
+				},
+			}),
+		);
+		expect(container.textContent).toContain(
+			"Waiting for acme to approve the Codex runner",
+		);
+		expect(ready()).toBe(false);
+		await act(async () => button("Open approval").click());
+		expect(shell.setup).toHaveBeenCalledWith("open-sign-in", "run:codex");
+
+		const target = {
+			...anotherRunner,
+			index: 1,
+			organization: "org_acme",
+			online: false,
+		};
+		await act(async () =>
+			publish({
+				...state,
+				status: { ...state.status, runners: [anotherRunner, target] },
+			}),
+		);
+		expect(container.textContent).toContain(
+			"Waiting for acme to see the Codex runner online",
+		);
+		expect(ready()).toBe(false);
+
+		await act(async () =>
+			publish({
+				...state,
+				status: {
+					...state.status,
+					runners: [anotherRunner, { ...target, online: true }],
+				},
+			}),
+		);
+		expect(ready()).toBe(true);
+	});
 });

@@ -1147,6 +1147,7 @@ function agentRows(
 		const named = namedAgentTool(tool);
 		const view = toolView(state, named);
 		const runner = runnerFor(state, named);
+		const enrollment = state.setup.steps[`run:${named.executor}`];
 		const on = Boolean(runner?.enabled);
 		const limit = on
 			? state.setup.routing?.limits?.[named.executor]
@@ -1229,9 +1230,12 @@ function agentRows(
 			named.tedix === "added" && (
 				<RemoveTedixButton api={api} key="remove" tool={named} />
 			),
-			!state.setup.signedIn && !on ? (
+			!runner || (!state.setup.signedIn && !on) ? (
 				<Button
-					disabled={Boolean(view.working) || named.found !== "found"}
+					disabled={
+						Boolean(view.working || enrollment?.error) ||
+						named.found !== "found"
+					}
 					key="enable"
 					onClick={() => void api.setup("run-tasks", named.id).catch(() => {})}
 					size="sm"

@@ -341,8 +341,8 @@ export function toolView(
 	);
 	const running = view === "tasks" ? steps[`run:${tool.executor}`] : undefined;
 	const busy =
-		keys.find(([, ran]) => ran?.working) ??
-		(running?.working ? (["run", running] as const) : undefined);
+		(running?.working ? (["run", running] as const) : undefined) ??
+		keys.find(([, ran]) => ran?.working);
 	if (busy) {
 		const [kind, ran] = busy;
 		const key = `${kind}:${kind === "run" ? tool.executor : tool.id}`;
@@ -358,7 +358,7 @@ export function toolView(
 					: (ran as StepRun).working,
 			action: browser
 				? button(
-						kind === "run" ? "Open approval" : "Open sign-in again",
+						ran?.approval ? "Open approval" : "Open sign-in again",
 						"plain",
 						() => act("open-sign-in", key),
 					)
@@ -367,8 +367,8 @@ export function toolView(
 		};
 	}
 	const failed =
-		keys.find(([, ran]) => ran?.error) ??
-		(running?.error ? (["run", running] as const) : undefined);
+		(running?.error ? (["run", running] as const) : undefined) ??
+		keys.find(([, ran]) => ran?.error);
 	const again: Record<string, Parameters<typeof act>[0]> = {
 		account: "account-sign-in",
 		[DESKTOP_LINK_TOOL]: DESKTOP_LINK_TOOL,
@@ -385,7 +385,7 @@ export function toolView(
 				details: (failed[1] as StepRun).details,
 				action: failedAddress?.startsWith("https://")
 					? button(
-							failed?.[0] === "run" ? "Open approval" : "Open sign-in again",
+							failed?.[1]?.approval ? "Open approval" : "Open sign-in again",
 							"plain",
 							() => act("open-sign-in", failedKey),
 						)
@@ -399,6 +399,7 @@ export function toolView(
 					),
 			}
 		: {};
+	if (running?.error) return { ...base, ready: false, sub: "" };
 	const plain = (
 		label: string,
 		action: Parameters<typeof act>[0],
