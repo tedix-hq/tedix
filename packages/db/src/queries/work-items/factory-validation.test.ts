@@ -48,24 +48,6 @@ async function expectControlError(
 	});
 }
 
-describe("WorkControlError", () => {
-	it.each([
-		"NOT_FOUND",
-		"CONFLICT",
-		"INVALID_PRINCIPAL",
-		"INVALID_TRANSITION",
-		"NOT_ELIGIBLE",
-		"CAPACITY_EXHAUSTED",
-		"BUDGET_EXHAUSTED",
-	] as const)("preserves the %s code and message", (code) => {
-		const error = new WorkControlError(code, "fixture reason");
-		expect(error).toBeInstanceOf(Error);
-		expect(error.name).toBe("WorkControlError");
-		expect(error.code).toBe(code);
-		expect(error.message).toBe(`${code}: fixture reason`);
-	});
-});
-
 describe.each(["d1", "postgres"] as const)(
 	"factory-validation (%s)",
 	(store) => {

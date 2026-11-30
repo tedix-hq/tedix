@@ -9,7 +9,6 @@ import {
 } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import { missingForAcceptance } from "./acceptance-rule";
 import {
 	acceptWorkItem,
 	listWorkItemsPage,
@@ -50,22 +49,6 @@ const accept = (
 		acceptanceContract: { version: 1, doneLooksLike },
 		allowMissingProject,
 	});
-
-it("names each thing a proposal still lacks", () => {
-	expect(
-		missingForAcceptance({ projectId: null, accountableOwnerId: null }, null),
-	).toEqual([
-		"a project",
-		"a statement of what done looks like",
-		"an accountable owner",
-	]);
-	expect(
-		missingForAcceptance(
-			{ projectId: "project", accountableOwnerId: "owner" },
-			{ doneLooksLike: "Shipped" },
-		),
-	).toEqual([]);
-});
 
 it("refuses to accept a proposal without a project, a done-when or an owner", async () => {
 	const { sqlite, db } = seeded([

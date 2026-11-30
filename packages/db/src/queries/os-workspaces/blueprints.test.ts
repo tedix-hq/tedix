@@ -452,32 +452,12 @@ for (const store of ["d1", "postgres"] as const) {
 			).toEqual(["bp-1"]);
 		});
 
-		it("keeps non-string app names out of the preview without coercion", async () => {
-			const db = await fixture(store);
-			await createOsBlueprint(db, { ...blueprint, visibility: "catalog" });
-			await createOsBlueprintRevision(db, {
-				...revisionParams("rev-1"),
-				definition: JSON.stringify({
-					gadgets: [{ name: 7 }, { name: "雪' quoted" }],
-				}),
-			});
-			await publishOsBlueprintRevision(db, {
-				organizationId: "org-1",
-				blueprintId: "bp-1",
-				revisionId: "rev-1",
-			});
-			expect((await listCatalogOsBlueprints(db))[0]).toMatchObject({
-				gadgetCount: 2,
-				previewAppNames: ["雪' quoted"],
-			});
-		});
-
-		it("names only the first apps, in declared order, for the card preview", async () => {
+		it("bounds the card preview, preserves declared order and omits non-string names", async () => {
 			const db = await fixture(store);
 			const names = [
 				"Inbox",
 				"Board",
-				"Notes",
+				"雪' quoted",
 				"Reports",
 				"Plan",
 				"Files",
@@ -487,7 +467,7 @@ for (const store of ["d1", "postgres"] as const) {
 			await createOsBlueprintRevision(db, {
 				...revisionParams("rev-1"),
 				definition: JSON.stringify({
-					gadgets: names.map((name) => ({ name })),
+					gadgets: [{ name: 7 }, ...names.map((name) => ({ name }))],
 					layout: null,
 					skills: [],
 				}),
@@ -518,8 +498,8 @@ for (const store of ["d1", "postgres"] as const) {
 			const listed = await listCatalogOsBlueprints(db);
 			const byId = new Map(listed.map((row) => [row.blueprint.id, row]));
 			expect(byId.get("bp-1")).toMatchObject({
-				gadgetCount: 7,
-				previewAppNames: names.slice(0, CATALOG_PREVIEW_APP_LIMIT),
+				gadgetCount: 8,
+				previewAppNames: names.slice(0, CATALOG_PREVIEW_APP_LIMIT - 1),
 			});
 			expect(byId.get("bp-2")).toMatchObject({
 				gadgetCount: 0,

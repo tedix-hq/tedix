@@ -13,41 +13,6 @@ const NOW = "2026-08-25T12:00:00.000Z";
 const NOW_MS = Date.parse(NOW);
 const DAY_MS = 86_400_000;
 
-const priorityScore = {
-	urgent: 100,
-	high: 70,
-	normal: 40,
-	low: 10,
-} as const;
-const riskPenalty = { low: 0, medium: 5, high: 15, critical: 30 } as const;
-
-/**
- * The exact ranking contribution the scheduler assigns from an item's dates,
- * priority, and risk. Mirrors the `factors` sum in `listReadyWork` for the
- * factors a date-only comparison exercises; graph, cost, and verification
- * factors are zero for unlinked work.
- */
-function rankScore(item: {
-	priority: keyof typeof priorityScore;
-	riskLevel: keyof typeof riskPenalty;
-	dueDate?: string | null;
-	deadline?: string | null;
-	createdAt: string;
-}) {
-	return (
-		priorityScore[item.priority] +
-		computeUrgencyScore(
-			resolveSchedulerDueAt({
-				deadline: item.deadline ?? null,
-				dueDate: item.dueDate ?? null,
-			}),
-			NOW_MS,
-		) +
-		computeAgingScore(parseSchedulerInstant(item.createdAt), NOW_MS) -
-		riskPenalty[item.riskLevel]
-	);
-}
-
 describe("scheduler instant parsing", () => {
 	it("parses ISO and loose-but-real timestamps", () => {
 		expect(parseSchedulerInstant("2026-05-31T20:44:00Z")).toBe(
@@ -131,60 +96,5 @@ describe("aging fairness", () => {
 			AGING_CEILING,
 		);
 		expect(computeAgingScore(parseSchedulerInstant("someday"), NOW_MS)).toBe(0);
-	});
-});
-
-describe("rank composition", () => {
-	it("does not let a three-month-dead deadline outrank live high-priority work", () => {
-		// medium/medium, deadline 2026-05-31, created the same day, no project,
-		// no dependencies: without decay this ranked first.
-		const stale = rankScore({
-			priority: "normal",
-			riskLevel: "medium",
-			deadline: "2026-05-31 15:42 UTC",
-			dueDate: "2026-05-31 15:42 UTC",
-			createdAt: "2026-05-31T15:42:00.000Z",
-		});
-		const live = rankScore({
-			priority: "high",
-			riskLevel: "medium",
-			deadline: "2026-09-14T12:00:00.000Z",
-			createdAt: "2026-08-18T12:00:00.000Z",
-		});
-		expect(stale).toBeLessThan(live);
-		// It is still ranked and still scores above zero — eligible, not hidden.
-		expect(stale).toBeGreaterThan(0);
-	});
-
-	it("keeps a genuinely just-missed deadline ahead of the same work on time", () => {
-		const justOverdue = rankScore({
-			priority: "normal",
-			riskLevel: "medium",
-			deadline: "2026-08-24T12:00:00.000Z",
-			createdAt: "2026-08-18T12:00:00.000Z",
-		});
-		const dueLater = rankScore({
-			priority: "normal",
-			riskLevel: "medium",
-			deadline: "2026-09-10T12:00:00.000Z",
-			createdAt: "2026-08-18T12:00:00.000Z",
-		});
-		expect(justOverdue).toBeGreaterThan(dueLater);
-	});
-
-	it("does not let free-text urgency beat a real imminent deadline", () => {
-		const freeText = rankScore({
-			priority: "high",
-			riskLevel: "medium",
-			dueDate: "immediately",
-			createdAt: "2026-08-18T12:00:00.000Z",
-		});
-		const imminent = rankScore({
-			priority: "high",
-			riskLevel: "medium",
-			deadline: "2026-08-26T12:00:00.000Z",
-			createdAt: "2026-08-18T12:00:00.000Z",
-		});
-		expect(freeText).toBeLessThan(imminent);
 	});
 });

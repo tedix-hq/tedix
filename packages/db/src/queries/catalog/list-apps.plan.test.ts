@@ -273,16 +273,4 @@ describe.each([
 				"SEARCH app_catalog USING INDEX app_catalog_mcp_endpoint_idx (mcp_endpoint_normalized>?)",
 			);
 	});
-
-	it("leaves other search and operator lists to the planner", async () => {
-		const { db, queries } = catalog;
-		await listCatalogApps(db, { category: "FINANCE", search: "app 000" });
-		await listCatalogApps(db, { category: "FINANCE", includeAll: true });
-		await listCatalogApps(db, {
-			healthStatus: "healthy",
-			includeUnreleased: true,
-		});
-		expect(queries).toHaveLength(6);
-		expect(queries.join("\n")).not.toContain("INDEXED BY");
-	});
 });

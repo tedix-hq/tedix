@@ -89,13 +89,6 @@ describe("getCatalogAppBySlugWithRelations", () => {
 		expect(app?.skills.map((skill) => skill.skillUri)).toEqual([
 			"skill://refunds/SKILL.md",
 		]);
-	});
-
-	it("orders store listings newest-synced first", async () => {
-		const app = await getCatalogAppBySlugWithRelations(
-			realDb(),
-			"has-children",
-		);
 		expect(app?.storeListings.map((l) => l.source)).toEqual([
 			"chatgpt",
 			"claude",

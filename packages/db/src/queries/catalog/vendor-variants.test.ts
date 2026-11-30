@@ -257,7 +257,7 @@ describe("catalog vendor variants", () => {
 		expect(await listCatalogVendorVariants(db, "missing")).toEqual([]);
 	});
 
-	it("flags exactly the rows the live window condition hides", async () => {
+	it("flags the same rows as the live filter and leaves them unchanged on retry", async () => {
 		const { sqlite, db } = seededSqlite();
 		expect(flaggedIds(sqlite)).toEqual([]);
 		// The admin path still evaluates the window subquery live; with every
@@ -267,13 +267,19 @@ describe("catalog vendor variants", () => {
 			flagged: 4,
 			cleared: 0,
 		});
-		expect(flaggedIds(sqlite)).toEqual([
+		const flagged = [
 			"acme-listing",
 			"acme-service",
 			"duo-empty",
 			"twin-ride-2",
-		]);
+		];
+		expect(flaggedIds(sqlite)).toEqual(flagged);
 		expect(await listedIds(db, true)).toEqual(liveVisible);
+		expect(await refreshCatalogShadowedVariants(db)).toEqual({
+			flagged: 0,
+			cleared: 0,
+		});
+		expect(flaggedIds(sqlite)).toEqual(flagged);
 	});
 
 	it("seeks indexed siblings and preserves window ranking after vendor keys change", async () => {
@@ -348,17 +354,6 @@ describe("catalog vendor variants", () => {
 			"lonely-listing",
 			"twin-ride-2",
 		]);
-	});
-
-	it("is idempotent", async () => {
-		const { sqlite, db } = seededSqlite();
-		await refreshCatalogShadowedVariants(db);
-		const before = flaggedIds(sqlite);
-		expect(await refreshCatalogShadowedVariants(db)).toEqual({
-			flagged: 0,
-			cleared: 0,
-		});
-		expect(flaggedIds(sqlite)).toEqual(before);
 	});
 
 	it("clears a flag when the shadowing sibling disappears", async () => {

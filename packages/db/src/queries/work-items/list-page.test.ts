@@ -520,7 +520,7 @@ describe("customerVisiblePreFilter", () => {
 	 * records — at low visible density a bounded window finds nothing and
 	 * renders "no open work".
 	 */
-	it("drops agent-session and internal-purpose rows, keeps customer work", async () => {
+	it("hides agent sessions and exact internal purposes only when requested", async () => {
 		seedWithMetadata(idFor(1), { agentSession: "claude-code:abc" });
 		seedWithMetadata(idFor(2), {
 			purposeContext: "transitional_home_exception",
@@ -530,36 +530,21 @@ describe("customerVisiblePreFilter", () => {
 		});
 		seedWithMetadata(idFor(3), {});
 		seedWithMetadata(idFor(4), { purposeContext: "customer_request" });
-
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			customerVisiblePreFilter: true,
-		});
-		expect(page.data.map((row) => row.id).sort()).toEqual(
-			[idFor(3), idFor(4)].sort(),
-		);
-		// The count must describe the FILTERED set, not the window.
-		expect(page.total).toBe(2);
-	});
-
-	/**
-	 * Only the named internal purpose contexts are hidden. A prefix match would
-	 * silently hide customer work whose purpose context merely starts with the
-	 * same letters.
-	 */
-	it("matches the internal purpose contexts exactly, not by prefix", async () => {
 		seedWithMetadata(idFor(5), { purposeContext: "transitional_customer" });
+
 		const page = await listWorkItemsPage(db, {
 			orgId: ORG,
 			customerVisiblePreFilter: true,
 		});
-		expect(page.data.map((row) => row.id)).toContain(idFor(5));
-	});
+		expect(page.data.map((row) => row.id).sort()).toEqual([
+			idFor(3),
+			idFor(4),
+			idFor(5),
+		]);
+		expect(page.total).toBe(3);
 
-	it("is off by default, so existing callers are unchanged", async () => {
-		seedWithMetadata(idFor(6), { agentSession: "claude-code:abc" });
-		const page = await listWorkItemsPage(db, { orgId: ORG });
-		expect(page.data.map((row) => row.id)).toContain(idFor(6));
+		const unfiltered = await listWorkItemsPage(db, { orgId: ORG });
+		expect(unfiltered.data.map((row) => row.id)).toContain(idFor(1));
 	});
 });
 

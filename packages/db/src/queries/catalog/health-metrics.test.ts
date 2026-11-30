@@ -211,19 +211,13 @@ describe("updateCatalogAppHealthMetrics", () => {
 		await seed(db);
 	});
 
-	it("does not restamp freshness when a scan observes no change", async () => {
+	it("records an unchanged scan without restamping freshness", async () => {
 		await updateCatalogAppHealthMetrics(db, "cat-1", scan());
 		expect(await updatedAtOf(db)).toBe(STAMP);
-	});
-
-	it("still records the poll itself", async () => {
-		await updateCatalogAppHealthMetrics(db, "cat-1", scan());
 		const [row] = await db
 			.select({ healthData: appCatalog.healthData })
 			.from(appCatalog)
 			.where(eq(appCatalog.id, "cat-1"));
-		// The scan is written even though the freshness stamp is untouched —
-		// only `updatedAt` is conditional.
 		expect(row?.healthData?.lastCheckedAt).toBe("2026-07-30T12:00:00.000Z");
 	});
 

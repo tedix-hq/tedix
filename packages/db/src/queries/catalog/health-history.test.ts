@@ -61,12 +61,12 @@ describe("calculateCatalogAppUptime", () => {
 		});
 	}
 
-	it("counts older eligible checks beyond the newest 100 in the window", async () => {
+	it("counts eligible checks beyond the newest 100 through the default 30-day cutoff", async () => {
 		for (let index = 0; index < 100; index++) {
 			await check(index % 2 === 0 ? "healthy" : "degraded", 1);
-			await check("unhealthy", 20);
+			await check("unhealthy", 30);
 		}
-		await check("healthy", 31);
+		await check("healthy", 30 + 1 / DAY);
 		await check("unhealthy", 1, "other-app");
 		for (const status of [
 			"requires_auth",
@@ -91,12 +91,6 @@ describe("calculateCatalogAppUptime", () => {
 		await check("unhealthy", 7);
 		await check("healthy", 7 + 1 / DAY);
 		expect(await calculateCatalogAppUptime(db, "example-app", 7)).toBe(50);
-	});
-
-	it("defaults to 30 days", async () => {
-		await check("healthy", 30);
-		await check("unhealthy", 30 + 1 / DAY);
-		expect(await calculateCatalogAppUptime(db, "example-app")).toBe(100);
 	});
 
 	it.each([
