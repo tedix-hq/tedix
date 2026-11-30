@@ -195,40 +195,6 @@ vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
 	}),
 }));
 
-function tedixOsUnwrapStructuredPayload(output: unknown): unknown {
-	if (typeof output !== "string") return null;
-	let rest = output.trim();
-	if (!rest) return null;
-	let hadWrapper = false;
-	const prefix = /^raw result\s*:\s*/i.exec(rest);
-	if (prefix) {
-		rest = rest.slice(prefix[0].length).trim();
-		hadWrapper = true;
-	}
-	if (rest.startsWith("```")) {
-		const fence =
-			/^```[ \t]*(?:json|jsonc|json5)?[ \t]*\n([\s\S]*?)\n?```$/i.exec(rest);
-		if (!fence) return null;
-		rest = (fence[1] ?? "").trim();
-		hadWrapper = true;
-	} else {
-		const inline = /^(`{1,2})([\s\S]*?)\1$/.exec(rest);
-		if (inline) {
-			rest = (inline[2] ?? "").trim();
-			hadWrapper = true;
-		}
-	}
-	if (!hadWrapper) return null;
-	const first = rest[0];
-	if (first !== "{" && first !== "[") return null;
-	try {
-		const parsed = JSON.parse(rest) as unknown;
-		return parsed === null || typeof parsed !== "object" ? null : parsed;
-	} catch {
-		return null;
-	}
-}
-
 describe("childRunPreview structured-result envelope (Tedix OS Phase D)", () => {
 	const project = kernelRuntimeTestHooks.childRunPreviewFromEventsForTest;
 
@@ -289,8 +255,6 @@ describe("childRunPreview structured-result envelope (Tedix OS Phase D)", () => 
 		expect(preview).toBe(
 			`Raw result: \`\`\`json\n${JSON.stringify(data)}\n\`\`\``,
 		);
-		// The exact envelope the Tedix OS consumer unwraps back to the structured value.
-		expect(tedixOsUnwrapStructuredPayload(preview)).toEqual(data);
 	});
 
 	it("lights the card from an agent-runtime tool.completed `payload.result` JSON string (no `data`, no message)", () => {
@@ -314,7 +278,6 @@ describe("childRunPreview structured-result envelope (Tedix OS Phase D)", () => 
 		expect(preview).toBe(
 			`Raw result: \`\`\`json\n${JSON.stringify(data)}\n\`\`\``,
 		);
-		expect(tedixOsUnwrapStructuredPayload(preview)).toEqual(data);
 	});
 
 	it("emits the canonical envelope when the final assistant message IS structured JSON (plan card)", () => {
@@ -328,28 +291,27 @@ describe("childRunPreview structured-result envelope (Tedix OS Phase D)", () => 
 		const content = JSON.stringify(plan);
 		const preview = project([messageCompletedRow(content)], content);
 		expect(preview).toBe(`Raw result: \`\`\`json\n${content}\n\`\`\``);
-		expect(tedixOsUnwrapStructuredPayload(preview)).toEqual(plan);
 	});
 
 	it("unwraps a fenced ```json final message into the canonical envelope", () => {
 		const obj = { ok: true, count: 3 };
 		const content = `\`\`\`json\n${JSON.stringify(obj, null, 2)}\n\`\`\``;
 		const preview = project([messageCompletedRow(content)], content);
-		expect(tedixOsUnwrapStructuredPayload(preview)).toEqual(obj);
+		expect(preview).toBe(
+			`Raw result: \`\`\`json\n${JSON.stringify(obj)}\n\`\`\``,
+		);
 	});
 
 	it("keeps prose unchanged for a genuinely unstructured result — never fake JSON", () => {
 		const prose = "I finished the assignment and shipped the canary.";
 		const preview = project([messageCompletedRow(prose)], prose);
 		expect(preview).toBe(prose);
-		expect(tedixOsUnwrapStructuredPayload(preview)).toBeNull();
 	});
 
 	it("does not wrap a partial/malformed JSON-looking string", () => {
 		const broken = '{"steps": [{"label": "Draft RFC"';
 		const preview = project([messageCompletedRow(broken)], broken);
 		expect(preview).toBe(broken);
-		expect(tedixOsUnwrapStructuredPayload(preview)).toBeNull();
 	});
 
 	// ── Fix 1: DESC-mispick ────────────────────────────────────────────────────
@@ -386,7 +348,6 @@ describe("childRunPreview structured-result envelope (Tedix OS Phase D)", () => 
 		expect(preview).toBe(
 			`Raw result: \`\`\`json\n${JSON.stringify(structuredData)}\n\`\`\``,
 		);
-		expect(tedixOsUnwrapStructuredPayload(preview)).toEqual(structuredData);
 	});
 
 	it("tool-error-only run with no prose preview produces a humanized one-liner, not raw engine internals", () => {
@@ -537,10 +498,9 @@ describe("summarizeChildRuntimeEvents legibility fixes", () => {
 		expect(summary).not.toBeNull();
 		// Must not be downgraded to "failed" by the disposition gate.
 		expect(summary?.childRunStatus).toBe("completed");
-		// Preview must be the structured envelope.
-		const preview = summary?.childRunPreview as string;
-		expect(preview).toMatch(/^Raw result:/);
-		expect(tedixOsUnwrapStructuredPayload(preview)).toEqual(structuredData);
+		expect(summary?.childRunPreview).toBe(
+			`Raw result: \`\`\`json\n${JSON.stringify(structuredData)}\n\`\`\``,
+		);
 	});
 });
 
@@ -710,118 +670,6 @@ describe("summarizeChildRuntimeEvents — latestActivityLabel (CLI live panel)",
 		// The live-panel reads progress.detail as the activity string.
 		// It must show "calling workers_builds_list_builds", not "2 runtime events recorded".
 		expect(run?.progress.detail).toBe("calling workers_builds_list_builds");
-	});
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// latestActivityLabelFromEventsForTest — direct unit tests for Part B widened
-// event kinds. Tests the new labels that were not previously matched:
-//   run.started → "Getting ready"
-//   context.injected → "Getting ready"
-//   artifact.created → "Writing <name>"
-//   subagent.started → "Asking a helper"
-//   message.completed (no run.completed yet) → "Wrapping up"
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe("latestActivityLabelFromEvents — widened Part B event kinds", () => {
-	const fn = kernelRuntimeTestHooks.latestActivityLabelFromEventsForTest;
-
-	function makeEvent(
-		kind: string,
-		payload?: Record<string, unknown>,
-	): (typeof import("@tedix/db/schema"))["tediRuntimeEvents"]["$inferSelect"] {
-		return {
-			id: `evt-${kind}`,
-			tediId: "tedi-cto",
-			runId: "run-1",
-			organizationId: "org-1",
-			conversationId: "home:main",
-			kind: kind as Parameters<typeof fn>[0][number]["kind"],
-			payload: payload ?? null,
-			delta: null,
-			messageId: null,
-			createdAt: "2026-06-22T10:00:00.000Z",
-			runtime: null,
-			runtimeMetadata: null,
-		} as Parameters<typeof fn>[0][number];
-	}
-
-	it("run.started as latest event → 'Getting ready'", () => {
-		expect(fn([makeEvent("run.started")])).toBe("Getting ready");
-	});
-
-	it("context.injected as latest event → 'Getting ready'", () => {
-		expect(fn([makeEvent("context.injected")])).toBe("Getting ready");
-	});
-
-	it("artifact.created with named payload → 'Writing <name>'", () => {
-		expect(
-			fn([
-				makeEvent("artifact.created", { artifact: { name: "turn_summary" } }),
-			]),
-		).toBe("Writing turn_summary");
-	});
-
-	it("artifact.created with long name → truncated to 35 chars with ellipsis", () => {
-		const longName = "a".repeat(40);
-		const result = fn([
-			makeEvent("artifact.created", { artifact: { name: longName } }),
-		]);
-		expect(result).toBe(`Writing ${"a".repeat(35)}…`);
-	});
-
-	it("artifact.created with no name in payload → 'Saving a file' fallback", () => {
-		expect(fn([makeEvent("artifact.created", {})])).toBe("Saving a file");
-	});
-
-	it("subagent.started as latest event → 'Asking a helper'", () => {
-		expect(fn([makeEvent("subagent.started")])).toBe("Asking a helper");
-	});
-
-	it("message.completed as latest event → 'Wrapping up'", () => {
-		// message.completed before any run.completed = the run is still settling.
-		expect(fn([makeEvent("message.completed", { content: "Done." })])).toBe(
-			"Wrapping up",
-		);
-	});
-
-	it("message.received as latest event → 'Reading the request'", () => {
-		expect(fn([makeEvent("message.received")])).toBe("Reading the request");
-	});
-
-	it("message.progress as latest event → 'Writing the answer' (T1.1 heartbeat)", () => {
-		// The T1.1 mid-round heartbeat emits message.progress while the model is
-		// composing its reply (post-tool, pre-message.delta). The live panel must
-		// read "Writing the answer" instead of freezing on the last tool name.
-		expect(fn([makeEvent("message.progress", { round: 1 })])).toBe(
-			"Writing the answer",
-		);
-	});
-
-	it("tool.started newer than message.progress — tool.started wins (still 'calling')", () => {
-		// Heartbeat must not override an actively-running tool: DESC order, newest
-		// (tool.started) matches first.
-		expect(
-			fn([
-				makeEvent("tool.started", { name: "firecrawl_scrape" }),
-				makeEvent("message.progress", { round: 1 }),
-			]),
-		).toBe("calling firecrawl_scrape");
-	});
-
-	it("run.started older than tool.started — tool.started wins (DESC order, first match)", () => {
-		// In DESC order (newest first): tool.started (t=2) is before run.started (t=1).
-		expect(
-			fn([
-				makeEvent("tool.started", { name: "firecrawl_scrape" }),
-				makeEvent("run.started"),
-			]),
-		).toBe("calling firecrawl_scrape");
-	});
-
-	it("only run.completed present (terminal run) → null (run is done, no in-progress label)", () => {
-		// run.completed is not in the widened set, so it falls through to null.
-		expect(fn([makeEvent("run.completed")])).toBeNull();
 	});
 });
 
@@ -1309,43 +1157,6 @@ describe("augmentTreeWithFanoutChildren", () => {
 		// No fetcher → readFanoutSlotsForNode returns [] → no D1 fanout events →
 		// children stays [] → tree returned unchanged
 		expect(result.nodes[0]?.children).toHaveLength(0);
-	});
-
-	it("readChildRunTree: existing delegation node still has children: [] when no fanout slots", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-run-1",
-				organizationId: ORG_ID,
-				conversationId: "home:tree",
-				status: "running",
-				delegatedTediId: "tedi-cto",
-				childRunId: "child-run-1",
-				metadata: { delegatedTediSlug: "cto", childRunStatus: "running" },
-				createdAt: "2026-06-06T08:00:00.000Z",
-				updatedAt: "2026-06-06T08:01:00.000Z",
-			}),
-		);
-		const client = createKernelRuntimeClient(createContext(db));
-		const result = await client.readChildRunTree({
-			conversationId: "home:tree",
-		});
-		expect(result.tree).toMatchObject({
-			conversationId: "home:tree",
-			activeNodeId: "child:tedi-cto:child-run-1",
-			nodes: [
-				{
-					id: "child:tedi-cto:child-run-1",
-					homeRunId: "home-run-1",
-					delegatedTediId: "tedi-cto",
-					childRunId: "child-run-1",
-					label: "cto",
-					status: "running",
-					active: true,
-					children: [],
-				},
-			],
-		});
 	});
 
 	it("omits approvalMirrors when the rebuildable approval projection read fails", async () => {

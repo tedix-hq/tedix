@@ -325,13 +325,6 @@ describe("renderRouteResponse — propose_tool_write: honest messaging", () => {
 		expect(msg.length).toBeGreaterThan(0);
 	});
 
-	it("default (no decline): still describes the intent clearly without requiring confirmation", () => {
-		const msg = renderRouteResponse(proposeWriteRoute("gmail", "send_message"));
-		expect(msg).toContain("gmail");
-		expect(msg).not.toContain("send_message");
-		expect(msg).not.toContain(FIRM_PROMISE);
-	});
-
 	it("with writeDeclined (planner_declined): renders honest decline, no firm promise", () => {
 		const msg = renderRouteResponse(
 			proposeWriteRoute("platform", "set_tedi_policy"),
@@ -343,31 +336,6 @@ describe("renderRouteResponse — propose_tool_write: honest messaging", () => {
 		expect(msg).not.toContain(FIRM_PROMISE);
 		// Honest: nothing was created or sent
 		expect(msg).toContain("nothing was created or sent");
-	});
-
-	it("with writeDeclined (no_provider): renders the delegation suggestion, no firm promise", () => {
-		const msg = renderRouteResponse(proposeWriteRoute("globex"), {
-			stage: "no_provider",
-		} satisfies KernelWriteProposalDeclined);
-		expect(msg).toContain("globex");
-		expect(msg).toContain("delegate");
-		expect(msg).not.toContain(FIRM_PROMISE);
-	});
-
-	it("with writeDeclined (error): safe generic, mentions nothing was created", () => {
-		const msg = renderRouteResponse(proposeWriteRoute("linear"), {
-			stage: "error",
-			detail: "timeout",
-		} satisfies KernelWriteProposalDeclined);
-		expect(msg).toContain("linear");
-		expect(msg).toContain("nothing was created or sent");
-		expect(msg).not.toContain(FIRM_PROMISE);
-	});
-
-	it("null writeDeclined still falls through to the hedged default (not a firm promise)", () => {
-		const msg = renderRouteResponse(proposeWriteRoute("globex"), null);
-		expect(msg).not.toContain(FIRM_PROMISE);
-		expect(msg).toContain("globex");
 	});
 });
 

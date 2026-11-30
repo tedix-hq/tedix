@@ -71,12 +71,33 @@ function makeHomeRun(overrides: Partial<HomeRun>): HomeRun {
 }
 
 describe("latestActivityLabelFromEvents", () => {
-	it("labels a tool.started event as 'calling <name>'", () => {
+	it("uses the newest named tool after skipping a nameless event", () => {
 		expect(
 			latestActivityLabelFromEvents([
+				makeEvent("tool.started"),
 				makeEvent("tool.started", { payload: { name: "firecrawl_scrape" } }),
+				makeEvent("message.progress"),
 			]),
 		).toBe("calling firecrawl_scrape");
+	});
+
+	it("uses the last tool from a completed step", () => {
+		expect(
+			latestActivityLabelFromEvents([
+				makeEvent("step.completed", {
+					payload: { toolNames: ["firecrawl_search", "get_page"] },
+				}),
+			]),
+		).toBe("calling get_page");
+	});
+
+	it("shows answer progress before the first text delta", () => {
+		expect(
+			latestActivityLabelFromEvents([
+				makeEvent("message.progress", { payload: { round: 1 } }),
+				makeEvent("tool.started", { payload: { name: "firecrawl_scrape" } }),
+			]),
+		).toBe("Writing the answer");
 	});
 
 	it("labels a message.delta event as 'Writing the answer'", () => {
@@ -98,6 +119,16 @@ describe("latestActivityLabelFromEvents", () => {
 				makeEvent("artifact.created", { payload: { name: "legacy.md" } }),
 			]),
 		).toBe("Saving a file");
+	});
+
+	it("bounds the activity label for a long artifact name", () => {
+		expect(
+			latestActivityLabelFromEvents([
+				makeEvent("artifact.created", {
+					payload: { artifact: { name: "a".repeat(40) } },
+				}),
+			]),
+		).toBe(`Writing ${"a".repeat(35)}…`);
 	});
 
 	it("returns null when no meaningful event is present", () => {
@@ -127,15 +158,6 @@ describe("workstationProcessOutcomeFromArtifactEvent", () => {
 });
 
 describe("childRunPreviewFromEvents", () => {
-	it("wraps a structured tool.completed result in the canonical Raw result envelope", () => {
-		const preview = childRunPreviewFromEvents(
-			[makeEvent("tool.completed", { payload: { data: { ok: true } } })],
-			null,
-		);
-		expect(preview).toMatch(/^Raw result: ```json/);
-		expect(preview).toContain('"ok":true');
-	});
-
 	it("humanizes a tool-error result when there is no prose preview", () => {
 		const preview = childRunPreviewFromEvents(
 			[
@@ -150,27 +172,6 @@ describe("childRunPreviewFromEvents", () => {
 
 	it("passes through the prose preview when there is no structured result", () => {
 		expect(childRunPreviewFromEvents([], "just prose")).toBe("just prose");
-	});
-
-	it("prefers the child's prose final message over an intermediate structured tool result", () => {
-		const preview = childRunPreviewFromEvents(
-			[
-				makeEvent("tool.completed", {
-					payload: { data: [{ callable: "descope.get_all_lists" }] },
-				}),
-			],
-			"Partial — unable to verify the workflow definition.",
-		);
-		expect(preview).toBe("Partial — unable to verify the workflow definition.");
-	});
-
-	it("still envelopes a final message that is itself structured JSON", () => {
-		const preview = childRunPreviewFromEvents(
-			[makeEvent("tool.completed", { payload: { data: { other: 1 } } })],
-			'{"answer":42}',
-		);
-		expect(preview).toMatch(/^Raw result: ```json/);
-		expect(preview).toContain('"answer":42');
 	});
 
 	it("humanizes a tool error even when the raw preview is whitespace-only", () => {

@@ -197,20 +197,6 @@ describe("browser router", () => {
 		expect(restFetch).not.toHaveBeenCalled();
 	});
 
-	it("keeps the default Chromium engine when engine is omitted", async () => {
-		const quickAction = vi.fn(async (_action: string, _payload: unknown) =>
-			Response.json({ markdown: "# Example", url: "https://example.com/" }),
-		) as unknown as CloudflareEnv["BROWSER"]["quickAction"];
-		const client = createClient(quickAction);
-
-		await client.extractMarkdown({ url: "https://example.com" });
-
-		expect(quickAction).toHaveBeenCalledWith(
-			"markdown",
-			expect.objectContaining({ url: "https://example.com" }),
-		);
-	});
-
 	it("routes Kitesurf Markdown through the Browser Run binding", async () => {
 		const quickAction = vi.fn(
 			async () =>

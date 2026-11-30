@@ -188,6 +188,7 @@ it("returns count and incompleteness independently from the bounded card list", 
 		count: 12,
 		complete: false,
 	});
+	expect(mocks.prepareFaces).toHaveBeenCalledTimes(1);
 });
 it("stored-only Deck reads preserve projection metadata without preparing card faces", async () => {
 	const card = {
@@ -219,10 +220,6 @@ it("stored-only Deck reads preserve projection metadata without preparing card f
 		await client().listDeckCards({ limit: 1, presentation: "stored" }),
 	).toMatchObject({ cards: [card], count: 2, complete: false });
 	expect(mocks.prepareFaces).not.toHaveBeenCalled();
-});
-it("keeps presentation generation as the default Deck read behavior", async () => {
-	await client().listDeckCards({});
-	expect(mocks.prepareFaces).toHaveBeenCalledTimes(1);
 });
 it("returns cards while face preparation is still waiting, retaining it as background work", async () => {
 	let finish!: (cards: []) => void;

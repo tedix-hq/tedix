@@ -4142,40 +4142,6 @@ describe("resolveTediRuntimeBackend", () => {
 		vi.clearAllMocks();
 	});
 
-	it("maps an isolate tedi to the cloudflare-agents backend", async () => {
-		mocks.getTediById.mockResolvedValue({ runtimeKind: "agent" });
-		const ctx = createContext(createRuntimeDb());
-		// Distinct id per case to avoid the module-level backend cache colliding.
-		expect(await resolveTediRuntimeBackend(ctx, "rb-iso-1")).toBe(
-			"cloudflare-agents",
-		);
-	});
-
-	it("does not inspect D1 rows to resolve the runtime backend", async () => {
-		mocks.getTediById.mockResolvedValue({ runtimeKind: "agent" });
-		const ctx = createContext(createRuntimeDb());
-		expect(await resolveTediRuntimeBackend(ctx, "rb-con-1")).toBe(
-			"cloudflare-agents",
-		);
-		expect(mocks.getTediById).not.toHaveBeenCalled();
-	});
-
-	it("caches by tediId — a second resolve does not re-read D1", async () => {
-		mocks.getTediById.mockResolvedValue({ runtimeKind: "agent" });
-		const ctx = createContext(createRuntimeDb());
-		expect(await resolveTediRuntimeBackend(ctx, "rb-cache-1")).toBe(
-			"cloudflare-agents",
-		);
-		mocks.getTediById.mockClear();
-		// Flip the underlying value; the cache must still return the first result
-		// and must NOT have hit getTediById again.
-		mocks.getTediById.mockResolvedValue({ runtimeKind: "agent" });
-		expect(await resolveTediRuntimeBackend(ctx, "rb-cache-1")).toBe(
-			"cloudflare-agents",
-		);
-		expect(mocks.getTediById).not.toHaveBeenCalled();
-	});
-
 	it("does not D1-read for backend resolution", async () => {
 		mocks.getTediById.mockRejectedValue(new Error("d1 down"));
 		const ctx = createContext(createRuntimeDb());

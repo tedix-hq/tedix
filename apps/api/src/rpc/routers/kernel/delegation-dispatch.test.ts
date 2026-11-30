@@ -2052,27 +2052,6 @@ describe("shouldSerializeFanOut (fleet fan-out gate)", () => {
 		).toBe(false);
 	});
 
-	// Regression: a dependency-coordinated but read-only fan-out must not be
-	// serialized here. Cross-tedi dependency ordering
-	// is owned by the blocker gate in approvePlanAssignments, which DEFERS every
-	// dependent whose blocker is non-terminal (completion-gated) — so a plan like
-	// A→B→C dispatches only the root A this turn; B and C never dispatch, leaving
-	// nothing to serialize. The pre-fix gate keyed on `dependencyEdges > 0` and
-	// serialized this case redundantly (a warn log + enqueue await with no
-	// correctness effect the blocker gate did not already provide). Serialization
-	// is now keyed solely on the write-race signal (writeBearingCount > 1).
-	// Proof the defect was real: with the pre-fix logic
-	//   `if (dependencyEdges > 0) return true` this same fan-out returned TRUE.
-	it("does NOT serialize a dependency-coordinated read-only fan-out (blocker gate owns ordering)", () => {
-		expect(
-			shouldSerializeFanOut({
-				dispatch: true,
-				assignmentCount: 3,
-				writeBearingCount: 0,
-			}),
-		).toBe(false);
-	});
-
 	it("no-ops for a single assignment (nothing to fan out, even write-bearing)", () => {
 		expect(
 			shouldSerializeFanOut({

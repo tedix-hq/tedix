@@ -64,10 +64,7 @@ import {
 	shouldFailSoftHomeRunSetRead,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
-import {
-	childRunPreviewFromEvents,
-	latestActivityLabelFromEvents,
-} from "../kernel/child-run-events";
+import { childRunPreviewFromEvents } from "../kernel/child-run-events";
 import { cognitiveRuntimeContractRouter } from "../cognitive-runtime";
 import { createRouterClient, implement } from "@orpc/server";
 import { getActivePolicyPackDefinition } from "@tedix/db/queries/kernel-runtime-support";
@@ -709,7 +706,6 @@ export const kernelRuntimeTestHooks = {
 	 * unwraps without standing up the full enqueue/dispatch path.
 	 */
 	childRunPreviewFromEventsForTest: childRunPreviewFromEvents,
-	latestActivityLabelFromEventsForTest: latestActivityLabelFromEvents,
 };
 
 /**
