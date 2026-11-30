@@ -1,10 +1,12 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite-plus";
 import { emdashVirtualStubs, runtimePermitDefines } from "./vite.config";
 
 export default defineConfig({
 	define: runtimePermitDefines,
 	plugins: [
+		tailwindcss(),
 		cloudflareTest({
 			config: true,
 			remoteBindings: false,

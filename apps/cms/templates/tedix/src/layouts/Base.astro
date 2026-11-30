@@ -8,6 +8,7 @@ import { env as workerEnv } from "cloudflare:workers";
 import { t, toOgLocale } from "../i18n/strings";
 import { collectionIndexHref } from "../lib/content-url";
 import "../styles/globals.css";
+import "../styles/public.css";
 import "../styles/theme.css";
 import ThemeInit from "../components/ThemeInit.astro";
 import ThemeControls from "../components/ThemeControls.astro";
@@ -379,7 +380,7 @@ const showPoweredBy = (settings as Record<string, unknown> | undefined)?.powered
 ---
 
 <!doctype html>
-<html lang={lang} class={htmlClass}>
+<html data-tedix-public lang={lang} class={htmlClass}>
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />

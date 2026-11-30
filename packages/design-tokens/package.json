@@ -11,6 +11,7 @@
 	"exports": {
 		"./feed-deck.css": "./src/feed-deck.css",
 		"./kumo.css": "./src/kumo.css",
+		"./public.css": "./src/public.css",
 		"./widget": "./src/widget.ts",
 		"./widget.css": "./src/widget.css"
 	},

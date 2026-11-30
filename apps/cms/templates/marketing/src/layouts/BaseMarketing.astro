@@ -24,6 +24,7 @@ import { env as workerEnv } from "cloudflare:workers";
 import { resolvePlatformBranding } from "../lib/platform-branding";
 import "../styles/globals.css";
 import "../styles/tokens.css";
+import "../styles/public.css";
 import "../styles/theme.css";
 
 interface Props {
@@ -133,7 +134,7 @@ const year = new Date().getFullYear();
 ---
 
 <!doctype html>
-<html lang={locale} class={htmlClass}>
+<html data-tedix-public lang={locale} class={htmlClass}>
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />

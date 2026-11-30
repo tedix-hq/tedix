@@ -1,6 +1,7 @@
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { cloudflare } from "@cloudflare/vite-plugin";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
 // A fresh build must have a new owner even when the Git SHA did not change.
@@ -29,6 +30,7 @@ export const emdashVirtualStubs = Object.fromEntries(
 export default defineConfig({
 	define: runtimePermitDefines,
 	plugins: lazyPlugins(() => [
+		tailwindcss(),
 		cloudflare({
 			inspectorPort: 19243,
 			persistState: { path: path.resolve(__dirname, "../../.wrangler/state") },

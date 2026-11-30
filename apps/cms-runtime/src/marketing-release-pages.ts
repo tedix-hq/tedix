@@ -1,3 +1,9 @@
+import { LinkButton } from "@cloudflare/kumo/components/button";
+import { createElement, type CSSProperties } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import publicStyles from "./marketing-release-pages.css?inline";
+import { themeInitializationScript } from "../../cms/templates/tedix/src/lib/theme-preference";
+
 const downloads = "https://downloads.tedix.dev";
 const docs = "/docs";
 const releasePrefix = "desktop/releases/";
@@ -60,7 +66,20 @@ function downloadLinks(
 	return release.links
 		.map(({ label, filename }) => {
 			const extension = filename.endsWith(".dmg") ? "DMG" : "ZIP";
-			return `<a class="button" href="${downloads}/${release.prefix}${release.version}/${filename}">${label}<span>${extension} ↓</span></a>`;
+			return renderToStaticMarkup(
+				createElement(LinkButton, {
+					href: `${downloads}/${release.prefix}${release.version}/${filename}`,
+					variant: "primary",
+					size: "lg",
+					style: {
+						"--kumo-button-emphasis-bg": "var(--public-action)",
+						"--kumo-button-emphasis-ring": "var(--public-action)",
+						"--kumo-button-emphasis-gradient-start": "var(--public-action)",
+						"--kumo-button-emphasis-gradient-end": "var(--public-action)",
+					} as CSSProperties,
+					children: `${label} · ${extension} ↓`,
+				}),
+			);
 		})
 		.join("");
 }
@@ -139,55 +158,49 @@ export async function marketingReleasePage(
 		   <p>${desktop ? `Version ${desktop.version}. Choose the chip shown in About This Mac.` : nightly ? "No nightly build is available yet." : "Use the installation guide to get the latest Mac build."}</p>
 		   <div class="buttons">${desktop ? downloadLinks(desktop) : ""}</div><a class="detail" href="${docs}/desktop-app/">Mac installation guide ↗</a></section>
 		   <section class="card"><h2>Command-line tool</h2><p>macOS and Linux${currentCli}</p>
-		   <pre><code>curl -fsSL https://downloads.tedix.dev/install.sh | sh</code></pre>
+		   <pre tabindex="0" aria-label="CLI installation command"><code>curl -fsSL https://downloads.tedix.dev/install.sh | sh</code></pre>
 		   <a class="detail" href="${docs}/cli/">CLI installation guide ↗</a></section></div>`;
 	const html = `<!doctype html>
-<html lang="en">
+<html lang="en" data-tedix-public>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><meta name="description" content="${isHistory ? "Download published Tedix Desktop and CLI releases." : "Download Tedix for Apple Silicon and Intel Macs, or install the Tedix CLI."}">
 <link rel="canonical" href="https://tedix.dev${path}/${nightly ? "?channel=nightly" : ""}"><link rel="icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;500;600;700&family=Raleway:wght@400;500;600;700&display=swap">
+<script>${themeInitializationScript("system")}</script>
+<style>${publicStyles}</style>
 <style>
-:root {
-  color-scheme: light dark;
-  --bg: #f8f7fc;
-  --card: #fff;
-  --ink: #1f1a30;
-  --muted: #5a536c;
-  --line: #ded9ec;
-  --accent: #542bb0;
-  --fill: #eee6ff;
-}
-@media(prefers-color-scheme:dark) {
-  :root {
-    --bg: #18141f;
-    --card: #241e30;
-    --ink: #f7f1ff;
-    --muted: #c4b8d3;
-    --line: #473d56;
-    --accent: #d7b8ff;
-    --fill: #362448;
-  }
-}
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font: 1rem/1.55 system-ui,sans-serif;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: 1rem/1.55 var(--public-font-body);
 }
 a {
-  color: var(--accent);
+  color: var(--color-brand-600);
   text-underline-offset: .22em;
 }
 a:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--color-brand-600);
   outline-offset: 4px;
 }
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -5rem;
+  z-index: 10;
+  padding: .75rem;
+  background: var(--color-surface);
+}
+.skip-link:focus {
+  top: 1rem;
+}
 header {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--color-border);
 }
 nav,main {
   max-width: 68rem;
@@ -206,17 +219,19 @@ nav a {
 }
 .brand {
   margin-right: auto;
-  color: var(--ink);
+  color: var(--color-text);
   font-size: 1.35rem;
-  font-weight: 750;
+  font-family: var(--public-font-display);
+  font-weight: 700;
   text-decoration: none;
 }
 main {
   padding-block: clamp(2.5rem,8vw,6rem);
 }
 h1 {
+  font-family: var(--public-font-display);
   font-size: clamp(2.7rem,8vw,5.3rem);
-  letter-spacing: -.065em;
+  letter-spacing: -.04em;
   line-height: 1;
   margin: 0 0 1rem;
 }
@@ -225,7 +240,7 @@ h2 {
   font-size: 1.35rem;
 }
 .intro,p {
-  color: var(--muted);
+  color: var(--color-text-secondary);
 }
 .intro {
   max-width: 39rem;
@@ -243,8 +258,8 @@ h2 {
   margin-bottom: 1rem;
 }
 .card {
-  background: var(--card);
-  border: 1px solid var(--line);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 1rem;
   padding: clamp(1rem,3vw,1.7rem);
   min-width: 0;
@@ -255,28 +270,14 @@ h2 {
   flex-wrap: wrap;
   margin: 1rem 0;
 }
-.button {
-  background: var(--fill);
-  border-radius: .55rem;
-  text-decoration: none;
-  font-weight: 680;
-  padding: .64rem .9rem;
-  display: inline-flex;
-  gap: .7rem;
-  align-items: center;
-  min-height: 44px;
-}
-.button span {
-  font-size: .78rem;
-}
 .detail {
   display: inline-block;
   margin-top: .45rem;
 }
 pre {
   padding: .8rem;
-  background: var(--bg);
-  border: 1px solid var(--line);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
   border-radius: .55rem;
   overflow: auto;
   font-size: .83rem;
@@ -292,8 +293,9 @@ pre {
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header><nav aria-label="Main"><a class="brand" href="/">Tedix</a><a href="/download/"${!isHistory ? ' aria-current="page"' : ""}>Download</a><a href="/releases/"${isHistory ? ' aria-current="page"' : ""}>Releases</a><a href="/oss/">Open source</a><a href="${docs}/">Docs</a></nav></header>
-<main><h1>${title}</h1>${content}</main>
+<main id="main" tabindex="-1"><h1>${title}</h1>${content}</main>
 </body>
 </html>`;
 	return new Response(request.method === "HEAD" ? null : html, {
