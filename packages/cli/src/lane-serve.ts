@@ -8445,12 +8445,26 @@ export class LaneDispatcher {
 				previous?.providerRecovery?.reason === "provider_stall" &&
 				previous.providerRecovery.safeToRetry === true;
 			const retainedSession = previousLane?.session;
+			// A thread-host preparation that failed after its thread was allocated
+			// — an enrollment parked on approval, a pin mismatch — left that idle
+			// thread on this same receipt. It never ran a turn, so the retry
+			// reuses it instead of allocating another one each time.
+			const heldThread =
+				executor === "thread-host" &&
+				!adopted &&
+				previous?.itemId === candidate.id &&
+				previous.version === candidate.version &&
+				!previous.attemptId &&
+				!previous.threadHostTurn &&
+				previous.session?.startsWith("thread-host:")
+					? previous.session.slice("thread-host:".length)
+					: undefined;
 			const previousSession =
 				!forceFreshProviderRecovery &&
 				(executor !== "thread-host" || adopted) &&
 				retainedSession?.startsWith(`${executor}:`)
 					? retainedSession.slice(executor.length + 1)
-					: undefined;
+					: heldThread;
 			let sessionRecovery: string | undefined;
 			const childScope = {
 				workspace:
@@ -8538,6 +8552,12 @@ export class LaneDispatcher {
 										} catch (error) {
 											if (error instanceof ModelPinMismatchError) {
 												sessionRecovery = `Retained ${executor} session ${previousSession} does not run the pinned model ${pinnedModel}; started a fresh session before admission.`;
+												return fresh();
+											}
+											// A held thread-host thread never ran a turn, so one
+											// that can no longer be reused costs nothing to replace.
+											if (executor === "thread-host") {
+												sessionRecovery = `Retained thread-host thread ${previousSession} could not be reused (${String(error).slice(0, 200)}); allocated a fresh thread before admission.`;
 												return fresh();
 											}
 											if (executor !== "devin" || !isDevinSessionBusy(error))

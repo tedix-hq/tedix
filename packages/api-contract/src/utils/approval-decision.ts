@@ -246,19 +246,29 @@ export function approvalDecision(input: {
 					? target.mcpToolName
 					: null;
 		const credential = CREDENTIAL_TARGET.test(`${tool ?? ""} ${title}`);
+		const enrollment =
+			target?.transport === "rpc" &&
+			target.endpoint === "externalAgentIdentity/createPrincipal";
 		return {
 			what: title ? `${title}.` : "Run a tool call Tedix can't describe.",
 			details: [...details, ...(tool ? [`Tool: ${tool}`] : [])],
-			whyNow: "The call was stopped before it ran.",
-			ifApproved:
-				"Tedix runs this exact call once for the person who asked and records the result here. Nothing else is allowed.",
-			ifRejected: "The call does not run.",
-			recommendation: "rejected",
-			reason: !title
-				? "Tedix can't describe this action, so it's safer to reject."
-				: credential
-					? "This creates or changes a credential. Approve only if you or your agent started it."
-					: "Check the inputs before allowing this call.",
+			whyNow: enrollment
+				? "A runner on the requester's machine is waiting for its identity before it can start."
+				: "The call was stopped before it ran.",
+			ifApproved: enrollment
+				? "The runner identity is created once for the person who asked, with exactly the scopes shown; its credential goes only to that machine's enrollment call."
+				: "Tedix runs this exact call once for the person who asked and records the result here. Nothing else is allowed.",
+			ifRejected: enrollment
+				? "No runner identity is created; that machine's start waits or fails."
+				: "The call does not run.",
+			recommendation: enrollment ? "approved" : "rejected",
+			reason: enrollment
+				? "The request names the machine and the scopes the runner will hold. Approve when you or your agent started this enrollment; an unknown machine or a wider scope set is a reason to reject."
+				: !title
+					? "Tedix can't describe this action, so it's safer to reject."
+					: credential
+						? "This creates or changes a credential. Approve only if you or your agent started it."
+						: "Check the inputs before allowing this call.",
 		};
 	}
 	const riskTier =

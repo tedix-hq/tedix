@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 	create: vi.fn(),
 	get: vi.fn(),
 	consume: vi.fn(),
+	resolve: vi.fn(),
 	pending: vi.fn(),
 	skill: vi.fn(),
 	skillBySlug: vi.fn(),
@@ -34,6 +35,9 @@ const mocks = vi.hoisted(() => ({
 	agent: vi.fn(),
 	agentWork: vi.fn(),
 	work: vi.fn(),
+	machines: vi.fn(),
+	machineOwners: vi.fn(),
+	agentPrincipals: vi.fn(),
 }));
 vi.mock(
 	"@tedix/db/queries/external-agent-identity/mcp-credentials",
@@ -65,6 +69,7 @@ vi.mock("@tedix/db/queries/approvals", async (load) => ({
 	consumeOwnerToolApproval: mocks.consume,
 	getApprovalAnchor: mocks.tedis,
 	findPendingOwnerToolApproval: mocks.pending,
+	resolveApprovalRequest: mocks.resolve,
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", async (load) => ({
 	...(await load<object>()),
@@ -82,6 +87,18 @@ vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => ({
 	getProviderIdentityProfile: mocks.policyProfile,
 	getTenantToolPolicyResourceGenerations: mocks.policyGenerations,
 }));
+vi.mock("@tedix/db/queries/machines", async (load) => ({
+	...(await load<object>()),
+	listMachines: mocks.machines,
+	listMachineOwners: mocks.machineOwners,
+}));
+vi.mock(
+	"@tedix/db/queries/external-agent-identity/principals",
+	async (load) => ({
+		...(await load<object>()),
+		listExternalAgentPrincipals: mocks.agentPrincipals,
+	}),
+);
 import { mcpGovernanceContractRouter } from "./mcp-governance";
 vi.mock("@tedix/db/queries/sensitive-data-latch", async (load) => ({
 	...(await load<object>()),
@@ -125,6 +142,9 @@ beforeEach(() => {
 	mocks.policyGenerations.mockResolvedValue([]);
 	mocks.policyFences.mockResolvedValue([]);
 	mocks.policyProfile.mockResolvedValue(undefined);
+	mocks.machines.mockResolvedValue([]);
+	mocks.machineOwners.mockResolvedValue(new Map());
+	mocks.agentPrincipals.mockResolvedValue([]);
 });
 const activeSkill = {
 	id: "skill-1",
@@ -321,6 +341,216 @@ describe("owner gateway approvals", () => {
 		).toMatchObject({ approved: true });
 		expect(mocks.create).toHaveBeenCalledTimes(1);
 		expect(mocks.consume).toHaveBeenCalledTimes(1);
+	});
+
+	const ownMachineEnrollment = {
+		...input,
+		directUserCall: true,
+		toolId: "external__create_external_agent_principal",
+		target: {
+			transport: "rpc",
+			endpoint: "externalAgentIdentity/createPrincipal",
+		},
+		args: {
+			organizationId: "org-1",
+			key: "local-runner",
+			credentialBindingType: "aih_m2m",
+			scopes: ["mcp:work.read"],
+			metadata: { provisionedBy: "tedix-cli", machineName: "Dev Mac" },
+		},
+	};
+	const ownerMachine = () => {
+		mocks.member.mockResolvedValue({
+			role: "owner",
+			status: "active",
+			userId: "canonical-1",
+		});
+		mocks.machines.mockResolvedValue([
+			{
+				machineName: "Dev Mac",
+				executors: ["thread-host"],
+				lastSeenAt: new Date().toISOString(),
+				cliVersion: null,
+				machineTools: [],
+				online: true,
+			},
+		]);
+		mocks.machineOwners.mockResolvedValue(
+			new Map([["dev mac", "user:canonical-1"]]),
+		);
+		mocks.agentPrincipals.mockResolvedValue([
+			{
+				status: "active",
+				credentialBindingType: "aih_m2m",
+				createdByType: "user",
+				createdById: "owner-1",
+				metadata: { provisionedBy: "tedix-cli" },
+				allowedScopes: ["mcp:work.read", "mcp:observe.read"],
+			},
+		]);
+	};
+	it("decides the owner's own-machine enrollment under the Auto rule and records it", async () => {
+		ownerMachine();
+		const result =
+			await client().requestOwnerToolApproval(ownMachineEnrollment);
+		expect(result).toMatchObject({
+			approved: true,
+			status: "policy",
+			evidence: {
+				approverId: "policy",
+				approvedAt: expect.any(String),
+				presentedHash: expect.any(String),
+			},
+		});
+		expect(result.url).toContain(`/work/approvals#${result.approvalRequestId}`);
+		const row = mocks.create.mock.calls[0]![1];
+		expect(row).toMatchObject({
+			actionType: "mcp.tool_call",
+			payload: {
+				kind: "mcp_tool_call",
+				initiatedByUserId: "owner-1",
+				approvalRule: "owner_machine_enrollment",
+			},
+			automaticApproval: { tediId: "policy" },
+		});
+		expect(mocks.consume).not.toHaveBeenCalled();
+	});
+	it.each([
+		[
+			"a machine that does not report for this owner",
+			() =>
+				mocks.machineOwners.mockResolvedValue(
+					new Map([["dev mac", "user:someone-else"]]),
+				),
+		],
+		[
+			"a machine with no live lanes reporting",
+			() => mocks.machines.mockResolvedValue([]),
+		],
+		[
+			"a scope no live runner identity of this owner holds",
+			() =>
+				mocks.agentPrincipals.mockResolvedValue([
+					{
+						status: "active",
+						credentialBindingType: "aih_m2m",
+						createdByType: "user",
+						createdById: "owner-1",
+						metadata: { provisionedBy: "tedix-cli" },
+						allowedScopes: ["mcp:observe.read"],
+					},
+				]),
+		],
+		[
+			"a machine that has gone quiet",
+			() =>
+				mocks.machines.mockResolvedValue([
+					{
+						machineName: "Dev Mac",
+						executors: ["thread-host"],
+						lastSeenAt: "2026-01-01T00:00:00.000Z",
+						cliVersion: null,
+						machineTools: [],
+						online: false,
+					},
+				]),
+		],
+	])("still asks a person for %s", async (_label, arrange) => {
+		ownerMachine();
+		arrange();
+		await expect(
+			client().requestOwnerToolApproval(ownMachineEnrollment),
+		).resolves.toMatchObject({ approved: false, status: "pending" });
+	});
+	it("still asks a person when the organization does not run approvals in Auto mode", async () => {
+		ownerMachine();
+		mocks.organization.mockResolvedValue({
+			slug: "example",
+			metadata: { defaultApprovalMode: "review" },
+		});
+		await expect(
+			client().requestOwnerToolApproval(ownMachineEnrollment),
+		).resolves.toMatchObject({ approved: false, status: "pending" });
+	});
+	it("still asks a person when an enrollment names no machine", async () => {
+		ownerMachine();
+		await expect(
+			client().requestOwnerToolApproval({
+				...ownMachineEnrollment,
+				args: {
+					...ownMachineEnrollment.args,
+					metadata: { provisionedBy: "tedix-cli" },
+				},
+			}),
+		).resolves.toMatchObject({ approved: false, status: "pending" });
+	});
+	it("decides a parked own-machine enrollment by policy on the CLI retry", async () => {
+		mocks.machines.mockResolvedValue([]);
+		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
+		expect(first).toMatchObject({ approved: false, status: "pending" });
+		const row = mocks.create.mock.calls[0]![1];
+
+		ownerMachine();
+		mocks.get.mockResolvedValue({ ...row, status: "pending" });
+		mocks.resolve.mockResolvedValue({
+			...row,
+			status: "approved",
+			resolvedBy: "policy",
+			resolvedAt: new Date().toISOString(),
+		});
+		const retry = await client().requestOwnerToolApproval({
+			...ownMachineEnrollment,
+			approvalRequestId: first.approvalRequestId,
+		});
+		expect(retry).toMatchObject({
+			approved: true,
+			approvedUserId: "policy",
+			approvalRequestId: first.approvalRequestId,
+			status: "consumed",
+			evidence: { approverId: "policy" },
+		});
+		expect(mocks.resolve).toHaveBeenCalledWith(
+			expect.anything(),
+			first.approvalRequestId,
+			expect.objectContaining({ status: "approved", resolvedBy: "policy" }),
+		);
+		expect(mocks.consume).toHaveBeenCalledTimes(1);
+		expect(mocks.create).toHaveBeenCalledTimes(1);
+	});
+	it("decides an identical parked enrollment under the Auto rule instead of reporting it pending", async () => {
+		mocks.machines.mockResolvedValue([]);
+		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
+		const row = mocks.create.mock.calls[0]![1];
+
+		ownerMachine();
+		mocks.pending.mockResolvedValue({ id: row.id });
+		mocks.get.mockResolvedValue({ ...row, status: "pending" });
+		mocks.resolve.mockResolvedValue({
+			...row,
+			status: "approved",
+			resolvedBy: "policy",
+			resolvedAt: new Date().toISOString(),
+		});
+		const retry = await client().requestOwnerToolApproval(ownMachineEnrollment);
+		expect(retry).toMatchObject({
+			approved: true,
+			status: "consumed",
+			approvalRequestId: row.id,
+		});
+		expect(mocks.resolve).toHaveBeenCalledTimes(1);
+		expect(mocks.create).toHaveBeenCalledTimes(1);
+	});
+	it("leaves a parked enrollment pending when the Auto rule does not hold", async () => {
+		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
+		const row = mocks.create.mock.calls[0]![1];
+
+		mocks.get.mockResolvedValue({ ...row, status: "pending" });
+		const retry = await client().requestOwnerToolApproval({
+			...ownMachineEnrollment,
+			approvalRequestId: first.approvalRequestId,
+		});
+		expect(retry).toMatchObject({ approved: false, status: "pending" });
+		expect(mocks.resolve).not.toHaveBeenCalled();
 	});
 
 	it("creates an audited pending request in the existing OS queue", async () => {

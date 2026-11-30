@@ -1027,6 +1027,12 @@ async function startExternalAgentSessionLocked(
 				requested.length > 0
 					? requested
 					: [...CAPABILITY_SCOPES, "connections.execute"];
+			// The machine name the dispatcher reports its lanes under, so the
+			// Auto approval rule can recognize enrollment from a machine that
+			// already runs the owner's lanes.
+			const machineName = (
+				await import("./lane-machine-tools")
+			).machineToolsIdentity(process.env).machineName;
 			const createPrincipalInput = {
 				organizationId: organization.id,
 				key: agentKey,
@@ -1034,7 +1040,7 @@ async function startExternalAgentSessionLocked(
 				credentialBindingType: "aih_m2m",
 				mcpServerUrl: organization.mcpUrl,
 				scopes,
-				metadata: { provisionedBy: "tedix-cli" },
+				metadata: { provisionedBy: "tedix-cli", machineName },
 			};
 			// Enrolling an identity may be human-reserved, so a first bootstrap may
 			// park here. Resume the request the owner already decided rather than
