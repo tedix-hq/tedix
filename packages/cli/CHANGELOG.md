@@ -3,6 +3,22 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.40.0 (2026-11-30)
+
+### Minor Changes
+
+- Organization owners can save runner rules and the list of coding tools in Tedix. Every runner in the organization picks up a new version on its next check and shows when a machine uses its own local override instead.
+
+### Patch Changes
+
+- Add a coding tool to your runners through configuration. A configured tool can be listed, offered to Clef and run under the usual Work Attempt, without a new CLI release.
+- Run a thread-host runner for each project: `tedix lane serve --executor thread-host --project <project id> --install`. Runners for different projects now work at the same time, and `tedix supervise runners` shows each runner's project.
+- The desktop app signs in through the browser's organization picker and saves each organization's login under its own name, so one Mac can run lanes for several organizations.
+- Enrolling a runner on the owner's own machine no longer waits for a person when the organization's Auto rule allows it. A failed preparation now reuses its thread-host thread instead of opening a new idle one on every retry.
+- When Clef picks the coding tool, it follows the routing mode (Adaptive, Quality or Economy) set on the Work Item, its project or the organization, and says which mode it used.
+- One usage-limit failure no longer pauses a runner for days. It waits for the provider's next reset (or about an hour), and a fresh reading with capacity left clears the pause.
+- Each finished Attempt now records the tool, model and effort it ran with, so routing can learn from results.
+
 ## 0.39.2 (2026-11-30)
 
 ### Patch Changes
