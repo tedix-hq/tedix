@@ -2332,6 +2332,9 @@ function composerPromptHistory(
 	return entries;
 }
 
+// Keep staged uploads' local Files so their previews survive a thread switch.
+const attachmentDrafts = new Map<string, WorkspaceChatComposerFile[]>();
+
 function Composer({
 	client,
 	draftConversationId,
@@ -2489,7 +2492,18 @@ function Composer({
 			writeWorkspaceChatDraft(workspaceId, draftConversationId, value);
 			return value;
 		});
-	const [selected, setSelected] = useState<WorkspaceChatComposerFile[]>([]);
+	const attachmentKey = JSON.stringify([workspaceId, draftConversationId]);
+	const [selected, setSelectedFiles] = useState(
+		() => attachmentDrafts.get(attachmentKey) ?? [],
+	);
+	const setSelected = (
+		update: (files: WorkspaceChatComposerFile[]) => WorkspaceChatComposerFile[],
+	) => {
+		const files = update(attachmentDrafts.get(attachmentKey) ?? []);
+		if (files.length) attachmentDrafts.set(attachmentKey, files);
+		else attachmentDrafts.delete(attachmentKey);
+		setSelectedFiles(files);
+	};
 	// New uploads join files picked from the workspace in the current draft.
 	const uploads = useWorkspaceChatUploads({
 		workspaceId,
@@ -2508,7 +2522,7 @@ function Composer({
 			: null,
 	);
 	const previousDraft = useRef({ workspaceId, draftConversationId });
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const previous = previousDraft.current;
 		previousDraft.current = { workspaceId, draftConversationId };
 		if (
@@ -2523,20 +2537,25 @@ function Composer({
 		if (
 			previous.workspaceId === workspaceId &&
 			previous.draftConversationId === null &&
-			submitted?.conversationId === null
+			submitted?.conversationId === null &&
+			client?.getConversationId() === draftConversationId
 		) {
+			const previousKey = JSON.stringify([workspaceId, null]);
+			const files = attachmentDrafts.get(previousKey);
+			attachmentDrafts.delete(previousKey);
+			if (files) attachmentDrafts.set(attachmentKey, files);
 			setDraftText((text) => {
 				writeWorkspaceChatDraft(workspaceId, draftConversationId, text);
 				return text;
 			});
 			return;
 		}
-		setSelected([]);
+		setSelectedFiles(attachmentDrafts.get(attachmentKey) ?? []);
 		setPickedTediId(null);
 		uploads.clear();
 		setDraftText(readWorkspaceChatDraft(workspaceId, draftConversationId));
 		setSubmitted(null);
-	}, [draftConversationId, submitted, workspaceId]);
+	}, [attachmentKey, client, draftConversationId, submitted, workspaceId]);
 	useEffect(() => setSubmitted(null), [client]);
 	// Stop hands back what the agent had not read: it goes ahead of the draft.
 	const returnedMessages = useReturnedMessages(state.returned, (messages) => {
