@@ -1,3 +1,4 @@
+import { and, eq } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { externalAgentWorkloadTokenUses as d1ExternalAgentWorkloadTokenUses } from "../../schema/external-agent-identity";
@@ -36,4 +37,30 @@ export async function consumeExternalAgentWorkloadToken(
 		})
 		.returning({ id: externalAgentWorkloadTokenUses.id });
 	return rows.length === 1;
+}
+
+/** Read the recorded use of an issuer+jti assertion already consumed. */
+export async function findExternalAgentWorkloadTokenUse(
+	db: DbQueryClient,
+	params: { issuer: string; jti: string },
+) {
+	const externalAgentWorkloadTokenUses = coreTable(
+		db,
+		d1ExternalAgentWorkloadTokenUses,
+	);
+	const rows = await db
+		.select({
+			id: externalAgentWorkloadTokenUses.id,
+			organizationId: externalAgentWorkloadTokenUses.organizationId,
+			principalId: externalAgentWorkloadTokenUses.principalId,
+		})
+		.from(externalAgentWorkloadTokenUses)
+		.where(
+			and(
+				eq(externalAgentWorkloadTokenUses.issuer, params.issuer),
+				eq(externalAgentWorkloadTokenUses.jti, params.jti),
+			),
+		)
+		.limit(1);
+	return rows[0];
 }

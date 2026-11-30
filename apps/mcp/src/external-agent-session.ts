@@ -31,7 +31,8 @@ type SessionExchangeRejectionCode =
 	| "exchange_rate_limited"
 	| "principal_inactive"
 	| "principal_not_found"
-	| "session_ended";
+	| "session_ended"
+	| "workload_assertion_consumed";
 
 /**
  * Fixed public wording per classified rejection. Upstream RPC detail never
@@ -52,6 +53,8 @@ const REJECTION_MESSAGES: Record<SessionExchangeRejectionCode, string> = {
 	principal_inactive: "External-agent principal is not active",
 	principal_not_found: "External-agent principal not found",
 	session_ended: "This Agent-Session has ended and cannot be reopened",
+	workload_assertion_consumed:
+		"This workload assertion was already consumed; retry with a fresh assertion",
 };
 
 function sessionExchangeRejectionCode(
@@ -95,6 +98,13 @@ function sessionExchangeRejectionCode(
 		return "credential_issuance_in_progress";
 	}
 
+	if (
+		error.status === 409 &&
+		error.path === "externalAgentIdentity/authorizeWorkloadSession" &&
+		detail.includes("already consumed")
+	) {
+		return "workload_assertion_consumed";
+	}
 	if (detail.includes("has ended and cannot be reopened")) {
 		return "session_ended";
 	}

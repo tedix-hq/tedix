@@ -89,7 +89,10 @@ import {
 	resolveActiveExternalAgentSession,
 } from "@tedix/db/queries/external-agent-identity/sessions";
 import { getExternalAgentSession } from "@tedix/db/queries/external-agent-identity/session-state";
-import { consumeExternalAgentWorkloadToken } from "@tedix/db/queries/external-agent-identity/workload-tokens";
+import {
+	consumeExternalAgentWorkloadToken,
+	findExternalAgentWorkloadTokenUse,
+} from "@tedix/db/queries/external-agent-identity/workload-tokens";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	bindPrincipalIdentity,
@@ -1065,7 +1068,7 @@ const authorizeWorkloadSession = authed.authorizeWorkloadSession.handler(
 		}
 
 		const now = new Date();
-		const exchangeId = crypto.randomUUID();
+		let exchangeId = crypto.randomUUID();
 		const consumed = await consumeExternalAgentWorkloadToken(context.db, {
 			id: exchangeId,
 			organizationId,
@@ -1080,10 +1083,32 @@ const authorizeWorkloadSession = authed.authorizeWorkloadSession.handler(
 			consumedAt: now.toISOString(),
 		});
 		if (!consumed) {
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Workload assertion was already consumed",
-			);
+			if (!binding) {
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Workload assertion was already consumed",
+				);
+			}
+			// The binding client's bearer is reusable for its TTL — Descope
+			// returns the same token to every holder of one client — so a consume
+			// conflict here means a shared still-valid token, not a replayed
+			// assertion. Link this session to the use the first exchange
+			// recorded. Federated OIDC assertions stay single-use above.
+			const prior = await findExternalAgentWorkloadTokenUse(context.db, {
+				issuer: verified.issuer,
+				jti: verified.jti,
+			});
+			if (
+				!prior ||
+				prior.organizationId !== organizationId ||
+				prior.principalId !== input.principalId
+			) {
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Workload assertion was already consumed",
+				);
+			}
+			exchangeId = prior.id;
 		}
 
 		try {

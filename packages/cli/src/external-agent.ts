@@ -86,7 +86,8 @@ type SessionExchangeRejectionCode =
 	| "enrollment_expired"
 	| "exchange_rate_limited"
 	| "session_backend_unavailable"
-	| "session_ended";
+	| "session_ended"
+	| "workload_assertion_consumed";
 
 class ExternalAgentSessionExchangeError extends Error {
 	constructor(
@@ -717,6 +718,7 @@ async function exchangeSessionRequest(
 				"exchange_rate_limited",
 				"session_backend_unavailable",
 				"session_ended",
+				"workload_assertion_consumed",
 			].includes(payload.code)
 				? (payload.code as SessionExchangeRejectionCode)
 				: undefined;
@@ -738,6 +740,8 @@ async function exchangeSessionRequest(
 				"The session exchange is rate limited. Retry shortly with the same immutable session.",
 			session_backend_unavailable:
 				"The session backend is temporarily unavailable. Retry with the same immutable session; server-side issuance may have changed.",
+			workload_assertion_consumed:
+				"This workload assertion was already consumed. The session exchange must present a fresh assertion; retry the exchange.",
 		};
 		// The edge sends fixed public wording, never upstream detail; forward it
 		// so an unclassified rejection still says why, not only its status.

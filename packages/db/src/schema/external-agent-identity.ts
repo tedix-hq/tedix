@@ -85,6 +85,9 @@ export const externalAgentPrincipals = sqliteTable(
  * Single-use workload assertions consumed before an external-agent session is
  * opened. The issuer+jti uniqueness constraint is the replay fence; the other
  * claims preserve the exact binding decision for audit without storing JWTs.
+ * An `aih_m2m` binding client's bearer may legitimately recur (the provider
+ * returns one still-valid token per client), so the exchange tolerates its
+ * reuse and links later sessions to the row recorded here.
  */
 export const externalAgentWorkloadTokenUses = sqliteTable(
 	"external_agent_workload_token_uses",

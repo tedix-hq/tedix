@@ -423,6 +423,42 @@ describe("stable external-agent exchange rejections", () => {
 		},
 	);
 
+	it.each([
+		["externalAgentIdentity/authorizeWorkloadSession", 409, true],
+		["externalAgentIdentity/openSession", 409, false],
+		["externalAgentIdentity/authorizeWorkloadSession", 401, false],
+	])(
+		"classifies only a consumed workload assertion (%s, %s)",
+		async (path, status, classified) => {
+			callRpc.mockReset();
+			callRpc.mockRejectedValueOnce(
+				new RpcCallError(
+					path,
+					status,
+					JSON.stringify({
+						message: "Workload assertion was already consumed",
+						internal: "must-not-leak",
+					}),
+					"Conflict",
+					undefined,
+				),
+			);
+			const response = await handleExternalAgentSessionExchange(request(), {
+				API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher,
+			});
+			expect(response.status).toBe(status);
+			expect(await response.json()).toEqual(
+				classified
+					? {
+							error:
+								"This workload assertion was already consumed; retry with a fresh assertion",
+							code: "workload_assertion_consumed",
+						}
+					: { error: "Session exchange rejected" },
+			);
+		},
+	);
+
 	it("names a reused Agent-Session key bound to another harness or model tuple", async () => {
 		// A native CLAUDE_CODE_SESSION_ID / Devin thread id replayed with other
 		// --agent-harness-version or --model-id flags is the common local cause;

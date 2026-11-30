@@ -260,7 +260,7 @@ describe("external-agent M2M binding", () => {
 		expect(createDescopeMcpServerClient).not.toHaveBeenCalled();
 	});
 
-	it("opens a session for the principal's own token, within its ceiling, once", async () => {
+	it("opens a session for the principal's own token, within its ceiling, reusing a still-valid bearer", async () => {
 		const created = await bootstrapM2m();
 		const edge = client(
 			context({ type: "service-binding", path: "authorizeWorkloadSession" }),
@@ -287,17 +287,26 @@ describe("external-agent M2M binding", () => {
 		expect(grant.scopes).toEqual(["mcp:work.read"]);
 		expect(grant.federation).toBeUndefined();
 
-		// The same assertion cannot open a second session.
-		await expect(
-			edge.authorizeWorkloadSession({
-				organizationId: ORG,
+		// Descope returns the same still-valid bearer to every holder of the
+		// binding client; the recorded assertion use authorizes the next
+		// session too, linked to the same exchange.
+		const reused = await edge.authorizeWorkloadSession({
+			organizationId: ORG,
+			principalId: created.id,
+			subjectToken: m2mToken(),
+			...tuple,
+			externalSessionKey: "codex:session-replay",
+			scopes: ["mcp:work.read"],
+		});
+		const reusedGrant = await verifyExternalAgentWorkloadGrant(
+			reused.grantToken,
+			{
+				secret: ENV.SECRETS_MASTER_KEY,
 				principalId: created.id,
-				subjectToken: m2mToken(),
-				...tuple,
-				externalSessionKey: "codex:session-replay",
-				scopes: ["mcp:work.read"],
-			}),
-		).rejects.toThrow(/already consumed/);
+				sessionId: reused.session.id,
+			},
+		);
+		expect(reusedGrant.exchangeId).toBe(grant.exchangeId);
 
 		// Wider than the ceiling granted at bootstrap is refused.
 		await expect(
@@ -312,7 +321,7 @@ describe("external-agent M2M binding", () => {
 		).rejects.toThrow();
 		expect(
 			sqlite.prepare("SELECT count(*) AS n FROM external_agent_sessions").get(),
-		).toEqual({ n: 1 });
+		).toEqual({ n: 2 });
 	});
 
 	it("refuses a token from another client, a human token, or an unbound principal", async () => {
