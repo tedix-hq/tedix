@@ -2,6 +2,7 @@ import type {
 	OsDocumentBlock,
 	OsOutputContent,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 
 export const documentTemplates = [
 	{
@@ -130,5 +131,5 @@ export function documentFromTemplate(
 				"Status: not assessed. Record the decision, remaining qualifications, responsible reviewer, and supporting evidence. Creating this report does not close the books.",
 			),
 		);
-	return { kind: "document", blocks };
+	return canonicalizeOutputContent({ kind: "document", blocks });
 }

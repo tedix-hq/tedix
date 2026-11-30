@@ -17,6 +17,7 @@ import {
 	WorkAttemptSettlementSchema,
 	type WorkAttemptSettlement,
 } from "@tedix/api-contract/schemas/work-items";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	workAdmissions,
 	workResourceReservations,
@@ -270,11 +271,13 @@ describe("verified native artifact completion", () => {
 				organizationId: "org",
 				outputId: artifactId,
 				revision: 3,
-				content: JSON.stringify({
-					kind: "sheet",
-					columns: ["Result"],
-					rows: [["Verified"]],
-				}),
+				content: JSON.stringify(
+					canonicalizeOutputContent({
+						kind: "sheet",
+						columns: ["Result"],
+						rows: [["Verified"]],
+					}),
+				),
 			});
 			native.gadget.mockResolvedValue({
 				status: "active",

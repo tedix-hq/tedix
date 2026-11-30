@@ -1,10 +1,12 @@
 import type { RevisionRef, UndoPlan } from "@tedix/agent-governance/types";
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import {
+	OsOutputContentInputSchema,
 	OsOutputContentSchema,
 	OsOutputPatchSchema,
 	type OsOutputContent,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import type { BindingDeps } from "./bindings";
@@ -49,7 +51,9 @@ export function buildSheetBinding(deps: BindingDeps) {
 				content: unknown;
 			}) => {
 				await read(input);
-				const content = OsOutputContentSchema.parse(input.content);
+				const content = canonicalizeOutputContent(
+					OsOutputContentInputSchema.parse(input.content),
+				);
 				if (content.kind !== "sheet") throw new Error("Expected sheet content");
 				return deps.data.reviseOutput({
 					outputId: input.outputId,

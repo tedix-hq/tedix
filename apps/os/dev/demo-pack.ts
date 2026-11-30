@@ -9,6 +9,7 @@
  * reads as today, and a pack older than a week is rebuilt on the next read.
  */
 
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import cardsData from "./demo-pack/cards.json";
 import chatsData from "./demo-pack/chats.json";
 import documentsData from "./demo-pack/documents.json";
@@ -79,7 +80,7 @@ export const demoTodayConfig = (tediId: string, personId: string) => ({
 	timeZone: "Europe/Berlin",
 });
 export function demoTodayContent(nowMs: number) {
-	return {
+	return canonicalizeOutputContent({
 		kind: "document" as const,
 		blocks: [
 			{ type: "paragraph" as const, text: packMeta.description },
@@ -115,7 +116,7 @@ export function demoTodayContent(nowMs: number) {
 				]),
 			},
 		],
-	};
+	});
 }
 
 /** The pack's cards as dated rows: day 0 is today, older days are history. */

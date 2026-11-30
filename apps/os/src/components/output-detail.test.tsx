@@ -3,6 +3,7 @@ import type {
 	OsOutputContent,
 	OsOutputRevision,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { act, type AnchorHTMLAttributes, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -115,10 +116,10 @@ import { OutputDetailPage } from "./output-detail";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const content: OsOutputContent = {
+const content: OsOutputContent = canonicalizeOutputContent({
 	kind: "document",
 	blocks: [{ type: "paragraph", text: "Workshop body" }],
-};
+});
 
 const output: OsOutput = {
 	id: OUTPUT_ID,

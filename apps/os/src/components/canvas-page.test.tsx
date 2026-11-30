@@ -419,6 +419,7 @@ import type { OtBlockedState } from "@/collab/ot/client";
 import type { OtEditSession } from "@/collab/ot/edit-session";
 import { COLLAB_DOC_PATH } from "@/collab/protocol";
 import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { CollabCommitBasis } from "@/lib/use-collab-doc";
 import { groupWorkspaceLibrary } from "@/lib/workspace-library";
 
@@ -494,16 +495,16 @@ function gadgetRevisionFixture(
 	};
 }
 
-const baseContent: OsOutputContent = {
+const baseContent: OsOutputContent = canonicalizeOutputContent({
 	kind: "document",
 	blocks: [{ type: "paragraph", text: "hello" }],
-};
+});
 
-const sheetContent: OsOutputContent = {
+const sheetContent: OsOutputContent = canonicalizeOutputContent({
 	kind: "sheet",
 	columns: ["Region", "Revenue"],
 	rows: [["North", 12]],
-};
+});
 
 function outputFixture(overrides: Partial<OsOutput> = {}): OsOutput {
 	return {
@@ -1421,11 +1422,11 @@ describe("CanvasPage listing", () => {
 		osWorkspacesApi.outputs.get.mockResolvedValue({
 			output: outputFixture(),
 			currentRevision: outputRevisionFixture({
-				content: {
+				content: canonicalizeOutputContent({
 					kind: "document",
 					blocks: [],
 					file: { workspaceId: WORKSPACE_ID, resourceId: OUTPUT_ID },
-				},
+				}),
 			}),
 		});
 		osWorkspacesApi.resources.getFile.mockResolvedValue({

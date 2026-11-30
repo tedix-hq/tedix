@@ -24,6 +24,11 @@ import {
 	listOsOutputs,
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import { migrateSheetBlocks } from "@tedix/workspace-feed/sheet-block-migration";
+import { canonicalizeStoredOutputBody } from "@tedix/workspace-feed/output-body";
+import {
+	canonicalizeOutputContent,
+	canonicalizeStoredOutputContent,
+} from "@tedix/api-contract/utils/os-output-content";
 import {
 	readSheetBlocks,
 	sheetBlockManifest,
@@ -149,6 +154,7 @@ import {
 	OsOutputContentSchema,
 	OsDerivedAccessEnvelopeSchema,
 	type OsOutputContent,
+	type OsOutputContentInput,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import type {
 	AppCode,
@@ -202,6 +208,12 @@ export async function storeOutputBody(
 		parsed = JSON.parse(content);
 	} catch {
 		/* Plain text bodies remain valid. */
+	}
+	const { canonical, content: canonicalContent } =
+		canonicalizeStoredOutputContent(parsed);
+	if (canonical) {
+		parsed = canonicalContent;
+		content = JSON.stringify(canonicalContent);
 	}
 	if (parsed?.kind === "sheet")
 		content = JSON.stringify(
@@ -494,10 +506,18 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 			this.deps.organizationId,
 			storedContent,
 		);
-		if (migrated) {
+		if (migrated) storedContent = JSON.stringify(migrated);
+		const canonical = revision.contentSha256
+			? await canonicalizeStoredOutputBody(
+					this.deps.bucket,
+					this.deps.organizationId,
+					storedContent,
+				)
+			: null;
+		if (migrated || canonical) {
 			if (!revision.contentSha256)
 				throw new Error("Sheet migration requires a verified revision body");
-			storedContent = JSON.stringify(migrated);
+			if (canonical) storedContent = canonical;
 			const stored = await storeOutputBody(
 				this.deps.bucket,
 				this.deps.organizationId,
@@ -517,9 +537,7 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 					revisionId: revision.id,
 				});
 				if (current?.contentSha256 !== stored.contentSha256)
-					throw new Error(
-						"Sheet revision changed during migration; reopen the file",
-					);
+					throw new Error("Revision changed during migration; reopen the file");
 			}
 		}
 		const body = await readOutputBody(
@@ -527,9 +545,14 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 			revision,
 			storedContent,
 		);
+		// Unverified bodies cannot be rebodied without a digest to CAS on;
+		// canonicalization still applies to what the read serves.
+		const { content: served } = canonicalizeStoredOutputContent(
+			JSON.parse(body),
+		);
 		const result = {
 			...summary,
-			content: OsOutputContentSchema.parse(JSON.parse(body)),
+			content: OsOutputContentSchema.parse(served),
 		};
 		if (row.kind === "sheet")
 			console.info({
@@ -544,11 +567,13 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async createOutput(input: {
 		title: string;
-		content: OsOutputContent;
+		content: OsOutputContentInput;
 		actorId: string;
 	}): Promise<OutputDetail> {
 		await this.deps.assertWorkspaceAuthority();
-		const content = OsOutputContentInputSchema.parse(input.content);
+		const content = canonicalizeOutputContent(
+			OsOutputContentInputSchema.parse(input.content),
+		);
 		const body = JSON.stringify(content);
 		const stored = await storeOutputBody(
 			this.deps.bucket,
@@ -594,14 +619,16 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async reviseOutput(input: {
 		outputId: string;
-		content: OsOutputContent;
+		content: OsOutputContentInput;
 		expectedRevision: number;
 		actorId: string;
 		note?: string;
 	}): Promise<OutputDetail> {
 		const existing = await this.getOutput(input.outputId);
 		if (!existing) throw new Error("Output not found");
-		const content = OsOutputContentInputSchema.parse(input.content);
+		const content = canonicalizeOutputContent(
+			OsOutputContentInputSchema.parse(input.content),
+		);
 		if (content.kind !== existing.kind)
 			throw new Error(
 				`Output is a ${existing.kind}; a ${content.kind} body cannot revise it`,

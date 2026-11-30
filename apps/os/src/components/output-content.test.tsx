@@ -1,4 +1,5 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -58,14 +59,14 @@ describe("OutputContentView", () => {
 	it("does not call an uploaded file an empty document", () => {
 		const html = renderToStaticMarkup(
 			<OutputContentView
-				content={{
+				content={canonicalizeOutputContent({
 					kind: "document",
 					file: {
 						workspaceId: "00000001-0000-4000-8000-000000000001",
 						resourceId: "00000002-0000-4000-8000-000000000002",
 					},
 					blocks: [],
-				}}
+				})}
 				onEdit={() => {}}
 			/>,
 		);
@@ -77,7 +78,7 @@ describe("OutputContentView", () => {
 	it("keeps the writing prompt for a document without a file", () => {
 		const html = renderToStaticMarkup(
 			<OutputContentView
-				content={{ kind: "document", blocks: [] }}
+				content={canonicalizeOutputContent({ kind: "document", blocks: [] })}
 				onEdit={() => {}}
 			/>,
 		);
@@ -108,14 +109,14 @@ describe("OutputContentView", () => {
 	it("renders legacy document blocks through the rich document projection", () => {
 		const html = renderToStaticMarkup(
 			<OutputContentView
-				content={{
+				content={canonicalizeOutputContent({
 					kind: "document",
 					blocks: [
 						{ type: "heading", level: 2, text: "Launch" },
 						{ type: "paragraph", text: "Ship the Tedix OS." },
 						{ type: "list", ordered: true, items: ["Plan", "Do"] },
 					],
-				}}
+				})}
 			/>,
 		);
 		expect(html).toContain("<h2>Launch</h2>");
@@ -185,10 +186,10 @@ describe("OutputContentView", () => {
 	it("uses compact document paper spacing and heading scales on phones", () => {
 		const html = renderToStaticMarkup(
 			<OutputContentView
-				content={{
+				content={canonicalizeOutputContent({
 					kind: "document",
 					blocks: [{ type: "heading", level: 1, text: "Phone-safe" }],
-				}}
+				})}
 			/>,
 		);
 
@@ -466,7 +467,7 @@ describe("deck read view keys", () => {
 });
 
 it("names read-only checklist items from their visible task text across outputs", () => {
-	const content: OsOutputContent = {
+	const content: OsOutputContent = canonicalizeOutputContent({
 		kind: "document",
 		blocks: [
 			{
@@ -477,7 +478,7 @@ it("names read-only checklist items from their visible task text across outputs"
 				],
 			},
 		],
-	};
+	});
 	const container = document.createElement("div");
 	container.innerHTML = renderToStaticMarkup(
 		<>
@@ -519,7 +520,7 @@ it("names read-only checklist items from their visible task text across outputs"
 it("renders structured tables, task lists, callouts and toggles", () => {
 	const html = renderToStaticMarkup(
 		<OutputContentView
-			content={{
+			content={canonicalizeOutputContent({
 				kind: "document",
 				blocks: [
 					{
@@ -533,7 +534,7 @@ it("renders structured tables, task lists, callouts and toggles", () => {
 					{ type: "callout", text: "Note" },
 					{ type: "toggle", summary: "More", text: "Details" },
 				],
-			}}
+			})}
 		/>,
 	);
 	expect(html).toContain("<thead>");

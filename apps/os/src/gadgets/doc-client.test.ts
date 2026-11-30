@@ -9,6 +9,7 @@ import type {
 	OsOutputContent,
 	OsRichTextDocument,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { blocksFromRichText } from "./doc-engine";
 import { mountDocClient, type DocClientBridge } from "./doc-client";
 
@@ -266,7 +267,11 @@ describe("portable rich Doc client", () => {
 		"leaves file-only outputs to the host preview for %s access",
 		async (role) => {
 			const test = fixture(role);
-			const content: DocumentContent = { kind: "document", blocks: [], file };
+			const content = canonicalizeOutputContent({
+				kind: "document",
+				blocks: [],
+				file,
+			}) as DocumentContent;
 			test.content(content);
 			const { root, mounted } = await test.mount();
 			expect(mounted.editor).toBeUndefined();
@@ -352,7 +357,12 @@ describe("portable rich Doc client", () => {
 	});
 	it("starts a fresh empty canonical document without requiring native initialization", async () => {
 		const test = fixture();
-		test.content({ kind: "document", blocks: [] });
+		test.content(
+			canonicalizeOutputContent({
+				kind: "document",
+				blocks: [],
+			}) as DocumentContent,
+		);
 		const { root, editor, mounted } = await test.mount();
 		expect(mounted.dirty).toBe(false);
 		expect(root.querySelector(".tiptap p")?.getAttribute("data-hint")).toBe(

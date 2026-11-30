@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 import { OsOutputRevisionSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { factoryCardRevisionRequests } from "./factory-card-revisions";
 
 const mocks = vi.hoisted(() => ({
@@ -39,11 +40,11 @@ const revision = (body: string, source = "Fictional source") =>
 		organizationId: "org",
 		outputId: "22222222-2222-4222-8222-222222222222",
 		revision: 2,
-		content: {
+		content: canonicalizeOutputContent({
 			kind: "sheet",
 			columns: ["Source", "Draft"],
 			rows: [[source, body]],
-		},
+		}),
 		note: "Shorter please",
 		producedBy: null,
 		accessEnvelope: null,

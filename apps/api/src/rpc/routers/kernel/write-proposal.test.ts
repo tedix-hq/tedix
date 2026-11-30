@@ -16,7 +16,7 @@ import {
 	normalizeOsSheetCellAddress,
 	readEditTargetOutput,
 } from "./write-edit-target";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { planWriteCall, validateProposedCall } from "./write-call-plan";
 import * as z from "zod";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
@@ -2567,7 +2567,7 @@ describe("exact output input schemas", () => {
 									z.object({
 										kind: z.literal(kind),
 										title: z.string(),
-										content: OsOutputContentSchema,
+										content: OsOutputContentInputSchema,
 									}),
 								),
 							},
@@ -2609,7 +2609,7 @@ describe("exact output input schemas", () => {
 		z.object({
 			kind: z.literal("document"),
 			title: z.string(),
-			content: OsOutputContentSchema,
+			content: OsOutputContentInputSchema,
 		}),
 	);
 	it.each([
@@ -3170,7 +3170,7 @@ describe("explicit document create", () => {
 									z.object({
 										kind: z.literal("document"),
 										title: z.string(),
-										content: OsOutputContentSchema,
+										content: OsOutputContentInputSchema,
 									}),
 								),
 							},

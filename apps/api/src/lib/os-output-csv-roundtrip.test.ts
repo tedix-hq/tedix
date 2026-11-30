@@ -6,6 +6,10 @@ import {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { unzipSync } from "fflate";
 import { describe, it } from "vite-plus/test";
+import {
+	projectWorkbook,
+	workbookFromProjection,
+} from "@tedix/api-contract/utils/os-output-content";
 import { buildOsSheetCsv } from "./os-output-csv";
 
 type Sheet = Extract<OsOutputContent, { kind: "sheet" }>;
@@ -84,7 +88,7 @@ function workbookSheet(
 }
 
 describe("CSV round trips", () => {
-	it.each(["flat", "rich", "zip"] as const)(
+	it.each(["rich", "zip"] as const)(
 		"neutralizes formula-like headers and text without changing numbers in %s exports",
 		async (kind) => {
 			const unsafe = [
@@ -126,13 +130,15 @@ describe("CSV round trips", () => {
 					...Array<string>(labels.length - 8).fill(""),
 				],
 			];
-			const content: Sheet = { kind: "sheet", columns: labels, rows };
-			if (kind !== "flat") {
-				const sheets = [workbookSheet("one", "One", labels, rows)];
-				if (kind === "zip")
-					sheets.push(workbookSheet("two", "Two", labels, rows));
-				content.workbook = { activeSheetId: "one", sheets };
-			}
+			const sheets = [workbookSheet("one", "One", labels, rows)];
+			if (kind === "zip")
+				sheets.push(workbookSheet("two", "Two", labels, rows));
+			const content: Sheet = {
+				kind: "sheet",
+				columns: labels,
+				rows,
+				workbook: { activeSheetId: "one", sheets },
+			};
 			const result = await exportSheet(content);
 			assert.equal(result.extension, kind === "zip" ? "zip" : "csv");
 			const files =
@@ -216,22 +222,21 @@ describe("CSV round trips", () => {
 		["", "true", "0", "false", ",", '"', "'\r", "'\n", "'\r\n", "ß", "🚀", ""],
 	];
 
-	it.each(["flat", "rich"] as const)(
-		"preserves cell positions, escapes and Unicode in %s sheets",
-		async (kind) => {
-			const content: Sheet = { kind: "sheet", columns: labels, rows };
-			if (kind === "rich") {
-				content.workbook = {
-					activeSheetId: "matrix",
-					sheets: [workbookSheet("matrix", "Matrix", labels, rows)],
-				};
-			}
-			const result = await exportSheet(content);
-			assert.equal(result.extension, "csv");
-			assert.equal(result.contentType, "text/csv; charset=utf-8");
-			assert.deepEqual(decodeCsv(result.bytes), expected);
-		},
-	);
+	it("preserves cell positions, escapes and Unicode in a rich sheet", async () => {
+		const content: Sheet = {
+			kind: "sheet",
+			columns: labels,
+			rows,
+			workbook: {
+				activeSheetId: "matrix",
+				sheets: [workbookSheet("matrix", "Matrix", labels, rows)],
+			},
+		};
+		const result = await exportSheet(content);
+		assert.equal(result.extension, "csv");
+		assert.equal(result.contentType, "text/csv; charset=utf-8");
+		assert.deepEqual(decodeCsv(result.bytes), expected);
+	});
 
 	it("pads absent rich cells without dropping zero, false or trailing empties", async () => {
 		const sheet = workbookSheet(
@@ -268,8 +273,16 @@ describe("CSV round trips", () => {
 	it("returns CSV metadata for empty flat content and header-only single sheets", async () => {
 		const headerOnly = workbookSheet("empty", "Empty", ["Name", "Value"], []);
 		const fixtures: Sheet[] = [
-			{ kind: "sheet", columns: [], rows: [] },
-			{ kind: "sheet", columns: ["Name", "Value"], rows: [] },
+			projectWorkbook(
+				workbookFromProjection({ kind: "sheet", columns: [], rows: [] }),
+			),
+			projectWorkbook(
+				workbookFromProjection({
+					kind: "sheet",
+					columns: ["Name", "Value"],
+					rows: [],
+				}),
+			),
 			{
 				kind: "sheet",
 				columns: [],

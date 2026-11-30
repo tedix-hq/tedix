@@ -9,6 +9,7 @@ import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 
 import type { OsSharedFile } from "@tedix/api-contract/contracts/os-shares";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { base64UrlEncode } from "@tedix/auth/utils";
 import {
 	getLiveOsShareSession,
@@ -105,7 +106,9 @@ async function resolveShareFile(
 			return null;
 		}
 	} else return null;
-	const content = OsOutputContentSchema.safeParse(rawContent);
+	const content = OsOutputContentSchema.safeParse(
+		canonicalizeStoredOutputContent(rawContent).content,
+	);
 	if (
 		!workspaceId ||
 		!content.success ||

@@ -12,14 +12,6 @@ import {
 	OS_SLIDE_MIN_Y,
 } from "@tedix/api-contract/utils/os-output-limits";
 import { createElement } from "../lib/slide-element-defaults";
-import {
-	normalizePresentationContent,
-	projectDeck,
-	type PresentationContent,
-} from "../lib/output-models";
-
-export { normalizePresentationContent, projectDeck };
-export type { PresentationContent };
 
 export type NewSlideLayout =
 	| "title"

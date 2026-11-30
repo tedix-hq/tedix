@@ -2,6 +2,7 @@ import type {
 	OsBlueprintDefinition,
 	OsOutputContent,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { InstantiateOsBlueprintParams } from "@tedix/db/queries/os-workspaces/instantiate";
 import { canonicalDigest } from "../lib/blueprint-digest";
 
@@ -40,12 +41,13 @@ export async function buildBlueprintOutputRows(
 		const slot = output.slot ?? `output_${index + 1}`;
 		const id = await identity(slot, "output");
 		const revisionId = await identity(slot, "revision");
-		const content: OsOutputContent =
+		const content: OsOutputContent = canonicalizeOutputContent(
 			output.kind === "document"
 				? { kind: "document", blocks: [] }
 				: output.kind === "sheet"
 					? { kind: "sheet", columns: [], rows: [] }
-					: { kind: "presentation", slides: [] };
+					: { kind: "presentation", slides: [] },
+		);
 		outputs.push({
 			...creator,
 			id,

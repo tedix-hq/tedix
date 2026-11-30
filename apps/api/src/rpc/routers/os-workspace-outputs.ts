@@ -9,11 +9,8 @@ import {
 	projectPresentationDeck,
 } from "@tedix/api-contract/utils/presentation-patch";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
-import {
-	blocksFromRichText,
-	normalizeDocumentContent,
-	normalizeOsOutputInput,
-} from "@tedix/api-contract/utils/os-document";
+import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
+import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import {
 	applyOutputPatch,
 	diffOutputContent,
@@ -34,6 +31,7 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import {
 	type OsOutput,
 	type OsOutputContent,
+	type OsOutputContentInput,
 	type OsOutputExportFormat,
 	type OsOutputKind,
 	type OsOutputRevision,
@@ -57,6 +55,7 @@ import {
 	createOsOutputRevision,
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,
+	migrateStoredOutputRevision,
 	readStoredOutputRevision,
 } from "../../services/os-workspace-outputs";
 import type {
@@ -318,7 +317,7 @@ async function requireDerivedRevisionAccess(
  * empty form -- without a renderId it names nothing -- so it keeps its body
  * requirement and says why.
  */
-function emptyOutputContent(kind: OsOutputKind): OsOutputContent {
+function emptyOutputContent(kind: OsOutputKind): OsOutputContentInput {
 	switch (kind) {
 		case "document":
 			return { kind: "document", blocks: [] };
@@ -334,7 +333,9 @@ function emptyOutputContent(kind: OsOutputKind): OsOutputContent {
 	}
 }
 
-function normalizeOutputBody(input: OsOutputContent | string): OsOutputContent {
+function normalizeOutputBody(
+	input: OsOutputContentInput | string,
+): OsOutputContent {
 	const parsed = OsOutputContentSchema.safeParse(normalizeOsOutputInput(input));
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0];
@@ -649,7 +650,12 @@ export async function readVisibleOutputRevision(
 		await requireDerivedRevisionAccess(context, indexedRevision);
 		if (indexedRevision.bodyR2Key && indexedRevision.contentSha256) {
 			const hydrated = await hydrateOutputRevision(
-				{ ...indexedRevision, content: "" },
+				await migrateStoredOutputRevision(
+					queryDb(context),
+					{ ...indexedRevision, content: "" },
+					output.workspaceId,
+					context.env?.R2_BUCKET,
+				),
 				context.env?.R2_BUCKET,
 			);
 			return mapOsOutputRevisionRow(hydrated);

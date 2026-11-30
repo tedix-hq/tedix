@@ -43,11 +43,7 @@ function cellSelection(input: OsOutputPatchSave, manifest: SheetBlockManifest) {
 		let tableId: string;
 		let row: unknown;
 		let column: unknown;
-		if (!manifest.content.workbook && path[0] === "rows" && path.length === 3) {
-			tableId = "flat";
-			row = path[1];
-			column = path[2];
-		} else if (
+		if (
 			manifest.content.workbook &&
 			path[0] === "workbook" &&
 			path[1] === "sheets" &&

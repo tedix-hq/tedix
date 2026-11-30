@@ -96,6 +96,10 @@ import {
 	readTextPart,
 } from "../src/file-text";
 import { workspaceFileTextKey } from "@tedix/api-contract/utils/workspace-file-text";
+import {
+	canonicalizeOutputContent,
+	type OsOutputContentDraft,
+} from "@tedix/api-contract/utils/os-output-content";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { EVENT_PAGE_CHARS } from "../src/event-ledger";
 import {
@@ -2124,7 +2128,12 @@ describe("WorkspaceDO", () => {
 			});
 			expect(
 				JSON.parse(await readOutputBody(testEnv.R2_BUCKET, revision!)),
-			).toEqual(files.find((input) => input.title === file.title)!.content);
+			).toEqual(
+				canonicalizeOutputContent(
+					files.find((input) => input.title === file.title)!
+						.content as OsOutputContentDraft,
+				),
+			);
 		}
 		// A later explicit request may intentionally create another copy.
 		await ws.scriptModel(own, [

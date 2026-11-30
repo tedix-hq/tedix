@@ -64,12 +64,13 @@ import {
 	NEW_SLIDE_LAYOUTS,
 	type NewSlideLayout,
 	newSlideElement,
-	normalizePresentationContent,
-	projectDeck,
 	reorderSlide,
 	updateElementGeometry,
-	type PresentationContent,
 } from "./slides-engine";
+import {
+	projectDeck,
+	type PresentationContent,
+} from "@tedix/api-contract/utils/os-output-content";
 import { SLIDES_CSS } from "./slides-style";
 import { EDITOR_ICON_CSS, editorIcon, type EditorIcon } from "./editor-icons";
 import {
@@ -645,7 +646,7 @@ export async function mountSlidesClient(
 		return value;
 	}
 	const deckOf = (content: PresentationContent) =>
-		structuredClone(normalizePresentationContent(content).deck!);
+		structuredClone(content.deck);
 
 	// ---- Recovery draft and autosave ----
 
@@ -3157,9 +3158,9 @@ export async function mountSlidesClient(
 				return;
 			}
 			const result = mergeOutputContent(
-				normalizePresentationContent(base),
+				base,
 				projectDeck(deck),
-				normalizePresentationContent(latest.revision.content),
+				latest.revision.content,
 				{ prefer, presentationSlides: (merged) => projectDeck(merged).slides },
 			);
 			if (!result.ok) {

@@ -45,7 +45,9 @@ const CHUNK_ROWS = 1_000;
 
 // Cache immutable content only; callers still resolve revision metadata and access.
 const assembled = new Map<string, { bucket: SheetBlockBucket; json: string }>();
-const ASSEMBLED_MAX_BYTES = 8 * 1024 * 1024;
+// The stored shape carries a workbook beside the flat projection, roughly
+// doubling a sheet's JSON; the budget grew to hold the same working set.
+const ASSEMBLED_MAX_BYTES = 16 * 1024 * 1024;
 const ASSEMBLED_MAX_ENTRIES = 16;
 let assembledBytes = 0;
 

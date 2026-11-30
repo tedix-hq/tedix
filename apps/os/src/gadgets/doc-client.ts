@@ -435,15 +435,7 @@ export async function mountDocClient(
 	}
 	/** Check that this editor can show and keep everything in a document. */
 	function check(content: DocumentContent): DocNode {
-		const source =
-			content.richText ??
-			(content.blocks.length === 0 && !content.file
-				? { type: "doc" as const, content: [] }
-				: undefined);
-		if (!source)
-			throw new Error(
-				"This older document cannot be edited here yet. Open it from its workspace; the saved content has not changed.",
-			);
+		const source = content.richText;
 		const { nodes, marks } = editor!.schema;
 		const known = (
 			part: { type: string; attrs?: Record<string, unknown> },
@@ -628,9 +620,7 @@ export async function mountDocClient(
 	}
 	/** A document as this editor writes it, so comparisons see real changes only. */
 	function normalized(value: DocumentContent): DocumentContent {
-		return value.richText
-			? { ...value, richText: check(value).toJSON() as OsRichTextDocument }
-			: value;
+		return { ...value, richText: check(value).toJSON() as OsRichTextDocument };
 	}
 	/**
 	 * Bring a newer saved copy into the editor. Changes to different parts
@@ -753,11 +743,7 @@ export async function mountDocClient(
 			if (destroyed) return;
 			loaded = value;
 			const savedContent = value.revision.content;
-			if (
-				savedContent.file &&
-				!savedContent.richText &&
-				savedContent.blocks.length === 0
-			) {
+			if (savedContent.file && savedContent.blocks.length === 0) {
 				// The host renders the attached file outside the editor frame.
 				editor?.destroy();
 				editor = undefined;
@@ -843,8 +829,7 @@ export async function mountDocClient(
 			// Typing carried on while this was saving: the screen is not touched,
 			// only the copy that later saves and merges compare against.
 			const same =
-				(!value.revision.content.richText ||
-					check(value.revision.content).eq(sent)) &&
+				check(value.revision.content).eq(sent) &&
 				sameAppearance(value.revision.content, content);
 			const draftChanged = draft !== sentDraft;
 			basis = value.revision.revision;

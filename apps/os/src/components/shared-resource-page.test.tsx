@@ -27,6 +27,7 @@ vi.mock("@/components/widget-frame", () => ({
 	),
 }));
 
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { SharedResourcePage } from "./shared-resource-page";
 
 const TOKEN = "a".repeat(43);
@@ -154,10 +155,10 @@ describe("SharedResourcePage", () => {
 						revision: {
 							id: "revision-1",
 							revision: 2,
-							content: {
+							content: canonicalizeOutputContent({
 								kind: "document",
 								blocks: [{ type: "paragraph", text: "Ship on Friday" }],
-							},
+							}),
 						},
 						openPath: null,
 					},
@@ -205,14 +206,14 @@ describe("SharedResourcePage", () => {
 						revision: {
 							id: "revision-1",
 							revision: 1,
-							content: {
+							content: canonicalizeOutputContent({
 								kind: "document",
 								file: {
 									workspaceId: "11111111-1111-4111-8111-111111111111",
 									resourceId: "22222222-2222-4222-8222-222222222222",
 								},
 								blocks: [],
-							},
+							}),
 						},
 						openPath: null,
 					},

@@ -31,6 +31,7 @@ import { createDbClient } from "@tedix/db/client";
 import { tedis } from "@tedix/db/schema/tedis";
 import { skillRuns } from "@tedix/db/schema/cognitive";
 import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { findWorkspaceOutputResource } from "../../services/workspace-resource-storage";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
@@ -780,7 +781,7 @@ describe("outputs", () => {
 		// a chat turn while the identical call with a hand-built body succeeded.
 		for (const [kind, empty] of [
 			["document", { kind: "document", blocks: [] }],
-			["sheet", { kind: "sheet", columns: [], rows: [] }],
+			["sheet", { kind: "sheet", columns: ["A"], rows: [] }],
 			["presentation", { kind: "presentation", slides: [] }],
 		] as const) {
 			const created = await c.org1.outputs.create({
@@ -2115,7 +2116,7 @@ describe("output patch verbs", () => {
 			title: "Migrated sheet",
 			content,
 		});
-		// Reads serve the old body directly; the first edit converts it to blocks.
+		// The first read rewrites the legacy body to the one content shape.
 		const bytes = new TextEncoder().encode(JSON.stringify(content));
 		const contentSha256 = await sha256Hex(bytes);
 		const bodyR2Key = outputRevisionBodyKey("org-1", contentSha256);
@@ -2146,8 +2147,7 @@ describe("output patch verbs", () => {
 		expect(
 			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
 				.content,
-		).toEqual(content);
-		expect(put).not.toHaveBeenCalled();
+		).toEqual(canonicalizeOutputContent(content));
 		expect(
 			get.mock.calls.filter(([key]) => key.startsWith("os-sheet-blocks/")),
 		).toHaveLength(0);
@@ -2156,7 +2156,13 @@ describe("output patch verbs", () => {
 			baseRevision: 1,
 			patch: {
 				kind: "sheet",
-				ops: [{ op: "set", path: ["rows", 74, 0], value: "Edited" }],
+				ops: [
+					{
+						op: "set",
+						path: ["workbook", "sheets", { id: "sheet-1" }, "rows", 74, 0],
+						value: { input: "Edited", value: "Edited" },
+					},
+				],
 			},
 		});
 		expect(
@@ -2178,7 +2184,34 @@ describe("output patch verbs", () => {
 		});
 		expect(changes.patch).toEqual({
 			kind: "sheet",
-			ops: [{ op: "set", path: ["rows", 74, 0], value: "Edited" }],
+			ops: [
+				{
+					op: "set",
+					path: [
+						"workbook",
+						"sheets",
+						{ id: "sheet-1" },
+						"rows",
+						74,
+						0,
+						"input",
+					],
+					value: "Edited",
+				},
+				{
+					op: "set",
+					path: [
+						"workbook",
+						"sheets",
+						{ id: "sheet-1" },
+						"rows",
+						74,
+						0,
+						"value",
+					],
+					value: "Edited",
+				},
+			],
 		});
 		expect(
 			get.mock.calls.filter(([key]) => key.startsWith("os-sheet-blocks/")),
@@ -2196,7 +2229,9 @@ describe("output patch verbs", () => {
 		const old = (
 			await c.org1.outputs.history({ outputId: output.id, revision: 1 })
 		).revisions[0]!;
-		expect("content" in old && old.content).toEqual(content);
+		expect("content" in old && old.content).toEqual(
+			canonicalizeOutputContent(content),
+		);
 		await c.org1.outputs.revise({
 			outputId: output.id,
 			expectedRevision: 2,
@@ -2205,7 +2240,7 @@ describe("output patch verbs", () => {
 		expect(
 			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
 				.content,
-		).toEqual(content);
+		).toEqual(canonicalizeOutputContent(content));
 		const edited = (
 			await c.org1.outputs.history({ outputId: output.id, revision: 2 })
 		).revisions[0]!;
@@ -2289,7 +2324,7 @@ describe("output patch verbs", () => {
 		expect(
 			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
 				.content,
-		).toEqual(content);
+		).toEqual(canonicalizeOutputContent(content));
 		const migrated = await c.env.WORKSPACE_RUNTIME.outputQuery(
 			{ organizationId: "org-1", workspaceId },
 			{ op: "revision", revisionId: revision.id },
@@ -2300,7 +2335,7 @@ describe("output patch verbs", () => {
 		expect(
 			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
 				.content,
-		).toEqual(content);
+		).toEqual(canonicalizeOutputContent(content));
 		expect(put).not.toHaveBeenCalled();
 		put.mockRestore();
 		const patch = (row: number, value: number) =>
@@ -2309,7 +2344,13 @@ describe("output patch verbs", () => {
 				baseRevision: 1,
 				patch: {
 					kind: "sheet",
-					ops: [{ op: "set", path: ["rows", row, 0], value }],
+					ops: [
+						{
+							op: "set",
+							path: ["workbook", "sheets", { id: "sheet-1" }, "rows", row, 0],
+							value: { input: String(value), value },
+						},
+					],
 				},
 			});
 		await patch(0, 10);
@@ -2320,7 +2361,7 @@ describe("output patch verbs", () => {
 		expect(
 			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
 				.content,
-		).toEqual({ ...content, rows: [[10], [20]] });
+		).toEqual(canonicalizeOutputContent({ ...content, rows: [[10], [20]] }));
 		await expect(patch(0, 30)).rejects.toMatchObject({ code: "CONFLICT" });
 		const history = await c.org1.outputs.history({
 			outputId: output.id,
@@ -2352,11 +2393,13 @@ describe("output patch verbs", () => {
 			expectedRevision: 1,
 		});
 		expect(written.revision.revision).toBe(2);
-		expect(written.revision.content).toEqual({
-			kind: "sheet",
-			columns: ["Deal", "Value", "Won"],
-			rows: [["Acme"], [null, 1200, true], [null, 800, false]],
-		});
+		expect(written.revision.content).toEqual(
+			canonicalizeOutputContent({
+				kind: "sheet",
+				columns: ["Deal", "Value", "Won"],
+				rows: [["Acme"], [null, 1200, true], [null, 800, false]],
+			}),
+		);
 
 		// Overwrite into the existing short row: it null-fills up to startColumn.
 		const second = await c.org1.outputs.setSheetRange({
@@ -2744,7 +2787,7 @@ describe("output export", () => {
 		});
 		const html = String(calls[0]?.payload.html);
 		expect(html).toContain("@page { size: 1200px 675px; margin: 0; }");
-		expect(html.match(/<section class="slide">/g)).toHaveLength(2);
+		expect(html.match(/<section class="canvas-slide"/g)).toHaveLength(2);
 		expect(html).not.toContain("Private cue");
 		expect(html).not.toContain('<header class="export-header">');
 		await client.outputs.export({ outputId: output.id, format: "png" });

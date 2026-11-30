@@ -4,10 +4,7 @@
  */
 
 import type { OsApprovalRule } from "@tedix/api-contract/contracts/os-approval-rules";
-import {
-	blocksFromRichText,
-	normalizeDocumentContent,
-} from "@tedix/api-contract/utils/os-document";
+import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 import type {
 	HomeConversation,
 	HomeMessage,
@@ -175,10 +172,7 @@ export const LOCAL_OUTPUT_PROJECTIONS = { documentBlocks: blocksFromRichText };
 /** Stored content as the editors hold it; see the API's `editableStoredContent`. */
 export const editableLocalContent = (
 	content: OsOutputContent,
-): OsOutputContent =>
-	content.kind === "document" && !content.file && content.blocks.length
-		? normalizeDocumentContent(content)
-		: content;
+): OsOutputContent => content;
 
 export const revisionConflict = (
 	expectedRevision: number,

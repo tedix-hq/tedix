@@ -10,7 +10,10 @@ import type {
 	RunAppOperation,
 } from "@tedix/api-contract/schemas/workspace-app-operation";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type {
+	OsOutputContent,
+	OsOutputContentInput,
+} from "@tedix/api-contract/schemas/os-workspaces";
 import type {
 	AllowAppReadInput,
 	AppRuntimeReads,
@@ -312,12 +315,12 @@ export interface WorkspaceDataPort {
 	}): Promise<WorkspaceFileText | null>;
 	createOutput(input: {
 		title: string;
-		content: OsOutputContent;
+		content: OsOutputContentInput;
 		actorId: string;
 	}): Promise<OutputDetail>;
 	reviseOutput(input: {
 		outputId: string;
-		content: OsOutputContent;
+		content: OsOutputContentInput;
 		expectedRevision: number;
 		actorId: string;
 		note?: string;

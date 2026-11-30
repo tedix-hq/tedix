@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/utils/output-patch";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
-import { normalizeSheetContent, projectWorkbook } from "./output-models";
+import { projectWorkbook } from "@tedix/api-contract/utils/os-output-content";
 import { evaluateWorkbook } from "./workbook-formulas";
 import {
 	mountSheetClient,
@@ -178,9 +178,7 @@ describe.runIf(results)("Sheet editor capacity", () => {
 						"evaluateMs",
 						time(
 							() =>
-								(result = projectWorkbook(
-									evaluateWorkbook(normalizeSheetContent(content).workbook!),
-								)),
+								(result = projectWorkbook(evaluateWorkbook(content.workbook))),
 						),
 					);
 					note(
@@ -293,10 +291,7 @@ describe.runIf(results)("Sheet editor capacity", () => {
 			let result!: Sheet;
 			record.calculateMs = Math.round(
 				time(
-					() =>
-						(result = projectWorkbook(
-							evaluateWorkbook(normalizeSheetContent(content).workbook!),
-						)),
+					() => (result = projectWorkbook(evaluateWorkbook(content.workbook))),
 				),
 			);
 			record.megabytesAfter = +(JSON.stringify(result).length / 1e6).toFixed(2);

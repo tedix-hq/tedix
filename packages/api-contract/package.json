@@ -74,6 +74,8 @@
 		"./utils/app-draft-merge": "./src/utils/app-draft-merge.ts",
 		"./utils/output-merge": "./src/utils/output-merge.ts",
 		"./utils/output-patch": "./src/utils/output-patch.ts",
+		"./utils/os-output-content": "./src/utils/os-output-content.ts",
+		"./utils/os-output-input": "./src/utils/os-output-input.ts",
 		"./utils/workspace-room": "./src/utils/workspace-room.ts",
 		"./schemas/os-output-patch": "./src/schemas/os-output-patch.ts",
 		"./utils/os-output-limits": "./src/utils/os-output-limits.ts",

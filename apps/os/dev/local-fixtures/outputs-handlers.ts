@@ -6,6 +6,7 @@ import {
 	diffOutputContent,
 	type OutputPatch,
 } from "@tedix/api-contract/utils/output-patch";
+import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import type {
 	OsCollaborationProposal,
@@ -421,14 +422,10 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 		)
 			throw revisionConflict(input.expectedRevision, current.revision);
 		const { columns } = current.content;
-		const rows = current.content.rows.map((row) => [...row]);
-		input.cells.forEach((cells, offset) => {
-			const rowIndex = input.startRow + offset;
-			while (rows.length <= rowIndex) rows.push(columns.map(() => null));
-			cells.forEach((cell, column) => {
+		input.cells.forEach((cells) => {
+			cells.forEach((_cell, column) => {
 				if (input.startColumn + column >= columns.length)
 					throw new RpcError("BAD_REQUEST", "The range exceeds the columns");
-				rows[rowIndex]![input.startColumn + column] = cell;
 			});
 		});
 		const revision: OsOutputRevision = {
@@ -436,7 +433,12 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			organizationId: ORG_ID,
 			outputId: output.id,
 			revision: current.revision + 1,
-			content: { kind: "sheet", columns, rows },
+			content: applySheetRange(
+				current.content,
+				input.startRow,
+				input.startColumn,
+				input.cells,
+			),
 			note: input.note ?? null,
 			producedBy: null,
 			accessEnvelope: null,

@@ -1,4 +1,4 @@
-import { projectWorkbook } from "../lib/output-models";
+import { projectWorkbook } from "@tedix/api-contract/utils/os-output-content";
 
 /** Fictional workbook with a 208 x 31 research tab and eleven smaller tabs. */
 export function largeSheetText(): string {

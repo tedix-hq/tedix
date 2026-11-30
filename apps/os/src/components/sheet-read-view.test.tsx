@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 import type { SheetContent } from "@/lib/output-models";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { WorkbookView } from "./sheet-read-view";
 
 (
@@ -91,7 +92,13 @@ describe("WorkbookView", () => {
 	});
 
 	it("says a sheet is empty instead of drawing a blank grid", () => {
-		const view = render({ kind: "sheet", columns: [], rows: [] });
+		const view = render(
+			canonicalizeOutputContent({
+				kind: "sheet",
+				columns: [],
+				rows: [],
+			}) as SheetContent,
+		);
 		expect(view.container.textContent).toContain("This sheet is empty");
 		expect(view.container.querySelector("table")).toBeNull();
 		expect(view.container.textContent).toContain("Empty");

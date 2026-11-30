@@ -1,4 +1,5 @@
-import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-document";
+import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { buildDocx } from "./ooxml/docx";
 import type {
 	OsOutputContent,
@@ -182,14 +183,16 @@ describe("portable document exports", () => {
 
 describe("CSV exports", () => {
 	it("writes RFC4180 quoting, Unicode, empty cells, booleans and CRLF", async () => {
-		const result = await buildOsSheetCsv({
-			kind: "sheet",
-			columns: ["Name", "Value", "Empty"],
-			rows: [
-				["Café, Inc", 'a"b\nc', null],
-				[true, 42, ""],
-			],
-		});
+		const result = await buildOsSheetCsv(
+			canonicalizeOutputContent({
+				kind: "sheet",
+				columns: ["Name", "Value", "Empty"],
+				rows: [
+					["Café, Inc", 'a"b\nc', null],
+					[true, 42, ""],
+				],
+			}),
+		);
 		expect(result.extension).toBe("csv");
 		expect(strFromU8(result.bytes)).toBe(
 			'Name,Value,Empty\r\n"Café, Inc","a""b\nc",\r\ntrue,42,\r\n',

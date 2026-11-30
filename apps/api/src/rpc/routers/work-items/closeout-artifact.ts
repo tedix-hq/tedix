@@ -77,15 +77,17 @@ export async function artifactCloseoutProblem(
 				`tedix://workspaces/${proof.workspaceId}/outputs/${proof.outputId}/revisions/${proof.revisionId}`
 		)
 			return "The sheet revision does not match the accepted native sheet.";
-		const { getOsOutput, getOsOutputRevision } =
+		const { getOsOutput } =
 			await import("../../../services/workspace-output-storage");
+		const { readStoredOutputRevision } =
+			await import("../../../services/os-workspace-outputs");
 		const scope = {
 			organizationId: work.orgId,
 			workspaceId: proof.workspaceId,
 		};
 		const [output, revision] = await Promise.all([
 			getOsOutput(context.db, { ...scope, outputId: proof.outputId }),
-			getOsOutputRevision(context.db, {
+			readStoredOutputRevision(context.db, {
 				...scope,
 				revisionId: proof.revisionId,
 			}),

@@ -2,6 +2,10 @@ import { QueryClient } from "@tanstack/react-query";
 import { osQueryKeys, outputDetailQueryOptions } from "./os-query-options";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
 import {
+	canonicalizeOutputContent,
+	type OsOutputContentDraft,
+} from "@tedix/api-contract/utils/os-output-content";
+import {
 	afterEach,
 	beforeEach,
 	describe,
@@ -67,7 +71,11 @@ function deps(role: AppRuntimeContext["role"], reads: string[] = []) {
 		resources: [resource],
 		readOutput: async (id: string) => {
 			reads.push(id);
-			return { kind: "sheet" as const, columns: ["#"], rows: [[1]] };
+			return canonicalizeOutputContent({
+				kind: "sheet" as const,
+				columns: ["#"],
+				rows: [[1]],
+			});
 		},
 	};
 }
@@ -126,7 +134,7 @@ describe("app runtime host", () => {
 		expect(replaceOutput).toHaveBeenCalledWith({
 			workspaceId: resource.workspaceId,
 			outputId,
-			content: args.content,
+			content: canonicalizeOutputContent(args.content as OsOutputContentDraft),
 			expectedRevision: 3,
 		});
 		expect(onWrite).toHaveBeenCalledOnce();
@@ -493,7 +501,7 @@ describe("app runtime host", () => {
 		expect(drafts.size).toBe(1);
 		expect(await handleAppRuntimeCall(host, "app.draft.read", args)).toEqual({
 			ok: true,
-			value: { revision: 2, content },
+			value: { revision: 2, content: canonicalizeOutputContent(content) },
 		});
 		for (const scoped of [
 			{ ...host, appRevisionId: "app-r2" },
@@ -1188,7 +1196,11 @@ describe("changed-only saves through the host", () => {
 
 	it("keeps a link visitor's unsaved changes under the file id the app read", async () => {
 		const drafts = new Map();
-		const content = { kind: "sheet", columns: ["#"], rows: [[1]] };
+		const content = canonicalizeOutputContent({
+			kind: "sheet",
+			columns: ["#"],
+			rows: [[1]],
+		});
 		const visitor = {
 			...host("edit", ["outputs.read", "outputs.write"], { drafts }),
 			resources: [],

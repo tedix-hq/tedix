@@ -9,6 +9,7 @@ import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-workspac
 import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createRouterClient } from "@orpc/server";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -917,7 +918,7 @@ describe("workspace app runtime API under attack", () => {
 					session: opened.session,
 					slot: "sheet",
 				}),
-			).toEqual(document);
+			).toEqual(canonicalizeOutputContent(document));
 			expect(
 				await outside.call({
 					...scope,

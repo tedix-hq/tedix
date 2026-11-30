@@ -1,0 +1,29 @@
+import {
+	OsOutputContentInputSchema,
+	type OsOutputContentInput,
+	type OsOutputContent,
+} from "../schemas/os-workspaces";
+import {
+	blocksFromRichText,
+	markdownDocument,
+	normalizeOsDocumentInput,
+} from "@tedix/api-contract/utils/os-document";
+import { canonicalizeOutputContent } from "./os-output-content";
+
+/**
+ * A body accepted when an output is created or revised, normalized to the one
+ * stored content shape: a markdown string becomes a document, a document's
+ * rich text is expanded and projected to blocks, and a sheet or presentation
+ * gains its workbook or deck when the writer sent only the projection.
+ */
+export function normalizeOsOutputInput(
+	input: OsOutputContentInput | string,
+): OsOutputContent {
+	if (typeof input === "string") {
+		const richText = markdownDocument(input);
+		return { kind: "document", richText, blocks: blocksFromRichText(richText) };
+	}
+	const parsed = OsOutputContentInputSchema.parse(input);
+	if (parsed.kind !== "document") return canonicalizeOutputContent(parsed);
+	return normalizeOsDocumentInput(parsed);
+}

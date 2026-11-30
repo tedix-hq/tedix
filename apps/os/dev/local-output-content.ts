@@ -1,6 +1,7 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 
-export const documentContent: OsOutputContent = {
+export const documentContent: OsOutputContent = canonicalizeOutputContent({
 	kind: "document",
 	blocks: [
 		{ type: "heading", level: 1, text: "Q3 Revenue Narrative" },
@@ -22,9 +23,9 @@ export const documentContent: OsOutputContent = {
 			text: "Hold the wholesale discount at 12% until the churn cohort stabilizes.",
 		},
 	],
-};
+});
 
-export const sheetContent: OsOutputContent = {
+export const sheetContent: OsOutputContent = canonicalizeOutputContent({
 	kind: "sheet",
 	columns: ["Week", "Revenue (MXN)", "Orders", "Notes"],
 	rows: [
@@ -33,10 +34,10 @@ export const sheetContent: OsOutputContent = {
 		["W31", 388900, 509, null],
 		["W32", 412000, 541, "Wholesale onboarding"],
 	],
-};
+});
 
 /** A factory's card sheet and rules, read by the Card review app fixture. */
-export const cardsContent: OsOutputContent = {
+export const cardsContent: OsOutputContent = canonicalizeOutputContent({
 	kind: "sheet",
 	columns: [
 		"#",
@@ -84,9 +85,9 @@ export const cardsContent: OsOutputContent = {
 			"",
 		],
 	],
-};
+});
 
-export const rulesContent: OsOutputContent = {
+export const rulesContent: OsOutputContent = canonicalizeOutputContent({
 	kind: "sheet",
 	columns: ["Rule id", "Rule", "Source", "Date", "Status"],
 	rows: [
@@ -119,9 +120,9 @@ export const rulesContent: OsOutputContent = {
 			"proposed",
 		],
 	],
-};
+});
 
-export const deckContent: OsOutputContent = {
+export const deckContent: OsOutputContent = canonicalizeOutputContent({
 	kind: "presentation",
 	slides: [
 		{
@@ -145,4 +146,4 @@ export const deckContent: OsOutputContent = {
 			],
 		},
 	],
-};
+});

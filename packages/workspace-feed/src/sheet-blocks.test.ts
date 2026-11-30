@@ -24,18 +24,21 @@ function bucket() {
 	};
 }
 type Sheet = Extract<OsOutputContent, { kind: "sheet" }>;
+const flat = (
+	content: Omit<Sheet, "workbook"> & { workbook?: Sheet["workbook"] },
+): Sheet => content as Sheet;
 
 describe("sheet chunks", () => {
 	it("reads 20k rows cold in 20 gets and writes one chunk for a cell save, retaining history", async () => {
 		const store = bucket();
-		const sheet: Sheet = {
+		const sheet = flat({
 			kind: "sheet",
 			columns: ["Name", "Description"],
 			rows: Array.from({ length: 20_000 }, (_, row) => [
 				`Row ${row}`,
 				"Description ".repeat(6),
 			]),
-		};
+		});
 		const original = await storeSheetBlocks(store, "org", sheet);
 		expect(sheetContentBytes(original)).toBe(
 			new TextEncoder().encode(JSON.stringify(sheet)).byteLength,
@@ -62,7 +65,9 @@ describe("sheet chunks", () => {
 			partial,
 			selected,
 		);
-		expect(store.get).toHaveBeenCalledTimes(2);
+		// The selection read is served from the assembled cache; only the patched
+		// chunk is fetched.
+		expect(store.get).toHaveBeenCalledTimes(1);
 		expect(store.put).toHaveBeenCalledTimes(1);
 		expect(
 			changed.tables[0]!.chunks.filter(
@@ -99,7 +104,7 @@ describe("sheet chunks", () => {
 
 	it("keeps row identities through row and column moves and an insertion", async () => {
 		const store = bucket();
-		const initial: Sheet = {
+		const initial = flat({
 			kind: "sheet",
 			columns: ["A", "B"],
 			rows: [
@@ -107,10 +112,10 @@ describe("sheet chunks", () => {
 				[3, 4, 8],
 				[5, 6, 7],
 			],
-		};
+		});
 		const original = await storeSheetBlocks(store, "org", initial);
 		store.put.mockClear();
-		const moved: Sheet = {
+		const moved = flat({
 			kind: "sheet",
 			columns: ["B", "A"],
 			rows: [
@@ -118,7 +123,7 @@ describe("sheet chunks", () => {
 				[2, 1, 9],
 				[4, 3, 8],
 			],
-		};
+		});
 		const reordered = await storeSheetBlocks(store, "org", moved, original);
 		expect(store.put.mock.calls.map(([key]) => key.split("/")[0])).toEqual([
 			"os-sheet-blocks",
@@ -180,16 +185,24 @@ describe("sheet chunks", () => {
 
 	it("rejects corrupt blocks instead of returning or overwriting a damaged row", async () => {
 		const store = bucket();
-		const manifest = await storeSheetBlocks(store, "org", {
-			kind: "sheet",
-			columns: ["A"],
-			rows: [[1]],
-		});
-		await storeSheetBlocks(store, "org", {
-			kind: "sheet",
-			columns: ["A"],
-			rows: [[2]],
-		});
+		const manifest = await storeSheetBlocks(
+			store,
+			"org",
+			flat({
+				kind: "sheet",
+				columns: ["A"],
+				rows: [[1]],
+			}),
+		);
+		await storeSheetBlocks(
+			store,
+			"org",
+			flat({
+				kind: "sheet",
+				columns: ["A"],
+				rows: [[2]],
+			}),
+		);
 		const keys = [...store.objects.keys()];
 		store.objects.set(keys[0]!, store.objects.get(keys[1]!)!);
 		// A fresh bucket identity exercises cold reads rather than verified cached bytes.
@@ -204,11 +217,11 @@ describe("sheet chunks", () => {
 
 	it("patches across a chunk boundary once per chunk and preserves unselected neighbours", async () => {
 		const store = bucket();
-		const sheet: Sheet = {
+		const sheet = flat({
 			kind: "sheet",
 			columns: ["A"],
 			rows: Array.from({ length: 2_001 }, (_, i) => [i]),
-		};
+		});
 		const manifest = await storeSheetBlocks(store, "org", sheet);
 		const selected = new Map([["flat", new Set([998, 999, 1_000])]]);
 		const partial = await readSheetBlocks(store, "org", manifest, selected);
@@ -303,7 +316,7 @@ describe("sheet chunks", () => {
 
 	it("does not return a new manifest when its chunk write fails", async () => {
 		const store = bucket();
-		const sheet: Sheet = { kind: "sheet", columns: ["A"], rows: [[1]] };
+		const sheet = flat({ kind: "sheet", columns: ["A"], rows: [[1]] });
 		const original = await storeSheetBlocks(store, "org", sheet);
 		const failing = {
 			get: store.get,

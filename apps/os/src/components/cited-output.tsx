@@ -17,7 +17,6 @@ import {
 } from "./kumo/dialog";
 import { OutputContentView } from "./output-content";
 import { ReadOnlySlide } from "./output-slide-element";
-import { normalizePresentationContent } from "@/lib/output-models";
 import { useOutputContentWithImages } from "@/lib/use-output-assets";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -46,7 +45,7 @@ function PreviewBody({
 		) : (
 			<OutputContentView content={body} />
 		);
-	const deck = normalizePresentationContent(body).deck!;
+	const deck = body.deck;
 	const current = deck.slides[page - 1];
 	if (!current) return <p>This slide is unavailable in the cited version.</p>;
 	return (

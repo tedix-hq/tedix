@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { isTypingEvent } from "@/lib/keyboard";
-import { normalizePresentationContent } from "@/lib/output-models";
 import { ReadOnlySlide } from "@/components/output-slide-element";
 import { slideDeckLogo } from "@tedix/api-contract/utils/presentation-style";
 import { SLIDE_NAV_ATTRIBUTE, SlideDeckBar } from "@/components/slide-deck-bar";
@@ -29,7 +28,7 @@ export function DeckReadView({
 	content: Extract<OsOutputContent, { kind: "presentation" }>;
 	onEdit?: () => void;
 }) {
-	const deck = normalizePresentationContent(content).deck!;
+	const deck = content.deck;
 	const [activeSlideId, setActiveSlideId] = useState(deck.activeSlideId);
 	const [presenting, setPresenting] = useState(false);
 	const stageRef = useRef<HTMLDivElement>(null);

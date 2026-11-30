@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { AppRuntimeFilesSchema } from "../../schemas/os-app-runtime";
 import { OsBlueprintDefinitionSchema } from "../../schemas/os-workspaces";
-import { normalizeOsOutputInput } from "../../utils/os-document";
+import { normalizeOsOutputInput } from "../../utils/os-output-input";
 import {
 	buildDocBlueprint,
 	DOC_CLIENT_SOURCE,
@@ -71,7 +71,7 @@ function runtime(content: Document = { kind: "document", blocks: [] }) {
 describe("Doc blueprint", () => {
 	it("pins a self-contained version-4 client with a checked digest and complete code under the runtime limit", () => {
 		const files = buildDocBlueprint().gadgets[0]!.files!;
-		expect(DOC_BLUEPRINT_VERSION).toBe(42);
+		expect(DOC_BLUEPRINT_VERSION).toBe(43);
 		expect(createHash("sha256").update(DOC_CLIENT_SOURCE).digest("hex")).toBe(
 			DOC_CLIENT_SHA256,
 		);
@@ -97,7 +97,7 @@ describe("Doc blueprint", () => {
 			settings: {
 				slot: "project_doc",
 				editor: "document-v4",
-				blueprintVersion: 42,
+				blueprintVersion: 43,
 				readySignal: true,
 			},
 		});

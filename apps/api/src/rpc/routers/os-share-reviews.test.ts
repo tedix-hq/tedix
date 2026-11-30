@@ -237,7 +237,11 @@ describe("bounded share reviews", () => {
 			revisionId: h.input.sourceRevisionId,
 		}))!;
 		expect(source.content).toBe(
-			JSON.stringify({ kind: "document", blocks: [] }),
+			JSON.stringify({
+				kind: "document",
+				blocks: [],
+				richText: { type: "doc", content: [] },
+			}),
 		);
 	});
 	it("rejects machines, non-owner approval, foreign tenant and forged sessions", async () => {
@@ -355,7 +359,11 @@ describe("bounded share reviews", () => {
 			revisionId: h.input.sourceRevisionId,
 		}))!;
 		expect(source.content).toBe(
-			JSON.stringify({ kind: "document", blocks: [] }),
+			JSON.stringify({
+				kind: "document",
+				blocks: [],
+				richText: { type: "doc", content: [] },
+			}),
 		);
 	});
 	it("adds a new round to the same link: recipients and the workspace see the newest, older feedback stays put", async () => {

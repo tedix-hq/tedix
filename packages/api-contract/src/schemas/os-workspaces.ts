@@ -1873,7 +1873,7 @@ export const OsOutputContentSchema = z.discriminatedUnion("kind", [
 				"Workspace file to preview; access is checked independently on every read",
 			),
 		blocks: z.array(OsDocumentBlockSchema).max(OS_DOCUMENT_MAX_BLOCKS),
-		richText: OsRichTextDocumentSchema.optional().describe(
+		richText: OsRichTextDocumentSchema.describe(
 			"Rich interactive document body; blocks remain its semantic/headless projection",
 		),
 	}),
@@ -1883,14 +1883,14 @@ export const OsOutputContentSchema = z.discriminatedUnion("kind", [
 		rows: z
 			.array(z.array(OsSheetCellSchema).max(OS_SHEET_MAX_COLUMNS))
 			.max(OS_SHEET_MAX_ROWS),
-		workbook: OsWorkbookSchema.optional().describe(
+		workbook: OsWorkbookSchema.describe(
 			"Multi-sheet workbook state; columns/rows mirror the active sheet for compatibility",
 		),
 	}),
 	z.object({
 		kind: z.literal("presentation"),
 		slides: z.array(OsPresentationSlideSchema).max(OS_DECK_MAX_SLIDES),
-		deck: OsPresentationDeckSchema.optional().describe(
+		deck: OsPresentationDeckSchema.describe(
 			"Visual 1200x675 slide canvas; slides remain its semantic/headless projection",
 		),
 	}),
@@ -1951,8 +1951,12 @@ export const OsOutputContentSchema = z.discriminatedUnion("kind", [
  * `blocks` from rich text, so requiring an empty `blocks` beside it only
  * refused a complete body.
  */
-const [OsDocumentContentSchema, ...OsOtherOutputContentSchemas] =
-	OsOutputContentSchema.options;
+const [
+	OsDocumentContentSchema,
+	OsSheetContentSchema,
+	OsPresentationContentSchema,
+	...OsOtherOutputContentSchemas
+] = OsOutputContentSchema.options;
 export const OsOutputContentInputSchema = z.discriminatedUnion("kind", [
 	z.strictObject({
 		...OsDocumentContentSchema.shape,
@@ -1967,6 +1971,16 @@ export const OsOutputContentInputSchema = z.discriminatedUnion("kind", [
 			.describe(
 				"Rich interactive document body; blocks remain its semantic/headless projection",
 			),
+	}),
+	OsSheetContentSchema.extend({
+		workbook: OsWorkbookSchema.optional().describe(
+			"Multi-sheet workbook state; rebuilt from columns/rows when omitted",
+		),
+	}),
+	OsPresentationContentSchema.extend({
+		deck: OsPresentationDeckSchema.optional().describe(
+			"Visual 1200x675 slide canvas; rebuilt from the slide outline when omitted",
+		),
 	}),
 	...OsOtherOutputContentSchemas,
 ]);
@@ -3113,6 +3127,7 @@ export type OsPresentationCanvasSlide = z.infer<
 export type OsPresentationDeck = z.infer<typeof OsPresentationDeckSchema>;
 export type OsPresentationTheme = z.infer<typeof OsPresentationThemeSchema>;
 export type OsOutputContent = z.infer<typeof OsOutputContentSchema>;
+export type OsOutputContentInput = z.input<typeof OsOutputContentInputSchema>;
 export type OsOutput = z.infer<typeof OsOutputSchema>;
 export type OsOutputRevision = z.infer<typeof OsOutputRevisionSchema>;
 export type OsOutputLibraryPreview = z.infer<

@@ -9,10 +9,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
-import {
-	activeWorkbookSheet,
-	normalizeSheetContent,
-} from "@/lib/output-models";
+import { activeWorkbookSheet } from "@tedix/api-contract/utils/os-output-content";
 import {
 	columnLabel,
 	isErrorValue,
@@ -109,10 +106,7 @@ export function WorkbookView({
 	content: Extract<OsOutputContent, { kind: "sheet" }>;
 }) {
 	// Evaluate formulas once per content, not on every tab click.
-	const workbook = useMemo(
-		() => evaluateWorkbook(normalizeSheetContent(content).workbook!),
-		[content],
-	);
+	const workbook = useMemo(() => evaluateWorkbook(content.workbook), [content]);
 	const [activeSheetId, setActiveSheetId] = useState(workbook.activeSheetId);
 	const [sort, setSort] = useState<ViewSort | null>(null);
 	const [query, setQuery] = useState("");

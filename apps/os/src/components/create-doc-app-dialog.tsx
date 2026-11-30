@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	OsGadget,
 	OsOutput,
-	OsOutputContent,
+	OsOutputContentInput,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -63,7 +63,7 @@ export function CreateOutputAppDialog({
 			: kind === "sheet"
 				? "Untitled sheet"
 				: "Untitled presentation";
-	const content: OsOutputContent =
+	const content: OsOutputContentInput =
 		kind === "document"
 			? { kind, blocks: [] }
 			: kind === "sheet"

@@ -4,6 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { AppRuntimeSandbox } from "./app-runtime-panel";
 import {
+	canonicalizeOutputContent,
+	type OsOutputContentDraft,
+} from "@tedix/api-contract/utils/os-output-content";
+import {
 	workspaceResourcesQueryOptions,
 	workspaceOpenQueryOptions,
 	outputDetailQueryOptions,
@@ -159,7 +163,10 @@ describe("Doc gadget client selection", () => {
 				'customClient = "customized"',
 			);
 			expect(host.textContent).not.toContain("native editor");
-			const content = { kind: "document", blocks: [] };
+			const content: OsOutputContentDraft = {
+				kind: "document",
+				blocks: [],
+			};
 			const invalidate = vi
 				.spyOn(client, "invalidateQueries")
 				.mockResolvedValue();
@@ -182,7 +189,7 @@ describe("Doc gadget client selection", () => {
 			expect(capabilities.replace).toHaveBeenCalledWith({
 				workspaceId,
 				outputId,
-				content,
+				content: canonicalizeOutputContent(content),
 				expectedRevision: 7,
 			});
 			expect(capabilities.export).toHaveBeenCalledWith({

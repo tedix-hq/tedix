@@ -1,7 +1,10 @@
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { mountSlidesClient, type SlidesClientBridge } from "./slides-client";
-import { projectDeck, type PresentationContent } from "./slides-engine";
+import {
+	projectDeck,
+	type PresentationContent,
+} from "@tedix/api-contract/utils/os-output-content";
 import {
 	applyOutputPatch,
 	diffOutputContent,

@@ -21,9 +21,10 @@ import type {
 } from "@tedix/agent-governance/types";
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import {
-	OsOutputContentSchema,
-	type OsOutputContent,
+	OsOutputContentInputSchema,
+	type OsOutputContentInput,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import type {
 	AllowAppReadInput,
@@ -222,11 +223,11 @@ export function buildWorkspaceBindings(
 				...searchTextLines(file.lines, input),
 			};
 		},
-		create: (input: { title: string; content: OsOutputContent }) =>
+		create: (input: { title: string; content: OsOutputContentInput }) =>
 			data.createOutput({ ...input, actorId: deps.actor.id }),
 		revise: (input: {
 			outputId: string;
-			content: OsOutputContent;
+			content: OsOutputContentInput;
 			expectedRevision: number;
 			note?: string;
 		}) => data.reviseOutput({ ...input, actorId: deps.actor.id }),
@@ -245,7 +246,9 @@ export function buildWorkspaceBindings(
 			content: unknown;
 		}) => {
 			await readDocument(input);
-			const content = OsOutputContentSchema.parse(input.content);
+			const content = canonicalizeOutputContent(
+				OsOutputContentInputSchema.parse(input.content),
+			);
 			if (content.kind !== "document")
 				throw new Error("Expected document content");
 			return data.reviseOutput({

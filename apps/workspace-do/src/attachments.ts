@@ -112,6 +112,7 @@ function chatAttachmentOutput(file: WorkspaceFileManifest): OutputDetail {
 		content: {
 			kind: "document",
 			blocks: [],
+			richText: { type: "doc", content: [] },
 			file: { workspaceId: file.workspaceId, resourceId: file.resourceId },
 		},
 	};

@@ -68,6 +68,7 @@ describe("workspace file size bounds", () => {
 			OsOutputContentSchema.parse({
 				kind: "document",
 				blocks: [],
+				richText: { type: "doc", content: [] },
 				appearance: { typeface: "serif", wide: true },
 			}),
 		).toMatchObject({ appearance: { typeface: "serif", wide: true } });
@@ -75,6 +76,7 @@ describe("workspace file size bounds", () => {
 			ok({
 				kind: "document",
 				blocks: [],
+				richText: { type: "doc", content: [] },
 				appearance: { typeface: "display", wide: false },
 			}),
 		).toBe(false);
@@ -125,6 +127,7 @@ describe("workspace file size bounds", () => {
 				type: "paragraph" as const,
 				text: "p",
 			})),
+			richText: { type: "doc" as const, content: [] },
 		});
 		expect(ok(blocks(OS_DOCUMENT_MAX_BLOCKS))).toBe(true);
 		expect(ok(blocks(OS_DOCUMENT_MAX_BLOCKS + 1))).toBe(false);

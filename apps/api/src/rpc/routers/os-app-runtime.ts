@@ -20,10 +20,12 @@ import { osAppRuntimeContract } from "@tedix/api-contract/contracts/os-app-runti
 import {
 	OsAppDraftContentSchema,
 	OsGadgetRevisionSchema,
+	OsOutputContentInputSchema,
 	OsOutputContentSchema,
 	OsOutputPatchSchema,
 	OsGadgetManifestSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import {
 	mintWorkspaceAppSession,
@@ -1278,7 +1280,7 @@ export function createOsAppRuntimeRouter() {
 			}
 			const args = z
 				.object({
-					content: OsOutputContentSchema,
+					content: OsOutputContentInputSchema,
 					expectedRevision: z.number().int().positive(),
 				})
 				.strict()
@@ -1291,7 +1293,7 @@ export function createOsAppRuntimeRouter() {
 					id: crypto.randomUUID(),
 					organizationId: scope.organizationId,
 					outputId: output.id,
-					content: JSON.stringify(args.content),
+					content: JSON.stringify(canonicalizeOutputContent(args.content)),
 					expectedRevision: args.expectedRevision,
 					createdByKind:
 						session.principal.kind === "external_agent"

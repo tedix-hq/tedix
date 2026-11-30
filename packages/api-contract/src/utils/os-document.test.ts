@@ -6,10 +6,9 @@ import {
 import {
 	blocksFromRichText,
 	markdownDocument,
-	normalizeOsOutputInput,
 	richTextFromBlocks,
-	withDerivedDocumentBlocks,
 } from "./os-document";
+import { normalizeOsOutputInput } from "./os-output-input";
 
 const markdown =
 	"## Plan\n\n| Name | Goal |\n| :--- | ---: |\n| **Factory** | [Ship](https://example.test) |\n\n- [ ] Review\n- [x] Verified\n\n- Parent\n  - Child\n\n```md\n## literal\n| a | b |\n```";
@@ -63,21 +62,23 @@ describe("structured document ingestion", () => {
 		).toMatchObject({ richText });
 	});
 	it("round-trips semantic tables, widths, alignment, callouts, toggles and checklists", () => {
-		const blocks = OsOutputContentSchema.parse({
-			kind: "document",
-			blocks: [
-				{
-					type: "table",
-					headers: ["Name"],
-					rows: [["**One**"]],
-					widths: [180],
-					align: ["center"],
-				},
-				{ type: "callout", text: "Note" },
-				{ type: "toggle", summary: "More", text: "Details" },
-				{ type: "checklist", items: [{ text: "Done", checked: true }] },
-			],
-		});
+		const blocks = OsOutputContentSchema.parse(
+			normalizeOsOutputInput({
+				kind: "document",
+				blocks: [
+					{
+						type: "table",
+						headers: ["Name"],
+						rows: [["**One**"]],
+						widths: [180],
+						align: ["center"],
+					},
+					{ type: "callout", text: "Note" },
+					{ type: "toggle", summary: "More", text: "Details" },
+					{ type: "checklist", items: [{ text: "Done", checked: true }] },
+				],
+			}),
+		);
 		if (blocks.kind !== "document") throw new Error("document expected");
 		expect(blocksFromRichText(richTextFromBlocks(blocks.blocks))).toEqual(
 			blocks.blocks,
@@ -106,24 +107,6 @@ describe("documents never lose content silently", () => {
 		expect(content.kind === "document" && content.blocks).toEqual([
 			{ type: "code", language: "json", text: '{"posts":[1]}' },
 		]);
-	});
-
-	it("derives blocks on read for stored rich text with empty blocks", () => {
-		const content = withDerivedDocumentBlocks({
-			kind: "document",
-			blocks: [],
-			richText: codeDoc,
-		});
-		expect(content.kind === "document" && content.blocks).toHaveLength(1);
-	});
-
-	it("leaves an empty document empty", () => {
-		const empty = {
-			kind: "document" as const,
-			blocks: [],
-			richText: { type: "doc" as const, content: [] },
-		};
-		expect(withDerivedDocumentBlocks(empty)).toBe(empty);
 	});
 
 	it("refuses document fields that would otherwise be stripped", () => {

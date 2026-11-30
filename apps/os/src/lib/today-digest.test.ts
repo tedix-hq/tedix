@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	readToday,
 	TODAY_COLUMNS,
@@ -15,44 +16,55 @@ it("keeps project labels short and receipt identifiers out of progress copy", ()
 	expect(todayProgress(`Published ${project}.`)).toBe("Published record.");
 });
 it("reads one saved edition and its receipts while rejecting external links", () => {
-	const digest = readToday({
-		kind: "document",
-		blocks: [
-			{ type: "paragraph", text: "Help the team." },
-			{ type: "paragraph", text: "Updated today." },
-			{ type: "paragraph", text: "6 projects quiet" },
-			{
-				type: "table",
-				headers: TODAY_COLUMNS,
-				rows: [
-					[
-						"Website",
-						"Make it useful.",
-						"1 task finished.",
-						"Nothing running now.",
-						"2",
-						"/work/projects/example",
-						"/work?view=feed",
-						"/work?view=deck",
+	const digest = readToday(
+		canonicalizeOutputContent({
+			kind: "document",
+			blocks: [
+				{ type: "paragraph", text: "Help the team." },
+				{ type: "paragraph", text: "Updated today." },
+				{ type: "paragraph", text: "6 projects quiet" },
+				{
+					type: "table",
+					headers: TODAY_COLUMNS,
+					rows: [
+						[
+							"Website",
+							"Make it useful.",
+							"1 task finished.",
+							"Nothing running now.",
+							"2",
+							"/work/projects/example",
+							"/work?view=feed",
+							"/work?view=deck",
+						],
+						[
+							"Unsafe",
+							"",
+							"",
+							"",
+							"0",
+							"//elsewhere.example",
+							"/work",
+							"/work",
+						],
 					],
-					["Unsafe", "", "", "", "0", "//elsewhere.example", "/work", "/work"],
-				],
-			},
-			{
-				type: "table",
-				headers: ["Project", "Receipt", "Summary", "Source", "Time"],
-				rows: [
-					[
-						project,
-						"doc",
-						`Plan ${project} updated.`,
-						"/outputs/doc",
-						"2026-10-18T09:00:00.000Z",
+				},
+				{
+					type: "table",
+					headers: ["Project", "Receipt", "Summary", "Source", "Time"],
+					rows: [
+						[
+							project,
+							"doc",
+							`Plan ${project} updated.`,
+							"/outputs/doc",
+							"2026-10-18T09:00:00.000Z",
+						],
 					],
-				],
-			},
-		],
-	});
+				},
+			],
+		}),
+	);
 	expect(digest?.rows).toHaveLength(1);
 	expect(digest?.receipts[0]).toMatchObject({
 		sentence: "Plan record updated.",

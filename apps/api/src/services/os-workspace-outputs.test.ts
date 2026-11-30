@@ -10,6 +10,7 @@ import {
 } from "@tedix/db/tenant-store/outputs-schema";
 import { listOsOutputRevisions } from "./workspace-output-storage";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	createOsOutput,
 	createOsOutputRevision,
@@ -125,12 +126,17 @@ describe("output body persistence", () => {
 		const f = fixture();
 		try {
 			const first = await createOsOutput(f.db, f.output, f.revision, f.storage);
-			expect(first.revision.content).toBe(f.revision.content);
-			expect(first.revision.contentSha256).toBe(
-				await sha256Hex(f.revision.content),
+			const stored = JSON.stringify(
+				canonicalizeOutputContent(JSON.parse(f.revision.content)),
 			);
-			const content =
-				'{"kind":"document","blocks":[{"type":"paragraph","text":"Grüße 🌍"}]}';
+			expect(first.revision.content).toBe(stored);
+			expect(first.revision.contentSha256).toBe(await sha256Hex(stored));
+			const content = JSON.stringify(
+				canonicalizeOutputContent({
+					kind: "document",
+					blocks: [{ type: "paragraph", text: "Grüße 🌍" }],
+				}),
+			);
 			const next = await createOsOutputRevision(
 				f.db,
 				{ ...f.revision, id: "rev-2", content, expectedRevision: 1 },

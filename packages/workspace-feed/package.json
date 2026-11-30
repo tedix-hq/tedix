@@ -13,7 +13,8 @@
 		"./reconcile": "./src/reconcile.ts",
 		"./output-revision-notice": "./src/output-revision-notice.ts",
 		"./sheet-blocks": "./src/sheet-blocks.ts",
-		"./sheet-block-migration": "./src/sheet-block-migration.ts"
+		"./sheet-block-migration": "./src/sheet-block-migration.ts",
+		"./output-body": "./src/output-body.ts"
 	},
 	"scripts": {
 		"type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",

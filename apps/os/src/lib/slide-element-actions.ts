@@ -3,11 +3,11 @@ import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { createOutputNodeId } from "@/lib/output-models";
 import {
-	createOutputNodeId,
 	PRESENTATION_HEIGHT,
 	PRESENTATION_WIDTH,
-} from "@/lib/output-models";
+} from "@tedix/api-contract/utils/os-output-content";
 
 /** Copies and duplicates land this far from their source, in slide pixels. */
 const PASTE_OFFSET = 24;

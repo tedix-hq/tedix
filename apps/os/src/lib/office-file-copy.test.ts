@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import {
 	editableCopyContent,
@@ -100,13 +101,15 @@ describe("editableCopyContent", () => {
 		const content = editableCopyContent(file);
 		expect(OsOutputContentInputSchema.parse(content)).toBeTruthy();
 		expect(editableCopyKind(file)).toBe("presentation");
-		expect(content).toEqual({
-			kind: "presentation",
-			slides: [
-				{ title: "Welcome", bullets: ["Agenda"], notes: "Say hello" },
-				{ title: "Slide 2", bullets: [] },
-			],
-		});
+		expect(content).toEqual(
+			canonicalizeOutputContent({
+				kind: "presentation",
+				slides: [
+					{ title: "Welcome", bullets: ["Agenda"], notes: "Say hello" },
+					{ title: "Slide 2", bullets: [] },
+				],
+			}),
+		);
 	});
 
 	it("names the copy after the file without its extension", () => {

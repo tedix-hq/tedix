@@ -288,14 +288,6 @@ export function blocksFromRichText(
 	return blocks.slice(0, OS_DOCUMENT_MAX_BLOCKS);
 }
 
-export function normalizeDocumentContent(
-	content: DocumentContent,
-): DocumentContent {
-	return content.richText
-		? content
-		: { ...content, richText: richTextFromBlocks(content.blocks) };
-}
-
 type MarkdownNode = {
 	type: string;
 	value?: string;
@@ -455,14 +447,16 @@ function inlineMarkdown(text: string): OsRichTextNode[] {
 		? (doc.content[0].content ?? [])
 		: textNode(text);
 }
-export function normalizeOsOutputInput(
-	input: OsOutputContent | string,
-): OsOutputContent {
-	if (typeof input === "string") {
-		const richText = markdownDocument(input);
-		return { kind: "document", richText, blocks: blocksFromRichText(richText) };
-	}
-	if (input.kind !== "document") return input;
+/**
+ * A document body as a writer may send it: rich text carries markdown left as
+ * plain paragraphs, and blocks are rebuilt from the rich text so the
+ * projection readers rely on never lags the editor body.
+ */
+export function normalizeOsDocumentInput(
+	input: Omit<DocumentContent, "richText"> & {
+		richText?: DocumentContent["richText"];
+	},
+): DocumentContent {
 	if (input.richText) {
 		let changed = false;
 		const expand = (node: OsRichTextNode): OsRichTextNode[] => {
@@ -495,7 +489,11 @@ export function normalizeOsOutputInput(
 		// projection of a document whose rich text has content.
 		return changed
 			? { ...input, richText, blocks: blocksFromRichText(richText) }
-			: { ...input, blocks: blocksFromRichText(input.richText) };
+			: {
+					...input,
+					richText: input.richText,
+					blocks: blocksFromRichText(input.richText),
+				};
 	}
 	const richText: OsRichTextDocument = {
 		type: "doc",
@@ -530,21 +528,4 @@ export function documentBlockText(block: OsDocumentBlock): string[] {
 		default:
 			return [block.text];
 	}
-}
-
-/**
- * A stored document whose rich text has content but whose blocks are empty
- * (written before blocks were always rebuilt) is read with blocks derived from
- * the rich text, so readers of `blocks` see the same document as the editor.
- */
-export function withDerivedDocumentBlocks(
-	content: OsOutputContent,
-): OsOutputContent {
-	if (
-		content.kind !== "document" ||
-		content.blocks.length > 0 ||
-		!content.richText?.content.length
-	)
-		return content;
-	return { ...content, blocks: blocksFromRichText(content.richText) };
 }

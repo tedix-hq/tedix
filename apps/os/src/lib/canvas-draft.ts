@@ -3,7 +3,6 @@ import type {
 	OsOutputKind,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
-import { normalizeOutputContent } from "@/lib/output-models";
 
 /**
  * Pure draft parsing for the Canvas document panel: validate the room's shared
@@ -66,5 +65,5 @@ export function parseOutputDraft(
 	if (content.data.kind !== expectedKind) {
 		return { ok: false, issue: "wrong_kind" };
 	}
-	return { ok: true, content: normalizeOutputContent(content.data) };
+	return { ok: true, content: content.data };
 }

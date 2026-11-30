@@ -1,7 +1,5 @@
-import {
-	documentBlockText,
-	withDerivedDocumentBlocks,
-} from "@tedix/api-contract/utils/os-document";
+import { documentBlockText } from "@tedix/api-contract/utils/os-document";
+import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type {
 	OsCreatedByKind,
 	OsOutputContent,
@@ -42,8 +40,8 @@ export function mapOsOutputRevisionRow(
 ): OsOutputRevision {
 	return {
 		...mapOsOutputRevisionMetadata(row),
-		content: withDerivedDocumentBlocks(
-			OsOutputContentSchema.parse(JSON.parse(row.content)),
+		content: OsOutputContentSchema.parse(
+			canonicalizeStoredOutputContent(JSON.parse(row.content)).content,
 		),
 	};
 }

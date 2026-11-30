@@ -5,11 +5,11 @@ import { canonicalJsonText } from "@/lib/diff/canonical-json";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { describe, expect, it } from "vite-plus/test";
 import {
-	normalizeOutputContent,
+	canonicalizeOutputContent,
 	projectDeck,
 	projectWorkbook,
 	workbookFromProjection,
-} from "./output-models";
+} from "@tedix/api-contract/utils/os-output-content";
 import {
 	blocksFromRichText,
 	richTextFromBlocks,
@@ -150,7 +150,7 @@ describe("output authoring models", () => {
 			},
 		];
 		for (const output of outputs) {
-			const normalized = normalizeOutputContent(output);
+			const normalized = canonicalizeOutputContent(output);
 			expect(normalized.kind).toBe(output.kind);
 			expect(OsOutputContentSchema.safeParse(normalized).success).toBe(true);
 		}

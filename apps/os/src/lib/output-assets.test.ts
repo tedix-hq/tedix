@@ -1,4 +1,5 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	outputAssetReferences,
@@ -53,7 +54,9 @@ describe("stored images of a file", () => {
 			}),
 		).toEqual([A]);
 		expect(
-			outputAssetReferences({ kind: "sheet", columns: [A], rows: [] }),
+			outputAssetReferences(
+				canonicalizeOutputContent({ kind: "sheet", columns: [A], rows: [] }),
+			),
 		).toEqual([]);
 	});
 

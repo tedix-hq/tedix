@@ -67,10 +67,6 @@ import {
 	offerWorkspaceChatDraft,
 	useWorkspaceChatDraftHost,
 } from "@/lib/workspace-chat-draft-handoff";
-import {
-	OfficeEditorUpgrade,
-	officeEditorUpgrade,
-} from "@/components/office-editor-upgrade";
 import { useAppRuntimeDrafts } from "@/components/app-runtime-draft-store";
 import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -81,7 +77,6 @@ import {
 	buildAppRuntimeDocument,
 	handleAppRuntimeCall,
 	requestAppRuntimeExport,
-	withEditableRichText,
 } from "@/lib/app-runtime-host";
 import {
 	appRuntimeCodeQueryOptions,
@@ -232,6 +227,7 @@ export function AppRuntimePreview({
 			manifest={revision.manifest}
 			revision={revision.revision}
 			revisionId={revision.id}
+			liveRevisionId={gadget.currentRevisionId ?? undefined}
 			exportFormats={
 				AppRuntimeConfigSchema.shape.exports.safeParse(
 					revision.manifest.config?.exports,
@@ -350,6 +346,8 @@ export function AppRuntimeSandbox({
 	manifest,
 	revision,
 	revisionId,
+	liveRevisionId,
+	draftScopeId,
 	files,
 	callServer,
 	exportFormats,
@@ -363,6 +361,10 @@ export function AppRuntimeSandbox({
 	manifest: OsGadgetManifest;
 	revision: number;
 	revisionId?: string;
+	/** The gadget's live revision; when `revisionId` names it, drafts share the live scope. */
+	liveRevisionId?: string;
+	/** Pins in-memory file drafts to a scope other than the live app (code previews). */
+	draftScopeId?: string;
 	files: AppRuntimeFiles;
 	exportFormats?: readonly AppRuntimeExportFormat[];
 	callServer?: (method: string, args: JsonValue[]) => Promise<JsonValue>;
@@ -604,7 +606,9 @@ export function AppRuntimeSandbox({
 						(await queryClient.fetchQuery(outputImageQueryOptions(input)))
 							.dataUrl,
 					operations: manifest.operations,
-					appRevisionId: revisionId,
+					appRevisionId:
+						draftScopeId ??
+						(revisionId === liveRevisionId ? undefined : revisionId),
 					drafts: appDrafts ?? undefined,
 					onWrite: (patchedOutputId) => {
 						if (!patchedOutputId)
@@ -663,7 +667,7 @@ export function AppRuntimeSandbox({
 						if (revision === undefined)
 							return {
 								output: detail.output,
-								revision: withEditableRichText(detail.currentRevision),
+								revision: detail.currentRevision,
 							};
 						const earlier = (
 							await osApi.osWorkspaces.outputs.history({ outputId, revision })
@@ -674,10 +678,7 @@ export function AppRuntimeSandbox({
 							);
 						return {
 							output: detail.output,
-							revision: withEditableRichText({
-								...earlier,
-								content: earlier.content,
-							}),
+							revision: earlier,
 						};
 					},
 				},
@@ -691,6 +692,8 @@ export function AppRuntimeSandbox({
 			resourceRows,
 			manifest.operations,
 			revisionId,
+			liveRevisionId,
+			draftScopeId,
 			appDrafts,
 			workspaceId,
 			notice,
@@ -726,13 +729,11 @@ export function AppRuntimeSandbox({
 	const docResourceAvailable = boundOutputs.some(
 		(row) => row.slot === context.settings.slot,
 	);
-	const editorUpgrade = officeEditorUpgrade(manifest);
 	const portableDoc =
 		typeof context.settings.editor === "string" &&
 		/^document-v(?:[3-9]|\d{2,})$/.test(context.settings.editor);
 	const officeEditor =
 		portableDoc ||
-		context.settings.editor === "document-v2" ||
 		(typeof context.settings.slot === "string" &&
 			manifest.operations?.some(
 				(operation) =>
@@ -791,7 +792,7 @@ export function AppRuntimeSandbox({
 			: undefined;
 	// Old links can still point at the Doc gadget. Open the authorized file
 	// even if its editor binding is missing from the bounded resource list.
-	if (portableDoc || context.settings.editor === "document-v2") {
+	if (portableDoc) {
 		const slot = context.settings.slot;
 		const mediaId =
 			legacyResource?.providerResourceId ??
@@ -807,42 +808,6 @@ export function AppRuntimeSandbox({
 				</section>
 			);
 		}
-	}
-	if (context.settings.editor === "document-v2") {
-		const resource = legacyResource;
-		if (resources.isError || !resource || role === "viewer")
-			return (
-				<Alert variant="warning">
-					<AlertTitle>Document unavailable</AlertTitle>
-					<AlertDescription>
-						The document slot or your workspace access is unavailable.
-					</AlertDescription>
-				</Alert>
-			);
-		// The built-in document editor is gone. Someone who can build gets the
-		// current Doc editor installed in its place; the file is not touched.
-		if (!revisionId || role === "use")
-			return (
-				<Alert variant="warning">
-					<AlertTitle>Document unavailable</AlertTitle>
-					<AlertDescription>
-						This document needs the current editor. It is installed the next
-						time someone who can build in this workspace opens it.
-					</AlertDescription>
-				</Alert>
-			);
-		return (
-			<>
-				<OfficeEditorUpgrade
-					kind="document"
-					workspaceId={workspaceId}
-					outputId={resource.providerResourceId}
-					gadgetId={gadget.id}
-					revisionId={revisionId}
-				/>
-				<AppLoading className="h-80" label="Loading document" />
-			</>
-		);
 	}
 	if (
 		officeEditor &&
@@ -1066,18 +1031,6 @@ export function AppRuntimeSandbox({
 					<FileOutputView {...attachedFile} />
 				</Suspense>
 			)}
-			{editorUpgrade &&
-				legacyResource &&
-				revisionId &&
-				(role === "owner" || role === "build") && (
-					<OfficeEditorUpgrade
-						kind={editorUpgrade.kind}
-						workspaceId={workspaceId}
-						outputId={legacyResource.providerResourceId}
-						gadgetId={gadget.id}
-						revisionId={revisionId}
-					/>
-				)}
 			{/* The Doc, Sheet and Slides editors are not apps the agent fixes. */}
 			{!officeEditor && (
 				<AppRuntimeErrorBar

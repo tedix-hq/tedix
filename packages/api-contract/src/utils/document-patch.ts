@@ -8,7 +8,8 @@ import {
 	type OsOutputContent,
 	type OsRichTextNode,
 } from "../schemas/os-workspaces";
-import { blocksFromRichText, normalizeOsOutputInput } from "./os-document";
+import { blocksFromRichText } from "./os-document";
+import { normalizeOsOutputInput } from "./os-output-input";
 
 type Segment =
 	| { block: OsDocumentBlock; nodes?: OsRichTextNode[] }

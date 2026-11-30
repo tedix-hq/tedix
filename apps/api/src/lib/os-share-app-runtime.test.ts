@@ -1773,7 +1773,13 @@ describe("a link that lets invited people edit", () => {
 	const email = "ada@visitor.example.test";
 	const change = {
 		kind: "sheet",
-		ops: [{ op: "set", path: ["rows", 0, 0], value: 2 }],
+		ops: [
+			{
+				op: "set",
+				path: ["workbook", "sheets", { id: "sheet-1" }, "rows", 0, 0],
+				value: { input: "2", value: 2 },
+			},
+		],
 	};
 
 	/** An app link, the app's grant on its file, and one invited visitor's session. */

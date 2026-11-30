@@ -1,4 +1,7 @@
-import { PRESENTATION_HEIGHT, PRESENTATION_WIDTH } from "@/lib/output-models";
+import {
+	PRESENTATION_HEIGHT,
+	PRESENTATION_WIDTH,
+} from "@tedix/api-contract/utils/os-output-content";
 import {
 	fileToStoredImage,
 	IMAGE_MAX_STILL_CHARS,

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it } from "vite-plus/test";
 import { CardReviewSourceSchema } from "@tedix/api-contract/schemas/os-card-review";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	activeWorkspacesQueryOptions,
 	canvasOutputsQueryOptions,
@@ -93,7 +94,7 @@ it("keeps row identities across factory runs and reconciles a verdict through th
 				createdById: "pine",
 				createdAt: output.createdAt,
 				revision: 1,
-				content: {
+				content: canonicalizeOutputContent({
 					kind: "sheet" as const,
 					columns: [
 						"Type",
@@ -115,7 +116,7 @@ it("keeps row identities across factory runs and reconciles a verdict through th
 							"2099-10-22",
 						],
 					],
-				},
+				}),
 			},
 		});
 	const host = document.createElement("div");
@@ -235,7 +236,7 @@ it("keeps row identities across factory runs and reconciles a verdict through th
 							currentRevision: {
 								...previous.currentRevision,
 								revision: 2,
-								content: {
+								content: canonicalizeOutputContent({
 									kind: "sheet" as const,
 									columns: [
 										"Type",
@@ -255,7 +256,7 @@ it("keeps row identities across factory runs and reconciles a verdict through th
 											"",
 										],
 									],
-								},
+								}),
 							},
 						}
 					: previous,

@@ -9,6 +9,7 @@ import type {
 	OsOutputRevision,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { FeedSourceState } from "./activity-feed-sources";
 import {
 	canvasOutputsQueryOptions,
@@ -28,45 +29,49 @@ it("projects an existing fictional factory sheet with its revision and the same 
 	});
 	client.setQueryData(
 		outputDetailQueryOptions(outputId).queryKey,
-		detail(outputId, 3, {
-			kind: "sheet",
-			columns: [
-				"Source",
-				"Why",
-				"Useful",
-				"Reason",
-				"Done",
-				"Result",
-				"Due at",
-			],
-			rows: [
-				[
-					"https://supplier.example/receipt",
-					"The delivery date changed.",
-					"",
-					"",
-					"yes",
-					"",
+		detail(
+			outputId,
+			3,
+			canonicalizeOutputContent({
+				kind: "sheet",
+				columns: [
+					"Source",
+					"Why",
+					"Useful",
+					"Reason",
+					"Done",
+					"Result",
+					"Due at",
 				],
-				[
-					"https://supplier.example/draft",
-					"A reply is ready for review.",
-					"",
-					"",
-					"",
-					"Review the supplier reply.",
-					"2099-10-22",
+				rows: [
+					[
+						"https://supplier.example/receipt",
+						"The delivery date changed.",
+						"",
+						"",
+						"yes",
+						"",
+					],
+					[
+						"https://supplier.example/draft",
+						"A reply is ready for review.",
+						"",
+						"",
+						"",
+						"Review the supplier reply.",
+						"2099-10-22",
+					],
+					[
+						"https://supplier.example/question",
+						"Choose the fictional delivery date.",
+						"",
+						"",
+						"",
+						"",
+					],
 				],
-				[
-					"https://supplier.example/question",
-					"Choose the fictional delivery date.",
-					"",
-					"",
-					"",
-					"",
-				],
-			],
-		}),
+			}),
+		),
 	);
 	try {
 		await harness.mount();
@@ -109,11 +114,11 @@ const recoveringId = "33333333-3333-4333-8333-333333333333";
 const columns = ["Source", "Why", "Useful", "Reason", "Done", "Result"];
 
 function sheet(why: string): OsOutputContent {
-	return {
+	return canonicalizeOutputContent({
 		kind: "sheet",
 		columns,
 		rows: [["https://supplier.example/receipt", why, "", "", "yes", ""]],
-	};
+	});
 }
 
 function output(id: string) {
@@ -311,14 +316,17 @@ it("retains the valid sibling through a pending detail, a query error and a late
 });
 
 it.each([
-	["a non-sheet revision", { kind: "document", blocks: [] }],
+	[
+		"a non-sheet revision",
+		canonicalizeOutputContent({ kind: "document", blocks: [] }),
+	],
 	[
 		"missing required columns",
-		{
+		canonicalizeOutputContent({
 			kind: "sheet",
 			columns: ["Source"],
 			rows: [["https://supplier.example/broken"]],
-		},
+		}),
 	],
 ] satisfies [string, OsOutputContent][])(
 	"preserves sibling provenance with %s and recovers on a new revision",
@@ -376,43 +384,56 @@ it("keeps future deadlines visible and releases scheduled rows on the viewer's c
 	const { client, onUpdate } = harness;
 	client.setQueryData(
 		outputDetailQueryOptions(recoveringId).queryKey,
-		detail(recoveringId, 6, {
-			kind: "sheet",
-			columns: [...columns, "Due at", "Show from"],
-			rows: [
-				[
-					"deadline",
-					"A future deadline stays visible.",
-					"",
-					"",
-					"",
-					"",
-					"2099-10-22",
-					"",
+		detail(
+			recoveringId,
+			6,
+			canonicalizeOutputContent({
+				kind: "sheet",
+				columns: [...columns, "Due at", "Show from"],
+				rows: [
+					[
+						"deadline",
+						"A future deadline stays visible.",
+						"",
+						"",
+						"",
+						"",
+						"2099-10-22",
+						"",
+					],
+					[
+						"today",
+						"Today's scheduled card.",
+						"",
+						"",
+						"",
+						"",
+						"",
+						"2026-10-21",
+					],
+					[
+						"tomorrow",
+						"Tomorrow's scheduled card.",
+						"",
+						"",
+						"",
+						"",
+						"",
+						"2026-10-22",
+					],
+					[
+						"timestamp",
+						"A timestamp on tomorrow's local day.",
+						"",
+						"",
+						"",
+						"",
+						"",
+						"2026-10-21T22:00:00Z",
+					],
 				],
-				["today", "Today's scheduled card.", "", "", "", "", "", "2026-10-21"],
-				[
-					"tomorrow",
-					"Tomorrow's scheduled card.",
-					"",
-					"",
-					"",
-					"",
-					"",
-					"2026-10-22",
-				],
-				[
-					"timestamp",
-					"A timestamp on tomorrow's local day.",
-					"",
-					"",
-					"",
-					"",
-					"",
-					"2026-10-21T22:00:00Z",
-				],
-			],
-		}),
+			}),
+		),
 	);
 	try {
 		await harness.mount();

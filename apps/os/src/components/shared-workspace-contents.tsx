@@ -13,7 +13,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-import { normalizeDocumentContent } from "@tedix/api-contract/utils/os-document";
 import { richTextOutline } from "@/components/document-outline";
 import { OutputContentView } from "@/components/output-content";
 import { SharedFileView } from "@/components/shared-file-view";
@@ -83,9 +82,9 @@ export function SharedWorkspaceContents(props: {
 	const hasDocumentTitle =
 		opened?.status === "ready" &&
 		opened.content.kind === "document" &&
-		richTextOutline(
-			normalizeDocumentContent(opened.content).richText?.content ?? [],
-		).some((heading) => heading.text === opened.file.title.trim());
+		richTextOutline(opened.content.richText.content).some(
+			(heading) => heading.text === opened.file.title.trim(),
+		);
 	const [showNavigation, setShowNavigation] = useState(false);
 	useEffect(() => {
 		if (!opened || opened.status !== "loading") return;

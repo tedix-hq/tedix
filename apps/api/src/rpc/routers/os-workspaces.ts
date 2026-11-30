@@ -17,6 +17,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { installDocument, installOutputEditor } from "./os-editor-blueprints";
+import { upgradeStaleOutputEditor } from "../../services/os-output-editor";
 import { validateAppSource } from "../../services/os-app-validation";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { saveWorkspaceBlueprint } from "./os-blueprint-save";
@@ -351,17 +352,27 @@ const gadgetsCreate = authorOs.gadgets.create.handler(
 );
 
 const gadgetsGet = readOs.gadgets.get.handler(async ({ input, context }) => {
-	const gadget = await requireGadget(
-		context,
-		input.workspaceId,
-		input.gadgetId,
-	);
-	const currentRevision = gadget.currentRevisionId
+	let gadget = await requireGadget(context, input.workspaceId, input.gadgetId);
+	let currentRevision = gadget.currentRevisionId
 		? await getOsGadgetRevision(queryDb(context), {
 				organizationId: gadget.organizationId,
 				revisionId: gadget.currentRevisionId,
 			})
 		: undefined;
+	// A stale Doc, Sheet or Slides editor is brought current before it is
+	// served, wherever the gadget was opened from; anything else answers
+	// with the revision it found.
+	if (currentRevision) {
+		const upgraded = await upgradeStaleOutputEditor(
+			context,
+			gadget,
+			currentRevision,
+		);
+		if (upgraded) {
+			gadget = upgraded.gadget;
+			currentRevision = upgraded.revision;
+		}
+	}
 	return {
 		gadget: mapGadget(gadget),
 		currentRevision: currentRevision

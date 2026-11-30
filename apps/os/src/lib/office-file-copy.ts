@@ -15,7 +15,10 @@ import type {
 	OfficeCell,
 	OfficeFileContent,
 } from "@tedix/api-contract/utils/office-file-read";
-import { projectWorkbook } from "./output-models";
+import {
+	canonicalizeOutputContent,
+	projectWorkbook,
+} from "@tedix/api-contract/utils/os-output-content";
 import { columnLabel } from "./workbook-structure";
 
 export type EditableCopyKind = "document" | "sheet" | "presentation";
@@ -152,12 +155,12 @@ export function editableCopyContent(
 		const blocks = documentBlocks(content);
 		return { kind: "document", blocks, richText: richTextFromBlocks(blocks) };
 	}
-	return {
+	return canonicalizeOutputContent({
 		kind: "presentation",
 		slides: content.slides.slice(0, OS_DECK_MAX_SLIDES).map((slide, index) => ({
 			title: clip(slide.title || `Slide ${index + 1}`, 300),
 			bullets: slide.text.slice(0, 30).map((line) => clip(line, 2_000)),
 			...(slide.notes ? { notes: clip(slide.notes, 4_000) } : {}),
 		})),
-	};
+	});
 }

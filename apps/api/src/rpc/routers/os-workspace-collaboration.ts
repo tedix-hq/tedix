@@ -12,9 +12,10 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	OsAppDraftContentSchema,
 	OsGadgetManifestSchema,
-	OsOutputContentSchema,
+	OsOutputContentInputSchema,
 	parseStoredOsBlueprintDefinition,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	getOsBlueprint,
 	getOsBlueprintRevision,
@@ -140,14 +141,16 @@ async function validateProposalContent(
 	if (output.workspaceId !== proposal.workspaceId) {
 		throw createError(ErrorCodes.NOT_FOUND, "OS output not found in workspace");
 	}
-	const parsed = OsOutputContentSchema.parse(content);
+	// Proposal bodies are drafts; they take the stored shape when a proposal
+	// is accepted into a revision.
+	const parsed = OsOutputContentInputSchema.parse(content);
 	if (parsed.kind !== output.kind) {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			`Proposal body is ${parsed.kind} but the output is ${output.kind}`,
 		);
 	}
-	return parsed;
+	return canonicalizeOutputContent(parsed);
 }
 
 const collaborationList = readOs.collaboration.list.handler(

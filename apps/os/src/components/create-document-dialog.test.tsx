@@ -9,7 +9,10 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import {
+	OsOutputContentInputSchema,
+	OsOutputContentSchema,
+} from "@tedix/api-contract/schemas/os-workspaces";
 
 const api = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -131,8 +134,9 @@ describe("document creation", () => {
 				content: { kind },
 			});
 			expect(
-				OsOutputContentSchema.safeParse(api.create.mock.calls[0]![0].content)
-					.success,
+				OsOutputContentInputSchema.safeParse(
+					api.create.mock.calls[0]![0].content,
+				).success,
 			).toBe(true);
 			expect(api.install).toHaveBeenCalledWith(
 				{ workspaceId: WORKSPACE_ID, outputId: output.id, kind },
@@ -218,7 +222,11 @@ describe("document creation", () => {
 				kind: "document",
 				title: "Untitled document",
 				workspaceId: WORKSPACE_ID,
-				content: { kind: "document", blocks: [] },
+				content: {
+					kind: "document",
+					blocks: [],
+					richText: { type: "doc", content: [] },
+				},
 			},
 			expect.anything(),
 		);

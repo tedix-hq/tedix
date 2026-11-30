@@ -9,6 +9,7 @@ import {
 } from "./app-runtime-draft-store";
 import type { AppRuntimeDraft } from "@/lib/app-runtime-host";
 import { publishOutputRevisionNotice } from "@/lib/output-revision-notices";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	canvasOutputsQueryOptions,
 	workspaceResourcesQueryOptions,
@@ -64,7 +65,7 @@ function setup(read: string) {
 		currentRevision: {
 			revision: 7,
 			id: "revision",
-			content: { kind: "document", blocks: [] },
+			content: canonicalizeOutputContent({ kind: "document", blocks: [] }),
 		},
 	};
 	client.setQueryData<unknown>(resourcesKey, {
@@ -134,7 +135,7 @@ function setup(read: string) {
 	const draftKey = `${workspaceId}:${gadgetId}:app-revision:${outputId}`;
 	drafts!.set(draftKey, {
 		revision: 7,
-		content: { kind: "document", blocks: [] },
+		content: canonicalizeOutputContent({ kind: "document", blocks: [] }),
 	});
 	cleanups.push(() => {
 		act(() => root.unmount());
@@ -316,7 +317,7 @@ describe.each(["readDocument", "readSheet", "readPresentation"])(
 			const fetched = vi.spyOn(view.client, "fetchQuery");
 			const patch = {
 				kind: "document",
-				ops: [{ op: "set", path: ["blocks"], value: [] }],
+				ops: [{ op: "set", path: ["richText", "content"], value: [] }],
 			};
 			let answer: unknown;
 			await settle(() => {
@@ -423,7 +424,7 @@ describe.each(["readDocument", "readSheet", "readPresentation"])(
 					baseRevision: 7,
 					patch: {
 						kind: "document",
-						ops: [{ op: "set", path: ["blocks"], value: [] }],
+						ops: [{ op: "set", path: ["richText", "content"], value: [] }],
 					},
 				});
 			});

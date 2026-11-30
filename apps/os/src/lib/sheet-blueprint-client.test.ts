@@ -6,7 +6,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { SHEET_SERVER_SOURCE } from "@tedix/api-contract/assets/sheet-blueprint";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
-import { normalizeSheetContent, projectWorkbook } from "./output-models";
+import {
+	projectWorkbook,
+	workbookFromProjection,
+} from "@tedix/api-contract/utils/os-output-content";
 import { evaluateWorkbook } from "./workbook-formulas";
 import {
 	mountSheetClient,
@@ -24,8 +27,12 @@ afterEach(async () => {
 
 async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
 	document.body.innerHTML = '<div id="app"></div>';
-	const calculate = (content: Sheet) =>
-		projectWorkbook(evaluateWorkbook(normalizeSheetContent(content).workbook!));
+	const calculate = (
+		content: Omit<Sheet, "workbook"> & { workbook?: Sheet["workbook"] },
+	): Sheet =>
+		projectWorkbook(
+			evaluateWorkbook(content.workbook ?? workbookFromProjection(content)),
+		);
 	let saved = calculate({
 		kind: "sheet",
 		columns: ["Amount", "Rate", "Total"],

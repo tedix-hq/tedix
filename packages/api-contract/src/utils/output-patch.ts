@@ -421,6 +421,12 @@ export function applyOutputPatch<T extends OsOutputContent>(
 		throw new OutputPatchError(
 			`The patch is for a ${patch.kind} but the file is a ${content.kind}`,
 		);
+	const derived = derivedKeys(content);
+	for (const op of patch.ops)
+		if (typeof op.path[0] === "string" && derived.includes(op.path[0]))
+			throw new OutputPatchError(
+				`The patch addresses "${op.path[0]}", a copy rebuilt from the file's body; patch the body instead`,
+			);
 	let next = content as unknown as Json;
 	for (const op of patch.ops) next = applyOp(next, op);
 	return projectOutputContent(next as unknown as T, options);

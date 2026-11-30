@@ -18,7 +18,11 @@ import {
 	type ChangeRecord,
 	type ComplianceAdapter,
 } from "@tedix/agent-governance/types";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import {
+	OsOutputContentInputSchema,
+	type OsOutputContent,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type {
 	OutputDetail,
 	OutputSummary,
@@ -306,7 +310,9 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 				);
 			const output: OutputDetail = {
 				...current,
-				content: input.content,
+				content: canonicalizeOutputContent(
+					OsOutputContentInputSchema.parse(input.content),
+				),
 				kind: input.content.kind as OutputDetail["kind"],
 				revision: current.revision + 1,
 				revisionId: null,
@@ -335,7 +341,9 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 				revision: 1,
 				revisionId: null,
 				updatedAt: new Date().toISOString(),
-				content: input.content,
+				content: canonicalizeOutputContent(
+					OsOutputContentInputSchema.parse(input.content),
+				),
 			};
 			capture.writes.push({ op: "create", outputId: output.id, output });
 			return { ...output, staged: STAGED_NOTE } as OutputDetail;

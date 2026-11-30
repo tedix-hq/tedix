@@ -4,6 +4,8 @@ import {
 	diffOutputContent,
 	type OutputPatch,
 } from "@tedix/api-contract/utils/output-patch";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { projectSheet } from "@tedix/api-contract/utils/output-merge";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	createOutputSync,
@@ -14,11 +16,12 @@ import {
 type Sheet = Extract<OsOutputContent, { kind: "sheet" }>;
 type Saved = SyncedOutput<Sheet> & { output: { id: string; title: string } };
 
-const sheet = (...values: (string | null)[]): Sheet => ({
-	kind: "sheet",
-	columns: ["A"],
-	rows: values.map((value) => [value]),
-});
+const sheet = (...values: (string | null)[]): Sheet =>
+	canonicalizeOutputContent({
+		kind: "sheet",
+		columns: ["A"],
+		rows: values.map((value) => [value]),
+	}) as Sheet;
 
 /** A server holding numbered revisions, and a host that speaks for it. */
 function server(first: Sheet) {
@@ -44,7 +47,13 @@ function server(first: Sheet) {
 			// The server may store more than was sent; here, a trailing mark.
 			const stored: Sheet =
 				sent.rows.length > 2
-					? { ...sent, rows: [...sent.rows, ["stored"]] }
+					? (() => {
+							const workbook = structuredClone(sent.workbook);
+							workbook.sheets[0]!.rows.push([
+								{ input: "stored", value: "stored" },
+							]);
+							return { ...sent, workbook, ...projectSheet(workbook) };
+						})()
 					: sent;
 			revisions.set(++current, stored);
 			return {
@@ -96,7 +105,34 @@ describe("editor file sync", () => {
 					baseRevision: 1,
 					patch: {
 						kind: "sheet",
-						ops: [{ op: "set", path: ["rows", 1, 0], value: "B" }],
+						ops: [
+							{
+								op: "set",
+								path: [
+									"workbook",
+									"sheets",
+									{ id: "sheet-1" },
+									"rows",
+									1,
+									0,
+									"input",
+								],
+								value: "B",
+							},
+							{
+								op: "set",
+								path: [
+									"workbook",
+									"sheets",
+									{ id: "sheet-1" },
+									"rows",
+									1,
+									0,
+									"value",
+								],
+								value: "B",
+							},
+						],
 					},
 				},
 			],
@@ -107,7 +143,14 @@ describe("editor file sync", () => {
 		await sync.save(sheet("a", "B", "c"), 2, host.readFull);
 		expect(host.calls("outputs.patch")[1]![1]).toMatchObject({
 			baseRevision: 2,
-			patch: { ops: [{ op: "splice", path: ["rows"] }] },
+			patch: {
+				ops: [
+					{
+						op: "splice",
+						path: ["workbook", "sheets", { id: "sheet-1" }, "rows"],
+					},
+				],
+			},
 		});
 		expect(host.readFull).toHaveBeenCalledTimes(1);
 		// A save someone asked for says so; the editor's own saves do not.
@@ -212,7 +255,34 @@ describe("editor file sync", () => {
 			baseRevision: 1,
 			patch: {
 				kind: "sheet",
-				ops: [{ op: "set", path: ["rows", 0, 0], value: "mine" }],
+				ops: [
+					{
+						op: "set",
+						path: [
+							"workbook",
+							"sheets",
+							{ id: "sheet-1" },
+							"rows",
+							0,
+							0,
+							"input",
+						],
+						value: "mine",
+					},
+					{
+						op: "set",
+						path: [
+							"workbook",
+							"sheets",
+							{ id: "sheet-1" },
+							"rows",
+							0,
+							0,
+							"value",
+						],
+						value: "mine",
+					},
+				],
 			},
 		});
 	});

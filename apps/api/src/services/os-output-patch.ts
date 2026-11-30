@@ -13,10 +13,7 @@ import type {
 	OsOutputContent,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
-import {
-	blocksFromRichText,
-	normalizeDocumentContent,
-} from "@tedix/api-contract/utils/os-document";
+import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
 import { OS_OUTPUT_AUTOSAVE_NOTE } from "@tedix/api-contract/utils/os-output-limits";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
@@ -63,18 +60,11 @@ export const OUTPUT_PROJECTIONS = {
 	presentationSlides: projectPresentationDeck,
 };
 
-/**
- * Stored content as the editors hold it. A document written before the rich
- * editor carries only blocks; its rich body is derived here exactly as the
- * editor's host derives it, so a patch made in the editor fits.
- */
+/** Stored content as the editors hold it: the one canonical content shape. */
 export function editableStoredContent(
 	row: OsOutputRevisionRow,
 ): OsOutputContent {
-	const content = OsOutputContentSchema.parse(JSON.parse(row.content));
-	return content.kind === "document" && !content.file && content.blocks.length
-		? normalizeDocumentContent(content)
-		: content;
+	return OsOutputContentSchema.parse(JSON.parse(row.content));
 }
 
 /** Saves that lost the write to a concurrent save are applied again this often. */

@@ -29,7 +29,6 @@ import {
 	MAX_INDENT,
 	safeImageSource,
 } from "@/lib/output-models";
-import { normalizeDocumentContent } from "@tedix/api-contract/utils/os-document";
 import { WorkbookView } from "@/components/sheet-read-view";
 import { LoadingArea } from "@/components/loading-area";
 
@@ -452,7 +451,7 @@ function RichDocumentView({
 	content: Extract<OsOutputContent, { kind: "document" }>;
 	onEdit?: () => void;
 }) {
-	const document = normalizeDocumentContent(content).richText!;
+	const document = content.richText;
 	const [article, setArticle] = useState<HTMLElement | null>(null);
 	const outline = useMemo(
 		() => richTextOutline(document.content),

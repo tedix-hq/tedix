@@ -3,6 +3,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { DECISION_DECK_EXAMPLES } from "../../dev/decision-deck-fixture";
 import {
 	laneHoldDecision,
@@ -294,13 +295,13 @@ it("opens a cited slide in one click without answering the decision", async () =
 					createdById: "author",
 					createdAt: "2026-11-22T10:00:00Z",
 					outputId: id,
-					content: {
+					content: canonicalizeOutputContent({
 						kind: "presentation",
 						slides: [
 							{ title: "Cover", bullets: [] },
 							{ title: "Partner review", bullets: ["Check the local notes."] },
 						],
-					},
+					}),
 				},
 			],
 		},

@@ -9,6 +9,7 @@ import {
 	OsGadgetManifestSchema,
 	OsOutputContentSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 
 export async function readSavedToday(
 	db: DbClient,
@@ -56,7 +57,9 @@ export async function readSavedToday(
 		)
 			return null;
 	}
-	const parsed = OsOutputContentSchema.safeParse(JSON.parse(revision.content));
+	const parsed = OsOutputContentSchema.safeParse(
+		canonicalizeStoredOutputContent(JSON.parse(revision.content)).content,
+	);
 	if (!parsed.success || parsed.data.kind !== "document") return null;
 	const blocks = parsed.data.blocks;
 	const paragraphs = blocks.filter((b) => b.type === "paragraph");

@@ -1114,6 +1114,7 @@ describe("workspace file readable text", () => {
 		expect(output.currentRevision.content).toEqual({
 			kind: "document",
 			blocks: [],
+			richText: { type: "doc", content: [] },
 			file: { workspaceId: W, resourceId: ticket.resourceId },
 		});
 	});

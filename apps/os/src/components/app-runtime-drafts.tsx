@@ -447,6 +447,7 @@ function AppDraftCard({
 							gadget={gadget}
 							manifest={content.manifest}
 							revision={proposal.baseRevision}
+							draftScopeId={proposal.id}
 							files={content.files}
 							callServer={callServer}
 							title={`${gadget.name} · ${title}`}

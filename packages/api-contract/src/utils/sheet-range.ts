@@ -29,43 +29,41 @@ export function applySheetRange(
 			target[startColumn + columnOffset] = cell;
 		}
 	}
-	const workbook = content.workbook
-		? {
-				...content.workbook,
-				sheets: content.workbook.sheets.map((sheet) => {
-					if (sheet.id !== content.workbook?.activeSheetId) return sheet;
-					const richRows = sheet.rows.map((row) => [...row]);
-					while (richRows.length < endRow) {
-						richRows.push(
-							Array.from({ length: sheet.columns.length }, () => ({
-								input: "",
-								value: null,
-							})),
-						);
-					}
-					for (const [rowOffset, sourceRow] of cells.entries()) {
-						const target = richRows[startRow + rowOffset]!;
-						while (target.length < startColumn) {
-							target.push({ input: "", value: null });
-						}
-						for (const [columnOffset, cell] of sourceRow.entries()) {
-							const index = startColumn + columnOffset;
-							const previous = target[index];
-							target[index] = {
-								input: cell === null ? "" : String(cell),
-								value: cell,
-								...(previous?.format ? { format: previous.format } : {}),
-							};
-						}
-					}
-					return { ...sheet, rows: richRows };
-				}),
+	const workbook = {
+		...content.workbook,
+		sheets: content.workbook.sheets.map((sheet) => {
+			if (sheet.id !== content.workbook.activeSheetId) return sheet;
+			const richRows = sheet.rows.map((row) => [...row]);
+			while (richRows.length < endRow) {
+				richRows.push(
+					Array.from({ length: sheet.columns.length }, () => ({
+						input: "",
+						value: null,
+					})),
+				);
 			}
-		: undefined;
+			for (const [rowOffset, sourceRow] of cells.entries()) {
+				const target = richRows[startRow + rowOffset]!;
+				while (target.length < startColumn) {
+					target.push({ input: "", value: null });
+				}
+				for (const [columnOffset, cell] of sourceRow.entries()) {
+					const index = startColumn + columnOffset;
+					const previous = target[index];
+					target[index] = {
+						input: cell === null ? "" : String(cell),
+						value: cell,
+						...(previous?.format ? { format: previous.format } : {}),
+					};
+				}
+			}
+			return { ...sheet, rows: richRows };
+		}),
+	};
 	return {
 		kind: "sheet" as const,
 		columns: content.columns,
 		rows,
-		...(workbook ? { workbook } : {}),
+		workbook,
 	};
 }

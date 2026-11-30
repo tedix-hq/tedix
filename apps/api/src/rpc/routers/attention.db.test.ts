@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "../../../../../packages/db/src/test/migrated-sqlite";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { attentionContractRouter } from "./attention";
@@ -113,13 +114,15 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 		const body = await storeOutputRevisionBody(
 			r2Bucket,
 			orgId,
-			JSON.stringify({
-				kind: "sheet",
-				columns: ["Type", "Source", "Why", "Useful", "Reason", "Done"],
-				rows: [
-					["opportunity", "A conversation", "Worth reviewing", "", "", ""],
-				],
-			}),
+			JSON.stringify(
+				canonicalizeOutputContent({
+					kind: "sheet",
+					columns: ["Type", "Source", "Why", "Useful", "Reason", "Done"],
+					rows: [
+						["opportunity", "A conversation", "Worth reviewing", "", "", ""],
+					],
+				}),
+			),
 		);
 		store.objectSql
 			.prepare(

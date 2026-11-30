@@ -1,6 +1,7 @@
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import type { RevisionRef, UndoPlan } from "@tedix/agent-governance/types";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { applyPresentationPatch } from "@tedix/api-contract/utils/presentation-patch";
 import type { BindingDeps } from "./bindings";
 import type { OutputDetail } from "./data-port";
@@ -20,7 +21,9 @@ export function buildPresentationBinding(deps: BindingDeps) {
 			content: unknown;
 		}) => {
 			await read(input);
-			const content = OsOutputContentSchema.parse(input.content);
+			const content = canonicalizeOutputContent(
+				OsOutputContentInputSchema.parse(input.content),
+			);
 			if (content.kind !== "presentation")
 				throw new Error("Expected presentation content");
 			return deps.data.reviseOutput({

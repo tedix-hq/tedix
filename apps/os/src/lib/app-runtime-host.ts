@@ -26,7 +26,7 @@ import {
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import {
-	OsOutputContentSchema,
+	OsOutputContentInputSchema,
 	OsOutputExportFormatSchema,
 	type OsOutputExportFormat,
 } from "@tedix/api-contract/schemas/os-workspaces";
@@ -35,8 +35,10 @@ import {
 	type OsOutputContentPatch,
 } from "@tedix/api-contract/schemas/os-output-patch";
 import { evaluateWorkbook } from "./workbook-formulas";
-import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
-import { normalizeSheetContent, projectWorkbook } from "./output-models";
+import {
+	canonicalizeOutputContent,
+	projectWorkbook,
+} from "@tedix/api-contract/utils/os-output-content";
 import {
 	APP_RUNTIME_THEME_METHOD,
 	APP_RUNTIME_THEME_PLACEHOLDER,
@@ -386,7 +388,10 @@ export async function handleAppRuntimeCall(
 				: await boundOutputId(deps, args.slot);
 			if (!outputId || outputId !== args.outputId)
 				return { ok: false, error: "slot_unbound" };
-			const key = `${context.workspaceId}:${context.gadget.id}:${deps.appRevisionId ?? context.gadget.revision}:${outputId}`;
+			// A draft of the bound file belongs to the gadget, not to one app
+			// code revision: a live editor upgraded by the server must still
+			// find the unsaved changes it wrote before the upgrade.
+			const key = `${context.workspaceId}:${context.gadget.id}:${deps.appRevisionId ?? "current"}:${outputId}`;
 			if (
 				!appRuntimePermission({
 					role: context.role,
@@ -430,26 +435,27 @@ export async function handleAppRuntimeCall(
 			if (!Number.isInteger(args.revision) || Number(args.revision) < 1)
 				return { ok: false, error: "bad_arguments" };
 			if (tooLarge(args.content)) return { ok: false, error: "too_large" };
-			const content = OsOutputContentSchema.safeParse(args.content);
+			const content = OsOutputContentInputSchema.safeParse(args.content);
 			if (!content.success) return { ok: false, error: "bad_arguments" };
 			deps.drafts.set(key, {
 				revision: Number(args.revision),
-				content: content.data,
+				content: canonicalizeOutputContent(content.data),
 			});
 			return { ok: true, value: null };
 		}
 		case "sheet.evaluate": {
 			if (context.role === "viewer")
 				return { ok: false, error: "not_permitted" };
-			const parsed = OsOutputContentSchema.safeParse(
+			const parsed = OsOutputContentInputSchema.safeParse(
 				isRecord(args) ? args.content : null,
 			);
-			if (!parsed.success || parsed.data.kind !== "sheet")
+			if (!parsed.success) return { ok: false, error: "bad_arguments" };
+			const content = canonicalizeOutputContent(parsed.data);
+			if (content.kind !== "sheet")
 				return { ok: false, error: "bad_arguments" };
-			const content = normalizeSheetContent(parsed.data);
 			return {
 				ok: true,
-				value: projectWorkbook(evaluateWorkbook(content.workbook!)),
+				value: projectWorkbook(evaluateWorkbook(content.workbook)),
 			};
 		}
 		case "outputs.replace": {
@@ -461,7 +467,7 @@ export async function handleAppRuntimeCall(
 			)
 				return { ok: false, error: "bad_arguments" };
 			if (tooLarge(args.content)) return { ok: false, error: "too_large" };
-			const content = OsOutputContentSchema.safeParse(args.content);
+			const content = OsOutputContentInputSchema.safeParse(args.content);
 			if (!content.success) return { ok: false, error: "bad_arguments" };
 			const permission = appRuntimePermission({
 				role: context.role,
@@ -479,7 +485,7 @@ export async function handleAppRuntimeCall(
 				value = await deps.replaceOutput({
 					workspaceId: context.workspaceId,
 					outputId,
-					content: content.data,
+					content: canonicalizeOutputContent(content.data),
 					expectedRevision: Number(args.expectedRevision),
 				});
 			} catch (error) {
@@ -1222,26 +1228,4 @@ ${APP_RUNTIME_TRANSLATION_SCRIPT}
 </script>
 <script type="module">
 `;
-}
-
-/**
- * Documents written before the rich editor existed carry only blocks. The Doc
- * gadget edits rich text, so the host derives it from the blocks when a
- * revision is read. The saved revision is not changed until someone saves.
- */
-export function withEditableRichText<T extends { content: OsOutputContent }>(
-	revision: T,
-): T {
-	const content = revision.content;
-	if (
-		content.kind !== "document" ||
-		content.richText ||
-		content.file ||
-		content.blocks.length === 0
-	)
-		return revision;
-	return {
-		...revision,
-		content: { ...content, richText: richTextFromBlocks(content.blocks) },
-	};
 }

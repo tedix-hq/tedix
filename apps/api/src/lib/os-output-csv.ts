@@ -18,7 +18,7 @@ export async function buildOsSheetCsv(
 	extension: "csv" | "zip";
 	contentType: string;
 }> {
-	let sheets = content.workbook?.sheets.map((sheet) => ({
+	let sheets = content.workbook.sheets.map((sheet) => ({
 		id: sheet.id,
 		name: sheet.name,
 		rows: [
@@ -27,7 +27,7 @@ export async function buildOsSheetCsv(
 				sheet.columns.map((_, index) => row[index]?.value ?? null),
 			),
 		],
-	})) ?? [{ id: "", name: "Sheet1", rows: [content.columns, ...content.rows] }];
+	}));
 	if (sheetId) sheets = sheets.filter((sheet) => sheet.id === sheetId);
 	if (sheets.length === 1)
 		return {
