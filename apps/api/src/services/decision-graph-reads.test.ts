@@ -148,10 +148,15 @@ describe("graph-backed Deck ranking", () => {
 		expect(explainChain(contexts.get("card-a")!)).not.toContain("wait on this");
 	});
 
-	it("gives up on a slow graph read", async () => {
-		const slow = createDecisionGraphReaderFrom(() => new Promise(() => {}), 10);
+	it("gives up on a slow graph read and aborts its signal", async () => {
+		let seenSignal: AbortSignal | undefined;
+		const slow = createDecisionGraphReaderFrom((_query, _params, signal) => {
+			seenSignal = signal;
+			return new Promise(() => {});
+		}, 10);
 		await expect(slow.blocksReach("org-1", [{ id: "card-a" }])).rejects.toThrow(
 			"timed out",
 		);
+		expect(seenSignal?.aborted).toBe(true);
 	});
 });

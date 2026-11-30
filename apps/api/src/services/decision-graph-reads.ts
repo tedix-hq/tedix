@@ -23,7 +23,7 @@ import {
 } from "../integrations/graph-db/queries/decision-graph";
 
 /** Graph reads give up after this long; the Deck must never wait on them. */
-export const DECISION_GRAPH_READ_TIMEOUT_MS = 1_500;
+export const DECISION_GRAPH_READ_TIMEOUT_MS = 400;
 /** Cards per Cypher call. */
 const CARDS_PER_READ = 100;
 
@@ -47,17 +47,24 @@ export type DecisionGraphReader = {
 type RunCypher = (
 	query: string,
 	params: Record<string, unknown>,
+	signal?: AbortSignal,
 ) => Promise<Record<string, unknown>[]>;
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+function withTimeout<T>(
+	fn: (signal: AbortSignal) => Promise<T>,
+	ms: number,
+): Promise<T> {
+	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<never>((_, reject) => {
-		timer = setTimeout(
-			() => reject(new Error("decision graph read timed out")),
-			ms,
-		);
+		timer = setTimeout(() => {
+			controller.abort();
+			reject(new Error("decision graph read timed out"));
+		}, ms);
 	});
-	return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+	return Promise.race([fn(controller.signal), timeout]).finally(() =>
+		clearTimeout(timer),
+	);
 }
 
 /** Which of these Work ids D1 records as completed or cancelled. */
@@ -106,18 +113,23 @@ export function createDecisionGraphReaderFrom(
 			for (let offset = 0; offset < cards.length; offset += CARDS_PER_READ) {
 				const page = cards.slice(offset, offset + CARDS_PER_READ);
 				const rows = await withTimeout(
-					run(blocksReachQuery().query, {
-						orgId,
-						cards: page.map((card) => ({
-							id: card.id,
-							keys: [
-								decisionNodeKey("deck_card", card.id),
-								...(card.workItemId
-									? [decisionNodeKey("work_item", card.workItemId)]
-									: []),
-							],
-						})),
-					}),
+					(signal) =>
+						run(
+							blocksReachQuery().query,
+							{
+								orgId,
+								cards: page.map((card) => ({
+									id: card.id,
+									keys: [
+										decisionNodeKey("deck_card", card.id),
+										...(card.workItemId
+											? [decisionNodeKey("work_item", card.workItemId)]
+											: []),
+									],
+								})),
+							},
+							signal,
+						),
 					timeoutMs,
 				);
 				const workIds = rows.flatMap((row) =>
@@ -144,10 +156,15 @@ export function createDecisionGraphReaderFrom(
 			const communities = new Map<string, string[]>();
 			for (let offset = 0; offset < cardIds.length; offset += CARDS_PER_READ) {
 				const rows = await withTimeout(
-					run(duplicateCommunityQuery().query, {
-						orgId,
-						cardIds: cardIds.slice(offset, offset + CARDS_PER_READ),
-					}),
+					(signal) =>
+						run(
+							duplicateCommunityQuery().query,
+							{
+								orgId,
+								cardIds: cardIds.slice(offset, offset + CARDS_PER_READ),
+							},
+							signal,
+						),
 					timeoutMs,
 				);
 				for (const row of rows) {
@@ -173,7 +190,7 @@ export function createDecisionGraphReader(
 ): DecisionGraphReader | null {
 	if (!env || !getGraphDbSecrets(env)) return null;
 	return createDecisionGraphReaderFrom(
-		(query, params) => runCypherWithParams(env, query, params),
+		(query, params, signal) => runCypherWithParams(env, query, params, signal),
 		DECISION_GRAPH_READ_TIMEOUT_MS,
 		db ? (orgId, ids) => terminalWorkItemIds(db, orgId, ids) : undefined,
 	);

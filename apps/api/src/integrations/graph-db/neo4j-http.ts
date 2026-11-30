@@ -66,6 +66,7 @@ export async function runQuery(
 	http: HttpClient,
 	cypher: string,
 	params: Record<string, unknown> = {},
+	signal?: AbortSignal,
 ): Promise<Record<string, unknown>[]> {
 	// Convert undefined values to null — JSON.stringify strips undefined keys,
 	// but Neo4j Query API expects all referenced $params to be present.
@@ -83,6 +84,7 @@ export async function runQuery(
 		method: "POST",
 		headers: http.headers,
 		body,
+		...(signal ? { signal } : {}),
 	});
 
 	if (!res.ok) {
@@ -146,9 +148,10 @@ export async function runCypherWithParams(
 	config: GraphDbConfig,
 	cypher: string,
 	params: Record<string, unknown>,
+	signal?: AbortSignal,
 ): Promise<Record<string, unknown>[]> {
 	const http = createHttpClient(config);
-	return runQuery(http, cypher, params);
+	return runQuery(http, cypher, params, signal);
 }
 
 export function createQueryRunner(http: HttpClient) {

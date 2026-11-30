@@ -90,7 +90,12 @@ import {
 	mapOsOutputRevisionRow,
 	mapOsOutputRevisionMetadata,
 	mapOsOutputRow,
+	outputLibraryRowsFromIndex,
 } from "../../services/os-output-library";
+import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
+import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspaces";
+import { listWorkspaceOutputIndexSheets } from "@tedix/db/queries/workspace-feed/read";
 import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,
@@ -561,44 +566,95 @@ const outputsHistory = readOs.outputs.history.handler(
 	},
 );
 
-/** Reuse an already-authorized workspace to list sheets without background projection repairs. */
+/**
+ * Reuse already-authorized workspaces to list current sheets from
+ * `workspace_output_index` in one batched core query without waking
+ * WorkspaceDO objects.
+ */
 export async function listVisibleWorkspaceSheets(
 	context: BaseContext,
-	workspace: {
+	workspaces: readonly {
 		id: string;
 		organizationId: string;
 		visibility: "org" | "private";
 		ownerUserId: string | null;
-	},
+	}[],
 	limit = 200,
 ) {
 	const organizationId = requireOrgId(context);
-	if (workspace.organizationId !== organizationId)
-		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
 	const viewer = await resolveOsWorkspaceViewer(context);
-	const rows = await listOsOutputs(
+	const visibleIds: string[] = [];
+	for (const workspace of workspaces) {
+		if (workspace.organizationId !== organizationId)
+			throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+		if (isOsWorkspaceVisibleTo(workspace, viewer))
+			visibleIds.push(workspace.id);
+	}
+	const indexed = await listWorkspaceOutputIndexSheets(
 		queryDb(context),
-		{ workspaceId: workspace.id, organizationId },
-		viewer,
-		{ kind: "sheet", limit: limit + 1, repairProjections: false },
-		workspace,
+		{ organizationId, workspaceIds: visibleIds },
+		limit,
 	);
-	return {
-		items: rows.slice(0, limit).map(mapOsOutputRow),
-		truncated: rows.length > limit,
-	};
+	const byWorkspace = new Map<
+		string,
+		{
+			items: OsOutput[];
+			revisions: Map<string, OsOutputRevisionMetadataRow>;
+			truncated: boolean;
+		}
+	>();
+	for (const workspaceId of visibleIds) {
+		const entry = indexed.get(workspaceId) ?? { items: [], truncated: false };
+		const items: OsOutput[] = [];
+		const revisions = new Map<string, OsOutputRevisionMetadataRow>();
+		for (const row of entry.items) {
+			const mapped = outputLibraryRowsFromIndex({
+				index: row,
+				uploadedFile: null,
+				workspace: null,
+			});
+			items.push(mapOsOutputRow(mapped.output));
+			revisions.set(mapped.output.id, mapped.revision);
+		}
+		byWorkspace.set(workspaceId, {
+			items,
+			revisions,
+			truncated: entry.truncated,
+		});
+	}
+	return byWorkspace;
 }
 
-/** Reuse a caller-authorized inventory row; source access is still checked on its revision. */
+/**
+ * Reuse a caller-authorized inventory row; source access is still checked on
+ * its revision. When an indexed revision row with an R2 pointer is supplied,
+ * hydrate its immutable body directly from R2 without waking WorkspaceDO.
+ */
 export async function readVisibleOutputRevision(
 	context: BaseContext,
 	output: Pick<
 		OsOutput,
 		"id" | "organizationId" | "workspaceId" | "currentRevisionId"
 	>,
+	indexedRevision?: OsOutputRevisionMetadataRow,
 ) {
 	if (output.organizationId !== requireOrgId(context) || !output.workspaceId)
 		throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+	if (
+		indexedRevision &&
+		indexedRevision.organizationId === output.organizationId &&
+		indexedRevision.outputId === output.id &&
+		indexedRevision.id === output.currentRevisionId
+	) {
+		await requireDerivedRevisionAccess(context, indexedRevision);
+		if (indexedRevision.bodyR2Key && indexedRevision.contentSha256) {
+			const hydrated = await hydrateOutputRevision(
+				{ ...indexedRevision, content: "" },
+				context.env?.R2_BUCKET,
+			);
+			return mapOsOutputRevisionRow(hydrated);
+		}
+	}
 	const currentRevision = await getOsOutputRevision(queryDb(context), {
 		organizationId: output.organizationId,
 		workspaceId: output.workspaceId,

@@ -155,24 +155,42 @@ export const attentionContractRouter = os.router({
 			});
 			return status;
 		});
-		let visible = cards.slice(0, input.limit);
+		const rawVisible = cards.slice(0, input.limit);
+		let visible = rawVisible;
 		const { prepareDeckCardFaces, storedDeckCardFaces } =
 			await import("../../services/deck-card-face");
 		const facesStarted = performance.now();
 		if (input.presentation !== "stored") {
-			const preparation = prepareDeckCardFaces(context, visible, model).finally(
-				() => {
+			if (context.waitUntil) {
+				visible = await storedDeckCardFaces(rawVisible);
+				context.waitUntil(
+					// Defer face preparation past the response turn so its CPU and
+					// DB work do not stall HTTP serialization or inflate core_store_scope.
+					new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+						const prepareStarted = performance.now();
+						return prepareDeckCardFaces(context, rawVisible, model).finally(
+							() => {
+								console.info("deck_read_phase", {
+									event: "deck_prepare_faces",
+									durationMs: performance.now() - prepareStarted,
+								});
+							},
+						);
+					}),
+				);
+			} else {
+				visible = await prepareDeckCardFaces(
+					context,
+					rawVisible,
+					model,
+				).finally(() => {
 					console.info("deck_read_phase", {
 						event: "deck_prepare_faces",
 						durationMs: performance.now() - facesStarted,
 					});
-				},
-			);
-			if (context.waitUntil) {
-				context.waitUntil(preparation);
-				visible = await storedDeckCardFaces(visible);
-			} else visible = await preparation;
-		} else visible = await storedDeckCardFaces(visible);
+				});
+			}
+		} else visible = await storedDeckCardFaces(rawVisible);
 		const facesMs = performance.now() - facesStarted;
 		const status = await pipeline;
 		console.info("deck_read", {

@@ -220,34 +220,34 @@ async function factoryCards(
 	const workspaces = [
 		...new Set(sources.map((source) => source.workspaceId)),
 	].filter((id) => visible.has(id));
-	const inventories = new Map(
-		await Promise.all(
-			workspaces.map(async (workspaceId) => {
-				const outputs = await listVisibleWorkspaceSheets(
-					context,
-					visible.get(workspaceId)!,
-					200,
-				);
-				complete &&= !outputs.truncated;
-				return [workspaceId, outputs.items] as const;
-			}),
-		),
+	const visibleWorkspaces = workspaces.map((id) => visible.get(id)!);
+	const inventories = await listVisibleWorkspaceSheets(
+		context,
+		visibleWorkspaces,
+		200,
 	);
+	for (const entry of inventories.values()) complete &&= !entry.truncated;
 	// Configured sources win when multiple bindings select the same sheet.
 	const selected = new Set<string>();
 	const groups = await Promise.all(
 		sources.flatMap((source, sourceIndex) =>
-			cardSheetsForSource(source, inventories.get(source.workspaceId) ?? [])
+			cardSheetsForSource(
+				source,
+				inventories.get(source.workspaceId)?.items ?? [],
+			)
 				.filter((sheet) => {
 					if (selected.has(sheet.id)) return false;
 					selected.add(sheet.id);
 					return true;
 				})
 				.map(async (sheet) => {
-					const output = inventories
-						.get(source.workspaceId)!
-						.find((row) => row.id === sheet.id)!;
-					const revision = await readVisibleOutputRevision(context, output);
+					const entry = inventories.get(source.workspaceId)!;
+					const output = entry.items.find((row) => row.id === sheet.id)!;
+					const revision = await readVisibleOutputRevision(
+						context,
+						output,
+						entry.revisions?.get(output.id),
+					);
 					const body = revision.content;
 					if (body.kind !== "sheet")
 						throw createError(

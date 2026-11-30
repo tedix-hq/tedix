@@ -230,6 +230,65 @@ export async function listWorkspaceOutputLibrary(
 	}));
 }
 
+/**
+ * Current sheet rows from `workspace_output_index` for already-authorized
+ * workspaces, pipelined in one `db.batch` so org-level readers (such as the
+ * Decision Deck) never wake cold WorkspaceDO objects.
+ */
+export async function listWorkspaceOutputIndexSheets(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		workspaceIds: readonly string[];
+	},
+	limitPerWorkspace = 200,
+): Promise<
+	Map<string, { items: WorkspaceOutputIndexRow[]; truncated: boolean }>
+> {
+	const uniqueIds = [...new Set(params.workspaceIds)];
+	const result = new Map<
+		string,
+		{ items: WorkspaceOutputIndexRow[]; truncated: boolean }
+	>();
+	if (uniqueIds.length === 0) return result;
+	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
+	const perWorkspace = Math.min(Math.max(limitPerWorkspace, 1), 500);
+	const buildQuery = (workspaceId: string) =>
+		db
+			.select()
+			.from(workspaceOutputIndex)
+			.where(
+				and(
+					eq(workspaceOutputIndex.organizationId, params.organizationId),
+					eq(workspaceOutputIndex.workspaceId, workspaceId),
+					eq(workspaceOutputIndex.isCurrent, 1),
+					eq(workspaceOutputIndex.outputKind, "sheet"),
+				),
+			)
+			.orderBy(
+				desc(workspaceOutputIndex.updatedAt),
+				desc(workspaceOutputIndex.outputId),
+			)
+			.limit(perWorkspace + 1);
+	const batches: WorkspaceOutputIndexRow[][] =
+		uniqueIds.length === 1
+			? [await buildQuery(uniqueIds[0]!)]
+			: ((await db.batch(
+					uniqueIds.map(buildQuery) as [
+						ReturnType<typeof buildQuery>,
+						...ReturnType<typeof buildQuery>[],
+					],
+				)) as WorkspaceOutputIndexRow[][]);
+	for (let i = 0; i < uniqueIds.length; i++) {
+		const rows = batches[i] ?? [];
+		result.set(uniqueIds[i]!, {
+			items: rows.slice(0, perWorkspace),
+			truncated: rows.length > perWorkspace,
+		});
+	}
+	return result;
+}
+
 /** Metadata only: retired projections still locate deleted object-owned IDs. */
 export async function getWorkspaceOutputLocation(
 	db: DbQueryClient,

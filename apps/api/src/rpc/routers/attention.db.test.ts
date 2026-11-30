@@ -5,6 +5,10 @@ import { createMigratedSqlite } from "../../../../../packages/db/src/test/migrat
 import { expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { attentionContractRouter } from "./attention";
+import {
+	storeOutputRevisionBody,
+	type OutputBodyBucket,
+} from "../../services/os-output-revision-body-store";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 
 it("bounds the full forwarded Deck read independently of inbox row count", async () => {
@@ -87,9 +91,36 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 		)
 		.run(orgId, sourceWorkId);
 	const store = workspaceOutputFixture(sqlite, { coreSchemaExists: true });
+	const objects = new Map<string, ArrayBuffer>();
+	const r2Bucket: OutputBodyBucket = {
+		async get(key) {
+			const value = objects.get(key);
+			return value
+				? {
+						async arrayBuffer() {
+							return value;
+						},
+					}
+				: null;
+		},
+		async put(key, value) {
+			objects.set(key, value);
+		},
+	};
 	const factoryIds = Array.from({ length: 3 }, () => crypto.randomUUID());
 	for (const id of factoryIds) {
 		const revision = crypto.randomUUID();
+		const body = await storeOutputRevisionBody(
+			r2Bucket,
+			orgId,
+			JSON.stringify({
+				kind: "sheet",
+				columns: ["Type", "Source", "Why", "Useful", "Reason", "Done"],
+				rows: [
+					["opportunity", "A conversation", "Worth reviewing", "", "", ""],
+				],
+			}),
+		);
 		store.objectSql
 			.prepare(
 				"INSERT INTO os_outputs(id,organization_id,workspace_id,kind,title,current_revision_id,created_by_kind,created_by_id,created_at,updated_at) VALUES (?,?,?,'sheet',?,?, 'user','reader','2026-01-01','2026-01-01')",
@@ -97,22 +128,30 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 			.run(id, orgId, workspaceId, `Cards ${id}`, revision);
 		store.objectSql
 			.prepare(
-				"INSERT INTO os_output_revisions(id,organization_id,output_id,revision,content,access_envelope,created_by_kind,created_by_id,created_at) VALUES (?,?,?,1,?,?,'user','reader','2026-01-01')",
+				"INSERT INTO os_output_revisions(id,organization_id,output_id,revision,content,body_r2_key,content_sha256,content_bytes,access_envelope,created_by_kind,created_by_id,created_at) VALUES (?,?,?,1,'',?,?,?,?,'user','reader','2026-01-01')",
 			)
 			.run(
 				revision,
 				orgId,
 				id,
-				JSON.stringify({
-					kind: "sheet",
-					columns: ["Type", "Source", "Why", "Useful", "Reason", "Done"],
-					rows: [
-						["opportunity", "A conversation", "Worth reviewing", "", "", ""],
-					],
-				}),
+				body.bodyR2Key,
+				body.contentSha256,
+				body.contentBytes,
 				'{"version":1,"sources":[]}',
 			);
+		await store.runtime.refreshOutputProjection(
+			{ organizationId: orgId, workspaceId },
+			id,
+		);
 	}
+	let outputQueryCalls = 0;
+	const origOutputQuery = store.runtime.outputQuery.bind(store.runtime);
+	store.runtime.outputQuery = ((
+		...args: Parameters<typeof origOutputQuery>
+	) => {
+		outputQueryCalls++;
+		return origOutputQuery(...args);
+	}) as typeof store.runtime.outputQuery;
 	const background: Promise<unknown>[] = [];
 	const refresh = store.runtime.refreshOutputProjection.bind(store.runtime);
 	store.runtime.refreshOutputProjection = (...args) => {
@@ -135,6 +174,7 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 				db,
 				env: {
 					DB: binding,
+					R2_BUCKET: r2Bucket,
 					ENVIRONMENT: "production",
 					DESCOPE_PROJECT_ID: "P2fictional",
 					AGENT_REVIEW_PROJECT_ID: "00000000-0000-4000-8000-000000000005",
@@ -204,11 +244,12 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 			),
 		).toHaveLength(1);
 		expect(background).toHaveLength(0);
+		expect(outputQueryCalls).toBe(0);
 		expect(
 			statements.filter((query) =>
 				query.includes('from "workspace_output_index"'),
 			),
-		).toHaveLength(0);
+		).toHaveLength(1);
 		for (const table of [
 			"organization_members",
 			"principal_identities",
@@ -217,10 +258,10 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 			expect(
 				statements.filter((query) => query.includes(`from "${table}"`)),
 			).toHaveLength(1);
-		store.objectSql.exec("UPDATE os_output_revisions SET access_envelope=NULL");
+		sqlite.exec("UPDATE workspace_output_index SET access_envelope=NULL");
 		await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
-		store.objectSql.exec(
-			`UPDATE os_output_revisions SET access_envelope='{"version":1,"sources":[]}'`,
+		sqlite.exec(
+			`UPDATE workspace_output_index SET access_envelope='{"version":1,"sources":[]}'`,
 		);
 		sqlite.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });

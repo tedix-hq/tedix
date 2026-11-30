@@ -72,10 +72,11 @@ export async function runCypherWithParams(
 	env: CloudflareEnv,
 	cypher: string,
 	params: Record<string, unknown>,
+	signal?: AbortSignal,
 ): Promise<Record<string, unknown>[]> {
 	const secrets = getGraphDbSecrets(env);
 	if (!secrets) return [];
 	const { runCypherWithParams: run } =
 		require("./neo4j-http") as typeof import("./neo4j-http");
-	return run(secrets, cypher, params);
+	return run(secrets, cypher, params, signal);
 }

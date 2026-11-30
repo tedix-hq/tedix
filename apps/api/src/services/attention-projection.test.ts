@@ -38,9 +38,20 @@ vi.mock("../rpc/routers/os-workspaces", () => ({
 vi.mock("../rpc/routers/os-workspace-outputs", () => ({
 	listVisibleWorkspaceSheets: async (
 		_context: unknown,
-		workspace: { id: string },
+		workspaces: readonly { id: string }[],
 		limit?: number,
-	) => mocks.call("outputs", { workspaceId: workspace.id, limit }),
+	) =>
+		new Map(
+			await Promise.all(
+				workspaces.map(async (workspace) => {
+					const result = await mocks.call("outputs", {
+						workspaceId: workspace.id,
+						limit,
+					});
+					return [workspace.id, { ...result, revisions: new Map() }] as const;
+				}),
+			),
+		),
 	readVisibleOutputRevision: async () =>
 		(await mocks.call("output")).currentRevision,
 }));
