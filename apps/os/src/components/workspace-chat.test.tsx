@@ -1783,6 +1783,45 @@ describe("WorkspaceChat", () => {
 		},
 	);
 
+	it.each([
+		[
+			"Renaming a file",
+			{ title: "Sprint notes" },
+			"Meeting notes → Sprint notes",
+		],
+		["Moving a file", { workspaceId: "ws-2" }, "Meeting notes → Planning"],
+	])(
+		"shows the destination on an applied %s card",
+		(title, input, expected) => {
+			queryClient.setQueryData<unknown>(
+				workspaceDetailQueryOptions("ws-2").queryKey,
+				{ workspace: { id: "ws-2", name: "Planning" } },
+			);
+			const fake = fakeClient("c1");
+			mount(fake);
+			act(() =>
+				fake.feed([
+					...heldChange({ outputId: "opaque-document-id", ...input }).map(
+						(event) =>
+							event.type === "approval.requested" ? { ...event, title } : event,
+					),
+					{
+						type: "approval.executed",
+						seq: 9,
+						at,
+						conversationId: "c1",
+						approvalId: "approval",
+						status: "applied",
+					},
+				]),
+			);
+			expect(
+				host.querySelector('[data-testid="workspace-chat-approval"]')
+					?.textContent,
+			).toContain(expected);
+		},
+	);
+
 	it("does not offer another decision when replay supplies an execution outcome first", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

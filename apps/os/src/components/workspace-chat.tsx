@@ -2120,6 +2120,24 @@ function ApprovalCard({
 	const decided = approval.decision ?? sent;
 	const input = objectValue(approval.input);
 	const target = approvalTarget(approval);
+	const outputAction = typeof input?.outputId === "string" && target;
+	const newTitle =
+		outputAction &&
+		/^renam(?:e|ing)\b/i.test(approval.title) &&
+		typeof input?.title === "string"
+			? input.title.trim()
+			: null;
+	const destinationId =
+		outputAction &&
+		/^mov(?:e|ing)\b/i.test(approval.title) &&
+		typeof input?.workspaceId === "string"
+			? input.workspaceId
+			: null;
+	const destination = useQuery({
+		...workspaceDetailQueryOptions(destinationId ?? ""),
+		enabled: destinationId !== null,
+		staleTime: 60_000,
+	});
 	const action = approvalAction(approval);
 	const appEdit = appEditRequestFrom(approval.input);
 	const preview = appEdit ? "" : approvalPreview(input);
@@ -2236,6 +2254,10 @@ function ApprovalCard({
 					className="workspace-chat-approval-target"
 				>
 					{target}
+					{newTitle ? ` → ${newTitle}` : null}
+					{destinationId
+						? ` → ${destination.data?.workspace.name ?? destinationId}`
+						: null}
 				</Text>
 			) : null}
 			<Text role="body" tone="secondary">
