@@ -7,6 +7,7 @@ import {
 	type OutputPatch,
 } from "@tedix/api-contract/utils/output-patch";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import type {
 	OsCollaborationProposal,
@@ -98,7 +99,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			organizationId: ORG_ID,
 			outputId: nextId(),
 			revision: 1,
-			content: input.content,
+			content: canonicalizeOutputContent(input.content),
 			note: input.note ?? null,
 			producedBy: null,
 			accessEnvelope: null,
@@ -282,7 +283,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			organizationId: ORG_ID,
 			outputId: output.id,
 			revision: currentNumber + 1,
-			content: input.content,
+			content: canonicalizeOutputContent(input.content),
 			note: input.note ?? null,
 			producedBy: null,
 			accessEnvelope: null,
@@ -541,7 +542,12 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			status: "open",
 			sourceKind: input.sourceKind,
 			sourceId: input.sourceId,
-			content: input.content,
+			content:
+				input.documentType === "gadget"
+					? input.content
+					: (canonicalizeOutputContent(
+							input.content as OsOutputContent,
+						) as OsCollaborationProposal["content"]),
 			sequence: 0,
 			createdByKind: "external_agent",
 			createdById: "local-agent",
@@ -575,7 +581,12 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 		) {
 			throw new RpcError("CONFLICT", "Proposal preview changed");
 		}
-		proposal.content = input.content;
+		proposal.content =
+			proposal.documentType === "gadget"
+				? input.content
+				: (canonicalizeOutputContent(
+						input.content as OsOutputContent,
+					) as OsCollaborationProposal["content"]);
 		proposal.sequence += 1;
 		proposal.updatedAt = now();
 		return { proposal };

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { startEditorTabs } from "./doc-editor-tabs";
 
 const content = {
@@ -47,7 +48,10 @@ try {
 		0,
 	);
 	assert.equal(await frame.getByText("Try again", { exact: true }).count(), 0);
-	assert.deepEqual((await tabs.saved()).content, content);
+	assert.deepEqual(
+		(await tabs.saved()).content,
+		canonicalizeOutputContent(content as never),
+	);
 	console.log(
 		"File-only Doc shows the image without editing controls or an error",
 	);

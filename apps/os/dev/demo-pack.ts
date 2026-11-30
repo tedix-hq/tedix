@@ -420,18 +420,17 @@ export function applyDemoPack(
 		...revisionTemplate,
 		id: uid(65, i + 1),
 		outputId: uid(64, i + 1),
-		content: {
+		content: canonicalizeOutputContent({
 			kind: "document",
-			version: 1,
 			blocks: [
-				{ type: "heading", level: 1, text: title },
-				{ type: "paragraph", text },
+				{ type: "heading", level: 1, text: String(title) },
+				{ type: "paragraph", text: String(text) },
 				{
 					type: "paragraph",
 					text: "This is sample data. Every name, amount and source is fictional.",
 				},
 			],
-		},
+		}),
 		createdAt: stamp(),
 	}));
 	state.workspaceResources = [];
@@ -1065,7 +1064,7 @@ export function applyDemoPack(
 		...revisionTemplate,
 		id: opportunitiesRevisionId,
 		outputId: opportunitiesOutputId,
-		content: {
+		content: canonicalizeOutputContent({
 			kind: "sheet",
 			columns: ["#", "Source (link)", "Who", "Why (rule)", "Draft", "Useful?"],
 			rows: cardsData
@@ -1079,7 +1078,7 @@ export function applyDemoPack(
 					card.story,
 					card.status === "decided" ? "yes" : "",
 				]),
-		},
+		}),
 		createdAt: at(0),
 	});
 	list(state, "workspaceResources").push({

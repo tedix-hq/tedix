@@ -6,6 +6,7 @@ import { OutboundReviewConfigSchema } from "@tedix/api-contract/schemas/os-outbo
 import { DEFAULT_ATTENTION_LAYOUT } from "@tedix/api-contract/schemas/attention-layout";
 // @vitest-environment node
 import { apiContract } from "@tedix/api-contract/contracts/api";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { dynamicSkillDefinitionId } from "@tedix/api-contract/constants/workflow-definition-keys";
 import type {
 	OsBlueprintExport,
@@ -1467,7 +1468,7 @@ describe("fixture bootstrap parity", () => {
 				session: client.session,
 				slot: client.settings.slot,
 			}),
-		).toEqual(content);
+		).toEqual(canonicalizeOutputContent(content as never));
 		expect(callLocal(key, { ...input, outputId: IDS.outputSheet }).status).toBe(
 			404,
 		);
