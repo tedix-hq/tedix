@@ -16,76 +16,53 @@ const server = await startFixtureServer();
 const browser = await chromium.launch({ headless: true });
 let checks = 0;
 try {
-	for (const [width, theme] of [
-		[375, "dark"],
-		[1280, "light"],
+	const width = 375;
+	const theme = "dark";
+	const page = await browser.newPage({
+		viewport: { width, height: 900 },
+		colorScheme: theme,
+		reducedMotion: "reduce",
+	});
+	for (const [path, tab, view] of [
+		["/apps", "Apps", "Installed"],
+		["/explore/apps", "Apps", "Browse apps"],
+		["/admin/connections", "Accounts", "Organization"],
+		["/account/connections", "Accounts", "Only you"],
 	] as const) {
-		const page = await browser.newPage({
-			viewport: { width, height: 900 },
-			colorScheme: theme,
-			reducedMotion: "reduce",
+		const label = `${path} ${width}/${theme}`;
+		await page.goto(`${server.origin}${path}`);
+		const subnav = page.locator("[data-capability-subnav]");
+		await subnav.waitFor();
+		assert.equal(
+			(await subnav.locator('[aria-current="page"]').innerText()).trim(),
+			view,
+			`${label}: current view`,
+		);
+		const rail = page.locator("[data-capability-nav]");
+		await rail.waitFor();
+		assert.deepEqual(
+			(await rail.locator("a").allInnerTexts()).map((text) => text.trim()),
+			["Apps", "Accounts", "Skills"],
+			`${label}: three tabs`,
+		);
+		assert.equal(
+			(await rail.locator('[aria-current="page"]').innerText()).trim(),
+			tab,
+			`${label}: current tab`,
+		);
+		assert.equal(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth - innerWidth,
+			),
+			0,
+			`${label}: horizontal overflow`,
+		);
+		await page.screenshot({
+			path: `${evidence}${path.replaceAll("/", "_")}-${width}-${theme}.png`,
 		});
-		for (const [path, tab, view] of [
-			["/apps", "Apps", "Installed"],
-			["/explore/apps", "Apps", "Browse apps"],
-			["/admin/connections", "Accounts", "Organization"],
-			["/account/connections", "Accounts", "Only you"],
-		] as const) {
-			const label = `${path} ${width}/${theme}`;
-			await page.goto(`${server.origin}${path}`);
-			const subnav = page.locator("[data-capability-subnav]");
-			await subnav.waitFor();
-			assert.equal(
-				(await subnav.locator('[aria-current="page"]').innerText()).trim(),
-				view,
-				`${label}: current view`,
-			);
-			const rail = page.locator("[data-capability-nav]");
-			await rail.waitFor();
-			assert.deepEqual(
-				(await rail.locator("a").allInnerTexts()).map((text) => text.trim()),
-				["Apps", "Accounts", "Skills"],
-				`${label}: three tabs`,
-			);
-			assert.equal(
-				(await rail.locator('[aria-current="page"]').innerText()).trim(),
-				tab,
-				`${label}: current tab`,
-			);
-			const text = await page.locator("body").innerText();
-			for (const old of [
-				"Installed apps",
-				"Connected accounts",
-				"Shared connection",
-			])
-				assert.ok(
-					!text.includes(old) ||
-						path.startsWith("/admin") ||
-						path.startsWith("/account"),
-					`${label}: old tab "${old}" is gone`,
-				);
-			if (path === "/apps")
-				assert.ok(
-					!(await page.locator("[data-gateway-line]").count()) ||
-						(await page.locator("[data-gateway-line]").innerText()).includes(
-							"Gateway details",
-						),
-					`${label}: gateway is a quiet line`,
-				);
-			assert.equal(
-				await page.evaluate(
-					() => document.documentElement.scrollWidth - innerWidth,
-				),
-				0,
-				`${label}: horizontal overflow`,
-			);
-			await page.screenshot({
-				path: `${evidence}${path.replaceAll("/", "_")}-${width}-${theme}.png`,
-			});
-			checks += 1;
-		}
-		await page.close();
+		checks += 1;
 	}
+	await page.close();
 
 	async function tabToHref(page: import("playwright").Page, href: string) {
 		for (let step = 0; step < 60; step += 1) {

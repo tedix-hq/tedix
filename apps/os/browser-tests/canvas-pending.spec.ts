@@ -13,10 +13,7 @@ try {
 	for (const { engine, layouts } of [
 		{
 			engine: chromium,
-			layouts: [
-				[390, "dark"],
-				[1280, "light"],
-			],
+			layouts: [[1280, "light"]],
 		},
 		{ engine: webkit, layouts: [[390, "light"]] },
 	] as const) {

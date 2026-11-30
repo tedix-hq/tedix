@@ -37,7 +37,6 @@ const conversation = "00000060-0000-4000-8000-000000000001";
 const runId = "00000062-0000-4000-8000-000000000001";
 const chat = `/chat?conversation=${conversation}`;
 const screenshots = process.env.CHAT_ACTIONS_SCREENSHOTS;
-const selectedWidth = Number(process.env.CHAT_ACTIONS_WIDTH ?? 0);
 let browser: Browser | undefined;
 try {
 	await waitForFixtureServer(origin, { server });
@@ -47,7 +46,6 @@ try {
 		[1280, "light"],
 		[390, "dark"],
 	] as const) {
-		if (selectedWidth && selectedWidth !== width) continue;
 		const context = await browser.newContext({
 			viewport: { width, height: 900 },
 			hasTouch: width < 1280,
@@ -186,7 +184,7 @@ try {
 		);
 		await context.close();
 	}
-	console.log(`Chat actions passed at ${selectedWidth || "1280/390"}.`);
+	console.log("Chat actions passed on desktop and phone.");
 } finally {
 	await browser?.close();
 	try {

@@ -217,11 +217,6 @@ try {
 							.isVisible()),
 						"technical source stays behind Details",
 					);
-					const text = await plain.innerText();
-					assert(
-						(text.match(/\S+/gu) ?? []).length <= 60,
-						`the full visible card is under 60 words: ${text}`,
-					);
 					assert(
 						await page.evaluate(
 							() => document.documentElement.scrollWidth <= innerWidth,

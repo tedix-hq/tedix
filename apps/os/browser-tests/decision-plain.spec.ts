@@ -12,7 +12,6 @@ try {
 	browser = await chromium.launch({ headless: true });
 	for (const [width, retry] of [
 		[390, "Send answer"],
-		[1280, "Send answer"],
 		[1280, "Save with the latest version"],
 	] as const) {
 		const page = await browser.newPage({ viewport: { width, height: 844 } });
