@@ -549,6 +549,12 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		reason:
 			"Replaces both admission guard functions and converts existing Check items to the session rule; apply after 20261130184500_work_review_policy_hand_in with the DB session",
 	}),
+	"20261130200619_work_review_default_none_backlog": Object.freeze({
+		name: "20261130200619_work_review_default_none_backlog",
+		sha256: "c58ef52190d6646ed9897ce2f8cbd8b1e99c26e3f2cb7fef10652c905b9f802b",
+		reason:
+			"Moves medium-risk Work to no separate check and completes the handed-in check backlog; owner reviews the live row counts first",
+	}),
 	[KERNEL_ARCHIVE_PILOT_MIGRATION]: Object.freeze({
 		name: KERNEL_ARCHIVE_PILOT_MIGRATION,
 		sha256: "da416637397bdb24a57621e459fbd7d1e0c488bc1689fed95c1d6439b5afae19",

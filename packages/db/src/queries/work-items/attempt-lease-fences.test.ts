@@ -377,6 +377,26 @@ describe("Work review on hand-in", () => {
 		});
 	});
 
+	it("schedules its own re-check when the check only needs time", async () => {
+		const { settleCheck, original, children } = await handedInCheck();
+		const recheckAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "24 h of data",
+				recheckAt,
+			}),
+		);
+		expect((await children())[0]).toMatchObject({
+			dispatchState: "ready",
+			startAt: recheckAt,
+		});
+		const waiting = await original();
+		expect(workReviewWaitDetail(waiting)).not.toContain("lead agent");
+		expect(waiting.reviewDueAt! > recheckAt).toBe(true);
+	});
+
 	it("never creates a review of a review step", async () => {
 		const { db, checkId } = await handedInCheck();
 		await db

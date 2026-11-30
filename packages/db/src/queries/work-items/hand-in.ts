@@ -44,8 +44,9 @@ const policyOrder: readonly WorkItemReviewPolicy[] = [
 export function defaultWorkReviewPolicy(
 	risk: WorkItemRiskLevel = "medium",
 ): WorkItemReviewPolicy {
-	if (risk === "low") return "none";
-	if (risk === "medium") return "check";
+	// Most Work completes without a separate check; a check is raised
+	// explicitly where it pays off (rework rates, organization choice).
+	if (risk === "low" || risk === "medium") return "none";
 	return "approval";
 }
 
@@ -87,12 +88,27 @@ export type ReviewVerdict = {
 	findings: string[];
 	missing?: string;
 	missingCapability?: string;
+	/** cannot_judge only: the done-when needs time; run this check again then. */
+	recheckAt?: string;
 };
 
 const textOf = (value: unknown, max: number) =>
 	typeof value === "string" && value.trim()
 		? value.trim().slice(0, max)
 		: undefined;
+
+const futureTime = (value: unknown) => {
+	const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
+	return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+};
+
+/** How a check verifies live, with the same tools as the session that did the Work. */
+export const CHECK_PLAYBOOK = `How to verify (you have the same tools, access and approvals as the session that did the Work):
+- Logs: from the repository root run \`bun run logs -- --service <worker> --needle <text> --since 20m\` (\`--gateway\` for grants, sessions, approvals and audit; \`--trace <id>\` for a Cloudflare trace).
+- Production data: read-only queries through the Tedix CLI or MCP Code Mode with \`-w connect\`; read Work, comments and evidence the same way.
+- UI: drive a browser against the Tedix OS web app of the organization (headless Playwright for proof; close what you open).
+- Code: \`bun install\` if packages are missing, then the focused type-check and test for the change.
+Never end with "someone else should check". If time must pass (24 h of data, 2 days of growth), return cannot_judge with recheckAt (ISO time) and this check runs again then. If an ability is truly missing, file it as a Work Item, name it in missing and missingCapability, and return cannot_judge.`;
 
 /**
  * A check's result is the verdict in its lane result. The run outcome never
@@ -126,6 +142,7 @@ export function reviewVerdictOf(
 			: [],
 		missing: textOf(laneResult.missing, 1800),
 		missingCapability: textOf(laneResult.missingCapability, 200),
+		recheckAt: futureTime(laneResult.recheckAt),
 	};
 }
 
@@ -299,7 +316,7 @@ function createReviewStep(
 			: "Check"
 		: "Fix";
 	const description = check
-		? `Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below; read CI runs and deploy health read-only. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence or access is missing).${params.evidence ?? ""}`
+		? `Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence or access is missing, or recheckAt when only time is missing).\n\n${CHECK_PLAYBOOK}${params.evidence ?? ""}`
 		: `Correct the discrepancy reported for Work ${parent.id}.\n\n${params.failure ?? "See the original Work and its check Attempt."}`;
 	const doneLooksLike = check
 		? "Independent evidence confirms that the original Work meets its accepted outcome, and the evidence is recorded."
@@ -367,7 +384,7 @@ function createReviewStep(
 					),
 					requiredCapabilities: sql<
 						string[]
-					>`${check ? jsonParameter(db, []) : items.requiredCapabilities}`.as(
+					>`${jsonParameter(db, parent.requiredCapabilities)}`.as(
 						"required_capabilities",
 					),
 					requiredAuthorities: sql<
@@ -506,6 +523,77 @@ function cannotJudgeStatements(
 	const { check, parent, attempt, at, winner, verdict } = params;
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
+	if (verdict.recheckAt && Date.parse(verdict.recheckAt) > Date.parse(at)) {
+		// Only time is missing: the check runs again then, nobody is asked,
+		// and the original's due date moves past the re-check.
+		const recheckAt = verdict.recheckAt;
+		const note = `The independent check needs time to pass (${verdict.missing ?? "waiting for data"}). It runs again at ${recheckAt}.`;
+		return [
+			db
+				.update(items)
+				.set({
+					startAt: recheckAt,
+					dispatchState: "ready",
+					metadata: { ...check.metadata, reviewRecheckAt: recheckAt },
+					updatedAt: at,
+					version: sql`${items.version} + 1`,
+				})
+				.where(
+					and(
+						eq(items.orgId, check.orgId),
+						eq(items.id, check.id),
+						eq(items.disposition, "accepted"),
+						winner,
+					),
+				),
+			db
+				.update(items)
+				.set({
+					reviewDueAt: reviewDue(recheckAt),
+					updatedAt: at,
+					version: sql`${items.version} + 1`,
+				})
+				.where(
+					and(
+						eq(items.orgId, parent.orgId),
+						eq(items.id, parent.id),
+						eq(items.reviewWorkItemId, check.id),
+						eq(items.disposition, "accepted"),
+						winner,
+					),
+				),
+			db
+				.insert(
+					comments,
+					"id",
+					"orgId",
+					"workItemId",
+					"authorType",
+					"body",
+					"createdAt",
+				)
+				.select(
+					db
+						.select({
+							id: sql<string>`${attempt.id + ":recheck"}`.as("id"),
+							orgId: items.orgId,
+							workItemId: items.id,
+							authorType: sql<"system">`'system'`.as("author_type"),
+							body: sql<string>`${note.slice(0, 4000)}`.as("body"),
+							createdAt: sql<string>`${at}`.as("created_at"),
+						})
+						.from(items)
+						.where(
+							and(
+								eq(items.orgId, parent.orgId),
+								eq(items.id, parent.id),
+								winner,
+							),
+						),
+				)
+				.onConflictDoNothing(),
+		];
+	}
 	const prior = Number(check.metadata?.reviewCannotJudgeCount ?? 0);
 	const count = prior + 1;
 	const capability = verdict.missingCapability;
