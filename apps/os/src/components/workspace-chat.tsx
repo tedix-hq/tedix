@@ -338,8 +338,10 @@ export function WorkspaceChat({
 		onOutputChanged,
 	);
 	const { state, connection, catchingUp } = snapshot;
-	// A starter prompt puts its text in the message box; it is not sent.
-	const fillComposer = useRef<((text: string) => void) | null>(null);
+	// Starter prompts replace the draft. Typing in the timeline appends to it.
+	const fillComposer = useRef<
+		((text: string, append?: boolean) => boolean) | null
+	>(null);
 	useEffect(() => {
 		onConversations?.(state.conversations);
 	}, [onConversations, state.conversations]);
@@ -738,6 +740,7 @@ export function WorkspaceChat({
 			<Thread
 				workspaceId={workspaceId}
 				conversationId={conversationId}
+				onInput={(text) => fillComposer.current?.(text, true) ?? false}
 				emptyText={emptyText}
 				starters={starters}
 				turns={state.turns}
@@ -850,7 +853,7 @@ export function WorkspaceChat({
 								? "Workspace chat is unavailable on this origin. Use Home chat for now."
 								: null))
 				}
-				autoFocus={autoFocusComposer}
+				autoFocus
 				busy={running !== null || state.pendingSend !== null}
 				onStop={
 					running && client && !viewOnly
@@ -980,6 +983,7 @@ function Thread({
 	onContinue,
 	onRetry,
 	onStarter,
+	onInput,
 }: {
 	workspaceId: string;
 	conversationId: string | null;
@@ -1008,6 +1012,7 @@ function Thread({
 	onRetry: RetryTurn | null;
 	/** Puts a starter prompt in the message box; `null` when nobody can type. */
 	onStarter: ((text: string) => void) | null;
+	onInput: (text: string) => boolean;
 }) {
 	const tediNames = useTediNames();
 	const scroller = useRef<HTMLDivElement | null>(null);
@@ -1068,6 +1073,30 @@ function Thread({
 			<div
 				className="workspace-chat-thread"
 				key={threadKey}
+				tabIndex={-1}
+				onKeyDown={(event) => {
+					if (
+						event.target === event.currentTarget &&
+						!event.defaultPrevented &&
+						!isImeComposing(event) &&
+						!event.ctrlKey &&
+						!event.altKey &&
+						!event.metaKey &&
+						event.key.length === 1 &&
+						onInput(event.key)
+					)
+						event.preventDefault();
+				}}
+				onPaste={(event) => {
+					if (
+						event.target !== event.currentTarget ||
+						event.defaultPrevented ||
+						event.clipboardData.files.length
+					)
+						return;
+					const text = event.clipboardData.getData("text/plain");
+					if (text && onInput(text)) event.preventDefault();
+				}}
 				onScroll={(event) => {
 					if (positioned.current !== threadKey || catchingUp) return;
 					const node = event.currentTarget;
@@ -2323,7 +2352,7 @@ function Composer({
 	fillRef,
 }: {
 	/** Takes a starter prompt's text into the message box. */
-	fillRef?: { current: ((text: string) => void) | null };
+	fillRef?: { current: ((text: string, append?: boolean) => boolean) | null };
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
 	slot?: ReactNode;
@@ -2551,14 +2580,24 @@ function Composer({
 		historyCaret.current = null;
 		textarea.current?.setSelectionRange(caret, caret);
 	});
+	const canFocus = autoFocus && disabledReason === null;
 	useEffect(() => {
-		if (autoFocus) textarea.current?.focus();
-	}, [autoFocus]);
+		if (!canFocus) return;
+		const frame = requestAnimationFrame(() => {
+			textarea.current?.focus({ preventScroll: true });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [canFocus, draftConversationId, workspaceId]);
 	useEffect(() => {
 		if (!fillRef) return;
-		fillRef.current = (text) => {
-			setDraft(text);
-			textarea.current?.focus();
+		fillRef.current = (text, append) => {
+			const input = textarea.current;
+			if (!input || input.disabled || input.hidden) return false;
+			historyPosition.current = null;
+			setMentionDismissed(false);
+			setDraft(append ? (current) => current + text : text);
+			input.focus({ preventScroll: true });
+			return true;
 		};
 		return () => {
 			fillRef.current = null;
