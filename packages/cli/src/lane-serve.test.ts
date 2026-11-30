@@ -2802,7 +2802,7 @@ describe("dispatcher admission", () => {
 		expect(commentAt).toBeLessThan(
 			f.events.findIndex((event) => event.verb === "settle"),
 		);
-		expect(f.control.cleanups).toBe(0);
+		expect(f.control.cleanups).toBe(1);
 	});
 	it.each(["late timer", "lease expiry", "stopped telemetry"])(
 		"records the child outcome after %s",
@@ -5046,7 +5046,8 @@ describe("dispatcher admission", () => {
 				itemId: item().id,
 				version: 2,
 				phase: "deferred",
-				outcome: "expired",
+				transportInterrupted: true,
+				outcome: "failed",
 				admissionState: "admitted",
 				attemptId: "old-attempt",
 				repo,
@@ -5061,7 +5062,7 @@ describe("dispatcher admission", () => {
 				{
 					id: previous.attemptId,
 					externalSessionKey: previous.session,
-					outcome: "expired",
+					outcome: "failed",
 					metadata: { dispatchVersion: 2 },
 				},
 			];
@@ -5088,7 +5089,7 @@ describe("dispatcher admission", () => {
 				const saved = JSON.parse(readFileSync(path, "utf8"));
 				expect(saved).toMatchObject({
 					phase: "deferred",
-					outcome: "expired",
+					outcome: "failed",
 					repo,
 					session: previous.session,
 					attemptId: previous.attemptId,
@@ -5149,7 +5150,7 @@ describe("dispatcher admission", () => {
 				itemId: item().id,
 				version: 2,
 				phase: "deferred",
-				outcome: state === "not-interrupted" ? "failed" : "expired",
+				outcome: state === "not-interrupted" ? "failed" : "failed",
 				admissionState: "admitted",
 				attemptId: "old-attempt",
 				repo,
@@ -5162,7 +5163,7 @@ describe("dispatcher admission", () => {
 				{
 					id: previous.attemptId,
 					externalSessionKey: previous.session,
-					outcome: "expired",
+					outcome: "failed",
 					metadata: { dispatchVersion: 2 },
 				},
 			];
@@ -11330,32 +11331,45 @@ it("replaces evicted checkouts, defers repeated preparation failures, and remove
 	expect(existsSync(destination)).toBe(false);
 }, 30_000);
 
-it("evicts a stale checkout that still holds work, saving it under a ref first", async () => {
-	const { root, repo, git } = gitFixture(true);
-	const run = join(root, "item-2");
-	mkdirSync(run);
-	const destination = await provisionLaneWorktree(repo, join(run, "repo"));
-	git(
-		["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "rebased"],
-		destination,
-	);
-	writeFileSync(join(destination, ".commit-msg.tmp"), "scratch");
-	// Fresh work stays even under eviction: it may still be retried or pushed.
-	expect(await cleanupLaneWorktree(repo, destination, () => false, true)).toBe(
-		false,
-	);
-	utimesSync(destination, 1, 1);
-	expect(await cleanupLaneWorktree(repo, destination, () => false)).toBe(false);
-	expect(await cleanupLaneWorktree(repo, destination, () => false, true)).toBe(
-		true,
-	);
-	expect(existsSync(destination)).toBe(false);
-	const saved = "refs/lane-evicted/item-2/repo";
-	expect(git(["log", "--format=%s", "-2", saved])).toBe(
-		"Evicted checkout snapshot\nrebased",
-	);
-	expect(git(["show", `${saved}:.commit-msg.tmp`])).toBe("scratch");
-}, 30_000);
+it.each([true, "terminal"] as const)(
+	"evicts a checkout that still holds work, saving it under a ref first (%s)",
+	async (evict) => {
+		const { root, repo, git } = gitFixture(true);
+		const run = join(root, "item-2");
+		mkdirSync(run);
+		const destination = await provisionLaneWorktree(repo, join(run, "repo"));
+		git(
+			[
+				"-c",
+				"commit.gpgsign=false",
+				"commit",
+				"--allow-empty",
+				"-m",
+				"rebased",
+			],
+			destination,
+		);
+		writeFileSync(join(destination, ".commit-msg.tmp"), "scratch");
+		// Fresh work stays even under eviction: it may still be retried or pushed.
+		expect(
+			await cleanupLaneWorktree(repo, destination, () => false, true),
+		).toBe(false);
+		if (evict === true) utimesSync(destination, 1, 1);
+		expect(await cleanupLaneWorktree(repo, destination, () => false)).toBe(
+			false,
+		);
+		expect(
+			await cleanupLaneWorktree(repo, destination, () => false, evict),
+		).toBe(true);
+		expect(existsSync(destination)).toBe(false);
+		const saved = "refs/lane-evicted/item-2/repo";
+		expect(git(["log", "--format=%s", "-2", saved])).toBe(
+			"Evicted checkout snapshot\nrebased",
+		);
+		expect(git(["show", `${saved}:.commit-msg.tmp`])).toBe("scratch");
+	},
+	30_000,
+);
 
 it("evicts a stale checkout whose only changes are ignored files", async () => {
 	const { root, repo, git } = gitFixture(true);
@@ -12147,7 +12161,8 @@ it("reclaims one run directory per pass that no receipt refers to", async () => 
 			itemId: current.id,
 			version: 3,
 			phase: "deferred",
-			outcome: "expired",
+			outcome: "failed",
+			transportInterrupted: true,
 			admissionState: "admitted",
 			attemptId: "attempt",
 			session: "codex:fictional",
@@ -12327,8 +12342,8 @@ it("keeps even an empty pending-proof marker fenced from retry and cleanup", asy
 	expect(existsSync(repo)).toBe(true);
 });
 
-it("evicts an expired run's checkout over the cap while its result still waits", async () => {
-	const { dispatcher, dir, items, control } = fixture({ capBytes: 1 });
+it("reclaims an expired run on startup without cap pressure while its result still waits", async () => {
+	const { restart, dir, items, control, deps } = fixture();
 	items.splice(0);
 	const rows = ["expired", "failed"].map((outcome, n) => {
 		const repo = join(dir, "runs", `${item(n + 1).id}-2`, "repo");
@@ -12347,11 +12362,22 @@ it("evicts an expired run's checkout over the cap while its result still waits",
 		);
 		return repo;
 	});
-	control.runSize = 2;
 	control.cleanupRemoves = true;
+	let free = 100 * 1024 ** 3;
+	deps.freeDiskBytes = () => free;
+	const cleanup = deps.cleanup!;
+	deps.cleanup = async (...args) => {
+		const removed = await cleanup(...args);
+		if (removed) free += 1024;
+		return removed;
+	};
+	const dispatcher = restart();
 	await dispatcher.tick();
 	await dispatcher.drain();
 	expect(rows.map((repo) => existsSync(repo))).toEqual([false, true]);
+	expect(readFileSync(join(dir, "dispatcher.log"), "utf8")).toContain(
+		"freed 1024 bytes",
+	);
 });
 
 it("sweeps every settled run and keeps each Work item's latest receipt", async () => {
@@ -12459,7 +12485,7 @@ it.each([0, 3, 9])(
 );
 
 it.each(["settled", "deferred"])(
-	"keeps Work-recorded unpushed commits through %s cleanup and cap pressure",
+	"saves Work-recorded unpushed commits in Git before %s cleanup",
 	async (phase) => {
 		const { repo: source, git } = gitFixture(true);
 		const f = fixture({ capBytes: 1 });
@@ -12497,13 +12523,11 @@ it.each(["settled", "deferred"])(
 		const dispatcher = f.restart();
 		await dispatcher.tick();
 		await dispatcher.drain();
-		expect(existsSync(destination)).toBe(true);
-		expect(git(["rev-parse", "HEAD"], destination)).toBe(sha);
-		expect(JSON.parse(readFileSync(path, "utf8")).repo).toBe(destination);
-		git(["push", "origin", "HEAD:main"], destination);
-		expect(await cleanupLaneWorktree(source, destination, () => false)).toBe(
-			true,
+		expect(existsSync(destination)).toBe(false);
+		expect(git(["rev-parse", `refs/lane-evicted/${item().id}-2/repo`])).toBe(
+			sha,
 		);
+		expect(JSON.parse(readFileSync(path, "utf8")).repo).toBe(destination);
 	},
 );
 
@@ -12562,7 +12586,8 @@ it("evicts the oldest removable run checkouts until the retained cap holds", asy
 				itemId: work.id,
 				version: 2,
 				phase: "deferred",
-				outcome: "expired",
+				outcome: "failed",
+				transportInterrupted: true,
 				admissionState: "admitted",
 				attemptId: `attempt-${n}`,
 				session: "codex:interrupted",
@@ -12882,7 +12907,8 @@ it("removes the checkouts earlier retries left beside the receipt's own", async 
 			itemId: item().id,
 			version: 2,
 			phase: "deferred",
-			outcome: "expired",
+			outcome: "failed",
+			transportInterrupted: true,
 			admissionState: "admitted",
 			attemptId: "attempt",
 			session: "codex:interrupted",
@@ -12947,12 +12973,12 @@ it("parses a retained-checkout cap from the flag or environment", () => {
 });
 
 it.each([
-	["codex", "resume", "expired"],
-	["claude-code", "--resume", "failed"],
-	["opencode", "--session", "failed"],
+	["codex", "resume"],
+	["claude-code", "--resume"],
+	["opencode", "--session"],
 ] as const)(
 	"continues the %s thread under fresh server admission beyond two resumes",
-	async (executor, resumeArg, outcome) => {
+	async (executor, resumeArg) => {
 		const f = fixture({ executor });
 		f.deps.provision = (_source, destination) => {
 			mkdirSync(destination, { recursive: true });
@@ -12965,8 +12991,8 @@ it.each([
 		f.items.splice(1);
 		f.control.uniqueAttempts = true;
 		f.control.cleanupRemoves = true;
-		f.control.telemetryOutcome = outcome === "expired" ? "stopped" : "failed";
-		f.control.exitCode = outcome === "expired" ? 0 : 1;
+		f.control.telemetryOutcome = "failed";
+		f.control.exitCode = 1;
 		f.control.declareCompleted = false;
 		const path = join(f.dir, `${item().id}-2.json`);
 		let session: string | undefined;
@@ -13001,10 +13027,7 @@ it.each([
 						expect(pending.attemptId).toBeUndefined();
 					}
 				}
-				f.control.finalMessage =
-					outcome === "expired"
-						? `Lease lost during turn ${index + 1}`
-						: message;
+				f.control.finalMessage = message;
 				const dispatcher = f.restart();
 				await dispatcher.tick();
 				await until(() => f.releases.length === index + 1);
@@ -13026,14 +13049,14 @@ it.each([
 				const saved = JSON.parse(readFileSync(path, "utf8"));
 				expect(saved).toMatchObject({
 					phase: "deferred",
-					outcome,
+					outcome: "failed",
 				});
 				expect(existsSync(saved.repo)).toBe(true);
 				now++;
 				f.control.history.data.unshift({
 					id: saved.attemptId,
 					externalSessionKey: saved.session,
-					outcome: outcome === "expired" ? null : outcome,
+					outcome: "failed",
 					expiresAt: new Date(now - 1).toISOString(),
 					metadata: { dispatchVersion: 2 },
 				});

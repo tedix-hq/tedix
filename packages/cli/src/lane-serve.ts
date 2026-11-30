@@ -2577,7 +2577,8 @@ async function saveLostCheckout(
  * of its uncommitted files. Agents leave scratch files behind and a rebased
  * commit never matches `origin/main`, so without this a full disk had nothing
  * it was allowed to remove. A folder that old which Git no longer knows is
- * deleted after its files are saved the same way.
+ * deleted after its files are saved the same way. `"terminal"` skips the age
+ * delay after an Attempt ends; process and foreign-lock protection still apply.
  *
  * A checkout whose folder is already gone counts as removed: only its
  * registration is released, so the path is free for the next run.
@@ -2588,7 +2589,7 @@ export async function cleanupLaneWorktree(
 	inUse: (
 		destination: string,
 	) => boolean | Promise<boolean> = laneWorktreeInUse,
-	evict = false,
+	evict: boolean | "terminal" = false,
 	refused: (reason: string) => void = () => {},
 ): Promise<boolean> {
 	let failure = "";
@@ -2656,7 +2657,11 @@ export async function cleanupLaneWorktree(
 	]);
 	const head = await run(destination, ["rev-parse", "HEAD"]);
 	if (!status || !head) {
-		if (!evict || !staleFolder(destination) || !lostGitDir(destination)) {
+		if (
+			!evict ||
+			(evict !== "terminal" && !staleFolder(destination)) ||
+			!lostGitDir(destination)
+		) {
 			refused(`git cannot read the checkout: ${failure}`);
 			return false;
 		}
@@ -2690,8 +2695,8 @@ export async function cleanupLaneWorktree(
 	// A tree whose only changes are deletions holds nothing a commit could
 	// still save; such checkouts are left behind by interrupted removals.
 	const emptied = changes.every((line) => /^(?: D|D )/.test(line));
-	// Work younger than `STALE_CHECKOUT_MS` may still be retried or pushed.
-	const evictable = evict && staleFolder(destination);
+	// A terminal Attempt cannot resume; preserve its work without an age delay.
+	const evictable = evict && (evict === "terminal" || staleFolder(destination));
 	if (!emptied && !evictable) {
 		refused(
 			evict
@@ -4109,7 +4114,7 @@ interface DispatcherDeps {
 	cleanup: (
 		source: string,
 		destination: string,
-		evict?: boolean,
+		evict?: boolean | "terminal",
 		refused?: (reason: string) => void,
 	) => boolean | Promise<boolean>;
 	/**
@@ -11004,20 +11009,19 @@ ${message.body}`,
 	/**
 	 * A checkout may be removed once its run is terminal, admission is resolved,
 	 * proof collection and reporting finished, and no live process owns it.
-	 * Cap pressure may also evict a checkout retained for a retry
-	 * (`retained`); Git still refuses one holding uncommitted or
-	 * unpushed work.
+	 * Terminal Attempts save remaining work in Git refs before removal. Cap
+	 * pressure may also evict a checkout retained for a retry (`retained`).
 	 */
 	private checkoutCleanupReady(receipt: Receipt, retained = false): boolean {
 		return (
 			["settled", "deferred", "failed"].includes(receipt.phase) &&
 			(retained ||
+				receipt.outcome === "expired" ||
 				(!retainsInterruptedWork(receipt) && !hasRetiredQuestion(receipt))) &&
 			receipt.admissionState !== "unknown" &&
-			// A result waiting to be reported keeps its checkout, except under the
-			// cap once its Attempt has expired: eviction saves the work as a Git
-			// ref, and a later run of the Work restores it from there.
-			((retained && receipt.outcome === "expired") ||
+			// An expired Attempt cannot report its result; a fresh Attempt restores
+			// saved work from the Git ref instead of retaining the whole checkout.
+			(receipt.outcome === "expired" ||
 				(receipt.pendingCommitProof === undefined &&
 					!receipt.pendingObservation)) &&
 			!!receipt.repo &&
@@ -11054,18 +11058,27 @@ ${message.body}`,
 			return;
 		}
 		const present = existsSync(receipt.repo!);
+		const freeBefore = present ? this.deps.freeDiskBytes(this.directory) : 0;
 		if (
 			await this.deps.cleanup(
 				this.options.repo,
 				receipt.repo!,
-				retained,
+				isSettlementOutcome(receipt.outcome) ? "terminal" : retained,
 				this.noteRefusal(receipt.repo!, refused),
 			)
 		) {
 			this.refusals.delete(receipt.repo!);
 			if (present) {
 				this.cleanupAfter.delete(receipt.repo!);
-				this.log("worktree-cleaned", receipt.itemId, receipt.repo);
+				const freedBytes = Math.max(
+					0,
+					this.deps.freeDiskBytes(this.directory) - freeBefore,
+				);
+				this.log(
+					"worktree-cleaned",
+					receipt.itemId,
+					`${receipt.repo}; freed ${freedBytes} bytes`,
+				);
 			}
 			this.archiveEmptiedRun(dirname(receipt.repo!), receipt.itemId);
 		}
@@ -12089,7 +12102,7 @@ ${message.body}`,
 				? "rejected"
 				: receipt.outcome!,
 			"--note",
-			`Result:\n${unlanded}${receipt.note!}`,
+			`Result:\n${unlanded}${receipt.note!}`.slice(0, 2000),
 			"--input",
 			JSON.stringify({
 				...(settlement ? { settlement } : {}),
@@ -12728,6 +12741,7 @@ ${message.body}`,
 				receipt.itemId,
 				"Canonical lease elapsed; result retained, fresh admission required",
 			);
+			this.scheduleCleanup(receipt);
 			return;
 		}
 		if (attempt.outcome) {
@@ -12756,6 +12770,7 @@ ${message.body}`,
 			this.save(path, receipt);
 			this.log("settlement-reconciled", receipt.itemId, attempt.outcome);
 			await this.complete(receipt, true);
+			this.scheduleCleanup(receipt);
 		} else if (
 			attempt.expiresAt &&
 			Date.parse(attempt.expiresAt) > Date.now()
