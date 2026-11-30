@@ -598,7 +598,7 @@ describe("WorkspaceChat", () => {
 		},
 	);
 
-	it("returns typing to the message box after a file is picked or uploaded", async () => {
+	it("returns typing to the message box and keeps attachments with their conversation", async () => {
 		queryClient.setQueryData<unknown>(
 			canvasOutputsQueryOptions("ws-1").queryKey,
 			{
@@ -610,7 +610,8 @@ describe("WorkspaceChat", () => {
 			outputId: "upload-1",
 			resource: { name: "sales.csv" },
 		});
-		mount(fakeClient("c1"), "c1", false, () => {});
+		const first = fakeClient("c1");
+		mount(first, "c1", false, () => {});
 		const textarea = host.querySelector("textarea")!;
 		const settle = () =>
 			act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -651,6 +652,16 @@ describe("WorkspaceChat", () => {
 				?.textContent,
 		).toContain("sales.csv");
 		expect(document.activeElement).toBe(textarea);
+		mount(fakeClient("c2"), "c2");
+		expect(
+			host.querySelector('[aria-label="Files added to this message"]'),
+		).toBeNull();
+		mount(first, "c1");
+		const files = host.querySelector(
+			'[aria-label="Files added to this message"]',
+		);
+		expect(files?.textContent).toContain("sales.csv");
+		expect(files?.textContent).toContain("Budget notes");
 	});
 
 	it("replays attachment titles and revision links beside the original message", () => {
@@ -1157,7 +1168,7 @@ describe("WorkspaceChat", () => {
 		).toBe(false);
 	});
 
-	it("keeps the thread at its end before paint and again after a conversation change", () => {
+	it("restores a conversation's scroll position and follows a new send", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
 		const thread = host.querySelector<HTMLElement>(".workspace-chat-thread")!;
@@ -1170,20 +1181,14 @@ describe("WorkspaceChat", () => {
 			configurable: true,
 			value: 300,
 		});
-		const scrolls: ScrollToOptions[] = [];
-		thread.scrollTo = ((options: ScrollToOptions) => {
-			scrolls.push(options);
-			thread.scrollTop = options.top ?? 0;
-		}) as typeof thread.scrollTo;
 		act(() => fake.feed([started]));
-		expect(scrolls.at(-1)).toEqual({ top: 900, behavior: "auto" });
+		expect(thread.scrollTop).toBe(900);
 
 		// Reading further up stops the thread from following new text.
 		act(() => {
-			thread.scrollTop = 0;
+			thread.scrollTop = 200;
 			thread.dispatchEvent(new Event("scroll", { bubbles: true }));
 		});
-		const before = scrolls.length;
 		height = 1_400;
 		act(() =>
 			fake.feed([
@@ -1198,14 +1203,29 @@ describe("WorkspaceChat", () => {
 				},
 			]),
 		);
-		expect(scrolls.length).toBe(before);
+		expect(thread.scrollTop).toBe(200);
 
-		// Another conversation opens at its end again.
 		mount(fakeClient("c2"), "c2");
-		expect(host.querySelector<HTMLElement>(".workspace-chat-thread")).toBe(
-			thread,
+		expect(host.textContent).not.toContain("Jump to latest");
+		mount(fake, "c1");
+		const restored = host.querySelector<HTMLElement>(".workspace-chat-thread")!;
+		expect(restored.scrollTop).toBe(200);
+		Object.defineProperty(restored, "scrollHeight", { value: height });
+		act(() =>
+			fake.set({
+				state: {
+					...fake.client.getSnapshot().state,
+					pendingSend: {
+						clientTurnId: "new",
+						text: "Next question",
+						sentAt: Date.now(),
+					},
+				},
+			}),
 		);
-		expect(scrolls.at(-1)).toEqual({ top: 1_400, behavior: "auto" });
+		expect(restored.scrollTop).toBe(height);
+		expect(restored.textContent).toContain("Next question");
+		expect(restored.textContent).toContain("Sending");
 	});
 
 	it("folds the steps into one line naming the current step, and lists them on request", async () => {

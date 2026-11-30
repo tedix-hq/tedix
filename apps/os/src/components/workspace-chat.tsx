@@ -1019,7 +1019,7 @@ function Thread({
 	const stick = useRef(true);
 	const [atLatest, setAtLatest] = useState(true);
 	const threadKey = JSON.stringify([workspaceId, conversationId]);
-	const positioned = useRef<string | null>(null);
+	const positioned = useRef<HTMLDivElement | null>(null);
 	const lastPendingId = useRef<string | undefined>(undefined);
 	const launches = new Set(
 		turns.flatMap((turn) => [...launchedRuns(turn).keys()]),
@@ -1038,12 +1038,12 @@ function Thread({
 	useLayoutEffect(() => {
 		const node = scroller.current;
 		if (!node || catchingUp) return;
-		const opening = positioned.current !== threadKey;
+		const opening = positioned.current !== node;
 		const pendingId = pendingSend?.clientTurnId;
 		const sent = pendingId !== undefined && lastPendingId.current !== pendingId;
 		lastPendingId.current = pendingId;
 		if (opening) {
-			positioned.current = threadKey;
+			positioned.current = node;
 			const position = threadPositions.get(threadKey);
 			stick.current = position === undefined;
 			if (position) {
@@ -1064,6 +1064,7 @@ function Thread({
 			setAtLatest(stick.current);
 		} else if (sent) {
 			stick.current = true;
+			threadPositions.delete(threadKey);
 			setAtLatest(true);
 		}
 		if (stick.current) node.scrollTop = node.scrollHeight;
@@ -1098,8 +1099,8 @@ function Thread({
 					if (text && onInput(text)) event.preventDefault();
 				}}
 				onScroll={(event) => {
-					if (positioned.current !== threadKey || catchingUp) return;
 					const node = event.currentTarget;
+					if (positioned.current !== node || catchingUp) return;
 					stick.current =
 						node.scrollHeight - node.scrollTop - node.clientHeight < 48;
 					setAtLatest(stick.current);
@@ -1221,6 +1222,7 @@ function Thread({
 					icon={<ArrowDown aria-hidden />}
 					onClick={() => {
 						stick.current = true;
+						threadPositions.delete(threadKey);
 						setAtLatest(true);
 						const node = scroller.current;
 						if (node) node.scrollTop = node.scrollHeight;
@@ -2332,8 +2334,56 @@ function composerPromptHistory(
 	return entries;
 }
 
-// Keep staged uploads' local Files so their previews survive a thread switch.
+// sessionStorage holds the attachment references, with local preview files
+// retained in memory for the lifetime of the page.
 const attachmentDrafts = new Map<string, WorkspaceChatComposerFile[]>();
+
+function readDraftAttachments(key: string): WorkspaceChatComposerFile[] {
+	const cached = attachmentDrafts.get(key) ?? [];
+	try {
+		const stored = sessionStorage.getItem(key);
+		if (!stored) return [];
+		const files = JSON.parse(stored) as WorkspaceChatComposerFile[];
+		if (!Array.isArray(files)) return [];
+		return files.map(
+			(file) => cached.find((item) => item.outputId === file.outputId) ?? file,
+		);
+	} catch {
+		return cached;
+	}
+}
+
+function writeDraftAttachments(
+	key: string,
+	files: WorkspaceChatComposerFile[],
+) {
+	if (files.length) attachmentDrafts.set(key, files);
+	else attachmentDrafts.delete(key);
+	try {
+		if (files.length) {
+			sessionStorage.setItem(
+				key,
+				JSON.stringify(
+					files.map(({ outputId, title, mimeType, chatOnly }) => ({
+						outputId,
+						title,
+						mimeType,
+						chatOnly,
+					})),
+				),
+			);
+		} else sessionStorage.removeItem(key);
+	} catch {
+		// The draft remains available in this page's memory.
+	}
+}
+
+function draftAttachmentKey(
+	workspaceId: string,
+	conversationId: string | null,
+) {
+	return `tedix.workspace-chat.attachments.${JSON.stringify([workspaceId, conversationId])}`;
+}
 
 function Composer({
 	client,
@@ -2492,16 +2542,15 @@ function Composer({
 			writeWorkspaceChatDraft(workspaceId, draftConversationId, value);
 			return value;
 		});
-	const attachmentKey = JSON.stringify([workspaceId, draftConversationId]);
-	const [selected, setSelectedFiles] = useState(
-		() => attachmentDrafts.get(attachmentKey) ?? [],
+	const attachmentKey = draftAttachmentKey(workspaceId, draftConversationId);
+	const [selected, setSelectedFiles] = useState(() =>
+		readDraftAttachments(attachmentKey),
 	);
 	const setSelected = (
 		update: (files: WorkspaceChatComposerFile[]) => WorkspaceChatComposerFile[],
 	) => {
-		const files = update(attachmentDrafts.get(attachmentKey) ?? []);
-		if (files.length) attachmentDrafts.set(attachmentKey, files);
-		else attachmentDrafts.delete(attachmentKey);
+		const files = update(readDraftAttachments(attachmentKey));
+		writeDraftAttachments(attachmentKey, files);
 		setSelectedFiles(files);
 	};
 	// New uploads join files picked from the workspace in the current draft.
@@ -2540,17 +2589,17 @@ function Composer({
 			submitted?.conversationId === null &&
 			client?.getConversationId() === draftConversationId
 		) {
-			const previousKey = JSON.stringify([workspaceId, null]);
-			const files = attachmentDrafts.get(previousKey);
-			attachmentDrafts.delete(previousKey);
-			if (files) attachmentDrafts.set(attachmentKey, files);
+			const previousKey = draftAttachmentKey(workspaceId, null);
+			const files = readDraftAttachments(previousKey);
+			writeDraftAttachments(previousKey, []);
+			writeDraftAttachments(attachmentKey, files);
 			setDraftText((text) => {
 				writeWorkspaceChatDraft(workspaceId, draftConversationId, text);
 				return text;
 			});
 			return;
 		}
-		setSelectedFiles(attachmentDrafts.get(attachmentKey) ?? []);
+		setSelectedFiles(readDraftAttachments(attachmentKey));
 		setPickedTediId(null);
 		uploads.clear();
 		setDraftText(readWorkspaceChatDraft(workspaceId, draftConversationId));
