@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Badge } from "@/components/kumo/badge";
@@ -78,9 +78,11 @@ export function SitePage({ siteId }: { siteId: string }) {
 		...siteRecoveryManifestQueryOptions(siteId),
 		enabled: !!site,
 	});
+	const [publishingBuildId, setPublishingBuildId] = useState<string>();
 	const docs = useQuery({
 		...docsSiteWorkspaceQueryOptions(siteId),
 		enabled: site?.type === "docs",
+		refetchInterval: publishingBuildId ? 2_000 : false,
 	});
 	const plan = useQuery({
 		...siteDeprovisionPlanQueryOptions(siteId),
@@ -121,16 +123,40 @@ export function SitePage({ siteId }: { siteId: string }) {
 			}
 		},
 	});
+	const firstPublication =
+		docs.data?.site.sourceProvider === "github" &&
+		docs.data.site.sourceAuthMode === "connection" &&
+		!docs.data.site.activeBuildId;
+	const publishingBuild = docs.data?.builds.find(
+		(build) => build.id === publishingBuildId,
+	);
+	const published =
+		!!publishingBuildId && docs.data?.site.activeBuildId === publishingBuildId;
+	useEffect(() => {
+		if (published || publishingBuild?.status === "failed") {
+			setPublishingBuildId(undefined);
+			void queryClient.invalidateQueries(sitesQueryOptions());
+			void queryClient.invalidateQueries(
+				siteRecoveryManifestQueryOptions(siteId),
+			);
+			if (published) toast.success("Documentation published");
+			else toast.error(publishingBuild?.error ?? "Documentation build failed");
+		}
+	}, [published, publishingBuild, queryClient, siteId]);
 	const buildPreview = useMutation({
-		mutationFn: () => osApi.docs.startBuild({ siteId }),
-		onSuccess: () => {
+		mutationFn: () =>
+			firstPublication
+				? osApi.docs.buildAndPublish({ siteId })
+				: osApi.docs.startBuild({ siteId }),
+		onSuccess: (result) => {
 			void queryClient.invalidateQueries(docsSiteWorkspaceQueryOptions(siteId));
-			toast.success("Preview build started");
+			if (firstPublication) setPublishingBuildId(result.build.id);
+			else toast.success("Preview build started");
 		},
-		onError: (error) =>
-			toast.error(
-				error instanceof Error ? error.message : "Could not build preview",
-			),
+		onError: (error) => {
+			if (!error.message.startsWith("Reconnect GitHub"))
+				toast.error(error.message);
+		},
 	});
 	const publish = useMutation({
 		mutationFn: (input: { buildId: string; rollback: boolean }) =>
@@ -219,6 +245,19 @@ export function SitePage({ siteId }: { siteId: string }) {
 				>
 					{new URL(site.url).host}
 				</KumoLink>
+				{site.type === "docs" && site.activeRevisionId ? (
+					<Button
+						variant="outline"
+						onClick={() =>
+							void navigator.clipboard.writeText(site.url).then(
+								() => toast.success("Link copied"),
+								() => toast.error("Could not copy link"),
+							)
+						}
+					>
+						Copy link
+					</Button>
+				) : null}
 				<Text role="body" tone="secondary" className="min-w-0 break-words">
 					{site.activeRevisionId ? (
 						<>
@@ -261,6 +300,15 @@ export function SitePage({ siteId }: { siteId: string }) {
 					<PageSection>
 						<SectionTitle>Recent changes</SectionTitle>
 						{history.isPending ? <ListSkeleton /> : null}
+						{buildPreview.error?.message.startsWith("Reconnect GitHub") ? (
+							<KumoLink
+								href="/admin/connections?q=GitHub"
+								target="_blank"
+								rel="noreferrer"
+							>
+								Reconnect GitHub
+							</KumoLink>
+						) : null}
 						{history.isError ? (
 							<LoadError
 								title="Changes are unavailable"
@@ -337,10 +385,18 @@ export function SitePage({ siteId }: { siteId: string }) {
 						{site.type === "docs" && canManage ? (
 							<Button
 								variant="outline"
-								disabled={buildPreview.isPending}
+								disabled={
+									buildPreview.isPending ||
+									!!publishingBuildId ||
+									docs.isPending
+								}
 								onClick={() => buildPreview.mutate()}
 							>
-								Build preview
+								{publishingBuildId
+									? "Building and publishing…"
+									: firstPublication
+										? "Build and publish"
+										: "Build preview"}
 							</Button>
 						) : null}
 						{history.isError ? (

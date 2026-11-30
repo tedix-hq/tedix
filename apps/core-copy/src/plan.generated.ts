@@ -1785,6 +1785,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"canonical_url": "value",
 			"source_provider": "value",
 			"source_auth_mode": "value",
+			"github_connection": "value",
 			"repository_url": "value",
 			"artifacts_repository": "value",
 			"branch": "value",

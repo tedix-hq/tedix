@@ -22,6 +22,9 @@ export const docsSites = sqliteTable(
 		})
 			.notNull()
 			.default("public"),
+		githubConnection: text("github_connection", {
+			enum: ["github", "github-pat-key"],
+		}),
 		repositoryUrl: text("repository_url"),
 		artifactsRepository: text("artifacts_repository"),
 		branch: text("branch").notNull().default("main"),

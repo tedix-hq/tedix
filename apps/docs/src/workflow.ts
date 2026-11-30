@@ -79,6 +79,11 @@ interface DocsBuildRequest {
 	operation?: "build" | "index";
 	siteId: string;
 	buildId: string;
+	publish?: boolean;
+	credentialSource?: {
+		provider: DocsSite["sourceProvider"];
+		repositoryUrl: string | null;
+	};
 }
 
 export type DocsBuildWorkflowParams = DocsBuildRequest | DelegatedDocsRelease;
@@ -230,18 +235,41 @@ if [ "$previous_tree" = "$candidate_tree" ]; then
 	printf '%s\n' no-public-docs-change
 	exit 0
 fi
-git checkout --detach ${shellQuote(release.sourceRevision)}
-bun run docs:public:check >&2`
+git checkout --detach ${shellQuote(release.sourceRevision)}`
 		: "";
 	const cloneOptions = release
 		? "--filter=blob:none --no-checkout"
 		: "--depth 1";
+	const gitOptions =
+		site.sourceProvider === "github" && usesAuthorization
+			? "-c http.followRedirects=false"
+			: "";
+	const clone = `rm -rf ${shellQuote(sourceDir)}
+${authSetup}
+git ${gitOptions} clone ${cloneOptions} --single-branch --branch ${shellQuote(site.branch)} ${shellQuote(checkout.remote)} ${shellQuote(sourceDir)}
+${checkRelease}`;
+	// Preserve the cloned source for rendering retries after consuming the token.
+	const checkoutReceipt = shellQuote(
+		`${sourceDir}/.git/tedix-checkout-complete`,
+	);
 	const cloneScript = `set -eu
 cd /tmp
-rm -rf ${shellQuote(sourceDir)}
-${authSetup}
-git clone ${cloneOptions} --single-branch --branch ${shellQuote(site.branch)} ${shellQuote(checkout.remote)} ${shellQuote(sourceDir)}
-${checkRelease}
+${
+	usesAuthorization
+		? `if [ ! -f ${checkoutReceipt} ]; then
+${clone}
+touch ${checkoutReceipt}
+fi
+rm -f ${shellQuote(tokenFile)}
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0`
+		: clone
+}
+${
+	release
+		? `cd ${shellQuote(sourceDir)}
+bun run docs:public:check >&2`
+		: ""
+}
 git -C ${shellQuote(sourceDir)} rev-parse HEAD`;
 	const cloned = await (
 		await sandbox.exec(["bash", "-lc", cloneScript])
@@ -477,6 +505,13 @@ async function dispatchDocsBuild(
 		branch: build.sourceBranch ?? site.branch,
 	};
 	try {
+		if (
+			payload.credentialSource &&
+			(site.sourceProvider !== payload.credentialSource.provider ||
+				site.repositoryUrl !== payload.credentialSource.repositoryUrl ||
+				site.sourceAuthMode !== "connection")
+		)
+			throw new Error("The Git source changed. Start a new build.");
 		await updateBuildProgress(env, buildId, {
 			status: "running",
 			phase: "building",
@@ -500,14 +535,44 @@ async function dispatchDocsBuild(
 				manifestKey: snapshot.manifestKey,
 			});
 		});
+		if (payload.publish) {
+			await step.do("publish-first-build", async () => {
+				const current = await getSiteById(env, siteId);
+				if (!current) throw new Error("Documentation site not found");
+				if (current.activeBuildId === buildId) {
+					const [release] = await listReleases(env, siteId);
+					if (release?.buildId === buildId)
+						await publicationReceipt(env, { site: current, release });
+					return;
+				}
+				if (current.activeBuildId)
+					throw new Error("A different version is already live.");
+				if (!build.requestedBy)
+					throw new Error("The publisher could not be verified.");
+				const activated = await activateBuild(env, {
+					siteId,
+					buildId,
+					orgSlug: current.orgSlug,
+					action: "publish",
+					actor: build.requestedBy,
+					firstPublication: sourceSite,
+				});
+				await publicationReceipt(env, activated);
+			});
+		}
 		return { buildId, sourceRevision: snapshot.revision };
 	} catch (error) {
 		const message = errorMessage(error).slice(0, 4000);
-		await updateBuildProgress(env, buildId, {
-			status: "failed",
-			phase: "failed",
-			error: message,
-		});
+		if (
+			!payload.publish ||
+			(await getSiteById(env, siteId))?.activeBuildId !== buildId
+		) {
+			await updateBuildProgress(env, buildId, {
+				status: "failed",
+				phase: "failed",
+				error: message,
+			});
+		}
 		logDocsFailure("docs.build_failed", error);
 		throw error;
 	} finally {

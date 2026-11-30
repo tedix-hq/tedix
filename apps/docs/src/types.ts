@@ -30,6 +30,7 @@ export interface DocsSite {
 	canonicalUrl: string;
 	sourceProvider: SourceProvider;
 	sourceAuthMode: SourceAuthMode;
+	githubConnection?: "github" | "github-pat-key" | null;
 	repositoryUrl: string | null;
 	artifactsRepository: string | null;
 	branch: string;

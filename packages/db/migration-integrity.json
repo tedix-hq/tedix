@@ -2204,6 +2204,10 @@
 		{
 			"name": "20261130200000_work_review_session_independence/migration.sql",
 			"sha256": "8311c32a56e3fb048fdbf105f06de2d4757af1f5b8a26f7472a271e8964da75b"
+		},
+		{
+			"name": "20261130200001_docs_github_connection/migration.sql",
+			"sha256": "49d686da2587d116e42bff91dec7ef6fbc70cf5c6db0faa77a45f0aedb873b12"
 		}
 	]
 }

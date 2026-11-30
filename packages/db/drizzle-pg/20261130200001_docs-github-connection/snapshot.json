@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "c9555bc6-1285-44f9-bbd3-d271df43f90c",
+	"prevIds": ["594e5511-7115-40c7-86ec-f0329e3ba24e"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"docs_sites",
+				"github_connection"
+			],
+			"writes": [
+				"s|col|public.docs_sites.github_connection",
+				"n|col|public.docs_sites.github_connection",
+				"e|col|public.docs_sites.github_connection"
+			],
+			"reads": ["n|tbl|public.docs_sites", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "docs_sites",
+				"name": "github_connection",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

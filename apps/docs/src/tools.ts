@@ -1,3 +1,4 @@
+import { DocsGitHubConnectionSchema } from "@tedix/api-contract/contracts/docs";
 import {
 	DOCS_TOOL_SCOPES,
 	type DocsToolName,
@@ -182,6 +183,7 @@ async function queueBuild(
 		site: DocsSite;
 		sourceBranch: string;
 		proposalId?: string | null;
+		publish?: boolean;
 	},
 ) {
 	let authorization: string | null = null;
@@ -232,7 +234,17 @@ async function queueBuild(
 		}
 		workflow = await ctx.env.DOCS_BUILD_WORKFLOW.create({
 			id: build.id,
-			params: { siteId: input.site.id, buildId: build.id },
+			params: {
+				siteId: input.site.id,
+				buildId: build.id,
+				...(input.publish && { publish: true }),
+				...(authorization && {
+					credentialSource: {
+						provider: input.site.sourceProvider,
+						repositoryUrl: input.site.repositoryUrl,
+					},
+				}),
+			},
 		});
 	} catch (error) {
 		if (authorization) {
@@ -315,6 +327,7 @@ export function buildDocsMcpServer(ctx: DocsToolContext) {
 					canonicalUrl: z.string().url().optional(),
 					sourceProvider: providerSchema,
 					sourceAuthMode: z.enum(["public", "connection"]).default("public"),
+					githubConnection: DocsGitHubConnectionSchema.optional(),
 					repositoryUrl: z.string().url().nullable().optional(),
 					artifactsRepository: z.string().nullable().optional(),
 					branch: z.string().default("main"),
@@ -333,6 +346,7 @@ export function buildDocsMcpServer(ctx: DocsToolContext) {
 			canonicalUrl?: string;
 			sourceProvider: SourceProvider;
 			sourceAuthMode: SourceAuthMode;
+			githubConnection?: DocsSite["githubConnection"];
 			repositoryUrl?: string | null;
 			artifactsRepository?: string | null;
 			branch: string;
@@ -362,6 +376,11 @@ export function buildDocsMcpServer(ctx: DocsToolContext) {
 							input.sourceProvider === "artifacts"
 								? "public"
 								: input.sourceAuthMode,
+						githubConnection:
+							input.sourceProvider === "github" &&
+							input.sourceAuthMode === "connection"
+								? input.githubConnection
+								: null,
 						repositoryUrl: source.repositoryUrl,
 						artifactsRepository: source.artifactsRepository,
 						branch: assertBranch(input.branch),
@@ -420,6 +439,7 @@ export function buildDocsMcpServer(ctx: DocsToolContext) {
 						),
 						artifactsRepository,
 						sourceProvider: "artifacts",
+						githubConnection: null,
 						branch,
 					}),
 					imported: true,
@@ -467,14 +487,44 @@ export function buildDocsMcpServer(ctx: DocsToolContext) {
 			title: "Build Documentation Preview",
 			description:
 				"Start a durable documentation build from the site's configured branch. Private Git sources require this tenant's governed connection. Success creates an immutable private preview and never changes the live site.",
-			inputSchema: schema(z.object({ siteId: z.string().uuid() })),
+			inputSchema: schema(
+				z.object({
+					siteId: z.string().uuid(),
+					expectedRepositoryUrl: z.string().url().optional(),
+					publish: z.boolean().optional(),
+				}),
+			),
 			annotations: { openWorldHint: true },
 		},
-		async ({ siteId }: { siteId: string }) =>
-			runTool(ctx, "start_docs_build", async () => {
-				const site = await ownedSite(ctx, siteId);
-				return queueBuild(ctx, { site, sourceBranch: site.branch });
-			}),
+		async ({
+			siteId,
+			expectedRepositoryUrl,
+			publish,
+		}: {
+			siteId: string;
+			expectedRepositoryUrl?: string;
+			publish?: boolean;
+		}) =>
+			runTool(
+				ctx,
+				publish ? "publish_docs_build" : "start_docs_build",
+				async () => {
+					const site = await ownedSite(ctx, siteId);
+					if (
+						expectedRepositoryUrl &&
+						(site.repositoryUrl !== expectedRepositoryUrl ||
+							site.sourceProvider !== "github" ||
+							site.sourceAuthMode !== "connection")
+					)
+						throw new Error("The GitHub source changed. Start a new build.");
+					if (publish && (!expectedRepositoryUrl || site.activeBuildId)) {
+						throw new Error(
+							"Automatic publication is available only for the first build of a GitHub site.",
+						);
+					}
+					return queueBuild(ctx, { site, sourceBranch: site.branch, publish });
+				},
+			),
 	);
 
 	server.registerTool(

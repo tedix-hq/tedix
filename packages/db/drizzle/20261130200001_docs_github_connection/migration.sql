@@ -1,0 +1,1 @@
+ALTER TABLE `docs_sites` ADD `github_connection` text;

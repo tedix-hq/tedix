@@ -1,4 +1,4 @@
-import { and, desc, eq, getColumns, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns, isNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
@@ -57,6 +57,10 @@ export interface ActivateDocsBuildParams {
 	action: DocsRelease["action"];
 	actor: DocsActorParams;
 	guard?: DocsReleaseGuard;
+	firstPublication?: Pick<
+		DocsSite,
+		"repositoryUrl" | "branch" | "contentRoot" | "accessMode"
+	>;
 }
 
 export interface ActivateDocsBuildResult {
@@ -95,7 +99,7 @@ export async function activateDocsBuild(
 		throw new Error("Completed documentation build not found");
 	}
 
-	const guard = params.guard;
+	const { guard, firstPublication } = params;
 	if (
 		guard &&
 		(params.action !== "publish" ||
@@ -118,6 +122,17 @@ export async function activateDocsBuild(
 		coreStore(db) === "postgres"
 			? sql`${docsSites.activeBuildId} IS NOT DISTINCT FROM ${site.activeBuildId}`
 			: sql`${docsSites.activeBuildId} is ${site.activeBuildId}`,
+		firstPublication &&
+			and(
+				isNull(docsSites.activeBuildId),
+				eq(docsSites.status, "active"),
+				eq(docsSites.sourceProvider, "github"),
+				eq(docsSites.sourceAuthMode, "connection"),
+				eq(docsSites.repositoryUrl, firstPublication.repositoryUrl ?? ""),
+				eq(docsSites.branch, firstPublication.branch),
+				eq(docsSites.contentRoot, firstPublication.contentRoot),
+				eq(docsSites.accessMode, firstPublication.accessMode),
+			),
 		guard &&
 			and(
 				// A source-row CAS is rechecked after a Pg row-lock wait;

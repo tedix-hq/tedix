@@ -307,6 +307,8 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	get_tedi_email_message_source: "mcp:messaging",
 	list_sites: "mcp:content",
 	list_managed_docs_sites: "mcp:content",
+	list_docs_github_repositories: "mcp:content",
+	build_docs_initial_publication: "mcp:content",
 	create_cms_site: "mcp:content",
 	begin_cms_domain: "mcp:content",
 	get_cms_domain: "mcp:content",
@@ -672,6 +674,8 @@ const READ_TOOL_NAME_RE =
 	/(^|[_.:/-])(analyze|ask|check|fetch|find|get|health|inspect|list|load|preview|query|read|resolve|search|status|stats|summary|validate)([_.:/-]|$)/i;
 
 const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
+	list_docs_github_repositories: "admin",
+	build_docs_initial_publication: "admin",
 	retire_rule: "write",
 	restore_rule: "write",
 	configure_repository_observer: "admin",

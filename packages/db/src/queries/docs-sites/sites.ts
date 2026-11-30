@@ -18,6 +18,7 @@ export interface UpsertDocsSiteParams {
 	canonicalUrl: string;
 	sourceProvider: DocsSite["sourceProvider"];
 	sourceAuthMode: DocsSite["sourceAuthMode"];
+	githubConnection?: DocsSite["githubConnection"];
 	repositoryUrl: string | null;
 	artifactsRepository: string | null;
 	branch: string;
@@ -117,6 +118,7 @@ export async function upsertDocsSite(
 			canonicalUrl: params.canonicalUrl,
 			sourceProvider: params.sourceProvider,
 			sourceAuthMode: params.sourceAuthMode,
+			githubConnection: params.githubConnection ?? null,
 			repositoryUrl: params.repositoryUrl,
 			artifactsRepository: params.artifactsRepository,
 			branch: params.branch,
@@ -136,6 +138,7 @@ export async function upsertDocsSite(
 				canonicalUrl: params.canonicalUrl,
 				sourceProvider: params.sourceProvider,
 				sourceAuthMode: params.sourceAuthMode,
+				githubConnection: params.githubConnection ?? null,
 				repositoryUrl: params.repositoryUrl,
 				artifactsRepository: params.artifactsRepository,
 				branch: params.branch,

@@ -1,11 +1,16 @@
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
+import { z } from "zod";
 import {
+	DocsGitHubConnectionSchema,
 	type DocsBuild,
 	type DocsChange,
 	type DocsRelease,
 	type DocsSite,
 	docsContract,
 } from "@tedix/api-contract/contracts/docs";
+import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
+import { resolveConnectionAccessCheck } from "../../services/connection-access-check";
+import { resolveCredentialChain } from "./connections/policy-resolution";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import {
 	withAuthorization,
@@ -254,6 +259,8 @@ async function docsTool<T>(
 	context: BaseContext,
 	name: keyof typeof DOCS_DELEGATED_SCOPE_BY_TOOL,
 	args: Record<string, unknown>,
+	githubToken?: string,
+	publish = false,
 ): Promise<T> {
 	const organizationId = context.organizationId;
 	if (!organizationId) {
@@ -296,11 +303,16 @@ async function docsTool<T>(
 		headers: {
 			Authorization: `Bearer ${context.env.PLATFORM_SERVICE_TOKEN}`,
 			"X-Tedix-Connection-Label": organization.slug,
-			"X-Tedix-Delegated-Scope": DOCS_DELEGATED_SCOPE_BY_TOOL[name],
+			"X-Tedix-Delegated-Scope": publish
+				? "mcp:content.admin"
+				: DOCS_DELEGATED_SCOPE_BY_TOOL[name],
 			...(forwardedAuthorization
 				? { [FORWARDED_AUTH_HEADER]: forwardedAuthorization }
 				: {}),
 			...actorHeaders,
+			...(githubToken
+				? { "X-Tedix-Provider-Authorization": `Bearer ${githubToken}` }
+				: {}),
 		},
 	})) as T;
 }
@@ -346,8 +358,162 @@ const upsertSite = docsAdminOs.upsertSite.handler(({ input, context }) =>
 const importRepository = docsAdminOs.importRepository.handler(
 	({ input, context }) => docsTool(context, "import_docs_repository", input),
 );
+type GitHubConnection = z.infer<typeof DocsGitHubConnectionSchema>;
+
+async function organizationGitHubToken(
+	context: BaseContext,
+	connection: GitHubConnection,
+) {
+	const organizationId = context.organizationId;
+	if (!organizationId) return null;
+	const [org, provider] = await Promise.all([
+		getOrganizationById(context.db, organizationId),
+		getConnectionProviderById(context.db, connection),
+	]);
+	if (!org?.descopeTenantId || !provider?.descopeAppId) return null;
+	if (
+		resolveConnectionAccessCheck(org.metadata, "", {
+			appId: provider.descopeAppId,
+			category: provider.category,
+		}).checkEachPersonsAccess
+	)
+		return null;
+	try {
+		const credential = await resolveCredentialChain(context, {
+			organizationId,
+			descopeTenantId: org.descopeTenantId,
+			providerId: provider.descopeAppId,
+			scope: "tenant",
+		});
+		return credential.accessToken;
+	} catch (error) {
+		if (
+			error instanceof ORPCError &&
+			(error.code === ErrorCodes.NOT_FOUND ||
+				error.code === ErrorCodes.UNAUTHORIZED ||
+				error.code === ErrorCodes.FORBIDDEN)
+		)
+			return null;
+		throw error;
+	}
+}
+
+function githubRequest(path: string, token: string) {
+	return fetch(`https://api.github.com/${path}`, {
+		headers: {
+			Authorization: `Bearer ${token}`,
+			Accept: "application/vnd.github+json",
+			"User-Agent": "Tedix-Sites",
+		},
+		redirect: "error",
+		signal: AbortSignal.timeout(10_000),
+	});
+}
+
+const githubRepository = z.object({
+	full_name: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+	default_branch: z.string(),
+});
+
+const listGitHubRepositories = docsAdminOs.listGitHubRepositories.handler(
+	async ({ input, context }) => {
+		const accounts = await Promise.all(
+			DocsGitHubConnectionSchema.options.map(async (connection) => {
+				const token = await organizationGitHubToken(context, connection);
+				if (!token) return null;
+				const response = await githubRequest(
+					`user/repos?per_page=50&sort=full_name&page=${input.page}`,
+					token,
+				);
+				if ([401, 403].includes(response.status)) return null;
+				if (!response.ok)
+					throw createError(
+						ErrorCodes.SERVICE_UNAVAILABLE,
+						"Could not load GitHub repositories",
+					);
+				return {
+					repositories: githubRepository
+						.array()
+						.parse(await response.json())
+						.map((repo) => ({
+							name: repo.full_name,
+							branch: repo.default_branch,
+							connection,
+						})),
+					hasMore:
+						response.headers.get("Link")?.includes('rel="next"') ?? false,
+				};
+			}),
+		);
+		return {
+			repositories: accounts.flatMap((account) => account?.repositories ?? []),
+			connected: accounts.some(Boolean),
+			hasMore: accounts.some((account) => account?.hasMore),
+		};
+	},
+);
+
+async function startSiteBuild(
+	context: BaseContext,
+	input: { siteId: string },
+	publish = false,
+): Promise<{ build: DocsBuild; previewPath: string; workflowId: string }> {
+	const args = { siteId: input.siteId };
+	const { site } = await docsTool<{ site: DocsSite }>(
+		context,
+		"get_docs_site",
+		args,
+	);
+	if (
+		site.sourceProvider !== "github" ||
+		site.sourceAuthMode !== "connection"
+	) {
+		if (publish)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Select a private GitHub source.",
+			);
+		return docsTool(context, "start_docs_build", args);
+	}
+	const repository =
+		/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(
+			site.repositoryUrl ?? "",
+		)?.[1];
+	if (repository && site.repositoryUrl) {
+		const selected = site.githubConnection;
+		const connections = selected
+			? [selected]
+			: DocsGitHubConnectionSchema.options;
+		for (const connection of connections) {
+			const token = await organizationGitHubToken(context, connection);
+			if (!token) continue;
+			const path = repository.split("/").map(encodeURIComponent).join("/");
+			const access = await githubRequest(`repos/${path}`, token);
+			if (access.ok)
+				return docsTool(
+					context,
+					"start_docs_build",
+					{
+						...args,
+						expectedRepositoryUrl: site.repositoryUrl,
+						publish,
+					},
+					token,
+					publish,
+				);
+		}
+	}
+	throw createError(
+		ErrorCodes.BAD_REQUEST,
+		"Reconnect GitHub to build this site.",
+	);
+}
+
 const startBuild = docsWriteOs.startBuild.handler(({ input, context }) =>
-	docsTool(context, "start_docs_build", input),
+	startSiteBuild(context, input),
+);
+const buildAndPublish = docsAdminOs.buildAndPublish.handler(
+	({ input, context }) => startSiteBuild(context, input, true),
 );
 const getPreviewLink = docsReadOs.getPreviewLink.handler(({ input, context }) =>
 	docsTool(context, "get_docs_preview_link", input),
@@ -369,11 +535,13 @@ const commitChange = docsAdminOs.commitChange.handler(({ input, context }) =>
 );
 
 export const docsContractRouter = docsOs.router({
+	listGitHubRepositories,
 	listSites,
 	getWorkspace,
 	upsertSite,
 	importRepository,
 	startBuild,
+	buildAndPublish,
 	getPreviewLink,
 	publishBuild,
 	rollbackBuild,

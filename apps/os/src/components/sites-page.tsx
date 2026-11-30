@@ -1,4 +1,5 @@
 import { useStore } from "@tanstack/react-form";
+import { Input } from "@/components/kumo/input";
 import type { CmsTemplateSlug } from "@tedix/api-contract/schemas/cms-template";
 import { DotsThree, Globe, Plus } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -38,10 +39,7 @@ import {
 	PageTitle,
 	PageActions,
 	PageSection,
-	SectionHeader,
-	SectionHeading,
 	SectionTitle,
-	SectionDescription,
 	PageToolbar,
 } from "@/components/kumo/page";
 import { SearchInput } from "@/components/kumo/search-input";
@@ -64,9 +62,248 @@ import { normalizeD1Timestamp, relativeTime, absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import {
+	docsSiteWorkspaceQueryOptions,
+	osQuery,
 	sitesQueryOptions,
 	sitesReconciliationQueryOptions,
 } from "@/lib/os-query-options";
+
+function GitHubDocsForm({ onClose }: { onClose: () => void }) {
+	const queryClient = useQueryClient();
+	const [page, setPage] = useState(1);
+	const [selected, setSelected] = useState("");
+	const [folder, setFolder] = useState("docs");
+	const [accessMode, setAccessMode] = useState<"public" | "organization">(
+		"organization",
+	);
+	const [siteId, setSiteId] = useState("");
+	const repositories = useQuery(
+		osQuery.docs.listGitHubRepositories.queryOptions({ input: { page } }),
+	);
+	const repo = repositories.data?.repositories.find(
+		(item) => `${item.connection}:${item.name}` === selected,
+	);
+	const create = useMutation({
+		mutationFn: async () => {
+			if (!repo) throw new Error("Choose a GitHub repository.");
+			let id = siteId;
+			if (!id) {
+				const name = repo.name.slice(repo.name.indexOf("/") + 1);
+				const slug = name
+					.toLowerCase()
+					.replace(/[^a-z0-9]+/g, "-")
+					.slice(0, 63)
+					.replace(/^-|-$/g, "");
+				const { site } = await osApi.docs.upsertSite({
+					title: name,
+					slug,
+					description: `Documentation for ${name}`,
+					sourceProvider: "github",
+					sourceAuthMode: "connection",
+					githubConnection: repo.connection,
+					repositoryUrl: `https://github.com/${repo.name}.git`,
+					branch: repo.branch,
+					contentRoot: folder.trim(),
+					accessMode,
+				});
+				id = site.id;
+				setSiteId(id);
+				void queryClient.invalidateQueries(sitesQueryOptions());
+			}
+			return osApi.docs.buildAndPublish({ siteId: id });
+		},
+	});
+	const status = useQuery({
+		...docsSiteWorkspaceQueryOptions(siteId),
+		enabled: !!create.data,
+		refetchInterval: (query) => {
+			const build = query.state.data?.builds.find(
+				(item) => item.id === create.data?.build.id,
+			);
+			return build &&
+				(query.state.data?.site.activeBuildId === build.id ||
+					build.status === "failed")
+				? false
+				: 2_000;
+		},
+	});
+	const build = status.data?.builds.find(
+		(item) => item.id === create.data?.build.id,
+	);
+	const live = Boolean(build && status.data?.site.activeBuildId === build.id);
+	const siteUrl = status.data?.site.canonicalUrl;
+	const problem =
+		create.error?.message ?? (build?.status === "failed" ? build.error : null);
+	return (
+		<form
+			className="grid gap-3"
+			onSubmit={(event) => {
+				event.preventDefault();
+				create.mutate();
+			}}
+		>
+			<SectionTitle>From a GitHub repository</SectionTitle>
+			{repositories.isPending ? <ListSkeleton /> : null}
+			{repositories.isError ? (
+				<LoadError
+					title="Could not load repositories"
+					error={repositories.error}
+					onRetry={() => void repositories.refetch()}
+				/>
+			) : null}
+			{repositories.data?.connected === false ? (
+				<KumoLink
+					href="/admin/connections?q=GitHub"
+					target="_blank"
+					rel="noreferrer"
+				>
+					Connect GitHub
+				</KumoLink>
+			) : null}
+			{repositories.data?.connected ? (
+				<>
+					<div className="grid gap-1">
+						<Label htmlFor="docs-repository">Repository</Label>
+						<Select
+							value={selected || null}
+							disabled={!!siteId || create.isPending}
+							onValueChange={(value) => setSelected(value ?? "")}
+						>
+							<SelectTrigger id="docs-repository">
+								<SelectValue placeholder="Choose a repository" />
+							</SelectTrigger>
+							<SelectContent>
+								{repositories.data.repositories.map((item) => {
+									const key = `${item.connection}:${item.name}`;
+									return (
+										<SelectItem key={key} value={key}>
+											{item.name} ·{" "}
+											{item.connection === "github"
+												? "GitHub"
+												: "GitHub API key"}
+										</SelectItem>
+									);
+								})}
+							</SelectContent>
+						</Select>
+					</div>
+					{!siteId && (page > 1 || repositories.data.hasMore) ? (
+						<div className="flex gap-2">
+							<Button
+								type="button"
+								disabled={page === 1 || create.isPending}
+								onClick={() => {
+									setSelected("");
+									setPage(page - 1);
+								}}
+							>
+								Previous
+							</Button>
+							<Button
+								type="button"
+								disabled={!repositories.data.hasMore || create.isPending}
+								onClick={() => {
+									setSelected("");
+									setPage(page + 1);
+								}}
+							>
+								Next
+							</Button>
+						</div>
+					) : null}
+					<label className="grid gap-1">
+						Folder
+						<Input
+							value={folder}
+							disabled={!!siteId || create.isPending}
+							onChange={(event) => setFolder(event.target.value)}
+							required
+						/>
+					</label>
+					<div className="grid gap-1">
+						<Label htmlFor="docs-readers">Readers</Label>
+						<Select
+							value={accessMode}
+							disabled={!!siteId || create.isPending}
+							onValueChange={(value) =>
+								setAccessMode(value === "public" ? "public" : "organization")
+							}
+						>
+							<SelectTrigger id="docs-readers">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="organization">People in the org</SelectItem>
+								<SelectItem value="public">Anyone</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
+				</>
+			) : null}
+			{problem ? (
+				<p role="alert">
+					{problem.startsWith("Reconnect GitHub") ? (
+						<KumoLink
+							href="/admin/connections?q=GitHub"
+							target="_blank"
+							rel="noreferrer"
+						>
+							Reconnect GitHub
+						</KumoLink>
+					) : (
+						problem
+					)}
+				</p>
+			) : null}
+			{create.data && !problem ? (
+				<p role="status">
+					{live
+						? "Published"
+						: build?.status === "complete"
+							? "Publishing…"
+							: "Building documentation…"}
+				</p>
+			) : null}
+			{live && siteUrl ? (
+				<div className="flex flex-wrap items-center gap-2">
+					<KumoLink href={siteUrl}>{siteUrl}</KumoLink>
+					<Button
+						type="button"
+						onClick={() =>
+							void navigator.clipboard.writeText(siteUrl).then(
+								() => toast.success("Link copied"),
+								() => toast.error("Could not copy link"),
+							)
+						}
+					>
+						Copy link
+					</Button>
+				</div>
+			) : null}
+			<div className="flex justify-end gap-2">
+				<Button
+					type="button"
+					variant="outline"
+					disabled={create.isPending}
+					onClick={() => {
+						void queryClient.invalidateQueries(sitesQueryOptions());
+						onClose();
+					}}
+				>
+					{siteId ? "Close" : "Cancel"}
+				</Button>
+				{!create.data || problem ? (
+					<Button
+						type="submit"
+						disabled={!repo || !folder.trim() || create.isPending}
+					>
+						{create.isPending ? "Starting…" : siteId ? "Try again" : "Create"}
+					</Button>
+				) : null}
+			</div>
+		</form>
+	);
+}
 
 export function SitesPage() {
 	useOsFormattingPreferences();
@@ -89,6 +326,7 @@ export function SitesPage() {
 	const [newSiteTemplate, setNewSiteTemplate] =
 		useState<CmsTemplateSlug>("native-marketing");
 	const [createOpen, setCreateOpen] = useState(false);
+	const [siteType, setSiteType] = useState<"website" | "docs">("website");
 	const [siteSearch, setSiteSearch] = useState("");
 	const createCmsSite = useMutation({
 		mutationFn: (input: {
@@ -161,7 +399,6 @@ export function SitesPage() {
 					{canCreateCmsSite ? (
 						<Button
 							onClick={() => setCreateOpen((open) => !open)}
-							disabled={cmsSiteLimitReached}
 							aria-expanded={createOpen}
 							aria-controls="create-cms-site"
 						>
@@ -198,88 +435,104 @@ export function SitesPage() {
 					tier="panel"
 					className="@container grid w-full max-w-3xl min-w-0 gap-4 p-4 sm:p-5"
 				>
-					<SectionHeader>
-						<SectionHeading>
-							<SectionTitle>New site</SectionTitle>
-							<SectionDescription>
+					<SectionTitle>New site</SectionTitle>
+					<div className="flex gap-2">
+						<Button
+							type="button"
+							aria-pressed={siteType === "website"}
+							onClick={() => setSiteType("website")}
+						>
+							Website
+						</Button>
+						<Button
+							type="button"
+							aria-pressed={siteType === "docs"}
+							onClick={() => setSiteType("docs")}
+						>
+							Documentation
+						</Button>
+					</div>
+					{siteType === "docs" ? (
+						<GitHubDocsForm onClose={() => setCreateOpen(false)} />
+					) : (
+						<form
+							className="grid items-start gap-4 @min-[34rem]:grid-cols-3"
+							onSubmit={(event) => {
+								event.preventDefault();
+								void createSiteForm.handleSubmit();
+							}}
+						>
+							<p className="col-span-full type-tedix-body text-kumo-subtle">
 								Create a site and its authoring tools. Deploy a theme when you
 								are ready to publish.
-							</SectionDescription>
-						</SectionHeading>
-					</SectionHeader>
-					<form
-						className="grid items-start gap-4 @min-[34rem]:grid-cols-3"
-						onSubmit={(event) => {
-							event.preventDefault();
-							void createSiteForm.handleSubmit();
-						}}
-					>
-						<FormField form={createSiteForm} name="name" label="Name">
-							{(field, meta) => (
-								<FormInput field={field} {...meta} maxLength={100} required />
-							)}
-						</FormField>
-						<FormField form={createSiteForm} name="slug" label="Slug">
-							{(field, meta) => (
-								<FormInput
-									field={field}
-									{...meta}
-									maxLength={63}
-									required
-									pattern="[a-z0-9]+(-[a-z0-9]+)*"
-								/>
-							)}
-						</FormField>
-						<div className="grid gap-2">
-							<Label htmlFor="new-cms-template">Starter template</Label>
-							<Select
-								value={newSiteTemplate}
-								items={{
-									starter: "Starter",
-									blog: "Blog",
-									portfolio: "Portfolio",
-									"native-marketing": "Marketing",
-									marketing: "Tedix marketing",
-									tedix: "Tedix",
-								}}
-								onValueChange={(value) =>
-									setNewSiteTemplate(value as CmsTemplateSlug)
-								}
-							>
-								<SelectTrigger id="new-cms-template">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="starter">Starter</SelectItem>
-									<SelectItem value="blog">Blog</SelectItem>
-									<SelectItem value="portfolio">Portfolio</SelectItem>
-									<SelectItem value="native-marketing">Marketing</SelectItem>
-									<SelectItem value="marketing">Tedix marketing</SelectItem>
-									<SelectItem value="tedix">Tedix</SelectItem>
-								</SelectContent>
-							</Select>
-						</div>
-						<div className="col-span-full flex flex-wrap justify-end gap-2">
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => setCreateOpen(false)}
-							>
-								Cancel
-							</Button>
-							<Button
-								type="submit"
-								disabled={
-									createCmsSite.isPending ||
-									cmsSiteLimitReached ||
-									!createSiteValues.name.trim() ||
-									!createSiteValues.slug.trim()
-								}
-							>
-								{createCmsSite.isPending ? "Creating…" : "New site"}
-							</Button>
-						</div>
-					</form>
+							</p>
+							<FormField form={createSiteForm} name="name" label="Name">
+								{(field, meta) => (
+									<FormInput field={field} {...meta} maxLength={100} required />
+								)}
+							</FormField>
+							<FormField form={createSiteForm} name="slug" label="Slug">
+								{(field, meta) => (
+									<FormInput
+										field={field}
+										{...meta}
+										maxLength={63}
+										required
+										pattern="[a-z0-9]+(-[a-z0-9]+)*"
+									/>
+								)}
+							</FormField>
+							<div className="grid gap-2">
+								<Label htmlFor="new-cms-template">Starter template</Label>
+								<Select
+									value={newSiteTemplate}
+									items={{
+										starter: "Starter",
+										blog: "Blog",
+										portfolio: "Portfolio",
+										"native-marketing": "Marketing",
+										marketing: "Tedix marketing",
+										tedix: "Tedix",
+									}}
+									onValueChange={(value) =>
+										setNewSiteTemplate(value as CmsTemplateSlug)
+									}
+								>
+									<SelectTrigger id="new-cms-template">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="starter">Starter</SelectItem>
+										<SelectItem value="blog">Blog</SelectItem>
+										<SelectItem value="portfolio">Portfolio</SelectItem>
+										<SelectItem value="native-marketing">Marketing</SelectItem>
+										<SelectItem value="marketing">Tedix marketing</SelectItem>
+										<SelectItem value="tedix">Tedix</SelectItem>
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="col-span-full flex flex-wrap justify-end gap-2">
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => setCreateOpen(false)}
+								>
+									Cancel
+								</Button>
+								<Button
+									type="submit"
+									disabled={
+										createCmsSite.isPending ||
+										cmsSiteLimitReached ||
+										!createSiteValues.name.trim() ||
+										!createSiteValues.slug.trim()
+									}
+								>
+									{createCmsSite.isPending ? "Creating…" : "New site"}
+								</Button>
+							</div>
+						</form>
+					)}
 				</Surface>
 			) : null}
 

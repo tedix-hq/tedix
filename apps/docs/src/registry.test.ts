@@ -16,6 +16,7 @@ const siteRow: DocsSiteRow = {
 	canonicalUrl: "https://platform.docs.tedix.dev",
 	sourceProvider: "artifacts",
 	sourceAuthMode: "public",
+	githubConnection: null,
 	repositoryUrl: null,
 	artifactsRepository: "platform-docs",
 	branch: "main",

@@ -872,7 +872,12 @@ describe("Website actions", () => {
 	it("keeps quota enforcement without showing quota chips", () => {
 		cmsSiteQuota.current = { used: 5, limit: 5 };
 		const host = renderPage();
-		expect(button(host, "New site").disabled).toBe(true);
+		act(() => button(host, "New site").click());
+		expect(
+			host.querySelector<HTMLButtonElement>('form button[type="submit"]')
+				?.disabled,
+		).toBe(true);
+		expect(button(host, "Documentation").disabled).toBe(false);
 		expect(host.textContent).not.toContain("5 of 5");
 	});
 	it("shows health issues above the list without hiding cached issues after a failed refresh", () => {

@@ -3702,6 +3702,9 @@ export const docsSites = pgTable(
 		canonicalUrl: text("canonical_url").notNull(),
 		sourceProvider: text("source_provider").notNull(),
 		sourceAuthMode: text("source_auth_mode").notNull().default("public"),
+		githubConnection: text("github_connection", {
+			enum: ["github", "github-pat-key"],
+		}),
 		repositoryUrl: text("repository_url"),
 		artifactsRepository: text("artifacts_repository"),
 		branch: text("branch").notNull().default("main"),

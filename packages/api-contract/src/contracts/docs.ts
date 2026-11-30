@@ -9,6 +9,8 @@ export const DocsActorSchema = z.object({
 	sessionId: z.string().nullable(),
 });
 
+export const DocsGitHubConnectionSchema = z.enum(["github", "github-pat-key"]);
+
 export const DocsSiteSchema = z.object({
 	id: z.string().uuid(),
 	orgSlug: z.string(),
@@ -19,6 +21,7 @@ export const DocsSiteSchema = z.object({
 	canonicalUrl: z.string().url(),
 	sourceProvider: z.enum(["artifacts", "github", "gitlab", "generic"]),
 	sourceAuthMode: z.enum(["public", "connection"]),
+	githubConnection: DocsGitHubConnectionSchema.nullish(),
 	repositoryUrl: z.string().nullable(),
 	artifactsRepository: z.string().nullable(),
 	branch: z.string(),
@@ -124,6 +127,29 @@ export const docsContract = oc
 	.route({ tags: ["docs"], prefix: "/docs" })
 	.errors(baseErrors)
 	.router({
+		listGitHubRepositories: oc
+			.route({
+				method: "GET",
+				path: "/github/repositories",
+				operationId: "list_docs_github_repositories",
+				summary: "List documentation source repositories",
+			})
+			.input(
+				z.object({ page: z.number().int().positive().default(1) }).strict(),
+			)
+			.output(
+				z.object({
+					repositories: z.array(
+						z.object({
+							name: z.string(),
+							branch: z.string(),
+							connection: DocsGitHubConnectionSchema,
+						}),
+					),
+					connected: z.boolean(),
+					hasMore: z.boolean(),
+				}),
+			),
 		listSites: oc
 			.route({ method: "GET", path: "/sites", summary: "List Docs sites" })
 			.input(z.object({}))
@@ -164,6 +190,7 @@ export const docsContract = oc
 					canonicalUrl: z.string().url().optional(),
 					sourceProvider: z.enum(["artifacts", "github", "gitlab", "generic"]),
 					sourceAuthMode: z.enum(["public", "connection"]).default("public"),
+					githubConnection: DocsGitHubConnectionSchema.optional(),
 					repositoryUrl: z.string().url().nullable().optional(),
 					artifactsRepository: z.string().nullable().optional(),
 					branch: z.string().default("main"),
@@ -190,6 +217,21 @@ export const docsContract = oc
 				method: "POST",
 				path: "/sites/{siteId}/builds",
 				summary: "Build a private Docs preview",
+			})
+			.input(siteIdInput)
+			.output(
+				z.object({
+					build: DocsBuildSchema,
+					previewPath: z.string(),
+					workflowId: z.string(),
+				}),
+			),
+		buildAndPublish: oc
+			.route({
+				method: "POST",
+				path: "/sites/{siteId}/initial-publication",
+				operationId: "build_docs_initial_publication",
+				summary: "Build and publish GitHub documentation",
 			})
 			.input(siteIdInput)
 			.output(

@@ -52,6 +52,7 @@ export interface UpsertDocsSiteInput {
 	canonicalUrl: string;
 	sourceProvider: SourceProvider;
 	sourceAuthMode: SourceAuthMode;
+	githubConnection?: DocsSite["githubConnection"];
 	repositoryUrl: string | null;
 	artifactsRepository: string | null;
 	branch: string;
@@ -92,6 +93,7 @@ export function mapSite(row: DocsSiteRow): DocsSite {
 		canonicalUrl: row.canonicalUrl,
 		sourceProvider: row.sourceProvider,
 		sourceAuthMode: row.sourceAuthMode,
+		githubConnection: row.githubConnection,
 		repositoryUrl: row.repositoryUrl,
 		artifactsRepository: row.artifactsRepository,
 		branch: row.branch,

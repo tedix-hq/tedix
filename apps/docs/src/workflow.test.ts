@@ -316,6 +316,21 @@ describe("Docs native build outcomes", () => {
 		expect(prepareScript).not.toContain("noindex");
 		expect(prepareScript).toContain("echo /generated-index");
 	});
+	it("removes the private Git credential before running the renderer", async () => {
+		const f = setup({ timedOut: true });
+		const site = { ...f.site, sourceAuthMode: "connection" as const };
+		await expect(checkoutAndBuild(f.env, site, "build")).rejects.toThrow(
+			"Documentation build failed",
+		);
+
+		const [checkout, , render] = f.exec.mock.calls;
+		const script = (checkout?.[0] as string[])[2] ?? "";
+		const clone = script.indexOf("git -c http.followRedirects=false clone");
+		const cleanup = script.indexOf("rm -f '/tmp/tedix-docs-source-auth-build'");
+		expect(clone).toBeGreaterThan(-1);
+		expect(cleanup).toBeGreaterThan(clone);
+		expect(render?.[0]).toEqual(["bun", "run", "build"]);
+	});
 	it("rejects truncated revision output instead of parsing a partial result", async () => {
 		const f = setup({}, true);
 		await expect(checkoutAndBuild(f.env, f.site, "build")).rejects.toThrow(
