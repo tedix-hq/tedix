@@ -1,4 +1,5 @@
 import { renderDownloadLink } from "./components/kumo/download-link";
+import { renderCard, renderLink } from "./components/kumo/release-page";
 import publicStyles from "./kumo-public.css?inline";
 import { themeInitializationScript } from "../../cms/templates/tedix/src/lib/theme-preference";
 
@@ -58,6 +59,10 @@ async function desktopRelease(
 	return { version, links, prefix };
 }
 
+function detailLink(href: string, label: string) {
+	return renderLink(href, label, { className: "detail" });
+}
+
 function downloadLinks(
 	release: NonNullable<Awaited<ReturnType<typeof desktopRelease>>>,
 ) {
@@ -102,7 +107,10 @@ async function releaseHistory(bucket: R2Bucket, latest: string | null) {
 		.flatMap((release) =>
 			release && release.links.length
 				? [
-						`<article class="card"><h2>Desktop ${release.version}</h2><div class="buttons">${downloadLinks(release)}</div><a class="detail" href="${downloads}/${releasePrefix}${release.version}/manifest.json">Files and SHA-256 checksums</a></article>`,
+						renderCard(
+							"article",
+							`<h2>Desktop ${release.version}</h2><div class="buttons">${downloadLinks(release)}</div>${detailLink(`${downloads}/${releasePrefix}${release.version}/manifest.json`, "Files and SHA-256 checksums")}`,
+						),
 					]
 				: [],
 		)
@@ -139,15 +147,21 @@ export async function marketingReleasePage(
 	const content = isHistory
 		? `<p class="intro">Browse recent desktop builds and verify their files before installing.</p>
 		   <div class="history">${history || "<p>Desktop release history is unavailable right now.</p>"}</div>
-		   <section class="card"><h2>CLI release history</h2><p>Read version notes and browse the published CLI assets.</p><a class="detail" href="${cliReleases}">CLI releases on GitHub ↗</a></section>`
+		   ${renderCard("section", `<h2>CLI release history</h2><p>Read version notes and browse the published CLI assets.</p>${detailLink(cliReleases, "CLI releases on GitHub ↗")}`)}`
 		: `<p class="intro">Install the Mac app to work with Tedix and connect your agents, or install the CLI for the terminal.</p>
-		   <div class="products"><section class="card"><h2>${nightly ? "Tedix Nightly for macOS" : "Desktop for macOS"}</h2>
-		   <a class="detail" href="${nightly ? "/download/" : "/download/?channel=nightly"}">${nightly ? "Stable downloads" : "Nightly downloads"}</a>
+		   <div class="products">${renderCard(
+					"section",
+					`<h2>${nightly ? "Tedix Nightly for macOS" : "Desktop for macOS"}</h2>
+		   ${detailLink(nightly ? "/download/" : "/download/?channel=nightly", nightly ? "Stable downloads" : "Nightly downloads")}
 		   <p>${desktop ? `Version ${desktop.version}. Choose the chip shown in About This Mac.` : nightly ? "No nightly build is available yet." : "Use the installation guide to get the latest Mac build."}</p>
-		   <div class="buttons">${desktop ? downloadLinks(desktop) : ""}</div><a class="detail" href="${docs}/desktop-app/">Mac installation guide ↗</a></section>
-		   <section class="card"><h2>Command-line tool</h2><p>macOS and Linux${currentCli}</p>
+		   <div class="buttons">${desktop ? downloadLinks(desktop) : ""}</div>${detailLink(`${docs}/desktop-app/`, "Mac installation guide ↗")}`,
+				)}
+		   ${renderCard(
+					"section",
+					`<h2>Command-line tool</h2><p>macOS and Linux${currentCli}</p>
 		   <pre tabindex="0" aria-label="CLI installation command"><code>curl -fsSL https://downloads.tedix.dev/install.sh | sh</code></pre>
-		   <a class="detail" href="${docs}/cli/">CLI installation guide ↗</a></section></div>`;
+		   ${detailLink(`${docs}/cli/`, "CLI installation guide ↗")}`,
+				)}</div>`;
 	const html = `<!doctype html>
 <html lang="en" data-tedix-public>
 <head>
@@ -245,10 +259,7 @@ h2 {
   gap: .85rem;
   margin-bottom: 1rem;
 }
-.card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 1rem;
+.release-card {
   padding: clamp(1rem,3vw,1.7rem);
   min-width: 0;
 }
@@ -282,7 +293,7 @@ pre {
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
-<header><nav aria-label="Main"><a class="brand" href="/">Tedix</a><a href="/download/"${!isHistory ? ' aria-current="page"' : ""}>Download</a><a href="/releases/"${isHistory ? ' aria-current="page"' : ""}>Releases</a><a href="/oss/">Open source</a><a href="${docs}/">Docs</a></nav></header>
+<header><nav aria-label="Main">${renderLink("/", "Tedix", { className: "brand" })}${renderLink("/download/", "Download", { current: !isHistory })}${renderLink("/releases/", "Releases", { current: isHistory })}${renderLink("/oss/", "Open source")}${renderLink(`${docs}/`, "Docs")}</nav></header>
 <main id="main" tabindex="-1"><h1>${title}</h1>${content}</main>
 </body>
 </html>`;

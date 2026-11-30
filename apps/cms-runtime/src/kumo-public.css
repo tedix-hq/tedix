@@ -2,3 +2,5 @@
 @import "tailwindcss" source(none);
 @import "@tedix/design-tokens/public.css";
 @source "../node_modules/@cloudflare/kumo/dist/chunks/button-*.js";
+@source "../node_modules/@cloudflare/kumo/dist/chunks/layer-card-*.js";
+@source "../node_modules/@cloudflare/kumo/dist/chunks/link-*.js";
