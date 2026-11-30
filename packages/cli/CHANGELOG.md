@@ -3,6 +3,13 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.39.2 (2026-11-30)
+
+### Patch Changes
+
+- Runners no longer skip work because of an old usage reading. A quota reading older than a few minutes is ignored, and when the first-choice tool is waiting out a limit, the task goes to the next tool in its rule instead of waiting.
+- An OpenCode runner that has finished its task and is only waiting on background jobs now ends after five quiet minutes and records its result, instead of holding the task open.
+
 ## 0.39.1 (2026-11-29)
 
 ### Patch Changes
