@@ -10925,6 +10925,12 @@
 							}
 						]
 					},
+					"doneLooksLike": {
+						"description": "Owner/admin only. Replaces the done-when (acceptance contract doneLooksLike) of accepted Work. The next context read, brief and verification use the new text; the change rotates the admission revision like any specification edit.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 2000
+					},
 					"workKind": {
 						"type": "string",
 						"enum": [
