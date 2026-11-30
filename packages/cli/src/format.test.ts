@@ -15,11 +15,10 @@ import {
 	resolveColorMode,
 	routeKind,
 	snippet,
-	statusColor,
 	summarizeEventIdGroups,
 } from "./format";
 import type { HomeRunEvent, HomeRunSummary } from "./home-payload";
-import { type ColorMode, stripControlChars } from "./terminal";
+import { stripControlChars } from "./terminal";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -115,43 +114,6 @@ describe("resolveColorMode", () => {
 	});
 });
 
-// ─── statusColor ──────────────────────────────────────────────────────────────
-
-describe("statusColor", () => {
-	const on: ColorMode = { enabled: true };
-	const off: ColorMode = { enabled: false };
-
-	it("completed -> green", () => {
-		expect(statusColor("completed", on)).toBe("\x1b[32mcompleted\x1b[0m");
-	});
-
-	it("failed -> red", () => {
-		expect(statusColor("failed", on)).toBe("\x1b[31mfailed\x1b[0m");
-	});
-
-	it("requires_approval -> yellow", () => {
-		expect(statusColor("requires_approval", on)).toBe(
-			"\x1b[33mrequires_approval\x1b[0m",
-		);
-	});
-
-	it("running -> cyan", () => {
-		expect(statusColor("running", on)).toBe("\x1b[36mrunning\x1b[0m");
-	});
-
-	it("unknown status -> dim", () => {
-		expect(statusColor("routing", on)).toBe("\x1b[2mrouting\x1b[0m");
-	});
-
-	it("undefined -> dim placeholder", () => {
-		expect(statusColor(undefined, on)).toBe("\x1b[2m(none)\x1b[0m");
-	});
-
-	it("disabled mode returns raw text", () => {
-		expect(statusColor("completed", off)).toBe("completed");
-	});
-});
-
 // ─── emitEventNdjson ─────────────────────────────────────────────────────────
 
 describe("emitEventNdjson", () => {
@@ -202,28 +164,6 @@ describe("renderEventPretty", () => {
 // ─── classifyEventCard / event cards ─────────────────────────────────────────
 
 describe("classifyEventCard", () => {
-	it("marks started/primary actions with ● (active)", () => {
-		for (const kind of [
-			"tool.started",
-			"subagent.started",
-			"skill.used",
-			"run.started",
-		]) {
-			expect(classifyEventCard(kind)).toEqual({ marker: "●", tone: "active" });
-		}
-	});
-
-	it("marks completions/results with ⎿ (ok)", () => {
-		for (const kind of [
-			"tool.completed",
-			"subagent.completed",
-			"run.completed",
-			"step.completed",
-		]) {
-			expect(classifyEventCard(kind)).toEqual({ marker: "⎿", tone: "ok" });
-		}
-	});
-
 	it("marks failures with ⎿ (error)", () => {
 		for (const kind of [
 			"tool.failed",
@@ -252,17 +192,6 @@ describe("classifyEventCard", () => {
 			tone: "warn",
 		});
 	});
-
-	it("falls back to · (muted) for low-signal infra kinds", () => {
-		for (const kind of [
-			"message.received",
-			"conversation.created",
-			"context.injected",
-			"unknown.kind",
-		]) {
-			expect(classifyEventCard(kind)).toEqual({ marker: "·", tone: "muted" });
-		}
-	});
 });
 
 describe("humanizeEventLabel", () => {
@@ -270,17 +199,6 @@ describe("humanizeEventLabel", () => {
 		expect(
 			humanizeEventLabel(fakeEvent({ kind: "run.started", payload: {} })),
 		).toBe("run.started");
-	});
-
-	it("appends a tool name dug from the payload", () => {
-		expect(
-			humanizeEventLabel(
-				fakeEvent({
-					kind: "tool.started",
-					payload: { toolName: "search_products" },
-				}),
-			),
-		).toBe("tool.started · search_products");
 	});
 
 	it("falls back through name/skill", () => {

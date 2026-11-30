@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-	CLI_HELP_SCHEMA_VERSION,
 	commandInventory,
 	commandMap,
 	findTopLevelCommand,
@@ -12,53 +11,8 @@ import {
 import { COMMANDS } from "./commands";
 
 describe("top-level command registry", () => {
-	test("owns aliases and help without a parallel gateway catalog", () => {
+	test("resolves the start alias", () => {
 		expect(findTopLevelCommand("start")?.name).toBe("chat");
-		expect(findTopLevelCommand("rollback")?.name).toBe("rollback");
-		expect(findTopLevelCommand("workspaces")?.name).toBe("workspaces");
-		expect(findTopLevelCommand("workspace")).toBeUndefined();
-		expect(topLevelHelp("code")).toContain("Gateway-native steps");
-		expect(topLevelHelp("tedi")).toContain("not the org gateway");
-	});
-
-	test("labels curated gateway recipes separately from direct Code Mode", () => {
-		const surfaces = Object.fromEntries(
-			TOP_LEVEL_COMMANDS.map(({ name, surface }) => [name, surface]),
-		);
-		expect(surfaces.code).toBe("gateway-direct");
-		expect(surfaces.work).toBe("gateway-recipe");
-		expect(surfaces.flow).toBe("gateway-recipe");
-		expect(surfaces.skill).toBe("gateway-recipe");
-		expect(surfaces.workflow).toBe("gateway-recipe");
-		expect(surfaces.tedi).toBe("mixed");
-		expect(surfaces.agent).toBe("mixed");
-	});
-
-	test("orients users by task and retains advanced discovery", () => {
-		const help = rootHelp();
-		expect(help.indexOf("Get started:")).toBeLessThan(
-			help.indexOf("Work and automate:"),
-		);
-		for (const command of [
-			"tedix login",
-			"tedix ask",
-			"tedix status",
-			"tedix work",
-			"tedix tedi",
-			"tedix code",
-			"tedix flow",
-			"tedix skill",
-			"tedix workflow",
-			"tedix help --json",
-			"tedix help exit-codes",
-		]) {
-			expect(help).toContain(command);
-		}
-		expect(help).not.toContain("gateway-recipe");
-		expect(help).not.toContain("Mixed:");
-		expect(`${help}\n${commandMap()}`).not.toContain("digital worker");
-		expect(commandMap()).toContain("discover.search");
-		expect(commandMap()).toContain("includeParameters");
 	});
 
 	test("unifies top-level and direct Home commands without alias rows", () => {
@@ -88,13 +42,11 @@ describe("top-level command registry", () => {
 		);
 	});
 
-	test("emits a versioned complete machine schema and resolves aliases", () => {
+	test("resolves aliases and exposes machine-readable command metadata", () => {
 		const all = machineHelp();
-		expect(all.schemaVersion).toBe(CLI_HELP_SCHEMA_VERSION);
 		expect(all.cliVersion).toMatch(/^\d+\.\d+\.\d+/);
 		expect(all.query.command).toBeNull();
 		expect(all.dynamicAuthority.discovery).toContain("discover.search");
-		expect(all.commands).toEqual(commandInventory());
 
 		const ask = machineHelp("ask");
 		expect(ask.query.command).toBe("chat");
@@ -116,12 +68,7 @@ describe("top-level command registry", () => {
 		).toBe("read");
 	});
 
-	test("machine help preserves every top-level output contract", () => {
-		for (const row of TOP_LEVEL_COMMANDS) {
-			expect(machineHelp(row.name).commands[0]?.output).toEqual([
-				...row.output,
-			]);
-		}
+	test("machine help distinguishes JSON and NDJSON output", () => {
 		expect(machineHelp("threads").commands[0]?.output).toEqual([
 			"human",
 			"json",

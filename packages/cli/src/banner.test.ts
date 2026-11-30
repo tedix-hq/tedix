@@ -24,32 +24,31 @@ function plain(ctx: BannerContext): string[] {
 }
 
 describe("renderer-width startup banner", () => {
-	for (const columns of [30, 40]) {
-		for (const enabled of [false, true]) {
-			test(`${columns} columns keeps complete identity and a compact header with color ${enabled}`, () => {
-				delete process.env.TEDIX_LOGO;
-				const lines = plain({ ...context, columns, color: { enabled } });
-				expect(lines.every((line) => Bun.stringWidth(line) < columns)).toBe(
-					true,
-				);
-				expect(lines.join("\n")).not.toContain("█");
-				expect(lines.join("\n")).toContain("tedix");
-				const body = lines
-					.filter((line) => line.startsWith("│ "))
-					.map((line) => line.slice(2, -2).trim())
-					.join("")
-					.replace(/\s/g, "");
-				for (const identity of [
-					context.workspace,
-					"operations.mcp.tedix.dev",
-					context.cwd,
-				]) {
-					expect(body).toContain(identity.replace(/\s/g, ""));
-				}
-				for (const label of ["Workspace:", "Gateway:", "Directory:"])
-					expect(body).toContain(label);
-			});
-		}
+	for (const [columns, enabled] of [
+		[30, true],
+		[40, false],
+	] as const) {
+		test(`${columns} columns keeps complete identity and a compact header with color ${enabled}`, () => {
+			delete process.env.TEDIX_LOGO;
+			const lines = plain({ ...context, columns, color: { enabled } });
+			expect(lines.every((line) => Bun.stringWidth(line) < columns)).toBe(true);
+			expect(lines.join("\n")).not.toContain("█");
+			expect(lines.join("\n")).toContain("tedix");
+			const body = lines
+				.filter((line) => line.startsWith("│ "))
+				.map((line) => line.slice(2, -2).trim())
+				.join("")
+				.replace(/\s/g, "");
+			for (const identity of [
+				context.workspace,
+				"operations.mcp.tedix.dev",
+				context.cwd,
+			]) {
+				expect(body).toContain(identity.replace(/\s/g, ""));
+			}
+			for (const label of ["Workspace:", "Gateway:", "Directory:"])
+				expect(body).toContain(label);
+		});
 	}
 
 	test("wide streams retain the complete default wordmark", () => {

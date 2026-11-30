@@ -77,7 +77,7 @@ export function readLocalRepoContext(cwd = process.cwd()): LocalRepoContext {
 	};
 }
 
-export function renderLocalRepoContext(context: LocalRepoContext): string {
+function renderLocalRepoContext(context: LocalRepoContext): string {
 	const lines = ["Local terminal context:", `- cwd: ${context.cwd}`];
 	if (!context.gitRoot) {
 		lines.push("- git: not inside a git worktree");

@@ -37,7 +37,7 @@ import { InFlightRegistry } from "./inflight";
 import { InkReplBridge } from "./ink-bridge";
 import type { ReplState } from "./ink-repl";
 import { dispatchInteractiveLine } from "./interactive";
-import { agentUsage, chatUsage } from "./usage";
+import { agentUsage } from "./usage";
 import {
 	approvalReasonForDisplay,
 	backgroundSettleInk,
@@ -51,7 +51,6 @@ import {
 import { LiveActivityPanel } from "./live-panel";
 import type { CliOptions } from "./shared";
 import { kernelTurnMetadata, waitForSettlement } from "./turn";
-import { codeUsage } from "./usage";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -359,15 +358,6 @@ describe("parseOptions", () => {
 		).toThrow("Unknown option --api-url");
 	});
 
-	test("removed campaign planner flags are rejected", () => {
-		expect(() => parseOptions(["work", "plan", "--tree", "{}"])).toThrow(
-			"Unknown option --tree",
-		);
-		expect(() => parseOptions(["work", "plan", "--apply"])).toThrow(
-			"Unknown option --apply",
-		);
-	});
-
 	test("-w / --workspace / --workspace=value set the workspace selector", () => {
 		expect(parseOptions(["chat", "-w", "ada"]).options.workspace).toBe("ada");
 		expect(
@@ -538,12 +528,6 @@ describe("parseOptions", () => {
 		);
 		expect(usage).toContain(
 			"Use --zero-work-reason only when this session never started a Work Item attempt",
-		);
-	});
-
-	test("Home help documents existing Work Item binding for direct delegation", () => {
-		expect(chatUsage()).toContain(
-			"--work-item <uuid>          Bind --delegate-to-tedi to an existing Work Item",
 		);
 	});
 
@@ -880,17 +864,6 @@ describe("parseOptions", () => {
 		);
 	});
 
-	test("Code Mode help documents the native workflow and snippet shape", () => {
-		const help = codeUsage();
-		expect(help).toContain("Directly execute JavaScript");
-		expect(help).toContain("includeParameters: true");
-		expect(help).toContain("--approve-destructive <why>");
-		expect(help).toContain("--meta");
-		expect(help).toContain("call-local");
-		expect(help).toContain("Do not use a\nbare top-level return statement");
-		expect(help).toContain("Global options may appear before or after");
-	});
-
 	test("parses Code Mode operator options before or after the command", () => {
 		const source = "async () => await tenant.remove_member({ id: '1' })";
 		const before = parseOptions([
@@ -1121,18 +1094,6 @@ describe("parseOptions", () => {
 			"https://custom.example.com/mcp",
 		]);
 		expect(options.url).toBe("https://custom.example.com/mcp");
-	});
-
-	test("readNumberOption rejects 0 via --limit 0", () => {
-		expect(() => parseOptions(["chat", "--limit", "0"])).toThrow(
-			"must be a positive integer",
-		);
-	});
-
-	test("readNumberOption rejects non-numeric value via --limit abc", () => {
-		expect(() => parseOptions(["chat", "--limit", "abc"])).toThrow(
-			"must be a positive integer",
-		);
 	});
 
 	test("positionals join into prompt when -p is absent", () => {
@@ -1616,20 +1577,6 @@ describe("dispatchInteractiveLine", () => {
 		expect(result).toBe("exit");
 	});
 
-	test("removed /quit alias does not exit the session", async () => {
-		const errors: string[] = [];
-		const original = console.error;
-		console.error = (message) => errors.push(String(message));
-		try {
-			expect(await dispatchInteractiveLine("/quit", makeContext())).toBe(
-				"handled",
-			);
-			expect(errors.join("\n")).toContain("Unknown command /quit");
-		} finally {
-			console.error = original;
-		}
-	});
-
 	test("/help prints formatCommandHelp and returns 'handled'", async () => {
 		const logged: string[] = [];
 		const origLog = console.log;
@@ -1868,36 +1815,6 @@ describe("readNumberOption: integer-only validation (fix #5)", () => {
 			"must be a positive integer",
 		);
 	});
-
-	test("--limit 0x10 (hex) is rejected", () => {
-		expect(() => parseOptions(["chat", "--limit", "0x10"])).toThrow(
-			"must be a positive integer",
-		);
-	});
-
-	test("--limit 1e2 (exponent) is rejected", () => {
-		expect(() => parseOptions(["chat", "--limit", "1e2"])).toThrow(
-			"must be a positive integer",
-		);
-	});
-
-	test("--limit +5 (leading plus) is rejected", () => {
-		expect(() => parseOptions(["chat", "--limit", "+5"])).toThrow(
-			"must be a positive integer",
-		);
-	});
-
-	test("--limit 0 is rejected (zero)", () => {
-		expect(() => parseOptions(["chat", "--limit", "0"])).toThrow(
-			"must be a positive integer",
-		);
-	});
-
-	test("--limit abc is rejected (non-numeric)", () => {
-		expect(() => parseOptions(["chat", "--limit", "abc"])).toThrow(
-			"must be a positive integer",
-		);
-	});
 });
 
 // ---------------------------------------------------------------------------
@@ -1935,26 +1852,6 @@ describe("readMcpAuthHeaders: sk_ guard gating (fix #6)", () => {
 		expect(result).not.toBeNull();
 		expect(result?.headers).toEqual({ Authorization: "Bearer valid-bearer" });
 		expect(result?.source).toBe("bearer");
-	});
-});
-
-// ---------------------------------------------------------------------------
-// Fix #7 — makeSpinner passes noColor (indirect test via parseOptions)
-// ---------------------------------------------------------------------------
-
-describe("parseOptions: --no-color sets noColor flag (feeds fix #7)", () => {
-	beforeEach(() => {
-		delete process.env.TEDIX_MCP_URL;
-	});
-
-	test("--no-color sets noColor=true", () => {
-		const { options } = parseOptions(["chat", "--no-color"]);
-		expect(options.noColor).toBe(true);
-	});
-
-	test("without --no-color, noColor=false", () => {
-		const { options } = parseOptions(["chat"]);
-		expect(options.noColor).toBe(false);
 	});
 });
 

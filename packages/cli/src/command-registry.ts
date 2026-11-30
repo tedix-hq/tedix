@@ -536,7 +536,7 @@ export function commandInventory(): CliHelpCommand[] {
 	return [...shell, ...interactiveOnly];
 }
 
-export const CLI_HELP_SCHEMA_VERSION = "tedix.cli.help.v1";
+const CLI_HELP_SCHEMA_VERSION = "tedix.cli.help.v1";
 
 export interface CliHelpDocument {
 	cliVersion: string;

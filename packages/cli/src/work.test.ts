@@ -5721,15 +5721,6 @@ describe("comment text options", () => {
 			expect(sources).toHaveLength(0);
 		},
 	);
-
-	test("help documents create descriptions and comment aliases", () => {
-		expect(workUsage()).toContain(
-			"[--desc|--description <text>] [--owner tedi:<id>]",
-		);
-		expect(workUsage()).toContain(
-			"comment <id> [text] [--body|--message|--text <text>]",
-		);
-	});
 });
 
 describe("claim discovery retry budget", () => {

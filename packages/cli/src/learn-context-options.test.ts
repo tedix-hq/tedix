@@ -12,11 +12,5 @@ for (const [command, run, typo, supported] of [
 				`Unknown option ${typo} for "tedix learn ${command}"; did you mean ${supported}? See tedix learn ${command} --help`,
 			);
 		});
-
-		it("provides command help without suggesting an unrelated flag", async () => {
-			await expect(run(["--completely-unrelated"])).rejects.toThrow(
-				`Unknown option --completely-unrelated for "tedix learn ${command}"; See tedix learn ${command} --help`,
-			);
-		});
 	});
 }

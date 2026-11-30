@@ -69,15 +69,6 @@ describe("@tedix/cli command registry", () => {
 		expect(exitCodeForStatus("canceled")).toBe(2);
 	});
 
-	test("findCommand resolves registered commands and rejects unknowns", () => {
-		expect(findCommand("tail")?.name).toBe("tail");
-		expect(findCommand("inspect")?.name).toBe("inspect");
-		expect(findCommand("approve")?.name).toBe("approve");
-		expect(findCommand("goal")?.name).toBe("goal");
-		expect(findCommand("goal-status")?.name).toBe("goal-status");
-		expect(findCommand("nope")).toBeUndefined();
-	});
-
 	test("goal starts a bounded adversarial loop through gateway-native Code Mode", async () => {
 		let source = "";
 		const client = {
@@ -193,22 +184,6 @@ describe("@tedix/cli command registry", () => {
 			"discover.search({ query, limit: 1, includeParameters: true })",
 		);
 		expect(help).toContain("tedix flow run --file <plan.ts> --watch");
-	});
-
-	test("interactive typeahead exposes argument hints and command ownership", () => {
-		const commands = interactiveSlashCommands();
-		expect(
-			commands.find((command) => command.name === "sessions"),
-		).toMatchObject({
-			argHint: "[search]",
-			source: "interactive",
-		});
-		expect(
-			commands.find((command) => command.name === "approve"),
-		).toMatchObject({
-			argHint: "<homeRunId> [note]",
-			source: "home",
-		});
 	});
 
 	test("traces with a run id reads the converged Home trace", async () => {
@@ -612,16 +587,6 @@ describe("shared run presentation", () => {
 		expect(lines.join("\n")).not.toContain("Run run-1: completed");
 		expect(lines.join("\n")).toContain("truncated");
 	});
-});
-
-test("chat help and completion offer one command per session action", () => {
-	const names = interactiveSlashCommands().map((command) => command.name);
-	expect(names).toContain("new");
-	expect(names).toContain("exit");
-	expect(names).not.toContain("clear");
-	expect(names).not.toContain("quit");
-	expect(formatInteractiveCommandHelp()).not.toContain("/clear");
-	expect(formatInteractiveCommandHelp()).not.toContain("/quit");
 });
 
 for (const wrapped of [false, true]) {

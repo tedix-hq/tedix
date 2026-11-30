@@ -20,7 +20,16 @@ describe("readNumberOption", () => {
 	});
 
 	test("preserves plain decimal integer validation", () => {
-		for (const value of [undefined, "", "0", "1.5", "0x10", "1e2", "+5"]) {
+		for (const value of [
+			undefined,
+			"",
+			"0",
+			"1.5",
+			"0x10",
+			"1e2",
+			"+5",
+			"abc",
+		]) {
 			expect(() => readNumberOption("--limit", value)).toThrow(
 				"--limit must be a positive integer",
 			);

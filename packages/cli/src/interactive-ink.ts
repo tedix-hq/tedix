@@ -446,7 +446,7 @@ export function inkThinkingLabel(line: string): string | undefined {
 }
 
 /** Interactive commands and the keyboard controls discoverable at startup. */
-export function formatInkInteractiveHelp(): string {
+function formatInkInteractiveHelp(): string {
 	return `${formatInteractiveCommandHelp()}\n\n${INTERACTIVE_KEY_HINTS.join("\n")}`;
 }
 

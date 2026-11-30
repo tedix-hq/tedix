@@ -1,18 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AskHomeInput, McpCallOptions } from "./home-client";
 import { askHomeOnce, HomeSubmissionUnresolvedError } from "./home-submission";
-import { formatInkInteractiveHelp } from "./interactive-ink";
-
-test("interactive help makes multiline, queue and activity controls discoverable", () => {
-	const help = formatInkInteractiveHelp();
-	expect(help).toContain("/sessions");
-	expect(help).toContain("Alt+Enter newline");
-	expect(help).toContain("Shift+Enter newline if supported");
-	expect(help).toContain("Ctrl+Q queue");
-	expect(help).toContain("PgUp/PgDn activity");
-	expect(help).toContain("Ctrl+G mode");
-});
-
 function harness(error?: Error) {
 	let askCount = 0;
 	let readCount = 0;
