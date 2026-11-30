@@ -18,7 +18,6 @@ import {
 	useBlueprintAppUpdate,
 } from "@/components/workspace-blueprint-update";
 import { Badge } from "@/components/kumo/badge";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import {
 	ContextMenu,
@@ -62,8 +61,7 @@ export interface WorkspaceMenuItem {
 }
 
 /**
- * Rename optimistically. Archive only removes the row after confirmation from
- * the server so its menu remains mounted while the request is pending.
+ * Rename optimistically. Remove an archived row once the server accepts the write.
  */
 export function useWorkspaceItemActions(
 	workspaceId: string,
@@ -117,6 +115,9 @@ export function useWorkspaceItemActions(
 			toast.error(`Could not rename ${item.title}`, {
 				description: fileActionRefusal(error, "rename this item"),
 			});
+		},
+		onSuccess: (_, name) => {
+			toast.message(`Renamed to “${name}”`);
 		},
 		onSettled: () => refreshWorkspaceItems(queryClient),
 	});
@@ -179,7 +180,7 @@ export function WorkspaceItemRenameInput({
 
 /**
  * Wraps a Files row with its actions: a "…" button, the same menu on
- * right-click, renaming in place and archiving after a confirmation. A file
+ * right-click, renaming in place and archiving with Undo. A file
  * also gets its version history, a copy, and a move to another workspace.
  */
 export function WorkspaceItemMenu({
@@ -215,7 +216,6 @@ export function WorkspaceItemMenu({
 	);
 	const [renaming, setRenaming] = useState(false);
 	const [draft, setDraft] = useState(item.title);
-	const [confirming, setConfirming] = useState(false);
 	const cancelled = useRef(false);
 	const field = useRef<HTMLInputElement>(null);
 	// A closing menu hands focus back to the row. Take focus only after that,
@@ -255,7 +255,7 @@ export function WorkspaceItemMenu({
 				<Item onClick={bulkActions.move} disabled={!bulkActions.move}>
 					<ArrowsLeftRight size={14} /> Move to workspace…
 				</Item>
-				<Item variant="danger" onClick={bulkActions.archive}>
+				<Item onClick={bulkActions.archive}>
 					<Archive size={14} /> Archive {bulkActions.count} selected
 				</Item>
 			</>
@@ -281,7 +281,7 @@ export function WorkspaceItemMenu({
 						</Item>
 					))}
 				<Separator />
-				<Item variant="danger" onClick={() => setConfirming(true)}>
+				<Item onClick={archive.run} disabled={archive.isPending}>
 					<Archive size={14} /> Archive
 				</Item>
 			</>
@@ -355,21 +355,6 @@ export function WorkspaceItemMenu({
 				/>
 			)}
 			{item.outputId && file.dialogs}
-			<ConfirmDialog
-				open={confirming}
-				onOpenChange={setConfirming}
-				title={`Archive “${item.title}”?`}
-				description={`This ${item.kindLabel.toLowerCase()} leaves the workspace's Files. Nothing is deleted: its history is kept and it can be restored from the Files library.`}
-				confirmLabel="Archive"
-				pendingLabel="Archiving…"
-				destructive
-				isPending={archive.isPending}
-				onConfirm={() =>
-					archive.mutate(undefined, {
-						onSuccess: () => setConfirming(false),
-					})
-				}
-			/>
 		</>
 	);
 }

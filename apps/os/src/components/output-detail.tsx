@@ -201,7 +201,7 @@ function OutputDetailActions({
 		output.status === "active" &&
 		!viewOnly &&
 		canEditOutputs(operationalContext.data?.authority.permissions);
-	const archive = useOutputArchiveAction(
+	const archiveEntry = useOutputArchiveAction(
 		canArchive
 			? {
 					outputId: output.id,
@@ -225,9 +225,7 @@ function OutputDetailActions({
 				}),
 		},
 	);
-	const entries = archive.entry
-		? [...file.entries, archive.entry]
-		: file.entries;
+	const entries = archiveEntry ? [...file.entries, archiveEntry] : file.entries;
 	const workspaceLink = activeWorkspaceId ? (
 		<Link
 			to="/workspace/$workspaceId"
@@ -272,7 +270,7 @@ function OutputDetailActions({
 								key={entry.key}
 								className="sm:hidden"
 								onClick={entry.onSelect}
-								variant={entry.key === "archive" ? "danger" : undefined}
+								disabled={entry.disabled}
 							>
 								{entry.icon} {entry.label}
 							</DropdownMenuItem>
@@ -287,7 +285,6 @@ function OutputDetailActions({
 				className="hidden sm:inline-flex"
 			/>
 			{file.dialogs}
-			{archive.dialog}
 		</PageActions>
 	);
 }

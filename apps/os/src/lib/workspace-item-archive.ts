@@ -136,7 +136,7 @@ function showArchiveToast(
 			);
 		} else {
 			toast.dismiss(toastId);
-			toast.success(`Restored ${subject}`);
+			toast.message(`Restored ${subject}`);
 		}
 		await refreshWorkspaceItems(queryClient);
 		if (single && !refusal)
@@ -155,9 +155,10 @@ function showArchiveToast(
 				`Archived ${items.length} of ${items.length + failure.count} items`,
 				{ ...options, description: failure.description },
 			)
-		: local
-			? toast.success(`Archived ${subject}`, options)
-			: toast.info(`${subject} was archived`, options);
+		: toast.message(
+				local ? `Archived ${subject}` : `${subject} was archived`,
+				options,
+			);
 }
 
 // A move or a permission change can also remove an item from the workspace.
@@ -246,20 +247,27 @@ export function useArchiveWorkspaceItems(
 }
 
 export function useArchiveWorkspaceItem(
-	item: WorkspaceArchiveTarget,
+	item: WorkspaceArchiveTarget | null,
 	onArchived?: () => void,
 ) {
 	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: () => setArchived(item, "archive"),
-		onError: (error) =>
-			toast.error(`Could not archive ${item.title}`, {
+	const archive = useMutation({
+		mutationFn: (target: WorkspaceArchiveTarget) =>
+			setArchived(target, "archive"),
+		onError: (error, target) =>
+			toast.error(`Could not archive ${target.title}`, {
 				description: fileActionRefusal(error, "archive this item"),
 			}),
-		onSuccess: () => {
-			reportWorkspaceArchive(queryClient, item);
+		onSuccess: (_, target) => {
+			reportWorkspaceArchive(queryClient, target);
 			onArchived?.();
 			void refreshWorkspaceItems(queryClient);
 		},
 	});
+	return {
+		isPending: archive.isPending,
+		run: () => {
+			if (item && !archive.isPending) archive.mutate(item);
+		},
+	};
 }

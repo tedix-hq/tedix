@@ -658,6 +658,30 @@ try {
 			.getByRole("button", { name: `Actions for ${title} copy`, exact: true })
 			.waitFor({ state: "attached" });
 
+		const row = (name: string) =>
+			files.getByRole("listitem").filter({
+				has: page.getByRole("button", {
+					name: `Actions for ${name}`,
+					exact: true,
+				}),
+			});
+		const original = row(title);
+		const copy = row(`${title} copy`);
+		await original
+			.locator(".workspace-outputs-row")
+			.click({ modifiers: ["ControlOrMeta"] });
+		await copy
+			.locator(".workspace-outputs-row")
+			.click({ modifiers: ["ControlOrMeta"] });
+		await pick("Archive 2 selected");
+		assert.equal(await page.getByRole("alertdialog").count(), 0);
+		await page.getByText("Archived 2 items", { exact: true }).waitFor();
+		await original.waitFor({ state: "detached" });
+		await copy.waitFor({ state: "detached" });
+		await page.getByRole("button", { name: "Undo", exact: true }).click();
+		await original.waitFor({ state: "attached" });
+		await copy.waitFor({ state: "attached" });
+
 		await pick("Move to workspace…", `${title} copy`);
 		const picker = page
 			.getByRole("dialog")

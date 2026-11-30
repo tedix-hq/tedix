@@ -1,7 +1,6 @@
 import "./outputs-page.css";
 import { useLibraryApps } from "@/lib/use-library-apps";
 import { WorkspaceAppCard } from "@/components/workspace-app-cards";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
 	Archive,
 	ArrowCounterClockwise,
@@ -287,8 +286,8 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 							<ArrowCounterClockwise size={14} /> Restore
 						</DropdownMenuItem>
 					) : (
-						<DropdownMenuItem variant="destructive" onClick={props.onArchive}>
-							<Archive size={14} /> Archive…
+						<DropdownMenuItem onClick={props.onArchive}>
+							<Archive size={14} /> Archive
 						</DropdownMenuItem>
 					)}
 				</DropdownMenuContent>
@@ -541,29 +540,6 @@ function RenameDialog(props: {
 		</Dialog>
 	);
 }
-function ArchiveDialog(props: {
-	item: OsOutputLibraryItem | null;
-	busy: boolean;
-	onClose: () => void;
-	onConfirm: () => void;
-}) {
-	return (
-		<ConfirmDialog
-			open={props.item !== null}
-			onOpenChange={(open) => {
-				if (!open) props.onClose();
-			}}
-			title={<>Archive “{props.item?.output.title}”?</>}
-			description="This removes it from the active library. Its immutable revisions and audit provenance remain durable."
-			confirmLabel="Archive"
-			pendingLabel="Archiving…"
-			destructive
-			isPending={props.busy}
-			onConfirm={props.onConfirm}
-		/>
-	);
-}
-
 export function OutputsPage() {
 	useOsFormattingPreferences();
 	useOutputsWebMcpTools();
@@ -584,8 +560,6 @@ export function OutputsPage() {
 	const [renameTarget, setRenameTarget] = useState<OsOutputLibraryItem | null>(
 		null,
 	);
-	const [archiveTarget, setArchiveTarget] =
-		useState<OsOutputLibraryItem | null>(null);
 	const [shareTarget, setShareTarget] = useState<OsOutputLibraryItem | null>(
 		null,
 	);
@@ -611,6 +585,7 @@ export function OutputsPage() {
 				description: fileActionRefusal(error, "rename this file"),
 			}),
 		onSuccess: ({ output }) => {
+			toast.message(`Renamed to “${output.title}”`);
 			queryClient.setQueryData<OutputLibraryData>(
 				outputLibraryOptions.queryKey,
 				(current) =>
@@ -651,7 +626,6 @@ export function OutputsPage() {
 							}
 						: current,
 			);
-			setArchiveTarget(null);
 			void invalidate();
 		},
 	});
@@ -995,8 +969,8 @@ export function OutputsPage() {
 							}}
 							onShare={() => setShareTarget(item)}
 							onArchive={() => {
-								archive.reset();
-								setArchiveTarget(item);
+								if (!archive.isPending)
+									archive.mutate({ outputId: item.output.id });
 							}}
 							onRestore={() => restore.mutate({ outputId: item.output.id })}
 						/>
@@ -1049,14 +1023,6 @@ export function OutputsPage() {
 					}}
 				/>
 			) : null}
-			<ArchiveDialog
-				item={archiveTarget}
-				busy={archive.isPending}
-				onClose={() => setArchiveTarget(null)}
-				onConfirm={() =>
-					archiveTarget && archive.mutate({ outputId: archiveTarget.output.id })
-				}
-			/>
 		</Page>
 	);
 }

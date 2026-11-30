@@ -27,8 +27,10 @@ export function CanvasOutputTitle({
 	useEffect(() => setDraft(title), [title]);
 	const rename = useMutation({
 		...osQuery.osWorkspaces.outputs.rename.mutationOptions(),
-		onSuccess: () =>
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
+		onSuccess: (_, input) => {
+			toast.message(`Renamed to “${input.title}”`);
+			return queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
+		},
 		onError: (error) => {
 			setDraft(title);
 			toast.error(`Could not rename ${title}`, {

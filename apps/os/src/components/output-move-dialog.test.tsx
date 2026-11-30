@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toasts = vi.hoisted(() => ({ message: vi.fn(), error: vi.fn() }));
 vi.mock("@/components/kumo/toast", () => ({ toast: toasts }));
 
 const api = vi.hoisted(() => ({ list: vi.fn(), move: vi.fn() }));

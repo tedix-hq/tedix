@@ -54,7 +54,6 @@ export function WorkspaceFileCardMenu({
 		{ onMoved: onGone },
 	);
 	const [draft, setDraft] = useState<string | null>(null);
-	const [confirming, setConfirming] = useState(false);
 	const formId = useId();
 	const name = (draft ?? "").trim().slice(0, MAX_WORKSPACE_ITEM_NAME);
 	const saveName = () => {
@@ -95,13 +94,7 @@ export function WorkspaceFileCardMenu({
 						</DropdownMenuItem>
 					))}
 					<DropdownMenuSeparator />
-					<DropdownMenuItem
-						variant="danger"
-						onClick={() => {
-							archive.reset();
-							setConfirming(true);
-						}}
-					>
+					<DropdownMenuItem onClick={archive.run} disabled={archive.isPending}>
 						<Archive size={14} /> Archive
 					</DropdownMenuItem>
 				</DropdownMenuContent>
@@ -135,21 +128,6 @@ export function WorkspaceFileCardMenu({
 					/>
 				</form>
 			</ConfirmDialog>
-			<ConfirmDialog
-				open={confirming}
-				onOpenChange={setConfirming}
-				title={`Archive “${title}”?`}
-				description={`This ${kindLabel.toLowerCase()} leaves the workspace's Files. Nothing is deleted: its history is kept and it can be restored from the Files library.`}
-				confirmLabel="Archive"
-				pendingLabel="Archiving…"
-				destructive
-				isPending={archive.isPending}
-				onConfirm={() =>
-					archive.mutate(undefined, {
-						onSuccess: () => setConfirming(false),
-					})
-				}
-			/>
 		</>
 	);
 }

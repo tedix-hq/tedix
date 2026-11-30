@@ -128,7 +128,7 @@ async function checkCardKeyboard(page: Page, card: Locator) {
 	}
 }
 
-/** Archive… from ⋯, find it under Archived, Restore it, and see it back. */
+/** Archive from ⋯, find it under Archived, Restore it, and see it back. */
 async function checkArchiveAndRestore(page: Page, card: Locator) {
 	const title = (await card.locator("strong").innerText()).trim();
 	const library = page.locator(".outputs-library");
@@ -136,10 +136,7 @@ async function checkArchiveAndRestore(page: Page, card: Locator) {
 	const named = (scope: Locator) =>
 		scope.filter({ has: page.locator("strong", { hasText: title }) });
 	await card.getByRole("button", { name: /^More actions for / }).click();
-	await page.getByRole("menuitem", { name: "Archive…", exact: true }).click();
-	const confirm = page.getByRole("alertdialog").or(page.getByRole("dialog"));
-	await confirm.getByRole("button", { name: "Archive", exact: true }).click();
-	await confirm.waitFor({ state: "hidden" });
+	await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
 	await named(items).waitFor({ state: "detached" });
 	const tabs = library.getByRole("tablist", { name: "Filter by type" });
 	await tabs.getByRole("tab", { name: /^Archived/ }).click();

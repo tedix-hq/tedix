@@ -84,7 +84,7 @@ export function MoveOutputDialog({
 					},
 				);
 			} else {
-				toast.success(`Moved ${subject} to ${to.name}`);
+				toast.message(`Moved ${subject} to ${to.name}`);
 			}
 			if (!moved.length) return;
 			onClose();

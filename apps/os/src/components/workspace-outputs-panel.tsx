@@ -25,7 +25,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -308,56 +307,6 @@ function FooterRow({
 	);
 }
 
-function BulkArchiveDialog({
-	items,
-	workspaceId,
-	onClose,
-	onArchived,
-}: {
-	items: WorkspaceOutputsPanelItem[];
-	workspaceId: string;
-	onClose: () => void;
-	onArchived: (keys: string[]) => void;
-}) {
-	const archive = useArchiveWorkspaceItems((archived) => {
-		onArchived(
-			archived.map((item) =>
-				item.outputId ? `output:${item.outputId}` : `gadget:${item.gadgetId}`,
-			),
-		);
-		onClose();
-	});
-	return (
-		<ConfirmDialog
-			open
-			onOpenChange={(open) => !open && onClose()}
-			title={`Archive ${items.length} selected items?`}
-			description="These items leave the workspace’s Files. You can restore them from the Files library."
-			confirmLabel="Archive"
-			pendingLabel="Archiving…"
-			destructive
-			isPending={archive.isPending}
-			onConfirm={() =>
-				archive.mutate(
-					items.map((item): WorkspaceArchiveTarget => ({
-						workspaceId,
-						title: item.title,
-						...(item.outputId
-							? {
-									outputId: item.outputId,
-									gadgetId:
-										item.doc.type === "gadget"
-											? item.doc.id
-											: item.mediaEditorId,
-								}
-							: { gadgetId: item.doc.id }),
-					})),
-				)
-			}
-		/>
-	);
-}
-
 /** The list itself. */
 export function WorkspaceOutputsList({
 	items,
@@ -381,10 +330,9 @@ export function WorkspaceOutputsList({
 }: WorkspaceOutputsListProps) {
 	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
 	const anchor = useRef<string | null>(null);
-	const [bulk, setBulk] = useState<{
-		action: "archive" | "move";
-		items: WorkspaceOutputsPanelItem[];
-	} | null>(null);
+	const [filesToMove, setFilesToMove] = useState<
+		WorkspaceOutputsPanelItem[] | null
+	>(null);
 	const selectedItems = items.filter((item) => selection.has(item.key));
 	const hasSelection = selectedItems.length > 0;
 	const openRow = (item: WorkspaceOutputsPanelItem) => {
@@ -418,6 +366,13 @@ export function WorkspaceOutputsList({
 		);
 		if (anchor.current && keys.includes(anchor.current)) anchor.current = null;
 	};
+	const archive = useArchiveWorkspaceItems((archived) =>
+		removeFromSelection(
+			archived.map((item) =>
+				item.outputId ? `output:${item.outputId}` : `gadget:${item.gadgetId}`,
+			),
+		),
+	);
 	const clickRow = (event: MouseEvent, item: WorkspaceOutputsPanelItem) => {
 		if (event.metaKey || event.ctrlKey) {
 			event.preventDefault();
@@ -458,9 +413,24 @@ export function WorkspaceOutputsList({
 	};
 	const bulkActions = {
 		count: selectedItems.length,
-		archive: () => setBulk({ action: "archive", items: selectedItems }),
+		archive: () => {
+			if (archive.isPending || !workspaceId) return;
+			archive.mutate(
+				selectedItems.map((item): WorkspaceArchiveTarget => ({
+					workspaceId,
+					title: item.title,
+					...(item.outputId
+						? {
+								outputId: item.outputId,
+								gadgetId:
+									item.doc.type === "gadget" ? item.doc.id : item.mediaEditorId,
+							}
+						: { gadgetId: item.doc.id }),
+				})),
+			);
+		},
 		move: selectedItems.every((item) => item.outputId)
-			? () => setBulk({ action: "move", items: selectedItems })
+			? () => setFilesToMove(selectedItems)
 			: undefined,
 	};
 	return (
@@ -567,25 +537,17 @@ export function WorkspaceOutputsList({
 					})}
 				</ul>
 			)}
-			{workspaceId && bulk?.action === "archive" && (
-				<BulkArchiveDialog
-					items={bulk.items}
-					workspaceId={workspaceId}
-					onClose={() => setBulk(null)}
-					onArchived={removeFromSelection}
-				/>
-			)}
-			{workspaceId && bulk?.action === "move" && (
+			{workspaceId && filesToMove && (
 				<MoveOutputDialog
-					files={bulk.items.flatMap((item) =>
+					files={filesToMove.flatMap((item) =>
 						item.outputId
 							? [{ outputId: item.outputId, title: item.title }]
 							: [],
 					)}
 					workspaceId={workspaceId}
-					onClose={() => setBulk(null)}
+					onClose={() => setFilesToMove(null)}
 					onMoved={(files) => {
-						const moved = bulk.items.filter((item) =>
+						const moved = filesToMove.filter((item) =>
 							files.some((file) => file.outputId === item.outputId),
 						);
 						removeFromSelection(moved.map((item) => item.key));

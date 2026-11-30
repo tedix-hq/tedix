@@ -9,7 +9,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-workspaces";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/kumo/button";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -36,6 +35,7 @@ export interface OutputFileActionEntry {
 	label: string;
 	icon: ReactNode;
 	onSelect: () => void;
+	disabled?: boolean;
 }
 
 /**
@@ -115,43 +115,15 @@ export function useOutputArchiveAction(
 	file: OutputFile | null,
 	onArchived?: () => void,
 ) {
-	const [target, setTarget] = useState<OutputFile | null>(null);
-	const archive = useArchiveWorkspaceItem(
-		target ?? { outputId: "", title: "", workspaceId: null },
-		() => {
-			setTarget(null);
-			onArchived?.();
-		},
-	);
-	const entry: OutputFileActionEntry | null = file
-		? {
-				key: "archive",
-				label: "Archive",
-				icon: <Archive size={14} />,
-				onSelect: () => {
-					archive.reset();
-					setTarget(file);
-				},
-			}
-		: null;
+	const archive = useArchiveWorkspaceItem(file, onArchived);
+	if (!file) return null;
 	return {
-		entry,
-		dialog: target ? (
-			<ConfirmDialog
-				open
-				onOpenChange={(open) => {
-					if (!open) setTarget(null);
-				}}
-				title={`Archive “${target.title}”?`}
-				description="The file leaves the workspace’s Files. You can restore it from the Files library."
-				confirmLabel="Archive"
-				pendingLabel="Archiving…"
-				destructive
-				isPending={archive.isPending}
-				onConfirm={() => archive.mutate()}
-			/>
-		) : null,
-	};
+		key: "archive",
+		label: "Archive",
+		icon: <Archive size={14} />,
+		onSelect: archive.run,
+		disabled: archive.isPending,
+	} satisfies OutputFileActionEntry;
 }
 
 /** The same file actions as a "…" button, for a page that shows one file. */
@@ -183,7 +155,7 @@ export function OutputFileMenuButton({
 					<DropdownMenuItem
 						key={entry.key}
 						onClick={entry.onSelect}
-						variant={entry.key === "archive" ? "danger" : undefined}
+						disabled={entry.disabled}
 					>
 						{entry.icon} {entry.label}
 					</DropdownMenuItem>

@@ -268,18 +268,20 @@ describe("WorkspaceOutputsPanel", () => {
 			const root = createRoot(host);
 			await act(async () =>
 				root.render(
-					<WorkspaceOutputsPanel
-						workspaceId={workspaceId}
-						expanded
-						items={[]}
-						loading={false}
-						error={false}
-						selectedDoc={{ type: "output", id: "open-file" }}
-						onSelect={onSelect}
-						onBrowseLibrary={() => {}}
-						onOpenWork={() => {}}
-						onOpenAgents={() => {}}
-					/>,
+					<QueryClientProvider client={new QueryClient()}>
+						<WorkspaceOutputsPanel
+							workspaceId={workspaceId}
+							expanded
+							items={[]}
+							loading={false}
+							error={false}
+							selectedDoc={{ type: "output", id: "open-file" }}
+							onSelect={onSelect}
+							onBrowseLibrary={() => {}}
+							onOpenWork={() => {}}
+							onOpenAgents={() => {}}
+						/>
+					</QueryClientProvider>,
 				),
 			);
 			try {
@@ -314,18 +316,20 @@ describe("WorkspaceOutputsPanel", () => {
 		const root = createRoot(host);
 		await act(async () =>
 			root.render(
-				<WorkspaceOutputsPanel
-					workspaceId="workspace"
-					expanded
-					items={[]}
-					loading={false}
-					error={false}
-					selectedDoc={null}
-					onSelect={onSelect}
-					onBrowseLibrary={() => {}}
-					onOpenWork={() => {}}
-					onOpenAgents={() => {}}
-				/>,
+				<QueryClientProvider client={new QueryClient()}>
+					<WorkspaceOutputsPanel
+						workspaceId="workspace"
+						expanded
+						items={[]}
+						loading={false}
+						error={false}
+						selectedDoc={null}
+						onSelect={onSelect}
+						onBrowseLibrary={() => {}}
+						onOpenWork={() => {}}
+						onOpenAgents={() => {}}
+					/>
+				</QueryClientProvider>,
 			),
 		);
 		try {
@@ -429,17 +433,19 @@ describe("WorkspaceOutputsPanel", () => {
 		const root = createRoot(host);
 		act(() =>
 			root.render(
-				<WorkspaceOutputsPanel
-					error={false}
-					expanded
-					items={workspaceOutputsPanelItems(outputs, gadgets)}
-					loading={false}
-					onBrowseLibrary={onBrowseLibrary}
-					onOpenWork={onOpenWork}
-					onOpenAgents={onOpenAgents}
-					onSelect={onSelect}
-					selectedDoc={null}
-				/>,
+				<QueryClientProvider client={new QueryClient()}>
+					<WorkspaceOutputsPanel
+						error={false}
+						expanded
+						items={workspaceOutputsPanelItems(outputs, gadgets)}
+						loading={false}
+						onBrowseLibrary={onBrowseLibrary}
+						onOpenWork={onOpenWork}
+						onOpenAgents={onOpenAgents}
+						onSelect={onSelect}
+						selectedDoc={null}
+					/>
+				</QueryClientProvider>,
 			),
 		);
 		const rows = host.querySelectorAll<HTMLButtonElement>(

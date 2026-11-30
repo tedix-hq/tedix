@@ -2601,9 +2601,12 @@ export function CanvasPage({
 			<DropdownMenuItem onClick={() => selectWorkpieceMode("activity")}>
 				<ListChecks size={14} /> Review changes
 			</DropdownMenuItem>
-			{archiveFile.entry ? (
-				<DropdownMenuItem variant="danger" onClick={archiveFile.entry.onSelect}>
-					{archiveFile.entry.icon} {archiveFile.entry.label}
+			{archiveFile ? (
+				<DropdownMenuItem
+					disabled={archiveFile.disabled}
+					onClick={archiveFile.onSelect}
+				>
+					{archiveFile.icon} {archiveFile.label}
 				</DropdownMenuItem>
 			) : null}
 		</>
@@ -2618,7 +2621,6 @@ export function CanvasPage({
 
 	const page = (
 		<UnreadFilesContext.Provider value={unreadFiles}>
-			{archiveFile.dialog}
 			<Page
 				fullHeight
 				width="bleed"

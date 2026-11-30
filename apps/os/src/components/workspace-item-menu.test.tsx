@@ -18,7 +18,11 @@ const api = vi.hoisted(() => ({
 		createBlueprintAppUpdate: vi.fn(),
 	},
 }));
-const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toasts = vi.hoisted(() => ({
+	success: vi.fn(),
+	error: vi.fn(),
+	message: vi.fn(),
+}));
 vi.mock("@/components/kumo/toast", () => ({ toast: toasts }));
 // Only the calls under test are replaced; the rest of the client is real.
 vi.mock("@/lib/api", async (original) => {
@@ -206,6 +210,7 @@ describe("WorkspaceItemMenu", () => {
 			title: "Launch plan",
 		});
 		expect(view.rows(outputsKey)[0]!.title).toBe("Launch plan");
+		expect(toasts.message).toHaveBeenCalledWith("Renamed to “Launch plan”");
 	});
 
 	it("puts an app's name back when the rename is refused", async () => {
@@ -234,19 +239,15 @@ describe("WorkspaceItemMenu", () => {
 		expect(view.host.querySelector('[role="alert"]')).toBeNull();
 	});
 
-	it("archives an app after a confirmation and reports it", async () => {
+	it("archives an app immediately and offers Undo in a neutral toast", async () => {
 		api.gadgets.archive.mockResolvedValue({});
 		const view = setup({ gadgetId });
 		await view.open("Archive");
-		expect(document.body.textContent).toContain("Nothing is deleted");
-		const confirm = [
-			...document.querySelectorAll<HTMLButtonElement>("button"),
-		].find((node) => node.textContent === "Archive");
-		await act(async () => confirm!.click());
+		expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 		await settle();
 		expect(api.gadgets.archive).toHaveBeenCalledWith({ workspaceId, gadgetId });
 		expect(view.rows(gadgetsKey)).toHaveLength(0);
-		expect(toasts.success).toHaveBeenCalledWith(
+		expect(toasts.message).toHaveBeenCalledWith(
 			"Archived Tracker",
 			expect.objectContaining({
 				actions: [expect.objectContaining({ children: "Undo" })],
@@ -343,7 +344,7 @@ describe("WorkspaceItemMenu", () => {
 			outputId,
 			workspaceId: gadgetId,
 		});
-		expect(toasts.success).toHaveBeenCalledWith("Moved “Plan” to Launch");
+		expect(toasts.message).toHaveBeenCalledWith("Moved “Plan” to Launch");
 		expect(view.onMoved).toHaveBeenCalledTimes(1);
 	});
 });

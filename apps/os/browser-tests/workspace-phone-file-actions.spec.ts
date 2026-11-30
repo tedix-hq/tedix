@@ -85,7 +85,7 @@ try {
 	);
 	await noSidewaysScroll("after rename");
 
-	// A refusal keeps the file in the list. The same dialog can retry.
+	// A refusal keeps the file in the list. The menu can retry.
 	await page.route(
 		"**/api/rpc/osWorkspaces/outputs/archive*",
 		(route) =>
@@ -104,10 +104,10 @@ try {
 	);
 	await renamed.tap();
 	await page.getByRole("menuitem", { name: "Archive" }).tap();
-	const confirm = page.getByRole("alertdialog");
-	const archive = confirm.getByRole("button", { name: "Archive", exact: true });
-	await archive.tap();
-	await confirm.locator("[data-confirm-error]").waitFor();
+	await page
+		.getByText("Could not archive Renamed on a phone", { exact: true })
+		.waitFor();
+	assert.equal(await page.getByRole("alertdialog").count(), 0);
 	assert.equal(
 		await files
 			.getByRole("button", {
@@ -118,9 +118,17 @@ try {
 		1,
 	);
 	await noSidewaysScroll("after a refusal");
-	await archive.tap();
-	await confirm.waitFor({ state: "hidden" });
+	await renamed.tap();
+	await page.getByRole("menuitem", { name: "Archive" }).tap();
 	await renamed.waitFor({ state: "detached" });
+	await page
+		.getByText("Archived Renamed on a phone", { exact: true })
+		.waitFor();
+	await page.getByRole("button", { name: "Undo", exact: true }).tap();
+	await page
+		.getByText("Restored Renamed on a phone", { exact: true })
+		.waitFor();
+	await page.waitForURL(/workpiece=/);
 
 	await context.close();
 	console.log(
