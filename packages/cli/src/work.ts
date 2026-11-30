@@ -171,6 +171,12 @@ export interface WorkOptions {
 	worktree?: boolean;
 	/** Optional parent directory for the provisioned worktree. */
 	worktreeRoot?: string;
+	/** `list`: keep items created or changed at or after this instant. */
+	changedSince?: string;
+	/** `list`: keep items created or changed at or before this instant. */
+	changedUntil?: string;
+	/** `events`: page cursor — the nextSequence value of a previous page. */
+	cursor?: string;
 }
 
 export interface WorkContext {
@@ -290,8 +296,10 @@ Ledger (historical rows on in-flight items stay readable; nothing reviews them):
 
 Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--project <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
+                [--changed-since <iso>] [--changed-until <iso>]
            · find <query> · readiness <id> · context <id>
-Ledgers: evidence <id> · attempts <id> · events <id>  (one bounded page; --limit 1–100, default 25)
+Ledgers: evidence <id> · attempts <id> · events <id>  (one bounded page; --limit 1–100, default 25;
+         events also takes --cursor <nextSequence> for the following page)
 Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
       Starts from now without a cursor; returns changed record IDs or reason timeout.
       Preserve the cursor for the next wait. Maximum timeout: 25000 ms.

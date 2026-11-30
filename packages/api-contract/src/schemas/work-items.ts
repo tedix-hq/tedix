@@ -1642,6 +1642,12 @@ export const WorkItemSchema = z.object({
 	acceptedAt: z.string().nullable(),
 	completedAt: z.string().nullable(),
 	cancelledAt: z.string().nullable(),
+	landedAt: z
+		.string()
+		.nullable()
+		.describe(
+			"When the repository observer first saw a commit carrying this Work's trailer reach the observed branch. Null until a push observation lands it.",
+		),
 	version: z.number().int().positive(),
 });
 export const WorkAttemptCloseoutResultSchema = z.object({
@@ -2757,6 +2763,7 @@ export const WorkCliBoardRowSchema = WorkItemSchema.pick({
 	title: true,
 	projectId: true,
 	createdAt: true,
+	landedAt: true,
 })
 	.extend({
 		title: z.string().max(500),
@@ -2785,6 +2792,18 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 		.optional(),
 	titleContains: z.string().min(1).max(200).optional(),
 	customerVisibleOnly: z.boolean().optional(),
+	changedSince: z.iso
+		.datetime()
+		.optional()
+		.describe(
+			"Server-side filter: keep only Work Items created or changed at or after this instant (COALESCE(updated_at, created_at)).",
+		),
+	changedUntil: z.iso
+		.datetime()
+		.optional()
+		.describe(
+			"Server-side filter: keep only Work Items created or changed at or before this instant (COALESCE(updated_at, created_at)).",
+		),
 	limit: z.number().int().min(1).max(50).default(50),
 	offset: z.number().int().nonnegative().default(0),
 });

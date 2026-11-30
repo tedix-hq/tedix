@@ -374,6 +374,22 @@ function listEnumArg(
 	return { [arg]: trimmed };
 }
 
+/** Validate a `work list` instant filter and normalize it to ISO-8601 UTC. */
+function listInstantArg(
+	flag: string,
+	value: string | undefined,
+	arg: string,
+): Record<string, string> {
+	const trimmed = value?.trim();
+	if (!trimmed) return {};
+	const parsed = Date.parse(trimmed);
+	if (Number.isNaN(parsed))
+		throw new Error(
+			`work list ${flag} requires a date or ISO-8601 instant, got "${value}"`,
+		);
+	return { [arg]: new Date(parsed).toISOString() };
+}
+
 export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	const { as, project, disposition, mine, limit } = ctx.work;
 	if (["epic", "case"].includes(ctx.work.kind?.trim() ?? ""))
@@ -399,6 +415,8 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 			: {
 					executor: workExecutorArg(ctx.work.executor, "work list --executor"),
 				}),
+		...listInstantArg("--changed-since", ctx.work.changedSince, "changedSince"),
+		...listInstantArg("--changed-until", ctx.work.changedUntil, "changedUntil"),
 	};
 	const objective = ctx.work.objective?.trim();
 	if (objective && !isUuid(objective)) {
@@ -841,10 +859,24 @@ export async function workEvents(
 ): Promise<number> {
 	if (!id) throw new Error("work events requires a work item id");
 	const resolvedId = await resolveWorkItemId(ctx, id);
+	const cursor = ctx.work.cursor?.trim();
+	let afterSequence: number | undefined;
+	if (cursor) {
+		const parsed = Number(cursor);
+		if (!Number.isSafeInteger(parsed) || parsed < 0)
+			throw new Error(
+				`work events --cursor requires a non-negative sequence number, got "${ctx.work.cursor}"`,
+			);
+		afterSequence = parsed;
+	}
 	const call = await listLedgerPage(
 		ctx,
 		"work.list_work_item_events",
-		{ id: resolvedId, limit: ledgerLimit(ctx.work.limit) },
+		{
+			id: resolvedId,
+			limit: ledgerLimit(ctx.work.limit),
+			...(afterSequence !== undefined ? { afterSequence } : {}),
+		},
 		"events",
 		"nextSequence",
 	);

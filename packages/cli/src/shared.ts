@@ -186,6 +186,10 @@ export interface CliOptions {
 	workExpires?: string;
 	/** `work list`: server-side executor filter (human|tedi|codex|claude-code|devin). */
 	workExecutor?: string;
+	/** `work list`: keep items created or changed at or after this instant. */
+	workChangedSince?: string;
+	/** `work list`: keep items created or changed at or before this instant. */
+	workChangedUntil?: string;
 	/** `work clusters`: explicit tedi executor for an operator credential. */
 	workExecutorTedi?: string;
 	/** `work start`: provision an isolated local Git worktree after admission. */

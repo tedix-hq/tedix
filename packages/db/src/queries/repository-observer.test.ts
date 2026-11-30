@@ -35,6 +35,7 @@ import {
 	settleAgedRepositoryPushObservations,
 	settleRecoveredRepositoryShipObservations,
 	pendingRepositoryObservations,
+	stampWorkItemsLandedAt,
 } from "./repository-observer";
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -116,6 +117,37 @@ describe("repository observation D1 effects", () => {
 			(await getRepositoryObservation(db, event.orgId, event.id))?.metadata
 				?.report,
 		).toEqual(report.report);
+	});
+	it("stamps landedAt once on the Work Items a push carried", async () => {
+		const { db, sqlite } = fixture();
+		sqlite.exec(`INSERT INTO work_items (id, org_id, title, disposition, work_kind, created_at, admission_spec_revision)
+			VALUES ('work-a','org-example','A','accepted','coding','2026-11-29T00:00:00Z','rev-a'),
+				('work-b','org-example','B','accepted','coding','2026-11-29T00:00:00Z','rev-b'),
+				('work-other','org-other','C','accepted','coding','2026-11-29T00:00:00Z','rev-c')`);
+		await stampWorkItemsLandedAt(db, {
+			orgId: "org-example",
+			workItemIds: ["work-a", "work-b", "work-missing"],
+			landedAt: "2026-11-30T10:00:00Z",
+		});
+		// Unknown ids are ignored and another organization's item stays fenced out.
+		expect(
+			sqlite.prepare("SELECT id, landed_at FROM work_items ORDER BY id").all(),
+		).toEqual([
+			{ id: "work-a", landed_at: "2026-11-30T10:00:00Z" },
+			{ id: "work-b", landed_at: "2026-11-30T10:00:00Z" },
+			{ id: "work-other", landed_at: null },
+		]);
+		// A second observation of the same landing keeps the first instant.
+		await stampWorkItemsLandedAt(db, {
+			orgId: "org-example",
+			workItemIds: ["work-a"],
+			landedAt: "2026-11-30T11:00:00Z",
+		});
+		expect(
+			sqlite
+				.prepare("SELECT landed_at FROM work_items WHERE id = 'work-a'")
+				.get(),
+		).toEqual({ landed_at: "2026-11-30T10:00:00Z" });
 	});
 	it("allows one repair lineage across deliveries and rejects another lesson or tenant", async () => {
 		const { db } = fixture();

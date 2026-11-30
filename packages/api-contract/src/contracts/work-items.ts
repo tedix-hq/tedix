@@ -371,6 +371,18 @@ export const workItemsContract = oc
 							.describe(
 								"Server-side filter: keep only tasks Home started without a project that still have none. Moving a task into a project removes it from this list.",
 							),
+						changedSince: z.iso
+							.datetime()
+							.optional()
+							.describe(
+								"Server-side filter: keep only Work Items created or changed at or after this instant (COALESCE(updated_at, created_at)).",
+							),
+						changedUntil: z.iso
+							.datetime()
+							.optional()
+							.describe(
+								"Server-side filter: keep only Work Items created or changed at or before this instant (COALESCE(updated_at, created_at)).",
+							),
 					})
 					.extend(PaginationSchema.shape)
 					// Strict: a silently stripped unknown key (e.g. `status`) would

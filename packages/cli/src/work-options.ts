@@ -29,6 +29,8 @@ const valueOptions = {
 	"--desc": "workDesc",
 	"--description": "workDesc",
 	"--kind": "workKind",
+	"--changed-since": "workChangedSince",
+	"--changed-until": "workChangedUntil",
 	"--priority": "workPriority",
 	"--review-policy": "workReviewPolicy",
 	"--approval-reviewer": "workApprovalReviewer",

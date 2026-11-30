@@ -1,4 +1,14 @@
-import { and, asc, eq, gte, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	gte,
+	inArray,
+	isNull,
+	sql,
+	type SQL,
+	type SQLWrapper,
+} from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { createCommitResolver } from "./git-commit-aliases";
 import type { DbQueryClient } from "../query-client";
@@ -784,6 +794,31 @@ export async function findWorkImplementationPushes(
 			),
 		)
 		.limit(30);
+}
+
+/**
+ * Stamps `landedAt` on the Work Items a landed push carried in its
+ * `Work-Item:` trailers. The first observed landing wins; rows already
+ * stamped keep their original instant. Ids that do not resolve to a Work
+ * Item of the organization are ignored.
+ */
+export async function stampWorkItemsLandedAt(
+	db: DbQueryClient,
+	params: { orgId: string; workItemIds: readonly string[]; landedAt: string },
+) {
+	const ids = [...new Set(params.workItemIds)];
+	if (ids.length === 0) return;
+	const workItems = coreTable(db, d1WorkItems);
+	await db
+		.update(workItems)
+		.set({ landedAt: params.landedAt })
+		.where(
+			and(
+				eq(workItems.orgId, params.orgId),
+				inArray(workItems.id, ids),
+				isNull(workItems.landedAt),
+			),
+		);
 }
 
 function observerFlag(db: DbQueryClient) {

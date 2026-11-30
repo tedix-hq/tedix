@@ -8,6 +8,7 @@ import {
 	projectArg,
 	resolveWorkItemId,
 	workCreate,
+	workEvents,
 	workFind,
 	workList,
 } from "./work-queries";
@@ -43,6 +44,7 @@ function workRow(id: string, title: string, view: "board" | "resolve") {
 		title,
 		projectId: PROJECT_ID,
 		createdAt: "2026-10-22T12:00:00.000Z",
+		landedAt: null,
 		...(view === "board" ? { activeAttempt: null } : {}),
 	};
 }
@@ -296,5 +298,92 @@ describe("query commands", () => {
 			pagination: { limit: 20, offset: 0, total: 1, hasMore: false },
 		});
 		expect(result.output[0]).not.toHaveProperty("view");
+	});
+
+	test("workList forwards --changed-since/--changed-until as ISO instants", async () => {
+		const { ctx, calls } = makeContext([], {
+			changedSince: "2026-11-29",
+			changedUntil: "2026-11-30T12:00:00Z",
+		});
+		const result = await captureJson(() => workList(ctx, ""));
+		expect(result.code).toBe(0);
+		expect(calls[0]).toMatchObject({
+			changedSince: "2026-11-29T00:00:00.000Z",
+			changedUntil: "2026-11-30T12:00:00.000Z",
+		});
+	});
+
+	test("workList rejects an unparseable --changed-since before any call", async () => {
+		const { ctx, calls } = makeContext([], { changedSince: "eventually" });
+		await expect(workList(ctx, "")).rejects.toThrow("--changed-since");
+		expect(calls).toEqual([]);
+	});
+
+	test("workEvents forwards --cursor as afterSequence", async () => {
+		const { ctx, calls } = makeContext();
+		ctx.work.cursor = "41";
+		const original = ctx.client.callTool.bind(ctx.client);
+		const eventsNative = descriptor(
+			"configured_work__list_work_event_cli_rows",
+			"workItems/listEventCliProjection",
+		);
+		const eventsCall = async (name: string, args: Record<string, unknown>) => {
+			if (name === "get_info") return original(name, args);
+			if (name === "catalog_search") {
+				const callable = `${String(args.namespace)}.${String(args.query)}`;
+				return {
+					results: [
+						{
+							callable,
+							authorized: true,
+							native: eventsNative,
+							outputSchema: {},
+						},
+					],
+				};
+			}
+			if (name === "catalog_describe") {
+				return {
+					callable: String(args.callable),
+					authorized: true,
+					native: eventsNative,
+					schemaFreshness: eventsNative.schemaFreshness,
+					parameters: { type: "object", additionalProperties: true },
+					outputSchema: {},
+				};
+			}
+			calls.push(args);
+			return {
+				events: [
+					{
+						sequence: 42,
+						id: "event-1",
+						eventType: "comment",
+						actorType: "tedi",
+						actorId: "tedi-example",
+						attemptId: null,
+						occurredAt: "2026-11-30T00:00:00.000Z",
+					},
+				],
+				nextSequence: 43,
+			};
+		};
+		ctx.client = {
+			callTool: eventsCall,
+			callToolWithDestructiveApproval: eventsCall,
+			getTimeoutMs: () => 60_000,
+		} as unknown as WorkContext["client"];
+		const result = await captureJson(() => workEvents(ctx, ITEM_A));
+		expect(result.code).toBe(0);
+		expect(calls[0]).toMatchObject({ id: ITEM_A, afterSequence: 41 });
+		expect(result.output[0]).toMatchObject({ nextSequence: 43 });
+	});
+
+	test("workEvents rejects a non-numeric --cursor", async () => {
+		const { ctx } = makeContext();
+		ctx.work.cursor = "last-page";
+		await expect(workEvents(ctx, ITEM_A)).rejects.toThrow(
+			"work events --cursor",
+		);
 	});
 });

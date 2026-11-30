@@ -369,6 +369,8 @@ export const listProcedure = authOs.list.handler(async ({ input, context }) => {
 		customerVisiblePreFilter: input?.customerVisibleOnly,
 		mattersThrough: input?.mattersThrough,
 		needsProject: input?.needsProject,
+		changedSince: input?.changedSince,
+		changedUntil: input?.changedUntil,
 		limit,
 		offset,
 	});
@@ -721,6 +723,8 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 			idPrefix: input.idPrefix,
 			titleContains: input.titleContains,
 			customerVisiblePreFilter: input.customerVisibleOnly,
+			changedSince: input.changedSince,
+			changedUntil: input.changedUntil,
 			limit: input.limit,
 			offset: input.offset,
 		});

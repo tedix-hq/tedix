@@ -13,7 +13,7 @@ const OBJECTIVE = "objective-1";
 const PROJECT = "project-1";
 
 const DDL = `
-CREATE TABLE work_interactions (id TEXT PRIMARY KEY, org_id TEXT, work_item_id TEXT, target_type TEXT, kind TEXT, status TEXT, expires_at TEXT);
+CREATE TABLE work_interactions (id TEXT PRIMARY KEY, org_id TEXT, work_item_id TEXT, target_type TEXT, kind TEXT, status TEXT, expires_at TEXT, source TEXT);
 CREATE TABLE work_items (
  review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
  review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
@@ -37,7 +37,7 @@ CREATE TABLE work_items (
  delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
  metadata TEXT DEFAULT '{}',
  created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT,
- cancelled_at TEXT, version INTEGER NOT NULL DEFAULT 1);
+ cancelled_at TEXT, landed_at TEXT, version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE work_attempts (
  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
  admission_id TEXT, outcome TEXT, attempt_number INTEGER NOT NULL, finished_at TEXT
@@ -400,6 +400,40 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		});
 		expect(page.total).toBe(1);
 		expect(page.data[0]?.id).toBe(idFor(1));
+	});
+
+	it("filters by the last change instant, falling back to created_at", async () => {
+		insert({ id: idFor(1), createdAt: "2026-11-28T00:00:00.000Z" });
+		insert({ id: idFor(2), createdAt: "2026-11-28T00:00:00.000Z" });
+		insert({ id: idFor(3), createdAt: "2026-11-30T00:00:00.000Z" });
+		insert({
+			id: idFor(9_000),
+			orgId: OTHER_ORG,
+			createdAt: "2026-11-30T00:00:00.000Z",
+		});
+		// Row 2 was created before the window but changed inside it.
+		sqlite
+			.prepare("UPDATE work_items SET updated_at = ? WHERE id = ?")
+			.run("2026-11-30T12:00:00.000Z", idFor(2));
+
+		const since = await listWorkItemsPage(db, {
+			orgId: ORG,
+			changedSince: "2026-11-29T00:00:00.000Z",
+		});
+		expect(since.total).toBe(2);
+		expect(since.data.map((row) => row.id).sort()).toEqual([
+			idFor(2),
+			idFor(3),
+		]);
+
+		const range = await listWorkItemsPage(db, {
+			orgId: ORG,
+			changedSince: "2026-11-28T00:00:00.000Z",
+			changedUntil: "2026-11-29T00:00:00.000Z",
+		});
+		// Row 1 last changed at creation; rows 2 and 3 changed after the range.
+		expect(range.total).toBe(1);
+		expect(range.data.map((row) => row.id)).toEqual([idFor(1)]);
 	});
 
 	it("never leaks another organization's rows into a filtered count", async () => {

@@ -1559,6 +1559,13 @@ export async function main() {
 						? { worktreeRoot: options.workWorktreeRoot }
 						: {}),
 					...(options.workSession ? { session: options.workSession } : {}),
+					...(options.workChangedSince
+						? { changedSince: options.workChangedSince }
+						: {}),
+					...(options.workChangedUntil
+						? { changedUntil: options.workChangedUntil }
+						: {}),
+					...(options.cursor ? { cursor: options.cursor } : {}),
 					...(options.workVia ? { via: options.workVia } : {}),
 					...(options.workTo ? { to: options.workTo } : {}),
 					...(options.workDone ? { done: options.workDone } : {}),

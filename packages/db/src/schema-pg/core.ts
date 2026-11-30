@@ -3702,9 +3702,7 @@ export const docsSites = pgTable(
 		canonicalUrl: text("canonical_url").notNull(),
 		sourceProvider: text("source_provider").notNull(),
 		sourceAuthMode: text("source_auth_mode").notNull().default("public"),
-		githubConnection: text("github_connection", {
-			enum: ["github", "github-pat-key"],
-		}),
+		githubConnection: text("github_connection"),
 		repositoryUrl: text("repository_url"),
 		artifactsRepository: text("artifacts_repository"),
 		branch: text("branch").notNull().default("main"),
@@ -13445,6 +13443,7 @@ export const workItems = pgTable(
 		acceptedAt: text("accepted_at"),
 		completedAt: text("completed_at"),
 		cancelledAt: text("cancelled_at"),
+		landedAt: text("landed_at"),
 		version: bigint("version", { mode: "number" }).notNull().default(1),
 	},
 	(t) => [
@@ -14239,36 +14238,15 @@ export const deletionInventorySources = pgTable(
 		}),
 	],
 );
-export const routingModeSettings = pgTable(
-	"routing_mode_settings",
+export const workspaceDeletionReceipts = pgTable(
+	"workspace_deletion_receipts",
 	{
 		organizationId: text("organization_id").notNull(),
-		scope: text("scope").notNull(),
-		scopeId: text("scope_id").notNull(),
-		mode: text("mode").notNull(),
-		economySuccessFloor: doublePrecision("economy_success_floor"),
-		label: text("label"),
-		updatedBy: text("updated_by"),
-		updatedAt: text("updated_at")
-			.notNull()
-			.default(
-				sql.raw(
-					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-				),
-			),
+		workspaceId: text("workspace_id").notNull(),
+		operationId: text("operation_id").notNull(),
+		completedAt: text("completed_at").notNull(),
 	},
-	(t) => [
-		primaryKey({
-			columns: [t["organizationId"], t["scope"], t["scopeId"]],
-		}),
-		foreignKey({
-			name: "fk_routing_mode_settings_organization_id_organizations_id_fk",
-			columns: [t["organizationId"]],
-			foreignColumns: [referencedColumn("organizations", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-	],
+	(t) => [primaryKey({ columns: [t["organizationId"], t["workspaceId"]] })],
 );
 export const routingDecisions = pgTable(
 	"routing_decisions",
@@ -14294,7 +14272,40 @@ export const routingDecisions = pgTable(
 			t["createdAt"],
 		),
 		foreignKey({
-			name: "fk_routing_decisions_organization_id_organizations_id_fk",
+			name: "routing_decisions_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
+export const routingModeSettings = pgTable(
+	"routing_mode_settings",
+	{
+		organizationId: text("organization_id").notNull(),
+		scope: text("scope").notNull(),
+		scopeId: text("scope_id").notNull(),
+		mode: text("mode").notNull(),
+		economySuccessFloor: doublePrecision("economy_success_floor"),
+		label: text("label"),
+		updatedBy: text("updated_by"),
+		updatedAt: text("updated_at")
+			.notNull()
+			.default(
+				sql.raw(
+					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+				),
+			),
+	},
+	(t) => [
+		uniqueIndex("routing_mode_settings_scope_unique").on(
+			t["organizationId"],
+			t["scope"],
+			t["scopeId"],
+		),
+		foreignKey({
+			name: "routing_mode_settings_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],
 			foreignColumns: [referencedColumn("organizations", "id")],
 		})
@@ -16078,8 +16089,9 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(residencyExecutionReceipts), residencyExecutionReceipts],
 	[getTableName(residencyProviderVersions), residencyProviderVersions],
 	[getTableName(deletionInventorySources), deletionInventorySources],
-	[getTableName(routingModeSettings), routingModeSettings],
+	[getTableName(workspaceDeletionReceipts), workspaceDeletionReceipts],
 	[getTableName(routingDecisions), routingDecisions],
+	[getTableName(routingModeSettings), routingModeSettings],
 	[getTableName(kernelRequestEvents), kernelRequestEvents],
 	[getTableName(kernelRequests), kernelRequests],
 	[getTableName(graphRetrievalBenchmarkCases), graphRetrievalBenchmarkCases],

@@ -1,0 +1,1 @@
+ALTER TABLE `work_items` ADD `landed_at` text;

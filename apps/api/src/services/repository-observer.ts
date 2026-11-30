@@ -282,6 +282,18 @@ export async function observeRepositoryEvent(
 	// nobody opened. A repeated push of the same sha and surface returns the
 	// existing observation; it carries no new status, so it does not wake.
 	if (event.kind === "push") {
+		const landedIds = [
+			...(event.workItemId ? [event.workItemId] : []),
+			...(event.commits ?? []).flatMap((commit) =>
+				commit.workItemId ? [commit.workItemId] : [],
+			),
+		];
+		if (landedIds.length)
+			await observations.stampWorkItemsLandedAt(context.db, {
+				orgId,
+				workItemIds: landedIds,
+				landedAt: event.occurredAt ?? now,
+			});
 		if (row.createdAt === now) await wakeRequests();
 		return { ...receipt, status: "recorded" };
 	}

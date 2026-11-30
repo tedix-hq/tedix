@@ -514,6 +514,10 @@ export interface ListWorkItemsPageOptions {
 	mattersThrough?: string;
 	/** Only tasks Home started without a project that still have none. */
 	needsProject?: boolean;
+	/** Keep rows whose last change (updated_at, else created_at) is at or after this instant. */
+	changedSince?: string;
+	/** Keep rows whose last change (updated_at, else created_at) is at or before this instant. */
+	changedUntil?: string;
 	limit?: number;
 	offset?: number;
 }
@@ -686,6 +690,19 @@ export async function listWorkItemsPage(
 			? and(
 					isNull(storeWorkItems.projectId),
 					sql`${jsonRead(db, storeWorkItems.metadata, ["needsProject"], "boolean")} = ${coreStore(db) === "d1" ? sql`1` : sql`true`}`,
+				)
+			: undefined,
+		// A never-updated row's last change is its creation.
+		options.changedSince
+			? gte(
+					sql`COALESCE(${storeWorkItems.updatedAt}, ${storeWorkItems.createdAt})`,
+					options.changedSince,
+				)
+			: undefined,
+		options.changedUntil
+			? lte(
+					sql`COALESCE(${storeWorkItems.updatedAt}, ${storeWorkItems.createdAt})`,
+					options.changedUntil,
 				)
 			: undefined,
 	];

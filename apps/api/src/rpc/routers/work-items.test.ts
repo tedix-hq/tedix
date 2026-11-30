@@ -64,7 +64,7 @@ CREATE TABLE work_items (
  metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
  delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
  metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT,
- completed_at TEXT, cancelled_at TEXT, admission_spec_revision TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))), version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id));
+ completed_at TEXT, cancelled_at TEXT, landed_at TEXT, admission_spec_revision TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))), version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id));
 CREATE UNIQUE INDEX uniq_work_items_org_source_intent ON work_items(org_id, source_intent_id);
 CREATE TABLE work_item_comments (id TEXT PRIMARY KEY, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL, author_type TEXT NOT NULL, author_id TEXT, body TEXT NOT NULL, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL);
 CREATE TABLE work_item_relations (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, from_work_item_id TEXT NOT NULL, to_work_item_id TEXT NOT NULL, relation_type TEXT NOT NULL, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL);
@@ -1711,7 +1711,7 @@ describe("bounded CLI projections using owning D1 reads", () => {
 					due_date TEXT, deadline TEXT, start_at TEXT, duration_days BIGINT,
 					provenance JSONB DEFAULT '{}'::jsonb, metadata JSONB DEFAULT '{}'::jsonb,
 					created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT,
-					completed_at TEXT, cancelled_at TEXT,
+					completed_at TEXT, cancelled_at TEXT, landed_at TEXT,
 					admission_spec_revision TEXT NOT NULL DEFAULT 'rev-1',
 					version BIGINT NOT NULL DEFAULT 1
 				);

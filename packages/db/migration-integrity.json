@@ -2212,6 +2212,10 @@
 		{
 			"name": "20261130200730_work_review_default_none_backlog/migration.sql",
 			"sha256": "fdf5f7f183dcce98cb8cb1e8cafdd081bcf570783dc3bb405eac74b93071b843"
+		},
+		{
+			"name": "20261130203457_melted_lethal_legion/migration.sql",
+			"sha256": "8c09ce41a72748c152a1ef329c0b7bb1fbeb982fbce42e9290520b569c213246"
 		}
 	]
 }
