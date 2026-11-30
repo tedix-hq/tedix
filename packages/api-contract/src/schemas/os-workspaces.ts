@@ -117,6 +117,15 @@ export const WorkspaceRecoveryDrillResultSchema = z.object({
 			pagePosition: z.number().int().positive(),
 		})
 		.optional(),
+	statePilot: z
+		.object({
+			gadgetId: z.uuid(),
+			stateSha256: Sha256HexSchema,
+			revision: z.number().int().positive(),
+			historyCount: z.number().int().positive(),
+			epoch: z.number().int().positive(),
+		})
+		.optional(),
 });
 export type WorkspaceRecoveryDrillResult = z.infer<
 	typeof WorkspaceRecoveryDrillResultSchema

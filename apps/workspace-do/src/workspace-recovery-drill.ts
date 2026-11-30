@@ -47,6 +47,10 @@ import {
 	gadgetExecutionReceiptPrefix,
 	type checkGadgetExecutionReceiptPilot,
 } from "./gadget-execution-archive";
+import {
+	gadgetStatePilotPrefix,
+	type checkGadgetStatePilot,
+} from "./gadget-state-pilot";
 
 export type WorkspaceRecoveryPhase = "prepare" | "restore" | "verify";
 
@@ -89,6 +93,9 @@ type Receipt =
 			receiptPilot?: Awaited<
 				ReturnType<typeof checkGadgetExecutionReceiptPilot>
 			> & {
+				gadgetId: string;
+			};
+			statePilot?: Awaited<ReturnType<typeof checkGadgetStatePilot>> & {
 				gadgetId: string;
 			};
 	  };
@@ -147,6 +154,10 @@ export async function runWorkspaceRecoveryDrill(input: {
 		gadgetId: string,
 		executionId: string,
 	): ReturnType<typeof checkGadgetExecutionReceiptPilot>;
+	pilotGadgetState(
+		phase: "copy" | "verify",
+		gadgetId: string,
+	): ReturnType<typeof checkGadgetStatePilot>;
 	restart: () => void;
 }) {
 	const { ctx, db, env, scope, phase, restart } = input;
@@ -289,6 +300,10 @@ export async function runWorkspaceRecoveryDrill(input: {
 			...(await input.pilotExecutionReceipt("copy", gadgetId, executionId)),
 			gadgetId,
 		};
+		const statePilot = {
+			...(await input.pilotGadgetState("copy", gadgetId)),
+			gadgetId,
+		};
 
 		const bodyWitness = crypto.randomUUID();
 		const bodies = {
@@ -386,6 +401,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 				"Workspace event pilot did not advance by its replay event",
 			);
 		ctx.storage.kv.delete(`${gadgetExecutionReceiptPrefix}${executionId}`);
+		ctx.storage.kv.delete(`${gadgetStatePilotPrefix}${gadgetId}`);
 		for (const output of outputs) {
 			await updateOsOutput(
 				db,
@@ -408,6 +424,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 			gadgetId: gadget.definition.id,
 			eventPilot: { checkpoint, replay },
 			receiptPilot,
+			statePilot,
 		};
 		await bucket.put(receiptKey, JSON.stringify(prepared));
 		return recoveryResult(prepared);
@@ -531,12 +548,18 @@ export async function runWorkspaceRecoveryDrill(input: {
 				"Execution receipt, output or page position did not restore",
 			);
 	}
+	if (prior.statePilot) {
+		const { gadgetId, ...expected } = prior.statePilot;
+		const actual = await input.pilotGadgetState("verify", gadgetId);
+		if (JSON.stringify(actual) !== JSON.stringify(expected))
+			throw new Error("Gadget state, history or epoch fence did not restore");
+	}
 	const verified = { ...prior, state: "verified" } as const;
 	await bucket.put(receiptKey, JSON.stringify(verified));
 	return recoveryResult(verified);
 }
 
 function recoveryResult(receipt: Exclude<Receipt, { state: "preparing" }>) {
-	const { state, capturedAt, eventPilot, receiptPilot } = receipt;
-	return { state, capturedAt, eventPilot, receiptPilot };
+	const { state, capturedAt, eventPilot, receiptPilot, statePilot } = receipt;
+	return { state, capturedAt, eventPilot, receiptPilot, statePilot };
 }

@@ -15,6 +15,10 @@ import {
 	readGadgetExecutionBody,
 } from "./gadget-execution-archive";
 import {
+	checkGadgetStatePilot,
+	gadgetStatePilotPrefix,
+} from "./gadget-state-pilot";
+import {
 	migrateWorkspaceSchema,
 	readWorkspaceSchemaVersion,
 } from "./workspace-schema";
@@ -1037,6 +1041,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							environment: this.env.ENVIRONMENT,
 						}),
 					),
+				pilotGadgetState: (phase, gadgetId) =>
+					this.#writeOutputs(() =>
+						checkGadgetStatePilot({
+							storage: this.ctx.storage,
+							scope,
+							phase,
+							gadgetId,
+						}),
+					),
 				restart: () => this.ctx.abort(),
 			});
 		});
@@ -1185,6 +1198,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							this.#store.delete(key);
 						for (const [key] of this.ctx.storage.kv.list({
 							prefix: gadgetExecutionReceiptPrefix,
+						}))
+							this.#store.delete(key);
+						for (const [key] of this.ctx.storage.kv.list({
+							prefix: gadgetStatePilotPrefix,
 						}))
 							this.#store.delete(key);
 						this.#store.put("output-purge-receipt", true);

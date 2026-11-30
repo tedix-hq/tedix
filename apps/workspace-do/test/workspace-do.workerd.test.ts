@@ -35,6 +35,7 @@ import {
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
+import { checkGadgetStatePilot } from "../src/gadget-state-pilot";
 import {
 	checkGadgetExecutionReceiptPilot,
 	gadgetExecutionReceiptPrefix,
@@ -9883,6 +9884,29 @@ test("copies only the settled receipt and checks its shared page position after 
 		await expect(checkGadgetExecutionReceiptPilot(verify)).rejects.toThrow(
 			"did not match",
 		);
+	});
+});
+
+test("replays one state mutation once and rejects a stale epoch after eviction", async () => {
+	const ws = workspace();
+	const gadgetId = crypto.randomUUID();
+	const proof = await runInDurableObject(ws, async (_instance, { storage }) => {
+		const copy = { storage, scope, gadgetId, phase: "copy" } as const;
+		const result = await checkGadgetStatePilot(copy);
+		await expect(checkGadgetStatePilot(copy)).rejects.toThrow("already");
+		return result;
+	});
+	expect(proof).toMatchObject({ revision: 1, historyCount: 1, epoch: 2 });
+	await evictDurableObject(ws);
+	await runInDurableObject(ws, async (_instance, { storage }) => {
+		const verify = { storage, scope, gadgetId, phase: "verify" } as const;
+		expect(await checkGadgetStatePilot(verify)).toEqual(proof);
+		await expect(
+			checkGadgetStatePilot({
+				...verify,
+				scope: { ...scope, workspaceId: crypto.randomUUID() },
+			}),
+		).rejects.toThrow("did not match");
 	});
 });
 
