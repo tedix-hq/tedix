@@ -8111,6 +8111,7 @@ export class LaneDispatcher {
 				skipped: selection.skipped,
 				executor,
 				configuredModel: selection.model ?? null,
+				effort: selection.effort ?? null,
 				...(selection.exploration
 					? { exploration: selection.exploration }
 					: {}),

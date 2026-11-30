@@ -498,6 +498,27 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "deletion_inventory_sources",
+		"keys": [
+			"operation_id",
+			"organization_id",
+			"owner_id",
+			"owner_kind",
+			"source",
+			"version"
+		],
+		"columns": {
+			"organization_id": "value",
+			"owner_kind": "value",
+			"owner_id": "value",
+			"operation_id": "value",
+			"version": "value",
+			"source": "value",
+			"status": "value",
+			"result": "json"
+		}
+	},
+	{
 		"table": "gateway_log_ingestion_cursors",
 		"keys": [
 			"gateway_id"
@@ -6832,6 +6853,42 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"decider_id": "value",
 			"rationale": "value",
 			"decided_at": "value"
+		}
+	},
+	{
+		"table": "work_attempt_outcomes",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"org_id": "value",
+			"work_item_id": "value",
+			"attempt_id": "value",
+			"admission_id": "value",
+			"attempt_number": "value",
+			"work_kind": "value",
+			"risk_level": "value",
+			"project_id": "value",
+			"size": "value",
+			"tags": "json",
+			"work_item_version": "value",
+			"executor_type": "value",
+			"executor_id": "value",
+			"tool": "value",
+			"model": "value",
+			"effort": "value",
+			"decider": "value",
+			"tokens_in": "value",
+			"tokens_out": "value",
+			"cost_micros": "value",
+			"estimated_cost_usd": "value",
+			"started_at": "value",
+			"finished_at": "value",
+			"wall_time_ms": "value",
+			"outcome": "value",
+			"reworked_at": "value",
+			"metadata": "json"
 		}
 	},
 	{

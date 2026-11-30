@@ -7,6 +7,10 @@ import {
 	GetAgentScorecardResultSchema,
 } from "../schemas/work-items";
 import {
+	GetAttemptOutcomeSummaryInputSchema,
+	GetAttemptOutcomeSummaryResultSchema,
+} from "../schemas/work-items";
+import {
 	PersonalCliReleaseAuthorizationInputSchema,
 	PersonalCliReleaseAuthorizationSchema,
 } from "../schemas/work-items";
@@ -767,6 +771,16 @@ export const workItemsContract = oc
 			})
 			.input(GetAgentScorecardInputSchema)
 			.output(GetAgentScorecardResultSchema),
+
+		getAttemptOutcomeSummary: oc
+			.route({
+				method: "GET",
+				path: "/factory/attempt-outcomes",
+				summary:
+					"Outcome rate, cost and time per task kind and Attempt settings",
+			})
+			.input(GetAttemptOutcomeSummaryInputSchema)
+			.output(GetAttemptOutcomeSummaryResultSchema),
 
 		listAttemptProjection: oc
 			.route({

@@ -3,7 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import { workAttempts, workEvents, workItems } from "../../schema/work-items";
+import {
+	workAttemptOutcomes,
+	workAttempts,
+	workEvents,
+	workItems,
+} from "../../schema/work-items";
 import {
 	workInteractions,
 	workResourceReservations,
@@ -30,6 +35,7 @@ async function fixture() {
 		schemaDdl(
 			workItems,
 			workAttempts,
+			workAttemptOutcomes,
 			workEvents,
 			workInteractions,
 			externalAgentPrincipals,

@@ -1,0 +1,366 @@
+/**
+ * The durable per-Attempt outcome record used by routing learning.
+ *
+ * Every settlement path that moves an Attempt to a terminal state — an
+ * executor-settled result, an admission that reaps a timed-out lease, or the
+ * standalone expiry sweep — appends `buildAttemptOutcomeInsert` to the same
+ * D1 batch that flipped the Attempt. The insert-select is fenced to the exact
+ * version, state and finished-at the batch writes, so a concurrent winner or
+ * a no-op batch inserts nothing, and `uniq_work_attempt_outcome_attempt`
+ * makes a repeated write harmless.
+ *
+ * The row denormalizes task features (kind, risk, size, tags, project, work
+ * version), the settings the Attempt ran with (executor, tool, model, effort,
+ * decider), usage (tokens, committed and estimated cost), wall time, and the
+ * outcome so learning queries never re-walk attempt metadata JSON.
+ * `reworked_at` is stamped when a later Attempt is admitted on the same Work
+ * Item — the rework-or-reopen signal.
+ */
+
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { and, desc, eq, gte, isNull, lte, ne, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
+import { coreTable } from "../../core-store/client";
+import { coreStore, jsonRead, unixTime } from "../../core-store/dialect";
+import {
+	type WorkAttemptOutcome,
+	type WorkAttemptOutcomeDecider,
+	type WorkAttemptRuntimeState,
+	type WorkItemKind,
+	workAttemptOutcomes as d1WorkAttemptOutcomes,
+	workAttempts as d1WorkAttempts,
+	workItems as d1WorkItems,
+} from "../../schema/work-items";
+import { workBudgetReservations as d1WorkBudgetReservations } from "../../schema/work-factory";
+
+/**
+ * The exact terminal write this insert must follow. `version` is the Attempt
+ * version the settling batch writes (`prior.version + 1` for an executor
+ * settle, `timedOut.version + 1` for an expiry): the predicates match only
+ * when THIS batch won the flip, never for a concurrent settler's row.
+ */
+export interface AttemptOutcomeInsertFence {
+	attemptId: string;
+	orgId: string;
+	workItemId: string;
+	version: number;
+	runtimeState: WorkAttemptRuntimeState;
+	outcome: WorkAttemptOutcome;
+	finishedAt: string;
+	/**
+	 * Spend the settling executor reported, in micros. When absent the row
+	 * takes the amount the batch charged the budget reservation
+	 * (`consumed_micros`), which heartbeat commits already track.
+	 */
+	costMicros?: number | null;
+}
+
+export function buildAttemptOutcomeInsert(
+	db: DbQueryClient,
+	params: AttemptOutcomeInsertFence,
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const attempts = coreTable(db, d1WorkAttempts);
+	const items = coreTable(db, d1WorkItems);
+	const budgets = coreTable(db, d1WorkBudgetReservations);
+	const committed =
+		params.costMicros === undefined || params.costMicros === null
+			? sql`NULL`
+			: sql`${Math.max(0, Math.trunc(params.costMicros))}`;
+	return db
+		.insert(outcomes)
+		.select(
+			db
+				.select({
+					id: sql<string>`${crypto.randomUUID()}`.as("wao_id"),
+					orgId: attempts.orgId,
+					workItemId: attempts.workItemId,
+					attemptId: attempts.id,
+					admissionId: attempts.admissionId,
+					attemptNumber: attempts.attemptNumber,
+					workKind: items.workKind,
+					riskLevel: items.riskLevel,
+					projectId: items.projectId,
+					size: jsonRead(db, items.metadata, ["size"]).as("wao_size"),
+					tags: sql<
+						string[] | null
+					>`${jsonRead(db, items.metadata, ["tags"], "json")}`.as("wao_tags"),
+					workItemVersion: sql<
+						number | null
+					>`${jsonRead(db, attempts.metadata, ["dispatchVersion"], "number")}`.as(
+						"wao_work_version",
+					),
+					executorType: attempts.executorType,
+					executorId: attempts.executorId,
+					tool: sql<string>`COALESCE(${jsonRead(db, attempts.metadata, ["routing", "executor"])}, ${jsonRead(db, attempts.metadata, ["runnerMetrics", "harness"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "executor"])}, ${attempts.executorType})`.as(
+						"wao_tool",
+					),
+					model: sql<
+						string | null
+					>`COALESCE(${jsonRead(db, attempts.metadata, ["runnerMetrics", "modelId"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "model"])}, ${jsonRead(db, attempts.metadata, ["routing", "model"])}, ${jsonRead(db, attempts.metadata, ["routing", "configuredModel"])})`.as(
+						"wao_model",
+					),
+					effort: sql<
+						string | null
+					>`COALESCE(${jsonRead(db, attempts.metadata, ["routing", "effort"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "reasoningEffort"])})`.as(
+						"wao_effort",
+					),
+					// Which mechanism picked these settings: a Clef model choice
+					// beats an exploration draw, which beats the routing rules.
+					decider:
+						sql<WorkAttemptOutcomeDecider | null>`CASE WHEN ${jsonRead(db, attempts.metadata, ["routing", "clef"])} IS NOT NULL THEN 'clef' WHEN ${jsonRead(db, attempts.metadata, ["routing", "exploration"])} IS NOT NULL THEN 'explore' WHEN ${jsonRead(db, attempts.metadata, ["routing"])} IS NOT NULL THEN 'rules' END`.as(
+							"wao_decider",
+						),
+					tokensIn: sql<
+						number | null
+					>`${jsonRead(db, attempts.metadata, ["runnerMetrics", "tokensIn"], "number")}`.as(
+						"wao_tokens_in",
+					),
+					tokensOut: sql<
+						number | null
+					>`${jsonRead(db, attempts.metadata, ["runnerMetrics", "tokensOut"], "number")}`.as(
+						"wao_tokens_out",
+					),
+					costMicros: sql<
+						number | null
+					>`COALESCE(${committed}, (SELECT SUM(committed_budget.consumed_micros) FROM ${budgets} AS committed_budget WHERE committed_budget.org_id=${attempts.orgId} AND committed_budget.work_item_id=${attempts.workItemId} AND committed_budget.admission_id=${attempts.admissionId}))`.as(
+						"wao_cost_micros",
+					),
+					estimatedCostUsd: sql<
+						number | null
+					>`${jsonRead(db, attempts.metadata, ["runnerMetrics", "estimatedCostUsd"], "number")}`.as(
+						"wao_estimated_cost_usd",
+					),
+					startedAt: attempts.startedAt,
+					finishedAt: attempts.finishedAt,
+					wallTimeMs:
+						sql<number>`(${unixTime(db, attempts.finishedAt)} - ${unixTime(db, attempts.startedAt)}) * 1000`.as(
+							"wao_wall_time_ms",
+						),
+					outcome: sql<WorkAttemptOutcome>`${attempts.outcome}`.as(
+						"wao_outcome",
+					),
+					metadata: sql<Record<string, JsonValue>>`${
+						coreStore(db) === "postgres"
+							? sql`jsonb_build_object('routing', ${jsonRead(db, attempts.metadata, ["routing"], "json")}, 'rateVersionIds', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")})`
+							: sql`json_object('routing', ${jsonRead(db, attempts.metadata, ["routing"], "json")}, 'rateVersionIds', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")})`
+					}`.as("wao_metadata"),
+				})
+				.from(attempts)
+				.innerJoin(
+					items,
+					and(
+						eq(items.orgId, attempts.orgId),
+						eq(items.id, attempts.workItemId),
+					),
+				)
+				.where(
+					and(
+						eq(attempts.id, params.attemptId),
+						eq(attempts.orgId, params.orgId),
+						eq(attempts.workItemId, params.workItemId),
+						eq(attempts.version, params.version),
+						eq(attempts.runtimeState, params.runtimeState),
+						eq(attempts.finishedAt, params.finishedAt),
+						eq(attempts.outcome, params.outcome),
+					),
+				),
+		)
+		.onConflictDoNothing();
+}
+
+/**
+ * Stamp `reworked_at` on the Work Item's earlier outcome rows when a fresh
+ * Attempt is admitted. The EXISTS fence binds the mark to the insert this
+ * batch performs: a refused admission leaves every row untouched, and the
+ * `reworked_at IS NULL` guard keeps each row's stamp at the admission of its
+ * first successor.
+ */
+export function buildMarkAttemptOutcomesReworked(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		attemptId: string;
+		at: string;
+	},
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const attempts = coreTable(db, d1WorkAttempts);
+	return db
+		.update(outcomes)
+		.set({ reworkedAt: params.at })
+		.where(
+			and(
+				eq(outcomes.orgId, params.orgId),
+				eq(outcomes.workItemId, params.workItemId),
+				ne(outcomes.attemptId, params.attemptId),
+				isNull(outcomes.reworkedAt),
+				sql`EXISTS (SELECT 1 FROM ${attempts} AS admitted_attempt WHERE admitted_attempt.id=${params.attemptId} AND admitted_attempt.org_id=${outcomes.orgId} AND admitted_attempt.work_item_id=${outcomes.workItemId})`,
+			),
+		);
+}
+
+export interface WorkAttemptOutcomeSummaryRow {
+	workKind: WorkItemKind;
+	/** Never null in rows the settlement builder writes; nullable column. */
+	tool: string | null;
+	model: string | null;
+	effort: string | null;
+	attempts: number;
+	succeeded: number;
+	landedUnverified: number;
+	waitingOnUser: number;
+	failed: number;
+	rejected: number;
+	cancelled: number;
+	expired: number;
+	reworked: number;
+	decidedByClef: number;
+	decidedByRules: number;
+	decidedByExplore: number;
+	tokensIn: number;
+	tokensOut: number;
+	/** Committed or runner-estimated spend over every settled Attempt. */
+	costMicros: number;
+	/** `succeeded / attempts`. */
+	successRate: number;
+	/** `(succeeded + landed_unverified) / attempts`. */
+	landedRate: number;
+	/** Share of rows a later Attempt marked reworked. */
+	reworkRate: number;
+	/** Reported spend over succeeded Attempts divided by their count. */
+	costPerSuccessMicros: number | null;
+	/** Wall time over succeeded Attempts divided by their count. */
+	timePerSuccessMs: number | null;
+}
+
+export interface WorkAttemptOutcomeSummary {
+	observedAt: string;
+	rows: WorkAttemptOutcomeSummaryRow[];
+}
+
+/**
+ * Win rate, cost per success and time per success per org x task kind x
+ * (tool, model, effort). Cost prefers committed micros and falls back to the
+ * runner-estimated USD figure; a bucket with no succeeded Attempt reports
+ * null for its per-success rates rather than zero.
+ */
+export async function summarizeWorkAttemptOutcomes(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		projectId?: string;
+		workKind?: WorkItemKind;
+		since?: string;
+		until?: string;
+		limit?: number;
+	},
+): Promise<WorkAttemptOutcomeSummary> {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
+	const reportedCostMicros = sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
+	const rows = await db
+		.select({
+			workKind: outcomes.workKind,
+			tool: outcomes.tool,
+			model: outcomes.model,
+			effort: outcomes.effort,
+			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
+			succeeded:
+				sql<number>`sum(case when ${outcomes.outcome}='succeeded' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_succeeded"),
+			landedUnverified:
+				sql<number>`sum(case when ${outcomes.outcome}='landed_unverified' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_landed_unverified"),
+			waitingOnUser:
+				sql<number>`sum(case when ${outcomes.outcome}='waiting_on_user' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_waiting_on_user"),
+			failed:
+				sql<number>`sum(case when ${outcomes.outcome}='failed' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_failed"),
+			rejected:
+				sql<number>`sum(case when ${outcomes.outcome}='rejected' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_rejected"),
+			cancelled:
+				sql<number>`sum(case when ${outcomes.outcome}='cancelled' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_cancelled"),
+			expired:
+				sql<number>`sum(case when ${outcomes.outcome}='expired' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_expired"),
+			reworked:
+				sql<number>`sum(case when ${outcomes.reworkedAt} is not null then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_reworked"),
+			decidedByClef:
+				sql<number>`sum(case when ${outcomes.decider}='clef' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_decider_clef"),
+			decidedByRules:
+				sql<number>`sum(case when ${outcomes.decider}='rules' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_decider_rules"),
+			decidedByExplore:
+				sql<number>`sum(case when ${outcomes.decider}='explore' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_decider_explore"),
+			tokensIn: sql<number>`coalesce(sum(${outcomes.tokensIn}),0)`
+				.mapWith(Number)
+				.as("g_tokens_in"),
+			tokensOut: sql<number>`coalesce(sum(${outcomes.tokensOut}),0)`
+				.mapWith(Number)
+				.as("g_tokens_out"),
+			costMicros: sql<number>`coalesce(sum(${reportedCostMicros}),0)`
+				.mapWith(Number)
+				.as("g_cost_micros"),
+			successCostMicros:
+				sql<number>`coalesce(sum(case when ${outcomes.outcome}='succeeded' then ${reportedCostMicros} else 0 end),0)`
+					.mapWith(Number)
+					.as("g_success_cost_micros"),
+			successWallTimeMs:
+				sql<number>`coalesce(sum(case when ${outcomes.outcome}='succeeded' then ${outcomes.wallTimeMs} else 0 end),0)`
+					.mapWith(Number)
+					.as("g_success_wall_ms"),
+		})
+		.from(outcomes)
+		.where(
+			and(
+				eq(outcomes.orgId, params.orgId),
+				params.projectId ? eq(outcomes.projectId, params.projectId) : undefined,
+				params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
+				params.since ? gte(outcomes.finishedAt, params.since) : undefined,
+				params.until ? lte(outcomes.finishedAt, params.until) : undefined,
+			),
+		)
+		.groupBy(outcomes.workKind, outcomes.tool, outcomes.model, outcomes.effort)
+		.orderBy(
+			desc(sql`count(*)`),
+			outcomes.workKind,
+			outcomes.tool,
+			outcomes.model,
+			outcomes.effort,
+		)
+		.limit(limit);
+	return {
+		observedAt: new Date().toISOString(),
+		rows: rows.map(({ successCostMicros, successWallTimeMs, ...row }) => ({
+			...row,
+			successRate: row.succeeded / row.attempts,
+			landedRate: (row.succeeded + row.landedUnverified) / row.attempts,
+			reworkRate: row.reworked / row.attempts,
+			costPerSuccessMicros: row.succeeded
+				? successCostMicros / row.succeeded
+				: null,
+			timePerSuccessMs: row.succeeded
+				? successWallTimeMs / row.succeeded
+				: null,
+		})),
+	};
+}

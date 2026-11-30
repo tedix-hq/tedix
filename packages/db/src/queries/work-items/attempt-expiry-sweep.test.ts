@@ -13,11 +13,12 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
-import { tableDdl } from "../../test/schema-ddl";
+import { schemaDdl, tableDdl } from "../../test/schema-ddl";
 import {
 	workResourceReservations,
 	workBudgetReservations,
 } from "../../schema/work-factory";
+import { workAttemptOutcomes } from "../../schema/work-items";
 import { sweepElapsedWorkAttempts } from "./attempts";
 
 const ORG = "org-1";
@@ -63,6 +64,12 @@ CREATE TABLE work_events (
  actor_id TEXT NOT NULL, actor_session_id TEXT, payload TEXT NOT NULL DEFAULT '{}',
  occurred_at TEXT NOT NULL
 );
+CREATE TABLE work_items (
+ id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+ disposition TEXT NOT NULL DEFAULT 'accepted', work_kind TEXT NOT NULL DEFAULT 'coding',
+ risk_level TEXT NOT NULL DEFAULT 'medium', project_id TEXT,
+ metadata TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT ''
+);
 `;
 
 let sqlite: DatabaseSync;
@@ -78,6 +85,9 @@ function seedAttempt(params: {
 	const terminal = ["failed", "expired", "finished", "cancelled"].includes(
 		params.runtimeState ?? "running",
 	);
+	sqlite
+		.prepare(`INSERT OR IGNORE INTO work_items (id, org_id) VALUES (?, ?)`)
+		.run(params.workItemId, ORG);
 	sqlite
 		.prepare(
 			`INSERT INTO work_attempts
@@ -186,6 +196,8 @@ function events() {
 beforeEach(() => {
 	sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(DDL);
+	// Without its foreign keys: this double keeps no organizations table.
+	sqlite.exec(schemaDdl({ foreignKeys: false }, workAttemptOutcomes));
 	db = createDbQueryClient(createD1Facade(sqlite));
 });
 

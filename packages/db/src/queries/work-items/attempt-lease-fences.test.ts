@@ -4,6 +4,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
+	workAttemptOutcomes,
 	workAttempts,
 	workEvents,
 	workItems,
@@ -47,6 +48,7 @@ async function fixture() {
 		schemaDdl(
 			workItems,
 			workAttempts,
+			workAttemptOutcomes,
 			workAttemptSteps,
 			workAttemptMessages,
 			workAttemptInspections,

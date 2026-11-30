@@ -32,6 +32,10 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import { workAttemptFailureReason } from "./attempt-failure";
+import {
+	buildAttemptOutcomeInsert,
+	buildMarkAttemptOutcomesReworked,
+} from "./attempt-outcomes";
 import { lifecycleEventInsert } from "./crud";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
@@ -224,12 +228,13 @@ function budgetSettlementValues(
  *
  * Both the admission path (`startWorkItemAttempt`, which reaps the previous
  * lease as it acquires a fresh fence) and the standalone sweeper compose these
- * four statements, so an Attempt retired without a successor is settled under
+ * statements, so an Attempt retired without a successor is settled under
  * exactly the same rule as one retired by its successor: the Attempt goes
  * terminal, its capacity reservation is released as `expired`, its budget
  * reservation is settled to the spend actually committed against it (released
  * when nothing was committed, otherwise `consumed` at that amount, never the
- * full reserved amount), and one `attempt.expired` event records it.
+ * full reserved amount), one `attempt.expired` event records it, and one
+ * outcome row lands in `work_attempt_outcomes`.
  *
  * Every statement is fenced to `timedOut.version + 1`, so the reservations and
  * the event land only if this batch is the one that actually flipped the
@@ -361,7 +366,24 @@ function buildAttemptExpiryStatements(
 				),
 			),
 	);
-	return [expireAttempt, expireResources, consumeBudgets, expiryEvent] as const;
+	// The outcome row reads the budget reservations' committed spend, so it
+	// must run after `consumeBudgets` settles them inside the same batch.
+	const expiryOutcome = buildAttemptOutcomeInsert(db, {
+		attemptId: timedOut.id,
+		orgId: timedOut.orgId,
+		workItemId: timedOut.workItemId,
+		version: nextVersion,
+		runtimeState: "expired",
+		outcome: "expired",
+		finishedAt: at,
+	});
+	return [
+		expireAttempt,
+		expireResources,
+		consumeBudgets,
+		expiryEvent,
+		expiryOutcome,
+	] as const;
 }
 
 export interface SweepElapsedWorkAttemptsResult {
@@ -581,6 +603,7 @@ export async function startWorkItemAttempt(
 		expireTimedOutResources,
 		consumeTimedOutBudgets,
 		expiryEvent,
+		expiryOutcome,
 	] = timedOut
 		? buildAttemptExpiryStatements(db, {
 				timedOut,
@@ -734,6 +757,16 @@ export async function startWorkItemAttempt(
 			...admissionStatements,
 			insertAttempt,
 			requiredStartEvent,
+			// Reads the reservations settled above; fenced to the expired row.
+			expiryOutcome,
+			// Marks earlier settled Attempts reworked only when this batch's
+			// insert actually admitted the successor.
+			buildMarkAttemptOutcomesReworked(db, {
+				orgId: params.orgId,
+				workItemId: params.workItemId,
+				attemptId,
+				at: startedAt,
+			}),
 		]);
 		attempt = (results[4 + admissionStatements.length] as WorkAttempt[])[0];
 	} catch (error) {
@@ -1528,9 +1561,20 @@ export async function settleWorkItemAttempt(
 			// immediately preceding statement.
 			...childReports,
 			refuseLateFollowUps,
+			// The outcome row reads the attempt and budget state settled above.
+			buildAttemptOutcomeInsert(db, {
+				attemptId: params.attemptId,
+				orgId: params.orgId,
+				workItemId: params.workItemId,
+				version: prior.version + 1,
+				runtimeState,
+				outcome: params.outcome,
+				finishedAt: settledAt,
+				costMicros: params.costMicros,
+			}),
 		]);
 		const settledRows = results[0] as Awaited<typeof settleMutation>;
-		const childReportMessages = results.at(-2) as
+		const childReportMessages = results.at(-3) as
 			| Awaited<(typeof childReports)[1]>
 			| undefined;
 		const report = childReportMessages?.[0];

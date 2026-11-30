@@ -12362,6 +12362,78 @@ export const workAttemptMessages = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const workAttemptOutcomes = pgTable(
+	"work_attempt_outcomes",
+	{
+		id: text("id").primaryKey(),
+		orgId: text("org_id").notNull(),
+		workItemId: text("work_item_id").notNull(),
+		attemptId: text("attempt_id").notNull(),
+		admissionId: text("admission_id"),
+		attemptNumber: bigint("attempt_number", { mode: "number" }).notNull(),
+		workKind: text("work_kind").notNull(),
+		riskLevel: text("risk_level").notNull(),
+		projectId: text("project_id"),
+		size: text("size"),
+		tags: jsonb("tags"),
+		workItemVersion: bigint("work_item_version", { mode: "number" }),
+		executorType: text("executor_type").notNull(),
+		executorId: text("executor_id").notNull(),
+		tool: text("tool"),
+		model: text("model"),
+		effort: text("effort"),
+		decider: text("decider"),
+		tokensIn: bigint("tokens_in", { mode: "number" }),
+		tokensOut: bigint("tokens_out", { mode: "number" }),
+		costMicros: bigint("cost_micros", { mode: "number" }),
+		estimatedCostUsd: doublePrecision("estimated_cost_usd"),
+		startedAt: text("started_at").notNull(),
+		finishedAt: text("finished_at").notNull(),
+		wallTimeMs: bigint("wall_time_ms", { mode: "number" }),
+		outcome: text("outcome").notNull(),
+		reworkedAt: text("reworked_at"),
+		metadata: jsonb("metadata").notNull().default({}),
+	},
+	(t) => [
+		uniqueIndex("uniq_work_attempt_outcome_attempt").on(t["attemptId"]),
+		index("idx_work_attempt_outcome_org_grouping").on(
+			t["orgId"],
+			t["workKind"],
+			t["tool"],
+			t["model"],
+			t["effort"],
+		),
+		index("idx_work_attempt_outcome_org_finished").on(
+			t["orgId"],
+			t["finishedAt"],
+		),
+		index("idx_work_attempt_outcome_work_item").on(t["orgId"], t["workItemId"]),
+		foreignKey({
+			name: "work_attempt_outcomes_org_id_organizations_id_fk",
+			columns: [t["orgId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "work_attempt_outcomes_attempt_id_work_attempts_id_fk",
+			columns: [t["attemptId"]],
+			foreignColumns: [referencedColumn("work_attempts", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "fk_work_attempt_outcome_item_org",
+			columns: [t["orgId"], t["workItemId"]],
+			foreignColumns: [
+				referencedColumn("work_items", "org_id"),
+				referencedColumn("work_items", "id"),
+			],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const workAttemptSteps = pgTable(
 	"work_attempt_steps",
 	{
@@ -14130,6 +14202,31 @@ export const residencyProviderVersions = pgTable(
 		uniqueIndex("residency_provider_version").on(t["memberKey"], t["revision"]),
 	],
 );
+export const deletionInventorySources = pgTable(
+	"deletion_inventory_sources",
+	{
+		organizationId: text("organization_id").notNull(),
+		ownerKind: text("owner_kind").notNull(),
+		ownerId: text("owner_id").notNull(),
+		operationId: text("operation_id").notNull(),
+		version: bigint("version", { mode: "number" }).notNull(),
+		source: text("source").notNull(),
+		status: text("status").notNull(),
+		result: jsonb("result").notNull(),
+	},
+	(t) => [
+		primaryKey({
+			columns: [
+				t["organizationId"],
+				t["ownerKind"],
+				t["ownerId"],
+				t["operationId"],
+				t["version"],
+				t["source"],
+			],
+		}),
+	],
+);
 export const kernelRequestEvents = pgTable(
 	"kernel_request_events",
 	{
@@ -15857,6 +15954,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(workApprovalProposals), workApprovalProposals],
 	[getTableName(workAttemptInspections), workAttemptInspections],
 	[getTableName(workAttemptMessages), workAttemptMessages],
+	[getTableName(workAttemptOutcomes), workAttemptOutcomes],
 	[getTableName(workAttemptSteps), workAttemptSteps],
 	[getTableName(workAttempts), workAttempts],
 	[getTableName(workBudgetEnvelopes), workBudgetEnvelopes],
@@ -15904,6 +16002,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(organizationResidencyPolicies), organizationResidencyPolicies],
 	[getTableName(residencyExecutionReceipts), residencyExecutionReceipts],
 	[getTableName(residencyProviderVersions), residencyProviderVersions],
+	[getTableName(deletionInventorySources), deletionInventorySources],
 	[getTableName(kernelRequestEvents), kernelRequestEvents],
 	[getTableName(kernelRequests), kernelRequests],
 	[getTableName(graphRetrievalBenchmarkCases), graphRetrievalBenchmarkCases],

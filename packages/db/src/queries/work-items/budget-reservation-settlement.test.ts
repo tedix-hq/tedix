@@ -22,6 +22,7 @@ import { tediApprovalRequests } from "../../schema/approvals";
 import { workInteractions } from "../../schema/work-factory";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 import {
+	workAttemptOutcomes,
 	workAttemptSteps,
 	workAttemptMessages,
 	workItemComments,
@@ -204,6 +205,8 @@ beforeEach(() => {
 			workInteractions,
 		),
 	);
+	// Without its foreign keys: this double seeds no organizations row.
+	sqlite.exec(schemaDdl({ foreignKeys: false }, workAttemptOutcomes));
 	db = createDbQueryClient(createD1Facade(sqlite));
 	seedItemWithEnvelope();
 });

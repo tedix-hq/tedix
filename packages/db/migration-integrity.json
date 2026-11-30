@@ -2188,6 +2188,10 @@
 		{
 			"name": "20261130092415_routing_mode/migration.sql",
 			"sha256": "9af8f2f3eaf258e1d35052403e13edca78fc6a03d2bbd30d953852162b28f693"
+		},
+		{
+			"name": "20261130093804_work_attempt_outcomes/migration.sql",
+			"sha256": "2c061c3b5882e59ea95da186c200a58e85c46f3d720963921aec086439012b8a"
 		}
 	]
 }

@@ -9,7 +9,11 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { organizations } from "../../schema/organizations";
-import { workAttemptSteps, workAttemptMessages } from "../../schema/work-items";
+import {
+	workAttemptOutcomes,
+	workAttemptSteps,
+	workAttemptMessages,
+} from "../../schema/work-items";
 import { workInteractions, workCases } from "../../schema/work-factory";
 import { projects } from "../../schema/projects";
 import { policyPacks } from "../../schema/control-plane";
@@ -112,6 +116,8 @@ function fixture(options?: D1FacadeOptions) {
 			workAttemptMessages,
 		),
 	);
+	// Without its foreign keys: only some cases seed an organizations row.
+	sqlite.exec(schemaDdl({ foreignKeys: false }, workAttemptOutcomes));
 	sqlite.exec(
 		"CREATE TABLE work_item_comments (id TEXT PRIMARY KEY,work_item_id TEXT NOT NULL,org_id TEXT NOT NULL,author_type TEXT NOT NULL,author_id TEXT,body TEXT NOT NULL,metadata TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL)",
 	);

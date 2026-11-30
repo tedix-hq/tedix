@@ -38,6 +38,7 @@ import {
 import {
 	WORK_ITEM_ORG_COUNT_TRIGGERS,
 	WORK_ITEM_TITLE_SEARCH_DDL,
+	workAttemptOutcomes,
 	workAttempts,
 	workItemComments,
 	workItemOrgCounts,
@@ -268,6 +269,7 @@ export function canonicalWorkFactoryDdl(): string {
 		workItems,
 		workItemRelations,
 		workAttempts,
+		workAttemptOutcomes,
 		workResourcePools,
 		workResourceRequirements,
 		workApprovalProposals,

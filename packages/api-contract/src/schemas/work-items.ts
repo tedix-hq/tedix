@@ -3065,6 +3065,51 @@ export const GetAgentScorecardResultSchema = z.object({
 	),
 });
 
+/**
+ * One bucket of settled Attempts grouped by task kind and the settings the
+ * routing decision produced (tool, model, effort). Rates divide by the
+ * bucket's attempts; null means no succeeded Attempt to divide by.
+ */
+export const AttemptOutcomeSummaryRowSchema = z.object({
+	workKind: WorkItemKindSchema,
+	tool: z.string().nullable(),
+	model: z.string().nullable(),
+	effort: z.string().nullable(),
+	attempts: z.number().int().nonnegative(),
+	succeeded: z.number().int().nonnegative(),
+	landedUnverified: z.number().int().nonnegative(),
+	waitingOnUser: z.number().int().nonnegative(),
+	failed: z.number().int().nonnegative(),
+	rejected: z.number().int().nonnegative(),
+	cancelled: z.number().int().nonnegative(),
+	expired: z.number().int().nonnegative(),
+	reworked: z.number().int().nonnegative(),
+	decidedByClef: z.number().int().nonnegative(),
+	decidedByRules: z.number().int().nonnegative(),
+	decidedByExplore: z.number().int().nonnegative(),
+	tokensIn: z.number().int().nonnegative(),
+	tokensOut: z.number().int().nonnegative(),
+	costUsd: z.number().nonnegative(),
+	successRate: z.number().min(0).max(1),
+	landedRate: z.number().min(0).max(1),
+	reworkRate: z.number().min(0).max(1),
+	costPerSuccessUsd: z.number().nonnegative().nullable(),
+	timePerSuccessMs: z.number().nonnegative().nullable(),
+});
+export const GetAttemptOutcomeSummaryInputSchema = z
+	.object({
+		projectId: z.uuid().optional(),
+		workKind: WorkItemKindSchema.optional(),
+		since: z.iso.datetime().optional(),
+		until: z.iso.datetime().optional(),
+		limit: z.number().int().min(1).max(1000).optional(),
+	})
+	.strict();
+export const GetAttemptOutcomeSummaryResultSchema = z.object({
+	observedAt: z.iso.datetime(),
+	rows: z.array(AttemptOutcomeSummaryRowSchema),
+});
+
 export const SetWorkItemParentInputSchema = z.object({
 	id: z.uuid(),
 	parentWorkItemId: z.uuid().nullable(),

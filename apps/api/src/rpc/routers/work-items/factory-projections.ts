@@ -9,6 +9,7 @@ import {
 	listOrgWorkAttempts,
 	listOrgWorkRecovery,
 } from "@tedix/db/queries/work-items/projections";
+import { summarizeWorkAttemptOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc";
@@ -96,6 +97,31 @@ export const listAttemptProjectionProcedure =
 									)
 								: null,
 				})),
+			),
+		};
+	});
+
+export const getAttemptOutcomeSummaryProcedure =
+	projectionOs.getAttemptOutcomeSummary.handler(async ({ input, context }) => {
+		const summary = await summarizeWorkAttemptOutcomes(context.db, {
+			orgId: requireOrgId(context),
+			projectId: input.projectId,
+			workKind: input.workKind,
+			since: input.since,
+			until: input.until,
+			limit: input.limit,
+		});
+		return {
+			...summary,
+			rows: summary.rows.map(
+				({ costMicros, costPerSuccessMicros, ...row }) => ({
+					...row,
+					costUsd: costMicros / 1_000_000,
+					costPerSuccessUsd:
+						costPerSuccessMicros === null
+							? null
+							: costPerSuccessMicros / 1_000_000,
+				}),
 			),
 		};
 	});

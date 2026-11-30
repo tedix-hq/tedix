@@ -79,6 +79,7 @@ import { workItemsOs } from "./work-items/policy-helpers";
 import { fileAgentReviewProcedure } from "./work-items/agent-review";
 import {
 	getAgentScorecardProcedure,
+	getAttemptOutcomeSummaryProcedure,
 	listAttemptProjectionProcedure,
 	listReadinessProjectionProcedure,
 	listRecoveryProjectionProcedure,
@@ -146,6 +147,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	listRelations: listRelationsRoute,
 	listActivity: listActivityRoute,
 	getAgentScorecard: getAgentScorecardProcedure,
+	getAttemptOutcomeSummary: getAttemptOutcomeSummaryProcedure,
 	listAttemptProjection: listAttemptProjectionProcedure,
 	listRecoveryProjection: listRecoveryProjectionProcedure,
 	attachWorkItemSource: attachWorkItemSourceRoute,
