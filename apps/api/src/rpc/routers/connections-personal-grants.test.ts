@@ -137,6 +137,7 @@ describe("credential selection identity", () => {
 		async ({ preference, expected }) => {
 			const f = fixture();
 			f.context.tediId = undefined;
+			await f.set({ mode: "all" });
 			const result = await resolveCredentialChain(f.context, {
 				...f.args,
 				scope: "hybrid",
@@ -158,6 +159,7 @@ describe("credential selection identity", () => {
 	it("records the fallback target after the first hybrid credential is absent", async () => {
 		const f = fixture();
 		f.context.tediId = undefined;
+		await f.set({ mode: "all" });
 		f.fetch.mockResolvedValueOnce(
 			Response.json({ errorCode: "missing" }, { status: 404 }),
 		);
@@ -280,26 +282,38 @@ describe("credential selection identity", () => {
 			return requests;
 		};
 
-		it("still selects that account for the person who pinned it", async () => {
+		it("uses an owned account directly but requires a grant for an owner-host agent", async () => {
 			const f = fixture();
 			f.context.tediId = undefined;
+			f.context.serviceBindingPrincipal = "mcp-edge";
+			f.context.gatewayEndUserId = "owner-sub";
+			f.context.headers.set("X-Tedix-Caller-Type", "mcp-edge-personal-owner");
 			pinOwnerAccount(f);
-			const result = await resolveCredentialChain(f.context, {
+			const args = {
 				...f.args,
 				ownerUserId: undefined,
 				callerUserId: "owner-sub",
 				connectionInstanceId: instanceId,
-			});
+			};
+			const result = await resolveCredentialChain(f.context, args);
 			expect(result.selectedCredential).toMatchObject({
 				scope: "user",
 				userId: "owner-sub",
 				connectionInstanceId: instanceId,
+			});
+			f.context.ownerHostSessionId = "owner-host-session";
+			await expect(
+				resolveCredentialChain(f.context, args),
+			).rejects.toMatchObject({
+				code: "FORBIDDEN",
 			});
 		});
 
 		it("uses another member's own default account instead of failing", async () => {
 			const f = fixture();
 			f.context.tediId = undefined;
+			f.context.authType = "user";
+			f.context.descopeUserId = "other-sub";
 			const requests = pinOwnerAccount(f);
 			const result = await resolveCredentialChain(f.context, {
 				...f.args,
@@ -337,12 +351,30 @@ describe("credential selection identity", () => {
 	});
 });
 
+it("keeps verified owner consent usable without bypassing a stored consumer restriction", async () => {
+	const f = fixture();
+	const { enforceConnectionConsumerGrants } =
+		await import("./connections/consumer-grant-resolution");
+	const input = {
+		organizationId: "org-1",
+		providerId: "example",
+		personalUserId: "owner-sub",
+	};
+	await expect(
+		enforceConnectionConsumerGrants(f.context, input, "verified-owner-consent"),
+	).resolves.toBeUndefined();
+	await f.set();
+	await expect(
+		enforceConnectionConsumerGrants(f.context, input, "verified-owner-consent"),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
 describe.each(["user", "tenant"] as const)(
 	"%s connection access requests",
 	(scope) => {
 		it("refuses before vault access, dedupes concurrent retries, and adds only the approved tedi", async () => {
 			const f = fixture(scope);
-			await f.set();
+			if (scope === "tenant") await f.set();
 			const results = await Promise.allSettled([
 				resolveCredentialChain(f.context, f.args),
 				resolveCredentialChain(f.context, f.args),
@@ -441,7 +473,9 @@ describe.each(["user", "tenant"] as const)(
 				...denied,
 				tediIds: [tediId],
 			});
-			expect(await f.read()).toEqual({ mode: "all" });
+			expect(await f.read()).toEqual(
+				scope === "user" ? { ...denied, tediIds: [tediId] } : { mode: "all" },
+			);
 			await f.set(denied, undefined, "example-project");
 			await expect(
 				resolveCredentialChain(f.context, { ...f.args, label: "project" }),
@@ -458,7 +492,7 @@ it("isolates personal policies by owner and organization, including JSON path ch
 		"owner",
 		"org-1",
 		'example."quoted"',
-		denied,
+		{ mode: "all" },
 	);
 	expect(
 		await getPersonalConnectionConsumerGrants(
@@ -467,7 +501,7 @@ it("isolates personal policies by owner and organization, including JSON path ch
 			"org-1",
 			'example."quoted"',
 		),
-	).toEqual(denied);
+	).toEqual({ mode: "all" });
 	expect(
 		await getPersonalConnectionConsumerGrants(
 			f.db,
@@ -475,7 +509,7 @@ it("isolates personal policies by owner and organization, including JSON path ch
 			"org-1",
 			'example."quoted"',
 		),
-	).toEqual({ mode: "all" });
+	).toEqual(denied);
 	expect(
 		await getPersonalConnectionConsumerGrants(
 			f.db,
@@ -483,7 +517,7 @@ it("isolates personal policies by owner and organization, including JSON path ch
 			"org-2",
 			'example."quoted"',
 		),
-	).toEqual({ mode: "all" });
+	).toEqual(denied);
 	expect(
 		await getConnectionConsumerGrants(f.db, "org-1", 'example."quoted"'),
 	).toEqual({ mode: "all" });
@@ -574,7 +608,7 @@ it("lets a member choose only their own personal grants and refuses machine edit
 			providerId: "example",
 			scope: "user",
 		}),
-	).toEqual({ mode: "all" });
+	).toEqual(denied);
 	await expect(
 		client("other").setConsumerGrants({
 			providerId: "example",

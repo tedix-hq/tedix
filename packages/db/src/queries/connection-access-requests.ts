@@ -8,6 +8,7 @@ import {
 	booleanValue,
 	coreStore,
 	jsonRead,
+	jsonWrite,
 	pgTextArray,
 } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
@@ -291,13 +292,20 @@ export async function buildConnectionAccessGrantStatements(
 			: JSON.stringify(input.tediId);
 		const ownerId =
 			input.scope === "user" ? input.ownerUserId : input.organizationId;
+		const grant = [
+			"connectionConsumerGrants",
+			path.slice(path.indexOf('"') + 1, -1),
+		];
+		const mode = jsonRead(db, table.metadata, [...grant, "mode"]);
+		const createMissing =
+			input.scope === "user" ? sql`${mode} IS NULL` : sql`false`;
+		const initial = jsonWrite(db, table.metadata, grant, {
+			mode: "selected",
+			tediIds: input.skill ? [] : [input.tediId],
+			skills: input.skill ? [input.skill] : [],
+		});
+		const writable = sql`(${mode}='selected' OR ${createMissing})`;
 		if (coreStore(db) === "postgres") {
-			// Both paths end in one quoted key: `$.connectionConsumerGrants."<key>"`.
-			const grant = [
-				"connectionConsumerGrants",
-				path.slice(path.indexOf('"') + 1, -1),
-			];
-			const mode = jsonRead(db, table.metadata, [...grant, "mode"]);
 			const list = jsonRead(db, table.metadata, [...grant, arrayKey], "json");
 			const listPath = pgTextArray([...grant, arrayKey]);
 			const same = input.skill
@@ -312,8 +320,7 @@ export async function buildConnectionAccessGrantStatements(
 			return db
 				.update(table)
 				.set({
-					// json_insert(..., '[#]') appends to an array, creates an absent one, and leaves anything else.
-					metadata: sql`jsonb_set(${table.metadata}, ${listPath}::text[], CASE WHEN jsonb_typeof(${list}) = 'array' THEN ${list} || jsonb_build_array(${consumer}::text::jsonb) WHEN ${list} IS NULL THEN jsonb_build_array(${consumer}::text::jsonb) ELSE ${list} END, true)`,
+					metadata: sql`CASE WHEN ${createMissing} THEN ${initial} ELSE jsonb_set(${table.metadata}, ${listPath}::text[], CASE WHEN jsonb_typeof(${list}) = 'array' THEN ${list} || jsonb_build_array(${consumer}::text::jsonb) WHEN ${list} IS NULL THEN jsonb_build_array(${consumer}::text::jsonb) ELSE ${list} END, true) END`,
 					updatedAt: new Date().toISOString(),
 				})
 				.where(
@@ -321,7 +328,7 @@ export async function buildConnectionAccessGrantStatements(
 						eq(table.id, ownerId),
 						receipt,
 						valid,
-						sql`${mode}='selected'`,
+						writable,
 						sql`NOT EXISTS (SELECT 1 FROM ${elements} WHERE ${same})`,
 					),
 				);
@@ -335,7 +342,7 @@ export async function buildConnectionAccessGrantStatements(
 		return db
 			.update(table)
 			.set({
-				metadata: sql`json_insert(${table.metadata}, ${`${arrayPath}[#]`}, json(${consumer}))`,
+				metadata: sql`CASE WHEN ${createMissing} THEN ${initial} ELSE json_insert(${table.metadata}, ${`${arrayPath}[#]`}, json(${consumer})) END`,
 				updatedAt: new Date().toISOString(),
 			})
 			.where(
@@ -343,7 +350,7 @@ export async function buildConnectionAccessGrantStatements(
 					eq(table.id, ownerId),
 					receipt,
 					valid,
-					sql`json_extract(${table.metadata}, ${`${path}.mode`})='selected'`,
+					writable,
 					sql`NOT EXISTS (SELECT 1 FROM json_each(json_extract(${table.metadata}, ${arrayPath})) WHERE ${same})`,
 				),
 			);

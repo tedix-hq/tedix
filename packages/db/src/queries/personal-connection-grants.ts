@@ -24,13 +24,13 @@ export function personalConnectionGrantsPath(
 	return `$.connectionConsumerGrants."${personalConnectionGrantsKey(organizationId, providerId, instanceId)}"`;
 }
 
-export async function getPersonalConnectionConsumerGrants(
+export async function readPersonalConnectionConsumerPolicy(
 	db: DbQueryClient,
 	userId: string,
 	organizationId: string,
 	providerId: string,
 	instanceId?: string,
-): Promise<ConnectionConsumerGrants> {
+): Promise<ConnectionConsumerGrants | null> {
 	const users = coreTable(db, schemaUsers);
 	const [row] = await db
 		.select({
@@ -49,10 +49,28 @@ export async function getPersonalConnectionConsumerGrants(
 		.limit(1);
 	if (!row) throw new Error("Connection owner not found");
 	return row.policy === null
-		? { mode: "all" }
+		? null
 		: ConnectionConsumerGrantsSchema.parse(
 				typeof row.policy === "string" ? JSON.parse(row.policy) : row.policy,
 			);
+}
+
+export async function getPersonalConnectionConsumerGrants(
+	db: DbQueryClient,
+	userId: string,
+	organizationId: string,
+	providerId: string,
+	instanceId?: string,
+): Promise<ConnectionConsumerGrants> {
+	return (
+		(await readPersonalConnectionConsumerPolicy(
+			db,
+			userId,
+			organizationId,
+			providerId,
+			instanceId,
+		)) ?? { mode: "selected", tediIds: [], skills: [] }
+	);
 }
 
 export async function setPersonalConnectionConsumerGrants(

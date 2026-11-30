@@ -555,7 +555,7 @@ export async function resolvePersonalResourceDelegatedCredential(
 	const authority = await authorizePersonalResourceDelegation(context, input);
 	const token = await fetchNamedConnection(
 		context,
-		{ userId: authority.ownerUserId },
+		{ userId: authority.ownerUserId, consent: "verified-owner-consent" },
 		input.providerId,
 		authority.connectionInstanceId,
 		authority.delegation.requiredScopes,
@@ -744,7 +744,7 @@ export async function resolvePersonalSubscriptionCredential(
 	const approved = await validateLivePersonalDelegation(context, primary);
 	const token = await fetchNamedConnection(
 		context,
-		{ userId: primary.ownerUserId },
+		{ userId: primary.ownerUserId, consent: "verified-owner-consent" },
 		primary.providerId,
 		primary.connectionInstanceId,
 		primary.requiredScopes,

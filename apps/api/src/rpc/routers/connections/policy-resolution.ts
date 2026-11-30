@@ -436,7 +436,9 @@ async function resolveTokenPreferringLabel<T>(args: {
  */
 export async function fetchNamedConnection(
 	context: BaseContext,
-	owner: { userId: string } | { organizationId: string; tenantId: string },
+	owner:
+		| { userId: string; consent?: "verified-owner-consent" }
+		| { organizationId: string; tenantId: string },
 	providerId: string,
 	instanceId: string,
 	scopes?: string[],
@@ -457,12 +459,16 @@ export async function fetchNamedConnection(
 				ErrorCodes.FORBIDDEN,
 				"Personal connection consumers require an organization",
 			);
-		await enforceConnectionConsumerGrants(context, {
-			organizationId: context.organizationId,
-			providerId,
-			connectionInstanceId: instanceId,
-			personalUserId: owner.userId,
-		});
+		await enforceConnectionConsumerGrants(
+			context,
+			{
+				organizationId: context.organizationId,
+				providerId,
+				connectionInstanceId: instanceId,
+				personalUserId: owner.userId,
+			},
+			owner.consent,
+		);
 	}
 	// Inventory consumes credential metadata internally; RPC inputs cannot select this mode.
 	if (instance.allowedResources != null && delegatedToolUse !== "inventory") {

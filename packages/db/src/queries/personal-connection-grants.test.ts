@@ -52,13 +52,13 @@ for (const store of ["d1", "postgres"] as const) {
 			const denied = { mode: "selected" as const, tediIds: [], skills: [] };
 			expect(
 				await getPersonalConnectionConsumerGrants(db, "owner", org, provider),
-			).toEqual({ mode: "all" });
+			).toEqual(denied);
 			await setPersonalConnectionConsumerGrants(
 				db,
 				"owner",
 				org,
 				provider,
-				denied,
+				{ mode: "all" },
 				"account/one",
 			);
 			expect(
@@ -69,7 +69,7 @@ for (const store of ["d1", "postgres"] as const) {
 					provider,
 					"account/one",
 				),
-			).toEqual(denied);
+			).toEqual({ mode: "all" });
 			for (const [ownerId, organizationId, providerId, accountId] of [
 				["owner", org, provider, "account/two"],
 				["owner", "other-org", provider, "account/one"],
@@ -83,15 +83,13 @@ for (const store of ["d1", "postgres"] as const) {
 						providerId,
 						accountId,
 					),
-				).toEqual({
-					mode: "all",
-				});
+				).toEqual(denied);
 			await setPersonalConnectionConsumerGrants(
 				db,
 				"owner",
 				"other-org",
 				provider,
-				{ mode: "all" },
+				denied,
 				"account/one",
 			);
 			expect(
@@ -102,7 +100,7 @@ for (const store of ["d1", "postgres"] as const) {
 					provider,
 					"account/one",
 				),
-			).toEqual(denied);
+			).toEqual({ mode: "all" });
 			const table = coreTable(db, users);
 			const [owner] = await db
 				.select()

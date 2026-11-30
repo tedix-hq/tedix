@@ -269,16 +269,20 @@ export async function resolveRequestPersonalCredential(
 		: undefined;
 	if (input.connectionInstanceId && !instance)
 		return deny("This personal account does not belong to the requester");
-	await enforceConnectionConsumerGrants(context, {
-		organizationId: input.organizationId,
-		providerId: input.providerId,
-		connectionInstanceId: input.connectionInstanceId,
-		personalUserId: userId,
-	});
+	await enforceConnectionConsumerGrants(
+		context,
+		{
+			organizationId: input.organizationId,
+			providerId: input.providerId,
+			connectionInstanceId: input.connectionInstanceId,
+			personalUserId: userId,
+		},
+		"verified-owner-consent",
+	);
 	const scopedToken = input.connectionInstanceId
 		? await fetchNamedConnection(
 				context,
-				{ userId },
+				{ userId, consent: "verified-owner-consent" },
 				input.providerId,
 				input.connectionInstanceId,
 			)

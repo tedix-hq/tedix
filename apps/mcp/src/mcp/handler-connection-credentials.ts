@@ -210,6 +210,15 @@ export function credentialDelegationHeaders(
 	const actingUserId = credentialActingUserId(ctx);
 	if (actingUserId) {
 		headers["X-Tedix-End-User-Id"] = actingUserId;
+		if (
+			(caller?.authType === "oauth" || caller?.authType === "user") &&
+			!caller.tediId &&
+			!caller.externalAgentPrincipalId &&
+			!caller.ownerHostSessionId &&
+			!caller.skillRunId &&
+			!requestRunId
+		)
+			headers["X-Tedix-Caller-Type"] = "mcp-edge-personal-owner";
 	}
 	if (
 		caller?.authType === "external_agent" &&

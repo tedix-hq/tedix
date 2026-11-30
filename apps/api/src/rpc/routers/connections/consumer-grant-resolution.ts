@@ -1,5 +1,8 @@
 import { getConnectionConsumerGrants } from "@tedix/db/queries/organizations";
-import { getPersonalConnectionConsumerGrants } from "@tedix/db/queries/personal-connection-grants";
+import {
+	getPersonalConnectionConsumerGrants,
+	readPersonalConnectionConsumerPolicy,
+} from "@tedix/db/queries/personal-connection-grants";
 import {
 	createConnectionAccessRequest,
 	getConnectionAccessOwner,
@@ -16,9 +19,22 @@ export async function enforceConnectionConsumerGrants(
 		connectionInstanceId?: string;
 		personalUserId?: string;
 	},
+	ownerConsent?: "verified-owner-consent",
 ) {
 	// The owner's direct use does not make an agent a permitted consumer.
-	if (input.personalUserId && !context.tediId && context.authType === "user")
+	if (
+		input.personalUserId &&
+		!context.tediId &&
+		!context.externalAgentPrincipalId &&
+		!context.ownerHostSessionId &&
+		((context.authType === "user" &&
+			(context.descopeUserId ?? context.user?.sub) === input.personalUserId) ||
+			(context.authType === "service-binding" &&
+				context.serviceBindingPrincipal === "mcp-edge" &&
+				context.headers.get("X-Tedix-Caller-Type") ===
+					"mcp-edge-personal-owner" &&
+				context.gatewayEndUserId === input.personalUserId))
+	)
 		return;
 	const ownerUserId = input.personalUserId
 		? await getConnectionAccessOwner(context.db, input)
@@ -30,9 +46,14 @@ export async function enforceConnectionConsumerGrants(
 				? "This personal account belongs to another person, or its owner is no longer an active member of this organization"
 				: "Personal connection owner is not active in this organization",
 		);
+	// An independently verified owner consent is itself an explicit grant.
+	// A stored provider or account restriction still limits that consent.
+	const readPersonalPolicy = ownerConsent
+		? readPersonalConnectionConsumerPolicy
+		: getPersonalConnectionConsumerGrants;
 	const readPolicy = (instanceId?: string) =>
 		ownerUserId
-			? getPersonalConnectionConsumerGrants(
+			? readPersonalPolicy(
 					context.db,
 					ownerUserId,
 					input.organizationId,
@@ -48,7 +69,7 @@ export async function enforceConnectionConsumerGrants(
 	const policies = [await readPolicy()];
 	if (input.connectionInstanceId)
 		policies.push(await readPolicy(input.connectionInstanceId));
-	if (policies.every((policy) => policy.mode === "all")) return;
+	if (policies.every((policy) => !policy || policy.mode === "all")) return;
 	// The MCP edge strips public skill headers; only its trusted binding carries run provenance.
 	const runId =
 		context.authType === "service-binding" &&
@@ -67,7 +88,7 @@ export async function enforceConnectionConsumerGrants(
 			? run
 			: undefined;
 	for (const policy of policies) {
-		if (policy.mode === "all") continue;
+		if (!policy || policy.mode === "all") continue;
 		if (context.tediId && policy.tediIds.includes(context.tediId)) continue;
 		if (
 			verifiedRun &&
