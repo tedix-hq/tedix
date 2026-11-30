@@ -1249,9 +1249,20 @@ describe("progressive disclosure (namespace filter, description budget, schema p
 			});
 			const plain = (await tools.list_namespaces!.execute({})) as Record<
 				string,
-				Record<string, unknown>
+				{ tools: number; governance: unknown }
 			>;
 			expect(plain.gmail).not.toHaveProperty("skillCoverage");
+			expect(plain.gmail?.governance).toBeDefined();
+			expect(
+				await tools.list_namespaces!.execute({ countsOnly: true }),
+			).toEqual(
+				Object.fromEntries(
+					Object.entries(plain).map(([namespace, entry]) => [
+						namespace,
+						entry.tools,
+					]),
+				),
+			);
 		});
 	});
 

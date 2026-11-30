@@ -11,17 +11,10 @@ import {
 } from "./codemode-guidance";
 import { CONNECT_PAYMENT_DENIED } from "./connect-payment-policy";
 
-// A Connect gateway aggregates many organizations' namespaces.
-const manyNamespaces = Array.from(
-	{ length: 120 },
-	(_, i) => [`organization_namespace_${i}`, 40 - (i % 40)] as const,
-);
-
 function connectDescription(compactTypes = "") {
 	return buildCodeModeDescription({
 		toolCount: 1_800,
-		namespaceCount: manyNamespaces.length,
-		namespaces: manyNamespaces,
+		namespaceCount: 120,
 		moduleNames: ["zod", "date-fns"],
 		compactTypes,
 		connectionAppSlug: "connect",
@@ -50,7 +43,9 @@ describe("code tool description budget", () => {
 			"100 requests per minute",
 			"flow.run",
 			"no host, fs, require, process or external fetch",
-			"more (discover.list_namespaces())",
+			"exact slug or ID",
+			"discover.list_namespaces({ countsOnly: true })",
+			"Treat readOnlyHint and destructiveHint as advisory",
 			CONNECT_PAYMENT_DENIED,
 		])
 			expect(description).toContain(required);
@@ -70,7 +65,6 @@ describe("code tool description budget", () => {
 		const result = buildCodeModeDescription({
 			toolCount: 3,
 			namespaceCount: 4,
-			namespaces: [["crm", 3]],
 			moduleNames: [],
 			compactTypes: "declare namespace crm { function list(): void; }",
 			connectionAppSlug: "crm-app",

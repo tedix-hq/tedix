@@ -389,18 +389,6 @@ export async function registerCodeModeTools(
 			),
 		));
 
-	// Namespace summary for the tool description, largest first.
-	const namespaceSummaryEntries: Array<readonly [string, number]> = [
-		...Array.from(namespaceGroups.entries())
-			.sort(
-				([, a], [, b]) => Object.keys(b.fns).length - Object.keys(a.fns).length,
-			)
-			.map(([ns, g]) => [ns, Object.keys(g.fns).length] as const),
-		[CODEMODE_NAMESPACE, CODEMODE_TOOL_COUNT],
-		[UI_NAMESPACE, UI_TOOL_COUNT],
-		[FLOW_NAMESPACE, FLOW_TOOL_COUNT],
-	];
-
 	// Per-tool compact types are inlined only when they fit the description
 	// budget. Large aggregate servers rely on discovery, so skip generating
 	// types that would be discarded.
@@ -413,7 +401,6 @@ export async function registerCodeModeTools(
 	const { description, compactTypesInlined } = buildCodeModeDescription({
 		toolCount: exposedToolCount,
 		namespaceCount,
-		namespaces: namespaceSummaryEntries,
 		moduleNames,
 		compactTypes,
 		connectionAppSlug: serverCtx.connectionAppSlug ?? serverCtx.appSlug,
