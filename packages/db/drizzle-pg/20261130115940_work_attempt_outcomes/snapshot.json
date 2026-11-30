@@ -1,0 +1,991 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "fea32236-eef4-46f1-bcbe-2837612b122d",
+	"prevIds": ["b2ed7c4d-8328-4aee-bac4-06cf3302a6f8"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "deletion_inventory_sources"],
+			"writes": [
+				"s|tbl|public.deletion_inventory_sources",
+				"n|tbl|public.deletion_inventory_sources",
+				"e|tbl|public.deletion_inventory_sources",
+				"n|rel|public.deletion_inventory_sources",
+				"n|type|public.deletion_inventory_sources",
+				"n|rel|public.deletion_inventory_sources_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "work_attempt_outcomes"],
+			"writes": [
+				"s|tbl|public.work_attempt_outcomes",
+				"n|tbl|public.work_attempt_outcomes",
+				"e|tbl|public.work_attempt_outcomes",
+				"n|rel|public.work_attempt_outcomes",
+				"n|type|public.work_attempt_outcomes",
+				"n|rel|public.work_attempt_outcomes_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_outcomes",
+				"uniq_work_attempt_outcome_attempt"
+			],
+			"writes": [
+				"s|idx|public.uniq_work_attempt_outcome_attempt",
+				"n|idx|public.uniq_work_attempt_outcome_attempt",
+				"e|idx|public.uniq_work_attempt_outcome_attempt",
+				"n|rel|public.uniq_work_attempt_outcome_attempt"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|col|public.work_attempt_outcomes.attempt_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_outcomes",
+				"idx_work_attempt_outcome_org_grouping"
+			],
+			"writes": [
+				"s|idx|public.idx_work_attempt_outcome_org_grouping",
+				"n|idx|public.idx_work_attempt_outcome_org_grouping",
+				"e|idx|public.idx_work_attempt_outcome_org_grouping",
+				"n|rel|public.idx_work_attempt_outcome_org_grouping"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|col|public.work_attempt_outcomes.org_id",
+				"n|col|public.work_attempt_outcomes.work_kind",
+				"n|col|public.work_attempt_outcomes.tool",
+				"n|col|public.work_attempt_outcomes.model",
+				"n|col|public.work_attempt_outcomes.effort"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_outcomes",
+				"idx_work_attempt_outcome_org_finished"
+			],
+			"writes": [
+				"s|idx|public.idx_work_attempt_outcome_org_finished",
+				"n|idx|public.idx_work_attempt_outcome_org_finished",
+				"e|idx|public.idx_work_attempt_outcome_org_finished",
+				"n|rel|public.idx_work_attempt_outcome_org_finished"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|col|public.work_attempt_outcomes.org_id",
+				"n|col|public.work_attempt_outcomes.finished_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_outcomes",
+				"idx_work_attempt_outcome_work_item"
+			],
+			"writes": [
+				"s|idx|public.idx_work_attempt_outcome_work_item",
+				"n|idx|public.idx_work_attempt_outcome_work_item",
+				"e|idx|public.idx_work_attempt_outcome_work_item",
+				"n|rel|public.idx_work_attempt_outcome_work_item"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|col|public.work_attempt_outcomes.org_id",
+				"n|col|public.work_attempt_outcomes.work_item_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "work_attempt_outcomes"],
+			"writes": [
+				"s|fk|public.work_attempt_outcomes.work_attempt_outcomes_org_id_organizations_id_fk",
+				"n|fk|public.work_attempt_outcomes.work_attempt_outcomes_org_id_organizations_id_fk",
+				"e|fk|public.work_attempt_outcomes.work_attempt_outcomes_org_id_organizations_id_fk",
+				"n|con|public.work_attempt_outcomes.work_attempt_outcomes_org_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.work_attempt_outcomes.org_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "work_attempt_outcomes"],
+			"writes": [
+				"s|fk|public.work_attempt_outcomes.work_attempt_outcomes_attempt_id_work_attempts_id_fk",
+				"n|fk|public.work_attempt_outcomes.work_attempt_outcomes_attempt_id_work_attempts_id_fk",
+				"e|fk|public.work_attempt_outcomes.work_attempt_outcomes_attempt_id_work_attempts_id_fk",
+				"n|con|public.work_attempt_outcomes.work_attempt_outcomes_attempt_id_work_attempts_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|tbl|public.work_attempts",
+				"n|sch|public",
+				"n|col|public.work_attempt_outcomes.attempt_id",
+				"n|col|public.work_attempts.id",
+				"e|uniqueness|public.work_attempts.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "work_attempt_outcomes"],
+			"writes": [
+				"s|fk|public.work_attempt_outcomes.fk_work_attempt_outcome_item_org",
+				"n|fk|public.work_attempt_outcomes.fk_work_attempt_outcome_item_org",
+				"e|fk|public.work_attempt_outcomes.fk_work_attempt_outcome_item_org",
+				"n|con|public.work_attempt_outcomes.fk_work_attempt_outcome_item_org"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|tbl|public.work_items",
+				"n|sch|public",
+				"n|col|public.work_attempt_outcomes.org_id",
+				"n|col|public.work_attempt_outcomes.work_item_id",
+				"n|col|public.work_items.org_id",
+				"n|col|public.work_items.id",
+				"e|uniqueness|public.work_items.id.org_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "deletion_inventory_sources",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "work_attempt_outcomes",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "owner_kind",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "owner_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "operation_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "version",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "source",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "status",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "result",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "org_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "work_item_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "attempt_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "admission_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "attempt_number",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "work_kind",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "risk_level",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "project_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "size",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "tags",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "work_item_version",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "executor_type",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "executor_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "tool",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "model",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "effort",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "decider",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "tokens_in",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "tokens_out",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "cost_micros",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "estimated_cost_usd",
+				"type": "double precision",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "started_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "finished_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "wall_time_ms",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "outcome",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "reworked_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "metadata",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "'{}'",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "uniq_work_attempt_outcome_attempt",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "attempt_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "idx_work_attempt_outcome_org_grouping",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_kind",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "tool",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "model",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "effort",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "idx_work_attempt_outcome_org_finished",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "finished_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "idx_work_attempt_outcome_work_item",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "work_attempt_outcomes_org_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["org_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "work_attempt_outcomes_attempt_id_work_attempts_id_fk",
+				"nameExplicit": true,
+				"columns": ["attempt_id"],
+				"schemaTo": "public",
+				"tableTo": "work_attempts",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "fk_work_attempt_outcome_item_org",
+				"nameExplicit": true,
+				"columns": ["org_id", "work_item_id"],
+				"schemaTo": "public",
+				"tableTo": "work_items",
+				"columnsTo": ["org_id", "id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "deletion_inventory_sources",
+				"name": "deletion_inventory_sources_pkey",
+				"columns": [
+					"organization_id",
+					"owner_kind",
+					"owner_id",
+					"operation_id",
+					"version",
+					"source"
+				],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "work_attempt_outcomes_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}
