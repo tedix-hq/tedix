@@ -83,12 +83,8 @@ import {
 	workspaceGuestLimitsText,
 } from "@/components/share-controls";
 import {
-	INVITE_SUGGESTIONS_ID,
-	InviteChips,
-	InviteSuggestionList,
-	suggestionOptionId,
+	InvitePeopleField,
 	useInviteSuggestions,
-	withoutInviteSearchTerm,
 } from "@/components/workspace-invite-people";
 import { osApi } from "@/lib/api";
 import {
@@ -947,11 +943,11 @@ function WorkspaceAccess(props: {
 	};
 	// A single-line field drops line breaks, so a pasted column of addresses
 	// would run together; keep them apart.
-	const pasteEmails = (event: ClipboardEvent<HTMLInputElement>) => {
+	const pasteEmails = (event: ClipboardEvent<HTMLElement>) => {
 		const text = event.clipboardData.getData("text");
 		if (!/[\r\n]/.test(text)) return;
 		event.preventDefault();
-		const field = event.currentTarget;
+		const field = event.target as HTMLInputElement;
 		const start = field.selectionStart ?? email.length;
 		const end = field.selectionEnd ?? email.length;
 		setEmail(
@@ -969,10 +965,6 @@ function WorkspaceAccess(props: {
 			...(data?.collaborators ?? []).map((person) => person.userId),
 		]),
 	);
-	const pickSuggestion = (person: OsInviteSuggestion) => {
-		setPicked((current) => [...current, person]);
-		setEmail(withoutInviteSearchTerm(email));
-	};
 	const canGrantBuild = data?.role === "build";
 	const canManage = data?.role === "build";
 	const links = data?.links ?? [];
@@ -1057,45 +1049,16 @@ function WorkspaceAccess(props: {
 				>
 					Add people
 				</SectionHeading>
-				<InviteChips
-					people={picked.map((person) =>
-						person.principalKind === "tedi"
-							? { ...person, name: `${person.name ?? "Tedi"} · Tedi` }
-							: person,
-					)}
-					disabled={invite.isPending}
-					onRemove={(person) =>
-						setPicked((current) =>
-							current.filter((entry) => entry.userId !== person.userId),
-						)
-					}
-				/>
 				<div className="flex flex-col gap-2 sm:flex-row">
-					<Input
-						aria-label="Names or email addresses"
-						type="text"
-						role="combobox"
-						aria-autocomplete="list"
-						aria-expanded={suggestions.people.length > 0}
-						aria-controls={INVITE_SUGGESTIONS_ID}
-						aria-activedescendant={
-							suggestions.active
-								? suggestionOptionId(suggestions.active)
-								: undefined
-						}
-						autoComplete="off"
-						autoCapitalize="off"
-						spellCheck={false}
-						placeholder="Names or emails, separated by commas"
-						value={email}
-						onChange={(event) => setEmail(event.target.value)}
-						onKeyDown={(event) => {
-							const person = suggestions.onKeyDown(event);
-							if (person) pickSuggestion(person);
-						}}
+					<InvitePeopleField
+						text={email}
+						onTextChange={setEmail}
+						picked={picked}
+						onPickedChange={setPicked}
+						people={suggestions.people}
+						autoHighlight={suggestions.autoHighlight}
+						disabled={invite.isPending}
 						onPaste={pasteEmails}
-						className="min-w-0 flex-1"
-						data-invite-emails
 					/>
 					<div className="flex gap-2">
 						<RoleSelect
@@ -1116,21 +1079,6 @@ function WorkspaceAccess(props: {
 						</Button>
 					</div>
 				</div>
-				<InviteSuggestionList
-					people={suggestions.people.map((person) =>
-						person.principalKind === "tedi"
-							? { ...person, name: `${person.name ?? "Tedi"} · Tedi` }
-							: person,
-					)}
-					active={suggestions.active}
-					onPick={(person) =>
-						pickSuggestion(
-							suggestions.people.find(
-								(entry) => entry.userId === person.userId,
-							) ?? person,
-						)
-					}
-				/>
 				<div className="grid gap-2" aria-live="polite">
 					{suggestions.noMatch ? (
 						<Text

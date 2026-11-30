@@ -147,13 +147,16 @@ function setValue(field: HTMLInputElement, value: string) {
 		"value",
 	)?.set;
 	act(() => {
+		field.focus();
 		setter?.call(field, value);
 		field.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
 
 function emailField(container: Element): HTMLInputElement {
-	return container.querySelector("[data-invite-emails]") as HTMLInputElement;
+	return container.querySelector(
+		"[data-invite-chips] input",
+	) as HTMLInputElement;
 }
 
 const writeText = vi.fn();
@@ -540,10 +543,14 @@ describe("WorkspaceShareDialog", () => {
 
 		function options(container: Element): string[] {
 			return [
-				...container.querySelectorAll(
-					"[data-invite-suggestions] [role=option]",
-				),
+				...document.querySelectorAll("[data-invite-suggestions] [role=option]"),
 			].map((option) => option.textContent ?? "");
+		}
+
+		/** The row the input's aria-activedescendant points at, if any. */
+		function highlighted(field: HTMLInputElement): string | null {
+			const id = field.getAttribute("aria-activedescendant");
+			return id ? (document.getElementById(id)?.textContent ?? null) : null;
 		}
 
 		function chips(container: Element): string[] {
@@ -667,9 +674,7 @@ describe("WorkspaceShareDialog", () => {
 				"rory@example.test",
 			]);
 			expect(field.getAttribute("aria-expanded")).toBe("true");
-			expect(field.getAttribute("aria-activedescendant")).toBe(
-				"invite-suggestion-member-robin",
-			);
+			expect(highlighted(field)).toBe("Robin Fictionalrobin@example.test");
 
 			// Enter takes the highlighted person; it does not send the invite.
 			press(field, "Enter");
@@ -700,9 +705,7 @@ describe("WorkspaceShareDialog", () => {
 			setValue(field, "ro");
 			await settleSearch();
 			press(field, "ArrowDown");
-			expect(field.getAttribute("aria-activedescendant")).toBe(
-				"invite-suggestion-member-rory",
-			);
+			expect(highlighted(field)).toBe("rory@example.test");
 			press(field, "Enter");
 			expect(chips(container)).toEqual(["Remove rory@example.test"]);
 			expect(field.value).toBe("");
@@ -711,7 +714,7 @@ describe("WorkspaceShareDialog", () => {
 			setValue(field, "ro");
 			await settleSearch();
 			expect(options(container)).toEqual(["Robin Fictionalrobin@example.test"]);
-			const option = container.querySelector(
+			const option = document.querySelector(
 				"[data-invite-suggestions] [role=option]",
 			) as HTMLElement;
 			act(() => option.click());
@@ -742,9 +745,9 @@ describe("WorkspaceShareDialog", () => {
 			await settleSearch();
 			// The match is offered but not highlighted, so Enter is not hijacked.
 			expect(options(container)).toHaveLength(1);
-			expect(field.getAttribute("aria-activedescendant")).toBeNull();
+			expect(highlighted(field)).toBeNull();
 			press(field, "Escape");
-			expect(options(container)).toEqual([]);
+			expect(field.getAttribute("aria-expanded")).toBe("false");
 
 			collaborators.suggestPeople.mockResolvedValue({ people: [] });
 			setValue(field, "zed");
