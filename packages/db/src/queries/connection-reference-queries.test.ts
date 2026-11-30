@@ -70,7 +70,15 @@ describe("connection reference bulk queries", () => {
 					toolId: "read",
 					title: "Read",
 					toolTypeId: "rpc",
-					config: { auth: { type: "oauth", connectionId: "connection" } },
+					config: {
+						auth: {
+							type: "oauth",
+							connectionId: "connection",
+							scope: "tenant",
+							credentialScope: "user",
+							connectionInstanceId: "00000000-0000-4000-8000-000000000001",
+						},
+					},
 				});
 			}
 			const rows = await listConnectionToolPoliciesByAppIds(db, ids);
@@ -79,6 +87,8 @@ describe("connection reference bulk queries", () => {
 				toolId: "read",
 				authType: "oauth",
 				connectionId: "connection",
+				connectionScope: "user",
+				connectionInstanceId: "00000000-0000-4000-8000-000000000001",
 			});
 		} finally {
 			sqlite.close();
@@ -94,7 +104,16 @@ describe("connection reference bulk queries", () => {
 
 		expect(mock.queryCount()).toBe(1);
 		expect(mock.selections).toEqual([
-			["appId", "toolId", "title", "meta", "authType", "connectionId"],
+			[
+				"appId",
+				"toolId",
+				"title",
+				"meta",
+				"authType",
+				"connectionId",
+				"connectionScope",
+				"connectionInstanceId",
+			],
 		]);
 	});
 });

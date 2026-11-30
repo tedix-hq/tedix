@@ -394,6 +394,8 @@ export interface ConnectionToolPolicyRow {
 	meta: ToolMeta | null;
 	authType: string | null;
 	connectionId: string | null;
+	connectionScope: string | null;
+	connectionInstanceId: string | null;
 }
 
 /** Narrow bulk projection for connection-provider references and capability copy. */
@@ -417,6 +419,15 @@ export async function listConnectionToolPoliciesByAppIds(
 				string | null
 			>`${jsonRead(db, appTools.config, ["auth", "connectionId"])}`.as(
 				"connection_id",
+			),
+			connectionScope: sql<string | null>`coalesce(
+				${jsonRead(db, appTools.config, ["auth", "credentialScope"])},
+				${jsonRead(db, appTools.config, ["auth", "scope"])}
+			)`.as("connection_scope"),
+			connectionInstanceId: sql<
+				string | null
+			>`${jsonRead(db, appTools.config, ["auth", "connectionInstanceId"])}`.as(
+				"connection_instance_id",
 			),
 		})
 		.from(appTools)

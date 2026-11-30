@@ -11,8 +11,11 @@ import type {
 	ConnectionInventoryInput,
 	ConnectionInventoryRow,
 } from "@tedix/api-contract/schemas/connections";
-import { AUTHZ, type BaseContext } from "../../orpc";
+import { AUTHZ, createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getUserOrganizationMemberships } from "@tedix/db/queries/organization-members";
+import { listPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
+import { readPersonalConnectionPolicies } from "@tedix/db/queries/personal-connection-grants";
 import {
 	buildConnectionProviderMaps,
 	listConnectionProviders,
@@ -238,9 +241,18 @@ export async function readConnectionsOverview(
 	providerIds?: ReadonlySet<string>,
 ): Promise<ConnectionInventory> {
 	const organizationId = requireOrgId(context);
+	const myAccounts = input.scope === "my_accounts";
+	if (
+		myAccounts &&
+		(context.authType !== "user" || !context.userId || context.tediId)
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"My accounts requires the signed-in account owner",
+		);
 	const userId =
-		input.scope === "personal" ? requireUserId(context) : undefined;
-	const scope = input.scope === "personal" ? "user" : "tenant";
+		input.scope === "organization" ? undefined : requireUserId(context);
+	const scope = userId ? "user" : "tenant";
 	const [catalog, references, org, templates] = await Promise.all([
 		readConnectionProviders(context),
 		collectReferencedProviders(context.db, organizationId, {
@@ -539,9 +551,19 @@ export async function readConnectionsOverview(
 	});
 	const verificationComplete =
 		!instancesTruncated && isInventoryVerified(accounts);
+	const ownedInstances = new Set(instances.map((instance) => instance.id));
 	const filtered = accounts
 		.map((row) => ({
 			...row,
+			...(scope === "user"
+				? {
+						personalUsage: personalAccountUsage(
+							row,
+							references,
+							ownedInstances,
+						),
+					}
+				: {}),
 			capabilities: projectConnectionCapabilities(row),
 			toolCapabilities:
 				references.toolCapabilities.get(row.provider.appId) ?? [],
@@ -551,6 +573,7 @@ export async function readConnectionsOverview(
 		}))
 		.filter(
 			(row) =>
+				(!myAccounts || Boolean(row.connectionInstanceId || row.connection)) &&
 				`${row.provider.name} ${row.instanceLabel ?? ""}`
 					.toLowerCase()
 					.includes(input.q.toLowerCase()) &&
@@ -561,17 +584,31 @@ export async function readConnectionsOverview(
 					(input.status === "unchecked" &&
 						(row.accountState === "restricted" ||
 							row.accountState === "unknown")) ||
-					(input.status === "in_use" && row.references.length > 0) ||
+					(input.status === "in_use" &&
+						(row.personalUsage
+							? row.personalUsage === "referenced"
+							: row.references.length > 0)) ||
 					(input.status === "unused" &&
-						row.referencesComplete &&
-						row.references.length === 0)),
+						(row.personalUsage
+							? row.personalUsage === "not_used_here"
+							: row.referencesComplete && row.references.length === 0))),
 		)
 		.sort((a, b) => a.provider.name.localeCompare(b.provider.name));
+	const page = filtered.slice(input.offset, input.offset + input.limit);
 	return {
 		organizationId,
 		scope: input.scope,
 		observedAt: new Date().toISOString(),
-		rows: filtered.slice(input.offset, input.offset + input.limit),
+		rows:
+			myAccounts && page.length
+				? await addPersonalOrganizationUsage(
+						context,
+						page,
+						ownedInstances,
+						organizationId,
+						references,
+					)
+				: page,
 		total: filtered.length,
 		hasMore: input.offset + input.limit < filtered.length,
 		verificationComplete,
@@ -596,6 +633,106 @@ export async function readConnectionsOverview(
 				: []),
 		],
 	};
+}
+
+function personalAccountUsage(
+	row: Pick<
+		ConnectionInventoryRow,
+		"provider" | "connectionInstanceId" | "isDefault"
+	>,
+	references: Awaited<ReturnType<typeof collectReferencedProviders>>,
+	ownedInstances: ReadonlySet<string>,
+): NonNullable<ConnectionInventoryRow["personalUsage"]> {
+	const pins = references.personalAccountReferences.get(row.provider.appId);
+	if (
+		pins &&
+		((row.connectionInstanceId && pins.has(row.connectionInstanceId)) ||
+			(row.isDefault &&
+				[...pins].some((pin) => pin === null || !ownedInstances.has(pin))))
+	)
+		return "referenced";
+	return references.complete ? "not_used_here" : "unknown";
+}
+
+async function addPersonalOrganizationUsage(
+	context: BaseContext,
+	rows: ConnectionInventoryRow[],
+	ownedInstances: ReadonlySet<string>,
+	currentOrgId: string,
+	currentReferences: Awaited<ReturnType<typeof collectReferencedProviders>>,
+): Promise<ConnectionInventoryRow[]> {
+	const owner = requireUserId(context);
+	const selection =
+		context.serviceBindingPrincipal === "mcp-edge"
+			? context.user?.tedixSelectedOrganizations
+			: undefined;
+	const selectedTenants = new Set<string>(
+		Array.isArray(selection)
+			? selection
+					.filter((value): value is string => typeof value === "string")
+					.slice(0, 10)
+			: [],
+	);
+	const [memberships, policy] = await Promise.all([
+		getUserOrganizationMemberships(context.db, owner, { activeOnly: true }),
+		readPersonalConnectionPolicies(context.db, context.userId!),
+	]);
+	const selected = memberships.filter(
+		({ organizationId, descopeTenantId }) =>
+			organizationId === currentOrgId ||
+			(descopeTenantId && selectedTenants.has(descopeTenantId)),
+	);
+	const orgs = await Promise.all(
+		selected.map(async ({ organizationId, organizationSlug }) => {
+			const [references, consents] = await Promise.all([
+				organizationId === currentOrgId
+					? currentReferences
+					: collectReferencedProviders(context.db, organizationId),
+				listPersonalResourceDelegations(context.db, {
+					organizationId,
+					ownerUserId: owner,
+					limit: 100,
+				}),
+			]);
+			return { organizationId, organizationSlug, references, consents };
+		}),
+	);
+	const now = Date.now();
+	return rows.map((row) => ({
+		...row,
+		organizationUsage: orgs.map(
+			({ organizationId, organizationSlug, references, consents }) => {
+				const providerId = row.provider.appId;
+				const resourceConsents = consents
+					.filter(
+						(grant) =>
+							grant.providerId === providerId &&
+							grant.connectionInstanceId === row.connectionInstanceId &&
+							!grant.revokedAt &&
+							(!grant.expiresAt || Date.parse(grant.expiresAt) > now),
+					)
+					.map(({ tediId, skillId, skillRevision }) => ({
+						tediId,
+						skillId,
+						skillRevision,
+					}));
+				return {
+					organizationId,
+					organizationSlug,
+					usage:
+						resourceConsents.length > 0
+							? "referenced"
+							: personalAccountUsage(row, references, ownedInstances),
+					providerGrant: policy(organizationId, providerId),
+					accountGrant: row.connectionInstanceId
+						? policy(organizationId, providerId, row.connectionInstanceId)
+						: null,
+					resourceConsents,
+					resourceConsentsComplete: consents.length < 100,
+				};
+			},
+		),
+	}));
 }
 
 /**

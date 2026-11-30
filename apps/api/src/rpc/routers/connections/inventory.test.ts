@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	fetchToken: vi.fn(),
 	instances: vi.fn(),
 	apiKeyProvider: false,
+	personalPins: new Map<string, Set<string | null>>(),
 }));
 
 vi.mock("../../../lib/descope-management", () => ({
@@ -36,6 +37,46 @@ vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 vi.mock("@tedix/db/queries/connection-instances", () => ({
 	listConnectionInstances: mocks.instances,
 }));
+vi.mock("@tedix/db/queries/organization-members", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/organization-members")
+	>()),
+	getUserOrganizationMemberships: vi.fn(async () => [
+		{
+			organizationId: "org-1",
+			organizationSlug: "first",
+			descopeTenantId: "tenant-1",
+		},
+		{
+			organizationId: "org-2",
+			organizationSlug: "second",
+			descopeTenantId: "tenant-2",
+		},
+		{
+			organizationId: "org-3",
+			organizationSlug: "excluded",
+			descopeTenantId: "tenant-3",
+		},
+	]),
+}));
+vi.mock("@tedix/db/queries/personal-connection-grants", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/personal-connection-grants")
+	>()),
+	readPersonalConnectionPolicies: vi.fn(
+		async () => (organizationId: string) =>
+			organizationId === "org-1" ? { mode: "all" } : null,
+	),
+}));
+vi.mock(
+	"@tedix/db/queries/personal-resource-delegations",
+	async (original) => ({
+		...(await original<
+			typeof import("@tedix/db/queries/personal-resource-delegations")
+		>()),
+		listPersonalResourceDelegations: vi.fn(async () => []),
+	}),
+);
 vi.mock("./discovery-user", () => ({
 	readConnectionProviders: vi.fn(async () => ({
 		data: ["present", "missing", "expired", "restricted", "unknown"].map(
@@ -59,24 +100,34 @@ vi.mock("./discovery-user", () => ({
 	})),
 }));
 vi.mock("./provider-registration", () => ({
-	collectReferencedProviders: vi.fn(async () => ({
-		references: new Map(
-			["present", "missing", "expired", "restricted", "unknown"].map(
-				(state) => [
-					state,
-					[{ appId: "app-1", appSlug: "example", source: "app" }],
-				],
+	collectReferencedProviders: vi.fn(
+		async (_db: unknown, organizationId: string) => ({
+			references: new Map(
+				["present", "missing", "expired", "restricted", "unknown"].map(
+					(state) => [
+						state,
+						[{ appId: "app-1", appSlug: "example", source: "app" }],
+					],
+				),
 			),
-		),
-		complete: true,
-		toolCapabilities: new Map(),
-		toolCapabilitiesComplete: new Map(),
-	})),
+			complete: true,
+			personalAccountReferences:
+				organizationId === "org-1" ? mocks.personalPins : new Map(),
+			toolCapabilities: new Map(),
+			toolCapabilitiesComplete: new Map(),
+		}),
+	),
 }));
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.apiKeyProvider = false;
+	mocks.personalPins = new Map(
+		["present", "missing", "expired", "restricted", "unknown"].map((state) => [
+			state,
+			new Set([null]),
+		]),
+	);
 	mocks.instances.mockResolvedValue([]);
 	mocks.fetchToken.mockImplementation(async (providerId: string) => {
 		switch (providerId) {
@@ -95,6 +146,41 @@ beforeEach(() => {
 				throw new Error("Provider unavailable");
 		}
 	});
+});
+
+it("marks unused accounts and reports personal usage only for selected organizations", async () => {
+	mocks.personalPins.delete("expired");
+	const context = userContext({
+		userId: "owner",
+		permissions: ["apps:read"],
+		claims: { tedixSelectedOrganizations: ["tenant-1", "tenant-2"] },
+	});
+	context.serviceBindingPrincipal = "mcp-edge";
+	const overview = await call(
+		getConnectionsOverview,
+		ConnectionInventoryInputSchema.parse({
+			scope: "personal",
+			providerId: "expired",
+		}),
+		{ context },
+	);
+	expect(overview.rows[0]?.personalUsage).toBe("not_used_here");
+	const myAccounts = await call(
+		getConnectionsOverview,
+		ConnectionInventoryInputSchema.parse({
+			scope: "my_accounts",
+			providerId: "present",
+		}),
+		{ context },
+	);
+	expect(myAccounts.rows[0]?.organizationUsage).toMatchObject([
+		{
+			organizationId: "org-1",
+			usage: "referenced",
+			providerGrant: { mode: "all" },
+		},
+		{ organizationId: "org-2", usage: "not_used_here", providerGrant: null },
+	]);
 });
 
 describe.each(["organization", "personal"] as const)(

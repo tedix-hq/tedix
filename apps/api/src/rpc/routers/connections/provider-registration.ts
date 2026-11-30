@@ -406,6 +406,7 @@ type ReferencedProviders = {
 		}>
 	>;
 	complete: boolean;
+	personalAccountReferences: Map<string, Set<string | null>>;
 	ids: Set<string>;
 	credentialProfiles: Map<string, ConnectionCredentialProfile>;
 	connectionScopes: Map<string, string[]>;
@@ -457,11 +458,27 @@ export async function collectReferencedProviders(
 	const referenced: ReferencedProviders = {
 		references: new Map(),
 		complete: true,
+		personalAccountReferences: new Map(),
 		ids: new Set<string>(),
 		credentialProfiles: new Map<string, ConnectionCredentialProfile>(),
 		connectionScopes: new Map<string, string[]>(),
 		toolCapabilities: new Map<string, ConnectionToolCapability[]>(),
 		toolCapabilitiesComplete: new Map<string, boolean>(),
+	};
+	const recordPersonalReference = (
+		providerId: unknown,
+		scope: unknown,
+		pin: unknown,
+	) => {
+		if (
+			typeof providerId !== "string" ||
+			(scope !== "user" && scope !== "hybrid")
+		)
+			return;
+		const pins =
+			referenced.personalAccountReferences.get(providerId) ?? new Set();
+		pins.add(typeof pin === "string" && pin ? pin : null);
+		referenced.personalAccountReferences.set(providerId, pins);
 	};
 	const visited = new Set<string>();
 	try {
@@ -506,6 +523,11 @@ export async function collectReferencedProviders(
 					mcpConfig?.connectionProviderId ?? openApiSync?.connectionProviderId,
 					"app",
 				);
+				recordPersonalReference(
+					mcpConfig?.connectionProviderId ?? openApiSync?.connectionProviderId,
+					mcpConfig?.connectionScope ?? openApiSync?.connectionScope,
+					mcpConfig?.connectionInstanceId ?? openApiSync?.connectionInstanceId,
+				);
 				rememberReferencedProvider(
 					referenced,
 					mcpConfig?.connectionProviderId ?? openApiSync?.connectionProviderId,
@@ -517,12 +539,19 @@ export async function collectReferencedProviders(
 							slug?: string;
 							appId?: string;
 							connectionProviderId?: string;
+							connectionScope?: string;
+							connectionInstanceId?: string;
 							connectionScopes?: string[];
 							credentialProfile?: unknown;
 					  }>
 					| undefined;
 				for (const entry of aggregateApps ?? []) {
 					recordReference(entry.connectionProviderId, "aggregate");
+					recordPersonalReference(
+						entry.connectionProviderId ?? mcpConfig?.connectionProviderId,
+						entry.connectionScope ?? mcpConfig?.connectionScope,
+						entry.connectionInstanceId ?? mcpConfig?.connectionInstanceId,
+					);
 					rememberReferencedProvider(
 						referenced,
 						entry.connectionProviderId,
@@ -560,6 +589,15 @@ export async function collectReferencedProviders(
 								: (mcpConfig?.connectionProviderId ??
 									openApiSync?.connectionProviderId);
 					if (typeof providerId === "string" && providerId) {
+						recordPersonalReference(
+							providerId,
+							tool.connectionScope ??
+								mcpConfig?.connectionScope ??
+								openApiSync?.connectionScope,
+							tool.connectionInstanceId ??
+								mcpConfig?.connectionInstanceId ??
+								openApiSync?.connectionInstanceId,
+						);
 						if (tool.authType === "connection") {
 							const refs = referenced.references.get(providerId) ?? [];
 							if (!refs.some((r) => r.appId === app.id && r.source === "tool"))

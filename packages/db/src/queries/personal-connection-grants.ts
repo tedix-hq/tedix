@@ -101,3 +101,34 @@ export async function setPersonalConnectionConsumerGrants(
 		.returning({ id: users.id });
 	return row;
 }
+
+export async function readPersonalConnectionPolicies(
+	db: DbQueryClient,
+	userId: string,
+) {
+	const users = coreTable(db, schemaUsers);
+	const [row] = await db
+		.select({
+			policies: jsonRead(
+				db,
+				users.metadata,
+				["connectionConsumerGrants"],
+				"json",
+			),
+		})
+		.from(users)
+		.where(eq(users.id, userId))
+		.limit(1);
+	if (!row) throw new Error("Connection owner not found");
+	const policies =
+		typeof row.policies === "string" ? JSON.parse(row.policies) : row.policies;
+	return (organizationId: string, providerId: string, instanceId?: string) => {
+		const key = personalConnectionGrantsKey(
+			organizationId,
+			providerId,
+			instanceId,
+		);
+		const value = policies?.[key];
+		return value == null ? null : ConnectionConsumerGrantsSchema.parse(value);
+	};
+}

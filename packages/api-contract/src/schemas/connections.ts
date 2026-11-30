@@ -572,7 +572,12 @@ export const ConnectionAccountStateSchema = z.enum([
 ]);
 export const ConnectionInventoryInputSchema = z
 	.object({
-		scope: z.enum(["organization", "personal"]).default("organization"),
+		scope: z
+			.enum(["organization", "personal", "my_accounts"])
+			.default("organization")
+			.describe(
+				"Personal shows usage in this organization. My accounts lists your personal accounts with usage and grants in the organizations selected for this connection.",
+			),
 		q: z.string().max(200).default(""),
 		providerId: z
 			.string()
@@ -609,6 +614,11 @@ export const ConnectionAccessCheckSchema = z.object({
 		),
 });
 export type ConnectionAccessCheck = z.infer<typeof ConnectionAccessCheckSchema>;
+const PersonalAccountUsageSchema = z.enum([
+	"referenced",
+	"not_used_here",
+	"unknown",
+]);
 export const ConnectionInventoryRowSchema = z.object({
 	provider: ConnectionProviderSchema,
 	selectedCredential: SelectedConnectionCredentialSchema.optional(),
@@ -647,6 +657,29 @@ export const ConnectionInventoryRowSchema = z.object({
 	/** False when any referenced tool lacked valid policy metadata or traversal was partial. */
 	toolCapabilitiesComplete: z.boolean().optional(),
 	referencesComplete: z.boolean(),
+	personalUsage: PersonalAccountUsageSchema.optional(),
+	organizationUsage: z
+		.array(
+			z.object({
+				organizationId: z.string(),
+				organizationSlug: z.string(),
+				usage: PersonalAccountUsageSchema,
+				providerGrant: ConnectionConsumerGrantsSchema.nullable(),
+				accountGrant: ConnectionConsumerGrantsSchema.nullable(),
+				resourceConsents: z.array(
+					z.object({
+						tediId: z.uuid(),
+						skillId: z.uuid(),
+						skillRevision: z.number().int().positive(),
+					}),
+				),
+				resourceConsentsComplete: z.boolean(),
+			}),
+		)
+		.optional()
+		.describe(
+			"Stored rules and current resource-consent records. A reference does not guarantee a credential or tool permission.",
+		),
 	/** Organization accounts only: whether app reads check the reader's own provider access. */
 	accessCheck: ConnectionAccessCheckSchema.optional(),
 	access: z.literal("not_evaluated"),
@@ -654,7 +687,7 @@ export const ConnectionInventoryRowSchema = z.object({
 });
 export const ConnectionInventorySchema = z.object({
 	organizationId: z.string(),
-	scope: z.enum(["organization", "personal"]),
+	scope: z.enum(["organization", "personal", "my_accounts"]),
 	observedAt: z.string(),
 	rows: z.array(ConnectionInventoryRowSchema),
 	total: z.number().int().nonnegative(),
