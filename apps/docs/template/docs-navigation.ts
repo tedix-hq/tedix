@@ -26,7 +26,7 @@ export type SidebarItem =
 	| SidebarExternalLinkItem
 	| SidebarGroupItem;
 
-export const tedixDocsSidebarItems = [
+const tedixDocsSidebarItems = [
 	{
 		label: "Start",
 		collapsed: false,

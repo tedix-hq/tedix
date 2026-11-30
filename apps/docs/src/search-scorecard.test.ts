@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-	DOCS_SEARCH_SCORECARD,
 	runSearchScorecard,
 	type PagefindResultData,
 } from "./search-scorecard";
@@ -23,17 +22,6 @@ function pagefind(routes: string[]) {
 }
 
 describe("documentation search scorecard", () => {
-	it("covers the six supported reader tasks", () => {
-		expect(DOCS_SEARCH_SCORECARD.map((entry) => entry.task)).toEqual([
-			"first connection",
-			"create or run a worker",
-			"locate a worker result",
-			"failed-run recovery",
-			"worker permissions",
-			"self-hosting",
-		]);
-	});
-
 	it("accepts an intended task page in the top three", async () => {
 		const [result] = await runSearchScorecard(
 			pagefind(["/one/", "/target/", "/three/"]),

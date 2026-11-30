@@ -81,7 +81,7 @@ function required(name: string): string {
 	return value;
 }
 
-export const docsSidebarItems = configuredSidebarItems(
+const docsSidebarItems = configuredSidebarItems(
 	required("TEDIX_DOCS_SITE_SLUG"),
 );
 

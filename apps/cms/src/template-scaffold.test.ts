@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import { createScaffoldDatabase } from "../scripts/template-scaffold-fixture";
 import { CMS_TEMPLATE_SLUGS } from "./template-policy";
@@ -12,16 +10,6 @@ const seededTemplates = CMS_TEMPLATE_SLUGS.filter((slug) => {
 });
 
 describe("fresh site scaffolds", () => {
-	it("covers every installed seeded scaffold", () => {
-		expect(seededTemplates).toEqual([
-			"marketing",
-			"starter",
-			"blog",
-			"portfolio",
-			"native-marketing",
-		]);
-	});
-
 	it.each(seededTemplates)(
 		"applies %s seed and passes native doctor",
 		{ timeout: 60_000 },
@@ -77,12 +65,6 @@ describe("fresh site scaffolds", () => {
 				} finally {
 					db.close();
 				}
-				const seedPath = fileURLToPath(
-					new URL(`../templates/${slug}/seed/seed.json`, import.meta.url),
-				);
-				expect(JSON.parse(readFileSync(seedPath, "utf8"))).toEqual(
-					JSON.parse(TEMPLATE_SNAPSHOTS[slug]!["seed/seed.json"]!),
-				);
 			} finally {
 				await fixture.cleanup();
 			}

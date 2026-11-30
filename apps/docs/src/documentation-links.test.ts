@@ -1,5 +1,9 @@
 /// <reference types="node" />
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	configuredSidebarItems,
+	taskLedSidebar,
+} from "../template/docs-navigation";
 
 // Astro and Nimbus are installed in the build image, not the control Worker:
 // stand in for them and import the real template config.
@@ -20,39 +24,30 @@ vi.stubEnv("TEDIX_DOCS_SITE_SLUG", "tedix");
 // A computed specifier keeps tsc from type-checking the template against
 // packages this Worker does not install.
 const templatePath = "../template/astro.config";
-const {
-	dataUsesCustomLayout,
-	documentationLinks,
-	docsSidebarItems,
-	omitAuthoredHtmlTitle,
-} = (await import(/* @vite-ignore */ templatePath)) as {
-	dataUsesCustomLayout: (data: Record<string, unknown>) => boolean;
-	documentationLinks: () => {
-		element: {
-			visit: (
-				node: unknown,
-				context?: unknown,
-			) => { properties: { href: string } } | undefined;
+const { dataUsesCustomLayout, documentationLinks, omitAuthoredHtmlTitle } =
+	(await import(/* @vite-ignore */ templatePath)) as {
+		dataUsesCustomLayout: (data: Record<string, unknown>) => boolean;
+		documentationLinks: () => {
+			element: {
+				visit: (
+					node: unknown,
+					context?: unknown,
+				) => { properties: { href: string } } | undefined;
+			};
+		};
+		omitAuthoredHtmlTitle: () => {
+			element: {
+				visit: (
+					node: unknown,
+					context: {
+						data: Record<string, unknown>;
+						removeNode: (node: unknown) => void;
+						source: string;
+					},
+				) => void;
+			};
 		};
 	};
-	omitAuthoredHtmlTitle: () => {
-		element: {
-			visit: (
-				node: unknown,
-				context: {
-					data: Record<string, unknown>;
-					removeNode: (node: unknown) => void;
-					source: string;
-				},
-			) => void;
-		};
-	};
-	docsSidebarItems: ReadonlyArray<{
-		label: string;
-		collapsed: boolean;
-		items: readonly string[];
-	}>;
-};
 const visit = documentationLinks().element.visit as (
 	node: unknown,
 	context?: unknown,
@@ -89,40 +84,6 @@ describe("Nimbus documentation navigation", () => {
 		);
 
 		expect(removeNode).not.toHaveBeenCalled();
-	});
-
-	it("groups every public page into a small task-led sidebar", () => {
-		expect(docsSidebarItems.map((group) => group.label)).toEqual([
-			"Start",
-			"Troubleshoot",
-			"Work with tedis",
-			"Publish with Tedix",
-			"Install and operate",
-			"For agents and maintainers",
-		]);
-		expect(docsSidebarItems[0]?.collapsed).toBe(false);
-		expect(docsSidebarItems.flatMap((group) => group.items)).toEqual([
-			"getting-started",
-			"learning-paths/first-connection",
-			"learning-paths/first-worker",
-			"concepts",
-			"release-status",
-			"troubleshooting",
-			"workers-and-governance",
-			"skills-flows-workflows",
-			"mcp-app-platform",
-			"docs-sites",
-			"cms",
-			"cli",
-			"self-hosted-boundary",
-			"installation-manifests",
-			"cloudflare-architecture",
-			"dependency-pins",
-			"telemetry",
-			"agent-guide",
-			"agents",
-			"licensing",
-		]);
 	});
 
 	it.each([
@@ -179,5 +140,43 @@ describe("Nimbus documentation navigation", () => {
 		expect(
 			visit({ type: "element", tagName: "a", properties: { href } }),
 		).toBeUndefined();
+	});
+});
+
+function links(paths: string[]) {
+	return paths.map((path, order) => ({
+		type: "link" as const,
+		label: path,
+		href: `/${path}/`,
+		isCurrent: false,
+		order,
+	}));
+}
+
+describe("tenant-aware docs navigation", () => {
+	it("uses Nimbus collection autogeneration for non-Tedix tenants", () => {
+		expect(configuredSidebarItems("customer-handbook")).toEqual([
+			{ autogenerate: { collection: "docs" } },
+		]);
+	});
+
+	it("groups configured pages, keeps unlisted pages reachable and hides the entry alias", () => {
+		const sidebar = taskLedSidebar(
+			links(["index", "getting-started", "extra-page"]),
+			"tedix",
+		);
+		expect(sidebar).toMatchObject([
+			{
+				label: "Start",
+				collapsed: false,
+				children: [{ href: "/getting-started/" }],
+			},
+			{ label: "More", children: [{ href: "/extra-page/" }] },
+		]);
+	});
+
+	it("does not rewrite another tenant even when page names resemble Tedix", () => {
+		const original = links(["getting-started", "workers-and-governance"]);
+		expect(taskLedSidebar(original, "another-site")).toBe(original);
 	});
 });

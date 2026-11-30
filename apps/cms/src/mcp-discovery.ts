@@ -1,4 +1,4 @@
-export const CMS_MCP_DISCOVERY = {
+const CMS_MCP_DISCOVERY = {
 	serverInfo: { name: "Tedix Site Builder MCP", version: "1.0.0" },
 	capabilities: { tools: {} },
 } as const;

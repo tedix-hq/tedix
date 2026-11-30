@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
 	createElement,
 	renderToStaticMarkup,
@@ -127,10 +126,18 @@ it("restores plugin catalogs before navigation and pages render on boot and loca
 });
 
 describe("registry declarative field widget", () => {
-	it("publishes active registry metadata, resolves and renders the native JSON editor, preserving sibling values", async () => {
-		const require = createRequire(
-			new URL("../templates/tedix/package.json", import.meta.url),
-		);
+	type InputChange = (event: { target: { value: string } }) => void;
+	const require = createRequire(
+		new URL("../templates/tedix/package.json", import.meta.url),
+	);
+	// Load the template's actual editor dependencies as test setup.
+	const react: typeof import("react") = require("react");
+	const { Input } =
+		require("./node_modules/@cloudflare/kumo/dist/components/input.js") as {
+			Input: React.ComponentType<{ onChange: InputChange }>;
+		};
+
+	it("publishes active registry metadata, resolves and renders the native JSON editor, preserving sibling values", () => {
 		const readChunk = (
 			directory: string,
 			prefix: string,
@@ -220,14 +227,7 @@ describe("registry declarative field widget", () => {
 			),
 		).toBeNull();
 
-		const react = await import(pathToFileURL(require.resolve("react")).href);
-		const { Input } = await import(
-			new URL(
-				"../templates/tedix/node_modules/@cloudflare/kumo/dist/components/input.js",
-				import.meta.url,
-			).href
-		);
-		let change: ((event: { target: { value: string } }) => void) | undefined;
+		let change: InputChange | undefined;
 		const Widget = new Function(
 			"React$1",
 			"jsx",
@@ -239,7 +239,7 @@ describe("registry declarative field widget", () => {
 			react,
 			createElement,
 			createElement,
-			(props: { onChange: typeof change }) => {
+			(props: { onChange: InputChange }) => {
 				change = props.onChange;
 				return createElement(Input, props);
 			},

@@ -24,7 +24,7 @@ export interface SearchScorecardResult extends SearchScorecardCase {
 	passed: boolean;
 }
 
-export const DOCS_SEARCH_SCORECARD: readonly SearchScorecardCase[] = [
+const DOCS_SEARCH_SCORECARD: readonly SearchScorecardCase[] = [
 	{
 		task: "first connection",
 		query: "first connection",

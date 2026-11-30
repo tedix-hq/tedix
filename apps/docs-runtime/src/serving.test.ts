@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
-	buildObjectKey,
 	candidateObjectPaths,
-	contentTypeFor,
 	parseHostAliases,
 	responseHeaders,
 	resolveSiteSlug,
@@ -116,9 +114,7 @@ describe("static object resolution", () => {
 				return {
 					body: html,
 					httpEtag: '"legacy"',
-					writeHttpMetadata(headers: Headers) {
-						headers.set("Content-Type", "text/html; charset=utf-8");
-					},
+					writeHttpMetadata() {},
 				};
 			}
 			return null;
@@ -138,7 +134,11 @@ describe("static object resolution", () => {
 		);
 
 		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toContain("text/html");
 		expect(await response.text()).toBe(html);
+		expect(get).toHaveBeenCalledWith(
+			"sites/site-1/builds/legacy-build/index/index.html",
+		);
 	});
 
 	it("serves the selected source through its machine Markdown twin", async () => {
@@ -172,17 +172,6 @@ describe("static object resolution", () => {
 		expect(response.headers.get("Content-Type")).toContain("text/markdown");
 		expect(await response.text()).toBe(markdown);
 	});
-
-	it("builds immutable object keys and content types", () => {
-		expect(
-			buildObjectKey(
-				{ id: "site-1", activeBuildId: "build-1" },
-				"_astro/app.js",
-			),
-		).toBe("sites/site-1/builds/build-1/_astro/app.js");
-		expect(contentTypeFor("index.html")).toContain("text/html");
-		expect(contentTypeFor("font.woff2")).toBe("font/woff2");
-	});
 });
 
 describe("site cache boundaries", () => {
@@ -195,11 +184,12 @@ describe("site cache boundaries", () => {
 
 	it("keeps public assets cacheable", () => {
 		const headers = responseHeaders(
-			object,
-			"_astro/app.js",
+			{ httpEtag: object.httpEtag, writeHttpMetadata() {} },
+			"_astro/font.woff2",
 			"build-1",
 			"public",
 		);
+		expect(headers.get("Content-Type")).toBe("font/woff2");
 		expect(headers.get("Cache-Control")).toBe(
 			"public, max-age=31536000, immutable",
 		);

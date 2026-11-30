@@ -68,7 +68,7 @@ export function parseHostAliases(value: string): Record<string, string> {
 	);
 }
 
-export function contentTypeFor(path: string): string {
+function contentTypeFor(path: string): string {
 	const index = path.lastIndexOf(".");
 	const extension = index === -1 ? "" : path.slice(index).toLowerCase();
 	return CONTENT_TYPES[extension] ?? "application/octet-stream";
@@ -96,7 +96,7 @@ export function candidateObjectPaths(pathname: string): string[] {
 	return [path, `${path}/index.html`];
 }
 
-export function buildObjectKey(
+function buildObjectKey(
 	site: Pick<RuntimeDocsSite, "id" | "activeBuildId">,
 	path: string,
 ): string {

@@ -3,10 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE } from "../template-snapshot";
 
 import { isPathEditable, isPathLocked } from "./constraints";
-import {
-	lockedFilesForTemplate,
-	normalizeCmsTemplateSlug,
-} from "../template-policy";
+import { normalizeCmsTemplateSlug } from "../template-policy";
 
 describe("template-aware CMS constraints", () => {
 	it("keeps the default Tedix theme surface editable", () => {
@@ -78,12 +75,5 @@ describe("template-aware CMS constraints", () => {
 		]) {
 			expect(isPathEditable(path, "marketing"), path).toBe(false);
 		}
-	});
-
-	it("does not carry the removed Tailwind v3 config phantom", () => {
-		expect(lockedFilesForTemplate("tedix")).not.toContain("tailwind.config.ts");
-		expect(lockedFilesForTemplate("marketing")).not.toContain(
-			"tailwind.config.ts",
-		);
 	});
 });

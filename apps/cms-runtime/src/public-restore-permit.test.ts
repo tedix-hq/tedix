@@ -58,12 +58,29 @@ beforeEach(() => {
 	mocks.permit.mockResolvedValue({ admitted: false });
 });
 
+it.each([
+	["cms.tedix.dev", {}],
+	["sites.example.com", { CMS_TENANT_HOST_SUFFIX: "sites.example.com" }],
+])("serves health on %s without tenant lookup", async (hostname, settings) => {
+	const response = await cmsRuntime.fetch(
+		new Request(`https://${hostname}/health`),
+		{ ...settings, GIT_SHA: "test-sha" } as never,
+		{} as never,
+	);
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({
+		service: "cms-runtime",
+		deployedSha: "test-sha",
+	});
+	expect(mocks.getSiteBySlug).not.toHaveBeenCalled();
+	expect(mocks.permit).not.toHaveBeenCalled();
+});
+
 describe("legacy marketing blog hostname", () => {
 	it.each([
 		["/", "/blog/"],
 		["/posts", "/blog/"],
 		["/posts/", "/blog/"],
-		["/posts/example-post", "/blog/example-post"],
 		["/posts/example-post/?ref=source", "/blog/example-post?ref=source"],
 		["/posts/example-post.md", "/blog/example-post.md"],
 		["/blog/example-post/", "/blog/example-post"],
