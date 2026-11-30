@@ -1037,6 +1037,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 	const canonicalRevisionId = canonical?.revisionId ?? null;
 	const locationSurface = location?.surface;
 	const locationArtifactKind = location?.artifactKind;
+	const locationArtifactId = location?.artifactId;
 	const locationArtifactLabel = location?.artifactLabel;
 	const locationSelectionLabel = location?.selectionLabel;
 	const locationDecisionAt = location?.decisionAt;
@@ -1129,6 +1130,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 						...(locationArtifactKind
 							? { artifactKind: locationArtifactKind }
 							: {}),
+						...(locationArtifactId ? { artifactId: locationArtifactId } : {}),
 						...(locationArtifactLabel
 							? { artifactLabel: locationArtifactLabel }
 							: {}),
@@ -1141,6 +1143,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 				: null,
 		);
 	}, [
+		locationArtifactId,
 		locationArtifactKind,
 		locationArtifactLabel,
 		locationChatAt,

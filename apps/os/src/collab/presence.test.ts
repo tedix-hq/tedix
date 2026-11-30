@@ -51,6 +51,7 @@ describe("collaboration presence", () => {
 				location: {
 					surface: "canvas",
 					artifactKind: "gadget",
+					artifactId: "gadget-1",
 					artifactLabel: "Research gadget",
 					secret: "never broadcast",
 				},
@@ -63,6 +64,7 @@ describe("collaboration presence", () => {
 			location: {
 				surface: "canvas",
 				artifactKind: "gadget",
+				artifactId: "gadget-1",
 				artifactLabel: "Research gadget",
 			},
 		});

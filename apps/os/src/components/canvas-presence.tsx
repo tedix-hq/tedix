@@ -6,6 +6,8 @@ import { EntityAvatar } from "@/shared/entity-avatar";
 import { Popover, PopoverContent } from "@/components/kumo/popover";
 import { Text } from "@/components/kumo/text";
 import { sentenceCase } from "@/lib/format";
+import { canvasDocKey, type CanvasDocSelection } from "@/lib/canvas-search";
+import { cn } from "@/components/kumo/cn";
 import "./canvas-page.css";
 
 const MAX_VISIBLE = 3;
@@ -34,6 +36,75 @@ export function presenceWhereLabel(
 		: "In this workspace";
 }
 
+/** The file a participant is in, when their location names one a peer can open. */
+export function presenceArtifactDoc(
+	participant: CollabParticipant,
+): CanvasDocSelection | null {
+	const location = participant.location;
+	if (
+		location?.artifactId &&
+		(location.artifactKind === "gadget" || location.artifactKind === "output")
+	) {
+		return { type: location.artifactKind, id: location.artifactId };
+	}
+	return null;
+}
+
+/**
+ * Participants grouped by the file they are in, keyed like `canvasDocKey`, so a
+ * Files row or an open tab asks for its own key (or its editor's) directly.
+ */
+export function presenceByDocKey(
+	participants: readonly CollabParticipant[],
+): ReadonlyMap<string, CollabParticipant[]> {
+	const byDoc = new Map<string, CollabParticipant[]>();
+	for (const participant of participants) {
+		const doc = presenceArtifactDoc(participant);
+		if (!doc) continue;
+		const key = canvasDocKey(doc);
+		const inFile = byDoc.get(key) ?? [];
+		inFile.push(participant);
+		byDoc.set(key, inFile);
+	}
+	return byDoc;
+}
+
+/** Who is in one file, as small stacked avatars for a Files row or a tab. */
+export function FilePresenceAvatars({
+	participants,
+	className,
+	avatarClassName,
+}: {
+	participants: readonly CollabParticipant[];
+	className?: string;
+	avatarClassName?: string;
+}) {
+	if (participants.length === 0) return null;
+	const visible = participants.slice(0, MAX_VISIBLE);
+	const overflow = participants.length - visible.length;
+	return (
+		<span className={cn("canvas-presence-file", className)}>
+			{visible.map((participant) => (
+				<span
+					key={participant.key}
+					className="canvas-presence-pop"
+					title={`${participant.displayName} is in this file`}
+				>
+					<EntityAvatar
+						kind="person"
+						id={participant.key}
+						name={participant.displayName}
+						className={cn("size-4", avatarClassName)}
+					/>
+				</span>
+			))}
+			{overflow > 0 && (
+				<span className="canvas-presence-file-more">+{overflow}</span>
+			)}
+		</span>
+	);
+}
+
 function avatar(participant: CollabParticipant, size: "large" | "small") {
 	return (
 		<EntityAvatar
@@ -51,9 +122,12 @@ function avatar(participant: CollabParticipant, size: "large" | "small") {
 export function CanvasPresence({
 	participants,
 	openItem,
+	onOpenDoc,
 }: {
 	participants: CollabParticipant[];
 	openItem?: CanvasPresenceOpenItem | null;
+	/** Opens the file a row's person is in; rows without one stay inert text. */
+	onOpenDoc?: (doc: CanvasDocSelection) => void;
 }) {
 	if (participants.length === 0) return null;
 	const visible = participants.slice(0, MAX_VISIBLE);
@@ -106,35 +180,62 @@ export function CanvasPresence({
 					{label}
 				</Popover.Title>
 				<div className="min-h-0 max-h-[350px] overflow-y-auto overscroll-contain">
-					{participants.map((participant) => (
-						<div
-							key={participant.key}
-							className="flex items-center gap-2.5 rounded-xl px-2.5 py-2"
-						>
-							{avatar(participant, "large")}
-							<span className="min-w-0 flex-1">
-								<Text
-									as="span"
-									role="label"
-									weight="medium"
-									className="block truncate"
+					{participants.map((participant) => {
+						const doc = onOpenDoc ? presenceArtifactDoc(participant) : null;
+						const where = presenceWhereLabel(participant, openItem);
+						const row = (
+							<>
+								{avatar(participant, "large")}
+								<span className="min-w-0 flex-1 text-left">
+									<Text
+										as="span"
+										role="label"
+										weight="medium"
+										className="block truncate"
+									>
+										{participant.displayName}
+									</Text>
+									<Text
+										as="span"
+										className="block truncate"
+										role="caption"
+										tone="secondary"
+									>
+										{where}
+									</Text>
+								</span>
+								<Badge variant="secondary">
+									{sentenceCase(participant.role)}
+								</Badge>
+							</>
+						);
+						if (!doc || !onOpenDoc) {
+							return (
+								<div
+									key={participant.key}
+									className="flex items-center gap-2.5 rounded-xl px-2.5 py-2"
 								>
-									{participant.displayName}
-								</Text>
-								<Text
-									as="span"
-									className="block truncate"
-									role="caption"
-									tone="secondary"
-								>
-									{presenceWhereLabel(participant, openItem)}
-								</Text>
-							</span>
-							<Badge variant="secondary">
-								{sentenceCase(participant.role)}
-							</Badge>
-						</div>
-					))}
+									{row}
+								</div>
+							);
+						}
+						const fileLabel = participant.location?.artifactLabel;
+						return (
+							<Popover.Close
+								key={participant.key}
+								render={
+									<button
+										type="button"
+										className="canvas-presence-open flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2"
+										onClick={() => onOpenDoc(doc)}
+										title={fileLabel ? `Open ${fileLabel}` : "Open this file"}
+									/>
+								}
+							>
+								{row}
+							</Popover.Close>
+						);
+					})}
 				</div>
 			</PopoverContent>
 		</Popover>

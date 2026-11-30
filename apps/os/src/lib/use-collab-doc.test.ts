@@ -1558,6 +1558,7 @@ describe("useCollabDoc", () => {
 				location: {
 					surface: "canvas",
 					artifactKind: "gadget",
+					artifactId: "gadget-1",
 					artifactLabel: "Research",
 				},
 			}),
@@ -1568,6 +1569,7 @@ describe("useCollabDoc", () => {
 			location: {
 				surface: "canvas",
 				artifactKind: "gadget",
+				artifactId: "gadget-1",
 				artifactLabel: "Research",
 			},
 		});

@@ -775,6 +775,44 @@
 	gap: 2px;
 }
 
+/* A roster row that opens the person's file behaves like a link. */
+.canvas-presence-open {
+	cursor: pointer;
+}
+
+.canvas-presence-open:hover {
+	background: var(--color-kumo-tint);
+}
+
+.canvas-presence-open:active {
+	transform: scale(0.99);
+}
+
+/* Who is inside one file: small overlapping avatars on a row or a tab. */
+.canvas-presence-file {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+}
+
+.canvas-presence-file > * + * {
+	margin-left: -4px;
+}
+
+.canvas-presence-file .entity-avatar {
+	box-shadow: 0 0 0 1.5px var(--card);
+}
+
+.canvas-presence-file-more {
+	margin-left: 3px;
+	color: var(--text-color-kumo-subtle);
+	font-size: var(--text-tedix-caption);
+}
+
+.canvas-workpiece-tab-presence {
+	margin-left: auto;
+}
+
 /* Collaborators' carets and selections in the rich document editor. Each
  * caret is recreated when it moves, which restarts the idle fade. */
 .collab-caret {

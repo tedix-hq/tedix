@@ -1435,10 +1435,15 @@ export function CanvasPage({
 		location: {
 			surface: "canvas",
 			...(selectedApp
-				? { artifactKind: "gadget" as const, artifactLabel: selectedApp.name }
+				? {
+						artifactKind: "gadget" as const,
+						artifactId: selectedApp.id,
+						artifactLabel: selectedApp.name,
+					}
 				: selectedOutput
 					? {
 							artifactKind: "output" as const,
+							artifactId: selectedOutput.id,
 							artifactLabel: selectedOutput.title,
 						}
 					: {}),
@@ -2070,6 +2075,7 @@ export function CanvasPage({
 	);
 	const outputsPanelList = {
 		items: outputsPanelItems,
+		participants: workspaceParticipants,
 		loading:
 			workspaceId !== null &&
 			(outputs.isPending ||
@@ -2868,6 +2874,7 @@ export function CanvasPage({
 					<PageActions className="canvas-workspace-actions">
 						<CanvasPresence
 							participants={workspaceParticipants}
+							onOpenDoc={openOutputsPanelItem}
 							openItem={
 								selectedApp
 									? { kind: "gadget", label: selectedApp.name }
@@ -3067,6 +3074,7 @@ export function CanvasPage({
 										<CanvasWorkpieceTabs
 											gadgets={namedApps}
 											mediaFiles={mediaFiles}
+											participants={workspaceParticipants}
 											onClose={closeCanvasDoc}
 											onCloseOthers={closeOtherCanvasDocs}
 											onCloseRight={closeCanvasDocsToRight}

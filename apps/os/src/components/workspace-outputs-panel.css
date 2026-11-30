@@ -73,6 +73,7 @@
 }
 
 .workspace-outputs-row.workspace-outputs-row {
+	position: relative;
 	display: flex;
 	width: 100%;
 	min-width: 0;
@@ -184,6 +185,25 @@
 .workspace-outputs-panel[data-expanded="false"] .workspace-outputs-heading {
 	opacity: 0;
 	pointer-events: none;
+}
+
+/* Whoever is in a file sits at its row's right edge; in the rail the first
+   of them pins to the icon's corner instead. */
+.workspace-outputs-presence {
+	margin-inline-start: 4px;
+}
+
+.workspace-outputs-panel[data-expanded="false"] .workspace-outputs-presence {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	margin-inline-start: 0;
+}
+
+.workspace-outputs-panel[data-expanded="false"]
+	.workspace-outputs-presence
+	> :nth-child(n + 2) {
+	display: none;
 }
 
 .workspace-outputs-panel[data-expanded="false"] .workspace-outputs-empty,

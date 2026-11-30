@@ -311,6 +311,7 @@ export function CanvasDocPanel({
 		location: {
 			surface: "canvas",
 			artifactKind: doc.type,
+			artifactId: doc.id,
 			...(title ? { artifactLabel: title } : {}),
 		},
 	});

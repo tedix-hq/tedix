@@ -23,6 +23,7 @@ import {
 	type MouseEvent,
 	type ReactElement,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -42,7 +43,12 @@ import {
 } from "@/components/output-workshop";
 import { MoveOutputDialog } from "@/components/output-move-dialog";
 import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
-import type { CanvasDocSelection } from "@/lib/canvas-search";
+import type { CollabParticipant } from "@/collab/presence";
+import {
+	FilePresenceAvatars,
+	presenceByDocKey,
+} from "@/components/canvas-presence";
+import { canvasDocKey, type CanvasDocSelection } from "@/lib/canvas-search";
 import { relativeTime } from "@/lib/time";
 import {
 	type WorkspaceArchiveTarget,
@@ -250,6 +256,8 @@ type WorkspaceOutputsListProps = {
 	onRetry?: () => void;
 	retrying?: boolean;
 	selectedDoc: CanvasDocSelection | null;
+	/** Who is in the workspace; a row shows the people inside its file. */
+	participants?: readonly CollabParticipant[];
 	onSelect: (doc: CanvasDocSelection) => void;
 	onOpenInBackground?: (doc: CanvasDocSelection) => void;
 	onOpenAppDraft?: (gadgetId: string) => void;
@@ -317,6 +325,7 @@ export function WorkspaceOutputsList({
 	onRetry,
 	retrying,
 	selectedDoc,
+	participants,
 	onSelect,
 	onOpenInBackground,
 	onOpenAppDraft,
@@ -332,6 +341,10 @@ export function WorkspaceOutputsList({
 	emptyActions,
 }: WorkspaceOutputsListProps) {
 	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+	const inFiles = useMemo(
+		() => presenceByDocKey(participants ?? []),
+		[participants],
+	);
 	const anchor = useRef<string | null>(null);
 	const [filesToMove, setFilesToMove] = useState<
 		WorkspaceOutputsPanelItem[] | null
@@ -465,6 +478,13 @@ export function WorkspaceOutputsList({
 						const selected = isWorkspaceOutputsItemSelected(item, selectedDoc);
 						const checked = !railed && selection.has(item.key);
 						const updated = relativeTime(item.updatedAt, now);
+						// A bound file answers to its editor's key too: whoever is in the
+						// editor, the media player, or the raw file is in this file.
+						const inFile = [
+							canvasDocKey(item.doc),
+							item.outputId ? `output:${item.outputId}` : null,
+							item.mediaEditorId ? `gadget:${item.mediaEditorId}` : null,
+						].flatMap((key) => (key ? (inFiles.get(key) ?? []) : []));
 						const row = (
 							<RailTooltip
 								label={`${item.title} · ${item.kindLabel}`}
@@ -502,6 +522,10 @@ export function WorkspaceOutputsList({
 											{updated ? ` · ${updated}` : ""}
 										</span>
 									</span>
+									<FilePresenceAvatars
+										className="workspace-outputs-presence"
+										participants={inFile}
+									/>
 									<FileUnreadDot outputId={item.outputId} />
 								</Button>
 							</RailTooltip>

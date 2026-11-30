@@ -3,6 +3,7 @@ import {
 	type KeyboardEvent,
 	type ReactNode,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -45,6 +46,11 @@ import {
 	WorkspaceItemRenameInput,
 	type WorkspaceMenuItem,
 } from "@/components/workspace-item-menu";
+import type { CollabParticipant } from "@/collab/presence";
+import {
+	FilePresenceAvatars,
+	presenceByDocKey,
+} from "@/components/canvas-presence";
 import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import {
 	outputWorkshopKindLabel,
@@ -279,6 +285,7 @@ export function CanvasWorkpieceTabs({
 	gadgets,
 	outputs,
 	mediaFiles,
+	participants,
 	rename,
 	onClose,
 	onCloseOthers,
@@ -289,6 +296,8 @@ export function CanvasWorkpieceTabs({
 }: {
 	opened: readonly CanvasWorkpieceSelection[];
 	selectedKey: string | null;
+	/** Who is in the workspace; a tab shows the people inside its file. */
+	participants?: readonly CollabParticipant[];
 	gadgets: readonly { id: string; name: string }[];
 	outputs: readonly { id: string; title: string; kind: string }[];
 	mediaFiles?: ReadonlyMap<string, WorkspaceFileMediaKind>;
@@ -306,6 +315,10 @@ export function CanvasWorkpieceTabs({
 	onSelect: (doc: CanvasWorkpieceSelection) => void;
 }) {
 	const stripRef = useRef<HTMLDivElement>(null);
+	const inFiles = useMemo(
+		() => presenceByDocKey(participants ?? []),
+		[participants],
+	);
 	const dragging = useRef<string | null>(null);
 	const [dropKey, setDropKey] = useState<string | null>(null);
 	const [renamingKey, setRenamingKey] = useState<string | null>(null);
@@ -412,6 +425,13 @@ export function CanvasWorkpieceTabs({
 									);
 					const accessibleName = `${title ?? "Workpiece"} (${kindLabel}, ${doc.id}${doc.type === "repository" ? `, session ${doc.attemptId}` : ""})`;
 					const selected = key === selectedKey;
+					// An output shown inside a gadget answers to the gadget's key too.
+					const inFile = [
+						key,
+						doc.type === "output" && doc.linkedGadgetId
+							? `gadget:${doc.linkedGadgetId}`
+							: null,
+					].flatMap((docKey) => (docKey ? (inFiles.get(docKey) ?? []) : []));
 					return (
 						<ContextMenu
 							key={key}
@@ -529,6 +549,11 @@ export function CanvasWorkpieceTabs({
 												{title ?? "Workpiece"}
 											</span>
 										)}
+										<FilePresenceAvatars
+											avatarClassName="size-3.5"
+											className="canvas-workpiece-tab-presence"
+											participants={inFile}
+										/>
 									</TabsTrigger>
 								</WithTooltip>
 								{rename && renaming && (

@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { CollabParticipant } from "@/collab/presence";
@@ -24,6 +24,11 @@ vi.mock("@cloudflare/kumo/components/popover", () => {
 		return render ?? <>{children}</>;
 	}
 
+	// Base UI merges the component's children into the rendered element.
+	function Close({ children, render }: TriggerProps) {
+		return render ? cloneElement(render, undefined, children) : children;
+	}
+
 	function Positioner({ children, className }: PartProps) {
 		return (
 			<div data-part="positioner" className={className}>
@@ -47,7 +52,7 @@ vi.mock("@cloudflare/kumo/components/popover", () => {
 		Arrow: Part,
 		Title,
 		Description: Part,
-		Close: Part,
+		Close,
 	});
 
 	return {
@@ -59,7 +64,12 @@ vi.mock("@cloudflare/kumo/components/popover", () => {
 	};
 });
 
-import { CanvasPresence } from "./canvas-presence";
+import {
+	CanvasPresence,
+	FilePresenceAvatars,
+	presenceArtifactDoc,
+	presenceByDocKey,
+} from "./canvas-presence";
 
 function participant(
 	key: string,
@@ -136,6 +146,72 @@ describe("CanvasPresence", () => {
 		expect(html).not.toContain("Human ·");
 		// The stack and the roster draw the same initials.
 		expect(html.match(/>AK</g)).toHaveLength(2);
+	});
+
+	it("opens the file a person is in from their roster row", () => {
+		const inFile = {
+			...participant("opaque-a", "Ada King"),
+			location: {
+				surface: "canvas" as const,
+				artifactKind: "output" as const,
+				artifactId: "output-1",
+				artifactLabel: "Launch deck",
+			},
+		};
+		const html = renderToStaticMarkup(
+			<CanvasPresence
+				participants={[inFile, participant("opaque-b", "Ada Lovelace")]}
+				onOpenDoc={() => {}}
+			/>,
+		);
+		// The person in a file gets a button that opens it; the one with a
+		// label but no id stays inert text.
+		expect(html).toContain('title="Open Launch deck"');
+		expect(html.match(/<button[^>]*class="canvas-presence-open/g)).toHaveLength(
+			1,
+		);
+	});
+
+	it("maps a participant to the file their location names", () => {
+		const inFile = {
+			...participant("opaque-a", "Ada King"),
+			location: {
+				surface: "canvas" as const,
+				artifactKind: "gadget" as const,
+				artifactId: "gadget-1",
+				artifactLabel: "Research",
+			},
+		};
+		expect(presenceArtifactDoc(inFile)).toEqual({
+			type: "gadget",
+			id: "gadget-1",
+		});
+		// A kind or label without an id opens nothing.
+		expect(presenceArtifactDoc(participant("opaque-b", "Ada Lovelace"))).toBe(
+			null,
+		);
+		const byDoc = presenceByDocKey([inFile]);
+		expect(byDoc.get("gadget:gadget-1")?.map((p) => p.key)).toEqual([
+			"opaque-a",
+		]);
+	});
+
+	it("renders the people inside one file as small avatars", () => {
+		const html = renderToStaticMarkup(
+			<FilePresenceAvatars
+				participants={[
+					participant("opaque-a", "Ada King"),
+					participant("opaque-b", "Grace Hopper"),
+					participant("opaque-c", "Edsger Dijkstra"),
+					participant("opaque-d", "Barbara Liskov"),
+				]}
+			/>,
+		);
+		expect(html).toContain('title="Ada King is in this file"');
+		expect(html).toContain("+1");
+		expect(
+			renderToStaticMarkup(<FilePresenceAvatars participants={[]} />),
+		).toBe("");
 	});
 
 	it("renders nothing when nobody else is present", () => {

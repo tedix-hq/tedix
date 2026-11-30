@@ -42,6 +42,8 @@ export interface CollabVerifiedIdentity {
 export interface CollabLocation {
 	surface: "canvas";
 	artifactKind?: "gadget" | "output";
+	/** The artifact's own id, so a peer can open the same file, not just name it. */
+	artifactId?: string;
 	artifactLabel?: string;
 	selectionLabel?: string;
 	/**
@@ -156,6 +158,7 @@ function sanitizeLocation(value: unknown): CollabLocation | null {
 		input.artifactKind === "gadget" || input.artifactKind === "output"
 			? input.artifactKind
 			: undefined;
+	const artifactId = shortString(input.artifactId, 120) ?? undefined;
 	const artifactLabel = shortString(input.artifactLabel, 120) ?? undefined;
 	const selectionLabel = shortString(input.selectionLabel, 120) ?? undefined;
 	const decisionAt = offset(input.decisionAt) ?? undefined;
@@ -163,6 +166,7 @@ function sanitizeLocation(value: unknown): CollabLocation | null {
 	return {
 		surface: "canvas",
 		...(artifactKind ? { artifactKind } : {}),
+		...(artifactId ? { artifactId } : {}),
 		...(artifactLabel ? { artifactLabel } : {}),
 		...(selectionLabel ? { selectionLabel } : {}),
 		...(chatAt ? { chatAt } : {}),

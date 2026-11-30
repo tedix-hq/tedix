@@ -9,6 +9,7 @@ import {
 	BracketsCurly,
 	ChatCircle,
 	Check,
+	CircleNotch,
 	Code,
 	Copy,
 	Cursor,
