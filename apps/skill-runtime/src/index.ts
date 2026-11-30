@@ -25,6 +25,7 @@ import { registerRunRoutes } from "./routes/run";
 import { registerStatusRoutes } from "./routes/status";
 import { registerLifecycleRoutes } from "./routes/lifecycle";
 import { registerApprovalRoutes } from "./routes/approvals";
+import { registerHistoryPilot } from "./routes/history-pilot";
 
 /**
  * @tedix/skill-runtime
@@ -144,6 +145,7 @@ registerRunRoutes(app);
 registerStatusRoutes(app);
 registerLifecycleRoutes(app);
 registerApprovalRoutes(app);
+registerHistoryPilot(app);
 
 /**
  * Service-binding ingress. Internal callers bind with

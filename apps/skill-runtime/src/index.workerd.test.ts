@@ -100,11 +100,21 @@ import {
 	type SkillRuntimeExportFactories,
 } from "./runner-context";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
+import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { recordArtifactOnceForRun } from "./artifact-immutability";
 
 // Local test persistence for the production ArtifactBridge called by dispatch.
 beforeAll(async () => {
-	await (env as unknown as { DB: D1Database }).DB.exec(
+	const db = (env as unknown as { DB: D1Database }).DB;
+	await db.exec(
 		`CREATE TABLE IF NOT EXISTS skill_run_artifacts (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, path TEXT NOT NULL, mime_type TEXT NOT NULL DEFAULT 'application/json', size_bytes INTEGER NOT NULL DEFAULT 0, content_inline TEXT, content_r2_key TEXT, sha256 TEXT, attempt INTEGER NOT NULL DEFAULT 1, outcome TEXT NOT NULL DEFAULT 'success', created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(run_id,path))`,
+	);
+	await db.exec(
+		`CREATE TABLE IF NOT EXISTS skill_runs(id TEXT PRIMARY KEY,skill_id TEXT,tedi_id TEXT,organization_id TEXT,workflow_instance_id TEXT,params TEXT,status TEXT,error TEXT,started_at TEXT,workflow_source TEXT,workflow_source_hash TEXT,skill_doc TEXT,skill_revision INTEGER,skill_slug TEXT,capability_manifest TEXT,runtime_environment TEXT,created_by TEXT, certification INTEGER DEFAULT 0,work_item_id TEXT,origin_tedi_run_id TEXT,resource_access_envelope TEXT,execution_epoch INTEGER DEFAULT 0,workflow_retired_at TEXT,restart_requested_at TEXT,restart_command_id TEXT,last_reconciled_at TEXT,result TEXT,cost_summary TEXT,completed_at TEXT,paused_at TEXT,sensitive_data_latch TEXT)`,
+	);
+	await db.exec(
+		"CREATE TABLE IF NOT EXISTS skill_workflow_sources(skill_id TEXT NOT NULL, sha256 TEXT NOT NULL, workflow_source TEXT NOT NULL, PRIMARY KEY(skill_id, sha256))",
 	);
 });
 function skillInput(network: boolean): LoadSkillRuntimeInput {
@@ -236,15 +246,10 @@ describe("skill production Loader isolation", () => {
 import {
 	createSkillRun as persistAdmittedRun,
 	loadSkillRunSnapshot,
+	skillRuntimeDb,
 } from "./db";
 it("persists source consent independently of caller params in a real D1 run snapshot", async () => {
 	const db = (env as unknown as { DB: D1Database }).DB;
-	await db.exec(
-		`CREATE TABLE IF NOT EXISTS skill_runs(id TEXT PRIMARY KEY,skill_id TEXT,tedi_id TEXT,organization_id TEXT,workflow_instance_id TEXT,params TEXT,status TEXT,error TEXT,started_at TEXT,workflow_source TEXT,workflow_source_hash TEXT,skill_doc TEXT,skill_revision INTEGER,skill_slug TEXT,capability_manifest TEXT,runtime_environment TEXT,created_by TEXT, certification INTEGER DEFAULT 0,work_item_id TEXT,origin_tedi_run_id TEXT,resource_access_envelope TEXT,execution_epoch INTEGER DEFAULT 0,workflow_retired_at TEXT,restart_requested_at TEXT,restart_command_id TEXT,last_reconciled_at TEXT,result TEXT,cost_summary TEXT,completed_at TEXT,paused_at TEXT,sensitive_data_latch TEXT)`,
-	);
-	await db.exec(
-		"CREATE TABLE IF NOT EXISTS skill_workflow_sources(skill_id TEXT NOT NULL, sha256 TEXT NOT NULL, workflow_source TEXT NOT NULL, PRIMARY KEY(skill_id, sha256))",
-	);
 	const id = crypto.randomUUID();
 	const envelope = {
 		version: 1 as const,
@@ -326,6 +331,91 @@ it("persists source consent independently of caller params in a real D1 run snap
 		_tedixContext: { resourceAccessEnvelope: { version: 1, sources: [] } },
 	});
 });
+
+it("copies and restores one retired run and sealed artifact through the runtime binding", async () => {
+	const { DB, SKILL_ARTIFACTS } = env as unknown as {
+		DB: D1Database;
+		SKILL_ARTIFACTS: R2Bucket;
+	};
+	const runId = crypto.randomUUID();
+	const organizationId = crypto.randomUUID();
+	const tediId = crypto.randomUUID();
+	const path = "epochs/0/effect.json";
+	const workflowSource = "export default {}";
+	await persistAdmittedRun(DB, {
+		runId,
+		skillId: crypto.randomUUID(),
+		tediId,
+		orgId: organizationId,
+		workflowInstanceId: runId,
+		params: { requestId: "effect-1" },
+		workflowSource,
+		runtimeEnvironment: "development",
+	});
+	await recordArtifactOnceForRun(
+		DB,
+		runId,
+		{
+			path,
+			value: { effectId: "effect-1" },
+		},
+		SKILL_ARTIFACTS,
+	);
+	const request = (operation: string, extra: object = {}) =>
+		internal.fetch("https://skill-runtime.tedix.dev/history/pilot", {
+			method: "POST",
+			headers: {
+				"X-Service-Binding": "true",
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				operation,
+				runId,
+				organizationId,
+				tediId,
+				path,
+				executionEpoch: 0,
+				...extra,
+			}),
+		});
+	expect((await request("inspect")).status).toBe(409);
+	await DB.prepare(
+		"UPDATE skill_runs SET status = 'canceled', error = NULL, completed_at = CURRENT_TIMESTAMP, workflow_retired_at = CURRENT_TIMESTAMP WHERE id = ?",
+	)
+		.bind(runId)
+		.run();
+	expect(
+		(await request("inspect", { organizationId: crypto.randomUUID() })).status,
+	).toBe(404);
+	const inspected = await request("inspect");
+	expect(inspected.status).toBe(200);
+	const { sha256 } = await inspected.json<{ sha256: string }>();
+	const key = `skill-run-history/v1/development/${organizationId}/${tediId}/${runId}/0/${sha256}.json`;
+	expect(await SKILL_ARTIFACTS.head(key)).toBeNull();
+	for (const operation of ["copy", "copy"]) {
+		const copied = await request(operation, { sha256 });
+		expect(copied.status).toBe(200);
+		expect(await copied.json()).toEqual({ sha256 });
+	}
+	const saved = await request("read", { sha256 });
+	expect(saved.status).toBe(200);
+	const { backup } = await saved.json<{ backup: string }>();
+	const db = skillRuntimeDb(DB);
+	const run = await getSkillRun(db, runId, organizationId, "development");
+	const artifact = await getRunArtifact(db, { organizationId }, runId, path);
+	expect(run?.workflowSource).toBe(workflowSource);
+	expect(JSON.parse(backup)).toEqual({ version: 1, run, artifact });
+	const artifactObject = await SKILL_ARTIFACTS.get(artifact!.contentR2Key!);
+	expect(await artifactObject?.json()).toEqual({ effectId: "effect-1" });
+
+	await SKILL_ARTIFACTS.delete(key);
+	expect((await request("read", { sha256 })).status).toBe(404);
+	expect((await request("restore", { sha256, backup: "{}" })).status).toBe(409);
+	expect((await request("restore", { sha256, backup })).status).toBe(200);
+	const restored = await request("read", { sha256 });
+	expect(restored.status).toBe(200);
+	expect(await restored.json()).toEqual({ sha256, backup });
+}, 15_000);
 
 it("stores step timeline receipts inline as compact schema 2 with a digest", async () => {
 	const db = (env as unknown as { DB: D1Database }).DB;
