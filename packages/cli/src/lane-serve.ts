@@ -4033,6 +4033,12 @@ export async function existingLaneCommits(
 		return "the checkout has uncommitted changes to tracked files";
 }
 export async function installLaneDependencies(repo: string) {
+	// A repository without a Bun lockfile has nothing this step can install.
+	if (
+		!existsSync(join(repo, "bun.lock")) &&
+		!existsSync(join(repo, "bun.lockb"))
+	)
+		return;
 	await promisify(execFile)("bun", ["install", "--frozen-lockfile"], {
 		cwd: repo,
 		env: laneChildEnv(),
@@ -8767,8 +8773,9 @@ export class LaneDispatcher {
 				);
 				if (branch.success) receipt.localBranchArtifact = branch.data;
 			}
-			if (executor === "devin" && !receipt.repoFree)
-				await this.deps.installDependencies(repo);
+			// Every executor with a checkout gets its dependencies, so a check run
+			// can type-check and test without first asking the person to install.
+			if (!receipt.repoFree) await this.deps.installDependencies(repo);
 			const forceFreshProviderRecovery =
 				executor === "opencode" &&
 				previous?.providerRecovery?.reason === "provider_stall" &&

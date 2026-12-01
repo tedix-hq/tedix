@@ -414,7 +414,7 @@ function fixture({
 				repo.includes(control.preparationGate.itemId)
 			)
 				await control.preparationGate.open;
-			if (executor === "devin") expect(control.installed).toContain(repo);
+			if (repo.endsWith("/repo")) expect(control.installed).toContain(repo);
 			return {
 				thread: {
 					id:
