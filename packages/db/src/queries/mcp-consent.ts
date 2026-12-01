@@ -197,7 +197,7 @@ export async function replaceMcpConsentSelection(
 	return row;
 }
 
-/** Remove one installation, including the legacy fallback and an unactivated candidate. */
+/** Remove one installation and its unactivated candidate. */
 export async function revokeMcpConsentGrant(
 	db: DbQueryClient,
 	key: McpConsentSelectionKey & { revision: string },
@@ -253,19 +253,13 @@ export interface McpConsentGrantResult {
 	selectedTools: string[] | null;
 }
 
-/**
- * The active grant for one signed revision. A selection row that is still
- * active but has no grant row (written before grants existed) counts as that
- * revision's grant; revocation removes both.
- */
+/** The explicit, unexpired grant for one signed revision. */
 export async function getMcpConsentGrant(
 	db: DbQueryClient,
 	key: McpConsentSelectionKey & { revision: string },
 ): Promise<McpConsentGrantResult | null> {
 	const [row] = await buildMcpConsentGrantStatement(db, key);
-	if (!row) return null;
-	const { priority: _priority, ...grant } = row;
-	return grant;
+	return row ?? null;
 }
 
 function buildMcpConsentGrantStatement(
@@ -273,35 +267,30 @@ function buildMcpConsentGrantStatement(
 	key: McpConsentSelectionKey & { revision: string },
 ) {
 	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
-	const mcpConsentSelections = coreTable(db, d1McpConsentSelections);
-	const columns = (
-		table: typeof d1McpConsentGrants | typeof d1McpConsentSelections,
-		priority: number,
-	) => ({
-		priority: (coreStore(db) === "postgres"
-			? sql<number>`${priority}::integer`
-			: sql<number>`${priority}`
-		).as("grant_priority"),
-		appId: sql`${table.appId}`.mapWith(table.appId).as("grant_app_id"),
-		revision: sql`${table.revision}`
-			.mapWith(table.revision)
-			.as("grant_revision"),
-		clientName: sql`${table.clientName}`
-			.mapWith(table.clientName)
-			.as("grant_client_name"),
-		device: sql`${table.device}`.mapWith(table.device).as("grant_device"),
-		selectedTenantIds: sql`${table.selectedTenantIds}`
-			.mapWith(table.selectedTenantIds)
-			.as("grant_selected_tenant_ids"),
-		approvedScopes: sql`${table.approvedScopes}`
-			.mapWith(table.approvedScopes)
-			.as("grant_approved_scopes"),
-		selectedTools: sql`${table.selectedTools}`
-			.mapWith(table.selectedTools)
-			.as("grant_selected_tools"),
-	});
 	return db
-		.select(columns(mcpConsentGrants, 0))
+		.select({
+			appId: sql`${mcpConsentGrants.appId}`
+				.mapWith(mcpConsentGrants.appId)
+				.as("grant_app_id"),
+			revision: sql`${mcpConsentGrants.revision}`
+				.mapWith(mcpConsentGrants.revision)
+				.as("grant_revision"),
+			clientName: sql`${mcpConsentGrants.clientName}`
+				.mapWith(mcpConsentGrants.clientName)
+				.as("grant_client_name"),
+			device: sql`${mcpConsentGrants.device}`
+				.mapWith(mcpConsentGrants.device)
+				.as("grant_device"),
+			selectedTenantIds: sql`${mcpConsentGrants.selectedTenantIds}`
+				.mapWith(mcpConsentGrants.selectedTenantIds)
+				.as("grant_selected_tenant_ids"),
+			approvedScopes: sql`${mcpConsentGrants.approvedScopes}`
+				.mapWith(mcpConsentGrants.approvedScopes)
+				.as("grant_approved_scopes"),
+			selectedTools: sql`${mcpConsentGrants.selectedTools}`
+				.mapWith(mcpConsentGrants.selectedTools)
+				.as("grant_selected_tools"),
+		})
 		.from(mcpConsentGrants)
 		.where(
 			and(
@@ -310,21 +299,6 @@ function buildMcpConsentGrantStatement(
 				grantLiveCondition(db),
 			),
 		)
-		.unionAll(
-			db
-				.select(columns(mcpConsentSelections, 1))
-				.from(mcpConsentSelections)
-				.where(
-					and(
-						eq(mcpConsentSelections.descopeUserId, key.descopeUserId),
-						eq(mcpConsentSelections.mcpServerId, key.mcpServerId),
-						eq(mcpConsentSelections.clientId, key.clientId),
-						eq(mcpConsentSelections.revision, key.revision),
-						eq(mcpConsentSelections.status, "active"),
-					),
-				),
-		)
-		.orderBy(sql`grant_priority`)
 		.limit(1);
 }
 
@@ -712,12 +686,7 @@ export async function stageMcpConsentPending(
 	db: DbQueryClient,
 	input: NewMcpConsentPendingRow,
 ) {
-	const [grants, selection] = await Promise.all([
-		listMcpConsentGrants(db, input),
-		getMcpConsentSelection(db, input),
-	]);
-	const previous =
-		selection?.status === "active" ? [...grants, selection] : grants;
+	const previous = await listMcpConsentGrants(db, input);
 	// A step-up adds permissions without moving authority between organizations
 	// or changing the ceiling of an already-issued installation revision.
 	const approvedScopes = [
@@ -793,29 +762,6 @@ export async function promoteMcpConsentPending(
 		eq(grants.mcpServerId, input.mcpServerId),
 		eq(grants.clientId, input.clientId),
 	);
-	// A latest decision written before grants existed becomes an explicit grant
-	// before the selection row moves on.
-	const preserve = db
-		.insert(grants)
-		.select(
-			db
-				.select({
-					descopeUserId: selections.descopeUserId,
-					mcpServerId: selections.mcpServerId,
-					clientId: selections.clientId,
-					revision: selections.revision,
-					appId: selections.appId,
-					clientName: selections.clientName,
-					device: selections.device,
-					selectedTenantIds: selections.selectedTenantIds,
-					approvedScopes: selections.approvedScopes,
-					selectedTools: selections.selectedTools,
-					createdAt: selections.updatedAt,
-				})
-				.from(selections)
-				.where(and(selectionKey, eq(selections.status, "active"))),
-		)
-		.onConflictDoNothing();
 	const g = alias(grants, "g");
 	const fence = (selection: {
 		revision: SQLWrapper;
@@ -957,7 +903,7 @@ export async function promoteMcpConsentPending(
 	// Sign-ins idle past the TTL are removed instead of pruned by count; an
 	// active installation keeps refreshing last_used_at so it never lapses.
 	const expire = db.delete(grants).where(and(grantKey, grantIdleCondition(db)));
-	const [, rows] = await db.batch([preserve, promote, grant, expire]);
+	const [rows] = await db.batch([promote, grant, expire]);
 	return rows.length === 1;
 }
 

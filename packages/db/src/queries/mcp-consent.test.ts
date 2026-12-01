@@ -250,6 +250,51 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		status: "active" as const,
 		approvedScopes: ["mcp:apps.read", "mcp:work.read"],
 	};
+	it("does not authorize or resurrect selection-only or idle grants", async () => {
+		const { db } = fixture();
+		await db.insert(mcpConsentSelections).values(active);
+		expect(
+			await getMcpConsentGrant(db, { ...key, revision: "old" }),
+		).toBeNull();
+		const staged = await stageMcpConsentPending(db, {
+			...pending,
+			approvedScopes: ["mcp:work.write"],
+		});
+		expect(staged.approvedScopes).toEqual(["mcp:work.write"]);
+		expect(await promoteMcpConsentPending(db, staged)).toBe(true);
+		expect(
+			await getMcpConsentGrant(db, { ...key, revision: "old" }),
+		).toBeNull();
+		expect(
+			await getMcpConsentGrant(db, { ...key, revision: staged.revision }),
+		).toMatchObject({ approvedScopes: ["mcp:work.write"] });
+
+		await db
+			.update(mcpConsentGrants)
+			.set({ createdAt: "2000-01-01T00:00:00.000Z" });
+		expect(
+			await getMcpConsentGrant(db, { ...key, revision: staged.revision }),
+		).toBeNull();
+		expect(
+			await finalizeMcpConsentGrant(
+				db,
+				{ ...key, revision: staged.revision },
+				true,
+			),
+		).toBeNull();
+		const next = await stageMcpConsentPending(db, {
+			...pending,
+			revision: "next",
+			expectedActiveRevision: staged.revision,
+			approvedScopes: ["mcp:apps.read"],
+		});
+		expect(next.approvedScopes).toEqual(["mcp:apps.read"]);
+		expect(await promoteMcpConsentPending(db, next)).toBe(true);
+		expect(
+			await getMcpConsentGrant(db, { ...key, revision: staged.revision }),
+		).toBeNull();
+	});
+
 	it("adds a step-up permission while keeping the earlier installation signed in", async () => {
 		const { db } = fixture();
 		await replaceMcpConsentSelection(db, active);
@@ -481,19 +526,21 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		]);
 		sqlite.exec(GRANTS_MIGRATION);
 		// The other fixture tables already have these current columns.
-		const labels = readFileSync(
-			new URL(
-				"../../drizzle/20261126002804_mcp-consent-sign-in-labels/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		);
-		sqlite.exec(
-			labels
-				.split("--> statement-breakpoint")
-				.filter((statement) => statement.includes("`mcp_consent_grants`"))
-				.join("\n"),
-		);
+		for (const migration of [
+			"20261126002804_mcp-consent-sign-in-labels",
+			"20261201100034_mcp-consent-selected-tools",
+		]) {
+			const statements = readFileSync(
+				new URL(`../../drizzle/${migration}/migration.sql`, import.meta.url),
+				"utf8",
+			);
+			sqlite.exec(
+				statements
+					.split("--> statement-breakpoint")
+					.filter((statement) => statement.includes("`mcp_consent_grants`"))
+					.join("\n"),
+			);
+		}
 		expect(await listMcpConsentGrants(db, key)).toMatchObject([
 			{
 				revision: "old",
@@ -519,21 +566,6 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		).not.toBeNull();
 	});
 
-	it("treats a latest active selection written without a grant row as its grant and preserves it", async () => {
-		const { db } = fixture();
-		// Written by a release that predates grants, after the migration ran.
-		await db.insert(mcpConsentSelections).values(active);
-		expect(
-			await getMcpConsentGrant(db, { ...key, revision: "old" }),
-		).toMatchObject({ revision: "old" });
-		await stageMcpConsentPending(db, pending);
-		expect(await promoteMcpConsentPending(db, pending)).toBe(true);
-		expect(
-			(await listMcpConsentGrants(db, key))
-				.map((grant) => grant.revision)
-				.sort(),
-		).toEqual(["candidate", "old"]);
-	});
 	it("serializes activation against a concurrent revoke and blocks later replay", async () => {
 		const { db } = fixture();
 		await replaceMcpConsentSelection(db, active);

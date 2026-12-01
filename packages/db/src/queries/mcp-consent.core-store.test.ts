@@ -114,6 +114,7 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 			device: "laptop",
 			selectedTenantIds: ["tenant"],
 			approvedScopes: ["mcp:apps.read"],
+			selectedTools: null,
 		});
 		expect(state?.pending).toBeNull();
 		expect(state?.resource).toMatchObject({
