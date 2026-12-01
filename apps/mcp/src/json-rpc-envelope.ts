@@ -8,6 +8,7 @@ import {
 	validateModernProtocolHeaders,
 } from "@tedix/mcp-shared/transport";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import type { ResolvedApp } from "./resolution";
 
 /**
@@ -83,9 +84,10 @@ export async function readJsonRpcEnvelope(
 	request: Request,
 ): Promise<JsonRpcEnvelopeRead> {
 	try {
-		const maxBytes = 4 * 1024 * 1024;
 		const clone = request.clone();
-		if (Number(clone.headers.get("content-length")) > maxBytes) {
+		if (
+			Number(clone.headers.get("content-length")) > MCP_REQUEST_BODY_MAX_BYTES
+		) {
 			return { error: requestBodyTooLargeResponse() };
 		}
 		if (!clone.body) return null;
@@ -97,7 +99,7 @@ export async function readJsonRpcEnvelope(
 				const { done, value } = await reader.read();
 				if (done) break;
 				received += value.byteLength;
-				if (received > maxBytes) {
+				if (received > MCP_REQUEST_BODY_MAX_BYTES) {
 					// Cancelling a cloned (teed) branch can wait for the original
 					// body, which remains unread until routing finishes.
 					void reader.cancel().catch(() => {});
@@ -195,8 +197,7 @@ function requestBodyTooLargeResponse(): Response {
 			id: null,
 			error: {
 				code: -32_000,
-				message:
-					"Payload Too Large: Request body must not exceed 4194304 bytes",
+				message: `Payload Too Large: Request body must not exceed ${MCP_REQUEST_BODY_MAX_BYTES} bytes. For large Output saves, use os.patch_os_output to send smaller changes.`,
 			},
 		}),
 		{ status: 413, headers: { "Content-Type": "application/json" } },

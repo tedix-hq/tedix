@@ -58,6 +58,14 @@ already answered earlier in the run and then fails reports
 `MCP_TOOL_LOST_MID_RUN` with the provider's error (rate limit, timeout or an
 expired tool list), not `MCP_NAMESPACE_UNAVAILABLE`.
 
+### Save large Outputs from a skill
+
+Each MCP request body can be up to 4 MiB (4,194,304 bytes), including the
+JSON-RPC envelope and tool arguments. A stored Output revision can hold up to
+8 MB (8,000,000 bytes) of UTF-8 JSON content, with images stored separately.
+To update a large sheet or other Output, call `env.MCP.os.patch_os_output`
+with only the parts that changed. Keep each patch request within 4 MiB.
+
 ## Run a one-off flow
 
 Create `plan.ts`. The leading `/* tedix */` block is the skill manifest and

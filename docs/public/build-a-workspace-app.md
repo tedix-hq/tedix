@@ -964,6 +964,12 @@ sinceRevision })` returns only what changed since a revision, so an open app
 catches up without reading the whole file again. Outside the browser the same
 save is `patch_os_output`; its description lists the patch operations.
 
+An Output revision can store up to 8 MB (8,000,000 bytes) of UTF-8 JSON content,
+with images stored separately. When saving through MCP, the entire request body,
+including the JSON-RPC envelope and tool arguments, is limited to 4 MiB
+(4,194,304 bytes). Use `os.patch_os_output` to send smaller changes to large
+Outputs and keep each request within that limit.
+
 ### Offer file downloads
 
 To add an **Export** menu to a workspace app, list its formats in

@@ -36,7 +36,9 @@ describe("MCP request body limit", () => {
 			expect(request.bodyUsed).toBe(false);
 			expect(sourceCancelled).toBe(false);
 			expect(await result?.json()).toMatchObject({
-				error: { message: expect.stringContaining("4194304") },
+				error: {
+					message: expect.stringMatching(/4194304.*os\.patch_os_output/),
+				},
 			});
 		} finally {
 			clearTimeout(timer);
