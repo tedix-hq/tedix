@@ -15,6 +15,7 @@ import {
 	normalizeSearchTerms,
 	paginateCatalog,
 	paginateCatalogEntries,
+	compactCatalogDiscoveryResult,
 	scoreCatalogSearch,
 	suggestedCatalogQueries,
 } from "./codemode-discovery";
@@ -40,11 +41,58 @@ function pageEntry(namespace: string, tool: string): CatalogPageEntry {
 }
 
 describe("Code Mode discovery helpers", () => {
+	it("compacts rows to one line without skill adverts, keeping paid notices and access", () => {
+		const paid =
+			"Paid tool: 1 USDC on base. If this call returns payment requirements, return that object directly from code.";
+		const full = {
+			callable: "gmail.send",
+			namespace: "gmail",
+			tool: "send",
+			name: "Send",
+			displayName: "Send",
+			description: `${"Send an email message to one or more recipients. ".repeat(4)} 📋 Skills (proven procedures for this tool): • Reply: answer threads ${paid}`,
+			annotations: { destructiveHint: true },
+			_meta: { "com.tedix/policy": { riskTier: "write" } },
+			organization: "11111111-2222-3333-4444-555555555555",
+			authorized: false,
+			requiredScopes: ["mail.send"],
+			missingScopes: ["mail.send"],
+		};
+		const result = compactCatalogDiscoveryResult(
+			{
+				results: [full],
+				namespaces: { gmail: { send: full } },
+				meta: {
+					pagination: { limit: 1, offset: 0, total: 1 },
+					freshness: { toolCount: 1 },
+					discovery: { mode: "ranked", nearestNamespaces: [] },
+				},
+			},
+			(id) => (id === full.organization ? "acme" : undefined),
+		);
+		expect(result.results).toEqual([
+			{
+				callable: "gmail.send",
+				description: `Send an email message to one or more recipients. ${paid}`,
+				descriptionTruncated: true,
+				authorized: false,
+				missingScopes: ["mail.send"],
+				organization: "acme",
+				destructive: true,
+			},
+		]);
+		expect(result.namespaces.gmail).toEqual({ send: result.results[0] });
+		expect(result.meta).toEqual({
+			pagination: { limit: 1, offset: 0, total: 1 },
+		});
+	});
+
 	it("normalizes search input and search terms", () => {
 		expect(normalizeDiscoverySearchInput("  find skills  ")).toEqual({
 			includeParameters: false,
 			includeOutputSchema: false,
 			includeMetadata: false,
+			detail: "compact",
 			limit: 10,
 			offset: 0,
 			query: "find skills",
@@ -63,6 +111,7 @@ describe("Code Mode discovery helpers", () => {
 			includeParameters: true,
 			includeOutputSchema: false,
 			includeMetadata: false,
+			detail: "compact",
 			limit: 2,
 			offset: 0,
 			query: "list tools",
@@ -70,8 +119,8 @@ describe("Code Mode discovery helpers", () => {
 			organization: "",
 		});
 		expect(
-			normalizeDiscoverySearchInput({ includeMetadata: true }).includeMetadata,
-		).toBe(true);
+			normalizeDiscoverySearchInput({ includeMetadata: true }),
+		).toMatchObject({ includeMetadata: true, detail: "full" });
 		expect(normalizeSearchTerms("List, tools list")).toEqual(["list", "tools"]);
 	});
 
@@ -85,7 +134,7 @@ describe("Code Mode discovery helpers", () => {
 				expect(() => normalizeDiscoverySearchInput(input)).toThrow(`"${key}"`);
 			}
 			expect(() => normalizeDiscoverySearchInput(input)).toThrow(
-				"use { query, namespace, organization, limit, offset, includeParameters, includeOutputSchema, includeMetadata }",
+				"use { query, namespace, organization, limit, offset, includeParameters, includeOutputSchema, includeMetadata, detail }",
 			);
 		},
 	);

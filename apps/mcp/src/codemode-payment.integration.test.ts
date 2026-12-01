@@ -2263,13 +2263,7 @@ describe("Code Mode payment-gated tools", () => {
 			result: {
 				structuredContent: {
 					result: {
-						results: Array<{
-							callable: string;
-							namespace: string;
-							tool: string;
-							name: string;
-							description: string;
-						}>;
+						results: Array<{ callable: string; description: string }>;
 					};
 				};
 			};
@@ -2278,12 +2272,6 @@ describe("Code Mode payment-gated tools", () => {
 			(tool) => tool.callable === "ui.create_view",
 		);
 		expect(createView).toBeDefined();
-		expect(createView).toMatchObject({
-			callable: "ui.create_view",
-			namespace: "ui",
-			tool: "create_view",
-			name: "Create Visual View",
-		});
 		expect(createView?.description).toContain("json-render");
 	});
 
@@ -2307,13 +2295,7 @@ describe("Code Mode payment-gated tools", () => {
 			result: {
 				structuredContent: {
 					result: {
-						results: Array<{
-							callable: string;
-							namespace: string;
-							tool: string;
-							name: string;
-							description: string;
-						}>;
+						results: Array<{ callable: string; description: string }>;
 					};
 				};
 			};
@@ -2321,12 +2303,7 @@ describe("Code Mode payment-gated tools", () => {
 		const createHealthSweep = body.result.structuredContent.result.results.find(
 			(tool) => tool.callable === "ui.create_health_sweep",
 		);
-		expect(createHealthSweep).toMatchObject({
-			callable: "ui.create_health_sweep",
-			namespace: "ui",
-			tool: "create_health_sweep",
-			name: "Create Health Sweep",
-		});
+		expect(createHealthSweep).toBeDefined();
 	});
 
 	it("renders multi-provider health sweeps as a single json-render view", async () => {

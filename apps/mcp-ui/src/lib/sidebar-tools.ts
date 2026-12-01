@@ -24,7 +24,7 @@ export async function resolveSidebarTool(
 	tool: string,
 	options: { readOnly?: boolean } = {},
 ): Promise<string> {
-	const query = { query: tool, organization, limit: 100 };
+	const query = { query: tool, organization, limit: 100, detail: "full" };
 	const result = codeResult(
 		await call("code", {
 			code: `async () => { const result = await discover.search(${codeModeLiteral(query)}); const rows = Array.isArray(result) ? result : result.results; return rows.filter(row => row.tool === ${codeModeLiteral(tool)} && row.organization === ${codeModeLiteral(organization)}).map(row => ({ callable: row.callable, tool: row.tool, organization: row.organization, authorized: row.authorized, annotations: { readOnlyHint: row.annotations?.readOnlyHint } })); }`,

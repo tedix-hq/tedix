@@ -109,6 +109,7 @@ export function codeModeDiscoveryParams(
 	const input = {
 		query,
 		includeParameters: true,
+		detail: "full",
 		limit: MAX_DISCOVERY_RESULTS * 4,
 	};
 	return {

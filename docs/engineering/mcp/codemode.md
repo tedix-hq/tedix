@@ -91,6 +91,13 @@ score deducts points for missing output schemas and records their tool names in
 
 Contract (`buildCatalogProvider`):
 
+- `discover.search` rows are compact by default: `callable`, a one-line
+  description, `authorized` (with `missingScopes` when false), the
+  organization slug and `destructive: true` when set; `meta` keeps
+  `pagination`, plus nearest namespaces only when nothing matched.
+  `detail: "full"` (implied by `includeMetadata`) returns full rows with
+  labels, annotations, organization IDs and `meta.freshness`. Native
+  catalog clients get full rows by default.
 - Rows omit schemas unless requested; schema-bearing searches without a
   `limit` use a smaller default. Truncated descriptions keep a trailing
   `Paid tool:` notice.
@@ -100,8 +107,9 @@ Contract (`buildCatalogProvider`):
   `evaluateMcpToolScopeAuthorization`, the same seam dispatch uses
   (`requiredScopes`, `missingScopes`). Discovery reports authorization; it
   does not grant it.
-- `schemaFreshness` per row and `meta.freshness.catalogBuiltAt` distinguish a
-  stale D1 row from a stale discovery surface.
+- With `includeMetadata: true`, `schemaFreshness` per row and
+  `meta.freshness.catalogBuiltAt` distinguish a stale D1 row from a stale
+  discovery surface.
 - Equivalent tedi-owned workflow tools collapse into one row with
   `equivalentTediOwners`; call the canonical callable unless targeting a tedi.
 - For ambiguous tenant queries a model judgment may permute at most twelve

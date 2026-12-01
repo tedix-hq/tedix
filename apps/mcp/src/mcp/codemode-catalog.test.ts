@@ -136,9 +136,11 @@ async function runSearch(
 	>;
 	const exec = tools.search?.execute;
 	if (!exec) throw new Error("discover.search not registered");
+	// Catalog semantics are asserted on full rows; compact rows have their own case.
 	const result = (await exec({
 		query,
 		limit,
+		detail: "full",
 		...extra,
 	})) as CatalogSearchResult;
 	return result;
@@ -1624,8 +1626,11 @@ describe("discover.search on a multi-organization surface", () => {
 			{ execute: (input: unknown) => Promise<unknown> }
 		>;
 		expect(await tools.search?.execute("list")).toEqual(
-			await runSearch(provider, "list", 10),
+			await runSearch(provider, "list", 10, { detail: "compact" }),
 		);
+		await expect(
+			runSearch(provider, "list", 5, { detail: "brief" }),
+		).rejects.toThrow('invalid argument "detail"');
 	});
 
 	it("exposes organization only on mounted rows and filters exact slug or id before paging", async () => {
@@ -1671,6 +1676,19 @@ describe("discover.search on a multi-organization surface", () => {
 		expect(
 			all.results.find((row) => row.namespace === "local"),
 		).not.toHaveProperty("organization");
+		// The default row names the organization by the slug that search and
+		// tool calls accept, and drops labels, annotations and catalog meta.
+		const compact = await runSearch(provider, "list records", 50, {
+			detail: "compact",
+		});
+		const alpha = compact.results.find(
+			(row) => row.callable === "alpha.list_records",
+		);
+		expect(alpha).toMatchObject({ organization: "alpha" });
+		for (const key of ["namespace", "tool", "name", "displayName", "_meta"])
+			expect(alpha).not.toHaveProperty(key);
+		expect(alpha).toHaveProperty("authorized");
+		expect(Object.keys(compact.meta)).toEqual(["pagination"]);
 		for (const query of ["", "list records"]) {
 			for (const organization of ["org-beta", "beta", "beta-unified"]) {
 				const result = await runSearch(provider, query, 1, { organization });

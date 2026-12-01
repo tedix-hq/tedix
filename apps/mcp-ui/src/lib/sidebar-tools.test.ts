@@ -109,6 +109,7 @@ it("keeps discovery query, exact tool and organization filters inside literals",
 							query: hostile,
 							organization: hostile,
 							limit: 100,
+							detail: "full",
 						});
 						return [
 							match,
