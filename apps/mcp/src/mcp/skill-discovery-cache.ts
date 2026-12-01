@@ -61,6 +61,7 @@ export async function getCachedOrgSkillDiscovery(input: {
 		input.apiClient.skills.listByOrg({
 			visibility: "org",
 			summary: true,
+			excludeDrafts: true,
 			limit: 200,
 		});
 	// An unresolved identity must never populate a shared organization bucket.

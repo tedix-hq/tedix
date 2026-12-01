@@ -613,11 +613,14 @@ export const skillsListByOrg = authedSkills.listByOrg
 			domainId,
 			tediId: input.tediId,
 		});
+		// Only a deliberate read or use should keep a draft alive.
 		await markRowsRead(
 			context.db,
 			orgId,
 			"skill",
-			page.entries.map((entry) => entry.id),
+			page.entries
+				.filter((entry) => entry.lifecycleState !== "draft")
+				.map((entry) => entry.id),
 		);
 		return {
 			...page,

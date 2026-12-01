@@ -196,7 +196,11 @@ const skillDiscoveryRowsCache = new WeakMap<
 	Promise<SkillDiscoveryRow[]>
 >();
 
-const SKILL_DISCOVERY_HIDDEN_LIFECYCLES = new Set(["stale", "archived"]);
+const SKILL_DISCOVERY_HIDDEN_LIFECYCLES = new Set([
+	"draft",
+	"stale",
+	"archived",
+]);
 
 function getSkillDiscoveryRows(
 	serverCtx: ServerContext,

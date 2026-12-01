@@ -13,12 +13,17 @@ import {
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
 import { projects } from "@tedix/db/schema/projects";
+import { readMarks } from "@tedix/db/schema/read-marks";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { skillsGetForMcp, skillsImprove } from "./cognitive-skill-catalog";
+import {
+	skillsGetForMcp,
+	skillsImprove,
+	skillsListByOrg,
+} from "./cognitive-skill-catalog";
 
 const ORG_ID = "org-fixture";
 const CTO_TEDI_ID = "tedi-cto";
@@ -35,6 +40,7 @@ function fixture() {
 			projects,
 			osWorkspaces,
 			osWorkspaceResources,
+			readMarks,
 			tedis,
 		),
 	);
@@ -54,7 +60,11 @@ function fixture() {
 	const facade = createD1Facade(sqlite);
 	const tedi = (tediId: string) =>
 		createRouterClient(
-			{ getForMcp: skillsGetForMcp, improve: skillsImprove },
+			{
+				getForMcp: skillsGetForMcp,
+				improve: skillsImprove,
+				listByOrg: skillsListByOrg,
+			},
 			{
 				context: {
 					db: createDbClient(facade) as BaseContext["db"],
@@ -96,6 +106,33 @@ describe("skills.getForMcp", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
+});
+
+it("lists drafts without renewing their TTL and marks a directly loaded draft", async () => {
+	const { tedi, sqlite } = fixture();
+	sqlite.exec(`
+		INSERT INTO skill_entries (id, organization_id, slug, title, content, visibility, lifecycle_state)
+		VALUES ('org-draft', 'org-fixture', 'draft-intake', 'Draft intake', '# Draft intake', 'org', 'draft'),
+		       ('org-active', 'org-fixture', 'active-intake', 'Active intake', '# Active intake', 'org', 'active')
+	`);
+	const client = tedi(CTO_TEDI_ID);
+	const marks = sqlite.prepare(
+		"SELECT row_id FROM read_marks WHERE kind = 'skill' ORDER BY row_id",
+	);
+
+	const library = await client.listByOrg({ visibility: "org", summary: true });
+	expect(library.entries.map((entry) => entry.id).sort()).toEqual([
+		"org-active",
+		"org-draft",
+	]);
+	expect(marks.all()).toEqual([{ row_id: "org-active" }]);
+
+	const draft = await client.getForMcp({ slug: "draft-intake" });
+	expect(draft.entry?.id).toBe("org-draft");
+	expect(marks.all()).toEqual([
+		{ row_id: "org-active" },
+		{ row_id: "org-draft" },
+	]);
 });
 
 describe("skills.improve title-only edits", () => {

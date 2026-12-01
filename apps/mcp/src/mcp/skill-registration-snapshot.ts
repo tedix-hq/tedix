@@ -200,9 +200,7 @@ async function populateSkillIndexFromD1(
 	// frontmatter name as the SEP requires).
 	// Only reviewed skills reach MCP hosts: drafts are one-off records (flow.run
 	// automations, probes) that hosts such as Claude Code would load into their
-	// skill list. Drafts are filtered in the query, not here, because
-	// listByOrg marks every returned row as read and a read resets the draft
-	// TTL — serving drafts here kept flow-ephemeral drafts from ever expiring.
+	// skill list. Filter drafts in the query so they don't fill the limited page.
 	// Stale/archived lifecycle states stay off the host surface too.
 	const ORG_SKILL_HIDDEN_LIFECYCLES = new Set(["stale", "archived"]);
 	try {

@@ -1090,8 +1090,14 @@ describe("progressive disclosure (namespace filter, description budget, schema p
 								successCount: 0,
 								lifecycleState: "archived",
 							},
+							{
+								id: "s3",
+								slug: "draft-measurement-loop",
+								title: "Draft measurement loop",
+								lifecycleState: "draft",
+							},
 						],
-						total: 2,
+						total: 3,
 					})),
 				},
 			},
@@ -1116,12 +1122,9 @@ describe("progressive disclosure (namespace filter, description budget, schema p
 		await runSearch(freshRequest, "measurement loop", 10);
 		expect(ctx.apiClient.skills.listByOrg).toHaveBeenCalledTimes(1);
 
-		// Archived skills never enumerate.
 		expect(
-			catalogToolEntries(results).some(
-				(row) => row.slug === "retired-procedure",
-			),
-		).toBe(false);
+			catalogToolEntries(results).filter((row) => row.kind === "skill"),
+		).toEqual([skillRow]);
 
 		// Namespace-filtered search stays tools-only.
 		const filtered = await runSearch(provider, "measurement loop", 10, {

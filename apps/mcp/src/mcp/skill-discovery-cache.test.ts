@@ -44,6 +44,7 @@ it("coalesces concurrent discovery across requests, partitions organizations, an
 	expect(listByOrg).toHaveBeenCalledWith({
 		visibility: "org",
 		summary: true,
+		excludeDrafts: true,
 		limit: 200,
 	});
 	await getCachedOrgSkillDiscovery({ ...input, orgId: crypto.randomUUID() });
