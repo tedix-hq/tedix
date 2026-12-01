@@ -1,9 +1,10 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordWorkRelationEdges } from "../decision-graph-writers";
 import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
+import { anyIds, jsonParameter } from "../../core-store/dialect";
 import { decisionEdges } from "../../schema/decision-graph";
 import { getWorkItemById, lifecycleEventInsert } from "./crud";
+import { dependencyBlocks } from "./dependency-readiness";
 import { WorkFactoryError, type WorkActor } from "./factory-state";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
@@ -88,6 +89,47 @@ export async function queryWorkItemBlockers(
 			),
 		)
 		.orderBy(asc(items.createdAt));
+}
+
+export function listActiveWorkItemBlockers(
+	db: DbQueryClient,
+	orgId: string,
+	workItemIds: readonly string[],
+) {
+	const items = coreTable(db, workItems);
+	const relations = coreTable(db, workItemRelations);
+	return db
+		.select({
+			workItemId: relations.toWorkItemId,
+			id: items.id,
+			title: items.title,
+		})
+		.from(relations)
+		.innerJoin(
+			items,
+			and(
+				eq(items.id, relations.fromWorkItemId),
+				eq(items.orgId, relations.orgId),
+			),
+		)
+		.where(
+			and(
+				eq(relations.orgId, orgId),
+				anyIds(db, relations.toWorkItemId, workItemIds),
+				eq(relations.relationType, "blocks"),
+				dependencyBlocks(
+					db,
+					{
+						orgId: relations.orgId,
+						fromId: relations.fromWorkItemId,
+						toId: relations.toWorkItemId,
+						metadata: relations.metadata,
+					},
+					items,
+				),
+			),
+		)
+		.orderBy(asc(items.createdAt), asc(items.id));
 }
 
 export async function findWorkItemsBlockedBy(

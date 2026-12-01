@@ -1,4 +1,5 @@
 import { coreTable } from "../../core-store/client";
+import { anyIds } from "../../core-store/dialect";
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
@@ -368,6 +369,25 @@ export async function listWorkCasesForWorkItem(
 		.orderBy(desc(workCases.createdAt), desc(workCases.id))
 		.limit(100);
 	return rows.map((row) => row.workCase);
+}
+
+export function listWorkItemEpicMemberships(
+	db: DbQueryClient,
+	orgId: string,
+	workItemIds: readonly string[],
+) {
+	const links = coreTable(db, d1WorkCaseItems);
+	const epics = coreTable(db, d1WorkCases);
+	return db
+		.select({ workItemId: links.workItemId, id: epics.id, title: epics.title })
+		.from(links)
+		.innerJoin(
+			epics,
+			and(eq(epics.id, links.caseId), eq(epics.orgId, links.orgId)),
+		)
+		.where(
+			and(eq(links.orgId, orgId), anyIds(db, links.workItemId, workItemIds)),
+		);
 }
 
 export async function linkWorkItemToCase(

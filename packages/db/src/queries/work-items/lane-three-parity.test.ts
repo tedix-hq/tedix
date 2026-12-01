@@ -17,8 +17,10 @@ import {
 	listWorkCases,
 	linkWorkItemToCase,
 	detachWorkItemFromCase,
+	listWorkItemEpicMemberships,
 	updateWorkCase,
 } from "./cases";
+import { listActiveWorkItemBlockers } from "./relations";
 import {
 	listContinuityScopes,
 	readStallRecoveryPage,
@@ -804,6 +806,17 @@ for (const store of ["d1", "postgres"] as const)
 			]);
 			expect(new Set(inherited.map((row) => row.id)).size).toBe(2);
 			expect(
+				await listWorkItemEpicMemberships(db, "orchard", [child.id]),
+			).toEqual(
+				expect.arrayContaining(
+					["child-case-a", "child-case-b"].map((id) => ({
+						workItemId: child.id,
+						id,
+						title: id,
+					})),
+				),
+			);
+			expect(
 				await db
 					.select()
 					.from(coreTable(db, workItemRelations))
@@ -921,6 +934,11 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			expect((await readiness(following)).state).toBe("ready");
 			expect((await readiness(destructive)).state).toBe("dependencies_blocked");
+			expect(
+				await listActiveWorkItemBlockers(db, orgId, [following, destructive]),
+			).toEqual([
+				{ workItemId: destructive, id: workItemId, title: workItemId },
+			]);
 			await expect(admit(destructive, nextAt)).rejects.toThrow();
 			await admit(following, nextAt);
 			await start(following, nextAt);

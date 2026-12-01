@@ -13,7 +13,7 @@ import {
 	WorkCaseSchema,
 	isLaneReadyExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
-import { withAuthorization } from "../../orpc";
+import { AUTHZ, withAuthorization } from "../../orpc";
 import {
 	defaultAccountableOwner,
 	externalAgentWorkCreator,
@@ -36,7 +36,10 @@ import {
 	tombstoneMissingSources,
 } from "@tedix/db/queries/work-item-sources";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
-import { listWorkCasesForWorkItem } from "@tedix/db/queries/work-items/cases";
+import {
+	listWorkCasesForWorkItem,
+	listWorkItemEpicMemberships,
+} from "@tedix/db/queries/work-items/cases";
 import {
 	listLiveWorkAttemptHolders,
 	listLatestWorkAttemptSummaries,
@@ -54,7 +57,10 @@ import {
 	WorkItemProjectError,
 	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
-import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
+import {
+	listActiveWorkItemBlockers,
+	listWorkItemRelations,
+} from "@tedix/db/queries/work-items/relations";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	prepareFactoryCycle,
@@ -343,7 +349,25 @@ export const createProcedure = authOs.create.handler(
 	},
 );
 
-export const listProcedure = authOs.list.handler(async ({ input, context }) => {
+function groupWorkItemRelationships(
+	rows: readonly { workItemId: string; id: string; title: string }[],
+) {
+	const grouped = new Map<string, { id: string; title: string }[]>();
+	for (const { workItemId, id, title } of rows) {
+		const group = grouped.get(workItemId) ?? [];
+		group.push({ id, title });
+		grouped.set(workItemId, group);
+	}
+	return grouped;
+}
+
+const workList = authOs.list.use((options, input, done) =>
+	input?.includeRelationships
+		? AUTHZ.messagingRead(options, input, done)
+		: options.next(),
+);
+
+export const listProcedure = workList.handler(async ({ input, context }) => {
 	const orgId = requireOrgId(context);
 	const limit = input?.limit ?? 50;
 	const offset = input?.offset ?? 0;
@@ -378,17 +402,44 @@ export const listProcedure = authOs.list.handler(async ({ input, context }) => {
 	// see listLiveWorkAttemptHolders for why a join here is a D1 hazard. A row
 	// with no live Attempt gets an explicit null so "nobody holds this" is
 	// distinguishable from "this server does not report holders".
-	const [holders, latest] = await Promise.all([
+	const workItemIds = data.map((item) => item.id);
+	const includeRelationships =
+		input?.includeRelationships && workItemIds.length > 0;
+	const [holders, latest, epicRows, blockerRows] = await Promise.all([
 		listLiveWorkAttemptHolders(context.db, { orgId }),
 		listLatestWorkAttemptSummaries(context.db, {
 			orgId,
-			workItemIds: data.map((item) => item.id),
+			workItemIds,
 			includeDelivery: input?.includeDelivery,
 		}),
+		includeRelationships
+			? listWorkItemEpicMemberships(context.db, orgId, workItemIds)
+			: [],
+		includeRelationships
+			? listActiveWorkItemBlockers(
+					context.db,
+					orgId,
+					data
+						.filter(
+							(item) =>
+								item.disposition === "proposed" ||
+								item.disposition === "accepted",
+						)
+						.map((item) => item.id),
+				)
+			: [],
 	]);
+	const epics = groupWorkItemRelationships(epicRows);
+	const blockers = groupWorkItemRelationships(blockerRows);
 	return {
 		data: data.map((item) => ({
 			...item,
+			...(includeRelationships
+				? {
+						epics: epics.get(item.id) ?? [],
+						blockers: blockers.get(item.id) ?? [],
+					}
+				: {}),
 			activeAttempt: holders.get(String(item.id)) ?? null,
 			latestAttempt: latest.get(item.id) ?? null,
 			reviewExecutorId: item.reviewWorkItemId

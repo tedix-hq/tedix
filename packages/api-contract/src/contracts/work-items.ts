@@ -182,6 +182,8 @@ const JsonRecordSchema = z.record(z.string(), z.unknown());
  * `null` means there is no canonical Attempt.
  */
 export const WorkItemListRowSchema = WorkItemSchema.extend({
+	epics: z.array(WorkCaseSchema.pick({ id: true, title: true })).optional(),
+	blockers: z.array(WorkItemSchema.pick({ id: true, title: true })).optional(),
 	reviewExecutorId: z.string().nullable().optional(),
 	latestAttempt: WorkAttemptSummarySchema.nullable().describe(
 		"Latest canonical Attempt summary. Null means no Attempt. A succeeded Attempt is not Work completion.",
@@ -328,6 +330,12 @@ export const workItemsContract = oc
 							),
 						dispatchReadyOnly: z.boolean().optional(),
 						includeDelivery: z.boolean().optional(),
+						includeRelationships: z
+							.boolean()
+							.optional()
+							.describe(
+								"Include epic memberships and active dependency blockers on each row.",
+							),
 						workKind: WorkItemKindSchema.optional(),
 						objectiveId: z.uuid().optional(),
 						workClass: WorkItemClassSchema.optional(),

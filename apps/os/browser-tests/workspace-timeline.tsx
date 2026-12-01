@@ -4,13 +4,14 @@ import { WorkspaceWorkPanel } from "../src/components/workspace-work-panel";
 import {
 	workspaceWorkProjectsQueryOptions,
 	projectListQueryOptions,
-	workGraphItemsQueryOptions,
+	workspaceWorkItemsQueryOptions,
 	workCaseListQueryOptions,
 	projectActiveAttemptsQueryOptions,
 } from "../src/lib/os-query-options";
 import "../src/styles.css";
 
-const dark = new URLSearchParams(location.search).get("theme") === "dark";
+const params = new URLSearchParams(location.search);
+const dark = params.get("theme") === "dark";
 document.documentElement.classList.toggle("dark", dark);
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 const client = new QueryClient({
@@ -24,9 +25,41 @@ client.setQueryData(projectListQueryOptions(100).queryKey, {
 	data: [{ id: "project", name: "Supplier review", key: "SUP" }],
 	pagination: { total: 1, limit: 100, offset: 0, hasMore: false },
 });
-client.setQueryData(
-	workGraphItemsQueryOptions({ projectId: "project" }, 100).queryKey,
-	{
+if (params.has("large")) {
+	const items = Array.from({ length: 151 }, (_, index) => ({
+		id: `item-${index}`,
+		title: `Project work ${index}`,
+		projectId: "project",
+		disposition: "accepted",
+		priority: "normal",
+		startAt: null,
+		epics:
+			index === 150
+				? [{ id: "launch", title: "Supplier launch" }]
+				: index === 0
+					? [{ id: "review", title: "Supplier review" }]
+					: [],
+		blockers:
+			index === 150
+				? [{ id: "external-blocker", title: "Approve supplier agreement" }]
+				: [],
+	}));
+	for (const offset of [0, 100]) {
+		client.setQueryData(
+			workspaceWorkItemsQueryOptions("project", offset).queryKey,
+			{
+				data: items.slice(offset, offset + 100),
+				pagination: {
+					total: items.length,
+					limit: 100,
+					offset,
+					hasMore: offset === 0,
+				},
+			},
+		);
+	}
+} else
+	client.setQueryData(workspaceWorkItemsQueryOptions("project").queryKey, {
 		data: [
 			{
 				id: "scheduled",
@@ -57,8 +90,7 @@ client.setQueryData(
 			version: 1,
 		})),
 		pagination: { total: 3, limit: 100, offset: 0, hasMore: false },
-	},
-);
+	});
 client.setQueryData(
 	workCaseListQueryOptions({ projectId: "project", limit: 50 }).queryKey,
 	{ data: [], nextCursor: null },

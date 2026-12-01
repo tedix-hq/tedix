@@ -46,7 +46,8 @@ import {
 	projectListQueryOptions,
 	projectActiveAttemptsQueryOptions,
 	workCaseListQueryOptions,
-	workGraphItemsQueryOptions,
+	WORKSPACE_WORK_PAGE_SIZE,
+	workspaceWorkItemsQueryOptions,
 	workspaceWorkProjectsQueryOptions,
 	osQuery,
 } from "@/lib/os-query-options";
@@ -225,6 +226,8 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 	const links = useQuery(workspaceWorkProjectsQueryOptions(workspaceId));
 	const projects = useQuery(projectListQueryOptions(100));
 	const [projectId, setProjectId] = useState("all");
+	const [epicId, setEpicId] = useState("all");
+	const [boardGrouping, setBoardGrouping] = useState("status");
 	const [view, setView] = useState<WorkView>("list");
 	const [search, setSearch] = useState("");
 	const [status, setStatus] = useState("all");
@@ -264,19 +267,53 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 	const effectiveProjectId = linked.some((link) => link.projectId === projectId)
 		? projectId
 		: "all";
-	const hasFilters =
-		effectiveProjectId !== "all" || status !== "all" || search.trim() !== "";
 	const visibleIds = linked
 		.filter(
 			(link) =>
 				effectiveProjectId === "all" || link.projectId === effectiveProjectId,
 		)
 		.map((link) => link.projectId);
-	const itemQueries = useQueries({
-		queries: visibleIds.map((id) =>
-			workGraphItemsQueryOptions({ projectId: id }, 100),
-		),
+	const firstPages = useQueries({
+		queries: visibleIds.map((id) => workspaceWorkItemsQueryOptions(id)),
 	});
+	const laterPages = useQueries({
+		queries: visibleIds.flatMap((id, index) => {
+			const total = firstPages[index]?.data?.pagination.total ?? 0;
+			return Array.from(
+				{
+					length: Math.max(0, Math.ceil(total / WORKSPACE_WORK_PAGE_SIZE) - 1),
+				},
+				(_, page) =>
+					workspaceWorkItemsQueryOptions(
+						id,
+						(page + 1) * WORKSPACE_WORK_PAGE_SIZE,
+					),
+			);
+		}),
+	});
+	const itemQueries = [...firstPages, ...laterPages];
+	const allItems = [
+		...new Map(
+			itemQueries
+				.flatMap((query) => query.data?.data ?? [])
+				.map((item) => [item.id, item]),
+		).values(),
+	];
+	const epics = [
+		...new Map(
+			allItems
+				.flatMap((item) => item.epics ?? [])
+				.map((epic) => [epic.id, epic]),
+		).values(),
+	].sort((a, b) => a.title.localeCompare(b.title));
+	const effectiveEpicId = epics.some((epic) => epic.id === epicId)
+		? epicId
+		: "all";
+	const hasFilters =
+		effectiveProjectId !== "all" ||
+		effectiveEpicId !== "all" ||
+		status !== "all" ||
+		search.trim() !== "";
 	const epicQueries = useQueries({
 		queries: visibleIds.map((id) =>
 			workCaseListQueryOptions({ projectId: id, limit: 50 }),
@@ -285,20 +322,25 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 	// An open epic with a target date is the dated checkpoint on the timeline.
 	const datedEpics = epicQueries
 		.flatMap((query) => query.data?.data ?? [])
-		.filter((epic) => epic.targetResolutionAt && epic.stage !== "closed");
+		.filter(
+			(epic) =>
+				epic.targetResolutionAt &&
+				epic.stage !== "closed" &&
+				(effectiveEpicId === "all" || epic.id === effectiveEpicId),
+		);
 	const attemptQueries = useQueries({
 		queries: visibleIds.map(projectActiveAttemptsQueryOptions),
 	});
 	const attempts = attemptQueries.flatMap(
 		(query) => query.data?.data.map((entry) => entry.attempt) ?? [],
 	);
-	const allItems = itemQueries.flatMap((query) => query.data?.data ?? []);
+	const searchTerm = search.trim().toLocaleLowerCase();
 	const work = allItems.filter(
 		(item) =>
+			(effectiveEpicId === "all" ||
+				item.epics?.some((epic) => epic.id === effectiveEpicId)) &&
 			(status === "all" || workProgress(item, attempts) === status) &&
-			item.title
-				.toLocaleLowerCase()
-				.includes(search.trim().toLocaleLowerCase()),
+			item.title.toLocaleLowerCase().includes(searchTerm),
 	);
 	const projectName = (id: string | null) =>
 		knownProjects.find((project) => project.id === id)?.name ??
@@ -372,12 +414,42 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 		},
 	});
 	const removingTotal = removing
-		? itemQueries[visibleIds.indexOf(removing.id)]?.data?.pagination.total
+		? firstPages[visibleIds.indexOf(removing.id)]?.data?.pagination.total
 		: undefined;
 	const groups = STATUSES.map((disposition) => ({
 		disposition,
 		items: work.filter((item) => workProgress(item, attempts) === disposition),
 	}));
+	const boardGroups =
+		boardGrouping === "epic"
+			? [
+					...epics
+						.filter(
+							(epic) =>
+								effectiveEpicId === "all" || epic.id === effectiveEpicId,
+						)
+						.map((epic) => ({
+							id: epic.id,
+							title: epic.title,
+							items: work.filter((item) =>
+								item.epics?.some((membership) => membership.id === epic.id),
+							),
+						})),
+					...(effectiveEpicId === "all"
+						? [
+								{
+									id: "none",
+									title: "No epic",
+									items: work.filter((item) => !item.epics?.length),
+								},
+							]
+						: []),
+				]
+			: groups.map((group) => ({
+					id: group.disposition,
+					title: label(group.disposition),
+					items: group.items,
+				}));
 	const scheduled = work.filter(
 		(item) => item.startAt && Number.isFinite(Date.parse(item.startAt)),
 	);
@@ -440,13 +512,25 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 					<Picker
 						name="Work project"
 						value={effectiveProjectId}
-						onChange={setProjectId}
+						onChange={(id) => {
+							setProjectId(id);
+							setEpicId("all");
+						}}
 						options={[
 							{ value: "all", label: "All projects" },
 							...linked.map((link) => ({
 								value: link.projectId,
 								label: projectName(link.projectId),
 							})),
+						]}
+					/>
+					<Picker
+						name="Work epic"
+						value={effectiveEpicId}
+						onChange={setEpicId}
+						options={[
+							{ value: "all", label: "All epics" },
+							...epics.map((epic) => ({ value: epic.id, label: epic.title })),
 						]}
 					/>
 					<SegmentedControl
@@ -475,14 +559,25 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 						]}
 					/>
 					{view === "board" ? (
-						<Button
-							size="sm"
-							variant="ghost"
-							aria-pressed={hideEmpty}
-							onClick={() => setHideEmpty(!hideEmpty)}
-						>
-							{hideEmpty ? "Show empty groups" : "Hide empty groups"}
-						</Button>
+						<>
+							<Picker
+								name="Board grouping"
+								value={boardGrouping}
+								onChange={setBoardGrouping}
+								options={[
+									{ value: "status", label: "Group by status" },
+									{ value: "epic", label: "Group by epic" },
+								]}
+							/>
+							<Button
+								size="sm"
+								variant="ghost"
+								aria-pressed={hideEmpty}
+								onClick={() => setHideEmpty(!hideEmpty)}
+							>
+								{hideEmpty ? "Show empty groups" : "Hide empty groups"}
+							</Button>
+						</>
 					) : null}
 				</div>
 			</WorkspacePaneHeader>
@@ -539,6 +634,7 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 								variant="outline"
 								onClick={() => {
 									setProjectId("all");
+									setEpicId("all");
 									setStatus("all");
 									setSearch("");
 								}}
@@ -573,16 +669,16 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 						))
 				) : view === "board" ? (
 					<div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:overflow-x-auto sm:pb-3">
-						{groups
+						{boardGroups
 							.filter((group) => !hideEmpty || group.items.length)
 							.map((group) => (
 								<section
-									key={group.disposition}
+									key={group.id}
 									className="min-w-0 w-full sm:w-72 sm:shrink-0"
-									aria-label={label(group.disposition)}
+									aria-label={group.title}
 								>
-									<SectionTitle className="mb-3">
-										{label(group.disposition)}{" "}
+									<SectionTitle className="mb-3 [overflow-wrap:anywhere]">
+										{group.title}{" "}
 										<Text
 											as="span"
 											role="label"
@@ -597,6 +693,21 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 											<Card key={item.id} size="sm">
 												<CardContent className="grid gap-3">
 													<ItemLink item={item} />
+													{item.blockers?.map((blocker) => (
+														<Text
+															key={blocker.id}
+															role="caption"
+															tone="secondary"
+														>
+															Blocked by{" "}
+															<Link
+																href={`/work/items/${blocker.id}`}
+																className="[overflow-wrap:anywhere]"
+															>
+																{blocker.title}
+															</Link>
+														</Text>
+													))}
 													<div className="flex items-center justify-between gap-2">
 														<Text role="label" tone="secondary">
 															{label(item.priority)}
@@ -746,16 +857,6 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 						) : null}
 					</>
 				)}
-				{itemQueries.some(
-					(query) =>
-						(query.data?.pagination.total ?? 0) >
-						(query.data?.data.length ?? 0),
-				) ? (
-					<Text role="caption" tone="secondary">
-						Showing the first 100 items per project.{" "}
-						<Link href="/work?view=items">Open Work for the full list</Link>.
-					</Text>
-				) : null}
 			</div>
 			<Dialog open={manage} onOpenChange={setManage}>
 				<DialogContent>

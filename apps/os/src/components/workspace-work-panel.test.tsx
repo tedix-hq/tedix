@@ -9,7 +9,7 @@ import {
 	projectListQueryOptions,
 	projectActiveAttemptsQueryOptions,
 	workCaseListQueryOptions,
-	workGraphItemsQueryOptions,
+	workspaceWorkItemsQueryOptions,
 	workspaceWorkProjectsQueryOptions,
 } from "@/lib/os-query-options";
 
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 	listProjects: vi.fn(),
 	getProject: vi.fn(),
 	listLinks: vi.fn(),
+	listItems: vi.fn(),
 	attachProject: vi.fn(),
 	removeProject: vi.fn(),
 }));
@@ -24,7 +25,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		projects: { list: mocks.listProjects, get: mocks.getProject },
 		workItems: {
-			list: vi.fn(),
+			list: mocks.listItems,
 			listCases: vi.fn(),
 			listAttemptProjection: vi.fn(),
 		},
@@ -155,26 +156,23 @@ async function renderPanel(
 		pagination: { total: 3, limit: 100, offset: 0, hasMore: false },
 	});
 	for (const id of ["finance", "operations"]) {
-		queryClient.setQueryData(
-			workGraphItemsQueryOptions({ projectId: id }, 100).queryKey,
-			{
-				data: [
-					{
-						...baseItem,
-						id: `${id}-item`,
-						title: `${id} task`,
-						projectId: id,
-						disposition: terminal ? "completed" : "proposed",
-						priority: "high",
-						startAt: scheduled ? "2026-10-24T00:00:00.000Z" : null,
-						durationDays: scheduled ? 3 : null,
-						latestAttempt: null,
-						version: 1,
-					},
-				],
-				pagination: { total: 1, limit: 100, offset: 0, hasMore: false },
-			},
-		);
+		queryClient.setQueryData(workspaceWorkItemsQueryOptions(id).queryKey, {
+			data: [
+				{
+					...baseItem,
+					id: `${id}-item`,
+					title: `${id} task`,
+					projectId: id,
+					disposition: terminal ? "completed" : "proposed",
+					priority: "high",
+					startAt: scheduled ? "2026-10-24T00:00:00.000Z" : null,
+					durationDays: scheduled ? 3 : null,
+					latestAttempt: null,
+					version: 1,
+				},
+			],
+			pagination: { total: 1, limit: 100, offset: 0, hasMore: false },
+		});
 		queryClient.setQueryData(
 			workCaseListQueryOptions({ projectId: id, limit: 50 }).queryKey,
 			{
@@ -238,6 +236,50 @@ async function enterSearch(value: string, label = "Search projects") {
 }
 
 describe("Workspace work", () => {
+	it("loads the remaining project pages and renders their items in List and Board", async () => {
+		const items = Array.from({ length: 151 }, (_, index) => ({
+			...baseItem,
+			id: `finance-${index}`,
+			title: `Finance task ${index}`,
+			projectId: "finance",
+			latestAttempt: null,
+		}));
+		const page = (offset: number) => ({
+			data: items.slice(offset, offset + 100),
+			pagination: {
+				total: items.length,
+				limit: 100,
+				offset,
+				hasMore: offset + 100 < items.length,
+			},
+		});
+		mocks.listItems.mockImplementation(({ offset }) =>
+			Promise.resolve(page(offset)),
+		);
+		const host = await renderPanel(false, false, (client) => {
+			client.setQueryData(
+				workspaceWorkItemsQueryOptions("finance").queryKey,
+				page(0),
+			);
+		});
+		const itemLinks = () =>
+			host.querySelectorAll('a[href^="/work/items/finance-"]');
+		await act(async () => {
+			await vi.waitFor(() => expect(itemLinks()).toHaveLength(151));
+		});
+		expect(mocks.listItems).toHaveBeenCalledWith(
+			{
+				projectId: "finance",
+				offset: 100,
+				limit: 100,
+				includeRelationships: true,
+			},
+			expect.anything(),
+		);
+		await act(async () => button("Board").click());
+		expect(itemLinks()).toHaveLength(151);
+	});
+
 	it("restores work from the filtered empty state", async () => {
 		const host = await renderPanel();
 		await enterSearch("unmatched", "Search work");
