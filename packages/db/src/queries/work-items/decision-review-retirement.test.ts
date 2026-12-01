@@ -227,7 +227,7 @@ it("retires legacy reviews explicitly without crossing tenants or closing protec
 	}
 });
 
-it("agent dismissal only closes the review, with a version fence and actual actor receipt", async () => {
+it("agent dismissal closes the review and original, with a version fence and actual actor receipt", async () => {
 	const { sqlite, db } = fixture();
 	try {
 		const dismiss = {
@@ -261,7 +261,7 @@ it("agent dismissal only closes the review, with a version fence and actual acto
 			sqlite
 				.prepare("SELECT status FROM work_interactions WHERE id='original'")
 				.get(),
-		).toMatchObject({ status: "open" });
+		).toMatchObject({ status: "cancelled" });
 		expect(
 			sqlite
 				.prepare("SELECT count(*) AS n FROM work_interaction_responses")
@@ -272,33 +272,137 @@ it("agent dismissal only closes the review, with a version fence and actual acto
 	}
 });
 
-it("rolls back retirement when its audit receipt fails", async () => {
-	const { sqlite, db } = fixture();
-	try {
-		sqlite.exec(
-			"CREATE TRIGGER reject_retirement BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'receipt unavailable'); END",
-		);
-		await expect(
-			retireDecisionReviews(db, {
+it.each(["answer", "dismiss"])(
+	"rolls back %s and original retirement when its audit receipt fails",
+	async (mode) => {
+		const { sqlite, db } = fixture();
+		try {
+			sqlite.exec(
+				"CREATE TRIGGER reject_retirement BEFORE INSERT ON audit_events WHEN NEW.action='decision.superseded' BEGIN SELECT RAISE(ABORT,'receipt unavailable'); END",
+			);
+			await expect(
+				mode === "answer"
+					? respondToWorkInteraction(db, {
+							id: "failed-answer",
+							orgId: "org",
+							interactionId: "review",
+							expectedVersion: 1,
+							responder: { type: "user", id: "person" },
+							responseKind: "answer",
+							body: "Reviewed",
+							resolvesRequest: true,
+							now,
+						})
+					: retireDecisionReviews(db, {
+							orgId: "org",
+							now,
+							dismiss: {
+								id: "review",
+								version: 1,
+								actorType: "external_agent",
+								actorId: "executor",
+								note: "Close review",
+							},
+						}),
+			).rejects.toThrow();
+			expect(
+				sqlite
+					.prepare(
+						"SELECT status,version FROM work_interactions WHERE id='review'",
+					)
+					.get(),
+			).toMatchObject({ status: "open", version: 1 });
+			expect(
+				sqlite
+					.prepare(
+						"SELECT status,version FROM work_interactions WHERE id='original'",
+					)
+					.get(),
+			).toMatchObject({ status: "open", version: 1 });
+		} finally {
+			sqlite.close();
+		}
+	},
+);
+
+it.each(["answer", "legacy resolved", "legacy dismissed"])(
+	"hides superseded originals after %s without hiding pending or foreign reviews",
+	async (mode) => {
+		const { sqlite, db, add } = fixture();
+		const inbox = () =>
+			listWorkInteractionInbox(db, {
 				orgId: "org",
+				targetType: "user",
+				targetId: "person",
+				states: ["open"],
+				observedAt: now,
+			});
+		try {
+			expect((await inbox()).data.map((r) => r.request.id)).toContain(
+				"original",
+			);
+			add("foreign-review", "foreign");
+			await respondToWorkInteraction(db, {
+				id: "foreign-answer",
+				orgId: "foreign",
+				interactionId: "foreign-review",
+				expectedVersion: 1,
+				responder: { type: "user", id: "person" },
+				responseKind: "answer",
+				body: "Reviewed",
+				resolvesRequest: true,
 				now,
-				dismiss: {
-					id: "review",
-					version: 1,
-					actorType: "external_agent",
-					actorId: "executor",
-					note: "Close review",
-				},
-			}),
-		).rejects.toThrow();
-		expect(
-			sqlite
-				.prepare(
-					"SELECT status,version FROM work_interactions WHERE id='review'",
-				)
-				.get(),
-		).toMatchObject({ status: "open", version: 1 });
-	} finally {
-		sqlite.close();
-	}
-});
+			});
+			expect((await inbox()).data.map((r) => r.request.id)).toContain(
+				"original",
+			);
+			if (mode === "answer") {
+				await respondToWorkInteraction(db, {
+					id: "review-answer",
+					orgId: "org",
+					interactionId: "review",
+					expectedVersion: 1,
+					responder: { type: "user", id: "person" },
+					responseKind: "answer",
+					body: "Reviewed",
+					resolvesRequest: true,
+					now,
+				});
+				expect(
+					sqlite
+						.prepare(
+							"SELECT status,version FROM work_interactions WHERE id='original'",
+						)
+						.get(),
+				).toMatchObject({ status: "cancelled", version: 2 });
+				expect(
+					sqlite
+						.prepare(
+							"SELECT metadata FROM audit_events WHERE resource_id='original' AND action='decision.superseded'",
+						)
+						.get(),
+				).toMatchObject({ metadata: expect.stringContaining("superseded") });
+			} else if (mode === "legacy resolved") {
+				// Replay the old response write, before superseded-original retirement existed.
+				sqlite
+					.prepare(`INSERT INTO work_interaction_responses
+					(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
+					VALUES ('legacy-answer','org','review',2,'legacy-fence','user','person','Reviewed','answer',1,?)`)
+					.run(now);
+			} else {
+				await cancelWorkInteraction(db, {
+					orgId: "org",
+					interactionId: "review",
+					expectedVersion: 1,
+					actor: { type: "system", id: "tedix" },
+					now,
+				});
+			}
+			expect((await inbox()).data.map((r) => r.request.id)).not.toContain(
+				"original",
+			);
+		} finally {
+			sqlite.close();
+		}
+	},
+);

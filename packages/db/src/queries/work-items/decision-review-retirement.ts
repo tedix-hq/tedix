@@ -7,7 +7,7 @@ import {
 	jsonRead,
 } from "../../core-store/dialect";
 import { interactionColumns, interactionAuditTime } from "./interaction-store";
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, sql, type SQL } from "drizzle-orm";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import type { DbQueryClient } from "../../query-client";
 
@@ -77,12 +77,14 @@ export async function retireDecisionReviews(
 		if (!rows.length) break;
 		after = rows[rows.length - 1]!.id;
 		const statements = [];
+		const retirementIndexes: number[] = [];
 		for (const row of rows) {
 			if (!isFactsChangedReview(row)) continue;
 			const fence = crypto.randomUUID();
 			const reason = p.dismiss
 				? "review_dismissed"
 				: "earlier_decision_or_work_closed";
+			retirementIndexes.push(statements.length);
 			statements.push(
 				db
 					.update(workInteractions)
@@ -135,16 +137,94 @@ export async function retireDecisionReviews(
 						),
 				),
 			);
+			if (p.dismiss)
+				statements.push(
+					...buildSupersededDecisionStatements(
+						db,
+						{
+							orgId: p.orgId,
+							originalId: String(row.metadata.replacesDecisionId),
+							reviewId: row.id,
+							now: p.now,
+							actorId: p.dismiss.actorId,
+							actorType: p.dismiss.actorType,
+						},
+						sql`EXISTS (SELECT 1 FROM work_interactions review WHERE review.org_id=${p.orgId} AND review.id=${row.id} AND review.status='cancelled' AND review.resolution_fence=${fence})`,
+					),
+				);
 		}
 		if (statements.length) {
 			const results = await db.batch(
 				statements as [(typeof statements)[number], ...typeof statements],
 			);
-			for (let index = 0; index < results.length; index += 2) {
+			for (const index of retirementIndexes) {
 				const closed = results[index];
 				if (Array.isArray(closed)) retired += closed.length;
 			}
 		}
 	}
 	return retired;
+}
+
+/** Compose with the review write; only that write's fence permits retirement. */
+export function buildSupersededDecisionStatements(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		originalId: string;
+		reviewId: string;
+		now: string;
+		actorId: string;
+		actorType: string;
+	},
+	reviewClosed: SQL,
+) {
+	const interactions = coreTable(db, d1WorkInteractions);
+	const audit = auditWriteTable(db);
+	const fence = crypto.randomUUID();
+	return [
+		db
+			.update(interactions)
+			.set({
+				status: "cancelled",
+				cancelledAt: p.now,
+				resolutionFence: fence,
+				version: sql`${interactions.version}+1`,
+			})
+			.where(
+				and(
+					eq(interactions.orgId, p.orgId),
+					eq(interactions.id, p.originalId),
+					eq(interactions.status, "open"),
+					reviewClosed,
+				),
+			),
+		db.insert(audit).select(
+			db
+				.select({
+					id: sql<string>`${fence}`.as("id"),
+					organizationId: interactions.orgId,
+					actorId: sql<string>`${p.actorId}`.as("actor_id"),
+					actorType: sql<string>`${p.actorType}`.as("actor_type"),
+					action: sql<string>`'decision.superseded'`.as("action"),
+					resourceType: sql<string>`'work_interaction'`.as("resource_type"),
+					resourceId: interactions.id,
+					metadata:
+						sql<string>`${jsonParameter(db, { reviewId: p.reviewId, note: "This decision was superseded and its changed facts reviewed; no original action was approved." })}`.as(
+							"metadata",
+						),
+					timestamp: sql<number>`${interactionAuditTime(db, p.now)}`.as(
+						"timestamp",
+					),
+				})
+				.from(interactions)
+				.where(
+					and(
+						eq(interactions.orgId, p.orgId),
+						eq(interactions.id, p.originalId),
+						eq(interactions.resolutionFence, fence),
+					),
+				),
+		),
+	] as const;
 }

@@ -1,3 +1,4 @@
+import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import {
 	auditWriteTable,
 	auditReadColumns,
@@ -26,7 +27,10 @@ import { advancePlatformCronCheckpoint } from "../platform-cron-executions";
 import { WorkInteractionConditionSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { buildWorkDecisionContinuationStatement } from "./comments";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { retireDecisionReviews } from "./decision-review-retirement";
+import {
+	buildSupersededDecisionStatements,
+	retireDecisionReviews,
+} from "./decision-review-retirement";
 import {
 	decisionSourcesCurrent,
 	DECISION_SOURCE_CHANGED,
@@ -1135,6 +1139,20 @@ export async function respondToWorkInteraction(
 	try {
 		const [responses] = await db.batch([
 			responseInsert,
+			...(resolvesRequest && isFactsChangedReview(request)
+				? buildSupersededDecisionStatements(
+						db,
+						{
+							orgId: p.orgId,
+							originalId: String(request.metadata.replacesDecisionId),
+							reviewId: request.id,
+							now: p.now,
+							actorId: p.responder.id,
+							actorType: p.responder.type,
+						},
+						sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND r.resolution_fence=${resolutionFence} AND r.resolves_request=${booleanValue(db, true)})`,
+					)
+				: []),
 			...((resolvesRequest || effectReceipt?.status === "started") &&
 			request.metadata.delegatedApproval &&
 			p.responder.type !== "user"
@@ -2492,6 +2510,13 @@ export async function listWorkInteractionInbox(
 						? sql`${jsonRead(db, workInteractions.metadata, ["schema"])} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} 'tedix.decision-capture.v1'`
 						: undefined,
 					sql`(${workInteractions.status}<>'open' OR NOT ${staleLaneReminder(db, p.observedAt)})`,
+					sql`(${workInteractions.status}<>'open' OR ${workInteractions.id} NOT IN (
+						SELECT ${jsonRead(db, sql`review.metadata`, ["replacesDecisionId"])} FROM work_interactions review
+						WHERE review.org_id=${p.orgId}
+						AND ${jsonRead(db, sql`review.metadata`, ["replacesDecisionId"])} IS NOT NULL
+						AND ${jsonRead(db, sql`review.metadata`, ["decisionDeck", "classId"])}='decision-facts-changed'
+						AND review.kind='question' AND review.creator_type='system' AND review.creator_id='tedix'
+						AND review.status IN ('resolved','cancelled')))`,
 					p.subjectSearch
 						? containsText(
 								db,
