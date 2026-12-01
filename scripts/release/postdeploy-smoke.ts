@@ -29,11 +29,22 @@
  *     [--mcp-url <gateway>/mcp --organization <uuid> [--principal <uuid>]] \
  *     [--session-key <harness:id>] [--report <file>]
  *
- * Without --mcp-url only the health checks run. Exits 1 when a check fails.
+ * Ship can run the two Connect probes separately from the workload checks:
+ *   bun scripts/release/postdeploy-smoke.ts --connect-url <Connect MCP URL> \
+ *     --report <file>
+ * Supply TEDIX_CONNECT_SMOKE_BEARER_TOKEN and TEDIX_CONNECT_SMOKE_ORGANIZATION
+ * from deployment configuration. Use a current OAuth access token for a
+ * dedicated member who has already granted access to the smoke organization.
+ *
+ * Exits 1 when a check fails.
  */
 
 import { writeFileSync } from "node:fs";
 import { McpNativeBootstrapSchema } from "../../packages/api-contract/src/schemas/mcp-native-transport.ts";
+import {
+	bindModernMcpRequest,
+	MCP_MODERN_PROTOCOL_VERSION,
+} from "../../packages/mcp-shared/src/protocol.ts";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /** Must equal TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE in @tedix/auth (tested). */
@@ -43,6 +54,7 @@ export const WORK_LIST_CALLABLE = "work.list_work_item_cli_rows";
 export const SMOKE_SCOPES = ["mcp:work.read", "mcp:observe.read"];
 const DEFAULT_SESSION_KEY = "github-actions:tedix-postdeploy-smoke";
 const CALL_TIMEOUT_MS = 30_000;
+const CONNECT_TIMEOUT_MS = 5_000;
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -66,15 +78,17 @@ export interface SmokeOptions {
 	expectedShas?: Record<string, string>;
 	shaFields?: Record<string, string>;
 	mcpUrl?: string;
+	connectUrl?: string;
 	organization?: string;
 	principal?: string;
 	sessionKey: string;
 	report?: string;
 }
 
-function message(error: unknown): string {
+function message(error: unknown, secret?: string): string {
 	const text = error instanceof Error ? error.message : String(error);
-	return text.replace(/\s+/g, " ").slice(0, 500);
+	const redacted = secret ? text.replaceAll(secret, "[redacted]") : text;
+	return redacted.replace(/\s+/g, " ").slice(0, 500);
 }
 
 /** Transport and credential failures cannot justify reverting product code. */
@@ -118,6 +132,7 @@ export function parseArgs(argv: string[]): SmokeOptions {
 		i++;
 		if (flag === "--health") options.health.push(value);
 		else if (flag === "--mcp-url") options.mcpUrl = value;
+		else if (flag === "--connect-url") options.connectUrl = value;
 		else if (flag === "--organization") options.organization = value;
 		else if (flag === "--principal") options.principal = value;
 		else if (flag === "--session-key") options.sessionKey = value;
@@ -135,8 +150,14 @@ export function parseArgs(argv: string[]): SmokeOptions {
 	}
 	if (options.mcpUrl && !options.organization)
 		throw new Error("--mcp-url needs --organization");
-	if (!options.health.length && !options.mcpUrl)
-		throw new Error("Nothing to check: pass --health and/or --mcp-url");
+	if (options.connectUrl && (options.health.length || options.mcpUrl))
+		throw new Error(
+			"--connect-url runs separately from --health and --mcp-url",
+		);
+	if (!options.health.length && !options.mcpUrl && !options.connectUrl)
+		throw new Error(
+			"Nothing to check: pass --health, --mcp-url or --connect-url",
+		);
 	for (const [flag, entries] of [
 		["--health-sha", options.expectedShas],
 		["--health-sha-field", options.shaFields],
@@ -270,6 +291,7 @@ export function checkDiscover(value: unknown) {
 async function timed(
 	name: string,
 	run: () => Promise<string>,
+	secret?: string,
 ): Promise<CheckResult> {
 	const started = Date.now();
 	try {
@@ -286,7 +308,7 @@ async function timed(
 			name,
 			ok: false,
 			ms: Date.now() - started,
-			detail: message(error),
+			detail: message(error, secret),
 			failureClass: failureClass(error, name),
 		};
 	}
@@ -317,6 +339,110 @@ export async function checkHealth(
 			}),
 		),
 	);
+}
+
+function connectError(value: unknown): string {
+	if (typeof value === "string") return value;
+	if (!isRecord(value)) return "";
+	return [value.error, value.reason, value.message]
+		.filter((part): part is string => typeof part === "string" && !!part)
+		.join(": ");
+}
+
+export async function checkConnect(
+	url: string,
+	env: Record<string, string | undefined>,
+	fetchFn: FetchLike = fetch,
+): Promise<CheckResult[]> {
+	const token = env.TEDIX_CONNECT_SMOKE_BEARER_TOKEN?.trim();
+	const organization = env.TEDIX_CONNECT_SMOKE_ORGANIZATION?.trim();
+	const probe = (name: string, run: () => Promise<string>) =>
+		timed(name, run, token);
+
+	async function request(method: string, args: Record<string, unknown> = {}) {
+		if (!token || !organization)
+			throw new Error(
+				"Connect smoke needs a member access token and organization",
+			);
+		const endpoint = new URL(url);
+		if (
+			endpoint.protocol !== "https:" ||
+			endpoint.username ||
+			endpoint.password
+		)
+			throw new Error(
+				"Connect smoke needs an HTTPS MCP URL without credentials",
+			);
+		const { params, headers } = bindModernMcpRequest(method, args, {
+			clientName: "tedix postdeploy smoke",
+		});
+		const signal = AbortSignal.timeout(CONNECT_TIMEOUT_MS);
+		const response = await fetchFn(endpoint, {
+			method: "POST",
+			redirect: "manual",
+			headers: {
+				...headers,
+				Accept: "application/json",
+				"Content-Type": "application/json",
+				Authorization: `Bearer ${token}`,
+				"X-Tedix-Organization": organization,
+				"Cache-Control": "no-store",
+			},
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+			signal,
+		});
+		const body: unknown = await response.json().catch(() => {
+			signal.throwIfAborted();
+			return null;
+		});
+		if (!response.ok) {
+			const detail = connectError(body);
+			throw new Error(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+		}
+		if (!isRecord(body) || body.jsonrpc !== "2.0" || body.id !== 1)
+			throw new Error("Invalid MCP response");
+		if ("error" in body)
+			throw new Error(connectError(body.error) || "MCP request failed");
+		if (!isRecord(body.result)) throw new Error("Missing MCP result");
+		return body.result;
+	}
+
+	return Promise.all([
+		probe("Connect sign-in (verifyMultiOrgMcpGrant)", async () => {
+			const result = await request("server/discover");
+			if (
+				!Array.isArray(result.supportedVersions) ||
+				!result.supportedVersions.includes(MCP_MODERN_PROTOCOL_VERSION)
+			)
+				throw new Error("Connect did not return protocol discovery");
+			return "member grant accepted";
+		}),
+		probe("Code Mode (code)", async () => {
+			const result = await request("tools/call", {
+				name: "code",
+				arguments: { code: "async () => 41 + 1" },
+			});
+			const output = result.structuredContent;
+			if (result.isError === true) {
+				const content = Array.isArray(result.content)
+					? result.content[0]
+					: null;
+				throw new Error(
+					connectError(output) ||
+						(isRecord(content) && typeof content.text === "string"
+							? content.text
+							: "Code Mode returned an error"),
+				);
+			}
+			if (
+				result.resultType !== "complete" ||
+				!isRecord(output) ||
+				output.result !== 42
+			)
+				throw new Error("Code Mode did not return 42");
+			return "returned 42";
+		}),
+	]);
 }
 
 /** Read-only gateway checks; a failed bootstrap skips the checks that need it. */
@@ -503,6 +629,7 @@ export async function runSmoke(
 	options: SmokeOptions,
 	env: Record<string, string | undefined> = process.env,
 ): Promise<CheckResult[]> {
+	if (options.connectUrl) return checkConnect(options.connectUrl, env);
 	const results = await checkHealth(
 		options.health,
 		fetch,

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE } from "../../packages/auth/src/workload-identity";
+import { MCP_MODERN_PROTOCOL_VERSION } from "../../packages/mcp-shared/src/protocol";
 import {
 	checkBootstrap,
+	checkConnect,
 	checkGateway,
 	checkHealth,
 	exchangeWorkloadCredential,
@@ -129,6 +131,79 @@ describe("parseArgs", () => {
 		expect(() => parseArgs(["--nope", "x"])).toThrow("Unknown option");
 	});
 });
+
+test.each([false, true])(
+	"Connect sends both smoke calls once (failing: %s)",
+	async (failing) => {
+		const options = parseArgs(["--connect-url", MCP_URL]);
+		const token = "example-member-credential".repeat(30);
+		const calls: { method: string; args: unknown; tool: string | null }[] = [];
+		const results = await checkConnect(
+			options.connectUrl!,
+			{
+				TEDIX_CONNECT_SMOKE_BEARER_TOKEN: token,
+				TEDIX_CONNECT_SMOKE_ORGANIZATION: ORG,
+			},
+			async (url, init) => {
+				const headers = new Headers(init?.headers);
+				expect(String(url)).toBe(MCP_URL);
+				expect(init?.redirect).toBe("manual");
+				expect(headers.get("Authorization")).toBe(`Bearer ${token}`);
+				expect(headers.get("X-Tedix-Organization")).toBe(ORG);
+				expect(headers.get("MCP-Protocol-Version")).toBe(
+					MCP_MODERN_PROTOCOL_VERSION,
+				);
+				const { id, method, params } = JSON.parse(String(init?.body));
+				expect(headers.get("Mcp-Method")).toBe(method);
+				calls.push({
+					method,
+					args: params.arguments,
+					tool: headers.get("Mcp-Name"),
+				});
+				if (failing && method === "server/discover")
+					return Response.json(
+						{
+							error: "human_mcp_grant_unavailable",
+							reason: "grant_check_failed",
+						},
+						{ status: 503 },
+					);
+				const result =
+					method === "server/discover"
+						? { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] }
+						: failing
+							? {
+									isError: true,
+									structuredContent: { error: `sandbox unavailable: ${token}` },
+								}
+							: { resultType: "complete", structuredContent: { result: 42 } };
+				return Response.json({ jsonrpc: "2.0", id, result });
+			},
+		);
+		expect(calls).toEqual([
+			{ method: "server/discover", args: undefined, tool: null },
+			{
+				method: "tools/call",
+				args: { code: "async () => 41 + 1" },
+				tool: "code",
+			},
+		]);
+		expect(results).toMatchObject([
+			{
+				name: "Connect sign-in (verifyMultiOrgMcpGrant)",
+				ok: !failing,
+				detail: failing
+					? "HTTP 503: human_mcp_grant_unavailable: grant_check_failed"
+					: "member grant accepted",
+			},
+			{
+				name: "Code Mode (code)",
+				ok: !failing,
+				detail: failing ? "sandbox unavailable: [redacted]" : "returned 42",
+			},
+		]);
+	},
+);
 
 describe("health", () => {
 	test("needs 200 and an ok status when one is reported", () => {
