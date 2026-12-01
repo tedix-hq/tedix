@@ -62,4 +62,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261201105932_mcp-consent-selected-tools",
 	"20261201132305_shared_approval_policy",
 	"20261201182341_organization_storage_deletion",
+	"20261201220635_drop_tedi_devices",
 ];

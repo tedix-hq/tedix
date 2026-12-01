@@ -110,12 +110,10 @@ export * from "./tedi-sessions";
 export type {
 	NewTedi,
 	NewTediCustomDomain,
-	NewTediDevice,
 	NewTediRuntimeSnapshot,
 	NewTediUsageEvent,
 	Tedi,
 	TediCustomDomain,
-	TediDevice,
 	TediRuntimeSnapshot,
 	TediUsageEvent,
 } from "./tedis";

@@ -1496,10 +1496,6 @@ export const relations = defineRelations(schema, (r) => ({
 			from: r.tedis.workspaceTemplateSetId,
 			to: r.workspaceTemplateSets.id,
 		}),
-		devices: r.many.tediDevices({
-			from: r.tedis.id,
-			to: r.tediDevices.tediId,
-		}),
 		customDomains: r.many.tediCustomDomains({
 			from: r.tedis.id,
 			to: r.tediCustomDomains.tediId,
@@ -1603,13 +1599,6 @@ export const relations = defineRelations(schema, (r) => ({
 	tediCustomDomains: {
 		tedi: r.one.tedis({
 			from: r.tediCustomDomains.tediId,
-			to: r.tedis.id,
-		}),
-	},
-
-	tediDevices: {
-		tedi: r.one.tedis({
-			from: r.tediDevices.tediId,
 			to: r.tedis.id,
 		}),
 	},

@@ -80,9 +80,6 @@ export const MCP_CAPABILITY_PROFILE_VALUES = [
 export type McpCapabilityProfile =
 	(typeof MCP_CAPABILITY_PROFILE_VALUES)[number];
 
-export const DEVICE_STATUS_VALUES = ["pending", "paired", "revoked"] as const;
-export type DeviceStatus = (typeof DEVICE_STATUS_VALUES)[number];
-
 // =============================================================================
 // JSON METADATA INTERFACES
 // =============================================================================
@@ -468,37 +465,6 @@ export const tediCustomDomains = sqliteTable(
 
 export type TediCustomDomain = typeof tediCustomDomains.$inferSelect;
 export type NewTediCustomDomain = typeof tediCustomDomains.$inferInsert;
-
-// =============================================================================
-// TEDI DEVICES TABLE
-// =============================================================================
-
-export const tediDevices = sqliteTable(
-	"tedi_devices",
-	{
-		id: text("id").primaryKey(),
-
-		tediId: text("tedi_id")
-			.notNull()
-			.references(() => tedis.id, { onDelete: "cascade" }),
-
-		deviceId: text("device_id").notNull(),
-		displayName: text("display_name"),
-		platform: text("platform"),
-		channel: text("channel"), // telegram | signal | voice | webchat
-		status: text("status", {
-			enum: [...DEVICE_STATUS_VALUES],
-		}).default("pending"),
-
-		pairedAt: text("paired_at"),
-		revokedAt: text("revoked_at"),
-		createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`),
-	},
-	(table) => [index("idx_tedi_devices_status").on(table.tediId, table.status)],
-);
-
-export type TediDevice = typeof tediDevices.$inferSelect;
-export type NewTediDevice = typeof tediDevices.$inferInsert;
 
 // =============================================================================
 // TEDI RUNTIME PROJECTION TABLES

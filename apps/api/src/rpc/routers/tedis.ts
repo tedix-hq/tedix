@@ -62,11 +62,6 @@ import {
 	updateTediProcedure,
 } from "./tedis/update";
 import {
-	approveDeviceProcedure,
-	listDevices,
-	revokeDeviceProcedure,
-} from "./tedis/devices";
-import {
 	addCustomDomainProcedure,
 	listCustomDomains,
 	removeCustomDomainProcedure,
@@ -168,9 +163,6 @@ export const tedisContractRouter = tedisOs.router({
 	testChannelToken: testChannelTokenProcedure,
 	validateChannelToken: validateChannelTokenProcedure,
 	updateChannelConfig: updateChannelConfigProcedure,
-	listDevices,
-	approveDevice: approveDeviceProcedure,
-	revokeDevice: revokeDeviceProcedure,
 	initiateAppConnection: initiateAppConnectionProcedure,
 	sendMessage: sendMessageProcedure,
 	createEmbeddedSession: createEmbeddedSessionProcedure,

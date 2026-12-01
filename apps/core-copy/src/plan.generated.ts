@@ -5069,24 +5069,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
-		"table": "tedi_devices",
-		"keys": [
-			"id"
-		],
-		"columns": {
-			"id": "value",
-			"tedi_id": "value",
-			"device_id": "value",
-			"display_name": "value",
-			"platform": "value",
-			"channel": "value",
-			"status": "value",
-			"paired_at": "value",
-			"revoked_at": "value",
-			"created_at": "value"
-		}
-	},
-	{
 		"table": "tedi_email_addresses",
 		"keys": [
 			"id"

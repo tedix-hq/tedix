@@ -37,9 +37,6 @@ export const RuntimeStatusSchema = z.enum([
 ]);
 export type RuntimeStatus = z.infer<typeof RuntimeStatusSchema>;
 
-export const DeviceStatusSchema = z.enum(["pending", "paired", "revoked"]);
-export type DeviceStatus = z.infer<typeof DeviceStatusSchema>;
-
 // =============================================================================
 // GOVERNANCE CONFIG SCHEMAS
 // =============================================================================
@@ -374,19 +371,6 @@ export const TediSchema = z
 	})
 	.passthrough();
 export type TediType = z.infer<typeof TediSchema>;
-
-export const TediDeviceSchema = z.object({
-	id: z.uuid(),
-	tediId: z.uuid().nullable().optional(),
-	deviceId: z.string().nullable().optional(),
-	displayName: z.string().nullable(),
-	platform: z.string().nullable(),
-	channel: z.string().nullable(),
-	status: DeviceStatusSchema,
-	pairedAt: z.string().nullable(),
-	createdAt: z.string().nullable(),
-});
-export type TediDeviceType = z.infer<typeof TediDeviceSchema>;
 
 // =============================================================================
 // INPUT SCHEMAS
@@ -934,12 +918,6 @@ export const TediCronSyncResponseSchema = z.object({
 	}),
 });
 export type TediCronSyncResponse = z.infer<typeof TediCronSyncResponseSchema>;
-
-export const TediDeviceListSchema = z.object({
-	pending: z.array(TediDeviceSchema),
-	paired: z.array(TediDeviceSchema),
-});
-export type TediDeviceList = z.infer<typeof TediDeviceListSchema>;
 
 export const TediChannelGroupConfigSchema = z.object({
 	groupPolicy: z.enum(["open", "allowlist", "disabled"]).optional(),

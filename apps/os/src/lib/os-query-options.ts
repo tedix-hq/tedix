@@ -1443,9 +1443,6 @@ export const tediRuntimeStatusQueryOptions = (tediId: string) =>
 export const tediSecretsQueryOptions = (tediId: string) =>
 	osQuery.tediSecrets.list.queryOptions({ input: { tediId } });
 
-export const tediDevicesQueryOptions = (tediId: string) =>
-	osQuery.tedis.listDevices.queryOptions({ input: { tediId } });
-
 export const tediDomainsQueryOptions = (tediId: string) =>
 	osQuery.tedis.listCustomDomains.queryOptions({ input: { tediId } });
 

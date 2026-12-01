@@ -42,12 +42,10 @@ import {
 	type RuntimeState,
 	type Tedi,
 	type TediCustomDomain,
-	type TediDevice,
 	type TediRuntimeSnapshot,
 	type TediStatus,
 	type TediUsageEvent,
 	tediCustomDomains,
-	tediDevices,
 	tediRuntimeLeases,
 	tediRuntimeSnapshots,
 	tedis,
@@ -570,74 +568,6 @@ export async function updateTediHeartbeat(
 					: sql`1 = 1`,
 			),
 		);
-}
-
-// ============================================================================
-// Device Operations
-// ============================================================================
-
-/**
- * List devices for a tedi, grouped by status
- */
-export async function getDevicesByTedi(
-	db: DbClient,
-	tediId: string,
-): Promise<{ pending: TediDevice[]; paired: TediDevice[] }> {
-	const devices = await db
-		.select()
-		.from(tediDevices)
-		.where(eq(tediDevices.tediId, tediId));
-
-	return {
-		pending: devices.filter((d) => d.status === "pending"),
-		paired: devices.filter((d) => d.status === "paired"),
-	};
-}
-
-/**
- * Get a device by ID
- */
-export async function getDeviceById(
-	db: DbClient,
-	deviceId: string,
-): Promise<TediDevice | undefined> {
-	return db.query.tediDevices.findFirst({ where: { id: deviceId } });
-}
-
-/**
- * Approve a pending device (set status to "paired")
- */
-export async function approveDevice(
-	db: DbClient,
-	deviceId: string,
-): Promise<TediDevice | undefined> {
-	const results = await db
-		.update(tediDevices)
-		.set({
-			status: "paired",
-			pairedAt: new Date().toISOString(),
-		})
-		.where(and(eq(tediDevices.id, deviceId), eq(tediDevices.status, "pending")))
-		.returning();
-	return results[0];
-}
-
-/**
- * Revoke a device (soft-delete: set status to "revoked")
- */
-export async function revokeDevice(
-	db: DbClient,
-	deviceId: string,
-): Promise<TediDevice | undefined> {
-	const results = await db
-		.update(tediDevices)
-		.set({
-			status: "revoked",
-			revokedAt: new Date().toISOString(),
-		})
-		.where(eq(tediDevices.id, deviceId))
-		.returning();
-	return results[0];
 }
 
 // ============================================================================

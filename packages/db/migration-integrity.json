@@ -2248,6 +2248,10 @@
 		{
 			"name": "20261201190738_learning_interaction_org_summaries/migration.sql",
 			"sha256": "47cc933a8bef23eb409da502d7697653aceb8a8a5f755bb7a77c5d9e5d11fa9b"
+		},
+		{
+			"name": "20261201220629_drop_tedi_devices/migration.sql",
+			"sha256": "f9dc7059b691ce1bdeae1c6983f6f1a9a27bdcac7adac9d454747dc9287457c4"
 		}
 	]
 }

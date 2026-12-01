@@ -1,0 +1,79 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "55d3e66c-64ca-4674-b75b-0f0ad679dc2e",
+	"prevIds": ["bf1cbd37-701c-449b-aeca-a9ed8d406f26"],
+	"footprints": [
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "tedi_devices"],
+			"writes": [
+				"s|tbl|public.tedi_devices",
+				"n|tbl|public.tedi_devices",
+				"e|tbl|public.tedi_devices",
+				"n|rel|public.tedi_devices",
+				"n|type|public.tedi_devices"
+			],
+			"reads": ["n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"tedi_devices\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"tedi_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"device_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"display_name\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"platform\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"channel\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"paired_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"revoked_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_devices\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_tedi_devices_status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_devices\",\"tedi_devices_tedi_id_tedis_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"tedi_devices\",\"tedi_devices_pkey\"]"
+		}
+	]
+}

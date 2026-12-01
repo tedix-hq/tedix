@@ -64,7 +64,6 @@ import {
 	TediChannelConfigSchema,
 	TediChannelConfigUpdateResponseSchema,
 	TediCronSyncResponseSchema,
-	TediDeviceListSchema,
 	TediIdParamSchema,
 	TediIngestProjectionResponseSchema,
 	TediInitiateConnectionResponseSchema,
@@ -640,28 +639,6 @@ export const tedisContract = oc
 			)
 			.output(TediCronSyncResponseSchema),
 
-		// =====================================================================
-		// DEVICE MANAGEMENT
-		// =====================================================================
-
-		listDevices: oc
-			.route({
-				method: "GET",
-				path: "/{tediId}/devices",
-				summary: "List tedi devices",
-			})
-			.input(TediIdParamSchema)
-			.output(TediDeviceListSchema),
-
-		approveDevice: oc
-			.route({
-				method: "POST",
-				path: "/{tediId}/devices/{deviceId}/approve",
-				summary: "Approve a pending device",
-			})
-			.input(TediIdParamSchema.extend({ deviceId: z.string() }))
-			.output(TediSuccessMessageSchema),
-
 		testChannelToken: oc
 			.route({
 				method: "POST",
@@ -689,15 +666,6 @@ export const tedisContract = oc
 				}),
 			)
 			.output(ChannelTokenValidationSchema),
-
-		revokeDevice: oc
-			.route({
-				method: "DELETE",
-				path: "/{tediId}/devices/{deviceId}",
-				summary: "Revoke a paired device",
-			})
-			.input(TediIdParamSchema.extend({ deviceId: z.string() }))
-			.output(SuccessResponseSchema),
 
 		// =====================================================================
 		// CHANNEL CONFIGURATION

@@ -1,7 +1,6 @@
 /** Tedix OS ownership of the governed tedi settings seam. */
 
 import { LoadError, Alert } from "@/components/kumo/alert";
-import { Empty } from "@/components/kumo/empty";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	Collection,
@@ -48,7 +47,6 @@ import {
 	osQuery,
 	osQueryKeys,
 	tediDetailQueryOptions,
-	tediDevicesQueryOptions,
 	tediDomainsQueryOptions,
 	tediRuntimeStatusQueryOptions,
 	tediAppAssignmentsQueryOptions,
@@ -110,7 +108,6 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 		...tediSecretsQueryOptions(tediId),
 		enabled: canReadSecrets,
 	});
-	const devices = useQuery(tediDevicesQueryOptions(tediId));
 	const domains = useQuery(tediDomainsQueryOptions(tediId));
 	const assignments = useQuery(tediAppAssignmentsQueryOptions(tediId));
 	const apps = useQuery(appListQueryOptions(100));
@@ -218,26 +215,6 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 
 	const { createAssignment, updateAssignmentRole, deleteAssignment } =
 		useTediAppAssignments(tediId);
-
-	const deviceAction = useMutation({
-		mutationFn: async ({
-			id,
-			action,
-		}: {
-			id: string;
-			action: "approve" | "revoke";
-		}) => {
-			if (action === "approve") {
-				await osApi.tedis.approveDevice({ tediId, deviceId: id });
-			} else {
-				await osApi.tedis.revokeDevice({ tediId, deviceId: id });
-			}
-		},
-		onSuccess: () =>
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
-		onError: (error) =>
-			toast.error(errorMessage(error, "Device action failed")),
-	});
 
 	const addDomain = useMutation({
 		mutationFn: (value: z.output<typeof customDomainSchema>) =>
@@ -608,47 +585,6 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 				/>
 			</TediSettingsSection>
 
-			<TediSettingsSection title="Devices">
-				<Collection aria-label="Devices">
-					{[
-						...(devices.data?.pending ?? []),
-						...(devices.data?.paired ?? []),
-					].map((device) => (
-						<SettingsRecordRow
-							key={device.id}
-							title={
-								<>
-									<Text role="body" weight="medium">
-										{device.displayName ?? device.id}
-									</Text>
-									<Badge variant="outline">{device.status}</Badge>
-								</>
-							}
-							trailing={
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={!canManage || deviceAction.isPending}
-									onClick={() =>
-										deviceAction.mutate({
-											id: device.id,
-											action:
-												device.status === "pending" ? "approve" : "revoke",
-										})
-									}
-								>
-									{device.status === "pending" ? "Approve" : "Revoke"}
-								</Button>
-							}
-						/>
-					))}
-				</Collection>
-				{(devices.data?.pending.length ?? 0) +
-					(devices.data?.paired.length ?? 0) ===
-				0 ? (
-					<Empty appearance="inline" title="No devices connected" />
-				) : null}
-			</TediSettingsSection>
 			<TediSettingsSection
 				title="Custom domains"
 				description="Adding a hostname creates a pending Tedix record only. DNS and certificate provisioning are separate steps."

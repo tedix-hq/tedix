@@ -10086,35 +10086,6 @@ export const tediCustomDomains = pgTable(
 			.onUpdate("no action"),
 	],
 );
-export const tediDevices = pgTable(
-	"tedi_devices",
-	{
-		id: text("id").primaryKey(),
-		tediId: text("tedi_id").notNull(),
-		deviceId: text("device_id").notNull(),
-		displayName: text("display_name"),
-		platform: text("platform"),
-		channel: text("channel"),
-		status: text("status").default("pending"),
-		pairedAt: text("paired_at"),
-		revokedAt: text("revoked_at"),
-		createdAt: text("created_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-	},
-	(t) => [
-		index("idx_tedi_devices_status").on(t["tediId"], t["status"]),
-		foreignKey({
-			name: "tedi_devices_tedi_id_tedis_id_fk",
-			columns: [t["tediId"]],
-			foreignColumns: [referencedColumn("tedis", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-	],
-);
 export const tediEmailAddresses = pgTable(
 	"tedi_email_addresses",
 	{
@@ -16171,7 +16142,6 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(tediCronExecutions), tediCronExecutions],
 	[getTableName(tediCuriosityQueue), tediCuriosityQueue],
 	[getTableName(tediCustomDomains), tediCustomDomains],
-	[getTableName(tediDevices), tediDevices],
 	[getTableName(tediEmailAddresses), tediEmailAddresses],
 	[getTableName(tediEmailAttachments), tediEmailAttachments],
 	[getTableName(tediEmailEvents), tediEmailEvents],

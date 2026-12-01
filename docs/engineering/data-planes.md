@@ -322,7 +322,6 @@ Totals: 189 core · 125 workspace · 5 logs · 319 tables.
 | table                 | scope key          | split | query modules (R read / W write) | rows | flags              |
 | --------------------- | ------------------ | ----- | -------------------------------- | ---- | ------------------ |
 | `tedi_custom_domains` | tedi (+org via FK) | tedi  | R: tedis.ts<br>W: tedis.ts       | —    | ⚑ no workspace key |
-| `tedi_devices`        | tedi (+org via FK) | tedi  | R: tedis.ts<br>W: tedis.ts       | —    | ⚑ no workspace key |
 
 ### `tenant-behavioral-evals.ts`
 
