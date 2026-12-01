@@ -6,6 +6,7 @@ import { openLocalModelChat } from "./local-model-window";
 import { configDir } from "./shell";
 import {
 	app,
+	type BaseWindow,
 	BrowserWindow,
 	clipboard,
 	dialog,
@@ -400,18 +401,24 @@ function updateView(): UpdateView {
  * entry is there: the app adds the room and finds where it ended up.
  */
 const ROOM = 48;
-let roomRule: Promise<string> | undefined;
+let roomRule: { key: Promise<string>; zoom: number } | undefined;
 function makeRoom(on: boolean, again = false): void {
 	const contents = os?.webContents;
 	if (!contents || contents.isDestroyed()) return;
-	if (on === Boolean(roomRule) && !again) return;
+	const zoom = contents.getZoomFactor();
+	if (!again && (on ? roomRule?.zoom === zoom : !roomRule)) return;
 	const old = again ? undefined : roomRule;
 	roomRule = on
-		? contents.insertCSS(
-				`[data-sidebar="footer"] { padding-top: ${ROOM}px !important; }`,
-			)
+		? {
+				zoom,
+				key: contents.insertCSS(
+					`[data-sidebar="footer"] { padding-top: ${ROOM / zoom}px !important; }`,
+				),
+			}
 		: undefined;
-	void old?.then((rule) => contents.removeInsertedCSS(rule)).catch(() => {});
+	void old?.key
+		.then((rule) => contents.removeInsertedCSS(rule))
+		.catch(() => {});
 }
 
 async function findSidebar(): Promise<void> {
@@ -423,7 +430,9 @@ async function findSidebar(): Promise<void> {
 		sidebarSpot = null;
 		return;
 	}
-	const spot = (await contents
+	// The page reports CSS pixels, while the native overlay uses window coordinates.
+	const zoom = contents.getZoomFactor();
+	const footer = (await contents
 		.executeJavaScript(
 			`(() => {
 				const footer = document.querySelector('[data-sidebar="sidebar"]:not([data-mobile]) [data-sidebar="footer"]');
@@ -433,14 +442,21 @@ async function findSidebar(): Promise<void> {
 				const left = parseFloat(style.paddingLeft) || 0;
 				const right = parseFloat(style.paddingRight) || 0;
 				return {
-					x: Math.round(box.left + left),
-					y: Math.round(box.top),
-					width: Math.round(box.width - left - right),
+					x: box.left + left,
+					y: box.top,
+					width: box.width - left - right,
 					rail: footer.closest('[data-sidebar="sidebar"]').getAttribute("data-state") === "collapsed",
 				};
 			})()`,
 		)
 		.catch(() => null)) as typeof sidebarSpot;
+	if (contents.isDestroyed() || contents.getZoomFactor() !== zoom) return;
+	const spot = footer && {
+		x: Math.round(footer.x * zoom),
+		y: Math.round(footer.y * zoom),
+		width: Math.round(footer.width * zoom),
+		rail: footer.rail,
+	};
 	if (JSON.stringify(spot) === JSON.stringify(sidebarSpot)) return;
 	sidebarSpot = spot;
 	publishUpdate();
@@ -1494,6 +1510,10 @@ function openSettings(section?: "this-mac" | "coding-tools"): void {
 		settingsView = view;
 		const contents = view.webContents;
 		configureOsNavigation(contents);
+		contents.on("did-finish-load", () => {
+			if (os && !os.webContents.isDestroyed())
+				contents.setZoomLevel(os.webContents.getZoomLevel());
+		});
 		contents.on("before-input-event", (event, input) => {
 			if (input.type === "keyDown" && input.key === "Escape") {
 				event.preventDefault();
@@ -1729,6 +1749,56 @@ function newChatItem(): MenuItemConstructorOptions {
 	};
 }
 
+function zoomWindow(window: BaseWindow | undefined, step: number): void {
+	if (!(window instanceof BrowserWindow) || window.isDestroyed()) return;
+	if (window === inputBar || window === question?.window) return;
+	const main = window === mainWindow;
+	// The main window has a native update overlay. The local window can host a workspace view.
+	const view = main
+		? os
+		: window.contentView.children.findLast(
+				(child): child is WebContentsView =>
+					child instanceof WebContentsView && child.getVisible(),
+			);
+	const contents = view?.webContents ?? window.webContents;
+	if (contents.isDestroyed()) return;
+	// Local file pages otherwise share zoom with the update overlay and dialogs.
+	if (!main) contents.setZoomMode("isolated");
+	const level = step === 0 ? 0 : contents.getZoomLevel() + step;
+	contents.setZoomLevel(level);
+	if (!main) return;
+	if (settingsView && !settingsView.webContents.isDestroyed())
+		settingsView.webContents.setZoomLevel(level);
+	void findSidebar();
+}
+
+function zoomItems(): MenuItemConstructorOptions[] {
+	const item = (
+		label: string,
+		accelerator: string,
+		step: number,
+		visible = true,
+	): MenuItemConstructorOptions => ({
+		label,
+		accelerator: `CmdOrCtrl+${accelerator}`,
+		visible,
+		acceleratorWorksWhenHidden: true,
+		click: (_item, focused) => zoomWindow(focused, step),
+	});
+	return [
+		item("Actual Size", "0", 0),
+		item("Zoom In", "=", 0.5),
+		item("Zoom Out", "-", -0.5),
+		item("Zoom In", "Plus", 0.5, false),
+		...(process.platform === "darwin"
+			? [item("Zoom In", "Shift+=", 0.5, false)]
+			: []),
+		item("Actual Size", "num0", 0, false),
+		item("Zoom In", "numadd", 0.5, false),
+		item("Zoom Out", "numsub", -0.5, false),
+	];
+}
+
 function setMenu(): void {
 	const settingsItem: MenuItemConstructorOptions = {
 		label: "Settings…",
@@ -1793,6 +1863,8 @@ function setMenu(): void {
 							if (!reloadLocalTedix(focused)) navigate("reload");
 						},
 					},
+					{ type: "separator" },
+					...zoomItems(),
 				],
 			},
 			{ role: "windowMenu" },
@@ -2331,6 +2403,7 @@ else if (process.argv.includes("--local-model")) {
 			Menu.buildFromTemplate([
 				{ role: "appMenu" },
 				{ role: "editMenu" },
+				{ label: "View", submenu: zoomItems() },
 				{ role: "windowMenu" },
 			]),
 		);
