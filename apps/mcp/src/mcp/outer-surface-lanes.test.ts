@@ -49,7 +49,7 @@ describe("outer-surface lanes", () => {
 			expect(tools[0]!.description).toContain(
 				"Run one async JavaScript function",
 			);
-			// Deck/Feed guidance lives in the server instructions, not the tool.
+			// Deck/Feed routing lives in the skills and the Deck/Feed tools.
 			expect(tools[0]!.description).not.toContain("show_deck");
 			expect((tools[0]!.description as string).length).toBeLessThanOrEqual(
 				MAX_CODEMODE_DESCRIPTION_CHARS,

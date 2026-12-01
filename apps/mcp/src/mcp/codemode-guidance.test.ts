@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { modernDiscoverInstructions } from "../codemode-fast-paths";
-import { ATTENTION_GUIDANCE } from "./attention-guidance";
 import {
 	buildCodeModeDescription,
 	capServerInstructions,
@@ -37,6 +36,10 @@ describe("code tool description budget", () => {
 			"__tedix_result_handle",
 			"discover.read_result",
 			"completionEvidence",
+			"evidenceRefs",
+			"read_execution",
+			"retry.blocked",
+			"/skill-runs/{runId}/media/{artifactPath}",
 			"nearestNamespaces",
 			"codemode.__runtime()",
 			"330 s of wall time",
@@ -77,50 +80,18 @@ describe("code tool description budget", () => {
 });
 
 describe("server instructions budget", () => {
-	it("keeps the Connect Code Mode instructions within 4,096 characters, untruncated", () => {
+	it("keeps the Connect Code Mode instructions to one line", () => {
 		const instructions = modernDiscoverInstructions(
 			{
 				app: { slug: "tedix", name: "Tedix" },
 				metadata: { mcpConfig: { codeMode: true } },
 			} as never,
 			"connect",
+			"tedix-unified",
 		);
-		expect(instructions).toBeDefined();
-		expect(instructions!.length).toBeLessThanOrEqual(
-			MAX_SERVER_INSTRUCTIONS_CHARS,
-		);
-		expect(MAX_SERVER_INSTRUCTIONS_CHARS).toBeLessThanOrEqual(4_096);
-		expect(instructions).not.toContain("(truncated");
-		for (const part of codeModeInstructionParts("connect"))
-			expect(instructions).toContain(part);
-	});
-
-	it("carries the guidance moved out of the code tool description", () => {
-		const text = codeModeInstructionParts("connect").join("\n");
-		for (const required of [
-			ATTENTION_GUIDANCE,
-			"supportedClaims",
-			"evidenceRefs",
-			"read_execution",
-			"retry.blocked",
-			"flow.run({ source, capabilities })",
-			"flow.status",
-			"tedix flow run --file plan.ts --watch",
-			"start_external_agent_session_for_host",
-			"agentSessionId on every code call",
-			"ui.get_catalog()",
-			"ui.validate_layout()",
-			"ui.create_view(",
-			"ui.create_mcp_app(",
-			"ui.create_health_sweep(",
-			"/skill-runs/{runId}/media/{artifactPath}",
-			"?kind=video",
-			CONNECT_PAYMENT_DENIED,
-		])
-			expect(text).toContain(required);
-		expect(codeModeInstructionParts("paymesh").join("\n")).toContain(
-			'_meta["x402/payment"]',
-		);
+		expect(instructions!.split("\n")).toHaveLength(1);
+		expect(instructions).toContain('Default Connect organization: "tedix"');
+		expect(instructions).not.toContain("show_deck");
 	});
 
 	it("caps long tenant text and keeps platform guidance first", () => {

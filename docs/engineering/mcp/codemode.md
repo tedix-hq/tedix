@@ -258,14 +258,17 @@ commands fail loudly instead of reading a clipped page as empty.
 The `code` description is rebuilt per server build by
 `buildCodeModeDescription()` (`codemode-guidance.ts`) and capped at
 `MAX_CODEMODE_DESCRIPTION_CHARS` (4,000), below the 4,096 characters Claude
-Code shows for an upfront tool description. It keeps only the call shape, the
-`discover.search` → `discover.describe` → call loop, the approval rule and the
-result envelope; per-tool types are inlined only when they fit
-(`compactTypesInlined=false` is normal for aggregates). Evidence, long work
-(`flow.*`), visuals (`ui.*`) and payment guidance live in the server
-instructions (`codeModeInstructionParts()`, capped at 4,096 with platform text
-first) and the `tedix-session-guide` plugin skill. `codemode-guidance.test.ts`
-fails if either budget is exceeded. `enrichToolsWithSkills()` must run before
+Code shows for an upfront tool description. It keeps the call shape, the
+`discover.search` → `discover.describe` → call loop, the approval and evidence
+rules and the result envelope; per-tool types are inlined only when they fit
+(`compactTypesInlined=false` is normal for aggregates). `ui.*`, `flow.*` and
+paid tools document themselves through `discover.describe`, and the
+`tedix-session-guide` plugin skill carries longer guidance such as Deck/Feed
+routing. Every host pays for server instructions, so the platform part
+(`codeModeInstructionParts()`) is one line naming the `code` tool and the
+Connect default organization; tenant text and the skill list follow, capped at
+4,096. `codemode-guidance.test.ts` fails if the description budget is exceeded
+or the Connect instructions grow past one line. `enrichToolsWithSkills()` must run before
 `registerCodeModeTools()` because discovery snapshots descriptions at build
 time.
 

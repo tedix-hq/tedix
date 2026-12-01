@@ -1161,7 +1161,7 @@ describe("Connect compact protocol organization routing", () => {
 			};
 		};
 		expect(body.result.instructions).toContain(
-			'Default Connect organization: "tedix".',
+			'Default Connect organization: "tedix";',
 		);
 		expect(body.result.capabilities.extensions).not.toHaveProperty(
 			"io.modelcontextprotocol/tasks",

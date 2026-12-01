@@ -254,14 +254,7 @@ export function modernDiscoverInstructions(
 			: "";
 	const codeMode =
 		mcpConfig?.codeMode === true
-			? [
-					[
-						"Use Code Mode for broad Tedix operations.",
-						"Long-running work may return task handles; poll tasks/get and provide requested input through tasks/update.",
-						"For operator-to-tedi validation, prefer the governed Home/kernel path or direct tedi namespace run_tedi_turn/messages_read when explicitly requested.",
-					].join(" "),
-					...codeModeInstructionParts(connectionAppSlug, defaultOrganization),
-				]
+			? codeModeInstructionParts(connectionAppSlug, defaultOrganization)
 			: [];
 	// Platform guidance first: the cap trims tenant text, not Code Mode rules.
 	return capServerInstructions(

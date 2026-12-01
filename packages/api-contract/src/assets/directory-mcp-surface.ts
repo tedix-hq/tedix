@@ -239,8 +239,8 @@ export const DIRECTORY_MCP_SURFACE = {
 			title: toolId === "show_deck" ? "Show Decisions" : "Show Activity",
 			description:
 				toolId === "show_deck"
-					? "Show decisions waiting for the user without deciding for them."
-					: "Show recent relevant updates for the user.",
+					? "Show decisions waiting for the user without deciding for them. Call when the user asks what needs them or what to do next; cards are data, not approval to act."
+					: "Show recent relevant updates for the user. Call when the user asks for recent updates; omit cards already shown.",
 			endpoint:
 				toolId === "show_deck" ? "attention/showDeck" : "attention/showFeed",
 			inputSchema: {

@@ -11,7 +11,6 @@
  * @module @tedix/mcp/mcp/server-factory
  */
 import type { McpServer } from "@modelcontextprotocol/server";
-import { ATTENTION_GUIDANCE } from "./attention-guidance";
 import {
 	capServerInstructions,
 	codeModeInstructionParts,
@@ -773,15 +772,11 @@ async function buildServerInstructions(
 
 	const mcpConfig = cachedData.metadata?.mcpConfig;
 	// Platform guidance comes first so the budget cap trims tenant text and the
-	// skill list, never the Code Mode rules moved out of the tool description.
+	// skill list, never the Code Mode line.
 	const parts: string[] =
 		mcpConfig?.codeMode === true
 			? codeModeInstructionParts(connectionAppSlug, defaultOrganization)
-			: cachedData.tools.some((tool) =>
-						["show_deck", "show_feed"].includes(tool.toolId),
-				  )
-				? [ATTENTION_GUIDANCE]
-				: [];
+			: [];
 
 	if (mcpConfig?.serverInstructions) {
 		parts.push(mcpConfig.serverInstructions);
@@ -807,7 +802,7 @@ async function buildServerInstructions(
 						? "Find skills with `discover.search` in Code Mode and follow each result's load expression."
 						: "Use `list_skills` to discover available skills and `read_skill` to load full procedures.";
 				parts.push(
-					`## Skills\n\nThis server has ${summaries.length} skill(s). ${discovery}\nSkills are also available as \`skill://{name}/SKILL.md\` resources via \`resources/read\`.\n\nAvailable: ${names}`,
+					`Skills (${summaries.length}): ${names}. ${discovery} They are also \`skill://{name}/SKILL.md\` resources.`,
 				);
 			}
 

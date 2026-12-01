@@ -679,7 +679,7 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 			expect.arrayContaining(["2026-07-28", "2025-11-25"]),
 		);
 		expect(discovery.result?.instructions).toContain(
-			"discover show_deck and show_feed in the active organization",
+			"Use the code tool for Tedix operations",
 		);
 		expect(discovery.result?.capabilities?.prompts).toBeUndefined();
 		expect(
