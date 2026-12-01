@@ -7,6 +7,7 @@ import {
 	readExecutorBudgets,
 	recordExecutorUsageSignal,
 } from "./lane-budget";
+import { measureSubscriptionUsage } from "./lane-attempt-pricing";
 import * as laneSubprocess from "./lane-command";
 import {
 	defaultRoutingPolicy,
@@ -16,6 +17,42 @@ import {
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import { readToolLoad, recordToolPick } from "./lane-tool-load";
 const dirs: string[] = [];
+it("measures a fresh, matching quota window and rejects a reset", () => {
+	const at = Date.parse("2026-11-30T00:01:00Z");
+	const resetAt = at + 2 * 60 * 60_000;
+	const before = {
+		source: "native" as const,
+		observedAt: at - 1_000,
+		windows: [{ name: "primary", usedPercent: 12, resetAt }],
+	};
+	const after = {
+		...before,
+		observedAt: at + 60_000,
+		windows: [{ name: "primary", usedPercent: 15, resetAt }],
+	};
+	const pricing = {
+		basis: "subscription_share" as const,
+		monthlyPriceUsd: 100,
+		windowMinutes: 300,
+		window: "primary",
+	};
+	expect(
+		measureSubscriptionUsage(pricing, before, after, at, at + 60_000, 300_000),
+	).toMatchObject({ before: 12, after: 15, resetAt });
+	expect(
+		measureSubscriptionUsage(
+			pricing,
+			before,
+			{
+				...after,
+				windows: [{ name: "primary", usedPercent: 15, resetAt: resetAt + 1 }],
+			},
+			at,
+			at + 60_000,
+			300_000,
+		),
+	).toBeUndefined();
+});
 afterEach(() => {
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });

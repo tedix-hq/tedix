@@ -72,6 +72,12 @@ it("refuses to accept a proposal without a project, a done-when or an owner", as
 	).toBe(0);
 	const accepted = await accept(db, "complete", "Shipped");
 	expect(accepted.disposition).toBe("accepted");
+	expect(accepted.priority).toBe("normal");
+	expect(accepted.metadata).toMatchObject({
+		complexity: "moderate",
+		routingRisk: "medium",
+		labelReason: expect.stringMatching(/^[^\n]+$/),
+	});
 	sqlite.close();
 });
 

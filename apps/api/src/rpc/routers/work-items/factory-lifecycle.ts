@@ -1538,7 +1538,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				runnerMetrics: await attemptRunnerMetrics(
 					context,
 					external,
-					toJsonRecord(receiptMetadata),
+					mergedMetadata,
 				),
 			};
 			const settledAt = new Date().toISOString();

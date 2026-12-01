@@ -114,9 +114,10 @@ function recentFiles(root: string, depth: number): string[] {
 export async function readExecutorBudgets(
 	policy: RoutingPolicy,
 	env = process.env,
+	executors = policyExecutors(policy),
 ): Promise<ExecutorBudgets> {
 	const result: ExecutorBudgets = {};
-	for (const executor of policyExecutors(policy)) {
+	for (const executor of executors) {
 		let best: BudgetSnapshot = { source: "unknown", observedAt: Date.now() };
 		let credits: BudgetSnapshot["credits"];
 		const automatic =

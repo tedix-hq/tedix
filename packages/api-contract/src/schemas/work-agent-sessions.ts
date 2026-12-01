@@ -33,6 +33,29 @@ const SummarySchema = z
 	.max(200)
 	.describe("One plain-text line describing the session's latest outcome.");
 
+export const RunnerSubscriptionUsageSchema = z
+	.strictObject({
+		window: z.string().min(1).max(200),
+		windowMinutes: z
+			.number()
+			.int()
+			.positive()
+			.max(31 * 24 * 60),
+		monthlyPriceUsd: z.number().positive().max(100_000),
+		resetAt: z.number().int().positive(),
+		before: z.number().min(0).max(100),
+		after: z.number().min(0).max(100),
+		beforeAt: z.number().int().positive(),
+		afterAt: z.number().int().positive(),
+	})
+	.refine(
+		(value) =>
+			value.before <= value.after &&
+			value.resetAt - value.windowMinutes * 60_000 <= value.beforeAt &&
+			value.beforeAt < value.afterAt &&
+			value.afterAt < value.resetAt,
+	);
+
 /** Observed execution facts, separate from Work admission and verification. */
 export const LaneTelemetryInputSchema = z
 	.strictObject({

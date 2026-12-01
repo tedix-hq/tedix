@@ -117,7 +117,12 @@ import {
 	serveDispatchRequests,
 } from "./lane-dispatch-wake";
 import { laneReservedActions, userPresenceStep } from "./lane-reserved-actions";
-import { cachedExecutorBudgets } from "./lane-budget";
+import { cachedExecutorBudgets, readExecutorBudgets } from "./lane-budget";
+import {
+	attemptPricing,
+	measureSubscriptionUsage,
+	type SubscriptionUsage,
+} from "./lane-attempt-pricing";
 import {
 	builtInExecutors,
 	executorName,
@@ -142,6 +147,7 @@ import {
 	LocalExecutorPreflightError,
 	type LocalExecutor,
 	type ExecutorAvailability,
+	type BudgetSnapshot,
 	type ExecutorBudgets,
 	type RoutingPolicy,
 } from "./lane-routing";
@@ -315,6 +321,23 @@ function dispatchPlan(item: DispatchItem) {
 		...legacy,
 		state: item.dispatchState ?? legacy.state,
 	});
+}
+
+function routingLabels(item: DispatchItem) {
+	const risk = item.metadata?.routingRisk;
+	return {
+		risk:
+			item.riskLevel === "critical" || item.riskLevel === "high"
+				? item.riskLevel
+				: risk === "low" || risk === "medium" || risk === "high"
+					? risk
+					: item.riskLevel,
+		complexity:
+			typeof item.metadata?.complexity === "string"
+				? item.metadata.complexity
+				: undefined,
+		priority: item.priority,
+	};
 }
 
 function coordinatorSkip(item: DispatchItem): string | undefined {
@@ -1465,6 +1488,11 @@ interface Receipt {
 	failure?: RunnerFailure;
 	note?: string;
 	telemetry?: LaneObservation;
+	pricing?: ReturnType<typeof attemptPricing>;
+	quotaBefore?: BudgetSnapshot;
+	quotaStartedAt?: number;
+	inheritedProviderSession?: boolean;
+	subscriptionUsage?: SubscriptionUsage;
 	limits?: LaneLimits;
 	limitState?: LaneLimitState;
 	/** Next reconciliation of an uncertain admission, settlement, or declared wait. */
@@ -7162,11 +7190,15 @@ export class LaneDispatcher {
 	}
 
 	/**
-	 * A saved organization policy can keep the machine-local executor definitions
-	 * and budget files. An inherited policy is applied only without an explicit file.
+	 * A saved organization policy keeps the machine-local executor definitions,
+	 * budget files and pricing terms. An inherited policy applies only without
+	 * an explicit routing file.
 	 */
 	private mergeOrganizationRouting(
-		local: Pick<RoutingPolicy, "executorDefinitions" | "budgetFiles">,
+		local: Pick<
+			RoutingPolicy,
+			"executorDefinitions" | "budgetFiles" | "attemptPricing"
+		>,
 	): RoutingPolicy {
 		const routing = this.organizationPolicy?.policy.routing;
 		if (!routing) return local as RoutingPolicy;
@@ -7174,6 +7206,7 @@ export class LaneDispatcher {
 			...routing,
 			executorDefinitions: local.executorDefinitions,
 			budgetFiles: local.budgetFiles ?? {},
+			attemptPricing: local.attemptPricing,
 			tedi: this.options.tedi ?? routing.tedi,
 		};
 	}
@@ -7293,12 +7326,7 @@ export class LaneDispatcher {
 						)
 					: [],
 				size: typeof metadata.size === "string" ? metadata.size : undefined,
-				risk: item.riskLevel,
-				complexity:
-					typeof metadata.complexity === "string"
-						? metadata.complexity
-						: undefined,
-				priority: item.priority,
+				...routingLabels(item),
 				deadline: item.deadline ?? item.dueDate ?? undefined,
 				capabilities: Array.isArray(metadata.runnerCapabilities)
 					? metadata.runnerCapabilities.filter(
@@ -7575,11 +7603,7 @@ export class LaneDispatcher {
 		const metadata = item.metadata ?? {};
 		const difficulty = taskDifficulty({
 			size: typeof metadata.size === "string" ? metadata.size : undefined,
-			risk: item.riskLevel,
-			complexity:
-				typeof metadata.complexity === "string"
-					? metadata.complexity
-					: undefined,
+			...routingLabels(item),
 			tags: Array.isArray(metadata.tags)
 				? metadata.tags.filter((tag): tag is string => typeof tag === "string")
 				: [],
@@ -7636,7 +7660,7 @@ export class LaneDispatcher {
 					title: item.title.slice(0, 500),
 					description: (item.description ?? "").slice(0, 4_000),
 					workKind: item.workKind,
-					riskLevel: item.riskLevel,
+					riskLevel: routingLabels(item).risk,
 					size: typeof metadata.size === "string" ? metadata.size : undefined,
 					tags: Array.isArray(metadata.tags)
 						? metadata.tags
@@ -7796,6 +7820,7 @@ export class LaneDispatcher {
 		const explores =
 			!choice.balance.weighted &&
 			(item.riskLevel === "low" || item.riskLevel === "medium") &&
+			routingLabels(item).risk !== "high" &&
 			alternatives.length > 0 &&
 			share > 0 &&
 			explorationBucket(item.id, "explore") < share;
@@ -7894,7 +7919,7 @@ export class LaneDispatcher {
 						)
 					: [],
 				size: typeof metadata.size === "string" ? metadata.size : undefined,
-				risk: item.riskLevel,
+				...routingLabels(item),
 			},
 			this.policy,
 		);
@@ -8232,6 +8257,11 @@ export class LaneDispatcher {
 						unpushedCommits: adopted.unpushedCommits,
 						unpushedReason: adopted.unpushedReason,
 						stepSeq: adopted.stepSeq,
+						pricing: adopted.pricing,
+						quotaBefore: adopted.quotaBefore,
+						quotaStartedAt: adopted.quotaStartedAt,
+						inheritedProviderSession: adopted.inheritedProviderSession,
+						subscriptionUsage: adopted.subscriptionUsage,
 						...(adopted.telemetry ? { telemetry: adopted.telemetry } : {}),
 						...(adopted.nativeActivity
 							? { nativeActivity: adopted.nativeActivity }
@@ -8330,7 +8360,7 @@ export class LaneDispatcher {
 										typeof metadata.size === "string"
 											? metadata.size
 											: undefined,
-									risk: item.riskLevel,
+									...routingLabels(item),
 								},
 								policy,
 							);
@@ -8963,6 +8993,29 @@ export class LaneDispatcher {
 					});
 			receipt.routing.model = thread.model;
 			receipt.routing.modelProvider = thread.modelProvider;
+			if (!adopted && previousSession && previousSession !== heldThread)
+				receipt.inheritedProviderSession = thread.thread.id === previousSession;
+			receipt.pricing ??= attemptPricing(
+				policy,
+				executor,
+				thread.modelProvider,
+			);
+			const readQuota = async () => {
+				try {
+					if (executor === "thread-host") {
+						const host = await this.deps.threadHostProbe();
+						return host.providers
+							.find((provider) => provider.id === thread.modelProvider)
+							?.quota?.(thread.model);
+					}
+					return (await readExecutorBudgets(policy, this.ownerEnv, [executor]))[
+						executor
+					];
+				} catch {
+					// The estimate is optional when the native usage reading is unavailable.
+					return undefined;
+				}
+			};
 			codexServer = thread.codexServer;
 			this.ownToolUnavailableSince = undefined;
 			if (this.budgets[executor]?.backoffKind === "preparation") {
@@ -9718,13 +9771,17 @@ ${message.body}`,
 								: [],
 							size:
 								typeof metadata.size === "string" ? metadata.size : undefined,
-							risk: item.riskLevel,
+							...routingLabels(item),
 						},
 						policy,
 					).routes.find((route) => route.executor === executor)?.limits ??
 					{},
 			);
 			receipt.limitState ??= { startedAt: Date.now(), turns: 0, tokens: 0 };
+			if (!adopted && receipt.pricing?.basis === "subscription_share") {
+				receipt.quotaBefore = await readQuota();
+				receipt.quotaStartedAt = Date.now();
+			}
 			this.save(path, receipt);
 			let resumeThreadHostTurn = adopted?.threadHostTurn;
 			const launchTurn = (turnBrief: string, command: string[]) =>
@@ -9750,6 +9807,9 @@ ${message.body}`,
 							? ["--model-options", JSON.stringify(selection.options)]
 							: []),
 						...(selection.effort ? ["--reasoning", selection.effort] : []),
+						...(receipt.pricing?.basis === "metered_rate"
+							? ["--rate-scope", receipt.pricing.rateScope]
+							: []),
 						...(selection.permission
 							? ["--permission", JSON.stringify(selection.permission)]
 							: []),
@@ -9759,6 +9819,9 @@ ${message.body}`,
 					],
 					{
 						sessionKey: thread.thread.id,
+						usageSince: receipt.inheritedProviderSession
+							? receipt.limitState?.startedAt
+							: undefined,
 						label: item.title,
 						cwd: repo,
 						childScope,
@@ -10321,6 +10384,21 @@ ${message.body}`,
 			// The agent is no longer running: the stop has been carried out.
 			if (run.stop) steps.applied([run.stop.id]);
 			childFinished = true;
+			if (
+				receipt.pricing?.basis === "subscription_share" &&
+				receipt.quotaStartedAt
+			) {
+				const finishedAt = Date.now();
+				receipt.subscriptionUsage = measureSubscriptionUsage(
+					receipt.pricing,
+					receipt.quotaBefore,
+					await readQuota(),
+					receipt.quotaStartedAt,
+					finishedAt,
+					policy.signalMaxAgeMs,
+				);
+				this.save(path, receipt);
+			}
 			// A provider sign-in or model-route rejection pauses the executor
 			// and preserves the same Attempt for recovery. The marker note is written
 			// by the lane only for a real provider error event; a bare JSON
@@ -12392,6 +12470,12 @@ ${message.body}`,
 					routing: receipt.routing ?? null,
 					session: receipt.session,
 					usage: receipt.telemetry?.usage ?? null,
+					...(receipt.pricing
+						? { runnerCostBasis: receipt.pricing.basis }
+						: {}),
+					...(receipt.subscriptionUsage
+						? { runnerSubscription: receipt.subscriptionUsage }
+						: {}),
 					runnerTelemetry: receipt.telemetry
 						? {
 								...receipt.telemetry,

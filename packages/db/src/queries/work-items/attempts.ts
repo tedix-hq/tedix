@@ -1384,11 +1384,15 @@ export async function settleWorkItemAttempt(
 		const suppliedMetrics = settlementMetadata.runnerMetrics;
 		settlementMetadata.runnerMetrics = {
 			harness: null,
+			tool: prior.executorType,
 			modelId: null,
 			modelVersion: null,
+			effort: null,
+			usage: settlementMetadata.usage ?? null,
 			tokensIn: null,
 			tokensOut: null,
 			estimatedCostUsd: null,
+			costBasis: "unknown",
 			changes: null,
 			...(suppliedMetrics &&
 			typeof suppliedMetrics === "object" &&
@@ -1404,11 +1408,21 @@ export async function settleWorkItemAttempt(
 				Date.parse(settledAt) - Date.parse(history!.firstAdmittedAt),
 			),
 		};
+		if (params.costMicros !== undefined && params.costMicros !== null) {
+			settlementMetadata.runnerMetrics.reportedCostUsd =
+				params.costMicros / 1_000_000;
+		}
 		const currentWork = await getScopedWorkItem(
 			db,
 			params.orgId,
 			params.workItemId,
 		);
+		settlementMetadata.workLabels = {
+			complexity: currentWork.metadata?.complexity ?? null,
+			risk: currentWork.metadata?.routingRisk ?? null,
+			reason: currentWork.metadata?.labelReason ?? null,
+			priority: currentWork.priority,
+		};
 		const requiresOwnerAcknowledgment =
 			params.executor.type !== "human" &&
 			["succeeded", "landed_unverified", "cancelled"].includes(params.outcome);

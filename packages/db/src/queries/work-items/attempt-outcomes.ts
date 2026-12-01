@@ -69,6 +69,12 @@ export function buildAttemptOutcomeInsert(
 		params.costMicros === undefined || params.costMicros === null
 			? sql`NULL`
 			: sql`${Math.max(0, Math.trunc(params.costMicros))}`;
+	const fields = sql`'routing', ${jsonRead(db, attempts.metadata, ["routing"], "json")},
+		'rateVersionIds', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")},
+		'costBasis', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "costBasis"])},
+		'usage', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "usage"], "json")},
+		'subscription', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "subscription"], "json")},
+		'workLabels', ${jsonRead(db, attempts.metadata, ["workLabels"], "json")}`;
 	return db
 		.insert(outcomes)
 		.select(
@@ -94,7 +100,7 @@ export function buildAttemptOutcomeInsert(
 					),
 					executorType: attempts.executorType,
 					executorId: attempts.executorId,
-					tool: sql<string>`COALESCE(${jsonRead(db, attempts.metadata, ["routing", "executor"])}, ${jsonRead(db, attempts.metadata, ["runnerMetrics", "harness"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "executor"])}, ${attempts.executorType})`.as(
+					tool: sql<string>`COALESCE(${jsonRead(db, attempts.metadata, ["routing", "executor"])}, ${jsonRead(db, attempts.metadata, ["runnerMetrics", "harness"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "executor"])}, ${jsonRead(db, attempts.metadata, ["runnerMetrics", "tool"])}, ${attempts.executorType})`.as(
 						"wao_tool",
 					),
 					model: sql<
@@ -104,7 +110,7 @@ export function buildAttemptOutcomeInsert(
 					),
 					effort: sql<
 						string | null
-					>`COALESCE(${jsonRead(db, attempts.metadata, ["routing", "effort"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "reasoningEffort"])})`.as(
+					>`COALESCE(${jsonRead(db, attempts.metadata, ["runnerMetrics", "effort"])}, ${jsonRead(db, attempts.metadata, ["routing", "effort"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "reasoningEffort"])})`.as(
 						"wao_effort",
 					),
 					// Which mechanism picked these settings: a Clef model choice
@@ -144,8 +150,8 @@ export function buildAttemptOutcomeInsert(
 					),
 					metadata: sql<Record<string, JsonValue>>`${
 						coreStore(db) === "postgres"
-							? sql`jsonb_build_object('routing', ${jsonRead(db, attempts.metadata, ["routing"], "json")}, 'rateVersionIds', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")})`
-							: sql`json_object('routing', ${jsonRead(db, attempts.metadata, ["routing"], "json")}, 'rateVersionIds', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")})`
+							? sql`jsonb_build_object(${fields})`
+							: sql`json_object(${fields})`
 					}`.as("wao_metadata"),
 				})
 				.from(attempts)

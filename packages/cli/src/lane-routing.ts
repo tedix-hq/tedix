@@ -642,7 +642,7 @@ export function taskDifficulty(
 	)
 		return "hard";
 	if (
-		["mechanical", "simple"].includes(work.complexity ?? "") ||
+		["mechanical", "simple", "routine"].includes(work.complexity ?? "") ||
 		work.size === "small" ||
 		work.tags?.some((tag) => ["mechanical", "formatting", "docs"].includes(tag))
 	)

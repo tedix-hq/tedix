@@ -281,6 +281,7 @@ async function runLaneProcessWithReporter(
 		limitState?: LaneLimitState;
 		onLimitState?: (state: LaneLimitState) => void;
 		sessionKey?: string;
+		usageSince?: number;
 		label?: string;
 		cwd?: string;
 		childScope?: { workspace: string; organization: string };
@@ -1715,6 +1716,8 @@ ${pending.marker}`,
 					},
 					(method, params) => {
 						deps.onAgentEvent?.(Date.now());
+						if (method === "account/rateLimits/updated")
+							recordExecutorUsageSignal("codex", params, env);
 						if (method === "thread/tokenUsage/updated") {
 							const tokenUsage = params.tokenUsage as
 								| {
@@ -1855,7 +1858,11 @@ ${pending.marker}`,
 					throw new Error(
 						"Devin transcript identity differs from the admitted session",
 					);
-				const observed = parseAtifTelemetry(exported, telemetry.model);
+				const observed = parseAtifTelemetry(
+					exported,
+					telemetry.model,
+					deps.usageSince,
+				);
 				telemetry.usage = observed.usage;
 				telemetry.usageSamples = observed.usageSamples;
 				telemetry.shas = [
@@ -1931,6 +1938,7 @@ ${pending.marker}`,
 				const parsed = await parseLaneTranscript(
 					path,
 					executor as "codex" | "claude-code",
+					deps.usageSince,
 				);
 				if (deps.sessionKey && parsed.sessionKey !== deps.sessionKey) {
 					exitCode = 1;
@@ -2091,9 +2099,11 @@ ${pending.marker}`,
 	};
 	if (!telemetry.usage && claudeResultUsage)
 		telemetry.usage = claudeResultUsage;
-	if (!telemetry.usage && codexStreamUsage) telemetry.usage = codexStreamUsage;
+	if (!telemetry.usage && codexStreamUsage && deps.usageSince === undefined)
+		telemetry.usage = codexStreamUsage;
 	if (
 		!telemetry.usageSamples &&
+		deps.usageSince === undefined &&
 		codexStreamSamples.length &&
 		codexStreamSamples.length <= 10000
 	)

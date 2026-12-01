@@ -1,4 +1,5 @@
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
+import { workAcceptanceLabels } from "./acceptance-labels";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
@@ -980,14 +981,11 @@ export async function acceptWorkItem(
 			priority: params.priority,
 			dispatchState: dispatch ? "ready" : undefined,
 			...(purposeExceptionExpiresAt ? { purposeExceptionExpiresAt } : {}),
-			...(dispatch
-				? {
-						metadata: {
-							...prior.metadata,
-							laneDispatchReceiptId: receiptId,
-						},
-					}
-				: {}),
+			metadata: {
+				...prior.metadata,
+				...workAcceptanceLabels(prior, params.acceptanceContract.doneLooksLike),
+				...(dispatch ? { laneDispatchReceiptId: receiptId } : {}),
+			},
 			acceptanceContract: params.acceptanceContract,
 			acceptedAt,
 			updatedAt: acceptedAt,

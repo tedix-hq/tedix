@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { z } from "zod";
 import type { threadHostOptionsSchema } from "@tedix/api-contract/schemas/runner-policy";
+import type { BudgetSnapshot } from "./lane-routing";
 
 type ThreadHostOptions = z.infer<typeof threadHostOptionsSchema>;
 
@@ -16,6 +17,7 @@ export interface ThreadHostStatus {
 		id: string;
 		available: boolean;
 		headroom(model: string, now: number, maxAgeMs: number): number | undefined;
+		quota?(model: string): BudgetSnapshot | undefined;
 	}>;
 }
 

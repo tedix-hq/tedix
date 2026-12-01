@@ -153,7 +153,13 @@ describe("attempt outcome records", () => {
 			workKind: "coding",
 			riskLevel: "high",
 			projectId: "project",
-			metadata: JSON.stringify({ size: "m", tags: ["ui", "api"] }),
+			metadata: JSON.stringify({
+				size: "m",
+				tags: ["ui", "api"],
+				complexity: "hard",
+				routingRisk: "high",
+				labelReason: "Requires changes to payment permissions.",
+			}),
 		});
 		const started = await start(db, "work", "a1", NOW);
 		const settled = await settleWorkItemAttempt(db, {
@@ -177,6 +183,8 @@ describe("attempt outcome records", () => {
 					modelId: "model-served",
 					tokensIn: 1200,
 					tokensOut: 340,
+					usage: { input: 1200, cached: 250, output: 340, reasoning: 50 },
+					costBasis: "metered_rate",
 					estimatedCostUsd: 0.5,
 					rateVersionIds: ["rate-1"],
 				},
@@ -221,7 +229,20 @@ describe("attempt outcome records", () => {
 			outcome: "succeeded",
 			reworkedAt: null,
 		});
-		expect(rows[0]?.metadata.routing).toMatchObject({ executor: "devin" });
+		expect(rows[0]?.metadata).toMatchObject({
+			routing: { executor: "devin" },
+			costBasis: "metered_rate",
+			usage: { input: 1200, cached: 250, output: 340, reasoning: 50 },
+			workLabels: {
+				complexity: "hard",
+				risk: "high",
+				reason: "Requires changes to payment permissions.",
+				priority: "normal",
+			},
+		});
+		expect(settled.attempt.metadata.runnerMetrics).toMatchObject({
+			reportedCostUsd: 0.4,
+		});
 		sqlite.close();
 	});
 

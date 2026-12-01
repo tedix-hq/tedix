@@ -1,4 +1,5 @@
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
+import { workAcceptanceLabels } from "./acceptance-labels";
 import { evaluateOrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import {
 	hasOwnerWorkDelegation,
@@ -474,14 +475,17 @@ export async function decideWorkApproval(
 			"INVALID_PRINCIPAL",
 			"Requester cannot decide its own proposal",
 		);
-	const contract =
+	const proposalWork =
 		proposal.action === "acceptance" && p.decision === "approved"
-			? routineAcceptanceContract(
-					await requireWorkItem(db, p.orgId, proposal.workItemId),
-					proposal,
-					proposal.proposal.acceptanceContract,
-				)
+			? await requireWorkItem(db, p.orgId, proposal.workItemId)
 			: undefined;
+	const contract = proposalWork
+		? routineAcceptanceContract(
+				proposalWork,
+				proposal,
+				proposal.proposal.acceptanceContract,
+			)
+		: undefined;
 	noteWorkItemChange(p.orgId, proposal.workItemId);
 	const resolvedVersion = p.expectedVersion + 1;
 	const decisionInsert = db
@@ -523,13 +527,17 @@ export async function decideWorkApproval(
 		.returning();
 	try {
 		let decisions: WorkApprovalDecision[];
-		if (contract) {
+		if (contract && proposalWork) {
 			const recorded = sql`EXISTS (SELECT 1 FROM ${workApprovalDecisions} WHERE ${workApprovalDecisions.id}=${p.id} AND ${workApprovalDecisions.proposalId}=${proposal.id})`;
 			const acceptance = db
 				.update(workItems)
 				.set({
 					disposition: "accepted",
 					acceptanceContract: contract,
+					metadata: {
+						...proposalWork.metadata,
+						...workAcceptanceLabels(proposalWork, contract.doneLooksLike),
+					},
 					acceptedAt: p.now,
 					updatedAt: p.now,
 					version: sql`${workItems.version}+1`,

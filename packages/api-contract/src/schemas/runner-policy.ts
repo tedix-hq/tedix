@@ -300,6 +300,28 @@ const routingPolicyFields = z.strictObject({
 		)
 		.min(1),
 	budgetFiles: z.partialRecord(executorSchema, z.array(z.string())),
+	/** Machine-local billing terms, keyed by executor or executor/provider instance. */
+	attemptPricing: z
+		.record(
+			z.string().min(1).max(200),
+			z.discriminatedUnion("basis", [
+				z.strictObject({
+					basis: z.literal("metered_rate"),
+					rateScope: z.string().trim().min(1).max(200),
+				}),
+				z.strictObject({
+					basis: z.literal("subscription_share"),
+					monthlyPriceUsd: z.number().positive().max(100_000),
+					window: z.string().trim().min(1).max(200).optional(),
+					windowMinutes: z
+						.number()
+						.int()
+						.positive()
+						.max(31 * 24 * 60),
+				}),
+			]),
+		)
+		.optional(),
 	/**
 	 * Who picks the tool for a task that is not kept on one: "clef" asks the
 	 * Clef decision model among the tools available now, with the rules as
@@ -492,7 +514,11 @@ export const runnerExecutorSchema = z.union([
 export const organizationRunnerPolicySchema = z.strictObject({
 	// Executable commands are installed by the machine owner in a local routing file.
 	routing: routingPolicyFields
-		.omit({ budgetFiles: true, executorDefinitions: true })
+		.omit({
+			budgetFiles: true,
+			executorDefinitions: true,
+			attemptPricing: true,
+		})
 		.superRefine(validateRoutingPolicy),
 	runners: z
 		.array(runnerExecutorSchema)

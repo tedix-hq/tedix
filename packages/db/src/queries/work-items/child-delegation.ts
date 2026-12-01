@@ -1,4 +1,5 @@
 import { coreTable } from "../../core-store/client";
+import { workAcceptanceLabels } from "./acceptance-labels";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import {
 	jsonRead,
@@ -390,7 +391,12 @@ export async function createChildWorkItem(
 						taskContract: childContract,
 					},
 					acceptedAt: accepted ? p.now : null,
-					metadata,
+					metadata: accepted
+						? {
+								...metadata,
+								...workAcceptanceLabels(input, childContract.goal),
+							}
+						: metadata,
 					admissionSpecRevision: crypto.randomUUID(),
 					createdAt: p.now,
 					sourceIntentId: input.sourceIntentId,

@@ -920,6 +920,18 @@ each reported limit's share used and reset time, or plainly what the tool
 does not expose: Devin CLI has no scriptable account read, and OpenCode
 exposes no plan quota (its one-day `stats` cost is a local estimate, not a
 remaining credit balance). Credential stores are never queried for budgets.
+
+Set `attemptPricing` in the machine's routing file to record estimated cost on
+settled Attempts. Key each entry by executor name or by
+`executor/provider-instance` for a specific provider. For metered execution,
+set `basis` to `metered_rate` and set `rateScope` to the matching rate-table scope.
+For subscription execution, set `basis` to `subscription_share` and provide
+`monthlyPriceUsd`, `windowMinutes`, and the quota `window` name if the tool
+reports multiple windows. The estimate scales the monthly price to a 30-day
+month, then applies the observed increase in quota usage for that window.
+Quota is account-wide, so shared activity can affect the estimate. Missing
+rates, missing usage, stale observations, and quota resets leave cost unknown.
+
 Signals expire after five minutes
 by default; at 10% remaining or below, an executor is withheld until reset or a
 fresh observation. Rate-limit failures persist exponential cooldowns from one minute

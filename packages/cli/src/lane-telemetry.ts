@@ -25,15 +25,23 @@ export function parseAtifTelemetry(
 		steps?: {
 			source?: string;
 			model_name?: string;
+			timestamp?: string;
 			metrics?: Record<string, unknown>;
 		}[];
 	},
 	defaultModel: string | null,
+	usageSince?: number,
 ): Pick<LaneObservation, "usage" | "usageSamples"> {
-	const usage = parseAtifUsage(trajectory.final_metrics);
+	const usage =
+		usageSince === undefined ? parseAtifUsage(trajectory.final_metrics) : null;
 	const samples: NonNullable<LaneObservation["usageSamples"]> = [];
 	for (const step of trajectory.steps ?? []) {
 		if (step.source !== "agent") continue;
+		if (usageSince !== undefined) {
+			const at = Date.parse(step.timestamp ?? "");
+			if (!Number.isFinite(at)) return { usage: null };
+			if (at < usageSince) continue;
+		}
 		const parsed = LaneTelemetryInputSchema.shape.usageSamples
 			.unwrap()
 			.element.safeParse({
@@ -85,6 +93,7 @@ const textContent = (parts: unknown): string =>
 export async function parseLaneTranscript(
 	path: string,
 	executor: "codex" | "claude-code",
+	usageSince?: number,
 ): Promise<ParsedLane> {
 	const telemetry: LaneObservation = {
 		executor,
@@ -108,6 +117,7 @@ export async function parseLaneTranscript(
 		cwd = "",
 		source = "",
 		completedAt: string | null = null;
+	let earlierCodexUsage: LaneObservation["usage"] = null;
 	const messages = new Map<
 		string,
 		{
@@ -138,6 +148,8 @@ export async function parseLaneTranscript(
 			continue;
 		}
 		const at = row.timestamp;
+		const inUsageWindow =
+			usageSince === undefined || Date.parse(at) >= usageSince;
 		if (typeof at === "string" && Number.isFinite(Date.parse(at))) {
 			if (!telemetry.startedAt)
 				telemetry.startedAt = new Date(at).toISOString();
@@ -173,7 +185,8 @@ export async function parseLaneTranscript(
 					reasoning: u?.reasoning_output_tokens ?? 0,
 					cacheWrite: u?.cache_write_input_tokens ?? 0,
 				});
-			if (sample.success) codexRequests.set(p.response_id, sample.data);
+			if (inUsageWindow && sample.success)
+				codexRequests.set(p.response_id, sample.data);
 			const total = p.thread_token_usage;
 			const usage = LaneTelemetryInputSchema.shape.usage.safeParse({
 				input: total?.input_tokens,
@@ -181,7 +194,10 @@ export async function parseLaneTranscript(
 				output: total?.output_tokens,
 				reasoning: total?.reasoning_output_tokens ?? 0,
 			});
-			if (usage.success) telemetry.usage = usage.data;
+			if (usage.success) {
+				telemetry.usage = usage.data;
+				if (!inUsageWindow) earlierCodexUsage = usage.data;
+			}
 		}
 		if (
 			row.type === "event_msg" &&
@@ -198,6 +214,7 @@ export async function parseLaneTranscript(
 				output: u.output_tokens,
 				reasoning: u.reasoning_output_tokens ?? 0,
 			};
+			if (!inUsageWindow) earlierCodexUsage = telemetry.usage;
 			const last = p.info.last_token_usage;
 			const delta = {
 				input: u.input_tokens - (prior?.input ?? 0),
@@ -207,6 +224,7 @@ export async function parseLaneTranscript(
 			};
 			// A cumulative duplicate is not another request; incomplete deltas stay unpriced.
 			if (
+				inUsageWindow &&
 				last &&
 				telemetry.model &&
 				delta.input === last.input_tokens &&
@@ -287,7 +305,7 @@ export async function parseLaneTranscript(
 					cacheWrite: 0,
 				};
 				const u = msg.usage;
-				if (u)
+				if (u && inUsageWindow)
 					messages.set(key, {
 						model: msg.model ?? prior.model,
 						cacheWrite: Math.max(
@@ -319,6 +337,18 @@ export async function parseLaneTranscript(
 	}
 	if (!sessionKey || !telemetry.startedAt)
 		throw new Error("Transcript has no session identity or timestamps");
+	if (earlierCodexUsage && telemetry.usage) {
+		const usage = {
+			input: telemetry.usage.input - earlierCodexUsage.input,
+			cached: telemetry.usage.cached - earlierCodexUsage.cached,
+			output: telemetry.usage.output - earlierCodexUsage.output,
+			reasoning: telemetry.usage.reasoning - earlierCodexUsage.reasoning,
+		};
+		telemetry.usage =
+			usage.input || usage.output
+				? (LaneTelemetryInputSchema.shape.usage.safeParse(usage).data ?? null)
+				: null;
+	}
 	if (executor === "claude-code" && messages.size)
 		telemetry.usage = [...messages.values()].reduce(
 			(total, u) => ({

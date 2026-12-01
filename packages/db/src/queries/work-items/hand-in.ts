@@ -1,4 +1,5 @@
 import type { BatchItem } from "drizzle-orm/batch";
+import { workAcceptanceLabels } from "./acceptance-labels";
 import {
 	and,
 	asc,
@@ -518,6 +519,12 @@ function createReviewStep(
 		? "Independent evidence confirms that the original Work meets its accepted outcome, and the evidence is recorded."
 		: (parent.acceptanceContract?.doneLooksLike ??
 			"The reported discrepancy is fixed.");
+	const title = `${verb}: ${parent.title}`.slice(0, 500);
+	const riskLevel = check ? "low" : parent.riskLevel;
+	const labels = workAcceptanceLabels(
+		{ title, description: check ? null : description, riskLevel },
+		doneLooksLike,
+	);
 	return db
 		.insert(
 			items,
@@ -558,9 +565,7 @@ function createReviewStep(
 				.select({
 					id: sql<string>`${params.id}`.as("id"),
 					orgId: items.orgId,
-					title: sql<string>`${`${verb}: ${parent.title}`.slice(0, 500)}`.as(
-						"title",
-					),
+					title: sql<string>`${title}`.as("title"),
 					description: sql<string>`${description.slice(0, 10_000)}`.as(
 						"description",
 					),
@@ -615,6 +620,7 @@ function createReviewStep(
 					reviewOfWorkItemId: items.id,
 					deadline: sql<string>`${reviewDue(params.at)}`.as("deadline"),
 					metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+						...labels,
 						reviewStep: params.step,
 						reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
 						reviewExcludedSessionKey:

@@ -182,6 +182,8 @@ async function t3Rpc(
 
 const usageWindow = z.object({
 	usedPercent: z.number().min(0).max(100),
+	label: z.string().optional(),
+	name: z.string().optional(),
 	resetsAt: z.string().nullish(),
 	modelIds: z.array(z.string()).optional(),
 	providerIds: z.array(z.string()).optional(),
@@ -561,6 +563,26 @@ const adapter: ThreadHostAdapter = {
 					provider.auth?.status !== "unauthenticated",
 				headroom: (model, now, maxAgeMs) =>
 					t3Headroom(provider, model, now, maxAgeMs),
+				quota(model) {
+					const usage = provider.usageLimits;
+					if (!usage) return undefined;
+					return {
+						source: "native",
+						observedAt: Date.parse(usage.checkedAt),
+						windows: usage.windows
+							.filter(
+								(window) =>
+									(!window.modelIds || window.modelIds.includes(model)) &&
+									(!window.providerIds ||
+										window.providerIds.includes(provider.instanceId)),
+							)
+							.map((window) => ({
+								name: window.label ?? window.name ?? "Usage",
+								usedPercent: window.usedPercent,
+								resetAt: Date.parse(window.resetsAt ?? ""),
+							})),
+					};
+				},
 			})),
 		};
 	},
