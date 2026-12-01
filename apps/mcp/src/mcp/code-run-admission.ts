@@ -22,13 +22,13 @@ export type CodeRunAdmission =
 
 const REFUSAL_MESSAGES: Record<string, string> = {
 	billing_settlement_mode_missing:
-		"Code runs are unavailable: this installation has no billing settlement mode configured.",
+		"Tool runs are unavailable: this installation has no billing settlement mode configured.",
 	billing_not_configured:
-		"Code runs are unavailable: billing is not configured for this organization.",
+		"Tool runs are unavailable: billing is not configured for this organization.",
 	subscription_inactive:
-		"Code runs are paused: the organization's subscription needs attention.",
+		"Tool runs are paused: the organization's subscription needs attention.",
 	billing_period_inactive:
-		"Code runs are paused: the organization's billing period needs to be renewed.",
+		"Tool runs are paused: the organization's billing period needs to be renewed.",
 	monthly_credit_limit_reached:
 		"This month's Tedix credits are used up. An admin can buy a top-up or turn on pay-as-you-go.",
 	tedi_monthly_credit_cap_reached:
@@ -40,10 +40,10 @@ const REFUSAL_MESSAGES: Record<string, string> = {
 };
 
 export function codeRunRefusalMessage(code: string): string {
-	return `${REFUSAL_MESSAGES[code] ?? "This code run was not admitted."} (${code})`;
+	return `${REFUSAL_MESSAGES[code] ?? "This tool run was not admitted."} (${code})`;
 }
 
-/** Admit and charge one code run before its dynamic Worker starts. */
+/** Admit and charge one tool run before its dynamic Worker starts. */
 export async function admitCodeModeRun(input: {
 	env: CoreStoreEnv & { TEDIX_BILLING_SETTLEMENT_MODE?: string };
 	organizationId: string | null | undefined;

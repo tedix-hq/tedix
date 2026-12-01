@@ -251,7 +251,7 @@ export const creditUsage = {
 	usedCredits: 12_600,
 	remainingIncludedCredits: 2_400,
 	topUpCredits: 5_000,
-	breakdown: { ai: 10_900, codeRuns: 1_200, services: 500 },
+	breakdown: { ai: 10_900, toolRuns: 1_200, services: 500 },
 	notices: [
 		{
 			threshold: 80 as 80 | 100,

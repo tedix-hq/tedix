@@ -31,8 +31,8 @@ export type CreditPayAsYouGo = BillingCredits["payAsYouGo"];
 
 export const USAGE_ACTIVITIES = [
 	{ name: "AI replies", breakdownKey: "ai", dailyKey: "aiPercent" },
-	{ name: "Code runs", breakdownKey: "codeRuns", dailyKey: "codeRunPercent" },
-	{ name: "Tools", breakdownKey: "services", dailyKey: "toolPercent" },
+	{ name: "Tool runs", breakdownKey: "toolRuns", dailyKey: "toolRunPercent" },
+	{ name: "Service calls", breakdownKey: "services", dailyKey: "toolPercent" },
 ] as const;
 
 export function formatChartShare(percent: number): string {

@@ -218,7 +218,7 @@ describe("managed service credits", () => {
 		expect(
 			(await getCreditPoolSnapshot(db, { organizationId: "org-1", now: NOW }))
 				?.breakdown,
-		).toEqual({ ai: 0, codeRuns: 0, services: 4 });
+		).toEqual({ ai: 0, toolRuns: 0, services: 4 });
 	});
 
 	it("releases credits and records cost-only evidence when the provider fails", async () => {

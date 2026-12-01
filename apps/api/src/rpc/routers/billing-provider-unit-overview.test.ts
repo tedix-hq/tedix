@@ -112,7 +112,7 @@ describe("credits and workstation coverage in the billing overview", () => {
 			remainingIncludedCredits: 3_000,
 			topUpUsedCredits: 0,
 			topUpCredits: 1_000,
-			breakdown: { ai: 11_000, codeRuns: 500, services: 500 },
+			breakdown: { ai: 11_000, toolRuns: 500, services: 500 },
 			heldCredits: 0,
 			availableCredits: 4_000,
 			payAsYouGo: {
@@ -148,13 +148,13 @@ describe("credits and workstation coverage in the billing overview", () => {
 		const days = await client.getDailyUsage({ window: "month" });
 		expect(days[0]).toMatchObject({ day: "2026-09-01", aiPercent: 68.75 });
 		expect(days[17]).toMatchObject({
-			codeRunPercent: 3.125,
+			toolRunPercent: 3.125,
 			toolPercent: 3.125,
 		});
 		expect(
 			days.reduce(
 				(sum, day) =>
-					sum + day.aiPercent + day.codeRunPercent + day.toolPercent,
+					sum + day.aiPercent + day.toolRunPercent + day.toolPercent,
 				0,
 			),
 		).toBe(75);
@@ -191,7 +191,7 @@ describe("credits and workstation coverage in the billing overview", () => {
 			usedCredits: 12_000,
 			remainingIncludedCredits: 3_000,
 			topUpCredits: 1_000,
-			breakdown: { ai: 11_000, codeRuns: 500, services: 500 },
+			breakdown: { ai: 11_000, toolRuns: 500, services: 500 },
 			notices: [{ threshold: 80, reachedAt: "2026-09-18T00:00:00.000Z" }],
 			tedis: [
 				{

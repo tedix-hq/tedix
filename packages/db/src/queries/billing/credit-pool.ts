@@ -1,7 +1,7 @@
 import { auditWriteTable, readAuditEventById } from "../audit-delivery";
 /**
  * The organization credit pool: one monthly pool per organization and billing
- * period, shared by AI use, code runs and service operations.
+ * period, shared by AI use, tool runs and service operations.
  *
  * Capacity = included credits left this period (plan value or operator
  * override) + unexpired top-up credits + pay-as-you-go room when an admin
@@ -471,7 +471,7 @@ export interface CreditPoolSnapshot {
 	remainingIncludedCredits: number;
 	topUpUsedCredits: number;
 	topUpCredits: number;
-	breakdown: { ai: number; codeRuns: number; services: number };
+	breakdown: { ai: number; toolRuns: number; services: number };
 	heldCredits: number;
 	availableCredits: number;
 	payAsYouGo: {
@@ -498,7 +498,7 @@ function snapshotFromRow(row: CapacityRow): CreditPoolSnapshot {
 	const nullable = (value: unknown) =>
 		value === null || value === undefined ? null : Number(value);
 	const ai = n(row.aiCredits);
-	const codeRuns = n(row.codeRunCredits);
+	const toolRuns = n(row.codeRunCredits);
 	const services = n(row.serviceCredits);
 	const includedCredits = n(row.includedCredits);
 	const includedUsed = n(row.includedUsed);
@@ -518,12 +518,12 @@ function snapshotFromRow(row: CapacityRow): CreditPoolSnapshot {
 		planIncludedCredits: n(row.planIncludedCredits),
 		includedCreditsOverride: nullable(row.includedCreditsOverride),
 		includedCredits,
-		usedCredits: ai + codeRuns + services,
+		usedCredits: ai + toolRuns + services,
 		includedUsedCredits: includedUsed,
 		remainingIncludedCredits: Math.max(includedCredits - includedUsed, 0),
 		topUpUsedCredits: n(row.topUpUsed),
 		topUpCredits: n(row.topUpRemaining),
-		breakdown: { ai, codeRuns, services },
+		breakdown: { ai, toolRuns, services },
 		heldCredits: n(row.heldCredits),
 		availableCredits: Math.max(n(row.availableCredits), 0),
 		payAsYouGo: {
@@ -973,7 +973,7 @@ export type CodeRunAdmissionDecision =
 	| { allowed: false; code: CreditRefusalCode };
 
 /**
- * Admit and charge one code run in a single D1 batch: the consumption row is
+ * Admit and charge one tool run in a single D1 batch: the consumption row is
  * inserted only while the pool, tedi cap and member cap all have room.
  */
 export async function admitCodeRun(

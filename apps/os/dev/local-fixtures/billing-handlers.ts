@@ -214,13 +214,13 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 			days.push(day.toISOString().slice(0, 10));
 		}
 		const allowance = creditUsage.includedCredits + creditUsage.topUpCredits;
-		const { ai, codeRuns, services } = creditUsage.breakdown;
+		const { ai, toolRuns, services } = creditUsage.breakdown;
 		const rows = days.map((day, index) => ({
 			day,
 			aiPercent:
 				(ai * 100 * (index % 2 ? 2 : 1)) /
 				(allowance * (days.length + Math.floor(days.length / 2))),
-			codeRunPercent: (codeRuns * 100) / (allowance * days.length),
+			toolRunPercent: (toolRuns * 100) / (allowance * days.length),
 			toolPercent: (services * 100) / (allowance * days.length),
 		}));
 		return input.window === "month"

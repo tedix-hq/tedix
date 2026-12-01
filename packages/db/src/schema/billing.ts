@@ -952,7 +952,7 @@ export type BillingCreditKind = (typeof BILLING_CREDIT_KINDS)[number];
 
 /**
  * Immutable record of credits drawn from the pool: one row per settled AI
- * call, code run, or service operation, split into the included, top-up and
+ * call, tool run, or service operation, split into the included, top-up and
  * pay-as-you-go parts it consumed.
  */
 export const billingCreditConsumptions = sqliteTable(

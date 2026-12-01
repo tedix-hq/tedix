@@ -25,7 +25,7 @@ export function creditNoticeCopy(input: {
 	const next = "Buy a credit pack or turn on pay-as-you-go to keep working.";
 	const story =
 		input.threshold === 100
-			? `${subject}. Tedis and code runs now pause until the month resets, unless a credit pack or pay-as-you-go covers them. ${next}`
-			: `${subject}. At 100%, tedis and code runs pause until the month resets. ${next}`;
+			? `${subject}. Tedis and tool runs now pause until the month resets, unless a credit pack or pay-as-you-go covers them. ${next}`
+			: `${subject}. At 100%, tedis and tool runs pause until the month resets. ${next}`;
 	return { subject, story };
 }

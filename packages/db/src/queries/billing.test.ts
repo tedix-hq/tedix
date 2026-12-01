@@ -448,7 +448,7 @@ describe("organization credit pool", () => {
 			usedCredits: 6,
 			includedUsedCredits: 6,
 			heldCredits: 0,
-			breakdown: { ai: 6, codeRuns: 0, services: 0 },
+			breakdown: { ai: 6, toolRuns: 0, services: 0 },
 			availableCredits: 94,
 		});
 		expect(
@@ -666,7 +666,7 @@ describe("organization credit pool", () => {
 		expect(
 			(await getCreditPoolSnapshot(db, { organizationId: "org-1", now }))
 				?.breakdown,
-		).toEqual({ ai: 0, codeRuns: 2, services: 0 });
+		).toEqual({ ai: 0, toolRuns: 2, services: 0 });
 		sqlite.close();
 	});
 

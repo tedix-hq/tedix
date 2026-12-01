@@ -442,7 +442,8 @@ function UsageRecordDetails() {
 				<CollapsibleDefaultContent>
 					<div className="grid gap-2 pt-2">
 						<Text tone="secondary">
-							Credits are counted when AI replies, code runs and tools finish.
+							Credits are counted when AI replies, tool runs and service calls
+							finish.
 						</Text>
 						{posture.isPending ? (
 							<BillingCardSkeleton label="Loading call records" />

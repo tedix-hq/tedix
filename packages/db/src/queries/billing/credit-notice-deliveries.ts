@@ -478,12 +478,12 @@ export async function deliverCreditNoticeDeckCard(
 		// An owner's spending choice: it belongs on the Deck, not the Feed.
 		tasteOrStrategy: true,
 		protectedEffects: [],
-		blastRadius: "Tedis and code runs in your organization",
+		blastRadius: "Tedis and tool runs in your organization",
 		confidence: null,
 		costOfWaiting:
 			delivery.threshold === 100
-				? "Tedis and code runs stay paused until the month resets."
-				: "At 100%, tedis and code runs pause until the month resets.",
+				? "Tedis and tool runs stay paused until the month resets."
+				: "At 100%, tedis and tool runs pause until the month resets.",
 		reasoning: copy.story,
 		informational: true,
 		options: [

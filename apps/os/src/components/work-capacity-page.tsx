@@ -705,7 +705,7 @@ export function WorkCapacityPage({
 																	{envelope.currency === "credits"
 																		? envelope.mode === "alert"
 																			? "Alert only: owners are told at 80% and 100%, and spending continues past the limit · version "
-																			: "Code Mode runs and model calls stop at the limit; owners are told at 80% and asked to raise it at 100% · version "
+																			: "Tool runs and model calls stop at the limit; owners are told at 80% and asked to raise it at 100% · version "
 																		: `${usd(committedMicros)} committed · ${usd(availableMicros)} available · version `}
 																	{envelope.version}
 																</Text>

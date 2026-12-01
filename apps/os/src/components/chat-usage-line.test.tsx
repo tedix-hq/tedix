@@ -19,7 +19,7 @@ const credits: CreditUsage = {
 	usedCredits: 400,
 	remainingIncludedCredits: 600,
 	topUpCredits: 0,
-	breakdown: { ai: 400, codeRuns: 0, services: 0 },
+	breakdown: { ai: 400, toolRuns: 0, services: 0 },
 	notices: [],
 	payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
 	tedis: [],

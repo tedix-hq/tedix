@@ -23,7 +23,7 @@ function usage(overrides: Partial<CreditUsage> = {}): CreditUsage {
 		usedCredits: 500,
 		remainingIncludedCredits: 0,
 		topUpCredits: 0,
-		breakdown: { ai: 450, codeRuns: 30, services: 20 },
+		breakdown: { ai: 450, toolRuns: 30, services: 20 },
 		notices: [],
 		payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
 		tedis: [],

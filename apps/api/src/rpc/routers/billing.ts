@@ -227,7 +227,7 @@ async function readBillingCredits(
 	const tediRows = new Map(tediUsage.map((row) => [row.subjectKey, row]));
 	const memberRows = new Map(memberUsage.map((row) => [row.subjectKey, row]));
 	// Members are keyed by their sign-in subject, the identity every caller
-	// carries when it starts a code run or a service operation.
+	// carries when it starts a tool run or a service operation.
 	const memberNames = new Map(
 		members.map((member) => [
 			member.descopeUserId,
@@ -640,7 +640,7 @@ const getDailyUsageContract = os.getDailyUsage
 			{
 				day: string;
 				aiPercent: number;
-				codeRunPercent: number;
+				toolRunPercent: number;
 				toolPercent: number;
 			}
 		>();
@@ -650,7 +650,7 @@ const getDailyUsageContract = os.getDailyUsage
 			at += DAY_MS
 		) {
 			const day = new Date(at).toISOString().slice(0, 10);
-			days.set(day, { day, aiPercent: 0, codeRunPercent: 0, toolPercent: 0 });
+			days.set(day, { day, aiPercent: 0, toolRunPercent: 0, toolPercent: 0 });
 		}
 		for (const row of rows) {
 			const day = days.get(row.day);
@@ -659,7 +659,7 @@ const getDailyUsageContract = os.getDailyUsage
 				row.kind === "ai"
 					? "aiPercent"
 					: row.kind === "code_run"
-						? "codeRunPercent"
+						? "toolRunPercent"
 						: "toolPercent";
 			day[key] = (row.credits * 100) / allowance;
 		}

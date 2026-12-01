@@ -35,7 +35,7 @@ Three kinds of work use credits from the same monthly balance:
 | What      | How many credits                                                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | AI        | Each reply or step a tedi or Home writes uses credits. Longer and more complex work uses more. The number is worked out for every call and rounded up to a whole credit. |
-| Code runs | 1 credit for each run of code that an agent starts, for example a script it runs to work with your tools or data.                                                        |
+| Tool runs | 1 credit for each tool or code run through the Tedix gateway, for example a script an agent runs to work with your tools or data.                                        |
 | Services  | Some tools charge a fixed number of credits each time they run, for example an SEO check. The tool tells you its price.                                                  |
 
 Billing shows how many credits each of these used this month.

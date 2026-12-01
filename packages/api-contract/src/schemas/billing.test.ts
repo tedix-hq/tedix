@@ -48,7 +48,7 @@ describe("Tedix credit schemas", () => {
 		usedCredits: 12_000,
 		remainingIncludedCredits: 3_000,
 		topUpCredits: 1_000,
-		breakdown: { ai: 11_000, codeRuns: 500, services: 500 },
+		breakdown: { ai: 11_000, toolRuns: 500, services: 500 },
 		notices: [{ threshold: 80, reachedAt: "2026-11-20T00:00:00.000Z" }],
 		payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
 		tedis: [

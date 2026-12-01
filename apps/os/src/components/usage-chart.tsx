@@ -11,7 +11,7 @@ import { osLocale } from "@/lib/format";
 type UsageDay = {
 	day: string;
 	aiPercent: number;
-	codeRunPercent: number;
+	toolRunPercent: number;
 	toolPercent: number;
 };
 

@@ -255,7 +255,7 @@ export const BillingDailyUsageSchema = z.array(
 	z.object({
 		day: z.string(),
 		aiPercent: z.number().nonnegative(),
-		codeRunPercent: z.number().nonnegative(),
+		toolRunPercent: z.number().nonnegative(),
 		toolPercent: z.number().nonnegative(),
 	}),
 );
@@ -312,7 +312,7 @@ export const BillingCreditsSchema = z.object({
 	topUpCredits: CreditCountSchema,
 	breakdown: z.object({
 		ai: CreditCountSchema,
-		codeRuns: CreditCountSchema,
+		toolRuns: CreditCountSchema,
 		services: CreditCountSchema,
 	}),
 	notices: z.array(CreditNoticeSchema),

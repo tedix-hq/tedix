@@ -128,10 +128,10 @@ function alertDecision(
 				: `${name} has used its ${limit}-credit budget`;
 	const story = `${spent} of ${limit} credits are spent. ${
 		envelope.mode === "alert"
-			? "This budget only sends notices, so tedis, code runs and agents keep spending."
+			? "This budget only sends notices, so tedis, tool runs and agents keep spending."
 			: stopped
-				? "Tedis, code runs and agents working on it can't spend more credits, and new tasks under it wait, until someone raises the limit."
-				: "At 100%, tedis, code runs and agents working on it stop spending until someone raises the limit."
+				? "Tedis, tool runs and agents working on it can't spend more credits, and new tasks under it wait, until someone raises the limit."
+				: "At 100%, tedis, tool runs and agents working on it stop spending until someone raises the limit."
 	}`;
 	const raised = alert.limitMicros * 2;
 	const options = stopped
@@ -191,7 +191,7 @@ function alertDecision(
 			// No protected effect: that would refuse the raise after any new
 			// Work comment. The effect is fenced on the limit instead.
 			protectedEffects: [],
-			blastRadius: `${name}: its tedis, code runs and agents`,
+			blastRadius: `${name}: its tedis, tool runs and agents`,
 			confidence: null,
 			costOfWaiting: stopped
 				? "The Work stays stopped until the limit is raised."
