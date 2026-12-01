@@ -1,0 +1,104 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "72d11445-44bb-496c-8021-cd0287705ee2",
+	"prevIds": ["9033a5d7-7b06-4fe7-9a89-395deb039eb3"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"mcp_consent_grants",
+				"selected_tools"
+			],
+			"writes": [
+				"s|col|public.mcp_consent_grants.selected_tools",
+				"n|col|public.mcp_consent_grants.selected_tools",
+				"e|col|public.mcp_consent_grants.selected_tools"
+			],
+			"reads": ["n|tbl|public.mcp_consent_grants", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"mcp_consent_pending",
+				"selected_tools"
+			],
+			"writes": [
+				"s|col|public.mcp_consent_pending.selected_tools",
+				"n|col|public.mcp_consent_pending.selected_tools",
+				"e|col|public.mcp_consent_pending.selected_tools"
+			],
+			"reads": ["n|tbl|public.mcp_consent_pending", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"mcp_consent_selections",
+				"selected_tools"
+			],
+			"writes": [
+				"s|col|public.mcp_consent_selections.selected_tools",
+				"n|col|public.mcp_consent_selections.selected_tools",
+				"e|col|public.mcp_consent_selections.selected_tools"
+			],
+			"reads": ["n|tbl|public.mcp_consent_selections", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "mcp_consent_grants",
+				"name": "selected_tools",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "mcp_consent_pending",
+				"name": "selected_tools",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "mcp_consent_selections",
+				"name": "selected_tools",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

@@ -178,6 +178,18 @@ export const agentSessionRequests = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const apiKeyUsageReceipts = pgTable(
+	"api_key_usage_receipts",
+	{
+		id: text("id").primaryKey(),
+		batchId: text("batch_id").notNull(),
+		observedAt: text("observed_at").notNull(),
+	},
+	(t) => [
+		index("idx_api_key_usage_receipts_batch").on(t["batchId"]),
+		index("idx_api_key_usage_receipts_observed_at").on(t["observedAt"]),
+	],
+);
 export const apiKeys = pgTable(
 	"api_keys",
 	{
@@ -231,18 +243,6 @@ export const apiKeys = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
-	],
-);
-export const apiKeyUsageReceipts = pgTable(
-	"api_key_usage_receipts",
-	{
-		id: text("id").primaryKey(),
-		batchId: text("batch_id").notNull(),
-		observedAt: text("observed_at").notNull(),
-	},
-	(table) => [
-		index("idx_api_key_usage_receipts_batch").on(table.batchId),
-		index("idx_api_key_usage_receipts_observed_at").on(table.observedAt),
 	],
 );
 export const appAdapterSecretBindings = pgTable(
@@ -6016,6 +6016,7 @@ export const mcpConsentGrants = pgTable(
 		device: text("device"),
 		selectedTenantIds: jsonb("selected_tenant_ids").notNull(),
 		approvedScopes: jsonb("approved_scopes").notNull(),
+		selectedTools: jsonb("selected_tools"),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -6049,6 +6050,7 @@ export const mcpConsentPending = pgTable(
 		expectedActiveRevision: text("expected_active_revision"),
 		selectedTenantIds: jsonb("selected_tenant_ids").notNull(),
 		approvedScopes: jsonb("approved_scopes").notNull(),
+		selectedTools: jsonb("selected_tools"),
 		expiresAt: text("expires_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -6082,6 +6084,7 @@ export const mcpConsentSelections = pgTable(
 		status: text("status").notNull(),
 		selectedTenantIds: jsonb("selected_tenant_ids").notNull(),
 		approvedScopes: jsonb("approved_scopes").notNull(),
+		selectedTools: jsonb("selected_tools"),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -15790,6 +15793,7 @@ export const personalAgentSessions = pgTable(
 const tablesByName = new Map<string, PgTable>([
 	[getTableName(agentSessionEvents), agentSessionEvents],
 	[getTableName(agentSessionRequests), agentSessionRequests],
+	[getTableName(apiKeyUsageReceipts), apiKeyUsageReceipts],
 	[getTableName(apiKeys), apiKeys],
 	[getTableName(appAdapterSecretBindings), appAdapterSecretBindings],
 	[getTableName(appAdapters), appAdapters],
