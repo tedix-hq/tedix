@@ -1,4 +1,6 @@
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { createDbSession } from "@tedix/db/client";
+import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { dailyLogHasWork } from "./runtime-memory-effects";
 import { readOwnedRuntimeWorkflow } from "./runtime-workflow-diagnostic";
@@ -3074,6 +3076,16 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 
 	private objectStoreAiTools(binding: ActiveTurnBinding | null): ToolSet {
 		return createObjectStoreTools({
+			withWrite: (write) => {
+				const orgId = identityValue(this.state.orgId);
+				if (!orgId) throw new Error("Organization identity is not resolved");
+				return withOrganizationStorageWrite(
+					createDbSession(this.env.DB, null, "first-primary").db,
+					orgId,
+					"r2",
+					write,
+				);
+			},
 			bucket: this.env.TEDI_STORAGE,
 			bucketName: this.env.TEDI_STORAGE_BUCKET_NAME,
 			ensureIdentity: () => this.ensureIdentity(),

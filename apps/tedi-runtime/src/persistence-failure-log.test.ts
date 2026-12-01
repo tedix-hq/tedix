@@ -40,6 +40,7 @@ const evidence: TraceBundleEvidence = {
 
 try {
 	const failedBundle = await writeTraceBundle({
+		withWrite: (write) => write(),
 		bucketName: "test-tedi-artifacts",
 		bucket: {
 			put: async () => {
@@ -57,6 +58,7 @@ try {
 		},
 	});
 	const assembled = await writeTraceBundle({
+		withWrite: (write) => write(),
 		bucketName: "test-tedi-artifacts",
 		bucket: {
 			put: async () => {

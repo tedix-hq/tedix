@@ -1,4 +1,6 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { createDbSession } from "@tedix/db/client";
+import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
 import type { TraceBundleOutcome } from "@tedix/api-contract/schemas/harness-version";
 import { buildBodyExecutionResult } from "@tedix/api-contract/utils/body-execution-result";
 import { buildTraceBundle } from "@tedix/api-contract/utils/trace-bundle";
@@ -615,6 +617,16 @@ export const runtimeTrace = {
 					this.buildSkillHitsForBundle(),
 				]);
 				const uri = await writeTraceBundle({
+					withWrite: (write) => {
+						if (!opts.orgId)
+							throw new Error("Organization identity is not resolved");
+						return withOrganizationStorageWrite(
+							createDbSession(this.env.DB, null, "first-primary").db,
+							opts.orgId,
+							"r2",
+							write,
+						);
+					},
 					bucket: this.env.TEDI_STORAGE,
 					bucketName: this.env.TEDI_STORAGE_BUCKET_NAME,
 					evidence: {
@@ -859,6 +871,16 @@ export const runtimeTrace = {
 
 			const bundleUri =
 				(await writeTraceBundle({
+					withWrite: (write) => {
+						if (!orgId)
+							throw new Error("Organization identity is not resolved");
+						return withOrganizationStorageWrite(
+							createDbSession(this.env.DB, null, "first-primary").db,
+							orgId,
+							"r2",
+							write,
+						);
+					},
 					bucket: this.env.TEDI_STORAGE,
 					bucketName: this.env.TEDI_STORAGE_BUCKET_NAME,
 					evidence: {

@@ -7,6 +7,7 @@ import {
 } from "./deliverable-artifact-reader";
 
 interface ObjectStoreDependencies extends DeliverableArtifactReaderDependencies {
+	withWrite<T>(write: () => Promise<T>): Promise<T>;
 	getSlug(): string | null | undefined;
 	recordArtifact(input: {
 		name?: string;
@@ -111,18 +112,21 @@ export function createObjectStoreTools(deps: ObjectStoreDependencies): ToolSet {
 		if (typeof input.content !== "string") {
 			return { ok: false, error: "content must be a string" };
 		}
-		const result = await deps.bucket.put(key, input.content, {
-			httpMetadata: {
-				contentType:
-					typeof input.contentType === "string" && input.contentType
-						? input.contentType
-						: "text/plain; charset=utf-8",
-			},
-			customMetadata: {
-				producer: "tedi-runtime",
-				slug: deps.getSlug() ?? "",
-			},
-		});
+		const content = input.content;
+		const result = await deps.withWrite(() =>
+			deps.bucket.put(key, content, {
+				httpMetadata: {
+					contentType:
+						typeof input.contentType === "string" && input.contentType
+							? input.contentType
+							: "text/plain; charset=utf-8",
+				},
+				customMetadata: {
+					producer: "tedi-runtime",
+					slug: deps.getSlug() ?? "",
+				},
+			}),
+		);
 		return {
 			ok: true,
 			key,

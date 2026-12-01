@@ -310,6 +310,7 @@ export function traceBundlePrefix(tediId: string, runId: string): string {
  * longest-first in addition to the shape-based scrubbers.
  */
 export async function writeTraceBundle(opts: {
+	withWrite<T>(write: () => Promise<T>): Promise<T>;
 	bucket: R2Bucket;
 	bucketName: string;
 	evidence: TraceBundleEvidence;
@@ -326,21 +327,23 @@ export async function writeTraceBundle(opts: {
 			const redacted = redactBundleFile(file.name, file.content, knownSecrets);
 			const isMd = file.name.endsWith(".md") || file.name.endsWith(".jsonl");
 			try {
-				await bucket.put(`${prefix}/${redacted.name}`, redacted.content, {
-					httpMetadata: {
-						contentType: isMd ? "text/markdown" : "application/json",
-					},
-					customMetadata: {
-						tediId: evidence.tediId,
-						runId: evidence.runId,
-						producer: "isolate-do",
-						subKind: "trace_bundle",
-						traceSafetyPolicyId: traceSafetyPolicyId(
-							DEFAULT_TRACE_SAFETY_POLICY,
-						),
-						redactionFailed: String(redacted.redactionFailed),
-					},
-				});
+				await opts.withWrite(() =>
+					bucket.put(`${prefix}/${redacted.name}`, redacted.content, {
+						httpMetadata: {
+							contentType: isMd ? "text/markdown" : "application/json",
+						},
+						customMetadata: {
+							tediId: evidence.tediId,
+							runId: evidence.runId,
+							producer: "isolate-do",
+							subKind: "trace_bundle",
+							traceSafetyPolicyId: traceSafetyPolicyId(
+								DEFAULT_TRACE_SAFETY_POLICY,
+							),
+							redactionFailed: String(redacted.redactionFailed),
+						},
+					}),
+				);
 				wrote += 1;
 			} catch (r2Err) {
 				logTediPersistenceFailure("tedi.trace.bundle_put_failed", r2Err);

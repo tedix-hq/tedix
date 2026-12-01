@@ -228,6 +228,7 @@ assert.equal(
 		assistantText: "ok",
 	};
 	const uri = await writeTraceBundle({
+		withWrite: (write) => write(),
 		bucketName: "test-tedi-artifacts",
 		bucket: fakeBucket,
 		evidence: leaky,
@@ -266,6 +267,7 @@ assert.equal(
 		},
 	} as unknown as R2Bucket;
 	const uri = await writeTraceBundle({
+		withWrite: (write) => write(),
 		bucketName: "test-tedi-artifacts",
 		bucket: failBucket,
 		evidence: baseEvidence,

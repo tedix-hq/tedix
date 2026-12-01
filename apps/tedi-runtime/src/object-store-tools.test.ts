@@ -36,6 +36,7 @@ function fixture() {
 	let identityError: Error | undefined;
 	let identityCalls = 0;
 	const tools = createObjectStoreTools({
+		withWrite: (write) => write(),
 		bucketName: "test-tedi-artifacts",
 		bucket: {
 			async list(input: R2ListOptions) {
