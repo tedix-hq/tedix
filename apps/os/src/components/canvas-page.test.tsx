@@ -116,7 +116,7 @@ const routing = vi.hoisted(() => ({
 }));
 
 const archiveToasts = vi.hoisted(() => ({
-	success: vi.fn<
+	message: vi.fn<
 		(title: string, options?: { actions?: { onClick: () => void }[] }) => string
 	>(() => "archive-toast"),
 	info: vi.fn<
@@ -1007,7 +1007,7 @@ beforeEach(() => {
 	window.sessionStorage.clear();
 	routing.navigate.mockReset();
 	routing.search = {};
-	archiveToasts.success.mockClear();
+	archiveToasts.message.mockClear();
 	archiveToasts.info.mockClear();
 	mockCollab({ initial: docJson(baseContent) });
 });
@@ -1506,11 +1506,6 @@ describe("CanvasPage listing", () => {
 				});
 				await flush();
 				click(findMenuItem("Archive"));
-				await flush();
-				const confirm = [...document.querySelectorAll("button")].find(
-					(button) => button.textContent === "Archive",
-				)!;
-				click(confirm);
 			} else {
 				archived = true;
 				await act(async () => {
@@ -1537,7 +1532,7 @@ describe("CanvasPage listing", () => {
 					(tab) => tab.textContent,
 				),
 			).not.toContain("Weekly report");
-			const notification = local ? archiveToasts.success : archiveToasts.info;
+			const notification = archiveToasts.message;
 			expect(notification).toHaveBeenCalledWith(
 				local ? "Archived Weekly report" : "Weekly report was archived",
 				expect.objectContaining({

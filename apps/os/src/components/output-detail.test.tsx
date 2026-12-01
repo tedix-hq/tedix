@@ -23,13 +23,27 @@ const harness = vi.hoisted(() => ({
 	outputId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 	detail: null as unknown,
 	workspace: null as unknown,
+	operationalContext: {
+		data: { authority: { permissions: [] as string[] } },
+	},
+	collaboratorAccess: { data: undefined as { role?: string } | undefined },
 	search: {} as { view?: string },
 	navigate: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-	useQuery: (options: { queryKey: string[] }) =>
-		options.queryKey[0] === "workspace" ? harness.workspace : harness.detail,
+	useQuery: (options: { queryKey: string[] }) => {
+		switch (options.queryKey[0]) {
+			case "workspace":
+				return harness.workspace;
+			case "operational-context":
+				return harness.operationalContext;
+			case "collaborator-access":
+				return harness.collaboratorAccess;
+			default:
+				return harness.detail;
+		}
+	},
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -57,6 +71,19 @@ vi.mock("@/lib/os-query-options", () => ({
 	workspaceDetailQueryOptions: (workspaceId: string) => ({
 		queryKey: ["workspace", workspaceId],
 	}),
+	operationalContextQueryOptions: () => ({
+		queryKey: ["operational-context"],
+	}),
+	osQuery: {
+		osCollaborators: {
+			access: {
+				queryOptions: (options: { enabled?: boolean }) => ({
+					queryKey: ["collaborator-access"],
+					enabled: options.enabled,
+				}),
+			},
+		},
+	},
 }));
 
 vi.mock("@/components/output-content", () => ({
@@ -72,6 +99,13 @@ vi.mock("@/components/output-export-buttons", () => ({
 }));
 
 vi.mock("@/components/output-file-actions", () => ({
+	useOutputArchiveAction: (
+		file: {
+			outputId: string;
+			title: string;
+			workspaceId: string | null;
+		} | null,
+	) => (file ? { key: "archive", label: "Archive", onSelect: () => {} } : null),
 	useOutputFileActions: (file: {
 		outputId: string;
 		workspaceId: string | null;

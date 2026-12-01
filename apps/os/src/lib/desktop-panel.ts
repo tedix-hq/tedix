@@ -262,7 +262,23 @@ export function claudeCoworkView(state: PanelState): {
 	action?: PanelActionDesc;
 	fallback: boolean;
 } {
-	const connection = state.setup.cowork?.connection ?? "unknown";
+	if (state.setup.cowork === undefined)
+		// Older Desktop builds report no cowork state and cannot open the
+		// "connect-claude" add-connector dialog link; the connectors page is
+		// the only Claude link they know.
+		return {
+			sub: "Check or sign in to Tedix in Claude under Customize → Connectors → Tedix.",
+			connected: false,
+			checking: false,
+			action: {
+				label: "Open Connectors",
+				kind: "plain",
+				command: { type: "open", link: "claude-connectors" },
+				key: "cowork:connectors",
+			},
+			fallback: true,
+		};
+	const connection = state.setup.cowork.connection;
 	if (connection === "signed-in")
 		return {
 			sub: "Tedix works in Claude chat and Cowork.",

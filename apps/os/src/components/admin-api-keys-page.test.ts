@@ -103,7 +103,7 @@ describe("pure helpers", () => {
 
 	it("maps key states to the shared semantic badge tones", () => {
 		expect(apiKeyStatusVariant("active")).toBe("success");
-		expect(apiKeyStatusVariant("revoked")).toBe("destructive");
+		expect(apiKeyStatusVariant("revoked")).toBe("error");
 		expect(apiKeyStatusVariant("expired")).toBe("secondary");
 		expect(apiKeyStatusVariant(null)).toBe("success");
 	});

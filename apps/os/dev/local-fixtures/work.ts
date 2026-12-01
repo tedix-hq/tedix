@@ -114,6 +114,7 @@ const workItem = (
 	acceptedAt: ["candidate", "todo"].includes(status) ? null : createdAt,
 	completedAt: status === "done" ? T4 : null,
 	cancelledAt: status === "cancelled" ? T4 : null,
+	landedAt: status === "done" ? T4 : null,
 	version: 1,
 });
 

@@ -251,7 +251,7 @@ describe("executionStatusVariant", () => {
 		expect(executionStatusVariant("running")).toBe("info");
 		expect(executionStatusVariant("awaiting_approval")).toBe("warning");
 		expect(executionStatusVariant("completed")).toBe("success");
-		expect(executionStatusVariant("denied")).toBe("destructive");
+		expect(executionStatusVariant("denied")).toBe("error");
 	});
 });
 
