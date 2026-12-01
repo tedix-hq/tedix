@@ -506,6 +506,100 @@ export type OrganizationRunnerPolicy = z.infer<
 	typeof organizationRunnerPolicySchema
 >;
 
+const frontierRoutes: OrganizationRunnerPolicy["routing"]["rules"][number]["routes"] =
+	[
+		{
+			executor: "thread-host",
+			model: "codex/gpt-6.2-sol",
+			options: { reasoningEffort: "high" },
+		},
+		{
+			executor: "thread-host",
+			model: "claudeAgent/claude-opus-5-5",
+			options: { effort: "high" },
+		},
+		{ executor: "codex", model: "gpt-6.1-sol", effort: "high" },
+		{ executor: "claude-code", effort: "high" },
+	];
+
+export const platformRunnerPolicy: OrganizationRunnerPolicy = {
+	runners: ["any-local", ...localExecutors],
+	routing: {
+		version: 1,
+		nearLimitPercent: 10,
+		signalMaxAgeMs: 300_000,
+		decide: "rules",
+		explorationShare: 0,
+		tools: {
+			"thread-host": {
+				strengths:
+					"Can choose a model for quick routine tasks or for work that needs deep analysis and careful judgment.",
+			},
+			codex: {
+				strengths:
+					"Good at investigating problems, checking results, and carrying out changes across several files or steps.",
+			},
+			"claude-code": {
+				strengths:
+					"Good at reviewing complex material, comparing options, and writing clear explanations.",
+			},
+		},
+		rules: [
+			{
+				name: "hard",
+				tags: ["security", "multi-file", "architecture"],
+				sizes: ["large"],
+				risks: ["high", "critical"],
+				routes: frontierRoutes,
+			},
+			{
+				name: "important",
+				tags: [],
+				sizes: [],
+				risks: [],
+				priorities: ["high", "urgent"],
+				routes: frontierRoutes,
+			},
+			{
+				name: "mechanical",
+				tags: ["mechanical", "formatting", "docs"],
+				sizes: ["small"],
+				risks: [],
+				routes: [
+					{ executor: "thread-host", model: "claudeAgent/claude-haiku-5-5" },
+					{
+						executor: "thread-host",
+						model: "codex/gpt-6.2-sol",
+						options: { reasoningEffort: "low" },
+					},
+					{ executor: "codex", model: "gpt-6.1-sol", effort: "low" },
+					{ executor: "claude-code", model: "haiku", effort: "low" },
+				],
+			},
+			{
+				name: "general",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{
+						executor: "thread-host",
+						model: "codex/gpt-6.2-sol",
+						options: { reasoningEffort: "medium" },
+					},
+					{
+						executor: "thread-host",
+						model: "claudeAgent/claude-sonnet-5-5",
+						options: { effort: "medium" },
+					},
+					{ executor: "codex", model: "gpt-6.1-sol" },
+					{ executor: "claude-code" },
+				],
+			},
+		],
+	},
+};
+
 export const runnerPolicyRevisionSchema = z.object({
 	revision: z.number().int().positive(),
 	updatedAt: z.iso.datetime(),
@@ -516,6 +610,7 @@ export const runnerPolicyRevisionSchema = z.object({
 export type RunnerPolicyRevision = z.infer<typeof runnerPolicyRevisionSchema>;
 export const getRunnerPolicyResultSchema = z.object({
 	current: runnerPolicyRevisionSchema.nullable(),
+	inherited: organizationRunnerPolicySchema.optional(),
 });
 export const listRunnerPolicyRevisionsInputSchema = z.strictObject({
 	beforeRevision: z.number().int().positive().optional(),

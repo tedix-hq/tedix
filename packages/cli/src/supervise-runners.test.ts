@@ -151,37 +151,44 @@ describe("the runners file", () => {
 		expect(readRunnerDuties(env)).toHaveLength(2);
 	});
 
-	test("lane serve --install writes a duty and says what the supervisor will do", () => {
+	test("lane serve --install records a routing file only when explicitly selected", () => {
 		const env = { TEDIX_CONFIG_DIR: config };
+		const routingFile = join(config, "lane-routing.json");
+		mkdirSync(config, { recursive: true });
+		writeFileSync(routingFile, "{}");
+		const args = [
+			"--install",
+			"--executor",
+			"opencode",
+			"--rules",
+			PROJECT,
+			"--repo",
+			"/repo/x",
+			"--project",
+			PROJECT,
+			"--accept-proposed",
+		];
+		const selections = {
+			...env,
+			TEDIX_WORKSPACE: "fixture",
+			TEDIX_ORGANIZATION: "org_fixture",
+		};
 		const lines: string[] = [];
 		const log = console.log;
 		console.log = (line: string) => void lines.push(line);
 		try {
 			expect(
-				installLaneService(
-					parseServeOptions(
-						[
-							"--executor",
-							"opencode",
-							"--rules",
-							PROJECT,
-							"--repo",
-							"/repo/x",
-							"--project",
-							PROJECT,
-							"--accept-proposed",
-						],
-						{
-							TEDIX_WORKSPACE: "fixture",
-							TEDIX_ORGANIZATION: "org_fixture",
-							// Keep the machine's own routing file out of the parsed options.
-							TEDIX_CONFIG_DIR: config,
-						},
-					),
-					env,
-					false,
-				),
+				installLaneService(parseServeOptions(args, selections), env, false),
 			).toBe(0);
+			expect(readRunnerDuties(env)[0]?.routingConfig).toBeUndefined();
+			installLaneService(
+				parseServeOptions(
+					[...args, "--routing-config", routingFile],
+					selections,
+				),
+				env,
+				false,
+			);
 		} finally {
 			console.log = log;
 		}
@@ -191,6 +198,7 @@ describe("the runners file", () => {
 		expect(readRunnerDuties(env)).toEqual([
 			runner({
 				executor: "opencode",
+				routingConfig: routingFile,
 				rules: PROJECT,
 				repo: "/repo/x",
 				project: PROJECT,

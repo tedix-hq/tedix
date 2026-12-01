@@ -586,7 +586,7 @@ export class RunnerDuties {
 					this.policyErrors.delete(key);
 					if (previous?.revision === current?.revision) return;
 					this.log(
-						`${scope.organization} runner menu: ${current ? `organization revision ${current.revision}` : "local enrollment"}`,
+						`${scope.organization} runner menu: ${current?.revision ? `organization revision ${current.revision}` : "local enrollment"}`,
 					);
 				} catch (error) {
 					const detail = String(error);

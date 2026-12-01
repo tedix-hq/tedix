@@ -159,10 +159,10 @@ import {
 } from "./lane-executor-probe";
 import { toolAvailability } from "./lane-routing-command";
 import {
-	getRunnerPolicyResultSchema,
-	type RunnerPolicyRevision,
-} from "@tedix/api-contract/schemas/runner-policy";
-import { runnerOnMenu } from "./runner-policy-client";
+	parseRunnerPolicyResult,
+	runnerOnMenu,
+	type EffectiveRunnerPolicy,
+} from "./runner-policy-client";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import {
 	createCodexLaneThread,
@@ -4304,7 +4304,7 @@ export class LaneDispatcher {
 	private reportInspection: ReturnType<typeof createLaneInspectionReporter>;
 	private policy: RoutingPolicy;
 	private policyRaw?: string;
-	private organizationPolicy?: RunnerPolicyRevision | null;
+	private organizationPolicy?: EffectiveRunnerPolicy;
 	private organizationPolicyError?: string;
 	private lastPolicyError?: string;
 	private budgets: ExecutorBudgets = {};
@@ -7112,20 +7112,32 @@ export class LaneDispatcher {
 
 	private async refreshRoutingPolicy() {
 		try {
-			const { current } = getRunnerPolicyResultSchema.parse(
+			const current = parseRunnerPolicyResult(
 				await this.call(["work", "runner-policy-get"]),
 			);
 			const previous = this.organizationPolicy;
-			if (current && (!previous || current.revision > previous.revision)) {
+			const inherits = current?.revision === 0;
+			if (
+				current &&
+				!(inherits && this.options.routingConfig) &&
+				(!previous ||
+					current.revision > previous.revision ||
+					(inherits &&
+						previous.revision === 0 &&
+						JSON.stringify(current.policy.routing) !==
+							JSON.stringify(previous.policy.routing)))
+			) {
 				this.organizationPolicy = current;
-				// The organization policy governs routing; the local file caches it
-				// and supplies only machine-local executorDefinitions/budgetFiles.
 				this.policy = this.mergeOrganizationRouting(this.policy);
 				this.writeRoutingCache();
+				const source = inherits
+					? "inherited platform default"
+					: `organization revision ${current.revision}`;
+				const menu = inherits ? "local enrollment" : source;
 				this.log(
 					"runner-policy-reloaded",
 					undefined,
-					`Runner menu: organization revision ${current.revision}; routing: organization revision ${current.revision} (cached ${this.routingCachePath()})`,
+					`Runner menu: ${menu}; routing: ${source} (cached ${this.routingCachePath()})`,
 				);
 			}
 			this.organizationPolicyError = undefined;
@@ -7150,9 +7162,8 @@ export class LaneDispatcher {
 	}
 
 	/**
-	 * The organization routing policy over the machine-local fields a file
-	 * supplies (executorDefinitions and budgetFiles); the local policy as-is
-	 * while no organization revision is known.
+	 * A saved organization policy can keep the machine-local executor definitions
+	 * and budget files. An inherited policy is applied only without an explicit file.
 	 */
 	private mergeOrganizationRouting(
 		local: Pick<RoutingPolicy, "executorDefinitions" | "budgetFiles">,

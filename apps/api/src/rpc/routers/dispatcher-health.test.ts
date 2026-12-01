@@ -81,7 +81,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("dispatcher health router", () => {
-	it("saves a revision for the authenticated owner and rejects a non-owner", async () => {
+	it("inherits the platform policy until the authenticated owner saves revision one", async () => {
 		const base = context("org-1");
 		const ownerContext = {
 			...base,
@@ -91,17 +91,22 @@ describe("dispatcher health router", () => {
 		const client = createRouterClient(dispatcherHealthContractRouter, {
 			context: ownerContext,
 		});
+		runnerPolicy.listRunnerPolicyRevisions.mockReset().mockResolvedValue([]);
+		const inherited = await client.getRunnerPolicy();
+		expect(inherited.current).toBeNull();
+		expect(inherited.inherited?.routing.rules.map(({ name }) => name)).toEqual([
+			"hard",
+			"important",
+			"mechanical",
+			"general",
+		]);
+		await expect(client.listRunnerPolicyRevisions({})).resolves.toEqual({
+			revisions: [],
+		});
 		const input = {
 			expectedRevision: 0,
 			policy: {
-				routing: {
-					version: 1 as const,
-					nearLimitPercent: 10,
-					signalMaxAgeMs: 300_000,
-					rules: [
-						{ name: "default", tags: [], risks: [], sizes: [], routes: [] },
-					],
-				},
+				...inherited.inherited!,
 				runners: ["codex" as const],
 			},
 		};
@@ -126,7 +131,8 @@ describe("dispatcher health router", () => {
 			role: "owner",
 			userId: "owner-id",
 		});
-		await expect(client.setRunnerPolicy(input)).resolves.toMatchObject({
+		const saved = await client.setRunnerPolicy(input);
+		expect(saved).toMatchObject({
 			revision: 1,
 			updatedBy: "owner-id",
 		});
@@ -139,6 +145,8 @@ describe("dispatcher health router", () => {
 				updatedAt: new Date(NOW).toISOString(),
 			},
 		);
+		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([saved]);
+		await expect(client.getRunnerPolicy()).resolves.toEqual({ current: saved });
 	});
 
 	it("uses this organization's heartbeat grace for lane freshness", async () => {

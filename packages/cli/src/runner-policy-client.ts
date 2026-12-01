@@ -1,5 +1,6 @@
 import {
 	getRunnerPolicyResultSchema,
+	type OrganizationRunnerPolicy,
 	type RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { cliRead } from "./hooks/hook-io";
@@ -10,13 +11,30 @@ export interface RunnerPolicyScope {
 	organization: string;
 }
 
+type InheritedRunnerPolicy = {
+	revision: 0;
+	policy: OrganizationRunnerPolicy;
+	updatedAt?: never;
+	updatedBy?: never;
+};
+export type EffectiveRunnerPolicy =
+	| RunnerPolicyRevision
+	| InheritedRunnerPolicy;
+
+export function parseRunnerPolicyResult(
+	value: unknown,
+): EffectiveRunnerPolicy | null {
+	const { current, inherited } = getRunnerPolicyResultSchema.parse(value);
+	return current ?? (inherited ? { revision: 0, policy: inherited } : null);
+}
+
 const scopeKey = ({ workspace, organization }: RunnerPolicyScope) =>
 	JSON.stringify([workspace, organization]);
 
 export async function readRunnerPolicy(
 	scope: RunnerPolicyScope,
 	env: NodeJS.ProcessEnv,
-): Promise<RunnerPolicyRevision | null> {
+): Promise<EffectiveRunnerPolicy | null> {
 	const value = await cliRead(
 		[
 			"--workspace",
@@ -31,11 +49,11 @@ export async function readRunnerPolicy(
 		undefined,
 		{ env, includeErrorMessage: true },
 	);
-	return getRunnerPolicyResultSchema.parse(value).current;
+	return parseRunnerPolicyResult(value);
 }
 
 export class RunnerPolicyCache {
-	private readonly current = new Map<string, RunnerPolicyRevision | null>();
+	private readonly current = new Map<string, EffectiveRunnerPolicy | null>();
 
 	get(scope: RunnerPolicyScope) {
 		return this.current.get(scopeKey(scope));
@@ -43,7 +61,7 @@ export class RunnerPolicyCache {
 
 	async refresh(
 		scope: RunnerPolicyScope,
-		read: () => Promise<RunnerPolicyRevision | null>,
+		read: () => Promise<EffectiveRunnerPolicy | null>,
 	) {
 		const current = await read();
 		const key = scopeKey(scope);
@@ -58,10 +76,11 @@ export class RunnerPolicyCache {
 /** Organization policy can narrow the menu of enrolled, locally enabled duties. */
 export function runnerOnMenu(
 	duty: RunnerDuty,
-	current: RunnerPolicyRevision | null | undefined,
+	current: EffectiveRunnerPolicy | null | undefined,
 ) {
 	return (
 		!current ||
+		current.revision === 0 ||
 		duty.runnerMenuOverride ||
 		current.policy.runners.includes(duty.executor)
 	);

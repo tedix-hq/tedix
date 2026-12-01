@@ -1,6 +1,8 @@
 import {
 	organizationRunnerPolicySchema,
+	platformRunnerPolicy,
 	type LaneExecutionSettings,
+	type OrganizationRunnerPolicy,
 	type RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
@@ -68,6 +70,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	};
 	const control = {
 		budgets: {} as ExecutorBudgets,
+		inherited: undefined as OrganizationRunnerPolicy | undefined,
 		policy: undefined as
 			| ((organization: string) => RunnerPolicyRevision | null)
 			| undefined,
@@ -196,6 +199,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						current:
 							control.policy?.(args[args.indexOf("--organization") + 1]!) ??
 							null,
+						inherited: control.inherited,
 					} as T;
 				control.events.push(verb);
 				let response: unknown = {};
@@ -375,6 +379,29 @@ it("retains unconfigured automatic Work without native allocation or admission",
 	const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 	expect(receipt.phase).toBe("deferred");
 	expect(receipt.note).toContain("--routing-config");
+});
+
+it("runs urgent Work on the inherited policy without a machine routing file", async () => {
+	const f = fixture(false);
+	f.control.inherited = platformRunnerPolicy;
+	f.item.executorId = "codex";
+	f.item.priority = "urgent";
+	f.item.metadata = { size: "small" };
+	const dispatcher = f.create({ executor: "codex" }, f.dir);
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(f.control.launches).toHaveLength(1);
+	expect(JSON.parse(readFileSync(f.receiptPath, "utf8"))).toMatchObject({
+		routing: {
+			rule: "important",
+			executor: "codex",
+			effort: "high",
+			policyRevision: 0,
+		},
+	});
+	expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+		"routing: inherited platform default",
+	);
 });
 it("does not fall back outside the OpenCode menu when no difficulty matches", async () => {
 	const { dir, item, control, create } = fixture();

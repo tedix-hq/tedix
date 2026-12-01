@@ -689,10 +689,10 @@ and an any-local runner limited to one project in its own checkout:
 
 Leave `project` out to scope a runner to its checkout alone.
 
-`--routing-config <file>` (or `TEDIX_LANE_ROUTING_CONFIG`) selects a versioned JSON
-policy. Keep your team's executor order and model choices in a private file;
-the CLI does not ship a preferred vendor or model list. For example, this policy
-uses a single executor's own model default:
+Organizations inherit the platform's runner policy until an owner saves a
+revision. `lane serve --install` records a routing file only when you select one
+with `--routing-config <file>` or `TEDIX_LANE_ROUTING_CONFIG`. For example, this
+file uses a single executor's own model default:
 
 ```json
 {
@@ -712,7 +712,7 @@ uses a single executor's own model default:
 }
 ```
 
-Rules match `metadata.tags`, `metadata.size` or Work's `riskLevel`, in order,
+Rules can match Work's tags, size, risk, or priority, in order,
 with the last rule as the default. Within a rule, routes are tried in order: an
 agent that is busy, out of budget or failing passes the task to the next one.
 An empty route list pauses automatic assignments for that rule. A rule may carry
@@ -728,16 +728,17 @@ tedix -w connect --organization org_example work runner-policy-set --input @runn
 tedix -w connect --organization org_example work runner-policy-history
 ```
 
-The save input contains `expectedRevision` (0 for the first save) and a `policy`
-object with `routing` and `runners`. Use the routing object shown above without
-`budgetFiles`, which contains machine paths. Set `runners` to the executor names
+When no revision exists, the read returns `current: null` and an `inherited`
+policy. To save your first revision, copy `inherited` into `policy`, edit it,
+and set `expectedRevision` to `0`. Set `runners` to the executor names
 enabled across the organization, such as `["codex", "any-local"]`. Enroll each
 machine's runners and repository paths with `lane serve --install`. The supervisor
 applies the organization menu to those enrollments. Before the first organization
 revision it uses the local enrollments.
 
-Lanes read changes at their next poll. Use `--routing-config` or
-`TEDIX_LANE_ROUTING_CONFIG` to select a machine's routing override explicitly.
+Lanes read changes at their next poll. A machine routing file can override the
+inherited policy. Once an organization saves a revision, its routing rules
+apply and the local file can supply executor definitions and budget files.
 Set `runnerMenuOverride: true` on a local supervisor duty to keep an enrolled
 runner enabled on that machine when the organization menu omits it.
 

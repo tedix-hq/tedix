@@ -2,6 +2,7 @@ import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { implement } from "@orpc/server";
 import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
 import { SupervisorActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-health";
 import {
 	getDispatcherHealthSettings,
@@ -98,13 +99,12 @@ const getRunnerPolicy = os.getRunnerPolicy
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async ({ context }) => {
 		const organizationId = requireOrgId(context);
-		if (isD1CoreStore(context.env)) return { current: null };
-		const [current] = await listRunnerPolicyRevisions(
-			context.db,
-			organizationId,
-			1,
-		);
-		return { current: current ?? null };
+		const [current] = isD1CoreStore(context.env)
+			? []
+			: await listRunnerPolicyRevisions(context.db, organizationId, 1);
+		return current
+			? { current }
+			: { current: null, inherited: platformRunnerPolicy };
 	});
 
 const policyHistory = os.listRunnerPolicyRevisions

@@ -9,9 +9,11 @@ import { join, resolve } from "node:path";
 import { loadThreadHost } from "./thread-host";
 import { probeExecutorVersion, probeTediLane } from "./lane-executor-probe";
 import { readRunnerDuties } from "./supervise-runners";
-import { readRunnerPolicy } from "./runner-policy-client";
+import {
+	readRunnerPolicy,
+	type EffectiveRunnerPolicy,
+} from "./runner-policy-client";
 import { getCurrentWorkspace } from "./credential-store";
-import type { RunnerPolicyRevision } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	describeRoutingPolicy,
 	describeUsage,
@@ -97,7 +99,7 @@ export function toolAvailability(
 	});
 }
 
-/** Only explicitly selected routing files override an organization policy. */
+/** Resolve the user's explicit routing file selection. */
 export function routingConfigPath(
 	args: string[],
 	env: NodeJS.ProcessEnv = process.env,
@@ -121,7 +123,7 @@ export async function runLaneRouting(
 	const organization = options.organization ?? env.TEDIX_ORGANIZATION;
 	const scope =
 		workspace && organization ? { workspace, organization } : undefined;
-	let current: RunnerPolicyRevision | null = null;
+	let current: EffectiveRunnerPolicy | null = null;
 	let policyError: string | undefined;
 	if (scope) {
 		try {
@@ -130,20 +132,21 @@ export async function runLaneRouting(
 			policyError = String(error);
 		}
 	}
-	const routingSource = current
-		? "organization"
+	const saved = current?.revision ? current : null;
+	const remote = saved ?? (path ? null : current);
+	const routingSource = remote
+		? saved
+			? "organization"
+			: "inherited"
 		: path
 			? "local-file"
 			: policyError
 				? "unavailable"
 				: "defaults";
-	// The routing file is a cache of the organization policy plus machine-local
-	// executor definitions and budget files; only while no organization policy
-	// is known does the file's own routing apply.
 	const file = path ? readRoutingPolicy(path) : undefined;
-	const policy = current
+	const policy = remote
 		? {
-				...current.policy.routing,
+				...remote.policy.routing,
 				executorDefinitions: file?.executorDefinitions,
 				budgetFiles: file?.budgetFiles ?? {},
 			}
@@ -174,6 +177,12 @@ export async function runLaneRouting(
 				...(configuredExecutor(policy, route.executor)
 					? { effort: route.effort }
 					: executionSettings(route.executor, route)),
+				...(route.executor === "thread-host" && {
+					effort:
+						route.options?.reasoningEffort ??
+						route.options?.effort ??
+						route.effort,
+				}),
 			})),
 	);
 	const tools = await Promise.all(
@@ -255,10 +264,10 @@ export async function runLaneRouting(
 			JSON.stringify({
 				path: path ?? null,
 				routingSource,
-				revision: current?.revision ?? null,
-				updatedBy: current?.updatedBy ?? null,
-				updatedAt: current?.updatedAt ?? null,
-				runnerMenu: current?.policy.runners ?? null,
+				revision: remote?.revision ?? null,
+				updatedBy: saved?.updatedBy ?? null,
+				updatedAt: saved?.updatedAt ?? null,
+				runnerMenu: saved?.policy.runners ?? null,
 				runnerMenuOverrides: menuOverrides,
 				routingOverrides,
 				policyError,
@@ -270,16 +279,19 @@ export async function runLaneRouting(
 		);
 		return policyError ? 1 : 0;
 	}
-	if (path) console.log(`Routing machine override: ${path}`);
-	else if (current)
-		console.log(`Routing from organization revision ${current.revision}`);
+	if (saved) {
+		console.log(`Routing from organization revision ${saved.revision}`);
+		if (path)
+			console.log(`Machine executor definitions and budget files: ${path}`);
+	} else if (path) console.log(`Routing machine override: ${path}`);
+	else if (current) console.log("Routing from the inherited platform default");
 	else if (!policyError) console.log("Routing from defaults");
-	if (current) {
+	if (saved) {
 		console.log(
-			`Organization revision ${current.revision}, saved by ${current.updatedBy} at ${current.updatedAt}`,
+			`Organization revision ${saved.revision}, saved by ${saved.updatedBy} at ${saved.updatedAt}`,
 		);
 		console.log(
-			`Organization runner menu: ${current.policy.runners.join(", ") || "empty"}`,
+			`Organization runner menu: ${saved.policy.runners.join(", ") || "empty"}`,
 		);
 	}
 	for (const override of routingOverrides)
