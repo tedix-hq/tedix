@@ -6,6 +6,7 @@ import type {
 	D1Result,
 } from "@cloudflare/workers-types";
 import { createLogger } from "@tedix/worker-kit/logger";
+import { logQueryFailure } from "./utils/query-failure";
 
 const requestLogger = createLogger<{
 	label: string;
@@ -437,6 +438,7 @@ export function observeD1<T extends Pick<D1Database, "prepare" | "batch">>(
 							return valueResult;
 						} catch (error) {
 							failure = error;
+							logQueryFailure(error, `d1.${String(key)}`, { text: sql });
 							throw error;
 						} finally {
 							const served = probe ? await probe : (result?.meta as Served);
@@ -495,6 +497,10 @@ export function observeD1<T extends Pick<D1Database, "prepare" | "batch">>(
 						return results;
 					} catch (error) {
 						failure = error;
+						logQueryFailure(error, "d1.batch", {
+							text:
+								batch.length === 1 ? statements.get(batch[0]!)?.sql : undefined,
+						});
 						throw error;
 					} finally {
 						release?.();

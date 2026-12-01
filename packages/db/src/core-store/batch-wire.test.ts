@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { eq, sql } from "drizzle-orm";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { createCoreStore, coreTable } from "./client";
 import { workDue } from "../schema/work-due";
 import { workDue as pgWorkDue } from "../schema-pg/core";
@@ -11,6 +11,71 @@ import { pgTableDdl } from "../test/pg-schema-ddl";
 
 // Opt-in, local PostgreSQL only. PGlite cannot prove protocol exchanges.
 const connectionString = process.env.TEST_POSTGRES_URL;
+it.skipIf(!connectionString)(
+	"logs Postgres failures once, with the original diagnostic and without values",
+	async () => {
+		const target = new URL(connectionString!);
+		if (!["localhost", "127.0.0.1", "[::1]"].includes(target.hostname))
+			throw new Error("TEST_POSTGRES_URL must be loopback");
+		const core = createCoreStore({
+			CORE_STORE: "postgres",
+			CORE_HYPERDRIVE: { connectionString: target.href },
+		});
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await expect(
+				core.db
+					.select({ value: sql`${"private-type-binding"} is null` })
+					.from(sql`(values (1)) as candidate(value)`)
+					.execute(),
+			).rejects.toHaveProperty("cause.code", "42P18");
+			await expect(
+				Promise.resolve(
+					core.db.run(
+						sql`select missing_column, ${"private-column-binding"}::text`,
+					),
+				),
+			).rejects.toHaveProperty("code", "42703");
+			await expect(
+				core.db.batch([
+					core.db.run(sql`select 1`),
+					core.db.run(
+						sql`select 'private-sql-literal', ${"private-invalid-value"}::integer`,
+					),
+				]),
+			).rejects.toHaveProperty("code", "22P02");
+			expect(log.mock.calls).toEqual([
+				[
+					expect.objectContaining({
+						sqlState: "42P18",
+						dbMessage: "could not determine data type of parameter $1",
+						parameter: 1,
+					}),
+				],
+				[
+					expect.objectContaining({
+						sqlState: "42703",
+						dbMessage: 'column "missing_column" does not exist',
+						column: "missing_column",
+					}),
+				],
+				[
+					expect.objectContaining({
+						operation: "postgres.batch",
+						sqlState: "22P02",
+						dbMessage: "invalid input syntax for type integer: [redacted]",
+						query: "select",
+					}),
+				],
+			]);
+			expect(JSON.stringify(log.mock.calls)).not.toContain("private-");
+		} finally {
+			log.mockRestore();
+			await core.close();
+		}
+	},
+);
+
 it.skipIf(!connectionString)(
 	"sends one protocol round trip per atomic batch over real PostgreSQL",
 	async () => {
@@ -86,6 +151,8 @@ it.skipIf(!connectionString)(
 				objectId: id,
 				dueAt: "2026-11-25",
 			});
+			// The separate batch connection sends its own startup ReadyForQuery.
+			await db.batch([db.run(sql`SELECT 1`), db.run(sql`SELECT 1`)]);
 			frontend.length = backend.length = 0;
 			const results = await db.batch([
 				db.all<{ id: string }>(sql`INSERT INTO ${table}

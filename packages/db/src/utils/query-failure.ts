@@ -1,0 +1,123 @@
+import { createLogger } from "@tedix/worker-kit/logger";
+
+const logger = createLogger<{
+	operation: string;
+	query: string;
+	dbMessage: string;
+	sqlState: string;
+	dbCode: string;
+	parameter: number;
+	column: string;
+	elapsedMs: number;
+	attempt: number;
+	timedOut: boolean;
+}>({ component: "db.query" });
+
+type QueryError = Error & { code?: unknown; column?: unknown; where?: unknown };
+const reported = new WeakSet<Error>();
+
+function* causes(error: unknown): Generator<QueryError> {
+	for (let depth = 0; error instanceof Error && depth < 8; depth++) {
+		yield error;
+		error = error.cause;
+	}
+}
+
+export function hasLoggedQueryFailure(error: unknown): boolean {
+	for (const cause of causes(error)) if (reported.has(cause)) return true;
+	return false;
+}
+
+// SQLSTATE alone cannot make arbitrary server text safe: e.g. 22P02 echoes
+// the invalid value, and a trigger can put row contents in its primary message.
+const PG_SCHEMA_ERROR =
+	/^(?:(?:column|relation|table|type|schema|constraint) "[a-z_][\w$.]*"(?: of relation "[a-z_][\w$.]*")? does not exist|column (?:[a-z_][\w$]*\.)?[a-z_][\w$]* does not exist|column reference "[a-z_][\w$.]*" is ambiguous|column "[a-z_][\w$.]*" is of type [a-z_][\w. [\]]* but expression is of type [a-z_][\w. [\]]*|(?:duplicate key value violates unique constraint|violates not-null constraint) "[a-z_][\w$.]*"|null value in column "[a-z_][\w$.]*" of relation "[a-z_][\w$.]*" violates not-null constraint)$/i;
+const PG_PARAMETER_ERROR =
+	/^(?:could not determine data type of parameter|inconsistent types deduced for parameter) \$(\d+)$/;
+const PG_INVALID_INPUT = /^invalid input syntax for type ([a-z_][\w. ]*): /i;
+const D1_SCHEMA_ERROR =
+	/^(?:(?:no such (?:column|table)|(?:UNIQUE|NOT NULL) constraint failed): [\w$.]+(?:, [\w$.]+)*|(?:FOREIGN KEY|CHECK) constraint failed|Column not found \([\w$.]+\))(?: at offset \d+)?$/i;
+const D1_INFRA_ERROR =
+	/^(?:D1 DB is overloaded(?:\. Please try again later\.)?|D1 DB storage operation exceeded timeout|database is locked|database reset|internal error|Network connection lost|query timed out|storage caused object to be reset|reset because its code was updated)$/i;
+const DB_IDENTIFIER = /^[a-z_][\w$.]{0,127}$/i;
+
+function diagnostics(error: unknown, timedOut: boolean) {
+	if (timedOut) return { dbMessage: "D1 identity read timed out" };
+	let d1: { dbMessage: string; dbCode?: string } | undefined;
+	for (const cause of causes(error)) {
+		const { code, message, column, where } = cause;
+		if (typeof message !== "string") continue;
+		if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
+			const safeMessage =
+				PG_PARAMETER_ERROR.test(message) || PG_SCHEMA_ERROR.test(message);
+			const invalidInput =
+				code === "22P02" && PG_INVALID_INPUT.exec(message)?.[0];
+			const parameter =
+				PG_PARAMETER_ERROR.exec(message)?.[1] ??
+				(typeof where === "string"
+					? /^(?:unnamed portal|portal "[^"]*") parameter \$(\d+)\b/.exec(
+							where,
+						)?.[1]
+					: undefined);
+			const namedColumn = safeMessage
+				? /\bcolumn (?:"([\w$.]+)"|([\w$.]+) does not exist)/i.exec(message)
+				: undefined;
+			return {
+				sqlState: code,
+				dbMessage: safeMessage
+					? message.slice(0, 500)
+					: invalidInput
+						? `${invalidInput}[redacted]`
+						: "Postgres error message omitted",
+				parameter: parameter ? Number(parameter) : undefined,
+				column:
+					typeof column === "string" && DB_IDENTIFIER.test(column)
+						? column
+						: (namedColumn?.[1] ?? namedColumn?.[2]),
+			};
+		}
+		const driverCode = /^(D1_[A-Z_]+|SQLITE_[A-Z_]+):\s*/.exec(message);
+		const sqliteCode = /:\s*(SQLITE_[A-Z_]+)$/.exec(message);
+		const reason = message
+			.replace(/^(?:(?:D1|SQLITE)_[A-Z_]+:\s*)+/, "")
+			.replace(/:\s*SQLITE_[A-Z_]+$/, "");
+		if (D1_SCHEMA_ERROR.test(reason) || D1_INFRA_ERROR.test(reason)) {
+			d1 = {
+				dbMessage: reason.slice(0, 500),
+				dbCode: sqliteCode?.[1] ?? driverCode?.[1] ?? d1?.dbCode,
+			};
+		} else if (driverCode && !d1) {
+			d1 = { dbMessage: "D1 error message omitted", dbCode: driverCode[1] };
+		}
+	}
+	return d1 ?? { dbMessage: "Database error message omitted" };
+}
+
+// Stop before inline data or comments. Quoted tokens can be literals in
+// SQLite and can be malformed in the very queries we are trying to log.
+const SQL_VALUE_START = /--|\/\*|['"`\[]|\$(?:[a-z_]\w*)?\$|(?<!\$)\b\d|\.\d/i;
+
+export function logQueryFailure(
+	error: unknown,
+	operation: string,
+	fields: {
+		text?: string;
+		elapsedMs?: number;
+		attempt?: number;
+		timedOut?: boolean;
+	} = {},
+): void {
+	if (error instanceof Error) reported.add(error);
+	const { text, ...timing } = fields;
+	logger.error("[DB] query failed", {
+		event: "db.query.failed",
+		operation,
+		query: text
+			?.split(SQL_VALUE_START, 1)[0]
+			?.replace(/\s+/g, " ")
+			.trim()
+			.slice(0, 200),
+		...diagnostics(error, fields.timedOut ?? false),
+		...timing,
+	});
+}

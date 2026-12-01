@@ -1,3 +1,5 @@
+import { hasLoggedQueryFailure, logQueryFailure } from "./query-failure";
+
 function errorMessage(value: unknown): string {
 	const seen = new Set<unknown>();
 	const messages: string[] = [];
@@ -92,9 +94,8 @@ export async function withTransientD1ReadRetry<T>(
 				attempt >= attempts ||
 				Date.now() + delayMs >= deadline
 			) {
-				if (options.timeoutMs !== undefined)
-					console.error("[D1] read failed", {
-						operation: label,
+				if (options.timeoutMs !== undefined && !hasLoggedQueryFailure(error))
+					logQueryFailure(error, label, {
 						elapsedMs: Date.now() - startedAt,
 						attempt,
 						timedOut: error instanceof D1ReadTimeoutError,

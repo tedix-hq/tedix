@@ -4,6 +4,7 @@ import { createDbQueryClient } from "./query-client";
 import { observeD1, withD1Ledger } from "./slow-query";
 import { createD1Facade } from "./test/d1-facade";
 import { createMigratedSqlite } from "./test/migrated-sqlite";
+import { withTransientD1ReadRetry } from "./utils/d1-retry";
 
 function fixture(duration = 1_001) {
 	let clock = 0;
@@ -47,6 +48,35 @@ function fixture(duration = 1_001) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("slow D1 observation", () => {
+	it("logs a D1 cause once when the retry boundary sees its Drizzle wrapper", async () => {
+		const { db, native } = fixture();
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = new Error("D1_ERROR: no such column: missing: SQLITE_ERROR");
+		native.all.mockRejectedValueOnce(error);
+		await expect(
+			withTransientD1ReadRetry(
+				"identity",
+				async () => {
+					try {
+						return await db
+							.prepare("SELECT missing WHERE id = 'private'")
+							.all();
+					} catch (cause) {
+						throw new Error("Failed query: ...\nparams: private", { cause });
+					}
+				},
+				{ timeoutMs: 1000 },
+			),
+		).rejects.toHaveProperty("cause", error);
+		expect(log).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				dbMessage: "no such column: missing",
+				dbCode: "SQLITE_ERROR",
+				query: "SELECT missing WHERE id =",
+			}),
+		);
+	});
+
 	it.each(["all", "run", "raw", "first"] as const)(
 		"preserves %s results and omits values",
 		async (method) => {

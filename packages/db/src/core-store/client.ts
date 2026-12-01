@@ -7,6 +7,7 @@ import { relations } from "../schema-pg/relations";
 import postgres from "postgres";
 import { createDbClient, type DbClient } from "../client";
 import * as schema from "../schema-pg/core";
+import { logQueryFailure } from "../utils/query-failure";
 import { postgresBatch, type BatchResult, type RunAtomicBatch } from "./batch";
 import { registerCoreStore } from "./dialect";
 
@@ -161,7 +162,26 @@ export function createCoreStore(
 			) as never;
 		}
 	}
-	const client = new pg.Pool({
+	class ObservedPgPool extends pg.Pool {
+		override query(...args: unknown[]): never {
+			const config = args[0] as string | pg.QueryConfig;
+			const text = typeof config === "string" ? config : config.text;
+			const run = super.query as (...args: unknown[]) => Promise<unknown>;
+			const callback = args.at(-1);
+			if (typeof callback === "function") {
+				args[args.length - 1] = (error: unknown, result: unknown) => {
+					if (error) logQueryFailure(error, "postgres.query", { text });
+					callback(error, result);
+				};
+				return run.apply(this, args) as never;
+			}
+			return run.apply(this, args).catch((error: unknown) => {
+				logQueryFailure(error, "postgres.query", { text });
+				throw error;
+			}) as never;
+		}
+	}
+	const client: pg.Pool = new ObservedPgPool({
 		connectionString,
 		max: poolSize,
 		connectionTimeoutMillis: 10_000,
@@ -230,7 +250,14 @@ export function createCoreStore(
 			query.values();
 			return query;
 		});
-		const results = await sql.batch(queries);
+		const results = await sql.batch(queries).catch((error: unknown) => {
+			// postgres.js identifies the failed member of a pipelined batch.
+			const index = (error as { index?: number } | null)?.index;
+			logQueryFailure(error, "postgres.batch", {
+				text: index === undefined ? undefined : statements[index]?.sql,
+			});
+			throw error;
+		});
 		return results.map((result) => ({
 			rows: result as unknown as unknown[][],
 			count: result.count,

@@ -521,13 +521,18 @@ export async function registerCodeModeTools(
 
 			const emitExecTelemetry = (
 				success: boolean,
-				errorMsg?: string,
+				failure?: string,
 				resultMetrics?: {
 					resultChars: number;
 					resultTokensApprox: number;
 					resultTruncated: boolean;
 				},
 			) => {
+				// The database boundary has the useful cause. The Drizzle wrapper
+				// may carry SQL and values even after crossing the sandbox as text.
+				const errorMsg = failure?.includes("Failed query:")
+					? "Database query failed"
+					: failure;
 				const durationMs = Date.now() - execStart;
 				const toolCount = executionRefs.rpcCallCount;
 				const accessedNamespaceCount = executionRefs.rpcNamespaces.size;
