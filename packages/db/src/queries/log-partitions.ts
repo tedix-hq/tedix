@@ -41,6 +41,7 @@ export async function deleteOrganizationLogPartition(
 			const result = await db
 				.delete(table)
 				.where(
+					// bound-params: SQL subquery; only organizationId is bound, independent of row count.
 					inArray(
 						rowid,
 						db

@@ -544,6 +544,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"organizations/getMcpConsentOptions": "platform:admin",
 	"organizations/getSsoStatus": "platform:admin",
 	"organizations/inventoryDeletion": "platform:admin",
+	"organizations/purgeStorage": "platform:admin",
 	"organizations/isSlugAvailable": "platform:admin",
 	"organizations/list": "platform:admin",
 	"organizations/listInboundClientInventory": "platform:admin",
