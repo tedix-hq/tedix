@@ -679,6 +679,11 @@ describe("mounted palette resource states", () => {
 			expect(read).toHaveBeenCalledExactlyOnceWith(12);
 		expect(reads.runs).toHaveBeenCalledExactlyOnceWith(8);
 		await search("Pine Studio");
+		expect(
+			[...document.querySelectorAll("span")].some(
+				(span) => span.textContent === "1 result",
+			),
+		).toBe(true);
 		const item = [
 			...document.querySelectorAll<HTMLElement>("[role=option]"),
 		].find((node) => node.textContent?.includes("Pine Studio"));

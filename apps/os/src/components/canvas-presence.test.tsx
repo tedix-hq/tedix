@@ -98,11 +98,13 @@ describe("CanvasPresence", () => {
 					participant("opaque-b", "CTO", "tedi"),
 					participant("opaque-c", "Codex", "external_agent"),
 					participant("opaque-d", "Grace Hopper"),
+					{ ...participant("opaque-self", "My name"), isSelf: true },
 				]}
 			/>,
 		);
 		expect(html).toContain("4 collaborators here now");
-		expect(html).toContain("+1");
+		expect(html).toContain("+2");
+		expect(html).toContain("You (another tab)");
 		expect(html).toContain("External agent");
 		expect(html).not.toContain("opaque-a");
 	});

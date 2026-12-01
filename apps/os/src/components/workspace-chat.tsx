@@ -1868,7 +1868,7 @@ function countSteps(steps: readonly ChatStep[]): string {
  * the line names the current step.
  */
 function Activity({
-	steps,
+	steps: recordedSteps,
 	approvals,
 	ranOn,
 }: {
@@ -1877,6 +1877,35 @@ function Activity({
 	/** The connected computer the code ran on, said inside the folded line. */
 	ranOn: string | null;
 }) {
+	const approvalByStep = new Map(
+		approvals.map((approval) => [approval.stepId, approval] as const),
+	);
+	const merged = new Set<string>();
+	// The ledger uses a second ID for the execution nested inside
+	// an automatic request. Keep the request's row and its execution details.
+	const steps = recordedSteps.flatMap((step, index) => {
+		if (merged.has(step.stepId)) return [];
+		const approval = approvalByStep.get(step.stepId);
+		const decidedAt = approval?.decidedAt;
+		if (!approval?.automatic || !decidedAt || !step.tool) return [step];
+		const input = JSON.stringify(step.input);
+		const outcome = recordedSteps
+			.slice(index + 1)
+			.find(
+				(candidate) =>
+					!approvalByStep.has(candidate.stepId) &&
+					!merged.has(candidate.stepId) &&
+					candidate.tool === step.tool &&
+					candidate.startedAt >= decidedAt &&
+					(!step.finishedAt ||
+						(candidate.finishedAt &&
+							candidate.finishedAt <= step.finishedAt)) &&
+					JSON.stringify(candidate.input) === input,
+			);
+		if (!outcome) return [step];
+		merged.add(outcome.stepId);
+		return [{ ...outcome, stepId: step.stepId, startedAt: step.startedAt }];
+	});
 	const refused = (step: ChatStep) => {
 		const recorded = step.detail ?? step.error;
 		return (
@@ -2284,13 +2313,15 @@ function ApprovalCard({
 							: "The workspace applied this change."
 						: approval.decision === "deny"
 							? "The action was denied."
-							: approval.decision === "approve"
-								? "Your approval was recorded. The action's result has not been recorded."
-								: page
-									? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this conversation.`
-									: action
-										? "This happens only if you approve it."
-										: "Review the proposed change, then approve or deny it."}
+							: approval.automatic
+								? "Applying…"
+								: approval.decision === "approve"
+									? "Your approval was recorded. The action's result has not been recorded."
+									: page
+										? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this conversation.`
+										: action
+											? "This happens only if you approve it."
+											: "Review the proposed change, then approve or deny it."}
 			</Text>
 			{appEdit ? (
 				<div className="workspace-chat-approval-preview">

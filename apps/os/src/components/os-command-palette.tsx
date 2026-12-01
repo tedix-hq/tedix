@@ -869,6 +869,10 @@ export function OsCommandPalette({
 			.sort((left, right) => right.best - left.best || left.index - right.index)
 			.map((entry) => entry.group);
 	}, [commandsOnly, currentWorkspaceId, groups, lastOpenedAt, searchQuery]);
+	const resultCount = filteredGroups.reduce(
+		(sum, group) => sum + group.items.length,
+		0,
+	);
 
 	const select = (command: PaletteCommand) => {
 		if (command.disabled) return;
@@ -1062,8 +1066,7 @@ export function OsCommandPalette({
 			</CommandPalette.List>
 			<CommandPalette.Footer>
 				<span>
-					{filteredGroups.reduce((sum, group) => sum + group.items.length, 0)}{" "}
-					results
+					{resultCount} {resultCount === 1 ? "result" : "results"}
 				</span>
 				{/* A phone has no Escape key, and with its keyboard open the search
 				    covers the page behind it, so closing needs its own button. */}

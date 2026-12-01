@@ -2286,17 +2286,29 @@ describe("WorkspaceChat", () => {
 			expect(buttons()).not.toContain("Approve");
 			expect(buttons()).not.toContain("Deny");
 			expect(host.textContent).not.toContain("Waiting for approval");
+			expect(host.textContent).not.toContain("Your approval was recorded");
 		});
 
-		it("shows the change as applied once it ran", () => {
+		it("shows one applied rename for the automatic request and its execution", async () => {
 			const fake = fakeClient("c1");
 			mount(fake);
+			const rename = {
+				at,
+				conversationId: "c1",
+				turnId: "t1",
+				type: "step.started",
+				label: "Renaming a file",
+				kind: "write",
+				tool: "outputs.rename",
+				input: { outputId: "o1", title: "Budget" },
+			} as const;
 			act(() =>
 				fake.feed([
 					started,
-					applying,
+					{ ...rename, seq: 2, stepId: "s1" },
+					{ ...applying, seq: 3, title: rename.label, input: rename.input },
 					{
-						seq: 3,
+						seq: 4,
 						at,
 						conversationId: "c1",
 						type: "approval.decided",
@@ -2305,14 +2317,45 @@ describe("WorkspaceChat", () => {
 						by: "u1",
 						automatic: true,
 					},
+					{ ...rename, seq: 5, stepId: "execution" },
+				]),
+			);
+			const card = host.querySelector(
+				'[data-testid="workspace-chat-approval"]',
+			);
+			expect(card?.textContent).toContain("Applying…");
+			expect(card?.textContent).not.toContain("Your approval was recorded");
+			act(() =>
+				fake.feed([
 					{
-						seq: 4,
+						seq: 6,
+						at,
+						conversationId: "c1",
+						type: "step.finished",
+						turnId: "t1",
+						stepId: "execution",
+						status: "ok",
+						durationMs: 1,
+						result: '{"title":"Budget"}',
+					},
+					{
+						seq: 7,
 						at,
 						conversationId: "c1",
 						type: "approval.executed",
 						approvalId: "a1",
 						status: "applied",
 						output: { outputId: "o1", revision: 1 },
+					},
+					{
+						seq: 8,
+						at,
+						conversationId: "c1",
+						type: "step.finished",
+						turnId: "t1",
+						stepId: "s1",
+						status: "ok",
+						durationMs: 2,
 					},
 				]),
 			);
@@ -2323,6 +2366,17 @@ describe("WorkspaceChat", () => {
 			expect(
 				host.querySelector('[data-testid="workspace-chat-tray"]'),
 			).toBeNull();
+			const summary = host.querySelector<HTMLButtonElement>(
+				".workspace-chat-activity-summary",
+			);
+			expect(summary?.querySelector("span")?.textContent).toBe("Made 1 change");
+			await act(async () => summary?.click());
+			const steps = host.querySelectorAll(
+				'[data-testid="workspace-chat-step"]',
+			);
+			expect(steps).toHaveLength(1);
+			expect(steps[0]?.textContent).toContain("Renaming a file");
+			expect(steps[0]?.getAttribute("data-status")).toBe("Applied");
 		});
 	});
 });

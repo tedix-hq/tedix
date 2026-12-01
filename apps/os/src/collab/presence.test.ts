@@ -97,12 +97,13 @@ describe("collaboration presence", () => {
 		}
 	});
 
-	it("collapses duplicate sessions and ignores local or unverified states", () => {
+	it("collapses other tabs by verified identity and ignores the local socket", () => {
 		const states = new Map<number, unknown>([
 			[1, { user: identity }],
 			[2, { user: identity, location: { surface: "canvas" } }],
 			[3, { user: { name: "Client-asserted only" } }],
-			[4, { user: { ...identity, key: "local" } }],
+			[4, { user: identity }],
+			[5, { user: { ...identity, key: "other-person" } }],
 		]);
 		expect(collabParticipantsFromStates(states, 4)).toEqual([
 			{
@@ -111,6 +112,15 @@ describe("collaboration presence", () => {
 				location: { surface: "canvas" },
 				selection: null,
 				sessions: 2,
+				isSelf: true,
+			},
+			{
+				...identity,
+				key: "other-person",
+				clientIds: [5],
+				location: null,
+				selection: null,
+				sessions: 1,
 			},
 		]);
 	});

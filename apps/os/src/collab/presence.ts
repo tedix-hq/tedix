@@ -83,6 +83,8 @@ export interface CollabParticipant extends CollabVerifiedIdentity {
 	location: CollabLocation | null;
 	selection: CollabSelection | null;
 	sessions: number;
+	/** A different socket with the same verified identity as this tab. */
+	isSelf?: true;
 }
 
 const KINDS = new Set<CollabParticipantKind>([
@@ -287,6 +289,10 @@ export function collabParticipantsFromStates(
 	states: ReadonlyMap<number, unknown>,
 	localClientId?: number,
 ): CollabParticipant[] {
+	const localIdentity =
+		localClientId === undefined
+			? null
+			: parseCollabVerifiedIdentity(record(states.get(localClientId))?.user);
 	const participants = new Map<string, CollabParticipant>();
 	for (const [clientId, rawState] of states) {
 		if (clientId === localClientId) continue;
@@ -314,6 +320,7 @@ export function collabParticipantsFromStates(
 				location,
 				selection,
 				sessions: 1,
+				...(identity.key === localIdentity?.key ? { isSelf: true } : {}),
 			});
 		}
 	}

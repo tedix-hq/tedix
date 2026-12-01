@@ -11,6 +11,7 @@ import { cn } from "@/components/kumo/cn";
 import "./canvas-page.css";
 
 const MAX_VISIBLE = 3;
+const OTHER_TAB_LABEL = "You (another tab)";
 
 /** The item open on this screen, so the roster can mark who is in it too. */
 export interface CanvasPresenceOpenItem {
@@ -88,7 +89,11 @@ export function FilePresenceAvatars({
 				<span
 					key={participant.key}
 					className="canvas-presence-pop"
-					title={`${participant.displayName} is in this file`}
+					title={
+						participant.isSelf
+							? OTHER_TAB_LABEL
+							: `${participant.displayName} is in this file`
+					}
 				>
 					<EntityAvatar
 						kind="person"
@@ -132,7 +137,12 @@ export function CanvasPresence({
 	if (participants.length === 0) return null;
 	const visible = participants.slice(0, MAX_VISIBLE);
 	const overflow = participants.length - visible.length;
-	const label = `${participants.length} ${participants.length === 1 ? "collaborator" : "collaborators"} here now`;
+	const collaborators = participants.filter(
+		(participant) => !participant.isSelf,
+	).length;
+	const label = collaborators
+		? `${collaborators} ${collaborators === 1 ? "collaborator" : "collaborators"} here now`
+		: OTHER_TAB_LABEL;
 
 	return (
 		<Popover>
@@ -149,7 +159,11 @@ export function CanvasPresence({
 								<span
 									key={participant.key}
 									className="canvas-presence-pop"
-									title={`${participant.displayName} · ${sentenceCase(participant.kind)}`}
+									title={
+										participant.isSelf
+											? OTHER_TAB_LABEL
+											: `${participant.displayName} · ${sentenceCase(participant.kind)}`
+									}
 								>
 									{avatar(participant, "small")}
 								</span>
@@ -193,7 +207,9 @@ export function CanvasPresence({
 										weight="medium"
 										className="block truncate"
 									>
-										{participant.displayName}
+										{participant.isSelf
+											? OTHER_TAB_LABEL
+											: participant.displayName}
 									</Text>
 									<Text
 										as="span"
