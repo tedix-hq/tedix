@@ -12,8 +12,10 @@ type BadgeVariant = Exclude<KumoBadgeVariant, "destructive">;
  * and linked-badge hover all come from the package now, so a Kumo bump no
  * longer needs a class-table re-diff. It forwards no DOM props, so this
  * adapter keeps a plain outer span as the `data-slot` and attribute carrier —
- * title, aria-* and data-* land there while `className` stays on the pill,
- * and the carrier shrink-wraps the pill as the flex/grid item.
+ * title, aria-* and data-* land there while `className` stays on the pill.
+ * The carrier is `display: contents`, so the pill itself is the flex/grid
+ * item: it centres with its row, rows keep the pill's height, and layout
+ * classes callers pass (`ml-auto`, `self-start`, `truncate`) still apply.
  *
  * Tedix additions on top of Kumo:
  * - `type-tedix-label` — the OS semantic type role other adapters also pin.
@@ -37,7 +39,7 @@ function Badge({
 		className,
 	);
 	return (
-		<span data-slot="badge" {...props}>
+		<span data-slot="badge" className="contents" {...props}>
 			{appearance === "dot" ? (
 				<KumoBadge appearance="dot" variant={variant} className={pillClass}>
 					{children}
