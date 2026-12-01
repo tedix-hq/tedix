@@ -84,6 +84,12 @@ export async function summarizeWorkVerificationOutcomes(
 				position: sql<number>`row_number() over (
 				partition by ${events.workItemId} order by ${events.sequence} desc
 			)`.as("completion_position"),
+				firstSequence: sql<number>`min(${events.sequence}) over (
+				partition by ${events.workItemId}
+			)`.as("first_completion_sequence"),
+				firstOccurredAt: sql<string>`min(${events.occurredAt}) over (
+				partition by ${events.workItemId}
+			)`.as("first_completion_at"),
 			})
 			.from(events)
 			.where(
@@ -112,6 +118,15 @@ export async function summarizeWorkVerificationOutcomes(
 				completedAt:
 					sql<string>`coalesce(${completionEvents.occurredAt}, ${items.completedAt})`.as(
 						"cohort_completed_at",
+					),
+				// A reopen or follow-up after an earlier completion in the window
+				// still counts when the item was completed again.
+				firstSequence: sql<number | null>`${completionEvents.firstSequence}`.as(
+					"cohort_first_sequence",
+				),
+				firstCompletedAt:
+					sql<string>`coalesce(${completionEvents.firstOccurredAt}, ${items.completedAt})`.as(
+						"cohort_first_completed_at",
 					),
 				projectId: sql<
 					string | null
@@ -179,7 +194,7 @@ export async function summarizeWorkVerificationOutcomes(
 			.where(
 				and(
 					eq(jsonRead(db, items.metadata, ["reviewStep"]), "fix"),
-					gte(items.createdAt, focused.completedAt),
+					gte(items.createdAt, focused.firstCompletedAt),
 					lte(items.createdAt, observedAt),
 				),
 			)
@@ -217,7 +232,7 @@ export async function summarizeWorkVerificationOutcomes(
 					.where(
 						and(
 							lte(relations.createdAt, observedAt),
-							gte(items.createdAt, focused.completedAt),
+							gte(items.createdAt, focused.firstCompletedAt),
 							lte(items.createdAt, observedAt),
 							or(
 								incidentItem,
@@ -258,7 +273,7 @@ export async function summarizeWorkVerificationOutcomes(
 						and(
 							eq(cases.kind, "incident"),
 							lte(caseLinks.discoveredAt, observedAt),
-							gte(cases.openedAt, focused.completedAt),
+							gte(cases.openedAt, focused.firstCompletedAt),
 							lte(cases.openedAt, observedAt),
 						),
 					),
@@ -414,10 +429,10 @@ export async function summarizeWorkVerificationOutcomes(
 					inArray(events.eventType, ["work.reopened", "work.accepted"]),
 					lte(events.occurredAt, observedAt),
 					or(
-						gt(events.occurredAt, closeTime),
+						gt(events.occurredAt, focused.firstCompletedAt),
 						and(
-							eq(events.occurredAt, closeTime),
-							gt(events.sequence, focused.sequence),
+							eq(events.occurredAt, focused.firstCompletedAt),
+							gt(events.sequence, focused.firstSequence),
 						),
 					),
 				),

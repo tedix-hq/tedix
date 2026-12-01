@@ -26,6 +26,16 @@ const projectionOs = authOs.use(
 		"mcp:messaging.read",
 	),
 );
+// The verification report is advertised to Work readers in the MCP catalog.
+const workReadProjectionOs = authOs.use(
+	withAuthorization(
+		{
+			handlerOwnedUserAuthorization:
+				"Read-only Work verification outcomes are restricted to the caller's organization",
+		},
+		"mcp:work.read",
+	),
+);
 
 export const listReadinessProjectionProcedure =
 	projectionOs.listReadinessProjection.handler(async ({ input, context }) => {
@@ -128,19 +138,21 @@ export const getAttemptOutcomeSummaryProcedure =
 	});
 
 export const getVerificationOutcomesProcedure =
-	projectionOs.getVerificationOutcomes.handler(async ({ input, context }) => {
-		const observedAt = new Date().toISOString();
-		return {
-			observedAt,
-			rows: await summarizeWorkVerificationOutcomes(context.db, {
-				orgId: requireOrgId(context),
-				projectId: input.projectId,
-				since: new Date(input.since).toISOString(),
-				until: new Date(input.until).toISOString(),
+	workReadProjectionOs.getVerificationOutcomes.handler(
+		async ({ input, context }) => {
+			const observedAt = new Date().toISOString();
+			return {
 				observedAt,
-			}),
-		};
-	});
+				rows: await summarizeWorkVerificationOutcomes(context.db, {
+					orgId: requireOrgId(context),
+					projectId: input.projectId,
+					since: new Date(input.since).toISOString(),
+					until: new Date(input.until).toISOString(),
+					observedAt,
+				}),
+			};
+		},
+	);
 
 export const listRecoveryProjectionProcedure =
 	projectionOs.listRecoveryProjection.handler(async ({ input, context }) => {

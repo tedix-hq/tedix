@@ -36,6 +36,7 @@ import {
 	workItemComments as d1WorkItemComments,
 } from "../../schema/work-items";
 import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
+import { getOrganizationWorkCheckMode } from "../organizations";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { HandInReview } from "./review-level";
 
@@ -252,7 +253,7 @@ export function settlementVerification(
 
 async function submittedVerificationRefs(
 	db: DbQueryClient,
-	attempt: WorkAttempt,
+	attempt: Pick<WorkAttempt, "orgId" | "workItemId" | "id">,
 ) {
 	const evidence = coreTable(db, d1WorkEvidence);
 	const rows = await db
@@ -1614,7 +1615,25 @@ export async function changePendingWorkReviewPolicy(
 	const switchToCheck =
 		item.reviewPolicy === "approval" &&
 		(policy === "check" || policy === "review");
-	const replacementId = switchToCheck ? crypto.randomUUID() : null;
+	// A new check follows the organization's rollout mode, as at hand-in.
+	const checkMode =
+		switchToCheck && policy === "check"
+			? await getOrganizationWorkCheckMode(db, item.orgId)
+			: "enforce";
+	const completes = policy === "none" || checkMode !== "enforce";
+	const replacementId =
+		switchToCheck && checkMode !== "off" ? crypto.randomUUID() : null;
+	const verification =
+		policy === "none" || !item.handedInAttemptId
+			? settlementVerification(undefined)
+			: settlementVerification(
+					undefined,
+					await submittedVerificationRefs(db, {
+						orgId: item.orgId,
+						workItemId: item.id,
+						id: item.handedInAttemptId,
+					}),
+				);
 	const reviewerId =
 		policy === "approval" && item.accountableOwnerType === "user"
 			? item.accountableOwnerId
@@ -1625,7 +1644,7 @@ export async function changePendingWorkReviewPolicy(
 			"Name a person responsible for approval",
 		);
 	const reviewWorkItemId =
-		policy === "approval" || policy === "none"
+		policy === "approval" || completes
 			? null
 			: (replacementId ?? item.reviewWorkItemId);
 	const [delivery] = switchToCheck
@@ -1657,9 +1676,9 @@ export async function changePendingWorkReviewPolicy(
 			reviewerType: reviewerId ? "user" : null,
 			reviewerId,
 			reviewWorkItemId,
-			reviewDueAt: policy === "none" ? null : reviewDue(at),
-			disposition: policy === "none" ? "completed" : "accepted",
-			completedAt: policy === "none" ? at : null,
+			reviewDueAt: completes ? null : reviewDue(at),
+			disposition: completes ? "completed" : "accepted",
+			completedAt: completes ? at : null,
 			updatedAt: at,
 			version: item.version + 1,
 		})
@@ -1682,12 +1701,15 @@ export async function changePendingWorkReviewPolicy(
 			actorId: actor.id,
 			at,
 			after: changed,
-			event:
-				policy === "none" ? "work.completed" : "work.review_policy_changed",
+			event: completes ? "work.completed" : "work.review_policy_changed",
 			payload: {
 				priorReviewPolicy: item.reviewPolicy,
 				reviewPolicy: policy,
-				...(policy === "none" ? settlementVerification(undefined) : {}),
+				...(switchToCheck && policy === "check" ? { checkMode } : {}),
+				...(completes ? verification : {}),
+				...(completes && replacementId
+					? { reviewWorkItemId: replacementId }
+					: {}),
 			},
 		}),
 		...(replacementId
@@ -1699,6 +1721,7 @@ export async function changePendingWorkReviewPolicy(
 							id: replacementId,
 							step: "check",
 							at,
+							observe: checkMode === "observe",
 							after: changed,
 							excludedSession: delivery,
 							excludedLane:

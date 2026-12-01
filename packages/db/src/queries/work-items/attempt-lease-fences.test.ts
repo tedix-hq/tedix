@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -956,6 +956,52 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
+	it.each(["off", "observe"] as const)(
+		"switches a pending approval to a nonblocking check in %s mode",
+		async (mode) => {
+			const { db } = await fixture();
+			await db.update(organizations).set({ metadata: { workCheckMode: mode } });
+			await db.update(projects).set({ metadata: {} });
+			await db.update(workItems).set({
+				reviewPolicy: "approval",
+				accountableOwnerType: "user",
+				accountableOwnerId: "owner",
+			});
+			const handedIn = await settleWorkItemAttempt(db, {
+				...caller,
+				outcome: "succeeded",
+				settledAt: at,
+			});
+			const changed = await changePendingWorkReviewPolicy(
+				db,
+				handedIn.workItem,
+				"check",
+				{ type: "user", id: "owner" },
+				"2026-10-01T00:02:00.000Z",
+			);
+			expect(changed).toMatchObject({
+				disposition: "completed",
+				reviewWorkItemId: null,
+			});
+			// The original no longer holds its dependents.
+			expect(
+				await db
+					.select({ id: workItems.id })
+					.from(workItems)
+					.where(
+						and(eq(workItems.id, "work"), blockingWorkItem(sql`${workItems}`)),
+					),
+			).toEqual([]);
+			const checks = await db
+				.select({ metadata: workItems.metadata })
+				.from(workItems)
+				.where(eq(workItems.reviewOfWorkItemId, "work"));
+			expect(checks.map(({ metadata }) => metadata?.reviewMode)).toEqual(
+				mode === "observe" ? ["observe"] : [],
+			);
+		},
+	);
+
 	it("settles verified Work with no check even when check was set at acceptance", async () => {
 		const { db } = await fixture();
 		await db.update(projects).set({ metadata: {} });
@@ -1512,6 +1558,40 @@ describe("Attempt lease write fences", () => {
 				personWaitSeconds: 180,
 			},
 		]);
+	});
+	it("keeps a reopen that was completed again in the same window", async () => {
+		const { db } = await fixture();
+		await db.update(projects).set({ metadata: {} });
+		await settleWorkItemAttempt(db, {
+			...caller,
+			settledAt: "2026-10-01T00:01:00.000Z",
+			outcome: "succeeded",
+		});
+		const event = (id: string, eventType: string, occurredAt: string) => ({
+			id,
+			orgId: "org",
+			workItemId: "work",
+			eventType,
+			actorType: "user" as const,
+			actorId: "owner",
+			occurredAt,
+			payload: { reviewPolicy: "none" },
+		});
+		await db
+			.insert(workEvents)
+			.values([
+				event("reopen", "work.reopened", "2026-10-01T00:02:00.000Z"),
+				event("again", "work.completed", "2026-10-01T00:03:00.000Z"),
+			]);
+		const until = "2026-10-02T00:00:00.000Z";
+		expect(
+			await summarizeWorkVerificationOutcomes(db, {
+				orgId: "org",
+				since: start,
+				until,
+				observedAt: until,
+			}),
+		).toMatchObject([{ completed: 1, reopened: 1 }]);
 	});
 	it("atomically corrects a design classification only for the fenced implementation attempt", async () => {
 		const { db, sqlite } = await fixture();
