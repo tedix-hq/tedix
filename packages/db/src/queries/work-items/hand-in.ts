@@ -3,7 +3,9 @@ import { workAcceptanceLabels } from "./acceptance-labels";
 import {
 	and,
 	asc,
+	desc,
 	eq,
+	inArray,
 	isNotNull,
 	isNull,
 	lt,
@@ -29,6 +31,7 @@ import {
 	workItems as d1WorkItems,
 	workAttempts as d1WorkAttempts,
 	workEvents as d1WorkEvents,
+	workEvidence as d1WorkEvidence,
 	workItemRelations as d1WorkItemRelations,
 	workItemComments as d1WorkItemComments,
 } from "../../schema/work-items";
@@ -227,6 +230,48 @@ const textOf = (value: unknown, max: number) =>
 		? value.trim().slice(0, max)
 		: undefined;
 
+export function settlementVerification(
+	laneResult: unknown,
+	submittedRefs: string[] = [],
+) {
+	const refs = isRecord(laneResult) ? laneResult.evidenceRefs : undefined;
+	const declaredRefs = Array.isArray(refs)
+		? refs.flatMap((ref) => textOf(ref, 2000) ?? [])
+		: [];
+	const evidenceRefs = [...new Set([...submittedRefs, ...declaredRefs])].slice(
+		0,
+		30,
+	);
+	return {
+		verification: {
+			method: evidenceRefs.length ? "self" : "none",
+			evidenceRefs,
+		},
+	};
+}
+
+async function submittedVerificationRefs(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+) {
+	const evidence = coreTable(db, d1WorkEvidence);
+	const rows = await db
+		.select({ id: evidence.id })
+		.from(evidence)
+		.where(
+			and(
+				eq(evidence.orgId, attempt.orgId),
+				eq(evidence.workItemId, attempt.workItemId),
+				eq(evidence.attemptId, attempt.id),
+				eq(evidence.claimKey, "verification"),
+				inArray(evidence.disposition, ["pending", "accepted"]),
+			),
+		)
+		.orderBy(desc(evidence.submittedAt), desc(evidence.id))
+		.limit(30);
+	return rows.map(({ id }) => id);
+}
+
 const futureTime = (value: unknown) => {
 	const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
 	return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
@@ -355,6 +400,7 @@ function reviewEvent(
 		at: string;
 		after: SQL;
 		payload: Record<string, JsonValue>;
+		changesItem?: false;
 	},
 ) {
 	const items = coreTable(db, d1WorkItems);
@@ -397,8 +443,10 @@ function reviewEvent(
 					occurredAt: sql<string>`${at}`.as("occurred_at"),
 					payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
 						...payload,
+						projectId: item.projectId,
 						sourceAttemptId: attempt?.id ?? null,
-						workItemVersion: item.version + 1,
+						workItemVersion:
+							item.version + (params.changesItem === false ? 0 : 1),
 					})}`.as("payload"),
 				})
 				.from(items)
@@ -406,7 +454,9 @@ function reviewEvent(
 					and(
 						eq(items.orgId, item.orgId),
 						eq(items.id, item.id),
-						eq(items.version, item.version + 1),
+						params.changesItem === false
+							? undefined
+							: eq(items.version, item.version + 1),
 						after,
 					),
 				),
@@ -493,6 +543,7 @@ function createReviewStep(
 		posted?: readonly ReviewFinding[];
 		/** The fix after the last allowed failed check: rethink, do not patch. */
 		rethink?: boolean;
+		observe?: boolean;
 	},
 ) {
 	// A review step is never itself reviewed: its parent is always the original.
@@ -622,6 +673,7 @@ function createReviewStep(
 					metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
 						...labels,
 						reviewStep: params.step,
+						...(params.observe ? { reviewMode: "observe" } : {}),
 						reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
 						reviewExcludedSessionKey:
 							params.excludedSession?.sessionKey ?? null,
@@ -964,9 +1016,10 @@ export async function buildHandInStatements(
 		laneResult?: JsonValue;
 		/** The level chosen from the result, with its one-line reason. */
 		review?: HandInReview;
+		checkMode: "off" | "observe" | "enforce";
 	},
 ) {
-	const { item, attempt, outcome, at, winner } = params;
+	const { item, attempt, outcome, at, winner, checkMode } = params;
 	const items = coreTable(db, d1WorkItems);
 	const succeeded = outcome === "succeeded" || outcome === "landed_unverified";
 	const check =
@@ -1002,16 +1055,28 @@ export async function buildHandInStatements(
 	const fixSucceeded = !check && outcome === "succeeded";
 	const reviewPassed = verdict?.verdict === "pass";
 	const reviewFailed = verdict?.verdict === "fail";
+	const observe = check && item.metadata?.reviewMode === "observe";
 	const statements: BatchItem<"sqlite">[] = [];
 	if (
 		succeeded &&
-		(!check || reviewPassed) &&
+		(!check || reviewPassed || (observe && verdict)) &&
 		!item.handedInAt &&
 		item.disposition === "accepted"
 	) {
 		// A review step is never itself reviewed.
 		const policy = item.reviewOfWorkItemId ? "none" : workReviewPolicy(item);
-		const needsCheck = policy === "check" || policy === "review";
+		const observeCheck = policy === "check" && checkMode === "observe";
+		const completes =
+			policy === "none" || (policy === "check" && checkMode !== "enforce");
+		const verification =
+			completes && outcome === "succeeded"
+				? settlementVerification(
+						params.laneResult,
+						await submittedVerificationRefs(db, attempt),
+					)
+				: settlementVerification(undefined);
+		const needsCheck =
+			(policy === "check" && checkMode !== "off") || policy === "review";
 		const stepId = needsCheck ? crypto.randomUUID() : null;
 		const reviewerId =
 			policy === "approval"
@@ -1033,12 +1098,12 @@ export async function buildHandInStatements(
 					reviewPolicy: policy,
 					handedInAt: at,
 					handedInAttemptId: attempt.id,
-					reviewWorkItemId: stepId,
-					reviewDueAt: policy === "none" ? null : reviewDue(at),
+					reviewWorkItemId: completes ? null : stepId,
+					reviewDueAt: completes ? null : reviewDue(at),
 					reviewerType: reviewerId ? "user" : null,
 					reviewerId,
-					disposition: policy === "none" ? "completed" : "accepted",
-					completedAt: policy === "none" ? at : null,
+					disposition: completes ? "completed" : "accepted",
+					completedAt: completes ? at : null,
 					dispatchState: "held",
 					version: sql`${items.version} + 1`,
 					updatedAt: at,
@@ -1059,7 +1124,7 @@ export async function buildHandInStatements(
 				item,
 				attempt,
 				at,
-				event: policy === "none" ? "work.completed" : "work.handed_in",
+				event: completes ? "work.completed" : "work.handed_in",
 				after: sql`handed_in_attempt_id = ${attempt.id}`,
 				payload: {
 					reviewPolicy: policy,
@@ -1071,16 +1136,18 @@ export async function buildHandInStatements(
 								unverifiedRounds: params.review.unverifiedRounds,
 							}
 						: {}),
+					...(policy === "check" ? { checkMode } : {}),
+					...(completes ? verification : {}),
 				},
 			}),
 		);
-		if (params.review && policy !== "none")
+		if (params.review && (policy === "approval" || needsCheck))
 			statements.push(
 				reviewReasonComment(db, {
 					item,
 					attempt,
 					at,
-					body: `${policy === "approval" ? "Needs approval" : "Sent to an independent check"}: ${params.review.reason}`,
+					body: `${policy === "approval" ? "Needs approval" : observeCheck ? "Independent check in observe mode" : "Sent to an independent check"}: ${params.review.reason}`,
 				}),
 			);
 		if (stepId)
@@ -1089,10 +1156,13 @@ export async function buildHandInStatements(
 					id: stepId,
 					step: "check",
 					at,
+					observe: observeCheck,
 					evidence: originalEvidence(attempt),
 					version: resultVersionOf(attempt),
 					posted: postedReviewFindings(item),
-					after: sql`review_work_item_id = ${stepId}`,
+					after: observeCheck
+						? sql`handed_in_attempt_id = ${attempt.id} AND ${winner}`
+						: sql`review_work_item_id = ${stepId}`,
 					excludedSession: sessionOf(attempt),
 					excludedLane:
 						attempt.executorType === "external_agent"
@@ -1105,6 +1175,27 @@ export async function buildHandInStatements(
 	}
 
 	if (!item.reviewOfWorkItemId) return statements;
+	if (observe) {
+		if (!verdict || !original) return statements;
+		return [
+			...statements,
+			reviewEvent(db, {
+				item: original,
+				attempt,
+				at,
+				event: "work.check_observed",
+				changesItem: false,
+				after: winner,
+				payload: {
+					checkWorkItemId: item.id,
+					verdict: verdict.verdict,
+					wouldBlock: !reviewPassed,
+					evidence: verdict.evidence ?? null,
+					findings: verdict.findings,
+				},
+			}),
+		];
+	}
 	if (check && !verdict) {
 		// A failed run is not a verdict: the check stays open, no Fix is opened
 		// and no review round is counted. Two failed runs ask the lead agent.
@@ -1293,6 +1384,17 @@ export async function buildHandInStatements(
 						winner,
 					),
 				),
+			reviewEvent(db, {
+				item,
+				attempt,
+				at,
+				event: "work.cancelled",
+				after: sql`cancelled_at = ${at} AND ${winner}`,
+				payload: {
+					reviewPolicy: item.reviewPolicy,
+					...settlementVerification(undefined),
+				},
+			}),
 		);
 		if (escalated)
 			statements.push(
@@ -1436,6 +1538,16 @@ export async function buildHandInStatements(
 					: {}),
 				...(finished ? { roundsToPass: checkRound } : {}),
 				...(rethink ? { rethink: true } : {}),
+				reviewPolicy: parent.reviewPolicy,
+				...(finished
+					? {
+							verification: {
+								method: parent.reviewPolicy === "review" ? "review" : "check",
+								evidenceRefs: [],
+								reviewWorkItemId: item.id,
+							},
+						}
+					: {}),
 			},
 		}),
 	);
@@ -1572,7 +1684,11 @@ export async function changePendingWorkReviewPolicy(
 			after: changed,
 			event:
 				policy === "none" ? "work.completed" : "work.review_policy_changed",
-			payload: { priorReviewPolicy: item.reviewPolicy, reviewPolicy: policy },
+			payload: {
+				priorReviewPolicy: item.reviewPolicy,
+				reviewPolicy: policy,
+				...(policy === "none" ? settlementVerification(undefined) : {}),
+			},
 		}),
 		...(replacementId
 			? [

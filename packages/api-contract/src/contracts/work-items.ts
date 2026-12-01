@@ -163,6 +163,8 @@ import {
 	WorkItemTimestampSchema,
 	WorkItemRiskLevelSchema,
 	WorkItemReviewPolicySchema,
+	WorkVerificationOutcomesInputSchema,
+	WorkVerificationOutcomesResultSchema,
 	WorkItemReadinessSchema,
 	WorkItemReadinessProjectionSchema,
 	WorkItemRelationSchema,
@@ -838,6 +840,16 @@ export const workItemsContract = oc
 			})
 			.input(GetAttemptOutcomeSummaryInputSchema)
 			.output(GetAttemptOutcomeSummaryResultSchema),
+
+		getVerificationOutcomes: oc
+			.route({
+				method: "GET",
+				path: "/factory/verification-outcomes",
+				summary:
+					"Read Work verification, later outcomes and time waiting on people",
+			})
+			.input(WorkVerificationOutcomesInputSchema)
+			.output(WorkVerificationOutcomesResultSchema),
 
 		listAttemptProjection: oc
 			.route({

@@ -127,6 +127,7 @@ export interface OrganizationMetadata {
 	sessionProjectBindings?: OrganizationContractMetadata["sessionProjectBindings"];
 	modelFallback?: OrganizationContractMetadata["modelFallback"];
 	workStewardship?: OrganizationContractMetadata["workStewardship"];
+	workCheckMode?: OrganizationContractMetadata["workCheckMode"];
 	workDelegation?: OrganizationContractMetadata["workDelegation"];
 	delegatedApprovals?: OrganizationContractMetadata["delegatedApprovals"];
 	decisionLearning?: DecisionLearningConfig;

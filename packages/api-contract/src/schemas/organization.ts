@@ -570,6 +570,12 @@ export const OrganizationMetadataSchema = z.object({
 	workStewardship: WorkStewardshipPolicySchema.optional().describe(
 		"Creation-time stewardship defaults; explicit ownership and human execution are preserved.",
 	),
+	workCheckMode: z
+		.enum(["off", "observe", "enforce"])
+		.optional()
+		.describe(
+			"How new Work checks run. Defaults to observe. Work reviews and approvals retain their own requirements.",
+		),
 	decisionLearning: DecisionLearningConfigSchema.optional(),
 	portfolioBuckets: PortfolioBucketsSchema.optional(),
 	githubWorkstationCredentials: z

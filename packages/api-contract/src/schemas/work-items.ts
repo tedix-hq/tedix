@@ -100,6 +100,51 @@ export const WorkItemReviewPolicySchema = z.enum([
 ]);
 export type WorkItemReviewPolicy = z.infer<typeof WorkItemReviewPolicySchema>;
 
+export const WorkVerificationMethodSchema = z.enum([
+	"none",
+	"self",
+	"check",
+	"review",
+	"approval",
+]);
+export type WorkVerificationMethod = z.infer<
+	typeof WorkVerificationMethodSchema
+>;
+
+export const WorkVerificationOutcomesInputSchema = z
+	.object({
+		since: z.iso.datetime(),
+		until: z.iso.datetime(),
+		projectId: z.uuid().optional(),
+	})
+	.refine(({ since, until }) => {
+		const duration = Date.parse(until) - Date.parse(since);
+		return duration > 0 && duration <= 90 * 86_400_000;
+	}, "Choose a completion window of up to 90 days");
+
+export const WorkVerificationOutcomesResultSchema = z.object({
+	observedAt: z.iso.datetime(),
+	rows: z.array(
+		z.object({
+			projectId: z.string().nullable(),
+			reviewPolicy: WorkItemReviewPolicySchema,
+			verificationMethod: WorkVerificationMethodSchema.or(
+				z.literal("unrecorded"),
+			),
+			completed: z.number().int().nonnegative(),
+			reopened: z.number().int().nonnegative(),
+			fixes: z.number().int().nonnegative(),
+			incidents: z.number().int().nonnegative(),
+			observedChecks: z.number().int().nonnegative(),
+			observedChecksWithIncident: z.number().int().nonnegative(),
+			wouldBlock: z.number().int().nonnegative(),
+			wouldBlockWithIncident: z.number().int().nonnegative(),
+			itemsWaitingOnPerson: z.number().int().nonnegative(),
+			personWaitSeconds: z.number().int().nonnegative(),
+		}),
+	),
+});
+
 export const WorkItemAcceptanceContractSchema = z
 	.object({
 		version: z.literal(1),

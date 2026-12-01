@@ -34,6 +34,7 @@ import {
 	jsonRead,
 	jsonWrite,
 } from "../../core-store/dialect";
+import { getOrganizationWorkCheckMode } from "../organizations";
 import { workAttemptFailureReason } from "./attempt-failure";
 import {
 	buildAttemptOutcomeInsert,
@@ -1481,7 +1482,15 @@ export async function settleWorkItemAttempt(
 			reviewPolicy:
 				review?.policy ?? params.reviewPolicy ?? currentWork.reviewPolicy,
 		};
-		const closesWork = completion && workReviewPolicy(handInItem) === "none";
+		const policy = workReviewPolicy(handInItem);
+		// A landed but unverified result still needs its verifier.
+		const checkMode =
+			handsIn && policy === "check" && params.outcome === "succeeded"
+				? await getOrganizationWorkCheckMode(db, params.orgId)
+				: "enforce";
+		const closesWork =
+			completion &&
+			(policy === "none" || (policy === "check" && checkMode !== "enforce"));
 		const handIn = await buildHandInStatements(db, {
 			item: handInItem,
 			// The check brief and result version read what this settlement reports.
@@ -1490,6 +1499,7 @@ export async function settleWorkItemAttempt(
 			at: settledAt,
 			summary,
 			review,
+			checkMode,
 			laneResult: settlementMetadata.laneResult,
 			winner: sql`EXISTS (
 				SELECT 1 FROM work_attempts

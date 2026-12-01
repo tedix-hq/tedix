@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
+import { organizations } from "../../schema/organizations";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
@@ -24,10 +25,13 @@ import {
 	workResourceReservations,
 	workInteractions,
 	workInteractionResponses,
+	workCases,
+	workCaseItems,
 } from "../../schema/work-factory";
 import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
+import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 import {
 	blockingWorkItem,
 	changePendingWorkReviewPolicy,
@@ -82,9 +86,18 @@ async function fixture() {
 			organizationMembers,
 			workEvidence,
 			projects,
+			organizations,
+			workCases,
+			workCaseItems,
 		),
 	);
 	const db = createDbQueryClient(createD1Facade(sqlite));
+	await db.insert(organizations).values({
+		id: "org",
+		slug: "org",
+		name: "Example",
+		metadata: { workCheckMode: "enforce" },
+	});
 	// The area's owners ask for a check on everything handed in under it.
 	await db.insert(projects).values({
 		id: "area",
@@ -973,7 +986,10 @@ describe("Work review on hand-in", () => {
 			.select({ payload: workEvents.payload })
 			.from(workEvents)
 			.where(eq(workEvents.eventType, "work.completed"));
-		expect(event?.payload).toMatchObject({ reviewEvidence: true });
+		expect(event?.payload).toMatchObject({
+			reviewEvidence: true,
+			verification: { method: "self", evidenceRefs: ["proof"] },
+		});
 	});
 
 	it("sends Work in an always-check area to a check with the area's reason on the item", async () => {
@@ -1265,6 +1281,11 @@ describe("Attempt lease write fences", () => {
 		});
 		expect(settled.attempt.outcome).toBe("succeeded");
 		expect(
+			(await db.select().from(workEvents)).find(
+				(event) => event.eventType === "work.completed",
+			)?.payload.verification,
+		).toEqual({ method: "none", evidenceRefs: [] });
+		expect(
 			(
 				await completeWorkItem(db, {
 					orgId: "org",
@@ -1274,6 +1295,223 @@ describe("Attempt lease write fences", () => {
 				})
 			).disposition,
 		).toBe("completed");
+	});
+	it.each(["off", "observe"] as const)(
+		"runs new checks in %s mode without holding the original Work",
+		async (mode) => {
+			const { db } = await fixture();
+			await db
+				.update(organizations)
+				.set({ metadata: mode === "off" ? { workCheckMode: "off" } : {} });
+			await db.update(workItems).set({ reviewPolicy: "check" });
+			const settledAt = "2026-10-01T00:01:00.000Z";
+			const checkedAt = "2026-10-01T00:02:00.000Z";
+			const result = await settleWorkItemAttempt(db, {
+				...caller,
+				settledAt,
+				outcome: "succeeded",
+			});
+			expect(result.workItem).toMatchObject({
+				disposition: "completed",
+				reviewWorkItemId: null,
+			});
+			const checks = await db
+				.select()
+				.from(workItems)
+				.where(eq(workItems.reviewOfWorkItemId, "work"));
+			if (mode === "off") {
+				expect(checks).toEqual([]);
+				return;
+			}
+			expect(checks).toHaveLength(1);
+			const [check] = checks;
+			await db.insert(workAttempts).values({
+				id: "check-attempt",
+				orgId: "org",
+				workItemId: check!.id,
+				executorType: "tedi",
+				executorId: "checker",
+				runtimeState: "running",
+				attemptNumber: 1,
+				startedAt: settledAt,
+				heartbeatAt: settledAt,
+				expiresAt: expiry,
+			});
+			await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: check!.id,
+				attemptId: "check-attempt",
+				executor: { type: "tedi", id: "checker" },
+				outcome: "succeeded",
+				settledAt: checkedAt,
+				metadata: verdictMetadata({
+					verdict: "fail",
+					findings: ["The result missed its target"],
+				}),
+			});
+			const events = await db
+				.select()
+				.from(workEvents)
+				.where(eq(workEvents.workItemId, "work"));
+			expect(
+				events.find((event) => event.eventType === "work.check_observed")
+					?.payload,
+			).toMatchObject({
+				wouldBlock: true,
+				verdict: "fail",
+				checkWorkItemId: check!.id,
+			});
+			const [parent] = await db
+				.select()
+				.from(workItems)
+				.where(eq(workItems.id, "work"));
+			expect(parent).toMatchObject({
+				disposition: "completed",
+				completedAt: settledAt,
+				reviewWorkItemId: null,
+			});
+			expect(
+				await db
+					.select()
+					.from(workItems)
+					.where(eq(workItems.reviewOfWorkItemId, "work")),
+			).toHaveLength(1);
+			expect(
+				await summarizeWorkVerificationOutcomes(db, {
+					orgId: "org",
+					since: start,
+					until: checkedAt,
+					observedAt: checkedAt,
+				}),
+			).toMatchObject([{ observedChecks: 1, wouldBlock: 1 }]);
+		},
+	);
+
+	it("reports evidence and later outcomes for the original area, without double-counting wait", async () => {
+		const { db } = await fixture();
+		await db.update(projects).set({ metadata: {} });
+		await db.insert(workInteractions).values([
+			{
+				id: "request-1",
+				orgId: "org",
+				workItemId: "work",
+				kind: "question",
+				subject: "Question",
+				prompt: "Question?",
+				creatorType: "system",
+				creatorId: "system",
+				targetType: "user",
+				targetId: "owner",
+				status: "resolved",
+				createdAt: start,
+				resolvedAt: "2026-10-01T00:02:00.000Z",
+			},
+			{
+				id: "request-2",
+				orgId: "org",
+				workItemId: "work",
+				kind: "input",
+				subject: "Input",
+				prompt: "Input?",
+				creatorType: "system",
+				creatorId: "system",
+				targetType: "user",
+				targetId: "owner",
+				status: "resolved",
+				createdAt: "2026-10-01T00:01:00.000Z",
+				resolvedAt: "2026-10-01T00:03:00.000Z",
+			},
+		]);
+		const settledAt = "2026-10-01T00:04:00.000Z";
+		const followUpAt = "2026-10-02T00:00:00.000Z";
+		await settleWorkItemAttempt(db, {
+			...caller,
+			settledAt,
+			outcome: "succeeded",
+			metadata: {
+				laneResult: { outcome: "completed", evidenceRefs: ["proof"] },
+			},
+		});
+		expect(
+			(await db.select().from(workEvents)).find(
+				(event) => event.eventType === "work.completed",
+			)?.payload.verification,
+		).toEqual({ method: "self", evidenceRefs: ["proof"] });
+		await db
+			.update(workItems)
+			.set({ projectId: "new-area" })
+			.where(eq(workItems.id, "work"));
+		await db.insert(workItems).values([
+			{
+				id: "incident",
+				orgId: "org",
+				title: "Incident",
+				workKind: "incident",
+				createdAt: followUpAt,
+			},
+			{ id: "fix", orgId: "org", title: "Fix", createdAt: followUpAt },
+			{
+				id: "other",
+				orgId: "other-org",
+				title: "Outside the organization",
+				disposition: "completed",
+				completedAt: settledAt,
+				createdAt: start,
+			},
+		]);
+		await db.insert(workItemRelations).values([
+			{
+				id: "incident-link",
+				orgId: "org",
+				fromWorkItemId: "work",
+				toWorkItemId: "incident",
+				relationType: "references",
+				createdAt: followUpAt,
+			},
+			{
+				id: "fix-link",
+				orgId: "org",
+				fromWorkItemId: "fix",
+				toWorkItemId: "work",
+				relationType: "references",
+				metadata: { outcome: "revert" },
+				createdAt: followUpAt,
+			},
+		]);
+		await db.insert(workEvents).values({
+			id: "reopen",
+			orgId: "org",
+			workItemId: "work",
+			eventType: "work.reopened",
+			actorType: "user",
+			actorId: "owner",
+			occurredAt: followUpAt,
+			payload: {},
+		});
+		expect(
+			await summarizeWorkVerificationOutcomes(db, {
+				orgId: "org",
+				since: start,
+				until: followUpAt,
+				observedAt: followUpAt,
+			}),
+		).toEqual([
+			{
+				projectId: "area",
+				reviewPolicy: "none",
+				verificationMethod: "self",
+				completed: 1,
+				reopened: 1,
+				fixes: 1,
+				incidents: 1,
+				observedChecks: 0,
+				observedChecksWithIncident: 0,
+				wouldBlock: 0,
+				wouldBlockWithIncident: 0,
+				itemsWaitingOnPerson: 1,
+				personWaitSeconds: 180,
+			},
+		]);
 	});
 	it("atomically corrects a design classification only for the fenced implementation attempt", async () => {
 		const { db, sqlite } = await fixture();

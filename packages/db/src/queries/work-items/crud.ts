@@ -76,6 +76,7 @@ import { acceptanceRenewedPurposeExpiry } from "./purpose";
 import {
 	defaultWorkReviewPolicy,
 	assertWorkReviewPolicyChange,
+	settlementVerification,
 	workReviewPolicy,
 } from "./hand-in";
 import { resolveWorkItemSteward } from "./stewardship";
@@ -1281,6 +1282,13 @@ export async function completeWorkItem(
 		eventType: "work.completed",
 		actor: params.actor,
 		occurredAt: completedAt,
+		payload: {
+			projectId: item.projectId,
+			reviewPolicy: item.reviewPolicy,
+			...(item.handedInAt && workReviewPolicy(item) === "approval"
+				? { verification: { method: "approval", evidenceRefs: [] } }
+				: settlementVerification(undefined)),
+		},
 	});
 	const comment = params.closingComment;
 	const [completedRows] = await db.batch([
@@ -1407,6 +1415,9 @@ export async function cancelWorkItem(
 		actor: params.actor,
 		occurredAt: cancelledAt,
 		payload: {
+			projectId: prior.projectId,
+			reviewPolicy: prior.reviewPolicy,
+			...settlementVerification(undefined),
 			reason: params.reason ?? null,
 			...(params.triage ? { triageExit: params.triage.exit } : {}),
 			...(params.triage?.exit === "duplicate"

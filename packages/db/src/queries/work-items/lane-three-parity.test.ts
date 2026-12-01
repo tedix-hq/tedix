@@ -72,6 +72,7 @@ import {
 	listOpenWorkItemsAcrossProjects,
 } from "./crud";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
+import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";
@@ -640,7 +641,40 @@ for (const store of ["d1", "postgres"] as const)
 					"work.specification_updated",
 					{ workItemVersion: 3, ownerStarted: false },
 				],
-				["work.completed", { workItemVersion: 4 }],
+				[
+					"work.completed",
+					{
+						workItemVersion: 4,
+						projectId: "trees",
+						reviewPolicy: "none",
+						verification: { method: "none", evidenceRefs: [] },
+					},
+				],
+			]);
+			expect(
+				await summarizeWorkVerificationOutcomes(db, {
+					orgId: "orchard",
+					projectId: "trees",
+					since: at,
+					until: expires,
+					observedAt: at,
+				}),
+			).toEqual([
+				{
+					projectId: "trees",
+					reviewPolicy: "none",
+					verificationMethod: "none",
+					completed: 1,
+					reopened: 0,
+					fixes: 0,
+					incidents: 0,
+					observedChecks: 0,
+					observedChecksWithIncident: 0,
+					wouldBlock: 0,
+					wouldBlockWithIncident: 0,
+					itemsWaitingOnPerson: 0,
+					personWaitSeconds: 0,
+				},
 			]);
 		});
 		it("creates admitted children with inherited resources and cases, and atomically refuses budget overflow", async () => {

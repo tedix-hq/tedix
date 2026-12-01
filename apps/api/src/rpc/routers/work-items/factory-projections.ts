@@ -10,6 +10,7 @@ import {
 	listOrgWorkRecovery,
 } from "@tedix/db/queries/work-items/projections";
 import { summarizeWorkAttemptOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { summarizeWorkVerificationOutcomes } from "@tedix/db/queries/work-items/verification-outcomes";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc";
@@ -123,6 +124,21 @@ export const getAttemptOutcomeSummaryProcedure =
 							: costPerSuccessMicros / 1_000_000,
 				}),
 			),
+		};
+	});
+
+export const getVerificationOutcomesProcedure =
+	projectionOs.getVerificationOutcomes.handler(async ({ input, context }) => {
+		const observedAt = new Date().toISOString();
+		return {
+			observedAt,
+			rows: await summarizeWorkVerificationOutcomes(context.db, {
+				orgId: requireOrgId(context),
+				projectId: input.projectId,
+				since: new Date(input.since).toISOString(),
+				until: new Date(input.until).toISOString(),
+				observedAt,
+			}),
 		};
 	});
 
