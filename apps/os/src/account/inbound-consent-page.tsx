@@ -1082,14 +1082,50 @@ function GroupedConsentScreen({
 											{selectableScopes.length} selected
 										</CollapsibleDefaultTrigger>
 										<CollapsibleDefaultContent className="[&>div]:grid [&>div]:gap-2">
-											<ConsentPermissionGroups
-												permissions={selectableScopes}
-												selectedScopes={selectedScopes}
-												onSelectionChange={(scopes) => {
-													setScopePreset("custom");
-													setSelectedScopes(scopes);
-												}}
-											/>
+											{[false, true].map((alreadyAllowed) => {
+												const permissions = selectableScopes.filter(
+													(scope) =>
+														consentOptions?.existingScopes.includes(
+															scope.name,
+														) === alreadyAllowed,
+												);
+												if (!permissions.length) return null;
+												return (
+													<section
+														key={String(alreadyAllowed)}
+														aria-label={
+															alreadyAllowed
+																? "Already allowed"
+																: "New permissions"
+														}
+													>
+														{consentOptions?.existingScopes.length ? (
+															<Text as="h4" role="body" weight="semibold">
+																{alreadyAllowed
+																	? "Already allowed"
+																	: "New permissions"}
+															</Text>
+														) : null}
+														<ConsentPermissionGroups
+															permissions={permissions}
+															selectedScopes={selectedScopes}
+															onSelectionChange={(scopes) => {
+																setScopePreset("custom");
+																setSelectedScopes((selected) => [
+																	...selected.filter(
+																		(name) =>
+																			!permissions.some(
+																				(permission) =>
+																					permission.name === name,
+																			),
+																	),
+																	...scopes,
+																]);
+															}}
+														/>
+													</section>
+												);
+											})}
 											<Button
 												variant="ghost"
 												className="justify-self-start"

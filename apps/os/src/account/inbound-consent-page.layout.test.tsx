@@ -767,6 +767,23 @@ describe("InboundConsentPage layout", () => {
 				button.textContent?.includes("Individual permissions"),
 			);
 			expect(individualPermissions?.getAttribute("aria-expanded")).toBe("true");
+			const additions = container.querySelector(
+				'[aria-label="New permissions"]',
+			);
+			const existing = container.querySelector(
+				'[aria-label="Already allowed"]',
+			);
+			expect(additions?.textContent).toContain(
+				"Create and update MCP apps and tools",
+			);
+			expect(additions?.textContent).not.toContain("Read your email address");
+			expect(existing?.textContent).toContain("Read your email address");
+			expect(existing?.textContent).not.toContain(
+				"Create and update MCP apps and tools",
+			);
+			expect(additions?.querySelectorAll('[aria-checked="true"]').length).toBe(
+				1 + protocolScopes.length,
+			);
 			const protocolCount = protocolScopes.length;
 			expect(individualPermissions?.textContent).toContain(
 				`${4 + protocolCount} of ${5 + protocolCount} selected`,
