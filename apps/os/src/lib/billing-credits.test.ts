@@ -24,6 +24,7 @@ function usage(overrides: Partial<CreditUsage> = {}): CreditUsage {
 		remainingIncludedCredits: 0,
 		topUpCredits: 0,
 		breakdown: { ai: 450, toolRuns: 30, services: 20 },
+		meters: [],
 		notices: [],
 		payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
 		tedis: [],

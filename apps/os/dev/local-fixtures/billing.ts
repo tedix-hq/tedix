@@ -275,6 +275,33 @@ export const creditUsage = {
 	remainingIncludedCredits: 2_400,
 	topUpCredits: 5_000,
 	breakdown: { ai: 10_900, toolRuns: 1_200, services: 500 },
+	// Three live tedis: 6,000 tool runs, 900 background starts, 5 + 3 GB.
+	meters: [
+		{
+			id: "tool_runs" as const,
+			name: "Tool runs",
+			unit: "runs" as const,
+			included: 6_000,
+			used: 6_230,
+			chargedCredits: 23,
+		},
+		{
+			id: "background_work" as const,
+			name: "Background work",
+			unit: "starts" as const,
+			included: 900,
+			used: 412,
+			chargedCredits: 0,
+		},
+		{
+			id: "storage" as const,
+			name: "Storage",
+			unit: "bytes" as const,
+			included: 8_000_000_000,
+			used: 4_300_000_000,
+			chargedCredits: 0,
+		},
+	],
 	notices: [
 		{
 			threshold: 80 as 80 | 100,

@@ -40,6 +40,7 @@ function credits(): CreditUsage {
 		remainingIncludedCredits: 2_400,
 		topUpCredits: 5_000,
 		breakdown: { ai: 10_900, toolRuns: 1_200, services: 500 },
+		meters: [],
 		notices: [{ threshold: 80, reachedAt: "2026-11-19T00:00:00.000Z" }],
 		payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
 		tedis: [

@@ -27,6 +27,11 @@ import {
 	monthlyAllowanceCredits,
 	TOP_UP_VALID_MONTHS,
 } from "@tedix/api-contract/utils/credit-pricing";
+import {
+	BILLING_METER_NAMES,
+	BILLING_METER_UNITS,
+} from "@tedix/api-contract/utils/billing-meters";
+import { getOrgMeterRollup } from "@tedix/db/queries/billing/meters";
 import { assignInternalPlan } from "@tedix/db/queries/billing/internal-plan";
 import { getOrganizationFeatures } from "@tedix/db/queries/organizations";
 import {
@@ -208,24 +213,34 @@ async function readBillingCredits(
 	organizationId: string,
 	snapshot: CreditPoolSnapshot,
 ): Promise<BillingCredits> {
-	const [notices, tediUsage, memberUsage, tedis, members] = await Promise.all([
-		listCreditNotices(context.db, {
-			organizationId,
-			periodStart: snapshot.periodStart,
-		}),
-		listCreditSubjectUsage(context.db, {
-			organizationId,
-			periodStart: snapshot.periodStart,
-			subjectKind: "tedi",
-		}),
-		listCreditSubjectUsage(context.db, {
-			organizationId,
-			periodStart: snapshot.periodStart,
-			subjectKind: "member",
-		}),
-		getTedisByOrganization(context.db, organizationId),
-		getMembersByOrganization(context.db, organizationId, { status: "active" }),
-	]);
+	const [notices, tediUsage, memberUsage, tedis, members, entitlement] =
+		await Promise.all([
+			listCreditNotices(context.db, {
+				organizationId,
+				periodStart: snapshot.periodStart,
+			}),
+			listCreditSubjectUsage(context.db, {
+				organizationId,
+				periodStart: snapshot.periodStart,
+				subjectKind: "tedi",
+			}),
+			listCreditSubjectUsage(context.db, {
+				organizationId,
+				periodStart: snapshot.periodStart,
+				subjectKind: "member",
+			}),
+			getTedisByOrganization(context.db, organizationId),
+			getMembersByOrganization(context.db, organizationId, {
+				status: "active",
+			}),
+			getBillingEntitlement(context.db, organizationId),
+		]);
+	const meterRollup = await getOrgMeterRollup(context.db, {
+		organizationId,
+		periodStart: snapshot.periodStart,
+		periodEnd: snapshot.periodEnd,
+		planMetadata: entitlement?.plan.metadata ?? null,
+	});
 	const tediRows = new Map(tediUsage.map((row) => [row.subjectKey, row]));
 	const memberRows = new Map(memberUsage.map((row) => [row.subjectKey, row]));
 	// Members are keyed by their sign-in subject, the identity every caller
@@ -244,6 +259,14 @@ async function readBillingCredits(
 		remainingIncludedCredits: snapshot.remainingIncludedCredits,
 		topUpCredits: snapshot.topUpCredits,
 		breakdown: snapshot.breakdown,
+		meters: meterRollup.meters.map((meter) => ({
+			id: meter.id,
+			name: BILLING_METER_NAMES[meter.id],
+			unit: BILLING_METER_UNITS[meter.id],
+			included: meter.included,
+			used: meter.used,
+			chargedCredits: meter.chargedCredits,
+		})),
 		notices,
 		payAsYouGo: {
 			enabled: snapshot.payAsYouGo.enabled,

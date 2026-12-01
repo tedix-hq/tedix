@@ -12,6 +12,7 @@ import {
 	formatResetDate,
 } from "@/components/billing-credit-usage";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
+import { BillingMetersCard } from "@/components/billing-meters";
 import { Button } from "@/components/kumo/button";
 import { ChartPalette } from "@/components/kumo/event-chart";
 import { useTheme } from "@/hooks/use-theme";
@@ -147,7 +148,8 @@ export function ComputePage({
 							<TabsTrigger value="tedis">Tedis</TabsTrigger>
 							<TabsTrigger value="members">Members</TabsTrigger>
 						</TabsList>
-						<TabsContent value="overview" className="pt-4">
+						<TabsContent value="overview" className="space-y-4 pt-4">
+							<BillingMetersCard meters={overview.data.credits.meters} />
 							<UsageOverview
 								hasAllowance={
 									monthlyAllowanceCredits(overview.data.credits) > 0

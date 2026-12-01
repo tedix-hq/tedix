@@ -35,10 +35,30 @@ Three kinds of work use credits from the same monthly balance:
 | What      | How many credits                                                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | AI        | Each reply or step a tedi or Home writes uses credits. Longer and more complex work uses more. The number is worked out for every call and rounded up to a whole credit. |
-| Tool runs | 1 credit for each tool or code run through the Tedix gateway, for example a script an agent runs to work with your tools or data.                                        |
+| Tool runs | Each run of a tool or code through the Tedix gateway past the monthly allowance draws credits at the plan's rate. Inside the allowance they cost nothing.                |
 | Services  | Some tools charge a fixed number of credits each time they run, for example an SEO check. The tool tells you its price.                                                  |
 
 Billing shows how many credits each of these used this month.
+
+## Included allowances for runs and storage
+
+Your plan also includes monthly allowances for three meters, sized by how many
+agents your organization has. **Billing → Usage** and the **Usage** page show
+each meter's included amount, how much you have used, and any credits charged.
+While a meter is inside its allowance it costs nothing; beyond it, usage draws
+credits at these rates:
+
+| Meter           | Included each month       | Rate past the allowance |
+| --------------- | ------------------------- | ----------------------- |
+| Tool runs       | 2,000 per agent           | 0.1 credit each         |
+| Background work | 300 run starts per agent  | 1 credit each           |
+| Storage         | 5 GB, plus 1 GB per agent | 50 credits per GB-month |
+
+A tool run is each run of code or tool an agent starts through the gateway.
+Background work covers run starts that happen on a schedule or automatically,
+without someone asking. Storage is the files, outputs, memory and history kept
+for your organization. Allowances renew with your billing month and do not
+carry over.
 
 ## What each plan includes
 

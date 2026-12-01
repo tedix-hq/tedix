@@ -348,6 +348,17 @@ export const CreditNoticeSchema = z.object({
 	reachedAt: z.string(),
 });
 
+/** One plan usage meter: included allowance, used units, credits charged. */
+export const BillingMeterSchema = z.object({
+	id: z.enum(["tool_runs", "background_work", "storage"]),
+	name: z.string(),
+	unit: z.enum(["runs", "starts", "bytes"]),
+	included: CreditCountSchema,
+	used: CreditCountSchema,
+	chargedCredits: CreditCountSchema,
+});
+export type BillingMeter = z.infer<typeof BillingMeterSchema>;
+
 export const BillingCreditsSchema = z.object({
 	periodStart: z.string(),
 	periodEnd: z.string(),
@@ -363,6 +374,8 @@ export const BillingCreditsSchema = z.object({
 		toolRuns: CreditCountSchema,
 		services: CreditCountSchema,
 	}),
+	/** Plan usage meters: included units, used units, credits charged. */
+	meters: z.array(BillingMeterSchema),
 	notices: z.array(CreditNoticeSchema),
 	payAsYouGo: z.object({
 		enabled: z.boolean(),

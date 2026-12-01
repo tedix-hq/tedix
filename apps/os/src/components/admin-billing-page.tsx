@@ -4,6 +4,7 @@ import {
 	BillingCreditUsage,
 } from "@/components/billing-credit-usage";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
+import { BillingMetersCard } from "@/components/billing-meters";
 import { RestrictedNotice } from "@/components/restricted-notice";
 import { OS_COPY } from "@/shared/os-copy";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -233,6 +234,7 @@ function AdminBillingBody({
 				</TabsList>
 				<TabsContent value="overview" className="space-y-4 pt-4">
 					<BillingCreditBalance credits={overview.data.credits} />
+					<BillingMetersCard meters={overview.data.credits.meters} />
 					<CloudflarePlatformCosts />
 				</TabsContent>
 				<TabsContent value="plan" className="pt-4">

@@ -85,24 +85,42 @@ for (const store of ["d1", "postgres"] as const)
 				organizationId: "org-example",
 				flushId: "flush",
 				now,
-				groups: Array.from({ length: 5 }, (_, i) => ({
-					key: `group-${i}`,
-					kind: "code_run" as const,
-					tediId: null,
-					userId: `member-${i}`,
-					periodStart,
-					periodEnd,
-					credits: 3,
-					anonymousLoads: 2,
-					namedLoads: 1,
-					runs: 3,
-					firstAt: now,
-				})),
+				groups: [
+					// Tool runs draw no credits at flush; the meter charges their
+					// overage instead. Their provider rows still post.
+					...Array.from({ length: 5 }, (_, i) => ({
+						key: `group-${i}`,
+						kind: "code_run" as const,
+						tediId: null,
+						userId: `member-${i}`,
+						periodStart,
+						periodEnd,
+						credits: 3,
+						anonymousLoads: 2,
+						namedLoads: 1,
+						runs: 3,
+						firstAt: now,
+					})),
+					{
+						key: "group-ai",
+						kind: "ai" as const,
+						tediId: null,
+						userId: "member-ai",
+						periodStart,
+						periodEnd,
+						credits: 7,
+						anonymousLoads: 0,
+						namedLoads: 0,
+						runs: 2,
+						firstAt: now,
+					},
+				],
 			};
 			await postWalletFlush(db, flush);
 			await postWalletFlush(db, flush);
 			const after = await snapshot();
-			expect(before!.availableCredits - after!.availableCredits).toBe(15);
+			// Only the model-call group draws; the five code-run groups draw none.
+			expect(before!.availableCredits - after!.availableCredits).toBe(7);
 			const evidence = await db
 				.select()
 				.from(coreTable(db, billingProviderUsage));

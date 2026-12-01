@@ -29,6 +29,11 @@ export interface WalletFlushGroup {
  * One batch records consumption per group and provider usage per load
  * identity for the daily Cloudflare reconciliation. Every source ref derives
  * from the flush id, so a retried flush records nothing twice.
+ *
+ * Code runs post no consumption here: the tool-runs meter's allowance now
+ * covers them, and meter settlement charges only the overage. Their provider
+ * usage rows are still posted — they are both the cost evidence and the
+ * meter's used-unit count.
  */
 export async function postWalletFlush(
 	db: DbClient,
@@ -39,20 +44,22 @@ export async function postWalletFlush(
 		now: string;
 	},
 ): Promise<void> {
-	const statements = input.groups.flatMap((group) =>
-		buildCreditConsumptionStatements(db, {
-			id: crypto.randomUUID(),
-			organizationId: input.organizationId,
-			kind: group.kind,
-			sourceRef: `wallet:${input.flushId}:${group.key}`,
-			tediId: group.tediId,
-			userId: group.userId,
-			periodStart: group.periodStart,
-			periodEnd: group.periodEnd,
-			credits: sql<number>`CAST(${group.credits} AS BIGINT)`,
-			now: input.now,
-		}),
-	);
+	const statements = input.groups
+		.filter((group) => group.kind !== "code_run")
+		.flatMap((group) =>
+			buildCreditConsumptionStatements(db, {
+				id: crypto.randomUUID(),
+				organizationId: input.organizationId,
+				kind: group.kind,
+				sourceRef: `wallet:${input.flushId}:${group.key}`,
+				tediId: group.tediId,
+				userId: group.userId,
+				periodStart: group.periodStart,
+				periodEnd: group.periodEnd,
+				credits: sql<number>`CAST(${group.credits} AS BIGINT)`,
+				now: input.now,
+			}),
+		);
 	const providerStatements = [];
 	const usage = coreTable(db, billingProviderUsage);
 	for (const group of input.groups) {

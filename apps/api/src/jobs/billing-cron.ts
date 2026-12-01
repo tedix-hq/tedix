@@ -100,6 +100,15 @@ export async function runBillingAndGatewayCostTick(
 					}),
 				);
 			}
+			const { settleMeterAllowances } = await import("./meter-settlement");
+			const meterSettlement = await measurePhase("meter_allowances", () =>
+				settleMeterAllowances(db, billingNow),
+			);
+			if (meterSettlement.chargedCredits > 0) {
+				console.log(
+					`[Scheduled] Meter settlement: orgs=${meterSettlement.organizations} charged=${meterSettlement.chargedCredits}`,
+				);
+			}
 			const stripe = await measurePhase("meter_outbox", () =>
 				drainStripeMeterOutbox(
 					db,
