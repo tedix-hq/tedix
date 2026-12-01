@@ -176,6 +176,14 @@ describe("skill inventory search", () => {
 			(await listAllSkillsForOrg(db, "org-1", { excludeArchived: false }))
 				.total,
 		).toBe(4);
+		// The MCP skills/list catalog reads with both filters: drafts must not
+		// be returned (or marked read), including rows with no lifecycle state.
+		const reviewed = await listAllSkillsForOrg(db, "org-1", {
+			excludeArchived: true,
+			excludeDrafts: true,
+		});
+		expect(reviewed.entries.map((entry) => entry.id)).toEqual(["skill-1"]);
+		expect(reviewed.total).toBe(1);
 		const archived = await listAllSkillsForOrg(db, "org-1", {
 			lifecycleState: "archived",
 			limit: 0,

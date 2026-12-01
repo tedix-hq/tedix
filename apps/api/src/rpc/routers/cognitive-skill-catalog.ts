@@ -604,6 +604,7 @@ export const skillsListByOrg = authedSkills.listByOrg
 			appId: input.appId,
 			lifecycleState: input.lifecycleState,
 			excludeArchived: input.excludeArchived,
+			excludeDrafts: input.excludeDrafts,
 			excludeImprovements: input.excludeImprovements,
 			improvementsOf: input.improvementsOf,
 			query: input.query,

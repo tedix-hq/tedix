@@ -1016,6 +1016,12 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 						.boolean()
 						.optional()
 						.describe("Exclude archived skills before counting and paginating"),
+					excludeDrafts: z
+						.boolean()
+						.optional()
+						.describe(
+							"Exclude draft skills before counting and paginating, keeping only active, proven, crystallized, or stale ones",
+						),
 					lifecycleState: SkillLifecycleStateSchema.optional().describe(
 						"Filter by lifecycle state",
 					),

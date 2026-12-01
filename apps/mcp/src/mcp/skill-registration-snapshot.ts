@@ -194,16 +194,16 @@ async function populateSkillIndexFromD1(
 		}
 	}
 
-	// Org-library skills (visibility "org", appId null) are the corpus agents
-	// actually record and reuse — without this block the SEP-2640 surface served
-	// only app-attached skills and the org library was invisible to conformant
-	// hosts. Org skills mount at skill://<slug>/SKILL.md (no app prefix;
-	// computeSkillPath already yields the bare slug for appId-null rows, so the
-	// final path segment equals the frontmatter name as the SEP requires).
-	// Stale/archived lifecycle states stay off the host surface. Draft stays
-	// VISIBLE: in this corpus "draft" is the default recorded state and
-	// active/proven are earned by usage (skill-promotion gate), so hiding
-	// drafts hid nearly the whole org library.
+	// Org-library skills (visibility "org", appId null) mount at
+	// skill://<slug>/SKILL.md (no app prefix; computeSkillPath already yields
+	// the bare slug for appId-null rows, so the final path segment equals the
+	// frontmatter name as the SEP requires).
+	// Only reviewed skills reach MCP hosts: drafts are one-off records (flow.run
+	// automations, probes) that hosts such as Claude Code would load into their
+	// skill list. Drafts are filtered in the query, not here, because
+	// listByOrg marks every returned row as read and a read resets the draft
+	// TTL — serving drafts here kept flow-ephemeral drafts from ever expiring.
+	// Stale/archived lifecycle states stay off the host surface too.
 	const ORG_SKILL_HIDDEN_LIFECYCLES = new Set(["stale", "archived"]);
 	try {
 		// Same budget + breaker: the org library is optional enrichment too.
@@ -213,6 +213,8 @@ async function populateSkillIndexFromD1(
 			() =>
 				agent.apiClient.skills.listByOrg({
 					visibility: "org",
+					excludeDrafts: true,
+					excludeArchived: true,
 					limit: 200,
 				}),
 		);

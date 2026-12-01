@@ -71,6 +71,8 @@ export async function listAllSkillsForOrg(
 		domainId?: string;
 		lifecycleState?: SkillLifecycleState;
 		excludeArchived?: boolean;
+		/** Keep only reviewed skills: drafts (and unset lifecycle) are left out. */
+		excludeDrafts?: boolean;
 		excludeImprovements?: boolean;
 		improvementsOf?: string;
 		limit?: number;
@@ -102,6 +104,9 @@ export async function listAllSkillsForOrg(
 				ne(skillEntries.lifecycleState, "archived"),
 			)!,
 		);
+	}
+	if (options?.excludeDrafts) {
+		conditions.push(ne(skillEntries.lifecycleState, "draft"));
 	}
 	if (options?.visibility) {
 		conditions.push(eq(skillEntries.visibility, options.visibility));
