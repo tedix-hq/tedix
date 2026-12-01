@@ -1,6 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 
 const snapshot = {
 	status: "active",
@@ -79,7 +86,13 @@ describe("billing wallet", () => {
 	let wallet: InstanceType<typeof BillingWallet>;
 	beforeEach(() => {
 		vi.clearAllMocks();
+		// Keep "now" inside the snapshot's billing period whatever the real date.
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime("2026-11-15T00:00:00.000Z");
 		wallet = new BillingWallet(fakeStorage(), { DB: {} as D1Database });
+	});
+	afterEach(() => {
+		vi.useRealTimers();
 	});
 
 	it("never lets unflushed charges spend the same credit twice", async () => {
