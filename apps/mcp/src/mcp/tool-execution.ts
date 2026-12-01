@@ -283,6 +283,7 @@ export async function executeTool(
 	options: {
 		adapterScope: AdapterScope;
 		resultStrategy: ResultStrategy;
+		signal?: AbortSignal;
 		executionId?: string;
 		clientSupportsTasks?: boolean;
 		/** Verified owner-host Agent-Session for this Code Mode execution. */
@@ -306,6 +307,7 @@ export async function executeTool(
 	/** MCP convention — set on handler-thrown errors and upstream status >= 400. */
 	isError?: boolean;
 }> {
+	options.signal?.throwIfAborted();
 	// Protocol calls are counted by the registration wrapper; inner calls bypass it.
 	if (options.executionId) countToolCall(agent.env, agent.ctx, tool.toolId);
 	if (isDiscoveryShardTool(tool.config)) {
@@ -382,6 +384,7 @@ export async function executeTool(
 				options.expectedNativePolicyRevalidate,
 				options.secretEgressDecision,
 				options.toolGateway,
+				options.signal,
 			),
 		);
 	}
@@ -433,6 +436,7 @@ export async function executeTool(
 					options.expectedNativePolicyRevalidate,
 					options.secretEgressDecision,
 					options.toolGateway,
+					options.signal,
 				),
 		);
 		const errorMessage = result.isError
@@ -603,6 +607,7 @@ async function executeWithHandler(
 	expectedNativePolicyRevalidate?: () => Promise<boolean>,
 	secretEgressDecision?: Record<string, string>,
 	toolGateway?: ToolGatewayRouteState,
+	signal?: AbortSignal,
 ): Promise<{
 	content: Array<{ type: "text"; text: string }>;
 	structuredContent: unknown;
@@ -611,6 +616,7 @@ async function executeWithHandler(
 	/** MCP convention — set on handler-thrown errors and upstream status >= 400. */
 	isError?: boolean;
 }> {
+	signal?.throwIfAborted();
 	// Every result carries the gateway's trust label: integrity follows the
 	// app's transport (external and upstream-MCP results are third-party
 	// content), confidentiality follows the row's sensitiveData declaration.
@@ -710,6 +716,7 @@ async function executeWithHandler(
 		!destructiveAsyncBlocked &&
 		!asyncTaskUnsupportedForTool
 	) {
+		// Once task creation starts, finish handing it off to the workflow.
 		const taskId = newGenericTaskId();
 		const nowIso = new Date().toISOString();
 		const workflow = (
@@ -758,7 +765,7 @@ async function executeWithHandler(
 							: {}),
 					}
 				: { authType: "service" as const, organizationId: genericTaskOrgId };
-			const taskRowId = await createGenericTask({
+			const handoff = createGenericTask({
 				env: agent.env,
 				taskId,
 				orgId: genericTaskOrgId,
@@ -768,41 +775,40 @@ async function executeWithHandler(
 				inputArgs: args,
 				caller,
 				...(Object.keys(execConfig).length > 0 ? { execConfig } : {}),
-			});
-			agent.ctx.waitUntil?.(
-				publishMcpTaskNotification({
-					env: agent.env,
-					appId: agent.appId,
-					organizationId: genericTaskOrgId,
-					state: {
+			}).then(async (taskRowId) => {
+				agent.ctx.waitUntil?.(
+					publishMcpTaskNotification({
+						env: agent.env,
+						appId: agent.appId,
+						organizationId: genericTaskOrgId,
+						state: {
+							taskId,
+							status: "working",
+							createdAt: nowIso,
+							lastUpdatedAt: nowIso,
+							ttlMs: GENERIC_TASK_TTL_MS,
+							pollIntervalMs: GENERIC_TASK_POLL_INTERVAL_MS,
+						},
+					}),
+				);
+				if (workflow) {
+					const instance = await workflow.create({
+						params: { taskId, taskRowId },
+					});
+					await setGenericTaskWorkflowId(
+						agent.env,
 						taskId,
-						status: "working",
-						createdAt: nowIso,
-						lastUpdatedAt: nowIso,
-						ttlMs: GENERIC_TASK_TTL_MS,
-						pollIntervalMs: GENERIC_TASK_POLL_INTERVAL_MS,
-					},
-				}),
-			);
-			if (workflow) {
-				const instance = await workflow.create({
-					params: { taskId, taskRowId },
-				});
-				// The workflow instance id only exists after `workflow.create`, so
-				// persist it as a follow-up update on the row we just inserted. This
-				// populates the indexed `mcp_tasks.workflow_id` column for
-				// task↔instance correlation.
-				await setGenericTaskWorkflowId(
-					agent.env,
-					taskId,
-					genericTaskOrgId,
-					instance.id,
-				);
-			} else {
-				console.warn(
-					`[executeWithHandler] GENERIC_TASKS_WORKFLOW binding absent; task ${taskId} created without an executor (deploy-gated).`,
-				);
-			}
+						genericTaskOrgId,
+						instance.id,
+					);
+				} else {
+					console.warn(
+						`[executeWithHandler] GENERIC_TASKS_WORKFLOW binding absent; task ${taskId} created without an executor (deploy-gated).`,
+					);
+				}
+			});
+			agent.ctx.waitUntil?.(handoff.catch(() => {}));
+			await handoff;
 		} catch (error) {
 			log.error("Generic task creation failed; executing synchronously", {
 				event: "tool_execution.task_create_failed",
@@ -851,6 +857,7 @@ async function executeWithHandler(
 		| undefined;
 
 	const ctx: ToolExecutionContext<ToolConfig> = {
+		signal,
 		verifiedPoppyAppId: verifiedPersonalAgent(agent.personalAgentSession)
 			? agent.appId
 			: undefined,
@@ -980,6 +987,7 @@ async function executeWithHandler(
 				throw new Error("Hook source unavailable");
 			assertCodeModeInnerToolAuthorized(agent, reader, namespace!, input);
 			const result = await executeTool(agent, reader, input, {
+				signal,
 				adapterScope: parseAdapterScope(reader.adapterScope),
 				resultStrategy:
 					(reader.resultStrategy as ResultStrategy | null) ?? "first_success",
@@ -1195,6 +1203,7 @@ async function executeWithHandler(
 								input,
 							);
 							const read = await executeTool(agent, reader, input, {
+								signal,
 								adapterScope: parseAdapterScope(reader.adapterScope),
 								resultStrategy:
 									(reader.resultStrategy as ResultStrategy | null) ??

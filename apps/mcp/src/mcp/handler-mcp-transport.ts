@@ -745,8 +745,12 @@ export async function executeMcpTransport(
 		);
 	}
 
+	ctx.signal?.throwIfAborted();
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeout);
+	const signal = ctx.signal
+		? AbortSignal.any([ctx.signal, controller.signal])
+		: controller.signal;
 
 	try {
 		if (ctx.prepareIdentityProbe) {
@@ -767,7 +771,7 @@ export async function executeMcpTransport(
 				fetcher,
 				headers,
 				modernOnly: false,
-				signal: controller.signal,
+				signal,
 				timeoutMs: timeout,
 				profile: ctx.prepareIdentityProbe.profile,
 				binding: JSON.stringify([
@@ -824,7 +828,7 @@ export async function executeMcpTransport(
 					client_request_id:
 						explicitClientRequestId || ctx.executionId || ctx.requestId,
 				}),
-				signal: controller.signal,
+				signal,
 			});
 			const bodyText = await injectResponse.text();
 			let data: unknown;
@@ -993,10 +997,11 @@ export async function executeMcpTransport(
 			// its entrypoint rejects initialize before auth dispatch.
 			modernOnly:
 				usesInternalTediServiceBinding || usesModernOnlyDocsServiceBinding,
-			signal: controller.signal,
+			signal,
 			timeoutMs: timeout,
 		});
 		if (!upstream.ok) {
+			ctx.signal?.throwIfAborted();
 			return {
 				data: {
 					error: upstream.error,
@@ -1302,6 +1307,7 @@ export async function executeMcpTransport(
 			...(readObservation ? { readObservation } : {}),
 		};
 	} catch (error) {
+		ctx.signal?.throwIfAborted();
 		if (error instanceof DOMException && error.name === "AbortError") {
 			return {
 				data: { error: `Upstream MCP server timed out after ${timeout}ms` },

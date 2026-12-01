@@ -586,10 +586,12 @@ interface TransportOptions {
 	toolSchemaLookup?: (toolName: string) => Record<string, unknown> | undefined;
 }
 
-type PendingExchangeFirstEvent = "notification" | "response";
+type PendingExchangeFirstEvent = "notification" | "response" | "cancelled";
 
 interface PendingExchange {
 	request: JSONRPCRequest;
+	disconnect: AbortController;
+	removeAbortListener: () => void;
 	resolveFirst: (event: PendingExchangeFirstEvent) => void;
 	firstSettled: boolean;
 	notifications: JSONRPCMessage[];
@@ -670,16 +672,23 @@ export class StatelessMcpTransport implements Transport {
 	}
 
 	async close(): Promise<void> {
-		for (const exchange of this.pending.values()) {
-			if (exchange.unanswered) clearTimeout(exchange.unanswered);
+		for (const [id, exchange] of this.pending) {
+			this.retireExchange(id, exchange);
+			exchange.disconnect.abort();
+			this.settleFirst(exchange, "cancelled");
 			try {
 				exchange.controller?.close();
 			} catch {
 				// The client may already have cancelled the response stream.
 			}
 		}
-		this.pending.clear();
 		this.onclose?.();
+	}
+
+	private retireExchange(id: string | number, exchange: PendingExchange): void {
+		this.pending.delete(id);
+		if (exchange.unanswered) clearTimeout(exchange.unanswered);
+		exchange.removeAbortListener();
 	}
 
 	/**
@@ -703,11 +712,10 @@ export class StatelessMcpTransport implements Transport {
 
 		if (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) {
 			exchange.response = this.decorateResponse(exchange.request, message);
-			if (exchange.unanswered) clearTimeout(exchange.unanswered);
+			this.retireExchange(id, exchange);
 			if (exchange.controller) {
 				exchange.controller.enqueue(encodeSseMessage(exchange.response));
 				exchange.controller.close();
-				this.pending.delete(id);
 			}
 			this.settleFirst(exchange, "response");
 			return;
@@ -773,10 +781,10 @@ export class StatelessMcpTransport implements Transport {
 					},
 				},
 			} as JSONRPCMessage);
+			this.retireExchange(id, exchange);
 			if (exchange.controller) {
 				exchange.controller.enqueue(encodeSseMessage(exchange.response));
 				exchange.controller.close();
-				this.pending.delete(id);
 			}
 			this.settleFirst(exchange, "response");
 		}, timeoutMs);
@@ -987,13 +995,23 @@ export class StatelessMcpTransport implements Transport {
 				const firstEvent = new Promise<PendingExchangeFirstEvent>((resolve) => {
 					resolveFirst = resolve;
 				});
+				const disconnect = new AbortController();
+				const signal = AbortSignal.any([request.signal, disconnect.signal]);
+				if (signal.aborted) return new Response(null, { status: 499 });
+				// This transport serves one POST. Closing its SDK connection
+				// aborts the active handler's mcpReq.signal.
+				const onAbort = () => void this.close();
 				const exchange: PendingExchange = {
 					request: req,
+					disconnect,
+					removeAbortListener: () =>
+						signal.removeEventListener("abort", onAbort),
 					resolveFirst,
 					firstSettled: false,
 					notifications: [],
 				};
 				this.pending.set(reqId, exchange);
+				signal.addEventListener("abort", onAbort, { once: true });
 				// Bound response inactivity, not execution. A slow handler may still
 				// finish after this timeout; never classify that as a missing method.
 				this.armUnansweredTimeout(reqId, exchange);
@@ -1002,8 +1020,10 @@ export class StatelessMcpTransport implements Transport {
 					request,
 				});
 				return firstEvent.then((event) => {
+					if (signal.aborted || event === "cancelled") {
+						return new Response(null, { status: 499 });
+					}
 					if (event === "response") {
-						this.pending.delete(reqId);
 						if (!exchange.response) {
 							throw new Error("MCP exchange settled without a response");
 						}
@@ -1017,12 +1037,11 @@ export class StatelessMcpTransport implements Transport {
 							if (exchange.response) {
 								controller.enqueue(encodeSseMessage(exchange.response));
 								controller.close();
-								this.pending.delete(reqId);
 							}
 						},
-						cancel: () => {
-							if (exchange.unanswered) clearTimeout(exchange.unanswered);
-							this.pending.delete(reqId);
+						cancel: (reason) => {
+							exchange.controller = undefined;
+							disconnect.abort(reason);
 						},
 					});
 					return new Response(stream, {

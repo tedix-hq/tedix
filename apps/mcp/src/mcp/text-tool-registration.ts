@@ -131,6 +131,8 @@ export async function registerTextOnlyTool(
 
 	// Standard synchronous tool registration
 	const cb: ToolCallback = async (args, ctx) => {
+		const signal = ctx.mcpReq?.signal;
+		signal?.throwIfAborted();
 		const timings = requestPhaseTimings(agent.ctx);
 		const extra = {
 			_meta: resolveToolRequestMeta(ctx.mcpReq?._meta, agent.requestMeta),
@@ -245,6 +247,7 @@ export async function registerTextOnlyTool(
 				verifiedHomeAgentPrincipalId,
 				verifiedOwnerToolUserId,
 			) => {
+				signal?.throwIfAborted();
 				const payment = await checkToolPayment({
 					agent,
 					tool,
@@ -255,6 +258,7 @@ export async function registerTextOnlyTool(
 
 				const result = await timings.measure("handler", () =>
 					executeTool(agent, tool, executionArgs, {
+						signal,
 						adapterScope: parseAdapterScope(tool.adapterScope),
 						resultStrategy: (tool.resultStrategy as ResultStrategy) ?? "merge",
 						clientSupportsTasks: clientSupportsTasks(extra?._meta),

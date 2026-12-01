@@ -393,8 +393,12 @@ export async function executeExternalTransport(
 	);
 
 	const method = config.method ?? "POST";
+	ctx.signal?.throwIfAborted();
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeout);
+	const signal = ctx.signal
+		? AbortSignal.any([ctx.signal, controller.signal])
+		: controller.signal;
 
 	// Gmail RFC 5322 encoding transform — supports send, reply, reply_all, forward.
 	// For reply/reply_all/forward: auto-resolves To, Subject, threadId, In-Reply-To,
@@ -421,7 +425,7 @@ export async function executeExternalTransport(
 					`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(inputMessageId)}?format=metadata&metadataHeaders=From,To,Cc,Subject,Message-ID,References,Reply-To`,
 					{
 						headers: { Authorization: authHeader },
-						signal: controller.signal,
+						signal,
 					},
 				);
 				if (metadataResp.ok) {
@@ -517,14 +521,15 @@ export async function executeExternalTransport(
 			gmailBody = JSON.stringify({ raw, ...(threadId ? { threadId } : {}) });
 		}
 
-		const resp = await globalThis.fetch(gmailUrl, {
-			method:
-				method === "PUT" && endpoint.includes("/drafts/") ? "PUT" : "POST",
-			headers: { ...headers, "Content-Type": "application/json" },
-			body: gmailBody,
-			signal: controller.signal,
-		});
-		clearTimeout(timer);
+		const resp = await globalThis
+			.fetch(gmailUrl, {
+				method:
+					method === "PUT" && endpoint.includes("/drafts/") ? "PUT" : "POST",
+				headers: { ...headers, "Content-Type": "application/json" },
+				body: gmailBody,
+				signal,
+			})
+			.finally(() => clearTimeout(timer));
 		const respData = await resp.json().catch(() => ({}));
 		const providerMessageId =
 			ctx.toolId === "gmail_send" &&
@@ -557,19 +562,21 @@ export async function executeExternalTransport(
 		// The Discovery spec has no path param — id goes in body only.
 		const draftId = String(params.id ?? "");
 		if (!draftId) {
+			clearTimeout(timer);
 			return {
 				data: { error: "Missing required parameter: id" },
 				status: 400,
 			};
 		}
 		const sendUrl = `${config.baseUrl}/gmail/v1/users/me/drafts/send`;
-		const sendResp = await globalThis.fetch(sendUrl, {
-			method: "POST",
-			headers: { ...headers, "Content-Type": "application/json" },
-			body: JSON.stringify({ id: draftId }),
-			signal: controller.signal,
-		});
-		clearTimeout(timer);
+		const sendResp = await globalThis
+			.fetch(sendUrl, {
+				method: "POST",
+				headers: { ...headers, "Content-Type": "application/json" },
+				body: JSON.stringify({ id: draftId }),
+				signal,
+			})
+			.finally(() => clearTimeout(timer));
 		const sendStatus = sendResp.status;
 		const sendContentType = sendResp.headers.get("content-type") ?? "";
 		let sendData: unknown;
@@ -604,7 +611,7 @@ export async function executeExternalTransport(
 				config.queryArrayFormats,
 			);
 			url = `${config.baseUrl}/${endpoint}${queryString ? `?${queryString}` : ""}`;
-			fetchInit = { method, headers, signal: controller.signal };
+			fetchInit = { method, headers, signal };
 		} else {
 			const requestBodyParam =
 				typeof config.requestBodyParam === "string"
@@ -675,7 +682,7 @@ export async function executeExternalTransport(
 				method,
 				headers,
 				body,
-				signal: controller.signal,
+				signal,
 			};
 		}
 
@@ -713,6 +720,7 @@ export async function executeExternalTransport(
 				);
 			}
 			await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+			ctx.signal?.throwIfAborted();
 			response = await globalThis.fetch(url, {
 				...fetchInit,
 				redirect: "manual",
@@ -774,6 +782,7 @@ export async function executeExternalTransport(
 			...(credentialReceipt ? { credentialReceipt } : {}),
 		};
 	} catch (error) {
+		ctx.signal?.throwIfAborted();
 		if (error instanceof ExternalRequestInputError) {
 			return { data: { error: error.message }, status: 400 };
 		}

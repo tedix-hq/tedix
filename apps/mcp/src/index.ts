@@ -830,7 +830,10 @@ const worker = {
 			if (incomingTrustHeaders.length > 0) {
 				const stripped = new Headers(request.headers);
 				for (const h of incomingTrustHeaders) stripped.delete(h);
-				request = new Request(request, { headers: stripped });
+				request = new Request(request, {
+					headers: stripped,
+					signal: request.signal,
+				});
 			}
 		}
 
@@ -853,7 +856,10 @@ const worker = {
 			const before = [...hygienic.keys()].length;
 			applyInboundTrustHeaderHygiene(hygienic, false);
 			if ([...hygienic.keys()].length !== before) {
-				request = new Request(request, { headers: hygienic });
+				request = new Request(request, {
+					headers: hygienic,
+					signal: request.signal,
+				});
 			}
 		}
 
@@ -905,6 +911,7 @@ const worker = {
 					method: request.method,
 					headers,
 					body: request.body,
+					signal: request.signal,
 					// @ts-expect-error — duplex needed for streaming body in Workers
 					duplex: "half",
 				});
@@ -1436,7 +1443,7 @@ const worker = {
 					inboundWorkflowTediTaskId,
 					authResult.type,
 				);
-				request = new Request(request, { headers });
+				request = new Request(request, { headers, signal: request.signal });
 			}
 		}
 
@@ -1672,7 +1679,7 @@ const worker = {
 				if (resolvedTediId) {
 					const headers = new Headers(request.headers);
 					headers.set("x-tedix-auth-tedi-id", resolvedTediId);
-					request = new Request(request, { headers });
+					request = new Request(request, { headers, signal: request.signal });
 					console.log(`[MCP Auth] Resolved user→tedi: ${resolvedTediId}`);
 				} else {
 					console.warn(

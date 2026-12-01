@@ -2814,6 +2814,65 @@ describe("transport — a dispatched request always terminates", () => {
 		expect(body.error?.message).toContain("ping");
 	});
 
+	it.each(["before", "after"])(
+		"cancels the SDK tool handler on disconnect %s the first notification",
+		async (when) => {
+			const disconnect = new AbortController();
+			let markStarted!: () => void;
+			const started = new Promise<void>((resolve) => (markStarted = resolve));
+			let markStopped!: (aborted: boolean) => void;
+			const stopped = new Promise<boolean>(
+				(resolve) => (markStopped = resolve),
+			);
+			const server = buildServer();
+			server.registerTool("slow_tool", { inputSchema: {} }, async (_, ctx) => {
+				const signal = ctx.mcpReq.signal;
+				const aborted = new Promise<void>((resolve) =>
+					signal.addEventListener("abort", () => resolve(), { once: true }),
+				);
+				markStarted();
+				if (when === "after") {
+					await ctx.mcpReq.notify({
+						method: "notifications/progress",
+						params: { progressToken: "slow", progress: 1 },
+					});
+				}
+				await aborted;
+				markStopped(signal.aborted);
+				return { content: [] };
+			});
+			const request = modernPost(
+				{
+					id: 78,
+					method: "tools/call",
+					params: { name: "slow_tool", arguments: {}, _meta: MODERN_META },
+				},
+				{ "Mcp-Name": "slow_tool" },
+			);
+			const response = mountMcp(
+				server,
+				new Request(request, { signal: disconnect.signal }),
+				{ requiredClientExtensions: [] },
+			);
+			await started;
+			if (when === "before") {
+				disconnect.abort();
+				expect((await response).status).toBe(499);
+			} else {
+				const stream = await response;
+				expect(stream.headers.get("Content-Type")).toBe("text/event-stream");
+				const reader = stream.body!.getReader();
+				const first = await reader.read();
+				expect(new TextDecoder().decode(first.value)).toContain(
+					"notifications/progress",
+				);
+				await reader.cancel();
+				await expect(reader.read()).resolves.toMatchObject({ done: true });
+			}
+			await expect(stopped).resolves.toBe(true);
+		},
+	);
+
 	it.each([false, true])(
 		"reports stalled tools as timeout (stream=%s)",
 		async (stream) => {

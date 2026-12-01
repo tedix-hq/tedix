@@ -115,6 +115,8 @@ const log = createMcpLogger("mcp.tool_handler");
  * Context passed to the handler during tool execution
  */
 export interface ToolExecutionContext<TConfig = unknown> {
+	/** Lifetime of the synchronous MCP request. */
+	signal?: AbortSignal;
 	/** Request-local binding from verified Poppy attribution; never caller input. */
 	verifiedPoppyAppId?: string;
 	/** Request-local API client used for gateway policy reads. */
@@ -493,6 +495,7 @@ export class ToolHandler {
 		// neither the transport nor a URL slug that looks like a key makes it
 		// egress. A tool an owner flagged `publicEgress` is still scanned.
 		const secretEgressDenial = await checkSecretEgress(input, ctx);
+		ctx.signal?.throwIfAborted();
 		if (secretEgressDenial) return secretEgressDenial;
 		// Discovery shard rows have no schema or execution contract.
 		if (isDiscoveryShardTool(config)) {
@@ -1174,8 +1177,12 @@ export class ToolHandler {
 		}
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), timeout);
+		const signal = ctx.signal
+			? AbortSignal.any([ctx.signal, controller.signal])
+			: controller.signal;
 
 		try {
+			ctx.signal?.throwIfAborted();
 			let url: string;
 			let status: number;
 			let data: unknown;
@@ -1188,14 +1195,14 @@ export class ToolHandler {
 				if (method === "GET") {
 					const queryString = buildQueryString(route.params);
 					url = `${baseUrl}/v1/${route.endpoint}${queryString ? `?${queryString}` : ""}`;
-					fetchInit = { method, headers, signal: controller.signal };
+					fetchInit = { method, headers, signal };
 				} else {
 					url = `${baseUrl}/v1/${route.endpoint}`;
 					fetchInit = {
 						method,
 						headers,
 						body: JSON.stringify(route.params),
-						signal: controller.signal,
+						signal,
 					};
 				}
 				const fetcher = ctx.env.API_SERVICE.fetch.bind(ctx.env.API_SERVICE);
@@ -1210,6 +1217,7 @@ export class ToolHandler {
 				const result = await callApiRpc(ctx.env, endpoint, params, {
 					headers,
 					timeoutMs: timeout,
+					signal: ctx.signal,
 					onServerTiming: ctx.onServerTiming,
 				});
 				status = result.status;
@@ -1302,6 +1310,7 @@ export class ToolHandler {
 				...(osGadgetTask ? { osGadgetTask } : {}),
 			};
 		} catch (error) {
+			ctx.signal?.throwIfAborted();
 			if (error instanceof RestRouteInputError) {
 				return { data: { error: error.message }, status: 400 };
 			}

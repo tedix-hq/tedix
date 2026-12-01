@@ -155,6 +155,7 @@ export const CODEMODE_INNER_PAYLOAD_BUDGET_CHARS = 32 * 1024 * 1024;
 export class CodeModePayloadBudgetError extends Error {}
 
 export interface CodeModeExecutionRefs {
+	signal?: AbortSignal;
 	authorizationDenial: CodeModeAuthorizationError | undefined;
 	secretEgressError?: {
 		message: string;
@@ -585,6 +586,7 @@ export function buildNamespaceGroups(
 
 		// Executable function — routes through the full ToolHandler pipeline
 		group.fns[safeName] = async (args: Record<string, unknown>) => {
+			executionRefs.signal?.throwIfAborted();
 			// Resolve before authorization, approvals and egress checks so all
 			// decisions use the current definition, never the index placeholder.
 			if (isDiscoveryShardTool(tool.config)) {
@@ -799,6 +801,7 @@ export function buildNamespaceGroups(
 				let innerResultChars = 0;
 				try {
 					const result = await executeTool(serverCtx, tool, executionArgs, {
+						signal: executionRefs.signal,
 						adapterScope,
 						resultStrategy,
 						executionId: executionRefs.executionId,

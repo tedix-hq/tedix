@@ -41,6 +41,40 @@ describe("ToolHandler external transport", () => {
 		globalThis.fetch = originalFetch;
 	});
 
+	it("aborts an in-flight provider fetch when the tool request disconnects", async () => {
+		const disconnect = new AbortController();
+		let markStarted!: () => void;
+		const started = new Promise<void>((resolve) => (markStarted = resolve));
+		globalThis.fetch = vi.fn((_url, init) => {
+			const signal = init?.signal;
+			return new Promise<Response>((_, reject) => {
+				signal?.addEventListener("abort", () => reject(signal.reason), {
+					once: true,
+				});
+				markStarted();
+			});
+		}) as typeof fetch;
+		const execution = new ToolHandler().execute(
+			{},
+			{
+				...ctx({
+					transport: "external",
+					method: "GET",
+					baseUrl: "https://example.com",
+					endpoint: "page",
+				}),
+				signal: disconnect.signal,
+			},
+		);
+		const rejected = expect(execution).rejects.toMatchObject({
+			name: "AbortError",
+		});
+		await started;
+		disconnect.abort();
+		await rejected;
+		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+	});
+
 	it.each([200, 302, 502])(
 		"sends the reviewed URL once without following redirects or retrying (%s)",
 		async (status) => {

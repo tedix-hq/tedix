@@ -190,11 +190,13 @@ async function executeJsonResourceTool(
 	agent: ServerContext,
 	toolId: string,
 	args: Record<string, unknown>,
+	signal?: AbortSignal,
 ) {
 	const tool = agent.loadedTools.get(toolId);
 	if (!tool) return { tool: null, result: null };
 
 	const result = await executeTool(agent, tool, args, {
+		signal,
 		adapterScope: parseAdapterScope(tool.adapterScope),
 		resultStrategy: (tool.resultStrategy as ResultStrategy) ?? "merge",
 	});
@@ -634,13 +636,14 @@ export function registerResourceTemplates(agent: ServerContext): void {
 		"tedi-status",
 		new ResourceTemplate("tedi://{tediSlug}/status", { list: undefined }),
 		{ description: "Live tedi runtime status. URI: tedi://{tediSlug}/status" },
-		async (uri, variables) => {
+		async (uri, variables, ctx) => {
 			const tediSlug = String(variables.tediSlug ?? "");
 			try {
 				const { tool, result } = await executeJsonResourceTool(
 					agent,
 					"get_tedi_status",
 					{ slug: tediSlug },
+					ctx?.mcpReq?.signal,
 				);
 				if (!tool) {
 					return jsonContent(uri, {
@@ -666,13 +669,14 @@ export function registerResourceTemplates(agent: ServerContext): void {
 		"app-health",
 		new ResourceTemplate("app://{appSlug}/health", { list: undefined }),
 		{ description: "App health and status. URI: app://{appSlug}/health" },
-		async (uri, variables) => {
+		async (uri, variables, ctx) => {
 			const appSlug = String(variables.appSlug ?? "");
 			try {
 				const { tool, result } = await executeJsonResourceTool(
 					agent,
 					"get_app_health",
 					{ slug: appSlug },
+					ctx?.mcpReq?.signal,
 				);
 				if (!tool) {
 					const isCurrentApp = appSlug === agent.appSlug;

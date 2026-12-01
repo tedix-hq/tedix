@@ -463,6 +463,8 @@ export async function registerCodeModeTools(
 			),
 		},
 		async (input, ctx?: McpCtx) => {
+			const signal = ctx?.mcpReq?.signal;
+			signal?.throwIfAborted();
 			const { payment } = input;
 			const extra = {
 				_meta: resolveToolRequestMeta(
@@ -514,6 +516,7 @@ export async function registerCodeModeTools(
 			const executionRefs = structuredRead
 				? createExecutionRefs()
 				: sandboxExecutionRefs;
+			executionRefs.signal = signal;
 			const execStart = Date.now();
 			const executionId = crypto.randomUUID();
 			const waitUntil = serverCtx.ctx.waitUntil.bind(serverCtx.ctx);

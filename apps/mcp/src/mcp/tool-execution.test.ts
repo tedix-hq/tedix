@@ -1429,9 +1429,20 @@ describe("executeTool generic async task gate (_asyncTask + clientSupportsTasks)
 		setGenericTaskWorkflowIdMock.mockClear();
 	});
 
-	it("returns a generic task marker when the client opted into tasks", async () => {
+	it("finishes submitting a generic task after the request disconnects", async () => {
 		const agent = makeAsyncAgent();
-		const result = await executeTool(
+		const disconnect = new AbortController();
+		let markStarted!: () => void;
+		const started = new Promise<void>((resolve) => (markStarted = resolve));
+		let finishCreation!: (id: string) => void;
+		const creation = new Promise<string>(
+			(resolve) => (finishCreation = resolve),
+		);
+		createGenericTaskMock.mockImplementationOnce(() => {
+			markStarted();
+			return creation;
+		});
+		const execution = executeTool(
 			agent,
 			makeAsyncTool(),
 			{ x: 1 },
@@ -1439,8 +1450,14 @@ describe("executeTool generic async task gate (_asyncTask + clientSupportsTasks)
 				adapterScope: "primary",
 				resultStrategy: "merge",
 				clientSupportsTasks: true,
+				signal: disconnect.signal,
 			},
 		);
+		await started;
+		expect(agent.ctx.waitUntil).toHaveBeenCalledTimes(1);
+		disconnect.abort();
+		finishCreation("task-row-1");
+		const result = await execution;
 
 		const marker = (result._meta as Record<string, unknown>)[
 			"tedix/genericTask"
