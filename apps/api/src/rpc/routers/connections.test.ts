@@ -1053,6 +1053,73 @@ describe("MCP provider provisioning metadata", () => {
 		expect(discovery.authorizationServer).toBe("https://mcp.cloudflare.com");
 	});
 
+	it("tries audit discovery URLs in MCP order for an issuer with a path", async () => {
+		const resource = "https://mcp.example.com/mcp";
+		const issuer = "https://auth.example.com/tenant/";
+		const metadataUrl =
+			"https://auth.example.com/tenant/.well-known/openid-configuration";
+		const tokenUrl = "https://auth.example.com/tenant/token";
+		const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("oauth-protected-resource")) {
+				return Response.json({ resource, authorization_servers: [issuer] });
+			}
+			if (url === metadataUrl) {
+				return Response.json({ issuer, token_endpoint: tokenUrl });
+			}
+			return new Response(null, { status: 404 });
+		});
+
+		const discovery = await discoverOutboundAppMetadataForAudit(
+			resource,
+			fetchFn as typeof fetch,
+		);
+
+		expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([
+			"https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+			"https://auth.example.com/.well-known/oauth-authorization-server/tenant",
+			"https://auth.example.com/.well-known/openid-configuration/tenant",
+			metadataUrl,
+		]);
+		expect(discovery).toMatchObject({
+			authorizationServer: issuer,
+			authorizationServerMetadataUrl: metadataUrl,
+			tokenUrl,
+			error: null,
+		});
+	});
+
+	it("rejects audit metadata with a mismatched or missing issuer", async () => {
+		const resource = "https://mcp.example.com/mcp";
+		const issuer = "https://auth.example.com";
+		const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes("oauth-protected-resource")) {
+				return Response.json({ resource, authorization_servers: [issuer] });
+			}
+			const token_endpoint = "https://auth.example.com/token";
+			return url.endsWith("oauth-authorization-server")
+				? Response.json({ issuer: `${issuer}/`, token_endpoint })
+				: Response.json({ token_endpoint });
+		});
+
+		const discovery = await discoverOutboundAppMetadataForAudit(
+			resource,
+			fetchFn as typeof fetch,
+		);
+
+		expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([
+			"https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+			"https://auth.example.com/.well-known/oauth-authorization-server",
+			"https://auth.example.com/.well-known/openid-configuration",
+		]);
+		expect(discovery).toMatchObject({
+			authorizationServerMetadataUrl: null,
+			tokenUrl: null,
+			error: expect.stringContaining("issuer does not match"),
+		});
+	});
+
 	it("rejects token scopes unsupported by the provider template", async () => {
 		const providerTemplate = await resolveConnectionProviderTemplate({
 			db: makeTestDb(PROVIDER_FIXTURES.filter((p) => p.id === "cloudflare")),

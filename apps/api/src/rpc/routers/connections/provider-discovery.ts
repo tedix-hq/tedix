@@ -359,16 +359,21 @@ export function auditAuthorizationServerMetadataCandidates(
 ): string[] {
 	const parsed = new URL(issuerUrl);
 	const path = parsed.pathname.replace(/\/+$/, "");
-	return [
-		`${parsed.origin}/.well-known/oauth-authorization-server${path && path !== "/" ? path : ""}`,
-		`${parsed.origin}/.well-known/oauth-authorization-server`,
-	].filter((value, index, values) => values.indexOf(value) === index);
+	const candidates = [
+		`${parsed.origin}/.well-known/oauth-authorization-server${path}`,
+		`${parsed.origin}/.well-known/openid-configuration${path}`,
+	];
+	if (path) {
+		candidates.push(`${parsed.origin}${path}/.well-known/openid-configuration`);
+	}
+	return candidates;
 }
 
 export async function fetchAuditJsonFromCandidates(
 	candidates: string[],
 	fetchFn: typeof fetch,
 	label: string,
+	expectedIssuer?: string,
 ): Promise<{
 	url: string;
 	json: Record<string, unknown>;
@@ -393,15 +398,19 @@ export async function fetchAuditJsonFromCandidates(
 				errors.push(`${url} -> ${response.status}`);
 				continue;
 			}
-			const json = (await response.json()) as unknown;
-			if (!json || typeof json !== "object" || Array.isArray(json)) {
+			const body: unknown = await response.json();
+			if (!body || typeof body !== "object" || Array.isArray(body)) {
 				errors.push(`${url} -> non-object JSON`);
 				continue;
 			}
-			return {
-				url,
-				json: json as Record<string, unknown>,
-			};
+			const json = body as Record<string, unknown>;
+			if (expectedIssuer !== undefined && json.issuer !== expectedIssuer) {
+				errors.push(
+					`${url} -> issuer does not match the protected resource issuer`,
+				);
+				continue;
+			}
+			return { url, json };
 		} catch (error) {
 			errors.push(
 				`${url} -> ${error instanceof Error ? error.message : String(error)}`,
@@ -459,6 +468,7 @@ export async function discoverOutboundAppMetadataForAudit(
 			auditAuthorizationServerMetadataCandidates(authorizationServer),
 			fetchFn,
 			"OAuth authorization-server metadata",
+			authorizationServer,
 		);
 		return {
 			protectedResourceMetadataUrl: protectedResource.url,
