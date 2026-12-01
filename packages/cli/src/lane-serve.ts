@@ -1024,18 +1024,6 @@ export function parseServeOptions(
  */
 const REQUEST_READ_ATTEMPTS = 3;
 const requestedRun = new AsyncLocalStorage<{ direct: boolean }>();
-/**
- * How a start got its preparation place: "requested" when a person's start
- * request took it out of the waiting order, false when it was dropped.
- */
-type PreparationPlace = false | "place" | "requested";
-type PreparationWaiter = {
-	itemId: string;
-	version: number;
-	turn: number;
-	begin: (place: PreparationPlace) => void;
-};
-
 export function serialCalls(concurrency = 1) {
 	const pending: Array<{ critical: boolean; run: () => Promise<void> }> = [];
 	let active = 0;
@@ -1082,14 +1070,6 @@ const READ_BUDGET_MS = 60_000;
  * login can be refused again right after one cooldown ends.
  */
 const READ_CEILING_MS = 5 * 60_000;
-/**
- * How many Work Items one runner prepares for admission at once. It bounds
- * simultaneous start-ups only, never how many runs are running: every
- * preparation makes about nine gateway calls through the runner's bounded
- * call queue and starts an agent process, and a pass that began dozens at once got
- * none of them to admission before their process start-ups timed out.
- */
-export const MAX_PREPARATIONS = 3;
 /** How often an `--accept-proposed` dispatcher sweeps proposals. */
 const PROPOSAL_SWEEP_INTERVAL_MS = 5 * 60_000;
 /**
@@ -4239,14 +4219,6 @@ export class LaneDispatcher {
 	private running = new Map<string, Promise<void>>();
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
-	/** Starts waiting for one of the MAX_PREPARATIONS places, oldest first. */
-	private preparationWaiters: PreparationWaiter[] = [];
-	/**
-	 * The turn of each Work Item that waits or was dropped while waiting, so
-	 * a dropped start that comes back keeps its place in the order.
-	 */
-	private preparationTurns = new Map<string, number>();
-	private nextPreparationTurn = 0;
 	private passes = 0;
 	private passAdmissions = 0;
 	private admissionErrors = new Map<string, string>();
@@ -4412,7 +4384,6 @@ export class LaneDispatcher {
 	}
 	stop = () => {
 		this.stopping = true;
-		this.dropAllWaiting();
 	};
 	/**
 	 * A spawn can be reported before exec shows the session in argv on a busy
@@ -4709,93 +4680,10 @@ export class LaneDispatcher {
 				at: new Date().toISOString(),
 			});
 	}
-	/**
-	 * Frees the item's preparation place, once however often it is called, and
-	 * gives every free place to the oldest waiting start. The waiting start
-	 * holds the place before it runs again: a start that was only woken found
-	 * the place taken whenever a requested start had made a fourth, and went
-	 * to the back of the order.
-	 */
 	private finishPreparation(itemId: string) {
-		const held = this.preparing.delete(itemId);
+		this.preparing.delete(itemId);
 		const requested = requestedRun.getStore();
 		if (requested) requested.direct = false;
-		if (!held) return;
-		while (this.preparing.size < MAX_PREPARATIONS && this.preparationWaiters[0])
-			this.beginWaiting(this.preparationWaiters[0], "place");
-	}
-	/** Takes a start out of the waiting order, with a place unless dropped. */
-	private beginWaiting(waiter: PreparationWaiter, place: PreparationPlace) {
-		const at = this.preparationWaiters.indexOf(waiter);
-		if (at < 0) return;
-		this.preparationWaiters.splice(at, 1);
-		if (place) {
-			this.preparing.add(waiter.itemId);
-			this.preparationTurns.delete(waiter.itemId);
-		}
-		if (!this.preparationWaiters.length) this.preparationTurns.clear();
-		waiter.begin(place);
-	}
-	private waitingStart(itemId: string) {
-		return this.preparationWaiters.find((waiter) => waiter.itemId === itemId);
-	}
-	/**
-	 * Drops a waiting start that may no longer begin. Nothing was read or
-	 * recorded for it. Returns its task, which ends at once and then no longer
-	 * counts as running; the item keeps its turn if it waits again.
-	 */
-	private dropWaiting(itemId: string, reason: string) {
-		const waiter = this.waitingStart(itemId);
-		if (!waiter) return;
-		this.beginWaiting(waiter, false);
-		this.log("start-dropped", itemId, `Was waiting to start: ${reason}`);
-		return this.running.get(itemId);
-	}
-	private dropAllWaiting() {
-		for (const waiter of [...this.preparationWaiters])
-			this.beginWaiting(waiter, false);
-	}
-	/**
-	 * Takes one of the MAX_PREPARATIONS places, or waits in order for one.
-	 * The check and the take have no step between them, so starts launched
-	 * together cannot all see the same free place. A start a person asked for
-	 * does not wait. Returns false when the start was dropped while waiting
-	 * (the runner stopped or began waiting to restart, or the Work changed):
-	 * nothing was read or recorded for the item, so a later pass or runner
-	 * starts it.
-	 */
-	private async preparationPlace(
-		candidate: DispatchItem,
-	): Promise<PreparationPlace> {
-		if (
-			requestedRun.getStore()?.direct ||
-			this.preparing.size < MAX_PREPARATIONS ||
-			this.stopping
-		) {
-			this.preparing.add(candidate.id);
-			this.preparationTurns.delete(candidate.id);
-			return "place";
-		}
-		const turn =
-			this.preparationTurns.get(candidate.id) ?? this.nextPreparationTurn++;
-		this.preparationTurns.set(candidate.id, turn);
-		const before = this.preparationWaiters.findIndex(
-			(waiter) => waiter.turn > turn,
-		);
-		const ahead = before < 0 ? this.preparationWaiters.length : before;
-		this.log(
-			"start-waiting",
-			candidate.id,
-			`${this.preparing.size} starts are in preparation and ${ahead} wait ahead; this one begins when its turn comes`,
-		);
-		return new Promise<PreparationPlace>((begin) =>
-			this.preparationWaiters.splice(ahead, 0, {
-				itemId: candidate.id,
-				version: candidate.version,
-				turn,
-				begin,
-			}),
-		);
 	}
 	/**
 	 * The rules for a run, read at most once per pass: every preparation of a
@@ -5044,14 +4932,6 @@ export class LaneDispatcher {
 					!record.held &&
 					!(record.pid && alive(record.pid)) &&
 					Date.now() >= (record.recheckAt ?? 0);
-				// A start that waits for a place has read and recorded nothing yet.
-				// The request starts that same start now; a waiting start for an
-				// older revision is dropped and this revision starts instead.
-				let waiting = item ? this.waitingStart(item.id) : undefined;
-				if (item && waiting && waiting.version !== item.version) {
-					await this.dropWaiting(item.id, "Work changed while it waited");
-					waiting = undefined;
-				}
 				const excluded =
 					!item && this.options.coordinated
 						? (await readTarget(false).catch(() => undefined))?.data.find(
@@ -5061,11 +4941,11 @@ export class LaneDispatcher {
 				const skip = !item
 					? (excluded && coordinatorSkip(excluded)) ||
 						"Not in this runner's list of accepted Work that is ready to start"
-					: this.running.has(item.id) && !waiting
+					: this.running.has(item.id)
 						? "Already running here"
 						: this.maintenance.has(item.id)
 							? "A maintenance task for it is running here"
-							: record && !neverSent && !waiting
+							: record && !neverSent
 								? "This runner already has a record of this revision"
 								: this.deps.freeDiskBytes(this.directory) < MIN_FREE_DISK_BYTES
 									? "Not enough free disk space"
@@ -5087,15 +4967,6 @@ export class LaneDispatcher {
 				await this.refreshRoutingPolicy();
 				if (await this.selectAuto(item, record)) return true;
 				this.routeWithPick(item, this.policy).route ?? this.route(item);
-				if (waiting) {
-					this.log(
-						"requested",
-						item.id,
-						"Was waiting for a place; started ahead of the waiting starts",
-					);
-					this.beginWaiting(waiting, "requested");
-					return true;
-				}
 				this.log("requested", item.id, "Started ahead of the pass");
 				const task = this.execute(item, record)
 					.catch((error) => this.log("failed", item.id, String(error)))
@@ -5653,7 +5524,6 @@ export class LaneDispatcher {
 					continue;
 				}
 				if (reason) {
-					this.dropWaiting(item.id, reason);
 					observeSkip(current, reason);
 					this.log("skipped", item.id, reason);
 					if (!verificationPlan(current))
@@ -5926,11 +5796,6 @@ export class LaneDispatcher {
 				) {
 					previous.phase = "deferred";
 				}
-				// A start still waiting for a place has read nothing: one for an
-				// older revision is dropped and this revision takes its turn.
-				const waiting = this.waitingStart(item.id);
-				if (waiting && waiting.version !== item.version)
-					await this.dropWaiting(item.id, "Work changed while it waited");
 				if (this.running.has(item.id) || this.maintenance.has(item.id)) {
 					// A newer revision waits for this runner's in-flight preparation,
 					// which re-reads the Work and stops before admission.
@@ -6014,16 +5879,6 @@ export class LaneDispatcher {
 				recheckRound = true;
 				continue;
 			}
-			// The whole list was walked: a waiting start whose Work left it (done,
-			// cancelled, moved to another runner) would otherwise hold its turn
-			// and count as running here until its place came.
-			if (!admissionPause && !page.pagination.hasMore && !this.stopping)
-				for (const waiter of [...this.preparationWaiters])
-					if (!listed.has(waiter.itemId))
-						this.dropWaiting(
-							waiter.itemId,
-							"No longer in this runner's list of Work that is ready to start",
-						);
 			// A paused runner only needs a bounded sample for health telemetry.
 			if (admissionPause || !page.pagination.hasMore) break;
 			offset += page.data.length;
@@ -7212,7 +7067,28 @@ export class LaneDispatcher {
 				routingPickNote(selection, this.policy),
 			);
 		} catch (error) {
-			this.log("auto-selection-retained", item.id, String(error));
+			const message = String(error).slice(0, 1800);
+			const count =
+				previous?.preparationFailure?.message === message
+					? previous.preparationFailure.count + 1
+					: 1;
+			const retryAt =
+				Date.now() +
+				Math.min(60 * 60_000, 60_000 * 2 ** Math.min(count - 1, 6));
+			this.save(this.path(item), {
+				...previous,
+				itemId: item.id,
+				version: item.version,
+				phase: "deferred",
+				admissionState: previous?.admissionState ?? "not_sent",
+				note: message,
+				preparationFailure: { message, count, retryAt },
+			});
+			this.log(
+				"auto-selection-deferred",
+				item.id,
+				`Retry after ${new Date(retryAt).toISOString()}: ${message}`,
+			);
 		}
 		return true;
 	}
@@ -8259,16 +8135,9 @@ export class LaneDispatcher {
 		previous?: Receipt,
 		adopt?: WorkAttempt,
 	) {
-		const place = await this.preparationPlace(candidate);
-		if (!place) return;
+		this.preparing.add(candidate.id);
 		try {
-			// A waiting start a person then asked for prepares like any requested
-			// start: its calls skip the call queue until it is admitted.
-			await (place === "requested"
-				? requestedRun.run({ direct: true }, () =>
-						this.prepareAndRun(candidate, previous, adopt),
-					)
-				: this.prepareAndRun(candidate, previous, adopt));
+			await this.prepareAndRun(candidate, previous, adopt);
 		} finally {
 			this.finishPreparation(candidate.id);
 		}

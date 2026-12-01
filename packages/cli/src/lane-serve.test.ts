@@ -36,7 +36,6 @@ import {
 	ARCHIVED_RUNS_KEPT,
 	DISPATCHER_LOG_CAP_BYTES,
 	MIN_FREE_DISK_BYTES,
-	MAX_PREPARATIONS,
 	MAX_SETTLEMENT_RETRIES,
 	cleanupLaneWorktree,
 	installLaneDependencies,
@@ -1530,30 +1529,29 @@ describe("dispatcher admission", () => {
 		await f.dispatcher.drain();
 	});
 
-	it("prepares at most MAX_PREPARATIONS starts at once and still runs them all", async () => {
+	it("prepares every ready start without waiting for another preparation to finish", async () => {
 		const f = fixture();
 		for (let n = 4; n <= 12; n++) f.items.push(item(n));
-		let preparing = 0;
-		let most = 0;
+		const began: string[] = [];
+		let open!: () => void;
+		const gate = new Promise<void>((done) => {
+			open = done;
+		});
 		const thread = f.deps.thread!;
-		f.deps.thread = async (...args) => {
-			most = Math.max(most, ++preparing);
-			await new Promise((done) => setTimeout(done, 5));
-			return thread(...args);
-		};
-		const cli = f.deps.cli!;
-		f.deps.cli = async (args, ...rest) => {
-			try {
-				return await cli(args, ...rest);
-			} finally {
-				if (args[4] === "work" && args[5] === "start") preparing--;
-			}
+		f.deps.thread = async (repo, ...rest) => {
+			began.push(f.items.find((row) => repo.includes(row.id))!.id);
+			await gate;
+			return thread(repo, ...rest);
 		};
 		const dispatcher = f.restart();
 		await dispatcher.tick();
-		// The limit is on start-ups: all twelve end up running together.
-		await until(() => f.releases.length === 12, 1000);
-		expect(most).toBe(MAX_PREPARATIONS);
+		await until(() => began.length === f.items.length, 1000);
+		expect(f.releases).toHaveLength(0);
+		// A direct request during preparation must not create another start.
+		await dispatcher.startRequested(f.items[3]!.id);
+		open();
+		await until(() => f.releases.length === f.items.length, 1000);
+		expect(new Set(began).size).toBe(f.items.length);
 		expect(
 			f.events.filter((event) => event.verb === "runner-rules").length,
 		).toBeLessThanOrEqual(2);
@@ -1654,49 +1652,6 @@ describe("dispatcher admission", () => {
 				.filter((event) => event.verb === "start" && event.args[4] === "work")
 				.map((event) => event.args[6]),
 		).toEqual(f.items.slice(3).map((row) => row.id));
-	});
-
-	it("keeps the oldest waiting start first when a requested start makes a fourth, and a request starts a waiting item once", async () => {
-		const f = fixture();
-		for (let n = 4; n <= 6; n++) f.items.push(item(n));
-		const [, , , oldest, second, asked] = f.items;
-		const extra = item(7);
-		// Each preparation stops at its thread until the test lets it go on.
-		const began: string[] = [];
-		const gates = new Map<string, () => void>();
-		const thread = f.deps.thread!;
-		f.deps.thread = async (repo, ...rest) => {
-			const id = f.items.find((row) => repo.includes(row.id))!.id;
-			began.push(id);
-			await new Promise<void>((open) => gates.set(id, open));
-			return thread(repo, ...rest);
-		};
-		const dispatcher = f.restart();
-		await dispatcher.tick();
-		await until(() => began.length === MAX_PREPARATIONS, 1000);
-		// Items 4 to 6 wait. A request for a new item takes a fourth place.
-		f.items.push(extra);
-		await dispatcher.startRequested(extra.id);
-		await until(() => began.includes(extra.id), 1000);
-		// One of the first three is admitted: four were preparing, so no place
-		// is free and nobody may lose a turn. Then the requested one is too.
-		gates.get(began[0]!)!();
-		await until(() => f.releases.length === 1, 1000);
-		gates.get(extra.id)!();
-		await until(() => began.length === 5, 1000);
-		expect(began[4]).toBe(oldest!.id);
-		// A request for a waiting item starts it now, ahead of the one before
-		// it, and not a second time.
-		await dispatcher.startRequested(asked!.id);
-		await until(() => began.length === 6, 1000);
-		expect(began[5]).toBe(asked!.id);
-		for (const id of began) gates.get(id)!();
-		await until(() => began.length === 7, 1000);
-		gates.get(second!.id)!();
-		await until(() => f.releases.length === 7, 1000);
-		expect(began.filter((id) => id === asked!.id)).toHaveLength(1);
-		for (const release of f.releases) release();
-		await dispatcher.drain();
 	});
 
 	it("drains a delayed process identity read before fixture teardown", async () => {
@@ -8920,7 +8875,19 @@ describe("dispatcher admission", () => {
 		}
 	});
 	it("retries a settling receipt after a read deadline and re-admits the same revision", async () => {
-		const { dispatcher, dir, events, releases, control } = fixture();
+		const { restart, dir, events, releases, control, deps } = fixture();
+		let historyUnavailable = true;
+		const cli = deps.cli!;
+		deps.cli = async (args, env) => {
+			if (
+				historyUnavailable &&
+				args[5] === "dispatch-attempts" &&
+				args[6] === item(1).id
+			)
+				throw new Error("Tedix CLI read deadline elapsed");
+			return cli(args, env);
+		};
+		const dispatcher = restart();
 		// Another Work Item stays in preparation, as on a busy lane.
 		let openGate!: () => void;
 		control.preparationGate = {
@@ -8955,7 +8922,6 @@ describe("dispatcher admission", () => {
 		const admissions = () =>
 			events.filter((e) => e.verb === "start" && e.args[6] === item(1).id);
 		try {
-			control.historyError = new Error("Tedix CLI read deadline elapsed");
 			await withoutReadBackoff(() => dispatcher.tick());
 			let saved = JSON.parse(readFileSync(path, "utf8"));
 			expect(saved).toMatchObject({
@@ -8965,7 +8931,7 @@ describe("dispatcher admission", () => {
 			expect(saved.recheckAt).toBeGreaterThan(Date.now());
 			expect(admissions()).toHaveLength(0);
 
-			control.historyError = undefined;
+			historyUnavailable = false;
 			control.history.data = [
 				{
 					id: "expired-attempt",

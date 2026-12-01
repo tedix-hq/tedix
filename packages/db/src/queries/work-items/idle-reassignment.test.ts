@@ -67,6 +67,33 @@ function fixture() {
 	return { sqlite, db, input, attempt };
 }
 
+it("selects an Auto review despite its non-blocking deadline card, leaving the request open", async () => {
+	const { sqlite, db, input } = fixture();
+	try {
+		sqlite.exec(
+			"UPDATE work_items SET executor_id='any-local', review_of_work_item_id='original'",
+		);
+		sqlite
+			.prepare(
+				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('deadline','org-acme','work','question','Deadline','Review deadline','system','deadline-decisions','user','owner',?,?)",
+			)
+			.run(now, JSON.stringify({ source: "deadline-decisions" }));
+		const moved = await reassignIdleWork(db, {
+			...input,
+			fromExecutor: "any-local",
+			reason: "chosen",
+		});
+		expect(moved.executorId).toBe("opencode");
+		expect(
+			sqlite
+				.prepare("SELECT status FROM work_interactions WHERE id='deadline'")
+				.get()?.status,
+		).toBe("open");
+	} finally {
+		sqlite.close();
+	}
+});
+
 it("reassigns at the threshold with one visible reason while preserving revision and two failures", async () => {
 	const { sqlite, db, input, attempt } = fixture();
 	try {
@@ -219,6 +246,7 @@ it.each([
 	"three failures",
 	"live attempt",
 	"human wait",
+	"deadline on original",
 	"deferred",
 	"capability",
 	"authority",
@@ -246,12 +274,16 @@ it.each([
 		}
 		if (reason === "live attempt") attempt(1, null);
 		if (reason === "deferred") attempt(1, "cancelled");
-		if (reason === "human wait")
+		if (reason === "human wait" || reason === "deadline on original")
 			sqlite
 				.prepare(
 					"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at) VALUES('ask','org-acme','work','question','Owner input','Need input','user','example-owner',?)",
 				)
 				.run(now);
+		if (reason === "deadline on original")
+			sqlite.exec(
+				`UPDATE work_interactions SET metadata='{"source":"deadline-decisions"}' WHERE id='ask'`,
+			);
 		if (reason === "capability")
 			sqlite.exec(`UPDATE work_items SET required_capabilities='["browser"]'`);
 		if (reason === "authority")

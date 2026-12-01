@@ -75,6 +75,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		message: "Verified",
 		nativeError: undefined as Error | undefined,
 		workError: undefined as Error | undefined,
+		reassignError: undefined as Error | undefined,
 		exit: 0,
 		stopped: false,
 		missing: false,
@@ -229,6 +230,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					});
 				}
 				if (verb === "dispatch-reassign") {
+					if (control.reassignError) throw control.reassignError;
 					const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 					const target = itemById(args[6]);
 					if (
@@ -827,6 +829,53 @@ const autoDuty = (executor: LocalExecutor, repo: string): RunnerDuty => ({
 	enabled: true,
 	acceptProposed: false,
 });
+it("backs off a refused Auto claim across restart and starts the next ready item in the same pass", async () => {
+	const f = fixture();
+	autoItem(f.item);
+	const ready = {
+		...f.item,
+		id: "11111111-1111-4111-8111-111111111112",
+		executorId: "codex",
+		metadata: { executor: "codex", laneDispatch: { state: "ready" } },
+	};
+	f.control.items = [f.item, ready];
+	f.duties.push(autoDuty("codex", f.dir));
+	f.control.reassignError = new Error(
+		"CONFLICT: NOT_READY: Work changed, is held, or is waiting for a person; assignment preserved",
+	);
+	const directory = join(f.dir, "codex");
+	const runner = f.create({ executor: "codex", coordinated: true });
+	await runner.tick();
+	await runner.drain();
+	expect(
+		f.control.launches.map((args) => args[args.indexOf("--work-item") + 1]),
+	).toEqual([ready.id]);
+	const path = join(directory, `${f.item.id}-1.json`);
+	const receipt = JSON.parse(readFileSync(path, "utf8"));
+	expect(receipt).toMatchObject({
+		phase: "deferred",
+		admissionState: "not_sent",
+		preparationFailure: { count: 1 },
+	});
+	expect(receipt.attemptId).toBeUndefined();
+	expect(receipt.preparationFailure.retryAt).toBeGreaterThan(Date.now());
+	f.control.items = [f.item];
+	const restarted = f.create({ executor: "codex", coordinated: true });
+	await restarted.tick();
+	await restarted.drain();
+	expect(
+		f.control.events.filter((event) => event === "dispatch-reassign"),
+	).toHaveLength(1);
+	// The same failure backs off further after the retry becomes due.
+	receipt.preparationFailure.retryAt = 0;
+	writeFileSync(path, JSON.stringify(receipt));
+	await restarted.tick();
+	await restarted.drain();
+	expect(JSON.parse(readFileSync(path, "utf8")).preparationFailure.count).toBe(
+		2,
+	);
+});
+
 const markAtCap = (directory: string, executor: LocalExecutor) =>
 	writeFileSync(
 		join(directory, `at-cap-${executor}.json`),
