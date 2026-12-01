@@ -235,8 +235,8 @@ type QueuedMessage = Stamped & {
 };
 
 export type QueuedMessageChange = { messageId: string } & (
-	| { action: "edit"; text: string }
-	| { action: "remove" | "send_next" }
+	| { action: "edit" | "save_edit"; text: string }
+	| { action: "remove" | "send_next" | "begin_edit" | "cancel_edit" }
 );
 
 /** Events the object writes to its ledger; each one carries a `seq`. */
@@ -257,6 +257,7 @@ export type WorkspaceChatLedgerEvent =
 			queuedAt: string;
 			queuedSeq: number;
 			next: boolean;
+			editing?: boolean;
 	  })
 	| (Stamped & {
 			type: "message.queue_removed";

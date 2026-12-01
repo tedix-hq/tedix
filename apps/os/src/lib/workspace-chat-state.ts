@@ -118,6 +118,7 @@ export type ChatQueuedMessage = {
 	authorKind: "person" | "tedi";
 	queueSeq?: number;
 	next?: boolean;
+	editing?: boolean;
 	attachments?: ChatTurn["attachments"];
 	attachmentSeq?: number;
 	conversationId?: string;
@@ -583,7 +584,6 @@ export function applyWorkspaceChatEvent(
 					authorKind: event.authorKind,
 				}),
 			);
-			if (pendingSend && pendingSend.text === event.text) pendingSend = null;
 			// A message the working turn never read starts this turn instead.
 			unqueue(event.turnId);
 			break;
@@ -1081,7 +1081,9 @@ function queuedMessage(
 		event.type === "message.queue_updated"
 			? { queueSeq: event.seq }
 			: {}),
-		...(event.type === "message.queue_updated" ? { next: event.next } : {}),
+		...(event.type === "message.queue_updated"
+			? { next: event.next, ...(event.editing ? { editing: true } : {}) }
+			: {}),
 		...(event.attachments?.length
 			? {
 					attachments: event.attachments,

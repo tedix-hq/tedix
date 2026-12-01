@@ -40,10 +40,6 @@ export function QueuedMessages({
 	onChangeMessage?: (change: QueuedMessageChange) => boolean;
 	connected?: boolean;
 }) {
-	const [editing, setEditing] = useState<{
-		messageId: string;
-		text: string;
-	} | null>(null);
 	if (messages.length === 0) return null;
 	return (
 		<ul aria-label="Messages not read yet" className="workspace-chat-queued">
@@ -56,61 +52,14 @@ export function QueuedMessages({
 							tediNames={tediNames}
 						/>
 					)}
-					{editing?.messageId === message.messageId && onChangeMessage ? (
-						<form
-							className="flex w-full flex-col items-end gap-1"
-							onSubmit={(event) => {
-								event.preventDefault();
-								const text = editing.text.trim();
-								if (
-									text &&
-									onChangeMessage({
-										action: "edit",
-										messageId: message.messageId,
-										text,
-									})
-								)
-									setEditing(null);
-							}}
-						>
-							<Textarea
-								aria-label="Edit queued message"
-								autoFocus
-								value={editing.text}
-								onChange={(event) =>
-									setEditing({
-										messageId: message.messageId,
-										text: event.target.value,
-									})
-								}
-								onKeyDown={(event) => {
-									if (
-										event.key === "Escape" &&
-										!event.nativeEvent.isComposing
-									) {
-										event.preventDefault();
-										setEditing(null);
-									}
-								}}
-							/>
-							<div className="flex gap-1">
-								<Button
-									type="button"
-									size="xs"
-									variant="ghost"
-									onClick={() => setEditing(null)}
-								>
-									Cancel
-								</Button>
-								<Button
-									type="submit"
-									size="xs"
-									disabled={!connected || !editing.text.trim()}
-								>
-									Save
-								</Button>
-							</div>
-						</form>
+					{message.editing &&
+					onChangeMessage &&
+					message.authorId === viewerId ? (
+						<QueuedMessageEditor
+							message={message}
+							onChangeMessage={onChangeMessage}
+							connected={connected}
+						/>
 					) : (
 						<div className="workspace-chat-queued-text">
 							<UserBubble
@@ -138,13 +87,17 @@ export function QueuedMessages({
 					/>
 					<div className="flex items-center gap-1">
 						<Text as="span" role="caption" tone="secondary">
-							{message.next ? "Sending next" : "Not read yet"}
+							{message.editing
+								? "Editing"
+								: message.next
+									? "Sending next"
+									: "Not read yet"}
 						</Text>
 						{onChangeMessage &&
 						message.authorKind === "person" &&
 						message.authorId &&
 						message.authorId === viewerId &&
-						editing?.messageId !== message.messageId ? (
+						!message.editing ? (
 							<>
 								<WithTooltip label="Edit">
 									<Button
@@ -155,9 +108,9 @@ export function QueuedMessages({
 										aria-label="Edit queued message"
 										disabled={!connected}
 										onClick={() =>
-											setEditing({
+											onChangeMessage({
+												action: "begin_edit",
 												messageId: message.messageId,
-												text: message.text,
 											})
 										}
 									/>
@@ -200,6 +153,65 @@ export function QueuedMessages({
 				</li>
 			))}
 		</ul>
+	);
+}
+
+function QueuedMessageEditor({
+	message,
+	onChangeMessage,
+	connected,
+}: {
+	message: ChatQueuedMessage;
+	onChangeMessage: (change: QueuedMessageChange) => boolean;
+	connected: boolean;
+}) {
+	const [text, setText] = useState(message.text);
+	const messageId = message.messageId;
+	const cancel = () => onChangeMessage({ action: "cancel_edit", messageId });
+	return (
+		<form
+			className="flex w-full flex-col items-end gap-1"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (connected && text.trim())
+					onChangeMessage({
+						action: "save_edit",
+						messageId,
+						text: text.trim(),
+					});
+			}}
+		>
+			<Textarea
+				aria-label="Edit queued message"
+				autoFocus
+				value={text}
+				onChange={(event) => setText(event.target.value)}
+				onKeyDown={(event) => {
+					if (
+						event.key === "Escape" &&
+						!event.nativeEvent.isComposing &&
+						connected
+					) {
+						event.preventDefault();
+						cancel();
+					}
+				}}
+			/>
+			<div className="flex gap-1">
+				<Button
+					type="button"
+					size="xs"
+					variant="ghost"
+					disabled={!connected}
+					onClick={cancel}
+				>
+					Cancel
+				</Button>
+				<Button type="submit" size="xs" disabled={!connected || !text.trim()}>
+					Save
+				</Button>
+			</div>
+		</form>
 	);
 }
 

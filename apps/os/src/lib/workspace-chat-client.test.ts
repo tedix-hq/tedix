@@ -369,7 +369,7 @@ describe("createWorkspaceChatClient", () => {
 		socket.receive({
 			type: "turn.accepted",
 			clientTurnId: "client-turn",
-			turnId: "t9",
+			turnId: "client-turn",
 			conversationId: "c1",
 		});
 		socket.receive({
@@ -377,7 +377,7 @@ describe("createWorkspaceChatClient", () => {
 			seq: 1,
 			at: "2026-11-07T12:00:00.000Z",
 			conversationId: "c1",
-			turnId: "t9",
+			turnId: "client-turn",
 			text: "Count them",
 			authorId: "p",
 			authorKind: "person",
@@ -590,7 +590,7 @@ describe("createWorkspaceChatClient", () => {
 			seq: 3,
 			at: "2026-11-07T12:00:00.000Z",
 			conversationId: "new",
-			turnId: "t-new",
+			turnId: "client-turn",
 			text: "First prompt",
 			authorId: "p",
 			authorKind: "person",
@@ -598,7 +598,7 @@ describe("createWorkspaceChatClient", () => {
 		socket.receive({
 			...delta(4, "First reply"),
 			conversationId: "new",
-			turnId: "t-new",
+			turnId: "client-turn",
 		});
 		socket.receive({
 			type: "turn.accepted",
@@ -612,7 +612,7 @@ describe("createWorkspaceChatClient", () => {
 			type: "turn.accepted",
 			clientTurnId: "client-turn",
 			conversationId: "new",
-			turnId: "t-new",
+			turnId: "client-turn",
 		});
 		expect(
 			client.getSnapshot().state.turns.map((turn) => [turn.text, turn.reply]),

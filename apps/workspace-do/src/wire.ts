@@ -109,6 +109,7 @@ export type WireEventBody =
 			queuedAt: string;
 			queuedSeq: number;
 			next: boolean;
+			editing?: boolean;
 	  } & QueuedMessageBody)
 	| { type: "message.queue_removed"; turnId: string; messageId: string }
 	| ({
@@ -509,8 +510,8 @@ export type WireControlFrame =
 	| { type: "error"; code: string; message: string; clientTurnId?: string };
 
 type QueuedMessageChange = { messageId: string } & (
-	| { action: "edit"; text: string }
-	| { action: "remove" | "send_next" }
+	| { action: "edit" | "save_edit"; text: string }
+	| { action: "remove" | "send_next" | "begin_edit" | "cancel_edit" }
 );
 
 export type ClientFrame =

@@ -608,7 +608,7 @@ describe("WorkspaceChat", () => {
 				host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.disabled,
 			).toBe(true);
 			if (listOpen) mount(fake, "c1", false, () => {});
-			expect(textarea.value).toBe("Summarize this");
+			expect(textarea.value).toBe("");
 			act(() =>
 				fake.set({
 					state: {

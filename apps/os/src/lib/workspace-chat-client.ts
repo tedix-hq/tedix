@@ -640,7 +640,11 @@ export function createWorkspaceChatClient(
 				// An error that is not about a message may be the run's: the
 				// object answers a run it could not carry out with an error, so
 				// the tray must not keep showing one that will never finish.
-				if (!message.clientTurnId && state.approvalRun) {
+				if (
+					!message.clientTurnId &&
+					message.code !== "queued_message_change_failed" &&
+					state.approvalRun
+				) {
 					runs.delete(state.approvalRun.runId);
 					state = { ...state, approvalRun: null };
 				}

@@ -9311,6 +9311,7 @@ describe("a message sent while the agent works", () => {
 		const kept = await queued("Keep this", "another-user");
 		const removed = await queued("Remove this");
 		const next = await queued("Old text");
+		const held = await queued("Do not read this version");
 		const url = new URL("https://workspace.test/subscribe");
 		url.searchParams.set("after", "0");
 		url.searchParams.set("conversation", turn.conversationId);
@@ -9365,10 +9366,30 @@ describe("a message sent while the agent works", () => {
 				messageId: next.turnId,
 				next: true,
 			});
+			change(held.turnId, "begin_edit");
+			await got({
+				type: "message.queue_updated",
+				messageId: held.turnId,
+				editing: true,
+			});
 			await ws.awaitTurn(midTurnScope, turn.turnId, 20_000);
 			expect(
 				(await ws.readModelCalls(midTurnScope)).slice(callsBefore),
 			).toEqual([["Start work"], ["Start work", "Edited text", "Keep this"]]);
+			change(next.turnId, "save_edit", "Too late");
+			await got({
+				type: "error",
+				code: "queued_message_change_failed",
+				message: "This message has already left the queue",
+			});
+			await ws.scriptModel(midTurnScope, [{ text: "Updated." }]);
+			change(held.turnId, "save_edit", "Read the revised version");
+			await got({
+				type: "turn.started",
+				turnId: held.turnId,
+				text: "Read the revised version",
+			});
+			await ws.awaitTurn(midTurnScope, held.turnId, 20_000);
 		} finally {
 			socket.close(1000, "test complete");
 		}

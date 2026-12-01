@@ -2456,6 +2456,12 @@ function draftAttachmentKey(
 	return `tedix.workspace-chat.attachments.${JSON.stringify([workspaceId, conversationId])}`;
 }
 
+function mergeComposerFiles(files: WorkspaceChatComposerFile[]) {
+	const byId = new Map<string, WorkspaceChatComposerFile>();
+	for (const file of files) byId.set(file.outputId, file);
+	return [...byId.values()].slice(0, CHAT_FILE_LIMIT);
+}
+
 function Composer({
 	client,
 	draftConversationId,
@@ -2504,12 +2510,19 @@ function Composer({
 	modelControl: ReactNode;
 }) {
 	const localAiRoute = localWorkersAiRouteLabel();
-	const [submitted, setSubmitted] = useState<{
-		id: string;
+	type Submission = {
 		text: string;
-		files: string[];
-		conversationId: string | null;
-	} | null>(null);
+		files: WorkspaceChatComposerFile[];
+		answerer?: string;
+	};
+	const waitingToSend = useRef<Submission[]>([]);
+	const [submitted, setSubmitted] = useState<
+		| (Submission & {
+				id: string;
+				conversationId: string | null;
+		  })
+		| null
+	>(null);
 	// An unsent message survives a reload and a switch to another conversation.
 	const [draft, setDraftText] = useState(() =>
 		readWorkspaceChatDraft(workspaceId, draftConversationId),
@@ -2654,11 +2667,40 @@ function Composer({
 			const files = readDraftAttachments(previousKey);
 			writeDraftAttachments(previousKey, []);
 			writeDraftAttachments(attachmentKey, files);
+			writeWorkspaceChatDraft(workspaceId, null, "");
 			setDraftText((text) => {
 				writeWorkspaceChatDraft(workspaceId, draftConversationId, text);
 				return text;
 			});
 			return;
+		}
+		if (waitingToSend.current.length) {
+			const {
+				workspaceId: previousWorkspace,
+				draftConversationId: previousConversation,
+			} = previous;
+			const previousKey = draftAttachmentKey(
+				previousWorkspace,
+				previousConversation,
+			);
+			const waiting = waitingToSend.current.splice(0);
+			writeWorkspaceChatDraft(
+				previousWorkspace,
+				previousConversation,
+				[
+					...waiting.map(({ text }) => text),
+					readWorkspaceChatDraft(previousWorkspace, previousConversation),
+				]
+					.filter(Boolean)
+					.join("\n\n"),
+			);
+			writeDraftAttachments(
+				previousKey,
+				mergeComposerFiles([
+					...waiting.flatMap(({ files }) => files),
+					...readDraftAttachments(previousKey),
+				]),
+			);
 		}
 		setSelectedFiles(readDraftAttachments(attachmentKey));
 		setPickedTediId(null);
@@ -2688,27 +2730,6 @@ function Composer({
 		);
 	});
 	const workingTurnId = activeTurn(state)?.turnId ?? null;
-	useEffect(() => {
-		if (!submitted) return;
-		if (messageAccepted(state, submitted.id)) {
-			// The first message names the conversation, which moves the draft.
-			writeWorkspaceChatDraft(workspaceId, submitted.conversationId, "");
-			setDraft((text) => (text === submitted.text ? "" : text));
-			setSelected((files) =>
-				files.filter((file) => !submitted.files.includes(file.outputId)),
-			);
-			setSubmitted(null);
-		} else if (state.lastError?.clientTurnId === submitted.id) {
-			setSubmitted(null);
-		}
-	}, [
-		state.turns,
-		state.queued,
-		state.removedQueued,
-		state.returned,
-		state.lastError,
-		submitted,
-	]);
 	const textarea = useRef<HTMLTextAreaElement | null>(null);
 	useLayoutEffect(() => {
 		const caret = historyCaret.current;
@@ -2765,40 +2786,73 @@ function Composer({
 			}),
 		[workspaceId, draftConversationId],
 	);
+	const sendSubmission = (submission: Submission) => {
+		const id = onSend(
+			submission.text,
+			submission.files.map(({ outputId, chatOnly }) => ({
+				outputId,
+				...(chatOnly ? { chatOnly } : {}),
+			})),
+			submission.answerer,
+		);
+		if (!id) return false;
+		returnedMessages.sent(id);
+		setSubmitted({ ...submission, id, conversationId: draftConversationId });
+		return true;
+	};
+	const restoreSubmissions = (submissions: Submission[]) => {
+		const text = submissions.map((submission) => submission.text).join("\n\n");
+		setDraft((current) => (current.trim() ? `${text}\n\n${current}` : text));
+		setSelected((files) =>
+			mergeComposerFiles([
+				...submissions.flatMap((submission) => submission.files),
+				...files,
+			]),
+		);
+	};
+	useEffect(() => {
+		if (!submitted) return;
+		if (messageAccepted(state, submitted.id)) {
+			setSubmitted(null);
+			const next = waitingToSend.current.shift();
+			if (next && !sendSubmission(next))
+				restoreSubmissions([next, ...waitingToSend.current.splice(0)]);
+		} else if (state.lastError?.clientTurnId === submitted.id) {
+			setSubmitted(null);
+			restoreSubmissions([submitted, ...waitingToSend.current.splice(0)]);
+		}
+	});
+
 	const submit = (event?: FormEvent) => {
 		event?.preventDefault();
 		if (dictation.phase !== "idle") {
 			if (dictation.phase === "recording") dictation.stop();
 			return;
 		}
-		if (disabledReason || submitted || uploads.busy || !draft.trim()) return;
+		if (disabledReason || uploads.busy || !draft.trim()) return;
 		const mentioned = mentionedPeople(
 			draft,
 			recipients.map(({ id, name }) => [id, name]),
 		);
-		const id = onSend(
-			draft,
-			selected.map(({ outputId, chatOnly }) => ({
-				outputId,
-				...(chatOnly ? { chatOnly } : {}),
-			})),
-			mentioned.length === 1
-				? mentioned[0]
-				: pickedTediId === WORKSPACE_AGENT
-					? WORKSPACE_AGENT
-					: // Nobody picked: the store applies the workspace default.
-						pickedTediId
-						? pickedTedi?.id
-						: undefined,
-		);
-		if (id) returnedMessages.sent(id);
-		if (id)
-			setSubmitted({
-				id,
-				text: draft,
-				files: selected.map((file) => file.outputId),
-				conversationId: draftConversationId,
-			});
+		const submission = {
+			text: draft,
+			files: selected,
+			answerer:
+				mentioned.length === 1
+					? mentioned[0]
+					: pickedTediId === WORKSPACE_AGENT
+						? WORKSPACE_AGENT
+						: // Nobody picked: the store applies the workspace default.
+							pickedTediId
+							? pickedTedi?.id
+							: undefined,
+		};
+		// In a new chat the first send also assigns the conversation id.
+		if (submitted) waitingToSend.current.push(submission);
+		else if (!sendSubmission(submission)) return;
+		historyPosition.current = null;
+		setDraft("");
+		setSelected(() => []);
 	};
 	const caret = selection.draft === draft ? selection.caret : draft.length;
 	const command =
@@ -3140,10 +3194,7 @@ function Composer({
 										<Button
 											aria-label="Send"
 											disabled={
-												disabledReason !== null ||
-												submitted !== null ||
-												uploads.busy ||
-												!draft.trim()
+												disabledReason !== null || uploads.busy || !draft.trim()
 											}
 											size="icon-sm"
 											type="submit"

@@ -225,14 +225,22 @@ describe("applyWorkspaceChatEvent", () => {
 		expect(activeTurn(state)?.turnId).toBe("t1");
 	});
 
-	it("clears the pending send once the object echoes the same text", () => {
+	it("clears the pending send when its own turn starts", () => {
 		const pending = markPendingSend(initialWorkspaceChatState("c1"), {
-			clientTurnId: "x",
+			clientTurnId: "t1",
 			text: "How many challenges are open?",
 			sentAt: 1,
 		});
 		expect(pending.pendingSend).not.toBeNull();
-		const echoed = applyWorkspaceChatEvent(pending, turn[0]!);
+		const own = turn[0]!;
+		if (own.type !== "turn.started") throw new Error("Expected a turn start");
+		const other = applyWorkspaceChatEvent(pending, {
+			...own,
+			seq: 0,
+			turnId: "other",
+		});
+		expect(other.pendingSend).not.toBeNull();
+		const echoed = applyWorkspaceChatEvent(other, own);
 		expect(echoed.pendingSend).toBeNull();
 	});
 

@@ -194,6 +194,17 @@ describe("messages sent while the agent works", () => {
 			host.querySelectorAll('button[aria-label="Remove queued message"]'),
 		).toHaveLength(1);
 		act(() => button("Edit queued message")!.click());
+		expect(
+			host.querySelector('textarea[aria-label="Edit queued message"]'),
+		).toBeNull();
+		const update = {
+			...own,
+			type: "message.queue_updated" as const,
+			queuedAt: at(2),
+			queuedSeq: 2,
+			next: false,
+		};
+		act(() => fake.feed([{ ...update, seq: 4, editing: true }]));
 		type("Revised");
 		act(() => {
 			host
@@ -202,31 +213,15 @@ describe("messages sent while the agent works", () => {
 					new Event("submit", { bubbles: true, cancelable: true }),
 				);
 		});
-		act(() => button("Send queued message next")!.click());
+		expect(textarea().value).toBe("Revised");
 		expect(fake.calls).toEqual([
+			["changeQueuedMessage", { action: "begin_edit", messageId: "own" }],
 			[
 				"changeQueuedMessage",
-				{ action: "edit", messageId: "own", text: "Revised" },
+				{ action: "save_edit", messageId: "own", text: "Revised" },
 			],
-			["changeQueuedMessage", { action: "send_next", messageId: "own" }],
 		]);
-		act(() =>
-			fake.feed([
-				{
-					...own,
-					type: "message.queue_updated",
-					turnId: "t1",
-					messageId: "own",
-					text: "Revised",
-					authorId: "p",
-					authorKind: "person",
-					seq: 4,
-					queuedAt: at(2),
-					queuedSeq: 2,
-					next: true,
-				},
-			]),
-		);
+		act(() => fake.feed([{ ...update, text: "Revised", seq: 5 }]));
 		expect(queuedRows()[0]).toContain("Revised");
 		act(() => button("Remove queued message")!.click());
 		expect(fake.calls.at(-1)).toEqual([
@@ -237,8 +232,8 @@ describe("messages sent while the agent works", () => {
 			fake.feed([
 				{
 					type: "message.queue_removed",
-					seq: 5,
-					at: at(5),
+					seq: 6,
+					at: at(6),
 					conversationId: "c1",
 					turnId: "t1",
 					messageId: "own",
@@ -249,6 +244,41 @@ describe("messages sent while the agent works", () => {
 		expect(queuedRows()).toHaveLength(1);
 		expect(queuedRows()[0]).toContain("Other");
 		expect(textarea().value).toBe("");
+	});
+
+	it("submits a second Enter independently before the first send is echoed", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		act(() => fake.feed([started]));
+		const enter = () =>
+			act(() =>
+				textarea().dispatchEvent(
+					new KeyboardEvent("keydown", {
+						key: "Enter",
+						bubbles: true,
+						cancelable: true,
+					}),
+				),
+			);
+		type("First follow-up");
+		enter();
+		expect(textarea().value).toBe("");
+		type("Second follow-up");
+		enter();
+		expect(textarea().value).toBe("");
+		type("Still typing");
+
+		act(() =>
+			fake.feed([message("message.queued", 2, "sent-1", "First follow-up")]),
+		);
+		expect(fake.calls).toEqual([
+			["sendTurn", "First follow-up"],
+			["sendTurn", "Second follow-up"],
+		]);
+		act(() =>
+			fake.feed([message("message.queued", 3, "sent-2", "Second follow-up")]),
+		);
+		expect(textarea().value).toBe("Still typing");
 	});
 
 	it("shows a sent message dimmed with Not read yet until the agent reads it", () => {

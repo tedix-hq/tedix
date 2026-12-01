@@ -549,7 +549,14 @@ interface QueuedMessageRow {
 	message_id: string;
 	conversation_id: string;
 	at: string;
-	status: "queued" | "next" | "read" | "removed" | "returned" | "started";
+	status:
+		| "queued"
+		| "next"
+		| "editing"
+		| "read"
+		| "removed"
+		| "returned"
+		| "started";
 	/** The turn it waited for, then the turn that read it. */
 	turn_id: string;
 	seq: number;
@@ -3166,7 +3173,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	#publishQueuedChange(
 		message: QueuedMessageRow,
 		request: QueuedRequest,
-		next: boolean,
+		status: "queued" | "next" | "editing",
 	) {
 		this.#events.append(message.conversation_id, {
 			type: "message.queue_updated",
@@ -3174,7 +3181,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			messageId: message.message_id,
 			queuedAt: message.at,
 			queuedSeq: message.seq,
-			next,
+			next: status === "next",
+			...(status === "editing" ? { editing: true } : {}),
 			...request.shown,
 		});
 	}
@@ -3182,11 +3190,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	#changeQueuedMessage(
 		session: WorkspaceSession,
 		frame: Extract<ClientFrame, { type: "change_queued_message" }>,
-	): void {
+	): boolean {
 		if (typeof frame.messageId !== "string" || session.actorKind !== "user")
 			throw new Error("You can only change a message you sent");
-		this.ctx.storage.transactionSync(() => {
-			const message = this.#queuedMessage(frame.messageId);
+		return this.ctx.storage.transactionSync(() => {
+			const [message] = this.#store.exec<QueuedMessageRow>(
+				"SELECT * FROM queued_messages WHERE message_id = ?",
+				frame.messageId,
+			);
 			if (
 				!message ||
 				message.conversation_id !== frame.conversationId ||
@@ -3196,38 +3207,63 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				throw new Error(
 					"You can only change a message you sent in this conversation",
 				);
-			if (message.status === "removed" && frame.action === "remove") return;
-			if (message.status !== "queued" && message.status !== "next")
+			if (message.status === "removed" && frame.action === "remove")
+				return false;
+			if (message.status === "editing") {
+				if (frame.action === "begin_edit") return false;
+				if (frame.action !== "save_edit" && frame.action !== "cancel_edit")
+					throw new Error("This message is being edited");
+			} else if (message.status !== "queued" && message.status !== "next") {
 				throw new Error("This message has already left the queue");
+			} else if (
+				frame.action === "save_edit" ||
+				frame.action === "cancel_edit"
+			) {
+				throw new Error("This message is no longer being edited");
+			}
 
 			switch (frame.action) {
-				case "edit": {
+				case "begin_edit":
+				case "cancel_edit": {
+					const status = frame.action === "begin_edit" ? "editing" : "queued";
+					this.#store.run(
+						"UPDATE queued_messages SET status = ? WHERE message_id = ?",
+						status,
+						message.message_id,
+					);
+					this.#publishQueuedChange(
+						message,
+						JSON.parse(message.request),
+						status,
+					);
+					return status === "queued";
+				}
+				case "edit":
+				case "save_edit": {
 					const text = typeof frame.text === "string" ? frame.text.trim() : "";
 					if (!text) throw new Error("A message needs text");
 					if (!text.isWellFormed())
 						throw new Error("The edited text has an incomplete character");
 					const request = JSON.parse(message.request) as QueuedRequest;
-					if (text === (request.shown.displayText ?? request.shown.text))
-						return;
-					const attachmentContext = message.model_text.slice(
-						request.input.text.trim().length,
-					);
-					request.input.text = text;
-					request.shown.text = text;
-					delete request.displayText;
-					delete request.shown.displayText;
+					let modelText = message.model_text;
+					if (text !== (request.shown.displayText ?? request.shown.text)) {
+						modelText =
+							text + modelText.slice(request.input.text.trim().length);
+						request.input.text = text;
+						request.shown.text = text;
+						delete request.displayText;
+						delete request.shown.displayText;
+					}
+					const status = message.status === "next" ? "next" : "queued";
 					this.#store.run(
-						"UPDATE queued_messages SET model_text = ?, request = ? WHERE message_id = ?",
-						text + attachmentContext,
+						"UPDATE queued_messages SET status = ?, model_text = ?, request = ? WHERE message_id = ?",
+						status,
+						modelText,
 						JSON.stringify(request),
 						message.message_id,
 					);
-					this.#publishQueuedChange(
-						message,
-						request,
-						message.status === "next",
-					);
-					return;
+					this.#publishQueuedChange(message, request, status);
+					return frame.action === "save_edit";
 				}
 				case "remove":
 					// Keep the receipt so a replay of the original send cannot recreate it.
@@ -3240,9 +3276,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						turnId: message.turn_id,
 						messageId: message.message_id,
 					});
-					return;
+					return false;
 				case "send_next": {
-					if (message.status === "next") return;
+					if (message.status === "next") return false;
 					const [previous] = this.#store.exec<QueuedMessageRow>(
 						"SELECT * FROM queued_messages WHERE conversation_id = ? AND status = 'next'",
 						message.conversation_id,
@@ -3255,15 +3291,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						this.#publishQueuedChange(
 							previous,
 							JSON.parse(previous.request),
-							false,
+							"queued",
 						);
 					}
 					this.#store.run(
 						"UPDATE queued_messages SET status = 'next' WHERE message_id = ?",
 						message.message_id,
 					);
-					this.#publishQueuedChange(message, JSON.parse(message.request), true);
-					return;
+					this.#publishQueuedChange(
+						message,
+						JSON.parse(message.request),
+						"next",
+					);
+					return false;
 				}
 				default:
 					throw new Error("Unknown queued message action");
@@ -4730,7 +4770,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						await this.cancelTurn(scope, frame.turnId);
 						return;
 					case "change_queued_message":
-						this.#changeQueuedMessage(attachment, frame);
+						if (
+							this.#changeQueuedMessage(attachment, frame) &&
+							!this.#runningTurnIn(frame.conversationId)
+						)
+							await this.#scheduleAlarm(Date.now());
 						return;
 					case "rename_conversation":
 						this.renameConversation(scope, {
@@ -4790,7 +4834,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				});
 				this.#control(ws, {
 					type: "error",
-					code: "failed",
+					code:
+						frame?.type === "change_queued_message"
+							? "queued_message_change_failed"
+							: "failed",
 					message: error instanceof Error ? error.message : String(error),
 					...(frame && "clientTurnId" in frame
 						? { clientTurnId: frame.clientTurnId }
