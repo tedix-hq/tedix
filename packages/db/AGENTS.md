@@ -94,3 +94,6 @@ facade for batch behavior.
 
 For schema changes also run `bun run db:migrate:generate -- --name <change>`,
 review the generated SQL, and run `bun run db:migrate:check`.
+That one command also regenerates `src/schema-pg/core.ts`, the matching
+`drizzle-pg/` migration and the core-copy bundle; commit them with the D1
+migration, or core Postgres reads a column that does not exist.
