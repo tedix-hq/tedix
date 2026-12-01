@@ -3,6 +3,11 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
+import {
+	buildTenantPaidCallRow,
+	chatCompletionUsage,
+} from "../../../services/tenant-paid-usage";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	MODEL_ROUTE_DEFINITION_KEY,
@@ -228,13 +233,78 @@ function tenantKernelFetch(
 		deployment: upstreamModelId,
 	});
 	return async (url, init) => {
-		await reserveKernelBilling(env, {
+		const admitted = await reserveKernelBilling(env, {
 			context,
 			execution,
 			body: init?.body,
 		});
-		return fetch(url, init);
+		const occurredAt = new Date().toISOString();
+		const started = performance.now();
+		let response: Response | undefined;
+		try {
+			response = await fetch(url, init);
+			return response;
+		} finally {
+			await recordTenantPaidCall(env, {
+				context: admitted,
+				execution,
+				response,
+				occurredAt,
+				callDurationMs: performance.now() - started,
+			});
+		}
 	};
+}
+
+/**
+ * Meter one organization-key call: its token usage joins the turn's attempt
+ * evidence and the call appears in organization usage at 0 credits. A failed
+ * write is logged; it never fails the call the organization already paid for.
+ */
+async function recordTenantPaidCall(
+	env: KernelEnv,
+	input: {
+		context: KernelGatewayContext;
+		execution: ProviderExecutionIdentity;
+		response: Response | undefined;
+		occurredAt: string;
+		callDurationMs: number;
+	},
+): Promise<void> {
+	const { context, execution, response } = input;
+	if (!context.organizationId || !context.executionId) return;
+	try {
+		const usage =
+			response?.ok === true
+				? chatCompletionUsage(await response.clone().json())
+				: null;
+		const attempt = context.executionAttempts?.find(
+			(candidate) => candidate.executionId === context.executionId,
+		);
+		if (attempt && usage) attempt.usage = usage;
+		await insertCallCosts(coreDb(env), [
+			buildTenantPaidCallRow({
+				organizationId: context.organizationId,
+				tediId: context.tediId ?? null,
+				runId: context.runId ?? null,
+				workItemId: context.workItemId ?? null,
+				executionId: context.executionId,
+				requestModel: execution.requestModel,
+				upstreamModelId: execution.deployment ?? execution.requestModel,
+				providerOrigin: execution.providerOrigin ?? "",
+				usage,
+				success: response?.ok === true,
+				occurredAt: input.occurredAt,
+				callDurationMs: input.callDurationMs,
+			}),
+		]);
+	} catch (error) {
+		console.error("[kernel] organization-key usage not recorded", {
+			organizationId: context.organizationId,
+			executionId: context.executionId,
+			error: error instanceof Error ? error.name : "unknown",
+		});
+	}
 }
 
 export async function configuredKernelRouteModel(

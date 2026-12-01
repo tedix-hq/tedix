@@ -50,17 +50,23 @@ it("watermarks legacy quarantine independently, includes late rows and rejects s
 				},
 			}),
 		);
-		const insert = (id: string, reservation: string | null = null) =>
+		const insert = (
+			id: string,
+			reservation: string | null = null,
+			provider: string | null = null,
+		) =>
 			sqlite
 				.prepare(
-					"INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, org_id, billing_reservation_id, snapshot_at, model, success) VALUES (?, ?, 'gateway-example', 'org-example', ?, '2020-01-01', 'model', 1)",
+					"INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, org_id, billing_reservation_id, snapshot_at, model, provider, success) VALUES (?, ?, 'gateway-example', 'org-example', ?, '2020-01-01', 'model', ?, 1)",
 				)
-				.run(id, id, reservation);
+				.run(id, id, reservation, provider);
 		const at = "2026-10-22T00:00:00.000Z";
 		const read = (now = at) =>
 			scanUnreservedGatewayCalls(db, { limit: 2, now, scanWindow: 3 });
 		insert("legacy-1");
 		insert("reserved", "reservation-example");
+		// An organization-key call bills 0 credits without a reservation.
+		insert("tenant-paid", null, "tenant");
 		const first = await read();
 		expect(first.mode).toBe("full");
 		expect(first.calls.map(({ call }) => call.gatewayLogId)).toEqual([

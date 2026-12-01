@@ -9,6 +9,8 @@ import {
 	isNull,
 	lt,
 	lte,
+	ne,
+	or,
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
@@ -66,6 +68,12 @@ async function selectUnsettledBillableGatewayCalls(
 				unreserved
 					? isNull(tediCallCosts.billingReservationId)
 					: isNotNull(tediCallCosts.billingReservationId),
+				// Organization-key calls hold no reservation by design: they bill
+				// 0 credits and are never a missing-reservation quarantine.
+				or(
+					isNull(tediCallCosts.provider),
+					ne(tediCallCosts.provider, "tenant"),
+				),
 				isNull(tediCallCosts.usageKind),
 				eq(tediCallCosts.success, true),
 				isNull(billingUsageCharges.id),
