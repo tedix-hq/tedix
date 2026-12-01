@@ -1,11 +1,9 @@
 import * as z from "zod";
 import { officeCellText, spreadsheetColumnLabel } from "./office-file-blocks";
-import type { OfficeFileContent } from "./office-file-read";
+import { officeFileFormat, type OfficeFileContent } from "./office-file-read";
 
 /**
- * The whole readable text of an uploaded file, kept beside the file when it is
- * uploaded so an agent can read any part of it later, a few lines at a time.
- * The API writes it; the workspace object reads it.
+ * The readable text of an uploaded file, or the reason it has none.
  */
 export const WorkspaceFileTextSchema = z.object({
 	status: z.enum([
@@ -27,6 +25,7 @@ export type WorkspaceFileText = z.infer<typeof WorkspaceFileTextSchema>;
 
 /** Text past this length is not kept; a last line says so. */
 export const WORKSPACE_FILE_TEXT_MAX_CHARS = 4_000_000;
+export const WORKSPACE_FILE_EXTRACT_MAX_BYTES = 10 * 1024 * 1024;
 
 export function workspaceFileTextKey(
 	organizationId: string,
@@ -92,6 +91,20 @@ export function isTextFile(filename: string, mimeType?: string) {
 		(extension !== undefined && TEXT_EXTENSIONS.has(extension)) ||
 		(mimeType !== undefined && isTextMimeType(mimeType))
 	);
+}
+
+export function workspaceFileTextFormat(filename: string, mimeType: string) {
+	const office = officeFileFormat(filename, mimeType);
+	if (office) return office;
+	const mime = mimeType.toLowerCase();
+	if (mime === "application/pdf") return "pdf";
+	if (
+		isTextFile(filename, mime) ||
+		// A leading dot names a hidden file, such as .gitignore.
+		(!filename.replace(/^\./, "").includes(".") &&
+			(!mime || mime === "application/octet-stream"))
+	)
+		return "text";
 }
 
 /**

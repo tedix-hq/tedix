@@ -21,10 +21,13 @@ import { isWorkspaceLinkResource } from "@tedix/api-contract/schemas/os-workspac
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
-import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	isWorkspaceFileMediaKind,
+	type WorkspaceUploadKind,
+} from "@tedix/api-contract/schemas/workspace-files";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { ResourceCard } from "@/components/resource-card";
-import { WORKSPACE_MEDIA_TYPES } from "@/components/output-workshop";
+import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
 import { OutputPreview } from "@/components/output-preview";
 import {
 	LoadError,
@@ -62,7 +65,7 @@ import { WorkspaceSchedules } from "@/components/workspace-schedules";
 import { WorkspaceSourceCards } from "@/components/workspace-source-cards";
 import type { WorkspaceSource } from "@/lib/workspace-sources";
 import {
-	workspaceMediaFiles,
+	workspaceUploadedFiles,
 	workspaceOutputEditors,
 } from "@/lib/workspace-output-editors";
 import { WorkspaceFileCardMenu } from "@/components/workspace-file-card-menu";
@@ -97,9 +100,9 @@ const CanvasIcon = SURFACE_ICONS.workspaces;
 
 function fileLabel(
 	item: OsOutputLibraryItem,
-	mediaKind?: WorkspaceFileMediaKind,
+	uploadKind?: WorkspaceUploadKind,
 ) {
-	if (mediaKind) return WORKSPACE_MEDIA_TYPES[mediaKind].label;
+	if (uploadKind) return WORKSPACE_UPLOAD_TYPES[uploadKind].label;
 	const label = deliveryBadgeLabel(item);
 	return label
 		.replace(/^revise/, "Needs changes")
@@ -198,13 +201,13 @@ function FileThumbnail({
 
 function FileSummaryPreview({
 	item,
-	mediaKind,
+	uploadKind,
 }: {
 	item: OsOutputLibraryItem;
-	mediaKind?: WorkspaceFileMediaKind;
+	uploadKind?: WorkspaceUploadKind;
 }) {
-	const Icon = mediaKind
-		? WORKSPACE_MEDIA_TYPES[mediaKind].icon
+	const Icon = uploadKind
+		? WORKSPACE_UPLOAD_TYPES[uploadKind].icon
 		: OUTPUT_KIND_ICONS[item.output.kind];
 	const updated = relativeTime(item.output.updatedAt);
 	return (
@@ -216,18 +219,18 @@ function FileSummaryPreview({
 				weight="duotone"
 			/>
 			<Text as="span" role="label" tone="secondary">
-				{mediaKind
-					? WORKSPACE_MEDIA_TYPES[mediaKind].label
+				{uploadKind
+					? WORKSPACE_UPLOAD_TYPES[uploadKind].label
 					: OUTPUT_KIND_LABELS[item.output.kind]}
 				{updated ? ` · Updated ${updated}` : ""}
 			</Text>
 			{item.output.workspaceId &&
 				item.output.status === "active" &&
-				(mediaKind === "image" || mediaKind === "video") && (
+				(uploadKind === "image" || uploadKind === "video") && (
 					<FileThumbnail
 						workspaceId={item.output.workspaceId}
 						resourceId={item.output.id}
-						kind={mediaKind}
+						kind={uploadKind}
 					/>
 				)}
 		</div>
@@ -239,20 +242,20 @@ function DocButton({
 	onSelect,
 	children,
 	item,
-	mediaKind,
+	uploadKind,
 	menu,
 }: {
 	selected: boolean;
 	onSelect: () => void;
 	children: ReactNode;
 	item: OsOutputLibraryItem;
-	mediaKind?: WorkspaceFileMediaKind;
+	uploadKind?: WorkspaceUploadKind;
 	/** The file's "…" menu, beside Open. */
 	menu: ReactNode;
 }) {
 	const label = `Open ${item.output.title}`;
 	const disabled = item.preview.kind === "unavailable";
-	const MediaIcon = mediaKind && WORKSPACE_MEDIA_TYPES[mediaKind].icon;
+	const UploadIcon = uploadKind && WORKSPACE_UPLOAD_TYPES[uploadKind].icon;
 	return (
 		<ResourceCard
 			label={label}
@@ -277,7 +280,7 @@ function DocButton({
 			preview={
 				<div data-workspace-output-preview className="h-full">
 					{item.preview.kind === "metadata" ? (
-						<FileSummaryPreview item={item} mediaKind={mediaKind} />
+						<FileSummaryPreview item={item} uploadKind={uploadKind} />
 					) : (
 						<OutputPreview preview={item.preview} />
 					)}
@@ -286,8 +289,8 @@ function DocButton({
 		>
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
 				<FileUnreadDot outputId={item.output.id} />
-				{MediaIcon && (
-					<MediaIcon
+				{UploadIcon && (
+					<UploadIcon
 						size={16}
 						aria-hidden
 						className="shrink-0 text-kumo-subtle"
@@ -332,7 +335,7 @@ export function CanvasResourceRail({
 		resources.data?.items ?? [],
 		gadgets.data?.items ?? [],
 	);
-	const mediaFiles = workspaceMediaFiles(
+	const uploadedFiles = workspaceUploadedFiles(
 		resources.data?.items ?? [],
 		outputs.data?.items,
 	);
@@ -349,7 +352,8 @@ export function CanvasResourceRail({
 	);
 	const openFile = (outputId: string) => {
 		const gadgetId =
-			!mediaFiles.has(outputId) && pairedOutputs.has(outputId)
+			!isWorkspaceFileMediaKind(uploadedFiles.get(outputId)) &&
+			pairedOutputs.has(outputId)
 				? editors.get(outputId)
 				: undefined;
 		if (gadgetId) onSelectGadget(gadgetId);
@@ -406,7 +410,7 @@ export function CanvasResourceRail({
 	const searchedOutputs =
 		outputs.data?.items.filter((item) =>
 			matches(
-				`${item.output.title} ${fileLabel(item, mediaFiles.get(item.output.id))} ${gadgets.data?.items.find((gadget) => gadget.id === editors.get(item.output.id))?.name ?? ""}`,
+				`${item.output.title} ${fileLabel(item, uploadedFiles.get(item.output.id))} ${gadgets.data?.items.find((gadget) => gadget.id === editors.get(item.output.id))?.name ?? ""}`,
 			),
 		) ?? [];
 	const stateCounts = outputStateCounts(searchedOutputs);
@@ -713,7 +717,7 @@ export function CanvasResourceRail({
 											<li key={item.output.id}>
 												<DocButton
 													item={item}
-													mediaKind={mediaFiles.get(item.output.id)}
+													uploadKind={uploadedFiles.get(item.output.id)}
 													selected={fileSelected(item.output.id)}
 													onSelect={() => openFile(item.output.id)}
 													menu={fileMenu(item)}
@@ -726,7 +730,7 @@ export function CanvasResourceRail({
 														data-kind={item.output.kind}
 														variant="secondary"
 													>
-														{fileLabel(item, mediaFiles.get(item.output.id))}
+														{fileLabel(item, uploadedFiles.get(item.output.id))}
 													</Badge>
 												</DocButton>
 											</li>

@@ -8,6 +8,7 @@ import {
 	isTextMimeType,
 	officeFileText,
 	plainFileText,
+	workspaceFileTextFormat,
 	workspaceFileTextKey,
 } from "./workspace-file-text";
 
@@ -125,6 +126,18 @@ describe("plain text files", () => {
 				"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 			),
 		).toBe(false);
+	});
+
+	it("recognizes delimited tables and permits byte checks for extensionless files", () => {
+		expect(
+			workspaceFileTextFormat("Rows.CSV", "application/octet-stream"),
+		).toBe("csv");
+		expect(
+			workspaceFileTextFormat(".gitignore", "application/octet-stream"),
+		).toBe("text");
+		expect(
+			workspaceFileTextFormat("archive.bin", "application/octet-stream"),
+		).toBeUndefined();
 	});
 
 	it("decodes UTF-8 and refuses bytes that are not text", () => {

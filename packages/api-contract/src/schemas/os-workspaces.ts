@@ -19,6 +19,7 @@ import * as z from "zod";
 import {
 	WorkspaceFileMediaKindSchema,
 	WorkspaceFileReferenceSchema,
+	WorkspaceUploadKindSchema,
 } from "./workspace-files";
 import { BlueprintProvisioningSchema } from "./blueprint-provisioning";
 import { OsLocaleSchema } from "./user-settings";
@@ -2210,6 +2211,7 @@ export const OsOutputLibraryItemSchema = z.object({
 		),
 	preview: OsOutputLibraryPreviewSchema,
 	fileMediaKind: WorkspaceFileMediaKindSchema.optional(),
+	fileKind: WorkspaceUploadKindSchema.optional(),
 });
 
 export const OsCollaborationDocumentTypeSchema = z.enum(["gadget", "output"]);

@@ -19,17 +19,21 @@ export async function refreshWorkspaceFileLists(
 	queryClient: QueryClient,
 	workspaceId: string,
 ) {
-	await Promise.all([
-		queryClient.invalidateQueries({
-			queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
-		}),
-		queryClient.invalidateQueries({
+	try {
+		// The Files rows need the uploaded type before the output appears.
+		await Promise.all([
+			queryClient.invalidateQueries({
+				queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
+			}),
+			queryClient.invalidateQueries({
+				queryKey: osQuery.osWorkspaces.outputs.library.key(),
+			}),
+		]);
+	} finally {
+		await queryClient.invalidateQueries({
 			queryKey: canvasOutputsQueryOptions(workspaceId).queryKey,
-		}),
-		queryClient.invalidateQueries({
-			queryKey: osQuery.osWorkspaces.outputs.library.key(),
-		}),
-	]);
+		});
+	}
 }
 
 type FileUpload = {

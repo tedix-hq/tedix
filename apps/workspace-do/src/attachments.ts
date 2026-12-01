@@ -47,8 +47,8 @@ export type WorkspaceUserMessage = UserMessage & {
 
 type FileReference = { workspaceId: string; resourceId: string };
 
-async function workspaceUploadManifest(
-	bucket: R2Bucket,
+export async function workspaceUploadManifest(
+	bucket: Pick<R2Bucket, "get">,
 	scope: WorkspaceScope,
 	file: FileReference,
 ) {
@@ -71,7 +71,7 @@ async function workspaceUploadManifest(
 }
 
 export async function workspaceChatUpload(
-	bucket: R2Bucket,
+	bucket: Pick<R2Bucket, "get">,
 	scope: WorkspaceScope,
 	resourceId: string,
 ) {

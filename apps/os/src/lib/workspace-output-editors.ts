@@ -1,4 +1,9 @@
-import { workspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	isWorkspaceFileMediaKind,
+	workspaceUploadKind,
+	type WorkspaceUploadKind,
+	type WorkspaceFileMediaKind,
+} from "@tedix/api-contract/schemas/workspace-files";
 import type {
 	OsOutputLibraryItem,
 	OsWorkspaceResource,
@@ -9,28 +14,37 @@ type EditorResource = Pick<
 	"providerId" | "resourceType" | "providerResourceId" | "metadata"
 > & { status?: string };
 
-export function workspaceMediaFiles(
+export function workspaceUploadedFiles(
 	resources: readonly Pick<
 		OsWorkspaceResource,
 		"providerId" | "resourceType" | "providerResourceId" | "metadata" | "name"
 	>[],
-	library: readonly Pick<
-		OsOutputLibraryItem,
-		"output" | "fileMediaKind"
-	>[] = [],
+	library: readonly (Pick<OsOutputLibraryItem, "fileKind" | "fileMediaKind"> & {
+		output: Pick<OsOutputLibraryItem["output"], "id">;
+	})[] = [],
 ) {
-	const files = new Map<
-		string,
-		NonNullable<ReturnType<typeof workspaceFileMediaKind>>
-	>();
+	const files = new Map<string, WorkspaceUploadKind>();
 	for (const row of resources) {
 		if (row.providerId !== "tedix" || row.resourceType !== "file") continue;
-		const kind = workspaceFileMediaKind(row.metadata.mimeType, row.name);
-		if (kind) files.set(row.providerResourceId, kind);
+		files.set(
+			row.providerResourceId,
+			workspaceUploadKind(row.metadata.mimeType, row.name),
+		);
 	}
-	for (const item of library)
-		if (item.fileMediaKind) files.set(item.output.id, item.fileMediaKind);
+	for (const item of library) {
+		const kind = item.fileKind ?? item.fileMediaKind;
+		if (kind) files.set(item.output.id, kind);
+	}
 	return files;
+}
+
+export function workspaceMediaFiles(
+	uploads: ReadonlyMap<string, WorkspaceUploadKind>,
+) {
+	const media = new Map<string, WorkspaceFileMediaKind>();
+	for (const [id, kind] of uploads)
+		if (isWorkspaceFileMediaKind(kind)) media.set(id, kind);
+	return media;
 }
 
 /** Navigation hints never grant access; only apps in this workspace can match. */

@@ -1119,17 +1119,16 @@ describe("workspace file readable text", () => {
 		});
 	});
 
-	async function keptText(
-		f: ReturnType<typeof fixture>,
-		bytes: Uint8Array,
-		mime: string,
-		filename: string,
-	) {
+	it("publishes an uploaded text file with its type and original bytes", async () => {
+		const f = fixture();
+		const name = "notes.txt";
+		const mimeType = "text/plain";
+		const bytes = ascii("The sample code is 42.");
 		const { ticket, receipts } = await f.upload(
 			bytes.length,
-			mime,
+			mimeType,
 			bytes,
-			filename,
+			name,
 		);
 		const result = await f.confirm({
 			workspaceId: W,
@@ -1137,125 +1136,18 @@ describe("workspace file readable text", () => {
 			parts: receipts,
 			document: true,
 		});
-		return {
-			resourceId: ticket.resourceId,
-			mimeType: result.resource.metadata?.mimeType,
-			kept: JSON.parse(
-				new TextDecoder().decode(
-					f.objects.get(
-						workspaceFileTextKey("fictional-a", W, ticket.resourceId),
-					),
-				),
-			) as { status: string; text: string },
-		};
-	}
-
-	it("keeps every line of a 2,000-line Markdown file for the agent", async () => {
-		const lines = Array.from(
-			{ length: 2_000 },
-			(_, index) => `- Punkt ${index + 1}: geprüft ✓`,
-		);
-		lines[0] = "# Prüfliste";
-		lines[1_999] = "The last line names the owner: Jordan Example.";
-		const bytes = new TextEncoder().encode(`${lines.join("\n")}\n`);
-		const f = fixture();
-		// Browsers send Markdown with its type, with no type, or as plain text.
-		for (const mime of [
-			"text/markdown",
-			"application/octet-stream",
-			"text/plain",
-		]) {
-			const { mimeType, kept } = await keptText(f, bytes, mime, "Checklist.md");
-			expect(mimeType).toBe(mime);
-			expect(kept.status).toBe("text");
-			const read = kept.text.split("\n");
-			expect(read).toHaveLength(2_000);
-			expect(read[0]).toBe("# Prüfliste");
-			expect(read.at(-1)).toBe(
-				"The last line names the owner: Jordan Example.",
-			);
-		}
-	});
-
-	it("keeps the text of code and config files whatever type the browser sent", async () => {
-		const f = fixture();
-		for (const [filename, mime] of [
-			["notes.txt", "text/plain"],
-			["settings.json", "application/json"],
-			["main.ts", "video/mp2t"],
-			["deploy.sh", "application/x-sh"],
-			["config.yaml", "application/octet-stream"],
-		] as const) {
-			const text = `first line of ${filename}\r\nsecond line`;
-			const { kept } = await keptText(
-				f,
-				new TextEncoder().encode(text),
-				mime,
-				filename,
-			);
-			expect(kept).toEqual({
-				status: "text",
-				text: `first line of ${filename}\nsecond line`,
-			});
-		}
-	});
-
-	it.each(["Dockerfile", "Makefile", "LICENSE"])(
-		"keeps every line of extensionless %s while serving it as a download",
-		async (filename) => {
-			const f = fixture();
-			const lines = Array.from(
-				{ length: 2_000 },
-				(_, index) => `line ${index + 1}: geprüft ✓`,
-			);
-			const { resourceId, mimeType, kept } = await keptText(
-				f,
-				new TextEncoder().encode(lines.join("\n")),
-				"application/octet-stream",
-				filename,
-			);
-			expect(mimeType).toBe("application/octet-stream");
-			expect(kept).toEqual({ status: "text", text: lines.join("\n") });
-			const file = await f.get({ workspaceId: W, resourceId });
-			const response = await serveWorkspaceFile(
-				new Request(new URL(file.url.replace(/^\/api/, ""), f.env.API_URL)),
-				f.env,
-				{ organizationId: "fictional-a", workspaceId: W, resourceId },
-			);
-			expect(response.headers.get("Content-Type")).toBe(
-				"application/octet-stream",
-			);
-			expect(response.headers.get("Content-Disposition")).toMatch(
-				/^attachment/,
-			);
-			for (const invalid of [0, 0xff]) {
-				const bytes = new Uint8Array(2_000).fill(0x61);
-				bytes[1_999] = invalid;
-				const binary = await keptText(
-					f,
-					bytes,
-					"application/octet-stream",
-					filename,
-				);
-				expect(binary.mimeType).toBe("application/octet-stream");
-				expect(binary.kept).toEqual({ status: "unsupported", text: "" });
-			}
-		},
-	);
-
-	it("reports a binary file named .txt as having no text, never as garbled text", async () => {
-		const f = fixture();
-		const png = new Uint8Array([
-			137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+		expect(result.resource).toMatchObject({ name, metadata: { mimeType } });
+		expect(
+			f.objects.get(workspaceFileKey("fictional-a", W, ticket.resourceId)),
+		).toEqual(bytes);
+		expect(
+			f.objects.has(workspaceFileTextKey("fictional-a", W, ticket.resourceId)),
+		).toBe(false);
+		const library = await createRouterClient(osOutputProcedures.library, {
+			context: f.context(),
+		})({ workspaceId: W, limit: 10 });
+		expect(library.items).toMatchObject([
+			{ output: { id: ticket.resourceId, title: name }, fileKind: "text" },
 		]);
-		const image = await keptText(f, png, "text/plain", "photo.txt");
-		expect(image.mimeType).toBe("application/octet-stream");
-		expect(image.kept).toEqual({ status: "unsupported", text: "" });
-		// No zero byte, but not UTF-8 either: Latin-1 text past the checked start.
-		const latin = new Uint8Array(2_000).fill(0x61);
-		latin[1_500] = 0xe9;
-		const legacy = await keptText(f, latin, "text/plain", "old-export.txt");
-		expect(legacy.mimeType).toBe("text/plain");
-		expect(legacy.kept).toEqual({ status: "unsupported", text: "" });
 	});
 });

@@ -197,14 +197,14 @@ export function buildWorkspaceBindings(
 			throw new Error(
 				"This is not an uploaded file. Read it with env.outputs.get(outputId).",
 			);
-		const stored = await data.readFileText(file);
+		const content = await data.readFileText(file);
 		const named = {
 			outputId: input.outputId,
 			title: output?.title ?? chatFile?.filename ?? input.outputId,
 		};
-		return stored?.status === "text"
-			? { named, lines: fileTextLines(stored.text) }
-			: { named, reason: fileTextUnavailable(stored) };
+		return content?.status === "text"
+			? { named, lines: fileTextLines(content.text) }
+			: { named, reason: fileTextUnavailable(content) };
 	};
 	const outputs = {
 		rename: fileAction("outputs", "rename"),

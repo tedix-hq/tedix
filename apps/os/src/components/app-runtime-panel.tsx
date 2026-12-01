@@ -44,8 +44,11 @@ import {
 	saveExportToDrive,
 	useDriveSaveTargets,
 } from "@/components/save-to-drive";
-import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
-import { workspaceMediaFiles } from "@/lib/workspace-output-editors";
+import {
+	WorkspaceFileReferenceSchema,
+	isWorkspaceFileMediaKind,
+} from "@tedix/api-contract/schemas/workspace-files";
+import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
 import { toast } from "@/components/kumo/toast";
 import {
 	Dialog,
@@ -801,7 +804,12 @@ export function AppRuntimeSandbox({
 			(typeof slot === "string" && slot.startsWith("doc_")
 				? outputIdFromEditorSlot(slot)
 				: undefined);
-		if (mediaId && workspaceMediaFiles(resourceRows ?? []).has(mediaId)) {
+		if (
+			mediaId &&
+			isWorkspaceFileMediaKind(
+				workspaceUploadedFiles(resourceRows ?? []).get(mediaId),
+			)
+		) {
 			return (
 				<section className="mx-auto w-full max-w-5xl p-4">
 					<Suspense fallback={<AppLoading />}>

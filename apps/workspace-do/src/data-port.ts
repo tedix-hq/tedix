@@ -308,6 +308,7 @@ export interface WorkspaceDataPort {
 	 * The whole text kept beside an uploaded file of this workspace; null when
 	 * none was kept. Callers first check that the file's document is readable.
 	 */
+	/** Read an authorized upload's original text or its retained conversion. */
 	readFileText(file: {
 		workspaceId: string;
 		resourceId: string;

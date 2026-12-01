@@ -76,7 +76,7 @@ function pdfConverter(
 	};
 }
 
-/** Read an uploaded file, keep its whole text for the agent, and return the start for its document. */
+/** Keep converted text and return the blocks for the document preview. */
 async function readAndKeepFileText(
 	context: BaseContext,
 	file: { organizationId: string; workspaceId: string; resourceId: string },
@@ -89,7 +89,8 @@ async function readAndKeepFileText(
 		manifest,
 		pdfConverter(context, file.organizationId),
 	);
-	await storeWorkspaceFileText(context.env, file, content.text, chatOnly);
+	if (content.text)
+		await storeWorkspaceFileText(context.env, file, content.text, chatOnly);
 	return content.blocks;
 }
 

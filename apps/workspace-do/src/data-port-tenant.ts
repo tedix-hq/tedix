@@ -177,10 +177,18 @@ import type {
 	WorkspaceRunPort,
 } from "./data-port";
 import {
+	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
 	WorkspaceFileTextSchema,
+	decodeTextFile,
+	officeFileText,
+	plainFileText,
 	workspaceFileTextKey,
+	workspaceFileTextFormat,
 	type WorkspaceFileText,
 } from "@tedix/api-contract/utils/workspace-file-text";
+import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
+import { workspaceUploadManifest } from "./attachments";
 
 export type OutputBodyBucket = Pick<R2Bucket, "get" | "put">;
 
@@ -454,7 +462,59 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		chatOnly?: true;
 	}): Promise<WorkspaceFileText | null> {
 		if (file.workspaceId !== this.deps.workspaceId) return null;
-		const object = await this.deps.workspaceFiles.get(
+		const manifest = await workspaceUploadManifest(
+			this.deps.workspaceFiles,
+			this.scope,
+			file,
+		);
+		const format =
+			manifest && workspaceFileTextFormat(manifest.filename, manifest.mimeType);
+		if (manifest && (format === "text" || format === "csv")) {
+			// Chat references are authorized by the turn. Workspace references
+			// must also name an active published file, including saved chat files.
+			if (file.chatOnly) {
+				if (
+					!manifest.chatOnly ||
+					!manifest.chatReady ||
+					!manifest.mimeValidated
+				)
+					return null;
+			} else {
+				const resource = await getOsWorkspaceResource(this.deps.tenant, {
+					...this.scope,
+					resourceId: file.resourceId,
+				});
+				if (
+					resource?.status !== "active" ||
+					resource.providerId !== "tedix" ||
+					resource.resourceType !== "file" ||
+					resource.providerResourceId !== file.resourceId
+				)
+					return null;
+			}
+			if (manifest.size > WORKSPACE_FILE_EXTRACT_MAX_BYTES)
+				return { status: "too_large", text: "" };
+			const original = await this.deps.workspaceFiles.get(
+				workspaceFileKey(
+					this.deps.organizationId,
+					file.workspaceId,
+					file.resourceId,
+				),
+			);
+			if (!original || original.size !== manifest.size)
+				return { status: "failed", text: "" };
+			const bytes = new Uint8Array(await original.arrayBuffer());
+			if (format === "csv")
+				return {
+					status: "text",
+					text: officeFileText(await readOfficeFile(bytes, format)),
+				};
+			const text = decodeTextFile(bytes);
+			return text === null
+				? { status: "unsupported", text: "" }
+				: { status: "text", text: plainFileText(text) };
+		}
+		const object = await this.deps.bucket.get(
 			workspaceFileTextKey(
 				this.deps.organizationId,
 				file.workspaceId,

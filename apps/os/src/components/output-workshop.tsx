@@ -1,5 +1,21 @@
-import { FilePdf, Image, MonitorPlay, MusicNotes } from "@phosphor-icons/react";
-import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	File,
+	FileCsv,
+	FileDoc,
+	FileJs,
+	FilePdf,
+	FilePpt,
+	FileText,
+	FileXls,
+	Image,
+	MarkdownLogo,
+	MonitorPlay,
+	MusicNotes,
+} from "@phosphor-icons/react";
+import type {
+	WorkspaceFileMediaKind,
+	WorkspaceUploadKind,
+} from "@tedix/api-contract/schemas/workspace-files";
 import type { OsOutputKind } from "@tedix/api-contract/schemas/os-workspaces";
 import type { ComponentProps } from "react";
 
@@ -14,6 +30,19 @@ export const WORKSPACE_MEDIA_TYPES = {
 	WorkspaceFileMediaKind,
 	{ label: string; icon: typeof Image }
 >;
+
+export const WORKSPACE_UPLOAD_TYPES = {
+	...WORKSPACE_MEDIA_TYPES,
+	text: { label: "Text", icon: FileText },
+	markdown: { label: "Markdown", icon: MarkdownLogo },
+	json: { label: "JSON", icon: FileJs },
+	csv: { label: "CSV", icon: FileCsv },
+	tsv: { label: "TSV", icon: FileCsv },
+	xlsx: { label: "Excel", icon: FileXls },
+	docx: { label: "Word", icon: FileDoc },
+	pptx: { label: "PowerPoint", icon: FilePpt },
+	file: { label: "File", icon: File },
+} satisfies Record<WorkspaceUploadKind, { label: string; icon: typeof Image }>;
 
 function outputWorkshopKindLabel(
 	kind: OsOutputKind | WorkspaceFileMediaKind | null | undefined,

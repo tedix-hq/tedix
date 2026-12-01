@@ -6182,7 +6182,7 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test("the agent answers from the end of a long attached file by reading on in parts", async () => {
+	test.each(["txt", "pdf"])("reads a .%s upload", async (extension) => {
 		await seedCore();
 		const fileScope = { ...scope, workspaceId: crypto.randomUUID() };
 		await seedWorkspaceRows([fileScope]);
@@ -6196,14 +6196,60 @@ describe("WorkspaceDO", () => {
 			(_, index) => `Clause ${index + 1}: nothing of note in this clause.`,
 		);
 		lines.push('Clause 1901: the "renewal date" is 14 March 2031.');
-		await testEnv.SKILL_ARTIFACTS.put(
-			workspaceFileTextKey(
+		const filename = `Contract.${extension}`;
+		const text = lines.join("\n");
+		if (extension === "txt") {
+			// A previously uploaded file with no text extract in either bucket.
+			const key = workspaceFileKey(
 				fileScope.organizationId,
 				fileScope.workspaceId,
 				resourceId,
-			),
-			JSON.stringify({ status: "text", text: lines.join("\n") }),
-		);
+			);
+			const createdAt = new Date().toISOString();
+			await testEnv.SKILL_ARTIFACTS.put(key, text);
+			await testEnv.SKILL_ARTIFACTS.put(
+				`${key}.json`,
+				JSON.stringify({
+					...fileScope,
+					resourceId,
+					filename,
+					mimeType: "text/plain",
+					size: new TextEncoder().encode(text).length,
+					uploadId: "old-upload",
+					createdByKind: "user",
+					createdById: "u1",
+					createdAt,
+					expiresAt: createdAt,
+				}),
+			);
+			await ws.outputQuery(fileScope, {
+				op: "resources",
+				query: {
+					operation: "ensure",
+					params: {
+						...fileScope,
+						id: resourceId,
+						providerId: "tedix",
+						connectionScope: "tenant",
+						resourceType: "file",
+						providerResourceId: resourceId,
+						name: filename,
+						status: "active",
+						createdByKind: "user",
+						createdById: "u1",
+					},
+				},
+			});
+		} else {
+			await testEnv.R2_BUCKET.put(
+				workspaceFileTextKey(
+					fileScope.organizationId,
+					fileScope.workspaceId,
+					resourceId,
+				),
+				JSON.stringify({ status: "text", text }),
+			);
+		}
 		const body = await storeOutputBody(
 			testEnv.R2_BUCKET,
 			fileScope.organizationId,
@@ -6219,7 +6265,7 @@ describe("WorkspaceDO", () => {
 				id: outputId,
 				organizationId: fileScope.organizationId,
 				workspaceId: fileScope.workspaceId,
-				title: "Contract.pdf",
+				title: filename,
 				kind: "document",
 				currentRevisionId: revisionId,
 				createdByKind: "user",
@@ -6258,6 +6304,9 @@ describe("WorkspaceDO", () => {
 		await ws.scriptModel(fileScope, [
 			{ code: read(attached.nextStartLine) },
 			{ code: read(first.nextStartLine) },
+			{
+				code: `export default async env => env.outputs.searchFileText({ outputId: ${JSON.stringify(outputId)}, query: "renewal date" })`,
+			},
 			{ text: "The renewal date is 14 March 2031." },
 		]);
 		const turn = await ws.sendTurn(fileScope, {
@@ -6287,12 +6336,14 @@ describe("WorkspaceDO", () => {
 					.map((part) => part.text)
 					.join("\n"),
 			);
-		expect(results).toHaveLength(2);
+		expect(results).toHaveLength(3);
 		expect(results[0]).toContain(`"nextStartLine": ${first.nextStartLine}`);
 		expect(results[0]).toContain(`Clause ${first.endLine}: nothing of note`);
 		expect(results[0]).not.toContain("14 March 2031");
 		expect(results[1]).toContain('the \\"renewal date\\" is 14 March 2031.');
 		expect(results[1]).toContain('"nextStartLine": null');
+		expect(results[2]).toContain('"line": 1901');
+		expect(results[2]).toContain("14 March 2031");
 		// Each part arrives whole: nothing was cut by the tool result limit.
 		for (const result of results) expect(result).not.toContain("[truncated");
 		const events = await ws.readEvents(fileScope, {

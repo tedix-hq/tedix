@@ -10,16 +10,12 @@ import {
 } from "@tedix/api-contract/schemas/workspace-files";
 import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-workspaces";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
+import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import {
-	officeFileFormat,
-	readOfficeFile,
-} from "@tedix/api-contract/utils/office-file-read";
-import {
+	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
 	boundedFileText,
-	decodeTextFile,
-	isTextFile,
 	officeFileText,
-	plainFileText,
+	workspaceFileTextFormat,
 	workspaceFileTextKey,
 	type WorkspaceFileText,
 } from "@tedix/api-contract/utils/workspace-file-text";
@@ -204,8 +200,6 @@ export function workspaceFileMimeMatches(mime: string, bytes: Uint8Array) {
 	}
 }
 
-/** Larger files keep only their reference; reading them would cost too much memory. */
-export const WORKSPACE_FILE_EXTRACT_MAX_BYTES = 10 * 1024 * 1024;
 /** The size PDF conversion is proven at elsewhere in this app. */
 export const WORKSPACE_FILE_PDF_MAX_BYTES = 2 * 1024 * 1024;
 const PDF_CONVERSION_TIMEOUT_MS = 20_000;
@@ -244,57 +238,41 @@ export function pdfFileText(markdown: string, name: string): string | null {
 }
 
 /**
- * What can be read from an uploaded file: the start of a spreadsheet, Word
- * document or slide deck as bounded document blocks stored on its document,
- * and the whole text of those, of a PDF and of a plain text, Markdown, JSON,
- * code or config file for reading in parts. A file that
- * cannot be read gets no blocks and a status that says why: the upload itself
- * never fails here.
+ * Produce Office previews and retain converted text. The workspace agent
+ * reads plain text and delimited tables from their original uploads.
  */
 export async function readWorkspaceFileContent(
 	env: Pick<CloudflareEnv, "SKILL_ARTIFACTS">,
 	key: string,
 	file: { filename: string; mimeType: string; size: number },
 	pdfToMarkdown?: PdfToMarkdown,
-): Promise<{ blocks: OsDocumentBlock[]; text: WorkspaceFileText }> {
+): Promise<{ blocks: OsDocumentBlock[]; text: WorkspaceFileText | null }> {
+	const format = workspaceFileTextFormat(file.filename, file.mimeType);
+	if (format === "text") return { blocks: [], text: null };
 	const none = (status: WorkspaceFileText["status"]) => ({
 		blocks: [],
-		text: { status, text: "" },
+		text: format === "csv" ? null : { status, text: "" },
 	});
-	const format = officeFileFormat(file.filename, file.mimeType);
-	const pdf = !format && file.mimeType === "application/pdf";
-	const plain =
-		!format &&
-		!pdf &&
-		(isTextFile(file.filename, file.mimeType) ||
-			// A leading dot names a hidden file (.gitignore), not an extension.
-			(!file.filename.replace(/^\./, "").includes(".") &&
-				(!file.mimeType ||
-					file.mimeType.toLowerCase() === "application/octet-stream")));
-	if (!format && !pdf && !plain) return none("unsupported");
+	if (!format) return none("unsupported");
 	if (
 		file.size >
-		(pdf ? WORKSPACE_FILE_PDF_MAX_BYTES : WORKSPACE_FILE_EXTRACT_MAX_BYTES)
+		(format === "pdf"
+			? WORKSPACE_FILE_PDF_MAX_BYTES
+			: WORKSPACE_FILE_EXTRACT_MAX_BYTES)
 	)
 		return none("too_large");
 	try {
 		const object = await env.SKILL_ARTIFACTS.get(key);
 		if (!object || object.size !== file.size) return none("failed");
 		const bytes = new Uint8Array(await object.arrayBuffer());
-		if (format) {
+		if (format !== "pdf") {
 			const content = await readOfficeFile(bytes, format);
+			const blocks = officeExtractBlocks(content);
+			if (format === "csv") return { blocks, text: null };
 			return {
-				blocks: officeExtractBlocks(content),
+				blocks,
 				text: { status: "text", text: officeFileText(content) },
 			};
-		}
-		if (plain) {
-			// A file named or typed as text whose bytes are not text is read
-			// as no text at all, never as replacement characters.
-			const text = decodeTextFile(bytes);
-			return text === null
-				? none("unsupported")
-				: { blocks: [], text: { status: "text", text: plainFileText(text) } };
 		}
 		if (!pdfToMarkdown) return none("failed");
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -314,7 +292,7 @@ export async function readWorkspaceFileContent(
 	} catch (error) {
 		if (error instanceof DataResidencyError) return none("not_allowed");
 		console.warn("Workspace file text could not be read", {
-			format: format ?? (plain ? "text" : "pdf"),
+			format,
 			error: error instanceof Error ? error.message : String(error),
 		});
 		return none("failed");

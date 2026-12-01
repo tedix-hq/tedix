@@ -36,10 +36,13 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
-import type { WorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	isWorkspaceFileMediaKind,
+	type WorkspaceUploadKind,
+} from "@tedix/api-contract/schemas/workspace-files";
 import {
 	outputWorkshopKindLabel,
-	WORKSPACE_MEDIA_TYPES,
+	WORKSPACE_UPLOAD_TYPES,
 } from "@/components/output-workshop";
 import { MoveOutputDialog } from "@/components/output-move-dialog";
 import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
@@ -108,7 +111,7 @@ export type WorkspaceOutputsPanelItem = {
 	doc: CanvasDocSelection;
 	key: string;
 	title: string;
-	kind: OsOutputKind | WorkspaceFileMediaKind | "app";
+	kind: OsOutputKind | WorkspaceUploadKind | "app";
 	mediaEditorId?: string;
 	kindLabel: string;
 	updatedAt: string;
@@ -126,7 +129,7 @@ export function workspaceOutputsPanelItems(
 	>[],
 	gadgets: readonly Pick<OsGadget, "id" | "name" | "updatedAt">[],
 	editors: ReadonlyMap<string, string> = new Map(),
-	mediaFiles: ReadonlyMap<string, WorkspaceFileMediaKind> = new Map(),
+	uploads: ReadonlyMap<string, WorkspaceUploadKind> = new Map(),
 ): WorkspaceOutputsPanelItem[] {
 	const byNewest = <T extends { updatedAt: string }>(a: T, b: T) =>
 		Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
@@ -151,22 +154,24 @@ export function workspaceOutputsPanelItems(
 		.filter((output) => output.status === "active")
 		.sort(byNewest)
 		.map((output): WorkspaceOutputsPanelItem => {
-			const mediaKind = mediaFiles.get(output.id);
+			const uploadKind = uploads.get(output.id);
+			const opensInMediaViewer = isWorkspaceFileMediaKind(uploadKind);
 			const editorId = editors.get(output.id);
 			return {
 				doc:
-					editorId && !mediaKind
+					editorId && !opensInMediaViewer
 						? { type: "gadget", id: editorId }
 						: { type: "output", id: output.id },
 				key: `output:${output.id}`,
 				outputId: output.id,
 				title: output.title,
-				kind: mediaKind ?? output.kind,
-				mediaEditorId: mediaKind ? editorId : undefined,
-				kindLabel:
-					!mediaKind && editorId && output.kind === "document"
+				kind: uploadKind ?? output.kind,
+				mediaEditorId: opensInMediaViewer ? editorId : undefined,
+				kindLabel: uploadKind
+					? WORKSPACE_UPLOAD_TYPES[uploadKind].label
+					: editorId && output.kind === "document"
 						? "Doc"
-						: outputWorkshopKindLabel(mediaKind ?? output.kind),
+						: outputWorkshopKindLabel(output.kind),
 				updatedAt: output.updatedAt,
 			};
 		});
@@ -215,7 +220,7 @@ function OutputKindIcon({
 					? TableIcon
 					: kind === "presentation"
 						? PresentationChart
-						: WORKSPACE_MEDIA_TYPES[kind].icon;
+						: WORKSPACE_UPLOAD_TYPES[kind].icon;
 	return (
 		<Icon
 			aria-hidden

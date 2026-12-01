@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { CanvasDocSelection } from "@/lib/canvas-search";
+import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
 import {
 	isWorkspaceOutputsItemSelected,
 	persistWorkspaceOutputsPanelExpanded,
@@ -139,6 +140,41 @@ describe("workspaceOutputsPanelItems", () => {
 		expect(
 			isWorkspaceOutputsItemSelected(media, { type: "gadget", id: "app" }),
 		).toBe(true);
+	});
+	it("labels a CSV the same from the uploaded resource and the library projection", () => {
+		const csv = {
+			...outputs.find((output) => output.id === "old-doc")!,
+			title: "stock.csv",
+		};
+		const maps = [
+			workspaceUploadedFiles([
+				{
+					providerId: "tedix",
+					resourceType: "file",
+					providerResourceId: csv.id,
+					name: csv.title,
+					metadata: { mimeType: "application/octet-stream" },
+				},
+			]),
+			workspaceUploadedFiles([], [{ output: csv, fileKind: "csv" }]),
+		];
+		for (const uploads of maps) {
+			expect(
+				workspaceOutputsPanelItems(
+					[csv],
+					gadgets,
+					new Map([[csv.id, "app"]]),
+					uploads,
+				),
+			).toMatchObject([
+				{
+					title: "stock.csv",
+					kind: "csv",
+					kindLabel: "CSV",
+					doc: { type: "gadget", id: "app" },
+				},
+			]);
+		}
 	});
 	it("lists apps first, then active outputs newest first", () => {
 		const items = workspaceOutputsPanelItems(outputs, gadgets);

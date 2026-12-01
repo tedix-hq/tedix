@@ -5,6 +5,7 @@ import { KeepAliveProvider } from "@/components/keep-alive";
 import {
 	workspaceOutputEditors,
 	workspaceMediaFiles,
+	workspaceUploadedFiles,
 	workspaceAppTitles,
 } from "@/lib/workspace-output-editors";
 import "./canvas-page.css";
@@ -1294,13 +1295,17 @@ export function CanvasPage({
 	 * way of opening an output (a URL, Resources, chat, the outputs panel)
 	 * resolves through this map; an output without an editor opens read-only.
 	 */
-	const mediaFiles = useMemo(
+	const uploadedFiles = useMemo(
 		() =>
-			workspaceMediaFiles(
+			workspaceUploadedFiles(
 				resources.data?.items ?? [],
 				outputLibrary.data?.items,
 			),
 		[outputLibrary.data?.items, resources.data?.items],
+	);
+	const mediaFiles = useMemo(
+		() => workspaceMediaFiles(uploadedFiles),
+		[uploadedFiles],
 	);
 	const linkedOutputEditors = useMemo(
 		() =>
@@ -2069,9 +2074,14 @@ export function CanvasPage({
 				outputs.data?.items ?? [],
 				gadgets.data?.items ?? [],
 				linkedOutputEditors,
-				mediaFiles,
+				uploadedFiles,
 			),
-		[gadgets.data?.items, linkedOutputEditors, mediaFiles, outputs.data?.items],
+		[
+			gadgets.data?.items,
+			linkedOutputEditors,
+			uploadedFiles,
+			outputs.data?.items,
+		],
 	);
 	const outputsPanelList = {
 		items: outputsPanelItems,

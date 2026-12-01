@@ -14,7 +14,10 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 	OsOutputContentSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import { workspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	isWorkspaceFileMediaKind,
+	workspaceUploadKind,
+} from "@tedix/api-contract/schemas/workspace-files";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import {
 	listWorkspaceOutputLibrary,
@@ -186,7 +189,7 @@ function uploadedFileKind(file: WorkspaceOutputLibraryRow["uploadedFile"]) {
 	if (!file) return;
 	try {
 		const metadata = JSON.parse(file.metadata) as { mimeType?: unknown } | null;
-		return workspaceFileMediaKind(metadata?.mimeType, file.name);
+		return workspaceUploadKind(metadata?.mimeType, file.name);
 	} catch {
 		// Invalid display metadata cannot prevent the rest of the library loading.
 		return;
@@ -231,7 +234,7 @@ export async function buildOsOutputLibrary(
 			rows.slice(0, params.limit).map(async (row) => {
 				const { output, revision } = row;
 				const canRead = await params.canReadRevision(revision);
-				const fileMediaKind = canRead
+				const fileKind = canRead
 					? uploadedFileKind(row.uploadedFile)
 					: undefined;
 				return {
@@ -253,7 +256,10 @@ export async function buildOsOutputLibrary(
 						output.createdById === params.creator.id
 							? ("mine" as const)
 							: ("organization" as const),
-					...(fileMediaKind ? { fileMediaKind } : {}),
+					...(fileKind ? { fileKind } : {}),
+					...(isWorkspaceFileMediaKind(fileKind)
+						? { fileMediaKind: fileKind }
+						: {}),
 					preview: !canRead
 						? ({
 								kind: "unavailable",
