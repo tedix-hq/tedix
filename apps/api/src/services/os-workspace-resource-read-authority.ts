@@ -63,56 +63,18 @@ export async function authorizeWorkspaceResourceRead(
 		workspace,
 		"Active Workspace not found",
 	);
-	const resource = await getOsWorkspaceResource(db, {
+	const row = await getOsWorkspaceResource(db, {
 		organizationId,
 		workspaceId: input.workspaceId,
 		resourceId: input.resourceId,
 	});
-	if (
-		!resource ||
-		resource.status !== "active" ||
-		resource.providerId !== input.expectedProviderId ||
-		!(
-			Array.isArray(input.expectedResourceType)
-				? input.expectedResourceType
-				: [input.expectedResourceType]
-		).includes(resource.resourceType) ||
-		!resource.providerResourceId.trim()
-	) {
-		throw createError(
-			ErrorCodes.NOT_FOUND,
-			"Active Workspace resource not found",
-		);
-	}
-
-	if (resource.providerAccess?.canRead === false)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Workspace resource does not allow reads",
-		);
-
-	let requiredScopes: unknown;
-	try {
-		requiredScopes = JSON.parse(resource.requiredScopes);
-	} catch {
-		// Persisted declaration drift must not produce a less-scoped token lookup.
-	}
-	if (
-		!Array.isArray(requiredScopes) ||
-		requiredScopes.length > 50 ||
-		!requiredScopes.every(
-			(scope): scope is string =>
-				typeof scope === "string" &&
-				scope.trim() === scope &&
-				scope.length > 0 &&
-				scope.length <= 300,
-		)
-	) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Workspace resource scope declaration is invalid",
-		);
-	}
+	const { resource, requiredScopes } = requireReadableWorkspaceResource(
+		row,
+		input.expectedProviderId,
+		Array.isArray(input.expectedResourceType)
+			? input.expectedResourceType
+			: [input.expectedResourceType],
+	);
 
 	if (context.tediId) {
 		if (!hasConnectionCredentialResolutionAuthority(context)) {
@@ -216,6 +178,56 @@ export async function authorizeWorkspaceResourceRead(
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"Personal Workspace resources require their exact interactive owner",
+		);
+	}
+
+	return { resource, requiredScopes };
+}
+
+export function requireReadableWorkspaceResource(
+	resource: OsWorkspaceResourceRow | null | undefined,
+	providerId: string,
+	resourceTypes: readonly string[],
+) {
+	if (
+		!resource ||
+		resource.status !== "active" ||
+		resource.providerId !== providerId ||
+		!resourceTypes.includes(resource.resourceType) ||
+		!resource.providerResourceId.trim()
+	) {
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			"Active Workspace resource not found",
+		);
+	}
+
+	if (resource.providerAccess?.canRead === false)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Workspace resource does not allow reads",
+		);
+
+	let requiredScopes: unknown;
+	try {
+		requiredScopes = JSON.parse(resource.requiredScopes);
+	} catch {
+		// Persisted declaration drift must not produce a less-scoped token lookup.
+	}
+	if (
+		!Array.isArray(requiredScopes) ||
+		requiredScopes.length > 50 ||
+		!requiredScopes.every(
+			(scope): scope is string =>
+				typeof scope === "string" &&
+				scope.trim() === scope &&
+				scope.length > 0 &&
+				scope.length <= 300,
+		)
+	) {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Workspace resource scope declaration is invalid",
 		);
 	}
 

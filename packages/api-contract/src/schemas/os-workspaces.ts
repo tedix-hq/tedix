@@ -276,6 +276,58 @@ export const OsWorkspaceDriveReadSchema = z.object({
 });
 export type OsWorkspaceDriveRead = z.infer<typeof OsWorkspaceDriveReadSchema>;
 
+export const OsWorkspaceDriveListInputSchema = z.strictObject({
+	resourceId: z.uuid(),
+	pageToken: z.string().max(2048).optional(),
+	limit: z.number().int().min(1).max(50).default(25),
+});
+export const OsWorkspaceDriveFileInputSchema = z.object({
+	resourceId: z.uuid(),
+	fileId: z
+		.string()
+		.regex(/^[A-Za-z0-9_-]{1,255}$/)
+		.optional(),
+	byteOffset: z
+		.number()
+		.int()
+		.min(0)
+		.max(Number.MAX_SAFE_INTEGER - 8193)
+		.default(0),
+	byteLimit: z.number().int().min(1).max(8192).default(8192),
+	expectedVersion: z.string().min(1).max(200).optional(),
+	exportMimeType: z.string().max(200).optional(),
+});
+export const OsWorkspaceDriveListResultSchema = z.object({
+	items: z.array(OsWorkspaceDriveFileSchema),
+	nextPageToken: z.string().nullable(),
+});
+export const WorkspaceChatDriveInputSchema = z.strictObject({
+	organizationId: z.string().min(1),
+	workspaceId: z.uuid(),
+	userId: z.string().min(1),
+	request: z.discriminatedUnion("operation", [
+		z.strictObject({
+			operation: z.literal("list"),
+			args: OsWorkspaceDriveListInputSchema,
+		}),
+		z.strictObject({
+			operation: z.literal("read"),
+			args: OsWorkspaceDriveFileInputSchema.strict(),
+		}),
+	]),
+});
+
+export type WorkspaceChatDriveInput = z.input<
+	typeof WorkspaceChatDriveInputSchema
+>;
+export type WorkspaceChatDriveResult =
+	| {
+			status: "listed";
+			result: z.infer<typeof OsWorkspaceDriveListResultSchema>;
+	  }
+	| { status: "read"; result: OsWorkspaceDriveRead }
+	| { status: "refused"; message: string };
+
 /** Page-bounded text read from an exact Workspace-bound provider PDF. */
 export const OsWorkspacePdfReadSchema = z.object({
 	resourceId: z.string().uuid(),

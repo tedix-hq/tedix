@@ -354,6 +354,18 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	async readLinkedDrive(
+		input: import("@tedix/api-contract/schemas/os-workspaces").WorkspaceChatDriveInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/os-workspaces").WorkspaceChatDriveResult
+	> {
+		return this.withStore(async () => {
+			const { readWorkspaceChatDrive } =
+				await import("./services/workspace-chat-drive");
+			return readWorkspaceChatDrive(this.env, input);
+		});
+	}
+
 	/**
 	 * Reserve credits for one workspace chat model call, on the same path the
 	 * kernel and the tedi runtime use. Only the workspace object binds this

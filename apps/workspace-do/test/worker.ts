@@ -33,6 +33,10 @@ import { RUN_CODE_TOOL } from "../src/prompt";
 import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
 import type { PersonService } from "../src/person";
+import type {
+	WorkspaceChatDriveInput,
+	WorkspaceChatDriveResult,
+} from "@tedix/api-contract/schemas/os-workspaces";
 import type { WorkspacePersonMemoryInput } from "@tedix/api-contract/schemas/workspace-person-memory";
 import type {
 	WorkspaceMachineInput,
@@ -229,8 +233,30 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		return this.#accountCalls;
 	}
 
+	#driveResponses: WorkspaceChatDriveResult[] = [];
+	#driveCalls: WorkspaceChatDriveInput[] = [];
+
+	scriptDriveReads(
+		scope: WorkspaceScope,
+		responses: WorkspaceChatDriveResult[],
+	) {
+		this.bindScope(scope);
+		this.#driveResponses = responses;
+	}
+
+	readDriveCalls(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.#driveCalls;
+	}
+
 	protected override accountService(): AccountService {
 		return {
+			readLinkedDrive: async (input) => {
+				this.#driveCalls.push(input);
+				const result = this.#driveResponses.shift();
+				if (!result) throw new Error("Unexpected Drive read");
+				return result;
+			},
 			readLinkedAccount: async (input) => {
 				this.#accountCalls.push(input);
 				const result = this.#accountResponses.shift();

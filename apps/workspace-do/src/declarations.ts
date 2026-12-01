@@ -265,6 +265,9 @@ interface AvailableConnection {
   /** Recorded tool capabilities; empty means unknown. These do not grant authority. */
   access: Array<{ label: string; riskTier: string }>;
 }
+interface DriveFile {
+  id: string; name: string; mimeType: string; modifiedTime: string | null; version: string | null;
+}
 interface Resources {
   /** Change a resource's display name, preserving its slot and permissions. */
   rename(input: { resourceId: string; name: string }): Promise<WorkspaceFileActionResult>;
@@ -276,6 +279,10 @@ interface Resources {
   requestLink(input: { connections: string[]; reason: string }): Promise<{ requested: boolean; message: string }>;
   /** Every active source, by name. Never needs approval. */
   list(): Promise<ConnectedSource[]>;
+  /** List direct children of a linked Drive folder. Pass nextPageToken as pageToken to continue. */
+  listDriveFiles(input: { resourceId: string; pageToken?: string; limit?: number }): Promise<{ items: DriveFile[]; nextPageToken: string | null }>;
+  /** Read up to 8192 bytes. For a folder, use a listed fileId. For a linked file, omit fileId. Pass file.version if set, contentMimeType for an export and nextByteOffset to continue. */
+  readDriveFile(input: { resourceId: string; fileId?: string; byteOffset?: number; byteLimit?: number; expectedVersion?: string; exportMimeType?: string }): Promise<{ resourceId: string; file: DriveFile; contentMimeType: string; encoding: "base64"; data: string; byteOffset: number; byteLength: number; nextByteOffset: number | null }>;
   /**
    * Show the person a "Connect <service>" card for a source whose connectedForYou is false. Never needs approval; changes nothing.
    * reason: one short sentence on what the account is needed for, shown on the card.

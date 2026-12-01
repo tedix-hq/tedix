@@ -23,12 +23,36 @@ import {
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools";
 import { createContext } from "../rpc/context";
+import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import {
 	callWorkspaceResourceConnection,
 	mayDecideWorkspaceConnection,
 	WorkspaceConnectionNotConnected,
 } from "./os-app-connection";
 import { workspaceDocumentRuntime } from "./workspace-document-owner";
+
+export async function requireWorkspaceConnectionReader(
+	db: BaseContext["db"],
+	scope: { organizationId: string; workspaceId: string },
+	userId: string,
+) {
+	const member = await getMemberAccessByUserId(
+		db,
+		scope.organizationId,
+		userId,
+	);
+	if (member?.status !== "active")
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"An active organization membership is required.",
+		);
+	const role = await readWorkspaceSessionRole(db, scope.workspaceId, userId);
+	if (!["build", "owner"].includes(role ?? ""))
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"You need build or owner access to read connected accounts in this workspace.",
+		);
+}
 
 /** Called only by the dedicated WorkerEntrypoint. Identities are assertions from
  * the workspace store; membership, role, resource and tool authority are live reads.
@@ -64,27 +88,11 @@ export async function readLinkedWorkspaceAccount(
 		if (!workspace || workspace.status !== "active")
 			return { status: "refused", message: "This workspace is unavailable." };
 		if (request.actor.kind === "user") {
-			const member = await getMemberAccessByUserId(
+			await requireWorkspaceConnectionReader(
 				context.db,
-				request.organizationId,
+				scope,
 				request.actor.id,
 			);
-			if (member?.status !== "active")
-				return {
-					status: "refused",
-					message: "An active organization membership is required.",
-				};
-			const role = await readWorkspaceSessionRole(
-				context.db,
-				request.workspaceId,
-				request.actor.id,
-			);
-			if (!["build", "owner"].includes(role ?? ""))
-				return {
-					status: "refused",
-					message:
-						"You need build or owner access to read connected accounts in this workspace.",
-				};
 		} else if (request.actor.kind === "tedi") {
 			const role = await readWorkspaceRuntimeRole(context.db, scope, {
 				actorKind: "tedi",

@@ -28,6 +28,8 @@ import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import {
 	OsOutputContentInputSchema,
 	type OsOutputContentInput,
+	type WorkspaceChatDriveInput,
+	type WorkspaceChatDriveResult,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
@@ -113,6 +115,9 @@ export interface BindingDeps {
 		name: string;
 	}) => void;
 	accounts?: ReturnType<typeof workspaceAccounts>;
+	drive?: (
+		request: WorkspaceChatDriveInput["request"],
+	) => Promise<WorkspaceChatDriveResult>;
 	accountActor?: Actor;
 	/** Absent unless a signed-in person sent the turn themself. */
 	machine?: ReturnType<typeof workspaceMachine>;
@@ -507,10 +512,24 @@ export function buildWorkspaceBindings(
 				),
 		);
 	};
+	function readDrive(request: WorkspaceChatDriveInput["request"]) {
+		return (deps.drive ?? accountsUnavailable)(request).then((response) => {
+			if (response.status === "refused") throw new Error(response.message);
+			return response.result;
+		});
+	}
+	type DriveArgs<Operation> = Extract<
+		WorkspaceChatDriveInput["request"],
+		{ operation: Operation }
+	>["args"];
 	const resources = {
 		rename: fileAction("resources", "rename"),
 		remove: fileAction("resources", "remove"),
 		list: () => data.listResources(),
+		listDriveFiles: (args: DriveArgs<"list">) =>
+			readDrive({ operation: "list", args }),
+		readDriveFile: (args: DriveArgs<"read">) =>
+			readDrive({ operation: "read", args }),
 		available,
 		requestLink: async (input: { connections: string[]; reason: string }) => {
 			if (
@@ -978,6 +997,8 @@ export function buildWorkspaceBindings(
 				rename: fileActionWrite,
 				remove: fileActionWrite,
 				list: { riskTier: "read", blastRadius: "none" },
+				listDriveFiles: { riskTier: "read", blastRadius: "none" },
+				readDriveFile: { riskTier: "read", blastRadius: "none" },
 				available: { riskTier: "read", blastRadius: "none" },
 				requestLink: { riskTier: "read", blastRadius: "none" },
 				requestConnection: { riskTier: "read", blastRadius: "none" },

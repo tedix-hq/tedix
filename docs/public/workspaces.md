@@ -82,31 +82,34 @@ uses `providerAccess.canWrite`; it does not expand the connected account's
 Google permissions. A read-only resource refuses changes. Selecting read
 and write does not bypass approval or enable an unsupported write action.
 
-An agent using the organization's workspace tools can call
-`list_os_workspace_drive_files` with the workspace and folder resource IDs.
-It returns files directly inside that folder and a continuation token.
-Subfolders and shortcuts do not grant access to files elsewhere: attach a
-subfolder separately when you need it.
+Ask workspace chat to list a connected Drive folder or read a file from it.
+It can list direct children and continue through additional pages. Attach a
+subfolder separately to list its contents. Shortcuts do not give the agent
+access to their targets. To read a personal Drive resource, start the chat
+as the owner of the linked account. Shared Drive accounts use the
+organization's access settings.
 
-Use `read_os_workspace_drive_file` with that resource ID and a listed
-`fileId` to read a file. For an individually attached file, omit `fileId`.
+Workspace chat uses `env.resources.listDriveFiles` and
+`env.resources.readDriveFile`. Connected agents can use
+`list_os_workspace_drive_files` and `read_os_workspace_drive_file`.
+Both take the folder resource ID and, for a read, a listed `fileId`.
+For an individually attached file, omit `fileId`.
+
 Reads return up to 8,192 bytes as base64, including binary files. Decode
 text files using their encoding. Continue at `nextByteOffset`, passing the
-returned file `version` as `expectedVersion` to detect changes between
-ranges. A null next offset means the read reached the end. Reading a
-PDF's raw bytes uses this tool too; the separate PDF text tool retains its
+returned file `version` as `expectedVersion` when available to detect changes
+between ranges. A null next offset means the read reached the end. Reading
+a PDF's raw bytes uses the same tool. The separate PDF text tool retains its
 2 MB conversion limit.
 
 Google Docs, Sheets and Slides are exported before reading. The result
-names the export's MIME type; pass it as `exportMimeType` on later ranges.
-Google's synchronous export limit is 10 MB. An unsupported export reports
-an error instead of inventing file contents. See Google's
+names the export's MIME type. Pass it as `exportMimeType` on later ranges.
+Google's synchronous export limit is 10 MB. See Google's
 [download and export guide](https://developers.google.com/workspace/drive/api/guides/manage-downloads).
 
 Every read checks the current workspace resource, account access and folder
-membership. File bytes and provider credentials are not saved by these
-read tools. These tools are available to connected agents; the workspace
-chat's attachment selector and sandbox do not yet call them.
+membership. The attachment selector does not attach connected Drive files.
+Content the agent reads may appear in the saved conversation.
 
 ## What the workspace records
 

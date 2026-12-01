@@ -6,6 +6,37 @@ import {
 	readWorkspaceDriveFile,
 } from "./os-workspace-drive-read";
 
+import { readWorkspaceChatDrive } from "./workspace-chat-drive";
+
+const chat = vi.hoisted(() => ({
+	member: vi.fn(),
+	role: vi.fn(),
+	resource: vi.fn(),
+	token: vi.fn(),
+}));
+vi.mock("../rpc/context", () => ({ createContext: () => ({ db: {} }) }));
+vi.mock("../rpc/routers/connections/policy-resolution", () => ({
+	fetchNamedConnection: chat.token,
+}));
+vi.mock("@tedix/db/queries/connection-instances", () => ({
+	getConnectionInstance: async () => ({
+		tokenIds: ["grant"],
+		tokenSub: "subject",
+	}),
+}));
+vi.mock("@tedix/db/queries/organization-members", () => ({
+	getMemberAccessByUserId: chat.member,
+}));
+vi.mock("@tedix/db/queries/os-workspace-access", () => ({
+	readWorkspaceSessionRole: chat.role,
+}));
+vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
+	getOsWorkspace: async () => ({ status: "active" }),
+}));
+vi.mock("./workspace-resource-storage", () => ({
+	getOsWorkspaceResource: chat.resource,
+}));
+
 const context = { env: {} } as BaseContext;
 const resource = {
 	id: "11111111-1111-4111-8111-111111111111",
@@ -321,5 +352,105 @@ describe("workspace Drive ranges and folders", () => {
 			}),
 		).rejects.toThrow("timed out");
 		expect(cancel).toHaveBeenCalled();
+	});
+});
+
+describe("Workspace chat Drive", () => {
+	it("reads as the exact linked owner and rechecks access before later ranges", async () => {
+		const workspaceId = "22222222-2222-4222-8222-222222222222";
+		const request = {
+			organizationId: resource.organizationId,
+			workspaceId,
+			userId: "sender",
+		};
+		const readScope = "https://www.googleapis.com/auth/drive.readonly";
+		chat.member.mockResolvedValue({ status: "active" });
+		chat.role.mockResolvedValue("build");
+		chat.resource.mockResolvedValue({
+			...resource,
+			workspaceId,
+			status: "active",
+			requiredScopes: "[]",
+			connectionScope: "user",
+			connectionInstanceId: "drive-account",
+			personalOwnerUserId: "sender",
+		});
+		chat.token.mockResolvedValue({
+			id: "grant",
+			tokenSub: "subject",
+			accessToken: "test-token",
+			scopes: [readScope],
+		});
+		const fetchImpl = vi.fn(provider());
+		vi.stubGlobal("fetch", fetchImpl);
+		try {
+			const env = {} as CloudflareEnv;
+			const list = { operation: "list", args: { resourceId: resource.id } };
+			await expect(
+				readWorkspaceChatDrive(env, { ...request, request: list }),
+			).resolves.toMatchObject({
+				status: "listed",
+				result: { items: [{ id: file.id }], nextPageToken: "next-page" },
+			});
+			const args = { resourceId: resource.id, fileId: file.id, byteLimit: 4 };
+			await expect(
+				readWorkspaceChatDrive(env, {
+					...request,
+					request: { operation: "read", args },
+				}),
+			).resolves.toMatchObject({
+				status: "read",
+				result: { data: btoa("hell"), nextByteOffset: 4 },
+			});
+			const nextRange = {
+				operation: "read",
+				args: { ...args, byteOffset: 4, expectedVersion: file.version },
+			};
+			await expect(
+				readWorkspaceChatDrive(env, { ...request, request: nextRange }),
+			).resolves.toMatchObject({
+				status: "read",
+				result: { data: btoa("o wo"), nextByteOffset: 8 },
+			});
+			expect(chat.resource).toHaveBeenCalledWith(
+				{},
+				{
+					organizationId: request.organizationId,
+					workspaceId,
+					resourceId: resource.id,
+				},
+			);
+			expect(chat.token).toHaveBeenCalledWith(
+				expect.objectContaining({ authType: "service-binding" }),
+				{ userId: "sender" },
+				"google-drive",
+				"drive-account",
+				[readScope],
+			);
+
+			fetchImpl.mockClear();
+			chat.token.mockClear();
+			await expect(
+				readWorkspaceChatDrive(env, {
+					...request,
+					userId: "other-member",
+					request: nextRange,
+				}),
+			).resolves.toMatchObject({
+				status: "refused",
+				message: expect.stringContaining("Only the owner"),
+			});
+			chat.role.mockResolvedValue("view");
+			await expect(
+				readWorkspaceChatDrive(env, { ...request, request: nextRange }),
+			).resolves.toMatchObject({
+				status: "refused",
+				message: expect.stringContaining("build or owner access"),
+			});
+			expect(chat.token).not.toHaveBeenCalled();
+			expect(fetchImpl).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });

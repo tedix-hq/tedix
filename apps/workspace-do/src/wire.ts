@@ -743,6 +743,8 @@ export function stepLabel(
 			rename: "Renaming a workspace resource",
 			remove: "Removing a workspace resource",
 			list: "Checking connections",
+			listDriveFiles: "Listing a connected Drive folder",
+			readDriveFile: "Reading a connected Drive file",
 			available: "Finding available connections",
 			requestLink: "Proposing workspace connections",
 			requestConnection: "Asking for a connected account",

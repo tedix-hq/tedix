@@ -59,6 +59,10 @@ import { connectionProviders } from "@tedix/db/schema/connection-providers";
 import { apps } from "@tedix/db/schema/apps";
 import { appTools } from "@tedix/db/schema/tools";
 import type {
+	WorkspaceChatDriveInput,
+	WorkspaceChatDriveResult,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import type {
 	WorkspaceConnectionDecisionInput,
 	WorkspaceConnectionReadInput,
 	WorkspaceConnectionReadResult,
@@ -179,6 +183,11 @@ type Stub = DurableObjectStub &
 		scriptTitle(scope: WorkspaceScope, answer: string): Promise<void>;
 		limitCodeRuns(scope: WorkspaceScope, ms: number): Promise<void>;
 		webFetchCount(scope: WorkspaceScope): Promise<number>;
+		scriptDriveReads(
+			scope: WorkspaceScope,
+			responses: WorkspaceChatDriveResult[],
+		): Promise<void>;
+		readDriveCalls(scope: WorkspaceScope): Promise<WorkspaceChatDriveInput[]>;
 		scriptAccountReads(
 			scope: WorkspaceScope,
 			responses: WorkspaceConnectionReadResult[],
@@ -3407,6 +3416,99 @@ describe("WorkspaceDO", () => {
 		expect(
 			events.filter((event) => event.type.startsWith("approval.")),
 		).toEqual([]);
+	});
+
+	test("chat lists a Drive folder and continues a byte range as the real sender", async () => {
+		await seedCore();
+		const own = { ...scope, workspaceId: crypto.randomUUID() };
+		await seedWorkspaceRows([own]);
+		const ws = workspace(own);
+		await adoptStoreDirectory(ws, own);
+		const resourceId = crypto.randomUUID();
+		const file = {
+			id: "file-1",
+			name: "notes.txt",
+			mimeType: "text/plain",
+			version: "3",
+			modifiedTime: null,
+		};
+		const first = {
+			resourceId,
+			file,
+			contentMimeType: file.mimeType,
+			encoding: "base64" as const,
+			data: "YWI=",
+			byteOffset: 0,
+			byteLength: 2,
+			nextByteOffset: 2,
+		};
+		await ws.scriptDriveReads(own, [
+			{ status: "listed", result: { items: [file], nextPageToken: null } },
+			{ status: "read", result: first },
+			{
+				status: "read",
+				result: { ...first, data: "Y2Q=", byteOffset: 2, nextByteOffset: null },
+			},
+		]);
+		await ws.scriptModel(own, [
+			{
+				code: `export default async ({ resources }) => {
+					const resourceId = ${JSON.stringify(resourceId)};
+					const { items } = await resources.listDriveFiles({ resourceId });
+					const args = { resourceId, fileId: items[0].id, byteLimit: 2 };
+					const first = await resources.readDriveFile(args);
+					const last = await resources.readDriveFile({
+						...args, byteOffset: first.nextByteOffset, expectedVersion: first.file.version,
+					});
+					return atob(first.data) + atob(last.data);
+				}`,
+			},
+			{ text: "Read the two ranges." },
+		]);
+		const { turnId, conversationId } = await ws.sendTurn(own, {
+			actorKind: "user",
+			actorId: "u1",
+			tediId: "tedi1",
+			text: "Read the Drive folder.",
+		});
+		expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
+			status: "finished",
+		});
+		expect(await ws.readDriveCalls(own)).toEqual([
+			{
+				...own,
+				userId: "u1",
+				request: { operation: "list", args: { resourceId } },
+			},
+			{
+				...own,
+				userId: "u1",
+				request: {
+					operation: "read",
+					args: { resourceId, fileId: file.id, byteLimit: 2 },
+				},
+			},
+			{
+				...own,
+				userId: "u1",
+				request: {
+					operation: "read",
+					args: {
+						resourceId,
+						fileId: file.id,
+						byteLimit: 2,
+						byteOffset: 2,
+						expectedVersion: "3",
+					},
+				},
+			},
+		]);
+		expect(await ws.readEvents(own, { conversationId })).toContainEqual(
+			expect.objectContaining({
+				type: "step.finished",
+				result: expect.stringContaining("abcd"),
+			}),
+		);
 	});
 
 	test("linked account reads use the person who started the turn and replay a held read through the tray", async () => {

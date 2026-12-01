@@ -5,6 +5,10 @@ import {
 	type WorkspaceConnectionReadInput,
 	type WorkspaceConnectionReadResult,
 } from "@tedix/api-contract/schemas/workspace-connection-read";
+import type {
+	WorkspaceChatDriveInput,
+	WorkspaceChatDriveResult,
+} from "@tedix/api-contract/schemas/os-workspaces";
 import type { TenantDataPort } from "./data-port-tenant";
 import { boundedEventText } from "./event-ledger";
 import { MAX_TOOL_RESULT_CHARS } from "./turn-loop";
@@ -17,6 +21,9 @@ export interface AccountService {
 	): Promise<
 		import("@tedix/api-contract/schemas/workspace-available-connections").AvailableWorkspaceConnection[]
 	>;
+	readLinkedDrive(
+		input: WorkspaceChatDriveInput,
+	): Promise<WorkspaceChatDriveResult>;
 	readLinkedAccount(
 		input: WorkspaceConnectionReadInput,
 	): Promise<WorkspaceConnectionReadResult>;

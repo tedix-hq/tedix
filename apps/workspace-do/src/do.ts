@@ -6191,6 +6191,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							});
 						}
 					: undefined,
+			drive:
+				accountActor && policy.personSent
+					? (request) =>
+							this.accountService().readLinkedDrive({
+								...scope,
+								userId: accountActor.id,
+								request,
+							})
+					: undefined,
 			accounts:
 				accountActor &&
 				workspaceAccounts({
@@ -8550,6 +8559,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	}
 	show(...args: unknown[]) {
 		return this.#call("show", args);
+	}
+	listDriveFiles(...args: unknown[]) {
+		return this.#call("listDriveFiles", args);
+	}
+	readDriveFile(...args: unknown[]) {
+		return this.#call("readDriveFile", args);
 	}
 	requestConnection(...args: unknown[]) {
 		return this.#call("requestConnection", args);
