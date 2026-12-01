@@ -1,675 +1,632 @@
 {
-  "type": "diff",
-  "version": "9",
-  "dialect": "postgres",
-  "id": "299fa18b-3c13-4e04-b585-58a58505cb3c",
-  "prevIds": [
-    "175f813e-f5f2-41c0-9924-769da87827bb"
-  ],
-  "footprints": [
-    {
-      "statementType": "create_table",
-      "statementTarget": [
-        "table",
-        "public",
-        "billing_member_credit_notices"
-      ],
-      "writes": [
-        "s|tbl|public.billing_member_credit_notices",
-        "n|tbl|public.billing_member_credit_notices",
-        "e|tbl|public.billing_member_credit_notices",
-        "n|rel|public.billing_member_credit_notices",
-        "n|type|public.billing_member_credit_notices",
-        "n|rel|public.billing_member_credit_notices_pkey"
-      ],
-      "reads": [
-        "n|sch|public"
-      ]
-    },
-    {
-      "statementType": "create_table",
-      "statementTarget": [
-        "table",
-        "public",
-        "billing_member_credit_top_ups"
-      ],
-      "writes": [
-        "s|tbl|public.billing_member_credit_top_ups",
-        "n|tbl|public.billing_member_credit_top_ups",
-        "e|tbl|public.billing_member_credit_top_ups",
-        "n|rel|public.billing_member_credit_top_ups",
-        "n|type|public.billing_member_credit_top_ups",
-        "n|rel|public.billing_member_credit_top_ups_pkey"
-      ],
-      "reads": [
-        "n|sch|public"
-      ]
-    },
-    {
-      "statementType": "add_column",
-      "statementTarget": [
-        "column",
-        "public",
-        "billing_accounts",
-        "default_member_cap_credits"
-      ],
-      "writes": [
-        "s|col|public.billing_accounts.default_member_cap_credits",
-        "n|col|public.billing_accounts.default_member_cap_credits",
-        "e|col|public.billing_accounts.default_member_cap_credits"
-      ],
-      "reads": [
-        "n|tbl|public.billing_accounts",
-        "n|sch|public"
-      ]
-    },
-    {
-      "statementType": "add_column",
-      "statementTarget": [
-        "column",
-        "public",
-        "billing_credit_notice_deliveries",
-        "subject_key"
-      ],
-      "writes": [
-        "s|col|public.billing_credit_notice_deliveries.subject_key",
-        "n|col|public.billing_credit_notice_deliveries.subject_key",
-        "e|col|public.billing_credit_notice_deliveries.subject_key"
-      ],
-      "reads": [
-        "n|tbl|public.billing_credit_notice_deliveries",
-        "n|sch|public"
-      ]
-    },
-    {
-      "statementType": "recreate_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "billing_credit_notice_deliveries",
-        "uniq_billing_credit_notice_delivery"
-      ],
-      "writes": [
-        "s|idx|public.uniq_billing_credit_notice_delivery",
-        "n|idx|public.uniq_billing_credit_notice_delivery",
-        "e|idx|public.uniq_billing_credit_notice_delivery",
-        "n|rel|public.uniq_billing_credit_notice_delivery"
-      ],
-      "reads": [
-        "n|tbl|public.billing_credit_notice_deliveries",
-        "n|sch|public",
-        "n|col|public.billing_credit_notice_deliveries.organization_id",
-        "n|col|public.billing_credit_notice_deliveries.period_start",
-        "n|col|public.billing_credit_notice_deliveries.threshold",
-        "n|col|public.billing_credit_notice_deliveries.subject_key",
-        "n|col|public.billing_credit_notice_deliveries.channel",
-        "n|col|public.billing_credit_notice_deliveries.recipient_user_id"
-      ],
-      "sharedWrites": [
-        "e|uniqueness|public.billing_credit_notice_deliveries.channel.organization_id.period_start.recipient_user_id.threshold"
-      ],
-      "sqlHash": "c05ec20d1af15378"
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "billing_member_credit_top_ups",
-        "uniq_billing_member_credit_top_up_idempotency"
-      ],
-      "writes": [
-        "s|idx|public.uniq_billing_member_credit_top_up_idempotency",
-        "n|idx|public.uniq_billing_member_credit_top_up_idempotency",
-        "e|idx|public.uniq_billing_member_credit_top_up_idempotency",
-        "n|rel|public.uniq_billing_member_credit_top_up_idempotency"
-      ],
-      "reads": [
-        "n|tbl|public.billing_member_credit_top_ups",
-        "n|sch|public",
-        "n|col|public.billing_member_credit_top_ups.idempotency_key"
-      ]
-    },
-    {
-      "statementType": "create_index",
-      "statementTarget": [
-        "index",
-        "public",
-        "billing_member_credit_top_ups",
-        "idx_billing_member_credit_top_up_member"
-      ],
-      "writes": [
-        "s|idx|public.idx_billing_member_credit_top_up_member",
-        "n|idx|public.idx_billing_member_credit_top_up_member",
-        "e|idx|public.idx_billing_member_credit_top_up_member",
-        "n|rel|public.idx_billing_member_credit_top_up_member"
-      ],
-      "reads": [
-        "n|tbl|public.billing_member_credit_top_ups",
-        "n|sch|public",
-        "n|col|public.billing_member_credit_top_ups.organization_id",
-        "n|col|public.billing_member_credit_top_ups.period_start",
-        "n|col|public.billing_member_credit_top_ups.user_id"
-      ]
-    },
-    {
-      "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "billing_member_credit_notices"
-      ],
-      "writes": [
-        "s|fk|public.billing_member_credit_notices.billing_member_credit_notices_organization_id_organizations_id_fk",
-        "n|fk|public.billing_member_credit_notices.billing_member_credit_notices_organization_id_organizations_id_fk",
-        "e|fk|public.billing_member_credit_notices.billing_member_credit_notices_organization_id_organizations_id_fk",
-        "n|con|public.billing_member_credit_notices.billing_member_credit_notices_organization_id_organizations_id_fk"
-      ],
-      "reads": [
-        "n|tbl|public.billing_member_credit_notices",
-        "n|sch|public",
-        "n|tbl|public.organizations",
-        "n|sch|public",
-        "n|col|public.billing_member_credit_notices.organization_id",
-        "n|col|public.organizations.id",
-        "e|uniqueness|public.organizations.id"
-      ]
-    },
-    {
-      "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "billing_member_credit_top_ups"
-      ],
-      "writes": [
-        "s|fk|public.billing_member_credit_top_ups.billing_member_credit_top_ups_organization_id_organizations_id_fk",
-        "n|fk|public.billing_member_credit_top_ups.billing_member_credit_top_ups_organization_id_organizations_id_fk",
-        "e|fk|public.billing_member_credit_top_ups.billing_member_credit_top_ups_organization_id_organizations_id_fk",
-        "n|con|public.billing_member_credit_top_ups.billing_member_credit_top_ups_organization_id_organizations_id_fk"
-      ],
-      "reads": [
-        "n|tbl|public.billing_member_credit_top_ups",
-        "n|sch|public",
-        "n|tbl|public.organizations",
-        "n|sch|public",
-        "n|col|public.billing_member_credit_top_ups.organization_id",
-        "n|col|public.organizations.id",
-        "e|uniqueness|public.organizations.id"
-      ]
-    }
-  ],
-  "deltas": [
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "name": "billing_member_credit_notices",
-        "isRlsEnabled": false,
-        "entityType": "tables"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "name": "billing_member_credit_top_ups",
-        "isRlsEnabled": false,
-        "entityType": "tables"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_accounts",
-        "name": "default_member_cap_credits",
-        "type": "bigint",
-        "typeSchema": null,
-        "notNull": false,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_credit_notice_deliveries",
-        "name": "subject_key",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": "''",
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_notices",
-        "name": "organization_id",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_notices",
-        "name": "period_start",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_notices",
-        "name": "user_id",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_notices",
-        "name": "threshold",
-        "type": "bigint",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_notices",
-        "name": "reached_at",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_notices",
-        "name": "deliveries_planned_at",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": false,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "id",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "organization_id",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "period_start",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "user_id",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "credits",
-        "type": "bigint",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "granted_by",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "reason",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": false,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "idempotency_key",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "created_at",
-        "type": "text",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "uniq_billing_member_credit_top_up_idempotency",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "idempotency_key",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": true,
-        "where": null,
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "idx_billing_member_credit_top_up_member",
-        "nameExplicit": true,
-        "columns": [
-          {
-            "value": "organization_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "period_start",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "user_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ],
-        "isUnique": false,
-        "where": null,
-        "with": "",
-        "method": "btree",
-        "concurrently": false,
-        "entityType": "indexes"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_notices",
-        "name": "billing_member_credit_notices_organization_id_organizations_id_fk",
-        "nameExplicit": true,
-        "columns": [
-          "organization_id"
-        ],
-        "schemaTo": "public",
-        "tableTo": "organizations",
-        "columnsTo": [
-          "id"
-        ],
-        "onUpdate": "NO ACTION",
-        "onDelete": "CASCADE",
-        "entityType": "fks"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "billing_member_credit_top_ups_organization_id_organizations_id_fk",
-        "nameExplicit": true,
-        "columns": [
-          "organization_id"
-        ],
-        "schemaTo": "public",
-        "tableTo": "organizations",
-        "columnsTo": [
-          "id"
-        ],
-        "onUpdate": "NO ACTION",
-        "onDelete": "CASCADE",
-        "entityType": "fks"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_notices",
-        "name": "billing_member_credit_notices_pkey",
-        "columns": [
-          "organization_id",
-          "period_start",
-          "user_id",
-          "threshold"
-        ],
-        "nameExplicit": false,
-        "entityType": "pks"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "billing_member_credit_top_ups",
-        "name": "billing_member_credit_top_ups_pkey",
-        "columns": [
-          "id"
-        ],
-        "nameExplicit": false,
-        "entityType": "pks"
-      }
-    },
-    {
-      "op": "alter",
-      "key": "indexes\u0000[\"public\",\"uniq_billing_credit_notice_delivery\"]",
-      "set": {
-        "columns": [
-          {
-            "value": "organization_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "period_start",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "threshold",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "subject_key",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "channel",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          },
-          {
-            "value": "recipient_user_id",
-            "isExpression": false,
-            "asc": true,
-            "nullsFirst": false,
-            "opclass": null
-          }
-        ]
-      }
-    }
-  ]
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "299fa18b-3c13-4e04-b585-58a58505cb3c",
+	"prevIds": ["175f813e-f5f2-41c0-9924-769da87827bb"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "billing_member_credit_notices"],
+			"writes": [
+				"s|tbl|public.billing_member_credit_notices",
+				"n|tbl|public.billing_member_credit_notices",
+				"e|tbl|public.billing_member_credit_notices",
+				"n|rel|public.billing_member_credit_notices",
+				"n|type|public.billing_member_credit_notices",
+				"n|rel|public.billing_member_credit_notices_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "billing_member_credit_top_ups"],
+			"writes": [
+				"s|tbl|public.billing_member_credit_top_ups",
+				"n|tbl|public.billing_member_credit_top_ups",
+				"e|tbl|public.billing_member_credit_top_ups",
+				"n|rel|public.billing_member_credit_top_ups",
+				"n|type|public.billing_member_credit_top_ups",
+				"n|rel|public.billing_member_credit_top_ups_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"billing_accounts",
+				"default_member_cap_credits"
+			],
+			"writes": [
+				"s|col|public.billing_accounts.default_member_cap_credits",
+				"n|col|public.billing_accounts.default_member_cap_credits",
+				"e|col|public.billing_accounts.default_member_cap_credits"
+			],
+			"reads": ["n|tbl|public.billing_accounts", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"billing_credit_notice_deliveries",
+				"subject_key"
+			],
+			"writes": [
+				"s|col|public.billing_credit_notice_deliveries.subject_key",
+				"n|col|public.billing_credit_notice_deliveries.subject_key",
+				"e|col|public.billing_credit_notice_deliveries.subject_key"
+			],
+			"reads": ["n|tbl|public.billing_credit_notice_deliveries", "n|sch|public"]
+		},
+		{
+			"statementType": "recreate_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_credit_notice_deliveries",
+				"uniq_billing_credit_notice_delivery"
+			],
+			"writes": [
+				"s|idx|public.uniq_billing_credit_notice_delivery",
+				"n|idx|public.uniq_billing_credit_notice_delivery",
+				"e|idx|public.uniq_billing_credit_notice_delivery",
+				"n|rel|public.uniq_billing_credit_notice_delivery"
+			],
+			"reads": [
+				"n|tbl|public.billing_credit_notice_deliveries",
+				"n|sch|public",
+				"n|col|public.billing_credit_notice_deliveries.organization_id",
+				"n|col|public.billing_credit_notice_deliveries.period_start",
+				"n|col|public.billing_credit_notice_deliveries.threshold",
+				"n|col|public.billing_credit_notice_deliveries.subject_key",
+				"n|col|public.billing_credit_notice_deliveries.channel",
+				"n|col|public.billing_credit_notice_deliveries.recipient_user_id"
+			],
+			"sharedWrites": [
+				"e|uniqueness|public.billing_credit_notice_deliveries.channel.organization_id.period_start.recipient_user_id.threshold"
+			],
+			"sqlHash": "c05ec20d1af15378"
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_member_credit_top_ups",
+				"uniq_billing_member_credit_top_up_idempotency"
+			],
+			"writes": [
+				"s|idx|public.uniq_billing_member_credit_top_up_idempotency",
+				"n|idx|public.uniq_billing_member_credit_top_up_idempotency",
+				"e|idx|public.uniq_billing_member_credit_top_up_idempotency",
+				"n|rel|public.uniq_billing_member_credit_top_up_idempotency"
+			],
+			"reads": [
+				"n|tbl|public.billing_member_credit_top_ups",
+				"n|sch|public",
+				"n|col|public.billing_member_credit_top_ups.idempotency_key"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_member_credit_top_ups",
+				"idx_billing_member_credit_top_up_member"
+			],
+			"writes": [
+				"s|idx|public.idx_billing_member_credit_top_up_member",
+				"n|idx|public.idx_billing_member_credit_top_up_member",
+				"e|idx|public.idx_billing_member_credit_top_up_member",
+				"n|rel|public.idx_billing_member_credit_top_up_member"
+			],
+			"reads": [
+				"n|tbl|public.billing_member_credit_top_ups",
+				"n|sch|public",
+				"n|col|public.billing_member_credit_top_ups.organization_id",
+				"n|col|public.billing_member_credit_top_ups.period_start",
+				"n|col|public.billing_member_credit_top_ups.user_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "billing_member_credit_notices"],
+			"writes": [
+				"s|fk|public.billing_member_credit_notices.billing_member_credit_notices_organization_id_organizations_id_fk",
+				"n|fk|public.billing_member_credit_notices.billing_member_credit_notices_organization_id_organizations_id_fk",
+				"e|fk|public.billing_member_credit_notices.billing_member_credit_notices_organization_id_organizations_id_fk",
+				"n|con|public.billing_member_credit_notices.billing_member_credit_notices_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.billing_member_credit_notices",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.billing_member_credit_notices.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "billing_member_credit_top_ups"],
+			"writes": [
+				"s|fk|public.billing_member_credit_top_ups.billing_member_credit_top_ups_organization_id_organizations_id_fk",
+				"n|fk|public.billing_member_credit_top_ups.billing_member_credit_top_ups_organization_id_organizations_id_fk",
+				"e|fk|public.billing_member_credit_top_ups.billing_member_credit_top_ups_organization_id_organizations_id_fk",
+				"n|con|public.billing_member_credit_top_ups.billing_member_credit_top_ups_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.billing_member_credit_top_ups",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.billing_member_credit_top_ups.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "billing_member_credit_notices",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "billing_member_credit_top_ups",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_accounts",
+				"name": "default_member_cap_credits",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_notice_deliveries",
+				"name": "subject_key",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "''",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "period_start",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "user_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "threshold",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "reached_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "deliveries_planned_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "period_start",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "user_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "credits",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "granted_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "reason",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "idempotency_key",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "created_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "uniq_billing_member_credit_top_up_idempotency",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "idempotency_key",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "idx_billing_member_credit_top_up_member",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "period_start",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "user_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "billing_member_credit_notices_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "billing_member_credit_top_ups_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "billing_member_credit_notices_pkey",
+				"columns": ["organization_id", "period_start", "user_id", "threshold"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "billing_member_credit_top_ups_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "indexes\u0000[\"public\",\"uniq_billing_credit_notice_delivery\"]",
+			"set": {
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "period_start",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "threshold",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "subject_key",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "channel",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "recipient_user_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				]
+			}
+		}
+	]
 }

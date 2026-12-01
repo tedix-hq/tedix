@@ -645,7 +645,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"device": "value",
 			"selected_tenant_ids": "json",
 			"approved_scopes": "json",
-			"selected_tools": "json",
 			"created_at": "value",
 			"last_used_at": "value"
 		}
@@ -669,7 +668,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"expected_active_revision": "value",
 			"selected_tenant_ids": "json",
 			"approved_scopes": "json",
-			"selected_tools": "json",
 			"expires_at": "value",
 			"created_at": "value"
 		}
@@ -692,7 +690,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"status": "value",
 			"selected_tenant_ids": "json",
 			"approved_scopes": "json",
-			"selected_tools": "json",
 			"created_at": "value",
 			"updated_at": "value"
 		}
@@ -1455,6 +1452,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"overage_enabled": "boolean",
 			"hard_spend_limit_micros": "value",
 			"included_credits_override": "value",
+			"default_member_cap_credits": "value",
 			"grace_ends_at": "value",
 			"entitlement_version": "value",
 			"metadata": "json",
@@ -1528,6 +1526,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"period_start": "value",
 			"threshold": "value",
 			"channel": "value",
+			"subject_key": "value",
 			"recipient_user_id": "value",
 			"recipient_email": "value",
 			"status": "value",
@@ -1598,6 +1597,40 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"payg_credits": "value",
 			"payg_charge_micros": "value",
 			"updated_at": "value"
+		}
+	},
+	{
+		"table": "billing_member_credit_notices",
+		"keys": [
+			"organization_id",
+			"period_start",
+			"threshold",
+			"user_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"period_start": "value",
+			"user_id": "value",
+			"threshold": "value",
+			"reached_at": "value",
+			"deliveries_planned_at": "value"
+		}
+	},
+	{
+		"table": "billing_member_credit_top_ups",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"period_start": "value",
+			"user_id": "value",
+			"credits": "value",
+			"granted_by": "value",
+			"reason": "value",
+			"idempotency_key": "value",
+			"created_at": "value"
 		}
 	},
 	{
