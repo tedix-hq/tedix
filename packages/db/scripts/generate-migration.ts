@@ -324,6 +324,7 @@ function generatePostgresCounterpart(drizzleArgs: string[]): void {
 	);
 	runStep("core-copy plan", ["run", "generate:plan"], coreCopy);
 	const changed = [
+		"apps/api/src/core-schema-migrations.generated.ts",
 		"packages/db/src/schema-pg/core.ts",
 		"apps/core-copy/src/migrations.generated.ts",
 		"apps/core-copy/src/plan.generated.ts",

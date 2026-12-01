@@ -2,6 +2,13 @@ import { sql } from "drizzle-orm";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 
+export async function readAppliedPostgresMigrations(db: DbQueryClient) {
+	const rows = await db
+		.select({ name: sql<string>`name`.as("name") })
+		.from(sql`core_copy_migrations`);
+	return rows.map(({ name }) => name);
+}
+
 export async function readMigrationPublicationRevision(db: DbQueryClient) {
 	if (coreStore(db) === "postgres") {
 		// core-copy's applySchema records every applied drizzle-pg migration in

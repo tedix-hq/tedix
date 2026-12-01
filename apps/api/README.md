@@ -59,6 +59,11 @@ Media, artifact, export, sharing, and branding endpoints also live in
 `src/http`. The REST operation inventory is
 [src/rpc/public-rest-operations.ts](src/rpc/public-rest-operations.ts).
 
+With Postgres, `GET /health` includes the build's `requiredMigration`. If a
+required migration is missing, health and API requests return HTTP 503 with
+`schema_behind` and the missing migration name. Each isolate checks the ledger
+once. After applying a missing migration, start fresh isolates to recheck it.
+
 ## Development and validation
 
 From this directory:

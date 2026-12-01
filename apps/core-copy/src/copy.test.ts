@@ -23,7 +23,11 @@ import {
 	buildCoreCopyPlan,
 	coreCopyPlanSource,
 } from "../scripts/generate-plan.ts";
-import { coreCopyMigrationSource } from "../scripts/generate-migrations.ts";
+import {
+	apiMigrationManifest,
+	apiMigrationSource,
+	coreCopyMigrationSource,
+} from "../scripts/generate-migrations.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
@@ -160,6 +164,9 @@ describe("core-copy worker", () => {
 				fileURLToPath(new URL("./migrations.generated.ts", import.meta.url)),
 				"utf8",
 			),
+		);
+		expect(apiMigrationSource()).toBe(
+			readFileSync(apiMigrationManifest, "utf8"),
 		);
 		expect(CORE_COPY_MIGRATIONS.length).toBeGreaterThan(0);
 	});

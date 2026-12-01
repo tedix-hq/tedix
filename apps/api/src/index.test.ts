@@ -20,11 +20,7 @@ vi.mock("cloudflare:workflows", () => ({
  * `src/index.ts` imports it only inside `loadApp()` — so this counter is a
  * direct measurement of whether a request paid for the app module graph.
  *
- * That is the property under test. `/health` in worker-app.ts is a static JSON
- * literal, but reaching it evaluates the whole graph, which on a cold isolate
- * costs seconds of CPU. Asserting "status 200" alone would not catch a regression here —
- * the short-circuit could vanish and the response would look identical, just
- * slow. Asserting the counter is what makes this a real guard.
+ * The health probe should never pay that cost, even when it checks Postgres.
  */
 const h = vi.hoisted(() => ({
 	evaluations: 0,
@@ -33,6 +29,13 @@ const h = vi.hoisted(() => ({
 	identityInvalidations: 0,
 	connectionRead: vi.fn(),
 	connectionDecision: vi.fn(),
+	readAppliedPostgresMigrations: vi.fn(async () => [
+		...REQUIRED_CORE_MIGRATIONS,
+	]),
+}));
+
+vi.mock("@tedix/db/queries/migration-inspection", () => ({
+	readAppliedPostgresMigrations: h.readAppliedPostgresMigrations,
 }));
 
 vi.mock("./services/workspace-connection-read", () => ({
@@ -99,6 +102,7 @@ import worker, {
 	McpEntrypoint,
 	WorkspaceConnectionsEntrypoint,
 } from "./index";
+import { REQUIRED_CORE_MIGRATIONS } from "./core-schema-migrations.generated";
 
 const env = {} as CloudflareEnv;
 const ctx = {} as ExecutionContext;
@@ -426,4 +430,77 @@ describe("Work change relay", () => {
 			expect(announceWorkChange).toHaveBeenCalledTimes(1);
 		},
 	);
+});
+
+describe("Postgres schema readiness", () => {
+	async function freshPostgresWorker() {
+		vi.resetModules();
+		h.readAppliedPostgresMigrations.mockClear();
+		const { default: worker } = await import("./index");
+		const env = {
+			CORE_STORE: "postgres",
+			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
+		} as CloudflareEnv;
+		const background: Promise<unknown>[] = [];
+		const ctx = {
+			waitUntil: (promise: Promise<unknown>) => background.push(promise),
+		} as ExecutionContext;
+		return {
+			fetch: (path: string) =>
+				worker.fetch(new Request(`https://api.tedix.dev${path}`), env, ctx),
+			background,
+		};
+	}
+
+	it("shares the cold check with concurrent health probes and warm requests", async () => {
+		const { fetch, background } = await freshPostgresWorker();
+		const ledger = Promise.withResolvers<string[]>();
+		h.readAppliedPostgresMigrations.mockReturnValueOnce(ledger.promise);
+		const before = h.evaluations;
+		const probes = [fetch("/health"), fetch("/health")];
+		ledger.resolve([...REQUIRED_CORE_MIGRATIONS, "20990101000000_future"]);
+		for (const res of await Promise.all(probes)) {
+			expect(res.status).toBe(200);
+			expect(await res.json()).toMatchObject({
+				status: "ok",
+				requiredMigration: REQUIRED_CORE_MIGRATIONS.at(-1),
+			});
+		}
+		expect(h.evaluations).toBe(before);
+		expect((await fetch("/rpc/workItems/get")).status).toBe(418);
+		expect((await fetch("/rpc/workItems/get")).status).toBe(418);
+		expect(h.readAppliedPostgresMigrations).toHaveBeenCalledTimes(1);
+		await Promise.all(background);
+	});
+
+	it("refuses a request and reports an earlier ledger gap on health", async () => {
+		const { fetch, background } = await freshPostgresWorker();
+		const missing = REQUIRED_CORE_MIGRATIONS.at(-2)!;
+		h.readAppliedPostgresMigrations.mockResolvedValueOnce(
+			REQUIRED_CORE_MIGRATIONS.filter((name) => name !== missing),
+		);
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const request = await fetch("/rpc/workItems/get");
+			const health = await fetch("/health");
+			const issue = {
+				error: "schema_behind",
+				migration: missing,
+				message: `schema_behind: ${missing}`,
+			};
+			expect(request.status).toBe(503);
+			expect(await request.json()).toEqual(issue);
+			expect(health.status).toBe(503);
+			expect(await health.json()).toMatchObject({ status: "error", ...issue });
+			expect(error).toHaveBeenCalledWith({
+				event: "schema_behind",
+				migration: missing,
+				message: issue.message,
+			});
+			expect(h.readAppliedPostgresMigrations).toHaveBeenCalledTimes(1);
+			await Promise.all(background);
+		} finally {
+			error.mockRestore();
+		}
+	});
 });

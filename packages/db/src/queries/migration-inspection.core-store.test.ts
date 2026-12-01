@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createPGliteFacade } from "../test/pglite-facade";
-import { readMigrationPublicationRevision } from "./migration-inspection";
+import {
+	readAppliedPostgresMigrations,
+	readMigrationPublicationRevision,
+} from "./migration-inspection";
 
 // The publication fence reads the ledger the selected store actually keeps:
 // D1's tedix_drizzle_migrations (exercised in
@@ -30,6 +33,10 @@ describe("readMigrationPublicationRevision on postgres", () => {
 			id: 2,
 			name: "20260102000000_second",
 		});
+		expect((await readAppliedPostgresMigrations(fixture.db)).sort()).toEqual([
+			"20260101000000_first",
+			"20260102000000_second",
+		]);
 	});
 
 	it("moves the revision when a newer migration lands", async () => {

@@ -17,6 +17,10 @@
  * here — that silently re-eagers the whole bundle and re-breaks deploys.
  */
 import { bindMcpServicePrincipal } from "./service-principal";
+import {
+	latestRequiredCoreMigration,
+	postgresSchemaIssue,
+} from "./core-schema";
 import { releaseManifest } from "@tedix/api-contract/utils/release-manifest";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import { isolateColo } from "@tedix/worker-kit/colo";
@@ -98,37 +102,28 @@ async function serveFetch(
 			{ status: manifest ? 200 : 503, headers },
 		);
 	}
-	// Liveness, answered before loadApp(). `/health` in worker-app.ts is a
-	// static JSON literal — no bindings, no D1 — but reaching it costs a full
-	// evaluation of the worker-app module graph, which on a cold isolate is
-	// seconds of CPU, so every probe on a cold isolate would pay init.
-	//
-	// A liveness probe that boots the whole application is both a useless
-	// signal (it cannot distinguish "edge is up" from "app is healthy") and a
-	// source of the very pressure it is meant to detect: each probe evaluates
-	// the graph again. Answering here keeps the response byte-identical while
-	// costing nothing.
-	//
-	// Exact match only. `/health/skill-runtime` must still route through the
-	// app — the deploy lane compares it against the runtime's own health
-	// endpoint to catch a stale service binding, and short-circuiting that
-	// would silently pass a broken deploy.
+	// Report schema readiness without evaluating the app graph. The separate
+	// /health/skill-runtime route still checks the runtime service binding.
+	const issue = await postgresSchemaIssue(env, ctx);
 	if (request.method === "GET" && pathname === "/health") {
 		// deployedSha is the unauthenticated answer to "is my commit live".
 		// Deploy job conclusions are not: a superseded deploy exits 0 having
 		// shipped nothing, so green means "ran", not "shipped".
-		return Response.json({
-			status: "ok",
-			service: "api",
-			// `wrangler types` generates a LITERAL type from the wrangler.jsonc
-			// placeholder, but --var replaces it with a real SHA at deploy
-			// time, so the generated type is narrower than reality. String()
-			// widens it without a cast. Inlined rather than shared with
-			// worker-app.ts because this is the eager path (check-lazy-imports).
-			deployedSha: String(env.GIT_SHA || "unknown"),
-			timestamp: new Date().toISOString(),
-		});
+		return Response.json(
+			{
+				status: issue ? "error" : "ok",
+				service: "api",
+				deployedSha: String(env.GIT_SHA || "unknown"),
+				timestamp: new Date().toISOString(),
+				...(env.CORE_STORE === "postgres" && {
+					requiredMigration: latestRequiredCoreMigration,
+				}),
+				...issue,
+			},
+			{ status: issue ? 503 : 200, headers: { "Cache-Control": "no-store" } },
+		);
 	}
+	if (issue) return Response.json(issue, { status: 503 });
 	const [
 		{ default: handlers },
 		{ withD1Ledger },
@@ -242,10 +237,17 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	}
 
 	override async fetch(request: Request): Promise<Response> {
+		const { pathname } = new URL(request.url);
+		if (
+			(request.method === "GET" && pathname === "/health") ||
+			pathname === "/release-manifest.json"
+		)
+			return serveFetch(request, this.env, this.ctx);
+		const issue = await postgresSchemaIssue(this.env, this.ctx);
+		if (issue) return Response.json(issue, { status: 503 });
 		const { withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS } =
 			await import("@tedix/db/core-store/scope");
 		const ctx = tracked(this.ctx, trackCoreStoreWork);
-		const { pathname } = new URL(request.url);
 		return withCoreStore(
 			this.env,
 			() => this.serveInternalFetch(request, ctx),
