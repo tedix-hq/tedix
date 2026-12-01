@@ -23,6 +23,7 @@ import {
 	OBSERVATION_SCHEMA,
 } from "./observation-ledger";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
+import { ownerCommentUpdateStatements } from "./owner-updates";
 
 /**
  * Unclassified notes remain facts; exempt are the asking agent's declared
@@ -154,7 +155,11 @@ export async function addWorkItemComment(
 		throw new Error(CARD_SECRET_MESSAGE);
 	const item = (
 		await db
-			.select({ id: workItems.id })
+			.select({
+				id: workItems.id,
+				ownerType: workItems.accountableOwnerType,
+				ownerId: workItems.accountableOwnerId,
+			})
 			.from(workItems)
 			.where(
 				and(
@@ -173,25 +178,34 @@ export async function addWorkItemComment(
 		.insert(workItemComments)
 		.values({ ...comment, metadata: params.metadata ?? {} })
 		.returning();
-	if (!recordActivity) return (await insert)[0]!;
-	if (!params.authorId)
+	const ownerUpdate =
+		params.authorType === "user" &&
+		item.ownerType === "user" &&
+		params.authorId === item.ownerId;
+	if (!recordActivity && !ownerUpdate) return (await insert)[0]!;
+	if (recordActivity && !params.authorId)
 		throw new Error("Comment activity requires an authenticated author");
 	const [rows] = await db.batch([
 		insert,
-		db.insert(workEvents).values({
-			id: params.id,
-			orgId: params.orgId,
-			workItemId: params.workItemId,
-			eventType: "comment",
-			actorType: params.authorType,
-			actorId: params.authorId,
-			payload: {
-				...params.metadata,
-				summary: params.body,
-				commentId: params.id,
-			},
-			occurredAt: params.createdAt,
-		}),
+		...(recordActivity
+			? [
+					db.insert(workEvents).values({
+						id: params.id,
+						orgId: params.orgId,
+						workItemId: params.workItemId,
+						eventType: "comment",
+						actorType: params.authorType,
+						actorId: params.authorId!,
+						payload: {
+							...params.metadata,
+							summary: params.body,
+							commentId: params.id,
+						},
+						occurredAt: params.createdAt,
+					}),
+				]
+			: []),
+		...(ownerUpdate ? ownerCommentUpdateStatements(db, params) : []),
 	]);
 	announceCommittedWorkItemChange(params.orgId, params.workItemId);
 	return rows[0]!;

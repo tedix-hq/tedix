@@ -1,5 +1,6 @@
 import { verificationRepairStatements } from "./verification-repair";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
+import { unacknowledgedOwnerUpdates } from "./owner-updates";
 import {
 	laneDispatchHasNoSettledResult,
 	workAttemptLimitAvailable,
@@ -1400,6 +1401,31 @@ export async function settleWorkItemAttempt(
 			params.orgId,
 			params.workItemId,
 		);
+		const requiresOwnerAcknowledgment =
+			params.executor.type !== "human" &&
+			["succeeded", "landed_unverified", "cancelled"].includes(params.outcome);
+		const pendingOwnerUpdate =
+			requiresOwnerAcknowledgment && currentWork.metadata?.ownerUpdateRevision
+				? unacknowledgedOwnerUpdates(db, params)
+				: undefined;
+		if (pendingOwnerUpdate) {
+			const [pending] = await db
+				.select({ id: workItems.id })
+				.from(workItems)
+				.where(
+					and(
+						eq(workItems.id, params.workItemId),
+						eq(workItems.orgId, params.orgId),
+						pendingOwnerUpdate,
+					),
+				)
+				.limit(1);
+			if (pending)
+				throw new WorkFactoryError(
+					"NOT_READY",
+					"Read the current Work context and explicitly acknowledge its owner-update Interactions before closeout. Delivery is not acknowledgment; continued execution needs separate evidence.",
+				);
+		}
 		if (params.reviewPolicy) {
 			if (
 				params.outcome !== "succeeded" &&
@@ -1454,6 +1480,7 @@ export async function settleWorkItemAttempt(
 					eq(workAttempts.executorType, params.executor.type),
 					eq(workAttempts.executorId, params.executor.id),
 					eq(workAttempts.version, prior.version),
+					pendingOwnerUpdate ? sql`NOT (${pendingOwnerUpdate})` : undefined,
 					params.sessionId
 						? eq(workAttempts.executorSessionId, params.sessionId)
 						: isNull(workAttempts.executorSessionId),

@@ -265,6 +265,16 @@ A settled result is what the tedi reported. Completion does not require a
 separate review, and it does not mean the result is correct. When someone
 checks the result, they can record that it held up or that it did not.
 
+When a person who owns a Work Item comments during a live agent run, Tedix
+saves a coordination request and a follow-up for that run. Saving the request
+does not prove that the agent received or read it. Before reporting success
+or voluntarily cancelling, the running session must read the current Work
+context and explicitly respond to the request with `coordination_update`.
+Another session's response or a delivery receipt does not count. An
+acknowledgment records the agent's response; evidence of continued execution
+is separate. Failure and expiry can still end a run safely. Comments after
+a run ends do not restart it or change its budget.
+
 Approvals and limits do not make every automated decision correct. They limit what a
 tedi may do, keep the record, and make review and rollback possible.
 

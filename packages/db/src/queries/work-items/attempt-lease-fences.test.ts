@@ -21,7 +21,9 @@ import {
 	workBudgetReservations,
 	workResourceReservations,
 	workInteractions,
+	workInteractionResponses,
 } from "../../schema/work-factory";
+import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
 import {
@@ -74,6 +76,7 @@ async function fixture() {
 			workBudgetReservations,
 			workResourceReservations,
 			workInteractions,
+			workInteractionResponses,
 			organizationMembers,
 		),
 	);
@@ -125,6 +128,132 @@ async function fixture() {
 	});
 	return { db, sqlite };
 }
+
+it("keeps owner-update saving, native delivery and explicit current-session acknowledgment separate before closeout", async () => {
+	const { db } = await fixture();
+	const at = "2026-10-01T00:01:00.000Z";
+	await db
+		.update(workItems)
+		.set({ accountableOwnerType: "user", accountableOwnerId: "owner" });
+	await addWorkItemComment(db, {
+		id: "peer-note",
+		orgId: "org",
+		workItemId: "work",
+		authorType: "user",
+		authorId: "peer",
+		body: "Progress note",
+		createdAt: at,
+	});
+	expect(await db.select().from(workInteractions)).toHaveLength(0);
+	await addWorkItemComment(db, {
+		id: "owner-update",
+		orgId: "org",
+		workItemId: "work",
+		authorType: "user",
+		authorId: "owner",
+		body: "Extend coordination to 00:04 without adding Attempts or budget.",
+		createdAt: at,
+		recordActivity: true,
+	});
+	const [request] = await db.select().from(workInteractions);
+	const [saved] = await db.select().from(workAttemptMessages);
+	expect((await db.select().from(workAttempts))[0]).toMatchObject({
+		version: 2,
+		expiresAt: expiry,
+		heartbeatAt: start,
+	});
+	expect(request).toMatchObject({
+		id: "owner-update",
+		kind: "coordination",
+		targetType: "external_agent",
+		targetId: "agent",
+		status: "open",
+	});
+	expect(saved).toMatchObject({
+		id: request!.id,
+		deliveredAt: null,
+		appliedAt: null,
+	});
+	const close = () =>
+		settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "cancelled",
+			settledAt: at,
+		});
+	await expect(close()).rejects.toMatchObject({ code: "NOT_READY" });
+	const delivered = await appendWorkAttemptSteps(db, {
+		...caller,
+		steps: [],
+		at,
+	});
+	expect(delivered.pending.map((row) => row.id)).toEqual([saved!.id]);
+	await appendWorkAttemptSteps(db, {
+		...caller,
+		steps: [],
+		appliedMessageIds: [saved!.id],
+		at,
+	});
+	await expect(close()).rejects.toMatchObject({ code: "NOT_READY" });
+	// Another session of the same principal cannot acknowledge for this run.
+	await db.insert(workInteractionResponses).values({
+		id: "foreign-ack",
+		orgId: "org",
+		interactionId: request!.id,
+		resolvedRequestVersion: 1,
+		resolutionFence: "foreign",
+		responderType: "external_agent",
+		responderId: "agent",
+		responderSessionId: "other-session",
+		responderExternalSessionKey: "codex:other",
+		body: "Read",
+		responseKind: "coordination_update",
+		respondedAt: at,
+	});
+	await expect(close()).rejects.toMatchObject({ code: "NOT_READY" });
+	await db.update(workInteractions).set({ version: 2 });
+	await db.insert(workInteractionResponses).values({
+		id: "old-ack",
+		orgId: "org",
+		interactionId: request!.id,
+		resolvedRequestVersion: 1,
+		resolutionFence: "old",
+		responderType: "external_agent",
+		responderId: "agent",
+		responderSessionId: caller.sessionId,
+		responderExternalSessionKey: caller.externalSessionKey,
+		body: "Read old version",
+		responseKind: "coordination_update",
+		respondedAt: at,
+	});
+	await expect(close()).rejects.toMatchObject({ code: "NOT_READY" });
+	await db.insert(workInteractionResponses).values({
+		id: "current-ack",
+		orgId: "org",
+		interactionId: request!.id,
+		resolvedRequestVersion: 2,
+		resolutionFence: "current",
+		responderType: "external_agent",
+		responderId: "agent",
+		responderSessionId: caller.sessionId,
+		responderExternalSessionKey: caller.externalSessionKey,
+		body: "Read the extension; no further execution claimed",
+		responseKind: "coordination_update",
+		respondedAt: at,
+	});
+	expect((await close()).attempt.outcome).toBe("cancelled");
+	// Late owner comments must not revive this terminal Attempt or enqueue more work.
+	await addWorkItemComment(db, {
+		id: "late-update",
+		orgId: "org",
+		workItemId: "work",
+		authorType: "user",
+		authorId: "owner",
+		body: "Late note",
+		createdAt: at,
+	});
+	expect(await db.select().from(workInteractions)).toHaveLength(1);
+	expect(await db.select().from(workAttempts)).toHaveLength(1);
+});
 
 describe("Work review on hand-in", () => {
 	const at = "2026-10-01T00:01:00.000Z";
