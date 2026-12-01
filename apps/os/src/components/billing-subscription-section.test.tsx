@@ -57,7 +57,7 @@ describe("the current billing plan", () => {
 			);
 			expect(container.textContent).toContain("Internal account");
 			expect(container.textContent).toContain("Credits are set by Tedix");
-			expect(container.textContent).not.toContain("€");
+			expect(container.textContent).not.toContain("€1,000");
 			expect(container.textContent).not.toContain("Payment method");
 		} finally {
 			await act(async () => root.unmount());
@@ -110,7 +110,11 @@ describe("the current billing plan", () => {
 					</QueryClientProvider>,
 				);
 			});
-			for (let i = 0; i < 50 && !container.textContent?.includes("€"); i++) {
+			for (
+				let i = 0;
+				i < 50 && !container.textContent?.includes("organization fee");
+				i++
+			) {
 				await act(
 					async () => new Promise((resolve) => setTimeout(resolve, 10)),
 				);

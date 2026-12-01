@@ -538,6 +538,21 @@ const BillingOverviewFieldsSchema = z.object({
 			),
 	}),
 	plan: BillingPlanSchema,
+	/** Active managed agents billed this period at the plan's per-agent price. */
+	agents: z.object({
+		activeCount: z.number().int().nonnegative(),
+		unitPriceMicros: z.number().int().nonnegative(),
+		amountMicros: z.number().int().nonnegative(),
+		currency: z.literal("eur"),
+		items: z.array(
+			z.object({
+				kind: z.enum(["tedi", "external_agent"]),
+				id: z.string(),
+				name: z.string(),
+				lastActivityAt: z.string(),
+			}),
+		),
+	}),
 	credits: BillingCreditsSchema,
 	admission: z.object({
 		available: z.boolean(),

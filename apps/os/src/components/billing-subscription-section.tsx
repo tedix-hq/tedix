@@ -160,6 +160,7 @@ export function SubscriptionSection({
 					)}
 					{testMode && <Text tone="secondary">Billing is in test mode.</Text>}
 				</BillingCard>
+				<ActiveAgentsCard agents={overview.agents} />
 				{!hasContract && (
 					<BillingCard title="Plans" bodyClassName="grid gap-3">
 						{plans.isPending ? (
@@ -218,6 +219,51 @@ export function SubscriptionSection({
 				/>
 			)}
 		</div>
+	);
+}
+
+function ActiveAgentsCard({ agents }: { agents: BillingOverview["agents"] }) {
+	const agentWord = agents.activeCount === 1 ? "agent" : "agents";
+	return (
+		<BillingCard
+			title="Active agents this period"
+			description="Each tedi or registered external agent with a run or tool call in this period is billed at the plan's agent price."
+			bodyClassName="grid gap-3 p-0"
+		>
+			<div className="grid gap-1 px-4 pt-3">
+				<Text weight="medium">
+					{agents.activeCount} {agentWord}
+					{agents.unitPriceMicros > 0 &&
+						` × ${formatBillingAmount(agents.unitPriceMicros, agents.currency)} = ${formatBillingAmount(agents.amountMicros, agents.currency)}`}
+				</Text>
+				{agents.unitPriceMicros === 0 && (
+					<Text tone="secondary">
+						The plan does not set an agent price yet.
+					</Text>
+				)}
+			</div>
+			<BillingDataTable
+				data={agents.items}
+				rowKey="id"
+				emptyTitle="No agents were active this period."
+				columns={[
+					{
+						header: "Agent",
+						accessor: (agent) => agent.name,
+					},
+					{
+						header: "Kind",
+						accessor: (agent) =>
+							agent.kind === "tedi" ? "Tedi" : "External agent",
+					},
+					{
+						header: "Last activity",
+						align: "right",
+						accessor: (agent) => formatResetDate(agent.lastActivityAt, true),
+					},
+				]}
+			/>
+		</BillingCard>
 	);
 }
 

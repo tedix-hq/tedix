@@ -279,6 +279,32 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 			hasStripeCustomer: false,
 		},
 		plan: CURRENT_CREDIT_PLAN,
+		agents: {
+			activeCount: 3,
+			unitPriceMicros: 15_000_000,
+			amountMicros: 45_000_000,
+			currency: "eur" as const,
+			items: [
+				{
+					kind: "tedi" as const,
+					id: "tedi-fixture-1",
+					name: "Research",
+					lastActivityAt: "2026-08-18T09:30:00.000Z",
+				},
+				{
+					kind: "tedi" as const,
+					id: "tedi-fixture-2",
+					name: "Ops",
+					lastActivityAt: "2026-08-15T14:05:00.000Z",
+				},
+				{
+					kind: "external_agent" as const,
+					id: "ext-fixture-1",
+					name: "Devin local",
+					lastActivityAt: "2026-08-11T07:45:00.000Z",
+				},
+			],
+		},
 		credits: structuredClone(creditUsage),
 		admission: {
 			available: true,

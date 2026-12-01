@@ -55,6 +55,11 @@ import {
 	setCreditCaps,
 	setPayAsYouGo,
 } from "@tedix/db/queries/billing/credit-pool";
+import {
+	activeAgentsAmountMicros,
+	getPlanAgentPricing,
+	listActiveBillingAgents,
+} from "@tedix/db/queries/billing/active-agents";
 import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
 import {
 	correctBillingAccountPeriod,
@@ -797,14 +802,21 @@ const getOverviewContract = os.getOverview
 		}
 		const now = new Date().toISOString();
 		const snapshot = await requireCreditPool(context, organizationId, now);
-		const [credits, workstationCostCoverage] = await Promise.all([
-			readBillingCredits(context, organizationId, snapshot),
-			getWorkstationCostCoverage(context.db, {
-				organizationId,
-				periodStart: snapshot.periodStart,
-				periodEnd: snapshot.periodEnd,
-			}),
-		]);
+		const [credits, workstationCostCoverage, agentItems, agentPricing] =
+			await Promise.all([
+				readBillingCredits(context, organizationId, snapshot),
+				getWorkstationCostCoverage(context.db, {
+					organizationId,
+					periodStart: snapshot.periodStart,
+					periodEnd: snapshot.periodEnd,
+				}),
+				listActiveBillingAgents(context.db, {
+					organizationId,
+					periodStart: snapshot.periodStart,
+					periodEnd: snapshot.periodEnd,
+				}),
+				getPlanAgentPricing(context.db, snapshot.planVersionId),
+			]);
 		// Same rule as the admission gate, asked about one typical turn.
 		const blockingReason = creditRefusalReason(snapshot, {
 			now,
@@ -834,6 +846,13 @@ const getOverviewContract = os.getOverview
 				priceMicros: snapshot.planPriceMicros,
 				currency: "eur" as const,
 				includedCredits: snapshot.includedCredits,
+			},
+			agents: {
+				activeCount: agentItems.length,
+				unitPriceMicros: agentPricing.activeAgentMicros,
+				amountMicros: activeAgentsAmountMicros(agentItems.length, agentPricing),
+				currency: "eur" as const,
+				items: agentItems,
 			},
 			credits,
 			admission: {

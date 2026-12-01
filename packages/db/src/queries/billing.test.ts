@@ -1,6 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
+import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { skillRuns } from "../schema/cognitive";
+import {
+	externalAgentAttributions,
+	externalAgentPrincipals,
+} from "../schema/external-agent-identity";
+import { tediCallCosts } from "../schema/tedis";
 import {
 	billingAccounts,
 	billingCreditCaps,
@@ -66,6 +73,11 @@ import {
 	markStripeWebhookEventFailed,
 	markStripeWebhookEventProcessed,
 } from "./billing/stripe-webhooks";
+import {
+	activeAgentsAmountMicros,
+	getPlanAgentPricing,
+	listActiveBillingAgents,
+} from "./billing/active-agents";
 
 const PERIOD_START = "2026-07-01T00:00:00.000Z";
 const PERIOD_END = "2026-08-01T00:00:00.000Z";
@@ -89,7 +101,9 @@ function setup(onPrepare?: (query: string) => void) {
 		);
 		CREATE TABLE tedis (
 			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL
+			organization_id TEXT NOT NULL,
+			name TEXT,
+			display_name TEXT
 		);
 		CREATE TABLE audit_events (
 			id TEXT PRIMARY KEY,
@@ -145,8 +159,17 @@ function setup(onPrepare?: (query: string) => void) {
 		billingCreditMeterOutbox,
 		stripeWebhookEvents,
 		billingProviderReconciliations,
+		kernelRuntimeRuns,
+		tediCallCosts,
+		externalAgentPrincipals,
 	]) {
 		for (const statement of tableDdl(table)) sqlite.exec(statement);
+	}
+	// Parents not in this fixture (skill_entries, external_agent_sessions,
+	// work_items): create the children without their foreign keys.
+	for (const table of [skillRuns, externalAgentAttributions]) {
+		for (const statement of tableDdl(table, { foreignKeys: false }))
+			sqlite.exec(statement);
 	}
 	const now = "2026-07-27T12:00:00.000Z";
 	sqlite.prepare(`INSERT INTO organizations (id) VALUES (?)`).run("org-1");
@@ -389,7 +412,7 @@ describe("organization credit pool", () => {
 			groups: [
 				{
 					key: "member-1",
-					kind: "code_run" as const,
+					kind: "ai" as const,
 					tediId: null,
 					userId: "user-1",
 					periodStart: before!.periodStart,
@@ -1631,6 +1654,184 @@ describe("billing reservation query budgets", () => {
 			{ id: "live", status: "reserved" },
 			{ id: "settled", status: "settled" },
 		]);
+		sqlite.close();
+	});
+});
+
+describe("active billing agents", () => {
+	function kernelRun(
+		sqlite: DatabaseSync,
+		input: {
+			id: string;
+			org?: string;
+			tediId?: string;
+			targetTediId?: string;
+			createdAt: string;
+		},
+	) {
+		const metadata = input.targetTediId
+			? JSON.stringify({
+					homeDelegation: {
+						workOrder: { targetTediId: input.targetTediId },
+					},
+				})
+			: "{}";
+		sqlite
+			.prepare(
+				`INSERT INTO kernel_runtime_runs (
+					id, organization_id, conversation_id, delegated_tedi_id,
+					metadata, created_at, updated_at
+				) VALUES (?, ?, 'conv-' || ?, ?, ?, ?, ?)`,
+			)
+			.run(
+				input.id,
+				input.org ?? "org-1",
+				input.id,
+				input.tediId ?? null,
+				metadata,
+				input.createdAt,
+				input.createdAt,
+			);
+	}
+
+	it("counts a tedi or registered external agent with activity in the period", async () => {
+		const { db, sqlite } = setup();
+		sqlite
+			.prepare(
+				`INSERT INTO tedis (id, organization_id, name, display_name)
+				 VALUES ('tedi-2','org-1','research','Research'),('tedi-3','org-1','idle','Idle Tedi')`,
+			)
+			.run();
+		sqlite
+			.prepare(
+				`INSERT INTO external_agent_principals (
+					id, organization_id, key, display_name, credential_binding_type,
+					credential_binding_id, created_by_type, created_by_id,
+					metadata, created_at, updated_at
+				) VALUES ('ext-1','org-1','devin-local','Devin local','api_key',
+					'cred-1','user','u-1','{}','2026-06-01T00:00:00.000Z',
+					'2026-06-01T00:00:00.000Z'),
+				('ext-2','org-1','codex-idle','Codex idle','api_key','cred-2','user',
+					'u-1','{}','2026-06-01T00:00:00.000Z','2026-06-01T00:00:00.000Z')`,
+			)
+			.run();
+
+		// tedi-1: a delegated run and a gateway call inside the period.
+		kernelRun(sqlite, {
+			id: "run-t1",
+			tediId: "tedi-1",
+			createdAt: "2026-07-10T09:00:00.000Z",
+		});
+		sqlite
+			.prepare(
+				`INSERT INTO tedi_call_costs (
+					id, tedi_id, org_id, gateway_log_id, gateway_id, snapshot_at,
+					model, session_type, source
+				) VALUES ('cost-t1','tedi-1','org-1','log-1','gw','2026-07-11T10:00:00.000Z','gpt-5.6-terra','tedi','ai-gateway-log')`,
+			)
+			.run();
+		// tedi-2: a home-delegation run (metadata target) plus a skill run whose
+		// started_at is stored in the `YYYY-MM-DD HH:MM:SS` format.
+		kernelRun(sqlite, {
+			id: "run-t2",
+			targetTediId: "tedi-2",
+			createdAt: "2026-07-20T09:00:00.000Z",
+		});
+		sqlite
+			.prepare(
+				`INSERT INTO skill_runs (
+					id, organization_id, skill_id, tedi_id, workflow_instance_id,
+					runtime_environment, status, started_at
+				) VALUES ('skill-t2','org-1','skill-1','tedi-2','wf-1','production',
+					'completed','2026-07-12 09:00:00')`,
+			)
+			.run();
+		// tedi-3: only activity before the period — idle.
+		kernelRun(sqlite, {
+			id: "run-t3",
+			tediId: "tedi-3",
+			createdAt: "2026-06-15T09:00:00.000Z",
+		});
+		// ext-1: a verified mcp_execution tool call in the period; ext-2 idle.
+		sqlite
+			.prepare(
+				`INSERT INTO external_agent_attributions (
+					id, organization_id, principal_id, session_id, target_type,
+					target_id, role, work_item_id, metadata, occurred_at
+				) VALUES ('attr-1','org-1','ext-1','sess-1','mcp_execution',
+					'exec-1','executor',NULL,'{}','2026-07-15T12:00:00.000Z'),
+				('attr-2','org-1','ext-2','sess-2','mcp_execution','exec-2','executor',
+					NULL,'{}','2026-08-05T12:00:00.000Z')`,
+			)
+			.run();
+		// Another organization's agent must not leak into org-1's count.
+		sqlite.prepare(`INSERT INTO organizations (id) VALUES ('org-2')`).run();
+		sqlite
+			.prepare(
+				`INSERT INTO tedis (id, organization_id) VALUES ('tedi-9','org-2')`,
+			)
+			.run();
+		kernelRun(sqlite, {
+			id: "run-org2",
+			org: "org-2",
+			tediId: "tedi-9",
+			createdAt: "2026-07-10T09:00:00.000Z",
+		});
+
+		const agents = await listActiveBillingAgents(db, {
+			organizationId: "org-1",
+			periodStart: PERIOD_START,
+			periodEnd: PERIOD_END,
+		});
+		expect(agents).toHaveLength(3);
+		expect(agents.map((agent) => agent.id)).toEqual([
+			"ext-1",
+			"tedi-2",
+			"tedi-1",
+		]);
+		expect(agents.find((agent) => agent.id === "ext-1")).toMatchObject({
+			kind: "external_agent",
+			name: "Devin local",
+		});
+		expect(agents.find((agent) => agent.id === "tedi-2")).toMatchObject({
+			kind: "tedi",
+			name: "Research",
+			lastActivityAt: "2026-07-20T09:00:00.000Z",
+		});
+		sqlite.close();
+	});
+
+	it("reads the plan's agent pricing from metadata.pricing, defaulting to unpriced", async () => {
+		const { db, sqlite } = setup();
+		expect(await getPlanAgentPricing(db, "growth-v1")).toEqual({
+			activeAgentMicros: 0,
+			activeAgentVolume: null,
+		});
+		sqlite
+			.prepare(
+				`UPDATE billing_plan_versions
+				 SET metadata='{"pricing":{"activeAgentMicros":15000000}}'
+				 WHERE id='growth-v1'`,
+			)
+			.run();
+		expect(await getPlanAgentPricing(db, "growth-v1")).toEqual({
+			activeAgentMicros: 15_000_000,
+			activeAgentVolume: null,
+		});
+		sqlite
+			.prepare(
+				`UPDATE billing_plan_versions
+				 SET metadata='{"pricing":{"activeAgentMicros":15000000,"activeAgentVolume":{"aboveAgents":100,"micros":12000000}}}'
+				 WHERE id='growth-v1'`,
+			)
+			.run();
+		const pricing = await getPlanAgentPricing(db, "growth-v1");
+		expect(pricing.activeAgentVolume).toEqual({
+			aboveAgents: 100,
+			micros: 12_000_000,
+		});
+		expect(activeAgentsAmountMicros(3, pricing)).toBe(45_000_000);
+		expect(activeAgentsAmountMicros(102, pricing)).toBe(1_524_000_000);
 		sqlite.close();
 	});
 });

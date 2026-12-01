@@ -8,6 +8,10 @@ const storage = vi.hoisted(() => ({
 	snapshot: vi.fn(),
 	tedis: vi.fn(),
 	members: vi.fn(),
+	agents: vi.fn(),
+	agentPrice: vi.fn(),
+	entitlement: vi.fn(),
+	metersRollup: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/billing/dashboard", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/dashboard")>()),
@@ -18,6 +22,21 @@ vi.mock("@tedix/db/queries/billing/provider-usage", async (original) => ({
 		typeof import("@tedix/db/queries/billing/provider-usage")
 	>()),
 	getWorkstationCostCoverage: storage.coverage,
+}));
+vi.mock("@tedix/db/queries/billing/active-agents", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/billing/active-agents")
+	>()),
+	listActiveBillingAgents: storage.agents,
+	getPlanAgentPricing: storage.agentPrice,
+}));
+vi.mock("@tedix/db/queries/billing/plans", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/billing/plans")>()),
+	getBillingEntitlement: storage.entitlement,
+}));
+vi.mock("@tedix/db/queries/billing/meters", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/billing/meters")>()),
+	getOrgMeterRollup: storage.metersRollup,
 }));
 vi.mock("@tedix/db/queries/billing/credit-pool", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/credit-pool")>()),
@@ -128,6 +147,26 @@ describe("credits and workstation coverage in the billing overview", () => {
 			memberCap: null,
 			memberUsedCredits: 0,
 		});
+		storage.agents.mockResolvedValue([
+			{
+				kind: "tedi",
+				id: "tedi-1",
+				name: "Research",
+				lastActivityAt: "2026-09-18T00:00:00.000Z",
+			},
+			{
+				kind: "external_agent",
+				id: "ext-1",
+				name: "Devin local",
+				lastActivityAt: "2026-09-17T00:00:00.000Z",
+			},
+		]);
+		storage.agentPrice.mockResolvedValue({
+			activeAgentMicros: 15_000_000,
+			activeAgentVolume: null,
+		});
+		storage.entitlement.mockResolvedValue(null);
+		storage.metersRollup.mockResolvedValue({ meters: [] });
 		storage.tedis.mockResolvedValue([{ id: "tedi-1", name: "Research" }]);
 		storage.members.mockResolvedValue([
 			{
@@ -186,6 +225,35 @@ describe("credits and workstation coverage in the billing overview", () => {
 			currency: "eur",
 			includedCredits: 15_000,
 		});
+		expect(result.agents).toEqual({
+			activeCount: 2,
+			unitPriceMicros: 15_000_000,
+			amountMicros: 30_000_000,
+			currency: "eur",
+			items: [
+				{
+					kind: "tedi",
+					id: "tedi-1",
+					name: "Research",
+					lastActivityAt: "2026-09-18T00:00:00.000Z",
+				},
+				{
+					kind: "external_agent",
+					id: "ext-1",
+					name: "Devin local",
+					lastActivityAt: "2026-09-17T00:00:00.000Z",
+				},
+			],
+		});
+		expect(storage.agents).toHaveBeenCalledExactlyOnceWith(ctx.db, {
+			organizationId: org,
+			periodStart: coverage.periodStart,
+			periodEnd: coverage.periodEnd,
+		});
+		expect(storage.agentPrice).toHaveBeenCalledExactlyOnceWith(
+			ctx.db,
+			"growth-credits-v1",
+		);
 		expect(result.credits).toMatchObject({
 			includedCredits: 15_000,
 			usedCredits: 12_000,
