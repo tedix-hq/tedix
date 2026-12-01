@@ -18,6 +18,10 @@
  * run id is not needed to address it.
  */
 
+import {
+	buildTaskApprovalInputRequest,
+	taskApprovalInputKey,
+} from "@tedix/mcp-shared/task-approval-input";
 import { McpTaskError, type McpTaskState } from "@tedix/mcp-shared/tasks";
 import { callApiRpc } from "../lib/rpc";
 import { contentFreeMcpException, createMcpLogger } from "../log";
@@ -182,11 +186,11 @@ export async function linkOsGadgetTask(
 /**
  * Project one execution receipt to MCP task state.
  *
- * Pending (queued / awaiting_approval / running) → `working` with a status
- * note; terminal (completed / failed / canceled / denied) → terminal with the
- * receipt inlined, mirroring how the tedi-run branch inlines its final result.
- * Approvals never flow through tasks/update — the awaiting_approval note
- * points at permissions_list_open / permissions_respond.
+ * Pending (queued / running) → `working` with a status note;
+ * awaiting_approval → `input_required` with one `approval:<id>` form request
+ * for the parked approval, answered with tasks/update; terminal (completed /
+ * failed / canceled / denied) → terminal with the receipt inlined, mirroring
+ * how the tedi-run branch inlines its final result.
  */
 export function osGadgetExecutionToTaskState(
 	taskId: string,
@@ -247,13 +251,33 @@ export function osGadgetExecutionToTaskState(
 	if (status === "canceled" || status === "cancelled") {
 		return { ...base, status: "cancelled", result: { execution } };
 	}
-	// queued / awaiting_approval / running — and, defensively, any future
-	// non-terminal status — keep the poll alive with a phase note.
+	const lineage = isRecord(execution.lineage) ? execution.lineage : null;
+	const approvalRequestId =
+		typeof lineage?.approvalRequestId === "string"
+			? lineage.approvalRequestId
+			: "";
+	if (status === "awaiting_approval" && approvalRequestId) {
+		return {
+			...base,
+			status: "input_required",
+			statusMessage:
+				"The app run is waiting on approval. Answer its inputRequests entry with tasks/update (decision approve or reject).",
+			pollIntervalMs: OS_GADGET_TASK_POLL_INTERVAL_MS,
+			inputRequests: {
+				[taskApprovalInputKey(approvalRequestId)]:
+					buildTaskApprovalInputRequest(
+						"A Tedix app run is waiting for your approval before it starts. Approve or reject it.",
+					),
+			},
+		};
+	}
+	// queued / running — and, defensively, any future non-terminal status —
+	// keep the poll alive with a phase note.
 	const statusMessage =
 		status === "queued"
 			? "App execution admitted; the governed skill run is queued for dispatch."
 			: status === "awaiting_approval"
-				? "The governed skill run is awaiting approval. List pending approvals with permissions_list_open and resolve them with permissions_respond — approvals do not flow through tasks/update."
+				? "The governed skill run is awaiting approval."
 				: status === "running"
 					? "The governed skill run is executing."
 					: `App execution is pending (status: ${status || "unknown"}).`;

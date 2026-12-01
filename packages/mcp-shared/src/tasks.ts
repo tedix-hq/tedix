@@ -1,4 +1,8 @@
 import {
+	buildTaskApprovalInputRequest,
+	taskApprovalInputKey,
+} from "./task-approval-input";
+import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
 	MCP_TASKS_EXTENSION,
 } from "./protocol";
@@ -249,15 +253,15 @@ export function runEventsToTaskState(
 	} else if (status === "input_required") {
 		state.pollIntervalMs = TEDI_RUN_TASK_POLL_INTERVAL_MS;
 		state.statusMessage =
-			"Tedi run is waiting on a runtime approval. Approvals are durable — resolve via permissions_list_open + permissions_respond (requires tedi:permissions.write), not tasks/update.";
-		state.inputRequests = {
-			approval: {
-				runId: taskId,
-				approvalRequestIds: pendingApprovalIds,
-				listWith: "permissions_list_open",
-				respondWith: "permissions_respond",
-			},
-		};
+			"Tedi run is waiting on approval. Answer each inputRequests entry with tasks/update (decision approve or reject).";
+		state.inputRequests = Object.fromEntries(
+			pendingApprovalIds.map((approvalId) => [
+				taskApprovalInputKey(approvalId),
+				buildTaskApprovalInputRequest(
+					"A tedi run is waiting for your approval before it continues. Approve or reject it.",
+				),
+			]),
+		);
 	} else {
 		const result: Record<string, unknown> = {
 			runId: taskId,

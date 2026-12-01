@@ -53,6 +53,10 @@ import {
 	OS_GADGET_RUN_ENDPOINT,
 } from "./os-gadget-task";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	requireTaskApprovalAnswer,
+	submitTaskApprovalAnswer,
+} from "./task-approval-answer";
 
 const TEDI_TASK_PREFIX = "tedi:";
 const GRAPH_GDS_TASK_PREFIX = "graph-gds-";
@@ -442,6 +446,30 @@ export function buildAggregateTaskHandlers(
 		return eventsFromApi(data);
 	}
 
+	/** Record a person's answer to a tedi approval the task is waiting on. */
+	async function resolveTediApproval(
+		taskId: string,
+		state: McpTaskState,
+		inputResponses: Record<string, unknown>,
+	): Promise<void> {
+		const { approvalId, answer } = requireTaskApprovalAnswer(
+			taskId,
+			state,
+			inputResponses,
+		);
+		await submitTaskApprovalAnswer(
+			input,
+			taskId,
+			"tediApprovals/resolve",
+			{
+				id: approvalId,
+				status: answer.decision === "approve" ? "approved" : "rejected",
+				...(answer.note ? { resolution: answer.note } : {}),
+			},
+			{ approvalRequestId: approvalId },
+		);
+	}
+
 	return {
 		async get({ taskId }) {
 			if (isGenericTaskId(taskId)) {
@@ -528,15 +556,13 @@ export function buildAggregateTaskHandlers(
 				return undefined;
 			}
 			if (isOsGadgetTaskId(taskId)) {
-				throw new McpTaskError(
-					-32_000,
-					"App-run approvals do not flow through tasks/update. List pending approvals with permissions_list_open and resolve them with permissions_respond.",
-					{
-						taskId,
-						listWith: "permissions_list_open",
-						respondWith: "permissions_respond",
-					},
-				);
+				const state = await getOsGadgetTaskState({
+					env,
+					organizationId,
+					taskId,
+				});
+				await resolveTediApproval(taskId, state, updateInput.inputResponses);
+				return undefined;
 			}
 			if (isGraphGdsTaskId(taskId)) {
 				throw new McpTaskError(
@@ -550,15 +576,14 @@ export function buildAggregateTaskHandlers(
 				if (includeHomeSurface) return home.update(updateInput);
 				throw McpTaskError.notFound(taskId);
 			}
-			throw new McpTaskError(
-				-32_000,
-				"Tedi runtime approvals do not flow through tasks/update. List pending approvals with permissions_list_open and resolve them with permissions_respond (requires the tedi:permissions.write scope).",
-				{
-					taskId,
-					listWith: "permissions_list_open",
-					respondWith: "permissions_respond",
-				},
+			const events = await readTediRunEvents(taskId, tedi.tediId, tedi.runId);
+			if (events.length === 0) throw McpTaskError.notFound(taskId);
+			await resolveTediApproval(
+				taskId,
+				runEventsToTaskState(tedi.runId, events),
+				updateInput.inputResponses,
 			);
+			return undefined;
 		},
 
 		async cancel({ taskId }) {

@@ -209,19 +209,18 @@ describe("homeRunToTaskState — status mapping", () => {
 		});
 	});
 
-	it("requires_approval directs the caller to the durable approval tools", () => {
+	it("asks for a waiting approval as an elicitation form keyed by its approval id", () => {
 		const state = homeRunToTaskState(
-			makeRun({ status: "requires_approval" }) as Parameters<
-				typeof homeRunToTaskState
-			>[0],
+			makeRun({
+				status: "requires_approval",
+				metadata: { approvalRequestId: "apr_1" },
+			}) as Parameters<typeof homeRunToTaskState>[0],
 		);
 		expect(state.status).toBe("input_required");
 		expect(state.inputRequests).toMatchObject({
-			approval: {
-				homeRunId: "run_1",
-				approveWith: "respond_home_approval",
-				rejectWith: "respond_home_approval",
-				planOnlyApproveWith: "approve_home_plan",
+			"approval:apr_1": {
+				method: "elicitation/create",
+				params: { mode: "form", requestedSchema: { required: ["decision"] } },
 			},
 		});
 	});
@@ -331,22 +330,90 @@ describe("buildHomeTaskHandlers — cancel", () => {
 });
 
 describe("buildHomeTaskHandlers — update", () => {
-	it("rejects tasks/update and directs callers to the durable approval tools", async () => {
-		const { env, fetchMock } = makeEnv(async () => okRunResponse(makeRun()));
-		const handlers = buildHomeTaskHandlers({ env, organizationId: ORG_ID });
-		const error = await handlers
-			.update({ taskId: "run_1", inputResponses: { approved: true } })
-			.then(() => undefined)
-			.catch((e: unknown) => e);
-		expect(fetchMock).not.toHaveBeenCalled();
-		expect(error).toBeInstanceOf(McpTaskError);
-		expect((error as McpTaskError).code).toBe(-32_000);
-		expect((error as McpTaskError).message).toContain("respond_home_approval");
-		expect((error as McpTaskError).data).toMatchObject({
-			taskId: "run_1",
-			approveWith: "respond_home_approval",
-			rejectWith: "respond_home_approval",
-			planOnlyApproveWith: "approve_home_plan",
+	const PERSON = {
+		authType: "oauth" as const,
+		userId: "user_1",
+		scopes: ["mcp:memory.admin"],
+	};
+	const ANSWER = {
+		"approval:apr_1": { action: "accept", content: { decision: "approve" } },
+	};
+	const waiting = () =>
+		okRunResponse(
+			makeRun({
+				status: "requires_approval",
+				metadata: { approvalRequestId: "apr_1" },
+			}),
+		);
+
+	it("records a person's answer through kernelRuntime/respondApproval with their credential", async () => {
+		const { env, fetchMock } = makeEnv(async (request) =>
+			request.url.endsWith("/readRun")
+				? waiting()
+				: okRunResponse(makeRun({ status: "running" })),
+		);
+		const handlers = buildHomeTaskHandlers({
+			env,
+			organizationId: ORG_ID,
+			callerIdentity: PERSON,
+			bearerToken: "person-token",
 		});
+		await handlers.update({
+			taskId: "run_1",
+			inputResponses: {
+				"approval:apr_1": {
+					action: "accept",
+					content: { decision: "reject", note: "Not now" },
+				},
+			},
+		});
+		const respond = fetchMock.mock.calls[1]?.[0] as Request;
+		expect(respond.url).toBe("https://api/rpc/kernelRuntime/respondApproval");
+		expect(respond.headers.get("X-Forwarded-Authorization")).toBe(
+			"Bearer person-token",
+		);
+		expect(respond.headers.get("X-Tedix-Caller-Type")).toBe("mcp-edge-user");
+		expect(await respond.json()).toEqual({
+			json: { runId: "run_1", decision: "reject", note: "Not now" },
+		});
+	});
+
+	it.each([
+		["an agent", { ...PERSON, externalAgentPrincipalId: "agent_1" }],
+		["a tedi", { ...PERSON, authType: "tedi" as const, tediId: "tedi_1" }],
+		["a person without the approval scope", { ...PERSON, scopes: [] }],
+	])("refuses %s before recording anything", async (_label, callerIdentity) => {
+		const { env, fetchMock } = makeEnv(async () => waiting());
+		const handlers = buildHomeTaskHandlers({
+			env,
+			organizationId: ORG_ID,
+			callerIdentity,
+			bearerToken: "token",
+		});
+		await expect(
+			handlers.update({ taskId: "run_1", inputResponses: ANSWER }),
+		).rejects.toMatchObject({ code: -32_000 });
+		expect(fetchMock).toHaveBeenCalledOnce();
+	});
+
+	it("refuses an answer for an approval that is no longer pending", async () => {
+		const { env, fetchMock } = makeEnv(async () =>
+			okRunResponse(
+				makeRun({
+					status: "requires_approval",
+					metadata: { approvalRequestId: "apr_2" },
+				}),
+			),
+		);
+		const handlers = buildHomeTaskHandlers({
+			env,
+			organizationId: ORG_ID,
+			callerIdentity: PERSON,
+			bearerToken: "token",
+		});
+		await expect(
+			handlers.update({ taskId: "run_1", inputResponses: ANSWER }),
+		).rejects.toMatchObject({ code: -32_602 });
+		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 });

@@ -339,15 +339,46 @@ describe("aggregate task handlers — tedi-run routing", () => {
 		expect(state.status).toBe("completed");
 	});
 
-	it("tedi-run update directs to the durable approval tools (not tasks/update)", async () => {
-		stubFetch(() => jsonResponse({ json: {} }));
+	it("records a person's tedi-run approval answer through tediApprovals/resolve", async () => {
+		const calls = stubFetch((url) =>
+			url.includes("cognitiveRuntime/listEvents")
+				? jsonResponse({
+						json: {
+							events: [
+								{
+									kind: "approval.requested",
+									runId: "run-1",
+									approvalRequestId: "apr-1",
+									createdAt: "2026-06-14T00:00:00Z",
+								},
+							],
+						},
+					})
+				: jsonResponse({ json: { id: "apr-1", status: "approved" } }),
+		);
 		const handlers = buildAggregateTaskHandlers({
 			env: ENV,
 			organizationId: "org-1",
+			callerIdentity: {
+				authType: "oauth",
+				userId: "user-1",
+				scopes: ["mcp:tedis.write"],
+			},
+			bearerToken: "user-token",
 		});
-		await expect(
-			handlers.update({ taskId: "tedi:t:run-1", inputResponses: {} }),
-		).rejects.toMatchObject({ data: { respondWith: "permissions_respond" } });
+		const state = await handlers.get({ taskId: "tedi:t:run-1" });
+		expect(Object.keys(state.inputRequests ?? {})).toEqual(["approval:apr-1"]);
+		await handlers.update({
+			taskId: "tedi:t:run-1",
+			inputResponses: {
+				"approval:apr-1": {
+					action: "accept",
+					content: { decision: "approve" },
+				},
+			},
+		});
+		expect(calls.at(-1)?.url).toContain("tediApprovals/resolve");
+		expect(calls.at(-1)?.body).toEqual({ id: "apr-1", status: "approved" });
 	});
 });
 

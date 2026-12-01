@@ -398,22 +398,24 @@ describe("aggregate tasks/get — os-gadget routing", () => {
 		expect(state.pollIntervalMs).toBe(2_500);
 	});
 
-	it("routes awaiting_approval to permissions_respond, never tasks/update", async () => {
+	it("asks for a parked app-run approval as an input_required form", async () => {
 		routingSnapshot();
 		stubFetch(() =>
 			jsonResponse({
 				json: {
 					execution: execution({
 						status: "awaiting_approval",
-						lineage: { runId: "run-1" },
+						lineage: { approvalRequestId: "apr-1" },
 					}),
 				},
 			}),
 		);
 
 		const state = await handlers().get({ taskId: TASK_ID });
-		expect(state.status).toBe("working");
-		expect(state.statusMessage).toContain("permissions_respond");
+		expect(state.status).toBe("input_required");
+		expect(state.inputRequests).toMatchObject({
+			"approval:apr-1": { method: "elicitation/create" },
+		});
 	});
 
 	it("inlines the receipt on a completed run", async () => {
@@ -524,13 +526,35 @@ describe("aggregate tasks/get — os-gadget routing", () => {
 		});
 	});
 
-	it("rejects tasks/update — approvals flow through permissions_respond", async () => {
-		await expect(
-			handlers().update({ taskId: TASK_ID, inputResponses: {} }),
-		).rejects.toMatchObject({
-			code: -32_000,
-			data: { respondWith: "permissions_respond" },
+	it("records a person's answer to a parked app-run approval", async () => {
+		routingSnapshot();
+		const calls = stubFetch((url) =>
+			url.includes("tediApprovals/resolve")
+				? jsonResponse({ json: { id: "apr-1", status: "rejected" } })
+				: jsonResponse({
+						json: {
+							execution: execution({
+								status: "awaiting_approval",
+								lineage: { approvalRequestId: "apr-1" },
+							}),
+						},
+					}),
+		);
+		await buildAggregateTaskHandlers({
+			env: ENV,
+			organizationId: "org_1",
+			callerIdentity: {
+				authType: "user",
+				userId: "user_1",
+				scopes: ["mcp:tedis.write"],
+			},
+			bearerToken: "user-token",
+		}).update({
+			taskId: TASK_ID,
+			inputResponses: { "approval:apr-1": { action: "decline" } },
 		});
+		expect(calls.at(-1)?.url).toContain("tediApprovals/resolve");
+		expect(calls.at(-1)?.body).toEqual({ id: "apr-1", status: "rejected" });
 	});
 
 	it("rejects tasks/cancel — receipts settle from run evidence", async () => {

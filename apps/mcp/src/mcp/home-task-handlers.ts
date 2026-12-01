@@ -15,9 +15,11 @@
  *    `X-Tedix-Org-Id` headers; `kernelRuntime.readRun` / `kernelRuntime.cancelRun`
  *    scope every query by that org server-side, so a task id from another org
  *    is indistinguishable from a missing one → `Task not found`.
- *  - Approvals stay on the durable approval path: `tasks/update` returns a
- *    structured error directing callers to `respond_home_approval`, with
- *    `approve_home_plan` reserved for proposed-plan assignment approval.
+ *  - A run waiting on approval is `input_required` with one `approval:<id>`
+ *    form request. A person answers it with `tasks/update`, which records the
+ *    decision through `kernelRuntime.respondApproval` (the same endpoint as
+ *    `respond_home_approval`) under their forwarded credential. Agents keep
+ *    the governed `respond_home_approval` tool.
  */
 
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
@@ -28,8 +30,17 @@ import {
 	type McpTaskState,
 	type McpTaskStatus,
 } from "@tedix/mcp-shared/tasks";
+import {
+	buildTaskApprovalInputRequest,
+	taskApprovalInputKey,
+} from "@tedix/mcp-shared/task-approval-input";
 import { callApiRpc } from "../lib/rpc";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { CallerIdentity } from "./caller-identity";
+import {
+	requireTaskApprovalAnswer,
+	submitTaskApprovalAnswer,
+} from "./task-approval-answer";
 
 /** Home run status (D1 `kernel_runtime_runs`) → MCP task status. */
 const HOME_RUN_TASK_STATUS: Record<string, McpTaskStatus> = {
@@ -63,6 +74,10 @@ export interface BuildHomeTaskHandlersInput {
 	organizationId: string;
 	/** Verified caller scopes delegated across the service-binding hop. */
 	callerScopes?: readonly string[];
+	/** Verified caller; only a person may answer an approval via tasks/update. */
+	callerIdentity?: CallerIdentity;
+	/** The person's bearer, forwarded when they answer an approval. */
+	bearerToken?: string;
 }
 
 /**
@@ -129,6 +144,21 @@ function extractRun(data: unknown): HomeRun | undefined {
 }
 
 /**
+ * The approval a waiting Home run asks about. Approval-backed waits carry
+ * `metadata.approvalRequestId`; plan and delegation holds are decided on the
+ * run itself, so the run id names them.
+ */
+function homeRunApprovalId(
+	run: HomeRun,
+	metadata: Record<string, unknown>,
+): string {
+	const approvalRequestId = metadata.approvalRequestId;
+	return typeof approvalRequestId === "string" && approvalRequestId
+		? approvalRequestId
+		: `home-run:${run.id}`;
+}
+
+/**
  * Map a Home run row to MCP task state:
  * queued|running → working, requires_approval → input_required,
  * completed → completed, failed → failed, canceled → cancelled.
@@ -180,14 +210,13 @@ export function homeRunToTaskState(run: HomeRun): McpTaskState {
 	const progressDetail = run.progress?.detail ?? run.progress?.label;
 	if (status === "input_required") {
 		state.statusMessage =
-			"Home run requires approval before it can continue. Approvals are durable — respond via respond_home_approval, not tasks/update.";
+			"Home run is waiting on approval. Answer its inputRequests entry with tasks/update (decision approve or reject).";
+		const what = progressDetail ? ` ${progressDetail.slice(0, 500)}` : "";
 		state.inputRequests = {
-			approval: {
-				homeRunId: run.id,
-				approveWith: HOME_APPROVAL_TOOL,
-				rejectWith: HOME_APPROVAL_TOOL,
-				planOnlyApproveWith: HOME_PLAN_APPROVAL_TOOL,
-			},
+			[taskApprovalInputKey(homeRunApprovalId(run, metadata))]:
+				buildTaskApprovalInputRequest(
+					`Tedix Home is waiting for your approval before it continues.${what} Approve or reject it.`,
+				),
 		};
 	} else if (progressDetail) {
 		state.statusMessage = progressDetail;
@@ -257,42 +286,54 @@ export function buildHomeTaskHandlers(
 	const { env, organizationId } = input;
 	const callerScopes = input.callerScopes ?? [];
 
-	return {
-		async get({ taskId }) {
-			const { data, status } = await callKernelRuntime(
-				env,
-				organizationId,
-				callerScopes,
-				"kernelRuntime/readRun",
-				{ runId: taskId },
-			);
-			// Cross-org task ids surface as 404 — readRun's query is org-scoped,
-			// so "exists in another org" and "does not exist" are identical here.
-			if (status === 404) throw McpTaskError.notFound(taskId);
-			if (status >= 400) {
-				throw new McpTaskError(-32_603, upstreamErrorMessage(data, status), {
-					taskId,
-				});
-			}
-			const run = extractRun(data);
-			if (!run) {
-				throw new McpTaskError(
-					-32_603,
-					"kernel runtime returned an unexpected readRun payload",
-					{ taskId },
-				);
-			}
-			return homeRunToTaskState(run);
-		},
-
-		async update({ taskId }) {
-			// Approvals stay on the durable approval path — there is no
-			// tasks/update seam into Home approval by design.
+	async function readTaskState(taskId: string): Promise<McpTaskState> {
+		const { data, status } = await callKernelRuntime(
+			env,
+			organizationId,
+			callerScopes,
+			"kernelRuntime/readRun",
+			{ runId: taskId },
+		);
+		// Cross-org task ids surface as 404 — readRun's query is org-scoped,
+		// so "exists in another org" and "does not exist" are identical here.
+		if (status === 404) throw McpTaskError.notFound(taskId);
+		if (status >= 400) {
+			throw new McpTaskError(-32_603, upstreamErrorMessage(data, status), {
+				taskId,
+			});
+		}
+		const run = extractRun(data);
+		if (!run) {
 			throw new McpTaskError(
-				-32_000,
-				"Home approvals do not flow through tasks/update. Use respond_home_approval to approve or reject the pending Home approval; approve_home_plan is only for proposed plan assignment approval.",
+				-32_603,
+				"kernel runtime returned an unexpected readRun payload",
+				{ taskId },
+			);
+		}
+		return homeRunToTaskState(run);
+	}
+
+	return {
+		get: ({ taskId }) => readTaskState(taskId),
+
+		async update({ taskId, inputResponses }) {
+			// Fresh read: the answer must name the approval pending right now.
+			const state = await readTaskState(taskId);
+			const { answer } = requireTaskApprovalAnswer(
+				taskId,
+				state,
+				inputResponses,
+			);
+			await submitTaskApprovalAnswer(
+				input,
+				taskId,
+				"kernelRuntime/respondApproval",
 				{
-					taskId,
+					runId: taskId,
+					decision: answer.decision,
+					...(answer.note ? { note: answer.note } : {}),
+				},
+				{
 					approveWith: HOME_APPROVAL_TOOL,
 					rejectWith: HOME_APPROVAL_TOOL,
 					planOnlyApproveWith: HOME_PLAN_APPROVAL_TOOL,

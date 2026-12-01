@@ -62,7 +62,7 @@ await assert.rejects(
 await assert.rejects(
 	handlers.update({ taskId: "run-1", inputResponses: {} }),
 	(error: unknown) =>
-		error instanceof McpTaskError && /permissions_respond/.test(error.message),
+		error instanceof McpTaskError && /Tedix connector/.test(error.message),
 );
 
 const missing = buildDirectTediTaskHandlers({ getPlatform: async () => null });

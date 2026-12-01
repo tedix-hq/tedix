@@ -40,7 +40,7 @@ export function buildDirectTediTaskHandlers(input: {
 		async update({ taskId }) {
 			throw new McpTaskError(
 				-32_000,
-				"Tedi run approvals do not flow through tasks/update. Use permissions_list_open and permissions_respond.",
+				"This direct tedi connection cannot record approvals. Answer the same task through the Tedix connector's tasks/update, or in Tedix OS Approvals.",
 				{ taskId },
 			);
 		},
