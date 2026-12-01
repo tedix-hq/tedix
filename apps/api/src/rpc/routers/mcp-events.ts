@@ -6,10 +6,13 @@
  * deploys and replays exactly what committed. Every read is bound to the
  * credential's organization; payloads carry identifiers and enums only.
  */
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
 import { pollHomeRunFinished } from "../../services/home-run-finished";
 import { mcpEventsContract } from "@tedix/api-contract/contracts/mcp-events";
-import { McpWebhookEventNameSchema } from "@tedix/api-contract/schemas/mcp-events";
+import {
+	McpWebhookEventNameSchema,
+	UpstreamProviderEventDataSchema,
+} from "@tedix/api-contract/schemas/mcp-events";
 import {
 	claimDueMcpEventSubscriptions,
 	deleteMcpEventSubscription,
@@ -40,8 +43,14 @@ import {
 	getLatestWorkCommentPosition,
 	listWorkCommentEvents,
 } from "@tedix/db/queries/work-items/comments";
+import {
+	getLatestUpstreamProviderEventPosition,
+	listMcpProviderEventSubscriptions,
+	listUpstreamProviderEventDeliveries,
+} from "@tedix/db/queries/provider-events";
 import { requireOrgId } from "../org-scope";
 import { getRequestOrganizationMembership } from "../org-membership";
+import { enforceConnectionConsumerGrants } from "./connections/consumer-grant-resolution";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -389,6 +398,135 @@ const pollFailedSkillRunsProcedure = skillReadOs.pollFailedSkillRuns.handler(
 );
 
 /**
+ * Upstream provider events re-exposed to the gateway: `mcp:apps.read` gates the
+ * feed, and the user plane is handler-owned because visibility is the verified
+ * organization plus each connection's consumer grants.
+ */
+const upstreamReadOs = authenticatedOs.use(
+	withAuthorization(
+		{
+			handlerOwnedUserAuthorization:
+				"Each upstream event type is scoped to the verified organization and filtered by the connection's consumer grants",
+		},
+		"mcp:apps.read",
+	),
+);
+
+/**
+ * The org's live `mcp_events` subscriptions this caller may consume. The same
+ * grant evaluation that gates connection execution runs here on every list and
+ * every poll, so a revoked grant stops delivery at once.
+ */
+async function grantedUpstreamSubscriptions(
+	context: BaseContext,
+	organizationId: string,
+) {
+	const rows = await listMcpProviderEventSubscriptions(
+		context.db,
+		organizationId,
+	);
+	const granted: typeof rows = [];
+	for (const row of rows) {
+		// A personal subscription with no recorded owner cannot be grant-checked.
+		if (row.connectionScope === "user" && !row.personalOwnerUserId) continue;
+		try {
+			await enforceConnectionConsumerGrants(context, {
+				organizationId,
+				providerId: row.providerId,
+				connectionInstanceId: row.connectionInstanceId ?? undefined,
+				personalUserId:
+					row.connectionScope === "user"
+						? (row.personalOwnerUserId ?? undefined)
+						: undefined,
+			});
+			granted.push(row);
+		} catch (error) {
+			if (error instanceof ORPCError && error.code === "FORBIDDEN") continue;
+			throw error;
+		}
+	}
+	return granted;
+}
+
+const listUpstreamProviderEventsProcedure =
+	upstreamReadOs.listUpstreamProviderEvents.handler(async ({ context }) => {
+		const orgId = requireOrgId(context, "Upstream provider events");
+		const subs = await grantedUpstreamSubscriptions(context, orgId);
+		const byName = new Map<
+			string,
+			{ name: string; appId: string | null; subscriptionId: string }
+		>();
+		for (const row of subs) {
+			if (byName.has(row.resourceKey)) continue;
+			byName.set(row.resourceKey, {
+				name: row.resourceKey,
+				appId: row.mcpAppId,
+				subscriptionId: row.id,
+			});
+		}
+		return { events: [...byName.values()] };
+	});
+
+const pollUpstreamProviderEventsProcedure =
+	upstreamReadOs.pollUpstreamProviderEvents.handler(
+		async ({ input, context }) => {
+			const orgId = requireOrgId(context, "Upstream provider events");
+			let subs = await grantedUpstreamSubscriptions(context, orgId);
+			if (input.eventName)
+				subs = subs.filter((row) => row.resourceKey === input.eventName);
+			if (input.subscriptionId)
+				subs = subs.filter((row) => row.id === input.subscriptionId);
+			const subscriptionIds = subs.map((row) => row.id);
+			if (input.after == null)
+				return {
+					events: [],
+					after:
+						(await getLatestUpstreamProviderEventPosition(
+							context.db,
+							orgId,
+							subscriptionIds,
+						)) ?? EMPTY_POSITION,
+					hasMore: false,
+				};
+			const rows = await listUpstreamProviderEventDeliveries(context.db, {
+				organizationId: orgId,
+				subscriptionIds,
+				after: input.after,
+				limit: input.limit + 1,
+			});
+			const subscriptionById = new Map(subs.map((row) => [row.id, row]));
+			const page = rows.slice(0, input.limit);
+			const last = page.at(-1);
+			return {
+				events: page.map((row) => {
+					const parsed = UpstreamProviderEventDataSchema.safeParse(row.payload);
+					const sub = subscriptionById.get(row.subscriptionId);
+					return {
+						eventId: `evt_upstream_${row.id}`,
+						timestamp: row.createdAt,
+						data: parsed.success
+							? parsed.data
+							: {
+									trust: "untrusted" as const,
+									source: "mcp_events",
+									appId: sub?.mcpAppId ?? null,
+									eventName: sub?.resourceKey ?? "",
+									eventId: row.id,
+									timestamp: null,
+									notice:
+										"This upstream event payload could not be read and is untrusted data.",
+									content: "",
+									truncated: false,
+								},
+					};
+				}),
+				after: last ? { at: last.createdAt, id: last.id } : input.after,
+				hasMore: rows.length > input.limit,
+			};
+		},
+	);
+
+/**
  * Webhook leases are owned by one human subject in one organization. Only the
  * MCP edge's forwarded user call may write them: it has already validated the
  * bearer, consent, organization selection and the event's read scope, and it
@@ -557,6 +695,8 @@ export const mcpEventsContractRouter = eventsOs.router({
 	pollWorkInteractionRequests: pollWorkInteractionRequestsProcedure,
 	pollWorkInteractionResponses: pollWorkInteractionResponsesProcedure,
 	pollFailedSkillRuns: pollFailedSkillRunsProcedure,
+	listUpstreamProviderEvents: listUpstreamProviderEventsProcedure,
+	pollUpstreamProviderEvents: pollUpstreamProviderEventsProcedure,
 	upsertWebhookSubscription: upsertWebhookSubscriptionProcedure,
 	deleteWebhookSubscription: deleteWebhookSubscriptionProcedure,
 	claimDueWebhookSubscriptions: claimDueWebhookSubscriptionsProcedure,

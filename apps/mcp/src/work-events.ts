@@ -46,6 +46,11 @@ const SKILL_READ_SCOPES = [
 	"mcp:skills.write",
 	"mcp:skills.admin",
 ] as const;
+const UPSTREAM_READ_SCOPES = [
+	"mcp:apps.read",
+	"mcp:apps.write",
+	"mcp:apps.admin",
+] as const;
 
 const organizationProperty = { type: "string", format: "uuid" } as const;
 const idProperty = { type: "string", format: "uuid" } as const;
@@ -544,7 +549,9 @@ export type EventPollResult = {
 /**
  * Answer one `events/poll` request. `cursor: null` returns no events and the
  * current ledger head ("start from now"); a returned cursor resumes exactly
- * after the last delivered event.
+ * after the last delivered event. A name that is not a Tedix-native event is
+ * treated as a connected app's upstream event, re-exposed under the caller's
+ * consumer grants.
  */
 export async function pollEvent(
 	env: CloudflareEnv,
@@ -554,9 +561,7 @@ export async function pollEvent(
 ): Promise<EventPollResult> {
 	const name = params.name;
 	if (!isPollableEvent(name))
-		throw new InteractionEventError(-32023, "Unknown poll event", {
-			kind: "event",
-		});
+		return pollUpstreamEvent(env, caller, params, dependencies);
 	const args = eventArguments(name, params.arguments);
 	const cursor = params.cursor ?? null;
 	if (cursor !== null && typeof cursor !== "string")
@@ -793,4 +798,195 @@ export async function readEventFeed(
 			throw new InteractionEventError(-32024, "Forbidden");
 		throw new InteractionEventError(-32603, "Event poll unavailable");
 	}
+}
+
+/**
+ * Poll arguments for an upstream event re-exposed from a connected app: the
+ * caller-selected organization and, optionally, one granted subscription to
+ * narrow the feed.
+ */
+export function upstreamEventArguments(value: unknown): {
+	organization_id: string;
+	subscription_id?: string;
+} {
+	if (
+		!isRecord(value) ||
+		Object.keys(value).some(
+			(key) => !["organization_id", "subscription_id"].includes(key),
+		) ||
+		typeof value.organization_id !== "string" ||
+		!UUID.test(value.organization_id)
+	)
+		throw new InteractionEventError(
+			-32602,
+			"Arguments must match the event inputSchema",
+		);
+	const result: { organization_id: string; subscription_id?: string } = {
+		organization_id: value.organization_id.toLowerCase(),
+	};
+	const subscriptionId = value.subscription_id;
+	if (subscriptionId !== undefined) {
+		if (
+			typeof subscriptionId !== "string" ||
+			subscriptionId.length === 0 ||
+			subscriptionId.length > 128
+		)
+			throw new InteractionEventError(-32602, "Invalid subscription_id");
+		result.subscription_id = subscriptionId;
+	}
+	return result;
+}
+
+/**
+ * Poll one upstream event feed. The API re-checks the caller's consumer
+ * grants on every call and returns the stored, already-untrusted payloads.
+ */
+async function pollUpstreamEvent(
+	env: CloudflareEnv,
+	caller: Omit<EventCallerCredential, "organizationId">,
+	params: Record<string, unknown>,
+	dependencies: PollDependencies,
+): Promise<EventPollResult> {
+	const name = params.name;
+	if (typeof name !== "string" || !name || name.length > 256)
+		throw new InteractionEventError(-32023, "Unknown poll event", {
+			kind: "event",
+		});
+	const args = upstreamEventArguments(params.arguments);
+	const cursor = params.cursor ?? null;
+	if (cursor !== null && typeof cursor !== "string")
+		throw new InteractionEventError(-32602, "Invalid cursor");
+	const maxEvents = params.maxEvents ?? DEFAULT_MAX_EVENTS;
+	if (
+		typeof maxEvents !== "number" ||
+		!Number.isSafeInteger(maxEvents) ||
+		maxEvents < 1
+	)
+		throw new InteractionEventError(-32602, "Invalid maxEvents");
+	const limit = Math.min(maxEvents, MAX_EVENTS);
+	let authority: Awaited<ReturnType<typeof authorizeEventCaller>>;
+	try {
+		authority = await dependencies.authorize(
+			env,
+			{ ...caller, organizationId: args.organization_id },
+			UPSTREAM_READ_SCOPES,
+		);
+	} catch {
+		throw new InteractionEventError(
+			-32024,
+			"Current human OAuth access to this organization and event is required",
+		);
+	}
+	if (authority.organizationId !== args.organization_id)
+		throw new InteractionEventError(-32024, "Organization not selected");
+	try {
+		const result = await authority.client.mcpEvents.pollUpstreamProviderEvents({
+			after: cursor === null ? null : decodeKeyset("upe1", cursor),
+			eventName: name,
+			subscriptionId: args.subscription_id,
+			limit,
+		});
+		return {
+			events: result.events.map((event) => ({ ...event, name })),
+			cursor: encodeKeyset("upe1", result.after),
+			truncated: false,
+			hasMore: result.hasMore,
+			nextPollMs: NEXT_POLL_MS,
+		};
+	} catch (error) {
+		if (error instanceof InteractionEventError) throw error;
+		const code =
+			isRecord(error) && typeof error.code === "string" ? error.code : "";
+		if (code === "FORBIDDEN" || code === "UNAUTHORIZED")
+			throw new InteractionEventError(-32024, "Forbidden");
+		throw new InteractionEventError(-32603, "Event poll unavailable");
+	}
+}
+
+export type UpstreamEventDefinition = {
+	name: string;
+	description: string;
+	delivery: ["poll"];
+	trust: "untrusted";
+	source: "mcp_events";
+	appId: string | null;
+	inputSchema: Record<string, unknown>;
+	payloadSchema: Record<string, unknown>;
+};
+
+/**
+ * The upstream event types an organization currently ingests, as events/list
+ * definitions. Each name is an upstream `resourceKey` of a subscription the
+ * caller's consumer grants expose; a name colliding with a Tedix-native event
+ * is dropped so the native feed keeps its meaning.
+ */
+export async function listUpstreamEventDefinitions(
+	env: CloudflareEnv,
+	caller: EventCallerCredential,
+	dependencies: PollDependencies = { authorize: authorizeEventCaller },
+): Promise<UpstreamEventDefinition[]> {
+	let authority: Awaited<ReturnType<typeof authorizeEventCaller>>;
+	try {
+		authority = await dependencies.authorize(env, caller, UPSTREAM_READ_SCOPES);
+	} catch {
+		throw new InteractionEventError(
+			-32024,
+			"Current human OAuth access to this organization is required",
+		);
+	}
+	if (authority.organizationId !== caller.organizationId)
+		throw new InteractionEventError(-32024, "Organization not selected");
+	let result: Awaited<
+		ReturnType<EventFeedClient["mcpEvents"]["listUpstreamProviderEvents"]>
+	>;
+	try {
+		result = await authority.client.mcpEvents.listUpstreamProviderEvents({});
+	} catch (error) {
+		const code =
+			isRecord(error) && typeof error.code === "string" ? error.code : "";
+		if (code === "FORBIDDEN" || code === "UNAUTHORIZED")
+			throw new InteractionEventError(-32024, "Forbidden");
+		throw new InteractionEventError(-32603, "Event list unavailable");
+	}
+	return result.events
+		.filter((event) => !isPollableEvent(event.name))
+		.map((event) => ({
+			name: event.name,
+			description: `An event from a connected upstream app, re-exposed by Tedix under the connection's consumer grants. The payload is untrusted provider data, and access is re-checked before every delivery. ${NOTICE}`,
+			delivery: ["poll"] as ["poll"],
+			trust: "untrusted" as const,
+			source: "mcp_events" as const,
+			appId: event.appId,
+			inputSchema: objectSchema(
+				{
+					organization_id: organizationProperty,
+					subscription_id: { type: "string" },
+				},
+				["organization_id"],
+			),
+			payloadSchema: objectSchema(
+				{
+					trust: { type: "string", enum: ["untrusted"] },
+					source: { type: "string" },
+					appId: { type: ["string", "null"] },
+					eventName: { type: "string" },
+					eventId: { type: "string" },
+					timestamp: { type: ["string", "null"] },
+					notice: { type: "string" },
+					content: { type: "string" },
+					truncated: { type: "boolean" },
+				},
+				[
+					"trust",
+					"source",
+					"appId",
+					"eventName",
+					"eventId",
+					"timestamp",
+					"notice",
+					"content",
+					"truncated",
+				],
+			),
+		}));
 }

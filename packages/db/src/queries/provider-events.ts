@@ -1,5 +1,17 @@
-import { and, eq, lt, ne, or, isNull, sql, inArray, desc } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	lt,
+	ne,
+	or,
+	isNull,
+	sql,
+	inArray,
+	desc,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
+import { chunkForBoundParams } from "../utils/batch";
 import type { ConnectionOwner } from "./connection-instances";
 import {
 	providerEventSubscriptions as subscriptions,
@@ -418,4 +430,126 @@ export async function pruneProviderEvents(
 		channels: removedChannels.length,
 		deliveries: removedDeliveries.length,
 	};
+}
+
+/**
+ * The org's live `mcp_events` subscriptions — the upstream event types its
+ * connected apps currently ingest. Consumer-grant filtering happens in the
+ * caller; this returns every non-disabled row for the organization.
+ */
+export async function listMcpProviderEventSubscriptions(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return db
+		.select({
+			id: subscriptions.id,
+			providerId: subscriptions.providerId,
+			connectionInstanceId: subscriptions.connectionInstanceId,
+			resourceKey: subscriptions.resourceKey,
+			mcpAppId: subscriptions.mcpAppId,
+			connectionScope: subscriptions.connectionScope,
+			personalOwnerUserId: subscriptions.personalOwnerUserId,
+		})
+		.from(subscriptions)
+		.where(
+			and(
+				eq(subscriptions.organizationId, organizationId),
+				eq(subscriptions.adapter, "mcp_events"),
+				ne(subscriptions.status, "disabled"),
+			),
+		)
+		.limit(200);
+}
+
+/**
+ * Received upstream events, oldest first, after a (createdAt, id) keyset.
+ * `subscriptionIds` is the caller's already grant-filtered source set; an
+ * empty list short-circuits to no rows. The IN() list is chunked under D1's
+ * bound-parameter cap and the pages merge-sorted back into keyset order.
+ */
+export async function listUpstreamProviderEventDeliveries(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		subscriptionIds: readonly string[];
+		after: { at: string; id: string } | null;
+		limit: number;
+	},
+) {
+	if (params.subscriptionIds.length === 0) return [];
+	const pages = await Promise.all(
+		chunkForBoundParams([...params.subscriptionIds], 50).map((ids) =>
+			db
+				.select({
+					id: deliveries.id,
+					subscriptionId: deliveries.subscriptionId,
+					payload: deliveries.payload,
+					createdAt: deliveries.createdAt,
+				})
+				.from(deliveries)
+				.where(
+					and(
+						eq(deliveries.organizationId, params.organizationId),
+						inArray(deliveries.subscriptionId, ids),
+						ne(deliveries.status, "admitting"),
+						params.after
+							? sql`(${deliveries.createdAt} > ${params.after.at} OR (${deliveries.createdAt} = ${params.after.at} AND ${deliveries.id} > ${params.after.id}))`
+							: undefined,
+					),
+				)
+				.orderBy(asc(deliveries.createdAt), asc(deliveries.id))
+				.limit(params.limit),
+		),
+	);
+	return pages
+		.flat()
+		.sort((a, b) =>
+			a.createdAt === b.createdAt
+				? a.id < b.id
+					? -1
+					: a.id > b.id
+						? 1
+						: 0
+				: a.createdAt < b.createdAt
+					? -1
+					: 1,
+		)
+		.slice(0, params.limit);
+}
+
+/** Newest delivered position, for a fresh poll cursor that skips history. */
+export async function getLatestUpstreamProviderEventPosition(
+	db: DbQueryClient,
+	organizationId: string,
+	subscriptionIds: readonly string[],
+) {
+	if (subscriptionIds.length === 0) return null;
+	const pages = await Promise.all(
+		chunkForBoundParams([...subscriptionIds], 50).map((ids) =>
+			db
+				.select({ at: deliveries.createdAt, id: deliveries.id })
+				.from(deliveries)
+				.where(
+					and(
+						eq(deliveries.organizationId, organizationId),
+						inArray(deliveries.subscriptionId, ids),
+						ne(deliveries.status, "admitting"),
+					),
+				)
+				.orderBy(desc(deliveries.createdAt), desc(deliveries.id))
+				.limit(1),
+		),
+	);
+	let newest: { at: string; id: string } | null = null;
+	for (const [row] of pages) {
+		if (
+			row &&
+			(!newest ||
+				row.at > newest.at ||
+				(row.at === newest.at && row.id > newest.id))
+		)
+			newest = row;
+	}
+	return newest;
 }

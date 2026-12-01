@@ -227,6 +227,17 @@ the webhook opt-in below, `events/subscribe` answers `-32026` for these
 five events; reply webhooks still require an exact request. Discovery lists the
 extension as `io.modelcontextprotocol/events` under `capabilities.extensions`.
 
+`events/list` also re-exposes the upstream event types the organization's
+connected apps ingest (the events a skill subscribes to in
+[skills, flows and workflows](skills-flows-workflows.md)). Pass
+`organization_id` in the list `params` to see them; each appears with
+`delivery: ["poll"]`, `trust: "untrusted"` and `source: "mcp_events"`. The
+list is filtered by every connection's consumer grants, access is re-checked
+on each `events/poll`, and payload data stays wrapped in the untrusted fence
+the ingest wrote — poll with the event name and `organization_id` just like
+the ledger events, optionally adding `subscription_id` to follow one
+subscription.
+
 ### Deliver events into a Claude Code or Codex session
 
 Claude Code starts a turn on a channel message from a local stdio MCP server,

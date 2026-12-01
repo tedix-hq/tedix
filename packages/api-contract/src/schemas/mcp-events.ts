@@ -343,3 +343,59 @@ export const PollWorkInteractionResponsesResultSchema = z.object({
 	after: McpEventKeysetCursorSchema,
 	hasMore: z.boolean(),
 });
+
+/**
+ * Upstream event types re-exposed from the organization's connected MCP apps,
+ * after each connection's consumer grants decide which subscriptions the
+ * caller may see.
+ */
+export const ListUpstreamProviderEventsInputSchema = z.strictObject({});
+
+export const ListUpstreamProviderEventsResultSchema = z.object({
+	events: z.array(
+		z.object({
+			name: z.string(),
+			appId: z.string().nullable(),
+			subscriptionId: z.string(),
+		}),
+	),
+});
+
+/**
+ * The stored upstream payload as written by ingest: an inert, bounded string
+ * inside a fence it cannot close. `data` stays an opaque record so a payload
+ * written before a field existed still validates.
+ */
+export const UpstreamProviderEventDataSchema = z
+	.object({
+		trust: z.literal("untrusted"),
+		source: z.string(),
+		appId: z.string().nullable(),
+		eventName: z.string(),
+		eventId: z.string(),
+		timestamp: z.string().nullable(),
+		notice: z.string(),
+		content: z.string(),
+		truncated: z.boolean(),
+	})
+	.loose();
+
+export const PollUpstreamProviderEventsInputSchema = z.object({
+	/** Omit (or null) to start from the ledger head without replay. */
+	after: McpEventKeysetCursorSchema.nullable().optional(),
+	eventName: z.string().min(1).max(256).optional(),
+	subscriptionId: z.string().min(1).max(128).optional(),
+	limit: PollLimitSchema,
+});
+
+export const PollUpstreamProviderEventsResultSchema = z.object({
+	events: z.array(
+		z.object({
+			eventId: z.string(),
+			timestamp: z.string(),
+			data: UpstreamProviderEventDataSchema,
+		}),
+	),
+	after: McpEventKeysetCursorSchema,
+	hasMore: z.boolean(),
+});

@@ -17,9 +17,11 @@ import {
 	eventArguments,
 	eventReadScopes,
 	isPollableEvent,
+	listUpstreamEventDefinitions,
 	type PollableEventName,
 	pollableEventDefinitions,
 	pollEvent,
+	upstreamEventArguments,
 } from "./work-events";
 import type { EventStreamSubscription } from "./subscriptions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -80,6 +82,31 @@ function eventStreamSubscriptions(value: unknown): Array<
 	});
 }
 
+/**
+ * Upstream event types for events/list, keyed by `params.organization_id`.
+ * Without an organization the answer stays Tedix-native only; with one, the
+ * caller needs the same human OAuth grant as events/poll.
+ */
+async function upstreamEventsForList(
+	env: CloudflareEnv,
+	params: Record<string, unknown>,
+	authorization: string | null,
+	mcpUrl: string,
+) {
+	const organizationId = params.organization_id;
+	if (organizationId === undefined) return [];
+	const { organization_id } = upstreamEventArguments({
+		organization_id: organizationId,
+	});
+	if (!authorization?.startsWith("Bearer "))
+		throw new InteractionEventError(-32024, "Human OAuth required");
+	return listUpstreamEventDefinitions(env, {
+		authorization,
+		mcpUrl,
+		organizationId: organization_id,
+	});
+}
+
 export async function maybeHandleInteractionEvents(
 	request: Request,
 	env: CloudflareEnv,
@@ -112,30 +139,48 @@ export async function maybeHandleInteractionEvents(
 			"Events require MCP 2026-07-28",
 		);
 	const params = isRecord(envelope.body.params) ? envelope.body.params : {};
-	if (envelope.body.method === "events/list")
-		return jsonRpcEnvelopeResponse(envelope, {
-			resultType: "complete",
-			events: [
-				...pollableEventDefinitions.map((event) => {
-					const delivery = [
-						...event.delivery,
-						...(webhooksEnabled &&
-						event.name !== interactionReplyEventDefinition.name &&
-						event.name !== "lane.requested" &&
-						!event.delivery.includes("webhook")
-							? ["webhook"]
-							: []),
-						"stream",
-					];
-					return { ...event, delivery };
-				}),
-			],
-		});
 	const authorization = request.headers.get("Authorization");
 	const resource = new URL(request.url);
 	resource.pathname = "/mcp";
 	resource.search = "";
 	resource.hash = "";
+	if (envelope.body.method === "events/list") {
+		try {
+			return jsonRpcEnvelopeResponse(envelope, {
+				resultType: "complete",
+				events: [
+					...pollableEventDefinitions.map((event) => {
+						const delivery = [
+							...event.delivery,
+							...(webhooksEnabled &&
+							event.name !== interactionReplyEventDefinition.name &&
+							event.name !== "lane.requested" &&
+							!event.delivery.includes("webhook")
+								? ["webhook"]
+								: []),
+							"stream",
+						];
+						return { ...event, delivery };
+					}),
+					...(await upstreamEventsForList(
+						env,
+						params,
+						authorization,
+						resource.toString(),
+					)),
+				],
+			});
+		} catch (error) {
+			return jsonRpcEnvelopeErrorResponse(
+				envelope,
+				error instanceof InteractionEventError ? error.code : -32603,
+				error instanceof InteractionEventError
+					? error.message
+					: "Event operation unavailable",
+				error instanceof InteractionEventError ? error.data : undefined,
+			);
+		}
+	}
 	if (envelope.body.method === "events/stream") {
 		const binding = (env as McpSubscriptionBindingEnv).MCP_SUBSCRIPTIONS;
 		if (!binding || !resolvedApp)

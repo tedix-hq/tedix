@@ -20,6 +20,10 @@ import {
 	PollWorkApprovalRequestsResultSchema,
 	PollWorkStateChangesInputSchema,
 	PollWorkStateChangesResultSchema,
+	ListUpstreamProviderEventsInputSchema,
+	ListUpstreamProviderEventsResultSchema,
+	PollUpstreamProviderEventsInputSchema,
+	PollUpstreamProviderEventsResultSchema,
 	PollWorkLifecycleEventsInputSchema,
 	PollWorkLifecycleEventsResultSchema,
 	RecordMcpEventWebhookDeliveryInputSchema,
@@ -99,6 +103,24 @@ export const mcpEventsContract = oc
 			})
 			.input(PollFailedSkillRunsInputSchema)
 			.output(PollFailedSkillRunsResultSchema),
+		listUpstreamProviderEvents: oc
+			.route({
+				method: "POST",
+				path: "/upstream-provider-events/list",
+				summary:
+					"List upstream event types the caller's consumer grants expose",
+			})
+			.input(ListUpstreamProviderEventsInputSchema)
+			.output(ListUpstreamProviderEventsResultSchema),
+		pollUpstreamProviderEvents: oc
+			.route({
+				method: "POST",
+				path: "/upstream-provider-events/poll",
+				summary:
+					"Poll re-exposed upstream provider events after a keyset cursor",
+			})
+			.input(PollUpstreamProviderEventsInputSchema)
+			.output(PollUpstreamProviderEventsResultSchema),
 		upsertWebhookSubscription: oc
 			.route({
 				method: "POST",
