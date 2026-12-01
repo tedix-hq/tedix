@@ -51,6 +51,7 @@ export function SlidePresenter({
 }) {
 	const [jumpOpen, setJumpOpen] = useState(false);
 	const [showNotes, setShowNotes] = useState(false);
+	const jumpTriggerRef = useRef<HTMLButtonElement>(null);
 	const jumpFinalFocusRef = useRef(true);
 	const index = Math.max(
 		0,
@@ -61,11 +62,16 @@ export function SlidePresenter({
 		const next = deck.slides[target];
 		if (next) onNavigate(next.id);
 	};
+	const closeJumpOnEscape = () => {
+		// Keep focus inside the dialog while the popover closes, so the dialog
+		// does not try to recover focus from the document body.
+		jumpTriggerRef.current?.focus();
+		jumpFinalFocusRef.current = true;
+		setJumpOpen(false);
+	};
 	const handleEscape = () => {
-		if (jumpOpen) {
-			jumpFinalFocusRef.current = true;
-			setJumpOpen(false);
-		} else if (hasSelection) onDeselect?.();
+		if (jumpOpen) closeJumpOnEscape();
+		else if (hasSelection) onDeselect?.();
 		else onExit();
 	};
 	const handleKey = (event: KeyboardEvent | React.KeyboardEvent) => {
@@ -202,15 +208,16 @@ export function SlidePresenter({
 					<PopoverRoot
 						open={jumpOpen}
 						onOpenChange={(open, eventDetails) => {
-							if (!open) {
-								if (
-									eventDetails.reason === "outside-press" ||
-									eventDetails.reason === "focus-out"
-								) {
-									jumpFinalFocusRef.current = false;
-								} else if (eventDetails.reason === "escape-key") {
-									jumpFinalFocusRef.current = true;
-								}
+							if (!open && eventDetails.reason === "escape-key") {
+								closeJumpOnEscape();
+								return;
+							}
+							if (
+								!open &&
+								(eventDetails.reason === "outside-press" ||
+									eventDetails.reason === "focus-out")
+							) {
+								jumpFinalFocusRef.current = false;
 							}
 							setJumpOpen(open);
 						}}
@@ -218,6 +225,7 @@ export function SlidePresenter({
 						<PopoverTrigger
 							render={
 								<Button
+									ref={jumpTriggerRef}
 									size="sm"
 									variant="secondary"
 									aria-label="Jump to slide"
