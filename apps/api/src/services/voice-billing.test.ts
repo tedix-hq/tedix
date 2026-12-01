@@ -8,6 +8,8 @@ import {
 	billingCreditNotices,
 	billingCreditTopUps,
 	billingCreditUsageTotals,
+	billingMemberCreditNotices,
+	billingMemberCreditTopUps,
 	billingPlanVersions,
 	billingServiceCreditReservations,
 	billingUsageCharges,
@@ -70,6 +72,8 @@ function setup() {
 		billingCreditCaps,
 		billingCreditNotices,
 		billingCreditMeterOutbox,
+		billingMemberCreditNotices,
+		billingMemberCreditTopUps,
 	])
 		for (const statement of tableDdl(table)) sqlite.exec(statement);
 	const at = new Date(NOW).toISOString();

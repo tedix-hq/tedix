@@ -16,6 +16,8 @@ import {
 	billingCreditNotices,
 	billingCreditTopUps,
 	billingCreditUsageTotals,
+	billingMemberCreditNotices,
+	billingMemberCreditTopUps,
 	billingPlanVersions,
 	billingProviderUsage,
 	billingServiceCreditControls,
@@ -63,6 +65,8 @@ function setup() {
 		billingCreditCaps,
 		billingCreditNotices,
 		billingCreditMeterOutbox,
+		billingMemberCreditNotices,
+		billingMemberCreditTopUps,
 	]) {
 		for (const statement of tableDdl(table)) sqlite.exec(statement);
 	}
