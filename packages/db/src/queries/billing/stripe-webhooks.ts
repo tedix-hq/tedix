@@ -6,6 +6,7 @@ import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import {
 	type BillingAccount,
+	type BillingPlanVersion,
 	billingAccounts as schemaBillingAccounts,
 	type StripeWebhookEvent,
 	stripeWebhookEvents as schemaStripeWebhookEvents,
@@ -166,6 +167,8 @@ type StripeBillingWebhookProjection = Omit<
 		| "stripeEnvironment"
 	>;
 	planKey: Parameters<typeof requireActiveBillingPlan>[1];
+	/** The plan version the subscription's price sells; defaults to the newest active one. */
+	planVersion?: BillingPlanVersion;
 	stripeEnvironment: "live" | "test";
 	stripeCustomerId: string;
 	applyPlanFeatures: boolean;
@@ -180,7 +183,9 @@ export async function applyStripeBillingWebhook(
 	const customerKey = `${input.stripeEnvironment}:${input.stripeCustomerId}`;
 	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
-	const plan = await requireActiveBillingPlan(db, input.planKey, input.now);
+	const plan =
+		input.planVersion ??
+		(await requireActiveBillingPlan(db, input.planKey, input.now));
 	const account = () =>
 		db
 			.select({ organizationId: billingAccounts.organizationId })

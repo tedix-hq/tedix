@@ -2,7 +2,7 @@ import type { BillingPlanVersion } from "@tedix/db/schema/billing";
 import type Stripe from "stripe";
 import { describe, expect, it } from "vite-plus/test";
 import {
-	planKeyFromStripePriceLookupKey,
+	planFromStripePriceLookupKey,
 	planSellsPayAsYouGo,
 	resolveStripeSubscriptionPlan,
 	stripeCheckoutIdempotencyKey,
@@ -38,21 +38,28 @@ describe("Stripe billing helpers", () => {
 
 		const resolved = await resolveStripeSubscriptionPlan(
 			subscription,
-			async (planKey) => (planKey === "growth" ? plan : null),
+			async (planKey, catalogVersion) =>
+				planKey === "growth" && catalogVersion === 3 ? plan : null,
 		);
 
 		expect(resolved).toEqual({ plan, item: licensed });
 	});
 
 	it("reads the plan only from a plan price lookup key", () => {
-		expect(planKeyFromStripePriceLookupKey("tedix_business_month_v3")).toBe(
-			"business",
-		);
+		expect(planFromStripePriceLookupKey("tedix_business_month_v3")).toEqual({
+			planKey: "business",
+			stripeCatalogVersion: 3,
+		});
+		expect(planFromStripePriceLookupKey("tedix_token_overage_v4")).toBeNull();
+		expect(planFromStripePriceLookupKey("tedix_growth_week_v3")).toBeNull();
+		// Seat and agent prices sit beside the plan price but never name a plan.
 		expect(
-			planKeyFromStripePriceLookupKey("tedix_token_overage_v4"),
+			planFromStripePriceLookupKey("tedix_startup_builder_seat_month_v5"),
 		).toBeNull();
-		expect(planKeyFromStripePriceLookupKey("tedix_growth_week_v3")).toBeNull();
-		expect(planKeyFromStripePriceLookupKey(null)).toBeNull();
+		expect(
+			planFromStripePriceLookupKey("tedix_startup_active_agent_month_v5"),
+		).toBeNull();
+		expect(planFromStripePriceLookupKey(null)).toBeNull();
 	});
 
 	it("offers pay-as-you-go only on plans that allow it", () => {

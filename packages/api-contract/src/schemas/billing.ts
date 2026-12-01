@@ -29,7 +29,11 @@ export const BillingPlanKeySchema = z.enum([
 	"starter",
 	"growth",
 	"business",
+	"solo",
+	"startup",
+	"agency",
 	"enterprise",
+	"group",
 ]);
 export type BillingPlanKey = z.infer<typeof BillingPlanKeySchema>;
 
@@ -248,6 +252,50 @@ export const BillingPlanSchema = z.object({
 	includedCredits: CreditCountSchema,
 });
 export type BillingPlan = z.infer<typeof BillingPlanSchema>;
+
+/** The plans on sale, in the order the Billing screen shows them. */
+export const BILLING_CATALOG_PLAN_KEYS = [
+	"solo",
+	"startup",
+	"agency",
+	"enterprise",
+	"group",
+] as const satisfies readonly BillingPlanKey[];
+
+const PriceMicrosSchema = z.number().int().nonnegative().safe();
+const SeatCountSchema = z.number().int().nonnegative().safe();
+
+/**
+ * Per-plan prices stored on the plan version as `metadata.pricing`. The
+ * organization fee is the plan version's monthly price. Only builders (people
+ * who build agents and workflows) take a paid seat; approvers and viewers are
+ * free. An active agent is a tedi or registered external agent with at least
+ * one run or tool call in the month.
+ */
+export const BillingPlanPricingMetadataSchema = z.strictObject({
+	/** Group only: each organization in the group, on top of the group fee. */
+	perOrganizationMicros: PriceMicrosSchema.nullable(),
+	builderSeatMicros: PriceMicrosSchema,
+	includedBuilderSeats: SeatCountSchema,
+	maxBuilderSeats: SeatCountSchema.nullable(),
+	activeAgentMicros: PriceMicrosSchema,
+	/** A lower price for each active agent above `aboveAgents`. */
+	activeAgentVolume: z
+		.strictObject({
+			aboveAgents: SeatCountSchema,
+			micros: PriceMicrosSchema,
+		})
+		.nullable(),
+	maxActiveAgents: SeatCountSchema.nullable(),
+	freeRoles: z.array(z.enum(["approver", "viewer"])).min(1),
+});
+
+export const BillingCatalogPlanSchema = BillingPlanSchema.extend({
+	pricing: BillingPlanPricingMetadataSchema.extend({
+		organizationFeeMicros: PriceMicrosSchema,
+	}),
+});
+export type BillingCatalogPlan = z.infer<typeof BillingCatalogPlanSchema>;
 
 export const BillingUsageWindowSchema = z.enum(["month", "30d", "7d"]);
 

@@ -15,7 +15,9 @@
  * origin) and TEDIX_OS_URL (billing portal return origin).
  *
  * This script is deliberately idempotent. It locates every managed resource by
- * metadata before creating anything. Usage is sold in Tedix credits
+ * metadata before creating anything. Each plan sells a monthly organization
+ * fee plus monthly builder seat, active-agent and (Group) per-organization
+ * prices; approvers and viewers take no seat. Usage is sold in Tedix credits
  * (1 credit = EUR 0.01): one-time top-up packs, and a pay-as-you-go credit
  * meter for organizations that opt in. The retired daily-boost packs and the
  * token overage price/meter are archived, never deleted.
@@ -27,6 +29,8 @@ import {
 	CREDIT_TOP_UP_PACKS,
 	CREDIT_UNIT_AMOUNT_CENTS,
 	loadBillingCatalog,
+	type PlanUnitPrice,
+	planUnitPrices,
 	RETIRED_PRODUCT_KEY_PREFIX,
 	RETIRED_TOKEN_OVERAGE_PRODUCT_KEY,
 } from "./stripe-catalog";
@@ -164,10 +168,13 @@ async function ensureLicensedPrice(input: {
 		active: true,
 		limit: 100,
 	});
+	// An unkeyed price with the same amount is adopted; a price keyed for
+	// another catalog version is not, so each version gets its own lookup key.
 	const existing = prices.data.find(
 		(price) =>
 			price.lookup_key === lookupKey ||
-			(price.recurring?.interval === input.interval &&
+			(!price.lookup_key &&
+				price.recurring?.interval === input.interval &&
 				price.recurring.usage_type === "licensed" &&
 				price.currency === planCurrency &&
 				price.unit_amount === input.unitAmount),
@@ -194,6 +201,91 @@ async function ensureLicensedPrice(input: {
 		},
 		{
 			idempotencyKey: `tedix:billing:v${catalogVersion}:price:${lookupKey}`,
+		},
+	);
+}
+
+function unitPriceMatches(price: Stripe.Price, unit: PlanUnitPrice): boolean {
+	if (
+		price.currency !== planCurrency ||
+		price.type !== "recurring" ||
+		price.recurring?.interval !== "month" ||
+		price.recurring.usage_type !== "licensed" ||
+		price.tax_behavior !== "exclusive"
+	) {
+		return false;
+	}
+	if (!unit.volume) {
+		return (
+			price.billing_scheme === "per_unit" &&
+			price.unit_amount === unit.unitAmount
+		);
+	}
+	const [first, rest] = price.tiers ?? [];
+	return (
+		price.billing_scheme === "tiered" &&
+		price.tiers_mode === "graduated" &&
+		price.tiers?.length === 2 &&
+		first?.up_to === unit.volume.upTo &&
+		first.unit_amount === unit.unitAmount &&
+		rest?.up_to === null &&
+		rest.unit_amount === unit.volume.unitAmount
+	);
+}
+
+/** A builder seat, active-agent or per-organization price, per unit a month. */
+async function ensureUnitPrice(
+	productId: string,
+	unit: PlanUnitPrice,
+): Promise<Stripe.Price | null> {
+	const prices = await stripe.prices.list({
+		product: productId,
+		active: true,
+		limit: 100,
+		expand: ["data.tiers"],
+	});
+	const existing = prices.data.find(
+		(price) => price.lookup_key === unit.lookupKey,
+	);
+	if (existing && !unitPriceMatches(existing, unit)) {
+		throw new Error(`Stripe price configuration drift: ${unit.lookupKey}`);
+	}
+	if (existing) return existing;
+	if (!apply) {
+		missingPrices.push(unit.lookupKey);
+		return null;
+	}
+	const pricing: Pick<
+		Stripe.PriceCreateParams,
+		"billing_scheme" | "unit_amount" | "tiers_mode" | "tiers"
+	> = unit.volume
+		? {
+				billing_scheme: "tiered",
+				tiers_mode: "graduated",
+				tiers: [
+					{ up_to: unit.volume.upTo, unit_amount: unit.unitAmount },
+					{ up_to: "inf", unit_amount: unit.volume.unitAmount },
+				],
+			}
+		: { billing_scheme: "per_unit", unit_amount: unit.unitAmount };
+	return stripe.prices.create(
+		{
+			product: productId,
+			currency: planCurrency,
+			...pricing,
+			tax_behavior: "exclusive",
+			recurring: { interval: "month", usage_type: "licensed" },
+			lookup_key: unit.lookupKey,
+			nickname: `${catalogConfig.priceLabel} ${unit.planKey} ${unit.unit.replace("_", " ")} month`,
+			metadata: {
+				...managedMetadata,
+				tedix_plan_key: unit.planKey,
+				tedix_unit: unit.unit,
+				tedix_interval: "month",
+			},
+		},
+		{
+			idempotencyKey: `tedix:billing:v${catalogVersion}:price:${unit.lookupKey}`,
 		},
 	);
 }
@@ -438,6 +530,18 @@ async function main() {
 			annualPriceId: annualPrice?.id ?? null,
 		});
 	}
+	const unitPriceCatalog = [];
+	for (const unit of planUnitPrices(catalogConfig)) {
+		const product = await ensureProduct(unit.productKey, unit.name);
+		const price = await ensureUnitPrice(product.id, unit);
+		unitPriceCatalog.push({
+			planKey: unit.planKey,
+			unit: unit.unit,
+			productId: product.id,
+			priceId: price?.id ?? null,
+			lookupKey: unit.lookupKey,
+		});
+	}
 	const topUpCatalog = [];
 	for (const pack of CREDIT_TOP_UP_PACKS) {
 		const product = await ensureProduct(pack.productKey, pack.name);
@@ -476,6 +580,7 @@ async function main() {
 				},
 				portalConfigurationId: portal.id,
 				catalog,
+				unitPriceCatalog,
 				topUpCatalog,
 				missingPrices,
 				[apply ? "retired" : "toRetire"]: retirements,

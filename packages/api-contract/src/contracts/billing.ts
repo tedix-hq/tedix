@@ -35,7 +35,7 @@ import {
 	BillingUsageWindowSchema,
 	BillingCreditsSchema,
 	BillingOverviewSchema,
-	BillingPlanSchema,
+	BillingCatalogPlanSchema,
 	BillingTopUpPackSchema,
 	CheckoutInputSchema,
 	CheckoutResponseSchema,
@@ -203,9 +203,9 @@ export const billingContract = oc
 				path: "/plans",
 				summary: "List available billing plans",
 				description:
-					"List the active Starter, Growth, Business, and Enterprise plans with their monthly price and included Tedix credits (1 credit = EUR 0.01).",
+					"List the Solo, Startup, Agency, Enterprise and Group plans with the monthly organization fee, the builder seat price and the active-agent price. Approvers and viewers are free. Included Tedix credits are shown in credits (1 credit = EUR 0.01).",
 			})
-			.output(z.array(BillingPlanSchema)),
+			.output(z.array(BillingCatalogPlanSchema)),
 
 		listTopUpPacks: oc
 			.route({

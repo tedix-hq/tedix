@@ -1,5 +1,6 @@
 /** Sample MCP payment events and policies, and per-call costs. */
 
+import type { BillingCatalogPlan } from "@tedix/api-contract/schemas/billing";
 import {
 	fid,
 	ORG_ID,
@@ -191,36 +192,58 @@ export const CREDIT_PERIOD_END = new Date(
 	Date.UTC(creditNow.getUTCFullYear(), creditNow.getUTCMonth() + 1, 1),
 ).toISOString();
 
-/** Monthly plans; 1 credit = €0.01 = 10,000 EUR micros. */
-export const CREDIT_PLANS = [
-	{
-		key: "starter" as const,
-		name: "Starter",
-		priceMicros: 0,
-		currency: "eur" as const,
-		includedCredits: 500,
+/** The current plan of the sample organization (an earlier catalog). */
+export const CURRENT_CREDIT_PLAN = {
+	key: "growth" as const,
+	name: "Growth",
+	priceMicros: 200_000_000,
+	currency: "eur" as const,
+	includedCredits: 15_000,
+};
+
+const catalogPlan = (
+	key: "solo" | "startup" | "agency" | "enterprise" | "group",
+	name: string,
+	organizationFeeMicros: number,
+	pricing: Partial<BillingCatalogPlan["pricing"]> = {},
+): BillingCatalogPlan => ({
+	key,
+	name,
+	priceMicros: organizationFeeMicros,
+	currency: "eur",
+	includedCredits: 0,
+	pricing: {
+		organizationFeeMicros,
+		perOrganizationMicros: null,
+		builderSeatMicros: 10_000_000,
+		includedBuilderSeats: 0,
+		maxBuilderSeats: null,
+		activeAgentMicros: 15_000_000,
+		activeAgentVolume: null,
+		maxActiveAgents: null,
+		freeRoles: ["approver", "viewer"],
+		...pricing,
 	},
-	{
-		key: "growth" as const,
-		name: "Growth",
-		priceMicros: 200_000_000,
-		currency: "eur" as const,
-		includedCredits: 15_000,
-	},
-	{
-		key: "business" as const,
-		name: "Business",
-		priceMicros: 500_000_000,
-		currency: "eur" as const,
-		includedCredits: 40_000,
-	},
-	{
-		key: "enterprise" as const,
-		name: "Enterprise",
-		priceMicros: 1_000_000_000,
-		currency: "eur" as const,
-		includedCredits: 100_000,
-	},
+});
+
+/** The plans on sale (approved 22 Nov 2026); prices in EUR micros. */
+export const CREDIT_PLANS: BillingCatalogPlan[] = [
+	catalogPlan("solo", "Solo", 0, {
+		builderSeatMicros: 0,
+		includedBuilderSeats: 1,
+		maxBuilderSeats: 1,
+		maxActiveAgents: 3,
+	}),
+	catalogPlan("startup", "Startup", 49_000_000),
+	catalogPlan("agency", "Agency", 199_000_000),
+	catalogPlan("enterprise", "Enterprise", 1_000_000_000, {
+		activeAgentVolume: { aboveAgents: 100, micros: 12_000_000 },
+	}),
+	catalogPlan("group", "Group", 5_000_000_000, {
+		perOrganizationMicros: 500_000_000,
+		builderSeatMicros: 8_000_000,
+		activeAgentMicros: 12_000_000,
+	}),
 ];
 
 const topUpPack = (credits: number) => ({

@@ -2220,6 +2220,10 @@
 		{
 			"name": "20261201070500_landed_dependency_verification/migration.sql",
 			"sha256": "9a86d11938b5ef481ee9d843ff3d341aa14abe0c9f19c99fcb13983b6f31432c"
+		},
+		{
+			"name": "20261201090406_organization-fee-plans-v5/migration.sql",
+			"sha256": "c78795727c208d7871791490aec09f0a56a9b89b514a22469149b8f887ff989b"
 		}
 	]
 }

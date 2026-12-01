@@ -2,17 +2,21 @@ import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { handleLocalRpc } from "../../dev/local-fixtures";
+import { CREDIT_PLANS } from "../../dev/local-fixtures/billing";
 import { SubscriptionSection } from "./billing-subscription-section";
 
-const { createPortal } = vi.hoisted(() => ({ createPortal: vi.fn() }));
+const { createPortal, listPlans } = vi.hoisted(() => ({
+	createPortal: vi.fn(),
+	listPlans: vi.fn(),
+}));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		billing: {
 			createPortal,
-			listPlans: vi.fn().mockResolvedValue([]),
+			listPlans,
 			getPaymentDetails: vi
 				.fn()
 				.mockResolvedValue({ email: null, method: null }),
@@ -27,6 +31,8 @@ function overview(): BillingOverview {
 	).json;
 	return { ...value, account: { ...value.account, hasStripeCustomer: true } };
 }
+
+beforeEach(() => listPlans.mockResolvedValue([]));
 
 describe("the current billing plan", () => {
 	it("shows an internal credit override without a catalog price or payment details", async () => {
@@ -85,6 +91,40 @@ describe("the current billing plan", () => {
 			});
 			expect(container.textContent).toContain("Billing portal unavailable");
 			expect(container.querySelector("button")?.disabled).toBe(false);
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+		}
+	});
+
+	it("prices each plan by organization fee, builder seat and active agent, with approvers and viewers free", async () => {
+		listPlans.mockResolvedValue(CREDIT_PLANS);
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		const client = new QueryClient();
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<SubscriptionSection overview={overview()} />
+					</QueryClientProvider>,
+				);
+			});
+			for (let i = 0; i < 50 && !container.textContent?.includes("€"); i++) {
+				await act(
+					async () => new Promise((resolve) => setTimeout(resolve, 10)),
+				);
+			}
+			const text = container.textContent;
+			expect(text).toContain("€49 a month organization fee");
+			expect(text).toContain("1 builder included");
+			expect(text).toContain("€15 a month for each active agent, up to 3");
+			expect(text).toContain(
+				"€15 a month for each active agent, €12 above 100",
+			);
+			expect(text).toContain("€500 a month for each organization");
+			expect(text).toContain("€8 a month for each builder");
+			expect(text).toContain("Approvers and viewers are free.");
 		} finally {
 			await act(async () => root.unmount());
 			client.clear();

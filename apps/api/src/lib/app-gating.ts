@@ -80,7 +80,8 @@ function parseJsonRecord(raw: unknown): Record<string, JsonValue> {
 /**
  * Map existing org subscription tiers to gating plan tiers.
  *
- * Org tiers: starter | growth | enterprise (+ trial status)
+ * Org tiers: starter | growth | business | solo | startup | agency |
+ * enterprise | group (+ trial status)
  * Gating tiers: free | starter | pro | enterprise
  */
 function mapRuntimeProfileToGatingPlan(
@@ -91,11 +92,15 @@ function mapRuntimeProfileToGatingPlan(
 
 	switch (profileKey) {
 		case "starter":
+		case "solo":
 			return "starter";
 		case "growth":
 		case "business":
+		case "startup":
+		case "agency":
 			return "pro";
 		case "enterprise":
+		case "group":
 			return "enterprise";
 		default:
 			return "free";

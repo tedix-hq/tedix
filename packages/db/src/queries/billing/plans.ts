@@ -51,6 +51,40 @@ export async function getActiveBillingPlanByKey(
 	return plan ?? null;
 }
 
+/**
+ * The active plan version a Stripe plan price sells. A subscription keeps the
+ * plan version written for its price's catalog version, so publishing a new
+ * catalog does not move existing subscribers; without such a version it falls
+ * back to the newest active version of the plan.
+ */
+export async function getActiveBillingPlanForStripeCatalog(
+	db: DbClient,
+	planKey: BillingPlanVersion["planKey"],
+	stripeCatalogVersion: number,
+	now: string,
+): Promise<BillingPlanVersion | null> {
+	const billingPlanVersions = coreTable(db, schemaBillingPlanVersions);
+	const plans = await db
+		.select()
+		.from(billingPlanVersions)
+		.where(
+			and(
+				eq(billingPlanVersions.planKey, planKey),
+				eq(billingPlanVersions.status, "active"),
+				lte(billingPlanVersions.effectiveAt, now),
+			),
+		)
+		.orderBy(desc(billingPlanVersions.version))
+		.limit(50);
+	return (
+		plans.find(
+			(plan) => plan.metadata.stripeCatalogVersion === stripeCatalogVersion,
+		) ??
+		plans[0] ??
+		null
+	);
+}
+
 export async function getBillingEntitlement(
 	db: DbClient,
 	organizationId: string,

@@ -38,15 +38,23 @@ export function stripePlanPriceLookupKey(
 }
 
 const PLAN_PRICE_LOOKUP_KEY = new RegExp(
-	`^tedix_(${BILLING_PLAN_KEYS.join("|")})_(?:month|year)_v\\d+$`,
+	`^tedix_(${BILLING_PLAN_KEYS.join("|")})_(?:month|year)_v(\\d+)$`,
 );
 
-/** The plan a licensed Stripe price sells, read from its lookup key. */
-export function planKeyFromStripePriceLookupKey(
+/**
+ * The plan and catalog version a licensed Stripe plan price sells, read from
+ * its lookup key. Builder seat, active-agent and per-organization prices carry
+ * other lookup keys and never name a plan.
+ */
+export function planFromStripePriceLookupKey(
 	lookupKey: string | null | undefined,
-): BillingPlanKey | null {
+): { planKey: BillingPlanKey; stripeCatalogVersion: number } | null {
 	const match = lookupKey ? PLAN_PRICE_LOOKUP_KEY.exec(lookupKey) : null;
-	return (match?.[1] as BillingPlanKey | undefined) ?? null;
+	if (!match?.[1] || !match[2]) return null;
+	return {
+		planKey: match[1] as BillingPlanKey,
+		stripeCatalogVersion: Number(match[2]),
+	};
 }
 
 /**
@@ -72,12 +80,15 @@ export interface ResolvedStripePlan {
  */
 export async function resolveStripeSubscriptionPlan(
 	subscription: Stripe.Subscription,
-	findPlan: (planKey: BillingPlanKey) => Promise<BillingPlanVersion | null>,
+	findPlan: (
+		planKey: BillingPlanKey,
+		stripeCatalogVersion: number,
+	) => Promise<BillingPlanVersion | null>,
 ): Promise<ResolvedStripePlan | null> {
 	for (const item of subscription.items.data) {
-		const planKey = planKeyFromStripePriceLookupKey(item.price.lookup_key);
-		if (!planKey) continue;
-		const plan = await findPlan(planKey);
+		const price = planFromStripePriceLookupKey(item.price.lookup_key);
+		if (!price) continue;
+		const plan = await findPlan(price.planKey, price.stripeCatalogVersion);
 		if (plan) return { plan, item };
 	}
 	return null;

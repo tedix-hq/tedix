@@ -9,6 +9,7 @@ import {
 	CREDIT_PERIOD_START,
 	CREDIT_PLANS,
 	CREDIT_TOP_UP_PACKS,
+	CURRENT_CREDIT_PLAN,
 	creditUsage,
 	MCP_PAYMENT_EVENTS,
 	MCP_PAYMENT_POLICIES,
@@ -277,7 +278,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 			periodEnd: CREDIT_PERIOD_END,
 			hasStripeCustomer: false,
 		},
-		plan: CREDIT_PLANS[1],
+		plan: CURRENT_CREDIT_PLAN,
 		credits: structuredClone(creditUsage),
 		admission: {
 			available: true,

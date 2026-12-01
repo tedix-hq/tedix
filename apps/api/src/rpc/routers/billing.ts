@@ -16,9 +16,12 @@ import { getWorkstationCostCoverage } from "@tedix/db/queries/billing/provider-u
 import { implement } from "@orpc/server";
 import { checkoutBusinessTermsParams } from "../../lib/checkout-business-terms";
 import { billingContract } from "@tedix/api-contract/contracts/billing";
-import type {
-	BillingCredits,
-	CreditRefusalCode,
+import {
+	BILLING_CATALOG_PLAN_KEYS,
+	type BillingCatalogPlan,
+	BillingPlanPricingMetadataSchema,
+	type BillingCredits,
+	type CreditRefusalCode,
 } from "@tedix/api-contract/schemas/billing";
 import {
 	monthlyAllowanceCredits,
@@ -59,7 +62,6 @@ import {
 } from "@tedix/db/queries/billing-service-credits";
 import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
-import { BILLING_PLAN_KEYS } from "@tedix/db/schema/billing";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { buildBillingSettingsUrl } from "../../lib/billing-urls";
 import { resolveBillingSettlementMode } from "../../lib/billing-settlement-mode";
@@ -836,23 +838,30 @@ const listPlansContract = os.listPlans
 		requireManagedSettlement(context);
 		const now = new Date().toISOString();
 		const plans = await Promise.all(
-			BILLING_PLAN_KEYS.map((planKey) =>
+			BILLING_CATALOG_PLAN_KEYS.map((planKey) =>
 				getActiveBillingPlanByKey(context.db, planKey, now),
 			),
 		);
-		return plans.flatMap((plan) =>
-			plan
-				? [
-						{
-							key: plan.planKey,
-							name: plan.name,
-							priceMicros: plan.monthlyPriceMicros,
-							currency: "eur" as const,
-							includedCredits: plan.includedMonthlyCredits,
-						},
-					]
-				: [],
-		);
+		// A plan version without seat and agent prices is not on sale.
+		return plans.flatMap((plan): BillingCatalogPlan[] => {
+			const pricing = BillingPlanPricingMetadataSchema.safeParse(
+				plan?.metadata.pricing,
+			);
+			if (!plan || !pricing.success) return [];
+			return [
+				{
+					key: plan.planKey,
+					name: plan.name,
+					priceMicros: plan.monthlyPriceMicros,
+					currency: "eur",
+					includedCredits: plan.includedMonthlyCredits,
+					pricing: {
+						...pricing.data,
+						organizationFeeMicros: plan.monthlyPriceMicros,
+					},
+				},
+			];
+		});
 	});
 
 const listTopUpPacksContract = os.listTopUpPacks

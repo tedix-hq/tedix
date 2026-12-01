@@ -31,7 +31,11 @@ export const BILLING_PLAN_KEYS = [
 	"starter",
 	"growth",
 	"business",
+	"solo",
+	"startup",
+	"agency",
 	"enterprise",
+	"group",
 ] as const;
 export type BillingPlanKey = (typeof BILLING_PLAN_KEYS)[number];
 

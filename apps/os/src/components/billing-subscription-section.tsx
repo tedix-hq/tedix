@@ -1,4 +1,7 @@
-import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
+import type {
+	BillingCatalogPlan,
+	BillingOverview,
+} from "@tedix/api-contract/schemas/billing";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
@@ -29,16 +32,57 @@ const STATUSES = {
 	suspended: "Suspended",
 };
 
-function billingReturnUrl(state?: "success" | "cancelled") {
-	const search = new URLSearchParams({ tab: "plan" });
-	if (state) search.set("checkout", state);
-	return `${window.location.origin}/admin/billing?${search}`;
+function billingReturnUrl() {
+	return `${window.location.origin}/admin/billing?tab=plan`;
 }
 
 function planPrice(plan: CreditPlan) {
 	return plan.priceMicros === 0
 		? "Free"
 		: `${formatBillingAmount(plan.priceMicros, plan.currency)} a month`;
+}
+
+/** "€49 a month organization fee", "€10 a month for each builder", … */
+function catalogPlanPrices({ currency, pricing }: BillingCatalogPlan) {
+	const price = (micros: number) => formatBillingAmount(micros, currency);
+	const builders = (count: number) =>
+		`${count} ${count === 1 ? "builder" : "builders"} included`;
+	const agentLimits = [
+		pricing.activeAgentVolume &&
+			`${price(pricing.activeAgentVolume.micros)} above ${pricing.activeAgentVolume.aboveAgents}`,
+		pricing.maxActiveAgents !== null && `up to ${pricing.maxActiveAgents}`,
+	].filter(Boolean);
+	return [
+		pricing.organizationFeeMicros === 0
+			? "No organization fee"
+			: `${price(pricing.organizationFeeMicros)} a month organization fee`,
+		pricing.perOrganizationMicros !== null &&
+			`${price(pricing.perOrganizationMicros)} a month for each organization`,
+		pricing.builderSeatMicros === 0
+			? builders(pricing.includedBuilderSeats)
+			: `${price(pricing.builderSeatMicros)} a month for each builder${
+					pricing.includedBuilderSeats > 0
+						? `, ${builders(pricing.includedBuilderSeats)}`
+						: ""
+				}`,
+		[
+			`${price(pricing.activeAgentMicros)} a month for each active agent`,
+			...agentLimits,
+		].join(", "),
+	].filter((line): line is string => typeof line === "string");
+}
+
+const FREE_ROLE_NAMES = { approver: "Approvers", viewer: "viewers" };
+
+function freeRolesNote(plans: BillingCatalogPlan[]) {
+	const roles = [...new Set(plans.flatMap((plan) => plan.pricing.freeRoles))];
+	if (roles.length === 0) return null;
+	const names = roles.map((role) => FREE_ROLE_NAMES[role]);
+	const listed =
+		names.length === 1
+			? names[0]!
+			: `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+	return `${listed.charAt(0).toUpperCase()}${listed.slice(1)} are free.`;
 }
 
 export function SubscriptionSection({
@@ -52,6 +96,7 @@ export function SubscriptionSection({
 		(account.hasIncludedCreditsOverride && !account.hasPaidPlan);
 	const hasContract =
 		plan.key === "enterprise" ||
+		plan.key === "group" ||
 		account.billingMode === "invoice" ||
 		internal ||
 		credits.includedCredits !== plan.includedCredits;
@@ -62,25 +107,10 @@ export function SubscriptionSection({
 			: plan.key === "starter" && plan.priceMicros === 0
 				? "Free"
 				: null;
-	const planAction = account.hasStripeCustomer
-		? "Change plan"
-		: "Choose a plan";
 	const testMode = overview.stripeEnvironment === "test";
 	const plans = useQuery({
 		...billingPlansQueryOptions(),
 		enabled: !hasContract,
-	});
-	const checkout = useMutation({
-		mutationFn: (tier: "growth" | "business") =>
-			osApi.billing.createCheckout({
-				tier,
-				interval: "month",
-				successUrl: billingReturnUrl("success"),
-				cancelUrl: billingReturnUrl("cancelled"),
-			}),
-		onSuccess: ({ checkoutUrl }) => {
-			window.location.href = checkoutUrl;
-		},
 	});
 	const portal = useMutation({
 		mutationFn: () =>
@@ -89,9 +119,6 @@ export function SubscriptionSection({
 			window.location.href = portalUrl;
 		},
 	});
-	const alternatives = plans.data?.filter(
-		({ key }) => (key === "growth" || key === "business") && key !== plan.key,
-	);
 
 	return (
 		<div
@@ -134,7 +161,7 @@ export function SubscriptionSection({
 					{testMode && <Text tone="secondary">Billing is in test mode.</Text>}
 				</BillingCard>
 				{!hasContract && (
-					<BillingCard title={planAction}>
+					<BillingCard title="Plans" bodyClassName="grid gap-3">
 						{plans.isPending ? (
 							<BillingCardSkeleton label="Loading plans" />
 						) : plans.isError ? (
@@ -143,48 +170,40 @@ export function SubscriptionSection({
 								error={plans.error}
 								onRetry={() => void plans.refetch()}
 							/>
-						) : alternatives?.length ? (
-							<div className="grid gap-3 sm:grid-cols-2">
-								{alternatives.map((option) => (
-									<Surface key={option.key} className="grid gap-2 p-4">
-										<Text weight="semibold">{option.name}</Text>
-										<Text>{planPrice(option)}</Text>
-										<Text tone="secondary">
-											{formatCredits(option.includedCredits)} a month
-										</Text>
-										<Button
-											variant="outline"
-											disabled={portal.isPending || checkout.isPending}
-											onClick={() => {
-												if (account.hasStripeCustomer) portal.mutate();
-												else if (
-													option.key === "growth" ||
-													option.key === "business"
-												)
-													checkout.mutate(option.key);
-											}}
-										>
-											{account.hasStripeCustomer
-												? "Change in billing portal"
-												: testMode
-													? "Test checkout"
-													: `Choose ${option.name}`}
-										</Button>
-									</Surface>
-								))}
-							</div>
+						) : plans.data.length ? (
+							<>
+								<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+									{plans.data.map((option) => (
+										<Surface key={option.key} className="grid gap-1 p-4">
+											<div className="flex items-center gap-2">
+												<Text weight="semibold">{option.name}</Text>
+												{option.key === plan.key && (
+													<Badge variant="secondary">Current plan</Badge>
+												)}
+											</div>
+											{catalogPlanPrices(option).map((line) => (
+												<Text key={line}>{line}</Text>
+											))}
+										</Surface>
+									))}
+								</div>
+								<Text tone="secondary">
+									{[
+										freeRolesNote(plans.data),
+										"An active agent is a tedi or registered external agent that ran at least once in the month. AI use is charged in credits on top.",
+										"To change your plan, contact your account team.",
+									]
+										.filter(Boolean)
+										.join(" ")}
+								</Text>
+							</>
 						) : (
 							<Empty
 								appearance="inline"
-								title="There are no other plans available."
+								title="There are no plans available."
 							/>
 						)}
 					</BillingCard>
-				)}
-				{checkout.isError && (
-					<Text tone="error">
-						{errorMessage(checkout.error, "Could not open checkout")}
-					</Text>
 				)}
 				{portal.isError && (
 					<Text tone="error">

@@ -42,6 +42,28 @@ export const RETIRED_PRODUCT_KEY_PREFIX = "inference_capacity_";
 /** Product key of the retired token overage product, archived on apply. */
 export const RETIRED_TOKEN_OVERAGE_PRODUCT_KEY = "token_overage";
 
+/** One plan: its organization fee and the unit prices sold beside it. */
+const StripeBillingPlanSchema = z.strictObject({
+	key,
+	name: text,
+	/** The organization fee, in EUR cents. */
+	monthlyAmount: amount,
+	annualAmount: amount,
+	/** Each builder seat a month. Approvers and viewers are free. */
+	builderSeatAmount: amount.optional(),
+	/** Each active agent a month. */
+	activeAgentAmount: amount.optional(),
+	/** A lower price for each active agent above `aboveAgents`. */
+	activeAgentVolume: z
+		.strictObject({
+			aboveAgents: z.number().int().positive(),
+			amount,
+		})
+		.optional(),
+	/** Group plans: each organization in the group a month. */
+	perOrganizationAmount: amount.optional(),
+});
+
 /** Operator configuration for plan prices and presentation. */
 export const StripeBillingCatalogSchema = z
 	.strictObject({
@@ -51,17 +73,7 @@ export const StripeBillingCatalogSchema = z
 		priceLabel: text,
 		meter: z.strictObject({ displayName: text }),
 		payAsYouGo: z.strictObject({ productName: text, nickname: text }),
-		plans: z
-			.array(
-				z.strictObject({
-					key,
-					name: text,
-					monthlyAmount: amount,
-					annualAmount: amount,
-				}),
-			)
-			.min(1)
-			.max(100),
+		plans: z.array(StripeBillingPlanSchema).min(1).max(100),
 		portal: z.strictObject({
 			name: text,
 			headline: text,
@@ -74,8 +86,20 @@ export const StripeBillingCatalogSchema = z
 			"pay_as_you_go_credits",
 			RETIRED_TOKEN_OVERAGE_PRODUCT_KEY,
 			...catalog.plans.map((plan) => plan.key),
+			...planUnitPrices(catalog).map((price) => price.productKey),
 			...CREDIT_TOP_UP_PACKS.map((pack) => pack.productKey),
 		];
+		if (
+			catalog.plans.some(
+				(plan) =>
+					plan.activeAgentVolume && plan.activeAgentAmount === undefined,
+			)
+		) {
+			ctx.addIssue({
+				code: "custom",
+				message: "An active-agent volume price needs an active-agent price",
+			});
+		}
 		if (
 			new Set(keys).size !== keys.length ||
 			catalog.plans.some((plan) =>
@@ -88,6 +112,71 @@ export const StripeBillingCatalogSchema = z
 			});
 		}
 	});
+
+/** A monthly per-unit price sold beside a plan's organization fee. */
+export interface PlanUnitPrice {
+	planKey: string;
+	productKey: string;
+	name: string;
+	lookupKey: string;
+	unit: "builder_seat" | "active_agent" | "organization";
+	unitAmount: number;
+	/** Graduated tiers: up to `upTo` units at the first amount, then the second. */
+	volume: { upTo: number; unitAmount: number } | null;
+}
+
+/**
+ * The builder seat, active-agent and per-organization prices of each plan.
+ * Their lookup keys never match a plan price lookup key, so a subscription
+ * still resolves its plan from the organization fee price alone.
+ */
+export function planUnitPrices(catalog: {
+	catalogVersion: number;
+	plans: z.infer<typeof StripeBillingPlanSchema>[];
+}): PlanUnitPrice[] {
+	return catalog.plans.flatMap((plan) => {
+		const units = [
+			{
+				unit: "builder_seat",
+				label: "builder seat",
+				unitAmount: plan.builderSeatAmount,
+				volume: null,
+			},
+			{
+				unit: "active_agent",
+				label: "active agent",
+				unitAmount: plan.activeAgentAmount,
+				volume: plan.activeAgentVolume
+					? {
+							upTo: plan.activeAgentVolume.aboveAgents,
+							unitAmount: plan.activeAgentVolume.amount,
+						}
+					: null,
+			},
+			{
+				unit: "organization",
+				label: "organization",
+				unitAmount: plan.perOrganizationAmount,
+				volume: null,
+			},
+		] as const;
+		return units.flatMap(({ unit, label, unitAmount, volume }) =>
+			unitAmount === undefined
+				? []
+				: [
+						{
+							planKey: plan.key,
+							productKey: `${plan.key}_${unit}`,
+							name: `${plan.name} ${label}`,
+							lookupKey: `tedix_${plan.key}_${unit}_month_v${catalog.catalogVersion}`,
+							unit,
+							unitAmount,
+							volume,
+						},
+					],
+		);
+	});
+}
 
 export function loadBillingCatalog(
 	args: string[],

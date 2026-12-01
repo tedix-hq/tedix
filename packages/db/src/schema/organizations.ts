@@ -201,7 +201,11 @@ export type OrganizationFeaturePlanKey =
 	| "starter"
 	| "growth"
 	| "business"
-	| "enterprise";
+	| "solo"
+	| "startup"
+	| "agency"
+	| "enterprise"
+	| "group";
 // ============================================================================
 // Default Organization Features by Billing Plan
 // ============================================================================
@@ -245,6 +249,52 @@ export const DEFAULT_ORGANIZATION_FEATURES_BY_PLAN: Record<
 		prioritySupport: false,
 		advancedAnalytics: true,
 		whiteLabel: false,
+	},
+	// Organization-fee plans charge per builder seat; approvers and viewers
+	// are free, so member limits stay generous.
+	solo: {
+		maxApps: 3,
+		maxCmsSites: 1,
+		maxTeamMembers: 5,
+		customDomain: false,
+		sso: false,
+		apiAccess: true,
+		prioritySupport: false,
+		advancedAnalytics: false,
+		whiteLabel: false,
+	},
+	startup: {
+		maxApps: 15,
+		maxCmsSites: 5,
+		maxTeamMembers: 50,
+		customDomain: true,
+		sso: false,
+		apiAccess: true,
+		prioritySupport: false,
+		advancedAnalytics: true,
+		whiteLabel: false,
+	},
+	agency: {
+		maxApps: 50,
+		maxCmsSites: 25,
+		maxTeamMembers: 200,
+		customDomain: true,
+		sso: false,
+		apiAccess: true,
+		prioritySupport: false,
+		advancedAnalytics: true,
+		whiteLabel: true,
+	},
+	group: {
+		maxApps: 200,
+		maxCmsSites: 100,
+		maxTeamMembers: 1000,
+		customDomain: true,
+		sso: true,
+		apiAccess: true,
+		prioritySupport: true,
+		advancedAnalytics: true,
+		whiteLabel: true,
 	},
 	enterprise: {
 		maxApps: 50,

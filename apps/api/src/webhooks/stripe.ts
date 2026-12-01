@@ -11,6 +11,7 @@
  */
 
 import type { DbClient } from "@tedix/db/client";
+import type { BillingPlanVersion } from "@tedix/db/schema/billing";
 import {
 	forfeitRefundedTopUp,
 	getTopUpPackVersion,
@@ -18,7 +19,7 @@ import {
 } from "@tedix/db/queries/billing/credit-pool";
 import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
 import {
-	getActiveBillingPlanByKey,
+	getActiveBillingPlanForStripeCatalog,
 	getBillingEntitlement,
 	getBillingEntitlementByStripeCustomerId,
 	linkBillingAccountStripeCustomerIfUnbound,
@@ -516,8 +517,13 @@ async function handleCheckoutCompleted(
 	const subscription = await stripe.subscriptions.retrieve(subscriptionId);
 	const resolved = await resolveStripeSubscriptionPlan(
 		subscription,
-		(planKey) =>
-			getActiveBillingPlanByKey(db, planKey, new Date().toISOString()),
+		(planKey, stripeCatalogVersion) =>
+			getActiveBillingPlanForStripeCatalog(
+				db,
+				planKey,
+				stripeCatalogVersion,
+				new Date().toISOString(),
+			),
 	);
 	if (!resolved) {
 		throw new Error(`Checkout session ${session.id} has no Tedix plan price`);
@@ -526,7 +532,7 @@ async function handleCheckoutCompleted(
 		db,
 		receipt,
 		subscription,
-		resolved.plan.planKey,
+		resolved.plan,
 		resolved.item,
 		stripeEnvironment,
 		orgId,
@@ -562,7 +568,7 @@ async function syncSubscriptionState(
 	db: DbClient,
 	receipt: StripeBillingReceipt,
 	subscription: Stripe.Subscription,
-	tier: "starter" | "growth" | "business" | "enterprise",
+	plan: BillingPlanVersion,
 	planItem: Stripe.SubscriptionItem | undefined,
 	stripeEnvironment: StripeEnvironment,
 	metadataOrganizationId: string | undefined,
@@ -624,7 +630,8 @@ async function syncSubscriptionState(
 	return applyStripeBillingWebhook(db, receipt, {
 		account: entitlement.account,
 		applyPlanFeatures: true,
-		planKey: tier,
+		planKey: plan.planKey,
+		planVersion: plan,
 		status: billingSubscriptionStatus(subscription.status),
 		stripeEnvironment,
 		stripeCustomerId: customerId,
@@ -653,8 +660,13 @@ async function handleSubscriptionUpdated(
 	const metadataOrgId = subscription.metadata.organizationId;
 	const resolved = await resolveStripeSubscriptionPlan(
 		subscription,
-		(planKey) =>
-			getActiveBillingPlanByKey(db, planKey, new Date().toISOString()),
+		(planKey, stripeCatalogVersion) =>
+			getActiveBillingPlanForStripeCatalog(
+				db,
+				planKey,
+				stripeCatalogVersion,
+				new Date().toISOString(),
+			),
 	);
 	if (!resolved) {
 		if (metadataOrgId) {
@@ -668,7 +680,7 @@ async function handleSubscriptionUpdated(
 		db,
 		receipt,
 		subscription,
-		resolved.plan.planKey,
+		resolved.plan,
 		resolved.item,
 		stripeEnvironment,
 		metadataOrgId,
@@ -805,20 +817,24 @@ async function handleInvoicePaid(
 	if (!stripeSubscriptionHasActiveEntitlement(subscription.status)) return;
 	const resolved = await resolveStripeSubscriptionPlan(
 		subscription,
-		(planKey) =>
-			getActiveBillingPlanByKey(db, planKey, new Date().toISOString()),
+		(planKey, stripeCatalogVersion) =>
+			getActiveBillingPlanForStripeCatalog(
+				db,
+				planKey,
+				stripeCatalogVersion,
+				new Date().toISOString(),
+			),
 	);
 	if (!resolved) {
 		throw new Error(`Paid Tedix invoice ${invoice.id} has no Tedix plan price`);
 	}
-	const tier = resolved.plan.planKey;
 	// Included credits come with the active period itself; a paid invoice
 	// only keeps the subscription state current.
 	return syncSubscriptionState(
 		db,
 		receipt,
 		subscription,
-		tier,
+		resolved.plan,
 		resolved.item,
 		stripeEnvironment,
 		subscription.metadata.organizationId,
