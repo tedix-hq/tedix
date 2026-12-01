@@ -27,7 +27,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import * as retryTimers from "node:timers/promises";
 import { laneTurnOutputPaths } from "./lane-output";
 import { testRoutingPolicy } from "./lane-routing.fixture";
-import { PROVIDER_AUTH_FAILURE_NOTE } from "./lane-routing";
+import {
+	PROVIDER_AUTH_FAILURE_NOTE,
+	PROVIDER_ROUTE_FAILURE_NOTE,
+} from "./lane-routing";
 import { CodexLaneResultJsonSchema } from "./lane-result";
 import {
 	LaneDispatcher,
@@ -4562,88 +4565,106 @@ describe("dispatcher admission", () => {
 			"succeeded",
 		);
 	});
-	it("pauses OpenCode on a provider sign-in failure without spending the Work failure budget, then resumes the same Attempt after backoff", async () => {
-		const f = fixture({ executor: "opencode" });
-		f.items.splice(1);
-		f.items[0]!.metadata = { executor: "opencode" };
-		const thread = f.deps.thread!;
-		f.deps.thread = async (...args) => {
-			const prepared = await thread(...args);
-			const resume = args[3];
-			return resume
-				? { ...prepared, thread: { ...prepared.thread, id: resume } }
-				: prepared;
-		};
-		let now = Date.now();
-		const clock = spyOn(Date, "now").mockImplementation(() => now);
-		try {
-			f.control.exitCode = 1;
-			f.control.telemetryOutcome = "failed";
-			f.control.declareCompleted = false;
-			f.control.finalMessage = `${PROVIDER_AUTH_FAILURE_NOTE}: the model provider rejected the request as unauthenticated. {"type":"error","error":{"name":"ProviderAuthError","data":{"message":"401 Unauthorized from the AI Gateway"}}}`;
-			const dispatcher = f.restart();
-			await dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			f.releases[0]!();
-			await dispatcher.drain();
-			const receiptPath = join(f.dir, `${item().id}-2.json`);
-			const paused = JSON.parse(readFileSync(receiptPath, "utf8"));
-			expect(paused.phase).toBe("admitted");
-			expect(paused.providerAuthPaused).toBe(true);
-			expect(paused.attemptId).toBe("fictional-attempt");
-			expect(paused.outcome).toBeUndefined();
-			expect(paused.note).toContain(PROVIDER_AUTH_FAILURE_NOTE);
-			// The Attempt is not settled: no failure is recorded against the Work.
-			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-			// Like the server's attempt history, the live Attempt is still there,
-			// and its checkout is still on disk for the resumed session.
-			mkdirSync(paused.repo, { recursive: true });
-			f.control.history.data = [
-				{
-					id: paused.attemptId,
-					externalSessionKey: paused.session,
-					outcome: null,
-					expiresAt: new Date(now + 300_000).toISOString(),
-					metadata: { dispatchVersion: paused.version },
-				},
-			];
-			const log = () => readFileSync(join(f.dir, "dispatcher.log"), "utf8");
-			expect(log()).toContain('"provider-auth-paused"');
-			// While the executor backoff runs, the retained Attempt waits.
-			await dispatcher.tick();
-			await dispatcher.drain();
-			expect(log()).toContain('"restart-resume-paused"');
-			expect(f.releases).toHaveLength(1);
-			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-			const budgets = JSON.parse(
-				readFileSync(join(f.dir, "budgets.state"), "utf8"),
-			);
-			expect(budgets.opencode.backoffKind).toBe("auth");
-			// Sign-in restored: after the backoff the same session resumes and
-			// the Work settles on the resumed turn's real result.
-			now += 120_000;
-			f.control.exitCode = 0;
-			f.control.telemetryOutcome = "succeeded";
-			f.control.declareCompleted = true;
-			f.control.finalMessage = "Result recorded in OS.";
-			await dispatcher.tick();
-			await until(() => f.releases.length === 2);
-			expect(f.control.threadSessions).toEqual([
-				undefined,
-				"33333333-3333-4333-8333-000000000001",
-			]);
-			f.releases[1]!();
-			await dispatcher.drain();
-			const settled = f.events.find((event) => event.verb === "settle");
-			expect(settled).toBeDefined();
-			expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
-				"succeeded",
-			);
-			expect(log()).toContain('"restart-resume"');
-		} finally {
-			clock.mockRestore();
-		}
-	});
+	it.each([
+		[
+			PROVIDER_AUTH_FAILURE_NOTE,
+			"ProviderAuthError",
+			"401 Unauthorized from the AI Gateway",
+			"auth",
+			"provider-auth-paused",
+		],
+		[
+			PROVIDER_ROUTE_FAILURE_NOTE,
+			"provider.no-route",
+			"Variant unavailable for fictional/model: medium",
+			"preparation",
+			"provider-route-paused",
+		],
+	])(
+		"pauses OpenCode on %s without spending the Work failure budget, then resumes the same Attempt after backoff",
+		async (note, name, message, backoff, event) => {
+			const f = fixture({ executor: "opencode" });
+			f.items.splice(1);
+			f.items[0]!.metadata = { executor: "opencode" };
+			const thread = f.deps.thread!;
+			f.deps.thread = async (...args) => {
+				const prepared = await thread(...args);
+				const resume = args[3];
+				return resume
+					? { ...prepared, thread: { ...prepared.thread, id: resume } }
+					: prepared;
+			};
+			let now = Date.now();
+			const clock = spyOn(Date, "now").mockImplementation(() => now);
+			try {
+				f.control.exitCode = 1;
+				f.control.telemetryOutcome = "failed";
+				f.control.declareCompleted = false;
+				f.control.finalMessage = `${note}: ${JSON.stringify({ type: "error", error: { name, data: { message } } })}`;
+				const dispatcher = f.restart();
+				await dispatcher.tick();
+				await until(() => f.releases.length === 1);
+				f.releases[0]!();
+				await dispatcher.drain();
+				const receiptPath = join(f.dir, `${item().id}-2.json`);
+				const paused = JSON.parse(readFileSync(receiptPath, "utf8"));
+				expect(paused.phase).toBe("admitted");
+				expect(paused.providerFaultPaused).toBe(true);
+				expect(paused.attemptId).toBe("fictional-attempt");
+				expect(paused.outcome).toBeUndefined();
+				expect(paused.note).toContain(note);
+				// The Attempt is not settled: no failure is recorded against the Work.
+				expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+				// Like the server's attempt history, the live Attempt is still there,
+				// and its checkout is still on disk for the resumed session.
+				mkdirSync(paused.repo, { recursive: true });
+				f.control.history.data = [
+					{
+						id: paused.attemptId,
+						externalSessionKey: paused.session,
+						outcome: null,
+						expiresAt: new Date(now + 300_000).toISOString(),
+						metadata: { dispatchVersion: paused.version },
+					},
+				];
+				const log = () => readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+				expect(log()).toContain(JSON.stringify(event));
+				// While the executor backoff runs, the retained Attempt waits.
+				await dispatcher.tick();
+				await dispatcher.drain();
+				expect(log()).toContain('"restart-resume-paused"');
+				expect(f.releases).toHaveLength(1);
+				expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+				const budgets = JSON.parse(
+					readFileSync(join(f.dir, "budgets.state"), "utf8"),
+				);
+				expect(budgets.opencode.backoffKind).toBe(backoff);
+				// Sign-in restored: after the backoff the same session resumes and
+				// the Work settles on the resumed turn's real result.
+				now += 120_000;
+				f.control.exitCode = 0;
+				f.control.telemetryOutcome = "succeeded";
+				f.control.declareCompleted = true;
+				f.control.finalMessage = "Result recorded in OS.";
+				await dispatcher.tick();
+				await until(() => f.releases.length === 2);
+				expect(f.control.threadSessions).toEqual([
+					undefined,
+					"33333333-3333-4333-8333-000000000001",
+				]);
+				f.releases[1]!();
+				await dispatcher.drain();
+				const settled = f.events.find((event) => event.verb === "settle");
+				expect(settled).toBeDefined();
+				expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
+					"succeeded",
+				);
+				expect(log()).toContain('"restart-resume"');
+			} finally {
+				clock.mockRestore();
+			}
+		},
+	);
 	it("grows the wait between relaunches of an unchanged provider-auth failure instead of relaunching every minute, then recovers the same Attempt", async () => {
 		const f = fixture({ executor: "opencode" });
 		f.items.splice(1);
@@ -4747,7 +4768,8 @@ describe("dispatcher admission", () => {
 		f.control.exitCode = 1;
 		f.control.telemetryOutcome = "failed";
 		f.control.declareCompleted = false;
-		f.control.finalMessage = "The task itself failed: the script exited 3.";
+		f.control.finalMessage =
+			"The task itself failed: the script exited 3 while checking provider.no-route.";
 		const dispatcher = f.dispatcher;
 		await dispatcher.tick();
 		await until(() => f.releases.length === 1);
@@ -4755,7 +4777,7 @@ describe("dispatcher admission", () => {
 		await dispatcher.drain();
 		const receiptPath = join(f.dir, `${item().id}-2.json`);
 		const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
-		expect(receipt.providerAuthPaused).toBeUndefined();
+		expect(receipt.providerFaultPaused).toBeUndefined();
 		const settled = f.events.find((event) => event.verb === "settle");
 		expect(settled).toBeDefined();
 		expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(

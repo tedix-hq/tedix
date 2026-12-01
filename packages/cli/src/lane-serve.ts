@@ -129,8 +129,9 @@ import {
 	executorBackoff,
 	backoffEta,
 	explorationBucket,
-	isProviderAuthFailure,
+	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
+	PROVIDER_ROUTE_FAILURE_NOTE,
 	resumeThenFresh,
 	isMissingNativeState,
 	LocalExecutorCapacityError,
@@ -1525,8 +1526,8 @@ interface Receipt {
 		observedAt: string;
 		safeToRetry: true;
 	};
-	/** The last run ended on a provider sign-in rejection; the Attempt is kept, not settled. */
-	providerAuthPaused?: boolean;
+	/** The last run ended on a provider sign-in or model-route rejection; the Attempt is kept, not settled. */
+	providerFaultPaused?: boolean;
 	/**
 	 * A completed turn whose turn-end follow-up read failed on the step channel.
 	 * The original Attempt, its result and unread follow-ups stay preserved under
@@ -1999,10 +2000,10 @@ function readOpenCodeTerminalEvidence(
 			kind: "terminal_error",
 			message: "OpenCode session identity differs from the admitted session",
 		};
-	// A provider sign-in rejection is a runner fault, not a terminal task
+	// A provider sign-in or route rejection is a runner fault, not a terminal task
 	// result: report it as incomplete so the live Attempt resumes the same
 	// session once the executor's backoff ends, like a pre-flight failure.
-	if (streamError && isProviderAuthFailure(streamError))
+	if (streamError && openCodeProviderFailureNote(streamError))
 		return { kind: "incomplete", sawStepStart: true };
 	if (streamError) return { kind: "terminal_error", message: streamError };
 	if (turnComplete && finalMessage.trim())
@@ -8214,7 +8215,7 @@ export class LaneDispatcher {
 		let adoptedLease: (() => void) | undefined;
 		let admissionSent = false;
 		let preflightPaused = false;
-		let providerAuthPaused = false;
+		let providerFaultPaused = false;
 		let turnEndDeferred = false;
 		let childFinished = false;
 		let recordingCommits: Promise<void> | undefined;
@@ -8786,6 +8787,13 @@ export class LaneDispatcher {
 			const prepareThread = async (
 				resume?: string,
 			): ReturnType<DispatcherDeps["thread"]> => {
+				if (executor === "opencode") {
+					const menu = policy.tools?.opencode?.menu;
+					if (menu && !menu.some((choice) => choice.model === selection.model))
+						throw new LocalExecutorPreflightError(
+							"OpenCode requires a model from the configured runner menu or route",
+						);
+				}
 				if (definition) {
 					const model = selection.model ?? definition.model;
 					if (!configuredModelAllowed(definition, model))
@@ -10256,28 +10264,37 @@ ${message.body}`,
 			// The agent is no longer running: the stop has been carried out.
 			if (run.stop) steps.applied([run.stop.id]);
 			childFinished = true;
-			// A provider sign-in rejection is a runner fault, not a task
-			// failure: pause the executor and keep the admitted Attempt for the
-			// same session once sign-in is restored. The marker note is written
+			// A provider sign-in or model-route rejection pauses the executor
+			// and preserves the same Attempt for recovery. The marker note is written
 			// by the lane only for a real provider error event; a bare JSON
 			// final message is the same stream error from an older lane.
 			const runMessage = receipt.telemetry?.finalMessage ?? "";
-			providerAuthPaused =
+			const providerFailure = openCodeProviderFailureNote(runMessage);
+			providerFaultPaused =
 				exit !== 0 &&
 				!run.stop &&
 				!receipt.approvalWait &&
 				executor === "opencode" &&
+				!!providerFailure &&
 				(runMessage.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
-					(runMessage.trimStart().startsWith("{") &&
-						isProviderAuthFailure(runMessage)));
-			if (providerAuthPaused) {
-				receipt.providerAuthPaused = true;
+					runMessage.includes(PROVIDER_ROUTE_FAILURE_NOTE) ||
+					runMessage.trimStart().startsWith("{"));
+			if (providerFaultPaused) {
+				receipt.providerFaultPaused = true;
 				this.recordLimit(
 					executor,
-					`${PROVIDER_AUTH_FAILURE_NOTE}: ${runMessage}`,
-					"auth",
+					runMessage,
+					providerFailure === PROVIDER_AUTH_FAILURE_NOTE
+						? "auth"
+						: "preparation",
 				);
-				this.log("provider-auth-paused", item.id, runMessage);
+				this.log(
+					providerFailure === PROVIDER_AUTH_FAILURE_NOTE
+						? "provider-auth-paused"
+						: "provider-route-paused",
+					item.id,
+					runMessage,
+				);
 			} else if (this.budgets[executor]?.backoffKind === "auth") {
 				// The chain of identical sign-in failures is over — the run
 				// either recovered or failed differently — so its wait does not
@@ -10287,7 +10304,7 @@ ${message.body}`,
 				delete this.budgets[executor]!.consecutiveLimits;
 				this.saveBudgets();
 			}
-			if (exit !== 0 && !receipt.providerRecovery && !providerAuthPaused)
+			if (exit !== 0 && !receipt.providerRecovery && !providerFaultPaused)
 				this.recordLimit(
 					executor,
 					receipt.telemetry?.finalMessage ?? "",
@@ -10320,9 +10337,9 @@ ${message.body}`,
 					? preservedVerificationProse
 					: finalMessage,
 			).slice(0, 1800);
-			if (providerAuthPaused)
+			if (providerFaultPaused)
 				receipt.note =
-					`${PROVIDER_AUTH_FAILURE_NOTE}: the executor is paused and Attempt ${receipt.attemptId} is kept for the same session once sign-in is restored. The Work failure count is unchanged. ${finalMessage}`.slice(
+					`${providerFailure}: the executor is paused and Attempt ${receipt.attemptId} is kept for the same session once the provider route is restored. The Work failure count is unchanged. ${finalMessage}`.slice(
 						0,
 						1800,
 					);
@@ -10560,7 +10577,7 @@ ${message.body}`,
 			if (
 				admitted &&
 				!preflightPaused &&
-				!providerAuthPaused &&
+				!providerFaultPaused &&
 				!turnEndDeferred
 			) {
 				if (!isSettlementOutcome(receipt.outcome)) {
@@ -10579,13 +10596,13 @@ ${message.body}`,
 				await this.settle(receipt);
 			} else if (
 				admitted &&
-				(preflightPaused || providerAuthPaused || turnEndDeferred)
+				(preflightPaused || providerFaultPaused || turnEndDeferred)
 			) {
 				// Preserve the admitted Attempt without entering settling or
 				// invoking settlement without an outcome.
 				receipt.phase = "admitted";
 				delete receipt.outcome;
-				if (providerAuthPaused || turnEndDeferred) {
+				if (providerFaultPaused || turnEndDeferred) {
 					// Resume needs the live-attempt receipt shape: no pending
 					// proof and no terminal outcome.
 					delete receipt.pendingCommitProof;
@@ -10626,7 +10643,7 @@ ${message.body}`,
 					);
 				}
 			}
-			if (!preflightPaused && !providerAuthPaused && !turnEndDeferred)
+			if (!preflightPaused && !providerFaultPaused && !turnEndDeferred)
 				this.scheduleCleanup(receipt, true);
 			// A pre-flight pause before preparation has no receipt to update.
 			if (!preflightPaused || receipt.session) this.save(path, receipt);

@@ -13,7 +13,11 @@ import { openCodePreflight } from "./lane-executor-preflight";
 import { createOpenCodeLaneThread } from "./opencode-lane-thread";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import { openCodeExportHasNoToolAction, runLaneProcess } from "./lane-run";
-import { PROVIDER_AUTH_FAILURE_NOTE, resumeThenFresh } from "./lane-routing";
+import {
+	PROVIDER_AUTH_FAILURE_NOTE,
+	PROVIDER_ROUTE_FAILURE_NOTE,
+	resumeThenFresh,
+} from "./lane-routing";
 const dirs: string[] = [];
 const originalPath = process.env.PATH;
 const originalGatewayToken = process.env.CF_AI_GATEWAY_TOKEN;
@@ -78,6 +82,7 @@ it("recovers a stopped backend before resuming, falls back only on missing sessi
 import { appendFileSync } from 'node:fs';
 if (process.env.CF_AI_GATEWAY_TOKEN !== 'fictional-gateway-token') process.exit(23);
 if (process.argv[2] === 'run') {
+ if (process.argv[process.argv.indexOf('--model')+1] !== 'fictional/model') process.exit(24);
  console.log(JSON.stringify({type:'step_finish',sessionID:${JSON.stringify(id)},part:{id:'step-1',tokens:{input:2,output:1}}}));
  process.exit(0);
 }
@@ -116,13 +121,11 @@ const server = Bun.serve({hostname:'127.0.0.1',port:0,fetch(request) {
 			createOpenCodeLaneThread(dir, "fictional/model", undefined, executable),
 	);
 	expect(fresh.thread.id).toBe(id);
-	// No model from Tedix: OpenCode's own default is used.
-	expect(
-		await createOpenCodeLaneThread(dir, "", undefined, executable),
-	).toMatchObject({
-		model: "native/fictional-default",
-		modelProvider: "azure",
-	});
+	await expect(
+		createOpenCodeLaneThread(dir, "", undefined, executable),
+	).rejects.toThrow("explicit provider/model");
+	expect(readFileSync(requests, "utf8")).not.toContain("/api/config");
+	expect(readFileSync(requests, "utf8")).not.toContain("/api/model/default");
 	expect(readFileSync(requests, "utf8")).not.toContain("prompt");
 	const brief = join(dir, "brief.txt");
 	writeFileSync(brief, "Inspect a fictional widget");
@@ -134,6 +137,10 @@ const server = Bun.serve({hostname:'127.0.0.1',port:0,fetch(request) {
 				"run",
 				"--executor",
 				"opencode",
+				"--model",
+				"fictional/model",
+				"--reasoning",
+				"medium",
 				"--project",
 				"11111111-1111-4111-8111-111111111111",
 				"--brief",
@@ -152,8 +159,9 @@ const server = Bun.serve({hostname:'127.0.0.1',port:0,fetch(request) {
 		),
 	).toBe(0);
 	expect(reports.at(-1)?.telemetry).toMatchObject({
-		provider: "azure",
-		usageSamples: [{ model: "native/fictional-default", input: 2, output: 1 }],
+		provider: "fictional",
+		reasoningEffort: null,
+		usageSamples: [{ model: "model", input: 2, output: 1 }],
 	});
 });
 it("fails closed on backend startup failure", async () => {
@@ -533,50 +541,64 @@ process.stdin.resume(); process.stdin.on('end', () => {
 	expect(telemetry.finalMessage).toBe("resumed");
 });
 
-it("marks a provider sign-in rejection so the dispatcher pauses instead of failing the task", async () => {
-	const dir = fixture();
-	const brief = join(dir, "brief.txt");
-	const child = join(dir, "opencode");
-	writeFileSync(brief, "Inspect a fictional widget");
-	writeFileSync(
-		child,
-		`#!${process.execPath}
+it.each([
+	[
+		"ProviderAuthError",
+		"401 Unauthorized from the AI Gateway",
+		PROVIDER_AUTH_FAILURE_NOTE,
+	],
+	[
+		"provider.no-route",
+		"Variant unavailable for fictional/model: medium",
+		PROVIDER_ROUTE_FAILURE_NOTE,
+	],
+])(
+	"marks %s so the dispatcher pauses instead of failing the task",
+	async (name, message, note) => {
+		const dir = fixture();
+		const brief = join(dir, "brief.txt");
+		const child = join(dir, "opencode");
+		writeFileSync(brief, "Inspect a fictional widget");
+		writeFileSync(
+			child,
+			`#!${process.execPath}
 process.stdin.resume(); process.stdin.on('end', () => {
- console.log(JSON.stringify({type:'error',sessionID:${JSON.stringify(id)},error:{name:'ProviderAuthError',data:{message:'401 Unauthorized from the AI Gateway'}}}));
+ console.log(JSON.stringify({type:'error',sessionID:${JSON.stringify(id)},error:${JSON.stringify({ name, data: { message } })}}));
  process.exit(1);
 });`,
-	);
-	chmodSync(child, 0o700);
-	const reports: Record<string, unknown>[] = [];
-	const code = await runLaneProcess(
-		[
-			"run",
-			"--executor",
-			"opencode",
-			"--model",
-			"fictional/model",
-			"--project",
-			"11111111-1111-4111-8111-111111111111",
-			"--brief",
-			brief,
-			"--",
-			child,
-		],
-		{
-			cwd: dir,
-			sessionKey: id,
-			report: async (input) => {
-				reports.push(input);
-				return {};
+		);
+		chmodSync(child, 0o700);
+		const reports: Record<string, unknown>[] = [];
+		const code = await runLaneProcess(
+			[
+				"run",
+				"--executor",
+				"opencode",
+				"--model",
+				"fictional/model",
+				"--project",
+				"11111111-1111-4111-8111-111111111111",
+				"--brief",
+				brief,
+				"--",
+				child,
+			],
+			{
+				cwd: dir,
+				sessionKey: id,
+				report: async (input) => {
+					reports.push(input);
+					return {};
+				},
 			},
-		},
-	);
-	expect(code).toBe(1);
-	const telemetry = reports.at(-1)?.telemetry as {
-		finalMessage: string;
-		outcome: string;
-	};
-	expect(telemetry.outcome).toBe("failed");
-	expect(telemetry.finalMessage).toContain(PROVIDER_AUTH_FAILURE_NOTE);
-	expect(telemetry.finalMessage).toContain("ProviderAuthError");
-});
+		);
+		expect(code).toBe(1);
+		const telemetry = reports.at(-1)?.telemetry as {
+			finalMessage: string;
+			outcome: string;
+		};
+		expect(telemetry.outcome).toBe("failed");
+		expect(telemetry.finalMessage).toContain(note);
+		expect(telemetry.finalMessage).toContain(name);
+	},
+);

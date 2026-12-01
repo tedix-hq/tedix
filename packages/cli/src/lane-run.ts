@@ -54,10 +54,7 @@ import {
 import { laneTurnOutput } from "./lane-output";
 import { laneAgentSteps, type LaneStep } from "./lane-steps";
 import { transientReadFailure } from "./read-retry";
-import {
-	isProviderAuthFailure,
-	PROVIDER_AUTH_FAILURE_NOTE,
-} from "./lane-routing";
+import { openCodeProviderFailureNote } from "./lane-routing";
 
 /** Whether a Devin delivery turn ended with a result envelope saying it succeeded. */
 function devinDeclaredSuccess(message: string): boolean {
@@ -684,11 +681,11 @@ ${pending.marker}`,
 			(nativeThread
 				? `${nativeThread.modelProvider}/${nativeThread.model}`
 				: undefined);
-		if (!model)
-			throw new Error(
-				"OpenCode needs a resolved model to select its effort variant",
-			);
-		const selection = `${model.split("#")[0]}#${settings.effort}`;
+		if (!model || !/^[^/\s]+\/[^\s]+$/.test(model))
+			throw new Error("OpenCode needs an explicit provider/model");
+		// Provider variants are model-specific. Use the model's default until
+		// OpenCode's offered variants can be verified before launch.
+		const selection = model.split("#")[0]!;
 		if (modelAt >= 0) command[modelAt + 1] = selection;
 		else command.splice(2, 0, "--model", selection);
 		const autoAt = command.indexOf("--auto");
@@ -722,7 +719,9 @@ ${pending.marker}`,
 									? "tedix"
 									: null),
 		reasoningEffort:
-			settings.effort === "model-default" ? null : (settings.effort ?? null),
+			opencode || settings.effort === "model-default"
+				? null
+				: (settings.effort ?? null),
 		brief: options.has("--brief")
 			? readFileSync(options.get("--brief")!, "utf8").slice(0, 24000)
 			: "",
@@ -955,7 +954,7 @@ ${pending.marker}`,
 	let nativeActivity: NativeProviderActivity | undefined;
 	let nativeToolActions = 0;
 	let providerStalled = false;
-	let providerAuthError = false;
+	let providerFailure: string | undefined;
 	let stallCheckPending = false;
 	let nativeMessageId: string | undefined;
 	const nativeToolCalls = new Set<string>();
@@ -1247,8 +1246,10 @@ ${pending.marker}`,
 						streamFailureMessage = JSON.stringify(event.error ?? event).slice(
 							-24000,
 						);
-						if (opencode && isProviderAuthFailure(streamFailureMessage))
-							providerAuthError = true;
+						if (opencode)
+							providerFailure =
+								openCodeProviderFailureNote(streamFailureMessage) ??
+								providerFailure;
 					}
 
 					if (opencode) {
@@ -1975,10 +1976,10 @@ ${pending.marker}`,
 		telemetry.finalMessage = limitState.reason;
 		deps.onLimitState?.(limitState);
 	}
-	if (providerAuthError) {
+	if (providerFailure) {
 		exitCode = 1;
 		signal = null;
-		telemetry.finalMessage = `${PROVIDER_AUTH_FAILURE_NOTE}: the model provider rejected the request as unauthenticated. The dispatcher pauses this executor and keeps the Attempt for recovery once sign-in is restored; the Work's failure count is unchanged. ${streamFailureMessage?.slice(-8000) ?? ""}`;
+		telemetry.finalMessage = `${providerFailure}: the model provider rejected the request. The dispatcher pauses this executor and keeps the Attempt for recovery once the provider route is restored; the Work's failure count is unchanged. ${streamFailureMessage?.slice(-8000) ?? ""}`;
 	}
 	telemetry = {
 		...telemetry,

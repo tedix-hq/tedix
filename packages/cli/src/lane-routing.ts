@@ -580,6 +580,18 @@ export function isProviderAuthFailure(message: string | undefined): boolean {
 	);
 }
 
+export const PROVIDER_ROUTE_FAILURE_NOTE =
+	"OpenCode model route unavailable (provider.no-route)";
+
+/** Call only on provider error events or the lane's failure marker. */
+export function openCodeProviderFailureNote(
+	message: string | undefined,
+): string | undefined {
+	if (isProviderAuthFailure(message)) return PROVIDER_AUTH_FAILURE_NOTE;
+	if (message && /\bprovider\.no-route\b/.test(message))
+		return PROVIDER_ROUTE_FAILURE_NOTE;
+}
+
 export class LocalExecutorCapacityError extends Error {
 	override name = "LocalExecutorCapacityError";
 }

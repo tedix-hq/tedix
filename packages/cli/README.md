@@ -748,9 +748,13 @@ Omitted values use runner defaults: medium effort, Codex `workspace-write` with
 or permission-mode settings does not change these choices. Other personal
 settings, such as authentication, plugins, and tool-specific rules, still load.
 
-OpenCode 2 uses `effort` as the model's `#variant`; the model must offer that
-variant. Its permission mode is `auto` (approve requested actions) or `reject`
-(reject requests during a noninteractive run). The default is medium and auto.
+OpenCode uses the routed model's default effort. Tedix omits `#variant` because
+providers offer different variants; a route's `effort` does not override it.
+An explicit `provider/model` is required in the runner menu or route. Tedix
+never substitutes OpenCode's default model. A `provider.no-route` error pauses
+the executor and retains the same Attempt without counting a Work failure.
+Its permission mode is `auto` (approve requested actions, the default) or `reject`
+(reject requests during a noninteractive run).
 Devin always keeps the runner sandbox and scoped tool rules; its permission mode
 can be `normal` (default), `accept-edits`, `smart`, `dangerous`, or `autonomous`.
 Devin has no documented effort launch flag: only `effort: "model-default"` is

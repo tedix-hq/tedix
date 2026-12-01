@@ -376,6 +376,31 @@ it("retains unconfigured automatic Work without native allocation or admission",
 	expect(receipt.phase).toBe("deferred");
 	expect(receipt.note).toContain("--routing-config");
 });
+it("does not fall back outside the OpenCode menu when no difficulty matches", async () => {
+	const { dir, item, control, create } = fixture();
+	item.metadata = { executor: "opencode" };
+	const policy = structuredClone(testRoutingPolicy);
+	Object.assign(policy, {
+		tools: {
+			opencode: {
+				strengths: "Routine edits",
+				menu: [{ model: "example/allowed", difficulty: "hard" }],
+			},
+		},
+	});
+	writeFileSync(join(dir, "routing.json"), JSON.stringify(policy));
+	const dispatcher = create();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(control.events).not.toContain("native");
+	expect(control.events).not.toContain("start");
+	expect(control.launches).toEqual([]);
+	expect(
+		JSON.parse(readFileSync(join(dir, "budgets.state"), "utf8")).opencode
+			.backoffKind,
+	).toBe("preparation");
+});
+
 it("allows configured IDs in the organization runner menu and keeps commands on the machine", () => {
 	const { budgetFiles: _budgetFiles, ...routing } = testRoutingPolicy;
 	const runners = ["local-review" as const];

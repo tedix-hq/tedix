@@ -17,6 +17,10 @@ export async function createOpenCodeLaneThread(
 	executable = "opencode",
 	timeoutMs = 30_000,
 ) {
+	if (!MODEL.test(model) || model.includes("#"))
+		throw new Error(
+			"OpenCode requires an explicit provider/model from the runner routing configuration",
+		);
 	if (resume && !opencodeSessionId.test(resume))
 		throw new Error("Invalid OpenCode native session");
 	const password = randomBytes(24).toString("hex");
@@ -85,36 +89,6 @@ export async function createOpenCodeLaneThread(
 			throw new Error(
 				"This OpenCode is too old for Tedix tasks: update OpenCode to version 2 or newer",
 			);
-		// No model from Tedix: use the one OpenCode itself is set to, else the
-		// default of the first provider it is signed in to.
-		if (!MODEL.test(model)) {
-			// Config documents come lowest priority first, so the last one that
-			// names a model is the one OpenCode uses.
-			const chosen = (
-				(await request("/api/config")) as {
-					info?: { model?: { providerID?: unknown; model?: unknown } };
-				}[]
-			)
-				.map((entry) => entry?.info?.model)
-				.filter((entry) => entry?.providerID && entry.model)
-				.at(-1);
-			const fallback = chosen
-				? undefined
-				: (
-						(await request("/api/model/default").catch(() => ({}))) as {
-							data?: { providerID?: unknown; modelID?: unknown } | null;
-						}
-					).data;
-			model = chosen
-				? `${String(chosen.providerID)}/${String(chosen.model)}`
-				: fallback?.providerID && fallback.modelID
-					? `${String(fallback.providerID)}/${String(fallback.modelID)}`
-					: "";
-			if (!MODEL.test(model))
-				throw new Error(
-					"OpenCode has no model to use: open OpenCode, connect a provider and choose a model",
-				);
-		}
 		const session = (
 			(await request(
 				resume ? `/api/session/${resume}` : "/api/session",
