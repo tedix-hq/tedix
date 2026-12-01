@@ -1,8 +1,4 @@
 import * as z from "zod";
-import {
-	isTextFile,
-	workspaceFileTextFormat,
-} from "../utils/workspace-file-text";
 
 export const WORKSPACE_FILE_MAX_BYTES = 200 * 1024 * 1024;
 export const WORKSPACE_FILE_PART_BYTES = 8 * 1024 * 1024;
@@ -96,26 +92,6 @@ export function isWorkspaceFileMediaKind(
 	kind: unknown,
 ): kind is WorkspaceFileMediaKind {
 	return WorkspaceFileMediaKindSchema.safeParse(kind).success;
-}
-
-export function workspaceUploadKind(
-	mimeType: unknown,
-	filename: string,
-): WorkspaceUploadKind {
-	const mime = typeof mimeType === "string" ? mimeType.toLowerCase() : "";
-	const format = workspaceFileTextFormat(filename, mime);
-	if (format === "csv")
-		return /\.tsv$/i.test(filename) || mime === "text/tab-separated-values"
-			? "tsv"
-			: "csv";
-	if (format === "text") {
-		if (/\.(md|markdown|mdx)$/i.test(filename) || /\bmarkdown\b/.test(mime))
-			return "markdown";
-		if (/\.(json|jsonl|ndjson|json5)$/i.test(filename) || /\bjson\b/.test(mime))
-			return "json";
-		return isTextFile(filename, mime) ? "text" : "file";
-	}
-	return format ?? workspaceFileMediaKind(mime, filename) ?? "file";
 }
 
 export const WorkspaceFileReferenceSchema = z.object({

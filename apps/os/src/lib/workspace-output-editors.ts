@@ -1,9 +1,9 @@
 import {
 	isWorkspaceFileMediaKind,
-	workspaceUploadKind,
 	type WorkspaceUploadKind,
 	type WorkspaceFileMediaKind,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
 import type {
 	OsOutputLibraryItem,
 	OsWorkspaceResource,

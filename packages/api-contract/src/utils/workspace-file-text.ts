@@ -1,4 +1,8 @@
 import * as z from "zod";
+import {
+	workspaceFileMediaKind,
+	type WorkspaceUploadKind,
+} from "../schemas/workspace-files";
 import { officeCellText, spreadsheetColumnLabel } from "./office-file-blocks";
 import { officeFileFormat, type OfficeFileContent } from "./office-file-read";
 
@@ -105,6 +109,26 @@ export function workspaceFileTextFormat(filename: string, mimeType: string) {
 			(!mime || mime === "application/octet-stream"))
 	)
 		return "text";
+}
+
+export function workspaceUploadKind(
+	mimeType: unknown,
+	filename: string,
+): WorkspaceUploadKind {
+	const mime = typeof mimeType === "string" ? mimeType.toLowerCase() : "";
+	const format = workspaceFileTextFormat(filename, mime);
+	if (format === "csv")
+		return /\.tsv$/i.test(filename) || mime === "text/tab-separated-values"
+			? "tsv"
+			: "csv";
+	if (format === "text") {
+		if (/\.(md|markdown|mdx)$/i.test(filename) || /\bmarkdown\b/.test(mime))
+			return "markdown";
+		if (/\.(json|jsonl|ndjson|json5)$/i.test(filename) || /\bjson\b/.test(mime))
+			return "json";
+		return isTextFile(filename, mime) ? "text" : "file";
+	}
+	return format ?? workspaceFileMediaKind(mime, filename) ?? "file";
 }
 
 /**
