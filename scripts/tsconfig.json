@@ -33,6 +33,8 @@
 		"check-package-exports.ts",
 		"check-package-exports.test.ts",
 		"../apps/api/scripts/billing/reconcile-stripe.ts",
+		"../apps/api/scripts/billing/plan-migration.ts",
+		"../apps/api/scripts/billing/plan-migration.test.ts",
 		"ci/browser-evidence.test.ts",
 		"ci/upload-artifact.mjs",
 		"ci/upload-artifact.test.ts",

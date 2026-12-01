@@ -27,7 +27,8 @@
 		"eval:filing": "bun run eval/request-filing/report.ts",
 		"eval:kernel:models": "bun run eval/kernel/route-eval-sweep.ts",
 		"billing:reconcile": "bun scripts/billing/reconcile-stripe.ts",
-		"billing:certify-meter": "bun scripts/billing/certify-stripe-meter.ts"
+		"billing:certify-meter": "bun scripts/billing/certify-stripe-meter.ts",
+		"billing:plan-migration": "bun scripts/billing/plan-migration.ts"
 	},
 	"dependencies": {
 		"@ai-sdk/azure": "catalog:",
