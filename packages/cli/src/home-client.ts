@@ -989,16 +989,19 @@ export class TedixHomeClient {
 	): Promise<AsyncIterable<EventStreamFrame> | null> {
 		await this.#ensureModernProtocol(options.signal);
 		const trace = createCliRequestTrace(this.#options.headers, undefined);
+		const headers = new Headers({
+			...trace.headers,
+			[MCP_METHOD_HEADER]: "events/stream",
+			[MCP_PROTOCOL_VERSION_HEADER]: MCP_MODERN_PROTOCOL_VERSION,
+			"Accept-Encoding": "identity",
+			"Content-Type": "application/json",
+			Accept: "text/event-stream",
+		});
+		const token = (await this.#oauthProvider?.tokens())?.access_token;
+		if (token) headers.set("Authorization", `Bearer ${token}`);
 		const response = await this.#fetch(this.#options.url, {
 			method: "POST",
-			headers: {
-				...trace.headers,
-				[MCP_METHOD_HEADER]: "events/stream",
-				[MCP_PROTOCOL_VERSION_HEADER]: MCP_MODERN_PROTOCOL_VERSION,
-				"Accept-Encoding": "identity",
-				"Content-Type": "application/json",
-				Accept: "text/event-stream",
-			},
+			headers,
 			body: JSON.stringify({
 				jsonrpc: "2.0",
 				id: crypto.randomUUID(),

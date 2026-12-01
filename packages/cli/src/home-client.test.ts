@@ -2986,15 +2986,94 @@ describe("openEventStream", () => {
 		},
 	];
 
-	test("yields parsed notifications/events frames and skips other frames", async () => {
-		let opened: Record<string, unknown> | undefined;
-		const sse = [
-			`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/subscriptions/acknowledged", params: {} })}\n\n`,
-			": keepalive\n\n",
-			`data: ${JSON.stringify({
-				jsonrpc: "2.0",
-				method: "notifications/events",
-				params: {
+	test.each(["headers", "oauth", "credentials"] as const)(
+		"%s authenticates the push stream and yields event frames",
+		async (auth) => {
+			let opened: Record<string, unknown> | undefined;
+			let token = "first-token";
+			const sse = [
+				`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/subscriptions/acknowledged", params: {} })}\n\n`,
+				": keepalive\n\n",
+				`data: ${JSON.stringify({
+					jsonrpc: "2.0",
+					method: "notifications/events",
+					params: {
+						subscription: {
+							name: "work.item.commented",
+							arguments: { organization_id: "org-1" },
+						},
+						events: [
+							{
+								eventId: "e1",
+								name: "work.item.commented",
+								timestamp: "t1",
+								data: { comment_id: "c1" },
+							},
+						],
+						cursor: "wcm1.1",
+						hasMore: false,
+					},
+				})}\n\n`,
+				`data: ${JSON.stringify({ jsonrpc: "2.0", id: "x", result: { resultType: "complete" } })}\n\n`,
+			].join("");
+			const client = new TedixHomeClient({
+				fetch: async (_input, init) => {
+					const body = JSON.parse(String(init?.body)) as {
+						id: unknown;
+						method: string;
+					};
+					if (body.method === "server/discover") return discover(body.id);
+					opened = body;
+					const headers = new Headers(init?.headers);
+					expect(headers.get("Authorization")).toBe(
+						`Bearer ${auth === "headers" ? "static-token" : token}`,
+					);
+					expect(headers.get("X-Custom-Header")).toBe("preserved");
+					expect(new Headers(init?.headers).get("Accept")).toBe(
+						"text/event-stream",
+					);
+					return new Response(sse, {
+						headers: { "Content-Type": "text/event-stream" },
+					});
+				},
+				headers: {
+					authorization: "Bearer static-token",
+					"X-Custom-Header": "preserved",
+				},
+				...(auth === "oauth"
+					? {
+							oauthProvider: {
+								tokens: () => ({ access_token: token, token_type: "Bearer" }),
+							} as NonNullable<
+								ConstructorParameters<
+									typeof TedixHomeClient
+								>[0]["oauthProvider"]
+							>,
+						}
+					: {}),
+				...(auth === "credentials"
+					? {
+							credentialProvider: async () => ({
+								Authorization: `Bearer ${token}`,
+							}),
+						}
+					: {}),
+				url: "https://example.com/mcp",
+			});
+			const stream = await client.openEventStream(subscriptions);
+			expect(opened).toMatchObject({
+				method: "events/stream",
+				params: { subscriptions },
+			});
+			const frames = [];
+			for await (const frame of stream!) frames.push(frame);
+			token = "renewed-token";
+			const reconnected = await client.openEventStream(subscriptions);
+			const reconnectedFrames = [];
+			for await (const frame of reconnected!) reconnectedFrames.push(frame);
+			expect(reconnectedFrames).toEqual(frames);
+			expect(frames).toEqual([
+				{
 					subscription: {
 						name: "work.item.commented",
 						arguments: { organization_id: "org-1" },
@@ -3010,53 +3089,9 @@ describe("openEventStream", () => {
 					cursor: "wcm1.1",
 					hasMore: false,
 				},
-			})}\n\n`,
-			`data: ${JSON.stringify({ jsonrpc: "2.0", id: "x", result: { resultType: "complete" } })}\n\n`,
-		].join("");
-		const client = new TedixHomeClient({
-			fetch: async (_input, init) => {
-				const body = JSON.parse(String(init?.body)) as {
-					id: unknown;
-					method: string;
-				};
-				if (body.method === "server/discover") return discover(body.id);
-				opened = body;
-				expect(new Headers(init?.headers).get("Accept")).toBe(
-					"text/event-stream",
-				);
-				return new Response(sse, {
-					headers: { "Content-Type": "text/event-stream" },
-				});
-			},
-			headers: {},
-			url: "https://example.com/mcp",
-		});
-		const stream = await client.openEventStream(subscriptions);
-		expect(opened).toMatchObject({
-			method: "events/stream",
-			params: { subscriptions },
-		});
-		const frames = [];
-		for await (const frame of stream!) frames.push(frame);
-		expect(frames).toEqual([
-			{
-				subscription: {
-					name: "work.item.commented",
-					arguments: { organization_id: "org-1" },
-				},
-				events: [
-					{
-						eventId: "e1",
-						name: "work.item.commented",
-						timestamp: "t1",
-						data: { comment_id: "c1" },
-					},
-				],
-				cursor: "wcm1.1",
-				hasMore: false,
-			},
-		]);
-	});
+			]);
+		},
+	);
 
 	test("returns null on a method-not-found answer so callers keep polling", async () => {
 		const client = new TedixHomeClient({
