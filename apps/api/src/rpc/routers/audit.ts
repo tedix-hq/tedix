@@ -26,11 +26,16 @@ import * as organizationLog from "../../services/organization-log";
 import { enqueueGatewayChangeRecord } from "../../services/request-write-queue";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { MCP_TELEMETRY_ACTIONS } from "@tedix/db/utils/audit-telemetry";
+import {
+	compareTimestampId,
+	mergeLogStoreRows,
+} from "@tedix/db/utils/log-store";
 import type { DsseEnvelope } from "@tedix/agent-governance/seal";
 import { loadChangeRecordSigningKey } from "../../lib/change-record-signing-key";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { spillAuditMetadata } from "../../lib/audit-metadata-spill";
 import { emitMcpTelemetryLines } from "../../services/mcp-telemetry-queue";
+import { readRecentMcpTelemetry } from "../../services/mcp-telemetry-archive";
 import {
 	type AuditEventOutput,
 	toAuditEventOutput,
@@ -133,7 +138,7 @@ export const searchAuditEvents = authedOs.search
 		const limit = input?.limit ?? 50;
 		const offset = input?.cursor ? 0 : (input?.offset ?? 0);
 
-		const { data, total } = await searchAuditEventsQuery(context.db, {
+		const filters = {
 			organizationId: orgId,
 			actorId: input?.actorId,
 			action: input?.action,
@@ -141,17 +146,42 @@ export const searchAuditEvents = authedOs.search
 			resourceId: input?.resourceId,
 			startDate: input?.startDate,
 			endDate: input?.endDate,
-			limit: limit + 1,
-			offset,
-			cursor: input?.cursor ? decodeAuditCursor(input.cursor) : undefined,
-		});
+		};
+		const cursor = input?.cursor ? decodeAuditCursor(input.cursor) : undefined;
+		// When an archive is present, apply the offset after combining the sources.
+		const databaseOffset = context.env.MCP_TELEMETRY_ARCHIVE ? 0 : offset;
+		const mergeOffset = offset - databaseOffset;
+		const [historical, archived] = await Promise.all([
+			searchAuditEventsQuery(context.db, {
+				...filters,
+				limit: limit + mergeOffset + 1,
+				offset: databaseOffset,
+				cursor,
+			}),
+			readRecentMcpTelemetry(context.env, filters),
+		]);
+		const compare = compareTimestampId("desc");
+		const boundary = cursor && {
+			timestamp: new Date(cursor.timestamp),
+			id: cursor.id,
+		};
+		const afterCursor = boundary
+			? archived.filter((row) => compare(row, boundary) > 0)
+			: archived;
+		const data = afterCursor.length
+			? mergeLogStoreRows([historical.data, afterCursor], {
+					compare,
+					offset: mergeOffset,
+					limit: limit + 1,
+				})
+			: historical.data.slice(mergeOffset, mergeOffset + limit + 1);
 
 		return {
 			data: data.slice(0, limit).map(toAuditEventOutput),
 			pagination: {
 				limit,
 				offset,
-				total,
+				total: historical.total + archived.length,
 				hasMore: data.length > limit,
 				nextCursor:
 					data.length > limit && data[limit - 1]

@@ -102,7 +102,7 @@ export async function processMcpTelemetryBatch(
  * arguments, results and every other key stay out of logs; `bodyKey` and
  * `bodyBytes` are the R2 spill pointer when metadata was too large to inline.
  */
-const MCP_TELEMETRY_LOG_METADATA_KEYS = [
+export const MCP_TELEMETRY_LOG_METADATA_KEYS = [
 	"appId",
 	"toolName",
 	"durationMs",
@@ -114,7 +114,7 @@ const MCP_TELEMETRY_LOG_METADATA_KEYS = [
 	"bodyBytes",
 ] as const;
 
-async function hashTelemetryActor(
+export async function hashTelemetryActor(
 	organizationId: string,
 	actorId: string,
 ): Promise<string> {

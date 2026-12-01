@@ -44,6 +44,14 @@ payment events, unknown actions and audit inserts composed into main-database
 batches stay in main D1. New telemetry actions require an explicit review
 before redirecting.
 
+With the private EU R2 binding `MCP_TELEMETRY_ARCHIVE`, API audit search and
+analytics trace and execution lookups merge the latest 15 minutes of delivered
+telemetry from `workers-trace/YYYYMMDD/` with historical database results.
+The archive uses the authenticated organization and keeps actor IDs hashed.
+Reads limit how many objects and bytes they scan. If the archive is unavailable
+or exceeds those limits, the database reads still run and the API logs the
+archive failure.
+
 Why runtime and kernel event rows are not redirected at write time: twenty
 query modules read them with joins and correlated checks that need the row in
 the same database as its parents. Examples: the Home finished-run feed joins

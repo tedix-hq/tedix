@@ -1,0 +1,139 @@
+import { DatabaseSync } from "node:sqlite";
+import { gzipSync } from "node:zlib";
+import { createRouterClient } from "@orpc/server";
+import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { auditEvents } from "@tedix/db/schema/audit-events";
+import { auditMetadataRefs } from "@tedix/db/schema/audit-metadata-refs";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { expect, it, vi } from "vite-plus/test";
+import { hashTelemetryActor } from "../../services/mcp-telemetry-queue";
+import type { BaseContext } from "../orpc";
+import { analyticsContractRouter } from "./analytics";
+import { auditContractRouter } from "./audit";
+
+it("reads recent Logpush and historical D1 telemetry through the org-scoped readers", async () => {
+	const now = new Date("2026-12-01T00:12:00Z");
+	const clock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+	const main = new DatabaseSync(":memory:");
+	const logs = new DatabaseSync(":memory:");
+	try {
+		for (const database of [main, logs]) {
+			database.exec(schemaDdl(auditEvents, auditMetadataRefs));
+		}
+		const db = createDbClient(createD1Facade(main));
+		const logsBinding = createD1Facade(logs);
+		const org = "org-example";
+		const other = "org-other";
+		const actorId = "service-example";
+		const action = "mcp.tool.execute";
+		const resourceType = "mcp_tool";
+		const traceId = "trace-example";
+		const executionId = "5eed0020-0000-4000-8000-000000000020";
+		const archived = {
+			event: "mcp.telemetry",
+			id: "recent",
+			organizationId: org,
+			actorHash: await hashTelemetryActor(org, actorId),
+			actorType: "service",
+			action,
+			resourceType,
+			toolName: "recent",
+			occurredAt: "2026-12-01T00:00:00Z",
+			traceId,
+			executionId,
+			toolArgument: "exclude this value",
+		};
+		const gzip = gzipSync(
+			JSON.stringify({
+				ScriptName: "tedix-api",
+				Logs: [
+					archived,
+					archived,
+					{ ...archived, id: "foreign-recent", organizationId: other },
+				].map((event) => ({ Message: [JSON.stringify(event)] })),
+			}) + "\n",
+		);
+		const prefix = "workers-trace/20261201/";
+		const key = prefix + "20261130T235958Z_20261201T000004Z_example.log.gz";
+		const list = vi.fn(async (options?: R2ListOptions): Promise<R2Objects> => ({
+			objects:
+				options?.prefix === prefix
+					? [{ key, size: gzip.length } as R2Object]
+					: [],
+			truncated: false,
+			delimitedPrefixes: [],
+		}));
+		const get = vi.fn(async (objectKey: string) =>
+			objectKey === key ? { body: new Response(gzip).body } : null,
+		);
+		for (const [id, organizationId] of [
+			["older", org],
+			["foreign-older", other],
+		] as const) {
+			await insertAuditEvent(createDbClient(logsBinding), {
+				id,
+				organizationId,
+				actorId,
+				actorType: "service",
+				action,
+				resourceType,
+				resourceId: id,
+				occurredAt: new Date("2026-11-15T12:00:00Z"),
+				metadata: { traceId, executionId },
+			});
+		}
+		configureLogStore(db, { LOGS_DB: logsBinding });
+		const context = {
+			authType: "user",
+			db,
+			env: { ENVIRONMENT: "test", MCP_TELEMETRY_ARCHIVE: { list, get } },
+			headers: new Headers(),
+			organizationId: org,
+			url: new URL("https://api.example.test/rpc"),
+			user: {
+				sub: "user-example",
+				permissions: ["analytics:read"],
+				roles: [],
+			},
+		} as unknown as BaseContext;
+		const audit = createRouterClient(auditContractRouter, { context });
+		const analytics = createRouterClient(analyticsContractRouter, { context });
+		const first = await audit.search({ action, actorId, limit: 1 });
+		expect(first.data.map((event) => event.id)).toEqual(["recent"]);
+		expect(first.data[0]?.actorId).toBe(`hash:${archived.actorHash}`);
+		expect(first.data[0]?.metadata).not.toHaveProperty("toolArgument");
+		expect(first.pagination).toMatchObject({ total: 2, hasMore: true });
+		expect(
+			(
+				await audit.search({
+					action,
+					actorId,
+					cursor: first.pagination.nextCursor!,
+				})
+			).data.map((event) => event.id),
+		).toEqual(["older"]);
+		expect(
+			(await audit.search({ action, offset: 1 })).data.map((event) => event.id),
+		).toEqual(["older"]);
+		expect(
+			(await analytics.getTraceActivity({ traceId })).events.map(
+				(event) => event.toolName,
+			),
+		).toEqual(["older", "recent"]);
+		expect(
+			(await analytics.getExecutionDrilldown({ executionId })).toolCalls.map(
+				(event) => event.toolName,
+			),
+		).toEqual(["older", "recent"]);
+		expect(list).toHaveBeenCalledWith({
+			prefix,
+			startAfter: prefix + "20261130T235200Z",
+		});
+	} finally {
+		clock.mockRestore();
+		logs.close();
+		main.close();
+	}
+});

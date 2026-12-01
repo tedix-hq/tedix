@@ -1,16 +1,6 @@
 /**
- * Execution drilldown — D1 audit_events lane.
- *
- * The canonical "drill into one Code Mode execution" source is D1 `audit_events`,
- * NOT Analytics Engine. AE is sampled, so its inner `tool_call` rows for a single
- * execution can be silently dropped (observed: drilldown returned the parent
- * `code_exec` but an empty inner array while D1 + R2 both had the inner calls).
- * audit_events is unsampled, has every inner row, AND carries the ACTOR identity
- * (actorId/actorType) — which AE lacks entirely. This module maps audit rows into
- * the drilldown shape; the AE path remains a fallback for executions older than
- * the audit trail.
- *
- * @module execution-drilldown
+ * Map historical D1 and recent Logpush audit events into a Code Mode drilldown.
+ * The caller uses Analytics Engine as a sampled fallback.
  */
 
 import type {
@@ -18,7 +8,7 @@ import type {
 	ExecutionEvent,
 } from "@tedix/api-contract/schemas/analytics";
 
-/** Raw audit_events row shape projected by the drilldown SQL. */
+/** Audit event fields used by the drilldown. */
 export interface AuditDrilldownRow {
 	action: string;
 	actorId: string | null;

@@ -46,6 +46,7 @@ export interface AnalyticsAuditActivityRow {
 }
 
 export interface AnalyticsAuditDrilldownRow {
+	id: string;
 	action: string;
 	actorId: string | null;
 	actorType: string | null;
@@ -414,6 +415,7 @@ export async function listAnalyticsExecutionAuditRows(
 	return withAuditMetadataRefs((refs) =>
 		db
 			.select({
+				id: auditEvents.id,
 				action: auditEvents.action,
 				actorId: auditEvents.actorId,
 				actorType: auditEvents.actorType,
@@ -485,7 +487,7 @@ export async function listRecentAnalyticsAuditActivity(
 export async function listAnalyticsTraceActivity(
 	db: DbClient,
 	input: { traceId: string; organizationId?: string },
-): Promise<AnalyticsAuditActivityRow[]> {
+): Promise<(AnalyticsAuditActivityRow & { id: string })[]> {
 	const { auditEvents, auditActivityFields, optionalOrganization } =
 		auditExpressions(db);
 	const pages = await readAuditStores(
@@ -501,7 +503,7 @@ export async function listAnalyticsTraceActivity(
 	}
 	return withAuditMetadataRefs((refs) =>
 		db
-			.select(auditActivityFields(refs))
+			.select({ id: auditEvents.id, ...auditActivityFields(refs) })
 			.from(auditEvents)
 			.where(
 				and(

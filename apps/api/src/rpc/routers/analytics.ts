@@ -33,6 +33,7 @@ import {
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { resolveActiveProviderInstallationForOutcome } from "@tedix/db/queries/provider-installations";
 import {
+	type AnalyticsAuditActivityRow,
 	getAnalyticsAppFreshness,
 	listAnalyticsAuditActivityWindow,
 	listAnalyticsExecutionAuditRows,
@@ -44,6 +45,7 @@ import { listTediObservabilityRows } from "@tedix/db/queries/cognitive-runtime";
 import { listSkillRetrievalUtility } from "@tedix/db/queries/skill-retrieval-utility";
 import type { NewWidgetEvent } from "@tedix/db/schema/analytics";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { mergeLogStoreRows } from "@tedix/db/utils/log-store";
 import {
 	getAppMetricsFromAE,
 	getAppToolBreakdownFromAE,
@@ -60,7 +62,9 @@ import {
 	queryCodemodeAnalyticsSummary,
 } from "../../lib/analytics-engine-codemode";
 import { buildDrilldownFromAuditRows } from "../../lib/execution-drilldown";
+import type { AuditEventRow } from "../../lib/audit-event-output";
 import { getToolCallPayloadsFromR2, hasR2SqlConfig } from "../../lib/r2-sql";
+import { readRecentMcpTelemetry } from "../../services/mcp-telemetry-archive";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -558,15 +562,29 @@ export const getExecutionDrilldownProcedure =
 			// from another tenant resolves to nothing (platform principals pass
 			// undefined for full cross-org access).
 			const organizationId = analyticsOrgScope(context);
-			// PRIMARY lane: D1 audit_events — unsampled, has every inner tool call,
-			// and carries the actor identity (AE has neither guarantee). AE is a
-			// sampled aggregate store; its inner rows for one execution can be
-			// dropped, which is why this drilldown previously came back empty.
 			try {
-				const rows = await listAnalyticsExecutionAuditRows(context.db, {
-					executionId,
-					organizationId,
-				});
+				const [historical, archived] = await Promise.all([
+					listAnalyticsExecutionAuditRows(context.db, {
+						executionId,
+						organizationId,
+					}),
+					organizationId
+						? readRecentMcpTelemetry(env, { executionId, organizationId })
+						: [],
+				]);
+				const rows = mergeLogStoreRows(
+					[
+						historical,
+						archived
+							.filter(
+								({ action }) =>
+									action.startsWith("mcp.code.") ||
+									action.startsWith("mcp.tool."),
+							)
+							.map(toArchivedActivityRow),
+					],
+					{ compare: compareAuditActivityTime },
+				);
 				if (rows.length > 0) {
 					const drilldown = buildDrilldownFromAuditRows(rows);
 					const contextRow =
@@ -706,10 +724,8 @@ export const getRecentActivityProcedure = authedAnalyticsOs.getRecentActivity
 	});
 
 /**
- * Everything correlated to one request trace, joined across lanes: D1 audit
- * (actor + every inner tool, authoritative) + R2 payload bodies (when capture
- * covered the window). Org-scoped; payloads require an org (platform principals
- * get events but no R2 bodies, since R2 reads are hard org-filtered).
+ * Correlate historical D1 and recent Logpush audit events with captured bodies.
+ * The archive and body joins require an organization.
  */
 export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 	.use(AUTHZ.analyticsRead)
@@ -717,10 +733,18 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 		const { env } = context;
 		const organizationId = analyticsOrgScope(context);
 		const { traceId } = input;
-		const rows = await listAnalyticsTraceActivity(context.db, {
-			traceId,
-			organizationId,
-		});
+		const [historical, archived] = await Promise.all([
+			listAnalyticsTraceActivity(context.db, { traceId, organizationId }),
+			organizationId
+				? readRecentMcpTelemetry(env, { traceId, organizationId })
+				: [],
+		]);
+		const rows = mergeLogStoreRows<AnalyticsAuditActivityRow & { id: string }>(
+			[historical, archived.map(toArchivedActivityRow)],
+			{
+				compare: compareAuditActivityTime,
+			},
+		);
 		const events = await hydrateActivityRows(context, rows, organizationId);
 
 		const payloadsConfigured = hasR2SqlConfig(env);
@@ -1225,6 +1249,43 @@ function auditTimestampToIso(value: Date | number | string): string {
 	const numeric = Number(value);
 	if (Number.isFinite(numeric)) return new Date(numeric * 1000).toISOString();
 	return new Date(value).toISOString();
+}
+
+function compareAuditActivityTime(
+	left: { id: string; timestamp: Date | number | string },
+	right: typeof left,
+): number {
+	return (
+		auditTimestampToIso(left.timestamp).localeCompare(
+			auditTimestampToIso(right.timestamp),
+		) || left.id.localeCompare(right.id)
+	);
+}
+
+function toArchivedActivityRow(row: AuditEventRow) {
+	const metadata = row.metadata;
+	return {
+		id: row.id,
+		action: row.action,
+		// The archive contains a hash, so analytics cannot resolve a principal.
+		actorId: null,
+		actorType: row.actorType,
+		resourceId: row.resourceId,
+		timestamp: row.timestamp,
+		appId: typeof metadata?.appId === "string" ? metadata.appId : null,
+		durationMs:
+			typeof metadata?.durationMs === "number" ? metadata.durationMs : null,
+		errorCode:
+			typeof metadata?.errorCode === "string" ? metadata.errorCode : null,
+		executionId:
+			typeof metadata?.executionId === "string" ? metadata.executionId : null,
+		traceId: typeof metadata?.traceId === "string" ? metadata.traceId : null,
+		clientId: null,
+		subjectUserId: null,
+		agentTediId: null,
+		oauthClientId: null,
+		delegationMode: null,
+	};
 }
 
 function nullableNumber(value: unknown): number | null {
