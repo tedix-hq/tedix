@@ -8,7 +8,8 @@ import {
 	getApiKeyById,
 	getApiKeyByPreviousHash,
 	listApiKeysPage,
-	recordUsage,
+	recordApiKeyUsageBatch,
+	pruneApiKeyUsageReceipts,
 	revokeApiKey,
 	rotateApiKey,
 } from "../queries/api-keys";
@@ -122,38 +123,51 @@ for (const store of ["d1", "postgres"] as const)
 				expect(page.total).toBe(1);
 			});
 
-			it("recordUsage writes once per window and carries the requests in between", async () => {
+			it("counts queued API-key usage once across overlapping deliveries", async () => {
 				const { apiKey } = await createApiKey(db, {
 					organizationId: "ak-org",
 					name: "metered",
 				});
-				const at = (seconds: number) =>
-					new Date(
-						Date.parse("2026-11-29T10:00:00.000Z") + seconds * 1000,
-					).toISOString();
-				await recordUsage(db, apiKey.id, {
-					userAgent: "vitest",
+				await db
+					.update(coreTable(db, apiKeys))
+					.set({
+						requestsThisMonth: null,
+						totalRequests: null,
+					})
+					.where(eq(coreTable(db, apiKeys).id, apiKey.id));
+				const observedAt = "2026-11-29T10:00:00.000Z";
+				const older = {
+					id: crypto.randomUUID(),
+					observedAt,
+					userAgent: "older",
+				};
+				const newest = {
+					id: crypto.randomUUID(),
+					observedAt: "2026-11-29T10:01:00.000Z",
+					userAgent: "newest",
 					ipAddress: "127.0.0.1",
-					now: at(0),
+				};
+				const after = {
+					id: crypto.randomUUID(),
+					observedAt: "2026-11-29T10:00:30.000Z",
+				};
+				const now = new Date("2026-11-29T10:02:00.000Z");
+				await recordApiKeyUsageBatch(db, apiKey, [newest, newest], now);
+				await Promise.all([
+					recordApiKeyUsageBatch(db, apiKey, [newest, older], now),
+					recordApiKeyUsageBatch(db, apiKey, [older, after], now),
+				]);
+				const row = await getApiKeyById(db, apiKey.id);
+				expect(row).toMatchObject({
+					lastUsedAt: newest.observedAt,
+					totalRequests: 3,
+					requestsThisMonth: 3,
+					metadata: { lastUserAgent: "newest", lastIpAddress: "127.0.0.1" },
 				});
-				await recordUsage(db, apiKey.id, {
-					userAgent: "vitest-2",
-					now: at(10),
-				});
-				let row = await getApiKeyById(db, apiKey.id);
-				expect(row?.lastUsedAt).toBe(at(0));
-				expect(row?.totalRequests).toBe(1);
-				expect(row?.metadata?.lastUserAgent).toBe("vitest");
-				await recordUsage(db, apiKey.id, {
-					userAgent: "vitest-3",
-					now: at(60),
-				});
-				row = await getApiKeyById(db, apiKey.id);
-				expect(row?.lastUsedAt).toBe(at(60));
-				expect(row?.totalRequests).toBe(3);
-				expect(row?.requestsThisMonth).toBe(3);
-				expect(row?.metadata?.lastUserAgent).toBe("vitest-3");
-				expect(row?.metadata?.lastIpAddress).toBe("127.0.0.1");
+				const expired = new Date("2027-01-01T10:02:00.000Z");
+				expect(await pruneApiKeyUsageReceipts(db, expired)).toBe(3);
+				await recordApiKeyUsageBatch(db, apiKey, [newest], expired);
+				expect(await getApiKeyById(db, apiKey.id)).toEqual(row);
 			});
 		});
 

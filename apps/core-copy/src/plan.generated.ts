@@ -8,6 +8,17 @@ export interface CoreCopyPlanEntry {
 }
 export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 	{
+		"table": "api_key_usage_receipts",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"batch_id": "value",
+			"observed_at": "value"
+		}
+	},
+	{
 		"table": "app_templates",
 		"keys": [
 			"id"

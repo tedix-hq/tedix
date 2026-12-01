@@ -1,0 +1,180 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "9033a5d7-7b06-4fe7-9a89-395deb039eb3",
+	"prevIds": ["299fa18b-3c13-4e04-b585-58a58505cb3c"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "api_key_usage_receipts"],
+			"writes": [
+				"s|tbl|public.api_key_usage_receipts",
+				"n|tbl|public.api_key_usage_receipts",
+				"e|tbl|public.api_key_usage_receipts",
+				"n|rel|public.api_key_usage_receipts",
+				"n|type|public.api_key_usage_receipts",
+				"n|rel|public.api_key_usage_receipts_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"api_key_usage_receipts",
+				"idx_api_key_usage_receipts_batch"
+			],
+			"writes": [
+				"s|idx|public.idx_api_key_usage_receipts_batch",
+				"n|idx|public.idx_api_key_usage_receipts_batch",
+				"e|idx|public.idx_api_key_usage_receipts_batch",
+				"n|rel|public.idx_api_key_usage_receipts_batch"
+			],
+			"reads": [
+				"n|tbl|public.api_key_usage_receipts",
+				"n|sch|public",
+				"n|col|public.api_key_usage_receipts.batch_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"api_key_usage_receipts",
+				"idx_api_key_usage_receipts_observed_at"
+			],
+			"writes": [
+				"s|idx|public.idx_api_key_usage_receipts_observed_at",
+				"n|idx|public.idx_api_key_usage_receipts_observed_at",
+				"e|idx|public.idx_api_key_usage_receipts_observed_at",
+				"n|rel|public.idx_api_key_usage_receipts_observed_at"
+			],
+			"reads": [
+				"n|tbl|public.api_key_usage_receipts",
+				"n|sch|public",
+				"n|col|public.api_key_usage_receipts.observed_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "api_key_usage_receipts",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "api_key_usage_receipts",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "api_key_usage_receipts",
+				"name": "batch_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "api_key_usage_receipts",
+				"name": "observed_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "api_key_usage_receipts",
+				"name": "idx_api_key_usage_receipts_batch",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "batch_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "api_key_usage_receipts",
+				"name": "idx_api_key_usage_receipts_observed_at",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "observed_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "api_key_usage_receipts",
+				"name": "api_key_usage_receipts_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

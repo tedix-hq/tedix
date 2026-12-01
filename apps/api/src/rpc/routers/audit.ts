@@ -23,6 +23,7 @@ import {
 	searchAuditEvents as searchAuditEventsQuery,
 } from "@tedix/db/queries/audit";
 import * as organizationLog from "../../services/organization-log";
+import { enqueueGatewayChangeRecord } from "../../services/request-write-queue";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { MCP_TELEMETRY_ACTIONS } from "@tedix/db/utils/audit-telemetry";
 import type { DsseEnvelope } from "@tedix/agent-governance/seal";
@@ -354,7 +355,7 @@ export const createMcpAuditBatch = auditOs.createTelemetryBatch
  * The gateway's change-record ledger: service binding only, and only from the
  * MCP gateway's own entrypoint. The organization is the one the gateway put
  * in `X-Tedix-Org-Id` (its resolved app's internal organization id), taken as
- * sent so an append costs one insert and no lookup. It is never read from the
+ * sent so an append can be queued without a lookup. It is never read from the
  * request body, so a record cannot be filed under or read from another
  * organization. A request the gateway carries for a caller is refused (every
  * tool call it forwards is stamped `X-Tedix-Mcp-Tool-Id`): only the gateway's
@@ -380,7 +381,7 @@ const appendChangeRecord = auditOs.appendChangeRecord
 	.use(withServiceAuth)
 	.handler(async ({ input, context }) => {
 		const organizationId = gatewayLedgerOrganizationId(context);
-		return organizationLog.appendChangeRecord(organizationId, {
+		return enqueueGatewayChangeRecord(context.env, organizationId, {
 			...input,
 			actor: { ...input.actor, organizationId },
 		});

@@ -6,7 +6,6 @@ import { tedis } from "../schema/tedis";
 import { organizations } from "../schema/organizations";
 import { tediSecrets } from "../schema/tedi-secrets";
 import { apiKeys } from "../schema/api-keys";
-import { recordUsage } from "./api-keys";
 import { billingAccounts, billingPlanVersions } from "../schema/billing";
 import { policyPacks } from "../schema/control-plane";
 import { tediApprovalRequests } from "../schema/approvals";
@@ -115,15 +114,6 @@ export async function findTediRuntimeApiKeyByHash(
   AND status = 'active' AND previous_key_expires_at IS NOT NULL AND previous_key_expires_at > ${now} LIMIT 1`)) ??
 		null
 	);
-}
-
-/** Same coalesced write as API requests: at most one per key per window. */
-export async function recordTediRuntimeApiKeyUsage(
-	db: DbQueryClient,
-	id: string,
-	now: string,
-): Promise<void> {
-	await recordUsage(db, id, { now });
 }
 
 export interface TediRuntimeIdentityRow {

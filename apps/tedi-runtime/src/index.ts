@@ -508,6 +508,16 @@ async function authenticateMcp(
 			coreQueryDb(env),
 			{ orgId: tedi.orgId },
 			request,
+			async (key) => {
+				const api = env.API_SERVICE as Fetcher & {
+					enqueueApiKeyUsage(key: {
+						id: string;
+						organizationId: string;
+					}): Promise<void>;
+				};
+				await api.enqueueApiKeyUsage(key);
+			},
+			waitUntil,
 		),
 	});
 	const result = await middleware(request);

@@ -13,10 +13,7 @@
  */
 import { isIPv6 } from "node:net";
 import { logTediMcpFailure } from "./mcp-failure-log";
-import {
-	findTediRuntimeApiKeyByHash,
-	recordTediRuntimeApiKeyUsage,
-} from "@tedix/db/queries/tedi-runtime-bootstrap";
+import { findTediRuntimeApiKeyByHash } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import { TEDI_MCP_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import type { McpAuthContext } from "@tedix/mcp-shared/auth/types";
 
@@ -101,12 +98,14 @@ function parseIpAllowlist(raw: string | null): string[] | null {
  *
  * @param db - The scoped core query client.
  * @param tedi - Resolved tedi (for the org-match check).
- * @param request - The inbound request (for IP allowlist + usage telemetry).
+ * @param request - The inbound request (for the IP allowlist).
  */
 export function createIsolateApiKeyValidator(
 	db: Parameters<typeof findTediRuntimeApiKeyByHash>[0],
 	tedi: ApiKeyValidatorTedi,
 	request: Request,
+	enqueueUsage: (key: { id: string; organizationId: string }) => Promise<void>,
+	waitUntil: (work: Promise<void>) => void,
 ): (key: string) => Promise<McpAuthContext | null> {
 	return async (key: string): Promise<McpAuthContext | null> => {
 		if (!key.startsWith("sk_")) return null;
@@ -145,14 +144,18 @@ export function createIsolateApiKeyValidator(
 				}
 			}
 
-			// Fire-and-forget usage telemetry — never block auth on it.
-			void recordTediRuntimeApiKeyUsage(
-				db,
-				apiKey.id,
-				new Date().toISOString(),
-			).catch((error) => {
-				logTediMcpFailure("tedi.mcp.api_key_usage_failed", error);
-			});
+			waitUntil(
+				Promise.resolve()
+					.then(() =>
+						enqueueUsage({
+							id: apiKey.id,
+							organizationId: apiKey.organizationId,
+						}),
+					)
+					.catch((error) =>
+						logTediMcpFailure("tedi.mcp.api_key_usage_failed", error),
+					),
+			);
 
 			// An org-scoped `sk_` key is a trusted org-level credential: grant the
 			// canonical tedi MCP scope set. `orgId` here is the internal

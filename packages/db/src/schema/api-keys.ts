@@ -95,6 +95,19 @@ export const apiKeys = sqliteTable(
 	],
 );
 
+export const apiKeyUsageReceipts = sqliteTable(
+	"api_key_usage_receipts",
+	{
+		id: text("id").primaryKey(),
+		batchId: text("batch_id").notNull(),
+		observedAt: text("observed_at").notNull(),
+	},
+	(table) => [
+		index("idx_api_key_usage_receipts_batch").on(table.batchId),
+		index("idx_api_key_usage_receipts_observed_at").on(table.observedAt),
+	],
+);
+
 // ============================================================================
 // Type Definitions
 // ============================================================================

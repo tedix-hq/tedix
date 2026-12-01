@@ -2226,8 +2226,16 @@
 			"sha256": "c78795727c208d7871791490aec09f0a56a9b89b514a22469149b8f887ff989b"
 		},
 		{
+			"name": "20261201100034_mcp-consent-selected-tools/migration.sql",
+			"sha256": "c675dae7a72628e9947a025fa0d8138317f420ed4010041f7dbe39400f9b6640"
+		},
+		{
 			"name": "20261201100711_member-caps/migration.sql",
 			"sha256": "9ff1544c4184dad2d07cb070501399b157f735ec4beddf852238555159030e94"
+		},
+		{
+			"name": "20261201103526_api_key_usage_receipts/migration.sql",
+			"sha256": "328836ac374ff15a75b3aeca7f8e9569bd7d4907a71ed8250b7888441432cbd5"
 		}
 	]
 }

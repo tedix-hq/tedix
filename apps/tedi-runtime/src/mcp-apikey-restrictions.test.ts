@@ -32,7 +32,8 @@ async function validate({
 	input?: string;
 } = {}) {
 	const reads: unknown[][] = [];
-	let usageWrites = 0;
+	let usageObservations = 0;
+	const scheduled: Promise<void>[] = [];
 	const db = {
 		get: async (query: SQL) => {
 			const { sql, params } = new SQLiteDialect().sqlToQuery(query);
@@ -40,20 +41,6 @@ async function validate({
 			reads.push(params);
 			return apiKey && { ...apiKey, ipAllowlist };
 		},
-		update: () => ({
-			set: () => ({
-				where: (condition: SQL) => {
-					const { params } = new SQLiteDialect().sqlToQuery(condition);
-					assert.equal(params[0], row.id);
-					return {
-						returning: async () => {
-							usageWrites++;
-							return [{ id: row.id }];
-						},
-					};
-				},
-			}),
-		}),
 	} as unknown as Parameters<typeof createIsolateApiKeyValidator>[0];
 	const headers = new Headers();
 	if (clientIp !== null) headers.set("CF-Connecting-IP", clientIp);
@@ -62,14 +49,20 @@ async function validate({
 		db,
 		{ orgId },
 		new Request("https://fictional.example/mcp", { headers }),
+		async (observed) => {
+			assert.deepEqual(observed, { id: row.id, organizationId });
+			usageObservations++;
+		},
+		(work) => scheduled.push(work),
 	)(input);
-	return { auth, reads, usageWrites };
+	await Promise.all(scheduled);
+	return { auth, reads, usageObservations };
 }
 
 const failures: string[] = [];
 async function denied(label: string, options: Parameters<typeof validate>[0]) {
-	const { auth, usageWrites } = await validate(options);
-	if (auth !== null || usageWrites !== 0) failures.push(label);
+	const { auth, usageObservations } = await validate(options);
+	if (auth !== null || usageObservations !== 0) failures.push(label);
 }
 
 for (const orgId of [null, "", "22222222-2222-4222-8222-222222222222"]) {
@@ -185,7 +178,7 @@ for (const options of [
 	},
 	{ apiKey: { ...row, expiresAt: "2999-01-01T00:00:00.000Z" } },
 ]) {
-	const { auth, reads, usageWrites } = await validate(options);
+	const { auth, reads, usageObservations } = await validate(options);
 	assert.deepEqual(auth, {
 		authenticated: true,
 		authMethod: "api-key",
@@ -193,7 +186,7 @@ for (const options of [
 		scopes: [...TEDI_MCP_SCOPES],
 	});
 	assert.deepEqual(reads, [[createHash("sha256").update(key).digest("hex")]]);
-	assert.equal(usageWrites, 1);
+	assert.equal(usageObservations, 1);
 }
 
 assert.deepEqual(failures, [], "restriction cases unexpectedly authenticated");

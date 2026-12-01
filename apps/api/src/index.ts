@@ -170,6 +170,12 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		);
 	}
 
+	async enqueueApiKeyUsage(key: { id: string; organizationId: string }) {
+		const { enqueueApiKeyUsage } =
+			await import("./services/request-write-queue");
+		await enqueueApiKeyUsage(this.env, key);
+	}
+
 	async reserveRuntimeVoice(
 		input: import("@tedix/voice/billing").RuntimeVoiceAdmission,
 	): Promise<import("@tedix/voice/billing").RuntimeVoiceAdmissionResult> {

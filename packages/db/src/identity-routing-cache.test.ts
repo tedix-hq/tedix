@@ -7,7 +7,7 @@ import { createDbClient, type DbClient } from "./client";
 import { createD1Facade } from "./test/d1-facade";
 import { createPGliteFacade } from "./test/pglite-facade";
 import { schemaDdl } from "./test/schema-ddl";
-import { apiKeys } from "./schema/api-keys";
+import { apiKeys, apiKeyUsageReceipts } from "./schema/api-keys";
 import { apps } from "./schema/apps";
 import { organizations } from "./schema/organizations";
 import { organizationMembers } from "./schema/organization-members";
@@ -18,7 +18,7 @@ import { authContextCacheState } from "./schema/auth-context-cache";
 import {
 	getApiKeyByHash,
 	getApiKeyByPreviousHash,
-	recordUsage,
+	recordApiKeyUsageBatch,
 } from "./queries/api-keys";
 import { getOrganizationById } from "./queries/organizations";
 import { getMemberByUserId } from "./queries/organization-members";
@@ -74,6 +74,7 @@ async function fixture(store: "d1" | "postgres") {
 				appCatalog,
 				apps,
 				apiKeys,
+				apiKeyUsageReceipts,
 			),
 		);
 		sqlite.exec(
@@ -138,7 +139,11 @@ for (const store of ["d1", "postgres"] as const)
 			expect(count() - before).toBe(1);
 			const oldEntries = [...entries.keys()];
 			const version = await readIdentityRoutingCacheVersion(db);
-			await recordUsage(db, "key-one");
+			await recordApiKeyUsageBatch(
+				db,
+				{ id: "key-one", organizationId: "org-one" },
+				[{ id: crypto.randomUUID(), observedAt: new Date().toISOString() }],
+			);
 			expect(await readIdentityRoutingCacheVersion(db)).toBe(version);
 			await execute(
 				"UPDATE organization_members SET role = 'viewer', custom_permissions = '[]' WHERE id = 'member-one'",

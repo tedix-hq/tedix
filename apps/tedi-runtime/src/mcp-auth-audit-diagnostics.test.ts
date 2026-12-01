@@ -103,6 +103,8 @@ try {
 			failingDb,
 			{ orgId: "organization-1" },
 			request,
+			async () => {},
+			() => {},
 		)(secret),
 		null,
 	);
@@ -115,23 +117,19 @@ try {
 			expiresAt: null,
 			ipAllowlist: null,
 		}),
-		update: () => ({
-			set: () => ({
-				where: () => ({
-					returning: async () => {
-						throw thrown;
-					},
-				}),
-			}),
-		}),
 	} as unknown as Parameters<typeof createIsolateApiKeyValidator>[0];
+	const scheduled: Promise<void>[] = [];
 	const auth = await createIsolateApiKeyValidator(
 		usageDb,
 		{ orgId: "organization-1" },
 		request,
+		async () => {
+			throw thrown;
+		},
+		(work) => scheduled.push(work),
 	)(secret);
 	assert.equal(auth?.authenticated, true);
-	await new Promise((resolve) => setTimeout(resolve, 0));
+	await Promise.all(scheduled);
 
 	assert.deepEqual(
 		failures.map(([entry]) => entry),

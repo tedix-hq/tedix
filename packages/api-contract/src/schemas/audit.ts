@@ -340,9 +340,8 @@ export const GatewayChangeRecordSchema = GatewayChangeRecordBodySchema.extend({
 	recordedAt: z.string().datetime(),
 });
 /**
- * What an append returns: the stored record. `sequence` 0 was used while an
- * organization's log store held appends during its move from the main
- * database; the move is finished and the store no longer returns it.
+ * The append receipt. A sequence of 0 means the record has been accepted
+ * for delivery. Read the stored record to get its assigned sequence.
  */
 export const GatewayChangeRecordAppendedSchema =
 	GatewayChangeRecordSchema.extend({

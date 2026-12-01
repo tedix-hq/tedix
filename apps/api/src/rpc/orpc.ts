@@ -53,8 +53,8 @@ import { extractTokenFromCookie } from "@tedix/auth/utils";
 import {
 	getApiKeyByHash,
 	getApiKeyByPreviousHash,
-	recordUsage,
 } from "@tedix/db/queries/api-keys";
+import { enqueueApiKeyUsage } from "../services/request-write-queue";
 import { hashApiKey, matchesIpOrCidr } from "@tedix/db/schema/api-keys";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { bindBrowserAgentSeat } from "./browser-agent-seat";
@@ -2375,19 +2375,23 @@ async function authenticateApiKey(context: BaseContext): Promise<void> {
 	context.organizationId = apiKey.organizationId;
 	context.authType = "apikey";
 
-	// Record usage (fire and forget — use waitUntil to survive response)
 	const ip = context.headers.get("CF-Connecting-IP") || undefined;
 	const userAgent = context.headers.get("User-Agent") || undefined;
-	const usagePromise = recordUsage(context.db, apiKey.id, {
+	const usagePromise = enqueueApiKeyUsage(context.env, context.apiKey, {
 		ipAddress: ip,
 		userAgent,
 	}).catch((error) => {
-		console.warn("[Auth] Failed to record API key usage", {
-			exception: safeExceptionTopology(error),
-		});
+		console.warn(
+			JSON.stringify({
+				event: "api_key_usage_queue.enqueue_failed",
+				exception: safeExceptionTopology(error),
+			}),
+		);
 	});
 	if (context.waitUntil) {
 		context.waitUntil(usagePromise);
+	} else {
+		await usagePromise;
 	}
 }
 

@@ -3,6 +3,7 @@ import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { appCatalogHealthHistory } from "@tedix/db/schema/catalog";
 import { kernelToolResults } from "@tedix/db/schema/cognitive-runtime";
 import { organizations } from "@tedix/db/schema/organizations";
+import { apiKeyUsageReceipts } from "@tedix/db/schema/api-keys";
 import { sweepAbandonedSkillImprovements } from "@tedix/db/queries/cognitive/skill-improvement-cleanup";
 import { terminalizeAbandonedPlatformCronExecutions } from "@tedix/db/queries/platform-cron-executions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -131,8 +132,12 @@ describe("scheduled usage evidence retention", () => {
 					kernelToolResults,
 					tediCallCosts,
 					appCatalogHealthHistory,
+					apiKeyUsageReceipts,
 				),
 			);
+			sqlite.exec(`INSERT INTO api_key_usage_receipts VALUES
+				('aged-receipt', 'batch', '2026-08-01T00:00:00.000Z'),
+				('recent-receipt', 'batch', '2026-09-20T00:00:00.000Z')`);
 			const old = new Date(Date.now() - 60 * 86_400_000).toISOString();
 			const recent = new Date().toISOString();
 			for (const quality of [
@@ -197,6 +202,10 @@ describe("scheduled usage evidence retention", () => {
 					.all(),
 			).toEqual([{ id: "recent" }]);
 			expect(result.healthHistoryDeleted).toBe(1);
+			expect(result.apiKeyUsageReceiptsDeleted).toBe(1);
+			expect(
+				sqlite.prepare("SELECT id FROM api_key_usage_receipts").all(),
+			).toEqual([{ id: "recent-receipt" }]);
 			expect(result.removedSkillImprovementCopies).toBe(1);
 			expect(sweepAbandonedSkillImprovements).toHaveBeenCalledWith(
 				expect.anything(),
@@ -230,6 +239,7 @@ it("logs 3am maintenance failures without returned or thrown text", async () => 
 				kernelToolResults,
 				tediCallCosts,
 				appCatalogHealthHistory,
+				apiKeyUsageReceipts,
 			),
 		);
 		const { backfillCatalogBaseAppAutoSync } =

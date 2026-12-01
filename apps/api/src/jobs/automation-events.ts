@@ -41,6 +41,8 @@ export const KNOWN_AUTOMATION_QUEUE_KINDS = [
 	"commitment_wake_catchup",
 	"agent_session_events",
 	"mcp_telemetry_batch",
+	"gateway_change_record",
+	"api_key_usage",
 	"request_filing",
 	"workspace_summary",
 	"workspace_change",
@@ -180,6 +182,52 @@ export async function handleAutomationEventMessage(
 	const messageId = opts.message?.id ?? null;
 	const deliveryAttempt = opts.message?.attempts ?? null;
 	const consumerRevision = resolveWorkerRevision(env);
+
+	if (normalizeReceivedQueueKind(body) === "gateway_change_record") {
+		const { GatewayChangeRecordMessageSchema } =
+			await import("../services/request-write-queue");
+		const parsed = GatewayChangeRecordMessageSchema.safeParse(body);
+		const receivedKind = "gateway_change_record";
+		const delivery = {
+			receivedKind,
+			messageId,
+			deliveryAttempt,
+			consumerRevision,
+		};
+		if (!parsed.success) {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.poison_acked",
+					reason: "schema_mismatch",
+					...delivery,
+					issuePaths: safeIssuePaths(parsed.error.issues),
+				}),
+			);
+			return "ack";
+		}
+		const { organizationId, record } = parsed.data;
+		try {
+			const { appendChangeRecord } =
+				await import("../services/organization-log");
+			await appendChangeRecord(organizationId, record);
+			console.log(
+				JSON.stringify({
+					event: "gateway_change_record_queue.stored",
+					...delivery,
+				}),
+			);
+			return "ack";
+		} catch (error) {
+			console.warn(
+				JSON.stringify({
+					event: "gateway_change_record_queue.retry",
+					...delivery,
+					exception: safeExceptionTopology(error),
+				}),
+			);
+			return "retry";
+		}
+	}
 
 	if (
 		body &&
@@ -500,6 +548,77 @@ export interface AutomationQueueMessage {
 	retry: () => void;
 }
 
+async function consumeApiKeyUsage(
+	env: CloudflareEnv,
+	messages: readonly AutomationQueueMessage[],
+) {
+	const [{ ApiKeyUsageMessageSchema }, { coreDb }, { recordApiKeyUsageBatch }] =
+		await Promise.all([
+			import("../services/request-write-queue"),
+			import("@tedix/db/core-store/scope"),
+			import("@tedix/db/queries/api-keys"),
+		]);
+	const consumerRevision = resolveWorkerRevision(env);
+	type Usage = typeof ApiKeyUsageMessageSchema._output;
+	const groups = new Map<
+		string,
+		{ event: Usage; message: AutomationQueueMessage }[]
+	>();
+	for (const message of messages) {
+		const parsed = ApiKeyUsageMessageSchema.safeParse(message.body);
+		if (!parsed.success) {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.poison_acked",
+					reason: "schema_mismatch",
+					receivedKind: "api_key_usage",
+					messageId: message.id,
+					deliveryAttempt: message.attempts,
+					consumerRevision,
+					issuePaths: safeIssuePaths(parsed.error.issues),
+				}),
+			);
+			message.ack();
+			continue;
+		}
+		const { key } = parsed.data;
+		const groupId = JSON.stringify([key.organizationId, key.id]);
+		const item = { event: parsed.data, message };
+		const group = groups.get(groupId);
+		if (group) group.push(item);
+		else groups.set(groupId, [item]);
+	}
+	await Promise.all(
+		[...groups.values()].map(async (group) => {
+			const delivery = { consumerRevision, eventCount: group.length };
+			try {
+				await recordApiKeyUsageBatch(
+					coreDb(env),
+					group[0]!.event.key,
+					group.map(({ event }) => event),
+				);
+				console.log(
+					JSON.stringify({
+						event: "api_key_usage_queue.processed",
+						...delivery,
+					}),
+				);
+				for (const { message } of group) message.ack();
+			} catch (error) {
+				console.warn(
+					JSON.stringify({
+						event: "api_key_usage_queue.retry",
+						...delivery,
+						messageIds: group.map(({ message }) => message.id),
+						exception: safeExceptionTopology(error),
+					}),
+				);
+				for (const { message } of group) message.retry();
+			}
+		}),
+	);
+}
+
 /**
  * Consume one batch: settle each message independently (no batch-wide retry).
  * Messages dispatch concurrently: a tedi_turn dispatch waits for the runtime
@@ -528,19 +647,26 @@ export async function consumeAutomationEvents(
 	// Let a preceding wake's ingress receipt become visible before checking
 	// whether the next commitment for that session must wait. Other work stays concurrent.
 	let commitmentTail = Promise.resolve();
-	await Promise.all(
-		messages.map((message) => {
-			const body = message.body;
-			if (
-				body &&
-				typeof body === "object" &&
-				"kind" in body &&
-				body.kind === "commitment_wake"
-			) {
-				commitmentTail = commitmentTail.then(() => settle(message));
-				return commitmentTail;
-			}
-			return settle(message);
-		}),
-	);
+	const usage: AutomationQueueMessage[] = [];
+	const other = messages.map((message) => {
+		const body = message.body;
+		if (normalizeReceivedQueueKind(body) === "api_key_usage") {
+			usage.push(message);
+			return;
+		}
+		if (
+			body &&
+			typeof body === "object" &&
+			"kind" in body &&
+			body.kind === "commitment_wake"
+		) {
+			commitmentTail = commitmentTail.then(() => settle(message));
+			return commitmentTail;
+		}
+		return settle(message);
+	});
+	await Promise.all([
+		...other,
+		...(usage.length ? [consumeApiKeyUsage(env, usage)] : []),
+	]);
 }

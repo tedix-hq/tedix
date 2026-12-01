@@ -13,6 +13,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
+import { handleAutomationEventMessage } from "../../jobs/automation-events";
 import type { BaseContext } from "../orpc";
 import { auditContractRouter } from "./audit";
 
@@ -26,6 +27,14 @@ it("stores gateway change records under the gateway's organization only", async 
 		// main database would fail here. The organization's store holds them.
 		const store = installOrganizationLogFixture();
 		const db = createDbClient(createD1Facade(sqlite));
+		const messages: unknown[] = [];
+		const send = vi.fn(async (body: unknown) => {
+			messages.push(body);
+		});
+		const env = {
+			ENVIRONMENT: "test",
+			AUTOMATION_EVENTS: { send },
+		} as unknown as CloudflareEnv;
 		const client = (
 			orgId?: string,
 			caller:
@@ -38,7 +47,7 @@ it("stores gateway change records under the gateway's organization only", async 
 			createRouterClient(auditContractRouter, {
 				context: {
 					db,
-					env: { ENVIRONMENT: "test" },
+					env,
 					headers: new Headers({
 						...(caller === "public" ? {} : { "X-Service-Binding": "true" }),
 						...(orgId ? { "X-Tedix-Org-Id": orgId } : {}),
@@ -80,9 +89,18 @@ it("stores gateway change records under the gateway's organization only", async 
 			},
 		} as Parameters<typeof first.appendChangeRecord>[0]);
 		expect(record.actor.organizationId).toBe(ORG_A);
-		expect(record.sequence).toBeGreaterThan(0);
-		expect(await first.listChangeRecords({})).toEqual([record]);
-		expect(await first.getChangeRecord({ id: record.id })).toEqual(record);
+		expect(record.sequence).toBe(0);
+		expect(await first.getChangeRecord({ id: record.id })).toBeNull();
+		const message = messages.shift();
+		vi.spyOn(store.runtime, "organizationLogAppend").mockRejectedValueOnce(
+			new Error("unavailable"),
+		);
+		expect(await handleAutomationEventMessage(env, message)).toBe("retry");
+		expect(await handleAutomationEventMessage(env, message)).toBe("ack");
+		expect(await handleAutomationEventMessage(env, message)).toBe("ack");
+		const persisted = { ...record, sequence: 1 };
+		expect(await first.listChangeRecords({})).toEqual([persisted]);
+		expect(await first.getChangeRecord({ id: record.id })).toEqual(persisted);
 		const stored = store.records(ORG_A);
 		expect(stored).toHaveLength(1);
 		expect(store.records(ORG_B)).toEqual([]);
@@ -96,16 +114,20 @@ it("stores gateway change records under the gateway's organization only", async 
 			operation: "named",
 		};
 		const { sequence: _sequence, ...namedInput } = named;
-		const storedNamed = await first.appendChangeRecord(namedInput);
-		expect(storedNamed).toMatchObject({
+		const namedReceipt = await first.appendChangeRecord(namedInput);
+		expect(namedReceipt).toMatchObject({
 			id: named.id,
 			recordedAt: named.recordedAt,
 			operation: "named",
 		});
-		expect(
-			await first.appendChangeRecord({ ...namedInput, operation: "changed" }),
-		).toEqual(storedNamed);
-		expect(await first.listChangeRecords({})).toEqual([record, storedNamed]);
+		await first.appendChangeRecord({ ...namedInput, operation: "changed" });
+		for (const delivery of messages.splice(0)) {
+			expect(await handleAutomationEventMessage(env, delivery)).toBe("ack");
+		}
+		expect(await first.listChangeRecords({})).toEqual([
+			persisted,
+			{ ...namedReceipt, sequence: 2 },
+		]);
 		await expect(
 			first.appendChangeRecord({ ...namedInput, id: "not-a-uuid" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });

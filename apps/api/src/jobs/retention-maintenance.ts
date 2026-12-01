@@ -281,6 +281,20 @@ function retentionCleanupSteps(
 	const maintenance = () => import("@tedix/db/queries/catalog/maintenance");
 	return [
 		{
+			id: "api-key-usage-receipts",
+			run: async ({ deadlineMs }) => {
+				const { pruneApiKeyUsageReceipts } =
+					await import("@tedix/db/queries/api-keys");
+				let deleted = 0;
+				while (Date.now() < deadlineMs) {
+					const count = await pruneApiKeyUsageReceipts(db, scheduledDate);
+					deleted += count;
+					if (count < 1_000) break;
+				}
+				return { apiKeyUsageReceiptsDeleted: deleted };
+			},
+		},
+		{
 			id: "kernel-tool-results",
 			run: async () => {
 				const { cleanupKernelToolResults } =

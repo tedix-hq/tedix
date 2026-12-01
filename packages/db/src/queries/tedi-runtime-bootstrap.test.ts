@@ -21,7 +21,6 @@ import {
 	markTediRuntimeBodyGenerationReady,
 	getTediRuntimeEncryptedSecret,
 	findTediRuntimeApiKeyByHash,
-	recordTediRuntimeApiKeyUsage,
 	resolveCanonicalRuntimeParentIdentity,
 	resolveTediRuntimeIdentity,
 	getTediRuntimeChannels,
@@ -234,7 +233,7 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await getTediRuntimeApproval(db, "missing")).toBeNull();
 		});
 
-		it("keeps current-key precedence, rotation grace boundaries and null-safe usage counters", async () => {
+		it("keeps current-key precedence and rotation grace boundaries", async () => {
 			await db.run(sql`INSERT INTO ${coreTable(db, apiKeys)}(id,organization_id,name,key_hash,key_preview,status,previous_key_hash,previous_key_expires_at,ip_allowlist,requests_this_month,total_requests) VALUES
    ('current','org','Current','current','preview','revoked',NULL,NULL,'["203.0.113.9"]',NULL,NULL),
    ('rotated','other','Rotated','new','preview','active','current','2026-12-01T00:00:00.000Z',NULL,0,0)`);
@@ -264,23 +263,5 @@ for (const store of ["d1", "postgres"] as const)
 				sql`UPDATE ${coreTable(db, apiKeys)} SET status = 'revoked' WHERE id = 'rotated'`,
 			);
 			expect(await findTediRuntimeApiKeyByHash(db, "old", at)).toBeNull();
-			const usage = () =>
-				db.get(
-					sql`SELECT requests_this_month,total_requests,last_used_at FROM ${coreTable(db, apiKeys)} WHERE id = 'current'`,
-				);
-			const later = new Date(Date.parse(at) + 60_000).toISOString();
-			await recordTediRuntimeApiKeyUsage(db, "current", at);
-			await recordTediRuntimeApiKeyUsage(db, "current", at);
-			expect(await usage()).toEqual({
-				requests_this_month: 1,
-				total_requests: 1,
-				last_used_at: at,
-			});
-			await recordTediRuntimeApiKeyUsage(db, "current", later);
-			expect(await usage()).toEqual({
-				requests_this_month: 3,
-				total_requests: 3,
-				last_used_at: later,
-			});
 		});
 	});
