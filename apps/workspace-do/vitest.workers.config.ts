@@ -37,6 +37,10 @@ export default defineConfig({
 						className: "OrganizationLogStore",
 						useSQLite: true,
 					},
+					ORGANIZATION_INTERACTIONS: {
+						className: "OrganizationInteractionStore",
+						useSQLite: true,
+					},
 				},
 			},
 		}),

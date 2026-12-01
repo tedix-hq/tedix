@@ -50,6 +50,7 @@ import type {
 
 export { WorkspaceBindingLoopback } from "../src/do";
 export { OrganizationLogStore } from "../src/organization-log";
+export { OrganizationInteractionStore } from "../src/organization-interaction-store";
 
 export type ScriptStep =
 	| { code: string; tokensPerSecond?: number }

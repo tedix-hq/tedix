@@ -72,6 +72,7 @@ installCoreChangeSink((changes) =>
 
 export { TurnFacet, WorkspaceBindingLoopback, WorkspaceDO } from "./do";
 export { OrganizationLogStore } from "./organization-log";
+export { OrganizationInteractionStore } from "./organization-interaction-store";
 
 function stubFor(env: WorkspaceEnv, scope: WorkspaceScope): WorkspaceRpc {
 	return tenantStoreStub(env.WORKSPACE, env, scope) as unknown as WorkspaceRpc;
