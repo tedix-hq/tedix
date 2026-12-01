@@ -46,19 +46,6 @@ export function resolveRoutingMode(settings: {
 	return { mode, source, economySuccessFloor };
 }
 
-/** The sentence Clef reads about the mode, appended to its question. */
-export function routingModeInstruction(resolved: ResolvedRoutingMode): string {
-	const floor = Math.round(resolved.economySuccessFloor * 100);
-	switch (resolved.mode) {
-		case "quality":
-			return "Routing mode Quality: prefer the agent and model with the highest measured success on similar work; cost only breaks ties.";
-		case "economy":
-			return `Routing mode Economy: prefer the agent with the lowest cost per success whose measured success rate is at least ${floor}%; if no agent is known to reach ${floor}%, prefer the most successful.`;
-		default:
-			return "Routing mode Adaptive: balance success and cost; among agents with similar measured success, prefer the one with the lower cost per success.";
-	}
-}
-
 export interface RoutingCandidate {
 	/** What is being chosen: an agent, an agent and model, or a model and effort. */
 	key: string;

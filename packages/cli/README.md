@@ -50,11 +50,27 @@ and the runner checks provider health and quota before offering it.
 }
 ```
 
-The routing rules supply permissions and take over when Clef is unavailable,
-answers below `clefMinConfidence`, or chooses outside the available menu. Direct
-tools without a menu still use the rule's settings when selected. The
-`explorationShare` can choose another available combination for low- and
-medium-risk Work. The task note and Attempt record the result.
+Clef scores each offered combination from the organization's verified
+outcomes on similar Work (succeeded and not redone later, with the last 7 days
+counting double): expected success times what success is worth, minus the
+average cost per Attempt. The Work's importance sets the minimum expected
+success, and the routing mode sets how high: routine Work takes the cheapest
+combination that clears it. Mark the strongest entries `"frontier": true`.
+High or urgent priority and high or critical risk Work is offered frontier
+entries only; when no entry is marked, `hard` difficulty entries count as
+frontier. Routine Work whose last Attempt failed moves up one step (higher
+effort or a stronger tier). The task comment names the expected success, the
+bar and the cost Clef weighed.
+
+The routing rules supply permissions and take over when a combination has
+fewer than 5 recorded Attempts on similar Work or the same kind of Work, when
+no frontier entry is available for important Work, when the pick scores below
+`clefMinConfidence`, or when it falls outside the available menu. The task
+says which. Direct tools without a menu still use the rule's settings when
+selected. The `explorationShare`, capped by the routing mode (Adaptive 10%,
+Quality 5%, Economy 15%), sends a share of routine low- and medium-risk Work
+to the least measured other combination. The task note and Attempt record the
+result, and exploration is recorded as its own decider.
 
 For Devin, read `devin models` under the account the runner uses and put the
 desired model IDs in `tools.devin.menu`. Use `difficulty` (`mechanical`,
@@ -820,9 +836,11 @@ Use `tedix lane routing --routing-config <file>` to check the definition, then
 use it in an `any-local` runner or with `tedix lane serve --executor local-review
 --routing-config <file>`.
 
-Clef can pick the tool. Add each tool's strengths to the routing file and runners
-ask the Clef decision model, once per task revision, which of the tools available
-right now fits a task best:
+Clef can pick the tool. Add each tool to the routing file and runners ask Clef,
+once per task revision, which of the tools available right now fits a task
+best. Clef scores them from recorded outcomes as described under
+[Runner model menus](#runner-model-menus); the strengths are shown with the
+tool:
 
 ```json
 {
@@ -836,11 +854,13 @@ right now fits a task best:
 }
 ```
 
-The task gets a comment such as "Clef chose OpenCode (82% likely): small routine
-edits and docs", and moves to that tool when it differs. When Clef does not
-answer within 2 seconds, rates its pick below `clefMinConfidence` (default 0.35, the pick's probability among the offered tools), or
-fewer than two described tools are available, the rules decide and the task says
-so. Tasks kept on their tool (`metadata.onlyExecutor`) are never asked about.
+The task gets a comment such as "Clef chose OpenCode (91% likely): opencode:
+expected success 91% (12 attempts on similar Work) clears the 70% bar for
+routine Work; $0.20 per attempt", and moves to that tool when it differs. When
+there are too few recorded outcomes, rates its pick below `clefMinConfidence`
+(default 0.35), or fewer than two described tools are available, the rules
+decide and the task says so. Tasks kept on their tool (`metadata.onlyExecutor`)
+are never asked about.
 Set `"decide": "rules"` to switch Clef off.
 
 When a runner's own tool cannot take Work for 5 minutes (out of credits or at

@@ -152,6 +152,12 @@ export const runnerModelChoiceSchema = z.strictObject({
 		.optional(),
 	unitCost: z.number().nonnegative().optional(),
 	context: z.string().min(1).max(300).optional(),
+	/**
+	 * A frontier choice may run high or urgent priority and high or critical
+	 * risk Work. When no choice in a tool's menus is marked, "hard" difficulty
+	 * choices count as frontier.
+	 */
+	frontier: z.boolean().optional(),
 });
 export type RunnerModelChoice = z.infer<typeof runnerModelChoiceSchema>;
 

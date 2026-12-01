@@ -604,17 +604,10 @@ it("does not answer or classify when installation configuration is unavailable",
 	expect(env.AI.run).not.toHaveBeenCalled();
 });
 
-it("supplies scorecard evidence and the Work Item's routing mode to Clef and records the pick", async () => {
-	const { env, sqlite } = createEnv(async () => ({
-		answers: {
-			tool: {
-				type: "choice",
-				choice: "codex",
-				confidence: 0.9,
-				probabilities: { codex: 0.9, opencode: 0.1 },
-			},
-		},
-	}));
+it("scores offered choices from verified outcomes under the Work Item's routing mode and records the pick", async () => {
+	const { env, sqlite } = createEnv(async () => {
+		throw new Error("chooseTool scores without a model call");
+	});
 	env.OS_URL = "https://console.example.test";
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(
@@ -644,115 +637,119 @@ it("supplies scorecard evidence and the Work Item's routing mode to Clef and rec
 				mode: "quality",
 			},
 		]);
-		const at = new Date(Date.now() - 60_000).toISOString();
+		const finished = new Date(Date.now() - 60_000).toISOString();
 		await context.db.insert(workItems).values({
 			id: "scorecard-work",
 			orgId: ORG_1,
 			title: "Example task",
-			createdAt: at,
+			createdAt: finished,
 		});
-		await context.db.insert(workAttempts).values({
-			id: "scorecard-attempt",
-			orgId: ORG_1,
-			workItemId: "scorecard-work",
-			executorType: "external_agent",
-			executorId: "example-agent",
-			externalSessionKey: "codex:example-session",
-			attemptNumber: 1,
-			startedAt: at,
-			heartbeatAt: at,
-			finishedAt: new Date().toISOString(),
-			runtimeState: "finished",
-			outcome: "landed_unverified",
-			metadata: { runnerMetrics: { modelId: "example-model" } },
-		});
-		const result = await client(context).chooseTool({
-			title: "Implement an example",
-			workItemId: "scorecard-work",
-			tools: [
-				{ executor: "codex", strengths: "Owner preference", examples: [] },
-				{ executor: "opencode", strengths: "Owner preference", examples: [] },
-			],
-		});
-		expect(result.status).toBe("ok");
-		expect(result.evidence).toContain(
-			"7d codex/example-model: 1 attempts/1 items",
+		const settings = [
+			{ model: "codex/example", effort: "low", costMicros: 100_000 },
+			{ model: "claudeAgent/frontier", effort: "high", costMicros: 2_000_000 },
+		];
+		const rows = settings.flatMap((setting, index) =>
+			Array.from({ length: 6 }, (_, n) => ({
+				id: `outcome-${index}-${n}`,
+				orgId: ORG_1,
+				workItemId: `done-${index}-${n}`,
+				attemptId: `attempt-${index}-${n}`,
+				attemptNumber: 1,
+				workKind: "coding" as const,
+				riskLevel: "low" as const,
+				executorType: "external_agent" as const,
+				executorId: "thread-host",
+				tool: "thread-host",
+				model: setting.model,
+				effort: setting.effort,
+				costMicros: setting.costMicros,
+				startedAt: finished,
+				finishedAt: finished,
+				outcome: "succeeded" as const,
+			})),
 		);
-		expect(result.evidence).toContain("unverified=1");
-		expect(result.evidence).toContain("success=0");
-		expect(result.evidenceRefs).toEqual([
-			"https://console.example.test/work?view=feed",
-		]);
-		const run = env.AI.run as unknown as ReturnType<typeof vi.fn>;
-		const body = run.mock.calls[0]![1];
-		expect(result.routingMode).toMatchObject({
-			mode: "quality",
-			source: "work_item",
-		});
-		expect(body.questions.tool.instructions).toContain("Routing mode Quality");
-		expect(await context.db.select().from(routingDecisions)).toMatchObject([
+		for (const row of rows)
+			await context.db.insert(workAttemptOutcomes).values(row);
+		const tools = [
 			{
-				organizationId: ORG_1,
-				workItemId: "scorecard-work",
-				mode: "quality",
-				modeSource: "work_item",
-				executor: "codex",
-				likelihood: 0.9,
+				executor: "thread-host" as const,
+				strengths: "Native threads",
+				examples: [],
+				menu: [
+					{
+						model: "codex/example",
+						options: { reasoningEffort: "low" as const },
+					},
+					{
+						model: "claudeAgent/frontier",
+						options: { effort: "high" as const },
+						frontier: true,
+					},
+				],
 			},
-		]);
-		expect(body.state.scorecard.windows).toHaveLength(2);
-		expect(body.state.scorecard.windows[0].rows[0]).toMatchObject({
-			executor: "codex",
-			model: "example-model",
-			succeeded: 0,
-			landedUnverified: 1,
-		});
-		run.mockResolvedValueOnce({
-			answers: {
-				tool: {
-					type: "choice",
-					choice: "thread-host.claudeAgent.1",
-					confidence: 0.1,
-					probabilities: { "thread-host.claudeAgent.1": 0.8 },
-				},
-			},
-		});
-		const pick = await client(context).chooseTool({
+		];
+		const routine = await client(context).chooseTool({
 			title: "Implement an example",
 			workItemId: "scorecard-work",
-			tools: [
-				{
-					executor: "thread-host",
-					strengths: "Native threads",
-					examples: [],
-					menu: [
-						{ model: "codex/example", options: { reasoningEffort: "low" } },
-						{
-							model: "claudeAgent/frontier",
-							options: { effort: "high" },
-							unitCost: 4,
-							context: "Large changes",
-						},
-					],
-				},
-			],
+			workKind: "coding",
+			tools,
 		});
-		expect(run.mock.calls[1]![1].questions.tool.criteria).toMatchObject({
-			"thread-host.codex.0": expect.stringContaining(
-				"codex/example; effort low",
-			),
-			"thread-host.claudeAgent.1": expect.stringContaining(
-				"claudeAgent/frontier; effort high. Unit cost: 4. Context: Large changes.",
-			),
-		});
-		expect(pick).toMatchObject({
+		expect(routine).toMatchObject({
 			status: "ok",
 			executor: "thread-host",
-			selectedModel: "claudeAgent/frontier",
-			effort: "high",
-			selectionConfidence: 0.8,
-			reason: expect.stringContaining("Large changes"),
+			selectedModel: "codex/example",
+			effort: "low",
+			model: "clef/score-v1",
+			routingMode: { mode: "quality", source: "work_item" },
+			scoring: {
+				importance: "routine",
+				bar: 0.8,
+				chosen: "thread-host.codex.0",
+			},
+			evidenceRefs: ["https://console.example.test/work?view=feed"],
 		});
+		expect(routine.reason).toContain("clears the 80% bar");
+		const important = await client(context).chooseTool({
+			title: "Implement an example",
+			workItemId: "scorecard-work",
+			workKind: "coding",
+			priority: "high",
+			tools,
+		});
+		expect(important).toMatchObject({
+			status: "ok",
+			selectedModel: "claudeAgent/frontier",
+			scoring: { importance: "important", frontierFloor: true },
+		});
+		const thin = await client(context).chooseTool({
+			title: "Write a report",
+			workItemId: "scorecard-work",
+			workKind: "research",
+			tools,
+		});
+		expect(thin).toMatchObject({
+			status: "unavailable",
+			executor: null,
+			reason: "thin_data",
+		});
+		expect(env.AI.run).not.toHaveBeenCalled();
+		const decisions = await context.db.select().from(routingDecisions);
+		expect(decisions).toHaveLength(3);
+		expect(decisions).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					workItemId: "scorecard-work",
+					mode: "quality",
+					modeSource: "work_item",
+					executor: "thread-host",
+					reason: expect.stringContaining("expected success"),
+				}),
+				expect.objectContaining({
+					status: "unavailable",
+					reason: expect.stringContaining("so the routing rules decide"),
+				}),
+			]),
+		);
 	} finally {
 		sqlite.close();
 	}

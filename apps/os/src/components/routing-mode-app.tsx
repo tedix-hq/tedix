@@ -120,6 +120,7 @@ export function RoutingModeApp() {
 				onChange={(input) => change.mutate(input)}
 			/>
 			<OutcomesSection outcomes={data.outcomes} />
+			<KindOutcomesSection rows={data.outcomes.byKind} />
 			<PicksSection picks={data.recentPicks} />
 		</div>
 	);
@@ -389,6 +390,109 @@ function OutcomesSection({
 	);
 }
 
+const weekCompare = (
+	current: string,
+	previous: string,
+	previousAttempts: number,
+) => (previousAttempts ? `${current} (was ${previous})` : current);
+
+const hours = (ms: number | null) =>
+	ms === null
+		? "Unknown"
+		: ms >= 3_600_000
+			? `${(ms / 3_600_000).toFixed(1)} h`
+			: `${Math.round(ms / 60_000)} min`;
+
+function KindOutcomesSection({
+	rows,
+}: {
+	rows: GetRoutingModeResult["outcomes"]["byKind"];
+}) {
+	return (
+		<SettingsSection aria-label="Results by kind of Work">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Results by kind of Work</SectionTitle>
+					<SectionDescription>
+						The last 7 days for each kind of Work and agent, model and effort,
+						with the 7 days before in brackets. Verified success counts Attempts
+						that succeeded and were not redone later. Rounds is the average try
+						number of a success. Asked a person is the share of tasks that
+						stopped to wait on someone. Few Attempts are not proof of strength
+						or weakness.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent>
+				{rows.length === 0 ? (
+					<p>No Work Attempts finished in the last two weeks.</p>
+				) : (
+					<Table>
+						<TableHeader>
+							<TableRow>
+								<TableHead>Kind</TableHead>
+								<TableHead>Agent, model and effort</TableHead>
+								<TableHead>Attempts</TableHead>
+								<TableHead>Verified success</TableHead>
+								<TableHead>Cost per success</TableHead>
+								<TableHead>Rounds</TableHead>
+								<TableHead>Time per success</TableHead>
+								<TableHead>Asked a person</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{rows.map((row) => {
+								const now = row.thisWeek;
+								const before = row.previousWeek;
+								return (
+									<TableRow
+										key={`${row.workKind}:${row.tool}:${row.model}:${row.effort}`}
+									>
+										<TableCell>{row.workKind}</TableCell>
+										<TableCell>
+											{row.tool ? (AGENTS[row.tool] ?? row.tool) : "Unknown"}
+											{row.model ? ` · ${row.model}` : ""}
+											{row.effort ? ` · ${row.effort}` : ""}
+										</TableCell>
+										<TableCell>
+											{weekCompare(
+												String(now.attempts),
+												String(before.attempts),
+												before.attempts,
+											)}
+										</TableCell>
+										<TableCell>
+											{weekCompare(
+												percent(now.verifiedRate),
+												percent(before.verifiedRate),
+												before.attempts,
+											)}
+										</TableCell>
+										<TableCell>
+											{weekCompare(
+												usd(now.costPerSuccessUsd),
+												usd(before.costPerSuccessUsd),
+												before.attempts,
+											)}
+										</TableCell>
+										<TableCell>
+											{now.roundsPerSuccess === null
+												? "Unknown"
+												: now.roundsPerSuccess.toFixed(1)}
+										</TableCell>
+										<TableCell>{hours(now.timePerSuccessMs)}</TableCell>
+										<TableCell>{percent(now.personAskRate)}</TableCell>
+									</TableRow>
+								);
+							})}
+						</TableBody>
+					</Table>
+				)}
+			</SettingsSectionContent>
+		</SettingsSection>
+	);
+}
+
 function PicksSection({
 	picks,
 }: {
@@ -400,9 +504,11 @@ function PicksSection({
 				<SectionHeading>
 					<SectionTitle>Recent picks</SectionTitle>
 					<SectionDescription>
-						What Clef picked for the last 20 tasks, under which mode, and why.
-						When Clef does not answer or is unsure, the runner's routing rules
-						decide.
+						What Clef picked for the last 20 tasks, under which mode, and why:
+						each pick names its expected success, the bar the task's importance
+						sets and the cost weighed. With too few verified results, or no
+						frontier choice for high priority or high risk Work, the runner's
+						routing rules decide.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -431,7 +537,7 @@ function PicksSection({
 									</TableCell>
 									<TableCell>
 										{pick.status === "ok" && pick.executor
-											? `${AGENTS[pick.executor] ?? pick.executor} (${percent(pick.likelihood)} likely)`
+											? `${AGENTS[pick.executor] ?? pick.executor} (${percent(pick.likelihood)} expected success)`
 											: "No answer"}
 									</TableCell>
 									<TableCell className="whitespace-normal">

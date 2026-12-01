@@ -11,6 +11,7 @@ import { routingModeContract } from "@tedix/api-contract/contracts/routing-mode"
 import type {
 	GetRoutingModeResult,
 	ResolvedRoutingMode,
+	RoutingKindOutcome,
 	RoutingMode,
 	RoutingOutcomeWindow,
 } from "@tedix/api-contract/schemas/routing-mode";
@@ -30,6 +31,10 @@ import {
 } from "@tedix/db/queries/routing-mode";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
+import {
+	summarizeWorkAttemptOutcomes,
+	type WorkAttemptOutcomeSummaryRow,
+} from "@tedix/db/queries/work-items/attempt-outcomes";
 import { summarizeAgentHistory } from "../../services/agent-history";
 import { AUTHZ, type BaseContext, withAuth } from "../orpc";
 import { osAudit } from "../os-audit";
@@ -97,6 +102,72 @@ export async function resolveRoutingModeFor(
 
 const DAY = 86_400_000;
 
+function kindWeek(
+	row: WorkAttemptOutcomeSummaryRow | undefined,
+): RoutingKindOutcome["thisWeek"] {
+	return {
+		attempts: row?.attempts ?? 0,
+		verifiedRate: row ? row.verified / row.attempts : null,
+		costPerSuccessUsd:
+			row?.costPerSuccessMicros == null
+				? null
+				: row.costPerSuccessMicros / 1_000_000,
+		roundsPerSuccess: row?.roundsPerSuccess ?? null,
+		timePerSuccessMs: row?.timePerSuccessMs ?? null,
+		personAskRate: row ? row.personAsks : null,
+	};
+}
+
+/** This week against the week before, per kind of Work and tool, model and effort. */
+async function outcomesByKind(
+	context: BaseContext,
+	organizationId: string,
+	now: number,
+): Promise<RoutingKindOutcome[]> {
+	const viewerUserId =
+		context.authType === "user" ? context.user?.sub : undefined;
+	const week = (from: number, to: number) =>
+		summarizeWorkAttemptOutcomes(context.db, {
+			orgId: organizationId,
+			viewerUserId,
+			since: new Date(from).toISOString(),
+			until: new Date(to).toISOString(),
+			limit: 200,
+		});
+	const [current, previous] = await Promise.all([
+		week(now - 7 * DAY, now),
+		week(now - 14 * DAY, now - 7 * DAY),
+	]);
+	const key = (row: WorkAttemptOutcomeSummaryRow) =>
+		JSON.stringify([row.workKind, row.tool, row.model, row.effort]);
+	const before = new Map(previous.rows.map((row) => [key(row), row]));
+	const seen = new Set<string>();
+	const rows: RoutingKindOutcome[] = [];
+	for (const row of [...current.rows, ...previous.rows]) {
+		const id = key(row);
+		if (seen.has(id)) continue;
+		seen.add(id);
+		const thisWeek = current.rows.find((other) => key(other) === id);
+		rows.push({
+			workKind: row.workKind,
+			tool: row.tool,
+			model: row.model,
+			effort: row.effort,
+			thisWeek: kindWeek(thisWeek),
+			previousWeek: kindWeek(before.get(id)),
+		});
+	}
+	return rows
+		.toSorted(
+			(a, b) =>
+				a.workKind.localeCompare(b.workKind) ||
+				b.thisWeek.attempts +
+					b.previousWeek.attempts -
+					(a.thisWeek.attempts + a.previousWeek.attempts),
+		)
+		.slice(0, 40);
+}
+
 async function outcomes(
 	context: BaseContext,
 	organizationId: string,
@@ -154,6 +225,7 @@ async function outcomes(
 	const cost = compare(week?.costPerSuccessUsd, month?.costPerSuccessUsd, 0.1);
 	const success = compare(week?.successRate, month?.successRate, 0.05);
 	const monthRows = history.windows.find((window) => window.days === 30)?.rows;
+	const byKind = await outcomesByKind(context, organizationId, now);
 	return {
 		windows,
 		trend: {
@@ -172,6 +244,7 @@ async function outcomes(
 				successRate: row.successRate,
 				costPerSuccessUsd: row.costPerLandedItemUsd,
 			})),
+		byKind,
 	};
 }
 

@@ -632,7 +632,10 @@ the owner changes it). Organization owners set the mode in Tedix OS under
 **Settings → Routing**, and can pin a different mode on a project or a single
 Work Item; a Work Item pin wins over its project's, which wins over the
 organization's. The same page shows Clef's last 20 picks with the mode and
-reason, and the 7- and 30-day success rate and cost per success. Read or change
+reason, the 7- and 30-day success rate and cost per success, and for each kind
+of Work and agent, model and effort: verified success, cost per success,
+rounds, time per success and how often a person was asked, this week next to
+the week before. Read or change
 it through `routingMode/get`, `routingMode/resolve` and `routingMode/set`; the
 nightly retune reads the mode through `routingMode/resolve`.
 Admission and settlement are Work events; tool calls and run failures are

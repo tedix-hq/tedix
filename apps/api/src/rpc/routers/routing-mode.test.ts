@@ -9,7 +9,11 @@ import {
 } from "@tedix/db/schema/routing-mode";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { workInteractions } from "@tedix/db/schema/work-factory";
-import { workAttempts, workItems } from "@tedix/db/schema/work-items";
+import {
+	workAttemptOutcomes,
+	workAttempts,
+	workItems,
+} from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -54,6 +58,7 @@ beforeEach(async () => {
 			routingDecisions,
 			workItems,
 			workAttempts,
+			workAttemptOutcomes,
 			workAgentSessions,
 			workInteractions,
 		),

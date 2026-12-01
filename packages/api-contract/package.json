@@ -114,6 +114,7 @@
 		"./utils/card-review": "./src/utils/card-review.ts",
 		"./utils/card-review-weights": "./src/utils/card-review-weights.ts",
 		"./utils/routing-mode": "./src/utils/routing-mode.ts",
+		"./utils/routing-score": "./src/utils/routing-score.ts",
 		"./utils/decision-class-policy": "./src/utils/decision-class-policy.ts",
 		"./utils/decision-class-streak": "./src/utils/decision-class-streak.ts",
 		"./utils/factory-class-autonomy": "./src/utils/factory-class-autonomy.ts",

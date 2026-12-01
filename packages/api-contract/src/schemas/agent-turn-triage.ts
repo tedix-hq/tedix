@@ -13,7 +13,7 @@
 
 import * as z from "zod";
 import { LocalExecutorSchema } from "./local-executor";
-import { ResolvedRoutingModeSchema } from "./routing-mode";
+import { ResolvedRoutingModeSchema, RoutingScoreSchema } from "./routing-mode";
 import { DecisionModelSchema } from "./jev";
 import { DecisionClassPoliciesSchema } from "./os-decision-deck";
 import { TediCareerStageSchema } from "./earned-delegation";
@@ -849,6 +849,13 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 	description: z.string().max(4_000).default(""),
 	workKind: z.string().max(40).optional(),
 	riskLevel: z.string().max(20).optional(),
+	priority: z
+		.string()
+		.max(20)
+		.optional()
+		.describe(
+			"Work priority; high or urgent keeps the pick on frontier choices",
+		),
 	size: z.string().max(40).optional(),
 	tags: z.array(z.string().max(80)).max(20).default([]),
 	tools: z
@@ -894,7 +901,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		)
 		.describe("Only the tools available right now"),
 	model: DecisionModelSchema.optional().describe(
-		"Decision model: Clef (default, the organization's configured one) or typesafe/jev",
+		"Accepted from older runners and ignored: Clef scores picks from recorded outcomes without a model call",
 	),
 	workItemId: z
 		.string()
@@ -941,6 +948,9 @@ export const ChooseWorkToolResultSchema = z.object({
 		),
 	routingMode: ResolvedRoutingModeSchema.optional().describe(
 		"The routing mode Clef was asked to follow and where it was set",
+	),
+	scoring: RoutingScoreSchema.optional().describe(
+		"Expected success, importance bar and cost Clef weighed per offered choice",
 	),
 });
 export type ChooseWorkToolResult = z.infer<typeof ChooseWorkToolResultSchema>;

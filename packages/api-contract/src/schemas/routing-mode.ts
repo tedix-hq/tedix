@@ -94,6 +94,31 @@ export const RoutingAgentOutcomeSchema = z.object({
 	costPerSuccessUsd: z.number().nonnegative().nullable(),
 });
 
+/** One kind of Work on one tool, model and effort in one week. */
+export const RoutingKindWeekSchema = z.object({
+	attempts: z.number().int().nonnegative(),
+	/** Succeeded and not reworked by a later Attempt. */
+	verifiedRate: z.number().min(0).max(1).nullable(),
+	costPerSuccessUsd: z.number().nonnegative().nullable(),
+	/** Mean Attempt number of succeeded Attempts: 1 is a first-try success. */
+	roundsPerSuccess: z.number().nonnegative().nullable(),
+	timePerSuccessMs: z.number().nonnegative().nullable(),
+	/** Share of Work Items whose Attempts stopped to wait on a person. */
+	personAskRate: z.number().min(0).max(1).nullable(),
+});
+
+export const RoutingKindOutcomeSchema = z.object({
+	workKind: z.string(),
+	tool: z.string().nullable(),
+	model: z.string().nullable(),
+	effort: z.string().nullable(),
+	/** The last 7 days. */
+	thisWeek: RoutingKindWeekSchema,
+	/** The 7 days before that. */
+	previousWeek: RoutingKindWeekSchema,
+});
+export type RoutingKindOutcome = z.infer<typeof RoutingKindOutcomeSchema>;
+
 export const GetRoutingModeInputSchema = z.strictObject({}).default({});
 
 export const GetRoutingModeResultSchema = z.object({
@@ -106,6 +131,8 @@ export const GetRoutingModeResultSchema = z.object({
 		trend: RoutingTrendSchema,
 		/** 30-day outcomes per agent and model, most attempts first. */
 		agents: z.array(RoutingAgentOutcomeSchema),
+		/** This week against the week before, per kind of Work and setting. */
+		byKind: z.array(RoutingKindOutcomeSchema).max(40),
 	}),
 });
 export type GetRoutingModeResult = z.infer<typeof GetRoutingModeResultSchema>;
@@ -128,4 +155,43 @@ export type SetRoutingModeInput = z.infer<typeof SetRoutingModeInputSchema>;
 export const ResolveRoutingModeInputSchema = z.strictObject({
 	workItemId: z.string().trim().min(1).max(128).optional(),
 	projectId: z.string().trim().min(1).max(128).optional(),
+});
+
+export const RoutingImportanceSchema = z.enum([
+	"routine",
+	"important",
+	"critical",
+]);
+
+export const ScoredRoutingChoiceSchema = z.object({
+	key: z.string(),
+	tool: z.string(),
+	model: z.string().nullable(),
+	effort: z.string().nullable(),
+	frontier: z.boolean(),
+	attempts: z.number().int().nonnegative(),
+	weightedAttempts: z.number().nonnegative(),
+	expectedSuccess: z.number().min(0).max(1),
+	expectedCostUsd: z.number().nonnegative().nullable(),
+	score: z.number(),
+	measured: z.boolean(),
+	source: z.enum(["similar", "kind", "none"]),
+	eligible: z.boolean(),
+	clearsBar: z.boolean(),
+});
+
+/** What Clef weighed for one pick: importance, its bar, and each choice's score. */
+export const RoutingScoreSchema = z.object({
+	importance: RoutingImportanceSchema,
+	bar: z.number().min(0).max(1),
+	successValueUsd: z.number().nonnegative(),
+	frontierFloor: z.boolean(),
+	explorationShare: z.number().min(0).max(1),
+	chosen: z.string().nullable(),
+	fallback: z
+		.enum(["thin_data", "no_frontier_choice", "below_success_floor"])
+		.nullable(),
+	escalatedFrom: z.string().nullable(),
+	choices: z.array(ScoredRoutingChoiceSchema).max(64),
+	summary: z.string(),
 });

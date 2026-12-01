@@ -6947,14 +6947,16 @@ describe("dispatcher admission", () => {
 				fixture();
 			items.splice(1);
 			items[0]!.riskLevel = riskLevel;
+			// Both are frontier, so high risk Work may run either.
 			const menu = [
 				{
 					model: "fast-example",
 					effort: "high",
 					unitCost: 2,
 					context: "Short tasks",
+					frontier: true,
 				},
-				{ model: "deep-example", effort: "low" },
+				{ model: "deep-example", effort: "low", frontier: true },
 			];
 			config.routingConfig = join(dir, "routing.json");
 			writeFileSync(
@@ -7022,71 +7024,97 @@ describe("dispatcher admission", () => {
 		},
 	);
 
-	it("hands off by fresh remaining resources and persists the actual pick separately from Clef's recommendation", async () => {
-		const { restart, deps, items, events, dir, config } = fixture();
-		items.splice(1);
-		items[0]!.metadata = { ...items[0]!.metadata, complexity: "mechanical" };
-		const routing = join(dir, "routing.json");
-		writeFileSync(
-			routing,
-			JSON.stringify({
-				...testRoutingPolicy,
-				tools: {
-					codex: { strengths: "example" },
-					opencode: {
-						strengths: "example",
-						menu: [
-							{ model: "example/hard", difficulty: "hard" },
-							{ model: "example/small", difficulty: "mechanical" },
-						],
+	it.each([false, true])(
+		"uses Clef's scored pick when scoring is present (%s)",
+		async (scored) => {
+			const { restart, deps, items, events, dir, config, releases } = fixture();
+			items.splice(1);
+			items[0]!.metadata = { ...items[0]!.metadata, complexity: "mechanical" };
+			const routing = join(dir, "routing.json");
+			writeFileSync(
+				routing,
+				JSON.stringify({
+					...testRoutingPolicy,
+					tools: {
+						codex: { strengths: "example" },
+						opencode: {
+							strengths: "example",
+							menu: [
+								{ model: "example/hard", difficulty: "hard" },
+								{ model: "example/small", difficulty: "mechanical" },
+							],
+						},
 					},
+				}),
+			);
+			config.routingConfig = routing;
+			deps.budgets = () => ({
+				codex: {
+					source: "native",
+					observedAt: Date.now(),
+					remainingPercent: 20,
 				},
-			}),
-		);
-		config.routingConfig = routing;
-		deps.budgets = () => ({
-			codex: { source: "native", observedAt: Date.now(), remainingPercent: 20 },
-			opencode: {
-				source: "native",
-				observedAt: Date.now(),
-				credits: { balance: 9000, total: 10000, observedAt: Date.now() },
-			},
-		});
-		const base = deps.cli!;
-		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) =>
-			args[5] === "choose-tool"
-				? ({
-						status: "ok",
-						executor: "codex",
-						confidence: 0.9,
-						model: "clef",
-						latencyMs: 1,
-						reason: null,
-					} as T)
-				: base<T>(args, env);
-		const dispatcher = restart();
-		await dispatcher.tick();
-		await dispatcher.drain();
-		expect(
-			events.find((event) => event.verb === "dispatch-reassign")?.input,
-		).toMatchObject({
-			executorReference: { type: "external_agent", id: "opencode" },
-			idleReassignment: { routingPick: { model: "example/small" } },
-		});
-		const comment = events
-			.filter((event) => event.verb === "comment")
-			.flatMap((event) => event.args)
-			.find((arg) => arg.includes("Runner choice: "))!;
-		const choice = JSON.parse(comment.split("Runner choice: ")[1]!);
-		expect(choice).toMatchObject({
-			executor: "opencode",
-			modelRecommendation: { executor: "codex" },
-			balance: { weighted: true },
-			difficulty: "mechanical",
-			selected: { executor: "opencode", model: "example/small" },
-			reason: expect.stringContaining("81.8% share"),
-		});
-	});
+				opencode: {
+					source: "native",
+					observedAt: Date.now(),
+					credits: { balance: 9000, total: 10000, observedAt: Date.now() },
+				},
+			});
+			const base = deps.cli!;
+			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) =>
+				args[5] === "choose-tool"
+					? ({
+							status: "ok",
+							executor: "codex",
+							confidence: 0.9,
+							model: "clef",
+							latencyMs: 1,
+							reason: null,
+							...(scored && {
+								scoring: {
+									choices: [],
+									explorationShare: 0,
+								},
+								reason:
+									"Expected success 90% for routine Work, $0.20 per attempt, score 1.60.",
+							}),
+						} as T)
+					: base<T>(args, env);
+			const dispatcher = restart();
+			await dispatcher.tick();
+			if (scored) {
+				await until(() => releases.length === 1);
+				releases[0]!();
+			}
+			await dispatcher.drain();
+			const reassignment = events.find(
+				(event) => event.verb === "dispatch-reassign",
+			);
+			if (scored) {
+				expect(reassignment).toBeUndefined();
+			} else {
+				expect(reassignment?.input).toMatchObject({
+					executorReference: { type: "external_agent", id: "opencode" },
+					idleReassignment: { routingPick: { model: "example/small" } },
+				});
+			}
+			const comment = events
+				.filter((event) => event.verb === "comment")
+				.flatMap((event) => event.args)
+				.find((arg) => arg.includes("Runner choice: "))!;
+			const choice = JSON.parse(comment.split("Runner choice: ")[1]!);
+			expect(choice).toMatchObject({
+				executor: scored ? "codex" : "opencode",
+				modelRecommendation: { executor: "codex" },
+				balance: { weighted: true },
+				difficulty: "mechanical",
+				selected: scored
+					? null
+					: { executor: "opencode", model: "example/small" },
+				reason: expect.stringContaining(scored ? "score 1.60" : "81.8% share"),
+			});
+		},
+	);
 
 	it("does not ask Clef about a revision whose last start was refused as not startable", async () => {
 		const { restart, deps, items, dir, config, releases } = fixture();
@@ -7812,6 +7840,7 @@ describe("dispatcher admission", () => {
 			"codex",
 			"claude-code",
 			"cursor",
+			"antigravity",
 			"opencode",
 			"devin",
 			"thread-host",

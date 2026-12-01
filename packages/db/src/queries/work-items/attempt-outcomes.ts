@@ -113,10 +113,11 @@ export function buildAttemptOutcomeInsert(
 					>`COALESCE(${jsonRead(db, attempts.metadata, ["runnerMetrics", "effort"])}, ${jsonRead(db, attempts.metadata, ["routing", "effort"])}, ${jsonRead(db, attempts.metadata, ["runnerTelemetry", "reasoningEffort"])})`.as(
 						"wao_effort",
 					),
-					// Which mechanism picked these settings: a Clef model choice
-					// beats an exploration draw, which beats the routing rules.
+					// Which mechanism picked these settings: an exploration draw
+					// (by the rules or after Clef's pick), then a Clef choice that
+					// did not fall back to the rules, then the routing rules.
 					decider:
-						sql<WorkAttemptOutcomeDecider | null>`CASE WHEN ${jsonRead(db, attempts.metadata, ["routing", "clef"])} IS NOT NULL THEN 'clef' WHEN ${jsonRead(db, attempts.metadata, ["routing", "exploration"])} IS NOT NULL THEN 'explore' WHEN ${jsonRead(db, attempts.metadata, ["routing"])} IS NOT NULL THEN 'rules' END`.as(
+						sql<WorkAttemptOutcomeDecider | null>`CASE WHEN ${jsonRead(db, attempts.metadata, ["routing", "exploration"])} IS NOT NULL OR ${jsonRead(db, attempts.metadata, ["routing", "clef", "exploration"])} IS NOT NULL THEN 'explore' WHEN ${jsonRead(db, attempts.metadata, ["routing", "clef"])} IS NOT NULL AND ${jsonRead(db, attempts.metadata, ["routing", "clef", "fallbackReason"])} IS NULL THEN 'clef' WHEN ${jsonRead(db, attempts.metadata, ["routing"])} IS NOT NULL THEN 'rules' END`.as(
 							"wao_decider",
 						),
 					tokensIn: sql<
@@ -241,6 +242,18 @@ export interface WorkAttemptOutcomeSummaryRow {
 	costPerSuccessMicros: number | null;
 	/** Wall time over succeeded Attempts divided by their count. */
 	timePerSuccessMs: number | null;
+	/** Succeeded and never reworked by a later Attempt. */
+	verified: number;
+	/** Attempts weighted by recency: full inside `recentSince`, `olderWeight` before. */
+	weightedAttempts: number;
+	/** Verified successes weighted by recency. */
+	weightedVerified: number;
+	/** Attempts whose spend was reported. */
+	pricedAttempts: number;
+	/** Mean Attempt number of succeeded Attempts: 1 means first try. */
+	roundsPerSuccess: number | null;
+	/** Attempts that ended waiting on a person, per Work Item they touched. */
+	personAsks: number;
 }
 
 export interface WorkAttemptOutcomeSummary {
@@ -270,6 +283,10 @@ export async function summarizeWorkAttemptOutcomes(
 		headroomAtMost?: number;
 		since?: string;
 		until?: string;
+		/** Attempts finished since then count in full in the weighted columns. */
+		recentSince?: string;
+		/** Weight of Attempts finished before `recentSince`. Default 0.5. */
+		olderWeight?: number;
 		limit?: number;
 	},
 ): Promise<WorkAttemptOutcomeSummary> {
@@ -283,6 +300,10 @@ export async function summarizeWorkAttemptOutcomes(
 		["routing", "headroom"],
 		"number",
 	);
+	const weight = params.recentSince
+		? sql`(case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight ?? 0.5} end)`
+		: sql`1.0`;
+	const verified = sql`(${outcomes.outcome}='succeeded' and ${outcomes.reworkedAt} is null)`;
 	const rows = await db
 		.select({
 			workKind: outcomes.workKind,
@@ -355,6 +376,30 @@ export async function summarizeWorkAttemptOutcomes(
 				sql<number>`coalesce(sum(case when ${outcomes.outcome}='succeeded' then ${outcomes.wallTimeMs} else 0 end),0)`
 					.mapWith(Number)
 					.as("g_success_wall_ms"),
+			verified: sql<number>`sum(case when ${verified} then 1 else 0 end)`
+				.mapWith(Number)
+				.as("g_verified"),
+			weightedAttempts: sql<number>`coalesce(sum(${weight}),0)`
+				.mapWith(Number)
+				.as("g_weighted_attempts"),
+			weightedVerified:
+				sql<number>`coalesce(sum(case when ${verified} then ${weight} else 0 end),0)`
+					.mapWith(Number)
+					.as("g_weighted_verified"),
+			pricedAttempts: sql<number>`count(${reportedCostMicros})`
+				.mapWith(Number)
+				.as("g_priced_attempts"),
+			successRounds:
+				sql<number>`coalesce(sum(case when ${outcomes.outcome}='succeeded' then ${outcomes.attemptNumber} else 0 end),0)`
+					.mapWith(Number)
+					.as("g_success_rounds"),
+			personAskItems:
+				sql<number>`count(distinct case when ${outcomes.outcome}='waiting_on_user' then ${outcomes.workItemId} end)`
+					.mapWith(Number)
+					.as("g_person_ask_items"),
+			distinctItems: sql<number>`count(distinct ${outcomes.workItemId})`
+				.mapWith(Number)
+				.as("g_distinct_items"),
 		})
 		.from(outcomes)
 		.where(
@@ -371,7 +416,8 @@ export async function summarizeWorkAttemptOutcomes(
 						)})`
 					: undefined,
 				params.viewerUserId
-					? sql`EXISTS (${db
+					? // A subquery renders in its own parentheses.
+						sql`EXISTS ${db
 							.select({ id: items.id })
 							.from(items)
 							.where(
@@ -380,7 +426,7 @@ export async function summarizeWorkAttemptOutcomes(
 									eq(items.id, outcomes.workItemId),
 									personalWorkFeedPredicate(params.viewerUserId),
 								),
-							)})`
+							)}`
 					: undefined,
 				params.startedSince
 					? gte(outcomes.startedAt, params.startedSince)
@@ -418,8 +464,18 @@ export async function summarizeWorkAttemptOutcomes(
 	return {
 		observedAt: new Date().toISOString(),
 		rows: rows.map(
-			({ successCostMicros, pricedSuccesses, successWallTimeMs, ...row }) => ({
+			({
+				successCostMicros,
+				pricedSuccesses,
+				successWallTimeMs,
+				successRounds,
+				personAskItems,
+				distinctItems,
+				...row
+			}) => ({
 				...row,
+				roundsPerSuccess: row.succeeded ? successRounds / row.succeeded : null,
+				personAsks: distinctItems ? personAskItems / distinctItems : 0,
 				successRate: row.succeeded / row.attempts,
 				landedRate: (row.succeeded + row.landedUnverified) / row.attempts,
 				reworkRate: row.reworked / row.attempts,
@@ -433,4 +489,38 @@ export async function summarizeWorkAttemptOutcomes(
 			}),
 		),
 	};
+}
+
+/**
+ * The settings of the most recent settled Attempt on a Work Item that did not
+ * succeed, or null when it has none or its last settled Attempt succeeded.
+ */
+export async function getLastFailedAttemptSettings(
+	db: DbQueryClient,
+	params: { orgId: string; workItemId: string },
+): Promise<{
+	tool: string | null;
+	model: string | null;
+	effort: string | null;
+} | null> {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const [last] = await db
+		.select({
+			outcome: outcomes.outcome,
+			tool: outcomes.tool,
+			model: outcomes.model,
+			effort: outcomes.effort,
+		})
+		.from(outcomes)
+		.where(
+			and(
+				eq(outcomes.orgId, params.orgId),
+				eq(outcomes.workItemId, params.workItemId),
+			),
+		)
+		.orderBy(desc(outcomes.finishedAt), desc(outcomes.attemptNumber))
+		.limit(1);
+	return last && ["failed", "expired", "rejected"].includes(last.outcome)
+		? { tool: last.tool, model: last.model, effort: last.effort }
+		: null;
 }

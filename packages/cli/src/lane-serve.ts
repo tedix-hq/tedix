@@ -169,6 +169,11 @@ import {
 	runnerOnMenu,
 	type EffectiveRunnerPolicy,
 } from "./runner-policy-client";
+import {
+	isFrontierChoice,
+	needsFrontier,
+	routingImportance,
+} from "@tedix/api-contract/utils/routing-score";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import {
 	createCodexLaneThread,
@@ -7610,6 +7615,13 @@ export class LaneDispatcher {
 		});
 		const now = Date.now();
 		const load = this.toolLoad(now);
+		// High or urgent priority and high or critical risk Work is offered
+		// frontier choices only; a tool without a menu has no known model and
+		// is not offered for it.
+		const frontierFloor = needsFrontier(routingImportance(routingLabels(item)));
+		const menuMarksFrontier = Object.values(this.policy.tools ?? {}).some(
+			(tool) => tool?.menu?.some((settings) => settings.frontier !== undefined),
+		);
 		const menus = new Map<
 			LocalExecutor,
 			readonly (RunnerModelChoice | undefined)[]
@@ -7617,15 +7629,21 @@ export class LaneDispatcher {
 		for (const executor of new Set(eligible)) {
 			const tool = this.policy.tools?.[executor];
 			if (!tool || !this.hasToolCapacity(executor, load, now)) continue;
-			const tierMenu = tool.menu?.filter(
+			const floorMenu = frontierFloor
+				? tool.menu?.filter((settings) =>
+						isFrontierChoice(settings, menuMarksFrontier),
+					)
+				: tool.menu;
+			const tierMenu = floorMenu?.filter(
 				(settings) => settings.difficulty === difficulty,
 			);
-			const menu = (tierMenu?.length ? tierMenu : tool.menu)?.filter(
+			const menu = (tierMenu?.length ? tierMenu : floorMenu)?.filter(
 				(settings) =>
 					this.routeMenuChoice(item, executor, settings, this.policy),
 			);
 			if (menu?.length) menus.set(executor, menu);
 			else if (
+				!frontierFloor &&
 				!tool.menu &&
 				executor !== "thread-host" &&
 				(!item.metadata?.runnerCapabilities ||
@@ -7661,6 +7679,7 @@ export class LaneDispatcher {
 					description: (item.description ?? "").slice(0, 4_000),
 					workKind: item.workKind,
 					riskLevel: routingLabels(item).risk,
+					priority: item.priority,
 					size: typeof metadata.size === "string" ? metadata.size : undefined,
 					tags: Array.isArray(metadata.tags)
 						? metadata.tags
@@ -7732,8 +7751,6 @@ export class LaneDispatcher {
 				topPick: string;
 			} | null,
 		};
-		// How likely the model rates its own pick among the offered tools; its
-		// separate confidence figure stays near 0.1 even for clear picks.
 		const recommended = candidates.find(
 			({ executor, settings }) =>
 				executor === answer.executor &&
@@ -7742,7 +7759,8 @@ export class LaneDispatcher {
 						(runnerChoiceEffort(settings) ?? null) === answer.effort
 					: answer.selectedModel === undefined && answer.effort === undefined),
 		);
-		const top = choice.balance.weighted
+		const useCapacityBalance = !answer.scoring && choice.balance.weighted;
+		const top = useCapacityBalance
 			? recommended?.executor === choice.balance.executor
 				? recommended
 				: candidates.find(
@@ -7763,15 +7781,20 @@ export class LaneDispatcher {
 		const fromName = executorName(from, this.policy);
 		if (
 			!top ||
-			(!choice.balance.weighted &&
+			(!useCapacityBalance &&
 				(answer.status !== "ok" ||
 					!Number.isFinite(likely) ||
-					likely < minimum ||
+					(!answer.scoring && likely < minimum) ||
 					likely > 1))
 		) {
 			const why =
 				answer.status !== "ok"
-					? `Clef did not answer (${answer.reason ?? "unavailable"})`
+					? answer.scoring
+						? answer.scoring.summary.replace(
+								/,? so the routing rules decide\.$/,
+								"",
+							)
+						: `Clef did not answer (${answer.reason ?? "unavailable"})`
 					: !top
 						? "Clef picked a tool, model or effort outside the offered menu"
 						: `Clef would pick ${executorName(top.executor, this.policy)} but rates it only ${likelyPercent}% likely (threshold ${minimumPercent}%)`;
@@ -7782,7 +7805,7 @@ export class LaneDispatcher {
 			remember();
 			return false;
 		}
-		if (!choice.balance.weighted && offered.length > 1) {
+		if (!answer.scoring && !useCapacityBalance && offered.length > 1) {
 			choice.fallbackReason = choice.balance.reason;
 			await comment(choice.balance.reason);
 			remember();
@@ -7796,29 +7819,50 @@ export class LaneDispatcher {
 			? `, ${answer.routingMode.mode[0]!.toUpperCase()}${answer.routingMode.mode.slice(1)} mode`
 			: "";
 		const reason = (
-			(choice.balance.weighted
+			(useCapacityBalance
 				? `${difficulty} task. ${choice.balance.reason}`
 				: null) ||
 			answer.reason ||
 			answer.evidence ||
 			this.policy.tools![top.executor]!.strengths
 		).slice(0, 500);
-		const detail = choice.balance.weighted
+		const detail = useCapacityBalance
 			? `${decider} chose ${name}: ${reason}`
 			: `${decider} chose ${name} (${likelyPercent}% likely${mode}): ${reason}${loadNote(top.executor, offered, load, this.policy)}`;
-		const receiptLine = `Model ${answer.model}, ${answer.latencyMs} ms, billed as Workers AI usage.`;
-		// Fair test routing, same as the rules path: a configurable share of
-		// comparable low and medium risk Work goes to another eligible tool
-		// than the decision model's pick, recorded on the choice. Never on
-		// high or critical risk, and never on Work pinned to one agent.
-		const share = this.policy.explorationShare ?? 0.15;
-		const alternatives = candidates.filter(
+		const receiptLine = answer.scoring
+			? `Scored by ${answer.model} in ${answer.latencyMs} ms from recorded outcomes.`
+			: `Model ${answer.model}, ${answer.latencyMs} ms, billed as Workers AI usage.`;
+		// Fair test routing, same as the rules path: a share of comparable low
+		// and medium risk routine Work goes to another eligible choice than the
+		// pick, preferring the least measured, recorded on the choice. The
+		// routing mode caps the share. Never on high or critical risk, high
+		// or urgent priority, or Work pinned to one agent.
+		const share = Math.min(
+			this.policy.explorationShare ?? 0.15,
+			answer.scoring?.explorationShare ?? 1,
+		);
+		const measuredAttempts = (candidate: (typeof candidates)[number]) =>
+			answer.scoring?.choices.find(
+				(scored) =>
+					scored.tool === candidate.executor &&
+					scored.model === (candidate.settings?.model ?? null) &&
+					scored.effort ===
+						(candidate.settings
+							? (runnerChoiceEffort(candidate.settings) ?? null)
+							: null),
+			)?.attempts ?? 0;
+		const others = candidates.filter(
 			(candidate) =>
 				candidate !== top &&
 				(from === "any-local" || candidate.executor === top.executor),
 		);
+		const fewest = Math.min(...others.map(measuredAttempts));
+		const alternatives = others.filter(
+			(candidate) => measuredAttempts(candidate) === fewest,
+		);
 		const explores =
-			!choice.balance.weighted &&
+			!useCapacityBalance &&
+			!frontierFloor &&
 			(item.riskLevel === "low" || item.riskLevel === "medium") &&
 			routingLabels(item).risk !== "high" &&
 			alternatives.length > 0 &&
@@ -7850,7 +7894,7 @@ export class LaneDispatcher {
 		choice.selected = pick;
 		choice.executor = target.executor;
 		choice.reason = reason;
-		if (choice.balance.weighted) {
+		if (useCapacityBalance) {
 			choice.status = "ok";
 			choice.selectedModel = target.settings?.model;
 			choice.effort = target.settings

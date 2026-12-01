@@ -131,6 +131,52 @@ const sampleRouting: GetRoutingModeResult = {
 				costPerSuccessUsd: 0.45,
 			},
 		],
+		byKind: [
+			{
+				workKind: "coding",
+				tool: "codex",
+				model: "gpt-5-codex",
+				effort: "high",
+				thisWeek: {
+					attempts: 14,
+					verifiedRate: 0.79,
+					costPerSuccessUsd: 1.4,
+					roundsPerSuccess: 1.2,
+					timePerSuccessMs: 2_400_000,
+					personAskRate: 0.14,
+				},
+				previousWeek: {
+					attempts: 11,
+					verifiedRate: 0.73,
+					costPerSuccessUsd: 1.7,
+					roundsPerSuccess: 1.4,
+					timePerSuccessMs: 3_000_000,
+					personAskRate: 0.18,
+				},
+			},
+			{
+				workKind: "coding",
+				tool: "opencode",
+				model: "example-model",
+				effort: "medium",
+				thisWeek: {
+					attempts: 6,
+					verifiedRate: 0.67,
+					costPerSuccessUsd: 0.38,
+					roundsPerSuccess: 1.5,
+					timePerSuccessMs: 1_800_000,
+					personAskRate: 0,
+				},
+				previousWeek: {
+					attempts: 0,
+					verifiedRate: null,
+					costPerSuccessUsd: null,
+					roundsPerSuccess: null,
+					timePerSuccessMs: null,
+					personAskRate: null,
+				},
+			},
+		],
 	},
 };
 

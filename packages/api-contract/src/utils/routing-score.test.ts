@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+	type ScoringChoice,
+	type ScoringOutcome,
+	scoreRoutingChoices,
+} from "./routing-score";
+
+const adaptive = { mode: "adaptive" as const, economySuccessFloor: 0.8 };
+const cheap: ScoringChoice = {
+	key: "cheap",
+	tool: "devin",
+	model: "swe",
+	effort: "model-default",
+	frontier: false,
+	difficulty: "general",
+};
+const strong: ScoringChoice = {
+	key: "strong",
+	tool: "claude-code",
+	model: "opus",
+	effort: "high",
+	frontier: true,
+	difficulty: "hard",
+};
+const outcome = (
+	choice: ScoringChoice,
+	attempts: number,
+	verified: number,
+	costUsd: number,
+): ScoringOutcome => ({
+	tool: choice.tool,
+	model: choice.model,
+	effort: choice.effort,
+	attempts,
+	weightedAttempts: attempts,
+	weightedVerified: verified,
+	costMicros: costUsd * attempts * 1_000_000,
+	pricedAttempts: attempts,
+});
+
+describe("scoreRoutingChoices", () => {
+	it("gives routine Work the cheapest choice that clears its bar", () => {
+		const score = scoreRoutingChoices({
+			choices: [cheap, strong],
+			similar: [outcome(cheap, 20, 18, 0.2), outcome(strong, 20, 19, 3)],
+			sameKind: null,
+			mode: adaptive,
+			priority: "normal",
+			risk: "low",
+		});
+		expect(score).toMatchObject({
+			importance: "routine",
+			bar: 0.7,
+			chosen: "cheap",
+			fallback: null,
+		});
+		expect(score.summary).toContain("clears the 70% bar");
+		expect(score.summary).toContain("$0.20 per attempt");
+	});
+
+	it("keeps high priority and high risk Work on frontier choices", () => {
+		for (const work of [
+			{ priority: "high", risk: "low" },
+			{ priority: "normal", risk: "high" },
+			{ priority: "urgent", risk: "low" },
+		]) {
+			const score = scoreRoutingChoices({
+				choices: [cheap, strong],
+				similar: [outcome(cheap, 20, 20, 0.1), outcome(strong, 20, 19, 3)],
+				sameKind: null,
+				mode: { mode: "economy", economySuccessFloor: 0.5 },
+				...work,
+			});
+			expect(score.chosen).toBe("strong");
+			expect(score.explorationShare).toBe(0);
+			expect(score.choices.find((c) => c.key === "cheap")?.eligible).toBe(
+				false,
+			);
+		}
+		expect(
+			scoreRoutingChoices({
+				choices: [cheap],
+				similar: [outcome(cheap, 20, 20, 0.1)],
+				sameKind: null,
+				mode: adaptive,
+				priority: "high",
+			}),
+		).toMatchObject({ chosen: null, fallback: "no_frontier_choice" });
+	});
+
+	it("leaves thin data to the routing rules and says why", () => {
+		const score = scoreRoutingChoices({
+			choices: [cheap, strong],
+			similar: [outcome(cheap, 2, 2, 0.1)],
+			sameKind: [outcome(strong, 3, 3, 1)],
+			mode: adaptive,
+		});
+		expect(score).toMatchObject({ chosen: null, fallback: "thin_data" });
+		expect(score.summary).toContain("so the routing rules decide");
+	});
+
+	it("measures from the same kind of Work when similar Work is thin", () => {
+		const score = scoreRoutingChoices({
+			choices: [cheap, strong],
+			similar: [outcome(cheap, 2, 0, 0.1)],
+			sameKind: [outcome(cheap, 10, 9, 0.1)],
+			mode: adaptive,
+		});
+		expect(score.chosen).toBe("cheap");
+		expect(score.choices[0]).toMatchObject({ source: "kind", attempts: 10 });
+	});
+
+	it("falls back when measured choices miss the minimum success rate", () => {
+		const score = scoreRoutingChoices({
+			choices: [cheap, strong],
+			similar: [outcome(cheap, 20, 12, 0.1), outcome(strong, 20, 13, 1)],
+			sameKind: null,
+			mode: adaptive,
+		});
+		expect(score).toMatchObject({
+			chosen: null,
+			fallback: "below_success_floor",
+		});
+	});
+
+	it("moves routine Work up one step after a failed Attempt", () => {
+		const higherEffort = { ...cheap, key: "cheap-high", effort: "high" };
+		const score = scoreRoutingChoices({
+			choices: [cheap, higherEffort, strong],
+			similar: [outcome(cheap, 20, 19, 0.1), outcome(strong, 20, 19, 3)],
+			sameKind: null,
+			mode: adaptive,
+			lastFailure: { tool: "devin", model: "swe", effort: "model-default" },
+		});
+		expect(score.chosen).toBe("cheap-high");
+		expect(score.escalatedFrom).toBe("devin swe (model-default)");
+	});
+});
