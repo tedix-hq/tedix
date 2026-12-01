@@ -3,6 +3,16 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.41.2 (2026-12-01)
+
+0.41.1 was not published on its own; everything listed under it ships in this release.
+
+### Patch Changes
+
+- A runner whose pick is refused backs that item off and starts other ready work instead of retrying the same item, and runners prepare ready starts without a fixed limit of three at a time.
+- OpenCode runs only use a model named in the runner configuration and never pass an effort setting the model doesn't offer. A provider with no route backs the tool off instead of failing the Work.
+- A check assigned to its earlier tool keeps its configured model, so it no longer fails with a misleading "Thread host routes need model" error.
+
 ## 0.41.1 (2026-11-30)
 
 ### Patch Changes
