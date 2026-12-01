@@ -27,6 +27,7 @@ import {
 } from "@tedix/db/queries/work-items/approvals";
 import {
 	getWorkEventHeadSequence,
+	listWorkLifecycleEvents,
 	listWorkStateChangeEvents,
 } from "@tedix/db/queries/work-items/events";
 import {
@@ -124,6 +125,52 @@ const pollWorkStateChangesProcedure = workReadOs.pollWorkStateChanges.handler(
 		};
 	},
 );
+
+const pollWorkLifecycleEventsProcedure =
+	workReadOs.pollWorkLifecycleEvents.handler(async ({ input, context }) => {
+		const orgId = requireOrgId(context, "MCP events");
+		if (input.afterSequence == null)
+			return {
+				events: [],
+				afterSequence: await getWorkEventHeadSequence(context.db, orgId),
+				hasMore: false,
+			};
+		const rows = await listWorkLifecycleEvents(context.db, {
+			orgId,
+			kind: input.kind,
+			afterSequence: input.afterSequence,
+			workItemId: input.workItemId,
+			executorId: input.kind === "assigned" ? input.executorId : undefined,
+			limit: input.limit + 1,
+		});
+		const page = rows.slice(0, input.limit);
+		const assigned = input.kind === "assigned";
+		return {
+			events: page.map((row) => ({
+				// One ledger row can be both created and assigned: ids differ by kind.
+				eventId: `evt_work_${input.kind}_${row.id}`,
+				timestamp: row.occurredAt,
+				data: {
+					organization_id: orgId,
+					work_item_id: row.workItemId,
+					actor_type: row.actorType,
+					actor_id: row.actorId,
+					disposition:
+						row.eventType === "work.completed"
+							? ("completed" as const)
+							: row.eventType === "work.cancelled"
+								? ("cancelled" as const)
+								: null,
+					executor_type: assigned ? row.executorType : null,
+					executor_id: assigned ? row.executorId : null,
+					previous_executor_type: assigned ? row.previousExecutorType : null,
+					previous_executor_id: assigned ? row.previousExecutorId : null,
+				},
+			})),
+			afterSequence: page.at(-1)?.sequence ?? input.afterSequence,
+			hasMore: rows.length > input.limit,
+		};
+	});
 
 const pollWorkApprovalRequestsProcedure =
 	workReadOs.pollWorkApprovalRequests.handler(async ({ input, context }) => {
@@ -504,6 +551,7 @@ export const mcpEventsContractRouter = eventsOs.router({
 			),
 		),
 	pollWorkStateChanges: pollWorkStateChangesProcedure,
+	pollWorkLifecycleEvents: pollWorkLifecycleEventsProcedure,
 	pollWorkApprovalRequests: pollWorkApprovalRequestsProcedure,
 	pollWorkComments: pollWorkCommentsProcedure,
 	pollWorkInteractionRequests: pollWorkInteractionRequestsProcedure,

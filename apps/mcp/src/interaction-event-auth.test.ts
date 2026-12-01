@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	validateAuth: vi.fn(),
-	validateHumanMcpSelection: vi.fn(),
+	resolveHumanMcpSelection: vi.fn(),
 	resolveMcpExpectedAudience: vi.fn(),
 	resolveAppFromHostname: vi.fn(),
 	extractAppFromHostname: vi.fn(),
@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./auth-helpers", () => ({
 	validateAuth: mocks.validateAuth,
-	validateHumanMcpSelection: mocks.validateHumanMcpSelection,
+	resolveHumanMcpSelection: mocks.resolveHumanMcpSelection,
 	resolveMcpExpectedAudience: mocks.resolveMcpExpectedAudience,
 }));
 vi.mock("./resolution", () => ({
@@ -27,6 +27,7 @@ vi.mock("@tedix/api-client/internal", () => ({
 import {
 	authorizeEventCaller,
 	authorizeInteractionEvent,
+	EventAccessDeniedError,
 } from "./interaction-event-auth";
 
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
@@ -77,7 +78,10 @@ beforeEach(() => {
 	});
 	mocks.resolveMcpExpectedAudience.mockReturnValue(credential.mcpUrl);
 	mocks.validateAuth.mockResolvedValue(auth());
-	mocks.validateHumanMcpSelection.mockResolvedValue(selected());
+	mocks.resolveHumanMcpSelection.mockResolvedValue({
+		ok: true,
+		selection: selected(),
+	});
 	mocks.getInternalApiClient.mockReturnValue({
 		workInteractions: { get: mocks.getInteraction },
 	});
@@ -92,7 +96,7 @@ describe("Interaction event live authorization", () => {
 		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow(
 			"Human OAuth required",
 		);
-		expect(mocks.validateHumanMcpSelection).not.toHaveBeenCalled();
+		expect(mocks.resolveHumanMcpSelection).not.toHaveBeenCalled();
 		expect(mocks.getInteraction).not.toHaveBeenCalled();
 	});
 	it("revalidates only the original bearer and exact current grant on every read", async () => {
@@ -103,7 +107,7 @@ describe("Interaction event live authorization", () => {
 			});
 		}
 		expect(mocks.validateAuth).toHaveBeenCalledTimes(2);
-		expect(mocks.validateHumanMcpSelection).toHaveBeenCalledTimes(2);
+		expect(mocks.resolveHumanMcpSelection).toHaveBeenCalledTimes(2);
 		expect(mocks.getInteraction).toHaveBeenCalledTimes(2);
 		for (const [request, actualEnv, options] of mocks.validateAuth.mock.calls) {
 			expect(request.url).toBe(credential.mcpUrl);
@@ -117,7 +121,7 @@ describe("Interaction event live authorization", () => {
 				mcpServerId: "resource-test",
 			});
 		}
-		expect(mocks.validateHumanMcpSelection).toHaveBeenCalledWith(
+		expect(mocks.resolveHumanMcpSelection).toHaveBeenCalledWith(
 			auth().payload,
 			env,
 			{
@@ -163,15 +167,33 @@ describe("Interaction event live authorization", () => {
 
 	it("fails closed when the current grant is revoked after a successful read", async () => {
 		await authorizeInteractionEvent(env, credential);
-		mocks.validateHumanMcpSelection.mockResolvedValue(null);
-		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow(
-			"Current consent unavailable",
+		mocks.resolveHumanMcpSelection.mockResolvedValue({
+			ok: false,
+			unavailable: false,
+			reason: "membership_missing",
+		});
+		await expect(
+			authorizeInteractionEvent(env, credential),
+		).rejects.toBeInstanceOf(EventAccessDeniedError);
+		// An unreachable check also refuses, but is not reported as revoked.
+		mocks.resolveHumanMcpSelection.mockResolvedValue({
+			ok: false,
+			unavailable: true,
+			reason: "provider_unavailable",
+		});
+		const unavailable = await authorizeInteractionEvent(env, credential).catch(
+			(error: unknown) => error,
 		);
+		expect(unavailable).toBeInstanceOf(Error);
+		expect(unavailable).not.toBeInstanceOf(EventAccessDeniedError);
 		expect(mocks.getInteraction).toHaveBeenCalledTimes(1);
 	});
 
 	it("rejects organizations outside the live selection", async () => {
-		mocks.validateHumanMcpSelection.mockResolvedValue(selected(otherOrg));
+		mocks.resolveHumanMcpSelection.mockResolvedValue({
+			ok: true,
+			selection: selected(otherOrg),
+		});
 		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow();
 		expect(mocks.getInteraction).not.toHaveBeenCalled();
 	});
@@ -223,7 +245,7 @@ describe("Org-scoped poll event authorization", () => {
 		await expect(authorizeEventCaller(env, caller, workScopes)).rejects.toThrow(
 			"Event read consent required",
 		);
-		expect(mocks.validateHumanMcpSelection).not.toHaveBeenCalled();
+		expect(mocks.resolveHumanMcpSelection).not.toHaveBeenCalled();
 		mocks.validateAuth.mockResolvedValue({
 			...auth(),
 			scopes: ["mcp:work.read"],
@@ -238,7 +260,10 @@ describe("Org-scoped poll event authorization", () => {
 			...auth(),
 			scopes: ["mcp:work.read"],
 		});
-		mocks.validateHumanMcpSelection.mockResolvedValue(selected(otherOrg));
+		mocks.resolveHumanMcpSelection.mockResolvedValue({
+			ok: true,
+			selection: selected(otherOrg),
+		});
 		await expect(
 			authorizeEventCaller(env, caller, workScopes),
 		).rejects.toThrow();

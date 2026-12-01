@@ -1,7 +1,7 @@
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import {
 	validateAuth,
-	validateHumanMcpSelection,
+	resolveHumanMcpSelection,
 	resolveMcpExpectedAudience,
 } from "./auth-helpers";
 import { resolveConnectOrganization } from "./connect-organization";
@@ -23,6 +23,14 @@ export type EventCallerCredential = {
 };
 
 /**
+ * The caller's access is definitely gone: the token was rejected, consent or
+ * membership was revoked, a scope or the organization selection was removed,
+ * or the app turned events off. Unlike an unreachable check, retrying cannot
+ * restore it; only a fresh subscribe by a person with access can.
+ */
+export class EventAccessDeniedError extends Error {}
+
+/**
  * Validate one human OAuth caller for an `events/*` request: the original
  * bearer, its live consent, the selected organization, and one of the scopes
  * that already gate the equivalent tools. Returns an API client bound to that
@@ -42,17 +50,17 @@ export async function authorizeEventCaller(
 		url.username ||
 		url.password
 	)
-		throw new Error("Invalid MCP resource");
+		throw new EventAccessDeniedError("Invalid MCP resource");
 	const app = await resolveAppFromHostname(
 		extractAppFromHostname(url.hostname, env),
 		env,
 	);
 	const config = app?.metadata?.mcpConfig;
 	if (!app || config?.interactionEvents !== true || !config.descopeResourceId)
-		throw new Error("Interaction events unavailable");
+		throw new EventAccessDeniedError("Interaction events unavailable");
 	// Webhook delivery is a separate per-app opt-in, rechecked on every pass.
 	if (options.requireWebhooks && config.eventWebhooks !== true)
-		throw new Error("Event webhooks unavailable");
+		throw new EventAccessDeniedError("Event webhooks unavailable");
 	const audience = resolveMcpExpectedAudience({
 		hostname: url.hostname,
 		authMode: config.authMode,
@@ -70,6 +78,10 @@ export async function authorizeEventCaller(
 			mcpServerId: config.descopeResourceId,
 		},
 	);
+	// A 401 or 403 is a rejected or revoked token; other answers (a 503 from an
+	// unreachable key set) are retryable.
+	if (auth instanceof Response && (auth.status === 401 || auth.status === 403))
+		throw new EventAccessDeniedError("Human OAuth rejected");
 	if (
 		!auth ||
 		auth instanceof Response ||
@@ -82,20 +94,26 @@ export async function authorizeEventCaller(
 		throw new Error("Human OAuth required");
 	const scopes = auth.scopes ?? [];
 	if (!requiredScopes.some((scope) => scopes.includes(scope)))
-		throw new Error("Event read consent required");
-	const selection = await validateHumanMcpSelection(auth.payload, env, {
+		throw new EventAccessDeniedError("Event read consent required");
+	const resolved = await resolveHumanMcpSelection(auth.payload, env, {
 		audience,
 		mcpServerId: config.descopeResourceId,
 		multiOrganization: config.multiOrgConsent === true,
 	});
-	if (!selection) throw new Error("Current consent unavailable");
+	if (!resolved.ok) {
+		// Revoked consent, a removed membership or a replaced selection is final.
+		if (!resolved.unavailable)
+			throw new EventAccessDeniedError("Current consent revoked");
+		throw new Error("Current consent unavailable");
+	}
+	const selection = resolved.selection;
 	const org = resolveConnectOrganization(selection, credential.organizationId);
 	if (
 		org.organizationId !== credential.organizationId ||
 		(config.multiOrgConsent !== true &&
 			app.app.organizationId !== org.organizationId)
 	)
-		throw new Error("Organization not selected");
+		throw new EventAccessDeniedError("Organization not selected");
 	const client = getInternalApiClient(env, {
 		organizationId: org.organizationId,
 		headers: {

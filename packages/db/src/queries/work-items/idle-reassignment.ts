@@ -4,12 +4,13 @@ import { and, eq, sql } from "drizzle-orm";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead } from "../../core-store/dialect";
+import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import {
 	workItems as d1WorkItems,
 	workItemStoredColumns,
 	workAttempts as d1WorkAttempts,
 	workItemComments as d1WorkItemComments,
+	workEvents as d1WorkEvents,
 } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
 import {
@@ -18,6 +19,7 @@ import {
 	WorkFactoryError,
 } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
+import { WORK_ASSIGNED_EVENT_TYPE, workAssignmentPayload } from "./crud";
 
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
 export async function reassignIdleWork(
@@ -40,6 +42,7 @@ export async function reassignIdleWork(
 	const workItems = coreTable(db, d1WorkItems);
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workItemComments = coreTable(db, d1WorkItemComments);
+	const workEvents = coreTable(db, d1WorkEvents);
 	const workInteractions = coreTable(db, d1WorkInteractions);
 	const item = await getScopedWorkItem(db, input.orgId, input.workItemId);
 	const now = input.now ?? new Date().toISOString();
@@ -149,6 +152,39 @@ export async function reassignIdleWork(
 			})
 			.where(fence)
 			.returning(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns)),
+		// The `work.item.assigned` ledger row, written only with this receipt.
+		db.insert(workEvents).select(
+			db
+				.select({
+					id: sql<string>`${crypto.randomUUID()}`.as("id"),
+					orgId: workItems.orgId,
+					workItemId: workItems.id,
+					attemptId: sql<null>`NULL`.as("attempt_id"),
+					eventType: sql<string>`${WORK_ASSIGNED_EVENT_TYPE}`.as("event_type"),
+					actorType: sql<"system">`'system'`.as("actor_type"),
+					actorId: sql<string>`'lane-dispatch'`.as("actor_id"),
+					actorSessionId: sql<null>`NULL`.as("actor_session_id"),
+					payload: sql<Record<string, never>>`${jsonParameter(db, {
+						...workAssignmentPayload(
+							{ type: "external_agent", id: input.executor },
+							{
+								executorType: "external_agent",
+								executorId: input.fromExecutor,
+							},
+						),
+						workItemVersion: item.version,
+					})}`.as("payload"),
+					occurredAt: sql<string>`${now}`.as("occurred_at"),
+				})
+				.from(workItems)
+				.where(
+					and(
+						eq(workItems.orgId, input.orgId),
+						eq(workItems.id, item.id),
+						sql`${jsonRead(db, workItems.metadata, ["idleReassignment", "id"])} = ${receiptId}`,
+					),
+				),
+		),
 		db.insert(workItemComments).select(
 			db
 				.select({

@@ -2,6 +2,7 @@ import { getInternalApiClient } from "@tedix/api-client/internal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	authorizeEventCaller,
+	EventAccessDeniedError,
 	type EventCallerCredential,
 } from "./interaction-event-auth";
 import {
@@ -22,7 +23,8 @@ import {
 
 /**
  * SEP-3415 webhook delivery for the ledger events (`work.item.state_changed`,
- * `work.approval.requested`, `skill.run.failed`).
+ * `work.item.created`, `work.item.assigned`, `work.item.closed`,
+ * `work.approval.requested`, `skill.run.failed` and the other poll feeds).
  *
  * A subscription is a D1 lease (through the API) holding the feed position and
  * a sealed copy of the subscriber's bearer and callback secret. The API cron
@@ -34,7 +36,9 @@ import {
  * only after every event of a page was acknowledged, and `webhook-id` is the
  * stable event id for dedupe. Failures back off; after
  * {@link MAX_CONSECUTIVE_FAILURES} the lease turns unhealthy and stops until
- * the subscriber subscribes again.
+ * the subscriber subscribes again. A definite access loss (token rejected,
+ * consent, membership or grant revoked, scope or organization removed, app
+ * opt-in turned off) turns the lease unhealthy on the first pass.
  */
 
 export const MAX_CONSECUTIVE_FAILURES = 6;
@@ -464,11 +468,13 @@ async function deliverSubscription(
 			authority.owner !== sub.ownerSubject ||
 			authority.expiresAt <= now
 		)
-			throw new Error("authority changed");
+			throw new EventAccessDeniedError("authority changed");
 		client = authority.client;
-	} catch {
+	} catch (error) {
 		// Fail closed: unknown access is never permission to disclose an event.
-		return fail(null);
+		// Revoked consent, membership or grant ends the lease now; an
+		// unreachable check backs off and retries.
+		return fail(null, error instanceof EventAccessDeniedError);
 	}
 
 	let page: Awaited<ReturnType<typeof readEventFeed>>;
@@ -480,8 +486,12 @@ async function deliverSubscription(
 			sub.cursor,
 			Math.min(remaining, EVENTS_PER_PASS),
 		);
-	} catch {
-		return fail(null);
+	} catch (error) {
+		// The API refused the feed: the subscriber lost access to this event.
+		return fail(
+			null,
+			error instanceof InteractionEventError && error.code === -32024,
+		);
 	}
 	// Defense in depth: the feed is organization-bound, and so is the lease.
 	const events = page.events.filter(

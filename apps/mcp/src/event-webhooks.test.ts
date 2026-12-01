@@ -15,6 +15,7 @@ import {
 	unsubscribeEventWebhook,
 } from "./event-webhooks";
 import type { PollableEventName } from "./work-events";
+import { EventAccessDeniedError } from "./interaction-event-auth";
 import { sendInteractionWebhook } from "./interaction-events";
 
 const ORG_A = "10000000-0000-4000-8000-00000000000a";
@@ -72,6 +73,7 @@ function installation() {
 	]);
 	const received: Array<{ headers: Headers; body: string }> = [];
 	let receiverStatus = 200;
+	let accessCheckReachable = true;
 
 	const keysetFeed = (organizationId: string, name: PollableEventName) =>
 		vi.fn(
@@ -198,9 +200,10 @@ function installation() {
 			_env: CloudflareEnv,
 			credential: { authorization: string; organizationId: string },
 		) => {
+			if (!accessCheckReachable) throw new Error("Current consent unavailable");
 			const grant = tokens.get(credential.authorization);
 			if (!grant || !grant.orgs.includes(credential.organizationId))
-				throw new Error("forbidden");
+				throw new EventAccessDeniedError("Current consent revoked");
 			return {
 				client: client(credential.organizationId, grant.owner),
 				organizationId: credential.organizationId,
@@ -286,6 +289,9 @@ function installation() {
 		dependencies,
 		setReceiverStatus: (status: number) => {
 			receiverStatus = status;
+		},
+		setAccessCheckReachable: (reachable: boolean) => {
+			accessCheckReachable = reachable;
 		},
 		advance: (ms: number) => {
 			now += ms;
@@ -507,11 +513,29 @@ describe("events/subscribe webhook delivery", () => {
 		).toHaveLength(1);
 	});
 
-	it("rechecks access at delivery and discloses nothing after revocation", async () => {
-		await subscribeEventWebhook(env, alice, subscribeParams(), f.dependencies);
-		f.tokens.delete("Bearer alice");
+	it("rechecks access at delivery and ends the lease once access is revoked", async () => {
+		await subscribeEventWebhook(
+			env,
+			alice,
+			subscribeParams(ORG_A, { ttlMs: DAY_MS }),
+			f.dependencies,
+		);
+		// An unreachable access check discloses nothing and retries later.
+		f.setAccessCheckReachable(false);
 		f.change(ORG_A);
 		expect(await f.deliver()).toMatchObject({ failed: 1 });
+		expect(f.received).toHaveLength(0);
+		f.setAccessCheckReachable(true);
+		f.advance(31 * 60 * 1000);
+		// Membership, grant or consent removed: the first pass ends the lease.
+		f.tokens.set("Bearer alice", { owner: "alice", orgs: [] });
+		expect(await f.deliver()).toMatchObject({ unhealthy: 1 });
+		expect([...f.rows.values()][0]).toMatchObject({ status: "unhealthy" });
+		// Access coming back does not revive it; only a new subscribe can.
+		f.tokens.set("Bearer alice", { owner: "alice", orgs: [ORG_A] });
+		f.advance(60 * 60 * 1000);
+		f.change(ORG_A);
+		expect(await f.deliver()).toMatchObject({ claimed: 0 });
 		expect(f.received).toHaveLength(0);
 	});
 

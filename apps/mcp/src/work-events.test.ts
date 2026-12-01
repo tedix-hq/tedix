@@ -65,6 +65,13 @@ function fakeApi(selectedOrg: string) {
 				hasMore: false,
 			})),
 			pollWorkStateChanges,
+			pollWorkLifecycleEvents: vi.fn(
+				async (input: { afterSequence: number | null }) => ({
+					events: [],
+					afterSequence: input.afterSequence ?? 7,
+					hasMore: false,
+				}),
+			),
 			pollWorkApprovalRequests,
 			pollWorkComments: vi.fn(async () => ({
 				events: [],
@@ -126,6 +133,33 @@ it("polls Home completion with messaging authority and preserves non-UUID conver
 		"mcp:messaging.admin",
 	]);
 	expect(() => assertEventCursor(name, "srf1.WyIiLCIiXQ")).toThrow();
+});
+it("polls Work created, assigned and closed from the lifecycle feed with its own cursor", async () => {
+	const args = { organization_id: ORG_A, executor_id: "Claude-Code" };
+	const head = await poll({ name: "work.item.assigned", arguments: args });
+	expect(head.cursor).toBe("wia1.7");
+	await poll({ name: "work.item.assigned", arguments: args, cursor: "wia1.3" });
+	expect(api.mcpEvents.pollWorkLifecycleEvents).toHaveBeenCalledWith({
+		kind: "assigned",
+		afterSequence: 3,
+		workItemId: undefined,
+		executorId: "Claude-Code",
+		limit: 50,
+	});
+	expect(authorize.mock.calls[0]?.[2]).toEqual([
+		"mcp:work.read",
+		"mcp:work.write",
+		"mcp:work.admin",
+	]);
+	// A cursor from another feed is refused before any read.
+	expect(() => assertEventCursor("work.item.closed", "wsc1.3")).toThrow();
+	expect(() => assertEventCursor("work.item.created", "wic1.3")).not.toThrow();
+	expect(() =>
+		eventArguments("work.item.closed", {
+			organization_id: ORG_A,
+			executor_id: "codex",
+		}),
+	).toThrow();
 });
 beforeEach(() => {
 	authorize = vi.fn(

@@ -5,6 +5,7 @@ import {
 	workItems,
 	workAttempts,
 	workItemComments,
+	workEvents,
 } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-factory";
 import { createD1Facade } from "../../test/d1-facade";
@@ -16,7 +17,13 @@ function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(
-		schemaDdl(workItems, workAttempts, workItemComments, workInteractions),
+		schemaDdl(
+			workItems,
+			workAttempts,
+			workItemComments,
+			workInteractions,
+			workEvents,
+		),
 	);
 	sqlite
 		.prepare(
@@ -116,6 +123,20 @@ it("reassigns at the threshold with one visible reason while preserving revision
 		expect(
 			sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get()?.n,
 		).toBe(1);
+		// One `work.item.assigned` ledger row, only for the move that happened.
+		expect(
+			sqlite
+				.prepare(
+					"SELECT event_type, json_extract(payload,'$.executor.id') AS executor_id, json_extract(payload,'$.previousExecutor.id') AS previous_id FROM work_events",
+				)
+				.all(),
+		).toEqual([
+			{
+				event_type: "work.assigned",
+				executor_id: "opencode",
+				previous_id: "codex",
+			},
+		]);
 		// A third failure on this same revision still holds after reassignment.
 		attempt(3);
 		await expect(

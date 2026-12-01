@@ -630,7 +630,8 @@ export const McpConfigSchema = z
 		interactionEvents: z.boolean().optional(),
 		/**
 		 * Webhook delivery (`events/subscribe`) for the ledger events
-		 * work.item.state_changed, work.approval.requested and skill.run.failed.
+		 * (Work state, lifecycle, approval, comment and Interaction requests,
+		 * Home runs and skill.run.failed).
 		 * Requires `interactionEvents`; without it those events stay poll-only.
 		 */
 		eventWebhooks: z.boolean().optional(),

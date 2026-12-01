@@ -127,6 +127,23 @@ export interface CreateWorkItemParams {
 	createdAt: string;
 }
 
+/** Ledger row for a changed Work executor; feeds the `work.item.assigned` event. */
+export const WORK_ASSIGNED_EVENT_TYPE = "work.assigned";
+
+/** Executor identifiers only; never the Work text or dispatch notes. */
+export function workAssignmentPayload(
+	to: { type: string; id: string },
+	from?: { executorType: string | null; executorId: string | null } | null,
+): Record<string, JsonValue> {
+	return {
+		executor: { type: to.type, id: to.id },
+		previousExecutor:
+			from?.executorType && from.executorId
+				? { type: from.executorType, id: from.executorId }
+				: null,
+	};
+}
+
 export function lifecycleEventInsert(
 	db: DbQueryClient,
 	params: {
@@ -291,6 +308,13 @@ export async function createWorkItem(
 						payload: {
 							workItemVersion: 1,
 							priority: { from: null, to: params.priority ?? "normal" },
+							// Work created with an executor is also `work.item.assigned`.
+							...(params.executorType && params.executorId
+								? workAssignmentPayload({
+										type: params.executorType,
+										id: params.executorId,
+									})
+								: {}),
 						},
 						occurredAt: params.createdAt,
 					}),
@@ -1774,10 +1798,31 @@ export async function updateWorkItemSpecification(
 				: {}),
 		},
 	});
+	const reassignedTo =
+		requestedExecutor &&
+		(requestedExecutor.type !== prior.executorType ||
+			requestedExecutor.id !== prior.executorId)
+			? requestedExecutor
+			: null;
 	// Approval proposals are immutable and remain bound to their reviewed version.
 	const [updatedRows] = await db.batch([
 		updateMutation,
 		updateEvent,
+		...(reassignedTo
+			? [
+					lifecycleEventInsert(db, {
+						orgId: params.orgId,
+						workItemId: params.workItemId,
+						disposition: prior.disposition,
+						expectedVersion: prior.version + 1,
+						specificationUpdateId,
+						eventType: WORK_ASSIGNED_EVENT_TYPE,
+						actor: params.actor,
+						occurredAt: updatedAt,
+						payload: workAssignmentPayload(reassignedTo, prior),
+					}),
+				]
+			: []),
 		...(priorityOnly
 			? []
 			: ownerWorkApprovalStatements(

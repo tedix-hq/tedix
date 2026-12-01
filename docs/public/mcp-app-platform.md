@@ -176,6 +176,8 @@ Codex Goals own continuation of executable work. See [OpenAI MCP Events](https:/
 The same flag also adds ledger events to `events/list`:
 `work.item.state_changed` (accepted, completed, cancelled, Attempt settled or
 expired, registered lane stale),
+`work.item.created`, `work.item.assigned` (created with, or moved to, an
+executor; filter by `executor_id`), `work.item.closed` (completed or cancelled),
 `work.approval.requested`, `work.item.commented`,
 `work.interaction.requested` and `skill.run.failed`. Each poll needs human OAuth
 that selects `organization_id`, plus a Work read scope (`mcp:work.*`) or, for
@@ -282,8 +284,12 @@ position. Pass a `cursor` from `events/poll` to resume from it. Send
 stop.
 
 Tedix checks for new events every two minutes. Before each pass it rechecks
-the token, consent, selected organization, read scope and the app opt-in;
-access that has ended stops delivery. Each event is a POST signed like the
+the token, consent, organization membership, selected organization, read scope
+and the app opt-in. If the person has lost access (token revoked, consent or
+grant withdrawn, or removed from the organization), nothing is sent and the
+subscription is marked unhealthy on that pass. It does not restart when access
+comes back; the person must subscribe again. If the check itself cannot be
+reached, nothing is sent and the pass is retried. Each event is a POST signed like the
 Interaction reply event (`webhook-id`, `webhook-timestamp`,
 `webhook-signature: v1,<base64 HMAC-SHA256 of id.timestamp.body>`). The body is
 `{eventId, name, timestamp, data, cursor}`.

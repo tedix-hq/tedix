@@ -18,6 +18,9 @@ import {
  */
 
 export const WORK_STATE_CHANGED_EVENT = "work.item.state_changed";
+export const WORK_ITEM_CREATED_EVENT = "work.item.created";
+export const WORK_ITEM_ASSIGNED_EVENT = "work.item.assigned";
+export const WORK_ITEM_CLOSED_EVENT = "work.item.closed";
 export const WORK_APPROVAL_REQUESTED_EVENT = "work.approval.requested";
 export const WORK_ITEM_COMMENTED_EVENT = "work.item.commented";
 export const WORK_INTERACTION_REQUESTED_EVENT = "work.interaction.requested";
@@ -93,6 +96,81 @@ export const workStateChangedEventDefinition = {
 			"attempt_outcome",
 		],
 	),
+};
+
+const WORK_LIFECYCLE_EVENTS = {
+	[WORK_ITEM_CREATED_EVENT]: { kind: "created", prefix: "wic1" },
+	[WORK_ITEM_ASSIGNED_EVENT]: { kind: "assigned", prefix: "wia1" },
+	[WORK_ITEM_CLOSED_EVENT]: { kind: "closed", prefix: "wcl1" },
+} as const;
+type WorkLifecycleEventName = keyof typeof WORK_LIFECYCLE_EVENTS;
+
+function isWorkLifecycleEvent(name: string): name is WorkLifecycleEventName {
+	return Object.hasOwn(WORK_LIFECYCLE_EVENTS, name);
+}
+
+const nullableString = { type: ["string", "null"] } as const;
+const workLifecyclePayloadSchema = objectSchema(
+	{
+		organization_id: organizationProperty,
+		work_item_id: idProperty,
+		actor_type: { type: "string" },
+		actor_id: { type: "string" },
+		disposition: {
+			type: ["string", "null"],
+			enum: ["completed", "cancelled", null],
+		},
+		executor_type: nullableString,
+		executor_id: nullableString,
+		previous_executor_type: nullableString,
+		previous_executor_id: nullableString,
+	},
+	[
+		"organization_id",
+		"work_item_id",
+		"actor_type",
+		"actor_id",
+		"disposition",
+		"executor_type",
+		"executor_id",
+		"previous_executor_type",
+		"previous_executor_id",
+	],
+);
+const workItemFilter = objectSchema(
+	{ organization_id: organizationProperty, work_item_id: idProperty },
+	["organization_id"],
+);
+
+export const workItemCreatedEventDefinition = {
+	name: WORK_ITEM_CREATED_EVENT,
+	description: `A Work Item was created. Carries ids only; the title and description are never included. ${NOTICE}`,
+	delivery: ["poll"],
+	inputSchema: workItemFilter,
+	payloadSchema: workLifecyclePayloadSchema,
+};
+
+export const workItemAssignedEventDefinition = {
+	name: WORK_ITEM_ASSIGNED_EVENT,
+	description: `A Work Item was created with, or moved to, an executor (a person, tedi or agent tool). Filter by executor_id to follow Work assigned to one executor. ${NOTICE}`,
+	delivery: ["poll"],
+	inputSchema: objectSchema(
+		{
+			organization_id: organizationProperty,
+			work_item_id: idProperty,
+			executor_id: { type: "string", minLength: 1, maxLength: 128 },
+		},
+		["organization_id"],
+	),
+	payloadSchema: workLifecyclePayloadSchema,
+};
+
+export const workItemClosedEventDefinition = {
+	name: WORK_ITEM_CLOSED_EVENT,
+	description: `A Work Item was closed as completed or cancelled. Summaries and reasons are never included. ${NOTICE}`,
+	delivery: ["poll"],
+	inputSchema: workItemFilter,
+	payloadSchema: workLifecyclePayloadSchema,
 };
 
 export const workApprovalRequestedEventDefinition = {
@@ -294,6 +372,9 @@ export const pollableEventDefinitions = [
 	},
 	interactionReplyEventDefinition,
 	workStateChangedEventDefinition,
+	workItemCreatedEventDefinition,
+	workItemAssignedEventDefinition,
+	workItemClosedEventDefinition,
 	workApprovalRequestedEventDefinition,
 	workItemCommentedEventDefinition,
 	workInteractionRequestedEventDefinition,
@@ -304,6 +385,7 @@ export type PollableEventName =
 	| typeof HOME_RUN_FINISHED_EVENT
 	| typeof INTERACTION_REPLY_EVENT
 	| typeof WORK_STATE_CHANGED_EVENT
+	| WorkLifecycleEventName
 	| typeof WORK_APPROVAL_REQUESTED_EVENT
 	| typeof WORK_ITEM_COMMENTED_EVENT
 	| typeof WORK_INTERACTION_REQUESTED_EVENT
@@ -328,6 +410,13 @@ const ARGUMENT_KEYS = {
 		"responder_type",
 	],
 	[WORK_STATE_CHANGED_EVENT]: ["organization_id", "work_item_id"],
+	[WORK_ITEM_CREATED_EVENT]: ["organization_id", "work_item_id"],
+	[WORK_ITEM_ASSIGNED_EVENT]: [
+		"organization_id",
+		"work_item_id",
+		"executor_id",
+	],
+	[WORK_ITEM_CLOSED_EVENT]: ["organization_id", "work_item_id"],
 	[WORK_APPROVAL_REQUESTED_EVENT]: [
 		"organization_id",
 		"work_item_id",
@@ -377,6 +466,7 @@ export function eventArguments(
 					: key === "kind"
 						? !["question", "input", "handoff", "coordination"].includes(entry)
 						: key !== "approver_id" &&
+							key !== "executor_id" &&
 							key !== "target_id" &&
 							key !== "agent_session_key" &&
 							key !== "conversation_id" &&
@@ -385,6 +475,7 @@ export function eventArguments(
 			throw new InteractionEventError(-32602, `Invalid ${key}`);
 		result[key] = [
 			"approver_id",
+			"executor_id",
 			"target_id",
 			"author_type",
 			"responder_type",
@@ -429,8 +520,8 @@ function decodeKeyset(prefix: string, cursor: string): Keyset {
 	throw new InteractionEventError(-32602, "Invalid cursor");
 }
 
-function decodeSequence(cursor: string): number {
-	const match = /^wsc1\.(\d{1,15})$/.exec(cursor);
+function decodeSequence(cursor: string, prefix = "wsc1"): number {
+	const match = new RegExp(`^${prefix}\\.(\\d{1,15})$`).exec(cursor);
 	if (!match) throw new InteractionEventError(-32602, "Invalid cursor");
 	return Number(match[1]);
 }
@@ -513,6 +604,8 @@ export function eventReadScopes(name: PollableEventName): readonly string[] {
 /** Reject a cursor this event's feed did not issue, without reading it. */
 export function assertEventCursor(name: PollableEventName, cursor: string) {
 	if (name === WORK_STATE_CHANGED_EVENT) decodeSequence(cursor);
+	else if (isWorkLifecycleEvent(name))
+		decodeSequence(cursor, WORK_LIFECYCLE_EVENTS[name].prefix);
 	else
 		decodeKeyset(
 			name === HOME_RUN_FINISHED_EVENT
@@ -596,6 +689,21 @@ export async function readEventFeed(
 			return {
 				events: named(result.events),
 				cursor: `wsc1.${result.afterSequence}`,
+				hasMore: result.hasMore,
+			};
+		}
+		if (isWorkLifecycleEvent(name)) {
+			const { kind, prefix } = WORK_LIFECYCLE_EVENTS[name];
+			const result = await client.mcpEvents.pollWorkLifecycleEvents({
+				kind,
+				afterSequence: cursor === null ? null : decodeSequence(cursor, prefix),
+				workItemId: args.work_item_id,
+				executorId: args.executor_id,
+				limit,
+			});
+			return {
+				events: named(result.events),
+				cursor: `${prefix}.${result.afterSequence}`,
 				hasMore: result.hasMore,
 			};
 		}

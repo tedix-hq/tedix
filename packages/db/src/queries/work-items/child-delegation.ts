@@ -39,7 +39,7 @@ import {
 	workResourceRequirements,
 } from "../../schema/work-factory";
 import { organizations } from "../../schema/organizations";
-import { getWorkItemsByIds } from "./crud";
+import { getWorkItemsByIds, workAssignmentPayload } from "./crud";
 import { selectedStoredColumns, type WorkActor } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import { normalizeWorkItemRow } from "./normalization";
@@ -291,6 +291,9 @@ export async function createChildWorkItem(
 			WORK_DELEGATION_DEFAULTS.approvalMode,
 	);
 	const accepted = mode === "auto";
+	const childExecutorType =
+		input.executorReference?.type ?? parent.executorType;
+	const childExecutorId = input.executorReference?.id ?? parent.executorId;
 	const id = crypto.randomUUID();
 	const metadata: Record<string, JsonValue> = {
 		...input.metadata,
@@ -373,8 +376,8 @@ export async function createChildWorkItem(
 					projectId: parent.projectId,
 					parentWorkItemId: parent.id,
 					rootWorkItemId: root.id,
-					executorType: input.executorReference?.type ?? parent.executorType,
-					executorId: input.executorReference?.id ?? parent.executorId,
+					executorType: childExecutorType,
+					executorId: childExecutorId,
 					dispatchState: "ready",
 					delegationDepth: (parent.delegationDepth ?? 0) + 1,
 					maxAttempts:
@@ -458,6 +461,12 @@ export async function createChildWorkItem(
 					parentAttemptId: attempt.id,
 					rootId: root.id,
 					taskContract: childContract,
+					...(childExecutorType && childExecutorId
+						? workAssignmentPayload({
+								type: childExecutorType,
+								id: childExecutorId,
+							})
+						: {}),
 				},
 				occurredAt: p.now,
 			}),

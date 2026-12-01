@@ -1,4 +1,14 @@
-import { and, asc, eq, gt, inArray, max, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	gt,
+	inArray,
+	isNotNull,
+	max,
+	or,
+	sql,
+} from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -82,6 +92,103 @@ export async function listWorkStateChangeEvents(
 				inArray(workEvents.eventType, [...WORK_STATE_CHANGE_EVENT_TYPES]),
 				params.workItemId
 					? eq(workEvents.workItemId, params.workItemId)
+					: undefined,
+			),
+		)
+		.orderBy(asc(workEvents.sequence))
+		.limit(params.limit);
+}
+
+/** Work Item lifecycle MCP events projected from the Work ledger. */
+export type WorkLifecycleEventKind = "created" | "assigned" | "closed";
+
+export type WorkLifecycleEventRow = Pick<
+	WorkEvent,
+	| "sequence"
+	| "id"
+	| "workItemId"
+	| "eventType"
+	| "actorType"
+	| "actorId"
+	| "occurredAt"
+> & {
+	executorType: string | null;
+	executorId: string | null;
+	previousExecutorType: string | null;
+	previousExecutorId: string | null;
+};
+
+/**
+ * Org-scoped read of Work created (including delegated children created
+ * already accepted), assigned (a changed executor, or Work created with one)
+ * or closed (completed or cancelled) after a ledger sequence. Only executor
+ * identifiers leave the payload; titles, summaries and reasons never do.
+ */
+export async function listWorkLifecycleEvents(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		kind: WorkLifecycleEventKind;
+		afterSequence: number;
+		workItemId?: string;
+		executorId?: string;
+		limit: number;
+	},
+): Promise<WorkLifecycleEventRow[]> {
+	const workEvents = coreTable(db, d1WorkEvents);
+	const executorId = jsonRead(db, workEvents.payload, ["executor", "id"]);
+	const created = or(
+		eq(workEvents.eventType, "work.created"),
+		and(
+			eq(workEvents.eventType, "work.accepted"),
+			isNotNull(jsonRead(db, workEvents.payload, ["parentAttemptId"])),
+		),
+	);
+	const kindFilter =
+		params.kind === "created"
+			? created
+			: params.kind === "assigned"
+				? or(
+						eq(workEvents.eventType, "work.assigned"),
+						and(created, isNotNull(executorId)),
+					)
+				: inArray(workEvents.eventType, ["work.completed", "work.cancelled"]);
+	return db
+		.select({
+			sequence: workEvents.sequence,
+			id: workEvents.id,
+			workItemId: workEvents.workItemId,
+			eventType: workEvents.eventType,
+			actorType: workEvents.actorType,
+			actorId: workEvents.actorId,
+			occurredAt: workEvents.occurredAt,
+			executorType: sql<string | null>`${jsonRead(db, workEvents.payload, [
+				"executor",
+				"type",
+			])}`.as("executor_type"),
+			executorId: sql<string | null>`${executorId}`.as("executor_id"),
+			previousExecutorType: sql<string | null>`${jsonRead(
+				db,
+				workEvents.payload,
+				["previousExecutor", "type"],
+			)}`.as("previous_executor_type"),
+			previousExecutorId: sql<string | null>`${jsonRead(
+				db,
+				workEvents.payload,
+				["previousExecutor", "id"],
+			)}`.as("previous_executor_id"),
+		})
+		.from(workEvents)
+		.where(
+			and(
+				eq(workEvents.orgId, params.orgId),
+				gt(workEvents.sequence, params.afterSequence),
+				kindFilter,
+				params.workItemId
+					? eq(workEvents.workItemId, params.workItemId)
+					: undefined,
+				params.executorId
+					? sql`${executorId} = ${params.executorId}`
 					: undefined,
 			),
 		)

@@ -36,9 +36,11 @@ import {
 	acceptWorkItem,
 	cancelWorkItem,
 	completeWorkItem,
+	updateWorkItemSpecification,
 } from "./work-items/crud";
 import {
 	getWorkEventHeadSequence,
+	listWorkLifecycleEvents,
 	listWorkStateChangeEvents,
 } from "./work-items/events";
 
@@ -504,5 +506,75 @@ describe("work.interaction.responded ledger feed", () => {
 			at: "2026-10-16T00:00:00.000Z",
 			id: "r3",
 		});
+	});
+});
+
+describe("Work Item created, assigned and closed ledger feeds", () => {
+	it("projects creation, executor changes and closure per organization", async () => {
+		const { sqlite, db, seedItem } = fixture();
+		seedItem("item", ORG_A);
+		seedItem("other", ORG_B);
+		const start = await getWorkEventHeadSequence(db, ORG_A);
+		const created = sqlite.prepare(
+			"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES(?,?,?,'work.created','user','user-1',?,?)",
+		);
+		created.run(
+			"created-a",
+			ORG_A,
+			"item",
+			JSON.stringify({ executor: { type: "external_agent", id: "codex" } }),
+			NOW,
+		);
+		created.run("created-b", ORG_B, "other", "{}", NOW);
+		const accepted = await acceptWorkItem(db, {
+			orgId: ORG_A,
+			workItemId: "item",
+			acceptanceContract: { version: 1, doneLooksLike: "Done" },
+			actor,
+		});
+		// The same executor again is not a new assignment.
+		const moved = await updateWorkItemSpecification(db, {
+			orgId: ORG_A,
+			workItemId: "item",
+			actor,
+			executorReference: { type: "external_agent", id: "claude-code" },
+			expectedWorkItemVersion: accepted.version,
+		});
+		await updateWorkItemSpecification(db, {
+			orgId: ORG_A,
+			workItemId: "item",
+			actor,
+			executorReference: { type: "external_agent", id: "claude-code" },
+			expectedWorkItemVersion: moved.version,
+		});
+		await completeWorkItem(db, { orgId: ORG_A, workItemId: "item", actor });
+		const read = (
+			kind: "created" | "assigned" | "closed",
+			executorId?: string,
+		) =>
+			listWorkLifecycleEvents(db, {
+				orgId: ORG_A,
+				kind,
+				afterSequence: start,
+				executorId,
+				limit: 50,
+			});
+
+		expect((await read("created")).map((row) => row.id)).toEqual(["created-a"]);
+		expect(
+			(await read("assigned")).map((row) => [
+				row.previousExecutorId,
+				row.executorId,
+			]),
+		).toEqual([
+			[null, "codex"],
+			[null, "claude-code"],
+		]);
+		expect((await read("assigned", "codex")).map((row) => row.id)).toEqual([
+			"created-a",
+		]);
+		expect((await read("closed")).map((row) => row.eventType)).toEqual([
+			"work.completed",
+		]);
 	});
 });

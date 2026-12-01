@@ -76,6 +76,47 @@ export const PollWorkStateChangesResultSchema = z.object({
 	hasMore: z.boolean(),
 });
 
+export const WorkLifecycleEventKindSchema = z.enum([
+	"created",
+	"assigned",
+	"closed",
+]);
+
+/** `work.item.created`, `work.item.assigned` and `work.item.closed`. */
+export const WorkLifecycleEventSchema = z.object({
+	eventId: z.string(),
+	timestamp: z.string(),
+	data: z.object({
+		organization_id: z.string(),
+		work_item_id: z.string(),
+		actor_type: z.string(),
+		actor_id: z.string(),
+		/** Closed events only. */
+		disposition: z.enum(["completed", "cancelled"]).nullable(),
+		/** Assigned events only; null elsewhere. */
+		executor_type: z.string().nullable(),
+		executor_id: z.string().nullable(),
+		previous_executor_type: z.string().nullable(),
+		previous_executor_id: z.string().nullable(),
+	}),
+});
+
+export const PollWorkLifecycleEventsInputSchema = z.object({
+	kind: WorkLifecycleEventKindSchema,
+	/** Omit (or null) to start from the ledger head without replay. */
+	afterSequence: z.number().int().min(0).nullable().optional(),
+	workItemId: OptionalIdSchema,
+	/** Assigned events only: Work assigned to this executor. */
+	executorId: OptionalIdSchema,
+	limit: PollLimitSchema,
+});
+
+export const PollWorkLifecycleEventsResultSchema = z.object({
+	events: z.array(WorkLifecycleEventSchema),
+	afterSequence: z.number().int().min(0),
+	hasMore: z.boolean(),
+});
+
 export const WorkApprovalRequestedEventSchema = z.object({
 	eventId: z.string(),
 	timestamp: z.string(),
@@ -194,6 +235,9 @@ export const PollFailedSkillRunsResultSchema = z.object({
 export const McpWebhookEventNameSchema = z.enum([
 	"home.run.finished",
 	"work.item.state_changed",
+	"work.item.created",
+	"work.item.assigned",
+	"work.item.closed",
 	"work.approval.requested",
 	"work.item.commented",
 	"work.interaction.requested",

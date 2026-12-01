@@ -20,6 +20,8 @@ import {
 	PollWorkApprovalRequestsResultSchema,
 	PollWorkStateChangesInputSchema,
 	PollWorkStateChangesResultSchema,
+	PollWorkLifecycleEventsInputSchema,
+	PollWorkLifecycleEventsResultSchema,
 	RecordMcpEventWebhookDeliveryInputSchema,
 	RecordMcpEventWebhookDeliveryResultSchema,
 	UpsertMcpEventWebhookSubscriptionInputSchema,
@@ -47,6 +49,15 @@ export const mcpEventsContract = oc
 			})
 			.input(PollWorkStateChangesInputSchema)
 			.output(PollWorkStateChangesResultSchema),
+		pollWorkLifecycleEvents: oc
+			.route({
+				method: "POST",
+				path: "/work-lifecycle-events/poll",
+				summary:
+					"Poll Work Items created, assigned or closed after a ledger cursor",
+			})
+			.input(PollWorkLifecycleEventsInputSchema)
+			.output(PollWorkLifecycleEventsResultSchema),
 		pollWorkApprovalRequests: oc
 			.route({
 				method: "POST",

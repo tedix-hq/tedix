@@ -74,8 +74,9 @@ it("acceptance and reassignment atomically preserve the brief, ready dispatch, a
 	expect(
 		sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get()?.n,
 	).toBe(3);
+	// Accept, two updates, and a `work.assigned` row for each executor change.
 	expect(sqlite.prepare("SELECT count(*) AS n FROM work_events").get()?.n).toBe(
-		3,
+		5,
 	);
 	sqlite.close();
 });
