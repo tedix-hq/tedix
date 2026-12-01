@@ -406,6 +406,7 @@
 		"./schemas/work-wait": "./src/schemas/work-wait.ts",
 		"./schemas/local-executor": "./src/schemas/local-executor.ts",
 		"./schemas/work-items": "./src/schemas/work-items.ts",
+		"./schemas/work-rules": "./src/schemas/work-rules.ts",
 		"./schemas/work-agent-runs": "./src/schemas/work-agent-runs.ts",
 		"./schemas/work-attempt-steps": "./src/schemas/work-attempt-steps.ts",
 		"./schemas/work-purpose-context": "./src/schemas/work-purpose-context.ts",

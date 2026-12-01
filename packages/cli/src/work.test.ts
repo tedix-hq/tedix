@@ -131,6 +131,7 @@ const TEST_ENDPOINTS: Record<string, string> = {
 	get_work_interaction: "workInteractions/get",
 	get_work_item_checkpoint: "workItems/getCheckpointProjection",
 	get_work_item_readiness: "workItems/getReadiness",
+	match_work_rules: "workItems/matchRules",
 	get_work_items_by_id: "workItems/getById",
 	grant_work_lane_attempt: "workItems/grantLaneAttempt",
 	heartbeat_work_item_attempt: "workItems/heartbeatAttempt",
@@ -4712,6 +4713,7 @@ describe("native dispatcher coverage", () => {
 			create: { args: "Example result", work: { objective: ITEM } },
 			accept: { work: { doneWhen: "Example result" } },
 			readiness: {},
+			rules: { work: { paths: ["docs/plan.md"], tools: ["send_email"] } },
 			start: {},
 			run: { work: { command: [process.execPath, "-e", "process.exit(0)"] } },
 			handoff: { work: { host: "codex" } },
@@ -4867,6 +4869,8 @@ describe("native dispatcher coverage", () => {
 						};
 					if (source.includes("list_work_event_cli_rows"))
 						return { events: [], nextSequence: null };
+					if (source.includes("match_work_rules"))
+						return { workItemId: ITEM, checked: 0, rules: [] };
 					if (/list_work_(attempt|evidence)_cli_rows/.test(source))
 						return { data: [], nextCursor: null };
 					return { id: ITEM };

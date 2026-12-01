@@ -134,6 +134,8 @@ export interface CliOptions {
 	workAs?: string;
 	workRepoKey?: string;
 	workPaths?: string[];
+	workChangesFrom?: string;
+	workTools?: string[];
 	workProject?: string;
 	workParent?: string;
 	workDisposition?: string;

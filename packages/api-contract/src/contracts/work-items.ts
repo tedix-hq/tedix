@@ -19,6 +19,10 @@ import {
 	WorkWaitResultSchema,
 } from "../schemas/work-wait";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
+import {
+	MatchWorkRulesInputSchema,
+	MatchWorkRulesResultSchema,
+} from "../schemas/work-rules";
 import { runnerRoutingPickSchema } from "../schemas/runner-policy";
 import {
 	LaneAttemptGrantInputSchema,
@@ -1250,6 +1254,18 @@ export const workItemsContract = oc
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(WorkItemReadinessSchema),
+
+		matchRules: oc
+			.route({
+				method: "POST",
+				path: "/{id}/rules/match",
+				summary:
+					"List the organization's incident rules that apply to this Work",
+				description:
+					"Pass what the Work changed (files or documents, with added text when known) and the tools it used. Returns only the active rules whose trigger matches, with why each applies, what to check and the incidents behind it. Apply them while verifying your own result. Reads only; rules live in each area's project metadata under workRules.",
+			})
+			.input(MatchWorkRulesInputSchema)
+			.output(MatchWorkRulesResultSchema),
 
 		cancel: oc
 			.route({

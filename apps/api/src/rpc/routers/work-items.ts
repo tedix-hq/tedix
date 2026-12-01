@@ -117,6 +117,7 @@ import {
 import { reviewAttemptRepositoryProcedure } from "./work-items/repository-review";
 import { recordDelegationAutonomyFeedbackProcedure } from "./work-items/delegation-autonomy";
 import { waitProcedure } from "./work-items/wait";
+import { matchRulesProcedure } from "./work-items/rules";
 
 export const workItemsContractRouter = workItemsOs.router({
 	recordDelegationAutonomyFeedback: recordDelegationAutonomyFeedbackProcedure,
@@ -167,6 +168,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	listBudgetEnvelopes: listBudgetEnvelopesProcedure,
 	accept: acceptProcedure,
 	getReadiness: getReadinessProcedure,
+	matchRules: matchRulesProcedure,
 	cancel: cancelFactoryWorkItemProcedure,
 	decline: declineProcedure,
 	acceptTriage: acceptTriageProcedure,

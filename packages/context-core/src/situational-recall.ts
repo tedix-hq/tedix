@@ -85,7 +85,8 @@ function textPaths(text: string): string[] {
 	return paths;
 }
 
-function glob(pattern: string): RegExp {
+/** `*` stays within one path segment; `**` spans segments. */
+export function glob(pattern: string): RegExp {
 	let source = "";
 	for (let i = 0; i < pattern.length; i++) {
 		const c = pattern[i]!;

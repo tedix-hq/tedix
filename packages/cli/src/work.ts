@@ -32,6 +32,7 @@ import type {
 	WorktreeRequest,
 } from "./worktree-adapter";
 import { workRun } from "./work-run";
+import { workRules } from "./work-rules";
 import { WORK_EXIT_FAIL } from "./work-identity";
 import { nativeCommands } from "./work-native";
 import {
@@ -80,6 +81,9 @@ export interface WorkOptions {
 	/** `claim-files`: stable repository namespace and repeatable literal paths. */
 	repoKey?: string;
 	paths?: string[];
+	/** `rules`: the Git checkout to read changes from, and the tools used. */
+	changesFrom?: string;
+	tools?: string[];
 	/** `heartbeat`: renew the original Attempt for a bounded number of seconds. */
 	watch?: number;
 	lane?: boolean;
@@ -298,6 +302,9 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--project <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
                 [--changed-since <iso>] [--changed-until <iso>]
            · find <query> · readiness <id> · context <id>
+Rules: rules <id> [--changes-from <git checkout>] [--path <file or document> ...] [--tool <name> ...]
+       The organization's incident rules that apply to what this Work changed; apply each
+       check while verifying your result. Reads changes from Git in --changes-from or here.
 Ledgers: evidence <id> · attempts <id> · events <id>  (one bounded page; --limit 1–100, default 25;
          events also takes --cursor <nextSequence> for the following page)
 Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
@@ -407,6 +414,7 @@ const VERBS: Record<string, VerbHandler> = {
 	accept: (ctx, id) => workAccept(ctx, id),
 	edit: (ctx, id) => workEdit(ctx, id),
 	readiness: (ctx, id) => workReadiness(ctx, id),
+	rules: (ctx, id) => workRules(ctx, id),
 	start: (ctx, id) => workStart(ctx, id),
 	run: (ctx, id) => workRun(ctx, id),
 	handoff: (ctx, id, text) => workHandoff(ctx, id, text),
@@ -527,14 +535,19 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 			`Unknown work verb "${verb}". ${hint} (\`tedix work --help\` for details)`,
 		);
 	}
+	if (ctx.work.repoKey !== undefined && verb !== "claim-files")
+		throw new Error("--repo-key is only valid with work claim-files");
 	if (
-		(ctx.work.repoKey !== undefined || ctx.work.paths !== undefined) &&
-		verb !== "claim-files"
-	) {
-		throw new Error(
-			"--repo-key and --path are only valid with work claim-files",
-		);
-	}
+		ctx.work.paths !== undefined &&
+		verb !== "claim-files" &&
+		verb !== "rules"
+	)
+		throw new Error("--path is only valid with work claim-files and rules");
+	if (
+		(ctx.work.changesFrom !== undefined || ctx.work.tools !== undefined) &&
+		verb !== "rules"
+	)
+		throw new Error("--changes-from and --tool are only valid with work rules");
 	if (ctx.work.lane && verb !== "start")
 		throw new Error("--lane is only valid with work start");
 	if (ctx.work.watch !== undefined) {

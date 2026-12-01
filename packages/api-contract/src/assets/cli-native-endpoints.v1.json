@@ -53,6 +53,7 @@
 		"workItems/getCase",
 		"workItems/getCheckpointProjection",
 		"workItems/getReadiness",
+		"workItems/matchRules",
 		"workItems/grantLaneAttempt",
 		"workItems/heartbeatAttempt",
 		"workItems/list",

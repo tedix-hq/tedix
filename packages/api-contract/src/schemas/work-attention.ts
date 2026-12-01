@@ -3,6 +3,7 @@ import { WorkOperatorsSchema } from "./work-specification-policy";
 import { AgentSessionRequestSchema } from "./agent-session-requests";
 import { JsonValueSchema } from "./common";
 import { WorkItemKindSchema, WorkItemPrioritySchema } from "./work-items";
+import { WorkRulesSchema } from "./work-rules";
 export const AttentionColumnSchema = z.enum([
 	"moving",
 	"waiting",
@@ -137,6 +138,9 @@ export const ProjectMetadataSchema = z
 			.describe(
 				"Work Items this project files every month. Metadata is replaced as a whole: read the project first and send its other keys back unchanged.",
 			),
+		workRules: WorkRulesSchema.optional().describe(
+			"This area's rules from past incidents. Each applies to any Work in the organization that matches it; the maker applies matching rules while verifying its own result. Metadata is replaced as a whole: read the project first and send its other keys back unchanged.",
+		),
 	})
 	.catchall(JsonValueSchema);
 

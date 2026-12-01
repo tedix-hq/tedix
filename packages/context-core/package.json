@@ -30,7 +30,8 @@
 		"./trace-safety": "./src/trace-safety.ts",
 		"./types": "./src/types.ts",
 		"./work-provenance": "./src/work-provenance.ts",
-		"./situational-recall": "./src/situational-recall.ts"
+		"./situational-recall": "./src/situational-recall.ts",
+		"./work-rules": "./src/work-rules.ts"
 	},
 	"scripts": {
 		"clean": "true",

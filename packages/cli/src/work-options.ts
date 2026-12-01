@@ -4,6 +4,7 @@ import { requireValue } from "./option-values";
 const valueOptions = {
 	"--as": "workAs",
 	"--repo-key": "workRepoKey",
+	"--changes-from": "workChangesFrom",
 	"--project": "workProject",
 	"--parent": "workParent",
 	"--disposition": "workDisposition",
@@ -60,6 +61,7 @@ export function workOptionNames(): string[] {
 		"--mine",
 		"--no-deliver",
 		"--path",
+		"--tool",
 		"--commit",
 		"--worktree",
 		"--lane",
@@ -93,6 +95,10 @@ export function parseWorkOption(
 		// Literal paths remain separate, including embedded spaces.
 		case "--path":
 			(options.workPaths ??= []).push(requireValue(arg, args[++index]));
+			break;
+		// `work rules`: each tool or command the Work used.
+		case "--tool":
+			(options.workTools ??= []).push(requireValue(arg, args[++index]));
 			break;
 		// Repeatable: one settlement can name every commit it shipped.
 		case "--commit":

@@ -159,6 +159,35 @@ every surface:
 Completion records that the outcome is claimed done. It does not prove the
 result is correct; check the evidence on the Work Item.
 
+## Rules from past incidents
+
+An area can keep rules learned from things that went wrong, so nobody has to
+remember every past outage. Each rule says:
+
+- when it applies, in plain words, plus a matcher on what the Work touched:
+  files or documents it changed, text it added, words in its title or
+  description, tools it used, or its kind;
+- what to check;
+- the incidents or Work behind it.
+
+For example: "adds a Postgres migration → apply it before the release that
+reads it (30 Nov outages)", or "a sales follow-up mentions a discount →
+confirm the discount with finance first".
+
+Rules are organization data. An area keeps its list in its project metadata
+under `workRules`; only `active` rules are applied, `proposed` ones wait to
+be adopted, and `retired` ones stay for history. Every rule applies to any
+Work in the organization that matches it, whichever area the Work is filed in.
+
+The agent doing the Work applies the matching rules while it checks its own
+result, before it hands the Work in. It runs
+`tedix work rules <id>` (or the `match_work_rules` tool), which lists only the
+rules that match this Work and why, or says none apply. The CLI reads what the
+Work changed from Git: commits carrying its `Work-Item:` trailer, unpushed
+commits and uncommitted edits. Add `--path` for documents or files outside Git
+and `--tool` for tools used. A separate check applies the rules too, but only
+when the Work gets one.
+
 ## How an agent finds work
 
 A person or lead accepts work and names who should do it. Runners then take

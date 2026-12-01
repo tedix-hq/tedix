@@ -1450,6 +1450,12 @@ export async function main() {
 					...(options.workPaths !== undefined
 						? { paths: options.workPaths }
 						: {}),
+					...(options.workChangesFrom !== undefined
+						? { changesFrom: options.workChangesFrom }
+						: {}),
+					...(options.workTools !== undefined
+						? { tools: options.workTools }
+						: {}),
 					...(options.workProject ? { project: options.workProject } : {}),
 					...(options.workParent !== undefined
 						? { parent: options.workParent }
