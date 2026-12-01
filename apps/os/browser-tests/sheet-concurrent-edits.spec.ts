@@ -46,7 +46,7 @@ try {
 	const type = async (tab: Tab, row: number, column: number, value: string) => {
 		await tab.frame
 			.locator('.status:not([data-state="loading"])')
-			.waitFor({ timeout: 15_000 });
+			.waitFor({ state: "attached", timeout: 15_000 });
 		const target = at(tab, row, column);
 		await target.dblclick();
 		const input = target.locator(".cell-edit");

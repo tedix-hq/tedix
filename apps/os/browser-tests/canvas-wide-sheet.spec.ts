@@ -95,7 +95,9 @@ try {
 				return { left: rect.left, right: rect.right };
 			};
 			const gridElement = document.querySelector(".sheet-read-grid")!;
-			const strip = document.querySelector(".sheet-tab-strip")!;
+			const strip = document.querySelector(
+				'.sheet-tab-strip [role="tablist"]',
+			)!;
 			return {
 				viewport: innerWidth,
 				scrollWidth: document.documentElement.scrollWidth,

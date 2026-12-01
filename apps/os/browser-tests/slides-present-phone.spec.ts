@@ -102,7 +102,9 @@ try {
 		{ box: [0, 0, phone.width, phone.height], covered: true },
 		`${label}: the show covers the screen`,
 	);
-	const stage = await frame.locator(".slides-present-stage").boundingBox();
+	const slideStage = frame.locator(".slides-present-stage");
+	await slideStage.waitFor({ state: "visible" });
+	const stage = await slideStage.boundingBox();
 	assert.equal(Math.round(stage!.width), phone.width, `${label}: slide width`);
 	// Layout can settle after the controls' idle timeout. A real tap outside
 	// the centered slide wakes them without advancing the presentation.

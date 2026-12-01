@@ -494,7 +494,7 @@ try {
 			);
 			await invited.getByRole("button", { name: "Copy link" }).waitFor();
 			assert.equal(
-				await dialog.locator("[data-invite-emails]").inputValue(),
+				await dialog.getByLabel("Names or email addresses").inputValue(),
 				"",
 			);
 			assert.deepEqual(calls.add, [

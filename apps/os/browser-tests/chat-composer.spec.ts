@@ -63,10 +63,15 @@ async function assertSkillPickerGeometry(
 	const picker = page.locator('[data-slot="skill-picker"]');
 	await picker.waitFor({ state: "visible" });
 	const geometry = await picker.evaluate((element, selector) => {
-		const rect = element.getBoundingClientRect();
-		const style = getComputedStyle(element);
-		const listbox = element.querySelector('[role="listbox"]');
-		const scroller = listbox instanceof HTMLElement ? listbox : element;
+		const popup = element.closest<HTMLElement>('[data-kumo-part="popup"]')!;
+		const rect = popup.getBoundingClientRect();
+		const style = getComputedStyle(popup);
+		const listbox = element.querySelector<HTMLElement>('[role="listbox"]');
+		const scroller =
+			listbox && getComputedStyle(listbox).overflowY === "auto"
+				? listbox
+				: popup;
+		const positioner = popup.closest('[role="presentation"]')!;
 		return {
 			portaledOutsideComposer: !element.closest(selector),
 			left: rect.left,
@@ -78,7 +83,7 @@ async function assertSkillPickerGeometry(
 			overflowY: getComputedStyle(scroller).overflowY,
 			scrollHeight: scroller.scrollHeight,
 			clientHeight: scroller.clientHeight,
-			zIndex: getComputedStyle(element.parentElement!).zIndex,
+			zIndex: getComputedStyle(positioner).zIndex,
 		};
 	}, composerSelector);
 	assert.equal(
@@ -234,10 +239,10 @@ try {
 
 	// Verify ChatSkillPicker portal positioning, available-height clamping,
 	// composer focus retention, and Escape / outside-press dismissal at
-	// desktop (1280x800) and keyboard-constrained phone (390x480) viewports.
+	// desktop (1280x800) and keyboard-constrained phone (390x360) viewports.
 	for (const viewport of [
 		{ width: 1280, height: 800 },
-		{ width: 390, height: 480 },
+		{ width: 390, height: 360 },
 	]) {
 		const page = await browser.newPage({
 			viewport,

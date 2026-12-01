@@ -64,13 +64,18 @@ try {
 		// Escape closes only the jump menu and restores focus to Jump to slide.
 		await jumpTrigger.click();
 		await slideList.waitFor();
+		await page.waitForFunction(
+			() =>
+				document.activeElement?.getAttribute("aria-label") ===
+				"Slide 1: Overview",
+		);
 		await page.keyboard.press("Escape");
 		await slideList.waitFor({ state: "hidden" });
 		assert.equal(await dialog.isVisible(), true);
 		assert.equal(await jumpTrigger.getAttribute("aria-expanded"), "false");
-		assert.equal(
-			await jumpTrigger.evaluate((el) => document.activeElement === el),
-			true,
+		await page.waitForFunction(
+			() =>
+				document.activeElement?.getAttribute("aria-label") === "Jump to slide",
 		);
 
 		// Escape again exits Presentation mode.

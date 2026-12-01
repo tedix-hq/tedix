@@ -405,7 +405,7 @@ try {
 			name: "Activity and approvals: 6 waiting",
 			exact: true,
 		});
-		const triggerBadge = trigger.locator('[data-slot="badge"]');
+		const triggerBadge = trigger.locator('[data-kumo-component="Badge"]');
 		await triggerBadge.waitFor({ state: "visible" });
 		assert.equal(await triggerBadge.textContent(), "6");
 		const badgeBox = await triggerBadge.boundingBox();
