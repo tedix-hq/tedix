@@ -14,7 +14,9 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { configDir } from "./supervise-drivers";
+import { DUTY_STATUS_FILE } from "./supervise-duty-status";
 import {
+	legacyRunnerKey,
 	RUNNER_RECORDS_DIR,
 	RUNNERS_FILE,
 	type RunnerDuty,
@@ -115,7 +117,7 @@ function git(repo: string, args: string[]) {
 	});
 }
 
-type RunnerEntry = Pick<RunnerDuty, "organization" | "executor"> &
+type RunnerEntry = Pick<RunnerDuty, "organization" | "executor" | "workspace"> &
 	Partial<Pick<RunnerDuty, "project" | "repo">>;
 
 function readRunners(file: string): RunnerEntry[] {
@@ -123,10 +125,100 @@ function readRunners(file: string): RunnerEntry[] {
 		const runners = (
 			JSON.parse(readFileSync(file, "utf8")) as { runners?: unknown }
 		).runners;
-		return Array.isArray(runners) ? (runners as RunnerEntry[]) : [];
+		if (!Array.isArray(runners)) return [];
+		// Entries missing a field that names the lane cannot be keyed; the
+		// runners schema rejects the file for them either way.
+		return (runners as RunnerEntry[]).filter(
+			(runner) =>
+				typeof runner?.organization === "string" &&
+				runner.organization.length > 0 &&
+				typeof runner?.executor === "string" &&
+				runner.executor.length > 0 &&
+				typeof runner?.workspace === "string" &&
+				runner.workspace.length > 0,
+		);
 	} catch {
 		return [];
 	}
+}
+
+/**
+ * One lane's saved state moves from its old dispatcher folder name to the new
+ * one: the run folder itself, the runner's log and its supervisor child
+ * record, and the duty status the supervisor keeps under the old key. An
+ * entry already present under the new name wins, and a conflicting folder
+ * keeps what could not move for the next start.
+ */
+export function moveDispatcherLane(
+	root: string,
+	from: string,
+	to: string,
+	say: (line: string) => void,
+): void {
+	if (from === to) return;
+	moveInto(join(root, "dispatchers", from), join(root, "dispatchers", to), say);
+	for (const [a, b] of [
+		[
+			join(root, `dev.tedix.lane-serve.${from}.log`),
+			join(root, `dev.tedix.lane-serve.${to}.log`),
+		],
+		[
+			join(root, ...RUNNER_RECORDS_DIR, `${from}.json`),
+			join(root, ...RUNNER_RECORDS_DIR, `${to}.json`),
+		],
+	] as const) {
+		if (!exists(a)) continue;
+		if (exists(b)) {
+			rmSync(a, { force: true });
+			say(`deleted ${a}: ${b} already exists`);
+			continue;
+		}
+		mkdirSync(dirname(b), { recursive: true, mode: 0o700 });
+		renameSync(a, b);
+		say(`moved ${a} to ${b}`);
+	}
+	const statusFile = join(root, DUTY_STATUS_FILE);
+	try {
+		const saved = JSON.parse(readFileSync(statusFile, "utf8")) as {
+			duties?: unknown;
+		};
+		if (!Array.isArray(saved.duties)) return;
+		const duties = saved.duties as { id?: unknown }[];
+		const occupied = new Set(
+			duties.filter((row) => row?.id !== from).map((row) => row?.id),
+		);
+		let changed = false;
+		const kept = duties.flatMap((row) => {
+			if (row?.id !== from) return [row];
+			changed = true;
+			if (occupied.has(to)) return [];
+			occupied.add(to);
+			return [{ ...row, id: to }];
+		});
+		if (!changed) return;
+		writeFileSync(
+			`${statusFile}.tmp`,
+			JSON.stringify({ ...saved, duties: kept }),
+			{ mode: 0o600 },
+		);
+		renameSync(`${statusFile}.tmp`, statusFile);
+		say(`a lane's duty status moved from ${from} to ${to}`);
+	} catch {
+		// An unreadable status file keeps its rows; the lane reports fresh ones.
+	}
+}
+
+/**
+ * Renames every enrolled lane's dispatcher state to its current key: the
+ * workspace joined the key, and a lane that keeps running under its old name
+ * would lose its runs, locks and receipts. Runs on every start.
+ */
+export function migrateDispatcherLanes(
+	root: string,
+	say: (line: string) => void,
+): void {
+	for (const runner of readRunners(join(root, RUNNERS_FILE)))
+		moveDispatcherLane(root, legacyRunnerKey(runner), runnerKey(runner), say);
 }
 
 /** Same base file: `x.json.bak-1`, `x.json.before-y`, `x.before-z.json`. */
@@ -184,11 +276,16 @@ export function migrateStorage({
 		}
 	};
 	if (!exists(oldShare) && !exists(oldCache)) {
+		step("dispatcher lanes", () => migrateDispatcherLanes(root, say));
 		step("backups", () => rotateBackups(root, say));
 		step("launch agents", () => removeStaleLaunchAgents(home, say));
 		return true;
 	}
 	mkdirSync(root, { recursive: true, mode: 0o700 });
+
+	// Lane folders reach their current key first; the repository move below
+	// keys them by the rewritten paths.
+	step("dispatcher lanes", () => migrateDispatcherLanes(root, say));
 
 	// Runner source copies, and every file that names them.
 	const oldRepos = join(oldShare, "lane-dispatcher");

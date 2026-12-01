@@ -583,6 +583,11 @@ executor on the server before paging, so a large backlog for other executors
 cannot hide its own Work. Each lane starts as its own agent session, with its
 own Attempt and request budget.
 
+A lane belongs to one workspace: the same executor enrolled under two
+workspaces of an organization runs as two dispatchers, each with its own
+folder, lock and run state under `~/.tedix/dispatchers/`. On upgrade the
+supervisor renames a lane's folder to the new name itself.
+
 To run thread-host lanes for several projects in one organization, install one
 supervisor duty per project with `tedix lane serve --executor thread-host --project <UUID>
 --repo <checkout> --workspace <profile> --organization <org> --install`.

@@ -37,6 +37,7 @@ import {
 	type RunnerChild,
 	RunnerDuties,
 	type RunnerDuty,
+	legacyRunnerKey,
 	runnerKey,
 	runnerLogPath,
 	readRunnerDuties,
@@ -65,7 +66,7 @@ beforeEach(() => {
 afterEach(() => rmSync(config, { recursive: true, force: true }));
 
 describe("the runners file", () => {
-	test("upserts by organization and executor and removes by key", () => {
+	test("upserts by workspace, organization and executor and removes by key", () => {
 		const env = { TEDIX_CONFIG_DIR: config };
 		expect(readRunnerDuties(env)).toEqual([]);
 		expect(writeRunnerDuty(env, runner())).toEqual({ replaced: false });
@@ -91,6 +92,24 @@ describe("the runners file", () => {
 			JSON.stringify({ version: 1, runners: [runner({ repo: "relative" })] }),
 		);
 		expect(() => readRunnerDuties(env)).toThrow("absolute");
+	});
+
+	test("the same executor in two workspaces keeps separate lanes", () => {
+		const env = { TEDIX_CONFIG_DIR: config };
+		expect(runnerKey(runner({ workspace: "ops" }))).not.toBe(
+			runnerKey(runner()),
+		);
+		expect(runnerKey(runner())).not.toBe(legacyRunnerKey(runner()));
+		expect(writeRunnerDuty(env, runner()).replaced).toBe(false);
+		expect(writeRunnerDuty(env, runner({ workspace: "ops" })).replaced).toBe(
+			false,
+		);
+		expect(readRunnerDuties(env)).toHaveLength(2);
+		expect(
+			writeRunnerDuty(env, runner({ workspace: "ops", rules: "again" }))
+				.replaced,
+		).toBe(true);
+		expect(readRunnerDuties(env)).toHaveLength(2);
 	});
 
 	test("keys an any-local duty by its project and repo scope", () => {
@@ -510,6 +529,13 @@ describe("running the dispatchers", () => {
 		expect(
 			f.spawned.map(({ args }) => args[args.indexOf("--project") + 1]),
 		).toEqual(projects);
+	});
+
+	test("runs the same executor for two workspaces side by side", () => {
+		const f = setup();
+		f.write([runner(), runner({ workspace: "ops" })]);
+		f.duties.tick();
+		expect(f.spawned).toHaveLength(2);
 	});
 
 	test("a runner that never passes since starting, e.g. waiting on a draining lock holder, is restarted", () => {

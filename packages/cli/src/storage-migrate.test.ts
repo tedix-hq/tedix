@@ -14,7 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrateStorage } from "./storage-migrate";
-import { runnerKey } from "./supervise-runners";
+import { DUTY_STATUS_FILE } from "./supervise-duty-status";
+import { legacyRunnerKey, runnerKey } from "./supervise-runners";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -53,8 +54,14 @@ function oldHome() {
 	writeFileSync(rules, '{"rules":[]}\n');
 	git(source, "config", "tedix.privateScanRules", rules);
 	const runners = [
-		{ organization: "org_a", executor: "codex" as const, repo: source },
 		{
+			workspace: "acme",
+			organization: "org_a",
+			executor: "codex" as const,
+			repo: source,
+		},
+		{
+			workspace: "acme",
 			organization: "org_a",
 			executor: "any-local" as const,
 			project: "p1",
@@ -154,6 +161,79 @@ describe("migrateStorage", () => {
 			migrateStorage({ env, home: f.home, say: (l) => lines.push(l) }),
 		).toBe(true);
 		expect(lines).toEqual([]);
+	});
+
+	it("moves a lane's saved state to its workspace key and deletes the old names", () => {
+		const home = realpathSync(mkdtempSync(join(tmpdir(), "tedix-lanes-")));
+		homes.push(home);
+		const root = join(home, ".tedix");
+		const env = { TEDIX_CONFIG_DIR: root } as NodeJS.ProcessEnv;
+		const duty = {
+			workspace: "acme",
+			organization: "org_a",
+			executor: "codex" as const,
+			repo: "/fictional/repo",
+		};
+		mkdirSync(root, { recursive: true });
+		writeFileSync(
+			join(root, "supervisor-runners.json"),
+			JSON.stringify({
+				version: 1,
+				runners: [duty, { ...duty, workspace: "ops" }],
+			}),
+		);
+		const before = legacyRunnerKey(duty);
+		const after = runnerKey(duty);
+		expect(before).not.toBe(after);
+		mkdirSync(join(root, "dispatchers", before, "runs"), { recursive: true });
+		writeFileSync(join(root, "dispatchers", before, "receipt.json"), "{}");
+		writeFileSync(join(root, `dev.tedix.lane-serve.${before}.log`), "log\n");
+		mkdirSync(join(root, "supervisor", "runners"), { recursive: true });
+		writeFileSync(join(root, "supervisor", "runners", `${before}.json`), "{}");
+		writeFileSync(
+			join(root, DUTY_STATUS_FILE),
+			JSON.stringify({
+				version: 1,
+				duties: [
+					{ id: before, state: "waiting", exits: [1] },
+					{ id: "task-1", state: "stopped" },
+				],
+			}),
+		);
+
+		const lines: string[] = [];
+		expect(migrateStorage({ env, home, say: (l) => lines.push(l) })).toBe(true);
+
+		expect(existsSync(join(root, "dispatchers", before))).toBe(false);
+		expect(
+			readFileSync(join(root, "dispatchers", after, "receipt.json"), "utf8"),
+		).toBe("{}");
+		expect(existsSync(join(root, "dispatchers", after, "runs"))).toBe(true);
+		expect(
+			readFileSync(join(root, `dev.tedix.lane-serve.${after}.log`), "utf8"),
+		).toBe("log\n");
+		expect(existsSync(join(root, `dev.tedix.lane-serve.${before}.log`))).toBe(
+			false,
+		);
+		expect(
+			existsSync(join(root, "supervisor", "runners", `${after}.json`)),
+		).toBe(true);
+		expect(
+			existsSync(join(root, "supervisor", "runners", `${before}.json`)),
+		).toBe(false);
+		const duties = JSON.parse(
+			readFileSync(join(root, DUTY_STATUS_FILE), "utf8"),
+		).duties;
+		expect(duties.map((row: { id: string }) => row.id)).toEqual([
+			after,
+			"task-1",
+		]);
+		expect(lines.join("\n")).toContain(before);
+
+		// A second start finds nothing left to move.
+		const again: string[] = [];
+		migrateStorage({ env, home, say: (l) => again.push(l) });
+		expect(again).toEqual([]);
 	});
 
 	it("leaves an old folder in place when its new place is taken, and says so", () => {

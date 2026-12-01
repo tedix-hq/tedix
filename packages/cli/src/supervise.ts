@@ -1378,6 +1378,7 @@ export function listRunners(env: NodeJS.ProcessEnv): number {
 			runner: runnerKey(runner),
 			executor: runner.executor,
 			organization: runner.organization,
+			workspace: runner.workspace,
 			...(runner.project ? { project: runner.project } : {}),
 			enabled: runner.enabled,
 			...(runner.runnerMenuOverride

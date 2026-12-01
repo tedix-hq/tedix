@@ -9,7 +9,6 @@ import {
 } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	existsSync,
@@ -69,6 +68,7 @@ import {
 import { childLeaseWatch } from "./lane-leases";
 import { RunStepsUnavailableError } from "./lane-steps";
 import {
+	type RunnerDuty,
 	runnerDutyFromServeOptions,
 	runnerKey,
 	runnerServeArgs,
@@ -1143,10 +1143,11 @@ describe("dispatcher lock handoff", () => {
 			join(
 				directory,
 				"dispatchers",
-				createHash("sha256")
-					.update(`org_acme:${name}`)
-					.digest("hex")
-					.slice(0, 16),
+				runnerKey({
+					organization: "org_acme",
+					workspace: "acme",
+					executor: name as RunnerDuty["executor"],
+				}),
 				"lock",
 			);
 		const predecessor = beginFileLock(lockDirectory("codex"));
@@ -1256,6 +1257,7 @@ describe("dispatcher lock handoff", () => {
 					"dispatchers",
 					runnerKey({
 						organization: "org_acme",
+						workspace: "acme",
 						executor: "thread-host",
 						project,
 						repo: "/fictional/peer-checkout",
@@ -1287,6 +1289,7 @@ describe("dispatcher lock handoff", () => {
 		const scopedKey = () =>
 			runnerKey({
 				organization: "org_acme",
+				workspace: "acme",
 				executor: "any-local",
 				project: projectId,
 				repo,
@@ -1323,6 +1326,7 @@ describe("dispatcher lock handoff", () => {
 						"dispatchers",
 						runnerKey({
 							organization: "org_acme",
+							workspace: "acme",
 							executor: "any-local",
 							...scope,
 						}),

@@ -209,24 +209,44 @@ export interface ServeLike {
 	scope: string[];
 }
 
+function laneScope(
+	runner: Pick<RunnerDuty, "executor"> &
+		Partial<Pick<RunnerDuty, "project" | "repo">>,
+) {
+	if (runner.executor === "thread-host" && runner.project)
+		return `${runner.executor}:${runner.project}`;
+	if (runner.executor === "any-local" && (runner.project ?? runner.repo))
+		return `${runner.executor}:${runner.project ?? "-"}:${runner.repo ?? "-"}`;
+	return runner.executor;
+}
+
+function laneHash(input: string) {
+	return createHash("sha256").update(input).digest("hex").slice(0, 16);
+}
+
 /**
- * The dispatcher directory name. Thread-host duties use one dispatcher per
- * project. Scoped any-local duties carry both the project and the repo in
- * their key.
+ * The dispatcher directory name: one lane per workspace, organization and
+ * executor. Thread-host duties use one dispatcher per project. Scoped
+ * any-local duties carry both the project and the repo in their key.
  */
 export function runnerKey(
+	runner: Pick<RunnerDuty, "workspace" | "organization" | "executor"> &
+		Partial<Pick<RunnerDuty, "project" | "repo">>,
+) {
+	return laneHash(
+		`${runner.organization}:${runner.workspace}:${laneScope(runner)}`,
+	);
+}
+
+/**
+ * The key a lane kept before the workspace joined it. `moveDispatcherLane`
+ * moves a lane's saved state from this folder name to `runnerKey`'s.
+ */
+export function legacyRunnerKey(
 	runner: Pick<RunnerDuty, "organization" | "executor"> &
 		Partial<Pick<RunnerDuty, "project" | "repo">>,
 ) {
-	let lane: string = runner.executor;
-	if (runner.executor === "thread-host" && runner.project)
-		lane = `${runner.executor}:${runner.project}`;
-	if (runner.executor === "any-local" && (runner.project ?? runner.repo))
-		lane = `${runner.executor}:${runner.project ?? "-"}:${runner.repo ?? "-"}`;
-	return createHash("sha256")
-		.update(`${runner.organization}:${lane}`)
-		.digest("hex")
-		.slice(0, 16);
+	return laneHash(`${runner.organization}:${laneScope(runner)}`);
 }
 
 /** A project-specific duty takes precedence over organization-wide duties. */

@@ -184,6 +184,7 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { beginFileLock } from "./local-file-lock";
 import {
+	legacyRunnerKey,
 	readRunnerDuties,
 	runnersForWork,
 	RUNNER_STOP_DRAIN_MS,
@@ -192,6 +193,7 @@ import {
 	readRunnerLockWait,
 	writeRunnerLockWait,
 } from "./supervise-runners";
+import { moveDispatcherLane } from "./storage-migrate";
 import { newerInstalledVersion } from "./update";
 import { inDarkWake } from "./oauth-provider";
 import { lastLaneOutputTurn } from "./lane-output";
@@ -13134,22 +13136,46 @@ export async function runLaneServe(
 	if (options.machineToolsOnly)
 		return serveMachineTools(options, installedVersion);
 	const org = options.scope[options.scope.indexOf("--organization") + 1]!;
+	const workspace = options.scope[options.scope.indexOf("--workspace") + 1]!;
 	// An any-local runner limited to a project or a repo serves only that slice
 	// of Work; it keys, locks and reports under its scope so it runs beside the
 	// per-executor runners instead of waiting to replace them.
 	const scoped =
 		options.executor === "any-local" &&
 		(options.project !== undefined || options.repoSpecified === true);
-	const key = runnerKey({
+	const lane = {
 		organization: org,
 		executor: options.executor,
 		project: options.project,
 		repo: scoped ? options.repo : undefined,
-	});
+	};
+	const key = runnerKey({ ...lane, workspace });
 	const configDirectory =
 		process.env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
+	// A lane enrolled before the workspace joined its key keeps its runs,
+	// receipts and lock by moving them to the new folder name.
+	const moved: string[] = [];
+	try {
+		moveDispatcherLane(configDirectory, legacyRunnerKey(lane), key, (line) =>
+			moved.push(line),
+		);
+	} catch {
+		// A lane that cannot move its old folder starts beside it.
+	}
 	const directory = join(configDirectory, "dispatchers", key);
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
+	for (const line of moved)
+		try {
+			appendFileSync(
+				join(directory, "dispatcher.log"),
+				`${JSON.stringify({
+					at: new Date().toISOString(),
+					event: "lane-moved",
+					reason: line,
+				})}\n`,
+				{ mode: 0o600 },
+			);
+		} catch {}
 	const locks: ReturnType<typeof beginFileLock>[] = [];
 	let dispatcher: LaneDispatcher | undefined;
 	let stopping = false;
@@ -13177,7 +13203,9 @@ export async function runLaneServe(
 			? [
 					...policyExecutors(readRoutingPolicy(options.routingConfig)),
 					"any-local" as const,
-				].map((executor) => runnerKey({ organization: org, executor }))
+				].map((executor) =>
+					runnerKey({ organization: org, workspace, executor }),
+				)
 			: [key]) {
 			const lock = beginFileLock(join(directory, "..", lockKey, "lock"));
 			locks.push(lock);
