@@ -8,7 +8,6 @@ import {
 	inArray,
 	isNotNull,
 	isNull,
-	lt,
 	sql,
 	type SQL,
 } from "drizzle-orm";
@@ -1053,7 +1052,7 @@ export async function buildHandInStatements(
 		!sorted.stillOpen.length
 			? { ...rawVerdict, verdict: "pass" }
 			: rawVerdict;
-	const fixSucceeded = !check && outcome === "succeeded";
+	const fixSucceeded = !check && succeeded;
 	const reviewPassed = verdict?.verdict === "pass";
 	const reviewFailed = verdict?.verdict === "fail";
 	const observe = check && item.metadata?.reviewMode === "observe";
@@ -1805,11 +1804,17 @@ export async function recordOverdueWorkReviews(
 				eq(items.orgId, orgId),
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
-				lt(items.reviewDueAt, at),
-				sql`NOT EXISTS (
-			SELECT 1 FROM work_item_comments c
-			WHERE c.id = ${items.id} || ':review-overdue:' || ${items.reviewDueAt}
-		)`,
+				sql`(
+					(${items.reviewPolicy} IN ('check', 'review') AND EXISTS (
+						SELECT 1 FROM ${items} finished_review
+						WHERE finished_review.org_id = ${items.orgId}
+						AND finished_review.id = ${items.reviewWorkItemId}
+						AND finished_review.disposition IN ('completed', 'cancelled')
+					)) OR (${items.reviewDueAt} < ${at} AND NOT EXISTS (
+						SELECT 1 FROM work_item_comments c
+						WHERE c.id = ${items.id} || ':review-overdue:' || ${items.reviewDueAt}
+					))
+				)`,
 			),
 		)
 		.orderBy(asc(items.reviewDueAt), asc(items.id))
@@ -1822,6 +1827,101 @@ export async function recordOverdueWorkReviews(
 						() => null,
 					)
 				: null;
+		if (
+			review &&
+			(review.disposition === "completed" || review.disposition === "cancelled")
+		) {
+			const attempts = coreTable(db, d1WorkAttempts);
+			const [source] = await db
+				.select()
+				.from(attempts)
+				.where(
+					and(
+						eq(attempts.orgId, orgId),
+						eq(
+							attempts.workItemId,
+							review.metadata?.reviewStep === "fix" ? review.id : item.id,
+						),
+						inArray(attempts.outcome, ["succeeded", "landed_unverified"]),
+					),
+				)
+				.orderBy(desc(attempts.attemptNumber))
+				.limit(1);
+			const id = crypto.randomUUID();
+			const after = sql`review_work_item_id = ${id}`;
+			const [repaired] = await db.batch([
+				db
+					.update(items)
+					.set({
+						reviewWorkItemId: id,
+						reviewDueAt: reviewDue(at),
+						updatedAt: at,
+						version: sql`${items.version} + 1`,
+					})
+					.where(
+						and(
+							eq(items.orgId, orgId),
+							eq(items.id, item.id),
+							eq(items.version, item.version),
+							eq(items.disposition, "accepted"),
+							eq(items.reviewWorkItemId, review.id),
+							noOpenCheck(db, item),
+						),
+					)
+					.returning({ id: items.id }),
+				createReviewStep(db, item, {
+					id,
+					step: "check",
+					at,
+					after,
+					excludedSession:
+						review.metadata?.reviewStep === "check"
+							? {
+									sessionId: textOf(
+										review.metadata.reviewExcludedSessionId,
+										1000,
+									),
+									sessionKey: textOf(
+										review.metadata.reviewExcludedSessionKey,
+										1000,
+									),
+								}
+							: source
+								? sessionOf(source)
+								: undefined,
+					evidence:
+						review.metadata?.reviewStep === "check"
+							? (review.description ?? undefined)
+							: source
+								? originalEvidence(source)
+								: undefined,
+					version:
+						textOf(review.metadata?.reviewVersion, 1000) ??
+						(source ? resultVersionOf(source) : undefined),
+					posted: postedReviewFindings(item),
+				}),
+				db.insert(comments).select(
+					db
+						.select({
+							id: sql<string>`${id + ":recovered"}`.as("id"),
+							orgId: items.orgId,
+							workItemId: items.id,
+							authorType: sql<"system">`'system'`.as("author_type"),
+							body: sql<string>`${`Review Work ${review.id} is ${review.disposition} without resolving this parent. Opened fresh Check ${id}.`}`.as(
+								"body",
+							),
+							createdAt: sql<string>`${at}`.as("created_at"),
+						})
+						.from(items)
+						.where(and(eq(items.orgId, orgId), eq(items.id, item.id), after)),
+				),
+			]);
+			if (repaired.length) {
+				announceCommittedWorkItemChange(orgId, item.id);
+				announceCommittedWorkItemChange(orgId, id);
+			}
+			continue;
+		}
 		let action = "";
 		if (review && review.disposition === "accepted") {
 			if (!review.metadata?.reviewOpenedAt) {

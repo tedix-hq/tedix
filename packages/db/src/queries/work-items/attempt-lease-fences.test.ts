@@ -462,6 +462,129 @@ describe("Work review on hand-in", () => {
 		expect(await children()).toHaveLength(1);
 	});
 
+	it("opens the next Check when a Fix lands without deployment proof", async () => {
+		const { db, settleCheck, original } = await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "fail",
+				findings: ["The endpoint returns 500"],
+			}),
+		);
+		const fixId = (await original()).reviewWorkItemId!;
+		await db.insert(workAttempts).values({
+			id: "fix-attempt",
+			orgId: "org",
+			workItemId: fixId,
+			executorType: "tedi",
+			executorId: "maker",
+			runtimeState: "running",
+			attemptNumber: 1,
+			startedAt: at,
+			heartbeatAt: at,
+			expiresAt: expiry,
+		});
+		await settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: fixId,
+			attemptId: "fix-attempt",
+			executor: { type: "tedi", id: "maker" },
+			outcome: "landed_unverified",
+			settledAt: "2026-10-01T00:03:00.000Z",
+		});
+		const parent = await original();
+		expect(parent.reviewRound).toBe(1);
+		expect(parent.reviewWorkItemId).not.toBe(fixId);
+		const [check] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, parent.reviewWorkItemId!));
+		expect(check).toMatchObject({
+			disposition: "accepted",
+			dispatchState: "ready",
+			metadata: { reviewStep: "check" },
+		});
+	});
+
+	it("recovers a parent left pointing at a completed landed Fix", async () => {
+		const { db, checkId, original, children } = await handedInCheck();
+		await db
+			.update(workItems)
+			.set({ disposition: "completed", metadata: { reviewStep: "fix" } })
+			.where(eq(workItems.id, checkId));
+		await db
+			.update(workAttempts)
+			.set({
+				outcome: "landed_unverified",
+				runtimeState: "finished",
+				executorSessionId: "fix-session",
+				externalSessionKey: "codex:fix-session",
+			})
+			.where(eq(workAttempts.id, "check-attempt"));
+		await recordOverdueWorkReviews(db, "org", at);
+		await recordOverdueWorkReviews(db, "org", at);
+		const parent = await original();
+		expect(
+			(await children()).filter((c) => c.disposition === "accepted"),
+		).toHaveLength(1);
+		expect(
+			(await children()).find((c) => c.id === parent.reviewWorkItemId),
+		).toMatchObject({
+			dispatchState: "ready",
+			metadata: {
+				reviewStep: "check",
+				reviewVersion: "attempt check-attempt",
+				reviewExcludedSessionId: "fix-session",
+			},
+		});
+	});
+
+	it.each(["completed", "cancelled"] as const)(
+		"replaces a %s review even before its deadline and after an overdue notice",
+		async (disposition) => {
+			const { db, checkId, original, children } = await handedInCheck();
+			await db
+				.update(workItems)
+				.set({
+					disposition,
+					metadata: {
+						reviewStep: "check",
+						reviewVersion: "commits fixed-version",
+						reviewExcludedSessionId: "fix-session",
+					},
+				})
+				.where(eq(workItems.id, checkId));
+			const parent = await original();
+			await db.insert(workItemComments).values({
+				id: `work:review-overdue:${parent.reviewDueAt}`,
+				orgId: "org",
+				workItemId: "work",
+				authorType: "system",
+				body: "Already noticed",
+				createdAt: at,
+			});
+			await recordOverdueWorkReviews(db, "org", at);
+			await recordOverdueWorkReviews(db, "org", at);
+			const repaired = await original();
+			expect(repaired.reviewWorkItemId).not.toBe(checkId);
+			expect(repaired.reviewRound).toBe(parent.reviewRound);
+			expect(
+				(await children()).filter((c) => c.disposition === "accepted"),
+			).toHaveLength(1);
+			expect(
+				(await children()).find((c) => c.id === repaired.reviewWorkItemId),
+			).toMatchObject({
+				dispatchState: "ready",
+				executorId: "any-local",
+				metadata: {
+					reviewStep: "check",
+					reviewVersion: "commits fixed-version",
+					reviewExcludedSessionId: "fix-session",
+				},
+			});
+		},
+	);
+
 	it("reads a completed check from an older CLI as a pass", async () => {
 		const { settleCheck, original } = await handedInCheck();
 		await settleCheck("succeeded", {
