@@ -735,6 +735,30 @@ describe("WorkspaceDO", () => {
 		);
 	});
 
+	test("serves the canonical hydrated current revision an app capability read needs", async () => {
+		await seedCore();
+		const ws = workspace();
+		await seedOutputs(ws);
+		const sheet = await ws.readCurrentWorkspaceOutput(scope, "out-sheet");
+		expect(sheet?.output.id).toBe("out-sheet");
+		expect(sheet?.output.workspaceId).toBe(scope.workspaceId);
+		expect(JSON.parse(sheet!.revision.content)).toMatchObject({
+			kind: "sheet",
+			columns: ["Challenge", "Owner"],
+			rows: expect.arrayContaining([["Grid storage", "B"]]),
+		});
+		const doc = await ws.readCurrentWorkspaceOutput(scope, "out-doc");
+		expect(JSON.parse(doc!.revision.content)).toMatchObject({
+			kind: "document",
+			blocks: expect.arrayContaining([
+				{ type: "heading", level: 1, text: "Priorities" },
+			]),
+		});
+		expect(
+			await ws.readCurrentWorkspaceOutput(scope, "out-missing"),
+		).toBeUndefined();
+	});
+
 	test("answers the read-only benchmark question from its own bindings and records every read", async () => {
 		await seedCore();
 		const ws = workspace();

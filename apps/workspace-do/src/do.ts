@@ -69,6 +69,10 @@ import {
 } from "./conversation-projection";
 import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
+import {
+	readCurrentWorkspaceOutput,
+	type WorkspaceCurrentOutput,
+} from "./app-output-read";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
 	executeWorkspaceSkillCollaboration,
@@ -1397,6 +1401,31 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				await dropUnsavedExcerpt();
 				throw error;
 			}
+		});
+	}
+
+	/**
+	 * A workspace app capability's current-revision read with its stored body
+	 * verified and hydrated beside the object, so the app host does not relay
+	 * the same composition through the API. Read-only; the caller authorizes.
+	 */
+	async readCurrentWorkspaceOutput(
+		scope: WorkspaceScope,
+		outputId: string,
+	): Promise<WorkspaceCurrentOutput | undefined> {
+		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
+			this.bindScope(scope);
+			await this.#initializeOutputs(scope);
+			return readCurrentWorkspaceOutput(
+				{
+					tenant: this.db as TenantStoreDb,
+					bucket: this.env.R2_BUCKET,
+					rebody: (input) =>
+						this.outputQuery(scope, { op: "rebody", ...input }),
+				},
+				scope,
+				outputId,
+			);
 		});
 	}
 
@@ -7959,6 +7988,10 @@ export interface WorkspaceRpc extends DocumentTransferRuntime {
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
 	): Promise<OutputQueryResult<K>>;
+	readCurrentWorkspaceOutput(
+		scope: WorkspaceScope,
+		outputId: string,
+	): Promise<WorkspaceCurrentOutput | undefined>;
 	seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,

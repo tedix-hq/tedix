@@ -24,6 +24,10 @@ import {
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { withDynamicWorkerLoaderDiagnostics } from "@tedix/tedi-codemode-core/model-authored-code-loader";
+import {
+	readWorkspaceAppOutput,
+	type WorkspaceOutputRead,
+} from "./workspace-app-output-read";
 
 export interface WorkspaceAppHostEnv {
 	LOADER: WorkerLoader;
@@ -31,6 +35,8 @@ export interface WorkspaceAppHostEnv {
 	API_SERVICE: Fetcher;
 	DB: D1Database;
 	WORKSPACE_APP_HOST: DurableObjectNamespace<WorkspaceAppHostDO>;
+	/** Canonical output read on the workspace object; unbound keeps the API capability path. */
+	WORKSPACE_OUTPUT_READ?: WorkspaceOutputRead;
 }
 type VerifiedSession = Awaited<ReturnType<typeof verifyWorkspaceAppSession>>;
 type CapabilityProps = VerifiedSession & { token: string; callGrant?: string };
@@ -565,6 +571,19 @@ export class WorkspaceAppCapability extends WorkerEntrypoint<
 			!appRuntimePermission({ ...props, operation, slot }).allowed
 		)
 			throw new Error("App capability denied");
+		if (operation === "outputs.read") {
+			const local = await readWorkspaceAppOutput(this.env, props, slot).catch(
+				(error: unknown) => {
+					console.warn("workspace_app_output_read_fell_back", {
+						event: "workspace_app_output_read_fell_back",
+						slot,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return undefined;
+				},
+			);
+			if (local) return local;
+		}
 		try {
 			return await callRpc(
 				["osAppRuntime", "capability"],

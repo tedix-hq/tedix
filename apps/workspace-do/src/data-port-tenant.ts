@@ -229,7 +229,7 @@ export async function storeOutputBody(
 	return { contentSha256, contentBytes: bytes.byteLength, bodyR2Key };
 }
 
-async function readStoredBody(
+export async function readStoredBody(
 	bucket: OutputBodyBucket,
 	row: OsOutputRevisionRow,
 ): Promise<string> {
