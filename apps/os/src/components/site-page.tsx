@@ -64,6 +64,16 @@ function docsVersionLabel(id: string, publishedAt?: string | null) {
 		: `Version ${id.slice(0, 7)}`;
 }
 
+function docsBuildFailureReason(error: string) {
+	const message = error.replace(/\u001b\[[0-9;]*m/g, "");
+	if (/Missing required title in frontmatter/i.test(message)) {
+		const file = message.match(/([^/\\\s:()[\]"'`]+\.mdx?)\b/i)?.[1];
+		return file ? `Page ${file} needs a title` : "A page needs a title";
+	}
+	const firstLine = message.trim().split(/\r?\n/, 1)[0] ?? "";
+	return firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine;
+}
+
 export function SitePage({ siteId }: { siteId: string }) {
 	useOsFormattingPreferences();
 	const navigate = useNavigate();
@@ -443,6 +453,17 @@ export function SitePage({ siteId }: { siteId: string }) {
 																? ` · ${sentenceCase(build.status)}`
 																: ""}
 														</Text>
+														{build.status === "failed" &&
+														build.error?.trim() ? (
+															<details className="mt-1 text-sm">
+																<summary className="cursor-pointer break-words">
+																	{docsBuildFailureReason(build.error)}
+																</summary>
+																<pre className="mt-2 whitespace-pre-wrap break-all">
+																	{build.error}
+																</pre>
+															</details>
+														) : null}
 													</div>
 													<div className="flex items-center gap-2">
 														{live ? (

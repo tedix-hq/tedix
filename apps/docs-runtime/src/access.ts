@@ -32,17 +32,23 @@ function isTopLevelNavigation(request: Request): boolean {
 }
 
 function loginRedirect(request: Request) {
+	// A browser can request the favicon while the sign-in page is loading.
+	// Starting a second intent here would overwrite the page's correlation cookie.
+	if (!isTopLevelNavigation(request)) {
+		return new Response("Unauthorized", {
+			status: 401,
+			headers: {
+				"Cache-Control": "private, no-store",
+				Vary: "Cookie, Authorization",
+			},
+		});
+	}
 	const url = new URL(request.url);
 	// A signed-out top-level navigation can carry cross-site provenance (a
 	// link from Slack, email, or another site). `start` rejects that, so the
 	// navigation first lands on the same-origin `continue` bounce, which
 	// re-issues it to `start` with genuine same-origin headers.
-	const loginUrl = new URL(
-		isTopLevelNavigation(request)
-			? "/auth/session-broker/continue"
-			: "/auth/session-broker/start",
-		request.url,
-	);
+	const loginUrl = new URL("/auth/session-broker/continue", request.url);
 	loginUrl.searchParams.set("redirect_to", `${url.pathname}${url.search}`);
 	return new Response(null, {
 		status: 302,

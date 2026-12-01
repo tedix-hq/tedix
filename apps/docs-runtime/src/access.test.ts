@@ -55,17 +55,16 @@ describe("organization Docs access", () => {
 		expect(location.pathname).toBe("/auth/session-broker/continue");
 	});
 
-	it("keeps non-navigation requests on the direct start redirect", async () => {
+	it("does not start a sign-in intent for a signed-out favicon request", async () => {
 		const response = await authorizeDocsSiteRequest(
-			new Request("https://acme-help.docs.tedix.dev/guide", {
-				headers: { "Sec-Fetch-Mode": "cors" },
+			new Request("https://acme-help.docs.tedix.dev/favicon.ico", {
+				headers: { "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image" },
 			}),
 			env,
 			site,
 		);
-		expect(response?.status).toBe(302);
-		const location = new URL(response?.headers.get("Location") ?? "");
-		expect(location.pathname).toBe("/auth/session-broker/start");
+		expect(response?.status).toBe(401);
+		expect(response?.headers.has("Location")).toBe(false);
 	});
 
 	it("accepts a valid session only for the site's organization", async () => {
@@ -141,7 +140,13 @@ describe("Docs session broker", () => {
 		}));
 		const broker: SessionBrokerRpc = {
 			createIntent,
-			exchangeCode: vi.fn(),
+			exchangeCode: async () => ({
+				kind: "session",
+				expiresAt: Math.floor(Date.now() / 1000) + 60,
+				sessionJwt: "docs-session",
+				subject: "user-1",
+				tenantId: site.descopeTenantId!,
+			}),
 		};
 		const response = await handleDocsSessionBroker(
 			new Request(
@@ -160,6 +165,16 @@ describe("Docs session broker", () => {
 				tenantId: "org_tedix",
 			}),
 		);
+		const correlation = response!.headers.getSetCookie()[0]!.split(";")[0]!;
+		const callback = await handleDocsSessionBroker(
+			new Request(
+				"https://acme-help.docs.tedix.dev/auth/session-broker/callback?intent=intent_123456789012345678901234&code=broker-code",
+				{ headers: { Cookie: correlation } },
+			),
+			{ ...env, DOCS_SESSION_BROKER: broker },
+			site,
+		);
+		expect(callback?.headers.get("Location")).toBe("/guide?tab=api");
 	});
 
 	it("serves the continue bounce as a same-origin document that navigates to start", async () => {
