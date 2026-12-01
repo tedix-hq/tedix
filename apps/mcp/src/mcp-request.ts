@@ -546,12 +546,15 @@ export async function handleMcpRequest(
 	);
 	let codeModeCatalogComplete =
 		aggregateNamespaces === null && !directHomeKernelCall;
-	// Connect always reads the compact index. Program syntax can select SDK
-	// bindings, but must never select a full cross-organization schema graph.
+	// Connect reads the compact index. Program syntax can select SDK bindings,
+	// but must never select a full cross-organization schema graph. A program
+	// that reaches no provider namespace and no discovery (`async () => 1`)
+	// skips it: indexing ~20k tools cost about a second per trivial call.
 	const useDiscoveryIndex =
 		multiOrgResource &&
 		!!requestedToolName &&
 		requestedToolName !== "get_info" &&
+		requestedCodeModeNamespaces?.size !== 0 &&
 		!directHomeKernelCall;
 	const activation = useDiscoveryIndex
 		? await readAggregateActivationEpoch(env)

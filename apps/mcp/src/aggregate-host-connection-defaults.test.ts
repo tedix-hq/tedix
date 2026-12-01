@@ -1028,6 +1028,54 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 		},
 	);
 
+	it("skips the Connect discovery index for a program that calls no tool", async () => {
+		const code = "async () => 1";
+		const host = {
+			slug: "connect",
+			mcpConfig: { codeMode: true, multiOrgConsent: true },
+		};
+		const readShard = vi.fn(async () => null);
+		const readEpoch = vi.fn(async () => "plan-trivial");
+		const response = await handleMcpRequest(
+			new Request("https://connect.mcp.example/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"x-tedix-auth-type": "oauth",
+					"x-tedix-auth-user-id": "sample-user",
+					"x-tedix-auth-org-id": "sample-hosting-org",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "tools/call",
+					params: { name: "code", arguments: { code } },
+				}),
+			}),
+			{
+				...appResponse(host),
+				app: { ...appResponse(host).app, id: "connect-plan-trivial" },
+				metadata: { mcpConfig: host.mcpConfig },
+			} as unknown as Parameters<typeof handleMcpRequest>[1],
+			{
+				...createEnv(),
+				AGGREGATE_EPOCH_KV: { get: readEpoch },
+				AGGREGATE_CACHE: { get: readShard },
+			} as unknown as CloudflareEnv,
+			createExecutionContext(),
+			{
+				organizations: ["one", "two"].map((name) => ({
+					organizationId: `sample-org-${name}`,
+					descopeTenantId: `sample-tenant-${name}`,
+					gatewaySlug: `sample-${name}-unified`,
+				})),
+			},
+		);
+		expect(response.status).not.toBe(503);
+		expect(readEpoch).not.toHaveBeenCalled();
+		expect(readShard).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		{
 			authType: "service",
