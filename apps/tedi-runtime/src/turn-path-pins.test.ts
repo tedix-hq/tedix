@@ -321,6 +321,7 @@ console.log("turn-path-pins OK");
 		sessionKey: "main",
 		text: "inspect",
 		clientRequestId: "image-request",
+		traceId: "trace-original",
 	});
 	const params = probe.dispatched[0]!;
 	assert.ok(JSON.stringify(params).length < 2048);
@@ -329,13 +330,15 @@ console.log("turn-path-pins OK");
 	assert.equal(refs.length, 1);
 	assert.ok(refs[0]!.key.startsWith("__runtime/workflow-images/tedi-1/"));
 	assert.ok(store.objects.size > 0);
-	// An elapsed retry must retain the original descriptor and avoid a second dispatch.
+	// An elapsed retry under a new gateway trace must retain the original
+	// descriptor and avoid a second dispatch.
 	await new Promise((resolve) => setTimeout(resolve, 5));
 	assert.ok(Date.now() > Number(params.userTs));
 	const retried = await probe.agent.runDurableChatTurn({
 		sessionKey: "main",
 		text: "inspect",
 		clientRequestId: "image-request",
+		traceId: "trace-retry",
 	});
 	assert.equal(retried.pending, true);
 	assert.equal(
@@ -348,6 +351,7 @@ console.log("turn-path-pins OK");
 		key.startsWith("runtime-admission-workflow:"),
 	)?.[1] as { params: Record<string, unknown> };
 	assert.equal(originalDispatch.params.userTs, params.userTs);
+	assert.equal(originalDispatch.params.traceId, "trace-original");
 	assert.deepEqual(originalDispatch.params.imageRefs, refs);
 	await assert.rejects(
 		probe.agent.runDurableChatTurn({

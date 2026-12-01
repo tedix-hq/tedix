@@ -967,9 +967,11 @@ export async function handleRuntimeRequest(
 					// tenant-reachable surface) can never author consent.
 					const operatorConsent = parseOperatorConsent(request.headers);
 
+					// A request trace identifies one delivery, not the accepted turn input.
+					const { trace_id: _deliveryTraceId, ...admittedPayload } = payload;
 					await host.acceptRuntimeTurn(runId, sessionKey, {
 						kind: "inject",
-						payload,
+						payload: admittedPayload,
 						operatorConsent,
 					});
 					await host.assertChatTurnActive(runId);
@@ -1055,6 +1057,10 @@ export async function handleRuntimeRequest(
 					)
 						throw new Error("Original admitted workflow timestamp unavailable");
 					const injectUserTs = originalDispatch?.params.userTs ?? Date.now();
+					// Each gateway retry carries its own request trace; the turn keeps the first.
+					const turnTraceId = originalDispatch
+						? originalDispatch.params.traceId
+						: traceId;
 					const delegationBudget = homeRunId
 						? delegationBudgetForMetadata(metadata, injectUserTs)
 						: undefined;
@@ -1064,7 +1070,7 @@ export async function handleRuntimeRequest(
 						workflowInstanceId,
 						{
 							runId,
-							traceId,
+							traceId: turnTraceId,
 							workItemId,
 							sessionKey,
 							userText,
@@ -1105,7 +1111,7 @@ export async function handleRuntimeRequest(
 								userTs: injectUserTs,
 								conversationId,
 								runId,
-								traceId,
+								traceId: turnTraceId,
 								clientRequestId,
 								learningMode:
 									noFunds || executionRestriction ? "disabled" : learningMode,
@@ -1168,7 +1174,7 @@ export async function handleRuntimeRequest(
 								conversationId,
 								userTs: injectUserTs,
 								sessionKey,
-								traceId,
+								traceId: turnTraceId,
 							});
 							return Response.json(
 								{
@@ -1194,7 +1200,7 @@ export async function handleRuntimeRequest(
 						conversationId,
 						userTs: injectUserTs,
 						sessionKey,
-						traceId,
+						traceId: turnTraceId,
 					});
 
 					return Response.json(

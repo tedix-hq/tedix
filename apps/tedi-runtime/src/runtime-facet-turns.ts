@@ -2243,7 +2243,9 @@ export const runtimeFacetTurns = {
 				});
 			}
 
-			await this.acceptRuntimeTurn(runId, sessionKey, input);
+			// A request trace identifies one delivery, not the accepted turn input.
+			const { traceId: _deliveryTraceId, ...admittedInput } = input;
+			await this.acceptRuntimeTurn(runId, sessionKey, admittedInput);
 			await this.assertChatTurnActive(runId);
 			const resolved = await this.resolveAttachmentTurn(
 				input.text.trim(),
@@ -2275,11 +2277,15 @@ export const runtimeFacetTurns = {
 			// Redelivery retains the timestamp in the original immutable dispatch.
 			// The dispatch guard still compares every parameter before returning.
 			const userTs = originalDispatch?.params.userTs ?? Date.now();
+			// Each gateway retry carries its own request trace; the turn keeps the first.
+			const traceId = originalDispatch
+				? originalDispatch.params.traceId
+				: input.traceId;
 			const learningMode =
 				input.learningMode ?? adaptiveLearningModeForTurn({ userText });
 			const recorded = await this.recordWorkflowDispatch(workflowInstanceId, {
 				runId,
-				traceId: input.traceId,
+				traceId,
 				sessionKey,
 				userText,
 				userTs,
@@ -2307,7 +2313,7 @@ export const runtimeFacetTurns = {
 						userTs,
 						conversationId,
 						runId,
-						traceId: input.traceId,
+						traceId,
 						clientRequestId: input.clientRequestId,
 						learningMode:
 							input.noFunds || input.evaluation || executionRestriction
