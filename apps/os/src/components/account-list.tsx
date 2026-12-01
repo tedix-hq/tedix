@@ -874,19 +874,22 @@ function MoreDetails({
 						capabilities={accounts.flatMap((row) => row.toolCapabilities ?? [])}
 					/>
 					<dl className="m-0 grid gap-3">
-						{props.owner === "organization" && renderConsumerGrants
-							? accounts.map((row) => (
-									<DetailRow
-										key={row.connectionInstanceId ?? "default"}
-										term={
-											multiple
-												? `Who can use ${accountLabel(row)}`
-												: "Who can use this"
-										}
-									>
-										{renderConsumerGrants(row)}
-									</DetailRow>
-								))
+						{renderConsumerGrants
+							? accounts.map((row) => {
+									const grants = renderConsumerGrants(row);
+									return grants == null ? null : (
+										<DetailRow
+											key={row.connectionInstanceId ?? "default"}
+											term={
+												multiple
+													? `Who can use ${accountLabel(row)}`
+													: "Who can use this"
+											}
+										>
+											{grants}
+										</DetailRow>
+									);
+								})
 							: null}
 						<DetailRow term="Last checked">
 							<div className="flex flex-wrap items-center gap-2">

@@ -184,4 +184,31 @@ describe("unconfigured MCP capabilities", () => {
 			),
 		).not.toHaveProperty("capability");
 	});
+
+	it.each([
+		[
+			"user",
+			"personal connection. The account owner can allow it in My accounts (/account/connections)",
+		],
+		[
+			"hybrid",
+			"For a personal account, the owner can allow it in My accounts (/account/connections)",
+		],
+		["tenant", "organization connection. Ask an administrator"],
+	] as const)(
+		"points a %s-scoped consumer grant refusal to the right owner",
+		(scope, expected) => {
+			const result = buildCredentialErrorData(
+				{
+					token: null,
+					status: 403,
+					detail:
+						"Not granted for this connection. Ask the connection owner to allow this tedi or skill.",
+				},
+				{ ...selection, scope },
+			);
+			expect(result.error).toContain(expected);
+			if (scope === "user") expect(result.error).not.toContain("administrator");
+		},
+	);
 });

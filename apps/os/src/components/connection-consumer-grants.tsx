@@ -34,15 +34,20 @@ export function ConnectionConsumerGrantsEditor({
 	connectionInstanceId,
 	accountLabel,
 	canManage,
+	scope = "tenant",
 }: {
 	providerId: string;
 	connectionInstanceId?: string;
 	accountLabel?: string;
 	canManage: boolean;
+	/** "user" edits the signed-in person's own rule for their personal account. */
+	scope?: "tenant" | "user";
 }) {
 	const queryClient = useQueryClient();
+	const personal = scope === "user";
 	const input = {
 		providerId,
+		scope,
 		...(connectionInstanceId ? { connectionInstanceId } : {}),
 	};
 	const options = osQuery.connections.getConsumerGrants.queryOptions({ input });
@@ -112,14 +117,25 @@ export function ConnectionConsumerGrantsEditor({
 				/>
 				<span>
 					{mode === "all"
-						? "Everyone in the organization"
+						? personal
+							? "Tedis, skills and connected agents working for you"
+							: "Everyone in the organization"
 						: "Only selected tedis and skill revisions"}
 				</span>
 			</div>
-			<p className="m-0 text-kumo-subtle type-tedix-label">
-				A skill keeps access only to the exact revision selected here. If no one
-				is selected, this connection cannot be used.
-			</p>
+			{personal ? (
+				<p className="m-0 text-kumo-subtle type-tedix-label">
+					You can always use this account yourself; other members cannot. When
+					you limit access, connected agents such as coding assistants cannot
+					use it, and a skill keeps access only to the exact revision selected
+					here. If nothing is selected, no tedi, skill or agent can use it.
+				</p>
+			) : (
+				<p className="m-0 text-kumo-subtle type-tedix-label">
+					A skill keeps access only to the exact revision selected here. If no
+					one is selected, this connection cannot be used.
+				</p>
+			)}
 			{grants.isPending || grants.isFetching ? (
 				<p role="status" className="m-0 text-kumo-subtle">
 					Loading access settings…
@@ -221,7 +237,9 @@ export function ConnectionConsumerGrantsEditor({
 			)}
 			{!canManage ? (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
-					Only an organization admin can change who may use this connection.
+					{personal
+						? "Managing your own account requires workspace access."
+						: "Only an organization admin can change who may use this connection."}
 				</p>
 			) : null}
 			{save.isError ? (

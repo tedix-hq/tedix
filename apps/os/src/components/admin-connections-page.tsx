@@ -819,7 +819,16 @@ export function AdminConnectionsPage({
 												/>
 											</div>
 										)
-									: undefined
+									: (row) =>
+											row.scope === "user" ? (
+												<ConnectionConsumerGrantsEditor
+													scope="user"
+													providerId={row.provider.appId}
+													connectionInstanceId={row.connectionInstanceId}
+													accountLabel={accountDisplayLabel(row)}
+													canManage={canManagePersonalOauthConnections}
+												/>
+											) : null
 							}
 							serviceHealth={serviceHealthByProvider}
 							onCheckService={handleCheckService}

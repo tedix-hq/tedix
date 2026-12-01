@@ -240,7 +240,7 @@ describe("account list model", () => {
 	});
 });
 
-it("places Who can use this only in organization account details", async () => {
+it("places Who can use this in account details for either owner", async () => {
 	await render([{ ...named, scope: "tenant" }], {
 		owner: "organization",
 		renderConsumerGrants: (row) => (
@@ -258,12 +258,22 @@ it("places Who can use this only in organization account details", async () => {
 	root = undefined;
 	await render([named], {
 		owner: "personal",
-		renderConsumerGrants: () => <span>Grant controls</span>,
+		renderConsumerGrants: () => <span>Personal grant controls</span>,
+	});
+	await expand();
+	await details();
+	expect(host.textContent).toContain("Who can use this");
+	expect(host.textContent).toContain("Personal grant controls");
+
+	await act(async () => root?.unmount());
+	root = undefined;
+	await render([named], {
+		owner: "personal",
+		renderConsumerGrants: () => null,
 	});
 	await expand();
 	await details();
 	expect(host.textContent).not.toContain("Who can use this");
-	expect(host.textContent).not.toContain("Grant controls");
 });
 
 describe("account list rows", () => {

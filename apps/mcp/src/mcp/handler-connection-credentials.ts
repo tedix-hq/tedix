@@ -115,6 +115,8 @@ export function buildCredentialRecovery(
  */
 export function buildCredentialErrorMessage(
 	result: CredentialFetchResult,
+	/** The credential scope the tool asked for; "hybrid" may be either owner. */
+	scope?: string,
 ): string {
 	const genericMessage =
 		"Connection credential not found. Ensure the provider is connected in Settings > Connections.";
@@ -122,6 +124,11 @@ export function buildCredentialErrorMessage(
 		result.status === 403 &&
 		result.detail?.includes("Not granted for this connection")
 	) {
+		// The account owner, not an administrator, chooses who uses a personal account.
+		if (scope === "user")
+			return "This tedi, skill revision or agent is not allowed to use this personal connection. The account owner can allow it in My accounts (/account/connections) under Details > Who can use this.";
+		if (scope === "hybrid")
+			return "This tedi, skill revision or agent is not allowed to use this connection. For a personal account, the owner can allow it in My accounts (/account/connections); for an organization account, ask an administrator in Admin > Connections.";
 		return "This tedi or skill revision is not allowed to use this organization connection. Ask an administrator to grant access in Admin > Connections.";
 	}
 	if (result.status !== undefined && result.status !== 404) {
@@ -155,7 +162,7 @@ export function buildCredentialErrorData(
 	const reconnectNeeded = !result.token && result.status === 422;
 	const error = reconnectNeeded
 		? `Reconnect ${selection.providerId} in Settings → Connections.`
-		: buildCredentialErrorMessage(result);
+		: buildCredentialErrorMessage(result, selection.scope);
 	if (result.token || (result.status !== 404 && !reconnectNeeded))
 		return { error };
 	const scopes = selection.scopes ?? [];

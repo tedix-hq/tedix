@@ -53,7 +53,14 @@ vi.mock("@/components/connection-resource-limits", () => ({
 	ConnectionResourceLimitsEditor: () => <span>Resource limit controls</span>,
 }));
 vi.mock("@/components/connection-consumer-grants", () => ({
-	ConnectionConsumerGrantsEditor: () => <span>Consumer grant controls</span>,
+	ConnectionConsumerGrantsEditor: (props: {
+		scope?: string;
+		canManage: boolean;
+	}) => (
+		<span data-grants-scope={props.scope} data-can-manage={props.canManage}>
+			Consumer grant controls
+		</span>
+	),
 }));
 vi.mock("@/lib/webmcp/use-webmcp-tools", () => ({ useWebMcpTools: () => {} }));
 vi.mock("@/lib/os-query-options", () => ({
@@ -788,6 +795,19 @@ describe("Disconnected account recovery matrix", () => {
 		expect(label?.getAttribute("for")).toBe(input?.id);
 		expect(input?.getAttribute("aria-labelledby")).toBe(label?.id);
 		expect(input?.value).toBe("Work account");
+	});
+
+	it("lets the owner choose who uses a personal account from My accounts", async () => {
+		const named = row("Work account");
+		named.accountState = "present";
+		state.rows = [named];
+		const page = await mountRecoveryPage("user");
+		await openDetails(page, "Outlook Calendar");
+		expect(page.textContent).toContain("Who can use this");
+		const editor = page.querySelector("[data-grants-scope]");
+		expect(editor?.getAttribute("data-grants-scope")).toBe("user");
+		expect(editor?.getAttribute("data-can-manage")).toBe("true");
+		expect(page.textContent).not.toContain("Resource limit controls");
 	});
 
 	it("wraps multi-field API key inputs in FormField with 16px spacing", async () => {

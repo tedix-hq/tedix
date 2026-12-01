@@ -71,11 +71,13 @@ async function mount({
 	connectionInstanceId,
 	canManage = true,
 	seedPolicy = true,
+	scope = "tenant",
 }: {
 	policy?: ConnectionConsumerGrants;
 	connectionInstanceId?: string;
 	canManage?: boolean;
 	seedPolicy?: boolean;
+	scope?: "tenant" | "user";
 } = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
@@ -85,6 +87,7 @@ async function mount({
 	});
 	const input = {
 		providerId,
+		scope,
 		...(connectionInstanceId ? { connectionInstanceId } : {}),
 	};
 	if (seedPolicy)
@@ -105,6 +108,7 @@ async function mount({
 					connectionInstanceId={connectionInstanceId}
 					accountLabel="Work account"
 					canManage={canManage}
+					scope={scope}
 				/>
 			</QueryClientProvider>,
 		);
@@ -132,7 +136,27 @@ it("defaults to everyone and saves the provider-level policy", async () => {
 	await view.click(view.button("Save who can use this"));
 	expect(mocks.setConsumerGrants.mock.calls[0]![0]).toEqual({
 		providerId,
+		scope: "tenant",
 		policy: { mode: "all" },
+	});
+});
+
+it("edits the owner's own rule for a personal account", async () => {
+	const view = await mount({ scope: "user", connectionInstanceId: accountId });
+	expect(view.host.textContent).toContain(
+		"Tedis, skills and connected agents working for you",
+	);
+	expect(view.host.textContent).toContain(
+		"You can always use this account yourself; other members cannot.",
+	);
+	expect(view.host.textContent).not.toContain("Everyone in the organization");
+	await view.click(view.host.querySelector<HTMLElement>('[role="switch"]')!);
+	await view.click(view.button("Save who can use this"));
+	expect(mocks.setConsumerGrants.mock.calls[0]![0]).toEqual({
+		providerId,
+		scope: "user",
+		connectionInstanceId: accountId,
+		policy: { mode: "selected", tediIds: [], skills: [] },
 	});
 });
 
@@ -145,6 +169,7 @@ it("saves named tedis and the exact selected skill revision for one account", as
 	await view.click(view.button("Save who can use this"));
 	expect(mocks.setConsumerGrants.mock.calls[0]![0]).toEqual({
 		providerId,
+		scope: "tenant",
 		connectionInstanceId: accountId,
 		policy: {
 			mode: "selected",
