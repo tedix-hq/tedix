@@ -63,7 +63,7 @@ interface HistoryFile {
 export const sha256 = (bytes: Uint8Array) =>
 	createHash("sha256").update(bytes).digest("hex");
 
-function rowTime(table: HistoryTable, row: HistoryRow): string | null {
+export function rowTime(table: HistoryTable, row: HistoryRow): string | null {
 	if (!table.time) return null;
 	const raw = row[table.time];
 	const value =
@@ -79,8 +79,19 @@ function rowTime(table: HistoryTable, row: HistoryRow): string | null {
 	return new Date(value).toISOString();
 }
 
+export function decodeArchiveRows(input: Uint8Array): HistoryRow[] {
+	return gunzipSync(input)
+		.toString("utf8")
+		.split("\n")
+		.filter(Boolean)
+		.map((line) => JSON.parse(line) as HistoryRow);
+}
+
 /** Never prune by the object's day: it names only the chunk's first row. */
-export async function* archiveKeys(bucket: HistoryBucket, prefix: string) {
+export async function* archiveKeys(
+	bucket: Pick<HistoryBucket, "list">,
+	prefix: string,
+) {
 	let continuationToken: string | undefined;
 	const seen = new Set<string>();
 	do {
@@ -231,11 +242,7 @@ export async function exportHistory(params: {
 		const archivePrefix = `d1-archive/v1/${table.table}/${encodeURIComponent(organization)}/`;
 		for await (const key of archiveKeys(bucket, archivePrefix)) {
 			const input = await bucket.get(key);
-			const rows = gunzipSync(input)
-				.toString("utf8")
-				.split("\n")
-				.filter(Boolean)
-				.map((line) => JSON.parse(line) as HistoryRow);
+			const rows = decodeArchiveRows(input);
 			const selected = rows.filter((row) => {
 				if (!table.indirect && row[table.owner] !== organization)
 					throw new Error(`Archive tenant mismatch: ${key}`);
