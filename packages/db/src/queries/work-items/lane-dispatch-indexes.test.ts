@@ -55,6 +55,7 @@ describe("lane dispatch indexes", () => {
 			generatedColumns,
 			"20261128113748_work_priority",
 			"20261130174254_work_review_policy",
+			"20261130203457_melted_lethal_legion",
 		])
 			sqlite.exec(
 				readFileSync(

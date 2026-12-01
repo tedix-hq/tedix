@@ -581,6 +581,7 @@ function makeContext(
 					priority: "normal",
 					projectId: null,
 					createdAt: "2026-10-07T12:00:00Z",
+					landedAt: null,
 					...(args.view === "board" ? { activeAttempt: null } : {}),
 					...(row as object),
 				}));

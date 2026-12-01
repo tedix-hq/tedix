@@ -174,12 +174,13 @@ for (const store of ["d1", "postgres"] as const)
 				]);
 			}
 			await install?.();
+			const task = await getWorkItemById(db, "task", "orchard");
 			await db.insert(coreTable(db, workAdmissions)).values({
 				id: "admission",
 				orgId: "orchard",
 				workItemId: "task",
-				workItemVersion: 1,
-				admissionSpecRevision: "spec-task",
+				workItemVersion: task!.version,
+				admissionSpecRevision: task!.admissionSpecRevision!,
 				executorType: "tedi",
 				executorId: "gardener",
 				decision: "admitted",

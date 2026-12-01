@@ -415,6 +415,7 @@ describe("bounded CLI read contracts", () => {
 			title: "Title",
 			projectId: null,
 			createdAt: "2026-10-07T00:00:00.000Z",
+			landedAt: null,
 			activeAttempt: null,
 		};
 		expect(WorkCliBoardRowSchema.parse(row)).toEqual(row);
