@@ -21,6 +21,7 @@
 
 import {
 	resolveWorkerRevision,
+	safeErrorClassification,
 	safeExceptionTopology,
 } from "../lib/safe-log-metadata";
 import { createRouterClient } from "@orpc/server";
@@ -206,6 +207,7 @@ export async function handleAutomationEventMessage(
 			return "ack";
 		}
 		const { organizationId, record } = parsed.data;
+		const storageDelivery = { ...delivery, changeRecordId: record.id };
 		try {
 			const { appendChangeRecord } =
 				await import("../services/organization-log");
@@ -213,7 +215,7 @@ export async function handleAutomationEventMessage(
 			console.log(
 				JSON.stringify({
 					event: "gateway_change_record_queue.stored",
-					...delivery,
+					...storageDelivery,
 				}),
 			);
 			return "ack";
@@ -221,8 +223,9 @@ export async function handleAutomationEventMessage(
 			console.warn(
 				JSON.stringify({
 					event: "gateway_change_record_queue.retry",
-					...delivery,
+					...storageDelivery,
 					exception: safeExceptionTopology(error),
+					...safeErrorClassification(error),
 				}),
 			);
 			return "retry";

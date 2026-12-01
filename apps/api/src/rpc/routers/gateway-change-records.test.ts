@@ -93,9 +93,21 @@ it("stores gateway change records under the gateway's organization only", async 
 		expect(await first.getChangeRecord({ id: record.id })).toBeNull();
 		const message = messages.shift();
 		vi.spyOn(store.runtime, "organizationLogAppend").mockRejectedValueOnce(
-			new Error("unavailable"),
+			new Error("The Durable Object is overloaded: private log details"),
 		);
-		expect(await handleAutomationEventMessage(env, message)).toBe("retry");
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			expect(await handleAutomationEventMessage(env, message)).toBe("retry");
+			const [rawLog] = warn.mock.lastCall ?? [];
+			expect(JSON.parse(String(rawLog))).toMatchObject({
+				event: "gateway_change_record_queue.retry",
+				changeRecordId: record.id,
+				messageClass: ["overloaded"],
+			});
+			expect(rawLog).not.toContain("private log details");
+		} finally {
+			warn.mockRestore();
+		}
 		expect(await handleAutomationEventMessage(env, message)).toBe("ack");
 		expect(await handleAutomationEventMessage(env, message)).toBe("ack");
 		const persisted = { ...record, sequence: 1 };
