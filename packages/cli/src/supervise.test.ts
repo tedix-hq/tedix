@@ -698,7 +698,7 @@ describe("tedix supervise", () => {
 				read: async (args, _timeoutMs, _input, options) => {
 					cwds.push([args[0]!, options?.cwd]);
 					if (workToolCall(args)?.name === "wait_work_items")
-						return waitChanged();
+						return { ...waitChanged(), actionReceipt: { verified: true } };
 					if (
 						args.some((arg) =>
 							arg.includes("list_undelivered_work_interaction_responses"),
@@ -709,6 +709,7 @@ describe("tedix supervise", () => {
 						return {
 							data: structuredClone(answers),
 							observedAt: new Date().toISOString(),
+							actionReceipt: { verified: true },
 						} as JsonObject;
 					}
 					if (
@@ -1290,6 +1291,9 @@ describe("tedix supervise", () => {
 			sessions([CLAUDE, "claude-code"]);
 			const run = drain([answer(CLAUDE, "claude-code", 60_000)]);
 			expect(await run.runner.tick()).toBe(1);
+			expect(run.lines.join("\n")).not.toContain(
+				"undelivered answers could not be read",
+			);
 			expect(run.resumed).toEqual([
 				[
 					CLAUDE,

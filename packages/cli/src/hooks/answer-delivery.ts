@@ -157,8 +157,11 @@ export async function undeliveredAnswers(
 				attemptMs: Math.min(15_000, timeoutMs),
 			},
 		);
-		const parsed =
-			ListUndeliveredWorkInteractionResponsesResultSchema.safeParse(value);
+		const parsed = ListUndeliveredWorkInteractionResponsesResultSchema.pick({
+			data: true,
+		})
+			.strip()
+			.safeParse(value);
 		if (!parsed.success) {
 			failed?.("the server answered with an unexpected shape");
 			return undefined;

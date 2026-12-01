@@ -47,7 +47,8 @@ export async function waitForInput(
 	cursor?: z.infer<typeof InteractionWaitCursorSchema>,
 	timeoutMs = 25_000,
 ) {
-	const result = WorkWaitResultSchema.parse(
+	// Code Mode can add receipt metadata to the wait result.
+	const result = WorkWaitResultSchema.strip().parse(
 		await workTool(
 			deps,
 			binding,
