@@ -1,0 +1,51 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "See live Work counts, blockers and epic waves.",
+	"capabilities": [],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"labels": {
+				"title": "Work progress",
+				"area": "Area",
+				"reload": "Reload",
+				"loading": "Reading live Work…",
+				"unavailable": "Could not read live Work. Reload to try again.",
+				"partial": "Work Map covers part of the open Work. Counts marked + may be higher.",
+				"total": "Total",
+				"open": "Open",
+				"moving": "Moving",
+				"stuck": "Stuck",
+				"landedUnverified": "Landed, awaiting check",
+				"waitingOnPerson": "Waiting on a person",
+				"waves": "Wave timeline",
+				"work": "Work",
+				"start": "First Attempt (UTC)",
+				"end": "Closed (UTC)",
+				"blockers": "Blocked by",
+				"outside": "Work outside this project",
+				"attention": "Needs attention",
+				"ongoing": "Still open",
+				"unrecorded": "No date recorded",
+				"empty": "None",
+				"linkFailed": "Could not open the Work Item."
+			},
+			"signals": {
+				"stalled": "Stalled",
+				"held": "Held",
+				"waiting_for_approval": "Awaiting approval",
+				"waiting_on_person": "Waiting on a person"
+			}
+		}
+	},
+	"operations": [
+		{
+			"name": "progress",
+			"description": "Read live counts, active dependency edges and recorded wave dates from the configured Work scope.",
+			"input": { "type": "object", "additionalProperties": false },
+			"effect": "read"
+		}
+	],
+	"resourceGrants": []
+}

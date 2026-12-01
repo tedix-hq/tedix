@@ -40,7 +40,12 @@ export const WORK_MAP_ITEM_LIMIT = 500;
 
 export async function readWorkMapSnapshot(
 	db: DbQueryClient,
-	p: { orgId: string; now: string; excludeProjectId?: string },
+	p: {
+		orgId: string;
+		now: string;
+		excludeProjectId?: string;
+		preferProjectId?: string;
+	},
 ) {
 	const workItems = coreTable(db, d1WorkItems);
 	const projects = coreTable(db, d1Projects);
@@ -130,7 +135,14 @@ export async function readWorkMapSnapshot(
 					outsideExcludedProject,
 				),
 			)
-			.orderBy(desc(workItems.createdAt))
+			.orderBy(
+				...(p.preferProjectId
+					? [
+							sql`case when ${workItems.projectId} = ${p.preferProjectId} then 0 else 1 end`,
+						]
+					: []),
+				desc(workItems.createdAt),
+			)
 			.limit(WORK_MAP_ITEM_LIMIT + 1),
 		db
 			.select({

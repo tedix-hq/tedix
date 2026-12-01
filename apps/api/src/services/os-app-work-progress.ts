@@ -1,0 +1,105 @@
+import { listLiveWorkAttemptHolders } from "@tedix/db/queries/work-items/attempts";
+import { readWorkMapSnapshot } from "@tedix/db/queries/work-items/map";
+import { readWorkProgress } from "@tedix/db/queries/work-items/progress";
+import { requireOrgId } from "../rpc/org-scope";
+import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
+import { excludedAgentReviewProjectId } from "./agent-review-access";
+import { buildWorkMap } from "./work-map";
+
+const STUCK = new Set(["stalled", "held", "waiting_for_approval"]);
+const WAVE_PREFIX = /^wave\s+\d+[a-z0-9]*\b/i;
+const waveOrder = new Intl.Collator("en", {
+	numeric: true,
+	sensitivity: "base",
+});
+
+export async function readWorkspaceWorkProgress(
+	context: BaseContext,
+	projectId: string,
+	epicId?: string,
+) {
+	const orgId = requireOrgId(context);
+	const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
+	if (excludeProjectId === projectId)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Work read is not permitted for this slot",
+		);
+
+	const now = Date.now();
+	const readAt = new Date(now).toISOString();
+	const [progress, snapshot, active] = await Promise.all([
+		readWorkProgress(context.db, { orgId, projectId, epicId }),
+		readWorkMapSnapshot(context.db, {
+			orgId,
+			now: readAt,
+			excludeProjectId,
+			preferProjectId: projectId,
+		}),
+		listLiveWorkAttemptHolders(context.db, { orgId }),
+	]);
+	if (!progress)
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			"Epic is unavailable in this project",
+		);
+
+	const map = buildWorkMap(snapshot, {
+		organizationId: orgId,
+		now,
+		stalledAfterHours: 12,
+	});
+	const byId = new Map(map.items.map((row) => [row.id, row]));
+	const blockedIds = new Set(progress.blockers.map((edge) => edge.blockedId));
+	const counts = {
+		total: progress.totals.reduce((total, row) => total + row.count, 0),
+		open: progress.openItems.length,
+		moving: 0,
+		stuck: 0,
+		landedUnverified: 0,
+		waitingOnPerson: 0,
+	};
+	let signalCoverage = 0;
+	const exceptions = [];
+	for (const item of progress.openItems) {
+		const mapped = byId.get(item.id);
+		if (mapped) signalCoverage++;
+		const signalKinds = mapped?.signals.map((signal) => signal.kind) ?? [];
+		const waitingOnPerson = signalKinds.includes("waiting_on_person");
+		const stuck =
+			blockedIds.has(item.id) || signalKinds.some((kind) => STUCK.has(kind));
+		if (active.has(item.id)) counts.moving++;
+		if (stuck) counts.stuck++;
+		if (item.landedUnverified) counts.landedUnverified++;
+		if (waitingOnPerson) counts.waitingOnPerson++;
+		if (waitingOnPerson || stuck || item.landedUnverified)
+			exceptions.push({
+				id: item.id,
+				title: item.title,
+				signalKinds: [
+					...new Set(
+						signalKinds.filter(
+							(kind) => STUCK.has(kind) || kind === "waiting_on_person",
+						),
+					),
+				],
+				landedUnverified: Boolean(item.landedUnverified),
+			});
+	}
+
+	const waves = progress.waves
+		.filter((wave) => WAVE_PREFIX.test(wave.title))
+		.sort(
+			(a, b) => waveOrder.compare(a.title, b.title) || a.id.localeCompare(b.id),
+		);
+
+	return {
+		epic: progress.epic ?? null,
+		readAt,
+		counts,
+		signalCoverage,
+		exceptions,
+		blockers: progress.blockers,
+		waves,
+	};
+}

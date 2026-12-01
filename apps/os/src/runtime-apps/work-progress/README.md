@@ -1,0 +1,32 @@
+# Work progress
+
+This read-only runtime app compares Work across an area's project, one epic, or
+the area projects linked to a workspace. Reload reads Work again. The app
+stores no data.
+
+Build the browser file from the checkout root with
+`bun build apps/os/src/runtime-apps/work-progress/client.tsx --target browser --format esm --production --define 'import.meta.env.DEV=false' --outfile /tmp/work-progress-client.js`.
+Install the output as `client.js` with the adjacent `server.js` and this
+README. The bundle includes the OS versions of Kumo and ECharts so the
+sandbox can draw without a network request.
+
+Start from the adjacent manifest. Set `config.settings.baseUrl` to the OS
+origin. Bind each project to an active workspace resource with provider
+`tedix` and resource type `project`. Add one `work.read` resource grant per
+slot used by the copy.
+
+- For an area, set `settings.projectId` and `settings.slot` to its binding.
+- For an epic, add `settings.epicId` to the project copy's settings. The epic
+  must belong to the bound project, and the view counts its linked Work in
+  that project.
+- For the overview, set `settings.areas` to an array of
+  `{name, projectId, slot}` entries for the workspace's linked areas. Remove
+  the single-scope settings from that copy.
+
+Open counts include proposed and accepted Work. Moving uses the live Attempt
+holders from the Work CLI projection. Stuck, moving, waiting and landed
+counts can overlap. Stuck combines active blocking edges with Work Map's
+stalled, held and awaiting approval signals. A plus sign marks a count from
+partial Work Map coverage. Dependency labels link to Work inside the bound
+project. Dates come from the first recorded Attempt and closure. An open
+wave's bar extends to the last read time.

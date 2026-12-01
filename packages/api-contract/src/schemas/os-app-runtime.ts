@@ -407,12 +407,21 @@ export const AppRuntimeSkillReadSchema = z.discriminatedUnion("view", [
 ]);
 
 /** Page through the Work board of the project bound to the granted slot. */
-export const AppRuntimeWorkReadSchema = z.strictObject({
+const AppRuntimeWorkPageSchema = z.strictObject({
 	limit: z.number().int().min(1).max(50).default(50),
 	offset: z.number().int().min(0).max(10000).default(0),
 	/** Optional guard: when given it must be the bound project. */
 	projectId: z.string().min(1).max(200).optional(),
 });
+
+export const AppRuntimeWorkReadSchema = z.union([
+	AppRuntimeWorkPageSchema,
+	z.strictObject({
+		view: z.literal("progress"),
+		projectId: z.uuid(),
+		epicId: z.uuid().optional(),
+	}),
+]);
 
 /** Hex SHA-256 of an app revision's stored files; equal files share it. */
 export const AppRuntimeFilesSha256Schema = z.string().regex(/^[a-f0-9]{64}$/);

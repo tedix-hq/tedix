@@ -42,7 +42,21 @@ import { osCollaborationProcedures } from "./os-workspace-collaboration";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { projects } from "@tedix/db/schema/projects";
-import { workAttempts, workItems } from "@tedix/db/schema/work-items";
+import {
+	workAttempts,
+	workEvents,
+	workItemComments,
+	workItemRelations,
+	workItems,
+} from "@tedix/db/schema/work-items";
+import {
+	workCaseItems,
+	workCases,
+	workInteractions,
+	workResourceReservations,
+} from "@tedix/db/schema/work-factory";
+import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
+import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
 	osWorkspaceAccessEdges,
@@ -210,7 +224,7 @@ async function fixture(manifestOverrides: Record<string, unknown> = {}) {
 		sub: "user-1",
 	});
 	const client = createRouterClient(router, { context });
-	return { db, env, router, context, client, fetch, validateFetch };
+	return { db, env, router, context, client, fetch, validateFetch, sqlite };
 }
 
 describe("workspace app operation discovery and invocation", () => {
@@ -3146,6 +3160,114 @@ describe("workspace app live Work board reads", () => {
 			},
 		);
 		expect(await f.db.select().from(osGadgetExecutions)).toHaveLength(0);
+	});
+
+	it("reads epic progress only within the granted project and reports live dependencies", async () => {
+		const f = await boardFixture();
+		f.sqlite.exec(
+			schemaDdl(
+				workCases,
+				workCaseItems,
+				workEvents,
+				workItemComments,
+				workItemRelations,
+				workInteractions,
+				workResourceReservations,
+				dispatcherHealthReports,
+				tediObjectives,
+			),
+		);
+		const epicId = crypto.randomUUID();
+		const earlier = crypto.randomUUID();
+		const at = "2026-10-01T00:00:00.000Z";
+		await f.db.insert(workCases).values({
+			id: epicId,
+			orgId: "org-1",
+			projectId,
+			title: "Test epic",
+			kind: "delivery",
+			accountableOwnerType: "user",
+			accountableOwnerId: "user-1",
+			openedAt: at,
+			createdAt: at,
+			updatedAt: at,
+		});
+		await f.db.insert(workItems).values({
+			id: earlier,
+			orgId: "org-1",
+			projectId,
+			title: "Wave 3C2",
+			disposition: "accepted",
+			workKind: "coding",
+			createdAt: at,
+			updatedAt: at,
+		});
+		await f.db
+			.update(workItems)
+			.set({ title: "Wave 3C10" })
+			.where(eq(workItems.id, boardItem));
+		await f.db.insert(workCaseItems).values(
+			[earlier, boardItem, otherItem].map((workItemId) => ({
+				id: crypto.randomUUID(),
+				orgId: "org-1",
+				caseId: epicId,
+				workItemId,
+				discoveredAt: at,
+			})),
+		);
+		await f.db.insert(workItemRelations).values({
+			id: crypto.randomUUID(),
+			orgId: "org-1",
+			fromWorkItemId: earlier,
+			toWorkItemId: boardItem,
+			relationType: "blocks",
+			createdAt: at,
+		});
+		await f.db.insert(workAttempts).values({
+			id: crypto.randomUUID(),
+			orgId: "org-1",
+			workItemId: earlier,
+			executorType: "human",
+			executorId: "user-1",
+			attemptNumber: 1,
+			startedAt: at,
+			heartbeatAt: at,
+		});
+		await f.db.insert(workAttempts).values({
+			id: crypto.randomUUID(),
+			orgId: "org-1",
+			workItemId: boardItem,
+			executorType: "human",
+			executorId: "user-1",
+			attemptNumber: 1,
+			startedAt: at,
+			heartbeatAt: at,
+			finishedAt: at,
+			runtimeState: "finished",
+			outcome: "landed_unverified",
+			metadata: { settlement: { mode: "commit" } },
+		});
+
+		const { session } = await f.reader.open(scope);
+		const args = { view: "progress", projectId, epicId };
+		const result = await f.internal.capability(request(session, "board", args));
+		expect(result).toMatchObject({
+			epic: { id: epicId },
+			counts: { total: 2, open: 2, moving: 1, landedUnverified: 1 },
+			signalCoverage: 2,
+			waves: [
+				{ id: earlier, startedAt: at },
+				{ id: boardItem, startedAt: at },
+			],
+			blockers: [
+				{ blockedId: boardItem, blockerId: earlier, blockerTitle: "Wave 3C2" },
+			],
+		});
+		await expect(
+			f.internal.capability(
+				request(session, "board", { ...args, projectId: otherProjectId }),
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 });
 

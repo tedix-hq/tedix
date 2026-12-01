@@ -8,6 +8,7 @@ import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executi
 
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { readWorkspaceWorkProgress } from "./os-app-work-progress";
 
 /**
  * Read the live Work board of the Tedix project bound to a granted slot. The
@@ -48,18 +49,45 @@ export async function readWorkspaceAppWork(
 			ErrorCodes.FORBIDDEN,
 			"Work read is not permitted for this slot",
 		);
-	const { listCliProjectionProcedure } =
-		await import("../rpc/routers/work-items/creation-reads");
-	const page = await call(
-		listCliProjectionProcedure,
-		{
-			view: "board",
-			projectId: project.id,
-			limit: args.limit,
-			offset: args.offset,
-		},
-		{ context },
-	);
+	const projectSummary = { id: project.id, name: project.name };
+	let result;
+	let receipt;
+	if ("view" in args) {
+		const progress = await readWorkspaceWorkProgress(
+			context,
+			project.id,
+			args.epicId,
+		);
+		result = { project: projectSummary, ...progress };
+		receipt = {
+			toolId: "read_work_progress",
+			epicId: args.epicId,
+			output: progress.counts,
+		};
+	} else {
+		const { listCliProjectionProcedure } =
+			await import("../rpc/routers/work-items/creation-reads");
+		const page = await call(
+			listCliProjectionProcedure,
+			{
+				view: "board",
+				projectId: project.id,
+				limit: args.limit,
+				offset: args.offset,
+			},
+			{ context },
+		);
+		result = {
+			project: projectSummary,
+			rows: page.data,
+			pagination: page.pagination,
+		};
+		receipt = {
+			toolId: "list_work_item_cli_rows",
+			epicId: undefined,
+			output: { rows: page.data.length, total: page.pagination.total },
+		};
+	}
 	await createOsGadgetExecution(coreQueryDb(context.env), {
 		id: crypto.randomUUID(),
 		organizationId: resource.organizationId,
@@ -72,7 +100,8 @@ export async function readWorkspaceAppWork(
 		input: JSON.stringify({
 			kind: "connection_observation",
 			appSlug: "tedix-work",
-			toolId: "list_work_item_cli_rows",
+			toolId: receipt.toolId,
+			epicId: receipt.epicId,
 			slot: resource.slot,
 			providerId: resource.providerId,
 			resourceType: resource.resourceType,
@@ -86,10 +115,7 @@ export async function readWorkspaceAppWork(
 			wouldDeny: false,
 			containsRestrictedData: false,
 		}),
-		output: JSON.stringify({
-			rows: page.data.length,
-			total: page.pagination.total,
-		}),
+		output: JSON.stringify(receipt.output),
 		grantedCapabilities: JSON.stringify(["work.read"]),
 		policyDecision: JSON.stringify({
 			allowed: true,
@@ -99,9 +125,5 @@ export async function readWorkspaceAppWork(
 		createdById: actingUserId,
 		runtimeEnvironment: context.env.ENVIRONMENT,
 	});
-	return JsonValueSchema.parse({
-		project: { id: project.id, name: project.name },
-		rows: page.data,
-		pagination: page.pagination,
-	});
+	return JsonValueSchema.parse(result);
 }
