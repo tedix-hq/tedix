@@ -405,7 +405,7 @@ function githubRequest(path: string, token: string) {
 			Accept: "application/vnd.github+json",
 			"User-Agent": "Tedix-Sites",
 		},
-		redirect: "error",
+		redirect: "manual",
 		signal: AbortSignal.timeout(10_000),
 	});
 }
