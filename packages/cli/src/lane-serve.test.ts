@@ -1532,6 +1532,32 @@ describe("dispatcher admission", () => {
 		await f.dispatcher.drain();
 	});
 
+	it("retains the configured thread-host model when a check is assigned its previous lane", () => {
+		const f = fixture();
+		const policy = structuredClone(testRoutingPolicy);
+		for (const rule of policy.rules)
+			rule.routes.unshift({
+				executor: "thread-host",
+				model: "primary/example",
+			});
+		f.dispatcher["availability"]["thread-host"] = {
+			available: true,
+			threadHost: {
+				environmentId: "example",
+				capabilities: [],
+				providers: [{ id: "primary", available: true, headroom: () => 90 }],
+			},
+		};
+		const work = {
+			...item(),
+			metadata: { executor: "thread-host", reviewExcludedLane: "thread-host" },
+		};
+		expect(f.dispatcher["route"](work, "thread-host", policy)).toMatchObject({
+			executor: "thread-host",
+			model: "primary/example",
+		});
+	});
+
 	it("prepares every ready start without waiting for another preparation to finish", async () => {
 		const f = fixture();
 		for (let n = 4; n <= 12; n++) f.items.push(item(n));
@@ -1550,6 +1576,18 @@ describe("dispatcher admission", () => {
 		await dispatcher.tick();
 		await until(() => began.length === f.items.length, 1000);
 		expect(f.releases).toHaveLength(0);
+		const reads = f.events.filter(
+			(event) => event.verb === "dispatch-get",
+		).length;
+		await dispatcher.tick();
+		expect(
+			f.events.filter((event) => event.verb === "dispatch-get").length,
+		).toBe(reads);
+		expect(
+			readFileSync(join(f.dir, "dispatcher.log"), "utf8")
+				.split("\n")
+				.filter((line) => line.includes('"event":"routed"')),
+		).toHaveLength(f.items.length);
 		// A direct request during preparation must not create another start.
 		await dispatcher.startRequested(f.items[3]!.id);
 		open();

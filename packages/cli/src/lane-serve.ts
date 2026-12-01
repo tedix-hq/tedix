@@ -7241,7 +7241,9 @@ export class LaneDispatcher {
 		const metadata = item.metadata ?? {};
 		const excludedLane = metadata.reviewExcludedLane;
 		const reviewPolicy =
-			typeof excludedLane === "string" && excludedLane !== "any-local"
+			typeof excludedLane === "string" &&
+			excludedLane !== "any-local" &&
+			excludedLane !== executor
 				? {
 						...policy,
 						rules: policy.rules.map((rule) => {
