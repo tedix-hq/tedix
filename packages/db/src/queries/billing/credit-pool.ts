@@ -340,13 +340,14 @@ export function buildCreditPoolSelect(
 			tediCap: sql<number | null>`(${cap(tediCap, "tedi", tediId)})`.as(
 				"tedi_cap",
 			),
-			memberCap: sql<
-				number | null
-			>`CASE WHEN ${userId} IS NULL OR ${memberBaseCap} IS NULL
+			// userId is known here; a bare `$n IS NULL` has no type on Postgres
+			// ("could not determine data type of parameter").
+			memberCap: (userId === null
+				? sql<number | null>`CAST(NULL AS bigint)`
+				: sql<number | null>`CASE WHEN ${memberBaseCap} IS NULL
 					THEN NULL
-					ELSE ${memberBaseCap} + COALESCE((${memberTopUpCredits}), 0) END`.as(
-				"member_cap",
-			),
+					ELSE ${memberBaseCap} + COALESCE((${memberTopUpCredits}), 0) END`
+			).as("member_cap"),
 		})
 		.from(account)
 		.innerJoin(plan, eq(plan.id, account.planVersionId))
