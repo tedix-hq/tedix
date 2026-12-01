@@ -4,6 +4,7 @@ import { ToolHandler, type ToolExecutionContext } from "./handler";
 import {
 	buildCredentialErrorData,
 	buildCredentialErrorMessage,
+	buildCredentialRecovery,
 } from "./handler-connection-credentials";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
@@ -124,12 +125,44 @@ describe("unconfigured MCP capabilities", () => {
 		},
 	);
 
+	it("offers the consent URL again when the stored credential needs reauth", () => {
+		const result = buildCredentialErrorData(
+			{ token: null, status: 422 },
+			selection,
+		);
+		expect(result.capability?.state).toBe("needs_reauth");
+		expect(result.capability?.setupUrl).toContain(
+			"/account/connections?connect=fictional-mail",
+		);
+		expect(result.error).toContain("Reconnect fictional-mail");
+		expect(result.error).toContain(
+			"Set up: /account/connections?connect=fictional-mail",
+		);
+	});
+
+	it.each([404, 422] as const)(
+		"offers the named account continuation for status %s",
+		(status) => {
+			expect(
+				buildCredentialRecovery({ token: null, status }, selection),
+			).toEqual({
+				providerId: selection.providerId,
+				connectionInstanceId: selection.connectionInstanceId,
+				scope: "user",
+				scopes: selection.scopes,
+			});
+		},
+	);
+
 	it.each([undefined, 401, 403, 409, 429, 500, 503])(
 		"does not report lookup failure %s as unconfigured",
 		(status) => {
 			expect(
 				buildCredentialErrorData({ token: null, status }, selection),
 			).not.toHaveProperty("capability");
+			expect(
+				buildCredentialRecovery({ token: null, status }, selection),
+			).toBeUndefined();
 		},
 	);
 

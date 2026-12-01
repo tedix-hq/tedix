@@ -27,7 +27,6 @@ import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
 import { auditConnectionAccountUse } from "./connection-account-audit";
 import {
 	buildCredentialErrorData,
-	buildCredentialErrorMessage,
 	buildCredentialRecovery,
 	connectionCredentialReceipt,
 	type ForwardedConnectionCredential,
@@ -234,8 +233,20 @@ export async function executeExternalTransport(
 		);
 		if (!credentialResult.token)
 			return {
-				data: { error: buildCredentialErrorMessage(credentialResult) },
-				status: 401,
+				data: buildCredentialErrorData(credentialResult, {
+					providerId: delegation.connectionProviderId,
+					scope: "tenant",
+					scopes: delegation.connectionScopes,
+				}),
+				status: credentialResult.status === 403 ? 403 : 401,
+				...(credentialResult.status === 404
+					? { credentialMissing: true as const }
+					: {}),
+				connectionRecovery: buildCredentialRecovery(credentialResult, {
+					providerId: delegation.connectionProviderId,
+					scope: "tenant",
+					scopes: delegation.connectionScopes,
+				}),
 			};
 		delegatedTransportToken = credentialResult.token;
 		forwardedCredential = {

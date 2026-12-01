@@ -83,7 +83,12 @@ export function connectionCredentialReceipt(
 	};
 }
 
-/** Only an exact account lookup that proved absence can offer continuation. */
+/**
+ * Only an exact account lookup that proved absence can offer continuation —
+ * a 404 (nothing on file) or a 422 (stored consent needs renewal). The
+ * credential-resolution RPC answers 422 only for `reconnectNeeded`, which is
+ * the same "reconnect this account" continuation.
+ */
 export function buildCredentialRecovery(
 	result: CredentialFetchResult,
 	selection: {
@@ -93,7 +98,8 @@ export function buildCredentialRecovery(
 		scopes?: string[];
 	},
 ): ConnectionRecovery | undefined {
-	if (result.status !== 404 || result.token) return undefined;
+	if (result.token || (result.status !== 404 && result.status !== 422))
+		return undefined;
 	return (
 		readConnectionRecovery({ ...selection, scopes: selection.scopes ?? [] }) ??
 		undefined
@@ -129,7 +135,13 @@ export function buildCredentialErrorMessage(
 	return genericMessage;
 }
 
-/** Missing credentials expose the same capability/setup shape as Connections. */
+/**
+ * A refused call for a missing account or missing provider scope carries the
+ * exact connect/consent URL — the same setup link `get_connections_overview`
+ * exposes. The credential-resolution RPC answers 422 only when a stored
+ * credential needs renewed consent (`reconnectNeeded`), so it maps to
+ * `needs_reauth` rather than a generic lookup failure.
+ */
 export function buildCredentialErrorData(
 	result: CredentialFetchResult,
 	selection: {
@@ -140,8 +152,12 @@ export function buildCredentialErrorData(
 		scopes?: string[];
 	},
 ) {
-	const error = buildCredentialErrorMessage(result);
-	if (result.status !== 404 || result.token) return { error };
+	const reconnectNeeded = !result.token && result.status === 422;
+	const error = reconnectNeeded
+		? `Reconnect ${selection.providerId} in Settings → Connections.`
+		: buildCredentialErrorMessage(result);
+	if (result.token || (result.status !== 404 && !reconnectNeeded))
+		return { error };
 	const scopes = selection.scopes ?? [];
 	const setupUrl = buildConnectionSetupUrl({
 		...selection,
@@ -157,7 +173,7 @@ export function buildCredentialErrorData(
 		capability: {
 			id: selection.providerId,
 			label: "Required access",
-			state: "not_configured",
+			state: reconnectNeeded ? "needs_reauth" : "not_configured",
 			requiredScopes: scopes,
 			verified: true,
 			setupUrl,

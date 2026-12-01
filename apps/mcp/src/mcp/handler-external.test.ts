@@ -1287,6 +1287,69 @@ describe("external embedded delegation dispatch", () => {
 		expect(apiFetch).toHaveBeenCalledTimes(1);
 		expect(globalThis.fetch).not.toHaveBeenCalled();
 	});
+	it("returns the connect URL when the delegated org credential is missing", async () => {
+		const config = {
+			transport: "external",
+			method: "GET",
+			baseUrl: "https://provider.example/api",
+			endpoint: "orders",
+			_sourceAppId: "source",
+			auth: { type: "connection", connectionId: "delegation-test-provider" },
+		};
+		const apiFetch = vi.fn(
+			async (input: RequestInfo | URL, init?: RequestInit) => {
+				const request =
+					input instanceof Request ? input : new Request(input, init);
+				if (request.url.includes("resolveEmbeddedHostDelegation")) {
+					return Response.json({
+						json: {
+							token: "provider-assertion",
+							providerOrganizationId: "provider-org",
+							connectionProviderId: "source-connection",
+							connectionScopes: ["orders:read"],
+							authHeader: "Authorization",
+							authTemplate: "{token}",
+							audience: "https://provider.example",
+							expiresAt: Date.now() / 1000 + 60,
+						},
+					});
+				}
+				expect(request.url).toContain("connections/fetchOrgToken");
+				return Response.json({}, { status: 404 });
+			},
+		);
+		globalThis.fetch = vi.fn();
+		const result = await new ToolHandler().execute(
+			{},
+			{
+				...ctx(config),
+				env: {
+					API_SERVICE: { fetch: apiFetch },
+				} as unknown as CloudflareEnv,
+				callable: "acme_staging.orders_detail",
+				callerIdentity: {
+					authType: "tedi",
+					tediId: "worker",
+					organizationId: "customer",
+				},
+				requestMeta: { "tedix/embedded-session": "private-browser-token" },
+			},
+		);
+		expect(result.status).toBe(401);
+		expect(result.data).toMatchObject({
+			error: expect.stringContaining(
+				"Set up: /admin/connections?connect=source-connection",
+			),
+			capability: {
+				state: "not_configured",
+				setupUrl: expect.stringContaining(
+					"/admin/connections?connect=source-connection",
+				),
+			},
+		});
+		expect(result.credentialMissing).toBe(true);
+		expect(globalThis.fetch).not.toHaveBeenCalled();
+	});
 
 	it("refuses a foreign caller without the embedded session before any credential lookup", async () => {
 		const config = {
