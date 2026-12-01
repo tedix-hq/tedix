@@ -53,12 +53,23 @@ describe("Usage and Billing access", () => {
 		const value = overview();
 		const userId = "abcdef01-0000-4000-8000-000000000001";
 		value.credits.members = [
-			{ userId, name: userId, usedCredits: 1234, monthlyCapCredits: 2000 },
+			{
+				userId,
+				name: userId,
+				usedCredits: 1234,
+				monthlyCapCredits: 2000,
+				usesDefaultCap: false,
+				topUpCredits: 0,
+				topUps: [],
+			},
 			{
 				userId: "unused-fixture",
 				name: "Unused member",
 				usedCredits: 0,
 				monthlyCapCredits: null,
+				usesDefaultCap: false,
+				topUpCredits: 0,
+				topUps: [],
 			},
 		];
 		const body = render(["billing:read"], value);

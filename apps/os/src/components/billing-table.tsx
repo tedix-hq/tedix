@@ -67,6 +67,12 @@ export type BillingSubjectRow = {
 	name: string;
 	usedCredits: number;
 	monthlyCapCredits: number | null;
+	/** Members only: the cap comes from the org default, not an explicit row. */
+	usesDefaultCap?: boolean;
+	/** Members only: admin-granted extra credits this period. */
+	topUpCredits?: number;
+	/** Members only: this period's top-up grants, oldest first. */
+	topUps?: CreditUsage["members"][number]["topUps"];
 };
 
 function subjectName(name: string, id: string, label: string) {

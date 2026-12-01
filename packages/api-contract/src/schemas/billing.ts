@@ -348,6 +348,15 @@ export const CreditNoticeSchema = z.object({
 	reachedAt: z.string(),
 });
 
+/** One admin top-up granted to a member this period. */
+export const MemberCreditTopUpSchema = z.object({
+	credits: CreditCountSchema,
+	grantedBy: z.string(),
+	reason: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type MemberCreditTopUp = z.infer<typeof MemberCreditTopUpSchema>;
+
 /** One plan usage meter: included allowance, used units, credits charged. */
 export const BillingMeterSchema = z.object({
 	id: z.enum(["tool_runs", "background_work", "storage"]),
@@ -390,12 +399,23 @@ export const BillingCreditsSchema = z.object({
 			monthlyCapCredits: CreditCountSchema.nullable(),
 		}),
 	),
+	/**
+	 * Default monthly cap applied to members without an explicit cap row;
+	 * null leaves uncapped members uncapped.
+	 */
+	defaultMemberCapCredits: CreditCountSchema.nullable(),
 	members: z.array(
 		z.object({
 			userId: z.string(),
 			name: z.string(),
 			usedCredits: CreditCountSchema,
+			/** The configured cap: the member's own or the default they use. */
 			monthlyCapCredits: CreditCountSchema.nullable(),
+			/** True when `monthlyCapCredits` comes from the default member cap. */
+			usesDefaultCap: z.boolean(),
+			/** Admin top-ups this period; the effective cap adds these. */
+			topUpCredits: CreditCountSchema,
+			topUps: z.array(MemberCreditTopUpSchema),
 		}),
 	),
 });
@@ -454,9 +474,27 @@ export const SetCreditCapsInputSchema = z
 			)
 			.max(200)
 			.optional(),
+		/**
+		 * Default monthly cap for members without an explicit cap row.
+		 * Omitted leaves the current value; null clears it.
+		 */
+		defaultMemberCapCredits: CreditCapInputSchema.optional(),
 	})
 	.strict();
 export type SetCreditCapsInput = z.infer<typeof SetCreditCapsInputSchema>;
+
+export const TopUpMemberCreditsInputSchema = z
+	.object({
+		/** The member's sign-in subject, as listed under members[].userId. */
+		userId: z.string().min(1).max(200),
+		credits: z.number().int().positive().max(100_000_000),
+		reason: z.string().max(500).optional(),
+		idempotencyKey: z.string().min(8).max(300),
+	})
+	.strict();
+export type TopUpMemberCreditsInput = z.infer<
+	typeof TopUpMemberCreditsInputSchema
+>;
 
 export const SetPayAsYouGoInputSchema = z
 	.object({

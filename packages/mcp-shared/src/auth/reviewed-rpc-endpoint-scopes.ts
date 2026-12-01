@@ -190,6 +190,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"billing/setCreditCaps": "platform:admin",
 	"billing/setPayAsYouGo": "platform:admin",
 	"billing/setServiceCreditControls": "platform:admin",
+	"billing/topUpMember": "platform:admin",
 	"browser/capturePage": "mcp:content.write",
 	"browser/extractContent": "mcp:content.write",
 	"browser/extractJson": "mcp:content.write",

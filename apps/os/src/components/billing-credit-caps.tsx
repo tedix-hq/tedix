@@ -33,6 +33,7 @@ import {
 	formatCredits,
 	parseCreditCap,
 } from "@/lib/billing-credits";
+import { formatCount } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { billingOverviewQueryOptions } from "@/lib/os-query-options";
 
@@ -45,6 +46,7 @@ export function BillingCreditCaps({ credits }: { credits: CreditUsage }) {
 	const rows = billingSubjectRows(credits, group)
 		.filter(({ name }) => name.toLowerCase().includes(searchTerm))
 		.sort((a, b) => a.name.localeCompare(b.name));
+	const maxCap = credits.includedCredits + credits.topUpCredits;
 
 	return (
 		<BillingCard
@@ -78,6 +80,12 @@ export function BillingCreditCaps({ credits }: { credits: CreditUsage }) {
 					value={search}
 					onChange={(event) => setSearch(event.target.value)}
 				/>
+				{group === "members" && (
+					<EditDefaultMemberCap
+						defaultCap={credits.defaultMemberCapCredits}
+						maxCap={maxCap}
+					/>
+				)}
 			</div>
 			<BillingTable
 				key={JSON.stringify([group, searchTerm])}
@@ -93,20 +101,24 @@ export function BillingCreditCaps({ credits }: { credits: CreditUsage }) {
 					},
 					{
 						header: "Monthly cap",
-						accessor: (row) =>
-							row.monthlyCapCredits === null
-								? "No cap"
-								: formatCredits(row.monthlyCapCredits),
+						accessor: (row) => {
+							if (row.monthlyCapCredits === null) return "No cap";
+							const suffix = row.usesDefaultCap ? " (default)" : "";
+							const topUp =
+								(row.topUpCredits ?? 0) > 0
+									? ` +${formatCount(row.topUpCredits ?? 0)} top-up`
+									: "";
+							return `${formatCredits(row.monthlyCapCredits)}${topUp}${suffix}`;
+						},
 						align: "right",
 					},
 					{
 						header: "Actions",
 						accessor: (row) => (
-							<EditCap
-								row={row}
-								group={group}
-								maxCap={credits.includedCredits + credits.topUpCredits}
-							/>
+							<span className="inline-flex items-center gap-1">
+								<EditCap row={row} group={group} maxCap={maxCap} />
+								{group === "members" && <TopUpMember row={row} />}
+							</span>
 						),
 						align: "right",
 					},
@@ -215,6 +227,213 @@ function EditCap({
 							loading={mutation.isPending}
 						>
 							Save cap
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+/** The default cap members without their own cap row fall under. */
+function EditDefaultMemberCap({
+	defaultCap,
+	maxCap,
+}: {
+	defaultCap: number | null;
+	maxCap: number;
+}) {
+	const [open, setOpen] = useState(false);
+	const [value, setValue] = useState("");
+	const inputId = useId();
+	const queryClient = useQueryClient();
+	const parsed = parseCreditCap(value, maxCap);
+	const dirty = parsed.ok && parsed.monthlyCapCredits !== defaultCap;
+	const mutation = useMutation({
+		mutationFn: (defaultMemberCapCredits: number | null) =>
+			osApi.billing.setCreditCaps({ defaultMemberCapCredits }),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({
+				queryKey: billingOverviewQueryOptions().queryKey,
+			});
+			setOpen(false);
+		},
+	});
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (mutation.isPending) return;
+				if (next) {
+					setValue(defaultCap === null ? "" : String(defaultCap));
+					mutation.reset();
+				}
+				setOpen(next);
+			}}
+		>
+			<DialogTrigger render={<Button variant="outline" size="sm" />}>
+				{defaultCap === null
+					? "Set default member cap"
+					: `Default cap: ${formatCount(defaultCap)}`}
+			</DialogTrigger>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Default member cap</DialogTitle>
+					<DialogDescription>
+						Applies to every member without their own cap. Leave empty for no
+						default.
+					</DialogDescription>
+				</DialogHeader>
+				<form
+					className="grid gap-3"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (dirty && !mutation.isPending)
+							mutation.mutate(parsed.monthlyCapCredits);
+					}}
+				>
+					<Label htmlFor={inputId}>Monthly cap (credits)</Label>
+					<Input
+						id={inputId}
+						type="number"
+						inputMode="numeric"
+						min={0}
+						step={1}
+						placeholder="No default cap"
+						value={value}
+						aria-invalid={!parsed.ok}
+						disabled={mutation.isPending}
+						onChange={(event) => setValue(event.target.value)}
+					/>
+					{!parsed.ok && <Text tone="error">{parsed.message}</Text>}
+					{mutation.isError && (
+						<Text tone="error">
+							{errorMessage(
+								mutation.error,
+								"The default cap could not be saved",
+							)}
+						</Text>
+					)}
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={mutation.isPending}
+							onClick={() => setOpen(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							disabled={!dirty || mutation.isPending}
+							loading={mutation.isPending}
+						>
+							Save default
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+/** Grant extra credits to one member for the rest of this month. */
+function TopUpMember({ row }: { row: BillingSubjectRow }) {
+	const [open, setOpen] = useState(false);
+	const [value, setValue] = useState("");
+	const inputId = useId();
+	const queryClient = useQueryClient();
+	const trimmed = value.trim();
+	const credits = Number(trimmed);
+	const valid = trimmed !== "" && Number.isInteger(credits) && credits > 0;
+	const mutation = useMutation({
+		mutationFn: (amount: number) =>
+			osApi.billing.topUpMember({
+				userId: row.id,
+				credits: amount,
+				idempotencyKey: crypto.randomUUID(),
+			}),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({
+				queryKey: billingOverviewQueryOptions().queryKey,
+			});
+			setOpen(false);
+		},
+	});
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (mutation.isPending) return;
+				if (next) {
+					setValue("");
+					mutation.reset();
+				}
+				setOpen(next);
+			}}
+		>
+			<DialogTrigger
+				render={<Button variant="ghost" aria-label={`Top up ${row.name}`} />}
+			>
+				Top up
+			</DialogTrigger>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Top up {row.name}</DialogTitle>
+					<DialogDescription>
+						Adds credits on top of their monthly cap for the rest of this
+						billing period. The grant is recorded with who made it.
+					</DialogDescription>
+				</DialogHeader>
+				<form
+					className="grid gap-3"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (valid && !mutation.isPending) mutation.mutate(credits);
+					}}
+				>
+					<Label htmlFor={inputId}>Extra credits</Label>
+					<Input
+						id={inputId}
+						type="number"
+						inputMode="numeric"
+						min={1}
+						step={1}
+						placeholder="Credits to add"
+						value={value}
+						aria-invalid={!valid}
+						disabled={mutation.isPending}
+						onChange={(event) => setValue(event.target.value)}
+					/>
+					{(row.topUpCredits ?? 0) > 0 && (
+						<Text>
+							Already topped up this month:{" "}
+							{formatCredits(row.topUpCredits ?? 0)}.
+						</Text>
+					)}
+					{!valid && trimmed !== "" && (
+						<Text tone="error">Enter a whole number of credits.</Text>
+					)}
+					{mutation.isError && (
+						<Text tone="error">
+							{errorMessage(mutation.error, "The top-up could not be saved")}
+						</Text>
+					)}
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={mutation.isPending}
+							onClick={() => setOpen(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							disabled={!valid || mutation.isPending}
+							loading={mutation.isPending}
+						>
+							Top up
 						</Button>
 					</DialogFooter>
 				</form>

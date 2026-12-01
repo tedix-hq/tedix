@@ -29,3 +29,28 @@ export function creditNoticeCopy(input: {
 			: `${subject}. At 100%, tedis and tool runs pause until the month resets. ${next}`;
 	return { subject, story };
 }
+
+/**
+ * What a member, or an admin watching them, reads when the member's monthly
+ * cap reaches 80% or 100%. `recipientIsSubject` picks "you" or the member's
+ * name.
+ */
+export function memberCreditNoticeCopy(input: {
+	threshold: CreditNoticeThreshold;
+	memberName?: string | null;
+	recipientIsSubject: boolean;
+	organizationName?: string | null;
+}): CreditNoticeCopy {
+	const who = input.recipientIsSubject
+		? "You have"
+		: `${input.memberName?.trim() || "A member"} has`;
+	const subject = `${who} used ${input.threshold}% of ${input.recipientIsSubject ? "your" : "their"} monthly member cap`;
+	const next = input.recipientIsSubject
+		? "An admin can top you up for the rest of the month."
+		: "Top them up or raise their cap to keep them working.";
+	const story =
+		input.threshold === 100
+			? `${subject}. Work ${input.recipientIsSubject ? "you start" : "they start"} now pauses until the month resets or an admin tops ${input.recipientIsSubject ? "you" : "them"} up. ${next}`
+			: `${subject}. At 100%, work ${input.recipientIsSubject ? "you start" : "they start"} pauses until the month resets or an admin tops ${input.recipientIsSubject ? "you" : "them"} up. ${next}`;
+	return { subject, story };
+}

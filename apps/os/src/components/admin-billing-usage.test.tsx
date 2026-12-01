@@ -39,6 +39,7 @@ function credits(): CreditUsage {
 		usedCredits: 12_600,
 		remainingIncludedCredits: 2_400,
 		topUpCredits: 5_000,
+		defaultMemberCapCredits: null,
 		breakdown: { ai: 10_900, toolRuns: 1_200, services: 500 },
 		meters: [],
 		notices: [{ threshold: 80, reachedAt: "2026-11-19T00:00:00.000Z" }],
@@ -63,6 +64,9 @@ function credits(): CreditUsage {
 				name: "Sam Rivera",
 				usedCredits: 1_500,
 				monthlyCapCredits: 1_500,
+				usesDefaultCap: false,
+				topUpCredits: 0,
+				topUps: [],
 			},
 		],
 	};

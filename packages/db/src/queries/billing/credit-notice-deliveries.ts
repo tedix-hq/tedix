@@ -19,6 +19,7 @@ import {
 	CREDIT_NOTICE_LINK_LABEL,
 	CREDIT_NOTICE_PATH,
 	creditNoticeCopy,
+	memberCreditNoticeCopy,
 } from "@tedix/api-contract/utils/credit-notice-copy";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
@@ -43,6 +44,7 @@ import {
 	billingAccounts as schemaBillingAccounts,
 	billingCreditNoticeDeliveries as schemaBillingCreditNoticeDeliveries,
 	billingCreditNotices as schemaBillingCreditNotices,
+	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
 } from "../../schema/billing";
 import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
 import { organizations as schemaOrganizations } from "../../schema/organizations";
@@ -64,6 +66,8 @@ export function creditNoticeDeliveryId(input: {
 	organizationId: string;
 	periodStart: string;
 	threshold: number;
+	/** The capped member's sign-in subject; '' for the organization's notice. */
+	subjectKey?: string;
 	channel: CreditNoticeDeliveryChannel;
 	recipientUserId: string;
 }): string {
@@ -72,6 +76,7 @@ export function creditNoticeDeliveryId(input: {
 		input.organizationId,
 		input.periodStart,
 		input.threshold,
+		...(input.subjectKey ? [input.subjectKey] : []),
 		input.channel,
 		input.recipientUserId,
 	].join(":");
@@ -108,6 +113,36 @@ export async function listCreditNoticeRecipients(
 		recipients.push({ userId: row.userId, email });
 	}
 	return recipients;
+}
+
+/**
+ * The member a member-cap notice is about: their canonical user id when the
+ * organization member row has one, else their sign-in subject.
+ */
+export async function getCreditNoticeSubjectRecipient(
+	db: DbQueryClient,
+	input: { organizationId: string; subjectKey: string },
+): Promise<{ userId: string; email: string; name: string | null } | null> {
+	const organizationMembers = coreTable(db, schemaOrganizationMembers);
+	const [row] = await db
+		.select({
+			userId: organizationMembers.userId,
+			descopeUserId: organizationMembers.descopeUserId,
+			email: organizationMembers.email,
+			name: organizationMembers.name,
+		})
+		.from(organizationMembers)
+		.where(
+			and(
+				eq(organizationMembers.organizationId, input.organizationId),
+				eq(organizationMembers.descopeUserId, input.subjectKey),
+				eq(organizationMembers.status, "active"),
+			),
+		)
+		.limit(1);
+	if (!row) return null;
+	const email = row.email.trim();
+	return { userId: row.userId ?? row.descopeUserId, email, name: row.name };
 }
 
 export interface PlanCreditNoticeDeliveriesResult {
@@ -212,6 +247,102 @@ export async function planCreditNoticeDeliveries(
 		await db.batch([stamp, ...inserts]);
 		result.queued += inserts.length;
 	}
+
+	// Member-cap notices: the capped member plus the billing admins.
+	const billingMemberCreditNotices = coreTable(
+		db,
+		schemaBillingMemberCreditNotices,
+	);
+	const memberNotices = await db
+		.select({
+			organizationId: billingMemberCreditNotices.organizationId,
+			periodStart: billingMemberCreditNotices.periodStart,
+			subjectKey: billingMemberCreditNotices.userId,
+			threshold: billingMemberCreditNotices.threshold,
+			accountPeriodStart: sql<string | null>`${billingAccounts.periodStart}`.as(
+				"member_account_period_start",
+			),
+			accountPeriodEnd: sql<string | null>`${billingAccounts.periodEnd}`.as(
+				"member_account_period_end",
+			),
+		})
+		.from(billingMemberCreditNotices)
+		.leftJoin(
+			billingAccounts,
+			eq(
+				billingAccounts.organizationId,
+				billingMemberCreditNotices.organizationId,
+			),
+		)
+		.where(isNull(billingMemberCreditNotices.deliveriesPlannedAt))
+		.orderBy(asc(billingMemberCreditNotices.reachedAt))
+		.limit(input.limit ?? 50);
+	result.notices += memberNotices.length;
+	for (const notice of memberNotices) {
+		const stamp = db
+			.update(billingMemberCreditNotices)
+			.set({ deliveriesPlannedAt: input.now })
+			.where(
+				and(
+					eq(billingMemberCreditNotices.organizationId, notice.organizationId),
+					eq(billingMemberCreditNotices.periodStart, notice.periodStart),
+					eq(billingMemberCreditNotices.userId, notice.subjectKey),
+					eq(billingMemberCreditNotices.threshold, notice.threshold),
+					isNull(billingMemberCreditNotices.deliveriesPlannedAt),
+				),
+			);
+		const current =
+			notice.accountPeriodStart === notice.periodStart &&
+			notice.accountPeriodEnd !== null &&
+			notice.accountPeriodEnd > input.now;
+		if (!current) {
+			await stamp;
+			result.stale++;
+			continue;
+		}
+		const member = await getCreditNoticeSubjectRecipient(db, {
+			organizationId: notice.organizationId,
+			subjectKey: notice.subjectKey,
+		});
+		const admins = await listCreditNoticeRecipients(db, notice.organizationId);
+		// The capped member hears about their own cap; when they are also an
+		// admin, their one row still uses the member copy.
+		const recipients = [
+			...(member ? [{ userId: member.userId, email: member.email }] : []),
+			...admins.filter((admin) => admin.userId !== member?.userId),
+		];
+		const inserts = recipients.flatMap((recipient) =>
+			CREDIT_NOTICE_DELIVERY_CHANNELS.map((channel) =>
+				db
+					.insert(billingCreditNoticeDeliveries)
+					.values({
+						id: creditNoticeDeliveryId({
+							organizationId: notice.organizationId,
+							periodStart: notice.periodStart,
+							threshold: notice.threshold,
+							subjectKey: notice.subjectKey,
+							channel,
+							recipientUserId: recipient.userId,
+						}),
+						organizationId: notice.organizationId,
+						periodStart: notice.periodStart,
+						threshold: notice.threshold,
+						subjectKey: notice.subjectKey,
+						channel,
+						recipientUserId: recipient.userId,
+						recipientEmail: recipient.email,
+						status: "pending",
+						nextAttemptAt: input.now,
+						createdAt: input.now,
+						updatedAt: input.now,
+					})
+					.onConflictDoNothing(),
+			),
+		);
+		// One batch: the rows and the stamp land together or not at all.
+		await db.batch([stamp, ...inserts]);
+		result.queued += inserts.length;
+	}
 	return result;
 }
 
@@ -219,6 +350,10 @@ export interface ClaimedCreditNoticeDelivery extends BillingCreditNoticeDelivery
 	threshold: CreditNoticeThreshold;
 	organizationName: string | null;
 	periodEnd: string;
+	/** Member-cap notice: the capped member's display name. */
+	memberLabel: string | null;
+	/** Member-cap notice: the delivery goes to the capped member themself. */
+	recipientIsSubject: boolean;
 }
 
 /** Rows that may be (re)sent now: pending, failed, or a lapsed lease. */
@@ -331,6 +466,41 @@ export async function claimCreditNoticeDeliveries(
 			.where(anyIds(db, billingAccounts.organizationId, chunk));
 		for (const row of rows) context.set(row.organizationId, row);
 	}
+
+	// Display context for member-cap notices: who the capped member is and
+	// which recipient is the member themself.
+	const memberContext = new Map<
+		string,
+		{ recipientUserId: string; label: string }
+	>();
+	const memberSubjects = leased.filter((row) => row.subjectKey !== "");
+	const organizationMembers = coreTable(db, schemaOrganizationMembers);
+	for (const chunk of chunkForBoundParams(memberSubjects, 50)) {
+		const rows = await db
+			.select({
+				organizationId: organizationMembers.organizationId,
+				descopeUserId: organizationMembers.descopeUserId,
+				userId: organizationMembers.userId,
+				name: organizationMembers.name,
+				email: organizationMembers.email,
+			})
+			.from(organizationMembers)
+			.where(
+				or(
+					...chunk.map((row) =>
+						and(
+							eq(organizationMembers.organizationId, row.organizationId),
+							eq(organizationMembers.descopeUserId, row.subjectKey),
+						),
+					),
+				),
+			);
+		for (const row of rows)
+			memberContext.set(`${row.organizationId}${row.descopeUserId}`, {
+				recipientUserId: row.userId ?? row.descopeUserId,
+				label: row.name?.trim() || row.email,
+			});
+	}
 	const claimed: ClaimedCreditNoticeDelivery[] = [];
 	for (const row of leased) {
 		const org = context.get(row.organizationId);
@@ -339,11 +509,19 @@ export async function claimCreditNoticeDeliveries(
 			!(CREDIT_NOTICE_THRESHOLDS as readonly number[]).includes(row.threshold)
 		)
 			continue;
+		const member =
+			row.subjectKey === ""
+				? undefined
+				: memberContext.get(`${row.organizationId}${row.subjectKey}`);
 		claimed.push({
 			...row,
 			threshold: row.threshold as CreditNoticeThreshold,
 			organizationName: org.organizationName,
 			periodEnd: org.periodEnd,
+			memberLabel: member?.label ?? null,
+			recipientIsSubject:
+				row.subjectKey !== "" &&
+				row.recipientUserId === (member?.recipientUserId ?? row.subjectKey),
 		});
 	}
 	return { claimed, expired: expired.length };
@@ -459,18 +637,33 @@ export async function deliverCreditNoticeDeckCard(
 	if (existing) return id;
 	const projectId = await noticeProjectId(db, delivery.organizationId);
 	if (!projectId) throw new Error("no_work_context: no active project");
-	const copy = creditNoticeCopy({
-		threshold: delivery.threshold,
-		organizationName: delivery.organizationName,
-	});
+	const isMemberNotice = delivery.subjectKey !== "";
+	const copy = isMemberNotice
+		? memberCreditNoticeCopy({
+				threshold: delivery.threshold,
+				memberName: delivery.memberLabel,
+				recipientIsSubject: delivery.recipientIsSubject,
+				organizationName: delivery.organizationName,
+			})
+		: creditNoticeCopy({
+				threshold: delivery.threshold,
+				organizationName: delivery.organizationName,
+			});
 	const link = `[${CREDIT_NOTICE_LINK_LABEL}](${CREDIT_NOTICE_PATH})`;
+	const recommendation = isMemberNotice
+		? delivery.recipientIsSubject
+			? "An admin can top you up or raise your cap for the rest of the month."
+			: `Open ${link} to top ${delivery.memberLabel ?? "the member"} up or raise their cap.`
+		: `Open ${link} to buy a credit pack or turn on pay-as-you-go.`;
 	const decision = DecisionEnvelopeSchema.parse({
 		version: 1,
 		kind: "decision",
-		classId: "billing.credit_notice",
+		classId: isMemberNotice
+			? "billing.member_credit_notice"
+			: "billing.credit_notice",
 		proposal: copy.subject,
 		whyNow: copy.story,
-		recommendation: `Open ${link} to buy a credit pack or turn on pay-as-you-go.`,
+		recommendation,
 		preview: {
 			body: `Nothing is bought or changed from this card. You choose in ${CREDIT_NOTICE_LINK_LABEL}.`,
 		},
@@ -478,12 +671,18 @@ export async function deliverCreditNoticeDeckCard(
 		// An owner's spending choice: it belongs on the Deck, not the Feed.
 		tasteOrStrategy: true,
 		protectedEffects: [],
-		blastRadius: "Tedis and tool runs in your organization",
+		blastRadius: isMemberNotice
+			? `Work by ${delivery.memberLabel ?? "the capped member"}`
+			: "Tedis and tool runs in your organization",
 		confidence: null,
 		costOfWaiting:
 			delivery.threshold === 100
-				? "Tedis and tool runs stay paused until the month resets."
-				: "At 100%, tedis and tool runs pause until the month resets.",
+				? isMemberNotice
+					? "Work the member starts stays paused until the month resets or an admin tops them up."
+					: "Tedis and tool runs stay paused until the month resets."
+				: isMemberNotice
+					? "At 100%, work the member starts pauses until the month resets or an admin tops them up."
+					: "At 100%, tedis and tool runs pause until the month resets.",
 		reasoning: copy.story,
 		informational: true,
 		options: [
@@ -519,6 +718,7 @@ export async function deliverCreditNoticeDeckCard(
 				schema: CREDIT_NOTICE_CARD_SCHEMA,
 				threshold: delivery.threshold,
 				periodStart: delivery.periodStart,
+				subjectKey: delivery.subjectKey || null,
 				deliveryId: delivery.id,
 				triage: { status: "ok", urgency: "now" },
 				decisionDeck: decision,

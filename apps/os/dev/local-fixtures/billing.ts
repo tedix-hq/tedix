@@ -335,18 +335,35 @@ export const creditUsage = {
 			monthlyCapCredits: 2_000 as CreditCap,
 		},
 	],
+	defaultMemberCapCredits: null as CreditCap,
 	members: [
 		{
 			userId: "dev-operator",
 			name: "Local Operator",
 			usedCredits: 3_400,
 			monthlyCapCredits: null as CreditCap,
+			usesDefaultCap: false,
+			topUpCredits: 0,
+			topUps: [] as Array<{
+				credits: number;
+				grantedBy: string;
+				reason: string | null;
+				createdAt: string;
+			}>,
 		},
 		{
 			userId: "dev-teammate",
 			name: "Sam Rivera",
 			usedCredits: 1_100,
 			monthlyCapCredits: 1_500 as CreditCap,
+			usesDefaultCap: false,
+			topUpCredits: 0,
+			topUps: [] as Array<{
+				credits: number;
+				grantedBy: string;
+				reason: string | null;
+				createdAt: string;
+			}>,
 		},
 	],
 };

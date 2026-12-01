@@ -2224,6 +2224,10 @@
 		{
 			"name": "20261201090406_organization-fee-plans-v5/migration.sql",
 			"sha256": "c78795727c208d7871791490aec09f0a56a9b89b514a22469149b8f887ff989b"
+		},
+		{
+			"name": "20261201100711_member-caps/migration.sql",
+			"sha256": "9ff1544c4184dad2d07cb070501399b157f735ec4beddf852238555159030e94"
 		}
 	]
 }

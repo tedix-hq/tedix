@@ -53,6 +53,7 @@ import {
 	SetBillingServiceCreditControlsResponseSchema,
 	SetCreditCapsInputSchema,
 	SetPayAsYouGoInputSchema,
+	TopUpMemberCreditsInputSchema,
 	CloudflareCostsInputSchema,
 	CloudflareCostsResponseSchema,
 } from "../schemas/billing";
@@ -269,9 +270,20 @@ export const billingContract = oc
 				path: "/credit-caps",
 				summary: "Set monthly credit caps",
 				description:
-					"Organization owner/admin: set or clear a monthly credit cap for individual tedis and members. A cap only narrows what one tedi or member may use from the organization's credits; null removes it.",
+					"Organization owner/admin: set or clear a monthly credit cap for individual tedis and members, or a default cap for members without an explicit cap. A cap only narrows what one tedi or member may use from the organization's credits; null removes it.",
 			})
 			.input(SetCreditCapsInputSchema)
+			.output(BillingCreditsSchema),
+
+		topUpMember: oc
+			.route({
+				method: "POST",
+				path: "/member-top-ups",
+				summary: "Top up a member's monthly cap",
+				description:
+					"Organization owner/admin: grant one member extra credits for the rest of the current billing period, on top of their cap. Each grant is recorded with who made it.",
+			})
+			.input(TopUpMemberCreditsInputSchema)
 			.output(BillingCreditsSchema),
 
 		setPayAsYouGo: oc

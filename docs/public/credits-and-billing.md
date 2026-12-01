@@ -137,10 +137,28 @@ When a tedi reaches its cap, that tedi pauses until next month; your other
 tedis keep working. When a member reaches their cap, work they start pauses
 until next month. Leave the field empty to remove the cap.
 
+An owner can also set a **Default member cap**. It applies to every member who
+has no cap of their own, so new members are covered without one entry per
+person. A member's own cap replaces the default for that member.
+
+At 80% and 100% of a member's cap, the member and the organization's owners
+and admins get an alert. When a member is capped, an owner can give them more
+room for the rest of the month without changing the cap itself:
+
+1. Find the member in **Usage by tedi and member**.
+2. Choose **Top up** and enter the extra credits, for example 500.
+3. Choose **Save**.
+
+The top-up applies right away and lasts until the billing month resets. Each
+top-up is listed next to the member with the credits added, so you can see who
+was topped up; the change is recorded in the organization's audit history with
+the owner who made it.
+
 A cap can only lower what one tedi or person may use. It never adds credits to
 your organization, and it cannot be higher than your organization's credits
-for the month. Only Tedix can change the number of credits included in an
-Enterprise contract.
+for the month. A member top-up only raises how far that member can go inside
+your organization's credits; it does not add credits either. Only Tedix can
+change the number of credits included in an Enterprise contract.
 
 ## Where else you see credits
 

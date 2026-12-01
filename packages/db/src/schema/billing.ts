@@ -146,6 +146,11 @@ export const billingAccounts = sqliteTable(
 		hardSpendLimitMicros: integer("hard_spend_limit_micros"),
 		/** Operator-set included credits per period; null uses the plan value. */
 		includedCreditsOverride: integer("included_credits_override"),
+		/**
+		 * Admin-set default monthly cap applied to every member without an
+		 * explicit cap row; null leaves uncapped members uncapped.
+		 */
+		defaultMemberCapCredits: integer("default_member_cap_credits"),
 		graceEndsAt: text("grace_ends_at"),
 		entitlementVersion: integer("entitlement_version").notNull().default(1),
 		metadata: text("metadata", { mode: "json" })
@@ -1108,6 +1113,83 @@ export const billingCreditNotices = sqliteTable(
 	],
 );
 
+/**
+ * The 80% and 100% member-cap notices, raised once per member and billing
+ * period. A member's cap is their own cap row or, without one, the account's
+ * default member cap, plus any admin top-ups for the period.
+ */
+export const billingMemberCreditNotices = sqliteTable(
+	"billing_member_credit_notices",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		periodStart: text("period_start").notNull(),
+		/** The member's sign-in subject, the `member` subject key in totals. */
+		userId: text("user_id").notNull(),
+		threshold: integer("threshold").notNull(),
+		reachedAt: text("reached_at").notNull(),
+		/** Set once the notice's member and admin deliveries are queued. */
+		deliveriesPlannedAt: text("deliveries_planned_at"),
+	},
+	(table) => [
+		primaryKey({
+			columns: [
+				table.organizationId,
+				table.periodStart,
+				table.userId,
+				table.threshold,
+			],
+		}),
+		check(
+			"chk_billing_member_credit_notice_threshold",
+			sql`${table.threshold} IN (80, 100)`,
+		),
+		index("idx_billing_member_credit_notices_unplanned")
+			.on(table.reachedAt)
+			.where(sql`${table.deliveriesPlannedAt} IS NULL`),
+	],
+);
+
+/**
+ * Extra credits an admin grants one member for the rest of a billing period.
+ * Grants raise the member's effective cap; the rows are the top-up history
+ * and record who granted each one.
+ */
+export const billingMemberCreditTopUps = sqliteTable(
+	"billing_member_credit_top_ups",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		periodStart: text("period_start").notNull(),
+		/** The member's sign-in subject, the `member` subject key in totals. */
+		userId: text("user_id").notNull(),
+		credits: integer("credits").notNull(),
+		grantedBy: text("granted_by").notNull(),
+		reason: text("reason"),
+		idempotencyKey: text("idempotency_key").notNull(),
+		createdAt: text("created_at")
+			.notNull()
+			.default(sql`(CURRENT_TIMESTAMP)`),
+	},
+	(table) => [
+		uniqueIndex("uniq_billing_member_credit_top_up_idempotency").on(
+			table.idempotencyKey,
+		),
+		index("idx_billing_member_credit_top_up_member").on(
+			table.organizationId,
+			table.periodStart,
+			table.userId,
+		),
+		check(
+			"chk_billing_member_credit_top_up_credits",
+			sql`${table.credits} > 0`,
+		),
+	],
+);
+
 export const CREDIT_NOTICE_DELIVERY_CHANNELS = ["deck", "email"] as const;
 export type CreditNoticeDeliveryChannel =
 	(typeof CREDIT_NOTICE_DELIVERY_CHANNELS)[number];
@@ -1142,6 +1224,12 @@ export const billingCreditNoticeDeliveries = sqliteTable(
 		channel: text("channel", {
 			enum: CREDIT_NOTICE_DELIVERY_CHANNELS,
 		}).notNull(),
+		/**
+		 * '' for the organization's notice; the member's sign-in subject for a
+		 * member-cap notice, so one member's deliveries do not dedupe against
+		 * another's.
+		 */
+		subjectKey: text("subject_key").notNull().default(""),
 		recipientUserId: text("recipient_user_id").notNull(),
 		recipientEmail: text("recipient_email").notNull(),
 		status: text("status", { enum: CREDIT_NOTICE_DELIVERY_STATUSES })
@@ -1166,6 +1254,7 @@ export const billingCreditNoticeDeliveries = sqliteTable(
 			table.organizationId,
 			table.periodStart,
 			table.threshold,
+			table.subjectKey,
 			table.channel,
 			table.recipientUserId,
 		),
@@ -1345,6 +1434,10 @@ export type BillingCreditUsageTotal =
 	typeof billingCreditUsageTotals.$inferSelect;
 export type BillingCreditCap = typeof billingCreditCaps.$inferSelect;
 export type BillingCreditNotice = typeof billingCreditNotices.$inferSelect;
+export type BillingMemberCreditNotice =
+	typeof billingMemberCreditNotices.$inferSelect;
+export type BillingMemberCreditTopUp =
+	typeof billingMemberCreditTopUps.$inferSelect;
 export type BillingCreditNoticeDelivery =
 	typeof billingCreditNoticeDeliveries.$inferSelect;
 export type BillingPlanVersion = typeof billingPlanVersions.$inferSelect;

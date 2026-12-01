@@ -14,6 +14,7 @@ import {
 	CREDIT_NOTICE_LINK_LABEL,
 	CREDIT_NOTICE_PATH,
 	creditNoticeCopy,
+	memberCreditNoticeCopy,
 } from "@tedix/api-contract/utils/credit-notice-copy";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
@@ -46,13 +47,28 @@ export interface CreditNoticeDeliveryResult {
 
 /** Plain-text email: the story, then the link to Settings › Billing › Usage. */
 export function creditNoticeEmail(
-	delivery: Pick<ClaimedCreditNoticeDelivery, "threshold" | "organizationName">,
+	delivery: Pick<
+		ClaimedCreditNoticeDelivery,
+		| "threshold"
+		| "organizationName"
+		| "subjectKey"
+		| "memberLabel"
+		| "recipientIsSubject"
+	>,
 	osUrl: string,
 ): { subject: string; text: string } {
-	const copy = creditNoticeCopy({
-		threshold: delivery.threshold,
-		organizationName: delivery.organizationName,
-	});
+	const copy =
+		delivery.subjectKey === ""
+			? creditNoticeCopy({
+					threshold: delivery.threshold,
+					organizationName: delivery.organizationName,
+				})
+			: memberCreditNoticeCopy({
+					threshold: delivery.threshold,
+					memberName: delivery.memberLabel,
+					recipientIsSubject: delivery.recipientIsSubject,
+					organizationName: delivery.organizationName,
+				});
 	const url = new URL(CREDIT_NOTICE_PATH, osUrl).toString();
 	return {
 		subject: copy.subject,

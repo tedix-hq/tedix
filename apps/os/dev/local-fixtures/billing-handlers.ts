@@ -243,6 +243,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 	"billing/setCreditCaps": (input: {
 		tediCaps?: Array<{ tediId: string; monthlyCapCredits: number | null }>;
 		memberCaps?: Array<{ userId: string; monthlyCapCredits: number | null }>;
+		defaultMemberCapCredits?: number | null;
 	}) => {
 		for (const cap of input.tediCaps ?? []) {
 			const row = creditUsage.tedis.find((tedi) => tedi.tediId === cap.tediId);
@@ -255,6 +256,38 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 			);
 			if (!row) throw new RpcError("NOT_FOUND", "Member not found");
 			row.monthlyCapCredits = cap.monthlyCapCredits;
+			row.usesDefaultCap = false;
+		}
+		if (input.defaultMemberCapCredits !== undefined) {
+			creditUsage.defaultMemberCapCredits = input.defaultMemberCapCredits;
+			for (const member of creditUsage.members) {
+				member.usesDefaultCap =
+					member.monthlyCapCredits === null &&
+					input.defaultMemberCapCredits !== null;
+				if (member.usesDefaultCap)
+					member.monthlyCapCredits = input.defaultMemberCapCredits;
+			}
+		}
+		return structuredClone(creditUsage);
+	},
+	"billing/topUpMember": (input: {
+		userId: string;
+		credits: number;
+		reason?: string;
+		idempotencyKey: string;
+	}) => {
+		const row = creditUsage.members.find(
+			(member) => member.userId === input.userId,
+		);
+		if (!row) throw new RpcError("NOT_FOUND", "Member not found");
+		if (!row.topUps.some((topUp) => topUp.reason === input.idempotencyKey)) {
+			row.topUps.push({
+				credits: input.credits,
+				grantedBy: "dev-operator",
+				reason: input.reason ?? null,
+				createdAt: new Date().toISOString(),
+			});
+			row.topUpCredits += input.credits;
 		}
 		return structuredClone(creditUsage);
 	},

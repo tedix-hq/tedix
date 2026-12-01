@@ -80,9 +80,15 @@ function seed() {
 		deliveries: () =>
 			sqlite
 				.prepare(
-					"SELECT id,channel,recipient_user_id,recipient_email,status,attempt_count FROM billing_credit_notice_deliveries ORDER BY id",
+					"SELECT id,channel,subject_key,recipient_user_id,recipient_email,status,attempt_count FROM billing_credit_notice_deliveries ORDER BY id",
 				)
 				.all() as Array<Record<string, string | number>>,
+		memberNotice: (threshold: number, userId = "d-pat") =>
+			sqlite
+				.prepare(
+					"INSERT INTO billing_member_credit_notices(organization_id,period_start,user_id,threshold,reached_at) VALUES('org',?,?,?,?)",
+				)
+				.run(PERIOD_START, userId, threshold, NOW),
 		cards: () =>
 			sqlite
 				.prepare(
@@ -284,6 +290,52 @@ describe("credit notice deliveries", () => {
 		expect(result).toEqual({ claimed: [], expired: 4 });
 		expect(new Set(deliveries().map((row) => row.status))).toEqual(
 			new Set(["expired"]),
+		);
+	});
+
+	it("queues a member-cap notice to the capped member and the billing admins", async () => {
+		const { db, memberNotice, deliveries, cards } = seed();
+		memberNotice(80);
+		expect(await planCreditNoticeDeliveries(db, { now: NOW })).toEqual({
+			notices: 1,
+			queued: 6,
+			stale: 0,
+		});
+		expect(
+			deliveries().map((row) => [
+				row.channel,
+				row.subject_key,
+				row.recipient_user_id,
+			]),
+		).toEqual([
+			["deck", "d-pat", "u-admin"],
+			["deck", "d-pat", "u-owner"],
+			["deck", "d-pat", "u-pat"],
+			["email", "d-pat", "u-admin"],
+			["email", "d-pat", "u-owner"],
+			["email", "d-pat", "u-pat"],
+		]);
+
+		const { claimed } = await claimCreditNoticeDeliveries(db, lease(NOW));
+		const mine = claimed.find((row) => row.recipientUserId === "u-pat")!;
+		const admins = claimed.find(
+			(row) => row.recipientUserId === "u-owner" && row.channel === "deck",
+		)!;
+		expect(mine).toMatchObject({
+			recipientIsSubject: true,
+			memberLabel: "pat@example.com",
+		});
+		expect(admins).toMatchObject({
+			recipientIsSubject: false,
+			memberLabel: "pat@example.com",
+		});
+
+		await deliverCreditNoticeDeckCard(db, { delivery: mine, now: NOW });
+		await deliverCreditNoticeDeckCard(db, { delivery: admins, now: NOW });
+		const subjects = cards().map((row) => row.subject);
+		expect(subjects).toContain("You have used 80% of your monthly member cap");
+		expect(subjects).toContain(
+			"pat@example.com has used 80% of their monthly member cap",
 		);
 	});
 });

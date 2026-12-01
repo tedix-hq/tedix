@@ -14,6 +14,8 @@ import {
 	billingCreditConsumptions,
 	billingCreditMeterOutbox,
 	billingCreditNotices,
+	billingMemberCreditNotices,
+	billingMemberCreditTopUps,
 	billingCreditTopUps,
 	billingCreditUsageTotals,
 	billingPlanVersions,
@@ -33,10 +35,12 @@ import { tableDdl } from "../test/schema-ddl";
 import {
 	admitCodeRun,
 	getCreditPoolSnapshot,
+	grantMemberCreditTopUp,
 	grantTopUpCredits,
 	listActiveTopUpPacks,
 	listCreditNotices,
 	listCreditSubjectUsage,
+	listMemberCreditTopUps,
 	setAccountCredits,
 	setCreditCaps,
 	setPayAsYouGo,
@@ -156,6 +160,8 @@ function setup(onPrepare?: (query: string) => void) {
 		billingCreditUsageTotals,
 		billingCreditCaps,
 		billingCreditNotices,
+		billingMemberCreditNotices,
+		billingMemberCreditTopUps,
 		billingCreditMeterOutbox,
 		stripeWebhookEvents,
 		billingProviderReconciliations,
@@ -685,7 +691,15 @@ describe("organization credit pool", () => {
 				periodStart: PERIOD_START,
 				subjectKind: "member",
 			}),
-		).toEqual([{ subjectKey: "user-1", usedCredits: 2, monthlyCapCredits: 2 }]);
+		).toEqual([
+			{
+				subjectKey: "user-1",
+				usedCredits: 2,
+				monthlyCapCredits: 2,
+				usesDefaultCap: false,
+				topUpCredits: 0,
+			},
+		]);
 		expect(
 			(await getCreditPoolSnapshot(db, { organizationId: "org-1", now }))
 				?.breakdown,
@@ -740,7 +754,15 @@ describe("organization credit pool", () => {
 				periodStart: PERIOD_START,
 				subjectKind: "member",
 			}),
-		).toEqual([{ subjectKey: "user-1", usedCredits: 2, monthlyCapCredits: 3 }]);
+		).toEqual([
+			{
+				subjectKey: "user-1",
+				usedCredits: 2,
+				monthlyCapCredits: 3,
+				usesDefaultCap: false,
+				topUpCredits: 0,
+			},
+		]);
 		expect(
 			(
 				await getCreditPoolSnapshot(db, {
@@ -1655,6 +1677,140 @@ describe("billing reservation query budgets", () => {
 			{ id: "settled", status: "settled" },
 		]);
 		sqlite.close();
+	});
+
+	it("caps a member at the org default, alerts at 80% and 100%, and reopens after an admin top-up", async () => {
+		const { db, sqlite, now } = setup();
+		try {
+			// The org's default member cap applies to every member.
+			await setCreditCaps(db, {
+				organizationId: "org-1",
+				caps: [],
+				defaultMemberCapCredits: 10,
+				updatedBy: "admin-1",
+				now,
+			});
+			const memberNotices = () =>
+				sqlite
+					.prepare(
+						"SELECT user_id, threshold FROM billing_member_credit_notices ORDER BY threshold",
+					)
+					.all();
+			const run = (id: string, credits: number) =>
+				admitCodeRun(db, {
+					organizationId: "org-1",
+					executionId: id,
+					userId: "member-1",
+					credits,
+					now,
+				});
+
+			// 8 of 10: admitted, and the 80% member notice is raised.
+			expect(await run("run-1", 8)).toEqual({
+				allowed: true,
+				replayed: false,
+				credits: 8,
+			});
+			expect(memberNotices()).toEqual([{ user_id: "member-1", threshold: 80 }]);
+
+			// 10 of 10: admitted, the 100% notice is raised, and the next run stops.
+			expect(await run("run-2", 2)).toEqual({
+				allowed: true,
+				replayed: false,
+				credits: 2,
+			});
+			expect(memberNotices()).toEqual([
+				{ user_id: "member-1", threshold: 80 },
+				{ user_id: "member-1", threshold: 100 },
+			]);
+			expect(await run("run-3", 1)).toEqual({
+				allowed: false,
+				code: "member_monthly_credit_cap_reached",
+			});
+
+			// An admin top-up of 5 credits raises the member's effective cap to 15.
+			const grant = await grantMemberCreditTopUp(db, {
+				id: "top-up-1",
+				organizationId: "org-1",
+				periodStart: PERIOD_START,
+				userId: "member-1",
+				credits: 5,
+				grantedBy: "admin-1",
+				reason: "Ship the launch",
+				idempotencyKey: "top-up:member-1:1",
+				now,
+			});
+			expect(grant).toMatchObject({
+				userId: "member-1",
+				credits: 5,
+				grantedBy: "admin-1",
+			});
+			// An idempotent replay grants nothing twice.
+			const replay = await grantMemberCreditTopUp(db, {
+				id: "top-up-2",
+				organizationId: "org-1",
+				periodStart: PERIOD_START,
+				userId: "member-1",
+				credits: 5,
+				grantedBy: "admin-1",
+				idempotencyKey: "top-up:member-1:1",
+				now,
+			});
+			expect(replay.id).toBe("top-up-1");
+
+			// The member can continue against the raised cap, then stops again.
+			expect(await run("run-4", 5)).toEqual({
+				allowed: true,
+				replayed: false,
+				credits: 5,
+			});
+			expect(await run("run-5", 1)).toEqual({
+				allowed: false,
+				code: "member_monthly_credit_cap_reached",
+			});
+
+			// The top-up is recorded in history with who granted it.
+			expect(
+				await listMemberCreditTopUps(db, {
+					organizationId: "org-1",
+					periodStart: PERIOD_START,
+					userId: "member-1",
+				}),
+			).toMatchObject([
+				{ credits: 5, grantedBy: "admin-1", reason: "Ship the launch" },
+			]);
+			expect(
+				sqlite
+					.prepare(
+						"SELECT actor_id, action, resource_id FROM audit_events WHERE action='billing.member_credit_top_up'",
+					)
+					.all(),
+			).toEqual([
+				{
+					actor_id: "admin-1",
+					action: "billing.member_credit_top_up",
+					resource_id: "top-up-1",
+				},
+			]);
+
+			// The member's row reports the default cap and the top-up credits.
+			const usage = await listCreditSubjectUsage(db, {
+				organizationId: "org-1",
+				periodStart: PERIOD_START,
+				subjectKind: "member",
+			});
+			expect(usage).toEqual([
+				{
+					subjectKey: "member-1",
+					usedCredits: 15,
+					monthlyCapCredits: 10,
+					usesDefaultCap: true,
+					topUpCredits: 5,
+				},
+			]);
+		} finally {
+			sqlite.close();
+		}
 	});
 });
 

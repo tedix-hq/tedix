@@ -47,10 +47,12 @@ import {
 	type CreditPoolSnapshot,
 	creditRefusalReason,
 	getCreditPoolSnapshot,
+	grantMemberCreditTopUp,
 	grantTopUpCredits,
 	listActiveTopUpPacks,
 	listCreditNotices,
 	listCreditSubjectUsage,
+	listMemberCreditTopUps,
 	setAccountCredits,
 	setCreditCaps,
 	setPayAsYouGo,
@@ -218,28 +220,39 @@ async function readBillingCredits(
 	organizationId: string,
 	snapshot: CreditPoolSnapshot,
 ): Promise<BillingCredits> {
-	const [notices, tediUsage, memberUsage, tedis, members, entitlement] =
-		await Promise.all([
-			listCreditNotices(context.db, {
-				organizationId,
-				periodStart: snapshot.periodStart,
-			}),
-			listCreditSubjectUsage(context.db, {
-				organizationId,
-				periodStart: snapshot.periodStart,
-				subjectKind: "tedi",
-			}),
-			listCreditSubjectUsage(context.db, {
-				organizationId,
-				periodStart: snapshot.periodStart,
-				subjectKind: "member",
-			}),
-			getTedisByOrganization(context.db, organizationId),
-			getMembersByOrganization(context.db, organizationId, {
-				status: "active",
-			}),
-			getBillingEntitlement(context.db, organizationId),
-		]);
+	const [
+		notices,
+		tediUsage,
+		memberUsage,
+		memberTopUps,
+		tedis,
+		members,
+		entitlement,
+	] = await Promise.all([
+		listCreditNotices(context.db, {
+			organizationId,
+			periodStart: snapshot.periodStart,
+		}),
+		listCreditSubjectUsage(context.db, {
+			organizationId,
+			periodStart: snapshot.periodStart,
+			subjectKind: "tedi",
+		}),
+		listCreditSubjectUsage(context.db, {
+			organizationId,
+			periodStart: snapshot.periodStart,
+			subjectKind: "member",
+		}),
+		listMemberCreditTopUps(context.db, {
+			organizationId,
+			periodStart: snapshot.periodStart,
+		}),
+		getTedisByOrganization(context.db, organizationId),
+		getMembersByOrganization(context.db, organizationId, {
+			status: "active",
+		}),
+		getBillingEntitlement(context.db, organizationId),
+	]);
 	const meterRollup = await getOrgMeterRollup(context.db, {
 		organizationId,
 		periodStart: snapshot.periodStart,
@@ -256,6 +269,12 @@ async function readBillingCredits(
 			member.name?.trim() || member.email,
 		]),
 	);
+	const memberTopUpRows = new Map<string, typeof memberTopUps>();
+	for (const topUp of memberTopUps) {
+		const list = memberTopUpRows.get(topUp.userId) ?? [];
+		list.push(topUp);
+		memberTopUpRows.set(topUp.userId, list);
+	}
 	return {
 		periodStart: snapshot.periodStart,
 		periodEnd: snapshot.periodEnd,
@@ -295,6 +314,7 @@ async function readBillingCredits(
 					monthlyCapCredits: row.monthlyCapCredits,
 				})),
 		],
+		defaultMemberCapCredits: snapshot.defaultMemberCapCredits,
 		members: [
 			...memberNames.keys(),
 			...memberUsage
@@ -304,7 +324,19 @@ async function readBillingCredits(
 			userId,
 			name: memberNames.get(userId) ?? userId,
 			usedCredits: memberRows.get(userId)?.usedCredits ?? 0,
-			monthlyCapCredits: memberRows.get(userId)?.monthlyCapCredits ?? null,
+			monthlyCapCredits:
+				memberRows.get(userId)?.monthlyCapCredits ??
+				snapshot.defaultMemberCapCredits,
+			usesDefaultCap:
+				memberRows.get(userId)?.usesDefaultCap ??
+				snapshot.defaultMemberCapCredits !== null,
+			topUpCredits: memberRows.get(userId)?.topUpCredits ?? 0,
+			topUps: (memberTopUpRows.get(userId) ?? []).map((topUp) => ({
+				credits: topUp.credits,
+				grantedBy: topUp.grantedBy,
+				reason: topUp.reason,
+				createdAt: topUp.createdAt,
+			})),
 		})),
 	};
 }
@@ -971,7 +1003,46 @@ const setCreditCapsContract = os.setCreditCaps
 					monthlyCapCredits: cap.monthlyCapCredits,
 				})),
 			],
+			defaultMemberCapCredits: input.defaultMemberCapCredits,
 			updatedBy: actor,
+			now,
+		});
+		return readBillingCredits(
+			context,
+			organizationId,
+			await requireCreditPool(context, organizationId, now),
+		);
+	});
+
+const topUpMemberContract = os.topUpMember
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("billing:manage", "billing:write"))
+	.handler(async ({ context, input }) => {
+		const { organizationId } = context;
+		if (!organizationId) {
+			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
+		}
+		const actor = requireOrganizationBillingAuthority(context);
+		const members = await getMembersByOrganization(context.db, organizationId, {
+			status: "active",
+		});
+		if (!members.some((member) => member.descopeUserId === input.userId)) {
+			throw baseErrorConstructors.NOT_FOUND({
+				message: `Member ${input.userId} is not part of this organization`,
+			});
+		}
+		const now = new Date().toISOString();
+		const snapshot = await requireCreditPool(context, organizationId, now);
+		await grantMemberCreditTopUp(context.db, {
+			id: crypto.randomUUID(),
+			organizationId,
+			periodStart: snapshot.periodStart,
+			userId: input.userId,
+			credits: input.credits,
+			grantedBy: actor,
+			reason: input.reason ?? null,
+			idempotencyKey: input.idempotencyKey,
 			now,
 		});
 		return readBillingCredits(
@@ -1366,6 +1437,7 @@ export const billingContractRouter = os.router({
 	listPlans: listPlansContract,
 	listTopUpPacks: listTopUpPacksContract,
 	setCreditCaps: setCreditCapsContract,
+	topUpMember: topUpMemberContract,
 	setPayAsYouGo: setPayAsYouGoContract,
 	setAccountCredits: setAccountCreditsContract,
 	recordVoiceProviderUsage: recordVoiceProviderUsageContract,

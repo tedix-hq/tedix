@@ -23,6 +23,7 @@ function usage(overrides: Partial<CreditUsage> = {}): CreditUsage {
 		usedCredits: 500,
 		remainingIncludedCredits: 0,
 		topUpCredits: 0,
+		defaultMemberCapCredits: null,
 		breakdown: { ai: 450, toolRuns: 30, services: 20 },
 		meters: [],
 		notices: [],

@@ -53,6 +53,8 @@ import {
 	billingCreditConsumptions as schemaBillingCreditConsumptions,
 	billingCreditMeterOutbox as schemaBillingCreditMeterOutbox,
 	billingCreditNotices as schemaBillingCreditNotices,
+	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
+	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
 	billingCreditTopUps as schemaBillingCreditTopUps,
 	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
 	billingPlanVersions as schemaBillingPlanVersions,
@@ -120,6 +122,10 @@ function poolAliases(db: DbClient) {
 		),
 		tediCap: alias(coreTable(db, schemaBillingCreditCaps), "tedi_cap"),
 		memberCap: alias(coreTable(db, schemaBillingCreditCaps), "member_cap"),
+		memberTopUp: alias(
+			coreTable(db, schemaBillingMemberCreditTopUps),
+			"member_top_up",
+		),
 	};
 }
 
@@ -200,7 +206,7 @@ export function buildCreditPoolSelect(
 	db: DbClient,
 	input: { organizationId: string; now: string; subject?: CreditSubject },
 ) {
-	const { account, plan, orgTotal, topUp, tediCap, memberCap } =
+	const { account, plan, orgTotal, topUp, tediCap, memberCap, memberTopUp } =
 		poolAliases(db);
 	const tediId = input.subject?.tediId ?? null;
 	const userId = input.subject?.userId ?? null;
@@ -231,6 +237,21 @@ export function buildCreditPoolSelect(
 					sql`${table.subjectKey} = ${key}`,
 				),
 			);
+	/** The member's own cap row or, without one, the account's default member cap. */
+	const memberBaseCap = sql<
+		number | null
+	>`COALESCE((${cap(memberCap, "member", userId)}), ${account.defaultMemberCapCredits})`;
+	/** Admin-granted extra credits for this member in the current period. */
+	const memberTopUpCredits = db
+		.select({ total: sql`SUM(${memberTopUp.credits})` })
+		.from(memberTopUp)
+		.where(
+			and(
+				eq(memberTopUp.organizationId, account.organizationId),
+				eq(memberTopUp.periodStart, account.periodStart),
+				sql`${memberTopUp.userId} = ${userId}`,
+			),
+		);
 	return db
 		.select({
 			organizationId: sql<string>`${account.organizationId}`.as(
@@ -266,6 +287,9 @@ export function buildCreditPoolSelect(
 			includedCreditsOverride: sql<
 				number | null
 			>`${account.includedCreditsOverride}`.as("included_credits_override"),
+			defaultMemberCapCredits: sql<
+				number | null
+			>`${account.defaultMemberCapCredits}`.as("default_member_cap_credits"),
 			includedCredits:
 				sql<number>`COALESCE(${account.includedCreditsOverride}, ${plan.includedMonthlyCredits})`.as(
 					"included_credits",
@@ -316,7 +340,11 @@ export function buildCreditPoolSelect(
 			tediCap: sql<number | null>`(${cap(tediCap, "tedi", tediId)})`.as(
 				"tedi_cap",
 			),
-			memberCap: sql<number | null>`(${cap(memberCap, "member", userId)})`.as(
+			memberCap: sql<
+				number | null
+			>`CASE WHEN ${userId} IS NULL OR ${memberBaseCap} IS NULL
+					THEN NULL
+					ELSE ${memberBaseCap} + COALESCE((${memberTopUpCredits}), 0) END`.as(
 				"member_cap",
 			),
 		})
@@ -376,6 +404,7 @@ export function buildCreditCapacitySelect(
 			periodEnd: pool.periodEnd,
 			planIncludedCredits: pool.planIncludedCredits,
 			includedCreditsOverride: pool.includedCreditsOverride,
+			defaultMemberCapCredits: pool.defaultMemberCapCredits,
 			includedCredits: pool.includedCredits,
 			includedUsed: pool.includedUsed,
 			topUpUsed: pool.topUpUsed,
@@ -465,6 +494,8 @@ export interface CreditPoolSnapshot {
 	periodEnd: string;
 	planIncludedCredits: number;
 	includedCreditsOverride: number | null;
+	/** Default monthly member cap; null leaves uncapped members uncapped. */
+	defaultMemberCapCredits: number | null;
 	includedCredits: number;
 	usedCredits: number;
 	includedUsedCredits: number;
@@ -517,6 +548,7 @@ function snapshotFromRow(row: CapacityRow): CreditPoolSnapshot {
 		periodEnd: String(row.periodEnd),
 		planIncludedCredits: n(row.planIncludedCredits),
 		includedCreditsOverride: nullable(row.includedCreditsOverride),
+		defaultMemberCapCredits: nullable(row.defaultMemberCapCredits),
 		includedCredits,
 		usedCredits: ai + toolRuns + services,
 		includedUsedCredits: includedUsed,
@@ -863,6 +895,86 @@ export function buildCreditConsumptionStatements(
 			)
 			.onConflictDoNothing();
 
+	const memberNoticeTotal = alias(
+		billingCreditUsageTotals,
+		"member_notice_total",
+	);
+	const memberNoticeCap = alias(
+		coreTable(db, schemaBillingCreditCaps),
+		"member_notice_cap",
+	);
+	const memberNoticeTopUp = alias(
+		coreTable(db, schemaBillingMemberCreditTopUps),
+		"member_notice_top_up",
+	);
+	const billingMemberCreditNotices = coreTable(
+		db,
+		schemaBillingMemberCreditNotices,
+	);
+	const memberCapRow = db
+		.select({ cap: memberNoticeCap.monthlyCapCredits })
+		.from(memberNoticeCap)
+		.where(
+			and(
+				eq(memberNoticeCap.organizationId, memberNoticeTotal.organizationId),
+				eq(memberNoticeCap.subjectKind, "member"),
+				sql`${memberNoticeCap.subjectKey} = ${memberNoticeTotal.subjectKey}`,
+			),
+		);
+	const memberTopUpRow = db
+		.select({ total: sql`SUM(${memberNoticeTopUp.credits})` })
+		.from(memberNoticeTopUp)
+		.where(
+			and(
+				eq(memberNoticeTopUp.organizationId, memberNoticeTotal.organizationId),
+				eq(memberNoticeTopUp.periodStart, memberNoticeTotal.periodStart),
+				sql`${memberNoticeTopUp.userId} = ${memberNoticeTotal.subjectKey}`,
+			),
+		);
+	/** The member's own cap or the account default, plus period top-ups. */
+	const memberCapBase = sql`COALESCE((${memberCapRow}), ${noticeAccount.defaultMemberCapCredits})`;
+	const memberCapEffective = sql`(${memberCapBase}) + COALESCE((${memberTopUpRow}), 0)`;
+	const raiseMemberNotice = (threshold: CreditNoticeThreshold) =>
+		db
+			.insert(billingMemberCreditNotices)
+			.select(
+				db
+					.select({
+						organizationId: memberNoticeTotal.organizationId,
+						periodStart: memberNoticeTotal.periodStart,
+						userId: memberNoticeTotal.subjectKey,
+						threshold: sql<number>`${threshold}`.as("member_notice_threshold"),
+						reachedAt: sql<string>`${input.now}`.as("member_notice_reached_at"),
+					})
+					.from(memberNoticeTotal)
+					.innerJoin(
+						noticeAccount,
+						eq(noticeAccount.organizationId, memberNoticeTotal.organizationId),
+					)
+					.where(
+						and(
+							eq(memberNoticeTotal.organizationId, input.organizationId),
+							eq(memberNoticeTotal.periodStart, input.periodStart),
+							eq(memberNoticeTotal.subjectKind, "member"),
+							exists(
+								db
+									.select({ one: sql`1` })
+									.from(billingCreditConsumptions)
+									.where(
+										and(
+											eq(billingCreditConsumptions.id, input.id),
+											sql`${billingCreditConsumptions.userId} = ${memberNoticeTotal.subjectKey}`,
+										),
+									),
+							),
+							sql`${memberCapBase} IS NOT NULL`,
+							sql`(${memberNoticeTotal.aiCredits} + ${memberNoticeTotal.codeRunCredits} + ${memberNoticeTotal.serviceCredits}) * 100
+								>= ${threshold} * (${memberCapEffective})`,
+						),
+					),
+			)
+			.onConflictDoNothing();
+
 	const meterAccount = alias(
 		coreTable(db, schemaBillingAccounts),
 		"meter_account",
@@ -936,6 +1048,8 @@ export function buildCreditConsumptionStatements(
 		),
 		raiseNotice(CREDIT_NOTICE_THRESHOLDS[0]),
 		raiseNotice(CREDIT_NOTICE_THRESHOLDS[1]),
+		raiseMemberNotice(CREDIT_NOTICE_THRESHOLDS[0]),
+		raiseMemberNotice(CREDIT_NOTICE_THRESHOLDS[1]),
 		meter,
 	] as const;
 }
@@ -1071,6 +1185,10 @@ export interface CreditSubjectUsageRow {
 	subjectKey: string;
 	usedCredits: number;
 	monthlyCapCredits: number | null;
+	/** Member cap rows fall back to the account default; false for tedis. */
+	usesDefaultCap: boolean;
+	/** Admin-granted extra credits this period; members only. */
+	topUpCredits: number;
 }
 
 /** Per-tedi or per-member use this period together with any caps. */
@@ -1087,6 +1205,10 @@ export async function listCreditSubjectUsage(
 		schemaBillingCreditUsageTotals,
 	);
 	const billingCreditCaps = coreTable(db, schemaBillingCreditCaps);
+	const billingMemberCreditTopUps = coreTable(
+		db,
+		schemaBillingMemberCreditTopUps,
+	);
 	const [totals, caps] = await db.batch([
 		db
 			.select({
@@ -1114,22 +1236,59 @@ export async function listCreditSubjectUsage(
 				),
 			),
 	]);
+	let defaultCap: number | null = null;
+	const topUps = new Map<string, number>();
+	if (input.subjectKind === "member") {
+		const billingAccounts = coreTable(db, schemaBillingAccounts);
+		const [accountRows, topUpRows] = await db.batch([
+			db
+				.select({ defaultCap: billingAccounts.defaultMemberCapCredits })
+				.from(billingAccounts)
+				.where(eq(billingAccounts.organizationId, input.organizationId)),
+			db
+				.select({
+					userId: billingMemberCreditTopUps.userId,
+					topUps: sql<number>`SUM(${billingMemberCreditTopUps.credits})`,
+				})
+				.from(billingMemberCreditTopUps)
+				.where(
+					and(
+						eq(billingMemberCreditTopUps.organizationId, input.organizationId),
+						eq(billingMemberCreditTopUps.periodStart, input.periodStart),
+					),
+				)
+				.groupBy(billingMemberCreditTopUps.userId),
+		]);
+		defaultCap = accountRows[0]?.defaultCap ?? null;
+		for (const row of topUpRows) topUps.set(row.userId, Number(row.topUps));
+	}
 	const rows = new Map<string, CreditSubjectUsageRow>();
+	const rowFor = (subjectKey: string): CreditSubjectUsageRow => ({
+		subjectKey,
+		usedCredits: 0,
+		monthlyCapCredits: null,
+		usesDefaultCap: false,
+		topUpCredits: topUps.get(subjectKey) ?? 0,
+	});
 	for (const total of totals)
 		rows.set(total.subjectKey, {
-			subjectKey: total.subjectKey,
+			...rowFor(total.subjectKey),
 			usedCredits: Number(total.used),
-			monthlyCapCredits: null,
 		});
 	for (const cap of caps) {
-		const row = rows.get(cap.subjectKey) ?? {
-			subjectKey: cap.subjectKey,
-			usedCredits: 0,
-			monthlyCapCredits: null,
-		};
+		const row = rows.get(cap.subjectKey) ?? rowFor(cap.subjectKey);
 		row.monthlyCapCredits = cap.cap;
 		rows.set(cap.subjectKey, row);
 	}
+	// A member with top-ups and no other activity still has an effective cap.
+	for (const [userId] of topUps)
+		if (!rows.has(userId)) rows.set(userId, rowFor(userId));
+	if (input.subjectKind === "member" && defaultCap !== null)
+		for (const row of rows.values())
+			if (row.monthlyCapCredits === null) {
+				row.monthlyCapCredits = defaultCap;
+				row.usesDefaultCap = true;
+			}
 	return [...rows.values()];
 }
 
@@ -1140,6 +1299,11 @@ export interface SetCreditCapsInput {
 		subjectKey: string;
 		monthlyCapCredits: number | null;
 	}>;
+	/**
+	 * Default member cap for members without an explicit cap row. Undefined
+	 * leaves the current value; null clears it.
+	 */
+	defaultMemberCapCredits?: number | null;
 	updatedBy: string;
 	now: string;
 }
@@ -1153,48 +1317,211 @@ export async function setCreditCaps(
 	input: SetCreditCapsInput,
 ): Promise<void> {
 	const billingCreditCaps = coreTable(db, schemaBillingCreditCaps);
-	const statements = input.caps.map((cap) => {
-		if (cap.monthlyCapCredits === null)
+	const defaultCapStatements =
+		input.defaultMemberCapCredits === undefined
+			? []
+			: (() => {
+					if (
+						input.defaultMemberCapCredits !== null &&
+						(!Number.isSafeInteger(input.defaultMemberCapCredits) ||
+							input.defaultMemberCapCredits < 0)
+					)
+						throw new Error(
+							"Monthly credit caps must be non-negative integers",
+						);
+					const billingAccounts = coreTable(db, schemaBillingAccounts);
+					return [
+						db
+							.update(billingAccounts)
+							.set({
+								defaultMemberCapCredits: input.defaultMemberCapCredits,
+								updatedAt: input.now,
+							})
+							.where(eq(billingAccounts.organizationId, input.organizationId)),
+					];
+				})();
+	const statements = [
+		...defaultCapStatements,
+		...input.caps.map((cap) => {
+			if (cap.monthlyCapCredits === null)
+				return db
+					.delete(billingCreditCaps)
+					.where(
+						and(
+							eq(billingCreditCaps.organizationId, input.organizationId),
+							eq(billingCreditCaps.subjectKind, cap.subjectKind),
+							eq(billingCreditCaps.subjectKey, cap.subjectKey),
+						),
+					);
+			if (
+				!Number.isSafeInteger(cap.monthlyCapCredits) ||
+				cap.monthlyCapCredits < 0
+			)
+				throw new Error("Monthly credit caps must be non-negative integers");
 			return db
-				.delete(billingCreditCaps)
-				.where(
-					and(
-						eq(billingCreditCaps.organizationId, input.organizationId),
-						eq(billingCreditCaps.subjectKind, cap.subjectKind),
-						eq(billingCreditCaps.subjectKey, cap.subjectKey),
-					),
-				);
-		if (
-			!Number.isSafeInteger(cap.monthlyCapCredits) ||
-			cap.monthlyCapCredits < 0
-		)
-			throw new Error("Monthly credit caps must be non-negative integers");
-		return db
-			.insert(billingCreditCaps)
-			.values({
-				organizationId: input.organizationId,
-				subjectKind: cap.subjectKind,
-				subjectKey: cap.subjectKey,
-				monthlyCapCredits: cap.monthlyCapCredits,
-				updatedBy: input.updatedBy,
-				createdAt: input.now,
-				updatedAt: input.now,
-			})
-			.onConflictDoUpdate({
-				target: [
-					billingCreditCaps.organizationId,
-					billingCreditCaps.subjectKind,
-					billingCreditCaps.subjectKey,
-				],
-				set: {
+				.insert(billingCreditCaps)
+				.values({
+					organizationId: input.organizationId,
+					subjectKind: cap.subjectKind,
+					subjectKey: cap.subjectKey,
 					monthlyCapCredits: cap.monthlyCapCredits,
 					updatedBy: input.updatedBy,
+					createdAt: input.now,
 					updatedAt: input.now,
-				},
-			});
-	});
+				})
+				.onConflictDoUpdate({
+					target: [
+						billingCreditCaps.organizationId,
+						billingCreditCaps.subjectKind,
+						billingCreditCaps.subjectKey,
+					],
+					set: {
+						monthlyCapCredits: cap.monthlyCapCredits,
+						updatedBy: input.updatedBy,
+						updatedAt: input.now,
+					},
+				});
+		}),
+	];
 	const [first, ...rest] = statements;
 	if (first) await db.batch([first, ...rest]);
+}
+
+export interface MemberCreditTopUpRow {
+	id: string;
+	organizationId: string;
+	periodStart: string;
+	userId: string;
+	credits: number;
+	grantedBy: string;
+	reason: string | null;
+	createdAt: string;
+}
+
+/**
+ * Idempotently grant one member extra credits for the rest of a billing
+ * period. The row and an audit event land in one batch; the audit insert
+ * reads the new row, so an idempotent replay does not re-audit.
+ */
+export async function grantMemberCreditTopUp(
+	db: DbClient,
+	input: {
+		id: string;
+		organizationId: string;
+		periodStart: string;
+		userId: string;
+		credits: number;
+		grantedBy: string;
+		reason?: string | null;
+		idempotencyKey: string;
+		now: string;
+	},
+): Promise<MemberCreditTopUpRow> {
+	if (!Number.isSafeInteger(input.credits) || input.credits <= 0)
+		throw new Error("Member top-up credits must be a positive integer");
+	const billingAccounts = coreTable(db, schemaBillingAccounts);
+	const billingMemberCreditTopUps = coreTable(
+		db,
+		schemaBillingMemberCreditTopUps,
+	);
+	const auditEvents = auditWriteTable(db);
+	const auditId = `billing-member-top-up:${input.id}`;
+	const metadata = {
+		memberUserId: input.userId,
+		credits: input.credits,
+		periodStart: input.periodStart,
+		reason: input.reason ?? null,
+	};
+	await db.batch([
+		db
+			.insert(billingMemberCreditTopUps)
+			.select(
+				db
+					.select({
+						id: sql<string>`${input.id}`.as("id"),
+						organizationId: billingAccounts.organizationId,
+						periodStart: sql<string>`${input.periodStart}`.as("period_start"),
+						userId: sql<string>`${input.userId}`.as("user_id"),
+						credits: sql<number>`${input.credits}`.as("credits"),
+						grantedBy: sql<string>`${input.grantedBy}`.as("granted_by"),
+						reason: sql<string | null>`${input.reason ?? null}`.as("reason"),
+						idempotencyKey: sql<string>`${input.idempotencyKey}`.as(
+							"idempotency_key",
+						),
+						createdAt: sql<string>`${input.now}`.as("created_at"),
+					})
+					.from(billingAccounts)
+					.where(eq(billingAccounts.organizationId, input.organizationId)),
+			)
+			.onConflictDoNothing({
+				target: billingMemberCreditTopUps.idempotencyKey,
+			}),
+		db
+			.insert(auditEvents)
+			.select(
+				db
+					.select({
+						id: sql<string>`${auditId}`.as("id"),
+						organizationId: billingMemberCreditTopUps.organizationId,
+						actorId: sql<string>`${input.grantedBy}`.as("actor_id"),
+						actorType: sql<string>`'user'`.as("actor_type"),
+						action: sql<string>`'billing.member_credit_top_up'`.as("action"),
+						resourceType: sql<string>`'billing_member_credit_top_up'`.as(
+							"resource_type",
+						),
+						resourceId: sql<string>`${input.id}`.as("resource_id"),
+						metadata: sql<string>`${jsonParameter(db, metadata)}`.as(
+							"metadata",
+						),
+						ipAddress: sql<null>`NULL`.as("ip_address"),
+						userAgent: sql<null>`NULL`.as("user_agent"),
+						timestamp: sql<number>`${epochTimestamp(db, input.now)}`.as(
+							"timestamp",
+						),
+					})
+					.from(billingMemberCreditTopUps)
+					.where(eq(billingMemberCreditTopUps.id, input.id)),
+			)
+			.onConflictDoNothing(),
+	]);
+	const [row] = await db
+		.select()
+		.from(billingMemberCreditTopUps)
+		.where(eq(billingMemberCreditTopUps.idempotencyKey, input.idempotencyKey))
+		.limit(1);
+	if (!row || row.organizationId !== input.organizationId)
+		throw new Error(
+			"Member top-up grant failed or its key belongs to another organization",
+		);
+	return row;
+}
+
+/** A member's credit top-ups this period, oldest first. */
+export async function listMemberCreditTopUps(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		periodStart: string;
+		userId?: string;
+	},
+): Promise<MemberCreditTopUpRow[]> {
+	const billingMemberCreditTopUps = coreTable(
+		db,
+		schemaBillingMemberCreditTopUps,
+	);
+	return db
+		.select()
+		.from(billingMemberCreditTopUps)
+		.where(
+			and(
+				eq(billingMemberCreditTopUps.organizationId, input.organizationId),
+				eq(billingMemberCreditTopUps.periodStart, input.periodStart),
+				input.userId
+					? eq(billingMemberCreditTopUps.userId, input.userId)
+					: undefined,
+			),
+		)
+		.orderBy(asc(billingMemberCreditTopUps.createdAt));
 }
 
 /** Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap. */
