@@ -117,6 +117,8 @@ export type AuthContext =
 
 export interface MultiOrgMcpSelection {
 	effectiveScopes?: string[];
+	/** Grant-selected tool profile; null or absent means unrestricted. */
+	allowedTools?: string[] | null;
 	organizations: Array<{
 		organizationId: string;
 		descopeTenantId: string;
@@ -366,6 +368,7 @@ export async function resolveHumanMcpSelection(
 		selection: {
 			organizations: decision.organizations,
 			effectiveScopes,
+			allowedTools: decision.allowedTools ?? null,
 		},
 	};
 }
