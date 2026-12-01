@@ -1,4 +1,5 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 import {
 	archiveAgentSessionEventBody,
 	hydrateAgentSessionEventBody,
@@ -26,7 +27,7 @@ export function agentSessionEventBodies(
 		async write(owner, body) {
 			const bytes = new TextEncoder().encode(JSON.stringify(body));
 			const key = `${prefix(owner)}${await sha256Hex(bytes)}.json.gz`;
-			await bucket.put(
+			await fencedOrganizationBucket(bucket, owner.organizationId).put(
 				key,
 				await new Response(
 					new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip")),

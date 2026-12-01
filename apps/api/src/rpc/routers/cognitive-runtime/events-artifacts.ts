@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { fencedOrganizationBucket } from "../../../services/organization-storage-write";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { artifactContributionCustody } from "./artifact-contribution-custody";
@@ -924,8 +925,10 @@ export const recordArtifactRoute = authed.recordArtifact
 		let effectiveMetadata = input.metadata;
 		let contentDigest: string | null = null;
 		let publishBody: (() => Promise<void>) | null = null;
-		const bucket = (context.env as { TEDI_R2_BUCKET?: R2Bucket })
-			.TEDI_R2_BUCKET;
+		const rawBucket = context.env.TEDI_R2_BUCKET;
+		const bucket = rawBucket
+			? fencedOrganizationBucket(rawBucket, tedi.organizationId)
+			: undefined;
 		if (
 			(input.files?.length ||
 				(typeof input.content === "string" && input.content.length > 0)) &&

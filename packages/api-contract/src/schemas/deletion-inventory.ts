@@ -33,7 +33,7 @@ const DeletionInventoryTargetSchema = z.discriminatedUnion("kind", [
 	}),
 	z.object({
 		kind: z.literal("agent-memory"),
-		tediId: z.string(),
+		tediId: z.string().optional(),
 		profileName: z.string(),
 	}),
 	z.object({
@@ -46,6 +46,10 @@ const DeletionInventoryTargetSchema = z.discriminatedUnion("kind", [
 		binding: z.enum(["R2_BUCKET", "TEDI_R2_BUCKET", "TEDI_STORAGE"]),
 		prefix: z.string(),
 		tediId: z.string().optional(),
+	}),
+	z.object({
+		kind: z.literal("identity-routing-kv"),
+		organizationId: z.string(),
 	}),
 	z.object({
 		kind: z.literal("dependent"),
@@ -90,3 +94,26 @@ export type DeletionInventorySourceResult = z.infer<
 export type DeletionInventoryTarget = z.infer<
 	typeof DeletionInventoryTargetSchema
 >;
+
+export const OrganizationStoragePurgeInputSchema = z
+	.object({
+		organizationId: z.string().min(1),
+		confirmOrganizationId: z.string().min(1),
+	})
+	.refine(
+		(value) => value.organizationId === value.confirmOrganizationId,
+		"Confirm the exact organization ID",
+	);
+
+export const OrganizationStoragePurgeResultSchema = z.object({
+	operationId: z.uuid(),
+	receipts: z.array(
+		z.object({
+			organizationId: z.string(),
+			source: z.enum(["agent-memory", "r2", "logs-db", "kv", "workspace-do"]),
+			target: z.string(),
+			completedAt: z.string(),
+		}),
+	),
+	unresolved: z.array(DeletionInventoryIssueSchema),
+});

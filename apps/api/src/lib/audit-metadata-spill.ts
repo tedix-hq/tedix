@@ -10,6 +10,7 @@
  */
 
 import { safeExceptionTopology } from "./safe-log-metadata";
+import { fencedOrganizationBucket } from "../services/organization-storage-write";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 
 export const AUDIT_METADATA_INLINE_BYTES = 4 * 1024;
@@ -67,6 +68,7 @@ export async function spillAuditMetadata(
 	input: { bucket?: R2Bucket; organizationId: string; auditId: string },
 ): Promise<Record<string, JsonValue>> {
 	if (!input.bucket) return metadata;
+	input.bucket = fencedOrganizationBucket(input.bucket, input.organizationId);
 	const key = auditBodyKey(input.organizationId, input.auditId);
 	const split = splitAuditMetadata(metadata, key);
 	if (split.body === null) return metadata;

@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/utils/os-output-assets";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { env } from "cloudflare:workers";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 import { decodeOsExportImage } from "../lib/os-export-images";
 
 /**
@@ -91,9 +92,13 @@ export async function storeOutputAsset(
 	if (!known.has(key)) {
 		const bytes = new Uint8Array(image.bytes.byteLength);
 		bytes.set(image.bytes);
-		await bucket.put(key, bytes.buffer, {
-			httpMetadata: { contentType: image.type },
-		});
+		await fencedOrganizationBucket(bucket, scope.organizationId).put(
+			key,
+			bytes.buffer,
+			{
+				httpMetadata: { contentType: image.type },
+			},
+		);
 		remember(key);
 	}
 	return outputAssetReference(sha256);

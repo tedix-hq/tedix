@@ -40,6 +40,7 @@ import {
 } from "@tedix/db/utils/log-archive";
 import { decodeParquet, encodeParquet } from "@tedix/db/utils/parquet";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 
 export const PG_ARCHIVE_PREFIX = "pg-archive/v1/";
 
@@ -75,7 +76,8 @@ export async function writeR2ParquetArchivePartition(params: {
 	rows: readonly D1RetentionRow[];
 	now: Date;
 }): Promise<LogArchivePartition> {
-	const { bucket, spec, tableSpec, partition, ownerId, rows, now } = params;
+	const { spec, tableSpec, partition, ownerId, rows, now } = params;
+	const bucket = fencedOrganizationBucket(params.bucket, ownerId);
 	const columns = parquetColumnsForRetentionTable(tableSpec);
 	const cleanRows = rows.map(
 		({ __fingerprint: _, __timestamp: _ts, __rowid: _rowid, ...rest }) => rest,

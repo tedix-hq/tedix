@@ -1,4 +1,5 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 import {
 	deleteEvictedKernelToolResult,
 	getKernelToolResultById,
@@ -78,6 +79,7 @@ async function retainKernelToolResultCore(input: {
 	 */
 	freshSource?: boolean;
 }): Promise<KernelToolResultReference | null> {
+	input.bucket = fencedOrganizationBucket(input.bucket, input.organizationId);
 	const bytes = serialize(input.value);
 	if (!bytes || bytes.byteLength > KERNEL_TOOL_RESULT_MAX_BYTES) return null;
 	const now = input.now ?? new Date();

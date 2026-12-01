@@ -17,6 +17,7 @@
  */
 
 import { searchAuditEvents } from "@tedix/db/queries/audit";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 import { listOrganizations } from "@tedix/db/queries/organizations";
 import type { DbClient } from "@tedix/db/client";
 import { toAuditEventOutput } from "../lib/audit-event-output";
@@ -112,7 +113,8 @@ async function exportOrganizationDay(params: {
 	result: AuditDailyExportResult;
 	outOfTime: () => boolean;
 }): Promise<void> {
-	const { db, bucket, organizationId, dayStartMs, result } = params;
+	const { db, organizationId, dayStartMs, result } = params;
+	const bucket = fencedOrganizationBucket(params.bucket, organizationId);
 	if (!(await hasEvents(db, organizationId, dayStartMs))) return;
 	for (let hour = 0; hour < 24; hour += 1) {
 		if (params.outOfTime()) return;

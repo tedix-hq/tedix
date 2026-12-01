@@ -44,6 +44,22 @@ holds shared platform tables.
   `tedis.decommission` with `hardPurge` and an exact `confirmSlug` deletes
   cognitive state. Organization deletion likewise retires in one batch and
   keeps rows so cascades never fire.
+- **Storage purge is explicit and permanent.** The internal
+  `organizations.purgeStorage` procedure requires platform authority and an
+  exact `confirmOrganizationId`. It fences Agent Memory, tenant R2 writers
+  and identity-routing KV on platform D1 before cleanup, and installs local
+  log-partition fences that also reject retention backfills. Existing writes
+  must finish before cleanup proceeds. An abandoned write intent blocks proof;
+  do not clear it without establishing that its executor can no longer write.
+  Retrying the same organization reuses its inventory and per-target receipts,
+  including WorkspaceDO receipts. KV v2 registers hashed keys by owner; legacy
+  v1 entries must expire before KV cleanup can issue its receipt (six minutes
+  after fencing). Agent Memory receipts acknowledge the provider's profile
+  deletion request; the provider performs physical purge asynchronously.
+  Apply platform migrations and logs migration `0023` to every attached logs
+  partition, deploy API, workspace objects and tedi runtime, and drain old
+  writers before calling purge. The returned `unresolved` entries still block source retirement;
+  receipts cover only the named targets, not unidentified legacy data.
 - **Control-plane config is append-only.** `runtime_profiles`, `policy_packs`,
   and `workspace_template_sets` rows are immutable `(scope, slug, version)`
   revisions; publish is an `INSERT ... SELECT` compare-and-swap against the

@@ -1,5 +1,6 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { env } from "cloudflare:workers";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import {
 	readSheetBlocks,
@@ -64,6 +65,7 @@ export async function storeOutputRevisionBody(
 	content: string | Uint8Array,
 	previous?: SheetBlockManifest,
 ) {
+	bucket = fencedOrganizationBucket(bucket, organizationId);
 	let bytes =
 		typeof content === "string" ? new TextEncoder().encode(content) : content;
 	let parsed;

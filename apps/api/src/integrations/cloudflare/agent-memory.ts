@@ -1,4 +1,5 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import { organizationStorageWrite } from "../../services/organization-storage-write";
 
 const MAX_CONTENT_BYTES = 32_000;
 const MAX_QUERY_BYTES = 1_024;
@@ -149,17 +150,19 @@ function projectionContent(fact: CanonicalMemoryProjection): string {
 export async function projectCanonicalMemory(
 	namespace: AgentMemoryNamespace,
 	profileName: string,
-	fact: CanonicalMemoryProjection,
+	fact: CanonicalMemoryProjection & { orgId: string },
 ): Promise<void> {
 	const startedAt = Date.now();
 	let stage: AgentMemoryFailureStage = "get_profile";
 	try {
-		const profile = await namespace.getProfile(profileName);
-		const sessionId = agentMemoryFactSessionId(fact.factId);
-		stage = "delete_session";
-		await profile.deleteSession(sessionId);
-		stage = "remember";
-		await profile.remember({ content: projectionContent(fact), sessionId });
+		await organizationStorageWrite(fact.orgId, "agent-memory", async () => {
+			const profile = await namespace.getProfile(profileName);
+			const sessionId = agentMemoryFactSessionId(fact.factId);
+			stage = "delete_session";
+			await profile.deleteSession(sessionId);
+			stage = "remember";
+			await profile.remember({ content: projectionContent(fact), sessionId });
+		});
 		console.log("[agent-memory.projection] complete", {
 			factId: fact.factId,
 			profileName,
@@ -175,14 +178,17 @@ export async function deleteCanonicalMemoryProjection(
 	namespace: AgentMemoryNamespace | undefined,
 	profileNames: Iterable<string>,
 	factId: string,
+	orgId: string,
 ): Promise<void> {
 	if (!namespace) return;
 	const sessionId = agentMemoryFactSessionId(factId);
-	await Promise.all(
-		[...new Set(profileNames)].map(async (profileName) => {
-			const profile = await namespace.getProfile(profileName);
-			await profile.deleteSession(sessionId);
-		}),
+	await organizationStorageWrite(orgId, "agent-memory", () =>
+		Promise.all(
+			[...new Set(profileNames)].map(async (profileName) => {
+				const profile = await namespace.getProfile(profileName);
+				await profile.deleteSession(sessionId);
+			}),
+		),
 	);
 }
 
@@ -194,7 +200,12 @@ export async function reconcileCanonicalMemoryProjection(
 	if (!namespace) return;
 	const profileNames = agentMemoryProjectionProfileNames(fact);
 	if (!isCanonicalMemoryProjectable(fact)) {
-		await deleteCanonicalMemoryProjection(namespace, profileNames, fact.factId);
+		await deleteCanonicalMemoryProjection(
+			namespace,
+			profileNames,
+			fact.factId,
+			fact.orgId,
+		);
 		return;
 	}
 	await projectCanonicalMemory(namespace, profileNames[0]!, fact);

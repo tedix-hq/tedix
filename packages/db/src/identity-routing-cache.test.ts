@@ -16,6 +16,11 @@ import { users } from "./schema/users";
 import { appCatalog } from "./schema/catalog";
 import { authContextCacheState } from "./schema/auth-context-cache";
 import {
+	organizationStorageDeletions,
+	organizationStorageWrites,
+	identityRoutingCacheKeys,
+} from "./schema/deletion-inventory";
+import {
 	getApiKeyByHash,
 	getApiKeyByPreviousHash,
 	recordApiKeyUsageBatch,
@@ -39,6 +44,16 @@ afterEach(async () => {
 });
 
 async function fixture(store: "d1" | "postgres") {
+	const ledgerSqlite = new DatabaseSync(":memory:");
+	ledgerSqlite.exec(
+		schemaDdl(
+			organizationStorageDeletions,
+			organizationStorageWrites,
+			identityRoutingCacheKeys,
+		),
+	);
+	const ledger = createDbClient(createD1Facade(ledgerSqlite));
+	cleanups.push(() => ledgerSqlite.close());
 	let db: DbClient;
 	let execute: (text: string) => unknown | Promise<unknown>;
 	let queries = 0;
@@ -115,13 +130,13 @@ async function fixture(store: "d1" | "postgres") {
 			entries.set(key, value);
 		}),
 	};
-	return { db, execute, entries, kv, count: () => queries };
+	return { db, execute, entries, kv, ledger, count: () => queries };
 }
 
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		it("serves warm identity/routing payloads with one primary query and rejects stale revoke/downgrade facts", async () => {
-			const { db, execute, entries, kv, count } = await fixture(store);
+			const { db, execute, entries, kv, ledger, count } = await fixture(store);
 			const read = () =>
 				withIdentityRoutingSnapshot(db, async () => ({
 					key: await getApiKeyByHash(db, "hash-one"),
@@ -132,7 +147,7 @@ for (const store of ["d1", "postgres"] as const)
 			let before = count();
 			const original = await read();
 			expect(count() - before).toBe(4);
-			configureIdentityRoutingCache(db, kv);
+			configureIdentityRoutingCache(db, kv, ledger);
 			await read();
 			before = count();
 			expect(await read()).toEqual(original);
@@ -191,8 +206,8 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("expires rotated keys, avoids caching a racing load, and fails closed when the primary fence fails", async () => {
-			const { db, execute, kv } = await fixture(store);
-			configureIdentityRoutingCache(db, kv);
+			const { db, execute, kv, ledger } = await fixture(store);
+			configureIdentityRoutingCache(db, kv, ledger);
 			const expiresAt = new Date(Date.now() + 2000).toISOString();
 			await execute(
 				`UPDATE api_keys SET previous_key_hash = 'old-hash', previous_key_expires_at = '${expiresAt}' WHERE id = 'key-one'`,

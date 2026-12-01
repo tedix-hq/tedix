@@ -1,0 +1,31 @@
+CREATE TABLE "log_deletion_fences" (
+	"organization_id" text PRIMARY KEY,
+	"started_at" text NOT NULL
+);
+CREATE TABLE "log_deleted_skill_runs" (
+	"run_id" text PRIMARY KEY,
+	"organization_id" text NOT NULL
+);
+CREATE INDEX "log_deleted_skill_runs_org_idx" ON "log_deleted_skill_runs" ("organization_id");
+CREATE TRIGGER "audit_events_organization_purge_insert" BEFORE INSERT ON "audit_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "audit_events_organization_purge_update" BEFORE UPDATE ON "audit_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "audit_metadata_refs_organization_purge_insert" BEFORE INSERT ON "audit_metadata_refs" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "audit_metadata_refs_organization_purge_update" BEFORE UPDATE ON "audit_metadata_refs" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "tedi_runtime_events_organization_purge_insert" BEFORE INSERT ON "tedi_runtime_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "tedi_runtime_events_organization_purge_update" BEFORE UPDATE ON "tedi_runtime_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "kernel_runtime_events_organization_purge_insert" BEFORE INSERT ON "kernel_runtime_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "kernel_runtime_events_organization_purge_update" BEFORE UPDATE ON "kernel_runtime_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "external_agent_attributions_organization_purge_insert" BEFORE INSERT ON "external_agent_attributions" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "external_agent_attributions_organization_purge_update" BEFORE UPDATE ON "external_agent_attributions" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "kernel_request_events_organization_purge_insert" BEFORE INSERT ON "kernel_request_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "kernel_request_events_organization_purge_update" BEFORE UPDATE ON "kernel_request_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "widget_events_organization_purge_insert" BEFORE INSERT ON "widget_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "widget_events_organization_purge_update" BEFORE UPDATE ON "widget_events" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "provider_execution_attempts_organization_purge_insert" BEFORE INSERT ON "provider_execution_attempts" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "provider_execution_attempts_organization_purge_update" BEFORE UPDATE ON "provider_execution_attempts" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "billing_usage_quarantines_organization_purge_insert" BEFORE INSERT ON "billing_usage_quarantines" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "billing_usage_quarantines_organization_purge_update" BEFORE UPDATE ON "billing_usage_quarantines" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "site_reconciliation_runs_organization_purge_insert" BEFORE INSERT ON "site_reconciliation_runs" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "site_reconciliation_runs_organization_purge_update" BEFORE UPDATE ON "site_reconciliation_runs" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "skill_run_artifacts_organization_purge_insert" BEFORE INSERT ON "skill_run_artifacts" WHEN EXISTS (SELECT 1 FROM log_deleted_skill_runs WHERE run_id = NEW.run_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "skill_run_artifacts_organization_purge_update" BEFORE UPDATE ON "skill_run_artifacts" WHEN EXISTS (SELECT 1 FROM log_deleted_skill_runs WHERE run_id = NEW.run_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;

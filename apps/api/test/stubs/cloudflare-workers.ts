@@ -17,7 +17,27 @@
  * Only the symbols actually referenced by code-under-test need to be present.
  */
 
-import { onTestFinished } from "vite-plus/test";
+import { onTestFinished, afterAll } from "vite-plus/test";
+import { DatabaseSync } from "node:sqlite";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import {
+	organizationStorageDeletions,
+	organizationStorageWrites,
+	organizationStorageReceipts,
+	identityRoutingCacheKeys,
+} from "@tedix/db/schema/deletion-inventory";
+
+const storageLedger = new DatabaseSync(":memory:");
+storageLedger.exec(
+	schemaDdl(
+		organizationStorageDeletions,
+		organizationStorageWrites,
+		organizationStorageReceipts,
+		identityRoutingCacheKeys,
+	),
+);
+afterAll(() => storageLedger.close());
 
 export function waitUntil(work: Promise<unknown>) {
 	onTestFinished(async () => {
@@ -63,6 +83,7 @@ export class WorkflowEntrypoint {
 const outputBodies = new Map<string, ArrayBuffer>();
 const outputBodyTypes = new Map<string, string | undefined>();
 export const env = {
+	DB: createD1Facade(storageLedger),
 	TEDI_R2_BUCKET_NAME: "test-tedi-artifacts",
 	SKILL_ARTIFACTS_BUCKET_NAME: "test-skill-artifacts",
 	R2_BUCKET_NAME: "test-assets",

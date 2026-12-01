@@ -6,6 +6,7 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { OutputBodyBucket } from "./os-output-revision-body-store";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 
 function bodyKey(organizationId: string, digest: string) {
 	return `os-gadget-executions/v1/${encodeURIComponent(organizationId)}/${digest}.gz`;
@@ -20,6 +21,7 @@ export async function storeGadgetExecutionBody(
 	bucket: OutputBodyBucket,
 	row: BodyRow,
 ) {
+	bucket = fencedOrganizationBucket(bucket, row.organizationId);
 	const bytes = new TextEncoder().encode(
 		JSON.stringify({ input: row.input, output: row.output }),
 	);

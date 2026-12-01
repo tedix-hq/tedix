@@ -57,6 +57,7 @@ describe("Agent Memory canonical projection", () => {
 	it("replaces one deterministic session with an explicit memory", async () => {
 		const mock = namespace();
 		await projectCanonicalMemory(mock.binding, "org-org-1", {
+			orgId: "org-1",
 			factId: FACT_A,
 			content: "Use D1 as canonical memory.",
 			factType: "knowledge",
@@ -153,6 +154,7 @@ describe("Agent Memory canonical projection", () => {
 			mock.binding,
 			["org-org-1", "org-org-1-tedi-tedi-1"],
 			FACT_A,
+			"org-1",
 		);
 		for (const profile of mock.profiles.values()) {
 			expect(profile.deleteSession).toHaveBeenCalledWith(`fact:${FACT_A}`);
@@ -190,6 +192,7 @@ describe("Agent Memory diagnostics", () => {
 		try {
 			await expect(
 				projectCanonicalMemory(mock.binding, "org-org-1", {
+					orgId: "org-1",
 					factId: FACT_A,
 					content: "private memory content",
 					factType: "fact",

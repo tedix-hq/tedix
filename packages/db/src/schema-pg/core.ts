@@ -14371,6 +14371,45 @@ export const deletionInventorySources = pgTable(
 		}),
 	],
 );
+export const identityRoutingCacheKeys = pgTable(
+	"identity_routing_cache_keys",
+	{
+		organizationId: text("organization_id").notNull(),
+		key: text("key").notNull(),
+		expiresAt: text("expires_at").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t["organizationId"], t["key"]] })],
+);
+export const organizationStorageDeletions = pgTable(
+	"organization_storage_deletions",
+	{
+		organizationId: text("organization_id").primaryKey(),
+		operationId: text("operation_id").notNull(),
+		startedAt: text("started_at").notNull(),
+	},
+	(t) => [],
+);
+export const organizationStorageReceipts = pgTable(
+	"organization_storage_receipts",
+	{
+		organizationId: text("organization_id").notNull(),
+		source: text("source").notNull(),
+		target: text("target").notNull(),
+		completedAt: text("completed_at").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t["organizationId"], t["source"], t["target"]] }),
+	],
+);
+export const organizationStorageWrites = pgTable(
+	"organization_storage_writes",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		source: text("source").notNull(),
+	},
+	(t) => [index("organization_storage_writes_org_idx").on(t["organizationId"])],
+);
 export const workspaceDeletionReceipts = pgTable(
 	"workspace_deletion_receipts",
 	{
@@ -16230,6 +16269,10 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(residencyExecutionReceipts), residencyExecutionReceipts],
 	[getTableName(residencyProviderVersions), residencyProviderVersions],
 	[getTableName(deletionInventorySources), deletionInventorySources],
+	[getTableName(identityRoutingCacheKeys), identityRoutingCacheKeys],
+	[getTableName(organizationStorageDeletions), organizationStorageDeletions],
+	[getTableName(organizationStorageReceipts), organizationStorageReceipts],
+	[getTableName(organizationStorageWrites), organizationStorageWrites],
 	[getTableName(workspaceDeletionReceipts), workspaceDeletionReceipts],
 	[getTableName(routingDecisions), routingDecisions],
 	[getTableName(routingModeSettings), routingModeSettings],

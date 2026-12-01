@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 	deleteMcpServerRegistration: vi.fn(),
 	loadAllDescopeMcpServers: vi.fn(),
 	deleteOrganizationWorkspaceDocuments: vi.fn(),
+	purgeOrganizationStorage: vi.fn(),
 }));
 
 vi.mock("../../services/deletion-inventory", async (load) => ({
@@ -32,6 +33,10 @@ vi.mock("../../services/deletion-inventory", async (load) => ({
 
 vi.mock("../../services/default-work-apps", () => ({
 	installDefaultWorkApps: mocks.installDefaultWorkApps,
+}));
+
+vi.mock("../../services/organization-storage-purge", () => ({
+	purgeOrganizationStorage: mocks.purgeOrganizationStorage,
 }));
 
 vi.mock("@tedix/auth/client", async (load) => ({
@@ -357,6 +362,40 @@ describe("organizations.completeOsOnboarding", () => {
 		await expect(client.delete(input)).resolves.toEqual({ success: true });
 		expect(mocks.deleteOrganizationWorkspaceDocuments).toHaveBeenCalledTimes(2);
 		expect(mocks.retireOrganization).toHaveBeenCalledOnce();
+	});
+
+	it("requires platform authority and exact confirmation before destructive storage cleanup", async () => {
+		const { organizationsContractRouter } = await import("./organizations");
+		const input = {
+			organizationId: ORGANIZATION_ID,
+			confirmOrganizationId: ORGANIZATION_ID,
+		};
+		for (const context of [userContext(), apiKeyContext()]) {
+			const client = createRouterClient(organizationsContractRouter, {
+				context,
+			});
+			await expect(client.purgeStorage(input)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		}
+		const context = userContext();
+		context.user!.roles = ["platform-admin"];
+		const client = createRouterClient(organizationsContractRouter, { context });
+		await expect(
+			client.purgeStorage({ ...input, confirmOrganizationId: "another-org" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.purgeOrganizationStorage).not.toHaveBeenCalled();
+		const result = {
+			operationId: "11111111-1111-4111-8111-111111111111",
+			receipts: [],
+			unresolved: [],
+		};
+		mocks.purgeOrganizationStorage.mockResolvedValueOnce(result);
+		await expect(client.purgeStorage(input)).resolves.toEqual(result);
+		expect(mocks.purgeOrganizationStorage).toHaveBeenCalledWith(
+			context,
+			ORGANIZATION_ID,
+		);
 	});
 
 	it("enables the owner's existing organization without needing tenant context", async () => {

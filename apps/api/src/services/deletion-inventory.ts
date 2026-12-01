@@ -5,6 +5,8 @@ import type {
 	DeletionInventoryTarget,
 } from "@tedix/api-contract/schemas/deletion-inventory";
 import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
+import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention";
+import { agentMemoryOrgProfileName } from "../integrations/cloudflare/agent-memory";
 import { createDbSession, getLogStores } from "@tedix/db/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
@@ -148,10 +150,7 @@ async function logsInventory(
 	const partitionIds = new Set<string>();
 	const unresolved: NonNullable<SourceContents["unresolved"]> = [];
 	if (partitions.length === 0) {
-		unresolved.push({
-			target: "LOGS_DB",
-			reason: "No live logs partition is registered on this request.",
-		});
+		throw new Error("No live logs partition is registered on this request");
 	}
 	const directory = await Promise.all(
 		partitions.map(async ({ binding, db }) => ({
@@ -163,10 +162,7 @@ async function logsInventory(
 		if (partition) {
 			partitionIds.add(partition.id);
 		} else {
-			unresolved.push({
-				target: binding,
-				reason: "No stable partition ID was reported.",
-			});
+			throw new Error(`No stable partition ID was reported by ${binding}`);
 		}
 	}
 	if (owner.kind === "tedi") {
@@ -176,17 +172,23 @@ async function logsInventory(
 				"Some log rows have only organization or indirect tedi attribution.",
 		});
 	}
-	unresolved.push({
-		target: "logs-db-archives",
-		reason:
-			"Archived partitions require their own ownership and retention review.",
-	});
 	return {
-		targets: [...partitionIds].sort().map((partitionId) => ({
-			kind: "logs-partition",
-			partitionId,
-			owner,
-		})),
+		targets: [
+			...[...partitionIds].sort().map((partitionId) => ({
+				kind: "logs-partition" as const,
+				partitionId,
+				owner,
+			})),
+			...(owner.kind === "organization"
+				? Object.keys(D1_RETENTION_TABLES).flatMap((table) =>
+						["d1-archive", "pg-archive"].map((family) => ({
+							kind: "r2-prefix" as const,
+							binding: "TEDI_R2_BUCKET" as const,
+							prefix: `${family}/v1/${table}/${encodeURIComponent(owner.organizationId)}/`,
+						})),
+					)
+				: []),
+		],
 		unresolved,
 	};
 }
@@ -262,12 +264,8 @@ export function inventoryOwnerDeletion(
 	const shared: Sources = {
 		"logs-db": () => logsInventory(context.db, owner),
 		kv: () => ({
-			targets: [],
-			unresolved: [
-				{
-					target: "IDENTITY_ROUTING_KV",
-					reason: "Hashed identity cache keys have no owner-scoped directory.",
-				},
+			targets: [
+				{ kind: "identity-routing-kv", organizationId: owner.organizationId },
 			],
 		}),
 	};
@@ -306,7 +304,14 @@ export function inventoryOwnerDeletion(
 			const tedis = await getTedisByOrganization(context.db, organizationId, {
 				includeRetired: true,
 			});
-			return tediStorage(tedis.sort((a, b) => a.id.localeCompare(b.id)));
+			const storage = tediStorage(
+				tedis.sort((a, b) => a.id.localeCompare(b.id)),
+			);
+			storage.targets.unshift({
+				kind: "agent-memory",
+				profileName: agentMemoryOrgProfileName(organizationId),
+			});
+			return storage;
 		},
 		...shared,
 		"organization-r2": () => ({
@@ -328,6 +333,9 @@ export function inventoryOwnerDeletion(
 				},
 				...[
 					`os-output-revisions/v1/${organizationId}/`,
+					`os-sheet-blocks/v1/${organizationId}/`,
+					`os-sheet-blocks/v2/${organizationId}/`,
+					`os-output-assets/v1/${organizationId}/`,
 					`os-gadget-executions/v1/${encodeURIComponent(organizationId)}/`,
 					`audit-exports/v1/${organizationId}/`,
 				].map((prefix) => ({

@@ -299,7 +299,11 @@ export function createContext(
 		get db() {
 			if (isD1CoreStore(env)) return getSession().db;
 			const db = coreDb(env);
-			configureIdentityRoutingCache(db, env.IDENTITY_ROUTING_KV);
+			configureIdentityRoutingCache(
+				db,
+				env.IDENTITY_ROUTING_KV,
+				createDbSession(env.DB, null, "first-primary").db,
+			);
 			if (!getLogStores(db)) {
 				const archives = env.TEDI_R2_BUCKET
 					? [createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET)]

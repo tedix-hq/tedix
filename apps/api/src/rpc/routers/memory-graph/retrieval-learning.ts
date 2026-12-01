@@ -942,6 +942,7 @@ const learn = authed.learn
 						memoryScope: existingFact.memoryScope,
 					}),
 					existingFact.id,
+					orgId,
 				);
 			}
 			await reconcileCanonicalMemoryProjection(context.env.AGENT_MEMORY, {

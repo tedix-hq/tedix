@@ -5,6 +5,8 @@ import {
 import {
 	DeletionInventoryOperationIdSchema,
 	DeletionInventoryResultSchema,
+	OrganizationStoragePurgeInputSchema,
+	OrganizationStoragePurgeResultSchema,
 } from "../schemas/deletion-inventory";
 import {
 	OrganizationDomainSchema,
@@ -631,6 +633,16 @@ export const organizationsContract = oc
 				}),
 			)
 			.output(DeletionInventoryResultSchema),
+
+		purgeStorage: oc
+			.route({
+				method: "POST",
+				path: "/{organizationId}/purge-storage",
+				tags: ["internal"],
+				summary: "Permanently fence organization storage and resume cleanup",
+			})
+			.input(OrganizationStoragePurgeInputSchema)
+			.output(OrganizationStoragePurgeResultSchema),
 
 		// =========================================================================
 		// DESCOPE SYNC (Internal)

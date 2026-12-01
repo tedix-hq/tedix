@@ -2240,6 +2240,10 @@
 		{
 			"name": "20261201132304_shared_approval_policy/migration.sql",
 			"sha256": "d6f5a6ea06c5ac765bb1d9bf6eda12cdc86944e81d1b8526a36d67939f76d68e"
+		},
+		{
+			"name": "20261201182320_organization_storage_deletion/migration.sql",
+			"sha256": "6311c4d7f598fd5854ab37d1e65d8edacb7af4452c5cdbee6bd9b0aa39b0c434"
 		}
 	]
 }

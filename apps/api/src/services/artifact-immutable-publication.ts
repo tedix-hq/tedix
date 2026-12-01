@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 import {
 	claimTediArtifact,
 	getTediArtifact,
@@ -103,6 +104,7 @@ export async function publishImmutablePrivateTextArtifact(input: {
 	content: string;
 	createdAt: string;
 }): Promise<TediArtifactRow> {
+	input.bucket = fencedOrganizationBucket(input.bucket, input.organizationId);
 	const bytes = new TextEncoder().encode(input.content);
 	if (!bytes.length || bytes.byteLength > MAX_REDACTED_ARTIFACT_BYTES)
 		throw new Error("Redaction candidate must be 1-50 KiB of UTF-8 text");

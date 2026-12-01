@@ -639,6 +639,18 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "identity_routing_cache_keys",
+		"keys": [
+			"key",
+			"organization_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"key": "value",
+			"expires_at": "value"
+		}
+	},
+	{
 		"table": "mcp_consent_grants",
 		"keys": [
 			"client_id",
@@ -804,6 +816,42 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"notify_count": "value",
 			"created_at": "value",
 			"updated_at": "value"
+		}
+	},
+	{
+		"table": "organization_storage_deletions",
+		"keys": [
+			"organization_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"operation_id": "value",
+			"started_at": "value"
+		}
+	},
+	{
+		"table": "organization_storage_receipts",
+		"keys": [
+			"organization_id",
+			"source",
+			"target"
+		],
+		"columns": {
+			"organization_id": "value",
+			"source": "value",
+			"target": "value",
+			"completed_at": "value"
+		}
+	},
+	{
+		"table": "organization_storage_writes",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"source": "value"
 		}
 	},
 	{

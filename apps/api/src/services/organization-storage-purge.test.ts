@@ -1,0 +1,240 @@
+import { DatabaseSync } from "node:sqlite";
+import { env } from "cloudflare:workers";
+import { expect, it, vi, onTestFinished } from "vite-plus/test";
+import { configureLogStore, createDbSession } from "@tedix/db/client";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import * as ledgerSchema from "@tedix/db/schema/deletion-inventory";
+import { organizations } from "@tedix/db/schema/organizations";
+import { tedis } from "@tedix/db/schema/tedis";
+import { skillRuns } from "@tedix/db/schema/cognitive";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import {
+	beginOrganizationStorageDeletion,
+	withOrganizationStorageWrite,
+	assertOrganizationStorageDrained,
+	readOrganizationStorageReceipts,
+} from "@tedix/db/queries/deletion-inventory";
+import {
+	readIdentityRoutingValue,
+	configureIdentityRoutingCache,
+} from "@tedix/db/identity-routing-cache";
+import { authContextCacheState } from "../../../../packages/db/src/schema/auth-context-cache";
+import { projectCanonicalMemory } from "../integrations/cloudflare/agent-memory";
+import { fencedOrganizationBucket } from "./organization-storage-write";
+import { purgeOrganizationStorage } from "./organization-storage-purge";
+import { renderLogsDbSchema } from "../../../../packages/db/scripts/logs-db-schema";
+import type { BaseContext } from "../rpc/orpc";
+
+vi.mock("./deletion-inventory", async (original) => ({
+	...(await original<typeof import("./deletion-inventory")>()),
+	deleteOrganizationWorkspaceDocuments: vi.fn(async () => {}),
+}));
+
+function fixture() {
+	const platform = new DatabaseSync(":memory:", {
+		enableForeignKeyConstraints: false,
+	});
+	const logs = new DatabaseSync(":memory:");
+	platform.exec(
+		schemaDdl(
+			organizations,
+			tedis,
+			skillRuns,
+			osWorkspaces,
+			authContextCacheState,
+			ledgerSchema.deletionInventorySources,
+			ledgerSchema.workspaceDeletionReceipts,
+			ledgerSchema.organizationStorageDeletions,
+			ledgerSchema.organizationStorageWrites,
+			ledgerSchema.organizationStorageReceipts,
+			ledgerSchema.identityRoutingCacheKeys,
+		),
+	);
+	platform.exec(
+		"INSERT INTO auth_context_cache_state (id, version) VALUES (2, 'active')",
+	);
+	platform.exec(
+		"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment) VALUES ('owned-run', 'purge-org', 'skill', 'tedi', 'workflow', 'production')",
+	);
+	logs.exec(renderLogsDbSchema());
+	logs.exec(
+		"INSERT INTO skill_run_artifacts (id, run_id, path) VALUES ('owned-artifact', 'owned-run', 'result'), ('other-artifact', 'other-run', 'result')",
+	);
+	logs.exec(
+		"INSERT INTO log_partition VALUES ('logs-one', 'active', '2026-01-01', NULL, '2026-01-01')",
+	);
+	logs.exec(
+		"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp) VALUES ('owned', 'purge-org', 'actor', 'user', 'test', 'test', 1), ('other', 'other-org', 'actor', 'user', 'test', 'test', 1)",
+	);
+	const DB = createD1Facade(platform);
+	const db = createDbSession(DB, null, "first-primary").db;
+	configureLogStore(db, { LOGS_DB: createD1Facade(logs) });
+	const previous = env.DB;
+	Object.assign(env, { DB });
+	onTestFinished(() => {
+		Object.assign(env, { DB: previous });
+		platform.close();
+		logs.close();
+		vi.useRealTimers();
+	});
+	const objects = new Map<string, string>([
+		["os-output-revisions/v1/purge-org/one", "private"],
+		["os-output-revisions/v1/purge-org/two", "private"],
+		["os-output-revisions/v1/other-org/one", "keep"],
+	]);
+	const bucket = {
+		list: vi.fn(async ({ prefix }: { prefix: string }) => ({
+			objects: [...objects.keys()]
+				.filter((key) => key.startsWith(prefix))
+				.slice(0, 1)
+				.map((key) => ({ key })),
+		})),
+		delete: vi.fn(async (keys: string[]) => {
+			for (const key of keys) objects.delete(key);
+		}),
+		put: vi.fn(async () => ({})),
+	};
+	const entries = new Map<string, string>();
+	const kv = {
+		get: vi.fn(async (key: string) => entries.get(key) ?? null),
+		put: vi.fn(async (key: string, value: string) => {
+			entries.set(key, value);
+		}),
+		delete: vi.fn(async (key: string) => {
+			entries.delete(key);
+		}),
+	};
+	const memory = { getProfile: vi.fn(), deleteProfile: vi.fn(async () => {}) };
+	const context = {
+		db,
+		env: {
+			DB,
+			R2_BUCKET: bucket,
+			TEDI_R2_BUCKET: bucket,
+			IDENTITY_ROUTING_KV: kv,
+			AGENT_MEMORY: memory,
+		},
+	} as unknown as BaseContext;
+	return { db, platform, logs, bucket, objects, kv, entries, memory, context };
+}
+
+it("keeps receipts across cleanup failures, fences four stores and preserves another tenant", async () => {
+	const f = fixture();
+	vi.useFakeTimers();
+	vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+	configureIdentityRoutingCache(f.db, f.kv, f.db);
+	await readIdentityRoutingValue(
+		f.db,
+		["organization-id", "purge-org"],
+		async () => ({ id: "purge-org" }),
+	);
+	expect(f.entries.size).toBe(1);
+	await expect(
+		purgeOrganizationStorage(f.context, "purge-org"),
+	).rejects.toThrow("legacy identity-routing");
+	expect(f.memory.deleteProfile).toHaveBeenCalledOnce();
+	await expect(
+		projectCanonicalMemory(
+			f.memory as unknown as AgentMemoryNamespace,
+			"org-purge-org",
+			{
+				orgId: "purge-org",
+				factId: "fact",
+				content: "late",
+				confidence: 1,
+				factType: "fact",
+			},
+		),
+	).rejects.toThrow("purged");
+	expect(f.memory.getProfile).not.toHaveBeenCalled();
+	await expect(
+		fencedOrganizationBucket(f.bucket, "purge-org").put(),
+	).rejects.toThrow("purged");
+	expect(f.bucket.put).not.toHaveBeenCalled();
+	expect(() =>
+		f.logs.exec(
+			"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp) VALUES ('late', 'purge-org', 'actor', 'user', 'test', 'test', 1)",
+		),
+	).toThrow("purged");
+	expect(() =>
+		f.logs.exec(
+			"UPDATE audit_events SET organization_id = 'purge-org' WHERE id = 'other'",
+		),
+	).toThrow("purged");
+	expect(() =>
+		f.logs.exec(
+			"INSERT INTO skill_run_artifacts (id, run_id, path) VALUES ('late-artifact', 'owned-run', 'late')",
+		),
+	).toThrow("purged");
+	const puts = f.kv.put.mock.calls.length;
+	await readIdentityRoutingValue(
+		f.db,
+		["organization-id", "purge-org"],
+		async () => ({ id: "purge-org", changed: true }),
+	);
+	expect(f.kv.put).toHaveBeenCalledTimes(puts);
+	vi.setSystemTime(new Date("2026-12-01T12:07:00Z"));
+	f.bucket.delete.mockRejectedValueOnce(new Error("R2 unavailable"));
+	await expect(
+		purgeOrganizationStorage(f.context, "purge-org"),
+	).rejects.toThrow("R2 unavailable");
+	expect(
+		(await readOrganizationStorageReceipts(f.db, "purge-org")).some(
+			(row) => row.source === "kv",
+		),
+	).toBe(true);
+	const result = await purgeOrganizationStorage(f.context, "purge-org");
+	expect(new Set(result.receipts.map((row) => row.source))).toEqual(
+		new Set(["agent-memory", "r2", "logs-db", "kv"]),
+	);
+	expect(f.memory.deleteProfile).toHaveBeenCalledOnce();
+	expect(f.entries.size).toBe(0);
+	expect([...f.objects.keys()]).toEqual([
+		"os-output-revisions/v1/other-org/one",
+	]);
+	expect(f.logs.prepare("SELECT id FROM audit_events").all()).toEqual([
+		{ id: "other" },
+	]);
+	expect(f.logs.prepare("SELECT id FROM skill_run_artifacts").all()).toEqual([
+		{ id: "other-artifact" },
+	]);
+	await expect(
+		withOrganizationStorageWrite(
+			f.db,
+			"other-org",
+			"r2",
+			async () => "allowed",
+		),
+	).resolves.toBe("allowed");
+});
+
+it("does not report cleanup complete while a previously admitted write is in flight", async () => {
+	const f = fixture();
+	let finish!: () => void;
+	let entered!: () => void;
+	const started = new Promise<void>((resolve) => {
+		entered = resolve;
+	});
+	const pending = withOrganizationStorageWrite(
+		f.db,
+		"purge-org",
+		"r2",
+		async () => {
+			entered();
+			await new Promise<void>((resolve) => {
+				finish = resolve;
+			});
+		},
+	);
+	await started;
+	await beginOrganizationStorageDeletion(f.db, "purge-org");
+	await expect(
+		assertOrganizationStorageDrained(f.db, "purge-org"),
+	).rejects.toThrow("in flight");
+	finish();
+	await pending;
+	await expect(
+		assertOrganizationStorageDrained(f.db, "purge-org"),
+	).resolves.toBeUndefined();
+});

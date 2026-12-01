@@ -662,6 +662,7 @@ function retentionCleanupSteps(
 								memoryScope: fact.memoryScope,
 							}),
 							fact.id,
+							fact.organizationId,
 						);
 					}
 				}

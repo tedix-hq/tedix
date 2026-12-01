@@ -67,6 +67,7 @@ import {
 import type { LogArchivePartition } from "@tedix/db/utils/log-archive";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { writeR2ParquetArchivePartition } from "./r2-log-archive";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 
 export const D1_ARCHIVE_PREFIX = "d1-archive/v1/";
 /** Rows per R2 object, per logs copy and per delete statement. */
@@ -331,6 +332,7 @@ async function archiveChunk(
 	rows: readonly D1RetentionRow[],
 	cutoff: D1RetentionPolicyCutoff,
 ): Promise<void> {
+	bucket = fencedOrganizationBucket(bucket, organizationId);
 	const body = await gzipNdjson(rows);
 	const digest = await sha256Hex(body);
 	const key = d1ArchiveObjectKey(tableSpec, organizationId, rows, digest);

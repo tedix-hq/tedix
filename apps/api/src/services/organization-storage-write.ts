@@ -1,0 +1,44 @@
+import { env } from "cloudflare:workers";
+import { createDbSession } from "@tedix/db/client";
+import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
+import type { OrganizationStorageSource } from "@tedix/db/schema/deletion-inventory";
+
+const bucketOwners = new WeakMap<object, string>();
+
+/** Use platform D1's primary, independent of request replicas and core placement. */
+export function organizationStorageWrite<T>(
+	organizationId: string,
+	source: OrganizationStorageSource,
+	write: () => Promise<T>,
+) {
+	const ledger = createDbSession(env.DB, null, "first-primary").db;
+	return withOrganizationStorageWrite(ledger, organizationId, source, write);
+}
+
+/** Preserve each bucket's narrower structural interface and native receiver. */
+export function fencedOrganizationBucket<T extends object>(
+	bucket: T,
+	organizationId: string,
+): T {
+	if (bucketOwners.get(bucket) === organizationId) return bucket;
+	const fenced = new Proxy(bucket, {
+		get(target, property) {
+			const value = Reflect.get(target, property, target);
+			if (property === "put" && typeof value === "function")
+				return (...args: unknown[]) =>
+					organizationStorageWrite(organizationId, "r2", () =>
+						value.apply(target, args),
+					);
+			if (
+				property === "createMultipartUpload" ||
+				property === "resumeMultipartUpload"
+			)
+				throw new Error(
+					"Organization storage requires a fenced single-object write",
+				);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+	bucketOwners.set(fenced, organizationId);
+	return fenced;
+}

@@ -1,5 +1,6 @@
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { requireSavableText } from "../lib/savable-text";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 import { confirmWorkspaceFileResource } from "./workspace-resource-storage";
 import {
 	createInitializedWorkspace,
@@ -303,6 +304,7 @@ export async function migrateStoredOutputRevision(
 	bucket: OutputBodyBucket = env.R2_BUCKET,
 ) {
 	const stored = await readOutputRevisionStorage(row, bucket);
+	bucket = fencedOrganizationBucket(bucket, row.organizationId);
 	let content;
 	try {
 		content = JSON.parse(stored.content);

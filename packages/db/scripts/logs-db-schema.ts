@@ -16,7 +16,11 @@
 
 import { writeFileSync } from "node:fs";
 import { getTableName } from "drizzle-orm";
-import { LOGS_DB_INDEXES, LOGS_DB_TABLES } from "../src/schema/logs-db";
+import {
+	LOGS_DB_INDEXES,
+	LOGS_DB_TABLES,
+	logDeletionFenceTriggers,
+} from "../src/schema/logs-db";
 import { tableDdl } from "../src/test/schema-ddl";
 
 export function renderLogsDbSchema(tableName?: string): string {
@@ -41,6 +45,7 @@ export function renderLogsDbSchema(tableName?: string): string {
 		...LOGS_DB_INDEXES.filter((index) => tableNames.has(index.table)).map(
 			(index) => index.ddl,
 		),
+		...(!tableName ? logDeletionFenceTriggers() : []),
 	];
 	return `-- Logs database schema, rendered by scripts/logs-db-schema.ts.\n-- Log tables without foreign keys, plus logs-local metadata.\n${statements.join("\n")}\n`;
 }

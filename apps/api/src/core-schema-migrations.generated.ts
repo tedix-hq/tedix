@@ -61,4 +61,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261201103507_api_key_usage_receipts",
 	"20261201105932_mcp-consent-selected-tools",
 	"20261201132305_shared_approval_policy",
+	"20261201182341_organization_storage_deletion",
 ];

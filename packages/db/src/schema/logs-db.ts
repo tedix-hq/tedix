@@ -43,7 +43,13 @@
  * list; `scripts/logs-db-schema.test.ts` keeps the two in step.
  */
 
-import { sqliteTable, text, type SQLiteTable } from "drizzle-orm/sqlite-core";
+import {
+	sqliteTable,
+	text,
+	index,
+	type SQLiteTable,
+} from "drizzle-orm/sqlite-core";
+import { getColumns, getTableName } from "drizzle-orm";
 import { auditEvents } from "./audit-events";
 import { auditMetadataRefs } from "./audit-metadata-refs";
 import { skillRunArtifacts } from "./cognitive";
@@ -74,6 +80,20 @@ export const logPartition = sqliteTable("log_partition", {
 	createdAt: text("created_at").notNull(),
 });
 
+export const logDeletionFences = sqliteTable("log_deletion_fences", {
+	organizationId: text("organization_id").primaryKey(),
+	startedAt: text("started_at").notNull(),
+});
+
+export const logDeletedSkillRuns = sqliteTable(
+	"log_deleted_skill_runs",
+	{
+		runId: text("run_id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+	},
+	(table) => [index("log_deleted_skill_runs_org_idx").on(table.organizationId)],
+);
+
 export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	auditEvents,
 	auditMetadataRefs,
@@ -91,7 +111,31 @@ export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	billingUsageQuarantines,
 	siteReconciliationRuns,
 	logPartition,
+	logDeletionFences,
+	logDeletedSkillRuns,
 ];
+
+export const LOGS_ORGANIZATION_TABLES = LOGS_DB_TABLES.filter(
+	(table) =>
+		getColumns(table).organizationId &&
+		table !== logDeletionFences &&
+		table !== logDeletedSkillRuns,
+);
+
+/** Local triggers serialize append/backfill and deletion on each partition's primary. */
+export function logDeletionFenceTriggers(): string[] {
+	return [...LOGS_ORGANIZATION_TABLES, skillRunArtifacts].flatMap((table) => {
+		const name = getTableName(table);
+		const predicate =
+			table === skillRunArtifacts
+				? "EXISTS (SELECT 1 FROM log_deleted_skill_runs WHERE run_id = NEW.run_id)"
+				: "EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id)";
+		return ["INSERT", "UPDATE"].map(
+			(operation) =>
+				`CREATE TRIGGER "${name}_organization_purge_${operation.toLowerCase()}" BEFORE ${operation} ON "${name}" WHEN ${predicate} BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;`,
+		);
+	});
+}
 
 /** Indexes that belong only to the logs database, not the shared main schema. */
 export const LOGS_DB_INDEXES: readonly {

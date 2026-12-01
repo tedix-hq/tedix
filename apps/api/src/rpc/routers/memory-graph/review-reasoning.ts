@@ -109,6 +109,7 @@ function deleteFactProjection(
 			memoryScope: fact.memoryScope,
 		}),
 		fact.id,
+		fact.organizationId,
 	).catch((error) => {
 		console.error("[memory.lifecycle] Agent Memory delete failed", {
 			factId: fact.id,

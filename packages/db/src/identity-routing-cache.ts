@@ -1,5 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DbQueryClient } from "./query-client";
+import {
+	isOrganizationStorageDeleted,
+	registerIdentityRoutingCacheKey,
+	withOrganizationStorageWrite,
+} from "./queries/deletion-inventory";
 
 /** KV contains payloads; the uncached primary generation remains the authority. */
 export interface IdentityRoutingKv {
@@ -11,7 +16,10 @@ export interface IdentityRoutingKv {
 	): Promise<unknown>;
 }
 
-const bindings = new WeakMap<DbQueryClient, IdentityRoutingKv>();
+const bindings = new WeakMap<
+	DbQueryClient,
+	{ kv: IdentityRoutingKv; ledger: DbQueryClient }
+>();
 const TTL_SECONDS = 300;
 const snapshots = new AsyncLocalStorage<{
 	db: DbQueryClient;
@@ -36,8 +44,9 @@ export async function withIdentityRoutingSnapshot<T>(
 export function configureIdentityRoutingCache(
 	db: DbQueryClient,
 	kv: IdentityRoutingKv | undefined,
+	ledger: DbQueryClient = db,
 ) {
-	if (kv) bindings.set(db, kv);
+	if (kv) bindings.set(db, { kv, ledger });
 }
 
 export function identityRoutingCacheConfigured(db: DbQueryClient) {
@@ -50,8 +59,9 @@ export async function readIdentityRoutingValue<T>(
 	load: () => Promise<T>,
 	valueExpiresAt?: (value: T) => number,
 ): Promise<T> {
-	const kv = bindings.get(db);
-	if (!kv) return load();
+	const binding = bindings.get(db);
+	if (!binding) return load();
+	const { kv, ledger } = binding;
 	const snapshot = snapshots.getStore();
 	const version =
 		snapshot?.db === db
@@ -64,7 +74,7 @@ export async function readIdentityRoutingValue<T>(
 		new TextEncoder().encode(JSON.stringify([version, scope])),
 	);
 	const key =
-		"identity-routing:v1:" +
+		"identity-routing:v2:" +
 		Array.from(new Uint8Array(digest), (b) =>
 			b.toString(16).padStart(2, "0"),
 		).join("");
@@ -75,9 +85,19 @@ export async function readIdentityRoutingValue<T>(
 				version: string;
 				expiresAt: number;
 				value: T;
+				owners: string[];
 			};
 			if (
 				entry.version === version &&
+				Array.isArray(entry.owners) &&
+				entry.owners.length > 0 &&
+				!(
+					await Promise.all(
+						entry.owners.map((owner) =>
+							isOrganizationStorageDeleted(ledger, owner),
+						),
+					)
+				).some(Boolean) &&
 				entry.expiresAt > Date.now() &&
 				(valueExpiresAt?.(entry.value) ?? Infinity) > Date.now()
 			)
@@ -97,10 +117,61 @@ export async function readIdentityRoutingValue<T>(
 			version,
 			expiresAt: Date.now() + TTL_SECONDS * 1000,
 			value,
+			owners: cacheOwners(scope, value),
 		});
 		// Bound per-entry memory and leave unusually large app metadata on the source path.
-		if (body.length <= 524288)
-			await kv.put(key, body, { expirationTtl: TTL_SECONDS }).catch(() => {});
+		const owners = cacheOwners(scope, value);
+		if (body.length <= 524288 && owners.length) {
+			const put = async (index: number): Promise<void> => {
+				const owner = owners[index];
+				if (!owner) {
+					await kv.put(key, body, { expirationTtl: TTL_SECONDS });
+					return;
+				}
+				await withOrganizationStorageWrite(ledger, owner, "kv", async () => {
+					await registerIdentityRoutingCacheKey(
+						ledger,
+						owner,
+						key,
+						new Date(Date.now() + TTL_SECONDS * 1000).toISOString(),
+					);
+					await put(index + 1);
+				});
+			};
+			await put(0).catch(() => {});
+		}
 	}
 	return value;
+}
+
+/** Values spanning tenants are registered under every owner; ownerless results stay uncached. */
+function cacheOwners(scope: unknown[], value: unknown): string[] {
+	const owners = new Set<string>();
+	if (
+		[
+			"organization-id",
+			"organization-metadata",
+			"member-subject",
+			"member-user",
+			"app-org-id",
+			"app-org-slug",
+		].includes(String(scope[0])) &&
+		typeof scope[1] === "string"
+	)
+		owners.add(scope[1]);
+	for (const row of Array.isArray(value) ? value : [value]) {
+		if (!row || typeof row !== "object") continue;
+		if (typeof row.organizationId === "string") owners.add(row.organizationId);
+		if (
+			String(scope[0]).startsWith("organization-") &&
+			typeof row.id === "string"
+		)
+			owners.add(row.id);
+		if (
+			row.principalType === "organization" &&
+			typeof row.principalId === "string"
+		)
+			owners.add(row.principalId);
+	}
+	return [...owners].sort();
 }
