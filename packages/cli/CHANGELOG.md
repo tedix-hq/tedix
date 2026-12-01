@@ -3,6 +3,15 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.41.3 (2026-12-01)
+
+### Patch Changes
+
+- Runners check dependencies before routing an item and report an unchanged route only once, so a runner no longer spins on the same waiting items. Blocked items keep their reason and start by themselves once their dependency clears, and refusals during preparation are logged.
+- Checks of deployed Work go to whichever coordinated runner is free, and the original Work stays open when its live check fails.
+- `tedix channel` receives events as soon as the gateway sends them when it supports a live stream, and falls back to polling without losing events.
+- Each runner's working folder is now kept per workspace, so the same tool installed for two workspaces of one organization runs side by side. Existing runs move to the new folder on the next start.
+
 ## 0.41.2 (2026-12-01)
 
 0.41.1 was not published on its own; everything listed under it ships in this release.
