@@ -645,6 +645,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"device": "value",
 			"selected_tenant_ids": "json",
 			"approved_scopes": "json",
+			"selected_tools": "json",
 			"created_at": "value",
 			"last_used_at": "value"
 		}
@@ -668,6 +669,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"expected_active_revision": "value",
 			"selected_tenant_ids": "json",
 			"approved_scopes": "json",
+			"selected_tools": "json",
 			"expires_at": "value",
 			"created_at": "value"
 		}
@@ -690,6 +692,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"status": "value",
 			"selected_tenant_ids": "json",
 			"approved_scopes": "json",
+			"selected_tools": "json",
 			"created_at": "value",
 			"updated_at": "value"
 		}
