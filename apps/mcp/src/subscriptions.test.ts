@@ -605,6 +605,227 @@ describe("McpSubscriptionDurableObject", () => {
 	});
 });
 
+describe("McpSubscriptionDurableObject — events/stream push", () => {
+	function streamRequest(
+		requestId: string,
+		subscriptions: Array<Record<string, unknown>>,
+	): Request {
+		return new Request("https://mcp-subscriptions.internal/events/stream", {
+			method: "POST",
+			body: JSON.stringify({
+				requestId,
+				subscriptions,
+				mcpUrl: "https://app.example/mcp",
+				authHeaders: { authorization: "Bearer test" },
+				corsOrigin: "https://client.example",
+			}),
+		});
+	}
+
+	it("pushes ledger event pages over the same feeds events/poll reads", async () => {
+		const calls: Array<Record<string, unknown>> = [];
+		const pages = [
+			{
+				events: [
+					{
+						eventId: "e1",
+						name: "work.item.commented",
+						timestamp: "t1",
+						data: { comment_id: "c1" },
+					},
+				],
+				cursor: "wcm1.a",
+				truncated: false as const,
+				hasMore: false,
+				nextPollMs: 30_000,
+			},
+		];
+		const durableObject = new McpSubscriptionDurableObject(
+			{} as DurableObjectState,
+			{} as CloudflareEnv,
+			{
+				pollEvent: async (_env, _caller, params) => {
+					calls.push(params);
+					return (
+						pages.shift() ?? {
+							events: [],
+							cursor: "wcm1.a",
+							truncated: false,
+							hasMore: false,
+							nextPollMs: 30_000,
+						}
+					);
+				},
+			},
+		);
+		const response = await durableObject.fetch(
+			streamRequest("stream-1", [
+				{
+					name: "work.item.commented",
+					arguments: { organization_id: "org-1" },
+					cursor: null,
+				},
+			]),
+		);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toContain("text/event-stream");
+		const reader = response.body!.getReader();
+		const buffer = { buffer: "" };
+		try {
+			const ack = await readSseMessage(reader, buffer);
+			expect(ack).toMatchObject({
+				method: "notifications/subscriptions/acknowledged",
+				params: {
+					_meta: {
+						"io.modelcontextprotocol/subscriptionId": "stream-1",
+					},
+					notifications: {
+						events: [
+							{
+								name: "work.item.commented",
+								arguments: { organization_id: "org-1" },
+								cursor: null,
+							},
+						],
+					},
+				},
+			});
+			const pushed = await readSseMessage(reader, buffer);
+			expect(pushed).toMatchObject({
+				method: "notifications/events",
+				params: {
+					_meta: {
+						"io.modelcontextprotocol/subscriptionId": "stream-1",
+					},
+					subscription: {
+						name: "work.item.commented",
+						arguments: { organization_id: "org-1" },
+					},
+					events: [{ eventId: "e1", name: "work.item.commented" }],
+					cursor: "wcm1.a",
+					hasMore: false,
+				},
+			});
+			expect(calls[0]).toMatchObject({
+				name: "work.item.commented",
+				arguments: { organization_id: "org-1" },
+				cursor: null,
+			});
+		} finally {
+			await reader.cancel().catch(() => undefined);
+		}
+	});
+
+	it("drains backlog pages and advances the cursor inside one tick", async () => {
+		const cursors: unknown[] = [];
+		const pages = [
+			{
+				events: [
+					{
+						eventId: "e1",
+						name: "work.item.state_changed",
+						timestamp: "t1",
+						data: {},
+					},
+				],
+				cursor: "wsc1.1",
+				truncated: false as const,
+				hasMore: true,
+				nextPollMs: 30_000,
+			},
+			{
+				events: [
+					{
+						eventId: "e2",
+						name: "work.item.state_changed",
+						timestamp: "t2",
+						data: {},
+					},
+				],
+				cursor: "wsc1.2",
+				truncated: false as const,
+				hasMore: false,
+				nextPollMs: 30_000,
+			},
+		];
+		const durableObject = new McpSubscriptionDurableObject(
+			{} as DurableObjectState,
+			{} as CloudflareEnv,
+			{
+				pollEvent: async (_env, _caller, params) => {
+					cursors.push(params.cursor);
+					return pages.shift()!;
+				},
+			},
+		);
+		const response = await durableObject.fetch(
+			streamRequest("stream-2", [
+				{
+					name: "work.item.state_changed",
+					arguments: { organization_id: "org-1" },
+					cursor: "wsc1.0",
+				},
+			]),
+		);
+		const reader = response.body!.getReader();
+		const buffer = { buffer: "" };
+		try {
+			await readSseMessage(reader, buffer); // ack
+			expect(await readSseMessage(reader, buffer)).toMatchObject({
+				method: "notifications/events",
+				params: { cursor: "wsc1.1", hasMore: true },
+			});
+			expect(await readSseMessage(reader, buffer)).toMatchObject({
+				method: "notifications/events",
+				params: { cursor: "wsc1.2", hasMore: false },
+			});
+			expect(cursors).toEqual(["wsc1.0", "wsc1.1"]);
+		} finally {
+			await reader.cancel().catch(() => undefined);
+		}
+	});
+
+	it("closes an events/stream after repeated poll failures", async () => {
+		vi.useFakeTimers();
+		try {
+			let calls = 0;
+			const durableObject = new McpSubscriptionDurableObject(
+				{} as DurableObjectState,
+				{} as CloudflareEnv,
+				{
+					pollEvent: async () => {
+						calls++;
+						throw new Error("denied");
+					},
+				},
+			);
+			const response = await durableObject.fetch(
+				streamRequest("stream-3", [
+					{
+						name: "skill.run.failed",
+						arguments: { organization_id: "org-1" },
+						cursor: null,
+					},
+				]),
+			);
+			const reader = response.body!.getReader();
+			const buffer = { buffer: "" };
+			await readSseMessage(reader, buffer); // ack; first tick already ran
+			for (let tick = 0; tick < 4; tick++)
+				await vi.advanceTimersByTimeAsync(5_000);
+			expect(await readSseMessage(reader, buffer)).toMatchObject({
+				id: "stream-3",
+				result: { resultType: "complete" },
+			});
+			await expect(reader.read()).resolves.toMatchObject({ done: true });
+			expect(calls).toBe(5);
+			await reader.cancel().catch(() => undefined);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
 describe("jsonRpcEnvelopeErrorResponse (subscriptions/listen fast path)", () => {
 	it("answers method-not-found (-32601) with HTTP 404 for the modern fast path, body unchanged", async () => {
 		const response = jsonRpcEnvelopeErrorResponse(

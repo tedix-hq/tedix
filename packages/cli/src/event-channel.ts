@@ -56,6 +56,7 @@ const MIN_POLL_MS = 5_000;
 const DEFAULT_POLL_MS = 30_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
 const MAX_PAGES_PER_TICK = 5;
+const MAX_STREAM_FAILURES = 5;
 
 export const CHANNEL_INSTRUCTIONS =
 	'Tedix events arrive as <channel source="tedix-events" event="..." ...>. ' +
@@ -77,6 +78,15 @@ export interface EventPollClient {
 		params: Record<string, unknown>,
 		options?: { signal?: AbortSignal },
 	): Promise<unknown>;
+	/**
+	 * Open an `events/stream` push stream for the same subscriptions a poll
+	 * loop would read. Returns null when the gateway does not offer stream
+	 * delivery; callers keep polling in that case.
+	 */
+	openEventStream?(
+		subscriptions: ChannelSubscription[],
+		options?: { signal?: AbortSignal },
+	): Promise<AsyncIterable<EventStreamFrame> | null>;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -221,6 +231,57 @@ export interface ChannelSubscription {
 	cursor: string | null;
 }
 
+/** One `notifications/events` frame an `events/stream` response pushes. */
+export interface EventStreamFrame {
+	subscription: { name: string; arguments: Record<string, string> };
+	events: ChannelEvent[];
+	cursor: string;
+	hasMore: boolean;
+}
+
+/** Parse the params of one `notifications/events` stream frame. */
+export function eventStreamFrame(
+	params: Record<string, unknown>,
+): EventStreamFrame | null {
+	const subscription = isRecord(params.subscription)
+		? params.subscription
+		: undefined;
+	if (
+		!subscription ||
+		typeof subscription.name !== "string" ||
+		!isRecord(subscription.arguments) ||
+		typeof params.cursor !== "string" ||
+		!Array.isArray(params.events)
+	)
+		return null;
+	const args = Object.fromEntries(
+		Object.entries(subscription.arguments).filter(
+			(entry): entry is [string, string] => typeof entry[1] === "string",
+		),
+	);
+	const events = params.events.flatMap((event): ChannelEvent[] =>
+		isRecord(event) &&
+		typeof event.eventId === "string" &&
+		typeof event.name === "string" &&
+		isRecord(event.data)
+			? [
+					{
+						eventId: event.eventId,
+						name: event.name,
+						timestamp: String(event.timestamp ?? ""),
+						data: event.data,
+					},
+				]
+			: [],
+	);
+	return {
+		subscription: { name: subscription.name, arguments: args },
+		events,
+		cursor: params.cursor,
+		hasMore: params.hasMore === true,
+	};
+}
+
 /**
  * Choose the subscriptions: every pollable event (or the requested ones), each
  * with the organization and only the filters its inputSchema accepts.
@@ -271,6 +332,37 @@ export function planSubscriptions(input: {
 }
 
 /**
+ * Drop already-delivered events, enrich Home finishes with a title, and bound
+ * the dedupe set. Shared by the poll loop and pushed stream frames.
+ */
+async function collectNewEvents(
+	client: EventPollClient,
+	seen: Set<string>,
+	events: ChannelEvent[],
+): Promise<ChannelEvent[]> {
+	const fresh: ChannelEvent[] = [];
+	for (const event of events) {
+		if (seen.has(event.eventId)) continue;
+		seen.add(event.eventId);
+		if (
+			event.name === "home.run.finished" &&
+			client.readHomeConversationTitle &&
+			typeof event.data.conversation_id === "string"
+		)
+			event.title = await client
+				.readHomeConversationTitle(event.data.conversation_id)
+				.catch(() => undefined);
+		fresh.push(event);
+	}
+	if (seen.size > 5_000) {
+		const keep = [...seen].slice(-2_500);
+		seen.clear();
+		for (const id of keep) seen.add(id);
+	}
+	return fresh.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+}
+
+/**
  * Poll every subscription once (draining `hasMore` up to a bound) and return
  * new events in order plus the shortest next interval the server asked for.
  */
@@ -299,19 +391,7 @@ export async function pollOnce(
 			subscription.cursor = result.cursor;
 			nextPollMs = Math.min(nextPollMs, result.nextPollMs);
 			if (!bootstrapping) {
-				for (const event of result.events) {
-					if (seen.has(event.eventId)) continue;
-					seen.add(event.eventId);
-					if (
-						event.name === "home.run.finished" &&
-						client.readHomeConversationTitle &&
-						typeof event.data.conversation_id === "string"
-					)
-						event.title = await client
-							.readHomeConversationTitle(event.data.conversation_id)
-							.catch(() => undefined);
-					events.push(event);
-				}
+				events.push(...(await collectNewEvents(client, seen, result.events)));
 			}
 			if (!result.hasMore) break;
 		}
@@ -325,6 +405,116 @@ export async function pollOnce(
 		events: events.sort((a, b) => a.timestamp.localeCompare(b.timestamp)),
 		nextPollMs: Number.isFinite(nextPollMs) ? nextPollMs : DEFAULT_POLL_MS,
 	};
+}
+
+function sameArguments(
+	a: Record<string, string>,
+	b: Record<string, string>,
+): boolean {
+	const aKeys = Object.keys(a).sort();
+	const bKeys = Object.keys(b).sort();
+	return (
+		aKeys.length === bKeys.length &&
+		aKeys.every((key, index) => key === bKeys[index] && a[key] === b[key])
+	);
+}
+
+/** Match a pushed frame back to the subscription whose cursor it advances. */
+function streamSubscriptionFor(
+	subscriptions: ChannelSubscription[],
+	frame: EventStreamFrame,
+): ChannelSubscription | undefined {
+	const named = subscriptions.filter(
+		(subscription) => subscription.name === frame.subscription?.name,
+	);
+	return named.length === 1
+		? named[0]
+		: named.find((subscription) =>
+				sameArguments(subscription.arguments, frame.subscription.arguments),
+			);
+}
+
+/**
+ * Yield batches of new events for the resolved subscriptions until aborted.
+ * Prefers `events/stream` push delivery: each frame is delivered as it
+ * arrives and a closed stream reopens from the cursors it last reported.
+ * When the gateway does not offer the stream, or it keeps failing, this
+ * keeps delivering through `events/poll`.
+ */
+export async function* eventBatches(input: {
+	client: EventPollClient;
+	subscriptions: ChannelSubscription[];
+	seen: Set<string>;
+	signal: AbortSignal;
+	minPollMs?: number;
+	log?: (line: string) => void;
+}): AsyncGenerator<ChannelEvent[]> {
+	const log = input.log ?? (() => {});
+	if (input.client.openEventStream) {
+		let failures = 0;
+		while (!input.signal.aborted) {
+			try {
+				const stream = await input.client.openEventStream(input.subscriptions, {
+					signal: input.signal,
+				});
+				if (!stream) break;
+				failures = 0;
+				for await (const frame of stream) {
+					if (input.signal.aborted) return;
+					const subscription = streamSubscriptionFor(
+						input.subscriptions,
+						frame,
+					);
+					if (subscription) subscription.cursor = frame.cursor;
+					const events = await collectNewEvents(
+						input.client,
+						input.seen,
+						frame.events,
+					);
+					if (events.length) yield events;
+				}
+				// A cleanly closed stream reopens from the delivered cursors.
+				await sleep(MIN_POLL_MS, input.signal).catch(() => {});
+			} catch (error) {
+				if (input.signal.aborted) return;
+				failures++;
+				if (failures >= MAX_STREAM_FAILURES) {
+					log(
+						"tedix channel: events/stream unavailable; falling back to events/poll",
+					);
+					break;
+				}
+				const waitMs = Math.min(MAX_BACKOFF_MS, MIN_POLL_MS * 2 ** failures);
+				log(
+					`tedix channel: stream failed (${error instanceof Error ? error.message : String(error)}); retrying in ${Math.round(waitMs / 1000)}s`,
+				);
+				await sleep(waitMs, input.signal).catch(() => {});
+			}
+		}
+	}
+	let failures = 0;
+	while (!input.signal.aborted) {
+		let waitMs: number;
+		try {
+			const { events, nextPollMs } = await pollOnce(
+				input.client,
+				input.subscriptions,
+				input.seen,
+				input.signal,
+			);
+			failures = 0;
+			if (events.length) yield events;
+			waitMs = Math.max(input.minPollMs ?? MIN_POLL_MS, nextPollMs);
+		} catch (error) {
+			if (input.signal.aborted) return;
+			failures++;
+			waitMs = Math.min(MAX_BACKOFF_MS, MIN_POLL_MS * 2 ** failures);
+			log(
+				`tedix channel: poll failed (${error instanceof Error ? error.message : String(error)}); retrying in ${Math.round(waitMs / 1000)}s`,
+			);
+		}
+		await sleep(waitMs, input.signal).catch(() => {});
+	}
 }
 
 export interface ChannelIo {
@@ -409,39 +599,26 @@ export async function runEventChannel(input: {
 			return;
 		}
 		io.log(
-			`tedix channel: polling ${subscriptions.map((s) => s.name).join(", ")}`,
+			`tedix channel: following ${subscriptions.map((s) => s.name).join(", ")}`,
 		);
 		const seen = new Set<string>();
-		let failures = 0;
-		while (!stop.signal.aborted) {
-			let waitMs: number;
-			try {
-				const { events, nextPollMs } = await pollOnce(
-					input.client,
-					subscriptions,
-					seen,
-					stop.signal,
-				);
-				failures = 0;
-				for (const event of events) {
-					io.write(
-						JSON.stringify({
-							jsonrpc: "2.0",
-							method: "notifications/claude/channel",
-							params: channelNotice(event),
-						}),
-					);
-				}
-				waitMs = Math.max(input.minPollMs ?? MIN_POLL_MS, nextPollMs);
-			} catch (error) {
-				if (stop.signal.aborted) break;
-				failures++;
-				waitMs = Math.min(MAX_BACKOFF_MS, MIN_POLL_MS * 2 ** failures);
-				io.log(
-					`tedix channel: poll failed (${error instanceof Error ? error.message : String(error)}); retrying in ${Math.round(waitMs / 1000)}s`,
+		for await (const events of eventBatches({
+			client: input.client,
+			subscriptions,
+			seen,
+			signal: stop.signal,
+			minPollMs: input.minPollMs,
+			log: (line) => io.log(line),
+		})) {
+			for (const event of events) {
+				io.write(
+					JSON.stringify({
+						jsonrpc: "2.0",
+						method: "notifications/claude/channel",
+						params: channelNotice(event),
+					}),
 				);
 			}
-			await sleep(waitMs, stop.signal).catch(() => {});
 		}
 	})();
 
@@ -526,40 +703,25 @@ export async function runCodexEventChannel(input: {
 }): Promise<void> {
 	const subscriptions = await input.resolveSubscriptions();
 	input.log(
-		`tedix channel: polling ${subscriptions.map((s) => s.name).join(", ")} for Codex thread ${input.thread}`,
+		`tedix channel: following ${subscriptions.map((s) => s.name).join(", ")} for Codex thread ${input.thread}`,
 	);
 	const seen = new Set<string>();
-	let failures = 0;
-	while (!input.signal.aborted) {
-		let waitMs: number;
-		try {
-			const { events, nextPollMs } = await pollOnce(
-				input.client,
-				subscriptions,
-				seen,
-				input.signal,
-			);
-			failures = 0;
-			if (events.length) {
-				const via = await deliverToCodex({
-					driver: input.driver,
-					thread: input.thread,
-					message: codexEventMessage(events),
-					cwd: input.cwd,
-				});
-				input.log(
-					`tedix channel: ${events.length} event(s) to ${input.thread}: ${via}`,
-				);
-			}
-			waitMs = Math.max(input.minPollMs ?? MIN_POLL_MS, nextPollMs);
-		} catch (error) {
-			if (input.signal.aborted) break;
-			failures++;
-			waitMs = Math.min(MAX_BACKOFF_MS, MIN_POLL_MS * 2 ** failures);
-			input.log(
-				`tedix channel: poll failed (${error instanceof Error ? error.message : String(error)}); retrying in ${Math.round(waitMs / 1000)}s`,
-			);
-		}
-		await sleep(waitMs, input.signal).catch(() => {});
+	for await (const events of eventBatches({
+		client: input.client,
+		subscriptions,
+		seen,
+		signal: input.signal,
+		minPollMs: input.minPollMs,
+		log: input.log,
+	})) {
+		const via = await deliverToCodex({
+			driver: input.driver,
+			thread: input.thread,
+			message: codexEventMessage(events),
+			cwd: input.cwd,
+		});
+		input.log(
+			`tedix channel: ${events.length} event(s) to ${input.thread}: ${via}`,
+		);
 	}
 }

@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { maybeHandleInteractionEvents } from "./mcp-events-routes";
+import type { ResolvedApp } from "./resolution";
 const ORG = "10000000-0000-4000-8000-000000000001",
 	REQUEST = "20000000-0000-4000-8000-000000000002";
 function request(
@@ -49,31 +50,31 @@ it("lists the reply webhook event and the org-scoped poll events", async () => {
 			events: [
 				{
 					name: "lane.requested",
-					delivery: ["poll"],
+					delivery: ["poll", "stream"],
 					inputSchema: { required: ["organization_id"] },
 				},
 				{
 					name: "home.run.finished",
-					delivery: ["poll"],
+					delivery: ["poll", "stream"],
 					inputSchema: { required: ["organization_id"] },
 				},
 				{
 					name: "work.interaction.responded",
-					delivery: ["webhook", "poll"],
+					delivery: ["webhook", "poll", "stream"],
 					inputSchema: { required: ["organization_id"] },
 				},
 				{
 					name: "work.item.state_changed",
-					delivery: ["poll"],
+					delivery: ["poll", "stream"],
 					inputSchema: { required: ["organization_id"] },
 				},
-				{ name: "work.item.created", delivery: ["poll"] },
-				{ name: "work.item.assigned", delivery: ["poll"] },
-				{ name: "work.item.closed", delivery: ["poll"] },
-				{ name: "work.approval.requested", delivery: ["poll"] },
-				{ name: "work.item.commented", delivery: ["poll"] },
-				{ name: "work.interaction.requested", delivery: ["poll"] },
-				{ name: "skill.run.failed", delivery: ["poll"] },
+				{ name: "work.item.created", delivery: ["poll", "stream"] },
+				{ name: "work.item.assigned", delivery: ["poll", "stream"] },
+				{ name: "work.item.closed", delivery: ["poll", "stream"] },
+				{ name: "work.approval.requested", delivery: ["poll", "stream"] },
+				{ name: "work.item.commented", delivery: ["poll", "stream"] },
+				{ name: "work.interaction.requested", delivery: ["poll", "stream"] },
+				{ name: "skill.run.failed", delivery: ["poll", "stream"] },
 			],
 		},
 	});
@@ -91,17 +92,17 @@ it("advertises webhook delivery for ledger events only when the app opts in", as
 	expect(
 		Object.fromEntries(result.events.map((e) => [e.name, e.delivery])),
 	).toEqual({
-		"lane.requested": ["poll"],
-		"home.run.finished": ["poll", "webhook"],
-		"work.interaction.responded": ["webhook", "poll"],
-		"work.item.state_changed": ["poll", "webhook"],
-		"work.item.created": ["poll", "webhook"],
-		"work.item.assigned": ["poll", "webhook"],
-		"work.item.closed": ["poll", "webhook"],
-		"work.approval.requested": ["poll", "webhook"],
-		"work.item.commented": ["poll", "webhook"],
-		"work.interaction.requested": ["poll", "webhook"],
-		"skill.run.failed": ["poll", "webhook"],
+		"lane.requested": ["poll", "stream"],
+		"home.run.finished": ["poll", "webhook", "stream"],
+		"work.interaction.responded": ["webhook", "poll", "stream"],
+		"work.item.state_changed": ["poll", "webhook", "stream"],
+		"work.item.created": ["poll", "webhook", "stream"],
+		"work.item.assigned": ["poll", "webhook", "stream"],
+		"work.item.closed": ["poll", "webhook", "stream"],
+		"work.approval.requested": ["poll", "webhook", "stream"],
+		"work.item.commented": ["poll", "webhook", "stream"],
+		"work.interaction.requested": ["poll", "webhook", "stream"],
+		"skill.run.failed": ["poll", "webhook", "stream"],
 	});
 	const subscribe = await maybeHandleInteractionEvents(
 		new Request("https://plugin.example/mcp", {
@@ -245,3 +246,77 @@ it.each(["events/subscribe", "events/unsubscribe"])(
 		expect(fetch).toHaveBeenCalledOnce();
 	},
 );
+
+it("answers events/stream validation errors before any stream opens", async () => {
+	const resolvedApp = {
+		app: { id: "app-1", organizationId: ORG },
+		metadata: { mcpConfig: { interactionEvents: true } },
+	} as unknown as ResolvedApp;
+	// No subscription binding: the method is absent, answered as method-not-found.
+	const missing = await maybeHandleInteractionEvents(
+		request("events/stream", {
+			subscriptions: [
+				{
+					name: "work.item.commented",
+					arguments: { organization_id: ORG },
+					cursor: null,
+				},
+			],
+		}),
+		{} as CloudflareEnv,
+		true,
+		false,
+		resolvedApp,
+	);
+	expect(missing!.status).toBe(404);
+	expect(await missing!.json()).toMatchObject({ error: { code: -32601 } });
+	const env = {
+		MCP_SUBSCRIPTIONS: {
+			idFromName: (name: string) => name,
+			get: () => ({ fetch: vi.fn() }),
+		},
+	} as unknown as CloudflareEnv;
+	const stream = (subscriptions: unknown) =>
+		maybeHandleInteractionEvents(
+			request("events/stream", { subscriptions }),
+			env,
+			true,
+			false,
+			resolvedApp,
+		);
+	expect(await (await stream(undefined))!.json()).toMatchObject({
+		error: { code: -32602 },
+	});
+	expect(await (await stream([]))!.json()).toMatchObject({
+		error: { code: -32602 },
+	});
+	expect(
+		await (await stream([
+			{
+				name: "not.an.event",
+				arguments: { organization_id: ORG },
+				cursor: null,
+			},
+		]))!.json(),
+	).toMatchObject({ error: { code: -32023 } });
+	expect(
+		await (await stream([
+			{
+				name: "work.item.commented",
+				arguments: { organization_id: ORG },
+				cursor: "not-a-ledger-cursor",
+			},
+		]))!.json(),
+	).toMatchObject({ error: { code: -32602 } });
+	// A well-formed request still needs a live grant; synthetic credentials
+	// resolve no app and answer unauthorized instead of opening a stream.
+	expect(
+		await (await stream([
+			{
+				name: "work.item.commented",
+				arguments: { organization_id: ORG },
+				cursor: null,
+			},
+		]))!.json(),
+	).toMatchObject({ error: { code: -32024 } });
+});

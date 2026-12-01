@@ -2970,3 +2970,142 @@ describe("discovery cache", () => {
 		expect(events).toEqual(["forget"]);
 	});
 });
+
+describe("openEventStream", () => {
+	const discover = (id: unknown) =>
+		Response.json({
+			jsonrpc: "2.0",
+			id,
+			result: { supportedVersions: ["2026-07-28"] },
+		});
+	const subscriptions = [
+		{
+			name: "work.item.commented",
+			arguments: { organization_id: "org-1" },
+			cursor: "wcm1.0",
+		},
+	];
+
+	test("yields parsed notifications/events frames and skips other frames", async () => {
+		let opened: Record<string, unknown> | undefined;
+		const sse = [
+			`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/subscriptions/acknowledged", params: {} })}\n\n`,
+			": keepalive\n\n",
+			`data: ${JSON.stringify({
+				jsonrpc: "2.0",
+				method: "notifications/events",
+				params: {
+					subscription: {
+						name: "work.item.commented",
+						arguments: { organization_id: "org-1" },
+					},
+					events: [
+						{
+							eventId: "e1",
+							name: "work.item.commented",
+							timestamp: "t1",
+							data: { comment_id: "c1" },
+						},
+					],
+					cursor: "wcm1.1",
+					hasMore: false,
+				},
+			})}\n\n`,
+			`data: ${JSON.stringify({ jsonrpc: "2.0", id: "x", result: { resultType: "complete" } })}\n\n`,
+		].join("");
+		const client = new TedixHomeClient({
+			fetch: async (_input, init) => {
+				const body = JSON.parse(String(init?.body)) as {
+					id: unknown;
+					method: string;
+				};
+				if (body.method === "server/discover") return discover(body.id);
+				opened = body;
+				expect(new Headers(init?.headers).get("Accept")).toBe(
+					"text/event-stream",
+				);
+				return new Response(sse, {
+					headers: { "Content-Type": "text/event-stream" },
+				});
+			},
+			headers: {},
+			url: "https://example.com/mcp",
+		});
+		const stream = await client.openEventStream(subscriptions);
+		expect(opened).toMatchObject({
+			method: "events/stream",
+			params: { subscriptions },
+		});
+		const frames = [];
+		for await (const frame of stream!) frames.push(frame);
+		expect(frames).toEqual([
+			{
+				subscription: {
+					name: "work.item.commented",
+					arguments: { organization_id: "org-1" },
+				},
+				events: [
+					{
+						eventId: "e1",
+						name: "work.item.commented",
+						timestamp: "t1",
+						data: { comment_id: "c1" },
+					},
+				],
+				cursor: "wcm1.1",
+				hasMore: false,
+			},
+		]);
+	});
+
+	test("returns null on a method-not-found answer so callers keep polling", async () => {
+		const client = new TedixHomeClient({
+			fetch: async (_input, init) => {
+				const body = JSON.parse(String(init?.body)) as {
+					id: unknown;
+					method: string;
+				};
+				if (body.method === "server/discover") return discover(body.id);
+				return Response.json(
+					{
+						jsonrpc: "2.0",
+						id: body.id,
+						error: {
+							code: -32601,
+							message: "Method not found: events/stream",
+						},
+					},
+					{ status: 404 },
+				);
+			},
+			headers: {},
+			url: "https://example.com/mcp",
+		});
+		expect(await client.openEventStream(subscriptions)).toBeNull();
+	});
+
+	test("surfaces a JSON-RPC refusal instead of opening a stream", async () => {
+		const client = new TedixHomeClient({
+			fetch: async (_input, init) => {
+				const body = JSON.parse(String(init?.body)) as {
+					id: unknown;
+					method: string;
+				};
+				if (body.method === "server/discover") return discover(body.id);
+				return Response.json(
+					{
+						jsonrpc: "2.0",
+						id: body.id,
+						error: { code: -32024, message: "Human OAuth required" },
+					},
+					{ status: 400 },
+				);
+			},
+			headers: {},
+			url: "https://example.com/mcp",
+		});
+		await expect(client.openEventStream(subscriptions)).rejects.toThrow(
+			/Human OAuth required/,
+		);
+	});
+});

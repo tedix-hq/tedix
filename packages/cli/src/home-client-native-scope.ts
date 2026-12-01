@@ -454,8 +454,8 @@ export async function sendTransportRequest(
 }
 
 const MAX_SYNC_INPUT_ROUNDS = 8;
-const CLI_CLIENT_INFO = { name: "tedix-cli", version: CLI_VERSION };
-const CLI_CLIENT_CAPABILITIES = {
+export const CLI_CLIENT_INFO = { name: "tedix-cli", version: CLI_VERSION };
+export const CLI_CLIENT_CAPABILITIES = {
 	elicitation: { form: {} },
 	extensions: { [MCP_TASKS_EXTENSION]: {} },
 };

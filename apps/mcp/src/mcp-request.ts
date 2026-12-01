@@ -209,6 +209,7 @@ export async function handleMcpRequest(
 		env,
 		interactionEventsEnabled,
 		resolvedApp.metadata?.mcpConfig?.eventWebhooks === true,
+		resolvedApp,
 	);
 	if (eventResponse) return eventResponse;
 	const callerIdentity = extractCallerIdentity(request);

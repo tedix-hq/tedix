@@ -301,6 +301,33 @@ that period are dropped; subscribe again to restart from now. Each
 subscription receives at most 300 events per hour, and later events wait for
 the next hour. A caller can hold 20 subscriptions per organization.
 
+### Stream events by push
+
+`events/stream` delivers the same ledger events by push over an open SSE
+response instead of `events/poll` round-trips. `events/list` shows
+`"stream"` in `delivery` for every pollable event. One request follows up to
+20 feeds; each entry takes the same `name`, `arguments` and `cursor` as a
+poll, so a `cursor` from `events/poll` resumes exactly where it left off:
+
+```sh
+curl -N -s https://<app-host>/mcp -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Accept: text/event-stream" -H "Mcp-Method: events/stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"events/stream","params":{"subscriptions":
+  [{"name":"work.item.state_changed","arguments":{"organization_id":
+  "00000000-0000-4000-8000-000000000001"},"cursor":null}]}}'
+```
+
+The stream opens with a `notifications/subscriptions/acknowledged` echo of
+the accepted feeds, then pushes one `notifications/events` message per
+ledger page: `{subscription: {name, arguments}, events, cursor, hasMore}`.
+A `null` cursor starts from now. The stream revalidates the bearer, consent
+and read scope on every pass — access that has ended stops delivery — and
+closes with a `resultType: "complete"` frame when it cannot continue;
+reopen it with the last delivered `cursor` values. A CLI, the desktop app,
+or a local tedi can hold this response directly; `tedix channel` uses it
+when the gateway offers it and falls back to polling otherwise.
+
 ## Native catalog tools
 
 Every Code Mode organization gateway offers two built-in tools:

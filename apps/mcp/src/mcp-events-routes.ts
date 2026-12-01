@@ -11,11 +11,17 @@ import {
 	interactionEventTarget,
 	interactionReplyEventDefinition,
 } from "./interaction-events";
+import { authorizeEventCaller } from "./interaction-event-auth";
 import {
+	assertEventCursor,
+	eventArguments,
+	eventReadScopes,
 	isPollableEvent,
+	type PollableEventName,
 	pollableEventDefinitions,
 	pollEvent,
 } from "./work-events";
+import type { EventStreamSubscription } from "./subscriptions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ResolvedApp } from "./resolution";
 import {
@@ -36,11 +42,50 @@ import { getAllowedMcpOrigins, normalizeOrigin } from "./mcp-origin";
 const SUBSCRIPTIONS_LISTEN_METHOD = "subscriptions/listen";
 export const MCP_EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 
+const EVENT_STREAM_MAX_SUBSCRIPTIONS = 20;
+
+/**
+ * Validate one `events/stream` subscription list: the same pollable events,
+ * argument shapes and opaque cursors `events/poll` accepts.
+ */
+function eventStreamSubscriptions(value: unknown): Array<
+	Omit<EventStreamSubscription, "name" | "arguments"> & {
+		name: PollableEventName;
+		arguments: Record<string, string> & { organization_id: string };
+	}
+> {
+	if (
+		!Array.isArray(value) ||
+		value.length === 0 ||
+		value.length > EVENT_STREAM_MAX_SUBSCRIPTIONS
+	)
+		throw new InteractionEventError(
+			-32602,
+			`subscriptions must list 1-${EVENT_STREAM_MAX_SUBSCRIPTIONS} event feeds`,
+		);
+	return value.map((entry) => {
+		if (!isRecord(entry))
+			throw new InteractionEventError(-32602, "Invalid subscription");
+		const name = entry.name;
+		if (!isPollableEvent(name))
+			throw new InteractionEventError(-32023, "Unknown poll event", {
+				kind: "event",
+			});
+		const args = eventArguments(name, entry.arguments);
+		const cursor = entry.cursor ?? null;
+		if (cursor !== null && typeof cursor !== "string")
+			throw new InteractionEventError(-32602, "Invalid cursor");
+		if (cursor) assertEventCursor(name, cursor);
+		return { name, arguments: args, cursor };
+	});
+}
+
 export async function maybeHandleInteractionEvents(
 	request: Request,
 	env: CloudflareEnv,
 	enabled: boolean,
 	webhooksEnabled = false,
+	resolvedApp?: ResolvedApp,
 ): Promise<Response | null> {
 	if (request.method !== "POST" || !enabled) return null;
 	const envelope = await readJsonRpcEnvelope(request);
@@ -50,6 +95,7 @@ export async function maybeHandleInteractionEvents(
 		![
 			"events/list",
 			"events/poll",
+			"events/stream",
 			"events/subscribe",
 			"events/unsubscribe",
 		].includes(String(envelope.body.method))
@@ -70,13 +116,19 @@ export async function maybeHandleInteractionEvents(
 		return jsonRpcEnvelopeResponse(envelope, {
 			resultType: "complete",
 			events: [
-				...pollableEventDefinitions.map((event) =>
-					webhooksEnabled &&
-					event.name !== interactionReplyEventDefinition.name &&
-					event.name !== "lane.requested"
-						? { ...event, delivery: ["poll", "webhook"] }
-						: event,
-				),
+				...pollableEventDefinitions.map((event) => {
+					const delivery = [
+						...event.delivery,
+						...(webhooksEnabled &&
+						event.name !== interactionReplyEventDefinition.name &&
+						event.name !== "lane.requested" &&
+						!event.delivery.includes("webhook")
+							? ["webhook"]
+							: []),
+						"stream",
+					];
+					return { ...event, delivery };
+				}),
 			],
 		});
 	const authorization = request.headers.get("Authorization");
@@ -84,6 +136,72 @@ export async function maybeHandleInteractionEvents(
 	resource.pathname = "/mcp";
 	resource.search = "";
 	resource.hash = "";
+	if (envelope.body.method === "events/stream") {
+		const binding = (env as McpSubscriptionBindingEnv).MCP_SUBSCRIPTIONS;
+		if (!binding || !resolvedApp)
+			return jsonRpcEnvelopeErrorResponse(
+				envelope,
+				-32601,
+				"Method not found: events/stream is not configured for this MCP Worker",
+			);
+		try {
+			if (!authorization?.startsWith("Bearer "))
+				throw new InteractionEventError(-32024, "Human OAuth required");
+			const subscriptions = eventStreamSubscriptions(params.subscriptions);
+			// Authorize once per feed up front so a rejected grant answers with a
+			// JSON-RPC error instead of a stream that never delivers. The Durable
+			// Object revalidates through pollEvent on every tick.
+			for (const subscription of subscriptions) {
+				try {
+					await authorizeEventCaller(
+						env,
+						{
+							authorization,
+							mcpUrl: resource.toString(),
+							organizationId: subscription.arguments.organization_id,
+						},
+						eventReadScopes(subscription.name),
+					);
+				} catch {
+					throw new InteractionEventError(
+						-32024,
+						"Current human OAuth access to this organization and event is required",
+					);
+				}
+			}
+			const allowedOrigins = getAllowedMcpOrigins(request, env, resolvedApp);
+			const corsOrigin =
+				normalizeOrigin(
+					request.headers.get("Origin") ?? request.headers.get("origin") ?? "",
+				) ??
+				allowedOrigins[0] ??
+				new URL(request.url).origin;
+			return await durableObjectStubByName(
+				binding,
+				env,
+				resolvedApp.app.id,
+			).fetch("https://mcp-subscriptions.internal/events/stream", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					requestId: envelope.body.id ?? null,
+					subscriptions,
+					mcpUrl: resource.toString(),
+					authHeaders: collectSubscriptionForwardHeaders(request.headers),
+					corsOrigin,
+				}),
+			});
+		} catch (error) {
+			return jsonRpcEnvelopeErrorResponse(
+				envelope,
+				error instanceof InteractionEventError ? error.code : -32603,
+				error instanceof InteractionEventError
+					? error.message
+					: "Event operation unavailable",
+				error instanceof InteractionEventError ? error.data : undefined,
+			);
+		}
+	}
 	if (envelope.body.method === "events/poll") {
 		try {
 			if (!authorization?.startsWith("Bearer "))

@@ -3,12 +3,14 @@ import {
 	channelNotice,
 	codexEventMessage,
 	deliverToCodex,
+	eventBatches,
 	handleChannelMessage,
 	parseChannelFilters,
 	planSubscriptions,
 	pollOnce,
 	runEventChannel,
 	type ChannelSubscription,
+	type EventStreamFrame,
 } from "./event-channel";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -450,6 +452,127 @@ test("lane dispatch names the server request and requires fresh admission", () =
 	expect(notice.content).toContain("recalled lessons");
 	expect(notice.content).toContain("server readiness");
 	expect(notice.content).toContain("own lane Attempt");
+});
+
+describe("eventBatches", () => {
+	test("delivers pushed stream frames once and resumes from stream cursors", async () => {
+		const controller = new AbortController();
+		const subscription: ChannelSubscription = {
+			name: "work.item.commented",
+			arguments: { organization_id: ORG },
+			cursor: "c0",
+		};
+		const frame = (
+			events: EventStreamFrame["events"],
+			cursor: string,
+		): EventStreamFrame => ({
+			subscription: {
+				name: "work.item.commented",
+				arguments: { organization_id: ORG },
+			},
+			events,
+			cursor,
+			hasMore: false,
+		});
+		const client = {
+			rawRequest: async () => ({
+				events: [],
+				cursor: "p",
+				hasMore: false,
+				nextPollMs: 60_000,
+			}),
+			openEventStream: async () =>
+				(async function* () {
+					yield frame(
+						[
+							{
+								eventId: "s1",
+								name: "work.item.commented",
+								timestamp: "2",
+								data: { work_item_id: ITEM },
+							},
+						],
+						"c1",
+					);
+					yield frame(
+						[
+							{
+								eventId: "s1",
+								name: "work.item.commented",
+								timestamp: "2",
+								data: {},
+							},
+							{
+								eventId: "s2",
+								name: "work.item.commented",
+								timestamp: "3",
+								data: {},
+							},
+						],
+						"c2",
+					);
+				})(),
+		};
+		const seen = new Set<string>();
+		const batches: string[][] = [];
+		const run = (async () => {
+			for await (const batch of eventBatches({
+				client,
+				subscriptions: [subscription],
+				seen,
+				signal: controller.signal,
+			}))
+				batches.push(batch.map((event) => event.eventId));
+		})();
+		while (batches.length < 2)
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		controller.abort();
+		await run;
+		expect(batches).toEqual([["s1"], ["s2"]]);
+		expect(subscription.cursor).toBe("c2");
+	});
+
+	test("falls back to events/poll when the gateway has no stream", async () => {
+		const controller = new AbortController();
+		const client = {
+			rawRequest: async () => ({
+				events: [
+					{
+						eventId: "p1",
+						name: "skill.run.failed",
+						timestamp: "1",
+						data: { run_id: "r1" },
+					},
+				],
+				cursor: "c1",
+				hasMore: false,
+				nextPollMs: 60_000,
+			}),
+			openEventStream: async () => null,
+		};
+		const seen = new Set<string>();
+		const batches: string[][] = [];
+		const run = (async () => {
+			for await (const batch of eventBatches({
+				client,
+				subscriptions: [
+					{
+						name: "skill.run.failed",
+						arguments: { organization_id: ORG },
+						cursor: "c0",
+					},
+				],
+				seen,
+				signal: controller.signal,
+			}))
+				batches.push(batch.map((event) => event.eventId));
+		})();
+		while (batches.length < 1)
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		controller.abort();
+		await run;
+		expect(batches).toEqual([["p1"]]);
+	});
 });
 
 test("a private human ask says Needs you in both host channels and points to its authorized reader", () => {
