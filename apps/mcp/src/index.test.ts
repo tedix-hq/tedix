@@ -1093,7 +1093,7 @@ describe("Connect compact protocol organization routing", () => {
 		[true, false],
 		[false, true],
 	])(
-		"hydrates untargeted Connect widget discovery only for Apps clients with native opt-in (%s, %s)",
+		"lists compact tools on untargeted Connect without hydrating scoped widgets (%s, %s)",
 		async (supportsApps, optIn) => {
 			const factory = await import("./mcp/server-factory");
 			const contextSpy = vi
@@ -1136,15 +1136,10 @@ describe("Connect compact protocol organization routing", () => {
 					ctx,
 					{ organizations: [organization] },
 				);
-				if (supportsApps && optIn) {
-					await expect(response).rejects.toThrow(
-						"selected organization catalog required",
-					);
-					expect(contextSpy).toHaveBeenCalledOnce();
-				} else {
-					expect((await response).status).toBe(200);
-					expect(contextSpy).not.toHaveBeenCalled();
-				}
+				// Connect has no single-organization registry to list scoped
+				// widgets from, so an Apps declaration and opt-in do not hydrate.
+				expect((await response).status).toBe(200);
+				expect(contextSpy).not.toHaveBeenCalled();
 			} finally {
 				contextSpy.mockRestore();
 			}
