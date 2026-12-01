@@ -628,12 +628,10 @@ export async function registerCodeModeTools(
 			const authorizationFailure = () => {
 				const denial = executionRefs.authorizationDenial;
 				if (!denial) return undefined;
-				// Every refusal names the missing permission in `_meta` so Codex and
-				// ChatGPT can read the step-up challenge even though Code Mode
-				// answers HTTP 200 — including after calls already ran and for
-				// non-`mcp:` permissions like `connections.*` and `platform:admin`.
-				// Internal gate labels (`configured-endpoint`) are not grantable
-				// permissions and never produce a challenge.
+				// The challenge can trigger a replay of the entire program, so omit
+				// it after earlier calls may have caused side effects. Keep the
+				// missing permission in the text and receipts for manual recovery.
+				// Internal gate labels are not grantable permissions.
 				const grantableMissing = denial.missingScopes.filter(
 					isGrantablePermissionScope,
 				);
@@ -664,7 +662,7 @@ export async function registerCodeModeTools(
 							dispatchedCalls: executionRefs.rpcCallCount,
 							replayUnsafeBuiltinCalls: executionRefs.replayUnsafeBuiltinCalls,
 						},
-						...(grantableMissing.length > 0
+						...(grantableMissing.length > 0 && replaySafe
 							? {
 									_meta: {
 										[MCP_WWW_AUTHENTICATE_META_KEY]: [
