@@ -1,11 +1,14 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { env } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 import { SearchResultSchema } from "@tedix/api-contract/schemas/memory-graph";
 import type { TenantStore } from "../../tenant-store/store";
 import { tenantStoreStub } from "../../tenant-store/router";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { memoryStoreName } from "../../tenant-store/memory-owner";
+import { backfillFactSearch } from "./hybrid-recall";
+import { createTenantMemoryClient } from "./tenant-store";
 import {
 	queryMemory,
 	queryOwnedMemory,
@@ -247,6 +250,78 @@ describe("memory TenantStore RPC in workerd", () => {
 				),
 			),
 		).toContain("scope does not match this object");
+	});
+
+	it("rebuilds both FTS projections without altering facts or citations for one owner", async () => {
+		const organizationId = "fictional-memory-pilot";
+		const owner = { kind: "organization", organizationId } as const;
+		const access = {
+			organizationId,
+			principalId: "principal-a",
+			workspaceIds: [],
+		};
+		const query = <K extends MemoryOperation>(request: MemoryQuery<K>) =>
+			queryOwnedMemory(config, owner, access, request);
+		const source = await query({
+			operation: "createFact",
+			input: { ...fact("source"), sourceHash: "original-cobalt" },
+		});
+		const citation = await query({
+			operation: "createFact",
+			input: {
+				...fact("citation"),
+				content: "Summary of the storage decision",
+				source: "consolidation://observation",
+				metadata: {
+					consolidation: { evidence: { sources: [{ id: source.id }] } },
+				},
+			},
+		});
+		const recall = () =>
+			query({
+				operation: "lexicalRecall",
+				input: { query: "cobalt", now, tediId: "tedi-a" },
+			});
+		const createdRecall = await recall();
+		expect(createdRecall.map((row) => row.factId)).toEqual([source.id]);
+
+		const stub = durableObjectStubByName(
+			namespace,
+			env,
+			memoryStoreName(owner),
+		);
+		await runInDurableObject(stub, async (_instance, state) => {
+			const { storage } = state;
+			const read = (table: string) =>
+				storage.sql.exec(`SELECT * FROM ${table} ORDER BY fact_id`).toArray();
+			const full = read("memory_fact_fts");
+			const active = read("memory_fact_fts_recall");
+			const citations = () =>
+				storage.sql.exec("SELECT * FROM memory_fact_citations").toArray();
+			const links = citations();
+			expect(links).toEqual([
+				expect.objectContaining({
+					organization_id: organizationId,
+					cited_fact_id: source.id,
+					consolidated_fact_id: citation.id,
+				}),
+			]);
+			storage.sql.exec("DELETE FROM memory_fact_fts");
+			storage.sql.exec("DELETE FROM memory_fact_fts_recall");
+			expect(read("memory_fact_fts")).toEqual([]);
+			expect(read("memory_fact_fts_recall")).toEqual([]);
+			const db = createTenantMemoryClient(storage);
+			expect(await backfillFactSearch(db, { organizationId })).toBe(4);
+			expect(await backfillFactSearch(db, { organizationId })).toBe(0);
+			expect(read("memory_fact_fts")).toEqual(full);
+			expect(read("memory_fact_fts_recall")).toEqual(active);
+			expect(citations()).toEqual(links);
+		});
+		for (const expected of [source, citation])
+			expect(
+				await query({ operation: "getFact", input: { factId: expected.id } }),
+			).toEqual(expected);
+		expect(await recall()).toEqual(createdRecall);
 	});
 
 	it("migrates from empty and preserves ordinary, exact-topic, date-cued recall and the public schema", async () => {
