@@ -32,6 +32,7 @@ import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	ACTIVE_DDL_QUERY_PATTERN,
+	API_KEY_JSONB_GUARDS_MIGRATION,
 	classifyStatement,
 	inspectSchemaRolloutLock,
 	KERNEL_ARCHIVE_PILOT_MIGRATION,
@@ -253,7 +254,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -270,6 +271,7 @@ describe("core-copy worker", () => {
 					REVIEW_HAND_IN_MIGRATION,
 					REVIEW_SESSION_MIGRATION,
 					REVIEW_BACKLOG_MIGRATION,
+					API_KEY_JSONB_GUARDS_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
@@ -315,6 +317,7 @@ describe("core-copy worker", () => {
 				REVIEW_SESSION_MIGRATION,
 				REVIEW_BACKLOG_MIGRATION,
 				KERNEL_ARCHIVE_PILOT_MIGRATION,
+				API_KEY_JSONB_GUARDS_MIGRATION,
 			]);
 			await applySchema(query, {
 				migrations: CORE_COPY_MIGRATIONS.filter((m) => !held.has(m.name)),
@@ -334,6 +337,78 @@ describe("core-copy worker", () => {
 			await expect(applySchema(query)).rejects.toThrow(
 				KERNEL_ARCHIVE_PILOT_MIGRATION,
 			);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("API-key JSONB guard repairs spill and validates after an interrupted rollout", async () => {
+		const engine = new PGlite();
+		try {
+			await engine.exec(`
+				CREATE TABLE api_keys (id text PRIMARY KEY, metadata jsonb, scopes jsonb, ip_allowlist jsonb);
+				INSERT INTO api_keys (id, metadata) VALUES
+					('spill', jsonb_build_object('0', repeat('x', 17000))),
+					('notes', jsonb_build_object('notes', repeat('x', 17000)));
+			`);
+			const query = pgliteQuery(engine);
+			const rollout = () =>
+				applySchema(query, {
+					deferredOnly: [API_KEY_JSONB_GUARDS_MIGRATION],
+					migrations: CORE_COPY_MIGRATIONS.filter(
+						(migration) => migration.name === API_KEY_JSONB_GUARDS_MIGRATION,
+					),
+				});
+			await expect(rollout()).rejects.toThrow(/violated by some row/);
+			expect(
+				(
+					await engine.query(
+						"SELECT convalidated FROM pg_constraint WHERE conname = 'api_keys_jsonb_guard'",
+					)
+				).rows,
+			).toEqual([{ convalidated: false }]);
+			expect(
+				(await engine.query("SELECT name FROM core_copy_migrations")).rows,
+			).toEqual([]);
+			expect(
+				(
+					await engine.query(
+						"SELECT id, octet_length(metadata::text) AS bytes FROM api_keys ORDER BY id",
+					)
+				).rows,
+			).toEqual([
+				{ id: "notes", bytes: 17013 },
+				{ id: "spill", bytes: 2 },
+			]);
+			await engine.exec(
+				`UPDATE api_keys SET metadata = '{"notes":"keep"}' WHERE id = 'notes'`,
+			);
+			await expect(rollout()).resolves.toMatchObject({
+				applied: [API_KEY_JSONB_GUARDS_MIGRATION],
+			});
+			expect(
+				(
+					await engine.query(
+						"SELECT convalidated FROM pg_constraint WHERE conname = 'api_keys_jsonb_guard'",
+					)
+				).rows,
+			).toEqual([{ convalidated: true }]);
+			await expect(
+				engine.query(
+					`UPDATE api_keys SET metadata = '"{}"' WHERE id = 'notes'`,
+				),
+			).rejects.toMatchObject({
+				code: "23514",
+				constraint: "api_keys_jsonb_guard",
+			});
+			await expect(
+				engine.query(
+					`UPDATE api_keys SET metadata = jsonb_build_object('notes', repeat('x', 17000)) WHERE id = 'notes'`,
+				),
+			).rejects.toMatchObject({
+				code: "23514",
+				constraint: "api_keys_jsonb_guard",
+			});
 		} finally {
 			await engine.close();
 		}
