@@ -3,7 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { configureLogStore, createDbClient, type DbClient } from "../client";
-import { externalAgentAttributions } from "../schema/external-agent-identity";
+import {
+	externalAgentAttributions,
+	externalAgentMcpCredentials,
+} from "../schema/external-agent-identity";
 import { workAttempts } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { tableDdl } from "../test/schema-ddl";
@@ -17,6 +20,7 @@ import {
 import {
 	acquireExternalAgentMcpIssuanceLease,
 	listActiveExternalAgentMcpCredentials,
+	markExternalAgentMcpCredentialCleanupAttempted,
 	refreshExternalAgentMcpCredentialUnderLease,
 	recordExternalAgentMcpCredential,
 	recordExternalAgentMcpCredentialUnderLease,
@@ -868,6 +872,25 @@ describe("external-agent identity", () => {
 				expiresAt: "2026-07-20T01:00:00.000Z",
 			}),
 		).toEqual(credential);
+		const markAttempt = (attemptedAt: string) =>
+			markExternalAgentMcpCredentialCleanupAttempted(db, {
+				clientRecordIds: [credential.clientRecordId],
+				attemptedAt,
+			});
+		const cleanupAttempt = async () => {
+			const [row] = await db
+				.select({
+					attemptedAt: externalAgentMcpCredentials.providerCleanupAttemptedAt,
+				})
+				.from(externalAgentMcpCredentials)
+				.where(eq(externalAgentMcpCredentials.id, credential.id));
+			return row?.attemptedAt;
+		};
+		await markAttempt(NOW);
+		await markAttempt("2026-07-20T00:00:59.999Z");
+		expect(await cleanupAttempt()).toBe(NOW);
+		await markAttempt("2026-07-20T00:01:00.000Z");
+		expect(await cleanupAttempt()).toBe("2026-07-20T00:01:00.000Z");
 		expect(
 			await resolveAuthorizedExternalAgentMcpSession(db, {
 				organizationId: ORG,

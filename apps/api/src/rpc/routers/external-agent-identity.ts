@@ -111,6 +111,8 @@ import {
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { isLocalExternalAgentCredential } from "@tedix/auth/external-agent-credential";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import type { MachineConnectionDO } from "../../services/machine-connection-do";
 
 /** Reserved: only openOwnerHostSession mints principals with this key prefix. */
 const OWNER_HOST_PRINCIPAL_KEY_PREFIX = "owner-host-";
@@ -1857,15 +1859,35 @@ async function issueMcpCredentialForOrganization(
 	if (!active) {
 		throw createError(ErrorCodes.NOT_FOUND, "Active session not found");
 	}
-	if (
-		!(await measureMcpIssuancePhase("consumeExternalAgentExchangeBudget", () =>
-			consumeExternalAgentExchangeBudget(context.db, {
+	const allowed = await measureMcpIssuancePhase(
+		"consumeExternalAgentExchangeBudget",
+		() => {
+			const nowMs = Date.now();
+			const namespace = (
+				context.env as {
+					MACHINE_CONNECTIONS?: DurableObjectNamespace<MachineConnectionDO>;
+				}
+			).MACHINE_CONNECTIONS;
+			if (!namespace) {
+				return consumeExternalAgentExchangeBudget(context.db, {
+					organizationId,
+					principalId: input.principalId,
+					nowMs,
+				});
+			}
+			const counter = durableObjectStubByName(
+				namespace,
+				context.env,
+				`external-agent-exchange:${JSON.stringify([organizationId, input.principalId])}`,
+			);
+			return counter.consumeExternalAgentExchange(
 				organizationId,
-				principalId: input.principalId,
-				nowMs: Date.now(),
-			}),
-		))
-	) {
+				input.principalId,
+				Math.floor(nowMs / 60_000),
+			);
+		},
+	);
+	if (!allowed) {
 		throw createError(
 			ErrorCodes.TOO_MANY_REQUESTS,
 			"External-agent exchange rate limit exceeded",

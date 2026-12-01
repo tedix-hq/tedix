@@ -361,7 +361,7 @@ export async function listReapableExternalAgentMcpCredentials(
 
 /**
  * Record a failed provider delete so these rows move to the back of the
- * reaper queue. Uses one bound set on either store.
+ * reaper queue. Repeated failures within a minute share one timestamp write.
  */
 export async function markExternalAgentMcpCredentialCleanupAttempted(
 	db: DbClient,
@@ -371,6 +371,9 @@ export async function markExternalAgentMcpCredentialCleanupAttempted(
 		db,
 		d1ExternalAgentMcpCredentials,
 	);
+	const cutoff = new Date(
+		Date.parse(params.attemptedAt) - 60_000,
+	).toISOString();
 
 	await db
 		.update(externalAgentMcpCredentials)
@@ -383,6 +386,10 @@ export async function markExternalAgentMcpCredentialCleanupAttempted(
 					params.clientRecordIds,
 				),
 				isNull(externalAgentMcpCredentials.providerCleanupAt),
+				or(
+					isNull(externalAgentMcpCredentials.providerCleanupAttemptedAt),
+					lte(externalAgentMcpCredentials.providerCleanupAttemptedAt, cutoff),
+				),
 			),
 		);
 }

@@ -375,6 +375,8 @@ export async function resolveActiveExternalAgentSession(
 	return { principal, session };
 }
 
+const EXTERNAL_AGENT_EXCHANGES_PER_MINUTE = 30;
+
 /** A single conditional upsert enforces the UTC minute budget across sessions and isolates. */
 export async function consumeExternalAgentExchangeBudget(
 	db: DbClient,
@@ -405,12 +407,54 @@ export async function consumeExternalAgentExchangeBudget(
 				sql`${limits.windowStart} < excluded.window_start`,
 				and(
 					sql`${limits.windowStart} = excluded.window_start`,
-					lt(limits.requestCount, 30),
+					lt(limits.requestCount, EXTERNAL_AGENT_EXCHANGES_PER_MINUTE),
 				),
 			),
 		})
 		.returning({ requestCount: limits.requestCount });
 	return rows.length === 1;
+}
+
+/** Transfer the unused part of this minute to its serialized counter. */
+export async function reserveExternalAgentExchangeBudget(
+	db: DbClient,
+	params: { organizationId: string; principalId: string; windowStart: number },
+): Promise<number> {
+	const limits = coreTable(db, d1ExternalAgentExchangeLimits);
+	const full = EXTERNAL_AGENT_EXCHANGES_PER_MINUTE;
+	const seeded = await db
+		.insert(limits)
+		.values({ ...params, requestCount: full })
+		.onConflictDoUpdate({
+			target: [limits.organizationId, limits.principalId],
+			set: { windowStart: params.windowStart, requestCount: full },
+			setWhere: lt(limits.windowStart, params.windowStart),
+		})
+		.returning({ requestCount: limits.requestCount });
+	if (seeded.length) return full;
+
+	const window = and(
+		eq(limits.organizationId, params.organizationId),
+		eq(limits.principalId, params.principalId),
+		eq(limits.windowStart, params.windowStart),
+	);
+	// During a rolling update, old workers can still spend from this minute
+	// until the reservation wins the compare-and-set. Their count only rises.
+	for (let attempt = 0; attempt < full; attempt++) {
+		const [current] = await db
+			.select({ requestCount: limits.requestCount })
+			.from(limits)
+			.where(window)
+			.limit(1);
+		if (!current || current.requestCount >= full) return 0;
+		const reserved = await db
+			.update(limits)
+			.set({ requestCount: full })
+			.where(and(window, eq(limits.requestCount, current.requestCount)))
+			.returning({ requestCount: limits.requestCount });
+		if (reserved.length) return full - current.requestCount;
+	}
+	return 0;
 }
 
 /** Narrow immutable-session lookup for attempt fencing and Git attribution. */

@@ -41,6 +41,7 @@ import {
 import {
 	openExternalAgentSession,
 	consumeExternalAgentExchangeBudget,
+	reserveExternalAgentExchangeBudget,
 	resolveActiveExternalAgentSession,
 } from "./external-agent-identity/sessions";
 import { resolveOwnerHostSession } from "./external-agent-identity/owner-host-sessions";
@@ -290,6 +291,13 @@ for (const store of ["d1", "postgres"] as const)
 					nowMs: Date.parse(at),
 				}),
 			).toBe(true);
+			expect(
+				await reserveExternalAgentExchangeBudget(db, {
+					organizationId: input.organizationId,
+					principalId: input.principalId,
+					windowStart: Math.floor(Date.parse(at) / 60_000),
+				}),
+			).toBe(29);
 			// The audited removal exercises native JSON and timestamp projections without accepting an invalid grant.
 			const updated = await setExternalAgentWorkManagement(db, {
 				organizationId: "org",

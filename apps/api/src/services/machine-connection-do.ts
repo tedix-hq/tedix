@@ -10,7 +10,7 @@
  * The same class also carries Work change signals, under object names of
  * their own (see `work-change-signal.ts`), so `workItems.wait` can sleep on a
  * hibernated socket instead of polling the database. Reusing this binding
- * spares installations a new Durable Object binding.
+ * also lets external-agent exchange counters use isolated object names.
  *
  * This file is loaded at Worker startup: it imports the database and the
  * round only when a call or an answer arrives.
@@ -97,6 +97,48 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 				// The waiter left; its close cleans up.
 			}
 		}
+	}
+
+	async consumeExternalAgentExchange(
+		organizationId: string,
+		principalId: string,
+		windowStart: number,
+	): Promise<boolean> {
+		const storage = this.#state.storage.kv;
+		const key = "external-agent-exchange";
+		const spend = (budget: { windowStart: number; remaining: number }) => {
+			if (budget.windowStart !== windowStart || budget.remaining <= 0)
+				return false;
+			storage.put(key, { windowStart, remaining: budget.remaining - 1 });
+			return true;
+		};
+		const current = storage.get<{ windowStart: number; remaining: number }>(
+			key,
+		);
+		if (current && current.windowStart >= windowStart) return spend(current);
+
+		return this.#state.blockConcurrencyWhile(async () => {
+			const [
+				{ coreDb, withCoreStore },
+				{ reserveExternalAgentExchangeBudget },
+			] = await Promise.all([
+				import("@tedix/db/core-store/scope"),
+				import("@tedix/db/queries/external-agent-identity/sessions"),
+			]);
+			const remaining = await withCoreStore(this.#bindings, () =>
+				reserveExternalAgentExchangeBudget(coreDb(this.#bindings), {
+					organizationId,
+					principalId,
+					windowStart,
+				}),
+			);
+			// A crash after the reservation fails closed for the rest of the minute.
+			if (remaining === 0) {
+				storage.put(key, { windowStart, remaining });
+				return false;
+			}
+			return spend({ windowStart, remaining });
+		});
 	}
 
 	#open(): { socket: WebSocket; identity: Attachment } | null {

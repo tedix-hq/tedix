@@ -7,7 +7,10 @@ import {
 } from "../../schema/external-agent-identity";
 import { createD1Facade } from "../../test/d1-facade";
 import { tableDdl } from "../../test/schema-ddl";
-import { consumeExternalAgentExchangeBudget } from "./sessions";
+import {
+	consumeExternalAgentExchangeBudget,
+	reserveExternalAgentExchangeBudget,
+} from "./sessions";
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");
@@ -24,6 +27,38 @@ const params = {
 	nowMs: Date.parse("2030-01-01T00:00:10Z"),
 };
 describe("durable per-principal exchange budget", () => {
+	it("reserves each minute once and deducts requests admitted by old workers", async () => {
+		const { sqlite, db } = fixture();
+		try {
+			const reservation = {
+				organizationId: params.organizationId,
+				principalId: params.principalId,
+				windowStart: Math.floor(params.nowMs / 60_000),
+			};
+			expect(await consumeExternalAgentExchangeBudget(db, params)).toBe(true);
+			const before = sqlite.prepare("SELECT total_changes() AS writes");
+			const initial = Number(before.get()?.writes);
+			const grants = await Promise.all(
+				Array.from({ length: 10 }, () =>
+					reserveExternalAgentExchangeBudget(db, reservation),
+				),
+			);
+			expect(grants.filter(Boolean)).toEqual([29]);
+			expect(Number(before.get()?.writes) - initial).toBe(1);
+			expect(await consumeExternalAgentExchangeBudget(db, params)).toBe(false);
+			expect(
+				await reserveExternalAgentExchangeBudget(db, {
+					...reservation,
+					windowStart: reservation.windowStart + 1,
+				}),
+			).toBe(30);
+			expect(await reserveExternalAgentExchangeBudget(db, reservation)).toBe(0);
+			expect(Number(before.get()?.writes) - initial).toBe(2);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("permits thirty requests and rejects the thirty-first across client instances", async () => {
 		const { sqlite, db } = fixture();
 		try {
