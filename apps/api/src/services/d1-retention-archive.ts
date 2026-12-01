@@ -240,7 +240,11 @@ function d1ArchiveObjectKey(
 	const first = rows[0];
 	const last = rows[rows.length - 1];
 	if (!first || !last) throw new Error("cannot key an empty archive chunk");
-	return `${D1_ARCHIVE_PREFIX}${tableSpec.tableName}/${encodeURIComponent(organizationId)}/${archiveDay(tableSpec, first)}/${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}-${digest}.ndjson.gz`;
+	const prefix = `${D1_ARCHIVE_PREFIX}${tableSpec.tableName}/${encodeURIComponent(organizationId)}/${archiveDay(tableSpec, first)}/`;
+	const suffix = `-${digest}.ndjson.gz`;
+	const key = `${prefix}${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}${suffix}`;
+	// The key is ASCII after percent-encoding, so its length is the byte count.
+	return key.length <= 1_024 ? key : `${prefix}sha256${suffix}`;
 }
 
 export async function gzipNdjson(

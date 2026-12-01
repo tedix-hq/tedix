@@ -62,6 +62,8 @@ class MemoryBucket {
 	async put(key: string, value: Uint8Array, options: R2PutOptions) {
 		this.puts += 1;
 		if (this.failPuts) throw new Error("r2 unavailable");
+		if (Buffer.byteLength(key) > 1024)
+			throw new Error("put: The specified object name is not valid. (10020)");
 		if (
 			this.objects.has(key) &&
 			!(options.onlyIf instanceof Headers) &&
@@ -1153,6 +1155,44 @@ describe("runD1Retention", () => {
 				)
 				.get(),
 		).toEqual({ payload: JSON.stringify({ n: 3, body: "x".repeat(64) }) });
+	});
+
+	it("archives a runtime event whose encoded IDs exceed the R2 key limit", async () => {
+		const { db, sqlite, seedRuntime, count } = fixture(
+			"('tedi_runtime_events','move_to_logs_db',14,10,'2026-10-21')",
+		);
+		seedRuntime([40]);
+		const id = `runtime:${"bridge:".repeat(75)}completed`;
+		sqlite
+			.prepare("UPDATE tedi_runtime_events SET id = ? WHERE id = 'runtime-0'")
+			.run(id);
+		const logs = logsFixture();
+		const bucket = new MemoryBucket();
+		const result = await runD1Retention({
+			db,
+			logsDb: logs.db,
+			bucket: bucket as unknown as R2Bucket,
+			now: NOW,
+			pagePauseMs: 0,
+		});
+		expect(result.tables[0]).toMatchObject({
+			stoppedBy: "done",
+			archivedRows: 1,
+			movedRows: 1,
+			deletedRows: 1,
+		});
+		expect(count("tedi_runtime_events")).toBe(0);
+		expect(
+			logs.sqlite.prepare("SELECT id FROM tedi_runtime_events").get(),
+		).toEqual({ id });
+		expect(bucket.objects.size).toBe(1);
+		const [key, bytes] = [...bucket.objects][0]!;
+		const digest = createHash("sha256").update(bytes).digest("hex");
+		expect(key).toBe(
+			`${D1_ARCHIVE_PREFIX}tedi_runtime_events/fictional-lighthouse/2026-09-11/sha256-${digest}.ndjson.gz`,
+		);
+		const [line] = await gunzipLines(bytes);
+		expect(JSON.parse(line!)).toMatchObject({ id });
 	});
 
 	it("never deletes a row whose logs copy did not read back identical", async () => {

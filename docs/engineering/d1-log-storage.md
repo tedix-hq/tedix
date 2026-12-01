@@ -143,6 +143,8 @@ move. Each page then:
    copy of the same id, not a broken copy;
 3. writes each organization's gzip NDJSON under
    `d1-archive/v1/<table>/<organization>/<day>/<first>-<last>-<sha256>.ndjson.gz`.
+   If the encoded key exceeds R2's 1,024-byte limit, the filename is
+   `sha256-<sha256>.ndjson.gz` in the same directory.
    The SHA-256 covers the compressed bytes. A replay with identical bytes
    reuses the existing object. The mover checks the object's key, length,
    SHA-256, organization and row count before purging;
