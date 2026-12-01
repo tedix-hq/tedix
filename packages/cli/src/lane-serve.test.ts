@@ -8619,6 +8619,11 @@ describe("dispatcher admission", () => {
 			],
 		};
 		const starts = () => f.events.filter((event) => event.verb === "start");
+		const logs = () =>
+			readFileSync(join(f.dir, "dispatcher.log"), "utf8")
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line));
 		for (let scan = 0; scan < 3; scan++) {
 			await dispatcher.tick();
 			await dispatcher.drain();
@@ -8627,6 +8632,10 @@ describe("dispatcher admission", () => {
 		expect(f.control.threadSessions).toEqual([]);
 		expect(starts()).toEqual([]);
 		expect(existsSync(join(f.dir, "runs", `${item(1).id}-2`))).toBe(false);
+		expect(logs().filter((row) => row.event === "routed")).toHaveLength(0);
+		expect(
+			logs().filter((row) => row.reason === "Blocked by fictional dependency"),
+		).toHaveLength(1);
 
 		f.control.readiness = {
 			ready: true,
@@ -8640,6 +8649,7 @@ describe("dispatcher admission", () => {
 		expect(f.control.threadSessions).toHaveLength(1);
 		const admission = starts().filter((event) => event.input);
 		expect(admission).toHaveLength(1);
+		expect(logs().filter((row) => row.event === "routed")).toHaveLength(1);
 		expect(admission[0]!.env).toMatchObject({
 			TEDIX_AGENT_SESSION: expect.stringMatching(/^codex:/),
 			TEDIX_EXTERNAL_AGENT: "local-acme",
@@ -8649,6 +8659,38 @@ describe("dispatcher admission", () => {
 		).toMatchObject(admission[0]!.env);
 		f.releases[0]!();
 		await dispatcher.drain();
+	});
+	it("logs a route once across preparation retries and again when Work changes", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.control.provisionError = new Error("Temporary checkout failure");
+		const dispatcher = f.restart();
+		let now = Date.now();
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		const routes = () =>
+			readFileSync(join(f.dir, "dispatcher.log"), "utf8")
+				.split("\n")
+				.filter((line) => line.includes('"event":"routed"'));
+		try {
+			for (let retry = 0; retry < 2; retry++) {
+				await dispatcher.tick();
+				await dispatcher.drain();
+				now += 60_001;
+			}
+			expect(routes()).toHaveLength(1);
+			expect(
+				f.events.filter((event) => event.verb === "readiness"),
+			).toHaveLength(2);
+			f.items[0]!.version++;
+			f.control.provisionError = undefined;
+			await dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			expect(routes()).toHaveLength(2);
+			f.releases[0]!();
+			await dispatcher.drain();
+		} finally {
+			clock.mockRestore();
+		}
 	});
 	it("stops before admission when the owner revises Work during preparation, then admits the new revision", async () => {
 		const { dispatcher, dir, items, control, events, releases } = fixture();

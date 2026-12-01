@@ -4268,6 +4268,7 @@ export class LaneDispatcher {
 	private idleItems = new Map<string, ReturnType<typeof idleReason>>();
 	/** The reason and time of each item's last written state log. */
 	private loggedStates = new Map<string, { reason: string; at: number }>();
+	private routedSelections = new Map<string, string>();
 	/** Executors whose slow version probe was already logged. */
 	private slowProbes = new Set<LocalExecutor>();
 	private previousSkips = new Map<string, DispatcherSkipObservation>();
@@ -8437,11 +8438,6 @@ export class LaneDispatcher {
 							? routingPickNote(selection, policy)
 							: undefined
 					: undefined;
-			this.log(
-				"routed",
-				item.id,
-				`${selection.rule}: ${executor}${selection.model ? `/${selection.model}` : ""}`,
-			);
 			if (executor === "devin") {
 				const status = await this.devinStatus();
 				if (!status.available) throw new Error(status.reason);
@@ -8592,6 +8588,23 @@ export class LaneDispatcher {
 					preflightPaused = true;
 					return;
 				}
+			}
+			const routeState = JSON.stringify([
+				item.version,
+				selection.rule,
+				executor,
+				selection.model,
+				effort,
+				selection.options,
+				this.organizationPolicy?.revision,
+			]);
+			if (this.routedSelections.get(item.id) !== routeState) {
+				this.routedSelections.set(item.id, routeState);
+				this.log(
+					"routed",
+					item.id,
+					`${selection.rule}: ${executor}${selection.model ? `/${selection.model}` : ""}; Work revision ${item.version}`,
+				);
 			}
 			// Retry eligibility is the server's call: admission refuses a revision a
 			// verifier rejected and one whose crash budget is spent.
@@ -10458,6 +10471,7 @@ ${message.body}`,
 			}
 			if (error instanceof LocalExecutorPreflightError) {
 				preflightPaused = true;
+				this.log("skipped", candidate.id, error.message);
 				if (adopted) {
 					receipt.phase = "admitted";
 					delete receipt.outcome;
