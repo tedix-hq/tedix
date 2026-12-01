@@ -8,6 +8,7 @@ const storage = vi.hoisted(() => ({
 	snapshot: vi.fn(),
 	tedis: vi.fn(),
 	members: vi.fn(),
+	memberTopUps: vi.fn(),
 	agents: vi.fn(),
 	agentPrice: vi.fn(),
 	entitlement: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("@tedix/db/queries/billing/meters", async (original) => ({
 vi.mock("@tedix/db/queries/billing/credit-pool", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/credit-pool")>()),
 	getCreditPoolSnapshot: storage.snapshot,
+	listMemberCreditTopUps: storage.memberTopUps,
 	listCreditNotices: async () => [
 		{ threshold: 80, reachedAt: "2026-09-18T00:00:00.000Z" },
 	],
@@ -60,7 +62,9 @@ vi.mock("@tedix/db/queries/billing/credit-pool", async (original) => ({
 					{
 						subjectKey: "member-sub",
 						usedCredits: 3_000,
-						monthlyCapCredits: null,
+						monthlyCapCredits: 2_500,
+						usesDefaultCap: true,
+						topUpCredits: 1_000,
 					},
 				],
 }));
@@ -88,6 +92,12 @@ const coverage = {
 	reconciled: { rowCount: 0, leaseSeconds: 0 },
 	pending: { rowCount: 0, leaseSeconds: 0 },
 	unproven: { rowCount: 0, leaseSeconds: 0 },
+};
+const memberTopUp = {
+	credits: 1_000,
+	grantedBy: "billing-admin",
+	reason: "Additional project credits",
+	createdAt: "2026-09-18T00:00:00.000Z",
 };
 function context(scopes = ["billing:read"]): BaseContext {
 	return {
@@ -125,6 +135,7 @@ describe("credits and workstation coverage in the billing overview", () => {
 			periodEnd: coverage.periodEnd,
 			planIncludedCredits: 15_000,
 			includedCreditsOverride: null,
+			defaultMemberCapCredits: 2_500,
 			includedCredits: 15_000,
 			usedCredits: 12_000,
 			includedUsedCredits: 12_000,
@@ -168,6 +179,9 @@ describe("credits and workstation coverage in the billing overview", () => {
 		storage.entitlement.mockResolvedValue(null);
 		storage.metersRollup.mockResolvedValue({ meters: [] });
 		storage.tedis.mockResolvedValue([{ id: "tedi-1", name: "Research" }]);
+		storage.memberTopUps.mockResolvedValue([
+			{ userId: "member-sub", ...memberTopUp },
+		]);
 		storage.members.mockResolvedValue([
 			{
 				descopeUserId: "member-sub",
@@ -250,6 +264,10 @@ describe("credits and workstation coverage in the billing overview", () => {
 			periodStart: coverage.periodStart,
 			periodEnd: coverage.periodEnd,
 		});
+		expect(storage.memberTopUps).toHaveBeenCalledExactlyOnceWith(ctx.db, {
+			organizationId: org,
+			periodStart: coverage.periodStart,
+		});
 		expect(storage.agentPrice).toHaveBeenCalledExactlyOnceWith(
 			ctx.db,
 			"growth-credits-v1",
@@ -274,7 +292,10 @@ describe("credits and workstation coverage in the billing overview", () => {
 					userId: "member-sub",
 					name: "Admin",
 					usedCredits: 3_000,
-					monthlyCapCredits: null,
+					monthlyCapCredits: 2_500,
+					usesDefaultCap: true,
+					topUpCredits: 1_000,
+					topUps: [memberTopUp],
 				},
 			],
 		});

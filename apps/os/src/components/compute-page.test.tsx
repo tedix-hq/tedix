@@ -57,9 +57,9 @@ describe("Usage and Billing access", () => {
 				userId,
 				name: userId,
 				usedCredits: 1234,
-				monthlyCapCredits: 2000,
-				usesDefaultCap: false,
-				topUpCredits: 0,
+				monthlyCapCredits: 1000,
+				usesDefaultCap: true,
+				topUpCredits: 1000,
 				topUps: [],
 			},
 			{

@@ -371,18 +371,24 @@ function UsageSubjects({
 				columns={[
 					{
 						header: "Name",
-						accessor: (row) => (
-							<>
-								<Text weight="medium">{row.name}</Text>
-								<Text role="label" tone="secondary">
-									{row.monthlyCapCredits === null
-										? "No cap"
-										: row.usedCredits >= row.monthlyCapCredits
-											? "Cap reached"
-											: `${formatUsagePercent(row.monthlyCapCredits - row.usedCredits, row.monthlyCapCredits)} of cap left`}
-								</Text>
-							</>
-						),
+						accessor: (row) => {
+							const effectiveCap =
+								row.monthlyCapCredits === null
+									? null
+									: row.monthlyCapCredits + (row.topUpCredits ?? 0);
+							return (
+								<>
+									<Text weight="medium">{row.name}</Text>
+									<Text role="label" tone="secondary">
+										{effectiveCap === null
+											? "No cap"
+											: row.usedCredits >= effectiveCap
+												? "Cap reached"
+												: `${formatUsagePercent(effectiveCap - row.usedCredits, effectiveCap)} of cap left`}
+									</Text>
+								</>
+							);
+						},
 					},
 					{
 						header: (
