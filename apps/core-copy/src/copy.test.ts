@@ -36,6 +36,7 @@ import {
 	classifyStatement,
 	inspectSchemaRolloutLock,
 	KERNEL_ARCHIVE_PILOT_MIGRATION,
+	LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 	MEMORY_RECALL_VECTOR_MIGRATION,
 	migrationSha256,
 	parseSchemaLockReleaseBody,
@@ -176,6 +177,7 @@ describe("core-copy worker", () => {
 		const names = new Set(coreCopyPlan().map((entry) => entry.table));
 		expect(names.has("cms_restore_permits")).toBe(false);
 		expect(names.has("cms_restore_fences")).toBe(false);
+		expect(names.has("learning_interaction_org_summaries")).toBe(false);
 		for (const entry of coreCopyPlan()) {
 			expect(entry.keys.length).toBeGreaterThan(0);
 			for (const key of entry.keys) expect(entry.columns).toHaveProperty(key);
@@ -254,7 +256,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -272,6 +274,7 @@ describe("core-copy worker", () => {
 					REVIEW_SESSION_MIGRATION,
 					REVIEW_BACKLOG_MIGRATION,
 					API_KEY_JSONB_GUARDS_MIGRATION,
+					LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
@@ -318,6 +321,7 @@ describe("core-copy worker", () => {
 				REVIEW_BACKLOG_MIGRATION,
 				KERNEL_ARCHIVE_PILOT_MIGRATION,
 				API_KEY_JSONB_GUARDS_MIGRATION,
+				LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 			]);
 			await applySchema(query, {
 				migrations: CORE_COPY_MIGRATIONS.filter((m) => !held.has(m.name)),
@@ -331,6 +335,12 @@ describe("core-copy worker", () => {
 				deferredOnly: [REVIEW_HAND_IN_MIGRATION],
 			});
 			expect(result.applied).toEqual([REVIEW_HAND_IN_MIGRATION]);
+			const summary = await applySchema(query, {
+				deferredOnly: [LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION],
+			});
+			expect(summary.applied).toEqual([
+				LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
+			]);
 			await expect(
 				applySchema(query, { deferredOnly: [REVIEW_HAND_IN_MIGRATION] }),
 			).rejects.toThrow(/not pending/);

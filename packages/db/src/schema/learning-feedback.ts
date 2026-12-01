@@ -182,6 +182,22 @@ export const learningInteractionEvents = sqliteTable(
 	],
 );
 
+// A row exists only after a rebuild for this organization. The exact ledger
+// remains the source for readers that need events, ownership or timestamps.
+export const learningInteractionOrgSummaries = sqliteTable(
+	"learning_interaction_org_summaries",
+	{
+		organizationId: text("organization_id")
+			.primaryKey()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		eventCount: integer("event_count").notNull(),
+		qualityCount: integer("quality_count").notNull(),
+		governanceCount: integer("governance_count").notNull(),
+		lifecycleCount: integer("lifecycle_count").notNull(),
+		personalCount: integer("personal_count").notNull(),
+	},
+);
+
 export const learningFeedbackAttributions = sqliteTable(
 	"learning_feedback_attributions",
 	{

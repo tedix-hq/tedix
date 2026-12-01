@@ -7416,6 +7416,10 @@ export const CORE_COPY_SKIPPED: { table: string; reason: string }[] = [
 		"reason": "durable-object restore state, not copied"
 	},
 	{
+		"table": "learning_interaction_org_summaries",
+		"reason": "rebuilt from the exact ledger after copy"
+	},
+	{
 		"table": "upstream_drift_reports",
 		"reason": "non-core pg schema"
 	}

@@ -1,8 +1,10 @@
 import { fileURLToPath } from "node:url";
+import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
+import { learningInteractionEvents } from "../schema/learning-feedback";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -22,6 +24,8 @@ import {
 	proposeLearningImprovement,
 	updateLearningImprovementProposal,
 	getLearningImprovementProposal,
+	readLearningInteractionOrgSummary,
+	rebuildLearningInteractionOrgSummary,
 } from "./learning-feedback";
 
 for (const store of ["d1", "postgres"] as const)
@@ -65,6 +69,118 @@ for (const store of ["d1", "postgres"] as const)
 			occurredAt: at,
 			issueKey: "queue",
 			metadata: { decisionClass: "factory:example:queue" },
+		});
+
+		it("rebuilds one tenant's mixed history without losing exact events or double-counting later writes", async () => {
+			const organizationId = "summary-org";
+			await db.insert(coreTable(db, organizations)).values({
+				id: organizationId,
+				name: "Summary Org",
+				slug: organizationId,
+			});
+			const privateSignal = { ...signal("summary-shared-key"), organizationId };
+			const first = await recordLearningInteraction(db, privateSignal);
+			const shared = await recordLearningInteraction(db, {
+				...privateSignal,
+				clientEventId: "summary-shared",
+				scopeKind: "organization",
+				scopeId: organizationId,
+				signalClass: "governance",
+			});
+			await recordLearningInteraction(db, {
+				...privateSignal,
+				organizationId: "other",
+			});
+			expect(
+				await readLearningInteractionOrgSummary(db, organizationId),
+			).toBeNull();
+			await rebuildLearningInteractionOrgSummary(db, organizationId);
+			expect(
+				await readLearningInteractionOrgSummary(db, organizationId),
+			).toEqual({
+				organizationId,
+				eventCount: 2,
+				qualityCount: 1,
+				governanceCount: 1,
+				lifecycleCount: 0,
+				personalCount: 1,
+			});
+
+			const lateEvent = {
+				...privateSignal,
+				clientEventId: "summary-late",
+				occurredAt: "2026-02-01T00:00:00.000Z",
+				eventKind: "delivered" as const,
+				signalClass: "lifecycle" as const,
+				surface: "focus_feed",
+			};
+			expect(await recordLearningInteractionsBatch(db, [lateEvent])).toEqual({
+				recorded: 1,
+			});
+			expect(await recordLearningInteractionsBatch(db, [lateEvent])).toEqual({
+				recorded: 0,
+			});
+			expect(
+				(await recordLearningInteraction(db, privateSignal)).duplicate,
+			).toBe(true);
+
+			const events = coreTable(db, learningInteractionEvents);
+			await db
+				.update(events)
+				.set({ signalClass: "governance" })
+				.where(eq(events.id, first.event.id));
+			await db.delete(events).where(eq(events.id, shared.event.id));
+			const incremental = await readLearningInteractionOrgSummary(
+				db,
+				organizationId,
+			);
+			expect(incremental).toEqual({
+				organizationId,
+				eventCount: 2,
+				qualityCount: 0,
+				governanceCount: 1,
+				lifecycleCount: 1,
+				personalCount: 2,
+			});
+			for (let rebuild = 0; rebuild < 2; rebuild++) {
+				await rebuildLearningInteractionOrgSummary(db, organizationId);
+				expect(
+					await readLearningInteractionOrgSummary(db, organizationId),
+				).toEqual(incremental);
+			}
+
+			const exact = await getLearningInteractionsByIds(db, organizationId, [
+				first.event.id,
+			]);
+			expect(exact).toEqual([{ ...first.event, signalClass: "governance" }]);
+			expect(
+				await getLearningInteractionsByIds(db, "other", [first.event.id]),
+			).toEqual([]);
+			const history = {
+				organizationId,
+				personalScopeId: "owner",
+				limit: 10,
+			};
+			// Decision history continues to exclude Feed impressions and apply its owner fence.
+			expect(await listDecisionLearningHistory(db, history)).toEqual(exact);
+			expect(
+				await listDecisionLearningHistory(db, {
+					...history,
+					personalScopeId: null,
+				}),
+			).toEqual([]);
+			expect(await readLearningInteractionOrgSummary(db, "other")).toBeNull();
+			await rebuildLearningInteractionOrgSummary(db, "other");
+			expect(
+				await readLearningInteractionOrgSummary(db, "other"),
+			).toMatchObject({
+				organizationId: "other",
+				eventCount: 1,
+				qualityCount: 1,
+			});
+			expect(
+				await readLearningInteractionOrgSummary(db, organizationId),
+			).toEqual(incremental);
 		});
 
 		it("preserves private history and correction fences, including native JSON metadata", async () => {

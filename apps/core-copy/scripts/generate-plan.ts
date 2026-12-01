@@ -25,10 +25,12 @@ export interface PlanEntry {
 	blank?: Record<string, "" | null>;
 }
 
-/** Tables the cutover keeps out of Postgres entirely. */
+/** Tables the cutover does not copy from D1. */
 const EXCLUDED_TABLES: Record<string, string> = {
 	cms_restore_permits: "durable-object restore state, not copied",
 	cms_restore_fences: "durable-object restore state, not copied",
+	learning_interaction_org_summaries:
+		"rebuilt from the exact ledger after copy",
 };
 
 /** Large payload columns the cutover archives to R2 instead of Postgres. */

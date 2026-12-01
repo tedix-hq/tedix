@@ -1,0 +1,186 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "bf1cbd37-701c-449b-aeca-a9ed8d406f26",
+	"prevIds": [
+		"168462cf-f773-4586-9b30-4a5255270164",
+		"244ce914-2409-4019-acd3-fd55635b3989"
+	],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": [
+				"table",
+				"public",
+				"learning_interaction_org_summaries"
+			],
+			"writes": [
+				"s|tbl|public.learning_interaction_org_summaries",
+				"n|tbl|public.learning_interaction_org_summaries",
+				"e|tbl|public.learning_interaction_org_summaries",
+				"n|rel|public.learning_interaction_org_summaries",
+				"n|type|public.learning_interaction_org_summaries",
+				"n|rel|public.learning_interaction_org_summaries_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": [
+				"table",
+				"public",
+				"learning_interaction_org_summaries"
+			],
+			"writes": [
+				"s|fk|public.learning_interaction_org_summaries.learning_interaction_org_summaries_organization_id_organizations_id_fk",
+				"n|fk|public.learning_interaction_org_summaries.learning_interaction_org_summaries_organization_id_organizations_id_fk",
+				"e|fk|public.learning_interaction_org_summaries.learning_interaction_org_summaries_organization_id_organizations_id_fk",
+				"n|con|public.learning_interaction_org_summaries.learning_interaction_org_summaries_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.learning_interaction_org_summaries",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.learning_interaction_org_summaries.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "learning_interaction_org_summaries",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "learning_interaction_org_summaries",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "learning_interaction_org_summaries",
+				"name": "event_count",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "learning_interaction_org_summaries",
+				"name": "quality_count",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "learning_interaction_org_summaries",
+				"name": "governance_count",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "learning_interaction_org_summaries",
+				"name": "lifecycle_count",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "learning_interaction_org_summaries",
+				"name": "personal_count",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "learning_interaction_org_summaries",
+				"name": "learning_interaction_org_summaries_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "learning_interaction_org_summaries",
+				"name": "learning_interaction_org_summaries_pkey",
+				"columns": ["organization_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

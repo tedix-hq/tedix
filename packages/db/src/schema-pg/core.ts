@@ -5896,6 +5896,26 @@ export const learningInteractionEvents = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const learningInteractionOrgSummaries = pgTable(
+	"learning_interaction_org_summaries",
+	{
+		organizationId: text("organization_id").primaryKey(),
+		eventCount: bigint("event_count", { mode: "number" }).notNull(),
+		qualityCount: bigint("quality_count", { mode: "number" }).notNull(),
+		governanceCount: bigint("governance_count", { mode: "number" }).notNull(),
+		lifecycleCount: bigint("lifecycle_count", { mode: "number" }).notNull(),
+		personalCount: bigint("personal_count", { mode: "number" }).notNull(),
+	},
+	(t) => [
+		foreignKey({
+			name: "learning_interaction_org_summaries_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const machineProviderProbeAuthorizations = pgTable(
 	"machine_provider_probe_authorizations",
 	{
@@ -16041,6 +16061,10 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(learningFeedbackMeasurements), learningFeedbackMeasurements],
 	[getTableName(learningImprovementProposals), learningImprovementProposals],
 	[getTableName(learningInteractionEvents), learningInteractionEvents],
+	[
+		getTableName(learningInteractionOrgSummaries),
+		learningInteractionOrgSummaries,
+	],
 	[
 		getTableName(machineProviderProbeAuthorizations),
 		machineProviderProbeAuthorizations,

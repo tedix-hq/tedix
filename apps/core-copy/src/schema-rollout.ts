@@ -512,6 +512,8 @@ export const KERNEL_ARCHIVE_PILOT_MIGRATION =
 	"20261129212500_kernel-archive-pilot";
 export const API_KEY_JSONB_GUARDS_MIGRATION =
 	"20261201184209_api-key-jsonb-guards";
+export const LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION =
+	"20261201190740_learning_interaction_org_summaries";
 
 /**
  * Bundled migrations held out of ordinary empty-body POST /schema until the
@@ -566,6 +568,12 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		name: API_KEY_JSONB_GUARDS_MIGRATION,
 		sha256: "ceb9cf33a98bc3cbdc97f05739371e49c1bafc9dfbc73a3c4c083c21df536cee",
 		reason: "Repair API-key metadata spill and validate the CHECK after review",
+	}),
+	[LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION]: Object.freeze({
+		name: LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
+		sha256: "5c7004c3ee5294e1bf475495bcaed4034389575b4ceb24b2312399627f4802a7",
+		reason:
+			"Install triggers on the exact learning ledger with separate operator authorization",
 	}),
 });
 

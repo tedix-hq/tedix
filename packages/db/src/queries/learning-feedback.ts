@@ -35,10 +35,98 @@ import {
 	learningFeedbackMeasurements as d1LearningFeedbackMeasurements,
 	learningImprovementProposals as d1LearningImprovementProposals,
 	learningInteractionEvents as d1LearningInteractionEvents,
+	learningInteractionOrgSummaries as d1LearningInteractionOrgSummaries,
 	personalDecisionHistory,
 	decisionHistoryEvent,
 	sharedDecisionHistory,
 } from "../schema/learning-feedback";
+import { organizations as d1Organizations } from "../schema/organizations";
+
+/** Internal comparison read. Pass the organization from the authorized context. */
+export async function readLearningInteractionOrgSummary(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	const summary = coreTable(db, d1LearningInteractionOrgSummaries);
+	const [row] = await db
+		.select()
+		.from(summary)
+		.where(eq(summary.organizationId, organizationId));
+	return row ?? null;
+}
+
+/**
+ * Replace one organization's counters from the exact ledger. Keep this on an
+ * operator path: it scans that organization's history and enables maintenance
+ * of the resulting row. No tenant is initialized by the schema migration.
+ */
+export async function rebuildLearningInteractionOrgSummary(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<void> {
+	const org = coreTable(db, d1Organizations);
+	const events = coreTable(db, d1LearningInteractionEvents);
+	const summary = coreTable(db, d1LearningInteractionOrgSummaries);
+	const totals = db
+		.select({
+			organizationId: org.id,
+			eventCount: count(events.id).as("event_count"),
+			qualityCount:
+				sql<number>`count(*) filter (where ${eq(events.signalClass, "quality")})`.as(
+					"quality_count",
+				),
+			governanceCount:
+				sql<number>`count(*) filter (where ${eq(events.signalClass, "governance")})`.as(
+					"governance_count",
+				),
+			lifecycleCount:
+				sql<number>`count(*) filter (where ${eq(events.signalClass, "lifecycle")})`.as(
+					"lifecycle_count",
+				),
+			personalCount:
+				sql<number>`count(*) filter (where ${eq(events.scopeKind, "personal")})`.as(
+					"personal_count",
+				),
+		})
+		.from(org)
+		.leftJoin(events, eq(events.organizationId, org.id))
+		.where(eq(org.id, organizationId))
+		.groupBy(org.id);
+	const rebuild = db
+		.insert(summary)
+		.select(totals)
+		.onConflictDoUpdate({
+			target: summary.organizationId,
+			set: {
+				eventCount: sql`excluded.event_count`,
+				qualityCount: sql`excluded.quality_count`,
+				governanceCount: sql`excluded.governance_count`,
+				lifecycleCount: sql`excluded.lifecycle_count`,
+				personalCount: sql`excluded.personal_count`,
+			},
+		});
+	if (coreStore(db) === "postgres") {
+		// Take the writer fence before the rebuild statement takes its snapshot.
+		// Lock the organization first to keep its deletion and FK checks ordered.
+		const orgQuery = db
+			.select({ id: org.id })
+			.from(org)
+			.where(eq(org.id, organizationId));
+		const orgLock = (
+			orgQuery as typeof orgQuery & {
+				for(strength: "key share"): typeof orgQuery;
+			}
+		).for("key share");
+		const writerFence = db
+			.select({
+				lock: sql`pg_advisory_xact_lock(hashtextextended(${`learning-interaction-summary:${organizationId}`}, 0))`,
+			})
+			.from(sql`(values (1)) as summary_lock`);
+		await db.batch([orgLock, writerFence, rebuild]);
+		return;
+	}
+	await rebuild;
+}
 
 type LearningChangeKind = LearningFeedbackAttributionRow["changeKind"];
 type LearningImprovementStatus = LearningImprovementProposalRow["status"];
