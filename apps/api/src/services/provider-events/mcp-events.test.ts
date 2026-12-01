@@ -245,7 +245,7 @@ async function sign(id: string, timestamp: string, body: string) {
 const event = (eventId: string, data: unknown = { issue: eventId }) => ({
 	eventId,
 	name: "vendor.alert.issue",
-	timestamp: "2026-10-15T08:00:00Z",
+	timestamp: new Date().toISOString(),
 	data,
 });
 beforeEach(() => {
@@ -339,6 +339,7 @@ describe("mcp_events poll → wake", () => {
 				name: "vendor.alert.issue",
 				arguments: { scope: "account" },
 				cursor: "cursor-1",
+				maxAgeMs: 3_600_000,
 				maxEvents: 100,
 			},
 			expect.objectContaining({
@@ -394,6 +395,47 @@ describe("mcp_events poll → wake", () => {
 		expect(state.wakes.get(SUB)).toBe(2);
 	});
 
+	it("drains hasMore pages, skips events older than maxAgeMs and keeps a gap notice", async () => {
+		mocks.request
+			.mockResolvedValueOnce({
+				events: [
+					{ ...event("evt-old"), timestamp: "2020-01-01T00:00:00Z" },
+					event("evt-new"),
+				],
+				cursor: "c2",
+				truncated: true,
+				hasMore: true,
+			})
+			.mockResolvedValueOnce({
+				events: [],
+				cursor: null,
+				hasMore: false,
+				nextPollMs: 5_000,
+			});
+		expect(await pollMcpEvents(context, row, "token")).toMatchObject({
+			queued: 1,
+			stale: 1,
+			truncated: true,
+			nextPollMs: 60_000,
+		});
+		expect(mocks.request.mock.calls[1]![2]).toMatchObject({ cursor: "c2" });
+		expect(state.deliveries.size).toBe(1);
+		// A null cursor means the event has no replay: nothing is persisted.
+		expect(state.subscriptions.get(SUB)).toMatchObject({
+			eventCursor: null,
+			lastError: expect.stringContaining("skipped older events"),
+		});
+	});
+
+	it("starts from now without maxAgeMs when no cursor is stored", async () => {
+		row = subscription({ eventCursor: null });
+		state.subscriptions.set(SUB, row);
+		mocks.request.mockResolvedValueOnce({ events: [], cursor: "head" });
+		await pollMcpEvents(context, row, "token");
+		expect(mocks.request.mock.calls[0]![2]).not.toHaveProperty("maxAgeMs");
+		expect(state.subscriptions.get(SUB)?.eventCursor).toBe("head");
+	});
+
 	it("rejects oversized poll batches without spending wakes or advancing the cursor", async () => {
 		mocks.request.mockResolvedValueOnce({
 			events: Array.from({ length: 101 }, (_, index) => event(`evt-${index}`)),
@@ -419,6 +461,9 @@ describe("mcp_events poll → wake", () => {
 			duplicate: 0,
 			rate_limited: 0,
 			rejected: 0,
+			stale: 0,
+			truncated: false,
+			nextPollMs: 60_000,
 		});
 		expect(state.deliveries.size).toBe(100);
 		expect(state.wakes.get(SUB)).toBe(100);

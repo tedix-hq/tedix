@@ -105,7 +105,12 @@ describe("provider notification maintenance", () => {
 		mocks.due.mockResolvedValue([
 			{ ...row, adapter: "mcp_events", deliveryMode: "poll" },
 		]);
-		mocks.poll.mockResolvedValue({ queued: 2, rate_limited: 0 });
+		mocks.poll.mockResolvedValue({
+			queued: 2,
+			rate_limited: 0,
+			truncated: false,
+			nextPollMs: 300_000,
+		});
 		expect(await maintainProviderEvents({} as CloudflareEnv)).toMatchObject({
 			polled: 2,
 			reconciled: 0,
@@ -124,6 +129,9 @@ describe("provider notification maintenance", () => {
 			expect.objectContaining({ status: "active", lastError: null }),
 			mocks.claim.mock.calls[0][4],
 		);
+		// The upstream's nextPollMs paces the next poll.
+		const next = Date.parse(mocks.update.mock.calls.at(-1)![3].nextReconcileAt);
+		expect(next - Date.now()).toBeGreaterThan(240_000);
 	});
 	it("renews an mcp_events webhook only near its upstream refreshBefore", async () => {
 		mocks.due.mockResolvedValue([

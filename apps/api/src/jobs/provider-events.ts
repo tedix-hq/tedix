@@ -52,11 +52,13 @@ export async function maintainProviderEvents(
 					MCP_EVENTS_RENEW_BEFORE_MS,
 				} = await import("../services/provider-events/mcp-events");
 				let clearError = false;
+				let nextPollMs = MCP_EVENTS_POLL_INTERVAL_MS;
 				if (row.deliveryMode === "poll") {
-					const counts = await pollMcpEvents(internal, row, token, leaseUntil);
-					polled += counts.queued;
-					// Keep the wake-budget notice visible while events are being shed.
-					clearError = counts.rate_limited === 0;
+					const result = await pollMcpEvents(internal, row, token, leaseUntil);
+					polled += result.queued;
+					nextPollMs = result.nextPollMs;
+					// Keep a wake-budget or skipped-events notice visible for this tick.
+					clearError = result.rate_limited === 0 && !result.truncated;
 				} else if (
 					!row.expiresAt ||
 					Date.parse(row.expiresAt) < Date.now() + MCP_EVENTS_RENEW_BEFORE_MS
@@ -74,7 +76,7 @@ export async function maintainProviderEvents(
 						nextReconcileAt: new Date(
 							Date.now() +
 								(row.deliveryMode === "poll"
-									? MCP_EVENTS_POLL_INTERVAL_MS
+									? nextPollMs
 									: RECONCILE_INTERVAL_MS),
 						).toISOString(),
 						leaseUntil: null,
