@@ -145,7 +145,7 @@ describe("approval freshness through lane planning", () => {
 		expect(held.version).toBe(2);
 		expect(held.admissionSpecRevision).toBe("rev-approved");
 		expect(boundVersion()).toBe(1);
-		expect(await readiness()).toBe("ready");
+		expect(await readiness()).toBe("evaluation_required");
 
 		// Repeating the current executor is planning, not a reassignment.
 		const ready = await update({

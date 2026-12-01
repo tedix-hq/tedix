@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { listWorkItemsPage } from "./crud";
+import { listWorkItemsPage, updateWorkItemSpecification } from "./crud";
 import {
 	deriveWorkItemReadiness,
 	listWorkItemReadinessProjection,
@@ -300,6 +300,83 @@ describe("dispatch order and readiness", () => {
 			after.gates.find((gate) => gate.gate === "not_before")?.evaluation,
 		).toBe("passed");
 		expect((await readiness("undated", early)).ready).toBe(true);
+		sqlite.close();
+	});
+
+	it("a held plan reports held in readiness and its release returns the Work to its executor's list", async () => {
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		sqlite.exec(
+			`INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision,work_class,purpose_exception_expires_at)
+			VALUES('held','o','Parked task','accepted','external_agent','codex','held','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z'),
+			('free','o','Ready task','accepted','external_agent','codex','ready','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z')`,
+		);
+		const now = "2026-11-22T00:00:00.000Z";
+		const readiness = () =>
+			deriveWorkItemReadiness(db, {
+				orgId: "o",
+				workItemId: "held",
+				derivedAt: now,
+			});
+		const dispatchIds = async () =>
+			(
+				await listWorkItemsPage(db, {
+					orgId: "o",
+					disposition: "accepted",
+					dispatchReadyOnly: true,
+					now,
+				})
+			).data
+				.map((row) => row.id)
+				.sort();
+		// The incident shape: held Work reported `ready` while runners never listed it.
+		expect(await readiness()).toMatchObject({
+			state: "evaluation_required",
+			ready: false,
+		});
+		expect(await dispatchIds()).toEqual(["free"]);
+
+		// A runner's reasoned hold keeps its reason; the next specification
+		// edit makes it ready and returns it to the executor's list.
+		await updateWorkItemSpecification(db, {
+			orgId: "o",
+			workItemId: "held",
+			actor: { type: "external_agent", id: "codex" },
+			laneDispatch: {
+				state: "held",
+				reason: "3 runs failed on this version of the task",
+			},
+		});
+		expect((await readiness()).reasons).toEqual([
+			{
+				code: "evaluation_required",
+				detail: "3 runs failed on this version of the task",
+			},
+		]);
+		await updateWorkItemSpecification(db, {
+			orgId: "o",
+			workItemId: "held",
+			actor: { type: "user", id: "owner" },
+			description: "A repaired brief",
+		});
+		expect(await readiness()).toMatchObject({ state: "ready", ready: true });
+		expect(await dispatchIds()).toEqual(["free", "held"]);
+
+		// A coordinator's reasonless hold survives specification edits.
+		await updateWorkItemSpecification(db, {
+			orgId: "o",
+			workItemId: "held",
+			actor: { type: "user", id: "owner" },
+			laneDispatch: { state: "held" },
+		});
+		await updateWorkItemSpecification(db, {
+			orgId: "o",
+			workItemId: "held",
+			actor: { type: "user", id: "owner" },
+			title: "Parked task, second edition",
+		});
+		expect((await readiness()).ready).toBe(false);
+		expect(await dispatchIds()).toEqual(["free"]);
 		sqlite.close();
 	});
 });

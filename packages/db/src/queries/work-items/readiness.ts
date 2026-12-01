@@ -160,6 +160,29 @@ function notBeforeDetail(startAt: string) {
 	return `Waits for its start date, ${startAt}. No runner starts it earlier; clear or change the start date to start it sooner.`;
 }
 
+/**
+ * Why a held Work stays off the runner's dispatch list, in one line. The
+ * dispatch column is the same fact `dispatchReadyOnly` and the lane-ready
+ * index read, so a held item can never also report `ready`: it answers with
+ * the recorded hold reason, the review or repair wait that parked it, or the
+ * bare hold otherwise.
+ */
+function workHeldDispatchDetail(
+	item: Pick<WorkItem, "metadata">,
+	reviewWait?: string,
+): string {
+	if (typeof item.metadata?.verificationRepairId === "string")
+		return `Live verification failed. Fix Work ${item.metadata.verificationRepairId}.`;
+	if (reviewWait) return reviewWait;
+	const plan = item.metadata?.laneDispatch;
+	const reason =
+		plan && typeof plan === "object" && !Array.isArray(plan)
+			? (plan as { reason?: unknown }).reason
+			: undefined;
+	if (typeof reason === "string" && reason) return reason;
+	return "A dispatch plan holds this Work; its coordinator or a new dispatch plan releases it.";
+}
+
 function evaluateWorkItemReadiness(
 	facts: ReadinessFacts,
 ): WorkItemReadinessResult {
@@ -382,12 +405,9 @@ function evaluateWorkItemReadiness(
 	} else if (!accepted) {
 		state = "not_accepted";
 		detail = "WorkSpec has not been accepted";
-	} else if (
-		item.dispatchState === "held" &&
-		typeof item.metadata?.verificationRepairId === "string"
-	) {
+	} else if (item.dispatchState === "held") {
 		state = "evaluation_required";
-		detail = `Live verification failed. Fix Work ${item.metadata.verificationRepairId}.`;
+		detail = workHeldDispatchDetail(item, reviewWait);
 	} else if (reviewWait) {
 		state = "evaluation_required";
 		detail = reviewWait;
