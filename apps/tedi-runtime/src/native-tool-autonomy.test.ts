@@ -16,7 +16,16 @@ const api = {
 			return Response.json({ json: trustedDecision });
 		}
 		observedRequest = request;
-		return Response.json({ json: { autonomy } });
+		return Response.json({
+			json: {
+				autonomy,
+				approvalPolicy: {
+					organizationId: "org-example",
+					revision: 0,
+					rules: [],
+				},
+			},
+		});
 	},
 } as unknown as Fetcher;
 const base = {

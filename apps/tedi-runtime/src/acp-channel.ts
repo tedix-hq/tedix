@@ -225,6 +225,7 @@ export class NativeAcpChannel {
 			await facet.resolveToolApproval({
 				approvalId: approval.approvalId,
 				approved: event.approved,
+				userId: identity.subject,
 			});
 			return true;
 		}

@@ -52,6 +52,7 @@ it("inspects a parked native tool without submitting or dispatching an effect", 
 	} finally {
 		if (approval)
 			await agent.resolveToolApproval({
+				userId: "fixture-user",
 				approvalId: approval.approvalId,
 				approved: false,
 			});
@@ -99,6 +100,7 @@ it("reports an interrupted native operation after eviction without duplicating a
 	} finally {
 		if (approval)
 			await recovered.resolveToolApproval({
+				userId: "fixture-user",
 				approvalId: approval.approvalId,
 				approved: false,
 			});

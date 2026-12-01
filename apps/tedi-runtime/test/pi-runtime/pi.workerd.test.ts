@@ -119,6 +119,7 @@ describe("Production ConversationFacet on native Pi", () => {
 			);
 		} finally {
 			await agent.resolveToolApproval({
+				userId: "fixture-user",
 				approvalId: approval.approvalId,
 				approved: false,
 			});
@@ -267,6 +268,7 @@ describe("Production ConversationFacet on native Pi", () => {
 		const approval = await waitForApproval(agent);
 		expect((await inspect(agent)).stats.effects).toBe(0);
 		await agent.resolveToolApproval({
+			userId: "fixture-user",
 			approvalId: approval.approvalId,
 			approved: true,
 		});
@@ -285,6 +287,7 @@ describe("Production ConversationFacet on native Pi", () => {
 		const running = agent.turn("rejected", { approval: true });
 		const approval = await waitForApproval(agent);
 		await agent.resolveToolApproval({
+			userId: "fixture-user",
 			approvalId: approval.approvalId,
 			approved: false,
 		});
@@ -313,6 +316,7 @@ describe("Production ConversationFacet on native Pi", () => {
 			}
 			await agent.setup("stall");
 			await agent.resolveToolApproval({
+				userId: "fixture-user",
 				approvalId: approval.approvalId,
 				approved: true,
 			});
@@ -418,6 +422,7 @@ it("resumed native snapshot observes approval and drains the owned receipt", asy
 	expect(stream).not.toBeNull();
 	const frames = stream ? new Response(stream).text() : Promise.resolve("");
 	await agent.resolveToolApproval({
+		userId: "fixture-user",
 		approvalId: approval.approvalId,
 		approved: true,
 	});
@@ -462,6 +467,7 @@ it("approval survives eviction without a duplicated effect or provider receipt",
 	const restart = await fixture(name);
 	expect((await inspect(restart)).stats.effects).toBe(0);
 	await restart.resolveToolApproval({
+		userId: "fixture-user",
 		approvalId: approval.approvalId,
 		approved: true,
 	});

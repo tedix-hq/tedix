@@ -649,6 +649,11 @@ for (const sessionKey of [
 				fetch: async () =>
 					Response.json({
 						json: {
+							approvalPolicy: {
+								organizationId: "org-restore",
+								revision: 0,
+								rules: [],
+							},
 							autonomy: {
 								version: 1,
 								maxRisk: "medium",

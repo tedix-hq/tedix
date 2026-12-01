@@ -1847,6 +1847,7 @@ export class PiAdmissionParentFixture extends Agent {
 		return this.existingChild().resolveToolApproval({
 			approvalId,
 			approved: true,
+			userId: "fixture-user",
 		});
 	}
 	async scheduleNativeProbe(time: number) {

@@ -1,4 +1,5 @@
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { nativeToolPolicyApproval } from "./native-tool-approval";
 import { estimateInferenceTokens } from "./inference-guardrails";
 import {
 	recordRestrictedProviderCall,
@@ -26,11 +27,6 @@ import {
 	type RuntimeRunSteeringInput,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import { selectRetainIndex } from "@tedix/context-core/compaction-boundary";
-import {
-	humanReservedActionClasses,
-	nativeToolActionContent,
-	nativeToolAutonomyRisk,
-} from "@tedix/api-contract/utils/approval-policy";
 import { classifyTediContextOverflow } from "./context-overflow";
 import { resolveModelInputBudgetTokens } from "./model-input-budget";
 import type { ModelGenerationSettings } from "@tedix/api-contract/schemas/model-generation";
@@ -1198,6 +1194,24 @@ export class ConversationFacet extends PiAgent<
 					);
 					if (!approval) throw new Error("Pi tool approval record missing");
 					if (
+						approval.status !== "rejected" &&
+						Date.now() < task.input.expiresAt
+					) {
+						const status = await withCoreStore(this.env, () =>
+							nativeToolPolicyApproval(
+								this.env,
+								this.state.aigMetadata,
+								approval,
+							),
+						);
+						approval.status =
+							status === "pending"
+								? "pending"
+								: status === "approved"
+									? "approved"
+									: "rejected";
+					}
+					if (
 						approval.status === "approved" ||
 						approval.status === "rejected" ||
 						Date.now() >= task.input.expiresAt
@@ -1267,21 +1281,14 @@ export class ConversationFacet extends PiAgent<
 						);
 						if (!descriptor)
 							return { block: "Tool is outside the admitted parent surface" };
-						const checkCritical =
-							humanReservedActionClasses(
-								nativeToolActionContent(call.name, call.arguments),
-							).length > 0 || nativeToolAutonomyRisk(call.name) === "high";
-						const decision =
-							descriptor.needsApproval || checkCritical
-								? await (
-										await this.parent()
-									).facetToolApprovalDecision({
-										runId: this.requireRunId(),
-										toolCallId: call.id,
-										tool: call.name,
-										args: call.arguments,
-									})
-								: { autoApprove: false, critical: false };
+						const decision = await (
+							await this.parent()
+						).facetToolApprovalDecision({
+							runId: this.requireRunId(),
+							toolCallId: call.id,
+							tool: call.name,
+							args: call.arguments,
+						});
 						if (
 							(descriptor.needsApproval && !decision.autoApprove) ||
 							decision.critical
@@ -1591,6 +1598,7 @@ export class ConversationFacet extends PiAgent<
 	async resolveToolApproval(input: {
 		approvalId: string;
 		approved: boolean;
+		userId: string;
 	}): Promise<void> {
 		return withCoreStore(
 			this.env,
@@ -1604,9 +1612,20 @@ export class ConversationFacet extends PiAgent<
 					approval.expiresAt <= Date.now()
 				)
 					throw new Error("Tool approval is no longer pending for this run");
+				const status = await nativeToolPolicyApproval(
+					this.env,
+					this.state.aigMetadata,
+					approval,
+					{ userId: input.userId, approved: input.approved },
+				);
 				await this.ctx.storage.put(key, {
 					...approval,
-					status: input.approved ? "approved" : "rejected",
+					status:
+						status === "pending"
+							? "pending"
+							: status === "approved"
+								? "approved"
+								: "rejected",
 				});
 			},
 			(promise) => this.ctx.waitUntil(promise),

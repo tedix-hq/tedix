@@ -1,5 +1,9 @@
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import {
+	evaluateOrganizationApprovalPolicy,
+	type OrganizationApprovalPolicy,
+} from "@tedix/api-contract/utils/organization-approval-policy";
+import {
 	decideAutonomousAction,
 	humanReservedActionClasses,
 	nativeToolActionContent,
@@ -35,7 +39,10 @@ export async function nativeToolAutonomy(input: {
 	};
 	const emailAction = trustedRecipientEmailAction(input.tool);
 	const [policy, trustedRecipientSend] = await Promise.all([
-		callRpc<{ autonomy?: DelegationAutonomyPolicy }>(
+		callRpc<{
+			autonomy?: DelegationAutonomyPolicy;
+			approvalPolicy?: OrganizationApprovalPolicy;
+		}>(
 			"mcpGovernance/resolveAgentTransportPolicy",
 			{
 				organizationId: input.organizationId,
@@ -57,6 +64,21 @@ export async function nativeToolAutonomy(input: {
 			: Promise.resolve(null),
 	]);
 	const content = nativeToolActionContent(input.tool, input.args);
+	if (
+		!policy.approvalPolicy ||
+		!evaluateOrganizationApprovalPolicy({
+			policy: policy.approvalPolicy,
+			organizationId: input.organizationId,
+			subject: "runtime",
+			actionKind: `native:${input.tool}`,
+			riskLevel: nativeToolAutonomyRisk(input.tool),
+		}).automaticApprovalAllowed
+	)
+		return {
+			autoApprove: false,
+			critical: true,
+			reason: "Organization approval policy requires a decision",
+		};
 	const reserved = humanReservedActionClasses(content);
 	const decision = decideAutonomousAction({
 		policy: policy.autonomy,

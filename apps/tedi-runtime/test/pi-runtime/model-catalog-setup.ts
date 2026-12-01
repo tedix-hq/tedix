@@ -1,6 +1,11 @@
 import { env } from "cloudflare:workers";
 import { beforeAll } from "vite-plus/test";
 import {
+	osApprovalRules,
+	osApprovalPolicyRevisions,
+} from "@tedix/db/schema/os-approval-rules";
+import { tableDdl } from "@tedix/db/test/schema-ddl";
+import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
@@ -9,6 +14,15 @@ import {
 // publication reader when configuring native facets. No deployed model roster.
 beforeAll(async () => {
 	const db = (env as unknown as { DB: D1Database }).DB;
+	for (const table of [osApprovalRules, osApprovalPolicyRevisions])
+		for (const ddl of tableDdl(table))
+			await db
+				.prepare(
+					ddl
+						.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ")
+						.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS "),
+				)
+				.run();
 	await db
 		.prepare(`CREATE TABLE IF NOT EXISTS policy_packs (
  id TEXT PRIMARY KEY, organization_id TEXT, slug TEXT, scope TEXT, target TEXT,

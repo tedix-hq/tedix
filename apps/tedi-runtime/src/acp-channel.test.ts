@@ -217,7 +217,9 @@ function probe() {
 		},
 	]);
 	await p.send(TYPES.TOOL_APPROVAL, { toolCallId: "tool", approved: false });
-	assert.deepEqual(p.resolutions, [{ approvalId: "a", approved: false }]);
+	assert.deepEqual(p.resolutions, [
+		{ approvalId: "a", approved: false, userId: "owner" },
+	]);
 	await p.send(TYPES.CHAT_REQUEST_CANCEL, { id: "foreign" });
 	assert.equal(p.cancelled.length, 0);
 	await p.send(TYPES.CHAT_REQUEST_CANCEL, { id: "r" });
