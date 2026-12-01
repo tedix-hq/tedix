@@ -1,0 +1,26 @@
+import { env } from "cloudflare:workers";
+import { createDbSession } from "@tedix/db/client";
+import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
+import type { OutputBodyBucket } from "./data-port-tenant";
+
+const owners = new WeakMap<object, string>();
+
+/** Includes sheet-block migration writes made before the document's serialized commit. */
+export function fencedOutputBodyBucket(
+	bucket: OutputBodyBucket,
+	organizationId: string,
+): OutputBodyBucket {
+	if (owners.get(bucket) === organizationId) return bucket;
+	const fenced: OutputBodyBucket = {
+		get: bucket.get.bind(bucket),
+		put: (...args) =>
+			withOrganizationStorageWrite(
+				createDbSession(env.DB, null, "first-primary").db,
+				organizationId,
+				"r2",
+				() => bucket.put(...args),
+			),
+	};
+	owners.set(fenced, organizationId);
+	return fenced;
+}

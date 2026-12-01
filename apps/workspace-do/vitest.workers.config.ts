@@ -42,6 +42,7 @@ export default defineConfig({
 		}),
 	],
 	test: {
+		setupFiles: ["./test/storage-fence-setup.ts"],
 		include: ["test/**/*.workerd.test.ts"],
 		testTimeout: 30_000,
 		fsModuleCache: false,

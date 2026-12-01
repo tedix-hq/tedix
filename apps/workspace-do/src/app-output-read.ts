@@ -13,6 +13,7 @@ import {
 	type OutputBodyBucket,
 } from "./data-port-tenant";
 import type { WorkspaceScope } from "./env";
+import { fencedOutputBodyBucket } from "./output-storage-fence";
 
 export interface WorkspaceCurrentOutput {
 	output: OsOutputRow;
@@ -42,6 +43,7 @@ export async function readCurrentWorkspaceOutput(
 	scope: WorkspaceScope,
 	outputId: string,
 ): Promise<WorkspaceCurrentOutput | undefined> {
+	deps.bucket = fencedOutputBodyBucket(deps.bucket, scope.organizationId);
 	const current = await executeOutputQuery(deps.tenant, scope, {
 		op: "current",
 		outputId,

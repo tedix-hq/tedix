@@ -27,6 +27,7 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { storeOutputBody, TenantDataPort } from "../src/data-port-tenant";
 import type { WorkspaceEnv } from "../src/env";
+import { beginOrganizationStorageDeletion } from "@tedix/db/queries/deletion-inventory";
 
 const scope = {
 	organizationId: "org_port_fixture",
@@ -71,6 +72,26 @@ function port(
 }
 
 describe("workspace agent data storage", () => {
+	test("rejects revision and sheet-block R2 writes after the organization purge fence", async () => {
+		const organizationId = "org_output_fence_fixture";
+		const first = await storeOutputBody(
+			env.R2_BUCKET,
+			organizationId,
+			"before purge",
+		);
+		expect(await env.R2_BUCKET.head(first.bodyR2Key)).not.toBeNull();
+		await beginOrganizationStorageDeletion(
+			createDbQueryClient(env.DB),
+			organizationId,
+		);
+		await expect(
+			storeOutputBody(
+				env.R2_BUCKET,
+				organizationId,
+				JSON.stringify({ kind: "sheet", columns: ["A"], rows: [["late"]] }),
+			),
+		).rejects.toThrow("purged");
+	});
 	test("unactivated output and resource operations refuse before touching either database or R2", async () => {
 		const data = port(new Proxy({} as TenantStoreDb, { get: unused }), false);
 		const content = { kind: "document" as const, blocks: [] };

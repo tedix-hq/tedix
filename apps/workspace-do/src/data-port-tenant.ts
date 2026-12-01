@@ -189,6 +189,7 @@ import {
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import { workspaceUploadManifest } from "./attachments";
+import { fencedOutputBodyBucket } from "./output-storage-fence";
 
 export type OutputBodyBucket = Pick<R2Bucket, "get" | "put">;
 
@@ -211,6 +212,7 @@ export async function storeOutputBody(
 	content: string,
 	previous?: SheetBlockManifest,
 ) {
+	bucket = fencedOutputBodyBucket(bucket, organizationId);
 	let parsed;
 	try {
 		parsed = JSON.parse(content);
@@ -387,7 +389,9 @@ function readableInputError(error: unknown): never {
 }
 
 export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
-	constructor(private readonly deps: TenantDataPortDeps) {}
+	constructor(private readonly deps: TenantDataPortDeps) {
+		deps.bucket = fencedOutputBodyBucket(deps.bucket, deps.organizationId);
+	}
 
 	private get scope() {
 		return {
