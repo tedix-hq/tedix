@@ -1748,7 +1748,7 @@ describe("active billing agents", () => {
 			.run();
 		// tedi-3: only activity before the period — idle.
 		kernelRun(sqlite, {
-			id: "run-t3",
+			id: "run-idle",
 			tediId: "tedi-3",
 			createdAt: "2026-06-15T09:00:00.000Z",
 		});
