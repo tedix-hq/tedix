@@ -1,9 +1,27 @@
-import { expect, it } from "bun:test";
+import { afterEach, expect, it, spyOn } from "bun:test";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
+import { runLaneProcess } from "../../lane-run";
 import {
 	t3Headroom,
 	t3TurnResult,
 	type T3ThreadState,
 } from "./thread-host-adapter";
+
+const dirs: string[] = [];
+afterEach(() => {
+	for (const dir of dirs.splice(0)) {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 it("only accepts a terminal response from the run sent by the admitted Attempt", () => {
 	const state: T3ThreadState = {
@@ -60,3 +78,79 @@ it("uses exhausted model-specific quota only for the matching model before reset
 		t3Headroom(provider, "frontier", now + 300_001, 300_000),
 	).toBeUndefined();
 });
+
+it("watches a percent-encoded run ID through lane settlement", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "thread-host-lane-test-"));
+	dirs.push(dir);
+	const brief = join(dir, "brief.txt");
+	writeFileSync(brief, "Fix a fictional widget");
+	const script = join(dir, "host.js");
+	const checkpoint = join(dir, "watched");
+	const args = [
+		"run",
+		"--executor",
+		"thread-host",
+		"--project",
+		"00000000-0000-4000-8000-000000000001",
+		"--brief",
+		brief,
+		"--model",
+		"example/test-model",
+	];
+	const runtimeDir = join(dir, "userdata");
+	mkdirSync(runtimeDir);
+	writeFileSync(
+		join(runtimeDir, "server-runtime.json"),
+		JSON.stringify({
+			origin: "http://127.0.0.1:1234",
+			serverVersion: "0.1.13",
+		}),
+	);
+	const threadId = "mcp:00000000-0000-4000-8000-000000000001";
+	const runId = `run:thread:${encodeURIComponent(threadId)}:ordinal:1`;
+	writeFileSync(
+		script,
+		`#!${process.execPath}
+const { existsSync, writeFileSync } = require("node:fs");
+const [command, action] = process.argv.slice(2);
+const threadId = ${codeModeLiteral(threadId)};
+const runId = ${codeModeLiteral(runId)};
+const checkpoint = ${codeModeLiteral(checkpoint)};
+if (command === "--version") console.log("t3 v0.1.13");
+else if (action === "start") console.log(JSON.stringify({ threadId, runId }));
+else if (action === "show") {
+const completed = existsSync(checkpoint);
+writeFileSync(checkpoint, "");
+console.log(JSON.stringify({
+	thread: {
+		threadId, latestRunId: runId, activeRunId: completed ? null : runId,
+		status: completed ? "completed" : "running", providerInstanceId: "example",
+		model: "test-model", worktreePath: null, pendingRequestCount: 0,
+	},
+	messages: completed ? [{ role: "assistant", runId, text: "Proof complete" }] : [],
+	error: null,
+}));
+} else process.exit(1);
+`,
+	);
+	chmodSync(script, 0o700);
+	const previousCli = process.env.T3CODE_CLI_PATH;
+	const previousHome = process.env.T3CODE_HOME;
+	process.env.T3CODE_CLI_PATH = script;
+	process.env.T3CODE_HOME = dir;
+	const report = spyOn({ send: async (_receipt: unknown) => ({}) }, "send");
+	try {
+		expect(await runLaneProcess(args, { report })).toBe(0);
+		expect(report).toHaveBeenCalledTimes(1);
+		expect(report.mock.calls[0]?.[0]).toMatchObject({
+			sessionKey: threadId,
+			state: "done",
+			telemetry: { outcome: "succeeded", finalMessage: "Proof complete" },
+		});
+	} finally {
+		if (previousCli === undefined) delete process.env.T3CODE_CLI_PATH;
+		else process.env.T3CODE_CLI_PATH = previousCli;
+		if (previousHome === undefined) delete process.env.T3CODE_HOME;
+		else process.env.T3CODE_HOME = previousHome;
+	}
+}, 15_000);

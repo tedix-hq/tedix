@@ -22,6 +22,10 @@ const id = z
 	.string()
 	.regex(/^[\w:-]+$/)
 	.max(200);
+const runIdSchema = z
+	.string()
+	.regex(/^(?:[\w:-]|%[\da-fA-F]{2})+$/)
+	.max(200);
 
 type Options = Parameters<ThreadHostAdapter["start"]>[2];
 
@@ -259,15 +263,19 @@ const threadSchema = z.object({
 			"cancelled",
 			"rolled_back",
 		]),
-		latestRunId: id.nullable(),
-		activeRunId: id.nullable(),
+		latestRunId: runIdSchema.nullable(),
+		activeRunId: runIdSchema.nullable(),
 		providerInstanceId: providerId,
 		model: z.string(),
 		worktreePath: z.string().nullable(),
 		pendingRequestCount: z.number(),
 	}),
 	messages: z.array(
-		z.object({ role: z.string(), runId: id.nullable(), text: z.string() }),
+		z.object({
+			role: z.string(),
+			runId: runIdSchema.nullable(),
+			text: z.string(),
+		}),
 	),
 	error: z.string().nullable(),
 });
@@ -392,7 +400,7 @@ export async function startT3LaneThread(
 	await t3Endpoint();
 	const selected = t3Selection(model, options);
 	return z
-		.object({ threadId: id, runId: id, link: z.string().optional() })
+		.object({ threadId: id, runId: runIdSchema, link: z.string().optional() })
 		.parse(
 			JSON.parse(
 				await t3Cli(
@@ -422,7 +430,7 @@ export async function startT3LaneThread(
 
 export async function sendT3Turn(threadId: string, brief: string) {
 	return z
-		.object({ runId: id })
+		.object({ runId: runIdSchema })
 		.parse(
 			JSON.parse(
 				await t3Cli(
