@@ -40,8 +40,8 @@ export interface StoredExternalAgentProfile {
 	displayName: string;
 	/** Empty for an M2M-bound profile (no API key exists for it). */
 	apiKeyId: string;
-	/** Missing on legacy profiles means stored. Env/proxy secrets are never persisted. */
-	credentialSource?: "stored" | "env" | "proxy";
+	/** Missing means stored. A lane store ("proxy") keeps only its session credential. */
+	credentialSource?: "stored" | "proxy";
 	/**
 	 * Legacy binding: an API key returned once by the API. A stored profile
 	 * carries either this or `aihClient`; never render either.
@@ -220,8 +220,7 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 	] as const;
 	if (required.some((field) => typeof value[field] !== "string")) return null;
 	const credentialSource = value.credentialSource ?? "stored";
-	if (!["stored", "env", "proxy"].includes(String(credentialSource)))
-		return null;
+	if (!["stored", "proxy"].includes(String(credentialSource))) return null;
 	const aihClient = coerceAihClient(value.aihClient);
 	if (
 		credentialSource === "stored" &&
@@ -255,7 +254,7 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 		displayName: value.displayName as string,
 		apiKeyId: value.apiKeyId as string,
 		...(value.credentialSource
-			? { credentialSource: credentialSource as "stored" | "env" | "proxy" }
+			? { credentialSource: credentialSource as "stored" | "proxy" }
 			: {}),
 		...(credentialSource === "stored" && typeof value.rawApiKey === "string"
 			? { rawApiKey: value.rawApiKey }

@@ -41,43 +41,6 @@ describe("API key purpose", () => {
 			apiKey.id,
 		);
 	});
-	it.each([false, true])(
-		"bootstrap rotation never preserves an old hash (grace=%s)",
-		async (grace) => {
-			const { apiKey } = await createApiKey(db, {
-				organizationId: ORG,
-				name: "Cloud bootstrap",
-				purpose: "external_agent_bootstrap",
-				scopes: ["*"],
-				expiresAt: "2099-01-01T00:00:00.000Z",
-			});
-			expect(apiKey.scopes).toEqual([]);
-			expect((await getApiKeyByHash(db, apiKey.keyHash))?.purpose).toBe(
-				"external_agent_bootstrap",
-			);
-			const rotated = await rotateApiKey(db, apiKey.id, { grace });
-			expect(rotated.apiKey.previousKeyHash).toBeNull();
-			expect(rotated.apiKey.previousKeyExpiresAt).toBeNull();
-			expect(await getApiKeyByHash(db, apiKey.keyHash)).toBeUndefined();
-			expect(await getApiKeyByPreviousHash(db, apiKey.keyHash)).toBeUndefined();
-		},
-	);
-	it.each([undefined, "2000-01-01T00:00:00.000Z", "invalid"])(
-		"refuses bootstrap expiry %s before storing a key",
-		async (expiresAt) => {
-			await expect(
-				createApiKey(db, {
-					organizationId: ORG,
-					name: "Invalid bootstrap",
-					purpose: "external_agent_bootstrap",
-					expiresAt,
-				}),
-			).rejects.toThrow("future enrollment expiry");
-			expect(
-				sqlite.prepare("SELECT count(*) AS total FROM api_keys").get(),
-			).toMatchObject({ total: 0 });
-		},
-	);
 });
 
 describe("listApiKeysPage", () => {

@@ -821,16 +821,10 @@ export const withAuth = base.middleware(async (options, input) => {
 		if (block) throw createError(ErrorCodes.FORBIDDEN, block.message);
 	}
 	const next: typeof options.next = async (...args) => {
-		if (
-			context.apiKey?.purpose === "external_agent_bootstrap" &&
-			!(
-				isServiceBinding(context.headers) &&
-				isExternalAgentSessionExchangeCall(context.headers, context.url)
-			)
-		)
+		if (context.apiKey?.purpose === "external_agent_bootstrap")
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Bootstrap credential is only valid for session exchange",
+				"Bootstrap credentials are no longer accepted",
 			);
 		if (!context.env.AGENT_REVIEW_PROJECT_ID) return options.next(...args);
 		const { guardAgentReviewAccess } =
@@ -2318,6 +2312,9 @@ async function authenticateApiKey(context: BaseContext): Promise<void> {
 	if (!apiKey) {
 		throw new Error("Invalid API key");
 	}
+	// Cloud bootstrap keys were withdrawn; refuse any that still exist.
+	if (apiKey.purpose === "external_agent_bootstrap")
+		throw new Error("Bootstrap credentials are no longer accepted");
 
 	// Check status
 	if (apiKey.status !== "active") {
@@ -2337,9 +2334,6 @@ async function authenticateApiKey(context: BaseContext): Promise<void> {
 			);
 		throw new Error("API key has expired");
 	}
-
-	if (apiKey.purpose === "external_agent_bootstrap" && !apiKey.expiresAt)
-		throw new Error("Bootstrap credential has no enrollment expiry");
 
 	// Check IP allowlist
 	if (apiKey.ipAllowlist) {

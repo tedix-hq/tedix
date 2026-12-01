@@ -1168,7 +1168,7 @@ describe("canonical work lifecycle", () => {
 							key: "local-example",
 							displayName: "Example lane",
 							apiKeyId: "key-example",
-							credentialSource: "env",
+							credentialSource: "proxy",
 							scopes: [],
 							mcpUrl: "https://mcp.example.test/mcp",
 							createdAt: "2026-10-25T00:00:00.000Z",

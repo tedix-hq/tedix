@@ -73,8 +73,7 @@ beforeEach(async () => {
 	pending = [];
 	const key = await createApiKey(db, {
 		organizationId: ORG,
-		name: "Fixture bootstrap",
-		purpose: "external_agent_bootstrap",
+		name: "Fixture enrollment key",
 		expiresAt: DEADLINE,
 	});
 	rawKey = key.rawKey;

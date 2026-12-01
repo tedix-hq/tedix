@@ -162,7 +162,6 @@ export async function createApiKey(
 		organizationId: string;
 		name: string;
 		description?: string;
-		purpose?: ApiKey["purpose"];
 		scopes?: ApiKeyScope[];
 		environment?: ApiKeyEnvironment;
 		ipAllowlist?: string[];
@@ -171,13 +170,6 @@ export async function createApiKey(
 		createdBy?: string;
 	},
 ): Promise<{ rawKey: string; apiKey: ApiKey }> {
-	if (
-		data.purpose === "external_agent_bootstrap" &&
-		(!data.expiresAt ||
-			!Number.isFinite(Date.parse(data.expiresAt)) ||
-			Date.parse(data.expiresAt) <= Date.now())
-	)
-		throw new Error("Bootstrap credentials require a future enrollment expiry");
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 	const environment = data.environment ?? "test";
@@ -193,11 +185,8 @@ export async function createApiKey(
 		description: data.description,
 		keyHash,
 		keyPreview: preview,
-		purpose: data.purpose ?? "general",
-		scopes:
-			data.purpose === "external_agent_bootstrap"
-				? []
-				: (data.scopes ?? ["apps:read"]),
+		purpose: "general",
+		scopes: data.scopes ?? ["apps:read"],
 		environment,
 		ipAllowlist: data.ipAllowlist,
 		expiresAt: data.expiresAt,
@@ -294,8 +283,7 @@ export async function rotateApiKey(
 
 	const now = new Date();
 	const gracePeriodEnd = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-	const grace =
-		existing.purpose !== "external_agent_bootstrap" && options.grace !== false;
+	const grace = options.grace !== false;
 
 	const [updated] = await db
 		.update(apiKeys)

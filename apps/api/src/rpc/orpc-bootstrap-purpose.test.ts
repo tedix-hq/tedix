@@ -49,18 +49,24 @@ function context(rawKey: string, path: string, trusted = false): BaseContext {
 		},
 	} as BaseContext;
 }
-async function bootstrap() {
-	return createApiKey(db, {
+// No bootstrap key is issued any more; this stands in for one left in D1.
+async function strayBootstrap() {
+	const created = await createApiKey(db, {
 		organizationId: ORG,
 		name: "Cloud bootstrap",
-		purpose: "external_agent_bootstrap",
 		expiresAt: "2099-01-01T00:00:00.000Z",
 	});
+	sqlite
+		.prepare(
+			"UPDATE api_keys SET purpose = 'external_agent_bootstrap', scopes = '[]' WHERE id = ?",
+		)
+		.run(created.apiKey.id);
+	return created;
 }
 
-describe("bootstrap credential ingress", () => {
-	it("returns 403 on the real Work list REST handler", async () => {
-		const { rawKey } = await bootstrap();
+describe("withdrawn bootstrap credentials", () => {
+	it("are refused on the real Work list REST handler", async () => {
+		const { rawKey } = await strayBootstrap();
 		const ctx = context(rawKey, "/v1/work-items");
 		const handler = new OpenAPIHandler({ workItems: workItemsContractRouter });
 		const result = await handler.handle(
@@ -68,11 +74,11 @@ describe("bootstrap credential ingress", () => {
 			{ prefix: "/v1", context: ctx },
 		);
 		expect(result.matched).toBe(true);
-		expect(result.response?.status).toBe(403);
-		expect(await result.response?.text()).toContain("Bootstrap credential");
+		expect(result.response?.status).toBeGreaterThanOrEqual(400);
+		expect(result.response?.status).toBeLessThan(500);
 	});
-	it("authenticates that same key on the actual trusted openSession handler", async () => {
-		const { rawKey, apiKey } = await bootstrap();
+	it("are refused on the trusted openSession exchange", async () => {
+		const { rawKey, apiKey } = await strayBootstrap();
 		await db.insert(agentTables.externalAgentPrincipals).values({
 			id: PRINCIPAL,
 			organizationId: ORG,
@@ -85,63 +91,33 @@ describe("bootstrap credential ingress", () => {
 			createdById: "fixture-owner",
 			metadata: { platform: "codex-cloud", allowedScopes: ["mcp:work.read"] },
 		});
-		const denied = context(rawKey, "/rpc/externalAgentIdentity/openSession");
-		const input = {
-			organizationId: ORG,
-			principalId: PRINCIPAL,
-			externalSessionKey: "codex:fixture",
-			harness: "codex",
-			harnessVersion: "1",
-			modelProvider: "fixture",
-			modelId: "fixture",
-			modelVersion: "1",
-		};
-		await expect(
-			createRouterClient(externalAgentIdentityContractRouter, {
-				context: denied,
-			}).openSession(input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const allowed = context(
+		const trusted = context(
 			rawKey,
 			"/rpc/externalAgentIdentity/openSession",
 			true,
 		);
-		const session = await createRouterClient(
-			externalAgentIdentityContractRouter,
-			{ context: allowed },
-		).openSession(input);
-		expect(session.principalId).toBe(PRINCIPAL);
-		expect(allowed.apiKey).toMatchObject({
-			id: apiKey.id,
-			purpose: "external_agent_bootstrap",
-			scopes: [],
-		});
-		expect(allowed.user).toBeUndefined();
-	});
-	it("does not accept a caller marker without a trusted service binding", async () => {
-		const { rawKey } = await bootstrap();
-		const ctx = context(
-			rawKey,
-			"/rpc/externalAgentIdentity/issueMcpCredential",
-		);
-		ctx.headers.set(
-			"X-Tedix-Caller-Type",
-			"mcp-edge-external-agent-session-exchange",
-		);
-		const guarded = os
-			.$context<BaseContext>()
-			.use(withAuth)
-			.handler(() => "must not run");
 		await expect(
-			call(guarded, undefined, { context: ctx }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			createRouterClient(externalAgentIdentityContractRouter, {
+				context: trusted,
+			}).openSession({
+				organizationId: ORG,
+				principalId: PRINCIPAL,
+				externalSessionKey: "codex:fixture",
+				harness: "codex",
+				harnessVersion: "1",
+				modelProvider: "fixture",
+				modelId: "fixture",
+				modelVersion: "1",
+			}),
+		).rejects.toThrow();
+		expect(trusted.apiKey).toBeUndefined();
 	});
-	it("covers already-authenticated keys and retains general API key behavior", async () => {
+	it("are refused when already on the context, while general keys still work", async () => {
 		const guarded = os
 			.$context<BaseContext>()
 			.use(withAuth)
 			.handler(({ context }) => context.apiKey?.purpose);
-		const { rawKey, apiKey } = await bootstrap();
+		const { rawKey, apiKey } = await strayBootstrap();
 		const cached = context(rawKey, "/rpc/workItems/list");
 		cached.apiKey = {
 			id: apiKey.id,

@@ -305,37 +305,6 @@ export async function main() {
 			.trim()
 			.split(/\s+/);
 		const workspace = resolveWorkspaceName(options);
-		if (subcommand === "mint") {
-			if (agentArgs.length)
-				throw new Error(
-					"Unexpected positional arguments; use --platform and --for.",
-				);
-			const { mintExternalAgent, formatMintedExternalAgent } =
-				await import("./external-agent");
-			const { auth, loginError } = await resolveStoredLoginAuth(workspace);
-			const oauthTokens = await auth?.oauthProvider?.tokens();
-			const bearer =
-				auth?.headers.Authorization?.replace(/^Bearer /, "") ??
-				oauthTokens?.access_token;
-			const workspaceCredential = readWorkspaceCredentials(workspace);
-			if (!bearer || !workspaceCredential)
-				throw new Error(
-					loginError ??
-						"A signed-in owner is required to mint a cloud agent. Sign in from a human terminal.",
-				);
-			const minted = await mintExternalAgent({
-				...options.agentMint,
-				workspace,
-				organization: options.organization,
-				workspaceCredential,
-				mcpUrl: options.urlExplicit
-					? options.url
-					: (workspaceCredential.mcpUrl ?? options.url),
-				oauthBearer: bearer,
-			});
-			console.log(formatMintedExternalAgent(minted, options.json));
-			return;
-		}
 		if (subcommand === "status") {
 			const status = externalAgentStatus(workspace);
 			if (options.json) console.log(JSON.stringify(status, null, 2));
@@ -418,15 +387,13 @@ export async function main() {
 		}
 		if (subcommand === "start") {
 			const configured = externalAgentStatus(workspace).configured === true;
-			const envBootstrap = Boolean(process.env.TEDIX_AGENT_KEY?.trim());
 			// An existing profile needs the owner once more only to learn a new
 			// organization name (e.g. the slug in TEDIX_ORGANIZATION).
 			const organization =
 				options.organization ?? process.env.TEDIX_ORGANIZATION?.trim();
 			const ownerNeeded =
-				(!configured && !envBootstrap) ||
+				!configured ||
 				Boolean(
-					configured &&
 					organization &&
 					!externalAgentNamesOrganization(workspace, organization),
 				);
@@ -440,7 +407,7 @@ export async function main() {
 			const workspaceCredential = ownerNeeded
 				? (readWorkspaceCredentials(workspace) ?? undefined)
 				: undefined;
-			if (!configured && !envBootstrap && (!bearer || !workspaceCredential)) {
+			if (!configured && (!bearer || !workspaceCredential)) {
 				throw new Error(
 					loginError ??
 						`A signed-in owner is required to bootstrap external-agent identity. Run \`tedix login --workspace ${workspace}\`.`,

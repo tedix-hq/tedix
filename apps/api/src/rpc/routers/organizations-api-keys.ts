@@ -174,25 +174,14 @@ export const createApiKeyContract = authedOrganizationsOs.createApiKey
 			throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
 		}
 
-		const bootstrap = keyData.purpose === "external_agent_bootstrap";
-		if (
-			bootstrap &&
-			(!keyData.expiresAt || Date.parse(keyData.expiresAt) <= Date.now())
-		)
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"Bootstrap credentials require a future expiresAt",
-			);
-		const scopes = bootstrap ? [] : keyData.scopes;
-		assertDelegatableApiKeyScopes(context, scopes ?? []);
+		assertDelegatableApiKeyScopes(context, keyData.scopes ?? []);
 
 		// API keys are pure D1 — no external provider integration needed
 		const result = await createApiKeyDb(db, {
 			organizationId,
 			name: keyData.name,
 			description: keyData.description,
-			purpose: keyData.purpose,
-			scopes,
+			scopes: keyData.scopes,
 			environment: keyData.environment as "test" | "live" | undefined,
 			ipAllowlist: keyData.ipAllowlist,
 			expiresAt: keyData.expiresAt,
