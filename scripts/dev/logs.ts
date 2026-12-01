@@ -90,13 +90,14 @@ export function compactRow(event: LogEvent) {
 		phase: source.phase,
 		status: source.status,
 		procedure: source.procedure,
-		// Procedure failures: the error name, oRPC code and cause chain (SQLSTATE,
-		// missing schema object). The message itself is logged only as a hash.
+		// Procedure failures include an allowlisted message and redacted causes.
 		...(source.event === "tedix.api.procedure"
 			? {
 					messageClass: source.messageClass,
 					errorName: source.name,
+					errorMessage: source.errorMessage,
 					code: source.code,
+					sqlState: source.sqlState,
 					messageChars:
 						typeof source.message === "object" && source.message
 							? (source.message as { chars?: unknown }).chars

@@ -68,7 +68,7 @@ test("compact rows preserve both timing formats and RPC elapsed messages without
 	expect(row.body).toBeUndefined();
 });
 
-test("procedure failures keep the error name, oRPC code and cause chain", () => {
+test("procedure failures keep the error name, safe message, oRPC code and cause chain", () => {
 	const row = JSON.parse(
 		compactRow({
 			timestamp: 0,
@@ -77,6 +77,7 @@ test("procedure failures keep the error name, oRPC code and cause chain", () => 
 				status: "error",
 				procedure: "workItems.startAttempt",
 				name: "DrizzleQueryError",
+				errorMessage: 'column "landed_at" does not exist',
 				code: "INTERNAL_SERVER_ERROR",
 				message: { chars: 1016, bytes: 1016, sha256: "53bd75fad470490b" },
 				causeChain: [{ sqlState: "42703", missingObject: { kind: "column" } }],
@@ -85,6 +86,7 @@ test("procedure failures keep the error name, oRPC code and cause chain", () => 
 	);
 	expect(row).toMatchObject({
 		errorName: "DrizzleQueryError",
+		errorMessage: 'column "landed_at" does not exist',
 		code: "INTERNAL_SERVER_ERROR",
 		messageChars: 1016,
 		causeChain: [{ sqlState: "42703", missingObject: { kind: "column" } }],

@@ -1323,12 +1323,17 @@ describe("logProcedureCall", () => {
 				},
 			}),
 		).rejects.toThrow("secret payload");
-		expect(log.mock.calls[0]?.[1]).toMatchObject({ traceId });
+		expect(log.mock.calls[0]?.[1]).toMatchObject({
+			traceId,
+			name: "Error",
+			errorMessage: "Error message redacted",
+			code: "INTERNAL_SERVER_ERROR",
+		});
 		expect(JSON.stringify(log.mock.calls)).not.toContain("secret");
 	});
 
 	it("classifies a transient database failure as unavailable without exposing its query", async () => {
-		vi.spyOn(console, "error").mockImplementation(() => {});
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		await expect(
 			logProcedureCall({
 				context: {
@@ -1345,6 +1350,12 @@ describe("logProcedureCall", () => {
 			code: "SERVICE_UNAVAILABLE",
 			message: "Database temporarily unavailable; retry shortly",
 		});
+		expect(log.mock.calls[0]?.[1]).toMatchObject({
+			name: "Error",
+			errorMessage: "D1_ERROR; Network connection lost",
+			code: "SERVICE_UNAVAILABLE",
+		});
+		expect(JSON.stringify(log.mock.calls)).not.toContain("secret SQL");
 	});
 	afterEach(() => {
 		vi.restoreAllMocks();

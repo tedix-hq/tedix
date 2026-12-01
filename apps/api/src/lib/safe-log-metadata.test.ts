@@ -89,7 +89,7 @@ describe("safeErrorMetadata", () => {
 
 	it("names the missing Postgres column without logging the query or its values", async () => {
 		const cause = Object.assign(
-			new Error('column "landed_at" does not exist'),
+			new Error("column work_items.landed_at does not exist"),
 			{ code: "42703", routine: "errorMissingColumn" },
 		);
 		const error = new Error(
@@ -100,10 +100,13 @@ describe("safeErrorMetadata", () => {
 
 		const metadata = await safeErrorMetadata(error);
 
+		expect(metadata.errorMessage).toBe(
+			'column "work_items.landed_at" does not exist',
+		);
 		expect(metadata.causeChain).toMatchObject([
 			{
 				sqlState: "42703",
-				missingObject: { kind: "column", name: "landed_at" },
+				missingObject: { kind: "column", name: "work_items.landed_at" },
 				pgRoutine: "errorMissingColumn",
 			},
 		]);

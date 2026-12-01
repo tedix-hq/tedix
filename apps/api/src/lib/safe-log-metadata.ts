@@ -3,8 +3,8 @@
  *
  * Provider and validation errors can retain request bodies, prompts, tokens,
  * SQL parameters, or response payloads. Never pass those objects directly to
- * console methods. These helpers retain correlation value without retaining
- * the underlying text.
+ * console methods. These helpers retain correlation and allowlisted diagnostics
+ * without retaining the underlying text.
  */
 
 import {
@@ -109,6 +109,7 @@ const INFRA_ERROR_PHRASES = [
 	"FOREIGN KEY constraint failed",
 	"UNIQUE constraint failed",
 	"NOT NULL constraint failed",
+	"could not determine data type of parameter",
 ] as const;
 
 function safeErrorClass(message: unknown): string[] | undefined {
@@ -134,19 +135,34 @@ function missingSchemaObject(
 	message: string,
 ): { kind: string; name: string } | undefined {
 	const match =
-		/\b(column|relation|function|table|type|schema) "([^"\s]{1,128})"(?: of relation "[^"\s]{1,128}")? does not exist/i.exec(
+		/^(?:(column|relation|function|table|type|schema) "([^"\s]{1,128})"(?: of relation "[^"\s]{1,128}")?|(column) ([^\s]{1,128})) does not exist$/i.exec(
 			message,
 		);
-	if (!match || !SCHEMA_IDENTIFIER.test(match[2]!)) return undefined;
-	return { kind: match[1]!.toLowerCase(), name: match[2]! };
+	if (!match) return undefined;
+	const kind = (match[1] ?? match[3])!;
+	const name = (match[2] ?? match[4])!;
+	if (!SCHEMA_IDENTIFIER.test(name)) return undefined;
+	return { kind: kind.toLowerCase(), name };
 }
+
+type CauseDiagnostic = {
+	name: string;
+	messageClass?: string[];
+	httpStatus?: string;
+	numericCode?: string;
+	sqlState?: string;
+	missingObject?: ReturnType<typeof missingSchemaObject>;
+	pgTable?: string;
+	pgColumn?: string;
+	pgConstraint?: string;
+	pgRoutine?: string;
+	valueRedacted: true;
+};
 
 // D1/Drizzle can wrap the transport failure more than once. Keep diagnostics
 // bounded and allowlisted at every level; never emit SQL or bound parameters.
-function safeCauseChain(
-	error: Error,
-): Array<Record<string, unknown>> | undefined {
-	const chain: Array<Record<string, unknown>> = [];
+function safeCauseChain(error: Error): CauseDiagnostic[] | undefined {
+	const chain: CauseDiagnostic[] = [];
 	const seen = new Set<Error>([error]);
 	let cause: unknown = error.cause;
 	while (cause instanceof Error && !seen.has(cause) && chain.length < 4) {
@@ -217,6 +233,8 @@ export async function safeErrorMetadata(
 ): Promise<Record<string, unknown>> {
 	if (!(error instanceof Error)) {
 		return {
+			name: "NonError",
+			errorMessage: "Non-Error value thrown",
 			kind: typeof error,
 			thrownValueRedacted: true,
 		};
@@ -246,12 +264,27 @@ export async function safeErrorMetadata(
 			})
 		: [];
 
+	const messageClass = safeErrorClass(error.message);
+	const causeChain = safeCauseChain(error);
+	const state = sqlState(detailed.code);
+	const missingObject =
+		(state ? missingSchemaObject(error.message) : undefined) ??
+		causeChain?.find((entry) => entry.sqlState && entry.missingObject)
+			?.missingObject;
+	const messagePhrases =
+		messageClass ??
+		causeChain?.find((entry) => entry.messageClass)?.messageClass;
+
 	return {
 		name: safeIdentifier(error.name) ?? "Error",
-		causeChain: safeCauseChain(error),
+		errorMessage: missingObject
+			? `${missingObject.kind} "${missingObject.name}" does not exist`
+			: (messagePhrases?.join("; ") ?? "Error message redacted"),
+		causeChain,
 		code: safeIdentifier(detailed.code),
+		sqlState: state,
 		message: await safeTextMetadata(error.message),
-		messageClass: safeErrorClass(error.message),
+		messageClass,
 		fieldPaths: fieldPaths.length > 0 ? fieldPaths : undefined,
 		cause:
 			cause instanceof Error
