@@ -55,6 +55,7 @@ const HARNESS: Record<SessionRequest["harness"], string> = {
 	"claude-code": "Claude Code",
 	codex: "Codex",
 	cursor: "Cursor",
+	antigravity: "Antigravity",
 	devin: "Devin",
 	opencode: "OpenCode",
 	"thread-host": "Thread host",

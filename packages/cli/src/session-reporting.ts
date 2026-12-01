@@ -30,6 +30,7 @@ export const REPORTING_HARNESSES = [
 	"claude-code",
 	"codex",
 	"cursor",
+	"antigravity",
 	"devin",
 	"opencode",
 ] as const;

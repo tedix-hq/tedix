@@ -1,3 +1,4 @@
+import localExecutorModels from "./local-executor-models.json";
 import {
 	ConfiguredLocalExecutorSchema,
 	LocalExecutorSchema,
@@ -41,6 +42,9 @@ import type {
 	CodexProviderRequest,
 } from "./codex-lane-thread";
 import type { DevinWorkBridge } from "./devin-work-bridge";
+import { antigravityStreamEvent } from "./antigravity-stream";
+import { antigravityCommand } from "./antigravity-config";
+import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { laneChildEnv } from "./lane-child-env";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import { recordExecutorUsageSignal } from "./lane-budget";
@@ -129,7 +133,7 @@ function cursorEventUsage(event: unknown) {
 	return parsed.success ? parsed.data : null;
 }
 
-export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|opencode|devin|thread-host|tedi|skill --brief <file> --project <id>
+export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|skill --brief <file> --project <id>
   [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
   [--transcript <file>] [--telemetry <file>] -- <command> [args...]
 tedix lane import --executor codex|claude-code --transcript <file> --project <id> [--apply]
@@ -624,6 +628,7 @@ ${pending.marker}`,
 	const devin = executor === "devin";
 	const opencode = executor === "opencode";
 	const cursor = executor === "cursor";
+	const antigravity = executor === "antigravity";
 	const tedi = executor === "tedi";
 	const limits = laneLimitsSchema.parse(deps.limits ?? {});
 	if (
@@ -653,8 +658,16 @@ ${pending.marker}`,
 		cursor && !deps.sessionKey
 			? await import("./cursor-lane-thread")
 			: undefined;
+	const antigravityThread =
+		antigravity && !deps.sessionKey
+			? await createAntigravityLaneThread(
+					deps.cwd ?? process.cwd(),
+					options.get("--model"),
+				)
+			: undefined;
 	const nativeThread =
-		devin && !deps.sessionKey
+		antigravityThread ??
+		(devin && !deps.sessionKey
 			? await devinThreadModule!.createDevinLaneThread(
 					deps.cwd ?? process.cwd(),
 					command[0] ?? "devin",
@@ -672,7 +685,7 @@ ${pending.marker}`,
 							undefined,
 							(await import("./cursor-config")).cursorCommand() ?? "agent",
 						)
-					: undefined;
+					: undefined);
 	if (opencode) {
 		const modelAt = command.indexOf("--model");
 		const model =
@@ -700,7 +713,10 @@ ${pending.marker}`,
 	const codexStreamSamples: NonNullable<LaneObservation["usageSamples"]> = [];
 	let telemetry: LaneObservation = {
 		executor: executor as LaneObservation["executor"],
-		model: nativeThread?.model ?? options.get("--model") ?? null,
+		model:
+			nativeThread?.model ??
+			options.get("--model") ??
+			(antigravity ? localExecutorModels.antigravity : null),
 		provider:
 			deps.configured?.provider ??
 			(devin
@@ -709,15 +725,17 @@ ${pending.marker}`,
 					? "openai"
 					: executor === "claude-code"
 						? "anthropic"
-						: cursor
-							? "cursor"
-							: opencode
-								? (nativeThread?.modelProvider ??
-									options.get("--model")?.split("/")[0] ??
-									null)
-								: tedi
-									? "tedix"
-									: null),
+						: antigravity
+							? "google"
+							: cursor
+								? "cursor"
+								: opencode
+									? (nativeThread?.modelProvider ??
+										options.get("--model")?.split("/")[0] ??
+										null)
+									: tedi
+										? "tedix"
+										: null),
 		reasoningEffort:
 			opencode || settings.effort === "model-default"
 				? null
@@ -797,7 +815,7 @@ ${pending.marker}`,
 		return 0;
 	}
 	if (
-		(!command.length && !devin && !opencode && !cursor) ||
+		(!command.length && !devin && !opencode && !cursor && !antigravity) ||
 		!options.has("--brief")
 	)
 		throw new Error(laneRunUsage);
@@ -946,6 +964,7 @@ ${pending.marker}`,
 		identityMismatch = false,
 		buffer = "";
 	let devinStderr = "";
+	let antigravityResult = false;
 	let devinDeclaration = "";
 	let devinDelivery = "";
 	let streamError = false;
@@ -996,6 +1015,27 @@ ${pending.marker}`,
 			"--session",
 			sessionKey,
 		);
+	if (antigravity) {
+		if (!command.length)
+			command.push(
+				antigravityCommand() ?? "agy",
+				"--output-format",
+				"stream-json",
+				"--conversation",
+				sessionKey,
+				"--print-timeout",
+				"0",
+			);
+		command.push(
+			...executionFlags("antigravity", settings),
+			"--model",
+			options.get("--model") ??
+				nativeThread?.model ??
+				localExecutorModels.antigravity,
+			"-p",
+			readFileSync(options.get("--brief")!, "utf8"),
+		);
+	}
 	if (cursor) {
 		if (!command.length)
 			command.push(
@@ -1142,6 +1182,7 @@ ${pending.marker}`,
 							claudeJson ||
 							opencode ||
 							cursor ||
+							antigravity ||
 							devin ||
 							tedi ||
 							configured
@@ -1157,7 +1198,9 @@ ${pending.marker}`,
 				worker.stdout?.on("data", receiveStdout);
 				if (configured) worker.stdin?.on("error", () => {});
 				worker.stdin?.end(
-					devin || cursor ? undefined : readFileSync(options.get("--brief")!),
+					devin || cursor || antigravity
+						? undefined
+						: readFileSync(options.get("--brief")!),
 				);
 			});
 		function receiveStdout(chunk: Buffer) {
@@ -1349,6 +1392,52 @@ ${pending.marker}`,
 									typeof tool === "string" ? tool : undefined,
 								);
 							else observeNativeActivity("provider_waiting");
+						}
+					}
+					if (antigravity) {
+						const parsed = antigravityStreamEvent(event);
+						if (parsed) {
+							deps.onAgentEvent?.(Date.now());
+							if (parsed.session) {
+								nativeId = parsed.session;
+								if (nativeId !== sessionKey) identityMismatch = true;
+							}
+							if (parsed.tool) {
+								const key = String(parsed.step);
+								if (!nativeToolCalls.has(key)) {
+									nativeToolCalls.add(key);
+									telemetry.tools[parsed.tool] =
+										(telemetry.tools[parsed.tool] ?? 0) + 1;
+								}
+								observeNativeActivity("tool_running", parsed.tool);
+							}
+							if (parsed.text) {
+								telemetry.finalMessage = (
+									parsed.type === "result"
+										? parsed.text
+										: telemetry.finalMessage + parsed.text
+								).slice(-24000);
+								observeNativeActivity("provider_progress");
+							}
+							if (parsed.usage) {
+								telemetry.usage = parsed.usage;
+								limitState.tokens =
+									initialTokens + parsed.usage.input + parsed.usage.output;
+								limitState.turns = initialTurns + (parsed.turns ?? 1);
+								checkLimit();
+							}
+							if (parsed.type === "result") {
+								antigravityResult = true;
+								if (parsed.failed) {
+									streamError = true;
+									streamFailureMessage =
+										/please sign in|unauthenticated|authentication required/i.test(
+											parsed.error ?? "",
+										)
+											? "Antigravity needs sign-in (provider.auth); open Antigravity to connect your account"
+											: (parsed.error ?? "Antigravity turn failed");
+								}
+							}
 						}
 					}
 					if (cursor) {
@@ -1731,6 +1820,7 @@ ${pending.marker}`,
 		}
 		if (
 			identityMismatch ||
+			(antigravity && !antigravityResult) ||
 			streamError ||
 			// A tool call refused in headless mode fails a turn that then reports
 			// nothing; one that still declares success keeps its result, which
@@ -1741,12 +1831,18 @@ ${pending.marker}`,
 				) &&
 				!devinDeclaredSuccess(telemetry.finalMessage)) ||
 			(deps.sessionKey &&
-				(codexJson || claudeJson || opencode) &&
+				(codexJson || claudeJson || opencode || antigravity) &&
 				nativeId !== deps.sessionKey)
 		)
 			exitCode = 1;
 		if (exitCode !== 0 && !telemetry.finalMessage)
-			telemetry.finalMessage = devinStderr.slice(-24000);
+			telemetry.finalMessage =
+				antigravity &&
+				/please sign in|unauthenticated|authentication required/i.test(
+					devinStderr,
+				)
+					? "Antigravity needs sign-in (provider.auth); open Antigravity to connect your account"
+					: devinStderr.slice(-24000);
 		if (providerStalled) {
 			exitCode = 1;
 			telemetry.finalMessage =

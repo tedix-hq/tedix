@@ -2905,6 +2905,10 @@
 						"description": "Exclude archived skills before counting and paginating",
 						"type": "boolean"
 					},
+					"excludeDrafts": {
+						"description": "Exclude draft skills before counting and paginating, keeping only active, proven, crystallized, or stale ones",
+						"type": "boolean"
+					},
 					"lifecycleState": {
 						"description": "Filter by lifecycle state",
 						"type": "string",
@@ -4773,6 +4777,7 @@
 												"codex",
 												"claude-code",
 												"cursor",
+												"antigravity",
 												"opencode",
 												"devin",
 												"thread-host"
@@ -7074,6 +7079,7 @@
 																			"codex",
 																			"claude-code",
 																			"cursor",
+																			"antigravity",
 																			"opencode",
 																			"devin",
 																			"thread-host",
@@ -7202,6 +7208,7 @@
 														"codex",
 														"claude-code",
 														"cursor",
+														"antigravity",
 														"opencode",
 														"devin",
 														"thread-host",
@@ -7360,6 +7367,7 @@
 																"codex",
 																"claude-code",
 																"cursor",
+																"antigravity",
 																"opencode",
 																"devin",
 																"thread-host",
@@ -7391,7 +7399,7 @@
 								"additionalProperties": false
 							},
 							"runners": {
-								"maxItems": 32,
+								"maxItems": 33,
 								"type": "array",
 								"items": {
 									"anyOf": [
@@ -7403,6 +7411,7 @@
 														"codex",
 														"claude-code",
 														"cursor",
+														"antigravity",
 														"opencode",
 														"devin",
 														"thread-host",
@@ -7480,6 +7489,7 @@
 											"codex",
 											"claude-code",
 											"cursor",
+											"antigravity",
 											"opencode",
 											"devin",
 											"thread-host",
@@ -7506,6 +7516,7 @@
 												"codex",
 												"claude-code",
 												"cursor",
+												"antigravity",
 												"opencode",
 												"devin",
 												"thread-host",
@@ -10779,6 +10790,7 @@
 											"codex",
 											"claude-code",
 											"cursor",
+											"antigravity",
 											"opencode",
 											"devin",
 											"thread-host",
@@ -10813,6 +10825,7 @@
 													"codex",
 													"claude-code",
 													"cursor",
+													"antigravity",
 													"opencode",
 													"devin",
 													"thread-host",
@@ -10942,6 +10955,7 @@
 											"codex",
 											"claude-code",
 											"cursor",
+											"antigravity",
 											"opencode",
 											"devin",
 											"thread-host"
@@ -14326,6 +14340,10 @@
 					},
 					"excludeArchived": {
 						"description": "Exclude archived skills before counting and paginating",
+						"type": "boolean"
+					},
+					"excludeDrafts": {
+						"description": "Exclude draft skills before counting and paginating, keeping only active, proven, crystallized, or stale ones",
 						"type": "boolean"
 					},
 					"lifecycleState": {

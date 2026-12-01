@@ -109,6 +109,8 @@ import {
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import { createOpenCodeLaneThread } from "./opencode-lane-thread";
 import { createCursorLaneThread } from "./cursor-lane-thread";
+import { createAntigravityLaneThread } from "./antigravity-lane-thread";
+import { antigravityCommand } from "./antigravity-config";
 import { cursorCommand } from "./cursor-config";
 import {
 	dispatchRequestsDirectory,
@@ -4179,21 +4181,23 @@ const defaultDeps: DispatcherDeps = {
 						})
 					: executor === "opencode"
 						? createOpenCodeLaneThread(cwd, model ?? "", resume)
-						: executor === "cursor"
-							? createCursorLaneThread(
-									cwd,
-									model ?? "",
-									resume,
-									cursorCommand() ?? builtInExecutors.cursor.command,
-								)
-							: createCodexLaneThread(
-									cwd,
-									builtInExecutors.codex.command,
-									model,
-									resume,
-									env,
-									settings,
-								),
+						: executor === "antigravity"
+							? createAntigravityLaneThread(cwd, model, resume)
+							: executor === "cursor"
+								? createCursorLaneThread(
+										cwd,
+										model ?? "",
+										resume,
+										cursorCommand() ?? builtInExecutors.cursor.command,
+									)
+								: createCodexLaneThread(
+										cwd,
+										builtInExecutors.codex.command,
+										model,
+										resume,
+										env,
+										settings,
+									),
 	launch: runLaneProcess,
 	writeLaneCredential: writeLaneExternalAgentCredential,
 	waitForIdentity: waitForLaneProcessIdentity,
@@ -9990,35 +9994,45 @@ ${message.body}`,
 												"--verbose",
 												...(selection.model ? ["--model", thread.model] : []),
 											]
-										: executor === "cursor"
+										: executor === "antigravity"
 											? [
-													cursorCommand() ?? builtInExecutors.cursor.command,
-													"-p",
+													antigravityCommand() ?? "agy",
 													"--output-format",
 													"stream-json",
-													"--resume",
+													"--conversation",
 													thread.thread.id,
-													"--workspace",
-													repo,
-													"--trust",
-													...(thread.model ? ["--model", thread.model] : []),
+													"--print-timeout",
+													"0",
 												]
-											: [
-													builtInExecutors.codex.command,
-													"exec",
-													"-C",
-													repo,
-													"resume",
-													...(receipt.repoFree
-														? ["--skip-git-repo-check"]
-														: []),
-													thread.thread.id,
-													"--output-schema",
-													resultSchema,
-													"-o",
-													last,
-													"-",
-												],
+											: executor === "cursor"
+												? [
+														cursorCommand() ?? builtInExecutors.cursor.command,
+														"-p",
+														"--output-format",
+														"stream-json",
+														"--resume",
+														thread.thread.id,
+														"--workspace",
+														repo,
+														"--trust",
+														...(thread.model ? ["--model", thread.model] : []),
+													]
+												: [
+														builtInExecutors.codex.command,
+														"exec",
+														"-C",
+														repo,
+														"resume",
+														...(receipt.repoFree
+															? ["--skip-git-repo-check"]
+															: []),
+														thread.thread.id,
+														"--output-schema",
+														resultSchema,
+														"-o",
+														last,
+														"-",
+													],
 					);
 				const status = this.tediStatus();
 				if (!status.available) throw new Error(status.reason);
@@ -13164,7 +13178,7 @@ export async function runLaneServe(
 ): Promise<number> {
 	if (args.includes("--help")) {
 		console.log(
-			"tedix lane serve --executor codex|claude-code|cursor|opencode|devin|thread-host|tedi|local-<name>|any-local [--routing-config <file>] [--tedi <slug>] [--project UUID] [--coordinated] [--accept-proposed] [--rules <OS skill UUID|slug>] [--repo path] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install] [--once]\n  --machine-tools-only   answer a tedi's machine tool calls and run no Work; the supervisor starts one per machine",
+			"tedix lane serve --executor codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|local-<name>|any-local [--routing-config <file>] [--tedi <slug>] [--project UUID] [--coordinated] [--accept-proposed] [--rules <OS skill UUID|slug>] [--repo path] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install] [--once]\n  --machine-tools-only   answer a tedi's machine tool calls and run no Work; the supervisor starts one per machine",
 		);
 		return 0;
 	}

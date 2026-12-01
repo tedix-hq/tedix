@@ -31,6 +31,7 @@ export const WorkTriageGrantSchema = z.strictObject({
 				"codex",
 				"claude-code",
 				"cursor",
+				"antigravity",
 				"opencode",
 				"devin",
 				"thread-host",

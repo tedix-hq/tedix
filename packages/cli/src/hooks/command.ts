@@ -18,6 +18,11 @@ import {
 } from "./devin-event";
 import { devinPermissionBlock, recordDevinLaneStep } from "./devin-permission";
 import { skipDevinPluginHook } from "./devin-plugin";
+import {
+	ANTIGRAVITY_HOOKS,
+	antigravityHookEvent,
+	antigravityHookOutput,
+} from "./antigravity-event";
 import { OPENCODE_HOOKS, opencodeHookEvent } from "./opencode-event";
 import {
 	CURSOR_HOOKS,
@@ -100,6 +105,11 @@ export async function runHooksCommand(args: string[]): Promise<number> {
 		if (args.length !== 3 || !OPENCODE_HOOKS.has(args[0]!)) return 1;
 		args = [args[0]!];
 	}
+	const antigravity = args[1] === "--host" && args[2] === "antigravity";
+	if (antigravity) {
+		if (args.length !== 3 || !ANTIGRAVITY_HOOKS.has(args[0]!)) return 1;
+		args = [args[0]!];
+	}
 	const cursor = args[1] === "--host" && args[2] === "cursor";
 	if (cursor) {
 		if (args.length !== 3 || !CURSOR_HOOKS.has(args[0]!)) return 1;
@@ -148,13 +158,15 @@ export async function runHooksCommand(args: string[]): Promise<number> {
 		return 0;
 	}
 	let env = process.env;
-	if (devin || opencode || cursor) {
+	if (devin || opencode || cursor || antigravity) {
 		try {
 			const normalized = devin
 				? devinHookEvent(stdin, env)
 				: opencode
 					? opencodeHookEvent(stdin, env)
-					: cursorHookEvent(stdin, env);
+					: antigravity
+						? antigravityHookEvent(stdin, env)
+						: cursorHookEvent(stdin, env);
 			stdin = normalized.stdin;
 			env = normalized.env;
 		} catch {
@@ -177,9 +189,11 @@ export async function runHooksCommand(args: string[]): Promise<number> {
 			console.log(
 				devin
 					? devinContextOutput(line, env.DEVIN_SESSION_ID!)
-					: cursor
-						? cursorHookOutput(line)
-						: line,
+					: antigravity
+						? antigravityHookOutput(line)
+						: cursor
+							? cursorHookOutput(line)
+							: line,
 			),
 		deferRead: (args, input) => {
 			const [command, prefix] = selfCommand();

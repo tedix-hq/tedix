@@ -168,6 +168,7 @@ it("does not select an automatic executor without an operator policy, while reta
 		codex: { available: true },
 		"claude-code": { available: true },
 		cursor: { available: true },
+		antigravity: { available: true },
 		opencode: { available: true },
 		devin: { available: true },
 		tedi: { available: false },
@@ -176,10 +177,20 @@ it("does not select an automatic executor without an operator policy, while reta
 	expect(() =>
 		routeLocalWork({ executor: "any-local" }, policy, available, {}),
 	).toThrow("--routing-config");
-	for (const executor of ["codex", "claude-code", "devin"] as const) {
+	for (const executor of [
+		"codex",
+		"claude-code",
+		"devin",
+		"antigravity",
+	] as const) {
 		expect(routeLocalWork({ executor }, policy, available, {})).toMatchObject({
 			executor,
-			model: undefined,
+			model:
+				executor === "devin"
+					? "swe-2-1-high"
+					: executor === "antigravity"
+						? "gemini-4-carbon-medium"
+						: undefined,
 		});
 	}
 });
@@ -209,6 +220,7 @@ it("uses explicit choices without merging managed preferences and fails closed o
 				codex: { available: true },
 				"claude-code": { available: true },
 				cursor: { available: true },
+				antigravity: { available: true },
 				opencode: { available: true },
 				devin: { available: true },
 				tedi: { available: false },

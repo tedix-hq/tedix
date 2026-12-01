@@ -27,6 +27,10 @@ export const ATTENTION_SOURCES = {
 		label: ATTENTION_COPY.local_cursor,
 		color: "var(--tedix-hue-teal)",
 	},
+	local_antigravity: {
+		label: ATTENTION_COPY.local_antigravity,
+		color: "var(--tedix-hue-teal)",
+	},
 	local_devin: {
 		label: ATTENTION_COPY.local_devin,
 		color: "var(--tedix-hue-violet)",

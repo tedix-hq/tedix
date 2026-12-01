@@ -1,5 +1,6 @@
 import { laneCommand } from "./lane-command";
 import { laneChildEnv } from "./lane-child-env";
+import { antigravityCommand } from "./antigravity-config";
 import { cursorCommand } from "./cursor-config";
 import {
 	builtInExecutors,
@@ -19,6 +20,7 @@ export const EXECUTOR_PROBE_TIMEOUT_CACHE_MS = 30_000;
 
 export function executorBinary(executor: LocalExecutor) {
 	// Cursor's CLI is `agent` (or `cursor-agent`); prefer whichever exists.
+	if (executor === "antigravity") return antigravityCommand() ?? "agy";
 	if (executor === "cursor") return cursorCommand() ?? "agent";
 	return Object.hasOwn(builtInExecutors, executor)
 		? (builtInExecutors[executor as keyof typeof builtInExecutors].command ??

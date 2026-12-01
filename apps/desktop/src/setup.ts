@@ -58,6 +58,7 @@ import {
 	type Connection,
 	tedixAccountSummary,
 	cursorConnection,
+	antigravityConnection,
 	opencodeConnection,
 	recentConnectionCheck,
 	toolConnection,
@@ -201,6 +202,22 @@ const TOOLS: Tool[] = [
 		signInWorks: async (command) =>
 			(await run(command, ["mcp", "login", "--help"], { timeoutMs: 20_000 }))
 				.ok,
+	},
+	{
+		id: "antigravity",
+		name: "Antigravity",
+		binary: "agy",
+		folder: join(home, ".gemini", "config"),
+		executor: "antigravity",
+		status: "antigravity",
+		add: "--antigravity",
+		connection: async (command) => {
+			const result = await run(command, ["mcp", "list"], { timeoutMs: 10_000 });
+			return result.ok ? antigravityConnection(result.output) : "unknown";
+		},
+		say: "Connect Tedix in Antigravity’s MCP settings, then choose Check connection.",
+		signInSay:
+			"Open Antigravity, select Tedix in MCP settings and connect it. Sign in to your Google account in Antigravity if asked.",
 	},
 ];
 
@@ -411,6 +428,7 @@ export const SESSION_TOOLS = [
 	"claude-code",
 	"codex",
 	"cursor",
+	"antigravity",
 	"devin",
 	"opencode",
 ];
@@ -1387,7 +1405,8 @@ function toolRows(): ToolRow[] {
 		row.tedix =
 			host?.installed === true || facts.hasTedix ? "added" : "missing";
 		row.canAdd = Boolean(tool.add) && row.tedix === "missing";
-		row.canSignIn = Boolean(tool.signIn) && facts.signInWorks;
+		row.canSignIn =
+			tool.id === "antigravity" || (Boolean(tool.signIn) && facts.signInWorks);
 		row.note = row.canSignIn ? (tool.say ?? "") : (tool.signInSay ?? "");
 		if (row.tedix !== "added") return row;
 		row.version = typeof host?.version === "string" ? host.version : "";
@@ -1564,6 +1583,7 @@ export function setupState(): SetupState {
 			claude: Boolean(desktopAppPath("claude")),
 			chatgpt: Boolean(desktopAppPath("chatgpt")),
 			cursor: Boolean(desktopAppPath("cursor")),
+			antigravity: Boolean(desktopAppPath("antigravity")),
 			devin: Boolean(desktopAppPath("devin")),
 			opencode: Boolean(desktopAppPath("opencode")),
 		},
@@ -1581,6 +1601,7 @@ async function readAppIcons(): Promise<void> {
 		"claude",
 		"chatgpt",
 		"cursor",
+		"antigravity",
 		"devin",
 		"opencode",
 	] as const) {
@@ -2263,6 +2284,21 @@ export async function setupAction(
 		await verify();
 		void readAgentStatus();
 		return;
+	}
+	if (action === DESKTOP_LINK_TOOL && tool.id === "antigravity") {
+		await step(`${DESKTOP_LINK_TOOL}:${tool.id}`, async (say) => {
+			await must(
+				tedix([...scopeArgs(), "setup", "agents", "--antigravity", "--yes"], {
+					env: probeEnv,
+					onLine: say,
+					timeoutMs: 120_000,
+				}),
+			);
+			const path = desktopAppPath("antigravity");
+			if (path) await run("/usr/bin/open", ["-a", path]);
+			return "Connect Tedix in Antigravity’s MCP settings, then choose Check connection.";
+		});
+		return refreshSetup(true);
 	}
 	if (action === DESKTOP_LINK_TOOL) {
 		if (await connectTool()) {

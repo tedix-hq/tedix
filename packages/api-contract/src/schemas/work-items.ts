@@ -1992,6 +1992,7 @@ export const BuiltInWorkExecutorSchema = z.enum([
 	"codex",
 	"claude-code",
 	"cursor",
+	"antigravity",
 	"opencode",
 	"devin",
 	"thread-host",

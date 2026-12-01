@@ -86,6 +86,14 @@ export function cursorConnection(output: string): Connection {
 		: "unknown";
 }
 
+/** Listing configuration alone is not proof of an authenticated MCP read. */
+export function antigravityConnection(output: string): Connection {
+	const line = output.split(/\r?\n/).find((row) => /\btedix\b/.test(row));
+	if (line && /disabled|unauthorized|needs auth|not connected/i.test(line))
+		return "signed-out";
+	return "unknown";
+}
+
 export function devinConnection(line: string): Connection | undefined {
 	// Tedix refused the sign-in Devin stored; only a new sign-in gets past that.
 	if (/Streamable HTTP returned 40[13] for 'tedix'/.test(line))
@@ -124,6 +132,7 @@ export function agentGrant(
 		claude: /^claude[ -]code$/i,
 		codex: /^codex(?: cli)?$/i,
 		cursor: /^cursor(?: agent)?$/i,
+		antigravity: /^antigravity(?: cli)?$/i,
 		devin: /^devin$/i,
 		opencode: /^opencode$/i,
 	};

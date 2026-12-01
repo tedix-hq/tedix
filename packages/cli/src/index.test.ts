@@ -2506,7 +2506,19 @@ describe("one-shot slash-command prompts", () => {
 });
 
 describe("localCommandArgs", () => {
-	test("supervisor accepts explicit organization and workspace selectors", () => {
+	test("supervisor and agent setup accept explicit organization and workspace selectors", () => {
+		expect(
+			localCommandArgs([
+				"--organization",
+				"org_fixture",
+				"--workspace",
+				"connect",
+				"setup",
+				"agents",
+				"--antigravity",
+				"--yes",
+			]),
+		).toEqual(["setup", "agents", "--antigravity", "--yes"]);
 		expect(
 			localCommandArgs([
 				"--organization",

@@ -129,6 +129,7 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
 	cursor: "Cursor",
+	antigravity: "Antigravity",
 	devin: "Devin",
 	opencode: "OpenCode",
 	"thread-host": "Thread host",
@@ -137,11 +138,12 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 /** The Mac app each coding tool comes with, for its icon. */
 export const TOOL_APPS: Record<
 	string,
-	"chatgpt" | "claude" | "cursor" | "devin" | "opencode"
+	"chatgpt" | "claude" | "cursor" | "antigravity" | "devin" | "opencode"
 > = {
 	codex: "chatgpt",
 	claude: "claude",
 	cursor: "cursor",
+	antigravity: "antigravity",
 	devin: "devin",
 	opencode: "opencode",
 };
@@ -150,6 +152,7 @@ export const TOOL_ICONS: Record<string, IconName> = {
 	claude: "prompt",
 	codex: "brackets",
 	cursor: "arrow",
+	antigravity: "arrow",
 	devin: "cube",
 	opencode: "braces",
 };
@@ -266,6 +269,7 @@ export function openAgentApp(state: PanelState, tool: ToolRow) {
 		app !== "claude" &&
 		app !== "chatgpt" &&
 		app !== "cursor" &&
+		app !== "antigravity" &&
 		app !== "devin" &&
 		app !== "opencode"
 	)
@@ -295,6 +299,7 @@ export const connected = (tool: ToolRow) =>
 	(tool.account === "signed-in" ||
 		(tool.account === "unknown" &&
 			(tool.id === "cursor" ||
+				tool.id === "antigravity" ||
 				tool.id === "devin" ||
 				tool.id === "opencode"))) &&
 	tool.connection === "signed-in" &&

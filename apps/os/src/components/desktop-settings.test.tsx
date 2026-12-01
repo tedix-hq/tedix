@@ -47,6 +47,7 @@ function panelState(patch: Partial<PanelState> = {}): PanelState {
 				chatgpt: false,
 				claude: false,
 				cursor: false,
+				antigravity: false,
 				devin: false,
 				opencode: false,
 			},

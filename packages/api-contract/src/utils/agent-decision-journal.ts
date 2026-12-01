@@ -58,6 +58,7 @@ const HARNESS_NAMES: Record<string, string> = {
 	"claude-code": "Claude Code",
 	codex: "Codex",
 	cursor: "Cursor",
+	antigravity: "Antigravity",
 	opencode: "OpenCode",
 	devin: "Devin",
 };

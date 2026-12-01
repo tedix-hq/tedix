@@ -352,6 +352,7 @@ const TOOL_ICON: Record<string, React.ComponentType<{ size?: number }>> = {
 	claude: ChatCircle,
 	codex: BracketsCurly,
 	cursor: Cursor,
+	antigravity: Cursor,
 	devin: Cube,
 	opencode: Code,
 };
@@ -1092,6 +1093,7 @@ const AGENT_APPS = [
 	["chatgpt", "ChatGPT"],
 	["claude", "Claude"],
 	["cursor", "Cursor"],
+	["antigravity", "Antigravity"],
 	["devin", "Devin"],
 	["opencode", "OpenCode"],
 ] as const;

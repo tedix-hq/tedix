@@ -1,3 +1,4 @@
+import { antigravityCommand } from "./antigravity-config";
 import { spawn } from "node:child_process";
 import {
 	closeSync,
@@ -44,6 +45,7 @@ const executorSchema = z.object({
 		"codex",
 		"claude-code",
 		"cursor",
+		"antigravity",
 		"opencode",
 		"thread-host",
 	]),
@@ -121,6 +123,18 @@ export function leadCommand(
 			};
 		case "thread-host":
 			throw new Error("Thread host Lead runs use the local server");
+		case "antigravity":
+			return {
+				command: antigravityCommand() ?? "agy",
+				args: [
+					"-p",
+					readFileSync(input, "utf8"),
+					"--output-format",
+					"stream-json",
+					"--resume",
+					session,
+				],
+			};
 		case "cursor":
 			return {
 				command: "agent",

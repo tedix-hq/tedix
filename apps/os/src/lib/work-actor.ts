@@ -100,6 +100,7 @@ export function resolveWorkActor(
 		| "codex"
 		| "claude-code"
 		| "cursor"
+		| "antigravity"
 		| "devin"
 		| "opencode"
 		| undefined =
@@ -109,6 +110,7 @@ export function resolveWorkActor(
 		(ref.harness === "codex" ||
 			ref.harness === "claude-code" ||
 			ref.harness === "cursor" ||
+			ref.harness === "antigravity" ||
 			ref.harness === "devin" ||
 			ref.harness === "opencode")
 			? ref.harness
@@ -116,22 +118,24 @@ export function resolveWorkActor(
 	const name =
 		harness === "opencode"
 			? "OpenCode"
-			: harness === "cursor"
-				? "Cursor"
-				: harness === "devin"
-					? "Devin"
-					: harness === "codex"
-						? "Codex"
-						: harness === "claude-code"
-							? "Claude Code"
-							: withoutMachine(
-									profile?.name ??
-										(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\s|$)/i.test(
-											fallback,
-										)
-											? "Agent"
-											: fallback),
-								);
+			: harness === "antigravity"
+				? "Antigravity"
+				: harness === "cursor"
+					? "Cursor"
+					: harness === "devin"
+						? "Devin"
+						: harness === "codex"
+							? "Codex"
+							: harness === "claude-code"
+								? "Claude Code"
+								: withoutMachine(
+										profile?.name ??
+											(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\s|$)/i.test(
+												fallback,
+											)
+												? "Agent"
+												: fallback),
+									);
 	const represented =
 		personalAgent || profile?.browserAgent || harness
 			? profile?.for

@@ -26,6 +26,14 @@ export function executionFlags(
 		];
 	if (executor === "devin")
 		return ["--permission-mode", resolved.permission!.mode!];
+	if (executor === "antigravity")
+		return [
+			"--effort",
+			resolved.effort!,
+			...(resolved.permission!.mode === "bypassPermissions"
+				? ["--dangerously-skip-permissions"]
+				: ["--mode", resolved.permission!.mode!]),
+		];
 	if (executor === "cursor")
 		return resolved.permission!.mode === "force" ? ["--force"] : [];
 	if (executor === "opencode")

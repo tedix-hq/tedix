@@ -293,6 +293,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 		["claude", "claude", "Claude Code"],
 		["chatgpt", "codex", "ChatGPT"],
 		["cursor", "cursor", "Cursor"],
+		["antigravity", "antigravity", "Antigravity"],
 		["devin", "devin", "Devin"],
 		["opencode", "opencode", "OpenCode"],
 	] as const) {

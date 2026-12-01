@@ -16,6 +16,7 @@ import { findCommand, run, toolPath } from "./shell";
 const APPS = {
 	chatgpt: { file: "ChatGPT.app", bundle: "com.openai.codex" },
 	claude: { file: "Claude.app", bundle: "com.anthropic.claudefordesktop" },
+	antigravity: { file: "Antigravity.app", bundle: "com.google.antigravity" },
 	cursor: { file: "Cursor.app", bundle: "com.todesktop.230313mzl4w4u92" },
 	devin: { file: "Devin.app", bundle: "com.exafunction.windsurf" },
 	opencode: { file: "OpenCode.app", bundle: "ai.opencode.desktop" },
@@ -30,6 +31,12 @@ const HOSTS = {
 		executable: "codex-cli/bin/codex",
 	},
 	claude: { app: "claude", name: "Claude Code in Claude Desktop" },
+	antigravity: {
+		app: "antigravity",
+		name: "Antigravity",
+		executable: "bin/agy",
+		commands: ["agy", join(homedir(), ".local/bin/agy")],
+	},
 	cursor: {
 		app: "cursor",
 		name: "Cursor",

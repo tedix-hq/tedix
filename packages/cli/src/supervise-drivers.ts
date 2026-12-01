@@ -1,3 +1,4 @@
+import { antigravityCommand } from "./antigravity-config";
 import { spawn, spawnSync } from "node:child_process";
 import {
 	appendFileSync,
@@ -68,6 +69,7 @@ export type LeadHost =
 	| "claude-code"
 	| "codex"
 	| "cursor"
+	| "antigravity"
 	| "devin"
 	| "opencode";
 
@@ -391,6 +393,20 @@ function resumeCommand(
 				stdout: output,
 				timeoutMs: RESUME_CONFIRM_MS,
 			};
+		case "antigravity":
+			return {
+				command: antigravityCommand() ?? "agy",
+				args: [
+					"-p",
+					readFileSync(input, "utf8"),
+					"--output-format",
+					"stream-json",
+					"--resume",
+					session,
+				],
+				stdout: output,
+				timeoutMs: RESUME_CONFIRM_MS,
+			};
 		case "cursor":
 			return {
 				command: "agent",
@@ -429,6 +445,8 @@ export function resumeReceipt(text: string): {
 		sessions: rows.flatMap((row) => {
 			if (!row || typeof row !== "object") return [];
 			const id =
+				row.conversation_id ??
+				row.result?.conversation_id ??
 				row.thread_id ??
 				row.session_id ??
 				row.sessionID ??
@@ -436,7 +454,12 @@ export function resumeReceipt(text: string): {
 				row.chatId;
 			return typeof id === "string" ? [id] : [];
 		}),
-		failed: rows.some((row) => row?.type === "error" || row?.is_error === true),
+		failed: rows.some(
+			(row) =>
+				row?.type === "error" ||
+				row?.is_error === true ||
+				(row?.event === "result" && row?.result?.status !== "SUCCESS"),
+		),
 	};
 }
 

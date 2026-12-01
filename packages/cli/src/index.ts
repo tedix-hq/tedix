@@ -112,7 +112,9 @@ export function localCommandArgs(argv: string[]): string[] {
 		const arg = argv[i]!;
 		if (
 			!positionalOnly &&
-			(argv[commandIndex] === "supervise" || appliesWorkspace) &&
+			(argv[commandIndex] === "supervise" ||
+				(argv[commandIndex] === "setup" && contextAction[1] === "agents") ||
+				appliesWorkspace) &&
 			(arg === "--organization" || arg.startsWith("--organization="))
 		) {
 			const value =

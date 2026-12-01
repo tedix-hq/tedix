@@ -62,6 +62,7 @@ export const DecisionEffectSchema = z.discriminatedUnion("kind", [
 			"codex",
 			"claude-code",
 			"cursor",
+			"antigravity",
 			"opencode",
 			"devin",
 			"tedi",

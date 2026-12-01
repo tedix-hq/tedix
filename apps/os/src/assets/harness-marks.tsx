@@ -3,8 +3,26 @@
 export function HarnessMark({
 	harness,
 }: {
-	harness: "codex" | "claude-code" | "cursor" | "devin" | "opencode";
+	harness:
+		| "codex"
+		| "claude-code"
+		| "cursor"
+		| "antigravity"
+		| "devin"
+		| "opencode";
 }) {
+	if (harness === "antigravity")
+		return (
+			<svg
+				viewBox="0 0 24 24"
+				fill="currentColor"
+				aria-hidden="true"
+				focusable="false"
+				data-harness-mark={harness}
+			>
+				<path d="M12 2 22 22h-5l-5-11-5 11H2L12 2Z" />
+			</svg>
+		);
 	// A drawn pointer stands in for Cursor's mark.
 	if (harness === "cursor")
 		return (

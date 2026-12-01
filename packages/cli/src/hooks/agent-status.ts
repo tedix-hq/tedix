@@ -59,6 +59,7 @@ const HARNESSES = new Set([
 	"claude-code",
 	"codex",
 	"cursor",
+	"antigravity",
 	"devin",
 	"opencode",
 ]);
@@ -130,7 +131,8 @@ export function pruneStatusFiles(env: NodeJS.ProcessEnv, now: number): number {
 		return 0;
 	}
 	for (const name of names) {
-		if (!/^(claude-code|codex|cursor|devin|opencode)-/.test(name)) continue;
+		if (!/^(claude-code|codex|cursor|antigravity|devin|opencode)-/.test(name))
+			continue;
 		const path = join(directory, name);
 		try {
 			if (now - statSync(path).mtimeMs <= STATUS_PRUNE_AFTER_MS) continue;
@@ -456,6 +458,7 @@ function permissionSummary(event: JsonObject, env: NodeJS.ProcessEnv): string {
 		{
 			opencode: "An OpenCode",
 			cursor: "A Cursor",
+			antigravity: "An Antigravity",
 			codex: "A Codex",
 			devin: "A Devin",
 		}[harness] ?? "A Claude Code";
@@ -540,6 +543,7 @@ export function transition(
 export function harnessOf(event: JsonObject, env: NodeJS.ProcessEnv): string {
 	if (env.TEDIX_HOOK_HOST === "devin" || env.DEVIN_PROJECT_DIR) return "devin";
 	if (env.TEDIX_HOOK_HOST === "opencode") return "opencode";
+	if (env.TEDIX_HOOK_HOST === "antigravity") return "antigravity";
 	if (env.TEDIX_HOOK_HOST === "cursor") return "cursor";
 	if (
 		(event.turn_id !== undefined && event.turn_id !== null) ||

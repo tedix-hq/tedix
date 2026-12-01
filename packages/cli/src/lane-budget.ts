@@ -72,6 +72,8 @@ const USAGE_EXPOSURE: Partial<
 		const provider = policy.opencodeModel?.split("/")[0];
 		return `OpenCode exposes no plan quota${provider ? `; the configured model runs on ${provider}` : ""} — cost comes from opencode stats.`;
 	},
+	antigravity: () =>
+		"Antigravity exposes no scriptable account quota; remaining budget is unknown.",
 	cursor: () =>
 		"Cursor agent exposes no plan quota; usage is billed to the Cursor account.",
 	devin: () =>

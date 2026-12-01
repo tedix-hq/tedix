@@ -68,6 +68,7 @@ export const DEFAULT_FEED_COPY: FeedCopy = {
 		external_agent: "Project team",
 		codex: "Codex",
 		cursor: "Cursor",
+		antigravity: "Antigravity",
 		devin: "Devin",
 		"claude-code": "Claude",
 		system: "Tedix",

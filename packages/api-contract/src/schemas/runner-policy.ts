@@ -84,6 +84,14 @@ export function executionSettings(
 			invalid("choose an explicit model variant as effort");
 		return { effort, permission: { mode } };
 	}
+	if (executor === "antigravity") {
+		if (!["low", "medium", "high", "xhigh", "max"].includes(effort))
+			invalid("unsupported effort");
+		const mode = permission.mode ?? "accept-edits";
+		if (!["accept-edits", "auto", "plan", "bypassPermissions"].includes(mode))
+			invalid("unsupported permission mode");
+		return { effort, permission: { mode } };
+	}
 	if (executor === "cursor") {
 		// Cursor agent has no documented effort flag; the model decides.
 		if (effort !== "model-default")

@@ -536,6 +536,7 @@ const OWNER_HOST_HARNESSES = new Set([
 	"claude-code",
 	"codex",
 	"cursor",
+	"antigravity",
 	"opencode",
 ]);
 const TUPLE_TOKEN = /^[A-Za-z0-9][\w.:/@+[\]-]*$/;
@@ -578,6 +579,9 @@ export function hostTuple(
 	if (harness === "opencode") {
 		harnessVersion = token(event.harness_version, 120);
 		modelProvider = token(event.model_provider, 120);
+	} else if (harness === "antigravity") {
+		harnessVersion = token(event.harness_version, 120);
+		modelProvider = "google";
 	} else if (harness === "cursor") {
 		harnessVersion = token(event.cursor_version, 120);
 		modelProvider = "cursor";

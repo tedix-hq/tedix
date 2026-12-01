@@ -1,3 +1,4 @@
+import localExecutorModels from "./local-executor-models.json";
 import * as z from "zod";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -26,6 +27,7 @@ export const builtInExecutors = {
 	codex: { name: "Codex", command: "codex" },
 	"claude-code": { name: "Claude Code", command: "claude" },
 	cursor: { name: "Cursor", command: "agent" },
+	antigravity: { name: "Antigravity", command: "agy" },
 	opencode: { name: "OpenCode", command: "opencode" },
 	devin: { name: "Devin", command: "devin" },
 	"thread-host": { name: "Thread host", command: undefined },
@@ -974,7 +976,11 @@ export function routeLocalWork(
 						rule.routes.find((r) => r.executor === "opencode")?.model)
 					: (route.model ??
 						definition?.model ??
-						(route.executor === "devin" ? "swe-2-1-high" : undefined)));
+						(route.executor === "devin"
+							? "swe-2-1-high"
+							: route.executor === "antigravity"
+								? localExecutorModels.antigravity
+								: undefined)));
 		const probe = available[route.executor];
 		const modelFailure = probe?.modelFailures?.get(model);
 		if (modelFailure) {

@@ -752,6 +752,9 @@ export class Supervisor {
 			this.drivers = {
 				"claude-code": headlessLeadDriver(claude, claude.open),
 				cursor: headlessLeadDriver(resumeDriver("cursor", this.deps.env)),
+				antigravity: headlessLeadDriver(
+					resumeDriver("antigravity", this.deps.env),
+				),
 				devin: headlessLeadDriver(resumeDriver("devin", this.deps.env)),
 				opencode: headlessLeadDriver(resumeDriver("opencode", this.deps.env)),
 				codex: {

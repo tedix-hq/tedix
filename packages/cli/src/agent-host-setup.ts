@@ -1,3 +1,4 @@
+import localExecutorModels from "./local-executor-models.json";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline/promises";
@@ -24,6 +25,14 @@ import {
 	cursorStatus,
 	setupCursor,
 } from "./cursor-config";
+import {
+	antigravityCommand,
+	antigravityConfigDirectory,
+	antigravityMcpFile,
+	antigravityStatus,
+	setupAntigravity,
+} from "./antigravity-config";
+import { laneChildEnv } from "./lane-child-env";
 import { devinConfigDirectory, setupDevin } from "./devin-config";
 import {
 	opencodeConfigFile,
@@ -75,6 +84,7 @@ Usage:
   tedix setup agents --claude        Set up Claude Code only
   tedix setup agents --devin --yes   Merge Devin hooks and MCP config (no login)
   tedix setup agents --opencode --yes Add the Tedix plugin to OpenCode (no login)
+  tedix setup agents --antigravity --yes Add Tedix MCP and hooks to Antigravity (no login)
   tedix setup agents --cursor --yes  Add the Tedix MCP server and hooks to Cursor (no login)
   tedix setup agents --all --yes     Require both hosts; skip Tedix's prompt
   tedix setup agents --status        Report installed, login, hook, and read steps
@@ -89,7 +99,7 @@ Usage:
   tedix setup agents --sign-ins --json Print this Mac's Tedix sign-ins per agent
                                      (--files-only skips the Keychain)
   tedix setup agents --remove --codex Remove Tedix from one agent (also --claude,
-                                     --cursor, --devin, --opencode) so it can be connected fresh
+                                     --cursor, --antigravity, --devin, --opencode) so it can be connected fresh
 
 The host plugin bundles Tedix skills and a remote MCP connection. The copy the
 Tedix Mac app installs also adds lifecycle hooks that run "tedix hooks <name>"
@@ -899,6 +909,65 @@ function verifyCursor(): string | undefined {
 	return read.account;
 }
 
+function verifyAntigravity(): string | undefined {
+	const binary = antigravityCommand();
+	if (!binary)
+		throw new Error("Antigravity CLI not found; install agy, then check again");
+	const result = spawnSync(
+		binary,
+		[
+			"-p",
+			"Call the Tedix get_profile tool once to check the Tedix sign-in, using the tool name loaded in this session. Do not use other tools, change anything, or request consent. Stop after that read.",
+			"--model",
+			localExecutorModels.antigravity,
+			"--output-format",
+			"stream-json",
+		],
+		{
+			cwd: homedir(),
+			env: laneChildEnv(),
+			encoding: "utf8",
+			timeout: 120_000,
+			stdio: ["ignore", "pipe", "pipe"],
+		},
+	);
+	let account: string | undefined;
+	let success = false;
+	for (const line of (result.stdout ?? "").split(/\r?\n/)) {
+		try {
+			const event = JSON.parse(line);
+			if (event.event === "result")
+				success = event.result?.status === "SUCCESS";
+			if (
+				event.event === "step_update" &&
+				event.step_update?.step_type === "tool"
+			) {
+				const info = event.step_update.tool_info;
+				if (
+					info &&
+					!info.error &&
+					JSON.stringify(info).includes("get_profile")
+				) {
+					const payload =
+						typeof info.output === "string"
+							? JSON.parse(info.output)
+							: info.output;
+					const output = asRecord(payload);
+					account ??=
+						profileAccount(output?.structuredContent) ??
+						profileAccount(output?.content) ??
+						profileAccount(payload);
+				}
+			}
+		} catch {}
+	}
+	if (result.status !== 0 || !success || !account)
+		throw new Error(
+			"Antigravity could not read your Tedix profile. Open Antigravity and connect Tedix in MCP settings, then check again.",
+		);
+	return account;
+}
+
 export async function runAgentHostSetup(
 	args: string[],
 	run: HostCommandRunner = runHostCommand,
@@ -911,7 +980,7 @@ export async function runAgentHostSetup(
 			args.length !== 2 + Number(args.includes("--yes"))
 		)
 			throw new Error(
-				"Use --remove with exactly one of --codex, --claude, --cursor, --devin or --opencode.",
+				"Use --remove with exactly one of --codex, --claude, --cursor, --antigravity, --devin or --opencode.",
 			);
 		const host = hosts[0]!;
 		if (
@@ -941,6 +1010,7 @@ export async function runAgentHostSetup(
 			"--codex",
 			"--claude",
 			"--cursor",
+			"--antigravity",
 			"--devin",
 			"--opencode",
 		]);
@@ -970,7 +1040,7 @@ export async function runAgentHostSetup(
 		const hosts = REMOVABLE_HOSTS.filter((host) => args.includes(`--${host}`));
 		if (hosts.length !== 1 || args.length !== 2 || new Set(args).size !== 2)
 			throw new Error(
-				"Use --verify with exactly one of --codex, --claude, --cursor, --devin or --opencode.",
+				"Use --verify with exactly one of --codex, --claude, --cursor, --antigravity, --devin or --opencode.",
 			);
 		const host = hosts[0]!;
 		let account: string | undefined;
@@ -985,6 +1055,7 @@ export async function runAgentHostSetup(
 					`Could not read the Tedix profile for ${host}. Check its Tedix sign-in inside the agent.`,
 				);
 		} else if (host === "cursor") account = verifyCursor();
+		else if (host === "antigravity") account = verifyAntigravity();
 		else account = await verifyHost(host, run);
 		console.log(
 			`${host}: a Tedix profile read succeeded inside the tool${account ? `, as ${account}` : ""}.`,
@@ -995,6 +1066,7 @@ export async function runAgentHostSetup(
 		args.includes("--status") &&
 		!args.includes("--devin") &&
 		!args.includes("--cursor") &&
+		!args.includes("--antigravity") &&
 		!args.includes("--opencode")
 	) {
 		const json = args.includes("--json");
@@ -1018,7 +1090,12 @@ export async function runAgentHostSetup(
 						hosts: [
 							...hosts,
 							...(!options.hosts.length
-								? [devinStatus(), cursorStatus(), opencodeStatus()]
+								? [
+										devinStatus(),
+										cursorStatus(),
+										antigravityStatus(),
+										opencodeStatus(),
+									]
 								: []),
 						],
 					},
@@ -1053,6 +1130,12 @@ export async function runAgentHostSetup(
 					`cursor: Tedix MCP ${cursor.installed ? "configured" : "absent; run tedix setup agents --cursor --yes"}${cursor.version ? `; agent ${cursor.version}` : ""}; Connect OAuth: check Cursor's MCP settings.`,
 				);
 			if (cursor.problem) console.error(cursor.problem);
+			const antigravity = antigravityStatus();
+			if (antigravity.found)
+				console.log(
+					`antigravity: Tedix MCP ${antigravity.installed ? "configured" : "absent; run tedix setup agents --antigravity --yes"}${antigravity.version ? `; agy ${antigravity.version}` : ""}; sign-in: check Antigravity's MCP settings.`,
+				);
+			if (antigravity.problem) console.error(antigravity.problem);
 		}
 		return 0;
 	}
@@ -1088,6 +1171,41 @@ export async function runAgentHostSetup(
 		const { configPath, backup } = await setupOpencode();
 		console.log(
 			`OpenCode configured in ${configPath}${backup ? `; previous settings saved as ${backup}` : ""}. Sign in with opencode mcp auth tedix, then start a new OpenCode session.`,
+		);
+		return 0;
+	}
+	if (args.includes("--antigravity")) {
+		if (
+			new Set(args).size !== args.length ||
+			args.some(
+				(arg) =>
+					!["--antigravity", "--yes", "--dry-run", "--status"].includes(arg),
+			) ||
+			(args.includes("--status") && args.includes("--yes"))
+		)
+			throw new Error(
+				"Use --antigravity with --yes, --dry-run or --status only",
+			);
+		if (args.includes("--status")) {
+			const status = antigravityStatus();
+			console.log(
+				`antigravity: ${status.found ? "found" : "not found"}; Tedix MCP ${status.installed ? "configured" : "absent"}${status.version ? `; agent ${status.version}` : ""}.`,
+			);
+			if (status.problem) console.error(status.problem);
+			return 0;
+		}
+		console.log(
+			`Antigravity: write the Tedix MCP server and lifecycle hooks into ${antigravityMcpFile()} and ${join(antigravityConfigDirectory(), "hooks.json")}; the previous files are backed up first.`,
+		);
+		if (args.includes("--dry-run")) return 0;
+		if (
+			!args.includes("--yes") &&
+			!(await (confirm ?? promptForConsent)("Add Tedix to Antigravity? [Y/n] "))
+		)
+			return 0;
+		const { mcpPath, backups } = setupAntigravity();
+		console.log(
+			`Antigravity configured in ${mcpPath}${backups.length ? `; previous settings saved as ${backups.join(", ")}` : ""}. Sign in to Tedix from Antigravity's MCP settings, then start a new Antigravity session.`,
 		);
 		return 0;
 	}

@@ -275,6 +275,7 @@ const TOOL_NAMES: Record<string, string> = {
 	claude: "Claude",
 	codex: "Codex",
 	cursor: "Cursor",
+	antigravity: "Antigravity",
 	devin: "Devin",
 	opencode: "OpenCode",
 };

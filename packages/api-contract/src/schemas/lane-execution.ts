@@ -24,6 +24,7 @@ export const LaneExecutorSchema = z
 				"codex",
 				"claude",
 				"cursor",
+				"antigravity",
 				"opencode",
 				"devin",
 				"thread-host",

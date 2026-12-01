@@ -51,6 +51,7 @@ function makeState(patch: {
 				chatgpt: false,
 				claude: false,
 				cursor: false,
+				antigravity: false,
 				devin: false,
 				opencode: false,
 			},

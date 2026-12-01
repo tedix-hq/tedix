@@ -25,6 +25,7 @@ export const AttentionCardSchema = z.strictObject({
 			"local_claude",
 			"local_codex",
 			"local_cursor",
+			"local_antigravity",
 			"local_devin",
 			"cloud_tedi",
 			"factory",

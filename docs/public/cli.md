@@ -153,7 +153,7 @@ somewhere else, for example `~/Developer`.
 
 The supervisor also runs your runners: the processes on this machine that
 pick up accepted Work for one executor in one workspace each (Codex, Claude
-Code, Cursor, OpenCode, Devin or a tedi) and carry it out. `tedix lane serve --install` no longer
+Code, Cursor, Antigravity, OpenCode, Devin or a tedi) and carry it out. `tedix lane serve --install` no longer
 creates a background service of its own; it adds the runner to
 `~/.tedix/supervisor-runners.json`, and the supervisor starts it within a
 minute, restarts it when it exits (waiting a minute, then longer after
@@ -292,7 +292,7 @@ points to a local checkout, update that checkout yourself first; setup keeps
 its source and does not switch or delete it.
 
 To take Tedix out of one agent and connect it fresh, run
-`tedix setup agents --remove --codex` (or `--claude`, `--devin`, `--cursor`,
+`tedix setup agents --remove --codex` (or `--claude`, `--devin`, `--cursor`, `--antigravity`,
 `--opencode`).
 It ends that install's Tedix grant and refresh token on the server before
 clearing its local sign-in, plugin, marketplace, hooks and connection. Other
@@ -796,6 +796,26 @@ lifecycle hooks as Claude Code; see the
 [OpenCode plugin guide](https://github.com/tedix-hq/tedix/blob/main/plugins/tedix/docs/opencode.md).
 Tedix cannot check a read inside OpenCode from outside it: start a new OpenCode
 session and ask it about your Tedix work.
+
+## Antigravity
+
+Open **Settings > Agents** in the Tedix desktop app and connect Antigravity,
+or run `tedix setup agents --antigravity --yes`. Setup adds Tedix to
+`~/.gemini/config/mcp_config.json` and the lifecycle hooks to
+`~/.gemini/config/hooks.json`, shared by Antigravity's app, CLI and IDE.
+It preserves other servers and hooks and backs up changed files. Run
+`agy mcp list` to see the configured server. Connect Tedix in Antigravity's
+MCP settings; account sign-in and consent remain yours.
+
+`tedix setup agents --antigravity --verify` uses one Gemini model turn to
+read your Tedix profile. A configured server alone does not prove sign-in.
+Use `--dry-run` to preview setup, or `--status` to inspect configuration.
+
+Run Work with `tedix lane serve --executor antigravity`. Lanes use a Gemini
+model by default; `--model` overrides it. They create a native conversation
+before admission without a model call, then run `agy` in headless mode and
+read its result event. Antigravity exposes no scriptable remaining quota,
+so Tedix reports the budget as unknown.
 
 ## Cursor
 

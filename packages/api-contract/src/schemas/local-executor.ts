@@ -4,6 +4,7 @@ export const BuiltInLocalExecutorSchema = z.enum([
 	"codex",
 	"claude-code",
 	"cursor",
+	"antigravity",
 	"opencode",
 	"devin",
 	"thread-host",

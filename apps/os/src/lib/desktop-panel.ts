@@ -27,6 +27,7 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
 	cursor: "Cursor",
+	antigravity: "Antigravity",
 	devin: "Devin",
 	opencode: "OpenCode",
 	"thread-host": "Thread host",
@@ -36,11 +37,12 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 /** The Mac app each coding tool comes with, for its icon and app links. */
 export const TOOL_APPS: Record<
 	string,
-	"chatgpt" | "claude" | "cursor" | "devin" | "opencode"
+	"chatgpt" | "claude" | "cursor" | "antigravity" | "devin" | "opencode"
 > = {
 	codex: "chatgpt",
 	claude: "claude",
 	cursor: "cursor",
+	antigravity: "antigravity",
 	devin: "devin",
 	opencode: "opencode",
 };
@@ -105,6 +107,7 @@ export const connected = (tool: ToolRow) =>
 	(tool.account === "signed-in" ||
 		(tool.account === "unknown" &&
 			(tool.id === "cursor" ||
+				tool.id === "antigravity" ||
 				tool.id === "devin" ||
 				tool.id === "opencode"))) &&
 	tool.connection === "signed-in" &&
@@ -210,6 +213,7 @@ const APP_LINK_FOR_TOOL: Record<string, PanelLink> = {
 	claude: "claude-app",
 	chatgpt: "chatgpt-app",
 	cursor: "cursor-app",
+	antigravity: "antigravity-app",
 	devin: "devin-app",
 	opencode: "opencode-app",
 };

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { applyEdits, modify, parse } from "jsonc-parser";
 import { devinConfigDirectory } from "./devin-config";
+import { removeAntigravity } from "./antigravity-config";
 import { removeCursor } from "./cursor-config";
 import {
 	isTedixPlugin,
@@ -30,12 +31,14 @@ export type RemovableHost =
 	| "codex"
 	| "claude"
 	| "cursor"
+	| "antigravity"
 	| "devin"
 	| "opencode";
 export const REMOVABLE_HOSTS: readonly RemovableHost[] = [
 	"codex",
 	"claude",
 	"cursor",
+	"antigravity",
 	"devin",
 	"opencode",
 ];
@@ -187,6 +190,8 @@ export function removeTedix(
 ): string[] {
 	if (host === "devin") return removeFromDevin();
 	if (host === "opencode") return removeFromOpencode(env);
+	if (host === "antigravity")
+		return removeAntigravity(env).map((path) => `removed Tedix from ${path}`);
 	if (host === "cursor") {
 		const changed = removeCursor(env);
 		return changed.length ? ["removed the Tedix MCP connection and hooks"] : [];

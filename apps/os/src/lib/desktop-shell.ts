@@ -91,7 +91,13 @@ export interface SessionProject {
 	on: Record<string, boolean>;
 }
 
-export type DesktopApp = "chatgpt" | "claude" | "cursor" | "devin" | "opencode";
+export type DesktopApp =
+	| "chatgpt"
+	| "claude"
+	| "cursor"
+	| "antigravity"
+	| "devin"
+	| "opencode";
 
 export type Reach =
 	| "unchecked"
@@ -247,6 +253,7 @@ export type PanelLink =
 	| "connect-claude"
 	| "claude-app"
 	| "cursor-app"
+	| "antigravity-app"
 	| "devin-app"
 	| "opencode-app"
 	| "install-claude-code"

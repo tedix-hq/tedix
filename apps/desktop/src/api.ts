@@ -76,6 +76,7 @@ export type PanelLink =
 	| "connect-claude"
 	| "claude-app"
 	| "cursor-app"
+	| "antigravity-app"
 	| "devin-app"
 	| "opencode-app"
 	| "install-claude-code"

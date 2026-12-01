@@ -25,6 +25,7 @@ const names: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
 	cursor: "Cursor",
+	antigravity: "Antigravity",
 	opencode: "OpenCode",
 	devin: "Devin",
 	tedi: "Tedi",
