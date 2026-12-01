@@ -947,6 +947,8 @@ export async function handleMcpRequest(
 					includeHomeSurface: exposeHomeSurface,
 					callerIdentity,
 					bearerToken,
+					connectionLabel,
+					tools: cachedData.tools,
 					delegatedTediTaskId:
 						callerIdentity?.authType === "service" && callerIdentity.skillRunId
 							? (request.headers.get("X-Tedix-Workflow-Tedi-Task-Id") ??

@@ -36,8 +36,10 @@ import { resolveInputRequestsDeterministic } from "@tedix/mcp-shared/elicitation
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
 	MCP_MODERN_PROTOCOL_VERSION,
+	MCP_TASKS_EXTENSION,
 	readInputRequiredResult,
 } from "@tedix/mcp-shared/protocol";
+import * as z from "zod";
 import {
 	type GoogleMcpStage,
 	googleMcpStageFromRequestBody,
@@ -73,6 +75,13 @@ export interface UpstreamToolCall {
 	modernOnly: boolean;
 	signal: AbortSignal;
 	timeoutMs: number;
+	/**
+	 * Whether the downstream caller opted into the Tasks extension
+	 * (`io.modelcontextprotocol/tasks`). When true, the tasks extension is
+	 * declared toward the upstream on the modern era so a task-capable
+	 * upstream may answer `tools/call` with CreateTaskResult.
+	 */
+	clientSupportsTasks?: boolean;
 	/** Recheck connection policy after an upstream pause, before any replay. */
 	reauthorize?: () => Promise<{ status: number; error: string } | undefined>;
 	/** Internal only: constructed from an owner-reviewed immutable profile. */
@@ -248,8 +257,16 @@ function newClient(): Client {
 	});
 }
 
+/** The transport-only slice shared by tools/call and tasks/* calls. */
+interface UpstreamCallTarget {
+	url: string;
+	fetcher: typeof globalThis.fetch;
+	headers: Record<string, string>;
+	signal: AbortSignal;
+}
+
 function upstreamTransport(
-	call: UpstreamToolCall,
+	call: UpstreamCallTarget,
 ): StreamableHTTPClientTransport {
 	// A 2025-era upstream may pin its session to a backend with a cookie.
 	let cookie: string | undefined;
@@ -287,6 +304,39 @@ function isProbeOutage(error: unknown): boolean {
 		error instanceof SdkError &&
 		error.code === SdkErrorCode.EraNegotiationFailed
 	);
+}
+
+/**
+ * Open one negotiated client connection to an upstream. Uses the remembered
+ * era (or the first-party modern seed) when present; many 2025-era servers
+ * answer the unknown `server/discover` probe with a 5xx or drop the
+ * connection, so that probe outage runs the plain initialize handshake once
+ * on a fresh connection. 401/403 on the probe stays an auth failure. Only
+ * verdicts from a successful connect are remembered.
+ */
+async function connectUpstreamClient(
+	call: UpstreamCallTarget & { modernOnly: boolean },
+	requestOptions: { signal: AbortSignal; timeout: number },
+	key: string,
+): Promise<Client> {
+	const prior = call.modernOnly ? FIRST_PARTY_MODERN : rememberedEra(key);
+	let client = newClient();
+	try {
+		await client.connect(upstreamTransport(call), {
+			...requestOptions,
+			...(prior ? { prior } : {}),
+		});
+	} catch (error) {
+		if (prior || call.signal.aborted || !isProbeOutage(error)) throw error;
+		await client.close().catch(() => {});
+		client = newClient();
+		await client.connect(upstreamTransport(call), {
+			...requestOptions,
+			prior: { kind: "legacy" },
+		});
+	}
+	if (!call.modernOnly) rememberEra(key, client);
+	return client;
 }
 
 export async function callUpstreamMcpTool(
@@ -444,39 +494,29 @@ async function callUpstreamMcpToolOnce(
 	}
 	const key = eraKey(call.url);
 	const requestOptions = { signal: call.signal, timeout: call.timeoutMs };
-	const prior = call.modernOnly ? FIRST_PARTY_MODERN : rememberedEra(key);
-	let client = newClient();
 	let stage: "connect" | "call" = "connect";
+	let client: Client | undefined;
 	try {
-		try {
-			await client.connect(upstreamTransport(call), {
-				...requestOptions,
-				...(prior ? { prior } : {}),
-			});
-		} catch (error) {
-			// Many 2025-era servers answer the unknown `server/discover` probe
-			// with a 5xx or drop the connection. Treat that probe outage as a
-			// legacy signal and run the plain initialize handshake once on a
-			// fresh connection; its verdict is cached only if it succeeds.
-			// 401/403 on the probe stay auth failures.
-			if (prior || call.signal.aborted || !isProbeOutage(error)) throw error;
-			await client.close().catch(() => {});
-			client = newClient();
-			await client.connect(upstreamTransport(call), {
-				...requestOptions,
-				prior: { kind: "legacy" },
-			});
-		}
-		if (!call.modernOnly) rememberEra(key, client);
+		client = await connectUpstreamClient(call, requestOptions, key);
+		const connected = client;
 		stage = "call";
-		const modern = client.getProtocolEra() === "modern";
+		const modern = connected.getProtocolEra() === "modern";
 		const era: UpstreamProtocolEra = modern
 			? "modern_2026"
 			: "legacy_streamable_2025";
 		const meta = modern
 			? {
 					...call.modernMeta,
-					[MCP_CLIENT_CAPABILITIES_META_KEY]: MODERN_CLIENT_CAPABILITIES,
+					[MCP_CLIENT_CAPABILITIES_META_KEY]: call.clientSupportsTasks
+						? {
+								...MODERN_CLIENT_CAPABILITIES,
+								// Declare the Tasks extension toward the upstream only when
+								// the downstream caller opted in — a conformant upstream
+								// must not emit CreateTaskResult to a caller that cannot
+								// poll it.
+								extensions: { [MCP_TASKS_EXTENSION]: {} },
+							}
+						: MODERN_CLIENT_CAPABILITIES,
 				}
 			: call.legacyMeta;
 		let toolDefinition: Tool = {
@@ -496,7 +536,7 @@ async function callUpstreamMcpToolOnce(
 					throw new IdentityProbeRejected();
 				let probeResult: unknown;
 				try {
-					probeResult = await client.callTool(
+					probeResult = await connected.callTool(
 						{ name: profile.operation, arguments: {} },
 						{
 							...requestOptions,
@@ -526,7 +566,7 @@ async function callUpstreamMcpToolOnce(
 				if (!(await call.identityProbe.revalidate().catch(() => false)))
 					throw new IdentityProbeRejected();
 			}
-			return client.callTool(
+			return connected.callTool(
 				{
 					name: call.toolName,
 					arguments: call.args,
@@ -654,14 +694,14 @@ async function callUpstreamMcpToolOnce(
 		}
 		return upstreamFailure(stage, error, call);
 	} finally {
-		await client.close().catch(() => {});
+		await client?.close().catch(() => {});
 	}
 }
 
 function upstreamFailure(
 	stage: "connect" | "call",
 	error: unknown,
-	call: UpstreamToolCall,
+	call: UpstreamCallTarget & { timeoutMs: number },
 ): UpstreamToolOutcome & { ok: false } {
 	if (
 		call.signal.aborted ||
@@ -706,4 +746,104 @@ function upstreamFailure(
 	}
 	const message = error instanceof Error ? error.message : String(error);
 	return { ok: false, status: 502, error: `MCP proxy failed: ${message}` };
+}
+
+// =============================================================================
+// UPSTREAM MCP TASKS
+// A `tools/call` may answer with CreateTaskResult instead of a result. The
+// caller polls the gateway's task id; each poll is proxied to the upstream
+// under a freshly re-resolved credential (see ./upstream-task).
+// =============================================================================
+
+export interface UpstreamTaskCall {
+	url: string;
+	fetcher: typeof globalThis.fetch;
+	headers: Record<string, string>;
+	/** First-party binding that always serves the modern revision. */
+	modernOnly: boolean;
+	signal: AbortSignal;
+	timeoutMs: number;
+}
+
+export type UpstreamTaskMethod = "tasks/get" | "tasks/update" | "tasks/cancel";
+
+export type UpstreamTaskOutcome =
+	| {
+			ok: true;
+			era: UpstreamProtocolEra;
+			/** Raw task result; dialects are mapped by the caller. */
+			result: Record<string, unknown>;
+	  }
+	| {
+			ok: false;
+			status: number;
+			error: string;
+			/** Upstream JSON-RPC error code, when one was returned. */
+			errorCode?: number;
+			errorData?: unknown;
+	  };
+
+// Task state arrives in more than one dialect (the 2025-11-25 wire vocabulary
+// and the Tedix tasks/get envelope), so accept any object and map fields at
+// the caller.
+const LOOSE_RESULT_SCHEMA = z.looseObject({});
+
+/**
+ * One proxied `tasks/get|update|cancel` against an upstream MCP server, on a
+ * freshly negotiated connection through the same era machinery as
+ * `tools/call`. The Tasks extension is declared in client capabilities so the
+ * upstream treats the poll as task-aware.
+ */
+export async function callUpstreamMcpTask(
+	call: UpstreamTaskCall,
+	method: UpstreamTaskMethod,
+	params: Record<string, unknown>,
+): Promise<UpstreamTaskOutcome> {
+	const key = eraKey(call.url);
+	const requestOptions = { signal: call.signal, timeout: call.timeoutMs };
+	let client: Client | undefined;
+	try {
+		client = await connectUpstreamClient(call, requestOptions, key);
+		const era: UpstreamProtocolEra =
+			client.getProtocolEra() === "modern"
+				? "modern_2026"
+				: "legacy_streamable_2025";
+		const existingMeta =
+			params._meta && typeof params._meta === "object"
+				? (params._meta as Record<string, unknown>)
+				: {};
+		const result = (await client.request(
+			{
+				method,
+				params: {
+					...params,
+					_meta: {
+						...existingMeta,
+						[MCP_CLIENT_CAPABILITIES_META_KEY]: {
+							extensions: { [MCP_TASKS_EXTENSION]: {} },
+						},
+					},
+				},
+			},
+			LOOSE_RESULT_SCHEMA,
+			requestOptions,
+		)) as Record<string, unknown>;
+		return { ok: true, era, result };
+	} catch (error) {
+		// A JSON-RPC error answering tasks/* says nothing about the era.
+		if (!(error instanceof ProtocolError)) upstreamEras.delete(key);
+		if (error instanceof ProtocolError) {
+			return {
+				ok: false,
+				status: 502,
+				error: error.message || "Upstream MCP task request failed",
+				errorCode: error.code,
+				errorData: error.data,
+			};
+		}
+		const failure = upstreamFailure("call", error, call);
+		return { ok: false, status: failure.status, error: failure.error };
+	} finally {
+		await client?.close().catch(() => {});
+	}
 }

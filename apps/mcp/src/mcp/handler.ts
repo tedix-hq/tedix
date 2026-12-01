@@ -51,6 +51,7 @@ import {
 	OS_GADGET_RUN_ENDPOINT,
 	type OsGadgetTaskMarker,
 } from "./os-gadget-task";
+import type { UpstreamTaskMarker } from "./upstream-task";
 import type { McpApp } from "./types";
 import { buildQueryString } from "./utils/query-params";
 import { materializeRestRoute, RestRouteInputError } from "./utils/rest-route";
@@ -263,6 +264,8 @@ export interface RpcToolResult {
 	providerConfirmation?: string;
 	/** Internal-only marker rewritten to a protocol-native MCP Task result. */
 	osGadgetTask?: OsGadgetTaskMarker;
+	/** Internal-only marker for a proxied upstream CreateTaskResult. */
+	upstreamTask?: UpstreamTaskMarker;
 	/** Trusted first-party observation accepted at the Docs service-binding boundary. */
 	readObservation?: DocsFileObservationReceipt;
 	/** Host-generated only; a pinned credential lookup failed before execution. */

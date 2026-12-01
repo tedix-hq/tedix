@@ -103,6 +103,7 @@ import {
 	OS_GADGET_RUN_ENDPOINT,
 	OS_GADGET_TASK_PREFIX,
 } from "./os-gadget-task";
+import { UPSTREAM_TASK_PREFIX } from "./upstream-task";
 import type { AppTool, ServerContext } from "./server-context";
 import {
 	buildEnrichmentRequest,
@@ -1452,6 +1453,21 @@ async function executeWithHandler(
 			}
 			return task;
 		})();
+		// Proxied upstream CreateTaskResult: handler-mcp-transport persists the
+		// gateway→upstream routing row and returns the internal marker beside
+		// (never inside) the result data, like the gadget marker above.
+		const upstreamTaskMarker = (() => {
+			if (
+				isErrorResult ||
+				executionId ||
+				clientSupportsTasks !== true ||
+				!result.upstreamTask ||
+				!result.upstreamTask.taskId.startsWith(UPSTREAM_TASK_PREFIX)
+			) {
+				return null;
+			}
+			return result.upstreamTask;
+		})();
 
 		const outputTemplate =
 			agent.toolOutputTemplates.get(tool.toolId) ??
@@ -1563,12 +1579,16 @@ async function executeWithHandler(
 				...(collectionRead
 					? { [READ_COLLECTION_META_KEY]: collectionRead }
 					: {}),
-				...(graphTaskMarker || aggregateTediTaskMarker || osGadgetTaskMarker
+				...(graphTaskMarker ||
+				aggregateTediTaskMarker ||
+				osGadgetTaskMarker ||
+				upstreamTaskMarker
 					? {
 							"tedix/genericTask":
 								graphTaskMarker ??
 								aggregateTediTaskMarker ??
-								osGadgetTaskMarker,
+								osGadgetTaskMarker ??
+								upstreamTaskMarker,
 						}
 					: {}),
 				ui: {

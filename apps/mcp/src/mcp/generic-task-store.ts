@@ -269,7 +269,9 @@ export async function readGenericTaskInputSnapshot(
 	env: CoreStoreEnv,
 	taskId: string,
 	orgId: string,
-	options: { preferReplica?: boolean } = { preferReplica: true },
+	options: { preferReplica?: boolean; subjectUserId?: string } = {
+		preferReplica: true,
+	},
 ): Promise<Record<string, unknown> | null> {
 	// The routing row is written once at task creation, so a replica's copy is
 	// current. A replica that has not seen it yet falls back to the primary.
@@ -279,9 +281,16 @@ export async function readGenericTaskInputSnapshot(
 		: coreDb(env);
 	const rows = await selectOrgTaskRows(db, taskId, orgId);
 	const row = rows.length === 1 ? rows[0] : undefined;
-	if (!row)
-		return useReplica
-			? readGenericTaskInputSnapshot(env, taskId, orgId, {})
+	// A user-owned row another subject names is indistinguishable from
+	// not-found — the replica fallback is only for a missing row.
+	if (
+		!row ||
+		(row.subjectUserId !== null && row.subjectUserId !== options.subjectUserId)
+	)
+		return !row && useReplica
+			? readGenericTaskInputSnapshot(env, taskId, orgId, {
+					subjectUserId: options.subjectUserId,
+				})
 			: null;
 	const snapshot = row.inputRequests as Record<string, unknown> | null;
 	const input = snapshot?.input;

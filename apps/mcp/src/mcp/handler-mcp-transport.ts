@@ -33,7 +33,6 @@ import {
 	actingMemberSubject,
 	normalizeCallerIdentity,
 } from "./caller-identity";
-import { mcpPlatformHosts } from "../platform-hosts";
 import { getByPath, redactByPath } from "./handlers/path-utils";
 import {
 	classifyUpstreamProtocolCaller,
@@ -62,6 +61,11 @@ import {
 	type ResolvedOrgToolGateway,
 	resolveOrgToolGateway,
 } from "./tool-gateway";
+import { resolveServiceBinding } from "./service-binding";
+import {
+	linkUpstreamTask,
+	readUpstreamCreateTaskResult,
+} from "./upstream-task";
 import type { ToolExecutionContext, RpcToolResult } from "./handler";
 import {
 	TEDIX_KERNEL_RUN_META_KEY,
@@ -123,27 +127,7 @@ async function verifiedDocsReadObservation(input: {
 	return receipt;
 }
 
-export function resolveServiceBinding(
-	mcpServerUrl: string,
-	env: CloudflareEnv,
-): Fetcher | null {
-	try {
-		const host = new URL(mcpServerUrl).hostname;
-		if (getTedixManagedTediHost(mcpServerUrl) && env.TEDI_SERVICE) {
-			return env.TEDI_SERVICE;
-		}
-		const hosts = mcpPlatformHosts(env);
-		if (host === hosts.siteBuilderHostname && env.CMS) {
-			return env.CMS;
-		}
-		if (hosts.docsAdminHostnames.includes(host) && env.DOCS) {
-			return env.DOCS;
-		}
-	} catch {
-		/* invalid URL */
-	}
-	return null;
-}
+export { resolveServiceBinding };
 
 export async function executeMcpTransport(
 	input: Record<string, unknown>,
@@ -915,6 +899,7 @@ export async function executeMcpTransport(
 			fetcher,
 			headers,
 			toolName: mcpToolName,
+			clientSupportsTasks: ctx.clientSupportsTasks === true,
 			...(ctx.expectedPolicyProbe &&
 			probeCredential &&
 			ctx.env.PLATFORM_SERVICE_TOKEN
@@ -1083,6 +1068,60 @@ export async function executeMcpTransport(
 				status: 428,
 			};
 		}
+		// Upstream MCP Tasks (2026-07-28): a task-capable upstream may answer
+		// tools/call with CreateTaskResult. The caller gets a gateway-owned
+		// `upstream-<uuid>` task id; the aggregate tasks/* surface maps it back
+		// to the upstream id and re-checks this call's credential owner on every
+		// poll. Without client opt-in — or on a legacy-era upstream, whose
+		// protocol revision has no tasks/* vocabulary to poll with — the
+		// upstream's task record surfaces as plain data below.
+		const upstreamCreated = readUpstreamCreateTaskResult(rpcResult.result);
+		if (
+			upstreamCreated &&
+			ctx.clientSupportsTasks === true &&
+			upstreamProtocol === "modern_2026"
+		) {
+			const organizationId =
+				ctx.callerIdentity?.organizationId ?? ctx.app.organizationId;
+			if (organizationId) {
+				const meta = (rpcResult.result as Record<string, unknown> | undefined)
+					?._meta as Record<string, unknown> | undefined;
+				const usage = meta?.usage as { totalTokens?: number } | undefined;
+				const linked = await linkUpstreamTask({
+					env: ctx.env,
+					appId: ctx.app?.id ?? ctx.appId,
+					organizationId,
+					toolId: ctx.toolId,
+					requestId: ctx.requestId,
+					url: mcpServerUrl,
+					created: upstreamCreated,
+					authKind: toolGateway
+						? "gateway"
+						: serviceBinding
+							? "service"
+							: managedMcpUrl
+								? "managed"
+								: config.auth?.type === "connection"
+									? "connection"
+									: config.auth?.type === "header"
+										? "static"
+										: "none",
+					connectionLabel: forwardLabel,
+					credentialOwner: forwardedCredential?.selectedCredential,
+					callerIdentity: ctx.callerIdentity,
+				});
+				if (linked.task) {
+					return {
+						data: linked.data,
+						status: 200,
+						upstreamTask: linked.task,
+						tokensUsed: usage?.totalTokens,
+						...(credentialReceipt ? { credentialReceipt } : {}),
+					};
+				}
+			}
+		}
+
 		// Transform MCP content array to our result format
 		const content = Array.isArray(rpcResult.result?.content)
 			? rpcResult.result.content

@@ -57,6 +57,13 @@ import {
 	requireTaskApprovalAnswer,
 	submitTaskApprovalAnswer,
 } from "./task-approval-answer";
+import {
+	cancelUpstreamTask,
+	getUpstreamTaskState,
+	isUpstreamTaskId,
+	updateUpstreamTaskInput,
+	type UpstreamTaskToolDescriptor,
+} from "./upstream-task";
 
 const TEDI_TASK_PREFIX = "tedi:";
 const GRAPH_GDS_TASK_PREFIX = "graph-gds-";
@@ -360,6 +367,10 @@ export interface BuildAggregateTaskHandlersInput extends BuildHomeTaskHandlersIn
 	includeHomeSurface?: boolean;
 	callerIdentity?: CallerIdentity;
 	bearerToken?: string;
+	connectionLabel?: string;
+	/** Loaded tools for this surface — `upstream-` task polls rebuild auth
+	 * from the owning tool row's config. */
+	tools?: ReadonlyArray<UpstreamTaskToolDescriptor>;
 	/** Exact task receipt carried by the trusted skill-runtime bridge after its
 	 * own run_tedi_turn call. External ingress strips this header. */
 	delegatedTediTaskId?: string;
@@ -372,7 +383,10 @@ export function hasAggregateTaskCapableTool(
 		(tool) =>
 			tool.config?._asyncTask === true ||
 			tool.config?.endpoint === "memoryGraph/graph/maintenance" ||
-			tool.config?.endpoint === OS_GADGET_RUN_ENDPOINT,
+			tool.config?.endpoint === OS_GADGET_RUN_ENDPOINT ||
+			// An upstream MCP server may answer tools/call with CreateTaskResult;
+			// the gateway then serves its `upstream-<uuid>` id through tasks/*.
+			tool.config?.transport === "mcp",
 	);
 }
 
@@ -470,6 +484,18 @@ export function buildAggregateTaskHandlers(
 		);
 	}
 
+	function upstreamTaskInput() {
+		return {
+			env,
+			organizationId,
+			appId,
+			callerIdentity: input.callerIdentity,
+			bearerToken: input.bearerToken,
+			connectionLabel: input.connectionLabel,
+			tools: input.tools,
+		};
+	}
+
 	return {
 		async get({ taskId }) {
 			if (isGenericTaskId(taskId)) {
@@ -480,6 +506,13 @@ export function buildAggregateTaskHandlers(
 					input.callerIdentity?.userId,
 					{ preferReplica: true },
 				);
+			}
+			if (isUpstreamTaskId(taskId)) {
+				// Proxied upstream task: routing row from the mcp_tasks store,
+				// authoritative state resolved live from the upstream after
+				// re-checking the caller's access (org + subject boundary, then
+				// the credential leg the create call used).
+				return getUpstreamTaskState(upstreamTaskInput(), taskId);
 			}
 			if (isOsGadgetTaskId(taskId)) {
 				// Governed gadget execution: routing triple from the store row,
@@ -532,6 +565,13 @@ export function buildAggregateTaskHandlers(
 
 		async update(updateInput) {
 			const { taskId } = updateInput;
+			if (isUpstreamTaskId(taskId)) {
+				return updateUpstreamTaskInput(
+					upstreamTaskInput(),
+					taskId,
+					updateInput.inputResponses,
+				);
+			}
 			if (isGenericTaskId(taskId)) {
 				await updateGenericTaskInput(
 					env,
@@ -587,6 +627,9 @@ export function buildAggregateTaskHandlers(
 		},
 
 		async cancel({ taskId }) {
+			if (isUpstreamTaskId(taskId)) {
+				return cancelUpstreamTask(upstreamTaskInput(), taskId);
+			}
 			if (isGenericTaskId(taskId)) {
 				const state = await cancelGenericTask(
 					env,
