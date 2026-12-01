@@ -170,6 +170,46 @@ function resultMeta(results: CatalogSearchResult): Record<string, unknown> {
 }
 
 describe("Code Mode catalog (discover.*) annotations + outputSchema", () => {
+	it("offers flow.run only when a workflow runner is available", async () => {
+		const ctx = {
+			...buildLargeServerCtx(0),
+			connectionAppSlug: "connect",
+		};
+		const withoutRunner = buildCatalogProvider(ctx, undefined);
+		const search = { namespace: "flow" };
+		const results = (await runSearch(withoutRunner, "", 10, search)).results;
+		expect(results.map((row) => row.callable)).toContain("flow.status");
+		expect(results.map((row) => row.callable)).not.toContain("flow.run");
+		await expect(
+			executeCatalogOperation(
+				ctx,
+				{ transport: "catalog", endpoint: "catalog/describe" },
+				{ callable: "flow.run" },
+			),
+		).rejects.toThrow(/flow\.run/);
+
+		const toolId = "operator__run_skill_workflow";
+		ctx.loadedTools.set(
+			toolId,
+			tool({
+				toolId,
+				config: { transport: "rpc", endpoint: "skills/runWorkflow" },
+			}),
+		);
+		const withRunner = buildCatalogProvider(
+			{
+				...ctx,
+				callerIdentity: { authType: "oauth", scopes: ["mcp:skills.write"] },
+			},
+			undefined,
+		);
+		expect(
+			(await runSearch(withRunner, "", 10, search)).results.map(
+				(row) => row.callable,
+			),
+		).toContain("flow.run");
+	});
+
 	it("exposes app operation discovery and invocation schemas through Code Mode", async () => {
 		const ctx = buildLargeServerCtx(0);
 		for (const definition of PLATFORM_OPERATOR_TOOL_DEFINITIONS.filter((row) =>

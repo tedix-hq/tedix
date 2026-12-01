@@ -751,18 +751,20 @@ export function buildCatalogProvider(
 			createCatalogToolEntry(CODEMODE_NAMESPACE, toolName, meta),
 		]),
 	);
-	catalog[FLOW_NAMESPACE] = Object.fromEntries(
-		Object.entries(FLOW_CATALOG_TOOLS).map(([toolName, meta]) => [
-			toolName,
-			createCatalogToolEntry(FLOW_NAMESPACE, toolName, meta),
-		]),
-	);
-
 	const runners = Object.keys(catalog).filter(
 		(namespace) =>
 			catalog[namespace]?.run_skill_workflow &&
 			catalog[namespace]?.run_skill_workflow.authorized !== false,
 	);
+	catalog[FLOW_NAMESPACE] = Object.fromEntries(
+		Object.entries(FLOW_CATALOG_TOOLS)
+			.filter(([toolName]) => toolName !== "run" || runners.length > 0)
+			.map(([toolName, meta]) => [
+				toolName,
+				createCatalogToolEntry(FLOW_NAMESPACE, toolName, meta),
+			]),
+	);
+
 	const dependencies = {
 		record: Boolean(
 			catalog.skills?.record_skills &&
