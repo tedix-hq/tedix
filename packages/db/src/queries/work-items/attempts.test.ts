@@ -111,12 +111,16 @@ describe("latest Work Attempt summaries", () => {
 						orgId: "org",
 						workItemIds: [IDS.workItemId],
 						includeDelivery: true,
+						includeFirstStart: true,
 					});
 				expect((await query()).get(IDS.workItemId)?.delivery).toEqual({
 					landedAt,
 					verifiedAt: null,
 					remaining: "Measure production scan counts",
 				});
+				expect((await query()).get(IDS.workItemId)?.firstAttemptStartedAt).toBe(
+					NOW,
+				);
 				await exec(`
 			INSERT INTO work_attempts
 				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)

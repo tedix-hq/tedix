@@ -1886,7 +1886,12 @@ function deliverySummaryColumns(db: DbQueryClient) {
 
 export async function listLatestWorkAttemptSummaries(
 	db: DbQueryClient,
-	params: { orgId: string; workItemIds: string[]; includeDelivery?: boolean },
+	params: {
+		orgId: string;
+		workItemIds: string[];
+		includeDelivery?: boolean;
+		includeFirstStart?: boolean;
+	},
 ) {
 	const summaries = new Map<
 		string,
@@ -1896,6 +1901,7 @@ export async function listLatestWorkAttemptSummaries(
 			outcome: WorkAttemptOutcome | null;
 			finishedAt: string | null;
 			workItemVersion: number | null;
+			firstAttemptStartedAt?: string | null;
 			delivery?: {
 				landedAt: string | null;
 				verifiedAt: string | null;
@@ -1908,6 +1914,20 @@ export async function listLatestWorkAttemptSummaries(
 		: undefined;
 	const ids = [...new Set(params.workItemIds)];
 	const workAttempts = coreTable(db, d1WorkAttempts);
+	const firstAttempt = alias(workAttempts, "first_attempt");
+	const firstStart = params.includeFirstStart
+		? db
+				.select({ startedAt: firstAttempt.startedAt })
+				.from(firstAttempt)
+				.where(
+					and(
+						eq(firstAttempt.orgId, workAttempts.orgId),
+						eq(firstAttempt.workItemId, workAttempts.workItemId),
+					),
+				)
+				.orderBy(asc(firstAttempt.attemptNumber))
+				.limit(1)
+		: undefined;
 	// Postgres binds the whole ID set in one pass; D1 keeps 50 per VALUES list.
 	const chunk = coreStore(db) === "postgres" ? Math.max(ids.length, 1) : 50;
 	for (let offset = 0; offset < ids.length; offset += chunk) {
@@ -1940,6 +1960,13 @@ export async function listLatestWorkAttemptSummaries(
 				outcome: workAttempts.outcome,
 				finishedAt: workAttempts.finishedAt,
 				...delivery,
+				...(firstStart
+					? {
+							firstAttemptStartedAt: sql<string | null>`(${firstStart})`.as(
+								"first_attempt_started_at",
+							),
+						}
+					: {}),
 				workItemVersion: sql<number | null>`${
 					coreStore(db) === "postgres"
 						? sql`CASE WHEN jsonb_typeof(${workAttempts.metadata} #> '{dispatchVersion}') = 'number' THEN (${workAttempts.metadata} #>> '{dispatchVersion}')::int END`
@@ -1948,7 +1975,7 @@ export async function listLatestWorkAttemptSummaries(
 			})
 			.from(workAttempts)
 			.where(
-				// bound-params: VALUES is chunked to 50 IDs; org and LIMIT add two binds.
+				// bound-params: VALUES is chunked to 50 IDs; org and LIMIT add at most three binds.
 				inArray(
 					workAttempts.id,
 					db.select({ id: sql<string>`(${latestId})` }).from(requested),

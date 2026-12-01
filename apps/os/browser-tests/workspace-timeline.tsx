@@ -58,39 +58,50 @@ if (params.has("large")) {
 			},
 		);
 	}
-} else
-	client.setQueryData(workspaceWorkItemsQueryOptions("project").queryKey, {
+} else {
+	const workPage = {
 		data: [
 			{
 				id: "scheduled",
 				title:
 					"Review the quarterly supplier onboarding and contract renewal documents",
-				disposition: "accepted",
+				disposition: "proposed" as const,
 				startAt: "2026-10-24T00:00:00Z",
 				durationDays: 3,
 			},
 			{
 				id: "completed",
 				title: "Archive the supplier report",
-				disposition: "completed",
+				disposition: "completed" as const,
 				startAt: "2026-10-25T00:00:00Z",
 				durationDays: 1,
+				completedAt: "2026-11-25T00:00:00Z",
 			},
 			{
 				id: "unscheduled",
 				title: "Plan the next review",
-				disposition: "proposed",
+				disposition: "accepted" as const,
 				startAt: null,
 				durationDays: null,
+				acceptedAt: "2026-11-07T00:00:00Z",
+				firstAttemptStartedAt: "2026-11-12T00:00:00Z",
 			},
 		].map((item) => ({
 			...item,
 			projectId: "project",
-			priority: "normal",
+			priority: "normal" as const,
+			latestAttempt: null,
 			version: 1,
 		})),
 		pagination: { total: 3, limit: 100, offset: 0, hasMore: false },
-	});
+	};
+	for (const cutoff of [undefined, "2026-11-01T00:00:00.000Z"]) {
+		client.setQueryData(
+			workspaceWorkItemsQueryOptions("project", 0, cutoff).queryKey,
+			workPage,
+		);
+	}
+}
 client.setQueryData(
 	workCaseListQueryOptions({ projectId: "project", limit: 50 }).queryKey,
 	{ data: [], nextCursor: null },

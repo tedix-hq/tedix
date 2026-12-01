@@ -64,6 +64,12 @@ const STATUSES = WORK_PROGRESS;
 const canSchedule = (item: WorkItem) =>
 	item.disposition === "proposed" || item.disposition === "accepted";
 const DAY = 86_400_000;
+const TIMELINE_HISTORY_DAYS = 30;
+const utcDay = (timestamp: number) => Math.floor(timestamp / DAY) * DAY;
+const timelineDay = (date: string | null | undefined) => {
+	const day = date ? utcDay(Date.parse(date)) : NaN;
+	return Number.isFinite(day) ? day : undefined;
+};
 const label = (value: string) =>
 	value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 const dateLabel = (value: string | number) =>
@@ -72,6 +78,46 @@ const dateLabel = (value: string | number) =>
 		day: "numeric",
 		timeZone: "UTC",
 	});
+
+function timelineBar(
+	item: WorkItem & { firstAttemptStartedAt?: string | null },
+	today: number,
+) {
+	const plannedStart = timelineDay(item.startAt);
+	const target = timelineDay(item.dueDate) ?? timelineDay(item.deadline);
+	const planned = plannedStart ?? target;
+	if (planned !== undefined) {
+		const duration =
+			item.durationDays ??
+			(plannedStart !== undefined && target !== undefined
+				? Math.max(1, (target - plannedStart) / DAY + 1)
+				: 1);
+		return {
+			item,
+			start: planned,
+			end: planned + duration * DAY,
+			actual: false,
+			attemptStart: undefined,
+			dates: `Planned · ${dateLabel(planned)} · ${duration} ${duration === 1 ? "day" : "days"}`,
+		};
+	}
+
+	const start =
+		timelineDay(item.acceptedAt) ?? timelineDay(item.createdAt) ?? today;
+	const finished = timelineDay(item.completedAt) ?? timelineDay(item.landedAt);
+	const lastDay = Math.max(start, finished ?? today);
+	const attemptStart = timelineDay(item.firstAttemptStartedAt);
+	const started =
+		attemptStart === undefined ? "" : ` · Started ${dateLabel(attemptStart)}`;
+	return {
+		item,
+		start,
+		end: lastDay + DAY,
+		actual: true,
+		attemptStart,
+		dates: `Actual · ${dateLabel(start)} to ${finished === undefined ? "today" : dateLabel(lastDay)}${started}`,
+	};
+}
 
 function Picker({
 	value,
@@ -273,8 +319,15 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 				effectiveProjectId === "all" || link.projectId === effectiveProjectId,
 		)
 		.map((link) => link.projectId);
+	const today = utcDay(Date.now());
+	const openOrFinishedSince = new Date(
+		today - TIMELINE_HISTORY_DAYS * DAY,
+	).toISOString();
+	const timelineCutoff = view === "timeline" ? openOrFinishedSince : undefined;
 	const firstPages = useQueries({
-		queries: visibleIds.map((id) => workspaceWorkItemsQueryOptions(id)),
+		queries: visibleIds.map((id) =>
+			workspaceWorkItemsQueryOptions(id, 0, timelineCutoff),
+		),
 	});
 	const laterPages = useQueries({
 		queries: visibleIds.flatMap((id, index) => {
@@ -287,6 +340,7 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 					workspaceWorkItemsQueryOptions(
 						id,
 						(page + 1) * WORKSPACE_WORK_PAGE_SIZE,
+						timelineCutoff,
 					),
 			);
 		}),
@@ -413,9 +467,10 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 			void refreshLinks();
 		},
 	});
-	const removingTotal = removing
-		? firstPages[visibleIds.indexOf(removing.id)]?.data?.pagination.total
-		: undefined;
+	const removingTotal =
+		removing && view !== "timeline"
+			? firstPages[visibleIds.indexOf(removing.id)]?.data?.pagination.total
+			: undefined;
 	const groups = STATUSES.map((disposition) => ({
 		disposition,
 		items: work.filter((item) => workProgress(item, attempts) === disposition),
@@ -450,19 +505,14 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 					title: label(group.disposition),
 					items: group.items,
 				}));
-	const scheduled = work.filter(
-		(item) => item.startAt && Number.isFinite(Date.parse(item.startAt)),
-	);
-	const unscheduled = work.filter((item) => !item.startAt);
-	const starts = scheduled.map((item) => Date.parse(item.startAt!));
-	const rangeStart = starts.length
-		? Math.floor(Math.min(...starts) / DAY) * DAY
-		: Math.floor(Date.now() / DAY) * DAY;
-	const rangeEnd = Math.max(
+	const bars =
+		view === "timeline" ? work.map((item) => timelineBar(item, today)) : [];
+	const rangeStart = bars.length
+		? bars.reduce((min, bar) => Math.min(min, bar.start), Infinity)
+		: today;
+	const rangeEnd = bars.reduce(
+		(max, bar) => Math.max(max, bar.end),
 		rangeStart + 7 * DAY,
-		...scheduled.map(
-			(item) => Date.parse(item.startAt!) + (item.durationDays ?? 1) * DAY,
-		),
 	);
 	const span = rangeEnd - rangeStart;
 	const row = (item: WorkItem) => (
@@ -619,13 +669,15 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 							Link a project
 						</Button>
 					</Empty>
-				) : !work.length ? (
+				) : !work.length && (view !== "timeline" || !datedEpics.length) ? (
 					<Empty
 						appearance="quiet"
 						title={
 							hasFilters
 								? "No work matches these filters."
-								: "No work in the linked projects yet."
+								: view === "timeline"
+									? `No open work or work finished in the last ${TIMELINE_HISTORY_DAYS} days.`
+									: "No work in the linked projects yet."
 						}
 					>
 						{hasFilters && (
@@ -745,15 +797,15 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 					</div>
 				) : (
 					<>
-						{scheduled.length ? (
+						{bars.length ? (
 							<Surface
 								render={<section />}
-								aria-label="Scheduled work"
+								aria-label="Work timeline"
 								className="min-w-0"
 							>
 								<div className="hidden grid-cols-[16rem_minmax(0,1fr)] border-b border-kumo-line sm:grid">
 									<Text role="label" tone="secondary" className="p-3">
-										Scheduled work
+										Work timeline
 									</Text>
 									<div className="grid grid-cols-7 border-l border-kumo-line">
 										{Array.from({ length: 7 }, (_, index) => (
@@ -768,83 +820,57 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 										))}
 									</div>
 								</div>
-								{scheduled.map((item) => {
-									const duration = item.durationDays ?? 1;
-									const dates = `${dateLabel(item.startAt!)} · ${duration} ${duration === 1 ? "day" : "days"}`;
-									const barClassName =
-										"min-w-0 sm:absolute sm:top-2 sm:left-[var(--timeline-start)] sm:w-[var(--timeline-width)] sm:overflow-hidden";
-									return (
+								{bars.map(
+									({ item, start, end, actual, attemptStart, dates }) => (
 										<div
 											key={item.id}
 											className="grid min-w-0 gap-2 border-b border-kumo-line p-3 last:border-b-0 sm:grid-cols-[16rem_minmax(0,1fr)] sm:gap-0 sm:p-0"
 											style={
 												{
-													"--timeline-start": `${((Date.parse(item.startAt!) - rangeStart) / span) * 100}%`,
-													"--timeline-width": `${((duration * DAY) / span) * 100}%`,
+													"--timeline-start": `${((start - rangeStart) / span) * 100}%`,
+													"--timeline-width": `${((end - start) / span) * 100}%`,
 												} as CSSProperties
 											}
 										>
 											<div className="min-w-0 sm:p-3">
 												<ItemLink item={item} />
-											</div>
-											<div className="relative min-w-0 sm:min-h-12 sm:border-l sm:border-kumo-line sm:bg-[linear-gradient(to_right,var(--color-kumo-line)_1px,transparent_1px)] sm:bg-[size:14.285714%_100%]">
-												<Text
-													role="label"
-													tone="secondary"
-													className="mb-2 sm:hidden"
-												>
+												<Text role="caption" tone="secondary">
 													{dates}
 												</Text>
 												{canSchedule(item) ? (
 													<Button
-														variant="default"
-														size="sm"
-														className={barClassName}
+														variant="ghost"
+														size="xs"
 														aria-label={`Schedule ${item.title}`}
-														title={`${item.title}: ${dates}`}
 														onClick={() => setScheduledItem(item)}
 													>
-														<span className="sm:hidden">Edit dates</span>
-														<span className="hidden sm:inline">
-															{duration}d
-														</span>
+														{actual ? "Schedule" : "Edit dates"}
 													</Button>
-												) : (
-													<Badge
-														variant="secondary"
-														className={`${barClassName} hidden sm:inline-flex`}
-														title={`${item.title}: ${dates}`}
-													>
-														{duration}d
-													</Badge>
-												)}
+												) : null}
+											</div>
+											<div
+												aria-hidden="true"
+												className="relative min-h-4 min-w-0 sm:border-l sm:border-kumo-line sm:bg-[linear-gradient(to_right,var(--color-kumo-line)_1px,transparent_1px)] sm:bg-[size:14.285714%_100%]"
+											>
+												<div
+													className={`absolute top-1/2 left-[var(--timeline-start)] h-4 w-[var(--timeline-width)] min-w-1 -translate-y-1/2 rounded-sm ${actual ? "border border-dashed border-kumo-contrast bg-kumo-fill" : "bg-kumo-contrast"}`}
+												>
+													{attemptStart !== undefined &&
+													attemptStart >= start &&
+													attemptStart < end ? (
+														<span
+															className="absolute inset-y-0 w-0.5 bg-kumo-contrast"
+															style={{
+																left: `${((attemptStart - start + DAY / 2) / (end - start)) * 100}%`,
+															}}
+														/>
+													) : null}
+												</div>
 											</div>
 										</div>
-									);
-								})}
+									),
+								)}
 							</Surface>
-						) : (
-							<Text tone="secondary">
-								Schedule a work item to start your timeline.
-							</Text>
-						)}
-						{unscheduled.length ? (
-							<section aria-label="Unscheduled work">
-								<SectionTitle className="mb-2">
-									Unscheduled{" "}
-									<Text
-										as="span"
-										role="label"
-										tone="secondary"
-										className="ml-1"
-									>
-										{unscheduled.length}
-									</Text>
-								</SectionTitle>
-								<Collection aria-label="Unscheduled work">
-									{unscheduled.map(row)}
-								</Collection>
-							</section>
 						) : null}
 						{datedEpics.length ? (
 							<div className="flex flex-wrap gap-2" data-timeline-epics>

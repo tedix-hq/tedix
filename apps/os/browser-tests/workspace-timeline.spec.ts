@@ -19,21 +19,23 @@ try {
 		viewport: { width, height: 900 },
 		colorScheme: theme,
 	});
+	await page.clock.setFixedTime(new Date("2026-12-01T14:00:00.000Z"));
 	await page.goto(`${server.origin}${path}?theme=${theme}`);
 	await page.getByRole("button", { name: "Timeline", exact: true }).click();
-	const scheduled = page.getByRole("region", {
-		name: "Scheduled work",
+	const timeline = page.getByRole("region", {
+		name: "Work timeline",
 		exact: true,
 	});
-	await scheduled.waitFor();
+	await timeline.waitFor();
 	assert.equal(
-		await scheduled.getByRole("link", { name: title, exact: true }).count(),
+		await timeline.getByRole("link", { name: title, exact: true }).count(),
 		1,
 	);
 	assert.equal(
-		await scheduled.getByRole("button").count(),
-		1,
-		"completed work stays read-only",
+		await timeline
+			.getByRole("button", { name: "Schedule Archive the supplier report" })
+			.count(),
+		0,
 	);
 	assert.equal(
 		await page
@@ -44,25 +46,39 @@ try {
 			.count(),
 		1,
 	);
-	const measurements = await scheduled.evaluate((element) => ({
+	const measurements = await timeline.evaluate((element) => ({
 		overflow: element.scrollWidth - element.clientWidth,
 		pageOverflow: document.documentElement.scrollWidth - innerWidth,
 		rows: [...element.children].slice(1).map((row) => ({
 			linkBottom: row.querySelector("a")!.getBoundingClientRect().bottom,
 			dateTop: row.querySelector("p")!.getBoundingClientRect().top,
+			barBorder: getComputedStyle(
+				row.querySelector('[aria-hidden="true"] > div')!,
+			).borderTopStyle,
+			markerVisible:
+				(row
+					.querySelector('[aria-hidden="true"] > div > span')
+					?.getBoundingClientRect().height ?? 0) > 0,
 		})),
 	}));
 	assert(measurements.overflow <= 1, JSON.stringify(measurements));
 	assert(measurements.pageOverflow <= 1, JSON.stringify(measurements));
 	assert(
-		await scheduled.getByText("Oct 24 · 3 days", { exact: true }).isVisible(),
+		await timeline
+			.getByText("Planned · Oct 24 · 3 days", { exact: true })
+			.isVisible(),
 	);
 	assert(
-		await scheduled.getByText("Oct 25 · 1 day", { exact: true }).isVisible(),
+		await timeline
+			.getByText("Actual · Nov 7 to today · Started Nov 12", { exact: true })
+			.isVisible(),
 	);
+	assert.notEqual(measurements.rows[0]?.barBorder, "dashed");
+	assert.equal(measurements.rows[2]?.barBorder, "dashed");
+	assert.equal(measurements.rows[2]?.markerVisible, true);
 	for (const row of measurements.rows)
 		assert(row.dateTop >= row.linkBottom, JSON.stringify(row));
-	const action = scheduled.getByRole("button", {
+	const action = timeline.getByRole("button", {
 		name: `Schedule ${title}`,
 		exact: true,
 	});

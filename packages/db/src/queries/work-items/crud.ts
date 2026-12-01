@@ -543,6 +543,7 @@ export interface ListWorkItemsPageOptions {
 	changedSince?: string;
 	/** Keep rows whose last change (updated_at, else created_at) is at or before this instant. */
 	changedUntil?: string;
+	openOrFinishedSince?: string;
 	limit?: number;
 	offset?: number;
 }
@@ -728,6 +729,18 @@ export async function listWorkItemsPage(
 			? lte(
 					sql`COALESCE(${storeWorkItems.updatedAt}, ${storeWorkItems.createdAt})`,
 					options.changedUntil,
+				)
+			: undefined,
+		options.openOrFinishedSince
+			? or(
+					inArray(storeWorkItems.disposition, ["proposed", "accepted"]),
+					and(
+						eq(storeWorkItems.disposition, "completed"),
+						gte(
+							sql`COALESCE(${storeWorkItems.completedAt}, ${storeWorkItems.landedAt})`,
+							options.openOrFinishedSince,
+						),
+					),
 				)
 			: undefined,
 	];

@@ -128,12 +128,16 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
 	for (const cleanup of cleanups.splice(0)) cleanup();
 	vi.resetAllMocks();
+	vi.restoreAllMocks();
 });
+const TIMELINE_NOW = "2026-12-01T14:00:00.000Z";
+const TIMELINE_CUTOFF = "2026-11-01T00:00:00.000Z";
 async function renderPanel(
 	terminal = false,
 	scheduled = false,
 	setup?: (queryClient: QueryClient) => void,
 ) {
+	vi.spyOn(Date, "now").mockReturnValue(Date.parse(TIMELINE_NOW));
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
@@ -156,15 +160,18 @@ async function renderPanel(
 		pagination: { total: 3, limit: 100, offset: 0, hasMore: false },
 	});
 	for (const id of ["finance", "operations"]) {
-		queryClient.setQueryData(workspaceWorkItemsQueryOptions(id).queryKey, {
+		const page = {
 			data: [
 				{
 					...baseItem,
 					id: `${id}-item`,
 					title: `${id} task`,
 					projectId: id,
-					disposition: terminal ? "completed" : "proposed",
-					priority: "high",
+					disposition: terminal
+						? ("completed" as const)
+						: ("proposed" as const),
+					completedAt: terminal ? "2026-11-25T00:00:00.000Z" : null,
+					priority: "high" as const,
 					startAt: scheduled ? "2026-10-24T00:00:00.000Z" : null,
 					durationDays: scheduled ? 3 : null,
 					latestAttempt: null,
@@ -172,7 +179,13 @@ async function renderPanel(
 				},
 			],
 			pagination: { total: 1, limit: 100, offset: 0, hasMore: false },
-		});
+		};
+		for (const cutoff of [undefined, TIMELINE_CUTOFF]) {
+			queryClient.setQueryData(
+				workspaceWorkItemsQueryOptions(id, 0, cutoff).queryKey,
+				page,
+			);
+		}
 		queryClient.setQueryData(
 			workCaseListQueryOptions({ projectId: id, limit: 50 }).queryKey,
 			{
@@ -531,9 +544,10 @@ describe("Workspace work", () => {
 		await act(async () => button("Show empty groups").click());
 		expect(host.querySelector('[aria-label="Accepted"]')).not.toBeNull();
 		await act(async () => button("Timeline").click());
-		expect(
-			host.querySelectorAll('[aria-label="Unscheduled work"] li'),
-		).toHaveLength(2);
+		const timeline = host.querySelector('[aria-label="Work timeline"]')!;
+		expect(timeline.textContent).toContain("finance task");
+		expect(timeline.textContent).toContain("operations task");
+		expect(timeline.textContent).toContain("Actual · Aug 20 to today");
 		expect(
 			host.querySelector('[aria-label="Schedule finance task"]'),
 		).not.toBeNull();
@@ -542,6 +556,69 @@ describe("Workspace work", () => {
 		expect(epics.children).toHaveLength(1);
 		expect(epics.textContent).toContain("finance launch");
 		expect(host.textContent).not.toMatch(/sprint|milestone/i);
+	});
+
+	it("plots an undated completion and a target-only plan from the next project page", async () => {
+		const host = await renderPanel(false, false, (queryClient) => {
+			const query = workspaceWorkItemsQueryOptions(
+				"finance",
+				0,
+				TIMELINE_CUTOFF,
+			);
+			queryClient.setQueryData(
+				query.queryKey,
+				(page) =>
+					page && {
+						...page,
+						pagination: { ...page.pagination, total: 102, hasMore: true },
+					},
+			);
+		});
+		mocks.listItems.mockResolvedValue({
+			data: [
+				{
+					...baseItem,
+					id: "completed-on-page-two",
+					title: "Undated database change",
+					projectId: "finance",
+					disposition: "completed",
+					acceptedAt: null,
+					createdAt: "2026-11-10T09:00:00.000Z",
+					firstAttemptStartedAt: "2026-11-12T10:00:00.000Z",
+					landedAt: "2026-11-20T12:00:00.000Z",
+					latestAttempt: null,
+				},
+				{
+					...baseItem,
+					id: "planned-on-page-two",
+					title: "Target date only",
+					projectId: "finance",
+					dueDate: "2026-12-06T00:00:00.000Z",
+					latestAttempt: null,
+				},
+			],
+			pagination: { total: 102, limit: 100, offset: 100, hasMore: false },
+		});
+		await act(async () => button("Timeline").click());
+		await vi.waitFor(() => {
+			const timeline = host.querySelector('[aria-label="Work timeline"]');
+			expect(timeline?.textContent).toContain("Undated database change");
+			expect(timeline?.textContent).toContain(
+				"Actual · Nov 10 to Nov 20 · Started Nov 12",
+			);
+			expect(timeline?.textContent).toContain("Target date only");
+			expect(timeline?.textContent).toContain("Planned · Dec 6 · 1 day");
+		});
+		expect(mocks.listItems).toHaveBeenCalledWith(
+			{
+				projectId: "finance",
+				offset: 100,
+				limit: 100,
+				includeRelationships: true,
+				openOrFinishedSince: TIMELINE_CUTOFF,
+			},
+			expect.anything(),
+		);
 	});
 
 	it("keeps terminal work dates read-only across views", async () => {

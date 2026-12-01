@@ -942,12 +942,17 @@ export const workGraphItemsQueryOptions = (
 ) => workItemListQueryOptions({ ...scope, limit });
 
 export const WORKSPACE_WORK_PAGE_SIZE = 100;
-export const workspaceWorkItemsQueryOptions = (projectId: string, offset = 0) =>
+export const workspaceWorkItemsQueryOptions = (
+	projectId: string,
+	offset = 0,
+	openOrFinishedSince?: string,
+) =>
 	workItemListQueryOptions({
 		projectId,
 		offset,
 		limit: WORKSPACE_WORK_PAGE_SIZE,
 		includeRelationships: true,
+		...(openOrFinishedSince ? { openOrFinishedSince } : {}),
 	});
 
 export const workItemRelationsQueryOptions = (

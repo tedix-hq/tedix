@@ -184,6 +184,7 @@ const JsonRecordSchema = z.record(z.string(), z.unknown());
 export const WorkItemListRowSchema = WorkItemSchema.extend({
 	epics: z.array(WorkCaseSchema.pick({ id: true, title: true })).optional(),
 	blockers: z.array(WorkItemSchema.pick({ id: true, title: true })).optional(),
+	firstAttemptStartedAt: z.string().nullable().optional(),
 	reviewExecutorId: z.string().nullable().optional(),
 	latestAttempt: WorkAttemptSummarySchema.nullable().describe(
 		"Latest canonical Attempt summary. Null means no Attempt. A succeeded Attempt is not Work completion.",
@@ -335,6 +336,12 @@ export const workItemsContract = oc
 							.optional()
 							.describe(
 								"Include epic memberships and active dependency blockers on each row.",
+							),
+						openOrFinishedSince: z.iso
+							.datetime()
+							.optional()
+							.describe(
+								"Include open Work and Work completed or landed since this instant, with the first Attempt start for each row.",
 							),
 						workKind: WorkItemKindSchema.optional(),
 						objectiveId: z.uuid().optional(),

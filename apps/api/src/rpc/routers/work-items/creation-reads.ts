@@ -395,6 +395,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 		needsProject: input?.needsProject,
 		changedSince: input?.changedSince,
 		changedUntil: input?.changedUntil,
+		openOrFinishedSince: input?.openOrFinishedSince,
 		limit,
 		offset,
 	});
@@ -411,6 +412,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			orgId,
 			workItemIds,
 			includeDelivery: input?.includeDelivery,
+			includeFirstStart: input?.openOrFinishedSince !== undefined,
 		}),
 		includeRelationships
 			? listWorkItemEpicMemberships(context.db, orgId, workItemIds)
@@ -438,6 +440,12 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				? {
 						epics: epics.get(item.id) ?? [],
 						blockers: blockers.get(item.id) ?? [],
+					}
+				: {}),
+			...(input?.openOrFinishedSince
+				? {
+						firstAttemptStartedAt:
+							latest.get(item.id)?.firstAttemptStartedAt ?? null,
 					}
 				: {}),
 			activeAttempt: holders.get(String(item.id)) ?? null,

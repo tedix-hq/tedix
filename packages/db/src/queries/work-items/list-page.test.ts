@@ -436,6 +436,36 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		expect(range.data.map((row) => row.id)).toEqual([idFor(1)]);
 	});
 
+	it("pages old open and recently finished Work within the requested project", async () => {
+		insert({ id: idFor(1), projectId: PROJECT });
+		insert({ id: idFor(2), projectId: PROJECT, disposition: "accepted" });
+		insert({ id: idFor(3), projectId: PROJECT, disposition: "completed" });
+		insert({ id: idFor(4), projectId: PROJECT, disposition: "completed" });
+		insert({ id: idFor(5), projectId: PROJECT, disposition: "completed" });
+		insert({ id: idFor(6), projectId: "elsewhere" });
+		sqlite
+			.prepare("UPDATE work_items SET completed_at = ? WHERE id = ?")
+			.run("2026-11-01T00:00:00.000Z", idFor(3));
+		sqlite
+			.prepare("UPDATE work_items SET landed_at = ? WHERE id = ?")
+			.run("2026-11-15T00:00:00.000Z", idFor(4));
+		sqlite
+			.prepare(
+				"UPDATE work_items SET completed_at = ?, updated_at = ? WHERE id = ?",
+			)
+			.run("2026-10-25T00:00:00.000Z", "2026-11-20T00:00:00.000Z", idFor(5));
+
+		const page = await listWorkItemsPage(db, {
+			orgId: ORG,
+			projectId: PROJECT,
+			openOrFinishedSince: "2026-11-01T00:00:00.000Z",
+			limit: 2,
+			offset: 2,
+		});
+		expect(page.total).toBe(4);
+		expect(page.data.map((item) => item.id)).toEqual([idFor(2), idFor(1)]);
+	});
+
 	it("never leaks another organization's rows into a filtered count", async () => {
 		insert({ id: idFor(1), title: "Shared title" });
 		insert({ id: idFor(2), orgId: OTHER_ORG, title: "Shared title" });
