@@ -1146,7 +1146,7 @@ describe("Connect compact protocol organization routing", () => {
 		},
 	);
 
-	it("does not advertise Home Tasks on untargeted Connect", async () => {
+	it("advertises Tasks on untargeted Connect without hydrating tools", async () => {
 		const response = await handleMcpRequest(
 			request("server/discover"),
 			connect,
@@ -1163,10 +1163,85 @@ describe("Connect compact protocol organization routing", () => {
 		expect(body.result.instructions).toContain(
 			'Default Connect organization: "tedix";',
 		);
-		expect(body.result.capabilities.extensions).not.toHaveProperty(
+		expect(body.result.capabilities.extensions).toHaveProperty(
 			"io.modelcontextprotocol/tasks",
 		);
 	});
+	it("serves task get, update and cancel on Connect under the selected organization", async () => {
+		const store = await import("./mcp/generic-task-store");
+		const { McpTaskError } = await import("@tedix/mcp-shared/tasks");
+		const state = {
+			taskId: "generic-owned",
+			status: "working" as const,
+			createdAt: "2026-01-01T00:00:00Z",
+			lastUpdatedAt: "2026-01-01T00:00:00Z",
+			ttlMs: null,
+		};
+		const read = vi
+			.spyOn(store, "getGenericTaskState")
+			.mockImplementation(async (_env, taskId, orgId, userId) => {
+				if (
+					taskId !== state.taskId ||
+					orgId !== organization.organizationId ||
+					userId !== "human"
+				)
+					throw McpTaskError.notFound(taskId);
+				return state;
+			});
+		const update = vi
+			.spyOn(store, "updateGenericTaskInput")
+			.mockResolvedValue(undefined);
+		const cancel = vi
+			.spyOn(store, "cancelGenericTask")
+			.mockResolvedValue({ ...state, status: "cancelled" });
+		try {
+			for (const taskId of [state.taskId, "generic-foreign"]) {
+				for (const method of ["tasks/get", "tasks/update", "tasks/cancel"]) {
+					const original = request(method, "tedix");
+					original.headers.set("Accept", "application/json, text/event-stream");
+					const body = (await original.json()) as {
+						params: Record<string, unknown>;
+					};
+					Object.assign(body.params, {
+						taskId,
+						inputResponses: { answer: "yes" },
+					});
+					const response = await handleMcpRequest(
+						new Request(original.url, {
+							method: "POST",
+							headers: original.headers,
+							body: JSON.stringify(body),
+						}),
+						connect,
+						createEnv({
+							API_SERVICE: {
+								fetch: async () => Response.json({ json: { skills: [] } }),
+							},
+						}),
+						ctx,
+						{ organizations: [organization] },
+					);
+					const value = (await response.json()) as {
+						error?: { code: number };
+						result?: { taskId: string; resultType: string };
+					};
+					if (taskId === state.taskId) {
+						expect(value.error).toBeUndefined();
+						if (method === "tasks/get")
+							expect(value.result?.taskId).toBe(taskId);
+						else expect(value.result?.resultType).toBe("complete");
+					} else expect(value.error?.code).toBe(-32_602);
+				}
+			}
+			expect(update).toHaveBeenCalledTimes(1);
+			expect(cancel).toHaveBeenCalledTimes(1);
+		} finally {
+			read.mockRestore();
+			update.mockRestore();
+			cancel.mockRestore();
+		}
+	});
+
 	it("rejects an unselected Code Mode default before loading the gateway", async () => {
 		const original = request("tools/call");
 		const body = (await original.json()) as { params: Record<string, unknown> };

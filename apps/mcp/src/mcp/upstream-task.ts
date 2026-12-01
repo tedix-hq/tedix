@@ -374,6 +374,9 @@ export interface UpstreamTaskHandlerInput {
 	connectionLabel?: string;
 	/** Loaded tools for this surface — the owning row's config rebuilds auth. */
 	tools?: ReadonlyArray<UpstreamTaskToolDescriptor>;
+	resolveTool?: (
+		toolId: string,
+	) => Promise<UpstreamTaskToolDescriptor | undefined>;
 }
 
 const AUTH_KINDS: ReadonlySet<string> = new Set([
@@ -416,9 +419,12 @@ async function readUpstreamTaskRoute(
 		!AUTH_KINDS.has(authKind)
 	)
 		throw McpTaskError.notFound(taskId);
-	const tool = input.tools?.find(
-		(descriptor) => descriptor.toolId === toolId || descriptor.id === toolId,
-	);
+	const tool = input.resolveTool
+		? await input.resolveTool(toolId)
+		: input.tools?.find(
+				(descriptor) =>
+					descriptor.toolId === toolId || descriptor.id === toolId,
+			);
 	// The owning row must still exist and still serve MCP — a rewritten tool
 	// can never prove it would replay the same credential leg.
 	if (!tool?.config || tool.config.transport !== "mcp")

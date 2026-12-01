@@ -20,6 +20,7 @@ vi.mock("./generic-task-store", async (importOriginal) => {
 
 import {
 	buildAggregateTaskHandlers,
+	buildSelectedOrganizationTaskHandlers,
 	hasAggregateTaskCapableTool,
 	reassertTrustedWorkflowTediTaskId,
 } from "./aggregate-task-handlers";
@@ -387,6 +388,58 @@ describe("aggregate task handlers — generic-<uuid> routing", () => {
 		genericStore.getGenericTaskState.mockReset();
 		genericStore.cancelGenericTask.mockReset();
 		genericStore.updateGenericTaskInput.mockReset();
+	});
+	it("finds a task in the selected orgs and mutates only its owner; refuses foreign ids and read failures", async () => {
+		const { McpTaskError } = await import("@tedix/mcp-shared/tasks");
+		genericStore.getGenericTaskState.mockImplementation(
+			async (_env, taskId, orgId) => {
+				if (taskId === "generic-denied")
+					throw new McpTaskError(-32_603, "Access denied");
+				if (orgId !== "org-2" || taskId !== "generic-owned")
+					throw McpTaskError.notFound(taskId);
+				return { taskId, status: "working" };
+			},
+		);
+		const handlers = buildSelectedOrganizationTaskHandlers(
+			["org-1", "org-2"].map((organizationId) =>
+				buildAggregateTaskHandlers({
+					env: ENV,
+					organizationId,
+					callerIdentity: {
+						authType: "oauth",
+						userId: "human",
+						organizationId,
+					},
+				}),
+			),
+		);
+		await expect(
+			handlers.get({ taskId: "generic-owned" }),
+		).resolves.toMatchObject({ status: "working" });
+		await handlers.update({
+			taskId: "generic-owned",
+			inputResponses: { answer: "yes" },
+		});
+		await handlers.cancel({ taskId: "generic-owned" });
+		expect(genericStore.updateGenericTaskInput.mock.calls).toEqual([
+			[ENV, "generic-owned", "org-2", { answer: "yes" }, "human"],
+		]);
+		expect(genericStore.cancelGenericTask.mock.calls).toEqual([
+			[ENV, "generic-owned", "org-2", "human"],
+		]);
+		for (const taskId of ["generic-foreign", "generic-denied"]) {
+			await expect(handlers.get({ taskId })).rejects.toBeInstanceOf(
+				McpTaskError,
+			);
+			await expect(
+				handlers.update({ taskId, inputResponses: {} }),
+			).rejects.toBeInstanceOf(McpTaskError);
+			await expect(handlers.cancel({ taskId })).rejects.toBeInstanceOf(
+				McpTaskError,
+			);
+		}
+		expect(genericStore.updateGenericTaskInput).toHaveBeenCalledTimes(1);
+		expect(genericStore.cancelGenericTask).toHaveBeenCalledTimes(1);
 	});
 
 	it("routes generic-<uuid> get to the mcp_tasks store (not the runtime APIs)", async () => {

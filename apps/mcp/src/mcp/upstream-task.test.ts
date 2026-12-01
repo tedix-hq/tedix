@@ -332,6 +332,35 @@ describe("upstream CreateTaskResult pass-through (mcp transport)", () => {
 });
 
 describe("aggregate tasks/* — upstream routing", () => {
+	it("loads the owning definition per call and refuses a removed tool before contacting upstream", async () => {
+		staticAuthSnapshot();
+		const { taskHandlers } = serveTaskUpstream({});
+		const resolveTool = vi.fn(async () => ({
+			toolId: "export_report",
+			config: mcpToolConfig() as unknown as Record<string, unknown>,
+		}));
+		const handlers = aggregateHandlers({ tools: [], resolveTool });
+		await handlers.get({ taskId: GATEWAY_TASK_ID });
+		await handlers.update({
+			taskId: GATEWAY_TASK_ID,
+			inputResponses: { answer: "yes" },
+		});
+		await handlers.cancel({ taskId: GATEWAY_TASK_ID });
+		expect(resolveTool.mock.calls).toEqual([
+			["export_report"],
+			["export_report"],
+			["export_report"],
+		]);
+		const removed = aggregateHandlers({
+			tools: [],
+			resolveTool: async () => undefined,
+		});
+		await expect(
+			removed.get({ taskId: GATEWAY_TASK_ID }),
+		).rejects.toMatchObject({ message: "Task not found" });
+		expect(taskHandlers.get).toHaveBeenCalledTimes(1);
+	});
+
 	it("proxies tasks/get with the upstream id and maps dialects", async () => {
 		staticAuthSnapshot();
 		const { taskHandlers } = serveTaskUpstream({

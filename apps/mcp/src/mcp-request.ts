@@ -22,6 +22,7 @@ import {
 	loadDiscoveryShards,
 	refreshDiscoveryShard,
 	loadDiscoveryToolDefinition,
+	isDiscoveryShardTool,
 } from "./aggregate-discovery-shards";
 import { resolveDefaultCallableTedis } from "./aggregate-default-tedis";
 import { withSelfTediSkills } from "./aggregate-self-tedi";
@@ -107,8 +108,10 @@ import { withStepBudget } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import {
 	buildAggregateTaskHandlers,
+	buildSelectedOrganizationTaskHandlers,
 	hasAggregateTaskCapableTool,
 } from "./mcp/aggregate-task-handlers";
+import { assertCodeModeInnerToolAuthorized } from "./mcp/codemode-auth";
 // Keep the tedi catalog off the startup path. Its dynamic import reads a
 // generated snapshot: projecting contracts beside a hydrated app catalog
 // exhausted the request isolate's memory.
@@ -227,6 +230,10 @@ export async function handleMcpRequest(
 	}
 	const requestedToolName = await extractMcpToolCallName(request);
 	const organizationTarget = request.headers.get("X-Tedix-Organization");
+	const taskBody = multiOrgResource ? await readJsonRpcBody(request) : null;
+	const connectTaskRequest =
+		typeof taskBody?.method === "string" &&
+		["tasks/get", "tasks/update", "tasks/cancel"].includes(taskBody.method);
 	if (multiOrgResource && callerIdentity && multiOrgSelection) {
 		const requestedDefault =
 			requestedToolName === "code"
@@ -259,7 +266,26 @@ export async function handleMcpRequest(
 			);
 		}
 	}
-	if (multiOrgResource && multiOrgSelection && organizationTarget !== null) {
+	if (connectTaskRequest && multiOrgSelection && organizationTarget !== null) {
+		try {
+			multiOrgSelection = {
+				organizations: [
+					resolveConnectOrganization(multiOrgSelection, organizationTarget),
+				],
+			};
+		} catch {
+			return Response.json(
+				{ error: "organization_target_invalid" },
+				{ status: 403 },
+			);
+		}
+	}
+	if (
+		multiOrgResource &&
+		multiOrgSelection &&
+		organizationTarget !== null &&
+		!connectTaskRequest
+	) {
 		let selected: MultiOrgMcpSelection["organizations"][number];
 		try {
 			selected = resolveConnectOrganization(
@@ -551,9 +577,14 @@ export async function handleMcpRequest(
 	// but must never select a full cross-organization schema graph. A program
 	// that reaches no provider namespace and no discovery (`async () => 1`)
 	// skips it: indexing ~20k tools cost about a second per trivial call.
+	const upstreamTaskRequest =
+		connectTaskRequest &&
+		isRecord(taskBody?.params) &&
+		typeof taskBody.params.taskId === "string" &&
+		taskBody.params.taskId.startsWith("upstream-");
 	const useDiscoveryIndex =
 		multiOrgResource &&
-		!!requestedToolName &&
+		(!!requestedToolName || upstreamTaskRequest) &&
 		requestedToolName !== "get_info" &&
 		requestedCodeModeNamespaces?.size !== 0 &&
 		!directHomeKernelCall;
@@ -920,42 +951,77 @@ export async function handleMcpRequest(
 		) ??
 		allowedOrigins[0] ??
 		new URL(request.url).origin;
-	// MCP tasks extension (io.modelcontextprotocol/tasks): on the same org
-	// aggregate surfaces that serve home__* tools, ask results carry
-	// `task.id = homeRunId`, and tasks/get|cancel are answered org-scoped against
-	// the kernel runtime (kernelRuntime.readRun / cancelRun via service binding).
-	// Org resolution mirrors the home__* tools (handler.ts):
-	// callerIdentity.organizationId first, then the app's org. Without an org the
-	// handlers are omitted and the extension is not advertised — home runs would
-	// not be readable.
+	// Connect serves task handles from its live-selected organizations even
+	// though its outer catalog has no Home or async tools. Other surfaces keep
+	// their caller/app organization boundary.
 	const homeTaskOrgId =
 		callerIdentity?.organizationId ?? resolvedApp.app.organizationId;
-	// Mount task handlers (and advertise io.modelcontextprotocol/tasks) for the
-	// home/kernel surface or for any app that exposes a generic async tool
-	// (`config._asyncTask === true`). Generic-task ids (`generic-<uuid>`) route
-	// through the same aggregate handler to the mcp_tasks store; bare/`tedi:`
-	// ids keep routing to the kernel/per-tedi projections.
 	const hasTaskCapableTool = hasAggregateTaskCapableTool(
 		cachedData.tools as Array<{ config?: Record<string, unknown> | null }>,
 	);
 	const taskHandlers =
-		(exposeHomeSurface || hasTaskCapableTool) && homeTaskOrgId
-			? buildAggregateTaskHandlers({
-					env,
-					appId: resolvedApp.app.id,
-					organizationId: homeTaskOrgId,
-					includeHomeSurface: exposeHomeSurface,
-					callerIdentity,
-					bearerToken,
-					connectionLabel,
-					tools: cachedData.tools,
-					delegatedTediTaskId:
-						callerIdentity?.authType === "service" && callerIdentity.skillRunId
-							? (request.headers.get("X-Tedix-Workflow-Tedi-Task-Id") ??
-								undefined)
-							: undefined,
-				})
-			: undefined;
+		multiOrgResource && multiOrgSelection && callerIdentity
+			? buildSelectedOrganizationTaskHandlers(
+					multiOrgSelection.organizations.map((organization) => {
+						const scopedCaller = {
+							...callerIdentity,
+							organizationId: organization.organizationId,
+							tediId: undefined,
+						};
+						return buildAggregateTaskHandlers({
+							env,
+							appId: resolvedApp.app.id,
+							organizationId: organization.organizationId,
+							includeHomeSurface: true,
+							callerIdentity: scopedCaller,
+							bearerToken,
+							connectionLabel,
+							resolveTool: async (toolId) => {
+								const descriptor = cachedData.tools.find(
+									(tool) =>
+										tool.toolId === toolId &&
+										tool.config?._multiOrgOrganizationId ===
+											organization.organizationId,
+								);
+								if (!descriptor) return undefined;
+								const tool = isDiscoveryShardTool(descriptor.config)
+									? await loadDiscoveryToolDefinition(
+											descriptor,
+											aggregateApps,
+											getApiClient({ serviceFetch: env.API_SERVICE }),
+										)
+									: descriptor;
+								assertCodeModeInnerToolAuthorized(
+									{
+										appMetadata: cachedData.metadata,
+										callerIdentity: scopedCaller,
+									},
+									tool,
+									tool.toolId.split("__")[0]!,
+								);
+								return tool;
+							},
+						});
+					}),
+				)
+			: (exposeHomeSurface || hasTaskCapableTool) && homeTaskOrgId
+				? buildAggregateTaskHandlers({
+						env,
+						appId: resolvedApp.app.id,
+						organizationId: homeTaskOrgId,
+						includeHomeSurface: exposeHomeSurface,
+						callerIdentity,
+						bearerToken,
+						connectionLabel,
+						tools: cachedData.tools,
+						delegatedTediTaskId:
+							callerIdentity?.authType === "service" &&
+							callerIdentity.skillRunId
+								? (request.headers.get("X-Tedix-Workflow-Tedi-Task-Id") ??
+									undefined)
+								: undefined,
+					})
+				: undefined;
 	// 2026-07-28 completion/complete: serve argument autocompletion for
 	// kernel→tedi composition on surfaces that carry the kernel/aggregate
 	// surface. Completes tedi-targeting arguments (tediId/slug/namespace) from

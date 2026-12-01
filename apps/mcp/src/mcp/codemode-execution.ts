@@ -802,6 +802,8 @@ export function buildNamespaceGroups(
 						adapterScope,
 						resultStrategy,
 						executionId: executionRefs.executionId,
+						// Inner calls return durable handles as data for the caller to poll.
+						clientSupportsTasks: true,
 						secretEgressDecision: secretEgress.decision,
 						toolGateway,
 						ownerHostSession: executionRefs.ownerHostSession,

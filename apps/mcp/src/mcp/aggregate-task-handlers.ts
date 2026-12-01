@@ -371,9 +371,44 @@ export interface BuildAggregateTaskHandlersInput extends BuildHomeTaskHandlersIn
 	/** Loaded tools for this surface — `upstream-` task polls rebuild auth
 	 * from the owning tool row's config. */
 	tools?: ReadonlyArray<UpstreamTaskToolDescriptor>;
+	resolveTool?: (
+		toolId: string,
+	) => Promise<UpstreamTaskToolDescriptor | undefined>;
 	/** Exact task receipt carried by the trusted skill-runtime bridge after its
 	 * own run_tedi_turn call. External ingress strips this header. */
 	delegatedTediTaskId?: string;
+}
+
+/** Probe only live-selected organizations; never retry a mutation in another org. */
+export function buildSelectedOrganizationTaskHandlers(
+	handlers: McpTaskHandlers[],
+): McpTaskHandlers {
+	async function locate(taskId: string) {
+		for (const handler of handlers) {
+			try {
+				return { handler, state: await handler.get({ taskId }) };
+			} catch (error) {
+				if (
+					!(error instanceof McpTaskError) ||
+					error.code !== -32_602 ||
+					error.message !== "Task not found"
+				)
+					throw error;
+			}
+		}
+		throw McpTaskError.notFound(taskId);
+	}
+	return {
+		async get({ taskId }) {
+			return (await locate(taskId)).state;
+		},
+		async update(input) {
+			return (await locate(input.taskId)).handler.update(input);
+		},
+		async cancel(input) {
+			return (await locate(input.taskId)).handler.cancel(input);
+		},
+	};
 }
 
 export function hasAggregateTaskCapableTool(
@@ -493,6 +528,7 @@ export function buildAggregateTaskHandlers(
 			bearerToken: input.bearerToken,
 			connectionLabel: input.connectionLabel,
 			tools: input.tools,
+			resolveTool: input.resolveTool,
 		};
 	}
 

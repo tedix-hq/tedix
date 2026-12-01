@@ -423,7 +423,9 @@ export async function maybeHandleCodeModeCompactMcp(
 					"io.modelcontextprotocol/ui": {},
 					"io.modelcontextprotocol/skills": {},
 					...(interactionEventsEnabled ? { [MCP_EVENTS_EXTENSION]: {} } : {}),
-					...(exposesHomeTasks ? { [MCP_TASKS_EXTENSION]: {} } : {}),
+					...(crossOrganizationConnect || exposesHomeTasks
+						? { [MCP_TASKS_EXTENSION]: {} }
+						: {}),
 				},
 			},
 			instructions: modernDiscoverInstructions(
