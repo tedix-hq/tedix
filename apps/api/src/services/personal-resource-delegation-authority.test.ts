@@ -340,10 +340,17 @@ describe("explicit personal-resource delegation authority", () => {
 		await expect(client.fetchTediToken(request)).resolves.toEqual({
 			accessToken: "secret",
 			scopes: [readScope],
+			selectedCredential: {
+				scope: "user",
+				organizationId: id,
+				providerId: "google-gmail",
+				userId: "alice",
+				connectionInstanceId: id,
+			},
 		});
 		expect(vault.fetchNamedConnection).toHaveBeenLastCalledWith(
 			expect.anything(),
-			{ userId: "alice" },
+			{ userId: "alice", consent: "verified-owner-consent" },
 			"google-gmail",
 			id,
 			[readScope],

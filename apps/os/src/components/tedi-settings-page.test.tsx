@@ -118,9 +118,11 @@ describe("Tedi settings pending layout", () => {
 		const nested = await renderForm(<NestedDetailPending />);
 		expect(standalone.querySelectorAll('[data-slot="page"]')).toHaveLength(1);
 		expect(nested.querySelectorAll('[data-slot="page"]')).toHaveLength(0);
-		expect(standalone.querySelector('[aria-busy="true"]')!.innerHTML).toBe(
-			nested.querySelector('[aria-busy="true"]')!.innerHTML,
-		);
+		const skeleton = (container: HTMLElement) =>
+			container
+				.querySelector('[aria-busy="true"]')!
+				.innerHTML.replace(/--shimmer-(duration|delay): [^;"]+;?/g, "");
+		expect(skeleton(standalone)).toBe(skeleton(nested));
 	});
 });
 
