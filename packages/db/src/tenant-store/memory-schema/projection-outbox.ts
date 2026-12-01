@@ -6,6 +6,8 @@ import {
 	GRAPH_PROJECTION_OPERATIONS,
 } from "../../schema/graph-projection";
 
+export { graphProjectionConsumers } from "../../schema/graph-projection";
+
 export const graphProjectionOutbox = sqliteTable(
 	"graph_projection_outbox",
 	{

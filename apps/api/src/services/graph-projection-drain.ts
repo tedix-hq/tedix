@@ -633,7 +633,7 @@ function syncEvent(
 	};
 }
 
-function deleteEventFor(event: GraphProjectionOutboxEvent): SyncEvent {
+export function deleteEventFor(event: GraphProjectionOutboxEvent): SyncEvent {
 	switch (event.entityKind) {
 		case "fact":
 			return syncEvent(event, "delete_fact");

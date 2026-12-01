@@ -19,6 +19,7 @@ import {
 	executeMemoryQuery,
 	type MemoryQuery,
 } from "../queries/memory-graph/tenant-rpc";
+import { executeOwnerProjection } from "../queries/memory-graph/owner-projection";
 import { selectMemoryStore } from "../queries/memory-graph/tenant-store";
 import {
 	requireWorkspaceScope,
@@ -129,6 +130,33 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 		requested: MemoryOwnerScope,
 		query: MemoryQuery,
 	): Promise<unknown> {
+		const owner = this.bindMemoryOwner(requested);
+		return executeMemoryQuery(
+			selectMemoryStore({
+				plane: "do-local-sqlite",
+				storage: this.ctx.storage,
+			}),
+			{ organizationId: owner.organizationId },
+			query,
+		);
+	}
+
+	/** Internal graph pilot port, separate from user-facing memory queries. */
+	ownedMemoryProjection(
+		requested: MemoryOwnerScope,
+		operation: Parameters<typeof executeOwnerProjection>[2],
+	): Promise<unknown> {
+		if (requested.kind !== "organization")
+			throw new Error("The graph pilot requires an organization owner");
+		const owner = this.bindMemoryOwner(requested);
+		const { db } = selectMemoryStore({
+			plane: "do-local-sqlite",
+			storage: this.ctx.storage,
+		});
+		return executeOwnerProjection(db, owner.organizationId, operation);
+	}
+
+	private bindMemoryOwner(requested: MemoryOwnerScope): MemoryOwnerScope {
 		const owner = MemoryOwnerScopeSchema.parse(requested);
 		if (this.ctx.id.name !== memoryStoreName(owner))
 			throw new Error("Memory owner does not match this object");
@@ -154,14 +182,7 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 				})
 				.run();
 		}
-		return executeMemoryQuery(
-			selectMemoryStore({
-				plane: "do-local-sqlite",
-				storage: this.ctx.storage,
-			}),
-			{ organizationId: owner.organizationId },
-			query,
-		);
+		return owner;
 	}
 
 	/** The bound scope, creation time and applied migrations. */

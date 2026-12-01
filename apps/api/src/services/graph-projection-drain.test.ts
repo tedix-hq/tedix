@@ -2,6 +2,11 @@ import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projecti
 import type { GraphWriter } from "../integrations/graph-db/sync";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+const ownerQuery = vi.hoisted(() => vi.fn());
+vi.mock("@tedix/db/queries/memory-graph/owner-projection", () => ({
+	queryOwnerProjection: ownerQuery,
+}));
+
 const queryMocks = vi.hoisted(() => ({
 	acquireGraphProjectionLease: vi.fn(),
 	advanceGraphProjectionCursor: vi.fn(),
@@ -50,6 +55,10 @@ import {
 	planPostRepairGraphProjectionDrain,
 	repairGraphProjectionCore,
 } from "./graph-projection-drain";
+import {
+	rebuildOwnerMemoryEdges,
+	replayOwnerMemoryProjection,
+} from "./memory-owner-projection";
 
 const PROJECTION_EPOCH = "generation-a";
 
@@ -124,6 +133,107 @@ function arrange(events: GraphProjectionOutboxEvent[]): void {
 	queryMocks.releaseGraphProjectionLease.mockResolvedValue(undefined);
 	queryMocks.renewGraphProjectionLease.mockResolvedValue(true);
 }
+
+describe("owner memory projection pilot", () => {
+	it("retries an interrupted delivery and acknowledges the final edge only after success", async () => {
+		const owner = { kind: "organization", organizationId: "org-1" } as const;
+		const source = {
+			config: {} as Parameters<typeof replayOwnerMemoryProjection>[0]["config"],
+			owner,
+			access: {
+				organizationId: "org-1",
+				principalId: "operator",
+				workspaceIds: [],
+			},
+		};
+		const edge = {
+			id: "edge",
+			organizationId: "org-1",
+			sourceFactId: "a",
+			targetFactId: "b",
+			relationType: "related_to",
+			strength: 0.8,
+			context: "evidence",
+			createdAt: null,
+		};
+		const facts = ["a", "b"].map((id) => ({
+			id,
+			organizationId: "org-1",
+			content: id,
+			visibility: "private",
+		}));
+		const delivered = new Map();
+		let interrupted = true;
+		let cursor = 0;
+		const pilot = writer({
+			upsertEdge: async (projected) => {
+				delivered.set(projected.id, projected);
+				if (interrupted) {
+					interrupted = false;
+					throw new Error("delivery interrupted after write");
+				}
+			},
+		});
+		ownerQuery.mockImplementation(
+			async (_config, _owner, _access, operation) => {
+				switch (operation.kind) {
+					case "acquire":
+						return true;
+					case "batch":
+						return {
+							cursor,
+							through: 1,
+							changes: cursor
+								? []
+								: [
+										{
+											kind: "edge",
+											row: edge,
+											event: outbox(1, "edge", "upsert", edge.id),
+											facts,
+										},
+									],
+						};
+					case "checkpoint":
+						cursor = operation.through;
+						return true;
+					case "edges":
+						return { rows: [edge], facts, nextCursor: null };
+				}
+			},
+		);
+		await expect(replayOwnerMemoryProjection(source, pilot)).rejects.toThrow(
+			"delivery interrupted",
+		);
+		expect(cursor).toBe(0);
+		await expect(replayOwnerMemoryProjection(source, pilot)).resolves.toEqual({
+			status: "delivered",
+			cursor: 1,
+		});
+		await expect(replayOwnerMemoryProjection(source, pilot)).resolves.toEqual({
+			status: "drained",
+			cursor: 1,
+		});
+		expect([...delivered.values()]).toEqual([
+			expect.objectContaining({
+				id: "edge",
+				sourceFactId: "a",
+				targetFactId: "b",
+				context: "evidence",
+			}),
+		]);
+		const rebuildWriter = writer({ upsertEdge: vi.fn(async () => undefined) });
+		await expect(
+			rebuildOwnerMemoryEdges(source, rebuildWriter),
+		).resolves.toEqual({
+			nextCursor: null,
+			rebuilt: 1,
+		});
+		expect(rebuildWriter.upsertEdge).toHaveBeenCalledExactlyOnceWith(
+			delivered.get(edge.id),
+		);
+	});
+});
 
 describe("edge endpoint fact hydration", () => {
 	const factRow = (id: string) => ({

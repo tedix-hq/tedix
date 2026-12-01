@@ -8,6 +8,7 @@ import { tenantStoreStub } from "../../tenant-store/router";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { memoryStoreName } from "../../tenant-store/memory-owner";
 import { backfillFactSearch } from "./hybrid-recall";
+import { queryOwnerProjection } from "./owner-projection";
 import { createTenantMemoryClient } from "./tenant-store";
 import {
 	queryMemory,
@@ -250,6 +251,112 @@ describe("memory TenantStore RPC in workerd", () => {
 				),
 			),
 		).toContain("scope does not match this object");
+	});
+
+	it("replays an unacknowledged graph prefix and reads the same edge from the rebuild source", async () => {
+		const organizationId = "fictional-owner-graph";
+		const owner = { kind: "organization", organizationId } as const;
+		const access = {
+			organizationId,
+			principalId: "operator",
+			workspaceIds: [],
+		};
+		const source = await queryOwnedMemory(config, owner, access, {
+			operation: "createFact",
+			input: {
+				...fact("source"),
+				visibility: "private",
+				source: "doc://provenance",
+				sourceHash: "source-hash",
+			},
+		});
+		await queryOwnedMemory(config, owner, access, {
+			operation: "createFact",
+			input: fact("target"),
+		});
+		const stub = durableObjectStubByName(
+			namespace,
+			env,
+			memoryStoreName(owner),
+		);
+		await runInDurableObject(stub, async (_instance, { storage }) => {
+			const edge =
+				"INSERT INTO memory_edges (id,source_fact_id,target_fact_id,relation_type,context) VALUES (?,?,?,?,?)";
+			expect(() =>
+				storage.transactionSync(() => {
+					storage.sql.exec(
+						edge,
+						"aborted",
+						"source",
+						"target",
+						"related_to",
+						"rollback",
+					);
+					throw new Error("rollback");
+				}),
+			).toThrow("rollback");
+			storage.sql.exec(
+				edge,
+				"edge",
+				"source",
+				"target",
+				"related_to",
+				"evidence",
+			);
+		});
+		const acquire = (token: string) =>
+			queryOwnerProjection(config, owner, access, { kind: "acquire", token });
+		const batch = (token: string) =>
+			queryOwnerProjection(config, owner, access, { kind: "batch", token });
+		expect(await acquire("interrupted")).toBe(true);
+		const first = await batch("interrupted");
+		expect(first.cursor).toBe(0);
+		expect(first.changes.map((change) => change.event.entityId)).toEqual([
+			"source",
+			"target",
+			"edge",
+		]);
+		const change = first.changes.find((row) => row.kind === "edge");
+		const rebuilt = await queryOwnerProjection(config, owner, access, {
+			kind: "edges",
+		});
+		expect(rebuilt.rows).toEqual([change?.row]);
+		expect(change?.facts).toContainEqual(source);
+		expect(await acquire("retry")).toBe(false);
+		// Expire the original lease as if the consumer died before delivery.
+		await runInDurableObject(stub, async (_instance, { storage }) => {
+			storage.sql.exec(
+				"UPDATE graph_projection_consumers SET lease_until = '2000-01-01'",
+			);
+		});
+		expect(await acquire("retry")).toBe(true);
+		expect(await batch("retry")).toEqual(first);
+		const checkpoint = (token: string) =>
+			queryOwnerProjection(config, owner, access, {
+				kind: "checkpoint",
+				token,
+				from: first.cursor,
+				through: first.through,
+			});
+		expect(await checkpoint("interrupted")).toBe(false);
+		expect(await checkpoint("retry")).toBe(true);
+		expect(await batch("retry")).toEqual({
+			cursor: first.through,
+			through: first.through,
+			changes: [],
+		});
+		const recall = (tediId: string) =>
+			queryOwnedMemory(config, owner, access, {
+				operation: "hydrateRecall",
+				input: { factIds: [source.id], now, tediId },
+			});
+		expect(await recall("tedi-b")).toEqual([]);
+		expect(await recall("tedi-a")).toEqual([
+			expect.objectContaining({
+				visibility: "private",
+				source: "doc://provenance",
+			}),
+		]);
 	});
 
 	it("rebuilds both FTS projections without altering facts or citations for one owner", async () => {
