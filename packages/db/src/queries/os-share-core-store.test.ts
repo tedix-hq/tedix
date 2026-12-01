@@ -4,7 +4,10 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
-import { osApprovalRules } from "../schema/os-approval-rules";
+import {
+	osApprovalRules,
+	osApprovalPolicyRevisions,
+} from "../schema/os-approval-rules";
 import {
 	osWorkspaceAccessEdges,
 	osWorkspaceCollaborators,
@@ -29,6 +32,7 @@ import {
 	deleteOsApprovalRule,
 	findEnabledOsApprovalRuleByScope,
 	findEnabledOsApprovalRulesByKind,
+	getOrganizationApprovalPolicy,
 	setOsApprovalRuleEnabled,
 } from "./os-approval-rules";
 import {
@@ -75,6 +79,7 @@ for (const store of ["d1", "postgres"] as const) {
 				);
 				for (const table of [
 					osApprovalRules,
+					osApprovalPolicyRevisions,
 					osShareLinks,
 					osShareLinkInvitees,
 					osShareSessions,
@@ -166,6 +171,12 @@ for (const store of ["d1", "postgres"] as const) {
 			);
 			expect(rows.map((row) => row.id)).toEqual(["new-rule", "old-rule"]);
 			expect(rows[0]?.enabled).toBe(true);
+			const snapshot = await getOrganizationApprovalPolicy(db, "org");
+			expect(snapshot.revision).toBe(2);
+			expect(snapshot.rules.map((rule) => rule.id).sort()).toEqual([
+				"new-rule",
+				"old-rule",
+			]);
 			expect(
 				await findEnabledOsApprovalRuleByScope(db, "org", {
 					actionKind: "kind-299",

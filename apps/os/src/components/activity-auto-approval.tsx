@@ -263,7 +263,8 @@ const sectionHeading =
 
 export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 	const rules = useQuery(approvalRulesQueryOptions());
-	const savedRules = rules.data?.items ?? [];
+	const savedRules =
+		rules.data?.items.filter((rule) => rule.decision === "approve") ?? [];
 	return (
 		<div className="grid min-w-0">
 			<h3 className={sectionHeading}>Saved approvals</h3>

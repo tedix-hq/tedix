@@ -13,6 +13,7 @@
  */
 
 import * as z from "zod";
+import { OrganizationApprovalRuleSchema } from "./organization-approval-policy";
 import { JsonValueSchema } from "./common";
 import { ToolActionTypeSchema } from "./tools";
 
@@ -145,6 +146,13 @@ export const ResolveAgentTransportPolicyInputSchema = z.object({
 	tediId: z.string().min(1).optional(),
 });
 export const ResolveAgentTransportPolicyResponseSchema = z.object({
+	approvalPolicy: z
+		.object({
+			organizationId: z.string(),
+			revision: z.number().int().nonnegative(),
+			rules: z.array(OrganizationApprovalRuleSchema).max(1000),
+		})
+		.optional(),
 	requireExplicitApprovalPolicy: z.boolean(),
 	autonomy: z
 		.object({

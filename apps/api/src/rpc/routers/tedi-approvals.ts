@@ -1198,6 +1198,21 @@ const resolveProcedure = authedOs.resolve
 		const resolutionParams = {
 			status: input.status,
 			resolvedBy,
+			policyDecider:
+				!delegated &&
+				!context.ownerHostSessionId &&
+				!context.externalAgentPrincipalId &&
+				!context.browserAgentSeat
+					? context.gatewayEndUserId ||
+						(context.authType === "user" && context.user?.sub)
+						? {
+								type: "user" as const,
+								id: (context.gatewayEndUserId ?? context.user!.sub)!,
+							}
+						: context.tediId
+							? { type: "tedi" as const, id: context.tediId }
+							: undefined
+					: undefined,
 			resolution: input.resolution,
 			...(delegated
 				? { delegatedApproval: { ...delegated, reason: input.resolution! } }
@@ -1239,6 +1254,9 @@ const resolveProcedure = authedOs.resolve
 				"Failed to resolve request. It may have already been resolved.",
 			);
 		}
+
+		if (resolved.status === "pending")
+			return normalizeApprovalRequest(resolved, context);
 
 		// Emit audit event
 		await insertAuditEvent(context.db, {

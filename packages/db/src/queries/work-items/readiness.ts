@@ -1,4 +1,6 @@
 import { workReviewWaitDetail } from "./hand-in";
+import { getOrganizationApprovalPolicy } from "../os-approval-rules";
+import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import { hasQueuedLandedVerification } from "@tedix/api-contract/schemas/work-items";
 import {
 	workHasUnresolvedHumanInteraction,
@@ -120,6 +122,7 @@ export interface WorkItemReadinessProjectionRow {
 }
 
 interface ReadinessFacts {
+	approvalPolicy: OrganizationApprovalPolicy;
 	humanWait: boolean;
 	deferralWait?: string;
 	contractRefusal?: string;
@@ -213,11 +216,14 @@ function evaluateWorkItemReadiness(
 					item,
 					facts.approvalReceipts ?? [],
 					facts.inheritedAuthority || facts.ownerDelegated,
+					facts.approvalPolicy,
 				);
 	const missingAuthority = approvalEvaluation?.missingAuthorities.find(
-		(value) => item.requiredAuthorities.includes(value),
+		(value) => !value.startsWith("risk:"),
 	);
-	const needsApproval = item.requiredAuthorities.length > 0,
+	const needsApproval =
+			item.requiredAuthorities.length > 0 ||
+			facts.approvalPolicy.rules.some((rule) => rule.subject !== "runtime"),
 		elevatedRisk = item.riskLevel === "high" || item.riskLevel === "critical";
 	const missingRiskApproval = elevatedRisk
 		? approvalEvaluation?.missingAuthorities.includes(`risk:${item.riskLevel}`)
@@ -235,7 +241,7 @@ function evaluateWorkItemReadiness(
 		approval:
 			needsApproval || elevatedRisk
 				? approvalEvaluation
-				: evaluateWorkAdmissionApprovals(item, []),
+				: evaluateWorkAdmissionApprovals(item, [], false, facts.approvalPolicy),
 		blockedResourceKey: !hasResourceRequirement
 			? null
 			: facts.resourcesAvailable === undefined
@@ -809,6 +815,7 @@ async function deriveReadiness(
 			})
 		: null;
 	return evaluateWorkItemReadiness({
+		approvalPolicy: await getOrganizationApprovalPolicy(db, params.orgId),
 		deferralWait: await evaluateWorkDeferralWait(
 			item,
 			derivedAt,
@@ -1074,6 +1081,7 @@ export async function listWorkItemReadinessProjection(
 	const requirements = new Set(requirementRows.map((row) => row.workItemId));
 	const budgets = new Set(budgetRows.map((row) => row.workItemId));
 	const boundedApprovalRows = approvalRows.length > 5000 ? [] : approvalRows;
+	const approvalPolicy = await getOrganizationApprovalPolicy(db, params.orgId);
 	const data = await Promise.all(
 		items.map(async (item, index): Promise<WorkItemReadinessProjectionRow> => ({
 			workItem: {
@@ -1090,6 +1098,7 @@ export async function listWorkItemReadinessProjection(
 				updatedAt: item.updatedAt,
 			},
 			readiness: evaluateWorkItemReadiness({
+				approvalPolicy,
 				humanWait: Boolean(rows[index]?.humanWait),
 				deferralWait: await workDeferralWait(db, item, observedAt),
 				item,

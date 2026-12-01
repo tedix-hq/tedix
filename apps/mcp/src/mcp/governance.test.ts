@@ -315,6 +315,7 @@ function agentApprovalContext(
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
 					requireExplicitApprovalPolicy,
+					approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
 				})),
 			},
 		},
@@ -854,6 +855,13 @@ function grantApprovalContext(input: {
 			input.resolveToolApprovalGrant || input.resolveWorkItemAuthorization
 				? {
 						mcpGovernance: {
+							resolveAgentTransportPolicy: vi.fn(async () => ({
+								approvalPolicy: {
+									organizationId: input.organizationId ?? "org-1",
+									revision: 0,
+									rules: [],
+								},
+							})),
 							resolveToolApprovalGrant:
 								input.resolveToolApprovalGrant ?? vi.fn(),
 							resolveWorkItemAuthorization:
@@ -2729,7 +2737,13 @@ describe("trusted email recipients", () => {
 				appSlug: "tedis",
 				apiClient: {
 					mcpGovernance: {
-						resolveAgentTransportPolicy: vi.fn(async () => ({})),
+						resolveAgentTransportPolicy: vi.fn(async () => ({
+							approvalPolicy: {
+								organizationId: "org-1",
+								revision: 0,
+								rules: [],
+							},
+						})),
 					},
 					tediEmail: { resolveTrustedRecipientSend },
 				},

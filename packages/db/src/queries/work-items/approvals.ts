@@ -1,3 +1,5 @@
+import { getOrganizationApprovalPolicy } from "../os-approval-rules";
+import { evaluateOrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import {
 	hasOwnerWorkDelegation,
 	ownerWorkApprovalStatements,
@@ -218,12 +220,34 @@ export async function proposeWorkApproval(
 		);
 	if (
 		action === "admission" &&
-		!requiredWorkAdmissionAuthorities(item).includes(p.authorityKey)
+		!requiredWorkAdmissionAuthorities(
+			item,
+			await getOrganizationApprovalPolicy(db, p.orgId),
+		).includes(p.authorityKey)
 	)
 		throw new WorkControlError(
 			"NOT_ELIGIBLE",
 			`Authority ${p.authorityKey} is not required for Work Item admission`,
 		);
+	if (action === "admission" && p.authorityKey.startsWith("policy:")) {
+		const policy = await getOrganizationApprovalPolicy(db, p.orgId);
+		const requirement = evaluateOrganizationApprovalPolicy({
+			policy,
+			organizationId: p.orgId,
+			subject: "work",
+			actionKind: "admission",
+			riskLevel: item.riskLevel,
+		}).requirements.find((requirement) => requirement.key === p.authorityKey);
+		if (
+			!requirement ||
+			requirement.approverType !== p.approverType ||
+			requirement.approverId !== p.approverId
+		)
+			throw new WorkControlError(
+				"NOT_ELIGIBLE",
+				"Approval must be addressed to the policy's named approver",
+			);
+	}
 	await Promise.all([
 		requireActivePrincipal(db, {
 			orgId: p.orgId,
@@ -422,6 +446,23 @@ export async function decideWorkApproval(
 			"INVALID_PRINCIPAL",
 			"Decision actor is not the designated approver",
 		);
+	if (
+		p.decision === "approved" &&
+		proposal.action === "admission" &&
+		proposal.authorityKey.startsWith("policy:")
+	) {
+		const item = await requireWorkItem(db, p.orgId, proposal.workItemId);
+		if (
+			!requiredWorkAdmissionAuthorities(
+				item,
+				await getOrganizationApprovalPolicy(db, p.orgId),
+			).includes(proposal.authorityKey)
+		)
+			throw new WorkControlError(
+				"CONFLICT",
+				"Approval policy changed; request a current decision",
+			);
+	}
 	if (
 		await areSameWorkParty(db, {
 			organizationId: p.orgId,

@@ -45,7 +45,8 @@ export function matchesWorkApprovalVersion(
 	db: object,
 	item: ApprovalWork | typeof d1WorkItems,
 ) {
-	return sql`(${coreTable(db, d1WorkApprovalProposals).workItemVersion} BETWEEN ${planningApprovalVersion(db, item)} AND ${item.version})`;
+	const proposals = coreTable(db, d1WorkApprovalProposals);
+	return sql`(${proposals.workItemVersion} BETWEEN ${planningApprovalVersion(db, item)} AND ${item.version} AND (${proposals.authorityKey} NOT LIKE 'policy:%' OR ${proposals.workItemVersion}=${item.version}))`;
 }
 
 /** Auto delegates human-owned Work; stricter modes require a current owner receipt. */

@@ -1,4 +1,5 @@
 import { isReviewExcludedSession } from "./hand-in";
+import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { dependencyBlocks } from "./dependency-readiness";
 import { taskContractRefusal } from "./task-contract";
 import {
@@ -313,6 +314,7 @@ export async function listReadyWork(
 		};
 	}
 	for (const item of candidates) await ensureWorkRiskApproval(db, item, p.now);
+	const approvalPolicy = await getOrganizationApprovalPolicy(db, p.orgId);
 	const ids = candidates.map((x) => x.id),
 		idChunks = chunkForBoundParams(ids, 40);
 	const workItemRelations = coreTable(db, d1WorkItemRelations);
@@ -684,6 +686,7 @@ export async function listReadyWork(
 				item,
 				approvalRows,
 				inheritedAuthority,
+				approvalPolicy,
 			),
 			blockedResourceKey: blockedResource?.resourceKey ?? null,
 			budgetBlocked: applicable.some(

@@ -1,4 +1,5 @@
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
+import { getOrganizationApprovalPolicy } from "@tedix/db/queries/os-approval-rules";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 /**
  * MCP Governance Router
@@ -2639,6 +2640,10 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 		),
 	resolveAgentTransportPolicy: serviceOs.resolveAgentTransportPolicy.handler(
 		async ({ input, context }) => {
+			const approvalPolicy = await getOrganizationApprovalPolicy(
+				context.db,
+				input.organizationId,
+			);
 			const tedi = input.tediId
 				? await getTediByIdForOrganization(
 						context.db,
@@ -2665,6 +2670,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				organizationId: input.organizationId,
 			}).catch(() => null);
 			const optOut = {
+				approvalPolicy,
 				...(organizationGovernance.platformAutonomy === false
 					? { platformAutonomy: false as const }
 					: {}),

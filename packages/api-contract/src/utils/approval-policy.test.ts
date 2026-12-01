@@ -1,3 +1,4 @@
+import { evaluateOrganizationApprovalPolicy } from "./organization-approval-policy";
 import { namesOtherOrganization } from "./approval-holds";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -1085,5 +1086,105 @@ describe("organization argument scan", () => {
 		expect(namesOtherOrganization(deeper, "org")).toBe(false);
 		expect(namesOtherOrganization(deeper, "org", Infinity)).toBe(true);
 		expect(namesOtherOrganization([{ orgId: "org" }], "org")).toBe(false);
+	});
+});
+
+describe("organization approval policy", () => {
+	const requirement = {
+		id: "named",
+		organizationId: "org",
+		subject: "both" as const,
+		actionKind: "*",
+		riskLevel: "high" as const,
+		toolSlug: null,
+		verb: null,
+		decision: "require_approval" as const,
+		authorityKey: "safety",
+		approverType: "user" as const,
+		approverId: "reviewer",
+		enabled: true,
+	};
+	const policy = { organizationId: "org", revision: 3, rules: [requirement] };
+	it("requires the same named authority on both subjects and retains Work minimums", () => {
+		const runtime = evaluateOrganizationApprovalPolicy({
+			policy,
+			organizationId: "org",
+			subject: "runtime",
+			actionKind: "home.tool_write",
+			riskLevel: "high",
+		});
+		const work = evaluateOrganizationApprovalPolicy({
+			policy,
+			organizationId: "org",
+			subject: "work",
+			actionKind: "admission",
+			riskLevel: "high",
+			explicitAuthorities: ["deploy"],
+		});
+		expect(runtime.requirements).toEqual(
+			work.requirements.filter((item) => item.ruleId),
+		);
+		expect(work.requirements.map((item) => item.key)).toEqual([
+			"deploy",
+			"risk:high",
+			"policy:3:named",
+		]);
+		expect(runtime.automaticApprovalAllowed).toBe(false);
+	});
+	it("keeps every named requirement despite standing approval or conflicting approvers", () => {
+		const rules = [
+			requirement,
+			{ ...requirement, id: "second", approverId: "second-reviewer" },
+			{
+				...requirement,
+				id: "legacy",
+				subject: "runtime" as const,
+				actionKind: "home.tool_write",
+				riskLevel: null,
+				decision: "approve" as const,
+				authorityKey: null,
+				approverType: null,
+				approverId: null,
+			},
+		];
+		const result = evaluateOrganizationApprovalPolicy({
+			policy: { ...policy, rules },
+			organizationId: "org",
+			subject: "runtime",
+			actionKind: "home.tool_write",
+			riskLevel: "high",
+		});
+		expect(result.requirements.map((item) => item.approverId)).toEqual([
+			"reviewer",
+			"second-reviewer",
+		]);
+		expect(result.automaticApprovalAllowed).toBe(false);
+		expect(
+			evaluateOrganizationApprovalPolicy({
+				policy: { ...policy, rules: [rules[2]!] },
+				organizationId: "org",
+				subject: "work",
+				actionKind: "admission",
+				riskLevel: "critical",
+			}).requirements.map((item) => item.key),
+		).toEqual(["risk:critical"]);
+	});
+	it("gates unknown classifications, mismatched snapshots and malformed selectors", () => {
+		for (const input of [
+			{ policy, riskLevel: undefined, organizationId: "org" },
+			{ policy, riskLevel: "high", organizationId: "other" },
+			{
+				policy: { ...policy, rules: [{ ...requirement, toolSlug: "tool" }] },
+				riskLevel: "high",
+				organizationId: "org",
+			},
+		])
+			expect(
+				evaluateOrganizationApprovalPolicy({
+					...input,
+					subject: "runtime",
+					actionKind: "home.tool_write",
+				}),
+			).toMatchObject({ evaluated: false, automaticApprovalAllowed: false });
 	});
 });

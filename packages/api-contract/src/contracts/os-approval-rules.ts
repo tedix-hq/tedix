@@ -3,6 +3,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import { OsCreatedByKindSchema } from "../schemas/os-workspaces";
+import { OrganizationApprovalRuleSchema } from "../schemas/organization-approval-policy";
 
 /**
  * Tedix OS auto-approval policies (v1): per-organization rules that
@@ -18,10 +19,14 @@ export const OsApprovalRuleSchema = z.object({
 	organizationId: z.string(),
 	/** Matches `tedi_approval_requests.action_type` exactly. */
 	actionKind: z.string(),
+	subject: OrganizationApprovalRuleSchema.shape.subject,
+	riskLevel: OrganizationApprovalRuleSchema.shape.riskLevel,
+	authorityKey: OrganizationApprovalRuleSchema.shape.authorityKey,
+	approverType: OrganizationApprovalRuleSchema.shape.approverType,
+	approverId: OrganizationApprovalRuleSchema.shape.approverId,
 	toolSlug: z.string().nullable(),
 	verb: z.string().nullable(),
-	/** v1 supports only auto-approval. */
-	decision: z.literal("approve"),
+	decision: OrganizationApprovalRuleSchema.shape.decision,
 	enabled: z.boolean(),
 	createdByKind: OsCreatedByKindSchema,
 	createdById: z.string(),
@@ -58,11 +63,37 @@ export const osApprovalRulesContract = oc
 				successStatus: 201,
 			})
 			.input(
-				z.object({
-					actionKind: z.string().trim().min(1).max(200),
-					toolSlug: z.string().trim().min(1).max(500).optional(),
-					verb: z.string().trim().min(1).max(100).optional(),
-				}),
+				z
+					.object({
+						actionKind: z.string().trim().min(1).max(200),
+						subject:
+							OrganizationApprovalRuleSchema.shape.subject.default("runtime"),
+						riskLevel:
+							OrganizationApprovalRuleSchema.shape.riskLevel.default(null),
+						decision:
+							OrganizationApprovalRuleSchema.shape.decision.default("approve"),
+						authorityKey:
+							OrganizationApprovalRuleSchema.shape.authorityKey.default(null),
+						approverType:
+							OrganizationApprovalRuleSchema.shape.approverType.default(null),
+						approverId:
+							OrganizationApprovalRuleSchema.shape.approverId.default(null),
+						toolSlug: z.string().trim().min(1).max(500).optional(),
+						verb: z.string().trim().min(1).max(100).optional(),
+					})
+					.strict()
+					.refine(
+						(input) =>
+							OrganizationApprovalRuleSchema.safeParse({
+								...input,
+								id: "input",
+								organizationId: "input",
+								enabled: true,
+								toolSlug: input.toolSlug ?? null,
+								verb: input.verb ?? null,
+							}).success,
+						"Invalid approval rule selectors or requirement",
+					),
 			)
 			.output(z.object({ rule: OsApprovalRuleSchema })),
 

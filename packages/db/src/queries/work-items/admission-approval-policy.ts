@@ -1,4 +1,8 @@
 import type { WorkItem } from "../../schema/work-items";
+import {
+	evaluateOrganizationApprovalPolicy,
+	type OrganizationApprovalPolicy,
+} from "@tedix/api-contract/utils/organization-approval-policy";
 
 export const WORK_ADMISSION_APPROVAL_ACTION = "admission" as const;
 
@@ -55,19 +59,33 @@ export interface WorkAdmissionEligibilityEvaluation {
 
 export function requiredWorkAdmissionAuthorities(
 	item: Pick<WorkItem, "requiredAuthorities" | "riskLevel">,
+	policy: OrganizationApprovalPolicy = {
+		organizationId: "",
+		revision: 0,
+		rules: [],
+	},
 ): string[] {
-	const authorities = new Set(item.requiredAuthorities);
-	if (item.riskLevel === "high") authorities.add("risk:high");
-	if (item.riskLevel === "critical") authorities.add("risk:critical");
-	return [...authorities];
+	const result = evaluateOrganizationApprovalPolicy({
+		policy,
+		organizationId: policy.organizationId,
+		subject: "work",
+		actionKind: "admission",
+		riskLevel: item.riskLevel,
+		explicitAuthorities: item.requiredAuthorities,
+	});
+	return [
+		...result.requirements.map((requirement) => requirement.key),
+		...(result.evaluated ? [] : ["policy:unevaluated"]),
+	];
 }
 
 export function evaluateWorkAdmissionApprovals(
 	item: Pick<WorkItem, "id" | "version" | "requiredAuthorities" | "riskLevel">,
 	receipts: readonly WorkAdmissionApprovalReceipt[],
 	inheritedAuthority = false,
+	policy?: OrganizationApprovalPolicy,
 ): WorkAdmissionApprovalEvaluation {
-	const requiredAuthorities = requiredWorkAdmissionAuthorities(item);
+	const requiredAuthorities = requiredWorkAdmissionAuthorities(item, policy);
 	const satisfied = new Set(
 		receipts
 			.filter(
@@ -82,7 +100,8 @@ export function evaluateWorkAdmissionApprovals(
 	// only non-critical risk levels descend from the parent's admission.
 	const inherited = (authority: string) =>
 		inheritedAuthority &&
-		authority.startsWith("risk:") &&
+		authority === `risk:${item.riskLevel}` &&
+		!item.requiredAuthorities.includes(authority) &&
 		authority !== "risk:critical";
 	const satisfiedAuthorities = requiredAuthorities.filter(
 		(authority) => satisfied.has(authority) || inherited(authority),

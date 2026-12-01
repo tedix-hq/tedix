@@ -12,6 +12,10 @@ import { gateDecisionMetadata } from "./gate-decision";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
+	evaluateOrganizationApprovalPolicy,
+	organizationApprovalRisk,
+} from "@tedix/api-contract/utils/organization-approval-policy";
+import {
 	builtinToolPolicyMetadata,
 	reviewedConnectedEffect,
 	decideAutonomousAction,
@@ -1298,6 +1302,43 @@ export async function requireDestructiveToolApproval(
 		(latchLookup ??= latchRunRef
 			? lookupSensitiveDataLatch(agent, latchRunRef)
 			: Promise.resolve({ status: "clear" }));
+	const organizationApproval = async (): Promise<CallToolResult | null> => {
+		try {
+			const organizationId = agent.app?.organizationId;
+			const policy = organizationId
+				? await agent.apiClient?.mcpGovernance?.resolveAgentTransportPolicy?.({
+						organizationId,
+						...(agent.callerIdentity?.tediId
+							? { tediId: agent.callerIdentity.tediId }
+							: {}),
+					})
+				: undefined;
+			if (
+				!organizationId ||
+				!policy?.approvalPolicy ||
+				!evaluateOrganizationApprovalPolicy({
+					policy: policy.approvalPolicy,
+					organizationId,
+					subject: "runtime",
+					actionKind: "mcp.tool_call",
+					riskLevel: organizationApprovalRisk(
+						options?.nativePolicyCandidate?.effect.riskTier ??
+							options?.tenantPolicyCandidate?.effect.riskTier ??
+							resolveToolRiskPolicy({ meta: tool.meta ?? null })?.riskTier,
+					),
+					toolSlug: `${agent.appSlug}.${tool.toolId}`,
+				}).automaticApprovalAllowed
+			)
+				return approvalFailure(
+					"The organization approval policy requires a named decision; automatic approval is unavailable.",
+				);
+		} catch {
+			return approvalFailure(
+				"The organization approval policy could not be checked; no action was approved.",
+			);
+		}
+		return null;
+	};
 	// All automatic paths share the same latch decision and durable reason writer.
 	const automaticApproval = async (
 		reason = "automatic approval eligibility check",
@@ -1305,6 +1346,10 @@ export async function requireDestructiveToolApproval(
 		metadata?: Record<string, unknown>,
 		queueRow?: { inWorkHistory?: boolean },
 	): Promise<CallToolResult | null> => {
+		if (ruleId) {
+			const blocked = await organizationApproval();
+			if (blocked) return blocked;
+		}
 		const lookup = await sensitiveLatch();
 		const decision = decideAutoApproval({
 			kind: "gateway",
@@ -2620,6 +2665,8 @@ export async function requireDestructiveToolApproval(
 				`Action "${tool.toolId}" was not approved: the configured approval policy requires a current durable grant. No side effect was executed.`,
 			);
 		}
+		const organizationBlocked = await organizationApproval();
+		if (organizationBlocked) return organizationBlocked;
 		emitGovernanceAuditEvent(
 			agent,
 			tool,

@@ -1,7 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
-import { osApprovalRules } from "../schema/os-approval-rules";
+import {
+	osApprovalRules,
+	osApprovalPolicyRevisions,
+} from "../schema/os-approval-rules";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
@@ -18,7 +21,7 @@ function fixture() {
 	// Rules are always org-scoped in the query predicate; the organizations
 	// parent table is not needed for these tests.
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(osApprovalRules));
+	sqlite.exec(schemaDdl(osApprovalRules, osApprovalPolicyRevisions));
 	return createDbQueryClient(createD1Facade(sqlite));
 }
 

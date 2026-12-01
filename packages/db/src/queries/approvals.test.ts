@@ -14,6 +14,10 @@ import { eq, sql } from "drizzle-orm";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import {
+	osApprovalRules,
+	osApprovalPolicyRevisions,
+} from "../schema/os-approval-rules";
 import { apps } from "../schema/apps";
 import { appCatalog } from "../schema/catalog";
 import { appToolCspDomains } from "../schema/configuration";
@@ -95,6 +99,8 @@ function setup() {
 	sqlite.exec(
 		schemaDdl(
 			organizations,
+			osApprovalRules,
+			osApprovalPolicyRevisions,
 			appCatalog,
 			apps,
 			appTools,

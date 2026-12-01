@@ -2236,6 +2236,10 @@
 		{
 			"name": "20261201103526_api_key_usage_receipts/migration.sql",
 			"sha256": "328836ac374ff15a75b3aeca7f8e9569bd7d4907a71ed8250b7888441432cbd5"
+		},
+		{
+			"name": "20261201132304_shared_approval_policy/migration.sql",
+			"sha256": "d6f5a6ea06c5ac765bb1d9bf6eda12cdc86944e81d1b8526a36d67939f76d68e"
 		}
 	]
 }

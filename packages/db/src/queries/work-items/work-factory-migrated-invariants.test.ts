@@ -33,7 +33,14 @@ import {
 	requiredWorkAdmissionAuthorities,
 	WORK_ADMISSION_APPROVAL_ACTION,
 } from "./admission-approval-policy";
-import { proposeWorkApproval } from "./approvals";
+import { proposeWorkApproval, decideWorkApproval } from "./approvals";
+import {
+	createOsApprovalRule,
+	getOrganizationApprovalPolicy,
+	setOsApprovalRuleEnabled,
+} from "../os-approval-rules";
+import { createDbClient } from "../../client";
+import { createApprovalRequest, resolveApprovalRequest } from "../approvals";
 import {
 	heartbeatWorkItemAttempt,
 	startWorkItemAttempt,
@@ -2962,6 +2969,211 @@ describe("atomic admission and Attempt start", () => {
 			});
 		return { sqlite, db, batch, params, admission, start };
 	}
+
+	it("shared approval policy keeps runtime and Work receipts separate and fences a changed policy", async () => {
+		const f = await prepared();
+		try {
+			await createOsApprovalRule(f.db, {
+				id: "named",
+				organizationId: "org",
+				subject: "both",
+				actionKind: "*",
+				riskLevel: null,
+				decision: "require_approval",
+				authorityKey: "safety",
+				approverType: "user",
+				approverId: "user",
+				createdByKind: "user",
+				createdById: "user",
+			});
+			await expect(f.start()).rejects.toThrow();
+			expect(f.sqlite.prepare("SELECT id FROM work_attempts").all()).toEqual(
+				[],
+			);
+			const policy = await getOrganizationApprovalPolicy(f.db, "org");
+			const authorityKey = requiredWorkAdmissionAuthorities(
+				{ requiredAuthorities: [], riskLevel: "low" },
+				policy,
+			)[0]!;
+			const blocked = await previewWorkAdmission(f.db, f.params);
+			expect(blocked.rejection?.code).toBe("approval_blocked");
+			const runtimeDb = createDbClient(createD1Facade(f.sqlite));
+			await createApprovalRequest(runtimeDb, {
+				id: "runtime",
+				orgId: "org",
+				tediId: "tedi",
+				actionType: "test",
+				description: "A fictional action",
+				payload: { riskTier: "low" },
+				createdAt: "2026-08-20T01:00:00.000Z",
+				expiresAt: "2099-01-01T00:00:00.000Z",
+			});
+			expect(
+				await resolveApprovalRequest(runtimeDb, "runtime", {
+					status: "approved",
+					resolvedBy: "policy",
+				}),
+			).toBeUndefined();
+			expect(
+				(
+					await resolveApprovalRequest(runtimeDb, "runtime", {
+						status: "approved",
+						resolvedBy: "user:user",
+						policyDecider: { type: "user", id: "user" },
+					})
+				)?.status,
+			).toBe("approved");
+			expect((await previewWorkAdmission(f.db, f.params)).rejection?.code).toBe(
+				"approval_blocked",
+			);
+			await expect(
+				proposeWorkApproval(f.db, {
+					id: "wrong",
+					orgId: "org",
+					workItemId: "work",
+					workItemVersion: 1,
+					authorityKey,
+					proposal: {},
+					requesterType: "tedi",
+					requesterId: "tedi",
+					approverType: "tedi",
+					approverId: "tedi",
+					rationale: "review",
+					expiresAt: "2026-08-20T02:00:00.000Z",
+					now: f.params.now,
+				}),
+			).rejects.toThrow(/named approver/);
+			const proposal = await proposeWorkApproval(f.db, {
+				id: "named-proposal",
+				orgId: "org",
+				workItemId: "work",
+				workItemVersion: 1,
+				authorityKey,
+				proposal: {},
+				requesterType: "tedi",
+				requesterId: "tedi",
+				approverType: "user",
+				approverId: "user",
+				rationale: "review",
+				expiresAt: "2026-08-20T02:00:00.000Z",
+				now: f.params.now,
+			});
+			await decideWorkApproval(f.db, {
+				id: "named-decision",
+				orgId: "org",
+				proposalId: proposal.id,
+				expectedVersion: proposal.version,
+				decision: "approved",
+				deciderType: "user",
+				deciderId: "user",
+				rationale: "reviewed",
+				now: f.params.now,
+			});
+			expect(
+				(await previewWorkAdmission(f.db, f.params)).rejection,
+			).toBeUndefined();
+			const admission = await prepareWorkAdmission(f.db, f.params);
+			await setOsApprovalRuleEnabled(
+				f.db,
+				{ organizationId: "org", ruleId: "named" },
+				false,
+			);
+			await setOsApprovalRuleEnabled(
+				f.db,
+				{ organizationId: "org", ruleId: "named" },
+				true,
+			);
+			await expect(f.start(admission)).rejects.toThrow();
+			expect((await previewWorkAdmission(f.db, f.params)).rejection?.code).toBe(
+				"approval_blocked",
+			);
+			const currentKey = requiredWorkAdmissionAuthorities(
+				{ requiredAuthorities: [], riskLevel: "medium" },
+				await getOrganizationApprovalPolicy(f.db, "org"),
+			)[0]!;
+			const current = await proposeWorkApproval(f.db, {
+				id: "current-proposal",
+				orgId: "org",
+				workItemId: "work",
+				workItemVersion: 1,
+				authorityKey: currentKey,
+				proposal: {},
+				requesterType: "tedi",
+				requesterId: "tedi",
+				approverType: "user",
+				approverId: "user",
+				rationale: "review",
+				expiresAt: "2026-08-20T02:00:00.000Z",
+				now: f.params.now,
+			});
+			await decideWorkApproval(f.db, {
+				id: "current-decision",
+				orgId: "org",
+				proposalId: current.id,
+				expectedVersion: current.version,
+				decision: "approved",
+				deciderType: "user",
+				deciderId: "user",
+				rationale: "reviewed",
+				now: f.params.now,
+			});
+			const ready = await prepareWorkAdmission(f.db, f.params);
+			expect((await f.start(ready)).attempt.runtimeState).toBe("running");
+		} finally {
+			f.sqlite.close();
+		}
+	});
+
+	it("runtime named votes are independent, conjunctive and invalidated by a new policy revision", async () => {
+		const f = await prepared();
+		try {
+			f.sqlite.exec(
+				"INSERT INTO users(id,email) VALUES('second','second@example.com'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('second-member','org','second','second','second@example.com','active')",
+			);
+			for (const approverId of ["user", "second"])
+				await createOsApprovalRule(f.db, {
+					id: approverId,
+					organizationId: "org",
+					subject: "both",
+					actionKind: "*",
+					decision: "require_approval",
+					authorityKey: "safety",
+					approverType: "user",
+					approverId,
+					createdByKind: "user",
+					createdById: "user",
+				});
+			const db = createDbClient(createD1Facade(f.sqlite));
+			await createApprovalRequest(db, {
+				id: "votes",
+				orgId: "org",
+				tediId: "tedi",
+				actionType: "test",
+				description: "A fictional action",
+				payload: { riskTier: "low" },
+				createdAt: f.params.now,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+			});
+			const decide = (id: string, type: "user" | "tedi" = "user") =>
+				resolveApprovalRequest(db, "votes", {
+					status: "approved",
+					resolvedBy: `${type}:${id}`,
+					policyDecider: { type, id },
+				});
+			expect(await decide("tedi", "tedi")).toBeUndefined();
+			expect((await decide("user"))?.status).toBe("pending");
+			expect((await decide("user"))?.status).toBe("pending");
+			await setOsApprovalRuleEnabled(
+				f.db,
+				{ organizationId: "org", ruleId: "user" },
+				true,
+			);
+			expect((await decide("second"))?.status).toBe("pending");
+			expect((await decide("user"))?.status).toBe("approved");
+		} finally {
+			f.sqlite.close();
+		}
+	});
 
 	it("readiness and admission name the exhausted Attempt cap and an owner grant clears it", async () => {
 		const f = await prepared("start", 200);

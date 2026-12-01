@@ -3,22 +3,18 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
 
 /**
- * Tedix OS auto-approval policies (v1). D1 is canonical.
- *
- * A rule is an explicit, per-organization standing decision: pending tedi
- * approval requests (`tedi_approval_requests`) whose `action_type` matches the
- * rule's `action_kind` and optional tool/verb scope are auto-resolved at
- * creation or through an explicit, idempotent apply sweep. Both paths use
- * the canonical approval latch and settlement. Every auto-resolution records
- * the rule id in its resolution note.
- *
- * v1 supports only the `approve` decision; the enum exists so a future
- * `reject` policy is a value, not a schema migration.
+ * Organization approval rules for runtime actions and Work admission.
+ * Legacy standing approvals retain runtime-only scope. Named requirements
+ * add approval gates; they never replace either subject's minimum gates.
+ * Every mutation advances the organization revision in the same batch.
  */
 
 const createdByKinds = ["user", "tedi", "external_agent", "service"] as const;
 
-export const OS_APPROVAL_RULE_DECISION_VALUES = ["approve"] as const;
+export const OS_APPROVAL_RULE_DECISION_VALUES = [
+	"approve",
+	"require_approval",
+] as const;
 export type OsApprovalRuleDecision =
 	(typeof OS_APPROVAL_RULE_DECISION_VALUES)[number];
 
@@ -31,6 +27,15 @@ export const osApprovalRules = sqliteTable(
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		/** Matches `tedi_approval_requests.action_type` exactly. */
 		actionKind: text("action_kind").notNull(),
+		subject: text("subject", { enum: ["runtime", "work", "both"] })
+			.notNull()
+			.default("runtime"),
+		riskLevel: text("risk_level", {
+			enum: ["low", "medium", "high", "critical"],
+		}),
+		authorityKey: text("authority_key"),
+		approverType: text("approver_type", { enum: ["user", "tedi"] }),
+		approverId: text("approver_id"),
 		toolSlug: text("tool_slug"),
 		verb: text("verb"),
 		decision: text("decision", { enum: OS_APPROVAL_RULE_DECISION_VALUES })
@@ -56,3 +61,37 @@ export const osApprovalRules = sqliteTable(
 
 export type OsApprovalRuleRow = typeof osApprovalRules.$inferSelect;
 export type NewOsApprovalRuleRow = typeof osApprovalRules.$inferInsert;
+
+export const osApprovalPolicyRevisions = sqliteTable(
+	"os_approval_policy_revisions",
+	{
+		organizationId: text("organization_id")
+			.primaryKey()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		revision: integer("revision").notNull().default(0),
+	},
+);
+
+/** Runtime votes are separate from Work admission decisions. */
+export const runtimeApprovalPolicyDecisions = sqliteTable(
+	"runtime_approval_policy_decisions",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		approvalId: text("approval_id").notNull(),
+		policyRevision: integer("policy_revision").notNull(),
+		ruleId: text("rule_id").notNull(),
+		deciderType: text("decider_type", { enum: ["user", "tedi"] }).notNull(),
+		deciderId: text("decider_id").notNull(),
+		decidedAt: text("decided_at").notNull(),
+	},
+	(table) => [
+		index("runtime_approval_policy_decisions_subject_idx").on(
+			table.organizationId,
+			table.approvalId,
+			table.policyRevision,
+		),
+	],
+);

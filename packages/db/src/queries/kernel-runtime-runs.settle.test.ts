@@ -11,6 +11,10 @@ import {
 } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import {
+	osApprovalRules,
+	osApprovalPolicyRevisions,
+} from "../schema/os-approval-rules";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events";
 import {
 	getKernelRuntimeRun,
@@ -177,6 +181,8 @@ describe("direct policy write durability", () => {
 		sqlite.exec(
 			schemaDdl(
 				kernelRuntimeRuns,
+				osApprovalRules,
+				osApprovalPolicyRevisions,
 				kernelRuntimeEvents,
 				tediApprovalRequests,
 				auditEvents,

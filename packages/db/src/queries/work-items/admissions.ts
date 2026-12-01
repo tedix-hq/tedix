@@ -1,5 +1,13 @@
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import {
+	getOrganizationApprovalPolicy,
+	approvalPolicyRevisionFence,
+} from "../os-approval-rules";
+import {
+	evaluateOrganizationApprovalPolicy,
+	type OrganizationApprovalPolicy,
+} from "@tedix/api-contract/utils/organization-approval-policy";
+import {
 	workHasUnresolvedHumanInteraction,
 	HUMAN_WAIT_DETAIL,
 } from "./human-wait";
@@ -152,6 +160,7 @@ export type PreviewWorkAdmissionParams = Omit<
 >;
 
 type Eligibility = {
+	approvalPolicy?: OrganizationApprovalPolicy;
 	item: Awaited<ReturnType<typeof requireWorkItem>>;
 	requirements: Awaited<ReturnType<typeof buildRequirementsStatement>>;
 	envelopes: Awaited<ReturnType<typeof buildApplicableEnvelopesStatement>>;
@@ -386,6 +395,7 @@ async function evaluate(
 	db: DbQueryClient,
 	p: PreviewWorkAdmissionParams,
 ): Promise<Eligibility> {
+	const approvalPolicy = await getOrganizationApprovalPolicy(db, p.orgId);
 	const workItems = coreTable(db, d1WorkItems);
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workEvents = coreTable(db, d1WorkEvents);
@@ -811,8 +821,9 @@ async function evaluate(
 		item,
 		independentApprovals,
 		inheritedAuthority || ownerDelegated,
+		approvalPolicy,
 	).missingAuthorities[0];
-	if (missingApproval && !inheritedAuthority)
+	if (missingApproval)
 		return {
 			...empty,
 			rejection: {
@@ -976,6 +987,7 @@ async function evaluate(
 			item,
 			independentApprovals,
 			inheritedAuthority || ownerDelegated,
+			approvalPolicy,
 		),
 		blockedResourceKey: null,
 		budgetBlocked: false,
@@ -991,7 +1003,7 @@ async function evaluate(
 					eligibility.detail ?? "Admission eligibility was not established",
 			},
 		};
-	return { item, requirements, envelopes };
+	return { item, requirements, envelopes, approvalPolicy };
 }
 
 /** Read current executor eligibility without creating admission or reservation records. */
@@ -1133,6 +1145,56 @@ function buildWorkAdmissionStatements(
 	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
 	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
 	const item = eligibility.item;
+	const policy = eligibility.approvalPolicy!;
+	const policyRequirements = evaluateOrganizationApprovalPolicy({
+		policy,
+		organizationId: p.orgId,
+		subject: "work",
+		actionKind: "admission",
+		riskLevel: item.riskLevel,
+	}).requirements;
+	const proposals = coreTable(db, d1WorkApprovalProposals);
+	const decisions = coreTable(db, d1WorkApprovalDecisions);
+	const policyFence = and(
+		approvalPolicyRevisionFence(db, p.orgId, policy.revision),
+		...policyRequirements.map((requirement) =>
+			and(
+				exists(
+					db
+						.select({ id: proposals.id })
+						.from(proposals)
+						.innerJoin(
+							decisions,
+							and(
+								eq(decisions.proposalId, proposals.id),
+								eq(decisions.resolvedProposalVersion, proposals.version),
+								eq(decisions.decision, "approved"),
+								eq(decisions.deciderType, requirement.approverType!),
+								eq(decisions.deciderId, requirement.approverId!),
+							),
+						)
+						.where(
+							and(
+								eq(proposals.orgId, p.orgId),
+								eq(proposals.workItemId, item.id),
+								eq(proposals.workItemVersion, item.version),
+								eq(proposals.action, "admission"),
+								eq(proposals.authorityKey, requirement.key),
+								eq(proposals.status, "approved"),
+								sql`${proposals.expiresAt}>${p.now}`,
+							),
+						),
+				),
+				exists(
+					buildActivePrincipalStatement(db, {
+						orgId: p.orgId,
+						type: requirement.approverType!,
+						id: requirement.approverId!,
+					}),
+				),
+			),
+		),
+	);
 	noteWorkItemChange(p.orgId, p.workItemId);
 	const explicitTerms = item.acceptanceContract?.taskContract;
 	// Default terms authorize no additional model usage. Owners can allocate it explicitly.
@@ -1192,7 +1254,7 @@ function buildWorkAdmissionStatements(
 			decision: "admitted",
 			maxCostMicros: p.maxCostMicros,
 			decidedAt: p.now,
-			expiresAt,
+			expiresAt: sql`CASE WHEN ${policyFence} THEN ${expiresAt} ELSE NULL END`,
 			createdAt: p.now,
 		})
 		.returning();
@@ -1276,6 +1338,11 @@ function buildWorkAdmissionStatements(
 export function rethrowWorkAdmissionWriteError(error: unknown): never {
 	const detail = describeCause(error);
 	const gates: Array<[RegExp, WorkAdmissionRejectionCode, string]> = [
+		[
+			/NOT NULL constraint failed: work_admissions.expires_at/i,
+			"approval_blocked",
+			"Approval policy or a named decision changed before admission",
+		],
 		[
 			/budget (?:exhausted|reservation (?:missing|does not match))/i,
 			"budget_blocked",

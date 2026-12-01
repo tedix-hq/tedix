@@ -10,7 +10,10 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { osApprovalRules } from "@tedix/db/schema/os-approval-rules";
+import {
+	osApprovalRules,
+	osApprovalPolicyRevisions,
+} from "@tedix/db/schema/os-approval-rules";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -59,7 +62,13 @@ function createFixture() {
 	// tables (organizations, tedis) are not needed. FKs stay off.
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
 	sqlite.exec(
-		schemaDdl(tediApprovalRequests, osApprovalRules, decisionEdges, workItems),
+		schemaDdl(
+			tediApprovalRequests,
+			osApprovalRules,
+			osApprovalPolicyRevisions,
+			decisionEdges,
+			workItems,
+		),
 	);
 	const facade = createD1Facade(sqlite);
 	const env = { ENVIRONMENT: "test", DB: facade } as CloudflareEnv;

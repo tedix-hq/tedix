@@ -631,6 +631,11 @@ export const seedState = (): LocalState => ({
 	],
 	approvalRules: [
 		{
+			subject: "runtime",
+			riskLevel: null,
+			authorityKey: null,
+			approverType: null,
+			approverId: null,
 			id: fid("e1", 1),
 			organizationId: ORG_ID,
 			actionKind: "home.tool_write",

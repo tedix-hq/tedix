@@ -1,4 +1,15 @@
 import { chunkForBoundParams } from "../utils/batch";
+import {
+	getOrganizationApprovalPolicy,
+	evaluateRuntimeApprovalPolicy,
+	approvalPolicyRevisionFence,
+} from "./os-approval-rules";
+import { runtimeApprovalPolicyDecisions as d1RuntimeApprovalPolicyDecisions } from "../schema/os-approval-rules";
+import {
+	requireActivePrincipal,
+	buildActivePrincipalStatement,
+} from "./work-items/factory-validation";
+import { areSameWorkParty } from "./external-agent-identity/canonical-party";
 import { prefixedColumns } from "../utils/select";
 import { coreTable } from "../core-store/client";
 import {
@@ -33,6 +44,7 @@ import {
 	and,
 	desc,
 	eq,
+	exists,
 	gt,
 	inArray,
 	isNull,
@@ -101,6 +113,8 @@ export interface ListApprovalRequestsOptions {
 }
 
 export interface ResolveApprovalRequestParams {
+	/** Authenticated by the resolution adapter, never inferred from resolvedBy. */
+	policyDecider?: { type: "user" | "tedi"; id: string };
 	status: "approved" | "rejected" | "cancelled";
 	resolvedBy: string;
 	resolution?: string;
@@ -614,9 +628,178 @@ export async function rollbackProvisionalOutcome(
 	return rows[0];
 }
 
-/**
- * Resolve an approval request (approve or reject)
- */
+function runtimeReceiptPolicyFence(db: DbClient) {
+	const approvals = coreTable(db, d1TediApprovalRequests);
+	return approvalPolicyRevisionFence(
+		db,
+		approvals.orgId,
+		sql`COALESCE(${jsonRead(db, approvals.payload, ["approvalPolicyRevision"], "number")},0)`,
+	);
+}
+
+async function runtimePolicyResolutionGate(
+	db: DbClient,
+	id: string,
+	params: ResolveApprovalRequestParams,
+	resolvedAt: string,
+) {
+	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
+	const conditions: ReturnType<typeof approvalPolicyRevisionFence>[] = [];
+	let policyRevision: number | undefined;
+	const policyApproval =
+		params.status === "approved"
+			? await getApprovalRequestById(db, id)
+			: undefined;
+	if (params.status === "approved") {
+		if (
+			!policyApproval ||
+			policyApproval.status !== "pending" ||
+			policyApproval.expiresAt <= resolvedAt
+		)
+			return { allowed: false, conditions };
+		const policy = await getOrganizationApprovalPolicy(
+			db,
+			policyApproval.orgId,
+		);
+		policyRevision = policy.revision;
+		const evaluation = evaluateRuntimeApprovalPolicy(policy, policyApproval);
+		if (!evaluation.evaluated) return { allowed: false, conditions };
+		if (
+			params.payload &&
+			!evaluateRuntimeApprovalPolicy(policy, {
+				...policyApproval,
+				payload: params.payload,
+			}).automaticApprovalAllowed
+		)
+			return { allowed: false, conditions };
+		conditions.push(
+			approvalPolicyRevisionFence(db, policyApproval.orgId, policy.revision),
+		);
+		if (evaluation.requirements.length) {
+			// Editing the approved action needs a new request and fresh votes.
+			if (params.payload || params.delegatedApproval)
+				return { allowed: false, conditions };
+			const votes = coreTable(db, d1RuntimeApprovalPolicyDecisions);
+			const digest = Array.from(
+				new Uint8Array(
+					await crypto.subtle.digest(
+						"SHA-256",
+						new TextEncoder().encode(JSON.stringify(policyApproval.payload)),
+					),
+				),
+			)
+				.map((byte) => byte.toString(16).padStart(2, "0"))
+				.join("");
+			const voteId = (ruleId: string) =>
+				`${id}:${policy.revision}:${digest}:${ruleId}`;
+			conditions.push(eq(tediApprovalRequests.payload, policyApproval.payload));
+			const decider = params.policyDecider;
+			if (decider) {
+				await requireActivePrincipal(db, {
+					orgId: policyApproval.orgId,
+					...decider,
+				});
+				if (
+					await areSameWorkParty(db, {
+						organizationId: policyApproval.orgId,
+						left: decider,
+						right: { type: "tedi", id: policyApproval.tediId },
+					})
+				)
+					return { allowed: false, conditions };
+				const requester = policyApproval.payload.requestingAgent;
+				if (
+					requester &&
+					typeof requester === "object" &&
+					!Array.isArray(requester) &&
+					typeof requester.principalId === "string" &&
+					["external_agent", "tedi", "user"].includes(
+						String(requester.principalType),
+					)
+				) {
+					if (
+						await areSameWorkParty(db, {
+							organizationId: policyApproval.orgId,
+							left: decider,
+							right: {
+								type: requester.principalType as
+									| "external_agent"
+									| "tedi"
+									| "user",
+								id: requester.principalId,
+							},
+						})
+					)
+						return { allowed: false, conditions };
+				}
+				const matching = evaluation.requirements.filter(
+					(requirement) =>
+						requirement.approverType === decider.type &&
+						requirement.approverId === decider.id,
+				);
+				if (!matching.length) return { allowed: false, conditions };
+				for (const requirement of matching)
+					await db
+						.insert(votes)
+						.values({
+							id: voteId(requirement.ruleId!),
+							organizationId: policyApproval.orgId,
+							approvalId: id,
+							policyRevision: policy.revision,
+							ruleId: requirement.ruleId!,
+							deciderType: decider.type,
+							deciderId: decider.id,
+							decidedAt: resolvedAt,
+						})
+						.onConflictDoNothing();
+			}
+			const recorded = await db
+				.select()
+				.from(votes)
+				.where(
+					and(
+						eq(votes.organizationId, policyApproval.orgId),
+						eq(votes.approvalId, id),
+						eq(votes.policyRevision, policy.revision),
+					),
+				)
+				.limit(1001);
+			if (recorded.length > 1000) return { allowed: false, conditions };
+			for (const requirement of evaluation.requirements) {
+				await requireActivePrincipal(db, {
+					orgId: policyApproval.orgId,
+					type: requirement.approverType!,
+					id: requirement.approverId!,
+				});
+				conditions.push(
+					exists(
+						buildActivePrincipalStatement(db, {
+							orgId: policyApproval.orgId,
+							type: requirement.approverType!,
+							id: requirement.approverId!,
+						}),
+					),
+				);
+				if (
+					!recorded.some(
+						(vote) =>
+							vote.id === voteId(requirement.ruleId!) &&
+							vote.ruleId === requirement.ruleId &&
+							vote.deciderType === requirement.approverType &&
+							vote.deciderId === requirement.approverId,
+					)
+				)
+					return {
+						allowed: false,
+						pending: decider ? policyApproval : undefined,
+						conditions,
+					};
+			}
+		}
+	}
+	return { allowed: true, conditions, policyRevision };
+}
+
 export async function resolveApprovalRequest(
 	db: DbClient,
 	id: string,
@@ -628,6 +811,14 @@ export async function resolveApprovalRequest(
 		eq(tediApprovalRequests.id, id),
 		eq(tediApprovalRequests.status, "pending"),
 	];
+	const policyGate = await runtimePolicyResolutionGate(
+		db,
+		id,
+		params,
+		resolvedAt,
+	);
+	if (!policyGate.allowed) return policyGate.pending;
+	conditions.push(...policyGate.conditions);
 	if (params.status === "approved") {
 		conditions.push(gt(tediApprovalRequests.expiresAt, resolvedAt));
 	}
@@ -645,8 +836,17 @@ export async function resolveApprovalRequest(
 			resolvedBy: params.resolvedBy,
 			resolvedAt,
 			resolution: params.resolution ?? null,
-			...(params.payload && params.status === "approved"
-				? { payload: params.payload }
+			...(params.status === "approved"
+				? {
+						payload: jsonWrite(
+							db,
+							params.payload
+								? jsonParameter(db, params.payload)
+								: tediApprovalRequests.payload,
+							["approvalPolicyRevision"],
+							policyGate.policyRevision!,
+						),
+					}
 				: {}),
 			...(params.delegatedApproval
 				? {
@@ -1086,6 +1286,13 @@ export async function resolveToolCatalogApprovalRequest(
 	const appTools = coreTable(db, d1AppTools);
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const resolvedAt = new Date().toISOString();
+	const policyGate = await runtimePolicyResolutionGate(
+		db,
+		id,
+		params,
+		resolvedAt,
+	);
+	if (!policyGate.allowed) return policyGate.pending;
 	const resolutionStatement = db
 		.update(tediApprovalRequests)
 		.set({
@@ -1093,13 +1300,21 @@ export async function resolveToolCatalogApprovalRequest(
 			resolvedBy: params.resolvedBy,
 			resolvedAt,
 			resolution: params.resolution ?? null,
-			...(params.payload ? { payload: params.payload } : {}),
+			payload: jsonWrite(
+				db,
+				params.payload
+					? jsonParameter(db, params.payload)
+					: tediApprovalRequests.payload,
+				["approvalPolicyRevision"],
+				policyGate.policyRevision!,
+			),
 		})
 		.where(
 			and(
 				eq(tediApprovalRequests.id, id),
 				eq(tediApprovalRequests.status, "pending"),
 				eq(tediApprovalRequests.actionType, "mcp.tool_catalog_change"),
+				...policyGate.conditions,
 				gt(tediApprovalRequests.expiresAt, resolvedAt),
 				sql`${jsonType(db, tediApprovalRequests.payload, ["appId"])} = 'string'`,
 				sql`${jsonType(db, tediApprovalRequests.payload, ["reviewBatchId"])} = 'string'`,
@@ -1240,6 +1455,12 @@ export async function admitKernelAutoWrite(
 	db: DbClient,
 	input: AdmitKernelAutoWriteParams,
 ): Promise<boolean> {
+	const policy = await getOrganizationApprovalPolicy(db, input.approval.orgId);
+	if (
+		!evaluateRuntimeApprovalPolicy(policy, input.approval)
+			.automaticApprovalAllowed
+	)
+		return false;
 	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	if (input.approval.expiresAt <= input.resolvedAt)
@@ -1256,6 +1477,13 @@ export async function admitKernelAutoWrite(
 				status: "approved",
 				resolvedBy: "policy",
 				resolvedAt: input.resolvedAt,
+				payload: jsonWrite(
+					db,
+					jsonParameter(db, input.approval.payload),
+					["approvalPolicyRevision"],
+					policy.revision,
+				),
+				expiresAt: sql`CASE WHEN ${approvalPolicyRevisionFence(db, input.approval.orgId, policy.revision)} THEN ${input.approval.expiresAt} ELSE NULL END`,
 				resolution: input.resolution,
 				workflowId: input.approval.workflowId ?? null,
 			})
@@ -1330,6 +1558,7 @@ export async function consumeOwnerToolApproval(
 				eq(tediApprovalRequests.id, input.id),
 				eq(tediApprovalRequests.orgId, input.organizationId),
 				eq(tediApprovalRequests.status, "approved"),
+				runtimeReceiptPolicyFence(db),
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
 				gt(tediApprovalRequests.expiresAt, input.now),
 				sql`${jsonRead(db, tediApprovalRequests.payload, ["fingerprint"])} = ${input.fingerprint}`,
@@ -1505,6 +1734,7 @@ export async function claimOwnerToolApprovalExecution(
 				eq(tediApprovalRequests.id, input.id),
 				eq(tediApprovalRequests.orgId, input.organizationId),
 				eq(tediApprovalRequests.status, "approved"),
+				runtimeReceiptPolicyFence(db),
 				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
 				gt(tediApprovalRequests.expiresAt, input.now),
 				sql`${jsonRead(db, tediApprovalRequests.payload, ["kind"])} = 'mcp_tool_call'`,
@@ -1744,6 +1974,7 @@ export async function consumeHomeToolApprovalCall(
 				eq(tediApprovalRequests.id, input.id),
 				eq(tediApprovalRequests.orgId, input.organizationId),
 				eq(tediApprovalRequests.status, "approved"),
+				runtimeReceiptPolicyFence(db),
 				eq(tediApprovalRequests.actionType, "home.tool_write"),
 				gt(tediApprovalRequests.expiresAt, input.now),
 				sql`${jsonRead(db, tediApprovalRequests.payload, ["consumedCalls", input.slot])} IS NULL`,

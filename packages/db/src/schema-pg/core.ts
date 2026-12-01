@@ -7054,12 +7054,33 @@ export const organizations = pgTable(
 		index("organizations_type_idx").on(t["type"]),
 	],
 );
+export const osApprovalPolicyRevisions = pgTable(
+	"os_approval_policy_revisions",
+	{
+		organizationId: text("organization_id").primaryKey(),
+		revision: bigint("revision", { mode: "number" }).notNull().default(0),
+	},
+	(t) => [
+		foreignKey({
+			name: "os_approval_policy_revisions_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const osApprovalRules = pgTable(
 	"os_approval_rules",
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
 		actionKind: text("action_kind").notNull(),
+		subject: text("subject").notNull().default("runtime"),
+		riskLevel: text("risk_level"),
+		authorityKey: text("authority_key"),
+		approverType: text("approver_type"),
+		approverId: text("approver_id"),
 		toolSlug: text("tool_slug"),
 		verb: text("verb"),
 		decision: text("decision").notNull().default("approve"),
@@ -8742,6 +8763,33 @@ export const roleTemplates = pgTable(
 		foreignKey({
 			name: "role_templates_org_id_organizations_id_fk",
 			columns: [t["orgId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
+export const runtimeApprovalPolicyDecisions = pgTable(
+	"runtime_approval_policy_decisions",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		approvalId: text("approval_id").notNull(),
+		policyRevision: bigint("policy_revision", { mode: "number" }).notNull(),
+		ruleId: text("rule_id").notNull(),
+		deciderType: text("decider_type").notNull(),
+		deciderId: text("decider_id").notNull(),
+		decidedAt: text("decided_at").notNull(),
+	},
+	(t) => [
+		index("runtime_approval_policy_decisions_subject_idx").on(
+			t["organizationId"],
+			t["approvalId"],
+			t["policyRevision"],
+		),
+		foreignKey({
+			name: "runtime_approval_policy_decisions_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
 			foreignColumns: [referencedColumn("organizations", "id")],
 		})
 			.onDelete("cascade")
@@ -15985,6 +16033,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(organizationPurposeCharters), organizationPurposeCharters],
 	[getTableName(organizationSecrets), organizationSecrets],
 	[getTableName(organizations), organizations],
+	[getTableName(osApprovalPolicyRevisions), osApprovalPolicyRevisions],
 	[getTableName(osApprovalRules), osApprovalRules],
 	[getTableName(osBlueprintRevisions), osBlueprintRevisions],
 	[getTableName(osBlueprints), osBlueprints],
@@ -16026,6 +16075,10 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(readMarks), readMarks],
 	[getTableName(releaseLocks), releaseLocks],
 	[getTableName(roleTemplates), roleTemplates],
+	[
+		getTableName(runtimeApprovalPolicyDecisions),
+		runtimeApprovalPolicyDecisions,
+	],
 	[getTableName(runtimeProfiles), runtimeProfiles],
 	[getTableName(runtimeSubmissionAttempts), runtimeSubmissionAttempts],
 	[getTableName(runtimeSubmissions), runtimeSubmissions],

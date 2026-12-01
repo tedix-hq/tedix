@@ -7,6 +7,11 @@ import {
 } from "./approval-rule-matcher";
 
 const rule = {
+	subject: "runtime" as const,
+	riskLevel: null,
+	authorityKey: null,
+	approverType: null,
+	approverId: null,
 	id: "rule-1",
 	organizationId: "org-1",
 	actionKind: "home.tool_write",

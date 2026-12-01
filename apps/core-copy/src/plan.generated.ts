@@ -2343,6 +2343,16 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "os_approval_policy_revisions",
+		"keys": [
+			"organization_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"revision": "value"
+		}
+	},
+	{
 		"table": "os_approval_rules",
 		"keys": [
 			"id"
@@ -2351,6 +2361,11 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"id": "value",
 			"organization_id": "value",
 			"action_kind": "value",
+			"subject": "value",
+			"risk_level": "value",
+			"authority_key": "value",
+			"approver_type": "value",
+			"approver_id": "value",
 			"tool_slug": "value",
 			"verb": "value",
 			"decision": "value",
@@ -2752,6 +2767,22 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"label": "value",
 			"updated_by": "value",
 			"updated_at": "value"
+		}
+	},
+	{
+		"table": "runtime_approval_policy_decisions",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"approval_id": "value",
+			"policy_revision": "value",
+			"rule_id": "value",
+			"decider_type": "value",
+			"decider_id": "value",
+			"decided_at": "value"
 		}
 	},
 	{

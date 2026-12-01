@@ -17,10 +17,10 @@ import { listApprovalRequests } from "@tedix/db/queries/approvals";
 import {
 	createOsApprovalRule,
 	deleteOsApprovalRule,
-	findEnabledOsApprovalRulesByKind,
 	findEnabledOsApprovalRuleByScope,
 	getOsApprovalRule,
 	listOsApprovalRules,
+	getOrganizationApprovalPolicy,
 	setOsApprovalRuleEnabled,
 } from "@tedix/db/queries/os-approval-rules";
 
@@ -33,10 +33,13 @@ import {
 	ErrorCodes,
 	withAuth,
 	withAuthorization,
+	hasRequiredScope,
 } from "../orpc";
 import { OS_APPROVAL_RULES_AUDIT, osAudit } from "../os-audit";
 import { matchingApprovalRule } from "./approval-rule-matcher";
 import { resolveCreator } from "./os-workspaces-shared";
+import { verifiedActiveUserMembership } from "./work-items-principal";
+import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-validation";
 
 const rulesOs = implement(osApprovalRulesContract).$context<BaseContext>();
 const authed = rulesOs.use(withAuth).use(osAudit(OS_APPROVAL_RULES_AUDIT));
@@ -65,6 +68,11 @@ function queryDb(context: BaseContext) {
 
 function mapRule(row: OsApprovalRuleRow): OsApprovalRule {
 	return {
+		subject: row.subject,
+		riskLevel: row.riskLevel,
+		authorityKey: row.authorityKey,
+		approverType: row.approverType,
+		approverId: row.approverId,
 		id: row.id,
 		organizationId: row.organizationId,
 		actionKind: row.actionKind,
@@ -79,17 +87,58 @@ function mapRule(row: OsApprovalRuleRow): OsApprovalRule {
 	};
 }
 
+async function assertWorkPolicyAuthority(
+	context: BaseContext,
+	organizationId: string,
+	subject: string,
+) {
+	if (subject === "runtime") return;
+	if (context.authType === "user") {
+		const membership = await verifiedActiveUserMembership(
+			context,
+			organizationId,
+			"owner/admin",
+		);
+		if (
+			membership?.status === "active" &&
+			["owner", "admin"].includes(membership.role)
+		)
+			return;
+	} else if (hasRequiredScope(context, "mcp:work.admin")) return;
+	throw createError(
+		ErrorCodes.FORBIDDEN,
+		"Work approval policy requires organization owner/admin authority or mcp:work.admin",
+	);
+}
+
 const createProcedure = manageRules.create
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const organizationId = context.organizationId;
 		const db = queryDb(context);
+		await assertWorkPolicyAuthority(context, organizationId, input.subject);
+		if (input.decision === "require_approval")
+			await requireActivePrincipal(db, {
+				orgId: organizationId,
+				type: input.approverType!,
+				id: input.approverId!,
+			});
 		// Repeated clicks reuse only the exact standing scope.
-		const existing = await findEnabledOsApprovalRuleByScope(
-			db,
-			organizationId,
-			input,
-		);
+		const existing =
+			input.decision === "approve" && input.riskLevel === null
+				? await findEnabledOsApprovalRuleByScope(db, organizationId, input)
+				: (await getOrganizationApprovalPolicy(db, organizationId)).rules.find(
+						(rule) =>
+							rule.subject === input.subject &&
+							rule.actionKind === input.actionKind &&
+							rule.riskLevel === input.riskLevel &&
+							rule.decision === input.decision &&
+							rule.authorityKey === input.authorityKey &&
+							rule.approverType === input.approverType &&
+							rule.approverId === input.approverId &&
+							rule.toolSlug === (input.toolSlug ?? null) &&
+							rule.verb === (input.verb ?? null),
+					);
 		if (existing) {
 			return { rule: mapRule(existing) };
 		}
@@ -100,7 +149,12 @@ const createProcedure = manageRules.create
 			actionKind: input.actionKind,
 			toolSlug: input.toolSlug ?? null,
 			verb: input.verb ?? null,
-			decision: "approve",
+			subject: input.subject,
+			riskLevel: input.riskLevel,
+			decision: input.decision,
+			authorityKey: input.authorityKey,
+			approverType: input.approverType,
+			approverId: input.approverId,
 			enabled: true,
 			createdByKind: creator.kind,
 			createdById: creator.id,
@@ -121,6 +175,19 @@ const setEnabledProcedure = manageRules.setEnabled
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const organizationId = context.organizationId;
+		const existing = await getOsApprovalRule(queryDb(context), {
+			organizationId,
+			ruleId: input.ruleId,
+		});
+		if (!existing)
+			throw createError(ErrorCodes.NOT_FOUND, "Approval rule not found");
+		await assertWorkPolicyAuthority(context, organizationId, existing.subject);
+		if (input.enabled && existing.decision === "require_approval")
+			await requireActivePrincipal(queryDb(context), {
+				orgId: organizationId,
+				type: existing.approverType!,
+				id: existing.approverId!,
+			});
 		const row = await setOsApprovalRuleEnabled(
 			queryDb(context),
 			{ organizationId, ruleId: input.ruleId },
@@ -142,6 +209,7 @@ const deleteProcedure = adminRules.delete
 		});
 		if (!row)
 			throw createError(ErrorCodes.NOT_FOUND, "Approval rule not found");
+		await assertWorkPolicyAuthority(context, organizationId, row.subject);
 		if (row.enabled) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -171,10 +239,9 @@ const applyProcedure = manageRules.apply
 			return { resolved: 0, ruleMatches: [] };
 		}
 
-		const rules = await findEnabledOsApprovalRulesByKind(
+		const { rules } = await getOrganizationApprovalPolicy(
 			queryDb(context),
 			organizationId,
-			pending.data.map((approval) => approval.actionType),
 		);
 		if (rules.length === 0) {
 			return { resolved: 0, ruleMatches: [] };
