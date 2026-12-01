@@ -33,6 +33,7 @@ import {
 } from "../../schema/work-items";
 import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
+import type { HandInReview } from "./review-level";
 
 const policyOrder: readonly WorkItemReviewPolicy[] = [
 	"none",
@@ -904,6 +905,47 @@ function cannotJudgeStatements(
 	return statements;
 }
 
+/** The one-line reason an escalated hand-in shows on its item. */
+function reviewReasonComment(
+	db: DbQueryClient,
+	params: { item: WorkItem; attempt: WorkAttempt; at: string; body: string },
+) {
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const { item, attempt, at } = params;
+	return db
+		.insert(
+			comments,
+			"id",
+			"orgId",
+			"workItemId",
+			"authorType",
+			"body",
+			"createdAt",
+		)
+		.select(
+			db
+				.select({
+					id: sql<string>`${`${attempt.id}:review-level`}`.as("id"),
+					orgId: items.orgId,
+					workItemId: items.id,
+					authorType: sql<"system">`'system'`.as("author_type"),
+					body: sql<string>`${params.body.slice(0, 500)}`.as("body"),
+					createdAt: sql<string>`${at}`.as("created_at"),
+				})
+				.from(items)
+				.where(
+					and(
+						eq(items.orgId, item.orgId),
+						eq(items.id, item.id),
+						eq(items.version, item.version + 1),
+						sql`handed_in_attempt_id = ${attempt.id}`,
+					),
+				),
+		)
+		.onConflictDoNothing();
+}
+
 export async function buildHandInStatements(
 	db: DbQueryClient,
 	params: {
@@ -914,6 +956,8 @@ export async function buildHandInStatements(
 		winner: SQL;
 		summary?: string;
 		laneResult?: JsonValue;
+		/** The level chosen from the result, with its one-line reason. */
+		review?: HandInReview;
 	},
 ) {
 	const { item, attempt, outcome, at, winner } = params;
@@ -1011,9 +1055,28 @@ export async function buildHandInStatements(
 				at,
 				event: policy === "none" ? "work.completed" : "work.handed_in",
 				after: sql`handed_in_attempt_id = ${attempt.id}`,
-				payload: { reviewPolicy: policy, reviewWorkItemId: stepId },
+				payload: {
+					reviewPolicy: policy,
+					reviewWorkItemId: stepId,
+					...(params.review
+						? {
+								reviewReason: params.review.reason,
+								reviewEvidence: params.review.evidence,
+								unverifiedRounds: params.review.unverifiedRounds,
+							}
+						: {}),
+				},
 			}),
 		);
+		if (params.review && policy !== "none")
+			statements.push(
+				reviewReasonComment(db, {
+					item,
+					attempt,
+					at,
+					body: `${policy === "approval" ? "Needs approval" : "Sent to an independent check"}: ${params.review.reason}`,
+				}),
+			);
 		if (stepId)
 			statements.push(
 				createReviewStep(db, item, {

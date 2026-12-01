@@ -14,9 +14,11 @@ import {
 	workAttemptSteps,
 	workAttemptMessages,
 	workAttemptInspections,
+	workEvidence,
 	workItemComments,
 	workItemRelations,
 } from "../../schema/work-items";
+import { projects } from "../../schema/projects";
 import {
 	workBudgetReservations,
 	workResourceReservations,
@@ -78,12 +80,24 @@ async function fixture() {
 			workInteractions,
 			workInteractionResponses,
 			organizationMembers,
+			workEvidence,
+			projects,
 		),
 	);
 	const db = createDbQueryClient(createD1Facade(sqlite));
+	// The area's owners ask for a check on everything handed in under it.
+	await db.insert(projects).values({
+		id: "area",
+		orgId: "org",
+		key: "AREA",
+		name: "Billing",
+		metadata: { reviewRule: { alwaysCheck: true, reason: "Changes invoices" } },
+		createdAt: start,
+	});
 	await db.insert(workItems).values({
 		id: "work",
 		orgId: "org",
+		projectId: "area",
 		title: "Lease fixture",
 		disposition: "accepted",
 		createdAt: start,
@@ -372,6 +386,7 @@ describe("Work review on hand-in", () => {
 				.select()
 				.from(workItemComments)
 				.where(eq(workItemComments.workItemId, "dependent"));
+			expect(notice).toBeDefined();
 			expect(notice!.body).toContain(fix!.id);
 			expect(fix!.description).toContain("The endpoint still returns 500");
 		},
@@ -778,6 +793,7 @@ describe("Work review on hand-in", () => {
 		await db.insert(workItems).values({
 			id,
 			orgId: "org",
+			projectId: "area",
 			title: "Owned work",
 			disposition: "accepted",
 			accountableOwnerType: "user",
@@ -876,6 +892,7 @@ describe("Work review on hand-in", () => {
 		"applies the %s hand-in policy",
 		async (reviewPolicy) => {
 			const { db } = await fixture();
+			await db.update(projects).set({ metadata: {} });
 			await db.update(workItems).set({
 				reviewPolicy,
 				accountableOwnerType: "user",
@@ -925,6 +942,110 @@ describe("Work review on hand-in", () => {
 			}
 		},
 	);
+
+	it("settles verified Work with no check even when check was set at acceptance", async () => {
+		const { db } = await fixture();
+		await db.update(projects).set({ metadata: {} });
+		await db.update(workItems).set({ reviewPolicy: "check" });
+		await db.insert(workEvidence).values({
+			id: "proof",
+			orgId: "org",
+			workItemId: "work",
+			attemptId: "attempt",
+			claimKey: "verification",
+			kind: "test_report",
+			uri: "https://example.test/proof",
+			submittedByType: "external_agent",
+			submittedById: "agent",
+			submittedAt: start,
+		});
+		const result = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		expect(result.workItem).toMatchObject({
+			disposition: "completed",
+			reviewPolicy: "none",
+			reviewWorkItemId: null,
+		});
+		const [event] = await db
+			.select({ payload: workEvents.payload })
+			.from(workEvents)
+			.where(eq(workEvents.eventType, "work.completed"));
+		expect(event?.payload).toMatchObject({ reviewEvidence: true });
+	});
+
+	it("sends Work in an always-check area to a check with the area's reason on the item", async () => {
+		const { db } = await fixture();
+		await db.insert(workEvidence).values({
+			id: "proof",
+			orgId: "org",
+			workItemId: "work",
+			attemptId: "attempt",
+			claimKey: "verification",
+			kind: "test_report",
+			uri: "https://example.test/proof",
+			submittedByType: "external_agent",
+			submittedById: "agent",
+			submittedAt: start,
+		});
+		const result = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		expect(result.workItem).toMatchObject({
+			disposition: "accepted",
+			reviewPolicy: "check",
+		});
+		expect(
+			await db
+				.select({ body: workItemComments.body })
+				.from(workItemComments)
+				.where(eq(workItemComments.workItemId, "work")),
+		).toEqual([
+			{
+				body: "Sent to an independent check: Billing always gets an independent check: Changes invoices",
+			},
+		]);
+	});
+
+	it("pulls in a check on the third hand-in that did not pass its own verification", async () => {
+		const { db } = await fixture();
+		await db.update(projects).set({ metadata: {} });
+		await db.update(workAttempts).set({ attemptNumber: 3 });
+		await db.insert(workAttempts).values(
+			["first", "second"].map((id, index) => ({
+				id,
+				orgId: "org",
+				workItemId: "work",
+				admissionId: `admission-${id}`,
+				executorType: "external_agent" as const,
+				executorId: "agent",
+				runtimeState: "finished" as const,
+				outcome: "landed_unverified" as const,
+				attemptNumber: index + 1,
+				startedAt: start,
+				heartbeatAt: start,
+				expiresAt: start,
+				finishedAt: start,
+			})),
+		);
+		const result = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "landed_unverified",
+			settledAt: at,
+		});
+		expect(result.workItem.reviewPolicy).toBe("check");
+		const [comment] = await db
+			.select({ body: workItemComments.body })
+			.from(workItemComments)
+			.where(eq(workItemComments.workItemId, "work"));
+		expect(comment?.body).toBe(
+			"Sent to an independent check: Handed in 3 times without passing its own verification.",
+		);
+	});
 });
 
 describe("Attempt lease write fences", () => {
@@ -1130,7 +1251,7 @@ describe("Attempt lease write fences", () => {
 	});
 	it("renews and settles a live Attempt, then completes after its lease deadline", async () => {
 		const { db } = await fixture();
-		await db.update(workItems).set({ reviewPolicy: "none" });
+		await db.update(projects).set({ metadata: {} });
 		const renewed = await heartbeatWorkItemAttempt(db, {
 			...caller,
 			heartbeatAt: "2026-10-01T00:04:00.000Z",

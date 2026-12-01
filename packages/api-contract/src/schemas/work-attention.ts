@@ -123,8 +123,34 @@ export const RecurringWorkTemplateSchema = z
 	.strict();
 export type RecurringWorkTemplate = z.infer<typeof RecurringWorkTemplateSchema>;
 
+/** An area whose finished Work always gets an independent check, as its owners decided. */
+export const ProjectReviewRuleSchema = z
+	.object({
+		alwaysCheck: z
+			.boolean()
+			.describe(
+				"Every Work Item handed in under this project gets an independent check, whatever evidence its maker attached.",
+			),
+		reason: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"One line shown on each item this rule sends to a check, such as 'Changes customer billing'.",
+			),
+	})
+	.strict();
+export type ProjectReviewRule = z.infer<typeof ProjectReviewRuleSchema>;
+
 export const ProjectMetadataSchema = z
 	.object({
+		reviewRule: ProjectReviewRuleSchema.nullable()
+			.optional()
+			.describe(
+				"Whether this area always needs an independent check. Null removes the rule; omission preserves it. Only a person can turn it off.",
+			),
 		workOperators: WorkOperatorsSchema.nullable()
 			.optional()
 			.describe(

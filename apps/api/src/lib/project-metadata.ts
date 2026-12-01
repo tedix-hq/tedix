@@ -21,6 +21,9 @@ export function projectMetadataForUpdate(
 		existing?.workOperators !== undefined
 			? { workOperators: existing.workOperators }
 			: {}),
+		...(incoming.reviewRule === undefined && existing?.reviewRule !== undefined
+			? { reviewRule: existing.reviewRule }
+			: {}),
 		...(incoming.workTriage === undefined && existing?.workTriage !== undefined
 			? { workTriage: existing.workTriage }
 			: {}),

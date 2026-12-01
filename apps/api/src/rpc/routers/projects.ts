@@ -73,7 +73,10 @@ import {
 	verifiedWorkFactoryMutator,
 } from "./work-items/policy-helpers";
 import { getTodayProjectTotals } from "@tedix/db/queries/today-project";
-import { assertWorkOperatorGrant } from "./work-items/operator-policy";
+import {
+	assertProjectReviewRuleChange,
+	assertWorkOperatorGrant,
+} from "./work-items/operator-policy";
 import { assertSpecificationContributorGrant } from "./work-items/specification-policy";
 import { assertWorkTriageGrant } from "./work-items/triage-policy";
 
@@ -202,6 +205,12 @@ const updateProcedure = authOs.update
 			existing.orgId,
 			existing.metadata?.workTriage,
 			input.workTriage,
+		);
+		await assertProjectReviewRuleChange(
+			context,
+			existing.orgId,
+			existing.metadata?.reviewRule,
+			input.metadata?.reviewRule,
 		);
 		if (
 			input.workTriage &&

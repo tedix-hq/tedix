@@ -47,6 +47,7 @@ import {
 	workReviewPolicy,
 } from "./hand-in";
 import { retireDecisionReviews } from "./decision-review-retirement";
+import { chooseHandInReview } from "./review-level";
 import {
 	rethrowWorkAdmissionWriteError,
 	type PreparedWorkAdmission,
@@ -1446,9 +1447,25 @@ export async function settleWorkItemAttempt(
 				type: prior.executorType === "human" ? "user" : prior.executorType,
 			});
 		}
+		const handsIn =
+			(params.outcome === "succeeded" ||
+				params.outcome === "landed_unverified") &&
+			!currentWork.handedInAt &&
+			!currentWork.reviewOfWorkItemId &&
+			currentWork.disposition === "accepted";
+		const review = handsIn
+			? await chooseHandInReview(db, {
+					item: currentWork,
+					attempt: prior,
+					outcome: params.outcome,
+					requested: params.reviewPolicy,
+					laneResult: settlementMetadata.laneResult,
+				})
+			: undefined;
 		const handInItem = {
 			...currentWork,
-			reviewPolicy: params.reviewPolicy ?? currentWork.reviewPolicy,
+			reviewPolicy:
+				review?.policy ?? params.reviewPolicy ?? currentWork.reviewPolicy,
 		};
 		const closesWork = completion && workReviewPolicy(handInItem) === "none";
 		const handIn = await buildHandInStatements(db, {
@@ -1458,6 +1475,7 @@ export async function settleWorkItemAttempt(
 			outcome: params.outcome,
 			at: settledAt,
 			summary,
+			review,
 			laneResult: settlementMetadata.laneResult,
 			winner: sql`EXISTS (
 				SELECT 1 FROM work_attempts

@@ -24,3 +24,14 @@ it("keeps ordinary project edits from bypassing observer configuration authority
 		projectMetadataForUpdate({ repositoryObserver: config }, undefined),
 	).toBeUndefined();
 });
+
+it("keeps an area's always-check rule unless the edit names it", () => {
+	const reviewRule = { alwaysCheck: true, reason: "Changes invoices" };
+	expect(projectMetadataForUpdate({ reviewRule }, { label: "new" })).toEqual({
+		reviewRule,
+		label: "new",
+	});
+	expect(
+		projectMetadataForUpdate({ reviewRule }, { reviewRule: null }),
+	).toEqual({ reviewRule: null });
+});

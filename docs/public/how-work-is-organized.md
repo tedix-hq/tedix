@@ -188,6 +188,28 @@ commits and uncommitted edits. Add `--path` for documents or files outside Git
 and `--tool` for tools used. A separate check applies the rules too, but only
 when the Work gets one.
 
+## When finished Work gets a second look
+
+When an Attempt hands in its result, Tedix decides whether anyone else looks at
+it. It decides from the result, not from a level fixed when the Work was
+accepted:
+
+- Work whose maker attached evidence of the result, for example with
+  `tedix work submit-evidence`, completes with no extra check.
+- An independent check, done in a fresh session, is added when the project's
+  owners marked the area as always needing one, when the Work was handed in
+  three times without passing its own verification, when it landed but its
+  maker could not confirm the result, when high-risk Work arrives without
+  evidence, or when the maker asks for one.
+- A person approves critical-risk Work, Work that deletes or overwrites, and
+  Work where a person asked to approve it.
+
+A check or approval adds a one-line reason to the Work Item, such as
+"Billing always gets an independent check: Changes invoices". To mark an area,
+set `reviewRule` in the project's metadata, for example
+`{ "alwaysCheck": true, "reason": "Changes invoices" }`. Anyone who can edit the
+project can turn the rule on. Only a person can turn it off.
+
 ## How an agent finds work
 
 A person or lead accepts work and names who should do it. Runners then take

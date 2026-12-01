@@ -1,4 +1,5 @@
 import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
+import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import type { Project } from "@tedix/db/schema/projects";
 import type { WorkItem } from "@tedix/db/schema/work-items";
@@ -104,4 +105,26 @@ export async function assertWorkOperatorGrant(
 		);
 	if (incoming !== null && !WorkOperatorsSchema.safeParse(incoming).success)
 		throw createError(ErrorCodes.BAD_REQUEST, "Invalid Work operator grant");
+}
+
+/**
+ * Anyone who may edit the project can make an area always need a check;
+ * only a person can turn that rule off, as with lowering a review level.
+ */
+export async function assertProjectReviewRuleChange(
+	context: BaseContext,
+	orgId: string,
+	existing: unknown,
+	incoming: unknown,
+) {
+	if (incoming === undefined) return;
+	const alwaysCheck = (value: unknown) =>
+		ProjectReviewRuleSchema.safeParse(value).data?.alwaysCheck === true;
+	if (!alwaysCheck(existing) || alwaysCheck(incoming)) return;
+	const actor = await verifiedActiveWorkActor(context, orgId);
+	if (actor.type !== "user")
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only a person can stop an area from always getting a check",
+		);
 }

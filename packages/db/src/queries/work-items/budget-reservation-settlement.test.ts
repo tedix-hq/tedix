@@ -25,6 +25,7 @@ import {
 	workAttemptOutcomes,
 	workAttemptSteps,
 	workAttemptMessages,
+	workEvidence,
 	workItemComments,
 } from "../../schema/work-items";
 import {
@@ -208,7 +209,9 @@ beforeEach(() => {
 		),
 	);
 	// Without its foreign keys: this double seeds no organizations row.
-	sqlite.exec(schemaDdl({ foreignKeys: false }, workAttemptOutcomes));
+	sqlite.exec(
+		schemaDdl({ foreignKeys: false }, workAttemptOutcomes, workEvidence),
+	);
 	db = createDbQueryClient(createD1Facade(sqlite));
 	seedItemWithEnvelope();
 });

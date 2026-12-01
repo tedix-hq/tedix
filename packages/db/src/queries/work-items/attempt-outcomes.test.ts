@@ -5,10 +5,12 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { organizations } from "../../schema/organizations";
+import { projects } from "../../schema/projects";
 import {
 	workAttemptMessages,
 	workAttemptOutcomes,
 	workAttemptSteps,
+	workEvidence,
 	workItemComments,
 } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-factory";
@@ -81,6 +83,7 @@ function fixture() {
 			workAttemptOutcomes,
 		),
 	);
+	sqlite.exec(schemaDdl({ foreignKeys: false }, workEvidence, projects));
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other')",
 	);
