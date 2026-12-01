@@ -333,6 +333,28 @@ export async function getAppContext(
 // CALLER IDENTITY — extracted from request headers (set by edge auth)
 // =============================================================================
 
+/**
+ * The grant's tool profile, stamped by the edge as JSON after stripping client
+ * headers. Absent means unrestricted; a malformed value parses as an empty
+ * profile so a bad header can only narrow, never widen.
+ */
+function readAllowedToolsHeader(raw: string | null): string[] | null {
+	if (raw === null) return null;
+	try {
+		const value: unknown = JSON.parse(raw);
+		return Array.isArray(value) &&
+			value.length <= 200 &&
+			value.every(
+				(item) =>
+					typeof item === "string" && item.length > 0 && item.length <= 256,
+			)
+			? value
+			: [];
+	} catch {
+		return [];
+	}
+}
+
 export function extractCallerIdentity(
 	request: Request,
 ): CallerIdentity | undefined {
@@ -398,6 +420,9 @@ export function extractCallerIdentity(
 		clientId: request.headers.get("x-tedix-auth-client-id") ?? undefined,
 		humanMcpConsentRevision: tokenHeader("x-tedix-auth-consent-revision"),
 		humanMcpConsentResourceId: tokenHeader("x-tedix-auth-consent-resource-id"),
+		allowedTools: readAllowedToolsHeader(
+			request.headers.get("x-tedix-auth-allowed-tools"),
+		),
 		requestRunId: tokenHeader("x-tedix-auth-request-run-id"),
 		requestRootRunId: tokenHeader("x-tedix-auth-request-root-run-id"),
 		requestWorkItemId: tokenHeader("x-tedix-auth-request-work-item-id"),
@@ -982,6 +1007,16 @@ export async function buildMcpServer(
 		chatgptAllowlist && chatgptAllowlist.length > 0 && isUnauthenticated;
 	const allowSet = shouldFilter ? new Set(chatgptAllowlist) : null;
 
+	// A grant-scoped tool profile is stronger than the ChatGPT allowlist: it is
+	// the human's verified consent choice, so it narrows the whole loaded
+	// surface (list, search, describe and invoke) for the authenticated caller.
+	// Code Mode outer tools and the native catalog pair are code-built and
+	// never come from cachedData.tools, so they are unaffected.
+	const grantAllowSet =
+		callerIdentity?.allowedTools != null
+			? new Set(callerIdentity.allowedTools)
+			: null;
+
 	const codeModeRequested = cachedData.metadata?.mcpConfig?.codeMode === true;
 	// Programmatic direct tool calls should not materialize giant aggregate
 	// surfaces. They already identify the exact D1 tool they want; Code Mode
@@ -1013,12 +1048,18 @@ export async function buildMcpServer(
 		)
 			continue;
 		if (allowSet && !allowSet.has(tool.toolId)) continue;
+		if (grantAllowSet && !grantAllowSet.has(tool.toolId)) continue;
 		serverCtx.loadedTools.set(tool.toolId, copyCatalogTool(tool));
 	}
 
 	if (allowSet) {
 		console.log(
 			`[MCP] Filtered to ${serverCtx.loadedTools.size}/${cachedData.tools.length} tools (chatgptToolAllowlist)`,
+		);
+	}
+	if (grantAllowSet) {
+		console.log(
+			`[MCP] Filtered to ${serverCtx.loadedTools.size}/${cachedData.tools.length} tools (grant allowedTools)`,
 		);
 	}
 

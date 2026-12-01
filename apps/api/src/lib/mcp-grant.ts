@@ -59,6 +59,7 @@ export type HumanMcpGrantDecision =
 			reason: "active";
 			organizations: SelectedMcpOrganization[];
 			effectiveScopes?: string[];
+			allowedTools?: string[] | null;
 	  }
 	| {
 			allowed: false;
@@ -403,6 +404,7 @@ export async function stageHumanMcpConsent(
 		expectedActiveRevision: current?.revision ?? null,
 		selectedTenantIds: [...input.selectedTenantIds].sort(),
 		approvedScopes: [...input.approvedScopes].sort(),
+		selectedTools: input.selectedTools ? [...input.selectedTools].sort() : null,
 		expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
 	});
 	return revision;
@@ -941,6 +943,7 @@ async function judgeLedger(
 	}
 	// Activating a new approval writes, and so needs the primary.
 	if (pending && fromReplica) return deny("provider_unavailable");
+	let finalized: Awaited<ReturnType<typeof getMcpConsentGrant>> = null;
 	try {
 		if (pending) {
 			await promoteMcpConsentPending(db, {
@@ -954,17 +957,14 @@ async function judgeLedger(
 		}
 		// A concurrent request may already have activated this revision, or a
 		// revoke may have won. Only an exact active grant can allow.
-		if (
-			!matchesActive(
-				await readGrantState("finalize", () =>
-					finalizeMcpConsentGrant(
-						db,
-						grantKey,
-						ledger.touchDue && !pending && !fromReplica,
-					),
-				),
-			)
-		) {
+		finalized = await readGrantState("finalize", () =>
+			finalizeMcpConsentGrant(
+				db,
+				grantKey,
+				ledger.touchDue && !pending && !fromReplica,
+			),
+		);
+		if (!matchesActive(finalized)) {
 			return deny("selection_replaced");
 		}
 	} catch {
@@ -975,6 +975,7 @@ async function judgeLedger(
 		allowed: true,
 		reason: "active",
 		organizations,
+		allowedTools: finalized?.selectedTools ?? null,
 		...(input.supportsConsentScopeCeiling ? { effectiveScopes } : {}),
 	};
 }

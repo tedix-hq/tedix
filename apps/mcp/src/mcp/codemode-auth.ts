@@ -101,6 +101,17 @@ export type McpToolScopeDecision =
 	  };
 
 /**
+ * Code Mode outer tools and the native catalog pair stay reachable under every
+ * grant tool profile so a profiled client can still discover, describe and
+ * invoke the profile it was granted.
+ */
+const GRANT_PROFILE_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
+	"code",
+	"get_info",
+	"get_profile",
+]);
+
+/**
  * Resolve whether the caller may invoke `tool` (in `namespace`) under the MCP
  * scope model. This is the single seam reused by both the Code Mode inner-tool
  * gate (`assertCodeModeInnerToolAuthorized`) and the native `tools/call`
@@ -142,6 +153,20 @@ export function evaluateMcpToolScopeAuthorization(
 			authorized: false,
 			requiredScopes: ["mcp:work.write"],
 			missingScopes: ["mcp:work.write"],
+			authenticated: true,
+		};
+	}
+	const grantToolProfile = serverCtx.callerIdentity?.allowedTools;
+	if (
+		grantToolProfile != null &&
+		!GRANT_PROFILE_EXEMPT_TOOLS.has(tool.toolId) &&
+		!isNativeCatalogTool(tool as ToolAuthShape & { id?: string }) &&
+		!grantToolProfile.includes(tool.toolId)
+	) {
+		return {
+			authorized: false,
+			requiredScopes: ["grant-tool-profile"],
+			missingScopes: ["grant-tool-profile"],
 			authenticated: true,
 		};
 	}

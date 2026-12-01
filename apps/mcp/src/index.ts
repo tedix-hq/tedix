@@ -1249,6 +1249,12 @@ const worker = {
 						// A refreshed provider token cannot exceed this installation's consent.
 						if (selection.effectiveScopes !== undefined)
 							authResult.scopes = selection.effectiveScopes;
+						if (Array.isArray(selection.allowedTools)) {
+							headers.set(
+								"x-tedix-auth-allowed-tools",
+								JSON.stringify(selection.allowedTools),
+							);
+						}
 						if (config?.multiOrgConsent === true) multiOrgSelection = selection;
 						else if (
 							selection.organizations.length !== 1 ||

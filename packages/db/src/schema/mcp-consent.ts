@@ -31,6 +31,9 @@ export const mcpConsentSelections = sqliteTable(
 		approvedScopes: text("approved_scopes", { mode: "json" })
 			.$type<string[]>()
 			.notNull(),
+		selectedTools: text("selected_tools", { mode: "json" }).$type<
+			string[] | null
+		>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(sql`(CURRENT_TIMESTAMP)`),
@@ -71,6 +74,9 @@ export const mcpConsentGrants = sqliteTable(
 		approvedScopes: text("approved_scopes", { mode: "json" })
 			.$type<string[]>()
 			.notNull(),
+		selectedTools: text("selected_tools", { mode: "json" }).$type<
+			string[] | null
+		>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(sql`(CURRENT_TIMESTAMP)`),
@@ -107,6 +113,9 @@ export const mcpConsentPending = sqliteTable(
 		approvedScopes: text("approved_scopes", { mode: "json" })
 			.$type<string[]>()
 			.notNull(),
+		selectedTools: text("selected_tools", { mode: "json" }).$type<
+			string[] | null
+		>(),
 		expiresAt: text("expires_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()

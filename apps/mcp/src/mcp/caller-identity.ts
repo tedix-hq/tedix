@@ -27,6 +27,12 @@ export interface CallerIdentity {
 	/** Revision accepted by the gateway's live human consent check. */
 	humanMcpConsentRevision?: string;
 	humanMcpConsentResourceId?: string;
+	/**
+	 * Server-verified tool profile from the human consent grant: when a list is
+	 * present, only these tool ids are visible and callable. Never parsed from
+	 * a client-provided header on public ingress.
+	 */
+	allowedTools?: string[] | null;
 	tediId?: string;
 	externalAgentPrincipalId?: string;
 	externalAgentSessionId?: string;

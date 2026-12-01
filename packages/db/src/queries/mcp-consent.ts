@@ -48,6 +48,7 @@ export interface ReplaceMcpConsentSelectionParams extends McpConsentSelectionKey
 	device?: string | null;
 	selectedTenantIds: string[];
 	approvedScopes: string[];
+	selectedTools?: string[] | null;
 }
 
 /**
@@ -166,6 +167,7 @@ export async function replaceMcpConsentSelection(
 				status: input.status,
 				selectedTenantIds: input.selectedTenantIds,
 				approvedScopes: input.approvedScopes,
+				selectedTools: input.selectedTools ?? null,
 				updatedAt: now,
 			},
 		})
@@ -186,6 +188,7 @@ export async function replaceMcpConsentSelection(
 						device: input.device ?? null,
 						selectedTenantIds: input.selectedTenantIds,
 						approvedScopes: input.approvedScopes,
+						selectedTools: input.selectedTools ?? null,
 						createdAt: now,
 					}),
 				])
@@ -247,6 +250,7 @@ export interface McpConsentGrantResult {
 	device: string | null;
 	selectedTenantIds: string[];
 	approvedScopes: string[];
+	selectedTools: string[] | null;
 }
 
 /**
@@ -292,6 +296,9 @@ function buildMcpConsentGrantStatement(
 		approvedScopes: sql`${table.approvedScopes}`
 			.mapWith(table.approvedScopes)
 			.as("grant_approved_scopes"),
+		selectedTools: sql`${table.selectedTools}`
+			.mapWith(table.selectedTools)
+			.as("grant_selected_tools"),
 	});
 	return db
 		.select(columns(mcpConsentGrants, 0))
@@ -346,6 +353,7 @@ export async function finalizeMcpConsentGrant(
 			device: mcpConsentGrants.device,
 			selectedTenantIds: mcpConsentGrants.selectedTenantIds,
 			approvedScopes: mcpConsentGrants.approvedScopes,
+			selectedTools: mcpConsentGrants.selectedTools,
 		});
 	return row ?? null;
 }
@@ -439,6 +447,7 @@ export async function getMcpConsentVerificationState(
 				device: grant.device,
 				selectedTenantIds: grant.selectedTenantIds,
 				approvedScopes: grant.approvedScopes,
+				selectedTools: grant.selectedTools,
 			},
 			pending: prefixedColumns(pending, "pending"),
 			memberships: memberships.as("memberships"),
@@ -800,6 +809,7 @@ export async function promoteMcpConsentPending(
 					device: selections.device,
 					selectedTenantIds: selections.selectedTenantIds,
 					approvedScopes: selections.approvedScopes,
+					selectedTools: selections.selectedTools,
 					createdAt: selections.updatedAt,
 				})
 				.from(selections)
@@ -855,6 +865,7 @@ export async function promoteMcpConsentPending(
 					status: sql<"active">`'active'`.as("status"),
 					selectedTenantIds: p.selectedTenantIds,
 					approvedScopes: p.approvedScopes,
+					selectedTools: p.selectedTools,
 					createdAt: sql<string>`${now}`.as("created_at"),
 					updatedAt: sql<string>`${now}`.as("updated_at"),
 				})
@@ -908,6 +919,7 @@ export async function promoteMcpConsentPending(
 				status: sql`excluded.status`,
 				selectedTenantIds: sql`excluded.selected_tenant_ids`,
 				approvedScopes: sql`excluded.approved_scopes`,
+				selectedTools: sql`excluded.selected_tools`,
 				updatedAt: sql`excluded.updated_at`,
 			},
 			setWhere: fence(selections),
@@ -928,6 +940,7 @@ export async function promoteMcpConsentPending(
 					device: selections.device,
 					selectedTenantIds: selections.selectedTenantIds,
 					approvedScopes: selections.approvedScopes,
+					selectedTools: selections.selectedTools,
 					createdAt: sql<string>`${now}`.as("created_at"),
 				})
 				.from(selections)

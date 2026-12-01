@@ -12,12 +12,19 @@ const SelectedScopesSchema = z
 	.max(100)
 	.refine((scopes) => new Set(scopes).size === scopes.length);
 
+const SelectedToolsSchema = z
+	.array(z.string().min(1).max(256))
+	.min(1)
+	.max(200)
+	.refine((tools) => new Set(tools).size === tools.length);
+
 /** Browser decision for one configured MCP resource. clientId may be a Descope app ID until verified. */
 export const StageHumanMcpConsentInputSchema = z.strictObject({
 	resourceUrl: z.url().max(2048),
 	clientId: z.string().min(1).max(2048),
 	selectedTenantIds: SelectedTenantIdsSchema,
 	approvedScopes: SelectedScopesSchema,
+	selectedTools: SelectedToolsSchema.nullable().optional(),
 });
 
 export type StageHumanMcpConsentInput = z.infer<
@@ -161,6 +168,7 @@ export type ListInboundClientInventoryResult = z.infer<
 export const VerifyHumanMcpGrantResultSchema = z.strictObject({
 	allowed: z.boolean(),
 	effectiveScopes: SelectedScopesSchema.optional(),
+	allowedTools: SelectedToolsSchema.nullable().optional(),
 	reason: z.enum([
 		"active",
 		"consent_missing",

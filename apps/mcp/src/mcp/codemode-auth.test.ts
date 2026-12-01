@@ -1195,6 +1195,78 @@ it("requires tenant administration for Work configuration even with destructive 
 	}
 });
 
+describe("grant tool profile", () => {
+	const profiled = (allowedTools: string[] | null) =>
+		({
+			appMetadata: { mcpConfig: {} } as ServerContext["appMetadata"],
+			callerIdentity: {
+				authType: "oauth",
+				scopes: [
+					"mcp:memory.read",
+					"mcp:work.read",
+					"mcp:work.write",
+					"mcp:catalog.read",
+					"platform:admin",
+				],
+				allowedTools,
+			} as ServerContext["callerIdentity"],
+		}) satisfies Pick<ServerContext, "appMetadata" | "callerIdentity">;
+	const memoryRead = tool({ toolId: "memory_search" });
+
+	it("denies a tool the grant did not name and admits the one it did", () => {
+		expect(
+			evaluateMcpToolScopeAuthorization(
+				profiled(["memory_search"]),
+				memoryRead,
+				"memory",
+			).authorized,
+		).toBe(true);
+		expect(
+			evaluateMcpToolScopeAuthorization(
+				profiled(["memory_search"]),
+				tool({ toolId: "work_update" }),
+				"workItems",
+			),
+		).toMatchObject({
+			authorized: false,
+			missingScopes: ["grant-tool-profile"],
+		});
+		// An empty verified profile narrows to nothing rather than opening up.
+		expect(
+			evaluateMcpToolScopeAuthorization(profiled([]), memoryRead, "memory")
+				.authorized,
+		).toBe(false);
+	});
+
+	it("leaves unrestricted callers and the discovery surface untouched", () => {
+		expect(
+			evaluateMcpToolScopeAuthorization(profiled(null), memoryRead, "memory")
+				.authorized,
+		).toBe(true);
+		for (const toolId of ["code", "get_info", "get_profile"]) {
+			expect(
+				evaluateMcpToolScopeAuthorization(
+					profiled(["memory_search"]),
+					tool({ toolId }),
+					"code",
+					{ requiredScopes: [] },
+				).authorized,
+			).toBe(true);
+		}
+		expect(
+			evaluateMcpToolScopeAuthorization(
+				profiled(["memory_search"]),
+				tool({
+					id: "native-catalog:search",
+					toolId: "search_native_tools",
+					config: { transport: "catalog", endpoint: "catalog/search" },
+				}),
+				"catalog",
+			).authorized,
+		).toBe(true);
+	});
+});
+
 describe("Code Mode reviewed provider reads", () => {
 	const connected = (writeCapability: "read" | "write" | "destructive") =>
 		tool({
