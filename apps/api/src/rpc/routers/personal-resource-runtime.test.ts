@@ -155,10 +155,17 @@ describe("full personal credential router", () => {
 		expect(await client.fetchTediToken(input)).toEqual({
 			accessToken: "secret",
 			scopes: ["read"],
+			selectedCredential: {
+				organizationId: id,
+				providerId: "google",
+				scope: "user",
+				userId: "alice",
+				connectionInstanceId: id,
+			},
 		});
 		expect(vault.fetchNamedConnection).toHaveBeenCalledWith(
 			expect.anything(),
-			{ userId: "alice" },
+			{ userId: "alice", consent: "verified-owner-consent" },
 			"google",
 			id,
 			["read"],

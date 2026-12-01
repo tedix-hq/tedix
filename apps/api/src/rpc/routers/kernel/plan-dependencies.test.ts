@@ -94,6 +94,7 @@ CREATE TABLE work_items (
 	accepted_at TEXT,
 	completed_at TEXT,
 	cancelled_at TEXT,
+	landed_at TEXT,
 	version INTEGER NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX uniq_work_items_org_source_intent

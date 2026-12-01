@@ -50,6 +50,7 @@ vi.mock("../rpc/routers/connections/discovery-user", () => ({
 vi.mock("../rpc/routers/connections/provider-registration", () => ({
 	collectReferencedProviders: async () => ({
 		references: new Map(),
+		personalAccountReferences: new Map(),
 		complete: true,
 		toolCapabilities: new Map([
 			["example", [{ id: "read", label: "Read records", riskTier: "read" }]],

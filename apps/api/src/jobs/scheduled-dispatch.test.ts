@@ -32,6 +32,7 @@ const catchup = vi.hoisted(() => ({
 	providerEvents: vi.fn().mockResolvedValue({ dispatched: 0 }),
 	commitment: vi.fn().mockResolvedValue({ observed: 0, dispatched: 0 }),
 	billing: vi.fn(),
+	retune: vi.fn().mockResolvedValue({ orgs: 0 }),
 	stall: vi.fn().mockResolvedValue(0),
 	thinning: vi.fn().mockResolvedValue({ status: "off" }),
 	paths: [] as string[],
@@ -59,6 +60,7 @@ vi.mock("./workstation-lease-reaper", () => ({
 vi.mock("./workstation-compute-metering", () => ({
 	runWorkstationComputeMeteringTick: vi.fn().mockResolvedValue({}),
 }));
+vi.mock("./routing-retune", () => ({ retuneOrgRouting: catchup.retune }));
 vi.mock("./billing-cron", () => ({
 	runBillingAndGatewayCostTick: catchup.billing,
 }));
@@ -189,7 +191,12 @@ describe("scheduled dispatch under disabled fleet authority", () => {
 	it("keeps every staggered fleet job behind the authority gate", async () => {
 		const accessed: Array<string | symbol> = [];
 		for (const [id, cron] of Object.entries(MAINTENANCE_CRONS)) {
-			if (id === "content-sync" || id === "factory-weight-update") continue;
+			if (
+				id === "content-sync" ||
+				id === "routing-retune" ||
+				id === "factory-weight-update"
+			)
+				continue;
 			await scheduled(
 				{
 					cron: MAINTENANCE_TRIGGER,
@@ -223,6 +230,32 @@ describe("scheduled dispatch under disabled fleet authority", () => {
 			}
 			expect(accessed).toEqual([]);
 		});
+	}
+});
+
+it("retunes organization routing in its slot without fleet authority", async () => {
+	const env = {
+		TEDIX_FLEET_AUTHORITY_MODE: "disabled",
+		CORE_STORE: "d1",
+		DB: {},
+	} as unknown as CloudflareEnv;
+	for (const minute of [45, 47, 49]) {
+		catchup.retune.mockClear();
+		catchup.paths.length = 0;
+		const scheduledTime = Date.UTC(2026, 10, 30, 4, minute);
+		await scheduled(
+			{ cron: MAINTENANCE_TRIGGER, scheduledTime, noRetry: () => {} },
+			env,
+			{} as ExecutionContext,
+		);
+		expect(catchup.paths).toEqual(minute === 47 ? ["routing-retune"] : []);
+		expect(catchup.retune).toHaveBeenCalledTimes(minute === 47 ? 1 : 0);
+		if (minute === 47)
+			expect(catchup.retune).toHaveBeenCalledWith(
+				expect.anything(),
+				env,
+				new Date(scheduledTime),
+			);
 	}
 });
 

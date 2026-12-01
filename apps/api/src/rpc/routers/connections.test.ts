@@ -1592,6 +1592,7 @@ describe("credential resolution provider failures", () => {
 				resolveCredentialChain(
 					{
 						authType: "user",
+						user: { sub: "user-1" },
 						db,
 						env: {
 							DESCOPE_PROJECT_ID: "P1",
