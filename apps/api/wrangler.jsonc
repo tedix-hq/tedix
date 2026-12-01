@@ -132,6 +132,9 @@
 		"binding": "BROWSER",
 		"remote": false,
 	},
+	"images": {
+		"binding": "IMAGES",
+	},
 	"send_email": [
 		{
 			"name": "EMAIL",
@@ -647,6 +650,9 @@
 			"browser": {
 				"binding": "BROWSER",
 				"remote": false,
+			},
+			"images": {
+				"binding": "IMAGES",
 			},
 			"durable_objects": {
 				"bindings": [
