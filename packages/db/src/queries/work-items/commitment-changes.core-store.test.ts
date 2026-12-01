@@ -1,3 +1,4 @@
+import { getWorkInteraction } from "./interactions";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -33,6 +34,8 @@ import {
 	advanceCommitmentWakeCheckpoint,
 	advanceCommitmentWakeCursor,
 	getCommitmentFollowupTarget,
+	listCommitmentDigestItems,
+	insertCommitmentDigest,
 	getCommitmentWakeCursor,
 	listCommitmentChanges,
 	listCommitmentWakeRetryPages,
@@ -244,5 +247,50 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await listDueCommitmentWakes(db, through, "production")).toEqual(
 				[],
 			);
+		});
+		it("stores one immutable daily snapshot with only the owner's due commitments", async () => {
+			const rows = await listCommitmentDigestItems(db, {
+				orgId: "org",
+				ownerId: "human",
+				now: through,
+			});
+			expect(rows).toEqual([{ id: "idle", title: "Send proposal" }]);
+			const digest = {
+				id: "digest",
+				orgId: "org",
+				ownerId: "human",
+				now: through,
+				tediId: "personal",
+				workItemIds: ["idle"],
+				subject: "Daily commitments",
+				prompt: "Check the idle Work",
+				target: { type: "tedi" as const, id: "personal" },
+			};
+			await Promise.all([
+				insertCommitmentDigest(db, digest),
+				insertCommitmentDigest(db, {
+					...digest,
+					prompt: "Must not replace the first snapshot",
+				}),
+			]);
+			const saved = await getWorkInteraction(db, {
+				orgId: "org",
+				interactionId: "digest",
+			});
+			expect(saved).toMatchObject({
+				kind: "coordination",
+				prompt: digest.prompt,
+				metadata: {
+					digestOwnerId: "human",
+					digestDate: "2026-10-22",
+					workItemIds: ["idle"],
+				},
+			});
+			expect(
+				await getWorkInteraction(db, {
+					orgId: "foreign",
+					interactionId: "digest",
+				}),
+			).toBeNull();
 		});
 	});

@@ -211,6 +211,29 @@ async function fixture(enabled = true) {
 }
 
 describe("standing approval delegation", () => {
+	it("routes a new engineering question to the lead without enabling approval delegation", async () => {
+		const { sqlite, delegate } = await fixture(false);
+		try {
+			sqlite
+				.prepare("UPDATE work_items SET work_kind='coding' WHERE id=?")
+				.run(work);
+			const result = await delegate.create({
+				workItemId: work,
+				kind: "question",
+				subject: "Can we re-kind this Work?",
+				prompt: "This is a status-only check with no source changes.",
+				requestedFrom: { type: "user", id: "owner" },
+				reason: "Confirm the engineering next step.",
+			});
+			expect(result).toMatchObject({
+				requestedFromType: "external_agent",
+				requestedFromId: agent,
+			});
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("verifies delivery as the former steward without reading the recipient's history", async () => {
 		const { db, sqlite, delegate, base } = await fixture();
 		try {

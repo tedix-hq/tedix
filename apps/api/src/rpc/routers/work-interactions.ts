@@ -2,6 +2,7 @@ import { getOrganizationById } from "@tedix/db/queries/organizations";
 import {
 	claimDelegatedApproval,
 	preferredApprovalDelegate,
+	preferredVerificationDelegate,
 	listDecidedForYou,
 	getDelegatedRuntimeApproval,
 	undoDelegatedApproval,
@@ -28,7 +29,6 @@ import type { DeckSourceWorkFacts } from "@tedix/api-contract/schemas/deck-prior
 import { RowReviewSpecSchema } from "@tedix/api-contract/schemas/os-row-review";
 import { defaultDecisionExpiry } from "@tedix/api-contract/utils/decision-expiry";
 import { sourceInteractionDeadline } from "@tedix/api-contract/utils/deck-ask";
-import { humanOnlyAskReasons } from "@tedix/api-contract/utils/human-only-ask";
 import { bindCardPresentationSource } from "../../services/card-presentation-source";
 import {
 	decisionSourcesReview,
@@ -406,10 +406,10 @@ const createProcedure = writeOs.create.handler(async ({ input, context }) => {
 		input.requestedFrom.type === "user" && !capturedTurn
 			? await internalDecisionRouting(context, orgId, actor, input)
 			: null;
-	const { blockerAttentionRouting } =
+	const { blockerAttentionRouting, needsHumanWorkAttention } =
 		await import("../../services/blocker-attention-routing");
 	const blockerRoute =
-		input.requestedFrom.type === "user" && !internalRoute
+		input.requestedFrom.type === "user"
 			? await blockerAttentionRouting(context, orgId, actor, input)
 			: null;
 	if (blockerRoute && !input.dueAt)
@@ -425,13 +425,19 @@ const createProcedure = writeOs.create.handler(async ({ input, context }) => {
 		!blockerRoute &&
 		!capturedWithoutTriage &&
 		input.requestedFrom.type === "user" &&
-		humanOnlyAskReasons(input.subject).length === 0
+		!needsHumanWorkAttention({ ...input, prompt: "" })
 	) {
 		const work = input.workItemId
 			? await getWorkItemById(context.db, input.workItemId, orgId)
 			: null;
+		const lead = await preferredVerificationDelegate(
+			context.db,
+			orgId,
+			input.requestedFrom.id,
+		);
 		if (
 			actor.type === "user" &&
+			!lead &&
 			!(work?.stewardType === "tedi" && work.stewardId)
 		)
 			throw createError(
@@ -439,9 +445,10 @@ const createProcedure = writeOs.create.handler(async ({ input, context }) => {
 				"Agent decisions require an authenticated agent or a Work tedi steward",
 			);
 		target =
-			work?.stewardType === "tedi" && work.stewardId
+			lead ??
+			(work?.stewardType === "tedi" && work.stewardId
 				? { type: "tedi", id: work.stewardId }
-				: actor;
+				: actor);
 	}
 	const delegated =
 		target.type === "user" &&

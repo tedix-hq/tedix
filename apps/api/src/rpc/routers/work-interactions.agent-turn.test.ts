@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	create: vi.fn(),
 	gate: vi.fn(),
 	internalRoute: vi.fn(),
+	delegate: vi.fn(),
 }));
 vi.mock("./work-items-principal", async (original) => ({
 	...(await original<typeof import("./work-items-principal")>()),
@@ -24,6 +25,15 @@ vi.mock("@tedix/db/queries/work-items/interactions", async (original) => ({
 	>()),
 	createWorkInteraction: mocks.create,
 }));
+vi.mock(
+	"@tedix/db/queries/work-items/delegated-approvals",
+	async (original) => ({
+		...(await original<
+			typeof import("@tedix/db/queries/work-items/delegated-approvals")
+		>()),
+		preferredVerificationDelegate: mocks.delegate,
+	}),
+);
 vi.mock("../../services/deck-create-gate", () => ({
 	deckCreateGate: mocks.gate,
 }));
@@ -329,4 +339,13 @@ it("keeps a real human action with its reason, exact instruction and Work eviden
 		},
 	});
 	expect(mocks.gate).toHaveBeenCalled();
+});
+
+it("prefers the configured lead for a captured engineering question", async () => {
+	mocks.delegate.mockResolvedValue({ type: "external_agent", id: "lead" });
+	await client.create(input);
+	expect(mocks.create.mock.calls[0]![1]).toMatchObject({
+		targetType: "external_agent",
+		targetId: "lead",
+	});
 });

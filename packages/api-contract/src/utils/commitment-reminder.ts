@@ -1,8 +1,6 @@
 /**
- * A personal tedi files "Follow up: <Work title>" when an accepted commitment
- * sits idle or passes its due date. These reminders are not decisions: the
- * Decisions deck folds them into one Reminders row and keeps them out of the
- * For-you count.
+ * Personal tedis collect idle and overdue Work into one daily commitment digest.
+ * Existing per-item reminders keep their history. Both stay out of the For-you count.
  */
 export const COMMITMENT_REMINDER_SOURCE = "commitment_followup";
 

@@ -120,6 +120,10 @@ it.each([
 	"Pay the invoice",
 	"Send the customer an email",
 	"Choose the business strategy",
+	"Grant access to the private workspace",
+	"Delete the production database",
+	"Export personal data",
+	"Complete the human presence check",
 ])(
 	"keeps a reserved blocker human even when the subject is routine: %s",
 	async (prompt) => {
@@ -219,3 +223,23 @@ it.each([
 		expect(mocks.delegate).not.toHaveBeenCalled();
 	},
 );
+
+it("routes an ordinary engineering question to the configured lead before the steward", async () => {
+	mocks.work.mockResolvedValue({
+		id: "work",
+		workKind: "coding",
+		accountableOwnerType: "user",
+		accountableOwnerId: "owner",
+		stewardType: "tedi",
+		stewardId: "steward",
+	});
+	mocks.delegate.mockResolvedValue({ type: "external_agent", id: "lead" });
+	expect(
+		await blockerAttentionRouting(context, "org", actor, {
+			...input,
+			subject: "Can we re-kind this Work?",
+			prompt: "No source edit is required.",
+		}),
+	).toMatchObject({ target: { type: "external_agent", id: "lead" } });
+	expect(mocks.delegate).toHaveBeenCalledWith(context.db, "org", "owner");
+});

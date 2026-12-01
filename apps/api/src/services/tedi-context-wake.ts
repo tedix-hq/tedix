@@ -1,11 +1,12 @@
 import type { DbClient } from "@tedix/db/client";
 import {
 	getCommitmentFollowupTarget,
+	listCommitmentDigestItems,
+	insertCommitmentDigest,
 	recordCommitmentFollowupAttention,
 	type CommitmentChange,
 } from "@tedix/db/queries/work-items/commitment-changes";
-import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
+import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/delegated-approvals";
 
 export async function ensureCommitmentFollowup(
 	db: DbClient,
@@ -35,31 +36,35 @@ export async function ensureCommitmentFollowup(
 	}
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(`${change.orgId}:${dedupeKey}`),
+		new TextEncoder().encode(
+			`${change.orgId}:commitment-digest:${work.ownerId}:${now.slice(0, 10)}`,
+		),
 	);
 	const hex = Array.from(new Uint8Array(digest), (byte) =>
 		byte.toString(16).padStart(2, "0"),
 	).join("");
 	const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-	const interaction = await createWorkInteraction(db, {
-		id,
+	const target = await preferredVerificationDelegate(
+		db,
+		change.orgId,
+		work.ownerId,
+	);
+	const rows = await listCommitmentDigestItems(db, {
 		orgId: change.orgId,
-		workItemId: work.id,
-		kind: "question",
-		subject: `Follow up: ${work.title}`,
-		prompt: `This commitment is ${change.state === "overdue" ? "past its due date" : "idle for more than 48 hours with no active Attempt"}. What is the current status or next step?`,
-		creator: { type: "tedi", id: change.tediId },
-		targetType: work.targetType,
-		targetId: work.personId,
-		metadata: {
-			source: COMMITMENT_REMINDER_SOURCE,
-			commitmentKey,
-			dedupeKey,
-			decisionClass,
-			reason:
-				"Your accepted commitment needs a current status or a revised next step.",
-		},
+		ownerId: work.ownerId,
 		now,
 	});
-	return interaction.id;
+	if (!rows.length) return null;
+	const items = rows.slice(0, 200);
+	return insertCommitmentDigest(db, {
+		id,
+		orgId: change.orgId,
+		ownerId: work.ownerId,
+		tediId: change.tediId,
+		workItemIds: items.map((row) => row.id),
+		subject: `Commitment digest: ${now.slice(0, 10)}`,
+		prompt: `Review these idle or overdue commitments and continue the next safe step within existing authority. Escalate only actions reserved for a person. This digest grants no approval or Attempt.\n${items.map((row) => `- ${row.title} (/work/items/${row.id})`).join("\n")}${rows.length > 200 ? "\nMore commitments are available in Work." : ""}`,
+		target: target ?? { type: work.targetType, id: work.personId },
+		now,
+	});
 }

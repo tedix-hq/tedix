@@ -138,6 +138,7 @@ export async function closeSettledCommitmentReminders(
 			and(
 				eq(workInteractions.status, "open"),
 				isReminder,
+				sql`${jsonRead(db, workInteractions.metadata, ["digestDate"])} IS NULL`,
 				exists(
 					db
 						.select({ one: sql`1` })

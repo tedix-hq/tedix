@@ -11,6 +11,46 @@ import { queryWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
 import type { BaseContext } from "../rpc/orpc";
 import type { VerifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 
+export function needsHumanWorkAttention(input: {
+	subject: string;
+	prompt: string;
+	metadata?: Record<string, unknown>;
+}): boolean {
+	const m = input.metadata ?? {};
+	const text = `${input.subject}\n${input.prompt}`;
+	const decision = DecisionEnvelopeSchema.safeParse(m.decisionDeck);
+	const declaredClasses = [
+		m.decisionClass,
+		(m.internalAction as { classId?: unknown } | undefined)?.classId,
+		(m.decisionDeck as { classId?: unknown } | undefined)?.classId,
+	];
+	return Boolean(
+		humanReservedActionClasses(text).length ||
+		humanOnlyAskReasons(text).length ||
+		declaredClasses.some((id) =>
+			new RegExp(DEFAULT_DECISION_AUTONOMY.reservedClassPattern, "i").test(
+				String(id ?? ""),
+			),
+		) ||
+		new RegExp(routing.humanChoicePattern, "i").test(text) ||
+		new RegExp(routing.humanReservedPattern, "i").test(text) ||
+		credentialCard(text, m) ||
+		m.protected ||
+		m.approvalOperation !== undefined ||
+		m.localImport ||
+		m.schema === "tedix.outbound.v1" ||
+		["high", "critical"].includes(String(m.riskLevel)) ||
+		(m.protectedEffects !== undefined &&
+			(!Array.isArray(m.protectedEffects) || m.protectedEffects.length > 0)) ||
+		(m.decisionDeck !== undefined &&
+			(!decision.success ||
+				decision.data.protectedEffects.length > 0 ||
+				decision.data.tasteOrStrategy ||
+				decision.data.options.some((option) => option.effect) ||
+				["approval", "outbound"].includes(decision.data.kind))),
+	);
+}
+
 /** Assigns investigation, never approval or execution authority. */
 export async function blockerAttentionRouting(
 	context: BaseContext,
@@ -22,6 +62,7 @@ export async function blockerAttentionRouting(
 		prompt: string;
 		workItemId?: string;
 		metadata?: Record<string, unknown>;
+		requestedFrom?: { type: string; id: string };
 	},
 ) {
 	if (!["question", "input"].includes(input.kind)) return null;
@@ -104,38 +145,7 @@ export async function blockerAttentionRouting(
 			: null;
 	}
 	if (actor.type === "user") return null;
-	const text = `${input.subject}\n${input.prompt}`;
-	const decision = DecisionEnvelopeSchema.safeParse(m.decisionDeck);
-	const declaredClasses = [
-		m.decisionClass,
-		(m.internalAction as { classId?: unknown } | undefined)?.classId,
-		(m.decisionDeck as { classId?: unknown } | undefined)?.classId,
-	];
-	if (
-		humanReservedActionClasses(text).length ||
-		humanOnlyAskReasons(text).length ||
-		declaredClasses.some((id) =>
-			new RegExp(DEFAULT_DECISION_AUTONOMY.reservedClassPattern, "i").test(
-				String(id ?? ""),
-			),
-		) ||
-		new RegExp(routing.humanChoicePattern, "i").test(text) ||
-		credentialCard(text, m) ||
-		m.protected ||
-		m.approvalOperation !== undefined ||
-		m.localImport ||
-		m.schema === "tedix.outbound.v1" ||
-		["high", "critical"].includes(String(m.riskLevel)) ||
-		(m.protectedEffects !== undefined &&
-			(!Array.isArray(m.protectedEffects) || m.protectedEffects.length > 0)) ||
-		(m.decisionDeck !== undefined &&
-			(!decision.success ||
-				decision.data.protectedEffects.length > 0 ||
-				decision.data.tasteOrStrategy ||
-				decision.data.options.some((option) => option.effect) ||
-				["approval", "outbound"].includes(decision.data.kind)))
-	)
-		return null;
+	if (needsHumanWorkAttention(input)) return null;
 	const attention = m.attention;
 	const asksForFacts =
 		input.kind === "question" &&
@@ -143,15 +153,20 @@ export async function blockerAttentionRouting(
 		typeof attention === "object" &&
 		"kind" in attention &&
 		attention.kind === "fact_check";
-	if (
-		!asksForFacts &&
-		!new RegExp(routing.routineSubjectPattern, "i").test(input.subject)
-	)
-		return null;
 	let work = input.workItemId
 		? await getWorkItemById(context.db, input.workItemId, orgId)
 		: null;
 	if (input.workItemId && !work) return null;
+	if (
+		!asksForFacts &&
+		!(input.kind === "question" && work?.workKind === "coding") &&
+		m.source !== "commitment_followup" &&
+		!(
+			m.source === "agent-turn-end" && m.schema === "tedix.decision-capture.v1"
+		) &&
+		!new RegExp(routing.routineSubjectPattern, "i").test(input.subject)
+	)
+		return null;
 	if (typeof m.blockerWorkItemId === "string" && work) {
 		const blockers = await queryWorkItemBlockers(context.db, work.id, orgId);
 		if (
@@ -165,12 +180,22 @@ export async function blockerAttentionRouting(
 		work = await getWorkItemById(context.db, m.blockerWorkItemId, orgId);
 		if (!work) return null;
 	}
+	const ownerId =
+		input.requestedFrom?.type === "user"
+			? input.requestedFrom.id
+			: work?.accountableOwnerType === "user"
+				? work.accountableOwnerId
+				: null;
+	const lead = ownerId
+		? await preferredVerificationDelegate(context.db, orgId, ownerId)
+		: null;
 	const target =
-		work?.stewardType === "tedi" && work.stewardId
+		lead ??
+		(work?.stewardType === "tedi" && work.stewardId
 			? { type: "tedi" as const, id: work.stewardId }
 			: work?.accountableOwnerType === "tedi" && work.accountableOwnerId
 				? { type: "tedi" as const, id: work.accountableOwnerId }
-				: actor;
+				: actor);
 	return {
 		target,
 		reason:

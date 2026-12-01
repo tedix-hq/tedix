@@ -80,6 +80,7 @@ export async function getCommitmentFollowupTarget(
 	id: string;
 	title: string;
 	personId: string;
+	ownerId: string;
 	targetType: "user" | "tedi";
 	openInteractionId: string | null;
 } | null> {
@@ -94,6 +95,7 @@ export async function getCommitmentFollowupTarget(
 				id: sql<string>`coalesce(${i.workItemId},${i.id})`.as("id"),
 				title: sql<string>`${i.subject}`.as("title"),
 				personId: sql<string>`${i.targetId}`.as("personId"),
+				ownerId: sql<string>`${m.userId}`.as("ownerId"),
 				openInteractionId: sql<string>`${i.id}`.as("openInteractionId"),
 			})
 			.from(i)
@@ -161,6 +163,7 @@ export async function getCommitmentFollowupTarget(
 		.select({
 			id: w.id,
 			title: w.title,
+			ownerId: sql<string>`${m.userId}`.as("ownerId"),
 			personId: sql<string>`case when ${w.workKind} = 'coding' then coalesce(
 				(select id from tedis where organization_id = ${w.orgId} and id = ${w.stewardId}
 				 and ${w.stewardType} = 'tedi' and status = 'active'), ${t.id}) else ${m.userId} end`.as(
@@ -229,6 +232,7 @@ export async function getCommitmentFollowupTarget(
 			and(
 				eq(interactions.orgId, change.orgId),
 				eq(interactions.workItemId, work.id),
+				sql`${jsonRead(db, interactions.metadata, ["digestDate"])} IS NULL`,
 				eq(interactions.status, "open"),
 				or(isNull(interactions.expiresAt), gt(interactions.expiresAt, now)),
 			),
@@ -236,6 +240,88 @@ export async function getCommitmentFollowupTarget(
 		.orderBy(sql`${interactions.createdAt} DESC`, interactions.id)
 		.limit(1);
 	return { ...work, openInteractionId: open?.id ?? null };
+}
+
+export async function listCommitmentDigestItems(
+	db: DbClient,
+	p: { orgId: string; ownerId: string; now: string },
+) {
+	const w = coreTable(db, workItems);
+	const a = coreTable(db, workAttempts);
+	return db
+		.select({ id: w.id, title: w.title })
+		.from(w)
+		.where(
+			and(
+				eq(w.orgId, p.orgId),
+				eq(w.accountableOwnerType, "user"),
+				eq(w.accountableOwnerId, p.ownerId),
+				notInArray(w.disposition, ["completed", "cancelled"]),
+				or(
+					sql`coalesce(${w.deadline}, ${w.dueDate}) <= ${p.now}`,
+					and(
+						eq(w.disposition, "accepted"),
+						sql`coalesce(${w.updatedAt}, ${w.acceptedAt}, ${w.createdAt}) <= ${new Date(Date.parse(p.now) - 172_800_000).toISOString()}`,
+						notExists(
+							db
+								.select({ one: sql`1` })
+								.from(a)
+								.where(
+									and(
+										eq(a.orgId, w.orgId),
+										eq(a.workItemId, w.id),
+										eq(a.runtimeState, "running"),
+										gt(a.expiresAt, p.now),
+									),
+								),
+						),
+					),
+				),
+			),
+		)
+		.orderBy(w.id)
+		.limit(201);
+}
+
+/** An owner/day ID makes retries preserve the original snapshot and its answer. */
+export async function insertCommitmentDigest(
+	db: DbClient,
+	p: {
+		id: string;
+		orgId: string;
+		ownerId: string;
+		tediId: string;
+		workItemIds: string[];
+		subject: string;
+		prompt: string;
+		target: { type: "user" | "tedi" | "external_agent"; id: string };
+		now: string;
+	},
+): Promise<string> {
+	const i = coreTable(db, workInteractions);
+	await db
+		.insert(i)
+		.values({
+			id: p.id,
+			orgId: p.orgId,
+			workItemId: p.workItemIds[0]!,
+			kind: "coordination",
+			subject: p.subject,
+			prompt: p.prompt,
+			creatorType: "tedi",
+			creatorId: p.tediId,
+			targetType: p.target.type,
+			targetId: p.target.id,
+			createdAt: p.now,
+			metadata: {
+				source: "commitment_followup",
+				digestDate: p.now.slice(0, 10),
+				digestOwnerId: p.ownerId,
+				workItemIds: p.workItemIds,
+			},
+		})
+		.onConflictDoNothing({ target: [i.orgId, i.id] });
+	return p.id;
 }
 
 export async function recordCommitmentFollowupAttention(
