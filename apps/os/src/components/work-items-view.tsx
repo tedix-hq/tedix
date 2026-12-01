@@ -171,7 +171,7 @@ function nextWorkAction(
 					? "Handed in · Awaiting approval"
 					: "Handed in · Awaiting review",
 			who:
-				(item.reviewRound ?? 0) >= 3
+				(item.reviewRound ?? 0) > 3
 					? owner
 					: item.reviewWorkItemId
 						? item.reviewExecutorId

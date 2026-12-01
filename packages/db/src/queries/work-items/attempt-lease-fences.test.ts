@@ -368,8 +368,10 @@ describe("Work review on hand-in", () => {
 				workKind,
 				metadata: { reviewStep: "fix" },
 			});
-			const [notice] = await db.select().from(workItemComments);
-			expect(notice).toMatchObject({ workItemId: "dependent" });
+			const [notice] = await db
+				.select()
+				.from(workItemComments)
+				.where(eq(workItemComments.workItemId, "dependent"));
 			expect(notice!.body).toContain(fix!.id);
 			expect(fix!.description).toContain("The endpoint still returns 500");
 		},
@@ -525,6 +527,186 @@ describe("Work review on hand-in", () => {
 		const waiting = await original();
 		expect(workReviewWaitDetail(waiting)).not.toContain("lead agent");
 		expect(waiting.reviewDueAt! > recheckAt).toBe(true);
+	});
+
+	it("converges: posts findings once, re-checks the change, asks for a rethink after three failures", async () => {
+		const { db, checkId, settleCheck, original } = await handedInCheck();
+		let n = 0;
+		const run = async (
+			workItemId: string,
+			outcome: "succeeded",
+			metadata: Record<string, JsonValue>,
+		) => {
+			const id = `run-${++n}`;
+			await db.insert(workAttempts).values({
+				id,
+				orgId: "org",
+				workItemId,
+				executorType: "tedi",
+				executorId: `runner-${n}`,
+				runtimeState: "running",
+				attemptNumber: n + 1,
+				startedAt: at,
+				heartbeatAt: at,
+				expiresAt: expiry,
+			});
+			return settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId,
+				attemptId: id,
+				executor: { type: "tedi", id: `runner-${n}` },
+				outcome,
+				settledAt: `2026-10-01T00:03:${String(n).padStart(2, "0")}.000Z`,
+				metadata,
+			});
+		};
+		const step = async () => {
+			const id = (await original()).reviewWorkItemId!;
+			return (
+				await db.select().from(workItems).where(eq(workItems.id, id))
+			)[0]!;
+		};
+		const notes = async () =>
+			(
+				await db
+					.select()
+					.from(workItemComments)
+					.where(eq(workItemComments.workItemId, "work"))
+			).map((c) => c.body);
+
+		const [first] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, checkId));
+		expect(first!.description).toContain(
+			"Check round 1. This verdict covers result version: attempt attempt.",
+		);
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "fail",
+				findings: [
+					"The endpoint returns 500",
+					"[pre-existing] The login page is slow",
+				],
+			}),
+		);
+		const filed = (await original()).metadata?.reviewFindings as {
+			id: string;
+			workItemId?: string;
+		}[];
+		expect(filed.map((f) => f.id)).toEqual(["F1", "F2"]);
+		const [preExisting] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, filed[1]!.workItemId!));
+		expect(preExisting).toMatchObject({
+			title: "The login page is slow",
+			disposition: "proposed",
+		});
+
+		await run((await step()).id, "succeeded", {
+			laneResult: { commitSha: "a".repeat(40) },
+		});
+		const second = await step();
+		expect(second.description).toContain(
+			`result version: commits ${"a".repeat(40)}`,
+		);
+		expect(second.description).toContain(
+			"The last verdict (fail) covered version: attempt attempt. Check only what changed",
+		);
+		expect(second.description).toContain(
+			"- F1 (round 1): The endpoint returns 500",
+		);
+		await run(second.id, "succeeded", {
+			laneResult: {
+				outcome: "review_verdict",
+				verdict: "fail",
+				findings: [
+					"The endpoint returns 500",
+					"Every list query drops the organization filter",
+				],
+			},
+		});
+		const posted = await notes();
+		expect(
+			posted.filter((b) => b.includes("F1: The endpoint returns 500")),
+		).toHaveLength(1);
+		expect(posted.at(-1)).toContain("Still open: F1.");
+		expect(posted.at(-1)).toContain(
+			"F3: Every list query drops the organization filter",
+		);
+
+		await run((await step()).id, "succeeded", {
+			laneResult: { commitSha: "b".repeat(40) },
+		});
+		await run((await step()).id, "succeeded", {
+			laneResult: {
+				outcome: "review_verdict",
+				verdict: "fail",
+				findings: ["F3"],
+			},
+		});
+		const rethink = await step();
+		expect(await original()).toMatchObject({ reviewRound: 3 });
+		expect(rethink).toMatchObject({
+			dispatchState: "ready",
+			metadata: { reviewStep: "fix", reviewRethink: true },
+		});
+		expect(rethink.title).toMatch(/^Rethink: /);
+		expect(rethink.description).toContain("open now: F3");
+		expect(workReviewWaitDetail(await original())).toContain(
+			`for Work ${rethink.id}`,
+		);
+
+		await run(rethink.id, "succeeded", {
+			laneResult: { commitSha: "c".repeat(40) },
+		});
+		const last = await step();
+		await run(last.id, "succeeded", {
+			laneResult: {
+				outcome: "review_verdict",
+				verdict: "pass",
+				coversVersion: `commits ${"b".repeat(40)}`,
+			},
+		});
+		expect(await original()).toMatchObject({ disposition: "accepted" });
+		await run(last.id, "succeeded", {
+			laneResult: {
+				outcome: "review_verdict",
+				verdict: "pass",
+				coversVersion: last.metadata?.reviewVersion as string,
+			},
+		});
+		expect(await original()).toMatchObject({
+			disposition: "completed",
+			metadata: { reviewRoundsToPass: 4 },
+		});
+		const [completed] = await db
+			.select()
+			.from(workEvents)
+			.where(
+				sql`${workEvents.workItemId} = 'work' AND ${workEvents.eventType} = 'work.completed'`,
+			);
+		expect(completed!.payload).toMatchObject({
+			roundsToPass: 4,
+			version: `commits ${"c".repeat(40)}`,
+		});
+	});
+
+	it("does not block Work on findings that existed before it", async () => {
+		const { settleCheck, original } = await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "fail",
+				findings: ["[pre-existing] Every export drops the time zone"],
+			}),
+		);
+		expect(await original()).toMatchObject({
+			disposition: "completed",
+			metadata: { reviewRoundsToPass: 1 },
+		});
 	});
 
 	it("never creates a review of a review step", async () => {

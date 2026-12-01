@@ -1268,12 +1268,19 @@ export async function settleWorkItemAttempt(
 		if (
 			reviewed.metadata?.reviewStep === "check" &&
 			reviewed.reviewOfWorkItemId &&
-			!reviewVerdictOf(params.metadata?.laneResult)
+			!reviewVerdictOf(
+				params.metadata?.laneResult,
+				reviewed.metadata?.reviewVersion,
+			)
 		)
 			params = {
 				...params,
 				outcome: "failed",
-				summary: `A check must return a verdict (pass, fail or cannot_judge); it returned a ${params.outcome} run result. No verdict was recorded.${params.summary ? `\n\n${params.summary}` : ""}`,
+				summary: `${
+					reviewVerdictOf(params.metadata?.laneResult)
+						? `A verdict covers only the version its check was opened for (${String(reviewed.metadata?.reviewVersion)}); this one named another version.`
+						: `A check must return a verdict (pass, fail or cannot_judge); it returned a ${params.outcome} run result.`
+				} No verdict was recorded.${params.summary ? `\n\n${params.summary}` : ""}`,
 			};
 	}
 	const completion = params.completion;
@@ -1446,7 +1453,8 @@ export async function settleWorkItemAttempt(
 		const closesWork = completion && workReviewPolicy(handInItem) === "none";
 		const handIn = await buildHandInStatements(db, {
 			item: handInItem,
-			attempt: prior,
+			// The check brief and result version read what this settlement reports.
+			attempt: { ...prior, metadata: settlementMetadata },
 			outcome: params.outcome,
 			at: settledAt,
 			summary,

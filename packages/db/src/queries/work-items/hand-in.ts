@@ -90,7 +90,135 @@ export type ReviewVerdict = {
 	missingCapability?: string;
 	/** cannot_judge only: the done-when needs time; run this check again then. */
 	recheckAt?: string;
+	/** The result version the check judged; it must be the one it was opened for. */
+	coversVersion?: string;
 };
+
+/** Failed checks before the maker is asked to rethink instead of fixing again. */
+export const CHECK_ROUND_CAP = 3;
+
+/** A finding posted on the original Work. Its id is how later checks refer to it. */
+type ReviewFinding = {
+	id: string;
+	text: string;
+	round: number;
+	/** Existed before this Work: filed as its own Work and never blocks this one. */
+	preExisting?: boolean;
+	workItemId?: string;
+};
+
+const findingKey = (text: string) =>
+	text
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}]+/gu, " ")
+		.trim();
+
+const PRE_EXISTING_TAG = /^\s*\[?\s*pre-?existing\s*\]?\s*[:\-–]?\s*/i;
+const FINDING_REF = /^\s*\[?\s*(F\d{1,3})\s*\]?(?=[\s:\-–]|$)\s*[:\-–]?\s*/i;
+
+function postedReviewFindings(
+	item: Pick<WorkItem, "metadata">,
+): ReviewFinding[] {
+	const list = item.metadata?.reviewFindings;
+	return Array.isArray(list)
+		? list.flatMap((f) =>
+				isRecord(f) &&
+				typeof f.id === "string" &&
+				typeof f.text === "string" &&
+				typeof f.round === "number"
+					? [
+							{
+								id: f.id,
+								text: f.text,
+								round: f.round,
+								...(f.preExisting === true ? { preExisting: true } : {}),
+								...(typeof f.workItemId === "string"
+									? { workItemId: f.workItemId }
+									: {}),
+							},
+						]
+					: [],
+			)
+		: [];
+}
+
+/**
+ * Sort a check's findings against what is already posted on the original.
+ * A finding that names a posted id (F2) or repeats its text points at that
+ * finding and is never posted again. "[pre-existing]" findings never block.
+ */
+function classifyReviewFindings(
+	findings: readonly string[],
+	posted: readonly ReviewFinding[],
+	round: number,
+) {
+	const fresh: ReviewFinding[] = [];
+	const preExisting: ReviewFinding[] = [];
+	const stillOpen: ReviewFinding[] = [];
+	const seen = new Set<string>();
+	let next = Math.max(0, ...posted.map((f) => Number(f.id.slice(1)) || 0)) + 1;
+	for (const raw of findings) {
+		let text = raw;
+		let pre = false;
+		let ref: string | undefined;
+		for (let i = 0; i < 2; i++) {
+			if (PRE_EXISTING_TAG.test(text)) {
+				pre = true;
+				text = text.replace(PRE_EXISTING_TAG, "");
+			}
+			const match = FINDING_REF.exec(text);
+			if (match) {
+				ref = match[1]!.toUpperCase();
+				text = text.replace(FINDING_REF, "");
+			}
+		}
+		text = text.trim() || raw.trim();
+		const key = findingKey(text);
+		const prior =
+			posted.find((f) => f.id === ref) ??
+			posted.find((f) => findingKey(f.text) === key);
+		if (prior) {
+			if (!prior.preExisting && !seen.has(prior.id)) stillOpen.push(prior);
+			seen.add(prior.id);
+			continue;
+		}
+		if (!key || seen.has(key)) continue;
+		seen.add(key);
+		const finding: ReviewFinding = {
+			id: `F${next++}`,
+			text: text.slice(0, 600),
+			round,
+			...(pre ? { preExisting: true } : {}),
+		};
+		(pre ? preExisting : fresh).push(finding);
+	}
+	return { fresh, preExisting, stillOpen };
+}
+
+/**
+ * The exact version of a delivered result: its commits, or the Attempt that
+ * delivered it when the result is not code (a document, an operation).
+ */
+function resultVersionOf(attempt: WorkAttempt): string {
+	const commits = [...deliveredCommits(attempt)].sort();
+	return commits.length
+		? `commits ${commits.join(", ")}`
+		: `attempt ${attempt.id}`;
+}
+
+function deliveredCommits(attempt: WorkAttempt): Set<string> {
+	const meta = attempt.metadata;
+	const settlement = WorkAttemptSettlementSchema.safeParse(meta?.settlement);
+	const commits = new Set<string>(
+		settlement.success ? workSettlementCommits(settlement.data) : [],
+	);
+	const lane = isRecord(meta?.laneResult) ? meta.laneResult : {};
+	if (typeof lane.commitSha === "string") commits.add(lane.commitSha);
+	if (Array.isArray(lane.existingCommits))
+		for (const sha of lane.existingCommits)
+			if (typeof sha === "string") commits.add(sha);
+	return commits;
+}
 
 const textOf = (value: unknown, max: number) =>
 	typeof value === "string" && value.trim()
@@ -117,8 +245,17 @@ Never end with "someone else should check". If time must pass (24 h of data, 2 d
  */
 export function reviewVerdictOf(
 	laneResult: unknown,
+	/** The version the check was opened for; a verdict on another version is none. */
+	expectedVersion?: unknown,
 ): ReviewVerdict | undefined {
 	if (!isRecord(laneResult)) return;
+	const coversVersion = textOf(laneResult.coversVersion, 1000);
+	if (
+		coversVersion &&
+		typeof expectedVersion === "string" &&
+		findingKey(coversVersion) !== findingKey(expectedVersion)
+	)
+		return;
 	// Runners on CLI 0.40.0 and older report a passed check as a completed run.
 	// Read that as a pass until every lane sends review_verdict (CLI 0.41.0).
 	if (
@@ -143,6 +280,7 @@ export function reviewVerdictOf(
 		missing: textOf(laneResult.missing, 1800),
 		missingCapability: textOf(laneResult.missingCapability, 200),
 		recheckAt: futureTime(laneResult.recheckAt),
+		...(coversVersion ? { coversVersion } : {}),
 	};
 }
 
@@ -150,15 +288,8 @@ export function reviewVerdictOf(
 function originalEvidence(attempt: WorkAttempt): string {
 	const meta = attempt.metadata;
 	const lines: string[] = [];
-	const settlement = WorkAttemptSettlementSchema.safeParse(meta?.settlement);
-	const commits = new Set<string>(
-		settlement.success ? workSettlementCommits(settlement.data) : [],
-	);
+	const commits = deliveredCommits(attempt);
 	const lane = isRecord(meta?.laneResult) ? meta.laneResult : {};
-	if (typeof lane.commitSha === "string") commits.add(lane.commitSha);
-	if (Array.isArray(lane.existingCommits))
-		for (const sha of lane.existingCommits)
-			if (typeof sha === "string") commits.add(sha);
 	if (commits.size)
 		lines.push(`Commits: ${[...commits].slice(0, 10).join(", ")}`);
 	if (isRecord(lane.repositoryProof)) {
@@ -289,6 +420,49 @@ function noOpenCheck(db: DbQueryClient, parent: { orgId: string; id: string }) {
 		AND ${jsonRead(db, sql`open_check.metadata`, ["reviewStep"])} = 'check')`;
 }
 
+/** How every check reports, for any kind of Work (code, documents, operations, sales). */
+const CHECK_FINDING_RULES = `How to report:
+- Name a class of problem once ("every place that does X"), not each instance.
+- A problem that already existed before this Work started is pre-existing: begin that finding with "[pre-existing]". It does not block this Work and is filed as its own Work.
+- Never repeat a finding already posted (listed above, if any). If one is still open, give only its id, for example "F2".
+- Judge by the organization's rules as currently published on its main line (for code, the main branch's guides and skills; otherwise its published guides and policies), never by rules that this Work added or changed.`;
+
+function checkBrief(
+	parent: WorkItem,
+	params: {
+		version?: string;
+		priorVersion?: string;
+		posted?: readonly ReviewFinding[];
+		evidence?: string;
+	},
+) {
+	const round = parent.reviewRound + 1;
+	const lines = [
+		`Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence or access is missing, or recheckAt when only time is missing).`,
+	];
+	if (params.version)
+		lines.push(
+			`Check round ${round}. This verdict covers result version: ${params.version}. A verdict applies to this version only; if you return coversVersion, copy it exactly.`,
+		);
+	if (params.priorVersion)
+		lines.push(
+			`The last verdict (fail) covered version: ${params.priorVersion}. Check only what changed since then: whether the open findings are resolved and whether the change itself broke something. Do not re-check parts that did not change.`,
+		);
+	const posted = params.posted ?? [];
+	if (posted.length)
+		lines.push(
+			`Findings already posted on Work ${parent.id}:\n${posted
+				.slice(-30)
+				.map(
+					(f) =>
+						`- ${f.id} (round ${f.round}${f.preExisting ? ", pre-existing, filed separately" : ""}): ${f.text}`,
+				)
+				.join("\n")}`,
+		);
+	lines.push(CHECK_FINDING_RULES, CHECK_PLAYBOOK);
+	return `${lines.join("\n\n")}${params.evidence ?? ""}`;
+}
+
 /** Add the next review or fix to the same transaction as its source settlement. */
 function createReviewStep(
 	db: DbQueryClient,
@@ -309,6 +483,14 @@ function createReviewStep(
 		hold?: boolean;
 		/** The original's recorded evidence, copied into the check brief. */
 		evidence?: string;
+		/** The exact result version this check judges. */
+		version?: string;
+		/** The version the last verdict covered; set from the second check on. */
+		priorVersion?: string;
+		/** Findings already posted on the original, never to be repeated. */
+		posted?: readonly ReviewFinding[];
+		/** The fix after the last allowed failed check: rethink, do not patch. */
+		rethink?: boolean;
 	},
 ) {
 	// A review step is never itself reviewed: its parent is always the original.
@@ -323,10 +505,14 @@ function createReviewStep(
 		? parent.reviewPolicy === "review"
 			? "Review"
 			: "Check"
-		: "Fix";
+		: params.rethink
+			? "Rethink"
+			: "Fix";
 	const description = check
-		? `Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence or access is missing, or recheckAt when only time is missing).\n\n${CHECK_PLAYBOOK}${params.evidence ?? ""}`
-		: `Correct the discrepancy reported for Work ${parent.id}.\n\n${params.failure ?? "See the original Work and its check Attempt."}`;
+		? checkBrief(parent, params)
+		: params.rethink
+			? `Rethink the approach for Work ${parent.id}. ${CHECK_ROUND_CAP} independent checks failed, so another patch of the same approach is unlikely to pass. Re-read the accepted outcome, work out why the earlier fixes did not hold, and choose an approach that settles each finding below as a class, not one instance at a time. Then deliver it; it is checked once more.\n\n${params.failure ?? "See the findings posted on the original Work."}`
+			: `Correct the discrepancy reported for Work ${parent.id}.\n\n${params.failure ?? "See the original Work and its check Attempt."}`;
 	const doneLooksLike = check
 		? "Independent evidence confirms that the original Work meets its accepted outcome, and the evidence is recorded."
 		: (parent.acceptanceContract?.doneLooksLike ??
@@ -433,6 +619,10 @@ function createReviewStep(
 						reviewExcludedSessionKey:
 							params.excludedSession?.sessionKey ?? null,
 						reviewExcludedLane: params.excludedLane ?? null,
+						...(check && params.version
+							? { reviewVersion: params.version }
+							: {}),
+						...(params.rethink ? { reviewRethink: true } : {}),
 					})}`.as("metadata"),
 					createdAt: sql<string>`${params.at}`.as("created_at"),
 					updatedAt: sql<string>`${params.at}`.as("updated_at"),
@@ -733,10 +923,32 @@ export async function buildHandInStatements(
 		item.metadata?.reviewStep === "check" && item.reviewOfWorkItemId !== null;
 	// The verdict, not the run outcome, decides a check. A run that crashed,
 	// timed out or returned no verdict is a failed run only.
-	const verdict =
+	const rawVerdict =
 		check && outcome === "succeeded"
-			? reviewVerdictOf(params.laneResult)
+			? reviewVerdictOf(params.laneResult, item.metadata?.reviewVersion)
 			: undefined;
+	// Findings are judged against what is already posted on the original.
+	const original = rawVerdict
+		? await getScopedWorkItem(db, item.orgId, item.reviewOfWorkItemId!)
+		: undefined;
+	const posted = original ? postedReviewFindings(original) : [];
+	const sorted =
+		original && rawVerdict && rawVerdict.verdict !== "cannot_judge"
+			? classifyReviewFindings(
+					rawVerdict.findings,
+					posted,
+					original.reviewRound + 1,
+				)
+			: undefined;
+	// A fail that names only pre-existing problems does not block this Work.
+	const verdict: ReviewVerdict | undefined =
+		rawVerdict?.verdict === "fail" &&
+		sorted &&
+		rawVerdict.findings.length > 0 &&
+		!sorted.fresh.length &&
+		!sorted.stillOpen.length
+			? { ...rawVerdict, verdict: "pass" }
+			: rawVerdict;
 	const fixSucceeded = !check && outcome === "succeeded";
 	const reviewPassed = verdict?.verdict === "pass";
 	const reviewFailed = verdict?.verdict === "fail";
@@ -809,6 +1021,8 @@ export async function buildHandInStatements(
 					step: "check",
 					at,
 					evidence: originalEvidence(attempt),
+					version: resultVersionOf(attempt),
+					posted: postedReviewFindings(item),
 					after: sql`review_work_item_id = ${stepId}`,
 					excludedSession: sessionOf(attempt),
 					excludedLane:
@@ -838,11 +1052,9 @@ export async function buildHandInStatements(
 		];
 	}
 	if (!check && !fixSucceeded) return statements;
-	const parent = await getScopedWorkItem(
-		db,
-		item.orgId,
-		item.reviewOfWorkItemId,
-	);
+	const parent =
+		original ??
+		(await getScopedWorkItem(db, item.orgId, item.reviewOfWorkItemId));
 	if (parent.disposition !== "accepted" || parent.reviewWorkItemId !== item.id)
 		return statements;
 	if (verdict?.verdict === "cannot_judge")
@@ -860,11 +1072,140 @@ export async function buildHandInStatements(
 
 	const finished = check && reviewPassed;
 	const round = parent.reviewRound + (check && reviewFailed ? 1 : 0);
-	const escalated = round >= 3;
+	// The last allowed failed check asks the maker to rethink instead of
+	// patching again; a failed check after that rethink waits on the owner.
+	const rethink = check && reviewFailed && round === CHECK_ROUND_CAP;
+	const escalated = round > CHECK_ROUND_CAP;
 	const stepId = finished || (!check && escalated) ? null : crypto.randomUUID();
 	const followUp = check ? "fix" : "check";
+	const comments = coreTable(db, d1WorkItemComments);
+	const checkRound = parent.reviewRound + 1;
+	const checkedVersion =
+		textOf(item.metadata?.reviewVersion, 1000) ?? verdict?.coversVersion;
+	const fresh = sorted?.fresh ?? [];
+	const stillOpen = sorted?.stillOpen ?? [];
+	// Pre-existing problems become their own Work (a few per check, the rest
+	// stay listed) and never block this one.
+	const preExisting = (sorted?.preExisting ?? []).map((f, i) =>
+		i < 5 ? { ...f, workItemId: crypto.randomUUID() } : f,
+	);
+	const findings = [...posted, ...fresh, ...preExisting].slice(-100);
+	const blocking = [...stillOpen, ...fresh];
+	const listed = (list: readonly ReviewFinding[]) =>
+		list
+			.map(
+				(f) =>
+					`- ${f.id}: ${f.text}${f.workItemId ? ` (Work ${f.workItemId})` : ""}`,
+			)
+			.join("\n");
+	if (check && verdict) {
+		const note = [
+			finished
+				? `Check round ${checkRound} passed${checkedVersion ? ` on version ${checkedVersion}` : ""}. Rounds to pass: ${checkRound}.`
+				: `Check round ${checkRound} failed${checkedVersion ? ` on version ${checkedVersion}` : ""}.`,
+			fresh.length
+				? `${finished ? "Noted, not blocking" : "New findings"}:\n${listed(fresh)}`
+				: "",
+			stillOpen.length && !finished
+				? `Still open: ${stillOpen.map((f) => f.id).join(", ")}.`
+				: "",
+			preExisting.length
+				? `Pre-existing, filed as their own Work and not blocking this one:\n${listed(preExisting)}`
+				: "",
+			rethink
+				? `That is ${CHECK_ROUND_CAP} failed checks. Instead of another fix round, the maker is asked to rethink the approach in Work ${stepId}.`
+				: "",
+		]
+			.filter(Boolean)
+			.join("\n\n");
+		statements.push(
+			db
+				.insert(
+					comments,
+					"id",
+					"orgId",
+					"workItemId",
+					"authorType",
+					"body",
+					"createdAt",
+				)
+				.select(
+					db
+						.select({
+							id: sql<string>`${attempt.id + ":findings"}`.as("id"),
+							orgId: items.orgId,
+							workItemId: items.id,
+							authorType: sql<"system">`'system'`.as("author_type"),
+							body: sql<string>`${note.slice(0, 4000)}`.as("body"),
+							createdAt: sql<string>`${at}`.as("created_at"),
+						})
+						.from(items)
+						.where(
+							and(
+								eq(items.orgId, parent.orgId),
+								eq(items.id, parent.id),
+								winner,
+							),
+						),
+				)
+				.onConflictDoNothing(),
+		);
+		const filed = preExisting.filter((f) => f.workItemId);
+		if (filed.length) {
+			const { lifecycleEventInsert } = await import("./crud");
+			for (const finding of filed)
+				statements.push(
+					db.insert(items).select(
+						db
+							.select({
+								id: sql<string>`${finding.workItemId!}`.as("id"),
+								orgId: items.orgId,
+								title: sql<string>`${finding.text.slice(0, 500)}`.as("title"),
+								description:
+									sql<string>`${`Found by check round ${checkRound} of Work ${parent.id} as finding ${finding.id}. It existed before that Work started, so it did not block it.\n\n${finding.text}`}`.as(
+										"description",
+									),
+								workKind: items.workKind,
+								disposition: sql<"proposed">`'proposed'`.as("disposition"),
+								priority: items.priority,
+								projectId: items.projectId,
+								accountableOwnerType: items.accountableOwnerType,
+								accountableOwnerId: items.accountableOwnerId,
+								admissionSpecRevision: sql<string>`${finding.workItemId!}`.as(
+									"admission_spec_revision",
+								),
+								metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+									source: "review_pre_existing",
+									foundInWorkItemId: parent.id,
+									reviewFindingId: finding.id,
+									checkWorkItemId: item.id,
+								})}`.as("metadata"),
+								createdAt: sql<string>`${at}`.as("created_at"),
+								updatedAt: sql<string>`${at}`.as("updated_at"),
+							})
+							.from(items)
+							.where(
+								and(
+									eq(items.orgId, parent.orgId),
+									eq(items.id, parent.id),
+									winner,
+								),
+							),
+					),
+					lifecycleEventInsert(db, {
+						orgId: parent.orgId,
+						workItemId: finding.workItemId!,
+						disposition: "proposed",
+						expectedVersion: 1,
+						eventType: "work.created",
+						actor: { type: "system", id: "review" },
+						occurredAt: at,
+						payload: { foundInWorkItemId: parent.id, checkWorkItemId: item.id },
+					}),
+				);
+		}
+	}
 	if (check && reviewFailed) {
-		const comments = coreTable(db, d1WorkItemComments);
 		const relations = coreTable(db, d1WorkItemRelations);
 		statements.push(
 			db
@@ -903,7 +1244,7 @@ export async function buildHandInStatements(
 								orgId: items.orgId,
 								workItemId: items.id,
 								authorType: sql<"system">`'system'`.as("author_type"),
-								body: sql<string>`${`Three independent checks failed. Work owner ${parent.accountableOwnerId} must review the discrepancy and decide how to proceed with fix Work ${stepId}.`}`.as(
+								body: sql<string>`${`The check after the rethink also failed (${round} failed checks). Work owner ${parent.accountableOwnerId} must review the findings and decide how to proceed with fix Work ${stepId}.`}`.as(
 									"body",
 								),
 								createdAt: sql<string>`${at}`.as("created_at"),
@@ -959,6 +1300,16 @@ export async function buildHandInStatements(
 				.onConflictDoNothing(),
 		);
 	}
+	const lastVerdict =
+		check && verdict
+			? {
+					verdict: verdict.verdict,
+					round: checkRound,
+					version: checkedVersion ?? null,
+					checkWorkItemId: item.id,
+					at,
+				}
+			: undefined;
 	statements.push(
 		db
 			.update(items)
@@ -968,6 +1319,16 @@ export async function buildHandInStatements(
 				reviewDueAt: finished ? null : reviewDue(at),
 				disposition: finished ? "completed" : "accepted",
 				completedAt: finished ? at : null,
+				...(lastVerdict
+					? {
+							metadata: {
+								...parent.metadata,
+								reviewFindings: findings,
+								reviewLastVerdict: lastVerdict,
+								...(finished ? { reviewRoundsToPass: checkRound } : {}),
+							},
+						}
+					: {}),
 				updatedAt: at,
 				version: sql`${items.version} + 1`,
 			})
@@ -992,8 +1353,28 @@ export async function buildHandInStatements(
 					? "work.review_failed"
 					: "work.review_queued",
 			after: winner,
-			payload: { reviewWorkItemId: stepId, reviewRound: round },
+			payload: {
+				reviewWorkItemId: stepId,
+				reviewRound: round,
+				...(lastVerdict
+					? {
+							checkRound,
+							version: lastVerdict.version,
+							findingIds: fresh.map((f) => f.id),
+							stillOpen: stillOpen.map((f) => f.id),
+							preExisting: preExisting.map((f) => f.id),
+						}
+					: {}),
+				...(finished ? { roundsToPass: checkRound } : {}),
+				...(rethink ? { rethink: true } : {}),
+			},
 		}),
+	);
+	const lastVersion = textOf(
+		isRecord(parent.metadata?.reviewLastVerdict)
+			? parent.metadata.reviewLastVerdict.version
+			: undefined,
+		1000,
 	);
 	if (stepId)
 		statements.push(
@@ -1007,10 +1388,16 @@ export async function buildHandInStatements(
 					followUp === "check" && item.executorType === "external_agent"
 						? (item.executorId ?? undefined)
 						: undefined,
-				failure: verdict?.findings.length
-					? `The independent check found these unmet parts of the accepted outcome:\n${verdict.findings.map((f) => `- ${f}`).join("\n")}${verdict.evidence ? `\n\nEvidence: ${verdict.evidence}` : ""}`
-					: (verdict?.evidence ?? params.summary),
+				failure: rethink
+					? `Findings from the ${CHECK_ROUND_CAP} checks (open now: ${blocking.map((f) => f.id).join(", ") || "none named"}):\n${listed(findings.filter((f) => !f.preExisting))}${verdict?.evidence ? `\n\nEvidence from the last check: ${verdict.evidence}` : ""}`
+					: blocking.length
+						? `The independent check found these unmet parts of the accepted outcome:\n${listed(blocking)}${verdict?.evidence ? `\n\nEvidence: ${verdict.evidence}` : ""}`
+						: (verdict?.evidence ?? params.summary),
 				evidence: followUp === "check" ? originalEvidence(attempt) : undefined,
+				version: followUp === "check" ? resultVersionOf(attempt) : undefined,
+				priorVersion: followUp === "check" ? lastVersion : undefined,
+				posted: followUp === "check" ? postedReviewFindings(parent) : undefined,
+				rethink,
 				hold: escalated,
 			}),
 		);
@@ -1182,8 +1569,8 @@ export function workReviewWaitDetail(
 	const waiter = item.metadata?.reviewWaiter;
 	if (isRecord(waiter) && typeof waiter.on === "string")
 		return `Handed in. The independent check could not judge. Waiting on ${waiter.on} by ${String(waiter.dueAt ?? item.reviewDueAt)}: ${String(waiter.what ?? "see the Work comments")}`;
-	if (item.reviewRound >= 3)
-		return `Handed in. Waiting on ${item.accountableOwnerId} to resolve three failed checks by ${item.reviewDueAt}.`;
+	if (item.reviewRound > CHECK_ROUND_CAP)
+		return `Handed in. The check after a rethink failed too. Waiting on ${item.accountableOwnerId} to decide by ${item.reviewDueAt}.`;
 	return checkExecutorId
 		? `Handed in. Waiting on ${checkExecutorId} for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`
 		: `Handed in. Waiting on an independent executor for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`;
