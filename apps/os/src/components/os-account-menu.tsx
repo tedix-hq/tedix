@@ -3,7 +3,6 @@ import {
 	Coins,
 	GearSix,
 	Desktop,
-	SidebarSimple,
 	SignOut,
 	UserCircle,
 } from "@phosphor-icons/react";
@@ -188,10 +187,11 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 						state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
 					}
 					title={state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"}
-					className="absolute top-0 right-0 size-11 shrink-0 group-data-[state=collapsed]/sidebar:static group-data-[state=collapsed]/sidebar:self-center"
-				>
-					<SidebarSimple size={15} />
-				</SidebarTrigger>
+					// Kumo's own trigger: 34px with its animated panel icon, inset
+					// 1px inside the 36px account row so both share a centre line.
+					// Phones and touch keep the 44px target the row grows to there.
+					className="absolute top-px right-px size-8.5 shrink-0 rounded-lg max-sm:top-0 max-sm:right-0 max-sm:size-11 coarse:top-0 coarse:right-0 coarse:size-11 group-data-[state=collapsed]/sidebar:static group-data-[state=collapsed]/sidebar:self-center"
+				/>
 			</SidebarMenuItem>
 		</SidebarMenu>
 	);
