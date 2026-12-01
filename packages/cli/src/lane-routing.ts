@@ -972,7 +972,9 @@ export function routeLocalWork(
 					? (policy.opencodeModel ??
 						route.model ??
 						rule.routes.find((r) => r.executor === "opencode")?.model)
-					: (route.model ?? definition?.model));
+					: (route.model ??
+						definition?.model ??
+						(route.executor === "devin" ? "swe-2-1-high" : undefined)));
 		const probe = available[route.executor];
 		const modelFailure = probe?.modelFailures?.get(model);
 		if (modelFailure) {

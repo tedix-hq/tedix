@@ -120,6 +120,51 @@ it("spreads a day's picks by live weekly and credit resources, preserving model 
 		).model,
 	).toBe("example/strong");
 });
+it("defaults unconfigured Devin routes to free SWE-2.1 while preserving menu choices and pins", () => {
+	const policy = structuredClone(testRoutingPolicy);
+	policy.rules = [
+		{
+			name: "general",
+			tags: [],
+			sizes: [],
+			risks: [],
+			routes: [{ executor: "devin" }],
+		},
+	];
+	const work = { executor: "devin", id: "example" };
+	expect(routeLocalWork(work, policy, available, {}).model).toBe(
+		"swe-2-1-high",
+	);
+	policy.tools = {
+		devin: {
+			strengths: "Coding",
+			menu: [
+				{ difficulty: "mechanical", model: "swe-2-flash-medium", unitCost: 0 },
+				{ difficulty: "general", model: "swe-2-1-high", unitCost: 0 },
+				{ difficulty: "hard", model: "swe-2-1-max", unitCost: 0 },
+				{ difficulty: "hard", model: "example-paid-high", unitCost: 10 },
+			],
+		},
+	};
+	expect(
+		routeLocalWork({ ...work, size: "small" }, policy, available, {}).model,
+	).toBe("swe-2-flash-medium");
+	expect(
+		routeLocalWork({ ...work, risk: "high" }, policy, available, {}).model,
+	).toBe("swe-2-1-max");
+	expect(
+		routeLocalWork(work, policy, available, {}, Date.now(), {
+			modelChoice: policy.tools.devin!.menu![3],
+		}).model,
+	).toBe("example-paid-high");
+	policy.workModels = [
+		{ workItemId: work.id, executor: "devin", model: "example-pinned-high" },
+	];
+	expect(routeLocalWork(work, policy, available, {}).model).toBe(
+		"example-pinned-high",
+	);
+});
+
 describe("local capability routing", () => {
 	it("retains each route's settings when pinned or falling back and rejects incompatible modes", () => {
 		const policy = structuredClone(testRoutingPolicy);
@@ -297,13 +342,13 @@ describe("local capability routing", () => {
 		expect(route.rule).toBe("hard");
 		expect(route.model).toBe("small-devin");
 	});
-	it("keeps the native default when no rule routes the pinned executor", () => {
+	it("uses free SWE-2.1 when no rule routes the pinned Devin executor", () => {
 		const policy = structuredClone(testRoutingPolicy);
 		for (const rule of policy.rules)
 			rule.routes = rule.routes.filter((route) => route.executor !== "devin");
 		expect(
 			routeLocalWork({ executor: "devin" }, policy, available, {}).model,
-		).toBeUndefined();
+		).toBe("swe-2-1-high");
 	});
 	it("pins one Work item's model on its exact executor and leaves other Work unchanged", () => {
 		const pinned = "33333333-3333-4333-8333-333333333333";

@@ -44,7 +44,7 @@ and the runner checks provider health and quota before offering it.
 				"model": "claudeAgent/claude-sonnet-5-5",
 				"options": { "effort": "medium" }
 			},
-			{ "model": "acpRegistry_devin/swe-2-high" }
+			{ "model": "acpRegistry_devin/swe-2-1-high", "unitCost": 0 }
 		]
 	}
 }
@@ -55,6 +55,23 @@ answers below `clefMinConfidence`, or chooses outside the available menu. Direct
 tools without a menu still use the rule's settings when selected. The
 `explorationShare` can choose another available combination for low- and
 medium-risk Work. The task note and Attempt record the result.
+
+For Devin, read `devin models` under the account the runner uses and put the
+desired model IDs in `tools.devin.menu`. Use `difficulty` (`mechanical`,
+`general`, or `hard`) to offer different tiers for different tasks. For example,
+offer SWE-2 Flash for mechanical tasks, SWE-2.1 High for general tasks, and
+SWE-2.1 Max plus Devin-hosted frontier models for hard tasks. Include current
+prices in `unitCost` and explain when to use a paid option in `context`.
+Check each variant's price: an ultrafast variant can cost money even when the
+standard variant is free. Devin encodes its thinking tier in the model ID;
+leave `effort` unset. Thread-host choices use the same IDs with their provider
+instance prefix, as above.
+
+Save these menus and explicit fallback models with `tedix work runner-policy-set`
+so all runners inherit them. A local routing cache can be overwritten by the
+organization policy. A direct Devin route without a model defaults to
+`swe-2-1-high`; explicit route models, Clef's menu choices and Work pins take
+precedence. Resuming a native session keeps its recorded model.
 
 ## Runner limits
 
