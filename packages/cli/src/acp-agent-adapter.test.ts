@@ -7,6 +7,7 @@ import {
 	type AdapterFixture,
 } from "./agent-conformance.test-support";
 import { AgentEvents, agentActivity } from "./agent-runtime";
+import { laneProcessIdentity } from "./lane-process-recovery";
 
 function fixture(agent: keyof typeof acpAgents): AdapterFixture {
 	let setups = 0;
@@ -223,6 +224,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 		process.cwd(),
 		process.env,
 		10,
+		"acp-test-session",
 	);
 	let requests = 0;
 	let updates = 0;
@@ -241,6 +243,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 		expect(replies).toEqual([{ method: "first" }, { method: "second" }]);
 		expect(requests).toBe(1);
 		expect(updates).toBe(1);
+		expect(
+			laneProcessIdentity(
+				connection.child!.pid!,
+				"devin:acp-test-session",
+				process.cwd(),
+			),
+		).toBeDefined();
 	} finally {
 		await connection.stop();
 	}

@@ -31,6 +31,7 @@ import {
 } from "./devin-lane-thread";
 import { parseServeOptions } from "./lane-serve";
 import { runLaneProcess } from "./lane-run";
+import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
 import * as laneSubprocess from "./lane-command";
 import { parseLaneResult } from "./lane-result";
 import novemberTranscript from "./fixtures/devin-2026-11-05.atif.json";
@@ -443,83 +444,105 @@ test("ACP runner preserves cwd, native identity, permission config and streamed 
 	const brief = join(dir, "brief.txt");
 	writeFileSync(brief, "Read the standing rules. Make no changes.");
 	const reports: any[] = [];
-	const result = await runLaneProcess(
-		[
-			"run",
-			"--executor",
-			"devin",
-			"--project",
-			"11111111-1111-4111-8111-111111111111",
-			"--brief",
-			brief,
-			"--model",
-			"model-2026-10-01",
-			"--workspace",
-			"fixture",
-			"--organization",
-			"org_example",
-		],
-		{
-			cwd: dir,
-			sessionKey: "quiet-river",
-			heartbeatMs: 5,
-			report: async (value) => {
-				reports.push(value);
-				return {};
-			},
-		},
-	);
-	expect(result).toBe(0);
-	const invocation = JSON.parse(
-		readFileSync(join(dir, "invocation.json"), "utf8"),
-	);
-	expect(invocation.cwd).toBe(realpathSync(dir));
-	expect(invocation.args).toEqual(["acp"]);
-	expect(invocation.mode).toBe("autonomous");
-	expect(invocation.config.read_config_from.claude).toBe(false);
-	expect(
-		JSON.parse(readFileSync(join(dir, "mcp-invocation.json"), "utf8"))
-			.mcpServers.tedix.disabled,
-	).toBe(true);
-	expect(invocation.config.permissions.allow).not.toContain("mcp__tedix__*");
-	expect(invocation.config.permissions.deny).toContain("mcp__tedix__*");
-	expect(invocation.inherited).toBeUndefined();
-	expect(invocation.root).toBe(dir);
-	expect(invocation.session).toBe("devin:quiet-river");
-	expect(invocation.workspace).toBe("fixture");
-	expect(invocation.organization).toBe("org_example");
-	expect(invocation.config.permissions.allow).toContain(
-		`Exec(TEDIX_AGENT_SESSION=devin:quiet-river TEDIX_EXTERNAL_AGENT=local-example ${devinCliCommand()})`,
-	);
-	expect(existsSync(`${brief}.devin.atif.json`)).toBe(false);
-	expect(invocation.args).not.toContain("--export");
-	expect(invocation.sandbox).toBe("true");
-	expect(existsSync(invocation.configPath)).toBe(false);
-	expect(invocation.tmpdir).toBe(join(dir, "node_modules/.cache/tedix-devin"));
-	expect(invocation.bunCache).toBe(join(invocation.tmpdir, "bun-cache"));
-	expect(invocation.config.sandbox.excluded).toEqual({
-		allow: [],
-		ask: [],
-		deny: ["Exec(**)"],
-	});
-	expect(reports.at(-1).sessionKey).toBe("quiet-river");
-	expect(reports.at(-1).telemetry.finalMessage).toContain(
-		"Fake Devin completed",
-	);
-	expect(reports.at(-1).telemetry.outcome).toBe("succeeded");
-	expect(reports.at(-1).telemetry).toMatchObject({
-		usage: { input: 120, output: 30, cached: 20, reasoning: 0 },
-		usageSamples: [
-			{
-				model: "model-2026-10-01",
-				input: 120,
-				output: 30,
-				cached: 20,
-				reasoning: 0,
-				cacheWrite: 0,
-			},
-		],
-	});
+	const acp: AcpLaneState = {};
+	const spawned: number[] = [];
+	let configPath = "";
+	try {
+		const launch = () =>
+			runLaneProcess(
+				[
+					"run",
+					"--executor",
+					"devin",
+					"--project",
+					"11111111-1111-4111-8111-111111111111",
+					"--brief",
+					brief,
+					"--model",
+					"model-2026-10-01",
+					"--workspace",
+					"fixture",
+					"--organization",
+					"org_example",
+				],
+				{
+					cwd: dir,
+					sessionKey: "quiet-river",
+					heartbeatMs: 5,
+					acp,
+					onSpawn: (pid) => {
+						spawned.push(pid);
+					},
+					report: async (value) => {
+						reports.push(value);
+						return {};
+					},
+				},
+			);
+		expect(await launch()).toBe(0);
+		const invocation = JSON.parse(
+			readFileSync(join(dir, "invocation.json"), "utf8"),
+		);
+		configPath = invocation.configPath;
+		expect(await launch()).toBe(0);
+		expect(
+			JSON.parse(readFileSync(join(dir, "invocation.json"), "utf8")).pid,
+		).toBe(invocation.pid);
+		expect(spawned).toHaveLength(2);
+		expect(spawned[1]).toBe(spawned[0]);
+		expect(invocation.cwd).toBe(realpathSync(dir));
+		expect(invocation.args).toEqual(["acp"]);
+		expect(invocation.mode).toBe("autonomous");
+		expect(invocation.config.read_config_from.claude).toBe(false);
+		expect(
+			JSON.parse(readFileSync(join(dir, "mcp-invocation.json"), "utf8"))
+				.mcpServers.tedix.disabled,
+		).toBe(true);
+		expect(invocation.config.permissions.allow).not.toContain("mcp__tedix__*");
+		expect(invocation.config.permissions.deny).toContain("mcp__tedix__*");
+		expect(invocation.inherited).toBeUndefined();
+		expect(invocation.root).toBe(dir);
+		expect(invocation.session).toBe("devin:quiet-river");
+		expect(invocation.workspace).toBe("fixture");
+		expect(invocation.organization).toBe("org_example");
+		expect(invocation.config.permissions.allow).toContain(
+			`Exec(TEDIX_AGENT_SESSION=devin:quiet-river TEDIX_EXTERNAL_AGENT=local-example ${devinCliCommand()})`,
+		);
+		expect(existsSync(`${brief}.devin.atif.json`)).toBe(false);
+		expect(invocation.args).not.toContain("--export");
+		expect(invocation.sandbox).toBe("true");
+		expect(existsSync(invocation.configPath)).toBe(true);
+		expect(invocation.tmpdir).toBe(
+			join(dir, "node_modules/.cache/tedix-devin"),
+		);
+		expect(invocation.bunCache).toBe(join(invocation.tmpdir, "bun-cache"));
+		expect(invocation.config.sandbox.excluded).toEqual({
+			allow: [],
+			ask: [],
+			deny: ["Exec(**)"],
+		});
+		expect(reports.at(-1).sessionKey).toBe("quiet-river");
+		expect(reports.at(-1).telemetry.finalMessage).toContain(
+			"Fake Devin completed",
+		);
+		expect(reports.at(-1).telemetry.outcome).toBe("succeeded");
+		expect(reports.at(-1).telemetry).toMatchObject({
+			usage: { input: 120, output: 30, cached: 20, reasoning: 0 },
+			usageSamples: [
+				{
+					model: "model-2026-10-01",
+					input: 120,
+					output: 30,
+					cached: 20,
+					reasoning: 0,
+					cacheWrite: 0,
+				},
+			],
+		});
+	} finally {
+		await closeAcpLaneState(acp);
+	}
+	expect(existsSync(configPath)).toBe(false);
 });
 
 test("a headless permission rejection keeps a Devin turn that still declares success", async () => {

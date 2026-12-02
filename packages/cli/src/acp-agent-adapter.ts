@@ -163,6 +163,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 				input.cwd,
 				env,
 				this.row.cancelGraceMs,
+				input.resume?.sessionId,
 			);
 		const opened: Opened = {
 			connection,

@@ -42,7 +42,7 @@ import type {
 	CodexProviderRequest,
 } from "./codex-lane-thread";
 import type { DevinWorkBridge } from "./devin-work-bridge";
-import { AcpLaneSession } from "./acp-lane-session";
+import { AcpLaneSession, type AcpLaneState } from "./acp-lane-session";
 import { acpAgents } from "./acp-agents";
 import { antigravityCommand } from "./antigravity-config";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
@@ -300,6 +300,7 @@ async function runLaneProcessWithReporter(
 			renewCredential: () => Promise<void>;
 		};
 		devinWorkBridge?: DevinWorkBridge;
+		acp?: AcpLaneState;
 		threadHost?: {
 			pending?: ThreadHostTurnReceipt;
 			beforeSend: () => Promise<void>;
@@ -894,7 +895,33 @@ ${pending.marker}`,
 	// An admitted Attempt already records the running Work. Optional telemetry
 	// must not delay its child; heartbeats and the final report carry it later.
 	if (!deps.admitted) await report(sessionKey, telemetry);
-	const dir = mkdtempSync(join(tmpdir(), "tedix-lane-"));
+	const acpState = devin || antigravity ? deps.acp : undefined;
+	const acpKey = JSON.stringify({
+		executor,
+		sessionKey,
+		cwd: deps.cwd ?? process.cwd(),
+		model: telemetry.model,
+		settings,
+		scope: deps.childScope,
+		identity: deps.agentIdentity,
+		workItem: options.get("--work-item"),
+		selectors: scope,
+		workspace: process.env.TEDIX_WORKSPACE,
+		organization: process.env.TEDIX_ORGANIZATION,
+	});
+	if (
+		acpState &&
+		(acpState.closing || (acpState.key && acpState.key !== acpKey))
+	)
+		throw new Error(
+			"ACP session cannot change its admitted identity or execution settings",
+		);
+	const reusingAcp = !!acpState?.directory;
+	const dir = acpState?.directory ?? mkdtempSync(join(tmpdir(), "tedix-lane-"));
+	if (acpState) {
+		acpState.key = acpKey;
+		acpState.directory = dir;
+	}
 	const outputDirectory = deps.detachedOutputDirectory ?? dir;
 	const receipt = join(dir, "telemetry.json");
 	const stepLogPath =
@@ -929,10 +956,11 @@ ${pending.marker}`,
 			import("./devin-config"),
 			import("./external-agent-store"),
 		]);
-		await writeDevinGitIdentity(
-			join(dir, "gitconfig"),
-			deps.cwd ?? process.cwd(),
-		);
+		if (!reusingAcp)
+			await writeDevinGitIdentity(
+				join(dir, "gitconfig"),
+				deps.cwd ?? process.cwd(),
+			);
 		const config = join(dir, "devin", "config.json");
 		const prompt = join(dir, "devin-brief.txt");
 		writeFileSync(
@@ -945,14 +973,15 @@ ${pending.marker}`,
 			options.get("--workspace") ??
 			options.get("-w") ??
 			process.env.TEDIX_WORKSPACE;
-		await writeDevinLaneConfig(config, deps.cwd ?? process.cwd(), {
-			id: sessionKey,
-			principalKey: workspace
-				? readExternalAgentProfile(
-						externalAgentProfileSlot(workspace, `devin:${sessionKey}`),
-					)?.key
-				: undefined,
-		});
+		if (!reusingAcp)
+			await writeDevinLaneConfig(config, deps.cwd ?? process.cwd(), {
+				id: sessionKey,
+				principalKey: workspace
+					? readExternalAgentProfile(
+							externalAgentProfileSlot(workspace, `devin:${sessionKey}`),
+						)?.key
+					: undefined,
+			});
 		// The sandbox denies the host store; hand over only this session's token.
 		if (bridge && workspace)
 			laneAgent = {
@@ -962,12 +991,17 @@ ${pending.marker}`,
 			};
 	}
 	const otlpServer =
-		(configured || process.env.TEDIX_LANE_OTEL === "1") &&
+		acpState?.telemetry ??
+		((configured || process.env.TEDIX_LANE_OTEL === "1") &&
 		!process.env.OTEL_EXPORTER_OTLP_ENDPOINT
 			? await (
 					await import("./otel-lane-telemetry")
 				).startLoopbackOtlpServer(telemetry.model)
-			: undefined;
+			: undefined);
+	if (acpState) acpState.telemetry = otlpServer;
+	const otlpBefore = otlpServer
+		? structuredClone(otlpServer.snapshot())
+		: undefined;
 	const env = {
 		...(opencode ? openCodeLaneEnv() : laneChildEnv()),
 		...(otlpServer ? otlpServer.env : {}),
@@ -1158,7 +1192,8 @@ ${pending.marker}`,
 	};
 	deps.onLimitState?.(limitState);
 	const acp =
-		devin || antigravity
+		acpState?.session ??
+		(devin || antigravity
 			? new AcpLaneSession(
 					{
 						...acpAgents[devin ? "devin" : "antigravity"],
@@ -1172,14 +1207,10 @@ ${pending.marker}`,
 						model: telemetry.model ?? undefined,
 						permissionMode: settings.permission?.mode,
 						effort: settings.effort,
-						onSpawn: (pid) => deps.onSpawn?.(pid, true),
-						onStderr: (chunk) => {
-							process.stderr.write(chunk);
-							devinStderr = (devinStderr + chunk.toString()).slice(-24000);
-						},
 					},
 				)
-			: undefined;
+			: undefined);
+	if (acpState) acpState.session = acp;
 	let exitCode = 1,
 		signal: NodeJS.Signals | null = null;
 	for (let turn = 0; turn < (bridge ? 2 : 1); turn++) {
@@ -1904,6 +1935,11 @@ ${pending.marker}`,
 								];
 						}
 					},
+					{
+						onSpawn: (pid) => deps.onSpawn?.(pid),
+						onStderr: receiveStderr,
+						canStart,
+					},
 				);
 				telemetry.shas = [
 					...new Set(telemetry.finalMessage.match(/\b[a-f0-9]{40}\b/g) ?? []),
@@ -2171,7 +2207,7 @@ ${pending.marker}`,
 		}
 		if (exitCode !== 0 || signal) break;
 	}
-	await acp?.close();
+	if (!acpState) await acp?.close();
 	if (streamFailureMessage && (streamError || exitCode !== 0))
 		telemetry.finalMessage = streamFailureMessage;
 	else if (exitCode !== 0 && devinStderr)
@@ -2202,8 +2238,24 @@ ${pending.marker}`,
 					: "failed",
 	};
 	if (otlpServer) {
-		await otlpServer.close();
+		if (!acpState) await otlpServer.close();
 		const otlp = otlpServer.snapshot();
+		if (otlp.usage && otlpBefore?.usage)
+			otlp.usage = {
+				input: otlp.usage.input - otlpBefore.usage.input,
+				output: otlp.usage.output - otlpBefore.usage.output,
+				cached: otlp.usage.cached - otlpBefore.usage.cached,
+				reasoning: otlp.usage.reasoning - otlpBefore.usage.reasoning,
+			};
+		if (otlp.usageSamples)
+			otlp.usageSamples = otlp.usageSamples.slice(
+				otlpBefore?.usageSamples?.length ?? 0,
+			);
+		otlp.tools = Object.fromEntries(
+			Object.entries(otlp.tools)
+				.map(([name, count]) => [name, count - (otlpBefore?.tools[name] ?? 0)])
+				.filter(([, count]) => Number(count) > 0),
+		);
 		if (!telemetry.model && otlp.model) telemetry.model = otlp.model;
 		if (otlp.provider && (!telemetry.provider || configured))
 			telemetry.provider = otlp.provider;
@@ -2241,7 +2293,7 @@ ${pending.marker}`,
 		);
 		return exitCode || 1;
 	}
-	rmSync(dir, { recursive: true, force: true });
+	if (!acpState) rmSync(dir, { recursive: true, force: true });
 	return exitCode;
 }
 

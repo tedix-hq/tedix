@@ -25,8 +25,20 @@ export function acpProcess(
 	cwd: string,
 	env: NodeJS.ProcessEnv,
 	graceMs: number,
+	sessionId?: string,
 ): AcpConnection {
-	const child = spawn(command, args, {
+	// Keep native identity in the group leader's argv for fenced orphan recovery.
+	const argv = sessionId
+		? [
+				"/bin/sh",
+				"-c",
+				'trap \':\' TERM INT; "$@"; exit "$?"',
+				sessionId,
+				command,
+				...args,
+			]
+		: [command, ...args];
+	const child = spawn(argv[0]!, argv.slice(1), {
 		cwd,
 		env,
 		stdio: ["pipe", "pipe", "pipe"],

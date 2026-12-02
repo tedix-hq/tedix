@@ -218,6 +218,7 @@ import { newerInstalledVersion } from "./update";
 import { inDarkWake } from "./oauth-provider";
 import { lastLaneOutputTurn } from "./lane-output";
 import { runLaneProcess, reportLaneObservation } from "./lane-run";
+import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
 import { type LaneLimitState } from "./lane-limits";
 import {
 	createLaneHeartbeat,
@@ -8339,6 +8340,7 @@ export class LaneDispatcher {
 		let killTimer: ReturnType<typeof setTimeout> | undefined;
 		let stepLog: ReturnType<typeof createRunStepLog> | undefined;
 		let codexServer: CodexLaneServer | undefined;
+		const acp: AcpLaneState = {};
 		let providerRequests: LaneProviderRequestBridge | undefined;
 		let stepTimer: ReturnType<typeof setInterval> | undefined;
 		let stopKillTimer: ReturnType<typeof setTimeout> | undefined;
@@ -9384,7 +9386,7 @@ export class LaneDispatcher {
 				if (
 					childFinished ||
 					receipt.interrupted ||
-					(!receipt.pid && executor !== "thread-host")
+					(!receipt.pid && executor !== "thread-host" && !acp.session)
 				)
 					return;
 				receipt.interrupted = true;
@@ -9403,6 +9405,10 @@ export class LaneDispatcher {
 						? receipt.note!
 						: "Stopping the child; the Attempt lease is no longer confirmed live",
 				);
+				if (acp.session) {
+					void acp.session.cancel();
+					return;
+				}
 				if (!receipt.pid) return;
 				const recordStop = () =>
 					recordDispatcherReliability(this.directory, {
@@ -9471,6 +9477,10 @@ export class LaneDispatcher {
 			// a restarted runner gets the unapplied ones back; nothing is kept here.
 			const followUps: RunMessage[] = [];
 			const stopAgent = () => {
+				if (acp.session) {
+					void acp.session.cancel();
+					return;
+				}
 				const pid = receipt.pid;
 				if (!run.turnRunning || !pid || stopKillTimer) return;
 				try {
@@ -9499,7 +9509,7 @@ export class LaneDispatcher {
 				)
 					return;
 				const signal = turnInterruptSignal(executor);
-				if (!signal) {
+				if (!signal && !acp.session) {
 					steps.add(
 						"error",
 						"This agent's turn cannot be stopped midway; the follow-up is applied when the turn ends",
@@ -9514,7 +9524,8 @@ export class LaneDispatcher {
 						return false;
 					}
 				};
-				if (codexServer) {
+				if (acp.session) void acp.session.cancel();
+				else if (codexServer) {
 					const interrupted = codexServer.interrupt();
 					if (!interrupted) return;
 					void interrupted.catch(() => {
@@ -10094,6 +10105,7 @@ ${message.body}`,
 								}
 								throw error;
 							}),
+						acp,
 						codex: codexServer
 							? {
 									server: codexServer,
@@ -10434,6 +10446,7 @@ ${message.body}`,
 			providerRequests = undefined;
 			codexServer?.close();
 			codexServer = undefined;
+			await closeAcpLaneState(acp);
 			for (const message of followUps.splice(0)) {
 				const reason = !supportsFollowUps
 					? "this agent takes no follow-ups"
@@ -10755,6 +10768,7 @@ ${message.body}`,
 		} finally {
 			providerRequests?.close("attempt_ended");
 			codexServer?.close();
+			await closeAcpLaneState(acp);
 			adoptedLease?.();
 			childFinished = true;
 			this.finishPreparation(candidate.id);
