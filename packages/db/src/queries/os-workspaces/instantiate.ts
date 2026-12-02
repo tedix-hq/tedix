@@ -1,5 +1,6 @@
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";
 import { and, eq } from "drizzle-orm";
+import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
 import { getOsWorkspace } from "./workspaces";
 import { recordWorkRelationEdges } from "../decision-graph-writers";
@@ -157,6 +158,8 @@ export async function instantiateOsBlueprint(
 		throw new Error(
 			"Blueprint document writes require the workspace object service",
 		);
+	for (const revision of params.revisions)
+		assertOsGadgetManifestRenders(revision.manifest);
 	const revisionsById = new Map(
 		params.revisions.map((revision) => [revision.id, revision]),
 	);

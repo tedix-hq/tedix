@@ -3,6 +3,7 @@ import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonWrite } from "../../core-store/dialect";
+import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
 import {
 	osBlueprints as d1OsBlueprints,
@@ -248,6 +249,7 @@ export async function installWorkspaceApp(
 	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	const osGadgetCode = coreTable(db, d1OsGadgetCode);
 	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
+	assertOsGadgetManifestRenders(params.revision.manifest);
 	const { blob, code } = await splitOsGadgetCodeRow(params.code);
 	await db.batch([
 		...templateStatements(db, params),

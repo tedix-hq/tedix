@@ -30,6 +30,7 @@ import {
 	osWorkspaceVisibleToPredicate,
 	type OsWorkspaceViewer,
 } from "./workspaces";
+import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
 
 export interface OsGadgetScopeParams {
@@ -376,6 +377,7 @@ export async function createOsGadgetRevision(
 	db: DbQueryClient,
 	params: CreateOsGadgetRevisionParams,
 ): Promise<CreateOsGadgetRevisionResult> {
+	assertOsGadgetManifestRenders(params.manifest);
 	const osGadgets = coreTable(db, d1OsGadgets);
 	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	const now = new Date().toISOString();

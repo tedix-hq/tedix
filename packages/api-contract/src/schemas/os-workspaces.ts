@@ -28,7 +28,7 @@ import { FactoryBlueprintSchema } from "./factory-blueprints";
 import { type JsonValue, JsonValueSchema } from "./common";
 import { CARD_REVIEW_ENTRY, CardReviewConfigSchema } from "./os-card-review";
 import { WORK_MAP_ENTRY, WorkMapConfigSchema } from "./os-work-map";
-import { WorkDashboardSettingsSchema } from "./os-work-dashboard";
+import { workDashboardSettingsIssues } from "./os-work-dashboard";
 import {
 	APP_RUNTIME_ENTRY,
 	AppRuntimeConfigSchema,
@@ -874,20 +874,7 @@ export const OsGadgetManifestWriteSchema = OsGadgetManifestSchema.superRefine(
 				});
 			return;
 		}
-		// A runtime copy of the Work dashboard renders only valid settings,
-		// so check them here rather than letting the panel refuse work.display.
-		const settings = value.config?.settings;
-		if (
-			value.entry.trim() !== APP_RUNTIME_ENTRY ||
-			!settings ||
-			typeof settings !== "object" ||
-			Array.isArray(settings) ||
-			settings.workView !== "dashboard"
-		)
-			return;
-		const dashboard = WorkDashboardSettingsSchema.safeParse(settings);
-		if (dashboard.success) return;
-		for (const issue of dashboard.error.issues)
+		for (const issue of workDashboardSettingsIssues(value))
 			ctx.addIssue({
 				code: "custom",
 				path: ["config", "settings", ...issue.path.map(String)],

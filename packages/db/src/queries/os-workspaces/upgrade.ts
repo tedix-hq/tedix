@@ -4,6 +4,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, coreStore } from "../../core-store/dialect";
+import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
 import {
 	type NewOsGadgetRevisionRow,
@@ -110,6 +111,10 @@ export async function applyOsBlueprintUpgrade(
 		eq(osWorkspaces.sourceBlueprintRevisionId, params.expectedRevisionId),
 	);
 	const stillPinned = sql`exists (select 1 from ${osWorkspaces} where ${pinnedWorkspace})`;
+	for (const { revision } of params.added)
+		assertOsGadgetManifestRenders(revision.manifest);
+	for (const sync of params.synced)
+		if (sync.append) assertOsGadgetManifestRenders(sync.append.manifest);
 
 	const statements: BatchItem<"sqlite">[] = [];
 	for (const insert of params.added) {

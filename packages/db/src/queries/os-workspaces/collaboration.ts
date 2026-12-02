@@ -37,6 +37,7 @@ import { type OsOutputRevisionRow } from "../../tenant-store/outputs-schema";
 import { normalizeStoredJsonText } from "../../utils/json";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import { getOsGadgetRevision } from "./gadgets";
+import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
 import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
 import { mergeOsOutputAccessEnvelopes } from "../../utils/os-output-access-envelope";
@@ -661,6 +662,7 @@ async function mergeOsCollaborationProposalUnannounced(
 
 	if (proposal.documentType === "gadget") {
 		const { manifest, code } = splitGadgetProposalContent(proposal.content);
+		assertOsGadgetManifestRenders(manifest);
 		const draft = code
 			? OsAppDraftContentSchema.safeParse(JSON.parse(proposal.content))
 			: null;

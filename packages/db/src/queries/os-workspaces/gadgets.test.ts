@@ -25,6 +25,7 @@ import {
 	listOsGadgets,
 } from "./gadgets";
 import { osGadgetCodeSha256 } from "./gadget-code";
+import { OsGadgetManifestUnrenderableError } from "./gadget-manifest-guard";
 
 const closers: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -194,6 +195,28 @@ for (const store of ["d1", "postgres"] as const) {
 					revisionId: "rev-1",
 				}),
 			).toMatchObject({ revision: 1 });
+		});
+
+		it("refuses Work dashboard settings the panel cannot render", async () => {
+			const { db } = await fixture(store);
+			await createOsGadget(db, gadget);
+			const settings = { workView: "dashboard", scope: { kind: "project" } };
+			await expect(
+				createOsGadgetRevision(db, {
+					...revisionParams("rev-1"),
+					manifest: JSON.stringify({
+						entry: "tedix:runtime/v1",
+						capabilities: [],
+						config: { version: 1, settings },
+					}),
+				}),
+			).rejects.toThrow(OsGadgetManifestUnrenderableError);
+			expect(
+				await listOsGadgetRevisions(db, {
+					organizationId: "org-1",
+					gadgetId: "gd-1",
+				}),
+			).toEqual([]);
 		});
 
 		it("records runtime app code with its revision and drops it with a lost CAS", async () => {
