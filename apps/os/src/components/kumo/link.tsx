@@ -83,7 +83,7 @@ const RECORD_CLASSES =
 	"cursor-pointer rounded-xs no-underline! hover:underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus";
 
 const SECTION_CLASSES =
-	"inline-flex h-6 shrink-0 cursor-pointer items-center rounded-sm px-1.5 font-medium text-kumo-default type-tedix-caption no-underline! transition-colors hover:bg-kumo-tint aria-[current=location]:bg-kumo-fill aria-[current=location]:text-kumo-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus max-sm:min-h-11 max-sm:px-3 coarse:min-h-11 coarse:px-3 motion-reduce:transition-none";
+	"inline-flex h-6 shrink-0 cursor-pointer items-center rounded-sm px-1.5 font-medium text-kumo-default type-tedix-caption no-underline! hover:bg-kumo-tint aria-[current=location]:bg-kumo-fill aria-[current=location]:text-kumo-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus max-sm:min-h-11 max-sm:px-3 coarse:min-h-11 coarse:px-3";
 
 const NAVIGATION_CLASSES = cn(
 	buttonVariants({ size: "sm", variant: "ghost" }),

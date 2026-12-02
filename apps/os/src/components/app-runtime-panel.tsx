@@ -1003,52 +1003,46 @@ export function AppRuntimeSandbox({
 				/>
 			));
 
-	const pickableFiles = filePickerOpen
-		? (resourceRows ?? []).filter(
-				(resource) =>
-					resource.workspaceId === workspaceId &&
-					resource.providerId === "tedix" &&
-					resource.resourceType === "file" &&
-					resource.status === "active",
-			)
-		: [];
+	const pickableFiles = (resourceRows ?? []).filter(
+		(resource) =>
+			resource.workspaceId === workspaceId &&
+			resource.providerId === "tedix" &&
+			resource.resourceType === "file" &&
+			resource.status === "active",
+	);
 	return (
 		<>
-			{filePickerOpen && (
-				<Dialog
-					open={filePickerOpen}
-					onOpenChange={(open) => {
-						if (!open) finishFilePick(null);
-					}}
-				>
-					<DialogContent size="sm" showCloseButton>
-						<DialogHeader>
-							<DialogTitle>Insert workspace file</DialogTitle>
-						</DialogHeader>
-						{pickableFiles.length ? (
-							<ul className="m-0 grid list-none gap-1 p-0">
-								{pickableFiles.map((resource) => (
-									<li key={resource.id}>
-										<Button
-											variant="ghost"
-											className="w-full justify-start"
-											onClick={() =>
-												finishFilePick(resource.providerResourceId)
-											}
-										>
-											<span className="truncate">{resource.name}</span>
-										</Button>
-									</li>
-								))}
-							</ul>
-						) : (
-							<p className="text-kumo-subtle">
-								There are no uploaded files in this workspace.
-							</p>
-						)}
-					</DialogContent>
-				</Dialog>
-			)}
+			<Dialog
+				open={filePickerOpen}
+				onOpenChange={(open) => {
+					if (!open) finishFilePick(null);
+				}}
+			>
+				<DialogContent size="sm" showCloseButton>
+					<DialogHeader>
+						<DialogTitle>Insert workspace file</DialogTitle>
+					</DialogHeader>
+					{pickableFiles.length ? (
+						<ul className="m-0 grid list-none gap-1 p-0">
+							{pickableFiles.map((resource) => (
+								<li key={resource.id}>
+									<Button
+										variant="ghost"
+										className="w-full justify-start"
+										onClick={() => finishFilePick(resource.providerResourceId)}
+									>
+										<span className="truncate">{resource.name}</span>
+									</Button>
+								</li>
+							))}
+						</ul>
+					) : (
+						<p className="text-kumo-subtle">
+							There are no uploaded files in this workspace.
+						</p>
+					)}
+				</DialogContent>
+			</Dialog>
 			{layoutError ? (
 				<Alert variant="warning">
 					<AlertTitle>Check the gadget layout</AlertTitle>

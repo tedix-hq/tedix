@@ -249,6 +249,36 @@ and the component keeps Cloudflare's default. `bun run lint:kumo`
 enforces both directions on every push (inside `lint:repo`); `bunx @cloudflare/kumo migrate` reports the renames Kumo
 declares for itself.
 
+### UI design rules
+
+- **Keep Dialog mounted.** Pass `open={visible}` and `onOpenChange`; do not
+  wrap the root in `visible && …` or a ternary. The adapter needs the mounted
+  root to run its exit animation and restore focus. Keep content needed during
+  the exit available until the dialog closes.
+- **Make hover feedback immediate.** Use `hover:bg-kumo-tint` or another
+  semantic hover token without a color transition. Do not use
+  `transition-colors`. For a deliberate effect such as fading a newly added
+  row's highlight, name the property and respect reduced motion.
+- **Use Tedix typography roles.** Prefer the role on the local `Text`
+  adapter or the `type-tedix-*` class on custom markup. Choose `body` for
+  prose, `control` for inputs and actions, `label` for labels, `caption` for
+  supporting detail, `section`/`dialog`/`title` for headings, and `metric` for
+  stat values. Replace raw `text-xs`, `text-sm`, `text-base`, and `text-lg`
+  when touching legacy typography; choose by meaning. Use sentence case and
+  avoid `uppercase` and extra `tracking-*` utilities.
+- **Use concentric corners.** When nested borders or rings are at most 8px
+  apart, use an outer radius equal to the inner radius plus the inset
+  (`rounded-xl p-1` around `rounded-lg` on the default scale).
+- **Do not nest `LayerCard`.** Use its own sections, dividers, or a plain
+  layout wrapper for content inside a card. Put independent cards beside one
+  another.
+- **Align icons to the first line.** With text that can wrap, use an
+  `items-start` row and give the icon wrapper `flex h-lh shrink-0 items-center`
+  so the icon is centered against one line of text.
+
+`bun run lint:kumo` catches direct conditional `Dialog` branches and
+`transition-colors` utilities in OS source. Apply the other rules in review.
+
 ## New views are apps, never routes
 
 A new view someone sees in OS is a **workspace app** rendered by the generic

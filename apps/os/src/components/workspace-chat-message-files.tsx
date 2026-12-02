@@ -143,16 +143,14 @@ function ChatUpload({
 						: "Could not save the file."}
 				</Text>
 			) : null}
-			{previewing ? (
-				<Dialog open onOpenChange={setPreviewing}>
-					<DialogContent size="xl">
-						<DialogHeader>
-							<DialogTitle>{file.title}</DialogTitle>
-						</DialogHeader>
-						<WorkspaceFilePreview {...input} />
-					</DialogContent>
-				</Dialog>
-			) : null}
+			<Dialog open={previewing} onOpenChange={setPreviewing}>
+				<DialogContent size="xl">
+					<DialogHeader>
+						<DialogTitle>{file.title}</DialogTitle>
+					</DialogHeader>
+					<WorkspaceFilePreview {...input} />
+				</DialogContent>
+			</Dialog>
 		</>
 	);
 }

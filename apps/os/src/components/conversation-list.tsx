@@ -209,7 +209,7 @@ function ConversationRowView({
 	return (
 		<li
 			aria-busy={row.pending || undefined}
-			className="group/row relative min-w-0 rounded-lg transition-colors hover:bg-kumo-tint data-[active=true]:bg-kumo-control motion-reduce:transition-none"
+			className="group/row relative min-w-0 rounded-lg hover:bg-kumo-tint data-[active=true]:bg-kumo-control"
 			data-active={active || undefined}
 			data-conversation-id={row.id}
 			data-pending={row.pending || undefined}

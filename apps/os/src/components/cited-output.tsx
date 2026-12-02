@@ -119,16 +119,14 @@ export function CitedOutput(props: Citation) {
 				<FileText aria-hidden="true" />
 				{label}
 			</Button>
-			{open && (
-				<Dialog open onOpenChange={setOpen}>
-					<DialogContent size="xl">
-						<DialogHeader>
-							<DialogTitle>{props.title}</DialogTitle>
-						</DialogHeader>
-						<Revision {...props} />
-					</DialogContent>
-				</Dialog>
-			)}
+			<Dialog open={open} onOpenChange={setOpen}>
+				<DialogContent size="xl">
+					<DialogHeader>
+						<DialogTitle>{props.title}</DialogTitle>
+					</DialogHeader>
+					<Revision {...props} />
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }

@@ -497,7 +497,7 @@ function SidebarMenuButton({
 					Icon
 				) : Icon ? (
 					<Icon
-						className="size-4 shrink-0 text-kumo-subtle transition-colors group-data-[active]/menu-button:text-kumo-brand"
+						className="size-4 shrink-0 text-kumo-subtle group-data-[active]/menu-button:text-kumo-brand"
 						size={16}
 					/>
 				) : undefined

@@ -182,7 +182,7 @@ export function ExecutionLinkChip({
 			className={
 				appearance === "chip"
 					? "no-underline"
-					: "inline-flex items-center gap-0.5 text-kumo-subtle text-xs no-underline transition-colors hover:text-kumo-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus min-h-8 rounded-md px-1 max-sm:min-h-11 coarse:min-h-11"
+					: "inline-flex items-center gap-0.5 text-kumo-subtle type-tedix-caption no-underline hover:text-kumo-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus min-h-8 rounded-md px-1 max-sm:min-h-11 coarse:min-h-11"
 			}
 		>
 			{appearance === "chip" ? (

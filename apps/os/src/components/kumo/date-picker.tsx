@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 const DatePicker = KumoDatePicker;
 
 const dateTriggerClassName =
-	"inline-flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-kumo-base px-3 text-left font-normal type-tedix-body text-kumo-default shadow-none ring ring-kumo-line transition-colors motion-reduce:transition-none max-sm:min-h-11 coarse:min-h-11 focus:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus disabled:cursor-not-allowed disabled:opacity-50";
+	"inline-flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-kumo-base px-3 text-left font-normal type-tedix-body text-kumo-default shadow-none ring ring-kumo-line max-sm:min-h-11 coarse:min-h-11 focus:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus disabled:cursor-not-allowed disabled:opacity-50";
 const clearDateClassName =
 	"shrink-0 max-sm:min-h-11 max-sm:min-w-11 coarse:min-h-11 coarse:min-w-11";
 

@@ -284,6 +284,7 @@ export function WorkspaceChatComposerFiles({
 }) {
 	const [previewing, setPreviewing] =
 		useState<WorkspaceChatComposerFile | null>(null);
+	const [previewOpen, setPreviewOpen] = useState(false);
 	return (
 		<>
 			{notice ? (
@@ -308,7 +309,10 @@ export function WorkspaceChatComposerFiles({
 							key={file.outputId}
 							workspaceId={workspaceId}
 							file={file}
-							onOpen={() => setPreviewing(file)}
+							onOpen={() => {
+								setPreviewing(file);
+								setPreviewOpen(true);
+							}}
 							onRemove={() => onRemove(file.outputId)}
 						/>
 					))}
@@ -345,13 +349,14 @@ export function WorkspaceChatComposerFiles({
 					))}
 				</ul>
 			) : null}
-			{previewing ? (
-				<Dialog
-					open
-					onOpenChange={(open) => {
-						if (!open) setPreviewing(null);
-					}}
-				>
+			<Dialog
+				open={previewOpen}
+				onOpenChange={setPreviewOpen}
+				onOpenChangeComplete={(open) => {
+					if (!open) setPreviewing(null);
+				}}
+			>
+				{previewing && (
 					<DialogContent size="xl">
 						<DialogHeader>
 							<DialogTitle>{previewing.title}</DialogTitle>
@@ -370,8 +375,8 @@ export function WorkspaceChatComposerFiles({
 							/>
 						)}
 					</DialogContent>
-				</Dialog>
-			) : null}
+				)}
+			</Dialog>
 		</>
 	);
 }

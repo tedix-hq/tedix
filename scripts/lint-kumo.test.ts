@@ -6,7 +6,29 @@ import {
 	REQUIRED_BRIDGE_IMPORTS,
 	SCAN_ROOTS,
 	scanFile,
+	scanOsInteractions,
 } from "./lint-kumo";
+
+test("OS interactions flag conditional Dialog branches and the color transition utility", () => {
+	const file = "sample.tsx";
+	const source = [
+		"const first = open && (",
+		"  <Dialog open />",
+		");",
+		"const second = plain ? null : <Dialog open={open} />;",
+		'const row = "sm:hover:transition-colors! duration-150";',
+		"const option = `focus:transition-colors ${active}`;",
+		"// Examples in comments: transition-colors, open && <Dialog />",
+		"const good = <Dialog open={open}>{ready && <DialogContent />}</Dialog>;",
+		'const feedback = "hover:bg-kumo-tint transition-[background-color]";',
+	].join("\n");
+	expect(scanOsInteractions(file, source)).toEqual([
+		expect.stringContaining("sample.tsx:2: Keep Dialog mounted"),
+		expect.stringContaining("sample.tsx:4: Keep Dialog mounted"),
+		expect.stringContaining("sample.tsx:5: Remove transition-colors"),
+		expect.stringContaining("sample.tsx:6: Remove transition-colors"),
+	]);
+});
 
 test("public SSR adapters retain import boundaries and require the public token bridge", () => {
 	const input = {

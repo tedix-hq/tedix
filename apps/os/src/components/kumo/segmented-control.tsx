@@ -127,10 +127,7 @@ function SegmentedControl<Value extends string>({
 							iconOnly ? (
 								<Button
 									aria-label={option.label as string}
-									className={cn(
-										"shrink-0 !rounded-md shadow-none transition-colors",
-										tone,
-									)}
+									className={cn("shrink-0 !rounded-md shadow-none", tone)}
 									size="icon-sm"
 									title={option.label as string}
 									type="button"
@@ -143,7 +140,7 @@ function SegmentedControl<Value extends string>({
 									}
 									className={cn(
 										fill ? "flex-1 justify-center" : "shrink-0",
-										"rounded-md px-2.5 type-tedix-control shadow-none transition-colors max-sm:px-3 coarse:px-3",
+										"rounded-md px-2.5 type-tedix-control shadow-none max-sm:px-3 coarse:px-3",
 										tone,
 									)}
 									icon={option.icon}

@@ -126,7 +126,7 @@ function SelectTrigger({
 			data-size={size}
 			render={render}
 			className={cn(
-				"inline-flex items-center justify-between gap-1.5 rounded-lg bg-kumo-base px-3 font-normal text-kumo-default shadow-none ring ring-kumo-line transition-colors motion-reduce:transition-none max-sm:min-h-11 max-sm:min-w-11 coarse:min-h-11 coarse:min-w-11",
+				"inline-flex items-center justify-between gap-1.5 rounded-lg bg-kumo-base px-3 font-normal text-kumo-default shadow-none ring ring-kumo-line max-sm:min-h-11 max-sm:min-w-11 coarse:min-h-11 coarse:min-w-11",
 				"focus:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus disabled:cursor-not-allowed disabled:opacity-50",
 				"data-[size=default]:h-9 data-[size=sm]:h-7 data-[size=sm]:rounded-md data-[size=sm]:px-2",
 				size === "default" ? "type-tedix-body" : "type-tedix-control",
@@ -207,7 +207,7 @@ function SelectItem({
 			data-kumo-component="Select"
 			data-kumo-part="option"
 			className={cn(
-				"group mx-1.5 flex cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 type-tedix-control outline-none transition-colors motion-reduce:transition-none max-sm:min-h-11 coarse:min-h-11",
+				"group mx-1.5 flex cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 type-tedix-control outline-none max-sm:min-h-11 coarse:min-h-11",
 				"focus-visible:z-50 focus-visible:ring-2 focus-visible:ring-kumo-focus focus-visible:ring-inset data-highlighted:bg-kumo-tint",
 				"data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
 				className,

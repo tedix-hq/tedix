@@ -22,7 +22,7 @@ function CollapsibleTrigger({
 		<KumoCollapsible.Trigger
 			data-kumo-component="CollapsibleTrigger"
 			className={cn(
-				"inline-flex min-h-9 items-center gap-2 rounded-md px-2 py-1 text-left text-kumo-subtle type-tedix-control transition-colors hover:bg-kumo-tint hover:text-kumo-default aria-expanded:text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 coarse:min-h-11",
+				"inline-flex min-h-9 items-center gap-2 rounded-md px-2 py-1 text-left text-kumo-subtle type-tedix-control hover:bg-kumo-tint hover:text-kumo-default aria-expanded:text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 coarse:min-h-11",
 				flush ? "px-0 py-0 hover:bg-transparent" : "-ms-2 [&.w-full]:ms-0",
 				className,
 			)}

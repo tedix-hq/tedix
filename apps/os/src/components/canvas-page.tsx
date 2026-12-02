@@ -2991,27 +2991,28 @@ export function CanvasPage({
 							value={null}
 						/>
 					) : null}
-					{workspaceId !== null ? (
-						<Dialog open={addSourceOpen} onOpenChange={setAddSourceOpen}>
-							<DialogContent size="lg">
-								<DialogHeader>
-									<DialogTitle>Add a connected source</DialogTitle>
-									<DialogDescription>
-										Attach an account or file from a connected app. Tedis still
-										need permission and approval to use it.
-									</DialogDescription>
-								</DialogHeader>
-								{addSourceOpen ? (
-									<Suspense fallback={<CanvasStagePending />}>
-										<WorkspaceConnectionsBody
-											workspaceId={workspaceId}
-											documentType={null}
-										/>
-									</Suspense>
-								) : null}
-							</DialogContent>
-						</Dialog>
-					) : null}
+					<Dialog
+						open={workspaceId !== null && addSourceOpen}
+						onOpenChange={setAddSourceOpen}
+					>
+						<DialogContent size="lg">
+							<DialogHeader>
+								<DialogTitle>Add a connected source</DialogTitle>
+								<DialogDescription>
+									Attach an account or file from a connected app. Tedis still
+									need permission and approval to use it.
+								</DialogDescription>
+							</DialogHeader>
+							{workspaceId !== null ? (
+								<Suspense fallback={<CanvasStagePending />}>
+									<WorkspaceConnectionsBody
+										workspaceId={workspaceId}
+										documentType={null}
+									/>
+								</Suspense>
+							) : null}
+						</DialogContent>
+					</Dialog>
 					{/* In view whenever this workspace is, whichever pane shows. */}
 					<div
 						aria-hidden

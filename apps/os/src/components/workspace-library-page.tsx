@@ -285,7 +285,7 @@ export function WorkspaceLibraryPage({
 											}}
 											buttonClassName="relative z-10 text-kumo-subtle"
 											render={
-												<WorkspaceListRow className="relative gap-1 rounded-lg p-0 pe-2 transition-colors hover:bg-kumo-tint has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-kumo-focus has-[a:focus-visible]:ring-inset motion-reduce:transition-none" />
+												<WorkspaceListRow className="relative gap-1 rounded-lg p-0 pe-2 hover:bg-kumo-tint has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-kumo-focus has-[a:focus-visible]:ring-inset" />
 											}
 										>
 											{/* The link's overlay covers the whole row, date included;

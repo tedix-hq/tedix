@@ -164,7 +164,7 @@ type InviteResult = {
 const HIGHLIGHT_MS = 3000;
 /** A row that was just added stands out, then settles. */
 const ROW_CLASS =
-	"-mx-2 rounded-md px-2 transition-colors duration-700 motion-reduce:transition-none";
+	"-mx-2 rounded-md px-2 transition-[background-color] duration-700 motion-reduce:transition-none";
 
 function personLabel(person: { name: string | null; email: string | null }) {
 	return person.name ?? person.email ?? "Someone";

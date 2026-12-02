@@ -146,7 +146,7 @@ function TableRow({
 			data-slot="table-row"
 			variant={variant ?? "default"}
 			className={cn(
-				"border-kumo-hairline border-b transition-colors even:bg-transparent even:[--kumo-table-row-bg:var(--color-kumo-base)] last:border-b-0 group-data-[mobile-layout=stacked]/table:max-sm:grid group-data-[mobile-layout=stacked]/table:max-sm:py-3 hover:bg-kumo-tint hover:[--kumo-table-row-bg:var(--color-kumo-tint)] data-[state=selected]:bg-kumo-tint motion-reduce:transition-none",
+				"border-kumo-hairline border-b even:bg-transparent even:[--kumo-table-row-bg:var(--color-kumo-base)] last:border-b-0 group-data-[mobile-layout=stacked]/table:max-sm:grid group-data-[mobile-layout=stacked]/table:max-sm:py-3 hover:bg-kumo-tint hover:[--kumo-table-row-bg:var(--color-kumo-tint)] data-[state=selected]:bg-kumo-tint",
 				className,
 			)}
 			{...props}

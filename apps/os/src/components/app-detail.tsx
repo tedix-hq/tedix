@@ -409,7 +409,7 @@ export function AppToolRow({
 		: null;
 	const chips = toolChips(tool);
 	return (
-		<li className="flex flex-col gap-2.5 px-4 py-3 transition-colors duration-150 hover:bg-kumo-tint">
+		<li className="flex flex-col gap-2.5 px-4 py-3 hover:bg-kumo-tint">
 			<div className="flex items-start gap-3">
 				<IconFrame>
 					<Wrench size={18} />
@@ -535,7 +535,7 @@ function OverviewStat({
 }) {
 	return (
 		<MetricItem
-			className="relative transition-colors hover:bg-kumo-tint"
+			className="relative hover:bg-kumo-tint"
 			emphasis="dialog"
 			label={
 				<Link

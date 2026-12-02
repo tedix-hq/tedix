@@ -77,7 +77,7 @@ const LAUNCHER_PANEL =
 
 /** Divided-collection row rhythm, shared by the enabled and provisioning rows. */
 const WORKSPACE_ROW =
-	"group/row flex min-h-15 items-center gap-2 px-2 py-1.5 transition-colors duration-tedix-fast ease-tedix-standard motion-reduce:transition-none max-[460px]:min-h-17 max-[460px]:px-1";
+	"group/row flex min-h-15 items-center gap-2 px-2 py-1.5 max-[460px]:min-h-17 max-[460px]:px-1";
 
 /**
  * Presentation metadata per surface. The directory owns provisioning and

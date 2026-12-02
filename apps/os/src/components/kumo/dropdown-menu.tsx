@@ -101,7 +101,7 @@ const DropdownMenuFilterInput = React.forwardRef<
 // The 44px floor is a pointer-capability question: a touch laptop above `sm`
 // still needs it, a narrow desktop window does not.
 const MENU_ITEM =
-	"min-h-8 gap-2 wrap-anywhere whitespace-normal type-tedix-control transition-colors motion-reduce:transition-none max-sm:min-h-11 coarse:min-h-11 [&>svg]:shrink-0";
+	"min-h-8 gap-2 wrap-anywhere whitespace-normal type-tedix-control max-sm:min-h-11 coarse:min-h-11 [&>svg]:shrink-0";
 const MENU_POPUP =
 	"console-menu-panel min-w-[min(9rem,var(--available-width,100vw))]";
 

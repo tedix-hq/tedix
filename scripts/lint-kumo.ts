@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 /**
- * The Tedix Kumo design contract, in three parts (`bun run lint:kumo`).
+ * The Tedix Kumo design contract (`bun run lint:kumo`).
  * There is no debt baseline: any finding exits 1.
  *
  * 1. COLORS — OS and CMS runtime source uses real Kumo semantic tokens or
@@ -11,6 +11,8 @@
  *    import it only in their app-local adapters or theme bridge, never the
  *    aggregate barrel. Each bridge loads Kumo styles and its Tedix tokens.
  * 3. TOKENS — see below.
+ * 4. INTERACTIONS — OS dialogs manage visibility through `open`, and
+ *    hover color changes are immediate.
  */
 /**
  * TOKENS: fail when the Tedix Kumo bridge (`packages/design-tokens/src/kumo.css`)
@@ -22,6 +24,7 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseSync } from "oxc-parser";
+import { type AstNode, lineAt, parseModule, walk } from "./oxc-ast.ts";
 
 const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -558,22 +561,72 @@ async function tokenFindings(): Promise<string[]> {
 	];
 }
 
+// ── 4. Interactions ─────────────────────────────────────────────────────────
+
+const COLOR_TRANSITION_UTILITY = /(?:^|[\s:])!?transition-colors!?(?=\s|$)/;
+
+export function scanOsInteractions(file: string, source: string): string[] {
+	const findings: string[] = [];
+	if (!source.includes("<Dialog") && !source.includes("transition-colors")) {
+		return findings;
+	}
+	const report = (offset: number, message: string) => {
+		findings.push(`${file}:${lineAt(source, offset)}: ${message}`);
+	};
+	walk(parseModule(file, source), (node) => {
+		const classes =
+			node.type === "Literal"
+				? node.value
+				: node.type === "TemplateElement"
+					? (node.value as { cooked: string | null }).cooked
+					: undefined;
+		if (typeof classes === "string" && COLOR_TRANSITION_UTILITY.test(classes)) {
+			report(
+				node.start,
+				"Remove transition-colors so hover feedback is immediate.",
+			);
+		}
+
+		const branches =
+			node.type === "ConditionalExpression"
+				? [node.consequent, node.alternate]
+				: node.type === "LogicalExpression"
+					? [node.right]
+					: [];
+		for (let branch of branches as AstNode[]) {
+			while (branch.type === "ParenthesizedExpression") {
+				branch = branch.expression as AstNode;
+			}
+			if (branch.type !== "JSXElement") continue;
+			const opening = branch.openingElement as AstNode;
+			const name = opening.name as AstNode;
+			if (name.type !== "JSXIdentifier" || name.name !== "Dialog") continue;
+			report(
+				branch.start,
+				"Keep Dialog mounted and control visibility with its open prop.",
+			);
+		}
+	});
+	return findings;
+}
+
 // ── Runner ──────────────────────────────────────────────────────────────────
 
-function colorFindings(): string[] {
+function sourceFindings(): string[] {
 	const validTokens = loadThemeTokens();
 	const findings: string[] = [];
 	for (const root of SCAN_ROOTS) {
 		if (!existsSync(root.dir)) continue;
 		for (const file of listSourceFiles(root.dir, root)) {
-			for (const finding of scanFile(readFileSync(file, "utf8"), validTokens)) {
+			const path = relative(REPO_ROOT, file);
+			const source = readFileSync(file, "utf8");
+			if (root.key === "os") findings.push(...scanOsInteractions(path, source));
+			for (const finding of scanFile(source, validTokens)) {
 				const message =
 					finding.kind === "invalid-token"
 						? `${finding.text} is not a defined Kumo or Tedix theme token and renders nothing.`
 						: `${finding.text} bypasses the OS theme. Use a Kumo semantic token or --tedix-hue-* categorical token.`;
-				findings.push(
-					`${relative(REPO_ROOT, file)}:${finding.line}: ${message}`,
-				);
+				findings.push(`${path}:${finding.line}: ${message}`);
 			}
 		}
 	}
@@ -582,7 +635,7 @@ function colorFindings(): string[] {
 
 if (import.meta.main) {
 	const findings = [
-		...colorFindings(),
+		...sourceFindings(),
 		...runKumoAdapterLint(),
 		...(await tokenFindings()),
 	];
@@ -592,6 +645,6 @@ if (import.meta.main) {
 		process.exit(1);
 	}
 	console.log(
-		"Kumo design contract OK: semantic palette, adapter boundaries and token bridge are aligned.",
+		"Kumo design contract OK: semantic palette, adapter boundaries, token bridge and OS interactions.",
 	);
 }
