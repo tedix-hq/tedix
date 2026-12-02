@@ -21,6 +21,7 @@ import {
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-items";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { coreTable } from "../../core-store/client";
 import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -133,6 +134,12 @@ export type ReviewVerdict = {
 	missingCapability?: string;
 	/** cannot_judge only: the done-when needs time; run this check again then. */
 	recheckAt?: string;
+	/**
+	 * cannot_judge only: the result is landed but not live. The check is parked
+	 * until Ship reports a deploy containing this commit, then runs again. It is
+	 * not a failed check, so no Fix or rethink is opened for it.
+	 */
+	deploy?: { commitSha: string; surface: string | null };
 	/** The result version the check judged; it must be the one it was opened for. */
 	coversVersion?: string;
 };
@@ -194,6 +201,7 @@ function classifyReviewFindings(
 	findings: readonly string[],
 	posted: readonly ReviewFinding[],
 	round: number,
+	evidence?: string,
 ) {
 	const fresh: ReviewFinding[] = [];
 	const preExisting: ReviewFinding[] = [];
@@ -215,16 +223,21 @@ function classifyReviewFindings(
 				text = text.replace(FINDING_REF, "");
 			}
 		}
-		text = text.trim() || raw.trim();
-		const key = findingKey(text);
+		text = text.trim();
 		const prior =
 			posted.find((f) => f.id === ref) ??
-			posted.find((f) => findingKey(f.text) === key);
+			(text
+				? posted.find((f) => findingKey(f.text) === findingKey(text))
+				: undefined);
 		if (prior) {
 			if (!prior.preExisting && !seen.has(prior.id)) stillOpen.push(prior);
 			seen.add(prior.id);
 			continue;
 		}
+		// A bare id that names nothing posted says nothing; the verdict's
+		// evidence is what the check actually found.
+		text ||= ref ? (evidence?.trim() ?? "") : raw.trim();
+		const key = findingKey(text);
 		if (!key || seen.has(key)) continue;
 		seen.add(key);
 		const finding: ReviewFinding = {
@@ -365,8 +378,21 @@ export function reviewVerdictOf(
 		missing: textOf(laneResult.missing, 1800),
 		missingCapability: textOf(laneResult.missingCapability, 200),
 		recheckAt: futureTime(laneResult.recheckAt),
+		...(verdict === "cannot_judge" ? deployWaitOf(laneResult.blocked) : {}),
 		...(coversVersion ? { coversVersion } : {}),
 	};
+}
+
+function deployWaitOf(blocked: unknown): Pick<ReviewVerdict, "deploy"> {
+	const parsed = WorkRunBlockSchema.safeParse(blocked);
+	return parsed.success && parsed.data.kind === "deploy"
+		? {
+				deploy: {
+					commitSha: parsed.data.commitSha,
+					surface: parsed.data.surface,
+				},
+			}
+		: {};
 }
 
 /** What the reviewer needs from the original's recorded evidence, so it need not reach for live access. */
@@ -529,6 +555,7 @@ function checkBrief(
 	const round = parent.reviewRound + 1;
 	const lines = [
 		`Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence or access is missing, or recheckAt when only time is missing).`,
+		`Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":null}. This check then waits, with no runs, until Ship reports a deploy that contains that commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`,
 	];
 	if (params.version)
 		lines.push(
@@ -828,6 +855,113 @@ function cannotJudgeStatements(
 	const { check, parent, attempt, at, winner, verdict } = params;
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
+	if (verdict.deploy) {
+		// Only a deploy is missing. The check is parked on the deploy event
+		// (the same run blocker the dispatcher honors) and runs again once
+		// Ship reports a deploy containing the commit. Nothing is failed and
+		// no Fix is opened: a fix cannot deploy.
+		const { commitSha, surface } = verdict.deploy;
+		const detail = `Waiting for Ship to report ${commitSha} live${surface ? ` on ${surface}` : ""}`;
+		const dueAt = reviewDue(at);
+		const note = `The independent check found the result landed but not live. It waits for Ship to deploy ${commitSha} and runs again then; no Fix is opened.${verdict.missing ? ` ${verdict.missing}` : ""}`;
+		return [
+			db
+				.update(items)
+				.set({
+					dispatchState: "ready",
+					metadata: {
+						...check.metadata,
+						runBlock: {
+							kind: "deploy",
+							commitSha,
+							surface,
+							detail,
+							version: check.version + 1,
+							interactionId: null,
+							startedAt: attempt.startedAt,
+							settledAt: at,
+						},
+					},
+					updatedAt: at,
+					version: sql`${items.version} + 1`,
+				})
+				.where(
+					and(
+						eq(items.orgId, check.orgId),
+						eq(items.id, check.id),
+						eq(items.version, check.version),
+						eq(items.disposition, "accepted"),
+						winner,
+					),
+				),
+			db
+				.update(items)
+				.set({
+					metadata: {
+						...parent.metadata,
+						reviewWaiter: {
+							on: `Ship deploy of ${commitSha}`,
+							what: `The check runs again on the live result once the deploy is reported.`,
+							dueAt,
+						},
+					},
+					reviewDueAt: dueAt,
+					updatedAt: at,
+					version: sql`${items.version} + 1`,
+				})
+				.where(
+					and(
+						eq(items.orgId, parent.orgId),
+						eq(items.id, parent.id),
+						eq(items.reviewWorkItemId, check.id),
+						eq(items.disposition, "accepted"),
+						winner,
+					),
+				),
+			reviewEvent(db, {
+				item: parent,
+				attempt,
+				at,
+				event: "work.review_cannot_judge",
+				after: winner,
+				payload: {
+					reviewWorkItemId: check.id,
+					missing: detail,
+					deployCommitSha: commitSha,
+				},
+			}),
+			db
+				.insert(
+					comments,
+					"id",
+					"orgId",
+					"workItemId",
+					"authorType",
+					"body",
+					"createdAt",
+				)
+				.select(
+					db
+						.select({
+							id: sql<string>`${attempt.id + ":deploy-wait"}`.as("id"),
+							orgId: items.orgId,
+							workItemId: items.id,
+							authorType: sql<"system">`'system'`.as("author_type"),
+							body: sql<string>`${note.slice(0, 4000)}`.as("body"),
+							createdAt: sql<string>`${at}`.as("created_at"),
+						})
+						.from(items)
+						.where(
+							and(
+								eq(items.orgId, parent.orgId),
+								eq(items.id, parent.id),
+								winner,
+							),
+						),
+				)
+				.onConflictDoNothing(),
+		];
+	}
 	if (verdict.recheckAt && Date.parse(verdict.recheckAt) > Date.parse(at)) {
 		// Only time is missing: the check runs again then, nobody is asked,
 		// and the original's due date moves past the re-check.
@@ -1094,6 +1228,7 @@ export async function buildHandInStatements(
 					rawVerdict.findings,
 					posted,
 					original.reviewRound + 1,
+					rawVerdict.evidence,
 				)
 			: undefined;
 	// A fail that names only pre-existing problems does not block this Work.
@@ -1571,6 +1706,8 @@ export async function buildHandInStatements(
 								...parent.metadata,
 								reviewFindings: findings,
 								reviewLastVerdict: lastVerdict,
+								// A verdict ends any earlier wait (a deploy, missing access).
+								reviewWaiter: null,
 								...(finished ? { reviewRoundsToPass: checkRound } : {}),
 							},
 						}

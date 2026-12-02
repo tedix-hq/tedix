@@ -32,6 +32,7 @@ import {
 import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
+import { releaseWorkDeployBlocks } from "./run-block";
 import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 import {
 	blockingWorkItem,
@@ -794,6 +795,41 @@ describe("Work review on hand-in", () => {
 		const waiting = await original();
 		expect(workReviewWaitDetail(waiting)).not.toContain("lead agent");
 		expect(waiting.reviewDueAt! > recheckAt).toBe(true);
+	});
+
+	it("parks a check on the deploy when the result is landed but not live, opening no Fix", async () => {
+		const { settleCheck, original, children, db } = await handedInCheck();
+		const commitSha = "c".repeat(40);
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "API health reports an older deploy",
+				blocked: { kind: "deploy", commitSha, surface: null },
+			}),
+		);
+		const waiting = await original();
+		expect(waiting).toMatchObject({ disposition: "accepted", reviewRound: 0 });
+		expect(workReviewWaitDetail(waiting)).toContain(
+			`Ship deploy of ${commitSha}`,
+		);
+		const [check, ...others] = await children();
+		expect(others).toHaveLength(0);
+		// The dispatcher honors a run blocker only on the version it names.
+		expect(check!.metadata?.runBlock).toMatchObject({
+			kind: "deploy",
+			commitSha,
+			version: check!.version,
+		});
+		await releaseWorkDeployBlocks(db, {
+			orgId: "org",
+			liveCommits: [commitSha],
+			surface: "all",
+			now: at,
+		});
+		expect((await children())[0]!.metadata?.runBlock).toMatchObject({
+			liveAt: at,
+		});
 	});
 
 	it("converges: posts findings once, re-checks the change, asks for a rethink after three failures", async () => {

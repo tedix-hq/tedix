@@ -620,7 +620,14 @@ it("settles a deploy blocker atomically and waits for the named Ship event", asy
 			sha: "b".repeat(40),
 		});
 		expect(await listed()).toEqual([]);
-		await settleRecoveredRepositoryShipObservations(db, event);
+		// A deploy of a later main head releases the blocker once the caller
+		// proves it contains the commit, in any project of the organization.
+		await settleRecoveredRepositoryShipObservations(db, {
+			...event,
+			projectId: "other",
+			sha: "b".repeat(40),
+			liveCommits: [commitSha],
+		});
 		expect(await listed()).toEqual(["deploy"]);
 		expect((await readiness()).ready).toBe(true);
 	} finally {

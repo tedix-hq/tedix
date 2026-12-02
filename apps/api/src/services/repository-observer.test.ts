@@ -69,6 +69,9 @@ vi.mock("@tedix/db/queries/projects", () => ({
 		},
 	}),
 }));
+vi.mock("@tedix/db/queries/work-items/run-block", () => ({
+	listOpenWorkDeployBlockCommits: async () => [],
+}));
 vi.mock("@tedix/db/queries/repository-observer", () => ({
 	getRepositoryObservation: recoveryDeps.get,
 	settleRecoveredRepositoryShipObservations: recoveryDeps.settleShip,

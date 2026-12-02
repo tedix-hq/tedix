@@ -414,16 +414,59 @@ export async function buildExpiredRunQuestionReview(
 	};
 }
 
+/** Commits named by open deploy blockers, so a Ship event can be checked against them. */
+export async function listOpenWorkDeployBlockCommits(
+	db: DbQueryClient,
+	orgId: string,
+) {
+	const items = coreTable(db, workItems);
+	const block = (name: string) =>
+		jsonRead(db, items.metadata, ["runBlock", name]);
+	const rows = await db
+		.select({
+			commitSha: sql<string>`${block("commitSha")}`.as("commit_sha"),
+		})
+		.from(items)
+		.where(
+			and(
+				eq(items.orgId, orgId),
+				eq(items.disposition, "accepted"),
+				sql`${block("kind")} = 'deploy' AND ${block("liveAt")} IS NULL
+					AND ${jsonRead(db, items.metadata, ["runBlock", "version"], "number")} = ${items.version}`,
+			),
+		)
+		.limit(50);
+	return [
+		...new Set(
+			rows.flatMap((row) =>
+				typeof row.commitSha === "string" &&
+				/^[a-f0-9]{40}$/.test(row.commitSha)
+					? [row.commitSha]
+					: [],
+			),
+		),
+	];
+}
+
+/**
+ * A green Ship deploy releases every deploy blocker in the organization whose
+ * commit it contains. The caller proves containment (the deployed commit
+ * itself, or an ancestor of it); a deploy names the main head, rarely the
+ * blocker's own commit.
+ */
 export async function releaseWorkDeployBlocks(
 	db: DbQueryClient,
 	event: {
 		orgId: string;
-		projectId: string;
-		sha: string;
+		liveCommits: readonly string[];
 		surface: string;
 		now: string;
 	},
 ) {
+	const commits = [...new Set(event.liveCommits)].filter((sha) =>
+		/^[a-f0-9]{40}$/.test(sha),
+	);
+	if (!commits.length) return;
 	const items = coreTable(db, workItems);
 	const metadata = items.metadata;
 	const block = (name: string) => jsonRead(db, metadata, ["runBlock", name]);
@@ -435,11 +478,14 @@ export async function releaseWorkDeployBlocks(
 		.where(
 			and(
 				eq(items.orgId, event.orgId),
-				eq(items.projectId, event.projectId),
 				eq(items.disposition, "accepted"),
-				sql`${block("kind")} = 'deploy' AND ${block("commitSha")} = ${event.sha}
-			AND (${block("surface")} IS NULL OR ${block("surface")} = ${event.surface})
-			AND ${block("liveAt")} IS NULL
+				sql`${block("kind")} = 'deploy'
+					AND ${block("commitSha")} IN (${sql.join(
+						commits.map((sha) => sql`${sha}`),
+						sql`, `,
+					)})
+					AND (${block("surface")} IS NULL OR ${block("surface")} = ${event.surface} OR ${event.surface} = 'all')
+					AND ${block("liveAt")} IS NULL
 					AND ${jsonRead(db, metadata, ["runBlock", "version"], "number")} = ${items.version}`,
 			),
 		)

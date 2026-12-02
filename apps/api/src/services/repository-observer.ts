@@ -13,6 +13,7 @@ import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-l
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import { listOpenWorkDeployBlockCommits } from "@tedix/db/queries/work-items/run-block";
 import {
 	createWorkInteraction,
 	createRepositoryCiAlert,
@@ -73,6 +74,54 @@ export async function ownedObservation(
 		});
 	return { row, config };
 }
+/**
+ * Deploy blockers name the commit a run landed; Ship deploys the main head.
+ * A blocker is released when GitHub shows its commit is an ancestor of (or
+ * equal to) the deployed commit. Unreachable or private comparisons keep the
+ * blocker parked; an exact match needs no comparison.
+ */
+async function deployedBlockerCommits(
+	context: BaseContext,
+	orgId: string,
+	event: { repository: string; sha?: string },
+) {
+	const deployed = event.sha;
+	if (!deployed || !/^[a-f0-9]{40}$/.test(deployed)) return [];
+	const open = await listOpenWorkDeployBlockCommits(context.db, orgId);
+	const contained = await Promise.all(
+		open
+			.filter((commit) => commit !== deployed)
+			.slice(0, 20)
+			.map(async (commit) => {
+				try {
+					const response = await fetch(
+						`https://api.github.com/repos/${event.repository}/compare/${commit}...${deployed}?per_page=1`,
+						{
+							headers: {
+								Accept: "application/vnd.github+json",
+								"User-Agent": "Tedix-deploy-blockers",
+							},
+							redirect: "error",
+							signal: AbortSignal.timeout(10_000),
+						},
+					);
+					if (!response.ok) return;
+					const result = (await response.json()) as {
+						status?: string;
+						merge_base_commit?: { sha?: string };
+					};
+					return ["ahead", "identical"].includes(result.status ?? "") &&
+						result.merge_base_commit?.sha === commit
+						? commit
+						: undefined;
+				} catch {
+					return;
+				}
+			}),
+	);
+	return contained.filter((commit): commit is string => !!commit);
+}
+
 export async function observeRepositoryEvent(
 	context: BaseContext,
 	orgId: string,
@@ -118,6 +167,10 @@ export async function observeRepositoryEvent(
 			orgId,
 			shipRepository: config.shipRepository,
 			green: event.kind === "ship_green",
+			liveCommits:
+				event.kind === "ship_green"
+					? await deployedBlockerCommits(context, orgId, event)
+					: [],
 			recoveredSteps,
 			now: new Date().toISOString(),
 		});
