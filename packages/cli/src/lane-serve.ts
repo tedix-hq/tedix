@@ -1456,6 +1456,7 @@ interface Receipt {
 		| "settling"
 		| "settled"
 		| "failed";
+	machineReservation?: string;
 	pid?: number;
 	processIdentity?: string;
 	threadHostTurn?: ThreadHostTurnReceipt;
@@ -8253,7 +8254,7 @@ export class LaneDispatcher {
 		}
 		this.preparing.add(candidate.id);
 		try {
-			await this.prepareAndRun(candidate, previous, adopt);
+			await this.prepareAndRun(candidate, reservation.token, previous, adopt);
 		} finally {
 			this.finishPreparation(candidate.id);
 			reservation.release();
@@ -8261,6 +8262,7 @@ export class LaneDispatcher {
 	}
 	private async prepareAndRun(
 		candidate: DispatchItem,
+		machineReservation: string,
 		previous?: Receipt,
 		adopt?: WorkAttempt,
 	) {
@@ -8285,6 +8287,7 @@ export class LaneDispatcher {
 			title: candidate.title,
 			version: candidate.version,
 			phase: "preparing",
+			machineReservation,
 			decisionResponseId:
 				isRecord(candidate.metadata?.decisionContinuation) &&
 				typeof candidate.metadata.decisionContinuation.responseId === "string"

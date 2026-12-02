@@ -109,7 +109,11 @@ export function beginFileLock(directory: string): {
 	}
 }
 
-export function withFileLockSync<T>(directory: string, operation: () => T): T {
+export function withFileLockSync<T>(
+	directory: string,
+	operation: () => T,
+	label = "credential storage",
+): T {
 	const lock = beginFileLock(directory);
 	const deadline = Date.now() + 10_000;
 	const sleeper = new Int32Array(new SharedArrayBuffer(4));
@@ -117,7 +121,7 @@ export function withFileLockSync<T>(directory: string, operation: () => T): T {
 		while (!lock.ready()) {
 			if (Date.now() >= deadline)
 				throw new Error(
-					"Timed out waiting for credential storage lock; retry the command.",
+					`Timed out waiting for ${label} lock; retry the command.`,
 				);
 			// Short writes need prompt handoff: a 10ms wait can oversleep by hundreds
 			// of ms on macOS, serializing that delay for every ticket.

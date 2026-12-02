@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
 import { fork } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -193,6 +194,55 @@ it("holds on low memory, pressure and unreadable checks, then recovers", () => {
 	recovered.release!();
 	writeFileSync(join(directory, "settings.json"), "invalid");
 	expect(reserve().release).toBeUndefined();
+});
+
+it.each(["settled", "failed", "deferred", "running"])(
+	"reclaims a %s run with no live Attempt without the dispatcher releasing it",
+	(phase) => {
+		const { directory, options, guard } = fixture(1);
+		const receipt = join(directory, "run.json");
+		const first = guard.reserve(receipt);
+		const sibling = machineAdmission(options);
+		expect(first.token).toBeDefined();
+		writeFileSync(
+			receipt,
+			JSON.stringify({ phase, machineReservation: first.token }),
+		);
+		const retry = sibling.reserve(receipt);
+		expect(retry.release).toBeDefined();
+		// The retry hasn't written its receipt yet. An old terminal receipt
+		// or a late release from the dead run must not free the new slot.
+		first.release!();
+		expect(guard.status().count).toBe(1);
+		expect(guard.reserve(receipt).release).toBeUndefined();
+		retry.release!();
+		expect(guard.status().count).toBe(0);
+	},
+);
+
+it("reclaims a legacy reservation after the receipt becomes terminal", () => {
+	const { directory, guard } = fixture(1);
+	const receipt = join(directory, "run.json");
+	const key = createHash("sha256").update(receipt).digest("hex");
+	writeFileSync(
+		join(directory, "state.json"),
+		JSON.stringify({
+			roots: [],
+			reservations: { [key]: { receipt, pid: process.pid, token: "legacy" } },
+		}),
+	);
+	writeFileSync(
+		receipt,
+		JSON.stringify({ phase: "running", attemptId: "live" }),
+	);
+	expect(guard.reserve(receipt).release).toBeUndefined();
+	writeFileSync(
+		receipt,
+		JSON.stringify({ phase: "deferred", attemptId: "live" }),
+	);
+	const retry = guard.reserve(receipt);
+	expect(retry.release).toBeDefined();
+	retry.release!();
 });
 
 it("lets Work reserve again after its release could not reach the store", () => {

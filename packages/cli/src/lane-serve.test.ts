@@ -15040,15 +15040,19 @@ describe("stale hold recovery", () => {
 	});
 
 	it("releases an orphan whose Attempt is absent from the complete ledger and admits again", async () => {
-		const { dispatcher, dir, items, control, releases, events } = fixture();
+		const { dispatcher, deps, dir, items, control, releases, events } =
+			fixture();
 		items.splice(1);
 		const path = receiptPath(dir);
+		const reservation = deps.machineAdmission!.reserve(path);
+		expect(reservation.token).toBeDefined();
 		writeFileSync(
 			path,
 			JSON.stringify({
 				itemId: item().id,
 				version: 2,
 				phase: "running",
+				machineReservation: reservation.token,
 				attemptId: "ghost-attempt",
 				session: "codex:ghost",
 				executorKey: "key",

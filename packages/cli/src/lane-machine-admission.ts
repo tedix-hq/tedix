@@ -30,6 +30,7 @@ const State = z.object({
 			pid: z.number().int().positive(),
 			receipt: z.string(),
 			token: z.string(),
+			receiptSeen: z.boolean().optional(),
 		}),
 	),
 });
@@ -117,6 +118,8 @@ export function machineAdmission(
 	const memory = options.memory ?? readMachineMemory;
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const statePath = join(directory, "state.json");
+	const lock = <T>(operation: () => T) =>
+		withFileLockSync(join(directory, "lock"), operation, "machine admission");
 	/** Reservations this process released but could not yet remove from the store. */
 	const letGo = new Set<string>();
 	const save = (state: z.infer<typeof State>) => {
@@ -148,27 +151,46 @@ export function machineAdmission(
 			}
 			state.scannedAt = Date.now();
 		}
-		for (const reservation of Object.values(state.reservations))
-			candidates.add(reservation.receipt);
+		const reservations = new Map(
+			Object.entries(state.reservations).map(([key, reservation]) => [
+				reservation.receipt,
+				{ key, reservation },
+			]),
+		);
+		for (const path of reservations.keys()) candidates.add(path);
 		const active = new Set<string>();
 		for (const path of candidates) {
 			const row = readJson(path, null) as {
 				phase?: string;
 				attemptId?: string;
 				pid?: number;
+				machineReservation?: string;
 			} | null;
+			const terminal = ["settled", "failed", "deferred"].includes(
+				row?.phase ?? "",
+			);
+			const liveProcess = !terminal && !!row?.pid && alive(row.pid);
+			const liveAttempt =
+				row?.attemptId &&
+				["admitted", "running", "settling"].includes(row.phase ?? "");
+			if (liveProcess || liveAttempt) active.add(path);
+
+			const held = reservations.get(path);
+			if (!held) continue;
+			const { key, reservation } = held;
+			if (row?.machineReservation === reservation.token)
+				reservation.receiptSeen = true;
+			// A retry owns the slot before writing its first receipt. The old
+			// terminal receipt cannot release the new reservation.
 			if (
-				row &&
-				((!["settled", "failed", "deferred"].includes(row.phase ?? "") &&
-					row.pid &&
-					alive(row.pid)) ||
-					(row.attemptId &&
-						["admitted", "running", "settling"].includes(row.phase ?? "")))
+				alive(reservation.pid) &&
+				!letGo.has(reservation.token) &&
+				(reservation.receiptSeen === false ||
+					row?.phase === "preparing" ||
+					liveProcess ||
+					liveAttempt)
 			)
 				active.add(path);
-		}
-		for (const [key, reservation] of Object.entries(state.reservations)) {
-			if (alive(reservation.pid)) active.add(reservation.receipt);
 			else delete state.reservations[key];
 		}
 		state.receipts = [...active];
@@ -202,7 +224,7 @@ export function machineAdmission(
 	return {
 		status(reservedReceipt?: string): MachineAdmissionStatus {
 			try {
-				return withFileLockSync(join(directory, "lock"), () => {
+				return lock(() => {
 					const result = inspect(reservedReceipt);
 					save(result.state);
 					return result.status;
@@ -214,12 +236,11 @@ export function machineAdmission(
 		reserve(
 			receipt: string,
 			continuing = false,
-		): {
-			status: MachineAdmissionStatus;
-			release?: () => void;
-		} {
+		):
+			| { status: MachineAdmissionStatus; token: string; release: () => void }
+			| { status: MachineAdmissionStatus; token?: never; release?: never } {
 			try {
-				return withFileLockSync(join(directory, "lock"), () => {
+				return lock(() => {
 					receipt = resolve(receipt);
 					const { state, active, status } = inspect();
 					if (status.holdReason && !(continuing && active.has(receipt))) {
@@ -227,8 +248,7 @@ export function machineAdmission(
 						return { status };
 					}
 					const key = createHash("sha256").update(receipt).digest("hex");
-					const held = state.reservations[key];
-					if (held && !letGo.has(held.token) && !continuing) {
+					if (state.reservations[key] && !continuing) {
 						save(state);
 						return {
 							status: {
@@ -238,10 +258,16 @@ export function machineAdmission(
 						};
 					}
 					const token = randomUUID();
-					state.reservations[key] = { receipt, pid: process.pid, token };
+					state.reservations[key] = {
+						receipt,
+						pid: process.pid,
+						token,
+						receiptSeen: false,
+					};
 					if (!state.receipts.includes(receipt)) state.receipts.push(receipt);
 					save(state);
 					return {
+						token,
 						status: {
 							...status,
 							count: active.size + (active.has(receipt) ? 0 : 1),
@@ -250,7 +276,7 @@ export function machineAdmission(
 							letGo.add(token);
 							const remove = (tries: number) => {
 								try {
-									withFileLockSync(join(directory, "lock"), () => {
+									lock(() => {
 										const current = State.parse(
 											readJson(statePath, { roots: [], reservations: {} }),
 										);
