@@ -2,12 +2,37 @@ import assert from "node:assert/strict";
 import { runShellSpec } from "./shell-harness";
 
 await runShellSpec(async ({ origin, newPage, pageErrors }) => {
-	// Let Vite finish first-use module optimization before holding API responses.
-	const warm = await newPage();
-	await warm.goto(`${origin}/admin/billing?tab=plan`);
-	await warm.getByText("Current plan", { exact: true }).waitFor();
-	await warm.getByRole("button", { name: "Test checkout" }).first().waitFor();
-	await warm.close();
+	const planUrl = `${origin}/admin/billing?tab=plan`;
+	const checkoutDenial = "Organization owner or admin authority is required";
+	// Exercise checkout before holding reads so Vite can optimize the plan route.
+	const checkoutPage = await newPage();
+	await checkoutPage.route("**/api/rpc/billing/createCheckout", (route) =>
+		route.fulfill({
+			status: 403,
+			json: {
+				json: {
+					defined: true,
+					code: "FORBIDDEN",
+					message: checkoutDenial,
+				},
+			},
+		}),
+	);
+	await checkoutPage.goto(planUrl);
+	const [checkoutRequest] = await Promise.all([
+		checkoutPage.waitForRequest("**/api/rpc/billing/createCheckout"),
+		checkoutPage
+			.getByRole("button", { name: "Choose Startup", exact: true })
+			.click(),
+	]);
+	assert.equal(checkoutRequest.method(), "POST");
+	assert.equal(checkoutRequest.postDataJSON().json.tier, "startup");
+	await checkoutPage
+		.getByRole("alert")
+		.getByText(checkoutDenial, { exact: true })
+		.waitFor();
+	assert.equal(checkoutPage.url(), planUrl);
+	await checkoutPage.close();
 	for (const width of [390, 1280]) {
 		for (const stalled of ["getOverview", "listPlans"]) {
 			const page = await newPage({ viewport: { width, height: 900 } });
@@ -16,36 +41,39 @@ await runShellSpec(async ({ origin, newPage, pageErrors }) => {
 				release = resolve;
 			});
 			let releasedResponses = 0;
-			await page.route("**/api/rpc/billing/**", async (route) => {
-				const response = await route.fetch();
-				if (route.request().url().includes(stalled)) {
-					await held;
-					releasedResponses++;
-				}
-				if (route.request().url().includes("getOverview")) {
-					const body = await response.json();
-					const credits = body.json.credits;
-					credits.usedCredits = credits.includedCredits;
-					credits.remainingIncludedCredits = 0;
-					credits.topUpCredits = 0;
-					credits.payAsYouGo.enabled = false;
-					body.json.admission = {
-						available: false,
-						blockingReason: "monthly_credit_limit_reached",
-						unblockAction: "top_up",
-					};
-					await route.fulfill({ response, json: body });
-				} else {
-					await route.fulfill({ response });
-				}
-			});
+			await page.route(
+				"**/api/rpc/billing/{getOverview,listPlans}",
+				async (route) => {
+					const response = await route.fetch();
+					if (route.request().url().includes(stalled)) {
+						await held;
+						releasedResponses++;
+					}
+					if (route.request().url().includes("getOverview")) {
+						const body = await response.json();
+						const credits = body.json.credits;
+						credits.usedCredits = credits.includedCredits;
+						credits.remainingIncludedCredits = 0;
+						credits.topUpCredits = 0;
+						credits.payAsYouGo.enabled = false;
+						body.json.admission = {
+							available: false,
+							blockingReason: "monthly_credit_limit_reached",
+							unblockAction: "top_up",
+						};
+						await route.fulfill({ response, json: body });
+					} else {
+						await route.fulfill({ response });
+					}
+				},
+			);
 			try {
 				await Promise.all([
 					page.waitForRequest(
 						(request) =>
 							new URL(request.url()).pathname === `/api/rpc/billing/${stalled}`,
 					),
-					page.goto(`${origin}/admin/billing?tab=plan`),
+					page.goto(planUrl),
 				]);
 				await page
 					.getByRole("heading", { name: "Billing", exact: true })
@@ -60,6 +88,9 @@ await runShellSpec(async ({ origin, newPage, pageErrors }) => {
 					exact: true,
 				});
 				await reason.first().waitFor();
+				await page
+					.getByRole("button", { name: "Choose Startup", exact: true })
+					.waitFor();
 				assert.equal(
 					await reason.count(),
 					1,
@@ -84,6 +115,6 @@ await runShellSpec(async ({ origin, newPage, pageErrors }) => {
 	}
 	assert.deepEqual(pageErrors, []);
 	console.log(
-		"PASS: billing renders with stalled overview/plans, then shows the out-of-credits notice; phone and desktop",
+		"PASS: checkout shows a mocked denial, and billing renders through stalled overview/plans on phone and desktop",
 	);
 });
