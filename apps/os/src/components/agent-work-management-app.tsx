@@ -5,6 +5,7 @@ import type * as z from "zod";
 import { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
 import { Button } from "@/components/kumo/button";
 import { Badge } from "@/components/kumo/badge";
+import { Checkbox } from "@/components/kumo/checkbox";
 import {
 	SectionDescription,
 	SectionHeader,
@@ -161,52 +162,68 @@ function GrantControl({
 						: "Granted for source prefixes"
 					: "No Work management grant"}
 			</Text>
-			<Select
-				value={scope}
-				onValueChange={(value) => {
-					if (value !== null) setScope(value);
-				}}
-			>
-				<SelectTrigger
-					aria-label={`Work scope for ${name}`}
-					className="w-full sm:w-72"
-					size="sm"
+			<div className="grid gap-x-6 gap-y-2 border-kumo-line border-t pt-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center">
+				<Text as="p" role="label" weight="medium">
+					Applies to
+				</Text>
+				<Select
+					value={scope}
+					onValueChange={(value) => {
+						if (value !== null) setScope(value);
+					}}
 				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					<SelectItem value="organization">All Work in organization</SelectItem>
-					{projects.map((project) => (
-						<SelectItem key={project.id} value={project.id}>
-							{project.name}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-			<div className="flex flex-wrap gap-2">
-				{(
-					[
-						["specification", "Edit and re-file"],
-						["cancellation", "Cancel"],
-						["assignment", "Assign executor"],
-					] as const
-				).map(([action, label]) => (
-					<Button
-						key={action}
+					<SelectTrigger
+						aria-label={`Work scope for ${name}`}
+						className="w-full sm:w-72"
 						size="sm"
-						variant={actions.includes(action) ? "secondary" : "outline"}
-						aria-pressed={actions.includes(action)}
-						onClick={() =>
-							setActions(
-								actions.includes(action)
-									? actions.filter((entry) => entry !== action)
-									: [...actions, action],
-							)
-						}
 					>
-						{label}
-					</Button>
-				))}
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="organization">
+							All Work in organization
+						</SelectItem>
+						{projects.map((project) => (
+							<SelectItem key={project.id} value={project.id}>
+								{project.name}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+				<Text
+					as="p"
+					role="label"
+					weight="medium"
+					className="sm:self-start sm:pt-2"
+				>
+					Allowed actions
+				</Text>
+				<div
+					aria-label={`Allowed actions for ${name}`}
+					className="flex flex-wrap gap-x-5 gap-y-2 rounded-lg border border-kumo-line bg-kumo-recessed px-3 py-2"
+					role="group"
+				>
+					{(
+						[
+							["specification", "Edit and re-file"],
+							["cancellation", "Cancel"],
+							["assignment", "Assign executor"],
+						] as const
+					).map(([action, label]) => (
+						<Checkbox
+							key={action}
+							checked={actions.includes(action)}
+							label={label}
+							onCheckedChange={(checked) =>
+								setActions(
+									checked
+										? [...new Set([...actions, action])]
+										: actions.filter((entry) => entry !== action),
+								)
+							}
+						/>
+					))}
+				</div>
 			</div>
 			<div className="flex flex-wrap items-center justify-end gap-2 border-kumo-line border-t pt-3">
 				<Button

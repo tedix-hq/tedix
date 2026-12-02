@@ -1,4 +1,3 @@
-import { Bell } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
@@ -12,6 +11,7 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import {
 	PageSection,
+	SectionHeader,
 	SectionHeading,
 	SectionTitle,
 	SectionDescription,
@@ -92,108 +92,136 @@ export function WebPushSettings() {
 			cache.invalidateQueries({ queryKey: osQuery.webPush.getStatus.key() }),
 	});
 	return (
-		<PageSection>
-			<SectionHeading>
-				<SectionTitle>Push notifications</SectionTitle>
-				<SectionDescription>
-					Approvals, requests for input, and runs you started. Open
-					conversations stay quiet.
-				</SectionDescription>
-			</SectionHeading>
-			<SettingsRows>
-				<SettingsRow
-					icon={Bell}
-					title="This device"
-					description={
-						!supported
-							? "Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen."
-							: status.data?.enabled
-								? "Enable notifications for this browser or installed app."
-								: "Push is not configured for this installation."
-					}
-				>
-					<Button
-						disabled={
-							!supported ||
-							(!subscribed && !status.data?.enabled) ||
-							device.isPending
+		<>
+			<PageSection>
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle>Push notifications</SectionTitle>
+						<SectionDescription>
+							Approvals, requests for input, and runs you started. Open
+							conversations stay quiet.
+						</SectionDescription>
+					</SectionHeading>
+				</SectionHeader>
+				<SettingsRows>
+					<SettingsRow
+						title="This device"
+						description={
+							!supported
+								? "Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen."
+								: status.data?.enabled
+									? "Enable notifications for this browser or installed app."
+									: "Push is not configured for this installation."
 						}
-						onClick={() => device.mutate()}
-						size="sm"
 					>
-						{subscribed ? "Disable notifications" : "Enable notifications"}
-					</Button>
-				</SettingsRow>
-				{(projects.data?.data ?? []).map((project) => (
-					<SettingsRow
-						icon={Bell}
-						key={project.id}
-						title={project.name}
-						description="Mute run updates; approval requests stay enabled."
-					>
-						<Switch
-							aria-label={`Mute ${project.name}`}
-							checked={
-								status.data?.preferences.mutedProjectIds.includes(project.id) ??
-								false
+						<Button
+							disabled={
+								!supported ||
+								(!subscribed && !status.data?.enabled) ||
+								device.isPending
 							}
-							disabled={!status.data || mute.isPending}
-							onCheckedChange={(checked) => {
-								const ids = status.data?.preferences.mutedProjectIds ?? [];
-								mute.mutate({
-									mutedProjectIds: checked
-										? [...new Set([...ids, project.id])]
-										: ids.filter((id) => id !== project.id),
-									mutedWorkspaceIds:
-										status.data?.preferences.mutedWorkspaceIds ?? [],
-								});
-							}}
-						/>
+							onClick={() => device.mutate()}
+							size="sm"
+						>
+							{subscribed ? "Disable notifications" : "Enable notifications"}
+						</Button>
 					</SettingsRow>
-				))}
-				{(workspaces.data?.items ?? []).map((workspace) => (
-					<SettingsRow
-						icon={Bell}
-						key={workspace.id}
-						title={workspace.name}
-						description="Mute run updates for this workspace; approval requests stay enabled."
-					>
-						<Switch
-							aria-label={`Mute ${workspace.name}`}
-							checked={
-								status.data?.preferences.mutedWorkspaceIds?.includes(
-									workspace.id,
-								) ?? false
-							}
-							disabled={!status.data || mute.isPending}
-							onCheckedChange={(checked) => {
-								const ids = status.data?.preferences.mutedWorkspaceIds ?? [];
-								mute.mutate({
-									mutedProjectIds:
-										status.data?.preferences.mutedProjectIds ?? [],
-									mutedWorkspaceIds: checked
-										? [...new Set([...ids, workspace.id])]
-										: ids.filter((id) => id !== workspace.id),
-									// The switch mutes with no end; a timed mute set from
-									// the workspace's own menu ends with it.
-									mutedWorkspaceUntil: Object.fromEntries(
-										Object.entries(
-											status.data?.preferences.mutedWorkspaceUntil ?? {},
-										).filter(([id]) => id !== workspace.id),
-									),
-								});
-							}}
-						/>
-					</SettingsRow>
-				))}
-			</SettingsRows>
-			{(device.error || mute.error || status.error) && (
-				<Text role="label" tone="secondary">
-					{device.error?.message ??
-						mute.error?.message ??
-						"Push settings could not be loaded."}
+				</SettingsRows>
+				{(device.error || status.error) && (
+					<Text role="label" tone="error">
+						{device.error?.message ?? "Push settings could not be loaded."}
+					</Text>
+				)}
+			</PageSection>
+			{(projects.data?.data.length ?? 0) > 0 && (
+				<PageSection>
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Mute projects</SectionTitle>
+							<SectionDescription>
+								Turn off run updates for a project. Approval requests still
+								arrive.
+							</SectionDescription>
+						</SectionHeading>
+					</SectionHeader>
+					<SettingsRows>
+						{(projects.data?.data ?? []).map((project) => (
+							<SettingsRow key={project.id} title={project.name}>
+								<Switch
+									aria-label={`Mute ${project.name}`}
+									checked={
+										status.data?.preferences.mutedProjectIds.includes(
+											project.id,
+										) ?? false
+									}
+									disabled={!status.data || mute.isPending}
+									onCheckedChange={(checked) => {
+										const ids = status.data?.preferences.mutedProjectIds ?? [];
+										mute.mutate({
+											mutedProjectIds: checked
+												? [...new Set([...ids, project.id])]
+												: ids.filter((id) => id !== project.id),
+											mutedWorkspaceIds:
+												status.data?.preferences.mutedWorkspaceIds ?? [],
+										});
+									}}
+								/>
+							</SettingsRow>
+						))}
+					</SettingsRows>
+				</PageSection>
+			)}
+			{(workspaces.data?.items.length ?? 0) > 0 && (
+				<PageSection>
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Mute workspaces</SectionTitle>
+							<SectionDescription>
+								Turn off run updates for a workspace. Approval requests still
+								arrive.
+							</SectionDescription>
+						</SectionHeading>
+					</SectionHeader>
+					<SettingsRows>
+						{(workspaces.data?.items ?? []).map((workspace) => (
+							<SettingsRow key={workspace.id} title={workspace.name}>
+								<Switch
+									aria-label={`Mute ${workspace.name}`}
+									checked={
+										status.data?.preferences.mutedWorkspaceIds?.includes(
+											workspace.id,
+										) ?? false
+									}
+									disabled={!status.data || mute.isPending}
+									onCheckedChange={(checked) => {
+										const ids =
+											status.data?.preferences.mutedWorkspaceIds ?? [];
+										mute.mutate({
+											mutedProjectIds:
+												status.data?.preferences.mutedProjectIds ?? [],
+											mutedWorkspaceIds: checked
+												? [...new Set([...ids, workspace.id])]
+												: ids.filter((id) => id !== workspace.id),
+											// The switch mutes with no end; a timed mute set from
+											// the workspace's own menu ends with it.
+											mutedWorkspaceUntil: Object.fromEntries(
+												Object.entries(
+													status.data?.preferences.mutedWorkspaceUntil ?? {},
+												).filter(([id]) => id !== workspace.id),
+											),
+										});
+									}}
+								/>
+							</SettingsRow>
+						))}
+					</SettingsRows>
+				</PageSection>
+			)}
+			{mute.error && (
+				<Text role="label" tone="error">
+					{mute.error.message}
 				</Text>
 			)}
-		</PageSection>
+		</>
 	);
 }

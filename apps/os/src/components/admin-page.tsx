@@ -31,6 +31,7 @@ import {
 } from "@/lib/os-query-options";
 import { allowanceUsage } from "@/lib/billing-credits";
 import { OS_SETTINGS_NAVIGATION } from "@/lib/os-navigation";
+import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { OS_COPY } from "@/shared/os-copy";
 import { cn } from "@/lib/utils";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -334,7 +335,7 @@ export function AdminPage() {
 							to: item.path,
 							title: item.label,
 							description: item.description,
-							icon: Buildings,
+							icon: SURFACE_ICONS[item.id],
 						})),
 						...ADMIN_DESTINATIONS,
 					].map((destination) => (

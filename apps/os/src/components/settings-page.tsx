@@ -12,18 +12,7 @@ import type {
 } from "@tedix/api-contract/schemas/user-settings";
 import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi";
 import { resolveOsTenant } from "@/shared/os-tenant";
-import {
-	Desktop,
-	Eye,
-	Globe,
-	Key,
-	Moon,
-	Plug,
-	Rows,
-	SignOut,
-	Sun,
-	UserCircle,
-} from "@phosphor-icons/react";
+import { Desktop, Moon, SignOut, Sun } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -448,7 +437,6 @@ function OperationalContextSection({
 			{context.data && (
 				<SettingsRows>
 					<SettingsRow
-						icon={UserCircle}
 						title={context.data.organization.name}
 						description={`${context.data.organization.slug} · ${
 							context.data.organization.type === "personal"
@@ -462,7 +450,6 @@ function OperationalContextSection({
 					</SettingsRow>
 
 					<SettingsRow
-						icon={Key}
 						title={
 							localEvaluation ? "Seeded local capabilities" : "What you can do"
 						}
@@ -476,7 +463,6 @@ function OperationalContextSection({
 					</SettingsRow>
 
 					<SettingsRow
-						icon={Eye}
 						title="Purpose charter"
 						description={
 							context.data.purpose.access === "restricted"
@@ -498,7 +484,6 @@ function OperationalContextSection({
 					</SettingsRow>
 
 					<SettingsRow
-						icon={Globe}
 						title="AI usage and limits"
 						description={
 							entitlement.isPending
@@ -526,7 +511,6 @@ function OperationalContextSection({
 					</SettingsRow>
 
 					<SettingsRow
-						icon={Plug}
 						title="Connections"
 						description={
 							connections.isPending
@@ -552,7 +536,6 @@ function OperationalContextSection({
 					</SettingsRow>
 
 					<SettingsRow
-						icon={UserCircle}
 						title="Members and roles"
 						description="Invite people and manage roles on the Team page."
 					>
@@ -697,7 +680,6 @@ export function SettingsPage({
 					</SectionHeader>
 					<SettingsRows>
 						<SettingsRow
-							icon={Plug}
 							title="Gateway connection"
 							description={
 								<>
@@ -801,7 +783,6 @@ function PersonalPreferences({
 
 				<SettingsRows>
 					<SettingsRow
-						icon={UserCircle}
 						title={identity.name}
 						description={
 							localEvaluation
@@ -835,7 +816,6 @@ function PersonalPreferences({
 						</SectionHeader>
 						<SettingsRows>
 							<SettingsRow
-								icon={Desktop}
 								title="Appearance"
 								description="Follow your device or choose light or dark."
 							>
@@ -848,7 +828,6 @@ function PersonalPreferences({
 								/>
 							</SettingsRow>
 							<SettingsRow
-								icon={Rows}
 								title="Density"
 								description="Choose how much space appears between items."
 							>
@@ -861,7 +840,6 @@ function PersonalPreferences({
 								/>
 							</SettingsRow>
 							<SettingsRow
-								icon={Eye}
 								title="Motion"
 								description="System follows your device’s motion preference."
 							>
@@ -878,7 +856,6 @@ function PersonalPreferences({
 								/>
 							</SettingsRow>
 							<SettingsRow
-								icon={Eye}
 								title="Contrast"
 								description="Make borders and secondary text easier to see."
 							>
@@ -909,7 +886,6 @@ function PersonalPreferences({
 						</SectionHeader>
 						<SettingsRows>
 							<SettingsRow
-								icon={Globe}
 								title="Language"
 								description="Used for month names and number formatting."
 							>
@@ -921,7 +897,6 @@ function PersonalPreferences({
 								/>
 							</SettingsRow>
 							<SettingsRow
-								icon={Globe}
 								title="Time zone"
 								description="Used for times. Calendar dates stay the same."
 							>
