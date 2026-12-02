@@ -1,0 +1,143 @@
+import {
+	type D1RetentionArchiveReadResult,
+	type D1RetentionArchiveReceipt,
+	D1RetentionArchiveReceiptSchema,
+} from "@tedix/api-contract/schemas/d1-retention-archive";
+import { D1_RETENTION_PLATFORM_ARCHIVE_OWNER } from "@tedix/db/queries/d1-retention";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { fencedOrganizationBucket } from "./organization-storage-write";
+
+export const D1_ARCHIVE_PREFIX = "d1-archive/v1/";
+export const D1_ARCHIVE_RECEIPT_FAMILY = "d1-archive-receipts";
+
+function organizationPrefix(
+	prefix: string,
+	table: string,
+	organizationId: string,
+) {
+	return `${prefix}${table}/${encodeURIComponent(organizationId)}/`;
+}
+
+function receiptPrefix(table: string, organizationId: string, runId: string) {
+	return `${organizationPrefix(`${D1_ARCHIVE_RECEIPT_FAMILY}/v1/`, table, organizationId)}${runId}/`;
+}
+
+export async function archiveRowCohort(
+	ids: readonly unknown[],
+	ndjson: string,
+) {
+	const [rowIdsSha256, rowContentsSha256] = await Promise.all([
+		sha256Hex(JSON.stringify(ids)),
+		sha256Hex(ndjson),
+	]);
+	return { rowCount: ids.length, rowIdsSha256, rowContentsSha256 };
+}
+
+export async function writeD1RetentionArchiveReceipt(
+	bucket: R2Bucket,
+	receipt: D1RetentionArchiveReceipt,
+): Promise<void> {
+	const body = new TextEncoder().encode(JSON.stringify(receipt));
+	const digest = await sha256Hex(body);
+	const key = `${receiptPrefix(receipt.table, receipt.organizationId, receipt.runId)}${digest}.json`;
+	await fencedOrganizationBucket(bucket, receipt.organizationId).put(
+		key,
+		body,
+		{
+			sha256: digest,
+			onlyIf: { etagDoesNotMatch: "*" },
+		},
+	);
+}
+
+async function verifyArchive(
+	bucket: Pick<R2Bucket, "get">,
+	receipt: D1RetentionArchiveReceipt,
+): Promise<NonNullable<D1RetentionArchiveReadResult["readback"]>> {
+	const object = await bucket.get(receipt.objectKey);
+	if (!object) return { status: "missing" };
+	if (object.size !== receipt.compressedBytes)
+		return { status: "size_mismatch", compressedBytes: object.size };
+	const bytes = await object.arrayBuffer();
+	const sha256 = await sha256Hex(bytes);
+	if (sha256 !== receipt.sha256) return { status: "checksum_mismatch", sha256 };
+	let ndjson: string;
+	let ids: unknown[];
+	try {
+		ndjson = await new Response(
+			new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+		).text();
+		if (!ndjson.endsWith("\n")) return { status: "invalid_rows", sha256 };
+		ids = ndjson
+			.slice(0, -1)
+			.split("\n")
+			.map((line) => {
+				const row = JSON.parse(line);
+				if (
+					typeof row?.id !== "string" &&
+					(typeof row?.id !== "number" || !Number.isFinite(row.id))
+				)
+					throw new Error("Invalid archive row identity");
+				return row.id;
+			});
+	} catch {
+		return { status: "invalid_rows", sha256 };
+	}
+	const cohort = await archiveRowCohort(ids, ndjson);
+	const matches =
+		cohort.rowCount === receipt.cohort.rowCount &&
+		cohort.rowIdsSha256 === receipt.cohort.rowIdsSha256 &&
+		cohort.rowContentsSha256 === receipt.cohort.rowContentsSha256;
+	return { status: matches ? "verified" : "cohort_mismatch", sha256, cohort };
+}
+
+/** Verify one object per request. Keys are resolved from the caller's tenant and run. */
+export async function readD1RetentionArchiveReceipt(
+	bucket: Pick<R2Bucket, "get" | "list">,
+	organizationId: string,
+	input: { scheduledTime: number; table: string; cursor?: string },
+): Promise<D1RetentionArchiveReadResult> {
+	if (organizationId === D1_RETENTION_PLATFORM_ARCHIVE_OWNER)
+		return { receipt: null, readback: null, nextCursor: null };
+
+	const runId = `cron-${input.scheduledTime}`;
+	const prefix = receiptPrefix(input.table, organizationId, runId);
+	const page = await bucket.list({ prefix, limit: 1, cursor: input.cursor });
+	const nextCursor = page.truncated ? page.cursor : null;
+	const entry = page.objects[0];
+	if (!entry) return { receipt: null, readback: null, nextCursor };
+	if (
+		!entry.key.startsWith(prefix) ||
+		!/^[a-f0-9]{64}\.json$/.test(entry.key.slice(prefix.length))
+	)
+		throw new Error("Invalid archive receipt key");
+	const object = await bucket.get(entry.key);
+	if (!object) return { receipt: null, readback: null, nextCursor };
+	const bytes = await object.arrayBuffer();
+	if ((await sha256Hex(bytes)) !== entry.key.slice(prefix.length, -5))
+		throw new Error("Invalid archive receipt checksum");
+	const receipt = D1RetentionArchiveReceiptSchema.parse(
+		JSON.parse(new TextDecoder().decode(bytes)),
+	);
+	const archivePrefix = organizationPrefix(
+		D1_ARCHIVE_PREFIX,
+		input.table,
+		organizationId,
+	);
+	const archivePath = receipt.objectKey.slice(archivePrefix.length);
+	if (
+		receipt.organizationId !== organizationId ||
+		receipt.table !== input.table ||
+		receipt.runId !== runId ||
+		receipt.scheduledAt !== new Date(input.scheduledTime).toISOString() ||
+		!receipt.objectKey.startsWith(archivePrefix) ||
+		!/^(?:\d{4}-\d{2}-\d{2}|unknown-day)\/[^/]+$/.test(archivePath) ||
+		!archivePath.endsWith(`-${receipt.sha256}.ndjson.gz`)
+	)
+		throw new Error("Archive receipt is out of scope");
+	return {
+		receipt,
+		readback: await verifyArchive(bucket, receipt),
+		nextCursor,
+	};
+}

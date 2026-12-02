@@ -7,6 +7,8 @@ import {
 } from "./organization-domains";
 /** oRPC organizations router: CRUD, provisioning, features and the router assembly. */
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention";
+import { withOrg } from "../org-scope";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { auditActor } from "../audit-helpers";
 import { assertDescopeOk } from "@tedix/auth/descope";
@@ -898,6 +900,32 @@ export const isSlugAvailableContract = authedOrganizationsOs.isSlugAvailable
 		return { available };
 	});
 
+const verifyRetentionArchive = authedOrganizationsOs.verifyRetentionArchive
+	.use(AUTHZ.platformAdmin)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		if (!getD1RetentionTableSpec(input.table))
+			throw createError(ErrorCodes.BAD_REQUEST, "Unsupported retention table");
+		const { readD1RetentionArchiveReceipt } =
+			await import("../../services/d1-retention-archive-receipts");
+		try {
+			return await readD1RetentionArchiveReceipt(
+				context.env.TEDI_R2_BUCKET,
+				context.organizationId,
+				input,
+			);
+		} catch (error) {
+			console.error({
+				event: "d1.retention.archive_readback_failed",
+				exception: safeExceptionTopology(error),
+			});
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				"Archive receipt could not be read",
+			);
+		}
+	});
+
 /**
  * Contract-based router using os.router() pattern
  * This enforces that all procedures match the contract
@@ -907,6 +935,7 @@ export const isSlugAvailableContract = authedOrganizationsOs.isSlugAvailable
  * - syncFromDescope uses service auth
  */
 export const organizationsContractRouter = organizationsOs.router({
+	verifyRetentionArchive,
 	getCustomDomain,
 	beginCustomDomain,
 	verifyCustomDomain,

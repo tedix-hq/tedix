@@ -51,9 +51,10 @@ import { schemaDdl, tableDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	D1_ARCHIVE_PREFIX,
-	runD1Retention,
-	withOverloadBackoff,
-} from "./d1-retention-archive";
+	readD1RetentionArchiveReceipt,
+	writeD1RetentionArchiveReceipt,
+} from "./d1-retention-archive-receipts";
+import { runD1Retention, withOverloadBackoff } from "./d1-retention-archive";
 
 const NOW = new Date("2026-10-21T12:00:00.000Z");
 const DAY = 86_400;
@@ -95,6 +96,24 @@ class MemoryBucket {
 			},
 			customMetadata: this.metadata.get(key),
 		};
+	}
+	async list({ prefix }: R2ListOptions) {
+		return {
+			objects: [...this.objects.keys()]
+				.filter((key) => key.startsWith(prefix ?? ""))
+				.slice(0, 1)
+				.map((key) => ({ key })),
+			truncated: false,
+		};
+	}
+	async get(key: string) {
+		const value = this.objects.get(key);
+		return (
+			value && {
+				size: value.byteLength,
+				arrayBuffer: () => new Response(Uint8Array.from(value)).arrayBuffer(),
+			}
+		);
 	}
 }
 
@@ -872,7 +891,7 @@ describe("runD1Retention", () => {
 		});
 	});
 
-	it("partitions mixed-tenant archive pages without changing the archived rows", async () => {
+	it("independently verifies the scheduled archive for each tenant in a mixed page", async () => {
 		const logs = logsFixture();
 		const { db, seed, sqlite, count } = fixture(
 			"('audit_events','move_to_logs_db',90,2000,'2026-10-21')",
@@ -882,11 +901,13 @@ describe("runD1Retention", () => {
 			"UPDATE audit_events SET organization_id='fictional-other' WHERE id IN ('audit-1','audit-3')",
 		);
 		const bucket = new MemoryBucket();
+		const archive = bucket as unknown as R2Bucket;
 		const result = await runD1Retention({
 			db,
 			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
+			bucket: archive,
 			now: NOW,
+			scheduledArchiveBuild: "fixture-build",
 			pagePauseMs: 0,
 		});
 		expect(result.tables[0]).toMatchObject({
@@ -895,15 +916,72 @@ describe("runD1Retention", () => {
 			objects: 2,
 		});
 		expect(count()).toBe(0);
-		for (const [key, bytes] of bucket.objects) {
+		const input = { scheduledTime: NOW.getTime(), table: "audit_events" };
+		for (const [org, ids] of [
+			["fictional-lighthouse", ["audit-0", "audit-2"]],
+			["fictional-other", ["audit-1", "audit-3"]],
+		] as const) {
+			const { receipt, readback } = await readD1RetentionArchiveReceipt(
+				archive,
+				org,
+				input,
+			);
+			expect(receipt).toMatchObject({
+				organizationId: org,
+				runId: `cron-${NOW.getTime()}`,
+				build: "fixture-build",
+				table: "audit_events",
+				policy: { mode: "move_to_logs_db", keepDays: 90, maxRowsPerRun: 2000 },
+				cohort: { rowCount: 2 },
+			});
+			const key = receipt!.objectKey;
+			const bytes = bucket.objects.get(key)!;
 			const rows = (await gunzipLines(bytes)).map((line) => JSON.parse(line));
-			const org = rows[0].organization_id;
 			expect(key.startsWith(`${D1_ARCHIVE_PREFIX}audit_events/${org}/`)).toBe(
 				true,
 			);
-			expect(rows).toHaveLength(2);
+			expect(rows.map((row) => row.id).sort()).toEqual(ids);
 			expect(rows.every((row) => row.organization_id === org)).toBe(true);
+			expect(readback).toEqual({
+				status: "verified",
+				sha256: createHash("sha256").update(bytes).digest("hex"),
+				cohort: receipt!.cohort,
+			});
+
+			// R2 metadata is deliberately absent from get(). Alter the bytes in place.
+			bytes[0] = bytes[0]! ^ 1;
+			expect(
+				(await readD1RetentionArchiveReceipt(archive, org, input)).readback,
+			).toMatchObject({ status: "checksum_mismatch" });
+			bytes[0] = bytes[0]! ^ 1;
+
+			const receiptKey = [...bucket.objects.keys()].find((candidate) =>
+				candidate.includes(`/${org}/cron-`),
+			)!;
+			bucket.objects.delete(receiptKey);
+			await writeD1RetentionArchiveReceipt(archive, {
+				...receipt!,
+				cohort: { ...receipt!.cohort, rowContentsSha256: "0".repeat(64) },
+			});
+			expect(
+				(await readD1RetentionArchiveReceipt(archive, org, input)).readback,
+			).toMatchObject({ status: "cohort_mismatch" });
 		}
+		expect(
+			await readD1RetentionArchiveReceipt(
+				archive,
+				"fictional-unrelated",
+				input,
+			),
+		).toEqual({ receipt: null, readback: null, nextCursor: null });
+		expect(
+			(
+				await readD1RetentionArchiveReceipt(archive, "fictional-other", {
+					...input,
+					scheduledTime: NOW.getTime() + 1,
+				})
+			).receipt,
+		).toBeNull();
 	});
 
 	it("archives expired rows to R2 before deleting exactly those rows", async () => {

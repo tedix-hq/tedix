@@ -84,6 +84,25 @@ describe("organizations authorization-plane composition", () => {
 		await expect(client.list({})).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
+	it("requires platform authority before reading a scoped retention archive", async () => {
+		const input = { scheduledTime: 0, table: "audit_events" };
+		const owner = createRouterClient(organizationsContractRouter, {
+			context: userContext({
+				permissions: ["settings:manage"],
+				userRole: "owner",
+			}),
+		});
+		const machine = createRouterClient(organizationsContractRouter, {
+			context: apiKeyContext({ scopes: ["analytics:read", "apps:read"] }),
+		});
+		await expect(owner.verifyRetentionArchive(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(machine.verifyRetentionArchive(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
+
 	it("requires apps:read machine scope for organization-bound reads", async () => {
 		const client = createRouterClient(organizationsContractRouter, {
 			context: apiKeyContext({ scopes: [] }),

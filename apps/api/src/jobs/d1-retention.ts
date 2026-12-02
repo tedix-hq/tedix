@@ -14,7 +14,11 @@
  * the main D1 size probe is skipped.
  */
 
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import {
+	resolveWorkerRevision,
+	safeErrorClassification,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
 
 import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { readD1SizeBytes } from "@tedix/db/queries/d1-size";
@@ -81,6 +85,7 @@ async function runD1RetentionArchives(
 ): Promise<Record<string, number>> {
 	const logs = logsDatabase(env);
 	const now = new Date(event.scheduledTime);
+	const build = resolveWorkerRevision(env);
 	const gadgetBodies = await retainGadgetExecutionBodies(
 		coreQueryDb(env),
 		env.R2_BUCKET,
@@ -92,6 +97,7 @@ async function runD1RetentionArchives(
 		logsDb: logs ? createDbQueryClient(logs) : undefined,
 		bucket: env.TEDI_R2_BUCKET,
 		now,
+		scheduledArchiveBuild: build,
 		observeCallCostPolicy: receipt.before,
 	}).catch(async (error) => {
 		await receipt.after();
@@ -104,6 +110,10 @@ async function runD1RetentionArchives(
 		console.log(
 			JSON.stringify({
 				event: "d1.retention.run",
+				runId: `cron-${event.scheduledTime}`,
+				scheduledTime: event.scheduledTime,
+				scheduledAt: now.toISOString(),
+				build,
 				tables: result.tables.map((table) => ({
 					table: table.tableName,
 					mode: table.mode,
@@ -119,7 +129,9 @@ async function runD1RetentionArchives(
 					deletedRows: table.deletedRows,
 					skippedRows: table.skippedRows,
 					stoppedBy: table.stoppedBy,
-					error: table.error ?? null,
+					error: table.error
+						? safeErrorClassification(new Error(table.error))
+						: null,
 					timings: table.timings,
 				})),
 			}),

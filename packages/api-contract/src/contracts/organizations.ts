@@ -3,6 +3,10 @@ import {
 	AutomationInventoryResultSchema,
 } from "../schemas/automation-inventory";
 import {
+	D1RetentionArchiveReadInputSchema,
+	D1RetentionArchiveReadResultSchema,
+} from "../schemas/d1-retention-archive";
+import {
 	DeletionInventoryOperationIdSchema,
 	DeletionInventoryResultSchema,
 	OrganizationStoragePurgeInputSchema,
@@ -82,6 +86,15 @@ export const organizationsContract = oc
 	.route({ tags: ["organizations"], prefix: "/organizations" })
 	.errors(baseErrors)
 	.router({
+		verifyRetentionArchive: oc
+			.route({
+				method: "GET",
+				tags: ["internal"],
+				description:
+					"Read a scheduled retention receipt for the active organization and verify its exact archived object.",
+			})
+			.input(D1RetentionArchiveReadInputSchema)
+			.output(D1RetentionArchiveReadResultSchema),
 		getCustomDomain: oc
 			.route({ method: "GET" })
 			.input(z.object({}))

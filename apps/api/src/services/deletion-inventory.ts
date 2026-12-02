@@ -6,6 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/deletion-inventory";
 import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention";
+import { D1_ARCHIVE_RECEIPT_FAMILY } from "./d1-retention-archive-receipts";
 import { agentMemoryOrgProfileName } from "../integrations/cloudflare/agent-memory";
 import { createDbSession, getLogStores } from "@tedix/db/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
@@ -191,11 +192,13 @@ async function logsInventory(
 			})),
 			...(owner.kind === "organization"
 				? Object.keys(D1_RETENTION_TABLES).flatMap((table) =>
-						["d1-archive", "pg-archive"].map((family) => ({
-							kind: "r2-prefix" as const,
-							binding: "TEDI_R2_BUCKET" as const,
-							prefix: `${family}/v1/${table}/${encodeURIComponent(owner.organizationId)}/`,
-						})),
+						["d1-archive", "pg-archive", D1_ARCHIVE_RECEIPT_FAMILY].map(
+							(family) => ({
+								kind: "r2-prefix" as const,
+								binding: "TEDI_R2_BUCKET" as const,
+								prefix: `${family}/v1/${table}/${encodeURIComponent(owner.organizationId)}/`,
+							}),
+						),
 					)
 				: []),
 		],

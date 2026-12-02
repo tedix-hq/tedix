@@ -21,6 +21,7 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { D1RetentionArchiveReceipt } from "@tedix/api-contract/schemas/d1-retention-archive";
 import {
 	type D1LogsCopyVerification,
 	type D1RetentionPolicyCutoff,
@@ -28,6 +29,7 @@ import {
 	d1RetentionCursor,
 	type D1RetentionRow,
 	type D1RetentionTableSpec,
+	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
 	D1_RETENTION_PAGE_ROWS,
 	D1RetentionEstimateDeadlineError,
 	copyD1RetentionRowsToLogs,
@@ -68,8 +70,13 @@ import type { LogArchivePartition } from "@tedix/db/utils/log-archive";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { writeR2ParquetArchivePartition } from "./r2-log-archive";
 import { fencedOrganizationBucket } from "./organization-storage-write";
+import {
+	archiveRowCohort,
+	D1_ARCHIVE_PREFIX,
+	writeD1RetentionArchiveReceipt,
+} from "./d1-retention-archive-receipts";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
-export const D1_ARCHIVE_PREFIX = "d1-archive/v1/";
 /** Rows per R2 object, per logs copy and per delete statement. */
 export const D1_ARCHIVE_CHUNK_ROWS = D1_RETENTION_PAGE_ROWS;
 /**
@@ -247,12 +254,8 @@ function d1ArchiveObjectKey(
 	return key.length <= 1_024 ? key : `${prefix}sha256${suffix}`;
 }
 
-export async function gzipNdjson(
-	rows: readonly D1RetentionRow[],
-): Promise<Uint8Array<ArrayBuffer>> {
-	// The fingerprint is the delete's guard, not part of the stored row.
-	const text = `${rows.map(({ __fingerprint: _, __timestamp: _timestamp, ...row }) => JSON.stringify(row)).join("\n")}\n`;
-	const stream = new Blob([text])
+async function gzipNdjson(ndjson: string): Promise<Uint8Array<ArrayBuffer>> {
+	const stream = new Blob([ndjson])
 		.stream()
 		.pipeThrough(new CompressionStream("gzip"));
 	return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -335,9 +338,11 @@ async function archiveChunk(
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
 	cutoff: D1RetentionPolicyCutoff,
-): Promise<void> {
+) {
 	bucket = fencedOrganizationBucket(bucket, organizationId);
-	const body = await gzipNdjson(rows);
+	// Strip the internal cursor and delete guard from the stored row.
+	const ndjson = `${rows.map(({ __fingerprint: _, __timestamp: _timestamp, ...row }) => JSON.stringify(row)).join("\n")}\n`;
+	const body = await gzipNdjson(ndjson);
 	const digest = await sha256Hex(body);
 	const key = d1ArchiveObjectKey(tableSpec, organizationId, rows, digest);
 	const written = await bucket.put(key, body, {
@@ -368,6 +373,47 @@ async function archiveChunk(
 	) {
 		throw new Error(`archive object not confirmed: ${key}`);
 	}
+	return {
+		ndjson,
+		ids: rows.map((row) => row.id),
+		organizationId,
+		objectKey: key,
+		sha256: digest,
+		compressedBytes: body.byteLength,
+	};
+}
+
+async function publishArchiveReceipts(
+	bucket: R2Bucket,
+	objects: Awaited<ReturnType<typeof archiveChunk>>[],
+	run: Pick<
+		D1RetentionArchiveReceipt,
+		"runId" | "scheduledAt" | "build" | "table" | "policy"
+	>,
+): Promise<void> {
+	await Promise.all(
+		objects
+			.filter(
+				({ organizationId }) =>
+					organizationId !== D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
+			)
+			.map(async ({ ndjson, ids, ...object }) => {
+				try {
+					await writeD1RetentionArchiveReceipt(bucket, {
+						...object,
+						...run,
+						cohort: await archiveRowCohort(ids, ndjson),
+					});
+				} catch (error) {
+					console.warn({
+						event: "d1.retention.archive_receipt_failed",
+						runId: run.runId,
+						table: run.table,
+						exception: safeExceptionTopology(error),
+					});
+				}
+			}),
+	);
 }
 
 async function timed<T>(
@@ -683,6 +729,7 @@ async function movePages(
 	turn: PolicyTurn,
 	phase: "head" | "sweep",
 	pagePauseMs: number,
+	scheduledArchiveBuild: string | undefined,
 ): Promise<void> {
 	const { result } = turn;
 	const tableSpec = getD1RetentionTableSpec(policy.tableName);
@@ -767,17 +814,25 @@ async function movePages(
 					);
 				}
 			}
+			let objects: Awaited<ReturnType<typeof archiveChunk>>[] = [];
 			if (archives && bucket) {
+				const archiveBucket = bucket;
 				const groups = await groupD1RetentionArchiveRows(
 					db,
 					tableSpec,
 					portableRows,
 				);
 				// One object per organization; all must be confirmed before the delete.
-				await timed(timings, "archiveMs", () =>
+				objects = await timed(timings, "archiveMs", () =>
 					Promise.all(
 						[...groups].map(([organizationId, group]) =>
-							archiveChunk(bucket, organizationId, tableSpec, group, cutoff),
+							archiveChunk(
+								archiveBucket,
+								organizationId,
+								tableSpec,
+								group,
+								cutoff,
+							),
 						),
 					),
 				);
@@ -796,6 +851,25 @@ async function movePages(
 				result.movedRows += deleted - Math.min(deleted, conflicted);
 				result.deletedRows += deleted;
 				result.skippedRows += rows.length - deleted;
+				// This is evidence for the archived cohort, even if a delete guard skipped rows.
+				if (
+					bucket &&
+					scheduledArchiveBuild &&
+					policy.mode === "move_to_logs_db"
+				) {
+					await publishArchiveReceipts(bucket, objects, {
+						runId: `cron-${now.getTime()}`,
+						scheduledAt: now.toISOString(),
+						build: scheduledArchiveBuild,
+						table: tableSpec.tableName,
+						policy: {
+							mode: "move_to_logs_db",
+							keepDays: d1RetentionEffectiveKeepDays(tableSpec, policy),
+							maxRowsPerRun: policy.maxRowsPerRun,
+							cutoff,
+						},
+					});
+				}
 			}
 			if (phase === "sweep" || reachedEnd)
 				result.scanAfter = reachedEnd ? null : after;
@@ -864,6 +938,8 @@ export async function runD1Retention(params: {
 	logsDb?: DbQueryClient;
 	bucket?: R2Bucket;
 	now: Date;
+	/** Set only by the normal scheduled Worker path. */
+	scheduledArchiveBuild?: string;
 	timeBudgetMs?: number;
 	observeCallCostPolicy?: (
 		policy: D1RetentionPolicyRow | undefined,
@@ -949,6 +1025,7 @@ export async function runD1Retention(params: {
 				turn,
 				turn.policy.mode === "copy_to_logs_db" ? "sweep" : "head",
 				pagePauseMs,
+				params.scheduledArchiveBuild,
 			);
 		}
 	}
@@ -964,6 +1041,7 @@ export async function runD1Retention(params: {
 			turn,
 			"sweep",
 			pagePauseMs,
+			params.scheduledArchiveBuild,
 		);
 	}
 	const tables = turns.map((turn) => turn.result);
