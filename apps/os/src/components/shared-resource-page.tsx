@@ -31,10 +31,12 @@ import {
 	type SharedWorkspaceFile,
 } from "@/components/shared-workspace-contents";
 import { ShareControls } from "@/components/share-controls";
+import { GuestThemeButton } from "@/components/app-theme-button";
 import { WidgetFrame } from "@/components/widget-frame";
 import { OutputContentView } from "@/components/output-content";
 import { SharedFileView } from "@/components/shared-file-view";
 import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
+import { followDeviceTheme } from "@/lib/theme";
 import { absoluteTime } from "@/lib/time";
 import { adoptShareLinkAddress } from "@/lib/share-link-session";
 
@@ -184,6 +186,8 @@ export function SharedResourcePage() {
 	// Reuse an in-flight redemption across StrictMode effect replay. No original
 	// link secret is retained here; only the request promise.
 	const pendingOpening = useRef<Promise<SharePayload> | null>(null);
+
+	useEffect(() => followDeviceTheme(), []);
 
 	useEffect(() => {
 		let stopCurrent = () => {};
@@ -404,7 +408,10 @@ export function SharedResourceView({
 							: " · Updates appear here"}
 					</Text>
 				</div>
-				{payload.canManage ? <ShareControls {...shareResource} /> : null}
+				<div className="flex shrink-0 items-center gap-1" data-share-bar-tools>
+					{!embedded ? <GuestThemeButton compact /> : null}
+					{payload.canManage ? <ShareControls {...shareResource} /> : null}
+				</div>
 			</header>
 			{payload.share.note && (
 				<p className="m-0 shrink-0 text-sm text-kumo-subtle">

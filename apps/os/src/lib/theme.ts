@@ -21,6 +21,7 @@ export type OsThemePreference = "system" | "light" | "dark";
 export type OsThemeMode = "light" | "dark";
 
 export const OS_THEME_STORAGE_KEY = "tedix-os-theme";
+export const OS_GUEST_THEME_STORAGE_KEY = "tedix.os.guest.theme.v1";
 
 const CYCLE: Record<OsThemePreference, OsThemePreference> = {
 	system: "light",
@@ -36,7 +37,8 @@ function getSystemMode(): OsThemeMode {
 }
 
 export function getThemePreference(): OsThemePreference {
-	if (typeof localStorage === "undefined") return "system";
+	if (typeof localStorage === "undefined" || localStorage === null)
+		return "system";
 	const stored = localStorage.getItem(OS_THEME_STORAGE_KEY);
 	return stored === "light" || stored === "dark" ? stored : "system";
 }
@@ -56,11 +58,27 @@ function applyResolvedMode(mode: OsThemeMode): void {
 }
 
 const listeners = new Set<() => void>();
+const userThemeListeners = new Set<(preference: OsThemePreference) => void>();
 let currentPreference: OsThemePreference =
 	typeof window === "undefined" ? "system" : getThemePreference();
 
 function notify() {
 	for (const listener of listeners) listener();
+}
+
+/** Subscribe to explicit user theme changes from chrome controls so durable preferences can persist them. */
+export function subscribeUserThemeChange(
+	listener: (preference: OsThemePreference) => void,
+): () => void {
+	userThemeListeners.add(listener);
+	return () => {
+		userThemeListeners.delete(listener);
+	};
+}
+
+function setUserThemePreference(preference: OsThemePreference): void {
+	setThemePreference(preference);
+	for (const listener of userThemeListeners) listener(preference);
 }
 
 function subscribe(listener: () => void) {
@@ -72,6 +90,10 @@ function subscribe(listener: () => void) {
 
 function getSnapshot(): OsThemePreference {
 	return currentPreference;
+}
+
+function getResolvedSnapshot(): OsThemeMode {
+	return resolveThemeMode(currentPreference);
 }
 
 export function setThemePreference(preference: OsThemePreference): void {
@@ -110,40 +132,125 @@ export function applyTedixOsTheme(): void {
 		});
 }
 
+const guestListeners = new Set<() => void>();
+let guestOverride: OsThemeMode | null | undefined;
+
+function readStoredGuestOverride(): OsThemeMode | null {
+	if (typeof window === "undefined") return null;
+	try {
+		const stored = window.sessionStorage.getItem(OS_GUEST_THEME_STORAGE_KEY);
+		return stored === "light" || stored === "dark" ? stored : null;
+	} catch {
+		return null;
+	}
+}
+
+export function getGuestThemeOverride(): OsThemeMode | null {
+	if (guestOverride === undefined) guestOverride = readStoredGuestOverride();
+	return guestOverride;
+}
+
+export function resolveGuestThemeMode(): OsThemeMode {
+	return getGuestThemeOverride() ?? getSystemMode();
+}
+
+function applyGuestMode(mode: OsThemeMode): void {
+	const root = document.documentElement;
+	root.dataset.theme = "tedix";
+	root.dataset.mode = mode;
+	root.classList.toggle("dark", mode === "dark");
+	hydrateCachedOrganizationTheme(mode);
+}
+
+function notifyGuest() {
+	for (const listener of guestListeners) listener();
+}
+
+function subscribeGuest(listener: () => void) {
+	guestListeners.add(listener);
+	return () => {
+		guestListeners.delete(listener);
+	};
+}
+
+export function setGuestThemeOverride(mode: OsThemeMode | null): void {
+	guestOverride = mode;
+	if (typeof window !== "undefined") {
+		try {
+			if (mode === null)
+				window.sessionStorage.removeItem(OS_GUEST_THEME_STORAGE_KEY);
+			else window.sessionStorage.setItem(OS_GUEST_THEME_STORAGE_KEY, mode);
+		} catch {
+			/* Storage may be blocked in hardened guest profiles. */
+		}
+	}
+	applyGuestMode(resolveGuestThemeMode());
+	notifyGuest();
+}
+
 /**
  * Pages a visitor opens without an account (share links, blueprint pages)
- * follow the device rather than a saved choice. `applyTedixOsTheme` already
+ * follow the device rather than a member's saved choice, unless the visitor
+ * explicitly toggled light/dark in this tab. `applyTedixOsTheme` already
  * wrote the cached organization palette for the saved mode, so the palette is
- * written again for the device's mode: a dark `.dark` class over a light
+ * written again for the visitor's mode: a dark `.dark` class over a light
  * palette resolves every `light-dark()` to its dark branch and renders a
  * document's ink in the paper's colour.
  */
 export function followDeviceTheme(): () => void {
+	// Re-read storage in case sessionStorage changed between navigations/tests.
+	guestOverride = readStoredGuestOverride();
 	const media = window.matchMedia("(prefers-color-scheme: dark)");
 	const apply = () => {
-		const mode: OsThemeMode = media.matches ? "dark" : "light";
-		const root = document.documentElement;
-		root.dataset.theme = "tedix";
-		root.dataset.mode = mode;
-		root.classList.toggle("dark", mode === "dark");
-		hydrateCachedOrganizationTheme(mode);
+		applyGuestMode(resolveGuestThemeMode());
+		notifyGuest();
 	};
 	apply();
 	media.addEventListener("change", apply);
 	return () => media.removeEventListener("change", apply);
 }
 
-/** Theme preference hook for chrome controls (e.g. the sidebar cycle button). */
+/** Theme control hook for shared/visitor pages without touching member preferences. */
+export function useGuestTheme() {
+	const mode = useSyncExternalStore(
+		subscribeGuest,
+		resolveGuestThemeMode,
+		() => "light" as const,
+	);
+	const toggle = useCallback(() => {
+		setGuestThemeOverride(
+			resolveGuestThemeMode() === "dark" ? "light" : "dark",
+		);
+	}, []);
+	return { mode, setMode: setGuestThemeOverride, toggle } as const;
+}
+
+/** Theme preference hook for chrome controls. */
 export function useOsTheme() {
 	const preference = useSyncExternalStore(
 		subscribe,
 		getSnapshot,
 		() => "system" as const,
 	);
+	const mode = useSyncExternalStore(
+		subscribe,
+		getResolvedSnapshot,
+		() => "light" as const,
+	);
 
 	const cycleTheme = useCallback(() => {
-		setThemePreference(CYCLE[getSnapshot()]);
+		setUserThemePreference(CYCLE[getSnapshot()]);
 	}, []);
 
-	return { cycleTheme, preference, setTheme: setThemePreference } as const;
+	const toggleTheme = useCallback(() => {
+		setUserThemePreference(getResolvedSnapshot() === "dark" ? "light" : "dark");
+	}, []);
+
+	return {
+		cycleTheme,
+		mode,
+		preference,
+		setTheme: setUserThemePreference,
+		toggleTheme,
+	} as const;
 }

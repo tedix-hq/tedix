@@ -116,5 +116,9 @@
 	"share_no_access_hint": "Ihr Konto hat keinen Zugriff. Bitten Sie die Person, die den Link gesendet hat, Sie einzuladen.",
 	"share_opening_link": "Link wird geöffnet…",
 	"share_shared_by": "Geteilt von {{name}}",
-	"share_someone": "jemandem"
+	"share_someone": "jemandem",
+	"share_dark_mode": "Dunkel",
+	"share_light_mode": "Hell",
+	"share_switch_to_dark": "Zu dunklem Modus wechseln",
+	"share_switch_to_light": "Zu hellem Modus wechseln"
 }

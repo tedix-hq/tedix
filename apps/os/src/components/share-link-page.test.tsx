@@ -152,11 +152,23 @@ describe("ShareLinkPage", () => {
 			expect.objectContaining({ body: JSON.stringify({ id: ID }) }),
 		);
 		expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBe(SESSION);
-		await vi.waitFor(async () => {
-			await act(async () => {});
-			expect(container.querySelector("h1")?.textContent).toBe("Launch room");
-		});
+		await vi.waitFor(
+			async () => {
+				await act(async () => {});
+				expect(container.querySelector("h1")?.textContent).toBe("Launch room");
+			},
+			{ timeout: 5000 },
+		);
 		expect(container.textContent).toContain("no sign-in needed");
+		const toggle = container.querySelector(
+			"[data-share-bar-tools] [data-app-theme]",
+		) as HTMLButtonElement | null;
+		expect(toggle).not.toBeNull();
+		expect(document.documentElement.dataset.mode).toBe("light");
+		await act(async () => {
+			toggle?.click();
+		});
+		expect(document.documentElement.dataset.mode).toBe("dark");
 	});
 
 	it.each([
@@ -241,6 +253,9 @@ describe("ShareLinkPage", () => {
 			expect(
 				container.querySelector("[data-guest-bar-tools]")?.textContent,
 			).toContain(role === "edit" ? "Can edit" : "Can use");
+			expect(
+				container.querySelector("[data-guest-bar-tools] [data-app-theme]"),
+			).not.toBeNull();
 		},
 	);
 

@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { OS_ORGANIZATION_THEME_CACHE_KEY } from "./organization-theme";
-import { followDeviceTheme, setThemePreference } from "./theme";
+import {
+	followDeviceTheme,
+	OS_GUEST_THEME_STORAGE_KEY,
+	setGuestThemeOverride,
+	setThemePreference,
+} from "./theme";
 
 afterEach(() => {
 	setThemePreference("system");
+	setGuestThemeOverride(null);
 	localStorage.removeItem(OS_ORGANIZATION_THEME_CACHE_KEY);
+	sessionStorage.removeItem(OS_GUEST_THEME_STORAGE_KEY);
 	document.documentElement.removeAttribute("style");
 	vi.unstubAllGlobals();
 });
@@ -47,6 +54,25 @@ describe("OS theme contract", () => {
 		expect(root.classList.contains("dark")).toBe(true);
 		expect(root.style.getPropertyValue("--background")).toBe("#030303");
 		expect(root.style.getPropertyValue("color-scheme")).toBe("dark");
+		stop();
+	});
+
+	it("lets a visitor override light/dark in sessionStorage without changing member preferences", () => {
+		setThemePreference("dark");
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: query.includes("dark"),
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+
+		const stop = followDeviceTheme();
+		expect(document.documentElement.dataset.mode).toBe("dark");
+
+		setGuestThemeOverride("light");
+		expect(document.documentElement.dataset.mode).toBe("light");
+		expect(document.documentElement.classList.contains("dark")).toBe(false);
+		expect(sessionStorage.getItem(OS_GUEST_THEME_STORAGE_KEY)).toBe("light");
+		expect(localStorage.getItem("tedix-os-theme")).toBe("dark");
 		stop();
 	});
 });

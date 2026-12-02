@@ -57,6 +57,7 @@ import {
 import { WidgetFrame } from "@/components/widget-frame";
 import { AppRuntimePreview } from "@/components/app-runtime-panel";
 import { KeepAliveSlot } from "@/components/keep-alive";
+import { WorkspaceThemeButton } from "@/components/app-theme-button";
 import { AppTranslateButton } from "@/components/app-translate-button";
 import { appRuntimeSettings } from "@/lib/app-runtime-host";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";
@@ -705,6 +706,7 @@ export function CanvasDocPanel({
 				{isRuntimeApp && effectiveGadgetView === "preview" && (
 					<AppTranslateButton translation={translation} compact />
 				)}
+				{focusMode && <WorkspaceThemeButton compact />}
 				{isRuntimeApp && gadgetDetail.data?.currentRevision && (
 					<WithTooltip label="Version history">
 						<Button

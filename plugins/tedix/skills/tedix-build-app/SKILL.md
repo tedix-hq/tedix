@@ -237,8 +237,8 @@ Before handing off:
 - Write plain copy in the language the organization or workspace uses (never
   assume one) and keep it in `config.settings`; use semantic buttons, visible
   focus and labelled controls.
-- Do not build a language switch: Tedix offers Translate in its own bar when the
-  viewer's language differs. Name the app's language in `settings.locale`, put
+- Do not build a language or light/dark switch: Tedix offers Translate (when the
+  viewer's language differs) and light/dark mode in its own bar. Name the app's language in `settings.locale`, put
   fixed wording for short labels in `settings.glossary.<language>` (original
   text to wording), and mark names, scores and quoted text `translate="no"`.
 - Confirm resets inside the app; sandboxed native `confirm()` dialogs are blocked.

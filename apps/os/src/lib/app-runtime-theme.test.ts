@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { buildAppRuntimeDocument } from "./app-runtime-host";
 import {
+	APP_RUNTIME_COLOR_SCHEME_SCRIPT,
+	APP_RUNTIME_THEME_METHOD,
 	APP_RUNTIME_THEME_PLACEHOLDER,
+	APP_RUNTIME_THEME_STYLE_ID,
 	appRuntimeThemeCss,
 	readAppRuntimeTheme,
 	withAppRuntimeTheme,
@@ -49,5 +52,43 @@ describe("app runtime theme", () => {
 			'<style id="tedix-theme">:root{color-scheme:light;--tedix-bg:red/style',
 		);
 		expect(themed).not.toContain("<script>alert(1)");
+	});
+
+	it("keeps sandboxed matchMedia and prefers-color-scheme rules in sync with host mode", () => {
+		const prevMatchMedia = window.matchMedia;
+		const styleEl = document.createElement("style");
+		styleEl.id = APP_RUNTIME_THEME_STYLE_ID;
+		styleEl.textContent = ":root{color-scheme:light}";
+		const appStyle = document.createElement("style");
+		appStyle.textContent =
+			"@media (prefers-color-scheme: dark) { body { color: white; } }";
+		document.head.append(styleEl, appStyle);
+		try {
+			new Function(APP_RUNTIME_COLOR_SCHEME_SCRIPT)();
+			const darkMql = window.matchMedia("(prefers-color-scheme: dark)");
+			const changes: boolean[] = [];
+			darkMql.addEventListener("change", (ev) => changes.push(ev.matches));
+			expect(darkMql.matches).toBe(false);
+			expect(root.dataset.mode).toBe("light");
+
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: window.parent,
+					data: {
+						jsonrpc: "2.0",
+						method: APP_RUNTIME_THEME_METHOD,
+						params: { css: ":root{color-scheme:dark}", mode: "dark" },
+					},
+				}),
+			);
+			expect(darkMql.matches).toBe(true);
+			expect(root.dataset.mode).toBe("dark");
+			expect(root.classList.contains("dark")).toBe(true);
+			expect(changes).toEqual([true]);
+		} finally {
+			window.matchMedia = prevMatchMedia;
+			styleEl.remove();
+			appStyle.remove();
+		}
 	});
 });

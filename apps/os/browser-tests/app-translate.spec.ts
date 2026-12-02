@@ -115,6 +115,16 @@ try {
 		const width = 1280;
 		const { context, page } = await open("de-DE", width, appPath);
 		await roundTrip(page, `${width}-signed-in`);
+		const themeButton = page.locator(
+			".canvas-workspace-actions [data-app-theme]",
+		);
+		assert.equal(await themeButton.getAttribute("data-app-theme"), "light");
+		await themeButton.click();
+		await page.locator('html[data-mode="dark"]').waitFor();
+		await app(page).locator('html[data-mode="dark"]').waitFor();
+		await themeButton.click();
+		await page.locator('html[data-mode="light"]').waitFor();
+		await app(page).locator('html[data-mode="light"]').waitFor();
 		await context.close();
 	}
 	{
@@ -136,6 +146,14 @@ try {
 		await main.getByRole("heading", { name: "Opportunity cards" }).waitFor();
 
 		await roundTrip(page, `${width}-guest`);
+		const guestTheme = main.locator("[data-guest-bar-tools] [data-app-theme]");
+		assert.equal(await guestTheme.getAttribute("data-app-theme"), "dark");
+		await guestTheme.click();
+		await page.locator('html[data-mode="light"]').waitFor();
+		await app(page).locator('html[data-mode="light"]').waitFor();
+		await guestTheme.click();
+		await page.locator('html[data-mode="dark"]').waitFor();
+		await app(page).locator('html[data-mode="dark"]').waitFor();
 		const layout = await main.evaluate((node) => {
 			const bar = node.querySelector("[data-guest-bar]")!;
 			const frame = node
@@ -181,7 +199,8 @@ try {
 		await context.close();
 	}
 
-	// A viewer who already reads the app's language sees no Translate.
+	// A viewer who already reads the app's language sees no Translate,
+	// while the light/dark toggle stays available.
 	{
 		const { context, page } = await open("en-US", 375, `/guest#token=${token}`);
 		await app(page)
@@ -189,6 +208,7 @@ try {
 			.waitFor();
 		await page.waitForTimeout(500);
 		assert.equal(await page.locator("[data-app-translate]").count(), 0);
+		assert.equal(await page.locator("[data-app-theme]").count(), 1);
 		await context.close();
 	}
 	{

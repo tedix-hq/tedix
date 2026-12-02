@@ -40,6 +40,7 @@ import {
 	projectWorkbook,
 } from "@tedix/api-contract/utils/os-output-content";
 import {
+	APP_RUNTIME_COLOR_SCHEME_SCRIPT,
 	APP_RUNTIME_THEME_METHOD,
 	APP_RUNTIME_THEME_PLACEHOLDER,
 	APP_RUNTIME_THEME_STYLE_ID,
@@ -1224,6 +1225,7 @@ ${APP_RUNTIME_THEME_PLACEHOLDER}
 		report("console",Array.prototype.map.call(arguments,describe).join(" "));
 	};
 })();
+${APP_RUNTIME_COLOR_SCHEME_SCRIPT}
 ${APP_RUNTIME_TRANSLATION_SCRIPT}
 </script>
 <script type="module">

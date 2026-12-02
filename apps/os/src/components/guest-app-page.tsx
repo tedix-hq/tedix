@@ -21,6 +21,7 @@ import {
 	useState,
 } from "react";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
+import { GuestThemeButton } from "@/components/app-theme-button";
 import { AppTranslateButton } from "@/components/app-translate-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -683,6 +684,15 @@ function GuestApp({
 								{t(app.role === "edit" ? "share_can_edit" : "share_can_use")}
 							</Badge>
 							<AppTranslateButton translation={translation} compact />
+							<GuestThemeButton
+								compact
+								labels={{
+									light: t("share_light_mode"),
+									dark: t("share_dark_mode"),
+									switchToLight: t("share_switch_to_light"),
+									switchToDark: t("share_switch_to_dark"),
+								}}
+							/>
 						</div>
 					</header>
 					{(share.share.note || share.share.policyReason) && (

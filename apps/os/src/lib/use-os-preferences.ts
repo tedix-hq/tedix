@@ -16,7 +16,7 @@
 
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { osApi } from "@/lib/api";
 import { applyOsPreferences } from "@/lib/os-presentation";
 import { setOrganizationTheme } from "@/lib/organization-theme";
@@ -26,6 +26,12 @@ import {
 	operationalContextQueryOptions,
 	userPreferencesQueryOptions,
 } from "@/lib/os-query-options";
+import {
+	type OsThemePreference,
+	setThemePreference,
+	subscribeUserThemeChange,
+	useOsTheme,
+} from "@/lib/theme";
 
 export function isRevisionConflict(error: unknown): boolean {
 	return (
@@ -101,15 +107,62 @@ const THEME_CYCLE = {
  * instead of drifting from the row.
  */
 export function useOsDurableTheme() {
+	const queryClient = useQueryClient();
+	const queryOptions = userPreferencesQueryOptions();
 	const { query, save } = useOsPreferences();
+	const { mode } = useOsTheme();
 	const preferences = query.data?.preferences;
+	const inFlight = useRef(false);
+	const queued = useRef<OsUserPreferences | null>(null);
+
+	function persist(next: OsUserPreferences) {
+		if (inFlight.current) {
+			queued.current = next;
+			return;
+		}
+		inFlight.current = true;
+		save.mutate(next, {
+			onSettled: (_result, error) => {
+				inFlight.current = false;
+				const waiting = queued.current;
+				queued.current = null;
+				if (waiting && !error) {
+					applyOsPreferences(waiting);
+					persist(waiting);
+				}
+			},
+		});
+	}
+
+	function persistTheme(theme: OsThemePreference) {
+		const current =
+			queryClient.getQueryData(queryOptions.queryKey)?.preferences ??
+			preferences;
+		if (!current || current.theme === theme) return;
+		const next = { ...current, theme };
+		applyOsPreferences(next);
+		persist(next);
+	}
+
+	useEffect(() => {
+		return subscribeUserThemeChange(persistTheme);
+	});
+
+	const setTheme = (theme: OsThemePreference) => {
+		setThemePreference(theme);
+		persistTheme(theme);
+	};
+
 	return {
+		mode,
 		preference: preferences?.theme ?? "system",
+		setTheme,
+		toggleTheme: () => {
+			setTheme(mode === "dark" ? "light" : "dark");
+		},
 		cycleTheme: () => {
 			if (!preferences) return;
-			const theme = THEME_CYCLE[preferences.theme];
-			applyOsPreferences({ ...preferences, theme });
-			save.mutate({ ...preferences, theme });
+			setTheme(THEME_CYCLE[preferences.theme]);
 		},
 	} as const;
 }

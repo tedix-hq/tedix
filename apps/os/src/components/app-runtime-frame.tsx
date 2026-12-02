@@ -390,16 +390,17 @@ export function AppRuntimeFrame({
 	// restyles the running app without reloading it.
 	useEffect(() => {
 		if (state !== "ready") return;
-		return watchAppRuntimeTheme(() =>
+		return watchAppRuntimeTheme(() => {
+			const theme = readAppRuntimeTheme();
 			container.current?.querySelector("iframe")?.contentWindow?.postMessage(
 				{
 					jsonrpc: "2.0",
 					method: APP_RUNTIME_THEME_METHOD,
-					params: { css: appRuntimeThemeCss(readAppRuntimeTheme()) },
+					params: { css: appRuntimeThemeCss(theme), mode: theme.mode },
 				},
 				window.location.origin,
-			),
-		);
+			);
+		});
 	}, [state]);
 
 	// A new revision replaces the running document in place.

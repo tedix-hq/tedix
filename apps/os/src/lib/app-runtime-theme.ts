@@ -125,3 +125,109 @@ export function watchAppRuntimeTheme(listener: () => void): () => void {
 		observer.disconnect();
 	};
 }
+
+/**
+ * Runs inside the sandboxed app document so apps styled with `@media
+ * (prefers-color-scheme: dark|light)` or `window.matchMedia` follow the host's
+ * chosen light/dark mode too, not just the browser's OS setting.
+ */
+export const APP_RUNTIME_COLOR_SCHEME_SCRIPT = `(function(){
+	var originalMedia=new WeakMap();
+	var darkQuery=/\\(\\s*prefers-color-scheme\\s*:\\s*dark\\s*\\)/gi;
+	var lightQuery=/\\(\\s*prefers-color-scheme\\s*:\\s*light\\s*\\)/gi;
+	var onlyDark=/^\\(\\s*prefers-color-scheme\\s*:\\s*dark\\s*\\)$/i;
+	var onlyLight=/^\\(\\s*prefers-color-scheme\\s*:\\s*light\\s*\\)$/i;
+	var modeListeners=new Set();
+	function readInitialMode(){
+		var el=document.getElementById(${JSON.stringify(APP_RUNTIME_THEME_STYLE_ID)});
+		return el&&/color-scheme\\s*:\\s*dark\\b/i.test(el.textContent||"")?"dark":"light";
+	}
+	var currentMode=readInitialMode();
+	function rewriteMediaText(raw,mode){
+		return raw.split(",").map(function(part){
+			var trimmed=part.trim();
+			if(onlyDark.test(trimmed))return mode==="dark"?"all":"not all";
+			if(onlyLight.test(trimmed))return mode==="light"?"all":"not all";
+			return part
+				.replace(darkQuery,mode==="dark"?"(min-width: 0px)":"(min-width: 9999999px)")
+				.replace(lightQuery,mode==="light"?"(min-width: 0px)":"(min-width: 9999999px)");
+		}).join(", ");
+	}
+	function rewriteRules(rules,mode){
+		if(!rules)return;
+		for(var i=0;i<rules.length;i++){
+			var rule=rules[i];
+			try{
+				if(rule.media&&typeof rule.media.mediaText==="string"){
+					var raw=originalMedia.get(rule);
+					if(raw===undefined){
+						raw=rule.media.mediaText;
+						if(darkQuery.test(raw)||lightQuery.test(raw))originalMedia.set(rule,raw);
+						darkQuery.lastIndex=0;lightQuery.lastIndex=0;
+					}
+					var saved=originalMedia.get(rule);
+					if(saved!==undefined){
+						var next=rewriteMediaText(saved,mode);
+						if(rule.media.mediaText!==next)rule.media.mediaText=next;
+					}
+				}
+				if(rule.cssRules)rewriteRules(rule.cssRules,mode);
+			}catch(e){}
+		}
+	}
+	function syncSheets(){
+		var root=document.documentElement;
+		root.dataset.mode=currentMode;
+		root.classList.toggle("dark",currentMode==="dark");
+		var sheets=document.styleSheets;
+		for(var i=0;i<sheets.length;i++){
+			try{rewriteRules(sheets[i].cssRules,currentMode);}catch(e){}
+		}
+	}
+	var nativeMatchMedia=window.matchMedia?window.matchMedia.bind(window):null;
+	if(nativeMatchMedia){
+		window.matchMedia=function(query){
+			var q=String(query||"").trim();
+			var isDark=onlyDark.test(q),isLight=onlyLight.test(q);
+			if(!isDark&&!isLight)return nativeMatchMedia(query);
+			var listeners=new Set();
+			var mql={
+				get media(){return q;},
+				get matches(){return isDark?currentMode==="dark":currentMode==="light";},
+				onchange:null,
+				addEventListener:function(type,fn){if(type==="change"&&typeof fn==="function")listeners.add(fn);},
+				removeEventListener:function(type,fn){if(type==="change")listeners.delete(fn);},
+				addListener:function(fn){if(typeof fn==="function")listeners.add(fn);},
+				removeListener:function(fn){listeners.delete(fn);},
+				dispatchEvent:function(){return true;}
+			};
+			modeListeners.add(function(){
+				var ev={matches:mql.matches,media:q};
+				if(typeof mql.onchange==="function")try{mql.onchange(ev);}catch(e){}
+				listeners.forEach(function(fn){try{fn(ev);}catch(e){}});
+			});
+			return mql;
+		};
+	}
+	syncSheets();
+	new MutationObserver(function(records){
+		for(var i=0;i<records.length;i++){
+			var added=records[i].addedNodes;
+			for(var j=0;j<added.length;j++){
+				var node=added[j];
+				if(node&&(node.nodeName==="STYLE"||(node.parentNode&&node.parentNode.nodeName==="STYLE"))){syncSheets();return;}
+			}
+		}
+	}).observe(document.documentElement,{childList:true,subtree:true});
+	window.addEventListener("message",function(event){
+		var data=event.data;
+		if(!data||typeof data!=="object"||data.jsonrpc!=="2.0")return;
+		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_THEME_METHOD)}&&data.params){
+			var next=data.params.mode==="dark"?"dark":data.params.mode==="light"?"light":(/color-scheme\\s*:\\s*dark\\b/i.test(String(data.params.css||""))?"dark":"light");
+			var changed=next!==currentMode;
+			currentMode=next;
+			syncSheets();
+			if(changed)modeListeners.forEach(function(fn){fn();});
+		}
+	});
+})();`;

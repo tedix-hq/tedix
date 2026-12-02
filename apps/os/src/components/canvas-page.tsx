@@ -71,6 +71,7 @@ import { useAppDrafts } from "@/components/app-runtime-drafts";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { outputWorkshopKindLabel } from "@/components/output-workshop";
 import { ApprovalNotifications } from "@/components/approval-notifications";
+import { WorkspaceThemeButton } from "@/components/app-theme-button";
 import { ChatOutputLinkContext } from "@/components/chat-markdown";
 import { WorkspaceChat } from "@/components/workspace-chat";
 import {
@@ -2899,6 +2900,7 @@ export function CanvasPage({
 							workspaceId={workspaceId}
 						/>
 						<TransportStatus />
+						<WorkspaceThemeButton iconOnly />
 						{/* The pane toggles on a wide screen, as one group; phones
 					    switch panes from the bottom switcher instead. */}
 						<Toolbar
