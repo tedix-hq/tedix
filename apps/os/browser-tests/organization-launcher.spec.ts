@@ -31,7 +31,7 @@ try {
 			route.fulfill({ status: 404, body: "Missing" }),
 		);
 		await page.goto(`${server.origin}${fixture}?theme=${theme}`);
-		await page.getByRole("heading", { name: "Workspaces" }).waitFor();
+		await page.getByRole("heading", { name: "Organizations" }).waitFor();
 		const row = (name: string) => page.locator("li").filter({ hasText: name });
 		const saved = row("Saved Logo").locator("img");
 		await saved.waitFor();

@@ -537,9 +537,7 @@ export function OrganizationOnboardingForm({
 			onEdit={() => complete.reset()}
 			slugConflictMessage={
 				slugConflict
-					? complete.error instanceof Error
-						? complete.error.message
-						: `${complete.variables?.slug ?? "That organization"}.os.tedix.dev is already taken.`
+					? `${complete.variables?.slug ?? "That organization"}.os.tedix.dev is already taken.`
 					: undefined
 			}
 			provisioningError={complete.error !== null && !slugConflict}

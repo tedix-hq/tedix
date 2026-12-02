@@ -615,7 +615,7 @@ export const completeOsOnboardingContract =
 				if (!available) {
 					throw createError(
 						ErrorCodes.CONFLICT,
-						`Workspace URL "${input.slug}.os.tedix.dev" is already taken`,
+						`Organization URL "${input.slug}.os.tedix.dev" is already taken`,
 					);
 				}
 			}
