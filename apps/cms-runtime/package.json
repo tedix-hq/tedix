@@ -19,9 +19,10 @@
 		"type-check": "bun install --frozen-lockfile --cwd ../cms/templates/tedix && bun run types && tsc --noEmit"
 	},
 	"dependencies": {
-		"@cloudflare/kumo": "2.19.1",
+		"@cloudflare/kumo": "catalog:",
 		"@emdash-cms/cloudflare": "catalog:",
 		"@orpc/client": "catalog:",
+		"@phosphor-icons/react": "catalog:",
 		"@tedix/api-client": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/auth": "workspace:*",

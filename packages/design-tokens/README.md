@@ -11,8 +11,9 @@ tests check widget parity, the stacking ladder, and styling invariants.
 The package has no runtime dependencies and works in Node, Bun, and
 Cloudflare Workers builds.
 
-Consumers: `apps/os` (Kumo CSS), `apps/widget` (typed widget values), and
-`packages/widget-ui` (typed widget bridge and CSS baseline).
+Consumers: `apps/cms-runtime` (public site CSS), `apps/os` (Kumo and feed-deck
+CSS), `apps/widget` (typed widget values), and `packages/widget-ui` (typed
+widget bridge and CSS baseline).
 
 ## Exports
 
