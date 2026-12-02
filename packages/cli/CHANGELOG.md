@@ -3,6 +3,17 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.1 (2026-12-02)
+
+0.42.0 was tagged but not published on its own; everything listed under it ships in this release.
+
+### Patch Changes
+
+- A local runner keeps the same identity when the Mac's hostname or network changes, so moving to another Wi-Fi no longer asks for a new runner approval. When an approval is needed, the message names the organization that must approve it.
+- Usage-limit and retry messages show the full UTC date and time.
+- Landed results that still need verification go to the independent Work Check.
+- A machine run slot is released for a finished Attempt even when its old process ID has been reused.
+
 ## 0.42.0 (2026-12-02)
 
 ### Minor Changes
