@@ -5,6 +5,11 @@ import type * as z from "zod";
 type Activity = Awaited<ReturnType<typeof readAgentScorecardActivity>>;
 type Row = z.infer<typeof GetAgentScorecardResultSchema>["tedis"][number];
 
+const nonNegativeNumber = (value: unknown): number | null =>
+	typeof value === "number" && Number.isFinite(value) && value >= 0
+		? value
+		: null;
+
 export function summarizeTediScorecard(activity: Activity, now: number): Row[] {
 	const rows = new Map<string, Row>(
 		activity.agents.map((agent) => [
@@ -75,7 +80,7 @@ export function summarizeTediScorecard(activity: Activity, now: number): Row[] {
 				charge.tediId ??
 				(charge.runId ? runOwners.get(charge.runId) : null) ??
 				(charge.id ? usageOwners.get(charge.id) : null),
-			known: true,
+			known: nonNegativeNumber(charge.costUsd) !== null,
 		})),
 		...activity.usage
 			.filter((call) => !charged.has(call.id))
@@ -85,17 +90,22 @@ export function summarizeTediScorecard(activity: Activity, now: number): Row[] {
 				known:
 					call.quality === "ok" &&
 					call.basis !== "unknown" &&
-					call.costUsd !== null,
+					nonNegativeNumber(call.costUsd) !== null,
 			})),
 	];
 	const unknownCosts = new Set<string>();
+	const unknownTokens = new Set<string>();
 	for (const call of usage) {
 		const row = call.tediId ? rows.get(call.tediId) : undefined;
 		if (!row) continue;
-		row.tokens = (row.tokens ?? 0) + call.tokens;
-		if (!call.known || call.costUsd === null) unknownCosts.add(row.id);
-		else row.costUsd = (row.costUsd ?? 0) + call.costUsd;
+		const tokens = nonNegativeNumber(call.tokens);
+		if (tokens === null) unknownTokens.add(row.id);
+		else row.tokens = (row.tokens ?? 0) + Math.round(tokens);
+		const costUsd = nonNegativeNumber(call.costUsd);
+		if (!call.known || costUsd === null) unknownCosts.add(row.id);
+		else row.costUsd = (row.costUsd ?? 0) + costUsd;
 	}
+	for (const id of unknownTokens) rows.get(id)!.tokens = null;
 	for (const id of unknownCosts) rows.get(id)!.costUsd = null;
 	return [...rows.values()];
 }

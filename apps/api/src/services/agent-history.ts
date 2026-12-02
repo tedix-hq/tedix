@@ -135,8 +135,9 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 				const started = Date.parse(attempt.startedAt);
 				if (!Number.isFinite(started) || started < since || started > now)
 					continue;
-				const metrics = isRecord(attempt.metadata.runnerMetrics)
-					? attempt.metadata.runnerMetrics
+				const metadata = isRecord(attempt.metadata) ? attempt.metadata : {};
+				const metrics = isRecord(metadata.runnerMetrics)
+					? metadata.runnerMetrics
 					: {};
 				const harness = attempt.externalSessionKey?.split(":")[0];
 				const executor =
@@ -190,14 +191,38 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 				const { row } = group;
 				row.attempts++;
 				group.items.add(attempt.workItemId);
-				if (attempt.outcome === "landed_unverified") row.landedUnverified++;
-				else if (attempt.outcome === "waiting_on_user") row.waitingOnUser++;
-				else if (attempt.outcome) row[attempt.outcome]++;
-				else row.unsettled++;
+				let settledOutcome = true;
+				switch (attempt.outcome) {
+					case "succeeded":
+						row.succeeded++;
+						break;
+					case "landed_unverified":
+						row.landedUnverified++;
+						break;
+					case "waiting_on_user":
+						row.waitingOnUser++;
+						break;
+					case "failed":
+						row.failed++;
+						break;
+					case "cancelled":
+						row.cancelled++;
+						break;
+					case "expired":
+						row.expired++;
+						break;
+					case "rejected":
+						row.rejected++;
+						break;
+					default:
+						row.unsettled++;
+						settledOutcome = false;
+						break;
+				}
 				const finished = attempt.finishedAt
 					? Date.parse(attempt.finishedAt)
 					: NaN;
-				if (attempt.outcome && finished >= started && finished <= now)
+				if (settledOutcome && finished >= started && finished <= now)
 					group.durations.push(finished - started);
 				const cost =
 					number(metrics.estimatedCostUsd) ?? number(attempt.costUsd);
@@ -211,7 +236,7 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 						? group.tokens + input + output
 						: null;
 				const settlement = WorkAttemptSettlementSchema.safeParse(
-					attempt.metadata.settlement,
+					metadata.settlement,
 				).data;
 				// Recovery/verification of old source is not a new landed item.
 				if (

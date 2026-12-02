@@ -24,6 +24,21 @@ import {
 } from "../../schema/work-items";
 import { personalWorkFeedPredicate } from "./personal-feed";
 
+const nullableNumber = (value: unknown): number | null => {
+	if (value === null || value === undefined || value === "") return null;
+	const parsed = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(parsed) ? parsed : null;
+};
+
+const parseJsonValue = (value: unknown): unknown => {
+	if (typeof value !== "string") return value;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return value;
+	}
+};
+
 /** Start-time cohorts, scoped before aggregation; session reports can be overwritten. */
 export async function readAgentScorecardHistory(
 	db: DbQueryClient,
@@ -62,8 +77,8 @@ export async function readAgentScorecardHistory(
 				workKind: work.workKind,
 				riskLevel: work.riskLevel,
 				size: jsonRead(db, work.metadata, ["size"]),
-				tags: jsonRead(db, work.metadata, ["tags"], "json").mapWith((value) =>
-					typeof value === "string" ? JSON.parse(value) : value,
+				tags: jsonRead(db, work.metadata, ["tags"], "json").mapWith(
+					parseJsonValue,
 				),
 				sessionId: sql<string | null>`${sessions.id}`.as(
 					"scorecard_session_id",
@@ -75,19 +90,19 @@ export async function readAgentScorecardHistory(
 					sessions.telemetry,
 					["usage", "input"],
 					"number",
-				),
+				).mapWith(nullableNumber),
 				outputTokens: jsonRead(
 					db,
 					sessions.telemetry,
 					["usage", "output"],
 					"number",
-				),
+				).mapWith(nullableNumber),
 				costUsd: jsonRead(
 					db,
 					sessions.telemetry,
 					["estimatedCostUsd"],
 					"number",
-				),
+				).mapWith(nullableNumber),
 			})
 			.from(attempts)
 			.innerJoin(
@@ -150,9 +165,7 @@ export async function readAgentScorecardHistory(
 					work.metadata,
 					["event", "commits"],
 					"json",
-				).mapWith((value) =>
-					typeof value === "string" ? JSON.parse(value) : value,
-				),
+				).mapWith(parseJsonValue),
 			})
 			.from(work)
 			.where(
@@ -342,13 +355,14 @@ export async function readAgentScorecardActivity(
 					string | null
 				>`${jsonRead(db, charges.metadata, ["runId"])}`.as("scorecard_run_id"),
 				tediId: charges.tediId,
-				tokens:
-					sql<number>`${charges.inputTokens} + ${charges.outputTokens}`.as(
-						"scorecard_tokens",
-					),
-				costUsd: sql<number>`${charges.providerCostMicros} / 1000000.0`.as(
-					"scorecard_cost_usd",
-				),
+				tokens: sql<
+					number | null
+				>`${charges.inputTokens} + ${charges.outputTokens}`
+					.mapWith(nullableNumber)
+					.as("scorecard_tokens"),
+				costUsd: sql<number | null>`${charges.providerCostMicros} / 1000000.0`
+					.mapWith(nullableNumber)
+					.as("scorecard_cost_usd"),
 				quality: charges.providerCostQuality,
 			})
 			.from(charges)
@@ -368,19 +382,19 @@ export async function readAgentScorecardActivity(
 					sessions.telemetry,
 					["usage", "input"],
 					"number",
-				),
+				).mapWith(nullableNumber),
 				outputTokens: jsonRead(
 					db,
 					sessions.telemetry,
 					["usage", "output"],
 					"number",
-				),
+				).mapWith(nullableNumber),
 				costUsd: jsonRead(
 					db,
 					sessions.telemetry,
 					["estimatedCostUsd"],
 					"number",
-				),
+				).mapWith(nullableNumber),
 			})
 			.from(attempts)
 			.innerJoin(

@@ -228,3 +228,72 @@ it("groups the week per agent and task kind with landing, verification, cost and
 		sqlite.close();
 	}
 });
+
+it("ignores clock-skewed negative landing durations across multi-attempt items", () => {
+	const now = Date.parse("2026-11-26T12:00:00.000Z");
+	const at = (minutesAgo: number) =>
+		new Date(now - minutesAgo * 60_000).toISOString();
+	const sha = "c".repeat(40);
+	const weekly = AgentWeeklyScorecardSchema.parse(
+		summarizeAgentWeeklyScorecard(
+			{
+				rows: [
+					{
+						id: "skewed-landed",
+						workItemId: "item-skewed",
+						attemptNumber: 1,
+						executorType: "external_agent",
+						executorId: "agent",
+						externalSessionKey: "codex:skewed",
+						startedAt: at(10),
+						finishedAt: at(20),
+						outcome: "succeeded",
+						metadata: { settlement: { mode: "commit", commitShas: [sha] } },
+						workKind: "coding",
+						riskLevel: "medium",
+						size: "small",
+						tags: ["api"],
+						sessionId: null,
+						telemetryStartedAt: null,
+						model: "model-a",
+						inputTokens: null,
+						outputTokens: null,
+						costUsd: null,
+					},
+					{
+						id: "later-retry",
+						workItemId: "item-skewed",
+						attemptNumber: 2,
+						executorType: "external_agent",
+						executorId: "agent",
+						externalSessionKey: "codex:retry",
+						startedAt: at(30),
+						finishedAt: at(25),
+						outcome: "failed",
+						metadata: {},
+						workKind: "coding",
+						riskLevel: "medium",
+						size: "small",
+						tags: ["api"],
+						sessionId: null,
+						telemetryStartedAt: null,
+						model: "model-a",
+						inputTokens: null,
+						outputTokens: null,
+						costUsd: null,
+					},
+				],
+				observations: [],
+				interactions: [],
+			},
+			now,
+		),
+	);
+	expect(weekly.rows).toHaveLength(1);
+	expect(weekly.rows[0]).toMatchObject({
+		items: 1,
+		attempts: 2,
+		landedItems: 1,
+		medianTimeToLandMs: null,
+	});
+});

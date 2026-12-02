@@ -129,8 +129,9 @@ export function summarizeAgentWeeklyScorecard(
 	for (const attempt of attempts.values()) {
 		const started = Date.parse(attempt.startedAt);
 		if (!Number.isFinite(started) || started < since || started > now) continue;
-		const metrics = isRecord(attempt.metadata.runnerMetrics)
-			? attempt.metadata.runnerMetrics
+		const metadata = isRecord(attempt.metadata) ? attempt.metadata : {};
+		const metrics = isRecord(metadata.runnerMetrics)
+			? metadata.runnerMetrics
 			: {};
 		const harness = attempt.externalSessionKey?.split(":")[0];
 		const executor =
@@ -194,7 +195,7 @@ export function summarizeAgentWeeklyScorecard(
 				? group.tokens + input + output
 				: null;
 		const settlement = WorkAttemptSettlementSchema.safeParse(
-			attempt.metadata.settlement,
+			metadata.settlement,
 		).data;
 		const lands =
 			(attempt.outcome === "succeeded" ||
@@ -213,7 +214,7 @@ export function summarizeAgentWeeklyScorecard(
 			for (const sha of workSettlementCommits(settlement))
 				if (!entry.commits.includes(sha)) entry.commits.push(sha);
 			group.landed.set(attempt.workItemId, entry);
-			if (Number.isFinite(finished) && finished <= now)
+			if (Number.isFinite(finished) && finished >= started && finished <= now)
 				group.landedAt.set(attempt.workItemId, [
 					...(group.landedAt.get(attempt.workItemId) ?? []),
 					finished,
@@ -241,9 +242,9 @@ export function summarizeAgentWeeklyScorecard(
 		const durations = [...group.landed.keys()].flatMap((workItemId) => {
 			const first = group.firstStarted.get(workItemId);
 			const finishes = group.landedAt.get(workItemId);
-			return first !== undefined && finishes?.length
-				? [Math.max(...finishes) - first]
-				: [];
+			if (first === undefined || !finishes?.length) return [];
+			const duration = Math.max(...finishes) - first;
+			return Number.isFinite(duration) && duration >= 0 ? [duration] : [];
 		});
 		durations.sort((a, b) => a - b);
 		if (durations.length) {

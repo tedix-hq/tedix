@@ -204,10 +204,19 @@ export const getAgentScorecardProcedure =
 						? metric.telemetryStartedAt
 						: null,
 				inputTokens:
-					typeof metric.inputTokens === "number" ? metric.inputTokens : null,
+					typeof metric.inputTokens === "number" &&
+					Number.isFinite(metric.inputTokens)
+						? metric.inputTokens
+						: null,
 				outputTokens:
-					typeof metric.outputTokens === "number" ? metric.outputTokens : null,
-				costUsd: typeof metric.costUsd === "number" ? metric.costUsd : null,
+					typeof metric.outputTokens === "number" &&
+					Number.isFinite(metric.outputTokens)
+						? metric.outputTokens
+						: null,
+				costUsd:
+					typeof metric.costUsd === "number" && Number.isFinite(metric.costUsd)
+						? metric.costUsd
+						: null,
 			})),
 		};
 	});
