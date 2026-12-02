@@ -12,6 +12,20 @@ export type InteractionSnapshot = {
 	}[];
 };
 
+/**
+ * What changes when the shared copy of one request changes. Responses are
+ * append-only and receipts change only through an upsert that sets
+ * `updatedAt`, so equal heads mean equal histories.
+ */
+export type InteractionSyncHead = {
+	interaction: WorkInteraction;
+	responseCount: number;
+	/** The response at the highest request version, if any. */
+	latestResponseId: string | null;
+	deliveryCount: number;
+	deliveryUpdatedAt: string | null;
+};
+
 export type CoordinationResponse = {
 	id: string;
 	interactionId: string;
@@ -22,8 +36,40 @@ export type CoordinationResponse = {
 	now: string;
 };
 
-/** Bound on responses (and their receipts) the organization store holds per request. */
-export const PILOT_HISTORY_LIMIT = 100;
+/** Response history page, ordered by (respondedAt, id) like the shared read. */
+export type InteractionHistoryPage = {
+	limit: number;
+	after?: { at: string; id: string };
+};
+
+export type InteractionHistory = {
+	interaction: WorkInteraction;
+	responses: WorkInteractionResponse[];
+	/** Receipts for the responses on this page. */
+	deliveries: WorkInteractionDeliveryRow[];
+};
+
+/** Largest page the organization store returns in one read. */
+export const INTERACTION_HISTORY_PAGE_LIMIT = 201;
+
+/** Same stored response, compared by the fields both stores keep exactly. */
+export function sameCoordinationResponse(
+	a: WorkInteractionResponse,
+	b: WorkInteractionResponse,
+) {
+	return (
+		a.id === b.id &&
+		a.orgId === b.orgId &&
+		a.interactionId === b.interactionId &&
+		a.resolvedRequestVersion === b.resolvedRequestVersion &&
+		a.resolutionFence === b.resolutionFence &&
+		a.responderType === b.responderType &&
+		a.responderId === b.responderId &&
+		a.responseKind === b.responseKind &&
+		a.body === b.body &&
+		Boolean(a.resolvesRequest) === Boolean(b.resolvesRequest)
+	);
+}
 
 /** True when a stored response is an exact retry of this plain update. */
 export function isCoordinationReplay(
@@ -55,25 +101,24 @@ export function isCoordinationPilotRequest(request: WorkInteraction) {
 }
 
 /**
- * A request whose history exceeds PILOT_HISTORY_LIMIT is outside the pilot:
- * read returns null and respond returns `{ outOfScope: true }`, and the caller
- * keeps using the shared store for that request.
+ * The pilot organization's store for coordination requests. Every call first
+ * brings the store level with the shared store (finishing an interrupted
+ * publication, then adopting or restoring history page by page), so history
+ * of any length stays readable. A response returns only after the shared
+ * store holds it and its delivery receipt.
  */
 export interface OrganizationInteractionRuntime {
 	organizationInteractionRead(
 		orgId: string,
 		interactionId: string,
-	): Promise<InteractionSnapshot | null>;
+		page: InteractionHistoryPage,
+	): Promise<InteractionHistory>;
 	organizationInteractionRespond(
 		orgId: string,
 		input: CoordinationResponse,
-	): Promise<
-		| {
-				outOfScope?: false;
-				request: WorkInteraction;
-				response: WorkInteractionResponse;
-				replayed: boolean;
-		  }
-		| { outOfScope: true }
-	>;
+	): Promise<{
+		request: WorkInteraction;
+		response: WorkInteractionResponse;
+		replayed: boolean;
+	}>;
 }

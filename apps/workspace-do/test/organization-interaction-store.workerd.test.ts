@@ -19,10 +19,11 @@ import {
 	workInteractionReplyDrafts,
 } from "@tedix/db/schema/work-factory";
 import {
-	readWorkInteractionSnapshot,
 	cancelWorkInteraction,
-	respondPlainCoordinationUpdate,
+	listWorkInteractionResponses,
+	respondToWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
+import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
 
 const now = "2026-12-01T12:00:00.000Z";
 const orgId = "interaction-pilot";
@@ -57,6 +58,7 @@ const interaction = {
 type StoreMethods = Pick<
 	OrganizationInteractionStore,
 	| "readInteraction"
+	| "readHistory"
 	| "listInteractionIndex"
 	| "restoreInteraction"
 	| "respond"
@@ -80,11 +82,7 @@ function store(owner: string) {
 	) as unknown as StoreStub & DurableObjectStub;
 }
 
-function present<T>(value: T | null | { outOfScope: true }): T {
-	if (value === null || (value as { outOfScope?: boolean }).outOfScope)
-		throw new Error("Expected an in-scope pilot result");
-	return value as T;
-}
+const all = { limit: 201 };
 
 // Assert expected failures inside workerd so its RPC proxy does not report them
 // as unhandled rejections.
@@ -226,11 +224,6 @@ test("commits one response and delivery, replays it, and restores exact tenant h
 	await expect(owner.restoreInteraction(orgId, archived)).resolves.toEqual({
 		replayed: true,
 	});
-	await expectRefused(
-		owner,
-		(object) => object.restoreInteraction(orgId, seed),
-		"overwrite",
-	);
 	await expect(
 		owner.readInteraction(orgId, archived.interaction.id),
 	).resolves.toEqual(archived);
@@ -272,7 +265,7 @@ test("commits one response and delivery, replays it, and restores exact tenant h
 	);
 });
 
-test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors and reconciles cancellation", async () => {
+test("serves shared history of any length, mirrors the local CAS with its receipt, and restores a lost copy", async () => {
 	for (const table of [
 		workItems,
 		workInteractions,
@@ -302,12 +295,30 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 		role: "member",
 		status: "active",
 	});
-	await db.insert(workInteractions).values([
-		{ ...interaction, id: "live-request", projectId: null },
-		{ ...interaction, id: "cancel-race", projectId: null },
-		{ ...interaction, id: "closing", projectId: null },
-	]);
+	for (const id of ["live-request", "cancel-race", "closing", "faulty", "long"])
+		await db
+			.insert(workInteractions)
+			.values({ ...interaction, id, projectId: null });
 	const owner = store(orgId);
+	const shared = async (interactionId: string) => ({
+		responses: await listWorkInteractionResponses(db, {
+			orgId,
+			interactionId,
+			limit: 1000,
+		}),
+		deliveries: (
+			await listWorkInteractionDeliveries(db, { orgId, interactionId })
+		).sort((a, b) => a.responseId.localeCompare(b.responseId)),
+	});
+	const local = async (interactionId: string) => {
+		const history = await owner.pilotRead(orgId, interactionId, all);
+		return {
+			responses: history.responses,
+			deliveries: history.deliveries.sort((a, b) =>
+				a.responseId.localeCompare(b.responseId),
+			),
+		};
+	};
 	const input = {
 		id: "live-response",
 		interactionId: "live-request",
@@ -318,14 +329,15 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 		now,
 	};
 	const [saved, replay] = await Promise.all([
-		owner.pilotRespond(orgId, input).then(present),
-		owner.pilotRespond(orgId, input).then(present),
+		owner.pilotRespond(orgId, input),
+		owner.pilotRespond(orgId, input),
 	]);
 	expect([saved.replayed, replay.replayed].sort()).toEqual([false, true]);
 	expect(saved.response).toEqual(replay.response);
-	expect(await owner.pilotRead(orgId, input.interactionId)).toEqual(
-		await readWorkInteractionSnapshot(db, orgId, input.interactionId),
+	expect(await local(input.interactionId)).toEqual(
+		await shared(input.interactionId),
 	);
+	expect((await shared(input.interactionId)).deliveries).toHaveLength(1);
 	await runInDurableObject(owner, async (instance) => {
 		await expect(
 			(instance as unknown as StoreMethods).pilotRespond(orgId, {
@@ -354,14 +366,14 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 			"pending",
 		);
 	});
-	const recovered = present(await owner.pilotRead(orgId, input.interactionId));
+	const recovered = await owner.pilotRead(orgId, input.interactionId, all);
 	expect(recovered.interaction.version).toBe(3);
-	expect(recovered.children.map((child) => child.response.id)).toEqual([
+	expect(recovered.responses.map((row) => row.id).sort()).toEqual([
 		"live-response",
 		"pending",
 	]);
-	expect(recovered).toEqual(
-		await readWorkInteractionSnapshot(db, orgId, input.interactionId),
+	expect(await local(input.interactionId)).toEqual(
+		await shared(input.interactionId),
 	);
 	await cancelWorkInteraction(db, {
 		orgId,
@@ -371,14 +383,11 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 		now,
 	});
 	expect(
-		present(await owner.pilotRead(orgId, input.interactionId)).interaction,
-	).toMatchObject({
-		status: "cancelled",
-		version: 4,
-	});
+		(await owner.pilotRead(orgId, input.interactionId, all)).interaction,
+	).toMatchObject({ status: "cancelled", version: 4 });
 
 	// A shared cancellation wins before the pending local response is mirrored.
-	await owner.pilotRead(orgId, "cancel-race");
+	await owner.pilotRead(orgId, "cancel-race", all);
 	await runInDurableObject(owner, (instance, state) => {
 		(instance as unknown as StoreMethods).respond(orgId, {
 			...input,
@@ -396,19 +405,62 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 		actor: { type: "user", id: "respondent" },
 		now,
 	});
-	expect(await owner.pilotRead(orgId, "cancel-race")).toMatchObject({
+	expect(await owner.pilotRead(orgId, "cancel-race", all)).toMatchObject({
 		interaction: { status: "cancelled", version: 2 },
-		children: [],
+		responses: [],
 	});
+
+	// A failed receipt write never reports success, on either store. The
+	// response rolls back with it, and an exact retry succeeds once fixed.
+	await env.DB.prepare(
+		"CREATE TRIGGER receipt_fault BEFORE INSERT ON work_interaction_deliveries BEGIN SELECT RAISE(ABORT, 'receipt fault'); END",
+	).run();
+	const faulty = { ...input, id: "faulty-response", interactionId: "faulty" };
+	await expect(
+		respondToWorkInteraction(db, {
+			id: "shared-faulty",
+			orgId,
+			interactionId: "faulty",
+			expectedVersion: 1,
+			responder: { type: "user", id: "respondent" },
+			responseKind: "coordination_update",
+			body: "Ready",
+			resolvesRequest: false,
+			metadata: { delivery: "none" },
+			now,
+		}),
+	).rejects.toThrow("receipt fault");
+	await runInDurableObject(owner, async (instance) => {
+		const object = instance as unknown as StoreMethods;
+		await expect(object.pilotRespond(orgId, faulty)).rejects.toThrow();
+		await expect(object.pilotRespond(orgId, faulty)).rejects.toThrow();
+	});
+	expect(await shared("faulty")).toEqual({ responses: [], deliveries: [] });
+	await env.DB.prepare("DROP TRIGGER receipt_fault").run();
+	const fixed = await owner.pilotRespond(orgId, faulty);
+	expect(fixed.request.version).toBe(2);
+	expect(await shared("faulty")).toMatchObject({
+		responses: [fixed.response],
+		deliveries: [{ responseId: faulty.id }],
+	});
+	// A response saved before receipts shared its batch gets one on retry.
+	await env.DB.prepare(
+		"DELETE FROM work_interaction_deliveries WHERE response_id = ?",
+	)
+		.bind(faulty.id)
+		.run();
+	expect((await owner.pilotRespond(orgId, faulty)).replayed).toBe(true);
+	expect((await shared("faulty")).deliveries).toHaveLength(1);
+
 	const closing = {
 		...input,
 		id: "closed-response",
 		interactionId: "closing",
 		resolvesRequest: true,
 	};
-	const closed = present(await owner.pilotRespond(orgId, closing));
+	const closed = await owner.pilotRespond(orgId, closing);
 	expect(closed.request).toMatchObject({ status: "resolved", version: 2 });
-	expect(present(await owner.pilotRespond(orgId, closing)).response).toEqual(
+	expect((await owner.pilotRespond(orgId, closing)).response).toEqual(
 		closed.response,
 	);
 	// Crash after publication: history remains readable if the author later leaves.
@@ -420,49 +472,93 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 	await env.DB.prepare(
 		"UPDATE organization_members SET status='deactivated'",
 	).run();
+	expect((await owner.pilotRead(orgId, "closing", all)).responses).toEqual([
+		closed.response,
+	]);
+	await env.DB.prepare("UPDATE organization_members SET status='active'").run();
+
+	// History past one adoption page stays readable page by page and writable.
+	const total = 205;
+	for (let version = 1; version <= total; version++)
+		await respondToWorkInteraction(db, {
+			id: `long-${String(version).padStart(3, "0")}`,
+			orgId,
+			interactionId: "long",
+			expectedVersion: version,
+			responder: { type: "user", id: "respondent" },
+			responseKind: "coordination_update",
+			body: `Update ${version}`,
+			resolvesRequest: false,
+			metadata: { delivery: "none" },
+			now,
+		});
+	const first = await owner.pilotRead(orgId, "long", { limit: 101 });
+	expect(first.interaction.version).toBe(total + 1);
+	expect(first.responses).toEqual(
+		await listWorkInteractionResponses(db, {
+			orgId,
+			interactionId: "long",
+			limit: 101,
+		}),
+	);
+	const cursor = first.responses[99]!;
 	expect(
-		present(await owner.pilotRead(orgId, "closing")).children[0]?.response,
-	).toEqual(closed.response);
+		(
+			await owner.pilotRead(orgId, "long", {
+				limit: 101,
+				after: { at: cursor.respondedAt, id: cursor.id },
+			})
+		).responses,
+	).toEqual(
+		await listWorkInteractionResponses(db, {
+			orgId,
+			interactionId: "long",
+			limit: 101,
+			afterRespondedAt: cursor.respondedAt,
+			afterId: cursor.id,
+		}),
+	);
+	const next = await owner.pilotRespond(orgId, {
+		...input,
+		id: "long-next",
+		interactionId: "long",
+		expectedVersion: total + 1,
+	});
+	expect(next.request.version).toBe(total + 2);
+	const longShared = await shared("long");
+	expect(longShared.responses).toHaveLength(total + 1);
+	expect(longShared.deliveries).toHaveLength(total + 1);
+
+	// A lost copy is restored from the shared store on the next call.
+	await runInDurableObject(owner, (_instance, state) => {
+		state.storage.sql.exec("DELETE FROM responses");
+		state.storage.sql.exec("DELETE FROM interactions");
+	});
+	const restoredPage = await owner.pilotRead(orgId, "long", {
+		limit: 201,
+		after: { at: cursor.respondedAt, id: cursor.id },
+	});
+	expect(restoredPage.responses).toEqual(longShared.responses.slice(100, 301));
+	expect(
+		(await owner.readInteraction(orgId, "long"))?.children.every(
+			(child) => child.delivery !== null,
+		),
+	).toBe(true);
+
 	await runInDurableObject(store(otherOrg), async (instance) => {
 		await expect(
-			(instance as unknown as StoreMethods).pilotRead(orgId, "live-request"),
+			(instance as unknown as StoreMethods).pilotRead(
+				orgId,
+				"live-request",
+				all,
+			),
 		).rejects.toThrow("organization mismatch");
-	});
-
-	// A history that outgrows the pilot bound stays readable and writable on
-	// the shared store, with the same response-ID replay.
-	await env.DB.prepare("UPDATE organization_members SET status='active'").run();
-	await db
-		.insert(workInteractions)
-		.values({ ...interaction, id: "long", projectId: null });
-	const update = (version: number) => ({
-		...input,
-		id: `long-${version}`,
-		interactionId: "long",
-		expectedVersion: version,
-	});
-	for (let version = 1; version < 100; version++)
-		await respondPlainCoordinationUpdate(db, orgId, update(version));
-	expect(present(await owner.pilotRespond(orgId, update(100))).replayed).toBe(
-		false,
-	);
-	expect(present(await owner.pilotRead(orgId, "long")).children).toHaveLength(
-		100,
-	);
-	await expect(owner.pilotRespond(orgId, update(101))).resolves.toEqual({
-		outOfScope: true,
-	});
-	const overflow = await respondPlainCoordinationUpdate(db, orgId, update(101));
-	expect(overflow.replayed).toBe(false);
-	await expect(
-		respondPlainCoordinationUpdate(db, orgId, {
-			...update(101),
-			now: "2026-12-01T12:05:00.000Z",
-		}),
-	).resolves.toEqual({ response: overflow.response, replayed: true });
-	await expect(owner.pilotRead(orgId, "long")).resolves.toBeNull();
-	await expect(owner.readInteraction(orgId, "long")).resolves.toBeNull();
-	await expect(owner.pilotRespond(orgId, update(101))).resolves.toEqual({
-		outOfScope: true,
+		await expect(
+			(instance as unknown as StoreMethods).pilotRead(
+				otherOrg,
+				"live-request",
+				all,
+			),
+		).rejects.toThrow("pilot is not enabled");
 	});
 });

@@ -83,6 +83,8 @@
 		"CF_ACCOUNT_HASH": "configured-via-private-overlay",
 		"CF_CMS_SAAS_ZONE_ID": "configured-via-private-overlay",
 		"CF_CMS_SAAS_TARGET_DOMAIN": "configured-via-private-overlay",
+		// The one organization whose coordination requests use its own store. Empty = none.
+		"ORGANIZATION_INTERACTION_PILOT": "",
 	},
 	"d1_databases": [
 		{
@@ -550,6 +552,8 @@
 				"CF_ACCOUNT_HASH": "configured-via-private-overlay",
 				"GRAPH_DB_URI": "configured-via-private-overlay",
 				"GRAPH_DB_USER": "configured-via-private-overlay",
+				// The one organization whose coordination requests use its own store. Empty = none.
+				"ORGANIZATION_INTERACTION_PILOT": "",
 			},
 			"hyperdrive": [
 				{

@@ -102,11 +102,10 @@ import {
 import { prefixedColumns } from "../../utils/select";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
-	isCoordinationReplay,
-	PILOT_HISTORY_LIMIT,
-	type CoordinationResponse,
-	type InteractionSnapshot,
+	sameCoordinationResponse,
+	type InteractionSyncHead,
 } from "../durable-sqlite/organization-interaction-rpc";
+import type { WorkInteractionDeliveryRow } from "./interaction-deliveries";
 import { policyPacks as d1PolicyPacks } from "../../schema/control-plane";
 import {
 	COORDINATION_TTL_DEFAULT_HOURS,
@@ -1150,6 +1149,46 @@ export async function respondToWorkInteraction(
 	try {
 		const [responses] = await db.batch([
 			responseInsert,
+			// A closure that asks for no delivery (`metadata.delivery: "none"`) is
+			// ledgered with the answer as already settled (no channel), so no
+			// client wakes or hands off for it; the overlay reads the marker from
+			// the answer. The receipt commits with the response or not at all.
+			...(metadata.delivery === "none"
+				? [
+						db
+							.insert(workInteractionDeliveries)
+							.select(
+								db
+									.select({
+										orgId: workInteractionResponses.orgId,
+										responseId: workInteractionResponses.id,
+										interactionId: workInteractionResponses.interactionId,
+										deliveredAt: sql<string>`${p.now}`.as("delivered_at"),
+										deliveredVia: sql<string | null>`${null}`.as(
+											"delivered_via",
+										),
+										acknowledgedAt: sql<string | null>`${null}`.as(
+											"acknowledged_at",
+										),
+										handoffTo: sql<string | null>`${null}`.as("handoff_to"),
+										handoffRef: sql<string | null>`${null}`.as("handoff_ref"),
+										updatedAt: sql<string>`${p.now}`.as("updated_at"),
+									})
+									.from(workInteractionResponses)
+									.where(
+										and(
+											eq(workInteractionResponses.orgId, p.orgId),
+											eq(workInteractionResponses.id, p.id),
+											eq(
+												workInteractionResponses.resolutionFence,
+												resolutionFence,
+											),
+										),
+									),
+							)
+							.onConflictDoNothing(),
+					]
+				: []),
 			...(resolvesRequest && isFactsChangedReview(request)
 				? buildSupersededDecisionStatements(
 						db,
@@ -1317,22 +1356,6 @@ export async function respondToWorkInteraction(
 				: `Interaction response was rejected: ${cause}`,
 		);
 	}
-	// A closure that asks for no delivery (`metadata.delivery: "none"`) is
-	// ledgered with the answer as already settled (no channel), so no client
-	// wakes or hands off for it; the overlay reads the marker from the answer.
-	if (metadata.delivery === "none")
-		await db
-			.insert(workInteractionDeliveries)
-			.values({
-				orgId: p.orgId,
-				responseId: response.id,
-				interactionId: response.interactionId,
-				deliveredAt: p.now,
-				deliveredVia: null,
-				acknowledgedAt: null,
-				updatedAt: p.now,
-			})
-			.onConflictDoNothing();
 	if (
 		p.responder.type === "user" &&
 		(resolvesRequest || corrects) &&
@@ -2365,26 +2388,34 @@ export async function restoreExpiredWorkInteraction(
 }
 
 /**
- * A single shared-store snapshot, including children, for owner-store adoption.
- * Returns null when the history exceeds the pilot bound; that request stays on
- * the shared store.
+ * What the organization store compares before it adopts shared changes: the
+ * request row, its response count, and its receipt count and latest change.
  */
-export async function readWorkInteractionSnapshot(
+export async function readWorkInteractionSyncHead(
 	db: DbQueryClient,
 	orgId: string,
 	interactionId: string,
-): Promise<InteractionSnapshot | null> {
+): Promise<InteractionSyncHead | null> {
 	const requests = coreTable(db, d1WorkInteractions);
 	const responses = coreTable(db, d1WorkInteractionResponses);
 	const deliveries = coreTable(db, d1WorkInteractionDeliveries);
-	const [parents, children, receipts] = await db.batch([
+	const [parents, responseTotals, latest, deliveryTotals] = await db.batch([
 		db
 			.select(interactionColumns(db))
 			.from(requests)
 			.where(and(eq(requests.orgId, orgId), eq(requests.id, interactionId)))
 			.limit(1),
 		db
-			.select()
+			.select({ responseCount: sql<number>`count(*)`.as("response_count") })
+			.from(responses)
+			.where(
+				and(
+					eq(responses.orgId, orgId),
+					eq(responses.interactionId, interactionId),
+				),
+			),
+		db
+			.select({ latestResponseId: responses.id })
 			.from(responses)
 			.where(
 				and(
@@ -2392,38 +2423,116 @@ export async function readWorkInteractionSnapshot(
 					eq(responses.interactionId, interactionId),
 				),
 			)
-			.orderBy(responses.resolvedRequestVersion)
-			.limit(PILOT_HISTORY_LIMIT + 1),
+			.orderBy(desc(responses.resolvedRequestVersion))
+			.limit(1),
 		db
-			.select()
+			.select({
+				deliveryCount: sql<number>`count(*)`.as("delivery_count"),
+				deliveryUpdatedAt: sql<string | null>`max(${deliveries.updatedAt})`.as(
+					"delivery_updated_at",
+				),
+			})
 			.from(deliveries)
 			.where(
 				and(
 					eq(deliveries.orgId, orgId),
 					eq(deliveries.interactionId, interactionId),
 				),
-			)
-			.limit(PILOT_HISTORY_LIMIT + 1),
+			),
 	]);
 	const interaction = parents[0];
-	if (!interaction)
-		throw new WorkControlError("NOT_FOUND", "Interaction not found");
-	if (
-		children.length > PILOT_HISTORY_LIMIT ||
-		receipts.length > PILOT_HISTORY_LIMIT
-	)
-		return null;
+	if (!interaction) return null;
 	return {
 		interaction,
-		children: children.map((response) => ({
-			response,
-			delivery:
-				receipts.find((receipt) => receipt.responseId === response.id) ?? null,
-		})),
+		responseCount: Number(responseTotals[0]?.responseCount ?? 0),
+		latestResponseId: latest[0]?.latestResponseId ?? null,
+		deliveryCount: Number(deliveryTotals[0]?.deliveryCount ?? 0),
+		deliveryUpdatedAt: deliveryTotals[0]?.deliveryUpdatedAt ?? null,
 	};
 }
 
-/** Reuses the response insert's version/actor guards and all shared read projections. */
+/** One page of shared responses after a request version, oldest first. */
+export async function listWorkInteractionResponsesByVersion(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		interactionId: string;
+		afterVersion: number;
+		throughVersion: number;
+		limit: number;
+	},
+): Promise<WorkInteractionResponse[]> {
+	const responses = coreTable(db, d1WorkInteractionResponses);
+	return db
+		.select()
+		.from(responses)
+		.where(
+			and(
+				eq(responses.orgId, p.orgId),
+				eq(responses.interactionId, p.interactionId),
+				sql`${responses.resolvedRequestVersion} > ${p.afterVersion}`,
+				sql`${responses.resolvedRequestVersion} <= ${p.throughVersion}`,
+			),
+		)
+		.orderBy(asc(responses.resolvedRequestVersion))
+		.limit(p.limit);
+}
+
+/** One page of shared receipts for a request, by response ID. */
+export async function listWorkInteractionDeliveriesPage(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		interactionId: string;
+		afterResponseId: string;
+		limit: number;
+	},
+): Promise<WorkInteractionDeliveryRow[]> {
+	const deliveries = coreTable(db, d1WorkInteractionDeliveries);
+	return db
+		.select()
+		.from(deliveries)
+		.where(
+			and(
+				eq(deliveries.orgId, p.orgId),
+				eq(deliveries.interactionId, p.interactionId),
+				sql`${deliveries.responseId} > ${p.afterResponseId}`,
+			),
+		)
+		.orderBy(asc(deliveries.responseId))
+		.limit(p.limit);
+}
+
+/** The shared response and its receipt; either may be missing. */
+export async function readWorkInteractionResponseReceipt(
+	db: DbQueryClient,
+	orgId: string,
+	responseId: string,
+) {
+	const responses = coreTable(db, d1WorkInteractionResponses);
+	const deliveries = coreTable(db, d1WorkInteractionDeliveries);
+	const [found, receipts] = await db.batch([
+		db
+			.select()
+			.from(responses)
+			.where(and(eq(responses.orgId, orgId), eq(responses.id, responseId)))
+			.limit(1),
+		db
+			.select()
+			.from(deliveries)
+			.where(
+				and(eq(deliveries.orgId, orgId), eq(deliveries.responseId, responseId)),
+			)
+			.limit(1),
+	]);
+	return { response: found[0] ?? null, delivery: receipts[0] ?? null };
+}
+
+/**
+ * Publish an organization-store response to the shared store. It reuses the
+ * shared insert's version and actor guards, and that insert writes the
+ * receipt in the same batch. Returns only once both rows exist.
+ */
 export async function mirrorCoordinationResponse(
 	db: DbQueryClient,
 	orgId: string,
@@ -2439,18 +2548,29 @@ export async function mirrorCoordinationResponse(
 			"INVALID_TRANSITION",
 			"Invalid pilot response mirror",
 		);
-	const responses = coreTable(db, d1WorkInteractionResponses);
-	const [prior] = await db
-		.select()
-		.from(responses)
-		.where(and(eq(responses.orgId, orgId), eq(responses.id, response.id)))
-		.limit(1);
-	if (prior) {
-		if (stableStringify(prior) !== stableStringify(response))
+	const prior = await readWorkInteractionResponseReceipt(
+		db,
+		orgId,
+		response.id,
+	);
+	if (prior.response) {
+		if (!sameCoordinationResponse(prior.response, response))
 			throw new WorkControlError(
 				"CONFLICT",
 				"Response ID was already used for a different update",
 			);
+		if (prior.delivery) return;
+		// A response from before receipts shared its batch.
+		await db
+			.insert(coreTable(db, d1WorkInteractionDeliveries))
+			.values({
+				orgId,
+				interactionId: response.interactionId,
+				responseId: response.id,
+				deliveredAt: response.respondedAt,
+				updatedAt: response.respondedAt,
+			})
+			.onConflictDoNothing();
 	} else {
 		await respondToWorkInteraction(db, {
 			id: response.id,
@@ -2466,75 +2586,13 @@ export async function mirrorCoordinationResponse(
 			now: response.respondedAt,
 		});
 	}
-	// The response may have committed before a lost delivery-write reply.
-	await db
-		.insert(coreTable(db, d1WorkInteractionDeliveries))
-		.values({
-			orgId,
-			interactionId: response.interactionId,
-			responseId: response.id,
-			deliveredAt: response.respondedAt,
-			updatedAt: response.respondedAt,
-		})
-		.onConflictDoNothing();
-}
-
-/**
- * Shared-store write for a plain coordination update whose request is outside
- * the organization store's bound. Keeps the pilot's response-ID replay.
- */
-export async function respondPlainCoordinationUpdate(
-	db: DbQueryClient,
-	orgId: string,
-	input: CoordinationResponse,
-): Promise<{ response: WorkInteractionResponse; replayed: boolean }> {
-	const responses = coreTable(db, d1WorkInteractionResponses);
-	const replay = async () => {
-		const [prior] = await db
-			.select()
-			.from(responses)
-			.where(and(eq(responses.orgId, orgId), eq(responses.id, input.id)))
-			.limit(1);
-		if (prior && !isCoordinationReplay(prior, input))
-			throw new WorkControlError(
-				"CONFLICT",
-				"Response ID was already used for a different update",
-			);
-		return prior;
-	};
-	const prior = await replay();
-	if (prior) return { response: prior, replayed: true };
-	let response: WorkInteractionResponse;
-	try {
-		response = await respondToWorkInteraction(db, {
-			id: input.id,
-			orgId,
-			interactionId: input.interactionId,
-			expectedVersion: input.expectedVersion,
-			responder: { type: "user", id: input.responderId },
-			responseKind: "coordination_update",
-			body: input.body,
-			resolvesRequest: input.resolvesRequest,
-			metadata: { delivery: "none" },
-			now: input.now,
-		});
-	} catch (error) {
-		// A concurrent retry with the same ID may have won the version check.
-		const winner = await replay();
-		if (winner) return { response: winner, replayed: true };
-		throw error;
-	}
-	await db
-		.insert(coreTable(db, d1WorkInteractionDeliveries))
-		.values({
-			orgId,
-			interactionId: input.interactionId,
-			responseId: response.id,
-			deliveredAt: input.now,
-			updatedAt: input.now,
-		})
-		.onConflictDoNothing();
-	return { response, replayed: false };
+	const published = await readWorkInteractionResponseReceipt(
+		db,
+		orgId,
+		response.id,
+	);
+	if (!published.response || !published.delivery)
+		throw new Error("Interaction response receipt was not saved");
 }
 
 export async function getWorkInteraction(

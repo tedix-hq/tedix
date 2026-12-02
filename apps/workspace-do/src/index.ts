@@ -65,6 +65,7 @@ import {
 import { personChatsName, type PersonChatsOwner } from "./person-chats";
 import type {
 	CoordinationResponse,
+	InteractionHistoryPage,
 	OrganizationInteractionRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { AgentRunReport } from "./run-report";
@@ -139,8 +140,12 @@ export class InternalEntrypoint
 		};
 	}
 
-	organizationInteractionRead(orgId: string, interactionId: string) {
-		return this.#interactionStore(orgId).pilotRead(orgId, interactionId);
+	organizationInteractionRead(
+		orgId: string,
+		interactionId: string,
+		page: InteractionHistoryPage,
+	) {
+		return this.#interactionStore(orgId).pilotRead(orgId, interactionId, page);
 	}
 
 	organizationInteractionRespond(orgId: string, input: CoordinationResponse) {

@@ -85,7 +85,6 @@ import {
 	listWorkInteractionInbox,
 	listWorkInteractionInboxEnrichment,
 	listWorkInteractionResponses,
-	respondPlainCoordinationUpdate,
 	respondToWorkInteraction,
 	sweepSupersededSupportDraftInteractions,
 } from "@tedix/db/queries/work-items/interactions";
@@ -883,13 +882,10 @@ const respondProcedure = writeOs.respond.handler(async ({ input, context }) => {
 					ErrorCodes.FORBIDDEN,
 					"Responder is not the request target",
 				);
-			if (!input.responseId)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"The organization-store pilot requires a responseId; reuse it when retrying the same update",
-				);
 			const update = {
-				id: input.responseId,
+				// Without a client ID the update still saves; only a client that
+				// reuses its ID can replay a retry.
+				id: input.responseId ?? crypto.randomUUID(),
 				interactionId: input.requestId,
 				expectedVersion: input.expectedRequestVersion,
 				responderId: responder.id,
@@ -902,32 +898,14 @@ const respondProcedure = writeOs.respond.handler(async ({ input, context }) => {
 				.catch((error: unknown) => {
 					if (
 						error instanceof Error &&
-						/version check|already used|history exceeds/.test(error.message)
+						/version check|already used/.test(error.message)
 					)
 						throw createError(ErrorCodes.CONFLICT, error.message);
 					throw error;
 				});
-			if (!result.outOfScope)
-				return {
-					request: requestOutput(result.request),
-					response: responseOutput(result.response),
-				};
-			// The history outgrew the organization store; keep the same replay
-			// contract on the shared store.
-			const shared = await respondPlainCoordinationUpdate(
-				context.db,
-				orgId,
-				update,
-			);
-			const request = await getWorkInteraction(context.db, {
-				orgId,
-				interactionId: input.requestId,
-			});
-			if (!request)
-				throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
 			return {
-				request: requestOutput(request),
-				response: responseOutput(shared.response),
+				request: requestOutput(result.request),
+				response: responseOutput(result.response),
 			};
 		}
 		if (input.responseId)
@@ -1434,30 +1412,17 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 			);
 		}
 		const pilot = organizationInteractionPilot(context.env, request);
-		const snapshot = pilot
-			? await pilot.organizationInteractionRead(orgId, request.id)
+		const history = pilot
+			? await pilot.organizationInteractionRead(orgId, request.id, {
+					limit: input.responseLimit + 1,
+					after: input.responseCursor,
+				})
 			: null;
-		if (snapshot) request = snapshot.interaction;
+		if (history) request = history.interaction;
 		const [rows, latestDraft, attention, deliveries, presentations] =
 			await Promise.all([
-				snapshot
-					? Promise.resolve(
-							snapshot.children
-								.map((child) => child.response)
-								.filter(
-									(row) =>
-										!input.responseCursor ||
-										row.respondedAt > input.responseCursor.at ||
-										(row.respondedAt === input.responseCursor.at &&
-											row.id > input.responseCursor.id),
-								)
-								.sort(
-									(a, b) =>
-										a.respondedAt.localeCompare(b.respondedAt) ||
-										a.id.localeCompare(b.id),
-								)
-								.slice(0, input.responseLimit + 1),
-						)
+				history
+					? Promise.resolve(history.responses)
 					: listWorkInteractionResponses(context.db, {
 							orgId,
 							interactionId: request.id,
@@ -1470,12 +1435,8 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 					orgId,
 					interactionId: request.id,
 				}),
-				snapshot
-					? Promise.resolve(
-							snapshot.children.flatMap((child) =>
-								child.delivery ? [child.delivery] : [],
-							),
-						)
+				history
+					? Promise.resolve(history.deliveries)
 					: request.status === "resolved"
 						? listWorkInteractionDeliveries(context.db, {
 								orgId,

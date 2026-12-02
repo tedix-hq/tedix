@@ -89,6 +89,10 @@ import { reviewWorkInteraction } from "./interaction-reviews";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
 	createWorkInteraction,
+	listWorkInteractionDeliveriesPage,
+	listWorkInteractionResponsesByVersion,
+	readWorkInteractionResponseReceipt,
+	readWorkInteractionSyncHead,
 	respondToWorkInteraction,
 } from "./interactions";
 import { decisionEdges } from "../../schema/decision-graph";
@@ -1137,6 +1141,73 @@ for (const store of ["d1", "postgres"] as const)
 					.from(outbox)
 					.where(eq(outbox.sourceId, reply.id)),
 			).toEqual([{ sourceId: reply.id }]);
+		});
+
+		it("commits a no-delivery receipt with its response and pages organization-store sync reads", async () => {
+			await createWorkInteraction(db, {
+				id: "synced",
+				orgId: "orchard",
+				workItemId: "source",
+				kind: "coordination",
+				subject: "Harvest progress",
+				prompt: "Report progress",
+				creator: { type: "tedi", id: "gardener" },
+				targetType: "user",
+				targetId: "someone",
+				now: at,
+			});
+			for (const version of [1, 2, 3])
+				await respondToWorkInteraction(db, {
+					id: `synced-${version}`,
+					orgId: "orchard",
+					interactionId: "synced",
+					expectedVersion: version,
+					responder: { type: "user", id: "someone" },
+					responseKind: "coordination_update",
+					body: `Update ${version}`,
+					resolvesRequest: false,
+					metadata: { delivery: "none" },
+					now: `2026-11-25T13:0${version}:00.000Z`,
+				});
+			expect(
+				await readWorkInteractionSyncHead(db, "orchard", "synced"),
+			).toMatchObject({
+				interaction: { id: "synced", version: 4 },
+				responseCount: 3,
+				latestResponseId: "synced-3",
+				deliveryCount: 3,
+				deliveryUpdatedAt: "2026-11-25T13:03:00.000Z",
+			});
+			expect(
+				await readWorkInteractionSyncHead(db, "elsewhere", "synced"),
+			).toBeNull();
+			expect(
+				(
+					await listWorkInteractionResponsesByVersion(db, {
+						orgId: "orchard",
+						interactionId: "synced",
+						afterVersion: 2,
+						throughVersion: 3,
+						limit: 5,
+					})
+				).map((row) => row.id),
+			).toEqual(["synced-2"]);
+			expect(
+				(
+					await listWorkInteractionDeliveriesPage(db, {
+						orgId: "orchard",
+						interactionId: "synced",
+						afterResponseId: "synced-1",
+						limit: 1,
+					})
+				).map((row) => row.responseId),
+			).toEqual(["synced-2"]);
+			expect(
+				await readWorkInteractionResponseReceipt(db, "orchard", "synced-3"),
+			).toMatchObject({
+				response: { id: "synced-3", body: "Update 3" },
+				delivery: { responseId: "synced-3", deliveredVia: null },
+			});
 		});
 
 		it("reads Attention aggregates, boolean JSON and project briefs with tenant boundaries", async () => {

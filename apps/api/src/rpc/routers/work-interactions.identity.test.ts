@@ -37,7 +37,8 @@ import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
 import type { OrganizationInteractionRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import {
-	readWorkInteractionSnapshot,
+	getWorkInteraction,
+	listWorkInteractionResponses,
 	respondToWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
 
@@ -852,31 +853,35 @@ describe("Work interaction canonical actor projections", () => {
 					responseKind: "coordination_update",
 					metadata: { delivery: "none" },
 				});
-				const snapshot = await readWorkInteractionSnapshot(
-					db,
+				const request = await getWorkInteraction(db, {
 					orgId,
-					input.interactionId,
-				);
-				if (!snapshot) throw new Error("Expected an in-scope snapshot");
-				return { request: snapshot.interaction, response, replayed: false };
+					interactionId: input.interactionId,
+				});
+				if (!request) throw new Error("Expected the request");
+				return { request, response, replayed: false };
 			});
 		const read: OrganizationInteractionRuntime["organizationInteractionRead"] =
-			vi.fn(async (orgId, id) => {
-				const snapshot = await readWorkInteractionSnapshot(
-					createDbClient(createD1Facade(sqlite)),
+			vi.fn(async (orgId, id, page) => {
+				const db = createDbClient(createD1Facade(sqlite));
+				const request = await getWorkInteraction(db, {
 					orgId,
-					id,
-				);
-				if (!snapshot) throw new Error("Expected an in-scope snapshot");
+					interactionId: id,
+				});
+				if (!request) throw new Error("Expected the request");
+				const responses = await listWorkInteractionResponses(db, {
+					orgId,
+					interactionId: id,
+					limit: page.limit,
+					afterRespondedAt: page.after?.at,
+					afterId: page.after?.id,
+				});
 				return {
-					...snapshot,
-					children: snapshot.children.map((child) => ({
-						...child,
-						response: {
-							...child.response,
-							body: "History served by organization store",
-						},
+					interaction: request,
+					responses: responses.map((row) => ({
+						...row,
+						body: "History served by organization store",
 					})),
+					deliveries: [],
 				};
 			});
 		const { owner, target, other, sqlite } = fixture(undefined, true, {
@@ -903,10 +908,19 @@ describe("Work interaction canonical actor projections", () => {
 			code: "FORBIDDEN",
 		});
 		expect(respond).not.toHaveBeenCalled();
-		await expect(
-			target.respond({ ...input, responseId: undefined }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect((await target.respond(input)).response.id).toBe(input.responseId);
+		// Clients that send no responseId keep working; the server picks one.
+		const unnamed = await target.respond({
+			...input,
+			expectedRequestVersion: 2,
+			responseId: undefined,
+			body: "Still going",
+		});
+		expect(unnamed.response.id).not.toBe(input.responseId);
+		expect(respond).toHaveBeenLastCalledWith(
+			ORG_ID,
+			expect.objectContaining({ id: unnamed.response.id, expectedVersion: 2 }),
+		);
 		expect(respond).toHaveBeenCalledWith(
 			ORG_ID,
 			expect.objectContaining({
@@ -918,26 +932,10 @@ describe("Work interaction canonical actor projections", () => {
 		expect(
 			(await target.get({ requestId: request.id })).responses.data[0]?.body,
 		).toBe("History served by organization store");
-		expect(read).toHaveBeenCalledWith(ORG_ID, request.id);
-
-		// A history past the pilot bound keeps using the shared store.
-		vi.mocked(respond).mockResolvedValueOnce({ outOfScope: true });
-		vi.mocked(read).mockResolvedValueOnce(null);
-		const overflow = {
-			...input,
-			expectedRequestVersion: 2,
-			responseId: "00000000-0000-4000-8000-000000000098",
-			body: "Still going",
-		};
-		expect((await target.respond(overflow)).response).toMatchObject({
-			id: overflow.responseId,
-			body: "Still going",
+		expect(read).toHaveBeenCalledWith(ORG_ID, request.id, {
+			limit: 51,
+			after: undefined,
 		});
-		expect(
-			(await target.get({ requestId: request.id })).responses.data.map(
-				(row) => row.body,
-			),
-		).toEqual(["Ready", "Still going"]);
 	});
 
 	it("publishes saved answers only, suppressing coordination and denied writes", async () => {

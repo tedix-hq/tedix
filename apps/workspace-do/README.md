@@ -333,26 +333,30 @@ must advance the WorkspaceDO version and supply the corresponding migration.
 
 The internal service routes plain coordination updates to one organization's
 SQLite store when both API and workspace runtime set
-`ORGANIZATION_INTERACTION_PILOT` to that organization. Install the
+`ORGANIZATION_INTERACTION_PILOT` to that organization. This config declares the
 `ORGANIZATION_INTERACTIONS` binding to `OrganizationInteractionStore` and its
-SQLite class migration before enabling the selector. Production configuration
-and deployment belong to the private ops release.
+v3 SQLite class migration; the selector is empty here. The production value and
+deployment belong to the private ops release.
 
 The pilot covers user-targeted coordination requests with empty request metadata
 (including the API's null `blockerRouting` and `internalRouting` markers).
-Send `coordination_update` with `metadata: { delivery: "none" }`, no artifact,
-and a client-generated `responseId`. Retry with the same ID and payload.
-Other updates retain their existing shared-store path; they cannot use this key.
-Authenticated detail reads use the organization store for this request family.
+Send `coordination_update` with `metadata: { delivery: "none" }` and no
+artifact. Send a client-generated `responseId` and reuse it with the same
+payload when retrying; without one the API picks an ID and a retry is a new
+update. Other updates keep their shared-store path and cannot use this key.
+Authenticated detail reads page this request family from the organization store.
 
-The first operation restores the request and its response/delivery history from
-a consistent shared snapshot, bounded to 100 responses. A request whose history
-would exceed that bound leaves the pilot: the store drops its copy, detail reads
-page the shared history, and plain updates write to the shared store with the
-same `responseId` replay. A local response CAS
-records a pending mirror, then publishes through the shared response version
-and membership guards before returning success. The next operation recovers an
-interrupted mirror. Shared cancellation, expiry, or another response wins if it
-advances the shared version first; unpublished local responses are discarded.
-Shared inbox and organization views therefore retain the same response rows.
-Reads reconcile shared lifecycle changes before returning local history.
+Every call first brings the copy level with the shared store. It finishes an
+interrupted publication, then compares the request row, response count, latest
+response and receipt state. New responses are appended and changed receipts
+refreshed, read in pages of 200; a missing or diverged copy is restored from
+the shared store the same way. History has no length limit.
+
+A local response CAS records a pending mirror, then publishes through the shared
+response version and membership guards. The shared insert writes the delivery
+receipt in the same batch, so a response never commits without it. The store
+returns success only after reading both rows back from the shared store; an
+exact retry also writes a receipt missing from older history. Shared
+cancellation, expiry, or another response wins if it advances the shared version
+first; unpublished local responses are discarded. Shared inbox and organization
+views therefore keep the same response rows.
