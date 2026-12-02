@@ -382,6 +382,59 @@ export async function exportHistory(params: {
 	};
 }
 
+/** Read-only D1 REST reads that wait out 429/503 and refuse any write. */
+export function d1RestReader(target: {
+	accountId: string;
+	apiToken: string;
+	databaseId: string;
+	binding: string;
+	caller: string;
+}): HistoryRead {
+	const { binding, ...request } = target;
+	return async (sql, params) => {
+		// The D1 REST API answers bursts with 429; the export's back-to-back
+		// scans hit it after a few pages (21 Nov 2026). Wait and resend.
+		let response = await remoteD1QueryRest({ ...request, sql, params });
+		for (const waitMs of [1_000, 2_000, 5_000, 10_000, 20_000, 30_000]) {
+			if (response.status !== 429 && response.status !== 503) break;
+			await Bun.sleep(waitMs);
+			response = await remoteD1QueryRest({ ...request, sql, params });
+		}
+		const result = response.result as {
+			success: boolean;
+			results: HistoryRow[];
+			meta?: { rows_written?: number };
+		}[];
+		if (
+			!response.ok ||
+			!Array.isArray(result) ||
+			result.length !== 1 ||
+			result[0]?.success !== true ||
+			!Array.isArray(result[0].results) ||
+			result[0].meta?.rows_written
+		)
+			throw new Error(
+				`History read failed for ${binding} (${response.status})`,
+			);
+		return result[0].results;
+	};
+}
+
+/** Parse a binding-to-database-UUID map such as HISTORY_D1_DATABASES. */
+export function parseD1Targets(name: string, value: string) {
+	const targets = JSON.parse(value) as Record<string, string>;
+	if (
+		!targets ||
+		Array.isArray(targets) ||
+		Object.values(targets).some(
+			(id) => typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id),
+		) ||
+		new Set(Object.values(targets)).size !== Object.keys(targets).length
+	)
+		throw new Error(`${name} must map distinct bindings to database UUIDs`);
+	return targets;
+}
+
 function required(name: string): string {
 	const value = process.env[name];
 	if (!value) throw new Error(`Set ${name} from the authorized installation`);
@@ -407,66 +460,21 @@ async function main() {
 	if (!/^[a-f0-9]{32}$/.test(accountId))
 		throw new Error("Invalid Cloudflare account ID");
 	const apiToken = required("CLOUDFLARE_API_TOKEN");
-	const targets = JSON.parse(required("HISTORY_D1_DATABASES")) as Record<
-		string,
-		string
-	>;
-	if (
-		!targets ||
-		Array.isArray(targets) ||
-		Object.values(targets).some(
-			(id) => typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id),
-		) ||
-		new Set(Object.values(targets)).size !== Object.keys(targets).length
-	)
-		throw new Error(
-			"HISTORY_D1_DATABASES must map distinct bindings to database UUIDs",
-		);
+	const targets = parseD1Targets(
+		"HISTORY_D1_DATABASES",
+		required("HISTORY_D1_DATABASES"),
+	);
 	const stores = Object.entries(targets)
 		.sort(([a], [b]) => (a === "DB" ? -1 : b === "DB" ? 1 : a.localeCompare(b)))
 		.map(([binding, databaseId]) => ({
 			binding,
-			read: async (sql: string, params: (string | number | null)[]) => {
-				// The D1 REST API answers bursts with 429; the export's back-to-back
-				// scans hit it after a few pages (21 Nov 2026). Wait and resend.
-				let response = await remoteD1QueryRest({
-					accountId,
-					apiToken,
-					databaseId,
-					sql,
-					params,
-					caller: "scripts/db/history-export.ts",
-				});
-				for (const waitMs of [1_000, 2_000, 5_000, 10_000, 20_000, 30_000]) {
-					if (response.status !== 429 && response.status !== 503) break;
-					await Bun.sleep(waitMs);
-					response = await remoteD1QueryRest({
-						accountId,
-						apiToken,
-						databaseId,
-						sql,
-						params,
-						caller: "scripts/db/history-export.ts",
-					});
-				}
-				const result = response.result as {
-					success: boolean;
-					results: HistoryRow[];
-					meta?: { rows_written?: number };
-				}[];
-				if (
-					!response.ok ||
-					!Array.isArray(result) ||
-					result.length !== 1 ||
-					result[0]?.success !== true ||
-					!Array.isArray(result[0].results) ||
-					result[0].meta?.rows_written
-				)
-					throw new Error(
-						`History read failed for ${binding} (${response.status})`,
-					);
-				return result[0].results;
-			},
+			read: d1RestReader({
+				accountId,
+				apiToken,
+				databaseId,
+				binding,
+				caller: "scripts/db/history-export.ts",
+			}),
 		}));
 	// The jurisdiction endpoint refuses buckets outside EU; no global fallback.
 	const client = new S3Client({

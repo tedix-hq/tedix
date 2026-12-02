@@ -1,4 +1,6 @@
 -- Run in DuckDB from the root of a private mirror of the EU lake.
+-- Archive and logs-database copies of one row both land in the lake; the
+-- DISTINCT and count(DISTINCT) below collapse identical copies.
 SET TimeZone = 'UTC';
 
 CREATE TEMP VIEW lake_cost_rows AS
@@ -29,7 +31,7 @@ WHERE tedi_id IS NOT NULL
 GROUP BY org_id, tedi_id, model
 ORDER BY org_id, tedi_id, model;
 
--- A separate upstream feed must provide authoritative Work completion events.
+-- work_events reach the lake only through the paced main-D1 export (source_store = 'DB').
 SELECT archive_owner AS org_id,
     date_trunc('week', occurred_at::TIMESTAMPTZ)::DATE AS week_start,
     count(DISTINCT work_item_id) AS completed_work_items

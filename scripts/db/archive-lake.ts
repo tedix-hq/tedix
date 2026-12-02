@@ -13,16 +13,25 @@ import {
 import {
 	archiveKeys,
 	createHistoryBucket,
+	d1RestReader,
 	decodeArchiveRows,
 	type HistoryBucket,
+	parseD1Targets,
 	rowTime,
 	sha256,
 } from "./history-export";
+import {
+	EXPORT_PREFIX,
+	exportD1ToLake,
+	type ExportStore,
+} from "./archive-lake-export";
 
 const LAKE = "lake/v1";
 const commonColumns: ParquetColumnSpec[] = [
 	{ name: "id", type: "string" },
 	{ name: "archive_owner", type: "string" },
+	// "d1-archive", or the D1 binding a paced export read the row from.
+	{ name: "source_store", type: "string" },
 	{ name: "__rowid", type: "int64" },
 	{ name: "raw_json", type: "string" },
 ];
@@ -72,8 +81,8 @@ interface ChunkReceipt {
 }
 
 type Source = Pick<HistoryBucket, "get" | "list">;
-type Destination = Pick<HistoryBucket, "get" | "put"> & {
-	receipt(key: string): Promise<ChunkReceipt | null>;
+type Destination = Pick<HistoryBucket, "get" | "put" | "list"> & {
+	readJson<T>(key: string): Promise<T | null>;
 };
 
 function rowId(row: HistoryRow): number {
@@ -90,7 +99,17 @@ async function convertChunk(
 	sourceKey: string,
 ): Promise<ChunkReceipt> {
 	const table = HISTORY_TABLES.find((entry) => entry.table === tableName)!;
-	const [, , , encodedOwner, chunkDay] = sourceKey.split("/");
+	const parts = sourceKey.split("/");
+	const [encodedOwner, chunkDay] = parts.slice(-3);
+	const prefix = parts.slice(0, -3).join("/");
+	const store =
+		prefix === `d1-archive/v1/${tableName}`
+			? "d1-archive"
+			: prefix.startsWith(`${EXPORT_PREFIX}/${tableName}/`)
+				? prefix.slice(`${EXPORT_PREFIX}/${tableName}/`.length)
+				: null;
+	if (!store || !/^(d1-archive|DB|LOGS_DB(_\d+)?)$/.test(store))
+		throw new Error(`Unexpected lake source key: ${sourceKey}`);
 	const owner = decodeURIComponent(encodedOwner!);
 	const input = await source.get(sourceKey);
 	const sourceSha256 = sha256(input);
@@ -104,17 +123,16 @@ async function convertChunk(
 		!last ||
 		!owner ||
 		sourceKey !==
-			`d1-archive/v1/${tableName}/${encodeURIComponent(owner)}/${chunkDay}/${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}-${sourceSha256}.ndjson.gz`
+			`${prefix}/${encodeURIComponent(owner)}/${chunkDay}/${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}-${sourceSha256}.ndjson.gz`
 	)
 		throw new Error(`Invalid archive chunk key or endpoint IDs: ${sourceKey}`);
 
 	const days = new Map<string, HistoryRow[]>();
 	const rowids = new Set<number>();
 	for (const row of rows) {
-		// The retention writer uses this archive owner for unattributed calls.
-		const rowOwner =
-			row[table.owner] ??
-			(tableName === "tedi_call_costs" ? "_platform" : null);
+		// Both writers file rows with no owner value under this archive owner.
+		const value = row[table.owner];
+		const rowOwner = typeof value === "string" && value ? value : "_platform";
 		if (!table.indirect && rowOwner !== owner)
 			throw new Error(`Archive tenant mismatch: ${sourceKey}`);
 		const id = rowId(row);
@@ -155,6 +173,7 @@ async function convertChunk(
 				...values,
 				id: String(row.id),
 				archive_owner: owner,
+				source_store: store,
 				__rowid: rowId(row),
 				raw_json: JSON.stringify(row),
 			};
@@ -193,20 +212,35 @@ async function convertChunk(
 	return { sourceKey, sourceSha256, partitions };
 }
 
+/**
+ * Convert archive chunks from the EU archive bucket and paced-export chunks
+ * already in the lake bucket. Day totals are kept per source store, so
+ * archive and logs copies of one row are counted against their own source.
+ */
 export async function exportArchiveLake(
-	source: Source,
+	archive: Source,
 	destination: Destination,
 ) {
 	const totals = [];
 	for (const table of tables) {
 		const days = new Map<
 			string,
-			{ day: string; archiveRows: number; parquetRows: number }
+			{ day: string; store: string; archiveRows: number; parquetRows: number }
 		>();
 		let sourceObjects = 0;
-		for await (const key of archiveKeys(source, `d1-archive/v1/${table}/`)) {
+		const keys = [
+			...(await Array.fromAsync(
+				archiveKeys(archive, `d1-archive/v1/${table}/`),
+				(key) => ({ key, source: archive }),
+			)),
+			...(await Array.fromAsync(
+				archiveKeys(destination, `${EXPORT_PREFIX}/${table}/`),
+				(key) => ({ key, source: destination as Source }),
+			)),
+		];
+		for (const { key, source } of keys) {
 			const receiptKey = `${LAKE}/_sources/${table}/${sha256(utf8.encode(key))}.json`;
-			let receipt = await destination.receipt(receiptKey);
+			let receipt = await destination.readJson<ChunkReceipt>(receiptKey);
 			if (!receipt) {
 				receipt = await convertChunk(source, destination, table, key);
 				await destination.put(receiptKey, utf8.encode(JSON.stringify(receipt)));
@@ -219,21 +253,28 @@ export async function exportArchiveLake(
 			)
 				throw new Error(`Invalid lake source receipt: ${receiptKey}`);
 			sourceObjects++;
+			const store = key.startsWith("d1-archive/")
+				? "d1-archive"
+				: key.split("/")[3]!;
 			for (const part of receipt.partitions) {
-				const day = days.get(part.day) ?? {
+				const id = `${part.day}/${store}`;
+				const day = days.get(id) ?? {
 					day: part.day,
+					store,
 					archiveRows: 0,
 					parquetRows: 0,
 				};
 				day.archiveRows += part.archiveRows;
 				day.parquetRows += part.parquetRows;
-				days.set(part.day, day);
+				days.set(id, day);
 			}
 		}
 		totals.push({
 			table,
 			sourceObjects,
-			days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
+			days: [...days.values()].sort(
+				(a, b) => a.day.localeCompare(b.day) || a.store.localeCompare(b.store),
+			),
 		});
 	}
 	return totals;
@@ -269,16 +310,53 @@ async function main() {
 		secretAccessKey: required("LAKE_PARQUET_SECRET_ACCESS_KEY"),
 	});
 	const bucket = createHistoryBucket(destination);
-	const tables = await exportArchiveLake(createHistoryBucket(source), {
+	const lakeBucket = {
 		...bucket,
-		receipt: async (key) => {
+		readJson: async <T>(key: string) => {
 			const file = destination.file(key);
-			return (await file.exists())
-				? ((await file.json()) as ChunkReceipt)
-				: null;
+			return (await file.exists()) ? ((await file.json()) as T) : null;
 		},
-	});
-	const manifest = { completedAt: new Date().toISOString(), tables };
+	};
+	// Optional: without D1 targets the run converts archive chunks only.
+	const d1 = process.env.LAKE_EXPORT_D1_DATABASES;
+	let exports = null;
+	if (d1) {
+		const apiToken = required("LAKE_EXPORT_D1_API_TOKEN");
+		const targets = parseD1Targets("LAKE_EXPORT_D1_DATABASES", d1);
+		const store = (binding: string): ExportStore => ({
+			binding,
+			read: d1RestReader({
+				accountId: account,
+				apiToken,
+				databaseId: targets[binding]!,
+				binding,
+				caller: "scripts/db/archive-lake.ts",
+			}),
+		});
+		if (!targets.DB || !targets.LOGS_DB)
+			throw new Error("LAKE_EXPORT_D1_DATABASES needs DB and LOGS_DB");
+		const maxPages = Number(process.env.LAKE_EXPORT_MAX_PAGES ?? 2000);
+		if (!Number.isSafeInteger(maxPages) || maxPages < 1)
+			throw new Error("LAKE_EXPORT_MAX_PAGES must be a positive integer");
+		exports = await exportD1ToLake({
+			main: store("DB"),
+			logs: Object.keys(targets)
+				.filter((binding) => binding !== "DB")
+				.sort()
+				.map(store),
+			bucket: lakeBucket,
+			maxPages,
+		});
+	}
+	const tables = await exportArchiveLake(
+		createHistoryBucket(source),
+		lakeBucket,
+	);
+	const manifest = {
+		completedAt: new Date().toISOString(),
+		exports,
+		tables,
+	};
 	const manifestKey = `${LAKE}/_runs/${manifest.completedAt.slice(0, 10)}/${randomUUID()}.json`;
 	const bytes = utf8.encode(JSON.stringify(manifest));
 	await bucket.put(manifestKey, bytes);

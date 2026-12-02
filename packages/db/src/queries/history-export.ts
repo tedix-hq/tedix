@@ -136,6 +136,40 @@ export function createHistoryReader(source: HistoryRead | DbQueryClient) {
 				after = String(rows.at(-1)!.id);
 			}
 		},
+		/** Current organization of each tedi; deleted tedis are absent. */
+		async tediOrganizations(ids: readonly string[]) {
+			const owners = new Map<string, string>();
+			for (let start = 0; start < ids.length; start += 500) {
+				const rows = await read(
+					db
+						.select({
+							id: sql`id`,
+							organization_id: sql`organization_id`.as("organization_id"),
+						})
+						.from(sql`tedis`)
+						.where(anyIds(db, sql`id`, ids.slice(start, start + 500))),
+				);
+				for (const row of rows)
+					owners.set(String(row.id), String(row.organization_id));
+			}
+			return owners;
+		},
+		/** Every owner's rows after a sequence cursor, for the paced lake export. */
+		sequencePage(
+			table: HistoryTable,
+			params: { after: number; highWater: number },
+		) {
+			return read(
+				db
+					.select({ __rowid: sql`${sequence}`.as("__rowid"), row: sql`*` })
+					.from(sql`${sql.identifier(table.table)}`)
+					.where(
+						and(gt(sequence, params.after), lte(sequence, params.highWater)),
+					)
+					.orderBy(asc(sequence))
+					.limit(500),
+			);
+		},
 		async highWater(table: HistoryTable) {
 			const rows = await read(
 				db
