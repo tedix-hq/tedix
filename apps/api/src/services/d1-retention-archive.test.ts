@@ -1849,8 +1849,10 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
     FROM generate_series(500,0,-1) n;
    INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,runtime_backend,created_at)
     VALUES ('retained','fictional-lighthouse','tedi-ada','tool.completed','custom','2026-10-20');
+   INSERT INTO organizations(id,name,slug) VALUES ('fictional-harbor','Harbor','harbor');
    INSERT INTO audit_events(id,organization_id,actor_id,actor_type,action,resource_type,metadata,timestamp) VALUES
     ('audit-old','fictional-lighthouse','user-ada','user','security.review','work_item','{"ok":true}','2026-06-01T00:00:00.123456Z'),
+    ('audit-harbor','fictional-harbor','user-ben','user','security.review','work_item','{}','2026-06-01T00:00:00Z'),
     ('audit-telemetry','fictional-lighthouse','user-ada','user','mcp.tool.execute','mcp_tool','{"count":3}','2026-09-21T00:00:00Z'),
     ('audit-retained','fictional-lighthouse','user-ada','user','security.review','work_item','{}','2026-09-21T00:00:00Z');
    INSERT INTO tedi_call_costs(id,org_id,gateway_log_id,gateway_id,snapshot_at,model,success,cached,usage_kind,usage_unit,usage_quantity,created_at) VALUES
@@ -1914,13 +1916,18 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 			await count("tedi_runtime_events"),
 			await count("audit_events"),
 			await count("tedi_call_costs"),
-		]).toEqual([502, 3, 9]);
+		]).toEqual([502, 4, 9]);
+		const copyReceipt =
+			vi.fn<
+				NonNullable<Parameters<typeof runD1Retention>[0]["onCopyReceipt"]>
+			>();
 		const result = await runD1Retention({
 			db,
 			logsDb: logs.db,
 			bucket: bucket as unknown as R2Bucket,
 			now: NOW,
 			pagePauseMs: 0,
+			onCopyReceipt: copyReceipt,
 		});
 		expect(
 			result.tables.map((t) => ({
@@ -1929,7 +1936,7 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 				error: t.error,
 			})),
 		).toEqual([
-			{ table: "audit_events", moved: 2, error: undefined },
+			{ table: "audit_events", moved: 3, error: undefined },
 			{ table: "tedi_call_costs", moved: 0, error: undefined },
 			{ table: "tedi_runtime_events", moved: 501, error: undefined },
 		]);
@@ -1942,7 +1949,41 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 			logs.count("tedi_runtime_events"),
 			logs.count("audit_events"),
 			logs.count("tedi_call_costs"),
-		]).toEqual([501, 2, 1]);
+		]).toEqual([501, 3, 1]);
+		const auditReceipts = copyReceipt.mock.calls
+			.map(([receipt]) => receipt)
+			.filter(({ table }) => table === "audit_events");
+		expect(auditReceipts).toHaveLength(2);
+		for (const [organizationId, expectedRows] of [
+			["fictional-harbor", 1],
+			["fictional-lighthouse", 2],
+		] as const) {
+			const receipt = auditReceipts.find(
+				(r) => r.organizationId === organizationId,
+			)!;
+			expect(receipt).toMatchObject({
+				page: 1,
+				policy: { mode: "move_to_logs_db", keepDays: 90, maxRowsPerRun: 10000 },
+				cutoff: d1RetentionPolicyCutoff(
+					D1_RETENTION_TABLES.audit_events!,
+					NOW,
+					{ keepDays: 90 },
+				),
+				postgres: { before: expectedRows, after: 0 },
+				logsDb: { before: 0, after: expectedRows, matching: expectedRows },
+				movedRows: expectedRows,
+				movedRowIndexes: "all",
+			});
+			const object = bucket.objects.get(receipt.archive.key)!;
+			expect(createHash("sha256").update(object).digest("hex")).toBe(
+				receipt.archive.sha256,
+			);
+			expect(
+				(await gunzipLines(object)).map(
+					(row) => JSON.parse(row).organization_id,
+				),
+			).toEqual(Array(expectedRows).fill(organizationId));
+		}
 		const after = await searchAuditEvents(db, {
 			organizationId: "fictional-lighthouse",
 		});
@@ -2040,6 +2081,7 @@ it("keeps Postgres source rows on copy or R2 failure, and rechecks updates befor
 			payload: { version: 1 },
 			createdAt: "2026-07-01",
 		});
+		const copyReceipt = vi.fn();
 		const run = () =>
 			runD1Retention({
 				db,
@@ -2047,6 +2089,7 @@ it("keeps Postgres source rows on copy or R2 failure, and rechecks updates befor
 				bucket: bucket as unknown as R2Bucket,
 				now: NOW,
 				pagePauseMs: 0,
+				onCopyReceipt: copyReceipt,
 			});
 		logs.sqlite.exec(
 			"CREATE TRIGGER lose_row AFTER INSERT ON tedi_runtime_events BEGIN DELETE FROM tedi_runtime_events WHERE id=NEW.id; END",
@@ -2056,6 +2099,7 @@ it("keeps Postgres source rows on copy or R2 failure, and rechecks updates befor
 		logs.sqlite.exec("DROP TRIGGER lose_row");
 		bucket.failPuts = true;
 		expect((await run()).tables[0]?.error).toContain("r2 unavailable");
+		expect(copyReceipt).not.toHaveBeenCalled();
 		expect(
 			(await engine.query("SELECT id FROM tedi_runtime_events")).rows,
 		).toEqual([{ id: "event" }]);
@@ -2071,11 +2115,25 @@ it("keeps Postgres source rows on copy or R2 failure, and rechecks updates befor
 			deletedRows: 0,
 			skippedRows: 1,
 		});
+		expect(copyReceipt).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				postgres: { before: 1, after: 1 },
+				logsDb: { before: 1, after: 1, matching: 1 },
+				movedRowIndexes: [],
+			}),
+		);
 		bucket.put = put;
 		expect((await run()).tables[0]).toMatchObject({
 			deletedRows: 1,
 			conflictedRows: 1,
 		});
+		expect(copyReceipt).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				postgres: { before: 1, after: 0 },
+				logsDb: { before: 1, after: 1, matching: 0 },
+				movedRowIndexes: [],
+			}),
+		);
 		const archived = (
 			await Promise.all([...bucket.objects.values()].map(gunzipLines))
 		)

@@ -13,6 +13,7 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { eq, getColumns, type SQL, sql, StringChunk } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { alias, pgTable, text } from "drizzle-orm/pg-core";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../query-client";
@@ -970,6 +971,7 @@ export async function deleteD1RetentionRows(
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
 	cutoff: D1RetentionPolicyCutoff,
+	observation?: { deleted: string[]; remaining: string[] },
 ): Promise<number> {
 	const artifacts = coreTable(db, skillRunArtifacts);
 	const current =
@@ -998,6 +1000,19 @@ export async function deleteD1RetentionRows(
 		deletable,
 		cutoff,
 	);
+	if (observation) {
+		const id = sql<string>`${tableSpec.table}.id`;
+		const remaining = db
+			.select({ id })
+			.from(coreTable(db, tableSpec.table))
+			.where(anyIds(db, id, rows.map(d1RetentionRowId)));
+		const results = first
+			? await db.batch([first, ...rest, remaining])
+			: [await remaining];
+		observation.remaining = results.pop()!.map(({ id }) => id);
+		observation.deleted = results.flatMap((rows) => rows.map(({ id }) => id));
+		return observation.deleted.length;
+	}
 	if (!first) return 0;
 	const results = await db.batch([first, ...rest]);
 	return results.reduce((sum, rows) => sum + rows.length, 0);
@@ -1338,8 +1353,11 @@ export async function copyD1RetentionRowsToLogs(
 	logsDb: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
+	observation?: { before: Set<string> | null },
 ): Promise<Map<string, Record<string, JsonValue>>> {
 	const ids = JSON.stringify(rows.map(d1RetentionRowId));
+	const id = sql.identifier(LOGS_ID_COLUMN);
+	const cohort = sql`${id} IN (SELECT value FROM json_each(${ids}))`;
 	const batches: D1LogsCopyStatement[][] = [[]];
 	let batchBytes = 0;
 	for (const statement of buildD1LogsCopyStatements(tableSpec, rows)) {
@@ -1357,20 +1375,36 @@ export async function copyD1RetentionRowsToLogs(
 	}
 	let copied: Array<Record<string, JsonValue>> = [];
 	for (const [index, batch] of batches.entries()) {
-		const queries = batch.map((statement) => logsDb.run(statement.query));
-		if (index < batches.length - 1) {
-			const [first, ...rest] = queries;
-			if (first) await logsDb.batch([first, ...rest]);
-			continue;
-		}
-		const readBack = logsDb.all<Record<string, JsonValue>>(
-			sql`SELECT * FROM ${tableSpec.table} WHERE ${sql.identifier(LOGS_ID_COLUMN)} IN (SELECT value FROM json_each(${ids}))`,
+		const measureBefore = index === 0 && observation?.before === null;
+		const readBack = index === batches.length - 1;
+		// Both observations ride the existing copy batches. Keep the first
+		// successful baseline if a subsequent batch is retried.
+		const queries: BatchItem<"sqlite">[] = batch.map((statement) =>
+			logsDb.run(statement.query),
 		);
-		// The read-back runs after every insert of the batch.
-		const [first, ...rest] = [...queries, readBack];
+		if (measureBefore)
+			queries.unshift(
+				logsDb
+					.select({ id: sql<string>`${id}`.as("id") })
+					.from(tableSpec.table)
+					.where(cohort),
+			);
+		if (readBack)
+			queries.push(
+				logsDb.all<Record<string, JsonValue>>(
+					sql`SELECT * FROM ${tableSpec.table} WHERE ${cohort}`,
+				),
+			);
+		const [first, ...rest] = queries;
 		if (!first) continue;
 		const results = await logsDb.batch([first, ...rest]);
-		copied = results[results.length - 1] as Array<Record<string, JsonValue>>;
+		if (measureBefore && observation) {
+			observation.before = new Set(
+				(results[0] as Array<{ id: string }>).map(({ id }) => id),
+			);
+		}
+		if (readBack)
+			copied = results[results.length - 1] as Array<Record<string, JsonValue>>;
 	}
 	return new Map(copied.map((row) => [String(row[LOGS_ID_COLUMN]), row]));
 }

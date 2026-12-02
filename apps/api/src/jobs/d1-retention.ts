@@ -86,6 +86,13 @@ async function runD1RetentionArchives(
 	const logs = logsDatabase(env);
 	const now = new Date(event.scheduledTime);
 	const build = resolveWorkerRevision(env);
+	// The same run ID keys the stored archive receipts for this run.
+	const scheduledRun = {
+		runId: `cron-${event.scheduledTime}`,
+		scheduledTime: event.scheduledTime,
+		scheduledAt: now.toISOString(),
+		build,
+	};
 	const gadgetBodies = await retainGadgetExecutionBodies(
 		coreQueryDb(env),
 		env.R2_BUCKET,
@@ -99,6 +106,17 @@ async function runD1RetentionArchives(
 		now,
 		scheduledArchiveBuild: build,
 		observeCallCostPolicy: receipt.before,
+		onCopyReceipt: ({ archive, ...copy }) =>
+			console.log(
+				JSON.stringify({
+					event: "d1.retention.copy_receipt",
+					...scheduledRun,
+					scope: "source_page_ids_grouped_by_archive_owner",
+					// The storage key embeds row IDs. Join on the digest in private evidence.
+					archiveSha256: archive.sha256,
+					...copy,
+				}),
+			),
 	}).catch(async (error) => {
 		await receipt.after();
 		throw error;
@@ -110,10 +128,7 @@ async function runD1RetentionArchives(
 		console.log(
 			JSON.stringify({
 				event: "d1.retention.run",
-				runId: `cron-${event.scheduledTime}`,
-				scheduledTime: event.scheduledTime,
-				scheduledAt: now.toISOString(),
-				build,
+				...scheduledRun,
 				tables: result.tables.map((table) => ({
 					table: table.tableName,
 					mode: table.mode,
@@ -125,6 +140,8 @@ async function runD1RetentionArchives(
 							: Math.round(table.eligibleBytes / 1e6),
 					archivedRows: table.archivedRows,
 					movedRows: table.movedRows,
+					// Null means there are no measured page cohorts for this table.
+					copyReceiptGroups: table.copyReceiptGroups ?? null,
 					conflictedRows: table.conflictedRows,
 					deletedRows: table.deletedRows,
 					skippedRows: table.skippedRows,

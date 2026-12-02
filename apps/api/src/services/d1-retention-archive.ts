@@ -27,6 +27,7 @@ import {
 	type D1RetentionPolicyCutoff,
 	type D1RetentionCursor,
 	d1RetentionCursor,
+	d1RetentionRowId,
 	type D1RetentionRow,
 	type D1RetentionTableSpec,
 	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
@@ -185,7 +186,22 @@ export interface D1RetentionTableResult {
 	conflicts: { id: string; columns: string[] }[];
 	/** Monthly Postgres partitions dropped after verified Parquet archival. */
 	droppedPartitions?: string[];
+	copyReceiptGroups?: number;
 	timings: D1RetentionTimings;
+}
+
+interface RetentionCopyReceipt {
+	table: string;
+	organizationId: string;
+	page: number;
+	policy: { mode: "move_to_logs_db"; keepDays: number; maxRowsPerRun: number };
+	cutoff: D1RetentionPolicyCutoff;
+	postgres: { before: number; after: number };
+	logsDb: { before: number | null; after: number; matching: number };
+	movedRows: number;
+	/** Zero-based positions in the archived NDJSON. */
+	movedRowIndexes: "all" | number[];
+	archive: { key: string; sha256: string };
 }
 
 export interface D1RetentionRunResult {
@@ -317,9 +333,10 @@ async function copyChunkToLogs(
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
 	deadline: number,
+	observation?: { before: Set<string> | null },
 ): Promise<D1LogsCopyVerification> {
 	const copied = await withOverloadBackoff(
-		() => copyD1RetentionRowsToLogs(logsDb, tableSpec, rows),
+		() => copyD1RetentionRowsToLogs(logsDb, tableSpec, rows, observation),
 		deadline,
 	);
 	const check = verifyD1LogsCopy(tableSpec, rows, copied);
@@ -730,12 +747,17 @@ async function movePages(
 	phase: "head" | "sweep",
 	pagePauseMs: number,
 	scheduledArchiveBuild: string | undefined,
+	onCopyReceipt?: (receipt: RetentionCopyReceipt) => void,
 ): Promise<void> {
 	const { result } = turn;
 	const tableSpec = getD1RetentionTableSpec(policy.tableName);
 	if (!tableSpec) return;
 	const copyOnly = policy.mode === "copy_to_logs_db";
 	const archives = policy.mode === "move_to_logs_db" || copyOnly;
+	const reportCopy =
+		policy.mode === "move_to_logs_db" && coreStore(db) === "postgres"
+			? onCopyReceipt
+			: undefined;
 	const cutoff = d1RetentionPolicyCutoff(tableSpec, now, policy);
 	const { timings } = result;
 	let after = copyOnly
@@ -787,6 +809,9 @@ async function movePages(
 				continue;
 			}
 			let conflicted = 0;
+			const logsObservation: { before: Set<string> | null } | undefined =
+				reportCopy ? { before: null } : undefined;
+			let mismatched: string[] = [];
 			const portableRows = archives
 				? await timed(timings, "readMs", () =>
 						withOverloadBackoff(
@@ -797,8 +822,15 @@ async function movePages(
 				: rows;
 			if (archives && logsDb) {
 				const check = await timed(timings, "copyMs", () =>
-					copyChunkToLogs(logsDb, tableSpec, portableRows, deadline),
+					copyChunkToLogs(
+						logsDb,
+						tableSpec,
+						portableRows,
+						deadline,
+						logsObservation,
+					),
 				);
+				mismatched = check.mismatched;
 				conflicted = check.mismatched.length;
 				result.conflictedRows += conflicted;
 				for (const id of check.mismatched) {
@@ -815,17 +847,17 @@ async function movePages(
 				}
 			}
 			let objects: Awaited<ReturnType<typeof archiveChunk>>[] = [];
-			if (archives && bucket) {
+			const groups =
+				archives && bucket
+					? await groupD1RetentionArchiveRows(db, tableSpec, portableRows)
+					: undefined;
+			const orgGroups = groups ? [...groups] : [];
+			if (groups && bucket) {
 				const archiveBucket = bucket;
-				const groups = await groupD1RetentionArchiveRows(
-					db,
-					tableSpec,
-					portableRows,
-				);
 				// One object per organization; all must be confirmed before the delete.
 				objects = await timed(timings, "archiveMs", () =>
 					Promise.all(
-						[...groups].map(([organizationId, group]) =>
+						orgGroups.map(([organizationId, group]) =>
 							archiveChunk(
 								archiveBucket,
 								organizationId,
@@ -842,15 +874,30 @@ async function movePages(
 				}
 			}
 			if (!copyOnly) {
+				const sourceObservation:
+					| { deleted: string[]; remaining: string[] }
+					| undefined = reportCopy ? { deleted: [], remaining: [] } : undefined;
 				const deleted = await timed(timings, "deleteMs", () =>
 					withOverloadBackoff(
-						() => deleteD1RetentionRows(db, tableSpec, rows, cutoff),
+						() =>
+							deleteD1RetentionRows(
+								db,
+								tableSpec,
+								rows,
+								cutoff,
+								sourceObservation,
+							),
 						deadline,
 					),
 				);
 				result.movedRows += deleted - Math.min(deleted, conflicted);
 				result.deletedRows += deleted;
 				result.skippedRows += rows.length - deleted;
+				const receiptPolicy = {
+					mode: "move_to_logs_db" as const,
+					keepDays: d1RetentionEffectiveKeepDays(tableSpec, policy),
+					maxRowsPerRun: policy.maxRowsPerRun,
+				};
 				// This is evidence for the archived cohort, even if a delete guard skipped rows.
 				if (
 					bucket &&
@@ -862,13 +909,47 @@ async function movePages(
 						scheduledAt: now.toISOString(),
 						build: scheduledArchiveBuild,
 						table: tableSpec.tableName,
-						policy: {
-							mode: "move_to_logs_db",
-							keepDays: d1RetentionEffectiveKeepDays(tableSpec, policy),
-							maxRowsPerRun: policy.maxRowsPerRun,
-							cutoff,
-						},
+						policy: { ...receiptPolicy, cutoff },
 					});
+				}
+				if (reportCopy && logsObservation && sourceObservation) {
+					const removed = new Set(sourceObservation.deleted);
+					const remaining = new Set(sourceObservation.remaining);
+					const divergent = new Set(mismatched);
+					const before = logsObservation.before;
+					for (const [index, [organizationId, group]] of orgGroups.entries()) {
+						const ids = group.map(d1RetentionRowId);
+						const movedRowIndexes = ids.flatMap((id, index) =>
+							removed.has(id) && !divergent.has(id) ? [index] : [],
+						);
+						reportCopy({
+							table: tableSpec.tableName,
+							organizationId,
+							page: timings.pages,
+							policy: receiptPolicy,
+							cutoff,
+							postgres: {
+								before: ids.length,
+								after: ids.filter((id) => remaining.has(id)).length,
+							},
+							logsDb: {
+								before: before
+									? ids.filter((id) => before.has(id)).length
+									: null,
+								// Missing readback rows abort the page before archiving.
+								after: ids.length,
+								matching: ids.filter((id) => !divergent.has(id)).length,
+							},
+							movedRows: movedRowIndexes.length,
+							movedRowIndexes:
+								movedRowIndexes.length === ids.length ? "all" : movedRowIndexes,
+							archive: {
+								key: objects[index]!.objectKey,
+								sha256: objects[index]!.sha256,
+							},
+						});
+						result.copyReceiptGroups = (result.copyReceiptGroups ?? 0) + 1;
+					}
 				}
 			}
 			if (phase === "sweep" || reachedEnd)
@@ -946,6 +1027,7 @@ export async function runD1Retention(params: {
 	) => Promise<void>;
 	/** Wait after each moved page; default `D1_RETENTION_PAGE_PAUSE_MS`. */
 	pagePauseMs?: number;
+	onCopyReceipt?: (receipt: RetentionCopyReceipt) => void;
 }): Promise<D1RetentionRunResult> {
 	const pagePauseMs = params.pagePauseMs ?? D1_RETENTION_PAGE_PAUSE_MS;
 	let deadline = Date.now() + (params.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS);
@@ -1026,6 +1108,7 @@ export async function runD1Retention(params: {
 				turn.policy.mode === "copy_to_logs_db" ? "sweep" : "head",
 				pagePauseMs,
 				params.scheduledArchiveBuild,
+				params.onCopyReceipt,
 			);
 		}
 	}
@@ -1042,6 +1125,7 @@ export async function runD1Retention(params: {
 			"sweep",
 			pagePauseMs,
 			params.scheduledArchiveBuild,
+			params.onCopyReceipt,
 		);
 	}
 	const tables = turns.map((turn) => turn.result);
