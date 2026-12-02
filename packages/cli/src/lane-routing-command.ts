@@ -14,6 +14,7 @@ import {
 	type EffectiveRunnerPolicy,
 } from "./runner-policy-client";
 import { getCurrentWorkspace } from "./credential-store";
+import { machineAdmission } from "./lane-machine-admission";
 import {
 	describeRoutingPolicy,
 	describeUsage,
@@ -117,6 +118,7 @@ export async function runLaneRouting(
 	options: { json?: boolean; workspace?: string; organization?: string } = {},
 ): Promise<number> {
 	const env = process.env;
+	const machine = machineAdmission().status();
 	const path = routingConfigPath(args, env);
 	const workspace =
 		options.workspace ?? env.TEDIX_WORKSPACE ?? getCurrentWorkspace();
@@ -262,6 +264,7 @@ export async function runLaneRouting(
 	if (options.json || args.includes("--json")) {
 		console.log(
 			JSON.stringify({
+				machineAdmission: machine,
 				path: path ?? null,
 				routingSource,
 				revision: remote?.revision ?? null,
@@ -279,6 +282,9 @@ export async function runLaneRouting(
 		);
 		return policyError ? 1 : 0;
 	}
+	console.log(
+		`Machine runs: ${machine.count}/${machine.cap}; ${machine.holdReason ?? "admissions open"}`,
+	);
 	if (saved) {
 		console.log(`Routing from organization revision ${saved.revision}`);
 		if (path)

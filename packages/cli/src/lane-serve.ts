@@ -200,6 +200,7 @@ import {
 } from "./lane-process-recovery";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { diskUsage } from "./lane-retention";
+import { machineAdmission } from "./lane-machine-admission";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { beginFileLock } from "./local-file-lock";
@@ -4184,6 +4185,7 @@ interface DispatcherDeps {
 	 */
 	directoryBytes: (path: string, seen?: Set<string>) => Promise<number>;
 	freeDiskBytes: (path: string) => number;
+	machineAdmission: ReturnType<typeof machineAdmission>;
 	gatewayCooldownUntil: typeof gatewayCooldownUntil;
 	recall: typeof prefixLaneBrief;
 	confirmLogin: typeof confirmStoredAccess;
@@ -4191,6 +4193,11 @@ interface DispatcherDeps {
 	leaseTiming?: { now?: () => number; wait?: (ms: number) => Promise<void> };
 }
 const defaultDeps: DispatcherDeps = {
+	machineAdmission: {
+		status: (receipt) => machineAdmission().status(receipt),
+		reserve: (receipt, continuing) =>
+			machineAdmission().reserve(receipt, continuing),
+	},
 	hasRepository: (folder) =>
 		existsSync(join(folder, ".git")) || existsSync(join(folder, "HEAD")),
 	repository: checkoutRepository,
@@ -4949,6 +4956,15 @@ export class LaneDispatcher {
 			};
 			try {
 				if (leaving()) return false;
+				const machine = this.deps.machineAdmission.status();
+				if (machine.holdReason) {
+					this.log(
+						"machine-admission-held",
+						workItemId,
+						JSON.stringify(machine),
+					);
+					return true;
+				}
 				const readTarget = (dispatchReadyOnly: boolean) =>
 					this.call<{ data: DispatchItem[] }>([
 						"work",
@@ -5469,8 +5485,9 @@ export class LaneDispatcher {
 				}
 			}
 		}
-		// Every ready Work Item this runner may take starts; leases, claims and
-		// per-item receipts, not a slot count, keep each item to one run.
+		const machine = this.deps.machineAdmission.status();
+		if (machine.holdReason)
+			this.log("machine-admission-held", undefined, JSON.stringify(machine));
 		const preflightFailed =
 			this.options.executor !== "any-local" &&
 			this.availability[this.options.executor]?.preflightFailed;
@@ -5478,7 +5495,7 @@ export class LaneDispatcher {
 			? "The runner is low on disk space"
 			: preflightFailed
 				? "The executor preflight check failed"
-				: undefined;
+				: (machine.holdReason ?? undefined);
 		const healthSource = existsSync(join(this.directory, "health-source.json"));
 		// Owner-answer reads and previously unready starts must wait until the
 		// whole list is walked, so they cannot delay fresh starts on later pages.
@@ -5528,7 +5545,8 @@ export class LaneDispatcher {
 				if (!recheckRound && listed.has(item.id)) continue;
 				listed.add(item.id);
 				this.coordinatorSample.skips.delete(item.id);
-				const pause = admissionPause;
+				const pause =
+					admissionPause ?? this.deps.machineAdmission.status().holdReason;
 				if (pause) {
 					observeSkip(item, pause);
 					continue;
@@ -8300,11 +8318,26 @@ export class LaneDispatcher {
 		previous?: Receipt,
 		adopt?: WorkAttempt,
 	) {
+		const reservation = this.deps.machineAdmission.reserve(
+			this.path(candidate),
+			!!adopt,
+		);
+		if (!reservation.release) {
+			const reason = reservation.status.holdReason!;
+			this.admissionErrors.set("runner", reason);
+			this.log(
+				"machine-admission-held",
+				candidate.id,
+				JSON.stringify(reservation.status),
+			);
+			return;
+		}
 		this.preparing.add(candidate.id);
 		try {
 			await this.prepareAndRun(candidate, previous, adopt);
 		} finally {
 			this.finishPreparation(candidate.id);
+			reservation.release();
 		}
 	}
 	private async prepareAndRun(
@@ -9364,6 +9397,14 @@ export class LaneDispatcher {
 				const health = this.availability[executor];
 				if (health?.preflightFailed)
 					throw new LocalExecutorPreflightError(health.reason);
+				const machine = this.deps.machineAdmission.status(path);
+				if (machine.holdReason) {
+					preflightPaused = true;
+					receipt.note = machine.holdReason;
+					this.admissionErrors.set("runner", machine.holdReason);
+					this.log("machine-admission-held", item.id, JSON.stringify(machine));
+					return;
+				}
 				receipt.admissionState = "unknown";
 				this.save(path, receipt);
 				admissionSent = true;

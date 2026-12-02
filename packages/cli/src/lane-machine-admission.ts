@@ -1,0 +1,264 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import {
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	renameSync,
+	writeFileSync,
+} from "node:fs";
+import { freemem, homedir } from "node:os";
+import { join, resolve } from "node:path";
+import * as z from "zod";
+import { withFileLockSync } from "./local-file-lock";
+
+const Settings = z.object({
+	maxRuns: z.number().int().positive().default(10),
+	minAvailableMemoryBytes: z
+		.number()
+		.int()
+		.positive()
+		.default(4 * 1024 ** 3),
+});
+const State = z.object({
+	roots: z.array(z.string()),
+	receipts: z.array(z.string()).default([]),
+	scannedAt: z.number().default(0),
+	reservations: z.record(
+		z.string(),
+		z.object({
+			pid: z.number().int().positive(),
+			receipt: z.string(),
+			token: z.string(),
+		}),
+	),
+});
+
+export interface MachineMemory {
+	availableBytes: number;
+	pressure: "normal" | "warning" | "critical";
+}
+export interface MachineAdmissionStatus {
+	count: number | null;
+	cap: number | null;
+	holdReason: string | null;
+	availableMemoryBytes?: number;
+	memoryPressure?: MachineMemory["pressure"];
+}
+
+/** macOS free pages alone exclude reclaimable inactive and speculative pages. */
+export function readMachineMemory(): MachineMemory {
+	if (process.platform !== "darwin")
+		return { availableBytes: freemem(), pressure: "normal" };
+	const run = (command: string, args: string[]) =>
+		execFileSync(command, args, { encoding: "utf8", timeout: 2000 });
+	const pressure = Number(
+		run("/usr/sbin/sysctl", [
+			"-n",
+			"kern.memorystatus_vm_pressure_level",
+		]).trim(),
+	);
+	const stats = run("/usr/bin/vm_stat", []);
+	const pageSize = Number(stats.match(/page size of (\d+) bytes/)?.[1]);
+	const pages = ["free", "inactive", "speculative"].map((name) =>
+		Number(stats.match(new RegExp(`Pages ${name}:\\s+(\\d+)`))?.[1]),
+	);
+	if (
+		![1, 2, 4].includes(pressure) ||
+		!pageSize ||
+		pages.some((n) => !Number.isFinite(n))
+	)
+		throw new Error("Could not read macOS memory pressure and available pages");
+	return {
+		availableBytes: pages.reduce((a, b) => a + b, 0) * pageSize,
+		pressure:
+			pressure === 1 ? "normal" : pressure === 2 ? "warning" : "critical",
+	};
+}
+
+function alive(pid: number) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+	}
+}
+function readJson(path: string, fallback: unknown): unknown {
+	try {
+		return JSON.parse(readFileSync(path, "utf8"));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+		throw error;
+	}
+}
+function names(path: string, directoriesOnly = false) {
+	try {
+		return readdirSync(path, { withFileTypes: true })
+			.filter((entry) => !directoriesOnly || entry.isDirectory())
+			.map((entry) => entry.name);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+		throw error;
+	}
+}
+
+/** One store per OS account, independent of workspace, repo and TEDIX_CONFIG_DIR. */
+export function machineAdmission(
+	options: {
+		directory?: string;
+		configRoot?: string;
+		memory?: () => MachineMemory;
+	} = {},
+) {
+	const home = join(homedir(), ".tedix");
+	const directory = options.directory ?? join(home, "machine-admission");
+	const configRoot = options.configRoot ?? process.env.TEDIX_CONFIG_DIR ?? home;
+	const memory = options.memory ?? readMachineMemory;
+	mkdirSync(directory, { recursive: true, mode: 0o700 });
+	const statePath = join(directory, "state.json");
+	const save = (state: z.infer<typeof State>) => {
+		writeFileSync(`${statePath}.tmp`, JSON.stringify(state), { mode: 0o600 });
+		renameSync(`${statePath}.tmp`, statePath);
+	};
+	const inspect = (reservedReceipt?: string) => {
+		const settings = Settings.parse(
+			readJson(join(directory, "settings.json"), {}),
+		);
+		const state = State.parse(
+			readJson(statePath, { roots: [], reservations: {} }),
+		);
+		const rootChanged = !state.roots.includes(resolve(configRoot));
+		state.roots = [...new Set([...state.roots, resolve(configRoot)])];
+		const candidates = new Set(state.receipts);
+		// Reservations track every new run atomically. Only legacy discovery
+		// scans history; re-reading thousands of settled receipts per slot starves leases.
+		if (rootChanged || Date.now() - state.scannedAt >= 30_000) {
+			for (const root of state.roots) {
+				const dispatchers = join(root, "dispatchers");
+				for (const lane of names(dispatchers, true)) {
+					const folder = join(dispatchers, lane);
+					for (const name of names(folder)) {
+						if (/^[\da-f-]{36}-\d+\.json$/i.test(name))
+							candidates.add(join(folder, name));
+					}
+				}
+			}
+			state.scannedAt = Date.now();
+		}
+		for (const reservation of Object.values(state.reservations))
+			candidates.add(reservation.receipt);
+		const active = new Set<string>();
+		for (const path of candidates) {
+			const row = readJson(path, null) as {
+				phase?: string;
+				attemptId?: string;
+				pid?: number;
+			} | null;
+			if (
+				row &&
+				((!["settled", "failed"].includes(row.phase ?? "") &&
+					row.pid &&
+					alive(row.pid)) ||
+					(row.attemptId &&
+						["admitted", "running", "settling"].includes(row.phase ?? "")))
+			)
+				active.add(path);
+		}
+		for (const [key, reservation] of Object.entries(state.reservations)) {
+			if (alive(reservation.pid)) active.add(reservation.receipt);
+			else delete state.reservations[key];
+		}
+		state.receipts = [...active];
+		const sample = memory();
+		const holdReason =
+			sample.pressure !== "normal"
+				? `Memory pressure is ${sample.pressure}; new runs are held`
+				: sample.availableBytes < settings.minAvailableMemoryBytes
+					? `Available memory ${(sample.availableBytes / 1024 ** 3).toFixed(1)} GiB is below ${(settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1)} GiB; new runs are held`
+					: active.size >=
+						  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
+						? `Machine run cap reached (${active.size}/${settings.maxRuns}); new runs are held`
+						: null;
+		return {
+			state,
+			active,
+			status: {
+				count: active.size,
+				cap: settings.maxRuns,
+				holdReason,
+				availableMemoryBytes: sample.availableBytes,
+				memoryPressure: sample.pressure,
+			} satisfies MachineAdmissionStatus,
+		};
+	};
+	const unavailable = (error: unknown): MachineAdmissionStatus => ({
+		count: null,
+		cap: null,
+		holdReason: `Machine admission check failed; new runs are held: ${String(error)}`,
+	});
+	return {
+		status(reservedReceipt?: string): MachineAdmissionStatus {
+			try {
+				return withFileLockSync(join(directory, "lock"), () => {
+					const result = inspect(reservedReceipt);
+					save(result.state);
+					return result.status;
+				});
+			} catch (error) {
+				return unavailable(error);
+			}
+		},
+		reserve(
+			receipt: string,
+			continuing = false,
+		): {
+			status: MachineAdmissionStatus;
+			release?: () => void;
+		} {
+			try {
+				return withFileLockSync(join(directory, "lock"), () => {
+					receipt = resolve(receipt);
+					const { state, active, status } = inspect();
+					if (status.holdReason && !(continuing && active.has(receipt))) {
+						save(state);
+						return { status };
+					}
+					const key = createHash("sha256").update(receipt).digest("hex");
+					if (state.reservations[key] && !continuing) {
+						save(state);
+						return {
+							status: {
+								...status,
+								holdReason: "This Work already has a machine reservation",
+							},
+						};
+					}
+					const token = randomUUID();
+					state.reservations[key] = { receipt, pid: process.pid, token };
+					if (!state.receipts.includes(receipt)) state.receipts.push(receipt);
+					save(state);
+					return {
+						status: {
+							...status,
+							count: active.size + (active.has(receipt) ? 0 : 1),
+						},
+						release: () => {
+							withFileLockSync(join(directory, "lock"), () => {
+								const current = State.parse(
+									readJson(statePath, { roots: [], reservations: {} }),
+								);
+								if (current.reservations[key]?.token === token) {
+									delete current.reservations[key];
+									save(current);
+								}
+							});
+						},
+					};
+				});
+			} catch (error) {
+				return { status: unavailable(error) };
+			}
+		},
+	};
+}

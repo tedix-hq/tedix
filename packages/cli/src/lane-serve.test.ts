@@ -26,6 +26,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import * as retryTimers from "node:timers/promises";
 import { laneTurnOutputPaths } from "./lane-output";
 import { testRoutingPolicy } from "./lane-routing.fixture";
+import { machineAdmission } from "./lane-machine-admission";
 import {
 	PROVIDER_AUTH_FAILURE_NOTE,
 	PROVIDER_ROUTE_FAILURE_NOTE,
@@ -306,6 +307,11 @@ function fixture({
 		checkoutCapBytes: capBytes,
 	};
 	const deps: NonNullable<ConstructorParameters<typeof LaneDispatcher>[2]> = {
+		machineAdmission: machineAdmission({
+			directory: join(dir, "machine-admission"),
+			configRoot: dir,
+			memory: () => ({ availableBytes: 64 * 1024 ** 3, pressure: "normal" }),
+		}),
 		hasRepository: (folder) => !folder.endsWith("no-repository"),
 		health: () => [],
 		createHeartbeat: (scope) => (receipt) =>
@@ -1648,7 +1654,7 @@ describe("dispatcher admission", () => {
 		},
 	);
 
-	it("prepares every ready start without waiting for another preparation to finish", async () => {
+	it("prepares ready starts up to the machine cap without waiting for another preparation to finish", async () => {
 		const f = fixture();
 		for (let n = 4; n <= 12; n++) f.items.push(item(n));
 		const began: string[] = [];
@@ -1664,7 +1670,7 @@ describe("dispatcher admission", () => {
 		};
 		const dispatcher = f.restart();
 		await dispatcher.tick();
-		await until(() => began.length === f.items.length, 1000);
+		await until(() => began.length === 10, 1000);
 		expect(f.releases).toHaveLength(0);
 		const reads = f.events.filter(
 			(event) => event.verb === "dispatch-get",
@@ -1677,16 +1683,21 @@ describe("dispatcher admission", () => {
 			readFileSync(join(f.dir, "dispatcher.log"), "utf8")
 				.split("\n")
 				.filter((line) => line.includes('"event":"routed"')),
-		).toHaveLength(f.items.length);
+		).toHaveLength(10);
 		// A direct request during preparation must not create another start.
 		await dispatcher.startRequested(f.items[3]!.id);
 		open();
-		await until(() => f.releases.length === f.items.length, 1000);
-		expect(new Set(began).size).toBe(f.items.length);
+		await until(() => f.releases.length === 10, 1000);
+		expect(new Set(began).size).toBe(10);
 		expect(
 			f.events.filter((event) => event.verb === "runner-rules").length,
 		).toBeLessThanOrEqual(2);
 		for (const release of f.releases) release();
+		await dispatcher.drain();
+		await dispatcher.tick();
+		await until(() => f.releases.length === f.items.length, 1000);
+		expect(new Set(began).size).toBe(f.items.length);
+		for (const release of f.releases.slice(10)) release();
 		await dispatcher.drain();
 	});
 
@@ -12670,6 +12681,102 @@ it("reports only repeated skips for accepted tasks assigned to the runner", asyn
 	items.splice(0);
 	await dispatcher.tick();
 	expect(health().entries).toEqual([]);
+});
+
+it("holds pass and requested admissions under memory pressure and records readiness", async () => {
+	const f = fixture();
+	f.items.splice(1);
+	let pressure: "warning" | "normal" = "warning";
+	f.deps.machineAdmission = machineAdmission({
+		directory: join(f.dir, "machine-admission"),
+		configRoot: f.dir,
+		memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure }),
+	});
+	const dispatcher = f.restart();
+	writeDispatcherHealthSource(f.dir, options);
+	await dispatcher.tick();
+	await dispatcher.tick();
+	await dispatcher.startRequested(f.items[0]!.id);
+	expect(f.events.some((event) => event.verb === "start")).toBe(false);
+	expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+		"Memory pressure is warning",
+	);
+	expect(
+		JSON.parse(readFileSync(join(f.dir, "health-source.json"), "utf8")).skips
+			.entries,
+	).toMatchObject([
+		{
+			workItemId: f.items[0]!.id,
+			reason: "Memory pressure is warning; new runs are held",
+		},
+	]);
+	pressure = "normal";
+	await dispatcher.tick();
+	await until(() => f.releases.length === 1);
+	f.releases[0]!();
+	await dispatcher.drain();
+	expect(
+		f.events.filter(
+			(event) => event.verb === "start" && event.args[4] === "work",
+		),
+	).toHaveLength(1);
+});
+
+it("rechecks memory after preparation before admission", async () => {
+	const f = fixture();
+	f.items.splice(1);
+	let pressure: "normal" | "warning" = "normal";
+	f.deps.machineAdmission = machineAdmission({
+		directory: join(f.dir, "machine-admission"),
+		configRoot: f.dir,
+		memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure }),
+	});
+	const install = f.deps.installDependencies!;
+	f.deps.installDependencies = async (repo) => {
+		await install(repo);
+		pressure = "warning";
+	};
+	const dispatcher = f.restart();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(
+		f.events.filter(
+			(event) => event.verb === "start" && event.args[4] === "work",
+		),
+	).toHaveLength(0);
+	expect(f.releases).toHaveLength(0);
+	expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+		"Memory pressure is warning",
+	);
+});
+
+it("caps pass admissions and prevents requested starts bypassing machine slots", async () => {
+	const f = fixture();
+	writeFileSync(
+		join(f.dir, "machine-admission", "settings.json"),
+		JSON.stringify({ maxRuns: 1 }),
+	);
+	await f.dispatcher.tick();
+	await until(() => f.releases.length === 1);
+	await f.dispatcher.startRequested(f.items[1]!.id);
+	expect(
+		f.events.filter(
+			(event) => event.verb === "start" && event.args[4] === "work",
+		),
+	).toHaveLength(1);
+	expect(f.deps.machineAdmission!.status()).toMatchObject({ count: 1, cap: 1 });
+	f.releases[0]!();
+	await f.dispatcher.drain();
+	expect(f.deps.machineAdmission!.status().count).toBe(0);
+	await f.dispatcher.startRequested(f.items[1]!.id);
+	await until(() => f.releases.length === 2);
+	f.releases[1]!();
+	await f.dispatcher.drain();
+	expect(
+		f.events.filter(
+			(event) => event.verb === "start" && event.args[4] === "work",
+		),
+	).toHaveLength(2);
 });
 
 it("holds new admissions on low disk and still reclaims checkouts", async () => {

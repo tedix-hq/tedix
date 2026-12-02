@@ -1,0 +1,154 @@
+import { afterEach, expect, it } from "bun:test";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { machineAdmission, type MachineMemory } from "./lane-machine-admission";
+
+const directories: string[] = [];
+afterEach(() => {
+	for (const dir of directories.splice(0))
+		rmSync(dir, { recursive: true, force: true });
+});
+function fixture(maxRuns = 2) {
+	const directory = mkdtempSync(join(tmpdir(), "machine-admission-"));
+	directories.push(directory);
+	writeFileSync(join(directory, "settings.json"), JSON.stringify({ maxRuns }));
+	const options = {
+		directory,
+		configRoot: join(directory, "config"),
+		memory: (): MachineMemory => ({
+			availableBytes: 32 * 1024 ** 3,
+			pressure: "normal",
+		}),
+	};
+	return { directory, options, guard: machineAdmission(options) };
+}
+
+it("atomically caps racing runner processes and reclaims crashed preparations", async () => {
+	const { directory, options, guard } = fixture();
+	const source = join(directory, "runner.ts");
+	writeFileSync(
+		source,
+		`
+import { machineAdmission } from ${JSON.stringify(new URL("./lane-machine-admission.ts", import.meta.url).pathname)};
+const guard = machineAdmission({ directory: process.argv[2], configRoot: process.argv[3], memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure: "normal" }) });
+let reservation;
+process.on("message", () => {
+ reservation = guard.reserve(process.argv[4]);
+ process.send({ admitted: !!reservation.release, status: reservation.status });
+});
+process.send("ready");
+`,
+	);
+	const children = Array.from({ length: 6 }, (_, index) =>
+		fork(
+			source,
+			[
+				directory,
+				`${options.configRoot}-${index}`,
+				join(directory, `run-${index}.json`),
+			],
+			{
+				execPath: process.execPath,
+				stdio: ["ignore", "ignore", "inherit", "ipc"],
+			},
+		),
+	);
+	try {
+		await Promise.all(children.map((child) => once(child, "message")));
+		const replies = children.map((child) => once(child, "message"));
+		for (const child of children) child.send("reserve");
+		const results = (await Promise.all(replies)).map(
+			([reply]) => reply as { admitted: boolean },
+		);
+		expect(results.filter((reply) => reply.admitted)).toHaveLength(2);
+		expect(guard.status()).toMatchObject({
+			count: 2,
+			cap: 2,
+			holdReason: expect.stringContaining("cap reached"),
+		});
+	} finally {
+		await Promise.all(
+			children.map(async (child) => {
+				const exited = once(child, "exit");
+				child.kill("SIGKILL");
+				await exited;
+			}),
+		);
+	}
+	expect(guard.status()).toMatchObject({ count: 0, holdReason: null });
+	const next = guard.reserve(join(directory, "next.json"));
+	expect(next.release).toBeDefined();
+	next.release!();
+	expect(guard.status().count).toBe(0);
+});
+
+it("counts retained native turns across roots once and allows their continuation during a hold", () => {
+	const { directory, options, guard } = fixture(1);
+	const folder = join(options.configRoot, "dispatchers", "lane");
+	mkdirSync(folder, { recursive: true });
+	const receipt = join(folder, "00000000-0000-4000-8000-000000000001-1.json");
+	writeFileSync(
+		receipt,
+		JSON.stringify({
+			phase: "running",
+			attemptId: "attempt",
+			pid: process.pid,
+		}),
+	);
+	expect(guard.status()).toMatchObject({ count: 1, cap: 1 });
+	const sibling = machineAdmission({
+		...options,
+		configRoot: join(directory, "other"),
+		memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure: "warning" }),
+	});
+	expect(sibling.reserve(join(directory, "new.json")).release).toBeUndefined();
+	const adopted = sibling.reserve(receipt, true);
+	expect(adopted.release).toBeDefined();
+	expect(sibling.status().count).toBe(1);
+	adopted.release!();
+	expect(guard.status().count).toBe(1);
+	writeFileSync(
+		receipt,
+		JSON.stringify({
+			phase: "settled",
+			attemptId: "attempt",
+			pid: process.pid,
+		}),
+	);
+	expect(guard.status()).toMatchObject({ count: 0, holdReason: null });
+});
+
+it("holds on low memory, pressure and unreadable checks, then recovers", () => {
+	const { directory, options } = fixture();
+	let sample: MachineMemory = { availableBytes: 1024 ** 3, pressure: "normal" };
+	let failure = false;
+	const guard = machineAdmission({
+		...options,
+		memory: () => {
+			if (failure) throw new Error("probe failed");
+			return sample;
+		},
+	});
+	const reserve = () => guard.reserve(join(directory, "run.json"));
+	expect(reserve().status.holdReason).toContain("Available memory");
+	for (const pressure of ["warning", "critical"] as const) {
+		sample = { availableBytes: 32 * 1024 ** 3, pressure };
+		expect(reserve().release).toBeUndefined();
+		expect(guard.status().holdReason).toContain(pressure);
+	}
+	failure = true;
+	expect(reserve().status).toMatchObject({
+		count: null,
+		holdReason: expect.stringContaining("probe failed"),
+	});
+	failure = false;
+	sample.pressure = "normal";
+	const recovered = reserve();
+	expect(recovered.release).toBeDefined();
+	recovered.release!();
+	writeFileSync(join(directory, "settings.json"), "invalid");
+	expect(reserve().release).toBeUndefined();
+});

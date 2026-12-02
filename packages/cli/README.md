@@ -91,6 +91,22 @@ precedence. Resuming a native session keeps its recorded model.
 
 ## Runner limits
 
+All `lane serve` processes for the same Mac account share a cap of 10 runs,
+including runs kept across runner restarts. Set this machine's cap and minimum
+available memory in `~/.tedix/machine-admission/settings.json`, for example
+`{"maxRuns":8,"minAvailableMemoryBytes":4294967296}`. This file is shared even
+when runners use different workspaces or `TEDIX_CONFIG_DIR` values. Changes
+apply on the next admission check.
+
+New runs wait when the cap is reached, available memory falls below 4 GiB by
+default, or macOS reports warning or critical memory pressure. Existing runs
+continue. On macOS, available memory includes free, inactive and speculative
+pages. An unreadable memory sample or admission store also holds new runs.
+The runner records the hold in its log and readiness observations;
+`tedix lane routing` shows the machine count, cap and current hold reason
+(`machineAdmission` in its JSON output). Upgrade all runners to enforce the
+cap across every process; older runners are counted but cannot enforce it.
+
 Runner routing files can set `limits` on each route, for example
 `{"executor":"codex","limits":{"maxTurns":100,"timeoutSec":3600,"maxCostUsd":5,"usdPerMillionTokens":10}}`.
 Work metadata `runnerLimits` replaces the route's limits for that task.
