@@ -29,9 +29,11 @@ count, rather than subtracting the bounds.
 Reruns reuse verified chunk receipts. A failed chunk write has no receipt
 and replays to the same filenames. Keep source objects and all lake files
 referenced by receipts for the same coverage window. The final
-`lake/v1/_runs/` manifest reports daily archive and Parquet counts for the
-source keys listed during that run, using previously verified receipts for
-unchanged chunks. A table with zero source objects has unknown coverage.
+`lake/v1/_runs/` manifest lists the exact Parquet keys, digests and rowid
+bounds for that run and reports daily archive and Parquet counts using
+previously verified receipts for unchanged chunks. A table with zero source
+objects has unknown coverage. Keep the manifest and the files it names for
+as long as the run needs to be reproducible.
 
 The paced exporter stores each page in its cursor before writing any chunk.
 A retry publishes the saved bytes, then reads the next page. The converter
@@ -39,22 +41,24 @@ rejects duplicate rowids across chunks of the same paced table and binding.
 If an old export already contains overlapping chunks, reconcile that source
 and its derived files before using the affected partitions.
 
-For acceptance, download the private lake prefix and use each receipt's
-Parquet SHA-256 to confirm the downloaded bytes. Compare the run manifest
-against DuckDB counts grouped by `day` for each of the requested tables. For
-example, from the root of the downloaded mirror:
+For acceptance, verify the manifest SHA-256 against the scheduler receipt.
+Download the manifest and the files it names from the private EU lake using
+the lake read-only credential, preserving object keys as paths. From the
+root of the mirror, set the path of that run's manifest and run DuckDB:
 
-```sql
-SELECT day, count(*) AS parquet_rows
-FROM read_parquet('lake/v1/audit_events/day=*/*.parquet', hive_partitioning = true)
-GROUP BY day ORDER BY day;
+```sh
+duckdb -bail -cmd "SET VARIABLE lake_manifest = 'lake/v1/_runs/YYYY-MM-DD/RUN-ID.json'" \
+  < /path/to/tedix/scripts/db/archive-lake-analytics.sql
 ```
 
-Run `scripts/db/archive-lake-analytics.sql` in DuckDB from that mirror to
-query weekly organization costs, tedi and model costs, and completed Work
-items per organization per week. Cost queries use archived calls with a
-usable estimated cost. They collapse repeated identical call costs and
-report a conflict if eligible versions of a call disagree.
+The SQL checks file digests, counts and rowid bounds before reporting daily
+archive and Parquet counts by table and source store. It rejects a run with
+missing table files, missing export or Postgres results, or a paced export
+that exhausted its page budget. It then reports weekly organization costs,
+tedi and model costs, and completed Work items per organization per week.
+Cost queries use archived calls with a usable estimated cost. They collapse
+repeated identical call costs and report a conflict if eligible versions of
+a call disagree.
 
 DuckDB and the archive conversion step need only object storage. Coverage for
 `tedi_call_costs`, `audit_events` and `tedi_usage_events` depends on the
@@ -63,7 +67,8 @@ Rows written directly to `LOGS_DB` may be missing until that export runs.
 For Work throughput, run the paced export for the frozen main D1
 `work_events` and set `LAKE_WORK_POSTGRES_READ_URL` in private ops to an
 authorized read-only connection to the EU Postgres standby. The job
-publishes a fresh snapshot of completion events with only organization ID,
-Work item ID, and timestamp. Use the snapshot digest in the run manifest
-to verify the mirrored file. DuckDB combines the two sources and counts
-each Work item once per organization and UTC week.
+publishes a snapshot of completion events with only organization ID,
+Work item ID, and timestamp. The snapshot key includes the Parquet digest
+and is recorded in the run manifest. DuckDB reads that exact snapshot,
+combines it with the frozen D1 export, and counts each Work item once per
+organization and UTC week.

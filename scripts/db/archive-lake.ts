@@ -283,6 +283,7 @@ export async function exportArchiveLake(
 				throw new Error(`Export rowid count mismatch: ${key}`);
 		};
 		let sourceObjects = 0;
+		const files: (PartitionReceipt & { store: string })[] = [];
 		const keys = [
 			...(await Array.fromAsync(
 				archiveKeys(archive, `d1-archive/v1/${table}/`),
@@ -296,6 +297,7 @@ export async function exportArchiveLake(
 		const countReceipt = (store: string, receipt: ChunkReceipt) => {
 			sourceObjects++;
 			for (const part of receipt.partitions) {
+				files.push({ ...part, store });
 				const id = `${part.day}/${store}`;
 				const day = days.get(id) ?? {
 					day: part.day,
@@ -352,6 +354,7 @@ export async function exportArchiveLake(
 		totals.push({
 			table,
 			sourceObjects,
+			files,
 			days: [...days.values()].sort(
 				(a, b) => a.day.localeCompare(b.day) || a.store.localeCompare(b.store),
 			),
@@ -375,9 +378,9 @@ export async function publishWorkCompletions(
 	rows: WorkCompletion[],
 	bucket: Pick<HistoryBucket, "get" | "put">,
 ) {
-	const key = `${LAKE}/work-completions/postgres.parquet`;
 	const bytes = encodeParquet(workCompletionColumns, rows);
 	const digest = sha256(bytes);
+	const key = `${LAKE}/work-completions/postgres/${digest}.parquet`;
 	const decoded = decodeParquet(bytes).rows;
 	if (
 		decoded.length !== rows.length ||
@@ -512,7 +515,19 @@ async function main() {
 		throw new Error(
 			`Lake run manifest read-back digest mismatch: ${manifestKey}`,
 		);
-	console.log(JSON.stringify({ manifestKey, ...manifest }));
+	console.log(
+		JSON.stringify({
+			manifestKey,
+			manifestSha256: sha256(bytes),
+			completedAt: manifest.completedAt,
+			exports,
+			tables: tables.map(({ table, sourceObjects }) => ({
+				table,
+				sourceObjects,
+			})),
+			workCompletions,
+		}),
+	);
 }
 
 if (import.meta.main) await main();

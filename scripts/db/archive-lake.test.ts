@@ -57,7 +57,8 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 
 	corrupt = false;
 	const totals = await exportArchiveLake(source, destination);
-	expect(totals.find(({ table }) => table === "audit_events")).toEqual({
+	const audit = totals.find(({ table }) => table === "audit_events")!;
+	expect(audit).toMatchObject({
 		table: "audit_events",
 		sourceObjects: 1,
 		days: [
@@ -84,6 +85,12 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 	const receiptKey = [...stored.keys()].find((key) => key.endsWith(".json"))!;
 	const receipt = await destination.readJson(receiptKey);
 	expect(receipt.sourceSha256).toBe(inputSha);
+	expect(audit.files).toEqual(
+		receipt.partitions.map((part: object) => ({
+			...part,
+			store: "d1-archive",
+		})),
+	);
 	expect(
 		receipt.partitions.map((part: { minRowid: number; maxRowid: number }) => [
 			part.minRowid,
@@ -245,7 +252,7 @@ test("paced D1 export resumes from its cursor and its chunks convert with per-st
 	);
 });
 
-test("publishes a standalone Postgres completion snapshot with the fields DuckDB reads", async () => {
+test("a later Postgres publication preserves the earlier snapshot and digest", async () => {
 	const stored = new Map<string, Uint8Array>();
 	const bucket = {
 		get: async (key: string) => stored.get(key)!,
@@ -261,8 +268,21 @@ test("publishes a standalone Postgres completion snapshot with the fields DuckDB
 		},
 	];
 	const snapshot = await publishWorkCompletions(completions, bucket);
+	const nextCompletions = [
+		...completions,
+		{ ...completions[0]!, work_item_id: "second-completion" },
+	];
+	const next = await publishWorkCompletions(nextCompletions, bucket);
+	expect(await publishWorkCompletions(nextCompletions, bucket)).toEqual(next);
+	expect(next.key).not.toBe(snapshot.key);
 	expect(snapshot.rows).toBe(1);
-	expect(decodeParquet(await bucket.get(snapshot.key)).rows).toEqual(
-		completions,
-	);
+	expect(next.rows).toBe(2);
+	for (const [receipt, expected] of [
+		[snapshot, completions],
+		[next, nextCompletions],
+	] as const) {
+		const bytes = await bucket.get(receipt.key);
+		expect(sha256(bytes)).toBe(receipt.parquetSha256);
+		expect(decodeParquet(bytes).rows).toEqual(expected);
+	}
 });
