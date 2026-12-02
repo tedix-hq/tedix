@@ -43,7 +43,13 @@ export type AgentEvent =
 			status: "ready" | "running" | "waiting" | "closed";
 	  }
 	| { type: "turn_started"; marker: string; turnId: string }
-	| { type: "message"; turnId: string; role: string; text: string }
+	| {
+			type: "message";
+			turnId: string;
+			role: string;
+			text: string;
+			phase?: string;
+	  }
 	| { type: "item"; turnId: string; id: string; text: string }
 	| { type: "subagent"; turnId: string; id: string; status: "open" | "closed" }
 	| {
@@ -102,15 +108,22 @@ export interface AgentOpenSession {
 export interface AgentTurn {
 	text: string;
 	marker: string;
+	outputSchema?: object;
 }
 
 export interface AgentSession {
 	/** One consumer. Closing detaches observation; it does not cancel provider work. */
 	events: AsyncIterable<AgentEvent>;
 	startTurn(turn: AgentTurn): Promise<void>;
+	steer?(turn: AgentTurn): Promise<boolean>;
 	interrupt?(): Promise<void>;
+	/** True only when the provider confirms the active turn has no open work. */
+	confirmStallSafe?(): Promise<boolean>;
 	/** unknown is not permission to send again. */
-	recover(marker: string): Promise<"delivered" | "absent" | "unknown">;
+	recover(
+		marker: string,
+		turnId?: string,
+	): Promise<"delivered" | "absent" | "unknown">;
 	snapshot(): AgentSessionSnapshot;
 	close(): Promise<void>;
 }

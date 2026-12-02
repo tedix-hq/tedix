@@ -12,9 +12,10 @@ import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { createCodexLaneThread } from "./codex-lane-thread";
+import { prepareLaneAgent } from "./lane-agent";
 import { runLane } from "./lane";
-import { runLaneProcess, codexTranscript, LANE_HEARTBEAT_MS } from "./lane-run";
+import { runLaneProcess, LANE_HEARTBEAT_MS } from "./lane-run";
+import { codexTranscript } from "./lane-telemetry";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -203,7 +204,7 @@ const reply = (id, result) => send({ id, result });
 const finish = (threadId, turnId, text) => {
 	const usage = { method: "thread/tokenUsage/updated", params: { threadId, turnId, tokenUsage: { total: { inputTokens: 100 * turns, outputTokens: 10 * turns, cachedInputTokens: 50 * turns, reasoningOutputTokens: 0 }, last: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 50, reasoningOutputTokens: 0 } } } };
 	send(usage); send(usage);
-	send({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", text } } });
+	send({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", id: "message-" + turnId, text } } });
 	send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
 };
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
@@ -236,9 +237,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 				{ mode: 0o700 },
 			);
 			args[2] = "codex";
-			args.splice(-2, 2, codex, "exec");
+			args.splice(-2, 2);
 			args.splice(3, 0, "--model", "test-model");
-			const { codexServer } = await createCodexLaneThread(
+			const { agent } = await prepareLaneAgent(
+				"codex",
 				join(out, ".."),
 				codex,
 				undefined,
@@ -271,18 +273,18 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 					},
 					onAgentStep: (step) => steps.push(step.text),
 					onSpawn: (pid) => pids.push(pid),
-					codex: {
-						server: codexServer,
+					nativeAgent: {
+						agent,
 						outputPath,
 						outputSchema,
-						onUnavailable() {},
+						checkpoint() {},
 						onTurnStarted,
 					},
 				});
 			try {
 				expect(
 					await run(out, () => {
-						delivery = codexServer.steer("Use the updated brief");
+						delivery = agent.steer!("Use the updated brief", "test-steer");
 					}),
 				).toBe(0);
 				expect(await delivery).toBe(true);
@@ -313,7 +315,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 					'{"text":"next turn"}',
 				]);
 			} finally {
-				codexServer.close();
+				await agent.close();
 			}
 		},
 	);

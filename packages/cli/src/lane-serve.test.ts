@@ -246,6 +246,7 @@ function fixture({
 		duringTurn: undefined as
 			| ((turn: {
 					number: number;
+					sessionKey: string;
 					brief: string;
 					args: string[];
 					step: (kind: "message" | "command", text: string) => void;
@@ -434,6 +435,23 @@ function fixture({
 				},
 				model: "test-model",
 				modelProvider: "test-provider",
+				...(executor === "codex" || executor === "claude-code"
+					? {
+							agent: {
+								structuredResult: executor === "codex",
+								approvals: false,
+								steer: undefined,
+								close: async () => {},
+								confirmStallSafe: async () => false,
+								interrupt: async () => {
+									throw new Error("No simulated provider connection");
+								},
+								turn: async () => {
+									throw new Error("Use the simulated launcher");
+								},
+							},
+						}
+					: {}),
 			};
 		},
 		cli: async <T>(args: string[], env: NodeJS.ProcessEnv): Promise<T> => {
@@ -687,35 +705,7 @@ function fixture({
 								"--session",
 								expect.any(String),
 							]
-						: nativeExecutor === "claude-code"
-							? [
-									"claude",
-									"-p",
-									followUp || control.threadSessions.includes(deps?.sessionKey)
-										? "--resume"
-										: "--session-id",
-									expect.any(String),
-									"--output-format",
-									"stream-json",
-									"--verbose",
-								]
-							: [
-									"codex",
-									"exec",
-									"-C",
-									join(
-										dirname(args[args.indexOf("--brief") + 1]!),
-										workDirectory,
-									),
-									"resume",
-									...(repoFree ? ["--skip-git-repo-check"] : []),
-									expect.any(String),
-									"--output-schema",
-									expect.any(String),
-									"-o",
-									expect.any(String),
-									"-",
-								],
+						: [],
 			);
 			if (!followUp) {
 				expect(brief).toContain("runner rules version 3");
@@ -753,7 +743,7 @@ function fixture({
 			control.turnFiles.push({
 				output: `stdout-${output.turn}.log`,
 				...(nativeExecutor === "codex"
-					? { result: basename(args[args.indexOf("-o") + 1]!) }
+					? { result: basename(deps!.nativeAgent!.outputPath!) }
 					: {}),
 			});
 			if (control.acpSessionId) deps!.bindAcpSession!(control.acpSessionId);
@@ -761,6 +751,7 @@ function fixture({
 			control.onAgentEvent = deps?.onAgentEvent;
 			await control.duringTurn?.({
 				number: ++control.turns,
+				sessionKey: deps!.sessionKey!,
 				brief,
 				args,
 				step: (kind, text) => deps?.onAgentStep?.({ kind, text }),
@@ -785,9 +776,12 @@ function fixture({
 				);
 			}
 			if (nativeExecutor === "codex") {
-				const schema = JSON.parse(
-					readFileSync(args[args.indexOf("--output-schema") + 1]!, "utf8"),
-				);
+				const schema = deps?.nativeAgent?.outputSchema as {
+					type: string;
+					additionalProperties: boolean;
+					required: string[];
+					properties: Record<string, unknown>;
+				};
 				expect(schema.type).toBe("object");
 				expect(schema.additionalProperties).toBe(false);
 				expect(schema.required).toEqual(Object.keys(schema.properties));
@@ -806,7 +800,7 @@ function fixture({
 						: (line?.slice("TEDIX_LANE_RESULT ".length) ??
 							(control.declareCompleted ? JSON.stringify(completed) : null));
 				if (resultFile !== null)
-					writeFileSync(args[args.indexOf("-o") + 1]!, resultFile);
+					writeFileSync(deps!.nativeAgent!.outputPath!, resultFile);
 			} else {
 				expect(args).not.toContain("--output-schema");
 				expect(brief).toContain(
@@ -7084,7 +7078,7 @@ describe("dispatcher admission", () => {
 	});
 
 	it("runs waiting Work on the rule's next route while its first-choice tool is in backoff", async () => {
-		const { restart, deps, items, events, dir, config } = fixture({
+		const { restart, deps, items, events, releases, dir, config } = fixture({
 			executor: "codex",
 		});
 		const routing = join(dir, "routing.json");
@@ -7103,6 +7097,8 @@ describe("dispatcher admission", () => {
 		const dispatcher = restart();
 		try {
 			await dispatcher.tick();
+			await until(() => releases.length === 1);
+			releases[0]!();
 			await dispatcher.drain();
 			const starts = events.filter(
 				(event) => event.verb === "start" && event.args[4] === "agent",
@@ -13186,10 +13182,13 @@ it.each([
 				expect(active.nativeResumeCount ?? 0).toBe(index);
 				if (index) {
 					expect(f.control.threadSessions.at(-1)).toBe(nativeId);
-					const [args] = launch.mock.calls[index]!;
-					expect(
-						args.slice(args.indexOf(resumeArg), args.indexOf(resumeArg) + 2),
-					).toEqual([resumeArg, nativeId]);
+					const [args, launched] = launch.mock.calls[index]!;
+					if (executor === "opencode")
+						expect(
+							args.slice(args.indexOf(resumeArg), args.indexOf(resumeArg) + 2),
+						).toEqual([resumeArg, nativeId]);
+					// Built-in agents resume through their adapter, not CLI arguments.
+					else expect(launched?.sessionKey).toBe(nativeId);
 				}
 				f.releases[index]!();
 				await dispatcher.drain();
@@ -15571,7 +15570,7 @@ describe("watching and steering a run", () => {
 		f.items.splice(1);
 		const sessions: string[] = [];
 		f.control.duringTurn = (turn) => {
-			sessions.push(turn.args[turn.args.indexOf("resume") + 1]!);
+			sessions.push(turn.sessionKey);
 			turn.step("message", `Turn ${turn.number} is reading the guide.`);
 			f.control.finalMessage = `Result of turn ${turn.number}.`;
 		};
@@ -16277,9 +16276,10 @@ describe("watching and steering a run", () => {
 		const steered: string[] = [];
 		f.deps.thread = async (...args) => ({
 			...(await thread(...args)),
-			codexServer: {
-				child,
-				close: () => {
+			agent: {
+				structuredResult: true,
+				approvals: true,
+				close: async () => {
 					child.kill();
 				},
 				steer: async (text) => {
@@ -16287,8 +16287,10 @@ describe("watching and steering a run", () => {
 					return true;
 				},
 				confirmStallSafe: async () => false,
-				interrupt: () => undefined,
-				turn: async () => undefined,
+				interrupt: async () => {},
+				turn: async () => {
+					throw new Error("Use the simulated launcher");
+				},
 			},
 		});
 		const dispatcher = f.restart();
@@ -16326,7 +16328,7 @@ describe("watching and steering a run", () => {
 		f.control.spawnPid = 999999;
 		const sessions: string[] = [];
 		f.control.duringTurn = (turn) => {
-			sessions.push(turn.args[turn.args.indexOf("resume") + 1]!);
+			sessions.push(turn.sessionKey);
 			// Only the first turn is cut short; the next one ends by itself.
 			f.control.exitCode = turn.number === 1 ? 1 : 0;
 			f.control.finalMessage = `Result of turn ${turn.number}.`;

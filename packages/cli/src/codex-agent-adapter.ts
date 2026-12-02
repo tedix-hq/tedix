@@ -17,11 +17,20 @@ import {
 	textInput,
 	type CodexProviderRequest,
 } from "./codex-lane-thread";
+import { UUID } from "./hooks/hook-io";
 import { agentExecutionSettings } from "./lane-execution-settings";
 
 export interface CodexAdapterOptions {
 	executable?: string;
 	env?: NodeJS.ProcessEnv;
+	onPrepared?: (metadata: {
+		thread: { id: string; cliVersion: string; path: string };
+		model: string;
+		modelProvider: string;
+	}) => void;
+	onSpawn?: (pid: number) => void;
+	onStderr?: (chunk: Buffer) => void;
+	onNotification?: (method: string, params: Record<string, unknown>) => void;
 	/** A request without a reply in this time is unavailable, not failed. */
 	requestTimeoutMs?: number;
 	/** How often an active turn is re-read, so a turn owned by an earlier process still ends. */
@@ -56,10 +65,7 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
 	const requestTimeoutMs = options.requestTimeoutMs ?? 15_000;
 	const env = { ...process.env, ...options.env };
 	// A setup whose reply was late stays claimable by the retry with the same setupId.
-	const setups = new Map<
-		string,
-		Promise<{ server: Server; threadId: string }>
-	>();
+	const setups = new Map<string, ReturnType<typeof prepare>>();
 
 	async function prepare(open: AgentOpenSession) {
 		const settings = executionSettings(
@@ -99,7 +105,7 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
 				(resume && threadId !== resume)
 			)
 				throw new Error("Codex did not return the requested persistent thread");
-			return { server, threadId };
+			return { server, threadId, result };
 		} catch (error) {
 			server.close();
 			throw error;
@@ -157,7 +163,7 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
 				);
 			}
 			let timer: ReturnType<typeof setTimeout> | undefined;
-			const { server, threadId } = await Promise.race([
+			const { server, threadId, result } = await Promise.race([
 				setup,
 				new Promise<never>((_, reject) => {
 					timer = setTimeout(
@@ -167,6 +173,39 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
 				}),
 			]).finally(() => clearTimeout(timer));
 			setups.delete(key);
+			if (options.onPrepared) {
+				const thread =
+					isRecord(result) && isRecord(result.thread) ? result.thread : {};
+				if (
+					!UUID.test(threadId) ||
+					typeof thread.path !== "string" ||
+					!thread.path ||
+					typeof thread.cliVersion !== "string" ||
+					!thread.cliVersion ||
+					!isRecord(result) ||
+					typeof result.model !== "string" ||
+					!result.model ||
+					typeof result.modelProvider !== "string" ||
+					!result.modelProvider
+				) {
+					server.close();
+					throw new Error(
+						"Codex did not return a persistent native thread and model tuple",
+					);
+				}
+				options.onPrepared({
+					thread: {
+						id: threadId,
+						path: thread.path,
+						cliVersion: thread.cliVersion,
+					},
+					model: result.model,
+					modelProvider: result.modelProvider,
+				});
+			}
+			server.child.stderr.on("data", (chunk: Buffer) =>
+				options.onStderr?.(chunk),
+			);
 			return codexSession(server, threadId, open, options);
 		},
 	};
@@ -212,6 +251,7 @@ function codexSession(
 			turnId,
 			role: "assistant",
 			text: item.text,
+			phase: typeof item.phase === "string" ? item.phase : undefined,
 		});
 	};
 	const finish = (turn: CodexTurn) => {
@@ -280,6 +320,10 @@ function codexSession(
 
 	server.listen(
 		(method, params) => {
+			if (method === "account/rateLimits/updated") {
+				options.onNotification?.(method, params);
+				return;
+			}
 			if (params.threadId !== threadId) return;
 			const turn = isRecord(params.turn) ? params.turn : undefined;
 			const turnId = turn?.id ?? params.turnId;
@@ -300,6 +344,7 @@ function codexSession(
 					});
 				return;
 			}
+			options.onNotification?.(method, params);
 			const item = isRecord(params.item) ? params.item : undefined;
 			if (
 				item &&
@@ -364,20 +409,16 @@ function codexSession(
 
 	const session: AgentSession = {
 		events,
-		async startTurn({ text, marker }) {
+		async startTurn({ text, marker, outputSchema }) {
 			if (closed) throw new Error("Agent session is closed");
 			if (active?.turnId) {
-				const expectedTurnId = active.turnId;
-				await server.call("turn/steer", {
-					threadId,
-					expectedTurnId,
-					clientUserMessageId: marker,
-					input: textInput(text),
-				});
-				snapshot.pending = { marker, turnId: expectedTurnId };
+				if (!(await session.steer!({ text, marker })))
+					throw new Error("Codex turn ended before steering");
 				return;
 			}
+			if (active) throw new AgentUnavailable("Codex turn start is unconfirmed");
 			active = { marker };
+			if (server.child.pid) options.onSpawn?.(server.child.pid);
 			snapshot.pending = { marker };
 			let result: unknown;
 			try {
@@ -385,6 +426,7 @@ function codexSession(
 					threadId,
 					clientUserMessageId: marker,
 					input: textInput(text),
+					...(outputSchema && { outputSchema }),
 					effort: settings.effort,
 					approvalPolicy: settings.permission!.approval,
 				});
@@ -397,23 +439,70 @@ function codexSession(
 				isRecord(result) && isRecord(result.turn) ? result.turn.id : undefined;
 			if (typeof turnId !== "string")
 				throw new Error("Codex did not return the active turn ID");
-			begin(turnId, marker);
+			if (!finished.has(turnId)) begin(turnId, marker);
+		},
+		async steer({ text, marker }) {
+			const expectedTurnId = active?.turnId;
+			if (!expectedTurnId) return false;
+			const result = await server.call("turn/steer", {
+				threadId,
+				expectedTurnId,
+				clientUserMessageId: marker,
+				input: textInput(text),
+			});
+			if (!isRecord(result) || result.turnId !== expectedTurnId)
+				throw new Error("Codex did not confirm steering the active turn");
+			snapshot.pending = { marker, turnId: expectedTurnId };
+			return true;
+		},
+		async confirmStallSafe() {
+			const turnId = active?.turnId;
+			if (!turnId) return false;
+			const result = await server.call("thread/turns/list", {
+				threadId,
+				limit: 1,
+				itemsView: "full",
+			});
+			const turn =
+				isRecord(result) && Array.isArray(result.data)
+					? result.data[0]
+					: undefined;
+			return (
+				active?.turnId === turnId &&
+				isRecord(turn) &&
+				turn.id === turnId &&
+				turn.status === "inProgress" &&
+				Array.isArray(turn.items) &&
+				turn.items.every(
+					(item) =>
+						isRecord(item) &&
+						(["userMessage", "agentMessage", "reasoning", "plan"].includes(
+							String(item.type),
+						) ||
+							["completed", "failed", "declined"].includes(
+								String(item.status),
+							)),
+				)
+			);
 		},
 		async interrupt() {
 			const turnId = active?.turnId;
 			if (!turnId) return;
 			await server.call("turn/interrupt", { threadId, turnId });
 		},
-		async recover(marker) {
+		async recover(marker, turnId) {
 			if (closed) throw new Error("Agent session is closed");
 			// Codex keeps the client message ID on the user item it delivered.
 			const turn = await readTurn((row) =>
-				row.items.some(
-					(item) => item.type === "userMessage" && item.clientId === marker,
-				),
+				turnId
+					? row.id === turnId
+					: row.items.some(
+							(item) => item.type === "userMessage" && item.clientId === marker,
+						),
 			);
 			if (!turn) return "unknown";
 			if (finished.has(turn.id)) return "delivered";
+			if (server.child.pid) options.onSpawn?.(server.child.pid);
 			begin(turn.id, marker);
 			if (turn.status !== "inProgress") finish(turn);
 			return "delivered";
@@ -424,7 +513,7 @@ function codexSession(
 			closed = true;
 			events.end();
 			// Closing detaches observation; a running turn keeps its app-server until it ends.
-			if (!active) {
+			if (!active || !active.turnId) {
 				clearInterval(poll);
 				server.close();
 			}

@@ -19,7 +19,11 @@ import { agentFailure } from "./agent-failure";
 import { agentProcess } from "./agent-process";
 import { AgentEvents } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
-import { claudeConfigDirectory, claudeTranscript } from "./claude-lane-thread";
+import {
+	claudeConfigDirectory,
+	claudeTranscript,
+	createClaudeLaneThread,
+} from "./claude-lane-thread";
 import { UUID, isObject } from "./hooks/hook-io";
 import { laneChildEnv } from "./lane-child-env";
 import {
@@ -30,6 +34,14 @@ import {
 export interface ClaudeAdapterOptions {
 	executable?: string;
 	env?: NodeJS.ProcessEnv;
+	onPrepared?: (
+		metadata: Awaited<ReturnType<typeof createClaudeLaneThread>>,
+	) => void;
+	turnEnv?: () => NodeJS.ProcessEnv | undefined;
+	turnDirectory?: () => string | undefined;
+	onStderr?: (chunk: Buffer) => void;
+	onSpawn?: (pid: number) => void;
+	onLine?: (line: string) => void;
 	/** Where each turn's output is spooled, so a restarted runner can reattach. */
 	stateDirectory?: string;
 	/** Setup checks and turn confirmation wait this long before reporting unavailable. */
@@ -110,10 +122,26 @@ export function claudeAdapter(
 		},
 		async openSession(open) {
 			// The session ID is chosen here, so repeating setup with one setupId repeats nothing.
-			const sessionId = open.resume?.sessionId ?? open.setupId ?? randomUUID();
+			const prepared =
+				options.onPrepared &&
+				(await createClaudeLaneThread(
+					open.cwd,
+					executable,
+					env,
+					requestTimeoutMs,
+					open.model,
+					open.resume?.sessionId,
+					agentExecutionSettings(open.settings),
+				));
+			if (prepared) options.onPrepared?.(prepared);
+			const sessionId =
+				prepared?.thread.id ??
+				open.resume?.sessionId ??
+				open.setupId ??
+				randomUUID();
 			if (!UUID.test(sessionId))
 				throw new Error("Claude sessions need a UUID session ID");
-			if (!(await version()))
+			if (!prepared && !(await version()))
 				throw new Error("Claude Code did not report its version");
 			return claudeSession(sessionId, open, {
 				executable,
@@ -121,6 +149,7 @@ export function claudeAdapter(
 				requestTimeoutMs,
 				directory: join(stateDirectory, sessionId),
 				pollMs: options.pollMs ?? 250,
+				options,
 			});
 		},
 	};
@@ -135,6 +164,7 @@ function claudeSession(
 		requestTimeoutMs: number;
 		directory: string;
 		pollMs: number;
+		options: ClaudeAdapterOptions;
 	},
 ): AgentSession {
 	const snapshot: AgentSessionSnapshot = {
@@ -146,9 +176,11 @@ function claudeSession(
 		...(open.resume?.pending && { pending: { ...open.resume.pending } }),
 	};
 	const events = new AgentEvents();
+	const turnDirectory = () =>
+		context.options.turnDirectory?.() ?? context.directory;
 	const turnFile = (marker: string) =>
 		join(
-			context.directory,
+			turnDirectory(),
 			createHash("sha256").update(marker).digest("hex").slice(0, 32),
 		);
 	let active:
@@ -181,6 +213,7 @@ function claudeSession(
 		});
 	};
 	const line = (turn: NonNullable<typeof active>, text: string) => {
+		context.options.onLine?.(text);
 		let message;
 		try {
 			message = JSON.parse(text);
@@ -190,6 +223,19 @@ function claudeSession(
 		if (!isObject(message)) return;
 		const { turnId } = turn;
 		if (message.type === "system" && message.subtype === "init") {
+			if (message.session_id !== sessionId) {
+				signal(turn, "SIGTERM");
+				end(turn, {
+					type: "turn_terminal",
+					turnId,
+					status: "failed",
+					failure: agentFailure(
+						new Error("Claude started a different native session"),
+						"turn",
+					),
+				});
+				return;
+			}
 			turn.initialized = true;
 			events.push({ type: "session_status", status: "running" });
 		}
@@ -263,6 +309,11 @@ function claudeSession(
 		turn.buffer = lines.pop()!;
 		for (const text of lines) if (active === turn) line(turn, text);
 	};
+	const signal = (turn: NonNullable<typeof active>, value: NodeJS.Signals) => {
+		try {
+			process.kill(process.platform === "win32" ? turn.pid : -turn.pid, value);
+		} catch {}
+	};
 	const watch = (marker: string, pid: number) => {
 		const base = turnFile(marker);
 		const turnId = `${sessionId}:${base.slice(-32)}`;
@@ -297,6 +348,7 @@ function claudeSession(
 			}, context.pollMs),
 		};
 		active = turn;
+		context.options.onSpawn?.(pid);
 		snapshot.pending = { marker, turnId };
 		events.push({ type: "turn_started", marker, turnId });
 		return turn;
@@ -309,7 +361,7 @@ function claudeSession(
 			if (closed) throw new Error("Agent session is closed");
 			if (active)
 				throw new Error("Agent does not support steering an active turn");
-			mkdirSync(context.directory, { recursive: true, mode: 0o700 });
+			mkdirSync(turnDirectory(), { recursive: true, mode: 0o700 });
 			const base = turnFile(marker);
 			// Exclusive create: the file exists only if this marker was handed to a process.
 			const output = openSync(`${base}.jsonl`, "wx", 0o600);
@@ -336,12 +388,22 @@ function claudeSession(
 					],
 					{
 						cwd: open.cwd,
-						env: laneChildEnv(context.env),
+						env: {
+							...laneChildEnv(context.env),
+							...context.options.turnEnv?.(),
+						},
 						detached: process.platform !== "win32",
-						stdio: ["pipe", output, "ignore"],
+						stdio: [
+							"pipe",
+							output,
+							context.options.onStderr ? "pipe" : "ignore",
+						],
 					},
 				);
 				child.on("error", () => {});
+				child.stderr?.on("data", (chunk: Buffer) =>
+					context.options.onStderr?.(chunk),
+				);
 				child.stdin!.on("error", () => {});
 				child.stdin!.end(text);
 				child.unref();
@@ -365,14 +427,9 @@ function claudeSession(
 			const turn = active;
 			if (!turn) return;
 			turn.interrupted = true;
-			const group = process.platform === "win32" ? turn.pid : -turn.pid;
-			try {
-				process.kill(group, "SIGTERM");
-			} catch {}
+			signal(turn, "SIGTERM");
 			setTimeout(() => {
-				try {
-					if (alive(turn.pid)) process.kill(group, "SIGKILL");
-				} catch {}
+				if (active === turn && alive(turn.pid)) signal(turn, "SIGKILL");
 			}, 2000).unref();
 		},
 		async recover(marker) {
@@ -390,7 +447,8 @@ function claudeSession(
 			} catch {
 				return "unknown";
 			}
-			if (!output && !alive(pid)) return "unknown";
+			if (!Number.isSafeInteger(pid) || pid <= 1 || (!output && !alive(pid)))
+				return "unknown";
 			if (!finished.has(`${sessionId}:${base.slice(-32)}`)) watch(marker, pid);
 			return "delivered";
 		},

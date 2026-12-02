@@ -125,6 +125,10 @@ export class AgentRuntime {
 				}
 			})(),
 			startTurn: session.startTurn.bind(session),
+			...(session.steer && { steer: session.steer.bind(session) }),
+			...(session.confirmStallSafe && {
+				confirmStallSafe: session.confirmStallSafe.bind(session),
+			}),
 			...(session.interrupt && { interrupt: session.interrupt.bind(session) }),
 			recover: session.recover.bind(session),
 			snapshot: session.snapshot.bind(session),

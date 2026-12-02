@@ -1,10 +1,11 @@
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type * as z from "zod";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { scrubText } from "@tedix/context-core/trace-safety";
+import { claudeConfigDirectory, claudeTranscript } from "./claude-lane-thread";
 
 export type LaneObservation = z.output<typeof LaneTelemetryInputSchema>;
 
@@ -117,6 +118,46 @@ export function antigravityTranscript(
 }
 
 /** Parse observations only: never execute transcript commands or import instructions. */
+export function codexTranscript(
+	sessionKey: string,
+	env = process.env,
+): string | undefined {
+	const root = join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
+	// Only native thread ids may influence traversal.
+	if (!/^[a-f0-9-]{36}$/.test(sessionKey)) return;
+	const days: string[] = [];
+	// Codex creates this folder with its first saved thread.
+	if (!existsSync(root)) return;
+	for (const year of readdirSync(root)) {
+		if (!/^\d{4}$/.test(year)) continue;
+		for (const month of readdirSync(join(root, year))) {
+			if (!/^\d{2}$/.test(month)) continue;
+			for (const day of readdirSync(join(root, year, month))) {
+				if (/^\d{2}$/.test(day)) days.push(join(root, year, month, day));
+			}
+		}
+	}
+	for (const day of days.reverse()) {
+		const file = readdirSync(day).find((name) =>
+			name.endsWith(`-${sessionKey}.jsonl`),
+		);
+		if (file) return join(day, file);
+	}
+}
+
+const transcriptReaders = {
+	codex: codexTranscript,
+	"claude-code": (id: string, env: NodeJS.ProcessEnv, cwd?: string) =>
+		claudeTranscript(id, claudeConfigDirectory(env, cwd)),
+	antigravity: antigravityTranscript,
+};
+
+export function laneTranscriptReader(executor: string) {
+	if (!Object.hasOwn(transcriptReaders, executor)) return;
+	const harness = executor as keyof typeof transcriptReaders;
+	return { harness, locate: transcriptReaders[harness] };
+}
+
 export async function parseLaneTranscript(
 	path: string,
 	executor: "codex" | "claude-code" | "antigravity",

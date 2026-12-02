@@ -23,13 +23,11 @@ import {
 	openSync,
 	readFileSync,
 	readSync,
-	readdirSync,
 	statSync,
 	writeFileSync,
-	writeSync,
 	rmSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
 	ReportWorkAgentSessionStatusInputSchema,
@@ -37,10 +35,13 @@ import {
 } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
-import type {
-	CodexLaneServer,
-	CodexProviderRequest,
-} from "./codex-lane-thread";
+import type { AgentSessionSnapshot } from "./agent-adapter";
+import type { CodexProviderRequest } from "./codex-lane-thread";
+import {
+	laneAgentExecutables,
+	prepareLaneAgent,
+	type LaneAgent,
+} from "./lane-agent";
 import type { DevinWorkBridge } from "./devin-work-bridge";
 import { AcpLaneSession, type AcpLaneState } from "./acp-lane-session";
 import { AgentStallMonitor } from "./agent-runtime";
@@ -52,7 +53,7 @@ import { laneChildEnv } from "./lane-child-env";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import { recordExecutorUsageSignal } from "./lane-budget";
 import { laneLimitReason, type LaneLimitState } from "./lane-limits";
-import type { LaneObservation } from "./lane-telemetry";
+import { laneTranscriptReader, type LaneObservation } from "./lane-telemetry";
 import {
 	loadThreadHost,
 	ThreadHostTurnUnconfirmedError,
@@ -138,14 +139,14 @@ function cursorEventUsage(event: unknown) {
 
 export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|skill --brief <file> --project <id>
   [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
-  [--transcript <file>] [--telemetry <file>] -- <command> [args...]
+  [--transcript <file>] [--telemetry <file>] [-- <command> [args...]]
 tedix lane import --executor codex|claude-code|antigravity --transcript <file> --project <id> [--apply]
 Thread hosts use --model <provider-instance/model> and optional --model-options <json>. Omit the command after --.
 Devin needs no command after --; its runner supplies prompt-file, resume and permission arguments.
 
 Registers observations using the owner's selected organization. A report grants no
 Work execution authority: the child still obtains its own Attempt with lane start.
-Codex exec uses its JSON thread receipt to select its exact rollout, even with concurrent lanes.
+Omit the command for built-in Codex and Claude Code sessions.
 Claude JSON output selects its native transcript. Configured executors receive a loopback OTLP HTTP/JSON
 endpoint in OTEL_EXPORTER_OTLP_ENDPOINT or write the common telemetry JSON to TEDIX_LANE_TELEMETRY_PATH.
 Missing facts remain unknown. Import previews by default. Retry a saved observation with lane report --input-file <receipt>.`;
@@ -248,33 +249,6 @@ async function confirmOpenCodeStallSafe(
 	});
 }
 
-export function codexTranscript(
-	sessionKey: string,
-	env = process.env,
-): string | undefined {
-	const root = join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
-	// Only native thread ids may influence traversal.
-	if (!/^[a-f0-9-]{36}$/.test(sessionKey)) return;
-	const days: string[] = [];
-	// Codex creates this folder with its first saved thread.
-	if (!existsSync(root)) return;
-	for (const year of readdirSync(root)) {
-		if (!/^\d{4}$/.test(year)) continue;
-		for (const month of readdirSync(join(root, year))) {
-			if (!/^\d{2}$/.test(month)) continue;
-			for (const day of readdirSync(join(root, year, month))) {
-				if (/^\d{2}$/.test(day)) days.push(join(root, year, month, day));
-			}
-		}
-	}
-	for (const day of days.reverse()) {
-		const file = readdirSync(day).find((name) =>
-			name.endsWith(`-${sessionKey}.jsonl`),
-		);
-		if (file) return join(day, file);
-	}
-}
-
 async function runLaneProcessWithReporter(
 	args: string[],
 	deps: {
@@ -317,11 +291,12 @@ async function runLaneProcessWithReporter(
 			storeDir: string;
 		}) => Promise<unknown>;
 		deliverWorkNote?: (note: string) => Promise<void>;
-		codex?: {
-			server: CodexLaneServer;
-			onUnavailable: () => void;
-			outputSchema: object;
-			outputPath: string;
+		nativeAgent?: {
+			agent: LaneAgent;
+			outputSchema?: object;
+			outputPath?: string;
+			pending?: NonNullable<AgentSessionSnapshot["pending"]>;
+			checkpoint: (snapshot: AgentSessionSnapshot) => void;
 			onTurnStarted: () => void;
 			onProviderRequest?: (request: CodexProviderRequest) => boolean;
 		};
@@ -426,6 +401,7 @@ async function runLaneProcessWithReporter(
 		requestedExecutor === "skill"
 			? "skill"
 			: LocalExecutorSchema.parse(requestedExecutor);
+	const transcriptReader = laneTranscriptReader(executor);
 	const configured = ConfiguredLocalExecutorSchema.safeParse(executor).success;
 	if (
 		configured &&
@@ -731,7 +707,7 @@ ${pending.marker}`,
 					? permissionSchema.parse(JSON.parse(options.get("--permission")!))
 					: undefined,
 			});
-	if (executor === "codex" || executor === "claude-code")
+	if (command.length && (executor === "codex" || executor === "claude-code"))
 		command.splice(
 			executor === "codex" ? 2 : 1,
 			0,
@@ -782,7 +758,34 @@ ${pending.marker}`,
 					options.get("--model"),
 				)
 			: undefined;
+	const binary = laneAgentExecutables[executor];
+	const standaloneAgent =
+		args[0] === "run" &&
+		options.has("--brief") &&
+		binary &&
+		!command.length &&
+		!deps.nativeAgent &&
+		!deps.admitted
+			? await prepareLaneAgent(
+					executor,
+					deps.cwd ?? process.cwd(),
+					binary,
+					options.get("--model"),
+					undefined,
+					{
+						TEDIX_WORKSPACE:
+							options.get("--workspace") ??
+							options.get("-w") ??
+							process.env.TEDIX_WORKSPACE,
+						TEDIX_ORGANIZATION:
+							options.get("--organization") ?? process.env.TEDIX_ORGANIZATION,
+					},
+					settings,
+				)
+			: undefined;
+	const nativeAgent = deps.nativeAgent?.agent ?? standaloneAgent?.agent;
 	const nativeThread =
+		standaloneAgent ??
 		antigravityThread ??
 		(devin && !deps.sessionKey
 			? await devinThreadModule!.createDevinLaneThread(
@@ -908,15 +911,12 @@ ${pending.marker}`,
 	const report = (key: string, observed: LaneObservation) =>
 		sendReport(observationInput(key, observed), scope);
 	if (args[0] === "import") {
-		if (
-			!options.has("--transcript") ||
-			!["codex", "claude-code", "antigravity"].includes(executor!)
-		)
+		if (!options.has("--transcript") || !transcriptReader)
 			throw new Error("Import needs a Codex, Claude or Antigravity transcript");
 		const { parseLaneTranscript } = await import("./lane-telemetry");
 		const parsed = await parseLaneTranscript(
 			options.get("--transcript")!,
-			executor as "codex" | "claude-code" | "antigravity",
+			transcriptReader.harness,
 		);
 		telemetry = {
 			...parsed.telemetry,
@@ -932,7 +932,12 @@ ${pending.marker}`,
 		return 0;
 	}
 	if (
-		(!command.length && !devin && !opencode && !cursor && !antigravity) ||
+		(!command.length &&
+			!nativeAgent &&
+			!devin &&
+			!opencode &&
+			!cursor &&
+			!antigravity) ||
 		!options.has("--brief")
 	)
 		throw new Error(laneRunUsage);
@@ -1128,13 +1133,14 @@ ${pending.marker}`,
 	};
 	const codexJson =
 		executor === "codex" &&
-		basename(command[0]!) === "codex" &&
+		basename(command[0] ?? "") === "codex" &&
 		command[1] === "exec";
 	if (codexJson && !command.includes("--json")) command.splice(2, 0, "--json");
 	const claudeJson =
-		executor === "claude-code" &&
-		basename(command[0]!) === "claude" &&
-		command[command.indexOf("--output-format") + 1] === "stream-json";
+		(nativeAgent && !nativeAgent.structuredResult) ||
+		(executor === "claude-code" &&
+			basename(command[0] ?? "") === "claude" &&
+			command[command.indexOf("--output-format") + 1] === "stream-json");
 	if (opencode && !command.length)
 		command.push(
 			"opencode",
@@ -1183,31 +1189,15 @@ ${pending.marker}`,
 	};
 	let heartbeat: Promise<unknown> | undefined;
 	const usageLimits = !!(limits.maxTurns || limits.maxCostUsd);
+	const findTranscript = (key?: string) =>
+		options.get("--transcript") ??
+		(key && transcriptReader?.locate(key, env, deps.cwd));
 	const readLimitUsage = async () => {
-		if (
-			!usageLimits ||
-			!["codex", "claude-code", "antigravity"].includes(executor!)
-		)
-			return;
-		const key = nativeId ?? deps.sessionKey;
-		let path = options.get("--transcript");
-		if (!path && key) {
-			if (executor === "codex") path = codexTranscript(key);
-			else if (executor === "antigravity") {
-				const { antigravityTranscript } = await import("./lane-telemetry");
-				path = antigravityTranscript(key, env);
-			} else {
-				const { claudeTranscript, claudeConfigDirectory } =
-					await import("./claude-lane-thread");
-				path = claudeTranscript(key, claudeConfigDirectory(env, deps.cwd));
-			}
-		}
+		if (!usageLimits || !transcriptReader) return;
+		const path = findTranscript(nativeId ?? deps.sessionKey);
 		if (!path || !existsSync(path)) return;
 		const { parseLaneTranscript } = await import("./lane-telemetry");
-		const parsed = await parseLaneTranscript(
-			path,
-			executor as "codex" | "claude-code" | "antigravity",
-		);
+		const parsed = await parseLaneTranscript(path, transcriptReader.harness);
 		const expectedSession = antigravity
 			? (nativeId ?? deps.sessionKey)
 			: deps.sessionKey;
@@ -1271,7 +1261,7 @@ ${pending.marker}`,
 		// Numbered after the files already in the folder, not by this loop: a
 		// follow-up or resumed turn is a new call for the same Attempt.
 		const output =
-			deps.detachedChild && !acp
+			deps.detachedChild && !acp && !nativeAgent
 				? laneTurnOutput(
 						outputDirectory,
 						(chunk) => receiveStdout(chunk),
@@ -1282,7 +1272,7 @@ ${pending.marker}`,
 		const stderr = output?.stderr;
 		let child: ReturnType<typeof spawn> | undefined;
 		let acpPid: number | undefined;
-		let appServer: CodexLaneServer | undefined;
+		let nativePid: number | undefined;
 		let turnClosed = false;
 		let turnChecksFailed = false;
 		let stallKillTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1299,17 +1289,6 @@ ${pending.marker}`,
 			process.stderr.write(chunk);
 			devinStderr = (devinStderr + chunk.toString()).slice(-24000);
 		}
-		const receiveAppServerStderr = (chunk: Buffer) => {
-			if (stderr) {
-				try {
-					writeSync(stderr.fd, chunk);
-					return;
-				} catch {
-					// Keep the error available when the local log cannot be written.
-				}
-			}
-			receiveStderr(chunk);
-		};
 		const launchExec = () =>
 			new Promise<[number, NodeJS.Signals | null]>((resolve, reject) => {
 				// Keep the session in the process group's argv for orphan recovery.
@@ -1697,6 +1676,18 @@ ${pending.marker}`,
 						});
 				}, deps.heartbeatMs ?? LANE_HEARTBEAT_MS);
 		const forward = (signal: NodeJS.Signals) => {
+			if (nativeAgent) {
+				if (signal !== "SIGKILL") void nativeAgent.interrupt().catch(() => {});
+				else if (nativePid) {
+					try {
+						process.kill(
+							process.platform === "win32" ? nativePid : -nativePid,
+							signal,
+						);
+					} catch {}
+				}
+				return;
+			}
 			if (acp) {
 				if (signal === "SIGKILL") void acp.close();
 				else void acp.cancel();
@@ -1721,12 +1712,8 @@ ${pending.marker}`,
 			deps.onLimitState?.(limitState);
 			if (!limitState.reason) return;
 			process.stderr.write(`${limitState.reason}\n`);
-			if (appServer) void appServer.interrupt()?.catch(() => {});
-			else terminate();
-			limitKillTimer = setTimeout(() => {
-				if (appServer) appServer.close();
-				else forward("SIGKILL");
-			}, 5000);
+			terminate();
+			limitKillTimer = setTimeout(() => forward("SIGKILL"), 5000);
 		};
 		const limitsTimer = Object.keys(limits).length
 			? setInterval(
@@ -1795,7 +1782,7 @@ ${pending.marker}`,
 		const stall = new AgentStallMonitor({
 			warnAfterMs: deps.providerStallMs,
 			busy: () => {
-				const pid = acpPid ?? child?.pid;
+				const pid = nativePid ?? acpPid ?? child?.pid;
 				if (
 					turnClosed ||
 					!pid ||
@@ -1823,7 +1810,7 @@ ${pending.marker}`,
 						confirmOpenCodeStallSafe(command[0]!, sessionKey, nativeMessageId)
 					);
 				}
-				if (appServer) return appServer.confirmStallSafe();
+				if (nativeAgent) return nativeAgent.confirmStallSafe();
 				// Codex exec has a provider status interface through app-server only.
 				// ACP has no session-status read. Its open work is observed on the stream.
 				return !codexJson;
@@ -1837,12 +1824,8 @@ ${pending.marker}`,
 						? "provider_stalled"
 						: "provider_stall_stopped",
 				);
-				if (appServer) void appServer.interrupt()?.catch(() => {});
-				else terminate();
-				stallKillTimer = setTimeout(() => {
-					if (appServer) appServer.close();
-					else forward("SIGKILL");
-				}, 5000);
+				terminate();
+				stallKillTimer = setTimeout(() => forward("SIGKILL"), 5000);
 			},
 		});
 		const backgroundWaitIdleMs =
@@ -1877,107 +1860,107 @@ ${pending.marker}`,
 			process.on("SIGTERM", terminate);
 		}
 		try {
-			const codex = codexJson && deps.admitted && deps.sessionKey && deps.codex;
-			let nativeTurn;
 			const canStart = deps.canStart ?? (() => true);
-			if (codex && canStart()) {
-				appServer = codex.server;
-				child = appServer.child;
-				appServer.child.stderr.on("data", receiveAppServerStderr);
-				if (child.pid) deps.onSpawn?.(child.pid, true);
-				nativeTurn = await appServer.turn(
-					readFileSync(options.get("--brief")!, "utf8"),
-					codex.outputSchema,
-					() => {
+			if (nativeAgent && canStart()) {
+				const nativeTurn = await nativeAgent.turn({
+					text: readFileSync(options.get("--brief")!, "utf8"),
+					outputSchema: deps.nativeAgent?.outputSchema,
+					pending: deps.nativeAgent?.pending,
+					checkpoint: (snapshot) => deps.nativeAgent?.checkpoint(snapshot),
+					onStarted: () => {
 						nativeId = sessionKey;
-						stall.start();
-						codex.onTurnStarted();
+						deps.nativeAgent?.onTurnStarted();
 					},
-					(method, params) => {
-						stall.progress();
-						if (method === "turn/completed") stall.close();
-						if (method === "serverRequest/resolved")
-							stall.setOpen(`request:${params.requestId}`, false);
-						const item = params.item as
-							| { id?: string; type?: string }
-							| undefined;
-						// A collab tool can finish after launching an agent that
-						// outlives the item. Provider state must rule that out.
-						if (item?.type === "collabAgentToolCall")
-							stall.setOpen("subagent:codex", true);
-						if (
-							item?.id &&
-							(method === "item/started" || method === "item/completed")
-						)
-							stall.setOpen(`item:${item.id}`, method === "item/started");
-						deps.onAgentEvent?.(Date.now());
-						if (method === "account/rateLimits/updated")
-							recordExecutorUsageSignal("codex", params, env);
-						if (method === "thread/tokenUsage/updated") {
-							const tokenUsage = params.tokenUsage as
-								| {
-										total?: Record<string, unknown>;
-										last?: Record<string, unknown>;
-								  }
+					hooks: {
+						env,
+						onEvent: (event) => stall.event(event),
+						onSpawn: (pid) => {
+							nativePid = pid;
+							deps.onSpawn?.(pid, true);
+						},
+						onLine: (line) => receiveStdout(Buffer.from(line + "\n")),
+						onStderr: receiveStderr,
+						stateDirectory: outputDirectory,
+						onRequest: deps.nativeAgent?.onProviderRequest,
+						onNotification: (method, params) => {
+							stall.progress();
+							const item = params.item as
+								| { id?: string; type?: string }
 								| undefined;
-							const total = tokenUsage?.total;
-							const usage = LaneTelemetryInputSchema.shape.usage.safeParse({
-								input: total?.inputTokens,
-								cached: total?.cachedInputTokens ?? 0,
-								output: total?.outputTokens,
-								reasoning: total?.reasoningOutputTokens ?? 0,
-							});
-							if (usage.success && usage.data) {
-								const last = tokenUsage?.last;
-								const current = usage.data;
-								const sample = LaneTelemetryInputSchema.shape.usageSamples
-									.unwrap()
-									.element.safeParse({
-										model: telemetry.model,
-										input: last?.inputTokens,
-										cached: last?.cachedInputTokens ?? 0,
-										output: last?.outputTokens,
-										reasoning: last?.reasoningOutputTokens ?? 0,
-										cacheWrite: last?.cacheWriteInputTokens ?? 0,
-									});
-								if (
-									sample.success &&
-									(["input", "output", "cached", "reasoning"] as const).every(
-										(key) =>
-											current[key] - (codexStreamUsage?.[key] ?? 0) ===
-											sample.data[key],
-									) &&
-									(sample.data.input || sample.data.output)
-								)
-									codexStreamSamples.push(sample.data);
-								codexStreamUsage = usage.data;
+							// A collab tool can finish after launching an agent that
+							// outlives the item. Provider state must rule that out.
+							if (item?.type === "collabAgentToolCall")
+								stall.setOpen("subagent:codex", true);
+							if (
+								item?.id &&
+								(method === "item/started" || method === "item/completed")
+							)
+								stall.setOpen(`item:${item.id}`, method === "item/started");
+							deps.onAgentEvent?.(Date.now());
+							if (method === "account/rateLimits/updated")
+								recordExecutorUsageSignal("codex", params, env);
+							if (method === "thread/tokenUsage/updated") {
+								const tokenUsage = params.tokenUsage as
+									| {
+											total?: Record<string, unknown>;
+											last?: Record<string, unknown>;
+									  }
+									| undefined;
+								const total = tokenUsage?.total;
+								const usage = LaneTelemetryInputSchema.shape.usage.safeParse({
+									input: total?.inputTokens,
+									cached: total?.cachedInputTokens ?? 0,
+									output: total?.outputTokens,
+									reasoning: total?.reasoningOutputTokens ?? 0,
+								});
+								if (usage.success && usage.data) {
+									const last = tokenUsage?.last;
+									const current = usage.data;
+									const sample = LaneTelemetryInputSchema.shape.usageSamples
+										.unwrap()
+										.element.safeParse({
+											model: telemetry.model,
+											input: last?.inputTokens,
+											cached: last?.cachedInputTokens ?? 0,
+											output: last?.outputTokens,
+											reasoning: last?.reasoningOutputTokens ?? 0,
+											cacheWrite: last?.cacheWriteInputTokens ?? 0,
+										});
+									if (
+										sample.success &&
+										(["input", "output", "cached", "reasoning"] as const).every(
+											(key) =>
+												current[key] - (codexStreamUsage?.[key] ?? 0) ===
+												sample.data[key],
+										) &&
+										(sample.data.input || sample.data.output)
+									)
+										codexStreamSamples.push(sample.data);
+									codexStreamUsage = usage.data;
+								}
 							}
-						}
-						for (const step of laneAgentSteps("codex", {
-							...params,
-							type: method,
-						}))
-							deps.onAgentStep?.(step);
+							for (const step of laneAgentSteps("codex", {
+								...params,
+								type: method,
+							}))
+								deps.onAgentStep?.(step);
+						},
 					},
-					(request) => {
-						const handled = codex.onProviderRequest?.(request) ?? false;
-						stall.setOpen(`request:${request.id}`, handled);
-						return handled;
-					},
-				);
-				if (!nativeTurn) {
-					appServer.close();
-					codex.onUnavailable();
-					appServer.child.stderr.off("data", receiveAppServerStderr);
+				});
+				exitCode = nativeTurn.event.status === "completed" ? 0 : 1;
+				if (exitCode === 0 && nativeAgent.structuredResult) {
+					if (!nativeTurn.message) exitCode = 1;
+					else {
+						telemetry.finalMessage = nativeTurn.message.slice(-24000);
+						if (deps.nativeAgent?.outputPath)
+							writeFileSync(deps.nativeAgent.outputPath, nativeTurn.message, {
+								mode: 0o600,
+							});
+						else console.log(nativeTurn.message);
+					}
 				}
-			}
-			if (nativeTurn && codex) {
-				exitCode = 1;
-				if (nativeTurn.status === "completed" && nativeTurn.message) {
-					writeFileSync(codex.outputPath, nativeTurn.message, { mode: 0o600 });
-					exitCode = 0;
-				} else if (nativeTurn.error) {
-					streamFailureMessage = JSON.stringify(nativeTurn.error).slice(-24000);
+				if (nativeTurn.event.status === "failed") {
+					streamFailureMessage = nativeTurn.event.failure.message;
 					deps.onFailure?.(new Error(streamFailureMessage), "execution");
 				}
 			} else if (acp && canStart()) {
@@ -2105,7 +2088,7 @@ ${pending.marker}`,
 					streamFailureMessage = result.failure.message;
 					deps.onFailure?.(new Error(streamFailureMessage), "execution");
 				}
-			} else if (canStart()) {
+			} else if (!nativeAgent && canStart()) {
 				[exitCode, signal] = await launchExec();
 				// A process the lane stopped for an idle background wait settles
 				// from the captured output like a normal exit.
@@ -2116,14 +2099,12 @@ ${pending.marker}`,
 			}
 		} catch (error) {
 			deps.onFailure?.(error, "execution");
-			appServer?.close();
 			exitCode = 1;
 			signal = null;
 			telemetry.finalMessage = String(error);
 			// Otherwise a child that never ran leaves no trace in the runner log.
 			process.stderr.write(`Lane child did not run: ${String(error)}\n`);
 		} finally {
-			appServer?.child.stderr.off("data", receiveAppServerStderr);
 			turnClosed = true;
 			clearInterval(timer);
 			if (credentialTimer) clearInterval(credentialTimer);
@@ -2137,9 +2118,9 @@ ${pending.marker}`,
 			if (limitKillTimer) clearTimeout(limitKillTimer);
 			await limitRead;
 			if (limitState.reason) {
-				appServer?.close();
 				forward("SIGKILL");
 			}
+			await standaloneAgent?.agent.close();
 			stdout?.close();
 			stderr?.close();
 			process.off("SIGINT", interrupt);
@@ -2205,33 +2186,17 @@ ${pending.marker}`,
 						"Devin resumed session was not found in this worktree",
 					);
 			}
-			let path = options.get("--transcript");
-			if (!path && nativeId)
-				if (executor === "claude-code") {
-					const { claudeConfigDirectory, claudeTranscript } =
-						await import("./claude-lane-thread");
-					path = claudeTranscript(
-						nativeId,
-						claudeConfigDirectory(env, deps.cwd),
-					);
-				} else if (executor === "antigravity" && !acp) {
-					const { antigravityTranscript } = await import("./lane-telemetry");
-					path = antigravityTranscript(nativeId, env);
-				} else if (executor === "codex") path = codexTranscript(nativeId);
+			const path = !acp ? findTranscript(nativeId) : undefined;
 			if (deps.sessionKey && claudeJson && !path) {
 				exitCode = 1;
 				telemetry.finalMessage =
 					"Native Claude transcript is unavailable; result needs reconciliation";
 			}
-			if (
-				!acp &&
-				path &&
-				["codex", "claude-code", "antigravity"].includes(executor!)
-			) {
+			if (path && transcriptReader) {
 				const { parseLaneTranscript } = await import("./lane-telemetry");
 				const parsed = await parseLaneTranscript(
 					path,
-					executor as "codex" | "claude-code" | "antigravity",
+					transcriptReader.harness,
 					deps.usageSince,
 				);
 				if (deps.sessionKey && parsed.sessionKey !== deps.sessionKey) {

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NATIVE_PROVIDER_APPROVAL_CLASS_ID } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createCodexLaneThread } from "./codex-lane-thread";
+import { prepareLaneAgent } from "./lane-agent";
 import {
 	createLaneProviderRequestBridge,
 	parseCodexProviderApprovalRequest,
@@ -284,6 +284,7 @@ rl.on("line", (line) => {
         turnId: "turn-1",
         item: {
           type: "agentMessage",
+          id: "final",
           text: JSON.stringify({ decision: msg.result?.decision, approvalCount }),
         },
       },
@@ -298,7 +299,12 @@ rl.on("line", (line) => {
 		);
 		chmodSync(fakeCodex, 0o755);
 
-		const created = await createCodexLaneThread(dir, fakeCodex, "gpt-5.4");
+		const { agent } = await prepareLaneAgent(
+			"codex",
+			dir,
+			fakeCodex,
+			"gpt-5.4",
+		);
 		try {
 			const interactionId = "55555555-5555-4555-8555-555555555555";
 			let deliveredToken: string | undefined;
@@ -314,66 +320,73 @@ rl.on("line", (line) => {
 				},
 			});
 
-			const turnResult = await created.codexServer.turn(
-				"Run tests",
-				{ type: "object" },
-				() => {},
-				() => {},
-				(request) => {
-					const parsed = parseCodexProviderApprovalRequest(
-						request.method,
-						request.params,
-					);
-					if (!parsed) return false;
-					void bridge
-						.register({
-							providerRequestId: String(request.id),
-							method: request.method,
-							summary: parsed.summary,
-							respond: (decision) =>
-								request.respond(parsed.toCodexResult(decision)),
-							abort: () => {
-								request.respond(parsed.toCodexResult("decline"));
-							},
-						})
-						.then(() => {
-							const first = bridge.deliver({
-								attemptId: ATTEMPT_1,
+			const turnResult = await agent.turn({
+				text: "Run tests",
+				outputSchema: { type: "object" },
+				checkpoint() {},
+				onStarted() {},
+				hooks: {
+					env: {},
+					onSpawn() {},
+					onStderr() {},
+					onLine() {},
+					onNotification() {},
+					onRequest: (request) => {
+						const parsed = parseCodexProviderApprovalRequest(
+							request.method,
+							request.params,
+						);
+						if (!parsed) return false;
+						void bridge
+							.register({
 								providerRequestId: String(request.id),
-								callbackToken: deliveredToken!,
-								interactionId,
-								responseId: "resp-codex-1",
-								decision: "approve",
+								method: request.method,
+								summary: parsed.summary,
+								respond: (decision) =>
+									request.respond(parsed.toCodexResult(decision)),
+								abort: () => {
+									request.respond(parsed.toCodexResult("decline"));
+								},
+							})
+							.then(() => {
+								const first = bridge.deliver({
+									attemptId: ATTEMPT_1,
+									providerRequestId: String(request.id),
+									callbackToken: deliveredToken!,
+									interactionId,
+									responseId: "resp-codex-1",
+									decision: "approve",
+								});
+								expect(first).toEqual({
+									status: "delivered",
+									decision: "approve",
+								});
+								// Duplicate delivery must be a no-op and never send a second JSON-RPC frame.
+								const duplicate = bridge.deliver({
+									attemptId: ATTEMPT_1,
+									providerRequestId: String(request.id),
+									callbackToken: deliveredToken!,
+									interactionId,
+									responseId: "resp-codex-1",
+									decision: "approve",
+								});
+								expect(duplicate).toEqual({
+									status: "already_delivered",
+									decision: "approve",
+								});
 							});
-							expect(first).toEqual({
-								status: "delivered",
-								decision: "approve",
-							});
-							// Duplicate delivery must be a no-op and never send a second JSON-RPC frame.
-							const duplicate = bridge.deliver({
-								attemptId: ATTEMPT_1,
-								providerRequestId: String(request.id),
-								callbackToken: deliveredToken!,
-								interactionId,
-								responseId: "resp-codex-1",
-								decision: "approve",
-							});
-							expect(duplicate).toEqual({
-								status: "already_delivered",
-								decision: "approve",
-							});
-						});
-					return true;
+						return true;
+					},
 				},
-			);
+			});
 
-			expect(turnResult?.status).toBe("completed");
+			expect(turnResult.event.status).toBe("completed");
 			expect(JSON.parse(turnResult?.message ?? "{}")).toEqual({
 				decision: "accept",
 				approvalCount: 1,
 			});
 		} finally {
-			created.codexServer.close();
+			await agent.close();
 		}
 	});
 });

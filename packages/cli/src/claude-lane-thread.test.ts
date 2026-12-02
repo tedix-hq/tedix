@@ -10,6 +10,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeTranscript, createClaudeLaneThread } from "./claude-lane-thread";
+import { prepareLaneAgent } from "./lane-agent";
+import { runLaneProcess } from "./lane-run";
+import type { AgentSessionSnapshot } from "./agent-adapter";
 
 const directories: string[] = [];
 const id = "11111111-1111-4111-8111-111111111111";
@@ -26,6 +29,26 @@ function fixture(mode = "ok") {
 		`#!${process.execPath}
 const fs=require('node:fs'),path=require('node:path');
 const root=process.env.CLAUDE_CONFIG_DIR;
+if (!process.argv.includes('--input-format')) {
+ const args=process.argv.slice(2);
+ const resume=args.includes('--resume');
+ const sessionId=args[args.indexOf(resume?'--resume':'--session-id')+1];
+ const dir=path.join(root,'projects','fictional-project');
+ const transcript=path.join(dir,sessionId+'.jsonl');
+ if (sessionId!==${JSON.stringify(id)} || fs.existsSync(transcript)!==resume) process.exit(2);
+ fs.mkdirSync(dir,{recursive:true});
+ let brief='';
+ process.stdin.on('data',chunk=>{brief+=chunk;});
+ process.stdin.on('end',()=>{
+  const text='Responded to '+brief;
+  const message={id:'message-'+brief,role:'assistant',content:[{type:'text',text}],usage:{input_tokens:3,output_tokens:1}};
+  fs.appendFileSync(path.join(root,'turns.jsonl'),JSON.stringify({resume,session:process.env.TEDIX_AGENT_SESSION})+String.fromCharCode(10));
+  fs.appendFileSync(transcript,JSON.stringify({type:'assistant',sessionId,message,timestamp:new Date().toISOString()})+String.fromCharCode(10));
+  console.log(JSON.stringify({type:'system',subtype:'init',session_id:sessionId}));
+  console.log(JSON.stringify({type:'assistant',message}));
+  console.log(JSON.stringify({type:'result',subtype:'success',result:text}));
+ });
+} else {
 fs.mkdirSync(path.join(root,'sessions'),{recursive:true});
 const registry=path.join(root,'sessions',process.pid+'.json');
 fs.writeFileSync(registry,JSON.stringify({pid:${mode === "wrong-pid" ? "process.pid+1" : "process.pid"},startedAt:${mode === "stale" ? "0" : "Date.now()"},cwd:process.cwd(),sessionId:${JSON.stringify(id)},version:'2.1.test'}));
@@ -38,6 +61,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  const response=frame.request.subtype==='initialize'?{pid:process.pid,claude_code_version:'2.1.test'}:{model:${mode === "missing-model" ? "null" : "'native-fictional-model'"}};
  console.log(JSON.stringify({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response}}));
 });
+}
 `,
 	);
 	chmodSync(executable, 0o700);
@@ -150,4 +174,82 @@ it("locates only an unambiguous native transcript and rejects path-shaped identi
 	mkdirSync(duplicate);
 	writeFileSync(join(duplicate, `${id}.jsonl`), "ambiguous");
 	expect(claudeTranscript(id, f.dir)).toBeUndefined();
+});
+
+it("launches Claude Code in its prepared session and observes a recovered turn without resending", async () => {
+	const f = fixture();
+	const prepare = (resume?: string) =>
+		prepareLaneAgent(
+			"claude-code",
+			f.dir,
+			f.executable,
+			undefined,
+			resume,
+			f.env,
+		);
+	const prepared = await prepare();
+	const brief = join(f.dir, "brief.txt");
+	const transcript = join(
+		f.dir,
+		"projects",
+		"fictional-project",
+		`${id}.jsonl`,
+	);
+	let pending: AgentSessionSnapshot["pending"];
+	const run = (agent: typeof prepared.agent, recover?: typeof pending) =>
+		runLaneProcess(
+			[
+				"run",
+				"--executor",
+				"claude-code",
+				"--project",
+				id,
+				"--brief",
+				brief,
+				"--transcript",
+				transcript,
+			],
+			{
+				cwd: f.dir,
+				sessionKey: prepared.thread.id,
+				agentIdentity: {
+					session: `claude-code:${id}`,
+					principal: "attempt-executor",
+				},
+				admitted: true,
+				detachedOutputDirectory: f.dir,
+				nativeAgent: {
+					agent,
+					pending: recover,
+					checkpoint: (snapshot) => {
+						pending = snapshot.pending;
+					},
+					onTurnStarted() {},
+				},
+				report: async () => ({}),
+			},
+		);
+	try {
+		writeFileSync(brief, "first");
+		expect(await run(prepared.agent)).toBe(0);
+		writeFileSync(brief, "follow-up");
+		expect(await run(prepared.agent)).toBe(0);
+		expect(pending?.turnId).toBeDefined();
+	} finally {
+		await prepared.agent.close();
+	}
+	const resumed = await prepare(id);
+	try {
+		expect(await run(resumed.agent, pending)).toBe(0);
+	} finally {
+		await resumed.agent.close();
+	}
+	const turns = readFileSync(join(f.dir, "turns.jsonl"), "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+	expect(turns).toEqual([
+		{ resume: false, session: `claude-code:${id}` },
+		{ resume: true, session: `claude-code:${id}` },
+	]);
 });

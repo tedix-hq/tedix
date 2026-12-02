@@ -562,12 +562,13 @@ registers; a transcript report cannot grant child execution authority.
 
 `lane run` registers a process on Board → Agents, sends a heartbeat while it
 runs, then reports its observed result. The child obtains its own Work Attempt;
-the wrapper grants no execution authority. Codex JSON thread receipts select
-that child's exact transcript even when several lanes run concurrently.
+the wrapper grants no execution authority. Built-in Codex and Claude Code
+sessions use their own native transcripts. Omit the command to use the built-in
+session.
 
 ```sh
 tedix -w acme lane run --executor codex --project <project-id> \
-  --brief brief.txt --rate-scope '<published estimate scope>' -- codex exec -C . -
+  --brief brief.txt --rate-scope '<published estimate scope>'
 tedix -w acme lane import --executor codex --project <project-id> \
   --transcript rollout.jsonl                   # preview; --apply uploads
 tedix -w acme lane report --input-file <saved-receipt>
