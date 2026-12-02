@@ -273,7 +273,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-connections",
 		path: "/admin/connections",
-		label: "Connections",
+		label: "Connected accounts",
 		parentId: "admin",
 		palette: true,
 		settings: true,

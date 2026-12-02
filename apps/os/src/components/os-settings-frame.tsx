@@ -34,11 +34,8 @@ import {
 	useSidebar,
 } from "@/components/kumo/sidebar";
 import { desktopShell } from "@/lib/desktop-shell";
-import {
-	ADMIN_OVERVIEW_LABEL,
-	getOsSurface,
-	OS_SETTINGS_NAVIGATION,
-} from "@/lib/os-navigation";
+import { getOsSurface, OS_SETTINGS_NAVIGATION } from "@/lib/os-navigation";
+import { resolveOsShellRouteContext } from "@/lib/os-shell-navigation";
 import {
 	ACCOUNT_SETTINGS_PATH,
 	SETTINGS_PAGES,
@@ -61,6 +58,16 @@ function surfaceItem(id: "blueprints" | "widget" | "audit"): SettingsItem {
 	return { path: surface.path, label: surface.label, icon: SURFACE_ICONS[id] };
 }
 
+/**
+ * A settings page named by its own header trail, so the menu and
+ * "Settings › page" (and the tab title) can never differ.
+ */
+function pageItem(path: string, icon: SettingsItem["icon"]): SettingsItem {
+	const label = resolveOsShellRouteContext(path).crumbs.at(-1)?.label;
+	if (!label) throw new Error(`No header trail for ${path}`);
+	return { path, label, icon };
+}
+
 function settingsItem(
 	page: SettingsPageId,
 	icon: SettingsItem["icon"],
@@ -72,7 +79,7 @@ function settingsItem(
 	};
 }
 
-function settingsGroups({
+export function settingsGroups({
 	isAdmin,
 	canManageBilling,
 	isDesktop,
@@ -89,11 +96,7 @@ function settingsGroups({
 				settingsItem("preferences", GearSix),
 				settingsItem("notifications", Bell),
 				settingsItem("organizations", Buildings),
-				{
-					path: "/account/connections",
-					label: "My accounts",
-					icon: UserCircle,
-				},
+				pageItem("/account/connections", UserCircle),
 			],
 		},
 		{
@@ -111,12 +114,8 @@ function settingsGroups({
 				settingsItem("workspace", Buildings),
 				settingsItem("routing", Path),
 				...admin(
-					{ path: "/admin", label: ADMIN_OVERVIEW_LABEL, icon: GearSix },
-					{
-						path: "/admin/organization",
-						label: "Organization profile",
-						icon: Buildings,
-					},
+					pageItem("/admin", GearSix),
+					pageItem("/admin/organization", Buildings),
 				),
 				surfaceItem("widget"),
 				surfaceItem("blueprints"),
@@ -125,35 +124,21 @@ function settingsGroups({
 		{
 			label: "Connections",
 			items: [
-				...admin({
-					path: "/admin/connections",
-					label: "Connected accounts",
-					icon: PlugsConnected,
-				}),
-				...admin({ path: "/admin/api-keys", label: "API keys", icon: Key }),
+				...admin(
+					pageItem("/admin/connections", PlugsConnected),
+					pageItem("/admin/api-keys", Key),
+				),
 				settingsItem("connected-agents", PlugsConnected),
 			],
 		},
 		{
 			label: "Billing",
 			items: [
-				{
-					path: "/usage",
-					label: OS_COPY.navigation.usage,
-					icon: SURFACE_ICONS.compute,
-				},
+				pageItem("/usage", SURFACE_ICONS.compute),
 				...(canManageBilling
 					? [
-							{
-								path: "/admin/billing",
-								label: OS_COPY.navigation.billing,
-								icon: CreditCard,
-							},
-							{
-								path: "/admin/payments",
-								label: "Agent payments",
-								icon: CreditCard,
-							},
+							pageItem("/admin/billing", CreditCard),
+							pageItem("/admin/payments", CreditCard),
 						]
 					: []),
 			],

@@ -12,7 +12,8 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({ data: { authority: state.viewer } }),
 }));
-import { OsSettingsFrame } from "./os-settings-frame";
+import { resolveOsShellRouteContext } from "@/lib/os-shell-navigation";
+import { OsSettingsFrame, settingsGroups } from "./os-settings-frame";
 
 afterEach(() => {
 	state.viewer.role = "member";
@@ -39,6 +40,20 @@ const current = (doc: Document) =>
 	);
 
 describe("Settings sidebar", () => {
+	it("names every menu page exactly as its header trail does", () => {
+		const items = settingsGroups({
+			isAdmin: true,
+			canManageBilling: true,
+			isDesktop: true,
+		}).flatMap((group) => group.items);
+		for (const item of items) {
+			expect(
+				resolveOsShellRouteContext(item.path).crumbs.at(-1)?.label,
+				item.path,
+			).toBe(item.label);
+		}
+	});
+
 	it("preserves member reads without exposing admin or billing links", () => {
 		const doc = render("/usage");
 		expect(doc.querySelector('a[href="/admin"]')).toBeNull();
