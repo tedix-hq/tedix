@@ -232,6 +232,27 @@ describe("registry JSON contract", () => {
 		});
 	});
 
+	test("setup agents status accepts leading organization and workspace selectors", async () => {
+		const result = await run(
+			[
+				"--organization",
+				"org_fixture",
+				"--workspace",
+				"connect",
+				"setup",
+				"agents",
+				"--status",
+				"--json",
+			],
+			"",
+			false,
+		);
+		expect(result.code, result.stderr).toBe(0);
+		expect(JSON.parse(result.stdout).hosts).toContainEqual(
+			expect.objectContaining({ host: "codex", found: expect.any(Boolean) }),
+		);
+	}, 15_000);
+
 	test("JSON help and version outputs remain single documents", async () => {
 		await Promise.all(
 			[["code", "--help"], ["--version"]].map(async (args) => {
