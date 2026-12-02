@@ -1364,3 +1364,68 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 		),
 	).toThrow("required runner capability");
 });
+
+it("lets a Clef menu pick set the tier of unlabeled tiered Work, with label tiers as the backup", () => {
+	const now = Date.parse("2026-01-01T12:00:00Z");
+	const route = (tier: string, model: string, effort: string) => ({
+		executor: "thread-host",
+		tier,
+		model,
+		options: { reasoningEffort: effort },
+	});
+	const policy = routingPolicySchema.parse({
+		version: 1,
+		nearLimitPercent: 10,
+		signalMaxAgeMs: 300_000,
+		budgetFiles: {},
+		rules: [
+			{
+				name: "tiered",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					route("mechanical", "primary/one", "low"),
+					route("general", "primary/two", "medium"),
+					route("hard", "primary/two", "high"),
+				],
+			},
+		],
+	});
+	const probes = {
+		"thread-host": {
+			available: true,
+			threadHost: {
+				environmentId: "build-mac",
+				capabilities: [],
+				providers: [{ id: "primary", available: true, headroom: () => 80 }],
+			},
+		},
+	};
+	const unlabeled = { executor: "thread-host", id: "work-1", keepsTool: true };
+	const pick = (difficulty: "mechanical" | "hard", model: string) =>
+		routeLocalWork(unlabeled, policy, probes, {}, now, {
+			modelChoice: { difficulty, model },
+		});
+	// One model at two tiers with different effort: the pick's tier decides.
+	expect(pick("hard", "primary/two")).toMatchObject({
+		tier: "hard",
+		options: { reasoningEffort: "high" },
+	});
+	expect(pick("mechanical", "primary/one")).toMatchObject({
+		tier: "mechanical",
+	});
+	expect(() => pick("mechanical", "primary/two")).toThrow(
+		"No eligible local executor",
+	);
+	// Without Clef the labels decide; a failed Attempt climbs one tier.
+	const rules = { executor: "thread-host", id: "work-1" };
+	expect(routeLocalWork(rules, policy, probes, {}, now)).toMatchObject({
+		tier: "general",
+	});
+	expect(
+		routeLocalWork(rules, policy, probes, {}, now, {
+			retry: { tier: "general" },
+		}),
+	).toMatchObject({ tier: "hard" });
+});

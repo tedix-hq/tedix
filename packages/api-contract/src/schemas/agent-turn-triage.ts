@@ -17,7 +17,11 @@ import { ResolvedRoutingModeSchema, RoutingScoreSchema } from "./routing-mode";
 import { DecisionModelSchema } from "./jev";
 import { DecisionClassPoliciesSchema } from "./os-decision-deck";
 import { TediCareerStageSchema } from "./earned-delegation";
-import { effortSchema, runnerModelChoiceSchema } from "./runner-policy";
+import {
+	effortSchema,
+	RUNNER_MENU_MAX_CHOICES,
+	runnerModelChoiceSchema,
+} from "./runner-policy";
 
 export const AGENT_TURN_TRIAGE_MODELS = [
 	"@cf/cloudflare/clef-flash",
@@ -862,7 +866,11 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.array(
 			z.strictObject({
 				executor: LocalExecutorSchema,
-				menu: z.array(runnerModelChoiceSchema).min(1).max(16).optional(),
+				menu: z
+					.array(runnerModelChoiceSchema)
+					.min(1)
+					.max(RUNNER_MENU_MAX_CHOICES)
+					.optional(),
 				strengths: z
 					.string()
 					.min(1)

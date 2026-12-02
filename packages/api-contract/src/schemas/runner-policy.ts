@@ -164,6 +164,12 @@ export const runnerModelChoiceSchema = z.strictObject({
 });
 export type RunnerModelChoice = z.infer<typeof runnerModelChoiceSchema>;
 
+/**
+ * Choices one tool's menu may offer: room for 16 per difficulty tier, so a
+ * model can sit at two tiers with different effort.
+ */
+export const RUNNER_MENU_MAX_CHOICES = 48;
+
 export function runnerChoiceEffort(choice: RunnerModelChoice) {
 	return (
 		choice.options?.reasoningEffort ?? choice.options?.effort ?? choice.effort
@@ -349,7 +355,11 @@ const routingPolicyFields = z.strictObject({
 				examples: z.array(z.string().min(1).max(200)).max(5).optional(),
 				/** Never offered while it runs this many tasks on this Mac. */
 				maxRunning: z.number().int().positive().optional(),
-				menu: z.array(runnerModelChoiceSchema).min(1).max(16).optional(),
+				menu: z
+					.array(runnerModelChoiceSchema)
+					.min(1)
+					.max(RUNNER_MENU_MAX_CHOICES)
+					.optional(),
 			}),
 		)
 		.optional(),

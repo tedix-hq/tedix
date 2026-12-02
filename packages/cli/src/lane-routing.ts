@@ -1154,11 +1154,12 @@ export function routeLocalWork(
 				? undefined
 				: options?.retry?.provider;
 		const eligible = routes.filter((route) => {
+			// A menu choice's own tier wins over the label tier: Clef may move
+			// a task up or down. Undifferentiated choices keep the label tier.
 			if (
 				modelChoice &&
-				(route.tier !== routingTiers[startAt] ||
-					route.model !== modelChoice.model ||
-					(modelChoice.difficulty && route.tier !== modelChoice.difficulty))
+				(route.tier !== (modelChoice.difficulty ?? routingTiers[startAt]) ||
+					route.model !== modelChoice.model)
 			)
 				return false;
 			if (work.required && !routeMatchesModel(route, work.required.model))

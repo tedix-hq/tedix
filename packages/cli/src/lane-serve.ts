@@ -7606,9 +7606,11 @@ export class LaneDispatcher {
 			ruleFor(labels, this.policy).routes.some((route) => route.tier);
 		const now = Date.now();
 		const load = this.toolLoad(now);
-		// High or urgent priority and high or critical risk Work is offered
-		// frontier choices only; a tool without a menu has no known model and
-		// is not offered for it.
+		// Clef sees every tier of each menu; its pick sets the starting tier,
+		// and the label tier only decides when Clef does not. High or urgent
+		// priority and high or critical risk Work is offered frontier choices
+		// only; a tool without a menu has no known model and is not offered
+		// for it.
 		const frontierFloor = needsFrontier(routingImportance(routingLabels(item)));
 		const menuMarksFrontier = Object.values(this.policy.tools ?? {}).some(
 			(tool) => tool?.menu?.some((settings) => settings.frontier !== undefined),
@@ -7626,12 +7628,8 @@ export class LaneDispatcher {
 						isFrontierChoice(settings, menuMarksFrontier),
 					)
 				: tool.menu;
-			const tierMenu = floorMenu?.filter(
-				(settings) => settings.difficulty === difficulty,
-			);
-			const menu = (tierMenu?.length ? tierMenu : floorMenu)?.filter(
-				(settings) =>
-					this.routeMenuChoice(item, executor, settings, this.policy),
+			const menu = floorMenu?.filter((settings) =>
+				this.routeMenuChoice(item, executor, settings, this.policy),
 			);
 			if (menu?.length) menus.set(executor, menu);
 			else if (
@@ -7752,12 +7750,16 @@ export class LaneDispatcher {
 					: answer.selectedModel === undefined && answer.effort === undefined),
 		);
 		const useCapacityBalance = !answer.scoring && choice.balance.weighted;
+		// Without Clef's scores, the label tier picks within the balanced tool.
+		const balanced = candidates.filter(
+			(candidate) => candidate.executor === choice.balance.executor,
+		);
 		const top = useCapacityBalance
 			? recommended?.executor === choice.balance.executor
 				? recommended
-				: candidates.find(
-						(candidate) => candidate.executor === choice.balance.executor,
-					)
+				: (balanced.find(
+						(candidate) => candidate.settings?.difficulty === difficulty,
+					) ?? balanced[0])
 			: recommended;
 		const likely = top?.settings
 			? (answer.selectionConfidence ?? -1)
@@ -7804,7 +7806,7 @@ export class LaneDispatcher {
 			return false;
 		}
 		const describe = ({ executor, settings }: (typeof candidates)[number]) =>
-			`${executorName(executor, this.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}`;
+			`${executorName(executor, this.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}${settings?.difficulty ? `, ${settings.difficulty} tier (labels say ${difficulty})` : ""}`;
 		const name = describe(top);
 		const decider = answer.model.includes("jev") ? "Jev" : "Clef";
 		const mode = answer.routingMode
