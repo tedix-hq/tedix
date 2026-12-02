@@ -23,7 +23,13 @@ mock.module("./shell", () => ({
 	...shell,
 	configDir: () => folder,
 	findTedix: () => "/fixture/tedix",
-	run: async (_file: string, args: string[], options: RunOptions) => {
+	run: async (file: string, args: string[], options: RunOptions) => {
+		if (file === "/fixture/devin" && args[0] === "mcp" && args[1] === "list") {
+			return {
+				ok: true,
+				output: JSON.stringify(devinConfigured ? [{ name: "tedix" }] : []),
+			};
+		}
 		calls.push(args);
 		if (args.includes("login")) {
 			options.onLine?.("https://example.com/authorize");
@@ -66,10 +72,23 @@ mock.module("./cli", () => ({
 	restoreCli: async () => {},
 	readCli: async () => ({ kind: "own", version: "1.0.0", canRestore: false }),
 }));
+let devinProbes = 0;
+let devinConfigured = false;
+mock.module("./devin-connection", () => ({
+	checkDevinConnection: async () => {
+		devinProbes++;
+		return "signed-out" as const;
+	},
+}));
 const harness = await import("./harness-target");
 mock.module("./harness-target", () => ({
 	...harness,
-	harnessTarget: () => ({ command: "/fixture/codex" }),
+	harnessTarget: (id: string) =>
+		id === "devin"
+			? { command: "/fixture/devin" }
+			: id === "codex"
+				? { command: "/fixture/codex" }
+				: { command: undefined },
 	desktopAppPath: () => undefined,
 }));
 const {
@@ -257,4 +276,37 @@ test("reopening resumes only the signed-in organization's saved enrollment", asy
 	]);
 	expect(starts).toBe(1);
 	expect(settings().pendingRunnerEnrollments).toEqual([]);
+});
+
+test("passive setup refreshes and unconfigured Devin skip ACP connection probes", async () => {
+	saved.set("example", "org_example");
+	current = "example";
+	saveSettings({ organization: "org_example" });
+	devinConfigured = false;
+	devinProbes = 0;
+	await refreshSetup(true);
+	await Bun.sleep(20);
+	expect(devinProbes).toBe(0);
+
+	devinConfigured = true;
+	await refreshSetup(true);
+	await Bun.sleep(20);
+	expect(devinProbes).toBe(1);
+
+	const statusCallsBefore = calls.filter(
+		(args) =>
+			args[0] === "setup" && args[1] === "agents" && args.includes("--status"),
+	).length;
+	await refreshSetup(false);
+	await refreshSetup(false);
+	await Bun.sleep(20);
+	expect(devinProbes).toBe(1);
+	expect(
+		calls.filter(
+			(args) =>
+				args[0] === "setup" &&
+				args[1] === "agents" &&
+				args.includes("--status"),
+		).length,
+	).toBe(statusCallsBefore);
 });

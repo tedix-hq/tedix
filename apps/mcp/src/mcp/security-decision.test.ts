@@ -14,12 +14,16 @@ const { trackMcpEvent, emitMcpAuditEvent } = vi.hoisted(() => ({
 }));
 
 vi.mock("./server-factory", () => ({
-	extractCallerIdentity: vi.fn(() => ({
-		authType: "oauth",
-		userId: "U-1",
-		clientId: "client-1",
-		scopes: ["mcp:read"],
-	})),
+	extractCallerIdentity: vi.fn((request: Request) =>
+		request.headers.get("x-tedix-auth-type")
+			? {
+					authType: "oauth",
+					userId: "U-1",
+					clientId: "client-1",
+					scopes: ["mcp:read"],
+				}
+			: null,
+	),
 }));
 
 vi.mock("./utils/analytics", async (importOriginal) => {
@@ -56,13 +60,18 @@ describe("MCP pre-dispatch security decisions", () => {
 	it.each(MCP_ACCESS_DENIAL_REASONS)(
 		"emits the stable %s denial without request arguments",
 		async (reason) => {
+			const anonymousReason = [
+				"authentication_required",
+				"authentication_failed",
+				"oauth_audience_not_configured",
+			].includes(reason);
 			const request = new Request("https://tedix.mcp.tedix.dev/mcp", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
 					"Mcp-Method": "tools/call",
 					"Mcp-Name": "run_tedi_turn",
-					"x-tedix-auth-type": "oauth",
+					...(anonymousReason ? {} : { "x-tedix-auth-type": "oauth" }),
 				},
 				body: JSON.stringify({
 					jsonrpc: "2.0",
@@ -85,7 +94,7 @@ describe("MCP pre-dispatch security decisions", () => {
 				httpStatus: 403,
 			});
 
-			// No verified caller, or a throttled request: telemetry only.
+			// No verified caller, or a throttled request: no change record.
 			const unrecorded = [
 				"authentication_required",
 				"authentication_failed",
@@ -125,9 +134,29 @@ describe("MCP pre-dispatch security decisions", () => {
 				},
 			});
 			expect(JSON.stringify(event)).not.toContain("must-not-escape");
-			expect(emitMcpAuditEvent).toHaveBeenCalledTimes(1);
+			const unaudited =
+				reason === "authentication_required" || reason === "rate_limited";
+			expect(emitMcpAuditEvent).toHaveBeenCalledTimes(unaudited ? 0 : 1);
 		},
 	);
+
+	it("tracks anonymous OAuth discovery challenges without writing D1 audit rows", async () => {
+		const waitUntil = vi.fn();
+		await recordMcpAccessDenial({
+			request: new Request("https://connect.mcp.tedix.dev/mcp", {
+				method: "GET",
+			}),
+			resolvedApp,
+			env: { ENVIRONMENT: "production" } as CloudflareEnv,
+			ctx: { waitUntil } as unknown as ExecutionContext,
+			reason: "authentication_required",
+			httpStatus: 401,
+		});
+
+		expect(trackMcpEvent).toHaveBeenCalledTimes(1);
+		expect(emitMcpAuditEvent).not.toHaveBeenCalled();
+		expect(appendChangeRecord).not.toHaveBeenCalled();
+	});
 
 	it.each([
 		[-32_020, "protocol_header_mismatch"],

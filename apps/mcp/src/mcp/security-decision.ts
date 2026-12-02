@@ -45,6 +45,17 @@ const UNRECORDED_EDGE_REFUSALS: ReadonlySet<McpAccessDenialReason> = new Set([
 	"rate_limited",
 ]);
 
+function shouldAuditMcpAccessDenial(
+	reason: McpAccessDenialReason,
+	hasVerifiedCaller: boolean,
+): boolean {
+	// Throttled requests must not cost a D1 audit or external-agent write, and
+	// anonymous OAuth 401 challenges (RFC 9728) are routine preflight discovery.
+	if (reason === "rate_limited") return false;
+	if (reason === "authentication_required" && !hasVerifiedCaller) return false;
+	return true;
+}
+
 const SAFE_OPERATION_ID = /^[A-Za-z0-9_.:/-]{1,200}$/;
 
 function safeOperationId(value: unknown): string | undefined {
@@ -188,7 +199,9 @@ export async function recordMcpAccessDenial(input: {
 	};
 
 	trackMcpEvent(env, event);
-	emitMcpAuditEvent(env, event, ctx.waitUntil.bind(ctx));
+	if (shouldAuditMcpAccessDenial(reason, Boolean(callerIdentity))) {
+		emitMcpAuditEvent(env, event, ctx.waitUntil.bind(ctx));
+	}
 }
 
 export async function classifyProtocolDenial(

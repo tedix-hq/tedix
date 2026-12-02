@@ -167,14 +167,49 @@ describe("activity history", () => {
 			errorCode: "TIMEOUT",
 			securityDecision: { disposition: "executed", denialReason: null },
 		} as unknown as ActivityItem;
-		const [failed, blocked] = actionHistoryEntries([
+		const [failed, blocked, rejectedToken] = actionHistoryEntries([
 			base,
+			{
+				...base,
+				actor: {
+					...base.actor,
+					id: "anonymous",
+					type: "anonymous",
+					label: "Anonymous caller",
+				},
+				agent: null,
+				action: "mcp.access.denied",
+				toolName: "server/discover",
+				errorCode: "authentication_required",
+				securityDecision: {
+					...base.securityDecision,
+					disposition: "denied",
+					denialReason: "authentication_required",
+				},
+			},
 			{
 				...base,
 				securityDecision: {
 					...base.securityDecision,
 					disposition: "denied",
 					denialReason: "scope missing",
+				},
+			},
+			{
+				...base,
+				actor: {
+					...base.actor,
+					id: "anonymous",
+					type: "anonymous",
+					label: "Anonymous caller",
+				},
+				agent: null,
+				action: "mcp.access.denied",
+				errorCode: "authentication_failed",
+				securityDecision: {
+					...base.securityDecision,
+					disposition: "denied",
+					denialReason: "authentication_failed",
 				},
 			},
 		]);
@@ -187,6 +222,10 @@ describe("activity history", () => {
 			how: "The call failed (TIMEOUT). Check the app activity before asking the agent to try again.",
 		});
 		expect(blocked?.status.label).toBe("Blocked");
+		expect(rejectedToken).toMatchObject({
+			status: { label: "Blocked" },
+			who: "Anonymous caller",
+		});
 	});
 
 	it("filters and sorts newest first", () => {

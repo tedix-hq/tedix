@@ -60,7 +60,6 @@ import {
 	type AppSignIn,
 	appSignInCode,
 	onSetupChange,
-	readAgentStatus,
 	refreshSetup,
 	resumeTaskEnrollments,
 	saveSettings,
@@ -2870,7 +2869,7 @@ else if (process.argv.includes("--local-model")) {
 			// While a browser sign-in is waiting, notice when it ends.
 			if (appSignIn.waiting) void readAppSignIn();
 		}, 5000);
-		setInterval(() => void refreshSetup(false).then(readAgentStatus), 60_000);
+		setInterval(() => void refreshSetup(false), 60_000);
 		onSetupChange(() => void publish());
 		onCliChange(() => void refreshSetup(false).then(refresh));
 		void refreshSetup(true).then(async () => {

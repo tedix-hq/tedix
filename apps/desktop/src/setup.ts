@@ -990,7 +990,7 @@ async function readRouting(): Promise<void> {
 
 /** The running read of the tools' status, so two refreshes share one. */
 let readingStatus: Promise<void> | undefined;
-export function readAgentStatus(): Promise<void> {
+function readAgentStatus(): Promise<void> {
 	if (readingStatus) return readingStatus;
 	readingStatus = readAgentStatusNow().finally(() => {
 		readingStatus = undefined;
@@ -1251,8 +1251,8 @@ async function readToolFacts(): Promise<void> {
 			const { command, desktop, standalone } = harnessTarget(tool.id);
 			if (!command) return;
 			const other = desktop ? standalone : undefined;
+			const hasTedix = (await tool.hasTedix?.(command)) ?? false;
 			const [
-				hasTedix,
 				connection,
 				signInWorks,
 				version,
@@ -1261,8 +1261,9 @@ async function readToolFacts(): Promise<void> {
 				otherConnection,
 				connections,
 			] = await Promise.all([
-				tool.hasTedix?.(command) ?? false,
-				tool.connection?.(command) ?? ("unknown" as const),
+				!tool.hasTedix || hasTedix
+					? (tool.connection?.(command) ?? ("unknown" as const))
+					: ("unknown" as const),
 				tool.signInWorks?.(command) ?? true,
 				versionOf(command),
 				tool.id === "codex"
