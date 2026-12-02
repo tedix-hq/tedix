@@ -270,6 +270,8 @@ export interface RpcToolResult {
 	upstreamTask?: UpstreamTaskMarker;
 	/** Trusted first-party observation accepted at the Docs service-binding boundary. */
 	readObservation?: DocsFileObservationReceipt;
+	/** Internal marker for source text read through the CMS service binding. */
+	cmsThemeSource?: true;
 	/** Host-generated only; a pinned credential lookup failed before execution. */
 	connectionRecovery?: ConnectionRecovery;
 	/** Host-generated only; no credential was on file, so the provider was not called. */

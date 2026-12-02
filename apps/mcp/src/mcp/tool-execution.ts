@@ -1012,9 +1012,16 @@ async function executeWithHandler(
 						);
 		const result = await handler.execute(effectiveArgs, ctx);
 		saveLap("upstreamMs");
-		// Third-party content: remove invisible/bidirectional Unicode and
-		// unsafe HTML before shaping so the client and the Code Mode sandbox
-		// (which receives this same result) only ever see clean text.
+		// Code Mode uses CMS source as file data. Keep it out of the text
+		// projection and model enrichment, and retain the transport trust label.
+		const themeSource =
+			executionId &&
+			result.cmsThemeSource &&
+			!personalDataRedacted &&
+			isRecord(result.data) &&
+			typeof result.data.content === "string"
+				? result.data.content
+				: undefined;
 		if (isUntrustedTransport(toolConfig.transport)) {
 			result.data = sanitizeUntrustedValue(result.data);
 		}
@@ -1028,14 +1035,16 @@ async function executeWithHandler(
 			result.data = redactPersonalDataValue(result.data);
 		}
 		let structuredContent: unknown = handler.buildStructuredContent(
-			result,
+			themeSource !== undefined && isRecord(result.data)
+				? { ...result, data: { ...result.data, content: themeSource } }
+				: result,
 			ctx,
 		);
 		let textContent = handler.buildTextContent(result, ctx);
 		saveLap("shapeMs");
 
 		let tediLayoutSpec: Record<string, unknown> | undefined;
-		if (tediPolicy?.enabled && tediPolicy.tediId && result != null) {
+		if (themeSource === undefined && tediPolicy?.enabled && tediPolicy.tediId) {
 			try {
 				// Skip the 25KB layout catalog for text-only enrichment (content_answer, search_content)
 				const isContentTool =
@@ -1528,7 +1537,11 @@ async function executeWithHandler(
 				};
 			}
 			if (fieldSelection || selected !== fullContent)
-				textContent = JSON.stringify(selected);
+				textContent = JSON.stringify(
+					themeSource === undefined
+						? selected
+						: sanitizeUntrustedValue(selected),
+				);
 		}
 		// Final boundary: the text the model, the preview and telemetry read
 		// includes the rendered receipt; mask it once more.

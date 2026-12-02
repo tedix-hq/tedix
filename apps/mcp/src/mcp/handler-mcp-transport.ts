@@ -1305,6 +1305,13 @@ export async function executeMcpTransport(
 			tokensUsed: usage?.totalTokens,
 			...(credentialReceipt ? { credentialReceipt } : {}),
 			...(readObservation ? { readObservation } : {}),
+			...(serviceBinding &&
+			serviceBinding === ctx.env.CMS &&
+			mcpToolName === "read_theme_artifact_file" &&
+			hasStructuredContent &&
+			!config.responsePath
+				? { cmsThemeSource: true as const }
+				: {}),
 		};
 	} catch (error) {
 		ctx.signal?.throwIfAborted();

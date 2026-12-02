@@ -423,6 +423,104 @@ describe("secret-egress preflight", () => {
 	});
 });
 
+it("preserves CMS file bytes as untrusted Code Mode data and sanitizes other MCP results", async () => {
+	const sourceCommit = "abcdef0123".repeat(4);
+	const path = "src/layouts/Base.astro";
+	const content =
+		"\uFEFF<!doctype html>\r\n<div><button>Grüße</button></div>\r\n";
+	const data = {
+		sourceCommit,
+		path,
+		content,
+		summary: "<div>Theme file</div>",
+	};
+	const upstream = vi.fn(async (_input: unknown, init?: RequestInit) => {
+		const request = JSON.parse(String(init?.body));
+		const result =
+			request.method === "server/discover"
+				? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
+				: { structuredContent: data, content: [] };
+		return Response.json({
+			jsonrpc: "2.0",
+			id: request.id,
+			result: { resultType: "complete", ...result },
+		});
+	});
+	const agent = makeAgent({ status: 200, data: {} });
+	Object.assign(agent, {
+		toolHandler: new ToolHandler(),
+		env: {
+			...agent.env,
+			CMS: { fetch: upstream },
+			PLATFORM_SERVICE_TOKEN: "test",
+		},
+	});
+	const tool = {
+		...makeTool(),
+		toolId: "cms_landing__read_theme_artifact_file",
+		inputSchema: {
+			type: "object" as const,
+			properties: {
+				sourceCommit: { type: "string", pattern: "^[a-f0-9]{40}$" },
+			},
+		},
+		config: {
+			transport: "mcp",
+			mcpServerUrl: "https://builder.tedix.dev/mcp",
+			mcpToolName: "read_theme_artifact_file",
+		},
+	};
+	const args = { sourceCommit, path };
+	const options = { adapterScope: "primary", resultStrategy: "merge" } as const;
+	expect((await preflightSecretEgress(agent, tool, args)).denial).toBeNull();
+	const result = await executeTool(agent, tool, args, {
+		...options,
+		executionId: "code-exec",
+	});
+	expect(result).toMatchObject({
+		structuredContent: { ...data, summary: "Theme file" },
+		_meta: { "com.tedix/trust": { integrity: "untrusted" } },
+	});
+	expect(result.content[0]?.text).not.toContain("<button>");
+	const selected = await executeTool(
+		agent,
+		tool,
+		{ ...args, _fields: ["content"] },
+		{
+			...options,
+			executionId: "code-exec-with-selection",
+		},
+	);
+	expect(selected.structuredContent).toEqual({ content });
+	expect(selected.content[0]?.text).not.toContain("<button>");
+	const sanitized = {
+		...data,
+		content: "\r\nGrüße\r\n",
+		summary: "Theme file",
+	};
+	expect(
+		(await executeTool(agent, tool, args, options)).structuredContent,
+	).toMatchObject(sanitized);
+
+	vi.stubGlobal("fetch", upstream);
+	try {
+		const external = {
+			...tool,
+			config: { ...tool.config, mcpServerUrl: "https://provider.example/mcp" },
+		};
+		expect(
+			(
+				await executeTool(agent, external, args, {
+					...options,
+					executionId: "other-code-exec",
+				})
+			).structuredContent,
+		).toMatchObject(sanitized);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
 it("counts native and inner attempts once, including failures, across UTC midnight", async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	try {
