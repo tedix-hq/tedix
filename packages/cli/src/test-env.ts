@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setProcessTableReader } from "./host-ancestry";
 
 /**
@@ -19,6 +22,14 @@ for (const name of Object.keys(process.env)) {
 		delete process.env[name];
 	}
 }
+
+const machineAdmissionDirectory = mkdtempSync(
+	join(tmpdir(), "tedix-cli-test-admission-"),
+);
+process.env.TEDIX_TEST_MACHINE_ADMISSION_DIR = machineAdmissionDirectory;
+process.once("exit", () =>
+	rmSync(machineAdmissionDirectory, { recursive: true, force: true }),
+);
 
 // The test runner's own host (a Codex or Claude shell) must not pick a session.
 setProcessTableReader(() => []);

@@ -4,11 +4,20 @@ import {
 	mkdirSync,
 	readFileSync,
 	readdirSync,
+	realpathSync,
 	renameSync,
 	writeFileSync,
 } from "node:fs";
-import { freemem, homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { freemem, homedir, userInfo } from "node:os";
+import {
+	basename,
+	dirname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+	sep,
+} from "node:path";
 import * as z from "zod";
 import { withFileLockSync } from "./local-file-lock";
 
@@ -104,7 +113,16 @@ function names(path: string, directoriesOnly = false) {
 	}
 }
 
-/** One store per OS account, independent of workspace, repo and TEDIX_CONFIG_DIR. */
+function canonicalPath(path: string): string {
+	try {
+		return realpathSync(path);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		return join(canonicalPath(dirname(path)), basename(path));
+	}
+}
+
+/** One store per OS account outside tests, independent of workspace, repo and TEDIX_CONFIG_DIR. */
 export function machineAdmission(
 	options: {
 		directory?: string;
@@ -113,8 +131,34 @@ export function machineAdmission(
 	} = {},
 ) {
 	const home = join(homedir(), ".tedix");
-	const directory = options.directory ?? join(home, "machine-admission");
-	const configRoot = options.configRoot ?? process.env.TEDIX_CONFIG_DIR ?? home;
+	const liveDirectory = join(home, "machine-admission");
+	const testDirectory = process.env.TEDIX_TEST_MACHINE_ADMISSION_DIR;
+	// Bun defaults NODE_ENV to test. Its test entry point also identifies a
+	// direct invocation that skips the preload with NODE_ENV already set.
+	const testing =
+		testDirectory !== undefined ||
+		process.env.NODE_ENV === "test" ||
+		/[._](?:test|spec)\.[cm]?[jt]sx?$/.test(process.argv[1] ?? "");
+	const directory =
+		options.directory ?? (testing ? testDirectory : liveDirectory);
+	if (!directory)
+		throw new Error("Machine admission tests require an isolated store");
+	if (testing) {
+		const target = canonicalPath(resolve(directory));
+		const accountRoot = join(userInfo().homedir, ".tedix");
+		for (const root of new Set([home, accountRoot])) {
+			const path = relative(
+				join(canonicalPath(root), "machine-admission"),
+				target,
+			);
+			if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path))
+				throw new Error("Machine admission tests cannot use the live store");
+		}
+	}
+	const configRoot =
+		options.configRoot ??
+		process.env.TEDIX_CONFIG_DIR ??
+		(testing ? join(directory, "config") : home);
 	const memory = options.memory ?? readMachineMemory;
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const statePath = join(directory, "state.json");
