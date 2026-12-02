@@ -329,7 +329,7 @@ export const appCatalog = catalogSchema.table(
 	"app_catalog",
 	{
 		id: text("id").primaryKey(),
-		slug: text("slug"),
+		slug: text("slug").unique(),
 		name: text("name").notNull(),
 		description: text("description"),
 		modelDescription: text("model_description"),
@@ -6487,7 +6487,7 @@ export const mcpTasks = pgTable(
 	"mcp_tasks",
 	{
 		id: text("id").primaryKey(),
-		taskId: text("task_id").notNull(),
+		taskId: text("task_id").notNull().unique(),
 		orgId: text("org_id").notNull(),
 		subjectUserId: text("subject_user_id"),
 		appId: text("app_id").notNull(),

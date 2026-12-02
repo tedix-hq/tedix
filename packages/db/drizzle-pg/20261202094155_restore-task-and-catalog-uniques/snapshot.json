@@ -1,0 +1,67 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "d6b98903-92e8-485c-9f89-7b64f0bb8fb0",
+	"prevIds": ["55d3e66c-64ca-4674-b75b-0f0ad679dc2e"],
+	"footprints": [
+		{
+			"statementType": "add_unique",
+			"statementTarget": ["table", "catalog", "app_catalog"],
+			"writes": [
+				"s|uq|catalog.app_catalog.app_catalog_slug_key",
+				"n|uq|catalog.app_catalog.app_catalog_slug_key",
+				"e|uq|catalog.app_catalog.app_catalog_slug_key",
+				"n|con|catalog.app_catalog.app_catalog_slug_key",
+				"n|rel|catalog.app_catalog_slug_key"
+			],
+			"reads": [
+				"n|tbl|catalog.app_catalog",
+				"n|sch|catalog",
+				"n|col|catalog.app_catalog.slug"
+			]
+		},
+		{
+			"statementType": "add_unique",
+			"statementTarget": ["table", "public", "mcp_tasks"],
+			"writes": [
+				"s|uq|public.mcp_tasks.mcp_tasks_task_id_key",
+				"n|uq|public.mcp_tasks.mcp_tasks_task_id_key",
+				"e|uq|public.mcp_tasks.mcp_tasks_task_id_key",
+				"n|con|public.mcp_tasks.mcp_tasks_task_id_key",
+				"n|rel|public.mcp_tasks_task_id_key"
+			],
+			"reads": [
+				"n|tbl|public.mcp_tasks",
+				"n|sch|public",
+				"n|col|public.mcp_tasks.task_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "catalog",
+				"table": "app_catalog",
+				"name": "app_catalog_slug_key",
+				"nameExplicit": false,
+				"columns": ["slug"],
+				"nullsNotDistinct": false,
+				"entityType": "uniques"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "mcp_tasks",
+				"name": "mcp_tasks_task_id_key",
+				"nameExplicit": false,
+				"columns": ["task_id"],
+				"nullsNotDistinct": false,
+				"entityType": "uniques"
+			}
+		}
+	]
+}

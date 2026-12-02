@@ -130,11 +130,103 @@ INSERT INTO work_items VALUES ('one','org'),('two','org');`);
 	}
 });
 
+it("restores task and catalog uniqueness without changing ambiguous ownership", async () => {
+	const migration = readFileSync(
+		new URL(
+			"../../drizzle-pg/20261202094155_restore-task-and-catalog-uniques/migration.sql",
+			import.meta.url,
+		),
+		"utf8",
+	);
+	const engine = new PGlite();
+	try {
+		await engine.exec(`
+			CREATE TABLE mcp_tasks (
+				id text PRIMARY KEY, task_id text NOT NULL, org_id text NOT NULL,
+				created_at text, updated_at text, expires_at text
+			);
+			CREATE SCHEMA catalog;
+			CREATE TABLE catalog.app_catalog (id text PRIMARY KEY, slug text, created_at text);
+			CREATE TABLE apps (
+				id text PRIMARY KEY, catalog_app_id text REFERENCES catalog.app_catalog(id)
+			);
+			INSERT INTO mcp_tasks VALUES
+				('old', 'task', 'org', '2026-01-01', NULL, '2026-01-02'),
+				('keep', 'task', 'org', '2026-01-02', NULL, '2026-01-03'),
+				('ambiguous', 'task', 'other-org', '2026-01-01', NULL, '2026-01-02');
+			INSERT INTO catalog.app_catalog VALUES
+				('oldest', 'mailer', '2026-01-01'),
+				('app-backed', 'mailer', '2026-01-02'),
+				('third', 'mailer', '2026-01-03'),
+				('existing', 'mailer-2', '2026-01-01'),
+				('draft-a', NULL, NULL), ('draft-b', NULL, NULL);
+			INSERT INTO apps VALUES ('app', 'app-backed'), ('conflict', 'oldest');
+		`);
+		await expect(engine.exec(migration)).rejects.toThrow(
+			/1 conflicting MCP task groups and 1 catalog slug groups/,
+		);
+		expect(
+			(await engine.query("SELECT id FROM mcp_tasks ORDER BY id")).rows,
+		).toEqual([{ id: "ambiguous" }, { id: "keep" }, { id: "old" }]);
+		expect(
+			(
+				await engine.query(
+					"SELECT id FROM catalog.app_catalog WHERE slug = 'mailer'",
+				)
+			).rows,
+		).toHaveLength(3);
+
+		await engine.exec(
+			"DELETE FROM mcp_tasks WHERE id = 'ambiguous'; DELETE FROM apps WHERE id = 'conflict'",
+		);
+		await engine.exec(migration);
+		await engine.exec(migration);
+		expect((await engine.query("SELECT id FROM mcp_tasks")).rows).toEqual([
+			{ id: "keep" },
+		]);
+		expect(
+			(
+				await engine.query(
+					"SELECT id, slug FROM catalog.app_catalog ORDER BY id",
+				)
+			).rows,
+		).toEqual([
+			{ id: "app-backed", slug: "mailer" },
+			{ id: "draft-a", slug: null },
+			{ id: "draft-b", slug: null },
+			{ id: "existing", slug: "mailer-2" },
+			{ id: "oldest", slug: "mailer-3" },
+			{ id: "third", slug: "mailer-4" },
+		]);
+		expect(
+			(await engine.query("SELECT catalog_app_id FROM apps")).rows,
+		).toEqual([{ catalog_app_id: "app-backed" }]);
+		await expect(
+			engine.exec(
+				"INSERT INTO mcp_tasks (id, task_id, org_id) VALUES ('new', 'task', 'other-org')",
+			),
+		).rejects.toMatchObject({
+			code: "23505",
+			constraint: "mcp_tasks_task_id_key",
+		});
+		await expect(
+			engine.exec(
+				"UPDATE catalog.app_catalog SET slug = 'mailer' WHERE id = 'third'",
+			),
+		).rejects.toMatchObject({
+			code: "23505",
+			constraint: "app_catalog_slug_key",
+		});
+	} finally {
+		await engine.close();
+	}
+});
+
 it("preserves reviewed Postgres schema semantics across regeneration", () => {
 	const catalogDdl = pgTableDdl(appCatalog);
-	expect(catalogDdl[0]).not.toMatch(/"slug" text[^,)]*UNIQUE/);
+	expect(catalogDdl[0]).toContain('"slug" text UNIQUE');
 	const mcpTasksDdl = pgTableDdl(mcpTasks);
-	expect(mcpTasksDdl[0]).not.toMatch(/"task_id" text[^,)]*UNIQUE/);
+	expect(mcpTasksDdl[0]).toContain('"task_id" text NOT NULL UNIQUE');
 
 	const appsDdl = pgTableDdl(apps).join("\n");
 	expect(appsDdl).toContain('"idx_app_mcp_audience"');

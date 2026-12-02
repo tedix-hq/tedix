@@ -148,7 +148,7 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 		});
 
-		it("binds a repeated handle to the org row and fails closed on same-org ambiguity", async () => {
+		it("keeps cross-org task handles isolated at the store boundary", async () => {
 			await withCoreStore(env, async () => {
 				// Live D1 never enforced task_id uniqueness; the same public handle
 				// can exist in several orgs. Reads and writes must bind
@@ -161,6 +161,24 @@ for (const store of ["d1", "postgres"] as const) {
 					appId: "app",
 					toolName: "ask",
 				});
+				if (store === "postgres") {
+					await expect(
+						createGenericTask({
+							env,
+							taskId,
+							orgId: "foreign",
+							appId: "app",
+							toolName: "ask",
+						}),
+					).rejects.toThrow(/left no readable row/);
+					const table = coreTable(db, mcpTasks);
+					const rows = await db
+						.select()
+						.from(table)
+						.where(eq(table.taskId, taskId));
+					expect(rows).toMatchObject([{ id: ownRowId, orgId: "org" }]);
+					return;
+				}
 				const foreignRowId = await createGenericTask({
 					env,
 					taskId,

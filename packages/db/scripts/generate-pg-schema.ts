@@ -33,9 +33,6 @@ export const PG_INSERTION_SEQUENCE_TABLES: Record<
 
 // Retired D1-only tables kept only for historical SQLite foreign keys.
 const excludedTables = new Set(["tedi_tasks"]);
-// D1 never created these declared unique indexes, so live rows can repeat
-// values until cleanup lands; Postgres retains the plain index only.
-const droppedColumnUniques = new Set(["app_catalog.slug", "mcp_tasks.task_id"]);
 // These receipt constraints have identical non-null semantics in both stores.
 const receiptIndexes = new Set([
 	"billing_usage_charges.uniq_billing_charge_gateway_log",
@@ -320,7 +317,6 @@ export async function generatePgSchemaSource(): Promise<{
 		'export const catalogSchema = pgSchema("catalog");',
 	];
 	const review: string[] = [];
-	const usedDroppedUniques = new Set<string>();
 	const usedSequenceTables = new Set<string>();
 	const usedReceiptIndexes = new Set<string>();
 	const usedPortedIndexes = new Set<string>();
@@ -360,14 +356,7 @@ export async function generatePgSchemaSource(): Promise<{
 				builder += ".generatedByDefaultAsIdentity()";
 			if (column.primary) builder += ".primaryKey()";
 			else if (column.notNull) builder += ".notNull()";
-			const columnId = `${config.name}.${column.name}`;
-			if (column.isUnique) {
-				if (droppedColumnUniques.has(columnId)) {
-					usedDroppedUniques.add(columnId);
-				} else {
-					builder += ".unique()";
-				}
-			}
+			if (column.isUnique) builder += ".unique()";
 			if (column.default !== undefined) {
 				if (is(column.default, SQL)) {
 					let raw = dialect.sqlToQuery(column.default).sql;
@@ -471,9 +460,6 @@ export async function generatePgSchemaSource(): Promise<{
 	for (const tableName of excludedTables)
 		if (!seenExcludedTables.has(tableName))
 			throw new Error(`Stale excludedTables override: ${tableName}`);
-	for (const columnId of droppedColumnUniques)
-		if (!usedDroppedUniques.has(columnId))
-			throw new Error(`Stale droppedColumnUniques override: ${columnId}`);
 	for (const tableName of Object.keys(PG_INSERTION_SEQUENCE_TABLES))
 		if (!usedSequenceTables.has(tableName))
 			throw new Error(

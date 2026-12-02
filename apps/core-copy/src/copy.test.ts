@@ -42,6 +42,7 @@ import {
 	parseSchemaLockReleaseBody,
 	parseSchemaRequestBody,
 	releaseSchemaRolloutLock,
+	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 	REVIEWED_ADDITIVE_MIGRATIONS,
 	RolloutError,
 	SCHEMA_LOCK_NAME,
@@ -256,7 +257,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}, ${RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -275,6 +276,7 @@ describe("core-copy worker", () => {
 					REVIEW_BACKLOG_MIGRATION,
 					API_KEY_JSONB_GUARDS_MIGRATION,
 					LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
+					RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);

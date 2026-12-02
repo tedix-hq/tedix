@@ -40,13 +40,7 @@ export async function getCatalogAppById(
  * Get a catalog app by slug
  * Used for SEO-friendly URLs (e.g., /marketplace/kleinanzeigen)
  *
- * `app_catalog.slug` has no physical UNIQUE yet (schema declares `app_catalog_slug_unique`,
- * but no migration emitted it — the applied DDL carries only the non-unique
- * `app_catalog_slug_idx`), so duplicate holders can exist until that index
- * lands. Resolve to the oldest claim (`createdAt`, then `id`) — the row that
- * first held the slug is the identity external copies (mcp subdomain,
- * connection provider ids, Code Mode namespaces, /marketplace links) were
- * minted against.
+ * Order by the oldest claim for D1, which can still contain legacy duplicates.
  */
 export async function getCatalogAppBySlug(
 	db: Database,
@@ -248,11 +242,9 @@ export async function releaseRetiredCatalogSlug(
 }
 
 /**
- * Claim `slug` for row `id` in one conditional statement. The schema declares
- * `app_catalog_slug_unique` but no migration ever emitted it, so a plain
- * check-then-write can mint the same slug twice; `NOT EXISTS` inside the
- * UPDATE serializes the claim with any competing write. Returns true when `id`
- * now holds `slug`.
+ * Claim a slug if no other row holds it. The predicate arbitrates competing
+ * writes on D1. On Postgres, concurrent writers can share a snapshot, so the
+ * unique constraint arbitrates and a losing claim can try the next candidate.
  */
 export async function claimCatalogAppSlug(
 	db: Database,
@@ -260,22 +252,43 @@ export async function claimCatalogAppSlug(
 	slug: string,
 ): Promise<boolean> {
 	const appCatalog = coreTable(db, schemaAppCatalog);
-	const claimed = await db
-		.update(appCatalog)
-		.set({ slug, updatedAt: catalogNow(db) })
-		.where(
-			and(
-				eq(appCatalog.id, id),
-				notExists(
-					db
-						.select({ id: appCatalog.id })
-						.from(appCatalog)
-						.where(and(eq(appCatalog.slug, slug), ne(appCatalog.id, id))),
+	try {
+		const claimed = await db
+			.update(appCatalog)
+			.set({ slug, updatedAt: catalogNow(db) })
+			.where(
+				and(
+					eq(appCatalog.id, id),
+					notExists(
+						db
+							.select({ id: appCatalog.id })
+							.from(appCatalog)
+							.where(and(eq(appCatalog.slug, slug), ne(appCatalog.id, id))),
+					),
 				),
-			),
-		)
-		.returning({ id: appCatalog.id });
-	return claimed.length === 1;
+			)
+			.returning({ id: appCatalog.id });
+		return claimed.length === 1;
+	} catch (error) {
+		for (
+			let cause: unknown = error;
+			cause instanceof Error;
+			cause = cause.cause
+		) {
+			const pgError = cause as Error & {
+				code?: string;
+				constraint_name?: string;
+				constraint?: string;
+			};
+			if (
+				pgError.code === "23505" &&
+				(pgError.constraint_name ?? pgError.constraint) ===
+					"app_catalog_slug_key"
+			)
+				return false;
+		}
+		throw error;
+	}
 }
 
 /**

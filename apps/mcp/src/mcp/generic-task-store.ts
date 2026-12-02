@@ -110,17 +110,9 @@ export interface CreateGenericTaskInput {
 }
 
 /**
- * Rows behind one public task handle within one organization.
- *
- * `mcp_tasks.task_id` is a public handle, not a unique key: production D1
- * never enforced the unique index the schema declares, and the Postgres core
- * store dropped the constraint to match, so a handle can repeat across rows
- * — including across organizations. Every read resolves the caller's row
- * through the org boundary (`task_id` + `org_id`) and every mutation binds
- * the resolved row's `id`, never the bare handle. A handle that names more
- * than one row in the same org does not identify a task we may act on —
- * ownership is ambiguous, so the caller fails closed instead of picking one
- * arbitrarily. `limit(2)` is enough to detect ambiguity.
+ * Resolve the handle inside the caller's organization. D1 can contain
+ * multiple rows in that scope, so read up to two and reject ambiguity.
+ * Mutations then bind the resolved row's internal id.
  */
 async function selectOrgTaskRows(
 	db: DbClient,
@@ -150,14 +142,8 @@ function buildInputRequests(
 /**
  * Deterministic internal row id for one (organization, public handle) pair.
  *
- * `task_id` is not unique on any supported store, so the PRIMARY KEY on `id`
- * is the only durable constraint that can arbitrate two concurrent first
- * writers of the same handle+org. Deriving the id from the pair makes every
- * racer attempt the same row: the loser's insert is a no-op and it returns
- * the winner's row instead of stacking a second, permanently ambiguous row.
- * Cross-org rows under the same handle still derive distinct ids. Rows
- * created before this rule keep their original random ids — the pre-insert
- * SELECT binds them before this derivation is ever used.
+ * D1 uses the primary key to arbitrate concurrent creates of the same handle
+ * within an organization. Existing rows can still carry random ids.
  */
 async function genericTaskRowId(
 	orgId: string,
@@ -170,14 +156,10 @@ async function genericTaskRowId(
 /**
  * Insert a `working` generic task row and return its internal row id.
  *
- * The public `taskId` handle is not unique, so re-creating the same
- * handle+org must not stack a second row on it (a retry of the create, or a
- * repeat `os-gadget-…` routing write): the duplicate would make ownership
- * ambiguous and fail every later resolution closed. An existing row for the
- * same handle+org is returned as-is; an already-ambiguous handle refuses the
- * insert. Concurrent first writers resolve through the deterministic row id:
- * the surviving row — theirs or a legacy row's — is re-read after the insert
- * so the returned id is always one the store persisted.
+ * Return the existing row on a same-organization retry. The insert can lose
+ * to either the deterministic primary key or Postgres's global task handle
+ * constraint. Re-read inside the organization to keep cross-org collisions
+ * from returning another tenant's row.
  */
 export async function createGenericTask(
 	input: CreateGenericTaskInput,
@@ -216,12 +198,7 @@ export async function createGenericTask(
 		updatedAt: now.toISOString(),
 		expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
 	};
-	await db
-		.insert(mcpTasks)
-		.values(row)
-		.onConflictDoNothing({ target: mcpTasks.id });
-	// A concurrent first writer may have won the deterministic id between our
-	// SELECT and INSERT; re-resolve so the returned id is the persisted row's.
+	await db.insert(mcpTasks).values(row).onConflictDoNothing();
 	const resolved = await selectOrgTaskRows(db, input.taskId, input.orgId);
 	if (resolved.length === 1) return resolved[0]!.id;
 	if (resolved.length > 1) {

@@ -617,11 +617,6 @@ export async function syncCatalogAppFromStore(
 		}
 		const insertCategory =
 			input.category ?? (input.categories?.[0] as Category | undefined) ?? null;
-		// Create new catalog app. The row lands with no slug first so the claim
-		// below can be a single conditional UPDATE — a generate-then-insert check
-		// would let a concurrent create mint the same slug in between
-		// (`app_catalog_slug_unique` is declared in the schema but not yet
-		// migrated into the applied DDL).
 		const id = crypto.randomUUID();
 
 		await db.insert(appCatalog).values({
