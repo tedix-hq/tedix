@@ -104,7 +104,7 @@ describe("credit notice delivery", () => {
 			]);
 			expect(sent[0]).toMatchObject({
 				subject: "Willowbrook has used 80% of this month's credits",
-				text: "Willowbrook has used 80% of this month's credits. At 100%, tedis and code runs pause until the month resets. Buy a credit pack or turn on pay-as-you-go to keep working.\n\nOpen Settings › Billing › Usage: https://os.example.test/admin/billing",
+				text: "Willowbrook has used 80% of this month's credits. At 100%, tedis and tool runs pause until the month resets. Buy a credit pack or turn on pay-as-you-go to keep working.\n\nOpen Settings › Billing › Usage: https://os.example.test/admin/billing",
 			});
 
 			// Later ticks in the same period send nothing again.
@@ -178,7 +178,13 @@ describe("credit notice delivery", () => {
 
 	it("leads the 100% email with the percentage", () => {
 		const email = creditNoticeEmail(
-			{ threshold: 100, organizationName: "Willowbrook" },
+			{
+				threshold: 100,
+				organizationName: "Willowbrook",
+				subjectKey: "",
+				memberLabel: null,
+				recipientIsSubject: false,
+			},
 			"https://os.example.test",
 		);
 		expect(email.subject).toBe(
