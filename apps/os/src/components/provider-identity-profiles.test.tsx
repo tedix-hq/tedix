@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("@/lib/use-media-query", async (importOriginal) => importOriginal());
 vi.mock("@tanstack/react-query", () => ({
 	useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 	useMutation: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false }),
@@ -39,7 +38,7 @@ describe("provider identity profiles", () => {
 			const matchMedia = vi
 				.spyOn(window, "matchMedia")
 				.mockImplementation((query) => ({
-					matches: query === "(max-width: 639px)" && mobile,
+					matches: query === "(min-width: 640px)" && !mobile,
 					media: query,
 					onchange: null,
 					addListener: () => {},

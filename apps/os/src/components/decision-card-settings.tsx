@@ -7,7 +7,6 @@ import {
 	type DecideForMeMode,
 } from "@tedix/api-contract/utils/decision-card-preferences";
 import { useOsPreferences } from "@/lib/use-os-preferences";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { decisionText } from "@/shared/os-copy";
 import { SegmentedControl } from "./kumo/segmented-control";
 import {
@@ -38,7 +37,6 @@ export function DecisionCardSettings({
 	onOpenChange: (open: boolean) => void;
 	cardType: string;
 }) {
-	const mobile = useMediaQuery("(max-width: 639px)");
 	const { query, save } = useOsPreferences();
 	const preferences = query.data?.preferences;
 	const cards: DecisionCardPreferences = preferences?.decisionCards ?? {};
@@ -53,11 +51,7 @@ export function DecisionCardSettings({
 	const language = cards.language ?? "en";
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
-			<SheetContent
-				side={mobile ? "bottom" : "right"}
-				size="sm"
-				className={mobile ? "max-h-[85dvh] rounded-t-xl" : "sm:w-full"}
-			>
+			<SheetContent size="sm">
 				<SheetHeader>
 					<SheetTitle>{decisionText("Card settings")}</SheetTitle>
 					<SheetDescription>

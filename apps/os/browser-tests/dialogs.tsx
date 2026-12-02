@@ -133,10 +133,7 @@ function SheetFixture() {
 		<>
 			<Button onClick={() => setSheetOpen(true)}>Open details</Button>
 			<Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-				<SheetContent
-					size="md"
-					side={params.get("side") === "bottom" ? "bottom" : "right"}
-				>
+				<SheetContent size="md">
 					<SheetHeader>
 						<SheetTitle>Source details</SheetTitle>
 						<SheetDescription>

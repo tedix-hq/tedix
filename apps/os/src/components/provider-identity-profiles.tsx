@@ -22,7 +22,6 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { appListQueryOptions, osQuery } from "@/lib/os-query-options";
-import { useMediaQuery } from "@/lib/use-media-query";
 
 export function ProviderIdentityProfiles({
 	canChange,
@@ -30,7 +29,6 @@ export function ProviderIdentityProfiles({
 	canChange: boolean;
 }) {
 	const client = useQueryClient();
-	const mobile = useMediaQuery("(max-width: 639px)");
 	const profiles = useQuery(
 		osQuery.mcpGovernance.listProviderIdentityProfiles.queryOptions(),
 	);
@@ -157,11 +155,7 @@ export function ProviderIdentityProfiles({
 					<Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
 						Add account check
 					</Button>
-					<SheetContent
-						side={mobile ? "bottom" : "right"}
-						size="lg"
-						className={mobile ? "max-h-[85dvh] rounded-t-xl" : "sm:w-full"}
-					>
+					<SheetContent size="lg">
 						<SheetHeader>
 							<SheetTitle>Add account check</SheetTitle>
 							<SheetDescription>

@@ -1,13 +1,41 @@
 "use client";
 
-import { Dialog as SheetPrimitive } from "@cloudflare/kumo/primitives/dialog";
+import { Drawer as SheetPrimitive } from "@cloudflare/kumo/primitives/drawer";
 import { XIcon } from "@phosphor-icons/react";
 import type * as React from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
+type SheetSide = "top" | "right" | "bottom" | "left";
 type SheetSize = "sm" | "md" | "lg" | "xl" | "2xl";
+
+const DESKTOP_QUERY = "(min-width: 640px)";
+
+function subscribeDesktop(notify: () => void) {
+	const query = window.matchMedia?.(DESKTOP_QUERY);
+	query?.addEventListener("change", notify);
+	return () => query?.removeEventListener("change", notify);
+}
+
+function useIsDesktop() {
+	return useSyncExternalStore(
+		subscribeDesktop,
+		() => window.matchMedia?.(DESKTOP_QUERY).matches ?? true,
+		() => true,
+	);
+}
+
+const swipeDirectionBySide: Record<
+	SheetSide,
+	"up" | "right" | "down" | "left"
+> = {
+	top: "up",
+	right: "right",
+	bottom: "down",
+	left: "left",
+};
 
 const sheetSizeClasses: Record<SheetSize, string> = {
 	sm: "sm:max-w-sm",
@@ -17,12 +45,40 @@ const sheetSizeClasses: Record<SheetSize, string> = {
 	"2xl": "sm:max-w-2xl",
 };
 
-// Kumo does ship a Drawer primitive (`@cloudflare/kumo/primitives/drawer`),
-// which kumo/dialog.tsx already composes — but it is a bottom-anchored
-// swipe-to-dismiss surface, while Sheet anchors to any edge. Keep Base UI's
-// Dialog behavior and style the drawer with Kumo semantic tokens.
-function Sheet(props: SheetPrimitive.Root.Props) {
-	return <SheetPrimitive.Root {...props} />;
+const sheetSideClasses: Record<SheetSide, string> = {
+	right:
+		"inset-y-0 right-0 h-full w-full shadow-tedix-drawer [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] data-starting-style:[transform:translate3d(100%,0,0)] data-ending-style:[transform:translate3d(100%,0,0)]",
+	left: "inset-y-0 left-0 h-full w-full shadow-tedix-drawer-left [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] data-starting-style:[transform:translate3d(-100%,0,0)] data-ending-style:[transform:translate3d(-100%,0,0)]",
+	top: "inset-x-0 top-0 shadow-tedix-overlay [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] data-starting-style:[transform:translate3d(0,-100%,0)] data-ending-style:[transform:translate3d(0,-100%,0)]",
+	bottom:
+		"inset-x-0 bottom-(--viewport-tedix-bottom) max-h-[min(85dvh,calc(var(--viewport-tedix-height)-1rem))] rounded-t-xl pb-[env(safe-area-inset-bottom)] shadow-tedix-overlay [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] data-starting-style:[transform:translate3d(0,100%,0)] data-ending-style:[transform:translate3d(0,100%,0)]",
+};
+
+const SheetSideContext = createContext<SheetSide | null>(null);
+
+/*
+ * Every Tedix Sheet runs on Kumo's Drawer primitive (`@cloudflare/kumo/primitives/drawer`).
+ * On phones (< 640px) the sheet opens from the bottom with a grab handle and
+ * swipe-down-to-dismiss; on desktop it opens from the right edge. Callers do
+ * not pick `side` by screen size; `side` stays optional for an explicit edge.
+ */
+function Sheet({
+	side,
+	swipeDirection,
+	...props
+}: SheetPrimitive.Root.Props & {
+	side?: SheetSide;
+}) {
+	const isDesktop = useIsDesktop();
+	const resolvedSide = side ?? (isDesktop ? "right" : "bottom");
+	return (
+		<SheetSideContext.Provider value={resolvedSide}>
+			<SheetPrimitive.Root
+				swipeDirection={swipeDirection ?? swipeDirectionBySide[resolvedSide]}
+				{...props}
+			/>
+		</SheetSideContext.Provider>
+	);
 }
 
 function SheetPortal(props: SheetPrimitive.Portal.Props) {
@@ -30,17 +86,16 @@ function SheetPortal(props: SheetPrimitive.Portal.Props) {
 }
 
 /*
- * Backdrop and popup share the overlay rung of the stacking ladder in
- * `@tedix/design-tokens`; the popup wins over its own scrim by portal order.
- * Base UI's Dialog has no positioner, so the layer belongs on these elements
- * directly — unlike the anchored Select/Tooltip portals, where it must sit on
- * the positioner instead.
+ * Backdrop and viewport share the overlay rung of the stacking ladder in
+ * `@tedix/design-tokens`; the popup wins over its own scrim by portal order,
+ * and a dialog opened from a Sheet stacks above it.
  */
 function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
 	return (
 		<SheetPrimitive.Backdrop
+			forceRender
 			className={cn(
-				"fixed inset-0 z-(--tedix-layer-overlay) bg-kumo-recessed opacity-80 transition-opacity duration-tedix-standard ease-tedix-standard motion-reduce:transition-none data-ending-style:opacity-0 data-starting-style:opacity-0",
+				"fixed inset-0 z-(--tedix-layer-overlay) bg-kumo-recessed opacity-80 transition-opacity duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-[ending-style]:opacity-0 data-[ending-style]:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-[starting-style]:opacity-0 data-[swiping]:duration-0 motion-reduce:transition-none sm:duration-200 sm:data-[ending-style]:duration-200",
 				className,
 			)}
 			{...props}
@@ -51,54 +106,65 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
 function SheetContent({
 	className,
 	children,
-	side = "right",
+	side,
 	size = "sm",
 	showCloseButton = true,
 	keepMounted = false,
 	...props
 }: SheetPrimitive.Popup.Props & {
-	side?: "top" | "right" | "bottom" | "left";
+	side?: SheetSide;
 	size?: SheetSize;
 	showCloseButton?: boolean;
 	keepMounted?: boolean;
 }) {
+	const isDesktop = useIsDesktop();
+	const contextSide = useContext(SheetSideContext);
+	const resolvedSide = side ?? contextSide ?? (isDesktop ? "right" : "bottom");
 	return (
 		<SheetPortal keepMounted={keepMounted}>
 			<SheetOverlay />
-			<SheetPrimitive.Popup
-				data-kumo-component="Sheet"
-				data-side={side}
-				className={cn(
-					"fixed z-(--tedix-layer-overlay) flex flex-col bg-kumo-base text-kumo-default outline-none ring ring-kumo-line data-[side=right]:shadow-tedix-drawer data-[side=left]:shadow-tedix-drawer-left data-[side=top]:shadow-tedix-overlay data-[side=bottom]:shadow-tedix-overlay",
-					"os-sheet max-h-[var(--viewport-tedix-height)] overflow-y-auto overscroll-contain transition-[transform,opacity] duration-tedix-structural ease-tedix-standard motion-reduce:transition-none data-ending-style:opacity-0 data-starting-style:opacity-0",
-					"data-[side=right]:data-ending-style:translate-x-full data-[side=right]:data-starting-style:translate-x-full data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-full data-[side=right]:sm:w-3/4",
-					"data-[side=left]:data-ending-style:-translate-x-full data-[side=left]:data-starting-style:-translate-x-full data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-full data-[side=left]:sm:w-3/4",
-					"data-[side=top]:data-ending-style:-translate-y-full data-[side=top]:data-starting-style:-translate-y-full data-[side=top]:inset-x-0 data-[side=top]:top-0",
-					"data-[side=bottom]:data-ending-style:translate-y-full data-[side=bottom]:data-starting-style:translate-y-full data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0",
-					(side === "right" || side === "left") && sheetSizeClasses[size],
-					className,
-				)}
-				{...props}
+			<SheetPrimitive.Viewport
+				data-base-ui-swipe-ignore={isDesktop ? "" : undefined}
+				className="fixed inset-0 z-(--tedix-layer-overlay)"
 			>
-				{showCloseButton && (
-					<div className="pointer-events-none sticky top-0 z-20 h-0 shrink-0">
-						<SheetPrimitive.Close
-							render={
-								<Button
-									aria-label="Close"
-									className="pointer-events-auto absolute top-4 right-4 min-h-11 min-w-11"
-									size="icon-sm"
-									variant="ghost"
-								/>
-							}
-						>
-							<XIcon aria-hidden className="size-4" />
-							<span className="sr-only">Close</span>
-						</SheetPrimitive.Close>
-					</div>
-				)}
-				{children}
-			</SheetPrimitive.Popup>
+				<SheetPrimitive.Popup
+					data-kumo-component="Sheet"
+					data-side={resolvedSide}
+					className={cn(
+						"os-sheet fixed z-(--tedix-layer-overlay) flex max-h-[var(--viewport-tedix-height)] flex-col overflow-y-auto overscroll-contain bg-kumo-base text-kumo-default outline-none ring ring-kumo-line will-change-transform",
+						"transition-[transform,opacity] duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-[ending-style]:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-[swiping]:duration-0 data-[swiping]:select-none motion-reduce:transition-none sm:duration-tedix-structural sm:ease-tedix-standard sm:data-[ending-style]:duration-tedix-structural",
+						sheetSideClasses[resolvedSide],
+						(resolvedSide === "right" || resolvedSide === "left") &&
+							sheetSizeClasses[size],
+						className,
+					)}
+					{...props}
+				>
+					{showCloseButton && (
+						<div className="pointer-events-none sticky top-0 z-20 h-0 shrink-0">
+							<SheetPrimitive.Close
+								render={
+									<Button
+										aria-label="Close"
+										className="pointer-events-auto absolute top-4 right-4 min-h-11 min-w-11"
+										size="icon-sm"
+										variant="ghost"
+									/>
+								}
+							>
+								<XIcon aria-hidden className="size-4" />
+								<span className="sr-only">Close</span>
+							</SheetPrimitive.Close>
+						</div>
+					)}
+					{resolvedSide === "bottom" && (
+						<div aria-hidden className="flex shrink-0 justify-center pt-2 pb-1">
+							<div className="h-1 w-10 rounded-full bg-kumo-fill" />
+						</div>
+					)}
+					{children}
+				</SheetPrimitive.Popup>
+			</SheetPrimitive.Viewport>
 		</SheetPortal>
 	);
 }
@@ -143,5 +209,6 @@ export {
 	SheetDescription,
 	SheetHeader,
 	SheetTitle,
+	type SheetSide,
 	type SheetSize,
 };

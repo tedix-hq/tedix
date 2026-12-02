@@ -36,7 +36,6 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { appListQueryOptions, osQuery } from "@/lib/os-query-options";
-import { useMediaQuery } from "@/lib/use-media-query";
 
 type FieldChoice = {
 	enabled: boolean;
@@ -256,7 +255,6 @@ export function MachineInventoryPicker({
 export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	const client = useQueryClient();
 	const [editorOpen, setEditorOpen] = useState(false);
-	const mobile = useMediaQuery("(max-width: 639px)");
 	const policies = useQuery(
 		osQuery.mcpGovernance.listTenantToolPolicies.queryOptions(),
 	);
@@ -848,11 +846,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 						Add rule
 					</Button>
 					<Sheet open={editorOpen} onOpenChange={setEditorOpen}>
-						<SheetContent
-							side={mobile ? "bottom" : "right"}
-							size="xl"
-							className={mobile ? "max-h-[85dvh] rounded-t-xl" : "sm:w-full"}
-						>
+						<SheetContent size="xl">
 							<SheetHeader>
 								<SheetTitle>
 									{editingRevisionId ? "Review rule" : "Add a rule"}

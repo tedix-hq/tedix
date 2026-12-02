@@ -253,9 +253,8 @@ export function DecisionContextRail({
 				<SheetContent
 					id={contextId}
 					data-decision-context
-					side={phone ? "bottom" : "right"}
 					size="md"
-					className={`gap-8 p-4 sm:p-6 ${phone ? "max-h-[80dvh] rounded-t-xl" : ""}`}
+					className="gap-8 p-4 max-sm:max-h-[80dvh] sm:p-6"
 					showCloseButton={false}
 					keepMounted
 					finalFocus={menu?.anchor ?? contextTrigger}
@@ -277,10 +276,7 @@ export function DecisionContextRail({
 				</SheetContent>
 			</Sheet>
 			<Sheet open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
-				<SheetContent
-					side={phone ? "bottom" : "right"}
-					className="feed-deck fd-shortcut-sheet"
-				>
+				<SheetContent className="feed-deck fd-shortcut-sheet">
 					<SheetHeader>
 						<SheetTitle>{OS_COPY.feedDeckVisual.shortcutsTitle}</SheetTitle>
 					</SheetHeader>

@@ -32,7 +32,6 @@ import {
 	SheetTitle,
 	SheetDescription,
 } from "./kumo/sheet";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 import { resolveWorkContributor, workActorReference } from "@/lib/work-actor";
 import { WorkSourceProvenance } from "./work-source-provenance";
@@ -93,7 +92,6 @@ function PostDiscussion({
 	onOpenChange: (open: boolean) => void;
 	trigger: HTMLButtonElement;
 }) {
-	const mobile = useMediaQuery("(max-width: 639px)");
 	const list = useRef<HTMLDivElement>(null);
 	const followLatest = useRef(true);
 	const [start, setStart] = useState<number | null>(null);
@@ -114,14 +112,9 @@ function PostDiscussion({
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent
 				keepMounted
-				side={mobile ? "bottom" : "right"}
 				size="md"
 				finalFocus={() => trigger}
-				className={
-					mobile
-						? "h-[min(82dvh,var(--viewport-tedix-height))] overflow-hidden rounded-t-2xl"
-						: "overflow-hidden"
-				}
+				className="overflow-hidden max-sm:h-[min(82dvh,var(--viewport-tedix-height))] max-sm:rounded-t-2xl"
 			>
 				<header className="shrink-0 border-b border-kumo-line px-4 py-4 pe-16">
 					<SheetTitle>Comments</SheetTitle>

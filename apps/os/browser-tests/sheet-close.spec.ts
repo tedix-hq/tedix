@@ -21,7 +21,7 @@ try {
 			});
 			const label = `${engine.name()}-${width}-${theme}-${side}`;
 			await page.goto(
-				`${server.origin}/browser-tests/dialogs.html?view=sheet&long&theme=${theme}&side=${side}`,
+				`${server.origin}/browser-tests/dialogs.html?view=sheet&long&theme=${theme}`,
 			);
 			const opener = page.getByRole("button", { name: "Open details" });
 			await opener.click();
@@ -29,6 +29,11 @@ try {
 			await sheet.waitFor();
 			await page.waitForFunction(
 				() => !document.querySelector("[data-starting-style]"),
+			);
+			assert.equal(
+				await sheet.getAttribute("data-side"),
+				side,
+				`${label}: adapter picks expected side by viewport`,
 			);
 			const close = sheet.getByRole("button", {
 				name: "Close",
@@ -83,6 +88,23 @@ try {
 			await close.focus();
 			await page.keyboard.press("Enter");
 			await sheet.waitFor({ state: "hidden" });
+			if (width === 375) {
+				await opener.click();
+				await sheet.waitFor();
+				await page.waitForFunction(
+					() => !document.querySelector("[data-starting-style]"),
+				);
+				const box = await sheet.boundingBox();
+				assert(box, `${label}: sheet has bounding box`);
+				const x = box.x + box.width / 2;
+				const startY = box.y + 12;
+				const endY = box.y + Math.min(box.height * 0.75, 360);
+				await page.mouse.move(x, startY);
+				await page.mouse.down();
+				await page.mouse.move(x, endY, { steps: 12 });
+				await page.mouse.up();
+				await sheet.waitFor({ state: "hidden" });
+			}
 			await page.close();
 			console.log(`Sheet close passed: ${label}`);
 		} finally {

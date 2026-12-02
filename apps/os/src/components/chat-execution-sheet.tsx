@@ -22,7 +22,6 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { LoadingArea } from "@/components/loading-area";
 
 const ExecutionDetails = lazy(async () => {
@@ -44,7 +43,6 @@ function ChatExecutionSheet({
 	onClose: () => void;
 	trigger?: HTMLElement | null;
 }) {
-	const mobile = useMediaQuery("(max-width: 639px)");
 	return (
 		<Sheet
 			open={Boolean(runId)}
@@ -52,12 +50,7 @@ function ChatExecutionSheet({
 				if (!open) onClose();
 			}}
 		>
-			<SheetContent
-				side={mobile ? "bottom" : "right"}
-				size="md"
-				className={mobile ? "max-h-[85dvh] rounded-t-xl" : "sm:w-full"}
-				finalFocus={trigger ? () => trigger : undefined}
-			>
+			<SheetContent size="md" finalFocus={trigger ? () => trigger : undefined}>
 				<SheetHeader className="flex-row items-start justify-between gap-4">
 					<div className="grid min-w-0 gap-2">
 						<SheetTitle>Response details</SheetTitle>
