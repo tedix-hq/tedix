@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import {
+	mkdtempSync,
+	mkdirSync,
+	readFileSync,
+	writeFileSync,
+	rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -339,6 +345,23 @@ test("slow workspaces publish complete non-overlapping shard sets on the real ma
 			[...Array(count).keys()].map((index) => index + 1),
 		);
 	}
+	const osManifest = JSON.parse(
+		readFileSync(join(root, "apps/os/package.json"), "utf8"),
+	);
+	expect(
+		scriptBrowsers(join(root, "apps/os"), osManifest.scripts, "test:run"),
+	).toEqual([]);
+	expect(
+		scriptBrowsers(join(root, "apps/os"), osManifest.scripts, "test:ci"),
+	).toEqual(["chromium", "webkit"]);
+	expect(
+		matrix.some(
+			(job) =>
+				job.workspace === "apps/os" &&
+				job.testScript?.startsWith("test:browser:") &&
+				Boolean(job.browsers),
+		),
+	).toBe(true);
 }, 20_000);
 
 test("lanes: push lanes run policy and types while manual runs select suites", () => {
