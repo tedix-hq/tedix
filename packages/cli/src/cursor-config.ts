@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
+	accessSync,
+	constants,
 	copyFileSync,
 	existsSync,
 	mkdirSync,
@@ -8,7 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { withFileLockSync } from "./local-file-lock";
@@ -289,11 +291,14 @@ export interface CursorStatus {
 /** The Cursor CLI is `agent` (with `cursor-agent` as an accepted alias). */
 export function cursorCommand(): string | undefined {
 	for (const name of ["cursor-agent", "agent"]) {
-		const probe = spawnSync(name, ["--version"], {
-			stdio: "ignore",
-			timeout: 20_000,
-		});
-		if (probe.status === 0) return name;
+		for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+			try {
+				accessSync(join(directory, name), constants.X_OK);
+				return name;
+			} catch {
+				/* Continue searching PATH; the asynchronous setup checks the version. */
+			}
+		}
 	}
 	return undefined;
 }
