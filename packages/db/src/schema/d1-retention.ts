@@ -14,6 +14,8 @@
  *   the main database. The rows stay readable through the merged readers.
  *   Needs the `LOGS_DB` binding and the archive bucket; without either the
  *   run reports a problem and changes nothing.
+ * - `copy_to_logs_db`: verify a platform call-cost copy in LOGS_DB and R2
+ *   while retaining the source and its gateway uniqueness constraint.
  *
  * Runs check the oldest page and resume bounded sweeps past pinned or newer
  * rows using the cursor in `last_report`. Initial policies start in `dry_run`;
@@ -30,6 +32,7 @@ export const D1_RETENTION_MODES = [
 	"off",
 	"dry_run",
 	"move_to_logs_db",
+	"copy_to_logs_db",
 ] as const;
 
 export type D1RetentionMode = (typeof D1_RETENTION_MODES)[number];

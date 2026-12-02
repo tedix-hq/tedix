@@ -158,7 +158,7 @@ export interface D1RetentionTableResult {
 	eligibleBytes: number | null;
 	archivedRows: number;
 	referencedRows: number;
-	/** Rows copied into the logs database and verified there. */
+	/** Rows removed from core after a matching logs or partition archive copy. */
 	movedRows: number;
 	/**
 	 * Rows whose logs-database id already held a different version. The logs
@@ -452,12 +452,13 @@ async function preparePolicyTurn(
 		}
 		return turn;
 	}
-	const archives = policy.mode === "move_to_logs_db";
+	const archives =
+		policy.mode === "move_to_logs_db" || policy.mode === "copy_to_logs_db";
 	if (archives && !bucket) {
 		result.problem = "archive_bucket_missing";
 		return turn;
 	}
-	if (policy.mode === "move_to_logs_db" && !logsDb) {
+	if (archives && !logsDb) {
 		result.problem = "logs_db_missing";
 		return turn;
 	}
@@ -481,6 +482,8 @@ async function preparePolicyTurn(
 	const previous = policy.lastReport?.scanAfter;
 	if (
 		previous &&
+		(policy.mode !== "copy_to_logs_db" ||
+			policy.lastReport?.mode === policy.mode) &&
 		typeof previous === "object" &&
 		!Array.isArray(previous) &&
 		(typeof previous.timestamp === "string" ||
@@ -684,16 +687,22 @@ async function movePages(
 	const { result } = turn;
 	const tableSpec = getD1RetentionTableSpec(policy.tableName);
 	if (!tableSpec) return;
-	const archives = policy.mode === "move_to_logs_db";
+	const copyOnly = policy.mode === "copy_to_logs_db";
+	const archives = policy.mode === "move_to_logs_db" || copyOnly;
 	const cutoff = d1RetentionPolicyCutoff(tableSpec, now, policy);
 	const { timings } = result;
-	let after = phase === "head" ? null : turn.sweepFrom;
+	let after = copyOnly
+		? result.scanAfter
+		: phase === "head"
+			? null
+			: turn.sweepFrom;
 	turn.sweepFrom = null;
 	result.stoppedBy = "done";
 	const rowCap = Math.max(0, policy.maxRowsPerRun);
 	try {
 		while (true) {
-			const remaining = rowCap - result.deletedRows;
+			const remaining =
+				rowCap - (copyOnly ? result.archivedRows : result.deletedRows);
 			if (remaining <= 0) {
 				result.stoppedBy = "row_cap";
 				break;
@@ -739,7 +748,7 @@ async function movePages(
 						),
 					)
 				: rows;
-			if (policy.mode === "move_to_logs_db" && logsDb) {
+			if (archives && logsDb) {
 				const check = await timed(timings, "copyMs", () =>
 					copyChunkToLogs(logsDb, tableSpec, portableRows, deadline),
 				);
@@ -751,6 +760,11 @@ async function movePages(
 						id,
 						columns: check.divergentColumns[id] ?? [],
 					});
+				}
+				if (copyOnly && conflicted > 0) {
+					throw new Error(
+						`Platform call-cost copies differ for ${conflicted} rows`,
+					);
 				}
 			}
 			if (archives && bucket) {
@@ -772,20 +786,17 @@ async function movePages(
 					result.objects += 1;
 				}
 			}
-			// Only a chunk that is in the logs database (verified) and in R2
-			// (confirmed) reaches this delete.
-			const deleted = await timed(timings, "deleteMs", () =>
-				withOverloadBackoff(
-					() => deleteD1RetentionRows(db, tableSpec, rows, cutoff),
-					deadline,
-				),
-			);
-			if (policy.mode === "move_to_logs_db")
+			if (!copyOnly) {
+				const deleted = await timed(timings, "deleteMs", () =>
+					withOverloadBackoff(
+						() => deleteD1RetentionRows(db, tableSpec, rows, cutoff),
+						deadline,
+					),
+				);
 				result.movedRows += deleted - Math.min(deleted, conflicted);
-			result.deletedRows += deleted;
-			// A row changed or pinned since the read stays in main; a later run
-			// copies and archives its current version before removing it.
-			result.skippedRows += rows.length - deleted;
+				result.deletedRows += deleted;
+				result.skippedRows += rows.length - deleted;
+			}
 			if (phase === "sweep" || reachedEnd)
 				result.scanAfter = reachedEnd ? null : after;
 			if (reachedEnd) break;
@@ -926,7 +937,7 @@ export async function runD1Retention(params: {
 				params.now,
 				tableDeadline,
 				turn,
-				"head",
+				turn.policy.mode === "copy_to_logs_db" ? "sweep" : "head",
 				pagePauseMs,
 			);
 		}
@@ -951,6 +962,7 @@ export async function runD1Retention(params: {
 		const tableSpec = getD1RetentionTableSpec(policy.tableName);
 		if (
 			policy.mode !== "dry_run" &&
+			policy.mode !== "copy_to_logs_db" &&
 			result.eligibleRows !== 0 &&
 			!result.problem &&
 			tableSpec &&

@@ -17,12 +17,7 @@ import { alias, pgTable, text } from "drizzle-orm/pg-core";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import {
-	anyIds,
-	booleanValue,
-	coreStore,
-	jsonRead,
-} from "../core-store/dialect";
+import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import { auditMetadataRefs as schemaAuditMetadataRefs } from "../schema/audit-metadata-refs";
 import { osGadgetExecutions as schemaOsGadgetExecutions } from "../schema/os-workspaces";
 import { tediArtifacts as schemaTediArtifacts } from "../schema/cognitive-runtime";
@@ -43,12 +38,7 @@ import {
 	retentionPartitionName,
 	type RetentionPartitionSpec,
 } from "../schema-pg/retention-partitions";
-import {
-	billingProviderCostEvidenceVersions,
-	billingProviderUsage,
-	billingUsageCharges,
-	billingUsageQuarantines,
-} from "../schema/billing";
+import { billingUsageQuarantines } from "../schema/billing";
 import { skillRunArtifacts, skillRuns } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,
@@ -165,9 +155,7 @@ export const D1_RETENTION_TABLES: Readonly<
 		tediCallCosts,
 		tediCallCosts.createdAt,
 		"text",
-		// Settlement scans all ages, so successful calls without a charge,
-		// provider receipt or quarantine stay pinned, as do reviewed sources.
-		// The 90-day floor still covers the bounded rollup/usage readers.
+		// Keep the existing age floor for the finalized platform receipt pilot.
 		90,
 	),
 	// A request's history; `listKernelRequestEvents` merges both stores.
@@ -384,6 +372,16 @@ export function d1RetentionPolicyProblem(
 	if (!tableSpec) return "unsupported_table";
 	if (!D1_RETENTION_MODES.includes(policy.mode)) return "unsupported_mode";
 	if (!Number.isInteger(policy.keepDays)) return "keep_days_not_integer";
+	if (
+		policy.tableName === "tedi_call_costs" &&
+		policy.mode === "move_to_logs_db"
+	)
+		return "call_cost_source_retirement_disabled";
+	if (
+		policy.mode === "copy_to_logs_db" &&
+		policy.tableName !== "tedi_call_costs"
+	)
+		return "logs_db_unsupported";
 	if (policy.mode === "move_to_logs_db" && !tableSpec.logsDb) {
 		return "logs_db_unsupported";
 	}
@@ -819,20 +817,28 @@ function attributionIsMovable(): SQL {
 	)`;
 }
 
-/** Pending settlement, provider accounting and reviewed sources stay in core. */
-function callCostIsMovable(db: DbQueryClient): SQL {
-	return sql`(NOT EXISTS (SELECT 1 FROM ${billingProviderCostEvidenceVersions}
-			WHERE ${billingProviderCostEvidenceVersions.originalOrgId} = ${tediCallCosts.orgId}
-			AND ${billingProviderCostEvidenceVersions.sourceCallId} = ${tediCallCosts.id})
-		AND (${tediCallCosts.success} = ${booleanValue(db, false)}
-			OR EXISTS (SELECT 1 FROM ${billingUsageQuarantines}
-				WHERE ${billingUsageQuarantines.gatewayLogId} = ${tediCallCosts.gatewayLogId})
-			OR (${tediCallCosts.usageKind} IS NULL AND (${tediCallCosts.orgId} IS NULL OR EXISTS
-				(SELECT 1 FROM ${billingUsageCharges}
-				WHERE ${billingUsageCharges.gatewayLogId} = ${tediCallCosts.gatewayLogId})))
-			OR (${tediCallCosts.usageKind} IS NOT NULL AND EXISTS
-				(SELECT 1 FROM ${billingProviderUsage}
-				WHERE ${billingProviderUsage.gatewayLogId} = ${tediCallCosts.gatewayLogId}))))`;
+/** Workers AI's reported charge is present, including a reported zero charge. */
+function platformCallCostCanBeCopied(row: D1RetentionRow): boolean {
+	return (
+		row.org_id === null &&
+		row.tedi_id === null &&
+		row.session_type === "unattributed" &&
+		row.run_id === null &&
+		row.work_item_id === null &&
+		row.billing_reservation_id === null &&
+		row.provider_execution_id === null &&
+		row.usage_kind === null &&
+		row.usage_unit === null &&
+		row.usage_quantity === null &&
+		row.source === "ai-gateway-log" &&
+		row.provider === "workers-ai" &&
+		row.cost_basis === "gateway_reported" &&
+		row.data_quality === "ok" &&
+		typeof row.raw_reported_cost_usd === "number" &&
+		row.raw_reported_cost_usd >= 0 &&
+		Number.isSafeInteger(Math.round(row.raw_reported_cost_usd * 1_000_000)) &&
+		row.raw_reported_cost_usd === row.estimated_cost_usd
+	);
 }
 
 /**
@@ -846,12 +852,15 @@ export async function filterD1RetentionReferencedRows(
 	rows: D1RetentionRow[],
 	_cutoff: D1RetentionPolicyCutoff,
 ): Promise<{ rows: D1RetentionRow[]; referencedRows: number }> {
+	if (tableSpec.tableName === "tedi_call_costs") {
+		const eligible = rows.filter(platformCallCostCanBeCopied);
+		return { rows: eligible, referencedRows: rows.length - eligible.length };
+	}
 	if (
 		rows.length === 0 ||
 		![
 			"skill_run_artifacts",
 			"external_agent_attributions",
-			"tedi_call_costs",
 			"provider_execution_attempts",
 			"billing_usage_quarantines",
 			"site_reconciliation_runs",
@@ -873,7 +882,7 @@ export async function filterD1RetentionReferencedRows(
 					db,
 					id,
 					rows.map((row) => String(row.id)),
-				)} AND ${retentionDeleteGuard(db, tableSpec)}`,
+				)} AND ${retentionDeleteGuard(tableSpec)}`,
 			);
 		movable = new Set(found.map((row) => row.id));
 	}
@@ -882,10 +891,7 @@ export async function filterD1RetentionReferencedRows(
 }
 
 /** Table-specific condition every retention delete repeats. */
-function retentionDeleteGuard(
-	db: DbQueryClient,
-	tableSpec: D1RetentionTableSpec,
-): SQL {
+function retentionDeleteGuard(tableSpec: D1RetentionTableSpec): SQL {
 	if (tableSpec.tableName === "provider_execution_attempts")
 		return sql`NOT EXISTS (SELECT 1 FROM ${tediCallCosts} WHERE ${tediCallCosts.executionId} = ${providerExecutionAttempts.id})`;
 	if (tableSpec.tableName === "billing_usage_quarantines")
@@ -899,7 +905,7 @@ function retentionDeleteGuard(
 		return artifactRunIsTerminal();
 	if (tableSpec.tableName === "external_agent_attributions")
 		return attributionIsMovable();
-	if (tableSpec.tableName === "tedi_call_costs") return callCostIsMovable(db);
+	if (tableSpec.tableName === "tedi_call_costs") return sql`1 = 0`;
 	// A running row is still updated by its finish or the abandonment sweep.
 	if (tableSpec.tableName === "platform_cron_executions")
 		return sql`${platformCronExecutions.status} <> 'running'`;
@@ -951,7 +957,7 @@ export function buildD1RetentionDeleteStatements(
 					id,
 					chunk.map((row) => String(row.id)),
 				)}
-			AND ${retentionExpiredPredicate(db, tableSpec, cutoff)} AND ${snapshotMatch} AND ${retentionDeleteGuard(db, tableSpec)}`)
+			AND ${retentionExpiredPredicate(db, tableSpec, cutoff)} AND ${snapshotMatch} AND ${retentionDeleteGuard(tableSpec)}`)
 				.returning({ id: sql<string>`id` }),
 		);
 	}

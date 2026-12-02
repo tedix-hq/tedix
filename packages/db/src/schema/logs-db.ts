@@ -22,9 +22,9 @@
  *   evidence cites; the writers check the logs database before inserting an
  *   attribution that old, so a replay never creates a second copy.
  *
- * - `tedi_call_costs`: settled or quarantined organization rows and platform
- *   rows (no organization) past the keep window. Pending settlement and reviewed source rows
- *   stay beside authority in main. The organization ledger merges archives.
+ * - `tedi_call_costs`: verified copies of eligible platform gateway receipts
+ *   past the keep window. Core holds the source rows and the gateway uniqueness
+ *   constraint. The organization ledger still reads its historical copies.
  *
  * - `kernel_request_events`: request history past the keep window. New
  *   events stay in main, where they are inserted from their request row.

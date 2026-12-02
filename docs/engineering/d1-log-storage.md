@@ -18,21 +18,21 @@ feature flag, no configuration row.
 
 ## Where each class goes
 
-| Class                                           | New rows                                                                                              | Rows past the keep window                                              |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Known MCP execution telemetry                   | `mcp.telemetry` console line → Workers Logpush `workers_trace_events` → R2; metadata over 4 KiB in R2 | Historical rows age out of `LOGS_DB`                                   |
-| Every other audit action                        | Main D1, including rows composed into a main-database batch                                           | `move_to_logs_db`                                                      |
-| `tedi_runtime_events`                           | Main D1                                                                                               | `move_to_logs_db`                                                      |
-| `kernel_runtime_events`                         | Main D1                                                                                               | `move_to_logs_db`                                                      |
-| `kernel_request_events`                         | Main D1 (inserted from its request row in one batch)                                                  | `move_to_logs_db`, 30-day floor; `listKernelRequestEvents` merges      |
-| `platform_cron_executions`                      | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; finished runs only                    |
-| `tedi_usage_events`, `widget_events`            | Main D1                                                                                               | `move_to_logs_db`, 30-day floor (formerly deleted at 30 days)          |
-| `workflow_run_ledger`                           | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; finished runs only                    |
-| `skill_run_artifacts`                           | Pointer row in main D1; body in the private artifact bucket when over 4 KiB                           | `move_to_logs_db`                                                      |
-| `external_agent_attributions`                   | Main D1 (credential-checked insert, unique key)                                                       | `move_to_logs_db`, 7-day floor, unreviewed `mcp_execution` rows only   |
-| Workflow source snapshots                       | Main D1 `skill_workflow_sources`, one row per skill and SHA-256                                       | n/a                                                                    |
-| `tedi_call_costs`                               | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; settled, quarantined or platform rows |
-| Other financial ledgers, security audit, grants | Main D1                                                                                               | Not moved by these policies                                            |
+| Class                                           | New rows                                                                                              | Rows past the keep window                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Known MCP execution telemetry                   | `mcp.telemetry` console line → Workers Logpush `workers_trace_events` → R2; metadata over 4 KiB in R2 | Historical rows age out of `LOGS_DB`                                 |
+| Every other audit action                        | Main D1, including rows composed into a main-database batch                                           | `move_to_logs_db`                                                    |
+| `tedi_runtime_events`                           | Main D1                                                                                               | `move_to_logs_db`                                                    |
+| `kernel_runtime_events`                         | Main D1                                                                                               | `move_to_logs_db`                                                    |
+| `kernel_request_events`                         | Main D1 (inserted from its request row in one batch)                                                  | `move_to_logs_db`, 30-day floor; `listKernelRequestEvents` merges    |
+| `platform_cron_executions`                      | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; finished runs only                  |
+| `tedi_usage_events`, `widget_events`            | Main D1                                                                                               | `move_to_logs_db`, 30-day floor (formerly deleted at 30 days)        |
+| `workflow_run_ledger`                           | Main D1                                                                                               | `move_to_logs_db`, 90-day floor; finished runs only                  |
+| `skill_run_artifacts`                           | Pointer row in main D1; body in the private artifact bucket when over 4 KiB                           | `move_to_logs_db`                                                    |
+| `external_agent_attributions`                   | Main D1 (credential-checked insert, unique key)                                                       | `move_to_logs_db`, 7-day floor, unreviewed `mcp_execution` rows only |
+| Workflow source snapshots                       | Main D1 `skill_workflow_sources`, one row per skill and SHA-256                                       | n/a                                                                  |
+| `tedi_call_costs`                               | Core                                                                                                  | `copy_to_logs_db`, 90-day floor for eligible platform receipts       |
+| Other financial ledgers, security audit, grants | Main D1                                                                                               | Not moved by these policies                                          |
 
 The execution telemetry allowlist covers `mcp.tool.execute`, `mcp.tool.error`,
 `mcp.code.execute`, `mcp.code.error`, `mcp.prompt.execute`, `mcp.prompt.error`,
@@ -122,8 +122,8 @@ database by design; they only ever need rows inside the keep window.
 `d1_retention_policies` drives the job (`apps/api/src/jobs/d1-retention.ts`,
 engine in `apps/api/src/services/d1-retention-archive.ts`), which runs every
 15 minutes with a 60 s time budget per run. Initial policies ship in
-`dry_run`; explicit activation migrations enable the attribution and call-cost
-moves after the logs schema and rotation prerequisites are installed. The `move_to_logs_db` mode, oldest rows first and capped per run by
+`dry_run` and operators enable each move after the logs schema and rotation
+prerequisites are installed. The `move_to_logs_db` mode, oldest rows first and capped per run by
 `max_rows_per_run` (the per-run budget an operator tunes on the row), works in
 pages of 500 rows read with one statement. Before allocating time, one
 covering-index age probe per policy checks for rows before its cutoff.
@@ -307,13 +307,39 @@ main-only authority in a single statement or batch:
   usage ledger; its mention of call costs is explanatory. `tedis.ts` and
   `catalog/change-tracking.ts` mention the table only in comments.
 
-The engine additionally pins organization calls that succeeded without a
-charge, provider-usage receipt or quarantine, and all reviewed source calls.
-These pins are checked before copying and again when deleting, so an
-unresolved call never moves. Platform calls (no organization; about half the
-table, never charged) move once expired and are archived under the
-`_platform` owner in R2. A session report older than 90 days loses its cost
-rows in `work-agent-sessions.ts`, which reads main D1 only.
+The call-cost pilot copies unattributed Workers AI gateway rows past the
+90-day floor when the provider's reported charge is present and matches the
+recorded cost. An explicit provider-reported zero qualifies. Pending receipts
+and estimated costs, rows with organization or execution attribution, and
+provider-unit settlement stay in core. Exact spend and reconciliation still
+read their core ledgers during overlap. The original gateway log ID remains
+unique in core, so a replay during the copy or after it cannot insert a second
+call. Analytics Engine serves aggregate telemetry.
+
+The pilot requires separate policy activation after the copy-capable API is
+deployed and Database confirms headroom on the active LOGS_DB partition.
+Use the approved migration path to set only the `tedi_call_costs` policy to
+`copy_to_logs_db` and set a bounded `max_rows_per_run`. Verify the previous
+policy value and read back the applied policy. The legacy `move_to_logs_db`
+policy is refused for this table on the copy-capable build. The pilot has no
+schema migration. Turn the policy `off` to stop the pilot or before rolling
+back the API.
+
+Compare copied IDs and all row fields in LOGS_DB, confirm the verified R2
+receipt under `_platform`, and compare exact spend and reconciliation across
+interruption and replay. In the pilot report `archivedRows` counts rows
+confirmed in both destinations and `deletedRows` must stay zero. A divergent
+LOGS_DB copy stops the pilot's table pass. Check historical call-cost rows
+already moved under the former policy separately when measuring parity.
+
+Source retirement requires Database-owner authorization, same-row and exact
+reader parity across core and all relevant logs partitions, and a tested
+restore from the verified R2 copy. Before considering settled organization
+rows, identify final charge, provider-usage and quarantine receipts and their
+correction paths. Preserve review evidence and billing joins in core, prove
+tenant-scoped history and rollup rebuild parity, and prove that the original
+gateway log ID still fences replay after a source row is retired. Exercise
+interruption, overlap, restore, and replay using the same representative rows.
 
 ## Gadget execution bodies
 

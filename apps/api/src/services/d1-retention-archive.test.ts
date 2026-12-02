@@ -13,6 +13,12 @@ import { DatabaseSync } from "node:sqlite";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { configureLogStore, createDbClient } from "@tedix/db/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
+import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
+import {
+	getExistingGatewayLogIds,
+	getProviderSpendWindowTotals,
+	insertCallCosts,
+} from "@tedix/db/queries/tedi-usage";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { auditMetadataRefs } from "@tedix/db/schema/audit-metadata-refs";
 import { tediCallCosts, tedis, tediUsageEvents } from "@tedix/db/schema/tedis";
@@ -395,7 +401,7 @@ describe("runD1Retention", () => {
 		"uses only one age query per idle %s tick, without pages or estimates",
 		async (table) => {
 			const { db, d1, seed, seedRuntime } = fixture(
-				`('${table}','move_to_logs_db',400,10000,'2026-10-21')`,
+				`('${table}','${table === "tedi_call_costs" ? "copy_to_logs_db" : "move_to_logs_db"}',400,10000,'2026-10-21')`,
 			);
 			seed(Array.from({ length: 2000 }, () => 1));
 			seedRuntime(Array.from({ length: 2000 }, () => 1));
@@ -436,7 +442,7 @@ describe("runD1Retention", () => {
 
 	it("gives a backlog between idle policies most of the tick", async () => {
 		const { db, d1, sqlite, seed, seedRuntime } = fixture(
-			"('audit_events','move_to_logs_db',90,50000,'2026-10-21'), ('external_agent_attributions','move_to_logs_db',30,50000,'2026-10-21'), ('tedi_call_costs','move_to_logs_db',400,50000,'2026-10-21'), ('tedi_runtime_events','move_to_logs_db',14,50000,'2026-10-21')",
+			"('audit_events','move_to_logs_db',90,50000,'2026-10-21'), ('external_agent_attributions','move_to_logs_db',30,50000,'2026-10-21'), ('tedi_call_costs','copy_to_logs_db',400,50000,'2026-10-21'), ('tedi_runtime_events','move_to_logs_db',14,50000,'2026-10-21')",
 		);
 		seed(Array.from({ length: 2000 }, () => 1));
 		seedRuntime(Array.from({ length: 20000 }, () => 1));
@@ -1498,51 +1504,13 @@ describe("runD1Retention", () => {
 		expect(count()).toBe(0);
 	});
 
-	it("moves expired attributions, settled and platform costs, retains the window and pending settlement, and records counts", async () => {
-		const { db, sqlite, count, policy } = fixture(
-			"('external_agent_attributions','move_to_logs_db',7,5000,'2026-10-21'), ('tedi_call_costs','move_to_logs_db',90,5000,'2026-10-21')",
+	it("refuses the legacy call-cost retirement policy even with both destinations", async () => {
+		const { db, sqlite, count } = fixture(
+			"('tedi_call_costs','move_to_logs_db',90,5000,'2026-10-21')",
 		);
-		sqlite.exec(`INSERT INTO external_agent_attributions
-			(id, organization_id, principal_id, session_id, target_type, target_id, role, occurred_at)
-			VALUES ('attribution-old','fictional-lighthouse','principal','session','mcp_execution','execution-old','executor','2024-01-01'),
-			('attribution-new','fictional-lighthouse','principal','session','mcp_execution','execution-new','executor','2026-10-20');`);
-		const insert = sqlite.prepare(`INSERT INTO tedi_call_costs
-			(id,org_id,gateway_log_id,gateway_id,snapshot_at,model,success,created_at)
-			VALUES (?,? ,?,'gateway',?,'fictional-model',?,?)`);
-		insert.run(
-			"cost-old",
-			"fictional-lighthouse",
-			"cost-old",
-			"2024-01-01",
-			0,
-			"2024-01-01",
-		);
-		insert.run(
-			"cost-window",
-			"fictional-lighthouse",
-			"cost-window",
-			"2026-09-01",
-			0,
-			"2026-09-01",
-		);
-		insert.run(
-			"cost-pending",
-			"fictional-lighthouse",
-			"cost-pending",
-			"2024-01-01",
-			1,
-			"2024-01-01",
-		);
-		insert.run(
-			"cost-unattributed",
-			null,
-			"cost-unattributed",
-			"2024-01-01",
-			0,
-			"2024-01-01",
-		);
-		sqlite.exec(`INSERT INTO tedi_call_costs(id,gateway_log_id,gateway_id,snapshot_at,model,usage_kind,usage_unit,usage_quantity,success,created_at)
-			VALUES ('platform-pending','platform-pending','gateway','2024-01-01','model','image','image',1,1,'2024-01-01')`);
+		sqlite.exec(`INSERT INTO tedi_call_costs
+			(id,gateway_log_id,gateway_id,snapshot_at,model,created_at)
+			VALUES ('platform','platform','gateway','2024-01-01','model','2024-01-01')`);
 		const logs = logsFixture();
 		const bucket = new MemoryBucket();
 		const result = await runD1Retention({
@@ -1552,48 +1520,13 @@ describe("runD1Retention", () => {
 			now: NOW,
 			pagePauseMs: 0,
 		});
-		expect(
-			result.tables.map((table) => ({
-				name: table.tableName,
-				moved: table.movedRows,
-				deleted: table.deletedRows,
-				error: table.error,
-			})),
-		).toEqual([
-			{
-				name: "external_agent_attributions",
-				moved: 1,
-				deleted: 1,
-				error: undefined,
-			},
-			{ name: "tedi_call_costs", moved: 2, deleted: 2, error: undefined },
-		]);
-		expect(count("external_agent_attributions")).toBe(1);
-		expect(count("tedi_call_costs")).toBe(3);
-		expect(logs.count("external_agent_attributions")).toBe(1);
-		expect(logs.count("tedi_call_costs")).toBe(2);
-		expect(JSON.parse(policy("tedi_call_costs").report)).toMatchObject({
-			movedRows: 2,
-			deletedRows: 2,
-			referencedRows: 2,
-			keepDays: 90,
+		expect(result.tables[0]).toMatchObject({
+			problem: "call_cost_source_retirement_disabled",
+			deletedRows: 0,
 		});
-		expect(
-			[...bucket.objects.keys()].some((key) =>
-				key.startsWith("d1-archive/v1/tedi_call_costs/_platform/"),
-			),
-		).toBe(true);
-		expect(bucket.objects.size).toBe(3);
-		const archived = (
-			await Promise.all([...bucket.objects.values()].map(gunzipLines))
-		)
-			.flat()
-			.map((line) => JSON.parse(line));
-		expect(archived.map((row) => row.id).sort()).toEqual([
-			"attribution-old",
-			"cost-old",
-			"cost-unattributed",
-		]);
+		expect(count("tedi_call_costs")).toBe(1);
+		expect(logs.count("tedi_call_costs")).toBe(0);
+		expect(bucket.objects.size).toBe(0);
 	});
 
 	it("moves finished cron runs and old request events, keeps running runs", async () => {
@@ -1683,7 +1616,7 @@ describe("runD1Retention", () => {
 
 	it("reports a missing logs binding and changes nothing", async () => {
 		const { db, seed, count, policy } = fixture(
-			"('audit_events','move_to_logs_db',30,2000,'2026-10-21'), ('tedi_call_costs','move_to_logs_db',400,2000,'2026-10-21')",
+			"('audit_events','move_to_logs_db',30,2000,'2026-10-21'), ('tedi_call_costs','copy_to_logs_db',400,2000,'2026-10-21')",
 		);
 		seed(Array.from({ length: 10 }, () => 120));
 		const result = await runD1Retention({
@@ -1810,7 +1743,7 @@ async function postgresFixture() {
 	}
 }
 
-it("moves Postgres pages to D1 with stable timestamp ties, portable values, settlement pins and merged audit readers", async () => {
+it("moves Postgres pages with stable timestamp ties and copies only finalized platform costs across replay", async () => {
 	const pg = await postgresFixture();
 	const logs = logsFixture();
 	const bucket = new MemoryBucket();
@@ -1832,7 +1765,7 @@ it("moves Postgres pages to D1 with stable timestamp ties, portable values, sett
    INSERT INTO d1_retention_policies(table_name,mode,keep_days,max_rows_per_run,updated_at) VALUES
     ('tedi_runtime_events','move_to_logs_db',14,10000,'2026-10-21'),
     ('audit_events','move_to_logs_db',90,10000,'2026-10-21'),
-    ('tedi_call_costs','move_to_logs_db',90,10000,'2026-10-21');
+    ('tedi_call_costs','copy_to_logs_db',90,1,'2026-10-21');
    INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,runtime_backend,payload,sequence,created_at)
     SELECT 'runtime-' || lpad(n::text,4,'0'),'fictional-lighthouse','tedi-ada','tool.completed','custom','{"body":"portable"}'::jsonb,n,'2026-07-01'
     FROM generate_series(500,0,-1) n;
@@ -1849,6 +1782,10 @@ it("moves Postgres pages to D1 with stable timestamp ties, portable values, sett
     ('pending-provider','fictional-lighthouse','pending-provider','gateway','2024-01-01','model',true,false,'image','image',1,'2024-01-01'),
     ('platform-pending',NULL,'platform-pending','gateway','2024-01-01','model',true,false,'image','image',1,'2024-01-01'),
     ('recent','fictional-lighthouse','recent','gateway','2026-10-20','model',false,false,NULL,NULL,NULL,'2026-10-20');
+   INSERT INTO tedi_call_costs(id,org_id,gateway_log_id,gateway_id,snapshot_at,model,provider,cost_basis,estimated_cost_usd,raw_reported_cost_usd,total_tokens,created_at) VALUES
+    ('platform-final',NULL,'platform-final','gateway','2024-01-01','model','workers-ai','gateway_reported',0.125,0.125,12,'2024-01-01'),
+    ('platform-zero',NULL,'platform-zero','gateway','2024-01-01','model','workers-ai','gateway_reported',0,0,0,'2024-01-01'),
+    ('synthetic-zero',NULL,'synthetic-zero','gateway','2024-01-01','model','workers-ai','gateway_reported',0,NULL,0,'2024-01-01');
    INSERT INTO billing_usage_quarantines(id,gateway_log_id,reason,source_snapshot_at) VALUES ('quarantine','quarantined','unreserved','2024-01-01');
    INSERT INTO billing_provider_usage(id,gateway_log_id,provider,model,usage_kind,unit,quantity,occurred_at) VALUES ('receipt','provider-settled','provider','model','image','image',1,'2024-01-01');
   `);
@@ -1861,6 +1798,37 @@ it("moves Postgres pages to D1 with stable timestamp ties, portable values, sett
 				).rows[0]!.n,
 			);
 		configureLogStore(db, { LOGS_DB: logs.d1 }, [], postgresClientView(db));
+		const spendWindow = { provider: "workers-ai", since: "2024-01-01" };
+		const spendBefore = await getProviderSpendWindowTotals(db, spendWindow);
+		expect(spendBefore).toEqual({
+			callCount: 3,
+			totalTokens: 12,
+			knownCostUsd: 0.125,
+			quarantinedCalls: 0,
+		});
+		const reconcilePlatformSpend = async () => {
+			const spend = await getProviderSpendWindowTotals(db, spendWindow);
+			return recordBillingProviderReconciliation(db, {
+				id: "platform-reconciliation",
+				provider: "workers-ai",
+				providerResource: "",
+				periodStart: "2024-01-01",
+				periodEnd: "2024-02-01",
+				providerCostMicros: 125_000,
+				ledgerCostMicrosOverride: Math.round(spend.knownCostUsd * 1_000_000),
+				usageRowCountOverride: spend.callCount,
+				evidenceRef: "test:workers-ai",
+				reconciledBy: "billing-test",
+				now: NOW.toISOString(),
+			});
+		};
+		const reconciliationBefore = await reconcilePlatformSpend();
+		expect(reconciliationBefore).toMatchObject({
+			ledgerCostMicros: 125_000,
+			usageRowCount: 3,
+			varianceMicros: 0,
+		});
+
 		const before = await searchAuditEvents(db, {
 			organizationId: "fictional-lighthouse",
 		});
@@ -1868,7 +1836,7 @@ it("moves Postgres pages to D1 with stable timestamp ties, portable values, sett
 			await count("tedi_runtime_events"),
 			await count("audit_events"),
 			await count("tedi_call_costs"),
-		]).toEqual([502, 3, 6]);
+		]).toEqual([502, 3, 9]);
 		const result = await runD1Retention({
 			db,
 			logsDb: logs.db,
@@ -1884,19 +1852,19 @@ it("moves Postgres pages to D1 with stable timestamp ties, portable values, sett
 			})),
 		).toEqual([
 			{ table: "audit_events", moved: 2, error: undefined },
-			{ table: "tedi_call_costs", moved: 2, error: undefined },
+			{ table: "tedi_call_costs", moved: 0, error: undefined },
 			{ table: "tedi_runtime_events", moved: 501, error: undefined },
 		]);
 		expect([
 			await count("tedi_runtime_events"),
 			await count("audit_events"),
 			await count("tedi_call_costs"),
-		]).toEqual([1, 1, 4]);
+		]).toEqual([1, 1, 9]);
 		expect([
 			logs.count("tedi_runtime_events"),
 			logs.count("audit_events"),
 			logs.count("tedi_call_costs"),
-		]).toEqual([501, 2, 2]);
+		]).toEqual([501, 2, 1]);
 		const after = await searchAuditEvents(db, {
 			organizationId: "fictional-lighthouse",
 		});
@@ -1911,22 +1879,7 @@ it("moves Postgres pages to D1 with stable timestamp ties, portable values, sett
 				)
 				.get(),
 		).toEqual({ payload: '{"body": "portable"}', sequence: 500 });
-		expect(
-			logs.sqlite
-				.prepare(
-					"SELECT success,cached FROM tedi_call_costs WHERE id='provider-settled'",
-				)
-				.get(),
-		).toEqual({ success: 1, cached: 1 });
-		expect(
-			(await engine.query("SELECT id FROM tedi_call_costs ORDER BY id")).rows,
-		).toEqual([
-			{ id: "pending-provider" },
-			{ id: "pending-token" },
-			{ id: "platform-pending" },
-			{ id: "recent" },
-		]);
-		expect(
+		const tick = async () =>
 			(
 				await runD1Retention({
 					db,
@@ -1935,35 +1888,52 @@ it("moves Postgres pages to D1 with stable timestamp ties, portable values, sett
 					now: NOW,
 					pagePauseMs: 0,
 				})
-			).deletedRows,
-		).toBe(0);
-		await engine.exec(`INSERT INTO tedi_call_costs(id,org_id,gateway_log_id,gateway_id,snapshot_at,model,success,created_at)
-   VALUES ('a-pinned','fictional-lighthouse','a-pinned','gateway','2024-01-01','model',true,'2024-01-01'),
-    ('z-free','fictional-lighthouse','z-free','gateway','2024-01-01','model',false,'2024-01-01');
-   UPDATE d1_retention_policies SET max_rows_per_run=1, last_report='{"scanAfter":{"timestamp":"2024-01-01","id":"pending-provider"}}'::jsonb WHERE table_name='tedi_call_costs'`);
-		const tick = () =>
-			runD1Retention({
-				db,
-				logsDb: logs.db,
-				bucket: bucket as unknown as R2Bucket,
-				now: NOW,
-				pagePauseMs: 0,
-			});
-		expect(
-			(await tick()).tables.find((t) => t.tableName === "tedi_call_costs"),
-		).toMatchObject({
-			deletedRows: 1,
-			scanAfter: { timestamp: "2024-01-01", id: "z-free" },
+			).tables.find((table) => table.tableName === "tedi_call_costs");
+		bucket.failPuts = true;
+		expect(await tick()).toMatchObject({
+			stoppedBy: "error",
+			archivedRows: 0,
+			deletedRows: 0,
+			scanAfter: { timestamp: "2024-01-01", id: "platform-pending" },
 		});
-		await engine.exec(
-			"UPDATE tedi_call_costs SET success=false WHERE id='a-pinned'",
-		);
-		expect((await tick()).deletedRows).toBe(1);
+		expect(logs.count("tedi_call_costs")).toBe(2);
+
+		// Ingestion replays the page after the copy but before archive confirmation.
 		expect(
-			logs.sqlite
-				.prepare("SELECT id FROM tedi_call_costs WHERE id='a-pinned'")
-				.get(),
-		).toEqual({ id: "a-pinned" });
+			await insertCallCosts(db, [
+				{
+					id: "new-replay-id",
+					gatewayLogId: "platform-zero",
+					gatewayId: "gateway",
+					model: "model",
+					snapshotAt: "2024-01-01",
+				},
+			]),
+		).toEqual([]);
+		expect(
+			await getExistingGatewayLogIds(db, "gateway", ["platform-zero"]),
+		).toEqual(["platform-zero"]);
+		expect(await reconcilePlatformSpend()).toEqual(reconciliationBefore);
+
+		bucket.failPuts = false;
+		expect(await tick()).toMatchObject({ archivedRows: 1, deletedRows: 0 });
+		expect(await getProviderSpendWindowTotals(db, spendWindow)).toEqual(
+			spendBefore,
+		);
+		expect(await reconcilePlatformSpend()).toEqual(reconciliationBefore);
+		expect(await count("tedi_call_costs")).toBe(9);
+		const logsSpend = await getProviderSpendWindowTotals(logs.db, spendWindow);
+		expect(logsSpend).toEqual({ ...spendBefore, callCount: 2 });
+		const copies = [...bucket.objects.entries()].filter(([key]) =>
+			key.startsWith("d1-archive/v1/tedi_call_costs/_platform/"),
+		);
+		const archivedIds = (
+			await Promise.all(copies.map(([, bytes]) => gunzipLines(bytes)))
+		)
+			.flat()
+			.map((line) => JSON.parse(line).id)
+			.sort();
+		expect(archivedIds).toEqual(["platform-final", "platform-zero"]);
 	} finally {
 		logs.sqlite.close();
 		await pg.close();
