@@ -288,6 +288,65 @@ describe("tedi core memory", () => {
 		expect(store.records(ORG)).toHaveLength(1);
 	});
 
+	it("reads back a note review and rollback with distinct matching change records", async () => {
+		const { runtime, person } = fixture();
+		const mine = runtime("mine");
+		const owner = person("owner");
+		const target = { tediId: "mine", name: "receipt" };
+		const note = { ...target, description: "Disposable note" };
+		await mine.writeNote({ ...note, content: "Prior content." });
+		await mine.writeNote({ ...note, content: "Current content." });
+		const {
+			revisions: [, prior],
+		} = await owner.listRevisions(target);
+		const selection = { ...target, revisionId: prior!.revisionId };
+		const review = { ...selection, decision: "approve" as const };
+		await expect(mine.reviewRevision(review)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			person("owner", OTHER_ORG).rollbackRevision(selection),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			owner.reviewRevision({ ...review, name: "different" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await owner.reviewRevision(review);
+		await expect(owner.reviewRevision(review)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		await owner.rollbackRevision(selection);
+
+		const {
+			revisions: [restored, , reviewed],
+		} = await owner.listRevisions(target);
+		expect(reviewed).toMatchObject({
+			review: "approved",
+			reviewedBy: "owner-user",
+			hash: prior!.hash,
+			provenance: prior!.provenance,
+		});
+		expect(restored).toMatchObject({
+			revision: 3,
+			rolledBackFrom: prior!.revisionId,
+			hash: prior!.hash,
+		});
+		expect(await mine.readNote(target)).toMatchObject({
+			content: "Prior content.",
+		});
+		for (const [operation, revision, id] of [
+			["review", reviewed!, reviewed!.reviewChangeRecordId!],
+			["rollback", restored!, restored!.provenance.changeRecordId!],
+		] as const) {
+			expect(await getChangeRecord(ORG, id)).toMatchObject({
+				id,
+				operation,
+				outcome: "applied",
+				resource: "memory:tedi:mine:note:receipt",
+				after: { revisionId: revision.revisionId, hash: revision.hash },
+			});
+		}
+	});
+
 	it("lets a tedi write, open and remove its notes and shows only their names in the read", async () => {
 		const { runtime } = fixture();
 		const mine = runtime("mine");

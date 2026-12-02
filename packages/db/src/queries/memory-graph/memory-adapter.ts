@@ -42,6 +42,15 @@ export class FactChangeBudgetExceeded extends Error {
 	}
 }
 
+export class OrganizationMemoryRevisionError extends Error {
+	constructor(
+		readonly code: "NOT_FOUND" | "CONFLICT",
+		message: string,
+	) {
+		super(message);
+	}
+}
+
 /** Evidence-only facts are accepted as evidence, not as instructions. */
 export function factReviewState(
 	status: MemoryFact["reviewStatus"],
@@ -77,7 +86,10 @@ export type FactReviewUpdates = Partial<
 
 export type FactMutationUpdates = FactReviewUpdates &
 	Partial<
-		Pick<MemoryFact, "content" | "validTo" | "promotedFrom" | "promotedAt">
+		Pick<
+			MemoryFact,
+			"content" | "summary" | "validTo" | "promotedFrom" | "promotedAt"
+		>
 	>;
 
 const factStatus = {
@@ -171,6 +183,8 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 		updates: Partial<MemoryFact> = {},
 	): Promise<void> {
 		const memoryFacts = coreTable(this.db, d1MemoryFacts);
+		const matches =
+			coreStore(this.db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`;
 		// Preserve competing content, metadata and review edits with a CAS.
 		// Conflicts are surfaced to the caller.
 		const [saved] = await this.db
@@ -188,14 +202,21 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 				and(
 					eq(memoryFacts.id, fact.id),
 					eq(memoryFacts.organizationId, this.organizationId),
-					sql`${memoryFacts.content} ${coreStore(this.db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${fact.content}`,
-					sql`${memoryFacts.reviewStatus} ${coreStore(this.db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${fact.reviewStatus}`,
-					sql`${memoryFacts.metadata} ${coreStore(this.db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${fact.metadata === null ? null : jsonParameter(this.db, fact.metadata)}`,
-					sql`${memoryFacts.updatedAt} ${coreStore(this.db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${fact.updatedAt}`,
+					sql`${memoryFacts.content} ${matches} ${fact.content}`,
+					sql`${memoryFacts.reviewStatus} ${matches} ${fact.reviewStatus}`,
+					sql`${memoryFacts.metadata} ${matches} ${fact.metadata === null ? null : jsonParameter(this.db, fact.metadata)}`,
+					sql`${memoryFacts.memoryScope} ${matches} ${fact.memoryScope}`,
+					sql`${memoryFacts.visibility} ${matches} ${fact.visibility}`,
+					sql`${memoryFacts.tediId} ${matches} ${fact.tediId}`,
+					sql`${memoryFacts.updatedAt} ${matches} ${fact.updatedAt}`,
 				),
 			)
 			.returning({ id: memoryFacts.id });
-		if (!saved) throw new Error("Memory fact changed concurrently");
+		if (!saved)
+			throw new OrganizationMemoryRevisionError(
+				"CONFLICT",
+				"Memory fact changed concurrently",
+			);
 	}
 	private async append(
 		input: MemoryWriteInput,
@@ -314,26 +335,28 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 		)
 			throw new Error("Memory review does not match the organization and key");
 		const revision = await this.append(input, undefined, factReview);
-		if (factReview) {
-			const updated = await this.fact(input.key);
-			if (updated) {
-				await recordOwnerInstructionEdges(this.db, updated);
-				await refreshConsolidatedForFact(
-					this.db,
-					{ organizationId: this.organizationId },
-					input.key,
-				);
-			}
-		}
+		if (factReview) await this.refreshFactProjections(input.key);
 		return revision;
+	}
+	private async refreshFactProjections(key: string): Promise<void> {
+		const updated = await this.fact(key);
+		if (!updated) return;
+		await recordOwnerInstructionEdges(this.db, updated);
+		await refreshConsolidatedForFact(
+			this.db,
+			{ organizationId: this.organizationId },
+			key,
+		);
 	}
 	async read(key: string): Promise<MemoryEntry | null> {
 		const fact = await this.fact(key);
 		return fact ? this.entry(fact) : null;
 	}
-	async history(key: string): Promise<MemoryRevision[]> {
-		const fact = await this.fact(key);
-		return fact ? this.revisions(fact) : [];
+	async history(key: string, snapshot?: MemoryFact): Promise<MemoryRevision[]> {
+		const fact = snapshot ?? (await this.fact(key));
+		return fact?.id === key && fact.organizationId === this.organizationId
+			? this.revisions(fact)
+			: [];
 	}
 	async list(prefix = ""): Promise<MemoryEntry[]> {
 		const memoryFacts = coreTable(this.db, d1MemoryFacts);
@@ -414,20 +437,50 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 		key: string,
 		toRevisionId: string,
 		provenance: MemoryProvenance,
+		authorizedFact?: MemoryFact,
 	): Promise<MemoryRevision> {
-		const target = (await this.history(key)).find(
-			(r) => r.revisionId === toRevisionId,
-		);
+		const fact = authorizedFact ?? (await this.fact(key));
+		if (!fact || fact.id !== key || fact.organizationId !== this.organizationId)
+			throw new OrganizationMemoryRevisionError(
+				"NOT_FOUND",
+				`Revision ${toRevisionId} is not a revision of ${key}`,
+			);
+		const history = await this.revisions(fact);
+		const target = history.find((r) => r.revisionId === toRevisionId);
 		if (!target)
-			throw new Error(`Revision ${toRevisionId} is not a revision of ${key}`);
-		return this.append(
+			throw new OrganizationMemoryRevisionError(
+				"NOT_FOUND",
+				`Revision ${toRevisionId} is not a revision of ${key}`,
+			);
+		if (authorizedFact && target === history.at(-1))
+			throw new OrganizationMemoryRevisionError(
+				"CONFLICT",
+				"Choose an earlier memory revision",
+			);
+		const reviewStatus = authorizedFact
+			? factReviewState(fact.reviewStatus) === "rejected"
+				? fact.reviewStatus
+				: "pending"
+			: factStatus[target.review === "approved" ? "approved" : "pending"];
+		const revision = await this.append(
 			{
 				key,
 				value: target.value,
 				provenance,
-				review: target.review === "approved" ? "approved" : "pending",
+				review: factReviewState(reviewStatus),
 			},
 			toRevisionId,
+			{
+				fact,
+				updates: {
+					reviewStatus,
+					...(authorizedFact && contentFor(target.value) !== fact.content
+						? { summary: null, lastVerifiedAt: null }
+						: {}),
+				},
+			},
 		);
+		if (authorizedFact) await this.refreshFactProjections(key);
+		return revision;
 	}
 }

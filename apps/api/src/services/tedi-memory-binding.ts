@@ -1,11 +1,20 @@
 import { evaluateCall } from "@tedix/agent-governance/compliance";
-import type { AccountabilityAdapter } from "@tedix/agent-governance/types";
+import type {
+	AccountabilityAdapter,
+	Actor,
+	MemoryProvenance,
+	MemoryRevision,
+	Source,
+} from "@tedix/agent-governance/types";
 import { guardedCall } from "@tedix/agent-governance/wrap-binding";
 import {
 	TediMemoryAdapter,
 	tediMemoryKey,
 } from "@tedix/db/queries/tedi-memory-adapter";
-import type { AppendTediMemoryVersionParams } from "@tedix/db/queries/tedi-memory";
+import type {
+	AppendTediMemoryVersionParams,
+	TediMemoryDocumentParams,
+} from "@tedix/db/queries/tedi-memory";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	appendChangeRecord,
@@ -29,6 +38,46 @@ export async function storeTediMemoryRevision(
 				? "tedi_memory_reflection"
 				: "tedi_memory",
 	};
+	const adapter = new TediMemoryAdapter(db, params);
+	const result = await recordTediMemoryChange(
+		params,
+		actor,
+		source,
+		"write",
+		{
+			sections: params.sections,
+			description: params.description,
+			content: params.content,
+			removed: params.removed,
+		},
+		(provenance) =>
+			adapter.appendDocument(params, {
+				key: tediMemoryKey(params.kind, params.name),
+				value:
+					params.kind === "core"
+						? (params.sections ?? {})
+						: params.removed
+							? null
+							: {
+									description: params.description ?? "",
+									content: params.content ?? "",
+								},
+				provenance,
+			}),
+	);
+	return result !== null;
+}
+
+async function recordTediMemoryChange<T extends MemoryRevision | null>(
+	params: TediMemoryDocumentParams,
+	actor: Actor,
+	source: Source,
+	operation: "write" | "review" | "rollback",
+	args: unknown,
+	execute: (
+		provenance: MemoryProvenance & { changeRecordId: string },
+	) => Promise<T>,
+): Promise<T> {
 	const changeRecordId = crypto.randomUUID();
 	const accountability: AccountabilityAdapter = {
 		append: async (record) =>
@@ -45,36 +94,17 @@ export async function storeTediMemoryRevision(
 			records: await listChangeRecords(params.organizationId, {}),
 		}),
 	};
-	const adapter = new TediMemoryAdapter(db, params);
 	const { result } = await guardedCall(
 		{
 			actor,
 			source,
 			resource: `memory:tedi:${params.tediId}:${params.kind}:${params.name}`,
-			operation: "write",
-			args: {
-				sections: params.sections,
-				description: params.description,
-				content: params.content,
-				removed: params.removed,
-			},
+			operation,
+			args,
 			riskTier: "bounded_write",
 			blastRadius: "single_resource",
 		},
-		() =>
-			adapter.appendDocument(params, {
-				key: tediMemoryKey(params.kind, params.name),
-				value:
-					params.kind === "core"
-						? (params.sections ?? {})
-						: params.removed
-							? null
-							: {
-									description: params.description ?? "",
-									content: params.content ?? "",
-								},
-				provenance: { actor, source, changeRecordId },
-			}),
+		() => execute({ actor, source, changeRecordId }),
 		{
 			compliance: {
 				check: async (call) =>
@@ -99,5 +129,49 @@ export async function storeTediMemoryRevision(
 					: undefined,
 		},
 	);
-	return result !== null;
+	return result;
+}
+
+export function reviewTediMemoryRevision(
+	db: DbQueryClient,
+	document: TediMemoryDocumentParams,
+	actor: Actor,
+	revisionId: string,
+	decision: "approve" | "reject",
+) {
+	const adapter = new TediMemoryAdapter(db, document);
+	const key = tediMemoryKey(document.kind, document.name);
+	return recordTediMemoryChange(
+		document,
+		actor,
+		{ surface: "tedi_memory" },
+		"review",
+		{ revisionId, decision },
+		({ changeRecordId }) =>
+			adapter.review(revisionId, decision, actor, undefined, {
+				key,
+				changeRecordId,
+			}),
+	);
+}
+
+export function rollbackTediMemoryRevision(
+	db: DbQueryClient,
+	document: TediMemoryDocumentParams,
+	actor: Actor,
+	revisionId: string,
+) {
+	const adapter = new TediMemoryAdapter(db, document);
+	const key = tediMemoryKey(document.kind, document.name);
+	return recordTediMemoryChange(
+		document,
+		actor,
+		{ surface: "tedi_memory" },
+		"rollback",
+		{ revisionId },
+		(provenance) =>
+			adapter.rollback(key, revisionId, provenance, {
+				enforceDocumentLimits: true,
+			}),
+	);
 }

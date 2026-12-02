@@ -12,6 +12,10 @@ import { baseErrors } from "../errors";
 import * as z from "zod";
 import { JsonValueSchema } from "../schemas/common";
 import {
+	MemoryRevisionHistorySchema,
+	MemoryRevisionReceiptSchema,
+} from "../schemas/memory-revision";
+import {
 	MemoryBrowseInputSchema,
 	MemoryBrowseOutputSchema,
 } from "../schemas/memory-browser";
@@ -28,6 +32,8 @@ import {
 	MemoryHealthSchema,
 	MemoryHealthFindingsSchema,
 	MemoryReviewStatusSchema,
+	MemoryFactHistoryInputSchema,
+	MemoryFactRollbackInputSchema,
 	MemoryScopeSchema,
 	MemorySourceEvidenceSchema,
 	MemoryUsePolicySchema,
@@ -699,6 +705,24 @@ export const memoryGraphContract = base.router({
 				fact: FactSchema,
 			}),
 		),
+
+	listRevisions: oc
+		.route({
+			method: "GET",
+			path: "/memory/revisions",
+			summary: "List organization fact revision receipts, newest first",
+		})
+		.input(MemoryFactHistoryInputSchema)
+		.output(MemoryRevisionHistorySchema),
+	rollbackRevision: oc
+		.route({
+			method: "POST",
+			path: "/memory/revisions/rollback",
+			summary:
+				"Restore a prior organization fact revision without inheriting its approval",
+		})
+		.input(MemoryFactRollbackInputSchema)
+		.output(MemoryRevisionReceiptSchema),
 
 	// ---- Reindex (admin: rebuild vector index from D1) ----
 	reindex: oc

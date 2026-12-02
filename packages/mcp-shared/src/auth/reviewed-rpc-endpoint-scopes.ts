@@ -515,6 +515,8 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"memoryGraph/reflect": "mcp:memory.write",
 	"memoryGraph/reindex": "mcp:memory.write",
 	"memoryGraph/review": "mcp:memory.write",
+	"memoryGraph/listRevisions": "mcp:memory.read",
+	"memoryGraph/rollbackRevision": "mcp:memory.write",
 	"memoryGraph/search": "mcp:memory.read",
 	"memoryGraph/stats": "mcp:memory.read",
 	"memoryGraph/synthesize": "mcp:memory.write",

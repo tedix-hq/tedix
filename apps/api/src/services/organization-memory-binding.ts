@@ -125,6 +125,34 @@ export async function storeOrganizationMemoryReview(
 	);
 }
 
+export async function rollbackOrganizationMemoryRevision(
+	db: DbQueryClient,
+	fact: MemoryFact,
+	actor: Actor,
+	revisionId: string,
+): Promise<MemoryRevision> {
+	if (fact.metadata?.managedRule)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Use the rule tools to change this rule",
+		);
+	const adapter = new OrganizationMemoryAdapter(db, {
+		organizationId: fact.organizationId,
+	});
+	const { revision } = await recordOrganizationMemoryChange(
+		db,
+		fact,
+		actor,
+		{ surface: "memory_graph_rollback" },
+		"rollback",
+		{ factId: fact.id, revisionId },
+		async (provenance) => ({
+			revision: await adapter.rollback(fact.id, revisionId, provenance, fact),
+		}),
+	);
+	return revision;
+}
+
 /** One accountable write per changed fact, including secondary lifecycle changes. */
 export function organizationMemoryWriter(
 	context: BaseContext,

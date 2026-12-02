@@ -369,6 +369,8 @@ export interface MemoryRevision {
 	reviewedBy?: string;
 	reviewedAt?: string;
 	reviewNote?: string;
+	/** Change record for a review of this revision, separate from its original write. */
+	reviewChangeRecordId?: string;
 	/** Set when this revision was written by a rollback to an earlier one. */
 	rolledBackFrom?: string;
 }

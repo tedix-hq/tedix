@@ -1,6 +1,22 @@
 import * as z from "zod";
 import { MEMORY_FACT_TYPES, MEMORY_FEEDBACK_SIGNALS } from "../constants/enums";
 import { JsonValueSchema } from "./common";
+import { MemoryRevisionIdSchema } from "./memory-revision";
+
+const MemoryFactRevisionTargetSchema = z.strictObject({
+	factId: z.string().trim().min(1).max(128),
+});
+
+export const MemoryFactHistoryInputSchema =
+	MemoryFactRevisionTargetSchema.extend({
+		beforeRevision: z.number().int().positive().optional(),
+		limit: z.number().int().min(1).max(100).default(20),
+	});
+
+export const MemoryFactRollbackInputSchema =
+	MemoryFactRevisionTargetSchema.extend({
+		revisionId: MemoryRevisionIdSchema,
+	});
 
 /** Ownership is separate from a fact's visibility, memoryScope and usePolicy. */
 export const MemoryOwnerScopeSchema = z.discriminatedUnion("kind", [

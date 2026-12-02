@@ -28,6 +28,8 @@ import {
 	promote,
 	reindex,
 	review,
+	listRevisions,
+	rollbackRevision,
 	synthesize,
 } from "./memory-graph/review-reasoning";
 import { memoryGraphOs } from "./memory-graph/policy-operations";
@@ -48,6 +50,8 @@ export const memoryGraphContractRouter = memoryGraphOs.router({
 	expertise: expertiseRoute,
 	promote,
 	review,
+	listRevisions,
+	rollbackRevision,
 	reindex,
 	stats: statsRoute,
 	assemble: assembleRoute,

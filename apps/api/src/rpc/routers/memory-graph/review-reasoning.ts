@@ -1,7 +1,12 @@
 import { auditActor } from "../../audit-helpers";
-import type { FactMutationUpdates } from "@tedix/db/queries/memory-graph/memory-adapter";
+import {
+	OrganizationMemoryAdapter,
+	OrganizationMemoryRevisionError,
+	type FactMutationUpdates,
+} from "@tedix/db/queries/memory-graph/memory-adapter";
 import {
 	organizationMemoryWriter,
+	rollbackOrganizationMemoryRevision,
 	storeOrganizationMemoryReview,
 } from "../../../services/organization-memory-binding";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
@@ -369,6 +374,79 @@ const review = authed.review
 		return {
 			fact: updated!,
 		};
+	});
+
+async function organizationRevisionFact(
+	context: BaseContext,
+	organizationId: string,
+	factId: string,
+): Promise<MemoryFact> {
+	const fact = await getFactById(context.db, { organizationId }, factId);
+	if (
+		!fact ||
+		fact.memoryScope !== "org" ||
+		fact.tediId !== null ||
+		(fact.visibility !== "org" && fact.visibility !== "shared")
+	)
+		throw createError(ErrorCodes.NOT_FOUND, "Organization fact not found");
+	return fact;
+}
+
+export const listRevisions = authed.listRevisions
+	.use(AUTHZ.tedisRead)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const { organizationId } = context;
+		const fact = await organizationRevisionFact(
+			context,
+			organizationId,
+			input.factId,
+		);
+		const history = await new OrganizationMemoryAdapter(context.db, {
+			organizationId,
+		}).history(fact.id, fact);
+		return {
+			revisions: history
+				.reverse()
+				.filter(
+					(revision) =>
+						input.beforeRevision === undefined ||
+						revision.revision < input.beforeRevision,
+				)
+				.slice(0, input.limit),
+		};
+	});
+
+export const rollbackRevision = authed.rollbackRevision
+	.use(AUTHZ.tedisWrite)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const { organizationId } = context;
+		const fact = await organizationRevisionFact(
+			context,
+			organizationId,
+			input.factId,
+		);
+		const { actorId: id, actorType: kind } = auditActor(context);
+		try {
+			const revision = await rollbackOrganizationMemoryRevision(
+				context.db,
+				fact,
+				{ id, kind, organizationId },
+				input.revisionId,
+			);
+			const updated = await getFactById(
+				context.db,
+				{ organizationId },
+				fact.id,
+			);
+			if (updated) await reconcileFactProjection(context, updated);
+			return revision;
+		} catch (error) {
+			if (error instanceof OrganizationMemoryRevisionError)
+				throw createError(error.code, error.message);
+			throw error;
+		}
 	});
 
 // =============================================================================

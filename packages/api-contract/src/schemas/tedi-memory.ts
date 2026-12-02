@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { MemoryRevisionIdSchema } from "./memory-revision";
 
 /**
  * A narrow right for the tedi runtime's trusted service binding: read and
@@ -77,6 +78,21 @@ export const TediCoreMemorySchema = z.object({
 export type TediCoreMemory = z.infer<typeof TediCoreMemorySchema>;
 
 const TediIdSchema = z.string().trim().min(1).max(128);
+
+export const TediMemoryDocumentInputSchema = z.strictObject({
+	tediId: TediIdSchema,
+	/** Omit the note name to address core memory. */
+	name: TediMemoryNoteNameSchema.optional(),
+});
+
+export const TediMemoryRevisionInputSchema =
+	TediMemoryDocumentInputSchema.extend({ revisionId: MemoryRevisionIdSchema });
+
+export const TediMemoryReviewInputSchema = TediMemoryRevisionInputSchema.extend(
+	{
+		decision: z.enum(["approve", "reject"]),
+	},
+);
 
 export const ReadTediCoreMemoryInputSchema = z.object({ tediId: TediIdSchema });
 

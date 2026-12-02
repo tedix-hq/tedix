@@ -2,6 +2,10 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
+	MemoryRevisionHistorySchema,
+	MemoryRevisionReceiptSchema,
+} from "../schemas/memory-revision";
+import {
 	EditTediCoreMemoryInputSchema,
 	EditTediCoreMemoryOutputSchema,
 	ListTediCoreMemoryVersionsInputSchema,
@@ -13,6 +17,9 @@ import {
 	WriteTediMemoryNoteOutputSchema,
 	RestoreTediCoreMemoryVersionInputSchema,
 	TediCoreMemorySchema,
+	TediMemoryDocumentInputSchema,
+	TediMemoryReviewInputSchema,
+	TediMemoryRevisionInputSchema,
 } from "../schemas/tedi-memory";
 
 export const tediMemoryContract = oc
@@ -72,6 +79,30 @@ export const tediMemoryContract = oc
 			})
 			.input(RestoreTediCoreMemoryVersionInputSchema)
 			.output(TediCoreMemorySchema),
+		listRevisions: oc
+			.route({
+				method: "GET",
+				path: "/revisions",
+				summary: "List retained core or note revision receipts, newest first",
+			})
+			.input(TediMemoryDocumentInputSchema)
+			.output(MemoryRevisionHistorySchema),
+		reviewRevision: oc
+			.route({
+				method: "POST",
+				path: "/revisions/review",
+				summary: "Approve or reject a pending core or note revision",
+			})
+			.input(TediMemoryReviewInputSchema)
+			.output(MemoryRevisionReceiptSchema),
+		rollbackRevision: oc
+			.route({
+				method: "POST",
+				path: "/revisions/rollback",
+				summary: "Restore a prior core or note revision as a new revision",
+			})
+			.input(TediMemoryRevisionInputSchema)
+			.output(MemoryRevisionReceiptSchema),
 	});
 
 export type TediMemoryContract = typeof tediMemoryContract;

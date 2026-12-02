@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { onTestFinished } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -25,6 +26,8 @@ import { learningFeedbackContractRouter } from "./learning-feedback";
 import { learn } from "./memory-graph/retrieval-learning";
 import {
 	review,
+	listRevisions,
+	rollbackRevision,
 	promote,
 	opine,
 	gapsDetect,
@@ -154,14 +157,14 @@ it("records a fact review as a new organization memory revision with a readable 
 		metadata: { source: "example" },
 	});
 	const client = createRouterClient(
-		{ review },
+		{ review, listRevisions, rollbackRevision },
 		{
 			context: {
 				db,
 				organizationId,
 				authType: "user",
 				userId: "reviewer",
-				user: { sub: "reviewer", permissions: ["tedis:update"] },
+				user: { sub: "reviewer", permissions: ["tedis:read", "tedis:update"] },
 				headers: new Headers(),
 				env: { ENVIRONMENT: "test" } as CloudflareEnv,
 				url: new URL("https://api.tedix.test/rpc/memoryGraph"),
@@ -213,6 +216,57 @@ it("records a fact review as a new organization memory revision with a readable 
 			resource: `memory:organization:${fact.id}`,
 		}),
 	).toEqual([record]);
+
+	await db
+		.update(memoryFacts)
+		.set({ content: "Temporary replacement.", summary: "Replacement summary." })
+		.where(eq(memoryFacts.id, fact.id));
+	const {
+		revisions: [replacement, prior],
+	} = await client.listRevisions({ factId: fact.id });
+	expect(prior).toMatchObject({
+		revisionId: revision.revisionId,
+		review: "approved",
+		provenance: { changeRecordId: record!.id },
+	});
+	expect(replacement!.hash).not.toBe(prior!.hash);
+	await client.rollbackRevision({
+		factId: fact.id,
+		revisionId: prior!.revisionId,
+	});
+	const {
+		revisions: [restored],
+	} = await client.listRevisions({ factId: fact.id, limit: 1 });
+	expect(restored).toMatchObject({
+		hash: prior!.hash,
+		rolledBackFrom: prior!.revisionId,
+		review: "pending",
+	});
+	expect(
+		await getChangeRecord(organizationId, restored!.provenance.changeRecordId!),
+	).toMatchObject({
+		resource: `memory:organization:${fact.id}`,
+		operation: "rollback",
+		outcome: "applied",
+		after: { revisionId: restored!.revisionId, hash: restored!.hash },
+	});
+	expect(
+		await db.query.memoryFacts.findFirst({ where: { id: fact.id } }),
+	).toMatchObject({
+		content: fact.content,
+		reviewStatus: "pending",
+		summary: null,
+	});
+	await db
+		.update(memoryFacts)
+		.set({ visibility: "private" })
+		.where(eq(memoryFacts.id, fact.id));
+	await expect(client.listRevisions({ factId: fact.id })).rejects.toMatchObject(
+		{ code: "NOT_FOUND" },
+	);
+	await expect(
+		client.rollbackRevision({ factId: fact.id, revisionId: prior!.revisionId }),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 it("records procedure fact lifecycles with matching revisions and preserves fact defaults", async () => {

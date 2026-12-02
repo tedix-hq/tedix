@@ -13,6 +13,16 @@ import {
 } from "@tedix/db/queries/tedi-memory";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import {
+	TediMemoryAdapter,
+	TediMemoryRevisionError,
+	tediMemoryKey,
+} from "@tedix/db/queries/tedi-memory-adapter";
+import {
+	reviewTediMemoryRevision,
+	rollbackTediMemoryRevision,
+} from "../../services/tedi-memory-binding";
+import { auditActor } from "../audit-helpers";
+import {
 	coreMemoryView,
 	editTediCoreMemory,
 	readTediCoreMemory,
@@ -161,6 +171,69 @@ const restoreCoreVersion = ownerOs.restoreCoreVersion.handler(
 	},
 );
 
+async function revisionDocument(
+	context: BaseContext,
+	input: { tediId: string; name?: string },
+) {
+	personOnly(context);
+	const scope = await memoryScope(context, input.tediId);
+	return {
+		...scope,
+		kind: input.name === undefined ? ("core" as const) : ("note" as const),
+		name: input.name ?? TEDI_CORE_MEMORY_NAME,
+	};
+}
+
+const listRevisions = ownerOs.listRevisions.handler(
+	async ({ input, context }) => {
+		const document = await revisionDocument(context, input);
+		const adapter = new TediMemoryAdapter(context.db, document);
+		const history = await adapter.history(
+			tediMemoryKey(document.kind, document.name),
+		);
+		return { revisions: history.reverse() };
+	},
+);
+
+const reviewRevision = ownerOs.reviewRevision.handler(
+	async ({ input, context }) => {
+		const document = await revisionDocument(context, input);
+		const { actorId: id, actorType: kind } = auditActor(context);
+		try {
+			return await reviewTediMemoryRevision(
+				context.db,
+				document,
+				{ id, kind, organizationId: document.organizationId },
+				input.revisionId,
+				input.decision,
+			);
+		} catch (error) {
+			if (error instanceof TediMemoryRevisionError)
+				throw createError(error.code, error.message);
+			throw error;
+		}
+	},
+);
+
+const rollbackRevision = ownerOs.rollbackRevision.handler(
+	async ({ input, context }) => {
+		const document = await revisionDocument(context, input);
+		const { actorId: id, actorType: kind } = auditActor(context);
+		try {
+			return await rollbackTediMemoryRevision(
+				context.db,
+				document,
+				{ id, kind, organizationId: document.organizationId },
+				input.revisionId,
+			);
+		} catch (error) {
+			if (error instanceof TediMemoryRevisionError)
+				throw createError(error.code, error.message);
+			throw error;
+		}
+	},
+);
+
 export const tediMemoryContractRouter = os.router({
 	readCore,
 	editCore,
@@ -168,4 +241,7 @@ export const tediMemoryContractRouter = os.router({
 	writeNote,
 	listCoreVersions,
 	restoreCoreVersion,
+	listRevisions,
+	reviewRevision,
+	rollbackRevision,
 });
