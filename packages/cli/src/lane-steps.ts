@@ -55,7 +55,9 @@ export type StepExecutor =
 	| "claude-code"
 	| "opencode"
 	| "devin"
-	| "tedi";
+	| "tedi"
+	| "antigravity"
+	| "cursor";
 
 function errorMessageText(value: unknown): string {
 	if (typeof value === "string") return stepText(value, COMMAND_LIMIT);
@@ -338,6 +340,137 @@ export function laneAgentSteps(
 			);
 			return steps;
 		}
+	}
+	if (executor === "antigravity") {
+		if (event.event === "step" && isRecord(event.step)) {
+			const body = event.step;
+			if (body.step_type === "tool") {
+				const info = isRecord(body.tool_info) ? body.tool_info : undefined;
+				const toolName =
+					typeof body.tool_name === "string"
+						? body.tool_name
+						: typeof info?.name === "string"
+							? info.name
+							: "";
+				if (
+					toolName === "run_command" ||
+					toolName === "bash" ||
+					toolName === "exec"
+				) {
+					const command = stepText(
+						info?.command ?? info?.CommandLine,
+						COMMAND_LIMIT,
+					);
+					add(command ? "command" : "tool", command || toolName);
+				} else if (
+					toolName === "write_file" ||
+					toolName === "edit_file" ||
+					toolName === "write" ||
+					toolName === "edit"
+				) {
+					const path = fileTargetPath(info) || stepText(info?.Path);
+					add(path ? "file_change" : "tool", path || toolName);
+				} else if (toolName) {
+					const path =
+						toolName === "read_file" || toolName === "read"
+							? fileTargetPath(info) || stepText(info?.Path)
+							: "";
+					add("tool", stepText(path ? `${toolName}: ${path}` : toolName));
+				}
+			}
+			return steps;
+		}
+		if (event.event === "result" && isRecord(event.result)) {
+			const body = event.result;
+			if (body.status && body.status !== "SUCCESS") {
+				add(
+					"error",
+					stepText(body.error, COMMAND_LIMIT) ||
+						"The agent ended with an error",
+				);
+			} else if (typeof body.response === "string") {
+				add("message", stepText(body.response));
+			}
+			return steps;
+		}
+		return steps;
+	}
+	if (executor === "cursor") {
+		const addCursorTool = (
+			toolName: string,
+			input: Record<string, unknown> | undefined,
+		) => {
+			if (
+				toolName === "bash" ||
+				toolName === "shell" ||
+				toolName === "run_terminal_cmd" ||
+				toolName === "exec"
+			) {
+				const command = stepText(input?.command, COMMAND_LIMIT);
+				add(command ? "command" : "tool", command || toolName);
+			} else if (
+				toolName === "edit" ||
+				toolName === "write" ||
+				toolName === "edit_file" ||
+				toolName === "write_file"
+			) {
+				const path = fileTargetPath(input);
+				add(path ? "file_change" : "tool", path || toolName);
+			} else {
+				const path =
+					toolName === "read" || toolName === "read_file"
+						? fileTargetPath(input)
+						: "";
+				add("tool", stepText(path ? `${toolName}: ${path}` : toolName));
+			}
+		};
+		if (event.type === "assistant" || event.type === "message") {
+			if (isRecord(event.message) && Array.isArray(event.message.content)) {
+				for (const block of event.message.content) {
+					if (!isRecord(block)) continue;
+					if (block.type === "text") add("message", stepText(block.text));
+					if (block.type === "tool_use" && typeof block.name === "string")
+						addCursorTool(
+							block.name,
+							isRecord(block.input) ? block.input : undefined,
+						);
+				}
+			} else if (typeof event.text === "string") {
+				add("message", stepText(event.text));
+			}
+			return steps;
+		}
+		if (event.type === "tool_call" || event.type === "tool_use") {
+			const part = isRecord(event.part) ? event.part : undefined;
+			const tool =
+				typeof event.name === "string"
+					? event.name
+					: typeof event.tool === "string"
+						? event.tool
+						: typeof event.tool_name === "string"
+							? event.tool_name
+							: typeof part?.tool === "string"
+								? part.tool
+								: "";
+			const input = isRecord(event.input)
+				? event.input
+				: isRecord(event.arguments)
+					? event.arguments
+					: undefined;
+			if (tool) addCursorTool(tool, input);
+			return steps;
+		}
+		if (
+			event.type === "error" ||
+			(event.type === "result" && event.is_error === true)
+		) {
+			add(
+				"error",
+				errorMessageText(event.error ?? event.result ?? event.message) ||
+					"The agent ended with an error",
+			);
+		}
+		return steps;
 	}
 	return steps;
 }

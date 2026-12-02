@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { runLaneProcess } from "../../lane-run";
 import {
+	extractT3RunTelemetry,
 	t3Headroom,
 	t3TurnResult,
 	type T3ThreadState,
@@ -160,3 +161,200 @@ console.log(JSON.stringify({
 		else process.env.T3CODE_HOME = previousHome;
 	}
 }, 40_000);
+
+it("extracts per-turn token usage, samples and tools for the active run while ignoring other runs and Claude otherUsage", () => {
+	const runId = "run:thread:thread-1:ordinal:2";
+	const state: T3ThreadState = {
+		thread: {
+			threadId: "thread-1",
+			status: "completed",
+			latestRunId: runId,
+			activeRunId: null,
+			providerInstanceId: "claudeAgent",
+			model: "claude-opus-5-5",
+			worktreePath: null,
+			pendingRequestCount: 0,
+		},
+		messages: [{ role: "assistant", runId, text: "Done" }],
+		attempts: [
+			{ id: "attempt-old", runId: "run:thread:thread-1:ordinal:1" },
+			{ id: "attempt-cur", runId },
+		],
+		providerTurns: [
+			{
+				id: "turn-old",
+				runAttemptId: "attempt-old",
+				status: "completed",
+				turnTokenUsage: {
+					inputTokens: 999_999,
+					outputTokens: 88_888,
+				},
+			},
+			{
+				id: "turn-cur",
+				runAttemptId: "attempt-cur",
+				status: "completed",
+				model: "claude-opus-5-5",
+				turnTokenUsage: {
+					inputTokens: 2_520_659,
+					cachedInputTokens: 2_502_796,
+					cacheCreationTokens: 17_843,
+					outputTokens: 3_709,
+					reasoningTokens: 793,
+					// Cumulative SDK otherUsage is excluded by schema/extractor.
+					...({
+						otherUsage: { inputTokens: 154_123_135, outputTokens: 592_880 },
+					} as object),
+				},
+			},
+		],
+		turnItems: [
+			{
+				id: "item-other-run",
+				runId: "run:thread:thread-1:ordinal:1",
+				type: "command_execution",
+			},
+			{ id: "item-1", runId, type: "command_execution" },
+			{ id: "item-1", runId, type: "command_execution" },
+			{ id: "item-2", runId, type: "file_change" },
+			{
+				id: "item-3",
+				runId,
+				type: "dynamic_tool",
+				toolName: "mcp__tedix__code",
+			},
+		],
+		error: null,
+	};
+
+	const extracted = extractT3RunTelemetry(state, runId);
+	expect(extracted).toEqual({
+		usage: {
+			input: 2_520_659,
+			cached: 2_502_796,
+			output: 3_709,
+			reasoning: 793,
+		},
+		usageSamples: [
+			{
+				model: "claude-opus-5-5",
+				input: 2_520_659,
+				cached: 2_502_796,
+				cacheWrite: 17_843,
+				output: 3_709,
+				reasoning: 793,
+			},
+		],
+		tools: {
+			command_execution: 1,
+			file_change: 1,
+			mcp__tedix__code: 1,
+		},
+		turns: 1,
+	});
+});
+
+it("reports thread-host usage/tools and enforces maxCostUsd across turns", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "thread-host-cost-test-"));
+	dirs.push(dir);
+	const brief = join(dir, "brief.txt");
+	writeFileSync(brief, "Run bounded thread-host turn");
+	const script = join(dir, "host.js");
+	const runtimeDir = join(dir, "userdata");
+	mkdirSync(runtimeDir);
+	writeFileSync(
+		join(runtimeDir, "server-runtime.json"),
+		JSON.stringify({
+			origin: "http://127.0.0.1:1234",
+			serverVersion: "0.1.13",
+		}),
+	);
+	const threadId = "thread-cost-1";
+	const runId = "run:thread:thread-cost-1:ordinal:1";
+	writeFileSync(
+		script,
+		`#!${process.execPath}
+const [command, action] = process.argv.slice(2);
+const threadId = ${codeModeLiteral(threadId)};
+const runId = ${codeModeLiteral(runId)};
+if (command === "--version") console.log("t3 v0.1.13");
+else if (action === "send") console.log(JSON.stringify({ runId }));
+else if (action === "show") {
+	const idle = process.argv.includes("0");
+	console.log(JSON.stringify({
+		thread: {
+			threadId, latestRunId: idle ? null : runId, activeRunId: null,
+			status: idle ? "idle" : "completed", providerInstanceId: "example",
+			model: "test-model", worktreePath: null, pendingRequestCount: 0,
+		},
+		messages: idle ? [] : [{ role: "assistant", runId, text: "Finished turn" }],
+		attempts: idle ? [] : [{ id: "att-1", runId }],
+		providerTurns: idle ? [] : [{
+			id: "pt-1", runAttemptId: "att-1", status: "completed", model: "test-model",
+			turnTokenUsage: { inputTokens: 200, cachedInputTokens: 50, outputTokens: 20, reasoningTokens: 5 }
+		}],
+		turnItems: idle ? [] : [{ id: "ti-1", runId, type: "command_execution" }],
+		error: null,
+	}));
+} else process.exit(1);
+`,
+	);
+	chmodSync(script, 0o700);
+	const previousCli = process.env.T3CODE_CLI_PATH;
+	const previousHome = process.env.T3CODE_HOME;
+	process.env.T3CODE_CLI_PATH = script;
+	process.env.T3CODE_HOME = dir;
+	const args = [
+		"run",
+		"--executor",
+		"thread-host",
+		"--project",
+		"00000000-0000-4000-8000-000000000001",
+		"--brief",
+		brief,
+		"--model",
+		"example/test-model",
+	];
+	const limitState = {
+		startedAt: Date.now(),
+		turns: 0,
+		tokens: 0,
+		reason: undefined as string | undefined,
+	};
+	const reports: unknown[] = [];
+	try {
+		const exitCode = await runLaneProcess(args, {
+			admitted: true,
+			sessionKey: threadId,
+			limits: { maxCostUsd: 0.001, usdPerMillionTokens: 10 },
+			limitState,
+			onLimitState: (next) => Object.assign(limitState, next),
+			threadHost: {
+				beforeSend: async () => {},
+				saveTurn: () => {},
+				onTurnStarted: () => {},
+				shouldStop: () => false,
+			},
+			report: async (receipt) => {
+				reports.push(receipt);
+				return {};
+			},
+		});
+		expect(exitCode).toBe(1);
+		expect(limitState.tokens).toBe(220);
+		expect(limitState.reason).toContain("Attempt estimated cost limit reached");
+		expect(reports.at(-1)).toMatchObject({
+			state: "error",
+			telemetry: {
+				outcome: "failed",
+				tools: { command_execution: 1 },
+				usage: { input: 200, cached: 50, output: 20, reasoning: 5 },
+			},
+		});
+	} finally {
+		if (previousCli === undefined) delete process.env.T3CODE_CLI_PATH;
+		else process.env.T3CODE_CLI_PATH = previousCli;
+		if (previousHome === undefined) delete process.env.T3CODE_HOME;
+		else process.env.T3CODE_HOME = previousHome;
+	}
+}, 20_000);

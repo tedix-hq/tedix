@@ -523,16 +523,14 @@ async function runLaneProcessWithReporter(
 		} else {
 			threadId = deps.sessionKey!;
 			let pending = deps.threadHost.pending;
-			const limits = deps.limits ?? {};
+			const limits = laneLimitsSchema.parse(deps.limits ?? {});
 			const limitState = deps.limitState ?? {
 				startedAt: Date.now(),
 				turns: 0,
 				tokens: 0,
 			};
-			if (!pending && limits.maxCostUsd)
-				throw new Error(
-					"Thread host thread output does not expose token usage for an enforced cost limit",
-				);
+			const baseTurns = limitState.turns;
+			const baseTokens = limitState.tokens;
 			const turnLimit = !pending && laneLimitReason(limits, limitState);
 			if (turnLimit) {
 				deps.onLimitState?.({ ...limitState, reason: turnLimit });
@@ -567,13 +565,36 @@ ${pending.marker}`,
 					return interrupt;
 				};
 				let stopAt: number | undefined;
-				const inspect = () => {
+				const inspect = (observed?: {
+					turns?: number;
+					usage?: LaneObservation["usage"];
+					active?: boolean;
+				}) => {
 					deps.onAgentEvent?.(Date.now());
+					if (observed) {
+						limitState.tokens =
+							baseTokens +
+							(observed.usage
+								? observed.usage.input + observed.usage.output
+								: 0);
+						if (observed.active !== false && observed.turns !== undefined)
+							limitState.turns = baseTurns + observed.turns;
+					}
 					const reason = laneLimitReason(
-						{ timeoutSec: limits.timeoutSec },
+						{
+							timeoutSec: limits.timeoutSec,
+							maxCostUsd: limits.maxCostUsd,
+							usdPerMillionTokens: limits.usdPerMillionTokens,
+							...(observed?.active !== false
+								? { maxTurns: limits.maxTurns }
+								: {}),
+						},
 						limitState,
 					);
-					if (reason) deps.onLimitState?.({ ...limitState, reason });
+					if (reason) {
+						limitState.reason = reason;
+						deps.onLimitState?.({ ...limitState, reason });
+					}
 					if (reason || deps.threadHost?.shouldStop()) {
 						stopAt ??= Date.now();
 						void requestStop();
@@ -590,10 +611,32 @@ ${pending.marker}`,
 						throw new Error(
 							"Thread host thread model changed during this Attempt",
 						);
-					inspect();
+					inspect({ turns: state.turns, usage: state.usage });
 				});
-				if (result.exit === 0)
-					deps.onLimitState?.({ ...limitState, turns: limitState.turns + 1 });
+				const completedTurns =
+					baseTurns + Math.max(result.exit === 0 ? 1 : 0, result.turns ?? 0);
+				const completedTokens =
+					baseTokens +
+					(result.usage ? result.usage.input + result.usage.output : 0);
+				limitState.turns = completedTurns;
+				limitState.tokens = completedTokens;
+				const postReason =
+					limitState.reason ??
+					laneLimitReason(
+						{
+							timeoutSec: limits.timeoutSec,
+							maxCostUsd: limits.maxCostUsd,
+							usdPerMillionTokens: limits.usdPerMillionTokens,
+						},
+						limitState,
+					);
+				if (postReason) {
+					limitState.reason = postReason;
+					deps.onLimitState?.({ ...limitState, reason: postReason });
+					result = { ...result, exit: 1, message: postReason };
+				} else if (result.exit === 0) {
+					deps.onLimitState?.({ ...limitState });
+				}
 				if (result.exit === 2) {
 					await requestStop();
 					await host.watch(threadId, runId, undefined, Date.now() + 30_000);
@@ -610,6 +653,11 @@ ${pending.marker}`,
 			heartbeatAt: finishedAt,
 			finishedAt,
 			outcome: result.exit === 0 ? "succeeded" : "failed",
+			tools: result.tools ?? {},
+			usage: result.usage ?? null,
+			...(result.usageSamples?.length
+				? { usageSamples: result.usageSamples }
+				: {}),
 			finalMessage: result.message.slice(-24000),
 		};
 		deps.onTelemetry?.(telemetry);
@@ -653,10 +701,12 @@ ${pending.marker}`,
 	const limits = laneLimitsSchema.parse(deps.limits ?? {});
 	if (
 		(limits.maxTurns || limits.maxCostUsd) &&
-		!["codex", "claude-code", "opencode"].includes(executor!)
+		!["codex", "claude-code", "opencode", "antigravity", "cursor"].includes(
+			executor!,
+		)
 	)
 		throw new Error(
-			`Turn and cost limits require native Codex, Claude Code or OpenCode usage; ${executor} supports timeoutSec`,
+			`Turn and cost limits require native Codex, Claude Code, OpenCode, Antigravity or Cursor usage; ${executor} supports timeoutSec`,
 		);
 	const limitState = deps.limitState ?? {
 		startedAt: Date.now(),
@@ -1099,12 +1149,19 @@ ${pending.marker}`,
 	let heartbeat: Promise<unknown> | undefined;
 	const usageLimits = !!(limits.maxTurns || limits.maxCostUsd);
 	const readLimitUsage = async () => {
-		if (!usageLimits || !["codex", "claude-code"].includes(executor!)) return;
+		if (
+			!usageLimits ||
+			!["codex", "claude-code", "antigravity"].includes(executor!)
+		)
+			return;
 		let path = options.get("--transcript");
 		if (!path && (nativeId || deps.sessionKey)) {
 			const key = nativeId ?? deps.sessionKey!;
 			if (executor === "codex") path = codexTranscript(key);
-			else {
+			else if (executor === "antigravity") {
+				const { antigravityTranscript } = await import("./lane-telemetry");
+				path = antigravityTranscript(key, env);
+			} else {
 				const { claudeTranscript, claudeConfigDirectory } =
 					await import("./claude-lane-thread");
 				path = claudeTranscript(key, claudeConfigDirectory(env, deps.cwd));
@@ -1114,7 +1171,7 @@ ${pending.marker}`,
 		const { parseLaneTranscript } = await import("./lane-telemetry");
 		const parsed = await parseLaneTranscript(
 			path,
-			executor as "codex" | "claude-code",
+			executor as "codex" | "claude-code" | "antigravity",
 		);
 		if (deps.sessionKey && parsed.sessionKey !== deps.sessionKey) return;
 		return {
@@ -1270,13 +1327,16 @@ ${pending.marker}`,
 						typeof event?.type === "string"
 					)
 						deps.onAgentEvent?.(Date.now());
-					if (deps.onAgentStep && (codexJson || claudeJson || opencode))
+					if (
+						deps.onAgentStep &&
+						(codexJson || claudeJson || opencode || antigravity || cursor)
+					)
 						try {
-							let emitOpenCode = true;
+							let emitStep = true;
 							if (opencode && event.type === "tool_use") {
 								const status = event.part?.state?.status;
 								const callId = event.part?.callID ?? event.part?.id;
-								if (status === "pending") emitOpenCode = false;
+								if (status === "pending") emitStep = false;
 								else if (typeof callId === "string") {
 									if (emittedOpenCodeToolSteps.has(callId)) {
 										if (
@@ -1289,15 +1349,32 @@ ${pending.marker}`,
 											}))
 												deps.onAgentStep(step);
 										}
-										emitOpenCode = false;
+										emitStep = false;
 									} else {
 										emittedOpenCodeToolSteps.add(callId);
 									}
 								}
+							} else if (
+								antigravity &&
+								event?.event === "step" &&
+								event.step?.step_type === "tool" &&
+								event.step?.step_index !== undefined
+							) {
+								const stepKey = `agy:${String(event.step.step_index)}`;
+								if (emittedOpenCodeToolSteps.has(stepKey)) emitStep = false;
+								else emittedOpenCodeToolSteps.add(stepKey);
 							}
-							if (emitOpenCode) {
+							if (emitStep) {
 								for (const step of laneAgentSteps(
-									codexJson ? "codex" : claudeJson ? "claude-code" : "opencode",
+									codexJson
+										? "codex"
+										: claudeJson
+											? "claude-code"
+											: opencode
+												? "opencode"
+												: antigravity
+													? "antigravity"
+													: "cursor",
 									event,
 								))
 									deps.onAgentStep(step);

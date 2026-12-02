@@ -2,6 +2,7 @@ import {
 	threadHostOptionsSchema,
 	parseThreadHostModel,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -20,6 +21,7 @@ import { laneCommand } from "../../lane-command";
 import { T3Connection, T3Unavailable } from "./t3-connection";
 import {
 	type ThreadHostAdapter,
+	type ThreadHostTelemetrySnapshot,
 	type ThreadHostTurnReceipt,
 } from "../../thread-host";
 
@@ -336,6 +338,46 @@ export function t3Headroom(
 	return Math.min(...active.map(({ usedPercent }) => 100 - usedPercent));
 }
 
+const t3AttemptSchema = z.object({
+	id: z.string().max(400),
+	runId: runIdSchema.nullish(),
+	status: z.string().optional(),
+});
+
+const t3ProviderTurnSchema = z.object({
+	id: z.string().max(400),
+	runAttemptId: z.string().max(400).nullish(),
+	status: z.string().optional(),
+	model: z.string().max(200).nullish(),
+	tokenUsage: z
+		.object({
+			inputTokens: z.number().nonnegative().optional(),
+			cachedInputTokens: z.number().nonnegative().optional(),
+			cacheCreationTokens: z.number().nonnegative().optional(),
+			outputTokens: z.number().nonnegative().optional(),
+			reasoningOutputTokens: z.number().nonnegative().optional(),
+		})
+		.nullish(),
+	// Intentionally omits `otherUsage` so cumulative Claude SDK session totals never inflate turn tokens.
+	turnTokenUsage: z
+		.object({
+			inputTokens: z.number().nonnegative().optional(),
+			cachedInputTokens: z.number().nonnegative().optional(),
+			cacheCreationTokens: z.number().nonnegative().optional(),
+			outputTokens: z.number().nonnegative().optional(),
+			reasoningTokens: z.number().nonnegative().optional(),
+			models: z.array(z.string().max(200)).optional(),
+		})
+		.nullish(),
+});
+
+const t3TurnItemSchema = z.object({
+	id: z.string().max(400),
+	runId: runIdSchema.nullish(),
+	type: z.string().max(120),
+	toolName: z.string().max(200).nullish(),
+});
+
 const threadSchema = z.object({
 	thread: z.object({
 		threadId: id,
@@ -367,6 +409,9 @@ const threadSchema = z.object({
 			text: z.string(),
 		}),
 	),
+	attempts: z.array(t3AttemptSchema).optional(),
+	providerTurns: z.array(t3ProviderTurnSchema).optional(),
+	turnItems: z.array(t3TurnItemSchema).optional(),
 	error: z.string().nullable(),
 });
 export type T3ThreadState = z.infer<typeof threadSchema>;
@@ -379,9 +424,12 @@ const projectionSchema = z.object({
 			text: z.string(),
 		}),
 	),
+	attempts: z.array(t3AttemptSchema).optional(),
+	providerTurns: z.array(t3ProviderTurnSchema).optional(),
+	turnItems: z.array(t3TurnItemSchema).optional(),
 });
 
-/** Status comes from the pushed shell; messages from one projection read. */
+/** Status comes from the pushed shell; messages and run telemetry from one projection read. */
 async function projectT3Thread(threadId: string, messages: number) {
 	const projection = projectionSchema.parse(
 		await connection.request("orchestration.getThreadProjection", {
@@ -406,6 +454,11 @@ async function projectT3Thread(threadId: string, messages: number) {
 					: 0,
 		},
 		messages: messages > 0 ? projection.messages.slice(-messages) : [],
+		...(projection.attempts ? { attempts: projection.attempts } : {}),
+		...(projection.providerTurns
+			? { providerTurns: projection.providerTurns }
+			: {}),
+		...(projection.turnItems ? { turnItems: projection.turnItems } : {}),
 		error: shell.lastError ?? null,
 	});
 }
@@ -655,6 +708,116 @@ export async function interruptT3Turn(threadId: string, runId: string) {
 		},
 		"write",
 	);
+}
+
+export function extractT3RunTelemetry(
+	state: T3ThreadState,
+	runId: string,
+): ThreadHostTelemetrySnapshot {
+	const attemptIds = new Set(
+		(state.attempts ?? [])
+			.filter((attempt) => attempt.runId === runId)
+			.map((attempt) => attempt.id),
+	);
+	const encodedRunPrefix = `run-attempt:run:${encodeURIComponent(runId)}:`;
+	const seenTurnIds = new Set<string>();
+	const samples: NonNullable<ThreadHostTelemetrySnapshot["usageSamples"]> = [];
+	let totalInput = 0;
+	let totalCached = 0;
+	let totalOutput = 0;
+	let totalReasoning = 0;
+	let hasUsage = false;
+	let completedTurns = 0;
+
+	for (const turn of state.providerTurns ?? []) {
+		const matchesAttempt = turn.runAttemptId
+			? attemptIds.size > 0
+				? attemptIds.has(turn.runAttemptId)
+				: turn.runAttemptId === runId ||
+					turn.runAttemptId.startsWith(encodedRunPrefix)
+			: false;
+		if (!matchesAttempt || seenTurnIds.has(turn.id)) continue;
+		seenTurnIds.add(turn.id);
+		if (turn.status === "completed") completedTurns++;
+
+		const ttu = turn.turnTokenUsage;
+		const tok = turn.tokenUsage;
+		if (!ttu && !tok) continue;
+
+		const cached = Math.trunc(
+			ttu?.cachedInputTokens ?? tok?.cachedInputTokens ?? 0,
+		);
+		const cacheWrite = Math.trunc(
+			ttu?.cacheCreationTokens ?? tok?.cacheCreationTokens ?? 0,
+		);
+		const rawInput = Math.trunc(ttu?.inputTokens ?? tok?.inputTokens ?? 0);
+		const input = Math.max(rawInput, cached + cacheWrite);
+		const reasoning = Math.trunc(
+			ttu?.reasoningTokens ?? tok?.reasoningOutputTokens ?? 0,
+		);
+		const rawOutput = Math.trunc(ttu?.outputTokens ?? tok?.outputTokens ?? 0);
+		const output = Math.max(rawOutput, reasoning);
+		if (input === 0 && output === 0) continue;
+
+		totalInput += input;
+		totalCached += cached;
+		totalOutput += output;
+		totalReasoning += reasoning;
+		hasUsage = true;
+
+		const sampleModel = turn.model || ttu?.models?.[0] || state.thread.model;
+		if (samples.length < 10_000) {
+			const parsed = LaneTelemetryInputSchema.shape.usageSamples
+				.unwrap()
+				.element.safeParse({
+					model: sampleModel,
+					input,
+					cached,
+					output,
+					reasoning,
+					cacheWrite,
+				});
+			if (parsed.success) samples.push(parsed.data);
+		}
+	}
+
+	const tools: Record<string, number> = {};
+	const seenItems = new Set<string>();
+	for (const item of state.turnItems ?? []) {
+		if (item.runId !== runId || seenItems.has(item.id)) continue;
+		seenItems.add(item.id);
+		let name: string | undefined;
+		if (
+			item.type === "command_execution" ||
+			item.type === "file_change" ||
+			item.type === "web_search" ||
+			item.type === "subagent"
+		) {
+			name = item.type;
+		} else if (item.type === "dynamic_tool" || item.type === "mcp_tool_call") {
+			name = (item.toolName?.trim() || item.type).slice(0, 200);
+		}
+		if (!name) continue;
+		if (!Object.hasOwn(tools, name) && Object.keys(tools).length >= 200)
+			continue;
+		tools[name] = (tools[name] ?? 0) + 1;
+	}
+
+	const usageParsed = hasUsage
+		? LaneTelemetryInputSchema.shape.usage.safeParse({
+				input: totalInput,
+				cached: totalCached,
+				output: totalOutput,
+				reasoning: totalReasoning,
+			})
+		: null;
+
+	return {
+		usage: usageParsed?.success ? usageParsed.data : null,
+		...(samples.length ? { usageSamples: samples } : {}),
+		tools,
+		turns: completedTurns,
+	};
 }
 
 export function t3TurnResult(state: T3ThreadState, runId: string) {
@@ -934,15 +1097,21 @@ const adapter: ThreadHostAdapter = {
 	recover: recoverT3Run,
 	interrupt: interruptT3Turn,
 	watch(threadId, runId, onRead, stopDeadline) {
+		let lastTelemetry: ThreadHostTelemetrySnapshot | undefined;
 		return watchT3Turn(
 			threadId,
 			runId,
-			onRead &&
-				(({ thread }) =>
-					onRead({ provider: thread.providerInstanceId, model: thread.model })),
+			(state) => {
+				lastTelemetry = extractT3RunTelemetry(state, runId);
+				onRead?.({
+					provider: state.thread.providerInstanceId,
+					model: state.thread.model,
+					...lastTelemetry,
+				});
+			},
 			stopDeadline === undefined,
 			stopDeadline,
-		);
+		).then((result) => ({ ...result, ...lastTelemetry }));
 	},
 };
 

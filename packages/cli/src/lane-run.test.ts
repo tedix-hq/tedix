@@ -1093,3 +1093,94 @@ it("uses a 120-second cadence and coalesces overlapping heartbeat ticks", async 
 		timer.mockRestore();
 	}
 });
+
+it("streams Antigravity and Cursor steps with deduplication and enforces turn/cost limits", async () => {
+	for (const executor of ["antigravity", "cursor"] as const) {
+		const { args, out } = fixture();
+		const executable = join(out, "..", `${executor}-child`);
+		const lines =
+			executor === "antigravity"
+				? [
+						{
+							event: "step",
+							conversation_id: "test-session",
+							step: {
+								step_index: 1,
+								step_type: "tool",
+								tool_name: "run_command",
+								tool_info: { CommandLine: "bun test" },
+							},
+						},
+						{
+							event: "step",
+							conversation_id: "test-session",
+							step: {
+								step_index: 1,
+								step_type: "tool",
+								tool_name: "run_command",
+								tool_info: { CommandLine: "bun test" },
+							},
+						},
+						{
+							event: "result",
+							conversation_id: "test-session",
+							result: {
+								status: "SUCCESS",
+								response: "Checks pass.",
+								num_turns: 2,
+								usage: { input_tokens: 200, output_tokens: 40 },
+							},
+						},
+					]
+				: [
+						{
+							type: "tool_call",
+							session_id: "test-session",
+							name: "run_terminal_cmd",
+							input: { command: "bun test" },
+						},
+						{
+							type: "assistant",
+							session_id: "test-session",
+							text: "Checks pass.",
+						},
+						{
+							type: "result",
+							id: "res-1",
+							session_id: "test-session",
+							usage: { input_tokens: 200, output_tokens: 40 },
+						},
+					];
+		writeFileSync(
+			executable,
+			`#!${process.execPath}
+console.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});
+setInterval(() => {}, 1000);
+`,
+		);
+		chmodSync(executable, 0o700);
+		args[2] = executor;
+		args.splice(args.indexOf("--") + 1, 2, executable);
+		const steps: unknown[] = [];
+		const limitState = {
+			startedAt: Date.now(),
+			turns: 0,
+			tokens: 0,
+			reason: undefined as string | undefined,
+		};
+		const code = await runLaneProcess(args, {
+			admitted: true,
+			sessionKey: "test-session",
+			limits: { maxCostUsd: 0.001, usdPerMillionTokens: 10 },
+			limitState,
+			onAgentStep: (step) => steps.push(step),
+			report: async () => ({}),
+		});
+		expect(code).toBe(1);
+		expect(limitState.reason).toContain("Attempt estimated cost limit reached");
+		expect(steps).toEqual([
+			{ kind: "command", text: "bun test" },
+			{ kind: "message", text: "Checks pass." },
+		]);
+	}
+});

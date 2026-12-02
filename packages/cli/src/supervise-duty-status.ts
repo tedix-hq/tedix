@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
 	existsSync,
 	mkdirSync,
@@ -42,6 +43,70 @@ export function readDutyStatuses(
 	return existsSync(path)
 		? fileSchema.parse(JSON.parse(readFileSync(path, "utf8"))).duties
 		: [];
+}
+
+/**
+ * Best-effort read for `tedix status`: salvages complete duty entries when the
+ * status file was truncated or NUL-padded mid-write without throwing a JSON
+ * parse error, while leaving `readDutyStatuses` strict for supervisor writes.
+ */
+export function readAvailableDutyStatuses(
+	env: NodeJS.ProcessEnv,
+): SupervisorDutyStatus[] {
+	const path = join(configDir(env), DUTY_STATUS_FILE);
+	if (!existsSync(path)) return [];
+	let raw: string;
+	try {
+		raw = readFileSync(path, "utf8").replace(/\0+$/g, "");
+	} catch {
+		return [];
+	}
+	if (!raw.trim()) return [];
+	try {
+		const parsed = fileSchema.safeParse(JSON.parse(raw));
+		if (parsed.success) return parsed.data.duties;
+	} catch {
+		// Fall through to recover any complete duty objects before a truncated tail.
+	}
+	const dutiesIdx = raw.indexOf('"duties"');
+	const arrayStart = dutiesIdx >= 0 ? raw.indexOf("[", dutiesIdx) : -1;
+	if (arrayStart < 0) return [];
+	const recovered: SupervisorDutyStatus[] = [];
+	let depth = 0;
+	let objStart = -1;
+	let inString = false;
+	let escaped = false;
+	for (let i = arrayStart + 1; i < raw.length; i++) {
+		const ch = raw[i]!;
+		if (inString) {
+			if (escaped) escaped = false;
+			else if (ch === "\\") escaped = true;
+			else if (ch === '"') inString = false;
+			continue;
+		}
+		if (ch === '"') {
+			inString = true;
+		} else if (ch === "{") {
+			if (depth === 0) objStart = i;
+			depth++;
+		} else if (ch === "}") {
+			depth--;
+			if (depth === 0 && objStart >= 0) {
+				try {
+					const parsed = dutySchema.safeParse(
+						JSON.parse(raw.slice(objStart, i + 1)),
+					);
+					if (parsed.success) recovered.push(parsed.data);
+				} catch {
+					// Ignore malformed entry.
+				}
+				objStart = -1;
+			}
+		} else if (ch === "]" && depth === 0) {
+			break;
+		}
+	}
+	return recovered;
 }
 
 /** The supervisor is the sole writer; read/merge/write stays synchronous across its duties. */
@@ -95,9 +160,10 @@ export function recordDutyStatus(
 	else duties[index] = duty;
 	mkdirSync(configDir(env), { recursive: true, mode: 0o700 });
 	const path = join(configDir(env), DUTY_STATUS_FILE);
-	writeFileSync(`${path}.tmp`, JSON.stringify({ version: 1, duties }), {
+	const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+	writeFileSync(tmp, JSON.stringify({ version: 1, duties }), {
 		mode: 0o600,
 	});
-	renameSync(`${path}.tmp`, path);
+	renameSync(tmp, path);
 	return duty;
 }

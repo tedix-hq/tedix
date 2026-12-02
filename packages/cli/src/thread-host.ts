@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { z } from "zod";
 import type { threadHostOptionsSchema } from "@tedix/api-contract/schemas/runner-policy";
 import type { BudgetSnapshot } from "./lane-routing";
+import type { LaneObservation } from "./lane-telemetry";
 import type { AgentAdapter, AgentProbe } from "./agent-adapter";
 
 type ThreadHostOptions = z.infer<typeof threadHostOptionsSchema>;
@@ -9,6 +10,13 @@ type ThreadHostOptions = z.infer<typeof threadHostOptionsSchema>;
 export interface ThreadHostTurnReceipt {
 	marker: string;
 	runId?: string;
+}
+
+export interface ThreadHostTelemetrySnapshot {
+	usage: LaneObservation["usage"];
+	usageSamples?: NonNullable<LaneObservation["usageSamples"]>;
+	tools: Record<string, number>;
+	turns: number;
 }
 
 export interface ThreadHostStatus {
@@ -61,9 +69,16 @@ export interface ThreadHostOperations {
 	watch(
 		threadId: string,
 		runId: string,
-		onRead?: (identity: { provider: string; model: string }) => void,
+		onRead?: (
+			identity: {
+				provider: string;
+				model: string;
+			} & Partial<ThreadHostTelemetrySnapshot>,
+		) => void,
 		stopDeadline?: number,
-	): Promise<{ exit: number; message: string }>;
+	): Promise<
+		{ exit: number; message: string } & Partial<ThreadHostTelemetrySnapshot>
+	>;
 }
 
 export interface ThreadHostAdapter extends ThreadHostOperations, AgentAdapter {

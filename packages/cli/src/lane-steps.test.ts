@@ -266,6 +266,62 @@ describe("run step summaries", () => {
 		).toEqual([{ kind: "message", text: "Finished checking the branch." }]);
 	});
 
+	it("summarises Antigravity and Cursor events without tool output or file contents", () => {
+		expect(
+			laneAgentSteps("antigravity", {
+				event: "step",
+				step: {
+					step_index: 1,
+					step_type: "tool",
+					tool_name: "run_command",
+					tool_info: { CommandLine: "bun test", output: "private output" },
+				},
+			}),
+		).toEqual([{ kind: "command", text: "bun test" }]);
+		expect(
+			laneAgentSteps("antigravity", {
+				event: "step",
+				step: {
+					step_index: 2,
+					step_type: "tool",
+					tool_name: "edit_file",
+					tool_info: { Path: "src/app.ts", Replacement: "secret" },
+				},
+			}),
+		).toEqual([{ kind: "file_change", text: "src/app.ts" }]);
+		expect(
+			laneAgentSteps("antigravity", {
+				event: "result",
+				result: { status: "SUCCESS", response: "All done." },
+			}),
+		).toEqual([{ kind: "message", text: "All done." }]);
+		expect(
+			laneAgentSteps("cursor", {
+				type: "tool_call",
+				name: "run_terminal_cmd",
+				input: { command: "git status", stdout: "private" },
+			}),
+		).toEqual([{ kind: "command", text: "git status" }]);
+		expect(
+			laneAgentSteps("cursor", {
+				type: "assistant",
+				message: {
+					content: [
+						{ type: "text", text: "Updating file." },
+						{
+							type: "tool_use",
+							name: "edit_file",
+							input: { path: "src/index.ts", contents: "private" },
+						},
+					],
+				},
+			}),
+		).toEqual([
+			{ kind: "message", text: "Updating file." },
+			{ kind: "file_change", text: "src/index.ts" },
+		]);
+	});
+
 	it("masks secret shapes in step text across all supported harnesses", () => {
 		const secret = `ghp_${"A1b2".repeat(9)}`;
 		for (const [executor, event] of [

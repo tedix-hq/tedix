@@ -104,7 +104,7 @@ import { buildStatusReport, renderStatusReport } from "./status";
 import { callConfiguredNativeTool } from "./work-native";
 import { ListWorkCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-items";
 import {
-	readDutyStatuses,
+	readAvailableDutyStatuses,
 	type SupervisorDutyStatus,
 } from "./supervise-duty-status";
 import { resolveThreadOrganizationId } from "./thread-organization";
@@ -1130,7 +1130,7 @@ export async function main() {
 			let duties: SupervisorDutyStatus[] = [];
 			let dutyError: string | undefined;
 			try {
-				duties = readDutyStatuses(process.env);
+				duties = readAvailableDutyStatuses(process.env);
 			} catch (error) {
 				dutyError = `Local runners: ${errorText(error)}`;
 			}

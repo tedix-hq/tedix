@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	DUTY_STATUS_FILE,
+	readAvailableDutyStatuses,
 	readDutyStatuses,
 	recordDutyStatus,
 } from "./supervise-duty-status";
@@ -96,4 +97,26 @@ test("a continuing problem retains its first observation until explicitly cleare
 	expect(
 		recordDutyStatus(f.env, identity, { lastProblem: null }, 4000).problemSince,
 	).toBeNull();
+});
+
+test("readAvailableDutyStatuses salvages complete entries from truncated or NUL-padded files without throwing", () => {
+	const f = fixture();
+	recordDutyStatus(
+		f.env,
+		identity,
+		{ state: "running", lastProblem: "Runner stalled" },
+		1000,
+	);
+	recordDutyStatus(
+		f.env,
+		{ ...identity, id: "second", executor: "antigravity" },
+		{ state: "waiting", lastProblem: "Quota window exhausted" },
+		2000,
+	);
+	const valid = readFileSync(f.path, "utf8");
+	writeFileSync(f.path, `${valid.slice(0, -18)}\0\0\0\0`);
+	expect(() => readDutyStatuses(f.env)).toThrow();
+	const recovered = readAvailableDutyStatuses(f.env);
+	expect(recovered).toHaveLength(1);
+	expect(recovered[0]?.id).toBe("fixture");
 });
