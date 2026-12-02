@@ -748,6 +748,10 @@ function PersonalPreferences({
 				// A lost compare-and-swap is never replayed: the refetch shows the
 				// winner and the person decides again.
 				if (waiting && !error) persist(waiting);
+				// Any other failure stored nothing, so the controls go back to the
+				// stored values while the error explains what happened.
+				if (error && !isRevisionConflict(error) && query.data)
+					setDraft(query.data.preferences);
 			},
 		});
 	}

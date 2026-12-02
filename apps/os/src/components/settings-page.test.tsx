@@ -544,6 +544,26 @@ describe("SettingsPage", () => {
 		});
 	});
 
+	it("puts a setting back when its save fails", async () => {
+		userSettingsApi.getPreferences.mockResolvedValue({
+			preferences: DEFAULTS,
+			source: "stored",
+			revision: 3,
+			updatedAt: "2026-08-17T10:00:00.000Z",
+		});
+		userSettingsApi.updatePreferences.mockRejectedValue(new Error("offline"));
+		const container = render();
+		await flush();
+		const compact = () =>
+			[...container.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === "Compact",
+			);
+		await act(async () => compact()?.click());
+		await flush();
+		expect(container.textContent).toContain("Preferences were not saved");
+		expect(compact()?.getAttribute("aria-pressed")).toBe("false");
+	});
+
 	it("shows loading skeletons while preferences are pending", async () => {
 		userSettingsApi.getPreferences.mockReturnValue(new Promise(() => {}));
 		const container = render();
