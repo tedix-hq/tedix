@@ -3,6 +3,10 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.8 (2026-12-02)
+
+0.42.7 and 0.42.6 were tagged but not published on their own; everything listed under them ships in this release.
+
 ## 0.42.7 (2026-12-02)
 
 0.42.6 was tagged but not published on its own; everything listed under it ships in this release.
