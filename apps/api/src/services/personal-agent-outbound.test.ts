@@ -14,7 +14,11 @@ import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizationSecrets } from "@tedix/db/schema/organization-secrets";
 import { userConfigs } from "@tedix/db/schema/user-configs";
-import { workEvents, workEvidence } from "@tedix/db/schema/work-items";
+import {
+	workAttemptMessages,
+	workEvents,
+	workEvidence,
+} from "@tedix/db/schema/work-items";
 import {
 	workInteractions,
 	workInteractionResponses,
@@ -82,6 +86,7 @@ async function setup() {
 				organizationMembers,
 				organizationSecrets,
 				userConfigs,
+				workAttemptMessages,
 				workEvents,
 				workInteractions,
 				workInteractionResponses,

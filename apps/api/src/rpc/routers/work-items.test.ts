@@ -9,6 +9,7 @@ import {
 import { tedis } from "@tedix/db/schema/tedis";
 import {
 	WORK_ITEM_TITLE_SEARCH_DDL,
+	workAttemptMessages,
 	workItems,
 } from "@tedix/db/schema/work-items";
 import { DatabaseSync } from "node:sqlite";
@@ -152,6 +153,7 @@ beforeEach(() => {
 	sqlite.exec(maintainedTotalsDdl(workItems));
 	// Title filters read candidates from the trigram index.
 	sqlite.exec(WORK_ITEM_TITLE_SEARCH_DDL.join("\n"));
+	sqlite.exec(schemaDdl(workAttemptMessages));
 	sqlite.exec(schemaDdl(workInteractions));
 	sqlite.exec(schemaDdl(workCases));
 	sqlite.exec(schemaDdl(workCaseItems));

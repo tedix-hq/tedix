@@ -20,6 +20,7 @@ import {
 	workEvents,
 	workItemComments,
 	workAttempts,
+	workAttemptMessages,
 	workItemRelations,
 } from "@tedix/db/schema/work-items";
 import {
@@ -96,6 +97,7 @@ async function fixture(
 			workEvents,
 			workItemComments,
 			workAttempts,
+			workAttemptMessages,
 			workItemRelations,
 			projects,
 			userConfigs,
