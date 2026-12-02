@@ -130,7 +130,7 @@ INSERT INTO work_items VALUES ('one','org'),('two','org');`);
 	}
 });
 
-it("restores task and catalog uniqueness without changing ambiguous ownership", async () => {
+it("restores task and catalog uniqueness and keeps one live task per ID", async () => {
 	const migration = readFileSync(
 		new URL(
 			"../../drizzle-pg/20261202094155_restore-task-and-catalog-uniques/migration.sql",
@@ -143,6 +143,7 @@ it("restores task and catalog uniqueness without changing ambiguous ownership", 
 		await engine.exec(`
 			CREATE TABLE mcp_tasks (
 				id text PRIMARY KEY, task_id text NOT NULL, org_id text NOT NULL,
+				app_id text NOT NULL, subject_user_id text, status text NOT NULL,
 				created_at text, updated_at text, expires_at text
 			);
 			CREATE SCHEMA catalog;
@@ -151,9 +152,13 @@ it("restores task and catalog uniqueness without changing ambiguous ownership", 
 				id text PRIMARY KEY, catalog_app_id text REFERENCES catalog.app_catalog(id)
 			);
 			INSERT INTO mcp_tasks VALUES
-				('old', 'task', 'org', '2026-01-01', NULL, '2026-01-02'),
-				('keep', 'task', 'org', '2026-01-02', NULL, '2026-01-03'),
-				('ambiguous', 'task', 'other-org', '2026-01-01', NULL, '2026-01-02');
+				('old', 'task', 'org', 'app', 'user', 'working', '2026-01-01', '2026-01-01 00:00:00', '2026-01-02'),
+				('keep', 'task', 'org', 'app', 'user', 'completed', '2026-01-01', '2026-01-01T00:05:00.000Z', '2026-01-02'),
+				('expired-other', 'task', 'other-org', 'app', NULL, 'working', '2026-01-01', '2026-01-01 00:01:00', '2026-01-02'),
+				('live', 'live-task', 'org', 'app', 'user', 'working', '2026-01-01', '2026-01-01 00:00:00', '2999-01-01T00:00:00.000Z'),
+				('stale', 'live-task', 'org', 'app', 'user', 'input_required', '2026-01-01', '2025-12-31 00:00:00', '2999-01-01T00:00:00.000Z'),
+				('live-other', 'live-task', 'other-org', 'app', NULL, 'working', '2026-01-01', '2025-12-31 00:00:00', '2999-01-01T00:00:00.000Z'),
+				('done-other', 'live-task', 'other-org', 'app', NULL, 'failed', '2026-01-01', '2025-12-31 00:00:00', '2999-01-01T00:00:00.000Z');
 			INSERT INTO catalog.app_catalog VALUES
 				('oldest', 'mailer', '2026-01-01'),
 				('app-backed', 'mailer', '2026-01-02'),
@@ -163,11 +168,11 @@ it("restores task and catalog uniqueness without changing ambiguous ownership", 
 			INSERT INTO apps VALUES ('app', 'app-backed'), ('conflict', 'oldest');
 		`);
 		await expect(engine.exec(migration)).rejects.toThrow(
-			/1 conflicting MCP task groups and 1 catalog slug groups/,
+			/1 catalog slug groups with multiple app-backed rows/,
 		);
 		expect(
 			(await engine.query("SELECT id FROM mcp_tasks ORDER BY id")).rows,
-		).toEqual([{ id: "ambiguous" }, { id: "keep" }, { id: "old" }]);
+		).toHaveLength(7);
 		expect(
 			(
 				await engine.query(
@@ -176,13 +181,16 @@ it("restores task and catalog uniqueness without changing ambiguous ownership", 
 			).rows,
 		).toHaveLength(3);
 
-		await engine.exec(
-			"DELETE FROM mcp_tasks WHERE id = 'ambiguous'; DELETE FROM apps WHERE id = 'conflict'",
-		);
+		await engine.exec("DELETE FROM apps WHERE id = 'conflict'");
 		await engine.exec(migration);
 		await engine.exec(migration);
-		expect((await engine.query("SELECT id FROM mcp_tasks")).rows).toEqual([
-			{ id: "keep" },
+		expect(
+			(await engine.query("SELECT id, task_id FROM mcp_tasks ORDER BY id"))
+				.rows,
+		).toEqual([
+			{ id: "keep", task_id: "task" },
+			{ id: "live", task_id: "live-task" },
+			{ id: "live-other", task_id: "live-task:duplicate:live-other" },
 		]);
 		expect(
 			(
@@ -203,7 +211,7 @@ it("restores task and catalog uniqueness without changing ambiguous ownership", 
 		).toEqual([{ catalog_app_id: "app-backed" }]);
 		await expect(
 			engine.exec(
-				"INSERT INTO mcp_tasks (id, task_id, org_id) VALUES ('new', 'task', 'other-org')",
+				"INSERT INTO mcp_tasks (id, task_id, org_id, app_id, status) VALUES ('new', 'task', 'other-org', 'app', 'working')",
 			),
 		).rejects.toMatchObject({
 			code: "23505",

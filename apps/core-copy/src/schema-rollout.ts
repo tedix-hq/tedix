@@ -579,7 +579,7 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 	}),
 	[RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION]: Object.freeze({
 		name: RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-		sha256: "1cdc97e4f3cf73c41f6425cdb4a8114ea78c61fe880f5147ca5a4d6203564960",
+		sha256: "6e56189dcea2451697709eb95811ec2ed39bc67fdfae500fd4c1e52f78454c57",
 		reason:
 			"Reconcile duplicate rows and enforce uniqueness after the Postgres cutover",
 	}),

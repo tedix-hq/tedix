@@ -4,7 +4,9 @@ DO $migration$
 DECLARE
 	task_groups bigint;
 	task_repeats bigint;
-	ambiguous_tasks bigint;
+	conflicting_tasks bigint;
+	deleted_tasks bigint := 0;
+	rekeyed_tasks bigint := 0;
 	slug_groups bigint;
 	slug_repeats bigint;
 	ambiguous_slugs bigint;
@@ -23,7 +25,7 @@ BEGIN
 		SELECT count(DISTINCT (to_jsonb(task) - ARRAY['id', 'created_at', 'updated_at', 'expires_at']))
 		FROM public.mcp_tasks AS task WHERE task.task_id = repeated.task_id
 	) > 1)
-	INTO task_groups, task_repeats, ambiguous_tasks
+	INTO task_groups, task_repeats, conflicting_tasks
 	FROM repeated;
 
 	WITH repeated AS (
@@ -40,26 +42,72 @@ BEGIN
 	FROM repeated;
 
 	RAISE NOTICE 'mcp_tasks: % repeated task IDs, % extra rows, % conflicting groups; app_catalog: % repeated slugs, % extra rows, % groups with multiple app-backed rows',
-		task_groups, task_repeats, ambiguous_tasks, slug_groups, slug_repeats, ambiguous_slugs;
+		task_groups, task_repeats, conflicting_tasks, slug_groups, slug_repeats, ambiguous_slugs;
 
-	IF ambiguous_tasks > 0 OR ambiguous_slugs > 0 THEN
-		RAISE EXCEPTION 'Duplicate ownership needs review: % conflicting MCP task groups and % catalog slug groups with multiple app-backed rows',
-			ambiguous_tasks, ambiguous_slugs;
+	IF ambiguous_slugs > 0 THEN
+		RAISE EXCEPTION 'Duplicate ownership needs review: % catalog slug groups with multiple app-backed rows',
+			ambiguous_slugs;
 	END IF;
 
 	IF task_repeats > 0 THEN
-		-- Equivalent tasks agree on ownership, routing, workflow and state.
-		-- Keep the longest expiry, treating NULL as no expiry.
-		WITH ranked AS (
-			SELECT id, row_number() OVER (
-				PARTITION BY task_id ORDER BY expires_at DESC NULLS FIRST, created_at, id
-			) AS position
-			FROM public.mcp_tasks
+		-- MCP Tasks are short-lived, so one row per task ID keeps the latest
+		-- state: an unexpired row first, then the newest update, then the
+		-- longest expiry (NULL is no expiry). Timestamps mix ISO and SQL text,
+		-- so compare them at second precision and treat other text as unknown
+		-- (all are written in UTC).
+		WITH normalized AS (
+			SELECT task.*,
+				replace(substring(task.updated_at FROM '^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?'), 'T', ' ')::timestamp
+					AS updated_time,
+				replace(substring(task.expires_at FROM '^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?'), 'T', ' ')::timestamp
+					AS expires_time
+			FROM public.mcp_tasks AS task
+			WHERE task.task_id IN (
+				SELECT task_id FROM public.mcp_tasks GROUP BY task_id HAVING count(*) > 1
+			)
+		), ranked AS (
+			SELECT normalized.*,
+				expires_time IS NOT NULL AND expires_time <= (now() AT TIME ZONE 'UTC') AS expired,
+				row_number() OVER (
+					PARTITION BY task_id ORDER BY
+						expires_time IS NOT NULL AND expires_time <= (now() AT TIME ZONE 'UTC'),
+						updated_time DESC NULLS LAST,
+						expires_at IS NULL DESC, expires_time DESC NULLS LAST,
+						created_at, id
+				) AS position
+			FROM normalized
+		), decided AS (
+			SELECT loser.id, loser.task_id,
+				-- A stale copy of the kept task, an expired row or a finished row
+				-- is removed. A live row owned by a different organization, app or
+				-- user keeps its data under a task ID no caller can reach, so it
+				-- stays available for review.
+				loser.expired
+					OR loser.status IN ('completed', 'cancelled', 'failed')
+					OR (loser.org_id = keeper.org_id AND loser.app_id = keeper.app_id
+						AND loser.subject_user_id IS NOT DISTINCT FROM keeper.subject_user_id)
+					AS remove
+			FROM ranked AS loser
+			JOIN ranked AS keeper ON keeper.task_id = loser.task_id AND keeper.position = 1
+			WHERE loser.position > 1
+		), deleted AS (
+			DELETE FROM public.mcp_tasks AS task
+			USING decided
+			WHERE task.id = decided.id AND decided.remove
+			RETURNING task.id
+		), rekeyed AS (
+			UPDATE public.mcp_tasks AS task
+			SET task_id = decided.task_id || ':duplicate:' || decided.id
+			FROM decided
+			WHERE task.id = decided.id AND NOT decided.remove
+			RETURNING task.id
 		)
-		DELETE FROM public.mcp_tasks AS task
-		USING ranked
-		WHERE task.id = ranked.id AND ranked.position > 1;
+		SELECT (SELECT count(*) FROM deleted), (SELECT count(*) FROM rekeyed)
+		INTO deleted_tasks, rekeyed_tasks;
 	END IF;
+
+	RAISE NOTICE 'mcp_tasks: deleted % duplicate rows, re-keyed % live rows owned by another organization, app or user',
+		deleted_tasks, rekeyed_tasks;
 
 	IF slug_repeats > 0 THEN
 		-- Preserve the app-backed holder, or the public lookup's oldest holder.
