@@ -243,3 +243,33 @@ describe("Outbound review app", () => {
 		}
 	});
 });
+
+describe("Work dashboard runtime copy", () => {
+	it("refuses on write the scope the dashboard panel would refuse to render", () => {
+		const manifest = (scope: unknown) => ({
+			entry: "tedix:runtime/v1",
+			capabilities: [],
+			config: { version: 1, settings: { workView: "dashboard", scope } },
+		});
+		const projectId = "33333333-3333-4333-8333-333333333333";
+		for (const scope of [
+			{ kind: "organization" },
+			{ kind: "project", projectId },
+		])
+			expect(
+				OsGadgetManifestWriteSchema.safeParse(manifest(scope)).success,
+			).toBe(true);
+		const missing = OsGadgetManifestWriteSchema.safeParse(
+			manifest({ kind: "project" }),
+		);
+		expect(missing.error?.issues[0]?.path).toEqual([
+			"config",
+			"settings",
+			"scope",
+			"projectId",
+		]);
+		expect(
+			OsGadgetManifestSchema.safeParse(manifest({ kind: "project" })).success,
+		).toBe(true);
+	});
+});
