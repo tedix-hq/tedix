@@ -79,7 +79,7 @@ it("uses exhausted model-specific quota only for the matching model before reset
 	).toBeUndefined();
 });
 
-it("watches a percent-encoded run ID through a slow read to lane settlement", async () => {
+it("watches a percent-encoded run ID through slow and busy reads to lane settlement", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "thread-host-lane-test-"));
 	dirs.push(dir);
 	const brief = join(dir, "brief.txt");
@@ -117,11 +117,14 @@ const threadId = ${codeModeLiteral(threadId)};
 const runId = ${codeModeLiteral(runId)};
 const checkpoint = ${codeModeLiteral(checkpoint)};
 const slow = ${codeModeLiteral(`${checkpoint}-slow`)};
+const busy = ${codeModeLiteral(`${checkpoint}-busy`)};
 if (command === "--version") console.log("t3 v0.1.13");
 else if (action === "start") console.log(JSON.stringify({ threadId, runId }));
 else if (action === "show") {
 // The first read dies like a timed-out one; a slow T3 must not end the run.
 if (!existsSync(slow)) { writeFileSync(slow, ""); process.kill(process.pid, "SIGKILL"); }
+// The next read fails like one that hit T3's busy database; it must retry too.
+if (!existsSync(busy)) { writeFileSync(busy, ""); console.error("[ERROR] SqliteError: database is locked"); process.exit(1); }
 const completed = existsSync(checkpoint);
 writeFileSync(checkpoint, "");
 console.log(JSON.stringify({

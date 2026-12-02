@@ -75,15 +75,22 @@ async function t3Cli(args: string[], cwd?: string, input?: string) {
 		throw new T3Unavailable(
 			`T3 ${args.slice(0, 2).join(" ")} did not answer within ${requestTimeout / 1000} s`,
 		);
-	if (result.status !== 0)
+	if (result.status !== 0) {
+		const lines = result.stderr.split("\n");
+		// Under load T3's SQLite database is busy; its log lines may carry the only reason.
+		const busy = lines.find((line) => transientT3Failure.test(line));
+		if (busy) throw new T3Unavailable(busy.trim().slice(0, 350));
 		throw new Error(
-			result.stderr
-				.split("\n")
+			lines
 				.find((line) => !line.startsWith("[") && line.trim())
 				?.slice(0, 350) ?? `T3 ${args.slice(0, 2).join(" ")} failed`,
 		);
+	}
 	return result.stdout.trim();
 }
+
+const transientT3Failure =
+	/database (?:is )?(?:locked|busy)|SQLITE_BUSY|ECONNREFUSED|ECONNRESET|timed? ?out/i;
 
 async function resolveT3Endpoint() {
 	const version = await t3Cli(["--version"]);
@@ -413,18 +420,30 @@ export async function showT3Thread(threadId: string, messages = 4) {
 }
 
 async function showT3ThreadCli(threadId: string, messages: number) {
-	const state = threadSchema.parse(
-		JSON.parse(
-			await t3Cli([
-				"thread",
-				"show",
-				"--json",
-				"--messages",
-				String(messages),
-				id.parse(threadId),
-			]),
-		),
-	);
+	const threadArg = id.parse(threadId);
+	let output: string;
+	try {
+		output = await t3Cli([
+			"thread",
+			"show",
+			"--json",
+			"--messages",
+			String(messages),
+			threadArg,
+		]);
+	} catch (error) {
+		// A read is safe to repeat: only a missing CLI or thread is final.
+		if (
+			error instanceof T3Unavailable ||
+			!(error instanceof Error) ||
+			/T3 CLI is missing|no longer available|not found|does not exist/i.test(
+				error.message,
+			)
+		)
+			throw error;
+		throw new T3Unavailable(error.message);
+	}
+	const state = threadSchema.parse(JSON.parse(output));
 	if (state.thread.threadId !== threadId)
 		throw new Error("T3 returned another thread");
 	return state;
