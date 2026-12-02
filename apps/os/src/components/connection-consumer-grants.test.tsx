@@ -130,9 +130,14 @@ async function mount({
 	return { host, client, button, click };
 }
 
-it("defaults to everyone and saves the provider-level policy", async () => {
+it("defaults to everyone with the switch checked and saves the provider-level policy", async () => {
 	const view = await mount();
+	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
+	expect(toggle.getAttribute("aria-checked")).toBe("true");
 	expect(view.host.textContent).toContain("Everyone in the organization");
+	expect(view.host.textContent).not.toContain(
+		"If no one is selected, this connection cannot be used.",
+	);
 	await view.click(view.button("Save who can use this"));
 	expect(mocks.setConsumerGrants.mock.calls[0]![0]).toEqual({
 		providerId,
@@ -143,6 +148,8 @@ it("defaults to everyone and saves the provider-level policy", async () => {
 
 it("edits the owner's own rule for a personal account", async () => {
 	const view = await mount({ scope: "user", connectionInstanceId: accountId });
+	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
+	expect(toggle.getAttribute("aria-checked")).toBe("true");
 	expect(view.host.textContent).toContain(
 		"Tedis, skills and connected agents working for you",
 	);
@@ -150,7 +157,11 @@ it("edits the owner's own rule for a personal account", async () => {
 		"You can always use this account yourself; other members cannot.",
 	);
 	expect(view.host.textContent).not.toContain("Everyone in the organization");
-	await view.click(view.host.querySelector<HTMLElement>('[role="switch"]')!);
+	await view.click(toggle);
+	expect(toggle.getAttribute("aria-checked")).toBe("false");
+	expect(view.host.textContent).toContain(
+		"If nothing is selected, no tedi, skill or agent can use it.",
+	);
 	await view.click(view.button("Save who can use this"));
 	expect(mocks.setConsumerGrants.mock.calls[0]![0]).toEqual({
 		providerId,
@@ -162,7 +173,12 @@ it("edits the owner's own rule for a personal account", async () => {
 
 it("saves named tedis and the exact selected skill revision for one account", async () => {
 	const view = await mount({ connectionInstanceId: accountId });
-	await view.click(view.host.querySelector<HTMLElement>('[role="switch"]')!);
+	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
+	await view.click(toggle);
+	expect(toggle.getAttribute("aria-checked")).toBe("false");
+	expect(view.host.textContent).toContain(
+		"If no one is selected, this connection cannot be used.",
+	);
 	const boxes = view.host.querySelectorAll<HTMLElement>('[role="checkbox"]');
 	await view.click(boxes[0]!.parentElement!.querySelector("input")!);
 	await view.click(boxes[1]!.parentElement!.querySelector("input")!);

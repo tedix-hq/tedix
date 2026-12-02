@@ -108,32 +108,34 @@ export function ConnectionConsumerGrantsEditor({
 		>
 			<div className="flex min-h-8 flex-wrap items-center gap-3">
 				<Switch
-					aria-label={`Limit who can use ${accountLabel ?? providerId}`}
-					checked={mode === "selected"}
+					aria-label={
+						personal
+							? `Allow tedis, skills and connected agents to use ${accountLabel ?? providerId}`
+							: `Allow everyone in the organization to use ${accountLabel ?? providerId}`
+					}
+					checked={mode === "all"}
 					disabled={disabled}
 					onCheckedChange={(checked) =>
-						set({ mode: checked ? "selected" : "all" })
+						set({ mode: checked ? "all" : "selected" })
 					}
 				/>
 				<span>
-					{mode === "all"
-						? personal
-							? "Tedis, skills and connected agents working for you"
-							: "Everyone in the organization"
-						: "Only selected tedis and skill revisions"}
+					{personal
+						? "Tedis, skills and connected agents working for you"
+						: "Everyone in the organization"}
 				</span>
 			</div>
 			{personal ? (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
-					You can always use this account yourself; other members cannot. When
-					you limit access, connected agents such as coding assistants cannot
-					use it, and a skill keeps access only to the exact revision selected
-					here. If nothing is selected, no tedi, skill or agent can use it.
+					{mode === "all"
+						? "You can always use this account yourself; other members cannot. Turn off to limit access to selected tedis and exact skill revisions."
+						: "You can always use this account yourself; other members and connected agents cannot. A skill keeps access only to the exact revision selected here. If nothing is selected, no tedi, skill or agent can use it."}
 				</p>
 			) : (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
-					A skill keeps access only to the exact revision selected here. If no
-					one is selected, this connection cannot be used.
+					{mode === "all"
+						? "Members, tedis, skills and connected agents in this organization can use this connection. Turn off to limit access to selected tedis and exact skill revisions."
+						: "Only the selected tedis and exact skill revisions can use this connection; connected agents cannot. If no one is selected, this connection cannot be used."}
 				</p>
 			)}
 			{grants.isPending || grants.isFetching ? (
