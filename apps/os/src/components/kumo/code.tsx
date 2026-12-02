@@ -5,7 +5,12 @@ import {
 	ShikiProvider,
 } from "@cloudflare/kumo/code";
 import { Text as KumoText } from "@cloudflare/kumo/components/text";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import {
+	type ComponentPropsWithoutRef,
+	createContext,
+	type ReactNode,
+	useContext,
+} from "react";
 import { cn } from "../../lib/utils";
 
 /**
@@ -44,10 +49,14 @@ import { cn } from "../../lib/utils";
  * -----------------
  * - `CodeInline` — an identifier, path, flag, or short literal inside a
  *   sentence.
- * - `CodeBlock` — a self-contained snippet. It mounts its own highlighter, so
- *   it can be dropped anywhere with no setup.
- * - `CodeSyntaxProvider` + `CodeBlockContent` — a surface rendering several
- *   blocks that wants one shared highlighter instead of one per block.
+ * - `CodeBlock` — a syntax-highlighted snippet. Reuses the shell's
+ *   `CodeSyntaxProvider` when present and only mounts a fallback provider when
+ *   rendered standalone (for example in an isolated test).
+ * - `CodeSyntaxProvider` — mounted once at the OS root (`main.tsx`) so every
+ *   `CodeBlock` shares one Shiki highlighter. Pass `languages` only when a
+ *   subtree needs an extra grammar outside `OS_CODE_LANGUAGES`.
+ * - `CodeBlockContent` — low-level block that assumes an ancestor
+ *   `CodeSyntaxProvider`.
  */
 
 /** Languages OS actually renders. Kept narrow: each one is a lazy chunk. */
@@ -102,6 +111,13 @@ function CodeInline({
 	);
 }
 
+/**
+ * Tracks whether a `CodeSyntaxProvider` is already mounted above this subtree
+ * so `CodeBlock` (and nested providers without extra languages) reuse the
+ * shared Shiki highlighter instead of starting one per block.
+ */
+const CodeSyntaxContext = createContext(false);
+
 type CodeSyntaxProviderProps = {
 	/**
 	 * Languages to load in addition to {@link OS_CODE_LANGUAGES}. Each one is
@@ -112,20 +128,26 @@ type CodeSyntaxProviderProps = {
 };
 
 /**
- * Mounts one Shiki highlighter for a subtree. Only needed when a surface
- * renders several `CodeBlockContent` blocks; a standalone `CodeBlock` brings
- * its own.
+ * Mounts one Shiki highlighter for a subtree. Mounted once at the OS root
+ * (`main.tsx`); a nested provider with no extra `languages` is a pass-through
+ * so the ancestor highlighter is reused.
  *
  * Uses the `"javascript"` engine (~50KB) rather than `"wasm"` (~180KB): OS
  * renders short operational snippets, not an editor.
  */
 function CodeSyntaxProvider({ languages, children }: CodeSyntaxProviderProps) {
+	const hasProvider = useContext(CodeSyntaxContext);
+	if (hasProvider && !languages?.length) {
+		return <>{children}</>;
+	}
 	return (
 		<ShikiProvider
 			engine="javascript"
 			languages={[...OS_CODE_LANGUAGES, ...(languages ?? [])]}
 		>
-			{children}
+			<CodeSyntaxContext.Provider value={true}>
+				{children}
+			</CodeSyntaxContext.Provider>
 		</ShikiProvider>
 	);
 }
@@ -160,15 +182,17 @@ function CodeBlockContent({
 }
 
 /**
- * Self-contained syntax-highlighted code block: mounts its own highlighter, so
- * it can be dropped anywhere. Use `CodeSyntaxProvider` + `CodeBlockContent`
- * instead when one surface renders several blocks.
+ * Syntax-highlighted code block. Reuses the ancestor {@link CodeSyntaxProvider}
+ * mounted at the OS root, and only mounts a fallback provider when rendered
+ * standalone outside one.
  */
 function CodeBlock({ lang = "json", ...props }: CodeBlockProps) {
-	return (
-		<CodeSyntaxProvider>
-			<CodeBlockContent lang={lang} {...props} />
-		</CodeSyntaxProvider>
+	const hasProvider = useContext(CodeSyntaxContext);
+	const content = <CodeBlockContent lang={lang} {...props} />;
+	return hasProvider ? (
+		content
+	) : (
+		<CodeSyntaxProvider>{content}</CodeSyntaxProvider>
 	);
 }
 

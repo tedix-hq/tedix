@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { CodeSyntaxProvider } from "@/components/kumo/code";
 import { KumoLinkProvider } from "@/components/kumo/link-provider";
 import { Toaster } from "@/components/kumo/toast";
 import { installOsVersionNotice } from "@/components/os-version-notice";
@@ -54,8 +55,10 @@ createRoot(root).render(
 		<QueryClientProvider client={osQueryClient}>
 			<KumoLinkProvider>
 				<TooltipProvider>
-					<RouterProvider router={osRouter} />
-					<Toaster />
+					<CodeSyntaxProvider>
+						<RouterProvider router={osRouter} />
+						<Toaster />
+					</CodeSyntaxProvider>
 				</TooltipProvider>
 			</KumoLinkProvider>
 		</QueryClientProvider>
