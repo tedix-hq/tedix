@@ -152,7 +152,10 @@ describe("sweepStaleFailedDelegationWorkItems", () => {
 		expect(event.event_type).toBe("work.cancelled");
 		expect(event.actor_type).toBe("system");
 		expect(JSON.parse(event.payload)).toEqual({
+			projectId: null,
 			reason: STALE_FAILED_DELEGATION_REASON,
+			reviewPolicy: "check",
+			verification: { method: "none", evidenceRefs: [] },
 			workItemVersion: 2,
 		});
 	});
@@ -313,8 +316,11 @@ it("cancels legacy children with a reason, preserving allocated children, ordina
 		.prepare("SELECT payload FROM work_events WHERE work_item_id='legacy'")
 		.get() as { payload: string };
 	expect(JSON.parse(event.payload)).toEqual({
+		projectId: null,
 		reason:
 			"task_contract_missing: Legacy child has no original task contract allocation; recreate it under an admitted parent.",
+		reviewPolicy: "check",
+		verification: { method: "none", evidenceRefs: [] },
 		workItemVersion: 2,
 	});
 	expect(
