@@ -901,6 +901,10 @@ it("keeps a blocked result whose capability a model wrote as prose", () => {
 			note: "—/—",
 		},
 	});
+	const prefix = `🔒${"a".repeat(897)}`;
+	expect(parseLaneResult(line(`\0\uDFFF${prefix}🚀`))).toMatchObject({
+		blocked: { kind: "capability", note: prefix },
+	});
 	try {
 		parseLaneResult(line(" "));
 		throw new Error("Expected an empty capability to be rejected");

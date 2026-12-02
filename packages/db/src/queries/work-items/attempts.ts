@@ -14,6 +14,10 @@ import {
 	childReportStatements,
 } from "./child-delegation";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import {
+	WorkRunBlockSchema,
+	type WorkRunBlock,
+} from "@tedix/api-contract/schemas/work-run-block";
 import type {
 	RepositoryCandidateDescriptor,
 	RepositoryCandidatePublicationRecord,
@@ -1698,17 +1702,24 @@ export async function settleWorkItemAttempt(
 			activeBlock.version === currentWork.version &&
 			typeof activeBlock.startedAt === "string" &&
 			activeBlock.startedAt < prior.startedAt
-				? {
-						outcome: "blocked",
-						blocked: { kind: "approval", proposalId: activeBlock.proposalId },
-					}
+				? { kind: "approval", proposalId: activeBlock.proposalId }
 				: undefined;
-		const blockResult = declaresBlock ? result : failedApproval;
-		const runBlock = blockResult
+		let block: WorkRunBlock | undefined;
+		if (declaresBlock || failedApproval) {
+			const parsed = WorkRunBlockSchema.safeParse(
+				declaresBlock ? result.blocked : failedApproval,
+			);
+			if (!parsed.success)
+				throw new WorkFactoryError("NOT_READY", "Invalid typed run blocker");
+			block = parsed.data;
+			if (declaresBlock && block.kind === "capability")
+				settlementMetadata.laneResult = { ...result, blocked: block };
+		}
+		const runBlock = block
 			? await buildWorkRunBlockStatements(db, {
 					item: currentWork,
 					attempt: prior,
-					result: blockResult,
+					block,
 					settledAt,
 					winner: sql`EXISTS (SELECT 1 FROM ${workEvents} winner WHERE winner.id = ${settleEventId})`,
 				})

@@ -1346,4 +1346,83 @@ for (const store of ["d1", "postgres"] as const)
 				`/work/items/${workItemId}-attempt-verify`,
 			);
 		});
+
+		it("settles a capability blocker and stores the same safe note on the Work and Attempt", async () => {
+			const items = coreTable(db, workItems);
+			const attempts = coreTable(db, workAttempts);
+			const orgId = "orchard";
+			const workItemId = "capability-blocker";
+			const attemptId = "capability-blocker-attempt";
+			const admissionId = "capability-blocker-admission";
+			const executor = { type: "tedi" as const, id: "gardener" };
+			const outcomeText = "Deliver evidence";
+			await db.insert(items).values({
+				id: workItemId,
+				orgId,
+				title: "Capability blocker",
+				disposition: "accepted",
+				version: 1,
+				admissionSpecRevision: workItemId,
+				acceptanceContract: { version: 1, doneLooksLike: outcomeText },
+				createdAt: at,
+			});
+			await db.insert(coreTable(db, workAdmissions)).values({
+				id: admissionId,
+				orgId,
+				workItemId,
+				workItemVersion: 1,
+				admissionSpecRevision: workItemId,
+				executorType: executor.type,
+				executorId: executor.id,
+				decision: "admitted",
+				decidedAt: at,
+				expiresAt: expires,
+				createdAt: at,
+			});
+			await db.insert(attempts).values({
+				id: attemptId,
+				admissionId,
+				orgId,
+				workItemId,
+				executorType: executor.type,
+				executorId: executor.id,
+				runtimeState: "running",
+				attemptNumber: 1,
+				startedAt: at,
+				heartbeatAt: at,
+				expiresAt: expires,
+				metadata: { lane: true },
+			});
+			const blocked = {
+				kind: "capability",
+				capability: "Production access",
+				note: "Production access — 🔒",
+			};
+			const { attempt, workItem } = await settleWorkItemAttempt(db, {
+				orgId,
+				workItemId,
+				attemptId,
+				executor,
+				outcome: "cancelled",
+				settledAt: "2026-11-25T12:02:00.000Z",
+				metadata: {
+					laneResult: {
+						outcome: "blocked",
+						workItemId,
+						workVersion: 1,
+						contractVersion: 1,
+						outcomeText,
+						blocked: { ...blocked, note: `\0${blocked.note}\uD83D` },
+					},
+				},
+			});
+			expect(attempt).toMatchObject({
+				runtimeState: "cancelled",
+				metadata: { laneResult: { outcome: "blocked", blocked } },
+			});
+			expect(workItem.metadata?.runBlock).toMatchObject({
+				...blocked,
+				detail: expect.stringContaining(blocked.note),
+			});
+		});
 	});

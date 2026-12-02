@@ -1,8 +1,5 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import {
-	WorkRunBlockSchema,
-	type WorkRunBlock,
-} from "@tedix/api-contract/schemas/work-run-block";
+import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-items";
 import { listRunnerPolicyRevisions } from "../runner-policy";
@@ -119,17 +116,12 @@ export async function buildWorkRunBlockStatements(
 	input: {
 		item: WorkItem;
 		attempt: WorkAttempt;
-		result: unknown;
+		block: WorkRunBlock;
 		settledAt: string;
 		winner: SQL;
 	},
 ) {
-	const { item, attempt, result, settledAt, winner } = input;
-	if (!isRecord(result) || result.outcome !== "blocked") return [];
-	const parsed = WorkRunBlockSchema.safeParse(result.blocked);
-	if (!parsed.success)
-		throw new WorkFactoryError("NOT_READY", "Invalid typed run blocker");
-	const block: WorkRunBlock = parsed.data;
+	const { item, attempt, block, settledAt, winner } = input;
 	const items = coreTable(db, workItems);
 	const approvals = coreTable(db, workApprovalProposals);
 	const relations = coreTable(db, workItemRelations);

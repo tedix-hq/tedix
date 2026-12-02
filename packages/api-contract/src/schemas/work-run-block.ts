@@ -40,10 +40,16 @@ const capabilityBlock = z
 	})
 	.transform(({ kind, capability, note }) => {
 		const folded = capabilityName(capability);
-		const original = (note ?? (folded === capability ? "" : capability))
-			.trim()
-			.slice(0, 900);
-		const name = folded || (original ? "unnamed capability" : "");
+		const wording = (note ?? (folded === capability ? "" : capability)).trim();
+		// PostgreSQL JSONB rejects NUL and unpaired surrogates, including a pair split by the cap.
+		const original = wording
+			.replaceAll("\0", "")
+			.replace(/\p{Surrogate}/gu, "")
+			.trimStart()
+			.slice(0, 900)
+			.replace(/\p{Surrogate}$/u, "")
+			.trimEnd();
+		const name = folded || (wording ? "unnamed capability" : "");
 		return {
 			kind,
 			capability: name,
