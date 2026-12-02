@@ -3,6 +3,24 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.2 (2026-12-02)
+
+### Patch Changes
+
+- Runner threads on a thread host start with full access, so a run no longer stops on an approval prompt that nobody is there to answer.
+- A run whose machine slot could not be released on a busy machine no longer blocks its own next try; the release is retried until it succeeds.
+- When an agent's setup times out on a busy machine, the runner tries it again after a short pause instead of treating the agent as broken for every other task.
+- Thread-host runs retry a read that fails because the thread host's database is busy, instead of ending the run.
+- An idle lane run checks for messages and Changes requests every 15 seconds, so a viewer's Changes request is answered within 30 seconds.
+- An independent check that finds a landed result not yet deployed waits for Ship to deploy that commit and runs again, instead of failing.
+- A tedi runner no longer tries to take idle Work from other tools, and failover no longer picks a tedi as the new tool.
+- Antigravity and Devin turns run through one shared ACP client that keeps each session open for follow-up turns and cancels cleanly.
+- Tedi turn requests keep stable IDs across runner restarts, and Cursor chats are prepared without blocking the runner.
+- Runner identities record the scopes they were actually granted, so `tedix agent status` matches what the organization allows.
+- Sessions shows a managed local thread as soon as its Work turn starts.
+- Thread-host, Antigravity and Cursor runs report per-turn token usage and tool counts and enforce turn and cost limits; `tedix lane import --executor antigravity` is supported, with a local OpenTelemetry collector for lane telemetry.
+- The CLI login page uses the shared Tedix colours.
+
 ## 0.42.1 (2026-12-02)
 
 0.42.0 was tagged but not published on its own; everything listed under it ships in this release.
