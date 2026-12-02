@@ -130,6 +130,8 @@ if (demo) {
 		sharedOutputs.items.some((output) => output.title === "Local Shared Draft"),
 		"The collaboration-ready local output was not available through the OS Worker",
 	);
+	// The seeded demo skips onboarding, so install the Work apps Decisions reads.
+	await osClient.osWorkspaces.gadgets.installWorkDefaults({});
 	const deck = await osClient.attention.listDeckCards({ limit: 100 });
 	assert(
 		deck.complete && deck.count > 0,
