@@ -3,6 +3,32 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.0 (2026-12-02)
+
+### Minor Changes
+
+- Connect Antigravity from Settings > Agents or `tedix setup agents --antigravity`, and run local runners with `--executor antigravity`. They use a Gemini model by default.
+- Runners pick a tool and model for each item by verified success, importance and cost. High or urgent priority and high-risk Work gets only the strongest models. Routine Work moves up one level after a failed run.
+- Cloud bootstrap keys are gone: `tedix agent mint` is removed, and `tedix agent start` no longer enrolls an agent from `TEDIX_AGENT_KEY`. Enroll from a signed-in owner's terminal instead. Agents with a stored API key or their own machine identity keep working. `tedix agent status --json` reports `credentialKind` as `aih_m2m`, `api_key` or `session_only`.
+
+### Patch Changes
+
+- Thread-host runners keep one connection to the thread host and follow each run as it reports status, instead of starting a command for every read. A slow or briefly unreachable thread host no longer ends a run; the runner keeps retrying and gives up only after 10 minutes without an answer.
+- Runner policies can group thread-host routes by task difficulty. A runner tries healthy providers in the same group before moving up, and a failed run goes one group higher, with the earlier result passed to the next agent.
+- All runners for one Mac account share one limit on parallel runs (10 unless set in `~/.tedix/machine-admission/settings.json`), and new runs wait while memory is low. `tedix lane routing` shows the count, the limit and any reason for waiting.
+- Agents can report what blocks them, such as a person, an approval, other Work or a deploy, and they resume by themselves when that event happens.
+- The runner installs a checkout's Bun dependencies before every run, for every tool, so checks and local runs can type-check and test straight away.
+- A runner keeps its checkout when it loses contact and keeps its Attempt alive while a saved result waits to be settled. Extra fields in a result trigger a warning instead of a rejected result.
+- A Check can name the exact result version it judged. Its brief asks it to mark problems that already existed, refer to earlier findings by id, and look only at what changed after the first round.
+- `tedix work rules <id>` lists the organization's lessons from past incidents that apply to what the Work changed. Runner briefs ask agents and checks to apply them.
+- Direct Devin Work with no model set runs on SWE-2.1 High. Organization runner menus can offer free models by task difficulty and paid Devin-hosted ones.
+- With no saved runner policy, runners use the platform default; `tedix lane routing` and the runner log show which policy is in effect.
+- Runner enrollment asks for a fresh approval when the saved request has expired, was rejected or is missing, and links to it in Tedix OS.
+- Settled runs record their cost estimate when pricing and usage are known, and the routing mode with where it was set.
+- Runners keep watching thread-host runs whose IDs contain encoded characters until they finish.
+- Event push streams send the stored login, so Claude channels get notifications without falling back to polling. Pending Tedix OS answers reach their waiting sessions.
+- Runner credentials move off the older companion file. `tedix agent migrate-store` finishes the move once every runner is on 0.42.0.
+
 ## 0.41.3 (2026-12-01)
 
 ### Patch Changes
