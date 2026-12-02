@@ -242,6 +242,10 @@ function fixture({
 		}>,
 		// The output and result file each launch was given, in launch order.
 		turnFiles: [] as Array<{ output: string; result?: string }>,
+		// The native recovery marker each launch was handed, in launch order.
+		nativePending: [] as Array<string | undefined>,
+		// Each native turn saves a recovery marker and never reports it spent.
+		checkpointNative: false,
 		// Runs inside each agent turn, after it started and before it ends.
 		duringTurn: undefined as
 			| ((turn: {
@@ -747,6 +751,15 @@ function fixture({
 					: {}),
 			});
 			if (control.acpSessionId) deps!.bindAcpSession!(control.acpSessionId);
+			control.nativePending.push(deps?.nativeAgent?.pending?.marker);
+			if (control.checkpointNative)
+				deps!.nativeAgent!.checkpoint({
+					version: 1,
+					sessionId: deps!.sessionKey!,
+					cwd: "/fictional",
+					settings: {},
+					pending: { marker: `marker-${control.turns + 1}` },
+				});
 			deps?.onSpawn?.(control.spawnPid ?? 2_000_000_000);
 			control.onAgentEvent = deps?.onAgentEvent;
 			await control.duringTurn?.({
@@ -15899,6 +15912,7 @@ describe("watching and steering a run", () => {
 		const f = fixture();
 		f.items.splice(1);
 		f.control.uniqueAttempts = true;
+		f.control.checkpointNative = true;
 		f.deps.provision = (_source, destination) => {
 			mkdirSync(destination, { recursive: true });
 			return destination;
@@ -15935,6 +15949,8 @@ describe("watching and steering a run", () => {
 			),
 		).toHaveLength(1);
 		expect(f.briefs[1]).toContain("Also cover pricing.");
+		// The finished turn's marker must not replace the follow-up's brief.
+		expect(f.control.nativePending).toEqual([undefined, undefined]);
 		expect(f.control.stepCalls.flatMap((call) => call.applied)).toContain(
 			"message-1",
 		);

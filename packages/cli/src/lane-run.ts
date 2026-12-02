@@ -293,6 +293,8 @@ async function runLaneProcessWithReporter(
 			pending?: NonNullable<AgentSessionSnapshot["pending"]>;
 			checkpoint: (snapshot: AgentSessionSnapshot) => void;
 			onTurnStarted: () => void;
+			/** The turn's terminal result is in hand; its recovery marker is spent. */
+			onTerminal?: () => void;
 			onProviderRequest?: (request: CodexProviderRequest) => boolean;
 		};
 		canStart?: () => boolean;
@@ -1775,6 +1777,7 @@ async function runLaneProcessWithReporter(
 						},
 					},
 				});
+				deps.nativeAgent?.onTerminal?.();
 				exitCode = nativeTurn.event.status === "completed" ? 0 : 1;
 				if (exitCode === 0 && nativeAgent.structuredResult) {
 					if (!nativeTurn.message) exitCode = 1;

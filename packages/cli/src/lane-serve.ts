@@ -10076,9 +10076,14 @@ ${message.body}`,
 				receipt.quotaBefore = await readQuota();
 				receipt.quotaStartedAt = Date.now();
 			}
+			// A pending turn-end read means that native turn already ended; its
+			// marker must not stand in for the next follow-up's brief.
+			if (pendingTurnEnd) delete receipt.nativeAgentTurn;
 			this.save(path, receipt);
 			let resumeThreadHostTurn = adopted?.threadHostTurn;
-			let resumeNativeTurn = adopted?.nativeAgentTurn;
+			let resumeNativeTurn = pendingTurnEnd
+				? undefined
+				: adopted?.nativeAgentTurn;
 			const canStartTurn = () =>
 				!run.stop &&
 				!receipt.approvalWait &&
@@ -10265,6 +10270,11 @@ ${message.body}`,
 										this.save(path, receipt);
 									},
 									onTurnStarted,
+									onTerminal: () => {
+										resumeNativeTurn = undefined;
+										delete receipt.nativeAgentTurn;
+										this.save(path, receipt);
+									},
 									onProviderRequest: providerRequests
 										? (request) => {
 												const parsed = parseCodexProviderApprovalRequest(
