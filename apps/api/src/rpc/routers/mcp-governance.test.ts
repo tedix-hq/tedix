@@ -25,6 +25,11 @@ import { mcpGovernanceContractRouter } from "./mcp-governance";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const TEDI_ID = "00000000-0000-4000-8000-000000000002";
+const EMPTY_APPROVAL_POLICY = {
+	organizationId: ORG_ID,
+	revision: 0,
+	rules: [],
+};
 
 function createContext(input?: {
 	organizationAutonomy?: boolean | "opt-out";
@@ -36,11 +41,16 @@ function createContext(input?: {
 		definition: Record<string, unknown> | null;
 	};
 }): BaseContext {
+	const approvalPolicyQuery = {
+		leftJoin: () => approvalPolicyQuery,
+		limit: async () => [],
+	};
 	return {
 		authType: "service-binding",
 		db: {
 			select: () => ({
 				from: () => ({
+					leftJoin: () => approvalPolicyQuery,
 					where: () => ({
 						orderBy: () => ({
 							limit: async () =>
@@ -116,6 +126,7 @@ describe("MCP governance router — agent transport policy", () => {
 		await expect(
 			client.resolveAgentTransportPolicy({ organizationId: ORG_ID }),
 		).resolves.toEqual({
+			approvalPolicy: EMPTY_APPROVAL_POLICY,
 			requireExplicitApprovalPolicy: false,
 			platformAutonomy: false,
 		});
@@ -124,7 +135,10 @@ describe("MCP governance router — agent transport policy", () => {
 		});
 		await expect(
 			defaults.resolveAgentTransportPolicy({ organizationId: ORG_ID }),
-		).resolves.toEqual({ requireExplicitApprovalPolicy: false });
+		).resolves.toEqual({
+			approvalPolicy: EMPTY_APPROVAL_POLICY,
+			requireExplicitApprovalPolicy: false,
+		});
 	});
 	it("resolves an enabled rollout switch from the tedi's active policy pack", async () => {
 		const client = createRouterClient(mcpGovernanceContractRouter, {
@@ -152,7 +166,10 @@ describe("MCP governance router — agent transport policy", () => {
 				organizationId: ORG_ID,
 				tediId: TEDI_ID,
 			}),
-		).resolves.toEqual({ requireExplicitApprovalPolicy: true });
+		).resolves.toEqual({
+			approvalPolicy: EMPTY_APPROVAL_POLICY,
+			requireExplicitApprovalPolicy: true,
+		});
 	});
 
 	it.each([
@@ -200,7 +217,9 @@ describe("MCP governance router — agent transport policy", () => {
 				}),
 			).resolves.toEqual({
 				requireExplicitApprovalPolicy: false,
-				...(tedi ? {} : { platformAutonomy: false }),
+				...(tedi
+					? { approvalPolicy: EMPTY_APPROVAL_POLICY }
+					: { platformAutonomy: false }),
 			});
 		},
 	);

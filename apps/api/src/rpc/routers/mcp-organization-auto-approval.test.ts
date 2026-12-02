@@ -17,11 +17,19 @@ vi.mock("@tedix/db/queries/kernel-runtime-support", async (load) => ({
 import { mcpGovernanceContractRouter } from "./mcp-governance";
 
 function client() {
+	const approvalPolicyQuery = {
+		leftJoin: () => approvalPolicyQuery,
+		limit: async () => [],
+	};
 	return createRouterClient(mcpGovernanceContractRouter, {
 		context: {
 			authType: "service-binding",
 			organizationId: "org-1",
-			db: {},
+			db: {
+				select: () => ({
+					from: () => approvalPolicyQuery,
+				}),
+			} as unknown as BaseContext["db"],
 			env: { ENVIRONMENT: "production" },
 			headers: new Headers({ "X-Service-Binding": "true" }),
 			url: new URL("https://api.test/rpc"),
