@@ -95,6 +95,7 @@ import {
 	handOffRenewal,
 	openBrowser,
 	RENEWAL_HANDOFF_ENV,
+	RENEWAL_REJECTED_TOKEN_ENV,
 	TEDIX_OAUTH_CLIENT_ID,
 	WorkspaceOAuthProvider,
 } from "./oauth-provider";
@@ -279,7 +280,7 @@ export async function main() {
 				return;
 			}
 			process.stdout.write(
-				`${await renewStoredLogin(resolveWorkspaceName(options))}\n`,
+				`${await renewStoredLogin(resolveWorkspaceName(options), process.env[RENEWAL_REJECTED_TOKEN_ENV])}\n`,
 			);
 			return;
 		}

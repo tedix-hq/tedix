@@ -1739,6 +1739,93 @@ describe("Connect compact protocol organization routing", () => {
 		);
 		expect(response.status).toBe(403);
 	});
+
+	it.each([
+		["consent_obsolete", 401],
+		["provider_consent_missing", 401],
+		["client_not_registered", 403],
+		["client_not_allowed", 403],
+		["membership_missing", 403],
+		["scope_missing", 403],
+		["selection_mismatch", 403],
+		["provider_unavailable", 503],
+		["failed_binding", 503],
+	] as const)(
+		"returns the correct OAuth response for %s at /mcp",
+		async (reason, status) => {
+			const actual =
+				await vi.importActual<typeof import("./auth-helpers")>(
+					"./auth-helpers",
+				);
+			vi.mocked(resolveHumanMcpSelection).mockImplementationOnce(
+				actual.resolveHumanMcpSelection,
+			);
+			resolveGateway.mockResolvedValueOnce({
+				app: {
+					id: "connect",
+					slug: "connect",
+					name: "Tedix Connect",
+					organizationId: "hosting-org",
+				},
+				tools: [],
+				metadata: {
+					mcpConfig: {
+						codeMode: true,
+						multiOrgConsent: true,
+						authMode: "authenticated",
+						descopeResourceId: "connect-resource",
+					},
+				},
+			});
+			vi.mocked(validateAuth).mockResolvedValueOnce({
+				type: "oauth",
+				userId: "human",
+				organizationId: "hosting-org",
+				scopes: ["mcp:apps.read"],
+				payload: {
+					sub: "human",
+					exp: 4_000_000_000,
+					iss: "https://issuer.example",
+					azp: "verified-client",
+					aud: "https://connect.mcp.tedix.dev/mcp",
+					token_type: "access_token",
+					dci: "oauth-consent",
+					tedixConsentRevision: "00000000-0000-4000-8000-000000000001",
+					tedixSelectedOrganizations: ["org_tedix"],
+					scope: "mcp:apps.read",
+				},
+			});
+			const original = request("server/discover");
+			const headers = new Headers(original.headers);
+			headers.set("Authorization", "Bearer fixture");
+			const response = await worker.fetch(
+				new Request(original, { headers }),
+				createEnv({
+					ENVIRONMENT: "production",
+					DESCOPE_PROJECT_ID: "Pfixture",
+					MCP_URL: "https://mcp.tedix.dev",
+					API_SERVICE: {
+						fetch: vi.fn(async () => {
+							if (reason === "failed_binding") throw new Error("binding down");
+							return Response.json({
+								json: { allowed: false, organizations: [], reason },
+							});
+						}),
+					},
+				}),
+				ctx,
+			);
+			expect(response.status).toBe(status);
+			expect(response.headers.get("WWW-Authenticate")).toBe(
+				status === 401
+					? 'Bearer resource_metadata="https://connect.mcp.tedix.dev/.well-known/oauth-protected-resource", error="invalid_token"'
+					: null,
+			);
+			expect(response.headers.get("Retry-After")).toBe(
+				status === 503 ? "5" : null,
+			);
+		},
+	);
 });
 
 describe("credential-free local MCP resource boundary", () => {

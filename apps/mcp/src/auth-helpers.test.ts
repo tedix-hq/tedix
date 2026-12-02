@@ -301,6 +301,7 @@ describe("multi-organization MCP consent", () => {
 		});
 		const forbidden = humanMcpGrantFailureResponse(
 			replaced as Extract<typeof replaced, { ok: false }>,
+			"connect.mcp.tedix.dev",
 		);
 		expect(forbidden.status).toBe(403);
 		expect(await forbidden.json()).toMatchObject({
@@ -339,6 +340,7 @@ describe("multi-organization MCP consent", () => {
 		for (const result of [provider, caught]) {
 			const response = humanMcpGrantFailureResponse(
 				result as Extract<typeof result, { ok: false }>,
+				"connect.mcp.tedix.dev",
 			);
 			expect(response.status).toBe(503);
 			expect(response.headers.get("Retry-After")).toBe("5");

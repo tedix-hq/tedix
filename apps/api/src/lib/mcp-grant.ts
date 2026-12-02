@@ -64,8 +64,10 @@ export type HumanMcpGrantDecision =
 	| {
 			allowed: false;
 			reason:
-				| "consent_missing"
-				| "selection_replaced"
+				| "provider_consent_missing"
+				| "consent_obsolete"
+				| "selection_mismatch"
+				| "client_not_registered"
 				| "scope_missing"
 				| "membership_missing"
 				| "client_not_allowed"
@@ -288,6 +290,9 @@ export async function getHumanMcpConsentOptions(
 		supportedScopes: [...registered.supportedScopes],
 		existingScopes,
 		selectedTenantIds: active?.selectedTenantIds ?? [],
+		...(selection?.status === "revoked" && selection.appId === registered.appId
+			? { selectionRevoked: true as const }
+			: {}),
 	};
 }
 
@@ -471,7 +476,7 @@ function readGrantState<T>(label: string, read: () => Promise<T>): Promise<T> {
 interface ProviderGrantFacts {
 	supportedScopes: ReadonlySet<string>;
 	appId: string;
-	consentScopes: ReadonlySet<string>;
+	consentScopes: ReadonlySet<string> | null;
 	liveTenants: ReadonlySet<string>;
 	platformAdmin: boolean;
 }
@@ -637,7 +642,6 @@ async function verifyHumanMcpGrantStages(
 		sameCanonicalSet(current.selectedTenantIds, input.selectedTenantIds)
 			? current
 			: pending?.revision === input.consentRevision &&
-				  pending.expiresAt > new Date().toISOString() &&
 				  sameCanonicalSet(pending.selectedTenantIds, input.selectedTenantIds)
 				? pending
 				: null;
@@ -670,7 +674,8 @@ async function verifyHumanMcpGrantStages(
 		);
 		if ("denied" in loaded) return deny(loaded.denied);
 		facts = loaded.facts;
-		if (cacheable) providerFactsCache.set(factsKey, facts);
+		if (cacheable && facts.consentScopes)
+			providerFactsCache.set(factsKey, facts);
 	}
 	// Provider facts may be shared by requests with different tokens, so this
 	// request's own scopes are always judged against them here.
@@ -678,7 +683,8 @@ async function verifyHumanMcpGrantStages(
 	if (
 		effectiveScopes.some((scope) => !supportedScopes.has(scope)) ||
 		(effectiveScopes.includes("platform:admin") && !platformAdmin) ||
-		!effectiveScopes.every((scope) => consentScopes.has(scope))
+		(consentScopes &&
+			!effectiveScopes.every((scope) => consentScopes.has(scope)))
 	)
 		return deny("scope_missing");
 	const appId = facts.appId;
@@ -691,6 +697,7 @@ async function verifyHumanMcpGrantStages(
 		ledger,
 		appId,
 		liveTenants,
+		consentScopes !== null,
 		effectiveScopes,
 		ceiling,
 		mark,
@@ -793,41 +800,50 @@ async function loadProviderFacts(
 		const supported = scopeResult.value;
 		if (!supported || input.tokenScopes.some((scope) => !supported.has(scope)))
 			return deny("scope_missing");
-		if (
-			clientResult.status === "rejected" ||
-			userResult.status === "rejected" ||
-			consentResult.status === "rejected"
-		)
-			return deny("provider_unavailable");
-		const clients = clientResult.value;
-		const user = userResult.value;
-		const consents = consentResult.value;
-		const registered = clients.filter(
+		if (clientResult.status === "rejected") return deny("provider_unavailable");
+		const registered = clientResult.value.filter(
 			(client) =>
 				client.mcpServerId === input.mcpServerId &&
 				(client.clientId ?? client.client_id) === input.clientId &&
 				client.id &&
 				client.status === "verified",
 		);
-		if (registered.length !== 1) return deny("consent_missing");
+		if (registered.length !== 1) return deny("client_not_registered");
+		if (userResult.status === "rejected" || consentResult.status === "rejected")
+			return deny("provider_unavailable");
 		const appId = registered[0]!.id;
-		if (!user.ok || !consents.ok || !Array.isArray(consents.data)) {
+		const user = userResult.value;
+		const consents = consentResult.value;
+		if (
+			!user.ok ||
+			!user.data ||
+			!consents.ok ||
+			!Array.isArray(consents.data)
+		) {
 			return deny("provider_unavailable");
 		}
 		if (
 			input.tokenScopes.includes("platform:admin") &&
-			!user.data?.roleNames?.includes("platform-admin")
+			!user.data.roleNames?.includes("platform-admin")
 		)
 			return deny("scope_missing");
-		const consent = consents.data.find(
-			(record) =>
-				record.id === input.consentId &&
-				record.appId === appId &&
-				record.userId === input.descopeUserId,
+		const exactConsents = consents.data.filter(
+			(record) => record.id === input.consentId,
 		);
-		if (!consent) return deny("consent_missing");
-		const consentScopes = new Set(consent.scopes);
-		if (!input.tokenScopes.every((scope) => consentScopes.has(scope))) {
+		if (exactConsents.length > 1) return deny("provider_unavailable");
+		const consent = exactConsents[0];
+		if (
+			consent &&
+			(consent.appId !== appId || consent.userId !== input.descopeUserId)
+		)
+			return deny("selection_mismatch");
+		if (consent && !Array.isArray(consent.scopes))
+			return deny("provider_unavailable");
+		const consentScopes = consent ? new Set(consent.scopes) : null;
+		if (
+			consentScopes &&
+			!input.tokenScopes.every((scope) => consentScopes.has(scope))
+		) {
 			return deny("scope_missing");
 		}
 		return {
@@ -836,10 +852,9 @@ async function loadProviderFacts(
 				appId,
 				consentScopes,
 				liveTenants: new Set(
-					(user.data?.userTenants ?? []).map((tenant) => tenant.tenantId),
+					(user.data.userTenants ?? []).map((tenant) => tenant.tenantId),
 				),
-				platformAdmin:
-					user.data?.roleNames?.includes("platform-admin") === true,
+				platformAdmin: user.data.roleNames?.includes("platform-admin") === true,
 			},
 		};
 	} catch {
@@ -861,6 +876,7 @@ async function judgeLedger(
 	},
 	appId: string,
 	liveTenants: ReadonlySet<string>,
+	hasProviderConsent: boolean,
 	effectiveScopes: string[],
 	ceiling: readonly string[] | null,
 	mark: (stage: string) => void,
@@ -887,18 +903,21 @@ async function judgeLedger(
 	) =>
 		matchesIdentity(grant) &&
 		sameCanonicalSet(grant!.approvedScopes, approvedScopes);
-	const pending = matchesActive(ledger.current) ? null : ledger.pending;
+	const active = matchesActive(ledger.current);
+	const pending = active ? null : ledger.pending;
 	if (
-		!matchesActive(ledger.current) &&
-		(!pending ||
-			pending.revision !== input.consentRevision ||
-			pending.appId !== appId ||
-			pending.expiresAt <= new Date().toISOString() ||
-			!sameCanonicalSet(pending.selectedTenantIds, input.selectedTenantIds) ||
-			!sameCanonicalSet(pending.approvedScopes, approvedScopes))
-	) {
-		return deny("selection_replaced");
-	}
+		!active &&
+		(ledger.current ||
+			(pending &&
+				(pending.revision !== input.consentRevision ||
+					pending.appId !== appId ||
+					!sameCanonicalSet(
+						pending.selectedTenantIds,
+						input.selectedTenantIds,
+					) ||
+					!sameCanonicalSet(pending.approvedScopes, approvedScopes))))
+	)
+		return deny("selection_mismatch");
 
 	mark("selection");
 	if (!input.selectedTenantIds.every((id) => liveTenants.has(id))) {
@@ -941,6 +960,11 @@ async function judgeLedger(
 	if (organizations.length === 0) {
 		return deny("membership_missing");
 	}
+	// A policy denial must never become an OAuth prompt, even if this token's
+	// provider consent or exact ledger revision also no longer exists.
+	if (!hasProviderConsent) return deny("provider_consent_missing");
+	if (!active && (!pending || pending.expiresAt <= new Date().toISOString()))
+		return deny("consent_obsolete");
 	// Activating a new approval writes, and so needs the primary.
 	if (pending && fromReplica) return deny("provider_unavailable");
 	let finalized: Awaited<ReturnType<typeof getMcpConsentGrant>> = null;
@@ -964,9 +988,8 @@ async function judgeLedger(
 				ledger.touchDue && !pending && !fromReplica,
 			),
 		);
-		if (!matchesActive(finalized)) {
-			return deny("selection_replaced");
-		}
+		if (!finalized) return deny("consent_obsolete");
+		if (!matchesActive(finalized)) return deny("selection_mismatch");
 	} catch {
 		return deny("provider_unavailable");
 	}

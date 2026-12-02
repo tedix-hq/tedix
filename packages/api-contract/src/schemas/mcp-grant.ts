@@ -40,6 +40,7 @@ export const HumanMcpConsentOptionsSchema = z.strictObject({
 	supportedScopes: z.array(z.string()),
 	existingScopes: z.array(z.string()),
 	selectedTenantIds: z.array(z.string()),
+	selectionRevoked: z.literal(true).optional(),
 });
 
 export const HumanMcpConsentRevisionSchema = z.strictObject({
@@ -172,7 +173,11 @@ export const VerifyHumanMcpGrantResultSchema = z.strictObject({
 	reason: z.enum([
 		"active",
 		"consent_missing",
+		"provider_consent_missing",
+		"consent_obsolete",
 		"selection_replaced",
+		"selection_mismatch",
+		"client_not_registered",
 		"scope_missing",
 		"membership_missing",
 		"client_not_allowed",

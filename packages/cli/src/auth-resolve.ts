@@ -96,6 +96,7 @@ export async function resolveStoredLoginAuth(
 		credential?: ReturnType<typeof readWorkspaceCredentials>;
 		consentPrompt?: boolean;
 		refreshSession?: typeof renewStoredSession;
+		rejectedTokenHash?: string;
 		verifyAccess?: (
 			credential: NonNullable<ReturnType<typeof readWorkspaceCredentials>>,
 		) => Promise<LoginVerification>;
@@ -153,10 +154,15 @@ export async function resolveStoredLoginAuth(
 	// `workspace` lets renewal re-read the freshest refresh token from disk: they
 	// rotate, and presenting one a sibling process already superseded is what
 	// invalidates the whole family.
-	if (sessionNeedsRefresh(cred)) {
+	if (sessionNeedsRefresh(cred, undefined, options.rejectedTokenHash)) {
 		const outcome = await (options.refreshSession ?? renewStoredSession)(
 			oauthProvider,
-			{ workspace },
+			{
+				workspace,
+				...(options.rejectedTokenHash && {
+					rejectedTokenHash: options.rejectedTokenHash,
+				}),
+			},
 		);
 		// `not-needed` is a SUCCESS: a sibling process held the renewal lock and
 		// completed it, so the credential on disk is already fresh and this
@@ -247,9 +253,11 @@ export async function resolveStoredLoginAuth(
 /** `tedix auth renew`: the detached renewer behind renewStoredSession. */
 export async function renewStoredLogin(
 	workspace: string,
+	rejectedTokenHash?: string,
 ): Promise<SessionRefreshOutcome> {
 	let outcome: SessionRefreshOutcome = "not-needed";
 	const { auth } = await resolveStoredLoginAuth(workspace, {
+		rejectedTokenHash,
 		refreshSession: async (provider, options) =>
 			(outcome = await refreshStoredSession(provider, options)),
 	});

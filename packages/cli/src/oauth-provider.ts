@@ -20,6 +20,7 @@ import {
 import { decodeUnverifiedJwtClaims } from "@tedix/auth/web";
 import { laneCommand } from "./lane-command";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -792,8 +793,15 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 	 * a transport can retry an expired-token failure without importing the
 	 * concrete provider (see TedixHomeClient.callTool).
 	 */
-	async refreshSession(): Promise<SessionRefreshOutcome> {
-		return renewStoredSession(this, { workspace: this.#options.workspace });
+	async refreshSession(
+		rejectedAccessToken?: string,
+	): Promise<SessionRefreshOutcome> {
+		return renewStoredSession(this, {
+			workspace: this.#options.workspace,
+			rejectedTokenHash: rejectedAccessToken
+				? accessTokenHash(rejectedAccessToken)
+				: undefined,
+		});
 	}
 
 	credential(): WorkspaceCredential {
@@ -887,6 +895,10 @@ export async function beginSdkOAuthLogin(
  */
 export const SESSION_REFRESH_SKEW_SECONDS = 120;
 
+function accessTokenHash(token: string): string {
+	return createHash("sha256").update(token).digest("hex");
+}
+
 /** Whether a stored session is expired or close enough that it should be renewed first. */
 export function sessionNeedsRefresh(
 	credential: Pick<
@@ -897,10 +909,17 @@ export function sessionNeedsRefresh(
 		| "oauthRefreshPending"
 	>,
 	nowSeconds: number = Math.floor(Date.now() / 1000),
+	rejectedTokenHash?: string,
 ): boolean {
 	if (credential.oauthRefreshInvalidated || credential.oauthRefreshPending)
 		return true;
 	if (!credential.oauthTokens?.refresh_token) return false;
+	if (
+		rejectedTokenHash &&
+		credential.oauthTokens.access_token &&
+		accessTokenHash(credential.oauthTokens.access_token) === rejectedTokenHash
+	)
+		return true;
 	// A missing/zero expiry is unknown, not fresh — renew rather than gamble.
 	if (!credential.accessTokenExpiresAtSeconds) return true;
 	return (
@@ -1001,6 +1020,7 @@ export async function refreshStoredSession(
 		fetchFn?: FetchLike;
 		timeoutMs?: number;
 		workspace?: string;
+		rejectedTokenHash?: string;
 		isDarkWake?: () => boolean | Promise<boolean>;
 	} = {},
 ): Promise<SessionRefreshOutcome> {
@@ -1052,7 +1072,8 @@ export async function refreshStoredSession(
 			if (!stored) return finish("unavailable");
 			if (stored.oauthRefreshInvalidated) return finish("invalidated");
 			if (stored.oauthRefreshPending) return finish("uncertain");
-			if (!sessionNeedsRefresh(stored)) return finish("not-needed");
+			if (!sessionNeedsRefresh(stored, undefined, options.rejectedTokenHash))
+				return finish("not-needed");
 		}
 		const tokens = provider.tokens();
 		const refreshToken = tokens?.refresh_token;
@@ -1393,6 +1414,7 @@ const SESSION_REFRESH_OUTCOMES = new Set<string>([
 
 /** Marks the `auth renew` process that only hands the renewer to launchd. */
 export const RENEWAL_HANDOFF_ENV = "TEDIX_RENEWAL_HANDOFF";
+export const RENEWAL_REJECTED_TOKEN_ENV = "TEDIX_RENEWAL_REJECTED_TOKEN_HASH";
 
 /**
  * Start the real `auth renew` in its own process group and return, so this
@@ -1438,11 +1460,12 @@ export async function renewStoredSession(
 		workspace?: string;
 		command?: [string, string[]];
 		waitMs?: number;
+		rejectedTokenHash?: string;
 	} = {},
 ): Promise<SessionRefreshOutcome> {
 	const workspace = options.workspace ?? provider.workspace;
-	if (!workspace) return refreshStoredSession(provider);
-	const stored = readWorkspaceCredentials(workspace);
+	if (!workspace) return refreshStoredSession(provider, options);
+	let stored = readWorkspaceCredentials(workspace);
 	provider.reloadCredential(stored ?? undefined);
 	if (!stored) return "unavailable";
 	if (stored.oauthRefreshInvalidated) return "invalidated";
@@ -1452,17 +1475,17 @@ export async function renewStoredSession(
 		const lock = await acquireCredentialLock(workspace);
 		if (!lock) return "failed";
 		try {
-			const current = readWorkspaceCredentials(workspace);
-			provider.reloadCredential(current ?? undefined);
-			if (!current) return "unavailable";
-			if (current.oauthRefreshInvalidated) return "invalidated";
-			if (current.oauthRefreshPending) return "uncertain";
-			if (!sessionNeedsRefresh(current)) return "not-needed";
+			stored = readWorkspaceCredentials(workspace);
+			provider.reloadCredential(stored ?? undefined);
+			if (!stored) return "unavailable";
+			if (stored.oauthRefreshInvalidated) return "invalidated";
+			if (stored.oauthRefreshPending) return "uncertain";
 		} finally {
 			lock.release();
 		}
 	}
-	if (!sessionNeedsRefresh(stored)) return "not-needed";
+	if (!sessionNeedsRefresh(stored, undefined, options.rejectedTokenHash))
+		return "not-needed";
 	const [command, prefix] = options.command ?? selfCommand();
 	const windows = process.platform === "win32";
 	const child = spawn(
@@ -1473,6 +1496,7 @@ export async function renewStoredSession(
 			stdio: ["ignore", "pipe", "pipe"],
 			env: {
 				...process.env,
+				[RENEWAL_REJECTED_TOKEN_ENV]: options.rejectedTokenHash ?? "",
 				...(windows ? {} : { [RENEWAL_HANDOFF_ENV]: "1" }),
 				TEDIX_RENEWAL_CALLER: [
 					process.pid,

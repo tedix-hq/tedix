@@ -10,6 +10,7 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	consentForm,
+	defaultConsentOrganizationIds,
 	firstConsentOrganizationIds,
 	selectedConsentPermissions,
 	advanceInboundConsentFlow,
@@ -34,6 +35,31 @@ import {
 import { normalizeConsentPermissions } from "@/shared/consent-permissions";
 
 describe("inbound consent BYOS contract", () => {
+	it("preserves eligible approvals without restoring lost or revoked organizations", () => {
+		const approved = { selectedTenantIds: ["old", "kept", "also-kept"] };
+		const eligible = [{ id: "new" }, { id: "kept" }, { id: "also-kept" }];
+		expect(defaultConsentOrganizationIds(approved, eligible, "new")).toEqual([
+			"kept",
+			"also-kept",
+		]);
+		expect(
+			defaultConsentOrganizationIds(approved, [{ id: "new" }], "new"),
+		).toEqual([]);
+		expect(
+			defaultConsentOrganizationIds(
+				{ selectedTenantIds: [], selectionRevoked: true },
+				[{ id: "old" }],
+				"old",
+			),
+		).toEqual([]);
+		expect(
+			defaultConsentOrganizationIds(
+				{ selectedTenantIds: [] },
+				[{ id: "new" }],
+				"new",
+			),
+		).toEqual(["new"]);
+	});
 	it("pins the live Descope screen and interaction identifiers", () => {
 		expect([...INBOUND_CONSENT_SCREEN_NAMES]).toEqual([
 			"Consent Screen - Verified App",

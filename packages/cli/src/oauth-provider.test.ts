@@ -1,7 +1,11 @@
 import * as credentialLocks from "./credential-lock";
 import { isolateRenewalTests } from "./renewal-test-env";
 import { describe, expect, spyOn, test } from "bun:test";
-import { auth } from "@modelcontextprotocol/client";
+import {
+	auth,
+	StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { createHash } from "node:crypto";
 import { TedixHomeClient } from "./home-client";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -929,6 +933,151 @@ describe("WorkspaceOAuthProvider", () => {
 	);
 
 	test.each([
+		"good refresh",
+		"obsolete refresh",
+		"exhausted refresh",
+		"policy",
+		"outage",
+	] as const)(
+		"bounds OAuth recovery in the CLI and MCP SDK: %s",
+		async (scenario) => {
+			const obsolete = jwt({
+				sub: "user-1",
+				dct: "org_acme",
+				tedixConsentRevision: "old",
+				iat: 1,
+			});
+			const renewed = jwt({
+				sub: "user-1",
+				dct: "org_acme",
+				tedixConsentRevision: scenario === "good refresh" ? "current" : "old",
+				iat: 2,
+			});
+			const approved = jwt({
+				sub: "user-1",
+				dct: "org_acme",
+				tedixConsentRevision: "new-approval",
+				iat: 3,
+			});
+			for (const clientKind of ["cli", "sdk"] as const) {
+				let approvals = 0;
+				let exchanges = 0;
+				let rejectedRequests = 0;
+				const provider = new WorkspaceOAuthProvider({
+					mcpUrl: MCP_URL,
+					loadStored: false,
+					staticClientId: TEDIX_OAUTH_CLIENT_ID,
+					captureCallback: async () => {
+						approvals++;
+						if (scenario !== "obsolete refresh")
+							throw new Error("unexpected OAuth prompt");
+						return new URLSearchParams({ code: "new-approval" });
+					},
+				});
+				await provider.saveTokens({
+					access_token: obsolete,
+					refresh_token: "refresh",
+					token_type: "Bearer",
+				});
+				provider.refreshSession = async (rejectedToken) => {
+					expect(rejectedToken).toBe(obsolete);
+					exchanges++;
+					if (scenario === "exhausted refresh") return "unavailable";
+					await provider.saveTokens({
+						access_token: renewed,
+						refresh_token: "rotated",
+						token_type: "Bearer",
+					});
+					return "refreshed";
+				};
+				const fetcher = async (
+					_input: string | URL | Request,
+					init?: RequestInit,
+				) => {
+					const token = new Headers(init?.headers).get("Authorization");
+					if (
+						token !== `Bearer ${approved}` &&
+						!(scenario === "good refresh" && token === `Bearer ${renewed}`)
+					) {
+						rejectedRequests++;
+						if (scenario === "policy")
+							return new Response(null, { status: 403 });
+						if (scenario === "outage")
+							return new Response(null, {
+								status: 503,
+								headers: { "Retry-After": "5" },
+							});
+						return new Response(null, {
+							status: 401,
+							headers: {
+								"WWW-Authenticate": `Bearer resource_metadata="${RESOURCE_METADATA}", error="invalid_token"`,
+							},
+						});
+					}
+					const request = JSON.parse(String(init?.body));
+					return Response.json({
+						jsonrpc: "2.0",
+						id: request.id,
+						result:
+							request.method === "server/discover"
+								? { supportedVersions: ["2026-07-28"] }
+								: { structuredContent: { ok: true } },
+					});
+				};
+				const cli =
+					clientKind === "cli"
+						? new TedixHomeClient({
+								fetch: fetcher,
+								headers: {},
+								oauthProvider: provider,
+								url: MCP_URL,
+							})
+						: null;
+				const sdk = cli
+					? null
+					: new StreamableHTTPClientTransport(new URL(MCP_URL), {
+							fetch: fetcher,
+							// A headless SDK host supplies the refresh-only AuthProvider.
+							authProvider: {
+								token: async () => provider.tokens()?.access_token,
+								onUnauthorized: async () => {
+									if ((await provider.refreshSession(obsolete)) !== "refreshed")
+										throw new Error("headless refresh exhausted");
+								},
+							},
+						});
+				const call = () =>
+					cli
+						? cli.callTool("probe", {}, { retryable: false })
+						: sdk!.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+				try {
+					await sdk?.start();
+					if (scenario === "good refresh") await call();
+					else await expect(call()).rejects.toThrow();
+					expect(exchanges).toBe(
+						scenario === "policy" || scenario === "outage" ? 0 : 1,
+					);
+					expect(rejectedRequests).toBe(
+						scenario === "obsolete refresh" ? 2 : 1,
+					);
+					expect(approvals).toBe(0);
+					if (scenario === "obsolete refresh") {
+						await beginSdkOAuthLogin(provider, MCP_URL, {
+							fetchFn: oauthFetch(approved),
+						});
+						await call();
+						expect(approvals).toBe(1);
+						expect(exchanges).toBe(1);
+					}
+				} finally {
+					await cli?.close();
+					await sdk?.close();
+				}
+			}
+		},
+	);
+
+	test.each([
 		undefined,
 		"",
 		"mcp:apps.read",
@@ -1411,6 +1560,9 @@ describe("proactive session refresh", () => {
 					fetchFn,
 					workspace: "tedix",
 					isDarkWake: () => false,
+					rejectedTokenHash: createHash("sha256")
+						.update("stale-access")
+						.digest("hex"),
 				}),
 			).toBe("not-needed");
 			// The decisive assertion: no token request was made at all.
@@ -1466,6 +1618,59 @@ describe("proactive session refresh", () => {
 			if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
 			else process.env.TEDIX_CONFIG_DIR = previous;
 		}
+	});
+
+	test("an exact rejected token bypasses the expiry skew under the renewal lock", async () => {
+		const credential = {
+			loginId: "user-1",
+			mcpUrl: MCP_URL,
+			oauthResourceUrl: MCP_URL,
+			accessTokenExpiresAtSeconds: Math.floor(Date.now() / 1000) + 600,
+			oauthTokens: {
+				access_token: "rejected",
+				refresh_token: "refresh",
+				token_type: "Bearer",
+				scope: "mcp:apps.read",
+			},
+			oauthClientInformation: { client_id: TEDIX_OAUTH_CLIENT_ID },
+			oauthDiscoveryState: {
+				authorizationServerUrl: ISSUER,
+				authorizationServerMetadata: {
+					issuer: ISSUER,
+					authorization_endpoint: `${ISSUER}/authorize`,
+					token_endpoint: `${ISSUER}/token`,
+					response_types_supported: ["code"],
+				},
+			},
+		};
+		writeWorkspaceCredentials("recovery", credential);
+		const provider = new WorkspaceOAuthProvider({
+			mcpUrl: MCP_URL,
+			workspace: "recovery",
+			credential,
+		});
+		let exchanges = 0;
+		const renewed = jwt({ sub: "user-1", dct: "org_acme" });
+		const exchange = oauthFetch(renewed);
+		const options = {
+			rejectedTokenHash: createHash("sha256").update("rejected").digest("hex"),
+			isDarkWake: () => false,
+			fetchFn: async (input: string | URL | Request, init?: RequestInit) => {
+				if (String(input) === `${ISSUER}/token`) {
+					exchanges++;
+					expect((init?.body as URLSearchParams).get("grant_type")).toBe(
+						"refresh_token",
+					);
+				}
+				return exchange(input);
+			},
+		};
+		expect(sessionNeedsRefresh(credential)).toBe(false);
+		expect(await refreshStoredSession(provider, options)).toBe("refreshed");
+		expect(
+			readWorkspaceCredentials("recovery")?.oauthTokens?.access_token,
+		).toBe(renewed);
+		expect(exchanges).toBe(1);
 	});
 
 	test("lock timeout fails closed and diagnostics never include raw provider errors", async () => {

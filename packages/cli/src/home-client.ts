@@ -167,7 +167,9 @@ export interface TedixHomeClientOptions {
 		 * WorkspaceOAuthProvider so the transport keeps no dependency on the
 		 * concrete credential store.
 		 */
-		refreshSession?: () => Promise<SessionRefreshOutcome>;
+		refreshSession?: (
+			rejectedAccessToken?: string,
+		) => Promise<SessionRefreshOutcome>;
 		authorizeScopeChallenge?: (requiredScope: string) => Promise<void>;
 	};
 	timeoutMs?: number;
@@ -334,6 +336,7 @@ export class TedixHomeClient {
 		);
 		this.#discoveryCache = options.discoveryCache;
 		this.#oauthProvider = options.oauthProvider;
+		const rejectedTokens = new WeakMap<Response, string>();
 		this.#transport = options.oauthProvider
 			? new StreamableHTTPClientTransport(new URL(this.#options.url), {
 					authProvider: {
@@ -345,8 +348,13 @@ export class TedixHomeClient {
 							await this.#runOAuthTransaction(async () => {
 								const provider = options.oauthProvider!;
 								const tokens = await provider.tokens();
+								const challenge = extractWWWAuthenticateParams(response);
 								if (tokens?.refresh_token && provider.refreshSession) {
-									const outcome = await provider.refreshSession();
+									const outcome = await provider.refreshSession(
+										challenge.error === "invalid_token"
+											? rejectedTokens.get(response)
+											: undefined,
+									);
 									if (outcome === "refreshed" || outcome === "not-needed")
 										return;
 									throw new Error(
@@ -355,7 +363,10 @@ export class TedixHomeClient {
 											: `Stored session could not be refreshed (${outcome}). Run \`tedix login\` to re-authenticate, then resume the existing run.`,
 									);
 								}
-								const challenge = extractWWWAuthenticateParams(response);
+								if (challenge.error === "invalid_token")
+									throw new Error(
+										"Access token rejected. Run `tedix login` to reconnect.",
+									);
 								const authOptions = { serverUrl, fetchFn, ...challenge };
 								if (!provider.authorizeInteractive)
 									throw new Error("OAuth interactive handler is unavailable");
@@ -389,10 +400,19 @@ export class TedixHomeClient {
 							}
 							scope = candidates?.values().next().value;
 						}
-						if (!scope) return this.#fetch(url, init);
-						return scope.receive(
-							this.#fetch(url, { ...init, signal: scope.signal }),
-						);
+						const response = await (scope
+							? scope.receive(
+									this.#fetch(url, { ...init, signal: scope.signal }),
+								)
+							: this.#fetch(url, init));
+						if (response.status === 401) {
+							const authorization = new Headers(init?.headers).get(
+								"Authorization",
+							);
+							if (authorization?.startsWith("Bearer "))
+								rejectedTokens.set(response, authorization.slice(7));
+						}
+						return response;
 					},
 					onInsufficientScope: "throw",
 				})

@@ -314,7 +314,10 @@ describe("verifyHumanMcpGrant", () => {
 				clientId: input.clientId,
 			},
 		);
-		mocks.getMcpConsentSelection.mockResolvedValue({ status: "revoked" });
+		mocks.getMcpConsentSelection.mockResolvedValue({
+			status: "revoked",
+			appId: "app-1",
+		});
 		expect(
 			await getHumanMcpConsentOptions(
 				{} as never,
@@ -325,6 +328,7 @@ describe("verifyHumanMcpGrant", () => {
 		).toMatchObject({
 			existingScopes: [],
 			selectedTenantIds: [],
+			selectionRevoked: true,
 		});
 		mocks.searchDescopeMcpServerClients.mockResolvedValue([]);
 		expect(
@@ -385,6 +389,7 @@ describe("verifyHumanMcpGrant", () => {
 		expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
 			allowed: true,
 			reason: "active",
+			allowedTools: null,
 			organizations: expected,
 		});
 		mocks.getOrganizationAggregatorGateways.mockResolvedValue(
@@ -393,6 +398,7 @@ describe("verifyHumanMcpGrant", () => {
 		expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
 			allowed: true,
 			reason: "active",
+			allowedTools: null,
 			organizations: [expected[1]],
 		});
 		mocks.getOrganizationAggregatorGateways.mockResolvedValue(new Map());
@@ -427,6 +433,7 @@ describe("verifyHumanMcpGrant", () => {
 			expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
 				allowed: true,
 				reason: "active",
+				allowedTools: null,
 				organizations: [
 					{
 						organizationId: orgIds[0],
@@ -567,7 +574,7 @@ describe("verifyHumanMcpGrant", () => {
 				...input,
 				tokenScopes: scopes,
 			}),
-		).toMatchObject({ allowed: false, reason: "selection_replaced" });
+		).toMatchObject({ allowed: false, reason: "selection_mismatch" });
 	});
 
 	describe("pending consent scope ceilings", () => {
@@ -710,7 +717,7 @@ describe("verifyHumanMcpGrant", () => {
 			const { supportsConsentScopeCeiling: _support, ...oldRequest } = request;
 			expect(
 				await verifyHumanMcpGrant({} as never, env, oldRequest),
-			).toMatchObject({ allowed: false, reason: "selection_replaced" });
+			).toMatchObject({ allowed: false, reason: "selection_mismatch" });
 			expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
 		});
 
@@ -783,7 +790,7 @@ describe("verifyHumanMcpGrant", () => {
 			const { verifyHumanMcpGrant } = await import("./mcp-grant");
 			expect(
 				await verifyHumanMcpGrant({} as never, env, request),
-			).toMatchObject({ allowed: false, reason: "selection_replaced" });
+			).toMatchObject({ allowed: false, reason: "consent_obsolete" });
 			expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
 		});
 
@@ -851,7 +858,13 @@ describe("verifyHumanMcpGrant", () => {
 						: {}),
 					supportsConsentScopeCeiling: true,
 				}),
-			).toMatchObject({ allowed: false, reason: "selection_replaced" });
+			).toMatchObject({
+				allowed: false,
+				reason:
+					failure === "revision" || failure === "revoke"
+						? "consent_obsolete"
+						: "selection_mismatch",
+			});
 		},
 	);
 
@@ -1053,7 +1066,7 @@ describe("verifyHumanMcpGrant", () => {
 		try {
 			expect(await verifyHumanMcpGrant({} as never, env, input)).toMatchObject({
 				allowed: false,
-				reason: "consent_missing",
+				reason: "provider_consent_missing",
 			});
 		} finally {
 			clock.mockRestore();
@@ -1111,7 +1124,7 @@ describe("verifyHumanMcpGrant", () => {
 		});
 		expect(await verifyHumanMcpGrant({} as never, env, input)).toMatchObject({
 			allowed: false,
-			reason: "selection_replaced",
+			reason: "consent_obsolete",
 		});
 		expect(mocks.loadByUserId).toHaveBeenCalledTimes(1);
 	});
@@ -1138,7 +1151,7 @@ describe("verifyHumanMcpGrant", () => {
 		mocks.searchConsents.mockResolvedValueOnce({ ok: true, data: [] });
 		expect(await verifyHumanMcpGrant({} as never, env, input)).toMatchObject({
 			allowed: false,
-			reason: "consent_missing",
+			reason: "provider_consent_missing",
 		});
 		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
 			true,
@@ -1484,7 +1497,7 @@ describe("verifyHumanMcpGrant", () => {
 				...input,
 				selectedTenantIds: [tenantIds[0]!],
 			}),
-		).toMatchObject({ allowed: false, reason: "consent_missing" });
+		).toMatchObject({ allowed: false, reason: "provider_consent_missing" });
 	});
 	it("rejects a resource whose configured resource id differs from the edge", async () => {
 		mocks.getMcpConsentResource.mockResolvedValue({
@@ -1627,6 +1640,7 @@ describe("verifyHumanMcpGrant", () => {
 			{
 				allowed: true,
 				reason: "active",
+				allowedTools: null,
 				organizations: [
 					{
 						organizationId: orgIds[0],
@@ -1922,7 +1936,10 @@ describe("verifyHumanMcpGrant", () => {
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
 		await expect(
 			verifyHumanMcpGrant({} as never, env, input),
-		).resolves.toMatchObject({ allowed: false, reason: "consent_missing" });
+		).resolves.toMatchObject({
+			allowed: false,
+			reason: "client_not_registered",
+		});
 		expect(mocks.searchConsents).toHaveBeenCalledWith({
 			userId: input.descopeUserId,
 			consentId: input.consentId,
@@ -1944,7 +1961,7 @@ describe("verifyHumanMcpGrant", () => {
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
 		await expect(
 			verifyHumanMcpGrant({} as never, env, input),
-		).resolves.toMatchObject({ allowed: false, reason: "consent_missing" });
+		).resolves.toMatchObject({ allowed: false, reason: "selection_mismatch" });
 	});
 
 	it("rejects the same unexpired token after its consent is revoked", async () => {
@@ -1953,10 +1970,22 @@ describe("verifyHumanMcpGrant", () => {
 		await expect(verifyHumanMcpGrant({} as never, env, input)).resolves.toEqual(
 			{
 				allowed: false,
-				reason: "consent_missing",
+				reason: "provider_consent_missing",
 				organizations: [],
 			},
 		);
+	});
+
+	it("does not suggest OAuth recovery when provider consent is missing and membership is denied", async () => {
+		mocks.searchConsents.mockResolvedValue({ ok: true, data: [] });
+		mocks.getMemberByUserId.mockResolvedValue({ status: "inactive" });
+		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		await expect(
+			verifyHumanMcpGrant({} as never, env, input),
+		).resolves.toMatchObject({
+			allowed: false,
+			reason: "membership_missing",
+		});
 	});
 
 	it("rejects an older two-organization token after a one-organization replacement", async () => {
@@ -1971,7 +2000,7 @@ describe("verifyHumanMcpGrant", () => {
 		await expect(verifyHumanMcpGrant({} as never, env, input)).resolves.toEqual(
 			{
 				allowed: false,
-				reason: "selection_replaced",
+				reason: "consent_obsolete",
 				organizations: [],
 			},
 		);
@@ -2020,14 +2049,14 @@ describe("verifyHumanMcpGrant", () => {
 				...second,
 				selectedTenantIds: tenantIds,
 			}),
-		).resolves.toMatchObject({ allowed: false, reason: "selection_replaced" });
+		).resolves.toMatchObject({ allowed: false, reason: "selection_mismatch" });
 		grants.clear();
 		for (const token of [input, second])
 			await expect(
 				verifyHumanMcpGrant({} as never, env, token),
 			).resolves.toMatchObject({
 				allowed: false,
-				reason: "selection_replaced",
+				reason: "consent_obsolete",
 			});
 		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
 	});
@@ -2079,6 +2108,7 @@ describe("verifyHumanMcpGrant", () => {
 				expiresAt: expect.any(String),
 				selectedTenantIds: [...tenantIds].sort(),
 				approvedScopes: ["mcp:apps.read", "mcp:work.read"],
+				selectedTools: null,
 			},
 		);
 		await expect(
@@ -2744,7 +2774,7 @@ describe("explicit human platform administration", () => {
 				...input,
 				tokenScopes: ["platform:admin"],
 			}),
-		).resolves.toMatchObject({ allowed: false, reason: "selection_replaced" });
+		).resolves.toMatchObject({ allowed: false, reason: "consent_obsolete" });
 	});
 
 	it("allows a fresh project platform admin's explicit grant, and rejects it immediately after role removal", async () => {

@@ -378,6 +378,23 @@ export function firstConsentOrganizationIds(
 	return organizations.slice(0, 10).map((organization) => organization.id);
 }
 
+export function defaultConsentOrganizationIds(
+	options: { selectedTenantIds: string[]; selectionRevoked?: true },
+	eligible: readonly { id: string }[],
+	preferredTenant?: string,
+): string[] {
+	if (options.selectionRevoked) return [];
+	if (options.selectedTenantIds.length)
+		return options.selectedTenantIds.filter((id) =>
+			eligible.some((organization) => organization.id === id),
+		);
+	if (preferredTenant)
+		return eligible.some(({ id }) => id === preferredTenant)
+			? [preferredTenant]
+			: [];
+	return eligible.length === 1 ? [eligible[0]!.id] : [];
+}
+
 /** Platform authority is separate from ordinary permission presets. */
 export function selectedConsentPermissions(
 	offered: readonly ConsentPermission[],
@@ -530,6 +547,7 @@ function GroupedConsentScreen({
 		supportedScopes: string[];
 		existingScopes: string[];
 		selectedTenantIds: string[];
+		selectionRevoked?: true;
 	} | null>(null);
 	const [optionsError, setOptionsError] = useState(false);
 	const [optionsReload, setOptionsReload] = useState(0);
@@ -766,22 +784,13 @@ function GroupedConsentScreen({
 			.then((tenants) => {
 				if (!active) return;
 				setOrganizations(tenants.map(({ id, name }) => ({ id, name })));
-				// Defaults are hints, checked against the caller's eligible memberships.
-				if (consentOptions?.selectedTenantIds.length) {
-					setSelectedTenantIds(
-						consentOptions.selectedTenantIds.filter((id) =>
-							tenants.some((organization) => organization.id === id),
-						),
-					);
-				} else {
-					const preferredTenant = tenant ?? sessionTenant;
-					if (preferredTenant) {
-						if (tenants.some(({ id }) => id === preferredTenant))
-							setSelectedTenantIds([preferredTenant]);
-					} else if (tenants.length === 1) {
-						setSelectedTenantIds([tenants[0]!.id]);
-					}
-				}
+				setSelectedTenantIds(
+					defaultConsentOrganizationIds(
+						consentOptions,
+						tenants,
+						tenant ?? sessionTenant,
+					),
+				);
 				setOrganizationsError(false);
 				setOrganizationsLoading(false);
 			})

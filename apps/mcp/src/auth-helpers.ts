@@ -127,13 +127,11 @@ export interface MultiOrgMcpSelection {
 }
 
 /**
- * Why a human MCP selection was not accepted. `unavailable` means the grant
- * could not be checked (provider or API outage) and the caller should retry;
- * otherwise the token or its grant is not valid and the client must reconnect.
+ * The OAuth challenge is reserved for a confirmed unusable credential.
  */
 export type HumanMcpSelectionResult =
 	| { ok: true; selection: MultiOrgMcpSelection }
-	| { ok: false; unavailable: boolean; reason: string };
+	| { ok: false; unavailable: boolean; invalidToken?: true; reason: string };
 
 type HumanMcpSelectionConfig = {
 	audience: string;
@@ -158,11 +156,23 @@ export async function validateHumanMcpSelection(
 
 /**
  * A grant that could not be checked is a retryable 503 and never asks the user
- * to reconnect; a real grant problem stays 403 and names its reason.
+ * to reconnect. Policy denials do not start OAuth.
  */
 export function humanMcpGrantFailureResponse(
 	result: Extract<HumanMcpSelectionResult, { ok: false }>,
+	hostname: string,
 ): Response {
+	if (result.invalidToken) {
+		return Response.json(
+			{ error: "invalid_token", reason: result.reason },
+			{
+				status: 401,
+				headers: {
+					"WWW-Authenticate": buildWwwAuthenticate(hostname, "invalid_token"),
+				},
+			},
+		);
+	}
 	return Response.json(
 		result.unavailable
 			? {
@@ -174,7 +184,7 @@ export function humanMcpGrantFailureResponse(
 			: {
 					error: "human_mcp_grant_invalid",
 					reason: result.reason,
-					message: `Reconnect this application to review permissions (${result.reason}).`,
+					message: `Access denied (${result.reason}).`,
 				},
 		{
 			status: result.unavailable ? 503 : 403,
@@ -342,10 +352,14 @@ export async function resolveHumanMcpSelection(
 	// The API was unreachable or failed: the grant was not judged.
 	if (!decision)
 		return { ok: false, unavailable: true, reason: "grant_check_failed" };
-	if (!decision.allowed)
-		return decision.reason === "provider_unavailable"
-			? { ok: false, unavailable: true, reason: decision.reason }
-			: invalid(decision.reason);
+	if (!decision.allowed) {
+		const { reason } = decision;
+		if (reason === "provider_unavailable")
+			return { ok: false, unavailable: true, reason };
+		if (reason === "consent_obsolete" || reason === "provider_consent_missing")
+			return { ok: false, unavailable: false, invalidToken: true, reason };
+		return invalid(reason);
+	}
 	if (
 		decision.organizations.length === 0 ||
 		new Set(decision.organizations.map((org) => org.descopeTenantId)).size !==
