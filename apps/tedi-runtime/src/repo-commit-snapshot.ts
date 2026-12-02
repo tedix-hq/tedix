@@ -277,8 +277,9 @@ try {
   for (const p of dependencyLinks.keys()) resolveComponents(p.split("/"), dependencyLinks);
  }
  if (Date.now() - started > 30000) refuse("snapshot_preparation_timeout");
- const recipe = digest(JSON.stringify(["v1", i.baseSha, tree, "full", "bun scripts/ci/preflight-gates.mjs --files", i.files.map(f => f.path), dependencies.digest("hex")]));
- const gate = cp.spawnSync("bun", ["scripts/ci/preflight-gates.mjs", "--files", ...i.files.map(f => f.path)], {cwd: checkout, encoding: "utf8", timeout: Math.max(1,Math.min(300000, started + 330000 - Date.now())), maxBuffer: 4194304, env: {...gitEnv, TEDIX_PUSH_TRAIN_RANGES:"[]"}});
+ const gateArgs = ["scripts/ci/preflight-gates.mjs", "--remote-url", origin.href, "--files", ...i.files.map(f => f.path)];
+ const recipe = digest(JSON.stringify(["v1", i.baseSha, tree, "full", ["bun", ...gateArgs], dependencies.digest("hex")]));
+ const gate = cp.spawnSync("bun", gateArgs, {cwd: checkout, encoding: "utf8", timeout: Math.max(1,Math.min(300000, started + 330000 - Date.now())), maxBuffer: 4194304, env: {...gitEnv, TEDIX_PUSH_TRAIN_RANGES:"[]"}});
  const output = (gate.stdout || "") + (gate.stderr || "");
  process.stdout.write(output);
  if (gate.error || gate.signal || gate.status !== 0 || /skipped \(tool missing\)|skipped .+: tool missing|skipped \(script missing\)/.test(output)) refuse("snapshot_gate_not_complete");

@@ -57,14 +57,18 @@ async function fixture(
 	}
 }
 async function gate(
-	f: { dir: string; baseSha: string },
+	f: { dir: string; baseSha: string; git: (...args: string[]) => string },
 	changes: Array<{ path: string; content: string | null }>,
 	script = REPO_SNAPSHOT_SCRIPT,
 	environment: Record<string, string> = {},
 ) {
+	const [, owner, repo] = new URL(f.git("remote", "get-url", "origin")).pathname
+		.replace(/\.git$/, "")
+		.split("/");
+	assert.ok(owner && repo);
 	const manifest = await repoSnapshotManifest({
-		owner: "example",
-		repo: "repository",
+		owner,
+		repo,
 		baseSha: f.baseSha,
 		changes,
 	});
@@ -99,6 +103,8 @@ async function gate(
 			`${f.dir}:/fixture`,
 			"--workdir",
 			"/fixture",
+			"--entrypoint",
+			"node",
 			"--env",
 			"PATH=/fixture/.snapshot-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 			"--env",
@@ -112,7 +118,6 @@ async function gate(
 				`${key}=${value}`,
 			]),
 			linuxImage,
-			"node",
 			"/fixture/.snapshot-test.js",
 			JSON.stringify(manifest),
 		];
@@ -172,6 +177,39 @@ await fixture(
 		const r = await gate(f, [{ path: "selected.txt", content: "new" }]);
 		assert.notEqual(r.status, 0);
 		assert.equal(r.parsed, null);
+	},
+);
+
+// A preflight rejection for missing private rules must reach repo_commit.
+await fixture(
+	`const args = process.argv.slice(2);
+if (args.includes("--remote-url") &&
+    args[args.indexOf("--remote-url") + 1] === "https://github.com/tedix-hq/tedix.git" &&
+    !process.env.TEDIX_PRIVATE_SCAN_RULES) {
+    console.error("required private scan rules are absent or empty");
+    process.exit(1);
+}`,
+	async (f) => {
+		f.git(
+			"remote",
+			"set-url",
+			"origin",
+			"https://github.com/tedix-hq/tedix.git",
+		);
+		f.write("selected.txt", "new");
+		const result = await gate(
+			f,
+			[{ path: "selected.txt", content: "new" }],
+			REPO_SNAPSHOT_SCRIPT,
+			{ TEDIX_PRIVATE_SCAN_RULES: "" },
+		);
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(
+			result.stdout,
+			/required private scan rules are absent or empty/,
+		);
+		assert.match(result.stderr, /snapshot_gate_not_complete/);
+		assert.equal(result.parsed, null);
 	},
 );
 
