@@ -901,7 +901,7 @@ export const isSlugAvailableContract = authedOrganizationsOs.isSlugAvailable
 	});
 
 const verifyRetentionArchive = authedOrganizationsOs.verifyRetentionArchive
-	.use(AUTHZ.platformAdmin)
+	.use(AUTHZ.settingsRead)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		if (!getD1RetentionTableSpec(input.table))

@@ -55,6 +55,7 @@ const RESOURCE_BOUND_DURABLE_CODE_TOOLS: Record<
 // endpoints are the retained tenant/operator tools; internal credential and
 // service-only procedures are excluded from the admin MCP projection instead.
 const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
+	"organizations/verifyRetentionArchive": "mcp:apps.read",
 	// Workspace draft reads retain osRead's apps family. Proposals remain
 	// skill writes; changing another member's authority is settings admin.
 	"skills/getWorkspaceDraftGrant": "mcp:apps.read",

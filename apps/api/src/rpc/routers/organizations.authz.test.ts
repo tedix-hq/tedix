@@ -10,7 +10,7 @@ import {
 	ROLE_PERMISSION_GRANTS,
 	TENANT_GRANTABLE_PERMISSIONS,
 } from "@tedix/auth/rbac";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { userHoldsPermission } from "../orpc";
 import { bindTestContexts } from "../test-context";
 import {
@@ -84,23 +84,53 @@ describe("organizations authorization-plane composition", () => {
 		await expect(client.list({})).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("requires platform authority before reading a scoped retention archive", async () => {
+	it("limits archive receipt reads to authorized callers and their active organization", async () => {
 		const input = { scheduledTime: 0, table: "audit_events" };
-		const owner = createRouterClient(organizationsContractRouter, {
-			context: userContext({
-				permissions: ["settings:manage"],
-				userRole: "owner",
-			}),
-		});
-		const machine = createRouterClient(organizationsContractRouter, {
-			context: apiKeyContext({ scopes: ["analytics:read", "apps:read"] }),
-		});
-		await expect(owner.verifyRetentionArchive(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		await expect(machine.verifyRetentionArchive(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		const list = vi.fn<R2Bucket["list"]>(async () => ({
+			objects: [],
+			truncated: false,
+			delimitedPrefixes: [],
+		}));
+		const env = {
+			ENVIRONMENT: "test",
+			TEDI_R2_BUCKET: { list },
+		} as unknown as CloudflareEnv;
+
+		for (const context of [
+			userContext({ env, userRole: "owner" }),
+			userContext({ env, userRole: "admin" }),
+			apiKeyContext({ env, scopes: ["apps:read"] }),
+		]) {
+			const client = createRouterClient(organizationsContractRouter, {
+				context,
+			});
+			await expect(client.verifyRetentionArchive(input)).resolves.toEqual({
+				receipt: null,
+				readback: null,
+				nextCursor: null,
+			});
+		}
+		expect(list).toHaveBeenCalledTimes(3);
+		for (const [options] of list.mock.calls) {
+			expect(options).toMatchObject({
+				prefix: `d1-archive-receipts/v1/audit_events/${ORGANIZATION_ID}/cron-0/`,
+			});
+		}
+		list.mockClear();
+
+		for (const context of [
+			userContext({ env, userRole: "member" }),
+			apiKeyContext({ env, scopes: ["analytics:read"] }),
+			apiKeyContext({ env, scopes: ["apps:read"], organizationId: null }),
+		]) {
+			const client = createRouterClient(organizationsContractRouter, {
+				context,
+			});
+			await expect(client.verifyRetentionArchive(input)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		}
+		expect(list).not.toHaveBeenCalled();
 	});
 
 	it("requires apps:read machine scope for organization-bound reads", async () => {

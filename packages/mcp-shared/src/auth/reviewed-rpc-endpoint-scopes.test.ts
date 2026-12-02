@@ -223,7 +223,6 @@ describe("reviewed RPC endpoint scopes", () => {
 			"organizations/listWidgetQuotaStatus",
 			"organizations/listAutomationInventory",
 			"organizations/getMcpConsentOptions",
-			"organizations/verifyRetentionArchive",
 			"tediEmail/listAddressRequests",
 			"billing/grantTopUpCredits",
 			"billing/assignInternalPlan",
@@ -235,6 +234,19 @@ describe("reviewed RPC endpoint scopes", () => {
 		]) {
 			expect(resolve(endpoint, {})).toEqual(["platform:admin"]);
 		}
+	});
+
+	it("requires an organization read scope for retention archive verification", () => {
+		const tool = {
+			toolId: "organizations__verify_retention_archive",
+			toolTypeId: "rpc",
+			authRequired: true,
+			config: { endpoint: "organizations/verifyRetentionArchive" },
+			annotations: { readOnlyHint: true },
+		};
+		expect(
+			resolveMcpToolRequiredScopes(tool, "organizations", undefined),
+		).toEqual(["mcp:apps.read"]);
 	});
 
 	it("keeps tenant mailbox self-serve on the messaging family", () => {

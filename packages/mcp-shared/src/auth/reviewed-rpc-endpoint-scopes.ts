@@ -567,7 +567,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"organizations/stageMultiOrgMcpConsent": "platform:admin",
 	"organizations/update": "platform:admin",
 	"organizations/verifyMultiOrgMcpGrant": "platform:admin",
-	"organizations/verifyRetentionArchive": "platform:admin",
+	"organizations/verifyRetentionArchive": "mcp:apps.read",
 	"osAppRuntime/open": "mcp:apps.read",
 	"osAppRuntime/listOperations": "mcp:apps.read",
 	"osAppRuntime/invokeOperation": "mcp:apps.write",
