@@ -306,8 +306,8 @@ function SettingsMenuTrigger({ label }: { label: string | undefined }) {
 				variant="ghost"
 			>
 				<GearSix aria-hidden className="size-4 text-kumo-subtle" size={16} />
-				<span className="text-kumo-subtle">{OS_COPY.navigation.settings}</span>
-				{label ? <span className="truncate">/ {label}</span> : null}
+				{/* The header trail already reads Settings › page on phones. */}
+				<span className="truncate">{label ?? OS_COPY.navigation.settings}</span>
 				<CaretDown aria-hidden className="ml-auto size-4" size={16} />
 			</Button>
 		</div>

@@ -36,14 +36,20 @@ export function Breadcrumbs({
 	items: readonly BreadcrumbItem[];
 	section?: string;
 }) {
+	// Small screens drop the section only when there are several crumbs to
+	// fit; a one-page trail such as Settings › Admin overview keeps it.
+	const sectionClass = items.length > 1 ? "max-sm:hidden" : "";
 	return (
 		<div className="flex min-w-0 items-center gap-1.5 type-tedix-control">
 			{section ? (
 				<>
-					<span className="shrink-0 text-kumo-subtle max-sm:hidden">
+					<span className={`shrink-0 text-kumo-subtle ${sectionClass}`}>
 						{section}
 					</span>
-					<span aria-hidden="true" className="text-kumo-inactive max-sm:hidden">
+					<span
+						aria-hidden="true"
+						className={`text-kumo-inactive ${sectionClass}`}
+					>
 						›
 					</span>
 				</>
