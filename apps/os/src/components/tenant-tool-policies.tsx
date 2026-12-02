@@ -24,6 +24,7 @@ import {
 	SheetTitle,
 } from "@/components/kumo/sheet";
 import {
+	KumoSelect,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -225,41 +226,26 @@ export function MachineInventoryPicker({
 	}));
 	return (
 		<>
-			<Label htmlFor="native-machine-session">Active machine session</Label>
-			{loading ? (
-				<Text as="p" role="label">
-					Loading active machines…
-				</Text>
-			) : null}
-			{error ? (
-				<Text as="p" role="label" tone="error">
-					Could not load machine sessions. Refresh and try again.
-				</Text>
-			) : null}
-			{!loading && !error && items.length === 0 ? (
-				<Text as="p" role="label">
-					No active machine sessions found among the 100 most recent
-					registrations.
-				</Text>
-			) : null}
-			<Select
+			<KumoSelect
+				label="Active machine session"
+				placeholder="Choose a machine session"
 				value={value}
-				items={choices}
+				items={[{ value: "", label: "Choose a machine session" }, ...choices]}
 				onValueChange={(next) => onChange(next ?? "")}
 				disabled={loading || error}
-			>
-				<SelectTrigger id="native-machine-session" className="w-full min-w-0">
-					<SelectValue placeholder="Choose a machine session" />
-				</SelectTrigger>
-				<SelectContent>
-					<SelectItem value="">Choose a machine session</SelectItem>
-					{choices.map((choice) => (
-						<SelectItem key={choice.value} value={choice.value}>
-							{choice.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+				description={
+					loading
+						? "Loading active machines…"
+						: items.length === 0
+							? "No active machine sessions found among the 100 most recent registrations."
+							: undefined
+				}
+				error={
+					error
+						? "Could not load machine sessions. Refresh and try again."
+						: undefined
+				}
+			/>
 			<Button variant="ghost" size="sm" onClick={onRefresh}>
 				Refresh machine sessions
 			</Button>

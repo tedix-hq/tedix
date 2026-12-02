@@ -1,6 +1,6 @@
 "use client";
 
-import { Select as KumoSelect } from "@cloudflare/kumo/components/select";
+import { Select as StyledSelect } from "@cloudflare/kumo/components/select";
 import { Select as SelectPrimitive } from "@cloudflare/kumo/primitives/select";
 import {
 	CaretDownIcon,
@@ -13,9 +13,30 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Toolbar } from "./toolbar";
 
-// Kumo's Select is intentionally a batteries-included component. OS call sites
-// use the shadcn-style compound API, so this adapter keeps Base UI's
-// behavior while applying Kumo's semantic tokens and visual language.
+// Use KumoSelect for form fields. The compound parts support existing custom
+// triggers and popups, including toolbar controls.
+function SelectField<Value, Multiple extends boolean | undefined = false>({
+	className,
+	...props
+}: Parameters<typeof StyledSelect<Value, Multiple>>[0]) {
+	return (
+		<StyledSelect<Value, Multiple>
+			className={cn(
+				"w-full min-w-0 max-sm:min-h-11 coarse:min-h-11",
+				className,
+			)}
+			{...props}
+		/>
+	);
+}
+
+const KumoSelect = Object.assign(SelectField, {
+	Option: StyledSelect.Option,
+	Group: StyledSelect.Group,
+	GroupLabel: StyledSelect.GroupLabel,
+	Separator: StyledSelect.Separator,
+});
+
 function optionLabels(children: React.ReactNode) {
 	const items: { value: unknown; label: React.ReactNode }[] = [];
 	function visit(child: React.ReactNode) {

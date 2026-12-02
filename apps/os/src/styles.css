@@ -343,6 +343,18 @@ a {
 	outline-offset: -2px;
 }
 
+/* Kumo Select doesn't expose a class for its portaled positioner. */
+[data-base-ui-portal] > [data-side][role="presentation"]:has([role="listbox"]) {
+	isolation: isolate;
+	z-index: var(--tedix-layer-dropdown);
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+	[data-kumo-component="Select"][data-kumo-part="option"] {
+		min-height: 2.75rem;
+	}
+}
+
 /* A focused field keeps its edge and thickens it to the 2px focus weight Deck uses. */
 :where(
 	input.kumo-input-placeholder,

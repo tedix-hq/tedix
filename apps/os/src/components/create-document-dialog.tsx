@@ -1,5 +1,4 @@
 import { CreateOutputAppDialog } from "./create-doc-app-dialog";
-import { Text } from "@/components/kumo/text";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -32,13 +31,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
+import { KumoSelect } from "@/components/kumo/select";
 import {
 	documentFromTemplate,
 	documentTemplates,
@@ -236,56 +229,37 @@ export function CreateDocumentDialog({
 						/>
 					</div>
 					{kind === "document" && (
-						<div className="grid gap-2">
-							<Label htmlFor="new-document-template">Template</Label>
-							<Select
-								value={templateId}
-								onValueChange={(value) => {
-									if (value) setTemplateId(value as DocumentTemplateId);
-								}}
-								disabled={create.isPending}
-							>
-								<SelectTrigger id="new-document-template">
-									<SelectValue>{template.name}</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{documentTemplates.map((item) => (
-										<SelectItem key={item.id} value={item.id}>
-											{item.name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<Text role="label" tone="secondary">
-								{template.description}
-							</Text>
-						</div>
+						<KumoSelect
+							id="new-document-template"
+							label="Template"
+							description={template.description}
+							value={templateId}
+							items={documentTemplates.map(({ id, name }) => ({
+								value: id,
+								label: name,
+							}))}
+							onValueChange={(value) => {
+								if (value) setTemplateId(value);
+							}}
+							disabled={create.isPending}
+						/>
 					)}
 					{!workspaceId && (
 						<div className="grid gap-2">
-							<Label htmlFor="new-document-workspace">Workspace</Label>
-							<Select
+							<KumoSelect
+								id="new-document-workspace"
+								label="Workspace"
+								placeholder="Choose a workspace"
 								value={selectedWorkspace}
+								items={workspaces.data?.items.map(({ id, name }) => ({
+									value: id,
+									label: name,
+								}))}
 								onValueChange={(value) => {
 									if (value) setPickedWorkspace(value);
 								}}
 								disabled={create.isPending || workspaces.isPending}
-							>
-								<SelectTrigger id="new-document-workspace">
-									<SelectValue>
-										{workspaces.data?.items.find(
-											(item) => item.id === selectedWorkspace,
-										)?.name ?? "Choose a workspace"}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{workspaces.data?.items.map((item) => (
-										<SelectItem key={item.id} value={item.id}>
-											{item.name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
+							/>
 							{workspaces.isError && (
 								<LoadError
 									title="Workspaces could not be loaded"

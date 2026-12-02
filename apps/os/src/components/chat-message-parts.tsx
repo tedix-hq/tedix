@@ -13,12 +13,7 @@ import type {
 	HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import { Fragment, useEffect, useState } from "react";
-import {
-	Alert,
-	AlertAction,
-	AlertDescription,
-	AlertTitle,
-} from "@/components/kumo/alert";
+import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Loader } from "@/components/kumo/loader";
@@ -204,19 +199,21 @@ export function ChatMessageBubble({
 					</Surface>
 				) : null}
 				{readFailure ? (
-					<Alert variant="destructive" className="mt-2">
-						<AlertTitle>
-							{readFailure.kind === "connection_required"
+					<Alert
+						variant="destructive"
+						className="mt-2"
+						title={
+							readFailure.kind === "connection_required"
 								? "Connection required"
-								: "Connected app read failed"}
-						</AlertTitle>
-						<AlertDescription>
-							{readFailure.retryable
+								: "Connected app read failed"
+						}
+						description={
+							readFailure.retryable
 								? "This failure is safe to retry with the same request."
-								: "Review the connection or tool policy before trying again."}
-						</AlertDescription>
-						{readFailure.connectProviderId ? (
-							<AlertAction>
+								: "Review the connection or tool policy before trying again."
+						}
+						action={
+							readFailure.connectProviderId && (
 								<Button
 									size="sm"
 									variant="outline"
@@ -228,9 +225,9 @@ export function ChatMessageBubble({
 								>
 									Connect app
 								</Button>
-							</AlertAction>
-						) : null}
-					</Alert>
+							)
+						}
+					/>
 				) : null}
 				<Text
 					as="span"

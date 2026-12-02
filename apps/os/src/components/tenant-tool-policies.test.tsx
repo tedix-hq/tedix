@@ -91,8 +91,7 @@ describe("tenant tool policies", () => {
 				]}
 			/>,
 		);
-		expect(markup).toContain('for="native-machine-session"');
-		expect(markup).toContain('id="native-machine-session"');
+		expect(markup).toContain("Active machine session");
 		expect(markup).toContain('role="combobox"');
 		expect(markup).toContain("Research agent");
 		expect(markup).toContain("Refresh machine sessions");
@@ -127,6 +126,10 @@ describe("tenant tool policies", () => {
 			);
 			const trigger =
 				container.querySelector<HTMLButtonElement>("[role=combobox]")!;
+			expect(
+				document.getElementById(trigger.getAttribute("aria-labelledby")!)
+					?.textContent,
+			).toBe("Active machine session");
 			expect(trigger.disabled).toBe(false);
 			await act(async () => trigger.click());
 			const option = [
@@ -148,6 +151,14 @@ describe("tenant tool policies", () => {
 					container.querySelector<HTMLButtonElement>("[role=combobox]")!
 						.disabled,
 				).toBe(true);
+				const detail = document.getElementById(
+					trigger.getAttribute("aria-describedby")!,
+				);
+				expect(detail?.textContent).toContain(
+					state.error
+						? "Could not load machine sessions"
+						: "Loading active machines",
+				);
 			}
 		} finally {
 			await act(async () => root.unmount());

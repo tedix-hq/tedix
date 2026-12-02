@@ -1,6 +1,11 @@
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { WarningCircle } from "@phosphor-icons/react";
-import type { ComponentProps, ReactNode } from "react";
+import {
+	Children,
+	isValidElement,
+	type ComponentProps,
+	type ReactNode,
+} from "react";
 import { errorMessage, orpcErrorCode } from "../../lib/orpc-error";
 import { Button } from "./button";
 import { cn } from "../../lib/utils";
@@ -19,41 +24,88 @@ const ALERT_VARIANTS = {
 	warning: "alert",
 } as const;
 
-type AlertProps = Omit<
-	ComponentProps<typeof Banner>,
-	"description" | "title" | "variant"
-> & {
-	action?: ReactNode;
-	description?: ReactNode;
-	icon?: ReactNode;
-	title?: string;
+type AlertProps = Omit<ComponentProps<typeof Banner>, "variant"> & {
 	variant?: AlertVariant;
 };
 
-/** Kumo Banner behavior with Tedix's existing compositional alert anatomy. */
 function Alert({
+	action,
 	children,
 	className,
+	description,
+	icon,
+	size,
+	text,
+	title,
 	variant = "default",
 	...props
 }: AlertProps) {
+	const body = Children.toArray(children);
+	const first = body[0];
+	// Older alerts put a decorative icon before their title or description.
+	if (
+		icon === undefined &&
+		isValidElement<{ "aria-hidden"?: boolean | string }>(first) &&
+		(first.props["aria-hidden"] === true ||
+			first.props["aria-hidden"] === "true")
+	) {
+		icon = body.shift();
+	}
+	const heading = plainSlotText(body[0], AlertTitle);
+	if (title === undefined && heading !== undefined) {
+		title = heading;
+		body.shift();
+	}
+	let content = description ?? text;
+	if (body.length) {
+		const message =
+			body.length === 1
+				? (plainSlotText(body[0], AlertDescription) ??
+					(typeof body[0] === "string" ? body[0] : undefined))
+				: undefined;
+		content =
+			description == null && message !== undefined ? (
+				message
+			) : (
+				<>
+					{description}
+					{body}
+				</>
+			);
+	}
+	if (typeof content === "number") content = String(content);
+
 	return (
 		<Banner
 			data-slot="alert"
 			data-variant={variant}
 			role={variant === "destructive" ? "alert" : undefined}
 			variant={ALERT_VARIANTS[variant]}
+			// Compact Banner uses spans for text; legacy rich bodies need flow content.
+			size={size ?? (isValidElement(content) ? "base" : "sm")}
+			title={title}
+			description={content || (title ? undefined : <></>)}
+			icon={icon}
+			action={action}
 			className={cn(
-				"group/alert relative grid w-full gap-0.5 text-left has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2.5 has-data-[slot=alert-action]:pr-18 *:[svg:not([class*='size-'])]:size-4 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current",
+				"group/alert min-w-0 text-left [overflow-wrap:anywhere] [&>span>svg:not([class*='size-'])]:size-4 [&>div>div:first-child]:min-w-0 [&>div>div:first-child]:flex-1",
 				variant === "destructive" && "text-kumo-danger",
 				className,
 			)}
 			{...props}
-		>
-			{/* Keep compositional title/description slots out of Banner's paragraph fallback. */}
-			<>{children}</>
-		</Banner>
+		/>
 	);
+}
+
+function plainSlotText(child: ReactNode, slot: typeof AlertTitle) {
+	if (
+		isValidElement<{ children?: ReactNode }>(child) &&
+		child.type === slot &&
+		Object.keys(child.props).every((prop) => prop === "children") &&
+		typeof child.props.children === "string"
+	) {
+		return child.props.children;
+	}
 }
 
 function AlertTitle({ className, ...props }: ComponentProps<"div">) {
@@ -61,7 +113,7 @@ function AlertTitle({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="alert-title"
 			className={cn(
-				"font-medium type-tedix-control group-has-[>svg]/alert:col-start-2 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-kumo-strong",
+				"font-medium type-tedix-control [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-kumo-strong",
 				className,
 			)}
 			{...props}
@@ -77,16 +129,6 @@ function AlertDescription({ className, ...props }: ComponentProps<"div">) {
 				"text-balance text-kumo-subtle type-tedix-body group-data-[variant=destructive]/alert:text-kumo-danger [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-kumo-strong [&_p:not(:last-child)]:mb-4",
 				className,
 			)}
-			{...props}
-		/>
-	);
-}
-
-function AlertAction({ className, ...props }: ComponentProps<"div">) {
-	return (
-		<div
-			data-slot="alert-action"
-			className={cn("absolute top-0 right-0", className)}
 			{...props}
 		/>
 	);
@@ -139,11 +181,7 @@ function LoadError({
 			: undefined;
 	const trace = traceId ?? record?.traceId ?? record?.data?.traceId;
 	return (
-		<Alert
-			variant="destructive"
-			className={cn("block min-w-0", className)}
-			{...props}
-		>
+		<Alert variant="destructive" className={className} {...props}>
 			<div
 				data-slot="load-error"
 				className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-3 text-kumo-default sm:grid-cols-[auto_minmax(0,1fr)_auto]"
@@ -191,7 +229,6 @@ function LoadError({
 
 export {
 	Alert,
-	AlertAction,
 	AlertDescription,
 	type AlertProps,
 	AlertTitle,

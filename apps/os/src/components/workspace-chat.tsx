@@ -55,7 +55,7 @@ import {
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { UserBubble } from "./workspace-chat-user-message";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Alert, AlertAction, AlertDescription } from "@/components/kumo/alert";
+import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { ComposerStopButton } from "@/components/composer-stop-button";
 import { Button } from "@/components/kumo/button";
@@ -66,7 +66,7 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
-import { Empty } from "@/components/kumo/empty";
+import { Empty, EmptyTitle } from "@/components/kumo/empty";
 import { Loader } from "@/components/kumo/loader";
 import {
 	PopoverContent,
@@ -803,17 +803,14 @@ export function WorkspaceChat({
 					data-testid="workspace-chat-unavailable"
 					role="status"
 					variant="warning"
-				>
-					<WarningCircle aria-hidden />
-					<AlertDescription>
-						Workspace chat is unavailable on this origin. Home chat still works.
-					</AlertDescription>
-					<AlertAction className="p-2">
+					icon={<WarningCircle aria-hidden />}
+					description="Workspace chat is unavailable on this origin. Home chat still works."
+					action={
 						<Button onClick={() => client?.retry()} size="sm" variant="outline">
 							Retry
 						</Button>
-					</AlertAction>
-				</Alert>
+					}
+				/>
 			) : state.lastError &&
 			  state.lastError.code !== "not_connected" &&
 			  !viewOnly ? (
@@ -1148,11 +1145,8 @@ function Thread({
 					/>
 				) : null}
 				{turns.length === 0 && !pendingSend && !loading ? (
-					<Empty
-						appearance="quiet"
-						className="workspace-chat-empty"
-						title={emptyText}
-					>
+					<Empty appearance="quiet" className="workspace-chat-empty">
+						<EmptyTitle className="font-semibold">{emptyText}</EmptyTitle>
 						{onStarter ? (
 							<div className="flex flex-wrap justify-center gap-2">
 								{starters.map((starter) => (

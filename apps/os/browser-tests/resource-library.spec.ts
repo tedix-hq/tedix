@@ -105,10 +105,13 @@ try {
 			await templateDialog
 				.getByRole("heading", { name: "New document", exact: true })
 				.waitFor();
-			assert.equal(
-				await templateDialog.getByText("Template", { exact: true }).count(),
-				1,
-			);
+			const template = templateDialog.getByRole("combobox", {
+				name: "Template",
+				exact: true,
+			});
+			await template.click();
+			await page.getByRole("option", { name: "Reconciliation memo" }).click();
+			assert.equal(await template.innerText(), "Reconciliation memo");
 			await templateDialog
 				.getByRole("button", { name: "Cancel", exact: true })
 				.click();

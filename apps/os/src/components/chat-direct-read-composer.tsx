@@ -2,13 +2,7 @@
 import { Link } from "@/components/kumo/link";
 import type { HomeReadOnlyApp } from "@tedix/api-contract/schemas/kernel-runtime";
 import { useState } from "react";
-import {
-	LoadError,
-	Alert,
-	AlertAction,
-	AlertDescription,
-	AlertTitle,
-} from "@/components/kumo/alert";
+import { Alert, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -176,18 +170,17 @@ function DirectReadComposer({
 										? "info"
 										: "destructive"
 								}
-							>
-								<AlertTitle>
-									{selectedTool.connectionState === "connection_required"
+								title={
+									selectedTool.connectionState === "connection_required"
 										? `Connect ${selectedApp?.name ?? "this app"}`
-										: "This read is unavailable"}
-								</AlertTitle>
-								<AlertDescription>
-									{selectedTool.connectionReason ??
-										"The configured credential cannot currently be verified."}
-								</AlertDescription>
-								{selectedTool.connectProviderId ? (
-									<AlertAction>
+										: "This read is unavailable"
+								}
+								description={
+									selectedTool.connectionReason ??
+									"The configured credential cannot currently be verified."
+								}
+								action={
+									selectedTool.connectProviderId && (
 										<Button
 											size="sm"
 											variant="outline"
@@ -199,9 +192,9 @@ function DirectReadComposer({
 										>
 											Connect
 										</Button>
-									</AlertAction>
-								) : null}
-							</Alert>
+									)
+								}
+							/>
 						) : null}
 						{readToolFields(selectedTool).map((field) => (
 							<div className="grid gap-1" key={field.name}>

@@ -1,34 +1,41 @@
-import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it } from "vite-plus/test";
 import { CreateReviewBatch } from "./create-review-batch";
 
-describe("CreateReviewBatch", () => {
-	afterEach(() => document.body.replaceChildren());
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
-	it("names each source selector with its visible label", () => {
+describe("CreateReviewBatch", () => {
+	it("names each source selector with its own visible label", async () => {
 		const host = document.createElement("div");
 		document.body.append(host);
-		host.innerHTML = renderToStaticMarkup(
-			<>
-				<CreateReviewBatch shareId="share-a" gadgetId="gadget-a" />
-				<CreateReviewBatch shareId="share-b" gadgetId="gadget-b" />
-			</>,
-		);
-		const labels = Array.from(host.querySelectorAll("label")).filter((label) =>
-			label.textContent?.trim().startsWith("Items come from"),
-		);
-		expect(labels).toHaveLength(2);
-		const ids = labels.map((label) => {
-			const selector = label.control;
-			expect(selector).not.toBeNull();
-			expect(selector?.getAttribute("role")).toBe("combobox");
-			expect(selector?.getAttribute("aria-label")).toBeNull();
-			expect(selector?.getAttribute("aria-labelledby")).toBeNull();
-			expect(label.textContent?.trim()).toBe(
-				"Items come fromChoose a document",
+		const root = createRoot(host);
+		try {
+			await act(async () =>
+				root.render(
+					<>
+						<CreateReviewBatch shareId="share-a" gadgetId="gadget-a" />
+						<CreateReviewBatch shareId="share-b" gadgetId="gadget-b" />
+					</>,
+				),
 			);
-			return selector?.id;
-		});
-		expect(new Set(ids).size).toBe(2);
+			const selectors = [...host.querySelectorAll('[role="combobox"]')].filter(
+				(selector) => !selector.hasAttribute("aria-label"),
+			);
+			expect(selectors).toHaveLength(2);
+			const ids = selectors.map((selector) => {
+				const id = selector.getAttribute("aria-labelledby");
+				expect(document.getElementById(id!)?.textContent).toBe(
+					"Items come from",
+				);
+				return id;
+			});
+			expect(new Set(ids).size).toBe(2);
+		} finally {
+			await act(async () => root.unmount());
+			host.remove();
+		}
 	});
 });

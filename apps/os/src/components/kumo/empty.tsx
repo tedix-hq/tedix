@@ -1,4 +1,7 @@
-import { emptyVariants } from "@cloudflare/kumo/components/empty";
+import {
+	Empty as KumoEmpty,
+	emptyVariants,
+} from "@cloudflare/kumo/components/empty";
 import {
 	type ComponentProps,
 	type ReactNode,
@@ -9,19 +12,7 @@ import { cn } from "../../lib/utils";
 
 type EmptyAppearance = "default" | "quiet" | "inline";
 
-/**
- * `docs/engineering/product/design.md` reserves the `dialog` tier for PROMINENT empty-state
- * titles. `quiet` and `inline` are the bounded-collection appearances — an
- * absent list inside a card, or a panel that already owns its heading — so an
- * 18px title there outranks the surface containing it.
- *
- * Seventeen call sites had already reached that conclusion and tried to fix it
- * locally with `className="text-sm"` on the title and `text-xs` on the
- * description. Every one was inert: the `.type-tedix-*` roles are `!important`,
- * and `tailwind-merge` does not recognise them as a font-size group, so both
- * classes reached the DOM and the role always won. The tier belongs to the
- * appearance, not to each caller.
- */
+// An empty state inside a card or panel uses body-sized titles.
 const AppearanceContext = createContext<EmptyAppearance>("default");
 
 const TITLE_TIER: Record<EmptyAppearance, string> = {
@@ -36,20 +27,22 @@ const DESCRIPTION_TIER: Record<EmptyAppearance, string> = {
 	inline: "type-tedix-label",
 };
 
-interface EmptyProps extends Omit<ComponentProps<"div">, "title"> {
+type EmptyProps = Omit<ComponentProps<"div">, "title"> & {
 	appearance?: EmptyAppearance;
 	contents?: ReactNode;
 	description?: string;
 	icon?: ReactNode;
-	title?: string;
-}
+} & (
+		| { title: string; commandLine?: string }
+		| { title?: undefined; commandLine?: never }
+	);
 
 const APPEARANCE_CLASSES = {
 	default: "",
 	quiet:
-		"rounded-lg! border-kumo-hairline! border-dashed! bg-transparent! px-tedix-card! py-8!",
+		"rounded-lg border-kumo-hairline border-dashed bg-transparent px-tedix-card!",
 	inline:
-		"items-start! rounded-none! border-0! bg-transparent! px-0! py-8! text-left! [&_[data-slot=empty-header]]:items-start [&_[data-slot=empty-content]]:items-start [&_[data-slot=empty-description]]:text-left",
+		"items-start rounded-none border-0 bg-transparent px-0 text-left [&_[data-slot=empty-header]]:items-start [&_[data-slot=empty-content]]:items-start [&_[data-slot=empty-description]]:text-left",
 } as const;
 
 /**
@@ -60,63 +53,55 @@ function Empty({
 	appearance = "default",
 	children,
 	className,
+	commandLine,
 	contents,
 	description,
 	icon,
 	title,
 	...props
 }: EmptyProps) {
-	const body =
-		title !== undefined ? (
-			<div
-				data-slot="empty"
-				data-appearance={appearance}
-				className={cn(
-					emptyVariants({ size: "base" }),
-					APPEARANCE_CLASSES[appearance],
-					className,
-				)}
-				{...props}
-			>
-				{icon}
-				<h2
-					data-slot="empty-title"
-					className={cn("font-semibold", TITLE_TIER[appearance])}
-				>
-					{title}
-				</h2>
-				{description && (
-					<p
-						data-slot="empty-description"
-						className={cn(
-							"max-w-140 text-center text-kumo-subtle",
-							DESCRIPTION_TIER[appearance],
-						)}
-					>
-						{description}
-					</p>
-				)}
-				{contents ?? children}
-			</div>
-		) : (
-			<div
-				data-slot="empty"
-				data-appearance={appearance}
-				className={cn(
-					emptyVariants({ size: "base" }),
-					"min-w-0 flex-1 justify-center text-balance text-center",
-					APPEARANCE_CLASSES[appearance],
-					className,
-				)}
-				{...props}
-			>
-				{children}
-			</div>
-		);
+	const size = appearance === "default" ? "base" : "sm";
+	const attributes = {
+		"data-slot": "empty",
+		"data-appearance": appearance,
+		...props,
+	};
 
 	return (
 		<AppearanceContext.Provider value={appearance}>
-			{body}
+			{title !== undefined ? (
+				// Kumo Empty does not forward DOM attributes.
+				<div className="contents" {...attributes}>
+					<KumoEmpty
+						size={size}
+						title={title}
+						description={description}
+						icon={icon}
+						commandLine={commandLine}
+						contents={contents ?? children}
+						className={cn(
+							APPEARANCE_CLASSES[appearance],
+							appearance !== "default" &&
+								"[&>div>h2]:text-(length:--text-tedix-body) [&>div>p]:text-(length:--text-tedix-label)",
+							appearance === "inline" &&
+								"[&>div:has(>h2)]:items-start [&>div:has(>h2)>p]:text-left",
+							className,
+						)}
+					/>
+				</div>
+			) : (
+				<div
+					{...attributes}
+					className={cn(
+						emptyVariants({ size }),
+						"min-w-0 flex-1 justify-center text-balance text-center",
+						APPEARANCE_CLASSES[appearance],
+						className,
+					)}
+				>
+					{children}
+				</div>
+			)}
 		</AppearanceContext.Provider>
 	);
 }

@@ -1,11 +1,5 @@
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
-import { useEffect, useId, useState } from "react";
+import { KumoSelect } from "@/components/kumo/select";
+import { useEffect, useState } from "react";
 import {
 	OsReviewCardSchema,
 	type OsReviewCard,
@@ -37,7 +31,6 @@ export function CreateReviewBatch({
 	shareId: string;
 	gadgetId: string;
 }) {
-	const sourceSelectId = useId();
 	const [sources, setSources] = useState<Array<{ id: string; title: string }>>(
 		[],
 	);
@@ -138,28 +131,16 @@ export function CreateReviewBatch({
 		<div className="grid gap-3">
 			{!done && (
 				<div className="grid gap-3">
-					<Label htmlFor={sourceSelectId} className="grid gap-1.5 text-sm">
-						Items come from
-						<Select
-							value={sourceId || null}
-							items={sources.map((source) => ({
-								value: source.id,
-								label: source.title,
-							}))}
-							onValueChange={(value) => setSourceId(value ?? "")}
-						>
-							<SelectTrigger id={sourceSelectId} className="w-full">
-								<SelectValue placeholder="Choose a document" />
-							</SelectTrigger>
-							<SelectContent>
-								{sources.map((source) => (
-									<SelectItem key={source.id} value={source.id}>
-										{source.title}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</Label>
+					<KumoSelect
+						label="Items come from"
+						placeholder="Choose a document"
+						value={sourceId || null}
+						items={sources.map((source) => ({
+							value: source.id,
+							label: source.title,
+						}))}
+						onValueChange={(value) => setSourceId(value ?? "")}
+					/>
 					<Label className="grid gap-1.5 text-sm">
 						Name of this review
 						<Input
@@ -201,23 +182,15 @@ export function CreateReviewBatch({
 							/>
 							<Label className="grid gap-1.5 text-sm">
 								How much work
-								<Select
+								<KumoSelect
+									aria-label={`Item ${index + 1} how much work`}
 									value={card.effort}
 									items={{ low: "Low", medium: "Medium", high: "High" }}
 									onValueChange={(value) =>
 										value &&
 										change(index, { effort: value as OsReviewCard["effort"] })
 									}
-								>
-									<SelectTrigger aria-label={`Item ${index + 1} how much work`}>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="low">Low</SelectItem>
-										<SelectItem value="medium">Medium</SelectItem>
-										<SelectItem value="high">High</SelectItem>
-									</SelectContent>
-								</Select>
+								/>
 							</Label>
 							<Textarea
 								aria-label={`Item ${index + 1} still to check`}
