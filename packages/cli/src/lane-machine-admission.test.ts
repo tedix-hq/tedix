@@ -121,6 +121,48 @@ it("counts retained native turns across roots once and allows their continuation
 	expect(guard.status()).toMatchObject({ count: 0, holdReason: null });
 });
 
+it("releases deferred terminal Attempts despite a reused PID and admits fresh work", () => {
+	const { directory, options, guard } = fixture(1);
+	const folder = join(options.configRoot, "dispatchers", "lane");
+	mkdirSync(folder, { recursive: true });
+	const receipt = join(folder, "00000000-0000-4000-8000-000000000001-1.json");
+	writeFileSync(
+		receipt,
+		JSON.stringify({
+			phase: "running",
+			attemptId: "attempt",
+			pid: process.pid,
+		}),
+	);
+	expect(guard.status().count).toBe(1);
+	for (const outcome of ["expired", "failed", "cancelled", "succeeded"]) {
+		writeFileSync(
+			receipt,
+			JSON.stringify({
+				phase: "deferred",
+				outcome,
+				attemptId: "attempt",
+				pid: process.pid,
+			}),
+		);
+		expect(guard.status()).toMatchObject({
+			count: 0,
+			cap: 1,
+			holdReason: null,
+		});
+	}
+	const next = guard.reserve(join(directory, "next.json"));
+	expect(next.release).toBeDefined();
+	expect(guard.status().count).toBe(1);
+	next.release!();
+	// Retrying the same receipt reserves its preparation before rewriting the old receipt.
+	const retry = guard.reserve(receipt);
+	expect(retry.release).toBeDefined();
+	expect(guard.status().count).toBe(1);
+	retry.release!();
+	expect(guard.status().count).toBe(0);
+});
+
 it("holds on low memory, pressure and unreadable checks, then recovers", () => {
 	const { directory, options } = fixture();
 	let sample: MachineMemory = { availableBytes: 1024 ** 3, pressure: "normal" };

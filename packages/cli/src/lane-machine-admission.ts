@@ -157,7 +157,7 @@ export function machineAdmission(
 			} | null;
 			if (
 				row &&
-				((!["settled", "failed"].includes(row.phase ?? "") &&
+				((!["settled", "failed", "deferred"].includes(row.phase ?? "") &&
 					row.pid &&
 					alive(row.pid)) ||
 					(row.attemptId &&
