@@ -343,9 +343,14 @@ describe("plugin packager", () => {
 		expect(
 			[...files.keys()].some((name) => /^(hooks\/|review\/|\.)/.test(name)),
 		).toBe(false);
-		expect([...files.keys()].some((name) => /\.(py|ts)$/.test(name))).toBe(
-			false,
-		);
+		// Skill assets are starter files people copy (for example a gadget's
+		// server.ts); no other script or source file ships in the plugin.
+		expect(
+			[...files.keys()].some(
+				(name) =>
+					/\.(py|ts)$/.test(name) && !/^skills\/[^/]+\/assets\//.test(name),
+			),
+		).toBe(false);
 		expect(decode(files, "plugin.json").name).toBe("tedix");
 		expect(decode(files, "mcp.json").mcpServers.tedix).toMatchObject({
 			url: "https://directory.mcp.tedix.dev/mcp",

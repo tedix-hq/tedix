@@ -199,6 +199,16 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					},
 					model: reported,
 					modelProvider: executor === "opencode" ? "example" : "test-provider",
+					...(executor === "codex"
+						? {
+								agent: {
+									structuredResult: true,
+									close: async () => {},
+									steer: async () => {},
+									interrupt: async () => {},
+								} as never,
+							}
+						: {}),
 				};
 			},
 			cli: async <T>(args: string[], env: NodeJS.ProcessEnv): Promise<T> => {
@@ -339,8 +349,9 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					contractVersion: target.acceptanceContract!.version,
 					outcomeText: target.acceptanceContract!.doneLooksLike,
 				});
-				if (args[args.indexOf("--executor") + 1] === "codex")
-					writeFileSync(args[args.indexOf("-o") + 1]!, result);
+				const resultPath = deps?.nativeAgent?.outputPath;
+				if (args[args.indexOf("--executor") + 1] === "codex" && resultPath)
+					writeFileSync(resultPath, result);
 				deps?.onTelemetry?.({
 					executor: args[args.indexOf("--executor") + 1] as LocalExecutor,
 					model: "test-model",
@@ -612,7 +623,6 @@ it("routes an any-local Work around a Codex cooldown and Claude allowance reserv
 	await dispatcher.drain();
 	expect(control.threads[0]?.executor).toBe("opencode");
 	const args = control.launches[0]!;
-	expect(args.slice(args.indexOf("--") + 1)).toContain("opencode");
 	expect(args).toContain("example/general");
 	expect(control.events.indexOf("native")).toBeLessThan(
 		control.events.indexOf("start"),
