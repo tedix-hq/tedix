@@ -187,46 +187,24 @@
 	 */
 }
 
-/* Outline entries: indented by level, the current section marked. */
+/* Outline entries: Kumo TableOfContents.Item with heading-level indentation. */
 .document-outline-link {
-	height: auto;
+	cursor: pointer;
 	min-height: 32px;
 	white-space: normal;
-	position: relative;
-	width: 100%;
-	justify-content: flex-start;
-	padding-inline: 8px;
-	color: var(--text-color-kumo-subtle);
-	font-weight: 400;
-	text-align: left;
-}
-
-.document-outline-link[data-level="1"] {
-	color: var(--text-color-kumo-default);
-	font-weight: 500;
 }
 
 .document-outline-link[data-level="2"] {
-	padding-inline-start: 20px;
+	padding-inline-start: 28px;
 }
 
 .document-outline-link[data-level="3"] {
-	padding-inline-start: 32px;
+	padding-inline-start: 40px;
 }
 
-.document-outline-link[aria-current] {
-	background: var(--color-kumo-tint);
-	color: var(--text-color-kumo-strong);
-}
-
-.document-outline-link[aria-current]::before {
-	content: "";
-	position: absolute;
-	inset-block: 6px;
-	left: 0;
-	width: 2px;
-	border-radius: 2px;
-	background: var(--color-kumo-brand);
+.document-outline-link:disabled {
+	opacity: 0.5;
+	pointer-events: none;
 }
 
 /*

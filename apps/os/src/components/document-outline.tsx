@@ -1,6 +1,6 @@
 import { ListDashes } from "@phosphor-icons/react";
 import type { Editor } from "@tiptap/core";
-import { Button } from "@/components/kumo/button";
+import { TableOfContents } from "@/components/kumo/table-of-contents";
 import { Text } from "@/components/kumo/text";
 
 export interface DocumentOutlineItem {
@@ -92,7 +92,7 @@ export function DocumentOutline({
 }) {
 	const minLevel = Math.min(3, ...items.map((item) => item.level));
 	return (
-		<nav
+		<TableOfContents
 			aria-label={label}
 			className="document-outline grid content-start gap-2"
 		>
@@ -111,28 +111,30 @@ export function DocumentOutline({
 					{emptyHint}
 				</Text>
 			) : (
-				<ol className="m-0 grid list-none gap-px p-0">
+				<TableOfContents.List className="m-0 gap-px">
 					{items.map((item, index) => (
-						<li key={`${item.position}-${index}`}>
-							<Button
-								type="button"
-								variant="ghost"
-								size="sm"
-								className="document-outline-link"
-								data-level={Math.min(3, item.level - minLevel + 1)}
-								aria-current={index === activeIndex ? "location" : undefined}
-								disabled={disabled}
-								title={item.text}
-								onClick={() => onSelect(item)}
-							>
-								<span className="min-w-0 whitespace-normal break-words">
-									{item.text}
-								</span>
-							</Button>
-						</li>
+						<TableOfContents.Item
+							key={`${item.position}-${index}`}
+							active={index === activeIndex}
+							aria-current={index === activeIndex ? "location" : undefined}
+							className="document-outline-link"
+							title={item.text}
+							render={
+								<button
+									type="button"
+									data-level={Math.min(3, item.level - minLevel + 1)}
+									disabled={disabled}
+									onClick={() => onSelect(item)}
+								/>
+							}
+						>
+							<span className="min-w-0 whitespace-normal break-words">
+								{item.text}
+							</span>
+						</TableOfContents.Item>
 					))}
-				</ol>
+				</TableOfContents.List>
 			)}
-		</nav>
+		</TableOfContents>
 	);
 }

@@ -2,14 +2,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("@tanstack/react-router", () => {
-	const router = {
-		navigate: vi.fn(async () => {}),
-		subscribe: () => () => {},
-	};
-	return { useRouter: () => router };
-});
-
 vi.mock("@/components/kumo/link", () => ({
 	Link: ({
 		variant: _variant,
@@ -39,26 +31,56 @@ const items = [
 	["Access", "settings-access"],
 ] as const;
 
+type ObserverRecord = {
+	callback: IntersectionObserverCallback;
+	options?: IntersectionObserverInit;
+	observed: Element[];
+};
+
+function mockIntersectionObserver() {
+	const records: ObserverRecord[] = [];
+	const Original = globalThis.IntersectionObserver;
+
+	class MockIntersectionObserver implements IntersectionObserver {
+		readonly root: Element | Document | null;
+		readonly rootMargin: string;
+		readonly scrollMargin = "";
+		readonly thresholds: ReadonlyArray<number> = [0];
+		private readonly record: ObserverRecord;
+
+		constructor(
+			callback: IntersectionObserverCallback,
+			options?: IntersectionObserverInit,
+		) {
+			this.root = options?.root ?? null;
+			this.rootMargin = options?.rootMargin ?? "";
+			this.record = { callback, options, observed: [] };
+			records.push(this.record);
+		}
+
+		observe(target: Element) {
+			this.record.observed.push(target);
+		}
+
+		unobserve() {}
+		disconnect() {}
+		takeRecords(): IntersectionObserverEntry[] {
+			return [];
+		}
+	}
+
+	globalThis.IntersectionObserver =
+		MockIntersectionObserver as unknown as typeof IntersectionObserver;
+	cleanups.push(() => {
+		globalThis.IntersectionObserver = Original;
+	});
+	return records;
+}
+
 afterEach(() => {
 	while (cleanups.length) cleanups.pop()?.();
 	window.history.replaceState(null, "", window.location.pathname);
 });
-
-function mockSectionPositions() {
-	const rect = vi
-		.spyOn(HTMLElement.prototype, "getBoundingClientRect")
-		.mockImplementation(function (this: HTMLElement) {
-			const page = this.closest('[data-slot="page"]');
-			const top =
-				this === page
-					? 20
-					: this.id === "settings-access"
-						? 150 - (page?.scrollTop ?? 0)
-						: 0;
-			return { top } as DOMRect;
-		});
-	cleanups.push(() => rect.mockRestore());
-}
 
 function renderNavigation() {
 	const page = document.createElement("div");
@@ -85,92 +107,119 @@ function renderNavigation() {
 }
 
 describe("SettingsSectionNavigation", () => {
-	it("renders durable anchors and marks exactly one current section", () => {
-		mockSectionPositions();
+	it("renders phone links and Kumo TableOfContents items with one active section each", () => {
+		mockIntersectionObserver();
 		window.history.replaceState(null, "", "#settings-access");
 		const page = renderNavigation();
 		const navigation = page.querySelector("nav");
-		const links = Array.from(page.querySelectorAll("a"));
+		const phoneLinks = Array.from(
+			page.querySelectorAll<HTMLAnchorElement>("a[data-section-target]"),
+		);
+		const tocItems = Array.from(
+			page.querySelectorAll<HTMLAnchorElement>(
+				'[data-kumo-component="TableOfContents"][data-kumo-part="item"]',
+			),
+		);
 
 		expect(navigation?.getAttribute("aria-label")).toBe(
 			"Test settings sections",
 		);
-		expect(links.map((link) => link.getAttribute("href"))).toEqual([
+		expect(phoneLinks.map((link) => link.getAttribute("href"))).toEqual([
 			"#settings-details",
 			"#settings-access",
 		]);
-		expect(
-			links.filter((link) => link.getAttribute("aria-current") === "location"),
-		).toHaveLength(1);
-		expect(links[1]?.getAttribute("aria-current")).toBe("location");
-		expect(page.scrollTop).toBe(130);
+		expect(tocItems.map((link) => link.getAttribute("href"))).toEqual([
+			"#settings-details",
+			"#settings-access",
+		]);
+		expect(phoneLinks[0]?.hasAttribute("aria-current")).toBe(false);
+		expect(phoneLinks[1]?.getAttribute("aria-current")).toBe("location");
+		expect(tocItems[0]?.hasAttribute("aria-current")).toBe(false);
+		expect(tocItems[1]?.getAttribute("aria-current")).toBe("true");
 	});
 
-	it("tracks hash navigation without replacing link semantics", () => {
+	it("tracks hash changes via Kumo useTableOfContentsActiveId", () => {
+		mockIntersectionObserver();
 		const page = renderNavigation();
-		const links = Array.from(page.querySelectorAll("a"));
-
-		act(() => {
-			window.history.replaceState(null, "", "#settings-access");
-			window.dispatchEvent(new HashChangeEvent("hashchange"));
-		});
-
-		expect(links[0]?.hasAttribute("aria-current")).toBe(false);
-		expect(links[1]?.getAttribute("aria-current")).toBe("location");
-	});
-
-	it("restores a keyboard-activated anchor when hash navigation drops focus", () => {
-		const page = renderNavigation();
-		const links = Array.from(page.querySelectorAll<HTMLAnchorElement>("a"));
-		const access = links[1]!;
-
-		access.focus();
-		access.dispatchEvent(
-			new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }),
+		const phoneLinks = Array.from(
+			page.querySelectorAll<HTMLAnchorElement>("a[data-section-target]"),
 		);
-		document.body.tabIndex = -1;
-		cleanups.push(() => document.body.removeAttribute("tabindex"));
-		document.body.focus();
+		const tocItems = Array.from(
+			page.querySelectorAll<HTMLAnchorElement>(
+				'[data-kumo-component="TableOfContents"][data-kumo-part="item"]',
+			),
+		);
+
+		expect(phoneLinks[0]?.getAttribute("aria-current")).toBe("location");
+		expect(tocItems[0]?.getAttribute("aria-current")).toBe("true");
+
 		act(() => {
 			window.history.replaceState(null, "", "#settings-access");
 			window.dispatchEvent(new HashChangeEvent("hashchange"));
 		});
 
-		expect(document.activeElement).toBe(access);
+		expect(phoneLinks[0]?.hasAttribute("aria-current")).toBe(false);
+		expect(phoneLinks[1]?.getAttribute("aria-current")).toBe("location");
+		expect(tocItems[0]?.hasAttribute("aria-current")).toBe(false);
+		expect(tocItems[1]?.getAttribute("aria-current")).toBe("true");
 	});
 
-	it("restores a deep link while lazy settings content settles", async () => {
-		mockSectionPositions();
-		window.history.replaceState(null, "", "#settings-access");
+	it("observes sections against the nearest Page scroll root and updates active state", () => {
+		const observers = mockIntersectionObserver();
 		const page = renderNavigation();
-		page.scrollTop = 0;
+		const accessSection = page.querySelector("#settings-access")!;
+		const pageObserver = observers.find(
+			(record) => record.options?.root === page,
+		);
+		expect(pageObserver).toBeDefined();
+		expect(pageObserver?.options?.rootMargin).toBe("-40px 0px 0px 0px");
 
-		await act(async () => {
-			page.appendChild(document.createElement("div"));
-			await Promise.resolve();
+		act(() => {
+			pageObserver!.callback(
+				[
+					{
+						target: accessSection,
+						isIntersecting: true,
+					} as IntersectionObserverEntry,
+				],
+				{} as IntersectionObserver,
+			);
 		});
 
-		expect(page.scrollTop).toBe(130);
+		const phoneLinks = Array.from(
+			page.querySelectorAll<HTMLAnchorElement>("a[data-section-target]"),
+		);
+		const tocItems = Array.from(
+			page.querySelectorAll<HTMLAnchorElement>(
+				'[data-kumo-component="TableOfContents"][data-kumo-part="item"]',
+			),
+		);
+		expect(phoneLinks[1]?.getAttribute("aria-current")).toBe("location");
+		expect(tocItems[1]?.getAttribute("aria-current")).toBe("true");
 	});
 
-	it("selects the final section when the scroll root reaches its end", () => {
+	it("pins the clicked section active from either rail", () => {
+		mockIntersectionObserver();
 		const page = renderNavigation();
-		const navigation = page.querySelector("nav");
-		const details = page.querySelector<HTMLElement>("#settings-details");
-		const access = page.querySelector<HTMLElement>("#settings-access");
-		const links = Array.from(page.querySelectorAll("a"));
-		Object.defineProperties(page, {
-			scrollTop: { configurable: true, value: 900 },
-			clientHeight: { configurable: true, value: 100 },
-			scrollHeight: { configurable: true, value: 1000 },
+		const phoneLinks = Array.from(
+			page.querySelectorAll<HTMLAnchorElement>("a[data-section-target]"),
+		);
+		const tocItems = Array.from(
+			page.querySelectorAll<HTMLAnchorElement>(
+				'[data-kumo-component="TableOfContents"][data-kumo-part="item"]',
+			),
+		);
+
+		act(() => {
+			tocItems[1]!.click();
 		});
-		navigation!.getBoundingClientRect = () => ({ bottom: 40 }) as DOMRect;
-		details!.getBoundingClientRect = () => ({ top: 50 }) as DOMRect;
-		access!.getBoundingClientRect = () => ({ top: 800 }) as DOMRect;
+		expect(phoneLinks[1]?.getAttribute("aria-current")).toBe("location");
+		expect(tocItems[1]?.getAttribute("aria-current")).toBe("true");
 
-		act(() => page.dispatchEvent(new Event("scroll")));
-
-		expect(links[0]?.hasAttribute("aria-current")).toBe(false);
-		expect(links[1]?.getAttribute("aria-current")).toBe("location");
+		act(() => {
+			phoneLinks[0]!.click();
+		});
+		expect(phoneLinks[0]?.getAttribute("aria-current")).toBe("location");
+		expect(tocItems[0]?.getAttribute("aria-current")).toBe("true");
 	});
 });
