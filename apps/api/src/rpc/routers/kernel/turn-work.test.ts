@@ -1596,11 +1596,17 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 							{
 								id: "standing-rule",
 								organizationId: "org-1",
+								subject: "runtime",
 								actionKind: "home.tool_write",
+								riskLevel: null,
 								toolSlug: opts.standingTool,
 								verb: "create",
 								decision: "approve",
+								authorityKey: null,
+								approverType: null,
+								approverId: null,
 								enabled: true,
+								revision: 0,
 								orgId: "org-1",
 								actionType: "home.tool_write",
 								payload: {
