@@ -41,7 +41,43 @@ rejects duplicate rowids across chunks of the same paced table and binding.
 If an old export already contains overlapping chunks, reconcile that source
 and its derived files before using the affected partitions.
 
-For acceptance, verify the manifest SHA-256 against the scheduler receipt.
+### Tedix verification receipts
+
+Set `LAKE_SOURCE_COMMIT` in the private scheduler from the exact full Tedix
+source SHA it runs. When releasing the schedule, post a receipt on the
+verification Work Item readable by the checker through Tedix. Include the
+private scheduler release ID and deployment time in UTC, the pinned source
+SHA, the UTC schedule, and the owner-approved list of expected D1 bindings
+(frozen `DB`, `LOGS_DB`, and any `LOGS_DB_*` shards). Cite the approval and
+attest the EU jurisdiction and approved scopes for the archive reader, lake
+writer, paced D1 exporter, standby reader, and dedicated lake replay reader.
+Publish role descriptions and approval references; keep credentials and
+provider administration in private ops.
+
+For a scheduled run, retain stdout's source commit, UTC start and completion,
+manifest key and SHA-256, and paced export results with the scheduler's
+scheduled execution ID. A manifest can exist after partial progress. Before
+posting a successful nightly receipt, run the approved replay against that
+exact manifest from an EU execution environment:
+
+```sh
+bun scripts/db/archive-lake-replay.ts \
+  "$source_commit" "$manifest_key" "$manifest_sha256" DB LOGS_DB
+```
+
+Pass the full binding list from the release receipt, including all additional
+shards. Configure `CLOUDFLARE_ACCOUNT_ID`, `LAKE_PARQUET_BUCKET` and the
+approved lake-only Object Read Only `LAKE_REPLAY_ACCESS_KEY_ID` and
+`LAKE_REPLAY_SECRET_ACCESS_KEY` in that environment. The replay reads only
+the named manifest and exact Parquet keys it pins. It verifies the manifest
+digest and source revision, rejects missing or incomplete paced exports, and
+runs DuckDB checks on the mirrored files. Post the replay's JSON result with
+the scheduled run receipt and a reference to the approved replay execution.
+Do not attach the Parquet files, raw report results, or credentials to Work.
+
+### Manual analytics
+
+Verify the manifest SHA-256 against the scheduler receipt.
 Download the manifest and the files it names from the private EU lake using
 the lake read-only credential, preserving object keys as paths. From the
 root of the mirror, set the path of that run's manifest and run DuckDB:

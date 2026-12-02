@@ -3,7 +3,80 @@ import { gzipSync } from "node:zlib";
 import { decodeParquet } from "@tedix/db/utils/parquet";
 import { exportArchiveLake, publishWorkCompletions } from "./archive-lake";
 import { exportChunkKey, exportD1ToLake } from "./archive-lake-export";
+import { verifyReplayManifest } from "./archive-lake-replay";
 import { sha256 } from "./history-export";
+
+test("replay requires release-pinned bytes, all approved exports and exact Parquet paths", () => {
+	const sourceCommit = "a".repeat(40);
+	const parquetSha256 = "b".repeat(64);
+	const day = "2026-01-02";
+	const logsTables = ["audit_events", "tedi_call_costs", "tedi_usage_events"];
+	const manifest = {
+		sourceCommit,
+		startedAt: `${day}T02:15:00.000Z`,
+		completedAt: `${day}T02:20:00.000Z`,
+		tables: [...logsTables, "work_events"].map((table) => ({
+			table,
+			files: [
+				{
+					key: `lake/v1/${table}/day=${day}/${parquetSha256}.parquet`,
+					parquetSha256,
+					day,
+					store: "d1-archive",
+					archiveRows: 1,
+					parquetRows: 1,
+					minRowid: 1,
+					maxRowid: 1,
+				},
+			],
+		})),
+		exports: [
+			{ binding: "DB", table: "work_events", stoppedBy: "done" },
+			...["LOGS_DB", "LOGS_DB_2"].flatMap((binding) =>
+				logsTables.map((table) => ({ binding, table, stoppedBy: "done" })),
+			),
+		],
+		workCompletions: {
+			key: `lake/v1/work-completions/postgres/${parquetSha256}.parquet`,
+			parquetSha256,
+			rows: 0,
+		},
+	};
+	const manifestKey = `lake/v1/_runs/${day}/00000000-0000-4000-8000-000000000001.json`;
+	const verify = (value: typeof manifest, override = {}) => {
+		const bytes = new TextEncoder().encode(JSON.stringify(value));
+		return verifyReplayManifest(
+			{
+				sourceCommit,
+				manifestKey,
+				manifestSha256: sha256(bytes),
+				expectedBindings: ["DB", "LOGS_DB", "LOGS_DB_2"],
+				...override,
+			},
+			bytes,
+		);
+	};
+	expect(verify(manifest).files.map(({ key }) => key)).toEqual([
+		...manifest.tables.flatMap(({ files }) => files.map(({ key }) => key)),
+		manifest.workCompletions.key,
+	]);
+	expect(() => verify(manifest, { manifestSha256: parquetSha256 })).toThrow(
+		"SHA-256",
+	);
+	expect(() => verify(manifest, { sourceCommit: "c".repeat(40) })).toThrow(
+		"release commit",
+	);
+	expect(() =>
+		verify({ ...manifest, exports: manifest.exports.slice(0, -1) }),
+	).toThrow("Missing paced export");
+	manifest.exports[1]!.stoppedBy = "page_budget";
+	expect(() => verify(manifest)).toThrow("done");
+	manifest.exports[1]!.stoppedBy = "done";
+	manifest.tables[0]!.files[0]!.key = `lake/v1/audit_events/day=${day}/*.parquet`;
+	expect(() => verify(manifest)).toThrow(
+		"Invalid or repeated Parquet partition key",
+	);
+});
 
 test("archive lake reconciles UTC partitions and publishes receipts only after verified writes", async () => {
 	const rows = [

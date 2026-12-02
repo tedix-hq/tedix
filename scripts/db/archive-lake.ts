@@ -433,6 +433,10 @@ function required(name: string) {
 }
 
 async function main() {
+	const startedAt = new Date().toISOString();
+	const sourceCommit = process.env.LAKE_SOURCE_COMMIT;
+	if (sourceCommit !== undefined && !/^[a-f0-9]{40}$/.test(sourceCommit))
+		throw new Error("LAKE_SOURCE_COMMIT must be the full source commit SHA");
 	const account = required("CLOUDFLARE_ACCOUNT_ID");
 	if (!/^[a-f0-9]{32}$/.test(account))
 		throw new Error("Invalid Cloudflare account ID");
@@ -503,6 +507,8 @@ async function main() {
 		? await exportPostgresWorkCompletions(postgresUrl, lakeBucket)
 		: null;
 	const manifest = {
+		sourceCommit,
+		startedAt,
 		completedAt: new Date().toISOString(),
 		exports,
 		tables,
@@ -517,6 +523,8 @@ async function main() {
 		);
 	console.log(
 		JSON.stringify({
+			sourceCommit,
+			startedAt,
 			manifestKey,
 			manifestSha256: sha256(bytes),
 			completedAt: manifest.completedAt,

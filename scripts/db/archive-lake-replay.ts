@@ -1,0 +1,222 @@
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { S3Client } from "bun";
+import { z } from "zod";
+import { LOGS_EXPORT_TABLES, MAIN_EXPORT_TABLES } from "./archive-lake-export";
+import { sha256 } from "./history-export";
+
+const tableNames = [...LOGS_EXPORT_TABLES, ...MAIN_EXPORT_TABLES] as const;
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const replayInput = z.object({
+	sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
+	manifestKey: z
+		.string()
+		.regex(
+			/^lake\/v1\/_runs\/\d{4}-\d{2}-\d{2}\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/,
+		),
+	manifestSha256: digest,
+	expectedBindings: z.array(z.string().regex(/^(DB|LOGS_DB(_\d+)?)$/)),
+});
+const parquetFile = z.object({ key: z.string(), parquetSha256: digest });
+const replayManifest = z.object({
+	sourceCommit: replayInput.shape.sourceCommit,
+	startedAt: z.iso.datetime(),
+	completedAt: z.iso.datetime(),
+	tables: z.array(
+		z.object({
+			table: z.enum(tableNames),
+			files: z
+				.array(
+					parquetFile.extend({
+						day: z.iso.date(),
+						store: z.string(),
+						archiveRows: z.int().positive(),
+						parquetRows: z.int().positive(),
+						minRowid: z.int(),
+						maxRowid: z.int(),
+					}),
+				)
+				.min(1),
+		}),
+	),
+	exports: z.array(
+		z.object({
+			binding: z.string(),
+			table: z.enum(tableNames),
+			stoppedBy: z.literal("done"),
+		}),
+	),
+	workCompletions: parquetFile.extend({ rows: z.int().nonnegative() }),
+});
+
+export function verifyReplayManifest(
+	input: z.input<typeof replayInput>,
+	bytes: Uint8Array,
+) {
+	const receipt = replayInput.parse(input);
+	if (sha256(bytes) !== receipt.manifestSha256)
+		throw new Error(
+			"Run manifest SHA-256 does not match the scheduler receipt",
+		);
+	const manifest = replayManifest.parse(
+		JSON.parse(new TextDecoder().decode(bytes)),
+	);
+	if (
+		manifest.sourceCommit !== receipt.sourceCommit ||
+		Date.parse(manifest.startedAt) > Date.parse(manifest.completedAt) ||
+		receipt.manifestKey.split("/")[3] !== manifest.completedAt.slice(0, 10)
+	)
+		throw new Error(
+			"Run manifest does not match the release commit or UTC run date",
+		);
+
+	const bindings = new Set(receipt.expectedBindings);
+	if (
+		bindings.size !== receipt.expectedBindings.length ||
+		!bindings.has("DB") ||
+		!bindings.has("LOGS_DB")
+	)
+		throw new Error(
+			"Release must name DB, LOGS_DB and every additional logs binding once",
+		);
+	const awaiting = new Set(
+		receipt.expectedBindings.flatMap((binding) =>
+			(binding === "DB" ? MAIN_EXPORT_TABLES : LOGS_EXPORT_TABLES).map(
+				(table) => `${binding}/${table}`,
+			),
+		),
+	);
+	for (const result of manifest.exports) {
+		if (!awaiting.delete(`${result.binding}/${result.table}`))
+			throw new Error("Unexpected or duplicate paced export result");
+	}
+	if (awaiting.size)
+		throw new Error(
+			`Missing paced export results: ${[...awaiting].join(", ")}`,
+		);
+
+	const missingTables = new Set(tableNames);
+	const keys = new Set<string>();
+	for (const entry of manifest.tables) {
+		if (!missingTables.delete(entry.table))
+			throw new Error("Repeated Parquet table");
+		for (const file of entry.files) {
+			const keyPattern = new RegExp(
+				`^lake/v1/${entry.table}/day=${file.day}/[a-f0-9]{64}\\.parquet$`,
+			);
+			if (!keyPattern.test(file.key) || keys.has(file.key))
+				throw new Error("Invalid or repeated Parquet partition key");
+			keys.add(file.key);
+		}
+	}
+	if (missingTables.size) throw new Error("Missing Parquet tables");
+	const snapshot = manifest.workCompletions;
+	if (
+		snapshot.key !==
+		`lake/v1/work-completions/postgres/${snapshot.parquetSha256}.parquet`
+	)
+		throw new Error("Invalid Postgres Work snapshot key");
+
+	return {
+		manifest,
+		files: [...manifest.tables.flatMap((entry) => entry.files), snapshot],
+		receipt: {
+			...receipt,
+			startedAt: manifest.startedAt,
+			completedAt: manifest.completedAt,
+			exports: manifest.exports,
+		},
+	};
+}
+
+export async function replayArchiveLake(
+	request: z.input<typeof replayInput>,
+	read: (key: string) => Pick<Blob, "arrayBuffer" | "stream">,
+) {
+	const input = replayInput.parse(request);
+	const manifestBytes = new Uint8Array(
+		await read(input.manifestKey).arrayBuffer(),
+	);
+	const { manifest, files, receipt } = verifyReplayManifest(
+		input,
+		manifestBytes,
+	);
+	const mirror = await mkdtemp(join(tmpdir(), "archive-lake-replay-"));
+	try {
+		const manifestPath = join(mirror, input.manifestKey);
+		await mkdir(dirname(manifestPath), { recursive: true });
+		// DuckDB uses the same parsed paths the replay checked and downloaded.
+		await Bun.write(manifestPath, JSON.stringify(manifest));
+		for (const file of files) {
+			const path = join(mirror, file.key);
+			await mkdir(dirname(path), { recursive: true });
+			await Bun.write(path, read(file.key).stream());
+		}
+		const sql = await Bun.file(
+			join(import.meta.dir, "archive-lake-analytics.sql"),
+		).bytes();
+		const duckdb = Bun.spawnSync(
+			[
+				"duckdb",
+				"-batch",
+				"-bail",
+				"-init",
+				"/dev/null",
+				"-cmd",
+				`SET VARIABLE lake_manifest = '${input.manifestKey}'`,
+			],
+			{
+				cwd: mirror,
+				env: { PATH: process.env.PATH },
+				stdin: sql,
+				stdout: "ignore",
+				stderr: "ignore",
+			},
+		);
+		if (duckdb.exitCode !== 0)
+			throw new Error("DuckDB archive-lake replay failed");
+		return {
+			...receipt,
+			replay: "passed",
+			replayedAt: new Date().toISOString(),
+			parquetFilesVerified: files.length,
+			replaySqlSha256: sha256(sql),
+		};
+	} finally {
+		await rm(mirror, { recursive: true, force: true });
+	}
+}
+
+function required(name: string) {
+	const value = process.env[name];
+	if (!value)
+		throw new Error(`Set ${name} from the approved replay configuration`);
+	return value;
+}
+
+async function main() {
+	const [sourceCommit, manifestKey, manifestSha256, ...expectedBindings] =
+		Bun.argv.slice(2);
+	const input = replayInput.parse({
+		sourceCommit,
+		manifestKey,
+		manifestSha256,
+		expectedBindings,
+	});
+	const account = required("CLOUDFLARE_ACCOUNT_ID");
+	if (!/^[a-f0-9]{32}$/.test(account))
+		throw new Error("Invalid Cloudflare account ID");
+	const lake = new S3Client({
+		bucket: required("LAKE_PARQUET_BUCKET"),
+		endpoint: `https://${account}.eu.r2.cloudflarestorage.com`,
+		region: "auto",
+		accessKeyId: required("LAKE_REPLAY_ACCESS_KEY_ID"),
+		secretAccessKey: required("LAKE_REPLAY_SECRET_ACCESS_KEY"),
+	});
+	console.log(
+		JSON.stringify(await replayArchiveLake(input, (key) => lake.file(key))),
+	);
+}
+
+if (import.meta.main) await main();

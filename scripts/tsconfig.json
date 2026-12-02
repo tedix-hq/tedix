@@ -23,6 +23,7 @@
 		"db/history-export.ts",
 		"db/history-export.test.ts",
 		"db/archive-lake.ts",
+		"db/archive-lake-replay.ts",
 		"db/archive-lake.test.ts",
 		"db/history-ledger.ts",
 		"db/verify-history-ledger.ts",
