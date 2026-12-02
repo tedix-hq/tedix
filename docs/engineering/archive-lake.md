@@ -102,9 +102,10 @@ retention writer and any separately authorized, paced `LOGS_DB` export.
 Rows written directly to `LOGS_DB` may be missing until that export runs.
 For Work throughput, run the paced export for the frozen main D1
 `work_events` and set `LAKE_WORK_POSTGRES_READ_URL` in private ops to an
-authorized read-only connection to the EU Postgres standby. The job
-publishes a snapshot of completion events with only organization ID,
-Work item ID, and timestamp. The snapshot key includes the Parquet digest
-and is recorded in the run manifest. DuckDB reads that exact snapshot,
-combines it with the frozen D1 export, and counts each Work item once per
-organization and UTC week.
+authorized read-only connection to the EU Postgres standby with `SELECT`
+only on the `archive_lake.work_completions` projection (`org_id`,
+`work_item_id`, `occurred_at`). The job publishes a snapshot of completion
+events with only organization ID, Work item ID, and timestamp. The snapshot
+key includes the Parquet digest and is recorded in the run manifest. DuckDB
+reads that exact snapshot, combines it with the frozen D1 export, and counts
+each Work item once per organization and UTC week.

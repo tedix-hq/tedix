@@ -415,9 +415,7 @@ async function exportPostgresWorkCompletions(
 			// late with a sequence below the previous night's maximum.
 			return await tx<WorkCompletion[]>`
 				select org_id, work_item_id, occurred_at
-				from public.work_events
-				where event_type = 'work.completed'
-				order by sequence
+				from archive_lake.work_completions
 			`;
 		});
 		return await publishWorkCompletions(rows, bucket);
