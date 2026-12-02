@@ -29,10 +29,6 @@ import { type JsonValue, JsonValueSchema } from "./common";
 import { CARD_REVIEW_ENTRY, CardReviewConfigSchema } from "./os-card-review";
 import { WORK_MAP_ENTRY, WorkMapConfigSchema } from "./os-work-map";
 import {
-	WORK_DASHBOARD_ENTRY,
-	WorkDashboardConfigSchema,
-} from "./os-work-dashboard";
-import {
 	APP_RUNTIME_ENTRY,
 	AppRuntimeConfigSchema,
 	AppRuntimeFilesSchema,
@@ -863,11 +859,9 @@ export const OsGadgetManifestWriteSchema = OsGadgetManifestSchema.superRefine(
 												? WorkDispatchConfigSchema
 												: value.entry.trim() === WORK_MAP_ENTRY
 													? WorkMapConfigSchema
-													: value.entry.trim() === WORK_DASHBOARD_ENTRY
-														? WorkDashboardConfigSchema
-														: value.entry.trim() === APP_RUNTIME_ENTRY
-															? AppRuntimeConfigSchema
-															: null;
+													: value.entry.trim() === APP_RUNTIME_ENTRY
+														? AppRuntimeConfigSchema
+														: null;
 		if (!schema) return;
 		const parsed = schema.safeParse(value.config);
 		if (parsed.success) return;

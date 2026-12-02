@@ -8,6 +8,7 @@ import {
 	workViewRole,
 } from "@tedix/api-contract/assets/work-view-blueprint";
 import { WorkspaceAppRenderer } from "./workspace-app-renderer";
+import { workDashboardSettings } from "@tedix/api-contract/schemas/os-work-dashboard";
 import type {
 	OsGadget,
 	OsGadgetManifest,
@@ -123,6 +124,11 @@ const docFileLayout = z.strictObject({
 		.max(24),
 });
 
+const WorkDashboardApp = lazy(() =>
+	import("./work-dashboard-app").then((m) => ({
+		default: m.WorkDashboardApp,
+	})),
+);
 const FileOutputView = lazy(async () => ({
 	default: (await import("./output-content")).FileOutputView,
 }));
@@ -543,6 +549,7 @@ export function AppRuntimeSandbox({
 		cardLayout?: "compact" | "full";
 	} | null>(null);
 	const workRole = workViewRole(manifest);
+	const dashboard = useMemo(() => workDashboardSettings(manifest), [manifest]);
 	const onCall = useCallback(
 		(method: unknown, args: unknown) =>
 			handleAppRuntimeCall(
@@ -879,6 +886,12 @@ export function AppRuntimeSandbox({
 					return { ok: true, value: null };
 				}
 				if (method !== "work.display") return onCall(method, args);
+				if (dashboard) {
+					if (!z.strictObject({}).safeParse(args).success)
+						return { ok: false, error: "bad_arguments" };
+					setWorkOptions({});
+					return { ok: true, value: null };
+				}
 				if (!workRole) return { ok: false, error: "not_permitted" };
 				const parsed = (
 					workRole === "feed" ? feedDisplay : deckDisplay
@@ -887,7 +900,7 @@ export function AppRuntimeSandbox({
 				setWorkOptions(parsed.data);
 				return { ok: true, value: null };
 			}}
-			layout={workRole ? "content" : layout}
+			layout={workRole || dashboard ? "content" : layout}
 			overlay={
 				fileLayout &&
 				fileLayout.slots.length > 0 && (
@@ -962,17 +975,22 @@ export function AppRuntimeSandbox({
 		...workManifest,
 		config: { ...workManifest.config, ...workOptions },
 	};
-	const workView =
-		resolvedWork &&
-		(renderWork ? (
-			renderWork(resolvedWork)
-		) : (
-			<WorkspaceAppRenderer
-				workspaceId={workspaceId}
-				activityFeed={{ showRunningNow: false }}
-				manifest={resolvedWork}
-			/>
-		));
+	const workView = dashboard
+		? workOptions && (
+				<Suspense fallback={<AppLoading />}>
+					<WorkDashboardApp config={dashboard} workspaceId={workspaceId} />
+				</Suspense>
+			)
+		: resolvedWork &&
+			(renderWork ? (
+				renderWork(resolvedWork)
+			) : (
+				<WorkspaceAppRenderer
+					workspaceId={workspaceId}
+					activityFeed={{ showRunningNow: false }}
+					manifest={resolvedWork}
+				/>
+			));
 
 	const pickableFiles = filePickerOpen
 		? (resourceRows ?? []).filter(
