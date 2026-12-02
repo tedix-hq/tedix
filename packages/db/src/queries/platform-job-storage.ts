@@ -41,6 +41,21 @@ export interface UnsettledGatewayCall {
 	call: TediCallCost;
 }
 
+function pendingGatewayCall(unreserved = false) {
+	return and(
+		isNotNull(tediCallCosts.orgId),
+		unreserved
+			? isNull(tediCallCosts.billingReservationId)
+			: isNotNull(tediCallCosts.billingReservationId),
+		// Organization-key calls bill zero credits with no reservation by design.
+		or(isNull(tediCallCosts.provider), ne(tediCallCosts.provider, "tenant")),
+		isNull(tediCallCosts.usageKind),
+		eq(tediCallCosts.success, true),
+		isNull(billingUsageCharges.id),
+		isNull(billingUsageQuarantines.id),
+	)!;
+}
+
 async function selectUnsettledBillableGatewayCalls(
 	db: DbClient,
 	limit: number,
@@ -64,20 +79,7 @@ async function selectUnsettledBillableGatewayCalls(
 				...(range
 					? [gt(rowid, range.afterRowid), lte(rowid, range.throughRowid)]
 					: []),
-				isNotNull(tediCallCosts.orgId),
-				unreserved
-					? isNull(tediCallCosts.billingReservationId)
-					: isNotNull(tediCallCosts.billingReservationId),
-				// Organization-key calls hold no reservation by design: they bill
-				// 0 credits and are never a missing-reservation quarantine.
-				or(
-					isNull(tediCallCosts.provider),
-					ne(tediCallCosts.provider, "tenant"),
-				),
-				isNull(tediCallCosts.usageKind),
-				eq(tediCallCosts.success, true),
-				isNull(billingUsageCharges.id),
-				isNull(billingUsageQuarantines.id),
+				pendingGatewayCall(unreserved),
 			),
 		)
 		.orderBy(
@@ -95,6 +97,63 @@ export async function listUnsettledBillableGatewayCalls(
 ): Promise<TediCallCost[]> {
 	const rows = await selectUnsettledBillableGatewayCalls(db, limit, null);
 	return rows.map(({ call }) => call);
+}
+
+export const CALL_COST_RETENTION_SAMPLE_LIMIT = 64;
+
+/** Limit the indexed age read before checking settlement eligibility. */
+export function readCallCostRetentionSample(db: DbClient, cutoff: string) {
+	const ids = db
+		.select({ id: tediCallCosts.id })
+		.from(tediCallCosts)
+		.where(lt(tediCallCosts.createdAt, cutoff))
+		.orderBy(desc(tediCallCosts.createdAt))
+		.limit(CALL_COST_RETENTION_SAMPLE_LIMIT);
+	// bound-params: SQL subquery; the sample ids add no bound parameters.
+	return readSettlementSample(db, inArray(tediCallCosts.id, ids));
+}
+
+/** Read the exact sample through the reserved-token settlement predicate. */
+export async function readCallCostSettlementSample(
+	db: DbClient,
+	ids: string[],
+) {
+	const rows = [];
+	for (const chunk of chunkForBoundParams(ids, 50)) {
+		rows.push(
+			...(await readSettlementSample(db, inArray(tediCallCosts.id, chunk))),
+		);
+	}
+	return rows;
+}
+
+function readSettlementSample(
+	db: DbClient,
+	filter: ReturnType<typeof inArray>,
+) {
+	return db
+		.select({
+			id: tediCallCosts.id,
+			orgId: tediCallCosts.orgId,
+			gatewayLogId: tediCallCosts.gatewayLogId,
+			pending: sql<boolean>`CASE WHEN ${pendingGatewayCall()} THEN 1 ELSE 0 END`
+				.mapWith(Boolean)
+				.as("pending"),
+			settled:
+				sql<boolean>`CASE WHEN ${billingUsageCharges.organizationId} = ${tediCallCosts.orgId} THEN 1 ELSE 0 END`
+					.mapWith(Boolean)
+					.as("settled"),
+		})
+		.from(tediCallCosts)
+		.leftJoin(
+			billingUsageCharges,
+			eq(billingUsageCharges.gatewayLogId, tediCallCosts.gatewayLogId),
+		)
+		.leftJoin(
+			billingUsageQuarantines,
+			eq(billingUsageQuarantines.gatewayLogId, tediCallCosts.gatewayLogId),
+		)
+		.where(filter);
 }
 
 const UNSETTLED_GATEWAY_CURSOR = "unsettled_gateway_calls";

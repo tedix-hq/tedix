@@ -26,6 +26,7 @@ import {
 	reconcileD1SizeAlert,
 } from "../lib/d1-size-health";
 import { runD1Retention } from "../services/d1-retention-archive";
+import { observeCallCostRetention } from "./call-cost-retention-receipt";
 import { retainGadgetExecutionBodies } from "../services/os-gadget-execution-body-store";
 import {
 	agentSessionEventBodies,
@@ -85,12 +86,20 @@ async function runD1RetentionArchives(
 		env.R2_BUCKET,
 		now,
 	);
+	const receipt = observeCallCostRetention(coreDb(env), env, now);
 	const result = await runD1Retention({
 		db: coreQueryDb(env),
 		logsDb: logs ? createDbQueryClient(logs) : undefined,
 		bucket: env.TEDI_R2_BUCKET,
 		now,
+		observeCallCostPolicy: receipt.before,
+	}).catch(async (error) => {
+		await receipt.after();
+		throw error;
 	});
+	await receipt.after(
+		result.tables.find((table) => table.tableName === "tedi_call_costs"),
+	);
 	if (result.tables.length > 0) {
 		console.log(
 			JSON.stringify({

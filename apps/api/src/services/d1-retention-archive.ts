@@ -865,12 +865,22 @@ export async function runD1Retention(params: {
 	bucket?: R2Bucket;
 	now: Date;
 	timeBudgetMs?: number;
+	observeCallCostPolicy?: (
+		policy: D1RetentionPolicyRow | undefined,
+	) => Promise<void>;
 	/** Wait after each moved page; default `D1_RETENTION_PAGE_PAUSE_MS`. */
 	pagePauseMs?: number;
 }): Promise<D1RetentionRunResult> {
 	const pagePauseMs = params.pagePauseMs ?? D1_RETENTION_PAGE_PAUSE_MS;
-	const deadline = Date.now() + (params.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS);
+	let deadline = Date.now() + (params.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS);
 	const policies = await listActiveD1RetentionPolicies(params.db);
+	if (params.observeCallCostPolicy) {
+		const startedAt = Date.now();
+		await params.observeCallCostPolicy(
+			policies.find((policy) => policy.tableName === "tedi_call_costs"),
+		);
+		deadline += Date.now() - startedAt;
+	}
 	const shareOf = (remainingTables: number) => {
 		if (remainingTables <= 1) return deadline;
 		const startedAt = Date.now();

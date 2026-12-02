@@ -26,6 +26,8 @@ import { listCostRollups, rebuildCostRollupDay } from "./cost-rollups";
 import { nativeExecutionEligibilityPredicate } from "./historical-exposure";
 import {
 	commitUnsettledBillableGatewayScan,
+	readCallCostRetentionSample,
+	readCallCostSettlementSample,
 	scanUnsettledBillableGatewayCalls,
 } from "../platform-job-storage";
 
@@ -370,6 +372,7 @@ for (const store of ["d1", "postgres"] as const)
 					snapshotAt: `2026-11-20T0${4 - n}:00:00.000Z`,
 					model: "native",
 					billingReservationId: `reservation-scan-${n}`,
+					createdAt: n === 3 ? "2026-09-01" : "2026-08-31",
 				});
 			const first = await scanUnsettledBillableGatewayCalls(db, {
 				limit: 2,
@@ -393,6 +396,40 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			expect(next.mode).toBe("incremental");
 			expect(next.calls.map(({ call }) => call.id)).toEqual(["call-scan-3"]);
+			const sample = await readCallCostRetentionSample(db, "2026-09-01");
+			const ids = first.calls.map(({ call }) => call.id);
+			expect(
+				sample
+					.filter(({ pending }) => pending)
+					.map(({ id }) => id)
+					.sort(),
+			).toEqual(ids);
+			await recordBillingUsageQuarantines(db, [
+				{
+					gatewayLogId: "log-scan-1",
+					organizationId: "orchard",
+					reason: "unpriced_usage",
+					sourceSnapshotAt: at,
+					createdAt: at,
+				},
+			]);
+			const after = await readCallCostSettlementSample(db, ids);
+			expect(after).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						id: ids[0],
+						orgId: "orchard",
+						pending: false,
+						settled: false,
+					}),
+					expect.objectContaining({
+						id: ids[1],
+						orgId: "orchard",
+						pending: true,
+						settled: false,
+					}),
+				]),
+			);
 		});
 
 		it("evaluates the native execution eligibility predicate", async () => {
