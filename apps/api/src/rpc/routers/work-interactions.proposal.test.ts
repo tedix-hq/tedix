@@ -19,8 +19,9 @@ import {
 	workInteractions,
 } from "@tedix/db/schema/work-factory";
 import {
-	workEvents,
+	workAttemptMessages,
 	workAttempts,
+	workEvents,
 	workItemComments,
 	workItems,
 } from "@tedix/db/schema/work-items";
@@ -48,6 +49,9 @@ function fixture() {
 			workItems,
 			workEvents,
 			workItemComments,
+			// An owner's comment updates live Attempts on the Work.
+			workAttempts,
+			workAttemptMessages,
 			workInteractions,
 			workInteractionCardPresentations,
 			workInteractionResponses,
@@ -331,7 +335,6 @@ describe("Work proposal acceptance", () => {
 		"creates Work in the chat tedi context and records the approving human response (delegation=%s)",
 		async (enabled) => {
 			const f = setup();
-			f.sqlite.exec(schemaDdl(workAttempts));
 			f.sqlite
 				.prepare(
 					"INSERT OR REPLACE INTO organizations (id,name,slug,metadata) VALUES (?,?,?,?)",
@@ -933,7 +936,7 @@ describe("Answers take effect on the Work board", () => {
 	it("creates one Work in the card's project for a card without Work", async () => {
 		const f = setup();
 		const request = await ask(f, { projectId: PROJECT_ID });
-		await f.target.respond({
+		const { response } = await f.target.respond({
 			requestId: request.id,
 			expectedRequestVersion: request.version,
 			responseKind: "answer",
@@ -954,13 +957,21 @@ describe("Answers take effect on the Work board", () => {
 				description: expect.stringContaining("Yes, prioritise this"),
 			},
 		]);
+		// The Yes also assigns an agent, which posts its own comments; the
+		// answer itself is recorded once.
 		expect(
 			f.sqlite
 				.prepare(
-					"SELECT count(*) AS n FROM work_item_comments WHERE work_item_id=?",
+					"SELECT id,author_id,body FROM work_item_comments WHERE work_item_id=? AND json_extract(metadata,'$.schema')='tedix.decision-answer.v1'",
 				)
-				.get(created[0]!.id),
-		).toEqual({ n: 1 });
+				.all(created[0]!.id),
+		).toEqual([
+			{
+				id: `decision-answer:${request.id}:${response.id}`,
+				author_id: "target-id",
+				body: expect.stringContaining("answered: Yes, prioritise this"),
+			},
+		]);
 	});
 
 	it("refuses an agent's re-ask of a card the person marked not needed", async () => {
