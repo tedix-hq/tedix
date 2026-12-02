@@ -76,9 +76,16 @@ export const enqueueMessageRoute = authed.enqueueMessage
 			);
 		}
 		const createdAt = nowIso();
-		const conversationId = normalizeTediConversationId(input.conversationId);
 		const messageId = crypto.randomUUID();
 		const metadata = { ...nonNullRecord(input.metadata) };
+		// A run-ended reply has a stored runtime session key. Normalizing it
+		// would send a reply for a bare message API key to a different chat.
+		const conversationId =
+			context.authType === "service-binding" &&
+			metadata.source === "agent-run-ended" &&
+			input.conversationId?.trim()
+				? input.conversationId
+				: normalizeTediConversationId(input.conversationId);
 		delete metadata.personalRequest;
 		// inbox-wake synthetic turns skip voice-transcription (content is already
 		// a plain system string) and the isolate preflight check (the DO delivers

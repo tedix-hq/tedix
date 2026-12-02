@@ -5,6 +5,7 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { z } from "zod";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
 import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
@@ -19,6 +20,7 @@ type NoticeWork = Pick<
 	| "title"
 	| "sourceSessionKey"
 	| "sourceIntentId"
+	| "provenance"
 	| "stewardType"
 	| "stewardId"
 	| "executorId"
@@ -114,18 +116,26 @@ function runEndedSentence(
 /**
  * The message for the tedi whose chat started this run, or null when the
  * Work Item did not come from a tedi chat or was not run by an external agent.
- * A tedi chat is a `source_session_key` that starts with `agent:` on a Work
- * Item whose steward is that tedi.
+ * start_agent_run records the exact runtime session key and any Home origin.
+ * Older Work Items without that provenance still use the agent: prefix.
  */
 export function agentRunEndedMessage(
 	work: NoticeWork,
 	attempt: NoticeAttempt,
 ): AgentRunEndedMessage | null {
-	const conversationId = work.sourceSessionKey?.trim();
-	if (!conversationId?.toLowerCase().startsWith("agent:")) return null;
+	const sessionKey = work.sourceSessionKey;
+	if (!sessionKey?.trim()) return null;
 	if (work.stewardType !== "tedi" || !work.stewardId) return null;
+	const origin = work.provenance;
+	const fromTediChat =
+		origin?.source === AGENT_RUN_SOURCE &&
+		origin.sessionKey === sessionKey &&
+		!origin.homeConversationId;
+	const conversationId = fromTediChat ? sessionKey : sessionKey.trim();
+	if (!fromTediChat && !conversationId.toLowerCase().startsWith("agent:"))
+		return null;
 	const content = runEndedSentence(work, attempt);
-	if (!content || !work.stewardId) return null;
+	if (!content) return null;
 	return {
 		tediId: work.stewardId,
 		conversationId,

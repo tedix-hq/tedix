@@ -49,7 +49,10 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-async function fixture(sourceSessionKey?: string) {
+async function fixture(
+	sourceSessionKey?: string,
+	provenance?: { source: string; sessionKey: string },
+) {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys=OFF");
@@ -88,6 +91,7 @@ async function fixture(sourceSessionKey?: string) {
 		orgId: "org",
 		title: "Rename the button",
 		sourceSessionKey,
+		provenance,
 		stewardType: "tedi",
 		stewardId: "tedi-1",
 		createdAt: new Date(now).toISOString(),
@@ -122,6 +126,7 @@ async function fixture(sourceSessionKey?: string) {
 	});
 	const context = {
 		db,
+		env: {},
 		organizationId: "org",
 		authType: "service-binding",
 		headers: new Headers(),
@@ -167,23 +172,35 @@ async function fixture(sourceSessionKey?: string) {
 }
 
 describe("settling an agent run started from a tedi chat", () => {
-	it("messages the chat once, and a repeated settle does not send again", async () => {
-		enqueueMessage.mockResolvedValue({ status: "queued" });
-		const { settle } = await fixture("agent:main:chat-1");
-		await expect(settle("cancelled")).resolves.toMatchObject({
-			attempt: { outcome: "cancelled" },
-		});
-		expect(enqueueMessage).toHaveBeenCalledTimes(1);
-		expect(enqueueMessage).toHaveBeenCalledWith({
-			tediId: "tedi-1",
-			conversationId: "agent:main:chat-1",
-			idempotencyKey: "agent-run-ended:attempt-1",
-			content: `The run for "Rename the button" ended: cancelled. Stopped by the person. Task: /work/items/${id}`,
-			metadata: { source: "agent-run-ended", dispatchMode: "async" },
-		});
-		await expect(settle("cancelled")).rejects.toBeDefined();
-		expect(enqueueMessage).toHaveBeenCalledTimes(1);
-	});
+	it.each([
+		{ sessionKey: "agent:main:chat-1" },
+		{
+			sessionKey: "message-api-chat",
+			provenance: {
+				source: "tedi.start_agent_run",
+				sessionKey: "message-api-chat",
+			},
+		},
+	])(
+		"messages $sessionKey once, and a repeated settle does not send again",
+		async ({ sessionKey, provenance }) => {
+			enqueueMessage.mockResolvedValue({ status: "queued" });
+			const { settle } = await fixture(sessionKey, provenance);
+			await expect(settle("cancelled")).resolves.toMatchObject({
+				attempt: { outcome: "cancelled" },
+			});
+			expect(enqueueMessage).toHaveBeenCalledTimes(1);
+			expect(enqueueMessage).toHaveBeenCalledWith({
+				tediId: "tedi-1",
+				conversationId: sessionKey,
+				idempotencyKey: "agent-run-ended:attempt-1",
+				content: `The run for "Rename the button" ended: cancelled. Stopped by the person. Task: /work/items/${id}`,
+				metadata: { source: "agent-run-ended", dispatchMode: "async" },
+			});
+			await expect(settle("cancelled")).rejects.toBeDefined();
+			expect(enqueueMessage).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it("still settles when the message cannot be sent", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => undefined);

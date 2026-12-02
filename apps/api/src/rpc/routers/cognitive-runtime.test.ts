@@ -31,6 +31,7 @@ import { ProvisioningHttpError } from "@tedix/provisioning";
 import type { BaseContext } from "../orpc";
 import { cognitiveRuntimeContractRouter } from "./cognitive-runtime";
 import { runtimeEventId } from "@tedix/api-contract/utils/runtime-events";
+import { buildInternalServiceBindingContext } from "./kernel/runtime-shared";
 import {
 	normalizeRuntimeEvent,
 	notifyKernelChildApprovalBlock,
@@ -2581,6 +2582,41 @@ describe("cognitive runtime router invariants", () => {
 			},
 		});
 	});
+
+	it.each([
+		["service-binding", "message-api-chat"],
+		["apikey", "agent:main:message-api-chat"],
+	] as const)(
+		"routes a run-ended reply from %s to %s",
+		async (authType, session) => {
+			mockTedi({ runtimeKind: "agent", isolateAgentId: "alpha" });
+			const context = createContext(createRuntimeDb());
+			const client = createRuntimeClient(
+				authType === "service-binding"
+					? buildInternalServiceBindingContext(context, ORG_ID)
+					: context,
+			);
+			mocks.injectAgentMessage.mockResolvedValue({
+				run_id: "alpha:mcp:agent-run-ended_attempt-1",
+				success: true,
+				session_key: session,
+			});
+
+			await expect(
+				client.enqueueMessage({
+					tediId: TEDI_ID,
+					conversationId: "message-api-chat",
+					content: "The run ended: cancelled.",
+					idempotencyKey: "agent-run-ended:attempt-1",
+					metadata: { source: "agent-run-ended", dispatchMode: "async" },
+				}),
+			).resolves.toMatchObject({ status: "queued", conversationId: session });
+			expect(mocks.injectAgentMessage).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ session, async: true }),
+			);
+		},
+	);
 
 	it("canonicalizes short agent isolate conversation ids before inject", async () => {
 		mockTedi({ runtimeKind: "agent", isolateAgentId: "alpha" });
