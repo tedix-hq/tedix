@@ -456,26 +456,28 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 	const epics = groupWorkItemRelationships(epicRows);
 	const blockers = groupWorkItemRelationships(blockerRows);
 	return {
-		data: data.map((item) => ({
-			...item,
-			...(includeRelationships
-				? {
-						epics: epics.get(item.id) ?? [],
-						blockers: blockers.get(item.id) ?? [],
-					}
-				: {}),
-			...(input?.openOrFinishedSince
-				? {
-						firstAttemptStartedAt:
-							latest.get(item.id)?.firstAttemptStartedAt ?? null,
-					}
-				: {}),
-			activeAttempt: holders.get(String(item.id)) ?? null,
-			latestAttempt: latest.get(item.id) ?? null,
-			reviewExecutorId: item.reviewWorkItemId
-				? (holders.get(item.reviewWorkItemId)?.executorId ?? null)
-				: null,
-		})),
+		data: data.map((item) => {
+			const { firstAttemptStartedAt, ...latestAttempt } = latest.get(
+				item.id,
+			) ?? { firstAttemptStartedAt: null };
+			return {
+				...item,
+				...(includeRelationships
+					? {
+							epics: epics.get(item.id) ?? [],
+							blockers: blockers.get(item.id) ?? [],
+						}
+					: {}),
+				...(input?.openOrFinishedSince
+					? { firstAttemptStartedAt: firstAttemptStartedAt ?? null }
+					: {}),
+				activeAttempt: holders.get(String(item.id)) ?? null,
+				latestAttempt: "attemptId" in latestAttempt ? latestAttempt : null,
+				reviewExecutorId: item.reviewWorkItemId
+					? (holders.get(item.reviewWorkItemId)?.executorId ?? null)
+					: null,
+			};
+		}),
 		pagination: {
 			limit,
 			offset,
