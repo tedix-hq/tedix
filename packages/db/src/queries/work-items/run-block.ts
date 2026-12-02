@@ -210,7 +210,7 @@ export async function buildWorkRunBlockStatements(
 			review = block.evidence;
 			break;
 		case "capability": {
-			detail = `Waiting for an executor with ${block.capability}`;
+			detail = `Waiting for an executor with ${block.capability}${block.note ? ` (runner wrote: ${block.note})` : ""}`;
 			const tags = item.metadata?.tags;
 			reroute =
 				!item.metadata?.onlyExecutor &&
