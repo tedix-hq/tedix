@@ -5,7 +5,7 @@
 	"config": {
 		"version": 1,
 		"settings": {
-			"slot": "work-outcomes",
+			"slot": "work_outcomes",
 			"locale": "en",
 			"copy": {
 				"title": "Work outcomes",
@@ -37,5 +37,5 @@
 			"effect": "read"
 		}
 	],
-	"resourceGrants": [{ "slot": "work-outcomes", "operations": ["work.read"] }]
+	"resourceGrants": [{ "slot": "work_outcomes", "operations": ["work.read"] }]
 }

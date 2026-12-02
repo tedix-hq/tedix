@@ -4,7 +4,7 @@ Install the adjacent manifest with `client.js`, `server.js` and this README
 as a runtime app in the organization's chosen workspace. Attach a tenant
 workspace resource with provider `tedix`, resource type `organization`,
 and provider resource ID equal to the owning organization's ID. Use the
-`work-outcomes` slot, or change both the manifest setting and grant to use
+`work_outcomes` slot, or change both the manifest setting and grant to use
 another slot. A signed-in organization owner or admin with app access can
 read the report. The app stores no data and has no write operations.
 

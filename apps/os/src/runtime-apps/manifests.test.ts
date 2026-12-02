@@ -1,0 +1,16 @@
+import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { describe, expect, it } from "vite-plus/test";
+import workOutcomes from "./work-outcomes/manifest.json";
+import workProgress from "./work-progress/manifest.json";
+
+// The API rejects a revision whose manifest fails this schema, so a checked-in
+// manifest that fails here cannot be installed in any workspace.
+describe("bundled runtime app manifests", () => {
+	it.each([
+		["work-outcomes", workOutcomes],
+		["work-progress", workProgress],
+	])("%s is accepted as an app revision", (_name, manifest) => {
+		const result = OsGadgetManifestWriteSchema.safeParse(manifest);
+		expect(result.error?.issues ?? []).toEqual([]);
+	});
+});
