@@ -1,4 +1,5 @@
 import { settleWorkItemAttempt } from "./attempts";
+import { recordOverdueWorkReviews } from "./hand-in";
 import { deriveWorkItemReadiness } from "./readiness";
 import {
 	createChildWorkItem,
@@ -214,6 +215,104 @@ for (const store of ["d1", "postgres"] as const)
 		}, 30000);
 		afterAll(async () => {
 			await close?.();
+		});
+
+		it("recovers legacy nested Checks without blocking finished Fix recovery", async () => {
+			const items = coreTable(db, workItems);
+			for (const step of ["nested", "fix", "check"] as const) {
+				const parentId = `recovery-${step}`;
+				const reviewId = `${parentId}-finished`;
+				await db.insert(items).values({
+					id: parentId,
+					orgId: "orchard",
+					projectId: "trees",
+					title: "Recover a finished review",
+					disposition: "accepted",
+					workClass: "maintenance",
+					purposeExceptionExpiresAt: expires,
+					reviewPolicy: "check",
+					handedInAt: at,
+					reviewDueAt: step === "nested" ? at : expires,
+					reviewWorkItemId: reviewId,
+					reviewOfWorkItemId: step === "nested" ? "task" : null,
+					dispatchState: "held",
+					metadata:
+						step === "nested"
+							? {
+									reviewStep: "check",
+									reviewExcludedSessionId: "maker-session",
+									reviewVersion: "commits original",
+									laneDispatch: { reason: LANDED_VERIFICATION_REASON },
+								}
+							: {},
+					admissionSpecRevision: parentId,
+					createdAt: at,
+				});
+				await db.insert(items).values({
+					id: reviewId,
+					orgId: "orchard",
+					projectId: "trees",
+					title: "Finished review",
+					disposition: step === "fix" ? "completed" : "cancelled",
+					reviewOfWorkItemId: parentId,
+					parentWorkItemId: parentId,
+					metadata: {
+						reviewStep: step === "fix" ? "fix" : "check",
+						reviewVersion: "commits fixed",
+					},
+					admissionSpecRevision: reviewId,
+					createdAt: at,
+				});
+			}
+			await recordOverdueWorkReviews(db, "orchard", at);
+			await recordOverdueWorkReviews(db, "orchard", at);
+			for (const step of ["nested", "fix", "check"]) {
+				const parentId = `recovery-${step}`;
+				const parent = await getWorkItemById(db, parentId, "orchard");
+				const checks = await db
+					.select()
+					.from(items)
+					.where(eq(items.reviewOfWorkItemId, parentId));
+				if (step === "nested") {
+					expect(parent).toMatchObject({
+						disposition: "accepted",
+						dispatchState: "ready",
+						executorId: "any-local",
+						reviewPolicy: "none",
+						handedInAt: null,
+						reviewWorkItemId: null,
+						reviewOfWorkItemId: "task",
+						metadata: {
+							reviewStep: "check",
+							reviewExcludedSessionId: "maker-session",
+							reviewVersion: "commits original",
+						},
+					});
+					expect(checks.filter((c) => c.disposition === "accepted")).toEqual(
+						[],
+					);
+				} else
+					expect(
+						checks.filter((c) => c.disposition === "accepted"),
+					).toMatchObject([
+						{
+							id: parent!.reviewWorkItemId,
+							dispatchState: "ready",
+							executorId: "any-local",
+							metadata: { reviewStep: "check", reviewVersion: "commits fixed" },
+						},
+					]);
+				expect(
+					await deriveWorkItemReadiness(db, {
+						orgId: "orchard",
+						workItemId:
+							step === "nested" ? parentId : parent!.reviewWorkItemId!,
+						derivedAt: at,
+					}),
+				).toMatchObject({ ready: true });
+				await db.delete(items).where(eq(items.reviewOfWorkItemId, parentId));
+				await db.delete(items).where(eq(items.id, parentId));
+			}
 		});
 
 		it("reads exact totals, native JSON and large ID sets without losing tenant filters", async () => {
