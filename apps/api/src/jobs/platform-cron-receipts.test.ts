@@ -39,6 +39,13 @@ function fixture() {
 	};
 }
 
+/** Logger output is a JSON string from some paths and a structured object from others. */
+function loggedEvents(spy: { mock: { calls: unknown[][] } }) {
+	return spy.mock.calls.map(([entry]) =>
+		typeof entry === "string" ? JSON.parse(entry) : entry,
+	);
+}
+
 describe("platform cron path receipts", () => {
 	it.each([27, 51])(
 		"batches %i paths and flushes failure receipts before propagating dispatch errors",
@@ -206,8 +213,10 @@ describe("platform cron path receipts", () => {
 			).resolves.toBeUndefined();
 			expect(batch).toHaveBeenCalledOnce();
 			expect(run).toHaveBeenCalledOnce();
-			expect(JSON.parse(String(log.mock.calls[0]?.[0])).event).toBe(
-				"platform.cron.receipt_batch_failed",
+			expect(loggedEvents(log)).toContainEqual(
+				expect.objectContaining({
+					event: "platform.cron.receipt_batch_failed",
+				}),
 			);
 		} finally {
 			log.mockRestore();
@@ -346,8 +355,10 @@ describe("platform cron path receipts", () => {
 				sqlite.prepare("SELECT status FROM platform_cron_executions").get(),
 			).toEqual({ status: "running" });
 			expect(log).toHaveBeenCalledOnce();
-			expect(JSON.parse(String(log.mock.calls[0]?.[0])).event).toBe(
-				"platform.cron.receipt_finish_failed",
+			expect(loggedEvents(log)).toContainEqual(
+				expect.objectContaining({
+					event: "platform.cron.receipt_finish_failed",
+				}),
 			);
 		} finally {
 			log.mockRestore();

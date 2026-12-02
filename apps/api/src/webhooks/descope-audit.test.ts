@@ -346,7 +346,13 @@ describe("Descope durable batch acknowledgement", () => {
 			expect(failed.status).toBe(503);
 			const output = errorLog.mock.calls.flat().map(String).join("\n");
 			expect(output).toContain("descope_audit.ingestion_failed");
-			expect(JSON.parse(String(errorLog.mock.calls[0]?.[0]))).toMatchObject({
+			expect(
+				errorLog.mock.calls
+					.map(([entry]) =>
+						typeof entry === "string" ? JSON.parse(entry) : entry,
+					)
+					.find((entry) => entry?.event === "descope_audit.ingestion_failed"),
+			).toMatchObject({
 				event: "descope_audit.ingestion_failed",
 				exception: {
 					name: expect.any(String),
