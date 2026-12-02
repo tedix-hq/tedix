@@ -1,5 +1,4 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import { organizationStorageWrite } from "../../services/organization-storage-write";
 
 const MAX_CONTENT_BYTES = 32_000;
 const MAX_QUERY_BYTES = 1_024;
@@ -155,6 +154,8 @@ export async function projectCanonicalMemory(
 	const startedAt = Date.now();
 	let stage: AgentMemoryFailureStage = "get_profile";
 	try {
+		const { organizationStorageWrite } =
+			await import("../../services/organization-storage-write");
 		await organizationStorageWrite(fact.orgId, "agent-memory", async () => {
 			const profile = await namespace.getProfile(profileName);
 			const sessionId = agentMemoryFactSessionId(fact.factId);
@@ -182,6 +183,8 @@ export async function deleteCanonicalMemoryProjection(
 ): Promise<void> {
 	if (!namespace) return;
 	const sessionId = agentMemoryFactSessionId(factId);
+	const { organizationStorageWrite } =
+		await import("../../services/organization-storage-write");
 	await organizationStorageWrite(orgId, "agent-memory", () =>
 		Promise.all(
 			[...new Set(profileNames)].map(async (profileName) => {
