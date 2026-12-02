@@ -6,6 +6,8 @@ import {
 	gte,
 	inArray,
 	isNull,
+	lt,
+	or,
 	sql,
 	type SQL,
 	type SQLWrapper,
@@ -836,6 +838,63 @@ export async function findRepositoryPushObservations(
 		)
 		.orderBy(asc(workItems.createdAt), asc(workItems.id))
 		.limit(100);
+	return canonicalPushRecords(resolver, rows);
+}
+
+/**
+ * One page of recorded pushes to the observed branch since `since`, newest
+ * first. Pass the last record's `createdAt` and `id` as `before` for the next
+ * page.
+ */
+export async function listRepositoryPushObservations(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		projectId: string;
+		since: string;
+		before?: { createdAt: string; id: string };
+		limit: number;
+	},
+): Promise<RepositoryPushRecord[]> {
+	const workItems = coreTable(db, d1WorkItems);
+	const rows = await db
+		.select({
+			id: workItems.id,
+			createdAt: workItems.createdAt,
+			metadata: workItems.metadata,
+		})
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, p.orgId),
+				eq(workItems.projectId, p.projectId),
+				gte(workItems.createdAt, p.since),
+				sql`${observerFlag(db)} = 1`,
+				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
+				p.before
+					? or(
+							lt(workItems.createdAt, p.before.createdAt),
+							and(
+								eq(workItems.createdAt, p.before.createdAt),
+								lt(workItems.id, p.before.id),
+							),
+						)
+					: undefined,
+			),
+		)
+		.orderBy(desc(workItems.createdAt), desc(workItems.id))
+		.limit(p.limit);
+	return canonicalPushRecords(createCommitResolver(db), rows);
+}
+
+async function canonicalPushRecords(
+	resolver: ReturnType<typeof createCommitResolver>,
+	rows: {
+		id: string;
+		createdAt: string;
+		metadata: Record<string, unknown> | null;
+	}[],
+): Promise<RepositoryPushRecord[]> {
 	const records = rows.flatMap((row) => {
 		const event = row.metadata?.event as
 			| {

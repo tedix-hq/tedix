@@ -50,6 +50,8 @@ const recoveryDeps = vi.hoisted(() => ({
 	enqueue: vi.fn(),
 	deployBlocks: vi.fn(async (): Promise<string[]> => []),
 	pushes: vi.fn(async (): Promise<unknown[]> => []),
+	pushPage: vi.fn(async (): Promise<unknown[]> => []),
+	aliases: new Map<string, string>(),
 	policy: vi.fn(async (): Promise<unknown> => null),
 }));
 vi.mock("@orpc/server", async (importOriginal) => ({
@@ -79,11 +81,13 @@ vi.mock("@tedix/db/queries/repository-observer", () => ({
 	getRepositoryObservation: recoveryDeps.get,
 	settleRecoveredRepositoryShipObservations: recoveryDeps.settleShip,
 	findRepositoryPushObservations: recoveryDeps.pushes,
+	listRepositoryPushObservations: recoveryDeps.pushPage,
 }));
 vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 	createCommitResolver: () => ({
 		resolveMany: async () => {},
-		canonicalCommit: async (sha: string) => sha,
+		canonicalCommit: async (sha: string) =>
+			recoveryDeps.aliases.get(sha) ?? sha,
 	}),
 }));
 vi.mock("../kernel/request-home-source", () => ({
@@ -201,6 +205,76 @@ it("releases every deploy blocker the green deploy contains, past any page or co
 	expect(fetch.mock.calls.length).toBeLessThan(open.length);
 });
 
+type PushFixture = {
+	sha: string;
+	beforeSha: string | null;
+	commitShas: string[];
+};
+/** Serves push records in delivery order to both push queries. */
+function servePushes(delivered: PushFixture[]) {
+	const records = delivered.map((r, n) => ({
+		...r,
+		id: `push-${String(n).padStart(4, "0")}`,
+		createdAt: new Date(Date.UTC(2026, 11, 1, 0, 0, n)).toISOString(),
+	}));
+	recoveryDeps.pushes.mockImplementation(async (...args: unknown[]) => {
+		const { shas } = args[1] as { shas: string[] };
+		return records.filter((r) =>
+			shas.some((s) => r.sha === s || r.commitShas.includes(s)),
+		);
+	});
+	recoveryDeps.pushPage.mockImplementation(async (...args: unknown[]) => {
+		const { before, limit } = args[1] as {
+			before?: { createdAt: string; id: string };
+			limit: number;
+		};
+		return [...records]
+			.reverse()
+			.filter((r) => !before || r.createdAt < before.createdAt)
+			.slice(0, limit);
+	});
+}
+
+async function shipGreenWithRefusedCompare(deployed: string) {
+	recoveryDeps.policy.mockResolvedValueOnce({
+		repositoryTargets: [{ repository: "example/repo" }],
+	});
+	recoveryDeps.get.mockResolvedValue(null);
+	recoveryDeps.settleShip.mockClear();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const fetch = vi.fn(
+		async (_url: string, _init: RequestInit) =>
+			new Response("rate limited", { status: 403 }),
+	);
+	vi.stubGlobal("fetch", fetch);
+	try {
+		await observeRepositoryEvent(
+			{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
+			"org-example",
+			{
+				projectId: "project-example",
+				repository: "example/repo",
+				branch: "main",
+				sha: deployed,
+				kind: "ship_green",
+				surface: "api",
+				paths: [],
+				commands: "",
+				summary: "Deployed",
+				evidenceUrl: "https://example.com/run",
+			},
+		);
+	} finally {
+		vi.unstubAllGlobals();
+		recoveryDeps.pushes.mockReset();
+		recoveryDeps.pushPage.mockReset();
+	}
+	const warnings = warn.mock.calls.slice();
+	warn.mockRestore();
+	const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
+	return { fetch, warnings, released: [...settled.liveCommits].sort() };
+}
+
 it.each([
 	["the child releases the parent", 12, [1, 11]],
 	["the parent leaves the undeployed child parked", 11, [1]],
@@ -213,60 +287,42 @@ it.each([
 			(s) => s !== deployed,
 		);
 		recoveryDeps.deployBlocks.mockResolvedValueOnce(open);
-		recoveryDeps.policy.mockResolvedValueOnce({
-			repositoryTargets: [{ repository: "example/repo" }],
-		});
 		// Delivered child first: arrival order is the reverse of Git ancestry.
-		const records = [
+		servePushes([
 			{ sha: sha(12), beforeSha: sha(11), commitShas: [sha(12)] },
 			{ sha: sha(11), beforeSha: sha(2), commitShas: [sha(11), sha(3)] },
 			{ sha: sha(2), beforeSha: null, commitShas: [sha(2), sha(1)] },
 			{ sha: sha(99), beforeSha: sha(12), commitShas: [sha(99)] },
-		];
-		recoveryDeps.pushes.mockImplementation(async (...args: unknown[]) => {
-			const { shas } = args[1] as { shas: string[] };
-			return records.filter((r) =>
-				shas.some((s) => r.sha === s || r.commitShas.includes(s)),
-			);
-		});
-		recoveryDeps.get.mockResolvedValue(null);
-		recoveryDeps.settleShip.mockClear();
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const fetch = vi.fn(
-			async (_url: string, _init: RequestInit) =>
-				new Response("rate limited", { status: 403 }),
-		);
-		vi.stubGlobal("fetch", fetch);
-		try {
-			await observeRepositoryEvent(
-				{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
-				"org-example",
-				{
-					projectId: "project-example",
-					repository: "example/repo",
-					branch: "main",
-					sha: deployed,
-					kind: "ship_green",
-					surface: "api",
-					paths: [],
-					commands: "",
-					summary: "Deployed",
-					evidenceUrl: "https://example.com/run",
-				},
-			);
-		} finally {
-			vi.unstubAllGlobals();
-			recoveryDeps.pushes.mockReset();
-		}
+		]);
+		const { fetch, warnings, released } =
+			await shipGreenWithRefusedCompare(deployed);
 		expect(
 			(fetch.mock.calls[0]![1].headers as Record<string, string>).Authorization,
 		).toBe("Bearer token-example");
-		expect(warn).toHaveBeenCalledWith(
+		expect(warnings).toContainEqual([
 			"deploy_blocker.compare.failed",
 			expect.objectContaining({ commit: sha(1), status: 403 }),
-		);
-		warn.mockRestore();
-		const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
-		expect([...settled.liveCommits].sort()).toEqual(releasedN.map(sha));
+		]);
+		expect(released).toEqual(releasedN.map(sha));
 	},
 );
+
+it("follows recorded pushes past one page and releases every stored SHA of a commit", async () => {
+	const sha = (n: number) => n.toString(16).padStart(40, "0");
+	const rewritten = "f".repeat(40);
+	recoveryDeps.aliases.set(rewritten, sha(1));
+	recoveryDeps.deployBlocks.mockResolvedValueOnce([sha(1), rewritten]);
+	servePushes(
+		Array.from({ length: 101 }, (_, n) => ({
+			sha: sha(n + 1),
+			beforeSha: n ? sha(n) : null,
+			commitShas: [sha(n + 1)],
+		})),
+	);
+	try {
+		const { released } = await shipGreenWithRefusedCompare(sha(101));
+		expect(released).toEqual([sha(1), rewritten]);
+	} finally {
+		recoveryDeps.aliases.clear();
+	}
+});

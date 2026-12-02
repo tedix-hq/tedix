@@ -11,6 +11,7 @@ import {
 import {
 	findRepositoryPushObservations,
 	findWorkImplementationPushes,
+	listRepositoryPushObservations,
 } from "./repository-observer";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
@@ -1020,6 +1021,19 @@ it("matches two-hop settlement aliases in both push readers without rewriting st
 			since: event.now,
 		}),
 	).toMatchObject([{ sha: newSha, commitShas: [newSha] }]);
+	const page = { orgId: event.orgId, projectId: event.projectId, limit: 1 };
+	const [newest] = await listRepositoryPushObservations(db, {
+		...page,
+		since: event.now,
+	});
+	expect(newest).toMatchObject({ sha: newSha, commitShas: [newSha] });
+	expect(
+		await listRepositoryPushObservations(db, {
+			...page,
+			since: event.now,
+			before: { createdAt: newest!.createdAt, id: newest!.id },
+		}),
+	).toEqual([]);
 	await db.insert(gitCommitAliases).values({
 		oldSha: "a".repeat(39) + "c",
 		newSha: "d".repeat(40),
