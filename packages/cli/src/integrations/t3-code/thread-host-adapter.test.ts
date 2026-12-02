@@ -47,9 +47,9 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 		exit: 0,
 		message: "Current reply",
 	});
-	expect(() =>
+	expect(
 		t3TurnResult({ ...state, messages: state.messages.slice(0, 1) }, "run-2"),
-	).toThrow("without an answer for this run");
+	).toMatchObject({ exit: 0 });
 });
 
 it("uses exhausted model-specific quota only for the matching model before reset", () => {

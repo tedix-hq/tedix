@@ -834,8 +834,14 @@ export function t3TurnResult(state: T3ThreadState, runId: string) {
 		const message = state.messages
 			.filter((row) => row.role === "assistant" && row.runId === runId)
 			.at(-1);
+		// Some providers finish after committing without a final message. The
+		// run is finished: settle it from the checkout's evidence rather than
+		// resuming it.
 		if (!message)
-			throw new Error("T3 completed without an answer for this run");
+			return {
+				exit: 0,
+				message: "T3 run completed without a final assistant message",
+			};
 		return { exit: 0, message: message.text };
 	}
 	if (
