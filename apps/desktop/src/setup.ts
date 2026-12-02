@@ -19,6 +19,7 @@ import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import {
 	type CliProfile,
 	CONNECT_URL,
+	hasStoredProfileLogin,
 	parseAuthStatus,
 	profileArgs,
 	savedProfiles,
@@ -826,15 +827,9 @@ async function readSignIn(workspace?: string, slug?: string): Promise<void> {
 			? await authStatus(selected.name)
 			: status;
 	const login = selectedStatus.storedLogin;
-	const expires = login?.refreshExpiresAt;
 	profiles = [...byOrg.values()];
 	activeProfile = selected;
-	signedIn = Boolean(
-		selected &&
-		selectedStatus.wouldUse === "stored-login" &&
-		(login?.org ?? login?.accessToken?.dct) === selected.org &&
-		(!expires || Date.parse(expires) >= Date.now()),
-	);
+	signedIn = selected ? hasStoredProfileLogin(selectedStatus, selected) : false;
 	loginIdentity = signedIn
 		? (login?.accessToken?.sub ?? login?.loginId ?? "")
 		: "";
@@ -1702,9 +1697,11 @@ export async function refreshSetup(deep: boolean): Promise<void> {
 	if (deep) await refreshShellPath();
 	cli = await readCli();
 	const was = signedIn;
-	const previous = activeProfile?.name;
+	const previous = activeProfile;
 	await readSignIn();
-	const switched = previous !== activeProfile?.name;
+	const switched =
+		previous?.name !== activeProfile?.name ||
+		previous?.org !== activeProfile?.org;
 	if (switched) reach = "unchecked";
 	changed();
 	if (deep || switched || !agentStatus || signedIn !== was)
@@ -1770,10 +1767,8 @@ async function signInOnMac(
 }
 
 /**
- * One sign-in for this Mac: signs the command-line tool in through the
- * browser when it is not (the only browser step, with its one consent), then
- * asks it for a one-time code that signs this app in with that same login,
- * sealed to `key`. The app never sees the login itself.
+ * Reuse a saved CLI grant for a one-time Desktop sign-in code sealed to `key`.
+ * The CLI credential stays in the CLI.
  */
 export async function appSignInCode(
 	origin: string,
@@ -1781,9 +1776,6 @@ export async function appSignInCode(
 ): Promise<string> {
 	const slug = osSlug(new URL(origin).host);
 	await readSignIn(undefined, slug);
-	if (!signedIn) {
-		await step("sign-in", (say) => signInOnMac("sign-in", say, { slug }));
-	}
 	if (!signedIn || !activeProfile)
 		throw new Error("the command-line tool is not signed in");
 	const workspace = activeProfile.name;

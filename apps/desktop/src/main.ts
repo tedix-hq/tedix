@@ -908,12 +908,6 @@ async function signInWithBrowser(): Promise<void> {
 	void readAppSignIn();
 }
 
-/**
- * Sign in: one sign-in covers this app and its command-line tool. The
- * command-line tool signs in through the browser if it is not signed in yet;
- * this app then signs in with that same login, so the person signs in and
- * consents once. If that does not work, the browser sign-in still does.
- */
 async function signIn(): Promise<void> {
 	const pending = await prepareSignIn();
 	let code: string;
@@ -921,10 +915,7 @@ async function signIn(): Promise<void> {
 		code = await appSignInCode(pending.origin ?? osOrigin(), pending.publicKey);
 	} catch (error) {
 		log(`sign-in: command-line login not used (${(error as Error).message})`);
-		const state = setupState();
-		if (state.signedIn || state.steps["sign-in"]?.error)
-			return signInWithBrowser();
-		return;
+		return signInWithBrowser();
 	}
 	log("sign-in: signed in with the command-line tool's login");
 	await finishBrowserSignIn(code);

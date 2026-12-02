@@ -7,7 +7,7 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 const ORGANIZATION_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$/;
 const DESCOPE_TENANT_ID_RE = /^[A-Za-z0-9_-]{1,200}$/;
 const SCOPE_RE =
-	/^(?:mcp:[a-z0-9_-]+\.(?:read|write|admin)|connections\.(?:execute|admin)|platform:admin)$/;
+	/^(?:mcp:[a-z0-9_-]+\.(?:read|write|admin)|connections\.(?:read|execute|admin)|platform:admin)$/;
 
 export interface BrowserWorkspaceSelection {
 	organization: string;

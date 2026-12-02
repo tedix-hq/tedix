@@ -117,7 +117,7 @@ describe("buildCliLoginBrokerTarget", () => {
 				{ organization: "acme", tenant: "org_acme" },
 				{ organization: "sample", tenant: "org_sample" },
 			],
-			scopes: ["mcp:apps.read", "connections.execute"],
+			scopes: ["mcp:apps.read", "connections.read", "connections.execute"],
 		});
 		expect(target).not.toBeNull();
 		const resume = new URL(
@@ -127,6 +127,7 @@ describe("buildCliLoginBrokerTarget", () => {
 		expect(resume.searchParams.getAll("batch_org")).toEqual(["acme", "sample"]);
 		expect(resume.searchParams.getAll("scope")).toEqual([
 			"mcp:apps.read",
+			"connections.read",
 			"connections.execute",
 		]);
 		expect(
@@ -139,7 +140,7 @@ describe("buildCliLoginBrokerTarget", () => {
 					{ organization: "acme", tenant: "org_acme" },
 					{ organization: "sample", tenant: "org_sample" },
 				],
-				scopes: ["mcp:apps.read", "connections.execute"],
+				scopes: ["mcp:apps.read", "connections.read", "connections.execute"],
 			}),
 		).toContain("selected_org=sample");
 	});

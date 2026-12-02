@@ -22,7 +22,11 @@ export interface CliAuthStatus {
 		org?: string;
 		loginId?: string;
 		refreshExpiresAt?: string;
-		accessToken?: { sub?: string; dct?: string };
+		accessToken?: {
+			sub?: string;
+			dct?: string;
+			selectedOrganizations?: string[];
+		};
 	} | null;
 }
 
@@ -35,16 +39,55 @@ export function parseAuthStatus(output: string): CliAuthStatus {
 }
 
 export function savedProfiles(status: CliAuthStatus): CliProfile[] {
-	return (status.workspaces ?? []).filter((row): row is CliProfile =>
-		Boolean(row.name && row.org && row.mcpUrl),
-	);
+	return (status.workspaces ?? []).flatMap((row) => {
+		const { name, org, mcpUrl } = row;
+		if (!name || !mcpUrl) return [];
+		if (name === status.workspace && sharedProfile({ mcpUrl })) {
+			return connectOrganizations(status).map((org) => ({ name, mcpUrl, org }));
+		}
+		return org ? [{ name, mcpUrl, org }] : [];
+	});
 }
 
-export function sharedProfile(profile: CliProfile): boolean {
+export function sharedProfile(profile: Pick<CliProfile, "mcpUrl">): boolean {
 	return (
 		profile.mcpUrl ===
 		(process.env.TEDIX_CONNECT_MCP_URL?.trim() || CONNECT_URL)
 	);
+}
+
+function connectOrganizations(status: CliAuthStatus): string[] {
+	const claims = status.storedLogin?.accessToken;
+	const selected = claims?.selectedOrganizations;
+	if (
+		!Array.isArray(selected) ||
+		selected.length > 10 ||
+		new Set(selected).size !== selected.length ||
+		selected.some((org) => typeof org !== "string" || !org || org.length > 256)
+	)
+		return [];
+	const defaultOrg = claims?.dct;
+	return defaultOrg && selected.includes(defaultOrg)
+		? [defaultOrg, ...selected.filter((org) => org !== defaultOrg)]
+		: selected;
+}
+
+export function hasStoredProfileLogin(
+	status: CliAuthStatus,
+	profile: CliProfile,
+): boolean {
+	const login = status.storedLogin;
+	if (
+		status.workspace !== profile.name ||
+		status.wouldUse !== "stored-login" ||
+		!login ||
+		(login.refreshExpiresAt &&
+			!(Date.parse(login.refreshExpiresAt) >= Date.now()))
+	)
+		return false;
+	return sharedProfile(profile)
+		? connectOrganizations(status).includes(profile.org)
+		: (login.org ?? login.accessToken?.dct) === profile.org;
 }
 
 export function profileArgs(profile: CliProfile): string[] {

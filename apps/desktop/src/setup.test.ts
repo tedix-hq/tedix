@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SetupHost } from "./setup";
 import type { RunOptions, RunResult } from "./shell";
+import { CONNECT_URL } from "./cli-profiles";
 
 const folder = mkdtempSync(join(tmpdir(), "tedix-task-setup-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -18,6 +19,8 @@ let approve: (result: RunResult) => void;
 let started: () => void;
 let loginStarted: Promise<void>;
 let starts = 0;
+let sharedLoginExpiresAt: string | undefined;
+const fixtureSignInCode = "a".repeat(90);
 const shell = await import("./shell");
 mock.module("./shell", () => ({
 	...shell,
@@ -44,6 +47,24 @@ mock.module("./shell", () => ({
 			const workspace = args.includes("--workspace")
 				? args[args.indexOf("--workspace") + 1]!
 				: current;
+			if (workspace === "connect") {
+				return {
+					ok: true,
+					output: JSON.stringify({
+						workspace,
+						workspaces: [{ name: workspace, mcpUrl: CONNECT_URL }],
+						wouldUse: "stored-login",
+						storedLogin: {
+							loginId: "fixture-owner",
+							refreshExpiresAt: sharedLoginExpiresAt,
+							accessToken: {
+								dct: "org_example",
+								selectedOrganizations: ["org_other", "org_example"],
+							},
+						},
+					}),
+				};
+			}
 			const org = saved.get(workspace);
 			return {
 				ok: true,
@@ -60,6 +81,8 @@ mock.module("./shell", () => ({
 				}),
 			};
 		}
+		if (args.includes("app-sign-in"))
+			return { ok: true, output: fixtureSignInCode };
 		return { ok: true, output: "installed" };
 	},
 }));
@@ -92,6 +115,7 @@ mock.module("./harness-target", () => ({
 	desktopAppPath: () => undefined,
 }));
 const {
+	appSignInCode,
 	refreshSetup,
 	resumeTaskEnrollments,
 	saveSettings,
@@ -309,4 +333,43 @@ test("passive setup refreshes and unconfigured Devin skip ACP connection probes"
 				args.includes("--status"),
 		).length,
 	).toBe(statusCallsBefore);
+});
+
+test("one shared Connect login routes Desktop calls to the selected organization", async () => {
+	current = "connect";
+	saveSettings({ organization: undefined });
+	calls.length = 0;
+	await refreshSetup(false);
+	expect(setupState().signedIn).toBe(true);
+	expect(setupState().organization).toBe("org_example");
+	expect(setupState().organizationProfiles.map(({ id }) => id)).toEqual([
+		"org_example",
+		"org_other",
+	]);
+
+	await setupAction("select-organization", "org_other", host);
+	expect(setupState().signedIn).toBe(true);
+	expect(setupState().organization).toBe("org_other");
+	expect(calls.some((args) => args.includes("login"))).toBe(false);
+	expect(
+		calls.some(
+			(args) =>
+				args.includes("--workspace") &&
+				args[args.indexOf("--workspace") + 1] === "connect" &&
+				args.includes("--organization") &&
+				args[args.indexOf("--organization") + 1] === "org_other",
+		),
+	).toBe(true);
+
+	saveSettings({ organization: "org_ungranted" });
+	await refreshSetup(false);
+	expect(setupState().signedIn).toBe(false);
+
+	const origin = "https://other.os.tedix.dev";
+	expect(await appSignInCode(origin, "fixture-key")).toBe(fixtureSignInCode);
+	sharedLoginExpiresAt = "2000-01-01T00:00:00Z";
+	await expect(appSignInCode(origin, "fixture-key")).rejects.toThrow(
+		"not signed in",
+	);
+	expect(calls.some((args) => args.includes("login"))).toBe(false);
 });

@@ -193,14 +193,18 @@ describe("browser workspace selection", () => {
 			),
 		).toBeNull();
 		const selected = parseBrowserWorkspaceSelection(
-			"/workspace?state=one-time&organization=acme&tenant=org_acme&selected_org=acme&selected_tenant=org_acme&selected_org=other&selected_tenant=org_other&scope=mcp%3Aapps.read&scope=connections.execute",
+			"/workspace?state=one-time&organization=acme&tenant=org_acme&selected_org=acme&selected_tenant=org_acme&selected_org=other&selected_tenant=org_other&scope=mcp%3Aapps.read&scope=connections.read&scope=connections.execute",
 			"one-time",
 		);
 		expect(selected?.organizations).toEqual([
 			{ organization: "acme", tenant: "org_acme" },
 			{ organization: "other", tenant: "org_other" },
 		]);
-		expect(selected?.scopes).toEqual(["mcp:apps.read", "connections.execute"]);
+		expect(selected?.scopes).toEqual([
+			"mcp:apps.read",
+			"connections.read",
+			"connections.execute",
+		]);
 		expect(
 			parseBrowserWorkspaceSelection(
 				"/workspace?state=one-time&organization=acme&tenant=org_acme&selected_org=other&selected_tenant=org_other",
