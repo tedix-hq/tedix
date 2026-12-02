@@ -67,7 +67,7 @@ const profile = {
 			modelProvider: "devin",
 			modelId: "swe-1.5",
 			modelVersion: "unpinned",
-			startedAt: "2026-11-14T00:00:00.000Z",
+			startedAt: new Date().toISOString(),
 		},
 	},
 };

@@ -22,6 +22,7 @@ import {
 	readExternalAgentCredential,
 	writeExternalAgentCredential,
 	removeExternalAgentSession,
+	SESSION_IDLE_RETENTION_MS,
 	writeExternalAgentProfile,
 	writeExternalAgentSession,
 } from "./external-agent-store";
@@ -88,7 +89,7 @@ describe("external-agent credential store", () => {
 						modelProvider: "openai",
 						modelId: "gpt-5.6",
 						modelVersion: "2026-07-22",
-						startedAt: "2026-07-22T00:00:00.000Z",
+						startedAt: new Date().toISOString(),
 					},
 				},
 			},
@@ -193,7 +194,7 @@ describe("externalAgentSessionWorkspaces", () => {
 			modelProvider: "openai",
 			modelId: "gpt-5.6",
 			modelVersion: "2026-07-22",
-			startedAt: "2026-07-22T00:00:00.000Z",
+			startedAt: new Date().toISOString(),
 		});
 		writeExternalAgentProfile(
 			"tedix",
@@ -273,7 +274,7 @@ describe("externalAgentSessionWorkspaces", () => {
 			modelProvider: "openai",
 			modelId: "gpt-5.6",
 			modelVersion: "2026-07-22",
-			startedAt: "2026-07-22T00:00:00.000Z",
+			startedAt: new Date().toISOString(),
 		};
 		writeExternalAgentProfile(
 			"acme-chat-recovery",
@@ -336,7 +337,7 @@ function concurrentSession(key: string) {
 		modelProvider: "openai",
 		modelId: "gpt-6",
 		modelVersion: "1",
-		startedAt: "2026-10-04",
+		startedAt: new Date().toISOString(),
 	};
 }
 
@@ -398,6 +399,45 @@ describe("external-agent concurrent storage", () => {
 		expect(readExternalAgentCredential("connect", profile, two, options)).toBe(
 			"two-token",
 		);
+	});
+
+	test("drops sessions idle past retention and renews without rewriting the store", () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		const options = { configDir };
+		const old = new Date(
+			Date.now() - SESSION_IDLE_RETENTION_MS - 60_000,
+		).toISOString();
+		const idle = { ...concurrentSession("idle"), startedAt: old };
+		const renewed = { ...concurrentSession("renewed"), startedAt: old };
+		const reopened = { ...concurrentSession("reopened"), startedAt: old };
+		const profile = {
+			...concurrentProfile(),
+			sessions: { idle, renewed },
+		};
+		writeExternalAgentProfile("connect", profile, options);
+		const path = join(configDir, "external-agents.json");
+		const before = readFileSync(path, "utf8");
+		writeExternalAgentCredential(
+			"connect",
+			profile,
+			renewed,
+			"renewed-token",
+			Date.now() + 60_000,
+			options,
+		);
+		expect(readFileSync(path, "utf8")).toBe(before);
+		// A session reopened with its original server start time stays.
+		writeExternalAgentSession("connect", profile, reopened, options);
+		writeExternalAgentProfile("connect", concurrentProfile(), options);
+		expect(
+			Object.keys(
+				readExternalAgentProfile("connect", options)!.sessions,
+			).sort(),
+		).toEqual(["renewed", "reopened"]);
+		expect(
+			readExternalAgentCredential("connect", profile, renewed, options),
+		).toBe("renewed-token");
 	});
 
 	test("rejects principal replacement and preserves peer sessions without resurrecting removals", () => {

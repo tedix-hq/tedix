@@ -137,7 +137,7 @@ function exchangeResponse(): Response {
 				identitySource: "explicit",
 				status: "active",
 				creditEligible: true,
-				startedAt: "2026-07-22T00:00:00.000Z",
+				startedAt: new Date().toISOString(),
 				lastSeenAt: "2026-07-22T00:00:00.000Z",
 				endedAt: null,
 				metadata: {},
@@ -349,7 +349,7 @@ describe("external-agent CLI session", () => {
 					modelProvider: "openai",
 					modelId: "gpt-5.6",
 					modelVersion: "2026-07-22",
-					startedAt: "2026-07-22T00:00:00.000Z",
+					startedAt: new Date().toISOString(),
 				},
 			},
 		});
@@ -401,7 +401,7 @@ describe("external-agent CLI session", () => {
 					modelProvider: "openai",
 					modelId: "gpt-5.6",
 					modelVersion: "2026-07-22",
-					startedAt: "2026-07-22T00:00:00.000Z",
+					startedAt: new Date().toISOString(),
 				},
 			},
 		});
@@ -1293,7 +1293,7 @@ describe("external-agent CLI session", () => {
 					modelProvider: "openai",
 					modelId: "gpt-5.6",
 					modelVersion: "2026-07-22",
-					startedAt: "2026-07-22T00:00:00.000Z",
+					startedAt: new Date().toISOString(),
 				},
 			},
 		});

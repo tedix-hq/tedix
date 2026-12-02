@@ -6,6 +6,7 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -31,6 +32,8 @@ export interface StoredExternalAgentSession {
 	modelId: string;
 	modelVersion: string;
 	startedAt: string;
+	/** When this CLI last stored the session; local bookkeeping, not part of its binding. */
+	openedAt?: string;
 }
 
 export interface StoredExternalAgentProfile {
@@ -311,6 +314,7 @@ function coerceSession(value: unknown): StoredExternalAgentSession | null {
 		modelId: value.modelId as string,
 		modelVersion: value.modelVersion as string,
 		startedAt: value.startedAt as string,
+		...(typeof value.openedAt === "string" ? { openedAt: value.openedAt } : {}),
 	};
 }
 
@@ -450,7 +454,7 @@ function writeStore(
 	const path = resolveStorePath(options);
 	const temp = `${path}.${randomUUID()}.tmp`;
 	try {
-		writeFileSync(temp, JSON.stringify(store, null, 2), {
+		writeFileSync(temp, JSON.stringify(store), {
 			mode: 0o600,
 			flag: "wx",
 		});
@@ -468,11 +472,47 @@ function mutateStore<T>(
 		join(resolveStoreDir(options), "locks", "external-agent-store"),
 		() => {
 			const store = readStore(options);
+			pruneIdleSessions(store, options);
 			const result = operation(store);
 			writeStore(store, options);
 			return result;
 		},
 	);
+}
+
+/**
+ * A session record nobody opened or renewed for this long is dropped, with its
+ * cached credential. Every runner rewrites the whole store under one lock, so
+ * an unbounded session list slows every exchange on the machine. Starting the
+ * same Agent-Session key again (`tedix agent start`) reopens it.
+ */
+export const SESSION_IDLE_RETENTION_MS = 12 * 60 * 60 * 1000;
+
+function pruneIdleSessions(
+	store: ExternalAgentStore,
+	options?: ExternalAgentStoreOptions,
+): void {
+	const cutoff = Date.now() - SESSION_IDLE_RETENTION_MS;
+	for (const [slot, profile] of Object.entries(store.workspaces))
+		for (const [key, session] of Object.entries(profile.sessions)) {
+			const started = Date.parse(session.startedAt);
+			// An unparseable timestamp is kept rather than guessed.
+			if (Number.isNaN(started)) continue;
+			const opened = Math.max(started, Date.parse(session.openedAt ?? "") || 0);
+			if (opened >= cutoff) continue;
+			const path = credentialPath(
+				slot,
+				credentialBinding(profile, session),
+				options,
+			);
+			let renewed = 0;
+			try {
+				renewed = statSync(path).mtimeMs;
+			} catch {}
+			if (renewed >= cutoff) continue;
+			rmSync(path, { force: true });
+			delete profile.sessions[key];
+		}
 }
 
 /** Serialize issuance before reading a workspace profile. The store lock stays
@@ -785,7 +825,13 @@ export function writeExternalAgentSession(
 		assertProfileIdentity(current, profile);
 		const updated = {
 			...current,
-			sessions: { ...current.sessions, [session.externalSessionKey]: session },
+			sessions: {
+				...current.sessions,
+				[session.externalSessionKey]: {
+					...session,
+					openedAt: new Date().toISOString(),
+				},
+			},
 		};
 		store.workspaces[workspace] = updated;
 		return updated;
@@ -907,7 +953,7 @@ export async function withExternalAgentCredentialLock<T>(
 // Credential secrets stay outside profile/session objects exposed by status commands.
 function credentialBinding(
 	profile: StoredExternalAgentProfile,
-	session: StoredExternalAgentSession,
+	{ openedAt: _openedAt, ...session }: StoredExternalAgentSession,
 ): string {
 	return createHash("sha256")
 		.update(
@@ -968,28 +1014,33 @@ export function writeExternalAgentCredential(
 	expiresAt: number,
 	options?: ExternalAgentStoreOptions,
 ): void {
-	mutateStore(options, (store) => {
-		// Do not cache against a profile or session changed during the exchange.
-		workspace = store.profileAliases?.[workspace] ?? workspace;
-		const current = store.workspaces[workspace];
-		const currentSession = current?.sessions[session.externalSessionKey];
-		if (
-			!current ||
-			!currentSession ||
-			credentialBinding(current, currentSession) !==
-				credentialBinding(profile, session)
-		)
-			return;
-		const binding = credentialBinding(profile, session);
-		writeCredential(workspace, { binding, accessToken, expiresAt }, options);
-		try {
-			pruneCompanionCredentials(options);
-		} catch {
-			console.warn(
-				"[tedix] Legacy credential cleanup failed; run tedix agent migrate-store after upgrading all runners. Session authentication is unaffected.",
-			);
-		}
-	});
+	// Renewal never takes the shared store lock: the credential lives in its own
+	// file named by its binding, and readers check that binding against the
+	// current profile and session, so a concurrent profile change leaves this
+	// file unused rather than wrong.
+	const store = readStore(options);
+	workspace = store.profileAliases?.[workspace] ?? workspace;
+	const current = store.workspaces[workspace];
+	const currentSession = current?.sessions[session.externalSessionKey];
+	const binding = credentialBinding(profile, session);
+	// Do not cache against a profile or session changed during the exchange.
+	if (
+		!current ||
+		!currentSession ||
+		credentialBinding(current, currentSession) !== binding
+	)
+		return;
+	writeCredential(workspace, { binding, accessToken, expiresAt }, options);
+	try {
+		withFileLockSync(
+			join(resolveStoreDir(options), "locks", "external-agent-companion"),
+			() => pruneCompanionCredentials(options),
+		);
+	} catch {
+		console.warn(
+			"[tedix] Legacy credential cleanup failed; run tedix agent migrate-store after upgrading all runners. Session authentication is unaffected.",
+		);
+	}
 }
 
 /** Run only after every runner has installed the compatible reader. No enrollment
