@@ -5,6 +5,8 @@ import {
 	getActiveSheetByTitle,
 } from "../services/os-workspace-outputs";
 import { DatabaseSync } from "node:sqlite";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { listFactoryWeightProposals } from "@tedix/db/queries/factory-weights";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
@@ -174,31 +176,35 @@ async function rulesContent(db: DbClient) {
 		workspaceId: WORKSPACE,
 		title: "Forum rules",
 	});
-	return {
-		revision: row!.revision.revision,
-		content: JSON.parse(row!.revision.content) as {
-			columns: string[];
-			rows: (string | null)[][];
-		},
-	};
+	const content = OsOutputContentSchema.parse(
+		JSON.parse(row!.revision.content),
+	);
+	if (content.kind !== "sheet") throw new Error("Expected the rules sheet");
+	return { revision: row!.revision.revision, content };
 }
 
 /** The person's Accept or Reject in the Card review app: a new rules sheet revision. */
 async function decideRule(db: DbClient, status: "accepted" | "rejected") {
 	const current = await rulesContent(db);
-	const rows = current.content.rows.map((row) =>
-		row[2] === "proposed" ? [row[0]!, row[1]!, status] : row,
+	const statusColumn = current.content.columns.indexOf("Status");
+	const rowIndex = current.content.rows.findIndex(
+		(row) => row[statusColumn] === "proposed",
 	);
+	expect(rowIndex).toBeGreaterThanOrEqual(0);
+	const content = applySheetRange(current.content, rowIndex, statusColumn, [
+		[status],
+	]);
 	const id = `rules-rev-${current.revision + 1}`;
-	await createOsOutputRevision(db, {
+	const result = await createOsOutputRevision(db, {
 		id,
 		organizationId: ORG,
 		outputId: RULES,
-		content: JSON.stringify({ kind: "sheet", ...current.content, rows }),
+		content: JSON.stringify(content),
 		createdByKind: "user",
 		createdById: "reviewer-a",
 		expectedRevision: current.revision,
 	});
+	expect(result).toMatchObject({ ok: true, revision: { id } });
 }
 
 const weightsOf = (m: { manifest: ReturnType<typeof manifest> }) =>
@@ -268,16 +274,24 @@ describe("updateFactoryWeights", () => {
 			status: "applied",
 			appliedTo: [{ gadgetId: GADGET, revision: 2 }],
 		});
+
+		expect(await updateFactoryWeights(db, day(3))).toMatchObject({
+			applied: 0,
+			skipped: 1,
+		});
+		expect(await currentManifest(db)).toEqual(applied);
 	});
 
 	it("a rejected proposal changes nothing", async () => {
 		const db = await fixture({ mode: "enforce", verdicts: 40 });
+		const before = await currentManifest(db);
 		await updateFactoryWeights(db, monday);
 		await decideRule(db, "rejected");
 		expect(await updateFactoryWeights(db, day(1))).toMatchObject({
+			applied: 0,
 			rejected: 1,
 		});
-		expect((await currentManifest(db)).revision).toBe(1);
+		expect(await currentManifest(db)).toEqual(before);
 	});
 
 	it("proposes nothing below minSamples", async () => {
