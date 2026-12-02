@@ -11371,6 +11371,48 @@
 						"required": ["state"],
 						"additionalProperties": false
 					},
+					"planning": {
+						"description": "Planning labels: complexity (mechanical, general or hard), size and an estimate in working hours. Like priority, they leave the admitted specification and any running Attempt unchanged.",
+						"type": "object",
+						"properties": {
+							"complexity": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": ["mechanical", "general", "hard"]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"size": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": ["small", "medium", "large"]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"estimateHours": {
+								"description": "Expected hands-on working hours, not calendar time.",
+								"anyOf": [
+									{
+										"type": "number",
+										"exclusiveMinimum": 0,
+										"maximum": 2000
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"additionalProperties": false
+					},
 					"runtimeAppProof": {
 						"description": "Owner/admin only. Bind an existing installed workspace app revision as the Work settlement proof target. Requires the exact Work version and no active Attempt.",
 						"type": "object",
