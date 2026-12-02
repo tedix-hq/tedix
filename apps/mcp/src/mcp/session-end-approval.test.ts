@@ -5,6 +5,7 @@ import {
 	requireDestructiveToolApproval,
 } from "./governance";
 import type { ServerContext } from "./server-context";
+import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
 
 function context() {
 	return {
@@ -21,11 +22,7 @@ function context() {
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy: {
-						organizationId: "example-org",
-						revision: 0,
-						rules: [],
-					},
+					approvalPolicy: emptyApprovalPolicy("example-org"),
 					autonomy: { version: 1, maxRisk: "medium" },
 				})),
 			},

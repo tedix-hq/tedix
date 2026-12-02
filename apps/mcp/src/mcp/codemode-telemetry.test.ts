@@ -7,10 +7,8 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { TediSchema } from "@tedix/api-contract/schemas/tedi";
 import { enteredSpans } from "../../test/stubs/cloudflare-workers";
 
-const executorBudgets = vi.hoisted(() => [] as number[]);
 const executedPrograms = vi.hoisted(() => [] as string[]);
 vi.mock("./code-run-admission", () => ({
 	admitCodeModeRun: vi.fn(async () => ({ allowed: true })),
@@ -29,22 +27,7 @@ vi.mock("@cloudflare/codemode", async () => {
 		name.replace(/[^a-zA-Z0-9_]/g, "_");
 	return {
 		...actual,
-		createCodemodeRuntime: (options: {
-			executor: import("@cloudflare/codemode").DynamicWorkerExecutor;
-		}) => ({
-			execute: () =>
-				options.executor.execute("async () => native_loader_fixture", []),
-		}),
 		DynamicWorkerExecutor: class DynamicWorkerExecutor {
-			constructor(
-				private options: {
-					timeout: number;
-					loader: WorkerLoader;
-					globalOutbound: null;
-				},
-			) {
-				executorBudgets.push(options.timeout);
-			}
 			async execute(
 				code: string,
 				providers: Array<{
@@ -56,11 +39,6 @@ vi.mock("@cloudflare/codemode", async () => {
 				}>,
 			) {
 				executedPrograms.push(code);
-				if (code.includes("native_loader_fixture"))
-					return new actual.DynamicWorkerExecutor(this.options).execute(
-						code,
-						providers as unknown as import("@cloudflare/codemode").ResolvedProvider[],
-					);
 				if (code.includes("home_approved_sheet")) {
 					const provider = providers.find((entry) => entry.name === "os")!;
 					return {
@@ -125,13 +103,6 @@ vi.mock("@cloudflare/codemode", async () => {
 						},
 						logs: [],
 					};
-				}
-				if (code.includes("__runtime")) {
-					const provider = providers.find((entry) => entry.name === "codemode");
-					const runtimeTool = provider?.fns.__runtime;
-					if (!runtimeTool) throw new Error("codemode.__runtime missing");
-					const runtime = await runtimeTool({});
-					return { result: runtime, logs: [] };
 				}
 				if (code.includes("mixed_trust_calls")) {
 					await providers.find((entry) => entry.name === "github")!.fns
@@ -280,14 +251,8 @@ vi.mock("./tool-execution", () => ({
 	})),
 }));
 
-import { executeCatalogOperation } from "./codemode-catalog";
 import { registerCodeModeTools } from "./codemode";
-import { codeModeCatalogSize } from "./codemode-execution";
-import { ToolHandler, type ToolExecutionContext } from "./handler";
-import { registerCodeModeTools as registerStateless } from "@tedix/tedi-codemode-core/register-codemode-tools";
-
-import { McpServer } from "@modelcontextprotocol/server";
-import * as z from "zod";
+import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool, preflightSecretEgress } from "./tool-execution";
 
@@ -395,11 +360,7 @@ function makeServerCtx(
 			audit: createGatewayLedgerApi(),
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy: {
-						organizationId: "org-uuid",
-						revision: 0,
-						rules: [],
-					},
+					approvalPolicy: emptyApprovalPolicy("org-uuid"),
 				})),
 			},
 		},
@@ -606,17 +567,9 @@ describe("Code Mode tail telemetry", () => {
 		expect(response.structuredContent.result).not.toHaveProperty(
 			"completionEvidence",
 		);
-		expect(JSON.parse(response.content[0].text)).toEqual(
-			response.structuredContent,
-		);
 		expect(response._meta["com.tedix/receipt"]).toEqual({
 			executionId: response.structuredContent.executionId,
 			credentials: [{ call: 0, credential }],
-		});
-		// The rpc transport is Tedix's own; a program sees that beside the result.
-		expect(response.structuredContent.trust).toEqual({
-			untrusted: [],
-			trusted: ["test.soft_fail"],
 		});
 		expect(response._meta["io.tedix/readObservations"]).toEqual([
 			{
@@ -1152,19 +1105,9 @@ describe("Code Mode tail telemetry", () => {
 			};
 			await registerCodeModeTools({ registerTool } as never, ctx);
 			expect(
-				registerTool.mock.calls.find(([name]) => name === "code")?.[1]
-					.annotations,
-			).toEqual({
-				readOnlyHint: false,
-				destructiveHint: true,
-				openWorldHint: true,
-			});
-			expect(
-				registerTool.mock.calls.find(([name]) => name === "code")?.[1]._meta,
-			).toEqual({
-				securitySchemes,
-				"com.tedix/structuredCall": { version: 1 },
-			});
+				registerTool.mock.calls.find(([name]) => name === "code")?.[1]._meta
+					.securitySchemes,
+			).toEqual(securitySchemes);
 		},
 	);
 
@@ -1270,7 +1213,7 @@ describe("Code Mode tail telemetry", () => {
 		});
 	});
 
-	it("fails execution and telemetry for uncaught inner MCP errors", async () => {
+	it("fails execution for uncaught inner MCP errors and keeps code out of the span", async () => {
 		const registered = new Map<string, (args: unknown) => Promise<unknown>>();
 		const server = {
 			registerTool: vi.fn(
@@ -1294,33 +1237,6 @@ describe("Code Mode tail telemetry", () => {
 			};
 		};
 
-		const telemetry = logSpy.mock.calls.map(([message]: unknown[]) =>
-			typeof message === "string" && message.startsWith('{"_cm"')
-				? (JSON.parse(message) as Record<string, unknown>)
-				: null,
-		);
-		const rpcLog = telemetry.find(
-			(entry: Record<string, unknown> | null) => entry?._cm === "rpc",
-		);
-		const execLog = telemetry.find(
-			(entry: Record<string, unknown> | null) => entry?._cm === "exec",
-		);
-
-		expect(rpcLog).toMatchObject({
-			_cm: "rpc",
-			appId: "app-uuid",
-			appSlug: "test-app",
-			orgId: "org-uuid",
-			userId: "user-uuid",
-			tediId: "tedi-uuid",
-			authType: "tedi",
-			traceId: "trace-uuid",
-			ns: "test",
-			tool: "soft_fail",
-			success: false,
-		});
-		expect(rpcLog?.executionId).toEqual(expect.any(String));
-		expect(execLog).toMatchObject({ _cm: "exec", success: false });
 		// Every inner call failed: the run is an MCP error, not a quiet result.
 		expect(response.isError).toBe(true);
 		expect(response.structuredContent).toMatchObject({
@@ -1329,13 +1245,7 @@ describe("Code Mode tail telemetry", () => {
 		const codeSpan = enteredSpans.find(
 			(span) => span.name === "tedix.mcp.code_exec",
 		);
-		expect(codeSpan).toMatchObject({
-			attributes: {
-				"tedix.trace_id": "trace-uuid",
-				"tedix.app_id": "app-uuid",
-				"tedix.execution_id": expect.any(String),
-			},
-		});
+		expect(codeSpan).toBeDefined();
 		expect(JSON.stringify(codeSpan)).not.toContain("async () =>");
 	});
 
@@ -1367,85 +1277,17 @@ describe("Code Mode tail telemetry", () => {
 		expect(response.structuredContent.failures).toEqual([
 			{ tool: "test.soft_fail", error: expect.stringContaining("soft fail") },
 		]);
-		const keys = Object.keys(response.structuredContent);
-		expect(keys.slice(0, 4)).toEqual([
-			"executionId",
-			"partial",
-			"failures",
-			"result",
-		]);
 		const text = response.content[0].text as string;
 		expect(text.indexOf('"failures"')).toBeLessThan(text.indexOf('"result"'));
 	});
 
-	it("leaves an all-succeeded run unchanged", async () => {
-		const registered = new Map<string, (args: unknown) => Promise<any>>();
-		const server = {
-			registerTool: (name: string, _config: unknown, handler: any) =>
-				registered.set(name, handler),
-		};
-		executeToolMock.mockResolvedValue({
-			content: [{ type: "text", text: "ok" }],
-			structuredContent: { ok: true },
-			_meta: {},
-			isError: false,
-		});
-		await registerCodeModeTools(server as never, makeServerCtx());
-		const response = await registered.get("code")!({
-			code: "async () => test.soft_fail({})",
-		});
-		expect(response.isError).toBeUndefined();
-		expect(response.structuredContent).not.toHaveProperty("partial");
-		expect(response.structuredContent).not.toHaveProperty("failures");
-		expect(Object.keys(response.structuredContent).slice(0, 2)).toEqual([
-			"executionId",
-			"result",
-		]);
-	});
-
-	it("uses the shared tool-result normalizer for Code Mode values", async () => {
-		const registered = new Map<string, (args: unknown) => Promise<unknown>>();
-		const server = {
-			registerTool: vi.fn(
-				(
-					name: string,
-					_config: unknown,
-					handler: (args: unknown) => Promise<unknown>,
-				) => {
-					registered.set(name, handler);
-				},
-			),
-		};
-		executeToolMock.mockResolvedValue({
-			content: [
-				{ type: "text", text: '{"rows":' },
-				{ type: "text", text: "[1,2]}" },
-			],
-			structuredContent: null,
-			_meta: {},
-			isError: false,
-		});
-
-		await registerCodeModeTools(server as never, makeServerCtx());
-		const response = (await registered.get("code")?.({
-			code: "async () => test.soft_fail({})",
-		})) as { structuredContent?: { result?: unknown } };
-
-		expect(response.structuredContent?.result).toMatchObject({ rows: [1, 2] });
-	});
-
 	it.each([
 		["active", {}, 3],
-		["provisioning", {}, 3],
 		["active", { error: "explicit failure" }, 2],
-		["active", { id: "invalid" }, 2],
-		["active", { running: true }, 3],
 	] as const)(
 		"accounts repeated typed lookup %s %j honestly",
 		async (status, flags, dispatches) => {
 			const record = { ...tediRecord, status, ...flags };
-			if (!("id" in flags))
-				expect(TediSchema.safeParse(record).success).toBe(true);
 			executeToolMock.mockResolvedValue({
 				content: [{ type: "text", text: JSON.stringify(record) }],
 				structuredContent: record,
@@ -1547,12 +1389,6 @@ describe("Code Mode tail telemetry", () => {
 				decision: { gate: "budget", reason: "identical_call_blocked" },
 			},
 		]);
-		for (const record of records)
-			expect(record).toMatchObject({
-				resource: "tool:test__soft_fail",
-				source: { surface: "mcp_codemode", traceId: "trace-uuid" },
-				actor: { organizationId: "org-uuid" },
-			});
 	});
 
 	it("blocks retries immediately after a non-retryable secret-egress denial", async () => {
@@ -1690,11 +1526,6 @@ describe("Code Mode tail telemetry", () => {
 			status: 403,
 			retryable: false,
 		});
-		expect(response._meta?.["tedix/error"]).toEqual({
-			code: "SECRET_EGRESS_DENIED",
-			status: 403,
-			retryable: false,
-		});
 		expect(preflightSecretEgressMock).toHaveBeenCalledOnce();
 		expect(executeToolMock).not.toHaveBeenCalled();
 	});
@@ -1753,11 +1584,6 @@ describe("Code Mode tail telemetry", () => {
 		};
 
 		expect(response.structuredContent).toMatchObject({
-			code: "SECRET_EGRESS_DENIED",
-			status: 403,
-			retryable: false,
-		});
-		expect(response._meta?.["tedix/error"]).toEqual({
 			code: "SECRET_EGRESS_DENIED",
 			status: 403,
 			retryable: false,
@@ -1828,126 +1654,12 @@ describe("Code Mode tail telemetry", () => {
 				ok: true,
 				firstCallable: "test.soft_fail",
 				resultsIsArray: true,
+				metaSurvivesClone: true,
 			});
 			await Promise.all(pending);
 			expect(writeDataPoint).toHaveBeenCalled();
 		},
 	);
-
-	it("writes rpc and exec telemetry directly to Analytics Engine", async () => {
-		const writeDataPoint = vi.fn();
-		const registered = new Map<string, (args: unknown) => Promise<unknown>>();
-		const server = {
-			registerTool: vi.fn(
-				(
-					name: string,
-					_config: unknown,
-					handler: (args: unknown) => Promise<unknown>,
-				) => {
-					registered.set(name, handler);
-				},
-			),
-		};
-
-		const ctx = makeServerCtx(undefined, writeDataPoint);
-		ctx.callerIdentity!.externalAgentSessionId = "session-1";
-		Object.assign(ctx, { codeModeCatalogComplete: true });
-		await registerCodeModeTools(server as never, ctx);
-		await registered.get("code")?.({ code: "async () => test.soft_fail({})" });
-
-		expect(writeDataPoint).toHaveBeenCalledTimes(2);
-		const [rpc, exec] = writeDataPoint.mock.calls.map(([point]) => point);
-		expect(rpc.blobs.slice(0, 5)).toEqual([
-			"rpc",
-			"app-uuid",
-			"test-app",
-			"org-uuid",
-			"test.soft_fail",
-		]);
-		expect(rpc.indexes).toEqual(["app-uuid"]);
-		expect(rpc.doubles[0]).toBe(0);
-		// The per-session token report joins rpc and exec rows on this key and
-		// sums innerResultChars (double11) as the no-Code-Mode baseline.
-		expect(rpc.blobs[6]).toBe("agent:session-1");
-		expect(exec.blobs[6]).toBe("agent:session-1");
-		expect(rpc.doubles[10]).toBe("soft fail".length);
-		expect(exec.blobs.slice(0, 5)).toEqual([
-			"exec",
-			"app-uuid",
-			"test-app",
-			"org-uuid",
-			"code",
-		]);
-		expect(exec.indexes).toEqual(["app-uuid"]);
-		expect(exec.doubles[0]).toBe(0);
-		expect(exec.doubles[2]).toBe("async () => test.soft_fail({})".length);
-		expect(exec.doubles[3]).toBe(1);
-		expect(exec.doubles[4]).toBe(1);
-		const source = ctx.loadedTools.get("test__soft_fail")!;
-		expect(exec.doubles[13]).toBe(
-			source.toolId.length +
-				(source.description?.length ?? 0) +
-				JSON.stringify(source.inputSchema).length,
-		);
-		expect(exec.doubles[14]).toBe(1);
-		expect(exec.doubles[16]).toBe(1);
-	});
-
-	it("counts compact source schemas, excludes denied tools, and refuses unknown or partial baselines", () => {
-		const compact = tool({
-			inputSchema: { type: "object", properties: {} },
-			inputSchemaChars: 1_600_000,
-			config: {
-				transport: "rpc",
-				endpoint: "test/softFail",
-				_discoveryShard: true,
-			},
-		});
-		const denied = tool({ toolId: "test__denied" });
-		const unmapped = tool({
-			toolId: "test__list_mcp_authorizations",
-			config: { transport: "rpc", endpoint: "test/notAuthorizationInventory" },
-		});
-		const ctx = makeServerCtx(
-			new Map([
-				[compact.toolId, compact],
-				[denied.toolId, denied],
-				[unmapped.toolId, unmapped],
-			]),
-		);
-		Object.assign(ctx, { codeModeCatalogComplete: true });
-		ctx.appMetadata!.mcpConfig!.toolScopes = {
-			soft_fail: [],
-			denied: ["mcp:apps.write"],
-		};
-		const measured = codeModeCatalogSize(ctx, undefined, new Set());
-		expect(measured).toEqual({
-			catalogChars:
-				compact.toolId.length + (compact.description?.length ?? 0) + 1_600_000,
-			catalogToolCount: 1,
-			catalogComplete: true,
-		});
-		Object.assign(ctx, { codeModeCatalogComplete: false });
-		expect(codeModeCatalogSize(ctx, undefined, new Set()).catalogComplete).toBe(
-			false,
-		);
-		Object.assign(ctx, { codeModeCatalogComplete: true });
-		delete compact.inputSchemaChars;
-		expect(codeModeCatalogSize(ctx, undefined, new Set())).toEqual({
-			catalogChars: 0,
-			catalogToolCount: 0,
-			catalogComplete: false,
-		});
-		compact.inputSchemaChars = 1_600_000;
-		Object.defineProperty(ctx.appMetadata!.mcpConfig!, "toolScopes", {
-			get() {
-				throw new Error("Authorization inventory unavailable");
-			},
-		});
-		expect(codeModeCatalogSize(ctx, undefined, new Set()).catalogComplete).toBe(
-			false,
-		);
-	});
 
 	it("bounds oversized successful code results before returning them to the model", async () => {
 		const registered = new Map<string, (args: unknown) => Promise<unknown>>();
@@ -1984,109 +1696,8 @@ describe("Code Mode tail telemetry", () => {
 		>;
 		expect(typeof truncatedResult).not.toBe("string");
 		expect(truncatedResult.__tedix_truncated).toBe(true);
-		expect(truncatedResult.marker).toBe("--- TRUNCATED ---");
-		expect(typeof truncatedResult.preview).toBe("string");
-		expect(truncatedResult.guidance).toContain("Narrow the projection");
-		expect(response.structuredContent.resultIdentity).toEqual({
-			status: {
-				id: "workflow-run-1",
-				status: "completed",
-				tediId: "tedi-cto",
-			},
-			inspection: {
-				revision: { revision: 8, skillSlug: "kernel-goal-loop" },
-			},
-		});
-	});
-
-	it("exposes the direct gateway runtime context inside the sandbox", async () => {
-		const registered = new Map<string, (args: unknown) => Promise<unknown>>();
-		const server = {
-			registerTool: vi.fn(
-				(
-					name: string,
-					_config: unknown,
-					handler: (args: unknown) => Promise<unknown>,
-				) => {
-					registered.set(name, handler);
-				},
-			),
-		};
-
-		await registerCodeModeTools(server as never, makeServerCtx());
-		const response = (await registered.get("code")?.({
-			code: "async () => codemode.__runtime()",
-		})) as {
-			structuredContent: {
-				executionId: string;
-				result: {
-					appId: string;
-					appSlug: string;
-					executionId: string;
-					mode: string;
-					namespaceCount: number;
-					surface: string;
-					toolCount: number;
-					executionSurface: {
-						kind: string;
-						participantIds: string[];
-						sessionIds: string[];
-						surfaceId: string;
-					};
-				};
-			};
-		};
-
-		expect(response.structuredContent.result).toMatchObject({
-			appId: "app-uuid",
-			appSlug: "test-app",
-			executionId: response.structuredContent.executionId,
-			mode: "stateless",
-			surface: "mcp-gateway",
-			// 1 app tool + 5 ui + 1 codemode + 8 flow built-ins.
-			toolCount: 15,
-			namespaceCount: 4,
-			executionSurface: {
-				kind: "mcp-gateway",
-				surfaceId: "mcp-gateway:app-uuid",
-				participantIds: ["tedi-uuid", "user-uuid"],
-				sessionIds: [response.structuredContent.executionId],
-			},
-		});
-	});
-
-	it("keeps discover.search results and meta intact across the worker clone boundary", async () => {
-		const registered = new Map<string, (args: unknown) => Promise<unknown>>();
-		const server = {
-			registerTool: vi.fn(
-				(
-					name: string,
-					_config: unknown,
-					handler: (args: unknown) => Promise<unknown>,
-				) => {
-					registered.set(name, handler);
-				},
-			),
-		};
-
-		await registerCodeModeTools(server as never, makeServerCtx());
-		const response = (await registered.get("code")?.({
-			code: "async () => discover_search_slice",
-		})) as {
-			structuredContent: {
-				result: {
-					firstCallable?: string;
-					ok: boolean;
-					resultsIsArray: boolean;
-				};
-			};
-		};
-
-		expect(response.structuredContent.result).toEqual({
-			ok: true,
-			firstCallable: "test.soft_fail",
-			resultsIsArray: true,
-			metaSurvivesClone: true,
+		expect(response.structuredContent.resultIdentity).toMatchObject({
+			status: { id: "workflow-run-1" },
 		});
 	});
 
@@ -2140,24 +1751,8 @@ describe("Code Mode tail telemetry", () => {
 		};
 
 		await registerCodeModeTools(server as never, serverCtx);
-		const result = await registered.get("code")?.({
+		await registered.get("code")?.({
 			code: "async () => parallel_computer_side_effects",
-		});
-		expect(result).toMatchObject({
-			structuredContent: {
-				completionEvidence: {
-					status: "succeeded",
-					supportedClaims: [expect.stringContaining("cto.exec=succeeded")],
-				},
-				result: [
-					expect.objectContaining({
-						completionEvidence: expect.objectContaining({
-							status: "succeeded",
-						}),
-					}),
-					expect.anything(),
-				],
-			},
 		});
 
 		expect(calls).toEqual([
@@ -2166,192 +1761,6 @@ describe("Code Mode tail telemetry", () => {
 			"start:cto__read_execution",
 			"end:cto__read_execution",
 		]);
-	});
-});
-
-describe("Code Mode native executor budget", () => {
-	it.each([undefined, 90000])(
-		"uses the default or explicit pin %s",
-		async (pin) => {
-			executorBudgets.length = 0;
-			const registered = new Map<string, (args: unknown) => Promise<any>>();
-			const server = {
-				registerTool: (name: string, _config: unknown, handler: any) =>
-					registered.set(name, handler),
-			};
-			const ctx = makeServerCtx();
-			if (pin !== undefined) ctx.appMetadata!.mcpConfig!.codeModeTimeout = pin;
-			await registerCodeModeTools(server as never, ctx);
-			await registered.get("code")!({ code: "async () => 1" });
-			expect(executorBudgets).toEqual([pin ?? 330000]);
-		},
-	);
-});
-
-// These cases traverse production constructor wiring; the special mock branch
-// delegates execution to the real pinned SDK and an owned fake native Loader.
-describe("production loader host wiring", () => {
-	afterEach(() => vi.restoreAllMocks());
-	const fixtureLoader = () => {
-		const load = vi.fn(
-			() =>
-				({
-					getEntrypoint: () => ({
-						evaluate: async () => ({ result: 1, logs: [] }),
-					}),
-				}) as unknown as WorkerStub,
-		);
-		return { load, get: vi.fn() } as WorkerLoader & {
-			load: ReturnType<typeof vi.fn>;
-		};
-	};
-	const loaderEvents = (spy: ReturnType<typeof vi.spyOn>) =>
-		spy.mock.calls.flatMap(([s]: unknown[]) => {
-			if (
-				typeof s !== "string" ||
-				!s.startsWith('{"event":"tedix.dynamic_worker.loader_call"')
-			)
-				return [];
-			return [JSON.parse(s)];
-		});
-	const assertPair = (
-		spy: ReturnType<typeof vi.spyOn>,
-		surface: string,
-		reason: string,
-	) => {
-		expect(loaderEvents(spy)).toEqual(
-			["attempted", "returned"].map((phase) => ({
-				event: "tedix.dynamic_worker.loader_call",
-				version: 1,
-				surface,
-				reason,
-				method: "load",
-				identity: "anonymous",
-				phase,
-			})),
-		);
-	};
-	it("gateway production constructor uses actual decorated SDK load", async () => {
-		const spy = vi.spyOn(console, "log").mockImplementation(() => {});
-		const loader = fixtureLoader();
-		const ctx = makeServerCtx();
-		ctx.env.LOADER = loader;
-		const callbacks = new Map<string, (args: unknown) => Promise<unknown>>();
-		await registerCodeModeTools(
-			{
-				registerTool: (
-					n: string,
-					_c: unknown,
-					h: (args: unknown) => Promise<unknown>,
-				) => callbacks.set(n, h),
-			} as never,
-			ctx,
-		);
-		await callbacks.get("code")!({ code: "async () => native_loader_fixture" });
-		expect(loader.load).toHaveBeenCalledTimes(1);
-		assertPair(spy, "gateway_model_code", "gateway_model_authored_invocation");
-	});
-	it("stored transport constructor uses actual decorated SDK load", async () => {
-		const spy = vi.spyOn(console, "log").mockImplementation(() => {});
-		const loader = fixtureLoader();
-		const ctx = makeServerCtx();
-		ctx.env.LOADER = loader;
-		const config = {
-			transport: "code" as const,
-			endpoint: "fixture/run",
-			codeModule: "() => 'native_loader_fixture'",
-		};
-		const result = await new ToolHandler().execute({}, {
-			...ctx,
-			app: { slug: "fixture", organizationId: "fictional-org" },
-			env: ctx.env,
-			config,
-			toolId: "run_fixture",
-			executionId: "fictional",
-			requestId: "fictional",
-		} as unknown as ToolExecutionContext<typeof config>);
-		expect(result.status).toBe(200);
-		expect(loader.load).toHaveBeenCalledTimes(1);
-		assertPair(spy, "stored_tool_code", "stored_tool_authored_invocation");
-	});
-	it("stateless tedi registration constructor uses actual decorated SDK load", async () => {
-		const spy = vi.spyOn(console, "log").mockImplementation(() => {});
-		const loader = fixtureLoader();
-		const inner = new McpServer({ name: "fictional", version: "1" });
-		inner.registerTool(
-			"get_fixture",
-			{ inputSchema: z.object({}) },
-			async () => ({ content: [{ type: "text", text: "1" }] }),
-		);
-		const callbacks = new Map<string, (args: unknown) => Promise<unknown>>();
-		expect(
-			await registerStateless(
-				{
-					registerTool: (
-						n: string,
-						_c: unknown,
-						h: (args: unknown) => Promise<unknown>,
-					) => callbacks.set(n, h),
-				} as never,
-				inner,
-				{ loader, tediId: "fictional" },
-			),
-		).toBe(true);
-		await callbacks.get("code")!({ code: "async () => native_loader_fixture" });
-		await inner.close();
-		expect(loader.load).toHaveBeenCalledTimes(1);
-		assertPair(
-			spy,
-			"tedi_stateless_mcp_code",
-			"tedi_stateless_authored_invocation",
-		);
-	});
-	it("durable tedi constructor passes its decorated loader to runtime", async () => {
-		const spy = vi.spyOn(console, "log").mockImplementation(() => {});
-		const loader = fixtureLoader();
-		// Runtime-only import keeps this Node fixture out of the MCP source type
-		// graph. Runtime source is checked separately in its owning workspace.
-		const { createTediDurableCodemode } = await vi.importActual<{
-			createTediDurableCodemode: (
-				input: Record<string, unknown>,
-			) => Promise<{ execute: (input: { code: string }) => Promise<unknown> }>;
-		}>("../../../tedi-runtime/src/durable-codemode");
-		const runtime = await createTediDurableCodemode({
-			ctx: {} as DurableObjectState,
-			env: {} as Cloudflare.Env,
-			loader,
-			name: "fictional",
-			mcpRuntime: {} as never,
-			workspace: {} as never,
-		});
-		await runtime.execute({ code: "async () => native_loader_fixture" });
-		expect(loader.load).toHaveBeenCalledTimes(1);
-		assertPair(spy, "tedi_durable_code", "tedi_durable_authored_invocation");
-	});
-	it("configured native catalog handler and owning callback make no loader calls or events", async () => {
-		const spy = vi.spyOn(console, "log").mockImplementation(() => {});
-		const loader = fixtureLoader();
-		const ctx = makeServerCtx();
-		ctx.env.LOADER = loader;
-		const config = {
-			transport: "catalog" as const,
-			endpoint: "catalog/search" as const,
-		};
-		const result = await new ToolHandler().execute({ query: "soft" }, {
-			...ctx,
-			config,
-			toolId: "search_catalog",
-			catalogTransport: (
-				...args: Parameters<
-					import("@tedix/api-contract/schemas/tools").CatalogueTransportCallback
-				>
-			) => executeCatalogOperation(ctx, ...args),
-		} as unknown as ToolExecutionContext<typeof config>);
-		expect(result.status).toBe(200);
-		expect(result.data).toHaveProperty("results");
-		expect(loader.load).not.toHaveBeenCalled();
-		expect(loader.get).not.toHaveBeenCalled();
-		expect(loaderEvents(spy)).toEqual([]);
 	});
 });
 

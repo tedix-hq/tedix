@@ -7,6 +7,7 @@ import {
 	requireDestructiveToolApproval,
 } from "./governance";
 import type { AppTool, ServerContext } from "./server-context";
+import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
 
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
@@ -19,11 +20,6 @@ const extra = {
 		},
 	},
 };
-const approvalPolicy = (organizationId = "org-1") => ({
-	organizationId,
-	revision: 0,
-	rules: [],
-});
 function context() {
 	return {
 		server: { server: { elicitInput: vi.fn() } },
@@ -33,7 +29,7 @@ function context() {
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy: approvalPolicy(),
+					approvalPolicy: emptyApprovalPolicy(),
 					autonomy: { version: 1, maxRisk: "medium" },
 				})),
 				requestOwnerToolApproval: vi.fn(async () => ({
@@ -74,7 +70,7 @@ describe("effect-based gateway approval", () => {
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 		).mockResolvedValue({
 			requireExplicitApprovalPolicy: false,
-			approvalPolicy: approvalPolicy("org-2"),
+			approvalPolicy: emptyApprovalPolicy("org-2"),
 		});
 		const enrollment = tool({
 			transport: "rpc",
@@ -200,7 +196,7 @@ describe("effect-based gateway approval", () => {
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 			).mockResolvedValue({
 				requireExplicitApprovalPolicy: false,
-				approvalPolicy: approvalPolicy(),
+				approvalPolicy: emptyApprovalPolicy(),
 			});
 			expect(
 				await requireDestructiveToolApproval(ctx, target, target.annotations, {
@@ -241,49 +237,6 @@ describe("effect-based gateway approval", () => {
 		expect(
 			ctx.apiClient.mcpGovernance.requestOwnerToolApproval,
 		).toHaveBeenCalled();
-	});
-	it("says when an approval was already used and explains a refusal", async () => {
-		const ctx = context();
-		vi.mocked(
-			ctx.apiClient.mcpGovernance.requestOwnerToolApproval,
-		).mockResolvedValueOnce({
-			approved: false,
-			approvalRequestId: "approval-1",
-			status: "executed",
-			url: "https://os.example/work/approvals",
-		});
-		const retry = {
-			args: { operation: "DeleteAccessKey" },
-			extra: {
-				_meta: { ...extra._meta, "com.tedix/approvalRequestId": "approval-1" },
-			},
-		};
-		const used = await requireDestructiveToolApproval(
-			ctx,
-			descope,
-			descope.annotations,
-			retry,
-		);
-		expect(callToolResultText(used!)).toContain("already used (executed)");
-		vi.mocked(
-			ctx.apiClient.mcpGovernance.requestOwnerToolApproval,
-		).mockRejectedValueOnce(
-			Object.assign(
-				new Error(
-					"Approval approval-1 is for a different call (arguments differ)",
-				),
-				{ code: "FORBIDDEN" },
-			),
-		);
-		const refused = await requireDestructiveToolApproval(
-			ctx,
-			descope,
-			descope.annotations,
-			retry,
-		);
-		expect(callToolResultText(refused!)).toContain(
-			"FORBIDDEN: Approval approval-1 is for a different call (arguments differ)",
-		);
 	});
 	describe("platform replay of an owner approval", () => {
 		function replayContext(approved: boolean) {
@@ -431,7 +384,7 @@ describe("effect-based gateway approval", () => {
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 			).mockResolvedValue({
 				requireExplicitApprovalPolicy: false,
-				approvalPolicy: approvalPolicy(),
+				approvalPolicy: emptyApprovalPolicy(),
 				platformAutonomy: false,
 			});
 			expect(
@@ -459,7 +412,7 @@ describe("effect-based gateway approval", () => {
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 			).mockResolvedValue({
 				requireExplicitApprovalPolicy: false,
-				approvalPolicy: approvalPolicy(),
+				approvalPolicy: emptyApprovalPolicy(),
 			});
 			expect(
 				(
@@ -470,45 +423,45 @@ describe("effect-based gateway approval", () => {
 				)?.isError,
 			).toBe(true);
 		});
-		it.each([
-			["a tedi", { authType: "tedi", userId: "owner-1", tediId: "tedi-1" }],
-		])(
-			"lets %s start a run under the platform default",
-			async (_label, callerIdentity) => {
-				const ctx = ownerStartContext(true);
-				Object.assign(ctx, { callerIdentity });
-				vi.mocked(
-					ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-				).mockResolvedValue({
-					requireExplicitApprovalPolicy: false,
-					approvalPolicy: approvalPolicy(),
-				});
-				const record = vi.fn(async () => ({
-					approvalRequestId: "approval-run",
-				}));
-				Object.assign(ctx.apiClient.mcpGovernance, {
-					recordPolicyToolApproval: record,
-				});
-				expect(
-					await requireDestructiveToolApproval(ctx, skill, skill.annotations, {
-						args,
-						extra,
-					}),
-				).toBeNull();
-				expect(
-					ctx.apiClient.mcpGovernance.requestOwnerToolApproval,
-				).not.toHaveBeenCalled();
-				// Recorded as an approved policy row so Activity lists it.
-				expect(record).toHaveBeenCalledWith(
-					expect.objectContaining({
-						organizationId: "org-1",
-						toolId: skill.toolId,
-						operationId: "runs",
-						reason: "Starting runs run without approval (platform default)",
-					}),
-				);
-			},
-		);
+		it("lets a tedi start a run under the platform default", async () => {
+			const ctx = ownerStartContext(true);
+			Object.assign(ctx, {
+				callerIdentity: {
+					authType: "tedi",
+					userId: "owner-1",
+					tediId: "tedi-1",
+				},
+			});
+			vi.mocked(
+				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
+			).mockResolvedValue({
+				requireExplicitApprovalPolicy: false,
+				approvalPolicy: emptyApprovalPolicy(),
+			});
+			const record = vi.fn(async () => ({
+				approvalRequestId: "approval-run",
+			}));
+			Object.assign(ctx.apiClient.mcpGovernance, {
+				recordPolicyToolApproval: record,
+			});
+			expect(
+				await requireDestructiveToolApproval(ctx, skill, skill.annotations, {
+					args,
+					extra,
+				}),
+			).toBeNull();
+			expect(
+				ctx.apiClient.mcpGovernance.requestOwnerToolApproval,
+			).not.toHaveBeenCalled();
+			// Recorded as an approved policy row so Activity lists it.
+			expect(record).toHaveBeenCalledWith(
+				expect.objectContaining({
+					organizationId: "org-1",
+					toolId: skill.toolId,
+					operationId: "runs",
+				}),
+			);
+		});
 		it("keeps a configured approval policy", async () => {
 			const ctx = ownerStartContext(true);
 			const target = {

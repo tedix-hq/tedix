@@ -5,8 +5,11 @@ import {
 } from "./governance";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { ServerContext } from "./server-context";
+import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
+	MCP_MODERN_PROTOCOL_VERSION,
+	MCP_PROTOCOL_VERSION_META_KEY,
 	MCP_TASKS_EXTENSION,
 } from "@tedix/mcp-shared/protocol";
 
@@ -20,11 +23,7 @@ function context(authType = "external_agent") {
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy: {
-						organizationId: "example-org",
-						revision: 0,
-						rules: [],
-					},
+					approvalPolicy: emptyApprovalPolicy("example-org"),
 					autonomy: { version: 1, maxRisk: "medium" },
 				})),
 				resolveToolApprovalGrant: vi.fn(async () => ({
@@ -126,11 +125,7 @@ describe("authorized bounded writes", () => {
 			apiClient: {
 				mcpGovernance: {
 					resolveAgentTransportPolicy: vi.fn(async () => ({
-						approvalPolicy: {
-							organizationId: "example-org",
-							revision: 0,
-							rules: [],
-						},
+						approvalPolicy: emptyApprovalPolicy("example-org"),
 						autonomy: { version: 1, maxRisk: "high" },
 					})),
 					resolveToolApprovalGrant: vi.fn(async () => ({
@@ -416,5 +411,150 @@ describe("authorized bounded writes", () => {
 		expect(consume).toHaveBeenCalledOnce();
 		expect(await candidate.probe.revalidate()).toBe(false);
 		expect(consume).toHaveBeenCalledOnce();
+	});
+});
+
+const revision = {
+	toolId: "tedix__revise_os_output",
+	title: "Revise output",
+	config: { transport: "rpc", endpoint: "osWorkspaces/outputs/revise" },
+	meta: {
+		"com.tedix/policy": {
+			riskTier: "bounded_write",
+			blastRadius: "single_resource",
+		},
+	},
+};
+// The widget relay supports tasks, but cannot present elicitation prompts.
+const widgetExtra = {
+	_meta: {
+		[MCP_PROTOCOL_VERSION_META_KEY]: MCP_MODERN_PROTOCOL_VERSION,
+		[MCP_CLIENT_CAPABILITIES_META_KEY]: {
+			extensions: { [MCP_TASKS_EXTENSION]: {} },
+		},
+	},
+};
+
+function widgetContext(authType = "oauth", platformAutonomy?: false) {
+	return {
+		server: { server: { elicitInput: vi.fn() } },
+		callerIdentity: { authType, userId: "fictional-reviewer" },
+		app: { organizationId: "fictional-org" },
+		appSlug: "fictional-unified",
+		apiClient: {
+			mcpGovernance: {
+				resolveAgentTransportPolicy: vi.fn(async () => ({
+					requireExplicitApprovalPolicy: false,
+					approvalPolicy: emptyApprovalPolicy("fictional-org"),
+					platformAutonomy,
+				})),
+				resolveToolApprovalGrant: vi.fn(async () => ({ approved: false })),
+			},
+		},
+	} as unknown as ServerContext;
+}
+
+describe("widget bounded writes", () => {
+	it("lets a signed-in reviewer save feedback without standing agent autonomy", async () => {
+		const ctx = widgetContext();
+		expect(
+			await requireDestructiveToolApproval(
+				ctx,
+				revision,
+				{ destructiveHint: false },
+				{ extra: widgetExtra },
+			),
+		).toBeNull();
+		expect(ctx.server.server.elicitInput).not.toHaveBeenCalled();
+	});
+
+	// The platform default covers the organization's own people and tedis only.
+	it.each(["external_agent", "service", "anonymous"])(
+		"keeps %s writes gated without autonomy",
+		async (authType) => {
+			expect(
+				await requireDestructiveToolApproval(
+					widgetContext(authType),
+					revision,
+					{ destructiveHint: false },
+					{ extra: widgetExtra },
+				),
+			).not.toBeNull();
+		},
+	);
+
+	it.each(["oauth", "external_agent", "tedi", "service"])(
+		"keeps %s writes gated when the organization opts out",
+		async (authType) => {
+			expect(
+				await requireDestructiveToolApproval(
+					widgetContext(authType, false),
+					revision,
+					{ destructiveHint: false },
+					{ extra: widgetExtra },
+				),
+			).not.toBeNull();
+		},
+	);
+
+	it.each(["*", "tool:fictional-unified:tedix__revise_os_output"])(
+		"preserves organization ask-for class: %s",
+		async (classId) => {
+			const ctx = widgetContext();
+			vi.mocked(
+				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
+			).mockResolvedValue({
+				requireExplicitApprovalPolicy: false,
+				approvalPolicy: emptyApprovalPolicy("fictional-org"),
+				autonomy: { version: 1, maxRisk: "medium", askForClasses: [classId] },
+			});
+			expect(
+				await requireDestructiveToolApproval(
+					ctx,
+					revision,
+					{ destructiveHint: false },
+					{ extra: widgetExtra },
+				),
+			).not.toBeNull();
+		},
+	);
+
+	it.each(["invite_member", "assign_role", "publish_message"])(
+		"keeps protected effect %s gated",
+		async (toolId) => {
+			expect(
+				await requireDestructiveToolApproval(
+					widgetContext(),
+					{ ...revision, toolId },
+					{ destructiveHint: false },
+					{ extra: widgetExtra },
+				),
+			).not.toBeNull();
+		},
+	);
+
+	it("preserves destructive and unclassified write gates", async () => {
+		for (const binding of [
+			{
+				...revision,
+				toolId: "delete_os_output",
+				config: { transport: "rpc", endpoint: "osWorkspaces/outputs/delete" },
+			},
+			{
+				...revision,
+				toolId: "unclassified_write",
+				meta: null,
+				config: { transport: "rpc", endpoint: "fictional/write" },
+			},
+		]) {
+			expect(
+				await requireDestructiveToolApproval(
+					widgetContext(),
+					binding,
+					{ destructiveHint: binding.toolId === "delete_os_output" },
+					{ extra: widgetExtra },
+				),
+			).not.toBeNull();
+		}
 	});
 });

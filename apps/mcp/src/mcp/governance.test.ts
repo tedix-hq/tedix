@@ -14,6 +14,7 @@ import { buildApprovalInputRequest } from "./mrtr";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 import type { AppTool } from "./server-context";
 import type { ServerContext } from "./server-context";
+import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
 
 function approvalContext(
 	elicitInput: (params: unknown) => Promise<unknown>,
@@ -315,7 +316,7 @@ function agentApprovalContext(
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
 					requireExplicitApprovalPolicy,
-					approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
+					approvalPolicy: emptyApprovalPolicy("org-1"),
 				})),
 			},
 		},
@@ -871,11 +872,9 @@ function grantApprovalContext(input: {
 				? {
 						mcpGovernance: {
 							resolveAgentTransportPolicy: vi.fn(async () => ({
-								approvalPolicy: {
-									organizationId: input.organizationId ?? "org-1",
-									revision: 0,
-									rules: [],
-								},
+								approvalPolicy: emptyApprovalPolicy(
+									input.organizationId ?? "org-1",
+								),
 							})),
 							resolveToolApprovalGrant:
 								input.resolveToolApprovalGrant ?? vi.fn(),
@@ -1882,6 +1881,84 @@ describe("destructive tool approval — autonomous agent auto-confirm (Code Mode
 			policy: { ruleId: "legacy_agent_confirmation" },
 		});
 	});
+
+	it.each([
+		[
+			"no organization approval policy",
+			vi.fn(async () => ({ requireExplicitApprovalPolicy: false })),
+			"requires a named decision",
+		],
+		[
+			"a rule that requires a named decision",
+			vi.fn(async () => ({
+				requireExplicitApprovalPolicy: false,
+				approvalPolicy: {
+					organizationId: "org-1",
+					revision: 1,
+					rules: [
+						{
+							id: "rule-1",
+							organizationId: "org-1",
+							subject: "runtime" as const,
+							actionKind: "mcp.tool_call",
+							riskLevel: null,
+							toolSlug: null,
+							verb: null,
+							decision: "require_approval" as const,
+							authorityKey: "owner",
+							approverType: "user" as const,
+							approverId: "owner-1",
+							enabled: true,
+						},
+					],
+				},
+			})),
+			"requires a named decision",
+		],
+		[
+			"an organization policy that cannot be read at approval time",
+			// The autonomy read succeeds; the organization approval read fails.
+			vi
+				.fn()
+				.mockResolvedValueOnce({
+					requireExplicitApprovalPolicy: false,
+					approvalPolicy: emptyApprovalPolicy("org-1"),
+				})
+				.mockRejectedValue(new Error("policy unavailable")),
+			"could not be checked",
+		],
+	])(
+		"refuses automatic approval under %s",
+		async (_label, resolveAgentTransportPolicy, message) => {
+			const ctx = agentApprovalContext(vi.fn(), "tedi") as ServerContext;
+			ctx.apiClient!.mcpGovernance!.resolveAgentTransportPolicy =
+				resolveAgentTransportPolicy as never;
+			const onApprovalEvidence = vi.fn();
+			const result = await requireDestructiveToolApproval(
+				ctx,
+				{
+					...tool,
+					toolId: "rename_app",
+					meta: {
+						"com.tedix/policy": {
+							riskTier: "bounded_write",
+							blastRadius: "single_resource",
+						},
+					},
+				},
+				{},
+				{
+					allowSyncMrtr: false,
+					autoConfirmAgent: true,
+					args: { name: "new" },
+					onApprovalEvidence,
+				},
+			);
+			expect(result?.isError).toBe(true);
+			expect(callToolResultText(result!)).toContain(message);
+			expect(onApprovalEvidence).not.toHaveBeenCalled();
+		},
+	);
 });
 
 /**
@@ -2753,11 +2830,7 @@ describe("trusted email recipients", () => {
 				apiClient: {
 					mcpGovernance: {
 						resolveAgentTransportPolicy: vi.fn(async () => ({
-							approvalPolicy: {
-								organizationId: "org-1",
-								revision: 0,
-								rules: [],
-							},
+							approvalPolicy: emptyApprovalPolicy("org-1"),
 						})),
 					},
 					tediEmail: { resolveTrustedRecipientSend },

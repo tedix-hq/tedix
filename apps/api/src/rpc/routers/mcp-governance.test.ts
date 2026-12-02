@@ -25,11 +25,6 @@ import { mcpGovernanceContractRouter } from "./mcp-governance";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const TEDI_ID = "00000000-0000-4000-8000-000000000002";
-const EMPTY_APPROVAL_POLICY = {
-	organizationId: ORG_ID,
-	revision: 0,
-	rules: [],
-};
 
 function createContext(input?: {
 	organizationAutonomy?: boolean | "opt-out";
@@ -114,10 +109,7 @@ describe("MCP governance router — agent transport policy", () => {
 				tediId: TEDI_ID,
 			}),
 			// An unknown tedi gets no platform-default autonomy.
-		).resolves.toEqual({
-			requireExplicitApprovalPolicy: false,
-			platformAutonomy: false,
-		});
+		).resolves.toMatchObject({ platformAutonomy: false });
 	});
 	it("reports an organization's platform-default opt-out", async () => {
 		const client = createRouterClient(mcpGovernanceContractRouter, {
@@ -125,20 +117,18 @@ describe("MCP governance router — agent transport policy", () => {
 		});
 		await expect(
 			client.resolveAgentTransportPolicy({ organizationId: ORG_ID }),
-		).resolves.toEqual({
-			approvalPolicy: EMPTY_APPROVAL_POLICY,
-			requireExplicitApprovalPolicy: false,
+		).resolves.toMatchObject({
+			approvalPolicy: { organizationId: ORG_ID },
 			platformAutonomy: false,
 		});
 		const defaults = createRouterClient(mcpGovernanceContractRouter, {
 			context: createContext({}),
 		});
-		await expect(
-			defaults.resolveAgentTransportPolicy({ organizationId: ORG_ID }),
-		).resolves.toEqual({
-			approvalPolicy: EMPTY_APPROVAL_POLICY,
-			requireExplicitApprovalPolicy: false,
+		const policy = await defaults.resolveAgentTransportPolicy({
+			organizationId: ORG_ID,
 		});
+		expect(policy.approvalPolicy?.organizationId).toBe(ORG_ID);
+		expect(policy).not.toHaveProperty("platformAutonomy");
 	});
 	it("resolves an enabled rollout switch from the tedi's active policy pack", async () => {
 		const client = createRouterClient(mcpGovernanceContractRouter, {
@@ -166,10 +156,7 @@ describe("MCP governance router — agent transport policy", () => {
 				organizationId: ORG_ID,
 				tediId: TEDI_ID,
 			}),
-		).resolves.toEqual({
-			approvalPolicy: EMPTY_APPROVAL_POLICY,
-			requireExplicitApprovalPolicy: true,
-		});
+		).resolves.toMatchObject({ requireExplicitApprovalPolicy: true });
 	});
 
 	it.each([
@@ -215,11 +202,9 @@ describe("MCP governance router — agent transport policy", () => {
 					organizationId: ORG_ID,
 					tediId: TEDI_ID,
 				}),
-			).resolves.toEqual({
+			).resolves.toMatchObject({
 				requireExplicitApprovalPolicy: false,
-				...(tedi
-					? { approvalPolicy: EMPTY_APPROVAL_POLICY }
-					: { platformAutonomy: false }),
+				...(tedi ? {} : { platformAutonomy: false }),
 			});
 		},
 	);

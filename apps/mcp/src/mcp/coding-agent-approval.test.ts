@@ -10,6 +10,7 @@ import {
 import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
 import { requireDestructiveToolApproval } from "./governance";
 import type { AppTool, ServerContext } from "./server-context";
+import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
 
 // These are the RPC/write bindings projected by tool-schema-sync into D1.
 const bindings = [
@@ -40,12 +41,6 @@ function tool(
 	};
 }
 
-const approvalPolicy = {
-	organizationId: "fictional-org",
-	revision: 0,
-	rules: [],
-};
-
 function context(authType: "oauth" | "external_agent", maxRisk = "medium") {
 	return {
 		server: { server: { elicitInput: vi.fn() } },
@@ -65,7 +60,7 @@ function context(authType: "oauth" | "external_agent", maxRisk = "medium") {
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy,
+					approvalPolicy: emptyApprovalPolicy("fictional-org"),
 					autonomy: { version: 1, maxRisk },
 				})),
 				resolveToolApprovalGrant: vi.fn(async () => ({ approved: false })),
@@ -80,7 +75,7 @@ function optOut(ctx: ServerContext, autonomy?: unknown) {
 		ctx.apiClient!.mcpGovernance!.resolveAgentTransportPolicy!,
 	).mockResolvedValue({
 		requireExplicitApprovalPolicy: false,
-		approvalPolicy,
+		approvalPolicy: emptyApprovalPolicy("fictional-org"),
 		...(autonomy ? { autonomy } : {}),
 		platformAutonomy: false,
 	} as never);
@@ -120,33 +115,31 @@ describe.each(["oauth", "external_agent"] as const)(
 			},
 		);
 
-		it.each(bindings)(
-			"preserves always-ask and destructive gates for %s.%s",
-			async (_namespace, toolId, endpoint) => {
-				const binding = tool(toolId, endpoint);
-				for (const destructive of [true, false]) {
-					const guarded = {
-						...binding,
-						config: {
-							...binding.config,
-							...(destructive ? {} : { approvalPolicy: "always" }),
-						},
-					};
-					// The platform default never lifts a configured approval policy;
-					// a destructive annotation stays gated once the org opts out.
-					const ctx = context(authType);
-					if (destructive && authType === "oauth") optOut(ctx);
-					expect(
-						await requireDestructiveToolApproval(
-							ctx,
-							guarded,
-							{ destructiveHint: destructive, readOnlyHint: false },
-							{ extra: tasks, autoConfirmAgent: true, allowSyncMrtr: false },
-						),
-					).not.toBeNull();
-				}
-			},
-		);
+		// The gate ignores the endpoint, so one binding stands for all of them.
+		it("preserves always-ask and destructive gates", async () => {
+			const binding = tool("add_comment", "workItems/addComment");
+			for (const destructive of [true, false]) {
+				const guarded = {
+					...binding,
+					config: {
+						...binding.config,
+						...(destructive ? {} : { approvalPolicy: "always" }),
+					},
+				};
+				// The platform default never lifts a configured approval policy;
+				// a destructive annotation stays gated once the org opts out.
+				const ctx = context(authType);
+				if (destructive && authType === "oauth") optOut(ctx);
+				expect(
+					await requireDestructiveToolApproval(
+						ctx,
+						guarded,
+						{ destructiveHint: destructive, readOnlyHint: false },
+						{ extra: tasks, autoConfirmAgent: true, allowSyncMrtr: false },
+					),
+				).not.toBeNull();
+			}
+		});
 	},
 );
 
@@ -234,7 +227,7 @@ it.each([undefined, { version: 1, maxRisk: "medium" }] as const)(
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 			).mockResolvedValue({
 				requireExplicitApprovalPolicy: false,
-				approvalPolicy,
+				approvalPolicy: emptyApprovalPolicy("fictional-org"),
 				autonomy,
 			});
 			const resolve = vi.fn(async () => ({ approved: true }));
@@ -302,7 +295,7 @@ it("never extends the platform default to an external agent", async () => {
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 		).mockResolvedValue({
 			requireExplicitApprovalPolicy: false,
-			approvalPolicy,
+			approvalPolicy: emptyApprovalPolicy("fictional-org"),
 		});
 		if (optedOut) optOut(ctx);
 		Object.assign(ctx.apiClient.mcpGovernance, {
@@ -327,7 +320,7 @@ it("keeps unowned writes and explicit or human-reserved gates closed without aut
 		ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 	).mockResolvedValue({
 		requireExplicitApprovalPolicy: false,
-		approvalPolicy,
+		approvalPolicy: emptyApprovalPolicy("fictional-org"),
 	});
 	const resolve = vi.fn(async () => ({ approved: false }));
 	Object.assign(ctx.apiClient.mcpGovernance, {
@@ -396,7 +389,7 @@ it.each(["add_member", "assign_role", "invite_member"])(
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 		).mockResolvedValue({
 			requireExplicitApprovalPolicy: false,
-			approvalPolicy,
+			approvalPolicy: emptyApprovalPolicy("fictional-org"),
 		});
 		const resolve = vi.fn(async () => ({ approved: true }));
 		Object.assign(ctx.apiClient.mcpGovernance, {

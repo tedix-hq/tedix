@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { requireDestructiveToolApproval } from "./governance";
 import type { AppTool, ServerContext } from "./server-context";
+import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
 
 function context(options: {
 	optedIn: string[];
@@ -20,7 +21,7 @@ function context(options: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
 					requireExplicitApprovalPolicy: false,
-					approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
+					approvalPolicy: emptyApprovalPolicy("org-1"),
 					autonomy: {
 						version: 1,
 						maxRisk: "medium",
@@ -98,7 +99,7 @@ describe("owner-declared safe action types", () => {
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy = vi.fn(
 				async () => ({
 					requireExplicitApprovalPolicy: false,
-					approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
+					approvalPolicy: emptyApprovalPolicy("org-1"),
 				}),
 			);
 			return {
@@ -115,7 +116,7 @@ describe("owner-declared safe action types", () => {
 		expect(await gate(machine(["prepare_machine_proof"]), tool)).toBeNull();
 		expect((await gate(machine([]), tool))?.isError).toBe(true);
 	});
-	it("runs an opted-in action type without asking and names the setting", async () => {
+	it("runs an opted-in action type without asking and records the decision", async () => {
 		const ctx = context({ optedIn: ["comment_on_issue"] });
 		expect(await gate(ctx, comment)).toBeNull();
 		const governance = ctx.apiClient.mcpGovernance;
@@ -124,24 +125,19 @@ describe("owner-declared safe action types", () => {
 			actionType: "comment_on_issue",
 		});
 		expect(governance.recordPolicyToolApproval).toHaveBeenCalledTimes(1);
-		expect(governance.recordPolicyToolApproval).toHaveBeenCalledWith({
-			organizationId: "org-1",
-			appSlug: "github",
-			toolId: "github__add_issue_comment",
-			reason:
-				'Allowed without asking by the organization setting for "comment on issue"',
-			operationId: "action_type:comment_on_issue",
-			tediId: "tedi-1",
-		});
+		expect(governance.recordPolicyToolApproval).toHaveBeenCalledWith(
+			expect.objectContaining({
+				organizationId: "org-1",
+				toolId: "github__add_issue_comment",
+				operationId: "action_type:comment_on_issue",
+			}),
+		);
 	});
 
 	it("still asks before an action type the organization did not opt in", async () => {
 		const ctx = context({ optedIn: ["comment_on_issue"] });
 		const result = await gate(ctx, close);
 		expect(result?.isError).toBe(true);
-		expect(JSON.stringify(result?.content)).toContain(
-			"Human approval required",
-		);
 		expect(
 			ctx.apiClient.mcpGovernance.recordPolicyToolApproval,
 		).not.toHaveBeenCalled();

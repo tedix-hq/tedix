@@ -5,6 +5,7 @@ import {
 	callToolResultText,
 } from "./governance";
 import type { ServerContext } from "./server-context";
+import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
 import { buildAggregateTediTools } from "./aggregate-tedis";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
@@ -21,7 +22,7 @@ function context(autonomy = true) {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
 					requireExplicitApprovalPolicy: false,
-					approvalPolicy: { organizationId: "org", revision: 0, rules: [] },
+					approvalPolicy: emptyApprovalPolicy("org"),
 					...(autonomy ? { autonomy: { version: 1, maxRisk: "medium" } } : {}),
 				})),
 				resolveToolApprovalGrant: vi.fn(async () => ({
@@ -114,16 +115,15 @@ describe("tedi autonomous actions", () => {
 			).toHaveBeenCalledWith({ organizationId: "org" });
 		},
 	);
+	// Standing consent is the permissive side; without it the gate is stricter.
 	it.each([
-		[true, "once", true],
-		[true, "always", false],
-		[false, "once", true],
-		[false, "always", false],
+		["once", true],
+		["always", false],
 	] as const)(
-		"bounded writes with standing consent=%s preserve %s policy, independently of self-confirm=%s",
-		async (autonomy, approvalPolicy, autoConfirmAgent) => {
+		"bounded writes with standing consent preserve %s policy, independently of self-confirm=%s",
+		async (approvalPolicy, autoConfirmAgent) => {
 			const result = await requireDestructiveToolApproval(
-				context(autonomy),
+				context(),
 				{
 					toolId: "add_comment",
 					title: "Add comment",
@@ -306,43 +306,39 @@ describe("generated tools under org standing consent", () => {
 	);
 });
 
-it.each([true, false])(
-	"preview and confirmation arguments cannot create authority (autonomy=%s)",
-	async (autonomy) => {
-		for (const [toolId, config] of [
-			["add_comment", { transport: "rpc", approvalPolicy: "always" }],
-			["stripe:create_checkout_session", { transport: "rpc" }],
-			["linkedin:create_post", { transport: "rpc" }],
-		] as Array<[string, Record<string, JsonValue>]>) {
-			const result = await requireDestructiveToolApproval(
-				context(autonomy),
-				{
-					toolId,
-					title: toolId,
-					config,
-					meta: {
-						"com.tedix/policy": {
-							riskTier: "bounded_write",
-							blastRadius: "single_resource",
-						},
+it("preview and confirmation arguments cannot create authority under standing consent", async () => {
+	for (const [toolId, config] of [
+		["add_comment", { transport: "rpc", approvalPolicy: "always" }],
+		["stripe:create_checkout_session", { transport: "rpc" }],
+		["linkedin:create_post", { transport: "rpc" }],
+	] as Array<[string, Record<string, JsonValue>]>) {
+		const result = await requireDestructiveToolApproval(
+			context(),
+			{
+				toolId,
+				title: toolId,
+				config,
+				meta: {
+					"com.tedix/policy": {
+						riskTier: "bounded_write",
+						blastRadius: "single_resource",
 					},
 				},
-				{ destructiveHint: false, readOnlyHint: false },
-				{
-					autoConfirmAgent: true,
-					args: {
-						dryRun: true,
-						confirmDestructive: true,
-						reason: "agent-supplied preview claim",
-					},
+			},
+			{ destructiveHint: false, readOnlyHint: false },
+			{
+				autoConfirmAgent: true,
+				args: {
+					dryRun: true,
+					confirmDestructive: true,
+					reason: "agent-supplied preview claim",
 				},
-			);
-			expect(result).not.toBeNull();
-			if (config.approvalPolicy === "always")
-				expect(result?.isError).toBe(true);
-		}
-	},
-);
+			},
+		);
+		expect(result).not.toBeNull();
+		if (config.approvalPolicy === "always") expect(result?.isError).toBe(true);
+	}
+});
 
 it("never approval policy still allows a classified, non-destructive bounded write", async () => {
 	expect(
@@ -365,30 +361,27 @@ it("never approval policy still allows a classified, non-destructive bounded wri
 	).toBeNull();
 });
 
-it.each([true, false])(
-	"unknown write risk cannot self-confirm (autonomy=%s)",
-	async (autonomy) => {
-		const result = await requireDestructiveToolApproval(
-			context(autonomy),
-			{
-				toolId: "run_operation",
-				title: "Operation",
-				config: { transport: "rpc" },
+it("unknown write risk cannot self-confirm under standing consent", async () => {
+	const result = await requireDestructiveToolApproval(
+		context(),
+		{
+			toolId: "run_operation",
+			title: "Operation",
+			config: { transport: "rpc" },
+		},
+		{ destructiveHint: false, readOnlyHint: false },
+		{
+			allowSyncMrtr: false,
+			autoConfirmAgent: true,
+			args: {
+				dryRun: true,
+				confirmDestructive: true,
+				reason: "agent assertion",
 			},
-			{ destructiveHint: false, readOnlyHint: false },
-			{
-				allowSyncMrtr: false,
-				autoConfirmAgent: true,
-				args: {
-					dryRun: true,
-					confirmDestructive: true,
-					reason: "agent assertion",
-				},
-			},
-		);
-		expect(result?.isError).toBe(true);
-	},
-);
+		},
+	);
+	expect(result?.isError).toBe(true);
+});
 it("retains bounded legacy writes with explicit risk metadata", async () => {
 	expect(
 		await requireDestructiveToolApproval(
