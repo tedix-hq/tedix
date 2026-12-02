@@ -3,6 +3,17 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.7 (2026-12-02)
+
+0.42.6 was tagged but not published on its own; everything listed under it ships in this release.
+
+### Patch Changes
+
+- `tedix lane run` for Codex and Claude Code always runs through the agent adapter; `--` may name only the executable, not a `codex exec` or `claude -p` command line.
+- `work create`, `work accept` and `work list` accept `--executor local:tedi`, so Work can go to the tedi on a local runner instead of the cloud tedi.
+- The runner no longer counts an idle helper process, such as a local MCP server that wakes briefly each second, as a sign that a silent agent turn is still working.
+- Returning from the browser sign-in accepts the default read-only connection permission.
+
 ## 0.42.6 (2026-12-02)
 
 ### Patch Changes
