@@ -1492,6 +1492,7 @@ export const billingCreditConsumptions = pgTable(
 			t["organizationId"],
 			t["periodStart"],
 		),
+		index("idx_billing_credit_consumption_created").on(t["createdAt"]),
 		foreignKey({
 			name: "billing_credit_consumptions_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],

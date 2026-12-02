@@ -96,6 +96,11 @@ export type AppRuntimeDraft = { revision: number; content: OsOutputContent };
 
 export interface AppRuntimeHostDeps {
 	context: AppRuntimeContext;
+	/** The API checks platform authority on every read, using the viewer's session. */
+	readPlatformCostMargin?: (input: {
+		from: string;
+		to: string;
+	}) => Promise<unknown>;
 	resources: readonly OsWorkspaceResource[];
 	/**
 	 * The workspace's resource rows read again, for a slot the rows above do
@@ -373,6 +378,33 @@ export async function handleAppRuntimeCall(
 	switch (method) {
 		case "context":
 			return { ok: true, value: context };
+		case "billing.platformCosts": {
+			if (
+				context.role === "viewer" ||
+				!context.capabilities?.includes("billing.platformCosts") ||
+				!deps.readPlatformCostMargin
+			)
+				return { ok: false, error: "not_permitted" };
+			const { PlatformCostMarginInputSchema } =
+				await import("@tedix/api-contract/schemas/billing");
+			const parsed = PlatformCostMarginInputSchema.safeParse(args);
+			if (!parsed.success) return { ok: false, error: "bad_arguments" };
+			try {
+				return {
+					ok: true,
+					value: await deps.readPlatformCostMargin(parsed.data),
+				};
+			} catch (error) {
+				const denied = isRecord(error) && error.code === "FORBIDDEN";
+				return {
+					ok: false,
+					error: denied ? "not_permitted" : "host_unavailable",
+					detail: denied
+						? "Platform administrator access is required."
+						: "Platform cost report unavailable. Try Reload.",
+				};
+			}
+		}
 		case "app.draft.read":
 		case "app.draft.write":
 		case "app.draft.clear": {

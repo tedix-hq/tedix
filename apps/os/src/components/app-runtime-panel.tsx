@@ -564,6 +564,8 @@ export function AppRuntimeSandbox({
 				{
 					context,
 					callServer,
+					readPlatformCostMargin: (input) =>
+						osApi.billing.getPlatformCostMargin(input),
 					exportOutput: exportAppRuntimeOutput,
 					replaceOutput: replaceAppRuntimeOutput,
 					patchOutput: async (input) => {

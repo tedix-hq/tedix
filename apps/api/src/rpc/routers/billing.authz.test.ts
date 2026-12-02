@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const cloudflareCosts = vi.hoisted(() => vi.fn());
+const platformCostMargin = vi.hoisted(() => vi.fn());
+vi.mock("@tedix/db/queries/billing/platform-cost-margin", () => ({
+	getPlatformCostMargin: platformCostMargin,
+}));
 vi.mock("@tedix/db/queries/billing/cloudflare-costs", () => ({
 	listCloudflareDailyCosts: cloudflareCosts,
 }));
@@ -743,5 +747,49 @@ describe("Cloudflare account costs require platform authority", () => {
 			"2026-11-01",
 			"2026-11-21",
 		);
+	});
+});
+
+describe("private cost and margin report", () => {
+	const window = { from: "2026-11-01", to: "2026-11-30" };
+	it("denies customers and organization admins before querying platform data", async () => {
+		platformCostMargin.mockReset();
+		for (const human of [true, false]) {
+			for (const userRole of ["member", "admin", "owner"]) {
+				const client = createRouterClient(billingContractRouter, {
+					context: {
+						...context(["billing:read", "billing:manage"], human),
+						userRole,
+					},
+				});
+				await expect(
+					client.getPlatformCostMargin(window),
+				).rejects.toMatchObject({ code: "FORBIDDEN" });
+			}
+		}
+		expect(platformCostMargin).not.toHaveBeenCalled();
+	});
+	it("admits a platform admin and rejects an unbounded reporting window", async () => {
+		platformCostMargin.mockReset().mockResolvedValue({
+			...window,
+			products: [],
+			meters: [],
+			unattributed: [],
+			fx: null,
+		});
+		const ctx = context([], true);
+		ctx.user!.scopes = ["platform:admin"];
+		const client = createRouterClient(billingContractRouter, { context: ctx });
+		await expect(client.getPlatformCostMargin(window)).resolves.toMatchObject(
+			window,
+		);
+		expect(platformCostMargin).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			window,
+		);
+		await expect(
+			client.getPlatformCostMargin({ ...window, to: "2026-12-01" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(platformCostMargin).toHaveBeenCalledTimes(1);
 	});
 });

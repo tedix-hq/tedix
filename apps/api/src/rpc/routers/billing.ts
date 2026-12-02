@@ -1467,9 +1467,23 @@ const getCloudflareCostsContract = os.getCloudflareCosts
 			),
 		};
 	});
+const getPlatformCostMarginContract = os.getPlatformCostMargin
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ context, input }) => {
+		requirePlatformBillingAuthority(context);
+		const { getPlatformCostMargin } =
+			await import("@tedix/db/queries/billing/platform-cost-margin");
+		return getPlatformCostMargin(resolveFleetAuthorityDb(context.env), {
+			from: input.from,
+			to: input.to,
+		});
+	});
 
 export const billingContractRouter = os.router({
 	getCloudflareCosts: getCloudflareCostsContract,
+	getPlatformCostMargin: getPlatformCostMarginContract,
 	revokeHistoricalFreshExecution: revokeHistoricalFreshExecutionContract,
 	listHistoricalExposures: listHistoricalExposuresContract,
 	recordHistoricalFreshDecision: recordHistoricalFreshDecisionContract,

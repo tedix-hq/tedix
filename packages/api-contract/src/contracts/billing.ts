@@ -56,6 +56,8 @@ import {
 	TopUpMemberCreditsInputSchema,
 	CloudflareCostsInputSchema,
 	CloudflareCostsResponseSchema,
+	PlatformCostMarginInputSchema,
+	PlatformCostMarginResponseSchema,
 } from "../schemas/billing";
 
 // =============================================================================
@@ -76,6 +78,16 @@ export const billingContract = oc
 			})
 			.input(CloudflareCostsInputSchema)
 			.output(CloudflareCostsResponseSchema),
+		getPlatformCostMargin: oc
+			.route({
+				method: "GET",
+				path: "/platform-cost-margin",
+				tags: ["internal"],
+				description:
+					"Platform billing authority: Cloudflare cost per product per day next to list-price revenue and margin per meter for the window. Never customer-facing.",
+			})
+			.input(PlatformCostMarginInputSchema)
+			.output(PlatformCostMarginResponseSchema),
 		assignInternalPlan: oc
 			.route({
 				method: "POST",

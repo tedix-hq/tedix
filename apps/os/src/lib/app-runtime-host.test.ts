@@ -1396,3 +1396,32 @@ describe("changed-only saves through the host", () => {
 		).toEqual({ ok: false, error: "host_unavailable" });
 	});
 });
+
+describe("private platform costs capability", () => {
+	it("requires a declared capability, blocks share viewers, and keeps API denials and outages visible", async () => {
+		const input = { from: "2026-11-01", to: "2026-11-30" };
+		const readPlatformCostMargin = vi.fn().mockResolvedValue({ meters: [] });
+		const host: AppRuntimeHostDeps = { ...deps("use"), readPlatformCostMargin };
+		await expect(
+			handleAppRuntimeCall(host, "billing.platformCosts", input),
+		).resolves.toEqual({ ok: false, error: "not_permitted" });
+		host.context.capabilities = ["billing.platformCosts"];
+		host.context.role = "viewer";
+		await expect(
+			handleAppRuntimeCall(host, "billing.platformCosts", input),
+		).resolves.toEqual({ ok: false, error: "not_permitted" });
+		expect(readPlatformCostMargin).not.toHaveBeenCalled();
+		host.context.role = "use";
+		await expect(
+			handleAppRuntimeCall(host, "billing.platformCosts", input),
+		).resolves.toEqual({ ok: true, value: { meters: [] } });
+		readPlatformCostMargin.mockRejectedValueOnce({ code: "FORBIDDEN" });
+		await expect(
+			handleAppRuntimeCall(host, "billing.platformCosts", input),
+		).resolves.toMatchObject({ ok: false, error: "not_permitted" });
+		readPlatformCostMargin.mockRejectedValueOnce(new Error("unavailable"));
+		await expect(
+			handleAppRuntimeCall(host, "billing.platformCosts", input),
+		).resolves.toMatchObject({ ok: false, error: "host_unavailable" });
+	});
+});

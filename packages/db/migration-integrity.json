@@ -2260,6 +2260,10 @@
 		{
 			"name": "20261202135751_trace_bundle_body_archive/migration.sql",
 			"sha256": "a83d9f73b3cf89f3ac491d6572a3544f236d084bdaff73430119149ea56e9c5f"
+		},
+		{
+			"name": "20261202143206_platform_cost_window/migration.sql",
+			"sha256": "ee475b15731bc0af50dee06670beb7e75f05c58f7c8c6c8afe684f445a1d67a6"
 		}
 	]
 }

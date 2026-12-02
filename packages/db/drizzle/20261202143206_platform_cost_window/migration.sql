@@ -1,0 +1,1 @@
+CREATE INDEX `idx_billing_credit_consumption_created` ON `billing_credit_consumptions` (`created_at`);

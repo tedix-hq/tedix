@@ -1,0 +1,55 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "dae98e5f-d7e9-4279-9c64-3a54a1991294",
+	"prevIds": ["640b81df-ce5c-41da-9ca3-3629b1766d39"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_credit_consumptions",
+				"idx_billing_credit_consumption_created"
+			],
+			"writes": [
+				"s|idx|public.idx_billing_credit_consumption_created",
+				"n|idx|public.idx_billing_credit_consumption_created",
+				"e|idx|public.idx_billing_credit_consumption_created",
+				"n|rel|public.idx_billing_credit_consumption_created"
+			],
+			"reads": [
+				"n|tbl|public.billing_credit_consumptions",
+				"n|sch|public",
+				"n|col|public.billing_credit_consumptions.created_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_consumptions",
+				"name": "idx_billing_credit_consumption_created",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}

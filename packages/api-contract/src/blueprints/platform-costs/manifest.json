@@ -1,0 +1,34 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Private platform cost and margin review for the last 30 UTC days.",
+	"capabilities": ["billing.platformCosts"],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"copy": {
+				"title": "Platform cost review",
+				"reload": "Reload",
+				"loading": "Loading the last 30 days\u2026",
+				"explanation": "Settled meter credits at list price (EUR 0.01 per credit), including internal organizations and included credits. This is usage value, not collected payments.",
+				"coverage": "Cost covers attributed Cloudflare products only. Unassigned spend is listed separately. Missing cost or FX means margin is unavailable; missing days are not zero. AI costs from other providers are not included.",
+				"meters": "Revenue and attributed margin per meter",
+				"meter": "Meter",
+				"revenue": "List-price revenue (EUR)",
+				"cost": "Attributed cost (EUR)",
+				"margin": "Margin (EUR)",
+				"percent": "Margin %",
+				"products": "Cost per product per day",
+				"day": "UTC day",
+				"product": "Product",
+				"usdCost": "Cost (USD)",
+				"unattributed": "Unassigned provider cost",
+				"fx": "Reference FX",
+				"unavailable": "Unavailable",
+				"empty": "No costs have been ingested for this window.",
+				"denied": "Only platform administrators can open this report.",
+				"failed": "The cost report is unavailable. Try Reload."
+			}
+		}
+	}
+}

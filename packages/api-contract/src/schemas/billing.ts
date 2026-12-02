@@ -986,3 +986,34 @@ export const CloudflareCostsResponseSchema = z.object({
 		}),
 	),
 });
+
+export const PlatformCostMarginInputSchema = z
+	.object({ from: z.iso.date(), to: z.iso.date() })
+	.refine(
+		({ from, to }) => {
+			const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+			return days >= 0 && days < 30;
+		},
+		{ message: "Choose an ordered window of at most 30 UTC days" },
+	);
+export const PlatformMeterMarginSchema = z.object({
+	meter: z.enum(["tool_runs", "background_work", "storage", "ai"]),
+	name: z.string(),
+	revenueCredits: z.number().int(),
+	revenueEurMicros: z.number().int(),
+	costUsdMicros: z.number().int(),
+	costEurMicros: z.number().int().nullable(),
+	marginMicros: z.number().int().nullable(),
+	marginBps: z.number().int().nullable(),
+	attributedServices: z.array(z.string()),
+});
+export const PlatformCostMarginResponseSchema = z.object({
+	from: z.iso.date(),
+	to: z.iso.date(),
+	products: CloudflareCostsResponseSchema.shape.rows,
+	meters: z.array(PlatformMeterMarginSchema),
+	unattributed: z.array(
+		z.object({ service: z.string(), costUsdMicros: z.number().int() }),
+	),
+	fx: CreditFxRateSchema.nullable(),
+});

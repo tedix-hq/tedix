@@ -997,6 +997,7 @@ export const billingCreditConsumptions = sqliteTable(
 			table.organizationId,
 			table.periodStart,
 		),
+		index("idx_billing_credit_consumption_created").on(table.createdAt),
 		check(
 			"chk_billing_credit_consumption_split",
 			sql`${table.credits} >= 0 AND ${table.includedCredits} >= 0 AND ${table.topUpCredits} >= 0 AND ${table.paygCredits} >= 0 AND ${table.includedCredits} + ${table.topUpCredits} + ${table.paygCredits} = ${table.credits} AND ${table.paygChargeMicros} >= 0`,
