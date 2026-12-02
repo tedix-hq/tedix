@@ -102,7 +102,6 @@ import type {
 import { type ClefQuestion, runClef } from "../../lib/clef";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
 import type { ResolvedRoutingMode } from "@tedix/api-contract/schemas/routing-mode";
-import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
 import {
 	isFrontierChoice,
 	OLDER_OUTCOME_WEIGHT,
@@ -603,15 +602,14 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
 	const offered = input.tools.map((tool) => tool.executor as string);
 	const now = Date.now();
-	// An unreadable setting must not block the pick: Adaptive is the default.
 	const { workTitle, workLabels, ...routingMode } = await resolveRoutingModeFor(
 		context.db,
-		{ organizationId, workItemId: input.workItemId },
-	).catch(() => ({
-		...resolveRoutingMode({}),
-		workTitle: null,
-		workLabels: null,
-	}));
+		{
+			organizationId,
+			workItemId: input.workItemId,
+			defaultOnSettingsError: true,
+		},
+	);
 	const answer = await decideTool(input, context, organizationId, now, {
 		offered,
 		routingMode,

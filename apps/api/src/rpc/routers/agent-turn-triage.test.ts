@@ -652,6 +652,13 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				priority: "high",
 				createdAt: finished,
 			},
+			{
+				id: "high-risk-work",
+				orgId: ORG_1,
+				title: "Risky task",
+				riskLevel: "high",
+				createdAt: finished,
+			},
 		]);
 		const settings = [
 			{ model: "codex/example", effort: "low", costMicros: 100_000 },
@@ -754,9 +761,24 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			executor: null,
 			reason: "thin_data",
 		});
+		sqlite.exec("DROP TABLE routing_mode_settings");
+		for (const workItemId of ["high-priority-work", "high-risk-work"]) {
+			const fallback = await client(context).chooseTool({
+				title: "Implement an example",
+				workItemId,
+				workKind: "coding",
+				tools,
+			});
+			expect(fallback, workItemId).toMatchObject({
+				status: "ok",
+				selectedModel: "claudeAgent/frontier",
+				routingMode: { mode: "adaptive", source: "default" },
+				scoring: { importance: "important", frontierFloor: true },
+			});
+		}
 		expect(env.AI.run).not.toHaveBeenCalled();
 		const decisions = await context.db.select().from(routingDecisions);
-		expect(decisions).toHaveLength(4);
+		expect(decisions).toHaveLength(6);
 		expect(decisions).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
@@ -765,6 +787,12 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 					modeSource: "work_item",
 					executor: "thread-host",
 					reason: expect.stringContaining("expected success"),
+				}),
+				expect.objectContaining({
+					workItemId: "high-risk-work",
+					workTitle: "Risky task",
+					mode: "adaptive",
+					modeSource: "default",
 				}),
 				expect.objectContaining({
 					status: "unavailable",

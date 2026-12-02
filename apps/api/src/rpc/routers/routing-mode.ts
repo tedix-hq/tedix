@@ -72,7 +72,12 @@ async function isOwner(context: BaseContext, organizationId: string) {
  */
 export async function resolveRoutingModeFor(
 	db: BaseContext["db"],
-	params: { organizationId: string; workItemId?: string; projectId?: string },
+	params: {
+		organizationId: string;
+		workItemId?: string;
+		projectId?: string;
+		defaultOnSettingsError?: boolean;
+	},
 ): Promise<
 	ResolvedRoutingMode & {
 		workTitle: string | null;
@@ -87,6 +92,9 @@ export async function resolveRoutingModeFor(
 		organizationId: params.organizationId,
 		projectId,
 		workItemId: item?.id ?? null,
+	}).catch((error: unknown) => {
+		if (!params.defaultOnSettingsError) throw error;
+		return [];
 	});
 	const find = (scope: string, id: string | null) =>
 		id
