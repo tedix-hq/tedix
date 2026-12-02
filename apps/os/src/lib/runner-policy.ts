@@ -1,0 +1,867 @@
+import type {
+	DispatcherHealthReport,
+	ReportedProviderModel,
+	ReportedProviderStatus,
+} from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	type LocalExecutor,
+	type OrganizationRunnerPolicy,
+	type RoutingTier,
+	type RunnerModelChoice,
+	organizationRunnerPolicySchema,
+	runnerChoiceEffort,
+} from "@tedix/api-contract/schemas/runner-policy";
+
+export const ROUTING_TIERS: readonly RoutingTier[] = [
+	"mechanical",
+	"general",
+	"hard",
+] as const;
+
+export const TIER_LABELS: Record<RoutingTier, string> = {
+	mechanical: "Mechanical",
+	general: "General",
+	hard: "Hard",
+};
+
+export const TIER_DESCRIPTIONS: Record<RoutingTier, string> = {
+	mechanical: "Small edits, formatting, docs, and routine fixes",
+	general: "Everyday feature work and standard bug fixes",
+	hard: "Large, high-risk, security, or multi-file architecture work",
+};
+
+export type EffortLevel = NonNullable<RunnerModelChoice["effort"]>;
+
+export interface ProviderDescriptor {
+	id: string;
+	name: string;
+	kind: "thread-host" | "direct";
+	directExecutor?: LocalExecutor;
+	effortOptionKey?: "reasoningEffort" | "effort";
+	supportedEfforts: readonly EffortLevel[];
+	defaultBilling: string;
+}
+
+export const KNOWN_PROVIDERS: readonly ProviderDescriptor[] = [
+	{
+		id: "codex",
+		name: "Codex",
+		kind: "thread-host",
+		directExecutor: "codex",
+		effortOptionKey: "reasoningEffort",
+		supportedEfforts: ["low", "medium", "high", "xhigh"],
+		defaultBilling: "ChatGPT Pro plan (weekly allowance)",
+	},
+	{
+		id: "claudeAgent",
+		name: "Claude",
+		kind: "thread-host",
+		directExecutor: "claude-code",
+		effortOptionKey: "effort",
+		supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
+		defaultBilling: "Claude plan (weekly allowance)",
+	},
+	{
+		id: "opencode",
+		name: "OpenCode",
+		kind: "thread-host",
+		directExecutor: "opencode",
+		supportedEfforts: [],
+		defaultBilling: "Azure startup credits",
+	},
+	{
+		id: "antigravity",
+		name: "Antigravity",
+		kind: "thread-host",
+		directExecutor: "antigravity",
+		supportedEfforts: [],
+		defaultBilling: "Google Gemini via Antigravity",
+	},
+	{
+		id: "acpRegistry_devin",
+		name: "Devin",
+		kind: "thread-host",
+		directExecutor: "devin",
+		supportedEfforts: [],
+		defaultBilling: "Devin Max plan (weekly allowance)",
+	},
+	{
+		id: "tedi",
+		name: "Tedi",
+		kind: "direct",
+		directExecutor: "tedi",
+		supportedEfforts: [],
+		defaultBilling: "Included with Tedix",
+	},
+];
+
+const KNOWN_PROVIDER_MAP = new Map(KNOWN_PROVIDERS.map((p) => [p.id, p]));
+
+export function providerDescriptor(id: string): ProviderDescriptor {
+	const known = KNOWN_PROVIDER_MAP.get(id);
+	if (known) return known;
+	return {
+		id,
+		name: formatProviderName(id),
+		kind: id === "tedi" ? "direct" : "thread-host",
+		supportedEfforts: ["low", "medium", "high"],
+		defaultBilling: "Configured provider",
+	};
+}
+
+export function formatProviderName(id: string): string {
+	const known = KNOWN_PROVIDER_MAP.get(id);
+	if (known) return known.name;
+	if (id === "claude-code") return "Claude Code";
+	if (id === "thread-host") return "Thread host";
+	if (id.startsWith("acpRegistry_")) {
+		const slug = id.slice("acpRegistry_".length);
+		return slug.charAt(0).toUpperCase() + slug.slice(1);
+	}
+	return id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+export function splitThreadHostModel(fullModel: string): {
+	providerId: string;
+	modelSlug: string;
+} | null {
+	const idx = fullModel.indexOf("/");
+	if (idx <= 0 || idx === fullModel.length - 1) return null;
+	return {
+		providerId: fullModel.slice(0, idx),
+		modelSlug: fullModel.slice(idx + 1),
+	};
+}
+
+export function formatModelLabel(
+	_providerId: string,
+	modelSlug: string,
+	liveModels?: readonly ReportedProviderModel[],
+): string {
+	const live = liveModels?.find((m) => m.id === modelSlug);
+	if (live?.label) return live.label;
+	return modelSlug;
+}
+
+export interface TierProviderCell {
+	providerId: string;
+	tier: RoutingTier;
+	enabled: boolean;
+	modelSlug: string | null;
+	fullModel: string | null;
+	effort: EffortLevel | null;
+	context: string | null;
+	frontier: boolean;
+}
+
+export function readTierProviderCell(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	tier: RoutingTier,
+): TierProviderCell {
+	const menu = policy.routing.tools?.["thread-host"]?.menu ?? [];
+	const prefix = `${providerId}/`;
+	const menuChoice = menu.find(
+		(choice) => choice.difficulty === tier && choice.model.startsWith(prefix),
+	);
+	if (menuChoice) {
+		const modelSlug = menuChoice.model.slice(prefix.length);
+		return {
+			providerId,
+			tier,
+			enabled: true,
+			modelSlug,
+			fullModel: menuChoice.model,
+			effort: runnerChoiceEffort(menuChoice) ?? null,
+			context: menuChoice.context ?? null,
+			frontier: menuChoice.frontier ?? tier !== "mechanical",
+		};
+	}
+
+	// Fall back to checking rules if menu is absent.
+	const matchingRule = policy.routing.rules.find((rule) => rule.name === tier);
+	const route = matchingRule?.routes.find(
+		(r) =>
+			r.executor === "thread-host" &&
+			r.model?.startsWith(prefix) &&
+			(r.tier === tier || r.tier === undefined),
+	);
+	if (route?.model) {
+		const modelSlug = route.model.slice(prefix.length);
+		const rawEffort =
+			typeof route.options?.reasoningEffort === "string"
+				? (route.options.reasoningEffort as EffortLevel)
+				: typeof route.options?.effort === "string"
+					? (route.options.effort as EffortLevel)
+					: (route.effort ?? null);
+		return {
+			providerId,
+			tier,
+			enabled: true,
+			modelSlug,
+			fullModel: route.model,
+			effort: rawEffort,
+			context: null,
+			frontier: tier !== "mechanical",
+		};
+	}
+
+	return {
+		providerId,
+		tier,
+		enabled: false,
+		modelSlug: null,
+		fullModel: null,
+		effort: null,
+		context: null,
+		frontier: tier !== "mechanical",
+	};
+}
+
+export interface ProviderSummary {
+	id: string;
+	name: string;
+	kind: "thread-host" | "direct";
+	connected: boolean | null;
+	statusLabel: string;
+	statusTone: "success" | "warning" | "error" | "secondary";
+	billing: string;
+	allowanceLeftPercent: number | null;
+	resetsAt: string | null;
+	backoffUntil: string | null;
+	backoffKind: "budget" | "auth" | "preparation" | null;
+	liveModels: ReportedProviderModel[];
+	hasLiveModels: boolean;
+	enabledInRunners: boolean;
+	activeTierCount: number;
+}
+
+function collectLiveProvidersFromHealth(
+	reports: readonly DispatcherHealthReport[],
+	now: number,
+): Map<string, ReportedProviderStatus> {
+	const map = new Map<string, ReportedProviderStatus>();
+	const sorted = [...reports].sort(
+		(a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt),
+	);
+	for (const report of sorted) {
+		if (report.stale || !report.running) continue;
+		const providers = report.duty?.providers;
+		if (!providers) continue;
+		for (const p of providers) {
+			if (!map.has(p.id)) {
+				const backoffActive =
+					p.backoffUntil && Date.parse(p.backoffUntil) > now;
+				map.set(p.id, {
+					...p,
+					backoffUntil: backoffActive ? p.backoffUntil : null,
+					backoffKind: backoffActive ? (p.backoffKind ?? "budget") : null,
+				});
+			}
+		}
+	}
+	return map;
+}
+
+function collectPolicyModelsByProvider(
+	policy: OrganizationRunnerPolicy,
+): Map<string, Set<string>> {
+	const result = new Map<string, Set<string>>();
+	const add = (fullModel: string | undefined) => {
+		if (!fullModel) return;
+		const parsed = splitThreadHostModel(fullModel);
+		if (!parsed) return;
+		let set = result.get(parsed.providerId);
+		if (!set) {
+			set = new Set<string>();
+			result.set(parsed.providerId, set);
+		}
+		set.add(parsed.modelSlug);
+	};
+	for (const choice of policy.routing.tools?.["thread-host"]?.menu ?? []) {
+		add(choice.model);
+	}
+	for (const rule of policy.routing.rules) {
+		for (const route of rule.routes) {
+			if (route.executor === "thread-host") add(route.model);
+		}
+	}
+	return result;
+}
+
+export function resolveProviderSummaries(
+	policy: OrganizationRunnerPolicy,
+	healthReports: readonly DispatcherHealthReport[],
+	now = Date.now(),
+): ProviderSummary[] {
+	const liveMap = collectLiveProvidersFromHealth(healthReports, now);
+	const policyModels = collectPolicyModelsByProvider(policy);
+	const menu = policy.routing.tools?.["thread-host"]?.menu ?? [];
+
+	const providerIds: string[] = KNOWN_PROVIDERS.map((p) => p.id);
+	for (const id of liveMap.keys()) {
+		if (!providerIds.includes(id)) providerIds.push(id);
+	}
+	for (const id of policyModels.keys()) {
+		if (!providerIds.includes(id)) providerIds.push(id);
+	}
+
+	const freshRunnerCount = healthReports.filter(
+		(r) => r.running && !r.stale,
+	).length;
+	const freshThreadHost = healthReports.some(
+		(r) =>
+			r.running &&
+			!r.stale &&
+			(r.executor === "thread-host" || r.executor === "any-local"),
+	);
+
+	return providerIds.map((id) => {
+		const desc = providerDescriptor(id);
+		const live = liveMap.get(id);
+
+		const billingFromMenu = menu.find(
+			(c) => c.model.startsWith(`${id}/`) && c.context,
+		)?.context;
+		const billing = billingFromMenu ?? desc.defaultBilling;
+
+		const activeTierCount =
+			desc.kind === "direct"
+				? policy.runners.includes(desc.directExecutor ?? "tedi")
+					? 1
+					: 0
+				: ROUTING_TIERS.filter(
+						(tier) => readTierProviderCell(policy, id, tier).enabled,
+					).length;
+
+		const enabledInRunners =
+			desc.kind === "direct"
+				? policy.runners.includes(desc.directExecutor ?? "tedi")
+				: policy.runners.includes("thread-host") ||
+					policy.runners.includes("any-local") ||
+					(desc.directExecutor
+						? policy.runners.includes(desc.directExecutor)
+						: false);
+
+		// Merge live models and models currently referenced in policy
+		const modelMap = new Map<string, ReportedProviderModel>();
+		for (const m of live?.models ?? []) {
+			modelMap.set(m.id, m);
+		}
+		for (const slug of policyModels.get(id) ?? []) {
+			if (!modelMap.has(slug)) {
+				modelMap.set(slug, { id: slug });
+			}
+		}
+
+		let connected: boolean | null = null;
+		let statusLabel = "No live runner";
+		let statusTone: ProviderSummary["statusTone"] = "secondary";
+
+		if (desc.id === "tedi") {
+			connected = enabledInRunners;
+			statusLabel = enabledInRunners ? "Enabled" : "Off";
+			statusTone = enabledInRunners ? "success" : "secondary";
+		} else if (live) {
+			connected = live.connected;
+			if (live.connected) {
+				statusLabel = "Connected";
+				statusTone = "success";
+			} else if (live.status === "unauthenticated") {
+				statusLabel = "Sign-in needed";
+				statusTone = "warning";
+			} else if (live.status === "disabled") {
+				statusLabel = "Disabled on host";
+				statusTone = "secondary";
+			} else {
+				statusLabel = "Not connected";
+				statusTone = "error";
+			}
+		} else if (
+			desc.directExecutor &&
+			healthReports.some(
+				(r) => r.running && !r.stale && r.executor === desc.directExecutor,
+			)
+		) {
+			connected = true;
+			statusLabel = "Connected";
+			statusTone = "success";
+		} else if (freshThreadHost && activeTierCount > 0) {
+			connected = null;
+			statusLabel = "Configured";
+			statusTone = "secondary";
+		} else if (freshRunnerCount === 0) {
+			connected = null;
+			statusLabel = "No runner online";
+			statusTone = "secondary";
+		} else {
+			connected = false;
+			statusLabel = "Not connected";
+			statusTone = "secondary";
+		}
+
+		return {
+			id,
+			name: live?.name ? formatProviderName(id) : desc.name,
+			kind: desc.kind,
+			connected,
+			statusLabel,
+			statusTone,
+			billing,
+			allowanceLeftPercent: live?.allowanceLeftPercent ?? null,
+			resetsAt: live?.resetsAt ?? null,
+			backoffUntil: live?.backoffUntil ?? null,
+			backoffKind: live?.backoffKind ?? null,
+			liveModels: [...modelMap.values()],
+			hasLiveModels: (live?.models?.length ?? 0) > 0,
+			enabledInRunners,
+			activeTierCount,
+		};
+	});
+}
+
+function buildThreadHostOptions(
+	providerId: string,
+	effort: EffortLevel | null,
+): Record<string, string | boolean> | undefined {
+	if (!effort || effort === "model-default") return undefined;
+	const desc = providerDescriptor(providerId);
+	if (desc.effortOptionKey === "reasoningEffort") {
+		return { reasoningEffort: effort };
+	}
+	if (desc.effortOptionKey === "effort") {
+		return { effort };
+	}
+	return undefined;
+}
+
+function buildMenuChoice(
+	providerId: string,
+	tier: RoutingTier,
+	modelSlug: string,
+	effort: EffortLevel | null,
+	context: string | null,
+): RunnerModelChoice {
+	const desc = providerDescriptor(providerId);
+	const options =
+		effort && effort !== "model-default"
+			? desc.effortOptionKey === "reasoningEffort"
+				? { reasoningEffort: effort }
+				: desc.effortOptionKey === "effort"
+					? { effort }
+					: undefined
+			: undefined;
+
+	return {
+		difficulty: tier,
+		model: `${providerId}/${modelSlug}`,
+		...(options ? { options } : {}),
+		...(context?.trim() ? { context: context.trim() } : {}),
+		frontier: tier !== "mechanical",
+	};
+}
+
+/**
+ * Updates one (provider, tier) cell in the runner policy, keeping both
+ * `tools["thread-host"].menu` and `rules` synchronized.
+ */
+export function updateTierProviderCell(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	tier: RoutingTier,
+	next: {
+		modelSlug: string;
+		effort: EffortLevel | null;
+		context?: string | null;
+	} | null,
+): OrganizationRunnerPolicy {
+	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
+	const prefix = `${providerId}/`;
+
+	const existingTools = cloned.routing.tools ?? {};
+	const existingHost = existingTools["thread-host"] ?? {
+		strengths:
+			"Default for most coding across connected thread-host providers.",
+	};
+	const existingMenu = [...(existingHost.menu ?? [])];
+
+	const existingContext =
+		next?.context ??
+		existingMenu.find((c) => c.model.startsWith(prefix) && c.context)
+			?.context ??
+		providerDescriptor(providerId).defaultBilling;
+
+	// 1. Update thread-host menu
+	const firstMatchIndex = existingMenu.findIndex(
+		(c) => c.difficulty === tier && c.model.startsWith(prefix),
+	);
+	const filteredMenu = existingMenu.filter(
+		(c) => !(c.difficulty === tier && c.model.startsWith(prefix)),
+	);
+	if (next) {
+		const choice = buildMenuChoice(
+			providerId,
+			tier,
+			next.modelSlug.trim(),
+			next.effort,
+			existingContext,
+		);
+		const insertAt =
+			firstMatchIndex >= 0
+				? Math.min(firstMatchIndex, filteredMenu.length)
+				: filteredMenu.length;
+		filteredMenu.splice(insertAt, 0, choice);
+	}
+
+	cloned.routing.tools = {
+		...existingTools,
+		"thread-host": {
+			...existingHost,
+			...(filteredMenu.length > 0 ? { menu: filteredMenu } : {}),
+		},
+	};
+	if (filteredMenu.length === 0) {
+		delete cloned.routing.tools["thread-host"]!.menu;
+	}
+
+	// 2. Synchronize rules that carry this tier's routes
+	const newOptions = next
+		? buildThreadHostOptions(providerId, next.effort)
+		: undefined;
+	const newRoute = next
+		? {
+				executor: "thread-host" as const,
+				model: `${providerId}/${next.modelSlug.trim()}`,
+				tier,
+				...(newOptions ? { options: newOptions } : {}),
+			}
+		: null;
+
+	const tierMatchesRule = (ruleName: string) => {
+		if (tier === "hard") return true;
+		if (tier === "general") return ruleName !== "hard";
+		return ruleName === "mechanical";
+	};
+
+	cloned.routing.rules = cloned.routing.rules.map((rule) => {
+		if (!tierMatchesRule(rule.name)) return rule;
+		const routes = [...rule.routes];
+		const matchIdx = routes.findIndex(
+			(r) =>
+				r.executor === "thread-host" &&
+				r.model?.startsWith(prefix) &&
+				(r.tier === tier || (r.tier === undefined && rule.name === tier)),
+		);
+		if (newRoute) {
+			if (matchIdx >= 0) {
+				routes[matchIdx] = newRoute;
+			} else {
+				// Insert at the end of this tier's block in the rule
+				let insertAt = routes.length;
+				for (let i = routes.length - 1; i >= 0; i--) {
+					if (routes[i]!.tier === tier) {
+						insertAt = i + 1;
+						break;
+					}
+				}
+				routes.splice(insertAt, 0, newRoute);
+			}
+		} else if (matchIdx >= 0) {
+			const remaining = routes.filter(
+				(r) =>
+					!(
+						r.executor === "thread-host" &&
+						r.model?.startsWith(prefix) &&
+						(r.tier === tier || (r.tier === undefined && rule.name === tier))
+					),
+			);
+			// Keep at least one route per rule so the schema stays valid
+			if (remaining.length > 0) {
+				return { ...rule, routes: remaining };
+			}
+		}
+		return { ...rule, routes };
+	});
+
+	// 3. Keep opencodeModel in sync when OpenCode mechanical model is set to provider/model
+	if (
+		providerId === "opencode" &&
+		tier === "mechanical" &&
+		next &&
+		/^[^/\s]+\/[^\s]+$/.test(next.modelSlug.trim())
+	) {
+		cloned.routing.opencodeModel = next.modelSlug.trim();
+	}
+
+	const parsed = organizationRunnerPolicySchema.safeParse(cloned);
+	if (!parsed.success) {
+		throw new Error(
+			parsed.error.issues[0]?.message ?? "Updated policy failed validation",
+		);
+	}
+	return parsed.data;
+}
+
+export function toggleDirectRunner(
+	policy: OrganizationRunnerPolicy,
+	executor: LocalExecutor,
+	enabled: boolean,
+): OrganizationRunnerPolicy {
+	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
+	if (enabled) {
+		if (!cloned.runners.includes(executor)) {
+			cloned.runners.push(executor);
+		}
+	} else {
+		cloned.runners = cloned.runners.filter((r) => r !== executor);
+	}
+	return organizationRunnerPolicySchema.parse(cloned);
+}
+
+export function updateClefDecisionSettings(
+	policy: OrganizationRunnerPolicy,
+	next: {
+		decide?: "clef" | "rules";
+		explorationShare?: number;
+		clefMinConfidence?: number;
+	},
+): OrganizationRunnerPolicy {
+	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
+	if (next.decide !== undefined) cloned.routing.decide = next.decide;
+	if (next.explorationShare !== undefined)
+		cloned.routing.explorationShare = next.explorationShare;
+	if (next.clefMinConfidence !== undefined)
+		cloned.routing.clefMinConfidence = next.clefMinConfidence;
+	return organizationRunnerPolicySchema.parse(cloned);
+}
+
+export interface TierFallbackRoute {
+	index: number;
+	executor: LocalExecutor;
+	providerId: string | null;
+	modelSlug: string | null;
+	effort: string | null;
+	label: string;
+}
+
+export function readTierFallbackRoutes(
+	policy: OrganizationRunnerPolicy,
+	tier: RoutingTier,
+): TierFallbackRoute[] {
+	const rule = policy.routing.rules.find((r) => r.name === tier);
+	if (!rule) return [];
+	const routes: TierFallbackRoute[] = [];
+	for (const [index, route] of rule.routes.entries()) {
+		if (route.tier && route.tier !== tier) continue;
+		if (route.executor === "thread-host" && route.model) {
+			const parsed = splitThreadHostModel(route.model);
+			const effort =
+				typeof route.options?.reasoningEffort === "string"
+					? route.options.reasoningEffort
+					: typeof route.options?.effort === "string"
+						? route.options.effort
+						: null;
+			routes.push({
+				index,
+				executor: route.executor,
+				providerId: parsed?.providerId ?? null,
+				modelSlug: parsed?.modelSlug ?? route.model,
+				effort,
+				label: parsed
+					? `${formatProviderName(parsed.providerId)} · ${formatModelLabel(parsed.providerId, parsed.modelSlug)}`
+					: route.model,
+			});
+		} else {
+			routes.push({
+				index,
+				executor: route.executor,
+				providerId: null,
+				modelSlug: route.model ?? null,
+				effort: route.effort ?? null,
+				label: route.model
+					? `${formatProviderName(route.executor)} · ${route.model}`
+					: formatProviderName(route.executor),
+			});
+		}
+	}
+	return routes;
+}
+
+export function moveTierFallbackRoute(
+	policy: OrganizationRunnerPolicy,
+	tier: RoutingTier,
+	fromRouteIndex: number,
+	toRouteIndex: number,
+): OrganizationRunnerPolicy {
+	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
+	const rule = cloned.routing.rules.find((r) => r.name === tier);
+	if (
+		!rule ||
+		fromRouteIndex < 0 ||
+		toRouteIndex < 0 ||
+		fromRouteIndex >= rule.routes.length ||
+		toRouteIndex >= rule.routes.length ||
+		fromRouteIndex === toRouteIndex
+	) {
+		return policy;
+	}
+	const [moved] = rule.routes.splice(fromRouteIndex, 1);
+	if (moved) {
+		rule.routes.splice(toRouteIndex, 0, moved);
+	}
+	return organizationRunnerPolicySchema.parse(cloned);
+}
+
+export function addWorkModelPin(
+	policy: OrganizationRunnerPolicy,
+	pin: { workItemId: string; executor: LocalExecutor; model: string },
+): OrganizationRunnerPolicy {
+	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
+	const existing = cloned.routing.workModels ?? [];
+	const filtered = existing.filter(
+		(p) => !(p.workItemId === pin.workItemId && p.executor === pin.executor),
+	);
+	filtered.push({
+		workItemId: pin.workItemId.trim(),
+		executor: pin.executor,
+		model: pin.model.trim(),
+	});
+	cloned.routing.workModels = filtered;
+	return organizationRunnerPolicySchema.parse(cloned);
+}
+
+export function removeWorkModelPin(
+	policy: OrganizationRunnerPolicy,
+	workItemId: string,
+	executor: LocalExecutor,
+): OrganizationRunnerPolicy {
+	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
+	cloned.routing.workModels = (cloned.routing.workModels ?? []).filter(
+		(p) => !(p.workItemId === workItemId && p.executor === executor),
+	);
+	return organizationRunnerPolicySchema.parse(cloned);
+}
+
+/**
+ * Produces plain-English diff lines between two runner policies.
+ * Used for both revision history diffs and save confirmation messages.
+ */
+export function diffRunnerPolicies(
+	previous: OrganizationRunnerPolicy | null,
+	next: OrganizationRunnerPolicy,
+): string[] {
+	if (!previous) {
+		return ["Created initial organization runner policy."];
+	}
+	const lines: string[] = [];
+
+	// 1. Compare tier x provider cells
+	const allProviders = new Set<string>(
+		KNOWN_PROVIDERS.filter((p) => p.kind === "thread-host").map((p) => p.id),
+	);
+	for (const p of [previous, next]) {
+		for (const choice of p.routing.tools?.["thread-host"]?.menu ?? []) {
+			const parsed = splitThreadHostModel(choice.model);
+			if (parsed) allProviders.add(parsed.providerId);
+		}
+	}
+
+	const formatCell = (cell: TierProviderCell) => {
+		if (!cell.enabled || !cell.modelSlug) return "off";
+		return cell.effort ? `${cell.modelSlug} (${cell.effort})` : cell.modelSlug;
+	};
+
+	for (const providerId of allProviders) {
+		const name = formatProviderName(providerId);
+		for (const tier of ROUTING_TIERS) {
+			const before = readTierProviderCell(previous, providerId, tier);
+			const after = readTierProviderCell(next, providerId, tier);
+			const beforeText = formatCell(before);
+			const afterText = formatCell(after);
+			if (beforeText !== afterText) {
+				if (!before.enabled && after.enabled) {
+					lines.push(`${name} · ${tier}: enabled with ${afterText}`);
+				} else if (before.enabled && !after.enabled) {
+					lines.push(`${name} · ${tier}: turned off (was ${beforeText})`);
+				} else {
+					lines.push(`${name} · ${tier}: ${beforeText} → ${afterText}`);
+				}
+			}
+		}
+	}
+
+	// 2. Compare Clef settings
+	const prevDecide = previous.routing.decide ?? "clef";
+	const nextDecide = next.routing.decide ?? "clef";
+	if (prevDecide !== nextDecide) {
+		lines.push(
+			`Decision mode: ${prevDecide === "clef" ? "Clef" : "Rules only"} → ${nextDecide === "clef" ? "Clef" : "Rules only"}`,
+		);
+	}
+	const prevExplore = previous.routing.explorationShare ?? 0.15;
+	const nextExplore = next.routing.explorationShare ?? 0.15;
+	if (Math.abs(prevExplore - nextExplore) > 0.0001) {
+		lines.push(
+			`Exploration share: ${Math.round(prevExplore * 100)}% → ${Math.round(nextExplore * 100)}%`,
+		);
+	}
+
+	// 3. Compare enabled runners
+	const prevRunners = new Set(previous.runners);
+	const nextRunners = new Set(next.runners);
+	for (const r of nextRunners) {
+		if (!prevRunners.has(r))
+			lines.push(`Enabled runner: ${formatProviderName(r)}`);
+	}
+	for (const r of prevRunners) {
+		if (!nextRunners.has(r))
+			lines.push(`Disabled runner: ${formatProviderName(r)}`);
+	}
+
+	// 4. Compare Work model pins
+	const pinKey = (p: { workItemId: string; executor: string }) =>
+		`${p.workItemId}:${p.executor}`;
+	const prevPins = new Map(
+		(previous.routing.workModels ?? []).map((p) => [pinKey(p), p]),
+	);
+	const nextPins = new Map(
+		(next.routing.workModels ?? []).map((p) => [pinKey(p), p]),
+	);
+	for (const [key, pin] of nextPins) {
+		const before = prevPins.get(key);
+		if (!before) {
+			lines.push(
+				`Pinned Work ${pin.workItemId.slice(0, 8)} to ${formatProviderName(pin.executor)} (${pin.model})`,
+			);
+		} else if (before.model !== pin.model) {
+			lines.push(
+				`Work ${pin.workItemId.slice(0, 8)} pin on ${formatProviderName(pin.executor)}: ${before.model} → ${pin.model}`,
+			);
+		}
+	}
+	for (const [key, pin] of prevPins) {
+		if (!nextPins.has(key)) {
+			lines.push(
+				`Unpinned Work ${pin.workItemId.slice(0, 8)} from ${formatProviderName(pin.executor)}`,
+			);
+		}
+	}
+
+	// 5. Compare fallback order if nothing else changed or order shifted
+	for (const tier of ROUTING_TIERS) {
+		const prevOrder = readTierFallbackRoutes(previous, tier)
+			.map((r) => r.label)
+			.join(" → ");
+		const nextOrder = readTierFallbackRoutes(next, tier)
+			.map((r) => r.label)
+			.join(" → ");
+		if (prevOrder !== nextOrder && lines.length === 0) {
+			lines.push(`Updated ${tier} fallback order`);
+		}
+	}
+
+	if (lines.length === 0) {
+		lines.push("Policy settings updated.");
+	}
+	return lines;
+}

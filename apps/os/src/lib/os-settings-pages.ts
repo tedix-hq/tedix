@@ -21,7 +21,7 @@ export const SETTINGS_PAGES = {
 	routing: {
 		label: "Routing",
 		description:
-			"Choose how Clef trades quality against cost and see what it picked.",
+			"Manage providers, models per tier, pins, fallback order, and how Clef routes Work.",
 	},
 	"connected-agents": {
 		label: "Connected agents",

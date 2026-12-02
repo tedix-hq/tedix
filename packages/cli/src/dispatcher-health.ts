@@ -18,6 +18,8 @@ import {
 	type DispatcherSkips,
 	NativeProviderActivitySchema,
 	type NativeProviderActivity,
+	ReportedProviderStatusSchema,
+	type ReportedProviderStatus,
 	type SupervisorActivity,
 	type SupervisorDutyHealth,
 	type DispatcherReliability,
@@ -84,6 +86,7 @@ export interface DispatcherHealthSource {
 	/** Why the rules skill admits no Work now; absent while it is active. */
 	rulesProblem?: string;
 	threadHostProblem?: string;
+	providers?: ReportedProviderStatus[];
 	admissionPass?: {
 		emptyPasses: number;
 		problem: string | null;
@@ -263,6 +266,13 @@ export function recordThreadHostProblem(
 	threadHostProblem?: string,
 ) {
 	updateSource(directory, { threadHostProblem }, process.pid);
+}
+
+export function recordDispatcherProviders(
+	directory: string,
+	providers: ReportedProviderStatus[],
+) {
+	updateSource(directory, { providers: providers.slice(0, 32) }, process.pid);
 }
 
 export function recordDispatcherIdle(directory: string, idle: DispatcherIdle) {
@@ -793,6 +803,7 @@ export function collectDispatcherHealth(
 	const reliability = new Map<string, DispatcherReliability>();
 	const idle = new Map<string, DispatcherIdle>();
 	const skips = new Map<string, DispatcherSkips>();
+	const providersByLane = new Map<string, ReportedProviderStatus[]>();
 	const problemStarts = new Map<string, string>();
 	for (const name of existsSync(root) ? readdirSync(root) : []) {
 		const directory = join(root, name);
@@ -810,6 +821,14 @@ export function collectDispatcherHealth(
 			if (source.idle) idle.set(name, source.idle);
 			const skipped = DispatcherSkipsSchema.safeParse(source.skips);
 			if (running && skipped.success) skips.set(name, skipped.data);
+			if (running && Array.isArray(source.providers)) {
+				const parsed = z
+					.array(ReportedProviderStatusSchema)
+					.max(32)
+					.safeParse(source.providers);
+				if (parsed.success && parsed.data.length > 0)
+					providersByLane.set(name, parsed.data);
+			}
 			reports.push({
 				workspace: source.workspace,
 				organization: source.organization,
@@ -860,6 +879,9 @@ export function collectDispatcherHealth(
 						reliability: reliability.get(row.id),
 						idle: idle.get(row.id),
 						skips: skips.get(row.id),
+						...(providersByLane.has(row.id)
+							? { providers: providersByLane.get(row.id) }
+							: {}),
 					};
 			} else {
 				reports.push({

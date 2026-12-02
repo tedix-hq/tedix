@@ -291,11 +291,14 @@ const configSchema = z.object({
 	providers: z.array(
 		z.object({
 			instanceId: providerId,
+			displayName: z.string().optional(),
 			installed: z.boolean(),
 			enabled: z.boolean(),
 			status: z.string(),
 			auth: z.object({ status: z.string() }).optional(),
-			models: z.array(z.object({ slug: z.string() })).optional(),
+			models: z
+				.array(z.object({ slug: z.string(), name: z.string().optional() }))
+				.optional(),
 			usageLimits: z
 				.object({
 					checkedAt: z.string(),
@@ -1044,11 +1047,28 @@ const adapter: ThreadHostAdapter = {
 				: [],
 			providers: providers.map((provider) => ({
 				id: provider.instanceId,
+				...(provider.displayName ? { name: provider.displayName } : {}),
 				available:
 					provider.enabled &&
 					provider.installed &&
 					provider.status === "ready" &&
 					provider.auth?.status !== "unauthenticated",
+				status:
+					provider.auth?.status === "unauthenticated"
+						? "unauthenticated"
+						: !provider.enabled
+							? "disabled"
+							: !provider.installed
+								? "not_installed"
+								: provider.status,
+				...(provider.models
+					? {
+							models: provider.models.slice(0, 100).map((model) => ({
+								id: model.slug,
+								...(model.name ? { label: model.name } : {}),
+							})),
+						}
+					: {}),
 				headroom: (model, now, maxAgeMs) =>
 					t3Headroom(provider, model, now, maxAgeMs),
 				quota(model) {

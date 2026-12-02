@@ -666,4 +666,5 @@ export const listRunnerPolicyRevisionsResultSchema = z.object({
 export const setRunnerPolicyInputSchema = z.strictObject({
 	expectedRevision: z.number().int().nonnegative().max(2147483646),
 	policy: organizationRunnerPolicySchema,
+	reason: z.string().trim().min(1).max(300).optional(),
 });

@@ -1536,6 +1536,22 @@ function AgentsBody({
 						{open ? "Hide" : "Show"}
 					</Button>
 				</SettingsRow>
+				{open ? (
+					<SettingsRow
+						description="View providers, change models per tier, unpin items, and review policy history."
+						title="Organization runner routing"
+					>
+						<Button
+							onClick={() =>
+								void api.openOs("/account/settings/routing").catch(() => {})
+							}
+							size="sm"
+							variant="outline"
+						>
+							Edit in Settings
+						</Button>
+					</SettingsRow>
+				) : null}
 				{open
 					? (state.setup.routing ? routingItems(state.setup.routing) : []).map(
 							(item, index) => (

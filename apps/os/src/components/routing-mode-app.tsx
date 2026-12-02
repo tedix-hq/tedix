@@ -32,6 +32,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { LoadingArea } from "@/components/loading-area";
+import { RunnerPolicyPanel } from "@/components/runner-policy-panel";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
@@ -104,6 +105,7 @@ export function RoutingModeApp() {
 	const data = state.data;
 	return (
 		<div className="grid gap-6">
+			<RunnerPolicyPanel canEdit={data.canEdit} />
 			{change.error && (
 				<Alert variant="destructive">
 					<AlertTitle>Routing mode was not changed</AlertTitle>

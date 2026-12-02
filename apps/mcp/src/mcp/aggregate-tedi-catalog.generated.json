@@ -7219,6 +7219,110 @@
 											}
 										},
 										"required": ["observedAt", "entries"]
+									},
+									"providers": {
+										"maxItems": 32,
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 80
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 100
+												},
+												"connected": {
+													"type": "boolean"
+												},
+												"status": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 80
+												},
+												"allowanceLeftPercent": {
+													"anyOf": [
+														{
+															"type": "number",
+															"minimum": 0,
+															"maximum": 100
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"resetsAt": {
+													"anyOf": [
+														{
+															"type": "string",
+															"format": "date-time",
+															"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"backoffUntil": {
+													"anyOf": [
+														{
+															"type": "string",
+															"format": "date-time",
+															"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"backoffKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": ["budget", "auth", "preparation"]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"models": {
+													"maxItems": 100,
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 200
+															},
+															"label": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 200
+															},
+															"efforts": {
+																"maxItems": 12,
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 40
+																}
+															}
+														},
+														"required": ["id"]
+													}
+												}
+											},
+											"required": ["id", "name", "connected"]
+										}
 									}
 								},
 								"required": [
@@ -7623,7 +7727,7 @@
 												},
 												"menu": {
 													"minItems": 1,
-													"maxItems": 16,
+													"maxItems": 48,
 													"type": "array",
 													"items": {
 														"type": "object",
@@ -7815,6 +7919,11 @@
 						},
 						"required": ["routing", "runners"],
 						"additionalProperties": false
+					},
+					"reason": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 300
 					}
 				},
 				"required": ["expectedRevision", "policy"],

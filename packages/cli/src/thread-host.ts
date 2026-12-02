@@ -24,7 +24,10 @@ export interface ThreadHostStatus {
 	capabilities: string[];
 	providers: Array<{
 		id: string;
+		name?: string;
 		available: boolean;
+		status?: string;
+		models?: Array<{ id: string; label?: string }>;
 		headroom(model: string, now: number, maxAgeMs: number): number | undefined;
 		quota?(model: string): BudgetSnapshot | undefined;
 	}>;

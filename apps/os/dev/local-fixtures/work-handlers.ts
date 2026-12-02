@@ -10,6 +10,10 @@ import type {
 } from "@tedix/api-contract/schemas/machines";
 import type * as z from "zod";
 import type { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
+import type {
+	OrganizationRunnerPolicy,
+	RunnerPolicyRevision,
+} from "@tedix/api-contract/schemas/runner-policy";
 
 import {
 	attentionFixture,
@@ -81,6 +85,107 @@ type LocalRunMessage = {
 	appliedAt: string | null;
 };
 const localRunMessages: LocalRunMessage[] = [];
+const SAMPLE_RUNNER_POLICY: OrganizationRunnerPolicy = {
+	runners: [
+		"any-local",
+		"codex",
+		"claude-code",
+		"opencode",
+		"tedi",
+		"thread-host",
+	],
+	routing: {
+		version: 1,
+		nearLimitPercent: 10,
+		signalMaxAgeMs: 300_000,
+		decide: "clef",
+		explorationShare: 0.15,
+		tools: {
+			"thread-host": {
+				strengths:
+					"Default for most coding across Codex, Claude, OpenCode, Antigravity and Devin.",
+				menu: [
+					{
+						difficulty: "mechanical",
+						model: "codex/gpt-6.1-terra",
+						options: { reasoningEffort: "medium" },
+						context: "ChatGPT Pro plan (weekly allowance)",
+						frontier: false,
+					},
+					{
+						difficulty: "general",
+						model: "codex/gpt-6.2-sol",
+						options: { reasoningEffort: "medium" },
+						context: "ChatGPT Pro plan (weekly allowance)",
+						frontier: true,
+					},
+					{
+						difficulty: "hard",
+						model: "claudeAgent/claude-opus-5-5",
+						options: { effort: "high" },
+						context: "Claude plan (weekly allowance)",
+						frontier: true,
+					},
+				],
+			},
+		},
+		rules: [
+			{
+				name: "hard",
+				tags: ["security", "architecture"],
+				sizes: ["large"],
+				risks: ["high", "critical"],
+				routes: [
+					{
+						executor: "thread-host",
+						model: "claudeAgent/claude-opus-5-5",
+						tier: "hard",
+						options: { effort: "high" },
+					},
+				],
+			},
+			{
+				name: "mechanical",
+				tags: ["mechanical", "docs"],
+				sizes: ["small"],
+				risks: [],
+				routes: [
+					{
+						executor: "thread-host",
+						model: "codex/gpt-6.1-terra",
+						tier: "mechanical",
+						options: { reasoningEffort: "medium" },
+					},
+				],
+			},
+			{
+				name: "general",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{
+						executor: "thread-host",
+						model: "codex/gpt-6.2-sol",
+						tier: "general",
+						options: { reasoningEffort: "medium" },
+					},
+				],
+			},
+		],
+		workModels: [],
+	},
+};
+
+const sampleRunnerPolicyRevisions: RunnerPolicyRevision[] = [
+	{
+		revision: 1,
+		updatedAt: T4,
+		updatedBy: "local-owner",
+		reason: "Initial organization runner policy",
+		policy: SAMPLE_RUNNER_POLICY,
+	},
+];
 const minutesAgo = (minutes: number) => Date.now() - minutes * 60_000;
 const localRunSteps = (workItem: string) => {
 	const step = (
@@ -431,6 +536,43 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			stale: index === 2,
 		})),
 	}),
+	"dispatcherHealth/getRunnerPolicy": () => ({
+		current: sampleRunnerPolicyRevisions[0] ?? null,
+		...(sampleRunnerPolicyRevisions.length === 0
+			? { inherited: SAMPLE_RUNNER_POLICY }
+			: {}),
+	}),
+	"dispatcherHealth/listRunnerPolicyRevisions": (input?: {
+		beforeRevision?: number;
+	}) => ({
+		revisions: sampleRunnerPolicyRevisions.filter((r) =>
+			input?.beforeRevision === undefined
+				? true
+				: r.revision < input.beforeRevision,
+		),
+	}),
+	"dispatcherHealth/setRunnerPolicy": (input: {
+		expectedRevision: number;
+		policy: OrganizationRunnerPolicy;
+		reason?: string;
+	}) => {
+		const latest = sampleRunnerPolicyRevisions[0]?.revision ?? 0;
+		if (input.expectedRevision !== latest) {
+			throw new RpcError(
+				"CONFLICT",
+				"Runner policy changed. Read its current revision before saving again.",
+			);
+		}
+		const saved: RunnerPolicyRevision = {
+			revision: latest + 1,
+			updatedAt: new Date().toISOString(),
+			updatedBy: "local-owner",
+			reason: input.reason ?? null,
+			policy: input.policy,
+		};
+		sampleRunnerPolicyRevisions.unshift(saved);
+		return saved;
+	},
 	"workItems/listResourcePools": (input: {
 		resourceKey?: string;
 		saturatedOnly?: boolean;

@@ -273,6 +273,7 @@ import {
 	recordDispatcherAdmission,
 	recordDispatcherAdmissionPass,
 	recordDispatcherIdle,
+	recordDispatcherProviders,
 	recordThreadHostProblem,
 	observeDispatcherSkip,
 	recordDispatcherSkips,
@@ -7353,6 +7354,58 @@ export class LaneDispatcher {
 		try {
 			const threadHost = await this.deps.threadHostProbe();
 			recordThreadHostProblem(this.directory);
+			const now = Date.now();
+			const backoffs = this.budgets["thread-host"]?.providerBackoffs;
+			recordDispatcherProviders(
+				this.directory,
+				threadHost.providers.map((provider) => {
+					const quota = provider.quota?.("");
+					const activeWindows = (quota?.windows ?? []).filter(
+						(w) =>
+							typeof w.usedPercent === "number" &&
+							(!Number.isFinite(w.resetAt) || (w.resetAt ?? 0) > now),
+					);
+					const allowanceLeftPercent =
+						activeWindows.length > 0
+							? Math.max(
+									0,
+									Math.min(
+										100,
+										Math.min(
+											...activeWindows.map((w) =>
+												Math.round(100 - (w.usedPercent ?? 0)),
+											),
+										),
+									),
+								)
+							: null;
+					const nextReset = activeWindows
+						.map((w) => w.resetAt)
+						.filter(
+							(t): t is number =>
+								typeof t === "number" && Number.isFinite(t) && t > now,
+						)
+						.sort((a, b) => a - b)[0];
+					const backoff = backoffs?.[provider.id];
+					const backoffActive =
+						backoff?.backoffUntil && backoff.backoffUntil > now;
+					return {
+						id: provider.id,
+						name: provider.name ?? provider.id,
+						connected: provider.available,
+						...(provider.status ? { status: provider.status } : {}),
+						allowanceLeftPercent,
+						resetsAt: nextReset ? new Date(nextReset).toISOString() : null,
+						backoffUntil: backoffActive
+							? new Date(backoff.backoffUntil!).toISOString()
+							: null,
+						backoffKind: backoffActive
+							? (backoff.backoffKind ?? "budget")
+							: null,
+						...(provider.models ? { models: provider.models } : {}),
+					};
+				}),
+			);
 			return { available: true, threadHost };
 		} catch (error) {
 			const reason = String(error);

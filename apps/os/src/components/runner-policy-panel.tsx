@@ -1,0 +1,1312 @@
+import {
+	ArrowCounterClockwise,
+	ArrowDown,
+	ArrowUp,
+	CheckCircle,
+	ClockCountdown,
+	PencilSimple,
+	Prohibit,
+	Warning,
+} from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+	LocalExecutor,
+	OrganizationRunnerPolicy,
+	RoutingTier,
+	RunnerPolicyRevision,
+} from "@tedix/api-contract/schemas/runner-policy";
+import { localExecutors } from "@tedix/api-contract/schemas/runner-policy";
+import { useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import { Input } from "@/components/kumo/input";
+import {
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+	SettingsSection,
+	SettingsSectionContent,
+} from "@/components/kumo/page";
+import { Progress } from "@/components/kumo/progress";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
+import { Surface } from "@/components/kumo/surface";
+import { Switch } from "@/components/kumo/switch";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
+import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
+import { osApi } from "@/lib/api";
+import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import {
+	addWorkModelPin,
+	diffRunnerPolicies,
+	type EffortLevel,
+	formatModelLabel,
+	formatProviderName,
+	moveTierFallbackRoute,
+	type ProviderSummary,
+	providerDescriptor,
+	readTierFallbackRoutes,
+	readTierProviderCell,
+	removeWorkModelPin,
+	resolveProviderSummaries,
+	ROUTING_TIERS,
+	TIER_DESCRIPTIONS,
+	TIER_LABELS,
+	toggleDirectRunner,
+	updateClefDecisionSettings,
+	updateTierProviderCell,
+} from "@/lib/runner-policy";
+import { absoluteTime, relativeTime } from "@/lib/time";
+import { isRevisionConflict } from "@/lib/use-os-preferences";
+
+const CUSTOM_MODEL_SENTINEL = "__custom__";
+const DEFAULT_EFFORT_SENTINEL = "__default__";
+
+const EFFORT_LABELS: Record<string, string> = {
+	[DEFAULT_EFFORT_SENTINEL]: "Model default",
+	low: "Low",
+	medium: "Medium",
+	high: "High",
+	xhigh: "Extra high",
+	max: "Max",
+};
+
+const EXPLORATION_OPTIONS = [
+	{ value: "0", label: "Off (0%)" },
+	{ value: "0.15", label: "15%" },
+	{ value: "0.3", label: "30%" },
+	{ value: "0.5", label: "50%" },
+] as const;
+
+interface CellEditorTarget {
+	provider: ProviderSummary;
+	tier: RoutingTier;
+}
+
+export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
+	const queryClient = useQueryClient();
+	const policyQuery = useQuery(
+		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
+	);
+	const historyQuery = useQuery(
+		osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryOptions({
+			input: {},
+		}),
+	);
+	const healthQuery = useQuery(dispatcherHealthQueryOptions());
+
+	const [confirmation, setConfirmation] = useState<{
+		revision: number;
+		summary: string;
+	} | null>(null);
+	const [editorTarget, setEditorTarget] = useState<CellEditorTarget | null>(
+		null,
+	);
+	const [editorOpen, setEditorOpen] = useState(false);
+
+	const saveMutation = useMutation({
+		mutationFn: async (input: {
+			expectedRevision: number;
+			policy: OrganizationRunnerPolicy;
+			reason?: string;
+			summary: string;
+		}) => {
+			const saved = await osApi.dispatcherHealth.setRunnerPolicy({
+				expectedRevision: input.expectedRevision,
+				policy: input.policy,
+				...(input.reason ? { reason: input.reason } : {}),
+			});
+			return { saved, summary: input.summary };
+		},
+		onSuccess: async ({ saved, summary }) => {
+			queryClient.setQueryData(
+				osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+				{ current: saved },
+			);
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+				}),
+				queryClient.invalidateQueries({
+					queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryKey(
+						{ input: {} },
+					),
+				}),
+			]);
+			setConfirmation({ revision: saved.revision, summary });
+			setEditorOpen(false);
+		},
+		onError: (error) => {
+			if (isRevisionConflict(error)) {
+				void queryClient.invalidateQueries({
+					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+				});
+				void queryClient.invalidateQueries({
+					queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryKey(
+						{ input: {} },
+					),
+				});
+			}
+		},
+	});
+
+	if (policyQuery.isPending) {
+		return <LoadingArea className="h-40" label="Loading runner policy" />;
+	}
+
+	if (policyQuery.isError) {
+		return (
+			<Alert variant="destructive">
+				<AlertTitle>Runner routing policy could not be loaded</AlertTitle>
+				<AlertDescription>
+					{policyQuery.error.message}{" "}
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={() => void policyQuery.refetch()}
+					>
+						Retry
+					</Button>
+				</AlertDescription>
+			</Alert>
+		);
+	}
+
+	const currentRevision = policyQuery.data.current;
+	const activePolicy = currentRevision?.policy ?? policyQuery.data.inherited;
+	if (!activePolicy) {
+		return (
+			<Alert variant="destructive">
+				<AlertTitle>No runner policy available</AlertTitle>
+				<AlertDescription>
+					This organization does not have a runner policy or inherited default.
+				</AlertDescription>
+			</Alert>
+		);
+	}
+
+	const expectedRevision = currentRevision?.revision ?? 0;
+	const reports = healthQuery.data?.data ?? [];
+	const providers = resolveProviderSummaries(activePolicy, reports);
+	const gridProviders = providers.filter((p) => p.kind === "thread-host");
+	const revisions = historyQuery.data?.revisions ?? [];
+
+	const commitPolicy = (
+		nextPolicy: OrganizationRunnerPolicy,
+		options?: { reason?: string; summary?: string },
+	) => {
+		const diff = diffRunnerPolicies(activePolicy, nextPolicy);
+		const summary = options?.summary ?? diff.join("; ");
+		setConfirmation(null);
+		saveMutation.mutate({
+			expectedRevision,
+			policy: nextPolicy,
+			reason: options?.reason ?? summary.slice(0, 300),
+			summary,
+		});
+	};
+
+	return (
+		<div className="grid gap-6">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div className="flex flex-wrap items-center gap-2">
+					<Badge variant={currentRevision ? "primary" : "secondary"}>
+						{currentRevision
+							? `Revision #${currentRevision.revision}`
+							: "Platform default"}
+					</Badge>
+					{currentRevision ? (
+						<Text as="span" role="caption" tone="secondary">
+							Updated {absoluteTime(currentRevision.updatedAt)} by{" "}
+							{currentRevision.updatedBy}
+						</Text>
+					) : (
+						<Text as="span" role="caption" tone="secondary">
+							Not customized yet. Your first save creates revision #1.
+						</Text>
+					)}
+				</div>
+				{!canEdit && (
+					<Text as="span" role="caption" tone="secondary">
+						Read-only · Only an organization owner can edit runner routing.
+					</Text>
+				)}
+			</div>
+
+			{confirmation && (
+				<Alert role="status">
+					<AlertTitle>Saved as revision #{confirmation.revision}</AlertTitle>
+					<AlertDescription>{confirmation.summary}</AlertDescription>
+				</Alert>
+			)}
+
+			{saveMutation.error && (
+				<Alert variant="destructive">
+					<AlertTitle>
+						{isRevisionConflict(saveMutation.error)
+							? "Someone else saved a newer policy revision"
+							: "Runner policy was not saved"}
+					</AlertTitle>
+					<AlertDescription>
+						{isRevisionConflict(saveMutation.error)
+							? "The latest revision has been reloaded. Review it and apply your change again."
+							: (saveMutation.error as Error).message}
+					</AlertDescription>
+				</Alert>
+			)}
+
+			<ProvidersSection
+				providers={providers}
+				canEdit={canEdit}
+				busy={saveMutation.isPending}
+				onToggleDirect={(executor, enabled) =>
+					commitPolicy(toggleDirectRunner(activePolicy, executor, enabled))
+				}
+			/>
+
+			<TierProviderGridSection
+				policy={activePolicy}
+				providers={gridProviders}
+				canEdit={canEdit}
+				busy={saveMutation.isPending}
+				onEditCell={(provider, tier) => {
+					setEditorTarget({ provider, tier });
+					setEditorOpen(true);
+				}}
+			/>
+
+			<ClefAndFallbackSection
+				policy={activePolicy}
+				canEdit={canEdit}
+				busy={saveMutation.isPending}
+				onUpdateClef={(next) =>
+					commitPolicy(updateClefDecisionSettings(activePolicy, next))
+				}
+				onMoveRoute={(tier, fromIndex, toIndex) =>
+					commitPolicy(
+						moveTierFallbackRoute(activePolicy, tier, fromIndex, toIndex),
+						{
+							summary: `Reordered ${TIER_LABELS[tier].toLowerCase()} fallback order`,
+						},
+					)
+				}
+			/>
+
+			<WorkModelPinsSection
+				policy={activePolicy}
+				canEdit={canEdit}
+				busy={saveMutation.isPending}
+				onAddPin={(pin) => commitPolicy(addWorkModelPin(activePolicy, pin))}
+				onRemovePin={(workItemId, executor) =>
+					commitPolicy(removeWorkModelPin(activePolicy, workItemId, executor))
+				}
+			/>
+
+			<PolicyHistorySection
+				revisions={revisions}
+				currentRevisionNumber={currentRevision?.revision ?? null}
+				isPending={historyQuery.isPending}
+				canEdit={canEdit}
+				busy={saveMutation.isPending}
+				onRevert={(target) =>
+					commitPolicy(target.policy, {
+						reason: `Reverted to revision #${target.revision}`,
+						summary: `Reverted runner routing to revision #${target.revision}.`,
+					})
+				}
+			/>
+
+			<CellEditorDialog
+				open={editorOpen}
+				onOpenChange={setEditorOpen}
+				target={editorTarget}
+				policy={activePolicy}
+				busy={saveMutation.isPending}
+				onSave={(providerId, tier, next, reason) =>
+					commitPolicy(
+						updateTierProviderCell(activePolicy, providerId, tier, next),
+						{
+							reason: reason || undefined,
+						},
+					)
+				}
+			/>
+		</div>
+	);
+}
+
+function ProvidersSection({
+	providers,
+	canEdit,
+	busy,
+	onToggleDirect,
+}: {
+	providers: ProviderSummary[];
+	canEdit: boolean;
+	busy: boolean;
+	onToggleDirect: (executor: LocalExecutor, enabled: boolean) => void;
+}) {
+	return (
+		<SettingsSection aria-label="Providers">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Providers</SectionTitle>
+					<SectionDescription>
+						Connection status, billing source, remaining allowance, and active
+						back-off for each provider.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent>
+				<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+					{providers.map((provider) => {
+						const hasAllowance = provider.allowanceLeftPercent !== null;
+						const allowanceTone =
+							provider.allowanceLeftPercent !== null &&
+							provider.allowanceLeftPercent <= 15
+								? "text-kumo-danger"
+								: provider.allowanceLeftPercent !== null &&
+									  provider.allowanceLeftPercent <= 35
+									? "text-kumo-warning"
+									: "text-kumo-subtle";
+						return (
+							<Surface
+								key={provider.id}
+								className="grid content-between gap-3 rounded-lg border border-kumo-line p-3.5"
+							>
+								<div className="grid gap-1.5">
+									<div className="flex items-start justify-between gap-2">
+										<div className="min-w-0">
+											<Text
+												as="h4"
+												role="control"
+												weight="semibold"
+												tone="strong"
+											>
+												{provider.name}
+											</Text>
+											<Text as="p" role="caption" tone="secondary">
+												{provider.billing}
+											</Text>
+										</div>
+										<Badge appearance="dot" variant={provider.statusTone}>
+											{provider.statusLabel}
+										</Badge>
+									</div>
+
+									{provider.backoffUntil && (
+										<div className="flex items-start gap-1.5 text-kumo-warning">
+											<span className="flex h-lh shrink-0 items-center">
+												<Warning size={14} weight="fill" />
+											</span>
+											<Text as="span" role="caption">
+												Back-off ({provider.backoffKind ?? "budget"}) until{" "}
+												{absoluteTime(provider.backoffUntil)}
+											</Text>
+										</div>
+									)}
+								</div>
+
+								<div className="grid gap-2">
+									{hasAllowance ? (
+										<div className="grid gap-1">
+											<div className="flex items-center justify-between gap-2">
+												<Text
+													as="span"
+													role="caption"
+													className={allowanceTone}
+												>
+													{provider.allowanceLeftPercent}% allowance left
+												</Text>
+												{provider.resetsAt && (
+													<Text as="span" role="caption" tone="secondary">
+														Resets {relativeTime(provider.resetsAt)}
+													</Text>
+												)}
+											</div>
+											<Progress
+												value={provider.allowanceLeftPercent ?? 0}
+												aria-label={`${provider.name} remaining allowance`}
+											/>
+										</div>
+									) : (
+										<div className="flex items-center justify-between gap-2">
+											<Text as="span" role="caption" tone="secondary">
+												{provider.kind === "direct"
+													? "Direct Tedix runner"
+													: `${provider.activeTierCount} of 3 tiers active`}
+											</Text>
+											{provider.hasLiveModels && (
+												<Text as="span" role="caption" tone="secondary">
+													{provider.liveModels.length} live models
+												</Text>
+											)}
+										</div>
+									)}
+
+									{provider.kind === "direct" && canEdit && (
+										<div className="flex items-center justify-between border-t border-kumo-hairline pt-2">
+											<Text as="span" role="caption" tone="secondary">
+												Allow {provider.name} to run Work
+											</Text>
+											<Switch
+												aria-label={`Enable ${provider.name}`}
+												checked={provider.enabledInRunners}
+												disabled={busy}
+												onCheckedChange={(checked) =>
+													onToggleDirect(
+														providerDescriptor(provider.id).directExecutor ??
+															"tedi",
+														checked === true,
+													)
+												}
+											/>
+										</div>
+									)}
+								</div>
+							</Surface>
+						);
+					})}
+				</div>
+			</SettingsSectionContent>
+		</SettingsSection>
+	);
+}
+
+function TierProviderGridSection({
+	policy,
+	providers,
+	canEdit,
+	busy,
+	onEditCell,
+}: {
+	policy: OrganizationRunnerPolicy;
+	providers: ProviderSummary[];
+	canEdit: boolean;
+	busy: boolean;
+	onEditCell: (provider: ProviderSummary, tier: RoutingTier) => void;
+}) {
+	return (
+		<SettingsSection aria-label="Models by tier and provider">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Models by tier</SectionTitle>
+					<SectionDescription>
+						Which model and effort each provider runs for mechanical, general,
+						and hard Work.{" "}
+						{canEdit
+							? "Click any cell to change its model or turn it off."
+							: ""}
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent>
+				<Table containerClassName="rounded-lg border border-kumo-line">
+					<TableHeader>
+						<TableRow>
+							<TableHead className="w-40">Provider</TableHead>
+							{ROUTING_TIERS.map((tier) => (
+								<TableHead key={tier}>
+									<div className="grid gap-0.5">
+										<span>{TIER_LABELS[tier]}</span>
+										<Text as="span" role="caption" tone="secondary">
+											{TIER_DESCRIPTIONS[tier]}
+										</Text>
+									</div>
+								</TableHead>
+							))}
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{providers.map((provider) => (
+							<TableRow key={provider.id}>
+								<TableCell className="align-top">
+									<div className="grid gap-0.5">
+										<Text
+											as="span"
+											role="control"
+											weight="medium"
+											tone="strong"
+										>
+											{provider.name}
+										</Text>
+										<Text as="span" role="caption" tone="secondary">
+											{provider.statusLabel}
+										</Text>
+									</div>
+								</TableCell>
+								{ROUTING_TIERS.map((tier) => {
+									const cell = readTierProviderCell(policy, provider.id, tier);
+									const label = cell.modelSlug
+										? formatModelLabel(
+												provider.id,
+												cell.modelSlug,
+												provider.liveModels,
+											)
+										: null;
+									return (
+										<TableCell key={tier} className="align-top p-1.5">
+											<button
+												type="button"
+												disabled={!canEdit || busy}
+												onClick={() => onEditCell(provider, tier)}
+												aria-label={`Edit ${provider.name} ${TIER_LABELS[tier]} model`}
+												className="group flex w-full flex-col items-start gap-1 rounded-md border border-transparent px-2.5 py-2 text-left enabled:cursor-pointer enabled:hover:border-kumo-line enabled:hover:bg-kumo-tint disabled:cursor-default"
+											>
+												{cell.enabled && cell.modelSlug ? (
+													<>
+														<div className="flex w-full items-start justify-between gap-1.5">
+															<Text
+																as="span"
+																role="control"
+																weight="medium"
+																tone="strong"
+																className="break-all"
+															>
+																{label}
+															</Text>
+															{canEdit && (
+																<span className="flex h-lh shrink-0 items-center text-kumo-subtle opacity-0 group-hover:opacity-100">
+																	<PencilSimple size={14} />
+																</span>
+															)}
+														</div>
+														<div className="flex flex-wrap items-center gap-1.5">
+															{label !== cell.modelSlug && (
+																<Text
+																	as="span"
+																	role="caption"
+																	tone="secondary"
+																	className="break-all"
+																>
+																	{cell.modelSlug}
+																</Text>
+															)}
+															{cell.effort && (
+																<Badge variant="secondary">
+																	{EFFORT_LABELS[cell.effort] ?? cell.effort}
+																</Badge>
+															)}
+														</div>
+													</>
+												) : (
+													<div className="flex w-full items-center justify-between gap-1.5 text-kumo-subtle">
+														<Text as="span" role="caption" tone="secondary">
+															Off
+														</Text>
+														{canEdit && (
+															<span className="opacity-0 group-hover:opacity-100">
+																<PencilSimple size={14} />
+															</span>
+														)}
+													</div>
+												)}
+											</button>
+										</TableCell>
+									);
+								})}
+							</TableRow>
+						))}
+					</TableBody>
+				</Table>
+			</SettingsSectionContent>
+		</SettingsSection>
+	);
+}
+
+function CellEditorDialog({
+	open,
+	onOpenChange,
+	target,
+	policy,
+	busy,
+	onSave,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	target: CellEditorTarget | null;
+	policy: OrganizationRunnerPolicy;
+	busy: boolean;
+	onSave: (
+		providerId: string,
+		tier: RoutingTier,
+		next: {
+			modelSlug: string;
+			effort: EffortLevel | null;
+			context?: string | null;
+		} | null,
+		reason: string,
+	) => void;
+}) {
+	const provider = target?.provider ?? null;
+	const tier = target?.tier ?? "general";
+	const cell = provider
+		? readTierProviderCell(policy, provider.id, tier)
+		: null;
+	const desc = provider ? providerDescriptor(provider.id) : null;
+
+	const [selectedKey, setSelectedKey] = useState<string>("");
+	const [modelSelection, setModelSelection] = useState<string>("");
+	const [customModel, setCustomModel] = useState<string>("");
+	const [effort, setEffort] = useState<string>(DEFAULT_EFFORT_SENTINEL);
+	const [billing, setBilling] = useState<string>("");
+	const [reason, setReason] = useState<string>("");
+
+	const targetKey = provider
+		? `${provider.id}:${tier}:${cell?.modelSlug ?? ""}:${cell?.effort ?? ""}:${open}`
+		: "";
+	if (provider && open && targetKey !== selectedKey) {
+		setSelectedKey(targetKey);
+		const existingSlug = cell?.modelSlug ?? provider.liveModels[0]?.id ?? "";
+		const inList = provider.liveModels.some((m) => m.id === existingSlug);
+		setModelSelection(inList ? existingSlug : CUSTOM_MODEL_SENTINEL);
+		setCustomModel(inList ? "" : existingSlug);
+		setEffort(cell?.effort ?? DEFAULT_EFFORT_SENTINEL);
+		setBilling(cell?.context ?? provider.billing);
+		setReason("");
+	}
+
+	const resolvedModelSlug =
+		modelSelection === CUSTOM_MODEL_SENTINEL
+			? customModel.trim()
+			: modelSelection.trim();
+	const canSubmit = Boolean(
+		provider && resolvedModelSlug && !/\s/.test(resolvedModelSlug),
+	);
+
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent size="sm" showCloseButton>
+				<DialogHeader>
+					<DialogTitle>
+						{provider
+							? `${provider.name} · ${TIER_LABELS[tier]}`
+							: "Edit model"}
+					</DialogTitle>
+					<DialogDescription>
+						{TIER_DESCRIPTIONS[tier]}. Saving creates a new runner policy
+						revision.
+					</DialogDescription>
+				</DialogHeader>
+
+				{provider && desc && (
+					<form
+						className="grid gap-4"
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (!canSubmit || busy) return;
+							onSave(
+								provider.id,
+								tier,
+								{
+									modelSlug: resolvedModelSlug,
+									effort:
+										effort === DEFAULT_EFFORT_SENTINEL
+											? null
+											: (effort as EffortLevel),
+									context: billing.trim() || null,
+								},
+								reason.trim(),
+							);
+						}}
+					>
+						<label className="grid gap-1.5">
+							<Text role="label" weight="medium">
+								Model {provider.hasLiveModels ? "(live list)" : ""}
+							</Text>
+							<Select
+								value={modelSelection}
+								onValueChange={(value) => setModelSelection(String(value))}
+							>
+								<SelectTrigger aria-label="Model" size="sm">
+									<SelectValue>
+										{(val) =>
+											val === CUSTOM_MODEL_SENTINEL
+												? "Custom model ID…"
+												: formatModelLabel(
+														provider.id,
+														String(val),
+														provider.liveModels,
+													)
+										}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{provider.liveModels.map((model) => (
+										<SelectItem key={model.id} value={model.id}>
+											{model.label && model.label !== model.id
+												? `${model.label} (${model.id})`
+												: model.id}
+										</SelectItem>
+									))}
+									<SelectItem value={CUSTOM_MODEL_SENTINEL}>
+										Custom model ID…
+									</SelectItem>
+								</SelectContent>
+							</Select>
+						</label>
+
+						{modelSelection === CUSTOM_MODEL_SENTINEL && (
+							<label className="grid gap-1.5">
+								<Text role="label" weight="medium">
+									Custom model slug
+								</Text>
+								<Input
+									size="sm"
+									value={customModel}
+									onChange={(event) => setCustomModel(event.target.value)}
+									placeholder={
+										provider.id === "opencode"
+											? "e.g. azure/gpt-6.2-sol"
+											: "e.g. gpt-6.1-terra"
+									}
+								/>
+							</label>
+						)}
+
+						{desc.supportedEfforts.length > 0 && (
+							<label className="grid gap-1.5">
+								<Text role="label" weight="medium">
+									Effort
+								</Text>
+								<Select
+									value={effort}
+									onValueChange={(value) => setEffort(String(value))}
+								>
+									<SelectTrigger aria-label="Effort" size="sm">
+										<SelectValue>
+											{(val) => EFFORT_LABELS[String(val)] ?? String(val)}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={DEFAULT_EFFORT_SENTINEL}>
+											Model default
+										</SelectItem>
+										{desc.supportedEfforts.map((level) => (
+											<SelectItem key={level} value={level}>
+												{EFFORT_LABELS[level] ?? level}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</label>
+						)}
+
+						<label className="grid gap-1.5">
+							<Text role="label" weight="medium">
+								Who pays (shown in provider summary)
+							</Text>
+							<Input
+								size="sm"
+								value={billing}
+								onChange={(event) => setBilling(event.target.value)}
+								placeholder={desc.defaultBilling}
+							/>
+						</label>
+
+						<label className="grid gap-1.5">
+							<Text role="label" weight="medium">
+								Change note (optional)
+							</Text>
+							<Input
+								size="sm"
+								value={reason}
+								onChange={(event) => setReason(event.target.value)}
+								placeholder="e.g. Switch Codex mechanical to GPT-6.1 Terra"
+							/>
+						</label>
+
+						<DialogFooter className="flex flex-wrap items-center justify-between gap-2">
+							<div>
+								{cell?.enabled && (
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										disabled={busy}
+										onClick={() =>
+											onSave(provider.id, tier, null, reason.trim())
+										}
+									>
+										<Prohibit size={14} />
+										Turn off
+									</Button>
+								)}
+							</div>
+							<div className="flex items-center gap-2">
+								<Button
+									type="button"
+									size="sm"
+									variant="ghost"
+									onClick={() => onOpenChange(false)}
+								>
+									Cancel
+								</Button>
+								<Button
+									type="submit"
+									size="sm"
+									disabled={!canSubmit || busy}
+									loading={busy}
+								>
+									<CheckCircle size={14} />
+									Save revision
+								</Button>
+							</div>
+						</DialogFooter>
+					</form>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function ClefAndFallbackSection({
+	policy,
+	canEdit,
+	busy,
+	onUpdateClef,
+	onMoveRoute,
+}: {
+	policy: OrganizationRunnerPolicy;
+	canEdit: boolean;
+	busy: boolean;
+	onUpdateClef: (next: {
+		decide?: "clef" | "rules";
+		explorationShare?: number;
+	}) => void;
+	onMoveRoute: (tier: RoutingTier, fromIndex: number, toIndex: number) => void;
+}) {
+	const decide = policy.routing.decide ?? "clef";
+	const exploration = String(policy.routing.explorationShare ?? 0.15);
+	const [selectedTier, setSelectedTier] = useState<RoutingTier>("general");
+	const routes = readTierFallbackRoutes(policy, selectedTier);
+
+	return (
+		<SettingsSection aria-label="Clef decision and fallback order">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>How Clef decides & fallback order</SectionTitle>
+					<SectionDescription>
+						When Clef is active, it picks from the tier&apos;s menu using
+						recorded success rate, cost, load, and remaining allowance. If Clef
+						cannot decide or a provider is in back-off, the fallback order runs
+						top to bottom.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent className="grid gap-4">
+				<div className="flex flex-wrap items-center gap-4">
+					<div className="grid gap-1">
+						<Text as="span" role="label" weight="medium">
+							Decision maker
+						</Text>
+						{canEdit ? (
+							<SegmentedControl<"clef" | "rules">
+								ariaLabel="Decision maker"
+								compact
+								value={decide}
+								options={[
+									{ value: "clef", label: "Clef (adaptive)" },
+									{ value: "rules", label: "Fallback rules only" },
+								]}
+								onValueChange={(next) =>
+									!busy && onUpdateClef({ decide: next })
+								}
+							/>
+						) : (
+							<Text as="span" role="body">
+								{decide === "clef" ? "Clef (adaptive)" : "Fallback rules only"}
+							</Text>
+						)}
+					</div>
+
+					<div className="grid gap-1">
+						<Text as="span" role="label" weight="medium">
+							Exploration share
+						</Text>
+						{canEdit ? (
+							<SegmentedControl<string>
+								ariaLabel="Exploration share"
+								compact
+								value={
+									EXPLORATION_OPTIONS.some((o) => o.value === exploration)
+										? exploration
+										: "0.15"
+								}
+								options={[...EXPLORATION_OPTIONS]}
+								onValueChange={(next) =>
+									!busy && onUpdateClef({ explorationShare: Number(next) })
+								}
+							/>
+						) : (
+							<Text as="span" role="body">
+								{Math.round((policy.routing.explorationShare ?? 0.15) * 100)}%
+							</Text>
+						)}
+					</div>
+				</div>
+
+				<div className="grid gap-2">
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<Text as="h4" role="control" weight="medium" tone="strong">
+							Fallback order
+						</Text>
+						<SegmentedControl<RoutingTier>
+							ariaLabel="Fallback tier"
+							compact
+							value={selectedTier}
+							options={ROUTING_TIERS.map((tier) => ({
+								value: tier,
+								label: TIER_LABELS[tier],
+							}))}
+							onValueChange={setSelectedTier}
+						/>
+					</div>
+
+					{routes.length === 0 ? (
+						<Text as="p" role="caption" tone="secondary">
+							No routes configured for this tier.
+						</Text>
+					) : (
+						<Table containerClassName="rounded-lg border border-kumo-line">
+							<TableHeader>
+								<TableRow>
+									<TableHead className="w-12">#</TableHead>
+									<TableHead>Provider & model</TableHead>
+									<TableHead>Effort</TableHead>
+									{canEdit && (
+										<TableHead className="w-28 text-end">Order</TableHead>
+									)}
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{routes.map((route, pos) => (
+									<TableRow key={`${route.index}:${route.label}`}>
+										<TableCell>{pos + 1}</TableCell>
+										<TableCell>{route.label}</TableCell>
+										<TableCell>
+											{route.effort
+												? (EFFORT_LABELS[route.effort] ?? route.effort)
+												: "Default"}
+										</TableCell>
+										{canEdit && (
+											<TableCell className="text-end">
+												<span className="inline-flex items-center gap-1">
+													<Button
+														size="xs"
+														variant="ghost"
+														aria-label={`Move ${route.label} up`}
+														disabled={busy || pos === 0}
+														onClick={() =>
+															onMoveRoute(
+																selectedTier,
+																route.index,
+																routes[pos - 1]!.index,
+															)
+														}
+													>
+														<ArrowUp size={14} />
+													</Button>
+													<Button
+														size="xs"
+														variant="ghost"
+														aria-label={`Move ${route.label} down`}
+														disabled={busy || pos === routes.length - 1}
+														onClick={() =>
+															onMoveRoute(
+																selectedTier,
+																route.index,
+																routes[pos + 1]!.index,
+															)
+														}
+													>
+														<ArrowDown size={14} />
+													</Button>
+												</span>
+											</TableCell>
+										)}
+									</TableRow>
+								))}
+							</TableBody>
+						</Table>
+					)}
+				</div>
+			</SettingsSectionContent>
+		</SettingsSection>
+	);
+}
+
+function WorkModelPinsSection({
+	policy,
+	canEdit,
+	busy,
+	onAddPin,
+	onRemovePin,
+}: {
+	policy: OrganizationRunnerPolicy;
+	canEdit: boolean;
+	busy: boolean;
+	onAddPin: (pin: {
+		workItemId: string;
+		executor: LocalExecutor;
+		model: string;
+	}) => void;
+	onRemovePin: (workItemId: string, executor: LocalExecutor) => void;
+}) {
+	const pins = policy.routing.workModels ?? [];
+	const [workItemId, setWorkItemId] = useState("");
+	const [executor, setExecutor] = useState<LocalExecutor>("thread-host");
+	const [model, setModel] = useState("");
+
+	return (
+		<SettingsSection aria-label="Pinned Work models">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Pinned Work models</SectionTitle>
+					<SectionDescription>
+						Force a specific Work Item to prefer a given executor and model.
+						Unpin items to return them to normal tiered routing.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent className="grid gap-3">
+				{pins.length === 0 ? (
+					<Text as="p" tone="secondary">
+						No Work Item has a model pin.
+					</Text>
+				) : (
+					<Table containerClassName="rounded-lg border border-kumo-line">
+						<TableHeader>
+							<TableRow>
+								<TableHead>Work Item</TableHead>
+								<TableHead>Executor</TableHead>
+								<TableHead>Model</TableHead>
+								{canEdit && (
+									<TableHead className="text-end">
+										<span className="sr-only">Actions</span>
+									</TableHead>
+								)}
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{pins.map((pin) => (
+								<TableRow key={`${pin.workItemId}:${pin.executor}`}>
+									<TableCell className="font-mono">{pin.workItemId}</TableCell>
+									<TableCell>{formatProviderName(pin.executor)}</TableCell>
+									<TableCell>{pin.model}</TableCell>
+									{canEdit && (
+										<TableCell className="text-end">
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={busy}
+												onClick={() =>
+													onRemovePin(pin.workItemId, pin.executor)
+												}
+											>
+												Unpin
+											</Button>
+										</TableCell>
+									)}
+								</TableRow>
+							))}
+						</TableBody>
+					</Table>
+				)}
+
+				{canEdit && (
+					<form
+						aria-label="Pin a Work Item to a model"
+						className="flex flex-wrap items-center gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (!workItemId.trim() || !model.trim() || busy) return;
+							onAddPin({
+								workItemId: workItemId.trim(),
+								executor,
+								model: model.trim(),
+							});
+							setWorkItemId("");
+							setModel("");
+						}}
+					>
+						<Input
+							aria-label="Work Item UUID"
+							className="min-w-52 flex-1"
+							size="sm"
+							value={workItemId}
+							onChange={(event) => setWorkItemId(event.target.value)}
+							placeholder="Work Item UUID"
+						/>
+						<Select
+							value={executor}
+							onValueChange={(value) => setExecutor(value as LocalExecutor)}
+						>
+							<SelectTrigger aria-label="Executor" className="w-40" size="sm">
+								<SelectValue>
+									{(val) => formatProviderName(String(val))}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{localExecutors.map((ex) => (
+									<SelectItem key={ex} value={ex}>
+										{formatProviderName(ex)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Input
+							aria-label="Model"
+							className="min-w-48 flex-1"
+							size="sm"
+							value={model}
+							onChange={(event) => setModel(event.target.value)}
+							placeholder="e.g. codex/gpt-6.2-sol"
+						/>
+						<Button
+							type="submit"
+							size="sm"
+							disabled={!workItemId.trim() || !model.trim() || busy}
+						>
+							Pin model
+						</Button>
+					</form>
+				)}
+			</SettingsSectionContent>
+		</SettingsSection>
+	);
+}
+
+function PolicyHistorySection({
+	revisions,
+	currentRevisionNumber,
+	isPending,
+	canEdit,
+	busy,
+	onRevert,
+}: {
+	revisions: RunnerPolicyRevision[];
+	currentRevisionNumber: number | null;
+	isPending: boolean;
+	canEdit: boolean;
+	busy: boolean;
+	onRevert: (revision: RunnerPolicyRevision) => void;
+}) {
+	return (
+		<SettingsSection aria-label="Policy history">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Policy history</SectionTitle>
+					<SectionDescription>
+						Every saved runner policy revision, what changed, and one-click
+						revert.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<SettingsSectionContent>
+				{isPending ? (
+					<LoadingArea className="h-24" label="Loading policy history" />
+				) : revisions.length === 0 ? (
+					<Text as="p" tone="secondary">
+						No policy revisions saved yet.
+					</Text>
+				) : (
+					<div className="grid gap-2">
+						{revisions.map((rev, index) => {
+							const previous = revisions[index + 1]?.policy ?? null;
+							const diff = diffRunnerPolicies(previous, rev.policy);
+							const isCurrent = rev.revision === currentRevisionNumber;
+							return (
+								<Surface
+									key={rev.revision}
+									className="grid gap-2 rounded-lg border border-kumo-line p-3"
+								>
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<div className="flex flex-wrap items-center gap-2">
+											<Badge variant={isCurrent ? "primary" : "secondary"}>
+												Revision #{rev.revision}
+												{isCurrent ? " (current)" : ""}
+											</Badge>
+											<Text as="span" role="caption" tone="secondary">
+												<ClockCountdown
+													size={13}
+													className="mr-1 inline align-text-bottom"
+												/>
+												{absoluteTime(rev.updatedAt)} · {rev.updatedBy}
+											</Text>
+										</div>
+										{canEdit && !isCurrent && (
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={busy}
+												onClick={() => onRevert(rev)}
+											>
+												<ArrowCounterClockwise size={14} />
+												Revert to #{rev.revision}
+											</Button>
+										)}
+									</div>
+
+									{rev.reason && (
+										<Text as="p" role="body">
+											{rev.reason}
+										</Text>
+									)}
+
+									<Collapsible defaultOpen={index < 2}>
+										<CollapsibleDefaultTrigger>
+											{diff.length === 1
+												? "1 change"
+												: `${diff.length} changes`}
+										</CollapsibleDefaultTrigger>
+										<CollapsibleDefaultContent>
+											<ul className="mt-2 grid list-disc gap-1 pl-5">
+												{diff.map((line) => (
+													<li key={line}>
+														<Text as="span" role="caption" tone="secondary">
+															{line}
+														</Text>
+													</li>
+												))}
+											</ul>
+										</CollapsibleDefaultContent>
+									</Collapsible>
+								</Surface>
+							);
+						})}
+					</div>
+				)}
+			</SettingsSectionContent>
+		</SettingsSection>
+	);
+}

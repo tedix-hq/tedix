@@ -150,6 +150,28 @@ export const DispatcherSkipsSchema = z.object({
 });
 export type DispatcherSkips = z.infer<typeof DispatcherSkipsSchema>;
 
+export const ReportedProviderModelSchema = z.object({
+	id: z.string().trim().min(1).max(200),
+	label: z.string().trim().min(1).max(200).optional(),
+	efforts: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+});
+export type ReportedProviderModel = z.infer<typeof ReportedProviderModelSchema>;
+
+export const ReportedProviderStatusSchema = z.object({
+	id: z.string().trim().min(1).max(80),
+	name: z.string().trim().min(1).max(100),
+	connected: z.boolean(),
+	status: z.string().trim().min(1).max(80).optional(),
+	allowanceLeftPercent: z.number().min(0).max(100).nullable().optional(),
+	resetsAt: z.iso.datetime().nullable().optional(),
+	backoffUntil: z.iso.datetime().nullable().optional(),
+	backoffKind: z.enum(["budget", "auth", "preparation"]).nullable().optional(),
+	models: z.array(ReportedProviderModelSchema).max(100).optional(),
+});
+export type ReportedProviderStatus = z.infer<
+	typeof ReportedProviderStatusSchema
+>;
+
 export const SupervisorDutyHealthSchema = z.object({
 	id: z.string().trim().min(1).max(256),
 	kind: z.enum(["service", "task"]),
@@ -167,6 +189,7 @@ export const SupervisorDutyHealthSchema = z.object({
 	reliability: DispatcherReliabilitySchema.optional(),
 	idle: DispatcherIdleSchema.optional(),
 	skips: DispatcherSkipsSchema.optional(),
+	providers: z.array(ReportedProviderStatusSchema).max(32).optional(),
 });
 export type SupervisorDutyHealth = z.infer<typeof SupervisorDutyHealthSchema>;
 
