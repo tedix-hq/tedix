@@ -346,7 +346,10 @@ Other updates retain their existing shared-store path; they cannot use this key.
 Authenticated detail reads use the organization store for this request family.
 
 The first operation restores the request and its response/delivery history from
-a consistent shared snapshot, bounded to 100 responses. A local response CAS
+a consistent shared snapshot, bounded to 100 responses. A request whose history
+would exceed that bound leaves the pilot: the store drops its copy, detail reads
+page the shared history, and plain updates write to the shared store with the
+same `responseId` replay. A local response CAS
 records a pending mirror, then publishes through the shared response version
 and membership guards before returning success. The next operation recovers an
 interrupted mirror. Shared cancellation, expiry, or another response wins if it

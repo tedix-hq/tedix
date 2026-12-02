@@ -101,7 +101,12 @@ import {
 } from "../../schema/work-factory";
 import { prefixedColumns } from "../../utils/select";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import type { InteractionSnapshot } from "../durable-sqlite/organization-interaction-rpc";
+import {
+	isCoordinationReplay,
+	PILOT_HISTORY_LIMIT,
+	type CoordinationResponse,
+	type InteractionSnapshot,
+} from "../durable-sqlite/organization-interaction-rpc";
 import { policyPacks as d1PolicyPacks } from "../../schema/control-plane";
 import {
 	COORDINATION_TTL_DEFAULT_HOURS,
@@ -2359,12 +2364,16 @@ export async function restoreExpiredWorkInteraction(
 	return restored ?? null;
 }
 
-/** A single shared-store snapshot, including children, for owner-store adoption. */
+/**
+ * A single shared-store snapshot, including children, for owner-store adoption.
+ * Returns null when the history exceeds the pilot bound; that request stays on
+ * the shared store.
+ */
 export async function readWorkInteractionSnapshot(
 	db: DbQueryClient,
 	orgId: string,
 	interactionId: string,
-): Promise<InteractionSnapshot> {
+): Promise<InteractionSnapshot | null> {
 	const requests = coreTable(db, d1WorkInteractions);
 	const responses = coreTable(db, d1WorkInteractionResponses);
 	const deliveries = coreTable(db, d1WorkInteractionDeliveries);
@@ -2384,7 +2393,7 @@ export async function readWorkInteractionSnapshot(
 				),
 			)
 			.orderBy(responses.resolvedRequestVersion)
-			.limit(101),
+			.limit(PILOT_HISTORY_LIMIT + 1),
 		db
 			.select()
 			.from(deliveries)
@@ -2394,16 +2403,16 @@ export async function readWorkInteractionSnapshot(
 					eq(deliveries.interactionId, interactionId),
 				),
 			)
-			.limit(101),
+			.limit(PILOT_HISTORY_LIMIT + 1),
 	]);
 	const interaction = parents[0];
 	if (!interaction)
 		throw new WorkControlError("NOT_FOUND", "Interaction not found");
-	if (children.length > 100 || receipts.length > 100)
-		throw new WorkControlError(
-			"CONFLICT",
-			"Interaction history exceeds pilot limit",
-		);
+	if (
+		children.length > PILOT_HISTORY_LIMIT ||
+		receipts.length > PILOT_HISTORY_LIMIT
+	)
+		return null;
 	return {
 		interaction,
 		children: children.map((response) => ({
@@ -2468,6 +2477,64 @@ export async function mirrorCoordinationResponse(
 			updatedAt: response.respondedAt,
 		})
 		.onConflictDoNothing();
+}
+
+/**
+ * Shared-store write for a plain coordination update whose request is outside
+ * the organization store's bound. Keeps the pilot's response-ID replay.
+ */
+export async function respondPlainCoordinationUpdate(
+	db: DbQueryClient,
+	orgId: string,
+	input: CoordinationResponse,
+): Promise<{ response: WorkInteractionResponse; replayed: boolean }> {
+	const responses = coreTable(db, d1WorkInteractionResponses);
+	const replay = async () => {
+		const [prior] = await db
+			.select()
+			.from(responses)
+			.where(and(eq(responses.orgId, orgId), eq(responses.id, input.id)))
+			.limit(1);
+		if (prior && !isCoordinationReplay(prior, input))
+			throw new WorkControlError(
+				"CONFLICT",
+				"Response ID was already used for a different update",
+			);
+		return prior;
+	};
+	const prior = await replay();
+	if (prior) return { response: prior, replayed: true };
+	let response: WorkInteractionResponse;
+	try {
+		response = await respondToWorkInteraction(db, {
+			id: input.id,
+			orgId,
+			interactionId: input.interactionId,
+			expectedVersion: input.expectedVersion,
+			responder: { type: "user", id: input.responderId },
+			responseKind: "coordination_update",
+			body: input.body,
+			resolvesRequest: input.resolvesRequest,
+			metadata: { delivery: "none" },
+			now: input.now,
+		});
+	} catch (error) {
+		// A concurrent retry with the same ID may have won the version check.
+		const winner = await replay();
+		if (winner) return { response: winner, replayed: true };
+		throw error;
+	}
+	await db
+		.insert(coreTable(db, d1WorkInteractionDeliveries))
+		.values({
+			orgId,
+			interactionId: input.interactionId,
+			responseId: response.id,
+			deliveredAt: input.now,
+			updatedAt: input.now,
+		})
+		.onConflictDoNothing();
+	return { response, replayed: false };
 }
 
 export async function getWorkInteraction(

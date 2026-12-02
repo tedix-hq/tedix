@@ -21,6 +21,7 @@ import {
 import {
 	readWorkInteractionSnapshot,
 	cancelWorkInteraction,
+	respondPlainCoordinationUpdate,
 } from "@tedix/db/queries/work-items/interactions";
 
 const now = "2026-12-01T12:00:00.000Z";
@@ -77,6 +78,12 @@ function store(owner: string) {
 		env,
 		`org:${owner}`,
 	) as unknown as StoreStub & DurableObjectStub;
+}
+
+function present<T>(value: T | null | { outOfScope: true }): T {
+	if (value === null || (value as { outOfScope?: boolean }).outOfScope)
+		throw new Error("Expected an in-scope pilot result");
+	return value as T;
 }
 
 // Assert expected failures inside workerd so its RPC proxy does not report them
@@ -311,8 +318,8 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 		now,
 	};
 	const [saved, replay] = await Promise.all([
-		owner.pilotRespond(orgId, input),
-		owner.pilotRespond(orgId, input),
+		owner.pilotRespond(orgId, input).then(present),
+		owner.pilotRespond(orgId, input).then(present),
 	]);
 	expect([saved.replayed, replay.replayed].sort()).toEqual([false, true]);
 	expect(saved.response).toEqual(replay.response);
@@ -347,7 +354,7 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 			"pending",
 		);
 	});
-	const recovered = await owner.pilotRead(orgId, input.interactionId);
+	const recovered = present(await owner.pilotRead(orgId, input.interactionId));
 	expect(recovered.interaction.version).toBe(3);
 	expect(recovered.children.map((child) => child.response.id)).toEqual([
 		"live-response",
@@ -364,7 +371,7 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 		now,
 	});
 	expect(
-		(await owner.pilotRead(orgId, input.interactionId)).interaction,
+		present(await owner.pilotRead(orgId, input.interactionId)).interaction,
 	).toMatchObject({
 		status: "cancelled",
 		version: 4,
@@ -399,9 +406,9 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 		interactionId: "closing",
 		resolvesRequest: true,
 	};
-	const closed = await owner.pilotRespond(orgId, closing);
+	const closed = present(await owner.pilotRespond(orgId, closing));
 	expect(closed.request).toMatchObject({ status: "resolved", version: 2 });
-	expect((await owner.pilotRespond(orgId, closing)).response).toEqual(
+	expect(present(await owner.pilotRespond(orgId, closing)).response).toEqual(
 		closed.response,
 	);
 	// Crash after publication: history remains readable if the author later leaves.
@@ -414,11 +421,48 @@ test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors
 		"UPDATE organization_members SET status='deactivated'",
 	).run();
 	expect(
-		(await owner.pilotRead(orgId, "closing")).children[0]?.response,
+		present(await owner.pilotRead(orgId, "closing")).children[0]?.response,
 	).toEqual(closed.response);
 	await runInDurableObject(store(otherOrg), async (instance) => {
 		await expect(
 			(instance as unknown as StoreMethods).pilotRead(orgId, "live-request"),
 		).rejects.toThrow("organization mismatch");
+	});
+
+	// A history that outgrows the pilot bound stays readable and writable on
+	// the shared store, with the same response-ID replay.
+	await env.DB.prepare("UPDATE organization_members SET status='active'").run();
+	await db
+		.insert(workInteractions)
+		.values({ ...interaction, id: "long", projectId: null });
+	const update = (version: number) => ({
+		...input,
+		id: `long-${version}`,
+		interactionId: "long",
+		expectedVersion: version,
+	});
+	for (let version = 1; version < 100; version++)
+		await respondPlainCoordinationUpdate(db, orgId, update(version));
+	expect(present(await owner.pilotRespond(orgId, update(100))).replayed).toBe(
+		false,
+	);
+	expect(present(await owner.pilotRead(orgId, "long")).children).toHaveLength(
+		100,
+	);
+	await expect(owner.pilotRespond(orgId, update(101))).resolves.toEqual({
+		outOfScope: true,
+	});
+	const overflow = await respondPlainCoordinationUpdate(db, orgId, update(101));
+	expect(overflow.replayed).toBe(false);
+	await expect(
+		respondPlainCoordinationUpdate(db, orgId, {
+			...update(101),
+			now: "2026-12-01T12:05:00.000Z",
+		}),
+	).resolves.toEqual({ response: overflow.response, replayed: true });
+	await expect(owner.pilotRead(orgId, "long")).resolves.toBeNull();
+	await expect(owner.readInteraction(orgId, "long")).resolves.toBeNull();
+	await expect(owner.pilotRespond(orgId, update(101))).resolves.toEqual({
+		outOfScope: true,
 	});
 });

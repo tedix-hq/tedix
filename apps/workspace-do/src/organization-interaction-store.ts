@@ -17,6 +17,8 @@ import {
 } from "@tedix/db/queries/work-items/interactions";
 import {
 	isCoordinationPilotRequest,
+	isCoordinationReplay,
+	PILOT_HISTORY_LIMIT,
 	type InteractionSnapshot,
 	type CoordinationResponse,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
@@ -29,7 +31,6 @@ type StoreEnv = CoreStoreEnv & {
 	ORGANIZATION_INTERACTION_PILOT?: string;
 };
 
-const HISTORY_LIMIT = 100;
 const INDEX_PAGE_LIMIT = 50;
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS interactions (
@@ -76,13 +77,17 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return result.value;
 	}
 
-	/** Serialize adoption, local CAS and mirror recovery across RPC awaits. */
+	/**
+	 * Serialize adoption, local CAS and mirror recovery across RPC awaits.
+	 * Null means the history outgrew the pilot; read the shared store instead.
+	 */
 	pilotRead(orgId: string, interactionId: string) {
 		this.#requirePilot(orgId);
 		return this.#serialized(async () => {
 			const core = createCoreStore(this.env);
 			try {
-				await this.#synchronize(core.db, orgId, interactionId);
+				if (!(await this.#synchronize(core.db, orgId, interactionId)))
+					return null;
 				return this.readInteraction(orgId, interactionId)!;
 			} finally {
 				await core.close();
@@ -95,7 +100,11 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return this.#serialized(async () => {
 			const core = createCoreStore(this.env);
 			try {
-				await this.#synchronize(core.db, orgId, input.interactionId);
+				if (
+					!(await this.#synchronize(core.db, orgId, input.interactionId)) ||
+					this.#full(orgId, input)
+				)
+					return { outOfScope: true as const };
 				const result = this.ctx.storage.transactionSync(() => {
 					const result = this.respond(orgId, input);
 					if (!result.replayed)
@@ -106,10 +115,15 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 						);
 					return result;
 				});
-				await this.#synchronize(core.db, orgId, input.interactionId);
-				const current = this.readInteraction(orgId, input.interactionId)!;
+				const published = await this.#synchronize(
+					core.db,
+					orgId,
+					input.interactionId,
+				);
+				const current = this.readInteraction(orgId, input.interactionId);
 				if (
-					!current.children.some(
+					!published ||
+					!current?.children.some(
 						({ response }) => response.id === result.response.id,
 					)
 				)
@@ -123,9 +137,45 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		});
 	}
 
+	/** A new response would push this history past the pilot bound. */
+	#full(orgId: string, input: CoordinationResponse) {
+		const sql = this.#store(orgId);
+		const { count } = sql
+			.exec<{ count: number }>(
+				"SELECT count(*) AS count FROM responses WHERE interaction_id = ?",
+				input.interactionId,
+			)
+			.one();
+		return (
+			count >= PILOT_HISTORY_LIMIT &&
+			sql.exec("SELECT 1 FROM responses WHERE id = ?", input.id).toArray()
+				.length === 0
+		);
+	}
+
+	/** Drop a local copy whose shared history outgrew the pilot bound. */
+	#release(orgId: string, interactionId: string) {
+		const sql = this.#store(orgId);
+		this.ctx.storage.transactionSync(() => {
+			sql.exec(
+				"DELETE FROM pending_mirrors WHERE interaction_id = ?",
+				interactionId,
+			);
+			sql.exec("DELETE FROM responses WHERE interaction_id = ?", interactionId);
+			sql.exec("DELETE FROM interactions WHERE id = ?", interactionId);
+		});
+		return false;
+	}
+
+	/**
+	 * Returns false when the shared history exceeds the pilot bound. A pending
+	 * local response is then safe to drop: more than the bound's versions
+	 * already exist in the shared store, so its version slot is taken there.
+	 */
 	async #synchronize(db: DbQueryClient, orgId: string, interactionId: string) {
 		const sql = this.#store(orgId);
 		let shared = await readWorkInteractionSnapshot(db, orgId, interactionId);
+		if (!shared) return this.#release(orgId, interactionId);
 		if (!isCoordinationPilotRequest(shared.interaction))
 			throw new Error("Interaction is outside the pilot response scope");
 		const pending = sql
@@ -145,6 +195,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 				await mirrorCoordinationResponse(db, orgId, response);
 			} catch (error) {
 				shared = await readWorkInteractionSnapshot(db, orgId, interactionId);
+				if (!shared) return this.#release(orgId, interactionId);
 				// Discard only an unpublished response after a shared winner or a
 				// refused publication. Otherwise keep the pending row for recovery.
 				if (
@@ -155,6 +206,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 					throw error;
 			}
 			shared = await readWorkInteractionSnapshot(db, orgId, interactionId);
+			if (!shared) return this.#release(orgId, interactionId);
 		}
 		if (!isCoordinationPilotRequest(shared.interaction))
 			throw new Error("Interaction is outside the pilot response scope");
@@ -175,6 +227,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 				interactionId,
 			);
 		});
+		return true;
 	}
 
 	#store(orgId: string) {
@@ -273,7 +326,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			)
 		)
 			throw new Error("Interaction snapshot ownership or version mismatch");
-		if (snapshot.children.length > HISTORY_LIMIT)
+		if (snapshot.children.length > PILOT_HISTORY_LIMIT)
 			throw new Error("Interaction history exceeds pilot limit");
 
 		const children = [...snapshot.children].sort(
@@ -332,16 +385,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 				.toArray()[0];
 			if (prior) {
 				const replay = JSON.parse(prior.payload) as WorkInteractionResponse;
-				if (
-					replay.interactionId !== input.interactionId ||
-					replay.resolvedRequestVersion !== input.expectedVersion + 1 ||
-					replay.responderType !== "user" ||
-					replay.responderId !== input.responderId ||
-					replay.responseKind !== "coordination_update" ||
-					replay.metadata.delivery !== "none" ||
-					replay.body !== input.body ||
-					replay.resolvesRequest !== input.resolvesRequest
-				)
+				if (!isCoordinationReplay(replay, input))
 					throw new Error(
 						"Response ID was already used for a different update",
 					);
@@ -359,7 +403,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 					request.id,
 				)
 				.one();
-			if (count >= HISTORY_LIMIT)
+			if (count >= PILOT_HISTORY_LIMIT)
 				throw new Error("Interaction history exceeds pilot limit");
 
 			const version = request.version + 1;

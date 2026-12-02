@@ -857,6 +857,7 @@ describe("Work interaction canonical actor projections", () => {
 					orgId,
 					input.interactionId,
 				);
+				if (!snapshot) throw new Error("Expected an in-scope snapshot");
 				return { request: snapshot.interaction, response, replayed: false };
 			});
 		const read: OrganizationInteractionRuntime["organizationInteractionRead"] =
@@ -866,6 +867,7 @@ describe("Work interaction canonical actor projections", () => {
 					orgId,
 					id,
 				);
+				if (!snapshot) throw new Error("Expected an in-scope snapshot");
 				return {
 					...snapshot,
 					children: snapshot.children.map((child) => ({
@@ -917,6 +919,25 @@ describe("Work interaction canonical actor projections", () => {
 			(await target.get({ requestId: request.id })).responses.data[0]?.body,
 		).toBe("History served by organization store");
 		expect(read).toHaveBeenCalledWith(ORG_ID, request.id);
+
+		// A history past the pilot bound keeps using the shared store.
+		vi.mocked(respond).mockResolvedValueOnce({ outOfScope: true });
+		vi.mocked(read).mockResolvedValueOnce(null);
+		const overflow = {
+			...input,
+			expectedRequestVersion: 2,
+			responseId: "00000000-0000-4000-8000-000000000098",
+			body: "Still going",
+		};
+		expect((await target.respond(overflow)).response).toMatchObject({
+			id: overflow.responseId,
+			body: "Still going",
+		});
+		expect(
+			(await target.get({ requestId: request.id })).responses.data.map(
+				(row) => row.body,
+			),
+		).toEqual(["Ready", "Still going"]);
 	});
 
 	it("publishes saved answers only, suppressing coordination and denied writes", async () => {

@@ -85,6 +85,7 @@ import {
 	listWorkInteractionInbox,
 	listWorkInteractionInboxEnrichment,
 	listWorkInteractionResponses,
+	respondPlainCoordinationUpdate,
 	respondToWorkInteraction,
 	sweepSupersededSupportDraftInteractions,
 } from "@tedix/db/queries/work-items/interactions";
@@ -887,16 +888,17 @@ const respondProcedure = writeOs.respond.handler(async ({ input, context }) => {
 					ErrorCodes.BAD_REQUEST,
 					"The organization-store pilot requires a responseId; reuse it when retrying the same update",
 				);
+			const update = {
+				id: input.responseId,
+				interactionId: input.requestId,
+				expectedVersion: input.expectedRequestVersion,
+				responderId: responder.id,
+				body: input.body,
+				resolvesRequest: input.resolvesRequest,
+				now: new Date().toISOString(),
+			};
 			const result = await pilot
-				.organizationInteractionRespond(orgId, {
-					id: input.responseId,
-					interactionId: input.requestId,
-					expectedVersion: input.expectedRequestVersion,
-					responderId: responder.id,
-					body: input.body,
-					resolvesRequest: input.resolvesRequest,
-					now: new Date().toISOString(),
-				})
+				.organizationInteractionRespond(orgId, update)
 				.catch((error: unknown) => {
 					if (
 						error instanceof Error &&
@@ -905,9 +907,27 @@ const respondProcedure = writeOs.respond.handler(async ({ input, context }) => {
 						throw createError(ErrorCodes.CONFLICT, error.message);
 					throw error;
 				});
+			if (!result.outOfScope)
+				return {
+					request: requestOutput(result.request),
+					response: responseOutput(result.response),
+				};
+			// The history outgrew the organization store; keep the same replay
+			// contract on the shared store.
+			const shared = await respondPlainCoordinationUpdate(
+				context.db,
+				orgId,
+				update,
+			);
+			const request = await getWorkInteraction(context.db, {
+				orgId,
+				interactionId: input.requestId,
+			});
+			if (!request)
+				throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
 			return {
-				request: requestOutput(result.request),
-				response: responseOutput(result.response),
+				request: requestOutput(request),
+				response: responseOutput(shared.response),
 			};
 		}
 		if (input.responseId)
