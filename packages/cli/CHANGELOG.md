@@ -3,6 +3,15 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.5 (2026-12-02)
+
+### Patch Changes
+
+- The local agent store stays small. Sessions nobody opened or renewed for 12 hours are removed with their cached credentials, and renewing a credential no longer rewrites the shared store, so credential exchanges no longer wait behind other runners. To reopen a removed session, run `tedix agent start` with the same Agent-Session key.
+- Runner health reports include each thread-host provider's live status, remaining allowance, back-off and models, so Tedix OS can show them in Settings > Routing.
+- Runner results for Work that uses its title as the outcome settle correctly, and Claude Code runs can leave a question open for the owner without the Attempt expiring and starting again.
+- `tedix orgs` and login verification read organization memberships correctly through the Connect gateway.
+
 ## 0.42.4 (2026-12-02)
 
 ### Patch Changes
