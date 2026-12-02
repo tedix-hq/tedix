@@ -12,6 +12,10 @@ import {
 	verifyCmsDnsTarget,
 	verifyCmsDnsZoneApex,
 } from "./cms-custom-hostnames";
+import {
+	createOrganizationCustomHostname,
+	organizationHostnameProvider,
+} from "./organization-custom-hostnames";
 
 const env = {
 	CF_CMS_SAAS_ZONE_ID: "00000000000000000000000000000001",
@@ -186,10 +190,57 @@ describe("CMS domain DNS proof", () => {
 	});
 });
 
-it("checks an OS-specific TXT challenge and exact OS CNAME without accepting the CMS target", async () => {
+it("provisions OS hostnames with custom_origin_server and checks the configured CNAME target without accepting CMS targets", async () => {
+	const osEnv = {
+		CF_OS_SAAS_ZONE_ID: "00000000000000000000000000000001",
+		CF_OS_HOSTNAMES_TOKEN: "scoped-os-token",
+		CF_OS_SAAS_TARGET_DOMAIN: "domains.tedix.dev",
+		CF_OS_CUSTOM_ORIGIN: "os-origin.tedix.dev",
+	};
+	for (const invalid of [
+		{ ...osEnv, CF_OS_SAAS_TARGET_DOMAIN: "" },
+		{ ...osEnv, CF_OS_SAAS_TARGET_DOMAIN: "cms.tedix.dev" },
+		{ ...osEnv, CF_OS_SAAS_TARGET_DOMAIN: "alpha.cms.tedix.dev" },
+		{ ...osEnv, CF_OS_SAAS_TARGET_DOMAIN: "https://domains.tedix.dev" },
+		{ ...osEnv, CF_OS_CUSTOM_ORIGIN: "" },
+		{ ...osEnv, CF_OS_CUSTOM_ORIGIN: "cms.tedix.dev" },
+		{ ...osEnv, CF_OS_CUSTOM_ORIGIN: "192.0.2.1" },
+		{ ...osEnv, CF_OS_CUSTOM_ORIGIN: "configured-via-private-overlay" },
+	]) {
+		expect(() => organizationHostnameProvider(invalid)).toThrow(
+			/not configured/,
+		);
+	}
+	const provider = organizationHostnameProvider(osEnv);
+	expect(provider).toMatchObject({
+		targetDomain: "domains.tedix.dev",
+		customOriginServer: "os-origin.tedix.dev",
+	});
+
 	const token = "a".repeat(64);
 	const fetchMock = vi
 		.fn()
+		.mockResolvedValueOnce(
+			Response.json({
+				success: true,
+				result: {
+					id: "provider-os",
+					hostname: "share.example.com",
+					status: "pending",
+					custom_origin_server: "os-origin.tedix.dev",
+				},
+			}),
+		)
+		.mockResolvedValueOnce(
+			Response.json({
+				success: true,
+				result: {
+					id: "provider-os",
+					hostname: "share.example.com",
+					status: "pending",
+				},
+			}),
+		)
 		.mockResolvedValueOnce(
 			Response.json({
 				Status: 0,
@@ -206,7 +257,7 @@ it("checks an OS-specific TXT challenge and exact OS CNAME without accepting the
 			Response.json({
 				Status: 0,
 				Answer: [
-					{ name: "share.example.com.", type: 5, data: "os.tedix.dev." },
+					{ name: "share.example.com.", type: 5, data: "domains.tedix.dev." },
 				],
 			}),
 		)
@@ -219,6 +270,21 @@ it("checks an OS-specific TXT challenge and exact OS CNAME without accepting the
 			}),
 		);
 	vi.stubGlobal("fetch", fetchMock);
+	await expect(
+		createOrganizationCustomHostname(provider, "share.example.com"),
+	).resolves.toMatchObject({
+		id: "provider-os",
+		custom_origin_server: "os-origin.tedix.dev",
+	});
+	const createCall = fetchMock.mock.calls[0] as [string, RequestInit];
+	expect(JSON.parse(String(createCall[1].body))).toEqual({
+		hostname: "share.example.com",
+		custom_origin_server: "os-origin.tedix.dev",
+		ssl: { method: "txt", type: "dv" },
+	});
+	await expect(
+		createOrganizationCustomHostname(provider, "share.example.com"),
+	).rejects.toThrow(/invalid identity/);
 	expect(
 		await verifyCmsDnsChallenge(
 			"share.example.com",
@@ -227,9 +293,12 @@ it("checks an OS-specific TXT challenge and exact OS CNAME without accepting the
 		),
 	).toBe(true);
 	expect(
-		await verifyCmsDnsTarget("share.example.com", "os.tedix.dev", "os"),
+		await verifyCmsDnsTarget("share.example.com", "domains.tedix.dev", "os"),
 	).toBe(true);
 	expect(
-		await verifyCmsDnsTarget("share.example.com", "os.tedix.dev", "os"),
+		await verifyCmsDnsTarget("share.example.com", "domains.tedix.dev", "os"),
 	).toBe(false);
+	await expect(
+		verifyCmsDnsTarget("share.example.com", "cms.tedix.dev", "os"),
+	).rejects.toThrow(/Invalid CMS SaaS target/);
 });

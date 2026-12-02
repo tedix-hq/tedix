@@ -31,7 +31,7 @@ try {
 				status: "pending",
 				txtName: "_tedix-os.share.example.com",
 				txtValue: "a".repeat(64),
-				cnameTarget: "os.tedix.dev",
+				cnameTarget: "domains.tedix.dev",
 				expiresAt: "2027-01-01T00:00:00.000Z",
 				validationRecords: [],
 			};
@@ -68,6 +68,9 @@ try {
 		.fill("share.example.com");
 	await app.getByRole("button", { name: "Add domain", exact: true }).click();
 	await app.getByText("_tedix-os.share.example.com", { exact: true }).waitFor();
+	await app
+		.getByText("share.example.com → domains.tedix.dev", { exact: true })
+		.waitFor();
 	await app.getByRole("button", { name: "Verify domain" }).click();
 	await app
 		.getByText(

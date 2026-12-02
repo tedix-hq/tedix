@@ -23,7 +23,6 @@ import {
 	createCmsDomainVerificationToken,
 	verifyCmsDnsChallenge,
 	verifyCmsDnsTarget,
-	createCmsCustomHostname,
 	findCmsCustomHostname,
 	getCmsCustomHostname,
 	deleteCmsCustomHostname,
@@ -31,6 +30,7 @@ import {
 	type CmsCustomHostname,
 } from "../../services/cms-custom-hostnames";
 import {
+	createOrganizationCustomHostname,
 	organizationDomainVerificationName,
 	organizationHostnameProvider,
 	type OrganizationCustomHostnameEnv,
@@ -79,7 +79,11 @@ function providerEnv(context: BaseContext) {
 	}
 }
 type Claim = NonNullable<Awaited<ReturnType<typeof getOrganizationDomain>>>;
-function status(claim: Claim, provider?: CmsCustomHostname | null) {
+function status(
+	claim: Claim,
+	cnameTarget: string,
+	provider?: CmsCustomHostname | null,
+) {
 	const validationRecords: Array<{
 		type: "TXT" | "CNAME";
 		name: string;
@@ -114,16 +118,21 @@ function status(claim: Claim, provider?: CmsCustomHostname | null) {
 		status: claim.status as "pending" | "provisioning" | "active" | "removing",
 		txtName: organizationDomainVerificationName(claim.hostname),
 		txtValue: claim.verificationToken,
-		cnameTarget: "os.tedix.dev",
+		cnameTarget,
 		expiresAt: claim.expiresAt,
 		validationRecords,
 	};
 }
-function assertProvider(claim: Claim, provider: CmsCustomHostname) {
+function assertProvider(
+	claim: Claim,
+	provider: CmsCustomHostname,
+	customOriginServer: string,
+) {
 	if (
 		provider.hostname.toLowerCase() !== claim.hostname ||
 		(claim.providerHostnameId !== null &&
-			provider.id !== claim.providerHostnameId)
+			provider.id !== claim.providerHostnameId) ||
+		provider.custom_origin_server?.toLowerCase() !== customOriginServer
 	)
 		throw baseErrorConstructors.CONFLICT({
 			message: "Provider hostname belongs to another claim",
@@ -138,26 +147,24 @@ export const getCustomDomain = authed.getCustomDomain
 			organizationId,
 		);
 		if (!claim) return null;
+		const env = providerEnv(context);
 		let provider: CmsCustomHostname | null = null;
 		if (claim.providerHostnameId) {
 			try {
-				provider = await getCmsCustomHostname(
-					providerEnv(context),
-					claim.providerHostnameId,
-				);
+				provider = await getCmsCustomHostname(env, claim.providerHostnameId);
 			} catch {
 				// Keep removal available when the provider cannot be reached.
-				return status(claim);
+				return status(claim, env.targetDomain);
 			}
 		}
-		if (provider) assertProvider(claim, provider);
-		return status(claim, provider);
+		if (provider) assertProvider(claim, provider, env.customOriginServer);
+		return status(claim, env.targetDomain, provider);
 	});
 export const beginCustomDomain = authed.beginCustomDomain
 	.use(AUTHZ.settingsWrite)
 	.handler(async ({ input, context }) => {
 		const organizationId = await owner(context);
-		providerEnv(context);
+		const env = providerEnv(context);
 		let hostname: string;
 		try {
 			hostname = assertCustomHostname(input.hostname.trim());
@@ -178,7 +185,7 @@ export const beginCustomDomain = authed.beginCustomDomain
 				message:
 					"Remove the existing domain first, or choose an available hostname. OS must be enabled for this organization.",
 			});
-		return status(claim);
+		return status(claim, env.targetDomain);
 	});
 export const verifyCustomDomain = authed.verifyCustomDomain
 	.use(AUTHZ.settingsWrite)
@@ -220,17 +227,17 @@ export const verifyCustomDomain = authed.verifyCustomDomain
 					message:
 						"Provider hostname is missing. Remove this domain and add it again.",
 				});
-			if (provider) assertProvider(claim, provider);
+			if (provider) assertProvider(claim, provider, env.customOriginServer);
 			else {
 				createRequested = true;
-				provider = await createCmsCustomHostname(env, claim.hostname);
+				provider = await createOrganizationCustomHostname(env, claim.hostname);
 			}
-			assertProvider(claim, provider);
+			assertProvider(claim, provider, env.customOriginServer);
 			providerId = provider.id;
 			active =
 				claim.expiresAt > new Date().toISOString() &&
 				isCmsCustomHostnameReady(provider) &&
-				(await verifyCmsDnsTarget(claim.hostname, "os.tedix.dev", "os"));
+				(await verifyCmsDnsTarget(claim.hostname, env.targetDomain, "os"));
 		} catch (error) {
 			// A timed-out create may have allocated a provider hostname. Keep the
 			// reservation locked until a verified retry recovers its exact ID.
@@ -255,7 +262,7 @@ export const verifyCustomDomain = authed.verifyCustomDomain
 			throw baseErrorConstructors.CONFLICT({
 				message: "Domain changed during verification. Reload Settings.",
 			});
-		return status(saved, provider);
+		return status(saved, env.targetDomain, provider);
 	});
 export const removeCustomDomain = authed.removeCustomDomain
 	.use(AUTHZ.settingsWrite)
@@ -279,7 +286,7 @@ export const removeCustomDomain = authed.removeCustomDomain
 				? await getCmsCustomHostname(env, claim.providerHostnameId)
 				: null;
 		if (provider && env) {
-			assertProvider(claim, provider);
+			assertProvider(claim, provider, env.customOriginServer);
 			await deleteCmsCustomHostname(env, provider.id, claim.hostname);
 		}
 		if (!(await deleteOrganizationDomain(db, organizationId, claim.id)))

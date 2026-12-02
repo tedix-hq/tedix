@@ -57,7 +57,8 @@ function context(
 			ENVIRONMENT: "test",
 			CF_OS_SAAS_ZONE_ID: "a".repeat(32),
 			CF_OS_HOSTNAMES_TOKEN: "test-token",
-			CF_OS_SAAS_TARGET_DOMAIN: "os.tedix.dev",
+			CF_OS_SAAS_TARGET_DOMAIN: "domains.tedix.dev",
+			CF_OS_CUSTOM_ORIGIN: "os-origin.tedix.dev",
 		},
 		headers: new Headers(),
 		url: new URL("https://api.example/rpc/organizations"),
@@ -92,17 +93,18 @@ beforeEach(() => {
 	mocks.challenge.mockResolvedValue(true);
 	mocks.target.mockResolvedValue(true);
 	mocks.find.mockResolvedValue(null);
-	mocks.create.mockImplementation(async (_env, hostname) => ({
+	mocks.create.mockImplementation(async (_env, hostname, options) => ({
 		id: "provider-a",
 		hostname,
 		status: "active",
+		custom_origin_server: options?.customOriginServer,
 		ssl: { status: "active" },
 	}));
 });
 afterEach(() => sqlite.close());
 
 describe("owner organization domains", () => {
-	it("requires TXT proof before provider provisioning, and both active hostname and certificate", async () => {
+	it("requires TXT proof before provider provisioning, passes custom origin, and checks active hostname, certificate and CNAME target", async () => {
 		const api = client();
 		const claim = await api.beginCustomDomain({
 			hostname: "Share.Example.com.",
@@ -125,22 +127,31 @@ describe("owner organization domains", () => {
 			hostname: "share.example.com",
 			status: "pending",
 			txtName: "_tedix-os.share.example.com",
-			cnameTarget: "os.tedix.dev",
+			cnameTarget: "domains.tedix.dev",
 		});
 		mocks.challenge.mockResolvedValueOnce(false);
 		await expect(
 			api.verifyCustomDomain({ claimId: claim.claimId }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(mocks.create).not.toHaveBeenCalled();
-		mocks.create.mockImplementationOnce(async (_env, hostname) => ({
+		mocks.create.mockImplementationOnce(async (_env, hostname, options) => ({
 			id: "provider-a",
 			hostname,
 			status: "active",
+			custom_origin_server: options?.customOriginServer,
 			ssl: { status: "pending" },
 		}));
 		expect(
 			await api.verifyCustomDomain({ claimId: claim.claimId }),
-		).toMatchObject({ status: "pending" });
+		).toMatchObject({
+			status: "pending",
+			cnameTarget: "domains.tedix.dev",
+		});
+		expect(mocks.create).toHaveBeenCalledWith(
+			expect.objectContaining({ CF_CMS_SAAS_ZONE_ID: "a".repeat(32) }),
+			"share.example.com",
+			{ customOriginServer: "os-origin.tedix.dev" },
+		);
 		expect(
 			await resolveOrganizationHostname(context().db, claim.hostname),
 		).toBeNull();
@@ -148,11 +159,20 @@ describe("owner organization domains", () => {
 			id: "provider-a",
 			hostname: claim.hostname,
 			status: "active",
+			custom_origin_server: "os-origin.tedix.dev",
 			ssl: { status: "active" },
 		});
 		expect(
 			await api.verifyCustomDomain({ claimId: claim.claimId }),
-		).toMatchObject({ status: "active" });
+		).toMatchObject({
+			status: "active",
+			cnameTarget: "domains.tedix.dev",
+		});
+		expect(mocks.target).toHaveBeenCalledWith(
+			"share.example.com",
+			"domains.tedix.dev",
+			"os",
+		);
 		expect(
 			await resolveOrganizationHostname(context().db, claim.hostname),
 		).toMatchObject({ organizationId: "org-a" });
@@ -171,7 +191,11 @@ describe("owner organization domains", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.create).not.toHaveBeenCalled();
 		await api.verifyCustomDomain({ claimId: claim.claimId });
-		mocks.get.mockResolvedValue({ id: "provider-a", hostname: claim.hostname });
+		mocks.get.mockResolvedValue({
+			id: "provider-a",
+			hostname: claim.hostname,
+			custom_origin_server: "os-origin.tedix.dev",
+		});
 		await expect(
 			api.removeCustomDomain({ claimId: claim.claimId }),
 		).resolves.toEqual({ success: true });
@@ -188,11 +212,33 @@ describe("owner organization domains", () => {
 			await other.beginCustomDomain({ hostname: claim.hostname }),
 		).toMatchObject({ status: "pending" });
 	});
-	it("fails closed on provider identity mismatch, cleanup errors and DNS target mismatch", async () => {
+	it("fails closed on provider identity or custom-origin mismatch, missing custom origin config, cleanup errors and DNS target mismatch", async () => {
+		await expect(
+			client(
+				context("org-a", {
+					env: {
+						ENVIRONMENT: "test",
+						CF_OS_SAAS_ZONE_ID: "a".repeat(32),
+						CF_OS_HOSTNAMES_TOKEN: "test-token",
+						CF_OS_SAAS_TARGET_DOMAIN: "domains.tedix.dev",
+					},
+				} as unknown as Partial<BaseContext>),
+			).beginCustomDomain({ hostname: "share.example.com" }),
+		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
 		const api = client();
 		const claim = await api.beginCustomDomain({
 			hostname: "share.example.com",
 		});
+		// A CMS hostname in the shared SaaS zone (no custom_origin_server) must not be adopted.
+		mocks.find.mockResolvedValueOnce({
+			id: "cms-provider",
+			hostname: claim.hostname,
+			status: "active",
+			ssl: { status: "active" },
+		});
+		await expect(
+			api.verifyCustomDomain({ claimId: claim.claimId }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		mocks.target.mockResolvedValueOnce(false);
 		expect(
 			await api.verifyCustomDomain({ claimId: claim.claimId }),
@@ -201,6 +247,7 @@ describe("owner organization domains", () => {
 			id: "other-provider",
 			hostname: claim.hostname,
 			status: "active",
+			custom_origin_server: "os-origin.tedix.dev",
 			ssl: { status: "active" },
 		});
 		await expect(
@@ -267,6 +314,7 @@ it("retains a timed-out provider reservation until verified recovery, and retrie
 		id: "provider-a",
 		hostname: claim.hostname,
 		status: "active",
+		custom_origin_server: "os-origin.tedix.dev",
 		ssl: { status: "active" },
 	};
 	mocks.find.mockResolvedValueOnce(provider);
@@ -294,6 +342,7 @@ it("keeps removal available during provider outages and does not recreate a miss
 	expect(await api.getCustomDomain({})).toMatchObject({
 		claimId: claim.claimId,
 		status: "active",
+		cnameTarget: "domains.tedix.dev",
 	});
 	mocks.get.mockResolvedValue(null);
 	await expect(

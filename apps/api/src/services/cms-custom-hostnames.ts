@@ -11,6 +11,7 @@ export interface CmsCustomHostname {
 	id: string;
 	hostname: string;
 	status: string;
+	custom_origin_server?: string;
 	ssl?: {
 		status?: string;
 		method?: string;
@@ -39,6 +40,17 @@ interface CfResponse<T> {
 	errors?: Array<{ code?: number; message?: string }>;
 }
 
+const DNS_HOSTNAME_PATTERN =
+	/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
+
+function isValidDnsHostname(normalized: string): boolean {
+	return (
+		normalized.length <= 253 &&
+		normalized.split(".").every((label) => label.length <= 63) &&
+		DNS_HOSTNAME_PATTERN.test(normalized)
+	);
+}
+
 /** Tedix-owned domains use platform routing, never a customer domain claim. */
 export function isPlatformHostname(hostname: string): boolean {
 	const normalized = hostname.toLowerCase().replace(/\.$/, "");
@@ -47,17 +59,25 @@ export function isPlatformHostname(hostname: string): boolean {
 	);
 }
 
+function isCmsSaasHostname(hostname: string): boolean {
+	const normalized = hostname.toLowerCase().replace(/\.$/, "");
+	return (
+		normalized === "cms.tedix.dev" || normalized.endsWith(".cms.tedix.dev")
+	);
+}
+
 export function assertCustomHostname(hostname: string): string {
 	const normalized = hostname.toLowerCase().replace(/\.$/, "");
-	if (
-		normalized.length > 253 ||
-		normalized.split(".").some((label) => label.length > 63) ||
-		!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(
-			normalized,
-		) ||
-		isPlatformHostname(normalized)
-	)
+	if (!isValidDnsHostname(normalized) || isPlatformHostname(normalized))
 		throw new Error("Invalid CMS custom hostname");
+	return normalized;
+}
+
+/** Configured OS CNAME targets and custom origins may be Tedix subdomains, never CMS targets. */
+export function assertOsHostname(hostname: string): string {
+	const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
+	if (!isValidDnsHostname(normalized) || isCmsSaasHostname(normalized))
+		throw new Error("Invalid OS custom hostname configuration");
 	return normalized;
 }
 
@@ -127,15 +147,26 @@ export function cmsDomainVerificationName(hostname: string): string {
 export async function createCmsCustomHostname(
 	env: CmsCustomHostnameEnv,
 	hostname: string,
+	options: { customOriginServer?: string } = {},
 ): Promise<CmsCustomHostname> {
 	const exact = assertCustomHostname(hostname);
+	const customOrigin =
+		options.customOriginServer !== undefined
+			? assertOsHostname(options.customOriginServer)
+			: undefined;
 	const result = await request<CmsCustomHostname>(env, "POST", "", {
 		body: {
 			hostname: exact,
+			...(customOrigin ? { custom_origin_server: customOrigin } : {}),
 			ssl: { method: "txt", type: "dv" },
 		},
 	});
-	if (!result?.id || result.hostname.toLowerCase() !== exact)
+	if (
+		!result?.id ||
+		result.hostname.toLowerCase() !== exact ||
+		(customOrigin !== undefined &&
+			result.custom_origin_server?.toLowerCase() !== customOrigin)
+	)
 		throw new Error(
 			"CMS custom hostname provider returned an invalid identity",
 		);
@@ -240,7 +271,7 @@ export async function verifyCmsDnsTarget(
 	if (
 		!(surface === "cms"
 			? /^[a-z0-9]+(?:-[a-z0-9]+)*\.cms\.tedix\.dev$/.test(target)
-			: target === "os.tedix.dev")
+			: isValidDnsHostname(target) && !isCmsSaasHostname(target))
 	)
 		throw new Error("Invalid CMS SaaS target");
 	const records = await dnsRecords(normalized, "CNAME");
