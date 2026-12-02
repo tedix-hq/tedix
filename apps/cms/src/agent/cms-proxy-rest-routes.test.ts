@@ -2561,3 +2561,90 @@ describe("menu_set_items", () => {
 		expect(await requests[0]?.json()).toEqual({ items });
 	});
 });
+
+describe("redirect rules and 404 log REST proxy routes", () => {
+	it("calls the native redirect and 404 endpoints with only the supplied fields", async () => {
+		const requests: Array<{ method: string; path: string; body: unknown }> = [];
+		const ctx: CmsProxyContext = {
+			...baseContext,
+			serviceApiKey: "ec_pat_secret",
+			cmsDispatch: {
+				fetch: async (request: Request) => {
+					const url = new URL(request.url);
+					requests.push({
+						method: request.method,
+						path: `${url.pathname}${url.search}`,
+						body: request.body ? await request.json() : undefined,
+					});
+					return Response.json({ success: true, data: { items: [] } });
+				},
+			} as Fetcher,
+		};
+
+		for (const [tool, args] of [
+			["list_redirects", { enabled: false, limit: 5 }],
+			["create_redirect", { source: "/old", type: 410 }],
+			["update_redirect", { id: "r/1", destination: "/new" }],
+			["delete_redirect", { id: "r/1" }],
+			["list_404_log", { search: "blog", cursor: "c1" }],
+			["get_404_summary", { limit: 10 }],
+		] as const) {
+			expect((await callCmsRest(ctx, tool, args)).isError).toBeUndefined();
+		}
+
+		expect(requests).toEqual([
+			{
+				method: "GET",
+				path: "/_emdash/api/redirects?enabled=false&limit=5",
+				body: undefined,
+			},
+			{
+				method: "POST",
+				path: "/_emdash/api/redirects",
+				body: { source: "/old", type: 410 },
+			},
+			{
+				method: "PUT",
+				path: "/_emdash/api/redirects/r%2F1",
+				body: { destination: "/new" },
+			},
+			{
+				method: "DELETE",
+				path: "/_emdash/api/redirects/r%2F1",
+				body: undefined,
+			},
+			{
+				method: "GET",
+				path: "/_emdash/api/redirects/404s?search=blog&cursor=c1",
+				body: undefined,
+			},
+			{
+				method: "GET",
+				path: "/_emdash/api/redirects/404s/summary?limit=10",
+				body: undefined,
+			},
+		]);
+	});
+
+	it("requires a destination for 3xx rules but not for 410", () => {
+		const tools = new Map<
+			string,
+			{ inputSchema: { safeParse(value: unknown): { success: boolean } } }
+		>();
+		registerCmsProxyTools(
+			{
+				registerTool: (name: string, definition: any) =>
+					tools.set(name, definition),
+			} as any,
+			baseContext,
+		);
+		const create = tools.get("create_redirect")!.inputSchema;
+		expect(create.safeParse({ source: "/old" }).success).toBe(false);
+		expect(create.safeParse({ source: "/old", type: 308 }).success).toBe(false);
+		expect(
+			create.safeParse({ source: "/old", destination: "/new" }).success,
+		).toBe(true);
+		expect(create.safeParse({ source: "/old", type: 410 }).success).toBe(true);
+		expect(create.safeParse({ source: "/old", type: 303 }).success).toBe(false);
+	});
+});

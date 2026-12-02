@@ -33,7 +33,7 @@ it("preserves the ordered CMS proxy tool contracts", () => {
 		internalAuthToken: undefined,
 		environment: "production",
 	});
-	expect(tools).toHaveLength(136);
+	expect(tools).toHaveLength(143);
 	expect(tools).toEqual(expected);
 });
 

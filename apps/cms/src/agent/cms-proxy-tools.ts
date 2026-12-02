@@ -568,6 +568,77 @@ const CMS_PROXY_TOOL_SPECS: readonly ProxyToolSpec[] = [
 			}),
 	},
 	{
+		name: "list_redirects",
+		kind: "proxy",
+		title: "List Redirect Rules",
+		description:
+			"List the site's Emdash redirect rules with hit counts, filters and pagination. loopRedirectIds names rules that form a redirect loop. Requires Emdash editor access.",
+		input: CMS_PROXY_TOOL_SCHEMAS.list_redirects.input,
+		output: CMS_PROXY_TOOL_SCHEMAS.list_redirects.output,
+		annotations: { readOnlyHint: true },
+	},
+	{
+		name: "get_redirect",
+		kind: "proxy",
+		title: "Get Redirect Rule",
+		description: "Read one Emdash redirect rule by ID.",
+		input: CMS_PROXY_TOOL_SCHEMAS.get_redirect.input,
+		output: CMS_PROXY_TOOL_SCHEMAS.get_redirect.output,
+		annotations: { readOnlyHint: true },
+	},
+	{
+		name: "create_redirect",
+		kind: "proxy",
+		title: "Create Redirect Rule",
+		description:
+			"Add an Emdash redirect rule that the live site applies before rendering: 301/302/307/308 send visitors to destination; 410/451 answer with that status. Takes effect without a theme deploy. Requires Emdash admin access.",
+		input: CMS_PROXY_TOOL_SCHEMAS.create_redirect.input,
+		output: CMS_PROXY_TOOL_SCHEMAS.create_redirect.output,
+		annotations: { destructiveHint: true },
+		policy: { riskTier: "high_impact_write", blastRadius: "tenant" },
+	},
+	{
+		name: "update_redirect",
+		kind: "proxy",
+		title: "Update Redirect Rule",
+		description:
+			"Change an Emdash redirect rule's source, destination, status, group or enabled flag. Send only the fields to change. Requires Emdash admin access.",
+		input: CMS_PROXY_TOOL_SCHEMAS.update_redirect.input,
+		output: CMS_PROXY_TOOL_SCHEMAS.update_redirect.output,
+		annotations: { destructiveHint: true, idempotentHint: true },
+		policy: { riskTier: "high_impact_write", blastRadius: "tenant" },
+	},
+	{
+		name: "delete_redirect",
+		kind: "proxy",
+		title: "Delete Redirect Rule",
+		description:
+			"Remove an Emdash redirect rule; its source path then renders normally or returns 404. Requires Emdash admin access.",
+		input: CMS_PROXY_TOOL_SCHEMAS.delete_redirect.input,
+		annotations: { destructiveHint: true },
+		policy: { riskTier: "high_impact_write", blastRadius: "tenant" },
+	},
+	{
+		name: "list_404_log",
+		kind: "proxy",
+		title: "List 404 Log",
+		description:
+			"List recent requests the live site answered with 404, newest first, with referrer and user agent. Requires Emdash editor access.",
+		input: CMS_PROXY_TOOL_SCHEMAS.list_404_log.input,
+		output: CMS_PROXY_TOOL_SCHEMAS.list_404_log.output,
+		annotations: { readOnlyHint: true },
+	},
+	{
+		name: "get_404_summary",
+		kind: "proxy",
+		title: "Get 404 Summary",
+		description:
+			"Group the 404 log by path with hit count, last seen time and top referrer, most frequent first. Use it to choose which paths need redirect rules.",
+		input: CMS_PROXY_TOOL_SCHEMAS.get_404_summary.input,
+		output: CMS_PROXY_TOOL_SCHEMAS.get_404_summary.output,
+		annotations: { readOnlyHint: true },
+	},
+	{
 		name: "schema_list_collections",
 		kind: "proxy",
 		title: "List Collections",

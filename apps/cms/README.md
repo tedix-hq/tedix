@@ -45,6 +45,12 @@ Exposed via `buildSiteBuilderMcpServer` (`src/agent/tools.ts`), grouped by area:
   Preserve existing block keys and versions; omit keys for new blocks. Page
   changes remain drafts until `content_publish`; changing a library section
   does not change copies already inserted in pages.
+- **Redirects and 404 log** — `list_redirects`, `get_redirect`,
+  `create_redirect`, `update_redirect`, and `delete_redirect` manage Emdash
+  redirect rules (301/302/307/308, or 410/451 with no destination). The live
+  site applies them without a theme deploy. `list_404_log` and
+  `get_404_summary` read the paths visitors missed. Reads need Emdash editor
+  access; rule changes need Emdash admin access.
 - **Theme files** — list/read/write/delete theme files, batch-write multiple
   files. Marketing themes can supply `src/components/public-files/llms.txt`
   for an authored discovery overview. An absent or blank file keeps the native
