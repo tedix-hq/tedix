@@ -30,6 +30,7 @@ import {
 	notExists,
 	or,
 	sql,
+	type SQL,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -49,7 +50,10 @@ import {
 	workAttempts as d1WorkAttempts,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { workBudgetReservations as d1WorkBudgetReservations } from "../../schema/work-factory";
+import {
+	workBudgetReservations as d1WorkBudgetReservations,
+	workInteractions as d1WorkInteractions,
+} from "../../schema/work-factory";
 import { personalWorkFeedPredicate } from "./personal-feed";
 
 /**
@@ -273,9 +277,14 @@ export interface WorkAttemptOutcomeSummaryRow {
 	personAsks: number;
 }
 
-export interface WorkAttemptOutcomeSummary {
+export interface WorkAttemptOutcomeSummary<Row = WorkAttemptOutcomeSummaryRow> {
 	observedAt: string;
-	rows: WorkAttemptOutcomeSummaryRow[];
+	rows: Row[];
+}
+
+export interface WorkAttemptOutcomeReportRow extends WorkAttemptOutcomeSummaryRow {
+	personWaitSamples: number;
+	averagePersonWaitSeconds: number | null;
 }
 
 /**
@@ -307,11 +316,13 @@ export async function summarizeWorkAttemptOutcomes(
 		/** Weight of Attempts finished before `recentSince`. Default 0.5. */
 		olderWeight?: number;
 		limit?: number;
+		includeReportMetrics?: boolean;
 	},
-): Promise<WorkAttemptOutcomeSummary> {
+): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
+	const interactions = coreTable(db, d1WorkInteractions);
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
 	const reportedCostMicros = sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
 	const headroom = jsonRead(
@@ -345,6 +356,31 @@ export async function summarizeWorkAttemptOutcomes(
 				),
 			),
 		);
+	// Assign a request to the Attempt in progress when it was created. Its
+	// resolution may come later, including after a waiting Attempt settles.
+	const waitSeconds = sql`${unixTime(db, interactions.resolvedAt)} - ${unixTime(db, interactions.createdAt)}`;
+	const personRequests = (aggregate: SQL) =>
+		db.select({ value: aggregate }).from(interactions).where(sql`
+				${interactions.orgId} = ${outcomes.orgId}
+				and ${interactions.workItemId} = ${outcomes.workItemId}
+				and ${interactions.targetType} = 'user'
+				and ${interactions.kind} in ('question', 'input', 'handoff')
+				and ${interactions.status} = 'resolved'
+				and ${interactions.resolvedAt} >= ${interactions.createdAt}
+				and ${interactions.createdAt} >= ${outcomes.startedAt}
+				and ${interactions.createdAt} < ${outcomes.finishedAt}
+			`);
+	const reportMetrics = params.includeReportMetrics
+		? {
+				personWaitSamples: sql<number>`sum((${personRequests(sql`count(*)`)}))`
+					.mapWith(Number)
+					.as("g_report_person_samples"),
+				personWaitSeconds:
+					sql<number>`coalesce(sum((${personRequests(sql`sum(${waitSeconds})`)})), 0)`
+						.mapWith(Number)
+						.as("g_report_person_seconds"),
+			}
+		: undefined;
 	const rows = await db
 		.select({
 			workKind: outcomes.workKind,
@@ -441,6 +477,7 @@ export async function summarizeWorkAttemptOutcomes(
 			distinctItems: sql<number>`count(distinct ${outcomes.workItemId})`
 				.mapWith(Number)
 				.as("g_distinct_items"),
+			...reportMetrics,
 		})
 		.from(outcomes)
 		.where(
@@ -521,11 +558,16 @@ export async function summarizeWorkAttemptOutcomes(
 				successRounds,
 				personAskItems,
 				distinctItems,
+				personWaitSeconds,
 				...row
 			}) => ({
 				...row,
 				roundsPerSuccess: row.succeeded ? successRounds / row.succeeded : null,
 				personAsks: distinctItems ? personAskItems / distinctItems : 0,
+				personWaitSamples: row.personWaitSamples ?? 0,
+				averagePersonWaitSeconds: row.personWaitSamples
+					? (personWaitSeconds ?? 0) / row.personWaitSamples
+					: null,
 				successRate: row.succeeded / row.attempts,
 				landedRate: (row.succeeded + row.landedUnverified) / row.attempts,
 				reworkRate: row.reworked / row.attempts,

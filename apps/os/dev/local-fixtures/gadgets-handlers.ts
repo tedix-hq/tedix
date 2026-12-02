@@ -7,6 +7,7 @@ import {
 } from "@tedix/api-contract/utils/app-draft-merge";
 import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-workspaces";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
+import { demoWorkOutcomesId } from "../demo-pack";
 import type {
 	OsCollaborationProposal,
 	OsGadget,
@@ -438,6 +439,70 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 			expiresAt: Math.floor(Date.now() / 1000) + 300,
 			role: "build",
 			revisionId: gadget.currentRevisionId,
+		};
+	},
+	"osAppRuntime/call": (input: {
+		workspaceId: string;
+		gadgetId: string;
+		session: string;
+		method: string;
+	}) => {
+		const gadget = findGadget(input.workspaceId, input.gadgetId);
+		if (
+			gadget.id !== demoWorkOutcomesId ||
+			input.session !==
+				`fixture-only:${gadget.id}:${gadget.currentRevisionId}` ||
+			input.method !== "summary"
+		)
+			throw new RpcError("NOT_FOUND", "Sample app operation not found");
+		return {
+			result: {
+				observedAt: now(),
+				rows: [
+					{
+						model: "Atlas",
+						tool: "codex",
+						effort: "medium",
+						workKind: "coding",
+						attempts: 24,
+						succeeded: 19,
+						roundsPerSuccess: 1.4,
+						averagePersonWaitSeconds: 390,
+						personWaitSamples: 4,
+						costUsd: 12.8,
+						pricedAttempts: 22,
+						decidedByClef: 18,
+					},
+					{
+						model: "Atlas",
+						tool: "codex",
+						effort: "high",
+						workKind: "coding",
+						attempts: 12,
+						succeeded: 11,
+						roundsPerSuccess: 1.2,
+						averagePersonWaitSeconds: 120,
+						personWaitSamples: 2,
+						costUsd: 9.16,
+						pricedAttempts: 12,
+						decidedByClef: 9,
+					},
+					{
+						model: "Lumen",
+						tool: "tedi",
+						effort: null,
+						workKind: "research",
+						attempts: 8,
+						succeeded: 5,
+						roundsPerSuccess: 1.6,
+						averagePersonWaitSeconds: null,
+						personWaitSamples: 0,
+						costUsd: 1.03,
+						pricedAttempts: 8,
+						decidedByClef: 5,
+					},
+				].map((row) => ({ ...row, successRate: row.succeeded / row.attempts })),
+			},
 		};
 	},
 	"osAppRuntime/draft": (input: {

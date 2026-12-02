@@ -121,6 +121,7 @@ export const getAttemptOutcomeSummaryProcedure =
 			since: input.since,
 			until: input.until,
 			limit: input.limit,
+			includeReportMetrics: true,
 		});
 		return {
 			...summary,

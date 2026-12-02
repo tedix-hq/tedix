@@ -10,8 +10,15 @@ import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { readWorkspaceWorkProgress } from "./os-app-work-progress";
 
+function workReadForbidden() {
+	return createError(
+		ErrorCodes.FORBIDDEN,
+		"Work read is not permitted for this slot",
+	);
+}
+
 /**
- * Read the live Work board of the Tedix project bound to a granted slot. The
+ * Read the Work data bound to a granted slot. The
  * app router has already checked the session, role and slot grant; this
  * checks the binding and the acting member, then records the same
  * observation receipt a connection read records.
@@ -27,28 +34,67 @@ export async function readWorkspaceAppWork(
 	if (
 		!actingUserId ||
 		resource.providerId !== "tedix" ||
-		resource.resourceType !== "project" ||
 		resource.status !== "active" ||
 		resource.organizationId !== context.organizationId ||
 		context.authType !== "user" ||
-		!context.userRole ||
+		!context.userRole
+	)
+		throw workReadForbidden();
+
+	const result = await readWorkData(context, session, resource, args);
+	await recordWorkRead(
+		context,
+		session,
+		resource,
+		actingUserId,
+		result.receipt,
+	);
+	return JsonValueSchema.parse(result.data);
+}
+
+async function readWorkData(
+	context: BaseContext,
+	session: WorkspaceAppSession,
+	resource: OsWorkspaceResourceRow,
+	args: ReturnType<typeof AppRuntimeWorkReadSchema.parse>,
+) {
+	if ("view" in args && args.view === "attemptOutcomes") {
+		if (
+			resource.resourceType !== "organization" ||
+			resource.connectionScope !== "tenant" ||
+			resource.providerResourceId !== resource.organizationId ||
+			session.principal.kind !== "user" ||
+			session.principal.id !== context.user?.sub ||
+			(context.userRole !== "owner" && context.userRole !== "admin")
+		)
+			throw workReadForbidden();
+		const { getAttemptOutcomeSummaryProcedure } =
+			await import("../rpc/routers/work-items/factory-projections");
+		const data = await call(
+			getAttemptOutcomeSummaryProcedure,
+			{ limit: 1000 },
+			{ context },
+		);
+		return {
+			data,
+			receipt: {
+				toolId: "read_work_attempt_outcomes",
+				output: { rows: data.rows.length },
+			},
+		};
+	}
+	if (
+		resource.resourceType !== "project" ||
 		(args.projectId !== undefined &&
 			args.projectId !== resource.providerResourceId)
 	)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Work read is not permitted for this slot",
-		);
+		throw workReadForbidden();
 	const project = await getProjectByIdForOrganization(
 		context.db,
 		resource.organizationId,
 		resource.providerResourceId,
 	);
-	if (!project)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Work read is not permitted for this slot",
-		);
+	if (!project) throw workReadForbidden();
 	const projectSummary = { id: project.id, name: project.name };
 	let result;
 	let receipt;
@@ -88,6 +134,16 @@ export async function readWorkspaceAppWork(
 			output: { rows: page.data.length, total: page.pagination.total },
 		};
 	}
+	return { data: result, receipt };
+}
+
+async function recordWorkRead(
+	context: BaseContext,
+	session: WorkspaceAppSession,
+	resource: OsWorkspaceResourceRow,
+	actingUserId: string,
+	receipt: { toolId: string; epicId?: string; output: unknown },
+) {
 	await createOsGadgetExecution(coreQueryDb(context.env), {
 		id: crypto.randomUUID(),
 		organizationId: resource.organizationId,
@@ -125,5 +181,4 @@ export async function readWorkspaceAppWork(
 		createdById: actingUserId,
 		runtimeEnvironment: context.env.ENVIRONMENT,
 	});
-	return JsonValueSchema.parse(result);
 }

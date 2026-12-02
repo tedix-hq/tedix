@@ -1,0 +1,41 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Compare settled Work Attempts by model, tool, effort and kind of Work.",
+	"capabilities": [],
+	"config": {
+		"version": 1,
+		"settings": {
+			"slot": "work-outcomes",
+			"locale": "en",
+			"copy": {
+				"title": "Work outcomes",
+				"reload": "Reload",
+				"loading": "Reading Work outcomes…",
+				"empty": "No settled Work Attempts yet.",
+				"unavailable": "Could not read Work outcomes.",
+				"partial": "Showing up to 1,000 groups, starting with the largest samples.",
+				"description": "Rounds average the Attempt number at success. Person time is the average wait for requests addressed to a person that were resolved. Cost sums reported spend in USD.",
+				"model": "Model",
+				"tool": "Tool",
+				"effort": "Effort",
+				"workKind": "Kind of Work",
+				"successRate": "Success rate",
+				"rounds": "Rounds",
+				"personTime": "Person time",
+				"cost": "Cost",
+				"sample": "Attempts",
+				"clef": "Clef picks",
+				"unknown": "—"
+			}
+		}
+	},
+	"operations": [
+		{
+			"name": "summary",
+			"description": "Read the organization's settled Work outcomes.",
+			"input": { "type": "object", "additionalProperties": false },
+			"effect": "read"
+		}
+	],
+	"resourceGrants": [{ "slot": "work-outcomes", "operations": ["work.read"] }]
+}

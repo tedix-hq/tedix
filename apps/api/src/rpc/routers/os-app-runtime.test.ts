@@ -43,6 +43,7 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { projects } from "@tedix/db/schema/projects";
 import {
+	workAttemptOutcomes,
 	workAttempts,
 	workEvents,
 	workItemComments,
@@ -3122,6 +3123,43 @@ describe("workspace app live Work board reads", () => {
 		await expect(
 			f.internal.capability(request(session, "other")),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("requires an exact organization slot and an active owner or admin for outcome summaries", async () => {
+		const f = await boardFixture();
+		const args = { view: "attemptOutcomes" };
+		const { session } = await f.reader.open(scope);
+		await expect(
+			f.internal.capability(request(session, "board", args)),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await f.db
+			.update(osWorkspaceResources)
+			.set({
+				resourceType: "organization",
+				providerResourceId: "org-1",
+			})
+			.where(eq(osWorkspaceResources.slot, "board"));
+		await expect(
+			f.internal.capability(request(session, "board", args)),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await f.db
+			.update(organizationMembers)
+			.set({ role: "admin" })
+			.where(eq(organizationMembers.descopeUserId, "user-2"));
+		f.sqlite.exec(schemaDdl(workAttemptOutcomes, workInteractions));
+		const reopened = await f.reader.open(scope);
+		expect(
+			await f.internal.capability(request(reopened.session, "board", args)),
+		).toMatchObject({ rows: [] });
+		const [receipt] = await f.db.select().from(osGadgetExecutions);
+		expect(JSON.parse(receipt!.input!)).toMatchObject({
+			toolId: "read_work_attempt_outcomes",
+			providerResourceId: "org-1",
+		});
 	});
 
 	it("refuses a viewer session", async () => {

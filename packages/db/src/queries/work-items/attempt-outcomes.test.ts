@@ -15,8 +15,9 @@ import {
 } from "../../schema/work-items";
 import {
 	workApprovalProposals,
-	workInteractionResponses,
+	workCases,
 	workInteractions,
+	workInteractionResponses,
 } from "../../schema/work-factory";
 import {
 	settleWorkItemAttempt,
@@ -81,6 +82,7 @@ function fixture() {
 		schemaDdl(
 			organizations,
 			workApprovalProposals,
+			workCases,
 			workInteractions,
 			workInteractionResponses,
 			workAttemptSteps,
@@ -335,8 +337,18 @@ describe("attempt outcome records", () => {
 			('r2','org','w1','a2',2,'coding','low','tedi','w','devin','m1','high','clef',2000000,20,8,'2026-10-01T12:00:00.000Z','2026-10-01T13:00:00.000Z',1800000,'succeeded',NULL),
 			('r3','org','w2','a3',1,'coding','low','tedi','w','devin','m1','high','rules',3000000,30,9,'2026-10-01T12:00:00.000Z','2026-10-01T13:00:00.000Z',600000,'failed',NULL),
 			('r4','org','w3','a4',1,'research','low','tedi','w','codex','m2',NULL,NULL,NULL,NULL,NULL,'2026-10-01T12:00:00.000Z','2026-10-01T13:00:00.000Z',300000,'landed_unverified',NULL),
-			('r5','other','w4','a5',1,'coding','low','tedi','w','devin','m1','high','rules',9000000,90,9,'2026-10-01T12:00:00.000Z','2026-10-01T13:00:00.000Z',600000,'succeeded',NULL);`);
-		const summary = await summarizeWorkAttemptOutcomes(db, { orgId: "org" });
+			('r5','other','w4','a5',1,'coding','low','tedi','w','devin','m1','high','rules',9000000,90,9,'2026-10-01T12:00:00.000Z','2026-10-01T13:00:00.000Z',600000,'succeeded',NULL);
+		INSERT INTO work_interactions
+			(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,created_at,resolved_at)
+			VALUES
+			('q1','org','w1','question','resolved','Test','Test','tedi','w','user','2026-10-01T10:55:00.000Z','2026-10-01T11:05:00.000Z'),
+			('q2','org','w1','input','resolved','Test','Test','tedi','w','user','2026-10-01T12:05:00.000Z','2026-10-01T12:10:00.000Z'),
+			('q3','org','w1','question','resolved','Test','Test','tedi','w','user','2026-10-01T11:00:00.000Z','2026-10-01T11:05:00.000Z'),
+			('q4','org','w1','question','open','Test','Test','tedi','w','user','2026-10-01T12:02:00.000Z',NULL);`);
+		const summary = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			includeReportMetrics: true,
+		});
 		expect(summary.rows).toHaveLength(2);
 		const coding = summary.rows.find((row) => row.workKind === "coding")!;
 		expect(coding).toMatchObject({
@@ -358,6 +370,10 @@ describe("attempt outcome records", () => {
 			reworkRate: 1 / 3,
 			costPerSuccessMicros: 1_500_000,
 			timePerSuccessMs: 2_700_000,
+			roundsPerSuccess: 1.5,
+			pricedAttempts: 3,
+			personWaitSamples: 2,
+			averagePersonWaitSeconds: 450,
 		});
 		const research = summary.rows.find((row) => row.workKind === "research")!;
 		expect(research).toMatchObject({
@@ -368,6 +384,10 @@ describe("attempt outcome records", () => {
 			landedRate: 1,
 			costPerSuccessMicros: null,
 			timePerSuccessMs: null,
+			roundsPerSuccess: null,
+			pricedAttempts: 0,
+			personWaitSamples: 0,
+			averagePersonWaitSeconds: null,
 		});
 		const filtered = await summarizeWorkAttemptOutcomes(db, {
 			orgId: "org",

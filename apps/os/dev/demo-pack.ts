@@ -9,7 +9,9 @@
  * reads as today, and a pack older than a week is rebuilt on the next read.
  */
 
+import { readFileSync } from "node:fs";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import workOutcomesManifest from "../src/runtime-apps/work-outcomes/manifest.json";
 import cardsData from "./demo-pack/cards.json";
 import chatsData from "./demo-pack/chats.json";
 import documentsData from "./demo-pack/documents.json";
@@ -131,6 +133,8 @@ export function demoPackCards(nowMs: number) {
 
 export const uid = (family: number, n: number): string =>
 	`${family.toString(16).padStart(8, "0")}-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+
+export const demoWorkOutcomesId = uid(49, 42);
 
 export type Group = 0 | 1 | 2;
 export const groupOf = (card: PackCard): Group =>
@@ -1117,9 +1121,33 @@ export function applyDemoPack(
 		gadgetId: uid(49, 14),
 		manifest: opportunityCardsManifest,
 	});
+	list(state, "gadgets").push({
+		...gadgetTemplate,
+		id: demoWorkOutcomesId,
+		name: "Work outcomes",
+		description: workOutcomesManifest.description,
+		workspaceId: workspaces[0]!.id,
+		currentRevisionId: uid(50, 42),
+	});
+	list(state, "gadgetRevisions").push({
+		...gadgetRevisionTemplate,
+		id: uid(50, 42),
+		gadgetId: demoWorkOutcomesId,
+		manifest: workOutcomesManifest,
+	});
 	(state.gadgetCode as Record<string, unknown>) = {
 		...((state.gadgetCode as Record<string, unknown>) ?? {}),
 		[uid(50, 14)]: opportunityCardsApp,
+		[uid(50, 42)]: {
+			"client.js": readFileSync(
+				new URL("../src/runtime-apps/work-outcomes/client.js", import.meta.url),
+				"utf8",
+			),
+			"server.js": readFileSync(
+				new URL("../src/runtime-apps/work-outcomes/server.js", import.meta.url),
+				"utf8",
+			),
+		},
 	};
 	// A draft from chat waits in the app's Drafts view: its heading counts the
 	// reviewed cards. Accepting it records the files as the next revision.

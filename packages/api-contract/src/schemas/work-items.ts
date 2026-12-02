@@ -3211,6 +3211,10 @@ export const AttemptOutcomeSummaryRowSchema = z.object({
 	reworkRate: z.number().min(0).max(1),
 	costPerSuccessUsd: z.number().nonnegative().nullable(),
 	timePerSuccessMs: z.number().nonnegative().nullable(),
+	roundsPerSuccess: z.number().positive().nullable(),
+	pricedAttempts: z.number().int().nonnegative(),
+	personWaitSamples: z.number().int().nonnegative(),
+	averagePersonWaitSeconds: z.number().nonnegative().nullable(),
 });
 export const GetAttemptOutcomeSummaryInputSchema = z
 	.object({

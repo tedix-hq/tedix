@@ -421,6 +421,9 @@ export const AppRuntimeWorkReadSchema = z.union([
 		projectId: z.uuid(),
 		epicId: z.uuid().optional(),
 	}),
+	z.strictObject({
+		view: z.literal("attemptOutcomes"),
+	}),
 ]);
 
 /** Hex SHA-256 of an app revision's stored files; equal files share it. */
