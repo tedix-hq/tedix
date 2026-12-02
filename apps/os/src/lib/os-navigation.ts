@@ -223,6 +223,9 @@ export type OsPage = Readonly<{
 	breadcrumb?: "parent" | "section";
 }>;
 
+/** The /admin page's name in the Settings menu, header trail and title. */
+export const ADMIN_OVERVIEW_LABEL = "Admin overview";
+
 export const OS_PAGES: readonly OsPage[] = [
 	...OS_SURFACES.map((surface): OsPage => ({
 		id: surface.id,

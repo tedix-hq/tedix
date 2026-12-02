@@ -67,7 +67,8 @@ describe("OS shell navigation", () => {
 	it("keeps setup separate from account menu destinations", () => {
 		for (const path of ["/admin"]) {
 			expect(resolveOsShellRouteContext(path)).toEqual({
-				crumbs: [{ label: "Settings" }],
+				section: "Settings",
+				crumbs: [{ label: "Admin overview" }],
 			});
 		}
 		expect(resolveOsShellRouteContext("/usage")).toEqual({

@@ -65,6 +65,9 @@ function RouteBreadcrumbs({
 	const page = matchOsPage(pathname)?.page;
 	const labels = context.crumbs.map((crumb) => crumb.label);
 	if (page?.breadcrumb === "parent") labels.push(page.label);
+	// Settings pages name their area in the tab title too, so a tab reads
+	// "Settings · Routing" rather than a bare "Routing".
+	if (page?.settings && context.section) labels.unshift(context.section);
 	useDocumentTitle(`${labels.join(" · ")} · Tedix`);
 	return <Breadcrumbs items={context.crumbs} section={context.section} />;
 }

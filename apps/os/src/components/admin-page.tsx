@@ -30,7 +30,10 @@ import {
 	connectionsOverviewQueryOptions,
 } from "@/lib/os-query-options";
 import { allowanceUsage } from "@/lib/billing-credits";
-import { OS_SETTINGS_NAVIGATION } from "@/lib/os-navigation";
+import {
+	ADMIN_OVERVIEW_LABEL,
+	OS_SETTINGS_NAVIGATION,
+} from "@/lib/os-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { OS_COPY } from "@/shared/os-copy";
 import { cn } from "@/lib/utils";
@@ -283,7 +286,7 @@ export function AdminPage() {
 		<Page width="md">
 			<PageHeader>
 				<PageHeading>
-					<PageTitle>{OS_COPY.navigation.settings}</PageTitle>
+					<PageTitle>{ADMIN_OVERVIEW_LABEL}</PageTitle>
 					<PageDescription>
 						Manage your organization, access, connected services, and billing.
 					</PageDescription>

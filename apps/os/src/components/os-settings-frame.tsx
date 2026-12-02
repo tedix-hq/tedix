@@ -34,7 +34,11 @@ import {
 	useSidebar,
 } from "@/components/kumo/sidebar";
 import { desktopShell } from "@/lib/desktop-shell";
-import { getOsSurface, OS_SETTINGS_NAVIGATION } from "@/lib/os-navigation";
+import {
+	ADMIN_OVERVIEW_LABEL,
+	getOsSurface,
+	OS_SETTINGS_NAVIGATION,
+} from "@/lib/os-navigation";
 import {
 	ACCOUNT_SETTINGS_PATH,
 	SETTINGS_PAGES,
@@ -107,7 +111,7 @@ function settingsGroups({
 				settingsItem("workspace", Buildings),
 				settingsItem("routing", Path),
 				...admin(
-					{ path: "/admin", label: "Admin overview", icon: GearSix },
+					{ path: "/admin", label: ADMIN_OVERVIEW_LABEL, icon: GearSix },
 					{
 						path: "/admin/organization",
 						label: "Organization",
@@ -244,12 +248,16 @@ function SettingsNavigation({
 	}, [activePath, itemCount, router, scrollItemIntoView]);
 	return (
 		<Sidebar aria-label="Settings menu">
-			<SidebarHeader className="border-b">
-				<GearSix aria-hidden size={16} className="text-kumo-subtle" />
-				<span className="font-semibold text-kumo-strong type-tedix-control">
-					{OS_COPY.navigation.settings}
-				</span>
-			</SidebarHeader>
+			{/* The header trail already names Settings on wide screens; the
+			    phone sheet keeps a heading because it opens over the page. */}
+			{isMobile ? (
+				<SidebarHeader className="border-b">
+					<GearSix aria-hidden size={16} className="text-kumo-subtle" />
+					<span className="font-semibold text-kumo-strong type-tedix-control">
+						{OS_COPY.navigation.settings}
+					</span>
+				</SidebarHeader>
+			) : null}
 			<SidebarContent>
 				<nav aria-label="Settings sections" className="grid gap-1">
 					{groups.map((group) =>

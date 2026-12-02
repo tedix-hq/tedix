@@ -101,7 +101,7 @@ describe("AdminPage", () => {
 		const root = createRoot(container);
 		await act(async () => root.render(<AdminPage />));
 
-		expect(container.textContent).toContain("Settings");
+		expect(container.textContent).toContain("Admin overview");
 		expect(container.textContent).toContain(
 			"Manage your organization, access, connected services, and billing.",
 		);

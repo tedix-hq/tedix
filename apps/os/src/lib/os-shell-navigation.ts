@@ -2,6 +2,7 @@ import {
 	matchOsPage,
 	osPageParents,
 	osPagePath,
+	ADMIN_OVERVIEW_LABEL,
 	getOsSurface,
 	type OsNavigationItem,
 	type OsPage,
@@ -71,7 +72,12 @@ export function resolveOsShellRouteContext(
 	// Every settings page reads "Settings › <page>", the same name the
 	// Settings menu shows, whether it lives under /account or /admin. The
 	// root is a label, not a link: the admin overview is not open to everyone.
-	if (match.page.settings && match.page.id !== "admin") {
+	if (match.page.id === "admin")
+		return {
+			section: OS_COPY.navigation.settings,
+			crumbs: [{ label: ADMIN_OVERVIEW_LABEL }],
+		};
+	if (match.page.settings) {
 		const trail = chain.filter(
 			(page) =>
 				page === match.page || (page.settings && !SETTINGS_ROOTS.has(page.id)),

@@ -15,7 +15,8 @@ vi.mock("@/lib/os-query-options", () => ({
 describe("shell page titles", () => {
 	it.each([
 		["/admin/organization", "Settings · Organization"],
-		["/account/profile", "Profile"],
+		["/account/profile", "Settings · Profile"],
+		["/account/settings/routing", "Settings · Routing"],
 		["/team/tedi-1/memory", "Team · Memory"],
 	])("uses the registered label for %s", async (pathname, title) => {
 		const host = document.createElement("div");
