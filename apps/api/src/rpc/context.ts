@@ -23,7 +23,10 @@
  * `orpc.ts` re-exports both symbols, so existing call sites are unaffected.
  */
 
-import { configureIdentityRoutingCache } from "@tedix/db/identity-routing-cache";
+import {
+	configureIdentityRoutingCache,
+	identityRoutingCacheConfigured,
+} from "@tedix/db/identity-routing-cache";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { createR2ParquetLogArchiveSource } from "../services/r2-log-archive";
@@ -299,11 +302,13 @@ export function createContext(
 		get db() {
 			if (isD1CoreStore(env)) return getSession().db;
 			const db = coreDb(env);
-			configureIdentityRoutingCache(
-				db,
-				env.IDENTITY_ROUTING_KV,
-				createDbSession(env.DB, null, "first-primary").db,
-			);
+			if (env.IDENTITY_ROUTING_KV && !identityRoutingCacheConfigured(db)) {
+				configureIdentityRoutingCache(
+					db,
+					env.IDENTITY_ROUTING_KV,
+					createDbSession(env.DB, null, "first-primary").db,
+				);
+			}
 			if (!getLogStores(db)) {
 				const archives = env.TEDI_R2_BUCKET
 					? [createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET)]
