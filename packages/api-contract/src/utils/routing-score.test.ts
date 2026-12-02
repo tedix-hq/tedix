@@ -121,6 +121,10 @@ describe("scoreRoutingChoices", () => {
 			chosen: null,
 			fallback: "below_success_floor",
 		});
+		expect(score.summary).toContain(
+			"the closest, claude-code opus (high), expects",
+		);
+		expect(score.summary).toContain("over 20 attempts at $1.00 per attempt");
 	});
 
 	it("moves routine Work up one step after a failed Attempt", () => {

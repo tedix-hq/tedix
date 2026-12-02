@@ -323,13 +323,17 @@ export function scoreRoutingChoices(input: {
 		};
 	}
 	const clearing = pool.filter((choice) => choice.clearsBar);
-	if (!clearing.length && measured.length)
+	if (!clearing.length && measured.length) {
+		const best = [...measured].sort(
+			(a, b) => b.expectedSuccess - a.expectedSuccess || b.score - a.score,
+		)[0]!;
 		return {
 			...base,
 			chosen: null,
 			fallback: "below_success_floor",
-			summary: `No measured choice clears the success floor for ${weighed}, so the routing rules decide.`,
+			summary: `No measured choice clears the success floor for ${weighed}; the closest, ${label(best)}, expects ${percent(best.expectedSuccess)} over ${best.attempts} attempts at ${usd(best.expectedCostUsd)}, so the routing rules decide.`,
 		};
+	}
 	const pick = (clearing.length ? clearing : pool).sort(byScore)[0]!;
 	const cost =
 		pick.expectedCostUsd === null
