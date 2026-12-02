@@ -4,8 +4,15 @@ import { useState } from "react";
 import type * as z from "zod";
 import { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
 import { Button } from "@/components/kumo/button";
-import { SectionTitle } from "@/components/kumo/page";
+import { Badge } from "@/components/kumo/badge";
+import {
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
 import {
 	Select,
 	SelectContent,
@@ -42,30 +49,41 @@ export function AgentWorkManagementApp({
 	});
 	if (!authorized)
 		return (
-			<p>
+			<Text as="p" tone="secondary">
 				Only an organization owner or admin can grant Work management rights.
-			</p>
+			</Text>
 		);
 	return (
-		<section aria-label="Agent Work permissions" className="space-y-4">
-			<SectionTitle>Agent Work permissions</SectionTitle>
-			<p>
-				Let a named agent edit or cancel Work in this organization or one
-				project. Organization grants also allow moving Work between projects.
-				Active Attempts stay protected. Payments, sign-ins, outgoing messages
-				and deletes need their existing permissions.
-			</p>
+		<section aria-label="Agent Work permissions" className="grid gap-3">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Agent Work permissions</SectionTitle>
+					<SectionDescription>
+						Let a named agent edit or cancel Work in this organization or one
+						project. Organization grants also allow moving Work between
+						projects. Active Attempts stay protected. Payments, sign-ins,
+						outgoing messages and deletes need their existing permissions.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
 			{(principals.error || projects.error) && (
-				<p role="alert">{(principals.error || projects.error)?.message}</p>
+				<Text as="p" aria-live="assertive" tone="error">
+					{(principals.error || projects.error)?.message}
+				</Text>
 			)}
 			{principals.isPending && <LoadingArea label="Loading agents" />}
-			{principals.data?.length === 0 && <p>No connected agents.</p>}
+			{principals.data?.length === 0 && (
+				<Text as="p" tone="secondary">
+					No connected agents.
+				</Text>
+			)}
 			{principals.data?.map((principal) => (
 				<GrantControl
 					key={`${principal.id}:${principal.updatedAt}`}
 					organizationId={organizationId}
 					principalId={principal.id}
-					name={`${principal.displayName} (${principal.key})`}
+					name={principal.displayName}
+					agentKey={principal.key}
 					status={principal.status}
 					current={principal.metadata.workManagement}
 					projects={projects.data?.data ?? []}
@@ -79,6 +97,7 @@ function GrantControl({
 	organizationId,
 	principalId,
 	name,
+	agentKey,
 	status,
 	current,
 	projects,
@@ -86,6 +105,7 @@ function GrantControl({
 	organizationId: string;
 	principalId: string;
 	name: string;
+	agentKey: string;
 	status: string;
 	current: unknown;
 	projects: { id: string; name: string }[];
@@ -115,13 +135,24 @@ function GrantControl({
 	});
 	return (
 		<Surface
-			className="space-y-3 p-3"
-			aria-label={`Work permissions for ${name}`}
+			tier="panel"
+			className="grid gap-3 p-4"
+			aria-label={`Work permissions for ${name} (${agentKey})`}
 		>
-			<p>
-				<strong>{name}</strong> · {status}
-			</p>
-			<p>
+			<div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+				<div className="min-w-0">
+					<Text as="p" weight="medium">
+						{name}
+					</Text>
+					<Text as="p" role="label" tone="mono-secondary">
+						{agentKey}
+					</Text>
+				</div>
+				<Badge variant={status === "active" ? "success" : "outline"}>
+					{status}
+				</Badge>
+			</div>
+			<Text as="p" role="label" tone="secondary">
 				{grant
 					? "scope" in grant
 						? grant.scope === "organization"
@@ -129,14 +160,18 @@ function GrantControl({
 							: "Granted for one project"
 						: "Granted for source prefixes"
 					: "No Work management grant"}
-			</p>
+			</Text>
 			<Select
 				value={scope}
 				onValueChange={(value) => {
 					if (value !== null) setScope(value);
 				}}
 			>
-				<SelectTrigger aria-label={`Work scope for ${name}`}>
+				<SelectTrigger
+					aria-label={`Work scope for ${name}`}
+					className="w-full sm:w-72"
+					size="sm"
+				>
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
@@ -158,6 +193,7 @@ function GrantControl({
 				).map(([action, label]) => (
 					<Button
 						key={action}
+						size="sm"
 						variant={actions.includes(action) ? "secondary" : "outline"}
 						aria-pressed={actions.includes(action)}
 						onClick={() =>
@@ -172,8 +208,17 @@ function GrantControl({
 					</Button>
 				))}
 			</div>
-			<div className="flex gap-2">
+			<div className="flex flex-wrap items-center justify-end gap-2 border-kumo-line border-t pt-3">
 				<Button
+					size="sm"
+					variant="outline"
+					disabled={change.isPending || current === undefined}
+					onClick={() => change.mutate(null)}
+				>
+					Revoke grant
+				</Button>
+				<Button
+					size="sm"
 					disabled={
 						change.isPending || status !== "active" || actions.length === 0
 					}
@@ -187,17 +232,22 @@ function GrantControl({
 				>
 					Save grant
 				</Button>
-				<Button
-					variant="outline"
-					disabled={change.isPending || current === undefined}
-					onClick={() => change.mutate(null)}
-				>
-					Revoke grant
-				</Button>
 			</div>
-			{change.isPending && <p role="status">Saving…</p>}
-			{change.error && <p role="alert">{change.error.message}</p>}
-			{change.isSuccess && <p role="status">Work permissions saved.</p>}
+			{change.isPending && (
+				<Text as="p" aria-live="polite" tone="secondary">
+					Saving…
+				</Text>
+			)}
+			{change.error && (
+				<Text as="p" aria-live="assertive" tone="error">
+					{change.error.message}
+				</Text>
+			)}
+			{change.isSuccess && (
+				<Text as="p" aria-live="polite" tone="success">
+					Work permissions saved.
+				</Text>
+			)}
 		</Surface>
 	);
 }

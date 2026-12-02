@@ -70,7 +70,9 @@ export function OrganizationDomainApp({
 	});
 	if (!authorized)
 		return (
-			<p>Only an organization owner or administrator can manage its domain.</p>
+			<p className="text-kumo-subtle type-tedix-body">
+				Only an organization owner or administrator can manage its domain.
+			</p>
 		);
 	const error = change.error ?? domain.error;
 	return (
@@ -84,7 +86,7 @@ export function OrganizationDomainApp({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<SettingsSectionContent className="space-y-4">
+			<SettingsSectionContent className="grid gap-4 type-tedix-body">
 				{error && (
 					<Alert variant="destructive">
 						<AlertTitle>Domain could not be updated</AlertTitle>

@@ -465,7 +465,6 @@ describe("SettingsPage", () => {
 			button.textContent?.includes("Save preferences"),
 		);
 		expect(save?.hasAttribute("disabled")).toBe(true);
-		expect(container.textContent).toContain("No unsaved changes");
 		expect(userSettingsApi.updatePreferences).not.toHaveBeenCalled();
 	});
 
@@ -514,7 +513,6 @@ describe("SettingsPage", () => {
 		const container = render();
 		await flush();
 		expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-		expect(container.textContent).toContain("Loading your preferences");
 		expect(container.textContent).not.toContain("Save preferences");
 		expect(
 			container.querySelector(`a[href="${OS_LOGOUT_PATH}"]`),

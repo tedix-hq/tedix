@@ -7,9 +7,11 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import {
 	SectionHeader,
+	SectionHeading,
 	SectionTitle,
 	SectionDescription,
 } from "@/components/kumo/page";
+import { SettingsRows } from "@/components/settings-row";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 export function AccountOrganizationsApp() {
@@ -31,17 +33,19 @@ export function AccountOrganizationsApp() {
 			void cache.invalidateQueries({ queryKey });
 	};
 	return (
-		<div className="space-y-4">
+		<div className="grid gap-3">
 			<SectionHeader>
-				<SectionTitle>Your organizations</SectionTitle>
-				<SectionDescription>
-					Set a logo for any organization you own or administer, even if it has
-					no Tedix OS.
-				</SectionDescription>
+				<SectionHeading>
+					<SectionTitle>Your organizations</SectionTitle>
+					<SectionDescription>
+						Set a logo for any organization you own or administer, even if it
+						has no Tedix OS.
+					</SectionDescription>
+				</SectionHeading>
 			</SectionHeader>
 			{organizations.isPending && <LoadingArea label="Loading organizations" />}
 			{organizations.isError && (
-				<p role="alert">
+				<p className="type-tedix-body" role="alert">
 					Could not load your organizations.{" "}
 					<Button
 						variant="outline"
@@ -52,49 +56,59 @@ export function AccountOrganizationsApp() {
 					</Button>
 				</p>
 			)}
-			{organizations.data?.data.map((organization) => (
-				<div
-					key={organization.organizationId}
-					className="space-y-2 border-b border-kumo-line pb-4"
-				>
-					<Text as="p" className="font-medium">
-						{organization.organizationName}
-					</Text>
-					{organization.member.status === "active" &&
-					["owner", "admin"].includes(organization.member.role) ? (
-						<OrganizationLogoUpload
-							organizationId={organization.organizationId}
-							currentImageUrl={organization.organizationLogoUrl}
-							fallbackText={organization.organizationName}
-							onChanged={refresh}
-						/>
-					) : (
-						<div className="flex items-center gap-3">
-							<EntityAvatar
-								id={organization.organizationId}
-								name={organization.organizationName}
-								image={organization.organizationLogoUrl}
-								kind="workspace"
-							/>
-							<Text as="p" tone="secondary">
-								An owner or admin can change this logo.
+			{organizations.data && organizations.data.data.length > 0 && (
+				<SettingsRows>
+					{organizations.data.data.map((organization) => (
+						<div
+							key={organization.organizationId}
+							className="grid gap-2 px-4 py-3"
+						>
+							<Text as="p" className="font-medium">
+								{organization.organizationName}
 							</Text>
+							{organization.member.status === "active" &&
+							["owner", "admin"].includes(organization.member.role) ? (
+								<OrganizationLogoUpload
+									organizationId={organization.organizationId}
+									currentImageUrl={organization.organizationLogoUrl}
+									fallbackText={organization.organizationName}
+									onChanged={refresh}
+								/>
+							) : (
+								<div className="flex items-center gap-3">
+									<EntityAvatar
+										id={organization.organizationId}
+										name={organization.organizationName}
+										image={organization.organizationLogoUrl}
+										kind="workspace"
+									/>
+									<Text as="p" tone="secondary">
+										An owner or admin can change this logo.
+									</Text>
+								</div>
+							)}
 						</div>
-					)}
-				</div>
-			))}
+					))}
+				</SettingsRows>
+			)}
 			{organizations.data?.pagination.total === 0 && (
-				<p>You have no active organization memberships.</p>
+				<Text as="p" tone="secondary">
+					You have no active organization memberships.
+				</Text>
 			)}
 			{organizations.data && organizations.data.pagination.total > 50 && (
-				<div className="flex gap-2">
+				<div className="flex justify-end gap-2">
 					<Button
+						size="sm"
+						variant="outline"
 						disabled={offset === 0}
 						onClick={() => setOffset(offset - 50)}
 					>
 						Previous
 					</Button>
 					<Button
+						size="sm"
+						variant="outline"
 						disabled={offset + 50 >= organizations.data.pagination.total}
 						onClick={() => setOffset(offset + 50)}
 					>

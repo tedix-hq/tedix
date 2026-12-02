@@ -22,6 +22,7 @@ import {
 	SettingsSectionContent,
 } from "@/components/kumo/page";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Text } from "@/components/kumo/text";
 import {
 	Table,
 	TableBody,
@@ -102,7 +103,7 @@ export function RoutingModeApp() {
 		);
 	const data = state.data;
 	return (
-		<div className="space-y-6">
+		<div className="grid gap-6">
 			{change.error && (
 				<Alert variant="destructive">
 					<AlertTitle>Routing mode was not changed</AlertTitle>
@@ -153,7 +154,7 @@ function ModeSection({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<SettingsSectionContent className="space-y-3">
+			<SettingsSectionContent className="grid gap-3">
 				{data.canEdit ? (
 					<SegmentedControl<RoutingMode>
 						ariaLabel="Organization routing mode"
@@ -164,12 +165,12 @@ function ModeSection({
 						}
 					/>
 				) : (
-					<p>
+					<Text as="p">
 						<strong>{ROUTING_MODE_LABELS[mode]}</strong>. Only an organization
 						owner can change it.
-					</p>
+					</Text>
 				)}
-				<p>{ROUTING_MODE_DESCRIPTIONS[mode]}</p>
+				<Text as="p">{ROUTING_MODE_DESCRIPTIONS[mode]}</Text>
 				{mode === "economy" &&
 					(data.canEdit ? (
 						<form
@@ -185,8 +186,11 @@ function ModeSection({
 							}}
 						>
 							<label className="flex flex-col gap-1">
-								<span>Lowest success rate (%)</span>
+								<Text role="label" weight="medium">
+									Lowest success rate (%)
+								</Text>
 								<Input
+									size="sm"
 									type="number"
 									min={50}
 									max={99}
@@ -195,12 +199,14 @@ function ModeSection({
 									aria-invalid={!floorValid}
 								/>
 							</label>
-							<Button type="submit" disabled={!floorValid || busy}>
+							<Button type="submit" size="sm" disabled={!floorValid || busy}>
 								Save floor
 							</Button>
 						</form>
 					) : (
-						<p>Lowest success rate: {percent(economySuccessFloor)}.</p>
+						<Text as="p">
+							Lowest success rate: {percent(economySuccessFloor)}.
+						</Text>
 					))}
 			</SettingsSectionContent>
 		</SettingsSection>
@@ -230,17 +236,23 @@ function PinsSection({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<SettingsSectionContent className="space-y-3">
+			<SettingsSectionContent className="grid gap-3">
 				{data.pins.length === 0 ? (
-					<p>No project or Work Item is pinned.</p>
+					<Text as="p" tone="secondary">
+						No project or Work Item is pinned.
+					</Text>
 				) : (
-					<Table>
+					<Table containerClassName="rounded-lg border border-kumo-line">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Pinned on</TableHead>
 								<TableHead>Mode</TableHead>
 								<TableHead>Changed</TableHead>
-								{data.canEdit && <TableHead />}
+								{data.canEdit && (
+									<TableHead>
+										<span className="sr-only">Actions</span>
+									</TableHead>
+								)}
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -253,8 +265,9 @@ function PinsSection({
 									<TableCell>{ROUTING_MODE_LABELS[pin.mode]}</TableCell>
 									<TableCell>{absoluteTime(pin.updatedAt)}</TableCell>
 									{data.canEdit && (
-										<TableCell>
+										<TableCell className="text-end">
 											<Button
+												size="sm"
 												variant="outline"
 												disabled={busy}
 												onClick={() =>
@@ -276,7 +289,8 @@ function PinsSection({
 				)}
 				{data.canEdit && (
 					<form
-						className="flex flex-wrap items-end gap-2"
+						aria-label="Add a pin"
+						className="flex flex-wrap items-center gap-2"
 						onSubmit={(event) => {
 							event.preventDefault();
 							const id = scopeId.trim();
@@ -295,14 +309,18 @@ function PinsSection({
 							value={scope}
 							onValueChange={setScope}
 						/>
-						<label className="flex min-w-64 flex-col gap-1">
-							<span>{scope === "project" ? "Project ID" : "Work Item ID"}</span>
-							<Input
-								value={scopeId}
-								onChange={(event) => setScopeId(event.target.value)}
-								placeholder="Paste the ID"
-							/>
-						</label>
+						<Input
+							aria-label={scope === "project" ? "Project ID" : "Work Item ID"}
+							className="min-w-48 flex-1"
+							size="sm"
+							value={scopeId}
+							onChange={(event) => setScopeId(event.target.value)}
+							placeholder={
+								scope === "project"
+									? "Paste the project ID"
+									: "Paste the Work Item ID"
+							}
+						/>
 						<SegmentedControl<RoutingMode>
 							ariaLabel="Pinned mode"
 							compact
@@ -310,7 +328,7 @@ function PinsSection({
 							value={mode}
 							onValueChange={setMode}
 						/>
-						<Button type="submit" disabled={!scopeId.trim() || busy}>
+						<Button type="submit" size="sm" disabled={!scopeId.trim() || busy}>
 							Pin
 						</Button>
 					</form>
@@ -338,7 +356,7 @@ function OutcomesSection({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<SettingsSectionContent className="space-y-3">
+			<SettingsSectionContent className="grid gap-3">
 				<MetricGrid columns={4} appearance="bounded">
 					<MetricItem
 						label="Cost per success, 7 days"
@@ -361,7 +379,7 @@ function OutcomesSection({
 					/>
 				</MetricGrid>
 				{outcomes.agents.length > 0 && (
-					<Table>
+					<Table containerClassName="rounded-lg border border-kumo-line">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Agent and model, 30 days</TableHead>
@@ -425,9 +443,11 @@ function KindOutcomesSection({
 			</SectionHeader>
 			<SettingsSectionContent>
 				{rows.length === 0 ? (
-					<p>No Work Attempts finished in the last two weeks.</p>
+					<Text as="p" tone="secondary">
+						No Work Attempts finished in the last two weeks.
+					</Text>
 				) : (
-					<Table>
+					<Table containerClassName="rounded-lg border border-kumo-line">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Kind</TableHead>
@@ -514,9 +534,11 @@ function PicksSection({
 			</SectionHeader>
 			<SettingsSectionContent>
 				{picks.length === 0 ? (
-					<p>Clef has not picked an agent yet.</p>
+					<Text as="p" tone="secondary">
+						Clef has not picked an agent yet.
+					</Text>
 				) : (
-					<Table>
+					<Table containerClassName="rounded-lg border border-kumo-line">
 						<TableHeader>
 							<TableRow>
 								<TableHead>When</TableHead>

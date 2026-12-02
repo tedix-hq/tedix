@@ -660,7 +660,9 @@ export function SettingsPage({
 			{section === "routing" && (
 				<PageSection>
 					{localEvaluation || !workspace ? (
-						<Text>Routing is unavailable in the sample workspace.</Text>
+						<Text tone="secondary">
+							Routing is unavailable in the sample workspace.
+						</Text>
 					) : (
 						<WorkspaceAppRenderer
 							manifest={{
@@ -672,17 +674,27 @@ export function SettingsPage({
 					)}
 				</PageSection>
 			)}
+			{section === "connected-agents" && !localEvaluation && workspace && (
+				<PageSection>
+					<WorkspaceAppRenderer
+						manifest={{
+							entry: "tedix:app/agent-work-management",
+							capabilities: [],
+							config: { organizationId: workspace.organization.id },
+						}}
+					/>
+				</PageSection>
+			)}
 			{section === "connected-agents" && (
 				<PageSection>
-					{!localEvaluation && workspace && (
-						<WorkspaceAppRenderer
-							manifest={{
-								entry: "tedix:app/agent-work-management",
-								capabilities: [],
-								config: { organizationId: workspace.organization.id },
-							}}
-						/>
-					)}
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Command line</SectionTitle>
+							<SectionDescription>
+								Check which workspace your command-line tool is connected to.
+							</SectionDescription>
+						</SectionHeading>
+					</SectionHeader>
 					<SettingsRows>
 						<SettingsRow
 							icon={Plug}
@@ -754,13 +766,9 @@ function PersonalPreferences({
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Profile and appearance</SectionTitle>
+						<SectionTitle>Account</SectionTitle>
 						<SectionDescription>
-							{query.data
-								? preferenceOrigin(query.data, localEvaluation)
-								: query.isError
-									? "Refresh the page to try again."
-									: "Loading your preferences…"}
+							The account you are signed in with.
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
@@ -791,152 +799,163 @@ function PersonalPreferences({
 					</Alert>
 				)}
 
-				{query.isPending && <ListSkeleton rows={3} rowClassName="h-16" />}
-
-				<div className="grid gap-4">
-					<SettingsRows>
-						<SettingsRow
-							icon={UserCircle}
-							title={identity.name}
-							description={
-								localEvaluation
-									? `${identity.email} · deterministic local identity, not a signed-in Tedix account`
-									: identity.email || "Signed in Tedix member"
-							}
+				<SettingsRows>
+					<SettingsRow
+						icon={UserCircle}
+						title={identity.name}
+						description={
+							localEvaluation
+								? `${identity.email} · deterministic local identity, not a signed-in Tedix account`
+								: identity.email || "Signed in Tedix member"
+						}
+					>
+						<Button
+							render={<a href={OS_LOGOUT_PATH} />}
+							size="sm"
+							variant="outline"
 						>
-							<Button
-								render={<a href={OS_LOGOUT_PATH} />}
-								size="sm"
-								variant="outline"
-							>
-								<SignOut size={14} />
-								Sign out
-							</Button>
-						</SettingsRow>
-					</SettingsRows>
-					{draft && (
-						<>
-							<div className="grid gap-2">
-								<Text as="h3" role="section" weight="medium">
-									Display
-								</Text>
-								<SettingsRows>
-									<SettingsRow
-										icon={Desktop}
-										title="Appearance"
-										description="Follow your device or choose light or dark."
-									>
-										<SegmentedControl<OsUserPreferences["theme"]>
-											ariaLabel="Appearance"
-											compact
-											onValueChange={(theme) => patch({ theme })}
-											options={THEME_OPTIONS}
-											value={draft.theme}
-										/>
-									</SettingsRow>
-									<SettingsRow
-										icon={Rows}
-										title="Density"
-										description="Choose how much space appears between items."
-									>
-										<SegmentedControl<OsUserPreferences["density"]>
-											ariaLabel="Density"
-											compact
-											onValueChange={(density) => patch({ density })}
-											options={DENSITY_OPTIONS}
-											value={draft.density}
-										/>
-									</SettingsRow>
-									<SettingsRow
-										icon={Eye}
-										title="Motion"
-										description="System follows your device’s motion preference."
-									>
-										<SegmentedControl<
-											OsUserPreferences["accessibility"]["motion"]
-										>
-											ariaLabel="Motion"
-											compact
-											onValueChange={(motion) =>
-												patch({
-													accessibility: { ...draft.accessibility, motion },
-												})
-											}
-											options={MOTION_OPTIONS}
-											value={draft.accessibility.motion}
-										/>
-									</SettingsRow>
-									<SettingsRow
-										icon={Eye}
-										title="Contrast"
-										description="Make borders and secondary text easier to see."
-									>
-										<SegmentedControl<
-											OsUserPreferences["accessibility"]["contrast"]
-										>
-											ariaLabel="Contrast"
-											compact
-											onValueChange={(contrast) =>
-												patch({
-													accessibility: { ...draft.accessibility, contrast },
-												})
-											}
-											options={CONTRAST_OPTIONS}
-											value={draft.accessibility.contrast}
-										/>
-									</SettingsRow>
-								</SettingsRows>
-							</div>
-							<div className="grid gap-2">
-								<Text as="h3" role="section" weight="medium">
-									Language and region
-								</Text>
-								<SettingsRows>
-									<SettingsRow
-										icon={Globe}
-										title="Language"
-										description="Used for month names and number formatting."
-									>
-										<RegionalSelect
-											label="Language"
-											value={draft.locale}
-											options={LOCALE_OPTIONS}
-											onValueChange={(locale) => patch({ locale })}
-										/>
-									</SettingsRow>
-									<SettingsRow
-										icon={Globe}
-										title="Time zone"
-										description="Used for times. Calendar dates stay the same."
-									>
-										<RegionalSelect
-											label="Time zone"
-											value={draft.timezone}
-											options={TIMEZONE_OPTIONS}
-											onValueChange={(timezone) => patch({ timezone })}
-										/>
-									</SettingsRow>
-								</SettingsRows>
-							</div>
-							<CardFooter flush className="justify-end">
-								{state === "clean" && (
-									<Text role="label" tone="secondary">
-										No unsaved changes
-									</Text>
-								)}
-								<Button
-									disabled={!dirty || save.isPending}
-									loading={save.isPending}
-									onClick={() => save.mutate(draft)}
-									size="sm"
-								>
-									{save.isPending ? "Saving…" : "Save preferences"}
-								</Button>
-							</CardFooter>
-						</>
-					)}
-				</div>
+							<SignOut size={14} />
+							Sign out
+						</Button>
+					</SettingsRow>
+				</SettingsRows>
 			</PageSection>
+
+			{query.isPending && <ListSkeleton rows={3} rowClassName="h-16" />}
+			{draft && (
+				<>
+					<PageSection>
+						<SectionHeader>
+							<SectionHeading>
+								<SectionTitle>Display</SectionTitle>
+								<SectionDescription>
+									How Tedix looks and moves on your devices.
+								</SectionDescription>
+							</SectionHeading>
+						</SectionHeader>
+						<SettingsRows>
+							<SettingsRow
+								icon={Desktop}
+								title="Appearance"
+								description="Follow your device or choose light or dark."
+							>
+								<SegmentedControl<OsUserPreferences["theme"]>
+									ariaLabel="Appearance"
+									compact
+									onValueChange={(theme) => patch({ theme })}
+									options={THEME_OPTIONS}
+									value={draft.theme}
+								/>
+							</SettingsRow>
+							<SettingsRow
+								icon={Rows}
+								title="Density"
+								description="Choose how much space appears between items."
+							>
+								<SegmentedControl<OsUserPreferences["density"]>
+									ariaLabel="Density"
+									compact
+									onValueChange={(density) => patch({ density })}
+									options={DENSITY_OPTIONS}
+									value={draft.density}
+								/>
+							</SettingsRow>
+							<SettingsRow
+								icon={Eye}
+								title="Motion"
+								description="System follows your device’s motion preference."
+							>
+								<SegmentedControl<OsUserPreferences["accessibility"]["motion"]>
+									ariaLabel="Motion"
+									compact
+									onValueChange={(motion) =>
+										patch({
+											accessibility: { ...draft.accessibility, motion },
+										})
+									}
+									options={MOTION_OPTIONS}
+									value={draft.accessibility.motion}
+								/>
+							</SettingsRow>
+							<SettingsRow
+								icon={Eye}
+								title="Contrast"
+								description="Make borders and secondary text easier to see."
+							>
+								<SegmentedControl<
+									OsUserPreferences["accessibility"]["contrast"]
+								>
+									ariaLabel="Contrast"
+									compact
+									onValueChange={(contrast) =>
+										patch({
+											accessibility: { ...draft.accessibility, contrast },
+										})
+									}
+									options={CONTRAST_OPTIONS}
+									value={draft.accessibility.contrast}
+								/>
+							</SettingsRow>
+						</SettingsRows>
+					</PageSection>
+					<PageSection>
+						<SectionHeader>
+							<SectionHeading>
+								<SectionTitle>Language and region</SectionTitle>
+								<SectionDescription>
+									How dates, times and numbers are written.
+								</SectionDescription>
+							</SectionHeading>
+						</SectionHeader>
+						<SettingsRows>
+							<SettingsRow
+								icon={Globe}
+								title="Language"
+								description="Used for month names and number formatting."
+							>
+								<RegionalSelect
+									label="Language"
+									value={draft.locale}
+									options={LOCALE_OPTIONS}
+									onValueChange={(locale) => patch({ locale })}
+								/>
+							</SettingsRow>
+							<SettingsRow
+								icon={Globe}
+								title="Time zone"
+								description="Used for times. Calendar dates stay the same."
+							>
+								<RegionalSelect
+									label="Time zone"
+									value={draft.timezone}
+									options={TIMEZONE_OPTIONS}
+									onValueChange={(timezone) => patch({ timezone })}
+								/>
+							</SettingsRow>
+						</SettingsRows>
+					</PageSection>
+					<CardFooter
+						flush
+						className="flex-wrap justify-between gap-x-4 gap-y-2 border-kumo-line border-t pt-4"
+					>
+						<Text role="label" tone="secondary">
+							{state === "dirty"
+								? "You have unsaved changes."
+								: query.data
+									? preferenceOrigin(query.data, localEvaluation)
+									: null}
+						</Text>
+						<Button
+							disabled={!dirty || save.isPending}
+							loading={save.isPending}
+							onClick={() => save.mutate(draft)}
+							size="sm"
+						>
+							{save.isPending ? "Saving…" : "Save preferences"}
+						</Button>
+					</CardFooter>
+				</>
+			)}
 		</>
 	);
 }
