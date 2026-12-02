@@ -638,12 +638,21 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			},
 		]);
 		const finished = new Date(Date.now() - 60_000).toISOString();
-		await context.db.insert(workItems).values({
-			id: "scorecard-work",
-			orgId: ORG_1,
-			title: "Example task",
-			createdAt: finished,
-		});
+		await context.db.insert(workItems).values([
+			{
+				id: "scorecard-work",
+				orgId: ORG_1,
+				title: "Example task",
+				createdAt: finished,
+			},
+			{
+				id: "high-priority-work",
+				orgId: ORG_1,
+				title: "Important task",
+				priority: "high",
+				createdAt: finished,
+			},
+		]);
 		const settings = [
 			{ model: "codex/example", effort: "low", costMicros: 100_000 },
 			{ model: "claudeAgent/frontier", effort: "high", costMicros: 2_000_000 },
@@ -721,6 +730,19 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			selectedModel: "claudeAgent/frontier",
 			scoring: { importance: "important", frontierFloor: true },
 		});
+		// A runner that omits priority cannot take stored high-priority Work
+		// below the frontier floor.
+		const stored = await client(context).chooseTool({
+			title: "Implement an example",
+			workItemId: "high-priority-work",
+			workKind: "coding",
+			tools,
+		});
+		expect(stored).toMatchObject({
+			status: "ok",
+			selectedModel: "claudeAgent/frontier",
+			scoring: { importance: "important", frontierFloor: true },
+		});
 		const thin = await client(context).chooseTool({
 			title: "Write a report",
 			workItemId: "scorecard-work",
@@ -734,7 +756,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		});
 		expect(env.AI.run).not.toHaveBeenCalled();
 		const decisions = await context.db.select().from(routingDecisions);
-		expect(decisions).toHaveLength(3);
+		expect(decisions).toHaveLength(4);
 		expect(decisions).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({

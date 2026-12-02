@@ -604,16 +604,18 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const offered = input.tools.map((tool) => tool.executor as string);
 	const now = Date.now();
 	// An unreadable setting must not block the pick: Adaptive is the default.
-	const { workTitle, ...routingMode } = await resolveRoutingModeFor(
+	const { workTitle, workLabels, ...routingMode } = await resolveRoutingModeFor(
 		context.db,
 		{ organizationId, workItemId: input.workItemId },
 	).catch(() => ({
 		...resolveRoutingMode({}),
 		workTitle: null,
+		workLabels: null,
 	}));
 	const answer = await decideTool(input, context, organizationId, now, {
 		offered,
 		routingMode,
+		workLabels,
 	});
 	try {
 		await insertRoutingDecision(context.db, {
@@ -646,12 +648,42 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	return { ...answer, routingMode };
 });
 
+const PRIORITY_RANK: Record<string, number> = {
+	low: 0,
+	normal: 1,
+	high: 2,
+	urgent: 3,
+};
+const RISK_RANK: Record<string, number> = {
+	low: 0,
+	medium: 1,
+	high: 2,
+	critical: 3,
+};
+
+function stricterLabel(
+	rank: Record<string, number>,
+	sent: string | undefined,
+	stored: string | undefined,
+) {
+	if (stored === undefined) return sent;
+	if (sent === undefined) return stored;
+	return (rank[stored] ?? -1) > (rank[sent] ?? -1) ? stored : sent;
+}
+
 async function decideTool(
 	input: ChooseWorkToolInput,
 	context: BaseContext,
 	organizationId: string,
 	now: number,
-	{ routingMode }: { offered: string[]; routingMode: ResolvedRoutingMode },
+	{
+		routingMode,
+		workLabels,
+	}: {
+		offered: string[];
+		routingMode: ResolvedRoutingMode;
+		workLabels: { priority: string; risk: string } | null;
+	},
 ): Promise<ChooseWorkToolResult> {
 	const started = Date.now();
 	const viewerUserId =
@@ -733,8 +765,14 @@ async function decideTool(
 		similar: similarOutcomes.rows,
 		sameKind: kindOutcomes?.rows ?? null,
 		mode: routingMode,
-		priority: input.priority,
-		risk: input.riskLevel,
+		// The stored Work decides importance when it is stricter, so a runner
+		// that omits or lowers priority or risk cannot skip the frontier floor.
+		priority: stricterLabel(
+			PRIORITY_RANK,
+			input.priority,
+			workLabels?.priority,
+		),
+		risk: stricterLabel(RISK_RANK, input.riskLevel, workLabels?.risk),
 		lastFailure,
 	});
 	const latencyMs = Date.now() - started;

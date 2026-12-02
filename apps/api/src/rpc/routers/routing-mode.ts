@@ -66,11 +66,19 @@ async function isOwner(context: BaseContext, organizationId: string) {
 	return member?.status === "active" && member.role === "owner";
 }
 
-/** The mode for a Work Item (with its project) or a project in this organization. */
+/**
+ * The mode for a Work Item (with its project) or a project in this
+ * organization, with the stored Work's title, priority and risk.
+ */
 export async function resolveRoutingModeFor(
 	db: BaseContext["db"],
 	params: { organizationId: string; workItemId?: string; projectId?: string },
-): Promise<ResolvedRoutingMode & { workTitle: string | null }> {
+): Promise<
+	ResolvedRoutingMode & {
+		workTitle: string | null;
+		workLabels: { priority: string; risk: string } | null;
+	}
+> {
 	const item = params.workItemId
 		? await getWorkItemById(db, params.workItemId, params.organizationId)
 		: null;
@@ -97,6 +105,7 @@ export async function resolveRoutingModeFor(
 			workItem: find("work_item", item?.id ?? null)?.mode,
 		}),
 		workTitle: item?.title?.slice(0, 200) ?? null,
+		workLabels: item ? { priority: item.priority, risk: item.riskLevel } : null,
 	};
 }
 
@@ -310,10 +319,14 @@ const get = authed.get
 const resolve = authed.resolve
 	.use(AUTHZ.settingsRead)
 	.handler(async ({ input, context }) => {
-		const { workTitle: _title, ...resolved } = await resolveRoutingModeFor(
-			context.db,
-			{ organizationId: requireOrgId(context), ...input },
-		);
+		const {
+			workTitle: _title,
+			workLabels: _labels,
+			...resolved
+		} = await resolveRoutingModeFor(context.db, {
+			organizationId: requireOrgId(context),
+			...input,
+		});
 		return resolved;
 	});
 
