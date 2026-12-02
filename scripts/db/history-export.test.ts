@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { S3Client } from "bun";
 import { Database } from "bun:sqlite";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -359,6 +359,33 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 		expect(
 			JSON.parse(verified.stdout.toString()).ledger.keyFingerprints,
 		).toEqual([key.fingerprint]);
+		const foreignRecords = records.map((row) => ({
+			...row,
+			organizationId: "org_other",
+		}));
+		const foreign = await sealRun({
+			organizationId: "org_other",
+			records: foreignRecords,
+			previousChainHash: null,
+			previousCheckpointDigest: null,
+			sealedAt: bundle.writtenAt,
+			signer: { privateKey: key.privateKey, keyId: key.fingerprint },
+		});
+		await rehearseTenantExit({
+			root,
+			history: output,
+			keysPath,
+			bundleKey,
+			fingerprint: key.fingerprint,
+			foreignBundle: {
+				...bundle,
+				checkpoint: foreign.checkpoint,
+				records: foreignRecords.map((row, i) => ({
+					...row,
+					...foreign.seals[i],
+				})),
+			},
+		});
 		const collected = await collectLedger(api, organization, from, to);
 		await expect(
 			verifyLedger(collected, organization, from, to, {}),
@@ -400,7 +427,183 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 		main.db.close();
 		logs.db.close();
 	}
-});
+}, 20_000);
+
+async function rehearseTenantExit(input: {
+	root: string;
+	history: string;
+	keysPath: string;
+	bundleKey: string;
+	fingerprint: string;
+	foreignBundle: unknown;
+}) {
+	const { root, history, keysPath, bundleKey, fingerprint } = input;
+	const tediId = "11111111-1111-4111-8111-111111111111";
+	const source = join(root, "source");
+	const tedi = join(root, "tedi.bundle");
+	const blueprint = join(root, "blueprint.json");
+	const pack = join(root, "exit");
+	const run = (...args: string[]) => {
+		const result = Bun.spawnSync(args);
+		expect(result.stderr.toString(), args.join(" ")).toBe("");
+		expect(result.exitCode, args.join(" ")).toBe(0);
+		return result.stdout.toString();
+	};
+	run("git", "init", "--quiet", "-b", "portable-export", source);
+	await mkdir(join(source, ".tedix-portable"));
+	await writeFile(
+		join(source, ".tedix-portable", "manifest.json"),
+		JSON.stringify({
+			format: "tedix-tedi-git-bundle",
+			version: 1,
+			sourceTediId: tediId,
+		}),
+	);
+	await writeFile(join(source, "SOUL.md"), "Pilot tedi data\n");
+	run("git", "-C", source, "add", ".");
+	run(
+		"git",
+		"-C",
+		source,
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.com",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--quiet",
+		"-m",
+		"Portable snapshot",
+	);
+	run("git", "-C", source, "bundle", "create", tedi, "--all");
+	const blueprintData = JSON.stringify({
+		envelopeVersion: 1,
+		source: { organizationId: organization },
+		definition: { name: "Pilot blueprint" },
+	});
+	await writeFile(blueprint, blueprintData);
+
+	const command = [
+		"python3",
+		new URL("./tenant-exit.py", import.meta.url).pathname,
+	];
+	const ledgerVerifier = join(root, "reviewed-verify-ledger.js");
+	const build = await Bun.build({
+		entrypoints: [
+			new URL("./verify-history-ledger.ts", import.meta.url).pathname,
+		],
+		target: "bun",
+	});
+	expect(build.success).toBe(true);
+	await Bun.write(ledgerVerifier, build.outputs[0]!);
+	const trust = [
+		"--organization",
+		organization,
+		"--keys",
+		keysPath,
+		"--ledger-verifier",
+		ledgerVerifier,
+	];
+	const historyManifestPath = join(history, "manifest.json");
+	const historyManifest = JSON.parse(
+		await readFile(historyManifestPath, "utf8"),
+	);
+	const bundledVerifier = historyManifest.files.find(
+		(entry: { path: string }) => entry.path === "verify-ledger.js",
+	);
+	const inertVerifier = Buffer.from(
+		'throw new Error("Ran the archive verifier");\n',
+	);
+	bundledVerifier.sha256 = sha256(inertVerifier);
+	bundledVerifier.bytes = inertVerifier.length;
+	await writeFile(join(history, bundledVerifier.path), inertVerifier);
+	const historyManifestBytes = Buffer.from(JSON.stringify(historyManifest));
+	await writeFile(historyManifestPath, historyManifestBytes);
+	const { manifestSha256 } = JSON.parse(
+		run(
+			...command,
+			"assemble",
+			...trust,
+			"--tedi-id",
+			tediId,
+			"--tedi",
+			tedi,
+			"--blueprint",
+			blueprint,
+			"--history",
+			history,
+			"--history-sha256",
+			sha256(historyManifestBytes),
+			"--output",
+			pack,
+		),
+	);
+	const restoreArgs = (bundle: string, digest: string, destination: string) => [
+		...command,
+		"restore",
+		bundle,
+		...trust,
+		"--sha256",
+		digest,
+		"--output",
+		destination,
+	];
+	const restored = join(root, "restored");
+	const report = JSON.parse(
+		run(...restoreArgs(pack, manifestSha256, restored)),
+	);
+	expect(report.history.ledger.keyFingerprints).toEqual([fingerprint]);
+	expect(
+		run("git", "-C", join(restored, "tedi.git"), "show", "HEAD:SOUL.md"),
+	).toBe("Pilot tedi data\n");
+	expect(await readFile(join(restored, "blueprint.json"), "utf8")).toBe(
+		blueprintData,
+	);
+	expect(
+		await readFile(join(restored, "history", "manifest.json"), "utf8"),
+	).toBe(await readFile(join(history, "manifest.json"), "utf8"));
+	expect(await Bun.file(join(pack, "keys.json")).exists()).toBe(false);
+
+	for (const change of ["tampered", "missing", "mixed-tenant"] as const) {
+		const trial = join(root, change);
+		await cp(pack, trial, { recursive: true });
+		const exitPath = join(trial, "exit.json");
+		const historyPath = join(trial, "history", "manifest.json");
+		const exit = JSON.parse(await readFile(exitPath, "utf8"));
+		const inventory = JSON.parse(await readFile(historyPath, "utf8"));
+		const entry = inventory.files.find(
+			(file: { source: string }) => file.source === bundleKey,
+		);
+		const ledgerPath = join(trial, "history", entry.path);
+		const ledger = JSON.parse(await readFile(ledgerPath, "utf8"));
+		if (change === "tampered") ledger.records[1].id = "changed";
+		if (change === "missing") ledger.records.pop();
+
+		// Refresh transport digests so each case reaches the signed-history checks.
+		const bytes = Buffer.from(
+			JSON.stringify(change === "mixed-tenant" ? input.foreignBundle : ledger),
+		);
+		entry.sha256 = sha256(bytes);
+		entry.bytes = bytes.length;
+		await writeFile(ledgerPath, bytes);
+		const inventoryBytes = Buffer.from(JSON.stringify(inventory));
+		exit.sha256["history/manifest.json"] = sha256(inventoryBytes);
+		await writeFile(historyPath, inventoryBytes);
+		const exitBytes = Buffer.from(JSON.stringify(exit));
+		await writeFile(exitPath, exitBytes);
+
+		const failed = join(root, `failed-${change}`);
+		const result = Bun.spawnSync(restoreArgs(trial, sha256(exitBytes), failed));
+		expect(result.exitCode, change).toBe(1);
+		expect(result.stderr.toString()).toContain(
+			change === "mixed-tenant"
+				? "Ledger tenant mismatch"
+				: "Ledger signature/content verification failed",
+		);
+		expect(await Bun.file(join(failed, "exit.json")).exists()).toBe(false);
+	}
+}
 
 test("SQLite page filters mixed text timestamps and indirect ownership with a fixed high water", async () => {
 	const { db, read } = store();

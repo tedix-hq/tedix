@@ -15,7 +15,7 @@ def timestamp(value, epoch=False):
     return parsed.replace(tzinfo=datetime.timezone.utc) if parsed.tzinfo is None else parsed
 
 
-def verify(root, expected, keys=None):
+def verify(root, expected, keys=None, ledger_verifier=None):
     raw = (root / "manifest.json").read_bytes()
     if hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError("Manifest SHA-256 mismatch")
@@ -73,9 +73,13 @@ def verify(root, expected, keys=None):
     if "ledger" in manifest:
         if keys is None:
             raise ValueError("Supply --keys with independently obtained ledger public keys ({} for unsigned history)")
-        if "verify-ledger.js" not in seen:
-            raise ValueError("Missing ledger verifier")
-        checked = subprocess.run(["bun", str(root / "verify-ledger.js"), str(root), str(keys)], check=True, capture_output=True, text=True)
+        if ledger_verifier is None:
+            if "verify-ledger.js" not in seen:
+                raise ValueError("Missing ledger verifier")
+            ledger_verifier = root / "verify-ledger.js"
+        checked = subprocess.run(["bun", str(ledger_verifier), str(root), str(keys)], capture_output=True, text=True)
+        if checked.returncode:
+            raise ValueError(f"Ledger verifier failed: {checked.stderr.strip()}")
         result["ledger"] = json.loads(checked.stdout)
         if any(result["ledger"][key] != value for key, value in manifest["ledger"].items() if key != "keyProvenance"):
             raise ValueError("Ledger summary mismatch")
@@ -87,5 +91,10 @@ if __name__ == "__main__":
     parser.add_argument("pack", type=Path)
     parser.add_argument("--sha256", required=True, help="Trusted manifest SHA-256 from the export receipt")
     parser.add_argument("--keys", type=Path, help="Independent key-id to base64 Ed25519 SPKI map")
+    parser.add_argument("--ledger-verifier", type=Path, help="Use a trusted local verifier in place of the bundled script")
     args = parser.parse_args()
-    print(json.dumps(verify(args.pack.resolve(), args.sha256, args.keys.resolve() if args.keys else None)))
+    print(json.dumps(verify(
+        args.pack.resolve(), args.sha256,
+        args.keys.resolve() if args.keys else None,
+        args.ledger_verifier.resolve() if args.ledger_verifier else None,
+    )))
