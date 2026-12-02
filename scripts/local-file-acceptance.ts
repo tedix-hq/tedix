@@ -28,7 +28,19 @@ export async function verifyLocalFiles(
 		outputId,
 		kind: "sheet",
 	});
-	await client.osAppRuntime.open({ workspaceId, gadgetId: gadget.id });
+	const scope = { workspaceId, gadgetId: gadget.id };
+	const { session } = await client.osAppRuntime.open(scope);
+	const content = await client.osAppRuntime.readOutput({
+		...scope,
+		session,
+		slot: "opportunities",
+	});
+	if (
+		content.kind !== "sheet" ||
+		!content.columns.includes("Source (link)") ||
+		content.rows.length === 0
+	)
+		throw new Error("The opened editor could not read the Opportunities sheet");
 	await client.osWorkspaces.outputs.create({
 		workspaceId,
 		kind: "sheet",

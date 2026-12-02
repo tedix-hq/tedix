@@ -99,6 +99,10 @@ import {
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import {
+	ensureOsWorkspaceResource,
+	findOsWorkspaceTenantResource,
+} from "@tedix/db/queries/os-workspaces/resources";
 import { getOrganizationAgentDefaults } from "@tedix/db/queries/organizations";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
@@ -1009,8 +1013,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	/**
-	 * Local demo only: initialize the store and write the sample company's
-	 * files and resources once. A restart keeps edits made in the demo.
+	 * Local demo only: seed files and fill in missing resource bindings.
+	 * A restart keeps edits made in the demo.
 	 */
 	async seedLocalDemo(
 		scope: WorkspaceScope,
@@ -1020,25 +1024,47 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			if (this.env.ENVIRONMENT !== "development")
 				throw new Error("Demo seeding runs only in local development");
 			this.bindScope(scope);
-			if (this.#ownsOutputs()) return { seeded: false };
-			await this.outputQuery(scope, { op: "initialize" });
+			const seeded = !this.#ownsOutputs();
+			await this.#initializeOutputs(scope);
 			const outputIds = (tables.os_outputs ?? []).map((row) => String(row.id));
 			await this.#writeOutputs(async () => {
-				this.ctx.storage.transactionSync(() => {
-					for (const [table, rows] of Object.entries(tables))
-						this.importRowsSync(scope, {
-							batchId: `local-demo:${table}`,
-							table,
-							rows,
-						});
-				});
-				for (const outputId of outputIds)
-					await this.#markOutputPending(scope, outputId);
+				if (seeded) {
+					this.ctx.storage.transactionSync(() => {
+						for (const [table, rows] of Object.entries(tables))
+							this.importRowsSync(scope, {
+								batchId: `local-demo:${table}`,
+								table,
+								rows,
+							});
+					});
+					for (const outputId of outputIds)
+						await this.#markOutputPending(scope, outputId);
+				}
+
+				const owner = this.db as TenantStoreDb;
+				const core = coreQueryDb(this.env);
+				for (const outputId of outputIds) {
+					const output = await executeOutputQuery(owner, scope, {
+						op: "get",
+						outputId,
+					});
+					if (output?.status !== "active") continue;
+					// Keep the D1 seed's resource identity and slot in the store
+					// that editor attachment reads.
+					const resource = await findOsWorkspaceTenantResource(core, {
+						...scope,
+						providerId: "tedix",
+						resourceType: "output",
+						providerResourceId: outputId,
+					});
+					if (resource) await ensureOsWorkspaceResource(owner, resource);
+				}
 			});
-			await this.#serializePublish(() =>
-				this.#flushOutputProjections(outputIds),
-			);
-			return { seeded: true };
+			if (seeded)
+				await this.#serializePublish(() =>
+					this.#flushOutputProjections(outputIds),
+				);
+			return { seeded };
 		});
 	}
 
