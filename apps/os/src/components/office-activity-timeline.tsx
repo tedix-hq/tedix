@@ -118,8 +118,8 @@ const STATES = {
 	ended: "ended",
 } as const;
 
-/** OpenCode lanes run `opencode run --auto`, which answers permission asks
- * itself; older reporters labelled those asks as errors. */
+/** An OpenCode lane answers permission asks itself; older reporters
+ * labelled those asks as errors. */
 function hookLine(row: OfficeActivityRow) {
 	if (
 		row.host === "opencode" &&

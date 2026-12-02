@@ -34,7 +34,7 @@ import {
 } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
-import type { AgentSessionSnapshot } from "./agent-adapter";
+import type { AgentEvent, AgentSessionSnapshot } from "./agent-adapter";
 import type { CodexProviderRequest } from "./codex-lane-thread";
 import {
 	laneAgentExecutable,
@@ -84,57 +84,6 @@ function devinDeclaredExchange(message: string): boolean {
 		last.startsWith("TEDIX_WORK_RESULT ") ||
 		last.startsWith("TEDIX_WORK_VERIFIED ")
 	);
-}
-
-/** Text a Cursor stream-json event carries, across its documented shapes. */
-function cursorEventText(event: unknown): string {
-	if (!event || typeof event !== "object") return "";
-	const record = event as Record<string, unknown>;
-	if (typeof record.text === "string") return record.text;
-	if (typeof record.result === "string") return record.result;
-	const message = record.message;
-	if (typeof message === "string") return message;
-	if (message && typeof message === "object") {
-		const content = (message as Record<string, unknown>).content;
-		if (typeof content === "string") return content;
-		if (Array.isArray(content))
-			return content
-				.filter(
-					(part): part is { type: string; text: string } =>
-						typeof part === "object" &&
-						part !== null &&
-						(part as Record<string, unknown>).type === "text" &&
-						typeof (part as Record<string, unknown>).text === "string",
-				)
-				.map((part) => part.text)
-				.join("");
-	}
-	return "";
-}
-
-/** Token counts a Cursor stream-json event reports, when it reports them. */
-function cursorEventUsage(event: unknown) {
-	if (!event || typeof event !== "object") return null;
-	const record = event as Record<string, unknown>;
-	const source =
-		record.usage ??
-		(record.result && typeof record.result === "object"
-			? (record.result as Record<string, unknown>).usage
-			: undefined) ??
-		record.tokens;
-	if (!source || typeof source !== "object") return null;
-	const usage = source as Record<string, unknown>;
-	const num = (value: unknown) =>
-		typeof value === "number" && Number.isFinite(value) ? value : 0;
-	const parsed = LaneTelemetryInputSchema.shape.usage.safeParse({
-		input:
-			num(usage.input ?? usage.input_tokens ?? usage.inputTokens) +
-			num(usage.cache_read ?? usage.cacheRead ?? usage.cached),
-		output: num(usage.output ?? usage.output_tokens ?? usage.outputTokens),
-		cached: num(usage.cache_read ?? usage.cacheRead ?? usage.cached),
-		reasoning: num(usage.reasoning ?? usage.reasoning_tokens),
-	});
-	return parsed.success ? parsed.data : null;
 }
 
 export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|skill --brief <file> --project <id>
@@ -225,11 +174,10 @@ async function runLaneProcessWithReporter(
 		onFailure?: (error: unknown, step: string) => void;
 		onNativeActivity?: (value: NativeProviderActivity) => void;
 		providerStallMs?: number;
-		backgroundWaitIdleMs?: number;
 		confirmProviderStallSafe?: (input: {
 			executable: string;
 			sessionKey: string;
-			messageId: string;
+			marker: string;
 		}) => Promise<boolean>;
 	} = {},
 ): Promise<number> {
@@ -526,7 +474,6 @@ async function runLaneProcessWithReporter(
 					},
 					settings,
 					{
-						backgroundWaitIdleMs: deps.backgroundWaitIdleMs,
 						inspectStall:
 							deps.confirmProviderStallSafe &&
 							(async (input) =>
@@ -549,7 +496,6 @@ async function runLaneProcessWithReporter(
 			: undefined);
 	const sessionKey = deps.sessionKey ?? nativeThread?.thread.id ?? randomUUID();
 	const startedAt = new Date().toISOString();
-	const usageEventIds = new Set<string>();
 	let claudeResultUsage: LaneObservation["usage"] = null;
 	let codexStreamUsage: LaneObservation["usage"] = null;
 	const codexStreamSamples: NonNullable<LaneObservation["usageSamples"]> = [];
@@ -816,14 +762,13 @@ async function runLaneProcessWithReporter(
 	let devinDelivery = "";
 	let streamError = false;
 	let streamFailureMessage = "";
-	let lastTextMessage: string | undefined;
 	let nativeToolActions = 0;
 	let openCodeHadApproval = false;
 	let openCodeCanRetry = false;
 	let providerStalled = false;
 	let providerFailure: string | undefined;
 	const nativeToolCalls = new Set<string>();
-	const emittedOpenCodeToolSteps = new Set<string>();
+	const emittedAntigravitySteps = new Set<string>();
 	let stepLogOffset = 0;
 	let stepLogRemainder = "";
 	const observeNativeActivity = (
@@ -1009,10 +954,7 @@ async function runLaneProcessWithReporter(
 					}
 					if (claudeJson && event?.rate_limit_info)
 						recordExecutorUsageSignal(nativeName, event.rate_limit_info, env);
-					if (
-						(claudeJson || opencode || cursor) &&
-						typeof event?.type === "string"
-					) {
+					if (claudeJson && typeof event?.type === "string") {
 						stall.progress();
 						deps.onAgentEvent?.(Date.now());
 					}
@@ -1044,52 +986,22 @@ async function runLaneProcessWithReporter(
 							stall.setOpen(`subagent:${event.task_id}`, false);
 					}
 					if (claudeJson && event.type === "result") stall.close();
-					if (
-						deps.onAgentStep &&
-						(claudeJson || opencode || antigravity || cursor)
-					)
+					if (deps.onAgentStep && (claudeJson || antigravity))
 						try {
 							let emitStep = true;
-							if (opencode && event.type === "tool_use") {
-								const status = event.part?.state?.status;
-								const callId = event.part?.callID ?? event.part?.id;
-								if (status === "pending") emitStep = false;
-								else if (typeof callId === "string") {
-									if (emittedOpenCodeToolSteps.has(callId)) {
-										if (
-											status === "error" &&
-											typeof event.part?.state?.error === "string"
-										) {
-											for (const step of laneAgentSteps("opencode", {
-												type: "error",
-												error: event.part.state.error,
-											}))
-												deps.onAgentStep(step);
-										}
-										emitStep = false;
-									} else {
-										emittedOpenCodeToolSteps.add(callId);
-									}
-								}
-							} else if (
+							if (
 								antigravity &&
 								event?.event === "step" &&
 								event.step?.step_type === "tool" &&
 								event.step?.step_index !== undefined
 							) {
 								const stepKey = `agy:${String(event.step.step_index)}`;
-								if (emittedOpenCodeToolSteps.has(stepKey)) emitStep = false;
-								else emittedOpenCodeToolSteps.add(stepKey);
+								if (emittedAntigravitySteps.has(stepKey)) emitStep = false;
+								else emittedAntigravitySteps.add(stepKey);
 							}
 							if (emitStep) {
 								for (const step of laneAgentSteps(
-									claudeJson
-										? nativeName
-										: opencode
-											? "opencode"
-											: antigravity
-												? "antigravity"
-												: "cursor",
+									claudeJson ? nativeName : "antigravity",
 									event,
 								))
 									deps.onAgentStep(step);
@@ -1102,162 +1014,12 @@ async function runLaneProcessWithReporter(
 						(claudeJson && event.type === "result" && event.is_error)
 					) {
 						streamError ||=
-							opencode ||
-							(claudeJson &&
-								event.type === "result" &&
-								event.is_error === true);
+							claudeJson && event.type === "result" && event.is_error === true;
 						streamFailureMessage = JSON.stringify(event.error ?? event).slice(
 							-24000,
 						);
-						if (opencode)
-							providerFailure =
-								openCodeProviderFailureNote(streamFailureMessage) ??
-								providerFailure;
 					}
 
-					if (opencode) {
-						if (event.sessionID) {
-							nativeId = event.sessionID;
-							if (nativeId !== sessionKey) identityMismatch = true;
-						}
-						if (event.type === "text" && !streamError) {
-							observeNativeActivity("provider_progress");
-							if (lastTextMessage !== event.part?.messageID)
-								telemetry.finalMessage = "";
-							lastTextMessage = event.part?.messageID;
-							telemetry.finalMessage = (
-								telemetry.finalMessage + (event.part?.text ?? "")
-							).slice(-24000);
-						}
-						if (event.type === "step_start" || event.type === "background_wait")
-							observeNativeActivity("provider_waiting");
-						if (
-							event.type === "step_finish" &&
-							event.part?.tokens &&
-							typeof event.part.id === "string" &&
-							!usageEventIds.has(event.part.id)
-						) {
-							const tokens = event.part.tokens;
-							const cacheWrite = tokens.cache?.write ?? 0;
-							const reasoning = tokens.reasoning ?? 0;
-							const usage = LaneTelemetryInputSchema.shape.usage.safeParse({
-								input: tokens.input + (tokens.cache?.read ?? 0) + cacheWrite,
-								// OpenCode reports text output and reasoning separately.
-								output: tokens.output + reasoning,
-								cached: tokens.cache?.read ?? 0,
-								reasoning,
-							});
-							if (usage.success && usage.data) {
-								usageEventIds.add(event.part.id);
-								const prior = telemetry.usage;
-								telemetry.usage = {
-									input: (prior?.input ?? 0) + usage.data.input,
-									output: (prior?.output ?? 0) + usage.data.output,
-									cached: (prior?.cached ?? 0) + usage.data.cached,
-									reasoning: (prior?.reasoning ?? 0) + usage.data.reasoning,
-								};
-								limitState.turns = initialTurns + usageEventIds.size;
-								limitState.tokens =
-									initialTokens +
-									telemetry.usage.input +
-									telemetry.usage.output;
-								checkLimit();
-								if (telemetry.model)
-									(telemetry.usageSamples ??= []).push({
-										model: nativeThread
-											? telemetry.model
-											: telemetry.model.slice(telemetry.model.indexOf("/") + 1),
-										...usage.data,
-										cacheWrite,
-									});
-							}
-						}
-						const permissionAsked = [
-							"permission.asked",
-							"permission_asked",
-						].includes(event.type);
-						if (permissionAsked) {
-							openCodeHadApproval = true;
-							observeNativeActivity("approval_wait");
-						}
-						if (event.type === "tool_use") {
-							const tool = event.part?.tool;
-							const callId = event.part?.callID ?? event.part?.id;
-							const first =
-								typeof callId !== "string" || !nativeToolCalls.has(callId);
-							if (typeof callId === "string") nativeToolCalls.add(callId);
-							if (first) {
-								nativeToolActions++;
-								if (typeof tool === "string")
-									telemetry.tools[tool] = (telemetry.tools[tool] ?? 0) + 1;
-							}
-							if (event.part?.state?.status === "pending")
-								observeNativeActivity(
-									"tool_pending",
-									typeof tool === "string" ? tool : undefined,
-								);
-							else if (event.part?.state?.status === "running")
-								observeNativeActivity(
-									"tool_running",
-									typeof tool === "string" ? tool : undefined,
-								);
-							else observeNativeActivity("provider_waiting");
-						}
-					}
-
-					if (cursor) {
-						const type = typeof event?.type === "string" ? event.type : "";
-						if (type) deps.onAgentEvent?.(Date.now());
-						const sid =
-							event?.session_id ??
-							event?.sessionId ??
-							event?.chat_id ??
-							event?.chatId;
-						if (typeof sid === "string") nativeId = sid;
-						if (type === "tool_call" || type === "tool_use") {
-							const tool =
-								event?.name ??
-								event?.tool ??
-								event?.tool_name ??
-								event?.part?.tool;
-							if (typeof tool === "string")
-								telemetry.tools[tool] = (telemetry.tools[tool] ?? 0) + 1;
-							observeNativeActivity(
-								"tool_running",
-								typeof tool === "string" ? tool : undefined,
-							);
-						}
-						const text = cursorEventText(event);
-						if (text && !streamError) {
-							observeNativeActivity("provider_progress");
-							telemetry.finalMessage = (telemetry.finalMessage + text).slice(
-								-24000,
-							);
-						}
-						const usage = cursorEventUsage(event);
-						const usageKey =
-							typeof event?.id === "string" ? event.id : type || "usage";
-						if (usage && !usageEventIds.has(usageKey)) {
-							usageEventIds.add(usageKey);
-							const prior = telemetry.usage;
-							telemetry.usage = {
-								input: (prior?.input ?? 0) + usage.input,
-								output: (prior?.output ?? 0) + usage.output,
-								cached: (prior?.cached ?? 0) + (usage.cached ?? 0),
-								reasoning: (prior?.reasoning ?? 0) + (usage.reasoning ?? 0),
-							};
-							limitState.turns = initialTurns + usageEventIds.size;
-							limitState.tokens =
-								initialTokens + telemetry.usage.input + telemetry.usage.output;
-							checkLimit();
-						}
-						if (type === "error" || (type === "result" && event?.is_error)) {
-							streamError = true;
-							streamFailureMessage = JSON.stringify(
-								event?.error ?? event,
-							).slice(-24000);
-						}
-					}
 					if (
 						claudeJson &&
 						event.type === "system" &&
@@ -1423,6 +1185,76 @@ async function runLaneProcessWithReporter(
 			process.on("SIGINT", interrupt);
 			process.on("SIGTERM", terminate);
 		}
+		const emitStep = (kind: LaneStep["kind"], value: unknown) => {
+			const text = stepText(value);
+			if (stepLogPath || !text) return;
+			try {
+				deps.onAgentStep?.({ kind, text });
+			} catch {
+				/* Logging must not stop the turn. */
+			}
+		};
+		/** Telemetry from an ACP agent's adapter events. */
+		const receiveAcpEvent = (event: AgentEvent) => {
+			deps.onAgentEvent?.(Date.now());
+			if (event.type === "message") {
+				process.stdout.write(event.text);
+				telemetry.finalMessage = (telemetry.finalMessage + event.text).slice(
+					-24000,
+				);
+				observeNativeActivity("provider_progress");
+				emitStep("message", event.text);
+			}
+			if (event.type === "request") {
+				if (event.status === "pending") openCodeHadApproval = true;
+				observeNativeActivity(
+					event.status === "pending" ? "approval_wait" : "provider_progress",
+				);
+			}
+			if (event.type === "tool") {
+				if (event.status === "open" && !nativeToolCalls.has(event.id)) {
+					nativeToolCalls.add(event.id);
+					nativeToolActions++;
+					telemetry.tools[event.name] = (telemetry.tools[event.name] ?? 0) + 1;
+					const command = event.input?.command ?? event.input?.CommandLine;
+					const path =
+						event.input?.filePath ??
+						event.input?.file_path ??
+						event.input?.path;
+					if (event.kind === "execute" && typeof command === "string")
+						emitStep("command", command);
+					else if (event.kind === "edit" && typeof path === "string")
+						emitStep("file_change", path);
+					else emitStep("tool", event.name);
+				}
+				observeNativeActivity(
+					event.status === "open" ? "tool_running" : "provider_progress",
+					event.name,
+				);
+			}
+			if (event.type === "usage") {
+				const usage = {
+					input: event.inputTokens,
+					output: event.outputTokens,
+					cached: event.cachedInputTokens ?? 0,
+					reasoning: 0,
+				};
+				telemetry.usage = {
+					input: (telemetry.usage?.input ?? 0) + usage.input,
+					output: (telemetry.usage?.output ?? 0) + usage.output,
+					cached: (telemetry.usage?.cached ?? 0) + usage.cached,
+					reasoning: (telemetry.usage?.reasoning ?? 0) + usage.reasoning,
+				};
+				limitState.tokens = initialTokens + usage.input + usage.output;
+				limitState.turns = initialTurns + 1;
+				checkLimit();
+				if (telemetry.model)
+					telemetry.usageSamples = [
+						...(telemetry.usageSamples ?? []),
+						{ model: telemetry.model, ...usage, cacheWrite: 0 },
+					];
+			}
+		};
 		try {
 			const canStart = deps.canStart ?? (() => true);
 			if (nativeAgent && canStart()) {
@@ -1443,6 +1275,7 @@ async function runLaneProcessWithReporter(
 							deps.onSpawn?.(pid, true);
 						},
 						onLine: (line) => receiveStdout(Buffer.from(line + "\n")),
+						...((opencode || cursor) && { onEvent: receiveAcpEvent }),
 						onStderr: receiveStderr,
 						stateDirectory: outputDirectory,
 						onRequest: deps.nativeAgent?.onProviderRequest,
@@ -1519,84 +1352,19 @@ async function runLaneProcessWithReporter(
 				}
 				if (nativeTurn.event.status === "failed") {
 					streamFailureMessage = nativeTurn.event.failure.message;
+					if (opencode)
+						providerFailure =
+							openCodeProviderFailureNote(streamFailureMessage) ??
+							providerFailure;
 					deps.onFailure?.(new Error(streamFailureMessage), "execution");
 				}
 			} else if (acp && canStart()) {
-				const emitStep = (kind: LaneStep["kind"], value: unknown) => {
-					const text = stepText(value);
-					if (stepLogPath || !text) return;
-					try {
-						deps.onAgentStep?.({ kind, text });
-					} catch {
-						/* Logging must not stop the turn. */
-					}
-				};
 				const result = await acp.turn(
 					readFileSync(
 						devin ? join(dir, "devin-brief.txt") : options.get("--brief")!,
 						"utf8",
 					),
-					(event) => {
-						deps.onAgentEvent?.(Date.now());
-						if (event.type === "message") {
-							process.stdout.write(event.text);
-							telemetry.finalMessage = (
-								telemetry.finalMessage + event.text
-							).slice(-24000);
-							observeNativeActivity("provider_progress");
-							emitStep("message", event.text);
-						}
-						if (event.type === "request")
-							observeNativeActivity(
-								event.status === "pending"
-									? "approval_wait"
-									: "provider_progress",
-							);
-						if (event.type === "tool") {
-							if (event.status === "open" && !nativeToolCalls.has(event.id)) {
-								nativeToolCalls.add(event.id);
-								telemetry.tools[event.name] =
-									(telemetry.tools[event.name] ?? 0) + 1;
-								const command =
-									event.input?.command ?? event.input?.CommandLine;
-								const path =
-									event.input?.filePath ??
-									event.input?.file_path ??
-									event.input?.path;
-								if (event.kind === "execute" && typeof command === "string")
-									emitStep("command", command);
-								else if (event.kind === "edit" && typeof path === "string")
-									emitStep("file_change", path);
-								else emitStep("tool", event.name);
-							}
-							observeNativeActivity(
-								event.status === "open" ? "tool_running" : "provider_progress",
-								event.name,
-							);
-						}
-						if (event.type === "usage") {
-							const usage = {
-								input: event.inputTokens,
-								output: event.outputTokens,
-								cached: event.cachedInputTokens ?? 0,
-								reasoning: 0,
-							};
-							telemetry.usage = {
-								input: (telemetry.usage?.input ?? 0) + usage.input,
-								output: (telemetry.usage?.output ?? 0) + usage.output,
-								cached: (telemetry.usage?.cached ?? 0) + usage.cached,
-								reasoning: (telemetry.usage?.reasoning ?? 0) + usage.reasoning,
-							};
-							limitState.tokens = initialTokens + usage.input + usage.output;
-							limitState.turns = initialTurns + 1;
-							checkLimit();
-							if (telemetry.model)
-								telemetry.usageSamples = [
-									...(telemetry.usageSamples ?? []),
-									{ model: telemetry.model, ...usage, cacheWrite: 0 },
-								];
-						}
-					},
+					receiveAcpEvent,
 					{
 						onSpawn: (pid) => deps.onSpawn?.(pid),
 						stall: reportStall,

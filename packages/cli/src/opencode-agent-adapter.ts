@@ -1,34 +1,22 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { AgentAdapter } from "./agent-adapter";
 import { agentProcess } from "./agent-process";
-import {
-	agentExecutionSettings,
-	executionFlags,
-} from "./lane-execution-settings";
+import { acpLaneAdapter, type AcpLaneAdapterOptions } from "./acp-lane-adapter";
 import { openCodeLaneEnv } from "./opencode-lane-env";
-import { createOpenCodeLaneThread } from "./opencode-lane-thread";
-import {
-	idempotentSetup,
-	turnProcessSession,
-	type TurnProtocol,
-} from "./turn-process-session";
 
-/**
- * A finished OpenCode turn can leave `opencode run` alive only to wait on its
- * background tasks. A final step_finish followed by background_wait and no
- * further event for this long ends the turn like a normal exit.
- */
-export const OPENCODE_BACKGROUND_WAIT_IDLE_MS = 5 * 60_000;
+const MODEL = /^[^/\s]+\/[^\s]+$/;
+const opencodeSessionId = /^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
 
 export type OpenCodeStallState = "clean" | "settled" | "unknown";
 
-/** Reads OpenCode's persisted session to prove the stalled message has no open work. */
+/**
+ * Reads OpenCode's persisted session to prove the turn that carries this
+ * marker has no open work: "clean" used no tool, "settled" finished every tool.
+ */
 export function openCodeExportStallState(
 	value: unknown,
 	sessionKey: string,
-	messageId: string,
+	marker: string,
 ): OpenCodeStallState {
 	if (
 		!isRecord(value) ||
@@ -37,22 +25,27 @@ export function openCodeExportStallState(
 		!Array.isArray(value.messages)
 	)
 		return "unknown";
-
-	const latest = value.messages.at(-1);
-	if (
-		!isRecord(latest) ||
-		latest.id !== messageId ||
-		latest.type !== "assistant"
-	)
-		return "unknown";
-
+	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
 	let usedTool = false;
+	let answered = false;
 	for (let index = value.messages.length - 1; index >= 0; index--) {
 		const message = value.messages[index];
-		if (!isRecord(message)) return "unknown";
-		if (message.type === "user") break;
-		if (message.type !== "assistant" || !Array.isArray(message.content))
-			return "unknown";
+		if (!isRecord(message) || !Array.isArray(message.content)) return "unknown";
+		if (message.type === "user")
+			return answered &&
+				message.content.some(
+					(part) =>
+						isRecord(part) &&
+						part.type === "text" &&
+						typeof part.text === "string" &&
+						part.text.includes(tag),
+				)
+				? usedTool
+					? "settled"
+					: "clean"
+				: "unknown";
+		if (message.type !== "assistant") return "unknown";
+		answered = true;
 		for (const part of message.content) {
 			if (!isRecord(part)) return "unknown";
 			if (part.type === "text" || part.type === "reasoning") continue;
@@ -65,301 +58,102 @@ export function openCodeExportStallState(
 			usedTool = true;
 		}
 	}
-	return usedTool ? "settled" : "clean";
+	return "unknown";
 }
 
 async function exportStallState(
 	executable: string,
-	sessionKey: string,
-	messageId: string,
-	env: NodeJS.ProcessEnv,
-	cwd: string,
+	turn: { sessionId: string; cwd: string; marker: string },
 ): Promise<OpenCodeStallState> {
 	const result = await agentProcess(
 		executable,
-		["session", "export", sessionKey],
-		{ env, cwd, timeoutMs: 10_000, maxOutputBytes: 16 * 1024 * 1024 },
+		["session", "export", turn.sessionId],
+		{
+			env: { ...openCodeLaneEnv(), OPENCODE_DISABLE_AUTOUPDATE: "true" },
+			cwd: turn.cwd,
+			timeoutMs: 10_000,
+			maxOutputBytes: 16 * 1024 * 1024,
+		},
 	);
 	if (result.error || result.status !== 0) return "unknown";
 	try {
 		return openCodeExportStallState(
 			JSON.parse(result.stdout),
-			sessionKey,
-			messageId,
+			turn.sessionId,
+			turn.marker,
 		);
 	} catch {
 		return "unknown";
 	}
 }
 
-export interface OpenCodeAdapterOptions {
+export interface OpenCodeAdapterOptions extends Omit<
+	AcpLaneAdapterOptions,
+	"stallProof"
+> {
 	executable?: string;
-	onPrepared?: (
-		metadata: Awaited<ReturnType<typeof createOpenCodeLaneThread>>,
-	) => void;
-	turnEnv?: () => NodeJS.ProcessEnv | undefined;
-	turnDirectory?: () => string | undefined;
-	onSpawn?: (pid: number) => void;
-	onLine?: (line: string) => void;
-	onStderr?: (chunk: Buffer) => void;
 	/** The persisted-session proof behind a stall stop, for the caller's recovery choice. */
 	onStallCheck?: (state: OpenCodeStallState) => void;
 	inspectStall?: (input: {
 		executable: string;
 		sessionKey: string;
-		messageId: string;
+		marker: string;
 	}) => Promise<OpenCodeStallState>;
-	backgroundWaitIdleMs?: number;
-	requestTimeoutMs?: number;
-	setupTimeoutMs?: number;
-	pollMs?: number;
-	prepare?: typeof createOpenCodeLaneThread;
 }
 
-type OpenCodeTurn = {
-	messageId?: string;
-	/** Stall timing starts with the provider's first step, as it always has. */
-	started: boolean;
-	complete: boolean;
-	events: number;
-	backgroundWait?: { at: number; event: number };
-	foreign: boolean;
-	streamError?: string;
-	finalMessageId?: string;
-	finalText: string;
-};
-
-/** OpenCode runs one `opencode run --session` process per turn on a server-allocated session. */
+/** OpenCode runs `opencode acp` behind the shared ACP lane adapter. */
 export function openCodeAdapter(
 	options: OpenCodeAdapterOptions = {},
-): AgentAdapter {
+): AgentAdapter & { shutdown(): Promise<void> } {
 	const executable = options.executable ?? "opencode";
-	const requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
-	const setup = idempotentSetup<
-		Awaited<ReturnType<typeof createOpenCodeLaneThread>>
-	>("OpenCode", options.setupTimeoutMs ?? 120_000);
-	const env = () => ({
-		...(options.turnEnv?.() ?? openCodeLaneEnv()),
-		OPENCODE_DISABLE_AUTOUPDATE: "true",
-	});
-	return {
-		capabilities: () => ({
-			resume: "native",
-			interrupt: true,
-			steering: false,
-			longLivedProcess: false,
-			pushesStatus: true,
-			terminalStatusQuality: "weak",
-			approvals: false,
-		}),
-		async probe() {
-			const result = await agentProcess(executable, ["--version"], {
-				timeoutMs: requestTimeoutMs,
-			});
-			return {
-				installed: !result.error && result.status === 0,
-				signedIn: null,
-				models: null,
-				quota: null,
-			};
+	return acpLaneAdapter(
+		{
+			label: "OpenCode",
+			row: {
+				command: executable,
+				args: ["acp"],
+				env: { OPENCODE_DISABLE_AUTOUPDATE: "true" },
+				signIn: "Run `opencode auth login` to connect a provider",
+				permissionModes: { auto: { approve: true }, reject: {} },
+				model: { fallbackMethod: "session/set_model" },
+				cancelGraceMs: 5000,
+				childLiveness: true,
+			},
+			env: openCodeLaneEnv,
+			// The variant in the provider/model route sets OpenCode's effort.
+			settings: (settings) => ({
+				permissionMode:
+					typeof settings.mode === "string" ? settings.mode : "auto",
+			}),
+			validate(open) {
+				if (!open.model || !MODEL.test(open.model) || open.model.includes("#"))
+					throw new Error(
+						"OpenCode requires an explicit provider/model from the runner routing configuration",
+					);
+				if (open.resume && !opencodeSessionId.test(open.resume.sessionId))
+					throw new Error("Invalid OpenCode native session");
+			},
+			describe(model) {
+				const slash = model!.indexOf("/");
+				return {
+					model: model!.slice(slash + 1),
+					modelProvider: model!.slice(0, slash),
+				};
+			},
 		},
-		async openSession(open) {
-			const model = open.model ?? "";
-			const resume = open.resume?.sessionId;
-			const prepared = await setup(resume ?? open.setupId ?? "", () =>
-				(options.prepare ?? createOpenCodeLaneThread)(
-					open.cwd,
-					model,
-					resume,
-					executable,
-					requestTimeoutMs,
-				),
-			);
-			options.onPrepared?.(prepared);
-			const sessionId = prepared.thread.id;
-			const settings = agentExecutionSettings(open.settings);
-			const idleMs =
-				options.backgroundWaitIdleMs ?? OPENCODE_BACKGROUND_WAIT_IDLE_MS;
-			const protocol: TurnProtocol<OpenCodeTurn> = {
-				label: "OpenCode",
-				command: (text) => ({
-					args: [
-						"run",
-						"--format",
-						"json",
-						"--model",
-						model,
-						...executionFlags("opencode", settings),
-						"--session",
-						sessionId,
-					],
-					stdin: text,
-				}),
-				env,
-				start: () => ({
-					started: false,
-					complete: false,
-					events: 0,
-					foreign: false,
-					finalText: "",
-				}),
-				event(state, event, turnId, push) {
-					state.events++;
-					if (
-						typeof event.sessionID === "string" &&
-						event.sessionID !== sessionId &&
-						!state.foreign
-					) {
-						state.foreign = true;
-						return "stop";
-					}
-					const part = isRecord(event.part) ? event.part : {};
-					switch (event.type) {
-						case "error":
-							state.streamError = JSON.stringify(event.error ?? event).slice(
-								-24000,
-							);
-							break;
-						case "step_start":
-							state.started = true;
-							state.messageId =
-								typeof part.messageID === "string" ? part.messageID : undefined;
-							state.complete = false;
-							break;
-						case "step_finish":
-							state.complete = part.reason !== "tool-calls";
-							break;
-						case "background_wait":
-							state.backgroundWait = { at: Date.now(), event: state.events };
-							break;
-						case "text": {
-							if (state.streamError || typeof part.text !== "string") break;
-							const messageId =
-								typeof part.messageID === "string" ? part.messageID : undefined;
-							if (messageId !== state.finalMessageId) state.finalText = "";
-							state.finalMessageId = messageId;
-							state.finalText = (state.finalText + part.text).slice(-24000);
-							push({
-								type: "message",
-								turnId,
-								role: "assistant",
-								text: part.text,
-							});
-							break;
-						}
-						case "tool_use": {
-							const id = part.callID ?? part.id;
-							const status = isRecord(part.state)
-								? part.state.status
-								: undefined;
-							push({
-								type: "tool",
-								turnId,
-								id: typeof id === "string" ? id : "unknown",
-								status:
-									status === "completed" || status === "error"
-										? "closed"
-										: "open",
-								name: typeof part.tool === "string" ? part.tool : "tool",
-							});
-							break;
-						}
-						case "permission.asked":
-						case "permission_asked":
-						case "permission.replied":
-						case "permission_replied": {
-							const permission = isRecord(event.properties)
-								? event.properties
-								: isRecord(event.data)
-									? event.data
-									: event;
-							const id =
-								permission.requestID ??
-								permission.permissionID ??
-								permission.id;
-							push({
-								type: "request",
-								turnId,
-								id: typeof id === "string" ? id : "opencode",
-								status: String(event.type).endsWith("asked")
-									? "pending"
-									: "resolved",
-							});
-							break;
-						}
-					}
-					return undefined;
-				},
-				exit(state, status) {
-					if (state.foreign)
-						return {
-							status: "failed",
-							message:
-								"OpenCode session identity differs from the admitted session",
-						};
-					if (state.streamError)
-						return { status: "failed", message: state.streamError };
-					// A restarted runner did not see the exit code; only a finished turn with an answer counts.
-					if (status === null)
-						return state.complete && state.finalText.trim()
-							? { status: "completed" }
-							: {
-									status: "failed",
-									message: "OpenCode stopped before its turn finished",
-								};
-					return status === 0
-						? { status: "completed" }
-						: { status: "failed", message: `OpenCode exited with ${status}` };
-				},
-				working: (state) => state.started && !state.complete,
-				lingering: (state, now) =>
-					state.complete &&
-					state.backgroundWait?.event === state.events &&
-					now - state.backgroundWait.at >= idleMs,
-				async confirmStallSafe(state) {
-					if (!state.messageId) return false;
-					const proof = options.inspectStall
-						? await options.inspectStall({
-								executable,
-								sessionKey: sessionId,
-								messageId: state.messageId,
-							})
-						: await exportStallState(
-								executable,
-								sessionId,
-								state.messageId,
-								env(),
-								open.cwd,
-							);
-					options.onStallCheck?.(proof);
-					return proof !== "unknown";
-				},
-			};
-			return turnProcessSession(
-				sessionId,
-				open,
-				protocol,
-				{
-					executable,
-					directory: () =>
-						options.turnDirectory?.() ??
-						join(
-							process.env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
-							"agent-turns",
-							"opencode",
-							sessionId,
-						),
-					pollMs: options.pollMs,
-					onSpawn: (pid) => options.onSpawn?.(pid),
-					onLine: (line) => options.onLine?.(line),
-					onStderr: (chunk) => options.onStderr?.(chunk),
-				},
-				{
-					provider: prepared.modelProvider,
-					model: prepared.model,
-					version: prepared.thread.cliVersion,
-				},
-			);
+		{
+			...options,
+			async stallProof(turn) {
+				const proof = options.inspectStall
+					? await options.inspectStall({
+							executable,
+							sessionKey: turn.sessionId,
+							marker: turn.marker,
+						})
+					: await exportStallState(executable, turn);
+				options.onStallCheck?.(proof);
+				return proof !== "unknown";
+			},
 		},
-	};
+	);
 }

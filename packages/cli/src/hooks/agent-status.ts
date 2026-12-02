@@ -895,8 +895,8 @@ function recordStatus(
 		Boolean(env.TEDIX_LANE_ID || env.TEDIX_LANE_LOG) ||
 		env.CLAUDE_CODE_SESSION_ATTENDED === "0" ||
 		unattendedRun(event, env);
-	// Tedix runs OpenCode lanes with `opencode run --auto`, which answers its own
-	// permission asks; the session keeps working rather than failing.
+	// A Tedix OpenCode lane answers permission asks over ACP itself; the session
+	// keeps working rather than failing.
 	if (
 		harness === "opencode" &&
 		Boolean(env.TEDIX_LANE_ID || env.TEDIX_LANE_LOG) &&

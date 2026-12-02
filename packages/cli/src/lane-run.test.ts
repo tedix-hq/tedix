@@ -22,22 +22,25 @@ afterEach(() => {
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });
 });
-/** A fictional OpenCode or Cursor that answers its adapter's session setup, then runs `turn`. */
-function adapterCli(session: string, cwd: string, turn: string) {
+/** A fictional ACP agent: it loads any session and answers each prompt with `updates`, then `result`. */
+function acpCli(
+	updates: unknown[],
+	result: Record<string, unknown> = { stopReason: "end_turn" },
+	loaded: Record<string, unknown> = {},
+) {
 	return `#!${process.execPath}
-if (process.argv[2] === "serve") {
- const server = Bun.serve({hostname:"127.0.0.1",port:0,fetch(request) {
-  const path = new URL(request.url).pathname;
-  if (path === "/api/info") return Response.json({version:"2.3.4"});
-  if (path === "/api/session/${session}") return Response.json({data:{id:${JSON.stringify(session)},location:{directory:${JSON.stringify(cwd)}}}});
-  return new Response("",{status:404});
- }});
- console.log("opencode server listening on " + server.url.origin);
-} else if (process.argv[2] === "--version") console.log("1.2.3");
-else if (process.argv[2] === "ls") console.log(${JSON.stringify(session)});
-else {
-${turn}
-}`;
+const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+ const m = JSON.parse(line);
+ if (m.method === 'initialize') { send({jsonrpc:'2.0',id:m.id,result:{agentCapabilities:{loadSession:true}}}); return; }
+ if (m.method === 'session/load') { send({jsonrpc:'2.0',id:m.id,result:{sessionId:m.params.sessionId,...${codeModeLiteral(loaded)}}}); return; }
+ if (m.method === 'session/prompt') {
+  for (const update of ${codeModeLiteral(updates)}) send({jsonrpc:'2.0',method:'session/update',params:{sessionId:m.params.sessionId,update}});
+  send({jsonrpc:'2.0',id:m.id,result:${codeModeLiteral(result)}}); return;
+ }
+ if (m.id !== undefined) send({jsonrpc:'2.0',id:m.id,result:{}});
+});
+`;
 }
 function fixture() {
 	const dir = mkdtempSync(join(tmpdir(), "lane-wrapper-test-"));
@@ -79,17 +82,12 @@ describe("lane launcher", () => {
 			const { args } = fixture();
 			args[2] = executor;
 			const script = args.at(-1)!;
-			const session = "ses_0123456789abABCDEFGHIJKLMN";
 			writeFileSync(
 				script,
-				adapterCli(
-					session,
-					process.cwd(),
-					`process.stdin.resume(); process.stdin.on('end', () => {
-			console.log(JSON.stringify({type:'step_finish',sessionID:'${session}',part:{id:'step-1',tokens:{input:100,output:10}}}));
-			setInterval(() => {}, 1000);
-		});`,
-				),
+				acpCli([], {
+					stopReason: "end_turn",
+					usage: { inputTokens: 100, outputTokens: 10 },
+				}),
 			);
 			chmodSync(script, 0o700);
 			args.splice(-2, 2, script);
@@ -699,7 +697,7 @@ it.each([false, true])(
 );
 
 it("streams OpenCode steps with tool-call deduplication and reports Devin and tedi steps from TEDIX_LANE_STEP_LOG", async () => {
-	// OpenCode: pending -> running -> completed for the same callID emits once.
+	// OpenCode: pending -> in progress -> completed for the same tool call emits once.
 	{
 		const dir = mkdtempSync(join(tmpdir(), "opencode-steps-test-"));
 		dirs.push(dir);
@@ -707,51 +705,23 @@ it("streams OpenCode steps with tool-call deduplication and reports Devin and te
 		writeFileSync(brief, "Run tests");
 		const executable = join(dir, "opencode");
 		const sessionId = "ses_0123456789abABCDEFGHIJKLMN";
-		const lines = [
-			{
-				type: "tool_use",
-				sessionID: sessionId,
-				part: {
-					callID: "c1",
-					tool: "bash",
-					state: { status: "pending", input: { command: "bun test" } },
-				},
-			},
-			{
-				type: "tool_use",
-				sessionID: sessionId,
-				part: {
-					callID: "c1",
-					tool: "bash",
-					state: { status: "running", input: { command: "bun test" } },
-				},
-			},
-			{
-				type: "tool_use",
-				sessionID: sessionId,
-				part: {
-					callID: "c1",
-					tool: "bash",
-					state: {
-						status: "completed",
-						input: { command: "bun test" },
-						output: "private output",
-					},
-				},
-			},
-			{
-				type: "text",
-				sessionID: sessionId,
-				part: { messageID: "m1", text: "All checks passed." },
-			},
-		];
+		const tool = {
+			toolCallId: "c1",
+			title: "bash",
+			kind: "execute",
+			rawInput: { command: "bun test" },
+		};
 		writeFileSync(
 			executable,
-			adapterCli(
-				sessionId,
-				dir,
-				`console.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});`,
-			),
+			acpCli([
+				{ sessionUpdate: "tool_call", ...tool, status: "pending" },
+				{ sessionUpdate: "tool_call_update", ...tool, status: "in_progress" },
+				{ sessionUpdate: "tool_call_update", ...tool, status: "completed" },
+				{
+					sessionUpdate: "agent_message_chunk",
+					content: { type: "text", text: "All checks passed." },
+				},
+			]),
 		);
 		chmodSync(executable, 0o700);
 		const steps: unknown[] = [];
@@ -877,70 +847,43 @@ it("streams Antigravity and Cursor steps with deduplication and enforces turn/co
 	for (const executor of ["antigravity", "cursor"] as const) {
 		const { args, out } = fixture();
 		const executable = join(out, "..", `${executor}-child`);
-		const lines =
-			executor === "antigravity"
-				? [
-						{
-							sessionUpdate: "tool_call",
-							toolCallId: "tool-1",
-							kind: "execute",
-							title: "run_command",
-							rawInput: { command: "bun test" },
-							status: "in_progress",
-						},
-						{
-							sessionUpdate: "tool_call_update",
-							toolCallId: "tool-1",
-							status: "completed",
-						},
-						{
-							sessionUpdate: "agent_message_chunk",
-							content: { type: "text", text: "Checks pass." },
-						},
-					]
-				: [
-						{
-							type: "tool_call",
-							session_id: "test-session",
-							name: "run_terminal_cmd",
-							input: { command: "bun test" },
-						},
-						{
-							type: "assistant",
-							session_id: "test-session",
-							text: "Checks pass.",
-						},
-						{
-							type: "result",
-							id: "res-1",
-							session_id: "test-session",
-							usage: { input_tokens: 200, output_tokens: 40 },
-						},
-					];
 		writeFileSync(
 			executable,
-			executor === "antigravity"
-				? `#!${process.execPath}
-const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
-require('node:readline').createInterface({input:process.stdin}).on('line', line => {
- const m = JSON.parse(line);
- if (m.method === 'initialize') { send({jsonrpc:'2.0',id:m.id,result:{agentCapabilities:{loadSession:true}}}); return; }
- if (m.method === 'session/load') { send({jsonrpc:'2.0',id:m.id,result:{sessionId:'test-session',configOptions:[{id:'thought_level',category:'thought_level',currentValue:'medium'}]}}); return; }
- if (m.method === 'session/prompt') {
-  for (const update of ${codeModeLiteral(lines)}) send({jsonrpc:'2.0',method:'session/update',params:{sessionId:'test-session',update}});
-  send({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn',usage:{inputTokens:200,outputTokens:40}}}); return;
- }
- if (m.id !== undefined) send({jsonrpc:'2.0',id:m.id,result:{}});
-});
-`
-				: adapterCli(
-						"test-session",
-						process.cwd(),
-						`console.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});
-setInterval(() => {}, 1000);`,
-					),
+			acpCli(
+				[
+					{
+						sessionUpdate: "tool_call",
+						toolCallId: "tool-1",
+						kind: "execute",
+						title: "run_command",
+						rawInput: { command: "bun test" },
+						status: "in_progress",
+					},
+					{
+						sessionUpdate: "tool_call_update",
+						toolCallId: "tool-1",
+						status: "completed",
+					},
+					{
+						sessionUpdate: "agent_message_chunk",
+						content: { type: "text", text: "Checks pass." },
+					},
+				],
+				{
+					stopReason: "end_turn",
+					usage: { inputTokens: 200, outputTokens: 40 },
+				},
+				{
+					configOptions: [
+						{
+							id: "thought_level",
+							category: "thought_level",
+							currentValue: "medium",
+						},
+					],
+				},
+			),
 		);
-
 		chmodSync(executable, 0o700);
 		args[2] = executor;
 		args.splice(args.indexOf("--") + 1, 2, executable);

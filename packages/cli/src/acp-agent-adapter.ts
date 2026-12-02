@@ -12,6 +12,7 @@ import { agentFailure } from "./agent-failure";
 import { AgentUnavailable } from "./agent-unavailable";
 import { laneChildEnv } from "./lane-child-env";
 import { acpProcess, type AcpConnection } from "./acp-process";
+import { kernelProcessTable } from "./process-facts";
 import {
 	readAcpModelState,
 	mergeAcpModelState,
@@ -23,10 +24,29 @@ export interface AcpAgentRow {
 	args: string[];
 	env?: Record<string, string | undefined>;
 	signIn: string;
-	permissionModes: Record<string, string | { modeId: string; args: string[] }>;
+	/** Advertised auth method ids that reuse the CLI's own sign-in; the first offered is sent. */
+	authMethods?: string[];
+	/**
+	 * A mode id, or extra launch args and whether permission requests are
+	 * answered with the agent's allow-once option. Without a mode id the
+	 * session keeps the agent's default mode.
+	 */
+	permissionModes: Record<
+		string,
+		string | { modeId?: string; args?: string[]; approve?: boolean }
+	>;
 	model: { fallbackMethod: "session/set_model" };
 	cancelGraceMs: number;
+	/** Only the agent's child processes count as turn activity, not the agent's own CPU. */
+	childLiveness?: boolean;
 }
+
+/** True only when the provider's own record proves the active turn has no open work. */
+export type AcpStallProof = (turn: {
+	sessionId: string;
+	cwd: string;
+	marker: string;
+}) => Promise<boolean>;
 
 interface Opened {
 	connection: AcpConnection;
@@ -35,6 +55,9 @@ interface Opened {
 	active: boolean;
 	interrupted: boolean;
 	seen: Set<string>;
+	/** Markers whose turn this process ran or already reported as lost. */
+	reported: Set<string>;
+	approve: boolean;
 	tools: Map<
 		string,
 		{
@@ -49,6 +72,9 @@ interface Opened {
 	metadata: Record<string, unknown>;
 	cancelTimer?: ReturnType<typeof setTimeout>;
 	onTerminal?: () => void;
+	/** The agent runs under a shell that keeps the session id in the group leader's argv. */
+	wrapped: boolean;
+	agentPid?: number;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -65,6 +91,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 			env?: NodeJS.ProcessEnv;
 			setupTimeoutMs?: number;
 			connect?: (cwd: string, env: NodeJS.ProcessEnv) => AcpConnection;
+			stallProof?: AcpStallProof;
 		} = {},
 	) {}
 
@@ -151,7 +178,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 				: undefined;
 		const args = [
 			...this.row.args,
-			...(typeof mapping === "object" ? mapping.args : []),
+			...(typeof mapping === "object" ? (mapping.args ?? []) : []),
 		];
 		for (const key of Object.keys(env))
 			if (env[key] === undefined) delete env[key];
@@ -181,6 +208,9 @@ export class AcpAgentAdapter implements AgentAdapter {
 			active: false,
 			interrupted: false,
 			seen: new Set(),
+			reported: new Set(),
+			approve: typeof mapping === "object" && mapping.approve === true,
+			wrapped: !this.config.connect && !!input.resume,
 			tools: new Map(),
 			info: {},
 			metadata: {},
@@ -207,8 +237,17 @@ export class AcpAgentAdapter implements AgentAdapter {
 			const turnId = opened.snapshot.pending?.turnId ?? "setup";
 			opened.events.push({ type: "request", turnId, id, status: "pending" });
 			try {
-				if (method === "session/request_permission")
-					return { outcome: { outcome: "cancelled" } };
+				if (method === "session/request_permission") {
+					const allow =
+						opened.approve && Array.isArray(params.options)
+							? params.options.find(
+									(option) => isRecord(option) && option.kind === "allow_once",
+								)
+							: undefined;
+					return isRecord(allow) && typeof allow.optionId === "string"
+						? { outcome: { outcome: "selected", optionId: allow.optionId } }
+						: { outcome: { outcome: "cancelled" } };
+				}
 				throw new Error(`Unsupported ACP client method: ${method}`);
 			} finally {
 				opened.events.push({ type: "request", turnId, id, status: "resolved" });
@@ -226,10 +265,23 @@ export class AcpAgentAdapter implements AgentAdapter {
 			opened.info = record(initialized.agentInfo);
 			const capabilities = record(initialized.agentCapabilities);
 			opened.capabilities = capabilities;
+			const offered = Array.isArray(initialized.authMethods)
+				? initialized.authMethods
+						.map((method) => record(method).id)
+						.filter((id): id is string => typeof id === "string")
+				: [];
+			const authMethod = this.row.authMethods?.find((id) =>
+				offered.includes(id),
+			);
+			if (authMethod)
+				await connection.call("authenticate", { methodId: authMethod });
 			const sessionCapabilities = record(capabilities.sessionCapabilities);
 			let method = "session/new";
 			if (input.resume) {
-				if (sessionCapabilities.resume) method = "session/resume";
+				// Only a load replays the prompt that proves a pending turn was delivered.
+				if (input.resume.pending && capabilities.loadSession === true)
+					method = "session/load";
+				else if (sessionCapabilities.resume) method = "session/resume";
 				else if (capabilities.loadSession === true) method = "session/load";
 				else if (input.resume.pending)
 					throw new Error(
@@ -322,16 +374,20 @@ export class AcpAgentAdapter implements AgentAdapter {
 					});
 			}
 			if (typeof permission === "string") {
-				const modeId = typeof mapping === "object" ? mapping.modeId : mapping;
-				if (!modeId)
+				if (!mapping)
 					throw new Error(`Unsupported ACP permission mode: ${permission}`);
-				const offered = record(opened.metadata.modes).availableModes;
-				if (
-					Array.isArray(offered) &&
-					!offered.some((mode) => isRecord(mode) && mode.id === modeId)
-				)
-					throw new Error(`ACP agent does not offer permission mode ${modeId}`);
-				await connection.call("session/set_mode", { sessionId: id, modeId });
+				const modeId = typeof mapping === "object" ? mapping.modeId : mapping;
+				if (modeId) {
+					const modes = record(opened.metadata.modes).availableModes;
+					if (
+						Array.isArray(modes) &&
+						!modes.some((mode) => isRecord(mode) && mode.id === modeId)
+					)
+						throw new Error(
+							`ACP agent does not offer permission mode ${modeId}`,
+						);
+					await connection.call("session/set_mode", { sessionId: id, modeId });
+				}
 			}
 			opened.events.push({ type: "session_status", status: "ready" });
 			return opened;
@@ -420,6 +476,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 		clearTimeout(opened.cancelTimer);
 		opened.cancelTimer = undefined;
 		if (result) opened.seen.add(opened.snapshot.pending!.marker);
+		opened.reported.add(opened.snapshot.pending!.marker);
 		const turnId = opened.snapshot.pending!.turnId!;
 		const usage = record(result?.usage);
 		if (
@@ -466,6 +523,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 					"turn",
 				),
 			});
+		opened.events.push({ type: "session_status", status: "ready" });
 		opened.onTerminal?.();
 		opened.onTerminal = undefined;
 	}
@@ -493,7 +551,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 		return {
 			events: opened.events,
 			...(opened.connection.child && {
-				turnProcessId: () => opened.connection.child?.pid,
+				turnProcessId: () => this.turnProcessId(opened),
 			}),
 			startTurn: async (turn) => {
 				if (opened.active)
@@ -508,6 +566,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 					marker: turn.marker,
 					turnId,
 				});
+				opened.events.push({ type: "session_status", status: "running" });
 				void opened.connection
 					.call("session/prompt", {
 						sessionId: opened.snapshot.sessionId,
@@ -526,17 +585,56 @@ export class AcpAgentAdapter implements AgentAdapter {
 			interrupt: async () => {
 				this.cancel(opened);
 			},
-			recover: async (marker) =>
-				opened.snapshot.pending?.marker === marker &&
-				(opened.active || opened.seen.has(marker))
-					? "delivered"
-					: "unknown",
+			...(this.config.stallProof && {
+				confirmStallSafe: async () =>
+					opened.active &&
+					(await this.config.stallProof!({
+						sessionId: opened.snapshot.sessionId,
+						cwd: opened.snapshot.cwd,
+						marker: opened.snapshot.pending!.marker,
+					})),
+			}),
+			recover: async (marker) => {
+				if (
+					opened.snapshot.pending?.marker !== marker ||
+					(!opened.active && !opened.seen.has(marker))
+				)
+					return "unknown";
+				if (!opened.active && !opened.reported.has(marker)) {
+					// A load replayed this prompt, but the process that ran it is gone.
+					opened.reported.add(marker);
+					const turnId = (opened.snapshot.pending.turnId ??= randomUUID());
+					opened.events.push({ type: "turn_started", marker, turnId });
+					opened.events.push({ type: "session_status", status: "running" });
+					opened.events.push({
+						type: "turn_terminal",
+						turnId,
+						status: "failed",
+						failure: agentFailure(
+							new Error(
+								"The ACP turn ended with its previous process before Tedix saw its result",
+							),
+							"turn",
+						),
+					});
+				}
+				return "delivered";
+			},
 			snapshot: () => structuredClone(opened.snapshot),
 			close: async () => {
 				opened.events.end();
 				opened.events = new AgentEvents();
 			},
 		};
+	}
+
+	private turnProcessId(opened: Opened) {
+		const pid = opened.connection.child?.pid;
+		if (!pid || !this.row.childLiveness || !opened.wrapped) return pid;
+		// Activity is measured below this pid, so name the agent rather than its shell.
+		return (opened.agentPid ??= kernelProcessTable()?.find(
+			(row) => row.ppid === pid,
+		)?.pid);
 	}
 
 	metadata(session: AgentSession) {

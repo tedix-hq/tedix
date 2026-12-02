@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
-import type { AgentSessionSnapshot } from "./agent-adapter";
+import type {
+	AgentAdapter,
+	AgentEvent,
+	AgentSessionSnapshot,
+} from "./agent-adapter";
 import { AgentRuntime, type StallCallbacks } from "./agent-runtime";
 import { claudeAdapter } from "./claude-agent-adapter";
 import { codexAdapter } from "./codex-agent-adapter";
@@ -27,6 +31,8 @@ type TurnHooks = {
 	onStderr: (chunk: Buffer) => void;
 	onLine: (line: string) => void;
 	onNotification: (method: string, params: Record<string, unknown>) => void;
+	/** Every adapter event of the turn, for executors whose telemetry is not read from output lines. */
+	onEvent?: (event: AgentEvent) => void;
 	onRequest?: (request: CodexProviderRequest) => boolean;
 	/** OpenCode's persisted-session proof read before a stall stop. */
 	onStallCheck?: (state: OpenCodeStallState) => void;
@@ -55,10 +61,7 @@ export async function prepareLaneAgent(
 	resume?: string,
 	env?: NodeJS.ProcessEnv,
 	settings?: LaneExecutionSettings,
-	tuning: Pick<
-		OpenCodeAdapterOptions,
-		"inspectStall" | "backgroundWaitIdleMs"
-	> = {},
+	tuning: Pick<OpenCodeAdapterOptions, "inspectStall"> = {},
 ) {
 	const prepared: { metadata?: LaneAgentPreparation } = {};
 	let hooks: TurnHooks | undefined;
@@ -78,7 +81,12 @@ export async function prepareLaneAgent(
 		onStderr: (chunk: Buffer) => hooks?.onStderr(chunk),
 		onLine: (line: string) => hooks?.onLine(line),
 	};
-	const adapter =
+	const acp = {
+		...common,
+		turnEnv: () => hooks?.env,
+		onStderr: (chunk: Buffer) => hooks?.onStderr(chunk),
+	};
+	const adapter: (AgentAdapter & { shutdown?(): Promise<void> }) | undefined =
 		executor === "codex"
 			? codexAdapter({
 					...common,
@@ -90,12 +98,12 @@ export async function prepareLaneAgent(
 				? claudeAdapter(turnProcess)
 				: executor === "opencode"
 					? openCodeAdapter({
-							...turnProcess,
+							...acp,
 							...tuning,
 							onStallCheck: (state) => hooks?.onStallCheck?.(state),
 						})
 					: executor === "cursor"
-						? cursorAdapter(turnProcess)
+						? cursorAdapter(acp)
 						: undefined;
 	if (!adapter) throw new Error(`No native agent adapter for ${executor}`);
 	const runtime = new AgentRuntime(adapter);
@@ -117,19 +125,24 @@ export async function prepareLaneAgent(
 			},
 		}),
 	});
-	if (!prepared.metadata) {
+	const shutdown = async () => {
 		await session.close();
+		await adapter.shutdown?.();
+	};
+	if (!prepared.metadata) {
+		await shutdown();
 		throw new Error("Native adapter did not report its session metadata");
 	}
 	const events = session.events[Symbol.asyncIterator]();
 	const agent = {
 		structuredResult,
-		approvals: adapter.capabilities().approvals,
+		// The provider approval bridge speaks Codex's request shape only.
+		approvals: structuredResult && adapter.capabilities().approvals,
 		interrupt: () => runtime.interrupt(session),
 		steer:
 			session.steer &&
 			((text: string, marker: string) => session.steer!({ text, marker })),
-		close: () => session.close(),
+		close: shutdown,
 		async turn(input: {
 			text: string;
 			outputSchema?: object;
@@ -165,6 +178,7 @@ export async function prepareLaneAgent(
 							"Native agent disconnected before reporting its result",
 						);
 					const event = next.value;
+					input.hooks.onEvent?.(event);
 					if (event.type === "session_status" && event.status === "running")
 						input.onStarted();
 					if (
