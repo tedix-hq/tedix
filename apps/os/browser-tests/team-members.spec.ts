@@ -43,9 +43,10 @@ try {
 				),
 			].map((row) => {
 				const rowRect = row.getBoundingClientRect();
+				// The badge wrapper uses display: contents. Measure the rendered pill.
 				const cells = [
 					...row.querySelectorAll<HTMLElement>(
-						'[data-slot="text"], [data-slot="badge"], button, [role="combobox"]',
+						'[data-slot="text"], [data-slot="badge"] > *, button, [role="combobox"]',
 					),
 				];
 				return {
