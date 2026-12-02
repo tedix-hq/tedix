@@ -6919,12 +6919,13 @@ describe("dispatcher admission", () => {
 		writeFileSync(routing, JSON.stringify(testRoutingPolicy));
 		config.routingConfig = routing;
 		items.splice(1);
-		let now = Date.now();
+		const start = Date.now();
+		let now = start;
 		const clock = spyOn(Date, "now").mockImplementation(() => now);
 		const back = (minutes: number) => ({
 			observedAt: now,
 			source: "native" as const,
-			backoffUntil: now + minutes * 60_000,
+			backoffUntil: start + minutes * 60_000,
 		});
 		deps.budgets = () => ({
 			codex: back(240),
@@ -6946,7 +6947,7 @@ describe("dispatcher admission", () => {
 			await dispatcher.tick();
 			expect(notes()).toHaveLength(1);
 			expect(notes()[0]!.args.join(" ")).toContain(
-				`next back: Claude Code at ${new Date(now + 90 * 60_000).toISOString()}`,
+				`next back: Claude Code at ${new Date(start + 90 * 60_000).toISOString()}`,
 			);
 			expect(
 				events.some((event) =>
