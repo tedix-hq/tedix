@@ -47,9 +47,36 @@ import {
  * Populates AE double5 for `tool_call` events so per-app token/cost stops being
  * structurally blank.
  */
-function readTokensUsed(result: unknown): number | undefined {
-	const t = (result as { tokensUsed?: unknown } | null | undefined)?.tokensUsed;
-	return typeof t === "number" && Number.isFinite(t) ? t : undefined;
+export function readTokensUsed(result: unknown): number | undefined {
+	if (!result || typeof result !== "object") return undefined;
+	const envelope = result as {
+		tokensUsed?: unknown;
+		structuredContent?: unknown;
+	};
+	if (
+		typeof envelope.tokensUsed === "number" &&
+		Number.isFinite(envelope.tokensUsed) &&
+		envelope.tokensUsed >= 0
+	) {
+		return envelope.tokensUsed;
+	}
+	const sc =
+		envelope.structuredContent && typeof envelope.structuredContent === "object"
+			? (envelope.structuredContent as Record<string, unknown>)
+			: null;
+	if (!sc) return undefined;
+	const direct = sc.tokensUsed;
+	if (typeof direct === "number" && Number.isFinite(direct) && direct >= 0) {
+		return direct;
+	}
+	const usage =
+		sc.usage && typeof sc.usage === "object"
+			? (sc.usage as Record<string, unknown>)
+			: null;
+	const total = usage?.totalTokens ?? usage?.total_tokens;
+	return typeof total === "number" && Number.isFinite(total) && total >= 0
+		? total
+		: undefined;
 }
 
 /** The tool callback shape registered via `server.registerTool()` in this codebase. */

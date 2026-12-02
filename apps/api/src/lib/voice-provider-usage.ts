@@ -1,6 +1,7 @@
 import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing";
 import type { DbClient } from "@tedix/db/client";
 import { recordBillingProviderUsage } from "@tedix/db/queries/billing/provider-usage";
+import { settleVoiceCallCostEstimate } from "@tedix/db/queries/tedi-usage";
 import { estimateProviderUnitCostMicros } from "@tedix/db/utils/provider-pricing";
 
 /**
@@ -41,6 +42,18 @@ export async function recordVoiceProviderUsage(
 		typeof row.metadata.rateCardVersion === "string"
 			? row.metadata.rateCardVersion
 			: null;
+	if (input.gatewayLogId && rateCardVersion) {
+		try {
+			await settleVoiceCallCostEstimate(db, {
+				gatewayLogId: input.gatewayLogId,
+				organizationId: input.organizationId ?? null,
+				estimatedCostUsd: row.providerCostMicros / 1_000_000,
+				rateVersionId: rateCardVersion,
+			});
+		} catch {
+			// Ledger backfill must not block direct voice usage recording.
+		}
+	}
 	return {
 		usageId: row.id,
 		providerCostMicros: row.providerCostMicros,

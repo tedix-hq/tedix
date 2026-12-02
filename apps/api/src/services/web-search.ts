@@ -11,6 +11,8 @@ import {
 	WEB_SEARCH_MAX_RESULTS,
 	WEB_SEARCH_MAX_TITLE_CHARS,
 	WEB_SEARCH_MAX_URL_CHARS,
+	WEB_SEARCH_PROVIDER_COST_MICROS,
+	WEB_SEARCH_RATE_CARD_VERSION,
 	type WebSearchOutput,
 	type WebSearchPolicy,
 	type WebSearchProvider,
@@ -122,6 +124,14 @@ export function buildWebSearchReceipt(input: {
 	success: boolean;
 	callDurationMs: number;
 }): NewTediCallCost {
+	const isDirectProvider = Boolean(
+		input.provider && input.provider !== "ai-gateway",
+	);
+	const directEstimatedCostUsd = isDirectProvider
+		? input.success
+			? WEB_SEARCH_PROVIDER_COST_MICROS / 1_000_000
+			: null
+		: null;
 	return {
 		id: crypto.randomUUID(),
 		orgId: input.organizationId,
@@ -145,20 +155,26 @@ export function buildWebSearchReceipt(input: {
 		cacheReadTokens: 0,
 		cacheWriteTokens: 0,
 		totalTokens: 0,
-		estimatedCostUsd: null,
+		estimatedCostUsd: directEstimatedCostUsd,
+		rateVersionId:
+			directEstimatedCostUsd !== null ? WEB_SEARCH_RATE_CARD_VERSION : null,
 		callDurationMs: input.callDurationMs,
-		costBasis: "unknown",
-		costReason:
-			input.provider && input.provider !== "ai-gateway"
-				? "provider_cost_not_reported"
-				: input.gatewayLogId
-					? "awaiting_gateway_cost"
-					: "missing_gateway_log_id",
+		costBasis:
+			directEstimatedCostUsd !== null ? "governed_estimate" : "unknown",
+		costReason: isDirectProvider
+			? input.success
+				? "provider_flat_rate_estimate"
+				: "provider_cost_not_reported"
+			: input.gatewayLogId
+				? "awaiting_gateway_cost"
+				: "missing_gateway_log_id",
 		sessionCount: 1,
 		success: input.success,
 		cached: false,
 		dataQuality: input.success
-			? "quarantined_no_pricing"
+			? directEstimatedCostUsd !== null
+				? "ok"
+				: "quarantined_no_pricing"
 			: "quarantined_failed",
 	};
 }

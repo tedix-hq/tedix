@@ -36,6 +36,46 @@ export async function requireUnrestrictedModelEgress(
 		);
 }
 
+function extractAiBindingTokenUsage(outcome: unknown): {
+	inputTokens: number;
+	outputTokens: number;
+	totalTokens: number;
+} | null {
+	if (!outcome || typeof outcome !== "object") return null;
+	const envelope = outcome as { usage?: unknown; result?: unknown };
+	const raw =
+		envelope.usage && typeof envelope.usage === "object"
+			? (envelope.usage as Record<string, unknown>)
+			: envelope.result &&
+				  typeof envelope.result === "object" &&
+				  (envelope.result as { usage?: unknown }).usage &&
+				  typeof (envelope.result as { usage?: unknown }).usage === "object"
+				? ((envelope.result as { usage: Record<string, unknown> }).usage ??
+					null)
+				: null;
+	if (!raw) return null;
+	const input = raw.input_tokens ?? raw.prompt_tokens;
+	const output = raw.output_tokens ?? raw.completion_tokens;
+	if (
+		typeof input !== "number" ||
+		!Number.isSafeInteger(input) ||
+		input < 0 ||
+		typeof output !== "number" ||
+		!Number.isSafeInteger(output) ||
+		output < 0 ||
+		(input === 0 && output === 0)
+	) {
+		return null;
+	}
+	const total =
+		typeof raw.total_tokens === "number" &&
+		Number.isSafeInteger(raw.total_tokens) &&
+		raw.total_tokens >= input + output
+			? raw.total_tokens
+			: input + output;
+	return { inputTokens: input, outputTokens: output, totalTokens: total };
+}
+
 /** Bind legacy model helpers to their actual organization without changing shared Worker env. */
 export function organizationModelEnv<
 	T extends CoreStoreEnv & {
@@ -74,6 +114,8 @@ export function organizationModelEnv<
 							typeof configured === "string"
 								? configured
 								: configured?.find((surface) => surface === requested);
+						let admittedExecutionId: string | null = null;
+						let admittedReservationId: string | null = null;
 						if (
 							source &&
 							env.TEDIX_BILLING_SETTLEMENT_MODE === "managed" &&
@@ -110,6 +152,8 @@ export function organizationModelEnv<
 								throw new Error(
 									"This Workers AI call has no regional provider route",
 								);
+							admittedExecutionId = admitted.executionId ?? null;
+							admittedReservationId = admitted.billingReservationId ?? null;
 							request = {
 								...request,
 								gateway: {
@@ -117,10 +161,84 @@ export function organizationModelEnv<
 									metadata: kernelGatewayMetadata(admitted),
 								},
 							};
+						} else if (
+							request?.gateway &&
+							request.gateway.metadata?.orgId === undefined
+						) {
+							request = {
+								...request,
+								gateway: {
+									...request.gateway,
+									metadata: {
+										...request.gateway.metadata,
+										orgId: organizationId,
+									},
+								},
+							};
 						}
 						request?.signal?.throwIfAborted();
+						const priorLogId = (target as { aiGatewayLogId?: unknown })
+							.aiGatewayLogId;
 						options.onDispatch?.();
-						return value.call(target, model, body, request);
+						const outcome = await value.call(target, model, body, request);
+						const currentLogId = (target as { aiGatewayLogId?: unknown })
+							.aiGatewayLogId;
+						const gatewayId = request?.gateway?.id?.trim();
+						const usage =
+							gatewayId &&
+							typeof currentLogId === "string" &&
+							currentLogId.trim().length > 0 &&
+							currentLogId !== priorLogId
+								? extractAiBindingTokenUsage(outcome)
+								: null;
+						const hasInsertClient =
+							db &&
+							typeof db === "object" &&
+							("prepare" in db ||
+								typeof (db as { insert?: unknown }).insert === "function");
+						if (gatewayId && usage && hasInsertClient) {
+							const surfaceLabel =
+								typeof requested === "string" && requested.trim().length > 0
+									? requested.trim().slice(0, 120)
+									: (source ?? null);
+							try {
+								const { insertCallCosts } =
+									await import("@tedix/db/queries/tedi-usage");
+								await insertCallCosts(db, [
+									{
+										id: crypto.randomUUID(),
+										orgId: organizationId,
+										tediId: null,
+										gatewayLogId: (currentLogId as string).trim(),
+										gatewayId,
+										snapshotAt: new Date().toISOString(),
+										model,
+										provider: "workers-ai",
+										executionId: admittedExecutionId,
+										billingReservationId: admittedReservationId,
+										sessionType: "kernel",
+										source: surfaceLabel
+											? `ai-gateway-log:${surfaceLabel}`
+											: "ai-gateway-log",
+										inputTokens: usage.inputTokens,
+										outputTokens: usage.outputTokens,
+										totalTokens: usage.totalTokens,
+										cacheReadTokens: 0,
+										cacheWriteTokens: 0,
+										estimatedCostUsd: null,
+										costBasis: "unknown",
+										costReason: "awaiting_gateway_cost",
+										success: true,
+										cached: false,
+										sessionCount: 1,
+										dataQuality: "quarantined_no_pricing",
+									},
+								]);
+							} catch {
+								// Telemetry receipt persistence must never fail the model call.
+							}
+						}
+						return outcome;
 					};
 				return typeof value === "function" ? value.bind(target) : value;
 			},

@@ -4,6 +4,7 @@ import {
 	resolveWebSearchAccess,
 	WebSearchPolicySchema,
 	WEB_SEARCH_EXECUTE_SCOPE,
+	WEB_SEARCH_PROVIDER_COST_MICROS,
 } from "@tedix/api-contract/schemas/web-search";
 import {
 	type BillingServiceCreditDenialCode,
@@ -41,12 +42,6 @@ const searchOs = webSearchOs.use(withAuth).use(
 		WEB_SEARCH_EXECUTE_SCOPE,
 	),
 );
-
-/**
- * USD micros recorded as the provider cost of one search. Search providers do
- * not report a cost per call; a basic Tavily search costs USD 0.008.
- */
-const WEB_SEARCH_PROVIDER_COST_MICROS = 8_000;
 
 /** Why a search was not admitted, in words the tedi can pass on. */
 export function webSearchCreditMessage(

@@ -240,6 +240,7 @@ export async function shadowRankDeck(input: {
 			const clef = await runClef(input.env, {
 				modelId: secondKey.model,
 				surface: "deck_curator_second_key",
+				organizationId: input.orgId,
 				timeoutMs: secondKey.timeoutMs,
 				state: { title: card.subject.slice(0, 500), summary },
 				questions: {

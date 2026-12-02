@@ -43,7 +43,7 @@ vi.mock("../utils/analytics", async () => {
 
 import { emitMcpAuditEvent, trackMcpEvent } from "../utils/analytics";
 import { wrapPromptGetTelemetry } from "./prompts-telemetry";
-import { wrapToolCallTelemetry } from "./telemetry";
+import { readTokensUsed, wrapToolCallTelemetry } from "./telemetry";
 
 // =============================================================================
 // FIXTURES
@@ -544,5 +544,20 @@ describe("telemetry middleware — exactly-one cardinality", () => {
 				delegationMode: "user",
 			},
 		});
+	});
+
+	it("extracts tokensUsed from top-level result or structuredContent usage", () => {
+		expect(readTokensUsed({ tokensUsed: 42 })).toBe(42);
+		expect(
+			readTokensUsed({
+				structuredContent: { usage: { totalTokens: 128 } },
+			}),
+		).toBe(128);
+		expect(
+			readTokensUsed({
+				structuredContent: { usage: { total_tokens: 64 } },
+			}),
+		).toBe(64);
+		expect(readTokensUsed({ content: [] })).toBeUndefined();
 	});
 });

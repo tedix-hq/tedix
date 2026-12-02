@@ -31,7 +31,31 @@ export const CALL_COST_ANALYTICS_DOUBLE = {
 	inputTokens: "double3",
 	outputTokens: "double4",
 	totalTokens: "double5",
+	// Appended token-detail tail — original five slots keep their positions.
+	cacheReadTokens: "double6",
+	cacheWriteTokens: "double7",
+	reasoningTokens: "double8",
 } as const;
+
+export const CALL_COST_ANALYTICS_BLOB_ORDER = [
+	"eventType",
+	"provider",
+	"model",
+	"tediId",
+	"dataQuality",
+	"sessionType",
+] as const;
+
+export const CALL_COST_ANALYTICS_DOUBLE_ORDER = [
+	"costUsd",
+	"priced",
+	"inputTokens",
+	"outputTokens",
+	"totalTokens",
+	"cacheReadTokens",
+	"cacheWriteTokens",
+	"reasoningTokens",
+] as const;
 
 /** Org attribution rides `index1` for cheap org-sharded scans. */
 export const CALL_COST_ANALYTICS_INDEX = {
@@ -54,6 +78,9 @@ export interface CallCostAnalyticsEvent {
 	inputTokens?: number | null;
 	outputTokens?: number | null;
 	totalTokens?: number | null;
+	cacheReadTokens?: number | null;
+	cacheWriteTokens?: number | null;
+	reasoningTokens?: number | null;
 }
 
 /**
@@ -72,6 +99,9 @@ export function callCostAnalyticsEvent(row: {
 	inputTokens?: number | null;
 	outputTokens?: number | null;
 	totalTokens?: number | null;
+	cacheReadTokens?: number | null;
+	cacheWriteTokens?: number | null;
+	reasoningTokens?: number | null;
 }): CallCostAnalyticsEvent {
 	return {
 		provider: row.provider ?? null,
@@ -84,7 +114,16 @@ export function callCostAnalyticsEvent(row: {
 		inputTokens: row.inputTokens ?? null,
 		outputTokens: row.outputTokens ?? null,
 		totalTokens: row.totalTokens ?? null,
+		cacheReadTokens: row.cacheReadTokens ?? null,
+		cacheWriteTokens: row.cacheWriteTokens ?? null,
+		reasoningTokens: row.reasoningTokens ?? null,
 	};
+}
+
+function nonNegativeTokenCount(value: number | null | undefined): number {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0
+		? value
+		: 0;
 }
 
 export function buildCallCostAnalyticsDataPoint(
@@ -110,9 +149,12 @@ export function buildCallCostAnalyticsDataPoint(
 		doubles: [
 			priced ? (event.costUsd ?? 0) : 0,
 			priced ? 1 : 0,
-			event.inputTokens ?? 0,
-			event.outputTokens ?? 0,
-			event.totalTokens ?? 0,
+			nonNegativeTokenCount(event.inputTokens),
+			nonNegativeTokenCount(event.outputTokens),
+			nonNegativeTokenCount(event.totalTokens),
+			nonNegativeTokenCount(event.cacheReadTokens),
+			nonNegativeTokenCount(event.cacheWriteTokens),
+			nonNegativeTokenCount(event.reasoningTokens),
 		],
 		indexes: [event.organizationId ?? "unattributed"],
 	};

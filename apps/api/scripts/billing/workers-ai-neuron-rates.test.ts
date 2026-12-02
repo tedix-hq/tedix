@@ -28,11 +28,20 @@ describe("Workers AI Neuron rate publications", () => {
 			build().map((row) => [row.modelId, row]),
 		);
 		expect(Object.keys(byModel).sort()).toEqual([
+			"@cf/cloudflare/clef-flash",
 			"@cf/meta/llama-3.1-8b-instruct-fast",
 			"@cf/meta/llama-3.3-70b-instruct-fp8-fast",
 			"@cf/moonshotai/kimi-k2.7-code",
 			"@cf/openai/gpt-oss-120b",
 		]);
+		expect(byModel["@cf/cloudflare/clef-flash"]).toMatchObject({
+			inputMicrousdPerMillion: 38005,
+			cacheReadMicrousdPerMillion: 38005,
+			cacheWriteMicrousdPerMillion: 38005,
+			outputMicrousdPerMillion: 0,
+			effectiveFrom: "2026-11-20T00:00:00.000Z",
+			supersedesRateVersionId: null,
+		});
 		expect(byModel["@cf/moonshotai/kimi-k2.7-code"]).toMatchObject({
 			inputMicrousdPerMillion: 950004,
 			cacheReadMicrousdPerMillion: 190003,

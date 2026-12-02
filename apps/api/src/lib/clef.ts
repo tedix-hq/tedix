@@ -41,13 +41,48 @@ export type ClefAnswer =
 			confidence: number;
 	  };
 
+export interface ClefTokenUsage {
+	inputTokens: number;
+	outputTokens: number;
+	totalTokens: number;
+}
+
 export type ClefRunResult =
-	| { ok: true; answers: Record<string, ClefAnswer>; latencyMs: number }
+	| {
+			ok: true;
+			answers: Record<string, ClefAnswer>;
+			latencyMs: number;
+			usage?: ClefTokenUsage;
+	  }
 	| {
 			ok: false;
 			reason: "error" | "timeout" | "malformed";
 			latencyMs: number;
 	  };
+
+function parseTokenUsage(raw: unknown): ClefTokenUsage | undefined {
+	if (!raw || typeof raw !== "object") return undefined;
+	const usage = raw as Record<string, unknown>;
+	const input = usage.input_tokens ?? usage.prompt_tokens;
+	const output = usage.output_tokens ?? usage.completion_tokens;
+	if (
+		typeof input !== "number" ||
+		!Number.isSafeInteger(input) ||
+		input < 0 ||
+		typeof output !== "number" ||
+		!Number.isSafeInteger(output) ||
+		output < 0
+	) {
+		return undefined;
+	}
+	const total =
+		typeof usage.total_tokens === "number" &&
+		Number.isSafeInteger(usage.total_tokens) &&
+		usage.total_tokens >= input + output
+			? usage.total_tokens
+			: input + output;
+	return { inputTokens: input, outputTokens: output, totalTokens: total };
+}
 
 type ClefEnv = Pick<CloudflareEnv, "AI" | "AI_GATEWAY_LLM_ID">;
 
@@ -108,11 +143,15 @@ export async function runClef(
 		state: string | Record<string, unknown>;
 		questions: Record<string, ClefQuestion>;
 		surface: string;
+		organizationId?: string;
+		tediId?: string;
 		timeoutMs?: number;
 	},
 ): Promise<ClefRunResult> {
 	const started = Date.now();
 	const timeoutMs = input.timeoutMs ?? CLEF_TIMEOUT_MS;
+	const orgId = input.organizationId?.trim();
+	const tediId = input.tediId?.trim();
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<"timeout">((resolve) => {
@@ -135,7 +174,11 @@ export async function runClef(
 					? {
 							gateway: {
 								id: env.AI_GATEWAY_LLM_ID,
-								metadata: { surface: input.surface },
+								metadata: {
+									surface: input.surface,
+									...(orgId ? { orgId } : {}),
+									...(orgId && tediId ? { tediId } : {}),
+								},
 							},
 						}
 					: {}),
@@ -148,10 +191,14 @@ export async function runClef(
 		if (outcome === "timeout")
 			return { ok: false, reason: "timeout", latencyMs };
 
-		const envelope = outcome as { answers?: unknown; result?: unknown } | null;
+		const envelope = outcome as {
+			answers?: unknown;
+			usage?: unknown;
+			result?: unknown;
+		} | null;
 		const body =
 			envelope && envelope.answers === undefined && envelope.result
-				? (envelope.result as { answers?: unknown })
+				? (envelope.result as { answers?: unknown; usage?: unknown })
 				: envelope;
 		const rawAnswers = body?.answers;
 		if (!rawAnswers || typeof rawAnswers !== "object") {
@@ -166,7 +213,10 @@ export async function runClef(
 			if (!answer) return { ok: false, reason: "malformed", latencyMs };
 			answers[id] = answer;
 		}
-		return { ok: true, answers, latencyMs };
+		const usage = parseTokenUsage(body?.usage ?? envelope?.usage);
+		return usage
+			? { ok: true, answers, latencyMs, usage }
+			: { ok: true, answers, latencyMs };
 	} catch {
 		return { ok: false, reason: "error", latencyMs: Date.now() - started };
 	} finally {

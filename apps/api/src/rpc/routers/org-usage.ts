@@ -227,14 +227,20 @@ function ledgerContribution(row: NormalizedLedgerRow): UsageContribution {
 /** Same attribution normalization `normalizeLedgerRows` applies to raw rows. */
 function rollupContribution(row: CostRollupResult): UsageContribution {
 	const model = row.model?.trim() ? row.model : "unknown";
+	const sessionType = row.sessionType || "unattributed";
+	const isKernelRow = !row.tediId && sessionType === "kernel";
 	return {
 		latestSnapshotAt: row.latestSnapshotAt,
 		latestCallId: row.latestCallId,
 		day: row.day,
-		tediId: row.tediId ?? "unattributed",
-		tediName: row.tediName ?? (row.tediId ? "Unknown tedi" : "Unattributed"),
-		tediSlug: row.tediSlug ?? (row.tediId ? "unknown" : "unattributed"),
-		sessionType: row.sessionType || "unattributed",
+		tediId: row.tediId ?? (isKernelRow ? "kernel" : "unattributed"),
+		tediName:
+			row.tediName ??
+			(row.tediId ? "Unknown tedi" : isKernelRow ? "Kernel" : "Unattributed"),
+		tediSlug:
+			row.tediSlug ??
+			(row.tediId ? "unknown" : isKernelRow ? "kernel" : "unattributed"),
+		sessionType,
 		source: row.source,
 		model,
 		provider: row.provider ?? null,

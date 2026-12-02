@@ -45,7 +45,9 @@ import { WEB_SEARCH_COST_SOURCE } from "@tedix/api-contract/schemas/web-search";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
+import { listVoiceProviderUsageByGatewayLogIds } from "@tedix/db/queries/billing/provider-usage";
 import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservations";
+import { estimateProviderUnitCostMicros } from "@tedix/db/utils/provider-pricing";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
@@ -112,6 +114,8 @@ export interface AiGatewayLogRow {
 		output_tokens?: number;
 		input_cached_tokens?: number | null;
 		input_cache_creation_tokens?: number | null;
+		reasoning_tokens?: number | null;
+		output_reasoning_tokens?: number | null;
 		total_tokens?: number;
 	} | null;
 	metadata?: Record<string, unknown> | null;
@@ -132,6 +136,10 @@ function normalizeGatewayTokenUsage(row: AiGatewayLogRow) {
 			row.provider === "workers-ai"
 				? (row.usage_metadata?.input_cache_creation_tokens ?? 0)
 				: row.usage_metadata?.input_cache_creation_tokens,
+		),
+		reasoningTokens: count(
+			row.usage_metadata?.reasoning_tokens ??
+				row.usage_metadata?.output_reasoning_tokens,
 		),
 	};
 }
@@ -164,6 +172,7 @@ const NO_USAGE = {
 	outputTokens: 0,
 	cacheReadTokens: 0,
 	cacheWriteTokens: 0,
+	reasoningTokens: 0,
 };
 
 /**
@@ -320,6 +329,15 @@ export function mapRowToCallCost(
 		reason: string | null;
 		/** Why a priced call needed a usage substitute (see `pricingUsage`). */
 		note?: string | null;
+		voiceUsage?: {
+			organizationId: string | null;
+			tediId: string | null;
+			usageKind: "voice_stt" | "voice_tts";
+			unit: "seconds" | "characters" | "units";
+			quantity: number;
+			providerCostMicros: number;
+			rateCardVersion: string | null;
+		} | null;
 	} = {
 		execution: null,
 		costUsd: null,
@@ -329,6 +347,7 @@ export function mapRowToCallCost(
 ): NewTediCallCost {
 	const metadata = row.metadata ?? {};
 	const execution = priced.execution;
+	const isWorkersAi = row.provider === "workers-ai";
 	const decodedUsage = decodeGatewayProviderUsage(metadata.usage);
 	// Non-token voice producers predate token admission. Only native provider/model
 	// evidence can select that path; a token caller cannot claim it via metadata.
@@ -358,16 +377,28 @@ export function mapRowToCallCost(
 			? decodedUsage.unit === "characters"
 			: ["units", "seconds"].includes(decodedUsage.unit))
 			? decodedUsage
-			: null;
+			: priced.voiceUsage && priced.voiceUsage.usageKind === nativeVoiceKind
+				? {
+						kind: priced.voiceUsage.usageKind,
+						unit: priced.voiceUsage.unit,
+						quantity: priced.voiceUsage.quantity,
+					}
+				: null;
 	const orgId =
 		execution?.organizationId ??
-		(nativeVoiceKind && typeof metadata.orgId === "string"
-			? metadata.orgId
+		priced.voiceUsage?.organizationId ??
+		(nativeVoiceKind &&
+		typeof metadata.orgId === "string" &&
+		metadata.orgId.trim().length > 0
+			? metadata.orgId.trim()
 			: null);
 	const tediId =
 		execution?.tediId ??
-		(nativeVoiceKind && typeof metadata.tediId === "string"
-			? metadata.tediId
+		priced.voiceUsage?.tediId ??
+		(nativeVoiceKind &&
+		typeof metadata.tediId === "string" &&
+		metadata.tediId.trim().length > 0
+			? metadata.tediId.trim()
 			: null);
 	const triggerSource =
 		execution?.source ??
@@ -388,7 +419,6 @@ export function mapRowToCallCost(
 				? "kernel"
 				: "unattributed";
 
-	const isWorkersAi = row.provider === "workers-ai";
 	const usage = normalizeGatewayTokenUsage(row);
 	const inputTokens = usage.inputTokens ?? 0;
 	const outputTokens = usage.outputTokens ?? 0;
@@ -398,6 +428,9 @@ export function mapRowToCallCost(
 		row.usage_metadata?.total_tokens ?? inputTokens + outputTokens;
 
 	let estimatedCostUsd: number | null = null;
+	let resolvedRateVersionId = priced.rateVersionId;
+	let resolvedCostBasis: "gateway_reported" | "governed_estimate" | "unknown" =
+		"unknown";
 	let costNote = priced.note ?? null;
 	let dataQuality: "ok" | "quarantined_no_pricing" | "quarantined_failed" =
 		row.success ? "quarantined_no_pricing" : "quarantined_failed";
@@ -410,11 +443,40 @@ export function mapRowToCallCost(
 	) {
 		// Cloudflare's own charge, also for a failed call.
 		estimatedCostUsd = row.cost;
+		resolvedCostBasis = "gateway_reported";
 		dataQuality = "ok";
-	} else if (isWorkersAi && !row.success && reportsNoTokens(row)) {
+	} else if (
+		isWorkersAi &&
+		!row.success &&
+		reportsNoTokens(row) &&
+		!nativeVoiceKind
+	) {
 		estimatedCostUsd = 0;
+		resolvedCostBasis = "gateway_reported";
 		costNote = "provider_rejected_no_usage";
 		dataQuality = "ok";
+	} else if (nativeVoiceKind && row.success && providerUsage) {
+		const settledMicros = priced.voiceUsage?.providerCostMicros;
+		const settledCard = priced.voiceUsage?.rateCardVersion ?? null;
+		const unitEstimate =
+			settledMicros !== undefined && settledCard
+				? {
+						providerCostMicros: settledMicros,
+						rateCardVersion: settledCard,
+					}
+				: estimateProviderUnitCostMicros({
+						provider: row.provider,
+						model: row.model,
+						usageKind: providerUsage.kind,
+						unit: providerUsage.unit,
+						quantity: providerUsage.quantity,
+					});
+		if (unitEstimate.rateCardVersion) {
+			estimatedCostUsd = unitEstimate.providerCostMicros / 1_000_000;
+			resolvedRateVersionId = unitEstimate.rateCardVersion;
+			resolvedCostBasis = "governed_estimate";
+			dataQuality = "ok";
+		}
 	} else if (!isWorkersAi && !providerUsage && priced.costUsd !== null) {
 		// A Gateway cache hit never reaches the provider. Preserve admission and
 		// governed-rate evidence; the returned token usage remains meterable.
@@ -422,6 +484,7 @@ export function mapRowToCallCost(
 			row.cached && execution && priced.rateVersionId && priced.reason === null
 				? 0
 				: priced.costUsd;
+		resolvedCostBasis = "governed_estimate";
 		dataQuality = "ok";
 	}
 
@@ -462,13 +525,8 @@ export function mapRowToCallCost(
 			typeof row.cost === "number" && Number.isFinite(row.cost)
 				? row.cost
 				: null,
-		rateVersionId: priced.rateVersionId,
-		costBasis:
-			estimatedCostUsd === null
-				? "unknown"
-				: isWorkersAi
-					? "gateway_reported"
-					: "governed_estimate",
+		rateVersionId: resolvedRateVersionId,
+		costBasis: estimatedCostUsd === null ? "unknown" : resolvedCostBasis,
 		costReason:
 			estimatedCostUsd === null
 				? isWorkersAi && row.success
@@ -575,9 +633,17 @@ export function demoteUnknownAttribution(
 			unknownTediIds.add(tediId);
 			tediId = null;
 		}
-		return orgId === row.orgId && tediId === row.tediId
+		const sessionType: NewTediCallCost["sessionType"] = !orgId
+			? "unattributed"
+			: !tediId &&
+				  (row.sessionType === "tedi" || row.sessionType === "tedi_observer")
+				? "kernel"
+				: row.sessionType;
+		return orgId === row.orgId &&
+			tediId === row.tediId &&
+			sessionType === row.sessionType
 			? row
-			: { ...row, orgId, tediId };
+			: { ...row, orgId, tediId, sessionType };
 	});
 
 	return {
@@ -751,8 +817,68 @@ async function ingestGateway(
 				)
 			).map((estimate) => [estimate.id, estimate]),
 		);
+		const unpricedVoiceLogIds = costRows.flatMap((row) =>
+			row.provider === "workers-ai" &&
+			(row.cost === null || !Number.isFinite(row.cost)) &&
+			[
+				"@cf/deepgram/aura-1",
+				"@cf/openai/whisper",
+				"@cf/deepgram/flux",
+				"@cf/deepgram/nova-3",
+			].includes(row.model)
+				? [row.id]
+				: [],
+		);
+		const voiceUsageByLogId = new Map<
+			string,
+			{
+				organizationId: string | null;
+				tediId: string | null;
+				usageKind: "voice_stt" | "voice_tts";
+				unit: "seconds" | "characters" | "units";
+				quantity: number;
+				providerCostMicros: number;
+				rateCardVersion: string | null;
+			}
+		>();
+		if (unpricedVoiceLogIds.length > 0) {
+			try {
+				const settledVoice = await listVoiceProviderUsageByGatewayLogIds(
+					db,
+					unpricedVoiceLogIds,
+				);
+				for (const item of settledVoice) {
+					if (
+						(item.usageKind !== "voice_stt" &&
+							item.usageKind !== "voice_tts") ||
+						!["seconds", "characters", "units"].includes(item.unit)
+					) {
+						continue;
+					}
+					voiceUsageByLogId.set(item.gatewayLogId, {
+						organizationId: item.organizationId,
+						tediId: item.tediId,
+						usageKind: item.usageKind,
+						unit: item.unit as "seconds" | "characters" | "units",
+						quantity: item.quantity,
+						providerCostMicros: item.providerCostMicros,
+						rateCardVersion:
+							typeof item.metadata.rateCardVersion === "string"
+								? item.metadata.rateCardVersion
+								: null,
+					});
+				}
+			} catch {
+				// Optional voice usage reconciliation must not stall page ingestion.
+			}
+		}
+		const reasoningByLogId = new Map<string, number>();
 		const toInsert: NewTediCallCost[] = [];
 		for (const row of costRows) {
+			const normalizedTokens = normalizeGatewayTokenUsage(row);
+			if (normalizedTokens.reasoningTokens !== null) {
+				reasoningByLogId.set(row.id, normalizedTokens.reasoningTokens);
+			}
 			const id = decodeAiGatewayAttribution(
 				row.metadata?.attribution,
 			)?.executionId;
@@ -798,7 +924,13 @@ async function ingestGateway(
 						rateVersionId: null,
 						reason: "unverified_execution",
 					};
-			toInsert.push(mapRowToCallCost(row, gatewayId, { ...priced, execution }));
+			toInsert.push(
+				mapRowToCallCost(row, gatewayId, {
+					...priced,
+					execution,
+					voiceUsage: voiceUsageByLogId.get(row.id) ?? null,
+				}),
+			);
 		}
 
 		if (toInsert.length > 0) {
@@ -848,7 +980,13 @@ async function ingestGateway(
 			// idempotent keeps the Analytics Engine mirror free of replay doubles.
 			emitCallCostDataPoints(
 				env.D1_REQUESTS,
-				inserted.map(callCostAnalyticsEvent),
+				inserted.map((insertedRow) =>
+					callCostAnalyticsEvent({
+						...insertedRow,
+						reasoningTokens:
+							reasoningByLogId.get(insertedRow.gatewayLogId) ?? null,
+					}),
+				),
 			);
 
 			if (inserted.length === 0) {

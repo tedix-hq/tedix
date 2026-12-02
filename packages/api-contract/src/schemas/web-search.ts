@@ -22,6 +22,13 @@ export const WEB_SEARCH_MAX_URL_CHARS = 2048;
 /** Ledger source for the call-time receipt that gateway ingestion later prices. */
 export const WEB_SEARCH_COST_SOURCE = "provider-response:web-search";
 
+/**
+ * USD micros recorded as the provider cost of one direct search. Search
+ * providers do not report a cost per call; a basic Tavily search costs USD 0.008.
+ */
+export const WEB_SEARCH_PROVIDER_COST_MICROS = 8_000;
+export const WEB_SEARCH_RATE_CARD_VERSION = "web-search-flat-rate-2026-10";
+
 export const WebSearchProviderSchema = z.enum([
 	"tavily",
 	"firecrawl",

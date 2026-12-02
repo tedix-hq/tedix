@@ -1289,6 +1289,55 @@ describe("provider cost presence and pricing basis", () => {
 			estimatedCostUsd: null,
 		});
 	});
+	it("resets sessionType to unattributed when demoteUnknownAttribution clears orgId", () => {
+		const kernelRow: NewTediCallCost = {
+			...mapRowToCallCost(
+				row({
+					provider: "workers-ai",
+					model: "@cf/cloudflare/clef-flash",
+					cost: 0.00012,
+				}),
+				"example-gateway",
+			),
+			orgId: "ghost-org",
+			tediId: null,
+			sessionType: "kernel",
+			source: "ai-gateway-log:system",
+		};
+		const demoted = demoteUnknownAttribution([kernelRow], new Set(), new Set());
+		expect(demoted.rows[0]).toMatchObject({
+			orgId: null,
+			tediId: null,
+			sessionType: "unattributed",
+		});
+	});
+	it("prices voice_stt Flux logs from unit rate card when Gateway cost is null", () => {
+		const mapped = mapRowToCallCost(
+			row({
+				provider: "workers-ai",
+				model: "@cf/deepgram/flux",
+				cost: null,
+				tokens_in: 0,
+				tokens_out: 0,
+				metadata: {
+					orgId: "org-1",
+					usage: JSON.stringify({ k: "voice_stt", u: "seconds", q: 60 }),
+				},
+			}),
+			"example-gateway",
+		);
+		expect(mapped).toMatchObject({
+			orgId: "org-1",
+			sessionType: "kernel",
+			source: "ai-gateway-log:voice-stt",
+			usageKind: "voice_stt",
+			usageUnit: "seconds",
+			usageQuantity: 60,
+			estimatedCostUsd: 0.0077,
+			costBasis: "governed_estimate",
+			dataQuality: "ok",
+		});
+	});
 });
 
 describe("modern native Auto log correlation", () => {

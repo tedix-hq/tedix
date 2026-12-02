@@ -1306,9 +1306,24 @@ export class ToolHandler {
 				osGadgetTask = linked.task;
 			}
 
+			const dataRecord = isRecord(data) ? data : null;
+			const usageRecord =
+				dataRecord && isRecord(dataRecord.usage) ? dataRecord.usage : null;
+			const rawTokensUsed =
+				dataRecord?.tokensUsed ??
+				usageRecord?.totalTokens ??
+				usageRecord?.total_tokens;
+			const tokensUsed =
+				typeof rawTokensUsed === "number" &&
+				Number.isFinite(rawTokensUsed) &&
+				rawTokensUsed >= 0
+					? rawTokensUsed
+					: undefined;
+
 			return {
 				data,
 				status,
+				...(tokensUsed !== undefined ? { tokensUsed } : {}),
 				...(osGadgetTask ? { osGadgetTask } : {}),
 			};
 		} catch (error) {

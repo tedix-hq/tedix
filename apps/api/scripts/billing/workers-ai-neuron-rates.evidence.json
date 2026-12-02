@@ -62,8 +62,8 @@
 			"cachedInputNeuronsPerMillion": null,
 			"outputNeuronsPerMillion": 0,
 			"listedUsdPerMillion": { "input": 0.038 },
-			"publish": "none",
-			"note": "Not published: AI Gateway reports zero tokens for clef-flash calls (2,030 calls, $0.0922 reported cost for 5-19 Nov 2026), so a token rate would price them at zero. Keep AI Gateway's reported cost until token counts arrive."
+			"publish": "initial",
+			"note": "Clef responses carry usage.input_tokens and usage.output_tokens directly; output tokens cost 0 Neurons and input tokens cost 3,455 Neurons per million ($0.038005/M)."
 		}
 	],
 	"reconciliation": {

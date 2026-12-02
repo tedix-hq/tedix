@@ -255,6 +255,8 @@ export async function runDistillModel(
 		onFailure,
 		jsonObject,
 		nonThinking,
+		organizationId,
+		tediId,
 	}: {
 		maxTokens?: number;
 		timeoutMs?: number;
@@ -264,6 +266,8 @@ export async function runDistillModel(
 		onFailure?: (reason: string) => void;
 		jsonObject?: boolean;
 		nonThinking?: boolean;
+		organizationId?: string;
+		tediId?: string;
 	} = {},
 ): Promise<string | null> {
 	const controller = new AbortController();
@@ -273,6 +277,8 @@ export async function runDistillModel(
 			onFailure?.("model_binding_unavailable");
 			return null;
 		}
+		const orgId = organizationId?.trim();
+		const cleanTediId = tediId?.trim();
 		const call = env.AI.run(
 			model as keyof AiModels,
 			{
@@ -293,7 +299,16 @@ export async function runDistillModel(
 			{
 				signal: controller.signal,
 				...(env.AI_GATEWAY_LLM_ID
-					? { gateway: { id: env.AI_GATEWAY_LLM_ID, metadata: { surface } } }
+					? {
+							gateway: {
+								id: env.AI_GATEWAY_LLM_ID,
+								metadata: {
+									surface,
+									...(orgId ? { orgId } : {}),
+									...(orgId && cleanTediId ? { tediId: cleanTediId } : {}),
+								},
+							},
+						}
 					: {}),
 			},
 		) as Promise<unknown>;

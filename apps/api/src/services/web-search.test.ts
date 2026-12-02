@@ -337,7 +337,10 @@ describe("configured providers", () => {
 				});
 				expect(probe.receipts[0]).toMatchObject({
 					gatewayId: `direct:${provider}`,
-					costReason: "provider_cost_not_reported",
+					estimatedCostUsd: 0.008,
+					costBasis: "governed_estimate",
+					costReason: "provider_flat_rate_estimate",
+					dataQuality: "ok",
 				});
 			}
 		},

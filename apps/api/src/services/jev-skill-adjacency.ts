@@ -91,7 +91,11 @@ export async function adviseSkillAdjacency(input: {
 		questions: request.questions,
 		source: "skills:semantic-adjacency",
 		billingSource: "system",
-		sessionType: input.context.tediId ? "tedi" : "unattributed",
+		sessionType: input.context.tediId
+			? "tedi"
+			: input.context.organizationId
+				? "kernel"
+				: "unattributed",
 	});
 	return result
 		? selectSkillAdjacencyWarning(result.answers, request.candidates)

@@ -13,7 +13,7 @@ import {
 	reviewedProviderCostSummary as costSummary,
 	type ReviewedProviderCostSummary as CostSummary,
 } from "@tedix/api-contract/schemas/cost-provenance";
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
@@ -94,7 +94,10 @@ export async function settleGatewayReportedReceiptCosts(
 				and(
 					eq(tediCallCosts.gatewayId, params.gatewayId),
 					eq(tediCallCosts.gatewayLogId, receipt.gatewayLogId),
-					eq(tediCallCosts.source, params.source),
+					or(
+						eq(tediCallCosts.source, params.source),
+						eq(tediCallCosts.costReason, "awaiting_gateway_cost"),
+					),
 					eq(tediCallCosts.costBasis, "unknown"),
 				),
 			),
@@ -102,6 +105,36 @@ export async function settleGatewayReportedReceiptCosts(
 	const [first, ...rest] = statements;
 	if (!first) return;
 	await db.batch([first, ...rest]);
+}
+
+export async function settleVoiceCallCostEstimate(
+	db: DbClient,
+	params: {
+		gatewayLogId: string;
+		organizationId: string | null;
+		estimatedCostUsd: number;
+		rateVersionId: string;
+	},
+): Promise<void> {
+	const tediCallCosts = coreTable(db, schemaTediCallCosts);
+	await db
+		.update(tediCallCosts)
+		.set({
+			estimatedCostUsd: params.estimatedCostUsd,
+			rateVersionId: params.rateVersionId,
+			costBasis: "governed_estimate",
+			costReason: null,
+			dataQuality: "ok",
+		})
+		.where(
+			and(
+				eq(tediCallCosts.gatewayLogId, params.gatewayLogId),
+				params.organizationId
+					? eq(tediCallCosts.orgId, params.organizationId)
+					: undefined,
+				eq(tediCallCosts.costBasis, "unknown"),
+			),
+		);
 }
 
 /**

@@ -120,7 +120,7 @@ export async function autoLinkFactsWithJev(
 				},
 				source: "memory:graph-link",
 				billingSource: "system",
-				sessionType: input.scope.tediId ? "tedi" : "unattributed",
+				sessionType: input.scope.tediId ? "tedi" : "kernel",
 				model: route.model,
 				transport: route.transport,
 				timeoutMs: 5000,

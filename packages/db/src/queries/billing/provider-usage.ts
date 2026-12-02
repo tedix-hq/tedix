@@ -9,6 +9,7 @@ import {
 	and,
 	eq,
 	gte,
+	inArray,
 	lt,
 	or,
 	sql,
@@ -23,7 +24,7 @@ import {
 	billingProviderUsage as schemaBillingProviderUsage,
 	billingUsageQuarantines as schemaBillingUsageQuarantines,
 } from "../../schema/billing";
-import { batchNonEmpty } from "../../utils/batch";
+import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 
 const postgres = (db: object) => coreStore(db) === "postgres";
 /** json_type text on D1; #>> text on Postgres. */
@@ -385,6 +386,70 @@ export async function applyWorkstationComputeCostAllocation(
 		updated += chunk.length;
 	}
 	return updated;
+}
+
+export async function listVoiceProviderUsageByGatewayLogIds(
+	db: DbClient,
+	gatewayLogIds: readonly string[],
+): Promise<
+	Array<{
+		gatewayLogId: string;
+		organizationId: string | null;
+		tediId: string | null;
+		usageKind: BillingProviderUsage["usageKind"];
+		unit: BillingProviderUsage["unit"];
+		quantity: number;
+		providerCostMicros: number;
+		metadata: Record<string, JsonValue>;
+	}>
+> {
+	const unique = [...new Set(gatewayLogIds.filter(Boolean))];
+	if (unique.length === 0) return [];
+	const usage = coreTable(db, schemaBillingProviderUsage);
+	const out: Array<{
+		gatewayLogId: string;
+		organizationId: string | null;
+		tediId: string | null;
+		usageKind: BillingProviderUsage["usageKind"];
+		unit: BillingProviderUsage["unit"];
+		quantity: number;
+		providerCostMicros: number;
+		metadata: Record<string, JsonValue>;
+	}> = [];
+	for (const ids of chunkForBoundParams(unique, 45)) {
+		const rows = await db
+			.select({
+				gatewayLogId: usage.gatewayLogId,
+				organizationId: usage.organizationId,
+				tediId: usage.tediId,
+				usageKind: usage.usageKind,
+				unit: usage.unit,
+				quantity: usage.quantity,
+				providerCostMicros: usage.providerCostMicros,
+				metadata: usage.metadata,
+			})
+			.from(usage)
+			.where(
+				and(
+					inArray(usage.gatewayLogId, ids),
+					inArray(usage.usageKind, ["voice_stt", "voice_tts"]),
+				),
+			);
+		for (const row of rows) {
+			if (!row.gatewayLogId) continue;
+			out.push({
+				gatewayLogId: row.gatewayLogId,
+				organizationId: row.organizationId,
+				tediId: row.tediId,
+				usageKind: row.usageKind,
+				unit: row.unit,
+				quantity: Number(row.quantity ?? 0),
+				providerCostMicros: Number(row.providerCostMicros ?? 0),
+				metadata: row.metadata ?? {},
+			});
+		}
+	}
+	return out;
 }
 
 export interface WorkstationCostCoverageResult {

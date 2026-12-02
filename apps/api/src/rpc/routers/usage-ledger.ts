@@ -351,10 +351,14 @@ export function normalizeLedgerRows(
 	return rows.map((row) => {
 		const sessionType = (row.sessionType ||
 			UNATTRIBUTED_SESSION_TYPE) as LedgerSessionType;
-		const tediId = row.tediId ?? "unattributed";
+		const isKernelRow = !row.tediId && sessionType === "kernel";
+		const tediId = row.tediId ?? (isKernelRow ? "kernel" : "unattributed");
 		const tediName =
-			row.tediName ?? (row.tediId ? "Unknown tedi" : "Unattributed");
-		const tediSlug = row.tediSlug ?? (row.tediId ? "unknown" : "unattributed");
+			row.tediName ??
+			(row.tediId ? "Unknown tedi" : isKernelRow ? "Kernel" : "Unattributed");
+		const tediSlug =
+			row.tediSlug ??
+			(row.tediId ? "unknown" : isKernelRow ? "kernel" : "unattributed");
 		const model = row.model?.trim() ? row.model : "unknown";
 		const deployment = row.deployment ?? (model !== "unknown" ? model : null);
 		const providerResource = row.providerResource ?? null;
