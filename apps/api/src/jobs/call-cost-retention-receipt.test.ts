@@ -11,21 +11,28 @@ vi.mock("@tedix/db/queries/platform-job-storage", () => ({
 	readCallCostSettlementSample: vi.fn(),
 }));
 
-it("correlates exact protected rows and records settlement, loss and failed measurements separately", async () => {
+it("correlates exact protected rows and records settlement, quarantine, loss, policy problems and empty states separately", async () => {
 	const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
 	try {
-		const rows = ["visible", "charged", "absent", "changed"].map((id) => ({
-			id: `private-${id}`,
-			gatewayLogId: `private-log-${id}`,
-			orgId: "private-organization",
-			pending: true,
-			settled: false,
-		}));
-		vi.mocked(readCallCostRetentionSample).mockResolvedValueOnce(rows);
+		const rows = ["visible", "charged", "quarantined", "absent", "changed"].map(
+			(id) => ({
+				id: `private-${id}`,
+				gatewayLogId: `private-log-${id}`,
+				orgId: "private-organization",
+				pending: true,
+				settled: false,
+				quarantined: false,
+			}),
+		);
+		vi.mocked(readCallCostRetentionSample).mockResolvedValueOnce({
+			hasExpiredRows: true,
+			rows,
+		});
 		vi.mocked(readCallCostSettlementSample).mockResolvedValueOnce([
 			rows[0]!,
 			{ ...rows[1]!, pending: false, settled: true },
-			{ ...rows[3]!, orgId: "other-organization" },
+			{ ...rows[2]!, pending: false, quarantined: true },
+			{ ...rows[4]!, orgId: "other-organization" },
 		]);
 		const db = {} as Parameters<typeof observeCallCostRetention>[0];
 		const now = new Date("2026-12-02T03:27:00Z");
@@ -61,18 +68,80 @@ it("correlates exact protected rows and records settlement, loss and failed meas
 			phase: "before",
 			build: "example-build",
 			runId: `cron-${now.getTime()}`,
+			policyMode: "copy_to_logs_db",
+			policyProblem: null,
+			hasExpiredRows: true,
+			sampledRows: rows.length,
 		});
 		expect(after).toMatchObject({
 			status: "measured",
 			phase: "after",
 			observationId: before.observationId,
 			cutoff: before.cutoff,
+			policyProblem: null,
 			rows: before.rows.map((row: object, index: number) => ({
 				...row,
-				state: ["pending", "settled", "missing", "changed"][index],
+				state: ["pending", "settled", "quarantined", "missing", "changed"][
+					index
+				],
 			})),
 		});
 		expect(JSON.stringify(consoleLog.mock.calls)).not.toContain("private-");
+
+		// F1: move_to_logs_db still measures when keepDays is valid, recording policyProblem separately.
+		vi.mocked(readCallCostRetentionSample).mockResolvedValueOnce({
+			hasExpiredRows: true,
+			rows: [rows[0]!],
+		});
+		vi.mocked(readCallCostSettlementSample).mockResolvedValueOnce([rows[0]!]);
+		const moveReceipt = observeCallCostRetention(db, {}, now);
+		await moveReceipt.before({
+			tableName: "tedi_call_costs",
+			mode: "move_to_logs_db",
+			keepDays: 90,
+		});
+		await moveReceipt.after({
+			stoppedBy: "skipped",
+			problem: "call_cost_source_retirement_disabled",
+			timings: { pages: 0 },
+		} as NonNullable<
+			Parameters<ReturnType<typeof observeCallCostRetention>["after"]>[0]
+		>);
+		const [moveBefore, moveAfter] = consoleLog.mock.calls
+			.slice(-2)
+			.map(([line]) => JSON.parse(line));
+		expect(moveBefore).toMatchObject({
+			status: "measured",
+			cutoff: "2026-09-03",
+			policyMode: "move_to_logs_db",
+			policyProblem: "call_cost_source_retirement_disabled",
+		});
+		expect(moveAfter).toMatchObject({
+			status: "measured",
+			cutoff: "2026-09-03",
+			policyMode: "move_to_logs_db",
+			policyProblem: "call_cost_source_retirement_disabled",
+			rows: [{ ...moveBefore.rows[0], state: "pending" }],
+		});
+
+		// F3: distinguish no expired rows from expired rows with none pending.
+		vi.mocked(readCallCostRetentionSample)
+			.mockResolvedValueOnce({ hasExpiredRows: false, rows: [] })
+			.mockResolvedValueOnce({ hasExpiredRows: true, rows: [] });
+		const noExpired = observeCallCostRetention(db, {}, now);
+		await noExpired.before(policy);
+		await noExpired.after(result);
+		const noPending = observeCallCostRetention(db, {}, now);
+		await noPending.before(policy);
+		await noPending.after(result);
+		expect(
+			consoleLog.mock.calls.slice(-4).map(([line]) => JSON.parse(line).status),
+		).toEqual([
+			"no_expired_rows",
+			"no_expired_rows",
+			"no_pending_expired_rows",
+			"no_pending_expired_rows",
+		]);
 
 		vi.mocked(readCallCostRetentionSample).mockRejectedValueOnce(
 			new Error("reader failed"),
@@ -83,7 +152,7 @@ it("correlates exact protected rows and records settlement, loss and failed meas
 		expect(
 			consoleLog.mock.calls.slice(-2).map(([line]) => JSON.parse(line).status),
 		).toEqual(["measurement_unavailable", "measurement_unavailable"]);
-		expect(readCallCostSettlementSample).toHaveBeenCalledTimes(1);
+		expect(readCallCostSettlementSample).toHaveBeenCalledTimes(2);
 	} finally {
 		consoleLog.mockRestore();
 	}

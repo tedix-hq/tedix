@@ -36,23 +36,38 @@ export function observeCallCostRetention(
 	};
 	let cutoff: string | null = null;
 	let policyMode: Policy["mode"] | null = null;
+	let policyProblem: string | null = null;
 	let cohort: { row: SampleRow; organization: string; identity: string }[] = [];
 	let beforeStatus = "measurement_unavailable";
 	const emit = (phase: "before" | "after", fields: object) =>
 		console.log(
-			JSON.stringify({ ...receipt, cutoff, policyMode, phase, ...fields }),
+			JSON.stringify({
+				...receipt,
+				cutoff,
+				policyMode,
+				policyProblem,
+				phase,
+				...fields,
+			}),
 		);
 
 	return {
 		async before(policy: Policy | undefined) {
 			try {
-				if (!policy || d1RetentionPolicyProblem(policy)) {
-					beforeStatus = policy ? "policy_invalid" : "policy_inactive";
-					policyMode = policy?.mode ?? null;
+				if (!policy) {
+					beforeStatus = "policy_inactive";
+					policyMode = null;
+					policyProblem = null;
 					emit("before", { status: beforeStatus });
 					return;
 				}
 				policyMode = policy.mode;
+				policyProblem = d1RetentionPolicyProblem(policy);
+				if (!Number.isInteger(policy.keepDays)) {
+					beforeStatus = "policy_invalid";
+					emit("before", { status: beforeStatus });
+					return;
+				}
 				const value = d1RetentionPolicyCutoff(
 					getD1RetentionTableSpec(tableName)!,
 					now,
@@ -63,7 +78,7 @@ export function observeCallCostRetention(
 				cutoff = value;
 				const sample = await readCallCostRetentionSample(db, cutoff);
 				cohort = await Promise.all(
-					sample
+					sample.rows
 						.filter((row) => row.pending)
 						.map(async (row) => ({
 							row,
@@ -81,10 +96,15 @@ export function observeCallCostRetention(
 							),
 						})),
 				);
-				beforeStatus = cohort.length ? "measured" : "no_pending_in_sample";
+				beforeStatus = cohort.length
+					? "measured"
+					: sample.hasExpiredRows
+						? "no_pending_expired_rows"
+						: "no_expired_rows";
 				emit("before", {
 					status: beforeStatus,
-					sampledRows: sample.length,
+					hasExpiredRows: sample.hasExpiredRows,
+					sampledRows: sample.rows.length,
 					rows: cohort.map(({ organization, identity }) => ({
 						organization,
 						identity,
@@ -122,8 +142,12 @@ export function observeCallCostRetention(
 					retention,
 					rows: cohort.map(({ row, organization, identity }) => {
 						const current = byId.get(row.id);
-						let state: "missing" | "pending" | "settled" | "changed" =
-							"missing";
+						let state:
+							| "missing"
+							| "pending"
+							| "settled"
+							| "quarantined"
+							| "changed" = "missing";
 						if (current) {
 							state = "changed";
 							if (
@@ -132,6 +156,7 @@ export function observeCallCostRetention(
 							) {
 								if (current.pending) state = "pending";
 								else if (current.settled) state = "settled";
+								else if (current.quarantined) state = "quarantined";
 							}
 						}
 						return { organization, identity, state };

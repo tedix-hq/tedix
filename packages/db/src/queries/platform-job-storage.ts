@@ -11,6 +11,7 @@ import {
 	lte,
 	ne,
 	or,
+	type SQL,
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
@@ -101,24 +102,48 @@ export async function listUnsettledBillableGatewayCalls(
 
 export const CALL_COST_RETENTION_SAMPLE_LIMIT = 64;
 
-/** Limit the indexed age read before checking settlement eligibility. */
-export function readCallCostRetentionSample(db: DbClient, cutoff: string) {
-	const ids = db
+export interface CallCostSettlementSampleRow {
+	id: string;
+	orgId: string | null;
+	gatewayLogId: string;
+	pending: boolean;
+	settled: boolean;
+	quarantined: boolean;
+}
+
+export interface CallCostRetentionSample {
+	hasExpiredRows: boolean;
+	rows: CallCostSettlementSampleRow[];
+}
+
+/** Probe expired rows, then select oldest pending-settlement rows in sweep order. */
+export async function readCallCostRetentionSample(
+	db: DbClient,
+	cutoff: string,
+): Promise<CallCostRetentionSample> {
+	const [expired] = await db
 		.select({ id: tediCallCosts.id })
 		.from(tediCallCosts)
 		.where(lt(tediCallCosts.createdAt, cutoff))
-		.orderBy(desc(tediCallCosts.createdAt))
+		.limit(1);
+	if (!expired) {
+		return { hasExpiredRows: false, rows: [] };
+	}
+	const rows = await readSettlementSample(
+		db,
+		and(lt(tediCallCosts.createdAt, cutoff), pendingGatewayCall())!,
+	)
+		.orderBy(asc(tediCallCosts.createdAt), asc(tediCallCosts.id))
 		.limit(CALL_COST_RETENTION_SAMPLE_LIMIT);
-	// bound-params: SQL subquery; the sample ids add no bound parameters.
-	return readSettlementSample(db, inArray(tediCallCosts.id, ids));
+	return { hasExpiredRows: true, rows };
 }
 
 /** Read the exact sample through the reserved-token settlement predicate. */
 export async function readCallCostSettlementSample(
 	db: DbClient,
 	ids: string[],
-) {
-	const rows = [];
+): Promise<CallCostSettlementSampleRow[]> {
+	const rows: CallCostSettlementSampleRow[] = [];
 	for (const chunk of chunkForBoundParams(ids, 50)) {
 		rows.push(
 			...(await readSettlementSample(db, inArray(tediCallCosts.id, chunk))),
@@ -127,10 +152,7 @@ export async function readCallCostSettlementSample(
 	return rows;
 }
 
-function readSettlementSample(
-	db: DbClient,
-	filter: ReturnType<typeof inArray>,
-) {
+function readSettlementSample(db: DbClient, filter: SQL) {
 	return db
 		.select({
 			id: tediCallCosts.id,
@@ -143,6 +165,10 @@ function readSettlementSample(
 				sql<boolean>`CASE WHEN ${billingUsageCharges.organizationId} = ${tediCallCosts.orgId} THEN 1 ELSE 0 END`
 					.mapWith(Boolean)
 					.as("settled"),
+			quarantined:
+				sql<boolean>`CASE WHEN ${billingUsageQuarantines.id} IS NOT NULL AND (${billingUsageQuarantines.organizationId} IS NULL OR ${billingUsageQuarantines.organizationId} = ${tediCallCosts.orgId}) THEN 1 ELSE 0 END`
+					.mapWith(Boolean)
+					.as("quarantined"),
 		})
 		.from(tediCallCosts)
 		.leftJoin(

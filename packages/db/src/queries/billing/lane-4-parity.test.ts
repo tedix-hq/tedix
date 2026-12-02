@@ -396,14 +396,28 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			expect(next.mode).toBe("incremental");
 			expect(next.calls.map(({ call }) => call.id)).toEqual(["call-scan-3"]);
+			const empty = await readCallCostRetentionSample(db, "2026-08-31");
+			expect(empty).toEqual({ hasExpiredRows: false, rows: [] });
+
+			// Insert >=64 newer non-pending rows below cutoff to prove older pending
+			// rows are not crowded out of the oldest-first pending sample.
+			for (let i = 0; i < 65; i++) {
+				await db.insert(calls).values({
+					id: `call-platform-${String(i).padStart(2, "0")}`,
+					orgId: null,
+					gatewayId: "gateway",
+					gatewayLogId: `log-platform-${i}`,
+					snapshotAt: "2026-08-31T12:00:00.000Z",
+					model: "native",
+					createdAt: "2026-08-31T23:59:59.000Z",
+				});
+			}
+
 			const sample = await readCallCostRetentionSample(db, "2026-09-01");
 			const ids = first.calls.map(({ call }) => call.id);
-			expect(
-				sample
-					.filter(({ pending }) => pending)
-					.map(({ id }) => id)
-					.sort(),
-			).toEqual(ids);
+			expect(sample.hasExpiredRows).toBe(true);
+			expect(sample.rows.map(({ id }) => id)).toEqual(ids);
+			expect(sample.rows.every(({ pending }) => pending)).toBe(true);
 			await recordBillingUsageQuarantines(db, [
 				{
 					gatewayLogId: "log-scan-1",
@@ -421,12 +435,14 @@ for (const store of ["d1", "postgres"] as const)
 						orgId: "orchard",
 						pending: false,
 						settled: false,
+						quarantined: true,
 					}),
 					expect.objectContaining({
 						id: ids[1],
 						orgId: "orchard",
 						pending: true,
 						settled: false,
+						quarantined: false,
 					}),
 				]),
 			);
