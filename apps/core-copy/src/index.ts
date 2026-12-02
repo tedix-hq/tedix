@@ -1,12 +1,17 @@
 import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
+import {
+	readRestoreUniquesReceipt,
+	recordRestoreUniquesNotice,
+} from "./migration-receipt.ts";
 import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	inspectSchemaRolloutLock,
 	parseSchemaLockReleaseBody,
 	parseSchemaRequestBody,
 	releaseSchemaRolloutLock,
+	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 	RolloutError,
 	type SchemaLockReleaseOptions,
 	type SchemaRequestOptions,
@@ -105,10 +110,18 @@ export default {
 			} catch (error) {
 				return jsonError(error);
 			}
-			const { ports, end } = portsFor(env);
+			const counts = {};
+			const { query, end } = hyperdriveQuery(
+				env.HYPERDRIVE.connectionString,
+				(notice) => {
+					console.log(notice);
+					if (notice.message)
+						recordRestoreUniquesNotice(counts, notice.message);
+				},
+			);
 			try {
 				const result = await applySchema(
-					ports.query,
+					query,
 					parsed.mode === "scoped"
 						? { only: parsed.only }
 						: parsed.allowDeferred
@@ -117,9 +130,15 @@ export default {
 								? { deferredOnly: parsed.deferredOnly }
 								: {},
 				);
+				const receipt = result.applied.includes(
+					RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
+				)
+					? await readRestoreUniquesReceipt(query, counts)
+					: undefined;
 				return Response.json({
 					...result,
 					deployedSha: env.GIT_SHA,
+					receipt,
 				});
 			} catch (error) {
 				return jsonError(error);
@@ -495,6 +514,21 @@ export default {
 			const { ports, end } = portsFor(env);
 			try {
 				return Response.json(await inspectPendingMigrations(ports.query));
+			} catch (error) {
+				return jsonError(error);
+			} finally {
+				await end();
+			}
+		}
+		if (
+			url.pathname === "/schema/receipts/restore-task-and-catalog-uniques" &&
+			request.method === "GET"
+		) {
+			const denied = await requireAdmin(request, env);
+			if (denied) return denied;
+			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
+			try {
+				return Response.json(await readRestoreUniquesReceipt(query));
 			} catch (error) {
 				return jsonError(error);
 			} finally {

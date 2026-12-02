@@ -16,6 +16,10 @@ import {
 	type CopyPorts,
 } from "./copy.ts";
 import { coreCopyPlan, planTable } from "./plan.ts";
+import {
+	readRestoreUniquesReceipt,
+	recordRestoreUniquesNotice,
+} from "./migration-receipt.ts";
 import { manageCaptureTriggers } from "./capture.ts";
 import { replayChanges } from "./replay.ts";
 import { ProgressStore, type CheckpointStore } from "./store.ts";
@@ -61,13 +65,16 @@ function memoryStore(): CheckpointStore {
 
 const noWait = () => Promise.resolve();
 
-function pgliteQuery(engine: PGlite): PgQuery {
+function pgliteQuery(
+	engine: PGlite,
+	options?: Parameters<PGlite["exec"]>[1],
+): PgQuery {
 	return async (sql, params) => {
 		if (params.length === 0) {
 			// Simple protocol like postgres.js sql.unsafe(text): accepts chunks
 			// holding several statements and keeps one session's transaction
 			// state across BEGIN/COMMIT migration files.
-			const results = await engine.exec(sql);
+			const results = await engine.exec(sql, options);
 			const last = results[results.length - 1];
 			return { rows: (last?.rows ?? []) as Record<string, unknown>[] };
 		}
@@ -305,6 +312,69 @@ describe("core-copy worker", () => {
 			expect((ledger.rows[0] as { n: number }).n).toBe(
 				CORE_COPY_MIGRATIONS.length,
 			);
+		} finally {
+			await engine.close();
+		}
+	});
+
+	test("restore-uniques receipt combines the exact ledger entry with apply notices", async () => {
+		const engine = new PGlite();
+		try {
+			await engine.exec(`
+				CREATE SCHEMA catalog;
+				CREATE TABLE catalog.app_catalog (id text, slug text, created_at text);
+				CREATE TABLE apps (catalog_app_id text);
+				CREATE TABLE mcp_tasks (
+					id text PRIMARY KEY, task_id text, org_id text, app_id text, subject_user_id text,
+					status text, created_at text, updated_at text, expires_at text
+				);
+				INSERT INTO mcp_tasks VALUES
+					('keeper', 'task', 'one', 'app', NULL, 'working', '2025-01-03', '2025-01-03', NULL),
+					('stale', 'task', 'one', 'app', NULL, 'working', '2025-01-02', '2025-01-02', NULL),
+					('other', 'task', 'two', 'app', NULL, 'working', '2025-01-01', '2025-01-01', NULL);
+				CREATE TABLE core_copy_migrations (
+					name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
+				);
+				INSERT INTO core_copy_migrations (name) VALUES ('another_migration');
+			`);
+			const migration = CORE_COPY_MIGRATIONS.find(
+				({ name }) => name === RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
+			)!;
+			const counts = {};
+			const query = pgliteQuery(engine, {
+				onNotice: (notice) =>
+					recordRestoreUniquesNotice(counts, notice.message),
+			});
+			expect(await readRestoreUniquesReceipt(query)).toMatchObject({
+				outcome: "not_recorded",
+				appliedAt: null,
+				applyCounts: null,
+			});
+			await applySchema(query, {
+				migrations: [migration],
+				deferredOnly: [migration.name],
+			});
+			const receipt = await readRestoreUniquesReceipt(query, counts);
+			expect(receipt).toEqual({
+				migration: migration.name,
+				reviewedSqlSha256: migrationSha256(migration.sql),
+				outcome: "applied",
+				appliedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+				applyCounts: {
+					taskDuplicateGroups: 1,
+					taskExtraRows: 2,
+					taskConflictingGroups: 1,
+					catalogDuplicateGroups: 0,
+					catalogExtraRows: 0,
+					catalogConflictingGroups: 0,
+					taskDeletedRows: 1,
+					taskRekeyedRows: 1,
+				},
+			});
+			expect(await readRestoreUniquesReceipt(query)).toEqual({
+				...receipt,
+				applyCounts: null,
+			});
 		} finally {
 			await engine.close();
 		}

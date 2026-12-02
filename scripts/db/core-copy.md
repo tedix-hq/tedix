@@ -12,6 +12,21 @@ bun run --cwd packages/db type-check
 bun run type-check:scripts
 ```
 
+## Restore-uniques migration receipt
+
+An authorized release operator can fetch
+`GET /schema/receipts/restore-task-and-catalog-uniques` from
+core-copy. It returns the migration name, its reviewed SQL SHA-256, and the
+outcome and timestamp recorded in the ledger. A successful `POST /schema` that
+applies this migration also returns a `receipt` with the aggregate counts
+reported by Postgres. `applyCounts: null` means the export has no counts for
+that application. Preserve any original apply receipt and leave absent counts
+unknown.
+
+Post the scoped receipt and the original apply response's build or reviewed
+SQL digest on the Tedix Work and its independent Check. Reviewers read the
+record through their usual Work access.
+
 ## Copy and resume
 
 Declare each table's physical name, primary/unique key columns, and the

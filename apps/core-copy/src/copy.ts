@@ -955,7 +955,10 @@ async function deltaTick(
 }
 
 /** postgres.js query port over a Hyperdrive connection string. */
-export function hyperdriveQuery(connectionString: string): {
+export function hyperdriveQuery(
+	connectionString: string,
+	onnotice?: (notice: postgres.Notice) => void,
+): {
 	query: PgQuery;
 	copyQuery: PgQuery;
 	end(): Promise<void>;
@@ -964,6 +967,7 @@ export function hyperdriveQuery(connectionString: string): {
 		prepare: true,
 		fetch_types: false,
 		max: 5,
+		onnotice,
 	});
 	// One reserved connection keeps BEGIN…COMMIT migration files on a single
 	// session instead of hopping pooled connections between chunks.
