@@ -324,6 +324,7 @@ describe("core-copy worker", () => {
 				KERNEL_ARCHIVE_PILOT_MIGRATION,
 				API_KEY_JSONB_GUARDS_MIGRATION,
 				LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
+				RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 			]);
 			await applySchema(query, {
 				migrations: CORE_COPY_MIGRATIONS.filter((m) => !held.has(m.name)),
