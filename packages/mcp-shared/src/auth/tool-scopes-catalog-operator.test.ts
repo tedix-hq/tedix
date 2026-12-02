@@ -97,6 +97,12 @@ describe("catalog operator scope resolution", () => {
 				{ readOnlyHint: true },
 				"mcp:skills.read",
 			],
+			[
+				"inspect_draft_read_mark",
+				"skills/inspectDraftReadMark",
+				{ readOnlyHint: true },
+				"mcp:skills.write",
+			],
 			["usage_skills", "skills/usage", {}, "mcp:skills.read"],
 			["improve_skills", "skills/improve", {}, "mcp:skills.write"],
 			["move_skills", "skills/move", {}, "mcp:skills.write"],

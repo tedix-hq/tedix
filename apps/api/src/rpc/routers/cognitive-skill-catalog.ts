@@ -46,7 +46,11 @@ import {
 } from "@tedix/db/queries/skill-schedules";
 import { recordSkillUsageEvent } from "@tedix/db/queries/skill-usage";
 import { getTediOrganizationId } from "@tedix/db/queries/tedis";
-import { markRowsRead, unusedReportNote } from "@tedix/db/queries/read-marks";
+import {
+	getReadMarkDates,
+	markRowsRead,
+	unusedReportNote,
+} from "@tedix/db/queries/read-marks";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
@@ -884,6 +888,24 @@ export const skillsAuditLowQuality = authedSkills.auditLowQuality
 				),
 			],
 		};
+	});
+
+export const skillsInspectDraftReadMark = authedSkills.inspectDraftReadMark
+	// Keep TTL diagnostics behind the existing sweep permission.
+	.use(AUTHZ.tedisWrite)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const entry = await getSkillEntryForMcp(context.db, orgId, {
+			id: input.id,
+		});
+		if (entry?.lifecycleState !== "draft" || entry.visibility !== "org") {
+			throw createError(ErrorCodes.NOT_FOUND, "Organization draft not found");
+		}
+		const marks = await getReadMarkDates(context.db, orgId, "skill", [
+			entry.id,
+		]);
+		return { lastReadOn: marks.get(entry.id) ?? null };
 	});
 
 export const skillsSweepDraftTtl = authedSkills.sweepDraftTtl

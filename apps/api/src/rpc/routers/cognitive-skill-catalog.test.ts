@@ -22,6 +22,7 @@ import type { BaseContext } from "../orpc";
 import {
 	skillsGetForMcp,
 	skillsImprove,
+	skillsInspectDraftReadMark,
 	skillsListByOrg,
 } from "./cognitive-skill-catalog";
 
@@ -58,11 +59,12 @@ function fixture() {
 			"private",
 		);
 	const facade = createD1Facade(sqlite);
-	const tedi = (tediId: string) =>
+	const tedi = (tediId: string, scopes = "tedis:read tedis:write") =>
 		createRouterClient(
 			{
 				getForMcp: skillsGetForMcp,
 				improve: skillsImprove,
+				inspectDraftReadMark: skillsInspectDraftReadMark,
 				listByOrg: skillsListByOrg,
 			},
 			{
@@ -74,7 +76,7 @@ function fixture() {
 					headers: new Headers({
 						"X-Service-Binding": "true",
 						"X-Tedix-Tedi-Id": tediId,
-						"X-Tedix-Tedi-Scopes": "tedis:read tedis:write",
+						"X-Tedix-Tedi-Scopes": scopes,
 					}),
 				} as BaseContext,
 			},
@@ -116,23 +118,54 @@ it("lists drafts without renewing their TTL and marks a directly loaded draft", 
 		       ('org-active', 'org-fixture', 'active-intake', 'Active intake', '# Active intake', 'org', 'active')
 	`);
 	const client = tedi(CTO_TEDI_ID);
-	const marks = sqlite.prepare(
-		"SELECT row_id FROM read_marks WHERE kind = 'skill' ORDER BY row_id",
-	);
+	const inspect = () => client.inspectDraftReadMark({ id: "org-draft" });
+	expect(await inspect()).toEqual({ lastReadOn: null });
+	const oldDate = "2000-01-01";
+	sqlite
+		.prepare(
+			"INSERT INTO read_marks (organization_id, kind, row_id, last_read_on, updated_at) VALUES (?, 'skill', ?, ?, ?)",
+		)
+		.run(ORG_ID, "org-draft", oldDate, `${oldDate}T00:00:00.000Z`);
+	expect(await inspect()).toEqual({ lastReadOn: oldDate });
 
 	const library = await client.listByOrg({ visibility: "org", summary: true });
 	expect(library.entries.map((entry) => entry.id).sort()).toEqual([
 		"org-active",
 		"org-draft",
 	]);
-	expect(marks.all()).toEqual([{ row_id: "org-active" }]);
+	expect(await inspect()).toEqual({ lastReadOn: oldDate });
+	expect(
+		sqlite
+			.prepare("SELECT row_id FROM read_marks WHERE row_id = 'org-active'")
+			.get(),
+	).toEqual({ row_id: "org-active" });
 
-	const draft = await client.getForMcp({ slug: "draft-intake" });
+	const draft = await client.getForMcp({ id: "org-draft" });
 	expect(draft.entry?.id).toBe("org-draft");
-	expect(marks.all()).toEqual([
-		{ row_id: "org-active" },
-		{ row_id: "org-draft" },
-	]);
+	expect(await inspect()).toEqual({
+		lastReadOn: new Date().toISOString().slice(0, 10),
+	});
+});
+
+it("limits read-mark inspection to org-shared drafts and the sweep permission", async () => {
+	const { tedi, sqlite } = fixture();
+	sqlite.exec(`
+		UPDATE skill_entries SET lifecycle_state = 'draft' WHERE id = 'skill-1';
+		INSERT INTO skill_entries (id, organization_id, tedi_id, slug, title, content, visibility, lifecycle_state)
+		VALUES ('foreign', 'org-other', NULL, 'foreign', 'Foreign', '# Foreign', 'org', 'draft'),
+		       ('tedi-draft', 'org-fixture', 'tedi-cto', 'tedi-draft', 'Tedi draft', '# Tedi draft', 'org', 'draft'),
+		       ('active', 'org-fixture', NULL, 'active', 'Active', '# Active', 'org', 'active'),
+		       ('shared', 'org-fixture', NULL, 'shared', 'Shared', '# Shared', 'org', 'draft')
+	`);
+	const client = tedi(CTO_TEDI_ID);
+	for (const id of ["skill-1", "foreign", "tedi-draft", "active", "missing"]) {
+		await expect(client.inspectDraftReadMark({ id })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+	}
+	await expect(
+		tedi(CTO_TEDI_ID, "tedis:read").inspectDraftReadMark({ id: "shared" }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 describe("skills.improve title-only edits", () => {

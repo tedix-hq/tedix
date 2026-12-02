@@ -1270,6 +1270,21 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 			}),
 		),
 
+	inspectDraftReadMark: oc
+		.route({
+			method: "GET",
+			path: "/skills/draft-read-mark",
+			tags: ["cognitive"],
+			summary:
+				"Inspect the TTL read date of one organization-shared draft without renewing it.",
+		})
+		.input(z.object({ id: z.string().min(1) }))
+		.output(
+			z.object({
+				lastReadOn: z.iso.date().nullable(),
+			}),
+		),
+
 	sweepDraftTtl: oc
 		.route({
 			method: "POST",
