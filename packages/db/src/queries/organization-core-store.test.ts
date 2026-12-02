@@ -545,15 +545,28 @@ for (const store of ["d1", "postgres"] as const) {
 			const second = await ensurePersonalOrg(
 				db,
 				"personal-user",
-				"Person",
+				"Renamed Person",
 				"personal@example.test",
 				"https://identity.example.test",
 				{ settlementMode: "external" },
 			);
 			expect(first.created).toBe(true);
+			expect(first.organization.name).toBe("Person's organization");
 			expect(second.created).toBe(false);
 			expect(second.organization.id).toBe(first.organization.id);
+			expect(second.organization.name).toBe("Person's organization");
 			expect(second.member.id).toBe(first.member.id);
+
+			const unnamed = await ensurePersonalOrg(
+				db,
+				"unnamed-personal-user",
+				undefined,
+				"unnamed@example.test",
+				"https://identity.example.test",
+				{ settlementMode: "external" },
+			);
+			expect(unnamed.created).toBe(true);
+			expect(unnamed.organization.name).toBe("Personal organization");
 		});
 	});
 }

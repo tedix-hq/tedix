@@ -295,7 +295,7 @@ export interface EnsurePersonalOrgResult {
  *
  * @param db - Database client
  * @param descopeUserId - Descope user ID (from JWT claim `sub`)
- * @param userName - User display name (optional, for workspace naming)
+ * @param userName - User display name (optional, for organization naming)
  * @param userEmail - User email (optional, for member record)
  * @returns Personal organization, member, and creation flag
  *
@@ -369,9 +369,9 @@ export async function ensurePersonalOrg(
 		return { organization: existing, member, created: false };
 	}
 	// 2. Create new personal organization
-	const workspaceName = userName
-		? `${userName}'s Workspace`
-		: "Personal Workspace";
+	const organizationName = userName
+		? `${userName}'s organization`
+		: "Personal organization";
 
 	// Generate a unique slug with "personal-" prefix and a short random ID
 	const shortId = crypto.randomUUID().substring(0, 8);
@@ -387,7 +387,7 @@ export async function ensurePersonalOrg(
 		organization = await createOrganization(
 			db,
 			{
-				name: workspaceName,
+				name: organizationName,
 				slug,
 				type: "personal",
 				descopeTenantId,
