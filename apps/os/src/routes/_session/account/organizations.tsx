@@ -37,7 +37,7 @@ export const Route = createFileRoute("/_session/account/organizations")({
 });
 
 function AccountOrganizationsRoute() {
-	useDocumentTitle("Choose a workspace");
+	useDocumentTitle("Choose an organization");
 	const tenant = resolveOsTenant(window.location.hostname);
 	const osPlatformDomain = resolveOsPlatformDomain(window.location.hostname);
 	const localEvaluation = tenant.kind === "local";

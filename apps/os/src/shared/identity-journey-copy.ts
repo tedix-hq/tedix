@@ -19,7 +19,7 @@ export const IDENTITY_JOURNEY_COPY = {
 			"We could not verify the invited identity. Please sign in again.",
 	},
 	workspaceSelection: {
-		title: "Choose a workspace",
+		title: "Choose an organization",
 		description:
 			"Choose the organization this CLI session should use. You will review its requested access before anything is granted.",
 		continueLabel: "Continue →",
