@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { env } from "cloudflare:workers";
 import type { BaseContext } from "../orpc";
 import {
 	retryDelegationWorkItem,
@@ -30,11 +31,21 @@ import {
 	normalizeWorkItemInsert,
 	runningWorkAttempt,
 	createKernelRuntimeDb,
-	createContext,
+	createContext as createRuntimeContext,
 	createKernelRuntimeClient,
 	grantRow,
 	seedTwoOwnerPlanRun,
 } from "./__tests__/kernel-runtime-db";
+
+function createContext(
+	db: Parameters<typeof createRuntimeContext>[0],
+	overrides?: Parameters<typeof createRuntimeContext>[1],
+) {
+	return createRuntimeContext(db, {
+		...overrides,
+		env: { TEDI_R2_BUCKET: env.R2_BUCKET, ...overrides?.env },
+	});
+}
 
 const recoveryAdmissionRows = vi.hoisted(
 	() => new Map<string, Record<string, unknown>>(),
@@ -246,6 +257,7 @@ describe("home approved-write layer (v1)", () => {
 		kernelRuntimeTestHooks.setKernelForTest(null);
 		kernelRuntimeTestHooks.setKernelWriteProposalPlannerForTest(null);
 		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(null);
+		setKernelToolResultRetainerForTest(null);
 	});
 
 	const WRITE_ROUTE = {

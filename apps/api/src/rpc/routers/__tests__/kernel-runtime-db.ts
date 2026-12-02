@@ -34,8 +34,11 @@ import { projects } from "@tedix/db/schema/projects";
 import { userConfigs } from "@tedix/db/schema/user-configs";
 import { workstationLeases } from "@tedix/db/schema/workstations";
 import { tediApprovalExecutionReceipts } from "@tedix/db/schema/approval-simulations";
-import { vi } from "vite-plus/test";
-import { evaluateKernelRunMetadataPatch } from "./api-sqlite";
+import { onTestFinished, vi } from "vite-plus/test";
+import {
+	createApiSqliteFixture,
+	evaluateKernelRunMetadataPatch,
+} from "./api-sqlite";
 import type { BaseContext } from "../../orpc";
 import { kernelRuntimeContractRouter } from "../kernel-runtime";
 
@@ -68,8 +71,6 @@ export type KernelConversationGrantRow =
 export type KernelConversationRow = typeof kernelConversations.$inferSelect;
 export type KernelConversationInsert = typeof kernelConversations.$inferInsert;
 export type TediApprovalRequestRow = typeof tediApprovalRequests.$inferSelect;
-export type TediApprovalRequestInsert =
-	typeof tediApprovalRequests.$inferInsert;
 export type WorkItemRow = typeof workItems.$inferSelect;
 export type WorkItemInsert = typeof workItems.$inferInsert;
 export type WorkItemCommentRow = typeof workItemComments.$inferSelect;
@@ -500,26 +501,6 @@ export function normalizeKernelRuntimeRunInsert(
 	};
 }
 
-export function normalizeTediApprovalRequestInsert(
-	input: TediApprovalRequestInsert,
-): TediApprovalRequestRow {
-	return {
-		id: input.id,
-		tediId: input.tediId,
-		orgId: input.orgId,
-		actionType: input.actionType,
-		description: input.description,
-		payload: input.payload,
-		status: input.status ?? "pending",
-		createdAt: input.createdAt,
-		expiresAt: input.expiresAt,
-		resolvedAt: input.resolvedAt ?? null,
-		resolvedBy: input.resolvedBy ?? null,
-		resolution: input.resolution ?? null,
-		workflowId: input.workflowId ?? null,
-	};
-}
-
 export function normalizeWorkItemInsert(input: WorkItemInsert): WorkItemRow {
 	return {
 		id: input.id,
@@ -657,7 +638,11 @@ export function createKernelRuntimeDb(opts?: {
 	const events: KernelRuntimeEventRow[] = [];
 	const runs: KernelRuntimeRunRow[] = [];
 	const grantRows: KernelConversationGrantRow[] = [...(opts?.grantRows ?? [])];
-	const approvals: TediApprovalRequestRow[] = [];
+	// The approval writes depend on SQL revision fences and JSON payload updates.
+	const approvalFixture = createApiSqliteFixture();
+	onTestFinished(() => approvalFixture.sqlite.close());
+	const approvals =
+		approvalFixture.rows<TediApprovalRequestRow>(tediApprovalRequests);
 	const approvalExecutionReceipts: (typeof tediApprovalExecutionReceipts.$inferSelect)[] =
 		[];
 	const auditRows: Array<Record<string, unknown>> = [];
@@ -845,6 +830,9 @@ export function createKernelRuntimeDb(opts?: {
 			return builder;
 		},
 		insert(table: unknown) {
+			if (table === tediApprovalRequests) {
+				return approvalFixture.db.insert(tediApprovalRequests);
+			}
 			if (table === tediApprovalExecutionReceipts) {
 				let pending: (typeof tediApprovalExecutionReceipts.$inferInsert)[] = [];
 				let ignoreConflicts = false;
@@ -1248,7 +1236,6 @@ export function createKernelRuntimeDb(opts?: {
 				table !== kernelRuntimeEvents &&
 				table !== kernelRuntimeRuns &&
 				table !== kernelConversationGrants &&
-				table !== tediApprovalRequests &&
 				table !== decisionEdges &&
 				table !== workItems &&
 				table !== workItemComments
@@ -1259,7 +1246,6 @@ export function createKernelRuntimeDb(opts?: {
 				| KernelRuntimeEventInsert
 				| KernelRuntimeRunInsert
 				| KernelConversationGrantRow
-				| TediApprovalRequestInsert
 				| WorkItemInsert
 				| WorkItemCommentInsert
 			> = [];
@@ -1276,14 +1262,12 @@ export function createKernelRuntimeDb(opts?: {
 						| KernelRuntimeEventInsert
 						| KernelRuntimeRunInsert
 						| KernelConversationGrantRow
-						| TediApprovalRequestInsert
 						| WorkItemInsert
 						| WorkItemCommentInsert
 						| Array<
 								| KernelRuntimeEventInsert
 								| KernelRuntimeRunInsert
 								| KernelConversationGrantRow
-								| TediApprovalRequestInsert
 								| WorkItemInsert
 								| WorkItemCommentInsert
 						  >,
@@ -1320,21 +1304,6 @@ export function createKernelRuntimeDb(opts?: {
 					if (table === kernelConversationGrants) {
 						const inserted = rows as KernelConversationGrantRow[];
 						grantRows.push(...inserted);
-						return Promise.resolve(inserted);
-					}
-					if (table === tediApprovalRequests) {
-						const inserted: TediApprovalRequestRow[] = [];
-						for (const row of rows as TediApprovalRequestInsert[]) {
-							if (
-								ignoreConflicts &&
-								approvals.some((approval) => approval.id === row.id)
-							) {
-								continue;
-							}
-							const normalized = normalizeTediApprovalRequestInsert(row);
-							approvals.push(normalized);
-							inserted.push(normalized);
-						}
 						return Promise.resolve(inserted);
 					}
 					if (table === workItems) {
@@ -1417,6 +1386,12 @@ export function createKernelRuntimeDb(opts?: {
 			throw new Error("Unexpected count table in kernel runtime test");
 		},
 		select(selection?: Record<string, unknown>) {
+			if (
+				selection?.revision instanceof SQL.Aliased &&
+				selection.revision.fieldAlias === "policy_revision"
+			) {
+				return approvalFixture.db.select(selection as Record<string, SQL>);
+			}
 			let selectedRows: Array<
 				| KernelRuntimeEventRow
 				| KernelRuntimeRunRow
@@ -1739,6 +1714,9 @@ export function createKernelRuntimeDb(opts?: {
 			};
 		},
 		update(table: unknown) {
+			if (table === tediApprovalRequests) {
+				return approvalFixture.db.update(tediApprovalRequests);
+			}
 			if (table === runtimeSubmissions || table === runtimeSubmissionAttempts) {
 				// Additive submission ledger: track settle calls on runtimeSubmissions
 				// so tests can assert in-band settlement (returning [] keeps
@@ -1807,7 +1785,6 @@ export function createKernelRuntimeDb(opts?: {
 				table !== kernelRuntimeRuns &&
 				table !== workItems &&
 				table !== workAttempts &&
-				table !== tediApprovalRequests &&
 				table !== harnessSubjectVersions &&
 				table !== harnessSubjectTraceBundles &&
 				table !== kernelToolResults
@@ -1818,7 +1795,6 @@ export function createKernelRuntimeDb(opts?: {
 				| KernelRuntimeRunRow
 				| WorkItemRow
 				| WorkAttemptRow
-				| TediApprovalRequestRow
 				| HarnessSubjectVersionRow
 				| HarnessSubjectTraceBundleRow
 			> = {};
@@ -1827,7 +1803,6 @@ export function createKernelRuntimeDb(opts?: {
 				| Array<KernelRuntimeRunRow>
 				| Array<WorkItemRow>
 				| Array<WorkAttemptRow>
-				| Array<TediApprovalRequestRow>
 				| Array<HarnessSubjectVersionRow>
 				| Array<HarnessSubjectTraceBundleRow> = [];
 			return {
@@ -1835,7 +1810,6 @@ export function createKernelRuntimeDb(opts?: {
 					value: Partial<
 						| KernelRuntimeRunRow
 						| WorkItemRow
-						| TediApprovalRequestRow
 						| HarnessSubjectVersionRow
 						| HarnessSubjectTraceBundleRow
 					>,
@@ -1848,17 +1822,15 @@ export function createKernelRuntimeDb(opts?: {
 					const targetRows =
 						table === kernelRuntimeRuns
 							? runs
-							: table === tediApprovalRequests
-								? approvals
-								: table === workAttempts
-									? workAttemptRows
-									: table === harnessSubjectVersions
-										? harnessSubjectVersionRows
-										: table === harnessSubjectTraceBundles
-											? harnessSubjectTraceBundleRows
-											: table === kernelToolResults
-												? []
-												: workItemRows;
+							: table === workAttempts
+								? workAttemptRows
+								: table === harnessSubjectVersions
+									? harnessSubjectVersionRows
+									: table === harnessSubjectTraceBundles
+										? harnessSubjectTraceBundleRows
+										: table === kernelToolResults
+											? []
+											: workItemRows;
 					if (table === workItems) {
 						// Snapshot the committed set() keys so atomicity assertions can see
 						// whether the counter-advance rode the same statement as the status
@@ -1868,7 +1840,6 @@ export function createKernelRuntimeDb(opts?: {
 					matched = applyWhere(targetRows, whereClause) as
 						| Array<KernelRuntimeRunRow>
 						| Array<WorkItemRow>
-						| Array<TediApprovalRequestRow>
 						| Array<HarnessSubjectVersionRow>
 						| Array<HarnessSubjectTraceBundleRow>;
 					for (const row of matched) {
@@ -1889,7 +1860,6 @@ export function createKernelRuntimeDb(opts?: {
 					TResult1 = Array<
 						| KernelRuntimeRunRow
 						| WorkItemRow
-						| TediApprovalRequestRow
 						| HarnessSubjectVersionRow
 						| HarnessSubjectTraceBundleRow
 					>,
@@ -1900,7 +1870,6 @@ export function createKernelRuntimeDb(opts?: {
 								value: Array<
 									| KernelRuntimeRunRow
 									| WorkItemRow
-									| TediApprovalRequestRow
 									| HarnessSubjectVersionRow
 									| HarnessSubjectTraceBundleRow
 								>,
