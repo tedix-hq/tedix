@@ -13,10 +13,21 @@ const DRIVE_CREATE_SCOPES = [
 	"https://www.googleapis.com/auth/drive",
 ];
 
+const ONEDRIVE_CREATE_SCOPES = [
+	"Files.ReadWrite",
+	"https://graph.microsoft.com/Files.ReadWrite",
+];
+
 const createdFileSchema = z.object({
 	id: z.string().min(1),
 	name: z.string(),
 	webViewLink: z.url().optional(),
+});
+
+const oneDriveFileSchema = z.object({
+	id: z.string().min(1),
+	name: z.string(),
+	webUrl: z.url({ protocol: /^https$/ }),
 });
 
 type Dependencies = {
@@ -38,14 +49,13 @@ function exportBytes(content: SaveExportToDriveInput["content"]): Uint8Array {
 }
 
 /**
- * The signed-in person's own Google Drive sign-in, never an organization
- * account. The same lookup that serves their personal reads checks that the
- * account is theirs, still the one they connected, and not limited to chosen
- * files or folders.
+ * The personal connection lookup checks ownership, the pinned grant, and
+ * whether access is limited to selected files or folders.
  */
 async function ownDriveToken(
 	context: BaseContext,
-	connectionInstanceId: string,
+	input: SaveExportToDriveInput,
+	driveName: string,
 ) {
 	if (context.authType !== "user" || context.tediId || !context.user?.sub)
 		throw createError(
@@ -55,32 +65,81 @@ async function ownDriveToken(
 	const token = await fetchNamedConnection(
 		context,
 		{ userId: context.user.sub },
-		"google-drive",
-		connectionInstanceId,
+		input.provider,
+		input.connectionInstanceId,
 	);
 	if (!token?.accessToken)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Connect your Google Drive account in Settings → Connections first.",
+			`Connect your ${driveName} account in Settings → Connections first.`,
 		);
 	return token;
 }
 
-/** Save one exported file to the top folder of the person's own Google Drive. */
-export async function saveExportToGoogleDrive(
+/** Save one exported file to the top folder of the person's own drive. */
+export async function saveDriveExport(
 	context: BaseContext,
 	input: SaveExportToDriveInput,
 	deps: Dependencies = {},
 ): Promise<z.infer<typeof SaveExportToDriveOutputSchema>> {
 	const bytes = exportBytes(input.content);
+	const oneDrive = input.provider === "microsoft-graph-files";
+	const driveName = oneDrive ? "OneDrive" : "Google Drive";
+	const createScopes = oneDrive ? ONEDRIVE_CREATE_SCOPES : DRIVE_CREATE_SCOPES;
 	const token = deps.resolveToken
 		? await deps.resolveToken()
-		: await ownDriveToken(context, input.connectionInstanceId);
-	if (!token.scopes?.some((scope) => DRIVE_CREATE_SCOPES.includes(scope)))
+		: await ownDriveToken(context, input, driveName);
+	if (!token.scopes?.some((scope) => createScopes.includes(scope)))
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Your Google Drive connection can only read files. Reconnect it and allow Tedix to create files.",
+			`Your ${driveName} connection can only read files. Reconnect it and allow Tedix to create files.`,
 		);
+	const fetchImpl = deps.fetchImpl ?? fetch;
+	const response = oneDrive
+		? await uploadToOneDrive(input, bytes, token.accessToken, fetchImpl)
+		: await uploadToGoogleDrive(input, bytes, token.accessToken, fetchImpl);
+	if (!response.ok) {
+		await response.body?.cancel();
+		throw createError(
+			response.status === 401 || response.status === 403
+				? ErrorCodes.FORBIDDEN
+				: ErrorCodes.BAD_GATEWAY,
+			`${driveName} did not save the file (HTTP ${response.status}).`,
+		);
+	}
+
+	const result: unknown = await response.json().catch(() => null);
+	if (oneDrive) {
+		const created = oneDriveFileSchema.safeParse(result);
+		if (created.success)
+			return {
+				fileId: created.data.id,
+				name: created.data.name,
+				url: created.data.webUrl,
+			};
+	} else {
+		const created = createdFileSchema.safeParse(result);
+		if (created.success)
+			return {
+				fileId: created.data.id,
+				name: created.data.name,
+				url:
+					created.data.webViewLink ??
+					`https://drive.google.com/file/d/${encodeURIComponent(created.data.id)}/view`,
+			};
+	}
+	throw createError(
+		ErrorCodes.BAD_GATEWAY,
+		`${driveName} saved the file but did not say where.`,
+	);
+}
+
+function uploadToGoogleDrive(
+	input: SaveExportToDriveInput,
+	bytes: Uint8Array,
+	accessToken: string,
+	fetchImpl: typeof fetch,
+): Promise<Response> {
 	const boundary = `tedix-${crypto.randomUUID()}`;
 	const body = new Blob([
 		`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
@@ -89,12 +148,12 @@ export async function saveExportToGoogleDrive(
 		bytes,
 		`\r\n--${boundary}--`,
 	]);
-	const response = await (deps.fetchImpl ?? fetch)(
+	return fetchImpl(
 		"https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
 		{
 			method: "POST",
 			headers: {
-				Authorization: `Bearer ${token.accessToken}`,
+				Authorization: `Bearer ${accessToken}`,
 				"Content-Type": `multipart/related; boundary=${boundary}`,
 			},
 			body,
@@ -102,26 +161,30 @@ export async function saveExportToGoogleDrive(
 			redirect: "manual",
 		},
 	);
-	if (!response.ok) {
-		await response.body?.cancel();
-		throw createError(
-			response.status === 401 || response.status === 403
-				? ErrorCodes.FORBIDDEN
-				: ErrorCodes.BAD_GATEWAY,
-			`Google Drive did not save the file (HTTP ${response.status}).`,
-		);
-	}
-	const created = createdFileSchema.safeParse(await response.json());
-	if (!created.success)
-		throw createError(
-			ErrorCodes.BAD_GATEWAY,
-			"Google Drive saved the file but did not say where.",
-		);
-	return {
-		fileId: created.data.id,
-		name: created.data.name,
-		url:
-			created.data.webViewLink ??
-			`https://drive.google.com/file/d/${encodeURIComponent(created.data.id)}/view`,
-	};
+}
+
+function uploadToOneDrive(
+	input: SaveExportToDriveInput,
+	bytes: Uint8Array,
+	accessToken: string,
+	fetchImpl: typeof fetch,
+): Promise<Response> {
+	const fileName = input.fileName
+		.toWellFormed()
+		.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+		.replace(/\.+$/, "_");
+	// PUT defaults to replacing a file with the same name.
+	return fetchImpl(
+		`https://graph.microsoft.com/v1.0/me/drive/root:/${encodeURIComponent(fileName)}:/content?@microsoft.graph.conflictBehavior=rename`,
+		{
+			method: "PUT",
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				"Content-Type": input.mimeType,
+			},
+			body: new Blob([bytes]),
+			signal: AbortSignal.timeout(30_000),
+			redirect: "manual",
+		},
+	);
 }

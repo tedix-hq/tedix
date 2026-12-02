@@ -724,8 +724,10 @@ export type ConnectionAccessRequest = z.infer<
 	typeof ConnectionAccessRequestSchema
 >;
 
-/** Drives an exported file can be saved to. Only Google Drive has a connection that can create files today. */
-export const DriveSaveProviderSchema = z.enum(["google-drive"]);
+export const DriveSaveProviderSchema = z.enum([
+	"google-drive",
+	"microsoft-graph-files",
+]);
 export type DriveSaveProvider = z.infer<typeof DriveSaveProviderSchema>;
 
 /** One exported file, saved by the signed-in person to their own drive. */

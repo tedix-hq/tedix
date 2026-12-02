@@ -1,4 +1,4 @@
-import { saveExportToGoogleDrive } from "../../../services/drive-export-save";
+import { saveDriveExport } from "../../../services/drive-export-save";
 import { AUTHZ } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { authedOs } from "./policy-resolution";
@@ -8,5 +8,5 @@ export const saveExportToDrive = authedOs.saveExportToDrive
 	.use(AUTHZ.appsRead)
 	.handler(async ({ context, input }) => {
 		requireOrgId(context);
-		return saveExportToGoogleDrive(context, input);
+		return saveDriveExport(context, input);
 	});

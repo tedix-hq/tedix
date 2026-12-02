@@ -22,6 +22,7 @@ export type DriveExportFile = Pick<
 
 const DRIVE_NAMES: Record<DriveSaveProvider, string> = {
 	"google-drive": "Google Drive",
+	"microsoft-graph-files": "OneDrive",
 };
 
 /**
