@@ -190,6 +190,76 @@ export async function executeCmsRestRequest(
 	};
 }
 
+function isContentPathSegment(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		value.length > 0 &&
+		value !== "." &&
+		value !== ".." &&
+		!/[\\/?#%\u0000-\u001f\u007f\uD800-\uDFFF]/u.test(value)
+	);
+}
+
+/** Keep the tenant service credential on the fixed content route and reject redirects. */
+export async function callCmsAgentContentGet(
+	env: {
+		CMS_DISPATCH?: Fetcher;
+		CMS_INTERNAL_AUTH_TOKEN?: string;
+		ENVIRONMENT?: string;
+	},
+	orgSlug: string,
+	args: Record<string, unknown>,
+): Promise<ToolResult> {
+	const { CMS_DISPATCH: dispatch, CMS_INTERNAL_AUTH_TOKEN: token } = env;
+	if (!dispatch || !token)
+		return tenantMcpError(
+			"UNAUTHORIZED",
+			"CMS content read service is unavailable",
+		);
+	const { collection, id, locale } = args;
+	if (
+		!isContentPathSegment(collection) ||
+		!isContentPathSegment(id) ||
+		(locale !== undefined && typeof locale !== "string")
+	)
+		return tenantMcpError(
+			"INVALID_ARGUMENT",
+			"A collection and content ID or slug are required",
+		);
+
+	const route = REST_ROUTES.content_get!;
+	const input = {
+		collection: encodeURIComponent(collection),
+		id: encodeURIComponent(id),
+		locale,
+	};
+	const path = route.path(input);
+	const baseUrl = cmsApiBaseUrl({
+		orgSlug,
+		environment: env.ENVIRONMENT || "production",
+	});
+	const url = new URL(`${baseUrl}${path}`);
+	url.search = new URLSearchParams(route.query?.(input)).toString();
+	const result = await executeCmsRestRequest(
+		[
+			{
+				source: "internal",
+				headers: {
+					Accept: "application/json",
+					"X-EmDash-Request": "1",
+					"X-Tedix-CMS-Internal-Auth": token,
+				},
+			},
+		],
+		(url, init) =>
+			dispatch.fetch(new Request(url, { ...init, redirect: "manual" })),
+		route.method,
+		url.toString(),
+		undefined,
+	);
+	return restResultToToolResult(route.method, path, result);
+}
+
 function isCmsRestTimeoutFailure(
 	failure: { status: number; text: string } | null,
 ): boolean {

@@ -49,7 +49,9 @@ export type ToolResult = {
 	};
 };
 
-export function cmsApiBaseUrl(ctx: CmsProxyContext): string {
+export function cmsApiBaseUrl(
+	ctx: Pick<CmsProxyContext, "orgSlug" | "environment">,
+): string {
 	const origin = buildSurfaceUrl("cms", ctx.orgSlug, {
 		platformDomain: platformDomainForEnvironment(ctx.environment),
 	});

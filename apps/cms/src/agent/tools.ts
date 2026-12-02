@@ -1,4 +1,5 @@
 import { AUTHORING_TOOLS } from "./authoring-workspace";
+import { installCmsToolAudit } from "./mcp-audit";
 import type { McpServer } from "@tedix/mcp-shared/server";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import {
@@ -246,57 +247,6 @@ function registerBuilderRecoveryTool(
 			}
 		},
 	);
-}
-
-export function installCmsToolAudit(
-	server: McpServer,
-	record: SiteBuilderToolContext["recordMcpAuditEvent"],
-): void {
-	if (!record) return;
-	const target = server as unknown as {
-		registerTool: (...args: unknown[]) => unknown;
-	};
-	const registerTool = target.registerTool.bind(server);
-	target.registerTool = (...args: unknown[]) => {
-		const [name, options, handler] = args;
-		if (typeof name !== "string" || typeof handler !== "function") {
-			return registerTool(...args);
-		}
-		return registerTool(name, options, async (...handlerArgs: unknown[]) => {
-			const startedAt = Date.now();
-			let outcome: "error" | "success" = "error";
-			let resultDigest: string | null = null;
-			try {
-				const result = await (handler as (...values: unknown[]) => unknown)(
-					...handlerArgs,
-				);
-				try {
-					const bytes = new TextEncoder().encode(
-						(JSON.stringify(result) ?? "null").slice(0, 65_536),
-					);
-					const digest = await crypto.subtle.digest("SHA-256", bytes);
-					resultDigest = Array.from(new Uint8Array(digest), (byte) =>
-						byte.toString(16).padStart(2, "0"),
-					).join("");
-				} catch {
-					resultDigest = null;
-				}
-				outcome = "success";
-				return result;
-			} finally {
-				try {
-					await record({
-						durationMs: Date.now() - startedAt,
-						outcome,
-						resultDigest,
-						toolName: name,
-					});
-				} catch (error) {
-					console.error("[cms-mcp] audit write failed", error);
-				}
-			}
-		});
-	};
 }
 
 function registerServiceKeyTool(

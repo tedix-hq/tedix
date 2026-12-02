@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { installCmsToolAudit } from "./tools";
+import { installCmsToolAudit } from "./mcp-audit";
 
 describe("CMS MCP tool audit", () => {
 	it("records successful tool execution without changing the result", async () => {

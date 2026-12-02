@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { exchangeToken } from "@tedix/auth/token-exchange";
+import { getCmsTemplateSelection } from "./agent/storage";
 vi.mock("@cloudflare/sandbox", () => ({ DirectoryBackupGateway: class {} }));
 vi.mock("@tedix/container-runtime/sandbox", () => ({
 	NativeContainerSandbox: class {},
@@ -33,7 +35,10 @@ vi.mock("@tedix/provisioning/cms", async (importOriginal) => ({
 }));
 
 const jwt = vi.hoisted(() => ({ validateToken: vi.fn() }));
-vi.mock("@tedix/auth/jwt", () => jwt);
+vi.mock("@tedix/auth/jwt", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/auth/jwt")>()),
+	...jwt,
+}));
 
 import app, { authenticateRequest } from "./index";
 
@@ -136,6 +141,203 @@ describe("CMS tedi platform delegation", () => {
 				env,
 			),
 		).toMatchObject({ authenticated: true, platformAdmin: true });
+	});
+});
+
+describe("CMS external-agent content reads", () => {
+	const organizationId = "bbbbbbbb-0000-4000-8000-000000000001";
+	const principalId = "bbbbbbbb-0000-4000-8000-000000000002";
+	const sessionId = "bbbbbbbb-0000-4000-8000-000000000003";
+	const audience = "https://example.test/mcp";
+	const readScope = "mcp:content.read";
+	const dispatch = vi.fn(async (_request: Request) =>
+		Response.json({ success: true, data: { id: "home" } }),
+	);
+	const apiFetch = vi.fn<(request: Request) => Promise<Response>>();
+	const cmsEnv = {
+		DB: {},
+		API_SERVICE: { fetch: apiFetch },
+		CMS_DISPATCH: { fetch: dispatch },
+		PLATFORM_SERVICE_TOKEN: "service-secret",
+		CMS_INTERNAL_AUTH_TOKEN: "cms-internal-secret",
+	} as never;
+
+	beforeEach(() => {
+		dispatch.mockClear();
+		jwt.validateToken.mockReset().mockRejectedValue(new Error("Invalid token"));
+		vi.mocked(getCmsTemplateSelection).mockImplementation(
+			async (_db, slug) => ({
+				organizationId:
+					slug === "landing"
+						? organizationId
+						: "bbbbbbbb-0000-4000-8000-000000000004",
+				blogTemplateSlug: null,
+				metaTemplateSlug: null,
+			}),
+		);
+		apiFetch.mockReset().mockImplementation(async (request) =>
+			new URL(request.url).pathname.endsWith("/createEvent")
+				? Response.json({ json: { success: true } })
+				: Response.json({
+						json: {
+							principal: { id: principalId, organizationId, metadata: {} },
+							session: { id: sessionId },
+							credentialScopes: [readScope],
+						},
+					}),
+		);
+	});
+
+	async function issue(secret = "service-secret", scope = readScope) {
+		return exchangeToken({
+			subject: {
+				sub: `external-agent-session:${sessionId}`,
+				organizationId,
+				scopes: [scope],
+				expiresAt: Math.floor(Date.now() / 1000) + 60,
+			},
+			actor: `external-agent:${principalId}`,
+			audience,
+			allowedAudiences: [audience],
+			requestedScopes: [scope],
+			consentedScopes: [scope],
+			actorEntitlement: [scope],
+			secret,
+		});
+	}
+
+	function call(
+		token: string | null,
+		options: {
+			slug?: string;
+			authorization?: string;
+			session?: string;
+			tool?: string;
+			id?: string;
+			discover?: boolean;
+		} = {},
+	) {
+		const method = options.discover ? "server/discover" : "tools/call";
+		const tool = options.tool ?? "content_get";
+		return app.request(
+			"https://builder.tedix.dev/mcp",
+			{
+				method: "POST",
+				headers: {
+					Authorization: options.authorization ?? "Bearer service-secret",
+					...(token !== null && {
+						"X-Forwarded-Authorization": `Bearer ${token}`,
+					}),
+					"X-Tedix-Actor-Type": "external_agent",
+					"X-Tedix-Actor-Id": principalId,
+					"X-Tedix-Agent-Session-Id": options.session ?? sessionId,
+					"X-Tedix-Connection-Label": options.slug ?? "landing",
+					"Content-Type": "application/json",
+					Accept: "application/json, text/event-stream",
+					"MCP-Protocol-Version": "2026-07-28",
+					"MCP-Method": method,
+					...(!options.discover && { "MCP-Name": tool }),
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method,
+					params: {
+						...(!options.discover && {
+							name: tool,
+							arguments: {
+								collection: "pages",
+								id: options.id ?? "home",
+								locale: "en",
+							},
+						}),
+						_meta: {
+							"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+							"io.modelcontextprotocol/clientCapabilities": {},
+						},
+					},
+				}),
+			},
+			cmsEnv,
+		);
+	}
+
+	it("negotiates and reads a tenant page with a verified active agent session and records the agent actor", async () => {
+		const { token, claims } = await issue();
+		const discovery = await call(token, { discover: true });
+		expect(await discovery.json()).toMatchObject({
+			result: { capabilities: { tools: {} } },
+		});
+		const response = await call(token);
+		expect(await response.json()).toMatchObject({
+			result: { structuredContent: { data: { id: "home" } } },
+		});
+		expect(dispatch).toHaveBeenCalledTimes(1);
+		const [read] = dispatch.mock.calls[0]!;
+		expect(read.method).toBe("GET");
+		expect(read.url).toBe(
+			"https://landing.cms.tedix.dev/_emdash/api/content/pages/home?locale=en",
+		);
+		expect(read.headers.get("X-Tedix-CMS-Internal-Auth")).toBe(
+			"cms-internal-secret",
+		);
+		expect(read.headers.get("Authorization")).toBeNull();
+		expect(read.redirect).toBe("manual");
+		expect(jwt.validateToken).not.toHaveBeenCalled();
+		const requests = await Promise.all(
+			apiFetch.mock.calls.map(([request]) => request.json()),
+		);
+		expect(requests).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					json: {
+						organizationId,
+						principalId,
+						sessionId,
+						fresh: true,
+						clientRecordId: `session:${claims.jti}`,
+					},
+				}),
+				expect.objectContaining({
+					json: expect.objectContaining({
+						actorId: principalId,
+						actorType: "external_agent",
+						metadata: expect.objectContaining({
+							externalAgentSessionId: sessionId,
+						}),
+					}),
+				}),
+			]),
+		);
+	});
+
+	it("denies cross-tenant, unsigned hop, invalid token, revoked session, and requests outside the authorized read", async () => {
+		const { token } = await issue();
+		expect((await call(token, { slug: "foreign" })).status).toBe(403);
+		expect(
+			(await call(token, { authorization: `Bearer ${token}` })).status,
+		).toBe(401);
+		expect((await call(null)).status).toBe(401);
+		expect((await call("malformed")).status).toBe(401);
+		expect((await call((await issue("wrong-secret")).token)).status).toBe(401);
+		expect((await call(token, { session: "unrelated-session" })).status).toBe(
+			401,
+		);
+		expect(
+			(await call((await issue("service-secret", "mcp:work.read")).token))
+				.status,
+		).toBe(401);
+		expect(
+			await (await call(token, { tool: "content_update" })).json(),
+		).toHaveProperty("error");
+		expect(await (await call(token, { id: ".." })).json()).toMatchObject({
+			result: { isError: true },
+		});
+		apiFetch.mockResolvedValueOnce(
+			Response.json({ reason: "session_ended" }, { status: 403 }),
+		);
+		expect((await call(token)).status).toBe(401);
+		expect(dispatch).not.toHaveBeenCalled();
 	});
 });
 

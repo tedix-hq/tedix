@@ -4,13 +4,14 @@ import { getActiveCmsSiteForPermit } from "./agent/cms-restore-permit";
 import { previewContainerHeaders } from "./preview-headers";
 import { requireUnrestrictedCmsModels } from "./agent/data-residency";
 import { checkUserTenantMembership } from "@tedix/auth/descope";
-import { validateToken } from "@tedix/auth/jwt";
+import { decodeTokenUnsafe, validateToken } from "@tedix/auth/jwt";
 import { isPlatformPrincipal, type JWTPayload } from "@tedix/auth/types";
 import {
 	enforceSupportedMcpProtocol,
 	mountMcp,
 	validateModernProtocolHeaders,
 } from "@tedix/mcp-shared/transport";
+import { createMcpServer } from "@tedix/mcp-shared/server";
 import { resolveInboundTraceId } from "@tedix/mcp-shared/trace-context";
 import {
 	deprovisionCms,
@@ -38,7 +39,11 @@ import {
 	type CmsHumanAuthResolution,
 } from "./agent/cms-human-auth";
 import { type CmsProxyContext } from "./agent/cms-proxy-runtime";
-import { SANDBOX_FREE_CMS_PROXY_TOOLS } from "./agent/cms-proxy-rest";
+import {
+	callCmsAgentContentGet,
+	SANDBOX_FREE_CMS_PROXY_TOOLS,
+} from "./agent/cms-proxy-rest";
+import type { CmsExternalAgent } from "./agent/cms-external-agent-auth";
 import {
 	type DeployConfig,
 	type DeployContext,
@@ -69,7 +74,7 @@ import {
 	themeArtifactRepoName,
 	themeArtifactRemote,
 } from "./agent/hot-theme";
-import { recordCmsMcpAuditEvent } from "./agent/mcp-audit";
+import { installCmsToolAudit, recordCmsMcpAuditEvent } from "./agent/mcp-audit";
 // Type-only static import: `buildSiteBuilderMcpServer` is loaded dynamically at its
 // single call site below. `./agent/tools` pulls `template-snapshot.ts`, a large
 // frozen table of embedded template files, and evaluating it on the Worker entry
@@ -147,10 +152,11 @@ const TENANT_MEMBERSHIP_CACHE_MAX = 1000;
 
 type AuthenticatedRequest = {
 	authenticated: true;
-	authType: "user" | "service-token";
+	authType: "user" | "service-token" | "external-agent";
 	orgSlug?: string;
 	forwardedAuth?: string;
 	user?: JWTPayload;
+	externalAgent?: CmsExternalAgent;
 	platformAdmin: boolean;
 	cmsMaintenance: boolean;
 };
@@ -330,16 +336,43 @@ export async function authenticateRequest(
 		env.PLATFORM_SERVICE_TOKEN &&
 		(await secureEqual(token, env.PLATFORM_SERVICE_TOKEN))
 	) {
-		// Trust the connection label directly. PLATFORM_SERVICE_TOKEN proves this is
-		// an internal call from apps/mcp, which already authenticated the user and
-		// resolved routing. The forwarded JWT is passed through for downstream use
-		// (e.g. proxying to CMS user workers) but must not gate org routing — the
-		// calling user's JWT may not carry all tenant memberships (e.g. an owner's JWT
-		// has org_tedix but not every other org when managing multiple orgs via tedix-unified).
 		const forwardedAuth =
 			request.headers
 				.get("X-Forwarded-Authorization")
 				?.replace(/^Bearer\s+/i, "") ?? undefined;
+		const forwardedClaims = forwardedAuth && decodeTokenUnsafe(forwardedAuth);
+		if (
+			request.headers.get("X-Tedix-Actor-Type") === "external_agent" ||
+			(forwardedClaims && forwardedClaims.iss === "tedix:token-exchange")
+		) {
+			const orgSlug = getRequestedOrgSlug(request);
+			const { resolveCmsExternalAgent } =
+				await import("./agent/cms-external-agent-auth");
+			const externalAgent =
+				orgSlug &&
+				forwardedAuth &&
+				forwardedClaims &&
+				request.method === "POST" &&
+				new URL(request.url).pathname === "/mcp" &&
+				typeof forwardedClaims.aud === "string" &&
+				(await resolveCmsExternalAgent(request.headers, forwardedAuth, {
+					apiService: env.API_SERVICE,
+					secret: env.PLATFORM_SERVICE_TOKEN,
+					audience: forwardedClaims.aud,
+				}));
+			if (!externalAgent)
+				return { authenticated: false, error: "Invalid CMS agent credential" };
+			return {
+				authenticated: true,
+				authType: "external-agent",
+				orgSlug,
+				externalAgent,
+				platformAdmin: false,
+				cmsMaintenance: false,
+			};
+		}
+		// The gateway resolved the connection label for this internal hop. The
+		// human bearer may omit memberships reachable through that connection.
 		const forwardedUser = await validateForwardedUser(forwardedAuth, env);
 		// The MCP edge resolves tedi scopes from its current capability profile.
 		// Honor that delegation only on the authenticated service-token path,
@@ -981,6 +1014,17 @@ async function handleMcpRequest(c: {
 		coreQueryDb(c.env),
 		orgSlug,
 	);
+	const externalAgent = auth.externalAgent;
+	if (
+		externalAgent &&
+		cmsSelection?.organizationId !== externalAgent.organizationId
+	)
+		return jsonRpcError(
+			null,
+			-32000,
+			"CMS agent is not authorized for this site",
+			403,
+		);
 	if (!cmsSelection) {
 		return jsonRpcError(
 			null,
@@ -1009,7 +1053,12 @@ async function handleMcpRequest(c: {
 						: null,
 				};
 	const humanIdentity = humanAuth.identity;
-	const { actorId, actorType } = cmsAuditActor(auth.user, humanIdentity);
+	const { actorId, actorType } = externalAgent
+		? {
+				actorId: externalAgent.principalId,
+				actorType: "external_agent" as const,
+			}
+		: cmsAuditActor(auth.user, humanIdentity);
 	const auditRecorder: SiteBuilderToolContext["recordMcpAuditEvent"] = (
 		event,
 	) =>
@@ -1025,8 +1074,36 @@ async function handleMcpRequest(c: {
 				outcome: event.outcome,
 				resultDigest: event.resultDigest,
 				traceId,
+				...(externalAgent && {
+					externalAgentSessionId: externalAgent.sessionId,
+				}),
 			},
 		});
+
+	const origin = c.req.header("Origin") ?? "*";
+	if (externalAgent) {
+		const instructions = "Read content from the authorized CMS site.";
+		const server = createMcpServer(
+			{ name: "cms", version: "0.1.0" },
+			{ instructions },
+		);
+		const { CMS_PROXY_TOOL_SCHEMAS } =
+			await import("./agent/cms-proxy-schemas");
+		installCmsToolAudit(server, auditRecorder);
+		server.registerTool(
+			"content_get",
+			{
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.content_get.input,
+				annotations: { readOnlyHint: true },
+			},
+			(args) => callCmsAgentContentGet(c.env, orgSlug, args),
+		);
+		return mountMcp(server, c.req.raw, {
+			route: "/mcp",
+			cors: { origin },
+			discover: buildCmsMcpDiscovery(instructions),
+		});
+	}
 
 	const fastResponse = await maybeHandleSandboxFreeCmsToolCall(
 		c.req.raw,
@@ -1049,7 +1126,6 @@ async function handleMcpRequest(c: {
 		await import("./agent/tools");
 	const server = buildSiteBuilderMcpServer(siteBuilderCtx);
 
-	const origin = c.req.header("Origin") ?? "*";
 	return mountMcp(server, c.req.raw, {
 		route: "/mcp",
 		cors: { origin },
