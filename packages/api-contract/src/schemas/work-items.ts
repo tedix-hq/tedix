@@ -2080,6 +2080,16 @@ export function workExecutorReference(executor: string): WorkExecutorReference {
 	};
 }
 
+/**
+ * Destination for Work a local runner owns. Unlike `workExecutorReference`,
+ * "tedi" here is the Mac tedi lane (an external agent), never the cloud tedi.
+ */
+export function localWorkExecutorReference(
+	executor: string,
+): WorkExecutorReference {
+	return { type: "external_agent", id: executor };
+}
+
 export function isLaneReadyExecutorReference(
 	executor: WorkExecutorReference | undefined,
 ): boolean {

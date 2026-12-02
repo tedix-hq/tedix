@@ -3,7 +3,6 @@ import {
 	WorkItemPrioritySchema,
 	WorkItemRiskLevelSchema,
 	WorkItemReviewPolicySchema,
-	workExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -38,6 +37,7 @@ import {
 	parseObjectArgument,
 	workTaskContract,
 	workExecutorArg,
+	workExecutorReferenceArg,
 	workOwnerArgs,
 } from "./work-queries";
 import type { WorkContext } from "./work";
@@ -421,7 +421,7 @@ export async function workAccept(
 			{
 				id,
 				...(executor
-					? { executorReference: workExecutorReference(executor) }
+					? { executorReference: workExecutorReferenceArg(executor) }
 					: {}),
 				...owner,
 			},

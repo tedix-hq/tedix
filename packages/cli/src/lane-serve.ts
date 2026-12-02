@@ -29,7 +29,7 @@ import {
 } from "@tedix/api-contract/schemas/work-wait";
 import {
 	WorkAttemptSettlementSchema,
-	workExecutorReference,
+	localWorkExecutorReference,
 	workSettlementCommits,
 	type WorkAttemptCloseoutResultSchema,
 } from "@tedix/api-contract/schemas/work-items";
@@ -6181,9 +6181,6 @@ export class LaneDispatcher {
 		const executor = this.options.executor;
 		if (
 			executor === "any-local" ||
-			// The API moves idle Work only to an external agent; a tedi runner's
-			// request was refused on every pass.
-			workExecutorReference(executor).type !== "external_agent" ||
 			this.stopping ||
 			Date.now() - this.takeoverCheckedAt < 60_000
 		)
@@ -6271,7 +6268,7 @@ export class LaneDispatcher {
 						item.id,
 						"--input",
 						JSON.stringify({
-							executorReference: workExecutorReference(executor),
+							executorReference: localWorkExecutorReference(executor),
 							expectedWorkItemVersion: item.version,
 							idleReassignment: {
 								fromExecutor: donor,
@@ -8244,14 +8241,6 @@ export class LaneDispatcher {
 			this.log("failover-none", item.id, `${target} has no running runner`);
 			return;
 		}
-		if (workExecutorReference(target).type !== "external_agent") {
-			this.log(
-				"failover-none",
-				item.id,
-				`${target} cannot receive moved Work; only external agents can`,
-			);
-			return;
-		}
 		const detail = unavailableDetail(from, paused);
 		try {
 			await this.call([
@@ -8260,7 +8249,7 @@ export class LaneDispatcher {
 				item.id,
 				"--input",
 				JSON.stringify({
-					executorReference: workExecutorReference(target),
+					executorReference: localWorkExecutorReference(target),
 					expectedWorkItemVersion: item.version,
 					idleReassignment: {
 						fromExecutor: from,

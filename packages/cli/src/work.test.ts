@@ -2334,6 +2334,14 @@ describe("Work executor assignment", () => {
 		]);
 	});
 
+	test("local:tedi assigns the Mac tedi lane as an external agent, not the cloud tedi", async () => {
+		const created = makeContext({ project: ITEM, executor: "local:tedi" });
+		expect((await capture("create Local tedi", created.ctx)).code).toBe(0);
+		expect(created.sources[0]).toContain(
+			'"executorReference":{"type":"external_agent","id":"tedi"}',
+		);
+	});
+
 	test.each(["bogus", "", "   "])(
 		"rejects executor %j before requests",
 		async (executor) => {

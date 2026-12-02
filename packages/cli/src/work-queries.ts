@@ -5,7 +5,9 @@ import {
 	WorkItemReviewPolicySchema,
 	WorkItemClassSchema,
 	WorkExecutorSchema,
+	localWorkExecutorReference,
 	workExecutorReference,
+	type WorkExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
 import { WorkInteractionCursorSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { readFileSync } from "node:fs";
@@ -345,17 +347,37 @@ export function workOwnerArgs(value: string | undefined) {
 	return { accountableOwnerType: match[1], accountableOwnerId: match[2] };
 }
 
+/** `--executor local:tedi`: the tedi lane on a local runner, not the cloud tedi. */
+export const LOCAL_TEDI_EXECUTOR = "local:tedi";
+
+/** Reference to send for an `--executor` value; `local:tedi` stays on the Mac. */
+export function workExecutorReferenceArg(
+	executor: string,
+): WorkExecutorReference {
+	return executor === LOCAL_TEDI_EXECUTOR
+		? localWorkExecutorReference("tedi")
+		: workExecutorReference(executor);
+}
+
 export function workExecutorArg(
 	value: string | undefined,
 	flag = "--executor",
 ) {
 	if (value === undefined) return undefined;
+	if (value.trim() === LOCAL_TEDI_EXECUTOR) return LOCAL_TEDI_EXECUTOR;
 	const parsed = WorkExecutorSchema.safeParse(value.trim());
 	if (!parsed.success)
 		throw new Error(
 			`${flag} must be one of the built-in executors or a local-<name> lane, got "${value}"`,
 		);
 	return parsed.data;
+}
+
+function workListExecutorFilter(executor: string | undefined) {
+	if (executor === undefined) return {};
+	return executor === LOCAL_TEDI_EXECUTOR
+		? { executor: "tedi", executorType: "external_agent" }
+		: { executor };
 }
 
 /** One `work list` enum filter; a typo must error, not silently widen the page. */
@@ -412,9 +434,9 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		),
 		...(ctx.work.executor === undefined
 			? {}
-			: {
-					executor: workExecutorArg(ctx.work.executor, "work list --executor"),
-				}),
+			: workListExecutorFilter(
+					workExecutorArg(ctx.work.executor, "work list --executor"),
+				)),
 		...listInstantArg("--changed-since", ctx.work.changedSince, "changedSince"),
 		...listInstantArg("--changed-until", ctx.work.changedUntil, "changedUntil"),
 	};
@@ -589,7 +611,9 @@ export async function workCreate(
 	const args: Record<string, unknown> = {
 		title: t,
 		...workTaskContract(ctx.work.taskContract),
-		...(executor ? { executorReference: workExecutorReference(executor) } : {}),
+		...(executor
+			? { executorReference: workExecutorReferenceArg(executor) }
+			: {}),
 		...(desc?.trim() ? { description: desc.trim() } : {}),
 		...owner,
 		...(kind ? { workKind: kind } : {}),

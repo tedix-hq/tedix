@@ -260,7 +260,7 @@ Usage: tedix work <verb> [args] [options]
 
 Lifecycle:
   create "<title>" --kind <kind> (--parent <id> | --project <id> | --objective <id> | --class <class> --expires <duration>)
-              [--project <id>] [--desc|--description <text>] [--owner tedi:<id>] [--executor <exec>]
+              [--project <id>] [--desc|--description <text>] [--owner tedi:<id>] [--executor <exec|local:tedi>]
               [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
   accept <id> --done-when "<what done looks like>" [--executor <exec>] [--owner <type>:<id>] [--priority low|normal|high|urgent]
               [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
