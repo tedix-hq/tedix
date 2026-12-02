@@ -81,7 +81,7 @@ function isDuplicateTenantError(
 /**
  * Create the personal tenant by ID. Descope reports a duplicate tenant ID and
  * a duplicate tenant name as the same E073307, and tenant names are unique
- * per project, so fallback names like "Personal Workspace" collide across
+ * per project, so fallback names like "Personal organization" collide across
  * users. Distinguish the two by reloading: an ID conflict means a concurrent
  * sign-in won the create; a name conflict is retried once with a user-unique
  * suffix. Returns whether this call created the tenant.

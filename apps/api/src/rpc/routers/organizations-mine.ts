@@ -412,8 +412,8 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 			if (mgmt) {
 				const personalTenantId = `personal_${user.sub}`;
 				const personalName = user.name
-					? `${user.name}'s Workspace`
-					: "Personal Workspace";
+					? `${user.name}'s organization`
+					: "Personal organization";
 
 				try {
 					await ensurePersonalDescopeTenantMembership(mgmt, {
