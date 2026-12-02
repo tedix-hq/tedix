@@ -1,10 +1,11 @@
+import { AgentUnavailable } from "../../agent-unavailable";
 import { z } from "zod";
 
 /**
  * T3 was too slow or unreachable to answer. The thread itself may be fine, so
  * callers retry instead of treating the run as lost.
  */
-export class T3Unavailable extends Error {}
+export class T3Unavailable extends AgentUnavailable {}
 
 const requestTimeout = 15_000;
 const pingInterval = 30_000;

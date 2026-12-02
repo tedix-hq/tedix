@@ -1,3 +1,4 @@
+import { AgentUnavailable } from "./agent-unavailable";
 import localExecutorModels from "./local-executor-models.json";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -75,7 +76,11 @@ export async function createAntigravityLaneThread(
 			);
 		});
 	const timer = setTimeout(() => {
-		fail(new Error("Antigravity metadata timed out; no model turn launched"));
+		fail(
+			new AgentUnavailable(
+				"Antigravity metadata timed out; no model turn launched",
+			),
+		);
 		child.kill();
 	}, 30_000);
 	try {

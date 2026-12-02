@@ -1,3 +1,4 @@
+import { AgentUnavailable } from "./agent-unavailable";
 import { spawn } from "node:child_process";
 import { laneCommand } from "./lane-command";
 import { once } from "node:events";
@@ -367,7 +368,9 @@ export async function createDevinLaneThread(
 			);
 		});
 	const timer = setTimeout(() => {
-		rejectAll(new Error("Devin metadata timed out; no model turn launched"));
+		rejectAll(
+			new AgentUnavailable("Devin metadata timed out; no model turn launched"),
+		);
 		child.kill("SIGTERM");
 	}, timeoutMs);
 	try {

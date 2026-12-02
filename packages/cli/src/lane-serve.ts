@@ -182,6 +182,7 @@ import {
 	createCodexLaneThread,
 	type CodexLaneServer,
 } from "./codex-lane-thread";
+import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 import { UUID_RE } from "./work-identity";
 import { createClaudeLaneThread } from "./claude-lane-thread";
 import {
@@ -4063,6 +4064,8 @@ interface DispatcherDeps {
 	darkWake: () => boolean | Promise<boolean>;
 	provision: (source: string, destination: string) => string | Promise<string>;
 	installDependencies: typeof installLaneDependencies;
+	/** Pause between setup attempts while an agent is unavailable. */
+	prepareRetryWait?: (ms: number) => Promise<void>;
 	baseCommit: (repo: string) => string | Promise<string>;
 	/** The Git ref that saved an evicted checkout's work, when one exists. */
 	evictedWork: (
@@ -8963,7 +8966,16 @@ export class LaneDispatcher {
 				organization:
 					this.options.scope[this.options.scope.indexOf("--organization") + 1]!,
 			};
-			const prepareThread = async (
+			// A slow machine can time out an agent's setup. That says nothing
+			// about the agent, so setup runs again before anything gives up.
+			const prepareThread = (
+				resume?: string,
+			): ReturnType<DispatcherDeps["thread"]> =>
+				whileAgentUnavailable(
+					() => prepareThreadOnce(resume),
+					this.deps.prepareRetryWait,
+				);
+			const prepareThreadOnce = async (
 				resume?: string,
 			): ReturnType<DispatcherDeps["thread"]> => {
 				if (executor === "opencode") {
@@ -9100,7 +9112,10 @@ export class LaneDispatcher {
 						if (
 							!adopted &&
 							executor !== "thread-host" &&
-							!(error instanceof ModelPinMismatchError)
+							!(error instanceof ModelPinMismatchError) &&
+							// Still unavailable after the retries: the Work waits, but
+							// the agent is not marked broken for every other task.
+							!(error instanceof AgentUnavailable)
 						) {
 							this.recordLimit(executor, String(error), "preparation");
 							this.ownToolUnavailableSince ??= Date.now();

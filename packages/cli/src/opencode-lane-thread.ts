@@ -1,3 +1,4 @@
+import { AgentUnavailable } from "./agent-unavailable";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -42,7 +43,8 @@ export async function createOpenCodeLaneThread(
 		const endpoint = await new Promise<string>((resolve, reject) => {
 			let output = "";
 			const timer = setTimeout(
-				() => reject(new Error("OpenCode backend startup timed out")),
+				() =>
+					reject(new AgentUnavailable("OpenCode backend startup timed out")),
 				timeoutMs,
 			);
 			const finish = (error?: Error, url?: string) => {

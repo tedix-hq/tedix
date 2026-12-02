@@ -1,3 +1,4 @@
+import { AgentUnavailable } from "./agent-unavailable";
 import {
 	executionSettings,
 	type LaneExecutionSettings,
@@ -138,7 +139,7 @@ function codexAppServer(
 			return await new Promise<unknown>((resolve, reject) => {
 				pending.set(key, { resolve, reject });
 				timer = setTimeout(
-					() => reject(new Error(`Codex ${method} timed out`)),
+					() => reject(new AgentUnavailable(`Codex ${method} timed out`)),
 					15_000,
 				);
 				send({ id: key, method, params });

@@ -1,3 +1,4 @@
+import { AgentUnavailable } from "./agent-unavailable";
 import { type LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
 import { executionFlags } from "./lane-execution-settings";
 import { spawn } from "node:child_process";
@@ -90,7 +91,7 @@ export async function createClaudeLaneThread(
 		});
 	const timer = setTimeout(() => {
 		rejectAll(
-			new Error(
+			new AgentUnavailable(
 				"Claude metadata initialization timed out; no model turn launched",
 			),
 		);

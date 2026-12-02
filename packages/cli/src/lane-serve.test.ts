@@ -1,3 +1,4 @@
+import { AgentUnavailable } from "./agent-unavailable";
 import {
 	afterAll,
 	afterEach,
@@ -4802,6 +4803,50 @@ describe("dispatcher admission", () => {
 			}
 		},
 	);
+	it("retries a timed-out agent setup and never marks the agent broken for it", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		const waits: number[] = [];
+		f.deps.prepareRetryWait = async (ms) => void waits.push(ms);
+		const log = () => readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+		// A busy machine: setup never answers in time, however often it is tried.
+		f.deps.thread = async () => {
+			throw new AgentUnavailable("Codex thread/start timed out");
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(waits).toEqual([10_000, 30_000]);
+		expect(log()).not.toContain('"executor-backoff"');
+		// The same failure as a plain error is a broken tool and does back off.
+		const broken = fixture();
+		broken.items.splice(1);
+		broken.deps.thread = async () => {
+			throw new Error("Codex executable not found");
+		};
+		const brokenDispatcher = broken.restart();
+		await brokenDispatcher.tick();
+		await brokenDispatcher.drain();
+		expect(readFileSync(join(broken.dir, "dispatcher.log"), "utf8")).toContain(
+			'"executor-backoff"',
+		);
+		// Setup that answers on the second try runs the Work.
+		const g = fixture();
+		g.items.splice(1);
+		let calls = 0;
+		g.deps.prepareRetryWait = async () => {};
+		const prepare = g.deps.thread!;
+		g.deps.thread = async (...args) => {
+			if (++calls === 1) throw new AgentUnavailable("timed out");
+			return prepare(...args);
+		};
+		const second = g.restart();
+		await second.tick();
+		await until(() => g.releases.length === 1);
+		g.releases[0]!();
+		await second.drain();
+		expect(calls).toBe(2);
+	});
 	it("grows the wait between relaunches of an unchanged provider-auth failure instead of relaunching every minute, then recovers the same Attempt", async () => {
 		const f = fixture({ executor: "opencode" });
 		f.items.splice(1);
