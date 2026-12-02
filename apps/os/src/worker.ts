@@ -1170,12 +1170,24 @@ export async function handleOsRequest(
 		return refuse(404, "No well-known resource at this path.");
 	}
 
-	// authz: restricted tedi console session; canonical grant and tenant checked by the API on every read.
+	// authz: restricted console reads; the API verifies tedi grants and the
+	// tenant's MCP edge verifies the runner's own credential and read permissions.
 	if (
 		url.pathname === "/tedi-console" ||
 		url.pathname === "/tedi-console/session"
 	)
-		return handleTediConsole(request, env.API_SERVICE, hostTenantId);
+		return handleTediConsole(
+			request,
+			env.API_SERVICE,
+			hostTenantId,
+			tenant.kind === "tenant" && hostOrganizationId && env.MCP_SERVICE
+				? {
+						service: env.MCP_SERVICE,
+						tenantSlug: tenant.slug,
+						organizationId: hostOrganizationId,
+					}
+				: undefined,
+		);
 	// authz: public — the shared WebMCP bridge script. The
 	// zone-level toggle is off, so this Worker serves the @tedix/webmcp-core
 	// bridge itself; the script is static, identical for every caller, and

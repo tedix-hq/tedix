@@ -4,8 +4,40 @@ import {
 	serviceBindingFetch,
 	type FetcherLike,
 } from "@tedix/api-client/internal";
+import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { buildSurfaceUrl } from "@tedix/tenant-directory";
+import * as z from "zod";
+import { mcpCall, McpProxyError } from "../widgets/proxy";
+
 const cookie = "__Host-tedix-tedi-console";
+const workspaceIdSchema = z.string().uuid();
+const checkResult = z.object({
+	isError: z.literal(false).optional(),
+	structuredContent: z.object({
+		partial: z.literal(false).optional(),
+		executionId: z.string().uuid(),
+		result: z.object({
+			workspace: z.object({
+				id: workspaceIdSchema,
+				organizationId: z.string(),
+				name: z.string(),
+				description: z.string().nullable(),
+			}),
+			documents: z
+				.array(z.object({ title: z.string(), kind: z.string() }))
+				.max(20),
+			moreDocuments: z.boolean(),
+		}),
+	}),
+});
+
+interface AgentWorkspaceCheckGateway {
+	service: FetcherLike;
+	tenantSlug: string;
+	organizationId: string;
+}
+
 type ConsoleSnapshot = {
 	tediId: string;
 	name: string;
@@ -21,10 +53,103 @@ function escape(value: string) {
 		.replaceAll('"', "&quot;")
 		.replaceAll("'", "&#39;");
 }
+
+async function readAgentWorkspace(
+	authorization: string,
+	workspaceId: string,
+	gateway: AgentWorkspaceCheckGateway,
+	headers: Headers,
+): Promise<Response> {
+	const appSlug = `${gateway.tenantSlug}-unified`;
+	const audience = buildSurfaceUrl("mcp", appSlug, { path: "endpoint" });
+	const token = /^Bearer ([A-Za-z0-9_.-]{1,8192})$/i.exec(authorization)?.[1];
+	const claims = token ? decodeTokenUnsafe(token) : null;
+	// Classification only. The MCP edge verifies the signature, exact audience,
+	// live agent session and both read grants. Send no cookies or trust headers.
+	if (
+		claims?.iss !== "tedix:token-exchange" ||
+		claims.aud !== audience ||
+		claims.organizationId !== gateway.organizationId ||
+		typeof claims.sub !== "string" ||
+		!claims.sub.startsWith("external-agent-session:")
+	)
+		return new Response(
+			"A runner agent session for this organization is required.",
+			{
+				status: 401,
+				headers,
+			},
+		);
+
+	// There is no caller-supplied program or operation. Only the validated
+	// workspace ID crosses into this fixed pair of gateway reads.
+	const code = `async () => {
+		const workspaceId = ${JSON.stringify(workspaceId)};
+		const { workspace } = await os.get_os_workspace({ workspaceId });
+		const outputs = await os.list_os_outputs({ workspaceId, limit: 20 });
+		const { id, organizationId, name, description } = workspace;
+		return {
+			workspace: { id, organizationId, name, description },
+			documents: outputs.items.map(({ title, kind }) => ({ title, kind })),
+			moreDocuments: outputs.truncated,
+		};
+	}`;
+	try {
+		const fetchGateway = serviceBindingFetch(gateway.service);
+		const raw = await mcpCall(
+			appSlug,
+			"tools/call",
+			{ name: "code", arguments: { code } },
+			{ Authorization: authorization },
+			(input, init) => fetchGateway(input, { ...init, redirect: "error" }),
+		);
+		const result = checkResult.safeParse(raw);
+		if (!result.success) {
+			return new Response("The agent could not read this Workspace.", {
+				status: 403,
+				headers,
+			});
+		}
+		const {
+			executionId,
+			result: { workspace, documents, moreDocuments },
+		} = result.data.structuredContent;
+		if (
+			workspace.id !== workspaceId ||
+			workspace.organizationId !== gateway.organizationId
+		)
+			return new Response("Workspace not found.", { status: 404, headers });
+
+		headers.set("Content-Type", "text/html; charset=utf-8");
+		return new Response(
+			`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escape(workspace.name)} · Tedix OS</title></head>
+<body><main><p>Tedix OS · Workspace check</p><h1>${escape(workspace.name)}</h1>
+<p data-agent-workspace-check="${escape(workspace.id)}" data-gateway-execution="${escape(executionId)}">Read-only · Agent session</p>
+${workspace.description ? `<p>${escape(workspace.description)}</p>` : ""}
+<h2>Documents</h2><ul>${documents.map(({ title, kind }) => `<li>${escape(title)} <small>${escape(kind)}</small></li>`).join("") || "<li>No documents in this Workspace.</li>"}</ul>
+${moreDocuments ? "<p>Showing the first 20 documents.</p>" : ""}
+</main></body></html>`,
+			{ headers },
+		);
+	} catch (error) {
+		const refused =
+			error instanceof McpProxyError && [401, 403].includes(error.status);
+		return new Response(
+			refused
+				? "Agent access refused or expired."
+				: "Workspace check temporarily unavailable.",
+			{ status: refused ? error.status : 503, headers },
+		);
+	}
+}
+
 export async function handleTediConsole(
 	request: Request,
 	api: FetcherLike | undefined,
 	tenantId: string | null,
+	checkGateway?: AgentWorkspaceCheckGateway,
 ): Promise<Response> {
 	const headers = new Headers({
 		"Cache-Control": "private, no-store",
@@ -42,9 +167,31 @@ export async function handleTediConsole(
 	const installing = url.pathname === "/tedi-console/session";
 	if (request.method !== (installing ? "POST" : "GET"))
 		return new Response("Method Not Allowed", { status: 405, headers });
+	const authorization = request.headers.get("Authorization");
+	if (!installing && authorization !== null) {
+		const workspaceId = workspaceIdSchema.safeParse(
+			url.searchParams.get("workspace"),
+		);
+		if (!workspaceId.success)
+			return new Response("A Workspace ID is required.", {
+				status: 400,
+				headers,
+			});
+		if (!checkGateway)
+			return new Response("Workspace checks are unavailable at this host.", {
+				status: 503,
+				headers,
+			});
+		return readAgentWorkspace(
+			authorization,
+			workspaceId.data.toLowerCase(),
+			checkGateway,
+			headers,
+		);
+	}
 	// Session installation requires an explicit bearer token, never ambient human authentication.
 	const token = installing
-		? request.headers.get("Authorization")?.match(/^Bearer (tcs_\S+)$/i)?.[1]
+		? authorization?.match(/^Bearer (tcs_\S+)$/i)?.[1]
 		: resolveProductSession(request.headers.get("Cookie"), cookie);
 	if (!token?.startsWith("tcs_"))
 		return new Response("A tedi console session is required.", {

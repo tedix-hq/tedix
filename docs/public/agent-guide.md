@@ -362,6 +362,31 @@ tedix -w acme code \
 Request `includeParameters: true` only for the few callables you intend to use.
 Never invent a callable, namespace, schema, or permission.
 
+### Check an OS Workspace in headless Playwright
+
+From a Tedix source checkout, an enrolled runner can open a read-only
+Workspace view under its own verified agent session. Use the existing runner
+environment (`TEDIX_EXTERNAL_AGENT`, `TEDIX_AGENT_SESSION`,
+`TEDIX_WORKSPACE`, and `TEDIX_ORGANIZATION`) and the Workspace ID from the
+Work Item or `os.list_os_workspaces`. The agent needs access to
+`os.get_os_workspace` and `os.list_os_outputs` through its organization's
+unified gateway.
+
+```bash
+# With the repo dependencies and Playwright Chromium installed:
+bun apps/os/scripts/check-workspace-view.ts <workspace-id>
+```
+
+The command starts a fresh browser, sends the agent's short-lived credential
+only for the Workspace view, and closes the browser. It prints the Workspace,
+agent session ID, and gateway execution ID for the Work evidence. The view
+shows the Workspace name, description, and up to 20 document titles and
+kinds. It cannot open documents, run installed apps, or change anything.
+
+If the check needs an installed app or another surface it cannot open under
+its own identity, report that missing access on the Work Item. Do not use
+someone's browser profile, CLI login, or the desktop sign-in bridge.
+
 ### Request budgets
 
 Each verified agent session has its own request budget of 100 calls per
