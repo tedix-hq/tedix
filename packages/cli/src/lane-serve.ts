@@ -1450,6 +1450,12 @@ function runnerFailure(error: unknown, step: string): RunnerFailure {
 	};
 }
 
+const tediLaneTurnReceiptSchema = z.object({
+	followUpTurns: z.number().int().min(0).max(MAX_FOLLOW_UP_TURNS),
+	workspace: z.string().regex(/^lane-[0-9a-f]{24}$/),
+	messageIds: z.array(z.string()).optional(),
+});
+
 interface Receipt {
 	itemId: string;
 	/** The task's title, so the Tedix app can name what runs on this Mac. */
@@ -1467,6 +1473,7 @@ interface Receipt {
 	pid?: number;
 	processIdentity?: string;
 	threadHostTurn?: ThreadHostTurnReceipt;
+	tediTurn?: z.infer<typeof tediLaneTurnReceiptSchema>;
 	nativeAgentTurn?: NonNullable<AgentSessionSnapshot["pending"]> & {
 		outputPath: string;
 	};
@@ -1754,6 +1761,8 @@ function readLaneReceipts(
 					"settled",
 					"failed",
 				].includes(row.phase) ||
+				(row.tediTurn !== undefined &&
+					!tediLaneTurnReceiptSchema.safeParse(row.tediTurn).success) ||
 				(row.pid !== undefined &&
 					(!Number.isSafeInteger(row.pid) || Number(row.pid) <= 0)) ||
 				(row.nativeResumeCount !== undefined &&
@@ -8409,6 +8418,7 @@ export class LaneDispatcher {
 						executorKey: adopted.executorKey,
 						model: adopted.model,
 						nativeAgentTurn: adopted.nativeAgentTurn,
+						tediTurn: adopted.tediTurn,
 						...(adopted.session?.startsWith("thread-host:")
 							? {
 									threadHostTurn: adopted.threadHostTurn,
@@ -9589,6 +9599,8 @@ export class LaneDispatcher {
 					}
 				},
 			);
+			const resumedTediTurn =
+				executor === "tedi" ? adopted?.tediTurn : undefined;
 			// People watch this run and steer it through its step log: every
 			// send carries the new steps and returns what they sent meanwhile.
 			const run = {
@@ -9836,6 +9848,7 @@ ${message.body}`,
 						stopAgent();
 						return;
 					}
+					if (resumedTediTurn?.messageIds?.includes(message.id)) return;
 					steps.add("follow_up", message.body);
 					const refusal = followUpRefusal(item, message);
 					if (!refusal) {
@@ -9911,6 +9924,9 @@ ${message.body}`,
 				void providerRequests?.pollResponses();
 			}, RUN_STEP_FLUSH_MS);
 			const brief = join(dir, "brief.txt");
+			const resumedTediBrief = resumedTediTurn?.followUpTurns
+				? join(dir, `follow-up-${resumedTediTurn.followUpTurns}.txt`)
+				: brief;
 			// Codex writes each turn's result to a file of its own: the first
 			// free name, so a file left by an earlier turn or by this Attempt
 			// before a runner restart is never read as this turn's result, and
@@ -10006,7 +10022,7 @@ ${message.body}`,
 							repo,
 						)
 					).brief;
-			writeFileSync(brief, firstBrief, { mode: 0o600 });
+			if (!resumedTediTurn) writeFileSync(brief, firstBrief, { mode: 0o600 });
 			const outputDirectory = join(dirname(repo), receipt.attemptId!);
 			mkdirSync(outputDirectory, { recursive: true, mode: 0o700 });
 			this.log(
@@ -10446,8 +10462,21 @@ ${message.body}`,
 				const configDir =
 					this.ownerEnv.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
 				const [executable, prefix] = selfCommand();
-				const workspace = await adoptMachineWorkspace(configDir, repo);
+				const priorTurn = receipt.tediTurn;
+				const workspace = await adoptMachineWorkspace(
+					configDir,
+					repo,
+					priorTurn?.followUpTurns === run.followUpTurns
+						? priorTurn.workspace
+						: undefined,
+				);
 				try {
+					receipt.tediTurn = {
+						followUpTurns: run.followUpTurns,
+						workspace,
+						messageIds: run.launching,
+					};
+					this.save(path, receipt);
 					return await launchTurn(turnBrief, [
 						executable,
 						...prefix,
@@ -10532,11 +10561,20 @@ ${message.body}`,
 					return;
 				if (!(await finishTurnStepRead(pendingTurnEnd.phase))) return;
 			} else {
-				exit = run.stop ? 1 : await runTurn(brief);
+				if (resumedTediTurn) {
+					run.followUpTurns = resumedTediTurn.followUpTurns;
+					run.launching = resumedTediTurn.messageIds;
+				}
+				exit = run.stop ? 1 : await runTurn(resumedTediBrief);
 				if (receipt.attemptId && this.releasedAttempts.has(receipt.attemptId))
 					return;
 				turnStopped = await turnEnded(exit);
-				if (!(await finishTurnStepRead("initial"))) return;
+				if (
+					!(await finishTurnStepRead(
+						run.followUpTurns ? "follow_up" : "initial",
+					))
+				)
+					return;
 			}
 			// Follow-ups run as further turns on this thread. A question in
 			// the final result ends this Attempt and waits for fresh admission.

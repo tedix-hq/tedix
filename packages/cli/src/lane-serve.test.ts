@@ -3278,6 +3278,107 @@ describe("dispatcher admission", () => {
 			expect(settlements[0]!.args).toContain("succeeded");
 		},
 	);
+	it("reattaches to the same tedi follow-up after the dispatcher restarts", async () => {
+		const probe = spyOn(executorProbe, "probeTediLane").mockReturnValue({
+			available: true,
+		});
+		const configDir = process.env.TEDIX_CONFIG_DIR;
+		const f = fixture({ executor: "tedi" });
+		let restarted: LaneDispatcher | undefined;
+		try {
+			process.env.TEDIX_CONFIG_DIR = f.dir;
+			f.config.tedi = "example-tedi";
+			f.items.splice(1);
+			f.control.uniqueAttempts = true;
+			const work = f.items[0]!;
+			work.executorType = "external_agent";
+			work.metadata = { executor: "tedi" };
+			const attemptId = "188c1b93-1111-4111-8111-111111111111";
+			f.control.attemptId = attemptId;
+			const session = "tedi:stored-session";
+			const dir = join(f.dir, "runs", `${work.id}-${work.version}`);
+			const repo = join(dir, "repo");
+			mkdirSync(repo, { recursive: true });
+			const workspace = "lane-0123456789abcdef01234567";
+			const followUp = join(dir, "follow-up-2.txt");
+			writeFileSync(followUp, "Original follow-up brief");
+			writeFileSync(
+				join(f.dir, `${work.id}-${work.version}.json`),
+				JSON.stringify({
+					itemId: work.id,
+					version: work.version,
+					phase: "running",
+					admissionState: "admitted",
+					attemptId,
+					session,
+					executorKey: "local-acme",
+					pid: 2_000_000_000,
+					repo,
+					model: "example-tedi",
+					tediTurn: { followUpTurns: 2, workspace, messageIds: ["message-1"] },
+				}),
+			);
+			f.control.history.data = [
+				{
+					id: attemptId,
+					externalSessionKey: session,
+					outcome: null,
+					expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					metadata: { dispatchVersion: work.version },
+				},
+			];
+			f.control.stepReplies = [
+				[
+					{
+						id: "message-1",
+						kind: "follow_up",
+						body: "Original follow-up brief",
+						senderType: "user",
+						senderId: "fictional-owner",
+						createdAt: "2026-11-19T10:00:00.000Z",
+					},
+				],
+			];
+			const launches: string[][] = [];
+			f.deps.launch = async (args, deps) => {
+				const registration = join(
+					f.dir,
+					"machine-workspaces",
+					workspace,
+					"repo",
+				);
+				expect(realpathSync(registration)).toBe(realpathSync(repo));
+				launches.push(args);
+				deps?.onSpawn?.(2_000_000_000);
+				return 0;
+			};
+			restarted = f.restart();
+			await restarted.tick();
+			await restarted.drain();
+			expect(launches).toHaveLength(1);
+			expect(f.control.stepCalls.flatMap((call) => call.applied)).toContain(
+				"message-1",
+			);
+			const args = launches[0]!;
+			expect(args[args.indexOf("--brief") + 1]).toBe(followUp);
+			expect(readFileSync(followUp, "utf8")).toBe("Original follow-up brief");
+			expect(args[args.indexOf("--request-id") + 1]).toBe(
+				`${attemptId}:follow-up-2.txt`,
+			);
+			expect(args[args.lastIndexOf("--workspace") + 1]).toBe(workspace);
+			expect(
+				f.events.some(
+					(event) => event.verb === "start" && event.args[4] === "work",
+				),
+			).toBe(false);
+		} finally {
+			restarted?.stop();
+			await restarted?.drain();
+			probe.mockRestore();
+			if (configDir === undefined) delete process.env.TEDIX_CONFIG_DIR;
+			else process.env.TEDIX_CONFIG_DIR = configDir;
+		}
+	});
 	it("replaces a tedi receipt session after a version or model conflict before admitting work", async () => {
 		const probe = spyOn(executorProbe, "probeTediLane").mockReturnValue({
 			available: true,

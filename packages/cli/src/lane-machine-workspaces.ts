@@ -53,17 +53,25 @@ const RESCUE_REF = "refs/tedix/machine-workspaces";
 export async function adoptMachineWorkspace(
 	configDir: string,
 	checkout: string,
+	id = `lane-${randomBytes(12).toString("hex")}`,
 ) {
+	if (!/^lane-[0-9a-f]{24}$/.test(id))
+		throw new Error("Invalid lane workspace ID");
 	const target = await realpath(checkout);
-	const id = `lane-${randomBytes(12).toString("hex")}`;
 	const directory = join(configDir, "machine-workspaces", id);
-	await mkdir(dirname(directory), { recursive: true, mode: 0o700 });
-	await mkdir(directory, { mode: 0o700 });
+	await mkdir(directory, { recursive: true, mode: 0o700 });
+	if (!(await lstat(directory)).isDirectory())
+		throw new Error("Lane workspace registration must be a directory");
+	const repo = join(directory, "repo");
 	try {
-		await symlink(target, join(directory, "repo"), "dir");
+		await symlink(target, repo, "dir");
 	} catch (error) {
-		await rm(directory, { recursive: true, force: true });
-		throw error;
+		if (
+			(error as NodeJS.ErrnoException).code !== "EEXIST" ||
+			!(await lstat(repo)).isSymbolicLink() ||
+			(await realpath(repo)) !== target
+		)
+			throw error;
 	}
 	return id;
 }
