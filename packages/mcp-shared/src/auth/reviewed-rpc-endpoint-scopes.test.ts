@@ -223,6 +223,7 @@ describe("reviewed RPC endpoint scopes", () => {
 			"organizations/listWidgetQuotaStatus",
 			"organizations/listAutomationInventory",
 			"organizations/getMcpConsentOptions",
+			"organizations/verifyRetentionArchive",
 			"tediEmail/listAddressRequests",
 			"billing/grantTopUpCredits",
 			"billing/assignInternalPlan",
