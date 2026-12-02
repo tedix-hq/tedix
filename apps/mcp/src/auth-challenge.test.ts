@@ -97,7 +97,7 @@ function scopedCall(headers: Record<string, string>) {
 			},
 			metadata: {
 				mcpConfig: {
-					authMode: "authenticated" as const,
+					authMode: "hybrid" as const,
 					capabilities: [],
 					enforcePolicies: false,
 					toolScopes: { admin_only: ["mcp:work.write"] },

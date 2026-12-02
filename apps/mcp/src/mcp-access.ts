@@ -21,6 +21,7 @@ import {
 	insufficientScopeChallenge,
 	MCP_WWW_AUTHENTICATE_META_KEY,
 	missingPermissionPlainText,
+	scopeChallengeScopeList,
 } from "./mcp/scope-challenge";
 
 /**
@@ -296,61 +297,17 @@ export async function enforceMcpAccess(params: {
 		if (requiredScopes && requiredScopes.length > 0) {
 			const authType = request.headers.get("x-tedix-auth-type");
 			if (!authType) {
-				if (mcpAuthMode === "hybrid") {
-					// SEP-2350: the RFC 6750 `scope` parameter is what lets a client
-					// compute the union of its existing grant and the newly required
-					// scopes and re-authorize. Carrying the list only in the human
-					// `error_description` leaves the challenge machine-unreadable.
-					const wwwAuthValue = buildWwwAuthenticate(
-						hostname,
-						"insufficient_scope",
-						`Authentication required. Scopes needed: ${requiredScopes.join(" ")}`,
-						requiredScopes,
-					);
-					let rpcId: string | number | null = null;
-					try {
-						const body = (await request.clone().json()) as {
-							id?: string | number;
-						};
-						rpcId = body?.id ?? null;
-					} catch {
-						/* not JSON-RPC */
-					}
-
-					return {
-						response: new Response(
-							JSON.stringify({
-								jsonrpc: "2.0",
-								id: rpcId,
-								result: {
-									content: [
-										{
-											type: "text",
-											text: `Authentication required: you need to log in to use this tool. Required scopes: ${requiredScopes.join(", ")}`,
-										},
-									],
-									_meta: {
-										"mcp/www_authenticate": [wwwAuthValue],
-									},
-									isError: true,
-								},
-							}),
-							{
-								status: 200,
-								headers: {
-									"Content-Type": "application/json",
-									"WWW-Authenticate": wwwAuthValue,
-								},
-							},
-						),
-						reason: "authentication_required",
-					};
-				}
+				// The stateless transport cannot validate a session that negotiated
+				// a tool-result challenge. First authorization uses HTTP 401.
+				const challengeScopes =
+					mcpAuthMode === "hybrid"
+						? scopeChallengeScopeList([], requiredScopes)
+						: requiredScopes;
 				return {
 					response: new Response(
 						JSON.stringify({
 							error: "authentication_required",
-							required_scopes: requiredScopes,
+							required_scopes: challengeScopes,
 							message: "This tool requires authentication.",
 						}),
 						{
@@ -364,7 +321,7 @@ export async function enforceMcpAccess(params: {
 									hostname,
 									undefined,
 									undefined,
-									requiredScopes,
+									challengeScopes,
 								),
 							},
 						},

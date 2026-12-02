@@ -3,6 +3,12 @@ import {
 	McpConfigSchema,
 } from "@tedix/api-contract/schemas/app";
 import {
+	Client,
+	StreamableHTTPClientTransport,
+	UnauthorizedError,
+	type StoredOAuthTokens,
+} from "@modelcontextprotocol/client";
+import {
 	bindModernMcpRequest,
 	MCP_TASKS_EXTENSION,
 } from "@tedix/mcp-shared/protocol";
@@ -287,6 +293,212 @@ function createEnv(overrides: Record<string, unknown> = {}) {
 		...overrides,
 	} as unknown as CloudflareEnv;
 }
+
+describe("hybrid MCP first authorization", () => {
+	const resource = "https://hybrid.mcp.tedix.dev/mcp";
+	const issuer = "https://auth.example.test";
+	const metadataUrl = new URL(
+		"/.well-known/oauth-protected-resource",
+		resource,
+	);
+	const permission = "mcp:work.read";
+
+	function gateway(toolScopes: Record<string, string[]>) {
+		const metadata = {
+			mcpConfig: {
+				authMode: "hybrid" as const,
+				toolScopes,
+				protectedResourceMetadata: {
+					resource,
+					authorization_servers: [issuer],
+				},
+			},
+		};
+		const app = {
+			id: "hybrid-fixture",
+			slug: "hybrid",
+			name: "Hybrid fixture",
+			domain: null,
+			organizationId: null,
+			metadata,
+		};
+		resolveGateway.mockResolvedValue({ app, metadata, tools: [] });
+		const env = createEnv({
+			ENVIRONMENT: "production",
+			MCP_URL: "https://mcp.tedix.dev",
+			API_SERVICE: {
+				fetch: async () => Response.json({ json: { app, tools: [] } }),
+			},
+		});
+		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+		return (request: Request) => worker.fetch(request, env, ctx);
+	}
+
+	it("refuses protected calls before dispatch even with asserted negotiation", async () => {
+		const fetchGateway = gateway({
+			protected_read: [permission, "configured-endpoint", permission],
+			internal_only: ["configured-endpoint"],
+		});
+		const dispatch = vi.spyOn(
+			await import("./mcp-request"),
+			"handleMcpRequest",
+		);
+		try {
+			for (const [name, headers, scopes] of [
+				["protected_read", {}, [permission]],
+				[
+					"protected_read",
+					{
+						"Mcp-Session-Id": "unissued-session",
+						"Mcp-Challenge-Format": "tool-result",
+						"User-Agent": "Codex",
+						"X-Tedix-Auth-Client-Id":
+							"https://chatgpt.com/oauth/codex/client.json",
+					},
+					[permission],
+				],
+				["internal_only", {}, []],
+			] as const) {
+				const response = await fetchGateway(
+					new Request(resource, {
+						method: "POST",
+						headers: { "Content-Type": "application/json", ...headers },
+						body: JSON.stringify({
+							jsonrpc: "2.0",
+							id: 7,
+							method: "tools/call",
+							params: { name, arguments: {} },
+						}),
+					}),
+				);
+				expect(response.status).toBe(401);
+				expect(response.headers.get("WWW-Authenticate")).toBe(
+					`Bearer resource_metadata="${metadataUrl}"` +
+						(scopes.length ? `, scope="${scopes.join(" ")}"` : ""),
+				);
+				expect(await response.json()).toMatchObject({
+					error: "authentication_required",
+					required_scopes: scopes,
+				});
+			}
+			expect(dispatch).not.toHaveBeenCalled();
+		} finally {
+			dispatch.mockRestore();
+		}
+	});
+
+	it("lets the MCP SDK discover OAuth on 401, exchange a code and retry", async () => {
+		const fetchGateway = gateway({ protected_read: [permission] });
+		const protectedRead = vi.fn(async () => ({
+			content: [{ type: "text" as const, text: "protected result" }],
+		}));
+		const dispatch = vi
+			.spyOn(await import("./mcp-request"), "handleMcpRequest")
+			.mockImplementation(async (request) => {
+				const server = createMcpServer({
+					name: "Hybrid fixture",
+					version: "1",
+				});
+				server.registerTool("public_read", {}, async () => ({
+					content: [{ type: "text", text: "public result" }],
+				}));
+				server.registerTool("protected_read", {}, protectedRead);
+				return mountMcp(server, request, { route: "/mcp" });
+			});
+		let tokens: StoredOAuthTokens | undefined;
+		let verifier = "";
+		const redirectToAuthorization = vi.fn<(url: URL) => void>();
+		const redirectUrl = "http://localhost:4242/callback";
+		const transport = new StreamableHTTPClientTransport(new URL(resource), {
+			authProvider: {
+				redirectUrl,
+				clientMetadata: {
+					redirect_uris: [redirectUrl],
+					token_endpoint_auth_method: "none",
+				},
+				clientInformation: () => ({ client_id: "fixture-client" }),
+				tokens: () => tokens,
+				saveTokens: (value) => {
+					tokens = value;
+				},
+				redirectToAuthorization,
+				saveCodeVerifier: (value) => {
+					verifier = value;
+				},
+				codeVerifier: () => verifier,
+			},
+			fetch: async (input, init) => {
+				const request = new Request(input, init);
+				if (new URL(request.url).origin === metadataUrl.origin)
+					return fetchGateway(request);
+				if (request.url === `${issuer}/.well-known/oauth-authorization-server`)
+					return Response.json({
+						issuer,
+						authorization_endpoint: `${issuer}/authorize`,
+						token_endpoint: `${issuer}/token`,
+						response_types_supported: ["code"],
+						code_challenge_methods_supported: ["S256"],
+					});
+				expect(request.url).toBe(`${issuer}/token`);
+				const form = new URLSearchParams(await request.text());
+				expect(form.get("grant_type")).toBe("authorization_code");
+				expect(form.get("code")).toBe("fixture-code");
+				expect(form.get("code_verifier")).toBe(verifier);
+				expect(form.get("resource")).toBe(resource);
+				return Response.json({
+					access_token: "fixture-token",
+					token_type: "Bearer",
+					scope: permission,
+				});
+			},
+		});
+		const client = new Client(
+			{ name: "hybrid-oauth-fixture", version: "1" },
+			{ versionNegotiation: { mode: "legacy" } },
+		);
+		try {
+			await client.connect(transport);
+			expect(transport.sessionId).toBeUndefined();
+			expect(await client.callTool({ name: "public_read" })).toMatchObject({
+				content: [{ type: "text", text: "public result" }],
+			});
+			const dispatchCount = dispatch.mock.calls.length;
+			await expect(
+				client.callTool({ name: "protected_read" }),
+			).rejects.toBeInstanceOf(UnauthorizedError);
+			expect(dispatch).toHaveBeenCalledTimes(dispatchCount);
+			expect(protectedRead).not.toHaveBeenCalled();
+			expect(redirectToAuthorization).toHaveBeenCalledTimes(1);
+			const [authorize] = redirectToAuthorization.mock.calls[0]!;
+			expect(`${authorize.origin}${authorize.pathname}`).toBe(
+				`${issuer}/authorize`,
+			);
+			expect(authorize.searchParams.get("scope")).toBe(permission);
+			expect(authorize.searchParams.get("resource")).toBe(resource);
+			await transport.finishAuth("fixture-code");
+
+			vi.mocked(validateAuth).mockImplementationOnce(async (request) => {
+				expect(request.headers.get("Authorization")).toBe(
+					"Bearer fixture-token",
+				);
+				return {
+					type: "oauth",
+					userId: "fixture-user",
+					scopes: [permission],
+					payload: { sub: "fixture-user", iss: issuer, exp: 2000000000 },
+					localDemo: true,
+				};
+			});
+			expect(await client.callTool({ name: "protected_read" })).toMatchObject({
+				content: [{ type: "text", text: "protected result" }],
+			});
+			expect(protectedRead).toHaveBeenCalledTimes(1);
+		} finally {
+			await client.close();
+			dispatch.mockRestore();
+		}
+	});
+});
 
 it("polls a workflow's exact tedi task without loading the gateway catalog", async () => {
 	const taskId = "tedi:fixture-tedi:run-1";
