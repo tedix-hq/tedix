@@ -39,10 +39,14 @@ const previous = {
 	cli: process.env.T3CODE_CLI_PATH,
 };
 
-// Provider caches belong to one host process, not to unrelated test fixtures.
-// The guard must not start with TEDIX_: the test preload (test-env.ts) deletes
-// those, and a child that loses it runs this branch again and spawns forever.
-if (process.env.ADAPTER_CONFORMANCE_CHILD === import.meta.path) {
+// Provider caches belong to one host process, not to unrelated test fixtures,
+// so the parent re-runs this file in a child process. A child must never spawn:
+// any marker value selects the suite, because the child's import.meta.path can
+// differ from the parent's (symlinked or realpath-ed checkout). The names must
+// not start with TEDIX_: the test preload (test-env.ts) deletes those.
+const CHILD_MARKER = "ADAPTER_CONFORMANCE_CHILD";
+const SPAWN_DEPTH = "ADAPTER_CONFORMANCE_DEPTH";
+if (process.env[CHILD_MARKER] !== undefined) {
 	beforeAll(async () => {
 		directory = mkdtempSync(join(tmpdir(), "agent-conformance-"));
 		const statePath = join(directory, "state.json");
@@ -223,19 +227,26 @@ if (args[0] === '--version') {
 	adapterConformance("thread-host", () => fixture);
 } else {
 	it("runs thread-host conformance in its own host process", async () => {
+		// Second guard in case only the marker is lost: a spawned file never spawns.
+		const depth = Number(process.env[SPAWN_DEPTH] ?? 0);
+		if (depth > 0)
+			throw new Error(`${CHILD_MARKER} was lost in a spawned conformance run`);
+		// The child's timeout kills its whole process group before bun's test
+		// timeout can abandon it.
 		const result = await agentProcess(
 			process.execPath,
 			["test", import.meta.path],
 			{
 				env: {
 					...process.env,
-					ADAPTER_CONFORMANCE_CHILD: import.meta.path,
+					[CHILD_MARKER]: import.meta.path,
+					[SPAWN_DEPTH]: String(depth + 1),
 				},
-				timeoutMs: 25_000,
+				timeoutMs: 20_000,
 			},
 		);
 		process.stderr.write(result.stdout + result.stderr);
 		if (result.error) throw result.error;
 		expect(result.status).toBe(0);
-	}, 25_000);
+	}, 30_000);
 }
