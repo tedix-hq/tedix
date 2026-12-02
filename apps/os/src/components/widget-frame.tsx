@@ -22,8 +22,16 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
 import { reportOsIssue } from "@/lib/error-reporting/install";
-import { resolveThemeMode, useOsTheme } from "@/lib/theme";
+import {
+	readAppRuntimeTheme,
+	watchAppRuntimeTheme,
+} from "@/lib/app-runtime-theme";
+import { useOsTheme } from "@/lib/theme";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	WIDGET_HOST_BRAND_CONTEXT,
+	type WidgetHostBrand,
+} from "@tedix/design-tokens/widget";
 import { widgetSandboxUrl } from "@/lib/widget-sandbox-url";
 
 /**
@@ -315,12 +323,33 @@ function WidgetFrameInner({
 				}) as unknown as WidgetToolResult;
 	}, [toolResult]);
 
-	const { preference } = useOsTheme();
-	const themeMode = colorMode ?? resolveThemeMode(preference);
-	const hostContext = useMemo<WidgetHostContext>(
-		() => ({ theme: themeMode }),
-		[themeMode],
-	);
+	const { mode: resolvedMode } = useOsTheme();
+	const themeMode = colorMode ?? resolvedMode;
+	const [hostContext, setHostContext] = useState<WidgetHostContext>(() => ({
+		theme: themeMode,
+	}));
+	useEffect(() => {
+		const sync = () => {
+			const { tokens } = readAppRuntimeTheme(
+				document.documentElement,
+				themeMode,
+			);
+			const brand: WidgetHostBrand = {
+				primary: tokens["--tedix-primary"],
+				primaryForeground: tokens["--tedix-on-primary"],
+				radius: tokens["--tedix-radius"],
+				font: tokens["--tedix-font"],
+			};
+			const context = { theme: themeMode, [WIDGET_HOST_BRAND_CONTEXT]: brand };
+			setHostContext((previous) =>
+				JSON.stringify(previous) === JSON.stringify(context)
+					? previous
+					: context,
+			);
+		};
+		sync();
+		return watchAppRuntimeTheme(sync);
+	}, [themeMode]);
 
 	// MCP passthrough: guest tool calls ride the governed bridge, never a
 	// direct MCP connection (docs/engineering/mcp/apps.md).

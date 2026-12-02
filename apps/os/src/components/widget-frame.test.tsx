@@ -316,6 +316,49 @@ describe("extractWidgetResource", () => {
 });
 
 describe("WidgetFrame", () => {
+	it("sends OS brand tokens at initialize and refreshes them without remounting the bridge", async () => {
+		const style = document.documentElement.style;
+		style.setProperty("--primary", "#6d28d9");
+		style.setProperty("--primary-foreground", "#ffffff");
+		style.setProperty("--font-sans", "Georgia, serif");
+		style.setProperty("--radius", "12px");
+		fetchMock.mockResolvedValueOnce(jsonResponse(resourcePayload()));
+		try {
+			await renderFrame();
+			const bridge = renderer.bridges.at(-1)!;
+			expect(bridge.constructorArgs[3]).toMatchObject({
+				hostContext: {
+					tedixBrand: {
+						primary: expect.stringMatching(/^#6d28d9$|rgb\(109, 40, 217\)/),
+						primaryForeground: expect.stringMatching(
+							/^#ffffff$|rgb\(255, 255, 255\)/,
+						),
+						font: "Georgia, serif",
+						radius: "12px",
+					},
+				},
+			});
+
+			await act(async () => {
+				style.setProperty("--font-sans", "system-ui");
+				await new Promise((resolve) => requestAnimationFrame(resolve));
+			});
+			expect(renderer.props?.hostContext).toMatchObject({
+				tedixBrand: { font: "system-ui" },
+			});
+			expect(renderer.bridges).toEqual([bridge]);
+		} finally {
+			for (const property of [
+				"--primary",
+				"--primary-foreground",
+				"--font-sans",
+				"--radius",
+			]) {
+				style.removeProperty(property);
+			}
+		}
+	});
+
 	it("wraps projected Code Mode data in the SDK tool-result envelope", async () => {
 		fetchMock.mockResolvedValueOnce(jsonResponse(resourcePayload()));
 		const data = {

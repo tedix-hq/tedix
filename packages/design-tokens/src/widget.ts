@@ -1,3 +1,13 @@
+/** MCP Apps host-context extension for Tedix OS's resolved brand tokens. */
+export const WIDGET_HOST_BRAND_CONTEXT = "tedixBrand";
+
+export interface WidgetHostBrand {
+	primary?: string;
+	primaryForeground?: string;
+	radius?: string;
+	font?: string;
+}
+
 export const widgetTokens = {
 	radius: {
 		base: "0.5rem",

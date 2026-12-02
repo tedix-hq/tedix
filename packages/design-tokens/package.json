@@ -9,8 +9,11 @@
 		"**/*.css"
 	],
 	"exports": {
+		"./brand-colors": "./src/brand-colors.ts",
+		"./color-contrast": "./src/color-contrast.ts",
 		"./feed-deck.css": "./src/feed-deck.css",
 		"./kumo.css": "./src/kumo.css",
+		"./oklch": "./src/oklch.ts",
 		"./public.css": "./src/public.css",
 		"./widget": "./src/widget.ts",
 		"./widget.css": "./src/widget.css"

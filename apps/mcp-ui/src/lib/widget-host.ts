@@ -3,6 +3,10 @@ import {
 	type AppEventMap,
 	type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import {
+	applyWidgetHostBrand,
+	clearWidgetHostBrand,
+} from "@tedix/widget-ui/host-theme";
 
 type ToolResult = Awaited<ReturnType<App["callServerTool"]>>;
 type DisplayMode = "inline" | "fullscreen" | "pip";
@@ -76,7 +80,11 @@ export class WidgetHost {
 				update({ error: new Error("The tool was cancelled.") });
 			const onHostContextChanged = (
 				context: AppEventMap["hostcontextchanged"],
-			) => update({ context: { ...this.snapshot.context, ...context } });
+			) => {
+				if (this.app !== app) return;
+				applyWidgetHostBrand(context);
+				update({ context: { ...this.snapshot.context, ...context } });
+			};
 			app.addEventListener("toolinput", onToolInput);
 			app.addEventListener("toolinputpartial", onToolInputPartial);
 			app.addEventListener("toolresult", onToolResult);
@@ -97,11 +105,12 @@ export class WidgetHost {
 			this.removeChatGptListener = () =>
 				window.removeEventListener("openai:set_globals", syncChatGpt);
 			syncChatGpt();
-			this.ready = app
-				.connect()
-				.then(() =>
-					update({ connected: true, context: app.getHostContext() ?? {} }),
-				);
+			this.ready = app.connect().then(() => {
+				if (this.app !== app) return;
+				const context = app.getHostContext() ?? {};
+				applyWidgetHostBrand(context);
+				update({ connected: true, context });
+			});
 			void this.ready.catch((error) => {
 				if (this.app === app) {
 					console.error("Widget connection failed:", error);
@@ -118,6 +127,7 @@ export class WidgetHost {
 			this.removeChatGptListener = undefined;
 			this.removeAppListeners?.();
 			this.removeAppListeners = undefined;
+			clearWidgetHostBrand(this.snapshot.context);
 			this.snapshot = INITIAL;
 			this.description = null;
 			void app

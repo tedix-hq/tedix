@@ -24,6 +24,17 @@
    - variables-components.css (component tokens)
    ============================================= */
 
+/* Keep the standalone radius scale unless an OS host supplied its base. */
+:root[data-widget-host-radius] {
+	--radius: var(--widget-host-radius);
+	--radius-sm: max(0px, calc(var(--radius) - 4px));
+	--radius-md: max(0px, calc(var(--radius) - 2px));
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+	--radius-2xl: calc(var(--radius) + 8px);
+	--radius-3xl: calc(var(--radius) + 12px);
+}
+
 :root {
 	/* =============================================
 	     TYPOGRAPHY (OpenAI)

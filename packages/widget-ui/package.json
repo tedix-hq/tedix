@@ -13,6 +13,7 @@
 		"./carousel": "./src/components/carousel.tsx",
 		"./dialog": "./src/components/dialog.tsx",
 		"./generated-chart": "./src/components/generated-chart.tsx",
+		"./host-theme": "./src/lib/host-theme.ts",
 		"./separator": "./src/components/separator.tsx",
 		"./table": "./src/components/table.tsx",
 		"./layouts": "./src/layouts/index.ts",

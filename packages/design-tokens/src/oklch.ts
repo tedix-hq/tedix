@@ -33,11 +33,7 @@
  * @see https://bottosson.github.io/posts/oklab/
  */
 
-import {
-	getContrastRatio,
-	isValidHexColor,
-	normalizeHexColor,
-} from "./color-contrast";
+import { getContrastRatio, hexToLinearRgb } from "./color-contrast";
 
 /** A color in OKLCH. `l` is 0..1 (not a percentage), `c` is 0..~0.4, `h` is degrees 0..360. */
 export interface Oklch {
@@ -55,30 +51,9 @@ function linearToSrgb(channel: number): number {
 		: 1.055 * channel ** (1 / 2.4) - 0.055;
 }
 
-/** Inverse sRGB transfer function (gamma decode). */
-function srgbToLinear(channel: number): number {
-	return channel <= 0.04045
-		? channel / 12.92
-		: ((channel + 0.055) / 1.055) ** 2.4;
-}
-
-/**
- * Convert a hex color to OKLCH.
- *
- * Throws on an invalid hex string, matching `getRelativeLuminance`'s contract in
- * `color-contrast.ts` — callers in this package validate with `isValidHexColor`
- * first and treat a throw as "skip this color".
- */
+/** Convert a hex color to OKLCH, throwing on invalid hex. */
 export function hexToOklch(hex: string): Oklch {
-	const normalized = normalizeHexColor(hex);
-	if (!normalized || !isValidHexColor(hex)) {
-		throw new Error(`Invalid hex color: ${hex}`);
-	}
-
-	const value = normalized.replace(/^#/, "");
-	const r = srgbToLinear(Number.parseInt(value.slice(0, 2), 16) / 255);
-	const g = srgbToLinear(Number.parseInt(value.slice(2, 4), 16) / 255);
-	const b = srgbToLinear(Number.parseInt(value.slice(4, 6), 16) / 255);
+	const [r, g, b] = hexToLinearRgb(hex);
 
 	const lCone = Math.cbrt(
 		0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b,
@@ -201,12 +176,37 @@ export function quantizeOklch(color: Oklch): Oklch {
 
 /** Convert OKLCH to the hex color a browser will actually paint from our CSS. */
 export function oklchToHex(color: Oklch): string {
-	const { r, g, b } = oklchToSrgbChannels(quantizeOklch(color));
+	return clippedOklchToHex(quantizeOklch(color));
+}
+
+function clippedOklchToHex(color: Oklch): string {
+	const { r, g, b } = oklchToSrgbChannels(color);
 	const toHex = (channel: number) =>
 		Math.round(clamp01(channel) * 255)
 			.toString(16)
 			.padStart(2, "0");
 	return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/** Sample an OKLCH shorter-hue mix for contrast checks on the surface ladder. */
+export function mixHexInOklch(
+	first: string,
+	second: string,
+	percent: number,
+): string {
+	if (percent === 0) return second;
+	if (percent === 100) return first;
+	const one = hexToOklch(first);
+	const two = hexToOklch(second);
+	if (one.c < 0.000004) one.h = two.h;
+	if (two.c < 0.000004) two.h = one.h;
+	const weight = percent / 100;
+	const delta = ((one.h - two.h + 540) % 360) - 180;
+	return clippedOklchToHex({
+		l: two.l + (one.l - two.l) * weight,
+		c: two.c + (one.c - two.c) * weight,
+		h: two.h + delta * weight,
+	});
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { getContrastRatio } from "./color-contrast";
-import { hexToOklch, type Oklch, oklchToHex } from "./oklch";
+import { getContrastRatio } from "@tedix/design-tokens/color-contrast";
+import { hexToOklch, type Oklch, oklchToHex } from "@tedix/design-tokens/oklch";
 import {
 	type BrandingProfile,
 	buildBrandTheme,

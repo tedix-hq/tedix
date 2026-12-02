@@ -47,6 +47,49 @@ afterEach(() => {
 });
 
 describe("widget guest connection", () => {
+	it("applies OS brand at connect, keeps it through unrelated patches and clears it on disconnect", async () => {
+		const host = new WidgetHost();
+		const stop = host.mount();
+		const app = sdk.instances[0];
+		const root = document.documentElement;
+		app.getHostContext = () => ({
+			theme: "light",
+			tedixBrand: {
+				primary: "#6d28d9",
+				primaryForeground: "#ffffff",
+				radius: "12px",
+				font: "Georgia, serif",
+			},
+		});
+		try {
+			await Promise.resolve();
+			expect(root.style.getPropertyValue("--primary")).toBe("#6d28d9");
+			expect(root.style.getPropertyValue("--primary-foreground")).toBe(
+				"#ffffff",
+			);
+			expect(root.style.getPropertyValue("--font-sans")).toBe("Georgia, serif");
+			expect(root.style.getPropertyValue("--widget-host-radius")).toBe("12px");
+			expect(root.hasAttribute("data-widget-host-radius")).toBe(true);
+
+			app.emit("hostcontextchanged", { displayMode: "fullscreen" });
+			expect(root.style.getPropertyValue("--primary")).toBe("#6d28d9");
+			app.emit("hostcontextchanged", {
+				theme: "dark",
+				tedixBrand: { primary: "#a78bfa", primaryForeground: "#030303" },
+			});
+			expect(root.style.getPropertyValue("--primary")).toBe("#a78bfa");
+			expect(root.style.getPropertyValue("--primary-foreground")).toBe(
+				"#030303",
+			);
+			expect(root.hasAttribute("data-widget-host-radius")).toBe(false);
+			expect(root.style.getPropertyValue("--font-sans")).toBe("");
+		} finally {
+			stop();
+		}
+		expect(root.style.getPropertyValue("--primary")).toBe("");
+		expect(root.style.getPropertyValue("--primary-foreground")).toBe("");
+	});
+
 	it("owns a connection across subscribers, closes it, and ignores stale callbacks after remount", async () => {
 		const host = new WidgetHost();
 		const release = host.mount();

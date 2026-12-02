@@ -55,36 +55,26 @@ export function isValidHexColor(color: string): boolean {
 	return /^[0-9A-Fa-f]{6}$/.test(hex);
 }
 
-/**
- * Calculate relative luminance per WCAG 2.0 formula
- *
- * Formula:
- * L = 0.2126 * R + 0.7152 * G + 0.0722 * B
- * where R, G, B are:
- * - sRGB / 255
- * - if sRGB <= 0.03928: sRGB / 12.92
- * - else: ((sRGB + 0.055) / 1.055) ^ 2.4
- *
- * @see https://www.w3.org/TR/WCAG20/#relativeluminancedef
- */
-export function getRelativeLuminance(hex: string): number {
+/** Decode 8-bit sRGB channels using the CSS Color 4 transfer function. */
+export function hexToLinearRgb(hex: string): [number, number, number] {
 	const normalized = normalizeHexColor(hex);
-	if (!normalized) {
+	if (!normalized || !/^#[0-9a-f]{6}$/i.test(normalized)) {
 		throw new Error(`Invalid hex color: ${hex}`);
 	}
-
-	const hexValue = normalized.replace(/^#/, "");
-	const r = Number.parseInt(hexValue.slice(0, 2), 16) / 255;
-	const g = Number.parseInt(hexValue.slice(2, 4), 16) / 255;
-	const b = Number.parseInt(hexValue.slice(4, 6), 16) / 255;
-
-	const gamma = (channel: number) => {
-		return channel <= 0.03928
+	const linearChannel = (offset: number) => {
+		const channel =
+			Number.parseInt(normalized.slice(offset, offset + 2), 16) / 255;
+		return channel <= 0.04045
 			? channel / 12.92
 			: ((channel + 0.055) / 1.055) ** 2.4;
 	};
+	return [linearChannel(1), linearChannel(3), linearChannel(5)];
+}
 
-	return 0.2126 * gamma(r) + 0.7152 * gamma(g) + 0.0722 * gamma(b);
+/** Calculate WCAG relative luminance. */
+export function getRelativeLuminance(hex: string): number {
+	const [r, g, b] = hexToLinearRgb(hex);
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 /**
@@ -121,14 +111,13 @@ export function getContrastRatio(
  * getContrastColor('#FFFFFF') // '#000000'
  * getContrastColor('#0066CC') // '#FFFFFF'
  */
-export function getContrastColor(background: string): "#000000" | "#FFFFFF" {
-	if (!isValidHexColor(background)) {
-		throw new Error(`Invalid hex color: ${background}`);
-	}
-
-	const luminance = getRelativeLuminance(background);
-
-	// WCAG threshold: 0.179 provides good results
-	// Lighter backgrounds get black text, darker get white
-	return luminance > 0.179 ? "#000000" : "#FFFFFF";
+export function getContrastColor(
+	background: string,
+	dark = "#000000",
+	light = "#FFFFFF",
+): string {
+	return getContrastRatio(light, background) >=
+		getContrastRatio(dark, background)
+		? light
+		: dark;
 }
