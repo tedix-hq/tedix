@@ -4704,6 +4704,25 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "os_connection_subscriptions",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"gadget_id": "value",
+			"connection_instance_id": "value",
+			"connection_resource_id": "value",
+			"event_type": "value",
+			"enabled": "boolean",
+			"poll_skill_id": "value",
+			"poll_cursor_at": "value",
+			"poll_checked_at": "value",
+			"poll_cursor_id": "value"
+		}
+	},
+	{
 		"table": "os_gadget_revisions",
 		"keys": [
 			"id"
@@ -5752,6 +5771,20 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"cited_fact_id": "value",
 			"consolidated_fact_id": "value",
 			"created_at": "value"
+		}
+	},
+	{
+		"table": "os_connection_deliveries",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"subscription_id": "value",
+			"provider_event_id": "value",
+			"payload": "value",
+			"attempts": "value",
+			"next_attempt_at": "value"
 		}
 	},
 	{

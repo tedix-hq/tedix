@@ -371,6 +371,7 @@
 		"./queries/os-workspaces/gadget-code": "./src/queries/os-workspaces/gadget-code.ts",
 		"./queries/os-workspaces/blueprints": "./src/queries/os-workspaces/blueprints.ts",
 		"./queries/os-workspaces/executions": "./src/queries/os-workspaces/executions.ts",
+		"./queries/os-workspaces/connection-subscriptions": "./src/queries/os-workspaces/connection-subscriptions.ts",
 		"./queries/os-workspaces/instantiate": "./src/queries/os-workspaces/instantiate.ts",
 		"./queries/os-workspaces/upgrade": "./src/queries/os-workspaces/upgrade.ts",
 		"./queries/os-approval-rules": "./src/queries/os-approval-rules.ts",

@@ -166,7 +166,45 @@ export async function fireAppTrigger(
 		})
 	)
 		return "duplicate";
+	await invokeAppTrigger(env, db, app, {
+		principal: {
+			kind: APP_TRIGGER_PRINCIPAL_KIND,
+			id: `${app.gadgetId}:${trigger.id}`,
+		},
+		method: trigger.method,
+		args: [...(trigger.args ?? []), event],
+		trigger: { id: trigger.id, kind: trigger.kind },
+		executionId,
+	});
+	return "ran";
+}
+
+export async function invokeAppTrigger(
+	env: Pick<
+		CloudflareEnv,
+		"TEDI_SERVICE" | "ENVIRONMENT" | "SECRETS_MASTER_KEY"
+	>,
+	db: Db,
+	app: TriggeredApp,
+	input: {
+		principal: { kind: string; id: string };
+		method: string;
+		args: JsonValue[];
+		trigger: Record<string, JsonValue>;
+		connectionSlot?: string;
+		executionId: string;
+	},
+) {
 	const code = await loadAppRuntimeRevision(db, app, app.revisionId);
+	if (
+		input.connectionSlot &&
+		!code.grants.some(
+			(grant) =>
+				grant.slot === input.connectionSlot &&
+				grant.operations.includes("connections.call"),
+		)
+	)
+		throw new Error("App revision has no grant for the subscribed connection");
 	const member =
 		app.createdByKind === "user"
 			? await getMemberAccessByUserId(db, app.organizationId, app.createdById)
@@ -185,10 +223,7 @@ export async function fireAppTrigger(
 		gadgetId: app.gadgetId,
 		revisionId: app.revisionId,
 		revision: code.revision,
-		principal: {
-			kind: APP_TRIGGER_PRINCIPAL_KIND,
-			id: `${app.gadgetId}:${trigger.id}`,
-		},
+		principal: input.principal,
 		role,
 		grants: actor ? code.grants : [],
 		...(actor
@@ -211,16 +246,15 @@ export async function fireAppTrigger(
 		code,
 		role,
 		session: session.token,
-		method: trigger.method,
-		args: AppRuntimeArgumentsSchema.parse([...(trigger.args ?? []), event]),
-		createdBy: { kind: "service", id: `app-trigger:${trigger.id}` },
+		method: input.method,
+		args: AppRuntimeArgumentsSchema.parse(input.args),
+		createdBy: { kind: "service", id: `app-trigger:${input.trigger.id}` },
 		policy: {
-			trigger: { id: trigger.id, kind: trigger.kind },
+			trigger: input.trigger,
 			actorUserId: actor ? app.createdById : null,
 		},
-		executionId,
+		executionId: input.executionId,
 	});
-	return "ran";
 }
 
 export type AppTriggerScanResult = {

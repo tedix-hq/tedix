@@ -2252,6 +2252,10 @@
 		{
 			"name": "20261201220629_drop_tedi_devices/migration.sql",
 			"sha256": "f9dc7059b691ce1bdeae1c6983f6f1a9a27bdcac7adac9d454747dc9287457c4"
+		},
+		{
+			"name": "20261202103616_os-connection-subscriptions/migration.sql",
+			"sha256": "90a5088464a295aa8cefab64ccd0a6b0dddc5175b0e492347601fbecac75637f"
 		}
 	]
 }

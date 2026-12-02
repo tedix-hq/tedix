@@ -337,6 +337,62 @@ export const osGadgets = sqliteTable(
 	],
 );
 
+export const osConnectionSubscriptions = sqliteTable(
+	"os_connection_subscriptions",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		gadgetId: text("gadget_id")
+			.notNull()
+			.references(() => osGadgets.id, { onDelete: "cascade" }),
+		connectionInstanceId: text("connection_instance_id").notNull(),
+		connectionResourceId: text("connection_resource_id")
+			.notNull()
+			.references(() => osWorkspaceResources.id, { onDelete: "cascade" }),
+		eventType: text("event_type").notNull(),
+		enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+		pollSkillId: text("poll_skill_id"),
+		pollCursorAt: text("poll_cursor_at").notNull(),
+		pollCheckedAt: text("poll_checked_at").notNull().default(""),
+		pollCursorId: text("poll_cursor_id").notNull().default(""),
+	},
+	(table) => [
+		uniqueIndex("os_connection_subscriptions_filter_idx").on(
+			table.organizationId,
+			table.connectionResourceId,
+			table.gadgetId,
+			table.eventType,
+		),
+		index("os_connection_subscriptions_poll_idx").on(
+			table.enabled,
+			table.pollSkillId,
+		),
+	],
+);
+
+export const osConnectionDeliveries = sqliteTable(
+	"os_connection_deliveries",
+	{
+		id: text("id").primaryKey(),
+		subscriptionId: text("subscription_id")
+			.notNull()
+			.references(() => osConnectionSubscriptions.id, { onDelete: "cascade" }),
+		providerEventId: text("provider_event_id").notNull(),
+		payload: text("payload").notNull(),
+		attempts: integer("attempts").notNull().default(0),
+		nextAttemptAt: text("next_attempt_at"),
+	},
+	(table) => [
+		uniqueIndex("os_connection_deliveries_event_idx").on(
+			table.subscriptionId,
+			table.providerEventId,
+		),
+		index("os_connection_deliveries_next_idx").on(table.nextAttemptAt),
+	],
+);
+
 export const osGadgetRevisions = sqliteTable(
 	"os_gadget_revisions",
 	{

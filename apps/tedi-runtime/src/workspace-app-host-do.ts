@@ -284,6 +284,9 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			throw new Error("App interaction requires use access");
 		if (this.#cutOff(session)) throw new Error("App access changed");
 		const method = AppRuntimeMethodSchema.parse(input.method);
+		const connectionEvent = session.principal.kind === "connection_event";
+		if (connectionEvent && method !== "onEvent")
+			throw new Error("Connection delivery requires onEvent");
 		const args = AppRuntimeArgumentsSchema.parse(input.args);
 		// A published revision's code is read here only when no isolate holds it,
 		// so a warm call carries no source; a draft always arrives with its files.
@@ -297,6 +300,17 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 		if (currentScope && currentScope !== scope)
 			throw new Error("Workspace host scope mismatch");
 		this.ctx.storage.kv.put("scope", scope);
+		const connectedApp = `connection-events:${session.gadgetId}`;
+		if (
+			session.principal.kind === "share_session" &&
+			this.ctx.storage.kv.get(connectedApp)
+		)
+			throw new Error("FORBIDDEN: This app receives connection data");
+		const deliveryKey = connectionEvent
+			? `connection-event:${session.gadgetId}:${session.principal.id}`
+			: undefined;
+		if (deliveryKey && this.ctx.storage.kv.get(deliveryKey))
+			return { value: null, capabilityMs: 0 };
 		if (
 			!session.previewId &&
 			this.ctx.storage.kv.get(
@@ -398,6 +412,8 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 		}
 		try {
 			if (this.#cutOff(session)) throw new Error("App access changed");
+			// App storage can retain provider data after a grant or revision is removed.
+			if (connectionEvent) this.ctx.storage.kv.put(connectedApp, true);
 			const value = await (
 				facet as unknown as {
 					invoke(
@@ -438,6 +454,10 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 						})
 					: undefined,
 			);
+			if (deliveryKey) {
+				this.ctx.storage.kv.put(deliveryKey, true);
+				return { value: null, capabilityMs: timing.capabilityMs };
+			}
 			return { value, capabilityMs: timing.capabilityMs };
 		} finally {
 			invocation.close();

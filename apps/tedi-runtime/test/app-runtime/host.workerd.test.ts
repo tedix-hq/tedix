@@ -57,6 +57,8 @@ export class App extends DurableObject {
   count() { const n = (this.ctx.storage.kv.get('n') || 0) + 1; this.ctx.storage.kv.put('n', n); return {n, version: '${version}'}; }
   log(value) { console.info('fixture_hold_trace', value); console.warn('warning', value); return value; }
   async logWhileRunning() { console.info('fixture_hold_trace', 'still running'); await new Promise(resolve => setTimeout(resolve, 5000)); return 'finished'; }
+  onEvent(event) { this.count(); this.ctx.storage.kv.put('lastEvent', event); }
+  lastEvent() { return this.ctx.storage.kv.get('lastEvent'); }
   readHost() { return this.ctx.storage.kv.get('hostSecret') ?? null; }
   async network() { try { await fetch('https://example.com'); return 'escaped'; } catch { return 'blocked'; } }
   async importEnv() { try { const { env } = await import('cloudflare:workers'); return env.SECRETS_MASTER_KEY || env.LOADER || env.API_SERVICE || env.TEDIX ? 'escaped' : 'blocked'; } catch { return 'blocked'; } }
@@ -117,6 +119,25 @@ async function mint(
 	});
 }
 describe("workspace app supervisor in workerd", () => {
+	it("applies a signed connection delivery only once across attempt IDs", async () => {
+		const stub = createHost();
+		const delivery = {
+			principalKind: "connection_event",
+			principal: "fixture-delivery",
+			method: "onEvent",
+			args: [{ id: "provider-post-1", data: { title: "Test post" } }],
+		};
+		await Promise.all([
+			call(stub, { ...delivery, callId: crypto.randomUUID() }),
+			call(stub, { ...delivery, callId: crypto.randomUUID() }),
+		]);
+		expect(await call(stub, { method: "lastEvent" })).toEqual(delivery.args[0]);
+		await expect(
+			call(stub, { method: "lastEvent", principalKind: "share_session" }),
+		).rejects.toThrow("This app receives connection data");
+		expect(await call(stub)).toEqual({ n: 2, version: "v1" });
+	});
+
 	it.each([
 		{
 			principalKind: "user",

@@ -12,8 +12,14 @@ import {
 	osGadgetCodeBlobs,
 	osGadgetExecutions,
 	osWorkspaceResources,
+	osConnectionSubscriptions,
+	osConnectionDeliveries,
 } from "@tedix/db/schema/os-workspaces";
 import { organizations } from "@tedix/db/schema/organizations";
+import { connectionInstances } from "@tedix/db/schema/connection-instances";
+import { workEvents, workItems } from "@tedix/db/schema/work-items";
+import { createConnectionSubscription } from "@tedix/db/queries/os-workspaces/connection-subscriptions";
+import { dispatchConnectionEvents } from "./os-connection-events";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { skillRuns } from "@tedix/db/schema/cognitive";
 import {
@@ -46,7 +52,7 @@ import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-cod
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */
 async function insertGadgetCode(
-	db: Pick<ReturnType<typeof createDbQueryClient>, "insert">,
+	db: Pick<ReturnType<typeof createDbClient>, "insert">,
 	row: typeof osGadgetCode.$inferInsert,
 ) {
 	const { blob, code } = await splitOsGadgetCodeRow(row);
@@ -77,6 +83,7 @@ async function fixture(
 		author?: string;
 		triggers?: unknown[];
 		choices?: Record<string, boolean>;
+		connectionGrant?: boolean;
 	} = {},
 ) {
 	const sqlite = new DatabaseSync(":memory:");
@@ -91,6 +98,11 @@ async function fixture(
 			osGadgetCodeBlobs,
 			osGadgetExecutions,
 			osWorkspaceResources,
+			osConnectionSubscriptions,
+			osConnectionDeliveries,
+			connectionInstances,
+			workItems,
+			workEvents,
 			organizations,
 			organizationMembers,
 			skillRuns,
@@ -154,7 +166,12 @@ async function fixture(
 			entry: "tedix:runtime/v1",
 			capabilities: [],
 			config: { version: 1, triggers: options.triggers ?? triggers },
-			resourceGrants: [{ slot: "sheet", operations: ["outputs.patch"] }],
+			resourceGrants: [
+				{ slot: "sheet", operations: ["outputs.patch"] },
+				...(options.connectionGrant
+					? [{ slot: "feed", operations: ["connections.call"] }]
+					: []),
+			],
 		}),
 		createdByKind: "user",
 		createdById: options.author ?? "user-1",
@@ -807,5 +824,127 @@ describe("workspace app triggers", () => {
 		await expect(
 			client.triggerWebhook({ ...scope, triggerId: "inbound" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+});
+
+describe("connection events", () => {
+	async function connectionFixture(connectionGrant = true) {
+		const f = await fixture({ connectionGrant });
+		await f.db.insert(connectionInstances).values({
+			id: "connection-1",
+			organizationId: "org-1",
+			ownerUserId: "user-1",
+			providerId: "reddit",
+			label: "Example poller",
+			tokenIds: [],
+			createdAt: new Date(nineUtc).toISOString(),
+			updatedAt: new Date(nineUtc).toISOString(),
+		});
+		await f.db.insert(osWorkspaceResources).values({
+			id: "connection-resource-1",
+			organizationId: "org-1",
+			workspaceId,
+			name: "Example poll feed",
+			slot: "feed",
+			providerId: "reddit",
+			connectionScope: "tenant",
+			connectionInstanceId: "connection-1",
+			resourceType: "feed",
+			providerResourceId: "sample-feed",
+			createdByKind: "user",
+			createdById: "user-1",
+		});
+		await createConnectionSubscription(f.db, {
+			id: "subscription-1",
+			organizationId: "org-1",
+			gadgetId,
+			connectionInstanceId: "connection-1",
+			connectionResourceId: "connection-resource-1",
+			eventType: "comment.created",
+			pollSkillId: "poll-skill",
+			pollCursorAt: new Date(nineUtc - 60_000).toISOString(),
+		});
+		const event = {
+			id: "reddit-comment-1",
+			type: "comment.created",
+			data: { body: "Test comment" },
+		};
+		await f.db.insert(skillRuns).values(
+			[0, 1].map((offset) => ({
+				id: `poll-${offset}`,
+				organizationId: "org-1",
+				skillId: "poll-skill",
+				tediId: "sample-tedi",
+				workflowInstanceId: `workflow-${offset}`,
+				runtimeEnvironment: "development" as const,
+				status: "completed" as const,
+				completedAt: new Date(nineUtc + offset).toISOString(),
+				result: {
+					events: [event, { ...event, id: "ignored", type: "post.created" }],
+				},
+			})),
+		);
+		return { ...f, event };
+	}
+
+	it("deduplicates a provider event reported by two polls and records the app run", async () => {
+		const f = await connectionFixture();
+		await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
+		await dispatchConnectionEvents(f.env, new Date(nineUtc + 120_000));
+		expect(await f.calls()).toMatchObject([
+			{
+				method: "onEvent",
+				args: [f.event],
+				session: {
+					organizationId: "org-1",
+					gadgetId,
+					principal: { kind: "connection_event" },
+				},
+			},
+		]);
+		expect(await f.db.select().from(osConnectionDeliveries)).toMatchObject([
+			{
+				providerEventId: f.event.id,
+				attempts: 1,
+				nextAttemptAt: null,
+				payload: "null",
+			},
+		]);
+		expect(await f.db.select().from(osGadgetExecutions)).toMatchObject([
+			{ status: "completed" },
+		]);
+	});
+
+	it("records a denied delivery without sending data to an app missing the connection grant", async () => {
+		const f = await connectionFixture(false);
+		await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(await f.db.select().from(osGadgetExecutions)).toMatchObject([
+			{ status: "failed", grantedCapabilities: "[]" },
+		]);
+	});
+
+	it("records three failures and files a single Work Item", async () => {
+		const f = await connectionFixture();
+		f.fetch.mockImplementation(async () => new Response(null, { status: 500 }));
+		for (const offset of [10, 120_000, 240_000, 480_000, 600_000])
+			await dispatchConnectionEvents(f.env, new Date(nineUtc + offset));
+		expect(f.fetch).toHaveBeenCalledTimes(3);
+		expect(await f.db.select().from(osGadgetExecutions)).toMatchObject(
+			Array.from({ length: 3 }, () => ({ status: "failed" })),
+		);
+		expect(await f.db.select().from(workItems)).toMatchObject([
+			{
+				orgId: "org-1",
+				title: "Connection event delivery failed",
+				disposition: "proposed",
+			},
+		]);
+		expect(await f.db.select().from(workEvents)).toMatchObject([
+			{ orgId: "org-1", eventType: "work.created" },
+		]);
+		expect(await f.db.select().from(osConnectionDeliveries)).toMatchObject([
+			{ attempts: 3, nextAttemptAt: null },
+		]);
 	});
 });

@@ -63,18 +63,57 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 	);
 	const appId = uid(49, 14);
 	const appRevision = uid(50, 14);
+	const eventApp = uid(49, 20);
+	const eventRevision = uid(50, 20);
+	const eventSlot = "reddit-feed";
+	const connection = uid(71, 1);
+	const connectionResource = uid(70, 3);
+	const pollSkill = uid(72, 1);
+	const eventType = "post.discovered";
+	const pollResult = {
+		events: cards
+			.filter((card) => card.category === "Reddit")
+			.slice(0, 8)
+			.map((card, index) => ({
+				id: `demo-post-${index + 1}`,
+				type: eventType,
+				data: { title: card.title, summary: card.story },
+			})),
+	};
 	const appFiles = JSON.stringify(opportunityCardsApp);
 	const appHash = createHash("sha256").update(appFiles).digest("hex");
 	const codeLength = Object.values(opportunityCardsApp).reduce(
 		(sum, source) => sum + source.length,
 		0,
 	);
+	const eventFiles = {
+		"client.js": "",
+		"server.js":
+			"export class App { constructor(ctx) { this.ctx = ctx; } onEvent(event) { this.ctx.storage.kv.put('opportunity:' + event.id, event.data); } }",
+	};
+	const eventCode = JSON.stringify(eventFiles);
+	const eventHash = createHash("sha256").update(eventCode).digest("hex");
+	const eventManifest = {
+		entry: "tedix:runtime/v1",
+		resourceGrants: [{ slot: eventSlot, operations: ["connections.call"] }],
+		config: { version: 1 },
+	};
 	sql.push(
-		`INSERT OR IGNORE INTO os_workspaces (id, organization_id, name, description, created_by_kind, created_by_id) VALUES (${q(APP_WORKSPACE)}, ${q(ORG)}, ${q(demoPackWorkspaces[0]!.name)}, ${q(demoPackWorkspaces[0]!.description)}, 'user', 'local-demo-owner');`,
-		`INSERT OR IGNORE INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, created_by_kind, created_by_id) VALUES (${q(appId)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'Opportunity cards', ${q(appRevision)}, 'user', 'local-demo-owner');`,
-		`INSERT OR IGNORE INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id) VALUES (${q(appRevision)}, ${q(ORG)}, ${q(appId)}, 1, ${json(opportunityCardsManifest)}, 'user', 'local-demo-owner');`,
+		`INSERT OR IGNORE INTO os_workspaces (id, organization_id, name, description, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(APP_WORKSPACE)}, ${q(ORG)}, ${q(demoPackWorkspaces[0]!.name)}, ${q(demoPackWorkspaces[0]!.description)}, 'user', 'local-demo-owner', ${q(now)}, ${q(now)});`,
+		`INSERT OR IGNORE INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(appId)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'Opportunity cards', ${q(appRevision)}, 'user', 'local-demo-owner', ${q(now)}, ${q(now)});`,
+		`INSERT OR IGNORE INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at) VALUES (${q(appRevision)}, ${q(ORG)}, ${q(appId)}, 1, ${json(opportunityCardsManifest)}, 'user', 'local-demo-owner', ${q(now)});`,
 		`INSERT OR IGNORE INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES (${q(ORG)}, ${q(appHash)}, ${q(appFiles)}, ${q(codeLength)}, ${q(now)});`,
 		`INSERT OR IGNORE INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, files_sha256, created_at) VALUES (${q(appRevision)}, ${q(ORG)}, ${q(appId)}, '', ${q(codeLength)}, ${q(appHash)}, ${q(now)});`,
+		`INSERT OR IGNORE INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(eventApp)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'Reddit events', ${q(eventRevision)}, 'user', 'local-demo-owner', ${q(now)}, ${q(now)});`,
+		`INSERT OR IGNORE INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at) VALUES (${q(eventRevision)}, ${q(ORG)}, ${q(eventApp)}, 1, ${json(eventManifest)}, 'user', 'local-demo-owner', ${q(now)});`,
+		`INSERT OR IGNORE INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES (${q(ORG)}, ${q(eventHash)}, ${q(eventCode)}, ${q(eventFiles["server.js"].length)}, ${q(now)});`,
+		`INSERT OR IGNORE INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, files_sha256, created_at) VALUES (${q(eventRevision)}, ${q(ORG)}, ${q(eventApp)}, '', ${q(eventFiles["server.js"].length)}, ${q(eventHash)}, ${q(now)});`,
+		// The credential-free demo replays a recorded Reddit poll through the same skill result path.
+		`INSERT OR IGNORE INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, token_ids, created_at, updated_at) VALUES (${q(connection)}, 'local-demo-owner', ${q(ORG)}, 'reddit', 'Reddit demo feed', '[]', ${q(now)}, ${q(now)});`,
+		`INSERT OR IGNORE INTO os_workspace_resources (id, organization_id, workspace_id, slot, provider_id, connection_scope, connection_instance_id, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(connectionResource)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, ${q(eventSlot)}, 'reddit', 'tenant', ${q(connection)}, 'feed', 'demo', 'Reddit demo feed', 'user', 'local-demo-owner', ${q(now)}, ${q(now)});`,
+		`INSERT OR IGNORE INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES (${q(pollSkill)}, ${q(ORG)}, ${q(TEDI)}, 'Reddit demo poll', 'Recorded Reddit opportunities for the local demo.');`,
+		`INSERT OR IGNORE INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, result, completed_at) VALUES (${q(uid(73, 1))}, ${q(ORG)}, ${q(pollSkill)}, ${q(TEDI)}, 'local-demo-reddit-poll', 'development', 'completed', ${json(pollResult)}, ${q(now)});`,
+		`INSERT OR IGNORE INTO os_connection_subscriptions (id, organization_id, gadget_id, connection_instance_id, connection_resource_id, event_type, poll_skill_id, poll_cursor_at) VALUES (${q(uid(74, 1))}, ${q(ORG)}, ${q(eventApp)}, ${q(connection)}, ${q(connectionResource)}, ${q(eventType)}, ${q(pollSkill)}, ${q(at(nowMs - DAY_MS))});`,
 		// The Opportunities sheet's slot, and the sample tedi so its Agents view has a row.
 		`INSERT OR IGNORE INTO os_workspace_resources (id, organization_id, workspace_id, slot, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(uid(70, 1))}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'opportunities', 'tedix', 'tenant', 'output', ${q(OPPORTUNITIES_SHEET)}, 'Opportunities sheet', 'user', 'local-demo-owner', ${q(now)}, ${q(now)});`,
 		`INSERT OR IGNORE INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(uid(70, 2))}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'tedix', 'tenant', 'tedi', ${q(TEDI)}, 'Local Tedi', 'user', 'local-demo-owner', ${q(now)}, ${q(now)});`,

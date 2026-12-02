@@ -7293,6 +7293,80 @@ export const osCollaborationProposals = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const osConnectionDeliveries = pgTable(
+	"os_connection_deliveries",
+	{
+		id: text("id").primaryKey(),
+		subscriptionId: text("subscription_id").notNull(),
+		providerEventId: text("provider_event_id").notNull(),
+		payload: text("payload").notNull(),
+		attempts: bigint("attempts", { mode: "number" }).notNull().default(0),
+		nextAttemptAt: text("next_attempt_at"),
+	},
+	(t) => [
+		uniqueIndex("os_connection_deliveries_event_idx").on(
+			t["subscriptionId"],
+			t["providerEventId"],
+		),
+		index("os_connection_deliveries_next_idx").on(t["nextAttemptAt"]),
+		foreignKey({
+			name: "os_connection_deliveries_subscription_id_os_connection_subscriptions_id_fk",
+			columns: [t["subscriptionId"]],
+			foreignColumns: [referencedColumn("os_connection_subscriptions", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
+export const osConnectionSubscriptions = pgTable(
+	"os_connection_subscriptions",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		gadgetId: text("gadget_id").notNull(),
+		connectionInstanceId: text("connection_instance_id").notNull(),
+		connectionResourceId: text("connection_resource_id").notNull(),
+		eventType: text("event_type").notNull(),
+		enabled: boolean("enabled").notNull().default(true),
+		pollSkillId: text("poll_skill_id"),
+		pollCursorAt: text("poll_cursor_at").notNull(),
+		pollCheckedAt: text("poll_checked_at").notNull().default(""),
+		pollCursorId: text("poll_cursor_id").notNull().default(""),
+	},
+	(t) => [
+		uniqueIndex("os_connection_subscriptions_filter_idx").on(
+			t["organizationId"],
+			t["connectionResourceId"],
+			t["gadgetId"],
+			t["eventType"],
+		),
+		index("os_connection_subscriptions_poll_idx").on(
+			t["enabled"],
+			t["pollSkillId"],
+		),
+		foreignKey({
+			name: "os_connection_subscriptions_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "os_connection_subscriptions_gadget_id_os_gadgets_id_fk",
+			columns: [t["gadgetId"]],
+			foreignColumns: [referencedColumn("os_gadgets", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "os_connection_subscriptions_connection_resource_id_os_workspace_resources_id_fk",
+			columns: [t["connectionResourceId"]],
+			foreignColumns: [referencedColumn("os_workspace_resources", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const osGadgetCode = pgTable(
 	"os_gadget_code",
 	{
@@ -16072,6 +16146,8 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(osBlueprintRevisions), osBlueprintRevisions],
 	[getTableName(osBlueprints), osBlueprints],
 	[getTableName(osCollaborationProposals), osCollaborationProposals],
+	[getTableName(osConnectionDeliveries), osConnectionDeliveries],
+	[getTableName(osConnectionSubscriptions), osConnectionSubscriptions],
 	[getTableName(osGadgetCode), osGadgetCode],
 	[getTableName(osGadgetCodeBlobs), osGadgetCodeBlobs],
 	[getTableName(osGadgetExecutions), osGadgetExecutions],

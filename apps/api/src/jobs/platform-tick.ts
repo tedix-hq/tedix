@@ -169,7 +169,12 @@ export async function dispatchDueAppTriggersTick(
 ): Promise<Record<string, number>> {
 	const { dispatchDueAppTriggers } =
 		await import("../services/os-app-triggers");
-	const scan = await dispatchDueAppTriggers(env, event.scheduledTime);
+	const { dispatchConnectionEvents } =
+		await import("../services/os-connection-events");
+	const [scan] = await Promise.all([
+		dispatchDueAppTriggers(env, event.scheduledTime),
+		dispatchConnectionEvents(env, new Date(event.scheduledTime)),
+	]);
 	if (scan.ran > 0 || scan.failed > 0)
 		console.log("[Scheduled] app triggers", JSON.stringify(scan));
 	return scan;

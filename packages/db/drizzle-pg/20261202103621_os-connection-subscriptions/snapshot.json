@@ -1,0 +1,705 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "b4ef0400-92d7-4276-924d-b8ef773cccec",
+	"prevIds": ["d6b98903-92e8-485c-9f89-7b64f0bb8fb0"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "os_connection_deliveries"],
+			"writes": [
+				"s|tbl|public.os_connection_deliveries",
+				"n|tbl|public.os_connection_deliveries",
+				"e|tbl|public.os_connection_deliveries",
+				"n|rel|public.os_connection_deliveries",
+				"n|type|public.os_connection_deliveries",
+				"n|rel|public.os_connection_deliveries_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "os_connection_subscriptions"],
+			"writes": [
+				"s|tbl|public.os_connection_subscriptions",
+				"n|tbl|public.os_connection_subscriptions",
+				"e|tbl|public.os_connection_subscriptions",
+				"n|rel|public.os_connection_subscriptions",
+				"n|type|public.os_connection_subscriptions",
+				"n|rel|public.os_connection_subscriptions_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_connection_deliveries",
+				"os_connection_deliveries_event_idx"
+			],
+			"writes": [
+				"s|idx|public.os_connection_deliveries_event_idx",
+				"n|idx|public.os_connection_deliveries_event_idx",
+				"e|idx|public.os_connection_deliveries_event_idx",
+				"n|rel|public.os_connection_deliveries_event_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_connection_deliveries",
+				"n|sch|public",
+				"n|col|public.os_connection_deliveries.subscription_id",
+				"n|col|public.os_connection_deliveries.provider_event_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_connection_deliveries",
+				"os_connection_deliveries_next_idx"
+			],
+			"writes": [
+				"s|idx|public.os_connection_deliveries_next_idx",
+				"n|idx|public.os_connection_deliveries_next_idx",
+				"e|idx|public.os_connection_deliveries_next_idx",
+				"n|rel|public.os_connection_deliveries_next_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_connection_deliveries",
+				"n|sch|public",
+				"n|col|public.os_connection_deliveries.next_attempt_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_connection_subscriptions",
+				"os_connection_subscriptions_filter_idx"
+			],
+			"writes": [
+				"s|idx|public.os_connection_subscriptions_filter_idx",
+				"n|idx|public.os_connection_subscriptions_filter_idx",
+				"e|idx|public.os_connection_subscriptions_filter_idx",
+				"n|rel|public.os_connection_subscriptions_filter_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_connection_subscriptions",
+				"n|sch|public",
+				"n|col|public.os_connection_subscriptions.organization_id",
+				"n|col|public.os_connection_subscriptions.connection_resource_id",
+				"n|col|public.os_connection_subscriptions.gadget_id",
+				"n|col|public.os_connection_subscriptions.event_type"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_connection_subscriptions",
+				"os_connection_subscriptions_poll_idx"
+			],
+			"writes": [
+				"s|idx|public.os_connection_subscriptions_poll_idx",
+				"n|idx|public.os_connection_subscriptions_poll_idx",
+				"e|idx|public.os_connection_subscriptions_poll_idx",
+				"n|rel|public.os_connection_subscriptions_poll_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_connection_subscriptions",
+				"n|sch|public",
+				"n|col|public.os_connection_subscriptions.enabled",
+				"n|col|public.os_connection_subscriptions.poll_skill_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "os_connection_deliveries"],
+			"writes": [
+				"s|fk|public.os_connection_deliveries.os_connection_deliveries_subscription_id_os_connection_subscriptions_id_fk",
+				"n|fk|public.os_connection_deliveries.os_connection_deliveries_subscription_id_os_connection_subscriptions_id_fk",
+				"e|fk|public.os_connection_deliveries.os_connection_deliveries_subscription_id_os_connection_subscriptions_id_fk",
+				"n|con|public.os_connection_deliveries.os_connection_deliveries_subscription_id_os_connection_subscriptions_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.os_connection_deliveries",
+				"n|sch|public",
+				"n|tbl|public.os_connection_subscriptions",
+				"n|sch|public",
+				"n|col|public.os_connection_deliveries.subscription_id",
+				"n|col|public.os_connection_subscriptions.id",
+				"e|uniqueness|public.os_connection_subscriptions.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "os_connection_subscriptions"],
+			"writes": [
+				"s|fk|public.os_connection_subscriptions.os_connection_subscriptions_organization_id_organizations_id_fk",
+				"n|fk|public.os_connection_subscriptions.os_connection_subscriptions_organization_id_organizations_id_fk",
+				"e|fk|public.os_connection_subscriptions.os_connection_subscriptions_organization_id_organizations_id_fk",
+				"n|con|public.os_connection_subscriptions.os_connection_subscriptions_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.os_connection_subscriptions",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.os_connection_subscriptions.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "os_connection_subscriptions"],
+			"writes": [
+				"s|fk|public.os_connection_subscriptions.os_connection_subscriptions_gadget_id_os_gadgets_id_fk",
+				"n|fk|public.os_connection_subscriptions.os_connection_subscriptions_gadget_id_os_gadgets_id_fk",
+				"e|fk|public.os_connection_subscriptions.os_connection_subscriptions_gadget_id_os_gadgets_id_fk",
+				"n|con|public.os_connection_subscriptions.os_connection_subscriptions_gadget_id_os_gadgets_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.os_connection_subscriptions",
+				"n|sch|public",
+				"n|tbl|public.os_gadgets",
+				"n|sch|public",
+				"n|col|public.os_connection_subscriptions.gadget_id",
+				"n|col|public.os_gadgets.id",
+				"e|uniqueness|public.os_gadgets.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "os_connection_subscriptions"],
+			"writes": [
+				"s|fk|public.os_connection_subscriptions.os_connection_subscriptions_connection_resource_id_os_workspace_resources_id_fk",
+				"n|fk|public.os_connection_subscriptions.os_connection_subscriptions_connection_resource_id_os_workspace_resources_id_fk",
+				"e|fk|public.os_connection_subscriptions.os_connection_subscriptions_connection_resource_id_os_workspace_resources_id_fk",
+				"n|con|public.os_connection_subscriptions.os_connection_subscriptions_connection_resource_id_os_workspace_resources_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.os_connection_subscriptions",
+				"n|sch|public",
+				"n|tbl|public.os_workspace_resources",
+				"n|sch|public",
+				"n|col|public.os_connection_subscriptions.connection_resource_id",
+				"n|col|public.os_workspace_resources.id",
+				"e|uniqueness|public.os_workspace_resources.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "os_connection_deliveries",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "os_connection_subscriptions",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "subscription_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "provider_event_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "payload",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "attempts",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "0",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "next_attempt_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "gadget_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "connection_instance_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "connection_resource_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "event_type",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "enabled",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "true",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "poll_skill_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "poll_cursor_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "poll_checked_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "''",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "poll_cursor_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "''",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "os_connection_deliveries_event_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "subscription_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "provider_event_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "os_connection_deliveries_next_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "next_attempt_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "os_connection_subscriptions_filter_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "connection_resource_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "gadget_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "event_type",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "os_connection_subscriptions_poll_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "enabled",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "poll_skill_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "os_connection_deliveries_subscription_id_os_connection_subscriptions_id_fk",
+				"nameExplicit": true,
+				"columns": ["subscription_id"],
+				"schemaTo": "public",
+				"tableTo": "os_connection_subscriptions",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "os_connection_subscriptions_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "os_connection_subscriptions_gadget_id_os_gadgets_id_fk",
+				"nameExplicit": true,
+				"columns": ["gadget_id"],
+				"schemaTo": "public",
+				"tableTo": "os_gadgets",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "os_connection_subscriptions_connection_resource_id_os_workspace_resources_id_fk",
+				"nameExplicit": true,
+				"columns": ["connection_resource_id"],
+				"schemaTo": "public",
+				"tableTo": "os_workspace_resources",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_deliveries",
+				"name": "os_connection_deliveries_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_connection_subscriptions",
+				"name": "os_connection_subscriptions_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}
