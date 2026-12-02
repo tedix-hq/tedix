@@ -103,6 +103,7 @@ import { unpushedLaneCommits } from "./lane-unpushed";
 import * as executorProbe from "./lane-executor-probe";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
+import { scoreRoutingChoices } from "@tedix/api-contract/utils/routing-score";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const dirs: string[] = [];
@@ -7073,6 +7074,105 @@ describe("dispatcher admission", () => {
 					? "the routing rules decide"
 					: "Clef chose Codex on fast-example at high effort",
 			);
+		},
+	);
+
+	it.each([
+		["adaptive", 0.7, 0.1, "fast-example", "deep-example"],
+		["quality", 0.8, 0.05, "deep-example", "deep-example"],
+		["economy", 0.9, 0.15, "deep-example", "fast-example"],
+	] as const)(
+		"applies and records the organization’s %s success bar and exploration share",
+		async (mode, bar, share, recommended, dispatched) => {
+			const { restart, deps, items, events, dir, config, releases, control } =
+				fixture();
+			// This Work buckets at about 7.9%, between Quality and Adaptive.
+			items.splice(0, items.length, { ...item(25), riskLevel: "low" });
+			const menu = [{ model: "fast-example" }, { model: "deep-example" }];
+			config.routingConfig = join(dir, "routing.json");
+			writeFileSync(
+				config.routingConfig,
+				JSON.stringify({
+					...testRoutingPolicy,
+					explorationShare: 1,
+					tools: { codex: { strengths: "Coding", menu } },
+				}),
+			);
+			const routingMode = {
+				mode,
+				source: "organization",
+				economySuccessFloor: 0.9,
+			} as const;
+			const choices = menu.map(({ model }) => ({
+				key: model,
+				tool: "codex",
+				model,
+				effort: null,
+				frontier: false,
+			}));
+			const cli = deps.cli!;
+			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+				if (args[5] === "choose-tool") {
+					const scoring = scoreRoutingChoices({
+						choices,
+						similar: choices.map((choice, index) => ({
+							...choice,
+							attempts: 20,
+							weightedAttempts: 20,
+							weightedVerified: index === 0 ? 15 : 20,
+							costMicros: index === 0 ? 2_000_000 : 40_000_000,
+							pricedAttempts: 20,
+						})),
+						sameKind: null,
+						mode: routingMode,
+					});
+					return {
+						status: "ok",
+						executor: "codex",
+						model: "clef/score-v1",
+						selectedModel: scoring.chosen,
+						effort: null,
+						selectionConfidence: scoring.choices.find(
+							(choice) => choice.key === scoring.chosen,
+						)?.expectedSuccess,
+						latencyMs: 1,
+						reason: scoring.summary,
+						routingMode,
+						scoring,
+					} as T;
+				}
+				if (args[5] === "comment" && args.at(-1)?.includes("\nRunner choice: "))
+					control.comments.push({
+						body: args.at(-1)!,
+						createdAt: new Date().toISOString(),
+					});
+				return cli<T>(args, env);
+			};
+			const thread = deps.thread!;
+			deps.thread = async (...args) => {
+				const session = await thread(...args);
+				return { ...session, model: args[2] ?? session.model };
+			};
+			const dispatcher = restart();
+			await dispatcher.tick();
+			await until(() => releases.length === 1);
+			releases[0]!();
+			await dispatcher.drain();
+			expect(
+				events.find((event) => event.verb === "start" && event.input)?.input,
+			).toMatchObject({
+				metadata: {
+					routing: {
+						routingMode,
+						configuredModel: dispatched,
+						model: dispatched,
+						clef: {
+							scoring: { bar, explorationShare: share, chosen: recommended },
+							exploration: recommended === dispatched ? null : { share },
+						},
+					},
+				},
+			});
 		},
 	);
 

@@ -15,6 +15,7 @@ import {
 	parseThreadHostModel,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { ChooseWorkToolResult } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { ResolvedRoutingModeSchema } from "@tedix/api-contract/schemas/routing-mode";
 import {
 	ConfiguredLocalExecutorSchema,
 	LocalExecutorSchema,
@@ -8600,6 +8601,9 @@ export class LaneDispatcher {
 				);
 			receipt.model = selection.model;
 			const clef = runnerChoice(detail.comments ?? [], item.version);
+			const routingMode = ResolvedRoutingModeSchema.safeParse(
+				clef?.routingMode,
+			);
 			const fallbackReason =
 				chosen.fallbackReason ??
 				(typeof clef?.fallbackReason === "string"
@@ -8624,6 +8628,7 @@ export class LaneDispatcher {
 				balance: selection.balance ?? null,
 				effort,
 				policyRevision: this.organizationPolicy?.revision ?? null,
+				...(routingMode.success ? { routingMode: routingMode.data } : {}),
 				headroom: selection.headroom ?? null,
 				...(selection.options ? { options: selection.options } : {}),
 				...(chosen.pick
