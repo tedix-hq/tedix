@@ -23,7 +23,8 @@ import {
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead } from "../../core-store/dialect";
+import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/dialect";
+import { carryWorkRunBlock, getWorkRunBlockWait } from "./run-block";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
@@ -2202,6 +2203,11 @@ export async function recordOverdueWorkReviews(
 		}
 		let action = "";
 		if (review && review.disposition === "accepted") {
+			// A check parked on its named event (usually Ship deploying the
+			// result) is not unchecked: nobody can run it until that event.
+			const parked = review.metadata?.reviewOpenedAt
+				? await getWorkRunBlockWait(db, orgId, review.id, at)
+				: null;
 			if (!review.metadata?.reviewOpenedAt) {
 				const [opened] = await db.batch([
 					db
@@ -2210,11 +2216,17 @@ export async function recordOverdueWorkReviews(
 							executorType: "external_agent",
 							executorId: "any-local",
 							dispatchState: "ready",
-							metadata: {
-								...review.metadata,
-								reviewExcludedLane: null,
-								reviewOpenedAt: at,
-							},
+							// SQL writes keep a concurrent Ship release (runBlock.liveAt).
+							metadata: carryWorkRunBlock(
+								db,
+								jsonWrite(
+									db,
+									jsonWrite(db, items.metadata, ["reviewExcludedLane"], null),
+									["reviewOpenedAt"],
+									at,
+								),
+								review,
+							),
 							updatedAt: at,
 							version: sql`${items.version} + 1`,
 						})
@@ -2245,6 +2257,24 @@ export async function recordOverdueWorkReviews(
 					announceCommittedWorkItemChange(orgId, review.id);
 					action = ` The check ${review.id} is now open to any executor in a fresh session.`;
 				}
+			} else if (parked) {
+				// Keep the owner's card for a check that could run and did not;
+				// restart its clock so it still comes once the wait ends.
+				await db
+					.update(items)
+					.set({
+						reviewDueAt: reviewDue(at),
+						updatedAt: at,
+						version: sql`${items.version} + 1`,
+					})
+					.where(
+						and(
+							eq(items.orgId, orgId),
+							eq(items.id, item.id),
+							eq(items.version, item.version),
+						),
+					);
+				action = ` The check ${review.id} is parked: ${parked}.`;
 			} else if (item.accountableOwnerType === "user") {
 				const { createWorkInteraction, getWorkInteraction } =
 					await import("./interactions");

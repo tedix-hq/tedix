@@ -48,6 +48,7 @@ const recoveryDeps = vi.hoisted(() => ({
 	get: vi.fn(),
 	settleShip: vi.fn(),
 	enqueue: vi.fn(),
+	deployBlocks: vi.fn(async (): Promise<string[]> => []),
 }));
 vi.mock("@orpc/server", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@orpc/server")>()),
@@ -70,7 +71,7 @@ vi.mock("@tedix/db/queries/projects", () => ({
 	}),
 }));
 vi.mock("@tedix/db/queries/work-items/run-block", () => ({
-	listOpenWorkDeployBlockCommits: async () => [],
+	listOpenWorkDeployBlockCommits: recoveryDeps.deployBlocks,
 }));
 vi.mock("@tedix/db/queries/repository-observer", () => ({
 	getRepositoryObservation: recoveryDeps.get,
@@ -133,4 +134,54 @@ it("settles older incidents even when the green commit has no incident", async (
 	expect(result.status).toBe("no_incident");
 	expect(recoveryDeps.settleShip).toHaveBeenCalledTimes(1);
 	expect(recoveryDeps.enqueue).not.toHaveBeenCalled();
+});
+
+it("releases every deploy blocker the green deploy contains, past any page or comparison cap", async () => {
+	const deployed = "a".repeat(40);
+	const sha = (n: number) => n.toString(16).padStart(40, "0");
+	const open = Array.from({ length: 30 }, (_, n) => sha(n + 1));
+	const diverged = open[29]!;
+	recoveryDeps.deployBlocks.mockResolvedValueOnce(open);
+	recoveryDeps.get.mockResolvedValue(null);
+	recoveryDeps.settleShip.mockClear();
+	const fetch = vi.fn(async (url: string) => {
+		const commit = /compare\/([a-f0-9]{40})\.\.\./.exec(url)![1]!;
+		return Response.json(
+			commit === diverged
+				? { status: "diverged", merge_base_commit: { sha: sha(0) } }
+				: {
+						status: "ahead",
+						merge_base_commit: { sha: commit },
+						// The first comparison lists later blocker commits too.
+						commits:
+							commit === open[0]
+								? open.slice(1, 12).map((s) => ({ sha: s }))
+								: [],
+					},
+		);
+	});
+	vi.stubGlobal("fetch", fetch);
+	try {
+		await observeRepositoryEvent(
+			{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
+			"org-example",
+			{
+				projectId: "project-example",
+				repository: "example/repo",
+				branch: "main",
+				sha: deployed,
+				kind: "ship_green",
+				surface: "api",
+				paths: [],
+				commands: "",
+				summary: "Deployed",
+				evidenceUrl: "https://example.com/run",
+			},
+		);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+	const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
+	expect([...settled.liveCommits].sort()).toEqual(open.slice(0, 29));
+	expect(fetch.mock.calls.length).toBeLessThan(open.length);
 });

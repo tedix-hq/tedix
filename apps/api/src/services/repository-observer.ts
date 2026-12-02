@@ -77,8 +77,11 @@ export async function ownedObservation(
 /**
  * Deploy blockers name the commit a run landed; Ship deploys the main head.
  * A blocker is released when GitHub shows its commit is an ancestor of (or
- * equal to) the deployed commit. Unreachable or private comparisons keep the
- * blocker parked; an exact match needs no comparison.
+ * equal to) the deployed commit. Every open blocker commit is checked, a
+ * round of comparisons at a time. The commits GitHub lists between a
+ * contained commit and the deployed head are contained too, so one
+ * comparison usually settles many blockers. Unreachable or private
+ * comparisons keep the blocker parked until the next green Ship event.
  */
 async function deployedBlockerCommits(
 	context: BaseContext,
@@ -87,15 +90,19 @@ async function deployedBlockerCommits(
 ) {
 	const deployed = event.sha;
 	if (!deployed || !/^[a-f0-9]{40}$/.test(deployed)) return [];
-	const open = await listOpenWorkDeployBlockCommits(context.db, orgId);
-	const contained = await Promise.all(
-		open
-			.filter((commit) => commit !== deployed)
-			.slice(0, 20)
-			.map(async (commit) => {
+	const pending = new Set(
+		await listOpenWorkDeployBlockCommits(context.db, orgId),
+	);
+	pending.delete(deployed);
+	const contained: string[] = [];
+	while (pending.size) {
+		const round = [...pending].slice(0, 10);
+		for (const commit of round) pending.delete(commit);
+		const results = await Promise.all(
+			round.map(async (commit) => {
 				try {
 					const response = await fetch(
-						`https://api.github.com/repos/${event.repository}/compare/${commit}...${deployed}?per_page=1`,
+						`https://api.github.com/repos/${event.repository}/compare/${commit}...${deployed}?per_page=100`,
 						{
 							headers: {
 								Accept: "application/vnd.github+json",
@@ -105,21 +112,33 @@ async function deployedBlockerCommits(
 							signal: AbortSignal.timeout(10_000),
 						},
 					);
-					if (!response.ok) return;
+					if (!response.ok) return [];
 					const result = (await response.json()) as {
 						status?: string;
 						merge_base_commit?: { sha?: string };
+						commits?: { sha?: string }[];
 					};
-					return ["ahead", "identical"].includes(result.status ?? "") &&
-						result.merge_base_commit?.sha === commit
-						? commit
-						: undefined;
+					if (
+						!["ahead", "identical"].includes(result.status ?? "") ||
+						result.merge_base_commit?.sha !== commit
+					)
+						return [];
+					return [
+						commit,
+						...(result.commits ?? []).flatMap((c) =>
+							typeof c.sha === "string" ? [c.sha] : [],
+						),
+					];
 				} catch {
-					return;
+					return [];
 				}
 			}),
-	);
-	return contained.filter((commit): commit is string => !!commit);
+		);
+		for (const commit of results.flat())
+			if (pending.delete(commit) || round.includes(commit))
+				contained.push(commit);
+	}
+	return [...new Set(contained)];
 }
 
 export async function observeRepositoryEvent(

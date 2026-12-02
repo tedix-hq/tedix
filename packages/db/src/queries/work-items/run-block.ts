@@ -9,6 +9,7 @@ import { listRunnerPolicyRevisions } from "../runner-policy";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { coreTable } from "../../core-store/client";
 import {
+	anyIds,
 	booleanValue,
 	coreStore,
 	jsonParameter,
@@ -73,6 +74,44 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 			WHEN 'done' THEN ${field("detail")}
 		END
 	END`}`;
+}
+
+/** What a Work Item's run blocker is still waiting for, or null when it may run. */
+export async function getWorkRunBlockWait(
+	db: DbQueryClient,
+	orgId: string,
+	workItemId: string,
+	now: string,
+) {
+	const items = coreTable(db, workItems);
+	const [row] = await db
+		.select({ wait: workRunBlockWait(db, now).as("run_block_wait") })
+		.from(items)
+		.where(and(eq(items.orgId, orgId), eq(items.id, workItemId)));
+	return row?.wait ?? null;
+}
+
+/**
+ * A run blocker holds only on the Work version it names. A maintenance write
+ * that bumps the version without changing what the Work asks for must carry
+ * the blocker along, or the Work runs early and Ship no longer finds it. A
+ * deploy, dependency or owner answer does not depend on the executor; an
+ * approval is tied to its revision and a capability block is answered by the
+ * new executor, so those are not carried.
+ */
+export function carryWorkRunBlock(
+	db: DbQueryClient,
+	metadata: SQL,
+	item: Pick<WorkItem, "metadata" | "version">,
+): SQL {
+	const block = item.metadata?.runBlock;
+	return isRecord(block) &&
+		block.version === item.version &&
+		(block.kind === "deploy" ||
+			block.kind === "work" ||
+			block.kind === "person")
+		? jsonWrite(db, metadata, ["runBlock", "version"], item.version + 1)
+		: metadata;
 }
 
 export async function buildWorkRunBlockStatements(
@@ -414,7 +453,11 @@ export async function buildExpiredRunQuestionReview(
 	};
 }
 
-/** Commits named by open deploy blockers, so a Ship event can be checked against them. */
+/**
+ * Every distinct commit named by an open deploy blocker, so a Ship event can
+ * be checked against all of them. Read in pages after deduplication: a cap
+ * would leave the remaining blockers parked after their commit went live.
+ */
 export async function listOpenWorkDeployBlockCommits(
 	db: DbQueryClient,
 	orgId: string,
@@ -422,30 +465,32 @@ export async function listOpenWorkDeployBlockCommits(
 	const items = coreTable(db, workItems);
 	const block = (name: string) =>
 		jsonRead(db, items.metadata, ["runBlock", name]);
-	const rows = await db
-		.select({
-			commitSha: sql<string>`${block("commitSha")}`.as("commit_sha"),
-		})
-		.from(items)
-		.where(
-			and(
-				eq(items.orgId, orgId),
-				eq(items.disposition, "accepted"),
-				sql`${block("kind")} = 'deploy' AND ${block("liveAt")} IS NULL
-					AND ${jsonRead(db, items.metadata, ["runBlock", "version"], "number")} = ${items.version}`,
-			),
-		)
-		.limit(50);
-	return [
-		...new Set(
-			rows.flatMap((row) =>
-				typeof row.commitSha === "string" &&
-				/^[a-f0-9]{40}$/.test(row.commitSha)
-					? [row.commitSha]
-					: [],
-			),
-		),
-	];
+	const page = 200;
+	const commits: string[] = [];
+	for (let after = ""; ;) {
+		const rows = await db
+			.selectDistinct({
+				commitSha: sql<string>`${block("commitSha")}`.as("commit_sha"),
+			})
+			.from(items)
+			.where(
+				and(
+					eq(items.orgId, orgId),
+					eq(items.disposition, "accepted"),
+					sql`${block("kind")} = 'deploy' AND ${block("liveAt")} IS NULL
+						AND ${jsonRead(db, items.metadata, ["runBlock", "version"], "number")} = ${items.version}
+						AND ${block("commitSha")} > ${after}`,
+				),
+			)
+			.orderBy(sql`commit_sha`)
+			.limit(page);
+		for (const { commitSha } of rows)
+			if (typeof commitSha === "string" && /^[a-f0-9]{40}$/.test(commitSha))
+				commits.push(commitSha);
+		const last = rows.at(-1)?.commitSha;
+		if (rows.length < page || typeof last !== "string") return commits;
+		after = last;
+	}
 }
 
 /**
@@ -480,10 +525,7 @@ export async function releaseWorkDeployBlocks(
 				eq(items.orgId, event.orgId),
 				eq(items.disposition, "accepted"),
 				sql`${block("kind")} = 'deploy'
-					AND ${block("commitSha")} IN (${sql.join(
-						commits.map((sha) => sql`${sha}`),
-						sql`, `,
-					)})
+					AND ${anyIds(db, block("commitSha"), commits)}
 					AND (${block("surface")} IS NULL OR ${block("surface")} = ${event.surface} OR ${event.surface} = 'all')
 					AND ${block("liveAt")} IS NULL
 					AND ${jsonRead(db, metadata, ["runBlock", "version"], "number")} = ${items.version}`,

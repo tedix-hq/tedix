@@ -22,6 +22,7 @@ import {
 import { projects } from "../../schema/projects";
 import {
 	workAdmissions,
+	workApprovalProposals,
 	workBudgetReservations,
 	workResourceReservations,
 	workInteractions,
@@ -32,7 +33,11 @@ import {
 import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
-import { releaseWorkDeployBlocks } from "./run-block";
+import {
+	getWorkRunBlockWait,
+	listOpenWorkDeployBlockCommits,
+	releaseWorkDeployBlocks,
+} from "./run-block";
 import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 import {
 	blockingWorkItem,
@@ -86,6 +91,7 @@ async function fixture() {
 			workResourceReservations,
 			workInteractions,
 			workInteractionResponses,
+			workApprovalProposals,
 			organizationMembers,
 			workEvidence,
 			projects,
@@ -821,6 +827,23 @@ describe("Work review on hand-in", () => {
 			commitSha,
 			version: check!.version,
 		});
+		// Overdue review maintenance opens the check to any executor, then
+		// reaches the owner's card; neither may wake it before Ship does.
+		for (const due of [
+			"2026-10-03T00:00:00.000Z",
+			"2026-10-05T00:00:00.000Z",
+		]) {
+			await recordOverdueWorkReviews(db, "org", due);
+			const [parked] = await children();
+			expect(parked!.version).toBeGreaterThan(check!.version);
+			expect(await getWorkRunBlockWait(db, "org", parked!.id, due)).toContain(
+				commitSha,
+			);
+		}
+		expect(await listOpenWorkDeployBlockCommits(db, "org")).toEqual([
+			commitSha,
+		]);
+		expect(await db.select().from(workInteractions)).toEqual([]);
 		await releaseWorkDeployBlocks(db, {
 			orgId: "org",
 			liveCommits: [commitSha],
@@ -830,6 +853,7 @@ describe("Work review on hand-in", () => {
 		expect((await children())[0]!.metadata?.runBlock).toMatchObject({
 			liveAt: at,
 		});
+		expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toBeNull();
 	});
 
 	it("converges: posts findings once, re-checks the change, asks for a rethink after three failures", async () => {
